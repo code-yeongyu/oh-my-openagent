@@ -1,13 +1,6 @@
 import { expect, test } from "bun:test"
 import { join } from "node:path"
-import {
-  fakeApi,
-  grant,
-  memorySecrets,
-  privateKeys,
-  refusal,
-  temporaryHome,
-} from "../../omo-opencode/src/cli/service-auth/test-support"
+import { fakeApi, grant, memorySecrets, privateKeys, refusal, temporaryHome } from "../../account-core/src/test-support"
 import { ACCOUNT_EXIT, runAccountVerb } from "../account-cli"
 
 for (const code of ["device_revoked", "unknown_refusal"]) {
@@ -46,7 +39,7 @@ for (const code of ["device_revoked", "unknown_refusal"]) {
       expect(await store.read()).toBeNull()
       output.length = 0
       expect(await runAccountVerb(dependencies, ["show"])).toBe(ACCOUNT_EXIT.ok)
-      expect(output.map((line) => JSON.parse(line))).toEqual([{ signedIn: false }])
+      expect(output.map((line) => JSON.parse(line))).toEqual([{ signedIn: false, storage: "keyring" }])
     } else {
       expect(result).toBe(ACCOUNT_EXIT.ended)
       expect(output.map((line) => JSON.parse(line))).toEqual([{ ended: { code: "refresh_recovery_expired" } }])
@@ -62,6 +55,7 @@ for (const code of ["device_revoked", "unknown_refusal"]) {
           signedIn: true,
           device: grant.device,
           refreshState: "expired",
+          storage: "keyring",
         },
       ])
       expect(await runAccountVerb(dependencies, ["token"])).toBe(ACCOUNT_EXIT.ended)

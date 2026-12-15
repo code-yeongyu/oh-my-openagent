@@ -4,7 +4,6 @@ import type { HostedThread, SessionHost, SessionOpenRequest } from "../control/s
 import { threadToolFailure } from "../errors"
 import { openedResult } from "../tools/thread-row"
 import {
-  rowThreadId,
   rowStatus,
   type AliasError,
   type AliasHolder,
@@ -12,9 +11,9 @@ import {
   type RemoteSessionRow,
   type RemoteThreadSurface,
 } from "./ports"
-import { accountDevices, targetDevice } from "../address"
+import { accountDevices, resolveTypedDevice, targetDevice } from "../address"
 import { sessionFileOf } from "./find-session"
-import { aliasFailure, deviceOnline, holderDetails, remoteAvailable } from "./remote-ops"
+import { aliasFailure, holderDetails, remoteAvailable } from "./remote-ops"
 
 export type CrossTarget =
   /** `accountWide`: found through the account (an alias, or an id in the account list), so the workspace scope does not apply. */
@@ -43,7 +42,16 @@ export type LocalExisting =
    * `name`: the name the thread had, so a reopen keeps it (#14274). `cwd`: the folder its session records, which the
    * reopen names so the engine does not probe the file's path on its loop (#14296).
    */
-  | { readonly kind: "file"; readonly sessionPath: string; readonly name?: string; readonly cwd?: string }
+  | {
+      readonly kind: "file"
+      readonly sessionPath: string
+      readonly name?: string
+      readonly cwd?: string
+      /** The thread the file holds, as the address resolved it. */
+      readonly thread?: string
+      /** The thread is retired (`retired.ts`), so its reopen asks the engine to lift that (`reopenRetired`). */
+      readonly retired?: true
+    }
   | { readonly kind: "error"; readonly result: ThreadToolResult }
 
 /** This device's side of placement: its name ladder, what it knows of an existing thread, and its SessionHost. */
@@ -56,7 +64,7 @@ export type LocalPlacement = {
    */
   readonly callerCwd?: string
   /** Decision 0027: the ONE resolver (local + relay address books) for an existing thread or a fork source; omitted = local only. */
-  readonly locate: (address: string) => Promise<CrossTarget>
+  readonly locate: (address: string, operation: "open_existing" | "fork_source") => Promise<CrossTarget>
   readonly existing: (address: string) => Promise<LocalExisting>
 }
 
@@ -65,7 +73,7 @@ export type LocalPlacement = {
  * for an existing thread's file); `done` is a refusal, or an existing thread that is live already and needs no open
  * (`deduplicated`), with the device that holds it.
  */
-type OpenFields = Pick<SessionOpenRequest, "cwd" | "sessionPath" | "forkFrom">
+type OpenFields = Pick<SessionOpenRequest, "cwd" | "sessionPath" | "forkFrom" | "worktree">
 
 /**
  * Why an alias stays the thread's name on its own device (#13104): no account holds it - the registry asks for a sign-in
@@ -138,9 +146,15 @@ export async function planCreate(
     return {
       kind: "open",
       host: local.host,
-      request: { sessionPath: existing.sessionPath, ...(existing.cwd === undefined ? {} : { cwd: existing.cwd }) },
+      request: {
+        sessionPath: existing.sessionPath,
+        ...(existing.cwd === undefined ? {} : { cwd: existing.cwd }),
+        ...(existing.retired === true ? { reopenRetired: true as const } : {}),
+      },
       creates: false,
+      reopenedId: existing.thread,
       ...(existing.name === undefined ? {} : { previousName: existing.name }),
+      ...(existing.thread === undefined ? {} : { reopenedId: existing.thread }),
     }
   }
   if (value.thread !== undefined && value.device !== undefined)
@@ -160,15 +174,17 @@ export async function planCreate(
       ),
     }
   if (remote === undefined) {
+    // No remote surface is no device service to reach the account through: never a sign-in, which nothing here read.
     if (value.device !== undefined || (value.alias !== undefined && value.thread !== undefined))
       return {
         kind: "done",
         result: {
           kind: "error",
           error: threadToolFailure(
-            "host_unavailable",
-            "Aliases and other devices need this device signed in to the account's device service.",
-            "Sign in, or create the thread on this device without an alias.",
+            "device_service_unavailable",
+            "Other devices and account aliases are reached through a device service, and this caller has none.",
+            "Create the thread on this device without an alias, or call from where this device's device service runs.",
+            { reason: "no_device_service" },
           ),
         },
       }
@@ -183,7 +199,8 @@ export async function planCreate(
   let localAlias: LocalAliasReason | undefined
   // The thread an open names, located once: the alias check below and the open both need it.
   let located: CrossTarget | undefined
-  const locateThread = async (thread: string): Promise<CrossTarget> => (located ??= await local.locate(thread))
+  const locateThread = async (thread: string): Promise<CrossTarget> =>
+    (located ??= await local.locate(thread, "open_existing"))
   // The holder is a session on ONE device (#14175 review L1): a copy of its session file on another device carries the
   // same durable id but is not the holder, so the device is compared too. When this device's id cannot be read the
   // open goes on and the alias claim after it still refuses a thread that is not the holder.
@@ -248,21 +265,27 @@ export async function planCreate(
     // cached snapshot of a device that did not answer (#14043), is opened again from its session file, which no listing
     // row names (#14170: its path is the session's folder); an offline device refuses before anything is asked.
     if (rowStatus(target.row) === "live") return alreadyLive(displayedThread(target.row), target.row.device)
-    const offline = await deviceOnline(remote, target.row.device)
-    if (offline !== undefined) return { kind: "done", result: offline }
+    const online = await resolveTypedDevice(remote.client, target.row.device, { exactId: true })
+    if (online.kind === "error") return { kind: "done", result: online }
     const file = await sessionFileOf(remote, target.row)
     if ("result" in file) return { kind: "done", result: file.result, device: target.row.device }
     return {
       kind: "open",
       host: createRelaySessionHost(remote, target.row.device, target.row),
-      request: { sessionPath: file.path, ...(file.cwd === undefined ? {} : { cwd: file.cwd }) },
+      request: {
+        sessionPath: file.path,
+        ...(file.cwd === undefined ? {} : { cwd: file.cwd }),
+        ...(file.retired === true ? { reopenRetired: true as const } : {}),
+      },
       creates: false,
       ...(target.row.title === "" ? {} : { previousName: target.row.title }),
-      ...(rowThreadId(target.row) === "" ? {} : { reopenedId: rowThreadId(target.row) }),
+      ...(target.row.durable_id === undefined || target.row.durable_id === ""
+        ? {}
+        : { reopenedId: target.row.durable_id }),
     }
   }
   if (value.fork_from !== undefined) {
-    const source = await local.locate(value.fork_from)
+    const source = await local.locate(value.fork_from, "fork_source")
     if (source.kind === "error") return { kind: "done", result: source.result }
     if (value.device !== undefined) {
       const wanted = await targetDevice(remote, value.device)

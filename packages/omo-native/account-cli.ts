@@ -1,41 +1,37 @@
+import { createCredentialStore, type CredentialStore, INTERACTIVE_READ_WAIT } from "../account-core/src/keystore"
+import { serviceAccountsOpen } from "../account-core/src/accounts-gate"
+import { accountSignIn, type SignInRequest } from "../account-core/src/calls/sign-in"
+import { retireSyncPinOnDiscard } from "../account-core/src/sync-pin-retire"
+import { type BackgroundSetup, readBackgroundSetup } from "../device-service-core/src/background-setup.ts"
+import { deviceServiceStateDir } from "../device-service-core/src/state-dir.ts"
 import { resolveMemoryRoot } from "../memory-core/src/identity/layout"
-import { loadTrustAnchor } from "../memory-core/src/sync/crypto/trust-pin.ts"
 import { syncPinDir } from "../memory-core/src/sync/pin-dir"
-import {
-  createCredentialStore,
-  type CredentialStore,
-  INTERACTIVE_READ_WAIT,
-  InvalidCredentialState,
-  KeychainLockedError,
-  SecretServiceUnavailableError,
-} from "../omo-opencode/src/cli/service-auth/keystore"
-import {
-  type Credentials,
-  credentialSchema,
-  serviceOrigin,
-  SignInError,
-} from "../omo-opencode/src/cli/service-auth/protocol"
-import { registerHelperCandidates } from "../omo-opencode/src/cli/service-auth/keychain-helper/darwin-backend"
+import { type Credentials, credentialSchema, serviceOrigin } from "../account-core/src/protocol"
+import { registerHelperCandidates } from "../account-core/src/keychain-helper/darwin-backend"
 import {
   type BeforeKeysDiscarded,
   createSession,
   type DeviceServiceHandoff,
-  discardedOf,
   type Session,
-} from "../omo-opencode/src/cli/service-auth/session"
-import { retireSyncPinOnDiscard } from "../omo-opencode/src/cli/service-auth/sync-pin-retire"
+} from "../account-core/src/session"
 import { retireSyncDevice } from "../memory-core/src/sync/device-retire"
 import { runDevicesVerb } from "./account-devices"
+import { type DeviceServiceOutcome, runSignInVerb } from "./account-sign-in"
+import { AUDIT_UNAVAILABLE_NOTE, type CustodyLog, processCustodyLog } from "../account-core/src/calls/custody-log"
+import { accountForget } from "../account-core/src/calls/forget"
 import { sessionFailure, signedOut } from "./account-session-outcome"
 import { ACCOUNT_EXIT, accountStoreFailure, showAccount } from "./account-show"
 import { accountStoreDependencies, runAccountStore } from "./account-store"
 import { cliDeviceServiceHandoff } from "./device-service-handoff"
+import { setUpRemoteAfterSignIn } from "./remote-entry"
 
 export { ACCOUNT_EXIT }
 
 // `omo account` lets the desktop share this machine's one OS-keychain credential with `omo login`
 // (one sync device per machine). It is a machine interface: one JSON line on stdout, secrets only on
-// stdin and stdout, and the exit code carries the outcome (codes in account-show.ts).
+// stdin and stdout, and the exit code carries the outcome (codes in account-show.ts). `sign-in` alone prints JSON
+// lines, one object per line and nothing else on stdout, because its user code must reach the caller before the
+// approval it waits for (account-sign-in.ts).
 
 export interface AccountCommandDependencies {
   readonly api: string
@@ -46,9 +42,15 @@ export interface AccountCommandDependencies {
   readonly beforeKeysDiscarded?: BeforeKeysDiscarded
   /** This machine's device service: adopt hands it the adopted keys, every forget and ended session forgets the device. */
   readonly deviceService?: DeviceServiceHandoff
+  /** The device-service setup a fresh sign-in runs; absent, `sign-in` reports the device service `not_on`. */
+  readonly setUpDeviceService?: () => Promise<DeviceServiceOutcome>
+  /** `show`: how the device-service setup a sign-in left to the background stands (omo#15672). */
+  readonly deviceServiceSetup?: () => BackgroundSetup | undefined
   readonly readStdin: () => Promise<string>
   readonly output: (line: string) => void
   readonly error: (line: string) => void
+  /** The wait between sign-in polls; absent, real time. */
+  readonly sleep?: (ms: number) => Promise<void>
 }
 
 const deviceOf = (credentials: Credentials) => ({ id: credentials.device.id, name: credentials.device.name })
@@ -61,11 +63,13 @@ const reply = (dependencies: AccountCommandDependencies, value: unknown, code: n
 const retireHook = (dependencies: AccountCommandDependencies): BeforeKeysDiscarded =>
   dependencies.beforeKeysDiscarded ?? (async () => undefined)
 
-const sessionOf = (dependencies: AccountCommandDependencies): Session =>
+const sessionOf = (dependencies: AccountCommandDependencies, signal?: AbortSignal): Session =>
   createSession({
     api: dependencies.api,
     store: dependencies.store,
+    ...(signal === undefined ? {} : { signal }),
     beforeKeysDiscarded: retireHook(dependencies),
+    log: dependencies.error,
     ...(dependencies.home === undefined ? {} : { home: dependencies.home }),
     ...(dependencies.deviceService === undefined ? {} : { deviceService: dependencies.deviceService }),
   })
@@ -101,12 +105,15 @@ async function adopt(dependencies: AccountCommandDependencies, replace: boolean)
         current.device.id === incoming.device.id &&
         current.refreshState !== "uncertain" &&
         Date.parse(current.accessTokenExpiresAt) > Date.parse(incoming.accessTokenExpiresAt)
-      if (current !== null && current.device.id !== incoming.device.id)
-        await retireHook(dependencies)(discardedOf(current, "replaced"))
+      if (current !== null && current.device.id !== incoming.device.id) await session.discard(current, "replaced")
       if (!keepCurrent) await dependencies.store.write(incoming)
       await session.clearSignedOutMarker()
       adopted = keepCurrent ? current : incoming
-      return reply(dependencies, { adopted: true, device: deviceOf(incoming) })
+      return reply(dependencies, {
+        adopted: true,
+        device: deviceOf(incoming),
+        ...(dependencies.store.storage === undefined ? {} : { storage: dependencies.store.storage() }),
+      })
     },
     { replaceInvalid: replace },
   )
@@ -145,7 +152,6 @@ async function runVerb(dependencies: AccountCommandDependencies, args: readonly 
       return current === null ? signedOut(dependencies, sessionOf(dependencies)) : reply(dependencies, current)
     }
     case "forget": {
-      const session = sessionOf(dependencies)
       if (flags.length > 0) {
         const device = flags[1]
         if (
@@ -158,35 +164,44 @@ async function runVerb(dependencies: AccountCommandDependencies, args: readonly 
           dependencies.error("omo account forget: use forget or forget --device <id>")
           return ACCOUNT_EXIT.invalid
         }
-        try {
-          let forgotten = false
-          const code = await session.update(async (current) => {
-            if (current !== null && current.device.id !== device) {
-              dependencies.error(
-                `omo account forget --device acts on this device only; sign out device ${device} with omo account devices revoke ${device}`,
-              )
-              return reply(dependencies, { forgotten: false, device: deviceOf(current) }, ACCOUNT_EXIT.conflict)
-            }
-            if (current !== null) await retireHook(dependencies)(discardedOf(current, "forget"))
-            await dependencies.store.clear()
-            forgotten = true
-            return reply(dependencies, { forgotten: true })
-          })
-          if (forgotten) await dependencies.deviceService?.forget()
-          return code
-        } catch (error) {
-          if (!(error instanceof InvalidCredentialState)) throw error
-          dependencies.error(error.message)
-          return reply(dependencies, { forgotten: false, error: "unreadable-credential" }, ACCOUNT_EXIT.failed)
-        }
       }
-      await session.forget()
-      return reply(dependencies, { forgotten: true })
+      const forgotten = await accountForget(
+        {
+          session: sessionOf(dependencies),
+          store: dependencies.store,
+          ...(dependencies.deviceService === undefined ? {} : { deviceService: dependencies.deviceService }),
+          custody: processCustodyLog(),
+        },
+        flags.length === 0 ? {} : { device: flags[1] },
+      )
+      if (forgotten.kind === "ok") {
+        if (forgotten.value.auditUnavailable === true) dependencies.error(AUDIT_UNAVAILABLE_NOTE)
+        return reply(dependencies, { forgotten: true })
+      }
+      if (forgotten.code === "unreadable_credential") {
+        dependencies.error(forgotten.message)
+        return reply(dependencies, { forgotten: false, error: "unreadable-credential" }, ACCOUNT_EXIT.failed)
+      }
+      if (forgotten.code === "empty_device") return ACCOUNT_EXIT.invalid
+      dependencies.error(
+        `omo account forget --device acts on this device only; sign out device ${flags[1]} with omo account devices revoke ${flags[1]}`,
+      )
+      return reply(dependencies, { forgotten: false, device: forgotten.device }, ACCOUNT_EXIT.conflict)
     }
     case "store":
       return runAccountStore(accountStoreDependencies(dependencies.api, dependencies), flags)
     case "devices":
       return runDevicesVerb(dependencies, sessionOf(dependencies), flags)
+    case "sign-in":
+      return runSignInVerb(
+        {
+          ...dependencies,
+          session: sessionOf(dependencies),
+          setUpDeviceService: dependencies.setUpDeviceService ?? (async () => "not_on"),
+          custody: processCustodyLog(),
+        },
+        flags,
+      )
     case "retire-sync": {
       // The desktop's discard of its own sealed session (#12280): the pin of that account is retired.
       const account = flags[0] === "--account" && flags.length === 2 ? flags[1] : undefined
@@ -199,7 +214,7 @@ async function runVerb(dependencies: AccountCommandDependencies, args: readonly 
     }
     default:
       dependencies.error(
-        "usage: omo account show [--account <id>]|adopt [--replace]|token|export|forget [--device <id>]|devices [revoke <id>]|retire-sync --account <id>|store status|enable|disable [--discard]",
+        "usage: omo account show [--account <id>]|adopt [--replace]|token|export|forget [--device <id>]|devices [revoke <id>]|sign-in [--stdin|--check]|retire-sync --account <id>|store status|enable|disable [--discard]",
       )
       return ACCOUNT_EXIT.invalid
   }
@@ -222,25 +237,68 @@ export async function runAccountCommand(
 ): Promise<void> {
   registerHelperCandidates(options.helperCandidates ?? [])
   const api = serviceOrigin(process.env.OMO_SERVICE_API_URL ?? "https://api.omo.dev")
-  // One store per command: its keyring check and fallback notice are per store (#10658 review).
-  let store: CredentialStore | undefined
+  const stderr = (line: string): void => {
+    process.stderr.write(`${line}\n`)
+  }
   process.exitCode = await runAccountVerb(
-    {
-      api,
-      get store() {
-        store ??= createCredentialStore(api, { wait: INTERACTIVE_READ_WAIT })
-        return store
-      },
-      pinDir: () => syncPinDir(resolveMemoryRoot(process.env, process.cwd())),
-      beforeKeysDiscarded: retireSyncPinOnDiscard({
-        pinDir: () => syncPinDir(resolveMemoryRoot(process.env, process.cwd())),
-        log: (line) => process.stderr.write(`${line}\n`),
-      }),
-      deviceService: cliDeviceServiceHandoff({ api, log: (line) => process.stderr.write(`${line}\n`) }),
+    launcherAccountDependencies(api, {
+      log: stderr,
       readStdin: () => new Response(Bun.stdin.stream()).text(),
       output: (line) => process.stdout.write(`${line}\n`),
-      error: (line) => process.stderr.write(`${line}\n`),
-    },
+      error: stderr,
+    }),
     args.slice(1),
+  )
+}
+
+type Io = Pick<AccountCommandDependencies, "readStdin" | "output" | "error"> & { readonly log: (line: string) => void }
+
+/** This machine's account as the launcher reaches it: its credential store, sync pin, device service and setup. */
+function launcherAccountDependencies(api: string, io: Io) {
+  const pinDir = () => syncPinDir(resolveMemoryRoot(process.env, process.cwd()))
+  // One store per command: its keyring check and fallback notice are per store (#10658 review).
+  let store: CredentialStore | undefined
+  return {
+    api,
+    get store() {
+      store ??= createCredentialStore(api, { wait: INTERACTIVE_READ_WAIT })
+      return store
+    },
+    pinDir,
+    beforeKeysDiscarded: retireSyncPinOnDiscard({ pinDir, log: io.log }),
+    deviceService: cliDeviceServiceHandoff({ api, log: io.log }),
+    setUpDeviceService: () => setUpRemoteAfterSignIn(io.log),
+    deviceServiceSetup: () => readBackgroundSetup(deviceServiceStateDir()),
+    ...io,
+  }
+}
+
+const silent = (): void => undefined
+
+/**
+ * account.signIn for the omo-ai/sdk entry (security design 5.4): the launcher's own sign-in, run in the caller's process
+ * with exactly the dependencies `omo account sign-in` uses. Nothing is printed: the caller hears the codes through
+ * onUserCode and the outcome through the answer.
+ */
+export function signInInLauncher(api: string, request: SignInRequest, custody?: CustodyLog) {
+  const deps = launcherAccountDependencies(api, {
+    log: silent,
+    output: silent,
+    error: silent,
+    readStdin: async () => "",
+  })
+  const { store, deviceService, setUpDeviceService } = deps
+  const session = sessionOf(deps, request.signal)
+  return accountSignIn(
+    {
+      api,
+      session,
+      store,
+      deviceService,
+      accountsOpen: serviceAccountsOpen(),
+      setUpDeviceService,
+      ...(custody === undefined ? {} : { custody }),
+    },
+    request,
   )
 }

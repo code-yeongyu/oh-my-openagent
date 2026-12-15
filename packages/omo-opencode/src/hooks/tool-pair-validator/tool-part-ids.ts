@@ -5,7 +5,7 @@ export { isRecord }
 
 const TERMINAL_TOOL_STATUSES = new Set(["completed", "error"])
 
-export const UNKNOWN_TOOL_STATUS = "unknown"
+const UNKNOWN_TOOL_STATUS = "unknown"
 
 export function toRecord(value: unknown): Record<string, unknown> | null {
   return isRecord(value) ? value : null

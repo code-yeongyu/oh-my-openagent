@@ -7,6 +7,7 @@ import { adaptRpcHandle } from "../../manager/child-handle"
 import { createTaskRecord } from "../../state"
 import { runTaskOutput } from "../../tools/output/output"
 import type { RunnerOutcome } from "../in-process/child-handle"
+import { finishedTurnOutcome, type PendingWorkEvidence } from "../pending-async-work"
 import { isHostSessionHandle } from "../rpc-host"
 import { childSpec, hostRunnerHarness } from "../rpc-host.test-support"
 import {
@@ -61,6 +62,9 @@ function scenario(
     ...(options.receipt === undefined ? {} : { lastInputEffect: options.receipt }),
     settle: (outcome: RunnerOutcome) => {
       outcomes.push(outcome)
+    },
+    adopt: (finalResponse: string, evidence: PendingWorkEvidence) => {
+      outcomes.push(finishedTurnOutcome(finalResponse, evidence))
     },
     notify: (notice: ReconciledTurnNotice) => {
       notices.push(notice)
@@ -126,6 +130,7 @@ describe("host turn reconciliation authority", () => {
     try {
       // The first host dies during the original turn. Reopening delivers one continuation.
       const delivered = host.waitForCommand("prompt")
+      host.crash()
       await host.restart()
       await recovering[0]!.promise
       reopen[0]!.resolve()
@@ -136,6 +141,7 @@ describe("host turn reconciliation authority", () => {
 
       // The next host dies after that delivery, with no assistant message ever written.
       const outcome = handle.waitForOutcome()
+      host.crash()
       await host.restart()
       await recovering[1]!.promise
       reopen[1]!.resolve()

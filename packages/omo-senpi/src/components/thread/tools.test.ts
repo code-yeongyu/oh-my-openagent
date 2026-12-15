@@ -6,7 +6,7 @@ import { tmpdir } from "node:os"
 import { join } from "node:path"
 import { parseThreadParams, threadToolParamSchemas, type ThreadToolName, type ThreadToolResult } from "./contracts"
 import type { GatewayEndpointRef } from "./gateway/adapter"
-import { type BindInput, hashArgs, normalizeBindInput } from "./gateway/bindings"
+import { hashArgs } from "./gateway/hash-args"
 import { GATEWAY_RECEIPT_RETENTION_MS } from "./gateway/constants"
 import { gatewayDatabasePath } from "./gateway/paths"
 import { createGatewayStore, type GatewayStore } from "./gateway/store"
@@ -53,14 +53,20 @@ function fixture() {
     const index = sessions.findIndex((entry) => entry.sessionId === sessionId)
     sessions[index] = { ...sessions[index], name }
   })
-  const setModel = mock(async (_sessionId: string, provider: string, modelId: string, _durableId?: string) => ({
-    provider,
-    id: modelId,
-    name: "Selected model",
-  }))
+  let model = { provider: "openai", id: "gpt-previous" }
+  let thinkingLevel = "off"
+  const getState = async () => ({ isStreaming: false, model, thinkingLevel })
+  const setModel = mock(
+    async (_sessionId: string, provider: string, modelId: string, _durableId?: string, _effectId?: string) => {
+      model = { provider, id: modelId }
+      return { ...model, name: "Selected model" }
+    },
+  )
   const getAvailableModels = mock(async (_sessionId: string) => models)
   const setThinkingLevel = mock(
-    async (_sessionId: string, _level: string, _scope?: "session" | "turn", _durableId?: string) => {},
+    async (_sessionId: string, level: string, _scope?: "session" | "turn", _durableId?: string) => {
+      thinkingLevel = level
+    },
   )
   const getAvailableThinkingLevels = mock(async (_sessionId: string) => ["off", "high"])
   const prompt = mock(async (_sessionId: string, _message: string) => ({ turnId: "turn-1" }))
@@ -69,7 +75,7 @@ function fixture() {
     listSessions: async () => sessions,
     openSession: async () => session,
     getMessages: async () => [{ role: "user", content: "hello" }],
-    getState: async () => ({ isStreaming: false }),
+    getState,
     prompt,
     interrupt: async () => ({ interrupted: false }),
     setSessionName,
@@ -86,6 +92,7 @@ function fixture() {
     store: tempStore(),
     sessions,
     models,
+    getState,
     setSessionName,
     setModel,
     getAvailableModels,
@@ -129,10 +136,57 @@ describe("thread tool registration", () => {
     expect(await runner(f)("thread_set_model", { thread: "dur-peer", model: "openai/gpt-x" })).toMatchObject({
       kind: "ok",
     })
-    expect(f.setModel.mock.calls[0]).toEqual(["route-peer", "openai", "gpt-x", "dur-peer"])
+    expect(f.setModel.mock.calls[0]).toEqual([
+      "route-peer",
+      "openai",
+      "gpt-x",
+      "dur-peer",
+      expect.stringMatching(/^set_model:/),
+    ])
   })
 
-  test("registers exactly the fifteen contract tools with eval exposure", () => {
+  // FAP host contract (the FAP spec's thread setup): the one omo row, and a fork only where the
+  // engine forks, so a caller never picks a fork_from that thread_create would refuse.
+  test.each([
+    ["forks on open_session", ["open_session_fork"], true],
+    ["opens blank sessions", [], false],
+  ] as const)(
+    "#given this device's engine %s #when harnesses runs #then it lists the omo harness with fork %p",
+    async (_label, capabilities, fork) => {
+      const f = fixture()
+      const run = runner({ ...f, host: { ...f.host, capabilities: async () => capabilities } })
+
+      expect(await run("harnesses", {})).toEqual({
+        kind: "ok",
+        device: "local",
+        harnesses: [
+          {
+            id: "omo",
+            label: "omo",
+            origin: "builtin",
+            capabilities: {
+              steer: true,
+              resume: true,
+              fork,
+              usage: "none",
+              presets: ["full-access", "auto", "accept-edits", "read-only"],
+              reasoning: ["off", "minimal", "low", "medium", "high", "xhigh", "max"],
+              handover: "native",
+              models: "free",
+              placement: "local",
+            },
+            binary: null,
+            version: null,
+            available: true,
+            route: "local",
+          },
+        ],
+        rejected: [],
+      })
+    },
+  )
+
+  test("registers exactly the contract tools with eval exposure", () => {
     const tools: Record<string, unknown>[] = []
     const f = fixture()
     registerThreadTools(
@@ -145,16 +199,15 @@ describe("thread tool registration", () => {
       "thread_read",
       "thread_send",
       "thread_interrupt",
+      "thread_retract",
       "thread_close",
       "thread_handoff",
       "thread_rename",
       "thread_set_model",
       "thread_set_reasoning",
       "thread_archive",
-      "thread_report",
-      "thread_outbox",
-      "thread_outbox_ack",
-      "thread_answer",
+      "harnesses",
+      "devices",
     ])
     for (const tool of tools) {
       expect(tool.exposure, String(tool.name)).toBe("eval")
@@ -280,6 +333,80 @@ describe("thread tool registration", () => {
     expect(pages.reverse().flatMap((page) => page.contents)).toEqual(
       transcript.map((message) => JSON.stringify(message.content)),
     )
+  })
+})
+
+// #15073: the names the fleet census found agents predicting do what they say on the real tools, not only in the parser.
+describe("thread tools under the argument names agents predict", () => {
+  test.each(["tail", "lines"] as const)(
+    "#given a ten-message thread #when thread_read names %s 3 #then it returns the newest three",
+    async (field) => {
+      const f = fixture()
+      const ten = Array.from({ length: 10 }, (_, index) => ({ role: "user", content: `m${index + 1}` }))
+      const read = (await runner({ ...f, host: { ...f.host, getMessages: async () => ten } })("thread_read", {
+        thread: "peer",
+        [field]: 3,
+      })) as unknown as { kind: string; items: unknown[] }
+      expect(read.kind).toBe("ok")
+      expect(read.items.map((item) => JSON.stringify(item))).toEqual([
+        expect.stringContaining("m8"),
+        expect.stringContaining("m9"),
+        expect.stringContaining("m10"),
+      ])
+    },
+  )
+
+  test("#given two threads #when thread_list names query and then limit #then the rows narrow and the cut is counted", async () => {
+    const f = fixture()
+    f.sessions.push({ sessionId: "route-other", durableSessionId: "dur-other", cwd: process.cwd(), name: "other" })
+    const run = runner(f)
+    const matched = (await run("thread_list", { query: "OTH" }, undefined, "call-q")) as unknown as {
+      threads: Array<{ thread: string }>
+    }
+    const cut = (await run("thread_list", { limit: 1 }, undefined, "call-l")) as unknown as {
+      threads: unknown[]
+      rows_omitted?: number
+    }
+    expect(matched.threads.map((row) => row.thread)).toEqual(["dur-other"])
+    expect(cut.threads).toHaveLength(1)
+    expect(cut.rows_omitted).toBe(1)
+  })
+
+  test("#given thread_set_model with reasoning #when it switches #then the engine gets the model and the level", async () => {
+    const f = fixture()
+    expect(
+      await runner(f)("thread_set_model", { thread: "peer", model: "openai/gpt-x", reasoning: "high" }),
+    ).toMatchObject({ kind: "ok", thread: "dur-peer", model: { provider: "openai", id: "gpt-x" } })
+    expect(f.setModel.mock.calls).toEqual([
+      ["route-peer", "openai", "gpt-x", "dur-peer", expect.stringMatching(/^set_model:[0-9a-f]{40}$/)],
+    ])
+    expect(f.setThinkingLevel.mock.calls.map((call) => call[1])).toEqual(["high"])
+  })
+
+  test("#given a model whose suffix names another level than reasoning #when set #then it is refused and nothing switches", async () => {
+    const f = fixture()
+    expect(
+      await runner(f)("thread_set_model", { thread: "peer", model: "openai/gpt-x:off", reasoning: "high" }),
+    ).toMatchObject({ kind: "error", error: { code: "invalid_arguments" } })
+    expect(f.setModel).not.toHaveBeenCalled()
+  })
+
+  test("#given a host that cannot report a turn end #when thread_read waits 0 then 1 ms #then 0 reads at once with wait not_waited and 1 tries to wait", async () => {
+    const run = runner(fixture())
+    const now = await run("thread_read", { thread: "peer", wait_ms: 0 })
+    const waited = await run("thread_read", { thread: "peer", wait_ms: 1 }, undefined, "call-2")
+    expect(now).toMatchObject({ kind: "ok", wait: { outcome: "not_waited", waited_ms: 0 } })
+    expect(waited).toMatchObject({ kind: "error", error: { code: "unsupported" } })
+  })
+
+  test("#given a receipt read #when it also names limit #then it is refused by name, never answered with limit dropped", async () => {
+    const result = await runner(fixture())("thread_read", { thread: "peer", delivery_id: "d-1", limit: 3 })
+    expect(result).toMatchObject({ kind: "error", error: { code: "invalid_arguments", details: { field: "limit" } } })
+  })
+
+  test("#given thread_create with all_scope true and no thread #when run #then it creates, since a create already looks in every workspace", async () => {
+    const result = await runner(fixture())("thread_create", { name: "fresh", all_scope: true }, undefined, "call-c")
+    expect(result).toMatchObject({ kind: "ok" })
   })
 })
 
@@ -415,9 +542,103 @@ describe("thread session controls", () => {
       kind: "ok",
       thread: "dur-peer",
       model: { provider: "openai", id: "gpt-x" },
+      model_switch: "applied",
+      in_effect: { model: { provider: "openai", id: "gpt-x" }, thinking_level: "off" },
     })
     expect(f.getAvailableModels.mock.calls).toEqual([["route-peer"]])
-    expect(f.setModel.mock.calls).toEqual([["route-peer", "openai", "gpt-x", "dur-peer"]])
+    expect(f.setModel.mock.calls).toEqual([
+      ["route-peer", "openai", "gpt-x", "dur-peer", expect.stringMatching(/^set_model:/)],
+    ])
+  })
+
+  test.each([
+    ["openai/gpt-x", "gpt-x", undefined],
+    ["openai/gpt-x:max", "gpt-x", "max"],
+    ["openai/gpt-other:max", "gpt-other:max", undefined],
+  ])("#14445: set_model resolves %s on the one-provider target", async (model, id, level) => {
+    const f = fixture()
+    f.models.splice(1, 1, { provider: "openai", id: "gpt-other:max" })
+
+    expect(await runner(f)("thread_set_model", { thread: "peer", model })).toEqual({
+      kind: "ok",
+      thread: "dur-peer",
+      model: { provider: "openai", id },
+      model_switch: "applied",
+      in_effect: { model: { provider: "openai", id }, thinking_level: level ?? "off" },
+    })
+    expect(f.setThinkingLevel.mock.calls).toEqual(
+      level === undefined ? [] : [["route-peer", level, "turn", "dur-peer"]],
+    )
+  })
+
+  test("#14445: set_model identifies a provider missing from the one-provider target", async () => {
+    const f = fixture()
+    f.models.splice(1, 1, { provider: "openai", id: "gpt-y" })
+
+    expect(await runner(f)("thread_set_model", { thread: "peer", model: "apitopia/glm-5.1:max" })).toMatchObject({
+      kind: "error",
+      error: {
+        code: "model_not_found",
+        details: { reason: "provider_not_configured", provider: "apitopia", available_providers: ["openai"] },
+      },
+    })
+    expect(f.setModel).not.toHaveBeenCalled()
+  })
+
+  test("#14445: set_model leaves the active model unchanged when the requested thinking level is refused", async () => {
+    const f = fixture()
+    f.models.splice(1, 1)
+    f.setThinkingLevel.mockImplementation(async () => {
+      throw new Error("thinking_level_unsupported:Thinking level max is not supported by the active model.")
+    })
+
+    expect(await runner(f)("thread_set_model", { thread: "peer", model: "openai/gpt-x:max" })).toMatchObject({
+      kind: "error",
+      error: { code: "thinking_level_unsupported", details: { supported: ["off", "high"] } },
+    })
+    expect((await f.getState()).model).toEqual({ provider: "openai", id: "gpt-previous" })
+  })
+
+  test("#14445: set_model reports a partial commit when the previous model cannot be restored", async () => {
+    const f = fixture()
+    const setModel = f.setModel.getMockImplementation()
+    if (setModel === undefined) throw new Error("Fixture must implement setModel")
+    f.setModel.mockImplementation(async (session, provider, id, durableId) => {
+      if (id === "gpt-previous") throw new Error("Previous model is no longer available")
+      return setModel(session, provider, id, durableId)
+    })
+    f.setThinkingLevel.mockImplementation(async () => {
+      throw new Error("thinking_level_unsupported:Thinking level max is not supported by the active model.")
+    })
+
+    expect(await runner(f)("thread_set_model", { thread: "peer", model: "openai/gpt-x:max" })).toMatchObject({
+      kind: "error",
+      error: {
+        code: "partial_commit",
+        details: {
+          previous_model: { provider: "openai", id: "gpt-previous" },
+          selected_model: { provider: "openai", id: "gpt-x" },
+        },
+      },
+    })
+    expect((await f.getState()).model).toEqual({ provider: "openai", id: "gpt-x" })
+  })
+
+  test("#14445 #14939: set_model sends no level and answers not_applied when the target acknowledges a switch its state does not show", async () => {
+    const f = fixture()
+    f.setModel.mockResolvedValueOnce({ provider: "openai", id: "gpt-x", name: "Selected model" })
+
+    expect(await runner(f)("thread_set_model", { thread: "peer", model: "openai/gpt-x:max" })).toMatchObject({
+      kind: "error",
+      error: {
+        code: "not_applied",
+        details: {
+          reason: "unchanged",
+          in_effect: { model: { provider: "openai", id: "gpt-previous" }, thinking_level: "off" },
+        },
+      },
+    })
+    expect(f.setThinkingLevel).not.toHaveBeenCalled()
   })
 
   test("set_model reports no match with at most twenty available provider/id values", async () => {
@@ -471,8 +692,12 @@ describe("thread session controls", () => {
       kind: "ok",
       thread: "dur-peer",
       model: { provider: "openai", id: "gpt-x" },
+      model_switch: "applied",
+      in_effect: { model: { provider: "openai", id: "gpt-x" }, thinking_level: "off" },
     })
-    expect(f.setModel.mock.calls).toEqual([["route-peer", "openai", "gpt-x", "dur-peer"]])
+    expect(f.setModel.mock.calls).toEqual([
+      ["route-peer", "openai", "gpt-x", "dur-peer", expect.stringMatching(/^set_model:/)],
+    ])
   })
 
   test("set_model provider narrows a fragment shared across providers", async () => {
@@ -482,8 +707,12 @@ describe("thread session controls", () => {
       kind: "ok",
       thread: "dur-peer",
       model: { provider: "other", id: "gpt-y" },
+      model_switch: "applied",
+      in_effect: { model: { provider: "other", id: "gpt-y" }, thinking_level: "off" },
     })
-    expect(f.setModel.mock.calls).toEqual([["route-peer", "other", "gpt-y", "dur-peer"]])
+    expect(f.setModel.mock.calls).toEqual([
+      ["route-peer", "other", "gpt-y", "dur-peer", expect.stringMatching(/^set_model:/)],
+    ])
   })
 
   test("set_model refuses a cross-workspace id until all_scope is supplied", async () => {
@@ -501,7 +730,9 @@ describe("thread session controls", () => {
     expect(
       await run("thread_set_model", { thread: "dur-other", model: "gpt-x", all_scope: true }, undefined, "call-2"),
     ).toMatchObject({ kind: "ok", thread: "dur-other" })
-    expect(f.setModel.mock.calls).toEqual([["route-other", "openai", "gpt-x", "dur-other"]])
+    expect(f.setModel.mock.calls).toEqual([
+      ["route-other", "openai", "gpt-x", "dur-other", expect.stringMatching(/^set_model:/)],
+    ])
   })
 
   test.each([undefined, "session", "turn"] as const)(
@@ -851,15 +1082,7 @@ function gatewayFixture(store?: GatewayStore) {
     } as never)
     return result.details.result as ThreadToolResult
   }
-  /** Binds a chat thread to `session` straight through the store, as the gateway does; no session tool binds. */
-  const bind = async (session: string, chat: Omit<BindInput, "session_durable_id">): Promise<string> => {
-    const binding = normalizeBindInput({ ...chat, session_durable_id: session })
-    if ("kind" in binding) throw new Error(JSON.stringify(binding))
-    const bound = await f.store.bind({ now: Date.now(), receipt: null, binding })
-    if (bound.kind !== "ok") throw new Error(JSON.stringify(bound))
-    return bound.binding.binding_id
-  }
-  return { f, wakes, run, bind }
+  return { f, wakes, run }
 }
 
 describe("thread_send through the session gateway", () => {
@@ -921,49 +1144,6 @@ describe("thread_send through the session gateway", () => {
   })
 })
 
-describe("relay tools over the gateway store", () => {
-  test("#given the gateway bound a chat thread to session B #when B reports a milestone #then a connector reads it with the binding revision and a cursor and acks it", async () => {
-    const g = gatewayFixture()
-    const bindingId = await g.bind("dur-tui", { platform: "custom", account_id: "qa", chat_id: "c1", thread_id: "t1" })
-    const reported = await g.run(
-      "thread_report",
-      { binding_id: bindingId, kind: "milestone", text: "done step 1" },
-      "dur-tui",
-      "call-2",
-    )
-    expect(reported).toMatchObject({ kind: "ok", binding_id: bindingId, revision: 1, event: "milestone" })
-    const read = await g.run("thread_outbox", { binding_id: bindingId }, "connector", "call-3")
-    expect(read).toMatchObject({
-      kind: "ok",
-      rows: [{ event: "milestone", text: "done step 1", revision: 1, cursor: (reported as { cursor: number }).cursor }],
-    })
-    expect(
-      await g.run(
-        "thread_outbox_ack",
-        { binding_id: bindingId, cursor: (reported as { cursor: number }).cursor },
-        "connector",
-        "call-4",
-      ),
-    ).toMatchObject({ kind: "ok", changed: true })
-    expect(await g.run("thread_outbox", { binding_id: bindingId }, "connector", "call-5")).toMatchObject({
-      kind: "ok",
-      rows: [],
-    })
-  })
-
-  test("#given a binding of session B #when another session reports through it #then it is scope_denied and the outbox stays empty", async () => {
-    const g = gatewayFixture()
-    const bindingId = await g.bind("dur-tui", { platform: "discord", account_id: "bot", chat_id: "c9" })
-    expect(
-      await g.run("thread_report", { binding_id: bindingId, kind: "report", text: "not mine" }, "dur-host", "call-2"),
-    ).toMatchObject({ kind: "error", error: { code: "scope_denied" } })
-    expect(await g.run("thread_outbox", { binding_id: bindingId }, "connector", "call-3")).toMatchObject({
-      kind: "ok",
-      rows: [],
-    })
-  })
-})
-
 describe("tool receipts the store could not settle", () => {
   test("#given a side effect that ran while the store gave up recording its receipt #when the same key is retried #then the first call still returns its result and the retry is idempotency_uncertain, never in_progress and never a second side effect", async () => {
     const f = fixture()
@@ -1016,6 +1196,7 @@ describe("tool receipts the store could not settle", () => {
     const store: GatewayStore = {
       ...real,
       toolReceiptBegin: async (request) => {
+        if (request.inspect) return await real.toolReceiptBegin(request)
         const failure = failures.shift()
         if (failure !== undefined) throw failure
         return await real.toolReceiptBegin(request)
@@ -1041,7 +1222,7 @@ describe("tool receipts the store could not settle", () => {
       ...real,
       toolReceiptBegin: async (request) => {
         const admission = await real.toolReceiptBegin(request)
-        if (!dropReply) return admission
+        if (request.inspect || !dropReply) return admission
         // The worker committed the prepared receipt, then exited before its reply reached the caller.
         dropReply = false
         throw new Error("the gateway store worker exited (1)")
@@ -1081,8 +1262,10 @@ describe("tool receipts the store could not settle", () => {
       ...real,
       toolReceiptBegin: async (request) => {
         const mode = admissions.mode
+        if (request.inspect && mode !== "held") return await real.toolReceiptBegin(request)
         if (mode === "fail") throw new Error("the gateway store worker exited (1)")
         const admission = await real.toolReceiptBegin(request)
+        if (request.inspect && admission.kind === "accepted") return admission
         if (mode === "held") {
           const { promise, resolve } = Promise.withResolvers<void>()
           held.push(resolve)
@@ -1098,25 +1281,31 @@ describe("tool receipts the store could not settle", () => {
       { registerTool: (tool) => tools.push(tool) },
       { ...f, store, now: () => clock.now, callerSessionId: () => "caller", callerWorkspaceRoot: () => process.cwd() },
     )
-    const rename = async (key: string): Promise<ThreadToolResult> => {
-      const tool = tools.find((candidate) => candidate.name === "thread_rename") as {
+    const run = async (key: string, name: "thread_rename" | "thread_list"): Promise<ThreadToolResult> => {
+      const tool = tools.find((candidate) => candidate.name === name) as {
         execute: (...args: unknown[]) => Promise<{ details: { result: ThreadToolResult } }>
       }
       return (
         await tool.execute(
           `call-${key}`,
-          { thread: "dur-peer", name: "Renamed", idempotency_key: key },
+          name === "thread_list"
+            ? { idempotency_key: key }
+            : { thread: "dur-peer", name: "Renamed", idempotency_key: key },
           undefined,
           undefined,
           { sessionManager: { getSessionId: () => "caller" } },
         )
       ).details.result
     }
-    /** `count` calls whose admissions fail without a reply and without a receipt. */
+    const rename = (key: string) => run(key, "thread_rename")
+    /** Recovery slots are shared across operations. Fill them with failed list admissions, without 4,096 host lookups. */
     const failMany = async (prefix: string, count: number) => {
       admissions.mode = "fail"
       for (let index = 0; index < count; index++)
-        expect(await rename(`${prefix}-${index}`)).toMatchObject({ kind: "error", error: { code: "internal_error" } })
+        expect(await run(`${prefix}-${index}`, "thread_list")).toMatchObject({
+          kind: "error",
+          error: { code: "internal_error" },
+        })
       admissions.mode = "real"
     }
     return { admissions, rename, failMany, whenHeld, releaseHeld, dispose: surface.dispose }
@@ -1234,6 +1423,7 @@ describe("tool receipts the store could not settle", () => {
       ...real,
       toolReceiptBegin: async (request) => {
         const admission = await real.toolReceiptBegin(request)
+        if (request.inspect && admission.kind === "accepted") return admission
         // The second invocation's admission (in_progress, nothing written) never reaches it.
         if (++begins === 2) throw new Error("the gateway store worker exited (1)")
         return admission
@@ -1303,25 +1493,6 @@ describe("thread tools over a gateway store a newer omo build migrated", () => {
       }
     },
   )
-
-  test.each([
-    ["thread_outbox_ack", { binding_id: "bnd-1", cursor: 3, provider_message_id: "m-1" }],
-    ["thread_report", { kind: "milestone", text: "done step 1" }],
-    ["thread_outbox", { binding_id: "bnd-1", after_cursor: 0 }],
-  ] as const)(
-    "#given the agent dir's store is one schema version past this binary's #when the relay tool %s runs #then it answers gateway_schema_too_new naming both schemas and omo update",
-    async (name, args) => {
-      const n = newerStore(1)
-      const g = gatewayFixture(n.store)
-      expect(await g.run(name, args, "dur-host", "call-relay")).toMatchObject({
-        kind: "error",
-        error: {
-          code: "gateway_schema_too_new",
-          details: { gateway_schema: n.gateway, binary_schema: n.binary, update_command: "omo update" },
-        },
-      })
-    },
-  )
 })
 
 describe("receipts stored before one field named a session (#14044 4a)", () => {
@@ -1335,8 +1506,10 @@ describe("receipts stored before one field named a session (#14044 4a)", () => {
     const parsed = parseThreadParams(threadToolParamSchemas[operation], args)
     if (parsed.kind !== "ok") throw new Error(`invalid ${operation} args`)
     const scope = { principal: "session:caller", operation, idempotency_key: String(args["idempotency_key"]) }
-    expect(await f.store.toolReceiptBegin({ ...scope, now: Date.now(), args_hash: hashArgs(parsed.value) })).toEqual({
+    const now = Date.now()
+    expect(await f.store.toolReceiptBegin({ ...scope, now, args_hash: hashArgs(parsed.value) })).toEqual({
       kind: "accepted",
+      expires_at: now + GATEWAY_RECEIPT_RETENTION_MS,
     })
     await f.store.toolReceiptSettle({ ...scope, now: Date.now(), result: result as ThreadToolResult })
   }
@@ -1367,7 +1540,7 @@ describe("receipts stored before one field named a session (#14044 4a)", () => {
       kind: "ok",
       thread: { ...oldRow, requested_skills: ["lead"] },
       deduplicated: false,
-      prompt: { delivery: { kind: "started", turn_id: "1" }, deduplicated: false, endpoint: { kind: "rpc_host" } },
+      prompt: { delivery: { kind: "new_turn", turn_id: "1" }, deduplicated: false, endpoint: { kind: "rpc_host" } },
     })
     await stored(f, "thread_list", listed, { kind: "ok", threads: [oldRow], scope: "workspace" })
     await stored(f, "thread_rename", renamed, { kind: "ok", thread_id: "dur-peer", name: "Renamed" })
@@ -1393,6 +1566,15 @@ describe("receipts stored before one field named a session (#14044 4a)", () => {
       rename: await run("thread_rename", renamed, "caller"),
       read: await run("thread_read", ambiguous, "caller"),
     }
+    // A keyed read records only its outcome code and a repeat runs the read again (#14951 ruling e): the stored list and
+    // read are never answered, each repeat answers what the same read answers now.
+    const now = {
+      list: await run("thread_list", { idempotency_key: "list-now" }, "caller"),
+      read: await run("thread_read", { thread: "twin", idempotency_key: "read-now" }, "caller"),
+    }
+    // The fixture's listing stamps created_at at each read, so two reads differ there only.
+    const unstamped = (answer: unknown): unknown =>
+      JSON.parse(JSON.stringify(answer), (key, value: unknown) => (key === "created_at" ? undefined : value))
 
     // then: the whole result, in the shape a current call answers
     const row = {
@@ -1406,32 +1588,26 @@ describe("receipts stored before one field named a session (#14044 4a)", () => {
       surface: "daemon",
       state: "idle",
     }
-    const candidates = oldCandidates.map(({ id, ...rest }) => ({ thread: id, ...rest }))
+    expect(JSON.stringify([replayed.list, replayed.read])).not.toContain("/tmp/thread-tools-test.sock")
+    expect(JSON.stringify(replayed.read)).not.toContain("Two threads are named twin.")
+    expect(unstamped(replayed.list)).toStrictEqual(unstamped(now.list))
     expect(replayed).toStrictEqual({
       create: {
         kind: "ok",
         ...row,
         requested_skills: ["lead"],
-        deduplicated: false,
-        prompt: { delivery: { kind: "started", turn_id: "1" }, deduplicated: false },
+        deduplicated: true,
+        prompt: { delivery: { kind: "new_turn", turn_id: "1" }, deduplicated: false },
       },
-      list: { kind: "ok", threads: [row], scope: "workspace" },
+      list: replayed.list,
       rename: { kind: "ok", thread: "dur-peer", name: "Renamed" },
-      read: {
-        kind: "error",
-        error: {
-          code: "ambiguous_target",
-          message: "Two threads are named twin.",
-          next_action: "Pass one thread.",
-          details: { candidates },
-        },
-      },
+      read: now.read,
     } as unknown as typeof replayed)
     expect(f.setSessionName).not.toHaveBeenCalled()
     expect(f.prompt).not.toHaveBeenCalled()
   })
 
-  test("#given receipts stored in the current shape #when the same keys are retried #then each replays byte-identical to what was stored", async () => {
+  test("#given current receipts #when replayed #then only the successful create's deduplication flag changes", async () => {
     // given: results a current build wrote, success and refusal alike
     const f = fixture()
     const row = {
@@ -1486,9 +1662,25 @@ describe("receipts stored before one field named a session (#14044 4a)", () => {
     const run = runner(f, "caller")
     const replayed: string[] = []
     for (const receipt of receipts) replayed.push(JSON.stringify(await run(receipt.operation, receipt.args, "caller")))
+    // A keyed list or read runs again on a repeat (#14951 ruling e): it answers what the same read answers now.
+    // The fixture's listing stamps created_at at each read, so two reads differ there only.
+    const unstamped = (answer: string): string =>
+      JSON.stringify(JSON.parse(answer, (key, value: unknown) => (key === "created_at" ? undefined : value)))
+    const rerun = async (operation: ThreadToolName, args: Record<string, unknown>) =>
+      unstamped(JSON.stringify(await run(operation, { ...args, idempotency_key: `${operation}-now` }, "caller")))
 
     // then
-    expect(replayed).toEqual(receipts.map((receipt) => JSON.stringify(receipt.result)))
+    const rereads = (operation: ThreadToolName | undefined) =>
+      operation === "thread_list" || operation === "thread_read"
+    expect(replayed.map((answer, index) => (rereads(receipts[index]?.operation) ? unstamped(answer) : answer))).toEqual(
+      await Promise.all(
+        receipts.map(async ({ operation, args, result }) =>
+          rereads(operation)
+            ? await rerun(operation, args)
+            : JSON.stringify(operation === "thread_create" ? { ...result, deduplicated: true } : result),
+        ),
+      ),
+    )
     expect(f.setSessionName).not.toHaveBeenCalled()
   })
 })

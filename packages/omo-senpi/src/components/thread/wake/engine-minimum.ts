@@ -38,6 +38,15 @@ function omoReleaseFields(version: string): readonly number[] | undefined {
   return [Number(match[1]), Number(match[2]), Number(match[3]), match[4] === undefined ? 0 : -1]
 }
 
+/**
+ * `version`'s senpi CalVer fields `[year, month, day, post]` when it is one; an omo stamp (a compiled release or an omob
+ * dev build) or anything unreadable names no CalVer and is undefined, so two versions compare only within one scheme.
+ */
+export function senpiCalVerFields(version: string): readonly number[] | undefined {
+  if (OMOB_VERSION.test(version) || omoReleaseFields(version) !== undefined) return undefined
+  return fieldsOf(version)
+}
+
 const atLeast = (fields: readonly number[], floor: readonly number[]): boolean => {
   for (let index = 0; index < floor.length; index += 1) {
     const field = fields[index] ?? 0

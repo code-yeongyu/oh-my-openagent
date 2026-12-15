@@ -1,14 +1,14 @@
-import { homedir } from "os"
+import { userHomeDir } from "@oh-my-opencode/utils/home-directory"
 import { join } from "path"
 import { containsPath } from "../../shared/contains-path"
 import type { PluginInstallation } from "./types"
 
 function expandTilde(inputPath: string): string {
   if (inputPath === "~") {
-    return homedir()
+    return userHomeDir()
   }
   if (inputPath.startsWith("~/") || inputPath.startsWith("~\\")) {
-    return join(homedir(), inputPath.slice(2))
+    return join(userHomeDir(), inputPath.slice(2))
   }
   return inputPath
 }

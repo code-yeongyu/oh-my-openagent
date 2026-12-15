@@ -47,6 +47,7 @@ const repoCreations = new Map<string, Promise<boolean>>()
 export interface MemoryEngineSessionOptions {
   readonly lockWaitTimeoutMs?: number
   readonly lockRetryDelayMs?: number
+  readonly transient?: boolean
 }
 
 export async function prepareMemoryEngineSession(
@@ -82,6 +83,8 @@ export async function prepareMemoryEngineSession(
     }
   }
   const createdField = created ? ({ created: true } as const) : {}
+  // Transient repositories are born in this run with current-format writes, never legacy history.
+  if (options.transient === true) return { repo, lock, author, ...createdField }
   if (normalizedRepos.has(identityPaths.repo)) return { repo, lock, author, ...createdField }
   if (!(await frontmatterNormalizationPending(repo))) {
     normalizedRepos.add(identityPaths.repo)

@@ -1,7 +1,7 @@
 import { setTimeout as delay } from "node:timers/promises"
 
 import type { ThreadDelivery } from "../contracts"
-import { admittedWait } from "../gateway/result"
+import { admittedWait, turnDeliveryKind } from "../gateway/result"
 import type { GatewayStore } from "../gateway/store"
 import type { DeliveryWait } from "../gateway/types"
 
@@ -40,8 +40,14 @@ export async function awaitPromptStart(
     if (row === undefined) return { kind: "not_started", state: "missing" }
     const kind = row.admission_kind
     if ((row.state === "admitted" || row.state === "applied") && (kind === "started" || kind === "steered"))
-      return { kind: "started", delivery: { kind, turn_id: String(row.turn_epoch ?? 0) } }
+      return { kind: "started", delivery: { kind: turnDeliveryKind(kind), turn_id: String(row.turn_epoch ?? 0) } }
     if ((row.state === "admitted" || row.state === "applied") && (kind === "queued" || kind === "held")) {
+      const wait = admittedWait(row)
+      return wait === undefined ? { kind: "queued" } : { kind: "queued", waiting_on: wait }
+    }
+    // A follow-up a live receiver holds in order for its own turn (#15871): the session took it, it runs after what it
+    // waits on, so it is answered as queued like one admitted to the runtime's queue.
+    if (row.state === "queued" && row.reserved_turn_epoch != null && row.mode_effective === "follow_up") {
       const wait = admittedWait(row)
       return wait === undefined ? { kind: "queued" } : { kind: "queued", waiting_on: wait }
     }

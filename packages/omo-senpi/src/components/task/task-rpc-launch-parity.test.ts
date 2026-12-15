@@ -1,13 +1,18 @@
 import { mkdtempSync, rmSync } from "node:fs"
-import { createRequire } from "node:module"
 import { tmpdir } from "node:os"
-import { dirname, join } from "node:path"
+import { join } from "node:path"
 import { fileURLToPath } from "node:url"
 import { afterEach, describe, expect, test } from "bun:test"
 
 import type { RpcRunnerSpec } from "@oh-my-opencode/senpi-task"
 import { createRpcModelAdmission } from "@oh-my-opencode/senpi-task/rpc-model-admission"
-import { buildRpcModelCatalogSpawn, type RpcSpawnDescriptor } from "@oh-my-opencode/senpi-task/rpc-spawn"
+import {
+  buildRpcModelCatalogSpawn,
+  declaredSenpiCli,
+  type RpcSpawnDescriptor,
+} from "@oh-my-opencode/senpi-task/rpc-spawn"
+
+import { senpiPackageRoot } from "../../../test-support/senpi-package-root"
 
 const agentDirs: string[] = []
 const mockProviderExtension = fileURLToPath(new URL("../../../scripts/qa/mock-provider/index.ts", import.meta.url))
@@ -15,8 +20,8 @@ const mockProviderExtension = fileURLToPath(new URL("../../../scripts/qa/mock-pr
 // other suites prepend fixture bin dirs to PATH, and a poisoned PATH changes
 // which Senpi launcher the probe resolves.
 const moduleLoadEnv: NodeJS.ProcessEnv = { ...process.env }
-const senpiPackageDir = dirname(createRequire(import.meta.url).resolve("@code-yeongyu/senpi/package.json"))
-const senpiRpcEntry = join(senpiPackageDir, "dist", "rpc-entry.js")
+const senpiPackageDir = senpiPackageRoot()
+const senpiRpcEntry = fileURLToPath(import.meta.resolve("@code-yeongyu/senpi/rpc-entry"))
 
 function buildPinnedCatalogSpawn(spec: RpcRunnerSpec, parentEnv: NodeJS.ProcessEnv): RpcSpawnDescriptor {
   return buildRpcModelCatalogSpawn(spec, {
@@ -92,7 +97,7 @@ describe("task RPC launch profile parity", () => {
 
     // then
     expect(descriptor.command).toBe(process.execPath)
-    expect(descriptor.args[0]).toBe(join(senpiPackageDir, "dist", "cli.js"))
+    expect(descriptor.args[0]).toBe(declaredSenpiCli(senpiPackageDir))
   })
 
   test("#given an explicit provider extension #when process model admission runs #then its model is visible without credentials", async () => {

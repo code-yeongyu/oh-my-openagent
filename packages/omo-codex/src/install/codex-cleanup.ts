@@ -1,6 +1,6 @@
 import { isPlainRecord } from "./codex-cache-fs"
 import { lstat, readFile, readdir, rm, rmdir } from "node:fs/promises"
-import { homedir } from "node:os"
+import { userHomeDir } from "@oh-my-opencode/utils/home-directory"
 import { isAbsolute, join, relative, resolve } from "node:path"
 import { removeManagedCodexBins } from "./codex-cleanup-bins"
 import { cleanupCodexConfig, MANAGED_CODEX_AGENT_NAMES } from "./codex-cleanup-config"
@@ -37,7 +37,7 @@ export interface CodexCleanupResult {
 
 export async function cleanupCodexLight(input: CodexCleanupOptions = {}): Promise<CodexCleanupResult> {
   const env = input.env ?? process.env
-  const codexHome = resolve(input.codexHome ?? env.CODEX_HOME ?? join(homedir(), ".codex"))
+  const codexHome = resolve(input.codexHome ?? env.CODEX_HOME ?? join(userHomeDir(), ".codex"))
   const configPath = join(codexHome, "config.toml")
 
   // Read before anything is removed: this record lives inside the managed trees that the

@@ -10,8 +10,8 @@ import {
 import { type ConnectFailure, connectOrNotRunning } from "../device-service-core/src/hand-device-keys.ts"
 import { refuseIfLocalOnly } from "../device-service-core/src/local-only.ts"
 import { syncRequestHeaders } from "../memory-core/src/sync/contract-version"
-import type { Credentials } from "../omo-opencode/src/cli/service-auth/protocol"
-import type { DeviceServiceHandoff } from "../omo-opencode/src/cli/service-auth/session"
+import type { Credentials } from "../account-core/src/protocol"
+import type { DeviceServiceHandoff } from "../account-core/src/session"
 import packageJson from "./package.json" with { type: "json" }
 
 // omo#14471: a sign-in whose keys did not reach a service that left its endpoint file says so, with the cause and the
@@ -67,12 +67,10 @@ export function cliDeviceServiceHandoff(options: {
       if (!existsSync(deviceServiceEndpointPath(stateDir))) return
       try {
         const account = await accountOf(options.api, credentials, doFetch)
-        await handDeviceKeys({
+        const outcome = await handDeviceKeys({
           stateDir,
           connect,
           when: "always",
-          log: options.log,
-          onFailure: (cause, detail) => options.log(notHandedLine(cause, detail)),
           credential: {
             device: { id: credentials.device.id, name: credentials.device.name },
             signingPrivateKey: credentials.signingPrivateKey,
@@ -80,6 +78,7 @@ export function cliDeviceServiceHandoff(options: {
             account,
           },
         })
+        if (typeof outcome === "object") options.log(notHandedLine(outcome.notHanded, outcome.detail))
       } catch (error) {
         report("handing this sign-in to it")(error)
       }

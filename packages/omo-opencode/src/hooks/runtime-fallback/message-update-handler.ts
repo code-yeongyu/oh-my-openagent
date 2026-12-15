@@ -21,8 +21,6 @@ import { normalizeModelToCanonicalString } from "./normalize-model"
 import { isCompactionAgent, hasCompactionPart } from "../../shared/compaction-marker"
 import { isCompactionInFlight } from "../../shared/compaction-in-flight"
 
-export { hasVisibleAssistantResponse } from "./visible-assistant-response"
-
 export function createMessageUpdateHandler(deps: HookDeps, helpers: AutoRetryHelpers) {
   const {
     ctx,

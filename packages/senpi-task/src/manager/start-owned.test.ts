@@ -19,6 +19,7 @@ import {
 } from "./__fixtures__/manager-fakes"
 import { createTaskManager } from "./manager"
 import type { ManagedRunner, ManagedStartSpec, SpawnAdmission } from "./types"
+import { ownedTaskState } from "../store/__fixtures__/owned-task-state"
 
 const owner: DagTaskOwner = {
   kind: "dag",
@@ -41,7 +42,7 @@ describe("TaskManager.startOwned", () => {
   test("#given a new DAG owner #when started #then the initial claim persists the owner before launch", async () => {
     // given
     const project = tempProject()
-    const inner = createTaskRecordStore({ project_dir: project })
+    const inner = createTaskRecordStore(ownedTaskState(project))
     let claimedOwner: unknown
     const store: TaskRecordStore = {
       ...inner,
@@ -82,7 +83,7 @@ describe("TaskManager.startOwned", () => {
         return launch.promise
       },
     }
-    const firstStore = createTaskRecordStore({ project_dir: project })
+    const firstStore = createTaskRecordStore(ownedTaskState(project))
     const firstManager = createTaskManager({
       store: firstStore,
       runners: { "in-process": runner, process: runner },
@@ -91,7 +92,7 @@ describe("TaskManager.startOwned", () => {
       cwd: project,
     })
     const secondManager = createTaskManager({
-      store: createTaskRecordStore({ project_dir: project }),
+      store: createTaskRecordStore(ownedTaskState(project)),
       runners: { "in-process": runner, process: runner },
       planner: categoryPlanner(),
       config: settings({ default_concurrency: 5, max_depth: 1 }),
@@ -155,6 +156,27 @@ describe("TaskManager.startOwned", () => {
 
     // then
     expect(conflict).toEqual({
+      kind: "owner_conflict",
+      task_id: first.task_id,
+      existing_fingerprint: "fingerprint-1",
+      requested_fingerprint: "fingerprint-2",
+    })
+    expect(store.list().records).toHaveLength(1)
+    expect(inProcess.startedSpecs).toHaveLength(1)
+  })
+
+  test("#given a still-running owner from an older execAttempt #when the next attempt starts #then it refuses with owner_conflict naming that task and starts nothing", async () => {
+    // given - #11381: an amend or retry bumps the node's execAttempt; a child of the replaced attempt
+    // that is live again must never run beside a fresh one. The DAG layer decides what the claim is.
+    const { manager, store, inProcess } = makeManager()
+    const first = await manager.startOwned(baseSpec(), { ...owner, execAttempt: 0 })
+    if (first.kind !== "started") throw new Error("expected first start")
+
+    // when
+    const next = await manager.startOwned(baseSpec(), { ...owner, fingerprint: "fingerprint-2", execAttempt: 1 })
+
+    // then
+    expect(next).toEqual({
       kind: "owner_conflict",
       task_id: first.task_id,
       existing_fingerprint: "fingerprint-1",

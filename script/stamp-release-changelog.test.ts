@@ -21,6 +21,7 @@ const published = "## [5.1.44] - 2026-10-23\n\nPublished payload.\n"
 const scriptFiles = [
   "stamp-release-changelog.ts",
   "changelog-release-notes.ts",
+  "release-notes-budget.ts",
   "changelog-fragments.ts",
   "changelog-gate-rules.ts",
   "check-pr-changelog.ts",

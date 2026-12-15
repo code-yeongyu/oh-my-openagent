@@ -1,6 +1,17 @@
 import { afterEach, describe, expect, test } from "bun:test"
+import { readFileSync } from "node:fs"
+import { join } from "node:path"
+import type { ThreadCloseResult } from "./contracts"
 import { B_ROW, B_UNLOADED_MS, createRemoteThreadFixture } from "./thread-remote-fixture"
 import type { ThreadHostSession } from "./tools"
+
+// Exhaustive over the contract: a reason added to or dropped from ThreadCloseResult fails the typecheck here (omo#16509).
+const CLOSE_REASONS = {
+  closed: true,
+  already_closed: true,
+  retired: true,
+  already_retired: true,
+} satisfies Record<Extract<ThreadCloseResult, { readonly kind: "ok" }>["reason"], true>
 
 const { account, surface, cleanup } = createRemoteThreadFixture()
 afterEach(cleanup)
@@ -47,12 +58,12 @@ describe("thread_close: close a thread on this device or on another one", () => 
   })
 
   test("#given a local session that left its host before the close reached it #when thread_close names it #then it answers closed false", async () => {
-    const { run } = surface(undefined, { closeOutcome: "not_live" })
+    const { run } = surface(undefined, { closeOutcome: "already_closed" })
     expect(await run("thread_close", { thread: "dur-local" })).toEqual({
       kind: "ok",
       thread: "dur-local",
       closed: false,
-      reason: "not_live",
+      reason: "already_closed",
       dropped_deliveries: [],
     })
   })
@@ -140,7 +151,7 @@ describe("thread_close: close a thread on this device or on another one", () => 
       kind: "ok",
       thread: "dur-on-b",
       closed: false,
-      reason: "not_live",
+      reason: "already_closed",
       dropped_deliveries: [],
       device: "b",
     })
@@ -154,22 +165,60 @@ describe("thread_close: close a thread on this device or on another one", () => 
       kind: "ok",
       thread: "dur-on-b",
       closed: false,
-      reason: "not_live",
+      reason: "already_closed",
       dropped_deliveries: [],
       device: "b",
     })
   })
 
-  test("#given a thread with a session file but no live owner #when thread_close names it #then it answers closed false and closes nothing", async () => {
+  // 2026-11-27: a seat's old session whose terminal had closed answered thread_close `already_closed`, and the next delivery
+  // to it woke it for a headless turn. A close retires the thread whether or not anything runs it.
+  test("#given a thread with a session file but no live owner #when a seat takeover closes it naming its role and successor #then it is retired: a send is refused target_retired naming them, and a second close answers already_retired", async () => {
     const a = account()
-    const { run, closed } = surface(a.remote, { diskSessions: ["dur-saved"] })
-    expect(await run("thread_close", { thread: "dur-saved" })).toEqual({
+    const { run, closed, enqueuedFor } = surface(a.remote, { diskSessions: ["dur-saved"], sessionsDirectory: true })
+    expect(
+      await run("thread_close", { thread: "dur-saved", role: "kakao-dori", successor: "dur-next-seat" }),
+    ).toMatchObject({ kind: "ok", thread: "dur-saved", closed: true, reason: "retired", dropped_deliveries: [] })
+    expect(closed).toEqual([])
+    expect(await run("thread_send", { thread: "dur-saved", message: "report" })).toMatchObject({
+      kind: "error",
+      error: {
+        code: "target_retired",
+        details: { thread: "dur-saved", role: "kakao-dori", successor: "dur-next-seat" },
+      },
+    })
+    expect(enqueuedFor("dur-saved")).toBe(0)
+    expect(await run("thread_close", { thread: "dur-saved" })).toMatchObject({
       kind: "ok",
       thread: "dur-saved",
       closed: false,
-      reason: "not_live",
-      dropped_deliveries: [],
+      reason: "already_retired",
     })
+  })
+
+  test("#given a thread with no live owner whose messages this device's gateway holds for its wake #when thread_close names it, plain then forced #then the plain close names them and drops nothing, the forced one drops them and lists them (#14648)", async () => {
+    const a = account()
+    const { run, closed, store } = surface(a.remote, { diskSessions: ["dur-saved"] })
+    for (const message of ["first", "second"])
+      expect(await run("thread_send", { thread: "dur-saved", message })).toMatchObject({ kind: "ok" })
+    const held = (await store.list({ target_durable_id: "dur-saved" })).map((row) => row.delivery_id)
+    expect(held).toHaveLength(2)
+    expect(await run("thread_close", { thread: "dur-saved" })).toMatchObject({
+      kind: "error",
+      error: { code: "turn_active", details: { pending_deliveries: held, retry_with: { force: true } } },
+    })
+    expect((await store.list({ target_durable_id: "dur-saved" })).map((row) => row.state)).toEqual(["queued", "queued"])
+    expect(await run("thread_close", { thread: "dur-saved", force: true })).toEqual({
+      kind: "ok",
+      thread: "dur-saved",
+      closed: false,
+      reason: "already_closed",
+      dropped_deliveries: held,
+    })
+    expect((await store.list({ target_durable_id: "dur-saved" })).map((row) => [row.state, row.reason])).toEqual([
+      ["refused", "target_closed"],
+      ["refused", "target_closed"],
+    ])
     expect(closed).toEqual([])
   })
 
@@ -185,7 +234,8 @@ describe("thread_close: close a thread on this device or on another one", () => 
     const { run, closed } = surface(undefined, { sessions: [terminal] })
     expect(await run("thread_close", { thread: "dur-tui" })).toMatchObject({
       kind: "error",
-      error: { code: "unsupported" },
+      // omo#14478: a terminal thread on another device answers this same retry (thread-remote.test.ts).
+      error: { code: "unsupported", details: { retry_with: { graceful: true } } },
     })
     expect(closed).toEqual([])
   })
@@ -296,5 +346,16 @@ describe("thread_close: close a thread on this device or on another one", () => 
     expect(result.error.message).toContain("thread value")
     expect(result.error.message).toContain("dur-local")
     expect(result.error.next_action).toContain("thread value")
+  })
+
+  test("#given the thread_close reasons and their producers #then none answers the pre-FAP reason not_live", () => {
+    expect(Object.keys(CLOSE_REASONS)).not.toContain("not_live")
+    const producers = [...new Bun.Glob("**/*.ts").scanSync(import.meta.dir)].filter(
+      (file) => !file.endsWith(".test.ts"),
+    )
+    expect(producers.length).toBeGreaterThan(0)
+    expect(
+      producers.filter((file) => readFileSync(join(import.meta.dir, file), "utf8").includes('"not_live"')),
+    ).toEqual([])
   })
 })

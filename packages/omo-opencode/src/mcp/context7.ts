@@ -6,7 +6,7 @@ type RemoteMcpConfig = {
   readonly oauth: false
 }
 
-export function createContext7Config(env: Record<string, string | undefined> = process.env): RemoteMcpConfig {
+function createContext7Config(env: Record<string, string | undefined> = process.env): RemoteMcpConfig {
   const context7ApiKey = normalizeContext7ApiKey(env.CONTEXT7_API_KEY)
 
   return {

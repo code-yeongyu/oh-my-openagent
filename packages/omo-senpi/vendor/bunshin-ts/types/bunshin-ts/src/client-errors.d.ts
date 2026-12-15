@@ -1,10 +1,6 @@
 export declare class MachineHubConnectError extends Error {
     constructor(message: string, cause?: Error);
 }
-export declare class TreeTransferUnsupportedError extends Error {
-    readonly code = "tree_transfer_unsupported";
-    constructor(machineId: string);
-}
 type LedgerMismatchDetails = {
     readonly taskId: string;
     readonly stepName: string;
