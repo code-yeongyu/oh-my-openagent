@@ -170,7 +170,7 @@
     "packages/omo-native/test/daemon.test.ts: omo doctor",
     "packages/omo-native/test/diagnostics-core.test.ts: omo doctor x2",
     "packages/omo-native/test/doctor-pi-config.test.ts: omo doctor x2",
-    "packages/omo-native/test/doctor-reflection-lock.test.ts: omo doctor x4",
+    "packages/omo-native/test/doctor-reflection-lock.test.ts: omo doctor x5",
     "packages/omo-native/test/engine-trust-doctor.test.ts: omo doctor",
     "packages/omo-native/test/keychain-helper-doctor.test.ts: omo doctor x2",
     "packages/omo-native/test/launch-spec-mode.test.ts: omo doctor x3",

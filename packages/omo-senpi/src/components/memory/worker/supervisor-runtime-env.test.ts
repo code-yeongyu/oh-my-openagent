@@ -42,6 +42,7 @@ test("#given no inherited runtime switch #when launching a supervisor #then the 
           transcript: join(root, "transcript"),
           persona: join(root, "persona"),
           prompt: join(root, "prompt"),
+          commitMessage: join(root, "commit-message.txt"),
         },
         mergePolicy: "auto",
         worktree: {
