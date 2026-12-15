@@ -10,7 +10,11 @@ import { CATEGORY_FALLBACK_CHAINS } from "./fallback-chains"
 import { resolveCategory } from "./resolver"
 import type { SenpiModelPort, SenpiModelRegistryPort } from "./types"
 
-const ARGON_RUNG = { providers: ["google", "google-vertex", "opencode"], model: "gemini-4-argon", variant: "low" } as const
+const ARGON_RUNG = {
+  providers: ["google", "google-vertex", "opencode"],
+  model: "gemini-4-argon",
+  variant: "low",
+} as const
 
 function model(provider: string, id: string): SenpiModelPort {
   return { provider, id }
