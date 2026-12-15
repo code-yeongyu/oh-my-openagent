@@ -174,7 +174,15 @@ export {
   resolveCategory,
 } from "./category"
 export { withoutExcludedFallbacks, withoutExcludedSelectors } from "./manager/exclude-fallbacks"
-export { withoutExcludedModels } from "./model-exclusion"
+export { withinAllowedProviders, withoutExcludedModels } from "./model-exclusion"
+export {
+  refuseChildWhenEngineCannotEnforce,
+  refuseLaunchOutsideAllowedProviders,
+  refuseCompactionWhenEngineCannotEnforce,
+  refuseUnlistedProviderRequest,
+  type EngineRefusalProbe,
+} from "./provider-request-gate"
+export { endpointHost, type ResolveRouteGateway, type TaskRoute } from "./manager/task-route"
 export { resolveTaskAgents } from "./agents/task-agents"
 export type {
   BuiltinCategoryDefinition,

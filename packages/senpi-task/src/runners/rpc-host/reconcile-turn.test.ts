@@ -130,6 +130,7 @@ describe("host turn reconciliation authority", () => {
     try {
       // The first host dies during the original turn. Reopening delivers one continuation.
       const delivered = host.waitForCommand("prompt")
+      host.crash()
       await host.restart()
       await recovering[0]!.promise
       reopen[0]!.resolve()
@@ -140,6 +141,7 @@ describe("host turn reconciliation authority", () => {
 
       // The next host dies after that delivery, with no assistant message ever written.
       const outcome = handle.waitForOutcome()
+      host.crash()
       await host.restart()
       await recovering[1]!.promise
       reopen[1]!.resolve()

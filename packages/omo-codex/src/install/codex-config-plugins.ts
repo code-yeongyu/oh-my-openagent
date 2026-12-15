@@ -1,5 +1,6 @@
 import { appendBlock, findTomlSection, replaceOrInsertSetting } from "./toml-section-editor"
 import { removeTomlSections } from "./codex-config-toml-sections"
+import { hasTomlSetting } from "./toml-setting-reader"
 import type { CodexInstallPlatform, TrustedHookState } from "./types"
 
 export function ensurePluginEnabled(config: string, pluginKey: string): string {
@@ -44,6 +45,7 @@ function ensurePluginMcpEnabled(config: string, pluginKey: string, serverName: s
   if (pluginSection) {
     const inline = findInlineMcpServersLine(pluginSection.text)
     if (inline) return insertInlineMcpServer(config, pluginSection, inline, serverName, enabledValue)
+    if (hasTomlSetting(pluginSection.text, `${pluginHeader}.mcp_servers.${serverName}`)) return config
     if (hasDottedMcpServersKey(pluginSection.text)) {
       return replaceOrInsertSetting(config, pluginSection, `mcp_servers.${serverName}.enabled`, enabledValue)
     }
@@ -59,14 +61,14 @@ interface InlineMcpServersLine {
 function findInlineMcpServersLine(sectionText: string): InlineMcpServersLine | null {
   let offset = 0
   for (const line of sectionText.split("\n")) {
-    if (/^\s*(?:mcp_servers|"mcp_servers")\s*=\s*\{/.test(line)) return { offset, line }
+    if (/^\s*(?:mcp_servers|"mcp_servers"|'mcp_servers')\s*=\s*\{/.test(line)) return { offset, line }
     offset += line.length + 1
   }
   return null
 }
 
 function hasDottedMcpServersKey(sectionText: string): boolean {
-  return sectionText.split("\n").some((line) => /^\s*(?:mcp_servers|"mcp_servers")\s*\./.test(line))
+  return sectionText.split("\n").some((line) => /^\s*(?:mcp_servers|"mcp_servers"|'mcp_servers')\s*\./.test(line))
 }
 
 function insertInlineMcpServer(
@@ -78,7 +80,7 @@ function insertInlineMcpServer(
 ): string {
   const value = stripUnquotedInlineComment(inline.line).trimEnd()
   const body = value.slice(value.indexOf("{") + 1, value.lastIndexOf("}"))
-  if (new RegExp(`(?:^|[{,\\s])"?${serverName}"?\\s*[=.]`).test(body)) return config
+  if (new RegExp(`(?:^|[{,\\s])(?:${serverName}|"${serverName}"|'${serverName}')\\s*[=.]`).test(body)) return config
   const closeIndex = value.lastIndexOf("}")
   const separator = body.trim().length === 0 ? " " : ", "
   const head = value.slice(0, closeIndex).trimEnd()

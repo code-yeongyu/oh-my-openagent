@@ -19,6 +19,7 @@ async function writeOmoConfig(input: string): Promise<{ readonly output: string;
   const root = await mkdtemp(join(tmpdir(), "omo-codex-plugin-mcp-toml-"))
   tempRoots.push(root)
   const configPath = join(root, "config.toml")
+  Bun.TOML.parse(input)
   await writeFile(configPath, input)
   await updateCodexConfig({
     configPath,
@@ -102,6 +103,41 @@ describe("codex-config plugin MCP policy TOML shapes (#16581)", () => {
     // then
     expect(output).toContain("context7 = { enabled = false }")
     expect(omoMcpServers(parsed)).toEqual({ context7: { enabled: false }, git_bash: { enabled: false } })
+  })
+
+  for (const assignment of [
+    "mcp_servers.context7 = { enabled = false }",
+    "'mcp_servers'.'context7' = { enabled = false }",
+    '"mcp_servers"."context7" = { enabled = false }',
+    "mcp_servers = { 'context7' = { enabled = false } }",
+    "'mcp_servers' = { context7 = { enabled = false } }",
+    "'mcp_servers' = { 'context7' = { enabled = false } }",
+  ]) {
+    test(`#given ${assignment} #when installing #then preserves the inline server and emits valid TOML`, async () => {
+      // given
+      const input = ['[plugins."omo@sisyphuslabs"]', `${assignment} # keep user choice`, ""].join("\n")
+
+      // when
+      const { output, parsed } = await writeOmoConfig(input)
+
+      // then
+      expect(output).toContain("# keep user choice")
+      expect(omoMcpServers(parsed)).toEqual({ context7: { enabled: false }, git_bash: { enabled: false } })
+    })
+  }
+
+  test("#given literal-quoted outer inline table #when installing #then preserves unrelated entries", async () => {
+    // given
+    const input = ['[plugins."omo@sisyphuslabs"]', "'mcp_servers' = { lsp = { enabled = true } } # keep lsp", ""].join("\n")
+
+    // when
+    const { output, parsed } = await writeOmoConfig(input)
+
+    // then
+    expect(output).toContain("# keep lsp")
+    expect(omoMcpServers(parsed)).toEqual({
+      lsp: { enabled: true }, context7: { enabled: true }, git_bash: { enabled: false },
+    })
   })
 
   test("#given nested [mcp_servers.x] tables #when installing #then the existing tables are updated without duplicates", async () => {

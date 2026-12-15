@@ -6,28 +6,43 @@ on:
     paths:
       - "packages/get-worker/**"
       - ".github/workflows/get-worker-deploy.yml"
+      - ".github/scripts/cloudflare-worker-bundle.sh"
   workflow_dispatch:
+    inputs:
+      dry_run:
+        description: "Build, then run the hosted deploy path with `--dry-run` and no token; deploys nothing"
+        type: boolean
+        default: false
 
 concurrency:
   group: get-worker-deploy
   cancel-in-progress: false
 
+permissions:
+  contents: read
+
+# Key placement (#16412): the build runs on InstaBox with no key; only `wrangler deploy` runs with the token, on a
+# minimal GitHub-hosted job that receives the bundle by name and sha256 and refuses a mismatch.
+env:
+  # A stalled download fails within a minute and the caller's retry runs, instead of holding the job until its
+  # timeout: git (actions/checkout, the shared-skill submodules) and npm otherwise wait on a dead connection for
+  # 10 minutes or more (dev push run 49275308210, #16412). script/ci-job-timeouts.test.ts requires these keys.
+  GIT_HTTP_LOW_SPEED_LIMIT: "1000"
+  GIT_HTTP_LOW_SPEED_TIME: "60"
+  npm_config_fetch_timeout: "60000"
+  npm_config_fetch_retries: "3"
+
 jobs:
-  deploy:
+  build:
     if: github.repository == 'code-yeongyu/oh-my-openagent'
-    # Pin until this release/deploy path is proven on Ubuntu 26.04: #9943.
-    runs-on: ubuntu-24.04
-    # The Sisyphus Labs account (moved 2026-10-09). The token in this environment can edit Workers scripts and
-    # the omo.dev zone's routes; it has NO D1 access, so migrations are applied by a separate reviewed step.
-    environment:
-      name: omo-production
-      url: https://get.omo.dev
+    runs-on: instabox-small
+    timeout-minutes: 15
+    outputs:
+      archive_sha256: ${{ steps.pack.outputs.archive_sha256 }}
+      wrangler_version: ${{ steps.pack.outputs.wrangler_version }}
     defaults:
       run:
         working-directory: packages/get-worker
-    permissions:
-      contents: read
-      deployments: write
     steps:
       - uses: actions/checkout@v7
       - uses: oven-sh/setup-bun@v2
@@ -36,13 +51,123 @@ jobs:
       - run: bun install --frozen-lockfile
       - name: Refuse to deploy over a pending D1 migration
         run: bash scripts/check-migrations-applied.sh migrations
-      - name: Deploy
-        uses: cloudflare/wrangler-action@v4
+      - name: Bundle and pack the Worker (no token)
+        id: pack
+        working-directory: .
+        run: bash .github/scripts/cloudflare-worker-bundle.sh pack packages/get-worker "$RUNNER_TEMP/get-worker.tgz" >> "$GITHUB_OUTPUT"
+      - uses: actions/upload-artifact@v7
         with:
-          apiToken: ${{ secrets.CLOUDFLARE_API_TOKEN }}
-          accountId: 6511ce566bfe27228f536a8fb9448be5
-          workingDirectory: packages/get-worker
-          command: deploy
+          name: get-worker-bundle
+          path: ${{ runner.temp }}/get-worker.tgz
+          retention-days: 1
+          if-no-files-found: error
+      - name: Write job summary
+        if: always()
+        shell: bash
+        working-directory: .
+        env:
+          JOB_SUMMARY_TITLE: get.omo.dev build
+          JOB_SUMMARY_STATUS: ${{ job.status }}
+          JOB_SUMMARY_DETAILS: |
+            - Refuses a pending D1 migration, bundles the omo-get Worker without a token and uploads it with its sha256.
+            - Archive sha256: `${{ steps.pack.outputs.archive_sha256 }}`; wrangler `${{ steps.pack.outputs.wrangler_version }}`.
+          JOB_SUMMARY_NEXT: A pending-migration stop means the migration must be applied through the reviewed step first; a bundle failure is a build error in packages/get-worker.
+        run: GITHUB_STEP_SUMMARY="$GITHUB_STEP_SUMMARY" bash .github/scripts/write-job-summary.sh
+
+  deploy:
+    needs: build
+    if: github.repository == 'code-yeongyu/oh-my-openagent' && inputs.dry_run != true
+    runs-on: ubuntu-24.04
+    timeout-minutes: 10
+    # The Sisyphus Labs account (moved 2026-10-09). The token in this environment can edit Workers scripts and
+    # the omo.dev zone's routes; it has NO D1 access, so migrations are applied by a separate reviewed step.
+    environment:
+      name: omo-production
+      url: https://get.omo.dev
+    permissions:
+      contents: read
+      deployments: write
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
+        with:
+          sparse-checkout: |
+            .github/scripts/cloudflare-worker-bundle.sh
+            .github/scripts/write-job-summary.sh
+          sparse-checkout-cone-mode: false
+          persist-credentials: false
+      - uses: oven-sh/setup-bun@0c5077e51419868618aeaa5fe8019c62421857d6 # v2
+        with:
+          bun-version: "1.4.4"
+      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8
+        with:
+          name: get-worker-bundle
+          path: ${{ runner.temp }}/bundle
+      - name: Deploy
+        env:
+          CLOUDFLARE_API_TOKEN: ${{ secrets.CLOUDFLARE_API_TOKEN }}
+          CLOUDFLARE_ACCOUNT_ID: 6511ce566bfe27228f536a8fb9448be5
+          ARCHIVE_SHA256: ${{ needs.build.outputs.archive_sha256 }}
+          WRANGLER_VERSION: ${{ needs.build.outputs.wrangler_version }}
+        run: |
+          set +x
+          bash .github/scripts/cloudflare-worker-bundle.sh deploy "$RUNNER_TEMP/bundle/get-worker.tgz" "$ARCHIVE_SHA256" "$WRANGLER_VERSION"
+      - name: Write job summary
+        if: always()
+        shell: bash
+        env:
+          JOB_SUMMARY_TITLE: get.omo.dev deploy
+          JOB_SUMMARY_STATUS: ${{ job.status }}
+          JOB_SUMMARY_DETAILS: |
+            - Verifies the build's archive sha256, then deploys the omo-get Worker with wrangler `${{ needs.build.outputs.wrangler_version }}`.
+          JOB_SUMMARY_NEXT: A digest refusal means the artifact is not the one the build produced; otherwise check wrangler authentication.
+        run: GITHUB_STEP_SUMMARY="$GITHUB_STEP_SUMMARY" bash .github/scripts/write-job-summary.sh
+
+  deploy-dry-run:
+    needs: build
+    if: github.repository == 'code-yeongyu/oh-my-openagent' && inputs.dry_run == true
+    runs-on: ubuntu-24.04
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
+        with:
+          sparse-checkout: |
+            .github/scripts/cloudflare-worker-bundle.sh
+            .github/scripts/write-job-summary.sh
+          sparse-checkout-cone-mode: false
+          persist-credentials: false
+      - uses: oven-sh/setup-bun@0c5077e51419868618aeaa5fe8019c62421857d6 # v2
+        with:
+          bun-version: "1.4.4"
+      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8
+        with:
+          name: get-worker-bundle
+          path: ${{ runner.temp }}/bundle
+      - name: Deploy dry run (no token, uploads nothing)
+        env:
+          ARCHIVE_SHA256: ${{ needs.build.outputs.archive_sha256 }}
+          WRANGLER_VERSION: ${{ needs.build.outputs.wrangler_version }}
+        run: bash .github/scripts/cloudflare-worker-bundle.sh deploy "$RUNNER_TEMP/bundle/get-worker.tgz" "$ARCHIVE_SHA256" "$WRANGLER_VERSION" --dry-run
+      - name: Write job summary
+        if: always()
+        shell: bash
+        env:
+          JOB_SUMMARY_TITLE: get.omo.dev deploy dry run
+          JOB_SUMMARY_STATUS: ${{ job.status }}
+          JOB_SUMMARY_DETAILS: |
+            - Runs the deploy job's exact path (digest check, unpack, `wrangler deploy --no-bundle` of the built bundle) with `--dry-run` and no token.
+          JOB_SUMMARY_NEXT: Compare its "Total Upload" line with the build job's dry run; a difference means the deploy would not upload the bundle the build produced.
+        run: GITHUB_STEP_SUMMARY="$GITHUB_STEP_SUMMARY" bash .github/scripts/write-job-summary.sh
+
+  smoke:
+    needs: deploy
+    runs-on: instabox-small
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          sparse-checkout: |
+            .github/scripts/write-job-summary.sh
+          sparse-checkout-cone-mode: false
       - name: Smoke the live endpoints
         run: |
           set -euo pipefail
@@ -52,12 +177,10 @@ jobs:
       - name: Write job summary
         if: always()
         shell: bash
-        working-directory: .
         env:
-          JOB_SUMMARY_TITLE: get.omo.dev deploy
+          JOB_SUMMARY_TITLE: get.omo.dev smoke
           JOB_SUMMARY_STATUS: ${{ job.status }}
           JOB_SUMMARY_DETAILS: |
-            - Refuses to deploy while a D1 migration is pending, then deploys the omo-get Worker.
-            - Smoke-checks healthz, install.sh caching and the latest channel.
-          JOB_SUMMARY_NEXT: A pending-migration stop means the migration must be applied through the reviewed step first; otherwise check wrangler authentication.
+            - Smoke-checks healthz, install.sh caching and the latest channel after the deploy.
+          JOB_SUMMARY_NEXT: A failure here is a fault in the deployed Worker; roll back with `wrangler rollback` from a maintainer machine.
         run: GITHUB_STEP_SUMMARY="$GITHUB_STEP_SUMMARY" bash .github/scripts/write-job-summary.sh
