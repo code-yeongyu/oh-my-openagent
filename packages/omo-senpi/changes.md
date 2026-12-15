@@ -1,3 +1,31 @@
+## 2026-12-15 - Preserve session messages and release idle RPC workers (#16832)
+
+Senpi 2026.12.14-5 preserves session messages during concurrent saves and lets an RPC shard exit after its owner leaves, even if a former client is still observing it. Set `SENPI_DELIVERY_TIMING=1` to see where incoming messages wait without logging their contents.
+
+## 2026-12-14 - Finish an expired opening on takeover (#16797)
+
+The wake carrier now settles an inherited opening just like a first open. It signals the existing receiver on refusal, schedules transient retries and activates a successful open before requesting a drain. A stale opener releases only its own attachment.
+
+## 2026-12-14 - Update the Senpi runtime for RPC close and handoff (#16792)
+
+Senpi 2026.12.14-2 keeps the final status update when it closes a session, reports `restoring` during handoff and stops shared MCP servers when the host exits.
+
+## 2026-12-13 - Senpi 2026.12.13 (#16679)
+
+The macOS daemon checks ownership without spawning `ps` under Seatbelt. Compaction now reserves space for the summary and runs without tools.
+
+## 2026-12-12 - Limit delegated tasks to listed providers (#10378)
+
+Set `task.allowedProviders` to the provider ids you allow, for example `["opencodex"]`. Every category, subagent and model override is held to the list, fallbacks included, and a project config can only narrow a user's list, never widen it. Unset keeps today's behavior; an empty or malformed list allows nothing.
+
+The limit is fail-closed. A senpi engine without code-yeongyu/senpi#8465 cannot refuse a provider request once it is about to be sent, so while `task.allowedProviders` is set, every delegated task on such an engine is refused at start with `DelegationRefusedEngineCannotEnforce`. Upgrade to a senpi release that includes #8465 to delegate again, or remove `task.allowedProviders`.
+
+One case is not covered: a config file that cannot be read when the session starts is not loaded at all, so a list it holds is not enforced in either edition until the file is readable and the session restarts. A list saved malformed during a session applies at once and allows nothing. Process children are held to the list at launch too: a launch whose model is unlisted is refused, and a DAG node that would run as its own process without the omo extension is refused while the list is set (run it on the task host instead).
+
+## 2026-12-12 - Age-based retention for `.omo/evidence/` (#10799)
+
+New `evidence-retention` component: on `session_start` (deferred past first paint) it reads `evidence.retention_days` (omo-config-core `resolveEvidenceRetentionDays`, default 30, `0` = off) for the session cwd and runs ulw-loop's `sweepExpiredEvidence`. That sweep ages each top-level `.omo/evidence/` folder (and each `ulw/<session>` folder) by its newest entry's lstat mtime. It refuses a symlinked `.omo` or `.omo/evidence`, never follows links inside the tree, and refuses a cwd that is the home directory or contains it (compared as given and as real paths). `resolveEvidenceRetentionDays` takes the whole load result and throws when it carries a `read`, `parse`, `validation`, `invalid-value` or `profile` diagnostic, so a broken config skips the sweep with a warning instead of falling back to the default; the component reads the plain `loadOmoConfig` view so model-reference diagnostics do not block it. Removals are logged through the component logger. The Codex edition runs the same sweep from a new `ulw-execute-continuation` SessionStart hook.
+
 ## 2026-12-05 - The local launcher warns on a plugin build older than the checkout (#PRNUM)
 
 `plugin/scripts/build-stamp.mjs` owns the stamp. `build:senpi-plugin:stage` and the local installer's build (`ensurePluginArtifacts`) run it right after `build-extension.mjs`, as its own step because `build-extension.mjs` is part of every committed bundle's source digest; with `OMO_SENPI_PLUGIN_OUTPUT` set it writes none, and an unreadable HEAD removes an older stamp. The rendered launcher imports `staleBuildWarning` from the checkout inside a guard, because the launcher outlives the checkout's version. A hit is any changed path on `bundle-inputs.json` (files, or below its directories) or a change to the map itself, unless `git ls-files` shows the plugin bundles tracked and none modified (the checkout carries HEAD's committed build, which CI keeps current). Must not break: the stamp stays out of every package (`verify-omo-ai-payload.mjs` forbids `plugin/.build-stamp`), an unresolvable HEAD stays silent rather than guessed, and the launcher starts whatever the check does.

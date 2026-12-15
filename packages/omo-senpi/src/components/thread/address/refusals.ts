@@ -1,7 +1,7 @@
 import { deviceLabel, formatAddress, type AddressRefusal } from "@oh-my-opencode/thread-address-core"
 import type { ThreadAddressError, ThreadCandidate } from "../addressing"
 import { threadToolFailure, type ThreadErrorCode, type ThreadToolFailure } from "../errors"
-import { carryProvenance, refusal as textRefusal } from "../refusal-texts"
+import { carryProvenance, provenanceOf, refusal as textRefusal } from "../refusal-texts"
 
 /** A refusal as the thread tools answer it: a taxonomy code, the message, the recovery step and the details. */
 export type ThreadRefusal = ThreadAddressError & { readonly details?: Readonly<Record<string, unknown>> }
@@ -32,6 +32,33 @@ export function asFailure(refused: ThreadRefusal): ThreadToolFailure {
 
 const labels = (ids: readonly string[], names: readonly string[]): string =>
   ids.map((id, index) => deviceLabel({ id, name: names[index] ?? "" })).join(", ")
+
+const SILENT_DEVICES = new Set(["address.device_unanswered", "address.listing_incomplete"])
+const idsOf = (value: unknown): readonly string[] =>
+  Array.isArray(value) ? value.filter((item): item is string => typeof item === "string") : []
+
+/**
+ * #15128 (relay daemon #1548): while this device's service holds other devices' answers for its relay stream pairs
+ * (`heldHere`), a refusal because devices did not answer names THIS device as the cause, `local_relay_not_ready`,
+ * never the devices as slow: retrying them cannot help. Any other answer stays as it is.
+ */
+export function localRelayCause<R extends { readonly kind: "ok" }>(
+  refused: R | ThreadRefusal,
+  here: { readonly here: string | null; readonly heldHere?: true } | undefined,
+): R | ThreadRefusal {
+  if (refused.kind !== "error" || here?.heldHere !== true) return refused
+  const template = provenanceOf(refused)?.id
+  if (template === undefined || !SILENT_DEVICES.has(template)) return refused
+  const devices = idsOf(refused.details?.["devices"])
+  const names = idsOf(refused.details?.["device_names"])
+  return asThreadRefusal(
+    textRefusal(
+      "address.local_relay_not_ready",
+      { devices: labels(devices, names), here: here.here ?? "this device" },
+      { ...refused.details, reason: "local_relay_not_ready", device: here.here, state: "service_degraded" },
+    ),
+  )
+}
 
 /** A failure refusal() produced, as the thread tools answer it. */
 const asThreadRefusal = (failure: ThreadToolFailure): ThreadRefusal =>

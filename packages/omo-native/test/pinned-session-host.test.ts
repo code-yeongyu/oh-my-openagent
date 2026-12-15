@@ -5,11 +5,10 @@ import { tmpdir } from "node:os"
 import { dirname, join } from "node:path"
 import {
   launchdSessionHostPlist,
-  SESSION_HOST_LAUNCHD_LABEL,
-  SESSION_HOST_SYSTEMD_UNIT,
   SessionHostLaunch,
   systemdSessionHostUnit,
 } from "../../device-service-core/src/cold-wake/session-host-unit.ts"
+import { deviceServiceUnitNames } from "../../device-service-core/src/instance-names.ts"
 import { withPinnedColdStart } from "../bin/lib/pinned-session-host.js"
 
 // omo#15401: on a machine whose operator host is the always-on session host unit (`omo daemon run --pinned`), every
@@ -27,12 +26,22 @@ function scratch(): string {
   return root
 }
 
-function installUnit(home: string, agentDir: string, platform: "linux" | "darwin"): void {
-  const launch = SessionHostLaunch.from({ omoBin: "/opt/omo-launcher/omo", execPath: process.execPath, agentDir })
+/** Installs the session host unit of the device service instance at `stateDir` (the default one when absent). */
+function installUnit(home: string, agentDir: string, platform: "linux" | "darwin", stateDir?: string): void {
+  const launch = SessionHostLaunch.from({
+    omoBin: "/opt/omo-launcher/omo",
+    execPath: process.execPath,
+    agentDir,
+    stateDir,
+  })
+  const units = deviceServiceUnitNames(stateDir ?? join(home, ".omo", "device-service"), { platform, env: {}, home })
   const [path, text] =
     platform === "linux"
-      ? [join(home, ".config", "systemd", "user", SESSION_HOST_SYSTEMD_UNIT), systemdSessionHostUnit(launch)]
-      : [join(home, "Library", "LaunchAgents", `${SESSION_HOST_LAUNCHD_LABEL}.plist`), launchdSessionHostPlist(launch)]
+      ? [join(home, ".config", "systemd", "user", units.sessionHostSystemdUnit), systemdSessionHostUnit(launch)]
+      : [
+          join(home, "Library", "LaunchAgents", `${units.sessionHostLaunchdLabel}.plist`),
+          launchdSessionHostPlist(launch, units.sessionHostLaunchdLabel),
+        ]
   mkdirSync(dirname(path), { recursive: true })
   writeFileSync(path, text)
 }
@@ -51,6 +60,26 @@ for (const platform of ["linux", "darwin"] as const) {
     installUnit(home, join(home, "other-agent"), platform)
     const env = { HOME: home }
     expect(withPinnedColdStart(env, join(home, "agent"), platform)).toEqual(env)
+  })
+
+  // omo#16914: an operator host started for a second device service instance is pinned by that instance's unit only.
+  test(`#given a ${platform} second device service instance's unit for this agent dir #when its host start's env is built #then only that instance's env pins it`, () => {
+    const home = scratch()
+    const agentDir = join(home, "agent-b")
+    // A POSIX-absolute dir is absolute on every host, so a Windows runner simulates this platform faithfully.
+    const stateDir = "/srv/omo-instances/b/device-service"
+    installUnit(home, agentDir, platform, stateDir)
+    const instanceEnv = { HOME: home, OMO_DEVICE_SERVICE_STATE_DIR: stateDir }
+    expect(withPinnedColdStart(instanceEnv, agentDir, platform).SENPI_RPC_HOST_COLD_START).toBe("persistent")
+    expect(withPinnedColdStart({ HOME: home }, agentDir, platform)).toEqual({ HOME: home })
+  })
+
+  test(`#given only the default ${platform} unit for this agent dir #when a second instance's host start's env is built #then it is left transient`, () => {
+    const home = scratch()
+    const agentDir = join(home, "agent")
+    installUnit(home, agentDir, platform)
+    const instanceEnv = { HOME: home, OMO_DEVICE_SERVICE_STATE_DIR: "/srv/omo-instances/b/device-service" }
+    expect(withPinnedColdStart(instanceEnv, agentDir, platform)).toEqual(instanceEnv)
   })
 }
 

@@ -4,6 +4,7 @@ import type { TeardownStepDeadline } from "./teardown-budget"
 
 import type { ManagedChildHandle } from "../manager/child-handle"
 import type { ForgetOptions } from "../manager/types"
+import type { TerminateOptions } from "../runners/types"
 import type { AwaitingInputReason, TaskRecord, TaskStatus } from "../state"
 import type { IsolationRuntime, OwnerProbe } from "../isolation"
 import type { TaskRecordStore } from "../store"
@@ -49,7 +50,7 @@ export type ResidentHandle = {
   dispose(): Promise<void>
   // Rpc: SIGTERM then SIGKILL escalation. Host-session: abort + close_session, never a signal.
   // In-process: no-op (no OS process to signal).
-  terminate(): Promise<void>
+  terminate(options?: TerminateOptions): Promise<void>
   // From here no transport recovery may bring the child back; a host reached again only ends it (omo#9403).
   markStopping?(): void
   // Host-session: the host ANSWERED this handle's end of the session (its close_session, or a close it
@@ -262,6 +263,9 @@ export type LifecycleDeps = {
   // How long a close this process must see confirmed (a failed rung, an expired record) waits for the
   // daemon's answer before it counts as unconfirmed. Defaults to 10s.
   readonly hostCloseTimeoutMs?: number
+  // How much longer a runtime-fallback handoff waits for a close still unconfirmed after that, before it ends the
+  // task: the daemon is often still settling the failed turn when it is asked to close it (#16901). Defaults to 50s.
+  readonly fallbackHandoffCloseGraceMs?: number
 }
 
 export function injectedLifecycleReattachPorts(deps: LifecycleDeps): LifecycleReattachPorts | undefined {
