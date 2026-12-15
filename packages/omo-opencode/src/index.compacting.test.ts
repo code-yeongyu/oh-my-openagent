@@ -415,10 +415,10 @@ describe("experimental.compaction.autocontinue pre-compaction turn gate (#12118)
   })
 
   it.each([
-    ["resolves to an error", { error: { message: "unavailable" } }, true],
-    ["resolves without data", {}, true],
-    ["resolves to a successful empty list", { data: [] }, false],
-  ])("after a completed answer, when the todo read %s, autocontinue enabled is %p", async (_label, todoResponse, expected) => {
+    ["resolves to an error", true, { error: { message: "unavailable" } }],
+    ["resolves without data", true, {}],
+    ["resolves to a successful empty list", false, { data: [] }],
+  ])("after a completed answer, when the todo read %s, autocontinue enabled is %p", async (_label, expected, todoResponse) => {
     //#given
     const client = {
       session: {
