@@ -74,6 +74,42 @@ describe("facts launch ownership", () => {
 })
 
 describe("quick-pinned facts launch", () => {
+  test.each(["OMO_OFFLINE", "SENPI_OFFLINE", "PI_OFFLINE"])(
+    "#given %s only in the facts runner environment #when a pinned model is absent #then the catalog refresh stays offline",
+    async (flag) => {
+      const { root, identity, queue } = await fixture()
+      const network: (boolean | undefined)[] = []
+      const runner = new FactsExtractorRunner({
+        identity,
+        queue,
+        cwd: root,
+        env: { [flag]: "1" },
+        loadConfig: () => ({
+          config: { categories: { quick: { models: ["router/missing"] } } },
+          diagnostics: [],
+          layers: [],
+          sources: [],
+        }),
+        resolveModelRegistry: () => ({
+          getAvailable: () => [],
+          find: () => undefined,
+          modelRuntime: {
+            refresh: async ({ allowNetwork }: { allowNetwork?: boolean }) => {
+              network.push(allowNetwork)
+              return { errors: new Map() }
+            },
+          },
+        }),
+      })
+
+      const result = await runner.launchPending()
+
+      expect(network).toEqual([false])
+      expect(result.status).toBe("skipped")
+      expect(await queue.listPending()).toHaveLength(1)
+    },
+  )
+
   test("#given no facts deadline override #when the batch launches #then the ledger deadline is fifteen minutes after launch", async () => {
     // given
     const { root, identity, queue } = await fixture()

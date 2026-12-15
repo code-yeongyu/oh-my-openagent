@@ -2,7 +2,7 @@ import { afterEach, describe, expect, test } from "bun:test"
 import { resolveAddress, type ResolveOptions } from "."
 import { withCallDeadline } from "../../call-budget/call-deadline"
 import { UNKNOWN_CALLER } from "../tools/ports"
-import { B, B_TWIN, OFF, QUIET, T, createTwoDevices, type TwoDeviceOptions } from "./testing/two-devices"
+import { B, B_TWIN, HERE, OFF, QUIET, T, createTwoDevices, type TwoDeviceOptions } from "./testing/two-devices"
 
 const cleanups: Array<() => Promise<void>> = []
 afterEach(async () => {
@@ -128,6 +128,21 @@ describe("#given the refusal table of design section 5 #when each condition is m
     if (resolved.kind !== "error") throw new Error("expected a refusal")
     expect(resolved.message).toContain(B.id)
     expect(resolved.next_action).toContain("thread_list")
+  })
+
+  test("#given this device's service holds other devices' answers (service_degraded, streams_not_ready) #when B misses the round #then the refusal names this device as the cause, local_relay_not_ready, not B as slow (#15128)", async () => {
+    const held = { plan: "service_degraded", statusDetail: "streams_not_ready" }
+    expect(await resolve("no thread is named so", {}, { ...held, incomplete: true })).toMatchObject({
+      kind: "error",
+      code: "host_unavailable",
+      details: { reason: "local_relay_not_ready", device: HERE.id, state: "service_degraded", devices: [B.id] },
+    })
+    // A device whose answer did arrive still resolves: the relay is connected, the call goes on.
+    expect(await resolve(T.bLive, {}, held)).toMatchObject({ kind: "ok", thread: T.bLive })
+    // Another degraded cause is still the relay failing here, refused before any device is asked.
+    expect(
+      await resolve("no thread is named so", {}, { plan: "service_degraded", statusDetail: "inbox_stalled" }),
+    ).toMatchObject({ kind: "error", code: "host_unavailable", details: { state: "service_degraded" } })
   })
 
   test("#given B answered one round and missed the next #when its thread is resolved by id #then the remembered device is named", async () => {

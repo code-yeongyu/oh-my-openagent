@@ -1,5 +1,5 @@
 {
-  "workflowSha256": "02c8599e6a038200fc196b5432006c0d5eebc6919a40dbe119350fee783a5231",
+  "workflowSha256": "0ef7707badf9e0b57fc5d9b19046db5bdc5113a99fe2c2bb5f8e1b0df1b9a882",
   "jobs": {
     "Lint ratchet": [
       "Run actions/checkout@v7",
@@ -24,6 +24,7 @@
     "test-windows-2 (a)": [
       "Run actions/checkout@v7",
       "Run actions/setup-node@v7",
+      "Verify npm resolution and pack output on Windows",
       "Run oven-sh/setup-bun@0c5077e51419868618aeaa5fe8019c62421857d6",
       "Install dependencies",
       "Remove stale self-package test copies",
@@ -40,6 +41,7 @@
     "test-windows-2 (b)": [
       "Run actions/checkout@v7",
       "Run actions/setup-node@v7",
+      "Verify npm resolution and pack output on Windows",
       "Run oven-sh/setup-bun@0c5077e51419868618aeaa5fe8019c62421857d6",
       "Install dependencies",
       "Remove stale self-package test copies",
@@ -143,6 +145,8 @@
       "Run oven-sh/setup-bun@0c5077e51419868618aeaa5fe8019c62421857d6",
       "Download root shard records",
       "Verify root shard coverage",
+      "Root tests that read docs and web files passed",
+      "Changed root tests outside the web-only selection read no docs or web files",
       "Write job summary"
     ],
     "test (ubuntu-latest, 2/2)": [
@@ -151,6 +155,13 @@
       "Run oven-sh/setup-bun@0c5077e51419868618aeaa5fe8019c62421857d6",
       "Download root shard records",
       "Verify root shard coverage",
+      "Root tests that read docs and web files passed",
+      "Changed root tests outside the web-only selection read no docs or web files",
+      "Write job summary"
+    ],
+    "macos-start-watchdog": [
+      "Run actions/checkout@v7",
+      "Cancel the run if an InstaBox macOS leg does not start",
       "Write job summary"
     ],
     "macos-combined-1": [
@@ -256,6 +267,26 @@
       "Lint",
       "Codex plugin lockfile is current",
       "Dead-code check (knip)",
+      "Write job summary"
+    ],
+    "web-doc-tests": [
+      "Run actions/checkout@v7",
+      "Run actions/setup-node@v7",
+      "Run oven-sh/setup-bun@0c5077e51419868618aeaa5fe8019c62421857d6",
+      "Run actions/cache@v6",
+      "Install dependencies",
+      "Remove stale self-package test copies",
+      "Run the root tests that read docs and web files",
+      "Write job summary"
+    ],
+    "web-doc-guard": [
+      "Run actions/checkout@v7",
+      "Run actions/setup-node@v7",
+      "Run oven-sh/setup-bun@0c5077e51419868618aeaa5fe8019c62421857d6",
+      "List changed root tests outside the web-only selection",
+      "Run actions/cache@v6",
+      "Install dependencies",
+      "Run them with and without docs and web files",
       "Write job summary"
     ],
     "codex-compatibility (ubuntu-latest, full)": [
@@ -621,6 +652,10 @@
     {
       "job": "lazycodex-published-smoke",
       "reason": "Smokes the already-published lazycodex-ai on dev pushes only; a dispatched release-ci run has nothing published to smoke."
+    },
+    {
+      "job": "macos-start-watchdog",
+      "reason": "Watches InstaBox macOS legs only when OMO_MACOS_RUNNER switches them for a pull request or dev push; a release's own CI keeps its own rule."
     }
   ],
   "platformAdvisory": {

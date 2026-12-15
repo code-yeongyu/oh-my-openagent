@@ -15,7 +15,7 @@ import { deviceNameOf, holdersRefusal, resolveBare, type AccountAttempt } from "
 import { deviceRows, resolveAccountDevice } from "./device"
 import { resolveOnDevice } from "./on-device"
 import { pinned } from "./probe"
-import { asRefusal, toolRefusal, withAddresses, type ThreadRefusal } from "./refusals"
+import { asRefusal, localRelayCause, toolRefusal, withAddresses, type ThreadRefusal } from "./refusals"
 import type { Found, ResolveContext, ResolveOptions, Resolved } from "./types"
 
 const failed = (error: unknown): AccountAttempt => ({ kind: "failed", error })
@@ -198,11 +198,30 @@ export async function resolveAddress(
   text: string,
   opts: ResolveOptions = {},
 ): Promise<Resolved | ThreadRefusal> {
-  if (opts.pin !== undefined) return await finish(ctx, await pinned(ctx.remote, opts.pin), undefined, opts)
-  const parsed = parseAddress(text)
   const remote = ctx.remote
   let status: Promise<Ready> | undefined
   const ready = (): Promise<Ready> => (status ??= remote === undefined ? Promise.reject() : remoteReady(remote))
+  const result = await resolveWith(ctx, text, opts, ready)
+  // #15128: devices that did not answer while this device holds their answers name this device as the cause.
+  const read = status === undefined ? undefined : await status.catch(() => undefined)
+  return localRelayCause(result, read === undefined || "kind" in read ? undefined : read)
+}
+
+async function resolveWith(
+  ctx: ResolveContext,
+  text: string,
+  opts: ResolveOptions,
+  ready: () => Promise<Ready>,
+): Promise<Resolved | ThreadRefusal> {
+  const remote = ctx.remote
+  if (opts.pin !== undefined)
+    return await finish(
+      ctx,
+      await pinned(remote, opts.pin, remote === undefined ? undefined : ready()),
+      undefined,
+      opts,
+    )
+  const parsed = parseAddress(text)
   const read = remote === undefined ? async (): Promise<AccountAttempt> => ({ kind: "none" }) : once(remote, ready)
   const bare = async (address: string, book = ctx) => {
     const resolved = await resolveBare(book, address, opts, read)

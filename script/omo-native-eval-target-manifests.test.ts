@@ -61,7 +61,11 @@ describe("compiled eval target manifests", () => {
     const native = workflow.slice(workflow.indexOf('case "$TARGET" in'), workflow.indexOf("  publish:"))
     const arm64 = workflow.slice(workflow.indexOf("  smoke-linux-arm64:"))
     // When / Then: these are executable command contracts, not prose snapshots.
-    expect(native).toMatch(/darwin-arm64[\s\S]*omo-native-eval-smoke\.mjs[\s\S]*omo-darwin-arm64/)
+    // darwin-arm64 runs signed, on a Mac, in darwin-smoke (#16569).
+    const darwinSmoke = workflow.slice(workflow.indexOf("  darwin-smoke:"), workflow.indexOf("  publish:"))
+    expect(darwinSmoke).toMatch(
+      /BIN=\.omo\/release-binaries\/omo-darwin-arm64\n[\s\S]*omo-native-eval-smoke\.mjs --binary "\$BIN"/,
+    )
     for (const pattern of [
       /linux-x64\|linux-x64-baseline\)([\s\S]*?);;/,
       /windows-x64\|windows-x64-baseline\)([\s\S]*?);;/,

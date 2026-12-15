@@ -4,13 +4,13 @@ import { join } from "node:path"
 import { type ColdWakeHost, type ColdWakeOutcome, failed, removeIfPresent, writeIfChanged } from "./host.ts"
 import { drainPinnedHost } from "./pinned-host.ts"
 import { SERVICE_TABLE_ENV, type TableEdit, withColdWake, withoutColdWake } from "./service-table.ts"
-import { launchdSessionHostPlist, SESSION_HOST_LAUNCHD_LABEL, type SessionHostLaunch } from "./session-host-unit.ts"
+import { launchdSessionHostPlist, type SessionHostLaunch } from "./session-host-unit.ts"
 
 // macOS: the session host is a LaunchAgent in the user's GUI domain, and the table lives in the device service's own
 // plist (launchd has no drop-ins). The device service's installer rewrites that plist on every install and update and
 // drops the table, so every bootstrap checks it and writes it back (the installer carrying it forward is tracked with
-// the device service). plutil edits the plist in place and keeps it XML, which the installer reads as text.
-const RELAYD_LAUNCHD_LABEL = "ai.omo.relay-daemon"
+// the device service). plutil edits the plist in place and keeps it XML, which the installer reads as text. Every label is
+// the host's instance's (omo#16914).
 
 const TABLE_KEY = `EnvironmentVariables.${SERVICE_TABLE_ENV}`
 const BOOTSTRAP_ATTEMPTS = 5
@@ -111,7 +111,7 @@ async function writeTable(host: ColdWakeHost, plist: string, value: string | und
 }
 
 async function applyTable(host: ColdWakeHost, edit: Edit, done: "installed" | "removed"): Promise<ColdWakeOutcome> {
-  const plist = plistPath(host.home, RELAYD_LAUNCHD_LABEL)
+  const plist = plistPath(host.home, host.units.relaydLaunchdLabel)
   if (!existsSync(plist)) return { kind: "service_not_installed" }
   const change = edit(await readTable(host, plist))
   if (change.kind === "invalid") return { kind: "table_invalid", reason: change.reason }
@@ -119,7 +119,7 @@ async function applyTable(host: ColdWakeHost, edit: Edit, done: "installed" | "r
   const written = await writeTable(host, plist, change.value)
   if (written.exitCode !== 0) return failed("table_write", written.output)
   // launchd keeps the environment it loaded: only a bootout and a fresh bootstrap start the job with the new table.
-  const restart = await restartJob(host, `gui/${host.uid}/${RELAYD_LAUNCHD_LABEL}`, plist)
+  const restart = await restartJob(host, `gui/${host.uid}/${host.units.relaydLaunchdLabel}`, plist)
   if (restart.by === "nobody") return failed("service_restart", restart.output)
   // omo#14069: OmO Desktop reinstalls the device service when it stops, and that installer rewrites this plist from its
   // own environment before it loads the job, before or after omo's bootstrap. The job carries the table only if the
@@ -129,9 +129,10 @@ async function applyTable(host: ColdWakeHost, edit: Edit, done: "installed" | "r
 }
 
 export async function installDarwin(host: ColdWakeHost, launch: SessionHostLaunch): Promise<ColdWakeOutcome> {
-  const plist = plistPath(host.home, SESSION_HOST_LAUNCHD_LABEL)
-  const job = `gui/${host.uid}/${SESSION_HOST_LAUNCHD_LABEL}`
-  const changed = writeIfChanged(plist, launchdSessionHostPlist(launch))
+  const label = host.units.sessionHostLaunchdLabel
+  const plist = plistPath(host.home, label)
+  const job = `gui/${host.uid}/${label}`
+  const changed = writeIfChanged(plist, launchdSessionHostPlist(launch, label))
   // A bootout fails when the job is not loaded, which is the state it is meant to reach.
   if (changed) await host.run(["launchctl", "bootout", job])
   if (changed || (await host.run(["launchctl", "print", job])).exitCode !== 0) {
@@ -144,16 +145,16 @@ export async function installDarwin(host: ColdWakeHost, launch: SessionHostLaunc
     const kicked = await host.run(["launchctl", "kickstart", job])
     if (kicked.exitCode !== 0) return failed("unit_start", kicked.output)
   }
-  return applyTable(host, (raw) => withColdWake(raw, "darwin"), "installed")
+  return applyTable(host, (raw) => withColdWake(raw, "darwin", host.units), "installed")
 }
 
 // The bootout leaves the host the job started (AbandonProcessGroup), so the pinned one is drained next. Only when a
 // LaunchAgent was there: with none, no host is ours to end. The plist goes only after the drain, so a failed drain is
 // tried again by the next uninstall.
 export async function uninstallDarwin(host: ColdWakeHost, launch: SessionHostLaunch): Promise<ColdWakeOutcome> {
-  const plist = plistPath(host.home, SESSION_HOST_LAUNCHD_LABEL)
+  const plist = plistPath(host.home, host.units.sessionHostLaunchdLabel)
   if (existsSync(plist)) {
-    await host.run(["launchctl", "bootout", `gui/${host.uid}/${SESSION_HOST_LAUNCHD_LABEL}`])
+    await host.run(["launchctl", "bootout", `gui/${host.uid}/${host.units.sessionHostLaunchdLabel}`])
     const drainFailure = await drainPinnedHost(host, launch)
     if (drainFailure !== undefined) return drainFailure
     removeIfPresent(plist)
