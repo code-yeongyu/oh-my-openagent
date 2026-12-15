@@ -10,6 +10,7 @@ import { hostRunnerHarness } from "../runners/rpc-host.test-support"
 import type { ResolvedModelRecord } from "../state"
 import { createTaskRecordStore } from "../store"
 import { ownedTaskState } from "../store/__fixtures__/owned-task-state"
+import { FAKE_HOST_KEY_ROOT } from "../runners/rpc-host/__fixtures__/fake-host-key-root"
 import { adaptRpcHandle } from "./child-handle"
 import { baseSpec, cleanupProjects, launchSettled, settings, tempProject } from "./__fixtures__/manager-fakes"
 import { createTaskManager } from "./manager"
@@ -100,6 +101,7 @@ describe("runtime fallback whose failed-rung close is answered late (#16901)", (
       hostCloseScheduler: clock.scheduler,
       hostCloseTimeoutMs: CLOSE_TIMEOUT_MS,
       fallbackHandoffCloseGraceMs: HANDOFF_GRACE_MS,
+      hostKeyRoot: FAKE_HOST_KEY_ROOT,
     })
     const task = await manager.start(baseSpec({ execution_mode: "process" }))
     if (task.kind !== "started") throw new Error("expected the task to start")

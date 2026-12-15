@@ -68,7 +68,7 @@ export async function endClosingFallbackChild(
   const ended =
     closing.host_session === undefined
       ? await signalClosingProcess(context, record.task_id, closing.pid)
-      : await closeClosingSession(context, record, closing.host_session)
+      : await closeClosingSession(context, record, closing.host_session, options.waitForLateClose === true)
   if (!ended) return false
   context.store.mutate(record.task_id, (fresh) => forgetClosedChild(fresh, closing))
   return true
@@ -110,9 +110,13 @@ async function closeClosingSession(
   context: LifecycleContext,
   record: TaskRecord,
   hostSession: HostSessionIdentity,
+  waitForLateClose: boolean,
 ): Promise<boolean> {
   // An unreachable daemon took its sessions with it. A reachable one is asked to close even when it no
   // longer lists the path: closing an absent session is harmless, a skipped close is never retried.
   if (!(await context.hostSessionProbe.daemonAlive(hostSession))) return true
-  return closeHostSessionConfirmed(context, record.task_id, hostSession, record.spawn_spec?.cwd)
+  if (!waitForLateClose) return closeHostSessionConfirmed(context, record.task_id, hostSession, record.spawn_spec?.cwd)
+  const outcome = await closeHostSession(context, record.task_id, hostSession, record.spawn_spec?.cwd)
+  if (outcome.kind === "pending") return withinHandoffGrace(context, outcome.settled)
+  return outcome.kind === "closed"
 }
