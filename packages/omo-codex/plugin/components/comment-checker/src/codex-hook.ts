@@ -1,4 +1,4 @@
-import { existsSync, mkdirSync, readFileSync, writeFileSync } from "node:fs";
+import { mkdirSync, readFileSync, writeFileSync } from "node:fs";
 import { homedir } from "node:os";
 import { dirname, join } from "node:path";
 import { stdin as processStdin, stdout as processStdout } from "node:process";
@@ -33,7 +33,7 @@ export type CodexHookOptions = {
 };
 
 export const COMMENT_CHECKER_MISSING_NOTICE =
-	"[LazyCodex] comment-checker is not installed, so files edited in this session are not checked for comments. Tell the user once: the checker ships as an npm dependency of the plugin, which `npx lazycodex-ai install` installs and a Codex marketplace install (`codex plugin add`) does not.";
+	"[LazyCodex] The comment-checker executable is unavailable, so edits are not being checked for comments. Tell the user once and suggest checking the LazyCodex installation and the npm install-script policy.";
 
 const DEFAULT_MAX_HOOK_FEEDBACK_CHARS = 8000;
 const CONTEXT_PRESSURE_MAX_HOOK_FEEDBACK_CHARS = 1200;
@@ -156,11 +156,11 @@ function formatWarnings(warnings: Array<{ filePath: string; message: string }>):
 
 function missingCheckerNotice(sessionId: string, pluginDataRoot: string | undefined): string {
 	const markerPath = missingNoticeMarkerPath(sessionId, pluginDataRoot);
-	if (existsSync(markerPath)) return "";
 	try {
 		mkdirSync(dirname(markerPath), { recursive: true });
-		writeFileSync(markerPath, `${new Date().toISOString()}\n`);
+		writeFileSync(markerPath, `${new Date().toISOString()}\n`, { flag: "wx" });
 	} catch (error) {
+		if (isRecord(error) && error["code"] === "EEXIST") return "";
 		if (!(error instanceof Error)) throw error;
 	}
 	return JSON.stringify({

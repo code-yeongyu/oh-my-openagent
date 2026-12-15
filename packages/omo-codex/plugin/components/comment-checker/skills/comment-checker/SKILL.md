@@ -13,4 +13,4 @@ When comment-checker reports a warning after a patch, Codex receives blocking fe
 
 - No MCP tool is exposed.
 - Non-edit tools are ignored by this plugin.
-- A missing checker binary never blocks an edit, so normal Codex work can continue. The first edit in each session adds a notice that edits are not being checked; tell the user once and name the install step it gives.
+- A missing checker binary leaves edits unchecked and lets them proceed. Relay the first notice in the session and suggest checking the LazyCodex installation and npm install-script policy.

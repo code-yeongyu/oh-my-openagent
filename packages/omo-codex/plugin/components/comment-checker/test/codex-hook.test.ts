@@ -380,7 +380,7 @@ describe("runCommentCheckerPostToolUse", () => {
 			hookSpecificOutput: { hookEventName: "PostToolUse", additionalContext: COMMENT_CHECKER_MISSING_NOTICE },
 		};
 		expect(JSON.parse(first)).toEqual(notice);
-		expect(COMMENT_CHECKER_MISSING_NOTICE).toContain("npx lazycodex-ai install");
+		expect(COMMENT_CHECKER_MISSING_NOTICE).toContain("npm install-script policy");
 		expect(second).toBe("");
 		expect(JSON.parse(otherSession)).toEqual(notice);
 	});
