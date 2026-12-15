@@ -177,6 +177,22 @@ export function maskRuntimeBuild(node, buildId) {
 }
 
 /**
+ * The codemode tool description names the host's bun (`… · <n> cores · bun 1.4.5. Cells execute here.`). That is the
+ * machine the goldens were recorded on, not plugin behavior: a recording with bun 1.4.5 failed every case on CI's bun
+ * 1.4.4. Mask the version in that one sentence only.
+ */
+const KERNEL_BUN = / · bun \d+\.\d+\.\d+(?:-[0-9A-Za-z.-]+)?\. Cells execute here/g
+const KERNEL_BUN_TOKEN = " · <host:bun>. Cells execute here"
+
+/** Replace the codemode host line's bun version with `<host:bun>` in every key and string; other text is untouched. */
+export function maskKernelBun(node) {
+  if (typeof node === "string") return node.replace(KERNEL_BUN, KERNEL_BUN_TOKEN)
+  if (Array.isArray(node)) return node.map(maskKernelBun)
+  if (!node || typeof node !== "object") return node
+  return Object.fromEntries(Object.entries(node).map(([key, value]) => [maskKernelBun(key), maskKernelBun(value)]))
+}
+
+/**
  * The senpi CLI snapshots its own package under `<agentDir>/runtime/<buildId>-<installId>`, where the install id is
  * `sha256(realpath(packageDir)).slice(0, 12)` (senpi packages/coding-agent/src/runtime-snapshot/enter.ts:59). That
  * directory reaches the system prompt (skill roots, the codemode skill path), so a case run from an engine installed at
