@@ -2,7 +2,8 @@ import type { SenpiModelPort, SenpiModelRegistryPort } from "@oh-my-opencode/sen
 
 import type { MemoryLaunchRouteInput, MemoryLaunchSurface, MemoryRouteCandidate } from "./fork-cost"
 import { MEMORY_WORKLOAD_PROFILES } from "./fork-cost"
-import { readModelContextWindow, readModelPricing } from "./registry-fallback"
+import { registryModelCapabilities } from "./registry-capabilities"
+import { readModelPricing } from "./registry-fallback"
 import type { ReflectionSessionModel } from "./resolve-model"
 
 type Registry = SenpiModelRegistryPort<SenpiModelPort> | undefined
@@ -38,7 +39,7 @@ export function memoryLaunchRouteInput(input: {
 }): MemoryLaunchRouteInput {
   const quickEntry = findRegistryEntry(input.registry, input.quickModel)
   const quickCost = readModelPricing(quickEntry)
-  const quickWindow = readModelContextWindow(quickEntry)
+  const quickWindow = modelContextWindow(input.quickModel, quickEntry)
   const quick: MemoryRouteCandidate = {
     model: input.quickModel,
     ...(input.quickThinking === undefined ? {} : { thinking: input.quickThinking }),
@@ -51,7 +52,10 @@ export function memoryLaunchRouteInput(input: {
       ? undefined
       : input.registry.find(sessionModel.provider, sessionModel.id)
   const sessionCost = readModelPricing(sessionEntry)
-  const sessionWindow = readModelContextWindow(sessionEntry)
+  const sessionWindow =
+    sessionModel === undefined
+      ? undefined
+      : registryModelCapabilities(sessionModel.provider, sessionModel.id, sessionEntry).contextWindow
   return {
     surface: input.surface,
     quick,
@@ -70,6 +74,12 @@ export function memoryLaunchRouteInput(input: {
     turns: MEMORY_WORKLOAD_PROFILES[input.surface].turns,
     cacheHit: input.cacheHit,
   }
+}
+
+function modelContextWindow(model: string, entry: unknown): number | undefined {
+  const separator = model.indexOf("/")
+  if (separator <= 0) return undefined
+  return registryModelCapabilities(model.slice(0, separator), model.slice(separator + 1), entry).contextWindow
 }
 
 function findRegistryEntry(registry: Registry, model: string): unknown {

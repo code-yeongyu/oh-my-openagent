@@ -41,4 +41,29 @@ describe("daemonLaunchProfileId", () => {
       rmSync(root, { recursive: true, force: true })
     }
   })
+
+  // omo#8975: an isolated task host and a discovering one must never share a profile, or an ensure would reuse the wrong one.
+  test("#given two specs that differ only by core.no_extensions #when their profile ids are computed #then they differ", () => {
+    // given
+    const root = mkdtempSync(join(tmpdir(), "dh-profile-iso-"))
+    try {
+      const ids = [false, true].map((isolated) => {
+        const dir = join(root, isolated ? "isolated" : "discovering")
+        mkdirSync(join(dir, "extensions"), { recursive: true })
+        writeFileSync(join(dir, "extensions", "omo-member.js"), "export {}\n")
+        const spec = JSON.parse(SPEC) as { core: Record<string, unknown> }
+        if (isolated) spec.core["no_extensions"] = true
+        const path = join(dir, "daemon-launch-spec.json")
+        writeFileSync(path, JSON.stringify(spec))
+        chmodSync(path, 0o644)
+        // Both resolve to the same absolute extension roots, so only no_extensions can tell them apart.
+        return daemonLaunchProfileId(readDaemonLaunchSpec(path), join(root, "daemon-launch-spec.json"))
+      })
+
+      // then
+      expect(ids[0]).not.toBe(ids[1])
+    } finally {
+      rmSync(root, { recursive: true, force: true })
+    }
+  })
 })

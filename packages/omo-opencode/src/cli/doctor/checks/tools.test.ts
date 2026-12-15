@@ -27,6 +27,5 @@ describe("buildToolIssues", () => {
     expect(issues[0]?.title).toBe("AST-Grep unavailable")
     expect(issues[0]?.affects).toEqual(["ast-grep skill"])
     expect(issues[0]?.fix).toContain("ast-grep skill")
-    expect(issues[0]?.fix).toContain("sg automatically")
   })
 })

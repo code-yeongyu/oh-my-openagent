@@ -1,57 +1,14 @@
 #!/usr/bin/env node
 
-import { readFileSync } from "node:fs"
+import { execFileSync } from "node:child_process"
+import { appendFileSync, readFileSync } from "node:fs"
 import { pathToFileURL } from "node:url"
+import { isPlatformSensitivePath, platformsOfChange } from "./ci-platform-rules.mjs"
+
+export { isPlatformSensitivePath }
 
 const generatedReleaseMerge =
   /^Merge pull request #[0-9]+ from code-yeongyu\/release\/v[0-9]+\.[0-9]+\.[0-9]+(?:-[0-9A-Za-z]+(?:\.[0-9A-Za-z]+)*)?-source-state$/
-const releaseStateHeadRef = /^release\/v.+-source-state$/
-// Pull requests run Linux only (#13802). The one opt-in label, a release-state head (publish.yml accepts that
-// pull request's own run as the release's platform validation), pushes and merge groups run macOS and Windows.
-// No changed path selects the platform matrix: the post-merge push to dev proves every OS.
-const fullMatrixLabel = "ci:full-matrix"
-// The label costs macOS/Windows runners, so it is honored only for a diff that can change how a non-Linux runner
-// behaves, a diff too long to list (it may hide one), or an explicit reason line in the PR body. Anything else is
-// refused, never guessed from keywords.
-const platformReasonLine = /^Platform-reason:[ \t]*\S.*$/m
-// The pulls/files API lists at most this many files; a larger pull request counts as platform-sensitive when labelled.
-const apiFileListCap = 3000
-const platformSensitiveExactPaths = new Set([
-  ".github/workflows/ci.yml",
-  ".github/workflows/ci-full-matrix-label.yml",
-  ".github/workflows/publish-platform.yml",
-  "Cargo.toml",
-  "Cargo.lock",
-  "rust-toolchain.toml",
-  "postinstall.mjs",
-  "script/build-binaries.ts",
-  "script/build-omo-native.ts",
-  "script/ci-fast-path.mjs",
-  "script/ci-leg-tests-guard.mjs",
-  "script/root-test-serial-quarantine.ts",
-  "packages/openclaw-core/src/reply-listener-process.ts",
-])
-const platformSensitivePrefixes = [
-  "crates/",
-  "bin/",
-  ".github/actions/",
-  ".github/scripts/",
-  "packages/git-bash-mcp/",
-  "packages/omo-codex/src/install/",
-  "packages/omo-native/",
-  "packages/omo-codex/scripts/install-",
-  "script/qa/desktop/macos/",
-  "script/qa/desktop/windows/",
-]
-const platformPackagePath = /^packages\/oh-my-opencode-(?:darwin|linux|windows)-/
-const platformBasename = /windows|win32|darwin|macos|\.platform\./
-
-function isPlatformSensitivePath(path) {
-  if (platformSensitiveExactPaths.has(path)) return true
-  if (platformSensitivePrefixes.some((prefix) => path.startsWith(prefix))) return true
-  if (platformPackagePath.test(path) || path.endsWith(".ps1")) return true
-  return platformBasename.test(path.slice(path.lastIndexOf("/") + 1).toLowerCase())
-}
 
 function parseArguments(argv) {
   const values = new Map()
@@ -74,14 +31,6 @@ function parseMergeParents(value) {
   return count
 }
 
-function parseLabels(value) {
-  const parsed = JSON.parse(value)
-  if (!Array.isArray(parsed) || parsed.some((label) => typeof label !== "string")) {
-    throw new Error(`expected a JSON array of label names, received ${value}`)
-  }
-  return parsed
-}
-
 function parseBoolean(value) {
   if (value === "true") return true
   if (value === "false") return false
@@ -94,6 +43,29 @@ function readChangedPaths(input) {
     .toString("utf8")
     .split("\0")
     .filter((path) => path.length > 0)
+}
+
+// A deleted path has no content to probe; the path list still applies to it.
+function readWorkingTreeFile(path) {
+  try {
+    return readFileSync(path, "utf8")
+  } catch (error) {
+    if (error.code === "ENOENT" || error.code === "EISDIR") return undefined
+    throw error
+  }
+}
+
+// The changed hunks of one file between the pull request's base and the checked-out merge commit, or undefined when
+// the step names no range (the probe then reads the whole file).
+function diffReader(baseSha, headSha) {
+  if (!baseSha || !headSha) return () => undefined
+  return (path) => {
+    try {
+      return execFileSync("git", ["diff", "--no-color", "-U3", baseSha, headSha, "--", path], { encoding: "utf8" })
+    } catch {
+      return undefined
+    }
+  }
 }
 
 function isWebPath(path) {
@@ -130,19 +102,25 @@ export function isRuntimePath(path) {
   return !repositoryMetadata.some((pattern) => pattern.test(path))
 }
 
+// One rule for every event (#16077): a pull request runs the Linux legs; a push (dev, master) and a dispatched run
+// (publish.yml pins the release source that way, #15094) run Linux, macOS and Windows. The one exception (#16456): a
+// pull request runs the macOS legs, the Windows legs or both when its diff touches code that can behave differently
+// there (script/ci-platform-rules.mjs, #16737), and both when its diff is unavailable.
+// No label or branch name changes the matrix. A red push run on dev is answered by auto-revert.yml.
+// A push to dev runs the Linux legs on every commit (#10362); ci-platform.yml calls this workflow as a platform run on
+// the newest dev commit, which runs all three platforms and covers every commit since the last one it judged.
 export function classifyCiMode({
   eventName,
+  ref = "",
+  platformRun = false,
   headCommitMessage,
   changedPaths,
   diffAvailable,
   mergeParentCount,
-  headRef = "",
-  labels = [],
-  body = "",
-  changedFiles = 0,
+  readChangedFile = () => undefined,
+  readChangedDiff = () => undefined,
 }) {
-  // Queue commits never use generated-release push policy.
-  const classificationEvent = eventName === "merge_group" ? "pull_request" : eventName
+  const classificationEvent = eventName === "workflow_dispatch" ? "push" : eventName
   const subject = headCommitMessage.split("\n", 1)[0] ?? ""
   // Provenance is machine-derived, never prose alone: an actual merge commit
   // (exactly two parents) whose subject matches the generated release shape.
@@ -151,26 +129,43 @@ export function classifyCiMode({
     classificationEvent === "push" && diffAvailable && isRealMerge && generatedReleaseMerge.test(subject)
   const webOnly = diffAvailable && changedPaths.length > 0 && changedPaths.every(isWebPath)
   const runtimeTouching = !diffAvailable || changedPaths.some(isRuntimePath)
-  const labelled = classificationEvent === "pull_request" && labels.includes(fullMatrixLabel)
-  // A diff that cannot be fully listed may hide a platform path, so the label is honored (fails toward the full matrix).
-  const labelHonoredOverFileCap = labelled && changedFiles > apiFileListCap
-  const labelHonored =
-    labelled &&
-    (!diffAvailable ||
-      labelHonoredOverFileCap ||
-      changedPaths.some(isPlatformSensitivePath) ||
-      platformReasonLine.test(body))
-  const fullMatrix =
-    eventName === "merge_group" || classificationEvent === "push" || releaseStateHeadRef.test(headRef) || labelHonored
+
+  const runHeavy = classificationEvent === "push" || !webOnly
+  const everyOs = platformRun || (classificationEvent === "push" && !(eventName === "push" && ref === "refs/heads/dev"))
+  const eventReason = everyOs ? `every OS on ${platformRun ? "dev's platform run" : eventName}` : "a light dev push"
+  const platforms =
+    classificationEvent === "push"
+      ? { macos: everyOs, windows: everyOs, reasons: { macos: eventReason, windows: eventReason } }
+      : !diffAvailable
+        ? {
+            macos: true,
+            windows: true,
+            reasons: { macos: "diff unavailable (fail open)", windows: "diff unavailable (fail open)" },
+          }
+        : platformsOfChange(changedPaths, readChangedFile, readChangedDiff)
+  const macosMatrix = everyOs || platforms.macos
+  const windowsMatrix = everyOs || platforms.windows
+  // The deciding path and rule per OS, for the job summary (#16737); a skipped leg says no path needed it.
+  const osReasons = {
+    macos: platforms.reasons.macos ?? "no changed path needs macOS",
+    windows: platforms.reasons.windows ?? "no changed path needs Windows",
+  }
+  // Any non-Linux leg: a dev push's light set and a pull request's Linux-only run are the two false cases.
+  const fullMatrix = macosMatrix || windowsMatrix
+  // A dev push runs the light set (lint, typecheck, build, bundle and payload checks) on every commit; the Linux test
+  // jobs run with the platform matrix on the newest commit, in ci-platform.yml (#16412). Every other heavy run tests.
+  const runTests = runHeavy && (classificationEvent !== "push" || fullMatrix)
 
   return {
     generatedReleasePush,
     webOnly,
-    runHeavy: eventName === "merge_group" || !(generatedReleasePush || webOnly),
+    runHeavy,
+    runTests,
     fullMatrix,
+    macosMatrix,
+    windowsMatrix,
+    osReasons,
     runtimeTouching,
-    labelRefused: labelled && !fullMatrix,
-    labelHonoredOverFileCap,
   }
 }
 
@@ -189,16 +184,36 @@ if (process.argv[1] !== undefined && import.meta.url === pathToFileURL(process.a
     throw new Error("--event, --message, --diff-available, and --merge-parents are required")
   }
 
+  const baseSha = process.env["BASE_SHA"]
+  const headSha = process.env["GITHUB_SHA"]
+  const readDiff = diffReader(baseSha, headSha)
+  // Which input the platform probe used, so a silent fallback to whole files shows on every run (#16412).
+  const probe = { hunks: 0, wholeFile: 0 }
   const mode = classifyCiMode({
     eventName,
+    ref: args.get("ref") ?? "",
+    platformRun: parseBoolean(args.get("platform-run") ?? "false"),
     headCommitMessage,
     changedPaths: readChangedPaths(readFileSync(0)),
     diffAvailable: parseBoolean(diffAvailable),
     mergeParentCount: parseMergeParents(mergeParents),
-    headRef: args.get("head-ref") ?? "",
-    labels: parseLabels(args.get("labels") ?? "[]"),
-    body: args.has("body-file") ? readFileSync(args.get("body-file"), "utf8") : "",
-    changedFiles: Number(args.get("changed-files") ?? "0"),
+    readChangedFile: readWorkingTreeFile,
+    readChangedDiff: (path) => {
+      const diff = readDiff(path)
+      if (diff === undefined) probe.wholeFile += 1
+      else probe.hunks += 1
+      return diff
+    },
   })
+  const range = baseSha && headSha ? `${baseSha.slice(0, 10)}..${headSha.slice(0, 10)}` : "none"
+  const probeLine = `Platform probe: ${probe.hunks} changed source file(s) read from their hunks, ${probe.wholeFile} from the whole file (diff range ${range}).`
+  process.stderr.write(`${probeLine}\n`)
+  const summary = process.env["GITHUB_STEP_SUMMARY"]
+  const osLines = [
+    `macOS legs: ${mode.macosMatrix ? "run" : "skipped"}: ${mode.osReasons.macos}.`,
+    `Windows legs: ${mode.windowsMatrix ? "run" : "skipped"}: ${mode.osReasons.windows}.`,
+  ]
+  process.stderr.write(`${osLines.join("\n")}\n`)
+  if (summary) appendFileSync(summary, `- ${probeLine}\n${osLines.map((line) => `- ${line}\n`).join("")}`)
   process.stdout.write(`${JSON.stringify(mode)}\n`)
 }

@@ -20,7 +20,7 @@ import { LATEST_MODEL_BY_FAMILY } from "@oh-my-opencode/model-core/latest-models
 
 export type { GeneratedOmoConfig } from "./model-fallback-types"
 
-export const ULTIMATE_FALLBACK = "opencode/gpt-5-nano"
+export const ULTIMATE_FALLBACK = "opencode/gpt-6-luna"
 const SCHEMA_URL = "https://raw.githubusercontent.com/code-yeongyu/oh-my-openagent/dev/assets/omo.schema.json"
 
 type CompatibleFallbackSettings = {
@@ -204,18 +204,18 @@ export function generateModelConfig(config: InstallConfig): GeneratedOmoConfig {
       } else if (avail.native.claude) {
         agentConfig = { model: `anthropic/${LATEST_MODEL_BY_FAMILY.claudeHaiku}`, variant: "medium" }
       } else if (avail.opencodeZen) {
-        agentConfig = { model: "opencode/gpt-5-nano" }
+        agentConfig = { model: "opencode/gpt-6-luna" }
       } else if (avail.opencodeGo) {
         agentConfig = { model: "opencode-go/qwen3.7-plus" }
       } else if (avail.copilot) {
-        agentConfig = { model: "github-copilot/gpt-5-mini" }
+        agentConfig = { model: "github-copilot/gpt-6-luna" }
       } else {
         const resolved = resolveModelFromChain(req.fallbackChain, avail)
         if (resolved) {
           const variant = resolved.variant ?? req.variant
           agentConfig = toCompatibleModelConfig(resolved.model, { variant })
         } else {
-          agentConfig = { model: "opencode/gpt-5-nano" }
+          agentConfig = { model: "opencode/gpt-6-luna" }
         }
       }
       agents[role] = attachAllFallbackModels(agentConfig, req.fallbackChain, avail)

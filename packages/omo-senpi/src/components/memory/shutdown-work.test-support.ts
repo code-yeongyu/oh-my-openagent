@@ -114,9 +114,10 @@ export function launchlessRuntime(): MemoryIdentityRuntime {
 export function sessionEventContext(sessionId: string): unknown {
   return {
     sessionManager: {
-      getEntries: () => [],
+      getEntryCount: () => [].length,
+      getEntries: async () => [],
       getSessionId: () => sessionId,
-      getBranch: () => [],
+      getBranch: async () => [],
     },
     hasUI: true,
     ui: { notify: () => {} },

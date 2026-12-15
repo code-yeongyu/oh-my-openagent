@@ -24,7 +24,7 @@ class WorkspaceEditPathError extends Error {
   }
 }
 
-export function isPathInsideWorkspace(filePath: string, workspaceRoot: string): boolean {
+function isPathInsideWorkspace(filePath: string, workspaceRoot: string): boolean {
   const relativePath = relative(workspaceRoot, filePath)
   return relativePath === "" || (!relativePath.startsWith("..") && !isAbsolute(relativePath))
 }

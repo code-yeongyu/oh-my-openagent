@@ -1,0 +1,189 @@
+{
+  "count": 3,
+  "queries": [
+    {
+      "query": "explore",
+      "count": 3,
+      "results": [
+        {
+          "platform": "claude",
+          "id": "def",
+          "path": "<ROOT>/home/.claude/projects/-tmp-work/main-sid/subagents/workflows/wf_1/agent-def.jsonl",
+          "cwd": "/tmp/work",
+          "created_at": "2026-06-10T06:56:40.048Z",
+          "updated_at": "2026-05-28T20:26:40+00:00",
+          "provider": null,
+          "model": null,
+          "first_user_message": "Verify finding\nverify finding",
+          "last_user_message": "Verify finding\nverify finding",
+          "usage": {},
+          "parent_id": "main-sid",
+          "agent": "Explore",
+          "subagent_count": 0,
+          "detail_hint": "python3 -B scripts/find-agent-sessions.py read def --platform claude",
+          "match_reasons": [
+            {
+              "query": "explore",
+              "platform": "claude",
+              "field": "agent",
+              "snippet": "Explore"
+            }
+          ]
+        },
+        {
+          "platform": "opencode",
+          "id": "ses_child",
+          "path": "opencode://ses_child",
+          "cwd": "/tmp/oc",
+          "created_at": "2026-06-09T10:15:00+00:00",
+          "updated_at": "2026-06-09T10:16:30+00:00",
+          "provider": null,
+          "model": null,
+          "first_user_message": "explore docs (@explore subagent)",
+          "last_user_message": "explore docs (@explore subagent)",
+          "usage": {
+            "cost_total": 0,
+            "input": 0,
+            "output": 0,
+            "reasoning": 0,
+            "cacheRead": 0,
+            "cacheWrite": 0
+          },
+          "parent_id": "ses_main",
+          "agent": "explore",
+          "subagent_count": 0,
+          "detail_hint": "python3 -B scripts/find-agent-sessions.py read ses_child --platform opencode",
+          "match_reasons": [
+            {
+              "query": "explore",
+              "platform": "opencode",
+              "field": "agent",
+              "snippet": "explore"
+            },
+            {
+              "query": "explore",
+              "platform": "opencode",
+              "field": "first_user_message",
+              "snippet": "explore docs (@explore subagent)"
+            }
+          ]
+        },
+        {
+          "platform": "codex",
+          "id": "child-9",
+          "path": "<ROOT>/home/.codex/sessions/2026/06/01/rollout-2026-06-01T00-00-00-child-9.jsonl",
+          "cwd": "/tmp/codex",
+          "created_at": "2026-06-01T00:00:00.000Z",
+          "updated_at": "2026-06-01T00:00:01.000Z",
+          "provider": "openai",
+          "model": null,
+          "first_user_message": "spawned task prompt",
+          "last_user_message": "spawned task prompt",
+          "usage": {},
+          "parent_id": "parent-9",
+          "agent": "Tesla (explorer)",
+          "subagent_count": 0,
+          "detail_hint": "python3 -B scripts/find-agent-sessions.py read child-9 --platform codex",
+          "match_reasons": [
+            {
+              "query": "explore",
+              "platform": "codex",
+              "field": "agent",
+              "snippet": "Tesla (explorer)"
+            }
+          ]
+        }
+      ]
+    }
+  ],
+  "results": [
+    {
+      "platform": "claude",
+      "id": "def",
+      "path": "<ROOT>/home/.claude/projects/-tmp-work/main-sid/subagents/workflows/wf_1/agent-def.jsonl",
+      "cwd": "/tmp/work",
+      "created_at": "2026-06-10T06:56:40.048Z",
+      "updated_at": "2026-05-28T20:26:40+00:00",
+      "provider": null,
+      "model": null,
+      "first_user_message": "Verify finding\nverify finding",
+      "last_user_message": "Verify finding\nverify finding",
+      "usage": {},
+      "parent_id": "main-sid",
+      "agent": "Explore",
+      "subagent_count": 0,
+      "detail_hint": "python3 -B scripts/find-agent-sessions.py read def --platform claude",
+      "match_reasons": [
+        {
+          "query": "explore",
+          "platform": "claude",
+          "field": "agent",
+          "snippet": "Explore"
+        }
+      ]
+    },
+    {
+      "platform": "opencode",
+      "id": "ses_child",
+      "path": "opencode://ses_child",
+      "cwd": "/tmp/oc",
+      "created_at": "2026-06-09T10:15:00+00:00",
+      "updated_at": "2026-06-09T10:16:30+00:00",
+      "provider": null,
+      "model": null,
+      "first_user_message": "explore docs (@explore subagent)",
+      "last_user_message": "explore docs (@explore subagent)",
+      "usage": {
+        "cost_total": 0,
+        "input": 0,
+        "output": 0,
+        "reasoning": 0,
+        "cacheRead": 0,
+        "cacheWrite": 0
+      },
+      "parent_id": "ses_main",
+      "agent": "explore",
+      "subagent_count": 0,
+      "detail_hint": "python3 -B scripts/find-agent-sessions.py read ses_child --platform opencode",
+      "match_reasons": [
+        {
+          "query": "explore",
+          "platform": "opencode",
+          "field": "agent",
+          "snippet": "explore"
+        },
+        {
+          "query": "explore",
+          "platform": "opencode",
+          "field": "first_user_message",
+          "snippet": "explore docs (@explore subagent)"
+        }
+      ]
+    },
+    {
+      "platform": "codex",
+      "id": "child-9",
+      "path": "<ROOT>/home/.codex/sessions/2026/06/01/rollout-2026-06-01T00-00-00-child-9.jsonl",
+      "cwd": "/tmp/codex",
+      "created_at": "2026-06-01T00:00:00.000Z",
+      "updated_at": "2026-06-01T00:00:01.000Z",
+      "provider": "openai",
+      "model": null,
+      "first_user_message": "spawned task prompt",
+      "last_user_message": "spawned task prompt",
+      "usage": {},
+      "parent_id": "parent-9",
+      "agent": "Tesla (explorer)",
+      "subagent_count": 0,
+      "detail_hint": "python3 -B scripts/find-agent-sessions.py read child-9 --platform codex",
+      "match_reasons": [
+        {
+          "query": "explore",
+          "platform": "codex",
+          "field": "agent",
+          "snippet": "Tesla (explorer)"
+        }
+      ]
+    }
+  ]
+}

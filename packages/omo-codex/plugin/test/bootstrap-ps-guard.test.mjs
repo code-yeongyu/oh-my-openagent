@@ -176,7 +176,7 @@ test("#given the aggregate and bootstrap component hook manifests #when commandW
     assert.equal(launchers.length, 1, `${source} must register exactly one commandWindows pointing at bootstrap.ps1`)
     assert.match(
       launchers[0],
-      /^powershell -NoProfile -ExecutionPolicy Bypass -File /,
+      /^C:\\Windows\\System32\\WindowsPowerShell\\v1\.0\\powershell\.exe -NoProfile -ExecutionPolicy Bypass -File /,
       `${source} must launch bootstrap.ps1 with -NoProfile and -File`,
     )
   }

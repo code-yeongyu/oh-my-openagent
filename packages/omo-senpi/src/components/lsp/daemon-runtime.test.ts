@@ -1,7 +1,8 @@
 import { afterEach, describe, expect, test } from "bun:test"
 import { mkdtemp, mkdir, rm, writeFile } from "node:fs/promises"
 import { realpathSync } from "node:fs"
-import { homedir, tmpdir } from "node:os"
+import { tmpdir } from "node:os"
+import { userHomeDir } from "@oh-my-opencode/utils/home-directory"
 import { join, resolve } from "node:path"
 import { pathToFileURL } from "node:url"
 import { lspInstallDecisionsPath, userLspConfigPath } from "./config-paths"
@@ -113,8 +114,8 @@ describe("Senpi packaged daemon runtime resolver", () => {
       userConfigPath: string
       installDecisionsPath: string
     }
-    expect(context.userConfigPath).toBe(userLspConfigPath(homedir()))
-    expect(context.installDecisionsPath).toBe(lspInstallDecisionsPath(homedir()))
+    expect(context.userConfigPath).toBe(userLspConfigPath(userHomeDir()))
+    expect(context.installDecisionsPath).toBe(lspInstallDecisionsPath(userHomeDir()))
   })
 
   test("#given all six Senpi LSP names #when executing through the packaged client #then canonical Core tool names are used", async () => {

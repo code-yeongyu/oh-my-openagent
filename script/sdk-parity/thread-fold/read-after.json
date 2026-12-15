@@ -1,0 +1,3066 @@
+[
+  {
+    "definition": {
+      "id": "threads.read/wait-session-settles",
+      "row": "threads.read",
+      "kind": "effect",
+      "input": {
+        "thread": "t-1",
+        "wait_ms": 5000
+      },
+      "principal": {
+        "kind": "session",
+        "session_id": "t-1"
+      },
+      "target": "this_device",
+      "expect": [
+        {
+          "port": "host",
+          "op": "subscribe",
+          "args": {
+            "thread": "t-1"
+          }
+        },
+        {
+          "port": "host",
+          "op": "get_messages",
+          "args": {
+            "thread": "t-1"
+          },
+          "result": {
+            "items": 9
+          }
+        }
+      ],
+      "answer": {
+        "kind": "ok",
+        "thread": "t-1",
+        "wait": {
+          "outcome": "settled"
+        }
+      }
+    },
+    "actual": {
+      "member": "threads.read",
+      "row": "threads.read",
+      "kind": "effect",
+      "input": {
+        "thread": "t-1",
+        "wait_ms": 5000
+      },
+      "answered": {
+        "kind": "ok",
+        "thread": "t-1",
+        "link": "[lane t-1](omo-thread://v1/t-1)",
+        "items": [
+          {
+            "seq": 1,
+            "role": "user",
+            "content": "\"message 0\""
+          },
+          {
+            "seq": 2,
+            "role": "assistant",
+            "content": "\"message 1\""
+          },
+          {
+            "seq": 3,
+            "role": "user",
+            "content": "\"message 2\""
+          },
+          {
+            "seq": 4,
+            "role": "assistant",
+            "content": "\"message 3\""
+          },
+          {
+            "seq": 5,
+            "role": "user",
+            "content": "\"message 4\""
+          },
+          {
+            "seq": 6,
+            "role": "assistant",
+            "content": "\"message 5\""
+          },
+          {
+            "seq": 7,
+            "role": "user",
+            "content": "\"message 6\""
+          },
+          {
+            "seq": 8,
+            "role": "assistant",
+            "content": "\"message 7\""
+          },
+          {
+            "seq": 9,
+            "role": "user",
+            "content": "\"message 8\""
+          }
+        ],
+        "truncated": false,
+        "source": "live_host",
+        "wait": {
+          "outcome": "settled",
+          "status": "idle",
+          "waited_ms": 0,
+          "turn_id": "turn-1"
+        },
+        "state": "idle",
+        "verification": "unverified"
+      },
+      "observed": [
+        {
+          "port": "host",
+          "op": "list_sessions",
+          "args": {
+            "offline": true
+          }
+        },
+        {
+          "port": "host",
+          "op": "subscribe",
+          "args": {
+            "thread": "t-1"
+          }
+        },
+        {
+          "port": "host",
+          "op": "get_messages",
+          "args": {
+            "thread": "t-1"
+          }
+        }
+      ],
+      "unstable": false
+    }
+  },
+  {
+    "definition": {
+      "id": "threads.read/receipt-session-own-delivery",
+      "row": "threads.read",
+      "kind": "effect",
+      "input": {
+        "thread": "t-1",
+        "delivery_id": "d1"
+      },
+      "principal": {
+        "kind": "session",
+        "session_id": "t-1"
+      },
+      "target": "this_device",
+      "expect": [
+        {
+          "port": "store",
+          "op": "read_receipt",
+          "args": {
+            "thread": "t-1",
+            "delivery_id": "d1"
+          }
+        },
+        {
+          "port": "host",
+          "op": "get_messages",
+          "count": 0
+        }
+      ]
+    },
+    "actual": {
+      "member": "threads.read",
+      "row": "threads.read",
+      "kind": "effect",
+      "input": {
+        "thread": "t-1",
+        "delivery_id": "d1"
+      },
+      "answered": {
+        "kind": "ok",
+        "thread": "t-1",
+        "delivery_id": "d1",
+        "outcome": {
+          "kind": "pending"
+        }
+      },
+      "observed": [
+        {
+          "port": "store",
+          "op": "read_receipt",
+          "args": {
+            "thread": "t-1",
+            "delivery_id": "d1",
+            "principal": "session:t-1"
+          }
+        }
+      ],
+      "unstable": false
+    }
+  },
+  {
+    "definition": {
+      "id": "threads.read/waiting-read-refuses-person",
+      "row": "threads.read",
+      "input": {
+        "thread": "studio",
+        "wait_ms": 0
+      },
+      "principal": {
+        "kind": "person",
+        "uid": 501
+      },
+      "kind": "refusal",
+      "refusal": "sender_not_allowed",
+      "expect": [
+        {
+          "port": "host",
+          "op": "get_messages",
+          "count": 0
+        }
+      ]
+    },
+    "actual": {
+      "member": "threads.read",
+      "row": "threads.read",
+      "kind": "refusal",
+      "input": {
+        "thread": "studio",
+        "wait_ms": 0
+      },
+      "code": "sender_not_allowed",
+      "answered": {
+        "kind": "error",
+        "error": {
+          "code": "sender_not_allowed",
+          "message": "Waiting transcript reads are only available to a session.",
+          "next_action": "Read without wait_ms, or use the session wait command."
+        }
+      },
+      "observed": [],
+      "unstable": false
+    }
+  },
+  {
+    "definition": {
+      "id": "threads.read/waiting-read-refuses-script",
+      "row": "threads.read",
+      "input": {
+        "thread": "studio",
+        "wait_ms": 0
+      },
+      "principal": {
+        "kind": "script",
+        "uid": 501
+      },
+      "kind": "refusal",
+      "refusal": "sender_not_allowed",
+      "expect": [
+        {
+          "port": "host",
+          "op": "get_messages",
+          "count": 0
+        }
+      ]
+    },
+    "actual": {
+      "member": "threads.read",
+      "row": "threads.read",
+      "kind": "refusal",
+      "input": {
+        "thread": "studio",
+        "wait_ms": 0
+      },
+      "code": "sender_not_allowed",
+      "answered": {
+        "kind": "error",
+        "error": {
+          "code": "sender_not_allowed",
+          "message": "Waiting transcript reads are only available to a session.",
+          "next_action": "Read without wait_ms, or use the session wait command."
+        }
+      },
+      "observed": [],
+      "unstable": false
+    }
+  },
+  {
+    "definition": {
+      "id": "threads.read/waiting-read-refuses-connector",
+      "row": "threads.read",
+      "input": {
+        "thread": "studio",
+        "wait_ms": 0
+      },
+      "principal": {
+        "kind": "connector",
+        "binding": "binding-1"
+      },
+      "kind": "refusal",
+      "refusal": "sender_not_allowed",
+      "expect": [
+        {
+          "port": "host",
+          "op": "get_messages",
+          "count": 0
+        }
+      ]
+    },
+    "actual": {
+      "member": "threads.read",
+      "row": "threads.read",
+      "kind": "refusal",
+      "input": {
+        "thread": "studio",
+        "wait_ms": 0
+      },
+      "code": "sender_not_allowed",
+      "answered": {
+        "kind": "error",
+        "error": {
+          "code": "sender_not_allowed",
+          "message": "threads.read: sender_not_allowed",
+          "next_action": "This caller may not send there; send as the principal that may.",
+          "details": {
+            "principal": "connector"
+          }
+        }
+      },
+      "observed": [],
+      "unstable": false
+    }
+  },
+  {
+    "definition": {
+      "id": "threads.read/waiting-read-refuses-service",
+      "row": "threads.read",
+      "input": {
+        "thread": "studio",
+        "wait_ms": 0
+      },
+      "principal": {
+        "kind": "service"
+      },
+      "kind": "refusal",
+      "refusal": "sender_not_allowed",
+      "expect": [
+        {
+          "port": "host",
+          "op": "get_messages",
+          "count": 0
+        }
+      ]
+    },
+    "actual": {
+      "member": "threads.read",
+      "row": "threads.read",
+      "kind": "refusal",
+      "input": {
+        "thread": "studio",
+        "wait_ms": 0
+      },
+      "code": "sender_not_allowed",
+      "answered": {
+        "kind": "error",
+        "error": {
+          "code": "sender_not_allowed",
+          "message": "threads.read: sender_not_allowed",
+          "next_action": "This caller may not send there; send as the principal that may.",
+          "details": {
+            "principal": "service"
+          }
+        }
+      },
+      "observed": [],
+      "unstable": false
+    }
+  },
+  {
+    "definition": {
+      "id": "threads.read/wait-settles",
+      "row": "threads.read",
+      "kind": "effect",
+      "input": {
+        "thread": "t-1",
+        "wait_ms": 5000
+      },
+      "expect": [
+        {
+          "port": "host",
+          "op": "subscribe",
+          "args": {
+            "thread": "t-1"
+          }
+        },
+        {
+          "port": "host",
+          "op": "get_messages",
+          "args": {
+            "thread": "t-1"
+          },
+          "result": {
+            "items": 9
+          }
+        }
+      ],
+      "target": "this_device",
+      "principal": {
+        "kind": "session",
+        "session_id": "t-1"
+      },
+      "answer": {
+        "kind": "ok",
+        "thread": "t-1",
+        "items": {
+          "length": 9
+        },
+        "wait": {
+          "outcome": "settled"
+        }
+      }
+    },
+    "actual": {
+      "member": "threads.read",
+      "row": "threads.read",
+      "kind": "effect",
+      "input": {
+        "thread": "t-1",
+        "wait_ms": 5000
+      },
+      "answered": {
+        "kind": "ok",
+        "thread": "t-1",
+        "link": "[lane t-1](omo-thread://v1/t-1)",
+        "items": [
+          {
+            "seq": 1,
+            "role": "user",
+            "content": "\"message 0\""
+          },
+          {
+            "seq": 2,
+            "role": "assistant",
+            "content": "\"message 1\""
+          },
+          {
+            "seq": 3,
+            "role": "user",
+            "content": "\"message 2\""
+          },
+          {
+            "seq": 4,
+            "role": "assistant",
+            "content": "\"message 3\""
+          },
+          {
+            "seq": 5,
+            "role": "user",
+            "content": "\"message 4\""
+          },
+          {
+            "seq": 6,
+            "role": "assistant",
+            "content": "\"message 5\""
+          },
+          {
+            "seq": 7,
+            "role": "user",
+            "content": "\"message 6\""
+          },
+          {
+            "seq": 8,
+            "role": "assistant",
+            "content": "\"message 7\""
+          },
+          {
+            "seq": 9,
+            "role": "user",
+            "content": "\"message 8\""
+          }
+        ],
+        "truncated": false,
+        "source": "live_host",
+        "wait": {
+          "outcome": "settled",
+          "status": "idle",
+          "waited_ms": 0,
+          "turn_id": "turn-1"
+        },
+        "state": "idle",
+        "verification": "unverified"
+      },
+      "observed": [
+        {
+          "port": "host",
+          "op": "list_sessions",
+          "args": {
+            "offline": true
+          }
+        },
+        {
+          "port": "host",
+          "op": "subscribe",
+          "args": {
+            "thread": "t-1"
+          }
+        },
+        {
+          "port": "host",
+          "op": "get_messages",
+          "args": {
+            "thread": "t-1"
+          }
+        }
+      ],
+      "unstable": false
+    }
+  },
+  {
+    "definition": {
+      "id": "threads.read/wait-page",
+      "row": "threads.read",
+      "kind": "effect",
+      "input": {
+        "thread": "t-1",
+        "wait_ms": 5000,
+        "cursor": "dDFvOjkua3FqNjE6Njow"
+      },
+      "expect": [
+        {
+          "port": "host",
+          "op": "subscribe",
+          "args": {
+            "thread": "t-1"
+          }
+        },
+        {
+          "port": "host",
+          "op": "get_messages",
+          "args": {
+            "thread": "t-1"
+          },
+          "result": {
+            "items": 9
+          }
+        }
+      ],
+      "target": "this_device",
+      "principal": {
+        "kind": "session",
+        "session_id": "t-1"
+      },
+      "answer": {
+        "kind": "ok",
+        "items": {
+          "5": {
+            "content": "\"message 5\""
+          },
+          "length": 6
+        }
+      }
+    },
+    "actual": {
+      "member": "threads.read",
+      "row": "threads.read",
+      "kind": "effect",
+      "input": {
+        "thread": "t-1",
+        "wait_ms": 5000,
+        "cursor": "dDFvOjkua3FqNjE6Njow"
+      },
+      "answered": {
+        "kind": "ok",
+        "thread": "t-1",
+        "link": "[lane t-1](omo-thread://v1/t-1)",
+        "items": [
+          {
+            "seq": 1,
+            "role": "user",
+            "content": "\"message 0\""
+          },
+          {
+            "seq": 2,
+            "role": "assistant",
+            "content": "\"message 1\""
+          },
+          {
+            "seq": 3,
+            "role": "user",
+            "content": "\"message 2\""
+          },
+          {
+            "seq": 4,
+            "role": "assistant",
+            "content": "\"message 3\""
+          },
+          {
+            "seq": 5,
+            "role": "user",
+            "content": "\"message 4\""
+          },
+          {
+            "seq": 6,
+            "role": "assistant",
+            "content": "\"message 5\""
+          }
+        ],
+        "truncated": false,
+        "source": "live_host",
+        "wait": {
+          "outcome": "settled",
+          "status": "idle",
+          "waited_ms": 0,
+          "turn_id": "turn-1"
+        },
+        "state": "idle",
+        "verification": "unverified"
+      },
+      "observed": [
+        {
+          "port": "host",
+          "op": "list_sessions",
+          "args": {
+            "offline": true
+          }
+        },
+        {
+          "port": "host",
+          "op": "subscribe",
+          "args": {
+            "thread": "t-1"
+          }
+        },
+        {
+          "port": "host",
+          "op": "get_messages",
+          "args": {
+            "thread": "t-1"
+          }
+        }
+      ],
+      "unstable": false
+    }
+  },
+  {
+    "definition": {
+      "id": "threads.read/wait-budget",
+      "row": "threads.read",
+      "kind": "effect",
+      "input": {
+        "thread": "t-1",
+        "wait_ms": 5000,
+        "max_bytes": 32
+      },
+      "expect": [
+        {
+          "port": "host",
+          "op": "subscribe",
+          "args": {
+            "thread": "t-1"
+          }
+        },
+        {
+          "port": "host",
+          "op": "get_messages",
+          "args": {
+            "thread": "t-1"
+          },
+          "result": {
+            "items": 9
+          }
+        }
+      ],
+      "target": "this_device",
+      "principal": {
+        "kind": "session",
+        "session_id": "t-1"
+      },
+      "answer": {
+        "kind": "ok",
+        "truncated": true
+      }
+    },
+    "actual": {
+      "member": "threads.read",
+      "row": "threads.read",
+      "kind": "effect",
+      "input": {
+        "thread": "t-1",
+        "wait_ms": 5000,
+        "max_bytes": 32
+      },
+      "answered": {
+        "kind": "ok",
+        "thread": "t-1",
+        "link": "[lane t-1](omo-thread://v1/t-1)",
+        "items": [
+          {
+            "seq": 1,
+            "role": "user",
+            "content": "\"message 8\""
+          }
+        ],
+        "truncated": true,
+        "next_cursor": "dDFvOjkua3FqNjE6ODow",
+        "source": "live_host",
+        "wait": {
+          "outcome": "settled",
+          "status": "idle",
+          "waited_ms": 0,
+          "turn_id": "turn-1"
+        },
+        "state": "idle",
+        "verification": "unverified"
+      },
+      "observed": [
+        {
+          "port": "host",
+          "op": "list_sessions",
+          "args": {
+            "offline": true
+          }
+        },
+        {
+          "port": "host",
+          "op": "subscribe",
+          "args": {
+            "thread": "t-1"
+          }
+        },
+        {
+          "port": "host",
+          "op": "get_messages",
+          "args": {
+            "thread": "t-1"
+          }
+        }
+      ],
+      "unstable": false
+    }
+  },
+  {
+    "definition": {
+      "id": "threads.read/wait-limit",
+      "row": "threads.read",
+      "kind": "effect",
+      "input": {
+        "thread": "t-1",
+        "wait_ms": 5000,
+        "limit": 5
+      },
+      "expect": [
+        {
+          "port": "host",
+          "op": "subscribe",
+          "args": {
+            "thread": "t-1"
+          }
+        },
+        {
+          "port": "host",
+          "op": "get_messages",
+          "args": {
+            "thread": "t-1"
+          },
+          "result": {
+            "items": 9
+          }
+        }
+      ],
+      "target": "this_device",
+      "principal": {
+        "kind": "session",
+        "session_id": "t-1"
+      },
+      "answer": {
+        "kind": "ok",
+        "thread": "t-1",
+        "items": {
+          "0": {
+            "seq": 1,
+            "content": "\"message 4\""
+          },
+          "4": {
+            "seq": 5,
+            "content": "\"message 8\""
+          },
+          "length": 5
+        }
+      }
+    },
+    "actual": {
+      "member": "threads.read",
+      "row": "threads.read",
+      "kind": "effect",
+      "input": {
+        "thread": "t-1",
+        "wait_ms": 5000,
+        "limit": 5
+      },
+      "answered": {
+        "kind": "ok",
+        "thread": "t-1",
+        "link": "[lane t-1](omo-thread://v1/t-1)",
+        "items": [
+          {
+            "seq": 1,
+            "role": "user",
+            "content": "\"message 4\""
+          },
+          {
+            "seq": 2,
+            "role": "assistant",
+            "content": "\"message 5\""
+          },
+          {
+            "seq": 3,
+            "role": "user",
+            "content": "\"message 6\""
+          },
+          {
+            "seq": 4,
+            "role": "assistant",
+            "content": "\"message 7\""
+          },
+          {
+            "seq": 5,
+            "role": "user",
+            "content": "\"message 8\""
+          }
+        ],
+        "truncated": false,
+        "source": "live_host",
+        "wait": {
+          "outcome": "settled",
+          "status": "idle",
+          "waited_ms": 0,
+          "turn_id": "turn-1"
+        },
+        "state": "idle",
+        "verification": "unverified"
+      },
+      "observed": [
+        {
+          "port": "host",
+          "op": "list_sessions",
+          "args": {
+            "offline": true
+          }
+        },
+        {
+          "port": "host",
+          "op": "subscribe",
+          "args": {
+            "thread": "t-1"
+          }
+        },
+        {
+          "port": "host",
+          "op": "get_messages",
+          "args": {
+            "thread": "t-1"
+          }
+        }
+      ],
+      "unstable": false
+    }
+  },
+  {
+    "definition": {
+      "id": "threads.read/wait-from-start",
+      "row": "threads.read",
+      "kind": "effect",
+      "input": {
+        "thread": "t-1",
+        "wait_ms": 5000,
+        "from_start": true
+      },
+      "expect": [
+        {
+          "port": "host",
+          "op": "subscribe",
+          "args": {
+            "thread": "t-1"
+          }
+        },
+        {
+          "port": "host",
+          "op": "get_messages",
+          "args": {
+            "thread": "t-1"
+          },
+          "result": {
+            "items": 80
+          }
+        }
+      ],
+      "target": "this_device",
+      "principal": {
+        "kind": "session",
+        "session_id": "t-1"
+      },
+      "answer": {
+        "kind": "ok",
+        "items": {
+          "0": {
+            "content": "\"message 0\""
+          }
+        }
+      }
+    },
+    "actual": {
+      "member": "threads.read",
+      "row": "threads.read",
+      "kind": "effect",
+      "input": {
+        "thread": "t-1",
+        "wait_ms": 5000,
+        "from_start": true
+      },
+      "answered": {
+        "kind": "ok",
+        "thread": "t-1",
+        "link": "[lane t-1](omo-thread://v1/t-1)",
+        "items": [
+          {
+            "seq": 1,
+            "role": "user",
+            "content": "\"message 0\""
+          },
+          {
+            "seq": 2,
+            "role": "assistant",
+            "content": "\"message 1\""
+          },
+          {
+            "seq": 3,
+            "role": "user",
+            "content": "\"message 2\""
+          },
+          {
+            "seq": 4,
+            "role": "assistant",
+            "content": "\"message 3\""
+          },
+          {
+            "seq": 5,
+            "role": "user",
+            "content": "\"message 4\""
+          },
+          {
+            "seq": 6,
+            "role": "assistant",
+            "content": "\"message 5\""
+          },
+          {
+            "seq": 7,
+            "role": "user",
+            "content": "\"message 6\""
+          },
+          {
+            "seq": 8,
+            "role": "assistant",
+            "content": "\"message 7\""
+          },
+          {
+            "seq": 9,
+            "role": "user",
+            "content": "\"message 8\""
+          },
+          {
+            "seq": 10,
+            "role": "assistant",
+            "content": "\"message 9\""
+          },
+          {
+            "seq": 11,
+            "role": "user",
+            "content": "\"message 10\""
+          },
+          {
+            "seq": 12,
+            "role": "assistant",
+            "content": "\"message 11\""
+          },
+          {
+            "seq": 13,
+            "role": "user",
+            "content": "\"message 12\""
+          },
+          {
+            "seq": 14,
+            "role": "assistant",
+            "content": "\"message 13\""
+          },
+          {
+            "seq": 15,
+            "role": "user",
+            "content": "\"message 14\""
+          },
+          {
+            "seq": 16,
+            "role": "assistant",
+            "content": "\"message 15\""
+          },
+          {
+            "seq": 17,
+            "role": "user",
+            "content": "\"message 16\""
+          },
+          {
+            "seq": 18,
+            "role": "assistant",
+            "content": "\"message 17\""
+          },
+          {
+            "seq": 19,
+            "role": "user",
+            "content": "\"message 18\""
+          },
+          {
+            "seq": 20,
+            "role": "assistant",
+            "content": "\"message 19\""
+          },
+          {
+            "seq": 21,
+            "role": "user",
+            "content": "\"message 20\""
+          },
+          {
+            "seq": 22,
+            "role": "assistant",
+            "content": "\"message 21\""
+          },
+          {
+            "seq": 23,
+            "role": "user",
+            "content": "\"message 22\""
+          },
+          {
+            "seq": 24,
+            "role": "assistant",
+            "content": "\"message 23\""
+          },
+          {
+            "seq": 25,
+            "role": "user",
+            "content": "\"message 24\""
+          },
+          {
+            "seq": 26,
+            "role": "assistant",
+            "content": "\"message 25\""
+          },
+          {
+            "seq": 27,
+            "role": "user",
+            "content": "\"message 26\""
+          },
+          {
+            "seq": 28,
+            "role": "assistant",
+            "content": "\"message 27\""
+          },
+          {
+            "seq": 29,
+            "role": "user",
+            "content": "\"message 28\""
+          },
+          {
+            "seq": 30,
+            "role": "assistant",
+            "content": "\"message 29\""
+          },
+          {
+            "seq": 31,
+            "role": "user",
+            "content": "\"message 30\""
+          },
+          {
+            "seq": 32,
+            "role": "assistant",
+            "content": "\"message 31\""
+          },
+          {
+            "seq": 33,
+            "role": "user",
+            "content": "\"message 32\""
+          },
+          {
+            "seq": 34,
+            "role": "assistant",
+            "content": "\"message 33\""
+          },
+          {
+            "seq": 35,
+            "role": "user",
+            "content": "\"message 34\""
+          },
+          {
+            "seq": 36,
+            "role": "assistant",
+            "content": "\"message 35\""
+          },
+          {
+            "seq": 37,
+            "role": "user",
+            "content": "\"message 36\""
+          },
+          {
+            "seq": 38,
+            "role": "assistant",
+            "content": "\"message 37\""
+          },
+          {
+            "seq": 39,
+            "role": "user",
+            "content": "\"message 38\""
+          },
+          {
+            "seq": 40,
+            "role": "assistant",
+            "content": "\"message 39\""
+          },
+          {
+            "seq": 41,
+            "role": "user",
+            "content": "\"message 40\""
+          },
+          {
+            "seq": 42,
+            "role": "assistant",
+            "content": "\"message 41\""
+          },
+          {
+            "seq": 43,
+            "role": "user",
+            "content": "\"message 42\""
+          },
+          {
+            "seq": 44,
+            "role": "assistant",
+            "content": "\"message 43\""
+          },
+          {
+            "seq": 45,
+            "role": "user",
+            "content": "\"message 44\""
+          },
+          {
+            "seq": 46,
+            "role": "assistant",
+            "content": "\"message 45\""
+          },
+          {
+            "seq": 47,
+            "role": "user",
+            "content": "\"message 46\""
+          },
+          {
+            "seq": 48,
+            "role": "assistant",
+            "content": "\"message 47\""
+          },
+          {
+            "seq": 49,
+            "role": "user",
+            "content": "\"message 48\""
+          },
+          {
+            "seq": 50,
+            "role": "assistant",
+            "content": "\"message 49\""
+          },
+          {
+            "seq": 51,
+            "role": "user",
+            "content": "\"message 50\""
+          },
+          {
+            "seq": 52,
+            "role": "assistant",
+            "content": "\"message 51\""
+          },
+          {
+            "seq": 53,
+            "role": "user",
+            "content": "\"message 52\""
+          },
+          {
+            "seq": 54,
+            "role": "assistant",
+            "content": "\"message 53\""
+          },
+          {
+            "seq": 55,
+            "role": "user",
+            "content": "\"message 54\""
+          },
+          {
+            "seq": 56,
+            "role": "assistant",
+            "content": "\"message 55\""
+          },
+          {
+            "seq": 57,
+            "role": "user",
+            "content": "\"message 56\""
+          },
+          {
+            "seq": 58,
+            "role": "assistant",
+            "content": "\"message 57\""
+          },
+          {
+            "seq": 59,
+            "role": "user",
+            "content": "\"message 58\""
+          },
+          {
+            "seq": 60,
+            "role": "assistant",
+            "content": "\"message 59\""
+          },
+          {
+            "seq": 61,
+            "role": "user",
+            "content": "\"message 60\""
+          },
+          {
+            "seq": 62,
+            "role": "assistant",
+            "content": "\"message 61\""
+          },
+          {
+            "seq": 63,
+            "role": "user",
+            "content": "\"message 62\""
+          },
+          {
+            "seq": 64,
+            "role": "assistant",
+            "content": "\"message 63\""
+          },
+          {
+            "seq": 65,
+            "role": "user",
+            "content": "\"message 64\""
+          },
+          {
+            "seq": 66,
+            "role": "assistant",
+            "content": "\"message 65\""
+          },
+          {
+            "seq": 67,
+            "role": "user",
+            "content": "\"message 66\""
+          },
+          {
+            "seq": 68,
+            "role": "assistant",
+            "content": "\"message 67\""
+          },
+          {
+            "seq": 69,
+            "role": "user",
+            "content": "\"message 68\""
+          },
+          {
+            "seq": 70,
+            "role": "assistant",
+            "content": "\"message 69\""
+          },
+          {
+            "seq": 71,
+            "role": "user",
+            "content": "\"message 70\""
+          },
+          {
+            "seq": 72,
+            "role": "assistant",
+            "content": "\"message 71\""
+          },
+          {
+            "seq": 73,
+            "role": "user",
+            "content": "\"message 72\""
+          },
+          {
+            "seq": 74,
+            "role": "assistant",
+            "content": "\"message 73\""
+          },
+          {
+            "seq": 75,
+            "role": "user",
+            "content": "\"message 74\""
+          },
+          {
+            "seq": 76,
+            "role": "assistant",
+            "content": "\"message 75\""
+          },
+          {
+            "seq": 77,
+            "role": "user",
+            "content": "\"message 76\""
+          },
+          {
+            "seq": 78,
+            "role": "assistant",
+            "content": "\"message 77\""
+          },
+          {
+            "seq": 79,
+            "role": "user",
+            "content": "\"message 78\""
+          },
+          {
+            "seq": 80,
+            "role": "assistant",
+            "content": "\"message 79\""
+          }
+        ],
+        "truncated": false,
+        "source": "live_host",
+        "wait": {
+          "outcome": "settled",
+          "status": "idle",
+          "waited_ms": 0,
+          "turn_id": "turn-1"
+        },
+        "state": "idle",
+        "verification": "unverified"
+      },
+      "observed": [
+        {
+          "port": "host",
+          "op": "list_sessions",
+          "args": {
+            "offline": true
+          }
+        },
+        {
+          "port": "host",
+          "op": "subscribe",
+          "args": {
+            "thread": "t-1"
+          }
+        },
+        {
+          "port": "host",
+          "op": "get_messages",
+          "args": {
+            "thread": "t-1"
+          }
+        }
+      ],
+      "unstable": false
+    }
+  },
+  {
+    "definition": {
+      "id": "threads.read/wait-all-scope",
+      "row": "threads.read",
+      "kind": "effect",
+      "input": {
+        "thread": "t-3",
+        "wait_ms": 5000,
+        "all_scope": true
+      },
+      "expect": [
+        {
+          "port": "host",
+          "op": "subscribe",
+          "args": {
+            "thread": "t-3"
+          }
+        },
+        {
+          "port": "host",
+          "op": "get_messages",
+          "args": {
+            "thread": "t-3"
+          },
+          "result": {
+            "items": 9
+          }
+        }
+      ],
+      "target": "this_device",
+      "principal": {
+        "kind": "session",
+        "session_id": "t-1"
+      },
+      "answer": {
+        "kind": "ok",
+        "thread": "t-3"
+      }
+    },
+    "actual": {
+      "member": "threads.read",
+      "row": "threads.read",
+      "kind": "effect",
+      "input": {
+        "thread": "t-3",
+        "wait_ms": 5000,
+        "all_scope": true
+      },
+      "answered": {
+        "kind": "ok",
+        "thread": "t-3",
+        "link": "[lane t-3](omo-thread://v1/t-3)",
+        "items": [
+          {
+            "seq": 1,
+            "role": "user",
+            "content": "\"message 0\""
+          },
+          {
+            "seq": 2,
+            "role": "assistant",
+            "content": "\"message 1\""
+          },
+          {
+            "seq": 3,
+            "role": "user",
+            "content": "\"message 2\""
+          },
+          {
+            "seq": 4,
+            "role": "assistant",
+            "content": "\"message 3\""
+          },
+          {
+            "seq": 5,
+            "role": "user",
+            "content": "\"message 4\""
+          },
+          {
+            "seq": 6,
+            "role": "assistant",
+            "content": "\"message 5\""
+          },
+          {
+            "seq": 7,
+            "role": "user",
+            "content": "\"message 6\""
+          },
+          {
+            "seq": 8,
+            "role": "assistant",
+            "content": "\"message 7\""
+          },
+          {
+            "seq": 9,
+            "role": "user",
+            "content": "\"message 8\""
+          }
+        ],
+        "truncated": false,
+        "source": "live_host",
+        "wait": {
+          "outcome": "settled",
+          "status": "idle",
+          "waited_ms": 0,
+          "turn_id": "turn-1"
+        },
+        "state": "idle",
+        "verification": "unverified"
+      },
+      "observed": [
+        {
+          "port": "host",
+          "op": "list_sessions",
+          "args": {
+            "offline": true
+          }
+        },
+        {
+          "port": "host",
+          "op": "subscribe",
+          "args": {
+            "thread": "t-3"
+          }
+        },
+        {
+          "port": "host",
+          "op": "get_messages",
+          "args": {
+            "thread": "t-3"
+          }
+        }
+      ],
+      "unstable": false
+    }
+  },
+  {
+    "definition": {
+      "id": "threads.read/wait-idempotent-repeat",
+      "row": "threads.read",
+      "kind": "effect",
+      "input": {
+        "thread": "t-1",
+        "wait_ms": 5000,
+        "idempotency_key": "k1"
+      },
+      "expect": [
+        {
+          "port": "host",
+          "op": "subscribe",
+          "args": {
+            "thread": "t-1"
+          }
+        },
+        {
+          "port": "host",
+          "op": "get_messages",
+          "args": {
+            "thread": "t-1"
+          },
+          "result": {
+            "items": 9
+          }
+        }
+      ],
+      "target": "this_device",
+      "principal": {
+        "kind": "session",
+        "session_id": "t-1"
+      },
+      "then": [
+        {
+          "input": {
+            "thread": "t-1",
+            "wait_ms": 5000,
+            "idempotency_key": "k1"
+          },
+          "expect": [
+            {
+              "port": "store",
+              "op": "idempotency_get",
+              "args": {
+                "key": "k1"
+              }
+            },
+            {
+              "port": "host",
+              "op": "subscribe",
+              "count": 0
+            }
+          ]
+        }
+      ],
+      "answer": {
+        "kind": "ok",
+        "thread": "t-1",
+        "wait": {
+          "outcome": "settled"
+        }
+      }
+    },
+    "actual": {
+      "member": "threads.read",
+      "row": "threads.read",
+      "kind": "effect",
+      "input": {
+        "thread": "t-1",
+        "wait_ms": 5000,
+        "idempotency_key": "k1"
+      },
+      "answered": {
+        "kind": "ok",
+        "thread": "t-1",
+        "link": "[lane t-1](omo-thread://v1/t-1)",
+        "items": [
+          {
+            "seq": 1,
+            "role": "user",
+            "content": "\"message 0\""
+          },
+          {
+            "seq": 2,
+            "role": "assistant",
+            "content": "\"message 1\""
+          },
+          {
+            "seq": 3,
+            "role": "user",
+            "content": "\"message 2\""
+          },
+          {
+            "seq": 4,
+            "role": "assistant",
+            "content": "\"message 3\""
+          },
+          {
+            "seq": 5,
+            "role": "user",
+            "content": "\"message 4\""
+          },
+          {
+            "seq": 6,
+            "role": "assistant",
+            "content": "\"message 5\""
+          },
+          {
+            "seq": 7,
+            "role": "user",
+            "content": "\"message 6\""
+          },
+          {
+            "seq": 8,
+            "role": "assistant",
+            "content": "\"message 7\""
+          },
+          {
+            "seq": 9,
+            "role": "user",
+            "content": "\"message 8\""
+          }
+        ],
+        "truncated": false,
+        "source": "live_host",
+        "wait": {
+          "outcome": "settled",
+          "status": "idle",
+          "waited_ms": 0,
+          "turn_id": "turn-1"
+        },
+        "state": "idle",
+        "verification": "unverified"
+      },
+      "observed": [
+        {
+          "port": "host",
+          "op": "list_sessions",
+          "args": {}
+        },
+        {
+          "port": "host",
+          "op": "subscribe",
+          "args": {
+            "thread": "t-1"
+          }
+        },
+        {
+          "port": "host",
+          "op": "get_messages",
+          "args": {
+            "thread": "t-1"
+          }
+        }
+      ],
+      "unstable": false,
+      "steps": [
+        {
+          "member": "threads.read",
+          "row": "threads.read",
+          "input": {
+            "thread": "t-1",
+            "wait_ms": 5000,
+            "idempotency_key": "k1"
+          },
+          "answered": {
+            "kind": "ok",
+            "thread": "t-1",
+            "link": "[lane t-1](omo-thread://v1/t-1)",
+            "items": [
+              {
+                "seq": 1,
+                "role": "user",
+                "content": "\"message 0\""
+              },
+              {
+                "seq": 2,
+                "role": "assistant",
+                "content": "\"message 1\""
+              },
+              {
+                "seq": 3,
+                "role": "user",
+                "content": "\"message 2\""
+              },
+              {
+                "seq": 4,
+                "role": "assistant",
+                "content": "\"message 3\""
+              },
+              {
+                "seq": 5,
+                "role": "user",
+                "content": "\"message 4\""
+              },
+              {
+                "seq": 6,
+                "role": "assistant",
+                "content": "\"message 5\""
+              },
+              {
+                "seq": 7,
+                "role": "user",
+                "content": "\"message 6\""
+              },
+              {
+                "seq": 8,
+                "role": "assistant",
+                "content": "\"message 7\""
+              },
+              {
+                "seq": 9,
+                "role": "user",
+                "content": "\"message 8\""
+              }
+            ],
+            "truncated": false,
+            "source": "live_host",
+            "wait": {
+              "outcome": "settled",
+              "status": "idle",
+              "waited_ms": 0,
+              "turn_id": "turn-1"
+            },
+            "state": "idle",
+            "verification": "unverified"
+          },
+          "observed": [
+            {
+              "port": "store",
+              "op": "idempotency_get",
+              "args": {
+                "key": "k1",
+                "operation": "thread_read",
+                "principal": "session:t-1"
+              }
+            }
+          ],
+          "unstable": false
+        }
+      ]
+    }
+  },
+  {
+    "definition": {
+      "id": "threads.read/wait-times-out",
+      "row": "threads.read",
+      "kind": "effect",
+      "input": {
+        "thread": "t-1",
+        "wait_ms": 10
+      },
+      "expect": [
+        {
+          "port": "host",
+          "op": "subscribe",
+          "args": {
+            "thread": "t-1"
+          }
+        },
+        {
+          "port": "host",
+          "op": "get_messages",
+          "args": {
+            "thread": "t-1"
+          },
+          "result": {
+            "items": 9
+          }
+        }
+      ],
+      "target": "this_device",
+      "principal": {
+        "kind": "session",
+        "session_id": "t-1"
+      },
+      "given": [
+        {
+          "port": "host",
+          "state": {
+            "watch": "pending"
+          }
+        }
+      ],
+      "answer": {
+        "kind": "ok",
+        "thread": "t-1",
+        "wait": {
+          "outcome": "timeout"
+        }
+      }
+    },
+    "actual": {
+      "member": "threads.read",
+      "row": "threads.read",
+      "kind": "effect",
+      "input": {
+        "thread": "t-1",
+        "wait_ms": 10
+      },
+      "answered": {
+        "kind": "ok",
+        "thread": "t-1",
+        "link": "[lane t-1](omo-thread://v1/t-1)",
+        "items": [
+          {
+            "seq": 1,
+            "role": "user",
+            "content": "\"message 0\""
+          },
+          {
+            "seq": 2,
+            "role": "assistant",
+            "content": "\"message 1\""
+          },
+          {
+            "seq": 3,
+            "role": "user",
+            "content": "\"message 2\""
+          },
+          {
+            "seq": 4,
+            "role": "assistant",
+            "content": "\"message 3\""
+          },
+          {
+            "seq": 5,
+            "role": "user",
+            "content": "\"message 4\""
+          },
+          {
+            "seq": 6,
+            "role": "assistant",
+            "content": "\"message 5\""
+          },
+          {
+            "seq": 7,
+            "role": "user",
+            "content": "\"message 6\""
+          },
+          {
+            "seq": 8,
+            "role": "assistant",
+            "content": "\"message 7\""
+          },
+          {
+            "seq": 9,
+            "role": "user",
+            "content": "\"message 8\""
+          }
+        ],
+        "truncated": false,
+        "source": "live_host",
+        "wait": {
+          "outcome": "timeout",
+          "status": "unknown",
+          "waited_ms": 10
+        },
+        "state": "idle",
+        "verification": "unverified"
+      },
+      "observed": [
+        {
+          "port": "host",
+          "op": "list_sessions",
+          "args": {
+            "offline": true
+          }
+        },
+        {
+          "port": "host",
+          "op": "subscribe",
+          "args": {
+            "thread": "t-1"
+          }
+        },
+        {
+          "port": "host",
+          "op": "get_messages",
+          "args": {
+            "thread": "t-1"
+          }
+        }
+      ],
+      "unstable": false
+    }
+  },
+  {
+    "definition": {
+      "id": "threads.read/wait-missing",
+      "row": "threads.read",
+      "kind": "refusal",
+      "refusal": "not_found",
+      "input": {
+        "thread": "nobody",
+        "wait_ms": 10
+      },
+      "expect": [
+        {
+          "port": "host",
+          "op": "subscribe",
+          "count": 0
+        }
+      ],
+      "target": "this_device",
+      "principal": {
+        "kind": "session",
+        "session_id": "t-1"
+      }
+    },
+    "actual": {
+      "member": "threads.read",
+      "row": "threads.read",
+      "kind": "refusal",
+      "input": {
+        "thread": "nobody",
+        "wait_ms": 10
+      },
+      "code": "not_found",
+      "answered": {
+        "kind": "error",
+        "error": {
+          "code": "not_found",
+          "message": "No visible thread matches \"nobody\" in this workspace.",
+          "next_action": "Call thread_list (tool.thread_list() in an eval cell) and pass a row's thread value or a unique name it returned.",
+          "details": {
+            "kind": "thread",
+            "$restore": {
+              "details": true,
+              "extra": {
+                "kind": "error"
+              },
+              "keys": [
+                "kind",
+                "code",
+                "message",
+                "next_action",
+                "details"
+              ]
+            }
+          }
+        }
+      },
+      "observed": [
+        {
+          "port": "host",
+          "op": "list_sessions",
+          "args": {
+            "offline": true
+          }
+        },
+        {
+          "port": "remote",
+          "op": "sessions.list",
+          "args": {}
+        },
+        {
+          "port": "remote",
+          "op": "devices.list",
+          "args": {}
+        },
+        {
+          "port": "remote",
+          "op": "aliases.resolve",
+          "args": {
+            "alias": "nobody"
+          }
+        }
+      ],
+      "unstable": false
+    }
+  },
+  {
+    "definition": {
+      "id": "threads.read/wait-no-wait",
+      "row": "threads.read",
+      "kind": "effect",
+      "input": {
+        "thread": "t-1"
+      },
+      "principal": {
+        "kind": "session",
+        "session_id": "t-1"
+      },
+      "target": "this_device",
+      "expect": [
+        {
+          "port": "host",
+          "op": "get_messages",
+          "args": {
+            "thread": "t-1"
+          }
+        },
+        {
+          "port": "host",
+          "op": "subscribe",
+          "count": 0
+        }
+      ]
+    },
+    "actual": {
+      "member": "threads.read",
+      "row": "threads.read",
+      "kind": "effect",
+      "input": {
+        "thread": "t-1"
+      },
+      "answered": {
+        "kind": "ok",
+        "thread": "t-1",
+        "link": "[lane t-1](omo-thread://v1/t-1)",
+        "items": [],
+        "truncated": false,
+        "source": "live_host",
+        "state": "idle",
+        "verification": "unverified"
+      },
+      "observed": [
+        {
+          "port": "host",
+          "op": "list_sessions",
+          "args": {
+            "offline": true
+          }
+        },
+        {
+          "port": "host",
+          "op": "get_messages",
+          "args": {
+            "thread": "t-1"
+          }
+        }
+      ],
+      "unstable": false
+    }
+  },
+  {
+    "definition": {
+      "id": "threads.read/receipt-own-delivery",
+      "row": "threads.read",
+      "kind": "effect",
+      "input": {
+        "thread": "t-1",
+        "delivery_id": "d1"
+      },
+      "expect": [
+        {
+          "port": "store",
+          "op": "read_receipt",
+          "args": {
+            "thread": "t-1",
+            "delivery_id": "d1"
+          }
+        },
+        {
+          "port": "host",
+          "op": "get_messages",
+          "count": 0
+        }
+      ],
+      "target": "this_device"
+    },
+    "actual": {
+      "member": "threads.read",
+      "row": "threads.read",
+      "kind": "effect",
+      "input": {
+        "thread": "t-1",
+        "delivery_id": "d1"
+      },
+      "answered": {
+        "kind": "ok",
+        "thread": "t-1",
+        "delivery_id": "d1",
+        "outcome": {
+          "kind": "pending"
+        }
+      },
+      "observed": [
+        {
+          "port": "store",
+          "op": "read_receipt",
+          "args": {
+            "thread": "t-1",
+            "delivery_id": "d1",
+            "principal": "cli:501"
+          }
+        }
+      ],
+      "unstable": false
+    }
+  },
+  {
+    "definition": {
+      "id": "threads.read/receipt-all-scope",
+      "row": "threads.read",
+      "kind": "effect",
+      "input": {
+        "thread": "t-1",
+        "delivery_id": "d1",
+        "all_scope": true
+      },
+      "expect": [
+        {
+          "port": "store",
+          "op": "read_receipt",
+          "args": {
+            "thread": "t-1",
+            "delivery_id": "d1",
+            "principal": "cli:501"
+          }
+        },
+        {
+          "port": "host",
+          "op": "list_sessions",
+          "count": 0
+        }
+      ],
+      "target": "this_device",
+      "answer": {
+        "kind": "ok",
+        "thread": "t-1",
+        "delivery_id": "d1"
+      }
+    },
+    "actual": {
+      "member": "threads.read",
+      "row": "threads.read",
+      "kind": "effect",
+      "input": {
+        "thread": "t-1",
+        "delivery_id": "d1",
+        "all_scope": true
+      },
+      "answered": {
+        "kind": "ok",
+        "thread": "t-1",
+        "delivery_id": "d1",
+        "outcome": {
+          "kind": "pending"
+        }
+      },
+      "observed": [
+        {
+          "port": "store",
+          "op": "read_receipt",
+          "args": {
+            "thread": "t-1",
+            "delivery_id": "d1",
+            "principal": "cli:501"
+          }
+        }
+      ],
+      "unstable": false
+    }
+  },
+  {
+    "definition": {
+      "id": "threads.read/receipt-unknown-thread",
+      "row": "threads.read",
+      "kind": "effect",
+      "input": {
+        "thread": "nobody",
+        "delivery_id": "d1"
+      },
+      "expect": [
+        {
+          "port": "store",
+          "op": "read_receipt",
+          "args": {
+            "thread": "nobody",
+            "delivery_id": "d1"
+          }
+        }
+      ],
+      "target": "this_device",
+      "answer": {
+        "kind": "ok",
+        "outcome": {
+          "kind": "outcome_unavailable"
+        }
+      },
+      "given": [
+        {
+          "port": "store",
+          "state": {
+            "receipt_outcome": {
+              "kind": "outcome_unavailable"
+            }
+          }
+        }
+      ]
+    },
+    "actual": {
+      "member": "threads.read",
+      "row": "threads.read",
+      "kind": "effect",
+      "input": {
+        "thread": "nobody",
+        "delivery_id": "d1"
+      },
+      "answered": {
+        "kind": "ok",
+        "thread": "nobody",
+        "delivery_id": "d1",
+        "outcome": {
+          "kind": "outcome_unavailable"
+        }
+      },
+      "observed": [
+        {
+          "port": "store",
+          "op": "read_receipt",
+          "args": {
+            "thread": "nobody",
+            "delivery_id": "d1",
+            "principal": "cli:501"
+          }
+        }
+      ],
+      "unstable": false
+    }
+  },
+  {
+    "definition": {
+      "id": "threads.read/wait-on-other-device",
+      "row": "threads.read",
+      "kind": "effect",
+      "input": {
+        "thread": "studio/t-2",
+        "wait_ms": 5000
+      },
+      "expect": [
+        {
+          "port": "remote",
+          "op": "sessions.follow",
+          "args": {
+            "thread": "studio/t-2"
+          }
+        },
+        {
+          "port": "remote",
+          "op": "sessions.read",
+          "args": {
+            "thread": "studio/t-2"
+          },
+          "count": 2
+        }
+      ],
+      "target": "other_device",
+      "principal": {
+        "kind": "session",
+        "session_id": "t-1"
+      }
+    },
+    "actual": {
+      "member": "threads.read",
+      "row": "threads.read",
+      "kind": "effect",
+      "input": {
+        "thread": "studio/t-2",
+        "wait_ms": 5000
+      },
+      "answered": {
+        "kind": "ok",
+        "thread": "t-2",
+        "link": "[lane t-2](omo-thread://v1/t-2)",
+        "items": [
+          {
+            "seq": 1,
+            "role": "user",
+            "content": "\"message 0 xxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxx\""
+          },
+          {
+            "seq": 2,
+            "role": "assistant",
+            "content": "\"message 1 xxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxx\""
+          },
+          {
+            "seq": 3,
+            "role": "user",
+            "content": "\"message 2 xxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxx\""
+          },
+          {
+            "seq": 4,
+            "role": "assistant",
+            "content": "\"message 3 xxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxx\""
+          },
+          {
+            "seq": 5,
+            "role": "user",
+            "content": "\"message 4 xxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxx\""
+          },
+          {
+            "seq": 6,
+            "role": "assistant",
+            "content": "\"message 5 xxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxx\""
+          },
+          {
+            "seq": 7,
+            "role": "user",
+            "content": "\"message 6 xxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxx\""
+          },
+          {
+            "seq": 8,
+            "role": "assistant",
+            "content": "\"message 7 xxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxx\""
+          },
+          {
+            "seq": 9,
+            "role": "user",
+            "content": "\"message 8 xxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxx\""
+          },
+          {
+            "seq": 10,
+            "role": "assistant",
+            "content": "\"message 9 xxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxx\""
+          },
+          {
+            "seq": 11,
+            "role": "user",
+            "content": "\"message 10 xxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxx\""
+          },
+          {
+            "seq": 12,
+            "role": "assistant",
+            "content": "\"message 11 xxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxx\""
+          },
+          {
+            "seq": 13,
+            "role": "user",
+            "content": "\"message 12 xxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxx\""
+          },
+          {
+            "seq": 14,
+            "role": "assistant",
+            "content": "\"message 13 xxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxx\""
+          },
+          {
+            "seq": 15,
+            "role": "user",
+            "content": "\"message 14 xxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxx\""
+          },
+          {
+            "seq": 16,
+            "role": "assistant",
+            "content": "\"message 15 xxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxx\""
+          },
+          {
+            "seq": 17,
+            "role": "user",
+            "content": "\"message 16 xxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxx\""
+          },
+          {
+            "seq": 18,
+            "role": "assistant",
+            "content": "\"message 17 xxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxx\""
+          },
+          {
+            "seq": 19,
+            "role": "user",
+            "content": "\"message 18 xxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxx\""
+          },
+          {
+            "seq": 20,
+            "role": "assistant",
+            "content": "\"message 19 xxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxx\""
+          },
+          {
+            "seq": 21,
+            "role": "user",
+            "content": "\"message 20 xxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxx\""
+          },
+          {
+            "seq": 22,
+            "role": "assistant",
+            "content": "\"message 21 xxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxx\""
+          },
+          {
+            "seq": 23,
+            "role": "user",
+            "content": "\"message 22 xxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxx\""
+          },
+          {
+            "seq": 24,
+            "role": "assistant",
+            "content": "\"message 23 xxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxx\""
+          },
+          {
+            "seq": 25,
+            "role": "user",
+            "content": "\"message 24 xxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxx\""
+          },
+          {
+            "seq": 26,
+            "role": "assistant",
+            "content": "\"message 25 xxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxx\""
+          },
+          {
+            "seq": 27,
+            "role": "user",
+            "content": "\"message 26 xxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxx\""
+          },
+          {
+            "seq": 28,
+            "role": "assistant",
+            "content": "\"message 27 xxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxx\""
+          },
+          {
+            "seq": 29,
+            "role": "user",
+            "content": "\"message 28 xxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxx\""
+          },
+          {
+            "seq": 30,
+            "role": "assistant",
+            "content": "\"message 29 xxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxx\""
+          }
+        ],
+        "truncated": false,
+        "source": "live_host",
+        "device": "b",
+        "wait": {
+          "outcome": "settled",
+          "status": "idle",
+          "waited_ms": 3002
+        },
+        "state": "idle",
+        "verification": "unverified"
+      },
+      "observed": [
+        {
+          "port": "host",
+          "op": "list_sessions",
+          "args": {
+            "offline": true
+          }
+        },
+        {
+          "port": "remote",
+          "op": "devices.list",
+          "args": {}
+        },
+        {
+          "port": "remote",
+          "op": "sessions.list",
+          "args": {
+            "device": "studio"
+          }
+        },
+        {
+          "port": "remote",
+          "op": "sessions.follow",
+          "args": {
+            "thread": "studio/t-2"
+          }
+        },
+        {
+          "port": "remote",
+          "op": "sessions.read",
+          "args": {
+            "thread": "studio/t-2"
+          }
+        },
+        {
+          "port": "remote",
+          "op": "sessions.read",
+          "args": {
+            "thread": "studio/t-2"
+          }
+        }
+      ],
+      "unstable": false
+    }
+  },
+  {
+    "definition": {
+      "id": "threads.read/receipt-on-other-device",
+      "row": "threads.read",
+      "kind": "effect",
+      "input": {
+        "thread": "studio/t-2",
+        "delivery_id": "d1"
+      },
+      "expect": [
+        {
+          "port": "store",
+          "op": "read_receipt",
+          "args": {
+            "thread": "studio/t-2",
+            "delivery_id": "d1"
+          }
+        },
+        {
+          "port": "remote",
+          "op": "sessions.read",
+          "count": 0
+        }
+      ],
+      "target": "other_device"
+    },
+    "actual": {
+      "member": "threads.read",
+      "row": "threads.read",
+      "kind": "effect",
+      "input": {
+        "thread": "studio/t-2",
+        "delivery_id": "d1"
+      },
+      "answered": {
+        "kind": "ok",
+        "thread": "studio/t-2",
+        "delivery_id": "d1",
+        "outcome": {
+          "kind": "pending"
+        }
+      },
+      "observed": [
+        {
+          "port": "store",
+          "op": "read_receipt",
+          "args": {
+            "thread": "studio/t-2",
+            "delivery_id": "d1",
+            "principal": "cli:501"
+          }
+        }
+      ],
+      "unstable": false
+    }
+  },
+  {
+    "definition": {
+      "id": "threads.read/wait-trailing-window",
+      "row": "threads.read",
+      "kind": "effect",
+      "input": {
+        "thread": "t-1",
+        "wait_ms": 5000
+      },
+      "expect": [
+        {
+          "port": "host",
+          "op": "subscribe",
+          "args": {
+            "thread": "t-1"
+          }
+        },
+        {
+          "port": "host",
+          "op": "get_messages",
+          "args": {
+            "thread": "t-1"
+          },
+          "result": {
+            "items": 80
+          }
+        }
+      ],
+      "target": "this_device",
+      "principal": {
+        "kind": "session",
+        "session_id": "t-1"
+      },
+      "answer": {
+        "kind": "ok",
+        "items": {
+          "0": {
+            "content": "\"message 20\""
+          },
+          "length": 60
+        }
+      }
+    },
+    "actual": {
+      "member": "threads.read",
+      "row": "threads.read",
+      "kind": "effect",
+      "input": {
+        "thread": "t-1",
+        "wait_ms": 5000
+      },
+      "answered": {
+        "kind": "ok",
+        "thread": "t-1",
+        "link": "[lane t-1](omo-thread://v1/t-1)",
+        "items": [
+          {
+            "seq": 1,
+            "role": "user",
+            "content": "\"message 20\""
+          },
+          {
+            "seq": 2,
+            "role": "assistant",
+            "content": "\"message 21\""
+          },
+          {
+            "seq": 3,
+            "role": "user",
+            "content": "\"message 22\""
+          },
+          {
+            "seq": 4,
+            "role": "assistant",
+            "content": "\"message 23\""
+          },
+          {
+            "seq": 5,
+            "role": "user",
+            "content": "\"message 24\""
+          },
+          {
+            "seq": 6,
+            "role": "assistant",
+            "content": "\"message 25\""
+          },
+          {
+            "seq": 7,
+            "role": "user",
+            "content": "\"message 26\""
+          },
+          {
+            "seq": 8,
+            "role": "assistant",
+            "content": "\"message 27\""
+          },
+          {
+            "seq": 9,
+            "role": "user",
+            "content": "\"message 28\""
+          },
+          {
+            "seq": 10,
+            "role": "assistant",
+            "content": "\"message 29\""
+          },
+          {
+            "seq": 11,
+            "role": "user",
+            "content": "\"message 30\""
+          },
+          {
+            "seq": 12,
+            "role": "assistant",
+            "content": "\"message 31\""
+          },
+          {
+            "seq": 13,
+            "role": "user",
+            "content": "\"message 32\""
+          },
+          {
+            "seq": 14,
+            "role": "assistant",
+            "content": "\"message 33\""
+          },
+          {
+            "seq": 15,
+            "role": "user",
+            "content": "\"message 34\""
+          },
+          {
+            "seq": 16,
+            "role": "assistant",
+            "content": "\"message 35\""
+          },
+          {
+            "seq": 17,
+            "role": "user",
+            "content": "\"message 36\""
+          },
+          {
+            "seq": 18,
+            "role": "assistant",
+            "content": "\"message 37\""
+          },
+          {
+            "seq": 19,
+            "role": "user",
+            "content": "\"message 38\""
+          },
+          {
+            "seq": 20,
+            "role": "assistant",
+            "content": "\"message 39\""
+          },
+          {
+            "seq": 21,
+            "role": "user",
+            "content": "\"message 40\""
+          },
+          {
+            "seq": 22,
+            "role": "assistant",
+            "content": "\"message 41\""
+          },
+          {
+            "seq": 23,
+            "role": "user",
+            "content": "\"message 42\""
+          },
+          {
+            "seq": 24,
+            "role": "assistant",
+            "content": "\"message 43\""
+          },
+          {
+            "seq": 25,
+            "role": "user",
+            "content": "\"message 44\""
+          },
+          {
+            "seq": 26,
+            "role": "assistant",
+            "content": "\"message 45\""
+          },
+          {
+            "seq": 27,
+            "role": "user",
+            "content": "\"message 46\""
+          },
+          {
+            "seq": 28,
+            "role": "assistant",
+            "content": "\"message 47\""
+          },
+          {
+            "seq": 29,
+            "role": "user",
+            "content": "\"message 48\""
+          },
+          {
+            "seq": 30,
+            "role": "assistant",
+            "content": "\"message 49\""
+          },
+          {
+            "seq": 31,
+            "role": "user",
+            "content": "\"message 50\""
+          },
+          {
+            "seq": 32,
+            "role": "assistant",
+            "content": "\"message 51\""
+          },
+          {
+            "seq": 33,
+            "role": "user",
+            "content": "\"message 52\""
+          },
+          {
+            "seq": 34,
+            "role": "assistant",
+            "content": "\"message 53\""
+          },
+          {
+            "seq": 35,
+            "role": "user",
+            "content": "\"message 54\""
+          },
+          {
+            "seq": 36,
+            "role": "assistant",
+            "content": "\"message 55\""
+          },
+          {
+            "seq": 37,
+            "role": "user",
+            "content": "\"message 56\""
+          },
+          {
+            "seq": 38,
+            "role": "assistant",
+            "content": "\"message 57\""
+          },
+          {
+            "seq": 39,
+            "role": "user",
+            "content": "\"message 58\""
+          },
+          {
+            "seq": 40,
+            "role": "assistant",
+            "content": "\"message 59\""
+          },
+          {
+            "seq": 41,
+            "role": "user",
+            "content": "\"message 60\""
+          },
+          {
+            "seq": 42,
+            "role": "assistant",
+            "content": "\"message 61\""
+          },
+          {
+            "seq": 43,
+            "role": "user",
+            "content": "\"message 62\""
+          },
+          {
+            "seq": 44,
+            "role": "assistant",
+            "content": "\"message 63\""
+          },
+          {
+            "seq": 45,
+            "role": "user",
+            "content": "\"message 64\""
+          },
+          {
+            "seq": 46,
+            "role": "assistant",
+            "content": "\"message 65\""
+          },
+          {
+            "seq": 47,
+            "role": "user",
+            "content": "\"message 66\""
+          },
+          {
+            "seq": 48,
+            "role": "assistant",
+            "content": "\"message 67\""
+          },
+          {
+            "seq": 49,
+            "role": "user",
+            "content": "\"message 68\""
+          },
+          {
+            "seq": 50,
+            "role": "assistant",
+            "content": "\"message 69\""
+          },
+          {
+            "seq": 51,
+            "role": "user",
+            "content": "\"message 70\""
+          },
+          {
+            "seq": 52,
+            "role": "assistant",
+            "content": "\"message 71\""
+          },
+          {
+            "seq": 53,
+            "role": "user",
+            "content": "\"message 72\""
+          },
+          {
+            "seq": 54,
+            "role": "assistant",
+            "content": "\"message 73\""
+          },
+          {
+            "seq": 55,
+            "role": "user",
+            "content": "\"message 74\""
+          },
+          {
+            "seq": 56,
+            "role": "assistant",
+            "content": "\"message 75\""
+          },
+          {
+            "seq": 57,
+            "role": "user",
+            "content": "\"message 76\""
+          },
+          {
+            "seq": 58,
+            "role": "assistant",
+            "content": "\"message 77\""
+          },
+          {
+            "seq": 59,
+            "role": "user",
+            "content": "\"message 78\""
+          },
+          {
+            "seq": 60,
+            "role": "assistant",
+            "content": "\"message 79\""
+          }
+        ],
+        "truncated": false,
+        "source": "live_host",
+        "wait": {
+          "outcome": "settled",
+          "status": "idle",
+          "waited_ms": 0,
+          "turn_id": "turn-1"
+        },
+        "state": "idle",
+        "verification": "unverified"
+      },
+      "observed": [
+        {
+          "port": "host",
+          "op": "list_sessions",
+          "args": {
+            "offline": true
+          }
+        },
+        {
+          "port": "host",
+          "op": "subscribe",
+          "args": {
+            "thread": "t-1"
+          }
+        },
+        {
+          "port": "host",
+          "op": "get_messages",
+          "args": {
+            "thread": "t-1"
+          }
+        }
+      ],
+      "unstable": false
+    }
+  },
+  {
+    "definition": {
+      "id": "threads.read/wait-outside-workspace",
+      "row": "threads.read",
+      "kind": "refusal",
+      "input": {
+        "thread": "t-3",
+        "wait_ms": 5000
+      },
+      "expect": [
+        {
+          "port": "host",
+          "op": "subscribe",
+          "count": 0
+        }
+      ],
+      "target": "this_device",
+      "principal": {
+        "kind": "session",
+        "session_id": "t-1"
+      },
+      "refusal": "scope_denied"
+    },
+    "actual": {
+      "member": "threads.read",
+      "row": "threads.read",
+      "kind": "refusal",
+      "input": {
+        "thread": "t-3",
+        "wait_ms": 5000
+      },
+      "code": "scope_denied",
+      "answered": {
+        "kind": "error",
+        "error": {
+          "code": "scope_denied",
+          "message": "Thread t-3 exists outside this workspace.",
+          "next_action": "Call thread_list with all_scope (tool.thread_list({ all_scope: true }) in an eval cell) to confirm the id, then retry with all_scope set, or target a thread in this workspace.",
+          "details": {
+            "$restore": {
+              "details": false,
+              "extra": {
+                "kind": "error"
+              },
+              "keys": [
+                "kind",
+                "code",
+                "message",
+                "next_action"
+              ]
+            }
+          }
+        }
+      },
+      "observed": [
+        {
+          "port": "host",
+          "op": "list_sessions",
+          "args": {
+            "offline": true
+          }
+        },
+        {
+          "port": "remote",
+          "op": "sessions.list",
+          "args": {}
+        },
+        {
+          "port": "remote",
+          "op": "devices.list",
+          "args": {}
+        },
+        {
+          "port": "remote",
+          "op": "aliases.resolve",
+          "args": {
+            "alias": "t-3"
+          }
+        }
+      ],
+      "unstable": false
+    }
+  },
+  {
+    "definition": {
+      "id": "threads.read/session-thread",
+      "row": "threads.read",
+      "kind": "effect",
+      "input": {
+        "thread": "t-1"
+      },
+      "principal": {
+        "kind": "session",
+        "session_id": "t-1"
+      },
+      "target": "this_device",
+      "expect": [
+        {
+          "port": "host",
+          "op": "get_messages",
+          "args": {
+            "thread": "t-1"
+          }
+        }
+      ]
+    },
+    "actual": {
+      "member": "threads.read",
+      "row": "threads.read",
+      "kind": "effect",
+      "input": {
+        "thread": "t-1"
+      },
+      "answered": {
+        "kind": "ok",
+        "thread": "t-1",
+        "link": "[lane t-1](omo-thread://v1/t-1)",
+        "items": [],
+        "truncated": false,
+        "source": "live_host",
+        "state": "idle",
+        "verification": "unverified"
+      },
+      "observed": [
+        {
+          "port": "host",
+          "op": "list_sessions",
+          "args": {
+            "offline": true
+          }
+        },
+        {
+          "port": "host",
+          "op": "get_messages",
+          "args": {
+            "thread": "t-1"
+          }
+        }
+      ],
+      "unstable": false
+    }
+  }
+]

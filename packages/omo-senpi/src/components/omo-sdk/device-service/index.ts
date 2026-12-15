@@ -1,53 +1,47 @@
-import { homedir } from "node:os"
-import { LocalApiError, readDeviceServiceStatus } from "@oh-my-opencode/device-service-core"
-import { deviceServiceStateDir } from "@oh-my-opencode/device-service-core/state-dir"
-import { createOmoNativeProductConfig } from "../../telemetry/product-identity"
+import { LocalApiError, readBackgroundSetup, readDeviceServiceStatus } from "@oh-my-opencode/device-service-core"
+import { OMO_SENPI_VERSION } from "../../telemetry/product-identity"
 import { ok, type OmoResult, refused } from "../result"
+import type { DeviceServiceApi, DeviceServiceStatus, DeviceServiceStatusPort } from "./types"
 
-type ServiceStatus = Exclude<Awaited<ReturnType<typeof readDeviceServiceStatus>>, "not_running" | "no_answer">
-
-export type DeviceServiceStatusPort = (options: {
-  readonly stateDir: string
-  readonly signal?: AbortSignal
-}) => Promise<Pick<ServiceStatus, "state" | "device"> | "not_running" | "no_answer">
-
-export type DeviceServiceStatus = {
-  /**
-   * `not_running` when no device service listens on this machine, `no_answer` when one is there but did not answer in
-   * time (unknown, not offline); otherwise the service's own state.
-   */
-  readonly state: ServiceStatus["state"] | "not_running" | "no_answer"
-  readonly connected: boolean
-  readonly device: { readonly id: string; readonly name: string } | null
-}
-
-export type DeviceServiceApi = {
-  /** `signal` stops the wait: the answer is then `no_answer`. */
-  readonly status: (options?: { readonly signal?: AbortSignal }) => Promise<OmoResult<DeviceServiceStatus>>
-}
+export type { DeviceServiceApi, DeviceServiceStatus, DeviceServiceStatusPort }
 
 const readStatus: DeviceServiceStatusPort = ({ stateDir, signal }) =>
   readDeviceServiceStatus({
     stateDir,
-    version: createOmoNativeProductConfig().packageVersion,
+    version: OMO_SENPI_VERSION,
     ...(signal === undefined ? {} : { signal }),
   })
 
+/**
+ * The answer for a root whose environment names no device-service state dir and no home: it has no device service of its
+ * own, and the process's home belongs to someone else's sign-in (a sandboxed test or script must never reach it).
+ */
+export const noDeviceServiceHome = (): OmoResult<never> =>
+  refused(
+    "device_service_unavailable",
+    "this SDK's environment names no home and no device-service state dir, so it has no device service to reach",
+    "pass home, or set HOME (USERPROFILE on Windows) or OMO_DEVICE_SERVICE_STATE_DIR in the env you give createOmoSdk",
+    { code: "no_home" },
+  )
+
 export function createDeviceServiceApi(options: {
-  readonly env: Readonly<Record<string, string | undefined>>
-  readonly home?: string
+  readonly stateDir: () => string | undefined
   readonly status?: DeviceServiceStatusPort
-}): DeviceServiceApi {
+}): Pick<DeviceServiceApi, "status"> {
   const status = options.status ?? readStatus
   return {
     async status(callOptions = {}) {
-      // The state dir rule the fleet SDK's transport picker uses (#13597), so both read the same service.
-      const stateDir = deviceServiceStateDir(process.platform, options.env, options.home ?? homedir())
+      const stateDir = options.stateDir()
+      if (stateDir === undefined) return noDeviceServiceHome()
       try {
         const answer = await status({
           stateDir,
           ...(callOptions.signal === undefined ? {} : { signal: callOptions.signal }),
         })
+        if (answer === "not_running") {
+          const setup = readBackgroundSetup(stateDir)
+          if (setup?.state === "setup_failed") return ok({ state: setup.state, connected: false, device: null, setup })
+        }
         if (answer === "not_running" || answer === "no_answer")
           return ok({ state: answer, connected: false, device: null })
         return ok({

@@ -25,17 +25,13 @@ This project treats model capability resolution as a layered system:
 
 `packages/omo-opencode/src/generated/model-capabilities.generated.json` has two writers:
 
-- the scheduled `refresh-model-capabilities` workflow (`bun run build:model-capabilities`, fetched from `models.dev`), and
+- the daily `refresh-model-capabilities` workflow (`bun run build:model-capabilities`, fetched from `models.dev`), and
 - feature PRs that add one scoped entry for a model the upstream catalog does not carry yet (for example #10187 added `gemini-4-argon`).
 
-Today the refresh **overwrites** the file: `script/build-model-capabilities.ts` writes the fetched `models.dev` snapshot over it and keeps nothing from the committed copy. A refresh PR therefore deletes every hand-scoped entry upstream lacks; the refresh PR open at the time of writing (#7531) was missing 501 entries that `dev` carries.
-
-Hand-scoped entries must survive the refresh, so the refresh has to change to a merge: add or update upstream entries, and keep committed entries upstream lacks unless a PR retires them on purpose. That change is not made yet; it is tracked in #10665.
-
-Until it lands:
+The refresh **merges** into the committed file (#10665, `mergeModelCapabilitiesSnapshots` in `packages/model-core/src/model-capabilities-snapshot-merge.ts`): entries `models.dev` carries are added or updated, and committed entries it does not carry are kept. A run that changes no entry writes nothing. The workflow opens or updates one refresh PR whose body lists the added, changed and kept ids, and enables auto-merge, so the PR lands once its CI is green.
 
 - When you add an entry by hand, keep it to the entry itself: do not regenerate the whole file from `models.dev` in a feature PR, and leave `generatedAt` alone.
-- When you review a refresh PR, check its removed entries and restore any hand-scoped ones before merging.
+- Retiring a hand-scoped entry is a deliberate PR that deletes it; the refresh never removes one.
 
 ## Guardrails
 

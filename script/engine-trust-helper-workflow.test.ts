@@ -2,7 +2,8 @@
 
 // Release contract (omo#10762): the engine trust helper is built on the four Darwin and Windows hosts, signed on
 // Darwin only (Windows ships unsigned, like the engine), carried in the desktop-engine artifact, and staged into
-// the compiled payload so its sha256 lands in the runtime manifest.
+// the compiled payload so its sha256 lands in the runtime manifest. Since #16569 the Darwin helpers build keyless in
+// desktop-engine-darwin and are signed with rcodesign in sign-desktop-engine-darwin.
 
 import { describe, expect, test } from "bun:test"
 import { spawnSync } from "node:child_process"
@@ -26,8 +27,11 @@ const workflow = readFileSync(new URL("../.github/workflows/publish-platform.yml
   /\r\n/g,
   "\n",
 )
-const signingScript = new URL("../.github/scripts/macos-sign-and-notarize.sh", import.meta.url)
-const engine = sliceWorkflowSection(workflow, "  desktop-engine:\n", "  build:\n")
+const signingScript = new URL("../.github/scripts/rcodesign-sign-and-notarize.sh", import.meta.url)
+const engine = sliceWorkflowSection(workflow, "  desktop-engine:\n", "  instabox-start-watch:\n")
+const darwinEngine = sliceWorkflowSection(workflow, "  desktop-engine-darwin:\n", "  sign-desktop-engine-darwin:\n")
+const signEngine = sliceWorkflowSection(workflow, "  sign-desktop-engine-darwin:\n", "  operator-darwin:\n")
+const darwinSmoke = sliceWorkflowSection(workflow, "  darwin-smoke:\n", "  publish:\n")
 const platformBuild = sliceWorkflowSection(workflow, "  build:\n", "  publish:\n")
 const ciWorkflow = readFileSync(new URL("../.github/workflows/ci.yml", import.meta.url), "utf8").replace(/\r\n/g, "\n")
 const parity = sliceWorkflowSection(
@@ -38,18 +42,20 @@ const parity = sliceWorkflowSection(
 const parityEngineMarker = "      - name: Build the desktop engine the binary embeds\n"
 const parityBinaryMarker = "      - name: Build the standalone binary and the npm launcher payload\n"
 const buildMarker = "      - name: Build engine trust helper\n"
-const signMarker = "      - name: Sign Darwin engine trust helper\n"
-const smokeMarker = "      - name: Smoke signed Darwin engine trust helper\n"
-const afterSmokeMarker = "      - name: Sign and notarize Darwin desktop engine\n"
-const afterSignMarker = smokeMarker
 const uploadMarker = "      - name: Upload desktop engine artifact\n"
+const darwinBuildMarker = "      - name: Build Darwin desktop engines and engine trust helpers\n"
+const darwinSmokeMarker = "      - name: Smoke the engines and engine trust helpers\n"
+const signMarker = "      - name: Sign engine trust helpers and sign and notarize engines\n"
+const verifyMarker = "      - name: Verify engine signatures and notarization\n"
+const smokeMarker = "      - name: Smoke the signed engines and engine trust helpers\n"
+const afterSmokeMarker = "      - name: Smoke the signed darwin-arm64 release binary\n"
 const resolveMarker = "      - name: Resolve engine trust helper availability\n"
 const afterResolveMarker = "      - name: Download desktop engine for compiled payload\n"
 const stageMarker = "      - name: Stage engine trust helper for compiled payload\n"
 const afterStageMarker = "      - name: Stage target-specific Rust engine for compiled payload\n"
 const identifier = "ai.sisyphuslabs.omo-engine-trust-helper"
 const material = ["CSC_LINK", "CSC_KEY_PASSWORD", "APPLE_API_KEY", "APPLE_API_KEY_ID", "APPLE_API_ISSUER"] as const
-const bashRuns = spawnSync("bash", ["-c", "exit 0"]).status === 0
+const bashRuns = process.platform !== "win32" && spawnSync("bash", ["-c", "exit 0"]).status === 0
 // The run blocks below execute against PATH stubs, which Windows bash cannot shadow reliably.
 const posixBashTest = test.skipIf(process.platform === "win32" || !bashRuns)
 
@@ -59,16 +65,22 @@ function stub(bin: string, name: string, body: string): void {
 }
 
 describe("engine trust helper release build", () => {
-  test("builds the helper with the pinned Rust target on the Darwin and Windows hosts only, without signing material", () => {
-    const step = sliceWorkflowSection(engine, buildMarker, signMarker)
-    const run = runBlock(engine, buildMarker, signMarker)
+  test("builds the Windows helpers in desktop-engine and the Darwin helpers keyless in desktop-engine-darwin", () => {
+    const step = sliceWorkflowSection(engine, buildMarker, uploadMarker)
+    const run = runBlock(engine, buildMarker, uploadMarker)
 
-    expect(step).toContain("if: startsWith(matrix.host, 'darwin-') || startsWith(matrix.host, 'win32-')")
+    expect(step).toContain("if: startsWith(matrix.host, 'win32-')\n")
     expect(step).toContain("RUST_TARGET: ${{ matrix.rust_target }}")
     expect(run).toContain('cargo build --release -p omo-engine-trust-helper --locked --target "$RUST_TARGET"')
-    // Windows is unsigned by ruling: the shared build step never sees signing material or the signer.
+    // Windows is unsigned by ruling: the build step never sees signing material or a signer.
     for (const name of material) expect(step).not.toContain(name)
-    expect(run).not.toContain("macos-sign-and-notarize.sh")
+    expect(run).not.toMatch(/sign-and-notarize/)
+
+    const darwinRun = runBlock(darwinEngine, darwinBuildMarker, darwinSmokeMarker)
+    expect(darwinRun).toContain("for pair in darwin-arm64:aarch64-apple-darwin darwin-x64:x86_64-apple-darwin; do")
+    expect(darwinRun).toContain('cargo build --release -p omo-engine-trust-helper --locked --target "$target"')
+    expect(darwinRun).toContain('".omo/desktop-engine-assets/engine-trust-helper-${host}/omo-engine-trust-helper"')
+    expect(darwinEngine).not.toMatch(/secrets\./)
   })
 
   posixBashTest("stages the Windows build next to the engine asset without signing it", () => {
@@ -84,7 +96,7 @@ describe("engine trust helper release build", () => {
       )
       stub(bin, "codesign", `echo "codesign $*" >> "${calls}"`)
 
-      const result = spawnSync("bash", ["-e", "-c", runBlock(engine, buildMarker, signMarker)], {
+      const result = spawnSync("bash", ["-e", "-c", runBlock(engine, buildMarker, uploadMarker)], {
         cwd: root,
         env: {
           ...process.env,
@@ -114,48 +126,51 @@ describe("engine trust helper release build", () => {
 })
 
 describe("Darwin engine trust helper signing", () => {
-  test("signs the staged helper under its own identifier, sign-only, then verifies the signature", () => {
-    const step = sliceWorkflowSection(engine, signMarker, afterSignMarker)
-    const run = runBlock(engine, signMarker, afterSignMarker)
+  test("signs the helpers under their own identifier, sign-only, on hosted Ubuntu, then verifies them", () => {
+    const step = sliceWorkflowSection(signEngine, signMarker, verifyMarker)
+    const run = runBlock(signEngine, signMarker, verifyMarker)
 
-    expect(step).toContain("if: startsWith(matrix.host, 'darwin-')")
     for (const name of material) expect(step).toContain(`${name}: \${{ secrets.${name} }}`)
     expect(step).toContain("MACOS_SIGNING_REQUIRED: ${{ vars.MACOS_SIGNING_REQUIRED }}")
+    expect(signEngine).toContain("    runs-on: ubuntu-24.04\n")
     expect(run).toContain("set -euo pipefail")
     expect(run).toMatch(
-      new RegExp(`--sign-only \\\\\\n\\s*--identifier ${identifier.replaceAll(".", "\\.")} "\\$HELPER"`),
+      new RegExp(
+        `rcodesign-sign-and-notarize\\.sh" --sign-only \\\\\\n\\s*--identifier ${identifier.replaceAll(".", "\\.")} \\\\\\n\\s*engine-trust-helper-darwin-arm64/omo-engine-trust-helper engine-trust-helper-darwin-x64/omo-engine-trust-helper`,
+      ),
     )
-    const sign = run.indexOf("bash .github/scripts/macos-sign-and-notarize.sh")
-    const verify = run.indexOf('codesign -dv --verbose=2 "$HELPER"')
-    expect(sign).toBeGreaterThanOrEqual(0)
-    expect(verify).toBeGreaterThan(sign)
-    expect(run).toContain(`grep -qx "Identifier=${identifier}"`)
+    const verify = runBlock(signEngine, verifyMarker, "      - name: Stage per-host artifacts\n")
+    expect(verify).toContain(`--identifier ${identifier} engine-trust-helper-darwin-*/omo-engine-trust-helper`)
   })
 
   for (const missing of material) {
-    posixBashTest(`refuses to sign or ship the helper when signing is required and ${missing} is missing`, () => {
+    posixBashTest(`refuses to sign or ship the helpers when signing is required and ${missing} is missing`, () => {
       const root = mkdtempSync(join(tmpdir(), "omo-trust-helper-signing-"))
       try {
         mkdirSync(join(root, ".github", "scripts"), { recursive: true })
-        copyFileSync(signingScript, join(root, ".github", "scripts", "macos-sign-and-notarize.sh"))
-        const helperDir = join(root, ".omo", "desktop-engine-assets", "engine-trust-helper-darwin-arm64")
-        mkdirSync(helperDir, { recursive: true })
-        const helper = join(helperDir, "omo-engine-trust-helper")
-        writeFileSync(helper, "unsigned helper")
+        copyFileSync(signingScript, join(root, ".github", "scripts", "rcodesign-sign-and-notarize.sh"))
+        const assets = join(root, ".omo", "desktop-engine-assets")
+        const helpers = ["darwin-arm64", "darwin-x64"].map((host) => {
+          const dir = join(assets, `engine-trust-helper-${host}`)
+          mkdirSync(dir, { recursive: true })
+          writeFileSync(join(dir, "omo-engine-trust-helper"), "unsigned helper")
+          writeFileSync(join(assets, `senpi-desktop-engine-${host}`), "unsigned engine")
+          return join(dir, "omo-engine-trust-helper")
+        })
         const bin = join(root, "bin")
         mkdirSync(bin)
-        const calls = join(root, "codesign-calls")
-        stub(bin, "codesign", `echo "$*" >> "${calls}"`)
+        const calls = join(root, "rcodesign-calls")
+        stub(bin, "rcodesign", `echo "$*" >> "${calls}"`)
         const env: NodeJS.ProcessEnv = {
           ...process.env,
           PATH: `${bin}:${process.env.PATH ?? ""}`,
           MACOS_SIGNING_REQUIRED: "true",
-          HOST: "darwin-arm64",
+          GITHUB_WORKSPACE: root,
         }
         for (const name of material) env[name] = "synthetic"
         delete env[missing]
 
-        const result = spawnSync("bash", ["-e", "-c", runBlock(engine, signMarker, afterSignMarker)], {
+        const result = spawnSync("bash", ["-e", "-c", runBlock(signEngine, signMarker, verifyMarker)], {
           cwd: root,
           env,
           encoding: "utf8",
@@ -163,9 +178,9 @@ describe("Darwin engine trust helper signing", () => {
 
         expect(result.status).toBe(1)
         expect(result.stderr).toContain(`signing material is missing: ${missing}`)
-        // No ad-hoc fallback: codesign never ran and the bytes are untouched.
+        // No ad-hoc fallback: rcodesign never ran and the bytes are untouched.
         expect(existsSync(calls)).toBe(false)
-        expect(readFileSync(helper, "utf8")).toBe("unsigned helper")
+        for (const helper of helpers) expect(readFileSync(helper, "utf8")).toBe("unsigned helper")
       } finally {
         rmSync(root, { recursive: true, force: true })
       }
@@ -183,31 +198,40 @@ describe("signed Darwin engine trust helper smoke", () => {
     sources: sources.map((name) => ({ name, outcome: "read", status: 0 })),
   })
 
-  test("runs on Darwin hosts only, after signing and before the artifact upload", () => {
-    const step = sliceWorkflowSection(engine, smokeMarker, afterSmokeMarker)
-
-    expect(engine.indexOf(signMarker)).toBeLessThan(engine.indexOf(smokeMarker))
-    expect(engine.indexOf(smokeMarker)).toBeLessThan(engine.indexOf(uploadMarker))
-    expect(step).toContain("if: startsWith(matrix.host, 'darwin-')\n")
+  test("runs the signed helpers in darwin-smoke, after signing and before publish", () => {
+    expect(darwinSmoke).toContain("    needs: [sign-darwin, sign-desktop-engine-darwin]\n")
+    expect(darwinSmoke).toContain("    runs-on: instabox-macos\n")
+    expect(darwinSmoke).not.toMatch(/secrets\./)
+    expect(darwinSmoke).toContain("          pattern: desktop-engine-darwin-*\n")
+    // The keyless pre-signing check: an ad-hoc hardened-runtime copy, decoded the same way.
+    const unsigned = runBlock(darwinEngine, darwinSmokeMarker, "      - name: Pack unsigned engines\n")
+    expect(unsigned).toContain(
+      'codesign --force --sign - --options runtime --identifier ai.sisyphuslabs.omo-engine-trust-helper "$copy"',
+    )
+    expect(unsigned).toContain('bun script/engine-trust-helper-smoke.ts < "${RUNNER_TEMP}/trust-helper-${host}.json"')
   })
 
-  /** Runs the real step in a scratch root that sees the repo's decoder, with the helper (and `arch`) stubbed. */
-  function smoke(host: string, helperBody: string): { status: number | null; stderr: string; archCalls: string } {
+  /** Runs the real darwin-smoke step in a scratch root that sees the repo's decoder, with the helpers, engines and `arch` stubbed. */
+  function smoke(helperBody: string): { status: number | null; stderr: string; archCalls: string } {
     const root = mkdtempSync(join(tmpdir(), "omo-trust-helper-smoke-"))
     try {
       const repo = new URL("..", import.meta.url).pathname
       symlinkSync(join(repo, "script"), join(root, "script"))
       symlinkSync(join(repo, "packages"), join(root, "packages"))
-      const helperDir = join(root, ".omo", "desktop-engine-assets", `engine-trust-helper-${host}`)
-      mkdirSync(helperDir, { recursive: true })
-      stub(helperDir, "omo-engine-trust-helper", helperBody)
+      const assets = join(root, ".omo", "desktop-engine-assets")
+      for (const host of ["darwin-arm64", "darwin-x64"]) {
+        const helperDir = join(assets, `engine-trust-helper-${host}`)
+        mkdirSync(helperDir, { recursive: true })
+        stub(helperDir, "omo-engine-trust-helper", helperBody)
+        stub(assets, `senpi-desktop-engine-${host}`, '[ "$1" = --selftest ] && echo "engine: selftest ok"')
+      }
       const bin = join(root, "bin")
       mkdirSync(bin)
       const archLog = join(root, "arch-calls")
       stub(bin, "arch", `echo "$*" >> "${archLog}"\nshift\nexec "$@"`)
-      const result = spawnSync("bash", ["-e", "-c", runBlock(engine, smokeMarker, afterSmokeMarker)], {
+      const result = spawnSync("bash", ["-e", "-c", runBlock(darwinSmoke, smokeMarker, afterSmokeMarker)], {
         cwd: root,
-        env: { ...process.env, PATH: `${bin}:${process.env.PATH ?? ""}`, HOST: host, RUNNER_TEMP: root },
+        env: { ...process.env, PATH: `${bin}:${process.env.PATH ?? ""}`, RUNNER_TEMP: root },
         encoding: "utf8",
         timeout: 20_000,
       })
@@ -224,17 +248,12 @@ describe("signed Darwin engine trust helper smoke", () => {
   posixBashTest(
     "passes output the strict decoder accepts, natively on arm64 and under Rosetta on x64",
     () => {
-      const helper = `cat > /dev/null\nprintf '%s' '${minimalDocument}'`
-
-      const arm64 = smoke("darwin-arm64", helper)
-      expect(arm64.status, arm64.stderr).toBe(0)
-      expect(arm64.archCalls).toBe("")
-
-      const x64 = smoke("darwin-x64", helper)
-      expect(x64.status, x64.stderr).toBe(0)
-      expect(x64.archCalls).toEndWith(
+      const result = smoke(`cat > /dev/null\nprintf '%s' '${minimalDocument}'`)
+      expect(result.status, result.stderr).toBe(0)
+      expect(result.archCalls).toContain(
         "-x86_64 .omo/desktop-engine-assets/engine-trust-helper-darwin-x64/omo-engine-trust-helper\n",
       )
+      expect(result.archCalls).not.toContain("engine-trust-helper-darwin-arm64")
     },
     60_000,
   )
@@ -242,12 +261,12 @@ describe("signed Darwin engine trust helper smoke", () => {
   posixBashTest(
     "fails on malformed output or a non-zero helper exit",
     () => {
-      const wrongSchema = smoke("darwin-arm64", `printf '%s' '${minimalDocument.replace('"schema":1', '"schema":2')}'`)
+      const wrongSchema = smoke(`printf '%s' '${minimalDocument.replace('"schema":1', '"schema":2')}'`)
       expect(wrongSchema.status).not.toBe(0)
       expect(wrongSchema.stderr).toContain("invalid-value at $.schema")
 
-      expect(smoke("darwin-arm64", "printf 'not json'").status).not.toBe(0)
-      expect(smoke("darwin-arm64", `printf '%s' '${minimalDocument}'\nexit 75`).status).not.toBe(0)
+      expect(smoke("printf 'not json'").status).not.toBe(0)
+      expect(smoke(`printf '%s' '${minimalDocument}'\nexit 75`).status).not.toBe(0)
     },
     60_000,
   )

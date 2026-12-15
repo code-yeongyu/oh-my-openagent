@@ -70,8 +70,13 @@ describe("Senpi category routing policy", () => {
         variant: "low",
       },
       {
-        providers: ["qwen-token-plan", "alibaba-token-plan", "qwen-token-plan-cn", "alibaba-token-plan-cn"],
-        model: "qwen3.8-max-preview",
+        providers: ["qwen-token-plan", "qwen-token-plan-cn"],
+        model: "qwen3.8-max",
+        variant: "xhigh",
+      },
+      {
+        providers: ["alibaba-token-plan", "alibaba-token-plan-cn"],
+        model: "qwen3.8-max",
         variant: "high",
       },
       {

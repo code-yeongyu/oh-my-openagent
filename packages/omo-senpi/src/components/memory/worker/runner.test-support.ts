@@ -18,7 +18,7 @@ import type { SenpiOmoConfigResult } from "../../config-resolution"
 import type { ResolveAndPreflightMemoryLaunch } from "./memory-launch-preflight"
 import type { ReflectionCompletionApi } from "./completion"
 import { SenpiSubprocessRunner } from "./runner"
-import type { ReflectionSpawnArgs } from "./spawn"
+import type { ReflectionSandbox, ReflectionSpawnArgs } from "./spawn"
 
 export class CapturedCompletionApi implements ReflectionCompletionApi {
   readonly entries: Array<{ customType: string; data: unknown }> = []
@@ -117,6 +117,7 @@ export async function createRunnerHarness(options: {
   readonly terminationGraceMs?: number
   readonly now?: () => Date
   readonly resolveAndPreflightLaunch?: ResolveAndPreflightMemoryLaunch
+  readonly sandbox?: ReflectionSandbox
   readonly resolveSessionModel?: () =>
     { readonly provider: string; readonly id: string; readonly thinking?: string } | undefined
   readonly resolveParentContextTokens?: () => number | undefined
@@ -265,11 +266,12 @@ export async function createRunnerHarness(options: {
                 : options.childMode === "extension-provider-unreachable"
                   ? "model-not-found"
                   : options.childMode
-      return {
+      const prepared = {
         ...spawnArgs,
         command: process.execPath,
         args: [childFixture, mode],
       }
+      return options.sandbox?.(prepared) ?? prepared
     },
   })
 
