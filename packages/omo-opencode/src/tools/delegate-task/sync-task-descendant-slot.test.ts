@@ -32,16 +32,44 @@ async function delegateOnce(manager: BackgroundManager, index: number, fetchOk: 
       fetchOk ? { ok: true as const, textContent: "done" } : { ok: false as const, error: "Fetch failed" },
   }
   const ctx = { sessionID: ROOT, callID: `call-${index}`, metadata: () => {} }
-  const executorCtx = { manager, client: { session: { abort: async () => ({}) } }, directory: "/tmp", onSyncSessionCreated: null }
-  const args = { prompt: "p", description: "d", category: "test", load_skills: [], run_in_background: false, command: null }
-  return executeSyncTask(args, ctx, executorCtx, { sessionID: ROOT }, "test-agent", undefined, undefined, undefined, undefined, deps)
+  const executorCtx = {
+    manager,
+    client: { session: { abort: async () => ({}) } },
+    directory: "/tmp",
+    onSyncSessionCreated: null,
+  }
+  const args = {
+    prompt: "p",
+    description: "d",
+    category: "test",
+    load_skills: [],
+    run_in_background: false,
+    command: null,
+  }
+  return executeSyncTask(
+    args,
+    ctx,
+    executorCtx,
+    { sessionID: ROOT },
+    "test-agent",
+    undefined,
+    undefined,
+    undefined,
+    undefined,
+    deps,
+  )
 }
 
 describe("#10101 blocking task() releases its descendant slot", () => {
   let manager: BackgroundManager
 
   beforeEach(() => {
-    __setTimingConfig({ POLL_INTERVAL_MS: 1, MIN_STABILITY_TIME_MS: 0, STABILITY_POLLS_REQUIRED: 1, MAX_POLL_TIME_MS: 100 })
+    __setTimingConfig({
+      POLL_INTERVAL_MS: 1,
+      MIN_STABILITY_TIME_MS: 0,
+      STABILITY_POLLS_REQUIRED: 1,
+      MAX_POLL_TIME_MS: 100,
+    })
     manager = createManager()
   })
 

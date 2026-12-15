@@ -12,8 +12,19 @@ function busyChildClient(texts: ReadonlyArray<string | undefined>, aborts: strin
         const data: unknown[] = [{ info: { id: "msg_user", role: "user", time: { created: 1 } } }]
         texts.slice(0, polls).forEach((text, index) => {
           data.push({
-            info: { id: `msg_assistant_${index}`, role: "assistant", time: { created: 2 + index }, finish: "tool-calls" },
-            parts: text === undefined ? [{ type: "tool", text: "" }] : [{ type: "reasoning", text: "private reasoning" }, { type: "text", text }],
+            info: {
+              id: `msg_assistant_${index}`,
+              role: "assistant",
+              time: { created: 2 + index },
+              finish: "tool-calls",
+            },
+            parts:
+              text === undefined
+                ? [{ type: "tool", text: "" }]
+                : [
+                    { type: "reasoning", text: "private reasoning" },
+                    { type: "text", text },
+                  ],
           })
         })
         return { data }
@@ -28,11 +39,21 @@ function busyChildClient(texts: ReadonlyArray<string | undefined>, aborts: strin
   return client as unknown as OpencodeClient
 }
 
-const ctx = { sessionID: "parent-session", messageID: "parent-message", agent: "test-agent", abort: new AbortController().signal }
+const ctx = {
+  sessionID: "parent-session",
+  messageID: "parent-message",
+  agent: "test-agent",
+  abort: new AbortController().signal,
+}
 
 describe("pollSyncSession max assistant turns (#9981)", () => {
   beforeEach(() => {
-    __setTimingConfig({ POLL_INTERVAL_MS: 1, MIN_STABILITY_TIME_MS: 0, STABILITY_POLLS_REQUIRED: 1, MAX_POLL_TIME_MS: 5000 })
+    __setTimingConfig({
+      POLL_INTERVAL_MS: 1,
+      MIN_STABILITY_TIME_MS: 0,
+      STABILITY_POLLS_REQUIRED: 1,
+      MAX_POLL_TIME_MS: 5000,
+    })
   })
 
   afterEach(() => {
@@ -45,7 +66,13 @@ describe("pollSyncSession max assistant turns (#9981)", () => {
     const client = busyChildClient(["PARTIAL: 1 of 3 parts", "PARTIAL: 2 of 3 parts", undefined], aborts)
 
     // when
-    const result = await pollSyncSession(ctx, client, { sessionID: "ses_child", agentToUse: "explore", toastManager: null, taskId: undefined, maxAssistantTurns: 3 })
+    const result = await pollSyncSession(ctx, client, {
+      sessionID: "ses_child",
+      agentToUse: "explore",
+      toastManager: null,
+      taskId: undefined,
+      maxAssistantTurns: 3,
+    })
 
     // then
     expect(aborts).toEqual(["ses_child"])
@@ -61,9 +88,17 @@ describe("pollSyncSession max assistant turns (#9981)", () => {
     const client = busyChildClient([undefined, undefined], aborts)
 
     // when
-    const result = await pollSyncSession(ctx, client, { sessionID: "ses_child", agentToUse: "explore", toastManager: null, taskId: undefined, maxAssistantTurns: 2 })
+    const result = await pollSyncSession(ctx, client, {
+      sessionID: "ses_child",
+      agentToUse: "explore",
+      toastManager: null,
+      taskId: undefined,
+      maxAssistantTurns: 2,
+    })
 
     // then
-    expect(result).toBe("Task aborted: subagent exceeded 2 assistant turns without completing. This usually indicates an infinite tool-call loop. Session ID: ses_child")
+    expect(result).toBe(
+      "Task aborted: subagent exceeded 2 assistant turns without completing. This usually indicates an infinite tool-call loop. Session ID: ses_child",
+    )
   })
 })
