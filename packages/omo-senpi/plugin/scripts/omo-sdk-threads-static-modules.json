@@ -591,6 +591,7 @@
     "packages/omo-senpi/src/components/thread/sdk-core/lifecycle.ts",
     "packages/omo-senpi/src/components/thread/sdk-core/reads.ts",
     "packages/omo-senpi/src/components/thread/sdk-core/resolution.ts",
+    "packages/omo-senpi/src/components/thread/sdk-core/send-book.ts",
     "packages/omo-senpi/src/components/thread/sdk-core/send.ts",
     "packages/omo-senpi/src/components/thread/sdk-send.ts",
     "packages/omo-senpi/src/components/thread/session-facts.ts",
