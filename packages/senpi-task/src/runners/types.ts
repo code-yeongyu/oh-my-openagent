@@ -123,6 +123,8 @@ export type RunnerErrorFacts = {
 
 export type TerminateOptions = {
   readonly sigkillDelayMs?: number
+  /** A parked child hands its session to another process. Give it a chance to finish its last write. */
+  readonly park?: boolean
 }
 
 export type RpcTerminalAssistantMessage = {

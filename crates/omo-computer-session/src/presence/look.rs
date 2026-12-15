@@ -65,7 +65,9 @@ pub struct CursorLook {
     /// The session colours as sRGB hex, by the session's place.
     pub session_colours: [String; 4],
     pub badges: Vec<Action>,
-    /// The mark's opacity once the session has been idle for `idle_after_ms`: 0.35 after 700 ms,
+    /// The overlay stays at this opacity for the whole run, including after landing.
+    pub run_opacity: f64,
+    /// The tile's opacity once the session has been idle for `idle_after_ms`: 0.35 after 700 ms,
     /// the app's agent cursor dim (omo-desktop-app `apps/web/DESIGN.md` §6 "Agent cursor", Dim).
     pub idle_opacity: f64,
     pub idle_after_ms: f64,

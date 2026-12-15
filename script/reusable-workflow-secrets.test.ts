@@ -1,18 +1,12 @@
 import { describe, expect, test } from "bun:test"
-import { readdirSync, readFileSync } from "node:fs"
-import { join } from "node:path"
 import { z } from "zod"
+import { calls, readWorkflow } from "./reusable-workflow.test-support"
 
 // A reusable workflow sees only the secrets its caller passes. An `environment:` on the called job does not make that
 // environment's secrets readable under workflow_call: v5.1.112's installer mirror ran in omo-releases-sl and still read
 // an empty R2 key, because publish.yml passed nothing (#16794). Every secret a called workflow reads must therefore be
 // declared under on.workflow_call.secrets and passed by name from every caller, never through `secrets: inherit` (#9919).
 
-const WORKFLOWS_DIR = join(import.meta.dir, "..", ".github", "workflows")
-const LOCAL_WORKFLOW = "./.github/workflows/"
-
-const callerJob = z.object({ uses: z.string().optional(), secrets: z.unknown().optional() }).passthrough()
-const callerWorkflow = z.object({ jobs: z.record(z.string(), callerJob) }).passthrough()
 const calleeWorkflow = z
   .object({
     on: z
@@ -27,32 +21,12 @@ const calleeWorkflow = z
   .passthrough()
 const passedSecrets = z.record(z.string(), z.string())
 
-function readWorkflow(file: string): string {
-  return readFileSync(join(WORKFLOWS_DIR, file), "utf8")
-}
-
 function secretsRead(text: string): string[] {
   const names = new Set([...text.matchAll(/\bsecrets\.([A-Za-z0-9_]+)/g)].map((match) => match[1] ?? ""))
   names.delete("GITHUB_TOKEN")
   names.delete("")
   return [...names].sort()
 }
-
-const calls = readdirSync(WORKFLOWS_DIR)
-  .filter((file) => file.endsWith(".yml") || file.endsWith(".yaml"))
-  .flatMap((file) =>
-    Object.entries(callerWorkflow.parse(Bun.YAML.parse(readWorkflow(file))).jobs).flatMap(([job, definition]) =>
-      definition.uses?.startsWith(LOCAL_WORKFLOW)
-        ? [
-            {
-              caller: `${file}/${job}`,
-              callee: definition.uses.slice(LOCAL_WORKFLOW.length),
-              passed: definition.secrets,
-            },
-          ]
-        : [],
-    ),
-  )
 
 describe("reusable workflow secrets (#16794, #9919)", () => {
   test("#given the release workflows #when scanned #then publish.yml calls installer-mirror.yml", () => {

@@ -16,7 +16,6 @@ describe("doctor OpenAI GPT fast capability diagnostics", () => {
     const details = buildModelResolutionDetails({
       info,
       available: { providers: ["openai"], modelCount: 1, cacheExists: true },
-      config,
     })
     const hephaestusDetail = details.find((detail) => detail.includes("hephaestus:"))
 
