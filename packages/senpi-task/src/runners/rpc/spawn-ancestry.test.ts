@@ -3,7 +3,9 @@ import { mkdirSync, mkdtempSync, realpathSync, rmSync, writeFileSync } from "nod
 import { tmpdir } from "node:os"
 import { join } from "node:path"
 
+import { RunnerError } from "../in-process/runner-error"
 import { RpcProcessRunner } from "../rpc-process"
+import { HostUnavailableError } from "../rpc-host/daemon"
 import { childOpenInput, sessionClientHarness } from "../rpc-host/session-client.test-support"
 import { buildRpcSpawn } from "./spawn"
 
@@ -182,6 +184,139 @@ test("the process runner's default spawn reports a dropped ancestry to the runne
   // CLI the runtime runs as its first argument
   expect(launched?.slice(0, 2)).toContain(engine)
   expect(warnings.filter((message) => message.includes("--spawned-by"))).toEqual([expect.stringContaining(engine)])
+})
+
+// omo#10378: with task.allowedProviders set, a child's provider gate keys on its spawn ancestry, so a launch that would
+// drop it is refused instead of starting a child the allowlist cannot hold.
+function ancestryRefusal(run: () => unknown): string | undefined {
+  try {
+    run()
+    return undefined
+  } catch (error) {
+    if (!RunnerError.is(error) || error.failure.kind !== "model_unavailable") throw error
+    return error.failure.cause instanceof Error ? error.failure.cause.name : undefined
+  }
+}
+
+test.each(rows)(
+  "CLI spawn demanding ancestry on $engine is refused exactly when the launched engine would drop it",
+  (row) => {
+    // given a child whose launch demands its ancestry
+    const bin = row.bin === undefined ? undefined : senpiBin(row.bin)
+    const warnings: string[] = []
+    const build = () =>
+      buildRpcSpawn(
+        { ...spec, requireAncestry: true },
+        {
+          onWarning: (message) => warnings.push(message),
+          isBunBinary: false,
+          isCompiledEngine: false,
+          execPath: "/synthetic/bun",
+          platform: "linux",
+          parentEnv: bin === undefined ? {} : { SENPI_BIN: bin },
+          resolveRpcEntry: () => "/synthetic/rpc-entry.js",
+          engineVersion: row.running,
+        },
+      )
+    // when the child descriptor is built
+    const refused = ancestryRefusal(build)
+    // then an engine that would drop the flag gets no launch, and one that accepts it gets the flag
+    expect(refused).toBe(row.accepts ? undefined : "DelegationRefusedAncestryUnrecorded")
+    if (row.accepts) expect(build().args.filter((arg) => arg === "--spawned-by")).toHaveLength(1)
+  },
+)
+
+test("CLI spawn demanding ancestry with no parent to record is refused", () => {
+  // given a child with no parent session on an engine that accepts the flag
+  const { parent_session_id: _parent, ...orphan } = spec
+  // when / then
+  expect(
+    ancestryRefusal(() =>
+      buildRpcSpawn(
+        { ...orphan, requireAncestry: true },
+        {
+          isBunBinary: false,
+          isCompiledEngine: false,
+          execPath: "/synthetic/bun",
+          platform: "linux",
+          parentEnv: {},
+          resolveRpcEntry: () => "/synthetic/rpc-entry.js",
+          engineVersion: PINNED,
+        },
+      ),
+    ),
+  ).toBe("DelegationRefusedAncestryUnrecorded")
+})
+
+test("the process runner refuses a launch demanding ancestry before anything spawns", async () => {
+  // given an older engine as SENPI_BIN
+  const { bin } = olderInstalledEngine()
+  const spawned: string[] = []
+  const runner = new RpcProcessRunner({
+    modelAdmission: async () => {},
+    spawnChild: (descriptor) => {
+      spawned.push(descriptor.command)
+      throw new Error("spawn stopped by the test")
+    },
+  })
+  const previous = process.env.SENPI_BIN
+  process.env.SENPI_BIN = bin
+  try {
+    // when a child demanding its ancestry starts
+    const error = await runner.start({ ...spec, requireAncestry: true }).catch((caught: unknown) => caught)
+    // then it is refused with the named cause and no process was spawned
+    expect(RunnerError.is(error) && error.failure.cause instanceof Error && error.failure.cause.name).toBe(
+      "DelegationRefusedAncestryUnrecorded",
+    )
+  } finally {
+    if (previous === undefined) delete process.env.SENPI_BIN
+    else process.env.SENPI_BIN = previous
+  }
+  expect(spawned).toEqual([])
+})
+
+test.each(rows)(
+  "host open_session demanding spawnedBy on $engine opens only when the host engine accepts it",
+  async (row) => {
+    // given a daemon reporting the engine version it runs
+    const host = await harness.fakeHost({ engineVersion: row.host })
+    const client = harness.hostClient(host)
+    // when a child demanding its ancestry opens
+    const opened = client.open({
+      ...childOpenInput("/tmp/sessions/spawned-by-required.jsonl"),
+      spawnedBy: ANCESTRY,
+      requireSpawnedBy: true,
+    })
+    // then a host that would drop it is refused as a fallback-allowed capability gap and nothing is opened there
+    if (row.accepts) {
+      await opened
+      const open = host.commands.find((command) => command.type === "open_session")
+      expect(open?.payload.spawnedBy).toEqual(ANCESTRY)
+      return
+    }
+    const error = await opened.then(
+      () => undefined,
+      (caught: unknown) => caught,
+    )
+    expect(error instanceof HostUnavailableError && [error.reason, error.fallbackAllowed]).toEqual(["capability", true])
+    expect(host.commands.filter((command) => command.type === "open_session")).toEqual([])
+  },
+)
+
+test("host open_session demanding spawnedBy with no ancestry to record is refused", async () => {
+  // given a host that accepts spawnedBy
+  const host = await harness.fakeHost({ engineVersion: PINNED })
+  const client = harness.hostClient(host)
+  // when a child with no ancestry demands it
+  const error = await client
+    .open({ ...childOpenInput("/tmp/sessions/spawned-by-orphan.jsonl"), requireSpawnedBy: true })
+    .then(
+      () => undefined,
+      (caught: unknown) => caught,
+    )
+  // then it is refused and nothing is opened
+  expect(error instanceof HostUnavailableError && error.reason).toBe("capability")
+  expect(host.commands.filter((command) => command.type === "open_session")).toEqual([])
 })
 
 test.each(rows)("host open_session on $engine sends spawnedBy only when the host engine accepts it", async (row) => {

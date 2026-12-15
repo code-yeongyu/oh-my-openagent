@@ -12,5 +12,5 @@
     "lib": ["ESNext"],
     "types": ["bun-types"]
   },
-  "include": ["src/**/*"]
+  "include": ["src/**/*", "../omo-opencode/src/markdown-modules.d.ts"]
 }

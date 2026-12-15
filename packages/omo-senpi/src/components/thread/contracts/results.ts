@@ -192,6 +192,7 @@ export type ThreadGatewayDeliveryFacts = {
 export type ThreadAddressResolution = "id" | "exact_name" | "fuzzy"
 
 export type ThreadReadSource = "live_host" | "session_jsonl"
+export type ThreadFileReadReason = "host_busy" | "host_not_answering" | "file_cursor"
 
 export type ThreadTranscriptItem = {
   readonly seq: number
@@ -354,7 +355,9 @@ export type ThreadReadResult =
       readonly liveness?: ThreadResultSummary["liveness"]
       readonly verification?: "unverified"
       readonly hold?: ThreadResultSummary["hold"]
-      /** Set on the JSONL fallback for a thread whose endpoint is dead: the file may lag the session. */
+      /** Why a local terminal read used persisted messages. A timeout alone does not prove a running turn. */
+      readonly reason?: ThreadFileReadReason
+      /** A JSONL read may lack messages the owner has not flushed. */
       readonly source_incomplete?: boolean
       readonly error_note?: string
       readonly device?: string
@@ -577,24 +580,33 @@ export type ThreadHandOverResult =
 export type ThreadSetMetadataResult =
   (ThreadLedgerSpread & { readonly kind: "ok"; readonly thread: string }) | ThreadDataError
 
-export type ThreadToolResult =
-  | import("../control/resume-types").ResumeAnswer
-  | ThreadHandOverResult
-  | ThreadSetMetadataResult
-  | ThreadCreateResult
-  | ThreadListResult
-  | ThreadReadResult
-  | ThreadReceiptResult
-  | ThreadSendResult
-  | ThreadInterruptResult
-  | ThreadRetractResult
-  | ThreadCloseResult
-  | ThreadHandoffResult
-  | ThreadRenameResult
-  | ThreadSetModelResult
-  | ThreadSetReasoningResult
-  | ThreadArchiveResult
-  | import("./harnesses").HarnessesResult
+/**
+ * When the receipt of a call made under the caller's own `idempotency_key` expires (ISO time): until then a repeat under
+ * that key answers this result again and acts no second time (control/receipts.ts `RECEIPT_HORIZON_MS`, #14951).
+ * Absent when the caller named no key.
+ */
+export type ReceiptExpiry = { readonly receipt_expires_at?: string }
+
+export type ThreadToolResult = ReceiptExpiry &
+  (
+    | import("../control/resume-types").ResumeAnswer
+    | ThreadHandOverResult
+    | ThreadSetMetadataResult
+    | ThreadCreateResult
+    | ThreadListResult
+    | ThreadReadResult
+    | ThreadReceiptResult
+    | ThreadSendResult
+    | ThreadInterruptResult
+    | ThreadRetractResult
+    | ThreadCloseResult
+    | ThreadHandoffResult
+    | ThreadRenameResult
+    | ThreadSetModelResult
+    | ThreadSetReasoningResult
+    | ThreadArchiveResult
+    | import("./harnesses").HarnessesResult
+  )
 
 /** What a thread tool answers: every result above, and FAP `devices`, kept apart because its `devices` field is not thread_list's. */
 export type ThreadToolAnswer = ThreadToolResult | import("./devices").DevicesResult
