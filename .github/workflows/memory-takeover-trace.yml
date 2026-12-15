@@ -33,21 +33,23 @@ concurrency:
 permissions:
   contents: read
 
-jobs:
-  platform:
-    permissions:
-      contents: read
-      pull-requests: read
-    uses: ./.github/workflows/pr-platform-decision.yml
+env:
+  # A stalled download fails within a minute and the caller's retry runs, instead of holding the job until its
+  # timeout: git (actions/checkout, the shared-skill submodules) and npm otherwise wait on a dead connection for
+  # 10 minutes or more (dev push run 49275308210, #16412). script/ci-job-timeouts.test.ts requires these keys.
+  GIT_HTTP_LOW_SPEED_LIMIT: "1000"
+  GIT_HTTP_LOW_SPEED_TIME: "60"
+  npm_config_fetch_timeout: "60000"
+  npm_config_fetch_retries: "3"
 
+jobs:
   trace:
-    needs: platform
     strategy:
       fail-fast: false
       matrix:
-        # macOS/Windows only when the shared platform decision allows it (pr-platform-decision.yml, #13859).
-        os: ${{ fromJSON(needs.platform.outputs.full_matrix != 'true' && '["ubuntu-26.04"]' || '["windows-latest", "ubuntu-26.04", "macos-latest"]') }}
-    runs-on: ${{ matrix.os }}
+        # macOS/Windows only on push and dispatch; a pull request runs Linux (#16077).
+        os: ${{ fromJSON(github.event_name == 'pull_request' && '["ubuntu-26.04"]' || '["windows-latest", "ubuntu-26.04", "macos-latest"]') }}
+    runs-on: ${{ matrix.os == 'ubuntu-26.04' && (github.repository == 'code-yeongyu/oh-my-openagent' && (github.event_name != 'pull_request' || github.event.pull_request.head.repo.full_name == github.repository) && 'instabox-large' || 'ubuntu-26.04') || matrix.os }}
     timeout-minutes: 60
     steps:
       - uses: actions/checkout@v7

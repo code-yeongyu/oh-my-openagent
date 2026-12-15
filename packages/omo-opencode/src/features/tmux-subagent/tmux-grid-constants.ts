@@ -1,7 +1,7 @@
 import { MIN_PANE_HEIGHT, MIN_PANE_WIDTH } from "./types"
 import type { CapacityConfig } from "./types"
 
-export const MAIN_PANE_RATIO = 0.5
+const MAIN_PANE_RATIO = 0.5
 const DEFAULT_MAIN_PANE_SIZE = MAIN_PANE_RATIO * 100
 export const MAX_COLS = 2
 export const MAX_ROWS = 3
@@ -15,7 +15,7 @@ function clamp(value: number, min: number, max: number): number {
   return Math.max(min, Math.min(max, value))
 }
 
-export function getMainPaneSizePercent(config?: CapacityConfig): number {
+function getMainPaneSizePercent(config?: CapacityConfig): number {
   return clamp(config?.mainPaneSize ?? DEFAULT_MAIN_PANE_SIZE, 20, 80)
 }
 

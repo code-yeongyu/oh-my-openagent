@@ -104,3 +104,38 @@ test("a remote item applied and persisted before it was ever materialised surviv
   expect(again.keys()).toEqual(["x.md"])
   expect(again.render("x.md", null)).toBe(NOTE)
 })
+
+// #12547 item 3: a journaled op the doc already holds is held, whoever's peer wrote it. A legacy journal entry that
+// recorded no peer of this device (or an op this device already received) must not be withheld forever with every
+// later edit to its key.
+test("a journaled op the doc already holds is held even when its peer is not this device's", async () => {
+  // given device b already holds an op device a wrote
+  const a = await (await device("a")).open()
+  const b = await (await device("b")).open()
+  await Promise.all([a.load(), b.load()])
+  const ops = await a.capture("notes/list.md", NOTE)
+  if (ops === null) throw new Error("no ops captured")
+  await a.apply("notes/list.md", ops)
+  await b.apply("notes/list.md", ops)
+
+  // when b's journal owes that op
+  const outcome = await b.adoptJournaled("notes/list.md", ops)
+
+  // then it is already in the doc, not refused as foreign
+  expect(outcome).toBe("held")
+})
+
+test("a foreign op the doc does not hold is still refused", async () => {
+  // given device a wrote an op device b never received
+  const a = await (await device("a")).open()
+  const b = await (await device("b")).open()
+  await Promise.all([a.load(), b.load()])
+  const ops = await a.capture("notes/list.md", NOTE)
+  if (ops === null) throw new Error("no ops captured")
+
+  // when b's journal claims it
+  const outcome = await b.adoptJournaled("notes/list.md", ops)
+
+  // then b never imports another device's op
+  expect(outcome).toBe("refused")
+})

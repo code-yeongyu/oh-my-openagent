@@ -96,7 +96,7 @@ function tuiOnboarding(profile: Awaited<ReturnType<typeof machine>>, turn: FakeT
     mode: "tui",
     model: { provider: "omo-mock", id: "mock-1" },
     modelRegistry: registrySnapshot(),
-    sessionManager: { getSessionId: () => "tui-session", getBranch: () => [] },
+    sessionManager: { getSessionId: () => "tui-session", getBranch: async () => [] },
   }
   return { h, model, tool, toolCtx }
 }

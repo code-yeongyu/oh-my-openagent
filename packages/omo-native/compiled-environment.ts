@@ -4,9 +4,16 @@ import { buildLabel, parseBuildInfo } from "./build-info"
 import { canonicalAgentDir, ensureAgentDir } from "./bin/lib/agent-dir.js"
 import { OMO_BRAND_LOGO } from "./bin/lib/brand-logo.generated.js"
 import { nearestNodeBin, readJson } from "./bin/lib/package-paths.js"
+import { INSTALLED_LAUNCHER_ENV } from "../omo-senpi/src/components/thread/wake/installed-launcher-env"
 
-export function remapSenpiEnvironment(source: NodeJS.ProcessEnv = process.env, execDir: string): NodeJS.ProcessEnv {
+/** `launcher`: the installed binary this runtime was handed off from; an engine re-run has none and keeps the inherited one. */
+export function remapSenpiEnvironment(
+  source: NodeJS.ProcessEnv = process.env,
+  execDir: string,
+  launcher?: string,
+): NodeJS.ProcessEnv {
   const env = { ...source }
+  if (launcher !== undefined) env[INSTALLED_LAUNCHER_ENV] = launcher
   delete env.OMO_BIN
   delete env.SENPI_BIN
   const agentDir = canonicalAgentDir(env)
@@ -29,6 +36,10 @@ export function remapSenpiEnvironment(source: NodeJS.ProcessEnv = process.env, e
   try {
     const stamped = readJson(join(execDir, "package.json")) as { version?: string; omoBuild?: unknown }
     displayVersion = typeof stamped.version === "string" ? stamped.version : "unknown"
+    // Google identifies apps on its per-user quota route by `<product>/<semver>`: the stamped package version, never a
+    // dev build label. The engine registers that provider only when OMO_GOOGLE_PER_USER_QUOTA and omo's own client
+    // are also set, so this alone turns nothing on (#16504).
+    if (typeof stamped.version === "string") env.OMO_GOOGLE_PER_USER_QUOTA_USER_AGENT = `omo/${stamped.version}`
     const info = parseBuildInfo(stamped.omoBuild)
     if (info !== undefined) {
       devCommand = info.command

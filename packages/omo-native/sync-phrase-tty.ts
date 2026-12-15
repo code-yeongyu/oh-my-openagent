@@ -18,6 +18,8 @@ export interface PhraseTerminal {
   write(text: string): void
   /** One line typed by the person; `secret` turns echo off while it is typed. Null when the terminal closed. */
   readLine(secret: boolean): Promise<string | null>
+  /** Drops what was typed and not yet read, so input typed ahead of a prompt never answers it (security design 5.2). */
+  discardTyped(): void
   close(): void
 }
 
@@ -124,6 +126,10 @@ export function terminalFromStreams(
   input.resume()
   return {
     write: (text) => void output.write(text),
+    discardTyped: () => {
+      lines.length = 0
+      buffered = ""
+    },
     readLine: (secret) => {
       echo = !secret
       const queued = lines.shift()
@@ -190,7 +196,9 @@ function terminalPhraseSurface(
             ? `Word ${retry.position} is not a recovery-phrase word. Try again.\r\n`
             : retry.reason === "wrong-word-count"
               ? "A recovery phrase has exactly 24 words. Try again.\r\n"
-              : "Those words do not form a valid recovery phrase; check for a typo. Try again.\r\n",
+              : retry.reason === "unenrolled"
+                ? `That is a valid recovery phrase, but not one this account enrolled. Check that it is this account's phrase. ${retry.attemptsLeft === 1 ? "1 try" : `${retry.attemptsLeft} tries`} left.\r\n`
+                : "Those words do not form a valid recovery phrase; check for a typo. Try again.\r\n",
         )
       terminal.write("Type your 24-word recovery phrase, then press Enter (Ctrl+C cancels):\r\n")
       const line = await terminal.readLine(true)

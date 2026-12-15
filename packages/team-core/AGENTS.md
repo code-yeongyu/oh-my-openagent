@@ -44,7 +44,7 @@ A member mailbox inbox is `<stateDir>/teams/runtime/<teamRunId>/inboxes/<memberN
 ## QA
 
 ```sh
-bun run typecheck        # tsgo --noEmit -p tsconfig.json
+bun run typecheck        # bun check --no-script --all -p tsconfig.json
 bun test src/*.test.ts src/**/*.test.ts
 ```
 

@@ -6,7 +6,7 @@ import type {
   OpenClawReplyListenerConfig as CoreOpenClawReplyListenerConfig,
 } from "@oh-my-opencode/openclaw-core"
 
-export const OpenClawGatewaySchema = z.object({
+const OpenClawGatewaySchema = z.object({
   type: z.enum(["http", "command"]).default("http"),
   // HTTP specific
   url: z.string().optional(),
@@ -18,13 +18,13 @@ export const OpenClawGatewaySchema = z.object({
   timeout: z.number().optional(),
 })
 
-export const OpenClawHookSchema = z.object({
+const OpenClawHookSchema = z.object({
   enabled: z.boolean().default(true),
   gateway: z.string(),
   instruction: z.string(),
 })
 
-export const OpenClawReplyListenerConfigSchema = z.object({
+const OpenClawReplyListenerConfigSchema = z.object({
   discordBotToken: z.string().optional(),
   discordChannelId: z.string().optional(),
   discordMention: z.string().optional(), // For allowed_mentions

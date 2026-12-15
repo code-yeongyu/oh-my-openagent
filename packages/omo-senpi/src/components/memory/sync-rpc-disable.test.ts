@@ -1,5 +1,6 @@
 import { afterEach, expect, test } from "bun:test"
 import { AccountHttpError } from "../../../../memory-core/src/sync/account/http"
+import { DesktopSyncRefused } from "./desktop-sync/desktopSyncProtocol"
 import { disposeSyncRpcFixtures, owner, setup } from "./sync-rpc-test-support"
 
 afterEach(disposeSyncRpcFixtures)
@@ -68,6 +69,15 @@ test("#given the service or the network fails #when disable is called #then the 
   const answer = await f.call("disable", owner("a").context)
   expect(answer).toMatchObject({ kind: "unavailable", code: "operation_failed" })
   expect(JSON.stringify(answer)).not.toContain("private-host")
+  expect(f.stops()).toBe(0)
+})
+
+test("#given a desktop main that does not know the disable op #when disable is called #then the answer is unavailable, not a service refusal (#14150)", async () => {
+  const f = await host()
+  f.runtime.disableSync = async () => {
+    throw new DesktopSyncRefused()
+  }
+  expect(await f.call("disable", owner("a").context)).toMatchObject({ kind: "unavailable", code: "operation_failed" })
   expect(f.stops()).toBe(0)
 })
 

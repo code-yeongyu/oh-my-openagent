@@ -3,6 +3,7 @@ import { spawnSync } from "node:child_process"
 import { mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs"
 import { tmpdir } from "node:os"
 import { join } from "node:path"
+import { hermeticBashEnv, POSIX_WORKFLOW_ONLY } from "./fixtures/workflow-shell"
 
 // Runs the publish job's own decision steps exactly as shipped (their `run` bodies take every
 // input from env, so they execute locally unchanged) and checks what they decide.
@@ -38,7 +39,7 @@ interface StepOutcome {
 function runStep(stepName: string, env: Record<string, string>, cwd: string): StepOutcome {
   const result = spawnSync("bash", ["-eo", "pipefail", "-c", publishStepRun(stepName)], {
     cwd,
-    env: { PATH: process.env.PATH ?? "", ...env },
+    env: hermeticBashEnv(join(cwd, ".tmp"), env),
     encoding: "utf8",
   })
   return { exitCode: result.status ?? -1, output: `${result.stdout}${result.stderr}` }
@@ -57,7 +58,7 @@ afterEach(() => {
 const PAYLOAD_CHECK = "Require this platform's smoked payload"
 const ARM64_GATE = "Require the linux-arm64 smoke for arm64 legs"
 
-describe("publish leg refuses a platform whose smoke did not pass", () => {
+describe.skipIf(POSIX_WORKFLOW_ONLY)("publish leg refuses a platform whose smoke did not pass", () => {
   test("#given the build leg's smoke failed so no payload was uploaded #when the publish leg checks its download #then it fails and names the reason", () => {
     const outcome = runStep(PAYLOAD_CHECK, { PLATFORM: "windows-x64" }, scratchDir())
 
@@ -88,7 +89,7 @@ describe("publish leg refuses a platform whose smoke did not pass", () => {
   })
 })
 
-describe("arm64 publish legs wait on the linux-arm64 smoke", () => {
+describe.skipIf(POSIX_WORKFLOW_ONLY)("arm64 publish legs wait on the linux-arm64 smoke", () => {
   test("#given the linux-arm64 smoke failed #when an arm64 leg publishes #then it refuses and reports the smoke result", () => {
     const outcome = runStep(ARM64_GATE, { PLATFORM: "linux-arm64", ARM64_SMOKE_RESULT: "failure" }, scratchDir())
 

@@ -1,0 +1,696 @@
+[
+  {
+    "id": "threads.create",
+    "kind": "capability",
+    "sdk": "threads.create",
+    "today": "partial",
+    "slices": [
+      "T1b"
+    ],
+    "input": {
+      "properties": {
+        "thread": {
+          "type": "string",
+          "minLength": 1
+        },
+        "device": {
+          "type": "string",
+          "minLength": 1
+        },
+        "alias": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 64
+        },
+        "name": {
+          "type": "string"
+        },
+        "cwd": {
+          "type": "string"
+        },
+        "worktree": {
+          "type": "object",
+          "properties": {
+            "branch": {
+              "type": "string",
+              "minLength": 1,
+              "maxLength": 200
+            },
+            "base": {
+              "type": "string",
+              "minLength": 1,
+              "maxLength": 200
+            }
+          },
+          "additionalProperties": false
+        },
+        "fork_from": {
+          "type": "string"
+        },
+        "skills": {
+          "type": "array",
+          "items": {
+            "type": "string",
+            "minLength": 1,
+            "maxLength": 64
+          },
+          "minItems": 1,
+          "maxItems": 16
+        },
+        "model": {
+          "type": "string",
+          "minLength": 3
+        },
+        "reasoning": {
+          "anyOf": [
+            {
+              "type": "string",
+              "const": "off"
+            },
+            {
+              "type": "string",
+              "const": "minimal"
+            },
+            {
+              "type": "string",
+              "const": "low"
+            },
+            {
+              "type": "string",
+              "const": "medium"
+            },
+            {
+              "type": "string",
+              "const": "high"
+            },
+            {
+              "type": "string",
+              "const": "xhigh"
+            },
+            {
+              "type": "string",
+              "const": "max"
+            }
+          ]
+        },
+        "permission_preset": {
+          "anyOf": [
+            {
+              "type": "string",
+              "const": "full-access"
+            },
+            {
+              "type": "string",
+              "const": "workspace"
+            },
+            {
+              "type": "string",
+              "const": "accept-edits"
+            },
+            {
+              "type": "string",
+              "const": "auto"
+            },
+            {
+              "type": "string",
+              "const": "read-only"
+            },
+            {
+              "type": "string",
+              "const": "ask"
+            }
+          ]
+        },
+        "prompt": {
+          "anyOf": [
+            {
+              "type": "string",
+              "minLength": 1,
+              "maxLength": 32768
+            },
+            {
+              "type": "object",
+              "required": [
+                "message"
+              ],
+              "properties": {
+                "message": {
+                  "type": "string",
+                  "maxLength": 32768
+                },
+                "delivery": {
+                  "anyOf": [
+                    {
+                      "type": "string",
+                      "const": "auto"
+                    },
+                    {
+                      "type": "string",
+                      "const": "steer"
+                    },
+                    {
+                      "type": "string",
+                      "const": "follow_up"
+                    }
+                  ],
+                  "default": "auto"
+                },
+                "expected_turn_id": {
+                  "type": "string"
+                },
+                "summary": {
+                  "type": "string",
+                  "maxLength": 200
+                },
+                "attachments": {
+                  "type": "array",
+                  "items": {
+                    "anyOf": [
+                      {
+                        "type": "object",
+                        "required": [
+                          "path"
+                        ],
+                        "properties": {
+                          "path": {
+                            "type": "string",
+                            "minLength": 1
+                          },
+                          "mime": {
+                            "type": "string",
+                            "minLength": 1
+                          }
+                        },
+                        "additionalProperties": false
+                      },
+                      {
+                        "type": "object",
+                        "required": [
+                          "bytes",
+                          "name"
+                        ],
+                        "properties": {
+                          "bytes": {},
+                          "name": {
+                            "type": "string",
+                            "minLength": 1
+                          },
+                          "mime": {
+                            "type": "string",
+                            "minLength": 1
+                          }
+                        },
+                        "additionalProperties": false
+                      }
+                    ]
+                  },
+                  "minItems": 1
+                },
+                "author": {
+                  "type": "object",
+                  "required": [
+                    "platform_user_id",
+                    "display"
+                  ],
+                  "properties": {
+                    "platform_user_id": {
+                      "type": "string",
+                      "minLength": 1
+                    },
+                    "display": {
+                      "type": "string",
+                      "minLength": 1
+                    },
+                    "user_id": {
+                      "type": "string",
+                      "minLength": 1
+                    }
+                  },
+                  "additionalProperties": false
+                }
+              }
+            }
+          ]
+        },
+        "delivery": {
+          "anyOf": [
+            {
+              "type": "string",
+              "const": "auto"
+            },
+            {
+              "type": "string",
+              "const": "steer"
+            },
+            {
+              "type": "string",
+              "const": "follow_up"
+            }
+          ],
+          "default": "auto"
+        },
+        "idempotency_key": {
+          "type": "string"
+        },
+        "launch_spec": {
+          "type": "string",
+          "minLength": 1
+        },
+        "metadata": {},
+        "all_scope": {
+          "type": "boolean"
+        }
+      },
+      "required": []
+    },
+    "cli": [
+      {
+        "edition": "native",
+        "via": "launcher",
+        "route": [
+          "remote",
+          "open"
+        ],
+        "flags": {
+          "--project": "cwd",
+          "--model": "model",
+          "--thinking": "reasoning",
+          "--permission-preset": "permission_preset",
+          "--worktree": "worktree=true",
+          "--branch": "worktree.branch",
+          "--base": "worktree.base",
+          "--prompt": "prompt",
+          "--steer": "prompt.delivery=steer",
+          "--follow-up": "prompt.delivery=follow_up",
+          "--json": "render"
+        },
+        "positionals": {
+          "device": "device"
+        },
+        "values": []
+      },
+      {
+        "edition": "native",
+        "via": "engine",
+        "route": [
+          "host",
+          "session",
+          "open"
+        ],
+        "flags": {
+          "--cwd": "cwd",
+          "--model": "model",
+          "--name": "name",
+          "--prompt": "prompt",
+          "--launch-spec": "launch_spec"
+        },
+        "positionals": {},
+        "values": []
+      }
+    ],
+    "tool": [
+      {
+        "name": "thread_create",
+        "branch": "create",
+        "when": {
+          "present": [],
+          "absent": []
+        },
+        "reads": [
+          "thread",
+          "device",
+          "alias",
+          "name",
+          "cwd",
+          "worktree",
+          "fork_from",
+          "skills",
+          "model",
+          "reasoning",
+          "permission_preset",
+          "prompt",
+          "delivery",
+          "idempotency_key",
+          "metadata",
+          "all_scope"
+        ]
+      }
+    ],
+    "planned": {},
+    "omitted": {},
+    "projection": {
+      "prompt": "widens: the SDK also takes the prompt object form ({ message, delivery?, expected_turn_id?, summary?, attachments?, author? }); the tool takes the string form"
+    },
+    "scenarios": {
+      "effect": [],
+      "refusal": []
+    },
+    "modules": []
+  },
+  {
+    "id": "threads.read",
+    "kind": "capability",
+    "sdk": "threads.read",
+    "today": "yes",
+    "slices": [
+      "T1b"
+    ],
+    "input": {
+      "properties": {
+        "thread": {
+          "type": "string"
+        },
+        "cursor": {
+          "type": "string"
+        },
+        "max_bytes": {
+          "type": "integer",
+          "minimum": 1,
+          "maximum": 1048576
+        },
+        "all_scope": {
+          "type": "boolean"
+        },
+        "idempotency_key": {
+          "type": "string"
+        },
+        "limit": {
+          "type": "integer",
+          "minimum": 1
+        },
+        "from_start": {
+          "type": "boolean"
+        }
+      },
+      "required": [
+        "thread"
+      ]
+    },
+    "cli": [
+      {
+        "edition": "native",
+        "via": "launcher",
+        "route": [
+          "thread",
+          "read"
+        ],
+        "flags": {
+          "--limit": "limit",
+          "--max-bytes": "max_bytes",
+          "--cursor": "cursor",
+          "--all-scope": "all_scope=true",
+          "--json": "render",
+          "--from-start": "from_start=true"
+        },
+        "positionals": {
+          "t": "thread"
+        },
+        "values": []
+      }
+    ],
+    "tool": [
+      {
+        "name": "thread_read",
+        "branch": "plain",
+        "when": {
+          "present": [],
+          "absent": [
+            "delivery_id",
+            "wait_ms"
+          ]
+        },
+        "reads": [
+          "thread",
+          "cursor",
+          "max_bytes",
+          "all_scope",
+          "idempotency_key",
+          "limit",
+          "from_start"
+        ]
+      }
+    ],
+    "planned": {},
+    "omitted": {},
+    "projection": {},
+    "scenarios": {
+      "effect": [
+        "threads.read/newest",
+        "threads.read/older-page",
+        "threads.read/budget",
+        "threads.read/all-scope",
+        "threads.read/idempotent-repeat",
+        "threads.read/limit",
+        "threads.read/other-workspace-all-scope",
+        "threads.read/on-other-device",
+        "threads.read/from-start",
+        "threads.read/trailing-window",
+        "threads.read/session-thread",
+        "threads.read/session-self"
+      ],
+      "refusal": [
+        "threads.read/missing",
+        "threads.read/stale-cursor",
+        "threads.read/bad-cursor",
+        "threads.read/other-workspace",
+        "threads.read/budget-not-positive",
+        "threads.read/other-workspace-by-id",
+        "threads.read/read-refuses-connector",
+        "threads.read/read-refuses-service",
+        "threads.read/self-address-refuses-person",
+        "threads.read/self-address-refuses-script",
+        "threads.read/self-address-refuses-connector"
+      ]
+    },
+    "modules": [
+      "packages/omo-senpi/src/components/thread/sdk-core/reads.ts"
+    ]
+  },
+  {
+    "id": "threads.send",
+    "kind": "capability",
+    "sdk": "threads.send",
+    "today": "partial",
+    "note": "A steer's expected_turn_id is decided by principal in the core send operation, before any transport (#15007): a session principal (thread_send, thread_handoff, a delivery) must name the turn and is refused invalid_arguments without it; a person or script principal may omit it and the running turn is steered, on every leg. The id is a concurrency guard, not a permission. A keyed send is one message whatever surface and principal sent it (#15021): the holder-side id is derived from the thread and the idempotency key, and the sending device's one receipt book (scope thread and key) admits every keyed send before any transport. Limit until the engine keeps one id book for prompts and deliveries (code-yeongyu/senpi#7479): at most once across surfaces holds for sends from ONE device; the same key to one thread from two devices may run twice. The book and the holder-side id are scoped by thread, key and principal class: person, script and session are one class; a connector and a service are each their own. A replay carries the outcome and identifiers only (delivered or queued, message id, turn id), never message text; a different message under the same key is the typed conflict with no text from either side. Within one class, a principal can learn that a guessed key was used on a thread it may send to. Within one class, a principal allowed to send to a thread can pre-empt another's key there. A steer answered delivered_unconfirmed may have been delivered: retry under the same key to settle it. A send key names one message per thread, key and class for as long as the holder remembers the thread (B9): reusing it for a different message is misuse and answers the typed conflict, and a repeat (inside or past the sending device's receipt horizon) delivers nothing and answers the delivery's identifiers and its recorded kind (the current kind from slice D1), never text; keyed controls (interrupt, close, set model and the rest) keep the receipt horizon, past which a key is a new call, because no holder-side book exists for them.",
+    "slices": [
+      "T1a",
+      "T1b"
+    ],
+    "input": {
+      "properties": {
+        "thread": {
+          "type": "string"
+        },
+        "message": {
+          "type": "string",
+          "maxLength": 32768
+        },
+        "delivery": {
+          "anyOf": [
+            {
+              "type": "string",
+              "const": "auto"
+            },
+            {
+              "type": "string",
+              "const": "steer"
+            },
+            {
+              "type": "string",
+              "const": "follow_up"
+            }
+          ],
+          "default": "auto"
+        },
+        "expected_turn_id": {
+          "type": "string"
+        },
+        "summary": {
+          "type": "string",
+          "maxLength": 200
+        },
+        "idempotency_key": {
+          "type": "string"
+        },
+        "collapse_key": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 200
+        },
+        "all_scope": {
+          "type": "boolean"
+        },
+        "attachments": {
+          "type": "array",
+          "items": {
+            "anyOf": [
+              {
+                "type": "object",
+                "required": [
+                  "path"
+                ],
+                "properties": {
+                  "path": {
+                    "type": "string",
+                    "minLength": 1
+                  },
+                  "mime": {
+                    "type": "string",
+                    "minLength": 1
+                  }
+                },
+                "additionalProperties": false
+              },
+              {
+                "type": "object",
+                "required": [
+                  "bytes",
+                  "name"
+                ],
+                "properties": {
+                  "bytes": {},
+                  "name": {
+                    "type": "string",
+                    "minLength": 1
+                  },
+                  "mime": {
+                    "type": "string",
+                    "minLength": 1
+                  }
+                },
+                "additionalProperties": false
+              }
+            ]
+          },
+          "minItems": 1
+        },
+        "author": {
+          "type": "object",
+          "required": [
+            "platform_user_id",
+            "display"
+          ],
+          "properties": {
+            "platform_user_id": {
+              "type": "string",
+              "minLength": 1
+            },
+            "display": {
+              "type": "string",
+              "minLength": 1
+            },
+            "user_id": {
+              "type": "string",
+              "minLength": 1
+            }
+          },
+          "additionalProperties": false
+        }
+      },
+      "required": [
+        "message",
+        "thread"
+      ]
+    },
+    "cli": [
+      {
+        "edition": "native",
+        "via": "launcher",
+        "route": [
+          "thread",
+          "send"
+        ],
+        "flags": {
+          "--mode": "delivery",
+          "--expected-turn": "expected_turn_id",
+          "--idempotency-key": "idempotency_key",
+          "--collapse-key": "collapse_key",
+          "--all-scope": "all_scope=true",
+          "--json": "render"
+        },
+        "positionals": {
+          "t": "thread",
+          "text": "message"
+        },
+        "values": []
+      },
+      {
+        "edition": "native",
+        "via": "launcher",
+        "route": [
+          "remote",
+          "send"
+        ],
+        "flags": {
+          "--steer": "delivery=steer",
+          "--follow-up": "delivery=follow_up",
+          "--no-wait": "when",
+          "--json": "render"
+        },
+        "positionals": {
+          "s": "thread",
+          "text": "message"
+        },
+        "values": []
+      },
+      {
+        "edition": "native",
+        "via": "engine",
+        "route": [
+          "host",
+          "session",
+          "prompt"
+        ],
+        "flags": {},
+        "positionals": {
+          "ref": "thread",
+          "text|@file": "message"
+        },
+        "values": []
+      },
+      {
+        "edition": "native",
+        "via": "engine",
+        "route": [
+          "host",
+          "session",
+          "steer"
+        ],
+        "flags": {},
+        "positionals": {
+          "ref": "thread",
+          "text|@file": "message"
+        },
+        "values": []
+      }
+    ],
+    "tool": [
+      {
+        "name": "thread_send",
+        "branch": "send",
+        "when": {
+          "present": [],
+          "absent": []
+        },
+        "reads": [
+          "thread",
+          "message",
+          "delivery",
+          "expected_turn_id",
+          "summary",
+          "idempotency_key",
+          "collapse_key",
+          "all_scope"
+        ]
+      }
+    ],
+    "planned": {},
+    "omitted": {},
+    "projection": {},
+    "scenarios": {
+      "effect": [],
+      "refusal": []
+    },
+    "modules": []
+  }
+]

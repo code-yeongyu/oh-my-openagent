@@ -211,7 +211,7 @@ try {
     PI_OFFLINE: "1",
     SENPI_RPC_CLIENT_CAPABILITIES: "extension_events",
   })
-  const senpiCli = process.env.SENPI_QA_CLI ?? join(repo, "node_modules/@code-yeongyu/senpi/dist/cli.js")
+  const senpiCli = process.env.SENPI_QA_CLI ?? fileURLToPath(import.meta.resolve("@code-yeongyu/senpi/cli"))
   if (ptyMode) {
     const { runSelectorPty } = await import("./session-dag-selector-pty.mjs")
     report.pty = await runSelectorPty({

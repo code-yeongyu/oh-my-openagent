@@ -29,7 +29,7 @@ export async function sendSummaryRecord(
       context.storage.removePending(record.uuid)
   } catch (error) {
     context.report("telemetry_capture_failed", error)
-    if (error instanceof TelemetryDeliveryError && error.permanent) {
+    if (TelemetryDeliveryError.isPermanent(error)) {
       context.storage.removePending(record.uuid)
       context.countDropped(1)
     }

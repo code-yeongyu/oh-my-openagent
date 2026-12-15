@@ -38,7 +38,7 @@ export interface ChainWireServer {
   /** How many `PUT /v1/sync/keys` requests reached the server. */
   readonly keyAppendsReceived: number
   /** omo-service #1069 M1: while false, a keys append carrying a phrase key is refused `phrase_keys_not_accepted`. */
-  readonly phrase: { accept: boolean }
+  readonly phrase: { accept: boolean; detail?: unknown }
   /** The `omo-sync-capabilities` and `omo-contract-version` headers of every request, in order. */
   readonly syncHeaders: ReadonlyArray<{
     readonly path: string
@@ -71,8 +71,8 @@ const memberKeys = (chain: ReadonlyArray<SyncEntry>): Set<string> => {
   return members
 }
 
-const refusal = (status: number, code: string): Response =>
-  Response.json({ error: { code, message: code } }, { status })
+const refusal = (status: number, code: string, detail?: unknown): Response =>
+  Response.json({ error: { code, message: code, ...(detail === undefined ? {} : { detail }) } }, { status })
 
 const chainRow = ({
   seq,
@@ -127,7 +127,7 @@ export function startChainWireServer(
   /** Live confirmation tokens, each bound to the device it was issued for and spent by one switch. */
   const confirmations = new Map<string, string>()
   const switches: string[] = []
-  const phrase = { accept: true }
+  const phrase: { accept: boolean; detail?: unknown } = { accept: true }
   const syncHeaders: { path: string; capabilities: string | null; version: string | null }[] = []
   const hooks: { tamperReveal: ((reveal: Record<string, unknown>) => Record<string, unknown>) | null } = {
     tamperReveal: null,
@@ -159,23 +159,24 @@ export function startChainWireServer(
         capabilities: req.headers.get("omo-sync-capabilities"),
         version: req.headers.get("omo-contract-version"),
       })
-      // The service's client floor for a phrase account (#13691), on every request: a client that drops the
-      // contract headers fails every test that drives it through this server.
+      // The service's client floor for a phrase account (#13691), on every `/v1/sync/` request (FLOORED_ROUTE_PREFIX,
+      // as the service floors it): a sync client that drops the contract headers fails every test that drives it
+      // through this server. `/v1/me`, `/v1/me/events` and `/v1/devices` are not floored here; the request-log and
+      // omo-native assertions cover their headers (#13710).
       if (missesSyncContract(path, req.headers)) return refusal(426, "client_update_required")
       const token = (req.headers.get("authorization") ?? "").replace(/^Bearer /, "")
       const device = devices.get(token) ?? ""
       if (freeze.isRevokedDevice(device)) return freeze.revokedRefusal()
       const routed = freeze.route(req.method, path, device)
       if (routed !== null) return routed
+      // omo-service gates the ciphertext routes on consent; keyring appends (a recovery's rotation) are not gated.
       if (
         options.requireConsent &&
-        (path.includes("/batches") ||
-          path.includes("/uploads") ||
-          path.includes("/objects") ||
-          (path === "/v1/sync/keys" && req.method === "PUT")) &&
+        (path.includes("/batches") || path.includes("/uploads") || path.includes("/objects")) &&
         !(accountConsent && deviceConsent.get(device) === true)
       )
-        return refusal(403, "sync_disabled")
+        // omo-service answers a sync write or read from a device or account whose switch is off this way.
+        return refusal(403, "entitlement_required")
       const after = Number(url.searchParams.get("after") ?? "0")
       if (req.method === "GET" && path === "/v1/sync/state") {
         const last = head()
@@ -201,6 +202,19 @@ export function startChainWireServer(
       }
       if (req.method === "GET" && path === "/v1/sync/keys")
         return Response.json({ entries: chain.filter((e) => e.kind === "keyring") })
+      if (req.method === "GET" && path === "/v1/sync/recovery-wraps")
+        return Response.json({
+          wraps: chain
+            .filter((e): e is KeyringEntry => e.kind === "keyring")
+            .flatMap((e) =>
+              e.wraps
+                .filter((wrap) => wrap.id.startsWith("recovery:"))
+                .map((wrap) => ({
+                  record: { seq: e.seq, digest: e.digest, keyring_link: e.keyring_link },
+                  entry: wrap,
+                })),
+            ),
+        })
       if (req.method === "GET" && path === "/v1/sync/batches") {
         return Response.json({
           entries: chain
@@ -329,6 +343,8 @@ export function startChainWireServer(
         const body = (await req.json()) as Record<string, unknown>
         if (body["action"] !== "sync.disable_device" || typeof body["target"] !== "string")
           return refusal(400, "invalid_request")
+        // As omo-service does, a confirmation is issued for any device of the account whatever its switch, and the
+        // switch it is spent on answers a device that is already off unchanged: turning off twice succeeds twice.
         const token = randomBytes(32).toString("base64url")
         confirmations.set(token, body["target"])
         return Response.json({
@@ -354,8 +370,11 @@ export function startChainWireServer(
         else deviceConsent.set(decodeURIComponent(path.split("/")[3] ?? ""), enabled)
         return Response.json({ enabled: true })
       }
-      if (req.method === "PUT" && path === "/v1/sync/keys") {
+      // A recovery join is a keyring append authored by the recovery key it names, as omo-service admits it.
+      const recoveryJoin = req.method === "POST" && path === "/v1/sync/recovery/join"
+      if ((req.method === "PUT" && path === "/v1/sync/keys") || recoveryJoin) {
         const request = (await req.json()) as KeyringAppendRequest
+        const credential = request.record["credential_id"]
         keyAppends += 1
         const parked = hold
         if (parked !== null) {
@@ -366,7 +385,7 @@ export function startChainWireServer(
         // Binding D1: only a record that INTRODUCES a phrase key is refused; a fork resolution re-carrying one is not.
         const introduces = request.record["kind"] === "genesis" || request.record["kind"] === "recovery-key"
         if (!phrase.accept && introduces && JSON.stringify(request.record).includes('"survivable":"phrase"'))
-          return refusal(409, "phrase_keys_not_accepted")
+          return refusal(409, "phrase_keys_not_accepted", phrase.detail)
         const digest = await sha256B64(jcsBytes(request.record))
         if (request.base_seq !== chain.length) return refusal(409, "stale_base")
         const kind = request.record["kind"]
@@ -384,7 +403,9 @@ export function startChainWireServer(
           kind: "keyring",
           account,
           epoch: request.record.epoch,
-          author,
+          author: recoveryJoin
+            ? { kind: "recovery", credential_id: typeof credential === "string" ? credential : "" }
+            : author,
           body: request.record,
           digest,
           link: request.link,

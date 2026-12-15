@@ -1,10 +1,15 @@
+import type { markCompletionNudged as publicMarkCompletionNudged } from "../../index.d.ts"
 import type { BoulderState } from "../types"
 import { getBoulderWorks, readBoulderState } from "./read-state"
 import { nowIsoString } from "./shared"
 import { writeBoulderState } from "./write-state"
 
 /** Records that a work's completion nudge was sent, in the boulder file, so it survives session-state pruning and restarts (#4744). */
-export function markCompletionNudged(directory: string, workId: string, nudgedAt: string = nowIsoString()): boolean {
+export const markCompletionNudged: typeof publicMarkCompletionNudged = (
+  directory,
+  workId,
+  nudgedAt = nowIsoString(),
+) => {
   const state = readBoulderState(directory)
   if (!state) return false
   const works = getBoulderWorks(state)

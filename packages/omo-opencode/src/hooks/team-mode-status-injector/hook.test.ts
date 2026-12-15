@@ -51,7 +51,7 @@ describe("createTeamModeStatusInjector", () => {
       parts: [
         {
           type: "text",
-          text: expect.stringContaining("Team mode is ENABLED for this session."),
+          text: expect.stringContaining('<team_mode_status enabled="true">'),
           synthetic: true,
         },
       ],

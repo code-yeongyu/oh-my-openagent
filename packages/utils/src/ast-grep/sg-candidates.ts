@@ -1,4 +1,4 @@
-import { homedir } from "node:os"
+import { userHomeDir } from "../home-directory"
 import { join } from "node:path"
 
 import { AST_GREP_BIN_DIR_ENV_KEY } from "./install-script"
@@ -79,7 +79,7 @@ export function planSgCandidates(options: SgResolverOptions): SgCandidatePlan {
   const env = options.env ?? process.env
   const platform = options.platform ?? process.platform
   const arch = options.arch ?? process.arch
-  const homeDir = options.homeDir ?? homedir()
+  const homeDir = options.homeDir ?? userHomeDir()
   return {
     afterPath: homebrewCandidates(platform),
     beforePath: [
