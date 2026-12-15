@@ -22,6 +22,7 @@ const linuxOnly: CiMode = {
   windowsMatrix: false,
   osReasons: { macos: "", windows: "" },
   runTests: true,
+  webDocTests: false,
   runtimeTouching: true,
 }
 const options = { sha: "0".repeat(40), base: "dev", repo: "code-yeongyu/oh-my-openagent", mode: linuxOnly }
