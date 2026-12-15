@@ -1,7 +1,7 @@
 import { contextCwd } from "../request-context.js"
 import type { WorkspaceEdit } from "./types.js"
 import { commitWorkspaceEditPlan } from "./workspace-edit-commit.js"
-import { fingerprintWorkspaceEdit, planWorkspaceEdit } from "./workspace-edit-plan.js"
+import { planWorkspaceEdit } from "./workspace-edit-plan.js"
 import type {
   ApplyResult,
   ApplyWorkspaceEditOptions,
@@ -22,7 +22,7 @@ export type {
   WorkspaceMutationDelta,
 } from "./workspace-edit-types.js"
 export { commitWorkspaceEditPlan } from "./workspace-edit-commit.js"
-export { fingerprintWorkspaceEdit, planWorkspaceEdit } from "./workspace-edit-plan.js"
+export { planWorkspaceEdit } from "./workspace-edit-plan.js"
 
 const EMPTY_DELTA: WorkspaceMutationDelta = { operations: [], changedPaths: [] }
 
@@ -47,9 +47,4 @@ export function applyWorkspaceEditDetailed(
 
 export function applyWorkspaceEdit(edit: WorkspaceEdit | null, options: ApplyWorkspaceEditOptions = {}): ApplyResult {
   return applyWorkspaceEditDetailed(edit, options).result
-}
-
-export function workspaceEditFingerprint(edit: WorkspaceEdit, workspaceRoot: string): string | null {
-  const fingerprint = fingerprintWorkspaceEdit(edit, workspaceRoot)
-  return fingerprint.success ? fingerprint.fingerprint : null
 }

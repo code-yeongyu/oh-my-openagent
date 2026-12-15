@@ -132,16 +132,31 @@ describe("builtin category chains run at a thinking level the model accepts (#93
     {
       machine: ["alibaba-token-plan"],
       category: "unspecified-low",
-      model: "alibaba-token-plan/qwen3.8-max-preview",
+      model: "alibaba-token-plan/qwen3.8-max",
       effort: "high",
       why: "the level it already ran at",
     },
     {
+      machine: ["qwen-token-plan"],
+      category: "unspecified-low",
+      model: "qwen-token-plan/qwen3.8-max",
+      effort: "xhigh",
+      why: "the highest level that lane accepts, which has no high",
+    },
+    {
       machine: ["zai"],
       category: "unspecified-low",
-      model: "zai/glm-5.3",
+      // The GLM rung follows its family to the newest GA member the real catalog serves (#16240).
+      model: "zai/glm-5.4",
       effort: "high",
       why: "its GLM rung's level (#10306)",
+    },
+    {
+      machine: ["opencode"],
+      category: "architect",
+      model: "opencode/claude-fable-5-2",
+      effort: "xhigh",
+      why: "the architect lane's xhigh default (#13545)",
     },
   ])(
     "#given only $machine is logged in #when $category starts a child #then it runs $model at $effort, $why",

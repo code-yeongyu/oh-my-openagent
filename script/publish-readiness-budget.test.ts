@@ -5,6 +5,7 @@ import { spawnSync } from "node:child_process"
 import { mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs"
 import { tmpdir } from "node:os"
 import { join } from "node:path"
+import { POSIX_WORKFLOW_ONLY } from "./fixtures/workflow-shell"
 
 /**
  * Executes the "Wait for omo-ai registry readiness" step of publish.yml with `npm` and `sleep`
@@ -26,8 +27,8 @@ const workflow = Bun.YAML.parse(workflowText) as {
 const READINESS_TEST_TIMEOUT_MS = process.platform === "win32" ? 60_000 : 15_000
 
 function readinessRunBlock(): string {
-  const step = workflow.jobs["post-publish-verify"].steps.find((s) => s.name === "Wait for omo-ai registry readiness")
-  if (!step?.run) throw new Error("post-publish-verify has no 'Wait for omo-ai registry readiness' run block")
+  const step = workflow.jobs["move-omo-ai-beta"].steps.find((s) => s.name === "Wait for omo-ai registry readiness")
+  if (!step?.run) throw new Error("move-omo-ai-beta has no 'Wait for omo-ai registry readiness' run block")
   return step.run
 }
 
@@ -117,7 +118,7 @@ function runReadiness(
   }
 }
 
-describe("publish.yml post-publish-verify registry readiness", () => {
+describe.skipIf(POSIX_WORKFLOW_ONLY)("publish.yml post-publish-verify registry readiness", () => {
   test(
     "#given the registry needs ~5 minutes to expose the version #when readiness polls #then it keeps waiting instead of failing a successful publish",
     () => {
@@ -159,8 +160,9 @@ describe("publish.yml post-publish-verify registry readiness", () => {
     () => {
       const outcome = runReadiness({ metadataReadyAfterViews: 0, tarballReadyAfterHeads: Number.MAX_SAFE_INTEGER })
       expect(outcome.status).not.toBe(0)
-      expect(outcome.curlCalls).toBe(240)
-      expect(outcome.sleeps).toBe(239)
+      // 360 x 15 s = 90 minutes: npm's slow processing step lands at 55.3-56 min (#15400).
+      expect(outcome.curlCalls).toBe(360)
+      expect(outcome.sleeps).toBe(359)
       expect(outcome.stdout + outcome.stderr).toContain("metadata and tarball did not become ready")
       expect(outcome.stdout + outcome.stderr).toContain("tarball availability")
     },

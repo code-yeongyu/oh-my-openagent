@@ -1,8 +1,19 @@
-// EQ.omo (P0-06f) driver support: the status-channel split, the ranked-timestamp offset, the fixed-path engine install
-// and the sandbox process stop.
+// EQ.omo (P0-06f) driver support: the status-channel split, the ranked-timestamp offset, the runtime build mask, the
+// fixed-path engine install and the sandbox process stop.
 // Kept apart from fused-equivalence-e2e.mjs so each rule has its own unit test (fused-equivalence-support.test.mjs).
 import { spawnSync } from "node:child_process"
-import { cpSync, mkdirSync, readdirSync, readFileSync, realpathSync, rmSync, symlinkSync, writeFileSync } from "node:fs"
+import {
+  cpSync,
+  existsSync,
+  mkdirSync,
+  readdirSync,
+  readFileSync,
+  realpathSync,
+  rmSync,
+  symlinkSync,
+  writeFileSync,
+} from "node:fs"
+import { tmpdir } from "node:os"
 import { basename, dirname, join } from "node:path"
 
 /**
@@ -26,7 +37,7 @@ function statusChannelOf(event) {
  * One O6 client record with its status channels moved out of the turn list. The host's loaded-surface announcements
  * (`surfaces`) are already their own ordered list in the harness's O6 shape and pass through untouched.
  */
-export function splitStatusChannels(client) {
+export function splitStatusChannels(client, settledChannels = []) {
   const listKey = Array.isArray(client.turn) ? "turn" : "events"
   const events = client[listKey]
   if (!Array.isArray(events)) throw new Error(`unexpected O6 shape from the harness: ${Object.keys(client).join(",")}`)
@@ -41,15 +52,32 @@ export function splitStatusChannels(client) {
     ...client,
     [listKey]: events.filter((event) => statusChannelOf(event) === undefined),
     status: Object.fromEntries(
-      [...channels].map(([name, snapshots]) => [name, { count: snapshots.length, snapshots }]),
+      [...channels].map(([name, snapshots]) => [
+        name,
+        settledChannels.includes(name)
+          ? { settled: settledSnapshot(snapshots) }
+          : { count: snapshots.length, snapshots },
+      ]),
     ),
   }
+}
+
+/**
+ * A channel a case compares at its settled point only (#13046): the last line the channel showed before its final
+ * clear, i.e. the state the session's own work settled on. The product leaves the order of background refreshes
+ * unordered by design; their ordering rules are pinned by the publisher's unit tests, not by this E2E golden.
+ */
+function settledSnapshot(snapshots) {
+  const shown = snapshots.filter((event) => typeof event.statusText === "string")
+  return shown.length === 0 ? null : shown[shown.length - 1].statusText
 }
 
 /** Per O6 client, each status channel's snapshot count: written to the receipt next to the compare result. */
 export function statusCounts(observations) {
   return (observations?.O6 ?? []).map((client) =>
-    Object.fromEntries(Object.entries(client.status ?? {}).map(([name, channel]) => [name, channel.count])),
+    Object.fromEntries(
+      Object.entries(client.status ?? {}).map(([name, channel]) => [name, channel.count ?? "settled"]),
+    ),
   )
 }
 
@@ -66,7 +94,29 @@ const HOST_LEAK_MARKERS = [
   },
   { reason: "terminal_monitor_state event", test: (value) => value === "terminal_monitor_state" },
   { reason: "wake_source_state event", test: (value) => value === "wake_source_state" },
+  // An absolute path under a user's home (`/home/<user>/`, `/Users/<user>/`) is a location on the recording machine that
+  // no run-scoped root masked (#16636: a desktop engine built outside the checkout).
+  {
+    reason: "home directory path",
+    test: (value) => typeof value === "string" && /(?:^|[\s"'=:(])\/(?:home|Users)\/[^/\s"'<>]+\//.test(value),
+  },
 ]
+
+/**
+ * The run-scoped prefixes the driver adds to the harness's roots for one case run (the harness normalizer replaces each
+ * one literally, longest first): the checkout, the pinned engine package, the driver's work dir, and the desktop engine
+ * binary. E21 writes that binary's path into the sandbox omo.json (`computer.engine_path`) and `--desktop-engine` may
+ * name a build anywhere (a CARGO_TARGET_DIR outside the checkout), so its whole path is one token: a golden is the same
+ * wherever the engine was built.
+ */
+export function caseRunRoots({ repoRoot, engineDir, workDir, desktopEngine }) {
+  return [
+    { prefix: desktopEngine, token: "<desktop-engine>" },
+    { prefix: repoRoot, token: "<omo-repo>" },
+    { prefix: engineDir, token: "<engine>" },
+    { prefix: workDir, token: "<engine-work>" },
+  ]
+}
 
 export function goldenHostLeaks(node, path = "$") {
   if (Array.isArray(node)) return node.flatMap((item, index) => goldenHostLeaks(item, `${path}[${index}]`))
@@ -91,6 +141,59 @@ export function dropTimestampOffsets(node) {
   return Object.fromEntries(
     Object.entries(node).map(([key, value]) => [dropTimestampOffsets(key), dropTimestampOffsets(value)]),
   )
+}
+
+/**
+ * The senpi CLI runs from `<agentDir>/runtime/<buildId>-<installId>` (see ENGINE_PIN_ROOT below), and that directory
+ * reaches the system prompt. The build id is the senpi package's own (`dist/bundle/runtime-manifest.json`), so it
+ * changes with every senpi pin while nothing the plugin does changes. It is masked in every observation and recorded
+ * once, in fused-equivalence-golden/runtime-build.json, which fused-equivalence-golden-freshness.test.mjs checks
+ * against the pinned and installed senpi: a pin changes that one file, never the case goldens.
+ */
+const RUNTIME_BUILD_TOKEN = "<senpi-build>"
+const BUILD_ID = /^[A-Za-z0-9._-]+$/
+
+/** The runtime build id of the senpi package at `packageDir`; undefined when it ships no runtime manifest. */
+export function readRuntimeBuildId(packageDir) {
+  const path = join(packageDir, "dist", "bundle", "runtime-manifest.json")
+  if (!existsSync(path)) return undefined
+  const { buildId } = JSON.parse(readFileSync(path, "utf8"))
+  if (typeof buildId !== "string" || !BUILD_ID.test(buildId)) throw new Error(`${path} has no valid buildId`)
+  return buildId
+}
+
+/** Replace `/runtime/<buildId>-` with `/runtime/<senpi-build>-` in every key and string; other text is untouched. */
+export function maskRuntimeBuild(node, buildId) {
+  if (buildId === undefined) return node
+  const from = `/runtime/${buildId}-`
+  const to = `/runtime/${RUNTIME_BUILD_TOKEN}-`
+  const mask = (value) => {
+    if (typeof value === "string") return value.replaceAll(from, to)
+    if (Array.isArray(value)) return value.map(mask)
+    if (!value || typeof value !== "object") return value
+    return Object.fromEntries(Object.entries(value).map(([key, inner]) => [mask(key), mask(inner)]))
+  }
+  return mask(node)
+}
+
+/**
+ * The codemode tool description names the host's bun twice (`… · <n> cores · bun 1.4.5. Cells execute here.` and
+ * `JS runs in-process on Bun 1.4.5:`). That is the machine the goldens were recorded on, not plugin behavior: a
+ * recording with bun 1.4.5 failed every case on CI's bun 1.4.4. Mask the version in those two sentences only.
+ */
+const BUN_VERSION = String.raw`\d+\.\d+\.\d+(?:-[0-9A-Za-z.-]+)?`
+const KERNEL_BUN = new RegExp(` · bun ${BUN_VERSION}\\. Cells execute here`, "g")
+const KERNEL_BUN_TOKEN = " · <host:bun>. Cells execute here"
+const JS_KERNEL_BUN = new RegExp(`JS runs in-process on Bun ${BUN_VERSION}:`, "g")
+const JS_KERNEL_BUN_TOKEN = "JS runs in-process on <host:bun>:"
+
+/** Replace the codemode description's bun version with `<host:bun>` in every key and string; other text is untouched. */
+export function maskKernelBun(node) {
+  if (typeof node === "string")
+    return node.replace(KERNEL_BUN, KERNEL_BUN_TOKEN).replace(JS_KERNEL_BUN, JS_KERNEL_BUN_TOKEN)
+  if (Array.isArray(node)) return node.map(maskKernelBun)
+  if (!node || typeof node !== "object") return node
+  return Object.fromEntries(Object.entries(node).map(([key, value]) => [maskKernelBun(key), maskKernelBun(value)]))
 }
 
 /**
@@ -227,4 +330,17 @@ export function stopSandboxProcesses(
     survivors = matching()
   }
   return { signalled: pids.length, survivors, errors }
+}
+
+/**
+ * Points TMPDIR at the physical directory behind it. The driver and the harness make every sandbox under
+ * `os.tmpdir()`, and a CLI child reports its cwd by physical path. Where the temp dir is a symlink (macOS `/tmp` and
+ * `/var/folders/...` point into `/private`) the two spellings differ: the normalizer then leaves `/private` in front
+ * of `<sandbox>`, and the project is no longer the path the case trusted, so `projectTrusted` records false. A
+ * recording must not depend on how its host spells the temp dir.
+ */
+export function resolveTmpdirSymlinks(env = process.env) {
+  const physical = realpathSync(env.TMPDIR || tmpdir())
+  env.TMPDIR = physical
+  return physical
 }

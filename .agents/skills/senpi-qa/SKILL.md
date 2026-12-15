@@ -71,7 +71,7 @@ TASK_E2E_OUT_DIR="$ev/live-task-dag" SENPI_BIN="$(command -v senpi)" \
 ## Package gate
 
 ```bash
-tsgo --noEmit -p packages/omo-senpi/tsconfig.json
+bun check --no-script --all -p packages/omo-senpi/tsconfig.json
 bun run test:senpi
 ```
 

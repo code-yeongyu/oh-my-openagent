@@ -7,12 +7,12 @@ function getMinSplitWidth(minPaneWidth?: number): number {
   return 2 * width + DIVIDER_SIZE
 }
 
-export function getColumnCount(paneCount: number): number {
+function getColumnCount(paneCount: number): number {
   if (paneCount <= 0) return 1
   return Math.min(MAX_COLS, Math.max(1, Math.ceil(paneCount / MAX_ROWS)))
 }
 
-export function getColumnWidth(agentAreaWidth: number, paneCount: number): number {
+function getColumnWidth(agentAreaWidth: number, paneCount: number): number {
   const cols = getColumnCount(paneCount)
   const dividersWidth = (cols - 1) * DIVIDER_SIZE
   return Math.floor((agentAreaWidth - dividersWidth) / cols)

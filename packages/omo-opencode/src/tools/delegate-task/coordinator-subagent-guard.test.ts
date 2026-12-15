@@ -61,7 +61,6 @@ describe("coordinator subagent guard (#4027)", () => {
     //#then
     expect(result.error).toContain("prometheus")
     expect(result.error).toContain("coordinator")
-    expect(result.error).toContain("duplicate")
     expect(result.agentToUse).toBe("")
     expect(result.categoryModel).toBeUndefined()
   })

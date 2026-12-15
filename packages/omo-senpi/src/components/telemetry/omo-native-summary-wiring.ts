@@ -14,7 +14,7 @@ import { isSessionSampled, resolveRawTurnSampleRate } from "./session-summary-sa
 /** The part of the telemetry sidecar the entry bundle loads lazily: the recorder and its storage. */
 export type SummaryRuntime = Pick<
   typeof import("./session-summary-recovery"),
-  "createSessionSummaryRecorder" | "createSummaryStorage" | "currentProcessOwner"
+  "createSessionSummaryRecorder" | "createSummaryStorage" | "currentProcessOwner" | "prepareProcessStartTime"
 >
 export type LoadSummaryRuntime = () => Promise<SummaryRuntime>
 export const loadSummaryRuntime: LoadSummaryRuntime = () => import("#omo-telemetry-recovery-runtime")
@@ -73,32 +73,38 @@ export function createNativeSummaryRecorder(input: {
   let loading: Promise<SessionSummaryRecorder | undefined> | undefined
   let loaded: SessionSummaryRecorder | undefined
   const recorder = (): Promise<SessionSummaryRecorder | undefined> =>
-    (loading ??= (input.loadRuntime ?? loadSummaryRuntime)().then(
-      (runtime) =>
-        (loaded = runtime.createSessionSummaryRecorder({
-          ...input.consent,
-          storage: runtime.createSummaryStorage({
-            stateDir: input.stateDir,
-            owner: runtime.currentProcessOwner(),
-            ...(input.isPidAlive === undefined ? {} : { isPidAlive: input.isPidAlive }),
-          }),
-          publish: state,
-          sessionRole: input.sessionRole,
-          sampleRate,
-          ...(input.diagnostics === undefined ? {} : { diagnostics: input.diagnostics }),
-          ...(input.loadRecovery === undefined ? {} : { loadRecovery: input.loadRecovery }),
-        })),
-      (error: unknown) => {
-        loading = undefined
-        input.diagnostics?.({
-          event: "telemetry_capture_failed",
-          source: "omo-native-summary",
-          error,
-          errorKind: error instanceof Error ? "error" : "non_error",
-        })
-        return undefined
-      },
-    ))
+    (loading ??= (input.loadRuntime ?? loadSummaryRuntime)()
+      .then(async (runtime) => {
+        // The owner registry and liveness check read start times synchronously; on macOS that read needs libproc bound.
+        await runtime.prepareProcessStartTime()
+        return runtime
+      })
+      .then(
+        (runtime) =>
+          (loaded = runtime.createSessionSummaryRecorder({
+            ...input.consent,
+            storage: runtime.createSummaryStorage({
+              stateDir: input.stateDir,
+              owner: runtime.currentProcessOwner(),
+              ...(input.isPidAlive === undefined ? {} : { isPidAlive: input.isPidAlive }),
+            }),
+            publish: state,
+            sessionRole: input.sessionRole,
+            sampleRate,
+            ...(input.diagnostics === undefined ? {} : { diagnostics: input.diagnostics }),
+            ...(input.loadRecovery === undefined ? {} : { loadRecovery: input.loadRecovery }),
+          })),
+        (error: unknown) => {
+          loading = undefined
+          input.diagnostics?.({
+            event: "telemetry_capture_failed",
+            source: "omo-native-summary",
+            error,
+            errorKind: error instanceof Error ? "error" : "non_error",
+          })
+          return undefined
+        },
+      ))
   return {
     get sampleRate() {
       return sampleRate()

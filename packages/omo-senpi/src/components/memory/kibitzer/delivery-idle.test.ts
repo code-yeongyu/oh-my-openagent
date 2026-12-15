@@ -44,7 +44,12 @@ async function fixture(): Promise<{
 function sessionHooks(delivery: KibitzerDelivery, context: ReturnType<typeof createMemoryIdentityContext>) {
   const pi = new FakeExtensionAPI()
   registerKibitzerHooks(pi, {
-    sink: { onPrompt: () => {}, onToolCall: () => {}, onToolResult: () => {}, onSettled: () => {} },
+    sink: {
+      onPrompt: async () => {},
+      onToolCall: async () => {},
+      onToolResult: async () => {},
+      onSettled: async () => {},
+    },
     delivery,
     resolveContext: () => context,
     resolveSessionId: () => SESSION_ID,

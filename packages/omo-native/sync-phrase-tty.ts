@@ -1,5 +1,7 @@
-import { closeSync, openSync } from "node:fs"
+import { closeSync, constants, openSync } from "node:fs"
 import { ReadStream, WriteStream } from "node:tty"
+
+import { nonBlockingTtyReadable } from "./nonblocking-tty-readable.ts"
 
 import type { PhraseSurface } from "../memory-core/src/sync/genesis/phrase-bridge.ts"
 import type { PhraseEntrySurface } from "../memory-core/src/sync/recovery/bridge-recover-phrase.ts"
@@ -10,12 +12,14 @@ import { TypedPhrase } from "../memory-core/src/sync/recovery/phrase.ts"
  * are written there and nowhere else (never stdout, stderr or a logger) and typed there with echo off; argv, env,
  * stdin and pipes are never read for them. An agent harness or CI refuses before anything secret exists.
  */
-export const AGENT_MARKERS = ["PI_CODING_AGENT", "AI_AGENT", "CI"] as const
+const AGENT_MARKERS = ["PI_CODING_AGENT", "AI_AGENT", "CI"] as const
 
 export interface PhraseTerminal {
   write(text: string): void
   /** One line typed by the person; `secret` turns echo off while it is typed. Null when the terminal closed. */
   readLine(secret: boolean): Promise<string | null>
+  /** Drops what was typed and not yet read, so input typed ahead of a prompt never answers it (security design 5.2). */
+  discardTyped(): void
   close(): void
 }
 
@@ -40,24 +44,42 @@ export function openControllingTerminal(): PhraseTerminal | null {
   // Checker LOW (#13337 @ e6ac0bca): each stream owns its own descriptor, so release closes each exactly once
   // (one shared fd was closed by both streams, and the second close could hit a reused fd number).
   const opened: number[] = []
-  let input: ReadStream
-  let output: WriteStream
   try {
-    const [inPath, outPath] = process.platform === "win32" ? ["CONIN$", "CONOUT$"] : ["/dev/tty", "/dev/tty"]
-    opened.push(openSync(inPath, "r"))
-    opened.push(openSync(outPath, "w"))
-    input = new ReadStream(opened[0] ?? -1)
-    output = new WriteStream(opened[1] ?? -1)
-    input.setRawMode(true)
+    if (process.platform === "win32") {
+      opened.push(openSync("CONIN$", "r"))
+      opened.push(openSync("CONOUT$", "w"))
+      const input = new ReadStream(opened[0] ?? -1)
+      const output = new WriteStream(opened[1] ?? -1)
+      input.setRawMode(true)
+      return terminalFromStreams(input, output, () => {
+        input.setRawMode(false)
+        input.destroy()
+        output.end()
+      })
+    }
+    // #13696: Bun's tty.ReadStream leaves a blocking read in flight on /dev/tty after destroy(), so the command
+    // never exits until another key arrives. Words are read through a non-blocking descriptor whose reader is
+    // cancelled on release; a second tty handle that never reads only switches raw mode.
+    opened.push(openSync("/dev/tty", "r"))
+    opened.push(openSync("/dev/tty", constants.O_RDONLY | constants.O_NONBLOCK))
+    opened.push(openSync("/dev/tty", "w"))
+    const mode = new ReadStream(opened[0] ?? -1)
+    const readFd = opened[1] ?? -1
+    const input = nonBlockingTtyReadable(readFd)
+    // The reader does not own the descriptor; it is closed once the destroyed reader has let go of it.
+    input.once("close", () => closeSync(readFd))
+    const output = new WriteStream(opened[2] ?? -1)
+    mode.setRawMode(true)
+    return terminalFromStreams(input, output, () => {
+      mode.setRawMode(false)
+      mode.destroy()
+      input.destroy()
+      output.end()
+    })
   } catch {
     for (const fd of opened) closeSync(fd)
     return null
   }
-  return terminalFromStreams(input, output, () => {
-    input.setRawMode(false)
-    input.destroy()
-    output.end()
-  })
 }
 
 /**
@@ -104,6 +126,10 @@ export function terminalFromStreams(
   input.resume()
   return {
     write: (text) => void output.write(text),
+    discardTyped: () => {
+      lines.length = 0
+      buffered = ""
+    },
     readLine: (secret) => {
       echo = !secret
       const queued = lines.shift()
@@ -128,7 +154,7 @@ const ALT_SCREEN_OFF = "\u001b[2J\u001b[H\u001b[?1049l"
  * alternate screen, which is cleared and left on every exit. The account label comes from this CLI's own
  * signed-in session, never from the engine wire (C1).
  */
-export function terminalPhraseSurface(
+function terminalPhraseSurface(
   terminal: PhraseTerminal,
   accountLabel: string,
 ): PhraseSurface & PhraseEntrySurface & { readonly done: () => void } {
@@ -170,7 +196,9 @@ export function terminalPhraseSurface(
             ? `Word ${retry.position} is not a recovery-phrase word. Try again.\r\n`
             : retry.reason === "wrong-word-count"
               ? "A recovery phrase has exactly 24 words. Try again.\r\n"
-              : "Those words do not form a valid recovery phrase; check for a typo. Try again.\r\n",
+              : retry.reason === "unenrolled"
+                ? `That is a valid recovery phrase, but not one this account enrolled. Check that it is this account's phrase. ${retry.attemptsLeft === 1 ? "1 try" : `${retry.attemptsLeft} tries`} left.\r\n`
+                : "Those words do not form a valid recovery phrase; check for a typo. Try again.\r\n",
         )
       terminal.write("Type your 24-word recovery phrase, then press Enter (Ctrl+C cancels):\r\n")
       const line = await terminal.readLine(true)
