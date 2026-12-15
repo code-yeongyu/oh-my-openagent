@@ -1,4 +1,4 @@
-import { homedir } from "node:os"
+import { userHomeDir } from "@oh-my-opencode/utils/home-directory"
 import { findProjectRoot, findRuleFiles } from "./finder"
 import { appendInjectedRulesToOutput } from "./injection-output"
 import type {
@@ -29,7 +29,7 @@ export type CreateRuleInjectionProcessorDeps = RuleInjectionProcessorDeps & {
   ruleFinderOptions?: FindRuleFilesOptions
   readFileSync?: RuleFileReader
   statSync?: RuleStatReader
-  homedir?: typeof homedir
+  homedir?: () => string
   shouldApplyRule?: typeof shouldApplyRule
   isDuplicateByRealPath?: typeof isDuplicateByRealPath
   createContentHash?: typeof createContentHash
@@ -47,7 +47,7 @@ export function createRuleInjectionProcessor(deps: CreateRuleInjectionProcessorD
     getSessionCache,
     getSessionRuleScanCache,
     ruleFinderOptions,
-    homedir: getHomeDir = homedir,
+    homedir: getHomeDir = userHomeDir,
     shouldApplyRule: shouldApplyRuleImpl = shouldApplyRule,
     isDuplicateByRealPath: isDuplicateByRealPathImpl = isDuplicateByRealPath,
     createContentHash: createContentHashImpl = createContentHash,

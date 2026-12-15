@@ -11,6 +11,7 @@ import {
 } from "../packages/senpi-desktop-engine/src/release-assets"
 import { writeDesktopEngineChecksums } from "./desktop-engine-release"
 import { writeFixture } from "./fixtures/operator-darwin-artifacts"
+import { hermeticBashEnv, POSIX_WORKFLOW_ONLY } from "./fixtures/workflow-shell"
 
 /**
  * Release asset contract (#13921): with operator_darwin_artifacts set, release v<ver> still carries
@@ -33,60 +34,63 @@ afterEach(() => {
   for (const dir of scratch.splice(0)) rmSync(dir, { recursive: true, force: true })
 })
 
-test("operator mode publishes senpi-desktop-engine-checksums.txt with the verified darwin engines and the hosted ones", () => {
-  const fixture = writeFixture()
-  const root = mkdtempSync(join(tmpdir(), "operator-darwin-release-"))
-  scratch.push(fixture.dir, root)
+test.skipIf(POSIX_WORKFLOW_ONLY)(
+  "operator mode publishes senpi-desktop-engine-checksums.txt with the verified darwin engines and the hosted ones",
+  () => {
+    const fixture = writeFixture()
+    const root = mkdtempSync(join(tmpdir(), "operator-darwin-release-"))
+    scratch.push(fixture.dir, root)
 
-  // operator-darwin: stage the verified files under the hosted artifact layout, then "upload" each artifact.
-  const operator = steps(load("publish-platform.yml"), "operator-darwin")
-  const stage =
-    operator.find((step) => step.name === "Stage verified artifacts under the hosted artifact layout")?.run ?? ""
-  const staged = spawnSync("bash", ["-c", stage], {
-    cwd: root,
-    env: { PATH: process.env.PATH ?? "", OPERATOR_DARWIN_DIR: fixture.dir },
-    encoding: "utf8",
-  })
-  expect(staged.status).toBe(0)
-  const artifacts = join(root, "artifacts")
-  for (const upload of operator.filter((step) => step.uses?.startsWith("actions/upload-artifact"))) {
-    const name = upload.with?.name ?? ""
-    const path = join(root, upload.with?.path ?? "")
-    mkdirSync(join(artifacts, name), { recursive: true })
-    if ((upload.with?.path ?? "").endsWith("/")) cpSync(path, join(artifacts, name), { recursive: true })
-    else cpSync(path, join(artifacts, name, basename(path)))
-  }
-  // The hosted desktop-engine legs that still run in operator mode.
-  for (const host of DESKTOP_ENGINE_RELEASE_HOSTS.filter((h) => !h.startsWith("darwin-"))) {
-    const asset = desktopEngineReleaseAssetName(host) ?? ""
-    mkdirSync(join(artifacts, `desktop-engine-${host}`), { recursive: true })
-    writeFileSync(join(artifacts, `desktop-engine-${host}`, asset), `hosted ${host}`)
-  }
+    // operator-darwin: stage the verified files under the hosted artifact layout, then "upload" each artifact.
+    const operator = steps(load("publish-platform.yml"), "operator-darwin")
+    const stage =
+      operator.find((step) => step.name === "Stage verified artifacts under the hosted artifact layout")?.run ?? ""
+    const staged = spawnSync("bash", ["-c", stage], {
+      cwd: root,
+      env: hermeticBashEnv(join(root, "tmp"), { OPERATOR_DARWIN_DIR: fixture.dir }),
+      encoding: "utf8",
+    })
+    expect(staged.status).toBe(0)
+    const artifacts = join(root, "artifacts")
+    for (const upload of operator.filter((step) => step.uses?.startsWith("actions/upload-artifact"))) {
+      const name = upload.with?.name ?? ""
+      const path = join(root, upload.with?.path ?? "")
+      mkdirSync(join(artifacts, name), { recursive: true })
+      if ((upload.with?.path ?? "").endsWith("/")) cpSync(path, join(artifacts, name), { recursive: true })
+      else cpSync(path, join(artifacts, name, basename(path)))
+    }
+    // The hosted desktop-engine legs that still run in operator mode.
+    for (const host of DESKTOP_ENGINE_RELEASE_HOSTS.filter((h) => !h.startsWith("darwin-"))) {
+      const asset = desktopEngineReleaseAssetName(host) ?? ""
+      mkdirSync(join(artifacts, `desktop-engine-${host}`), { recursive: true })
+      writeFileSync(join(artifacts, `desktop-engine-${host}`, asset), `hosted ${host}`)
+    }
 
-  // release: download every artifact matching the desktop-engine pattern, merged, then write the checksums.
-  const download = steps(load("publish.yml"), "release").find(
-    (step) => step.name === "Download desktop-engine artifacts",
-  )
-  expect(download?.with).toMatchObject({ pattern: "desktop-engine-*", "merge-multiple": true })
-  const pattern = new Bun.Glob(download?.with?.pattern ?? "")
-  const release = join(root, "release-binaries")
-  mkdirSync(release)
-  for (const name of readdirSync(artifacts).filter((n) => pattern.match(n)))
-    cpSync(join(artifacts, name), release, { recursive: true })
-  const lines = readFileSync(writeDesktopEngineChecksums(release), "utf8").trimEnd().split("\n")
+    // release: download every artifact matching the desktop-engine pattern, merged, then write the checksums.
+    const download = steps(load("publish.yml"), "release").find(
+      (step) => step.name === "Download desktop-engine artifacts",
+    )
+    expect(download?.with).toMatchObject({ pattern: "desktop-engine-*", "merge-multiple": true })
+    const pattern = new Bun.Glob(download?.with?.pattern ?? "")
+    const release = join(root, "release-binaries")
+    mkdirSync(release)
+    for (const name of readdirSync(artifacts).filter((n) => pattern.match(n)))
+      cpSync(join(artifacts, name), release, { recursive: true })
+    const lines = readFileSync(writeDesktopEngineChecksums(release), "utf8").trimEnd().split("\n")
 
-  const digests = new Map<string, string>()
-  for (const line of lines) {
-    const [digest = "", asset = ""] = line.split("  ")
-    digests.set(asset, digest)
-  }
-  expect([...digests.keys()].sort()).toEqual(
-    DESKTOP_ENGINE_RELEASE_HOSTS.map((h) => desktopEngineReleaseAssetName(h) ?? "").sort(),
-  )
-  const manifest = JSON.parse(readFileSync(join(fixture.dir, "operator-darwin-manifest.json"), "utf8")) as {
-    sha256: Record<string, string>
-  }
-  for (const asset of ["senpi-desktop-engine-darwin-arm64", "senpi-desktop-engine-darwin-x64"]) {
-    expect({ asset, digest: digests.get(asset) }).toEqual({ asset, digest: manifest.sha256[asset] })
-  }
-})
+    const digests = new Map<string, string>()
+    for (const line of lines) {
+      const [digest = "", asset = ""] = line.split("  ")
+      digests.set(asset, digest)
+    }
+    expect([...digests.keys()].sort()).toEqual(
+      DESKTOP_ENGINE_RELEASE_HOSTS.map((h) => desktopEngineReleaseAssetName(h) ?? "").sort(),
+    )
+    const manifest = JSON.parse(readFileSync(join(fixture.dir, "operator-darwin-manifest.json"), "utf8")) as {
+      sha256: Record<string, string>
+    }
+    for (const asset of ["senpi-desktop-engine-darwin-arm64", "senpi-desktop-engine-darwin-x64"]) {
+      expect({ asset, digest: digests.get(asset) }).toEqual({ asset, digest: manifest.sha256[asset] })
+    }
+  },
+)

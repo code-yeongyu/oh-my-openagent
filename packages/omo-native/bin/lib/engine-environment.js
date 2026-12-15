@@ -105,6 +105,9 @@ export function senpiEnvironment(senpiRoot, overrides = {}) {
   // under bun. Handing that answer down stops the engine from making its own, conflicting choice.
   env.SENPI_RUNTIME = process.versions.bun ? "bun" : "node"
   env.SENPI_BRAND = JSON.stringify(brandProfile())
+  // Google identifies apps on its per-user quota route by `<product>/<semver>`; the engine registers that provider
+  // only when OMO_GOOGLE_PER_USER_QUOTA and omo's own client are also set, so this alone turns nothing on (#16504).
+  env.OMO_GOOGLE_PER_USER_QUOTA_USER_AGENT = `omo/${packageManifest().version}`
   const binDir = nearestNodeBin(senpiRoot)
   if (binDir) {
     const pathKey = Object.keys(env).find((key) => key.toLowerCase() === "path") ?? "PATH"

@@ -29,8 +29,10 @@ import { tmpdir } from "node:os"
 import { dirname, join, resolve } from "node:path"
 import { fileURLToPath, pathToFileURL } from "node:url"
 import {
+  caseRunRoots,
   goldenHostLeaks,
   pinEnginePackage,
+  readRuntimeBuildId,
   resolveTmpdirSymlinks,
   statusCounts,
   stopSandboxProcesses,
@@ -135,7 +137,13 @@ function resolveEngine(engine, workDir) {
     writeFileSync(launcher, `#!/bin/sh\nexec bun ${JSON.stringify(cli)} "$@"\n`)
     chmodSync(launcher, 0o755)
     identity = `bun@${bun} ${manifest.name}@${manifest.version}${engine === undefined ? " (pinned)" : " (tarball)"}`
-    return { child: launcher, cliDir: pin.packageDir, childRuntime: identity, release: pin.release }
+    return {
+      child: launcher,
+      cliDir: pin.packageDir,
+      childRuntime: identity,
+      runtimeBuildId: readRuntimeBuildId(pin.packageDir),
+      release: pin.release,
+    }
   }
   if (!existsSync(engine)) throw new Error(`--engine: no file at ${engine}`)
   return {
@@ -279,6 +287,8 @@ const cases = [
     id: "E23",
     title: "memory",
     observables: WITHOUT_O8,
+    // #13046: the memory footer is compared at its settled value; its refresh ordering is pinned by status.test.ts.
+    settledStatus: ["setStatus:memory"],
     spec: () => ({
       settings: SETTINGS,
       turns: [
@@ -318,9 +328,8 @@ const cases = [
     spec: () => ({
       settings: SETTINGS,
       turns: [
-        // The first write starts the TypeScript server and carries a type error of its own. The checked write's turn is
-        // held at the fake model server until drive() has seen the warm write's result carry that error: the event
-        // that proves the server answers inside the plugin's diagnostics freshness window (lsp-core client.ts:26).
+        // The first write carries a type error of its own. The fake model server holds the second write until drive()
+        // sees that error in the first write's result, proving post-edit diagnostics ran on the warm server.
         {
           toolCalls: [
             {
@@ -351,13 +360,26 @@ const cases = [
         throw new Error("E24 needs the pinned typescript-language-server: pass --lsp-dir <dir> (or EQ_LSP_DIR)")
       prepareCaseSandbox(run, {})
       run.env.OMO_COMMENT_CHECKER_BIN = await options.commentChecker()
+      // Warm the same sandbox/daemon before opening the recorded session. The probe never enters the model script
+      // and removes its separate fixture before Senpi starts, so the two writes and O1-O7 stay unchanged.
+      const warmup = spawnSync("bun", [join(scriptDir, "fused-equivalence-lsp-warmup.mjs")], {
+        cwd: run.box.cwd,
+        env: withTelemetryOptOut(run.env),
+        encoding: "utf8",
+        timeout: 65_000,
+        killSignal: "SIGKILL",
+      })
+      if (warmup.error || warmup.status !== 0)
+        throw new Error(
+          `E24: TypeScript preflight failed: ${warmup.error?.message ?? (warmup.stderr.trim() || warmup.signal)}`,
+        )
       await openSettled(run)
       answerUiRequests(run)
       const warmEnd = run.nextEvent((event) => event.type === "tool_execution_end" && event.toolCallId === "call_warm")
       const settled = run.prompt("write eq-sample.ts")
       settled.catch(() => {})
       const warm = await warmEnd
-      // A freshness timeout is rendered under the same "LSP errors detected" header, so the proof is the diagnostic itself.
+      // The probe only establishes server readiness; the recorded result must still prove the hook ran.
       const warmText = JSON.stringify(warm.result?.content ?? [])
       if (!warmText.includes("error[typescript] (2322)"))
         throw new Error(
@@ -404,13 +426,20 @@ const sha256File = async (path) => {
   return `sha256:${createHash("sha256").update(readFileSync(path)).digest("hex")}`
 }
 
+// Two long strings that share a prefix used to print as the same 160 characters (#14969): show where they part.
+function diffExcerpt(golden, actual, width = 160) {
+  const left = JSON.stringify(golden) ?? "undefined"
+  const right = JSON.stringify(actual) ?? "undefined"
+  let at = 0
+  while (at < left.length && at < right.length && left[at] === right[at]) at++
+  const from = Math.max(0, at - 40)
+  const cut = (text) =>
+    `${from > 0 ? "…" : ""}${text.slice(from, from + width)}${text.length > from + width ? "…" : ""}`
+  return `golden=${cut(left)} actual=${cut(right)}${from > 0 ? ` (first difference at char ${at})` : ""}`
+}
+
 function summarizeDiffs(diffs) {
-  return diffs
-    .slice(0, 12)
-    .map(
-      (row) =>
-        `    ${row.path}: golden=${JSON.stringify(row.golden)?.slice(0, 160)} actual=${JSON.stringify(row.actual)?.slice(0, 160)}`,
-    )
+  return diffs.slice(0, 12).map((row) => `    ${row.path}: ${diffExcerpt(row.golden, row.actual)}`)
 }
 
 const SANDBOX_MCP_CONFIG = { mcpServers: { context7: { enabled: false }, grep_app: { enabled: false } } }
@@ -470,12 +499,17 @@ async function main() {
           // prompt, so a third party's wording change broke E21-E24 with no omo change (#12256). Turn them off in
           // the sandbox's own mcp.json, the documented switch that wins over the extension declarations.
           writeFileSync(join(run.box.agentDir, "mcp.json"), `${JSON.stringify(SANDBOX_MCP_CONFIG, null, 2)}\n`)
-          // The checkout and engine locations are run-scoped prefixes, like the sandbox root.
+          // The checkout, engine and desktop engine locations are run-scoped prefixes, like the sandbox root.
           run.extraRoots.push(
-            { prefix: repoRoot, token: "<omo-repo>" },
-            { prefix: engine.cliDir, token: "<engine>" },
-            { prefix: workDir, token: "<engine-work>" },
+            ...caseRunRoots({
+              repoRoot,
+              engineDir: engine.cliDir,
+              workDir,
+              desktopEngine: options.desktopEngine,
+            }),
           )
+          // The engine's runtime build id changes with every senpi pin: masked here, recorded in runtime-build.json.
+          run.runtimeBuildId = engine.runtimeBuildId
           run.childPath = pathForChild
           try {
             try {
@@ -487,7 +521,7 @@ async function main() {
               if (error instanceof Error) error.message = `${error.message}\n${tails.join("\n")}`
               throw error
             }
-            const observations = observeOmo(run, testCase.observables, harness)
+            const observations = observeOmo(run, testCase.observables, harness, testCase.settledStatus)
             result.statusCounts.push(statusCounts(observations))
             runs.push({ observations, witness: readWitness(run.sessionFile) })
           } finally {

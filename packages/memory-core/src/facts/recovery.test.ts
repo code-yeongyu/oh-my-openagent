@@ -8,6 +8,7 @@ import { buildDefaultSeedFiles } from "../seeds"
 import { applyFactsBatch, type FactsBatch } from "./extraction"
 import { planFactsMutation } from "./mutation-plan"
 import { applyFactsRecovery } from "./recovery"
+import { isUnappliedStaleFactsRecovery } from "./recovery-ownership"
 
 const AUTHOR = { agentId: "facts-recovery", authorName: "Facts Recovery" }
 const tempDirs: string[] = []
@@ -33,6 +34,24 @@ afterEach(async () => {
 })
 
 describe("facts path-state recovery ownership", () => {
+  test("#given a stored recovery #when HEAD moves #then it is re-plannable only while every path still holds its pre-state (#15417)", async () => {
+    const { dir, repo } = await fixture()
+    const recovery = await planFactsMutation(repo, batch(), undefined)
+    expect(await isUnappliedStaleFactsRecovery(repo, recovery)).toBe(false)
+
+    await mkdir(join(dir, "notes"), { recursive: true })
+    await writeFile(join(dir, "notes/unrelated.md"), "---\ndescription: Unrelated\n---\n\nbody\n")
+    await repo.commitWrite(["notes/unrelated.md"], "unrelated write", AUTHOR)
+    expect(await isUnappliedStaleFactsRecovery(repo, recovery)).toBe(true)
+
+    const [first] = recovery.paths
+    if (first === undefined) throw new Error("the planned batch has no paths")
+    const path = first.path
+    await mkdir(dirname(join(dir, path)), { recursive: true })
+    await writeFile(join(dir, path), "partial bytes\n")
+    expect(await isUnappliedStaleFactsRecovery(repo, recovery)).toBe(false)
+  })
+
   test("rejects a foreign edit injected immediately before initial pre-state capture", async () => {
     const { dir, repo } = await fixture()
     await applyFactsBatch(repo, batch(), AUTHOR)

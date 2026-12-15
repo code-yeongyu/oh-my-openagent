@@ -16,9 +16,12 @@ import { tmpdir } from "node:os"
 import { dirname, join } from "node:path"
 import { fileURLToPath } from "node:url"
 import {
+  caseRunRoots,
   dropTimestampOffsets,
   goldenHostLeaks,
+  maskRuntimeBuild,
   pinEnginePackage,
+  readRuntimeBuildId,
   resolveTmpdirSymlinks,
   splitStatusChannels,
   statusCounts,
@@ -29,6 +32,26 @@ const status = (key, text) => ({ type: "extension_ui_request", method: "setStatu
 const turnEvent = (type) => ({ type })
 
 describe("splitStatusChannels", () => {
+  test("#given a channel compared at its settled point #when the last line before the final clear differs #then the compared value differs", () => {
+    // #13046: a settled-point channel must still fail the compare when the session settles on the wrong line.
+    const settledOn = (last) =>
+      splitStatusChannels(
+        {
+          turn: [
+            status("memory", undefined),
+            status("memory", "just now"),
+            status("memory", last),
+            status("memory", undefined),
+          ],
+          surfaces: [],
+        },
+        ["setStatus:memory"],
+      ).status["setStatus:memory"]
+
+    expect(settledOn("just now (+1)")).toEqual({ settled: "just now (+1)" })
+    expect(settledOn("just now")).not.toEqual(settledOn("just now (+1)"))
+  })
+
   test("#given a channel that published twice #when split #then both snapshots are kept in order and counted", () => {
     const client = {
       turn: [turnEvent("agent_start"), status("memory", "a"), turnEvent("turn_end"), status("memory", "b")],
@@ -131,6 +154,42 @@ describe("dropTimestampOffsets", () => {
   })
 })
 
+describe("maskRuntimeBuild", () => {
+  test("#given two senpi pins whose runtime snapshot dirs differ only in build id #when both are masked #then they compare equal and unrelated text is untouched", () => {
+    const observed = (build) => ({
+      prompt: `<r0><sandbox>/agent/runtime/${build}-ce5344790fa1/dist</r0>`,
+      [`<sandbox>/agent/runtime/${build}-ce5344790fa1`]: [`read <sandbox>/agent/runtime/${build}-ce5344790fa1/x`],
+    })
+
+    const older = maskRuntimeBuild(observed("0dcf88f1013737d7"), "0dcf88f1013737d7")
+    const newer = maskRuntimeBuild(observed("55f410bb8ac7bfea"), "55f410bb8ac7bfea")
+
+    expect(newer).toEqual(older)
+    expect(newer.prompt).toBe("<r0><sandbox>/agent/runtime/<senpi-build>-ce5344790fa1/dist</r0>")
+    expect(maskRuntimeBuild({ note: "build 55f410bb8ac7bfea" }, "55f410bb8ac7bfea")).toEqual({
+      note: "build 55f410bb8ac7bfea",
+    })
+    expect(maskRuntimeBuild(observed("55f410bb8ac7bfea"), undefined)).toEqual(observed("55f410bb8ac7bfea"))
+  })
+})
+
+describe("readRuntimeBuildId", () => {
+  test("#given a senpi package with and without a runtime manifest #when its build id is read #then the manifest's id or undefined comes back and a malformed id throws", () => {
+    const dir = mkdtempSync(join(tmpdir(), "eq-build-id-"))
+    try {
+      expect(readRuntimeBuildId(dir)).toBeUndefined()
+      mkdirSync(join(dir, "dist", "bundle"), { recursive: true })
+      const manifest = join(dir, "dist", "bundle", "runtime-manifest.json")
+      writeFileSync(manifest, JSON.stringify({ buildId: "55f410bb8ac7bfea", externals: [] }))
+      expect(readRuntimeBuildId(dir)).toBe("55f410bb8ac7bfea")
+      writeFileSync(manifest, JSON.stringify({ buildId: "../x" }))
+      expect(() => readRuntimeBuildId(dir)).toThrow("has no valid buildId")
+    } finally {
+      rmSync(dir, { recursive: true, force: true })
+    }
+  })
+})
+
 describe("pinEnginePackage", () => {
   const fixture = () => {
     const base = mkdtempSync(join(tmpdir(), "eq-pin-test-"))
@@ -197,6 +256,32 @@ describe("resolveTmpdirSymlinks", () => {
   })
 })
 
+describe("caseRunRoots", () => {
+  // The senpi harness normalizer's literal rule (scripts/lib/equivalence-normalize.mjs createNormalizer): every root is a
+  // literal replaced everywhere, longest prefix first.
+  const normalize = (roots, text) =>
+    [...roots]
+      .filter((root) => root.prefix)
+      .sort((a, b) => b.prefix.length - a.prefix.length)
+      .reduce((out, root) => out.split(root.prefix).join(root.token), text)
+  const e21OmoJson = (desktopEngine) =>
+    `${JSON.stringify({ computer: { engine_path: desktopEngine, allow_host_relay_only_stop: true } }, null, 2)}\n`
+
+  test("#given the desktop engine inside the checkout or in a cargo target dir under a home #when E21's omo.json is normalized #then both record the same text with no machine path", () => {
+    // #16636: a golden recorded with --desktop-engine outside the checkout kept the recorder's absolute home path.
+    const recorded = [
+      { repoRoot: "/ci/work/omo", desktopEngine: "/ci/work/omo/target/release/senpi-desktop-engine" },
+      { repoRoot: "/src/omo", desktopEngine: "/home/someone/cargo-target/release/senpi-desktop-engine" },
+    ].map(({ repoRoot, desktopEngine }) => {
+      const roots = caseRunRoots({ repoRoot, engineDir: "/pin/senpi", workDir: "/tmp/omo-eq-1", desktopEngine })
+      return normalize(roots, e21OmoJson(desktopEngine))
+    })
+
+    expect(recorded[0]).toBe(recorded[1])
+    expect(goldenHostLeaks({ text: recorded[1] })).toEqual([])
+  })
+})
+
 describe("goldenHostLeaks", () => {
   const notice =
     "OmO Native sends anonymous usage telemetry (no prompts, code, file paths, or account data) to PostHog in the United States to improve the product."
@@ -221,6 +306,20 @@ describe("goldenHostLeaks", () => {
     ])
   })
 
+  test("#given an omo.json text carrying an absolute home-directory path #when scanned #then it is a host leak", () => {
+    const text = (path) =>
+      `{\n  "computer": {\n    "engine_path": "${path}/cargo-target/release/senpi-desktop-engine"\n  }\n}\n`
+    const observations = {
+      O5: { tree: { ".omo/omo.json": { text: text("/home/someone") }, "b.json": { text: text("/Users/someone") } } },
+    }
+
+    expect(goldenHostLeaks(observations)).toEqual([
+      { path: "$.O5.tree..omo/omo.json.text", reason: "home directory path" },
+      { path: "$.O5.tree.b.json.text", reason: "home directory path" },
+    ])
+    expect(goldenHostLeaks({ O5: { tree: { "a.json": { text: text("<desktop-engine-dir>") } } } })).toEqual([])
+  })
+
   test("#given observations that only mention the markers inside other text #when scanned #then nothing is reported", () => {
     const observations = { O1: [{ body: { messages: [{ content: "the terminal_monitor_state event is internal" }] } }] }
 
@@ -229,7 +328,8 @@ describe("goldenHostLeaks", () => {
 
   test("#given every committed EQ.omo golden #when scanned #then none carries a host-leaked row", () => {
     const root = join(dirname(fileURLToPath(import.meta.url)), "fused-equivalence-golden")
-    const goldens = readdirSync(root).flatMap((platform) =>
+    const platforms = readdirSync(root, { withFileTypes: true }).filter((entry) => entry.isDirectory())
+    const goldens = platforms.flatMap(({ name: platform }) =>
       readdirSync(join(root, platform))
         .filter((name) => /^E\d+\.json$/.test(name))
         .map((name) => join(platform, name)),

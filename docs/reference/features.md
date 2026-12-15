@@ -6,7 +6,7 @@ The main agent runs in your session and delegates through the `task` tool: categ
 
 ### Current Agent Model Chains
 
-The chains below are the Senpi (OmO Native) ones; the OpenCode edition's are in the [configuration reference](./configuration.md#category-provider-chains). Senpi uses `kimi-coding` for Kimi rungs. The OpenCode edition uses `kimi-for-coding` for the same Kimi chain positions. Senpi lists both OpenAI lanes on every GPT rung: `chatgpt-subscription` (the ChatGPT subscription lane) first, then `openai` (the API-key lane, or an OpenAI-compatible proxy configured under that id). Rung order is the ranking, so a machine holding both an API key and a ChatGPT login is never billed per token for delegated work, and a machine with only `openai` still gets every GPT rung, including in the runtime fallback list. The `ultrabrain`, `deep-low`, `deep-high`, and `quick` defaults name `chatgpt-subscription`; on an `openai`-only machine they resolve through the same chains. `ultrabrain`, `deep-low` and `deep-high` each run one exact model (GPT-6.2 Astra max, GPT-6.2 Sol medium, GPT-6.2 Astra high): the provider list only picks who serves it, and no older, Fast or other-family model stands in. The OpenCode edition lists `openai` first, its single OpenAI provider id. The same resolved chain is used at spawn time and again if runtime retry fallback needs to recover.
+The chains below are the Senpi (OmO Native) ones; the OpenCode edition's are in the [configuration reference](./configuration.md#category-provider-chains). Senpi uses `kimi-coding` for Kimi rungs. The OpenCode edition uses `kimi-for-coding` for the same Kimi chain positions. Senpi lists both OpenAI lanes on every GPT rung: `chatgpt-subscription` (the ChatGPT subscription lane) first, then `openai` (the API-key lane, or an OpenAI-compatible proxy configured under that id). For `ultrabrain` and `deep`, Native checks every listed provider for GPT-6.3 Astra before trying GPT-6.2 Astra at the same effort. Neither Fast tier qualifies. The OpenCode edition lists `openai` first, its single OpenAI provider id. The same resolved chain is used at spawn time and again if runtime retry fallback needs to recover.
 
 | Role | Primary | Full fallback chain |
 | --- | --- | --- |
@@ -17,12 +17,11 @@ The chains below are the Senpi (OmO Native) ones; the OpenCode edition's are in 
 | **plan-reviewer** | `gpt-6.2-astra` | `chatgpt-subscription\|openai/gpt-6.2-astra (xhigh)` → `chatgpt-subscription\|openai\|opencode/gpt-6.2-astra (high)` → `anthropic-subscription\|anthropic\|github-copilot\|opencode/claude-opus-5-5 (max)` → `google\|google-vertex\|opencode/gemini-4-argon (high)` → `google\|github-copilot\|opencode/gemini-3.1-pro (high)` → `opencode-go/glm-5.2` |
 | **category: visual-engineering** | `gemini-4-argon` | `google\|google-vertex\|opencode/gemini-4-argon (low)` → `anthropic-subscription\|anthropic\|anthropic-api\|github-copilot\|opencode/claude-fable-5-2 (max)` → `anthropic-subscription\|anthropic\|anthropic-api\|github-copilot\|opencode/claude-fable-5-1 (max)` → `anthropic-subscription\|anthropic\|anthropic-api\|github-copilot\|opencode/claude-opus-5-5 (max)` → `kimi-coding\|kimi-for-coding\|moonshotai\|opencode-go/kimi-k3.1-pro (max)` |
 | **category: architect** | `claude-fable-5-2` | `anthropic-subscription\|anthropic\|anthropic-api\|github-copilot\|opencode/claude-fable-5-2 (xhigh)` → `anthropic-subscription\|anthropic\|anthropic-api\|github-copilot\|opencode/claude-fable-5-1 (xhigh)` |
-| **category: ultrabrain** | `gpt-6.2-astra` | `chatgpt-subscription\|openai\|opencode/gpt-6.2-astra (max)` |
-| **category: deep-low** | `gpt-6.2-sol` | `chatgpt-subscription\|openai/gpt-6.2-sol (medium)` |
-| **category: deep-high** | `gpt-6.2-astra` | `chatgpt-subscription\|openai\|opencode/gpt-6.2-astra (high)` |
+| **category: ultrabrain** | `gpt-6.3-astra` | `chatgpt-subscription\|openai\|opencode/gpt-6.3-astra (max)` → `chatgpt-subscription\|openai\|opencode/gpt-6.2-astra (max)` |
+| **category: deep** | `gpt-6.3-astra` | `chatgpt-subscription\|openai\|opencode/gpt-6.3-astra (medium)` → `chatgpt-subscription\|openai\|opencode/gpt-6.2-astra (medium)` |
 | **category: artistry** | `claude-fable-5-2` | `anthropic-subscription\|anthropic\|anthropic-api\|github-copilot\|opencode/claude-fable-5-2 (max)` → `anthropic-subscription\|anthropic\|anthropic-api\|github-copilot\|opencode/claude-fable-5-1 (max)` → `anthropic-subscription\|anthropic\|anthropic-api\|github-copilot\|opencode/claude-opus-5-5 (max)` → `kimi-coding\|kimi-for-coding\|moonshotai\|opencode-go/kimi-k3.1-pro (max)` |
 | **category: quick** | `gpt-6-luna-fast` | `chatgpt-subscription\|openai/gpt-6-luna-fast (low)` → `anthropic-subscription\|anthropic\|anthropic-api\|github-copilot/claude-haiku-5-5 (medium)` → `deepseek/deepseek-flash (off)` → `qwen-token-plan\|alibaba-token-plan\|bailian-coding-plan/qwen3.6-flash (low)` → `opencode-go/minimax-m3` → `opencode-go/minimax-m2.7` → `xai/grok-4.20-0309-non-reasoning` → `zai\|zai-coding-cn/glm-5.3-flash (low)` → `xiaomi/mimo-v2.6-flash (low)` |
-| **category: unspecified-low** | `claude-sonnet-5-5` | `anthropic-subscription\|anthropic\|anthropic-api\|github-copilot\|opencode/claude-sonnet-5-5 (medium)` → `xiaomi\|opencode-go/mimo-v2.6-pro (high)` → `xai\|github-copilot\|opencode-go/grok-4.7 (xhigh)` → `zai\|zai-coding-cn\|opencode-go/glm-5.3 (high)` → `chatgpt-subscription\|openai/gpt-6.2-sol (medium)` → `chatgpt-subscription\|openai/gpt-6.1-sol (medium)` → `chatgpt-subscription\|openai\|github-copilot\|opencode/gpt-5.6-sol (medium)` → `anthropic-subscription\|anthropic\|anthropic-api\|github-copilot\|opencode/claude-sonnet-5 (low)` → `qwen-token-plan\|alibaba-token-plan\|qwen-token-plan-cn\|alibaba-token-plan-cn/qwen3.8-max-preview (high)` → `deepseek\|opencode-go/deepseek-v4-pro (max)` → `xiaomi\|opencode-go/mimo-v2.5-pro (high)` |
+| **category: unspecified-low** | `claude-sonnet-5-5` | `anthropic-subscription\|anthropic\|anthropic-api\|github-copilot\|opencode/claude-sonnet-5-5 (medium)` → `xiaomi\|opencode-go/mimo-v2.6-pro (high)` → `xai\|github-copilot\|opencode-go/grok-4.7 (xhigh)` → `zai\|zai-coding-cn\|opencode-go/glm-5.3 (high)` → `chatgpt-subscription\|openai/gpt-6.2-sol (medium)` → `chatgpt-subscription\|openai/gpt-6.1-sol (medium)` → `chatgpt-subscription\|openai\|github-copilot\|opencode/gpt-5.6-sol (medium)` → `anthropic-subscription\|anthropic\|anthropic-api\|github-copilot\|opencode/claude-sonnet-5 (low)` → `qwen-token-plan\|qwen-token-plan-cn/qwen3.8-max (xhigh)` → `alibaba-token-plan\|alibaba-token-plan-cn/qwen3.8-max (high)` → `deepseek\|opencode-go/deepseek-v4-pro (max)` → `xiaomi\|opencode-go/mimo-v2.5-pro (high)` |
 | **category: unspecified-high** | `claude-opus-5-5` | `anthropic-subscription\|anthropic\|anthropic-api\|github-copilot\|opencode/claude-opus-5-5 (medium)` → `zai\|zai-coding-cn\|opencode-go/glm-5.3 (max)` → `kimi-coding\|kimi-for-coding\|moonshotai\|opencode-go/kimi-k3.1-pro (max)` |
 | **category: writing** | `gemini-4-argon` | `google\|google-vertex\|opencode/gemini-4-argon (low)` → `anthropic-subscription\|anthropic\|anthropic-api\|github-copilot\|opencode/claude-opus-5-5 (low)` → `anthropic-subscription\|anthropic\|anthropic-api\|github-copilot\|opencode/claude-opus-4-6 (max)` |
 
@@ -68,7 +67,7 @@ review gates rather than relying on prose-only instructions.
 Run agents in the background and continue working:
 
 - Have GPT debug while Claude tries different approaches
-- Opus 5 handles visual work while GPT-6.2 Astra tackles deep reasoning
+- Opus 5 handles visual work while GPT-6.3 Astra tackles deep reasoning
 - Fire massive parallel searches, continue implementation, use results when ready
 
 ```
@@ -166,9 +165,8 @@ The default model ids in this table are the OpenCode edition's. Senpi (OmO Nativ
 | Category             | Default Model                   | Use Cases                                                                                                                   |
 | -------------------- | ------------------------------- | --------------------------------------------------------------------------------------------------------------------------- |
 | `visual-engineering` | `google/gemini-4-argon` (low) → `anthropic/claude-fable-5-2` (max) → `anthropic/claude-fable-5-1` (max) → `anthropic/claude-opus-5-5` (max) → `kimi-for-coding/kimi-k3.1-pro` (max) | Frontend, UI/UX, design, styling, animation                                                                                |
-| `ultrabrain`         | `openai/gpt-6.2-astra` (max)    | Deep logical reasoning, complex architecture decisions requiring extensive analysis. No fallback model: unavailable without `gpt-6.2-astra`. |
-| `deep-low`           | `openai/gpt-6.2-sol` (medium) | Default deep lane: one goal, one deliverable, decisions the child can settle from what it reads. 3D graphics, computer use, browser use, backend, logic, algorithms, CAPTCHA solving, and multimodal work route here. ONE goal + ONE deliverable per call — multiple goals fan out as parallel calls. No fallback model, Fast tier included: unavailable without `gpt-6.2-sol`. |
-| `deep-high`          | `openai/gpt-6.2-astra` (high)   | Escalation deep lane: the goal's central decision cannot be settled from evidence alone (a trade-off, a contract crossing a package or process boundary, a mechanism with no in-repo pattern, or correctness argued from invariants). A `deep-low` child that returns `ESCALATE: deep-high` is re-spawned here with its findings. No fallback model: unavailable without `gpt-6.2-astra`. |
+| `ultrabrain`         | `openai/gpt-6.3-astra` (max)    | Deep logical reasoning, complex architecture decisions requiring extensive analysis. No fallback model: unavailable without `gpt-6.3-astra`. |
+| `deep`               | `openai/gpt-6.3-astra` (medium) | One goal and one deliverable whose mechanism must be traced before it changes. ONE goal + ONE deliverable per call; fan out several goals as parallel calls. `deep-low` and `deep-high` load as `deep`. |
 | `artistry`           | `anthropic/claude-fable-5-2` (max) → `anthropic/claude-fable-5-1` (max) → `anthropic/claude-opus-5-5` (max) → `kimi-for-coding/kimi-k3.1-pro` (max) | Highly creative/artistic tasks, novel ideas                                                                                 |
 | `quick`              | `openai/gpt-6-luna-fast` (low) | Trivial tasks - single file changes, typo fixes, simple modifications                                                  |
 | `unspecified-low`    | `anthropic/claude-sonnet-5-5` (medium) | Tasks that don't fit other categories, low effort required                                                                  |
@@ -301,8 +299,8 @@ Load agent system prompts from external files using `file://` URLs in the `promp
     }
   },
   "categories": {
-    "deep-low": {
-      "prompt_append": "file:///path/to/deep-low-category-append.md"
+    "deep": {
+      "prompt_append": "file:///path/to/deep-category-append.md"
     }
   }
 }
@@ -395,6 +393,8 @@ Commands are slash-triggered workflows that execute predefined templates.
 
 The `/ulw-loop` slash command has been removed; continuous goal pursuit is now handled by `/goal`. The `omo-agent-toolkit ulw-loop` CLI subcommand remains as a passthrough to the Codex LazyCodex ulw-loop CLI.
 
+QA artifacts from a loop (screenshots, logs, transcripts) go under `.omo/evidence/` in your project. On the first loop state write, OmO tries to create a `.gitignore` containing `*` in that directory. If OmO creates the file, Git ignores untracked evidence there. If the file already exists, OmO leaves it as-is and its rules still apply. Anything else under `.omo/` you track (such as `.omo/rules/` or `.omo/omo.json`) stays tracked. To reclaim the space, delete `.omo/evidence/` or the session folders under it. If evidence was committed before this change, run `git rm -r --cached .omo/evidence` and commit; if it was pushed, the files stay in history until it is rewritten.
+
 ### /refactor
 
 **Purpose**: Intelligent refactoring with full toolchain
@@ -456,7 +456,7 @@ Skill sets provide specialized workflows with embedded MCP servers and detailed 
 
 ### Built-in Skill Sets
 
-Selected built-in skills include `debugging`, `dev-browser`, `frontend`, `git-master`, `init-deep`, `playwright`, `playwright-cli`, `remove-ai-slops`, `review-work`, `security-research`, `security-review`, `team-mode`, and `visual-qa`. Browser provider selection activates one browser skill, and `team-mode` is available only when Team Mode is enabled. The table below highlights selected skills.
+Selected built-in skills include `debugging`, `dev-browser`, `frontend`, `git`, `init-deep`, `playwright`, `playwright-cli`, `remove-ai-slops`, `review-work`, `security-research`, `security-review`, `team-mode`, and `visual-qa`. Browser provider selection activates one browser skill, and `team-mode` is available only when Team Mode is enabled. The table below highlights selected skills.
 
 #### init-deep
 
@@ -464,7 +464,7 @@ Selected built-in skills include `debugging`, `dev-browser`, `frontend`, `git-ma
 
 | Skill set              | Trigger                                                 | Description                                                                                                                                                                                                                                                                                                                                   |
 | ---------------------- | ------------------------------------------------------- | --------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| **git-master**         | commit, rebase, squash, "who wrote", "when was X added" | Git expert. Detects commit styles, splits atomic commits, formulates rebase strategies. Three specializations: Commit Architect (atomic commits, dependency ordering), Rebase Surgeon (history rewriting, conflict resolution), and History Archaeologist (finding when/where specific changes were introduced).                              |
+| **git**                | commit, rebase, squash, "who wrote", "when was X added" | Git expert. Detects commit styles, splits atomic commits, formulates rebase strategies. Three specializations: Commit Architect (atomic commits, dependency ordering), Rebase Surgeon (history rewriting, conflict resolution), and History Archaeologist (finding when/where specific changes were introduced). Formerly `git-master`, which still resolves as an alias. |
 | **playwright**         | Browser tasks, testing, screenshots                     | Browser automation via Playwright MCP. MUST USE for browser verification, browsing, web scraping, testing, and screenshots.                                                                                                                                                                                                                   |
 | **visual-qa**          | Browser rendering and screenshot evidence               | omowright from js eval: the owned engine for renders on a task-owned profile, the attached engine for pages that need the user's login. |
 | **dev-browser**        | Stateful browser scripting                              | Browser automation with persistent page state for iterative workflows and authenticated sessions.                                                                                                                                                                                                                                             |
@@ -475,7 +475,7 @@ Selected built-in skills include `debugging`, `dev-browser`, `frontend`, `git-ma
 
 `ulw-research` is intentionally explicit. Ordinary questions and normal implementation context-gathering will not trigger a saturation swarm. Use `ulw-research` when the research itself is the deliverable and every claim needs a citation, a proof artifact, or an execution-backed verdict.
 
-#### git-master Core Principles
+#### git Core Principles
 
 **Multiple Commits by Default**:
 
@@ -493,9 +493,9 @@ Selected built-in skills include `debugging`, `dev-browser`, `frontend`, `git-ma
 **Usage**:
 
 ```
-/git-master commit these changes
-/git-master rebase onto main
-/git-master who wrote this authentication code?
+/git commit these changes
+/git rebase onto main
+/git who wrote this authentication code?
 ```
 
 #### frontend Design Process
@@ -599,12 +599,12 @@ You can create powerful specialized agents by combining Categories and Skills.
 
 - **Category**: `ultrabrain`
 - **load_skills**: `[]` (pure reasoning)
-- **Effect**: Uses GPT-6.2 Astra at max effort through OpenAI, ChatGPT Subscription or OpenCode. There's no fallback model: without GPT-6.2 Astra the category is unavailable unless you set `categories.ultrabrain` yourself.
+- **Effect**: Uses GPT-6.3 Astra at max effort through OpenAI, ChatGPT Subscription or OpenCode. There's no fallback model: without GPT-6.3 Astra the category is unavailable unless you set `categories.ultrabrain` yourself.
 
 #### The Maintainer (Quick Fixes)
 
 - **Category**: `quick`
-- **load_skills**: `["git-master"]`
+- **load_skills**: `["git"]`
 - **Effect**: Uses cost-effective models to quickly fix code and generate clean commits.
 
 ### task Prompt Guide
@@ -675,7 +675,7 @@ AST-aware search and rewrite now lives in the `ast-grep` skill. Load it with the
 | Tool                  | Description                                                                                                                                                                                                                             |
 | --------------------- | --------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
 | **call_omo_agent**    | Spawn explore/librarian agents. Supports `run_in_background`.                                                                                                                                                                           |
-| **task**              | Category-based task delegation. Supports built-in categories like `visual-engineering`, `ultrabrain`, `deep-low`, `deep-high`, `artistry`, `quick`, `unspecified-low`, `unspecified-high`, and `writing`, or direct agent targeting via `subagent_type`. |
+| **task**              | Category-based task delegation. Supports built-in categories like `visual-engineering`, `ultrabrain`, `deep`, `artistry`, `quick`, `unspecified-low`, `unspecified-high`, and `writing`, or direct agent targeting via `subagent_type`. |
 | **background_output** | Retrieve background task results                                                                                                                                                                                                        |
 | **background_cancel** | Cancel running background tasks                                                                                                                                                                                                         |
 

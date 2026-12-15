@@ -129,14 +129,9 @@ export interface RunCommentCheckerOptions {
 
 export function extractApplyPatchEdits(details: unknown, args?: Record<string, unknown>): CheckerEdit[]
 export function getApplyPatchMetadataFiles(details: unknown): ApplyPatchFileMetadata[]
-export function readApplyPatchMetadataFiles(value: unknown): ApplyPatchFileMetadata[]
-export function parseApplyPatchRequests(patch: string): CheckerEdit[]
-export function makeAccumulator(operation: ApplyPatchAccumulator["operation"], filePath: string): ApplyPatchAccumulator
 export function getString(input: Record<string, unknown>, keys: readonly string[]): string | undefined
-export function joinPatchLines(lines: readonly string[]): string
 export function isRecord(value: unknown): value is Record<string, unknown>
 export const COMMENT_CHECKER_RELEASE_VERSION: string
-export const COMMENT_CHECKER_RELEASE_REPO: string
 export type CommentCheckerArchiveExtension = "tar.gz" | "zip"
 export interface CommentCheckerReleaseAsset {
   readonly os: string
@@ -161,7 +156,6 @@ export function commentCheckerCacheDir(input: CommentCheckerCacheDirInput): stri
 export const COMMENT_CHECKER_VERSION_MARKER: string
 export function isCachedCommentCheckerCurrent(cacheDir: string, readFile?: (path: string) => string): boolean
 export function recordCachedCommentCheckerRelease(cacheDir: string): void
-export const COMMENT_CHECKER_PACKAGE_NAME: string
 export function findCommentCheckerPackageBinary(input: FindCommentCheckerPackageBinaryInput): string | null
 export function resolveCommentCheckerBinary(input: ResolveCommentCheckerBinaryInput): string | null
 export function runCommentChecker(

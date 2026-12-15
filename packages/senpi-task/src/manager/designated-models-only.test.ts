@@ -25,8 +25,8 @@ describe("a child runs only on its designated models, never on the parent's mode
     ["unspecified-high", "quota", "usage limit (resets 3:20am)"],
     ["unspecified-high", "refusal", "refused"],
     ["unspecified-high", "auth", "not signed in"],
-    ["deep-high", "quota", "usage limit (resets 3:20am)"],
-    ["deep-low", "refusal", "refused"],
+    ["deep", "quota", "usage limit (resets 3:20am)"],
+    ["ultrabrain", "refusal", "refused"],
     ["quick", "auth", "not signed in"],
   ] as const)(
     "#given a %s child whose only model fails with %s #when the chain is exhausted #then the parent model is never called and the task fails typed naming the model and why",
@@ -49,7 +49,7 @@ describe("a child runs only on its designated models, never on the parent's mode
     async (step) => {
       // given / when
       const { record, world } = await runCategoryChild({
-        category: "deep-high",
+        category: "deep",
         chain: [PRIMARY, SECOND],
         scripts: { [PRIMARY]: [step], [SECOND]: [step] },
       })
@@ -68,7 +68,7 @@ describe("a child runs only on its designated models, never on the parent's mode
   test("#given the only designated model ran a tool and then hit its usage limit #when the turn fails #then the tool ran once, the parent was never called, and the task fails typed", async () => {
     // given / when
     const { record, world } = await runCategoryChild({
-      category: "deep-high",
+      category: "deep",
       chain: [PRIMARY],
       scripts: { [PRIMARY]: [{ tool: COUNT_TOOL }, "quota"] },
     })
@@ -126,7 +126,7 @@ describe("a child runs only on its designated models, never on the parent's mode
   test("#given a one-model chain whose model is not served by its route #when it answers model_not_found #then the task fails typed, listing the model with reason model not found, and no other model is called (#11355)", async () => {
     // given / when
     const { record, world } = await runCategoryChild({
-      category: "deep-high",
+      category: "deep",
       chain: [PRIMARY],
       scripts: { [PRIMARY]: ["missing"] },
     })
@@ -141,7 +141,7 @@ describe("a child runs only on its designated models, never on the parent's mode
   test("#given a two-model chain where both answer model_not_found #when the chain is exhausted #then exactly the designated models ran, never the parent's or a default model, and each is listed (#11355)", async () => {
     // given / when
     const { record, world } = await runCategoryChild({
-      category: "deep-high",
+      category: "deep",
       chain: [PRIMARY, SECOND],
       scripts: { [PRIMARY]: ["missing"], [SECOND]: ["missing"] },
     })

@@ -4,13 +4,21 @@ import { mkdir, readFile, utimes, writeFile } from "node:fs/promises"
 import { hostname } from "node:os"
 import { join } from "node:path"
 
-import { createReflectionWorktree, getPidLiveness } from "@oh-my-opencode/memory-core"
+import {
+  acquireLock,
+  createLockRecord,
+  createReflectionWorktree,
+  getPidLiveness,
+  reflectionSchedulerLockPath,
+  releaseLock,
+} from "@oh-my-opencode/memory-core"
 
 import { writeRunJsonAtomic } from "./worker/run-artifacts"
 import {
   activeRunId,
   cleanupStaleLockFixtures,
   deadPid,
+  recoveryFinished,
   settleTurn,
   staleLockFixture,
 } from "./wiring-reflection-stale-lock.test-support"
@@ -144,6 +152,7 @@ describe("the stale reflection-lock reaper in a session (#11976)", () => {
 
     // when
     await settleTurn(item)
+    await recoveryFinished(item)
 
     // then
     expect(await activeRunId(item)).not.toBe(runId)
@@ -152,16 +161,48 @@ describe("the stale reflection-lock reaper in a session (#11976)", () => {
     ).toMatchObject({ reason: "launch_interrupted" })
   }, 30_000)
 
+  test("#given case A and a concurrent reservation read holding the scheduler lock #when the session's first turn settles #then the pass waits for the lock instead of deferring, and the lock is released", async () => {
+    // given
+    const item = await staleLockFixture()
+    const runId = await launchInterrupted(item)
+    const lockPath = reflectionSchedulerLockPath(item.paths.locks)
+    const reader = await createLockRecord("reflection-scheduler")
+    await acquireLock(lockPath, reader)
+    let released: Promise<boolean> | undefined
+    const release = (): Promise<boolean> => (released ??= releaseLock(lockPath, reader))
+    // The concurrent read finishes for a pass that waits for it; a pass that defers finds it still held.
+    item.reconciles.onRead = (_read, waitTimeoutMs) => {
+      if (waitTimeoutMs !== 0) void release()
+    }
+
+    // when
+    try {
+      await settleTurn(item)
+    } finally {
+      await release()
+    }
+
+    // then
+    expect(item.reconciles.contention).toEqual([])
+    expect(await activeRunId(item)).not.toBe(runId)
+    expect(
+      JSON.parse(await readFile(join(item.paths.reflection, "runs", runId, "abandoned.json"), "utf8")),
+    ).toMatchObject({ reason: "launch_interrupted" })
+  })
+
   test("#given case A after the session already reconciled #when the next turn settles #then it is reaped once, without a stale-lock notice", async () => {
     // given
     const item = await staleLockFixture()
     await settleTurn(item)
+    await recoveryFinished(item)
     const runId = await launchInterrupted(item)
     const before = item.reconciles.count
 
     // when
     await settleTurn(item)
+    await recoveryFinished(item)
     await settleTurn(item)
+    await recoveryFinished(item)
 
     // then
     expect(item.reconciles.count).toBe(before + 1)
@@ -176,10 +217,12 @@ describe("the stale reflection-lock reaper in a session (#11976)", () => {
     // given
     const item = await staleLockFixture()
     await settleTurn(item)
+    await recoveryFinished(item)
     const runId = await processesDied(item)
 
     // when
     await settleTurn(item)
+    await recoveryFinished(item)
 
     // then
     expect(await activeRunId(item)).not.toBe(runId)
@@ -193,6 +236,7 @@ describe("the stale reflection-lock reaper in a session (#11976)", () => {
     // given
     const item = await staleLockFixture()
     await settleTurn(item)
+    await recoveryFinished(item)
     await mkdir(item.paths.reflection, { recursive: true })
     await writeFile(join(item.paths.reflection, "active.lock"), '{"runId":"reflection-run-64","req', { mode: 0o600 })
     const old = new Date(Date.now() - 2 * 60 * 60_000)
@@ -200,6 +244,7 @@ describe("the stale reflection-lock reaper in a session (#11976)", () => {
 
     // when
     await settleTurn(item)
+    await recoveryFinished(item)
 
     // then
     expect(existsSync(join(item.paths.reflection, "active.lock"))).toBe(false)
@@ -238,6 +283,7 @@ describe("the stale reflection-lock reaper in a session (#11976)", () => {
     // given
     const item = await staleLockFixture()
     await settleTurn(item)
+    await recoveryFinished(item)
     const runId = await processesDied(item)
     const before = item.reconciles.count
     item.reconciles.onStart = (pass) => {
@@ -246,8 +292,10 @@ describe("the stale reflection-lock reaper in a session (#11976)", () => {
 
     // when
     await settleTurn(item)
+    await recoveryFinished(item)
     const afterThrow = await activeRunId(item)
     await settleTurn(item)
+    await recoveryFinished(item)
 
     // then
     expect(afterThrow).toBe(runId)

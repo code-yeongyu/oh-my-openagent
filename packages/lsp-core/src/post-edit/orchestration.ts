@@ -6,8 +6,28 @@ import { notInstalledGuidance, type PostEditNotInstalledOutcome } from "./not-in
 const DEFAULT_MAX_CONCURRENCY = 4
 const CLEAN_DIAGNOSTICS_TEXT = "No diagnostics found"
 
+type FreshnessOutcome =
+  | { readonly kind: "freshness_timeout"; readonly text: string }
+  | { readonly kind: "unconfirmed"; readonly text: string; readonly totalDiagnostics: number }
+
+/** The daemon counts diagnostics after severity filtering. The freshness warning itself is never a diagnostic. */
+export function postEditFreshnessOutcome(details: unknown, text: string): FreshnessOutcome | undefined {
+  if (typeof details !== "object" || details === null) return undefined
+  if ("errorKind" in details && details.errorKind === "freshness_timeout") return { kind: "freshness_timeout", text }
+  if (
+    "unconfirmed" in details &&
+    typeof details.unconfirmed === "string" &&
+    "totalDiagnostics" in details &&
+    typeof details.totalDiagnostics === "number"
+  ) {
+    return { kind: "unconfirmed", text, totalDiagnostics: details.totalDiagnostics }
+  }
+  return undefined
+}
+
 export type PostEditDiagnosticsOutcome =
   | string
+  | FreshnessOutcome
   | {
       readonly kind: "not_configured"
       readonly extension: string
@@ -19,7 +39,7 @@ export type DiagnosticsRunner = (filePath: string) => Promise<PostEditDiagnostic
 export interface PostEditDiagnosticsBlock {
   readonly filePath: string
   readonly diagnostics: string
-  /** False for missing-server guidance: it is feedback for the model, not a defect in the edit. */
+  /** False for notes about diagnostics availability rather than defects in the edit. */
   readonly blocking: boolean
 }
 
@@ -189,9 +209,16 @@ function classifyDiagnostics(
   outcome: Exclude<PostEditDiagnosticsOutcome, PostEditNotInstalledOutcome>,
 ):
   | { readonly kind: "clean" }
+  | { readonly kind: "guidance"; readonly text: string }
   | { readonly kind: "not_configured"; readonly extension: string }
   | { readonly kind: "block"; readonly diagnostics: string } {
   if (typeof outcome !== "string") {
+    if (outcome.kind === "freshness_timeout") return { kind: "guidance", text: outcome.text }
+    if (outcome.kind === "unconfirmed") {
+      return outcome.totalDiagnostics === 0
+        ? { kind: "guidance", text: outcome.text }
+        : { kind: "block", diagnostics: outcome.text }
+    }
     return { kind: "not_configured", extension: outcome.extension }
   }
   const diagnostics = outcome

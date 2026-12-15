@@ -2,7 +2,7 @@ import { isQaInstall, recordDownload, requestCountry } from "./datapoint"
 import type { RequestContext } from "./env"
 import { assetKind, completionMarkerKey, githubAssetUrl, isReleaseVersion, releaseObjectKey } from "./release-names"
 
-export const IMMUTABLE = "public, max-age=31536000, immutable"
+const IMMUTABLE = "public, max-age=31536000, immutable"
 
 function notFound(message: string): Response {
   return new Response(`${message}\n`, { status: 404, headers: { "Content-Type": "text/plain; charset=utf-8" } })
