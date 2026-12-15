@@ -5,6 +5,7 @@
 use omo_computer_core::backend::{AxEvent, SettleSource};
 
 use super::kit::FakeUia;
+use super::wait_for;
 use crate::uia::handlers::{
     automation_kind, property_kind, structure_kind, Handler, HandlerSet, FOCUS_KIND,
 };
@@ -26,6 +27,19 @@ fn event(kind: &str, window: &str) -> AxEvent {
         kind: kind.to_owned(),
         window: window.to_owned(),
     }
+}
+
+#[test]
+fn unrelated_callbacks_neither_match_nor_extend_the_fixture_deadline() {
+    let mut fake = one_window();
+    fake.script(5, Handler::Focus, FOCUS_KIND.to_owned(), Some(8));
+    fake.script(9, Handler::Property, property_kind(NAME), Some(7));
+    fake.script(11, Handler::Focus, FOCUS_KIND.to_owned(), Some(7));
+    let mut uia = WinUia::new(fake);
+    uia.busy("7").expect("arms the watch");
+    assert_eq!(wait_for(&mut uia, ("7", "FocusChanged"), 10), None);
+    assert_eq!(uia.server().now, 10);
+    assert_eq!(wait_for(&mut uia, ("7", "FocusChanged"), 10), Some(1));
 }
 
 #[test]

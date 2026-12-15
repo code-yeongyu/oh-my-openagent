@@ -1,19 +1,21 @@
 //! The hosted live leg: a WPF fixture raises each of the four change kinds in turn and the
 //! watcher must wake on each; with one handler left off, that handler's kind must time out
-//! while another kind still wakes. Run with `--ignored` on an interactive Windows desktop.
+//! while another kind still wakes. Only the disposable hosted Windows job opts in.
 
 use std::io::{BufRead, BufReader};
 use std::path::PathBuf;
 use std::process::{Child, Command, Stdio};
 use std::sync::atomic::{AtomicU32, Ordering};
 use std::sync::mpsc::{channel, Receiver};
-use std::time::{Duration, Instant};
+use std::time::Duration;
 
+use omo_computer_core::ax::AxReader;
 use omo_computer_core::backend::SettleSource;
 
 use super::Server;
 use crate::uia::handlers::{Handler, HandlerSet};
 use crate::uia::seam::UiaServer;
+use crate::uia::tests::wait_for;
 use crate::uia::WinUia;
 
 static FIXTURES: AtomicU32 = AtomicU32::new(0);
@@ -21,40 +23,67 @@ const FIXTURE: &str = include_str!("uia-settle-fixture.ps1");
 const WAKE_MS: u64 = 5_000;
 const SILENT_MS: u64 = 2_000;
 
-struct Fixture {
-    child: Child,
-    lines: Receiver<String>,
+// Acquire the directory before writing the script, and the child before parsing its greeting.
+struct Resources {
     dir: PathBuf,
+    child: Option<Child>,
+}
+
+impl Drop for Resources {
+    fn drop(&mut self) {
+        let stopped = self.child.as_mut().map(|child| {
+            child.kill()?;
+            child.wait()
+        });
+        let removed = std::fs::remove_dir_all(&self.dir);
+        if matches!(stopped, Some(Err(_))) || removed.is_err() {
+            eprintln!("fixture cleanup: child={stopped:?} directory={removed:?}");
+            assert!(std::thread::panicking(), "fixture cleanup failed");
+        }
+    }
+}
+
+struct Fixture {
+    resources: Resources,
+    lines: Receiver<String>,
     next: u32,
     hwnd: u32,
 }
 
 impl Fixture {
     fn start() -> Self {
-        let dir = std::env::temp_dir().join(format!(
+        for (key, value) in [
+            ("GITHUB_ACTIONS", "true"),
+            ("RUNNER_ENVIRONMENT", "github-hosted"),
+            ("RUNNER_OS", "Windows"),
+            ("OMO_UIA_FIXTURE", "1"),
+        ] {
+            assert_eq!(
+                std::env::var(key).as_deref(),
+                Ok(value),
+                "UNMEASURED: {key}"
+            );
+        }
+        let temp = PathBuf::from(std::env::var_os("RUNNER_TEMP").expect("runner temp"));
+        let dir = temp.join(format!(
             "omo-uia-fixture-{}-{}",
             std::process::id(),
             FIXTURES.fetch_add(1, Ordering::Relaxed)
         ));
-        std::fs::create_dir_all(&dir).expect("fixture dir");
-        let script = dir.join("fixture.ps1");
+        std::fs::create_dir(&dir).expect("fresh fixture dir");
+        let mut resources = Resources { dir, child: None };
+        let script = resources.dir.join("fixture.ps1");
         std::fs::write(&script, FIXTURE).expect("fixture script");
-        let mut child = Command::new("powershell.exe")
-            .args(["-NoProfile", "-ExecutionPolicy", "Bypass", "-STA", "-File"])
+        let child = Command::new("powershell.exe")
+            .args(["-NoProfile", "-NonInteractive", "-STA", "-File"])
             .arg(&script)
-            .arg(&dir)
+            .arg(&resources.dir)
             .stdin(Stdio::null())
             .stdout(Stdio::piped())
-            .stderr(Stdio::piped())
             .spawn()
             .expect("fixture starts");
+        let child = resources.child.insert(child);
         let stdout = child.stdout.take().expect("stdout");
-        let stderr = child.stderr.take().expect("stderr");
-        std::thread::spawn(move || {
-            for line in BufReader::new(stderr).lines().map_while(Result::ok) {
-                eprintln!("[fixture] {line}");
-            }
-        });
         let (send, lines) = channel();
         std::thread::spawn(move || {
             for line in BufReader::new(stdout).lines().map_while(Result::ok) {
@@ -63,65 +92,37 @@ impl Fixture {
                 }
             }
         });
-        let shown = match lines.recv_timeout(Duration::from_secs(60)) {
-            Ok(line) => line,
-            Err(timeout) => {
-                let status = child.try_wait();
-                let _ = child.kill();
-                panic!("fixture window not shown ({timeout}); fixture exit: {status:?}");
-            }
-        };
+        let shown = lines
+            .recv_timeout(Duration::from_secs(60))
+            .expect("UNMEASURED: fixture window not shown");
         let hwnd = shown
             .strip_prefix("HWND ")
             .and_then(|n| n.trim().parse().ok())
             .expect("HWND line");
+        let owner = super::owner::of(hwnd).expect("fixture window owner");
+        assert_eq!(owner.pid, child.id(), "reject a foreign window");
+        assert!(child.try_wait().expect("fixture status").is_none());
         Self {
-            child,
+            resources,
             lines,
-            dir,
             next: 1,
             hwnd,
         }
     }
 
     /// Writes the next numbered command file; the fixture picks it up on its timer.
-    fn post(&mut self, command: &str) {
-        let staged = self.dir.join(format!("{}.tmp", self.next));
-        std::fs::write(&staged, command).expect("command staged");
-        std::fs::rename(&staged, self.dir.join(format!("{}.cmd", self.next)))
-            .expect("command posted");
-        self.next += 1;
-    }
-
     fn send(&mut self, command: &str) {
-        self.post(command);
+        let dir = &self.resources.dir;
+        let staged = dir.join(format!("{}.tmp", self.next));
+        std::fs::write(&staged, command).expect("command staged");
+        std::fs::rename(&staged, dir.join(format!("{}.cmd", self.next))).expect("command posted");
+        self.next += 1;
         let done = self
             .lines
             .recv_timeout(Duration::from_secs(10))
             .expect("fixture answered");
         assert_eq!(done, format!("DONE {command}"));
     }
-}
-
-impl Drop for Fixture {
-    fn drop(&mut self) {
-        self.post("quit");
-        let _ = self.child.kill();
-        let _ = self.child.wait();
-        let _ = std::fs::remove_dir_all(&self.dir);
-    }
-}
-
-/// Waits for an event of `window` whose kind starts with `prefix`; the elapsed ms, or `None`.
-fn woke(uia: &mut WinUia<Server>, window: &str, prefix: &str, within_ms: u64) -> Option<u64> {
-    let start = Instant::now();
-    let until = uia.server().now_ms() + within_ms;
-    while let Ok(Some(event)) = uia.wait_event(until) {
-        if event.window == window && event.kind.starts_with(prefix) {
-            return u64::try_from(start.elapsed().as_millis()).ok();
-        }
-    }
-    None
 }
 
 const LEGS: [(&str, &str); 4] = [
@@ -132,17 +133,19 @@ const LEGS: [(&str, &str); 4] = [
 ];
 
 #[test]
-#[ignore = "live: needs an interactive Windows desktop; the hosted leg runs it with --ignored"]
+#[ignore = "requires the disposable hosted Windows UIA job"]
 fn uia_live_each_handler_wakes_the_watch() {
     let mut fixture = Fixture::start();
     let window = fixture.hwnd.to_string();
     let mut uia = WinUia::new(Server::start().expect("UIA thread"));
     uia.busy(&window).expect("arms the watch");
     assert!(uia.watch.armed(fixture.hwnd), "all four handlers took");
+    let root = uia.root(&window).expect("read the fixture via UIA");
+    assert_eq!(root.node.title.as_deref(), Some("omo-uia-settle-fixture"));
     let mut missed = Vec::new();
     for (command, prefix) in LEGS {
         fixture.send(command);
-        let waited = woke(&mut uia, &window, prefix, WAKE_MS);
+        let waited = wait_for(&mut uia, (&window, prefix), WAKE_MS);
         println!(
             "LEG uia-settle {command} kind={prefix} woke={} ms={}",
             waited.is_some(),
@@ -156,7 +159,7 @@ fn uia_live_each_handler_wakes_the_watch() {
 }
 
 #[test]
-#[ignore = "live: needs an interactive Windows desktop; the hosted leg runs it with --ignored"]
+#[ignore = "requires the disposable hosted Windows UIA job"]
 fn uia_live_a_missing_handler_leaves_its_kind_silent() {
     let mut fixture = Fixture::start();
     let window = fixture.hwnd.to_string();
@@ -165,9 +168,9 @@ fn uia_live_a_missing_handler_leaves_its_kind_silent() {
     let took = uia.server_mut().watch(fixture.hwnd, without);
     assert_eq!(took, without);
     fixture.send("structure");
-    let silent = woke(&mut uia, &window, "StructureChanged", SILENT_MS);
+    let silent = wait_for(&mut uia, (&window, "StructureChanged"), SILENT_MS);
     fixture.send("property");
-    let control = woke(&mut uia, &window, "PropertyChanged:Name", WAKE_MS);
+    let control = wait_for(&mut uia, (&window, "PropertyChanged:Name"), WAKE_MS);
     println!(
         "LEG uia-settle-control structure_without_handler={} property_control={}",
         silent.is_none(),

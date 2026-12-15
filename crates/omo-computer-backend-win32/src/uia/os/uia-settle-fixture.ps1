@@ -1,9 +1,12 @@
 # The settle watcher's live fixture: a WPF window whose provider raises one UIA change per
 # command (automation, property, structure, focus). Commands arrive as numbered files
 # <dir>\<n>.cmd (dir = first argument). Prints "HWND <n>" once shown and "DONE <command>"
-# after each change; exits on "quit".
+# after each change. The parent owns the fixture process.
 param([Parameter(Mandatory = $true)][string]$CommandDir)
 $ErrorActionPreference = 'Stop'
+if ($env:RUNNER_ENVIRONMENT -ne 'github-hosted' -or $env:OMO_UIA_FIXTURE -ne '1') {
+    throw 'UNMEASURED: requires the hosted UIA fixture job'
+}
 [Console]::Error.WriteLine('fixture: loading assemblies')
 Add-Type -AssemblyName PresentationFramework, PresentationCore, WindowsBase, UIAutomationTypes, UIAutomationProvider
 
@@ -12,7 +15,8 @@ $window = New-Object System.Windows.Window
 $window.Title = 'omo-uia-settle-fixture'
 $window.Width = 420
 $window.Height = 320
-$window.Topmost = $true
+$window.ShowActivated = $false
+$window.ShowInTaskbar = $false
 $panel = New-Object System.Windows.Controls.StackPanel
 $button = New-Object System.Windows.Controls.Button
 $button.Content = 'Press'
@@ -26,7 +30,7 @@ $events = [System.Windows.Automation.Peers.AutomationEvents]
 $script:added = 0
 $script:next = 1
 
-function Invoke-Command([string]$command) {
+function Publish-FixtureChange([string]$command) {
     switch ($command) {
         'automation' {
             $peers::CreatePeerForElement($button).RaiseAutomationEvent($events::InvokePatternOnInvoked)
@@ -45,10 +49,10 @@ function Invoke-Command([string]$command) {
             $peers::CreatePeerForElement($window).ResetChildrenCache()
         }
         'focus' {
-            [void]$window.Activate()
-            [void]$field.Focus()
+            # Exercise the notification, not an actual keyboard focus transfer.
             $peers::CreatePeerForElement($field).RaiseAutomationEvent($events::AutomationFocusChanged)
         }
+        default { throw 'Unexpected fixture command' }
     }
 }
 
@@ -60,8 +64,8 @@ $timer.Add_Tick({
     $command = (Get-Content -Raw $file).Trim()
     Remove-Item $file
     $script:next += 1
-    if ($command -eq 'quit') { $window.Close(); return }
-    Invoke-Command $command
+    Publish-FixtureChange $command
+    if ($window.IsActive -or $window.IsKeyboardFocusWithin) { throw 'Fixture took focus' }
     [Console]::Out.WriteLine("DONE $command")
     [Console]::Out.Flush()
 })
@@ -73,4 +77,5 @@ $window.Add_Loaded({
     $timer.Start()
 })
 [Console]::Error.WriteLine('fixture: showing')
-try { [void]$window.ShowDialog() } catch { [Console]::Error.WriteLine("fixture: show failed: $_"); exit 2 }
+$window.Show()
+[System.Windows.Threading.Dispatcher]::Run()
