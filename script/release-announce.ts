@@ -1,15 +1,32 @@
 #!/usr/bin/env bun
-import { z } from "zod"
+// This script runs in the job that holds the Discord webhook, which installs no dependencies (#16569): it imports
+// nothing outside the runtime, so no third-party code shares a process with the key.
 
 const repository = "code-yeongyu/oh-my-openagent"
 const stableTag = /^v(0|[1-9]\d*)\.(0|[1-9]\d*)\.(0|[1-9]\d*)$/
-const releaseSchema = z.object({
-  tag_name: z.string(),
-  body: z.string().nullable(),
-  draft: z.boolean(),
-  prerelease: z.boolean(),
-})
-const messageSchema = z.object({ id: z.string().regex(/^\d+$/) })
+type Release = { tag_name: string; body: string | null; draft: boolean; prerelease: boolean }
+
+function isRecord(value: unknown): value is Record<string, unknown> {
+  return typeof value === "object" && value !== null && !Array.isArray(value)
+}
+
+function parseRelease(value: unknown): Release {
+  if (
+    !isRecord(value) ||
+    typeof value.tag_name !== "string" ||
+    (value.body !== null && typeof value.body !== "string") ||
+    typeof value.draft !== "boolean" ||
+    typeof value.prerelease !== "boolean"
+  )
+    throw new AnnouncementError("GitHub returned invalid release metadata")
+  return { tag_name: value.tag_name, body: value.body, draft: value.draft, prerelease: value.prerelease }
+}
+
+function parseMessageId(value: unknown): string {
+  if (!isRecord(value) || typeof value.id !== "string" || !/^\d+$/.test(value.id))
+    throw new AnnouncementError("Discord POST did not return a created message")
+  return value.id
+}
 type Fetch = (url: string, init?: RequestInit) => Promise<Response>
 type Options = {
   readonly tag: string
@@ -107,12 +124,13 @@ export async function announce(options: Options, fetcher: Fetch = fetch, log: (l
     options.token,
   )
   if (!response.ok) throw new AnnouncementError(`GitHub release lookup returned HTTP ${response.status}`)
-  let release: z.infer<typeof releaseSchema>
+  let metadata: unknown
   try {
-    release = releaseSchema.parse(await response.json())
+    metadata = await response.json()
   } catch {
     throw new AnnouncementError("GitHub returned invalid release metadata")
   }
+  const release = parseRelease(metadata)
   if (release.tag_name !== options.tag) throw new AnnouncementError("GitHub returned a different release tag")
   if (release.draft || release.prerelease) return "skipped"
   const content = composeMessage(options.tag, release.body)
@@ -138,15 +156,16 @@ export async function announce(options: Options, fetcher: Fetch = fetch, log: (l
     }),
   )
   if (!posted.ok) throw new AnnouncementError(`Discord POST returned HTTP ${posted.status}`)
-  let message: z.infer<typeof messageSchema>
+  let created: unknown
   try {
-    message = messageSchema.parse(await posted.json())
+    created = await posted.json()
   } catch {
     throw new AnnouncementError("Discord POST did not return a created message")
   }
+  const messageId = parseMessageId(created)
   if (!options.probe) return "posted"
   const messageUrl = new URL(webhook)
-  messageUrl.pathname = `${webhook.pathname.replace(/\/$/, "")}/messages/${message.id}`
+  messageUrl.pathname = `${webhook.pathname.replace(/\/$/, "")}/messages/${messageId}`
   messageUrl.searchParams.delete("wait")
   const deleted = await request(fetcher, messageUrl, "DELETE")
   if (!deleted.ok) throw new AnnouncementError(`Discord DELETE returned HTTP ${deleted.status}`)

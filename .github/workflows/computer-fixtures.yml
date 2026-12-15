@@ -26,6 +26,15 @@ concurrency:
   group: ${{ github.workflow }}-${{ github.event.pull_request.number || github.ref }}
   cancel-in-progress: ${{ github.event_name == 'pull_request' }}
 
+env:
+  # A stalled download fails within a minute and the caller's retry runs, instead of holding the job until its
+  # timeout: git (actions/checkout, the shared-skill submodules) and npm otherwise wait on a dead connection for
+  # 10 minutes or more (dev push run 49275308210, #16412). script/ci-job-timeouts.test.ts requires these keys.
+  GIT_HTTP_LOW_SPEED_LIMIT: "1000"
+  GIT_HTTP_LOW_SPEED_TIME: "60"
+  npm_config_fetch_timeout: "60000"
+  npm_config_fetch_retries: "3"
+
 jobs:
   native-linux:
     name: fixture native-linux (ubuntu-26.04)
@@ -565,6 +574,16 @@ jobs:
         id: build
         run: echo "binary=$(bash script/qa/computer/conformance/fixtures/webview-macos/build.sh "$RUNNER_TEMP" | tail -n 1)" >> "$GITHUB_OUTPUT"
 
+      # The temp-folder cleanup must fail closed (delete nothing) when it cannot tell its own WebKit helpers apart;
+      # checked against a scratch TMPDIR only.
+      - name: Temp cleanup fails closed without the fixture's start time
+        shell: bash
+        run: |
+          here=script/qa/computer/conformance/fixtures/webview-macos
+          swiftc -swift-version 5 -O -warnings-as-errors -o "$RUNNER_TEMP/cleanup-check" "$here/cleanup-check/main.swift" "$here/webkit-temp-cleanup.swift"
+          scratch=$(mktemp -d "$RUNNER_TEMP/cleanup-check.XXXXXX")
+          "$RUNNER_TEMP/cleanup-check" "$scratch"
+
       # The a11y leg reads the AX tree of another process, which needs accessibility trust: build the
       # probe, ad-hoc sign it and grant it in TCC. A runner that refuses the grant makes the probe exit 3
       # (ENVIRONMENT), never a fixture failure.
@@ -642,7 +661,8 @@ jobs:
           for attempt in 1 2 3; do
             if curl -fsSL -o "$RUNNER_TEMP/webview2.zip" "$url" \
               && echo "90778deb1b77e36292828b4b5833c9255c27533f40e0ddd55891ae718944edc4  $RUNNER_TEMP/webview2.zip" | sha256sum -c -; then
-              unzip -q -o "$RUNNER_TEMP/webview2.zip" -d "$RUNNER_TEMP/webview2"
+              pwsh -NoProfile -NonInteractive -Command \
+                'Expand-Archive -LiteralPath "$env:RUNNER_TEMP/webview2.zip" -DestinationPath "$env:RUNNER_TEMP/webview2" -Force -ErrorAction Stop'
               echo "result=WebView2 SDK 1.0.4314.35 fetched and verified on attempt $attempt" >> "$GITHUB_OUTPUT"
               exit 0
             fi
