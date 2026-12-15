@@ -56,6 +56,7 @@ test(
             transcript: "",
             persona: "",
             prompt: "",
+            commitMessage: "",
           },
         },
         {

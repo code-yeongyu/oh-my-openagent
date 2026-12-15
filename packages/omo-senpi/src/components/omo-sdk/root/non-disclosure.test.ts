@@ -25,7 +25,7 @@ import {
 import { scanPorts } from "./non-disclosure-ports"
 import { rosterService } from "./non-disclosure-thread-ports"
 import { PRINCIPALS, HEALTHY, PURE_CALLS, ANSWERED_WITHOUT_A_PORT } from "./non-disclosure-expectations"
-import { EXPECTED_B8_ECHO, EXPECTED_INPUT_ECHO, isB8Echo } from "./non-disclosure-echoes"
+import { EXPECTED_INPUT_ECHO } from "./non-disclosure-echoes"
 import { drive, recorded, touches, refusedCellsPastTheirRecorder, type Captured } from "./non-disclosure-recording"
 
 const directories: string[] = []
@@ -133,11 +133,10 @@ describe("the non-disclosure scan over the whole root", () => {
             else expect(paths.filter((p) => p !== "$.error.message")).toEqual([])
           }
         }
-        const echoed = captured.filter((entry) => isB8Echo(entry) && canariesIn(entry.answer).length > 0)
-        const strict = captured.filter((entry) => !echoed.includes(entry))
+        // B8 (#14951): no answer echoes an exception, for any principal, faulting or not.
         const everyCanary = [...CANARY_VALUES, INPUT_CANARY]
         expect({
-          answers: canariesIn(strict),
+          answers: canariesIn(captured),
           console: canariesIn(logged, "$", new Set(), everyCanary),
           files: canariesIn(written, "$", new Set(), everyCanary),
         }).toEqual({
@@ -225,8 +224,5 @@ describe("the non-disclosure scan over the whole root", () => {
           )
           expect(silent).toEqual([...(ANSWERED_WITHOUT_A_PORT[principal?.kind ?? "script"] ?? [])])
         }
-        expect([...new Set(echoed.map((entry): string => entry.key))]).toEqual([
-          ...(EXPECTED_B8_ECHO[fault ? "fault" : "ok"][principal?.kind ?? "script"] ?? []),
-        ])
       })
 })

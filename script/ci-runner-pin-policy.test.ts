@@ -10,8 +10,6 @@ import { trustedRunner } from "./ci-trusted-runner"
 const REVIEWED_UBUNTU_LATEST_JOBS: readonly string[] = [
   "bot-merge.yml/merge",
   "cla.yml/cla",
-  "package-labels.yml/ensure-labels",
-  "package-labels.yml/label-issue",
   "pr-automation-signal.yml/signal",
 ]
 
@@ -127,14 +125,13 @@ describe("Ubuntu runner pin policy (#9928)", () => {
 
   test("#given a format() matrix include #when its runners are read #then every object-list argument is a leg and the template is not", () => {
     const runner = (include: string): Job => ({ "runs-on": "${{ matrix.runner }}", strategy: { matrix: { include } } })
-    // publish-platform.yml desktop-engine include (#13928), read from the workflow: the darwin legs must resolve to their pinned image.
+    // publish-platform.yml desktop-engine include (#13928), read from the workflow: every leg resolves to a pinned image
+    // (a static list since the darwin engines moved to the darwin chain, #16569).
     const publishPlatform = (
       Bun.YAML.parse(readFileSync(join(WORKFLOWS_DIR, "publish-platform.yml"), "utf8")) as { jobs: Record<string, Job> }
     ).jobs["desktop-engine"]
     if (publishPlatform === undefined) throw new Error("publish-platform.yml has no desktop-engine job")
     expect(matrixValues(publishPlatform, "runner")).toEqual([
-      "macos-15",
-      "macos-15",
       "ubuntu-22.04",
       "ubuntu-22.04-arm",
       "windows-latest",
