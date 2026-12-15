@@ -363,8 +363,6 @@ const HOSTED_ALLOWED: Readonly<Record<string, string>> = {
   "get-worker-ci.yml/install-windows windows-latest": WINDOWS,
   "git-job-helper.yml/windows-helper windows-11-arm": WINDOWS,
   "git-job-helper.yml/windows-helper windows-latest": WINDOWS,
-  "memory-takeover-trace.yml/trace macos-latest": MACOS,
-  "memory-takeover-trace.yml/trace windows-latest": WINDOWS,
   "pr-automation-signal.yml/signal ubuntu-latest": PR_EVENT_SIGNAL,
   "pr-automation.yml/automation ubuntu-26.04": FORK_DATA_BOOKKEEPING,
   "publish-platform.yml/build windows-latest": WINDOWS,
