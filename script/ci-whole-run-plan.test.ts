@@ -16,6 +16,7 @@ const ciYml = readFileSync(join(repoRoot, ".github", "workflows", "ci.yml"), "ut
 const linuxOnly: CiMode = {
   generatedReleasePush: false,
   webOnly: false,
+  webDocTests: false,
   runHeavy: true,
   fullMatrix: false,
   macosMatrix: false,
