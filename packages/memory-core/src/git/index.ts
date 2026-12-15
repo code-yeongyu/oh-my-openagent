@@ -1,6 +1,7 @@
 export * from "./config-lock"
 export * from "./errors"
 export * from "./exec"
+export * from "./hook-migration"
 export * from "./path-state"
 export * from "./porcelain"
 export * from "./repo"

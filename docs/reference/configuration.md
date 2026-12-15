@@ -23,7 +23,7 @@ Complete reference for Oh My OpenCode plugin configuration. Every omo harness re
   - [Commands](#commands)
   - [Browser Automation](#browser-automation)
   - [Tmux Integration](#tmux-integration)
-  - [Git Master](#git-master)
+  - [Git](#git)
   - [Comment Checker](#comment-checker)
   - [Notification](#notification)
   - [MCPs](#mcps)
@@ -92,7 +92,7 @@ Don't confuse these with `profiles.<name>` above: that key swaps configuration l
 
 JSONC supports `// line comments`, `/* block comments */`, and trailing commas.
 
-Enable schema autocomplete:
+Enable schema autocomplete. The file at this URL describes the last release, not the tip of `dev`:
 
 ```json
 {
@@ -118,7 +118,7 @@ The first time a current harness starts (and again on install or via the CLI), a
 
 ### Quick Start Example
 
-Here's a practical starting `~/.omo/omo.jsonc`. OpenCode plugin settings live inside the `[opencode]` block:
+Here's a practical starting `~/.omo/omo.jsonc`. OpenCode plugin settings live inside the `[opencode]` block, and the `$schema` URL describes the last release, not the tip of `dev`:
 
 ```jsonc
 {
@@ -156,7 +156,7 @@ Here's a practical starting `~/.omo/omo.jsonc`. OpenCode plugin settings live in
 
       // Custom category for git operations
       "git": {
-        "model": "opencode/gpt-5-nano",
+        "model": "opencode/gpt-6-luna",
         "description": "All git operations",
         "prompt_append": "Focus on atomic commits, clear messages, and safe operations.",
       },
@@ -172,7 +172,7 @@ Here's a practical starting `~/.omo/omo.jsonc`. OpenCode plugin settings live in
       },
       "modelConcurrency": {
         "anthropic/claude-opus-5-5": 2,
-        "opencode/gpt-5-nano": 20,
+        "opencode/gpt-6-luna": 20,
       },
     },
 
@@ -347,9 +347,8 @@ The OpenCode edition and Senpi (OmO Native) ship the same categories, and Senpi 
 | --- | --- | --- | --- |
 | `visual-engineering` | `google/gemini-4-argon` (low) | `google/gemini-4-argon` (low) | Visual design, UI/UX, frontend, styling, animation, design systems. Falls back to `claude-fable-5-2` (max) first when Argon is not connected. |
 | `architect` | - | `anthropic/claude-fable-5-2` (xhigh) | Senpi only. Big-picture system design and broad debugging across many sources. Falls back only to `claude-fable-5-1` (xhigh); unavailable without one of the two. |
-| `ultrabrain` | `openai/gpt-6.2-astra` (max) | `chatgpt-subscription/gpt-6.2-astra` (max) | Deep logical reasoning, complex architecture. No fallback model: unavailable without `gpt-6.2-astra`. |
-| `deep-low` | `openai/gpt-6.2-sol` (medium) | `chatgpt-subscription/gpt-6.2-sol` (medium) | Default deep lane: 3D graphics, computer use, browser use, backend, logic, algorithms, CAPTCHA solving, multimodal, and complex research whose decisions the child can settle from evidence. No fallback model, Fast tier included: unavailable without `gpt-6.2-sol`. |
-| `deep-high` | `openai/gpt-6.2-astra` (high) | `chatgpt-subscription/gpt-6.2-astra` (high) | Escalation deep lane for a goal whose central decision cannot be settled from evidence. No fallback model: unavailable without `gpt-6.2-astra`. |
+| `ultrabrain` | `openai/gpt-6.3-astra` (max) | `chatgpt-subscription/gpt-6.3-astra` (max) | Deep logical reasoning, complex architecture. Native also accepts `gpt-6.2-astra` at the same effort. OpenCode requires `gpt-6.3-astra`. |
+| `deep` | `openai/gpt-6.3-astra` (medium) | `chatgpt-subscription/gpt-6.3-astra` (medium) | One goal and one deliverable whose mechanism must be traced before it changes. Native also accepts `gpt-6.2-astra` at the same effort. OpenCode requires `gpt-6.3-astra`. `deep-low` and `deep-high` are legacy names that load as `deep`. |
 | `artistry` | `anthropic/claude-fable-5-2` (max) | `anthropic/claude-fable-5-2` (max) | Creative/unconventional approaches |
 | `quick` | `openai/gpt-6-luna-fast` (low) | `chatgpt-subscription/gpt-6-luna-fast` (low) | Trivial tasks, typo fixes, single-file changes |
 | `unspecified-low` | `anthropic/claude-sonnet-5-5` (medium) | `anthropic/claude-sonnet-5-5` (medium) | General tasks, low effort |
@@ -445,9 +444,8 @@ Each harness ships its own hardcoded chain per category. A rung reads `providers
 | Category | Provider Priority |
 | --- | --- |
 | `visual-engineering` | `google\|google-vertex\|opencode/gemini-4-argon (low)` → `anthropic\|anthropic-api\|github-copilot\|opencode/claude-fable-5-2 (max)` → `anthropic\|anthropic-api\|github-copilot\|opencode/claude-fable-5-1 (max)` → `anthropic\|anthropic-api\|github-copilot\|opencode/claude-opus-5-5 (max)` → `kimi-for-coding\|moonshotai\|opencode-go/kimi-k3.1-pro (max)` → `opencode/kimi-k3 (max)` |
-| `ultrabrain` | `openai\|chatgpt-subscription\|opencode/gpt-6.2-astra (max)` |
-| `deep-low` | `openai\|chatgpt-subscription/gpt-6.2-sol (medium)` |
-| `deep-high` | `openai\|chatgpt-subscription\|opencode/gpt-6.2-astra (high)` |
+| `ultrabrain` | `openai\|chatgpt-subscription\|opencode/gpt-6.3-astra (max)` |
+| `deep` | `openai\|chatgpt-subscription\|opencode/gpt-6.3-astra (medium)` |
 | `artistry` | `anthropic\|anthropic-api\|github-copilot\|opencode/claude-fable-5-2 (max)` → `anthropic\|anthropic-api\|github-copilot\|opencode/claude-fable-5-1 (max)` → `anthropic\|anthropic-api\|github-copilot\|opencode/claude-opus-5-5 (max)` → `kimi-for-coding\|moonshotai\|opencode-go/kimi-k3.1-pro (max)` → `opencode/kimi-k3 (max)` |
 | `quick` | `openai\|chatgpt-subscription/gpt-6-luna-fast (low)` → `anthropic\|anthropic-api\|github-copilot/claude-haiku-5-5 (medium)` → `deepseek/deepseek-flash (off)` → `qwen-token-plan\|alibaba-token-plan\|bailian-coding-plan/qwen3.6-flash (low)` → `opencode-go/minimax-m3 (max)` → `opencode-go/minimax-m2.7 (max)` → `xai/grok-4.20-0309-non-reasoning` → `zai-coding-plan/glm-5.3-flash (low)` → `xiaomi/mimo-v2.6-flash (low)` |
 | `unspecified-low` | `anthropic\|anthropic-api\|github-copilot\|opencode/claude-sonnet-5-5 (medium)` → `xiaomi\|opencode-go/mimo-v2.6-pro (max)` → `xai\|github-copilot\|opencode-go/grok-4.7 (xhigh)` → `zai-coding-plan\|opencode-go/glm-5.3 (high)` → `openai\|chatgpt-subscription/gpt-6.2-sol (medium)` → `openai\|chatgpt-subscription/gpt-6.1-sol (medium)` → `openai\|chatgpt-subscription\|github-copilot\|opencode/gpt-5.6-sol (medium)` → `anthropic\|anthropic-api\|github-copilot\|opencode/claude-sonnet-5 (low)` → `qwen-token-plan\|alibaba-token-plan\|qwen-token-plan-cn\|alibaba-token-plan-cn/qwen3.8-max-preview (max)` → `deepseek\|opencode-go/deepseek-v4-pro (max)` → `xiaomi\|opencode-go/mimo-v2.5-pro (max)` |
@@ -460,12 +458,11 @@ Each harness ships its own hardcoded chain per category. A rung reads `providers
 | --- | --- |
 | `visual-engineering` | `google\|google-vertex\|opencode/gemini-4-argon (low)` → `anthropic-subscription\|anthropic\|anthropic-api\|github-copilot\|opencode/claude-fable-5-2 (max)` → `anthropic-subscription\|anthropic\|anthropic-api\|github-copilot\|opencode/claude-fable-5-1 (max)` → `anthropic-subscription\|anthropic\|anthropic-api\|github-copilot\|opencode/claude-opus-5-5 (max)` → `kimi-coding\|kimi-for-coding\|moonshotai\|opencode-go/kimi-k3.1-pro (max)` |
 | `architect` | `anthropic-subscription\|anthropic\|anthropic-api\|github-copilot\|opencode/claude-fable-5-2 (xhigh)` → `anthropic-subscription\|anthropic\|anthropic-api\|github-copilot\|opencode/claude-fable-5-1 (xhigh)` |
-| `ultrabrain` | `chatgpt-subscription\|openai\|opencode/gpt-6.2-astra (max)` |
-| `deep-low` | `chatgpt-subscription\|openai/gpt-6.2-sol (medium)` |
-| `deep-high` | `chatgpt-subscription\|openai\|opencode/gpt-6.2-astra (high)` |
+| `ultrabrain` | `chatgpt-subscription\|openai\|opencode/gpt-6.3-astra (max)` → `chatgpt-subscription\|openai\|opencode/gpt-6.2-astra (max)` |
+| `deep` | `chatgpt-subscription\|openai\|opencode/gpt-6.3-astra (medium)` → `chatgpt-subscription\|openai\|opencode/gpt-6.2-astra (medium)` |
 | `artistry` | `anthropic-subscription\|anthropic\|anthropic-api\|github-copilot\|opencode/claude-fable-5-2 (max)` → `anthropic-subscription\|anthropic\|anthropic-api\|github-copilot\|opencode/claude-fable-5-1 (max)` → `anthropic-subscription\|anthropic\|anthropic-api\|github-copilot\|opencode/claude-opus-5-5 (max)` → `kimi-coding\|kimi-for-coding\|moonshotai\|opencode-go/kimi-k3.1-pro (max)` |
 | `quick` | `chatgpt-subscription\|openai/gpt-6-luna-fast (low)` → `anthropic-subscription\|anthropic\|anthropic-api\|github-copilot/claude-haiku-5-5 (medium)` → `deepseek/deepseek-flash (off)` → `qwen-token-plan\|alibaba-token-plan\|bailian-coding-plan/qwen3.6-flash (low)` → `opencode-go/minimax-m3` → `opencode-go/minimax-m2.7` → `xai/grok-4.20-0309-non-reasoning` → `zai\|zai-coding-cn/glm-5.3-flash (low)` → `xiaomi/mimo-v2.6-flash (low)` |
-| `unspecified-low` | `anthropic-subscription\|anthropic\|anthropic-api\|github-copilot\|opencode/claude-sonnet-5-5 (medium)` → `xiaomi\|opencode-go/mimo-v2.6-pro (high)` → `xai\|github-copilot\|opencode-go/grok-4.7 (xhigh)` → `zai\|zai-coding-cn\|opencode-go/glm-5.3 (high)` → `chatgpt-subscription\|openai/gpt-6.2-sol (medium)` → `chatgpt-subscription\|openai/gpt-6.1-sol (medium)` → `chatgpt-subscription\|openai\|github-copilot\|opencode/gpt-5.6-sol (medium)` → `anthropic-subscription\|anthropic\|anthropic-api\|github-copilot\|opencode/claude-sonnet-5 (low)` → `qwen-token-plan\|alibaba-token-plan\|qwen-token-plan-cn\|alibaba-token-plan-cn/qwen3.8-max-preview (high)` → `deepseek\|opencode-go/deepseek-v4-pro (max)` → `xiaomi\|opencode-go/mimo-v2.5-pro (high)` |
+| `unspecified-low` | `anthropic-subscription\|anthropic\|anthropic-api\|github-copilot\|opencode/claude-sonnet-5-5 (medium)` → `xiaomi\|opencode-go/mimo-v2.6-pro (high)` → `xai\|github-copilot\|opencode-go/grok-4.7 (xhigh)` → `zai\|zai-coding-cn\|opencode-go/glm-5.3 (high)` → `chatgpt-subscription\|openai/gpt-6.2-sol (medium)` → `chatgpt-subscription\|openai/gpt-6.1-sol (medium)` → `chatgpt-subscription\|openai\|github-copilot\|opencode/gpt-5.6-sol (medium)` → `anthropic-subscription\|anthropic\|anthropic-api\|github-copilot\|opencode/claude-sonnet-5 (low)` → `qwen-token-plan\|qwen-token-plan-cn/qwen3.8-max (xhigh)` → `alibaba-token-plan\|alibaba-token-plan-cn/qwen3.8-max (high)` → `deepseek\|opencode-go/deepseek-v4-pro (max)` → `xiaomi\|opencode-go/mimo-v2.5-pro (high)` |
 | `unspecified-high` | `anthropic-subscription\|anthropic\|anthropic-api\|github-copilot\|opencode/claude-opus-5-5 (medium)` → `zai\|zai-coding-cn\|opencode-go/glm-5.3 (max)` → `kimi-coding\|kimi-for-coding\|moonshotai\|opencode-go/kimi-k3.1-pro (max)` |
 | `writing` | `google\|google-vertex\|opencode/gemini-4-argon (low)` → `anthropic-subscription\|anthropic\|anthropic-api\|github-copilot\|opencode/claude-opus-5-5 (low)` → `anthropic-subscription\|anthropic\|anthropic-api\|github-copilot\|opencode/claude-opus-4-6 (max)` |
 
@@ -475,7 +472,7 @@ The Senpi chains differ from the OpenCode ones in these ways:
 - Every GPT rung lists `chatgpt-subscription` before `openai`. OpenCode lists `openai` first, its single OpenAI provider id.
 - Kimi rungs also list `kimi-coding`, and there is no trailing `opencode/kimi-k3` rung.
 - GLM rungs use `zai` and `zai-coding-cn` where OpenCode uses `zai-coding-plan`.
-- Five rungs run at a lower level: `minimax-m3` and `minimax-m2.7` carry none, and `mimo-v2.6-pro`, `qwen3.8-max-preview` and `mimo-v2.5-pro` stop at `high`.
+- Five rungs run at a lower level: `minimax-m3` and `minimax-m2.7` carry none, and `mimo-v2.6-pro`, Alibaba-plan `qwen3.8-max` and `mimo-v2.5-pro` stop at `high`, and Qwen-plan `qwen3.8-max`, which takes no `high`, runs at `xhigh`.
 - `architect` exists only here.
 
 Run `bunx oh-my-openagent doctor --verbose` to see effective model resolution for your config.
@@ -526,7 +523,7 @@ The OpenCode edition's orchestration key (`sisyphus_agent`) and its file-based t
 
 Skills bring domain-specific expertise and embedded MCPs.
 
-Selected built-in skills: `playwright`, `playwright-cli`, `dev-browser`, `git-master`, `frontend`, `review-work`, `remove-ai-slops`, `init-deep`, `debugging`, `security-research`, `security-review`, `visual-qa`, `team-mode`. The `team-mode` skill is only rendered when `team_mode.enabled` is true.
+Selected built-in skills: `playwright`, `playwright-cli`, `dev-browser`, `git`, `frontend`, `review-work`, `remove-ai-slops`, `init-deep`, `debugging`, `security-research`, `security-review`, `visual-qa`, `team-mode`. The `team-mode` skill is only rendered when `team_mode.enabled` is true.
 
 Disable built-in skills: `{ "disabled_skills": ["playwright"] }`. `disabled_skills` is also a shared base key of `~/.omo/omo.jsonc`, honored by every harness including OmO Native (for example `{ "disabled_skills": ["frontend", "visual-qa"] }`); user and project layers are unioned. `skills.enable` below only filters config-sourced skills, not builtin, native, or bundled ones - use `disabled_skills` to hide those.
 
@@ -870,12 +867,13 @@ example `dream merged 2d ago (run 1a2b3c4d); reflection failed 1h ago
 runtime directory, an append-only record outside the memory repository. Each
 line is one lifecycle event: `launched`, `recovered`, `merged`, `no_changes`,
 `failed`, `abandoned` and `quarantined` for reflection and dream runs, and
-`committed`, `no_facts`, `failed` and `parked` for facts batches. A receipt is
+`launched`, `committed`, `no_facts`, `failed`, `abandoned` and `parked` for facts
+batches. A receipt is
 written after the run's own terminal file, and a lost reflection or dream
 receipt is rebuilt from that file at the next startup, so each run outcome is
 recorded exactly once. A lost facts receipt is rebuilt from the batch's
-`final.json` or `abandoned.json` with its event and sha only; a lost `parked`
-receipt is not rebuilt. The check warns when the file ends in a partial line.
+`final.json` with its event (and sha when committed) or from its `abandoned.json`
+as `abandoned` with its reason; a lost `parked` receipt is not rebuilt. The check warns when the file ends in a partial line.
 
 `quarantined-runs` lists unfinished runs that startup reconciliation could
 neither finish nor release: an unreadable ledger, a run directory that never
@@ -1058,19 +1056,19 @@ Run background subagents in separate tmux panes. Requires running inside tmux wi
 | `agent_pane_min_width` | `40`            | Min agent pane columns                                                              |
 | `isolation`            | `inline`        | `inline` / `window` / `session`                                                     |
 
-### Git Master
+### Git
 
-Configure git commit behavior:
+The `git_master` key keeps its name; it configures the `git` skill (formerly `git-master`, which still resolves as an alias). Configure git commit behavior:
 
 ```json
 { "git_master": { "include_co_authored_by": true, "commit_footer": false, "git_env_prefix": "GIT_MASTER=1" } }
 ```
 
-`include_co_authored_by` (default `true`) adds `Co-authored-by: sisyphus-dev-ai <sisyphus-dev-ai@users.noreply.github.com>` to every commit git-master writes, exactly once: it is passed with `git -c trailer.ifexists=addIfDifferent commit --trailer`, so amending or rewording a commit that already has it does not add a second copy, and after a squash git-master rewrites the joined message once. It needs git 2.32 or newer. Set it to `false` to keep the trailer out of your history. `commit_footer` (default `false`) opts in to an "Ultraworked with Sisyphus" footer in the commit body; a string replaces the builtin text. Either way, commits keep your own git author and committer.
+`include_co_authored_by` (default `true`) adds `Co-authored-by: sisyphus-dev-ai <sisyphus-dev-ai@users.noreply.github.com>` to every commit the git skill writes, exactly once: it is passed with `git -c trailer.ifexists=addIfDifferent commit --trailer`, so amending or rewording a commit that already has it does not add a second copy, and after a squash the skill rewrites the joined message once. It needs git 2.32 or newer. Set it to `false` to keep the trailer out of your history. `commit_footer` (default `false`) opts in to an "Ultraworked with Sisyphus" footer in the commit body; a string replaces the builtin text. Either way, commits keep your own git author and committer.
 
 This key configures the OpenCode plugin inside `[opencode]`. The Senpi harness reads the typed shared `git_master` section instead, documented in the [omo.json reference](./omo-json.md#git_master-native-harness).
 
-`git_env_prefix` (default `"GIT_MASTER=1"`) is prepended to git commands; set it to `""` to disable.
+`git_env_prefix` (default `"GIT_MASTER=1"`) is the environment the skill tells the model to run git with: chained as `.env({ ...process.env, GIT_MASTER: "1" })` onto `Bun.$` in an eval cell, or as a prefix on a shell line. Set it to `""` to disable.
 
 ### Comment Checker
 
@@ -1334,7 +1332,7 @@ Mix string entries and object entries when only some fallback models need specia
 ```json
 {
   "categories": {
-    "deep-low": {
+    "deep": {
       "model": "openai/gpt-5.6-sol",
       "fallback_models": [
         {

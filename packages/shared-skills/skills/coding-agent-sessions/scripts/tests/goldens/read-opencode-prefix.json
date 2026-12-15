@@ -1,0 +1,112 @@
+{
+  "count": 2,
+  "results": [
+    {
+      "session": {
+        "platform": "opencode",
+        "id": "ses_child",
+        "path": "opencode://ses_child",
+        "cwd": "/tmp/oc",
+        "created_at": "2026-06-09T10:15:00+00:00",
+        "updated_at": "2026-06-09T10:16:30+00:00",
+        "provider": null,
+        "model": null,
+        "first_user_message": "explore docs (@explore subagent)",
+        "last_user_message": "explore docs (@explore subagent)",
+        "usage": {
+          "cost_total": 0,
+          "input": 0,
+          "output": 0,
+          "reasoning": 0,
+          "cacheRead": 0,
+          "cacheWrite": 0
+        },
+        "parent_id": "ses_main",
+        "agent": "explore",
+        "subagent_count": 0,
+        "detail_hint": "python3 -B scripts/find-agent-sessions.py read ses_child --platform opencode"
+      },
+      "prompts": {
+        "first_user_message": "explore docs (@explore subagent)",
+        "last_user_message": "explore docs (@explore subagent)"
+      },
+      "events": [
+        {
+          "type": "message",
+          "message": {
+            "role": "user",
+            "content": "explore docs (@explore subagent)"
+          }
+        }
+      ],
+      "subagents": [],
+      "detail_hint": "python3 -B scripts/find-agent-sessions.py read ses_child --platform opencode"
+    },
+    {
+      "session": {
+        "platform": "opencode",
+        "id": "ses_main",
+        "path": "opencode://ses_main",
+        "cwd": "/tmp/oc",
+        "created_at": "2026-06-09T10:13:20+00:00",
+        "updated_at": "2026-06-09T10:16:40+00:00",
+        "provider": "anthropic",
+        "model": "claude-synthetic",
+        "first_user_message": "main work alpha",
+        "last_user_message": "main work alpha",
+        "usage": {
+          "cost_total": 0.5,
+          "input": 100,
+          "output": 20,
+          "reasoning": 0,
+          "cacheRead": 0,
+          "cacheWrite": 0
+        },
+        "parent_id": null,
+        "agent": null,
+        "subagent_count": 1,
+        "detail_hint": "python3 -B scripts/find-agent-sessions.py read ses_main --platform opencode"
+      },
+      "prompts": {
+        "first_user_message": "main work alpha",
+        "last_user_message": "main work alpha"
+      },
+      "events": [
+        {
+          "type": "message",
+          "message": {
+            "role": "user",
+            "content": "main work alpha"
+          }
+        }
+      ],
+      "subagents": [
+        {
+          "platform": "opencode",
+          "id": "ses_child",
+          "path": "opencode://ses_child",
+          "cwd": "/tmp/oc",
+          "created_at": "2026-06-09T10:15:00+00:00",
+          "updated_at": "2026-06-09T10:16:30+00:00",
+          "provider": null,
+          "model": null,
+          "first_user_message": "explore docs (@explore subagent)",
+          "last_user_message": "explore docs (@explore subagent)",
+          "usage": {
+            "cost_total": 0,
+            "input": 0,
+            "output": 0,
+            "reasoning": 0,
+            "cacheRead": 0,
+            "cacheWrite": 0
+          },
+          "parent_id": "ses_main",
+          "agent": "explore",
+          "subagent_count": 0,
+          "detail_hint": "python3 -B scripts/find-agent-sessions.py read ses_child --platform opencode"
+        }
+      ],
+      "detail_hint": "python3 -B scripts/find-agent-sessions.py read ses_main --platform opencode"
+    }
+  ]
+}
