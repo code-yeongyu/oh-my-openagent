@@ -152,7 +152,7 @@ async function tearDownForRedispatch(context: LifecycleContext, taskId: string):
 
 async function confirmClosingChildGone(context: LifecycleContext, taskId: string): Promise<void> {
   const record = context.store.load(taskId)
-  if (record === null || (await endClosingFallbackChild(context, record))) return
+  if (record === null || (await endClosingFallbackChild(context, record, { waitForLateClose: true }))) return
   throw new Error("the failed model's child could not be confirmed closed")
 }
 

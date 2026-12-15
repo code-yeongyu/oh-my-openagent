@@ -1,5 +1,5 @@
 import { afterEach, describe, expect, it } from "bun:test"
-import { writeFileSync } from "node:fs"
+import { statSync, utimesSync, writeFileSync } from "node:fs"
 import { join } from "node:path"
 
 import { parseBunCheckOutput, parseBunLintJson } from "./bun-command-output.js"
@@ -113,9 +113,17 @@ describe("bunHasCommand", () => {
   }, 30_000)
 
   it("#given the bun binary is replaced in place #when probed again #then the new binary is probed", async () => {
+    // Both writes land on one whole-second timestamp with the same size, as a rewrite inside one coarse
+    // filesystem timestamp tick does (#16743): only the contents tell the two binaries apart.
+    const tick = 1_700_000_000
     const bun = createFakeBun({ commands: ["check"] })
+    utimesSync(bun.path, tick, tick)
+    const before = statSync(bun.path)
     expect(await bunHasCommand(bun.path, "lint")).toBe(false)
     bun.upgrade({ commands: ["check", "lint"] })
+    utimesSync(bun.path, tick, tick)
+    const after = statSync(bun.path)
+    expect([after.size, after.mtimeMs]).toEqual([before.size, before.mtimeMs])
     expect(await bunHasCommand(bun.path, "lint")).toBe(true)
   })
 })

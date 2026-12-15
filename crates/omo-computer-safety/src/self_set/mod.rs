@@ -67,7 +67,8 @@ pub struct HostAdditions {
 /// What the self set is computed from.
 #[derive(Debug, Clone, Copy)]
 pub struct SelfSetInputs<'a> {
-    pub own_pid: u32,
+    /// The engine's pid in the snapshot's world; `None` when it is not one of its processes.
+    pub own_pid: Option<u32>,
     pub snapshot: &'a ProcessSnapshot,
     pub brain_locks: &'a [BrainLock],
     pub brain_names: &'a [String],
@@ -86,7 +87,9 @@ impl SelfSet {
     pub fn compute(inputs: &SelfSetInputs<'_>) -> Self {
         let snapshot = inputs.snapshot;
         let mut set = Self::default();
-        set.chain(snapshot, inputs.own_pid);
+        if let Some(own) = inputs.own_pid {
+            set.chain(snapshot, own);
+        }
         for engine in snapshot
             .processes
             .iter()

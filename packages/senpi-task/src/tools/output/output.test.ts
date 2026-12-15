@@ -26,6 +26,38 @@ function depsFrom(records: readonly TaskRecord[], reader?: () => TranscriptReadR
   }
 }
 
+function countingDeps(records: readonly TaskRecord[]): {
+  deps: TaskOutputDeps
+  listCalls(): number
+  getCalls(): number
+} {
+  let lists = 0
+  let gets = 0
+  const deps: TaskOutputDeps = {
+    manager: {
+      get: (taskId) => {
+        gets += 1
+        return records.find((record) => record.task_id === taskId)
+      },
+      list(scope: ListScope): readonly ListedTask[] {
+        lists += 1
+        const filtered =
+          scope.scope === "all"
+            ? records
+            : records.filter(
+                (record) =>
+                  record.parent_session_id === scope.session_id || record.root_session_id === scope.session_id,
+              )
+        return filtered.map((record) => ({ record }))
+      },
+    },
+    stateDir: "/tmp/state",
+    now: () => Date.parse("2024-12-03T15:00:00.000Z"),
+    transcriptReader: () => ({ entries: [], source: "none" }),
+  }
+  return { deps, listCalls: () => lists, getCalls: () => gets }
+}
+
 function firstText(result: TaskOutputToolResult): string {
   const first = result.content[0]
   return first?.type === "text" ? first.text : ""
@@ -285,5 +317,66 @@ describe("runTaskOutput runner notices", () => {
 
     // then
     expect(firstText(withNotices)).toBe(firstText(without))
+  })
+})
+
+describe("runTaskOutput exact-id direct lookup", () => {
+  test("#given an authorized exact task_id #when read #then the store is not enumerated and live last_seen_at rides the snapshot", async () => {
+    const record: TaskRecord = {
+      ...makeRecord({ task_id: "st_direct", status: "completed", final_response: "done" }),
+      last_seen_at: "2024-12-03T14:59:00.000Z",
+    }
+    const { deps, listCalls, getCalls } = countingDeps([record])
+
+    const result = await runTaskOutput(deps, { task_id: "st_direct", mode: "status" }, "session-parent")
+
+    expect(getCalls()).toBe(1)
+    expect(listCalls()).toBe(0)
+    expect(result.details.kind).toBe("status")
+    if (result.details.kind === "status") expect(result.details.snapshot.last_seen_at).toBe("2024-12-03T14:59:00.000Z")
+  })
+
+  test("#given a task owned through the root session #when read by exact id #then the direct lookup still hits without enumeration", async () => {
+    const record = makeRecord({ task_id: "st_root", parent_session_id: "session-other", status: "completed" })
+    const { deps, listCalls } = countingDeps([record])
+
+    const result = await runTaskOutput(deps, { task_id: "st_root", mode: "status" }, "session-root")
+
+    expect(listCalls()).toBe(0)
+    expect(result.details.kind).toBe("status")
+  })
+
+  test("#given a foreign exact task_id #when read #then it falls back to enumeration and stays not found without leaking", async () => {
+    const foreign = makeRecord({ task_id: "st_foreign", parent_session_id: "session-other" })
+    const mine = makeRecord({ task_id: "st_mine", name: "mine", status: "completed" })
+    const { deps, listCalls } = countingDeps([foreign, mine])
+
+    const result = await runTaskOutput(deps, { task_id: "st_foreign", mode: "status" }, "session-parent")
+
+    expect(listCalls()).toBe(1)
+    expect(result.details.kind).toBe("not_found")
+    if (result.details.kind === "not_found") expect(result.details.known_tasks).toEqual(["mine"])
+  })
+
+  test("#given a name instead of an id #when read #then resolution still enumerates the session scope", async () => {
+    const record = makeRecord({ task_id: "st_named", name: "explorer", status: "completed" })
+    const { deps, listCalls, getCalls } = countingDeps([record])
+
+    const result = await runTaskOutput(deps, { name: "explorer", mode: "status" }, "session-parent")
+
+    expect(getCalls()).toBe(0)
+    expect(listCalls()).toBe(1)
+    expect(result.details.kind).toBe("status")
+  })
+
+  test("#given a missing exact task_id #when read #then enumeration still reports the known tasks", async () => {
+    const record = makeRecord({ task_id: "st_known", name: "known", status: "completed" })
+    const { deps, listCalls } = countingDeps([record])
+
+    const result = await runTaskOutput(deps, { task_id: "st_missing", mode: "status" }, "session-parent")
+
+    expect(listCalls()).toBe(1)
+    expect(result.details.kind).toBe("not_found")
+    if (result.details.kind === "not_found") expect(result.details.known_tasks).toEqual(["known"])
   })
 })

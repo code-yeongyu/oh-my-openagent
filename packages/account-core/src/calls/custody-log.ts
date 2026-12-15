@@ -29,6 +29,7 @@ export type CustodyCapability =
   | "account.store.disable"
   | "account.adopt"
   | "account.credentials.handOver"
+  | "devices.revoke"
 export type CustodyOutcome = "ok" | "refused" | "cancelled" | "partial" | "failed" | "interrupted"
 
 export type CustodyRecord = {

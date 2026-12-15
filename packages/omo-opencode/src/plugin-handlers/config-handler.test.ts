@@ -908,7 +908,8 @@ describe("Prometheus category config resolution", () => {
 
     // then
     expect(config).toBeDefined()
-    expect(config?.model).toBe("google/gemini-4-argon")
+    expect(config?.model).toBe("anthropic/claude-fable-5-2")
+    expect(config?.variant).toBe("max")
   })
 
   test("user categories override default categories", () => {

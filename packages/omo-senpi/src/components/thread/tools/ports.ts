@@ -1,3 +1,4 @@
+import type { UnexpectedPort } from "../../omo-sdk/unexpected-port"
 import type { EntryPageRead, EntryRead } from "../paged-reader"
 import type { AddressBookHost, DiskSession } from "../address-book"
 import type { ThreadActivity } from "../contracts/state"
@@ -238,6 +239,8 @@ export type ThreadHost = {
 export type ThreadToolSurfaceOptions = {
   readonly onReadFailure?: (line: string) => void
   readonly env?: Readonly<Record<string, string | undefined>>
+  /** Where an unexpected exception goes (security ruling B8): the engine's local log; never into a tool answer. */
+  readonly onUnexpected?: UnexpectedPort
   /** Reads the sender's `provenance.workspaces` table; absent, only the sender's environment and git classify it. */
   readonly loadProvenanceWorkspaces?: ProvenanceRuntime["loadWorkspaces"]
   /** Receives a degraded-classification diagnostic; the send goes on either way. */

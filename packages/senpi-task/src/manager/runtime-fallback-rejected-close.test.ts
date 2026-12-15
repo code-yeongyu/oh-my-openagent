@@ -85,6 +85,7 @@ describe("runtime fallback whose failed-rung close is never acknowledged", () =>
       registry: createManagerResidencyRegistry(() => manager),
       idleReclaimerScheduler: { setInterval: () => ({}), clearInterval: () => undefined },
       hostCloseTimeoutMs: 50,
+      fallbackHandoffCloseGraceMs: 50,
     })
     const task = await manager.start(baseSpec({ execution_mode: "process" }))
     if (task.kind !== "started") throw new Error("expected the task to start")
