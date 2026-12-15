@@ -17,7 +17,7 @@ export async function terminateRpcChild(child: ChildProcess, options?: Terminate
     return
   }
   if (process.platform === "win32") {
-    await terminateWindowsProcessTree(child, pid)
+    await terminateWindowsProcessTree(child, options)
     return
   }
   await terminatePosixProcessGroup(child, pid, options?.sigkillDelayMs ?? DEFAULT_SIGKILL_DELAY_MS)
@@ -75,11 +75,26 @@ async function waitForExitOrDelay(exited: Promise<void>, delay: number): Promise
   }
 }
 
-async function terminateWindowsProcessTree(child: ChildProcess, pid: number): Promise<void> {
-  if (hasExited(child)) {
+// Unlike SIGTERM on POSIX, taskkill /F can interrupt an owner between a
+// transcript append and unlock. An abort ACK only ends the turn. EOF lets
+// the stdio RPC host dispose its session before it exits (#16856).
+export async function terminateWindowsProcessTree(child: ChildProcess, options?: TerminateOptions): Promise<void> {
+  const pid = child.pid
+  if (pid === undefined || hasExited(child)) {
     return
   }
   const exited = childExit(child)
+  let observationMs = PROCESS_EXIT_OBSERVATION_TIMEOUT_MS
+  const input = options?.park ? child.stdin : null
+  if (input?.writable && !input.destroyed && !input.writableEnded) {
+    // Spend half the existing observation window, not an extra timeout.
+    const grace = observationMs / 2
+    if (finishInput(input)) {
+      observationMs -= grace
+      await waitForExitOrDelay(exited, grace)
+    }
+    if (hasExited(child)) return
+  }
   const taskkill = spawn("taskkill.exe", ["/PID", String(pid), "/T", "/F"], {
     shell: false,
     stdio: "ignore",
@@ -98,7 +113,7 @@ async function terminateWindowsProcessTree(child: ChildProcess, pid: number): Pr
     }),
     exited,
     new Promise<void>((resolve) => {
-      observationWindow = setTimeout(() => resolve(), PROCESS_EXIT_OBSERVATION_TIMEOUT_MS)
+      observationWindow = setTimeout(() => resolve(), observationMs)
       observationWindow.unref?.()
     }),
   ]).finally(() => {
@@ -116,6 +131,16 @@ async function terminateWindowsProcessTree(child: ChildProcess, pid: number): Pr
   // bound (hosted run 44169815547, job 134346049552). The POSIX path already races post-kill liveness
   // against an observation window; Windows now matches: bounded observation, never an open-ended wait.
   await waitForExitOrDelay(exited, PROCESS_EXIT_OBSERVATION_TIMEOUT_MS)
+}
+
+function finishInput(input: NonNullable<ChildProcess["stdin"]>): boolean {
+  try {
+    input.end()
+    return true
+  } catch {
+    // The pipe may have closed between the writable check and end().
+    return false
+  }
 }
 
 function childExit(child: ChildProcess): Promise<void> {

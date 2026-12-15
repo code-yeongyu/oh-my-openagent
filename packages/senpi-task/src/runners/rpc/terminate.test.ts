@@ -57,7 +57,8 @@ describe("terminateRpcChild", () => {
         detached: false,
         stdio: ["ignore", "pipe", "ignore"],
       })
-      await once(child.stdout!, "data")
+      if (!child.stdout) throw new Error("the child readiness pipe is missing")
+      await once(child.stdout, "data")
       const pid = child.pid
       if (pid === undefined) throw new Error("non-group-leader child did not receive a pid")
 
@@ -84,32 +85,36 @@ describe("terminateRpcChild", () => {
     await terminateRpcChild(child, { sigkillDelayMs: 200 })
   })
 
-  test("#given a child with a TERM-ignoring descendant #when terminating #then the whole process tree exits", async () => {
-    // given
-    const child = spawn(process.execPath, [PROCESS_TREE_PATH], {
-      detached: !isWin32,
-      stdio: ["ignore", "pipe", "ignore"],
-    })
-    const [chunk] = await once(child.stdout!, "data")
-    const descendantPid = Number.parseInt(String(chunk).trim(), 10)
-    expect(Number.isSafeInteger(descendantPid)).toBe(true)
-    const exited = onExit(child)
+  test.each([false, true])(
+    "#given a child with a TERM-ignoring descendant #when terminating (park=%s) #then the whole process tree exits",
+    async (park) => {
+      // given
+      const child = spawn(process.execPath, [PROCESS_TREE_PATH], {
+        detached: !isWin32,
+        stdio: [park ? "pipe" : "ignore", "pipe", "ignore"],
+      })
+      if (!child.stdout) throw new Error("the tree readiness pipe is missing")
+      const [chunk] = await once(child.stdout, "data")
+      const descendantPid = Number.parseInt(String(chunk).trim(), 10)
+      expect(Number.isSafeInteger(descendantPid)).toBe(true)
+      const exited = onExit(child)
 
-    try {
-      // when
-      await terminateRpcChild(child, { sigkillDelayMs: 150 })
+      try {
+        // when
+        await terminateRpcChild(child, { sigkillDelayMs: 150, park })
 
-      // then
-      const { signal } = await exited
-      if (!isWin32) expect(signal).toBe("SIGKILL")
-      await waitUntilStopped(descendantPid)
-      expect(isRunning(descendantPid)).toBe(false)
-    } finally {
-      if (isRunning(descendantPid)) {
-        process.kill(descendantPid, "SIGKILL")
+        // then
+        const { signal } = await exited
+        if (!isWin32) expect(signal).toBe("SIGKILL")
+        await waitUntilStopped(descendantPid)
+        expect(isRunning(descendantPid)).toBe(false)
+      } finally {
+        if (isRunning(descendantPid)) {
+          process.kill(descendantPid, "SIGKILL")
+        }
       }
-    }
-  })
+    },
+  )
 })
 
 async function waitUntilStopped(pid: number): Promise<void> {
