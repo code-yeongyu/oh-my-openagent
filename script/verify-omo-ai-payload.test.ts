@@ -125,22 +125,19 @@ function skillPaths(count: number): string[] {
 }
 
 describe("omo-ai payload verifier", () => {
-  test("#given a payload missing only the agent toolkit SDK #when verified #then it fails naming that artifact", () => {
+  test.each([
+    "plugin/runtime/agent-toolkit-sdk/sdk.js",
+    "plugin/runtime/omo-sdk/sdk.js",
+    "plugin/extensions/omo-device-account.js",
+    "plugin/runtime/task-config/index.js",
+    "plugin/runtime/dag/sdk.js",
+  ])("#given a payload missing only %s #when verified #then it fails naming that artifact", (artifact) => {
     const run = runVerifierOnPayload([
-      ...PACKED_ARTIFACTS.filter((path) => path !== "plugin/runtime/agent-toolkit-sdk/sdk.js"),
+      ...PACKED_ARTIFACTS.filter((path) => path !== artifact),
       ...skillPaths(PACKED_SKILL_COUNT),
     ])
     expect(run.exitCode).toBe(1)
-    expect(run.output).toContain("missing artifact: plugin/runtime/agent-toolkit-sdk/sdk.js")
-  })
-
-  test("#given a payload missing only the omo SDK #when verified #then it fails naming that artifact", () => {
-    const run = runVerifierOnPayload([
-      ...PACKED_ARTIFACTS.filter((path) => path !== "plugin/runtime/omo-sdk/sdk.js"),
-      ...skillPaths(PACKED_SKILL_COUNT),
-    ])
-    expect(run.exitCode).toBe(1)
-    expect(run.output).toContain("missing artifact: plugin/runtime/omo-sdk/sdk.js")
+    expect(run.output).toContain(`missing artifact: ${artifact}`)
   })
 
   // #15857: a chunk the SDK runtime files import is named only in the packed stamp.json; each one must ship.
@@ -160,15 +157,6 @@ describe("omo-ai payload verifier", () => {
     })
     expect(run.exitCode).toBe(1)
     expect(run.output).toContain("empty artifact: plugin/runtime/thread-sdk/sdk.js")
-  })
-
-  test("#given a payload missing only the device-account extension #when verified #then it fails naming that artifact", () => {
-    const run = runVerifierOnPayload([
-      ...PACKED_ARTIFACTS.filter((path) => path !== "plugin/extensions/omo-device-account.js"),
-      ...skillPaths(PACKED_SKILL_COUNT),
-    ])
-    expect(run.exitCode).toBe(1)
-    expect(run.output).toContain("missing artifact: plugin/extensions/omo-device-account.js")
   })
 
   describe("#given the release payload gate (--release) for the signed keychain helper", () => {
@@ -218,36 +206,9 @@ describe("omo-ai payload verifier", () => {
 
     test("#when the PR lane verifies without --release #then the helper is not required", () => {
       const run = runVerifierOnPayload(complete)
+      expect(run.output).not.toContain("missing artifact:")
       expect(run.output).not.toContain(KEYCHAIN_HELPER)
       expect(run.exitCode).toBe(0)
-    })
-  })
-
-  test("#given a payload missing only the omo daemon task-config runtime #when verified #then it fails naming that artifact", () => {
-    const run = runVerifierOnPayload([
-      ...PACKED_ARTIFACTS.filter((path) => path !== "plugin/runtime/task-config/index.js"),
-      ...skillPaths(PACKED_SKILL_COUNT),
-    ])
-    expect(run.exitCode).toBe(1)
-    expect(run.output).toContain("missing artifact: plugin/runtime/task-config/index.js")
-  })
-
-  describe("#given a packed payload whose only gap is the dag eval sdk", () => {
-    describe("#when the verifier runs", () => {
-      test("#then it fails naming plugin/runtime/dag/sdk.js as a missing artifact", () => {
-        // given
-        const payload = [
-          ...PACKED_ARTIFACTS.filter((path) => path !== "plugin/runtime/dag/sdk.js"),
-          ...skillPaths(PACKED_SKILL_COUNT),
-        ]
-
-        // when
-        const run = runVerifierOnPayload(payload)
-
-        // then
-        expect(run.output).toContain("missing artifact: plugin/runtime/dag/sdk.js")
-        expect(run.exitCode).toBe(1)
-      })
     })
   })
 
@@ -304,19 +265,19 @@ describe("omo-ai payload verifier", () => {
     })
   })
 
-  describe("#given a packed payload carrying every pinned artifact", () => {
-    describe("#when the verifier runs", () => {
-      test("#then it passes with no missing-artifact error", () => {
-        // given
-        const payload = [...PACKED_ARTIFACTS, ...skillPaths(PACKED_SKILL_COUNT)]
+  // #13232: the stamp records the commit a checkout build was made from; a published package has no checkout.
+  describe("#given a packed payload that carries a checkout build stamp", () => {
+    test("#then it fails naming plugin/.build-stamp as a forbidden path", () => {
+      // given
+      const payload = [...PACKED_ARTIFACTS, ...skillPaths(PACKED_SKILL_COUNT), "plugin/.build-stamp"]
 
-        // when
-        const run = runVerifierOnPayload(payload)
+      // when
+      const run = runVerifierOnPayload(payload)
 
-        // then
-        expect(run.output).not.toContain("missing artifact:")
-        expect(run.exitCode).toBe(0)
-      })
+      // then
+      expect(run.output).toContain("forbidden paths")
+      expect(run.output).toContain("plugin/.build-stamp")
+      expect(run.exitCode).toBe(1)
     })
   })
 })

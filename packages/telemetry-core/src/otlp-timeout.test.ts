@@ -137,7 +137,8 @@ describe("request timeout", () => {
     // then
     expect(outcome).toBe("settled")
     expect(child.exitCode).toBe(0)
-    expect(server.requests()).toBeGreaterThanOrEqual(1)
+    // The server reports each request on its own stdout pipe, which can trail the child's exit (#16706).
+    expect(await settlesWithin(server.reached(1), 10_000)).toBe("settled")
     expect(await new Response(child.stdout).text()).toBe("FLUSHING\n")
   }, 70_000)
 
