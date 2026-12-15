@@ -7,6 +7,35 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+## [5.1.123] - 2026-12-15
+
+**The computer-use conformance report gains a schema check, a summary and an honest "not observed" signal.** `script/qa/computer/conformance/report.ts --check-schema` accepts a complete run even when its cells fail and rejects a missing, duplicate, undeclared or contradictory cell; `--summary` prints the cell counts including how many cells disturbed the session and how many no observer read. A signal that no recorder could read is recorded as `not_observed` instead of a false clean reading, and such a cell never passes. QA tooling only; no runtime behaviour changes. ([#13344](https://github.com/code-yeongyu/oh-my-openagent/pull/13344), part of #13221)
+
+- Desktop service tests: the request-too-large check uses the CI-located engine only when the Desktop package tests step names its staged engine directory in `OMO_DESKTOP_STAGED_ENGINE_DIR` and the located engine lies inside it; `CI=true` alone, as in a local run with an installed runtime, now uses this checkout's release build or skips. ([#12807](https://github.com/code-yeongyu/oh-my-openagent/pull/12807), with #13817 folded in, fixes #13625)
+
+**A full disk no longer leaves a truncated `boulder.json` or loses the write error.** `writeBoulderState` writes through a temp file and a rename, so a failed write keeps the previous state byte for byte, and it returns a typed result whose `BoulderStateWriteError` (code, path, what to do) reaches the caller; the ulw-execute hooks log it. ([#11366](https://github.com/code-yeongyu/oh-my-openagent/pull/11366), fixes [#11361](https://github.com/code-yeongyu/oh-my-openagent/issues/11361))
+
+**Atlas no longer repeats its final summary after a plan is finished.** The "plan complete" reminder is meant to reach Atlas once, but a finished session that sat idle for 10 minutes, or survived a restart, got it again on every later idle, so Atlas kept reprinting the same ORCHESTRATION COMPLETE report. The reminder is now recorded with the plan's work state, so it is sent once per plan. ([#4744](https://github.com/code-yeongyu/oh-my-openagent/issues/4744), [#10065](https://github.com/code-yeongyu/oh-my-openagent/pull/10065))
+
+### Changed
+
+- Browser skill: bumped bundled `omowright` from `0.3.20` to `0.5.1`: the CAPTCHA helper now clicks the left-center of the widget bounds, drags with staged holds and a 2 s settle, and reads text through a vision model when `OMOWRIGHT_OCR_API_KEY` and `OMOWRIGHT_OCR_MODEL` are set; importing `omowright` no longer reads the page bundle at import time ([#16879](https://github.com/code-yeongyu/oh-my-openagent/pull/16879)).
+- The release binary's bytecode compile flags now live in `script/senpi-worker-compile.ts`, so the relocated compiled-worker check runs again without the repository's dependencies. The shipped flags are unchanged. ([#16873](https://github.com/code-yeongyu/oh-my-openagent/pull/16873))
+- A thread call made under an `idempotency_key` keeps its receipt for a fixed horizon, and the SDK's keyed control answers say when it expires (`receipt_expires_at`). The receipt store keeps a hash of the key and a structured record of the answer, never the caller's text. A repeated read re-runs, and a repeated refusal answers the same sentence. ([#15808](https://github.com/code-yeongyu/oh-my-openagent/pull/15808))
+
+### Internal
+
+- Split computer-use mutations into admission, input delivery and reporting stages without changing their order or the replies callers receive. ([#16877](https://github.com/code-yeongyu/oh-my-openagent/pull/16877))
+
+### Fixed
+
+- The GitHub skill's CI wait example now fits the monitor's 60-minute limit and explains how to keep waiting without restarting CI. ([#16869](https://github.com/code-yeongyu/oh-my-openagent/pull/16869))
+- `doctor --verbose` now shows configured agent reasoning and the model and reasoning selected from each category’s `models` chain instead of built-in defaults. ([#16753](https://github.com/code-yeongyu/oh-my-openagent/pull/16753), fixes [#11531](https://github.com/code-yeongyu/oh-my-openagent/issues/11531))
+
+### Security
+
+- An unexpected exception in a thread call answers `internal_error` with fixed text on every thread surface (the thread tools, the thread SDK, the omo SDK and `omo thread`). Its text, stack and causes go only to that surface's local log: the engine's log, an owner-only file under the agent dir for `omo thread`, or the SDK's `onUnexpected` port. An rpc host refused for its identity is named by a fixed sentence, without the endpoint or key-record path. ([#15818](https://github.com/code-yeongyu/oh-my-openagent/pull/15818))
+
 ## [5.1.120] - 2026-12-15
 
 ### Fixed
