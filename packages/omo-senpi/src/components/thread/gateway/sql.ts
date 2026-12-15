@@ -31,7 +31,7 @@ export type SqliteConnection = {
   close(): void
 }
 
-export type SqlValue = string | number | null
+export type SqlValue = string | number | Uint8Array | null
 
 export type SqlRow = Readonly<Record<string, unknown>>
 

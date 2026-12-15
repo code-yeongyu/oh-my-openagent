@@ -4,8 +4,8 @@ import { tmpdir } from "node:os"
 import { join } from "node:path"
 
 import { FakeExtensionAPI } from "../../../test-support/fake-extension-api"
-import { grant, memorySecrets, privateKeys } from "../../../../omo-opencode/src/cli/service-auth/test-support"
-import { type CredentialStore, KeychainLockedError } from "../../../../omo-opencode/src/cli/service-auth/keystore"
+import { grant, memorySecrets, privateKeys } from "@oh-my-opencode/account-core/test-support"
+import { type CredentialStore, KeychainLockedError } from "@oh-my-opencode/account-core/keystore"
 import type { SenpiExtensionAPI } from "../../extension/types"
 import type { FeedbackDraft } from "./draft"
 import { createFeedbackComponent, FEEDBACK_PREPARE_RPC_METHOD, FEEDBACK_SUBMIT_RPC_METHOD } from "./index"
@@ -73,7 +73,7 @@ const sessionCtx = {
   model: { provider: "anthropic", id: "claude-opus-5-5" },
   sessionManager: {
     getSessionId: () => "ses_1",
-    getBranch: () => [
+    getBranch: async () => [
       {
         type: "message",
         timestamp: "2026-10-19T02:00:00.000Z",
@@ -449,7 +449,7 @@ describe("feedback component", () => {
       cwd: "/tmp/project",
       sessionManager: {
         getSessionId: () => id,
-        getBranch: () => {
+        getBranch: async () => {
           if (disposed.value) throw new Error(`session ${id} was disposed`)
           return [
             {
@@ -604,7 +604,7 @@ describe("feedback component", () => {
     const sessionFor = (id: string, text: string) => ({
       sessionManager: {
         getSessionId: () => id,
-        getBranch: () => [
+        getBranch: async () => [
           {
             type: "message",
             timestamp: "2026-10-19T02:00:00.000Z",
@@ -635,7 +635,7 @@ describe("feedback component", () => {
       {
         sessionManager: {
           getSessionId: () => "ses_x",
-          getBranch: () => {
+          getBranch: async () => {
             throw new Error("broken")
           },
         },

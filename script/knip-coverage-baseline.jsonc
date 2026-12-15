@@ -114,7 +114,7 @@
   // tests: a released omo's code, never export-checked here either.
   // The device service local API client, vendored byte for byte from omo-relay-daemon (omo#13475, pinned by its PIN.json):
   // upstream's code and API, export-checked in that repo, never here.
-  "ignore": ["packages/shared-skills/upstreams/**", "packages/omo-senpi/vendor/**", "packages/device-service-core/vendor/omo-5.1.66-decoder/**", "packages/device-service-core/src/local-api/**"],
+  "ignore": ["packages/shared-skills/skills/github/scripts/vendor/**", "packages/shared-skills/upstreams/**", "packages/omo-senpi/vendor/**", "packages/device-service-core/vendor/omo-5.1.66-decoder/**", "packages/device-service-core/src/local-api/**"],
   "workspaces": {
     ".": {
       "includeEntryExports": true,
@@ -178,7 +178,6 @@
         "script/stamp-release-changelog.ts",
         "script/stats.ts",
         "script/sync-lazycodex-marketplace.ts",
-        "script/takeover-trace-summary.ts",
         "script/test-fast.ts",
         "test-env.ts",
         "test-hermetic-home.ts",
@@ -218,7 +217,6 @@
         // pre-existing at origin dev 4686e425b5: a file nothing imports or runs
         "script/fixtures/senpi-hooks-state-error-runner.ts",
         // pre-existing at origin dev 4686e425b5: a file nothing imports or runs
-        "script/fixtures/senpi-hooks-state-legacy-reader.ts",
         // pre-existing at origin dev 4686e425b5: a file nothing imports or runs
         "script/fixtures/senpi-hooks-state-mode-runner.ts",
         // pre-existing at origin dev 4686e425b5: a file nothing imports or runs
@@ -311,8 +309,6 @@
         "script/qa/xterm-live-terminal.d.mts",
         // pre-existing at origin dev 4686e425b5: a file nothing imports or runs
         "script/release-version.d.mts",
-        // pre-existing at origin dev 4686e425b5: a file nothing imports or runs
-        "script/review-claim-gate.mjs",
         // pre-existing at origin dev 4686e425b5: a file nothing imports or runs
         "script/update-frontend-upstreams.mjs",
         // pre-existing at origin dev 4686e425b5: a file nothing imports or runs
@@ -1803,6 +1799,8 @@
         "scripts/qa/thread-tools/lib/gateway.mjs",
         // pre-existing at origin dev 4686e425b5: a file nothing imports or runs
         "scripts/qa/thread-tools/lib/harness.mjs",
+        // run by name from run-all.mjs, which knip does not trace
+        "scripts/qa/thread-tools/default-delivery.mjs",
         // pre-existing at origin dev 4686e425b5: a file nothing imports or runs
         "scripts/qa/thread-tools/loop-guard.mjs",
         // pre-existing at origin dev 4686e425b5: a file nothing imports or runs
@@ -2001,7 +1999,7 @@
         "scripts/qa/task-resume-e2e-scenarios.mjs": ["exports"],
         // pre-existing at origin dev 4686e425b5: unused export(s) runTaskResumeScenarios
         "scripts/qa/task-resume-e2e.mjs": ["exports"],
-        // pre-existing at origin dev 4686e425b5: unused export(s) CREDENTIAL_FILES, digestCredentialFiles, childSessionJsonlExists, analyzeRpcRouting, analyzeSpawn, eventsMentionSteerAck, statusSnapshots, recordRpcChildPids, liveRecordRpcChildPids
+        // pre-existing at origin dev 4686e425b5: unused export(s) CREDENTIAL_FILES, digestCredentialFiles, childSessionJsonlExists, analyzeRpcRouting, analyzeSpawn, eventsMentionSteerAck, statusSnapshots, recordRpcChildPids
         "scripts/qa/task-rpc-e2e-helpers.mjs": ["exports"],
         // pre-existing at origin dev 4686e425b5: unused export(s) runOne
         "scripts/qa/task-rpc-reconcile-batch.mjs": ["exports"],
@@ -2343,8 +2341,6 @@
         "src/extension/wake-queue-source.ts": ["exports"],
         // pre-existing at origin dev 4686e425b5: unused export(s) omoSenpiAdapterPackageName
         "src/index.ts": ["exports"],
-        // pre-existing at origin dev 4686e425b5: unused export(s) localLauncherCmdPath
-        "src/install/local-launcher.ts": ["exports"],
         // pre-existing at origin dev 4686e425b5: unused export(s) findDirectNativeCaptureViolations
         "src/omo-native-capture-path.audit.test.ts": ["exports"],
       },
@@ -2507,7 +2503,7 @@
         "src/runners/rpc-host/busy-host.ts": ["exports"],
         // pre-existing at origin dev 4686e425b5: unused export(s) shardIdentityMissing
         "src/runners/rpc-host/child-endpoint.ts": ["exports"],
-        // pre-existing at origin dev 4686e425b5: unused export(s) daemonLaunchProfileId, TASK_DAEMON_CACHE_TTL_MS
+        // pre-existing at origin dev 4686e425b5: unused export(s) daemonLaunchProfileId
         "src/runners/rpc-host/daemon.ts": ["exports"],
         // pre-existing at origin dev 4686e425b5: unused export(s) readTextIfPresent, readTextIfPresentAsync, writeTextDurablyAsync
         "src/runners/rpc-host/durable-json.ts": ["exports"],
@@ -3998,8 +3994,10 @@
         "extensions/omo-memory-memfs.js",
         "extensions/omo-memory-palace.js",
         "extensions/omo-memory-sync.js",
+        "extensions/omo-memory-sync-rpc.js",
         "extensions/omo-recall-store.js",
         "extensions/omo-device-service.js",
+        "extensions/omo-claude-code.js",
         "extensions/omo-session-history.js",
         "extensions/omo-task.js",
         "extensions/omo-telemetry-otlp.js",
@@ -4048,7 +4046,7 @@
         "scripts/build-extension.test-support.mjs": ["exports"],
         // pre-existing at origin dev 4686e425b5: unused export(s) buildInstallCli, checkInstallCliCurrent
         "scripts/build-install.mjs": ["exports"],
-        // pre-existing at origin dev 4686e425b5: unused export(s) traceBundleInputs, INSTALL_LIFECYCLES
+        // pre-existing at origin dev 4686e425b5: unused export(s) INSTALL_LIFECYCLES
         "scripts/bundle-inputs.mjs": ["exports"],
         // pre-existing at origin dev 4686e425b5: unused export(s) stageAstGrepMcpRuntime
         "scripts/stage-ast-grep-mcp-runtime.mjs": ["exports"],

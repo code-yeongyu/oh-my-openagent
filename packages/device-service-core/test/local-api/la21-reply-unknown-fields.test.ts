@@ -42,6 +42,7 @@ const answers = {
   "device.info": { device: { id: PEER, name: "studio" } },
   "endpoints.register": {},
   "endpoints.unregister": {},
+  "endpoints.list": { agent_dirs: ["/home/user/.omo/agent"] },
   "devices.list": { devices: [deviceRow] },
   "sessions.list": { query_id: "q1" },
   "session.attach": { attach: "a1" },
@@ -63,6 +64,7 @@ const answers = {
   "delivery.pending": {},
   "delivery.drained": { kept: false },
   "peer.admitted": { admitted: true },
+  "machine.batch": { batch_id: COMMAND_ID },
 } satisfies { readonly [T in OmoSentRequestType]: ResponseData[T] } & { readonly [T in RequestType]?: ResponseData[T] }
 const answerRows = Object.entries(answers) as [RequestType, unknown][]
 const response = (data: unknown) => ({ id: "r1", type: "response", ok: true, data })

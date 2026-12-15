@@ -11,7 +11,7 @@ import { buildRpcSpawn } from "../../runners/rpc/spawn"
 import { RpcProcessRunner } from "../../runners/rpc-process"
 import { createRpcManagedRunner } from "../runner"
 import type { ManagedRunner } from "../types"
-import type { Step } from "./model-chain-answers"
+import type { ProviderCall, Step } from "./model-chain-answers"
 import { ENGINE_MODELS, startHttpProviders } from "./model-chain-http"
 
 const HOST_READY_LINE = "senpi rpc listening on"
@@ -34,7 +34,7 @@ export type EngineInput = {
 
 export type EngineRunner = {
   readonly runner: ManagedRunner
-  readonly calls: readonly string[]
+  readonly calls: readonly ProviderCall[]
   stop(): Promise<void>
 }
 
@@ -72,7 +72,9 @@ export async function startEngineRunner(kind: EngineRunnerKind, input: EngineInp
   }
   try {
     const engine =
-      kind === "process" ? processEngine(env, input.hiddenCapabilities ?? []) : await hostEngine(input.root, env)
+      kind === "process"
+        ? processEngine(env, input.hiddenCapabilities ?? [])
+        : await hostEngine(input.root, env, agentDir)
     return {
       runner: engine.runner,
       calls: providers.calls,
@@ -163,15 +165,40 @@ export type SocketHost = {
   stop(): Promise<void>
 }
 
-/** A real multi-session senpi host process listening on a short socket, with no extensions or skills. */
-export async function startSocketHost(root: string, engineEnv: Readonly<Record<string, string>>): Promise<SocketHost> {
+/**
+ * A real multi-session senpi host process listening on a short socket, with no skills and, unless `discovery` is
+ * "on", no extensions.
+ */
+export async function startSocketHost(
+  root: string,
+  engineEnv: Readonly<Record<string, string>>,
+  discovery: "on" | "off" = "off",
+): Promise<SocketHost> {
   // A socket host advertises `extension_events` (a capability omo requires of a task host) only for this client set.
-  const env = { ...engineEnv, SENPI_RPC_CLIENT_CAPABILITIES: "extension_events" }
+  // The host's own temp files (its per-user RPC host lock dir among them) stay in this test's root, never the
+  // machine's shared temp dir. Windows resolves TEMP/TMP rather than TMPDIR.
+  const hostTmp = join(root, "host-tmp")
+  mkdirSync(hostTmp, { recursive: true })
+  const env = {
+    ...engineEnv,
+    TMPDIR: hostTmp,
+    TEMP: hostTmp,
+    TMP: hostTmp,
+    SENPI_RPC_CLIENT_CAPABILITIES: "extension_events",
+  }
   const { dir: socketDir, socket } = shortSocketDir("model-chain-host", "h.sock")
   const rpcEntry = fileURLToPath(import.meta.resolve("@code-yeongyu/senpi/rpc-entry"))
   const host = spawn(
     process.execPath,
-    [rpcEntry, "--listen", socket, "--session-runtime", "in-process", "--no-extensions", "--no-skills"],
+    [
+      rpcEntry,
+      "--listen",
+      socket,
+      "--session-runtime",
+      "in-process",
+      ...(discovery === "on" ? [] : ["--no-extensions"]),
+      "--no-skills",
+    ],
     { cwd: root, env, stdio: ["ignore", "ignore", "pipe"] },
   )
   const stop = async () => {
@@ -187,17 +214,22 @@ export async function startSocketHost(root: string, engineEnv: Readonly<Record<s
   return { socket, pid: host.pid ?? 0, stop }
 }
 
-async function hostEngine(root: string, engineEnv: Readonly<Record<string, string>>): Promise<Engine> {
+async function hostEngine(
+  root: string,
+  engineEnv: Readonly<Record<string, string>>,
+  agentDir: string,
+): Promise<Engine> {
   const { socket, pid, stop } = await startSocketHost(root, engineEnv)
   const clients: HostSessionClient[] = []
   const runner = new RpcHostRunner({
-    createClient: (socketPath) => {
-      const client = new HostSessionClient({ socketPath })
+    createClient: (socketPath, _taskId, keyRoot) => {
+      const client = new HostSessionClient({ socketPath, keyRoot })
       clients.push(client)
       return client
     },
     policy: "upgrade",
-    agentDir: join(root, "host-index"),
+    // As in production, the runner's agent dir is the one its host was launched in (and wrote its launch key to).
+    agentDir,
     env: {},
     heartbeatIntervalMs: 60_000,
     closeGraceMs: 50,

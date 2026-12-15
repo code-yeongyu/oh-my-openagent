@@ -1,5 +1,13 @@
-import { isDirectoryPath, resolveReadablePathInsideContext, withLspClient } from "../lsp/client-wrapper.js"
+import {
+  formatServerLookupError,
+  isDirectoryPath,
+  resolveReadablePathInsideContext,
+  withLspClient,
+} from "../lsp/client-wrapper.js"
 import { DEFAULT_MAX_DIAGNOSTICS } from "../lsp/constants.js"
+import { effectiveExtension } from "../lsp/effective-extension.js"
+import { LspServerLookupError } from "../lsp/errors.js"
+import { unclaimedExtensionLookup } from "../lsp/server-resolution.js"
 import type { BunProjectChecksOptions } from "../lsp/bun-project-checks.js"
 import { aggregateDiagnosticsForDirectory } from "../lsp/directory-diagnostics.js"
 import { filterDiagnosticsBySeverity, formatDiagnostic } from "../lsp/formatters.js"
@@ -73,6 +81,7 @@ export async function executeLspDiagnostics(
         totalDiagnostics: output.totalDiagnostics,
         truncated: false,
         fileFailures: [...output.fileFailures],
+        ...(output.unconfirmedFiles.length ? { unconfirmedFiles: output.unconfirmedFiles } : {}),
       }
       return text(output.output, details)
     }
@@ -102,13 +111,14 @@ export async function executeLspDiagnostics(
     const total = diagnostics.length
     const truncated = total > DEFAULT_MAX_DIAGNOSTICS
     const limited = truncated ? diagnostics.slice(0, DEFAULT_MAX_DIAGNOSTICS) : diagnostics
-    const output =
+    const found =
       total === 0
         ? "No diagnostics found"
         : [
             ...(truncated ? [`Found ${total} diagnostics (showing first ${DEFAULT_MAX_DIAGNOSTICS}):`] : []),
             ...limited.map(formatDiagnostic),
           ].join("\n")
+    const output = result.unconfirmed === undefined ? found : `${result.unconfirmed.message}\n${found}`
     const details: LspDiagnosticsDetails = {
       filePath,
       severity,
@@ -116,18 +126,35 @@ export async function executeLspDiagnostics(
       diagnostics: diagnostics.map((diagnostic) => ({ file: absPath, diagnostic })),
       totalDiagnostics: total,
       truncated,
+      ...(result.unconfirmed === undefined ? {} : { unconfirmed: result.unconfirmed.message }),
     }
     return text(output, details)
   } catch (error) {
-    const missingDependency = missingDependencyResult(error, {
-      filePath,
-      severity,
-      mode: "file",
-      diagnostics: [],
-      totalDiagnostics: 0,
-      truncated: false,
-    } satisfies Omit<LspDiagnosticsDetails, "error" | "errorKind">)
+    const missingDependency = missingDependencyResult(error, fileFailureDetails(filePath, severity))
     if (missingDependency) return missingDependency
     throw error
   }
+}
+
+/**
+ * The answer {@link executeLspDiagnostics} gives a file whose extension no server claims, decided from config
+ * alone; undefined for any other input. A caller that only proxies the tool can return it without starting the
+ * process that would serve the request.
+ */
+export function unclaimedFileDiagnostics(params: Record<string, unknown>): ToolExecutionResult | undefined {
+  const filePath = params["filePath"]
+  if (typeof filePath !== "string" || filePath.length === 0) return undefined
+  const absPath = resolveReadablePathInsideContext(filePath)
+  if (isDirectoryPath(absPath)) return undefined
+  const lookup = unclaimedExtensionLookup(effectiveExtension(absPath))
+  if (lookup === undefined) return undefined
+  const error = new LspServerLookupError(formatServerLookupError(lookup), lookup)
+  return missingDependencyResult(error, fileFailureDetails(filePath, severityFilter(params))) ?? undefined
+}
+
+function fileFailureDetails(
+  filePath: string,
+  severity: LspDiagnosticsDetails["severity"],
+): Omit<LspDiagnosticsDetails, "error" | "errorKind"> {
+  return { filePath, severity, mode: "file", diagnostics: [], totalDiagnostics: 0, truncated: false }
 }

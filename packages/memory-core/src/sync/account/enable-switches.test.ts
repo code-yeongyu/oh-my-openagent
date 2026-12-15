@@ -5,7 +5,7 @@ import { appendEntries, emptyChain } from "../crypto/chain.ts"
 import { createRejectionCounter } from "../crypto/rejection.ts"
 import { pinTrustAnchor } from "../crypto/trust-pin.ts"
 import { entryOf, deviceKeyring } from "../genesis/vector.test-support.ts"
-import { disableSync, isDeviceSyncOff } from "./device-switch.ts"
+import { disableSync, isDeviceSyncOff, syncPinFiles } from "./device-switch.ts"
 import { enableSync } from "./enable.ts"
 import { createAccountHttp } from "./http.ts"
 import { createPairingHttp } from "./pairing-http.ts"
@@ -88,13 +88,39 @@ test("#given this device's sync was turned off #when enable turns its switch on 
   const f = await fixture()
   cleanups.push(f.close)
   await disableSync({ ...f.input, pairing: { ...f.input.pairing, disableDeviceSync: async () => ({ ok: true }) } })
-  expect(await isDeviceSyncOff(f.input.pinDir, ACCOUNT)).toBe(true)
+  expect(await isDeviceSyncOff(f.input.pinDir, ACCOUNT, f.input.serviceDeviceId)).toBe(true)
   expect(await enableSync(f.input)).toMatchObject({ kind: "joined" })
   expect(f.server.switches).toEqual([
     '/v1/account/sync {"enabled":true}',
     '/v1/devices/service-first/sync {"enabled":true}',
   ])
-  expect(await isDeviceSyncOff(f.input.pinDir, ACCOUNT)).toBe(false)
+  expect(await isDeviceSyncOff(f.input.pinDir, ACCOUNT, f.input.serviceDeviceId)).toBe(false)
+})
+
+test("#given the service turned this device off but the local mark failed #when disable runs again against the service's confirmation contract #then both halves end off (#14150)", async () => {
+  const f = await fixture({ confirmDeviceOff: true })
+  cleanups.push(f.close)
+  const pull = async () =>
+    (await fetch(`${f.server.url}/v1/sync/batches?after=0`, { headers: syncRequestHeaders(f.options.token()) })).status
+  const off = () => isDeviceSyncOff(f.input.pinDir, ACCOUNT, f.input.serviceDeviceId)
+  expect(await enableSync(f.input)).toMatchObject({ kind: "joined" })
+  expect(await pull()).toBe(200)
+  const failingMark = {
+    ...syncPinFiles(f.input.pinDir),
+    markOff: async () => {
+      throw new Error("synthetic mark write failure")
+    },
+  }
+  await expect(disableSync({ ...f.input, files: failingMark })).rejects.toThrow("synthetic mark write failure")
+  // The halves disagree: the service refuses this device's sync while it is still on here.
+  expect(f.server.enabled("service-first")).toBe(false)
+  expect(await pull()).toBe(403)
+  expect(await off()).toBe(false)
+
+  expect(await disableSync(f.input)).toEqual({ kind: "off" })
+  expect(await off()).toBe(true)
+  expect(f.server.enabled("service-first")).toBe(false)
+  expect(f.server.switches.filter((line) => line.includes('"enabled":false'))).toHaveLength(2)
 })
 
 for (const missing of ["serviceOrigin", "rpId", "userName"] as const) {
@@ -214,6 +240,7 @@ test("#given a joined device whose pin was retired #when it opens a session and 
     await openAccountSession({
       ...http,
       account: ACCOUNT,
+      serviceDeviceId: "service-device",
       keyring: second,
       pinDir: joiner.pinDir,
       spaceId: new Uint8Array(16).fill(3),

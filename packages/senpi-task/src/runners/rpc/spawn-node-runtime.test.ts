@@ -1,10 +1,11 @@
 import { spawnSync } from "node:child_process"
-import { mkdtempSync, rmSync } from "node:fs"
+import { mkdtempSync, readFileSync, rmSync } from "node:fs"
+import { createRequire } from "node:module"
 import { dirname, join } from "node:path"
 import { pathToFileURL } from "node:url"
 import { expect, test } from "bun:test"
 
-test("#given Senpi hides rpc-entry from Node exports #when building a fallback spawn #then it uses the physical dist entry", async () => {
+test("#given Senpi exports rpc-entry for import only #when Node builds a fallback spawn #then it uses the entry the package manifest declares", async () => {
   const sourceDir = dirname(import.meta.path)
   const bundleDir = mkdtempSync(join(sourceDir, ".spawn-node-runtime-"))
 
@@ -45,7 +46,14 @@ test("#given Senpi hides rpc-entry from Node exports #when building a fallback s
     })
 
     expect(`${child.status}\n${child.stderr}`).toBe("0\n")
-    expect(child.stdout.trim()).toEndWith(join("dist", "rpc-entry.js"))
+    const senpiRoot = dirname(createRequire(import.meta.url).resolve("@code-yeongyu/senpi/package.json"))
+    const declared = (
+      JSON.parse(readFileSync(join(senpiRoot, "package.json"), "utf8")) as {
+        exports: Record<string, { import: string }>
+      }
+    ).exports["./rpc-entry"]?.import
+    expect(declared).toBeDefined()
+    expect(child.stdout.trim()).toEndWith(join("@code-yeongyu", "senpi", declared ?? ""))
   } finally {
     rmSync(bundleDir, { recursive: true, force: true })
   }
