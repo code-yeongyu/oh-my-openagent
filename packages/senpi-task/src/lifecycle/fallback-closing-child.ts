@@ -77,7 +77,10 @@ export async function endClosingFallbackChild(
 async function withinHandoffGrace(context: LifecycleContext, late: Promise<boolean>): Promise<boolean> {
   let timer: IdleReclaimerTimer | undefined
   const expired = new Promise<false>((resolve) => {
-    timer = context.hostCloseScheduler.setInterval(() => resolve(false), Math.max(0, context.fallbackHandoffCloseGraceMs))
+    timer = context.hostCloseScheduler.setInterval(
+      () => resolve(false),
+      Math.max(0, context.fallbackHandoffCloseGraceMs),
+    )
     timer.unref?.()
   })
   try {

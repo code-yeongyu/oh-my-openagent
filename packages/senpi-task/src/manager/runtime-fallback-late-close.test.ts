@@ -65,7 +65,13 @@ describe("runtime fallback whose failed-rung close is answered late (#16901)", (
     const runner: ManagedRunner = {
       start: async (spec) =>
         adaptRpcHandle(
-          await rpc.start({ task_id: spec.taskId, cwd: project, state_dir: spec.stateDir, prompt: spec.prompt, model: spec.model }),
+          await rpc.start({
+            task_id: spec.taskId,
+            cwd: project,
+            state_dir: spec.stateDir,
+            prompt: spec.prompt,
+            model: spec.model,
+          }),
         ),
     }
     const config = settings()
@@ -76,7 +82,12 @@ describe("runtime fallback whose failed-rung close is answered late (#16901)", (
       runners: { process: runner, "in-process": runner },
       planner: () => ({
         kind: "resolved",
-        plan: { model: "test/old", requested_model: rung("old"), resolved_model: rung("old"), fallback_models: [rung("next")] },
+        plan: {
+          model: "test/old",
+          requested_model: rung("old"),
+          resolved_model: rung("old"),
+          fallback_models: [rung("next")],
+        },
       }),
       destruction: { destroyResidentTask: (taskId, cause) => lifecycle.destroyResidentTask(taskId, cause) },
     })
