@@ -3,7 +3,7 @@ name: Computer live macOS probe
 on:
   workflow_dispatch:
     inputs:
-      probe:
+      mode:
         description: "spaces: synthetic placement replay only; live: existing live probe suite"
         type: choice
         options: [live, spaces]
@@ -41,7 +41,7 @@ jobs:
           bun-version: "1.4.4"
 
       - name: Replay synthetic placement fixtures only
-        if: inputs.probe == 'spaces'
+        if: inputs.mode == 'spaces'
         shell: bash
         env:
           PROBE_IMAGE: ${{ matrix.os }}
@@ -56,19 +56,19 @@ jobs:
           bun ./hosted-macos-spaces.ts | tee -a "$GITHUB_STEP_SUMMARY"
 
       - name: Probe live accessibility, input and capture
-        if: inputs.probe == 'live'
+        if: inputs.mode == 'live'
         env:
           PROBE_IMAGE: ${{ matrix.os }}
         run: bun script/qa/computer/probes/hosted-macos-live.ts --out "$RUNNER_TEMP/hosted-macos-live"
 
       - name: Probe pid-routed delivery (P2 matrix)
-        if: always() && inputs.probe == 'live'
+        if: always() && inputs.mode == 'live'
         env:
           PROBE_IMAGE: ${{ matrix.os }}
         run: bun script/qa/computer/probes/hosted-macos-live.ts --pid-route --out "$RUNNER_TEMP/hosted-macos-live-pid-route"
 
       - name: Upload pid-route matrix
-        if: always() && inputs.probe == 'live'
+        if: always() && inputs.mode == 'live'
         uses: actions/upload-artifact@v7
         with:
           name: hosted-macos-pid-route-${{ matrix.os }}
@@ -76,7 +76,7 @@ jobs:
           if-no-files-found: error
 
       - name: Upload ledger fragment
-        if: always() && inputs.probe == 'live'
+        if: always() && inputs.mode == 'live'
         uses: actions/upload-artifact@v7
         with:
           name: hosted-macos-live-${{ matrix.os }}
@@ -84,7 +84,7 @@ jobs:
           if-no-files-found: error
 
       - name: Write job summary
-        if: always() && inputs.probe == 'live'
+        if: always() && inputs.mode == 'live'
         shell: bash
         env:
           JOB_SUMMARY_TITLE: Hosted macOS live probe (${{ matrix.os }})
@@ -98,7 +98,7 @@ jobs:
   ledger:
     name: hosted macos live ledger
     needs: [probe]
-    if: always() && github.event_name != 'pull_request' && inputs.probe == 'live'
+    if: always() && github.event_name != 'pull_request' && inputs.mode == 'live'
     runs-on: ${{ github.repository == 'code-yeongyu/oh-my-openagent' && (github.event_name != 'pull_request' || github.event.pull_request.head.repo.full_name == github.repository) && 'instabox-small' || 'ubuntu-26.04' }}
     timeout-minutes: 10
     steps:
