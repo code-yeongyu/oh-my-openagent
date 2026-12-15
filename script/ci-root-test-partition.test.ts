@@ -146,7 +146,7 @@ describe("root test CI partition", () => {
     }
 
     const linux = linuxTestJobs()
-    expect(linux).toContain("name: test\n    needs: [ci-mode, test-linux]")
+    expect(linux).toContain("name: test\n    needs: [ci-mode, test-linux, web-doc-tests, web-doc-guard]")
     expect(linux).toContain('- os: ubuntu-latest\n            shard: "1/2"')
     expect(linux).toContain('- os: ubuntu-latest\n            shard: "2/2"')
     expect(linux).toContain("LEG_JOB_STATUS: ${{ needs.test-linux.result }}")
