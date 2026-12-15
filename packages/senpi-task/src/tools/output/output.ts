@@ -64,8 +64,7 @@ export function runTaskOutput(
   // and only enumerate for name resolution, misses, and foreign ids (whose not-found reply lists
   // the session's known tasks). The direct record carries the same live projection list() builds.
   const direct = exactRecord(deps.manager, params.task_id, callerSessionId)
-  const candidates =
-    direct === undefined ? scopedCandidates(deps.manager.list.bind(deps.manager), callerSessionId) : []
+  const candidates = direct === undefined ? scopedCandidates(deps.manager.list.bind(deps.manager), callerSessionId) : []
   const record = direct ?? resolveTarget(candidates, idOrName)
   if (record === undefined) return Promise.resolve(notFound(candidates, idOrName))
 

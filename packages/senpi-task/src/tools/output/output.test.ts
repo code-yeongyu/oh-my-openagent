@@ -26,7 +26,11 @@ function depsFrom(records: readonly TaskRecord[], reader?: () => TranscriptReadR
   }
 }
 
-function countingDeps(records: readonly TaskRecord[]): { deps: TaskOutputDeps; listCalls(): number; getCalls(): number } {
+function countingDeps(records: readonly TaskRecord[]): {
+  deps: TaskOutputDeps
+  listCalls(): number
+  getCalls(): number
+} {
   let lists = 0
   let gets = 0
   const deps: TaskOutputDeps = {
@@ -41,7 +45,8 @@ function countingDeps(records: readonly TaskRecord[]): { deps: TaskOutputDeps; l
           scope.scope === "all"
             ? records
             : records.filter(
-                (record) => record.parent_session_id === scope.session_id || record.root_session_id === scope.session_id,
+                (record) =>
+                  record.parent_session_id === scope.session_id || record.root_session_id === scope.session_id,
               )
         return filtered.map((record) => ({ record }))
       },
