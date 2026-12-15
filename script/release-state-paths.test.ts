@@ -109,9 +109,9 @@ describe("#given the release stamp's path check", () => {
 
   test("#then prepare-release-state pipes its staged stamp through the check before committing", () => {
     const workflow = load(readFileSync(new URL("../.github/workflows/publish.yml", import.meta.url), "utf8")) as {
-      jobs: { "prepare-release-state": { steps: { id?: string; run?: string }[] } }
+      jobs: { "generate-release-state": { steps: { id?: string; run?: string }[] } }
     }
-    const run = workflow.jobs["prepare-release-state"].steps.find((step) => step.id === "prepare")?.run ?? ""
+    const run = workflow.jobs["generate-release-state"].steps.find((step) => step.id === "prepare")?.run ?? ""
     const checkAt = run.indexOf(
       "git diff --cached --no-renames --name-only -z | node script/release-state-paths.mjs --check",
     )

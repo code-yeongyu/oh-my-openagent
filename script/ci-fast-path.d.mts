@@ -17,6 +17,7 @@ export type CiMode = {
 
 export function isRuntimePath(path: string): boolean
 export function isPlatformSensitivePath(path: string): boolean
+export function diffReader(baseSha: string, headSha: string, cwd?: string): (path: string) => string | undefined
 export function classifyCiMode(input: {
   readonly eventName: string
   readonly ref?: string
