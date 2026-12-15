@@ -7,6 +7,12 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+## [5.1.119] - 2026-12-14
+
+### Fixed
+
+- A live terminal can receive queued messages again when a replacement process finds that the terminal already owns the session. Previously, each handoff could block delivery for another minute. ([#16799](https://github.com/code-yeongyu/oh-my-openagent/pull/16799))
+
 ## [5.1.116] - 2026-12-14
 
 ### Fixed
