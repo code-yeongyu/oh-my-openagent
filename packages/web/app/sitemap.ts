@@ -18,12 +18,10 @@ const PUBLIC_ROUTES = [
   ...DOC_GUIDE_PAGES.map(({ slug }) => `/docs/${slug}`),
   "/manifesto",
   "/manifesto/2026-01",
-  "/terms",
-  "/privacy",
 ]
 
 export default function sitemap(): MetadataRoute.Sitemap {
-  return PUBLIC_ROUTES.flatMap((route) =>
+  const localized = PUBLIC_ROUTES.flatMap((route) =>
     locales.map((locale) => ({
       url: `${BASE_URL}/${locale}${route}`,
       lastModified: new Date(),
@@ -31,4 +29,5 @@ export default function sitemap(): MetadataRoute.Sitemap {
       priority: route === "" ? 1 : 0.8,
     })),
   )
+  return [...localized, { url: `${BASE_URL}/terms` }, { url: `${BASE_URL}/privacy` }]
 }

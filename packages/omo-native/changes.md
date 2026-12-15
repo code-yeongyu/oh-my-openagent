@@ -1,3 +1,17 @@
+## 2026-12-14 - Show the device service database size (#16241)
+
+The launcher reads the file size from the configured device service directory without opening SQLite or contacting the service. The count excludes the write-ahead log.
+
+## 2026-10-05 - `omo doctor` reports an unresolvable agent prompt_append value (#9560)
+
+`configDoctorLines` (`config-doctor-runtime.ts`) read only `omo-config-core`'s loader view, which never runs the
+omo-senpi `agents.<name>.prompt_append` resolution, so a `file://` value that cannot be read stayed invisible:
+the loader accepted it, the extension dropped the append and reported a diagnostic, and `omo doctor` printed
+nothing. Doctor now emits those diagnostics as
+`WARN config: <file>: agents.<name>.prompt_append could not be resolved (<reason>): <value>` through the same
+`loadSenpiOmoConfig` resolution the extension runs (exposed as the `@oh-my-opencode/omo-senpi/config-resolution`
+subpath), and a resolvable value adds no line.
+
 ## 2026-10-01 - `omo update` on npm 11+ explains the allowScripts notice and never passes `--allow-scripts` (#9281)
 
 npm 11+ ends a global install with a notice that some packages have install scripts not covered by `allowScripts` (npm 12
