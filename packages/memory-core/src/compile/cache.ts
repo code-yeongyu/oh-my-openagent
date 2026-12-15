@@ -4,6 +4,8 @@ import type { CompiledBlockStore } from "./block-persist"
 import { compileMemoryBlockWithReads, type CompileMemoryBlockOptions, type MemoryExpiry } from "./compile"
 import { expirySlot } from "./expiry-slot"
 import { DEFAULT_EXTERNAL_PROJECTION_LIMITS } from "./external-projection-limits"
+import { InFlightReads } from "./in-flight-reads"
+import type { loadExternalProjectionRenderer } from "./external-projection-loader"
 
 export const MEMORY_TEMPLATE_STRUCTURE_VERSION = "senpi-memory-v2"
 
@@ -14,11 +16,7 @@ export const MEMORY_TEMPLATE_STRUCTURE_VERSION = "senpi-memory-v2"
 export const MEMORY_BLOCK_COMPILER_VERSION = 2
 
 export function hashMemoryTemplate(template: string): string {
-  return createHash("sha256")
-    .update(MEMORY_TEMPLATE_STRUCTURE_VERSION)
-    .update("\0")
-    .update(template)
-    .digest("hex")
+  return createHash("sha256").update(MEMORY_TEMPLATE_STRUCTURE_VERSION).update("\0").update(template).digest("hex")
 }
 
 export interface CompiledBlockStoreModule {
@@ -36,7 +34,11 @@ export interface MemoryBlockCacheOptions {
    * Called when a compile fell back after a failed git read. That block serves this turn only: it is never stored,
    * and the next process compiles the commit again.
    */
-  readonly onDegraded?: (degraded: { readonly dir: string; readonly revision: string; readonly reasons: readonly string[] }) => void
+  readonly onDegraded?: (degraded: {
+    readonly dir: string
+    readonly revision: string
+    readonly reasons: readonly string[]
+  }) => void
   /** Identifies the build serving blocks; part of every persisted key, so an upgrade never reads an older build's. */
   readonly build?: string
   /**
@@ -46,6 +48,7 @@ export interface MemoryBlockCacheOptions {
   readonly storeBudgetMs?: number
   /** The clock `expires` is evaluated against when a compile names no instant. */
   readonly now?: () => number
+  readonly loadExternalProjectionRenderer?: typeof loadExternalProjectionRenderer
 }
 
 const DEFAULT_STORE_BUDGET_MS = 25
@@ -72,7 +75,7 @@ export class MemoryBlockCache {
   private readonly options: MemoryBlockCacheOptions
   private module: Promise<CompiledBlockStoreModule | undefined> | undefined
   private readonly stores = new Map<string, CompiledBlockStore>()
-  private readonly computing = new Set<Promise<unknown>>()
+  private readonly reads = new InFlightReads()
 
   constructor(options: MemoryBlockCacheOptions = {}) {
     this.options = options
@@ -87,23 +90,33 @@ export class MemoryBlockCache {
    * passes that commit so later memory commits cannot change the bytes it injects, and passes the pin instant as
    * `asOfMs` so a file expiring later does not change them either.
    */
-  async compile(
+  compile(
     repo: GitMemoryRepo,
     template: string,
     options: CompileMemoryBlockOptions,
     pinnedRevision?: string | null,
     asOfMs?: number,
   ): Promise<string> {
-    return (await this.compileWithExpiries(repo, template, options, pinnedRevision, asOfMs)).block
+    return this.compileWithExpiries(repo, template, options, pinnedRevision, asOfMs).then((compiled) => compiled.block)
   }
 
   /** `compile`, plus the revision's `expires` instants, so a pinned caller can announce what expired after its pin. */
-  async compileWithExpiries(
+  compileWithExpiries(
     repo: GitMemoryRepo,
     template: string,
     options: CompileMemoryBlockOptions,
     pinnedRevision?: string | null,
     asOfMs?: number,
+  ): Promise<CompiledMemoryBlock> {
+    return this.track(() => this.compileWithExpiriesAt(repo, template, options, pinnedRevision, asOfMs))
+  }
+
+  private async compileWithExpiriesAt(
+    repo: GitMemoryRepo,
+    template: string,
+    options: CompileMemoryBlockOptions,
+    pinnedRevision: string | null | undefined,
+    asOfMs: number | undefined,
   ): Promise<CompiledMemoryBlock> {
     const revision = pinnedRevision === undefined ? await repo.head() : pinnedRevision
     const at = asOfMs ?? (this.options.now ?? Date.now)()
@@ -115,20 +128,28 @@ export class MemoryBlockCache {
     const existing = slot === undefined ? undefined : entry.blocks.get(slot)
     if (existing !== undefined) return existing
 
-    const pending = revision === null
-      ? compileMemoryBlockWithReads(repo, null, options, at)
-      : this.compileStored(repo, `block:${key}:${JSON.stringify(options)}`, revision, options, at)
+    const computing =
+      revision === null
+        ? compileMemoryBlockWithReads(repo, null, options, at)
+        : this.compileStored(repo, `block:${key}:${JSON.stringify(options)}`, revision, options, at)
+    const pending = computing.then(({ block, expiries, degraded }) => {
+      if (degraded.length === 0) {
+        entry.expiries ??= expiries
+        entry.blocks.set(expirySlot(expiries, at), pending)
+      } else if (slot !== undefined && entry.blocks.get(slot) === pending) {
+        entry.blocks.delete(slot)
+      }
+      return { block, expiries }
+    })
     if (slot === undefined) entry.first = pending
     else entry.blocks.set(slot, pending)
     try {
-      const compiled = await pending
-      entry.expiries ??= compiled.expiries
-      entry.blocks.set(expirySlot(compiled.expiries, at), pending)
-      return compiled
+      return await pending
     } catch (error) {
-      if (entry.first === pending) entry.first = undefined
       if (slot !== undefined && entry.blocks.get(slot) === pending) entry.blocks.delete(slot)
       throw error
+    } finally {
+      if (entry.first === pending) entry.first = undefined
     }
   }
 
@@ -151,23 +172,23 @@ export class MemoryBlockCache {
     revision: string,
     options: CompileMemoryBlockOptions,
     asOfMs: number,
-  ): Promise<CompiledMemoryBlock> {
+  ): Promise<CompiledMemoryBlock & { readonly degraded: readonly string[] }> {
     const store = this.options.store === undefined ? undefined : await this.storeWithin(repo.dir)
     const key = this.persistKey(revision, name)
     const stored = store === undefined ? undefined : await store.getBlock(key)
     if (stored !== undefined && stored.slot === expirySlot(stored.expiries, asOfMs)) {
-      return { block: stored.block, expiries: stored.expiries }
+      return { block: stored.block, expiries: stored.expiries, degraded: [] }
     }
-    const computed = compileMemoryBlockWithReads(repo, revision, options, asOfMs)
-    this.computing.add(computed)
-    try {
-      const { block, degraded, expiries } = await computed
-      if (degraded.length > 0) this.options.onDegraded?.({ dir: repo.dir, revision, reasons: degraded })
-      else store?.putBlock(key, { block, expiries, slot: expirySlot(expiries, asOfMs) })
-      return { block, expiries }
-    } finally {
-      this.computing.delete(computed)
-    }
+    const { block, degraded, expiries } = await compileMemoryBlockWithReads(
+      repo,
+      revision,
+      options,
+      asOfMs,
+      this.options.loadExternalProjectionRenderer,
+    )
+    if (degraded.length > 0) this.options.onDegraded?.({ dir: repo.dir, revision, reasons: degraded })
+    else store?.putBlock(key, { block, expiries, slot: expirySlot(expiries, asOfMs) })
+    return { block, expiries, degraded }
   }
 
   private persistKey(revision: string, name: string): string {
@@ -180,7 +201,16 @@ export class MemoryBlockCache {
    * the value of that commit (`persist`), never a fallback produced by a failed read. Without a store this is
    * `compute()`.
    */
-  async remember(
+  remember(
+    repo: GitMemoryRepo,
+    name: string,
+    revision: string,
+    compute: () => Promise<{ readonly value: string; readonly persist: boolean }>,
+  ): Promise<string> {
+    return this.track(() => this.rememberAt(repo, name, revision, compute))
+  }
+
+  private async rememberAt(
     repo: GitMemoryRepo,
     name: string,
     revision: string,
@@ -191,20 +221,27 @@ export class MemoryBlockCache {
     const store = await this.storeWithin(repo.dir)
     const stored = store === undefined ? undefined : await store.get(key)
     if (stored !== undefined) return stored
-    const computed = compute()
-    this.computing.add(computed)
-    try {
-      const { value, persist } = await computed
-      if (persist) store?.put(key, value)
-      return value
-    } finally {
-      this.computing.delete(computed)
-    }
+    const { value, persist } = await compute()
+    if (persist) store?.put(key, value)
+    return value
   }
 
-  /** Settles once no compile that may store a value, and no store write this cache started, is running. */
+  /**
+   * Runs `work` as this cache's own: settled() waits for it. A caller that reads the repository before handing the
+   * result to compile() (a prebuild reading HEAD) runs that read through here, so no git read it starts outlives
+   * settled().
+   */
+  track<T>(work: () => Promise<T>): Promise<T> {
+    return this.reads.track(work)
+  }
+
+  /**
+   * Settles once nothing this cache started is running: no compile or remember() call from its first git read on
+   * (HEAD, the store load, the block compile), no track()ed work, and no store write. A session shutdown waits on
+   * this before the identity directory may be removed (#11135).
+   */
   async settled(): Promise<void> {
-    while (this.computing.size > 0) await Promise.allSettled([...this.computing])
+    await this.reads.settled()
     await Promise.all([...this.stores.values()].map((store) => store.settled()))
   }
 

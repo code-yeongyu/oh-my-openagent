@@ -6,18 +6,16 @@ import {
 } from "@oh-my-opencode/telemetry-core"
 import type {
   PostHogActivityCaptureState,
+  TelemetryDiagnosticInput,
   TelemetryOsProvider,
   TelemetryTransportFactory,
 } from "@oh-my-opencode/telemetry-core"
 
 import { getActivityStateDir } from "./data-path"
+import { isOmoConfigTelemetryEnabled } from "./config-gate"
 import { writeTelemetryDiagnostic } from "./diagnostics"
 import { getPostHogActivityCaptureState } from "./posthog-activity-state"
-import {
-  DEFAULT_POSTHOG_API_KEY,
-  DEFAULT_POSTHOG_HOST,
-  createCodexTelemetryProductConfig,
-} from "./product-identity"
+import { DEFAULT_POSTHOG_API_KEY, DEFAULT_POSTHOG_HOST, createCodexTelemetryProductConfig } from "./product-identity"
 
 export { DEFAULT_POSTHOG_API_KEY, DEFAULT_POSTHOG_HOST }
 
@@ -69,12 +67,20 @@ function resolveActivityStateProvider(options: CreatePostHogClientOptions): Acti
   return () => getPostHogActivityCaptureState(options.now ?? new Date())
 }
 
-function createPostHogClient(
-  source: PostHogSource,
-  options: CreatePostHogClientOptions = {},
-): PostHogClient {
+function createPostHogClient(source: PostHogSource, options: CreatePostHogClientOptions = {}): PostHogClient {
+  if (!isOmoConfigTelemetryEnabled(options.env ?? process.env)) {
+    return NO_OP_POSTHOG
+  }
+
+  // An explicit state directory owns the diagnostics too: a failing transport must not write under the process's
+  // data home for an installer given another env (#13253).
+  const { stateDir } = options
+  const diagnostics =
+    stateDir === undefined
+      ? writeTelemetryDiagnostic
+      : (input: TelemetryDiagnosticInput) => writeTelemetryDiagnostic(input, new Date(), stateDir)
   const client = createTelemetryClient({
-    diagnostics: writeTelemetryDiagnostic,
+    diagnostics,
     env: options.env ?? process.env,
     osProvider: options.osProvider ?? resolveOsProvider(),
     product: createCodexTelemetryProductConfig(),
@@ -90,13 +96,14 @@ function createPostHogClient(
 
   return {
     trackActive: (reason) => {
-      const activityState = options.stateDir === undefined
-        ? activityStateProvider()
-        : getDailyActiveCaptureState({
-            diagnostics: writeTelemetryDiagnostic,
-            now: options.now,
-            stateDir: options.stateDir,
-          })
+      const activityState =
+        options.stateDir === undefined
+          ? activityStateProvider()
+          : getDailyActiveCaptureState({
+              diagnostics,
+              now: options.now,
+              stateDir: options.stateDir,
+            })
       if (!activityState.captureDaily) {
         return
       }
@@ -117,18 +124,15 @@ export function createCliPostHog(): PostHogClient {
   return createPostHogClient("cli")
 }
 
-export function createInstallPostHog(): PostHogClient {
-  return createPostHogClient("install")
+export function createInstallPostHog(options: CreatePostHogClientOptions = {}): PostHogClient {
+  return createPostHogClient("install", options)
 }
 
 export function createPluginPostHog(): PostHogClient {
   return createPostHogClient("plugin")
 }
 
-export function __createPostHogForTesting(
-  source: PostHogSource,
-  options: CreatePostHogClientOptions,
-): PostHogClient {
+export function __createPostHogForTesting(source: PostHogSource, options: CreatePostHogClientOptions): PostHogClient {
   return createPostHogClient(source, options)
 }
 

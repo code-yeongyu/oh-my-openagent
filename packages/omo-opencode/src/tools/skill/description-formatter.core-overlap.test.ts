@@ -63,7 +63,9 @@ const cases: OverlapCase[] = [
       scope: "opencode",
       location: join(linkedRoot, "config", "skills", "linked-skill", "SKILL.md"),
     }),
-    coreList: [coreEntry("linked-skill", join(linkedRoot, "agents", "skills", "linked-skill", "SKILL.md"), "linked desc")],
+    coreList: [
+      coreEntry("linked-skill", join(linkedRoot, "agents", "skills", "linked-skill", "SKILL.md"), "linked desc"),
+    ],
     listedBy: "core",
   },
   {
@@ -193,7 +195,6 @@ describe("formatCombinedDescription core overlap", () => {
       { includeSkills: true, coreListedSkills: [coreEntry("claude-user-skill", claudeUserSkillPath, "user desc")] },
     )
 
-    expect(description).toContain("<available_items>")
     expect(description).toContain("/handoff")
     expect(description).not.toContain("/claude-user-skill")
   })

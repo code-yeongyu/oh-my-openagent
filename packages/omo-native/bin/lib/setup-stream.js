@@ -11,13 +11,33 @@ import { createHash } from "node:crypto"
 import { existsSync, readFileSync } from "node:fs"
 import { join, resolve } from "node:path"
 import { detectHarnesses } from "./setup-detect.js"
-import { applyCredentials, credentialCounts, credentialPlanLines, credentialQuestion, opencodeOauthProviders, planCredentials } from "./setup-credentials.js"
-import { applyAssets, assetCounts, assetPlanLines, assetQuestion, planAssets } from "./setup-assets-import.js"
+import {
+  applyCredentials,
+  credentialCountEntries,
+  credentialPlanEntries,
+  credentialQuestion,
+  opencodeOauthProviders,
+  planCredentials,
+} from "./setup-credentials.js"
+import { applyAssets, assetCountEntries, assetPlanEntries, assetQuestion, planAssets } from "./setup-assets-import.js"
 import { planOpencodeProviders } from "./setup-opencode-providers.js"
 import { withCommandCodeProvider } from "./setup-commandcode.js"
-import { applyProviders, planProviders, providerCounts, providerPlanLines, providerQuestion } from "./setup-providers-import.js"
-import { applyModelChoices, modelChoiceCounts, modelChoicePlanLines, modelChoiceQuestion, planModelChoices } from "./setup-model-choices-import.js"
+import {
+  applyProviders,
+  planProviders,
+  providerCountEntries,
+  providerPlanEntries,
+  providerQuestion,
+} from "./setup-providers-import.js"
+import {
+  applyModelChoices,
+  modelChoiceCountEntries,
+  modelChoicePlanEntries,
+  modelChoiceQuestion,
+  planModelChoices,
+} from "./setup-model-choices-import.js"
 import { setupStageItems } from "./setup-stream-items.js"
+import { untilAborted } from "./install-abort.js"
 
 export { canonicalAgentDir } from "./agent-dir.js"
 
@@ -37,7 +57,13 @@ async function settle(work) {
 function stageResult(source, settled, disabled = false) {
   if (settled.error !== undefined) return { source, items: [], notices: [], plan: { pending: 0 }, error: settled.error }
   const plan = settled.plan
-  return { source, items: disabled ? [] : setupStageItems(source, plan), notices: plan.notices ?? [], plan, ...(disabled ? { disabled: true } : {}) }
+  return {
+    source,
+    items: disabled ? [] : setupStageItems(source, plan),
+    notices: plan.notices ?? [],
+    plan,
+    ...(disabled ? { disabled: true } : {}),
+  }
 }
 
 /**
@@ -102,16 +128,58 @@ export async function collectSetupPlans(stream) {
 }
 
 /**
+ * One line of \`omo setup --dry-run\` or of the counts after an apply, from its typed entry: a list of ids (\`none\` when
+ * empty) or a number.
+ * @param {{ key: string, value: number | readonly string[] }} entry
+ */
+export function setupEntryText(entry) {
+  if (typeof entry.value === "number") return `${entry.key}: ${entry.value}`
+  return `${entry.key}: ${entry.value.length > 0 ? entry.value.join(", ") : "none"}`
+}
+
+/**
  * In apply order: the model-choice stage runs last because a default model or category may name a
  * custom provider the stage before it carries. `present` stages report counts after the run. A
  * stage whose source failed has no plan and is never applied.
  */
 export function setupStages(plans) {
   return [
-    { id: "credentials", plan: plans.credentials, present: plans.credentials !== undefined && !plans.credentials.malformed, lines: credentialPlanLines, counts: credentialCounts, question: credentialQuestion, apply: (plan, options) => applyCredentials(plan, options) },
-    { id: "assets", plan: plans.assets, present: plans.assets?.present === true, lines: assetPlanLines, counts: assetCounts, question: assetQuestion, apply: (plan) => applyAssets(plan) },
-    { id: "providers", plan: plans.providers, present: plans.providers?.present === true, lines: providerPlanLines, counts: providerCounts, question: providerQuestion, apply: (plan, options) => applyProviders(plan, options) },
-    { id: "model-choices", plan: plans.modelChoices, present: plans.modelChoices?.present === true, lines: modelChoicePlanLines, counts: modelChoiceCounts, question: modelChoiceQuestion, apply: (plan, options) => applyModelChoices(plan, options) },
+    {
+      id: "credentials",
+      plan: plans.credentials,
+      present: plans.credentials !== undefined && !plans.credentials.malformed,
+      entries: credentialPlanEntries,
+      countEntries: credentialCountEntries,
+      question: credentialQuestion,
+      apply: (plan, options) => applyCredentials(plan, options),
+    },
+    {
+      id: "assets",
+      plan: plans.assets,
+      present: plans.assets?.present === true,
+      entries: assetPlanEntries,
+      countEntries: assetCountEntries,
+      question: assetQuestion,
+      apply: (plan, options) => applyAssets(plan, options),
+    },
+    {
+      id: "providers",
+      plan: plans.providers,
+      present: plans.providers?.present === true,
+      entries: providerPlanEntries,
+      countEntries: providerCountEntries,
+      question: providerQuestion,
+      apply: (plan, options) => applyProviders(plan, options),
+    },
+    {
+      id: "model-choices",
+      plan: plans.modelChoices,
+      present: plans.modelChoices?.present === true,
+      entries: modelChoicePlanEntries,
+      countEntries: modelChoiceCountEntries,
+      question: modelChoiceQuestion,
+      apply: (plan, options) => applyModelChoices(plan, options),
+    },
   ]
 }
 
@@ -129,7 +197,9 @@ export class SetupStaleError extends Error {
 // matches would be overwritten with the scan-time copy, so it counts as stale; an absent file is its
 // own expected state, and mtime alone never decides anything.
 function targetDigest(bytes) {
-  return createHash("sha256").update(bytes === undefined ? "\0absent" : bytes).digest("hex")
+  return createHash("sha256")
+    .update(bytes === undefined ? "\0absent" : bytes)
+    .digest("hex")
 }
 
 function staleTarget(path, expectedBytes) {
@@ -192,16 +262,28 @@ export function staleSetupTargets(plans, stageIds, written = new Set()) {
 /** The files a stage writes when it applies (resolved), so later stages of one apply can tell them apart. */
 function stageWrittenPaths(plans, id) {
   if (id === "credentials") return plans.credentials?.target === undefined ? [] : [plans.credentials.target]
-  if (id === "assets") return plans.assets?.paths?.mcp === undefined ? [] : [plans.assets.paths.mcp, ...(plans.assets.result?.skills?.added ?? []).map((skill) => join(plans.assets.paths.skills, skill.name))]
-  if (id === "providers") return [plans.providers?.paths?.models, plans.providers?.paths?.auth].filter((path) => path !== undefined)
-  if (id === "model-choices") return (plans.modelChoices?.items ?? []).map((item) => item.target?.path).filter((path) => path !== undefined)
+  if (id === "assets")
+    return plans.assets?.paths?.mcp === undefined
+      ? []
+      : [
+          plans.assets.paths.mcp,
+          ...(plans.assets.result?.skills?.added ?? []).map((skill) => join(plans.assets.paths.skills, skill.name)),
+        ]
+  if (id === "providers")
+    return [plans.providers?.paths?.models, plans.providers?.paths?.auth].filter((path) => path !== undefined)
+  if (id === "model-choices")
+    return (plans.modelChoices?.items ?? []).map((item) => item.target?.path).filter((path) => path !== undefined)
   return []
 }
 
 /** True when any of the given stages would write into a credential store. */
 export function authWritesPending(plans, stageIds) {
   const ids = new Set(stageIds)
-  const credentials = ids.has("credentials") && plans.credentials !== undefined && !plans.credentials.malformed && plans.credentials.pending > 0
+  const credentials =
+    ids.has("credentials") &&
+    plans.credentials !== undefined &&
+    !plans.credentials.malformed &&
+    plans.credentials.pending > 0
   const keys = ids.has("providers") && plans.providers !== undefined && (plans.providers.result?.keys?.length ?? 0) > 0
   return credentials || keys
 }
@@ -214,27 +296,50 @@ export function authWritesPending(plans, stageIds) {
  * and `options.staleGuard`, re-checked right before each write, refuses a stage whose target
  * changed since planning by throwing `SetupStaleError`.
  */
+// The stages an apply had written and the stage it faulted in, per thrown error, kept beside the error rather than on
+// it: the error a command prints stays exactly what the stage threw.
+const APPLY_FAULTS = new WeakMap()
+
+/** Which stages \`applySetupStages\` had applied when \`error\` left it, and the stage that threw; undefined otherwise. */
+export function setupApplyFault(error) {
+  return typeof error === "object" && error !== null ? APPLY_FAULTS.get(error) : undefined
+}
+
 export async function applySetupStages(plans, confirm, report = () => {}, options = {}) {
   const applied = new Set()
   // Files this apply already rewrote: a later stage's stale check must not mistake them for a
   // user's change (the credentials stage and the provider keys share auth.json; #10496 review).
   const written = new Set()
   for (const stage of setupStages(plans)) {
-    if (stage.id === "model-choices" && stage.plan !== undefined && plans.planChoices !== undefined && (plans.providers?.pending ?? 0) > 0 && !applied.has("providers")) {
-      const shown = new Set(plans.modelChoices.notices)
-      plans.modelChoices = await plans.planChoices([])
-      stage.plan = plans.modelChoices
-      for (const notice of plans.modelChoices.notices) if (!shown.has(notice)) report(notice)
+    try {
+      if (
+        stage.id === "model-choices" &&
+        stage.plan !== undefined &&
+        plans.planChoices !== undefined &&
+        (plans.providers?.pending ?? 0) > 0 &&
+        !applied.has("providers")
+      ) {
+        const shown = new Set(plans.modelChoices.notices)
+        // The replan is a wait inside the apply: with the call's signal (options.signal) it ends on it, before any write.
+        const replan = plans.planChoices([])
+        plans.modelChoices = await (options.signal === undefined ? replan : untilAborted(replan, options.signal))
+        stage.plan = plans.modelChoices
+        for (const notice of plans.modelChoices.notices) if (!shown.has(notice)) report(notice)
+      }
+      if (stage.plan === undefined || stage.plan.pending === 0) continue
+      if (!(await confirm(stage))) continue
+      if (options.staleGuard !== undefined) {
+        const stale = options.staleGuard(stage.id, written)
+        if (stale !== undefined && stale.length > 0) throw new SetupStaleError(stale, [...applied])
+      }
+      await stage.apply(stage.plan, { ...options, report })
+      applied.add(stage.id)
+      for (const path of stageWrittenPaths(plans, stage.id)) written.add(resolve(path))
+    } catch (error) {
+      if (typeof error === "object" && error !== null && !APPLY_FAULTS.has(error))
+        APPLY_FAULTS.set(error, { applied: [...applied], stage: stage.id })
+      throw error
     }
-    if (stage.plan === undefined || stage.plan.pending === 0) continue
-    if (!await confirm(stage)) continue
-    if (options.staleGuard !== undefined) {
-      const stale = options.staleGuard(stage.id, written)
-      if (stale !== undefined && stale.length > 0) throw new SetupStaleError(stale, [...applied])
-    }
-    await stage.apply(stage.plan, { ...options, report })
-    applied.add(stage.id)
-    for (const path of stageWrittenPaths(plans, stage.id)) written.add(resolve(path))
   }
   return applied
 }

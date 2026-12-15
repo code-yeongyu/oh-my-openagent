@@ -14,6 +14,7 @@ import type {
   DagRunSnapshot,
 } from "@oh-my-opencode/senpi-task/dag"
 
+import type { NodeChildRecord } from "./dag-quiet-nodes"
 import type { DagToolDefinitionInput } from "./dag-tool-params"
 import type { Guidance } from "../../../../senpi-task/src/pause/guidance"
 import type { PausedDagGuideCommand } from "../../../../senpi-task/src/dag/paused-controls"
@@ -38,6 +39,7 @@ export type DagToolErrorCode =
   | "run_still_active"
   | "run_paused_by_user"
   | "run_not_user_paused"
+  | "run_busy"
   | "guidance_frozen"
   | "guidance_not_found"
 
@@ -82,7 +84,12 @@ export type DagToolDetails =
   | { readonly kind: "waited"; readonly run_id: string; readonly result: DagRunResult }
   | { readonly kind: "detached"; readonly run_id: string; readonly snapshot: DagRunSnapshot }
   | { readonly kind: "cancelled"; readonly run_id: string; readonly snapshot: DagRunSnapshot }
-  | { readonly kind: "node_cancelled"; readonly run_id: string; readonly node_id: string; readonly snapshot: DagRunSnapshot }
+  | {
+      readonly kind: "node_cancelled"
+      readonly run_id: string
+      readonly node_id: string
+      readonly snapshot: DagRunSnapshot
+    }
   | {
       readonly kind: "retried"
       readonly run_id: string
@@ -128,6 +135,8 @@ export type DagToolDeps = {
   readonly send?: (runId: DagRunId, nodeId: string, message: string) => Promise<DagToolSendOutcome>
   /** Injection point for the runtime's amend entry point (edit the definition, re-enter the run). */
   readonly amend?: (runId: DagRunId, definition: DagDefinition) => Promise<DagRunSnapshot>
+  /** A node child's record, so the text can say which node waits for its child's revival (#15150). */
+  readonly childRecord?: (taskId: string) => NodeChildRecord | undefined
 }
 
 export function toolResult(text: string, details: DagToolDetails): DagToolResult {
@@ -197,7 +206,11 @@ export function toDefinition(input: DagToolDefinitionInput): DagDefinition {
       // Target validation already proved exactly one of these is present.
       return node.category !== undefined
         ? { ...common, category: node.category }
-        : { ...common, subagent_type: node.subagent_type as string, ...(node.model === undefined ? {} : { model: node.model }) }
+        : {
+            ...common,
+            subagent_type: node.subagent_type as string,
+            ...(node.model === undefined ? {} : { model: node.model }),
+          }
     }),
   }
 }

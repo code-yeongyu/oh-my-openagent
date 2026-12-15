@@ -2,7 +2,6 @@ import { randomUUID } from "node:crypto"
 import {
   closeSync,
   linkSync,
-  mkdirSync,
   openSync,
   readFileSync,
   renameSync,
@@ -14,12 +13,15 @@ import {
 import { dirname } from "node:path"
 
 import { formatLockBody, isLockOwnerProvenDead, parseLockOwner } from "./lock-owner"
+import { ensurePrivateDirectory } from "./private-directory"
 
 const LOCK_RETRY_MS = 10
 // A waiter gives up only when ONE holder keeps the lock this long. Holders that each finish promptly
 // hand the lock on, and a waiter queued behind any number of them keeps waiting: a busy lock never
 // fails an acquisition, only a holder that stops making progress does.
-const LOCK_HOLDER_WAIT_MS = 1_000
+// A normal record writer can spend 1,270 ms retrying a Windows rename (#11269). Its waiter
+// must allow that bounded operation to finish before treating the holder as stalled.
+const LOCK_HOLDER_WAIT_MS = 3_000
 // A lock is taken from its holder only on proof that the holder is dead (lock-owner.ts); age alone
 // never expires a lock. The one exception is a lock with no parseable owner - its writer died between
 // the create and the write, which takes microseconds - once it is older than this window.
@@ -38,7 +40,7 @@ const sleeper = new Int32Array(new SharedArrayBuffer(Int32Array.BYTES_PER_ELEMEN
 
 export function withTaskRecordLock<T>(recordPath: string, operation: () => T, options: TaskRecordLockOptions = {}): T {
   const lockPath = `${recordPath}.lock`
-  mkdirSync(dirname(lockPath), { recursive: true })
+  ensurePrivateDirectory(dirname(lockPath))
   const token = acquireLock(lockPath, options.holderWaitMs ?? LOCK_HOLDER_WAIT_MS)
   try {
     return operation()
@@ -58,7 +60,7 @@ export async function withTaskRecordLockAsync<T>(
   options: TaskRecordLockOptions = {},
 ): Promise<T> {
   const lockPath = `${recordPath}.lock`
-  mkdirSync(dirname(lockPath), { recursive: true })
+  ensurePrivateDirectory(dirname(lockPath))
   const token = await acquireLockAsync(lockPath, options.holderWaitMs ?? LOCK_HOLDER_WAIT_MS)
   const heartbeat = setInterval(() => refreshLock(lockPath), LOCK_STALE_MS / 2)
   heartbeat.unref()
@@ -106,7 +108,9 @@ function holderWait(lockPath: string, holderWaitMs: number): (holder: string) =>
       return
     }
     if (now - since >= holderWaitMs) {
-      throw new Error(`Timed out acquiring task record lock: ${lockPath} (${describeHolder(holder)} for ${now - since}ms)`)
+      throw new Error(
+        `Timed out acquiring task record lock: ${lockPath} (${describeHolder(holder)} for ${now - since}ms)`,
+      )
     }
   }
 }

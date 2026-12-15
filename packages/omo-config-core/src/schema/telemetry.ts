@@ -19,14 +19,15 @@ export type OmoTelemetrySettings = z.infer<typeof OmoTelemetrySettingsSchema>
 export type OmoTelemetrySettingsLayer = z.infer<typeof OmoTelemetrySettingsLayerSchema>
 
 export interface OmoTelemetryConfigView {
-  readonly telemetry?: OmoTelemetrySettings
+  readonly telemetry?: OmoTelemetrySettings | undefined
 }
 
 type TelemetrySettingKey = keyof OmoTelemetrySettings
 type TelemetrySettingPath = `telemetry.${TelemetrySettingKey}`
 
 export const TELEMETRY_HARNESS_SUPPORT: Record<TelemetrySettingPath, readonly OmoHarnessId[]> = {
-  "telemetry.enabled": ["native"],
+  // `enabled: false` at the root of the user file is the one switch every product honours (#15899).
+  "telemetry.enabled": ["native", "opencode", "codex"],
   "telemetry.rawTurnSampleRate": ["native"],
 } as const
 

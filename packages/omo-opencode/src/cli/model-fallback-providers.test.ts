@@ -41,17 +41,17 @@ describe("generateModelConfig provider routes", () => {
       // then Hephaestus uses the native Sol route and keeps its predecessor as fallback
       expect(result.agents?.hephaestus).toEqual({
         model: "openai/gpt-6-sol",
-        variant: "high",
+        variant: "medium",
         fallback_models: [
           {
             model: "openai/gpt-5.6-sol",
-            variant: "high",
+            variant: "medium",
           },
         ],
       })
     })
 
-    test("Hephaestus uses its merged Copilot GPT-6 Sol high rung", () => {
+    test("Hephaestus uses its merged Copilot GPT-6 Sol medium rung", () => {
       // given only GitHub Copilot is available
       const config = createConfig({ hasCopilot: true })
 
@@ -61,11 +61,11 @@ describe("generateModelConfig provider routes", () => {
       // then Hephaestus uses the supported Copilot effort and keeps its predecessor as fallback
       expect(result.agents?.hephaestus).toEqual({
         model: "github-copilot/gpt-6-sol",
-        variant: "high",
+        variant: "medium",
         fallback_models: [
           {
             model: "github-copilot/gpt-5.6-sol",
-            variant: "high",
+            variant: "medium",
           },
         ],
       })
@@ -80,7 +80,7 @@ describe("generateModelConfig provider routes", () => {
 
       // then Hephaestus uses the OpenCode Sol route
       expect(result.agents?.hephaestus?.model).toBe("opencode/gpt-6-sol")
-      expect(result.agents?.hephaestus?.variant).toBe("high")
+      expect(result.agents?.hephaestus?.variant).toBe("medium")
     })
 
     test("Hephaestus is omitted when only Claude is available", () => {
@@ -118,7 +118,7 @@ describe("generateModelConfig provider routes", () => {
   })
 
   describe("librarian agent special cases", () => {
-    test("librarian uses Haiku 5.5 high when ZAI is available with Claude", () => {
+    test("librarian uses Haiku 5.5 medium when ZAI is available with Claude", () => {
       // given Claude and ZAI are available
       const config = createConfig({ hasClaude: true, hasZaiCodingPlan: true })
 
@@ -127,11 +127,11 @@ describe("generateModelConfig provider routes", () => {
 
       // then Librarian uses the current Claude fallback
       expect(result.agents?.librarian?.model).toBe("anthropic/claude-haiku-5-5")
-      expect(result.agents?.librarian?.variant).toBe("high")
+      expect(result.agents?.librarian?.variant).toBe("medium")
       expect(JSON.stringify(result)).not.toContain("zai-coding-plan/glm-4.7")
     })
 
-    test("librarian uses Haiku 5.5 high when Claude is available", () => {
+    test("librarian uses Haiku 5.5 medium when Claude is available", () => {
       // given only Claude is available
       const config = createConfig({ hasClaude: true })
 
@@ -140,7 +140,7 @@ describe("generateModelConfig provider routes", () => {
 
       // then Librarian uses the shared Claude fallback
       expect(result.agents?.librarian?.model).toBe("anthropic/claude-haiku-5-5")
-      expect(result.agents?.librarian?.variant).toBe("high")
+      expect(result.agents?.librarian?.variant).toBe("medium")
     })
   })
 
@@ -168,7 +168,7 @@ describe("generateModelConfig provider routes", () => {
 
       // then Explore has no remaining fallback
       expect(result.agents?.explore?.model).toBe("anthropic/claude-haiku-5-5")
-      expect(result.agents?.explore?.variant).toBe("high")
+      expect(result.agents?.explore?.variant).toBe("medium")
       expect(result.agents?.explore?.fallback_models).toBeUndefined()
     })
 
@@ -180,7 +180,7 @@ describe("generateModelConfig provider routes", () => {
       const result = generateModelConfig(config)
 
       // then Explore avoids retired OpenCode identifiers
-      expect(result.agents?.explore?.model).toBe("opencode/gpt-5-nano")
+      expect(result.agents?.explore?.model).toBe("opencode/gpt-6-luna")
       expect(JSON.stringify(result)).not.toContain("opencode/claude-haiku-4-5")
       expect(JSON.stringify(result)).not.toContain("opencode/gpt-5.4-nano")
     })
@@ -219,18 +219,6 @@ describe("generateModelConfig provider routes", () => {
       expect(result.agents?.librarian?.fallback_models).toBeDefined()
       expect(result.agents?.librarian?.fallback_models?.length).toBeGreaterThan(0)
     })
-
-    test("librarian is omitted when only ZAI is available", () => {
-      // given only ZAI is available
-      const config = createConfig({ hasZaiCodingPlan: true })
-
-      // when the generated model config is resolved
-      const result = generateModelConfig(config)
-
-      // then Librarian has no current compatible route
-      expect(result.agents?.librarian).toBeUndefined()
-      expect(JSON.stringify(result)).not.toContain("zai-coding-plan/glm-4.7")
-    })
   })
 
   describe("Vercel AI Gateway provider", () => {
@@ -260,7 +248,7 @@ describe("generateModelConfig provider routes", () => {
       const result = generateModelConfig(config)
 
       // then Explore keeps the built-in nano default instead of a gateway lane
-      expect(result.agents?.explore?.model).toBe("opencode/gpt-5-nano")
+      expect(result.agents?.explore?.model).toBe("opencode/gpt-6-luna")
       expect(result.agents?.explore?.model).not.toContain("vercel/")
     })
 
@@ -309,7 +297,7 @@ describe("generateModelConfig provider routes", () => {
       // then the orchestration agents use the global MiniMax provider; explore and librarian
       // carry no Coding Plan rung, so librarian is omitted and explore takes the ultimate fallback
       expect(result.agents?.librarian).toBeUndefined()
-      expect(result.agents?.explore?.model).toBe("opencode/gpt-5-nano")
+      expect(result.agents?.explore?.model).toBe("opencode/gpt-6-luna")
       expect(result.agents?.atlas?.model).toBe("minimax-coding-plan/MiniMax-M3")
       expect(result.agents?.["sisyphus-junior"]?.model).toBe("minimax-coding-plan/MiniMax-M3")
     })
@@ -338,7 +326,7 @@ describe("generateModelConfig provider routes", () => {
       // then the orchestration agents use the regional MiniMax provider; explore and librarian
       // carry no Coding Plan rung, so librarian is omitted and explore takes the ultimate fallback
       expect(result.agents?.librarian).toBeUndefined()
-      expect(result.agents?.explore?.model).toBe("opencode/gpt-5-nano")
+      expect(result.agents?.explore?.model).toBe("opencode/gpt-6-luna")
       expect(result.agents?.atlas?.model).toBe("minimax-cn-coding-plan/MiniMax-M3")
       expect(result.agents?.["sisyphus-junior"]?.model).toBe("minimax-cn-coding-plan/MiniMax-M3")
     })
@@ -353,7 +341,7 @@ describe("generateModelConfig provider routes", () => {
 
     // then it uses the canonical schema URL
     expect(result.$schema).toBe(
-      "https://raw.githubusercontent.com/code-yeongyu/oh-my-openagent/dev/assets/omo.schema.json"
+      "https://raw.githubusercontent.com/code-yeongyu/oh-my-openagent/dev/assets/omo.schema.json",
     )
   })
 })

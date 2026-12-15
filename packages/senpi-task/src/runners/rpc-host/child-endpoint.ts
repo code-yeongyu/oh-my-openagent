@@ -3,7 +3,12 @@ import { log } from "@oh-my-opencode/utils"
 import type { HostEnginePolicy, SenpiHostProtocolInfo } from "../../lazy/senpi-barrel"
 import { RunnerError } from "../in-process/runner-error"
 import type { RpcRunnerSpec } from "../types"
-import { TASK_DAEMON_PROTOCOL_VERSION, type EnsureTaskDaemonInput, type EnsuredTaskDaemon } from "./daemon"
+import {
+  HostUnavailableError,
+  TASK_DAEMON_PROTOCOL_VERSION,
+  type EnsureTaskDaemonInput,
+  type EnsuredTaskDaemon,
+} from "./daemon"
 import type { HostNoticeKind } from "./host-notice"
 import { attachOnlyEndpoint } from "./own-endpoint"
 import { registerSidecarStore, type ShardOwner } from "./shard-sidecar"
@@ -59,7 +64,8 @@ export function resolveChildEndpoint(ports: ChildEndpointPorts, spec: RpcRunnerS
   }
   // A JavaScript caller can still construct a runner without a resolver; that is a wiring bug, and
   // it fails LOUDLY here instead of reaching the operator daemon on `rpc.sock`.
-  if (typeof ports.shardResolver !== "function") throw shardIdentityMissing("the task host runner was built without a shard resolver")
+  if (typeof ports.shardResolver !== "function")
+    throw shardIdentityMissing("the task host runner was built without a shard resolver")
   const resolution = ports.shardResolver(spec)
   if (resolution.notice !== undefined) ports.notice(resolution.notice, resolution.socket)
   const { kind, key, ownerSessionId, ownerSessionFile, inherited } = resolution.shard
@@ -88,7 +94,11 @@ export function shardIdentityMissing(detail: string): RunnerError {
  */
 export async function admitChildStore(ports: ChildEndpointPorts): Promise<void> {
   try {
-    await registerStoreIndex({ indexPath: taskStoreIndexPath(ports.agentDir), storeDir: ports.storeDir, now: ports.now })
+    await registerStoreIndex({
+      indexPath: taskStoreIndexPath(ports.agentDir),
+      storeDir: ports.storeDir,
+      now: ports.now,
+    })
   } catch (error) {
     ports.notice("store_index_unavailable")
     throw new RunnerError({
@@ -139,7 +149,16 @@ function ownHostUnreachable(socket: string, detail: string, cause?: unknown): Ru
  */
 export async function ensureChildEndpoint(ports: ChildEndpointPorts, endpoint: ChildEndpoint): Promise<string> {
   if (!isEnsuredEndpoint(ports, endpoint)) {
-    await attachOwnEndpoint(ports.probeHost, endpoint.socket)
+    const info = await attachOwnEndpoint(ports.probeHost, endpoint.socket)
+    // A task host runs without extension discovery (omo#8975); the host this session lives in may not. A nested child
+    // is never attached to one that discovers: it would load the extensions the task host excludes. It runs as its
+    // own --no-extensions process instead, the same verdict the ensure path reaches through profile_isolation_unmet.
+    if (!runsIsolated(info)) {
+      throw new HostUnavailableError("profile_isolation_unmet", {
+        fallbackAllowed: true,
+        detail: `${endpoint.socket} discovers extensions`,
+      })
+    }
     return endpoint.socket
   }
   const daemon = await ports.ensureDaemon({
@@ -151,6 +170,12 @@ export async function ensureChildEndpoint(ports: ChildEndpointPorts, endpoint: C
     ...(endpoint.sidecarNotice === undefined ? {} : { sidecarNotice: endpoint.sidecarNotice }),
   })
   return daemon.socket
+}
+
+/** Whether the host's own launch profile, as `get_protocol_info` reported it, runs without extension discovery. */
+function runsIsolated(info: SenpiHostProtocolInfo): boolean {
+  const core: unknown = info.launch_profile?.core
+  return typeof core === "object" && core !== null && Reflect.get(core, "no_extensions") === true
 }
 
 /** Whether `ensureChildEndpoint` ensures this endpoint, or only attaches to the host it lives on. */

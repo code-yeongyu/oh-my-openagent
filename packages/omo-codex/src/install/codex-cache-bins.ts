@@ -1,10 +1,11 @@
 import { chmod, lstat, mkdir, readFile, readdir, readlink, rm, stat, symlink, writeFile } from "node:fs/promises"
 import { basename, isAbsolute, join, relative, resolve, sep } from "node:path"
-import { COMMAND_SHIM_MARKER, windowsCommandShim } from "./codex-cache-command-shim"
+import { hasCommandShimHeader, windowsCommandShim } from "./codex-cache-command-shim"
 import { removeDanglingManagedComponentBins } from "./codex-cache-dangling-bins"
 import { isNodeErrorWithCode, isPlainRecord } from "./codex-cache-fs"
 import { removeLegacyCodexComponentBins } from "./codex-cache-legacy-bins"
-import { RUNTIME_WRAPPER_MARKER, posixRuntimeWrapper, windowsRuntimeWrapper } from "./codex-cache-runtime-wrapper"
+import { hasRuntimeWrapperHeader, posixRuntimeWrapper, windowsRuntimeWrapper } from "./codex-cache-runtime-wrapper"
+import { readGeneratedFileHead } from "./codex-generated-file"
 
 type LinkPlatform = NodeJS.Platform
 
@@ -26,11 +27,7 @@ export async function linkCachedPluginBins(input: {
   const platform = input.platform ?? process.platform
   await mkdir(input.binDir, { recursive: true })
   await removeLegacyCodexComponentBins(input.binDir, platform)
-  await removeDanglingManagedComponentBins(
-    input.binDir,
-    platform,
-    new Set(binLinks.map((link) => link.name)),
-  )
+  await removeDanglingManagedComponentBins(input.binDir, platform, new Set(binLinks.map((link) => link.name)))
   const linked: Array<{ name: string; path: string; target: string }> = []
   for (const link of binLinks) {
     const linkPath = await linkCachedPluginBin(input.binDir, link, platform)
@@ -72,13 +69,19 @@ export async function linkRootRuntimeBin(input: {
   await mkdir(input.binDir, { recursive: true })
   if (platform === "win32") {
     const linkPath = join(input.binDir, `${binName}.cmd`)
-    await replaceRuntimeWrapper(linkPath, windowsRuntimeWrapper(binName, cliPath, input.codexHome, input.binDir, nodeCliPath))
+    await replaceRuntimeWrapper(
+      linkPath,
+      windowsRuntimeWrapper(binName, cliPath, input.codexHome, input.binDir, nodeCliPath),
+    )
     await removeGeneratedRuntimeWrapper(legacyPath)
     return { name: binName, path: linkPath, target: cliPath }
   }
 
   const linkPath = join(input.binDir, binName)
-  await replaceRuntimeWrapper(linkPath, posixRuntimeWrapper(binName, cliPath, input.codexHome, input.binDir, nodeCliPath))
+  await replaceRuntimeWrapper(
+    linkPath,
+    posixRuntimeWrapper(binName, cliPath, input.codexHome, input.binDir, nodeCliPath),
+  )
   await chmod(linkPath, 0o755)
   await removeGeneratedRuntimeWrapper(legacyPath)
   return { name: binName, path: linkPath, target: cliPath }
@@ -125,7 +128,11 @@ async function discoverPackageBins(root: string): Promise<readonly { name: strin
   return links
 }
 
-async function collectPackageBins(directory: string, root: string, links: Array<{ name: string; target: string }>): Promise<void> {
+async function collectPackageBins(
+  directory: string,
+  root: string,
+  links: Array<{ name: string; target: string }>,
+): Promise<void> {
   const entries = await readdir(directory, { withFileTypes: true })
   if (entries.some((entry) => entry.isFile() && entry.name === "package.json")) {
     await appendPackageBinLinks(join(directory, "package.json"), directory, root, links)
@@ -166,7 +173,14 @@ async function appendPackageBinLinks(
 }
 
 function assertSafeCommandName(name: string): string {
-  if (name.length === 0 || name === "." || name === ".." || name.includes("/") || name.includes("\\") || name.includes("\0")) {
+  if (
+    name.length === 0 ||
+    name === "." ||
+    name === ".." ||
+    name.includes("/") ||
+    name.includes("\\") ||
+    name.includes("\0")
+  ) {
     throw new Error(`Invalid package bin command name: ${name}`)
   }
   return name
@@ -181,7 +195,10 @@ function resolvePackageBinTarget(packageRoot: string, target: string): string {
   const root = resolve(packageRoot)
   const resolvedTarget = resolve(root, target)
   const relativeTarget = relative(root, resolvedTarget)
-  if (relativeTarget === "" || (relativeTarget !== ".." && !relativeTarget.startsWith(`..${sep}`) && !isAbsolute(relativeTarget))) {
+  if (
+    relativeTarget === "" ||
+    (relativeTarget !== ".." && !relativeTarget.startsWith(`..${sep}`) && !isAbsolute(relativeTarget))
+  ) {
     return resolvedTarget
   }
   throw new Error("Package bin target must stay inside package root")
@@ -199,7 +216,8 @@ async function replaceCommandShim(linkPath: string, targetPath: string): Promise
 }
 
 async function replaceRuntimeWrapper(linkPath: string, content: string): Promise<void> {
-  if (await existingNonRuntimeWrapper(linkPath)) throw new Error(`${linkPath} already exists and is not a generated OMO runtime wrapper`)
+  if (await existingNonRuntimeWrapper(linkPath))
+    throw new Error(`${linkPath} already exists and is not a generated OMO runtime wrapper`)
   await rm(linkPath, { force: true })
   await writeFile(linkPath, content)
 }
@@ -208,19 +226,19 @@ async function removeGeneratedRuntimeWrapper(path: string): Promise<void> {
   try {
     const entry = await lstat(path)
     if (!entry.isFile() && !entry.isSymbolicLink()) return
-    const content = await readGeneratedWrapperContent(path)
-    if (content.includes(RUNTIME_WRAPPER_MARKER)) await rm(path, { force: true })
+    const head = await readGeneratedWrapperHead(path)
+    if (head !== undefined && hasRuntimeWrapperHeader(head)) await rm(path, { force: true })
   } catch (error) {
     if (isNodeErrorWithCode(error) && error.code === "ENOENT") return
     throw error
   }
 }
 
-async function readGeneratedWrapperContent(path: string): Promise<string> {
+async function readGeneratedWrapperHead(path: string): Promise<string | undefined> {
   try {
-    return await readFile(path, "utf8")
+    return await readGeneratedFileHead(path)
   } catch (error) {
-    if (isNodeErrorWithCode(error) && (error.code === "ENOENT" || error.code === "EISDIR")) return ""
+    if (isNodeErrorWithCode(error) && (error.code === "ENOENT" || error.code === "EISDIR")) return undefined
     throw error
   }
 }
@@ -230,8 +248,8 @@ async function existingNonRuntimeWrapper(path: string): Promise<boolean> {
     const stat = await lstat(path)
     if (stat.isSymbolicLink()) return false
     if (!stat.isFile()) return true
-    const content = await readFile(path, "utf8")
-    return !content.includes(RUNTIME_WRAPPER_MARKER)
+    const head = await readGeneratedFileHead(path)
+    return head === undefined || !hasRuntimeWrapperHeader(head)
   } catch (error) {
     if (isNodeErrorWithCode(error) && error.code === "ENOENT") return false
     throw error
@@ -242,8 +260,8 @@ async function existingNonShim(path: string): Promise<boolean> {
   try {
     const stat = await lstat(path)
     if (!stat.isFile()) return true
-    const content = await readFile(path, "utf8")
-    if (content.includes(COMMAND_SHIM_MARKER)) return false
+    const head = await readGeneratedFileHead(path)
+    if (head !== undefined && hasCommandShimHeader(head)) return false
     throw new Error(`${path} already exists and is not a generated command shim`)
   } catch (error) {
     if (isNodeErrorWithCode(error) && error.code === "ENOENT") return false

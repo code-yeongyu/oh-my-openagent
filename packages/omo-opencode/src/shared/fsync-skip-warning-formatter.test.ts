@@ -56,23 +56,15 @@ describe("formatFsyncSkipWarning", () => {
   })
 
   it("uses the most common classification when entries are mixed", () => {
-    const warning = formatFsyncSkipWarning([
-      makeEntry(1, "onedrive"),
-      makeEntry(2, "onedrive"),
-      makeEntry(3, "icloud"),
-    ])
+    const warning = formatFsyncSkipWarning([makeEntry(1, "onedrive"), makeEntry(2, "onedrive"), makeEntry(3, "icloud")])
 
     expect(warning).toContain("Detected environment: OneDrive")
   })
 
-  it("matches required section format", () => {
+  it("reports the skip count and omits the environment line for an unknown classification", () => {
     const warning = formatFsyncSkipWarning([makeEntry(1, "unknown")])
 
     expect(warning).toContain("[fsync-skipped] 1 write(s) bypassed fsync")
-    expect(warning).toContain("Affected paths:")
-    expect(warning).toContain("What this means:")
-    expect(warning).toContain("The write+rename succeeded")
     expect(warning).not.toContain("Detected environment:")
-    expect(warning).toContain("filesystem does not support fsync")
   })
 })

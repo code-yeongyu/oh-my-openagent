@@ -7,23 +7,15 @@ import type { CoreListedSkill, SkillArgs, SkillLoadOptions } from "./types"
 import type { LoadedSkill } from "../../features/opencode-skill-loader"
 import { clearSkillCache, getAllSkills } from "../../features/opencode-skill-loader/skill-content"
 import { injectGitMasterConfig } from "../../features/opencode-skill-loader/skill-content"
+import { isGitSkillName } from "@oh-my-opencode/skills-loader-core/builtin-skills/skills/git-skill-metadata"
 import * as commandDiscovery from "../slashcommand/command-discovery"
 import type { CommandInfo } from "../slashcommand/types"
 import { formatLoadedCommand } from "../slashcommand/command-output-formatter"
 import { formatCombinedDescription } from "./description-formatter"
 import { formatMcpCapabilities } from "./mcp-capability-formatter"
-import {
-  findPartialMatches,
-  matchCommandByName,
-  matchSkillByName,
-} from "./skill-matcher"
+import { findPartialMatches, matchCommandByName, matchSkillByName } from "./skill-matcher"
 import { extractSkillBody } from "./skill-body"
-import {
-  isPromiseLike,
-  loadedSkillToInfo,
-  mergeNativeSkillInfos,
-  mergeNativeSkills,
-} from "./native-skills"
+import { isPromiseLike, loadedSkillToInfo, mergeNativeSkillInfos, mergeNativeSkills } from "./native-skills"
 import { reportSkillBlocked, SkillLinkBlockedError } from "@oh-my-opencode/skills-loader-core/opencode-skill-loader"
 
 export function createSkillTool(options: SkillLoadOptions): ToolDefinition {
@@ -45,12 +37,13 @@ export function createSkillTool(options: SkillLoadOptions): ToolDefinition {
       return [...loadedSkills]
     }
 
-    const discovered = (await getAllSkills({
-      disabledSkills: options?.disabledSkills,
-      browserProvider: options?.browserProvider,
-      teamModeEnabled: options?.teamModeEnabled,
-      directory: options.directory,
-    })) ?? []
+    const discovered =
+      (await getAllSkills({
+        disabledSkills: options?.disabledSkills,
+        browserProvider: options?.browserProvider,
+        teamModeEnabled: options?.teamModeEnabled,
+        directory: options.directory,
+      })) ?? []
     return options.skills ? [...options.skills] : discovered
   }
 
@@ -80,10 +73,12 @@ export function createSkillTool(options: SkillLoadOptions): ToolDefinition {
   const getCommands = (): CommandInfo[] => {
     if (options.commands) return [...options.commands]
 
-    return commandDiscovery.discoverCommandsSync(undefined, {
-      pluginsEnabled: options.pluginsEnabled,
-      enabledPluginsOverride: options.enabledPluginsOverride,
-    }) ?? []
+    return (
+      commandDiscovery.discoverCommandsSync(undefined, {
+        pluginsEnabled: options.pluginsEnabled,
+        enabledPluginsOverride: options.enabledPluginsOverride,
+      }) ?? []
+    )
   }
 
   const buildDescription = async (force = false): Promise<string> => {
@@ -143,11 +138,17 @@ export function createSkillTool(options: SkillLoadOptions): ToolDefinition {
       return cachedDescription ?? TOOL_DESCRIPTION_PREFIX
     },
     args: {
-      name: tool.schema.string().describe("The skill or command name (e.g., 'review-work' or 'publish'). Use without leading slash for commands."),
+      name: tool.schema
+        .string()
+        .describe(
+          "The skill or command name (e.g., 'review-work' or 'publish'). Use without leading slash for commands.",
+        ),
       user_message: tool.schema
         .string()
         .optional()
-        .describe("Optional arguments or context for command invocation. Example: name='publish', user_message='patch'"),
+        .describe(
+          "Optional arguments or context for command invocation. Example: name='publish', user_message='patch'",
+        ),
     },
     async execute(args: SkillArgs, ctx?: ToolContext) {
       const skills = await getBaseSkills(ctx)
@@ -184,19 +185,13 @@ export function createSkillTool(options: SkillLoadOptions): ToolDefinition {
 
         let body = await extractSkillBody(matchedSkill)
 
-        if (matchedSkill.name === "git-master") {
+        if (isGitSkillName(matchedSkill.name)) {
           body = injectGitMasterConfig(body, options.gitMasterConfig)
         }
 
         const dir = matchedSkill.path ? dirname(matchedSkill.path) : matchedSkill.resolvedPath || process.cwd()
 
-        const output = [
-          `## Skill: ${matchedSkill.name}`,
-          "",
-          `**Base directory**: ${dir}`,
-          "",
-          body,
-        ]
+        const output = [`## Skill: ${matchedSkill.name}`, "", `**Base directory**: ${dir}`, "", body]
 
         if (options.mcpManager && matchedSkill.mcpConfig) {
           const sessionID = ctx?.sessionID || options.getSessionID?.()
@@ -228,18 +223,13 @@ export function createSkillTool(options: SkillLoadOptions): ToolDefinition {
       const partialMatches = findPartialMatches(skills, commands, requestedName)
 
       if (partialMatches.length > 0) {
-        throw new Error(
-          `Skill or command "${args.name}" not found. Did you mean: ${partialMatches.join(", ")}?`
-        )
+        throw new Error(`Skill or command "${args.name}" not found. Did you mean: ${partialMatches.join(", ")}?`)
       }
 
-      const available = [
-        ...skills.map((skill) => skill.name),
-        ...commands.map((command) => `/${command.name}`),
-      ].join(", ")
-      throw new Error(
-        `Skill or command "${args.name}" not found. Available: ${available || "none"}`
+      const available = [...skills.map((skill) => skill.name), ...commands.map((command) => `/${command.name}`)].join(
+        ", ",
       )
+      throw new Error(`Skill or command "${args.name}" not found. Available: ${available || "none"}`)
     },
   })
 }

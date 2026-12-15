@@ -4,7 +4,7 @@ import { grep_app } from "./grep-app"
 import { createLspMcpConfig, type LocalMcpConfig } from "./lsp"
 import type { RuntimeExecutableResolver } from "./runtime-executable"
 
-export { McpNameSchema, type McpName } from "./types"
+export { type McpName } from "./types"
 
 type RemoteMcpConfig = {
   type: "remote"
@@ -26,7 +26,11 @@ type BuiltinMcpSourceConfig = {
   readonly websearch?: Parameters<typeof createWebsearchConfig>[0]
 }
 
-export function createBuiltinMcps(disabledMcps: string[] = [], config?: BuiltinMcpSourceConfig, options: BuiltinMcpOptions = {}) {
+export function createBuiltinMcps(
+  disabledMcps: string[] = [],
+  config?: BuiltinMcpSourceConfig,
+  options: BuiltinMcpOptions = {},
+) {
   const mcps: Record<string, BuiltinMcpConfig> = {}
 
   if (!disabledMcps.includes("websearch")) {

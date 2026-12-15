@@ -7,12 +7,21 @@ export interface DistributionManifest {
   readonly version: string
 }
 
-export async function readDistributionManifest(repoRoot: string): Promise<DistributionManifest | undefined> {
+// The oh-my-openagent wrapper runs the installer from its oh-my-opencode payload, so the repo root names the payload;
+// the wrapper's launcher names the package the user actually installed.
+export async function readDistributionManifest(
+  repoRoot: string,
+  env: { readonly OMO_DISTRIBUTION_NAME?: string | undefined } = {},
+): Promise<DistributionManifest | undefined> {
   try {
     const parsed: unknown = JSON.parse(await readFile(join(repoRoot, "package.json"), "utf8"))
-    if (!isPlainRecord(parsed) || typeof parsed.version !== "string" || parsed.version.trim().length === 0) return undefined
+    if (!isPlainRecord(parsed) || typeof parsed.version !== "string" || parsed.version.trim().length === 0)
+      return undefined
+    const launcherName = env.OMO_DISTRIBUTION_NAME?.trim()
+    const manifestName =
+      typeof parsed.name === "string" && parsed.name.trim().length > 0 ? parsed.name.trim() : undefined
     return {
-      name: typeof parsed.name === "string" && parsed.name.trim().length > 0 ? parsed.name.trim() : "lazycodex-ai",
+      name: launcherName || manifestName || "lazycodex-ai",
       version: parsed.version.trim(),
     }
   } catch (error) {
@@ -32,13 +41,20 @@ export function resolveLazyCodexPluginVersion(input: {
   if (override !== undefined && override.length > 0) {
     return override
   }
-  if (input.marketplaceName === "sisyphuslabs" && input.pluginName === "omo" && input.distributionManifest !== undefined) {
+  if (
+    input.marketplaceName === "sisyphuslabs" &&
+    input.pluginName === "omo" &&
+    input.distributionManifest !== undefined
+  ) {
     return input.distributionManifest.version
   }
   return input.manifestVersion ?? "local"
 }
 
-export async function stampLazyCodexPluginVersion(input: { readonly pluginRoot: string; readonly version: string }): Promise<void> {
+export async function stampLazyCodexPluginVersion(input: {
+  readonly pluginRoot: string
+  readonly version: string
+}): Promise<void> {
   const manifestPath = join(input.pluginRoot, ".codex-plugin", "plugin.json")
   const hookPaths = await readPluginHookPaths(manifestPath)
   await stampJsonVersion(manifestPath, input.version)

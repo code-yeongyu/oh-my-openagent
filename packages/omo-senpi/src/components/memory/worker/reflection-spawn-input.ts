@@ -3,13 +3,12 @@ import { dirname, join } from "node:path"
 import type { OmoConfig } from "@oh-my-opencode/omo-config-core"
 import type { MemoryIdentity, ReflectionWorktree, ReservedRun } from "@oh-my-opencode/memory-core"
 
-import { prepareReflectionForkSpawn, prepareReflectionSpawn } from "./spawn"
+import { prepareReflectionSpawn } from "./spawn"
 import { MEMORY_PRESSURE_SOFT_RATIO } from "../status"
 import type { ReflectionModelCandidate } from "./resolve-model"
 import type { RunAttempt } from "./run-artifacts"
 
 type ReflectionSpawnInput = {
-  readonly fork?: { readonly parentSessionFile: string; readonly parentCwd?: string }
   readonly run: ReservedRun
   readonly worktree: ReflectionWorktree
   readonly mergePolicy: "auto" | "integration"
@@ -27,15 +26,8 @@ type ReflectionSpawnInput = {
 }
 
 export function prepareReflectionCandidateSpawn(input: ReflectionSpawnInput) {
-  const builder = input.fork === undefined ? prepareReflectionSpawn : prepareReflectionForkSpawn
   const systemTokenBudget = input.config.memory?.compile_warn_tokens ?? 30_000
-  return builder({
-    ...(input.fork === undefined
-      ? {}
-      : {
-          parentSessionFile: input.fork.parentSessionFile,
-          ...(input.fork.parentCwd === undefined ? {} : { parentCwd: input.fork.parentCwd }),
-        }),
+  return prepareReflectionSpawn({
     run: input.run,
     worktree: input.worktree,
     reflectionSessionsDir: join(input.identity.paths.reflection, "runs"),
@@ -54,15 +46,16 @@ export function prepareReflectionCandidateSpawn(input: ReflectionSpawnInput) {
     memoryUsageSource: join(input.identity.paths.runtime, "memory-usage.json"),
     dreamStateSource: join(input.identity.paths.runtime, "dream", "state.json"),
     peoplePolicy: {
-      enabled: input.config.memory?.agents[input.identity.id]?.people?.enabled
-        ?? input.config.memory?.people.enabled
-        ?? true,
-      max_entries: input.config.memory?.agents[input.identity.id]?.people?.max_entries
-        ?? input.config.memory?.people.max_entries
-        ?? 40,
-      max_entry_chars: input.config.memory?.agents[input.identity.id]?.people?.max_entry_chars
-        ?? input.config.memory?.people.max_entry_chars
-        ?? 200,
+      enabled:
+        input.config.memory?.agents[input.identity.id]?.people?.enabled ?? input.config.memory?.people.enabled ?? true,
+      max_entries:
+        input.config.memory?.agents[input.identity.id]?.people?.max_entries ??
+        input.config.memory?.people.max_entries ??
+        40,
+      max_entry_chars:
+        input.config.memory?.agents[input.identity.id]?.people?.max_entry_chars ??
+        input.config.memory?.people.max_entry_chars ??
+        200,
     },
     systemTokenBudget,
     systemTokenTarget: Math.floor(MEMORY_PRESSURE_SOFT_RATIO * systemTokenBudget),
