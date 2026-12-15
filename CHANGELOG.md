@@ -7,6 +7,15 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+## [5.1.127] - 2026-12-15
+
+### Fixed
+
+- Repository tooling: `bun run --cwd packages/senpi-desktop-protocol generate` no longer fails on a formatter the package does not install, and a test now regenerates the desktop engine schema module and fails when the committed copy differs by a byte. The bundled model-capabilities snapshot is checked against the shape its refresh writes, so a malformed hand edit fails CI. Nothing user-visible changes. ([#16749](https://github.com/code-yeongyu/oh-my-openagent/issues/16749)) ([#16751](https://github.com/code-yeongyu/oh-my-openagent/pull/16751))
+- In the OpenCode adapter's config schema source, the description of `runtime_fallback.notify_on_fallback` ("Show toast notification when switching to fallback model") sits on that field again; it had ended up above `first_prompt_timeout_seconds`. Comment-only: the generated config schemas are byte-identical. ([#13285](https://github.com/code-yeongyu/oh-my-openagent/pull/13285))
+- A blocking `task()` or `call_omo_agent` delegation now gives its descendant slot back when it returns, so long workflows no longer hit `Subagent spawn blocked ... maxLiveDescendantsPerRoot=24` after 24 sequential delegations in one root session. ([#12178](https://github.com/code-yeongyu/oh-my-openagent/pull/12178), fixes [#10101](https://github.com/code-yeongyu/oh-my-openagent/issues/10101))
+- A synchronous `task` child stopped at its assistant-turn cap now hands back its newest assistant text with the abort notice, so a capped run returns what it found so far instead of the abort line alone. ([#12173](https://github.com/code-yeongyu/oh-my-openagent/pull/12173), part of [#9981](https://github.com/code-yeongyu/oh-my-openagent/issues/9981), thanks [@willowite](https://github.com/willowite))
+
 ## [5.1.124] - 2026-12-15
 
 **The computer-use conformance report gains a schema check, a summary and an honest "not observed" signal.** `script/qa/computer/conformance/report.ts --check-schema` accepts a complete run even when its cells fail and rejects a missing, duplicate, undeclared or contradictory cell; `--summary` prints the cell counts including how many cells disturbed the session and how many no observer read. A signal that no recorder could read is recorded as `not_observed` instead of a false clean reading, and such a cell never passes. QA tooling only; no runtime behaviour changes. ([#13344](https://github.com/code-yeongyu/oh-my-openagent/pull/13344), part of #13221)
