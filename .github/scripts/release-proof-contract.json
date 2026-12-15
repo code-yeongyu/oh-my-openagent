@@ -1,5 +1,5 @@
 {
-  "workflowSha256": "f569e425f77ce282ed194f754684e5f8cfe811cab8c49191345279895ed68ef9",
+  "workflowSha256": "7aefdb5bd8fc1cf32734c998a4ad69251e4a634e8d6897de79edc89ec3641dac",
   "jobs": {
     "Lint ratchet": [
       "Run actions/checkout@v7",
@@ -29,6 +29,7 @@
       "Remove stale self-package test copies",
       "Create the second local user for the DACL tests",
       "Run vendored lsp-daemon tests",
+      "Prepare the Python kernel for the in-process child tests",
       "Run root test shard 2a with Windows telemetry",
       "Run root test shard 2b with Windows telemetry",
       "Upload Windows post-test telemetry",
@@ -44,6 +45,7 @@
       "Remove stale self-package test copies",
       "Create the second local user for the DACL tests",
       "Run vendored lsp-daemon tests",
+      "Prepare the Python kernel for the in-process child tests",
       "Run root test shard 2a with Windows telemetry",
       "Run root test shard 2b with Windows telemetry",
       "Upload Windows post-test telemetry",
@@ -149,6 +151,11 @@
       "Run oven-sh/setup-bun@0c5077e51419868618aeaa5fe8019c62421857d6",
       "Download root shard records",
       "Verify root shard coverage",
+      "Write job summary"
+    ],
+    "macos-start-watchdog": [
+      "Run actions/checkout@v7",
+      "Cancel the run if an InstaBox macOS leg does not start",
       "Write job summary"
     ],
     "macos-combined-1": [
@@ -408,7 +415,7 @@
       "Build",
       "Verify build output",
       "Raw TLS client guard",
-      "Verify generated schema artifacts are committed",
+      "Verify release-written schema artifacts",
       "Verify dist bundle tests",
       "Write job summary"
     ],
@@ -420,6 +427,7 @@
       "Install dependencies",
       "Build native payload inputs",
       "Build omo-native",
+      "Run built-runtime guard over the omo-native tree",
       "Verify omo-ai payload",
       "Verify packed omo-ai consumer",
       "Dry-run publish",
@@ -453,15 +461,6 @@
       "Upload parity runs",
       "Write job summary"
     ],
-    "auto-commit-schema": [
-      "Run actions/checkout@v7",
-      "Run oven-sh/setup-bun@0c5077e51419868618aeaa5fe8019c62421857d6",
-      "Run actions/cache@v6",
-      "Install dependencies",
-      "Build",
-      "Auto-commit schema changes",
-      "Write job summary"
-    ],
     "draft-release": [
       "Run actions/checkout@v7",
       "Run git fetch --force --tags",
@@ -475,10 +474,6 @@
     {
       "job": "block-master-pr",
       "reason": "Guards pull requests that target master; push runs skip it."
-    },
-    {
-      "job": "auto-commit-schema",
-      "reason": "Commits regenerated schema on master pushes only."
     },
     {
       "job": "save-shard-timings",
@@ -622,14 +617,19 @@
     },
     {
       "job": "test-windows-2 (b)",
-      "reason": "Part b runs only shard 2b; part a runs shard 2a.",
+      "reason": "Part b runs shard 2b. Only part a prepares Python and runs shard 2a.",
       "steps": [
+        "Prepare the Python kernel for the in-process child tests",
         "Run root test shard 2a with Windows telemetry"
       ]
     },
     {
       "job": "lazycodex-published-smoke",
       "reason": "Smokes the already-published lazycodex-ai on dev pushes only; a dispatched release-ci run has nothing published to smoke."
+    },
+    {
+      "job": "macos-start-watchdog",
+      "reason": "Watches InstaBox macOS legs only when OMO_MACOS_RUNNER switches them for a pull request or dev push; a release's own CI keeps its own rule."
     }
   ],
   "platformAdvisory": {

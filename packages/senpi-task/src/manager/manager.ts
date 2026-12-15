@@ -121,7 +121,7 @@ import { HeldAdmissions, type HeldAdmissionResult } from "./held-admissions"
 import type { PauseParticipant } from "../pause/registry"
 import { launchTask, type LaunchContext, type LaunchOutcome } from "./launch-task"
 import { respawnWithWorkpool } from "./workpool-respawn"
-import { NameRegistry } from "./names"
+import { namesForStore, type NameRegistry } from "./names"
 import { newestSessionPath } from "../lifecycle/session-path"
 import { withDroppedSteeringNotice } from "../state/queued-steering"
 import { TaskSequence } from "./task-sequence"
@@ -145,6 +145,7 @@ import { describeStartFailure } from "./start-failure"
 import { settledWithin } from "./settled-within"
 import { persistSpawnRefusal, spawnFailureMessage } from "./spawn-failure"
 import { failStrandedHandoff, type StrandedHandoffFailure } from "./fail-stranded-handoff"
+import { taskRoute } from "./task-route"
 
 type PreparedIsolation = Extract<IsolationPreparation, { readonly ok: true }>
 
@@ -215,7 +216,7 @@ class TaskManagerImpl implements TaskManager {
   readonly #hostPid: number
   readonly #concurrency: TaskConcurrency
   readonly #rpcRespawnRunner: RpcRespawnRunner
-  readonly #names = new NameRegistry()
+  readonly #names: NameRegistry
   readonly #taskSequence = new TaskSequence()
   readonly #live = new Map<string, LiveTask>()
   readonly #continuedRuns = new ContinuedRuns()
@@ -261,6 +262,7 @@ class TaskManagerImpl implements TaskManager {
   constructor(inputOptions: TaskManagerImplOptions) {
     const options = { ...inputOptions, admissionBarrier: inputOptions.admissionBarrier ?? new AdmissionBarrier() }
     this.#options = options
+    this.#names = namesForStore(options.store)
     this.#limits = options.usageLimits ?? createUsageLimitMemory(() => this.#now())
     this.#barrier = options.admissionBarrier
     this.#startAdmissions = createStartAdmissions(
@@ -465,12 +467,15 @@ class TaskManagerImpl implements TaskManager {
   }
 
   async start(spec: ManagerStartSpec): Promise<StartResult> {
-    return this.#startAdmissions.run(
+    const started = await this.#startAdmissions.run(
       spec,
       undefined,
       (admitted) => this.#startAdmitted(admitted),
       spec.resumeCredential,
     )
+    if (started.kind !== "started") return started
+    const route = taskRoute(started.resolved_model, this.#options.resolveRouteGateway)
+    return route === undefined ? started : { ...started, route }
   }
 
   async #startAdmitted(spec: ManagerStartSpec): Promise<StartResult> {
@@ -652,6 +657,7 @@ class TaskManagerImpl implements TaskManager {
 
     const registration =
       requestedRegistration ?? this.#names.register(spec.parent_session_id, undefined, claimed.task_id)
+    this.#names.bind(spec.parent_session_id, registration.name, claimed.task_id)
     spec.admission?.bind(claimed.task_id)
     // An earlier child already found these rungs spent: only the rungs the memory clears compete for capacity, so the
     // lane a lease holds is always the lane of the model that launches (#11383).

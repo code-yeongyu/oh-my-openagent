@@ -10,7 +10,7 @@ import {
   type NativePromptContext,
   type NativePromptParts,
 } from "./native-prompt-frame"
-import { REFUSAL_IS_FINAL_RULE, withoutRefusalRule } from "./refusal-rule"
+import { coreStatesRefusalRule, REFUSAL_IS_FINAL_RULE, withoutRefusalRule } from "./refusal-rule"
 import {
   assertHephaestusSupportedModel,
   isHephaestusSupportedModel,
@@ -93,7 +93,8 @@ function composeNativeAgentPrompt(input: NativeAgentPromptInput): NativePromptPa
     ? `Model: ${JSON.stringify({ provider: identity.provider, id: identity.id, preset: preset?.name ?? null })}`
     : ""
   // The rule sits in the frame, the one part a model switch rebuilds: a core that states it needs no second copy.
-  const refusalRule = input.refusalRule && !core.includes(REFUSAL_IS_FINAL_RULE) ? REFUSAL_IS_FINAL_RULE : ""
+  const refusalRule =
+    input.refusalRule && !coreStatesRefusalRule(preset ?? { prompt: core }) ? REFUSAL_IS_FINAL_RULE : ""
   const body = [adaptNativePrompt(core, input.useTaskSystem), refusalRule, modelIdentity].filter(Boolean).join("\n\n")
   // The Hephaestus role rides in the frame context, so a model switch can drop it for a standalone preset and restore it.
   const hephaestusRole = restriction === "hephaestus" && role.length > 0

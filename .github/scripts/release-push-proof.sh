@@ -7,16 +7,19 @@ RELEASE_PUSH_PROOF_HELPER="${RELEASE_PUSH_PROOF_DIR}/release-push-proof.mjs"
 
 # An exact overall-green push is only a candidate. Keep its run attempt so a
 # rerun cannot substitute jobs from a different attempt of the same run.
+# A dev push runs ci.yml's Linux legs; ci-platform.yml runs the full matrix on it (#10362). When the SHA has a platform
+# run, only a green platform run decides (a pending one means wait); ci.yml decides only for a SHA with no platform run
+# (a master push, a commit from before ci-platform.yml). The fourth field names the run's workflow.
 select_green_push() {
   jq -r --arg sha "$1" '
-    [
-      .workflow_runs[]
-      | select(.event == "push" and .head_sha == $sha and .status == "completed" and .conclusion == "success")
-    ]
+    [.workflow_runs[] | select(.event == "push" and .head_sha == $sha)] as $runs
+    | ($runs | map(select(.path == ".github/workflows/ci-platform.yml"))) as $platform
+    | (if ($platform | length) > 0 then $platform else $runs end)
+    | map(select(.status == "completed" and .conclusion == "success"))
     | sort_by(.created_at, .id)
     | last
     | select((.id | type) == "number" and (.run_attempt | type) == "number")
-    | [.id, .run_attempt, .head_sha] | @tsv
+    | [.id, .run_attempt, .head_sha, (.path // "")] | @tsv
   '
 }
 
@@ -48,8 +51,10 @@ source_release_contract() {
 # Closed world: every job and step the attempt reports, materialized from ci.yml at its exact SHA, must
 # match release-proof-contract.json and have passed, or failed only advisorily (see release-push-proof.mjs).
 require_push_validation() {
-  local repo="$1" run="$2" id attempt sha jobs workflow source_contract
-  IFS=$'\t' read -r id attempt sha <<< "$run"
+  local repo="$1" run="$2" id attempt sha path caller="" jobs workflow source_contract
+  IFS=$'\t' read -r id attempt sha path <<< "$run"
+  # A ci-platform.yml run reports each called ci.yml job as "platform / <job>".
+  if [ "$path" = ".github/workflows/ci-platform.yml" ]; then caller="platform / "; fi
   if ! [[ "$id" =~ ^[1-9][0-9]*$ && "$attempt" =~ ^[1-9][0-9]*$ && "$sha" =~ ^[0-9a-f]{40}$ ]]; then
     echo "::error::Missing or invalid CI run attempt for release push proof." >&2
     return 1
@@ -69,5 +74,5 @@ require_push_validation() {
   fi
   source_contract="$(source_release_contract "$repo" "$sha")"
   { printf '{"workflow":%s,"jobs":%s,"sourceContract":%s}' "$workflow" "$jobs" "${source_contract:-null}"; } |
-    node "$RELEASE_PUSH_PROOF_HELPER" "$id" "$attempt" "$sha"
+    node "$RELEASE_PUSH_PROOF_HELPER" "$id" "$attempt" "$sha" "$caller"
 }
