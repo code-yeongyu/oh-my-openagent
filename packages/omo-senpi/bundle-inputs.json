@@ -86,6 +86,7 @@
     "packages/boulder-state/src/index.ts",
     "packages/boulder-state/src/markdown-fence.ts",
     "packages/boulder-state/src/plan-checklist.ts",
+    "packages/boulder-state/src/storage/completion-nudge.ts",
     "packages/boulder-state/src/storage/index.ts",
     "packages/boulder-state/src/storage/path.ts",
     "packages/boulder-state/src/storage/plan-progress.ts",
