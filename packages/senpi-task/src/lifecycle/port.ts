@@ -263,6 +263,9 @@ export type LifecycleDeps = {
   // How long a close this process must see confirmed (a failed rung, an expired record) waits for the
   // daemon's answer before it counts as unconfirmed. Defaults to 10s.
   readonly hostCloseTimeoutMs?: number
+  // How much longer a runtime-fallback handoff waits for a close still unconfirmed after that, before it ends the
+  // task: the daemon is often still settling the failed turn when it is asked to close it (#16901). Defaults to 50s.
+  readonly fallbackHandoffCloseGraceMs?: number
 }
 
 export function injectedLifecycleReattachPorts(deps: LifecycleDeps): LifecycleReattachPorts | undefined {

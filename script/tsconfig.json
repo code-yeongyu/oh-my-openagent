@@ -12,6 +12,12 @@
     "allowJs": true,
     "noEmit": true
   },
-  "include": ["./*.ts", "installer/**/*.ts", "qa/**/*.ts", "sdk-parity/**/*.ts"],
+  "include": [
+    "./*.ts",
+    "installer/**/*.ts",
+    "qa/**/*.ts",
+    "sdk-parity/**/*.ts",
+    "../packages/omo-opencode/src/markdown-modules.d.ts"
+  ],
   "exclude": ["qa/fixtures/**", "qa/omo-native-telemetry-qa.test.ts"]
 }

@@ -1,5 +1,5 @@
 {
-  "workflowSha256": "7aefdb5bd8fc1cf32734c998a4ad69251e4a634e8d6897de79edc89ec3641dac",
+  "workflowSha256": "1c4434d0f924f8d60c025468faa5359aff146d231da8f559f4e5af94d3cdf71d",
   "jobs": {
     "Lint ratchet": [
       "Run actions/checkout@v7",
@@ -24,6 +24,7 @@
     "test-windows-2 (a)": [
       "Run actions/checkout@v7",
       "Run actions/setup-node@v7",
+      "Verify npm resolution and pack output on Windows",
       "Run oven-sh/setup-bun@0c5077e51419868618aeaa5fe8019c62421857d6",
       "Install dependencies",
       "Remove stale self-package test copies",
@@ -40,6 +41,7 @@
     "test-windows-2 (b)": [
       "Run actions/checkout@v7",
       "Run actions/setup-node@v7",
+      "Verify npm resolution and pack output on Windows",
       "Run oven-sh/setup-bun@0c5077e51419868618aeaa5fe8019c62421857d6",
       "Install dependencies",
       "Remove stale self-package test copies",
