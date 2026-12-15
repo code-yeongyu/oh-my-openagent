@@ -333,21 +333,52 @@ describe("publish.yml child path release tag", () => {
     expect(exposed).toEqual([])
   })
 
-  // Evaluates a job's `if` the way Actions does for the operators publish.yml uses (&&, ||, !, ==, !=, parentheses,
-  // always()), with every needs.<job>.result, inputs.<name> and github.<field> read from `values`.
-  function runsWhen(job: string, values: Record<string, string | boolean>): boolean {
-    const condition = workflow.jobs[job]?.if
-    if (!condition) throw new Error(`${job} has no if`)
+  // Evaluate the subset of Actions expressions used in job conditions and the landing alert's version.
+  function evaluate(job: string, condition: string, values: Record<string, string | boolean>): unknown {
     const expression = condition
       .replace(/\$\{\{|\}\}/g, "")
       .replace(/\balways\(\)/g, "true")
-      .replace(/\b(?:needs\.[\w-]+\.result|inputs\.[\w-]+|github\.[\w-]+)\b/g, (name) => {
+      .replace(/\b(?:needs\.[\w-]+\.(?:result|outputs\.[\w-]+)|inputs\.[\w-]+|github\.[\w-]+)\b/g, (name) => {
         if (!(name in values)) throw new Error(`${job}'s if reads ${name}, which the case does not set`)
         return JSON.stringify(values[name])
       })
     if (!/^[\s\w'"().&|!=/-]*$/.test(expression)) throw new Error(`${job}'s if uses syntax this check does not model`)
-    return Boolean(new Function(`return (${expression.replace(/'/g, '"')})`)())
+    return new Function(`return (${expression.replace(/'/g, '"')})`)()
   }
+
+  function runsWhen(job: string, values: Record<string, string | boolean>): boolean {
+    const condition = workflow.jobs[job]?.if
+    if (!condition) throw new Error(`${job} has no if`)
+    return Boolean(evaluate(job, condition, values))
+  }
+
+  test.each([
+    ["parent cancelled before metadata", "", "cancelled", "cancelled", "", "", false],
+    ["parent failed after version selection", "", "skipped", "failure", VERSION, VERSION, false],
+    ["tagged child failed to land", "abc", "failure", "failure", VERSION, "", true],
+    ["tagged child cancelled before metadata", "abc", "cancelled", "cancelled", "", VERSION, true],
+    ["published release cancelled during landing", "", "success", "cancelled", VERSION, "", true],
+    ["no version for the title", "abc", "cancelled", "cancelled", "", "", false],
+    ["successful landing", "abc", "success", "success", VERSION, VERSION, false],
+  ] as const)("landing-alert: %s (#16720)", (_case, sha, release, landing, metadata, input, alerts) => {
+    const job = "landing-alert"
+    const values = {
+      "inputs.prepared_release_sha": sha,
+      "inputs.version": input,
+      "inputs.lazycodex_only": false,
+      "needs.release.result": release,
+      "needs.land-release-state.result": landing,
+      "needs.release-metadata.outputs.version": metadata,
+    }
+    expect(runsWhen(job, values)).toBe(alerts)
+    if (alerts) {
+      expect(runsWhen(job, { ...values, "inputs.lazycodex_only": true })).toBe(false)
+      const versions = stepsOf(job)
+        .filter((step) => step.run?.includes("gh issue create"))
+        .map((step) => evaluate(job, step.env?.VERSION ?? "''", values))
+      expect(versions).toEqual([VERSION])
+    }
+  })
 
   test.each([
     ["succeeded", "success", true],

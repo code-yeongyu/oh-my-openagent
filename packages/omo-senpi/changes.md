@@ -1,3 +1,15 @@
+## 2026-12-15 - Preserve session messages and release idle RPC workers (#16832)
+
+Senpi 2026.12.14-5 preserves session messages during concurrent saves and lets an RPC shard exit after its owner leaves, even if a former client is still observing it. Set `SENPI_DELIVERY_TIMING=1` to see where incoming messages wait without logging their contents.
+
+## 2026-12-14 - Finish an expired opening on takeover (#16797)
+
+The wake carrier now settles an inherited opening just like a first open. It signals the existing receiver on refusal, schedules transient retries and activates a successful open before requesting a drain. A stale opener releases only its own attachment.
+
+## 2026-12-14 - Update the Senpi runtime for RPC close and handoff (#16792)
+
+Senpi 2026.12.14-2 keeps the final status update when it closes a session, reports `restoring` during handoff and stops shared MCP servers when the host exits.
+
 ## 2026-12-13 - Senpi 2026.12.13 (#16679)
 
 The macOS daemon checks ownership without spawning `ps` under Seatbelt. Compaction now reserves space for the summary and runs without tools.

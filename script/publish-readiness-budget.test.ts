@@ -27,8 +27,8 @@ const workflow = Bun.YAML.parse(workflowText) as {
 const READINESS_TEST_TIMEOUT_MS = process.platform === "win32" ? 60_000 : 15_000
 
 function readinessRunBlock(): string {
-  const step = workflow.jobs["post-publish-verify"].steps.find((s) => s.name === "Wait for omo-ai registry readiness")
-  if (!step?.run) throw new Error("post-publish-verify has no 'Wait for omo-ai registry readiness' run block")
+  const step = workflow.jobs["move-omo-ai-beta"].steps.find((s) => s.name === "Wait for omo-ai registry readiness")
+  if (!step?.run) throw new Error("move-omo-ai-beta has no 'Wait for omo-ai registry readiness' run block")
   return step.run
 }
 
