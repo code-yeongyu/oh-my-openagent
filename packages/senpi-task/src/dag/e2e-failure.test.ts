@@ -212,6 +212,42 @@ describe("DAG failure, crash, and policy end to end", () => {
     { timeout: DAG_FAILURE_E2E_TIMEOUT_MS },
   )
 
+  test(
+    "#given a node whose child completes with a whitespace-only reply #when the real engine settles it #then the node fails and its dependent is skipped without ever starting",
+    async () => {
+      // given
+      const runner = new ControlledRunner()
+      const project = tempProject()
+      const fixture = e2eFixture({
+        runner,
+        project,
+        store: memoryStore(project),
+        taskStore: createInMemoryTaskRecordStore(resolveStateDir({ project_dir: project })),
+      })
+      const input = definition("blank-reply", [
+        categoryNode("blank-root"),
+        categoryNode("blank-dependent", ["blank-root"]),
+      ])
+      const started = await fixture.start(input)
+      await runner.whenStarted(1)
+      const dependentStarted = runner.whenStarted(2).then(() => "dependent started" as const)
+
+      // when
+      runner.settle("blank-root", { status: "completed", finalResponse: " \n\t " })
+      const settled = await Promise.race([fixture.wait(started.snapshot.runId), dependentStarted])
+
+      // then
+      if (settled === "dependent started") throw new Error("the dependent started after a whitespace-only reply")
+      expect(settled.status).toBe("failed")
+      expect(Object.fromEntries(Object.entries(settled.nodes).map(([id, node]) => [id, node.state]))).toEqual({
+        "blank-root": "failed",
+        "blank-dependent": "skipped",
+      })
+      expect(runner.startedSpecs).toHaveLength(1)
+    },
+    { timeout: DAG_FAILURE_E2E_TIMEOUT_MS },
+  )
+
   test("#given a crash after an owned task spawns but before task attachment #when a fresh manager resumes #then startOwned recovers the existing task and spawn count remains exactly one", async () => {
     // given
     const project = tempProject()
