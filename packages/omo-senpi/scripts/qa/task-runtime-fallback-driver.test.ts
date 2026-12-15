@@ -328,6 +328,52 @@ describe("fallback driver failure evidence", () => {
     }
   })
 
+  test.skipIf(process.platform !== "linux")(
+    "#given a driver group still visible after close #when its adopter reaps it #then success waits for group disappearance",
+    async () => {
+      const f = fixture()
+      try {
+        // The real driver exits normally. Keep the group visible for its first
+        // probe, independently of how fast the CI runner reaps orphaned children.
+        const source = `fs.writeFileSync("driver-pid",String(process.pid));${writeVerdict(passing)}`
+        const probes: number[] = []
+        const result = await f.run(source, {
+          probeLinuxGroup: (target) => {
+            probes.push(target)
+            if (probes.length === 1) return
+            process.kill(target, 0)
+          },
+        })
+        const pid = Number(readFileSync(join(f.root, "driver-pid"), "utf8"))
+        expect(pid).toBeGreaterThan(1)
+        expect(probes).toEqual([-pid, -pid])
+        expect(result).toEqual(passing.scenarios)
+      } finally {
+        f.cleanup()
+      }
+    },
+  )
+
+  test.skipIf(process.platform !== "linux")(
+    "#given group disappearance cannot be verified #when the driver passes #then cleanup still fails with evidence",
+    async () => {
+      const f = fixture()
+      try {
+        const message = await failure(
+          f.run(writeVerdict(passing), {
+            probeLinuxGroup: () => {
+              throw Object.assign(new Error("group probe denied"), { code: "EPERM" })
+            },
+          }),
+        )
+        expect(message).toContain("process tree cleanup failed")
+        expect(readFileSync(join(f.retained(), "driver-diagnostics.txt"), "utf8")).toContain("group probe denied")
+      } finally {
+        f.cleanup()
+      }
+    },
+  )
+
   test("#given the real driver cannot start Senpi #when it finishes #then retained progress names the scenario and its spawn failure", async () => {
     const f = fixture()
     try {
