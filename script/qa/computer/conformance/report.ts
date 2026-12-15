@@ -187,10 +187,11 @@ function main(argv: readonly string[]): number {
   const report = buildReport(catalogFor(run.os, run.session), run.results)
   if (argv.includes("--check-schema") || argv.includes("--summary")) {
     for (const fault of report.structural) console.log(fault)
-    const { cells, delivered, refused, failed, disturbed, unobserved, observedDelivered, failedUnwatched } = report
+    const { cells, delivered, refused, failed, skipped, disturbed, unobserved, observedDelivered, failedUnwatched } =
+      report
     if (argv.includes("--summary")) {
       console.log(
-        `cells=${cells} delivered=${delivered} refused=${refused} failed=${failed} disturbed=${disturbed} unobserved=${unobserved} observed_delivered=${observedDelivered} failed_unwatched=${failedUnwatched}`,
+        `cells=${cells} delivered=${delivered} refused=${refused} failed=${failed} skipped=${skipped} disturbed=${disturbed} unobserved=${unobserved} observed_delivered=${observedDelivered} failed_unwatched=${failedUnwatched}`,
       )
     } else if (report.structural.length === 0) console.log(`SCHEMA ok ${run.os}/${run.session} cells=${cells}`)
     return report.structural.length === 0 ? 0 : 1

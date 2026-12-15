@@ -96,11 +96,25 @@ describe("report.ts command line", () => {
     )
   })
 
+  test("--summary accounts for skipped cells alongside a delivered cell", () => {
+    const delivered = complete.find((result) => result.observed.kind === "delivered")
+    const mixed = complete.map((result): CellResult =>
+      result === delivered ? result : { ...result, observed: { kind: "not_run", reason: "fixture missing" } },
+    )
+
+    const summary = report(mixed, "--summary")
+
+    expect(summary.stdout).toStartWith(
+      `cells=${fake.length} delivered=1 refused=0 failed=0 skipped=${fake.length - 1} `,
+    )
+    expect(summary.exitCode).toBe(0)
+  })
+
   test("--summary prints every count, disturbed and unobserved cells included", () => {
     const summary = report(withFailures(), "--summary")
     const delivered = fake.filter((cell) => "deliver" in cell.expect).length
     expect(summary.stdout.trim()).toBe(
-      `cells=${fake.length} delivered=${delivered - 2} refused=${fake.length - delivered - 1} failed=2 disturbed=1 unobserved=1 observed_delivered=${delivered} failed_unwatched=0`,
+      `cells=${fake.length} delivered=${delivered - 2} refused=${fake.length - delivered - 1} failed=2 skipped=0 disturbed=1 unobserved=1 observed_delivered=${delivered} failed_unwatched=0`,
     )
     expect(summary.exitCode).toBe(0)
   })
