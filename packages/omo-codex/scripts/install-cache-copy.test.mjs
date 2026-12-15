@@ -239,6 +239,44 @@ test("#given existing cache #when npm install fails #then previous active cache 
   assert.deepEqual(cacheParentEntries, ["0.1.0"])
 })
 
+test(
+  "#given a transient Windows cache lock #when promotion retries #then the staged plugin becomes active",
+  {
+    skip: process.platform !== "win32",
+  },
+  async () => {
+    const root = await makeTempDir()
+    const codexHome = join(root, "codex-home")
+    const sourceRoot = join(root, "plugin")
+    const cacheRoot = join(codexHome, "plugins", "cache", "debug", "omo", "0.1.0")
+    await mkdir(sourceRoot, { recursive: true })
+    await mkdir(cacheRoot, { recursive: true })
+    await writeFile(join(sourceRoot, "payload.txt"), "new")
+    await writeFile(join(cacheRoot, "payload.txt"), "old")
+
+    let cacheMoveAttempts = 0
+    const installed = await installCachedPlugin({
+      codexHome,
+      marketplaceName: "debug",
+      name: "omo",
+      sourcePath: sourceRoot,
+      version: "0.1.0",
+      runCommand: async () => undefined,
+      renameDirectory: async (fromPath, toPath) => {
+        if (fromPath === cacheRoot && ++cacheMoveAttempts === 1) {
+          throw Object.assign(new Error("cache directory busy"), { code: "EBUSY" })
+        }
+        await rename(fromPath, toPath)
+      },
+    })
+
+    assert.equal(cacheMoveAttempts, 2)
+    assert.equal(installed.path, cacheRoot)
+    assert.equal(await readFile(join(cacheRoot, "payload.txt"), "utf8"), "new")
+    assert.deepEqual(await readdir(dirname(cacheRoot)), ["0.1.0"])
+  },
+)
+
 test("#given existing cache #when final promotion fails #then previous active cache is restored", async () => {
   // given
   const root = await makeTempDir()

@@ -1,5 +1,5 @@
 #!/usr/bin/env node
-// omo-codex-install:76552ed0b95f50f82c46883bc39a9acccf3221347e38c7378e6ccc86ad5a60c5:7b013805df1638e4176c7879c06b63df7949cad4c2fcdd0f44dc47c97fe8eccd
+// omo-codex-install:b65c7f60eec0b4b6d6f3ff82760e1fbc12bfc75770b67182784e9e49877069cc:6bfd3d106de94d8502545983a39d01b8df3793f3ae00c839391437aeb3531b80
 var __esm = (fn, res, err) => () => {
   if (fn)
     try {
@@ -20583,6 +20583,7 @@ async function existingNonSymlink(path) {
 // packages/omo-codex/src/install/codex-cache-install.ts
 import { cp as cp3, mkdir as mkdir3, readFile as readFile8, readdir as readdir5, rename as rename2, rm as rm5 } from "node:fs/promises";
 import { basename as basename2, dirname as dirname4, join as join12, sep as sep6 } from "node:path";
+import { setTimeout as delay } from "node:timers/promises";
 
 // packages/omo-codex/src/install/codex-cache-bundled-mcps.ts
 import { cp, mkdir as mkdir2, readFile as readFile4, stat as stat3 } from "node:fs/promises";
@@ -21067,6 +21068,7 @@ function collectCommands(value, commands) {
 }
 
 // packages/omo-codex/src/install/codex-cache-install.ts
+var WINDOWS_DIRECTORY_RENAME_DELAYS_MS = [50, 100, 200, 400, 800];
 async function installCachedPlugin(input) {
   const env = input.env ?? process.env;
   const npmInstallEnv = sanitizeNpmInstallEnv(env);
@@ -21093,7 +21095,8 @@ async function installCachedPlugin(input) {
     await rewriteCachedManifestRoot(tempPath, tempPath, targetPath);
     await assertHookCommandTargets(tempPath);
     await finalizeCachedPluginPayload(tempPath);
-    await promoteDirectory(tempPath, targetPath, input.renameDirectory ?? rename2);
+    const renameDirectory = input.renameDirectory ?? rename2;
+    await promoteDirectory(tempPath, targetPath, (fromPath, toPath) => renameDirectoryWithRetry(fromPath, toPath, renameDirectory));
     const versions = await readdir5(dirname4(targetPath), { withFileTypes: true });
     for (const entry of versions) {
       if (!entry.isDirectory() || entry.name === input.version || entry.name.startsWith("."))
@@ -21147,6 +21150,20 @@ function createBackupSiblingPath(targetPath) {
 async function copyDirectory(sourcePath, targetPath) {
   await mkdir3(dirname4(targetPath), { recursive: true });
   await cp3(sourcePath, targetPath, { recursive: true, filter: (source) => shouldCopyPluginPath(source, sourcePath) });
+}
+async function renameDirectoryWithRetry(fromPath, toPath, renameDirectory) {
+  for (let retry = 0;; retry += 1) {
+    try {
+      await renameDirectory(fromPath, toPath);
+      return;
+    } catch (error) {
+      const retryDelay = WINDOWS_DIRECTORY_RENAME_DELAYS_MS[retry];
+      if (process.platform !== "win32" || retryDelay === undefined || !(error instanceof Error) || !("code" in error) || error.code !== "EBUSY" && error.code !== "EPERM") {
+        throw error;
+      }
+      await delay(retryDelay);
+    }
+  }
 }
 async function promoteDirectory(tempPath, targetPath, renameDirectory) {
   const backupPath = createBackupSiblingPath(targetPath);
@@ -22045,7 +22062,7 @@ async function renameWithRetry(fromPath, toPath) {
       if (!isRetriableRenameError(error) || attempt >= RENAME_RETRY_DELAYS_MS.length) {
         throw error;
       }
-      await delay(RENAME_RETRY_DELAYS_MS[attempt] ?? 0);
+      await delay2(RENAME_RETRY_DELAYS_MS[attempt] ?? 0);
     }
   }
 }
@@ -22054,7 +22071,7 @@ function isRetriableRenameError(error) {
     return false;
   return typeof error.code === "string" && RETRIABLE_RENAME_CODES.has(error.code);
 }
-function delay(milliseconds) {
+function delay2(milliseconds) {
   return new Promise((resolveDelay) => setTimeout(resolveDelay, milliseconds));
 }
 

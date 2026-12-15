@@ -1,5 +1,6 @@
 import { cp, mkdir, readFile, readdir, rename, rm } from "node:fs/promises"
 import { basename, dirname, join, sep } from "node:path"
+import { setTimeout as delay } from "node:timers/promises"
 import { copyBundledMcpRuntimeDists } from "./codex-cache-bundled-mcps"
 import { removeCachedManagedNpmBinShims } from "./codex-cache-bins"
 import { fileExistsStrict, isPlainRecord } from "./codex-cache-fs"
@@ -10,6 +11,10 @@ import { assertHookCommandTargets } from "./codex-hook-targets"
 import type { InstalledPlugin, RunCommand } from "./types"
 
 type RenameDirectory = (fromPath: string, toPath: string) => Promise<void>
+
+// A child in the staging or active cache directory can hold it briefly on Windows.
+// Keep the bounded backoff measured in #7872 for that process-exit window.
+const WINDOWS_DIRECTORY_RENAME_DELAYS_MS = [50, 100, 200, 400, 800] as const
 
 export async function installCachedPlugin(input: {
   readonly buildSource?: boolean
@@ -53,7 +58,10 @@ export async function installCachedPlugin(input: {
     await rewriteCachedManifestRoot(tempPath, tempPath, targetPath)
     await assertHookCommandTargets(tempPath)
     await finalizeCachedPluginPayload(tempPath)
-    await promoteDirectory(tempPath, targetPath, input.renameDirectory ?? rename)
+    const renameDirectory = input.renameDirectory ?? rename
+    await promoteDirectory(tempPath, targetPath, (fromPath, toPath) =>
+      renameDirectoryWithRetry(fromPath, toPath, renameDirectory),
+    )
     // Codex prefers a leftover "local" cache over every versioned install.
     const versions = await readdir(dirname(targetPath), { withFileTypes: true })
     for (const entry of versions) {
@@ -111,6 +119,31 @@ function createBackupSiblingPath(targetPath: string): string {
 async function copyDirectory(sourcePath: string, targetPath: string): Promise<void> {
   await mkdir(dirname(targetPath), { recursive: true })
   await cp(sourcePath, targetPath, { recursive: true, filter: (source) => shouldCopyPluginPath(source, sourcePath) })
+}
+
+async function renameDirectoryWithRetry(
+  fromPath: string,
+  toPath: string,
+  renameDirectory: RenameDirectory,
+): Promise<void> {
+  for (let retry = 0; ; retry += 1) {
+    try {
+      await renameDirectory(fromPath, toPath)
+      return
+    } catch (error) {
+      const retryDelay = WINDOWS_DIRECTORY_RENAME_DELAYS_MS[retry]
+      if (
+        process.platform !== "win32" ||
+        retryDelay === undefined ||
+        !(error instanceof Error) ||
+        !("code" in error) ||
+        (error.code !== "EBUSY" && error.code !== "EPERM")
+      ) {
+        throw error
+      }
+      await delay(retryDelay)
+    }
+  }
 }
 
 async function promoteDirectory(tempPath: string, targetPath: string, renameDirectory: RenameDirectory): Promise<void> {
