@@ -175,7 +175,7 @@ describe("beta follows latest on a stable release (#12987)", () => {
     expect(steps("post-publish-verify").map((step) => step.name)).not.toContain(
       "Move omo-ai beta up to the stable release",
     )
-    const verifyNeeds = (workflow.jobs["post-publish-verify"] as { needs?: string[] }).needs ?? []
+    const verifyNeeds = job("post-publish-verify").needs ?? []
     expect(verifyNeeds).toContain("move-omo-ai-beta")
     const condition = betaMove.if ?? ""
     expect(condition).toContain("needs.release-metadata.outputs.omo_ai_dist_tag == 'latest'")
