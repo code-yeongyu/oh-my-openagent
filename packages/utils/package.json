@@ -13,6 +13,22 @@
       "types": "./src/atomic-write.ts",
       "import": "./src/atomic-write.ts"
     },
+    "./escape-for-display": {
+      "types": "./src/escape-for-display.ts",
+      "import": "./src/escape-for-display.ts"
+    },
+    "./loading-spinner": {
+      "types": "./src/loading-spinner.ts",
+      "import": "./src/loading-spinner.ts"
+    },
+    "./testing/display-unsafe": {
+      "types": "./src/testing/display-unsafe.ts",
+      "import": "./src/testing/display-unsafe.ts"
+    },
+    "./home-directory": {
+      "types": "./src/home-directory.ts",
+      "import": "./src/home-directory.ts"
+    },
     "./path-containment": {
       "types": "./src/path-containment.ts",
       "import": "./src/path-containment.ts"
@@ -20,6 +36,10 @@
     "./runtime": {
       "types": "./runtime.d.ts",
       "import": "./src/runtime/index.ts"
+    },
+    "./bun-ffi": {
+      "types": "./src/bun-ffi.ts",
+      "import": "./src/bun-ffi.ts"
     },
     "./xdg-data-dir": {
       "types": "./src/xdg-data-dir.ts",
@@ -116,7 +136,7 @@
   },
   "types": "./index.d.ts",
   "scripts": {
-    "typecheck": "tsgo --noEmit -p tsconfig.json",
+    "typecheck": "bun check --no-script --all -p tsconfig.json",
     "test": "bun test src/*.test.ts src/**/*.test.ts"
   },
   "dependencies": {

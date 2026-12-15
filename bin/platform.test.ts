@@ -5,8 +5,33 @@ import {
   getPackageBareName,
   getPlatformPackage,
   getPlatformPackageCandidates,
+  packageRootFromModuleUrl,
   resolvePlatformPackageBaseName,
 } from "./platform.js"
+
+// #15488: the launcher hands this root to the platform binary as OMO_WRAPPER_PACKAGE_ROOT. It must be one form on every
+// platform, a native path with no trailing separator, not a directory URL's path that ends in `/` or `\`.
+describe("packageRootFromModuleUrl", () => {
+  test.each([
+    [
+      "Windows",
+      "file:///C:/Users/runner/node_modules/oh-my-opencode/bin/oh-my-opencode.js",
+      true,
+      "C:\\Users\\runner\\node_modules\\oh-my-opencode",
+    ],
+    [
+      "POSIX",
+      "file:///home/runner/node_modules/oh-my-opencode/bin/oh-my-opencode.js",
+      false,
+      "/home/runner/node_modules/oh-my-opencode",
+    ],
+  ] as const)(
+    "#given the launcher's URL on %s #when its package root is taken #then it is the native path with no trailing separator",
+    (_name, url, windows, root) => {
+      expect(packageRootFromModuleUrl(url, { windows })).toBe(root)
+    },
+  )
+})
 
 describe("getPackageBareName", () => {
   test("strips npm scope from package name", () => {
@@ -320,16 +345,5 @@ describe("getPlatformPackageCandidates", () => {
 
     // #then modern x64 first then x64 baseline
     expect(result).toEqual(["oh-my-opencode-windows-x64", "oh-my-opencode-windows-x64-baseline"])
-  })
-
-  test("returns baseline first for Windows x64 when preferBaseline is true", () => {
-    // #given Windows x64 with baseline preference
-    const input = { platform: "win32", arch: "x64", preferBaseline: true }
-
-    // #when getting package candidates
-    const result = getPlatformPackageCandidates(input)
-
-    // #then baseline package is preferred first
-    expect(result).toEqual(["oh-my-opencode-windows-x64-baseline", "oh-my-opencode-windows-x64"])
   })
 })

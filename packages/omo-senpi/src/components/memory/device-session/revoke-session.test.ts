@@ -12,7 +12,7 @@ import { join } from "node:path"
 
 import { buildIdentityPaths } from "@oh-my-opencode/memory-core"
 import type { SyncSession } from "@oh-my-opencode/memory-core/sync-engine"
-import type { CredentialStore, Credentials } from "@oh-my-opencode/omo-opencode/service-auth"
+import type { CredentialStore, Credentials } from "@oh-my-opencode/account-core"
 
 import * as syncRuntime from "../sync-runtime"
 import { createSyncRunner } from "../sync-runner"
@@ -108,6 +108,20 @@ async function revokedDevice(
   const paths = buildIdentityPaths(join(root, "memory"), "agent")
   const project = join(root, "project")
   for (const dir of [paths.repo, project]) execFileSync("git", ["init", "-q", dir])
+  // Sync binds a memory repository only after its first commit (#13486).
+  execFileSync("git", [
+    "-C",
+    paths.repo,
+    "-c",
+    "user.name=t",
+    "-c",
+    "user.email=t@example.invalid",
+    "commit",
+    "-q",
+    "--allow-empty",
+    "-m",
+    "first",
+  ])
   try {
     await runner.acquire("agent", paths, { enabled: true }, { profile: "auto", projectDir: project })
     expect(tokenFn).toBeDefined()

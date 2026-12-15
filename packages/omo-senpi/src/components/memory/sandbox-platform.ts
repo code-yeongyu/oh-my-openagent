@@ -1,5 +1,5 @@
 import { existsSync, lstatSync, mkdirSync, realpathSync } from "@oh-my-opencode/memory-core/fs"
-import { homedir } from "node:os"
+import { userHomeDir } from "@oh-my-opencode/utils/home-directory"
 import { dirname, join } from "node:path"
 
 import { attestUsernsRoots, inheritedTrustPaths, USERNS_ROOTS_ENV } from "../../../../omo-native/trust-userns"
@@ -45,6 +45,11 @@ export interface PathSandboxInput {
 export interface GenericSandboxTransform<T> {
   (spawnArgs: T): T | Promise<T>
   readonly wasSandboxed: boolean
+  /**
+   * Why the latest spawn ran unsandboxed, or undefined when it did not. Test the value, not the key: the
+   * deferred Linux transform defines `warning` as a getter that is always present (so `"warning" in transform`
+   * is always true there), while the identity transform omits it when there is nothing to report.
+   */
   readonly warning?: string
 }
 
@@ -163,7 +168,7 @@ export function buildPathSandboxTransform<T extends SandboxableSpawnArgs>(
         ...spawnArgs.env,
         TMPDIR: "/tmp",
         [USERNS_ROOTS_ENV]: attestUsernsRoots([
-          join(spawnArgs.env.HOME ?? homedir(), ".omo", "engine-trust"),
+          join(spawnArgs.env.HOME ?? userHomeDir(), ".omo", "engine-trust"),
           ...inheritedTrustPaths(spawnArgs.env.SENPI_ENGINE_TRUST),
         ]),
       },

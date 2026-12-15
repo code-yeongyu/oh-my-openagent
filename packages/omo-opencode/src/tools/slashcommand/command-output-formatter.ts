@@ -52,19 +52,3 @@ export async function formatLoadedCommand(command: CommandInfo, userMessage?: st
   sections.push(finalContent)
   return sections.join("\n")
 }
-
-export function formatCommandList(items: CommandInfo[]): string {
-  if (items.length === 0) return "No commands or skills found."
-
-  const lines = ["# Available Commands & Skills\n"]
-
-  for (const command of items) {
-    const hint = command.metadata.argumentHint ? ` ${command.metadata.argumentHint}` : ""
-    lines.push(
-      `- **/${command.name}${hint}**: ${command.metadata.description || "(no description)"} (${command.scope})`,
-    )
-  }
-
-  lines.push(`\n**Total**: ${items.length} items`)
-  return lines.join("\n")
-}

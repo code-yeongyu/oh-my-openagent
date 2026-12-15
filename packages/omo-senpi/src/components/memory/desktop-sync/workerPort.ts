@@ -43,6 +43,8 @@ export function serveWorkerPort(selection: Promise<MemorySyncSelection>, port: M
 function serveDesktopWorker(channel: DesktopSyncEngineWire, port: MessagePort, closed: AbortSignal): void {
   if (closed.aborted) return
   const owned = new Set<string>()
+  // Counts main's `retired` events: a handle begun before one belongs to an account that has ended.
+  let accounts = 0
   const post = (message: HostToWorker) => {
     if (!closed.aborted) port.postMessage(message)
   }
@@ -52,13 +54,17 @@ function serveDesktopWorker(channel: DesktopSyncEngineWire, port: MessagePort, c
       return
     }
     // Main's account retired, not the channel (#13325): every Worker's account on it ends, and its handles with it.
+    accounts += 1
     owned.clear()
     post({ kind: "event", event })
   })
+  // The channel lives as long as the host and serves many Workers: each Worker's retire listener leaves it with the port.
+  const retired = () => post({ kind: "retired" })
   closed.addEventListener(
     "abort",
     () => {
       stopEvents()
+      channel.signal.removeEventListener("abort", retired)
       for (const handle of owned) {
         void channel
           .request({ op: "operationCancel", handle })
@@ -69,8 +75,8 @@ function serveDesktopWorker(channel: DesktopSyncEngineWire, port: MessagePort, c
     },
     { once: true },
   )
-  if (channel.signal.aborted) post({ kind: "retired" })
-  else channel.signal.addEventListener("abort", () => post({ kind: "retired" }), { once: true })
+  if (channel.signal.aborted) retired()
+  else channel.signal.addEventListener("abort", retired, { once: true })
   port.on("message", (raw: unknown) => {
     const parsed = WorkerToHost.safeParse(raw)
     if (!parsed.success) return
@@ -80,9 +86,17 @@ function serveDesktopWorker(channel: DesktopSyncEngineWire, port: MessagePort, c
       return
     }
     void (async () => {
+      const account = accounts
       try {
         const value = await channel.request(request)
-        if (request.op === "operationBegin") owned.add(decodeSyncHandle(value).handle)
+        if (request.op === "operationBegin") {
+          // Its reply crossed main's retirement: the handle died with the old account, so it is never owned.
+          if (account !== accounts) {
+            post({ kind: "reply", id, ok: false })
+            return
+          }
+          owned.add(decodeSyncHandle(value).handle)
+        }
         if (request.op === "operationEnd") owned.delete(request.handle)
         post({ kind: "reply", id, ok: true, value })
       } catch {

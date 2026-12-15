@@ -1,6 +1,7 @@
 import { closeSync, constants, openSync } from "node:fs"
-import { Readable } from "node:stream"
 import { ReadStream, WriteStream } from "node:tty"
+
+import { nonBlockingTtyReadable } from "./nonblocking-tty-readable.ts"
 
 import type { PhraseSurface } from "../memory-core/src/sync/genesis/phrase-bridge.ts"
 import type { PhraseEntrySurface } from "../memory-core/src/sync/recovery/bridge-recover-phrase.ts"
@@ -24,6 +25,8 @@ export interface PhraseTerminal {
   write(text: string): void
   /** One line typed by the person; `secret` turns echo off while it is typed. Null when the terminal closed. */
   readLine(secret: boolean): Promise<string | null>
+  /** Drops what was typed and not yet read, so input typed ahead of a prompt never answers it (security design 5.2). */
+  discardTyped(): void
   close(): void
 }
 
@@ -102,8 +105,8 @@ export function openControllingTerminal(): PhraseTerminal | null {
     opened.push(openSync("/dev/tty", "w"))
     const mode = new ReadStream(opened[0] ?? -1)
     const readFd = opened[1] ?? -1
-    const input = Readable.fromWeb(Bun.file(readFd).stream())
-    // Bun.file does not own the descriptor; it is closed once the cancelled reader has let go of it.
+    const input = nonBlockingTtyReadable(readFd)
+    // The reader does not own the descriptor; it is closed once the destroyed reader has let go of it.
     input.once("close", () => closeSync(readFd))
     // #13337 review L1: the words go out through plain synchronous writes on this descriptor, closed exactly once
     // on release (a tty.WriteStream over it closed only its own duplicate and left this one open).
@@ -169,6 +172,10 @@ export function terminalFromStreams(
   input.resume()
   return {
     write: (text) => void output.write(text),
+    discardTyped: () => {
+      lines.length = 0
+      buffered = ""
+    },
     readLine: (secret) => {
       echo = !secret
       const queued = lines.shift()
@@ -232,7 +239,9 @@ function terminalPhraseSurface(
             ? `Word ${retry.position} is not a recovery-phrase word. Try again.\r\n`
             : retry.reason === "wrong-word-count"
               ? "A recovery phrase has exactly 24 words. Try again.\r\n"
-              : "Those words do not form a valid recovery phrase; check for a typo. Try again.\r\n",
+              : retry.reason === "unenrolled"
+                ? `That is a valid recovery phrase, but not one this account enrolled. Check that it is this account's phrase. ${retry.attemptsLeft === 1 ? "1 try" : `${retry.attemptsLeft} tries`} left.\r\n`
+                : "Those words do not form a valid recovery phrase; check for a typo. Try again.\r\n",
         )
       terminal.write("Type your 24-word recovery phrase, then press Enter (Ctrl+C cancels):\r\n")
       const line = await terminal.readLine(true)

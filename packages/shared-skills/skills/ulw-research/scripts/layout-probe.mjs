@@ -11,8 +11,8 @@
 // PATH_FUNCTION_SOURCE, embedded verbatim in the probe and exercised by the parity test.
 
 export const PROBE_VERSION = 1
-export const SAMPLED_SELECTOR = "figure, .fig, img, svg, table, h1, h2, h3, p, pre"
-export const EXCLUDED_ANCESTORS = Object.freeze(["svg", "nav", "header", "footer"])
+const SAMPLED_SELECTOR = "figure, .fig, img, svg, table, h1, h2, h3, p, pre"
+const EXCLUDED_ANCESTORS = Object.freeze(["svg", "nav", "header", "footer"])
 
 /** In-page path rule. idCount(id) returns how many elements carry that id. */
 export const PATH_FUNCTION_SOURCE = `function ulwSelectorPath(el, idCount) {

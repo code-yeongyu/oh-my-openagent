@@ -2,13 +2,20 @@ import type { Tracer } from "@opentelemetry/api"
 import type { InstrumentationScope, OtelClock } from "./otel-time"
 import type { OtlpWireProjection } from "./otlp-config"
 import type { ResourceAttributes } from "./otlp-encode"
-import type { OtlpFetch } from "./otlp-http"
+import type { IngestKeySource, OtlpFetch } from "./otlp-http"
 import type { SpanAllowlist } from "./otlp-wal"
-import type { TelemetryDiagnosticInput, TelemetryEnv, TelemetryTransport, TurnTracing } from "./types"
+import type {
+  TelemetryCaptureMessage,
+  TelemetryDiagnosticInput,
+  TelemetryEnv,
+  TelemetryTransport,
+  TurnTracing,
+} from "./types"
 
 export type CreateOtlpTelemetryTransportInput = {
   readonly productEnvPrefix: string
-  readonly ingestKey: string
+  /** A fixed key, or a provider asked before every send; null from it keeps the spool waiting (see IngestKeySource). */
+  readonly ingestKey: IngestKeySource
   readonly spoolDir: string
   /** Required: the opt-out purge refuses a spool dir whose real path is not strictly below this one's. */
   readonly spoolRoot: string
@@ -56,6 +63,8 @@ export type OtlpTelemetryTransport = TelemetryTransport & {
   /** Turn spans for the session adapter, through `tracer` and filtered by `spans`. */
   readonly traces: TurnTracing
   readonly endpoint: string
+  /** Resolves only on the collector's 2xx for a request carrying this record; rejects with TelemetryDeliveryError. */
+  readonly captureImmediate: (message: TelemetryCaptureMessage) => Promise<void>
   readonly ready: Promise<void>
   readonly flush: () => Promise<void>
   readonly sweep: () => void

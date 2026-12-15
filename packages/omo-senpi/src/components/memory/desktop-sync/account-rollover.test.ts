@@ -5,7 +5,7 @@ import { connect, createServer, Socket } from "node:net"
 import { tmpdir } from "node:os"
 import { join } from "node:path"
 import { MessageChannel } from "node:worker_threads"
-import { credentialLockPaths } from "@oh-my-opencode/omo-opencode/service-auth"
+import { credentialLockPaths } from "@oh-my-opencode/account-core"
 import type { DeviceAccountSource } from "../device-session/account-source"
 import { accountSourceFromSelection } from "../device-session/selected-account-source"
 import { attachDesktopSyncChannel } from "./channel"
@@ -83,6 +83,9 @@ async function desktopMain() {
   })
   let account: string | null = null
   let handles = 0
+  // Every request main receives, and one operationBegin main may hold unanswered (to cross its reply with `retired`).
+  const received: { op: string; handle?: string }[] = []
+  let held: { readonly arrived: PromiseWithResolvers<number>; id?: number } | undefined
   const send = (frame: unknown) => peer.write(`${JSON.stringify(frame)}\n`)
   let pending = ""
   peer.setEncoding("utf8")
@@ -96,6 +99,12 @@ async function desktopMain() {
         continue
       }
       const op = packet.request.op
+      received.push({ op, handle: packet.request.handle })
+      if (held !== undefined && held.id === undefined && op === "operationBegin" && account !== null) {
+        held.id = packet.id
+        held.arrived.resolve(packet.id)
+        continue
+      }
       if (account === null && op !== "operationCancel" && op !== "operationEnd") {
         send({ id: packet.id, ok: false, reason: "refused" })
         continue
@@ -114,6 +123,23 @@ async function desktopMain() {
   return {
     home,
     engine,
+    received,
+    /** Hold main's answer to the next operationBegin; `answer` sends it later, with the handle it would have issued. */
+    holdNextBegin() {
+      const hold = { arrived: Promise.withResolvers<number>() } as {
+        arrived: PromiseWithResolvers<number>
+        id?: number
+      }
+      held = hold
+      return {
+        arrived: hold.arrived.promise,
+        answer: () => {
+          const handle = `handle-${++handles}`
+          send({ id: hold.id, ok: true, value: { handle } })
+          return handle
+        },
+      }
+    },
     async signIn(next: string) {
       await record(next)
       account = next
@@ -182,8 +208,9 @@ describe("an account rollover on a live desktop channel (#13325)", () => {
         await main.signOut()
         await aborted(first.signal)
 
-        // then: the old account ended, the channel did not, and a refused describe reads as no account
-        expect(await source().catch(() => null)).toBeNull()
+        // then: the old account ended, the channel did not, and a refused describe reads as signed out (null) on
+        // both threads: no error, which the sync runner would treat as a failure rather than signed out
+        expect(await source()).toBeNull()
         expect(selection.channel.signal.aborted).toBe(false)
         await main.signIn(next)
         const second = await source()
@@ -196,6 +223,66 @@ describe("an account rollover on a live desktop channel (#13325)", () => {
       })
     }
   }
+
+  for (const [where, select] of [
+    ["the main thread", mainThreadSelection],
+    ["a session Worker", workerSelection],
+  ] as const) {
+    test(`${where}: an account replaced without a retired event ends, and stops listening for one`, async () => {
+      const main = await desktopMain()
+      await main.signIn("account-1")
+      const selection = await select(main.engine)
+      if (selection.kind !== "desktop") throw new Error(`selection ${selection.kind}`)
+      const source = accountSourceFromSelection({
+        selection: async () => selection,
+        cli: cliCanary,
+        openAccount: (wire: DesktopSyncEngineWire) => openDesktopSyncAccount(wire, main.home),
+      })
+      const first = await source()
+      if (first === null || first.kind !== "desktop") throw new Error(`first account ${JSON.stringify(first)}`)
+      let ended = 0
+      first.signal.addEventListener("abort", () => (ended += 1))
+
+      // when: main moves to another account and sends no `retired` (its describe and record changed)
+      await main.signIn("account-2")
+      const second = await source()
+
+      // then: the source replaced the account, and the replaced one ended exactly once
+      if (second === null || second.kind !== "desktop") throw new Error(`second account ${JSON.stringify(second)}`)
+      expect(second.descriptor.accountId).toBe("account-2")
+      expect(first.signal.aborted).toBe(true)
+      expect(ended).toBe(1)
+      expect(second.signal.aborted).toBe(false)
+      expect(selection.channel.signal.aborted).toBe(false)
+    })
+  }
+
+  test("a session Worker: an operationBegin whose reply crosses main's retirement leaves no handle the Worker can use", async () => {
+    const main = await desktopMain()
+    await main.signIn("account-1")
+    const selection = await workerSelection(main.engine)
+    if (selection.kind !== "desktop") throw new Error(`selection ${selection.kind}`)
+    const hold = main.holdNextBegin()
+    const begin = selection.channel.request({ op: "operationBegin" })
+    await hold.arrived
+
+    // when: main retires the account, then answers the begin it received before retiring
+    await main.signOut()
+    const stale = hold.answer()
+
+    // then: the Worker gets no handle from the old account, and the host never forwards that handle to main
+    expect(
+      await begin.then(
+        () => "resolved",
+        (error: unknown) => (error instanceof Error ? error.name : String(error)),
+      ),
+    ).toBe("DesktopSyncRefused")
+    await main.signIn("account-2")
+    expect(await selection.channel.request({ op: "service", handle: stale, data: {} }).catch(() => "refused")).toBe(
+      "refused",
+    )
+    expect(main.received.filter((request) => request.handle === stale)).toEqual([])
+  })
 
   test("a closed stream still ends the channel for good", async () => {
     const main = await desktopMain()
@@ -212,4 +299,40 @@ describe("an account rollover on a live desktop channel (#13325)", () => {
     await aborted(selection.channel.signal)
     expect(await source()).toEqual({ kind: "unavailable", reason: "private_channel_unavailable" })
   })
+})
+
+// #16582 F8: the host's desktop channel serves every session Worker for the host's lifetime; each Worker's retire
+// listener on the channel's signal must leave with that Worker's port.
+test("#given one desktop channel kept across Workers #when three Worker ports are served and closed #then the channel's signal holds no listener of theirs", async () => {
+  const lifetime = new AbortController()
+  const signal = lifetime.signal
+  let listening = 0
+  const add = signal.addEventListener.bind(signal)
+  const remove = signal.removeEventListener.bind(signal)
+  signal.addEventListener = ((...args: Parameters<AbortSignal["addEventListener"]>) => {
+    listening += 1
+    add(...args)
+  }) as AbortSignal["addEventListener"]
+  signal.removeEventListener = ((...args: Parameters<AbortSignal["removeEventListener"]>) => {
+    listening -= 1
+    remove(...args)
+  }) as AbortSignal["removeEventListener"]
+  const channel: DesktopSyncEngineWire = {
+    signal,
+    request: async () => null,
+    onEvent: () => () => undefined,
+    close: () => undefined,
+  }
+  const selection: Promise<MemorySyncSelection> = Promise.resolve({ kind: "desktop", channel })
+  for (let i = 0; i < 3; i++) {
+    const { port1, port2 } = new MessageChannel()
+    const closed = new AbortController()
+    const outcome = once(port2, "message")
+    serveWorkerPort(selection, port1, closed.signal)
+    expect((await outcome)[0]).toEqual({ kind: "outcome", outcome: "desktop" })
+    closed.abort()
+    port1.close()
+    port2.close()
+  }
+  expect(listening).toBe(0)
 })

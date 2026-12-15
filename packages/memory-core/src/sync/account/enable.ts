@@ -1,4 +1,4 @@
-import { loadTrustAnchor, TrustPinError } from "../crypto/trust-pin.ts"
+import { loadTrustAnchor, type RootChangeNotice, TrustPinError } from "../crypto/trust-pin.ts"
 import { creatorAnchor } from "../crypto/anchor.ts"
 import { LockContentionError } from "../../locks/acquire.ts"
 import type { DeviceKeyring } from "../keyring-port.ts"
@@ -14,10 +14,11 @@ import { completeAccountChain } from "../genesis/complete.ts"
 import { loadGenesisIntent, storeGenesisIntent, withGenesisLock } from "../genesis/intent-store.ts"
 import { verifyGenesisRequest } from "../genesis/intent-verify.ts"
 import { deletePhraseGenesisMarker, genesisPhraseState } from "../genesis/phrase-marker.ts"
-import { phraseCreationRefusal, type PhraseGate } from "../genesis/phrase-gate.ts"
+import { phraseCreationRefusal, type PhraseGate, type PhraseKeyBlocker } from "../genesis/phrase-gate.ts"
 import type { AccountHttp } from "./http.ts"
 import type { PairingHttp } from "./pairing-http.ts"
 import { principalOf } from "./join.ts"
+import { turnDeviceSyncOn } from "./device-switch.ts"
 import { accountOperation, pairingOperation } from "./operation-ports.ts"
 import { commitIntent, createPhraseGenesis, placeOf } from "./enable-phrase.ts"
 import type { PhraseVoidNotice } from "./phrase-notice.ts"
@@ -25,12 +26,11 @@ import type { PhraseVoidNotice } from "./phrase-notice.ts"
 export type EnableMethod = "passkey" | "phrase"
 
 export type EnableOutcome =
-  | {
+  | ({
       readonly kind: "joined"
       readonly created?: true
-      readonly rootChanged?: true
       readonly phraseVoid?: PhraseVoidNotice
-    }
+    } & RootChangeNotice)
   | { readonly kind: "join_required"; readonly phraseVoid?: PhraseVoidNotice }
   | {
       readonly kind: "method_required"
@@ -42,6 +42,8 @@ export type EnableOutcome =
   | {
       readonly kind: "phrase_unavailable"
       readonly reason: "no-surface" | "disabled" | "service-floor-off"
+      /** Devices the service named that must update OmO before a recovery phrase can be created (per-account phrase gate). */
+      readonly devices?: ReadonlyArray<PhraseKeyBlocker>
       /** Set when withdrawing this device's sync switch after a service refusal failed; it is still on. */
       readonly deviceSyncLeftOn?: true
     }
@@ -132,7 +134,7 @@ async function enableLocked(
       if (genesis?.phraseSupported !== true || genesis.createPhraseGenesis === undefined)
         return { kind: "phrase_unavailable", reason: "no-surface" }
       const refusal = await phraseCreationRefusal(input.phraseGate, input.account, captured.chain)
-      if (refusal !== null) return { kind: "phrase_unavailable", reason: refusal }
+      if (refusal !== null) return { kind: "phrase_unavailable", ...refusal }
       if (!serviceOrigin) throw new GenesisEnableError("missing_configuration")
       return createPhraseGenesis(
         captured,
@@ -147,7 +149,7 @@ async function enableLocked(
   // Bootstrap readability is not consent. Joining, resuming and passkey creation turn both switches on here,
   // before any key or root is written; every refusal above returns with both switches untouched.
   await pairing.setAccountSync(true)
-  await pairing.setDeviceSync(input.serviceDeviceId, true)
+  await turnDeviceSyncOn(captured)
   checkSyncOperation(input)
   if (intent === null && (pin.ok || keys.length > 0)) return { kind: member ? "joined" : "join_required", ...notice }
   if (intent === null) {

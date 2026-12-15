@@ -12,6 +12,7 @@ import type { DeviceKeyring } from "@oh-my-opencode/memory-core/keyring"
 import { SYNC_CAPABILITIES } from "@oh-my-opencode/memory-core/sync-capabilities"
 import { desktopSyncAccountPorts } from "./desktopSyncAccountPorts"
 import { desktopSyncBoundary } from "./desktopSyncBoundary"
+import { desktopRecoveryBridge, desktopRecoveryGuarded } from "./desktopRecoveryBridge"
 import { openDesktopSyncOperation } from "./desktopSyncOperation"
 import { DesktopSyncServiceError, SyncDescriptor } from "./desktopSyncPortSchema"
 import { DesktopSyncRefused, type DesktopSyncEvent, type DesktopSyncWire } from "./desktopSyncProtocol"
@@ -79,7 +80,7 @@ export async function openDesktopSyncAccount(wire: DesktopSyncEngineWire, home?:
   const signal = AbortSignal.any([wire.signal, retired.signal])
   signal.addEventListener("abort", stopListening, { once: true })
   try {
-    return await openAccount(wire, signal, home)
+    return await openAccount(wire, signal, home, () => retired.abort())
   } catch (error) {
     retired.abort()
     throw error
@@ -90,6 +91,7 @@ async function openAccount(
   wire: DesktopSyncEngineWire,
   signal: AbortSignal,
   home: string | undefined,
+  end: () => void,
 ): Promise<DesktopSyncAccount> {
   const descriptor: DesktopSyncDescriptor = SyncDescriptor.parse(await wire.request({ op: "descriptor" }))
   const boundary = desktopSyncBoundary(descriptor, signal, home)
@@ -183,7 +185,8 @@ async function openAccount(
       close: operation.close,
     }
     const phrase = descriptor.phraseGenesis === "supported"
-    if (descriptor.genesis !== "supported" && !phrase) return ports
+    const recover = desktopRecoveryGuarded(descriptor)
+    if (descriptor.genesis !== "supported" && !phrase && !recover) return ports
     try {
       const offered =
         descriptor.genesis === "supported"
@@ -207,7 +210,14 @@ async function openAccount(
           },
         }),
       }
-      return { ...ports, genesis }
+      // Recovery runs in main over this operation's handle too (D12); the PRF flag gates only the passkey method.
+      const recovery = recover
+        ? {
+            recovery: (report: (code: "bridge_result_invalid") => void) =>
+              desktopRecoveryBridge(operation, offered.prfSupported, report),
+          }
+        : {}
+      return { ...ports, ...(descriptor.genesis === "supported" || phrase ? { genesis } : {}), ...recovery }
     } catch (error) {
       await operation.close()
       throw error
@@ -228,11 +238,17 @@ async function openAccount(
     async isCurrent() {
       if (signal.aborted) return false
       const current = SyncDescriptor.parse(await wire.request({ op: "descriptor" }))
-      if (signal.aborted || !sameDescriptor(current, descriptor)) return false
-      return boundary(() => true).then(
-        () => true,
-        () => false,
-      )
+      const live =
+        !signal.aborted &&
+        sameDescriptor(current, descriptor) &&
+        (await boundary(() => true).then(
+          () => true,
+          () => false,
+        ))
+      // Callers replace an account that is not current (the account source opens main's next one), so it ends here:
+      // its `retired` listener leaves the channel and sessions on it end, with or without a `retired` event.
+      if (!live) end()
+      return live
     },
   }
 }

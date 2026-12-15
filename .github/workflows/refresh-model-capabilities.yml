@@ -2,17 +2,35 @@ name: Refresh Model Capabilities
 
 on:
   schedule:
-    - cron: "17 4 * * 1"
+    - cron: "17 4 * * *"
   workflow_dispatch:
+    inputs:
+      dry_run:
+        description: "Refresh, test and verify the snapshot hand-off, but open no pull request"
+        type: boolean
+        default: false
 
 permissions:
-  contents: write
-  pull-requests: write
+  contents: read
+
+# Key placement (#16412): the refresh and its guardrail tests run on InstaBox with no key. Only opening the pull
+# request needs GH_PAT, so that runs on a minimal GitHub-hosted job that receives the snapshot by name and sha256.
+env:
+  # A stalled download fails within a minute and the caller's retry runs, instead of holding the job until its
+  # timeout: git (actions/checkout, the shared-skill submodules) and npm otherwise wait on a dead connection for
+  # 10 minutes or more (dev push run 49275308210, #16412). script/ci-job-timeouts.test.ts requires these keys.
+  GIT_HTTP_LOW_SPEED_LIMIT: "1000"
+  GIT_HTTP_LOW_SPEED_TIME: "60"
+  npm_config_fetch_timeout: "60000"
+  npm_config_fetch_retries: "3"
 
 jobs:
   refresh:
-    runs-on: ubuntu-latest
+    runs-on: instabox-small
     if: github.repository == 'code-yeongyu/oh-my-openagent'
+    timeout-minutes: 20
+    outputs:
+      snapshot_sha256: ${{ steps.digest.outputs.snapshot_sha256 }}
     steps:
       - uses: actions/checkout@v7
 
@@ -24,24 +42,24 @@ jobs:
         run: bun install --frozen-lockfile
 
       - name: Refresh bundled model capabilities snapshot
-        run: bun run build:model-capabilities
+        run: bun script/build-model-capabilities.ts --summary "$RUNNER_TEMP/model-capabilities-summary.md"
 
       - name: Validate capability guardrails
         run: bun run test:model-capabilities
 
-      - name: Create refresh pull request
-        uses: peter-evans/create-pull-request@v8
-        with:
-          commit-message: "chore: refresh model capabilities snapshot"
-          title: "chore: refresh model capabilities snapshot"
-          body: |
-            Automated refresh of `packages/omo-opencode/src/generated/model-capabilities.generated.json` from `https://models.dev/api.json`.
+      - name: Record the snapshot digest
+        id: digest
+        run: |
+          mkdir -p "$RUNNER_TEMP/refresh"
+          cp packages/omo-opencode/src/generated/model-capabilities.generated.json "$RUNNER_TEMP/model-capabilities-summary.md" "$RUNNER_TEMP/refresh/"
+          echo "snapshot_sha256=$(cd "$RUNNER_TEMP/refresh" && sha256sum model-capabilities.generated.json model-capabilities-summary.md | sha256sum | cut -d' ' -f1)" >> "$GITHUB_OUTPUT"
 
-            This keeps the bundled capability snapshot aligned with upstream model metadata without relying on manual refreshes.
-          branch: automation/refresh-model-capabilities
-          delete-branch: true
-          labels: |
-            maintenance
+      - uses: actions/upload-artifact@v7
+        with:
+          name: model-capabilities-refresh
+          path: ${{ runner.temp }}/refresh/
+          retention-days: 1
+          if-no-files-found: error
 
       - name: Write job summary
         if: always()
@@ -50,8 +68,76 @@ jobs:
           JOB_SUMMARY_TITLE: Model capability refresh
           JOB_SUMMARY_STATUS: ${{ job.status }}
           JOB_SUMMARY_DETAILS: |
-            - Refreshes the bundled model capability snapshot.
-            - Runs model capability guardrail tests.
-            - Opens or updates the automated refresh pull request.
-          JOB_SUMMARY_NEXT: Check snapshot generation first, then guardrail failures or create-pull-request output.
+            - Merges models.dev into the bundled model capability snapshot.
+            - Runs model capability guardrail tests and hands the snapshot to the pull-request job by sha256.
+          JOB_SUMMARY_NEXT: Check snapshot generation first, then guardrail failures.
+        run: GITHUB_STEP_SUMMARY="$GITHUB_STEP_SUMMARY" bash .github/scripts/write-job-summary.sh
+
+  pull-request:
+    needs: refresh
+    runs-on: ubuntu-24.04
+    timeout-minutes: 10
+    permissions:
+      contents: read
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
+
+      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8
+        with:
+          name: model-capabilities-refresh
+          path: ${{ runner.temp }}/refresh
+
+      - name: Verify and place the snapshot
+        env:
+          EXPECTED_SHA256: ${{ needs.refresh.outputs.snapshot_sha256 }}
+        run: |
+          cd "$RUNNER_TEMP/refresh"
+          actual="$(sha256sum model-capabilities.generated.json model-capabilities-summary.md | sha256sum | cut -d' ' -f1)"
+          if [ "$actual" != "$EXPECTED_SHA256" ]; then
+            echo "::error::refusing the snapshot: sha256 $actual, the refresh job produced $EXPECTED_SHA256"
+            exit 1
+          fi
+          cp model-capabilities.generated.json "$GITHUB_WORKSPACE/packages/omo-opencode/src/generated/model-capabilities.generated.json"
+
+      - name: Show the snapshot change (dry run, opens nothing)
+        if: inputs.dry_run == true
+        run: git diff --stat -- packages/omo-opencode/src/generated/model-capabilities.generated.json
+
+      # A PR pushed with GITHUB_TOKEN triggers no CI, so it could never pass its required checks and
+      # auto-merge; GH_PAT makes the refresh land on its own once CI is green (#10665).
+      - name: Create refresh pull request
+        id: refresh-pr
+        if: inputs.dry_run != true
+        uses: peter-evans/create-pull-request@3ffccacd46053766916f087ce41d627c0b8cf2d1 # v8
+        with:
+          token: ${{ secrets.GH_PAT }}
+          commit-message: "chore: refresh model capabilities snapshot"
+          title: "chore: refresh model capabilities snapshot"
+          body-path: ${{ runner.temp }}/refresh/model-capabilities-summary.md
+          branch: automation/refresh-model-capabilities
+          # Only the snapshot: `bun install` rebuilds generated bundles (service-auth.generated.js) with
+          # different minified names, and those must never ride an auto-merging refresh PR. This job installs
+          # nothing, and the path list keeps it that way if it ever does.
+          add-paths: packages/omo-opencode/src/generated/model-capabilities.generated.json
+          delete-branch: true
+          labels: |
+            maintenance
+
+      - name: Enable auto-merge on the refresh pull request
+        if: inputs.dry_run != true && steps.refresh-pr.outputs.pull-request-number != ''
+        env:
+          GH_TOKEN: ${{ secrets.GH_PAT }}
+          PR_NUMBER: ${{ steps.refresh-pr.outputs.pull-request-number }}
+        run: gh pr merge "$PR_NUMBER" --repo "$GITHUB_REPOSITORY" --auto --merge
+
+      - name: Write job summary
+        if: always()
+        shell: bash
+        env:
+          JOB_SUMMARY_TITLE: Model capability refresh pull request
+          JOB_SUMMARY_STATUS: ${{ job.status }}
+          JOB_SUMMARY_DETAILS: |
+            - Verifies the refreshed snapshot's sha256 and opens or updates the automated refresh pull request.
+            - Enables auto-merge on it.
+          JOB_SUMMARY_NEXT: A digest refusal means the artifact is not the refresh job's output; otherwise check create-pull-request output.
         run: GITHUB_STEP_SUMMARY="$GITHUB_STEP_SUMMARY" bash .github/scripts/write-job-summary.sh

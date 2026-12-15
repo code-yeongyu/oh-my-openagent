@@ -50,7 +50,11 @@ function forceStartTimeFastPathUnavailable(): void {
 describe("process start identity win32 console suppression", () => {
   const realPlatform = process.platform
 
+  let restoreSystemRoot = () => {}
+
   afterEach(() => {
+    restoreSystemRoot()
+    restoreSystemRoot = () => {}
     Object.defineProperty(process, "platform", { value: realPlatform, configurable: true })
     mock.restore()
   })
@@ -66,6 +70,12 @@ describe("process start identity win32 console suppression", () => {
         const captured = captureExecFile()
         forceStartTimeFastPathUnavailable()
         Object.defineProperty(process, "platform", { value: "win32", configurable: true })
+        const systemRoot = process.env["SystemRoot"]
+        process.env["SystemRoot"] = "C:\\Windows"
+        restoreSystemRoot = () => {
+          if (systemRoot === undefined) delete process.env["SystemRoot"]
+          else process.env["SystemRoot"] = systemRoot
+        }
         const { getPidLiveness, getProcessStartIdentity } = await import("./process-identity")
         const livePid = process.ppid
         expect(getPidLiveness(livePid)).not.toBe("dead")
@@ -73,7 +83,8 @@ describe("process start identity win32 console suppression", () => {
         const identity = await getProcessStartIdentity(livePid)
 
         expect(captured).toHaveLength(1)
-        expect(captured[0]?.command).toBe("powershell.exe")
+        // #12146: started by its absolute path under %SystemRoot%, never a bare name Windows would look up in the cwd.
+        expect(captured[0]?.command).toBe("C:\\Windows\\System32\\WindowsPowerShell\\v1.0\\powershell.exe")
         expect(captured[0]?.options.windowsHide).toBe(true)
         expect(identity).toBe(`win32-creation-date:${POWERSHELL_INSTANT}`)
       })

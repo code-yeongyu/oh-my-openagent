@@ -10,6 +10,7 @@ import type {
   Status,
 } from "../../../src/local-api/protocol.ts"
 import type { UploadAssembler } from "../../../src/local-api/upload.ts"
+import type { FakeOwnerMode, Withheld } from "./fake-owner-modes.ts"
 import type { World, WorldSession } from "./world.ts"
 
 export type Conn = {
@@ -32,9 +33,13 @@ export type OwnerState = {
   adoptions: number
   /** Every device.adopt exactly as it arrived, before validation (the account field included when sent). */
   readonly adoptRequests: Record<string, unknown>[]
+  /** Every raw status.get as sent, so a test sees which optional fields went over the wire (omo#15863). */
+  readonly statusRequests: Record<string, unknown>[]
   readonly attaches: Map<string, WorldSession>
   readonly bindings: Map<string, { readonly target: string; readonly sha256: string }>
   readonly commands: CommandRpc[]
+  /** The prompts the engine admitted, by device, session and client message id, with the first reply. */
+  readonly admittedPrompts: Map<string, { readonly message: string; readonly response: JsonObject }>
   readonly uploads: UploadAssembler
   readonly endpoints: Set<string>
   readonly reports: Omit<EnforcementReport, "id" | "type">[]
@@ -44,6 +49,10 @@ export type OwnerState = {
   readonly now: () => number
   readonly mint: () => string
   stop: () => Promise<void>
+  readonly mode?: FakeOwnerMode
+  /** The engine records a `terminal` owner's endpoint takes; any other is answered as an unknown command. */
+  readonly terminalCommands: ReadonlySet<string>
+  readonly withheld: (what: Withheld) => void
 }
 export type Reply =
   | { readonly data: JsonObject }
