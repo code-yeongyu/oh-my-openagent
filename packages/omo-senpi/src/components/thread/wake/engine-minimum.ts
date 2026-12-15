@@ -7,7 +7,9 @@
 export const MIN_WAKE_ENGINE_VERSION: string | null = "2026.11.15-2"
 
 // The engine's version scheme, YYYY.MM.DD-N with optional +build metadata; a release without `-N` orders before `-1`.
-const ENGINE_VERSION = /^(\d+)\.(\d+)\.(\d+)(?:-(\d+))?(?:\+.*)?$/
+// A dev engine built on a release stamps that release's CalVer first (`2026.11.19-2-1-omob.<omo>.<senpi>+<build>`), so
+// the CalVer prefix is the engine's version, as senpi's own ordinal reads it (engine-build-identity.ts `CALVER`).
+const ENGINE_VERSION = /^(\d+)\.(\d+)\.(\d+)(?:-(\d+))?(?:[-+.].*)?$/
 
 function fieldsOf(version: string): readonly number[] | undefined {
   const match = ENGINE_VERSION.exec(version)
@@ -34,6 +36,15 @@ function omoReleaseFields(version: string): readonly number[] | undefined {
   const match = OMO_VERSION.exec(version)
   if (match === null || Number(match[1]) >= 1000) return undefined
   return [Number(match[1]), Number(match[2]), Number(match[3]), match[4] === undefined ? 0 : -1]
+}
+
+/**
+ * `version`'s senpi CalVer fields `[year, month, day, post]` when it is one; an omo stamp (a compiled release or an omob
+ * dev build) or anything unreadable names no CalVer and is undefined, so two versions compare only within one scheme.
+ */
+export function senpiCalVerFields(version: string): readonly number[] | undefined {
+  if (OMOB_VERSION.test(version) || omoReleaseFields(version) !== undefined) return undefined
+  return fieldsOf(version)
 }
 
 const atLeast = (fields: readonly number[], floor: readonly number[]): boolean => {

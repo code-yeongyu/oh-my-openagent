@@ -1984,8 +1984,13 @@ dependencies = [
 name = "omo-computer-backend-macos"
 version = "0.0.0"
 dependencies = [
+ "image",
+ "libc",
  "omo-computer-core",
  "omo-computer-safety",
+ "serde",
+ "serde_json",
+ "sha2",
 ]
 
 [[package]]
@@ -2003,15 +2008,19 @@ version = "0.0.0"
 dependencies = [
  "omo-computer-core",
  "omo-computer-safety",
+ "uiautomation",
+ "windows 0.62.2",
 ]
 
 [[package]]
 name = "omo-computer-backend-x11"
 version = "0.0.0"
 dependencies = [
+ "image",
  "omo-computer-backend-atspi",
  "omo-computer-core",
  "omo-computer-safety",
+ "x11rb",
 ]
 
 [[package]]

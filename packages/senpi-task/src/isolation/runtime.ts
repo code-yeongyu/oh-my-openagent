@@ -1,4 +1,4 @@
-import { homedir } from "node:os"
+import { userHomeDir } from "@oh-my-opencode/utils/home-directory"
 import { join } from "node:path"
 
 import {
@@ -74,7 +74,7 @@ export function isolationBackends(): readonly IsolationBackend[] {
 }
 
 export function createIsolationRuntime(options: { readonly homeDir?: string } = {}): IsolationRuntime {
-  const homeDir = options.homeDir ?? homedir()
+  const homeDir = options.homeDir ?? userHomeDir()
   const backends = isolationBackends()
   return {
     async resolveRepoRoot(cwd) {

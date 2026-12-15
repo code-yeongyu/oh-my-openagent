@@ -1,4 +1,4 @@
-import { userInfo } from "node:os"
+import { processAccountId } from "../process-account"
 import { createRemoteClient, type RemoteClient, type RemoteClientDeps } from "./client"
 import type { RemoteSender } from "./types"
 
@@ -12,7 +12,7 @@ const build = (sender: RemoteSender, deps: RemoteClientFactoryDeps): RemoteClien
 
 /** The person at this device: the OS user running the process. */
 export const remoteClientForPerson = (deps: RemoteClientFactoryDeps): RemoteClient =>
-  build({ kind: "person", uid: String(userInfo().uid) }, deps)
+  build({ kind: "person", uid: String(processAccountId()) }, deps)
 
 /** A session acting through the thread tools, by its durable id. */
 export const remoteClientForSession = (sessionId: string, deps: RemoteClientFactoryDeps): RemoteClient =>

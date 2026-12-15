@@ -5,8 +5,11 @@ import { createRequire } from "node:module"
 import { tmpdir } from "node:os"
 import { dirname, join } from "node:path"
 import { fileURLToPath } from "node:url"
-import { Duplex } from "node:stream"
-import { readFrames, writeFrame } from "./desktop-sync/framing"
+import {
+  MEMORY_SYNC_SLOTS,
+  MEMORY_SYNC_TABLE,
+  memorySyncParentChannel,
+} from "./desktop-sync/memory-sync-channel.test-support"
 
 const senpiCli = join(
   dirname(createRequire(import.meta.url).resolve("@code-yeongyu/senpi/package.json")),
@@ -24,7 +27,7 @@ type Frame = {
 }
 type RpcLine = { readonly id?: string; readonly type?: string; readonly success?: boolean; readonly data?: unknown }
 
-async function engineLaunch(declared: boolean) {
+async function engineLaunch(declared: boolean, answerBootstrap = true) {
   const home = mkdtempSync(join(tmpdir(), "omo-memsync-engine-"))
   mkdirSync(join(home, "tmp"))
   // A fresh environment: variables other test files set in this process must not steer the engine's launch path.
@@ -34,12 +37,12 @@ async function engineLaunch(declared: boolean) {
     TMPDIR: join(home, "tmp"),
     OMO_MEMORY_HOME: join(home, "memory"),
     SENPI_CODING_AGENT_DIR: join(home, "agent"),
-    ...(declared ? { SENPI_PRIVATE_FDS: '{"memory-sync":5}' } : {}),
+    ...(declared ? { SENPI_PRIVATE_FDS: MEMORY_SYNC_TABLE } : {}),
   }
   const child = spawn(process.execPath, [senpiCli, "--mode", "rpc", "--no-session", "--no-extensions", "-e", fixture], {
     cwd: home,
     env,
-    stdio: ["pipe", "pipe", "pipe", "ignore", "ignore", "pipe"],
+    stdio: ["pipe", "pipe", "pipe", "ignore", "ignore", ...MEMORY_SYNC_SLOTS],
   })
   const frames: Frame[] = []
   const pending = new Map<string, (line: RpcLine) => void>()
@@ -58,23 +61,19 @@ async function engineLaunch(declared: boolean) {
       if (line.type === "response" && line.id !== undefined) pending.get(line.id)?.(line)
     }
   })
-  const channel: unknown = Reflect.get(child.stdio, 5)
-  if (!(channel instanceof Duplex)) throw new Error("missing the memory-sync socket")
+  const channel = memorySyncParentChannel(child.stdio)
   const bootstrapped = Promise.withResolvers<void>()
-  readFrames(
-    channel,
-    (packet) => {
-      const frame = packet as Frame
-      frames.push(frame)
-      if (frame.op === "bootstrap") {
-        writeFrame(channel, { id: frame.id, ok: true, value: { child: "engine-child" } })
-        bootstrapped.resolve()
-      } else {
-        writeFrame(channel, { id: frame.id, ok: false })
-      }
-    },
-    () => {},
-  )
+  const replyBootstrap = () => channel.reply({ id: 1, ok: true, value: { child: "engine-child" } })
+  channel.onFrame((packet) => {
+    const frame = packet as Frame
+    frames.push(frame)
+    if (frame.op === "bootstrap") {
+      if (answerBootstrap) replyBootstrap()
+      bootstrapped.resolve()
+    } else {
+      channel.reply({ id: frame.id, ok: false })
+    }
+  })
   let sequence = 0
   const call = (name: string) => {
     const id = `call-${++sequence}`
@@ -94,7 +93,13 @@ async function engineLaunch(declared: boolean) {
     child.kill("SIGKILL")
     rmSync(home, { recursive: true, force: true })
   }
-  return { frames, call, bootstrapped: () => bounded(bootstrapped.promise, "the bootstrap frame"), close }
+  return {
+    frames,
+    call,
+    bootstrapped: () => bounded(bootstrapped.promise, "the bootstrap frame"),
+    replyBootstrap,
+    close,
+  }
 }
 
 async function selection(launch: Awaited<ReturnType<typeof engineLaunch>>): Promise<unknown> {
@@ -103,22 +108,48 @@ async function selection(launch: Awaited<ReturnType<typeof engineLaunch>>): Prom
   return reply.data
 }
 
-describe("the real senpi engine claims the desktop's private memory-sync channel at startup (#11997)", () => {
-  // POSIX only: this case asserts a POSIX inherited-fd socket (fd 5), which has no win32 form. On Windows the channel is
-  // two one-way pipes, covered by desktop-sync/channel-compiled.test.ts's win32 pair case (#11997); win32 versions: #12698.
-  test.skipIf(process.platform === "win32")(
+type Launch = Awaited<ReturnType<typeof engineLaunch>>
+
+// Both declared cases run on the fixture's injected bootstrap clock, whose bounds fire only when the test says so
+// (#16040): the claim cannot lose to runner speed, and the expiry is driven on an observed frame, never waited for.
+const declaredCases: readonly (readonly [string, boolean, (launch: Launch) => Promise<void>])[] = [
+  [
     "a declared memory-sync socket gets the bootstrap frame and the engine adopts the reply's child",
-    async () => {
-      const launch = await engineLaunch(true)
+    true,
+    async (launch) => {
+      expect(await selection(launch)).toEqual({ kind: "desktop" })
+      // Resolving the account goes through the desktop source, addressed by the adopted child capability.
+      await launch.call("omo.memory.sync.status")
+      expect(launch.frames).toEqual([
+        { id: 1, op: "bootstrap" },
+        { id: 2, op: "request", capability: "engine-child", request: { op: "descriptor" } },
+      ])
+    },
+  ],
+  [
+    "a bootstrap reply that lands after the selection's bound expired is discarded, never adopted (#16040)",
+    false,
+    async (launch) => {
+      // The selection, the claim and the channel's exchange each armed one bound on the injected clock.
+      expect((await launch.call("fixture.memory-sync.expire-selection-bound")).data).toEqual({ armed: 3 })
+      expect(await selection(launch)).toEqual({ kind: "unavailable", reason: "private_channel_unavailable" })
+      // The late reply connects the claim, which the expired selection discards (closing it is hostSelection's
+      // late-connected case): resolving the account then reaches the desktop with no request.
+      launch.replyBootstrap()
+      await launch.call("omo.memory.sync.status")
+      expect(launch.frames).toEqual([{ id: 1, op: "bootstrap" }])
+    },
+  ],
+]
+
+describe("the real senpi engine claims the desktop's private memory-sync channel at startup (#11997)", () => {
+  test.each(declaredCases)(
+    "%s",
+    async (_name, answerBootstrap, run) => {
+      const launch = await engineLaunch(true, answerBootstrap)
       try {
         await launch.bootstrapped()
-        expect(await selection(launch)).toEqual({ kind: "desktop" })
-        // Resolving the account goes through the desktop source, addressed by the adopted child capability.
-        await launch.call("omo.memory.sync.status")
-        expect(launch.frames).toEqual([
-          { id: 1, op: "bootstrap" },
-          { id: 2, op: "request", capability: "engine-child", request: { op: "descriptor" } },
-        ])
+        await run(launch)
       } finally {
         launch.close()
       }

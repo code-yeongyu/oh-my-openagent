@@ -1,23 +1,14 @@
-import { afterEach, describe, expect, test } from "bun:test"
-import { existsSync, readFileSync, statSync } from "node:fs"
+import { afterEach, describe, expect, spyOn, test } from "bun:test"
+import * as fs from "node:fs"
+import { chmodSync, existsSync, readFileSync, statSync } from "node:fs"
 import { join } from "node:path"
 
 import { type ColdWakeHost, installColdWake, uninstallColdWake } from "../../src/cold-wake/index.ts"
-import {
-  actions,
-  DROP_IN,
-  fakeLaunchd,
-  fakeSystemd,
-  LABEL_PLIST,
-  LAUNCH,
-  OMO,
-  removeTempHomes,
-  UNIT_DIR,
-} from "./cold-wake-fakes.ts"
+import { actions, DROP_IN, fakeSystemd, LAUNCH, OMO, removeTempHomes, UNIT_DIR } from "./cold-wake-fakes.ts"
 
 // omo#13594: install leaves the session host unit enabled and running, uninstall disables it, both are idempotent, and the
 // device service is restarted only when its table changed (a restart drops every remote connection of the device). The
-// fakes keep the state systemd, launchd and plutil would keep.
+// fakes keep the state systemd and the files would keep. macOS: install-darwin.test.ts.
 
 afterEach(removeTempHomes)
 
@@ -37,11 +28,52 @@ describe("cold wake on Linux", () => {
     ])
   })
 
-  // systemd refuses a group- or world-writable unit; Windows has no POSIX modes (and no session host unit).
-  test.skipIf(process.platform === "win32")("writes the unit 0644", async () => {
+  // systemd refuses a group- or world-writable unit, and a 0600 one is unreadable to a manager running as another user;
+  // Windows has no POSIX modes (and no session host unit). The install runs in a child that sets umask 077 itself, so
+  // the mode cannot come from the runner's umask (omo#14247: a creation mode is ANDed with ~umask).
+  test.skipIf(process.platform === "win32")("writes the unit 0644 even under umask 077", () => {
+    const at = (file: string) => JSON.stringify(new URL(file, import.meta.url).pathname)
+    const script = [
+      "process.umask(0o077)",
+      `const { installColdWake } = await import(${at("../../src/cold-wake/index.ts")})`,
+      `const { fakeSystemd, LAUNCH, UNIT_DIR, removeTempHomes } = await import(${at("./cold-wake-fakes.ts")})`,
+      'const { statSync } = await import("node:fs")',
+      "const { host, home } = fakeSystemd()",
+      "await installColdWake(host, LAUNCH)",
+      'process.stdout.write((statSync(UNIT_DIR(home) + "/omo-session-host.service").mode & 0o777).toString(8))',
+      "removeTempHomes()",
+    ].join("\n")
+    const child = Bun.spawnSync([process.execPath, "-e", script], { stderr: "pipe" })
+    expect(child.stderr.toString()).toBe("")
+    expect(child.exitCode).toBe(0)
+    expect(child.stdout.toString()).toBe("644")
+  })
+
+  // A unit an older build wrote 0600 is repaired by the next install even though its text is unchanged (omo#14247).
+  test.skipIf(process.platform === "win32")("repairs an unchanged unit left 0600", async () => {
+    const { host, home, runs } = fakeSystemd()
+    await installColdWake(host, LAUNCH)
+    const unit = join(UNIT_DIR(home), "omo-session-host.service")
+    chmodSync(unit, 0o600)
+    runs.length = 0
+    expect(await installColdWake(host, LAUNCH)).toEqual({ kind: "installed", serviceRestarted: false })
+    expect(statSync(unit).mode & 0o777).toBe(0o644)
+    expect(runs.filter((r) => !r.includes(" show "))).toEqual([])
+  })
+
+  // The repair is best effort: a unit this user cannot chmod (another owner's, a read-only filesystem) still installs.
+  test.skipIf(process.platform === "win32")("installs an unchanged unit whose mode cannot be repaired", async () => {
     const { host, home } = fakeSystemd()
     await installColdWake(host, LAUNCH)
-    expect(statSync(join(UNIT_DIR(home), "omo-session-host.service")).mode & 0o777).toBe(0o644)
+    chmodSync(join(UNIT_DIR(home), "omo-session-host.service"), 0o600)
+    const denied = spyOn(fs, "chmodSync").mockImplementation(() => {
+      throw Object.assign(new Error("EPERM: operation not permitted, chmod"), { code: "EPERM" })
+    })
+    try {
+      expect(await installColdWake(host, LAUNCH)).toEqual({ kind: "installed", serviceRestarted: false })
+    } finally {
+      denied.mockRestore()
+    }
   })
 
   test("starts a unit that is not running without rewriting anything else", async () => {
@@ -147,87 +179,5 @@ describe("cold wake on Linux", () => {
       step: "service_restart",
       detail: "Failed to restart",
     })
-  })
-})
-
-describe("cold wake on macOS", () => {
-  test("loads the LaunchAgent (it runs at load), writes the entry into the device service's plist and reloads that job", async () => {
-    const { host, home, runs, state, relayd } = fakeLaunchd()
-    expect(await installColdWake(host, LAUNCH)).toEqual({ kind: "installed", serviceRestarted: true })
-    const plist = LABEL_PLIST(home, "ai.omo.session-host")
-    expect(readFileSync(plist, "utf8")).toContain("<string>ai.omo.session-host</string>")
-    expect(JSON.parse(state.table ?? "")).toEqual({ omo: { launchd: "ai.omo.session-host", senders: [] } })
-    expect(runs).toEqual([
-      "launchctl bootout gui/501/ai.omo.session-host",
-      "launchctl enable gui/501/ai.omo.session-host",
-      `launchctl bootstrap gui/501 ${plist}`,
-      `plutil -extract EnvironmentVariables.OMO_RELAYD_SERVICES raw -o - ${relayd}`,
-      `plutil -extract EnvironmentVariables xml1 -o - ${relayd}`,
-      `plutil -replace EnvironmentVariables.OMO_RELAYD_SERVICES -string ${state.table} ${relayd}`,
-      "launchctl bootout gui/501/ai.omo.relay-daemon",
-      `launchctl bootstrap gui/501 ${relayd}`,
-    ])
-  })
-
-  test("a second install runs the loaded job's ensure again and checks the entry", async () => {
-    const { host, runs, relayd } = fakeLaunchd()
-    await installColdWake(host, LAUNCH)
-    runs.length = 0
-    expect(await installColdWake(host, LAUNCH)).toEqual({ kind: "installed", serviceRestarted: false })
-    expect(runs).toEqual([
-      "launchctl print gui/501/ai.omo.session-host",
-      "launchctl kickstart gui/501/ai.omo.session-host",
-      `plutil -extract EnvironmentVariables.OMO_RELAYD_SERVICES raw -o - ${relayd}`,
-    ])
-  })
-
-  test("re-applies the entry a device service update dropped from its plist", async () => {
-    const { host, state } = fakeLaunchd()
-    await installColdWake(host, LAUNCH)
-    state.table = undefined
-    expect(await installColdWake(host, LAUNCH)).toEqual({ kind: "installed", serviceRestarted: true })
-    expect(JSON.parse(state.table ?? "")).toEqual({ omo: { launchd: "ai.omo.session-host", senders: [] } })
-  })
-
-  test("retries a bootstrap that races the bootout before it succeeds", async () => {
-    const { host, runs } = fakeLaunchd({ bootstrapFailures: 2 })
-    expect(await installColdWake(host, LAUNCH)).toEqual({ kind: "installed", serviceRestarted: true })
-    expect(runs.filter((r) => r.includes("bootstrap gui/501") && r.includes("session-host"))).toHaveLength(3)
-  })
-
-  test("uninstall with no LaunchAgent installed asks for no host and drains none", async () => {
-    const { host, runs, omo } = fakeLaunchd()
-    await uninstallColdWake(host, LAUNCH)
-    expect(omo.state.running).toBe(true)
-    expect(runs.filter((r) => r.startsWith("/usr/bin/env"))).toEqual([])
-  })
-
-  test("a drain that fails keeps the LaunchAgent plist, so the next uninstall tries again", async () => {
-    const { host, home, omo } = fakeLaunchd()
-    await installColdWake(host, LAUNCH)
-    const failing: ColdWakeHost = {
-      ...host,
-      run: async (argv) =>
-        argv.includes("stop") && argv[0] === "/usr/bin/env" ? { exitCode: 1, output: "busy\n" } : host.run(argv),
-    }
-    expect(await uninstallColdWake(failing, LAUNCH)).toEqual({ kind: "failed", step: "host_stop", detail: "busy" })
-    expect(existsSync(LABEL_PLIST(home, "ai.omo.session-host"))).toBe(true)
-    expect(await uninstallColdWake(host, LAUNCH)).toEqual({ kind: "removed", serviceRestarted: true })
-    expect([existsSync(LABEL_PLIST(home, "ai.omo.session-host")), omo.state.running]).toEqual([false, false])
-  })
-
-  test("uninstall unloads and removes the LaunchAgent, drains its pinned host and removes the entry", async () => {
-    const { host, home, state, runs, omo } = fakeLaunchd()
-    await installColdWake(host, LAUNCH)
-    runs.length = 0
-    expect(await uninstallColdWake(host, LAUNCH)).toEqual({ kind: "removed", serviceRestarted: true })
-    expect(existsSync(LABEL_PLIST(home, "ai.omo.session-host"))).toBe(false)
-    expect(state.table).toBeUndefined()
-    expect(omo.state.running).toBe(false)
-    expect(runs.slice(0, 2)).toEqual(["launchctl bootout gui/501/ai.omo.session-host", `${OMO} status --json`])
-    expect(runs[2]).toBe(`${OMO} stop --drain`)
-    runs.length = 0
-    expect(await uninstallColdWake(host, LAUNCH)).toEqual({ kind: "removed", serviceRestarted: false })
-    expect(actions(runs).filter((r) => !r.includes("-extract"))).toEqual([])
   })
 })

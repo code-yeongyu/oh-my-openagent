@@ -77,31 +77,6 @@ after the first keeps the device's error code and says the write is incomplete: 
 to that piece, and the rest is missing or zero-filled (no old byte survives). The pieces run under fresh op ids, so
 `resultOf` does not answer for the caller's op id.
 
-bunshin-ts's `pushTree` and `pullTree` run over the relay, although the device service serves no tree op: the
-transport composes `fs.tree.apply` and `fs.tree.pack` from ops a device does serve, and lists them for a device that
-advertises `fs.write`, `fs.write_range` and `shell` (apply) or `fs.list`, `fs.stat`, `fs.read` and `shell` (pack), is
-not Windows, and does not serve the op itself:
-
-- `uploadArtifact(bytes)` holds pushTree's archive in this process and answers a ref on
-  `https://relay-artifact.invalid/` (a reserved host that never resolves); `fetchArtifact` serves pullTree's download
-  of such a ref and passes any other URL to `fetch`. Each archive is held under its own URL key (two identical trees
-  moving at once never share one) until it is used once, and all are dropped at `close()`.
-- Apply refuses an archive member with an absolute or `..` path, a symlink whose target leaves the tree, a path listed
-  twice or a member under a symlink member, before any op runs. A symlink already in the destination is removed when a
-  member takes its path (or a listed directory replaces it), and refused `path_escape` when it is a parent directory
-  the archive does not list, so no write follows it out of the tree. Each file is one `fs.write` with
-  `create_parent_dirs`, continued in `fs.write_range` pieces of 256 KiB (`WRITE_CHUNK_BYTES`), so every op's batch
-  fits the local API's 512 KiB inline limit on every service version.
-  Directories (empty ones included), modes and then symlinks are set in `sh` steps, and `clean` empties the destination
-  first (an absolute path at least two levels deep, as bunshin's extractor requires).
-- Pack walks the tree with `fs.list`, keeps what bunshin's packTree keeps (its default excludes and the `include` /
-  `ignore` globs), takes each file's and directory's mode from `fs.stat`, reads each file whole (in chunks above
-  `read_max_bytes`, as above), reads symlinks with `readlink` (a failed one fails the op) and drops one whose target
-  leaves the tree.
-- Both verify every file: the device's `sha256sum` (or `shasum -a 256`) of each file must equal the bytes moved, or the
-  op fails `verify_failed`. At most four files or directories move at a time, and none starts after one has failed.
-- A composed op runs as several device ops under fresh op ids, so `resultOf` does not answer for the caller's op id.
-
 The target device runs an op only while it is attached and this device is in its account's roster; its user can
 refuse this device there with `omo-device-service control machine <device> deny` (allowed by default), and the op
 then fails with `capability_missing`.

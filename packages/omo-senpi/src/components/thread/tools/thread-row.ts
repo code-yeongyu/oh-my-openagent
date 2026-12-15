@@ -8,15 +8,21 @@ type RowSource = Pick<ThreadSummary, "thread_id" | "name" | "status" | "cwd" | "
   Partial<
     Pick<
       ThreadResultSummary,
+      | "liveness"
+      | "verification"
+      | "hold"
+      | "unnamed"
       | "model"
       | "activity"
       | "error_code"
       | "turn_id"
+      | "waiting_on"
       | "as_of"
       | "device"
       | "alias"
       | "surface"
       | "controls"
+      | "engine_version"
       | "error_note"
       | "skills"
     >
@@ -30,16 +36,38 @@ type RowSource = Pick<ThreadSummary, "thread_id" | "name" | "status" | "cwd" | "
  * internals stay in the address book.
  */
 export function threadRow(thread: RowSource, machine?: string): ThreadResultSummary {
-  const { model, activity, error_code, turn_id, as_of, device, alias, surface, controls, error_note, skills } = thread
+  const {
+    unnamed,
+    model,
+    activity,
+    error_code,
+    turn_id,
+    waiting_on,
+    as_of,
+    device,
+    alias,
+    surface,
+    controls,
+    engine_version,
+    error_note,
+    skills,
+  } = thread
   return {
     thread: thread.thread_id,
     name: thread.name,
+    ...(unnamed === undefined ? {} : { unnamed }),
     status: thread.status,
     state: thread.state,
+    ...(thread.verification === "unverified"
+      ? { verification: thread.verification }
+      : thread.liveness
+        ? { liveness: thread.liveness, ...(thread.liveness.kind === "held" ? { hold: thread.liveness.hold } : {}) }
+        : {}),
     ...(model === undefined ? {} : { model: { provider: model.provider, id: model.id } }),
     ...(activity === undefined ? {} : { activity }),
     ...(error_code === undefined ? {} : { error_code }),
     ...(turn_id === undefined ? {} : { turn_id }),
+    ...(waiting_on === undefined ? {} : { waiting_on }),
     ...(as_of === undefined ? {} : { as_of }),
     ...(machine === undefined || machine === "" ? {} : { machine }),
     cwd: thread.cwd,
@@ -50,6 +78,7 @@ export function threadRow(thread: RowSource, machine?: string): ThreadResultSumm
     ...(alias === undefined ? {} : { alias }),
     ...(surface === undefined || surface === null ? {} : { surface }),
     ...(controls === undefined ? {} : { controls }),
+    ...(engine_version === undefined ? {} : { engine_version }),
     ...(error_note === undefined ? {} : { error_note }),
     ...(skills === undefined ? {} : { skills }),
   }

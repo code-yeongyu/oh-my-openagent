@@ -18,7 +18,12 @@ const identity = createMemoryIdentityContext({
 function context(sessionId: string): { readonly ctx: Record<string, unknown>; dispose(): void } {
   let alive = true
   const ctx = {
-    sessionManager: { getSessionId: () => sessionId, getBranch: () => [], getEntries: () => [] },
+    sessionManager: {
+      getSessionId: () => sessionId,
+      getBranch: async () => [],
+      getEntryCount: () => [].length,
+      getEntries: async () => [],
+    },
     hasPendingMessages: () => false,
     isIdle: () => false,
     alive: () => alive,
@@ -48,16 +53,16 @@ function recorder(
   return {
     log,
     sink: {
-      onPrompt: (payload, eventCtx) => {
+      onPrompt: async (payload, eventCtx) => {
         log.push(`sink:prompt:${alive(eventCtx)}:${String((payload as { prompt?: string }).prompt)}`)
       },
-      onToolCall: (payload, eventCtx) => {
+      onToolCall: async (payload, eventCtx) => {
         log.push(`sink:tool_call:${alive(eventCtx)}:${String((payload as { toolName?: string }).toolName)}`)
       },
-      onToolResult: (payload, eventCtx) => {
+      onToolResult: async (payload, eventCtx) => {
         log.push(`sink:tool_result:${alive(eventCtx)}:${String((payload as { toolName?: string }).toolName)}`)
       },
-      onSettled: (eventCtx) => {
+      onSettled: async (eventCtx) => {
         log.push(`sink:settled:${alive(eventCtx)}`)
       },
       ...overrides.sink,
@@ -215,7 +220,7 @@ describe("registerKibitzerHooks", () => {
     const warnings: unknown[][] = []
     const r = recorder({
       sink: {
-        onToolCall: () => {
+        onToolCall: async () => {
           throw new Error("boom")
         },
       },

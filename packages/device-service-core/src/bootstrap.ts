@@ -1,9 +1,11 @@
 import { existsSync } from "node:fs"
+import { setTimeout } from "node:timers/promises"
 import { type AccountShowResult, type AccountState, accountStateNotice, classifyAccountShow } from "./account-state.ts"
 import { type DeviceService, deviceServiceEndpointPath, LocalApiError, type Status } from "./device-service.ts"
 import { connectOrNotRunning } from "./hand-device-keys.ts"
 import type { InstallOutcome } from "./install.ts"
 import { compareVersions } from "./release/version.ts"
+import { deviceServiceOwnerRuns } from "./state-dir-owner.ts"
 
 const BOOTSTRAP_STOPPED_EXIT = 3
 
@@ -16,6 +18,8 @@ export type BootstrapStopState =
   | "not_published"
   | "account_unavailable"
   | "update_required"
+  /** A newer verified release is already installed; the install refused to replace it with this omo's older pin (omo#13114). */
+  | "newer_installed"
 
 export type BootstrapOutcome =
   | { readonly kind: "connected"; readonly status: Status; readonly service: DeviceService }
@@ -26,6 +30,8 @@ export type BootstrapOutcome =
       readonly exitCode: typeof BOOTSTRAP_STOPPED_EXIT
       /** The install changed nothing because this machine's service manager could not confirm it (install.ts). */
       readonly suppressed?: true
+      /** The install's reason token (install.ts), when the install is what stopped. */
+      readonly reason?: string
     }
 
 export type BootstrapDependencies = {
@@ -38,6 +44,12 @@ export type BootstrapDependencies = {
   readonly connect: () => Promise<DeviceService>
   readonly refresher: { readonly binaryPath: string; readonly version: string }
   readonly agentDir: string
+  /** This host's platform; a test passes another. */
+  readonly platform?: NodeJS.Platform
+  /** Whether relayd's own process holds the state dir (state-dir-owner.ts); a test passes its own. */
+  readonly ownerRuns?: () => boolean
+  /** The waits before each re-probe of a service that is not running (ABSENCE_RECHECK_MS); a test passes zeros. */
+  readonly absenceRecheckMs?: readonly number[]
 }
 
 const ACCOUNT_STOP: Readonly<Record<Exclude<AccountState["kind"], "signed_in">, BootstrapStopState>> = {
@@ -58,16 +70,22 @@ const stopped = (state: BootstrapStopState, notice: string): BootstrapOutcome =>
 const isHandshakeTimeout = (error: unknown): boolean =>
   error instanceof LocalApiError && error.code === "handshake_timeout"
 
+/** The re-probes a not-running answer must outlast before the service counts as absent: 0.5 s, 1 s, 2 s apart. */
+const ABSENCE_RECHECK_MS = [500, 1_000, 2_000]
+
 /**
- * A service that is not running: its socket is gone (POSIX) or its loopback port refuses or never answers (Windows).
- * On POSIX a handshake timeout is NOT a stopped service: the socket accepted the connection, so the owner is alive but
- * slow (for example busy right after a restart), and reinstalling it would restart a working service.
+ * A not-running answer: its socket is gone (POSIX) or its loopback port refuses or resets (Windows), or, on Windows, a
+ * handshake that never completes (a stale endpoint.json port may have been taken by another program). On POSIX a
+ * handshake timeout means the owner accepted the connection, alive but slow (for example busy right after a restart).
  */
-const isServiceStopped = (error: unknown, platform: NodeJS.Platform = process.platform): boolean =>
+const isNotRunning = (error: unknown, platform: NodeJS.Platform): boolean =>
   (error instanceof Error &&
     "code" in error &&
     ["ENOENT", "ECONNREFUSED", "ECONNRESET"].includes(String(error.code))) ||
   (platform === "win32" && isHandshakeTimeout(error))
+
+const RUNNING_UNREACHABLE_NOTICE =
+  "The OmO device service is running but did not answer. Try again; if it keeps failing, report it with /bug."
 
 const failureNotice = (error: unknown): string =>
   error instanceof LocalApiError
@@ -75,26 +93,48 @@ const failureNotice = (error: unknown): string =>
       `The OmO device service did not answer as expected (${error.reason}). Try again; if it keeps failing, report it with /bug.`)
     : "The OmO device service could not be reached. Try again; if it keeps failing, report it with /bug."
 
-// A running service at the pin or newer, "absent" when none runs (or an older one does, which install replaces), or the
-// outcome that stops the bootstrap, such as a service that cannot prove the per-boot token.
-const connectCurrent = async (deps: BootstrapDependencies): Promise<DeviceService | "absent" | BootstrapOutcome> => {
-  if (!existsSync(deviceServiceEndpointPath(deps.stateDir))) return "absent"
-  let service: DeviceService
+// One look at the endpoint: the service, "not_running", or the outcome that stops the bootstrap, such as a service that
+// cannot prove the per-boot token. A slow owner (POSIX handshake timeout) gets one more try before it stops as degraded.
+const look = async (
+  deps: BootstrapDependencies,
+  platform: NodeJS.Platform,
+): Promise<DeviceService | "not_running" | BootstrapOutcome> => {
+  if (!existsSync(deviceServiceEndpointPath(deps.stateDir))) return "not_running"
   try {
-    service = await deps.connect()
+    return await deps.connect()
   } catch (first) {
-    // A slow owner (POSIX handshake timeout) gets one more try before the bootstrap stops as degraded.
-    if (!isHandshakeTimeout(first) || isServiceStopped(first)) {
-      return isServiceStopped(first) ? "absent" : stopped("service_degraded", failureNotice(first))
-    }
+    if (isNotRunning(first, platform)) return "not_running"
+    if (!isHandshakeTimeout(first)) return stopped("service_degraded", failureNotice(first))
     try {
-      service = await deps.connect()
+      return await deps.connect()
     } catch (error) {
-      return isServiceStopped(error) ? "absent" : stopped("service_degraded", failureNotice(error))
+      return isNotRunning(error, platform) ? "not_running" : stopped("service_degraded", failureNotice(error))
     }
   }
-  if (compareVersions(service.serviceVersion, deps.pinVersion) >= 0) return service
-  service.close()
+}
+
+/**
+ * A running service at the pin or newer, "absent" when none runs (or an older one does, which install replaces), or the
+ * outcome that stops the bootstrap. omo#15963, omo#16092: absent is proven, never read from one answer. A not-running
+ * answer is asked again across ABSENCE_RECHECK_MS, and one that persists is absent only when relayd's own process no
+ * longer holds the state dir (owner.info, checked by its image); while it does, the service is running but not
+ * answering, and installing over it fails on Windows (its locked program: copy_failed, then upgrade_shutdown_timeout).
+ */
+const connectCurrent = async (deps: BootstrapDependencies): Promise<DeviceService | "absent" | BootstrapOutcome> => {
+  const platform = deps.platform ?? process.platform
+  let current = await look(deps, platform)
+  for (const wait of deps.absenceRecheckMs ?? ABSENCE_RECHECK_MS) {
+    if (current !== "not_running") break
+    await setTimeout(wait)
+    current = await look(deps, platform)
+  }
+  if (current === "not_running") {
+    const ownerRuns = deps.ownerRuns ?? (() => deviceServiceOwnerRuns(deps.stateDir, platform))
+    return ownerRuns() ? stopped("service_degraded", RUNNING_UNREACHABLE_NOTICE) : "absent"
+  }
+  if ("kind" in current) return current
+  if (compareVersions(current.serviceVersion, deps.pinVersion) >= 0) return current
+  current.close()
   return "absent"
 }
 
@@ -106,6 +146,7 @@ const connectInstalled = async (deps: BootstrapDependencies): Promise<DeviceServ
     return {
       ...stopped(installed.state, installed.action),
       ...(installed.suppressed ? { suppressed: true as const } : {}),
+      ...(installed.reason === undefined ? {} : { reason: installed.reason }),
     }
   try {
     return await deps.connect()

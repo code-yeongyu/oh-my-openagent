@@ -1,5 +1,5 @@
 import { afterEach, describe, expect, test } from "bun:test"
-import { mkdirSync, mkdtempSync, realpathSync, rmSync, writeFileSync } from "node:fs"
+import { mkdirSync, mkdtempSync, realpathSync, rmSync, utimesSync, writeFileSync } from "node:fs"
 import { tmpdir } from "node:os"
 import { join } from "node:path"
 
@@ -9,6 +9,7 @@ import { createGatewayStore, type GatewayStore } from "./gateway/store"
 import type { RemoteSessionRow } from "./remote/ports"
 import { B_ROW, createRemoteThreadFixture } from "./thread-remote-fixture"
 import { createThreadTools } from "./tools"
+import { listAcross } from "./remote/cross-device"
 import { listThreads } from "./tools/read-ops"
 import { threadState } from "./tools/thread-state"
 import type { ThreadHost, ThreadHostSession, ThreadHostView, ThreadToolSurfaceOptions } from "./tools/ports"
@@ -155,9 +156,9 @@ const table = (result: ThreadToolResult) =>
   )
 
 describe("thread state on this device's rows", () => {
-  test("#given every kind of host row and dead-endpoint session files #when listed with every state #then state, the deprecated status and the model follow the derivation table", () => {
+  test("#given every kind of host row and dead-endpoint session files #when listed with every state #then state, the deprecated status and the model follow the derivation table", async () => {
     const directory = scratch()
-    const result = listThreads(surfaceOptions(directory), localView(directory), true, [
+    const result = await listThreads(surfaceOptions(directory), localView(directory), true, [
       "running",
       "idle",
       "inactive",
@@ -175,18 +176,103 @@ describe("thread state on this device's rows", () => {
     })
   })
 
-  test("#given the same rows #when listed by default #then archived threads are hidden; state archived shows only them", () => {
+  test("#given more session files than one listing reads, one of the unread threads live #when listed #then the result counts the inactive threads it left out, never the live one, and a filter without inactive counts none (#14295)", async () => {
+    const directory = scratch()
+    const sessionsDirectory = join(directory, "sessions")
+    const project = join(sessionsDirectory, "--work--")
+    mkdirSync(project, { recursive: true })
+    const ids: string[] = []
+    for (let index = 0; index < 203; index += 1) {
+      const id = `0195f0c2-1a2b-7c3d-8e4f-${index.toString(16).padStart(12, "0")}`
+      const created = new Date(Date.UTC(2026, 0, 1) + index * 1000).toISOString()
+      const file = join(project, `${created.replace(/[:.]/g, "-")}_${id}.jsonl`)
+      writeFileSync(file, `${JSON.stringify({ type: "session", id, cwd: "/work", timestamp: created })}\n`)
+      // The listing reads the newest by modification time: older files are touched earlier.
+      utimesSync(file, 1_800_000_000 + index, 1_800_000_000 + index)
+      ids.push(id)
+    }
+    // The three oldest files are left unread; the oldest of them runs on this device's endpoint.
+    const running: ThreadHostSession = {
+      sessionId: "route-old",
+      durableSessionId: ids[0] ?? "",
+      cwd: "/work",
+      status: "open",
+      activity: "running",
+    }
+    const options = { ...surfaceOptions(directory), sessionsDirectory: () => sessionsDirectory }
+    const view: ThreadHostView = { sessions: [running], hosts: [], disk: [] }
+    expect(await listThreads(options, view, true)).toMatchObject({ inactive_truncated: true, inactive_dropped: 2 })
+    expect(rows(await listThreads(options, view, true)).map((row) => row.thread)).toContain(ids[0])
+    expect(await listThreads(options, view, true, ["running", "idle"])).not.toHaveProperty("inactive_dropped")
+    // An unread file may be archived: a listing of archived threads is as partial as one of inactive threads.
+    expect(await listThreads(options, view, true, ["archived"])).toMatchObject({
+      inactive_truncated: true,
+      inactive_dropped: 2,
+    })
+    // With an account, the count is this device's own: its device row carries it.
+    const across = await listAcross(remoteFixture.account({}).remote, await listThreads(options, view, true), true)
+    const devices = across.kind === "ok" && "devices" in across ? (across.devices ?? []) : []
+    expect(devices.find((device) => device.this_device)).toMatchObject({ device: "here", dropped: 2 })
+    expect(devices.filter((device) => !device.this_device).every((device) => device.dropped === undefined)).toBe(true)
+  })
+
+  test("#given an engine endpoint of this device that did not answer the listing in time #when listed #then the result and this device's row say the listing is incomplete, while a listing whose only failed endpoint is known dead stays complete (#14308)", async () => {
+    const directory = scratch()
+    const live = "/tmp/thread-state-14308-live.sock"
+    const slow = "/tmp/thread-state-14308-slow.sock"
+    const dead = "/tmp/thread-state-14308-dead.sock"
+    const running: ThreadHostSession = {
+      sessionId: "r1",
+      durableSessionId: "t-running",
+      cwd: directory,
+      status: "open",
+      activity: "running",
+      socket: live,
+    }
+    const answered = {
+      socket: live,
+      endpoint_kind: "rpc_host" as const,
+      alive: true,
+      list_sessions: { sessions: [running] },
+    }
+    const view = (failed: ThreadHostView["hosts"]): ThreadHostView => ({
+      sessions: [running],
+      hosts: [answered, ...failed],
+      disk: [],
+    })
+    const timedOut = {
+      socket: slow,
+      endpoint_kind: "rpc_host" as const,
+      alive: false,
+      reason: "live_unresponsive" as const,
+      error: "thread RPC request timed out",
+    }
+    const gone = { socket: dead, endpoint_kind: "tui" as const, alive: false, reason: "dead" as const, error: "dead" }
+    const options = surfaceOptions(directory)
+
+    const partial = await listThreads(options, view([timedOut, gone]), true)
+    expect(partial).toMatchObject({ listing: "incomplete", unanswered_endpoints: 1 })
+    const across = await listAcross(remoteFixture.account({}).remote, partial, true)
+    const devices = across.kind === "ok" && "devices" in across ? (across.devices ?? []) : []
+    expect(devices.find((device) => device.this_device)?.listing).toBe("incomplete")
+
+    const complete = await listThreads(options, view([gone]), true)
+    expect(complete).not.toHaveProperty("listing")
+    expect(complete).not.toHaveProperty("unanswered_endpoints")
+  })
+
+  test("#given the same rows #when listed by default #then archived threads are hidden; state archived shows only them", async () => {
     const directory = scratch()
     const options = surfaceOptions(directory)
-    const listed = rows(listThreads(options, localView(directory), true)).map((row) => row.thread)
+    const listed = rows(await listThreads(options, localView(directory), true)).map((row) => row.thread)
     expect(listed.sort()).toEqual(["d-plain", "d-unarchived", "l-closed", "l-idle", "l-older-engine", "l-running"])
-    const archived = rows(listThreads(options, localView(directory), true, ["archived"])).map((row) => row.thread)
+    const archived = rows(await listThreads(options, localView(directory), true, ["archived"])).map((row) => row.thread)
     expect(archived.sort()).toEqual(["d-archived", "l-archived"])
   })
 
-  test("#given live and degraded rows #when listed #then no row carries alive or the raw archived field, and only a held thread carries activity", () => {
+  test("#given live and degraded rows #when listed #then no row carries alive or the raw archived field, and only a held thread carries activity", async () => {
     const directory = scratch()
-    const result = listThreads(surfaceOptions(directory), localView(directory), true, [
+    const result = await listThreads(surfaceOptions(directory), localView(directory), true, [
       "running",
       "idle",
       "inactive",
@@ -199,7 +285,7 @@ describe("thread state on this device's rows", () => {
     }
   })
 
-  test("#given an engine reporting senpi#6688's activity detail #when listed #then each held row carries it, state folds it, and error_code rides only with errored", () => {
+  test("#given an engine reporting senpi#6688's activity detail #when listed #then each held row carries it, state folds it, and error_code rides only with errored", async () => {
     const cases = [
       { id: "a-running", activity: "running", turn_id: "4", state: "running" },
       { id: "a-queued", activity: "queued", turn_id: "5", state: "running" },
@@ -227,7 +313,10 @@ describe("thread state on this device's rows", () => {
       }
     })
     const directory = scratch()
-    const result = listThreads(surfaceOptions(directory), { sessions, hosts: [], disk: [] }, true, ["running", "idle"])
+    const result = await listThreads(surfaceOptions(directory), { sessions, hosts: [], disk: [] }, true, [
+      "running",
+      "idle",
+    ])
     const seen: Record<string, unknown> = {}
     for (const row of rows(result)) {
       const detail = row as { state: string; activity?: string; error_code?: string; turn_id?: string }
@@ -239,6 +328,38 @@ describe("thread state on this device's rows", () => {
       }
     }
     expect(seen).toEqual(expected)
+  })
+
+  test("#given an engine publishing senpi#7025's retry wait on list_sessions #when listed #then a running thread sleeping in a backoff carries waiting_on retry with its kind, until and attempts, and no other row carries one (#14278)", async () => {
+    const until = "2026-11-19T05:00:45.000Z"
+    const wait = (kind: string) => ({ kind, attempt: 2, maxAttempts: 5, delayMs: 45_000, until, error: "429 too many" })
+    const row = (id: string, fields: Record<string, unknown>): ThreadHostSession =>
+      ({ sessionId: id, durableSessionId: id, cwd: "/w", name: id, status: "open", ...fields }) as ThreadHostSession
+    const sessions = [
+      row("rate-limited", { activity: "running", waiting: wait("rate_limit") }),
+      row("retrying", { activity: "running", waiting: wait("retry") }),
+      row("working", { activity: "running" }),
+      // A wait on a thread that is not running, or one of a shape this build does not know, is not a wait.
+      row("idle-stale", { activity: "idle", waiting: wait("rate_limit") }),
+      row("unknown-kind", { activity: "running", waiting: wait("quota") }),
+      row("closed", { status: "closed", activity: "running", waiting: wait("rate_limit") }),
+    ]
+    const result = await listThreads(surfaceOptions(scratch()), { sessions, hosts: [], disk: [] }, true, [
+      "running",
+      "idle",
+      "inactive",
+    ])
+    const waits = Object.fromEntries(
+      rows(result).map((listed) => [listed.thread, (listed as { waiting_on?: unknown }).waiting_on ?? null]),
+    )
+    expect(waits).toEqual({
+      "rate-limited": { kind: "retry", reason: "rate_limit", until, attempt: 2, max_attempts: 5 },
+      retrying: { kind: "retry", reason: "retry", until, attempt: 2, max_attempts: 5 },
+      working: null,
+      "idle-stale": null,
+      "unknown-kind": null,
+      closed: null,
+    })
   })
 })
 
@@ -312,6 +433,42 @@ describe("thread state on another device's rows", () => {
     for (const row of rows(result)) expect(row).toMatchObject({ as_of: new Date(asOf).toISOString() })
   })
 
+  test("#given one device whose rows come from two holders (rows 6 wait, rows 7 version) #when listed #then each row keeps its own holder's version, only a running row carries the wait, and a field the row lacks stays absent (#14278)", async () => {
+    const until = "2026-11-20T09:00:45.000Z"
+    const wait = { kind: "rate_limit", attempt: 2, maxAttempts: 5, delayMs: 45_000, until }
+    const holders: RemoteSessionRow[] = [
+      remoteRow("h1-waiting", { state: "running", engine_version: "2026.11.19-3", waiting: wait }),
+      remoteRow("h1-idle", { state: "idle", engine_version: "2026.11.19-3" }),
+      remoteRow("h2-running", { state: "running", engine_version: "5.1.70" }),
+      // An older holder, or a host below rows 6/7: nothing is inferred from the device or a sibling row.
+      remoteRow("unknown-holder", { state: "running" }),
+      // A cached snapshot names no live holder: neither field is shown.
+      remoteRow("cached", { state: "running", source: "cache", as_of: 1, engine_version: "5.1.70", waiting: wait }),
+      // A malformed version is no version.
+      remoteRow("bad-version", { state: "idle", engine_version: "x".repeat(129) }),
+    ]
+    const { remote } = remoteFixture.account({ rows: holders })
+    const { run } = remoteFixture.surface(remote, { sessions: [] })
+    const listed = rows(await run("thread_list", { state: ["running", "idle", "inactive"] }))
+    const seen = Object.fromEntries(
+      listed.map((row) => {
+        const fields = row as { engine_version?: string; waiting_on?: unknown }
+        return [row.thread, { engine_version: fields.engine_version ?? null, waiting_on: fields.waiting_on ?? null }]
+      }),
+    )
+    expect(seen).toEqual({
+      "h1-waiting": {
+        engine_version: "2026.11.19-3",
+        waiting_on: { kind: "retry", reason: "rate_limit", until, attempt: 2, max_attempts: 5 },
+      },
+      "h1-idle": { engine_version: "2026.11.19-3", waiting_on: null },
+      "h2-running": { engine_version: "5.1.70", waiting_on: null },
+      "unknown-holder": { engine_version: null, waiting_on: null },
+      cached: { engine_version: null, waiting_on: null },
+      "bad-version": { engine_version: null, waiting_on: null },
+    })
+  })
+
   test("#given a state that is not one of the four #when listed #then invalid_arguments", async () => {
     const { remote } = remoteFixture.account({ rows: REMOTE_ROWS })
     const { run } = remoteFixture.surface(remote, { sessions: [] })
@@ -365,7 +522,7 @@ describe("thread_list follows the account's device list (#13505)", () => {
 })
 
 describe("a thread its engine closed (t2pp, measured on omo 5.1.69: it vanished from thread_list)", () => {
-  test("#given a listed thread #when thread_close ends it #then thread_list keeps it as inactive from its session file, thread_read reads that file, and a control answers not_resumable instead of not_found", async () => {
+  test("#given a listed thread #when thread_close ends it #then thread_list no longer lists it under any state (#16053), thread_read reads that file, and a control answers not_resumable instead of not_found", async () => {
     const root = realpathSync(scratch())
     const sessionsDir = join(scratch(), "sessions")
     const projectDir = join(sessionsDir, `--${root.replace(/^[/\\]/, "").replace(/[/\\:]/g, "-")}--`)
@@ -398,7 +555,7 @@ describe("a thread its engine closed (t2pp, measured on omo 5.1.69: it vanished 
       getAvailableThinkingLevels: unused,
       closeSession: async () => {
         sessions.splice(0)
-        return "closed"
+        return { outcome: "closed", dropped_deliveries: [] }
       },
     }
     const tools = createThreadTools({
@@ -415,14 +572,33 @@ describe("a thread its engine closed (t2pp, measured on omo 5.1.69: it vanished 
       return (await tool.execute(`call-${name}-${Math.random()}`, args, undefined, undefined, undefined as never))
         .details.result as ThreadToolResult
     }
+    const open = sessions[0]
+    if (open === undefined) throw new Error("missing fixture session")
+    sessions[0] = { ...open, status: "opening" }
+    expect(rows(await run("thread_list", {}))).toEqual([
+      expect.objectContaining({ thread: "dur-a", state: "opening", status: "live" }),
+    ])
+    expect(rows(await run("thread_list", { state: ["idle"] }))).toEqual([])
+    expect(rows(await run("thread_list", { state: ["opening"] }))).toHaveLength(1)
+    expect(await run("thread_close", { thread: "dur-a" })).toMatchObject({
+      kind: "error",
+      error: { code: "host_unavailable", details: { reason: "session_opening" } },
+    })
+    expect(sessions).toHaveLength(1)
+    sessions[0] = open
     expect(table(await run("thread_list", {}))).toEqual({ "dur-a": { state: "idle", status: "live", model: null } })
     expect(await run("thread_close", { thread: "dur-a" })).toMatchObject({ kind: "ok", closed: true })
-    for (const scope of [{}, { all_scope: true }])
-      expect(rows(await run("thread_list", scope))).toEqual([
-        expect.objectContaining({ thread: "dur-a", state: "inactive", status: "resumable", name: "plan the move" }),
-      ])
+    for (const scope of [{}, { all_scope: true }]) {
+      expect(rows(await run("thread_list", scope))).toEqual([])
+      expect(rows(await run("thread_list", { ...scope, state: ["inactive", "archived"] }))).toEqual([])
+    }
     const read = await run("thread_read", { thread: "dur-a" })
     expect(read).toMatchObject({ kind: "ok", thread: "dur-a", source: "session_jsonl" })
+    expect(await run("thread_read", { thread: "dur-a", wait_ms: 0 })).toMatchObject({
+      kind: "ok",
+      source: "session_jsonl",
+      wait: { outcome: "not_waited", waited_ms: 0 },
+    })
     expect(read.kind === "ok" && "items" in read ? read.items.map((item) => item.role) : []).toEqual([
       "user",
       "assistant",

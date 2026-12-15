@@ -1,9 +1,18 @@
 import { Type } from "typebox"
 
-import { IdempotencyKey, THREAD_MESSAGE_MAX_BYTES, ThreadDeliveryMode, thinkingLevel } from "./fields"
-import { PERMISSION_PRESETS } from "./permission-presets"
+import { DeadlineMs, IdempotencyKey, THREAD_MESSAGE_MAX_BYTES, ThreadDeliveryMode, thinkingLevel } from "./fields"
 
 export const ThreadCreateParams = Type.Object({
+  deadline_ms: DeadlineMs,
+  resume: Type.Optional(
+    Type.Literal(true, { description: "Resume an existing interrupted run. Never releases a person's Stop." }),
+  ),
+  all_scope: Type.Optional(
+    Type.Boolean({
+      description:
+        "A resume resolves its target across workspaces. A new thread already finds an existing one in every workspace and on every device, so true changes nothing there and false is refused.",
+    }),
+  ),
   thread: Type.Optional(
     Type.String({
       minLength: 1,
@@ -29,7 +38,7 @@ export const ThreadCreateParams = Type.Object({
   name: Type.Optional(
     Type.String({
       description:
-        "Display label for the new thread; an existing thread with the same normalized name returns name_conflict, and later renames change only the label while the thread value stays the address.",
+        "Display label for the new thread; an existing thread with the same normalized name returns name_conflict, and later renames change only the label while the thread value stays the address. Also accepted as title.",
     }),
   ),
   cwd: Type.Optional(
@@ -63,6 +72,12 @@ export const ThreadCreateParams = Type.Object({
       },
     ),
   ),
+  metadata: Type.Optional(
+    Type.Unknown({
+      description:
+        "One JSON value stored with the new thread and shown by thread_read (tool.thread_read() in an eval cell); omo never reads it. At most 4096 bytes as JSON; a larger value is refused metadata_too_large and nothing is created. Only for a new thread.",
+    }),
+  ),
   fork_from: Type.Optional(
     Type.String({
       description:
@@ -86,15 +101,24 @@ export const ThreadCreateParams = Type.Object({
   ),
   reasoning: Type.Optional(
     thinkingLevel(
-      "Thinking level the new thread starts with. Default: that device's own default. Only for a new thread.",
+      "Thinking level the new thread starts with. Default: that device's own default. Only for a new thread. Also accepted as thinking or thinking_level.",
     ),
   ),
   permission_preset: Type.Optional(
+    // Spelled out, not mapped from PERMISSION_PRESETS: a mapped array loses the literal types, so the field's static
+    // type read as never (#15765). ./param-types.pins.test.ts holds this union equal to PermissionPreset.
     Type.Union(
-      PERMISSION_PRESETS.map((preset) => Type.Literal(preset)),
+      [
+        Type.Literal("full-access"),
+        Type.Literal("workspace"),
+        Type.Literal("accept-edits"),
+        Type.Literal("auto"),
+        Type.Literal("read-only"),
+        Type.Literal("ask"),
+      ],
       {
         description:
-          "Approval mode the new thread runs in: this session's own mode or one that allows less (full-access > workspace > accept-edits > read-only > ask; auto sits between full-access and ask only). A wider mode refuses the create with scope_denied. Default: this session's own mode. Only for a new thread.",
+          "Approval mode the new thread runs in: this session's own mode or one that allows less (full-access > workspace > accept-edits > read-only > ask; auto sits between full-access and ask only). A wider mode refuses the create with scope_denied. Default: full-access when this session's mode allows it, else the first of auto, accept-edits, read-only it allows, else this session's own mode. Only for a new thread.",
       },
     ),
   ),
@@ -102,7 +126,7 @@ export const ThreadCreateParams = Type.Object({
     Type.String({
       minLength: 1,
       maxLength: THREAD_MESSAGE_MAX_BYTES,
-      description: `First message for the new thread, delivered as thread_send (tool.thread_send() in an eval cell) delivers it once the thread exists (delivery picks its mode); the result's prompt field names that delivery, or its failure while the thread stays created. Covered by the same idempotency_key as the create. Longer than ${THREAD_MESSAGE_MAX_BYTES} UTF-8 bytes returns message_too_large. Only for a new thread.`,
+      description: `First message for the new thread, delivered as thread_send (tool.thread_send() in an eval cell) delivers it once the thread exists (delivery picks its mode); the result's prompt field names that delivery, or its failure while the thread stays created. Covered by the same idempotency_key as the create. Also sent when thread opens an existing thread: it goes to that thread (#14335). Longer than ${THREAD_MESSAGE_MAX_BYTES} UTF-8 bytes returns message_too_large. Also accepted as message.`,
     }),
   ),
   delivery: Type.Optional(ThreadDeliveryMode),

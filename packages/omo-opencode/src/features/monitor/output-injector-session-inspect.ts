@@ -2,7 +2,7 @@ import { isSyntheticOrInternalUserMessage, log, normalizeSDKResponse } from "../
 import { latestAssistantTurnBlocksInternalPrompt } from "@oh-my-opencode/utils/prompt-async-gate/pending-tool-turn"
 import type { DispatchedMonitorOutput, MonitorPromptClient, MonitorSessionMessage } from "./output-injector-types"
 
-export async function loadMonitorSessionMessages(
+async function loadMonitorSessionMessages(
   client: MonitorPromptClient,
   directory: string,
   sessionID: string,
@@ -19,11 +19,11 @@ export async function loadMonitorSessionMessages(
   }
 }
 
-export function getMessageRole(message: MonitorSessionMessage): string | undefined {
+function getMessageRole(message: MonitorSessionMessage): string | undefined {
   return message.info?.role ?? message.role
 }
 
-export function getMessageCreatedAt(message: MonitorSessionMessage): number | undefined {
+function getMessageCreatedAt(message: MonitorSessionMessage): number | undefined {
   const value = message.info?.time?.created ?? message.time?.created
   if (typeof value === "number" && Number.isFinite(value)) {
     return value
@@ -72,7 +72,7 @@ export async function isUserMessageInProgress(
   return false
 }
 
-export function monitorMessageHasOutput(message: MonitorSessionMessage): boolean {
+function monitorMessageHasOutput(message: MonitorSessionMessage): boolean {
   const role = getMessageRole(message)
   if (role !== "assistant" && role !== "tool") {
     return false
@@ -107,7 +107,7 @@ export function monitorMessageHasOutput(message: MonitorSessionMessage): boolean
   })
 }
 
-export function monitorMessageContainsBatch(message: MonitorSessionMessage, output: DispatchedMonitorOutput): boolean {
+function monitorMessageContainsBatch(message: MonitorSessionMessage, output: DispatchedMonitorOutput): boolean {
   if (getMessageRole(message) !== "user") {
     return false
   }

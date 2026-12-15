@@ -10,10 +10,10 @@ import { DEFECT_CODES } from "./contracts.mjs"
 import { PROBE_VERSION, ProbeError } from "./layout-probe.mjs"
 
 /** Thresholds (draft D10): rounding tolerances, not taste. */
-export const OVERFLOW_PX = 2
-export const SCROLL_SLACK_PX = 2
-export const ASPECT_DRIFT = 0.03
-export const OVERLAP_PX = 12
+const OVERFLOW_PX = 2
+const SCROLL_SLACK_PX = 2
+const ASPECT_DRIFT = 0.03
+const OVERLAP_PX = 12
 
 const OUT_OF_FLOW = new Set(["absolute", "fixed"])
 const IN_FLOW = new Set(["static", "relative"])

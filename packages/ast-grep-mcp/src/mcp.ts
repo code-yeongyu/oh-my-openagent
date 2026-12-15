@@ -34,8 +34,8 @@ import {
 import { executeRewrite, REWRITE_TOOL_DESCRIPTION, REWRITE_TOOL_NAME, type RewritePayload } from "./tools/rewrite"
 import { executeScan, SCAN_TOOL_DESCRIPTION, SCAN_TOOL_NAME, type ScanPayload } from "./tools/scan"
 
-export const AST_GREP_SERVER_NAME = "ast_grep" as const
-export const AST_GREP_SERVER_VERSION = "0.1.0" as const
+const AST_GREP_SERVER_NAME = "ast_grep" as const
+const AST_GREP_SERVER_VERSION = "0.1.0" as const
 const DEFAULT_PROTOCOL_VERSION = "2024-11-05"
 
 // 10 minutes: matches the mcp-stdio-core default, and the senpi host

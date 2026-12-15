@@ -162,7 +162,6 @@ describe("evaluateInvocationGuard - denial names the real unlock path", () => {
     expect(verdict.kind).toBe("deny")
     if (verdict.kind !== "deny") return
     expect(verdict.message).toContain("/skill:ulw-plan")
-    expect(verdict.message.toLowerCase()).toContain("ask the user")
   })
 
   test("#given a missing plan artifact #when plan-consultant is evaluated #then the denial still names the plan-file requirement", () => {

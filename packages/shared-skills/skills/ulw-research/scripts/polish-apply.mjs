@@ -26,7 +26,7 @@ import { CHARACTER_REFERENCE } from "./html-markup.mjs"
 import { factSpans } from "./polish-project.mjs"
 import { polishDefects } from "./polish-rules.mjs"
 
-export { numeralKeys, project, SLOT, termCounts, textOf } from "./polish-project.mjs"
+export { project, textOf } from "./polish-project.mjs"
 
 /** The fields of one polish edit: before and after are required strings, reason an optional string. */
 export const POLISH_EDIT_FIELDS = Object.freeze({ before: "required", after: "required", reason: "optional" })
@@ -47,7 +47,7 @@ export function validatePolishEdits(edits) {
 }
 
 /** Characters an edit's before and after may never contain. */
-export const POLISH_MARKUP_CHARACTERS = /[<>&]/
+const POLISH_MARKUP_CHARACTERS = /[<>&]/
 /** The actionable rejection reason for an edit holding a markup character. */
 export const POLISH_MARKUP_REASON =
   "edit contains markup characters (<, >, &): route this section through the full fidelity gates"
@@ -56,7 +56,7 @@ export const POLISH_REFERENCE_REASON =
   "edit touches a character reference: route this section through the full fidelity gates"
 
 /** True when [start, end) overlaps a character reference of html or starts inside one. */
-export function touchesReference(html, start, end) {
+function touchesReference(html, start, end) {
   for (const match of String(html).matchAll(CHARACTER_REFERENCE)) {
     const stop = match.index + match[0].length
     if (match.index < end && (stop > start || (stop === start && !match[0].endsWith(";")))) return true

@@ -62,7 +62,7 @@ describe("an alias with no account", () => {
     expect(openSession.mock.calls[0]?.[0]).toMatchObject({ name: "about-me" })
     expect(await run("thread_create", { alias: "x", device: "b" })).toMatchObject({
       kind: "error",
-      error: { code: "host_unavailable" },
+      error: { code: "device_service_unavailable", details: { reason: "no_device_service" } },
     })
   })
 

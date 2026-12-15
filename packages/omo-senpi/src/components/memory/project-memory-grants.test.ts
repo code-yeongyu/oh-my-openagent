@@ -33,7 +33,7 @@ function projectGrantFixture() {
   mkdirSync(join(foreignRepo, ".git"), { recursive: true })
   mkdirSync(join(setup.foreignRoot, "runtime"), { recursive: true })
   writeFileSync(gitConfig, "[core]")
-  registerMemoryFilesystemPolicy(setup.pi, setup.own)
+  registerMemoryFilesystemPolicy(setup.pi, () => setup.own, setup.memoryRoot)
   const policy = registeredPolicy(setup)
   const decide = (operation: FilesystemOperation, path: string) =>
     policy.check({ operation, canonicalPath: canonical(path), toolName: operation === "write" ? "write" : "read" })
@@ -78,7 +78,7 @@ describe("project memory read grants (#10044)", () => {
     const first = projectGrantFixture()
     const second = policyFixture(roots)
     await grantProjectMemoryRead(first.setup.own, first.foreignRepo)
-    registerMemoryFilesystemPolicy(second.pi, second.own)
+    registerMemoryFilesystemPolicy(second.pi, () => second.own, second.memoryRoot)
 
     // when
     const decision = await registeredPolicy(second).check({
@@ -300,4 +300,16 @@ describe("project memory read grants never resolve a macOS automount trigger (#1
       expect(touched).toEqual([])
     },
   )
+})
+
+// Grant containment contract row (security), not a bug regression: dev's grant check gives the same answer. It pins that
+// the segment-wise walk never grants a read through a link out of the granted repo.
+test("#given a link out of a granted repo, an unresolvable segment and dot-dot #when a read names it #then it is not granted", async () => {
+  const { setup, foreignRepo } = projectGrantFixture()
+  const outside = join(setup.memoryRoot, "agents", "third", "subdir")
+  mkdirSync(outside, { recursive: true })
+  linkDir(outside, join(foreignRepo, "link-to-other"))
+  await grantProjectMemoryRead(setup.own, foreignRepo)
+
+  expect(isGrantedProjectMemoryRead(setup.own, `${foreignRepo}/link-to-other/missing/../secret.md`)).toBe(false)
 })

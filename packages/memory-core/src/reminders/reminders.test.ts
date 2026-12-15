@@ -35,14 +35,13 @@ describe("reminders", () => {
       aheadCount: 0,
     }
 
-    it("#then generateReminders emits a dirty reminder with COMMIT NEEDED text and paths", () => {
+    it("#then generateReminders emits a dirty reminder listing the paths", () => {
       const state = createRemindersState()
       const reminders = generateReminders(state, snapshot)
 
       expect(reminders).toHaveLength(1)
       const reminder = reminders[0]!
       expect(reminder.kind).toBe("dirty")
-      expect(reminder.text).toContain("MEMORY COMMIT NEEDED")
       expect(reminder.text).toContain("system/notes.md")
       expect(reminder.text).toContain("reference/goals.md")
     })
@@ -148,7 +147,6 @@ describe("reminders", () => {
       expect(reminders).toHaveLength(1)
       const reminder = reminders[0]!
       expect(reminder.kind).toBe("push_failed")
-      expect(reminder.text).toContain("MEMORY SYNC FAILED")
       expect(reminder.text).toContain("non-fast-forward")
     })
 

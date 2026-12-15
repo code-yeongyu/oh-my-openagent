@@ -95,7 +95,12 @@ async function fixture(): Promise<Fixture> {
   })
   const branch = [{ type: "message", message: { role: "user", content: "Drain nodes before rollout." } }]
   const eventCtx = {
-    sessionManager: { getSessionId: () => sessionId, getEntries: () => branch, getBranch: () => branch },
+    sessionManager: {
+      getSessionId: () => sessionId,
+      getEntryCount: () => branch.length,
+      getEntries: async () => branch,
+      getBranch: async () => branch,
+    },
     hasPendingMessages: () => false,
     isIdle: () => false,
     modelRegistry: registry,
@@ -154,6 +159,7 @@ describe("kibitzer registration wiring", () => {
 
     await nudgedThroughToolCall(f)
     await f.pi.dispatch("tool_result", { toolName: "read", isError: false }, f.eventCtx)
+    await f.wiring.whenIdle()
 
     expect(f.specs).toHaveLength(1)
     expect(f.specs[0]?.taskId).toBe(`kibitzer-${f.sessionId}-1`)
