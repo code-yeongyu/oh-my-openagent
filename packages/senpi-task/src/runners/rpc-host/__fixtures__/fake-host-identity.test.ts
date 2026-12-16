@@ -31,6 +31,29 @@ function emptyKeyRoot(): string {
   return root
 }
 
+const CHALLENGE = `${JSON.stringify({ type: "get_protocol_info", id: "probe", auth: { client_nonce: "a".repeat(64) } })}\n`
+const WRONG_PROOF = `${JSON.stringify({ type: "authenticate", id: "proof", client_proof: "b".repeat(64) })}\n`
+
+/** A raw client on the fixture's own transport: it records every reply line and settles when the host closes it. */
+function rawClient(host: FakeHost) {
+  const socket = connectFakeHost(host.socketPath)
+  socket.on("error", () => undefined)
+  socket.setEncoding("utf8")
+  const lines: Array<Record<string, unknown>> = []
+  const closed = new Promise<void>((resolve) => socket.once("close", () => resolve()))
+  const challenged = Promise.withResolvers<void>()
+  let buffer = ""
+  socket.on("data", (chunk: string) => {
+    buffer += chunk
+    for (let newline = buffer.indexOf("\n"); newline !== -1; newline = buffer.indexOf("\n")) {
+      lines.push(JSON.parse(buffer.slice(0, newline)))
+      buffer = buffer.slice(newline + 1)
+      if (lines.length === 1) challenged.resolve()
+    }
+  })
+  return { socket, lines, closed, challenged: challenged.promise }
+}
+
 function launchRecords(host: FakeHost): readonly string[] {
   const keys = join(host.keyRoot, "rpc", "keys")
   return existsSync(keys) ? readdirSync(keys) : []
@@ -75,28 +98,13 @@ describe("fake host identity proof", () => {
   test("#given a client answering the challenge with a wrong proof #when it authenticates #then the host refuses it with auth_failed and closes the connection", async () => {
     // given
     const host = await fakeHost()
-    const socket = connectFakeHost(host.socketPath)
-    socket.on("error", () => undefined)
-    socket.setEncoding("utf8")
-    const lines: Array<Record<string, unknown>> = []
-    const closed = new Promise<void>((resolve) => socket.once("close", () => resolve()))
-    const challenged = Promise.withResolvers<void>()
-    let buffer = ""
-    socket.on("data", (chunk: string) => {
-      buffer += chunk
-      for (let newline = buffer.indexOf("\n"); newline !== -1; newline = buffer.indexOf("\n")) {
-        lines.push(JSON.parse(buffer.slice(0, newline)))
-        buffer = buffer.slice(newline + 1)
-        if (lines.length === 1) challenged.resolve()
-      }
-    })
-    socket.write(
-      `${JSON.stringify({ type: "get_protocol_info", id: "probe", auth: { client_nonce: "a".repeat(64) } })}\n`,
-    )
-    await challenged.promise
+    // Written before the connection is up, as a client may: on win32 the fixture's secret must still go first (#16949).
+    const { socket, lines, closed, challenged } = rawClient(host)
+    socket.write(CHALLENGE)
+    await challenged
 
     // when
-    socket.write(`${JSON.stringify({ type: "authenticate", id: "proof", client_proof: "b".repeat(64) })}\n`)
+    socket.write(WRONG_PROOF)
     await closed
 
     // then
@@ -105,6 +113,28 @@ describe("fake host identity proof", () => {
       id: "proof",
       type: "response",
       command: "authenticate",
+      success: false,
+      error: "auth_failed",
+      errorCode: "auth_failed",
+    })
+    expect(host.authenticatedConnections).toBe(0)
+  })
+
+  test("#given a challenged connection #when its next line is not JSON #then the gate refuses it with auth_failed and closes it instead of throwing", async () => {
+    // given: the shape that reached the gate on the Windows pipe in #16949 - stray binary bytes fused onto the next frame
+    const host = await fakeHost()
+    const { socket, lines, closed, challenged } = rawClient(host)
+    socket.write(CHALLENGE)
+    await challenged
+
+    // when
+    socket.write(Buffer.concat([Buffer.from([0xff, 0xfe, 0x80, 0x00]), Buffer.from(WRONG_PROOF)]))
+    await closed
+
+    // then
+    expect(lines[1]).toEqual({
+      type: "response",
+      command: "parse",
       success: false,
       error: "auth_failed",
       errorCode: "auth_failed",

@@ -8,8 +8,9 @@ import type { FakeHostLaunchKey } from "./fake-host-key-root"
  * the fake host on every platform. A connection's first `get_protocol_info` may carry `auth.client_nonce`; its success
  * reply then gains `data.auth = { launch_id, server_nonce, server_proof }`, and the client answers with
  * `{ type: "authenticate", client_proof }`, which this layer verifies and consumes - it never reaches the wire
- * handlers. A malformed nonce or a wrong proof is refused with `auth_failed` and the connection is closed. A first
- * frame without a nonce is served unproven, as the engine's grace path does for the fixture's own probes.
+ * handlers. A malformed nonce, a wrong proof or a line that is not a JSON object is refused with `auth_failed` and the
+ * connection is closed. A first frame without a nonce is served unproven, as the engine's grace path does for the
+ * fixture's own probes.
  */
 
 const AUTH_HEX = /^[a-f0-9]{64}$/
@@ -39,10 +40,11 @@ export function admitConnectionAuth(socket: Socket, launch: FakeHostLaunchKey, o
 export function consumeAuthLine(socket: Socket, line: string): boolean {
   const state = connections.get(socket)
   if (state === undefined) return false
-  const request = record(JSON.parse(line))
+  const request = parseRequest(line)
+  if (request === undefined) return refuse(socket, undefined, "auth_failed")
   const first = state.first
   state.first = false
-  if (first && request?.type === "get_protocol_info") {
+  if (first && request.type === "get_protocol_info") {
     state.protocolPending = true
     const nonce = record(request.auth)?.client_nonce
     if (nonce === undefined) return false
@@ -50,7 +52,7 @@ export function consumeAuthLine(socket: Socket, line: string): boolean {
     state.challenge = { id: request.id, client: nonce, server: randomBytes(32).toString("hex") }
     return false
   }
-  if (request?.type !== "authenticate") return false
+  if (request.type !== "authenticate") return false
   const { challenge, launch } = state
   const expected = challenge && authProof(launch.key, "client", launch.launchId, challenge.server, challenge.client)
   if (expected === undefined || !proofMatches(expected, request.client_proof)) {
@@ -88,11 +90,19 @@ export function answerChallenge(socket: Socket, payload: unknown): unknown {
   }
 }
 
-function refuse(socket: Socket, request: Readonly<Record<string, unknown>>, code: string): true {
+function parseRequest(line: string): Readonly<Record<string, unknown>> | undefined {
+  try {
+    return record(JSON.parse(line))
+  } catch {
+    return undefined
+  }
+}
+
+function refuse(socket: Socket, request: Readonly<Record<string, unknown>> | undefined, code: string): true {
   const refusal = {
-    id: request.id,
+    id: request?.id,
     type: "response",
-    command: request.type,
+    command: request?.type ?? "parse",
     success: false,
     error: code,
     errorCode: code,
