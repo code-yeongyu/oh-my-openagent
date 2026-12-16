@@ -6,6 +6,8 @@
         // run by path by auto-revert.yml (#16077)
         "script/auto-revert.ts",
         "script/beta-follows-latest.mjs",
+        // run by path by publish.yml's beta-alert job (#16984)
+        "script/beta-release-status.mjs",
         "script/build-binaries.ts",
         "script/build-brand-logo.ts",
         "script/build-cli-node.ts",
@@ -30,6 +32,8 @@
         "script/check-temp-leak-report-only.mjs",
         "script/ci-fast-path.mjs",
         "script/ci-leg-tests-guard.mjs",
+        // run by path by ci.yml's ci-mode (InstaBox macOS spend cap, #16672 / #16742)
+        "script/ci-macos-runner.mjs",
         // run by path by auto-revert.yml's scope canary step (#16737)
         "script/ci-scope-canary.ts",
         "script/ci-shard-coverage.ts",
@@ -108,6 +112,8 @@
         "script/sdk-parity/runs/*.ts",
         // pin-bump-goldens.yml re-records the sdk-parity goldens with it by path (#16952)
         "script/sdk-parity/scenario-run.ts",
+        // run by path by pin-guard.yml (the base branch's copy) and publish.yml's release-metadata job (#16932)
+        "script/senpi-pin-guard.ts",
         "script/senpi-worker-compile.ts",
         "script/stamp-release-changelog.ts",
         "script/stats.ts",
@@ -126,6 +132,8 @@
         "script/backfill-changelog.ts",
         // type declarations for script/beta-follows-latest.mjs, which publish.yml runs by path and only a test imports
         "script/beta-follows-latest.d.mts",
+        // type declarations for script/beta-release-status.mjs, which publish.yml runs by path and only a test imports
+        "script/beta-release-status.d.mts",
         // pre-existing at origin dev 4686e425b5: a file nothing imports or runs
         "script/build-help-schemas.ts",
         // pre-existing at origin dev 4686e425b5: a file nothing imports or runs
