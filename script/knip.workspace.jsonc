@@ -108,6 +108,8 @@
         "script/sdk-parity/runs/*.ts",
         // pin-bump-goldens.yml re-records the sdk-parity goldens with it by path (#16952)
         "script/sdk-parity/scenario-run.ts",
+        // run by path by pin-guard.yml (the base branch's copy) and publish.yml's release-metadata job (#16932)
+        "script/senpi-pin-guard.ts",
         "script/senpi-worker-compile.ts",
         "script/stamp-release-changelog.ts",
         "script/stats.ts",

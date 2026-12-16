@@ -6,13 +6,14 @@ const RPC_HOST_UNAVAILABLE = "host_unavailable"
 
 /**
  * The refusals a host answers the challenge with before admitting the connection: the auth filter's `auth_required`,
- * the supervisor's `host_overloaded` (senpi `rpc-auth-proof.ts`) and host admission's `host_unavailable` (a draining or
+ * the supervisor's `host_overloaded` (senpi `rpc-auth-proof.ts`), `host_busy` (internal hop), or `host_unavailable` (a draining or
  * unserved host). Any other `success: false` (an older host's `unknown_command`) is not one and keeps the
  * unchallenged-host path.
  */
 const PRE_ADMISSION_REFUSALS: ReadonlySet<string> = new Set([
   "auth_required",
   RPC_HOST_OVERLOADED,
+  "host_busy",
   RPC_HOST_UNAVAILABLE,
 ])
 
