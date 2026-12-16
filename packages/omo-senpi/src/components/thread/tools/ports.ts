@@ -104,6 +104,8 @@ export type ThreadHostView = {
 }
 
 export type ThreadHostViewRequest = {
+  /** Each live endpoint's reply, for callers whose deadline may precede another endpoint's timeout. */
+  readonly onEndpoint?: (sessions: readonly ThreadHostSession[]) => void
   /**
    * Answer the view even when no endpoint answered, instead of raising that failure: for a send,
    * nothing live is the offline case (`queued_offline`), not an error.
