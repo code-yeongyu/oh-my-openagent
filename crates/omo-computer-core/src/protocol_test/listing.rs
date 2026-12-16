@@ -23,6 +23,7 @@ fn window() -> Value {
         "id": "101", "identity": {"pid": 4242, "processStart": 7}, "app": "Notes", "appKey": "com.example.notes",
         "title": "Untitled", "bounds": {"x": 0.0, "y": 0.0, "width": 800.0, "height": 600.0}, "display": "1",
         "focused": false, "isOnScreen": false, "minimized": true, "elevated": false, "z": 2,
+        "space": "opaque-7", "placement": "other", "inUse": false,
         "observation": {"untrustedText": true}
     })
 }

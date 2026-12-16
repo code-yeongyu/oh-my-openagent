@@ -168,15 +168,15 @@ export function createEndpointLister(
       }
     } catch (error) {
       // A terminal or a host removes its socket when it exits, so an endpoint whose socket is gone has ended: it holds
-      // nothing (`dead`), never a host that did not answer. A host keeps its `host_unavailable:<socket>` error, which is
+      // nothing (`dead`), never a host that did not answer. A host keeps its `device_unavailable:<socket>` error, which is
       // the answer when nothing answers at all. A Windows pipe is no file, so only a terminal is judged by it there.
       if ((tui || platform !== "win32") && !exists(endpoint.socket))
         return degraded(endpoint, tui ? new Error("dead") : error, "dead")
       // A host that is gone and is judged by its dial instead (its Windows pipe record is gone, or nobody serves its
-      // pipe or socket file) holds nothing either: it keeps the same `host_unavailable:<socket>` answer, never the
+      // pipe or socket file) holds nothing either: it keeps the same `device_unavailable:<socket>` answer, never the
       // dialed address, and is `dead` unless the host's own verdict says otherwise.
       if (!tui && (isConnectRefusal(error) || error instanceof HostGone))
-        return degraded(endpoint, new Error(`host_unavailable:${endpoint.socket}`), endpoint.verdict.reason ?? "dead")
+        return degraded(endpoint, new Error(`device_unavailable:${endpoint.socket}`), endpoint.verdict.reason ?? "dead")
       if (isIdentityRefusal(error)) return degraded(endpoint, error, "identity_unproven")
       const timedOut = isHostTimeout(error)
       return degraded(
@@ -189,7 +189,13 @@ export function createEndpointLister(
 
   const listView = async (request: ThreadHostViewRequest = {}): Promise<ThreadHostView> => {
     const found = await endpoints()
-    const listed = await Promise.all(found.map((endpoint) => listEndpoint(endpoint)))
+    const listed = await Promise.all(
+      found.map(async (endpoint) => {
+        const result = await listEndpoint(endpoint)
+        if (result.host.alive) request.onEndpoint?.(result.sessions)
+        return result
+      }),
+    )
     for (const socket of tuiFailures.keys())
       if (!found.some((endpoint) => endpoint.socket === socket)) tuiFailures.delete(socket)
     for (const socket of [...lastListed.keys()])

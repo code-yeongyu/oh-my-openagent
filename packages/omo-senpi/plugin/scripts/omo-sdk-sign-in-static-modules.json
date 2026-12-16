@@ -844,6 +844,7 @@
     "packages/memory-core/src/journal/fsync.ts",
     "packages/memory-core/src/locks/process-identity.ts",
     "packages/memory-core/src/locks/process-start-time.ts",
+    "packages/memory-core/src/locks/win32-process-image.ts",
     "packages/memory-core/src/sync/contract-version.ts",
     "packages/memory-core/src/sync/crypto/anchor.ts",
     "packages/memory-core/src/sync/crypto/parse.ts",
