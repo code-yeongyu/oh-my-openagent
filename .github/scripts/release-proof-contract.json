@@ -1,5 +1,5 @@
 {
-  "workflowSha256": "0ef7707badf9e0b57fc5d9b19046db5bdc5113a99fe2c2bb5f8e1b0df1b9a882",
+  "workflowSha256": "d838f1ad1a4c7d6db4255fc1cac5e6226828604b3867da37e096da576a37bcb6",
   "jobs": {
     "Lint ratchet": [
       "Run actions/checkout@v7",
@@ -161,7 +161,7 @@
     ],
     "macos-start-watchdog": [
       "Run actions/checkout@v7",
-      "Cancel the run if an InstaBox macOS leg does not start",
+      "Cancel the run if a macOS leg does not start",
       "Write job summary"
     ],
     "macos-combined-1": [
