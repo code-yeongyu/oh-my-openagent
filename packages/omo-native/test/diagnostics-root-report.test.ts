@@ -64,6 +64,22 @@ describe("diagnostics.run through the SDK root against omo doctor", () => {
     expect(printed.exitCode).toBe(answer.value.failed ? 1 : 0)
   })
 
+  // #15784: the daemon section reads the platform port, not the process it runs in, so a run is the same on every OS.
+  test("#given the ports state win32 #when the root answers run #then the daemon section is the win32 one, whatever this process runs on", async () => {
+    const home = mkdtempSync(join(tmpdir(), "omo-root-report-"))
+    roots.push(home)
+    const given = { ...ports(home), platform: "win32" as const }
+    const root = assembleOmoSdk(
+      { env: given.env ?? {}, cwd: home, home },
+      { cores: { diagnostics: createDiagnosticsLoader(given) } },
+    )
+    const answer = await root.diagnostics.run({})
+    if (answer.kind !== "ok") throw new Error(`run answered ${JSON.stringify(answer)}`)
+    expect(
+      answer.value.findings.filter((finding) => finding.check === "daemon").map((finding) => finding.message),
+    ).toEqual(["Daemon: unavailable on win32 (no unix socket to share)"])
+  })
+
   test("#given a pid beyond a safe integer and an orphaned engine #when omo doctor --reap runs #then the number gets the not-an-engine line in its place, the engine is still reaped and the exit is 1", async () => {
     const signalled: number[] = []
     const engine = {

@@ -202,6 +202,7 @@ describe("omo login switches remote sessions on and says so", () => {
         install: async () => (coldWake.push("install"), { kind: "installed" as const, serviceRestarted: false }),
         uninstall: async () => (coldWake.push("uninstall"), { kind: "removed" as const, serviceRestarted: false }),
         status: async () => undefined,
+        retireLegacyAgent: async () => ({ kind: "absent" as const }),
       },
       linkDevice: async () => {
         await cliDeviceServiceHandoff({

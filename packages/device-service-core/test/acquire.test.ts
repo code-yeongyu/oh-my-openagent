@@ -32,6 +32,7 @@ import {
   serveRelease,
 } from "./release-fixture.ts"
 import { fakeClock } from "./local-api/conformance/fake-clock.ts"
+import { testSecure } from "./local-api/support.ts"
 import { nativeEd25519Verify } from "./strict-ed25519/native-control.ts"
 
 const dirs: string[] = []
@@ -566,7 +567,12 @@ describe("download body failures and stall bounds (#13223, #13224)", () => {
         : served.fetch(url, init)
     const state = stateDir()
 
-    const pending = acquireDeviceService(options(state, served, key.publicHex, { fetch: fetchPaced, timers: clock }))
+    // The install step protects each dir it writes. Its platform default runs real processes on Windows (PowerShell for
+    // the SID and each exact DACL, measured past the 2 s breaker on windows-latest, #15784), so this download test, whose
+    // clock is virtual, injects the protection like every other test here that is not about the DACL (LA17's subject).
+    const pending = acquireDeviceService(
+      options(state, served, key.publicHex, { fetch: fetchPaced, timers: clock, secure: testSecure }),
+    )
     // The pipeline's own awaits (signature verification sits between the entry files and the binary) consume real
     // event-loop turns before the paced stream arms, so drive virtual 30 s ticks until the download settles.
     for (let tick = 0; tick < 20; tick++) {

@@ -9,6 +9,10 @@ export type {
   ConfigPorts,
   ConfigScope,
   ConfigStatus,
+  EditFile,
+  EditOptions,
+  EditReceipt,
+  EditResult,
   ExplainedLayer,
   ExplainedValue,
   ModelSwap,
@@ -16,10 +20,12 @@ export type {
   PolicyCheck,
   PolicyFinding,
   PolicyRule,
+  RevertResult,
   RoutingEntry,
 } from "./types"
 
 export type ConfigContext = EngineLocation & {
   readonly engineVersion: () => string | undefined
   readonly currentSession: () => string | undefined
+  readonly desktopLaunch: () => boolean
 }

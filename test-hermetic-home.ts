@@ -1,11 +1,11 @@
 /// <reference types="bun-types" />
-import { afterAll } from "bun:test"
+import { afterAll, afterEach } from "bun:test"
 import { existsSync, mkdtempSync, readdirSync, readFileSync, writeFileSync } from "node:fs"
 import { createConnection } from "node:net"
 import { homedir, tmpdir } from "node:os"
 import { join } from "node:path"
 import { systemAccountFacts, useAccountFacts } from "@oh-my-opencode/account-core/account-home"
-import { markTestInfrastructureDir, runTestTempRootTeardown } from "./test-temp-root"
+import { markTestInfrastructureDir, observeTestTempEntries, runTestTempRootTeardown } from "./test-temp-root"
 
 const AGENT_DIR_ENV_NAMES = ["OMO_CODING_AGENT_DIR", "SENPI_CODING_AGENT_DIR", "PI_CODING_AGENT_DIR"] as const
 
@@ -43,6 +43,7 @@ export function installHermeticHome(): HermeticHome {
   // Loaded now, not at teardown: a cold engine import costs about a second under load, which must not come out
   // of the stop deadline (#11630).
   const engine = preloadTaskHostEngine()
+  afterEach(observeTestTempEntries)
   afterAll(async () => {
     // The temp-root teardown reads and removes the directory these hosts write into, so it waits for them
     // to exit, and it runs even when the shard check throws: a later preload afterAll does not run
@@ -80,6 +81,9 @@ function installHermeticSecrets(): void {
       [Symbol.for("omo.test.injectedSecrets")]: true,
     },
   })
+  // A process a test starts with this environment carries the mark, so the keychain helper guard refuses there too
+  // (account-core keychain-helper/test-preload.ts TEST_RUN_MARK; its test spawns children to prove both agree).
+  process.env.OMO_TEST_RUN = "1"
 }
 
 // git >= 2.47 follows a commit, merge, fetch or push with a detached `git maintenance run --auto`. No test started

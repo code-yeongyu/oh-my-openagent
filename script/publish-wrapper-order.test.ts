@@ -17,7 +17,8 @@ type Step = NonNullable<Workflow["jobs"][string]["steps"]>[number] & { "working-
 const steps = (job: string): Step[] => [...(workflow.jobs[job]?.steps ?? [])]
 const runs = (step: Step, command: string) => (step.run ?? "").includes(command)
 const isWrapperPublish = (step: Step) =>
-  runs(step, "npm publish") && step["working-directory"] === "packages/oh-my-openagent-wrapper"
+  (runs(step, "npm publish") || runs(step, "release_npm_publish")) &&
+  step["working-directory"] === "packages/oh-my-openagent-wrapper"
 
 describe("oh-my-openagent wrapper publish order", () => {
   test("#given publish.yml #when every npm publish is read #then only publish-wrapper publishes the wrapper", () => {
@@ -46,6 +47,18 @@ describe("oh-my-openagent wrapper publish order", () => {
     expect(shape).toBeGreaterThan(wait)
     expect(publish).toBeGreaterThan(shape)
     expect(job[publish]?.if).toBe(job[wait]?.if)
+  })
+
+  test("#given publish-wrapper #when the payload is staged #then it is read as the verified tarball after the wait, never through npm pack", () => {
+    const job = steps("publish-wrapper")
+    const wait = job.findIndex((step) => runs(step, 'node script/wait-registry-versions.mjs "oh-my-opencode@$VERSION"'))
+    const fetch = job.findIndex((step) =>
+      runs(step, 'node script/fetch-registry-tarball.mjs "oh-my-opencode@$VERSION"'),
+    )
+    const shape = job.findIndex((step) => runs(step, "node script/verify-openagent-wrapper.mjs"))
+    expect(fetch).toBeGreaterThan(wait)
+    expect(shape).toBeGreaterThanOrEqual(fetch)
+    expect(job.filter((step) => runs(step, "npm pack"))).toEqual([])
   })
 
   test("#given registry-wait #when its graph is read #then it reads the wrapper back after publish-wrapper", () => {

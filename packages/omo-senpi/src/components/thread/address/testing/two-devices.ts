@@ -3,6 +3,7 @@ import { join } from "node:path"
 import type { ThreadAddressEntry } from "../../addressing"
 import type {
   AliasHolder,
+  HolderMemory,
   RemoteDevice,
   RemoteListing,
   RemoteSessionRow,
@@ -165,6 +166,8 @@ export type TwoDeviceOptions = {
   readonly silent?: readonly string[]
   /** The device service state (default connected). */
   readonly plan?: string
+  /** The cause code the device service names with `plan` (#15128: `streams_not_ready`). */
+  readonly statusDetail?: string
   /** A second live thread on B whose id shares bLive's first 8 hex characters. */
   readonly prefixTwin?: boolean
   /** The senders of the deliveries the caller consumed this run (an approved reply goes only to one of them). */
@@ -179,6 +182,12 @@ export type TwoDeviceOptions = {
   readonly staleEndedOnB?: boolean
   /** The twin device (requires `twin`) also lists the stale copy's id live. */
   readonly staleAlsoOnTwin?: boolean
+  /** No device lists the stale copy's id: B's row for it left the listing (#15277). */
+  readonly staleGone?: boolean
+  /** B left the account's roster, its rows with it. */
+  readonly bRemoved?: boolean
+  /** The last-listed rows an earlier process saved, shared across fixtures as across processes (#15277). */
+  readonly holders?: HolderMemory
 }
 
 /**
@@ -188,7 +197,7 @@ export type TwoDeviceOptions = {
 export function createTwoDevices(options: TwoDeviceOptions = {}) {
   const fixture = createRemoteThreadFixture()
   const devices: RemoteDevice[] = [
-    { device: B.id, label: B.name, online: options.bOffline !== true },
+    ...(options.bRemoved === true ? [] : [{ device: B.id, label: B.name, online: options.bOffline !== true }]),
     { device: OFF.id, label: OFF.name, online: false, last_seen_ms: OFF.last_seen_ms },
     ...(options.twin === true ? [{ device: B_TWIN.id, label: B_TWIN.name, online: true }] : []),
     ...(options.fix === true ? [{ device: FIX.id, label: FIX.name, online: true }] : []),
@@ -201,7 +210,11 @@ export function createTwoDevices(options: TwoDeviceOptions = {}) {
     ...(options.fix === true ? [FIX_ROW] : []),
     ...(options.prefixTwin === true ? [row(T.bPrefixTwin, KEY.bPrefixTwin, "beta twin")] : []),
     ...(options.staleAlsoOnTwin === true ? [row(T.stale, "rk-stale-on-twin", "stale live", "idle", B_TWIN.id)] : []),
-  ]
+  ].filter(
+    (entry) =>
+      !(options.staleGone === true && entry.durable_id === T.stale) &&
+      !(options.bRemoved === true && entry.device === B.id),
+  )
   const aliases = new Map<string, AliasHolder>([
     [ALIAS.onB, { session_id: T.bLive, device: B.id }],
     [ALIAS.here, { session_id: T.hereLive, device: HERE.id }],
@@ -213,6 +226,7 @@ export function createTwoDevices(options: TwoDeviceOptions = {}) {
     live: [...rows.map((entry) => entry.session_id), ...rows.flatMap((entry) => entry.durable_id ?? [])],
     ...(options.incomplete === true ? { incomplete: [B.id] } : {}),
     ...(options.plan === undefined ? {} : { plan: options.plan }),
+    ...(options.statusDetail === undefined ? {} : { statusDetail: options.statusDetail }),
     ...(options.probe === true ? { wakeFeature: true, ended: { [B.id]: { [T.bProbe]: KEY.bProbe } } } : {}),
     ...(options.silent === undefined ? {} : { silent: options.silent }),
     ...(options.bRunning === true ? { engine: { ...ENGINE, streaming: true, currentTurnId: "7" } } : {}),
@@ -225,6 +239,7 @@ export function createTwoDevices(options: TwoDeviceOptions = {}) {
       service: renaming(account.remote.client.service, ["status"]),
     },
     sessions: renaming(account.remote.sessions, ["thisDevice", "devices"]),
+    ...(options.holders === undefined ? {} : { lastHolders: options.holders }),
   }
   const withoutB = (listing: RemoteListing): RemoteListing => ({
     rows: listing.rows.filter((entry) => entry.device !== B.id),

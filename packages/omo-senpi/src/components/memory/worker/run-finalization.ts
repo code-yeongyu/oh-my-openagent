@@ -4,16 +4,19 @@ import { join } from "node:path"
 import { preflightReflectionDescriptions, validateCompletion } from "@oh-my-opencode/memory-core"
 
 import { emitMemoryReceipt, runReceipt } from "../receipts-port"
+import { commitReflectionChildEdits } from "./child-edits-commit"
 import {
   CHILD_EXIT_FILENAME,
   readRunJson,
   readRunTextTail,
   runOutcomeMatchesLedger,
+  unlinkRunArtifact,
   updateRunLedger,
   writeRunJsonAtomic,
   type RunChildExit,
   type RunOutcome,
 } from "./run-artifacts"
+import { REFLECTION_HOST_STOPPING } from "./launcher-identity"
 import { withRunFinalizationClaim, type ClaimedRunResult } from "./run-finalization-claim"
 import { cleanupAndRecord, resolveFinalizationDecision } from "./run-finalization-git"
 import { settleReservationRun } from "./run-finalization-settlement"
@@ -60,6 +63,12 @@ export async function recoverUnpublishedWorktreeTip(
   if (exit === undefined) return false
   const worktree = worktreeFromLedger(context.identity, ledger)
   if (!existsSync(worktree.dir)) return false
+  const committed = await commitReflectionChildEdits(worktree, {
+    runDir,
+    agentId: context.identity.id,
+    kind: ledger.kind === "dream" ? "dream" : "reflection",
+  })
+  if (committed.status === "failed") return false
   await preflightReflectionDescriptions(worktree, ledger.baseSha, worktree.exec, context.warn)
   const validation = await validateCompletion(worktree, ledger.baseSha, worktree.exec)
   if (validation.status !== "valid") return false
@@ -125,6 +134,16 @@ export async function failReservationRun(
         return finalizeClaimedOutcome(context, runDir, ledger.runId)
       }
       const current = await readLedger(runDir, ledger.runId)
+      if (current.finalizeReason === REFLECTION_HOST_STOPPING) {
+        const decision: DurableFinalizationDecision = {
+          outcome: "failed",
+          reason: REFLECTION_HOST_STOPPING,
+          ...(current.finalizeDetail === undefined ? {} : { detail: current.finalizeDetail }),
+        }
+        await unlinkRunArtifact(join(runDir, "launch.json"))
+        await cleanupAndRecord(context, current, runDir)
+        return settleReservationRun(context, runDir, current, decision)
+      }
       if (options.recoverWorktreeTip === true && (await recoverUnpublishedWorktreeTip(context, runDir, current))) {
         return finalizeClaimedOutcome(context, runDir, current.runId)
       }

@@ -37,6 +37,9 @@ type Fault =
   | "enabling"
   | "join-refused"
   | "held-refusal"
+  | "approving"
+  | "approve-refused"
+  | "retiring"
 const FAULTS: readonly Fault[] = [
   "none",
   "context",
@@ -53,6 +56,9 @@ const FAULTS: readonly Fault[] = [
   "enabling",
   "join-refused",
   "held-refusal",
+  "approving",
+  "approve-refused",
+  "retiring",
 ]
 const PRINCIPALS: readonly OmoPrincipal[] = [
   { kind: "person", uid: 501 },
@@ -83,6 +89,14 @@ async function canaryContext(fault: Fault): Promise<SyncContext> {
               account: "acct",
               commitment: CANARY,
               answer: { principal: CANARY } as never,
+              reveal: null,
+              expires_at: Date.parse("2099-01-01T00:00:00.000Z"),
+            },
+            {
+              id: "pend_2",
+              account: "acct",
+              commitment: CANARY,
+              answer: null,
               reveal: null,
               expires_at: Date.parse("2099-01-01T00:00:00.000Z"),
             },
@@ -141,6 +155,17 @@ afterEach(() => {
   process.stderr.write = originalErr
 })
 
+// Both steps of the approval, accepted once and declined once, with every answer kept.
+async function approvals(root: ReturnType<typeof assembleOmoSdk>): Promise<unknown[]> {
+  const answers: unknown[] = []
+  for (const accept of [true, false]) {
+    const ready = await root.sync.approve({ id: "pend_2" })
+    answers.push(ready)
+    if (ready.kind === "ok") answers.push(await root.sync.confirmApproval({ token: ready.value.token, accept }))
+  }
+  return answers
+}
+
 describe("the sync calls hand no canary to any surface (security design 6)", () => {
   test("#given the scanner #when a canary sits in an answer, a written line and a file #then each is found (negative control)", () => {
     const leaks = (surfaces: readonly unknown[]) =>
@@ -150,7 +175,7 @@ describe("the sync calls hand no canary to any surface (security design 6)", () 
 
   for (const principal of PRINCIPALS)
     for (const fault of FAULTS)
-      test(`#given a ${principal.kind} root and the ${fault} fault #when sync.status, sync.disable and the sync.ownership calls run #then no canary reaches an answer, a stream or a written file`, async () => {
+      test(`#given a ${principal.kind} root and the ${fault} fault #when sync.status, sync.disable, sync.retirePin and the sync.ownership calls run #then no canary reaches an answer, a stream or a written file`, async () => {
         const context = await canaryContext(fault)
         const ports: SyncCorePorts = {
           context: async () => (fault === "context" ? thrown() : context),
@@ -163,6 +188,17 @@ describe("the sync calls hand no canary to any surface (security design 6)", () 
           },
           terminal: async () => (fault === "terminal" ? thrown() : ({ admitted: true } as Admitted)),
           cwd: "/work",
+          approving: {
+            clock: { now: () => 0 },
+            schedule: () => () => undefined,
+            run: async (_context, _id, confirmCode) => {
+              if (fault === "approving") thrown()
+              // A ceremony memory-core refused with a reason that carries the canary.
+              if (fault === "approve-refused") return { kind: "refused", reason: CANARY }
+              return (await confirmCode("123456")) ? { kind: "approved", seq: 1 } : { kind: "declined" }
+            },
+          },
+          retiring: async () => (fault === "retiring" ? thrown() : undefined),
           enabling: async () => {
             if (fault === "enabling") thrown()
             // A join refusal whose engine reason carries the canary.
@@ -203,6 +239,8 @@ describe("the sync calls hand no canary to any surface (security design 6)", () 
           await root.sync.ownership.use({ files: 2 }),
           await root.sync.enable({ confirm: async () => true, onCode: async () => undefined }),
           await root.sync.enable({ confirm: async () => false, onCode: async () => undefined }),
+          ...(await approvals(root)),
+          await root.sync.retirePin({ account: "acct" }),
         ]
         const surfaces = [...answers, ...written, ...(await filesUnder(context.pinDir))]
         expect(surfaces.filter((surface) => JSON.stringify(surface).includes(CANARY))).toEqual([])

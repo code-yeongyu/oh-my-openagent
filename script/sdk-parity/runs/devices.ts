@@ -10,6 +10,8 @@ export const runs = scenarioRuns(
     "devices.revoke",
     "account.devices",
     "account.signInCheck",
+    "deviceService.endpoints",
+    "deviceService.unregisterEndpoint",
   ],
   {
     "devices.list/desktop-launch": { desktopLaunch: true },

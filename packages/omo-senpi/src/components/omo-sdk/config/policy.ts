@@ -1,6 +1,6 @@
 import { join } from "node:path"
 
-import type { OmoConfigReadFileSystem } from "@oh-my-opencode/omo-config-core"
+import type { OmoConfigPathCandidate, OmoConfigReadFileSystem } from "@oh-my-opencode/omo-config-core"
 import { parseJsoncSafe } from "@oh-my-opencode/utils"
 import { loadSenpiOmoConfig } from "../../config-resolution"
 import { ok, type OmoResult } from "../result"
@@ -35,7 +35,7 @@ function withValue(document: Doc, path: readonly string[], value: unknown): Doc 
 
 const differs = (before: unknown, after: unknown): boolean => JSON.stringify(before) !== JSON.stringify(after)
 
-function overlayFileSystem(overlay: ReadonlyMap<string, string>, files: ConfigFiles): OmoConfigReadFileSystem {
+export function overlayFileSystem(overlay: ReadonlyMap<string, string>, files: ConfigFiles): OmoConfigReadFileSystem {
   return {
     existsSync: (path) => overlay.has(path) || files.existsSync(path),
     readFileSync: (path, encoding) => overlay.get(path) ?? files.readFileSync(path, encoding),
@@ -55,15 +55,23 @@ function overlayFileSystem(overlay: ReadonlyMap<string, string>, files: ConfigFi
 
 type OmoDocs = { readonly before: Doc; after: Doc; readonly edited: Map<string, RoutingChange> }
 
+/** The omo file an edit of `scope` lands in: the user file, or the nearest project file, else `<cwd>/.omo/omo.jsonc`. */
+export function omoFilePath(
+  sources: readonly OmoConfigPathCandidate[],
+  cwd: string,
+  scope: "user" | "project",
+): string {
+  const projectPath =
+    sources.filter((source) => source.scope === "project").at(-1)?.path ?? join(cwd, ".omo", "omo.jsonc")
+  return scope === "project" ? projectPath : (sources.find((source) => source.scope === "user")?.path ?? projectPath)
+}
+
 function applyOmoEdits(context: ConfigContext, edits: readonly ParsedEdit[]) {
   const base = loadSenpiOmoConfig({ cwd: context.cwd, env: context.env, fileSystem: context.files })
-  const userPath = base.sources.find((source) => source.scope === "user")?.path
-  const projectPath =
-    base.sources.filter((source) => source.scope === "project").at(-1)?.path ?? join(context.cwd, ".omo", "omo.jsonc")
   const docs = new Map<string, OmoDocs>()
   for (const { allowed, value, scope } of edits) {
     if (allowed.kind !== "routing") continue
-    const path = scope === "project" ? projectPath : (userPath ?? projectPath)
+    const path = omoFilePath(base.sources, context.cwd, scope)
     let entry = docs.get(path)
     if (entry === undefined) {
       const before = context.files.existsSync(path) ? parseDocument(context.files.readFileSync(path, "utf-8")) : {}

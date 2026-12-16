@@ -17,7 +17,7 @@ import { stampThisDevice } from "../remote/this-device"
 /** A host without the gateway port reaches no endpoint: every gateway send lands `queued_offline`. */
 const UNREACHABLE: GatewayEndpointPort = {
   wake: async (endpoint) => {
-    throw new Error(`host_unavailable:${endpoint.socket}`)
+    throw new Error(`device_unavailable:${endpoint.socket}`)
   },
 }
 
@@ -98,7 +98,14 @@ export function createGatewayServices(
       }),
       options.remote,
     )
-  const engine = createGatewayEngine({ store, endpoints, resolve, now, senderProvenance })
+  const engine = createGatewayEngine({
+    store,
+    endpoints,
+    resolve,
+    now,
+    senderProvenance,
+    ...(options.makeDeliveryId === undefined ? {} : { makeDeliveryId: options.makeDeliveryId }),
+  })
   const locate = async (durableId: string): Promise<GatewayEndpointRef | null> => {
     const entry = (await entries()).find((candidate) => candidate.thread_id === durableId)
     return entry === undefined || entry.liveness !== "routable" ? null : entry.endpoint

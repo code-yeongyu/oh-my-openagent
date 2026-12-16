@@ -5,7 +5,9 @@ import { builtinNames, EMPTY_REGISTRY, isModelId } from "./allowlist"
 import { engineView, readEngineLayers } from "./engine"
 import type { ConfigStatus, EngineView, RoutingEntry } from "./types"
 
-function byKind(diagnostics: readonly OmoConfigDiagnostic[]): ConfigStatus["diagnostics"] {
+export function byKind(
+  diagnostics: readonly { readonly kind: OmoConfigDiagnostic["kind"] }[],
+): ConfigStatus["diagnostics"] {
   const counts = new Map<OmoConfigDiagnostic["kind"], number>()
   for (const { kind } of diagnostics) counts.set(kind, (counts.get(kind) ?? 0) + 1)
   return [...counts].map(([kind, count]) => ({ kind, count }))

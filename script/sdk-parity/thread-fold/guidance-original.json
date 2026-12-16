@@ -1,0 +1,129 @@
+{
+  "unknown-field-thread_create": {
+    "result": {
+      "kind": "error",
+      "error": {
+        "code": "invalid_arguments",
+        "message": "This tool takes no field \"unknown_field\" Nothing was done.",
+        "next_action": "Call the tool again without \"unknown_field\": tool.thread_create({}). It takes: resume, all_scope, thread, device, alias, name, cwd, worktree, metadata, fork_from, skills, model, reasoning, permission_preset, prompt, delivery, idempotency_key.",
+        "details": {
+          "field": "unknown_field",
+          "accepted": [
+            "resume",
+            "all_scope",
+            "thread",
+            "device",
+            "alias",
+            "name",
+            "cwd",
+            "worktree",
+            "metadata",
+            "fork_from",
+            "skills",
+            "model",
+            "reasoning",
+            "permission_preset",
+            "prompt",
+            "delivery",
+            "idempotency_key"
+          ],
+          "corrected_call": "tool.thread_create({})"
+        }
+      }
+    }
+  },
+  "unknown-field-thread_handoff": {
+    "result": {
+      "kind": "error",
+      "error": {
+        "code": "invalid_arguments",
+        "message": "This tool takes no field \"unknown_field\" Nothing was done.",
+        "next_action": "Call the tool again without \"unknown_field\": tool.thread_handoff({\"thread\":\"missing-thread\",\"message\":\"hi\"}). It takes: thread, match, message, delivery, expected_turn_id, summary, idempotency_key, all_scope.",
+        "details": {
+          "field": "unknown_field",
+          "accepted": [
+            "thread",
+            "match",
+            "message",
+            "delivery",
+            "expected_turn_id",
+            "summary",
+            "idempotency_key",
+            "all_scope"
+          ],
+          "corrected_call": "tool.thread_handoff({\"thread\":\"missing-thread\",\"message\":\"hi\"})"
+        }
+      }
+    }
+  },
+  "unknown-field-thread_read": {
+    "result": {
+      "kind": "error",
+      "error": {
+        "code": "invalid_arguments",
+        "message": "This tool takes no field \"unknown_field\" Nothing was done.",
+        "next_action": "Call the tool again without \"unknown_field\": tool.thread_read({\"thread\":\"missing-thread\"}). It takes: thread, delivery_id, cursor, max_bytes, limit, from_start, wait_ms, all_scope, idempotency_key.",
+        "details": {
+          "field": "unknown_field",
+          "accepted": [
+            "thread",
+            "delivery_id",
+            "cursor",
+            "max_bytes",
+            "limit",
+            "from_start",
+            "wait_ms",
+            "all_scope",
+            "idempotency_key"
+          ],
+          "corrected_call": "tool.thread_read({\"thread\":\"missing-thread\"})"
+        }
+      }
+    }
+  },
+  "unknown-field-thread_send": {
+    "result": {
+      "kind": "error",
+      "error": {
+        "code": "invalid_arguments",
+        "message": "This tool takes no field \"unknown_field\" Nothing was done.",
+        "next_action": "Call the tool again without \"unknown_field\": tool.thread_send({\"thread\":\"missing-thread\",\"message\":\"hi\"}). It takes: thread, message, delivery, expected_turn_id, summary, idempotency_key, collapse_key, all_scope.",
+        "details": {
+          "field": "unknown_field",
+          "accepted": [
+            "thread",
+            "message",
+            "delivery",
+            "expected_turn_id",
+            "summary",
+            "idempotency_key",
+            "collapse_key",
+            "all_scope"
+          ],
+          "corrected_call": "tool.thread_send({\"thread\":\"missing-thread\",\"message\":\"hi\"})"
+        }
+      }
+    }
+  },
+  "unknown-field-thread_set_reasoning": {
+    "result": {
+      "kind": "error",
+      "error": {
+        "code": "invalid_arguments",
+        "message": "This tool takes no field \"unknown_field\" Nothing was done.",
+        "next_action": "Call the tool again without \"unknown_field\": tool.thread_set_reasoning({\"thread\":\"missing-thread\",\"level\":\"high\"}). It takes: thread, level, scope, all_scope, idempotency_key.",
+        "details": {
+          "field": "unknown_field",
+          "accepted": [
+            "thread",
+            "level",
+            "scope",
+            "all_scope",
+            "idempotency_key"
+          ],
+          "corrected_call": "tool.thread_set_reasoning({\"thread\":\"missing-thread\",\"level\":\"high\"})"
+        }
+      }
+    }
+  }
+}

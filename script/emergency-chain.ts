@@ -2,7 +2,7 @@
  * The emergency chain senpi -> omo -> desktop (`bun script/emergency.ts`, docs/reference/emergency-chain.md): the
  * release steps in dependency order, each read back before the next starts, each result kept in a state file so a
  * run resumes with `--from <step>`. It uses the dispatch inputs the workflows have when it runs: the emergency
- * inputs of the hotfix route when a workflow declares them, today's (`sha`, `ci_basis_receipt`, `source_sha`)
+ * inputs of the hotfix route when a workflow declares them, today's (`sha` with `force_tests`, `source_sha`)
  * otherwise, and says which. Every wait is bounded and every failure names the command that resumes.
  */
 export const STEPS = ["queue", "senpi", "omo-pin", "omo", "desktop-pin", "desktop"] as const
@@ -28,7 +28,6 @@ export type ChainOptions = {
   readonly incident: string
   readonly reason: string
   readonly senpiSha: string | null
-  readonly senpiReceipt: string | null
   readonly senpiPrs: string | null
   readonly desktopVersion: string | null
   readonly from: Step
@@ -197,9 +196,7 @@ async function senpiStep(deps: ChainDeps, options: ChainOptions) {
           "-F",
           "hold_latest=true",
         ]
-      : options.senpiReceipt !== null
-        ? ["-f", `sha=${sha}`, "-f", `ci_basis_receipt=${options.senpiReceipt}`, "-f", `ci_basis_head=${sha}`]
-        : ["-f", `sha=${sha}`, "-F", "force_tests=true"]
+      : ["-f", `sha=${sha}`, "-F", "force_tests=true"]
   deps.log(`senpi: ${route} route, gh workflow run publish-npm.yml -R ${SENPI} --ref main ${fields.join(" ")}`)
   if (options.dryRun) return { route, dispatch: fields }
   const before = await versions(deps, "@code-yeongyu/senpi")

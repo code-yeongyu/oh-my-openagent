@@ -46,7 +46,7 @@ async function accountBook(remote: RemoteThreadSurface, text: string, read: Acco
     return {
       entries: [],
       unavailable: threadToolFailure(
-        "host_unavailable",
+        "device_unavailable",
         "The account's session listing could not be reached.",
         "Retry when the device service is reachable.",
         { reason: read.error instanceof Error ? read.error.message : String(read.error) },
@@ -129,7 +129,7 @@ const found = (hit: Extract<LadderResult, { readonly kind: "ok" }>, allScope: bo
  * A bare address over this device's book and the account's (decision 0027: one resolver). A local id hit on a session an
  * engine here runs never reads the account; a hit on a session file alone does (`fileHere`, #15246). A configured relay's failure, plan refusal or alias holder's typed failure answers before not_found; a thread
  * id nothing lists gets the per-device probe; a miss while a device did not answer this listing round is
- * host_unavailable naming it (the remembered device when the memory has one), never not_found. No relay set up: a local
+ * device_unavailable naming it (the remembered device when the memory has one), never not_found. No relay set up: a local
  * miss stays a local not_found.
  */
 export async function resolveBare(
@@ -217,25 +217,39 @@ function fileHere(
   const elsewhere = book.entries.filter((entry) => entry.thread_id === thread)
   if (elsewhere.length === 0) {
     const silent = silentDevices(account, text)
-    return silent.length === 0
-      ? found(here, opts.all_scope)
-      : toolRefusal(
-          devicesSilent(
-            "listing_incomplete",
-            silent.map((id) => ({ id, name: deviceNameOf(account)(id) ?? id })),
-          ),
-        )
+    if (silent.length > 0)
+      return toolRefusal(
+        devicesSilent(
+          "listing_incomplete",
+          silent.map((id) => ({ id, name: deviceNameOf(account)(id) ?? id })),
+        ),
+      )
+    // #15277: the listing names no holder, but a device that did not list in full this round held the id before (its
+    // rows left the listing cache, or it left the roster). The copy here may be stale: name both, pick neither.
+    const gone = account.lastHolder(thread)
+    if (gone === undefined) return found(here, opts.all_scope)
+    const refusal = holdersRefusal(
+      thread,
+      [here.entry, listedEntry({ ...gone, source: "cache" })],
+      account,
+      `Session ${thread} is only a session file on this device, and device ${deviceNameOf(account)(gone.device) ?? gone.device} held it when it last listed it; that device is not listing in full now, so the copy here may be stale and none was picked.`,
+    )
+    return { ...refusal, details: { ...refusal.details, reason: "holder_unlisted", holder: gone.device } }
   }
-  const live = elsewhere.filter((entry) => entry.status === "live")
+  const approvedHere = opts.file_here === "local"
+  const live = approvedHere ? [] : elsewhere.filter((entry) => entry.status === "live")
   const holder = live.length === 1 ? ladder(ctx, live, text, opts) : undefined
   if (holder?.kind === "ok") return found(holder, opts.all_scope)
   const refusal = holdersRefusal(
     thread,
     [here.entry, ...elsewhere],
     account,
-    `Session ${thread} is only a session file on this device and is held on another device, and no single running holder decides which one is meant; none was picked.`,
+    approvedHere
+      ? `Session ${thread} has a session file on this device and is held on another device; a call approved for this device does not reach the other one, so none was picked.`
+      : `Session ${thread} is only a session file on this device and is held on another device, and no single running holder decides which one is meant; none was picked.`,
   )
-  return { ...refusal, details: { ...refusal.details, reason: "session_file_without_engine" } }
+  const reason = approvedHere ? "approved_for_this_device" : "session_file_without_engine"
+  return { ...refusal, details: { ...refusal.details, reason } }
 }
 
 /** The devices a miss cannot rule out: the one an earlier round listed `text` on, else every device this round missed. */

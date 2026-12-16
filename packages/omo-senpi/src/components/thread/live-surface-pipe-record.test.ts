@@ -91,7 +91,7 @@ test("#given a host whose pipe record is gone #when thread_list runs #then the t
   expect(row).toMatchObject({
     state: "inactive",
     liveness: { kind: "not_running" },
-    error_note: `host_unavailable:${claimed}`,
+    error_note: "dead",
   })
 })
 

@@ -69,7 +69,10 @@ export function eligibleAttempt(
     return null
   const wallElapsed = current.wallTimeMs - attempt.firstSend.wallTimeMs
   const continuousElapsed = current.continuousTimeMs - attempt.firstSend.continuousTimeMs
-  if (wallElapsed < 0 || continuousElapsed < 0 || Math.abs(wallElapsed - continuousElapsed) > 1000) return null
+  // The boot's continuous clock counts suspend and is the authority within one boot. A wall step after wake (NTP, either
+  // way) moves only the wall clock, so it never ends recovery by itself (desktop#8613); the larger elapsed time is judged,
+  // so neither clock running behind can hide a sleep past the budget.
+  if (continuousElapsed < 0) return null
   if (Math.max(wallElapsed, continuousElapsed) >= REFRESH_SEND_BUDGET_MS) return null
   return attempt
 }

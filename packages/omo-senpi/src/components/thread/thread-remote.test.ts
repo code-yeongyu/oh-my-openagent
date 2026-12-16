@@ -19,6 +19,8 @@ describe("thread_set_model on another device", () => {
       kind: "ok",
       thread: "dur-on-b",
       model: { provider: "anthropic", id: "claude-opus" },
+      model_switch: "applied",
+      in_effect: { model: { provider: "anthropic", id: "claude-opus" }, thinking_level: "off" },
       device: "b",
     })
     expect(a.sent.map((entry) => [entry.via, entry.device, entry.session, entry.rpc])).toEqual([
@@ -27,9 +29,47 @@ describe("thread_set_model on another device", () => {
         "session",
         "b",
         "rk-on-b",
-        { type: "set_model", sessionId: "rk-on-b", provider: "anthropic", modelId: "claude-opus", scope: "session" },
+        {
+          type: "set_model",
+          sessionId: "rk-on-b",
+          provider: "anthropic",
+          modelId: "claude-opus",
+          scope: "session",
+          effectId: expect.stringMatching(/^set_model:[0-9a-f]{40}$/),
+        },
       ],
+      ["session", "b", "rk-on-b", { type: "get_state", sessionId: "rk-on-b" }],
     ])
+  })
+
+  test("#14939 #given b parks the switch and the reply to it is lost #when thread_set_model repeats under the same idempotency key #then the repeat answers the pending outcome and b took the switch once", async () => {
+    const a = account({ parksModelSwitch: true, setModelLosesReply: 1 })
+    const { run } = surface(a.remote)
+    const args = { thread: "dur-on-b", model: "opus:high", idempotency_key: "switch-1" }
+    expect(await run("thread_set_model", args)).toMatchObject({
+      kind: "error",
+      error: { code: "idempotency_uncertain" },
+    })
+    expect(await run("thread_set_model", args)).toEqual({
+      kind: "ok",
+      thread: "dur-on-b",
+      device: "b",
+      model: { provider: "anthropic", id: "claude-opus" },
+      model_switch: "after_compaction",
+      in_effect: { model: { provider: "openai", id: "gpt-6" }, thinking_level: "off" },
+      pending: {
+        model: { provider: "anthropic", id: "claude-opus" },
+        thinking_level: "high",
+        thinking_level_sent: false,
+      },
+    })
+    const effects = a.sent
+      .filter((entry) => entry.rpc?.["type"] === "set_model")
+      .map((entry) => entry.rpc?.["effectId"])
+    expect(effects).toHaveLength(2)
+    expect(typeof effects[0]).toBe("string")
+    expect(effects[1]).toBe(effects[0])
+    expect(a.modelSwitches()).toBe(1)
   })
 
   test("#given b refuses the command #when thread_set_model targets b's thread #then the refusal is typed and set_model is never sent", async () => {
@@ -94,7 +134,7 @@ describe("SC-R8: from this device on another (create, list, open, status, prompt
 
   test.each([
     ["plan_required", "relay_requires_paid_plan"],
-    ["connecting", "host_unavailable"],
+    ["connecting", "device_unavailable"],
     ["signed_out", "absent"],
     ["disabled", "absent"],
   ] as const)(
@@ -120,7 +160,7 @@ describe("SC-R8: from this device on another (create, list, open, status, prompt
 
   test.each([
     ["throws", "device_service_unavailable"],
-    ["unknown", "host_unavailable"],
+    ["unknown", "device_unavailable"],
   ] as const)(
     "#given this device's own id read %s #when thread_list runs #then it answers the local threads with remote_unavailable, never a failed call or this device's rows as another device's",
     async (selfDevice, unavailable) => {
@@ -221,6 +261,8 @@ describe("SC-R8: from this device on another (create, list, open, status, prompt
         last_seen: "2023-11-14T22:13:20.000Z",
         this_device: false,
         listing: "incomplete",
+        listing_cause: "no_answer",
+        listing_next_action: expect.any(String),
         host_counts: null,
         threads: 0,
       },
@@ -237,6 +279,55 @@ describe("SC-R8: from this device on another (create, list, open, status, prompt
         threads: 0,
       },
     ])
+  })
+
+  test("#given three devices whose listing did not finish for different reasons #when thread_list runs #then each incomplete row names its own cause and next action: a slow-but-answering device, a silent one and a page-capped one never read the same (#15258)", async () => {
+    const roster = (device: string) => ({ device, label: device, online: true, last_seen_ms: null })
+    const a = account({
+      devices: [roster("slow"), roster("silent"), roster("big")],
+      rows: [
+        B_ROW,
+        { ...B_ROW, device: "slow", session_id: "rk-slow", durable_id: "dur-on-slow", source: "live" },
+        // A cached row of the silent device is the relay's snapshot, no sign the device answered this round.
+        { ...B_ROW, device: "silent", session_id: "rk-silent", durable_id: "dur-on-silent", source: "cache" },
+        { ...B_ROW, device: "big", session_id: "rk-big", durable_id: "dur-on-big", source: "live" },
+      ],
+      incomplete: ["slow", "silent", "big"],
+      states: { b: "answered", slow: "timed_out", silent: "timed_out", big: "page_cap" },
+    })
+    const { run } = surface(a.remote)
+    const listed = await run("thread_list", { all_scope: true })
+    const devices = listed.kind === "ok" && "devices" in listed ? (listed.devices ?? []) : []
+    const row = (device: string) => devices.find((entry) => entry.device === device)
+    expect(row("b")).toMatchObject({ listing: "listed" })
+    expect(row("b")).not.toHaveProperty("listing_cause")
+    expect(row("slow")).toMatchObject({ listing: "incomplete", listing_cause: "slow", threads: 1 })
+    expect(row("silent")).toMatchObject({ listing: "incomplete", listing_cause: "no_answer" })
+    expect(row("big")).toMatchObject({ listing: "incomplete", listing_cause: "row_cap", threads: 1 })
+    const actions = ["slow", "silent", "big"].map((device) => row(device)?.listing_next_action)
+    for (const action of actions) expect(typeof action === "string" && action.length > 0).toBe(true)
+    expect(new Set(actions).size).toBe(3)
+  })
+
+  test("#given this device's service holds other devices' answers (service_degraded, streams_not_ready) #when thread_list runs #then a device that did not finish is marked local_relay_not_ready, a device that answered is listed, and another degraded cause still lists no other device (#15128)", async () => {
+    const roster = (device: string) => ({ device, label: device, online: true, last_seen_ms: null })
+    const listDevices = async (statusDetail: string) => {
+      const a = account({
+        plan: "service_degraded",
+        statusDetail,
+        devices: [roster("held")],
+        rows: [B_ROW],
+        incomplete: ["held"],
+        states: { b: "answered", held: "timed_out" },
+      })
+      return await surface(a.remote).run("thread_list", { all_scope: true })
+    }
+    const listed = await listDevices("streams_not_ready")
+    const devices = listed.kind === "ok" && "devices" in listed ? (listed.devices ?? []) : []
+    expect(devices.find((entry) => entry.device === "b")).toMatchObject({ listing: "listed" })
+    const held = devices.find((entry) => entry.device === "held")
+    expect(held).toMatchObject({ listing: "incomplete", listing_cause: "local_relay_not_ready" })
+    expect(await listDevices("inbox_stalled")).toMatchObject({ kind: "ok", remote_unavailable: "device_unavailable" })
   })
 
   test("#given an ended thread on b this device never held #when thread_create names it by id #then b names the session file for its id and opens that file, never the listed folder; no device is passed or needed (#14170)", async () => {
@@ -330,7 +421,7 @@ describe("SC-R8: from this device on another (create, list, open, status, prompt
     expect(await run("thread_send", { thread: "dur-on-b", message: "still there?" })).toMatchObject({
       kind: "ok",
       thread: "dur-on-b",
-      delivery: { kind: "started" },
+      delivery: { kind: "new_turn" },
     })
     expect(
       a.sent.filter((entry) => entry.rpc?.["type"] === "admit_external_message").map((entry) => entry.session),
@@ -501,7 +592,7 @@ describe("SC-R8: from this device on another (create, list, open, status, prompt
     expect(await run("thread_send", { thread: "dur-on-b", message: "after the restart" })).toMatchObject({
       kind: "ok",
       thread: "dur-on-b",
-      delivery: { kind: "started" },
+      delivery: { kind: "new_turn" },
     })
     // One reopen, by b's own file; the second call finds the session running and opens nothing more.
     expect(
@@ -539,7 +630,7 @@ describe("SC-R8: from this device on another (create, list, open, status, prompt
     expect(await run("thread_send", { thread: "dur-on-b", message: "still there?" })).toMatchObject({
       kind: "ok",
       thread: "dur-on-b",
-      delivery: { kind: "started" },
+      delivery: { kind: "new_turn" },
     })
     expect(
       a.sent.filter((entry) => entry.rpc?.["type"] === "admit_external_message").map((entry) => entry.session),
@@ -578,7 +669,7 @@ describe("SC-R8: from this device on another (create, list, open, status, prompt
       expect(await run("thread_send", { thread: "dur-on-b", message: "wake up", delivery })).toMatchObject({
         kind: "ok",
         thread: "dur-on-b",
-        delivery: { kind: "queued", waiting_on: { kind: "wake", device: "b" } },
+        delivery: { kind: "follow_up", waiting_on: { kind: "wake", device: "b" } },
       })
       const woken = a.sent.filter((entry) => entry.via === "wake")
       expect(woken.map((entry) => entry.session)).toEqual(["dur-on-b"])
@@ -620,7 +711,7 @@ describe("SC-R8: from this device on another (create, list, open, status, prompt
     expect(await run("thread_send", { thread: "dur-on-b", message: "wake up" })).toMatchObject({
       kind: "ok",
       thread: "dur-on-b",
-      delivery: { kind: "started" },
+      delivery: { kind: "new_turn" },
     })
     expect(
       a.sent.filter((entry) => entry.rpc?.["type"] === "open_session").map((entry) => entry.rpc?.["sessionPath"]),
@@ -642,7 +733,7 @@ describe("SC-R8: from this device on another (create, list, open, status, prompt
       })
       const { run } = surface(a.remote)
       const result = await run("thread_send", { thread: "dur-on-b", message: "are you there", delivery })
-      expect(result).toMatchObject({ kind: "ok", thread: "dur-on-b", device: "b", delivery: { kind: "started" } })
+      expect(result).toMatchObject({ kind: "ok", thread: "dur-on-b", device: "b", delivery: { kind: "new_turn" } })
       expect(a.sent.filter((entry) => entry.via === "wake")).toEqual([])
       const admitted = a.sent.filter((entry) => entry.rpc?.["type"] === "admit_external_message")
       expect(admitted.map((entry) => entry.session)).toEqual(["rk-held-elsewhere"])
@@ -674,7 +765,7 @@ describe("SC-R8: from this device on another (create, list, open, status, prompt
     expect(await run("thread_send", { thread: "dur-on-b", message: "still there?" })).toMatchObject({
       kind: "ok",
       thread: "dur-on-b",
-      delivery: { kind: "started" },
+      delivery: { kind: "new_turn" },
     })
     expect(
       a.sent.filter((entry) => entry.rpc?.["type"] === "admit_external_message").map((entry) => entry.session),
@@ -718,7 +809,7 @@ describe("SC-R8: from this device on another (create, list, open, status, prompt
       expect(await run("thread_send", { thread: closed, message: "still there?" })).toMatchObject({
         kind: "ok",
         thread: closed,
-        delivery: { kind: "started" },
+        delivery: { kind: "new_turn" },
       })
       expect(
         a.sent.flatMap((entry) =>
@@ -735,7 +826,7 @@ describe("SC-R8: from this device on another (create, list, open, status, prompt
     },
   )
 
-  test("#given b and c answer a single probe only when it is the one in flight #when a closed thread on b is reopened and sent to by its bare id #then it routes to b exactly as <device>/<thread> does, never host_unavailable", async () => {
+  test("#given b and c answer a single probe only when it is the one in flight #when a closed thread on b is reopened and sent to by its bare id #then it routes to b exactly as <device>/<thread> does, never device_unavailable", async () => {
     const closed = "0195f0c2-1a2b-7c3d-8e4f-00000000d271"
     const file = `/home/b/.omo/agent/sessions/--home-b--/2026-11-22T02-05-00-000Z_${closed}.jsonl`
     const a = account({
@@ -749,7 +840,7 @@ describe("SC-R8: from this device on another (create, list, open, status, prompt
     expect(await run("thread_send", { thread: closed, message: "still there?" })).toMatchObject({
       kind: "ok",
       thread: closed,
-      delivery: { kind: "started" },
+      delivery: { kind: "new_turn" },
     })
     expect(
       a.sent.flatMap((entry) =>
@@ -832,7 +923,7 @@ describe("A3: an existing thread is named by id or alias only; a device only to 
     expect(await run("thread_create", { thread })).toMatchObject({
       kind: "error",
       error: {
-        code: "host_unavailable",
+        code: "device_unavailable",
         message: expect.stringMatching(/studio \(b\)[^.]*slow.*\bc did not answer/),
         next_action: expect.stringMatching(/^Retry the lookup/),
         details: {
@@ -969,12 +1060,12 @@ describe("A3: an existing thread is named by id or alias only; a device only to 
     expect(a.sent).toEqual([])
   })
 
-  test("#given b's thread_read is refused because the command never reached b's engine #when it runs #then it is host_unavailable with a plain retry, not an update-omo answer", async () => {
+  test("#given b's thread_read is refused because the command never reached b's engine #when it runs #then it is device_unavailable with a plain retry, not an update-omo answer", async () => {
     const a = account({ refuse: "closed" })
     const { run } = surface(a.remote)
     expect(await run("thread_read", { thread: "dur-on-b" })).toMatchObject({
       kind: "error",
-      error: { code: "host_unavailable", details: { device: "b", reason: "closed" } },
+      error: { code: "device_unavailable", details: { device: "b", reason: "closed" } },
     })
   })
 
@@ -1000,7 +1091,7 @@ describe("A3: an existing thread is named by id or alias only; a device only to 
       expect(read).toMatchObject({
         kind: "error",
         error: {
-          code: reason === "record_too_large" ? "unsupported" : "host_unavailable",
+          code: reason === "record_too_large" ? "unsupported" : "device_unavailable",
           details: { device: "b", reason },
         },
       })
@@ -1099,7 +1190,7 @@ describe("#12833: a name reaches a thread on another device by its title", () =>
       })
       expect(await run("thread_create", { alias: "mine" })).toMatchObject({
         kind: "error",
-        error: { code: "host_unavailable" },
+        error: { code: "device_unavailable" },
       })
       expect(openSession).not.toHaveBeenCalled()
     },
@@ -1264,12 +1355,12 @@ describe("the device service is not connected, or the alias registry is not ther
     })
     expect(await run("thread_create", { name: "thread-remote-578", device: "b" })).toMatchObject({
       kind: "error",
-      error: { code: "host_unavailable", details: { state: "disabled" } },
+      error: { code: "device_unavailable", details: { state: "disabled" } },
     })
     expect(a.sent).toEqual([])
   })
 
-  test("#given no alias registry #when thread_create sets an alias #then the thread is created here with the alias as its local name (#13104); opening an existing thread with an alias stays host_unavailable", async () => {
+  test("#given no alias registry #when thread_create sets an alias #then the thread is created here with the alias as its local name (#13104); opening an existing thread with an alias stays device_unavailable", async () => {
     const a = account({ noRegistry: true })
     const { run, openSession } = surface(a.remote)
     expect(await run("thread_create", { alias: "x" })).toMatchObject({
@@ -1281,7 +1372,7 @@ describe("the device service is not connected, or the alias registry is not ther
     expect(openSession.mock.calls[0]?.[0]).toMatchObject({ name: "x" })
     expect(await run("thread_create", { thread: "local peer", alias: "y" })).toMatchObject({
       kind: "error",
-      error: { code: "host_unavailable" },
+      error: { code: "device_unavailable" },
     })
   })
 })
@@ -1318,7 +1409,7 @@ describe("a create on another device refused by its cause", () => {
     ["is signed out", { plan: "signed_out" }, "signed_out", { state: "signed_out" }],
     ["needs a sign-in", { plan: "sign_in_required" }, "signed_out", { state: "sign_in_required" }],
     ["cannot answer", { selfDevice: "throws" }, "device_service_unavailable", { state: "unreachable" }],
-    ["has remote sessions off", { plan: "disabled" }, "host_unavailable", { state: "disabled" }],
+    ["has remote sessions off", { plan: "disabled" }, "device_unavailable", { state: "disabled" }],
   ] as const)(
     "#given this device's service %s #when thread_create names device b #then it answers %s and nothing reaches b",
     async (_what, options, code, details) => {
@@ -1332,6 +1423,40 @@ describe("a create on another device refused by its cause", () => {
       expect(openSession).not.toHaveBeenCalled()
     },
   )
+
+  // #15863: a sign_in_required service names why (0.1.31+); each cause gets its own remedy, and only a lapsed or revoked
+  // sign-in is sent to log in again. The remedy is the command a caller runs, so the next_action is matched on it.
+  test.each([
+    ["not_adopted", "omo remote bootstrap"],
+    ["device_revoked", "omo login --replace"],
+    ["reauth_required", "omo login"],
+  ] as const)(
+    "#given this device's service needs a sign-in because %s #when thread_create names device b #then it answers that reason and its command %s",
+    async (reason, command) => {
+      const a = account({ plan: "sign_in_required", signInReason: reason })
+      const { run, openSession } = surface(a.remote)
+      const result = await run("thread_create", { name: "lane-15863", device: "b" })
+      expect(result).toMatchObject({
+        kind: "error",
+        error: { code: "signed_out", details: { state: "sign_in_required", sign_in_reason: reason } },
+      })
+      expect(result.kind === "error" ? result.error.next_action : "").toContain(command)
+      expect(openSession).not.toHaveBeenCalled()
+    },
+  )
+
+  test("#given this device's service needs a sign-in and gives no reason #when thread_create names device b #then it names both remedies, adopt and login", async () => {
+    const a = account({ plan: "sign_in_required" })
+    const { run } = surface(a.remote)
+    const result = await run("thread_create", { name: "lane-15863", device: "b" })
+    expect(result).toMatchObject({
+      kind: "error",
+      error: { code: "signed_out", details: { state: "sign_in_required" } },
+    })
+    const next = result.kind === "error" ? result.error.next_action : ""
+    expect(next).toContain("omo remote bootstrap")
+    expect(next).toContain("omo login")
+  })
 
   test("#given a caller with no remote surface #when thread_create names device b #then it is device_service_unavailable, never a sign-in", async () => {
     const { run, openSession } = surface(undefined)
@@ -1401,7 +1526,7 @@ describe("remote == local: the same call answers the same on b as on this device
     ],
     [
       "a thread held by an interactive terminal",
-      { terminal: true },
+      { terminal: "current" },
       { terminal: true },
       { kind: "error", code: "unsupported" },
     ],
@@ -1434,6 +1559,51 @@ describe("remote == local: the same call answers the same on b as on this device
       ).toBe("b")
     },
   )
+
+  // omo#14478: a terminal thread on b refused the unload as a bare `unsupported` and the caller was told to update omo.
+  test.each([
+    ["without graceful", {}],
+    ["with force", { force: true }],
+  ])(
+    "#given a thread held by an interactive terminal on b #when thread_close runs %s #then the refusal carries the graceful retry a local terminal close carries",
+    async (_name, extra) => {
+      const a = account({ terminal: "current" })
+      const { run } = surface(a.remote)
+
+      const result = await run("thread_close", { thread: "dur-on-b", ...extra })
+
+      expect(result).toMatchObject({
+        kind: "error",
+        error: { code: "unsupported", details: { device: "b", retry_with: { graceful: true } } },
+      })
+      expect((result as { error: { next_action: string } }).error.next_action).not.toContain("Update omo")
+      expect(await run("thread_close", { thread: "dur-on-b", graceful: true })).toMatchObject({
+        kind: "ok",
+        closed: true,
+      })
+    },
+  )
+
+  // omo#14446: a terminal from before graceful close was refused a bare `unsupported`, with no version named.
+  test("#given a thread held on b by a terminal from before graceful close #when thread_close runs #then it is refused engine_too_old naming its version and the first that closes it", async () => {
+    const a = account({ terminal: "pre_graceful" })
+    const { run } = surface(a.remote)
+
+    const result = await run("thread_close", { thread: "dur-on-b" })
+
+    expect(result).toMatchObject({
+      kind: "error",
+      error: {
+        code: "unsupported",
+        details: {
+          device: "b",
+          reason: "engine_too_old",
+          engine_version: "2026.11.5-1",
+          minimum_engine_version: "2026.11.19-4",
+        },
+      },
+    })
+  })
 
   test("#given a truncated read on both #when each follows its next_cursor #then the second pages match too", async () => {
     const a = account()
@@ -1564,7 +1734,7 @@ describe("remote == local, round 2: send modes, handoff, list and alias order", 
     const { run } = surface(a.remote)
     expect(await run("thread_create", { device: "studio", alias: "bee" })).toMatchObject({
       kind: "error",
-      error: { code: "host_unavailable", details: { thread: "dur-new-on-b" } },
+      error: { code: "device_unavailable", details: { thread: "dur-new-on-b" } },
     })
   })
 

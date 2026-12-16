@@ -9,7 +9,6 @@ import { load } from "js-yaml"
 const classifierPath = new URL("./ci-fast-path.mjs", import.meta.url)
 const ciWorkflowPath = new URL("../.github/workflows/ci.yml", import.meta.url)
 const webWorkflowPath = new URL("../.github/workflows/web-ci.yml", import.meta.url)
-const reviewWorkflowPath = new URL("../.github/workflows/review-claims.yml", import.meta.url)
 
 interface CiMode {
   readonly generatedReleasePush: boolean
@@ -93,7 +92,7 @@ describe("CI fast-path classifier", () => {
       event: "push",
       message: "Merge pull request #6955 from code-yeongyu/release/v5.0.0-beta.8-source-state",
       paths: ["package.json", "bun.lock"],
-      expected: { generatedReleasePush: true, webOnly: false, runHeavy: false },
+      expected: { generatedReleasePush: true, webOnly: false, runHeavy: true },
     },
     {
       name: "direct release commit",
@@ -147,29 +146,21 @@ describe("CI fast-path classifier", () => {
 })
 
 describe("CI fast-path workflow wiring", () => {
-  test("merge groups request the same required check identities without review write access", () => {
-    // GitHub ruleset status contexts are a machine-consumed contract.
-    for (const path of [ciWorkflowPath, reviewWorkflowPath]) {
-      const triggers = parseWorkflow(path)["on"]
-      if (!isRecord(triggers)) throw new Error("workflow must define triggers")
-      expect(triggers["merge_group"]).toEqual({ types: ["checks_requested"] })
-    }
+  // The ruleset's required contexts are a machine-consumed contract: the light pull-request set must keep these names.
+  test("pull requests report the light required check identities", () => {
+    const triggers = parseWorkflow(ciWorkflowPath)["on"]
+    if (!isRecord(triggers)) throw new Error("workflow must define triggers")
+    expect(Object.keys(triggers).sort()).toEqual(["pull_request", "push", "workflow_call", "workflow_dispatch"])
 
     const jobs = workflowJobs(ciWorkflowPath)
     const contexts: string[] = []
     for (const id of [
+      "lint-ratchet",
       "typecheck",
       "build",
       "codex-compatibility",
-      "windows-test-1-status",
-      "windows-test-2-status",
-      "windows-senpi-status",
       "linux-test-status",
       "linux-senpi-status",
-      "macos-test-1-status",
-      "macos-test-2-status",
-      "macos-codex-status",
-      "macos-senpi-status",
     ]) {
       const job = jobs[id]
       if (!isRecord(job)) throw new Error(`CI must define ${id}`)
@@ -195,27 +186,14 @@ describe("CI fast-path workflow wiring", () => {
         contexts.push(...matrix["os"].map((os) => `${name} (${os})`))
       }
     }
-    const reviewJobs = workflowJobs(reviewWorkflowPath)
-    const gate = reviewJobs["gate"]
-    if (!isRecord(gate)) throw new Error("review workflow must define gate")
-    expect(gate["if"]).toBe("github.event_name == 'merge_group'")
-    expect(gate["permissions"]).toEqual({ contents: "read", "pull-requests": "read" })
-    contexts.push(String(gate["name"]))
     for (const required of [
-      "test (windows-latest, 1/2)",
-      "test (windows-latest, 2/2)",
-      "test (ubuntu-latest, 1/2)",
-      "test (ubuntu-latest, 2/2)",
-      "test (macos-latest, 1/2)",
-      "test (macos-latest, 2/2)",
+      "Lint ratchet",
       "typecheck",
       "build",
+      "test (ubuntu-latest, 1/2)",
+      "test (ubuntu-latest, 2/2)",
       "codex-compatibility (ubuntu-latest, full)",
-      "codex-compatibility (macos-latest, platform)",
-      "codex-compatibility (windows-latest, platform)",
       "senpi-compatibility (ubuntu-latest)",
-      "senpi-compatibility (macos-latest)",
-      "Review claim gate",
     ]) {
       expect(contexts).toContain(required)
     }
@@ -279,7 +257,8 @@ describe("CI fast-path workflow wiring", () => {
       expect(guard?.["if"]).toBe("always()")
       const env = guard?.["env"]
       if (!isRecord(env)) throw new Error(`${group} status guard must receive step outcomes`)
-      expect(env["TEST_OUTCOMES"]).toContain("${{ steps.coverage.outcome || 'missing' }}")
+      // The coverage step's outcome is judged wherever the tests run (a light dev push runs none, #16412).
+      expect(env["TEST_OUTCOMES"]).toContain("steps.coverage.outcome || 'missing'")
     }
 
     const save = jobs["save-shard-timings"]
@@ -297,21 +276,18 @@ describe("CI fast-path workflow wiring", () => {
     })
   })
 
-  test("keeps schema generation on master and skips duplicate draft generation", () => {
+  test("skips duplicate draft generation", () => {
     const triggers = parseWorkflow(ciWorkflowPath)["on"]
     if (!isRecord(triggers) || !isRecord(triggers["push"])) throw new Error("CI must define push triggers")
     expect(triggers["push"]["branches"]).toEqual(["master", "dev"])
 
-    const jobs = workflowJobs(ciWorkflowPath)
-    const schema = jobs["auto-commit-schema"]
-    const draft = jobs["draft-release"]
-    if (!isRecord(schema) || !isRecord(draft)) throw new Error("CI write jobs must exist")
-    expect(schema["needs"]).toContain("lint-ratchet")
+    const draft = workflowJobs(ciWorkflowPath)["draft-release"]
+    if (!isRecord(draft)) throw new Error("CI write jobs must exist")
     expect(draft["needs"]).toContain("lint-ratchet")
 
-    expect(String(schema["if"])).toContain("refs/heads/master")
-    expect(String(schema["if"])).not.toContain("run_heavy")
     expect(String(draft["if"])).toContain("needs.ci-mode.outputs.run_heavy == 'true'")
+    expect(String(draft["if"])).toContain("needs.ci-mode.outputs.generated_release_push == 'false'")
+    expect(String(draft["if"])).toContain("needs.ci-mode.outputs.web_only == 'false'")
   })
 
   test("keeps the Web CI path contract aligned with classifier inputs", () => {

@@ -46,6 +46,7 @@ export async function runSignIn(
   let codeShown = false
   let outcome: OmoResult<SignedIn> | undefined
   let callback: Promise<void> = Promise.resolve()
+  let callbackFailure: { readonly error: unknown } | undefined
   const onLine = (line: string): void => {
     let parsed: z.infer<typeof eventSchema>
     try {
@@ -59,7 +60,9 @@ export async function runSignIn(
       if (codeShown) return
       codeShown = true
       const { event: _event, ...code } = parsed
-      callback = Promise.resolve(options.onUserCode(code))
+      callback = new Promise<void>((resolve) => resolve(options.onUserCode(code))).catch((error: unknown) => {
+        callbackFailure = { error }
+      })
     } else if (parsed.event === "signed_in") {
       outcome = ok({
         device: parsed.device,
@@ -71,13 +74,14 @@ export async function runSignIn(
     }
   }
   const args = ["account", "sign-in", "--stdin"]
+  // The root that starts the verb writes this call's custody records (root/account-sign-in.ts), so the verb does not.
   const stdin = JSON.stringify({
     ...(options.deviceName === undefined ? {} : { deviceName: options.deviceName }),
     ...(options.replace === true ? { replace: true } : {}),
+    custodyRecordedByCaller: true,
   })
   try {
     await run({ args, stdin, env: { ...input.env, OMO_SERVICE_API_URL: input.origin }, onLine, signal })
-    await callback
   } catch {
     return refused(
       "internal_error",
@@ -85,6 +89,13 @@ export async function runSignIn(
       "check that omo is installed on this machine, then retry",
     )
   }
+  await callback
   if (signal.aborted) return refused("internal_error", "the sign-in was cancelled", "start a new sign-in")
+  // A granted device stays signed in; otherwise a failed onUserCode is the cause, named with its error's name only.
+  if (outcome?.kind !== "ok" && callbackFailure !== undefined)
+    return refused("internal_error", "the onUserCode callback failed", "fix the callback, then sign in again", {
+      reason: "on_user_code_failed",
+      name: callbackFailure.error instanceof Error ? callbackFailure.error.name : typeof callbackFailure.error,
+    })
   return outcome ?? refused("internal_error", "the sign-in ended without an answer", "retry; report it if it repeats")
 }

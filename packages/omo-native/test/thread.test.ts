@@ -261,28 +261,23 @@ describe("omo thread: argv to SDK calls", () => {
     expect(result.stdout.startsWith("sent: ")).toBe(true)
   })
 
-  test("#given read --limit #when the transcript has more items #then only the newest ones are printed", async () => {
+  // #15146: the window is the reader's, so --limit widens it past 60 and --from-start reads from the first message.
+  test.each([
+    [["--limit", "150"], { limit: 150 }],
+    [["--from-start"], { from_start: true }],
+  ] as const)("#given read %j #when run #then the SDK read carries %j", async (flags, expected) => {
     const fake = fakeSdk({
-      read: {
-        kind: "ok",
-        thread: "t",
-        items: [
-          { seq: 1, role: "user", content: "a" },
-          { seq: 2, role: "assistant", content: "b" },
-        ],
-        truncated: false,
-        source: "live_host",
-      },
+      read: { kind: "ok", thread: "t", items: [], truncated: false, source: "live_host" },
     })
-    const result = await run(["read", "t", "--limit", "1", "--json"], fake)
-    expect(JSON.parse(result.stdout).items).toEqual([{ seq: 2, role: "assistant", content: "b" }])
+    const result = await run(["read", "t", ...flags, "--json"], fake)
+    expect(result.calls[0]?.request).toMatchObject({ thread: "t", ...expected })
   })
 })
 
 describe("omo thread: exit codes", () => {
   test.each([
     ["scope_denied", THREAD_EXIT.refused],
-    ["host_unavailable", THREAD_EXIT.unavailable],
+    ["device_unavailable", THREAD_EXIT.unavailable],
     ["internal_error", THREAD_EXIT.failed],
   ])(
     "#given the SDK answers %s #when run with --json #then the error is on stdout and the exit code classifies it",

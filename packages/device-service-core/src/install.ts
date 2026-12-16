@@ -1,5 +1,6 @@
 import { spawn } from "node:child_process"
 import { acquireDeviceService, type AcquireOptions } from "./release/acquire.ts"
+import { newerInstalledRelease } from "./release/installed.ts"
 
 export type RunCommand = (argv: readonly string[]) => Promise<{ readonly exitCode: number; readonly output: string }>
 
@@ -7,7 +8,7 @@ export type InstallOutcome =
   | { readonly ok: true }
   | {
       readonly ok: false
-      readonly state: "update_required" | "service_degraded" | "not_published"
+      readonly state: "update_required" | "service_degraded" | "not_published" | "newer_installed"
       readonly action: string
       /**
        * The service's installer could not confirm this machine's service registration (no reachable service manager, as
@@ -44,11 +45,33 @@ const REASON = /"reason"\s*:\s*"([a-z][a-z0-9_]{0,63})"/
 
 /**
  * Acquires the pinned release, then hands it to the service's own installer: `<binary> install-service --from
- * <release dir>`, which registers, starts and version-checks the service.
+ * <release dir>`, which registers, starts and version-checks the service. A newer release that still verifies already in
+ * `<state dir>/bin` refuses it as `newer_installed` (omo#13114): an older omo never downgrades the service, even
+ * while the newer one is stopped (a release roll restarting it). The check runs before the download, so nothing is
+ * fetched in vain, and again after it, right before the installer: the download can take minutes, and a release roll
+ * that installs a newer release meanwhile must still win.
  */
 export const installDeviceService = async (
   options: AcquireOptions & { readonly run?: RunCommand },
 ): Promise<InstallOutcome> => {
+  const newerRefusal = async (): Promise<InstallOutcome | undefined> => {
+    const newer = await newerInstalledRelease({
+      stateDir: options.stateDir,
+      pinVersion: options.version,
+      host: options.host,
+      ...(options.releaseKeys === undefined ? {} : { releaseKeys: options.releaseKeys }),
+      ...(options.verifyCodeSignature === undefined ? {} : { verifyCodeSignature: options.verifyCodeSignature }),
+    })
+    if (newer === undefined) return undefined
+    return {
+      ok: false,
+      state: "newer_installed",
+      reason: "newer_installed",
+      action: `OmO device service ${newer} is already installed on this device, newer than the ${options.version} this omo pins; it was left in place. Update omo to use it.`,
+    }
+  }
+  const before = await newerRefusal()
+  if (before !== undefined) return before
   const acquired = await acquireDeviceService(options)
   if (!acquired.ok)
     return {
@@ -62,6 +85,8 @@ export const installDeviceService = async (
       action: acquired.action,
       reason: acquired.refusal,
     }
+  const after = await newerRefusal()
+  if (after !== undefined) return after
   const result = await (options.run ?? runCommand)([acquired.binary, "install-service", "--from", acquired.releaseDir])
   if (result.exitCode === 0) return { ok: true }
   const reason = REASON.exec(firstLine(result.output))?.[1]

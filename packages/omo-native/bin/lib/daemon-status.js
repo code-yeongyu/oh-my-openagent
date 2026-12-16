@@ -79,6 +79,21 @@ function metric(value) {
   return value === null || value === undefined ? "?" : String(value)
 }
 
+/** A runtime build id as a line shows it: `sha256:` and the first 12 hex digits. */
+export function shortBuild(id) {
+  return typeof id === "string" ? id.slice(0, "sha256:".length + 12) : "?"
+}
+
+/** #14375: a busy host holding an idle handover to the installed build still serves the stale install. */
+function staleInstall(endpoint) {
+  const handover = endpoint.handover
+  if (typeof handover?.targetRuntimeBuildId !== "string") return undefined
+  if (handover.state === "handover_pending" || handover.state === "handover_switching")
+    return `stale install: hands over to ${shortBuild(handover.targetRuntimeBuildId)} when idle`
+  if (handover.state === "handover_blocked") return `stale install: handover blocked (${handover.reason ?? "unknown"})`
+  return undefined
+}
+
 function runningDetails(endpoint, includeGeneration = true) {
   const parts = [
     `running pid ${metric(endpoint.pid)}`,
@@ -92,6 +107,7 @@ function runningDetails(endpoint, includeGeneration = true) {
     `rss ${metric(endpoint.rss_mb)} MB (host ${metric(endpoint.host_rss_mb)} MB)`,
     `fds ${metric(endpoint.open_fds)}`,
     `crashes ${endpoint.crashes ?? 0}`,
+    staleInstall(endpoint),
   ].filter(Boolean)
   return parts.join(" · ")
 }

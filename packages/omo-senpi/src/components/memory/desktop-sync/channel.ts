@@ -1,6 +1,7 @@
 import type { Duplex } from "node:stream"
 import { DesktopSyncRefused } from "./desktopSyncProtocol"
 import { readFrames, writeFrame } from "./framing"
+import { type BootstrapTimer, MEMORY_SYNC_BOOTSTRAP_MS, systemBootstrapTimer } from "./hostSelection"
 import {
   desktopSyncChild,
   desktopSyncEvent,
@@ -46,7 +47,10 @@ function deliver(listener: (event: DesktopSyncEvent) => void, event: DesktopSync
  * On every platform the stream is the one senpi's takeInheritedPrivateChannel hands over; on win32 senpi
  * builds it over two one-way pipes and clears their inherit flag first, so nothing here is platform-specific.
  */
-export async function attachDesktopSyncChannel(stream: Duplex | undefined): Promise<DesktopSyncAttachment> {
+export async function attachDesktopSyncChannel(
+  stream: Duplex | undefined,
+  timer: BootstrapTimer = systemBootstrapTimer,
+): Promise<DesktopSyncAttachment> {
   if (stream === undefined) return { kind: "unavailable", reason: "private_channel_unavailable" }
   const lifetime = new AbortController()
   const waiting = new Map<number, ReturnType<typeof Promise.withResolvers<unknown>>>()
@@ -97,8 +101,7 @@ export async function attachDesktopSyncChannel(stream: Duplex | undefined): Prom
     }
     return pending.promise
   }
-  const timeout = setTimeout(close, 10_000)
-  timeout.unref()
+  const cancel = timer.after(MEMORY_SYNC_BOOTSTRAP_MS, close, { unref: true })
   try {
     child = desktopSyncChild.parse(await request({ op: "bootstrap" })).child
     if (lifetime.signal.aborted) throw new DesktopSyncUnavailable()
@@ -124,6 +127,6 @@ export async function attachDesktopSyncChannel(stream: Duplex | undefined): Prom
     close()
     return { kind: "unavailable", reason: "private_channel_unavailable" }
   } finally {
-    clearTimeout(timeout)
+    cancel()
   }
 }

@@ -6,7 +6,6 @@
 // the publish claimant, if any, is gone, and the run recorded a valid outcome. Anything that cannot be
 // proven is "stuck", never "dead". Each rule carries a `rule:` tag named by its test.
 
-import { hostname as readHostname } from "node:os"
 import { join } from "node:path"
 
 import { readFile } from "../fs/resilient"
@@ -16,6 +15,7 @@ import {
   startIdentitiesProveReuse,
   type ProcessLiveness,
 } from "../locks/process-identity"
+import { launcherHostOwnership, type LauncherHostProbe } from "./launcher-host"
 
 export type ReflectionLockVerdict =
   | { readonly state: "none" }
@@ -23,9 +23,8 @@ export type ReflectionLockVerdict =
   | { readonly state: "dead"; readonly runId: string }
   | { readonly state: "stuck"; readonly runId: string; readonly reason: string }
 
-export interface ReflectionLockProbe {
+export interface ReflectionLockProbe extends LauncherHostProbe {
   readonly readText?: (path: string) => Promise<string>
-  readonly hostname?: () => string
   readonly getPidLiveness?: (pid: number) => ProcessLiveness
   readonly getProcessStartIdentity?: (pid: number) => Promise<string | null>
 }
@@ -111,7 +110,10 @@ export async function classifyReflectionLockHolder(
   const launcherHostname = typeof fields.launcherHostname === "string" ? fields.launcherHostname : undefined
   if (launcherPid === undefined || launcherHostname === undefined)
     return stuck(runId, "its launcher identity is missing") // rule:launcher-identity
-  if (launcherHostname !== (probe.hostname ?? readHostname)())
+  const owner = await launcherHostOwnership({ hostname: launcherHostname, machineId: fields.launcherMachineId }, probe)
+  if (owner === "machine-unknown")
+    return stuck(runId, `it is owned by host ${launcherHostname}, whose machine cannot be identified here`) // rule:machine-unknown
+  if (owner === "other-host")
     return stuck(runId, `it is owned by host ${launcherHostname}, which cannot be checked from here`) // rule:other-host
   const launcher = await reflectionLauncherLiveness(launcherPid, fields.launcherProcessStart, probe)
   if (launcher === "alive") return { state: "live", runId } // rule:launcher-alive

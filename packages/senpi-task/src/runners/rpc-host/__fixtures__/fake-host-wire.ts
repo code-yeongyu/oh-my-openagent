@@ -2,6 +2,7 @@ import { existsSync } from "node:fs"
 import { dirname, isAbsolute } from "node:path"
 import type { Socket } from "node:net"
 
+import { answerChallenge } from "./fake-host-auth"
 import type { FakeSessionTable } from "./fake-host-sessions"
 import type { FakeInputAdmissions } from "./fake-input-admissions"
 
@@ -22,6 +23,8 @@ export interface FakeHostOpenFailure {
   readonly code: string
   readonly detail?: string
   readonly data?: unknown
+  /** Refuse only the opens that request this model id; every other open succeeds. */
+  readonly modelId?: string
 }
 
 /**
@@ -50,7 +53,7 @@ export interface FakeHostWirePorts {
 }
 
 export function writeFrame(socket: Socket, payload: unknown): void {
-  socket.write(`${JSON.stringify(payload)}\n`)
+  socket.write(`${JSON.stringify(answerChallenge(socket, payload))}\n`)
 }
 
 export function handleWireLine(ports: FakeHostWirePorts, socket: Socket, line: string, replay = false): void {
@@ -171,7 +174,9 @@ export function handleWireLine(ports: FakeHostWirePorts, socket: Socket, line: s
 
 function openSession(ports: FakeHostWirePorts, socket: Socket, payload: Readonly<Record<string, unknown>>): void {
   const configured = ports.openFailure()
-  if (configured !== undefined) return refuse(socket, payload, configured)
+  if (configured !== undefined && (configured.modelId === undefined || configured.modelId === payload.modelId)) {
+    return refuse(socket, payload, configured)
+  }
   const sessionPath = typeof payload.sessionPath === "string" ? payload.sessionPath : "unnamed-session"
   if (ports.enforceSessionDir && isAbsolute(sessionPath) && !existsSync(dirname(sessionPath))) {
     // The real host lstat()s the session directory before it opens the JSONL; the client owns that

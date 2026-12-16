@@ -1,12 +1,12 @@
 import { callMutation } from "../../call-budget/call-deadline"
-import { mergeRows, rowKey, type DeviceListing } from "@oh-my-opencode/thread-address-core"
-import type { ThreadDevice, ThreadState, ThreadToolResult } from "../contracts"
+import { mergeRows, rowKey } from "@oh-my-opencode/thread-address-core"
+import type { ThreadState, ThreadToolResult } from "../contracts"
 import { threadToolFailure } from "../errors"
 import { displayedThread } from "../control/relay-session-host"
 import { threadRow } from "../tools/thread-row"
 import { listedStates } from "../tools/thread-state"
-import { hostCountsFor } from "./listing-liveness"
-import { type AliasRegistry, type RemoteDevice, type RemoteSessionRow, type RemoteThreadSurface } from "./ports"
+import { deviceRows, LOCAL_RELAY_NOT_READY } from "./device-rows"
+import { type AliasRegistry, type RemoteSessionRow, type RemoteThreadSurface } from "./ports"
 import { relayNotSetUp } from "./address-book"
 import { readAccount } from "../address/account"
 import type { WorktreeRequest } from "../worktree/thread-worktree"
@@ -160,55 +160,6 @@ export async function renameAlias(
   return signedOut(changed.error) ? { local: "sign_in" } : aliasFailure(changed.error)
 }
 
-// `threads` counts the threads THIS result lists on the device, so it reads the same for every row: this device's are
-// the caller's scoped local threads, another device's are its rows merged into the result. `listing` is the one
-// per-device state the resolver reads too (design section 6).
-function deviceRows(
-  roster: readonly RemoteDevice[],
-  self: { readonly id: string | null; readonly name: string | null },
-  listingOf: (device: string) => DeviceListing,
-  threads: readonly { readonly device?: string }[],
-  local: {
-    readonly dropped?: number
-    readonly incomplete: boolean
-    readonly host_counts?: ThreadDevice["host_counts"]
-  },
-  remoteCounts?: Readonly<Record<string, unknown>>,
-): readonly ThreadDevice[] {
-  // The account roster leaves this device out (relayd lists only peers), so this device's row is made here.
-  const devices: readonly RemoteDevice[] =
-    self.id === null || roster.some((row) => row.device === self.id)
-      ? roster
-      : [
-          {
-            device: self.id,
-            label: self.name ?? self.id,
-            online: true,
-            platform: process.platform,
-            last_seen_ms: null,
-          },
-          ...roster,
-        ]
-  return devices.map((row) => {
-    const thisDevice = row.device === self.id
-    return {
-      device: row.device,
-      name: row.label,
-      ...(row.platform === undefined ? {} : { platform: row.platform }),
-      ...(row.kind === undefined ? {} : { kind: row.kind }),
-      online: thisDevice || row.online,
-      last_seen:
-        row.last_seen_ms === undefined || row.last_seen_ms === null ? null : new Date(row.last_seen_ms).toISOString(),
-      this_device: thisDevice,
-      // This device's threads come from its own endpoints, whose answers say whether it listed them in full.
-      listing: thisDevice ? (local.incomplete ? "incomplete" : "listed") : listingOf(row.device),
-      host_counts: thisDevice ? (local.host_counts ?? null) : hostCountsFor(remoteCounts, row.device),
-      threads: threads.filter((thread) => (thread.device ?? self.id) === row.device).length,
-      ...(thisDevice && local.dropped !== undefined ? { dropped: local.dropped } : {}),
-    }
-  })
-}
-
 /**
  * thread_list: this device's threads (scoped by `all_scope` as before) merged with the account's other devices' threads
  * (each with its device, any workspace), with aliases, and the account's devices with their listing state. A device
@@ -247,7 +198,7 @@ export async function listAcross(
   )
   // Without this device's id its own rows cannot be told apart from another device's, so none are merged.
   if (read?.kind !== "account" || read.account.here === null)
-    return withAliases(remote, { ...local, remote_unavailable: "host_unavailable" }, ids)
+    return withAliases(remote, { ...local, remote_unavailable: "device_unavailable" }, ids)
   const account = read.account
   const here = read.account.here
   // A device the account no longer lists contributes no rows (#13505, readAccount); an offline one keeps its rows.
@@ -280,6 +231,10 @@ export async function listAcross(
             roster.devices,
             { id: here, name: hereName },
             account.listingOf,
+            // #15128: while this device holds the account's answers, a device that did not finish is this device's cause.
+            ready.heldHere === true
+              ? (device) => (account.listingCauseOf(device) === undefined ? undefined : LOCAL_RELAY_NOT_READY)
+              : account.listingCauseOf,
             threads,
             {
               dropped: local.inactive_dropped,
@@ -306,11 +261,11 @@ async function withAliases(
   try {
     aliases = await remote.aliases.aliasesOf(ids)
   } catch {
-    return { ...listed, aliases_unavailable: "host_unavailable" }
+    return { ...listed, aliases_unavailable: "device_unavailable" }
   }
   // Said, never silently dropped (#13923): a row without an alias then means "not read", never "holds none".
   if (aliases.kind === "error")
-    return { ...listed, aliases_unavailable: signedOut(aliases.error) ? "sign_in" : "host_unavailable" }
+    return { ...listed, aliases_unavailable: signedOut(aliases.error) ? "sign_in" : "device_unavailable" }
   return {
     ...listed,
     threads: listed.threads.map((thread) => {

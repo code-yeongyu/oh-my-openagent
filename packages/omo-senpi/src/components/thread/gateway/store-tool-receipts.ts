@@ -1,12 +1,11 @@
+import { receiptStorageKey } from "./receipt-storage-key"
+import { GATEWAY_RECEIPT_RETENTION_MS } from "./constants"
+import { type StoreContext, transaction, write } from "./store-ops"
+import { deleteExpiredReceipt, sweepRetentionIfDue } from "./store-retention"
 /**
  * Tool receipts: the durable idempotency record of a thread tool call, in the gateway store's `receipts` table. Loaded
  * only in the store worker, like `store-ops.ts`. Every operation is one `BEGIN IMMEDIATE` transaction.
  */
-import { GATEWAY_RECEIPT_RETENTION_MS } from "./constants"
-import type { RelayDeliverySuccess } from "./transport"
-import type { ReceiptOutcome } from "./types"
-import { type StoreContext, transaction, write } from "./store-ops"
-import { deleteExpiredReceipt, sweepRetentionIfDue } from "./store-retention"
 
 function nullableString(value: unknown): string | null {
   return value === null || value === undefined ? null : String(value)
@@ -28,7 +27,9 @@ type StoredReceipt = {
   readonly expires_at: number
 }
 
-function selectReceipt(ctx: StoreContext, key: Omit<ReceiptKey, "args_hash">): StoredReceipt | undefined {
+type StoredKey = Omit<ReceiptKey, "idempotency_key"> & { readonly idempotency_key: string | Uint8Array }
+
+function selectReceipt(ctx: StoreContext, key: Omit<StoredKey, "args_hash">): StoredReceipt | undefined {
   const found = ctx.sql.one(
     ["args_hash", "status", "owner_instance", "result", "error_note", "expires_at"],
     "SELECT args_hash, status, owner_instance, result, error_note, expires_at FROM receipts WHERE principal = ? AND operation = ? AND idempotency_key = ?",
@@ -46,18 +47,18 @@ function selectReceipt(ctx: StoreContext, key: Omit<ReceiptKey, "args_hash">): S
 }
 
 export type ToolReceiptBegin =
-  | { readonly kind: "accepted" }
-  | { readonly kind: "replay"; readonly result: unknown }
+  | { readonly kind: "accepted"; readonly expires_at: number }
+  | { readonly kind: "replay"; readonly result: unknown; readonly expires_at: number }
   | { readonly kind: "conflict" }
   /**
    * This instance holds the key's `prepared` receipt. `recovery` names a reserved retry of an uncertain call (it keeps
    * the first cause); a fresh call's reservation has none. A caller whose admission reply was lost resumes by it
    * (#14623 review round 2 H1), so a lost recovery reply never restarts the call as a fresh one.
    */
-  | { readonly kind: "in_progress"; readonly recovery?: { readonly error_note: string } }
+  | { readonly kind: "in_progress"; readonly recovery?: { readonly error_note: string }; readonly expires_at: number }
   | { readonly kind: "uncertain"; readonly error_note: string | null }
   /** The uncertain receipt is now this call's to recover (`retry_uncertain`): settle it like a new one. */
-  | { readonly kind: "retry"; readonly error_note: string | null }
+  | { readonly kind: "retry"; readonly error_note: string | null; readonly expires_at: number }
 
 /**
  * `prepared` before the side effect, `completed` with its result after, `uncertain` when it threw.
@@ -79,15 +80,20 @@ export async function toolReceiptBegin(
   ctx: StoreContext,
   request: ReceiptKey & { readonly now: number; readonly retry_uncertain?: boolean; readonly inspect?: boolean },
 ): Promise<ToolReceiptBegin> {
+  const stored = () => ({
+    ...request,
+    idempotency_key: receiptStorageKey(ctx, request.principal, request.operation, request.idempotency_key, request.now),
+  })
   if (request.inspect === true) {
-    const receipt = selectReceipt(ctx, request)
+    const receipt = selectReceipt(ctx, stored())
     return receipt === undefined || receipt.expires_at <= request.now
-      ? { kind: "accepted" }
+      ? { kind: "accepted", expires_at: request.now + GATEWAY_RECEIPT_RETENTION_MS }
       : priorToolReceipt(ctx, request, receipt)
   }
   return await transaction(ctx, "tool_receipt_begin", (): ToolReceiptBegin => {
-    const cleared = deleteExpiredReceipt(ctx, request, request.now)
-    const admission = admitToolReceipt(ctx, request)
+    const key = stored()
+    const cleared = deleteExpiredReceipt(ctx, key, request.now)
+    const admission = admitToolReceipt(ctx, key)
     // After the admission, so the receipt this call just wrote or read is not what the sweep removes.
     sweepRetentionIfDue(ctx, request.now, cleared)
     return admission
@@ -96,7 +102,7 @@ export async function toolReceiptBegin(
 
 function admitToolReceipt(
   ctx: StoreContext,
-  request: ReceiptKey & { readonly now: number; readonly retry_uncertain?: boolean },
+  request: StoredKey & { readonly now: number; readonly retry_uncertain?: boolean },
 ): ToolReceiptBegin {
   const receipt = selectReceipt(ctx, request)
   if (receipt === undefined) {
@@ -114,7 +120,7 @@ function admitToolReceipt(
         request.now + GATEWAY_RECEIPT_RETENTION_MS,
       ],
     )
-    return { kind: "accepted" }
+    return { kind: "accepted", expires_at: request.now + GATEWAY_RECEIPT_RETENTION_MS }
   }
   const prior = priorToolReceipt(ctx, request, receipt)
   if (prior.kind !== "uncertain") return prior
@@ -143,18 +149,22 @@ function admitToolReceipt(
     "UPDATE receipts SET status = 'prepared', owner_instance = ?, updated_at = ? WHERE principal = ? AND operation = ? AND idempotency_key = ? AND status = 'uncertain'",
     [ctx.config.instance_id, request.now, request.principal, request.operation, request.idempotency_key],
   )
-  return { kind: "retry", error_note: errorNote }
+  return { kind: "retry", error_note: errorNote, expires_at: receipt.expires_at }
 }
 
 /** What a held receipt answers a call under its key, before anything is written: the admission's and the lookup's. */
-function priorToolReceipt(ctx: StoreContext, request: ReceiptKey, receipt: StoredReceipt): ToolReceiptBegin {
+function priorToolReceipt(ctx: StoreContext, request: StoredKey, receipt: StoredReceipt): ToolReceiptBegin {
   if (receipt.args_hash !== request.args_hash) return { kind: "conflict" }
   if (receipt.status === "completed")
-    return { kind: "replay", result: receipt.result === null ? null : JSON.parse(receipt.result) }
+    return {
+      kind: "replay",
+      result: receipt.result === null ? null : JSON.parse(receipt.result),
+      expires_at: receipt.expires_at,
+    }
   if (receipt.status === "prepared" && receipt.owner_instance === ctx.config.instance_id)
     return receipt.error_note === null
-      ? { kind: "in_progress" }
-      : { kind: "in_progress", recovery: { error_note: receipt.error_note } }
+      ? { kind: "in_progress", expires_at: receipt.expires_at }
+      : { kind: "in_progress", recovery: { error_note: receipt.error_note }, expires_at: receipt.expires_at }
   return {
     kind: "uncertain",
     error_note:
@@ -182,7 +192,7 @@ export async function toolReceiptSettle(
           request.now,
           request.principal,
           request.operation,
-          request.idempotency_key,
+          receiptStorageKey(ctx, request.principal, request.operation, request.idempotency_key, request.now),
           ctx.config.instance_id,
         ],
       ) === 1
@@ -211,7 +221,7 @@ export async function toolReceiptRevise(
           request.now,
           request.principal,
           request.operation,
-          request.idempotency_key,
+          receiptStorageKey(ctx, request.principal, request.operation, request.idempotency_key, request.now),
           ctx.config.instance_id,
         ],
       ) === 1,
@@ -231,67 +241,19 @@ export async function toolReceiptRelease(ctx: StoreContext, request: Omit<Receip
       write(
         ctx,
         "DELETE FROM receipts WHERE principal = ? AND operation = ? AND idempotency_key = ? AND status = 'prepared' AND owner_instance = ? AND error_note IS NULL",
-        [request.principal, request.operation, request.idempotency_key, ctx.config.instance_id],
+        [
+          request.principal,
+          request.operation,
+          receiptStorageKey(ctx, request.principal, request.operation, request.idempotency_key, 0),
+          ctx.config.instance_id,
+        ],
       ) === 1,
   )
 }
 
-export type RemoteReceipt = { readonly idempotency_key: string; readonly result: RelayDeliverySuccess }
-const REMOTE_SEND_OPERATION = "thread_send:remote"
-
-export function remoteReceipt(
-  ctx: StoreContext,
-  request: { readonly now: number; readonly principal: string; readonly delivery_id: string },
-): RemoteReceipt | null {
-  const row = ctx.sql.one(
-    ["idempotency_key", "result"],
-    "SELECT idempotency_key, result FROM receipts WHERE principal = ? AND operation = ? AND status = 'completed' AND expires_at > ? AND json_extract(result, '$.delivery_id') = ?",
-    [request.principal, REMOTE_SEND_OPERATION, request.now, request.delivery_id],
-  )
-  return row === undefined
-    ? null
-    : {
-        idempotency_key: String(row.idempotency_key),
-        result: JSON.parse(String(row.result)) as RelayDeliverySuccess,
-      }
-}
-
-export type ReconcileRemoteReceiptRequest = {
-  readonly now: number
-  readonly principal: string
-  readonly idempotency_key: string
-  readonly delivery_id: string
-  readonly target_durable_id: string
-  readonly device: string
-  readonly outcome: ReceiptOutcome
-}
-
-export async function reconcileRemoteReceipt(
-  ctx: StoreContext,
-  request: ReconcileRemoteReceiptRequest,
-): Promise<ReceiptOutcome> {
-  return await transaction(ctx, "reconcile_remote_receipt", () => {
-    const prior = remoteReceipt(ctx, request)
-    if (
-      prior === null ||
-      prior.idempotency_key !== request.idempotency_key ||
-      prior.result.device !== request.device ||
-      prior.result.thread_id !== request.target_durable_id
-    )
-      return { kind: "outcome_unavailable" }
-    const known = prior.result.outcome
-    if (known?.kind === "applied" || known?.kind === "refused") return known
-    write(
-      ctx,
-      "UPDATE receipts SET result = ?, updated_at = ? WHERE principal = ? AND operation = ? AND idempotency_key = ?",
-      [
-        JSON.stringify({ ...prior.result, outcome: request.outcome }),
-        request.now,
-        request.principal,
-        REMOTE_SEND_OPERATION,
-        request.idempotency_key,
-      ],
-    )
-    return request.outcome
-  })
-}
+export {
+  remoteReceipt,
+  reconcileRemoteReceipt,
+  type RemoteReceipt,
+  type ReconcileRemoteReceiptRequest,
+} from "./retained-receipts"

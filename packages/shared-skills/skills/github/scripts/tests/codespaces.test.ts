@@ -51,6 +51,7 @@ describe("codespaceOps", () => {
     const ops = codespaceOps(gh);
     const mine = await ops.list.invoke({});
     expect(mine).toEqual({
+      truncated: false,
       items: [
         expect.objectContaining({
           name: "a",
@@ -75,9 +76,9 @@ describe("codespaceOps", () => {
     });
     expect(member.items).toHaveLength(1);
     expect(seen.map((s) => pathOf(s.url))).toEqual([
-      "/user/codespaces?per_page=30",
-      "/repos/acme/widgets/codespaces?per_page=5",
-      "/orgs/acme/members/bob/codespaces?per_page=30",
+      "/user/codespaces?per_page=31",
+      "/repos/acme/widgets/codespaces?per_page=6",
+      "/orgs/acme/members/bob/codespaces?per_page=31",
     ]);
     expect(await kind(ops.list.invoke({ user: "bob" }))).toBe("usage");
     expect(seen).toHaveLength(3);
