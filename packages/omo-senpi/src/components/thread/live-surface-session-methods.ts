@@ -1,6 +1,6 @@
 import { preparesMutation } from "../call-budget/call-deadline"
 import { closeLadder, SESSION_GONE } from "./control/close-ladder"
-import { resumeLocalSocket } from "./control/resume"
+import { resumeLocalSocket } from "./control/resume-local-socket"
 import { releaseReply, wakeReply } from "./gateway-replies"
 import { localEntryPage } from "./local-entry-page"
 import type { SurfaceDialer } from "./live-surface-dial"
