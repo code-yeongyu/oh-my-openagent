@@ -1001,6 +1001,25 @@ jobs:
             exit 1
           fi
 
+      # #16932: name the Senpi pin this release ships at the top of the run, and refuse one older than the version the
+      # last merged "pin Senpi" PR named (#16931 merged empty and dev kept the old pin).
+      - uses: oven-sh/setup-bun@0c5077e51419868618aeaa5fe8019c62421857d6 # v2
+        with:
+          bun-version: "1.4.4"
+
+      - name: Log and guard the shipped Senpi pin
+        env:
+          GH_TOKEN: ${{ github.token }}
+          REPO: ${{ github.repository }}
+          PIN_GUARD_SOURCE_SHA: ${{ inputs.prepared_release_sha || inputs.source_sha || github.sha }}
+        run: |
+          git fetch --no-tags --depth 1 origin "$PIN_GUARD_SOURCE_SHA"
+          last="$(gh pr list --repo "$REPO" --base dev --state merged --search 'pin Senpi in:title' --limit 20 \
+            --json title,headRefName,mergedAt --jq 'map(select(.title | test("pin senpi"; "i"))) | sort_by(.mergedAt) | last // {}')"
+          export PIN_GUARD_LAST_PIN_TITLE="$(jq -r '.title // ""' <<< "$last")"
+          export PIN_GUARD_LAST_PIN_BRANCH="$(jq -r '.headRefName // ""' <<< "$last")"
+          bun script/senpi-pin-guard.ts release
+
       - name: Calculate version
         id: version
         env:
