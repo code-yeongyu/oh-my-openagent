@@ -38,8 +38,13 @@ const drive = async (mode: string, action: string) => {
       env: { ...process.env, TMPDIR: dir, PI_CODING_AGENT: undefined, AI_AGENT: undefined, CI: undefined },
     },
   )
-  const [stdout, code] = await Promise.all([new Response(child.stdout).text(), child.exited])
-  expect(code).toBe(0)
+  const [stdout, stderr, code] = await Promise.all([
+    new Response(child.stdout).text(),
+    new Response(child.stderr).text(),
+    child.exited,
+  ])
+  // The driver's traceback is the only account of a driver failure, so a non-zero exit shows it.
+  expect({ code, stderr }).toMatchObject({ code: 0 })
   const lines = (await readFile(report, "utf8")).trim().split("\n")
   return { outcome: JSON.parse(stdout) as Outcome, lines }
 }
