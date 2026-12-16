@@ -6,6 +6,8 @@
         // run by path by auto-revert.yml (#16077)
         "script/auto-revert.ts",
         "script/beta-follows-latest.mjs",
+        // run by path by publish.yml's beta-alert job (#16984)
+        "script/beta-release-status.mjs",
         "script/build-binaries.ts",
         "script/build-brand-logo.ts",
         "script/build-cli-node.ts",
@@ -126,6 +128,8 @@
         "script/backfill-changelog.ts",
         // type declarations for script/beta-follows-latest.mjs, which publish.yml runs by path and only a test imports
         "script/beta-follows-latest.d.mts",
+        // type declarations for script/beta-release-status.mjs, which publish.yml runs by path and only a test imports
+        "script/beta-release-status.d.mts",
         // pre-existing at origin dev 4686e425b5: a file nothing imports or runs
         "script/build-help-schemas.ts",
         // pre-existing at origin dev 4686e425b5: a file nothing imports or runs
