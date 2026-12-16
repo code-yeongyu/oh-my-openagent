@@ -171,7 +171,7 @@ export function createRelayControl(
       if (tail.kind === "failed") return outcomeFailure(tail.outcome, device)
       return selectEntryPage(tail.tail, read)
     },
-    waitSettled: (timeoutMs, signal) =>
+    waitSettled: (timeoutMs, signal, goal) =>
       waitForTurnEnd(
         (handlers) => remote.sessions.watch(device, sessionId, handlers, { baseline: true }),
         (reason) => new ControlRefusal(outcomeFailure({ kind: "refused", reason }, device).error),
@@ -179,6 +179,8 @@ export function createRelayControl(
         waitWithinCallBudget(timeoutMs),
         signal,
         waitTimers,
+        goal,
+        () => command({ type: "get_state" }),
       ),
     running: async () => row.state === "running" || (await command({ type: "get_state" }))["isStreaming"] === true,
     setArchived: async (archived) => {

@@ -322,31 +322,50 @@ function terminalRefusal(sessionId: string, facts: EngineFacts | undefined): Con
     : engineTooOld(sessionId, facts)
 }
 
-async function refusedUnload(sessionId: string, refused: JsonObject, send: LadderSend): Promise<ThreadCloseAnswer> {
+/** An explicit unload never falls through to the close ladder's irreversible close_session fallback. */
+export function unloadAnswer(thread: string, data: JsonObject) {
+  if (data.outcome === "unloaded")
+    return {
+      kind: "ok" as const,
+      thread,
+      unloaded: true,
+      dropped_deliveries: deliveriesOf(data.dropped) ?? [],
+      detached_children: strings(data.detached_children),
+    }
+  if (data.reason === "unsupported")
+    throw refuse("unsupported", "The host cannot unload this session.", "Update the host.")
+  if (data.reason === "turn_active")
+    throw refuse("turn_active", "The session is running.", "Wait for idle or use interrupt.")
+  throw unloadBlocked(thread, data)
+}
+
+function unloadBlocked(sessionId: string, refused: JsonObject): ControlRefusal {
   const reason = refused["reason"]
   if (reason === "host_draining")
-    throw refuseWith(
+    return refuseWith(
       refusal("control.close_host_draining", { thread: sessionId }, { command: "unload_session", reason }),
     )
-  if (reason !== "unsupported") {
-    // The engine's detail names which blocker held the session (#14169): without it a caller cannot tell a turn, a
-    // bash command or an unwritten delivery apart.
-    const detail = refused["detail"]
-    // Deliveries an interrupt handed back before a later blocker refused the unload are gone from the session either way.
-    const dropped = deliveriesOf(refused["dropped"])
-    throw refuseWith(
-      refusal(
-        typeof detail === "string" ? "control.close_refused_detail" : "control.close_refused",
-        { thread: sessionId, reason: String(reason), ...(typeof detail === "string" ? { detail } : {}) },
-        {
-          command: "unload_session",
-          reason,
-          detail,
-          ...(dropped === undefined || dropped.length === 0 ? {} : { dropped_deliveries: dropped }),
-        },
-      ),
-    )
-  }
+  // The engine's detail names which blocker held the session (#14169): without it a caller cannot tell a turn, a
+  // bash command or an unwritten delivery apart.
+  const detail = refused["detail"]
+  // Deliveries an interrupt handed back before a later blocker refused the unload are gone from the session either way.
+  const dropped = deliveriesOf(refused["dropped"])
+  return refuseWith(
+    refusal(
+      typeof detail === "string" ? "control.close_refused_detail" : "control.close_refused",
+      { thread: sessionId, reason: String(reason), ...(typeof detail === "string" ? { detail } : {}) },
+      {
+        command: "unload_session",
+        reason,
+        detail,
+        ...(dropped === undefined || dropped.length === 0 ? {} : { dropped_deliveries: dropped }),
+      },
+    ),
+  )
+}
+
+async function refusedUnload(sessionId: string, refused: JsonObject, send: LadderSend): Promise<ThreadCloseAnswer> {
+  if (refused["reason"] !== "unsupported") throw unloadBlocked(sessionId, refused)
   // A terminal answers a close without graceful `unsupported` too (senpi session-control-close.ts), and takes no close_session.
   let close: RecordAnswer
   try {

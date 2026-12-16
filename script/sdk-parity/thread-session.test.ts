@@ -20,27 +20,31 @@ for (const principal of [{ kind: "script" }, { kind: "session", session_id: "t-3
   for (const code of ["cancelled", "timeout"]) {
     test(`#given ${principal.kind} locate #when ${code} during listing #then no late result wins`, async () => {
       const controller = new AbortController()
-      const { root } = scenarioSetup({
-        id: "threads.locate/stop",
-        row: "threads.locate",
-        kind: "refusal",
-        ...(principal.kind === "session" ? { principal } : {}),
-        input: { thread: "t-1" },
-        given: [{ port: "host", state: { listing_elapsed_ms: 10 } }],
-        expect: [{ port: "host", op: "list_sessions" }],
-      }, {
-        wrapHost: (host) => ({
-          ...host,
-          listView: async (request) => {
-            if (code === "cancelled") controller.abort()
-            if (!host.listView) throw new Error("no listing")
-            return host.listView(request)
-          },
-        }),
-      })
+      const { root } = scenarioSetup(
+        {
+          id: "threads.locate/stop",
+          row: "threads.locate",
+          kind: "refusal",
+          ...(principal.kind === "session" ? { principal } : {}),
+          input: { thread: "t-1" },
+          given: [{ port: "host", state: { listing_elapsed_ms: 10 } }],
+          expect: [{ port: "host", op: "list_sessions" }],
+        },
+        {
+          wrapHost: (host) => ({
+            ...host,
+            listView: async (request) => {
+              if (code === "cancelled") controller.abort()
+              if (!host.listView) throw new Error("no listing")
+              return host.listView(request)
+            },
+          }),
+        },
+      )
       const options = code === "timeout" ? { deadline_ms: 5 } : { signal: controller.signal }
       expect(await (root as OmoSdkRoot).threads.locate({ thread: "t-1" }, options)).toMatchObject({
-        kind: "error", error: { code },
+        kind: "error",
+        error: { code },
       })
     })
   }

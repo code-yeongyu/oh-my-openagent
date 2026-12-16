@@ -70,7 +70,7 @@ const alias = { alias_scope: "closed", alias_unavailable: "closed", local_name_u
 const switchState = { model, thinking_level: "closed" } as const
 const success: Readonly<Record<string, Shape>> = {
   thread_archive: row,
-  thread_unload: row,
+  thread_unload: { ...row, dropped_deliveries: "id", detached_children: "id" },
   thread_create: {
     ...row,
     ...alias,
