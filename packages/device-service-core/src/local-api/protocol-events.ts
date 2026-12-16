@@ -1,4 +1,4 @@
-// Vendored from sisyphuslabs/omo-relay-daemon@88e58154bb592d781446a62a3d8d912769675079 packages/local-api/src/protocol-events.ts
+// Vendored from sisyphuslabs/omo-relay-daemon@23f50ae4b8a9f857c4d693b6fc9ce25c88e3913e packages/local-api/src/protocol-events.ts
 import type { EventOf, JsonObject, JsonValue, Status } from "./protocol.ts";
 import type { MachineEvent } from "./protocol-machine.ts";
 import type { DelegatedEvent } from "./protocol-delegated.ts";
@@ -92,6 +92,8 @@ export type SessionsRound = EventOf<
     readonly query_id: string;
     readonly state: RoundState;
     readonly devices: { readonly [device: string]: RoundDeviceState };
+    /** #1602: only to a sessions.list that asked `unlisted: true`; the devices whose answer named a count. */
+    readonly unlisted?: { readonly [device: string]: number };
   }
 >;
 export type ListingBegin = EventOf<

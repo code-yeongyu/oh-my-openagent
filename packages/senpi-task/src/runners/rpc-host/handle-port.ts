@@ -44,6 +44,8 @@ export interface HostSessionLiveness {
   // check compares it with the requested provider/modelId (#9722).
   readonly model?: CatalogModelIdentity
   readonly serviceTier?: string
+  // The session's model scope as the host holds it; read back after a task.allowedProviders scope is set.
+  readonly scopedModels?: readonly unknown[]
   // The engine's SessionLifecycle; its `waitingOn` is the child's pending async work (omo#10487).
   readonly lifecycle?: unknown
 }
