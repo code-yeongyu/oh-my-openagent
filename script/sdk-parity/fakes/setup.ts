@@ -211,7 +211,7 @@ export function scenarioSetup(scenario: TableScenario, options: SetupOptions = {
     calls: recorder.calls,
     sandbox: scenarioRoot,
     live: { target: targetPort(recorder) },
-    after: usesDeviceService
+    after: usesDeviceService || scenario.row === "threads.wait" || scenario.row === "threads.locate"
       ? (ms: number, fire: () => void) => (ms === 0 ? fire() : deviceService.clock.after(ms, fire))
       : noClock,
   }
