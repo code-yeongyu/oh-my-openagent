@@ -48,8 +48,8 @@ for (const code of notSentCodes) {
 }
 
 for (const code of ["ECONNRESET", "ETIMEDOUT"]) {
-  test(`phase-ambiguous ${code} still blocks refresh replay`, async () => {
-    const api = fakeApi(() => Response.json(grant))
+  test(`phase-ambiguous ${code} cannot replay without an authenticated origin`, async () => {
+    const api = fakeApi((request) => noOwnDevice(request) ?? Response.json({ ...grant, refreshToken: "rotated" }))
     const store = memorySecrets().store(api)
     await store.write(expired)
     const fetcher = spyOn(globalThis, "fetch").mockRejectedValueOnce(
@@ -63,7 +63,8 @@ for (const code of ["ECONNRESET", "ETIMEDOUT"]) {
         store,
         home: await temporaryHome(),
       }).accessToken(),
-    ).rejects.toThrow()
+    ).rejects.toMatchObject({ code: "refresh_recovery_expired", deviceRevoked: false })
+    expect(fetcher).toHaveBeenCalledTimes(1)
     expect(await store.read()).toMatchObject({ ...expired, refreshState: "uncertain" })
   })
 }
@@ -111,7 +112,7 @@ test("refresh 429 restores the original record and a later retry succeeds", asyn
   expect(refreshes).toBe(2)
 })
 
-test("failed legacy not-sent restoration retains the durable fence without inventing recovery proof", async () => {
+test("failed not-sent restoration retains the original proof and never rekeys after reboot", async () => {
   const keys: (string | null)[] = []
   const api = fakeApi((request) => {
     keys.push(request.headers.get("idempotency-key"))
@@ -140,7 +141,14 @@ test("failed legacy not-sent restoration retains the durable fence without inven
   expect(journal).toMatchObject({ ...expired, refreshState: "uncertain" })
   await time.sleep(5_000)
   await expect(
-    createSession({ beforeKeysDiscarded: async () => undefined, api, store: base, home, now: time.now }).accessToken(),
+    createSession({
+      beforeKeysDiscarded: async () => undefined,
+      api,
+      store: base,
+      home,
+      now: time.now,
+      recoveryClock: async () => ({ bootId: "different-boot", continuousTimeMs: 1, wallTimeMs: time.now() }),
+    }).accessToken(),
   ).rejects.toMatchObject({ code: "refresh_recovery_expired" })
   expect(fetcher).toHaveBeenCalledTimes(1)
   expect(keys).toEqual([])
