@@ -99,6 +99,8 @@ diagnostics go to stderr.
 | 7 | Keychain locked: `{"keychain":"locked"}` |
 | 8 | Keychain unavailable: `{"keychain":"unavailable"}` |
 | 9 | Native storage failure or timeout: `{"error":"store-unavailable"}` |
+| 10 | Signed out by an explicit `omo logout` on this machine |
+| 11 | The unlocked store refused to delete the sign-in: `{"keychain":"delete-refused","osStatus":<code>}` (`osStatus` when the store reported one); remove the `omo-cli` item by hand (Keychain Access on macOS) |
 
 `omo account show` prints one JSON object and does not refresh the sign-in. A signed-in object includes `refreshState`:
 
