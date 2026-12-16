@@ -731,7 +731,7 @@
       "id": "devices.resolve/service-not-installed",
       "row": "devices.resolve",
       "kind": "refusal",
-      "refusal": "host_unavailable",
+      "refusal": "device_unavailable",
       "input": {
         "device": "desktop"
       },
@@ -752,7 +752,7 @@
           },
           "count": 1,
           "result": {
-            "error": "host_unavailable"
+            "error": "device_unavailable"
           }
         }
       ]

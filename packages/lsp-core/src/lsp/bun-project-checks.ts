@@ -1,4 +1,5 @@
 import { spawn } from "node:child_process"
+import { createHash } from "node:crypto"
 import { existsSync, mkdtempSync, readFileSync, rmSync, statSync, writeFileSync } from "node:fs"
 import { homedir, tmpdir } from "node:os"
 import { dirname, join, resolve } from "node:path"
@@ -22,6 +23,8 @@ const BUN_LOCKFILES = ["bun.lock", "bun.lockb", "bunfig.toml"]
 const RUNNABLE_EXTENSIONS = [".tsx", ".ts", ".jsx", ".cts", ".cjs", ".js", ".mjs", ".mts"]
 const BIN_SUFFIXES = process.platform === "win32" ? [".exe", ".bunx", ".cmd", ""] : [""]
 const PROBE_TIMEOUT_MS = 10_000
+// A wrapper or shim this small is hashed: rewritten in place inside one timestamp tick, it keeps its size and mtime (#16743).
+const DIGESTED_BINARY_MAX_BYTES = 1024 * 1024
 const UNFORMATTED_PROBE = "const a=1\n"
 
 const probeCache = new Map<string, Promise<boolean>>()
@@ -127,7 +130,8 @@ function nearestPackageJsonDir(start: string): string | undefined {
 function binaryIdentity(bunPath: string): string {
   try {
     const stats = statSync(bunPath)
-    return `${stats.mtimeMs}:${stats.size}`
+    if (stats.size > DIGESTED_BINARY_MAX_BYTES) return `${stats.mtimeMs}:${stats.size}`
+    return `${stats.mtimeMs}:${stats.size}:${createHash("sha256").update(readFileSync(bunPath)).digest("hex")}`
   } catch {
     return "missing"
   }
@@ -135,7 +139,7 @@ function binaryIdentity(bunPath: string): string {
 
 // Feature detection by exit code, in an empty directory: next to a same-named project script an
 // older Bun runs that script for `--help` and exits 0. Asynchronous, so a probe never blocks the
-// event loop; cached per binary and command, and re-probed when the binary file changes. Only a
+// event loop; cached per binary and command, and re-probed when the binary file changes (a small wrapper by content). Only a
 // definite answer is kept: a probe that timed out or could not spawn is retried on the next call.
 export function bunHasCommand(
   bunPath: string,

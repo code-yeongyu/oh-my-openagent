@@ -128,8 +128,8 @@ describe("publish.yml beta channel (#16562)", () => {
     expect(job("beta-from-green-dev").if ?? "").toContain("github.event.workflow_run.event == 'push'")
   })
 
-  test("#then a beta stands on the dev push run that triggered it instead of dispatching another CI run", () => {
-    expect(job("pin-ci").if ?? "").toContain("inputs.channel != 'beta'")
+  test("#then a beta dispatches its own full CI run at the pin: a superseded dev push run cannot prove it (#16412)", () => {
+    expect(job("pin-ci").if ?? "").not.toContain("inputs.channel")
   })
 
   test("#then a beta never takes the Latest badge or moves master; promotion does", () => {
@@ -286,6 +286,79 @@ describe.skipIf(POSIX_WORKFLOW_ONLY)("publish.yml beta review 6312427157 (#16577
       expect(result.calls.includes("workflow run publish.yml")).toBe(dispatched)
     },
   )
+
+  const IN_FLIGHT_STATUSES = ["queued", "in_progress", "waiting", "pending", "requested"] as const
+  function runsStub(byStatus: Partial<Record<(typeof IN_FLIGHT_STATUSES)[number], unknown[]>>): string {
+    const cases = IN_FLIGHT_STATUSES.map(
+      (status) =>
+        `*"actions/workflows/publish.yml/runs?status=${status}&"*) printf '%s' '${JSON.stringify({ workflow_runs: byStatus[status] ?? [] })}' | jq -c "\${@: -1}" ;;`,
+    ).join("\n    ")
+    return `gh() { printf '%s\\n' "$*" >> "$CALLS"; case "$*" in
+    ${cases}
+    *) return 1 ;;
+  esac; }`
+  }
+  const inFlightEnv = {
+    GH_REPO: "code-yeongyu/oh-my-openagent",
+    GITHUB_RUN_ID: "49687834700",
+    HEAD_SHA: "8".repeat(40),
+  }
+  const v5130 = {
+    id: 49687764080,
+    status: "in_progress",
+    conclusion: null,
+    event: "workflow_dispatch",
+    display_title: "release 5.1.130 beta",
+    html_url: "https://github.com/code-yeongyu/oh-my-openagent/actions/runs/49687764080",
+  }
+
+  test("#then the beta dispatch runs only when no release is in flight (#16953 case 5)", () => {
+    const steps = job("beta-from-green-dev").steps
+    const guard = steps.findIndex((candidate) => candidate.id === "in-flight")
+    expect(guard).toBeGreaterThanOrEqual(0)
+    expect(guard).toBeLessThan(steps.findIndex((candidate) => candidate.id === "dispatch"))
+    expect(step("beta-from-green-dev", "dispatch").if).toBe("steps.in-flight.outputs.blocked == 'false'")
+  })
+
+  test.each(IN_FLIGHT_STATUSES)(
+    "#given the pinned v5.1.130 release run is %s #when the trigger fires #then the beta is skipped and that run is named",
+    (status) => {
+      const result = runStep(
+        step("beta-from-green-dev", "in-flight").run,
+        inFlightEnv,
+        runsStub({ [status]: [{ ...v5130, status }] }),
+        REPO_ROOT,
+      )
+      expect(result.status, result.text).toBe(0)
+      expect(result.outputs.blocked).toBe("true")
+      expect(result.text).toContain("49687764080")
+      expect(result.calls).not.toContain("workflow run")
+    },
+  )
+
+  test("#given only this trigger run is in flight #when the trigger fires #then the beta dispatch goes ahead", () => {
+    const self = { ...v5130, id: 49687834700, event: "workflow_run", display_title: "beta trigger x" }
+    const result = runStep(
+      step("beta-from-green-dev", "in-flight").run,
+      inFlightEnv,
+      runsStub({ in_progress: [self] }),
+      REPO_ROOT,
+    )
+    expect(result.status, result.text).toBe(0)
+    expect(result.outputs.blocked).toBe("false")
+  })
+
+  test("#given the publish run list cannot be read #when the trigger fires #then the step fails and nothing is dispatched", () => {
+    const result = runStep(
+      step("beta-from-green-dev", "in-flight").run,
+      inFlightEnv,
+      `gh() { printf '%s\\n' "$*" >> "$CALLS"; echo "gh: Server Error (HTTP 502)" >&2; return 1; }`,
+      REPO_ROOT,
+    )
+    expect(result.status).not.toBe(0)
+    expect(result.outputs.blocked).toBeUndefined()
+    expect(result.calls).not.toContain("workflow run")
+  })
 
   const downstream = ["WRAPPER_RESULT", "VERIFY_RESULT", "ASSETS_RESULT", "INSTALLER_RESULT", "CHANNEL_RESULT"] as const
   const green = {

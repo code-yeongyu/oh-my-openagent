@@ -157,7 +157,7 @@ export function createTopics(
       })
     },
     subscribe: async (request) => {
-      // The inbox is the device service's: prove a service runs here first, so a missing one answers host_unavailable
+      // The inbox is the device service's: prove a service runs here first, so a missing one answers device_unavailable
       // instead of a subscription that never receives anything.
       const proven = await connection.member(undefined, PROVE_MS, false, async (svc) => ok(await svc.thisDevice()))
       if (proven.kind === "error") return proven

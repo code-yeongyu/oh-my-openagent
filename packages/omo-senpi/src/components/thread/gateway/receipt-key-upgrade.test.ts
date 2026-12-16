@@ -64,6 +64,7 @@ test("an open v14 worker replays real legacy rows; new writers store only scoped
     expect(await next.toolReceiptBegin({ ...live, now, args_hash: "original" })).toEqual({
       kind: "replay",
       result: { kind: "ok", thread: "old-owner-finished" },
+      expires_at: expect.any(Number),
     })
     const replay = await h.engineFor(next).deliver(beforeSend)
     expect(replay).toMatchObject({

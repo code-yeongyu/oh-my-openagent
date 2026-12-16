@@ -50,7 +50,7 @@ describe("a create on another device that opened the session is never lost to a 
     expect(result).toMatchObject({
       kind: "ok",
       thread: "dur-new-on-b",
-      warnings: [{ code: "host_unavailable", details: { reason: "name_not_applied" } }],
+      warnings: [{ code: "device_unavailable", details: { reason: "name_not_applied" } }],
     })
     expect(opens(a.sent)).toBe(1)
   })

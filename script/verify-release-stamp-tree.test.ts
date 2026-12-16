@@ -184,7 +184,11 @@ test("both parent dispatch and direct child tagging require successful exact-sta
   for (const key of ["dispatch-provenance-safe-publish", "tag-prepared-source"]) {
     expect(jobs[key]?.needs).toContain("verify-exact-pinned-stamp")
     expect(jobs[key]?.if).toContain("needs.verify-exact-pinned-stamp.result == 'success'")
-    expect(jobs[key]?.if).toContain("inputs.source_sha == '' && needs.verify-exact-pinned-stamp.result == 'skipped'")
+    expect(jobs[key]?.if).toContain(
+      "inputs.lazycodex_only == true && needs.verify-exact-pinned-stamp.result == 'skipped'",
+    )
+    expect(jobs[key]?.if).toContain("inputs.emergency_prs != '' && needs.verify-exact-pinned-stamp.result == 'skipped'")
+    expect(jobs[key]?.if).not.toContain("inputs.source_sha == ''")
   }
   expect(jobs["verify-exact-pinned-stamp"]?.permissions).toEqual({ contents: "read" })
 })
@@ -195,12 +199,14 @@ test("a pinned stamp is reproduced before its release branch is pushed", () => {
   const { jobs } = Bun.YAML.parse(
     readFileSync(new URL("../.github/workflows/publish.yml", import.meta.url), "utf8"),
   ) as { jobs: Record<string, { steps: { id?: string; if?: string; run?: string }[] }> }
-  const steps = jobs["prepare-release-state"]?.steps ?? []
-  const index = (id: string) => steps.findIndex((step) => step.id === id)
-  const proof = steps[index("verify_stamp")]
+  // The proof runs in the keyless generation job; the push is in prepare-release-state, which needs it (#16569).
+  const steps = jobs["generate-release-state"]?.steps ?? []
+  const proof = steps.find((step) => step.id === "verify_stamp")
   expect(proof?.if).toBe("steps.prepare.outputs.needs_push == 'true' && inputs.source_sha != ''")
-  expect(index("verify_stamp")).toBeGreaterThanOrEqual(0)
-  expect(index("verify_stamp")).toBeLessThan(index("release_branch"))
+  const push = jobs["prepare-release-state"] as { needs?: string[]; steps: { id?: string }[] } | undefined
+  expect(push?.needs).toContain("generate-release-state")
+  expect(push?.steps.some((step) => step.id === "release_branch")).toBe(true)
+  expect(steps.some((step) => step.id === "release_branch")).toBe(false)
   const run = proof?.run ?? ""
   expect(run).toContain(`.jobs["verify-exact-pinned-stamp"].steps[] | select(.id == "verify") | .run`)
   expect(run).toContain("grep -qx 'independent_ci_required=true'")
