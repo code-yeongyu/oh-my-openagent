@@ -154,3 +154,71 @@ describe("a child runs only on its designated models, never on the parent's mode
     expect(record.error_message).toContain(`${SECOND}: model not found`)
   })
 })
+
+// Every provider request the child made, counted per model: a retry of a missing model, a skipped rung, or a walk
+// that loops back to the head all change these counts (#11355 review).
+function attemptsPerModel(calls: ModelChainWorld["calls"]): Record<string, number> {
+  const counts: Record<string, number> = {}
+  for (const call of calls) counts[call.model] = (counts[call.model] ?? 0) + 1
+  return counts
+}
+
+describe("a model its route does not serve hands the task to the next designated model exactly once (#11355)", () => {
+  const CHAIN = [PRIMARY, SECOND, SIBLING]
+
+  test.each(["missing", "missingUnavailable"] as const)(
+    "#given a three-model chain whose first model answers %s #when the walk moves on #then the first model was tried once, the second once, the third never, and the second completes",
+    async (step) => {
+      // given / when
+      const { record, world } = await runCategoryChild({
+        category: "unspecified-high",
+        chain: CHAIN,
+        scripts: { [PRIMARY]: [step] },
+      })
+
+      // then
+      expect(attemptsPerModel(world.calls)).toEqual({ [PRIMARY]: 1, [SECOND]: 1 })
+      expect(record.status).toBe("completed")
+      expect(record.model).toBe(SECOND)
+    },
+  )
+
+  test("#given a three-model chain whose first two models are not served #when each answers model_not_found #then each model is tried exactly once in order and the third completes", async () => {
+    // given / when
+    const { record, world } = await runCategoryChild({
+      category: "unspecified-high",
+      chain: CHAIN,
+      scripts: { [PRIMARY]: ["missing"], [SECOND]: ["missingUnavailable"] },
+    })
+
+    // then
+    expect(world.calls.map((call) => call.model)).toEqual(CHAIN)
+    expect(record.status).toBe("completed")
+    expect(record.model).toBe(SIBLING)
+    expect(record.model_refusals?.map((refusal) => [refusal.model, refusal.reason])).toEqual([
+      [PRIMARY, "model_not_found"],
+      [SECOND, "model_not_found"],
+    ])
+  })
+
+  test("#given a three-model chain where no model is served #when the chain is exhausted #then each model was tried exactly once, the walk never looped back, and the task fails typed listing all three", async () => {
+    // given / when
+    const { record, world } = await runCategoryChild({
+      category: "deep",
+      chain: CHAIN,
+      // A second scripted answer completes: a retry or a loop back to any model would finish the task instead.
+      scripts: {
+        [PRIMARY]: ["missing", "complete"],
+        [SECOND]: ["missingUnavailable", "complete"],
+        [SIBLING]: ["missing", "complete"],
+      },
+    })
+
+    // then
+    expect(attemptsPerModel(world.calls)).toEqual({ [PRIMARY]: 1, [SECOND]: 1, [SIBLING]: 1 })
+    expect(world.calls.map((call) => call.model)).toEqual(CHAIN)
+    expect(record.status).toBe("error")
+    expect(record.failure_kind).toBe("model_chain_exhausted")
+    for (const model of CHAIN) expect(record.error_message).toContain(`${model}: model not found`)
+  })
+})

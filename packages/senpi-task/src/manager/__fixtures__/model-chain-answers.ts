@@ -12,6 +12,8 @@ const REFUSAL_ERROR =
 const AUTH_ERROR = "401: Unauthorized - invalid api key"
 // The route does not serve the model, carried on a 401 so a provider-wide credential reading would also match.
 const MODEL_NOT_FOUND_ERROR = '401 {"code":"model_not_found","message":"unknown provider for model primary"}'
+// The same answer carried on a 503, which a transient-retry reading would retry on the same model.
+const MODEL_NOT_FOUND_UNAVAILABLE_ERROR = '503 {"code":"model_not_found","message":"model primary not found"}'
 
 // A limit whose wording names neither a model family nor the account (#11383).
 const WEEKLY_LIMIT_ERROR =
@@ -26,6 +28,7 @@ const ERRORS = {
   refusal: REFUSAL_ERROR,
   auth: AUTH_ERROR,
   missing: MODEL_NOT_FOUND_ERROR,
+  missingUnavailable: MODEL_NOT_FOUND_UNAVAILABLE_ERROR,
   weekly: WEEKLY_LIMIT_ERROR,
   unknownProvider: UNKNOWN_PROVIDER_ERROR,
 } as const
