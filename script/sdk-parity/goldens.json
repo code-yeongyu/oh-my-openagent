@@ -96,7 +96,7 @@
   },
   "native-version": {
     "exit": 0,
-    "stdout": "omo <OMO_VERSION> (engine: senpi <ENGINE_VERSION>)\n",
+    "stdout": "omo <OMO_VERSION> (engine: senpi 2026.12.16-3)\n",
     "stderr": ""
   },
   "opencode-help": {
