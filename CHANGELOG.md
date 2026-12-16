@@ -7,6 +7,17 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+## [5.1.136] - 2026-12-16
+
+### Fixed
+
+- If an extension reload interrupts memory reflection before the worker starts, the next reflection can now run without restarting the session. Queued work stays intact. ([#16988](https://github.com/code-yeongyu/oh-my-openagent/pull/16988))
+- Thread resume (`thread_create({ thread, resume: true })`): a host that is stopping, has stopped answering new connections, is busy, or refused the client's authentication no longer answers "unsupported" with advice to update the engine. The resume now answers `host_unavailable` or `overloaded` with the host's state in `details.reason` and says nothing was sent, including when the host refuses `get_state` or `resume_session` after the handshake ([#16542](https://github.com/code-yeongyu/oh-my-openagent/pull/16542), part of [#15674](https://github.com/code-yeongyu/oh-my-openagent/issues/15674))
+
+### Changed
+
+- `omo --hand` and `omo --headless` (the engine's hand and headless host modes) start with omo's extension and agent dir but without the version banner, the sibling-credential hint or a herdr agent name, because no one reads their terminal. ([#12458](https://github.com/code-yeongyu/oh-my-openagent/pull/12458))
+
 ## [5.1.135] - 2026-12-16
 
 **A device that cannot serve a call answers `device_unavailable`.** The thread tools, `omo thread`, `omo remote`, `omo daemon adopt`, the remote module and the omo SDK now name this refusal `device_unavailable`, the code FAP uses, instead of `host_unavailable`; its reasons, details and exit code 3 are unchanged. There is no alias: a caller that branched on `host_unavailable` reads `device_unavailable`. The task engine's own start-failure kind of the old spelling (the local task host, shown in `task_output` notices and kept in task records) is a different value and keeps its name. ([#16510](https://github.com/code-yeongyu/oh-my-openagent/pull/16510))
