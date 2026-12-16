@@ -114,9 +114,8 @@ for (const endings of ["lf", "crlf"]) {
 // contract is that every one of them dispatches its own payload exactly once: none dropped, none duplicated, none
 // handed another hook's stdin. Wall-clock time is reported, not asserted: a shared hosted runner's PowerShell startup
 // alone varies past the hook's timeout (#16745), so a latency bound here measures the runner, not the dispatcher.
-// BURST_HANG_MS only stops a hung dispatcher from holding the job.
+// A hung dispatcher is bounded by the CI job's own timeout-minutes.
 const BURST_SIZE = 15
-const BURST_HANG_MS = 180_000
 
 const summary = (values) => {
   const sorted = [...values].sort((a, b) => a - b)
@@ -126,7 +125,7 @@ const summary = (values) => {
 for (const shell of Object.keys(SHELLS)) {
   test(
     `#given ${BURST_SIZE} hooks started at once through ${shell} #when they run #then each dispatches its own payload exactly once`,
-    { ...windowsOnly, timeout: BURST_HANG_MS },
+    windowsOnly,
     async (t) => {
       const { parent, pluginRoot } = await pluginRootNamed("omo dispatch R&D x")
       try {
