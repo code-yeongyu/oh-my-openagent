@@ -116,6 +116,7 @@ describe("composeReleaseBody", () => {
       "- fixed (acme-svc#9, senpi#6412)",
       "- @a: thanks (acme-svc#9)",
       "```bash\nbun add -g omo-ai\n```",
+      URL,
     )
     expect(body).toContain("- fixed (tracked internally, senpi#6412)")
     expect(body).toContain("- @a: thanks (tracked internally)")
@@ -130,6 +131,7 @@ describe("composeReleaseBody", () => {
         publicLink,
       "- @a: see https://github.com/acme-org/acme-svc/commit/abc1234",
       "footer",
+      URL,
     )
     expect(body).toBe(
       "- fixed tracked internally and tracked internally. " +
