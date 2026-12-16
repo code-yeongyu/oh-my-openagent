@@ -32,6 +32,8 @@
         "script/check-temp-leak-report-only.mjs",
         "script/ci-fast-path.mjs",
         "script/ci-leg-tests-guard.mjs",
+        // run by path by ci.yml's ci-mode (InstaBox macOS spend cap, #16672 / #16742)
+        "script/ci-macos-runner.mjs",
         // run by path by auto-revert.yml's scope canary step (#16737)
         "script/ci-scope-canary.ts",
         "script/ci-shard-coverage.ts",
