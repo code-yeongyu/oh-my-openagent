@@ -83,7 +83,8 @@ async function lostAnswer(failures: number, fault = "truncated") {
     }
     if (path === ordinary && fault === "reset") throw Object.assign(new Error("reset"), { code: "ECONNRESET" })
     if (path === recovery && fault === "rollback") return refusal("unauthorized", undefined, 401)
-    if (path === recovery && fault === "terms" && keys.length === 2) return refusal("terms_not_accepted", undefined, 403)
+    if (path === recovery && fault === "terms" && keys.length === 2)
+      return refusal("terms_not_accepted", undefined, 403)
     if (keys.length === 2 && fault === "unsent") throw Object.assign(new Error("offline"), { code: "ECONNREFUSED" })
     if (keys.length <= failures) return new Response("{", { status: 200 })
     return Response.json({ ...grant, refreshToken: "successor" })
