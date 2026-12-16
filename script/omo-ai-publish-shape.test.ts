@@ -108,7 +108,7 @@ describe("omo-ai publish workflow shape", () => {
   test("pins the release-notes deny list and its fail-closed flag on both notes steps", () => {
     const notesSteps = [
       namedStepAnywhere("Verify the release notes exist on the prepared source"),
-      namedStepAnywhere("Generate changelog"),
+      namedStepAnywhere("Render the release notes"),
     ]
     for (const step of notesSteps) {
       expect(step.env?.RELEASE_NOTES_PRIVATE_NAMES).toBe("${{ secrets.RELEASE_NOTES_PRIVATE_NAMES }}")

@@ -16,6 +16,11 @@ on:
       platform_run:
         type: boolean
         default: false
+    # draft-release runs only in this full-matrix call, and only its Generate release notes step reads the deny list
+    # (#13162); ci-platform.yml passes it by name and nothing else.
+    secrets:
+      RELEASE_NOTES_PRIVATE_NAMES:
+        required: false
 
 concurrency:
   # One group per pushed commit (#10362): GitHub keeps one pending run per group and cancels the older pending one,
