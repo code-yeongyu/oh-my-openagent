@@ -263,6 +263,9 @@ export function createSession(options: {
         )
       } catch (error) {
         if (error instanceof SessionEnded || !(error instanceof SignInError)) throw error
+        // terms_not_accepted (#16992) refuses this lookup and says nothing about the earlier send: the journal stays as
+        // it is, so the same attempt resumes once the account accepts the current Terms.
+        if (error instanceof ApiRefusal && error.status === 403 && error.code === "terms_not_accepted") throw error
         if (error instanceof ApiRefusal && error.status < 500 && error.status !== 429) return unsupported()
         await check()
         throw new RecoveryPending(attempt.deadline)
@@ -290,10 +293,12 @@ export function createSession(options: {
             error.code,
           )
         }
-        // Only the initial transmission can prove the credential was never spent.
+        // Only the initial transmission can prove the credential was never spent. terms_not_accepted (#16992) is such a
+        // proof: it holds until the account accepts the current Terms, and the same token works after that.
         if (
           (error instanceof RequestFailure && error.notSent) ||
-          (error instanceof ApiRefusal && error.status === 429 && error.code === "rate_limited")
+          (error instanceof ApiRefusal && error.status === 429 && error.code === "rate_limited") ||
+          (error instanceof ApiRefusal && error.status === 403 && error.code === "terms_not_accepted")
         ) {
           await store.write(current)
           throw error

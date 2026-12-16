@@ -83,6 +83,8 @@ async function lostAnswer(failures: number, fault = "truncated") {
     }
     if (path === ordinary && fault === "reset") throw Object.assign(new Error("reset"), { code: "ECONNRESET" })
     if (path === recovery && fault === "rollback") return refusal("unauthorized", undefined, 401)
+    if (path === recovery && fault === "terms" && keys.length === 2)
+      return refusal("terms_not_accepted", undefined, 403)
     if (keys.length === 2 && fault === "unsent") throw Object.assign(new Error("offline"), { code: "ECONNREFUSED" })
     if (keys.length <= failures) return new Response("{", { status: 200 })
     return Response.json({ ...grant, refreshToken: "successor" })
@@ -131,6 +133,19 @@ test("a later session resumes the original journal after a proven unsent lookup"
   expect((await w.store.read())?.refreshAttempt).toEqual(w.journals[0])
   expect((await w.session().accessSnapshot())?.refreshToken).toBe("successor")
   expect(w.journals[2]).toEqual(w.journals[0])
+  expect(w.paths).toEqual([ordinary, recovery, recovery, recovery, recovery])
+  expect(w.keys).toEqual(Array(3).fill(w.keys[0]))
+})
+
+// #16992: a lookup refused with terms_not_accepted is not a refusal of the earlier send. The journal is kept as it was,
+// so the sign-in survives and the same attempt resumes once the account accepts the current Terms.
+test("a terms_not_accepted lookup keeps the journal and the same attempt resumes after acceptance", async () => {
+  const w = await lostAnswer(1, "terms")
+  await expect(w.session().accessToken()).rejects.toMatchObject({ code: "terms_not_accepted", status: 403 })
+  const kept = await w.store.read()
+  expect(kept).toMatchObject({ refreshToken: grant.refreshToken, refreshState: "uncertain" })
+  expect(kept?.refreshAttempt).toEqual(w.journals[0])
+  expect((await w.session().accessSnapshot())?.refreshToken).toBe("successor")
   expect(w.paths).toEqual([ordinary, recovery, recovery, recovery, recovery])
   expect(w.keys).toEqual(Array(3).fill(w.keys[0]))
 })
