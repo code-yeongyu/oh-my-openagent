@@ -17,6 +17,7 @@ export declare class ClientConnection {
     send(message: unknown): void;
     firstMessage(): Promise<unknown>;
     oversizedLines(): number;
+    pendingRequests(): number;
     get endpoint(): string;
     close(): void;
     destroy(): void;

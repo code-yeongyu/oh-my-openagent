@@ -51,7 +51,6 @@ pub struct FakeScenario {
     /// last one after that.
     pub ax_versions: BTreeMap<String, Vec<FakeAxNode>>,
     pub cursor: Option<Point>,
-    pub reduced_motion: bool,
     /// Fake-clock milliseconds a call costs before it runs.
     pub delay_ms: DelayMs,
     pub displays_change: Option<DisplaysChange>,
