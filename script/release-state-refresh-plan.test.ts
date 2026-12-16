@@ -8,8 +8,9 @@ import { execFileSync } from "node:child_process"
 import { mkdirSync, mkdtempSync, rmSync, writeFileSync } from "node:fs"
 import { tmpdir } from "node:os"
 import { join } from "node:path"
+import { fileURLToPath } from "node:url"
 
-const planScript = new URL("../.github/scripts/release-state-refresh-plan.sh", import.meta.url).pathname
+const planScript = fileURLToPath(new URL("../.github/scripts/release-state-refresh-plan.sh", import.meta.url))
 const repo = mkdtempSync(join(tmpdir(), "release-state-refresh-"))
 afterAll(() => rmSync(repo, { recursive: true, force: true }))
 
