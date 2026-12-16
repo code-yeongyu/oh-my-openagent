@@ -94,6 +94,12 @@ export type DeviceServiceHandoff = {
    * `held` includes a parked device (sign_in_required); `unknown` is a service that exists but could not be read.
    */
   readonly machineDevice?: () => Promise<MachineDeviceState>
+  /**
+   * omo#14471: why the last `adopt` did not reach the installed device service, as the line that names the cause and the
+   * step that clears it; undefined when it reached one or none is installed. `omo login` fails on it instead of saying it
+   * signed in.
+   */
+  readonly notHanded?: () => string | undefined
 }
 
 const discardedOf = (

@@ -23,8 +23,8 @@ const NOT_HANDED: Readonly<Record<ConnectFailure, string>> = {
   timed_out: "the device service did not answer in time",
   failed: "the device service could not be reached",
 }
-const notHandedLine = (cause: ConnectFailure, detail: string): string =>
-  `OmO device service: this sign-in did not reach it, so remote sessions stay signed out on this device: ${NOT_HANDED[cause]} (${cause}: ${detail}). Run \`omo remote enable\`, then start omo once to hand the sign-in over.`
+const notHandedLine = (reason: string): string =>
+  `OmO device service: this sign-in did not reach it, so remote sessions stay signed out on this device: ${reason}. Run \`omo remote enable\`, then start omo once to hand the sign-in over.`
 
 const isRecord = (value: unknown): value is Record<string, unknown> => typeof value === "object" && value !== null
 
@@ -43,8 +43,9 @@ async function accountOf(api: string, credentials: Credentials, doFetch: typeof 
 /**
  * The omo CLI's device service hand-off (design D r9 sections 4-5): a fresh sign-in's keys and account go to a running
  * device service from memory; every local end of a sign-in makes it forget the device. It never installs or starts a
- * service and never reads the credential store. A failure is one line on `log` and never fails the sign-in or sign-out:
- * relayd also refuses to mint while omo's signed-out marker exists.
+ * service and never reads the credential store. A failure is one line on `log` and never throws: relayd also refuses to
+ * mint while omo's signed-out marker exists. A hand-off that did not reach an installed service is also kept in
+ * `notHanded`, which `omo login` fails on (omo#14471).
  */
 export function cliDeviceServiceHandoff(options: {
   readonly api: string
@@ -61,8 +62,10 @@ export function cliDeviceServiceHandoff(options: {
       `OmO device service: ${what} did not complete (${error instanceof Error ? error.message : String(error)}).`,
     )
   }
+  let notHanded: string | undefined
   return {
     adopt: async (credentials) => {
+      notHanded = undefined
       // No running service: nothing to hand over, so not even the account is asked for.
       if (!existsSync(deviceServiceEndpointPath(stateDir))) return
       try {
@@ -78,11 +81,14 @@ export function cliDeviceServiceHandoff(options: {
             account,
           },
         })
-        if (typeof outcome === "object") options.log(notHandedLine(outcome.notHanded, outcome.detail))
+        if (typeof outcome === "object")
+          notHanded = notHandedLine(`${NOT_HANDED[outcome.notHanded]} (${outcome.notHanded}: ${outcome.detail})`)
       } catch (error) {
-        report("handing this sign-in to it")(error)
+        notHanded = notHandedLine(error instanceof Error ? error.message : String(error))
       }
+      if (notHanded !== undefined) options.log(notHanded)
     },
+    notHanded: () => notHanded,
     machineDevice: async () => {
       // No endpoint file: the service is not installed here. A leftover file that nothing answers is not absence.
       if (!existsSync(deviceServiceEndpointPath(stateDir))) return { kind: "absent" }
