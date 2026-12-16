@@ -1,5 +1,5 @@
 import { afterEach, describe, expect, test } from "bun:test"
-import { appendFile, mkdtemp, mkdir, readFile, writeFile } from "node:fs/promises"
+import { appendFile, mkdtemp, mkdir, readFile, stat, utimes, writeFile } from "node:fs/promises"
 import { tmpdir } from "node:os"
 import { join } from "node:path"
 import { realpathSync } from "node:fs"
@@ -264,6 +264,60 @@ describe("dream journal selection", () => {
     expect(volume).toBe(alphaBytes + gammaBytes)
     expect(first).toEqual({ conversationIds: ["gamma", "alpha"], totalBytes: alphaBytes + gammaBytes })
     expect(JSON.stringify(second)).toBe(JSON.stringify(first))
+  })
+
+  async function writeOrderedJournals(transcriptsDir: string, count: number, pendingIndex: number | undefined) {
+    // Journal 0 is the newest; every journal but `pendingIndex` has a cursor at its last byte.
+    for (let index = 0; index < count; index += 1) {
+      const conversationId = `journal-${String(index).padStart(2, "0")}`
+      const entries = [textEntry(conversationId, 0, `note ${index}`, "2026-08-10T09:00:00.000Z")]
+      await writeJournal(transcriptsDir, conversationId, entries)
+      const transcriptPath = join(transcriptsDir, conversationId, "transcript.jsonl")
+      if (index !== pendingIndex) {
+        const reflected = state({
+          reflected_through_message_id: `${conversationId}:message:0`,
+          reflected_through_byte_offset: (await stat(transcriptPath)).size,
+        })
+        await writeFile(join(transcriptsDir, conversationId, "state.json"), `${JSON.stringify(reflected)}\n`)
+      }
+      const mtime = new Date(NOW.getTime() - (index + 1) * 60_000)
+      await utimes(transcriptPath, mtime, mtime)
+    }
+  }
+
+  test("#given the only pending journal is older than a window of fully reflected journals #when automatic selection runs #then it is still selected", async () => {
+    // given
+    const root = realpathSync.native(await mkdtemp(join(tmpdir(), "dream-selector-backlog-")))
+    tempDirs.push(root)
+    const transcriptsDir = join(root, "transcripts")
+    await writeOrderedJournals(transcriptsDir, 21, 20)
+    const options = { transcriptsDir, autoSelectMax: 5, autoSelectMaxBytes: 10_000, now: () => NOW }
+
+    // when
+    const result = await selectDreamConversations(options)
+
+    // then
+    expect(result.conversationIds).toEqual(["journal-20"])
+    expect(result.totalBytes).toBe(Buffer.byteLength("note 20", "utf8"))
+  })
+
+  test("#given every journal is fully reflected #when automatic selection runs #then nothing is selected", async () => {
+    // given
+    const root = realpathSync.native(await mkdtemp(join(tmpdir(), "dream-selector-exhausted-")))
+    tempDirs.push(root)
+    const transcriptsDir = join(root, "transcripts")
+    await writeOrderedJournals(transcriptsDir, 21, undefined)
+
+    // when
+    const result = await selectDreamConversations({
+      transcriptsDir,
+      autoSelectMax: 5,
+      autoSelectMaxBytes: 10_000,
+      now: () => NOW,
+    })
+
+    // then
+    expect(result).toEqual({ conversationIds: [], totalBytes: 0 })
   })
 })
 

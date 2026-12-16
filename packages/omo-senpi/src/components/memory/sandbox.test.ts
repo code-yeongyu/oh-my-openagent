@@ -63,6 +63,7 @@ function spawnArgs(worktree: string): ReflectionSpawnArgs {
       transcript: join(sessionDir, "transcript.json"),
       persona: join(sessionDir, "persona.md"),
       prompt: join(sessionDir, "prompt.md"),
+      commitMessage: join(sessionDir, "commit-message.txt"),
     },
   }
 }

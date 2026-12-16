@@ -12,7 +12,7 @@ useRemoteCliCleanup()
 
 // #14305 (design section 2): the session verbs resolve their target through the one address module, so a thread name and
 // every device spelling reach a session the way the thread tools' addresses do, and a device that missed the listing
-// round is host_unavailable, never "No session ... on this account". Each address form's resolution is pinned once, in
+// round is device_unavailable, never "No session ... on this account". Each address form's resolution is pinned once, in
 // thread/address/resolve.test.ts; these pin that `omo remote` routes through it (#13414 4c-2: on the person client).
 
 type Failure = { kind: string; code?: string; next_action?: string; details?: Record<string, unknown> }
@@ -50,9 +50,9 @@ describe("omo remote session verbs take every address form", () => {
 
   // #14305 delta review H1: omo remote needs the relay, so a device service that is off, signed out or not set up is
   // refused naming its state for every verb, as before the address module, never a plain not_found; a signed-out
-  // device is signed_out and any other state host_unavailable (#15689).
+  // device is signed_out and any other state device_unavailable (#15689).
   const refusedAs = (state: string): string =>
-    state === "signed_out" || state === "sign_in_required" ? "signed_out" : "host_unavailable"
+    state === "signed_out" || state === "sign_in_required" ? "signed_out" : "device_unavailable"
   test.each(
     ["disabled", "signed_out", "not_configured", "sign_in_required"].flatMap((state) =>
       [
@@ -96,7 +96,7 @@ describe("omo remote session verbs take every address form", () => {
     expect(result.targets).toEqual([])
   })
 
-  test("#given a device that missed the listing round #when send names its thread by its listing key #then it answers host_unavailable, not a plain miss", async () => {
+  test("#given a device that missed the listing round #when send names its thread by its listing key #then it answers device_unavailable, not a plain miss", async () => {
     const base = personWorld()
     const result = await verb(["send", liveKey(), "hello", "--no-wait", "--json"], {
       ...base,
@@ -109,7 +109,7 @@ describe("omo remote session verbs take every address form", () => {
     expect(result.code).toBe(REMOTE_EXIT.failed)
     expect(parsed(result.out)).toMatchObject({
       kind: "error",
-      code: "host_unavailable",
+      code: "device_unavailable",
       details: { reason: "listing_incomplete" },
     })
     expect(result.targets).toEqual([])

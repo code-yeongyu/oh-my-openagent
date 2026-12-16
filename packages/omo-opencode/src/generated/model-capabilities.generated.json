@@ -101476,6 +101476,74 @@
         "context": 1048576,
         "output": 131072
       }
+    },
+    "gpt-6.3-astra": {
+      "id": "gpt-6.3-astra",
+      "family": "gpt-astra",
+      "reasoning": true,
+      "temperature": false,
+      "toolCall": true,
+      "modalities": {
+        "input": [
+          "text",
+          "image",
+          "pdf",
+          "audio"
+        ],
+        "output": [
+          "text"
+        ]
+      },
+      "limit": {
+        "context": 1050000,
+        "input": 922000,
+        "output": 128000
+      }
+    },
+    "openai/gpt-6.3-astra": {
+      "id": "openai/gpt-6.3-astra",
+      "family": "gpt-astra",
+      "reasoning": true,
+      "temperature": false,
+      "toolCall": true,
+      "modalities": {
+        "input": [
+          "text",
+          "image",
+          "pdf",
+          "audio"
+        ],
+        "output": [
+          "text"
+        ]
+      },
+      "limit": {
+        "context": 1050000,
+        "input": 922000,
+        "output": 128000
+      }
+    },
+    "openai/gpt-6.3-astra-fast": {
+      "id": "openai/gpt-6.3-astra-fast",
+      "family": "gpt-astra",
+      "reasoning": true,
+      "temperature": true,
+      "toolCall": true,
+      "modalities": {
+        "input": [
+          "text",
+          "image",
+          "pdf"
+        ],
+        "output": [
+          "text"
+        ]
+      },
+      "limit": {
+        "context": 1050000,
+        "input": 922000,
+        "output": 128000
+      }
     }
   }
 }

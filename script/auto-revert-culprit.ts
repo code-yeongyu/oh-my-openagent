@@ -162,7 +162,9 @@ export function requiredLegsRan(
 ): boolean {
   const onLabel = (prefix: string) => successfulJobs.some((job) => job.labels.some((label) => label.startsWith(prefix)))
   if (workflow === "ci-platform.yml") return onLabel("macos") && onLabel("windows")
-  return successfulJobs.some((job) => job.name.startsWith("test-linux"))
+  // A dev push runs the light set (#16412): a ci.yml head is judged once its light legs passed; its Linux tests run in
+  // the newest commit's ci-platform.yml run.
+  return ["Lint ratchet", "typecheck", "build"].every((name) => successfulJobs.some((job) => job.name === name))
 }
 
 /**

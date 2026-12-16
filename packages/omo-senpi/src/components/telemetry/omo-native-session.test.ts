@@ -6,6 +6,7 @@ import { describe, expect, it } from "bun:test"
 
 import {
   getTelemetryActivityStateFilePath,
+  hashDeviceId,
   type TelemetryCaptureMessage,
   type TelemetryDiagnosticInput,
   type TelemetryTransportFactory,
@@ -26,6 +27,7 @@ import {
   createSilentLogger,
   withTempAgentDir,
 } from "./telemetry.test-support"
+import { RETIRED_CATEGORY_CONFIG_PROPERTY_NAMES } from "./category-config-schema"
 
 type Recorder = {
   readonly messages: TelemetryCaptureMessage[]
@@ -270,12 +272,15 @@ describe("OmO Native session telemetry", () => {
     })
   })
 
-  it("#given a persisted install id #when native events are captured #then distinct_id is sha256(install id), install_hash mirrors it, the raw id never ships and the legacy event uses its own random install id", async () => {
+  it("#given a persisted install id #when native events are captured #then distinct_id is sha256(install id), install_hash mirrors it, the raw id never ships and the legacy event is keyed by the device hash with its own install hash attached", async () => {
     await withTempAgentDir(async (agentDir) => {
       // given
       writeInventory(agentDir)
       const recorder = createRecorder()
-      const pi = register(agentDir, recorder)
+      const deviceIdOverride = "5a1f2c3d-4e5f-4a6b-8c7d-9e0f1a2b3c4d"
+      const pi = register(agentDir, recorder, {
+        env: { ...createEnabledEnv(agentDir), OMO_TELEMETRY_DEVICE_ID: deviceIdOverride },
+      })
 
       // when
       await pi.dispatch("session_start", { type: "session_start", reason: "startup" }, sessionCtx("identity"))
@@ -298,7 +303,11 @@ describe("OmO Native session telemetry", () => {
         "utf8",
       ).trim()
       expect(legacyInstallId).toMatch(/^[0-9a-f]{64}$/)
-      expect(legacy?.distinctId).toBe(createHash("sha256").update(legacyInstallId).digest("hex"))
+      expect(legacy?.distinctId).toBe(hashDeviceId(deviceIdOverride))
+      expect(legacy?.properties).toMatchObject({
+        id_scheme: "device",
+        install_hash: createHash("sha256").update(legacyInstallId).digest("hex"),
+      })
       expect(legacy?.distinctId).not.toBe(installHash)
     })
   })
@@ -396,7 +405,12 @@ describe("OmO Native session telemetry", () => {
       expect(configs[0]?.properties?.$session_id).toBe(started?.properties?.$session_id)
       expect(configs[0]?.properties?.source).toBe("resume")
       expect(Object.keys(configs[0]?.properties ?? {}).sort()).toEqual(
-        [...OMO_NATIVE_PROPERTY_ALLOWLISTS.category_config, ...SHARED_KEYS].sort(),
+        [
+          ...OMO_NATIVE_PROPERTY_ALLOWLISTS.category_config.filter(
+            (key) => !RETIRED_CATEGORY_CONFIG_PROPERTY_NAMES.includes(key),
+          ),
+          ...SHARED_KEYS,
+        ].sort(),
       )
       expect(recorder.messages.map(({ event }) => event).indexOf("category_config")).toBeGreaterThan(
         recorder.messages.map(({ event }) => event).indexOf("session_started"),
