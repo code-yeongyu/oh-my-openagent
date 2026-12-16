@@ -47,16 +47,18 @@ const GRACEFUL_WAIT_MS = 30_000
 const GRACEFUL_ANSWER_RESERVE_MS = 10_000
 
 const UNLOAD = { type: "unload_session", force: true, children: "detach" } as const
+const UPDATE_HOST =
+  "Update omo on that device and restart its host, or close the thread with force: true (its running turn is stopped)."
 
 const closeEffectId = (): string => `omo-thread-close:${randomUUID()}`
 
 const strings = (value: unknown): string[] =>
   Array.isArray(value) ? value.filter((item): item is string => typeof item === "string") : []
 
-const deliveriesOf = (value: unknown): string[] | undefined =>
-  typeof value === "object" && value !== null && !Array.isArray(value)
-    ? strings((value as JsonObject)["deliveries"])
-    : undefined
+function isRecord(value: unknown): value is JsonObject {
+  return typeof value === "object" && value !== null && !Array.isArray(value)
+}
+const deliveriesOf = (value: unknown): string[] | undefined => (isRecord(value) ? strings(value.deliveries) : undefined)
 
 /**
  * The one close ladder (#12879 audit 2), on this device's host and on another device alike. `unload_session` with force
@@ -124,7 +126,7 @@ export async function closeLadder(
           refused["reason"] === "turn_active" ? "control.close_working_unnamed" : "control.close_unread_unnamed",
           { thread: sessionId, state: describe(refused) },
           {
-            command: "unload_session",
+            command: UNLOAD.type,
             reason: refused["reason"],
             detail: refused["detail"],
             pending_deliveries: "unavailable",
@@ -142,7 +144,7 @@ export async function closeLadder(
           "control.close_unread",
           { thread: sessionId, count: String(unread.length), deliveries: unread.join(", ") },
           {
-            command: "unload_session",
+            command: UNLOAD.type,
             reason: refused["reason"],
             pending_deliveries: unread,
             retry_with: { force: true },
@@ -175,8 +177,8 @@ async function gracefulClose(
     throw refuse(
       "unsupported",
       `The engine holding thread ${sessionId} did not say whether it closes a thread gracefully.`,
-      "Update omo on that device and restart its host, or close the thread with force: true (its running turn is stopped).",
-      { command: "unload_session", capability: UNLOAD_GRACEFUL },
+      UPDATE_HOST,
+      { command: UNLOAD.type, capability: UNLOAD_GRACEFUL },
     )
   if (!facts.capabilities.includes(UNLOAD_GRACEFUL)) throw engineTooOld(sessionId, facts)
   const requested = waitMs ?? GRACEFUL_WAIT_MS
@@ -184,8 +186,7 @@ async function gracefulClose(
   const wait = waitWithinCallBudget(legCut ?? requested, GRACEFUL_ANSWER_RESERVE_MS)
   // Only a drain the leg's cap bounded names the cap: when the call budget cut it shorter, the cap did not limit it.
   const capped = legCut !== undefined && wait === legCut ? legCut : undefined
-  if (wait <= 0)
-    throw refuseWith(refusal("control.close_no_time", { thread: sessionId }, { command: "unload_session" }))
+  if (wait <= 0) throw refuseWith(refusal("control.close_no_time", { thread: sessionId }, { command: UNLOAD.type }))
   const answered = await send(
     { ...UNLOAD, sessionId, effectId: closeEffectId(), graceful: true, waitMs: wait },
     { waitMs: wait },
@@ -209,7 +210,7 @@ async function gracefulClose(
         },
         {
           ...(capped === undefined ? {} : { wait_capped: { requested_ms: requested, max_ms: capped } }),
-          command: "unload_session",
+          command: UNLOAD.type,
           reason: "turn_active",
           still_running: true,
           open: true,
@@ -225,26 +226,19 @@ async function gracefulClose(
       refusal(
         "control.close_composer_draft",
         { thread: sessionId },
-        { command: "unload_session", reason: "composer_draft" },
+        { command: UNLOAD.type, reason: "composer_draft" },
       ),
     )
   return await refusedUnload(sessionId, data, send)
 }
 
 function gracefulOf(data: JsonObject): ThreadCloseGraceful {
-  const graceful = data["graceful"]
-  const facts = typeof graceful === "object" && graceful !== null && !Array.isArray(graceful) ? graceful : {}
-  const dropped = data["dropped"]
-  const stopped = "stopped" in facts ? facts.stopped : undefined
+  const { turn, waited_ms, stopped } = isRecord(data.graceful) ? data.graceful : {}
   return {
-    turn: "turn" in facts && typeof facts.turn === "number" ? facts.turn : 0,
-    waited_ms: "waited_ms" in facts && typeof facts.waited_ms === "number" ? facts.waited_ms : 0,
-    stopped_wake_sources:
-      typeof stopped === "object" && stopped !== null && "wake_sources" in stopped ? strings(stopped.wake_sources) : [],
-    returned_user_messages:
-      typeof dropped === "object" && dropped !== null && "user_messages" in dropped
-        ? strings(dropped.user_messages)
-        : [],
+    turn: typeof turn === "number" ? turn : 0,
+    waited_ms: typeof waited_ms === "number" ? waited_ms : 0,
+    stopped_wake_sources: isRecord(stopped) ? strings(stopped.wake_sources) : [],
+    returned_user_messages: isRecord(data.dropped) ? strings(data.dropped.user_messages) : [],
   }
 }
 
@@ -297,9 +291,9 @@ function engineTooOld(sessionId: string, facts: EngineFacts): ControlRefusal {
       : `The engine holding thread ${sessionId} ${runs}: it cannot close the thread gracefully.`,
     facts.terminal
       ? "Update omo on that device and restart the terminal; until then, quit it in that terminal, or stop its turn with thread_interrupt (tool.thread_interrupt() in an eval cell)."
-      : "Update omo on that device and restart its host, or close the thread with force: true (its running turn is stopped).",
+      : UPDATE_HOST,
     {
-      command: "unload_session",
+      command: UNLOAD.type,
       capability: UNLOAD_GRACEFUL,
       reason: "engine_too_old",
       ...(version === undefined ? {} : { engine_version: version }),
@@ -318,7 +312,7 @@ async function refusedByTerminal(error: unknown, sessionId: string, send: Ladder
 function terminalRefusal(sessionId: string, facts: EngineFacts | undefined): ControlRefusal | undefined {
   if (facts?.terminal !== true) return undefined
   return facts.capabilities.includes(UNLOAD_GRACEFUL)
-    ? terminalClosesOnlyGracefully(sessionId, "unload_session")
+    ? terminalClosesOnlyGracefully(sessionId, UNLOAD.type)
     : engineTooOld(sessionId, facts)
 }
 
@@ -342,9 +336,7 @@ export function unloadAnswer(thread: string, data: JsonObject) {
 function unloadBlocked(sessionId: string, refused: JsonObject): ControlRefusal {
   const reason = refused["reason"]
   if (reason === "host_draining")
-    return refuseWith(
-      refusal("control.close_host_draining", { thread: sessionId }, { command: "unload_session", reason }),
-    )
+    return refuseWith(refusal("control.close_host_draining", { thread: sessionId }, { command: UNLOAD.type, reason }))
   // The engine's detail names which blocker held the session (#14169): without it a caller cannot tell a turn, a
   // bash command or an unwritten delivery apart.
   const detail = refused["detail"]
@@ -355,7 +347,7 @@ function unloadBlocked(sessionId: string, refused: JsonObject): ControlRefusal {
       typeof detail === "string" ? "control.close_refused_detail" : "control.close_refused",
       { thread: sessionId, reason: String(reason), ...(typeof detail === "string" ? { detail } : {}) },
       {
-        command: "unload_session",
+        command: UNLOAD.type,
         reason,
         detail,
         ...(dropped === undefined || dropped.length === 0 ? {} : { dropped_deliveries: dropped }),
