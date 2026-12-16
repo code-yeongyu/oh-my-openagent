@@ -20,20 +20,22 @@ export function loadWorkflow(file: string) {
   return workflow.parse(Bun.YAML.parse(readWorkflow(file)))
 }
 
-export const calls = readdirSync(WORKFLOWS_DIR)
-  .filter((file) => file.endsWith(".yml") || file.endsWith(".yaml"))
-  .flatMap((file) => {
-    const caller = loadWorkflow(file)
-    return Object.entries(caller.jobs).flatMap(([name, definition]) => {
-      if (!definition.uses?.startsWith(LOCAL_WORKFLOW)) return []
-      return [
-        {
-          caller: `${file}/${name}`,
-          callee: definition.uses.slice(LOCAL_WORKFLOW.length),
-          passed: definition.secrets,
-          permissions: definition.permissions,
-          defaults: caller.permissions,
-        },
-      ]
-    })
+export const workflowFiles = readdirSync(WORKFLOWS_DIR).filter(
+  (file) => file.endsWith(".yml") || file.endsWith(".yaml"),
+)
+
+export const calls = workflowFiles.flatMap((file) => {
+  const caller = loadWorkflow(file)
+  return Object.entries(caller.jobs).flatMap(([name, definition]) => {
+    if (!definition.uses?.startsWith(LOCAL_WORKFLOW)) return []
+    return [
+      {
+        caller: `${file}/${name}`,
+        callee: definition.uses.slice(LOCAL_WORKFLOW.length),
+        passed: definition.secrets,
+        permissions: definition.permissions,
+        defaults: caller.permissions,
+      },
+    ]
   })
+})

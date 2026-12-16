@@ -2438,6 +2438,8 @@ jobs:
       - name: Verify the release notes exist on the prepared source
         env:
           VERSION: ${{ needs.release-metadata.outputs.version }}
+          RELEASE_NOTES_PRIVATE_NAMES: ${{ secrets.RELEASE_NOTES_PRIVATE_NAMES }}
+          CI_RELEASE_NOTES_REQUIRE_DENY: "1"
         run: bun run script/print-release-notes.ts "$VERSION" > /dev/null
 
       - name: Write job summary
@@ -2451,6 +2453,72 @@ jobs:
             - Fails closed when the section is absent, empty, or duplicated.
             - Runs before the platform builds so a source without notes cannot burn a tag.
           JOB_SUMMARY_NEXT: Add changes/unreleased fragments and prepare a fresh release state.
+        run: GITHUB_STEP_SUMMARY="$GITHUB_STEP_SUMMARY" bash .github/scripts/write-job-summary.sh
+
+  # Renders the release body with the private-names deny list (#13162) and installs and builds nothing: only its render
+  # step sees the list, and release-build, which installs and builds, stays keyless (#16569) and takes the notes as an
+  # artifact. The release scripts it runs are dependency-free.
+  release-notes:
+    # Pin until this release/deploy path is proven on Ubuntu 26.04: #9939.
+    runs-on: ubuntu-24.04
+    timeout-minutes: 10
+    needs: [release-metadata, prepare-release-state]
+    permissions:
+      contents: read
+    if: >-
+      always() &&
+      inputs.prepared_release_sha != '' &&
+      inputs.lazycodex_only != true &&
+      needs.release-metadata.result == 'success' &&
+      needs.prepare-release-state.result == 'success'
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          fetch-depth: 0
+          ref: ${{ needs.prepare-release-state.outputs.release_sha }}
+          persist-credentials: false
+
+      - run: git fetch --force --tags
+
+      - uses: oven-sh/setup-bun@v2
+        with:
+          bun-version: "1.4.4"
+
+      - name: Render the release notes
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+          VERSION: ${{ needs.release-metadata.outputs.version }}
+          RELEASE_NOTES_PRIVATE_NAMES: ${{ secrets.RELEASE_NOTES_PRIVATE_NAMES }}
+          CI_RELEASE_NOTES_REQUIRE_DENY: "1"
+        run: |
+          # The release body comes from the CHANGELOG section stamped into the released commit,
+          # so the notes are reviewed in the release PR rather than written after publication.
+          # Fail-closed: a missing or empty section aborts before the release is created.
+          set -euo pipefail
+          bun run script/generate-changelog.ts > /tmp/contributors.md || true
+          mkdir -p "$RUNNER_TEMP/release-notes"
+          bun run script/print-release-notes.ts "$VERSION" /tmp/contributors.md > "$RUNNER_TEMP/release-notes/changelog.md"
+          cat "$RUNNER_TEMP/release-notes/changelog.md"
+
+      - name: Upload the release notes
+        uses: actions/upload-artifact@v6
+        with:
+          name: release-notes
+          path: ${{ runner.temp }}/release-notes
+          if-no-files-found: error
+          retention-days: 7
+          overwrite: true
+
+      - name: Write job summary
+        if: always()
+        shell: bash
+        env:
+          JOB_SUMMARY_TITLE: Release notes
+          JOB_SUMMARY_STATUS: ${{ job.status }}
+          JOB_SUMMARY_DETAILS: |
+            - Renders this version's release body from the released commit's CHANGELOG section, redacted against the private-names deny list.
+            - The only release job that reads the deny list; it installs and builds nothing and hands the notes to release-build.
+          JOB_SUMMARY_NEXT: Read the render step; a deny-list match or a missing section fails it closed.
         run: GITHUB_STEP_SUMMARY="$GITHUB_STEP_SUMMARY" bash .github/scripts/write-job-summary.sh
 
   publish-platform:
@@ -2489,7 +2557,7 @@ jobs:
     # Pin until this release/deploy path is proven on Ubuntu 26.04: #9939.
     runs-on: ubuntu-24.04
     timeout-minutes: 30
-    needs: [release-metadata, prepare-release-state, publish-main, publish-platform, gate-reuse]
+    needs: [release-metadata, prepare-release-state, publish-main, publish-platform, gate-reuse, release-notes]
     permissions:
       contents: read
     outputs:
@@ -2504,7 +2572,8 @@ jobs:
       needs.release-metadata.result == 'success' &&
       needs.prepare-release-state.result == 'success' &&
       needs.publish-main.result == 'success' &&
-      (inputs.skip_platform == true || inputs.lazycodex_only == true || needs.publish-platform.result == 'success')
+      (inputs.skip_platform == true || inputs.lazycodex_only == true || needs.publish-platform.result == 'success') &&
+      (inputs.lazycodex_only == true || needs.release-notes.result == 'success')
     steps:
       - uses: actions/checkout@v7
         with:
@@ -2521,20 +2590,13 @@ jobs:
       - name: Install dependencies
         run: bun install --frozen-lockfile --ignore-scripts
 
-      - name: Generate changelog
+      # release-notes rendered the body with the deny list, which this installing job never sees (#13162).
+      - name: Take the release notes
         if: inputs.lazycodex_only != true
-        env:
-          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
-          VERSION: ${{ needs.release-metadata.outputs.version }}
-        run: |
-          # The release body comes from the CHANGELOG section stamped into the released commit,
-          # so the notes are reviewed in the release PR rather than written after publication.
-          # Fail-closed: a missing or empty section aborts before the release is created.
-          set -euo pipefail
-          bun run script/generate-changelog.ts > /tmp/contributors.md || true
-          mkdir -p "$RUNNER_TEMP/release-handoff"
-          bun run script/print-release-notes.ts "$VERSION" /tmp/contributors.md > "$RUNNER_TEMP/release-handoff/changelog.md"
-          cat "$RUNNER_TEMP/release-handoff/changelog.md"
+        uses: actions/download-artifact@v8
+        with:
+          name: release-notes
+          path: ${{ runner.temp }}/release-handoff
 
 
 
@@ -2654,7 +2716,7 @@ jobs:
           JOB_SUMMARY_TITLE: Release build
           JOB_SUMMARY_STATUS: ${{ job.status }}
           JOB_SUMMARY_DETAILS: |
-            - Renders the release notes and builds the LazyCodex marketplace commit, with no release credential.
+            - Takes the release notes from release-notes and builds the LazyCodex marketplace commit, with no release credential.
             - Hands both to release as one artifact named by its SHA256SUMS digest.
           JOB_SUMMARY_NEXT: Inspect the first failing changelog, marketplace build or payload step.
         run: GITHUB_STEP_SUMMARY="$GITHUB_STEP_SUMMARY" bash .github/scripts/write-job-summary.sh
