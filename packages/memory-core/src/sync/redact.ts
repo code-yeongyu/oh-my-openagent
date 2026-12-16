@@ -326,10 +326,24 @@ export function redactSecretLikeMaterial(value: string): string {
   let redacted = ""
   let cursor = 0
   for (const span of merged) {
-    redacted += `${value.slice(cursor, span.start)}${MASK}`
+    redacted += `${value.slice(cursor, span.start)}${maskSpan(value.slice(span.start, span.end))}`
     cursor = span.end
   }
   return `${redacted}${value.slice(cursor)}`
+}
+
+/** A key written as a string (`apiKey": "..."`) up to the opening quote of its quoted value, then that value. */
+const QUOTED_KEY_QUOTED_VALUE = /^([^"'\r\n]*["']\s*[:=]\s*)(["'])[^\r\n]*\2$/
+
+/**
+ * A credential written as a quoted key and a quoted value (JSON, YAML) keeps its key, separator and quotes, and only
+ * the value between the quotes is masked, so `{"apiKey":"v"}` stays readable JSON (`{"apiKey":"***"}`).
+ */
+function maskSpan(span: string): string {
+  const quoted = QUOTED_KEY_QUOTED_VALUE.exec(span)
+  if (quoted === null) return MASK
+  const [, key, quote] = quoted
+  return `${key}${quote}${MASK}${quote}`
 }
 
 function findPemBlock(value: string, from = 0): { readonly start: number; readonly end: number } | undefined {

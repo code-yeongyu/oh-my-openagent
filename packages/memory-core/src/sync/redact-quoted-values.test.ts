@@ -31,6 +31,17 @@ describe("secret scanner: credential assignments whose value is quoted", () => {
     expect(masked).toBe('connect({ ***, user: "bob" })')
   })
 
+  it("#given a JSON object with a quoted credential key #when redacted #then only the value between its quotes is masked", () => {
+    // given
+    const json = '{"apiKey":"sk-proj-abcDEF123_456","url":"https://example.com/x"}'
+
+    // when
+    const masked = redactSecretLikeMaterial(json)
+
+    // then
+    expect(masked).toBe('{"apiKey":"***","url":"https://example.com/x"}')
+  })
+
   it("#given a JSON password holding an escaped quote #when redacted #then the whole value is masked and the next member survives", () => {
     // given
     const json = String.raw`{"password":"abc\"SuffixExample9","user":"keepme"}`
@@ -39,7 +50,7 @@ describe("secret scanner: credential assignments whose value is quoted", () => {
     const masked = redactSecretLikeMaterial(json)
 
     // then
-    expect(masked).toBe('{"***,"user":"keepme"}')
+    expect(masked).toBe('{"password":"***","user":"keepme"}')
     expect(masked).not.toContain("SuffixExample9")
   })
 
@@ -51,7 +62,7 @@ describe("secret scanner: credential assignments whose value is quoted", () => {
     const masked = redactSecretLikeMaterial(json)
 
     // then
-    expect(masked).toBe('{"***,"user":"keepme"}')
+    expect(masked).toBe('{"password":"***","user":"keepme"}')
   })
 
   it("#given an odd backslash run before a quote #when redacted #then the escaped quote stays inside the value", () => {
@@ -130,7 +141,7 @@ describe("secret scanner: credential assignments whose key is quoted", () => {
     const masked = redactSecretLikeMaterial(json)
 
     // then
-    expect(masked).toBe('{"user":"bob","***,"n":3}')
+    expect(masked).toBe('{"user":"bob","password":"***","n":3}')
   })
 
   it("#given a quoted whitespace-split key #when scanned #then it is a split_credential_assignment", () => {
@@ -142,7 +153,7 @@ describe("secret scanner: credential assignments whose key is quoted", () => {
 
     // then
     expect(matches.map((match) => match.class)).toEqual(["split_credential_assignment"])
-    expect(redactSecretLikeMaterial(text)).toBe('"***')
+    expect(redactSecretLikeMaterial(text)).toBe('"p a s s w o r d" : "***"')
   })
 
   const notSecrets = [
