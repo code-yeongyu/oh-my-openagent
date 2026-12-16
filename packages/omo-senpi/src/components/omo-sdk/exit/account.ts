@@ -44,8 +44,12 @@ const ACCOUNT_STORE: readonly ExitRule[] = [
   { code: "unsupported", exit: 1 },
 ]
 
-/** `omo account devices revoke`: 1 no such device or a name mismatch, 2 invalid input, 4 signed out, 5 ended, 7 locked, 9 store unavailable. */
+/**
+ * `omo account devices revoke`: 1 no such device or a name mismatch, 2 invalid input, 4 signed out, 5 ended, 7 locked,
+ * 9 store unavailable, 11 the account has not accepted the current Terms.
+ */
 const ACCOUNT_DEVICES_REVOKE: readonly ExitRule[] = [
+  { code: "service_refused", details: { code: "terms_not_accepted" }, exit: 11 },
   { code: "confirmation_mismatch", exit: 1 },
   { code: "invalid_arguments", exit: 2 },
   { code: "signed_out", exit: 4 },

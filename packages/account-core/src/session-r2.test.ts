@@ -1,7 +1,7 @@
 import { expect, onTestFinished, spyOn, test } from "bun:test"
 import { inspect } from "node:util"
 import { createSession } from "./session"
-import { SignInError } from "./protocol"
+import { ApiRefusal, refusalGuidance, SignInError } from "./protocol"
 import { clock, fakeApi, grant, memorySecrets, noOwnDevice, privateKeys, refusal, temporaryHome } from "./test-support"
 
 const expired = { ...grant, ...privateKeys, accessTokenExpiresAt: "2000-01-01T00:00:00Z" }
@@ -106,6 +106,31 @@ test("refresh 429 restores the original record and a later retry succeeds", asyn
   const session = createSession({ beforeKeysDiscarded: async () => undefined, api, store, home: await temporaryHome() })
   const error: unknown = await session.accessToken().catch((error) => error)
   expect(error).toMatchObject({ retryable: true })
+  expect(await store.read()).toEqual(persisted)
+  expect(await session.accessToken()).toBe(grant.accessToken)
+  expect(refreshes).toBe(2)
+})
+
+// #16992: the service refuses a refresh with 403 terms_not_accepted until the account accepts the current Terms. The token
+// was not consumed, so the record is restored (never left uncertain) and the refusal reaches the caller as itself.
+test("refresh 403 terms_not_accepted restores the original record and a retry after acceptance succeeds", async () => {
+  let refreshes = 0
+  const api = fakeApi(
+    (request) =>
+      noOwnDevice(request) ??
+      (++refreshes === 1
+        ? refusal("terms_not_accepted", undefined, 403)
+        : Response.json({ ...grant, refreshToken: "rotated" })),
+  )
+  const store = memorySecrets().store(api)
+  await store.write(expired)
+  const persisted = await store.read()
+  const session = createSession({ beforeKeysDiscarded: async () => undefined, api, store, home: await temporaryHome() })
+  const error: unknown = await session.accessToken().catch((error) => error)
+  expect(error).toBeInstanceOf(ApiRefusal)
+  expect(error).toMatchObject({ code: "terms_not_accepted", status: 403, retryable: false })
+  if (!(error instanceof ApiRefusal)) throw error
+  expect(refusalGuidance(error.code, error.status)).toBe("accept_terms")
   expect(await store.read()).toEqual(persisted)
   expect(await session.accessToken()).toBe(grant.accessToken)
   expect(refreshes).toBe(2)

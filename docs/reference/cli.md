@@ -99,6 +99,8 @@ diagnostics go to stderr.
 | 7 | Keychain locked: `{"keychain":"locked"}` |
 | 8 | Keychain unavailable: `{"keychain":"unavailable"}` |
 | 9 | Native storage failure or timeout: `{"error":"store-unavailable"}` |
+| 10 | Signed out by `omo logout`: `{"signedIn":false,"signedOut":...}` |
+| 11 | The account has not accepted the current Terms: `{"terms":"not_accepted"}`. The sign-in is kept; accept the Terms on your OmO account page, then retry |
 
 `omo account show` prints one JSON object and does not refresh the sign-in. A signed-in object includes `refreshState`:
 

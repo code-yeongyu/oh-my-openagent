@@ -234,9 +234,12 @@ export function createSession(options: {
           error.code,
         )
       }
+      // A definitive refusal that consumed nothing: the original record is restored and the refusal reaches the caller.
+      // terms_not_accepted (#16992) holds until the account accepts the current Terms; the same token works after that.
       if (
         (error instanceof RequestFailure && error.notSent) ||
-        (error instanceof ApiRefusal && error.status === 429 && error.code === "rate_limited")
+        (error instanceof ApiRefusal && error.status === 429 && error.code === "rate_limited") ||
+        (error instanceof ApiRefusal && error.status === 403 && error.code === "terms_not_accepted")
       ) {
         await store.write(current)
         throw error
