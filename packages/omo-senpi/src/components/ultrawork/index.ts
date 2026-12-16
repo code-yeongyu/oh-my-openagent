@@ -5,6 +5,7 @@ import type { ComponentContext, OmoSenpiComponent, SenpiExtensionAPI } from "../
 import { classifyUltraworkInput, isUltraworkInput, type InputAttribution, type InputSource } from "./classify-input"
 import { ULTRAWORK_DIRECTIVES, ultraworkDirectiveFor } from "./directive-variants"
 import * as keywordDetector from "./keyword-detector-settings"
+import { latestNotepadOnBranch, NOTEPAD_NOTICE_TYPE, notepadNotice } from "./notepad-recovery"
 import { type SessionArming, sharedSessionArming, snapshotSessionArming } from "./session-arming"
 
 export {
@@ -115,11 +116,15 @@ export function createUltraworkComponent(
       pi.on("session_before_switch", (_payload: unknown, eventCtx: unknown) => {
         arming.trackSession(sessionIdFromEventCtx(eventCtx))
       })
-      pi.on("session_compact", (payload: unknown, eventCtx: unknown) => {
+      pi.on("session_compact", async (payload: unknown, eventCtx: unknown) => {
         // A REJECTED compaction leaves the transcript (and the directive) intact;
         // re-arming there would re-inject ~17KB the session still holds.
         if (isRejectedCompaction(payload)) return
         arming.rearmOnCompact(sessionIdFromEventCtx(eventCtx))
+        if (keywordDetector.isUltraworkFlagDisabled(ctx)) return
+        const path = await latestNotepadOnBranch(eventCtx)
+        if (path === undefined) return
+        pi.sendMessage({ customType: NOTEPAD_NOTICE_TYPE, content: notepadNotice(path), display: false })
       })
     },
   }

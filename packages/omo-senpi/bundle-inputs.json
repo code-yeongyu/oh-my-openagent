@@ -2320,6 +2320,7 @@
     "packages/omo-senpi/src/components/ultrawork/generated-directive.ts",
     "packages/omo-senpi/src/components/ultrawork/index.ts",
     "packages/omo-senpi/src/components/ultrawork/keyword-detector-settings.ts",
+    "packages/omo-senpi/src/components/ultrawork/notepad-recovery.ts",
     "packages/omo-senpi/src/components/ultrawork/session-arming.ts",
     "packages/omo-senpi/src/components/ulw-execute-continuation/agent-end-eligibility.ts",
     "packages/omo-senpi/src/components/ulw-execute-continuation/boulder-eligibility.ts",
