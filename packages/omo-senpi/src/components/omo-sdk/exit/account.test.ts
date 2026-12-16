@@ -5,6 +5,7 @@ import {
   DedicatedStoreError,
   InvalidCredentialState,
   KeychainApprovalPendingError,
+  KeychainDeleteRefusedError,
   KeychainItemNotOwnedError,
   KeychainLockedError,
   SecretServiceUnavailableError,
@@ -67,6 +68,7 @@ const STORE_ERRORS = [
   new CredentialStoreError("unreadable"),
   new DedicatedStoreError("damaged"),
   new KeychainItemNotOwnedError("not owned"),
+  new KeychainDeleteRefusedError("refused", -25293),
   new KeychainApprovalPendingError("pending"),
 ]
 for (const route of ["account show", "account forget", "account store enable", "account store disable"])
