@@ -21,6 +21,7 @@ export const ROOT_CALL_ANSWERS: { readonly [K in RootCallKey]: (typeof ROOT_CALL
   "threads.create": "thread",
   "threads.resume": "thread",
   "threads.interrupt": "thread",
+  "threads.restart": "thread",
   "threads.retract": "thread",
   "threads.close": "thread",
   "threads.unload": "thread",

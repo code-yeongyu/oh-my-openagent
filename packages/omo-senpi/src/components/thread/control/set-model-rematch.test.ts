@@ -34,6 +34,7 @@ function rematchControl(states: (SessionModelState | undefined | Error)[]): Sess
     getMessages: unused("getMessages"),
     waitSettled: unused("waitSettled"),
     running: unused("running"),
+    inUse: unused("inUse"),
     setArchived: unused("setArchived"),
     listed: unused("listed"),
   }

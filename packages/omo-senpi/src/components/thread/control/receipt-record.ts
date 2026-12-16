@@ -87,6 +87,12 @@ const success: Readonly<Record<string, Shape>> = {
     turn_id: "id",
     background: { status: "closed", stopped: job, failed: { ...job, reason: "jobReason" } },
   },
+  thread_restart: {
+    reason: "closed",
+    engine_version: "closed",
+    previous_engine_version: "closed",
+    installed_version: "closed",
+  },
   thread_retract: { turn_id: "id", reason: "closed", status: "closed" },
   thread_rename: alias,
   thread_set_model: { model, model_switch: "closed", in_effect: switchState, pending: switchState },

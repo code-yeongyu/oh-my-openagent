@@ -42,6 +42,7 @@
     "threads.list": "T2",
     "threads.read": "T2",
     "threads.rename": "T2",
+    "threads.restart": "T1b",
     "threads.resume": "T1b",
     "threads.retract": "T1b",
     "threads.setModel": "T2",

@@ -113,6 +113,14 @@ const answers = {
   thread_send: { ...row, delivery, deduplicated: false, effective_mode: "follow_up" },
   thread_handoff: { ...row, delivery, deduplicated: false, resolved_by: "exact_name" },
   thread_interrupt: { kind: "ok", thread: "t-1", interrupted: true, background: { status: "not_supported" } },
+  thread_restart: {
+    kind: "ok",
+    thread: "t-1",
+    restarted: true,
+    previous_engine_version: "2026.11.19-3",
+    engine_version: "2026.12.9",
+    installed_version: "2026.12.9",
+  },
   thread_retract: {
     kind: "ok",
     thread: "t-1",

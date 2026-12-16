@@ -319,8 +319,6 @@ const PR_EVENT_SIGNAL =
   "no checkout and no compute (two echo steps) on every pull request event, labels included; a machine start per event buys nothing"
 const FORK_DATA_BOOKKEEPING =
   "workflow_run bookkeeping over pull request data, forks included; never on a dedicated runner"
-const WRITE_TOKEN =
-  "writes the draft release with a contents: write token; a write-scoped token stays off third-party runners"
 
 const MUTATES_HOST =
   "loads a kernel module, adds an input device and starts Xorg; its probe refuses any runner but a GitHub-hosted one (xorg-uinput-probe.ts)"
@@ -339,7 +337,6 @@ const HOSTED_ALLOWED: Readonly<Record<string, string>> = {
   "get-worker-deploy.yml/deploy-dry-run ubuntu-24.04": DEPLOY_DRY_RUN,
   "web-deploy.yml/deploy-dry-run ubuntu-24.04": DEPLOY_DRY_RUN,
   "ci.yml/codex-compatibility windows-latest": WINDOWS_CI,
-  "ci.yml/draft-release ubuntu-24.04": WRITE_TOKEN,
   "ci.yml/macos-combined-1 macos-latest": MACOS_CI,
   "ci.yml/macos-combined-2 macos-latest": MACOS_CI,
   "ci.yml/macos-combined-3 macos-latest": MACOS_CI,
@@ -411,7 +408,6 @@ const HOSTED_ALLOWED: Readonly<Record<string, string>> = {
   "publish.yml/tag-prepared-source ubuntu-24.04": RELEASE_LANE,
   "publish.yml/unpin-ci ubuntu-24.04": RELEASE_LANE,
   "publish.yml/verify-exact-pinned-stamp ubuntu-24.04": RELEASE_LANE,
-  "publish.yml/verify-release-notes ubuntu-24.04": RELEASE_LANE,
   "windows-flake-soak.yml/soak windows-latest": WINDOWS,
 }
 
