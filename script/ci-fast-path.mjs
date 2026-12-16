@@ -55,13 +55,19 @@ function readWorkingTreeFile(path) {
   }
 }
 
-// The changed hunks of one file between the pull request's base and the checked-out merge commit, or undefined when
-// the step names no range (the probe then reads the whole file).
-function diffReader(baseSha, headSha) {
+// Hosted CI, the scope canary and the whole-run planner must probe the same literal file as raw text.
+// An unavailable or empty per-file diff tells the classifier to inspect the whole file instead.
+export function diffReader(baseSha, headSha, cwd = process.cwd()) {
   if (!baseSha || !headSha) return () => undefined
+  const args = ["--literal-pathspecs", "diff", "--no-color", "--text", "--no-textconv", "--no-ext-diff", "-U3"]
   return (path) => {
     try {
-      return execFileSync("git", ["diff", "--no-color", "-U3", baseSha, headSha, "--", path], { encoding: "utf8" })
+      const diff = execFileSync("git", [...args, baseSha, headSha, "--", path], {
+        cwd,
+        encoding: "utf8",
+        maxBuffer: 64 * 1024 * 1024,
+      })
+      return diff === "" ? undefined : diff
     } catch {
       return undefined
     }
@@ -130,7 +136,6 @@ export function classifyCiMode({
   const webOnly = diffAvailable && changedPaths.length > 0 && changedPaths.every(isWebPath)
   const runtimeTouching = !diffAvailable || changedPaths.some(isRuntimePath)
 
-  const runHeavy = classificationEvent === "push" || !webOnly
   const everyOs = platformRun || (classificationEvent === "push" && !(eventName === "push" && ref === "refs/heads/dev"))
   const eventReason = everyOs ? `every OS on ${platformRun ? "dev's platform run" : eventName}` : "a light dev push"
   const platforms =
@@ -152,9 +157,14 @@ export function classifyCiMode({
   }
   // Any non-Linux leg: a dev push's light set and a pull request's Linux-only run are the two false cases.
   const fullMatrix = macosMatrix || windowsMatrix
+  // A web dependency change can still require platform jobs (#16781). Their guards
+  // require actual test results, so the web fast path cannot suppress those jobs.
+  const runHeavy = classificationEvent === "push" || !webOnly || fullMatrix
   // A dev push runs the light set (lint, typecheck, build, bundle and payload checks) on every commit; the Linux test
   // jobs run with the platform matrix on the newest commit, in ci-platform.yml (#16412). Every other heavy run tests.
   const runTests = runHeavy && (classificationEvent !== "push" || fullMatrix)
+  // Only a light web pull request needs the separate root reader suite (#16739).
+  const webDocTests = !runHeavy
 
   return {
     generatedReleasePush,
@@ -166,6 +176,7 @@ export function classifyCiMode({
     windowsMatrix,
     osReasons,
     runtimeTouching,
+    webDocTests,
   }
 }
 

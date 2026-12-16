@@ -1,10 +1,11 @@
-import { mkdirSync, mkdtempSync, rmSync, writeFileSync } from "node:fs"
+import { mkdirSync, mkdtempSync, writeFileSync } from "node:fs"
 import { tmpdir } from "node:os"
 import { join } from "node:path"
 
 import type { ToolDefinition } from "@code-yeongyu/senpi"
 import { Type } from "typebox"
 
+import { removeTree } from "../../../../../test-support/remove-tree"
 import { loadSenpiBarrel } from "../../lazy/senpi-barrel"
 import { InProcessRunner } from "../../runners/in-process"
 import { createInProcessManagedRunner } from "../runner"
@@ -166,7 +167,10 @@ export async function createModelChainWorld(
         )
         for (const engine of engines.splice(0)) await engine.stop()
       } finally {
-        rmSync(root, { recursive: true, force: true })
+        // Windows can still list a file the stopped engine just closed, and Bun's recursive rm then reports success
+        // but leaves the root (#11806 class), which the end-of-run check found long after this case passed (#16736).
+        // The verified remover retries until the root is gone, or fails this case by name.
+        await removeTree(root)
       }
     },
   }

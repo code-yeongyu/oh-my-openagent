@@ -121,6 +121,7 @@ describe("ci-mode OS matrix", () => {
       windowsMatrix: false,
       osReasons: { macos: "no changed path needs macOS", windows: "no changed path needs Windows" },
       runtimeTouching: false,
+      webDocTests: false,
     })
   })
 })

@@ -298,7 +298,7 @@ const MACOS =
 const RELEASE_LANE =
   "release path: placed by the omo-release lane (#16569); hosted keeps npm provenance (OIDC) and publish keys"
 const RELEASE_KEYLESS =
-  "release generation split from its key job (#16569): publish.yml also runs on workflow_run, which a fork's CI run can start, so the file names no dedicated runner"
+  "keyless half of a release job split from its key job (#16569): publish.yml also runs on workflow_run, which a fork's CI run can start, so the file names no dedicated runner"
 const PR_EVENT_SIGNAL =
   "no checkout and no compute (two echo steps) on every pull request event, labels included; a machine start per event buys nothing"
 const FORK_DATA_BOOKKEEPING =
@@ -308,6 +308,8 @@ const WRITE_TOKEN =
 
 const MUTATES_HOST =
   "loads a kernel module, adds an input device and starts Xorg; its probe refuses any runner but a GitHub-hosted one (xorg-uinput-probe.ts)"
+const REAL_FILESYSTEMS =
+  "loop-mounts btrfs and ext4 images and loads the zfs module; the InstaBox VM kernel has no btrfs (#16872)"
 const DEPLOY_DRY_RUN =
   "proves the hosted deploy job's exact path (digest check, unpack, wrangler) with --dry-run and no token; dispatch with dry_run only"
 
@@ -317,10 +319,12 @@ const DEPLOY_DRY_RUN =
  */
 const HOSTED_ALLOWED: Readonly<Record<string, string>> = {
   "computer-live-linux.yml/xorg-uinput ubuntu-26.04": MUTATES_HOST,
+  "isolation-linux-fs.yml/linux-fs ubuntu-26.04": REAL_FILESYSTEMS,
   "get-worker-deploy.yml/deploy-dry-run ubuntu-24.04": DEPLOY_DRY_RUN,
   "web-deploy.yml/deploy-dry-run ubuntu-24.04": DEPLOY_DRY_RUN,
   "ci.yml/codex-compatibility windows-latest": WINDOWS_CI,
   "ci.yml/draft-release ubuntu-24.04": WRITE_TOKEN,
+  "pin-bump-goldens.yml/record ubuntu-24.04": WRITE_TOKEN,
   "ci.yml/macos-combined-1 macos-latest": MACOS_CI,
   "ci.yml/macos-combined-2 macos-latest": MACOS_CI,
   "ci.yml/macos-combined-3 macos-latest": MACOS_CI,
@@ -347,6 +351,8 @@ const HOSTED_ALLOWED: Readonly<Record<string, string>> = {
   "computer-live-macos-probe.yml/probe macos-26": MACOS,
   "computer-live-windows-full.yml/host windows-latest": WINDOWS,
   "computer-live-windows-full.yml/session windows-latest": WINDOWS,
+  "computer-uia-settle.yml/uia-settle windows-11-arm": WINDOWS,
+  "computer-uia-settle.yml/uia-settle windows-latest": WINDOWS,
   "computer-sentinel-macos.yml/sentinel-selftest macos-15": MACOS,
   "computer-sentinel-macos.yml/sentinel-selftest macos-26": MACOS,
   "desktop-engine.yml/native-contract macos-14": RELEASE_LANE,
@@ -363,8 +369,6 @@ const HOSTED_ALLOWED: Readonly<Record<string, string>> = {
   "get-worker-ci.yml/install-windows windows-latest": WINDOWS,
   "git-job-helper.yml/windows-helper windows-11-arm": WINDOWS,
   "git-job-helper.yml/windows-helper windows-latest": WINDOWS,
-  "memory-takeover-trace.yml/trace macos-latest": MACOS,
-  "memory-takeover-trace.yml/trace windows-latest": WINDOWS,
   "pr-automation-signal.yml/signal ubuntu-latest": PR_EVENT_SIGNAL,
   "pr-automation.yml/automation ubuntu-26.04": FORK_DATA_BOOKKEEPING,
   "publish-platform.yml/build windows-latest": WINDOWS,
@@ -380,9 +384,11 @@ const HOSTED_ALLOWED: Readonly<Record<string, string>> = {
   "publish.yml/emergency-verify ubuntu-24.04": RELEASE_LANE,
   "publish.yml/gate-reuse ubuntu-24.04": RELEASE_LANE,
   "publish.yml/generate-release-state ubuntu-24.04": RELEASE_KEYLESS,
+  "publish.yml/release-build ubuntu-24.04": RELEASE_KEYLESS,
   "publish.yml/landing-alert ubuntu-24.04": RELEASE_LANE,
   "publish.yml/pin-ci ubuntu-24.04": RELEASE_LANE,
   "publish.yml/publish-main ubuntu-24.04": RELEASE_LANE,
+  "publish.yml/post-publish-verify ubuntu-24.04": RELEASE_KEYLESS,
   "publish.yml/publish-wrapper ubuntu-24.04": RELEASE_LANE,
   "publish.yml/registry-wait ubuntu-24.04": RELEASE_LANE,
   "publish.yml/release-announce-recovery ubuntu-24.04": RELEASE_LANE,
@@ -397,15 +403,11 @@ const HOSTED_ALLOWED: Readonly<Record<string, string>> = {
 /** Key jobs that may run somewhere other than a literal hosted ubuntu-* label, or with build steps, and why. */
 const KEY_JOB_EXCEPTIONS: Readonly<Record<string, string>> = {}
 
-const KEY_PENDING_RELEASE = "omo-release lane, #16569"
 /**
  * Shrink-only: key jobs still being moved to minimal hosted jobs. Delete an entry in the PR that moves its job; an entry
  * whose job already complies fails. A job listed here may also still resolve to InstaBox for a fork's own push or dispatch.
  */
-const KEY_JOB_PENDING: Readonly<Record<string, string>> = {
-  "publish.yml/release": KEY_PENDING_RELEASE,
-  "publish.yml/post-publish-verify": KEY_PENDING_RELEASE,
-}
+const KEY_JOB_PENDING: Readonly<Record<string, string>> = {}
 
 // --- key jobs ------------------------------------------------------------------------------------------------------
 

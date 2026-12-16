@@ -65,11 +65,11 @@ test("#given a worktree-only legacy target #when dream starts #then its audit is
   expect(existsSync(join(parentRepo, "reference/only-worktree.md"))).toBe(false)
 })
 
-test("#given a reflection or dream run #when it starts #then the child gets the file tools the persona needs and nothing else (#15772)", async () => {
+test("#given a reflection or dream run #when it starts #then the child gets memory file tools and no shell (#15772, #16172)", async () => {
   for (const dream of [false, true]) {
     const { prepared } = await payload(dream)
     const tools = prepared.args[prepared.args.indexOf("--tools") + 1]
-    expect(tools?.split(",").sort()).toEqual(["bash", "edit", "find", "grep", "ls", "read", "write"])
+    expect(tools?.split(",").sort()).toEqual(["edit", "find", "grep", "ls", "read", "write"])
   }
 })
 
