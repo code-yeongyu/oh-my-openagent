@@ -31,6 +31,7 @@ export const ACCOUNT_EXIT = {
   keychainUnavailable: 8,
   storeUnavailable: 9,
   loggedOut: 10,
+  termsNotAccepted: 12,
 } as const
 
 export interface AccountShowDependencies {

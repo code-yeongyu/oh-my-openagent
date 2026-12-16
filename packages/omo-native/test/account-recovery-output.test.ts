@@ -93,6 +93,34 @@ test.each([
   expect(reads).toBe(1)
 })
 
+// #16992: a refresh refused with terms_not_accepted is its own outcome: exit 12 and one JSON line, the message on
+// stderr, and the stored sign-in left as it was so a retry after accepting the Terms needs no new sign-in.
+test("a token refresh refused with terms_not_accepted exits 12 with the terms JSON and keeps the sign-in", async () => {
+  const api = fakeApi(() => refusal("terms_not_accepted", undefined, 403))
+  const store = memorySecrets().store(api)
+  await store.write(expired)
+  const persisted = await store.read()
+  const output: unknown[] = []
+  const errors: string[] = []
+  const exit = await runAccountVerb(
+    {
+      api,
+      store,
+      home: await temporaryHome(),
+      pinDir: () => "",
+      readStdin: async () => "",
+      output: (line) => output.push(JSON.parse(line)),
+      error: (line) => errors.push(line),
+    },
+    ["token"],
+  )
+  expect(ACCOUNT_EXIT.termsNotAccepted).toBe(12)
+  expect(exit).toBe(ACCOUNT_EXIT.termsNotAccepted)
+  expect(output).toEqual([{ terms: "not_accepted" }])
+  expect(errors).toHaveLength(1)
+  expect(await store.read()).toEqual(persisted)
+})
+
 // desktop#8613: the desktop's token call waited for the lock while another process (memory sync, a terminal) was inside
 // a renewal. That renewal's journal is not a verdict, so the answer is exit 6, never the exit 5 that signs the desktop out.
 test.each([
