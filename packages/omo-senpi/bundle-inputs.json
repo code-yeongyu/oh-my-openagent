@@ -1116,6 +1116,7 @@
     "packages/omo-senpi/src/components/bundled-skills/contributed-skill.ts",
     "packages/omo-senpi/src/components/bundled-skills/index.ts",
     "packages/omo-senpi/src/components/bundled-skills/override.ts",
+    "packages/omo-senpi/src/components/bundled-skills/skill-reference.ts",
     "packages/omo-senpi/src/components/call-budget/call-deadline.ts",
     "packages/omo-senpi/src/components/claim-receipt/cell-commands.ts",
     "packages/omo-senpi/src/components/claim-receipt/classify.ts",
