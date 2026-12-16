@@ -19,11 +19,11 @@ export const INSTABOX_START_TIMEOUT_MINUTES = 10
 // normal. 30 minutes is about one macOS leg's own step budget, so past it the wait already costs more than the leg;
 // and a ci.yml run holds the ci-platform concurrency group meanwhile, so every newer platform run is cancelled behind
 // it (run 49675306944 held it ~70 minutes with two legs never started). Cancelling releases the group.
-export const HOSTED_MACOS_START_TIMEOUT_MINUTES = 30
+const HOSTED_MACOS_START_TIMEOUT_MINUTES = 30
 export const INSTABOX_MACOS_LABEL = "instabox-macos"
 const POLL_MS = 30_000
 
-export function startTimeoutMinutes(label) {
+function startTimeoutMinutes(label) {
   return label === INSTABOX_MACOS_LABEL ? INSTABOX_START_TIMEOUT_MINUTES : HOSTED_MACOS_START_TIMEOUT_MINUTES
 }
 
