@@ -529,6 +529,15 @@
       "reason": "Compares against a pull request base; push runs have none."
     },
     {
+      "job": "ci-mode",
+      "steps": [
+        "Restore the InstaBox macOS spend ledger",
+        "Check the InstaBox macOS spend cap",
+        "Save the InstaBox macOS spend ledger"
+      ],
+      "reason": "Run only while vars.OMO_MACOS_RUNNER is instabox-macos (first attempt); with the hosted macOS runner selected, push runs skip them."
+    },
+    {
       "job": "codex-compatibility (ubuntu-latest, full)",
       "steps": [
         "Build Codex platform smoke prerequisites",
