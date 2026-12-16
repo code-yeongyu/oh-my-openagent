@@ -23,6 +23,19 @@ export const refusal = (
 export const asRefusal = (failure: ThreadToolFailure): ThreadRefusal =>
   carryProvenance(failure, { kind: "error", ...failure })
 
+export const DEVICE_ADDRESS_HINT = "Address the session on one device with <device>/<session id>."
+
+export function listingFailure(
+  error: unknown,
+  message = "The account's session listing could not be reached.",
+  device?: string,
+): ThreadToolFailure {
+  return threadToolFailure("device_unavailable", message, "Retry when the device service is reachable.", {
+    ...(device === undefined ? {} : { device }),
+    reason: error instanceof Error ? error.message : String(error),
+  })
+}
+
 /** A refusal as the failure a tool result carries (`{ kind: "error", error }`). */
 export function asFailure(refused: ThreadRefusal): ThreadToolFailure {
   const { kind: _kind, candidates: _candidates, ...failure } = refused
@@ -61,8 +74,7 @@ export function localRelayCause<R extends { readonly kind: "ok" }>(
 }
 
 /** A failure refusal() produced, as the thread tools answer it. */
-const asThreadRefusal = (failure: ThreadToolFailure): ThreadRefusal =>
-  carryProvenance(failure, { kind: "error", ...failure })
+const asThreadRefusal = asRefusal
 
 /** The core's plain refusal, worded for the thread tools; `thread` is the address part that missed, when one did. */
 export function toolRefusal(core: AddressRefusal, thread?: string, answered?: readonly string[]): ThreadRefusal {
