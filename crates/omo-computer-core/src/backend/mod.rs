@@ -188,10 +188,9 @@ pub trait Backend: Send {
     /// `StopPathUnavailable{deaf}` by default for any other chord, nothing armed (A-IS-62).
     fn set_stop_chord(&mut self, chord: Option<&str>) -> BackendResult<()> {
         match chord {
-            Some(chord) if !chord.eq_ignore_ascii_case(DEFAULT_STOP_CHORD) => Err(Refusal::new(
-                EngineCode::StopPathUnavailable,
-                Reason::Deaf,
-            )),
+            Some(chord) if !chord.eq_ignore_ascii_case(DEFAULT_STOP_CHORD) => {
+                Err(Refusal::new(EngineCode::StopPathUnavailable, Reason::Deaf))
+            }
             _ => Ok(()),
         }
     }
@@ -200,6 +199,11 @@ pub trait Backend: Send {
     /// which makes an admission that would pause answer at once instead.
     fn clock(&self) -> Option<&dyn BackendClock> {
         None
+    }
+
+    /// Whether the desktop requests a fade instead of pointer travel.
+    fn reduced_motion(&self) -> bool {
+        false
     }
 
     /// The settle reads: observer events with a deadline, the busy predicate and the
@@ -275,7 +279,10 @@ mod stop_chord_tests {
         );
         assert_eq!(
             backend.stop_listener().err(),
-            Some(Refusal::new(EngineCode::StopPathUnavailable, Reason::NoListener)),
+            Some(Refusal::new(
+                EngineCode::StopPathUnavailable,
+                Reason::NoListener
+            )),
             "no listener is armed for the refused chord"
         );
         assert_eq!(backend.set_stop_chord(Some(DEFAULT_STOP_CHORD)), Ok(()));
