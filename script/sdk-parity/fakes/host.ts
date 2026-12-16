@@ -35,6 +35,8 @@ export function hostPort(
   let current = modelOf(typeof given["model"] === "string" ? given["model"] : "openai/m-0"),
     thinkingLevel = String(given["thinkingLevel"] ?? "low")
   const effects = new Set<string>()
+  // The threads an abort reached: an interrupted turn has ended, so the engine no longer reports it running (#15901).
+  const aborted = new Set<string>()
   const ended = given["session"] === "ended" ? [given["thread"]] : []
   const moved = given["workspace"] === "elsewhere" ? [given["thread"]] : []
   const cwdOf = (thread: string): string =>
@@ -72,10 +74,10 @@ export function hostPort(
       where.advance?.(60000)
       throw new Error("fixture host did not answer before the deadline")
     }
-    if (given["offline"] === true) throw new Error(`host_unavailable:${HOST_SOCKET}`)
+    if (given["offline"] === true) throw new Error(`device_unavailable:${HOST_SOCKET}`)
     writeSessionFiles()
     if (Reflect.get(Object(result), "error") !== undefined) {
-      const error = new Error(`host_unavailable:${HOST_SOCKET}`)
+      const error = new Error(`device_unavailable:${HOST_SOCKET}`)
       if (request.offline !== true) throw error
       return { sessions: [], hosts: [{ socket: HOST_SOCKET, error }], disk: [] }
     }
@@ -150,7 +152,7 @@ export function hostPort(
       const failed = Reflect.get(Object(result), "code")
       if (typeof failed === "string") throw new Error(`${failed}: the reply to get_state was lost`)
       return {
-        isStreaming: Reflect.get(Object(result), "turn") === "running",
+        isStreaming: Reflect.get(Object(result), "turn") === "running" && !aborted.has(durableOf(sessionId, durable)),
         model: current,
         thinkingLevel,
         ...(given["engine"] as object),
@@ -172,6 +174,7 @@ export function hostPort(
         where.advance?.(60000)
         throw new Error("fixture control did not answer before the deadline")
       }
+      aborted.add(durableOf(route, durable))
       return { interrupted: true }
     },
     // The guarded resume is one engine exchange on the holder's own attachment (control/resume.ts); the trace names it

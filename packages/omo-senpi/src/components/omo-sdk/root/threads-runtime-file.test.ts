@@ -84,6 +84,7 @@ function fullCore(overrides: Readonly<Record<string, unknown>> = {}): Record<str
           "threads.close",
           "threads.rename",
           "threads.interrupt",
+          "threads.restart",
           "threads.retract",
           "threads.setModel",
           "threads.list",
@@ -603,6 +604,7 @@ const MEMBER_INPUTS: Readonly<Record<string, unknown>> = {
   "threads.locate": { thread: "t" },
   "threads.resume": { thread: "t" },
   "threads.interrupt": { thread: "t" },
+  "threads.restart": { thread: "t" },
   "threads.retract": { thread: "t", turn_id: "1" },
   "threads.setModel": { thread: "t", model: "m" },
   "threads.release": { thread: "t" },
@@ -619,11 +621,11 @@ describe("a thread core that cannot be built from a loaded file", () => {
   }
   const members = Object.keys(namespace(() => Promise.resolve(throwingRuntime)).members)
 
-  test("#given the namespace #then it serves the twenty-two remaining thread members this boundary covers", () => {
+  test("#given the namespace #then it serves the twenty-three remaining thread members this boundary covers", () => {
     expect(members).not.toContain("threads.receipt")
     expect(members).not.toContain("threads.readAfterWait")
     expect(members).not.toContain("threads.sendAndFollow")
-    expect(members).toHaveLength(22)
+    expect(members).toHaveLength(23)
   })
 
   for (const member of members)
@@ -831,14 +833,14 @@ describe("an operation of a built core that throws keeps P1b's boundaries", () =
     })
 
   // A refused warm answers fixed text, never the exception's (review of #14983 at 699c480398, LOW 2; LEAD ruling).
-  test("#given a warm that throws #when daemon.warm runs #then it answers host_unavailable without the warm's own error", async () => {
+  test("#given a warm that throws #when daemon.warm runs #then it answers device_unavailable without the warm's own error", async () => {
     const answer = await (served().members["daemon.warm"] as (input?: unknown) => Promise<unknown>)({})
     expect(answer).toEqual({
       kind: "error",
       error: {
-        code: "host_unavailable",
+        code: "device_unavailable",
         message: "The daemon's host refused the warm request.",
-        next_action: OMO_CODE_REGISTRY.host_unavailable.next_action,
+        next_action: OMO_CODE_REGISTRY.device_unavailable.next_action,
       },
     })
   })
@@ -872,6 +874,7 @@ describe("a core's refusal and the root's refusal are told apart for every membe
               "threads.close",
               "threads.rename",
               "threads.interrupt",
+              "threads.restart",
               "threads.retract",
               "threads.setModel",
               "threads.list",
@@ -908,7 +911,7 @@ describe("a core's refusal and the root's refusal are told apart for every membe
   const members = Object.keys(namespace(() => Promise.resolve(refusingRuntime([]))).members)
 
   test("#given the members the namespace serves #then the pair below covers every one of them", () => {
-    expect(members.length).toBe(22)
+    expect(members.length).toBe(23)
   })
 
   for (const member of members) {

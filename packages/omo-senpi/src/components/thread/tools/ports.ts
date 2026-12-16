@@ -1,3 +1,4 @@
+import type { UnexpectedPort } from "../../omo-sdk/unexpected-port"
 import type { EntryPageRead, EntryRead } from "../paged-reader"
 import type { AddressBookHost, DiskSession } from "../address-book"
 import type { ThreadActivity } from "../contracts/state"
@@ -21,6 +22,7 @@ import type { RemoteThreadSurface } from "../remote/ports"
 import type { SessionWatchHandlers, SessionWatchOutcome } from "../control/wait-settled"
 
 export type ThreadHostSession = {
+  readonly dormant?: boolean
   /** A verified turn answered discovery after this terminal missed its socket deadline. */
   readonly busyTurn?: true
   readonly row_evidence?: import("./row-liveness").RowLiveness | undefined
@@ -103,6 +105,8 @@ export type ThreadHostView = {
 }
 
 export type ThreadHostViewRequest = {
+  /** Each live endpoint's reply, for callers whose deadline may precede another endpoint's timeout. */
+  readonly onEndpoint?: (sessions: readonly ThreadHostSession[]) => void
   /**
    * Answer the view even when no endpoint answered, instead of raising that failure: for a send,
    * nothing live is the offline case (`queued_offline`), not an error.
@@ -238,6 +242,8 @@ export type ThreadHost = {
 export type ThreadToolSurfaceOptions = {
   readonly onReadFailure?: (line: string) => void
   readonly env?: Readonly<Record<string, string | undefined>>
+  /** Where an unexpected exception goes (security ruling B8): the engine's local log; never into a tool answer. */
+  readonly onUnexpected?: UnexpectedPort
   /** Reads the sender's `provenance.workspaces` table; absent, only the sender's environment and git classify it. */
   readonly loadProvenanceWorkspaces?: ProvenanceRuntime["loadWorkspaces"]
   /** Receives a degraded-classification diagnostic; the send goes on either way. */

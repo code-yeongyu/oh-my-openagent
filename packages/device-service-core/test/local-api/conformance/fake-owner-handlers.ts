@@ -21,6 +21,7 @@ export const UNSERVED_REQUEST_TYPES: readonly string[] = [
   "owner.update_committed",
   "session.presenter_open",
   "session.presenter_send",
+  "session.read_stored",
   "sessions.events.subscribe",
 ]
 

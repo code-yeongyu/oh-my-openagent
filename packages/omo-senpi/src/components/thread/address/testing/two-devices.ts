@@ -166,6 +166,8 @@ export type TwoDeviceOptions = {
   readonly silent?: readonly string[]
   /** The device service state (default connected). */
   readonly plan?: string
+  /** The cause code the device service names with `plan` (#15128: `streams_not_ready`). */
+  readonly statusDetail?: string
   /** A second live thread on B whose id shares bLive's first 8 hex characters. */
   readonly prefixTwin?: boolean
   /** The senders of the deliveries the caller consumed this run (an approved reply goes only to one of them). */
@@ -224,6 +226,7 @@ export function createTwoDevices(options: TwoDeviceOptions = {}) {
     live: [...rows.map((entry) => entry.session_id), ...rows.flatMap((entry) => entry.durable_id ?? [])],
     ...(options.incomplete === true ? { incomplete: [B.id] } : {}),
     ...(options.plan === undefined ? {} : { plan: options.plan }),
+    ...(options.statusDetail === undefined ? {} : { statusDetail: options.statusDetail }),
     ...(options.probe === true ? { wakeFeature: true, ended: { [B.id]: { [T.bProbe]: KEY.bProbe } } } : {}),
     ...(options.silent === undefined ? {} : { silent: options.silent }),
     ...(options.bRunning === true ? { engine: { ...ENGINE, streaming: true, currentTurnId: "7" } } : {}),
