@@ -992,7 +992,7 @@ jobs:
             --json title,headRefName,mergedAt --jq 'map(select(.title | test("pin senpi"; "i"))) | sort_by(.mergedAt) | last // {}')"
           export PIN_GUARD_LAST_PIN_TITLE="$(jq -r '.title // ""' <<< "$last")"
           export PIN_GUARD_LAST_PIN_BRANCH="$(jq -r '.headRefName // ""' <<< "$last")"
-          bun script/senpi-pin-guard.ts publish
+          bun script/senpi-pin-guard.ts release
 
       - name: Calculate version
         id: version

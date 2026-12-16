@@ -1,7 +1,7 @@
 #!/usr/bin/env bun
 // #16932: an empty or no-op "pin Senpi" PR (#16931, 0 changed files) merged and dev kept shipping the old pin.
 // `pr` mode is the PR check (any PR to dev with 0 changed files fails; a pin PR must move package.json and
-// bun.lock to the version it names). `publish` mode logs the pin a release ships and refuses one older than the
+// bun.lock to the version it names). `release` mode logs the pin a release ships and refuses one older than the
 // version the last merged pin PR named.
 import { execFileSync } from "node:child_process"
 
@@ -37,7 +37,7 @@ export function pinnedSenpi(manifestText: string): string | null {
 
 // The root resolution only: packages["@code-yeongyu/senpi"]. A nested copy ("<parent>/@code-yeongyu/senpi") is what
 // another package resolves, not what this repo pins, so a stale root behind a matching nested copy still fails.
-export function lockedSenpi(lockText: string): string | null {
+function lockedSenpi(lockText: string): string | null {
   const lock: unknown = Bun.JSONC.parse(lockText)
   const packages: unknown = typeof lock === "object" && lock !== null && "packages" in lock ? lock.packages : undefined
   const entry: unknown =
@@ -99,7 +99,7 @@ function main(mode: string | undefined): number {
       console.log("pin guard: PR diff is non-empty and any pin it names is in package.json and bun.lock")
     return errors.length === 0 ? 0 : 1
   }
-  if (mode === "publish") {
+  if (mode === "release") {
     const source = requireEnv("PIN_GUARD_SOURCE_SHA")
     const shipping = pinnedSenpi(gitShow(source, "package.json"))
     if (shipping === null) throw new Error(`package.json at ${source} pins no ${SENPI}`)
@@ -113,7 +113,7 @@ function main(mode: string | undefined): number {
     console.error(`::error::${error}`)
     return 1
   }
-  throw new Error("usage: senpi-pin-guard.ts pr|publish")
+  throw new Error("usage: senpi-pin-guard.ts pr|release")
 }
 
 if (import.meta.main) process.exit(main(process.argv[2]))
