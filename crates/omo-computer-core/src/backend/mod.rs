@@ -188,9 +188,10 @@ pub trait Backend: Send {
     /// `StopPathUnavailable{deaf}` by default for any other chord, nothing armed (A-IS-62).
     fn set_stop_chord(&mut self, chord: Option<&str>) -> BackendResult<()> {
         match chord {
-            Some(chord) if !chord.eq_ignore_ascii_case(DEFAULT_STOP_CHORD) => {
-                Err(Refusal::new(EngineCode::StopPathUnavailable, Reason::Deaf))
-            }
+            Some(chord) if !chord.eq_ignore_ascii_case(DEFAULT_STOP_CHORD) => Err(Refusal::new(
+                EngineCode::StopPathUnavailable,
+                Reason::Deaf,
+            )),
             _ => Ok(()),
         }
     }
@@ -279,10 +280,7 @@ mod stop_chord_tests {
         );
         assert_eq!(
             backend.stop_listener().err(),
-            Some(Refusal::new(
-                EngineCode::StopPathUnavailable,
-                Reason::NoListener
-            )),
+            Some(Refusal::new(EngineCode::StopPathUnavailable, Reason::NoListener)),
             "no listener is armed for the refused chord"
         );
         assert_eq!(backend.set_stop_chord(Some(DEFAULT_STOP_CHORD)), Ok(()));
