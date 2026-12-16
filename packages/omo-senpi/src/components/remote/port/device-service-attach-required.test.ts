@@ -71,13 +71,17 @@ describe("a listed session survives replacement of its host (#16767)", () => {
   test("a second refusal is final and leaves no rejected handle for the next read", async () => {
     const { port, attaches } = service([[stale], [stale], [APPLIED]])
     expect(await port.sessionCommand("b", "s1", entries)).toEqual({ kind: "refused", reason: "not_attached" })
+    expect(attaches.map((a) => a.commands)).toEqual([1, 1])
     expect(attaches.map((a) => a.detached)).toEqual([true, true])
     expect(await port.sessionCommand("b", "s1", entries)).toMatchObject({ kind: "ok" })
   })
 
   test("a mutation is not replayed on attachment loss", async () => {
     const { port, attaches } = service([[stale]])
-    await port.sessionCommand("b", "s1", { type: "set_model", sessionId: "s1" })
+    expect(await port.sessionCommand("b", "s1", { type: "set_model", sessionId: "s1" })).toEqual({
+      kind: "refused",
+      reason: "not_attached",
+    })
     expect(attaches.map((a) => a.commands)).toEqual([1])
     expect(attaches[0]?.detached).toBe(true)
   })
