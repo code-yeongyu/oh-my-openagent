@@ -1,0 +1,114 @@
+name: Senpi pin-bump goldens
+
+# A senpi pin bump changes what the pinned engine answers (fallback chains, reminder text, the runtime build id), so
+# every golden recorded against the engine goes stale with it (N-Whys issue: stale generated artifacts and goldens).
+# On a pull request that changes the pin, this re-records the linux-x64 EQ.omo goldens (E21-E24) and the sdk-parity
+# goldens in CI's environment and commits them to the pull request branch. A fork branch cannot be written, so there
+# the job fails with the exact commands instead.
+on:
+  pull_request:
+    branches: [dev]
+    paths: [package.json]
+
+permissions:
+  contents: write
+
+concurrency:
+  group: ${{ github.workflow }}-${{ github.event.pull_request.number }}
+  cancel-in-progress: true
+
+env:
+  GIT_HTTP_LOW_SPEED_LIMIT: "1000"
+  GIT_HTTP_LOW_SPEED_TIME: "60"
+  npm_config_fetch_timeout: "60000"
+  npm_config_fetch_retries: "3"
+
+jobs:
+  record:
+    name: re-record goldens for a senpi pin bump
+    runs-on: ubuntu-24.04
+    timeout-minutes: 40
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          ref: ${{ github.event.pull_request.head.ref }}
+          repository: ${{ github.event.pull_request.head.repo.full_name }}
+          fetch-depth: 0
+
+      - name: Did this pull request change the senpi pin?
+        id: pin
+        env:
+          BASE_SHA: ${{ github.event.pull_request.base.sha }}
+        run: |
+          base="$(git show "$BASE_SHA:package.json" | jq -r '.devDependencies["@code-yeongyu/senpi"] // ""')"
+          head="$(jq -r '.devDependencies["@code-yeongyu/senpi"] // ""' package.json)"
+          echo "senpi pin: $base -> $head"
+          echo "changed=$([ "$base" != "$head" ] && echo true || echo false)" >> "$GITHUB_OUTPUT"
+
+      - uses: actions/setup-node@v7
+        if: steps.pin.outputs.changed == 'true'
+        with:
+          node-version: "24.22.0"
+
+      - uses: oven-sh/setup-bun@0c5077e51419868618aeaa5fe8019c62421857d6 # v2
+        if: steps.pin.outputs.changed == 'true'
+        with:
+          bun-version: "1.4.4"
+
+      - name: Install dependencies and build the Senpi plugin
+        if: steps.pin.outputs.changed == 'true'
+        run: |
+          bun install --frozen-lockfile --ignore-scripts
+          bun run build:senpi-plugin
+
+      # Same harness, pins and inputs as ci.yml senpi-eq, in record mode: written only when both repeats agree.
+      - name: Re-record EQ.omo E21-E24 and the sdk-parity goldens
+        if: steps.pin.outputs.changed == 'true'
+        shell: bash
+        env:
+          SENPI_EQ_HARNESS_SHA: 9bc2e9f5ce0122ffedaa1d502e2e6c30020af97f
+        run: |
+          set -euo pipefail
+          cargo build --release -p senpi-desktop-engine --locked
+          git init -q "$RUNNER_TEMP/senpi-eq"
+          git -C "$RUNNER_TEMP/senpi-eq" fetch -q --depth 1 https://github.com/code-yeongyu/senpi.git "$SENPI_EQ_HARNESS_SHA"
+          git -C "$RUNNER_TEMP/senpi-eq" -c advice.detachedHead=false checkout -q FETCH_HEAD
+          npm install --prefix "$RUNNER_TEMP/eq-lsp" --no-save --no-audit --no-fund typescript-language-server@5.3.0 typescript@5.9.3
+          npm --prefix packages/omo-codex/plugin ci --ignore-scripts --no-audit --no-fund
+          node packages/omo-senpi/scripts/qa/fused-equivalence-e2e.mjs --record --repeat 2 --placement fused \
+            --senpi-repo "$RUNNER_TEMP/senpi-eq" --lsp-dir "$RUNNER_TEMP/eq-lsp/node_modules/.bin" \
+            --evidence-dir "$RUNNER_TEMP/eq-omo"
+          bun script/sdk-parity/scenario-run.ts --out script/sdk-parity/goldens.json
+          git status --short -- packages/omo-senpi/scripts/qa/fused-equivalence-golden script/sdk-parity/goldens.json
+
+      - name: Commit the re-recorded goldens to the pull request branch
+        if: steps.pin.outputs.changed == 'true'
+        env:
+          SAME_REPO: ${{ github.event.pull_request.head.repo.full_name == github.repository }}
+          HEAD_REF: ${{ github.event.pull_request.head.ref }}
+        run: |
+          set -euo pipefail
+          paths=(packages/omo-senpi/scripts/qa/fused-equivalence-golden/linux-x64 packages/omo-senpi/scripts/qa/fused-equivalence-golden/runtime-build.json script/sdk-parity/goldens.json)
+          if git diff --quiet -- "${paths[@]}"; then
+            echo "goldens already match the pinned engine"
+            exit 0
+          fi
+          if [ "$SAME_REPO" != "true" ]; then
+            echo "::error::the senpi pin changed and the goldens are stale; on this branch run the 'Re-record' step's commands and commit ${paths[*]}"
+            exit 1
+          fi
+          git -c user.name="github-actions[bot]" -c user.email="41898282+github-actions[bot]@users.noreply.github.com" \
+            commit -m "test: re-record goldens for the senpi pin bump" -- "${paths[@]}"
+          git push origin "HEAD:${HEAD_REF}"
+
+      - name: Write job summary
+        if: always()
+        shell: bash
+        env:
+          JOB_SUMMARY_TITLE: Senpi pin-bump goldens
+          JOB_SUMMARY_STATUS: ${{ job.status }}
+          JOB_SUMMARY_DETAILS: |
+            - Senpi pin changed: `${{ steps.pin.outputs.changed }}`.
+            - Re-records the linux-x64 EQ.omo goldens and the sdk-parity goldens with the pinned engine, and commits them to a same-repo branch.
+          JOB_SUMMARY_NEXT: On a fork, run the Re-record step's commands on the branch and commit the goldens it names.
+        run: GITHUB_STEP_SUMMARY="$GITHUB_STEP_SUMMARY" bash .github/scripts/write-job-summary.sh

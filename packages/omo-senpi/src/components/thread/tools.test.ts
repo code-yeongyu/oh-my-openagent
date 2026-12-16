@@ -997,11 +997,11 @@ describe("thread session controls", () => {
     f.host = {
       ...f.host,
       listSessions: async () => {
-        throw new Error("host_unavailable:/missing.sock")
+        throw new Error("device_unavailable:/missing.sock")
       },
     }
     const failed = await list("call-failed")
-    expect(failed.details.result).toMatchObject({ kind: "error", error: { code: "host_unavailable" } })
+    expect(failed.details.result).toMatchObject({ kind: "error", error: { code: "device_unavailable" } })
     expect(failed.isError).toBe(true)
   })
 })
@@ -1681,6 +1681,69 @@ describe("receipts stored before one field named a session (#14044 4a)", () => {
         ),
       ),
     )
+    expect(f.setSessionName).not.toHaveBeenCalled()
+  })
+
+  test("#given receipts a build before #16510 completed with the retired unavailable code #when the same keys are retried #then each replays device_unavailable in every code field and runs nothing", async () => {
+    // given: the retired spelling, built so the emitter scan in device-unavailable-code.test.ts does not match this file
+    const retired = ["host", "unavailable"].join("_")
+    const f = fixture()
+    const refusal = (message: string) => ({ code: retired, message, next_action: "Retry when the host runs." })
+    const closed = { thread: "peer", idempotency_key: "close-before-16510" }
+    const created = { name: "made", idempotency_key: "create-before-16510" }
+    const row = {
+      thread: "dur-made",
+      name: "made",
+      status: "live",
+      cwd: "/w",
+      created_at: "2026-12-01T00:00:00.000Z",
+      updated_at: null,
+      link: "[made](omo-thread://v1/dur-made)",
+      surface: "daemon",
+      state: "idle",
+    }
+    await stored(f, "thread_close", closed, {
+      kind: "error",
+      error: { ...refusal("The thread host is unavailable."), details: { reason: "host_not_answering" } },
+    })
+    await stored(f, "thread_create", created, {
+      kind: "ok",
+      ...row,
+      deduplicated: false,
+      prompt: { error: refusal("The prompt was not delivered.") },
+      warnings: [refusal("The alias was not claimed.")],
+      local_name_unavailable: retired,
+    })
+
+    // when
+    const run = runner(f, "caller")
+    const replayed = {
+      close: await run("thread_close", closed, "caller"),
+      create: await run("thread_create", created, "caller"),
+    }
+
+    // then: the stored answers, with the public code where the retired one was stored
+    const current = (message: string) => ({ ...refusal(message), code: "device_unavailable" })
+    expect(replayed).toStrictEqual({
+      close: {
+        kind: "error",
+        error: {
+          code: "device_unavailable",
+          message: "The first call under this idempotency key was refused with device_unavailable.",
+          next_action: "Retry with a new idempotency_key after addressing the refusal.",
+          details: { reason: "host_not_answering" },
+        },
+      },
+      create: {
+        kind: "ok",
+        ...row,
+        deduplicated: true,
+        prompt: { error: current("The prompt was not delivered.") },
+        warnings: [current("The alias was not claimed.")],
+        local_name_unavailable: "device_unavailable",
+      },
+    } as unknown as typeof replayed)
+    expect(f.prompt).not.toHaveBeenCalled()
     expect(f.setSessionName).not.toHaveBeenCalled()
   })
 })

@@ -5414,6 +5414,15 @@
         "Unknown"
       ]
     },
+    "Placement": {
+      "type": "string",
+      "enum": [
+        "current",
+        "other",
+        "unknown"
+      ],
+      "description": "A window's Space or virtual desktop relative to the current one."
+    },
     "Point": {
       "type": "object",
       "additionalProperties": false,
@@ -7503,6 +7512,13 @@
             "null"
           ]
         },
+        "placement": {
+          "$ref": "#/$defs/Placement"
+        },
+        "inUse": {
+          "type": "boolean",
+          "description": "Another live session holds a reservation on this window."
+        },
         "minimized": {
           "type": "boolean"
         },
@@ -7529,6 +7545,8 @@
         "display",
         "focused",
         "isOnScreen",
+        "placement",
+        "inUse",
         "minimized",
         "elevated",
         "z",
