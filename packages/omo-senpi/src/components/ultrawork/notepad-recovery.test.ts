@@ -11,31 +11,87 @@ import { createTestContext } from "./ultrawork.test-support"
 
 const NOTICE_TYPE = "omo-ultrawork:notepad-notice"
 
-// A host session, as senpi keeps it: getBranch() answers only the latest compaction window (senpi#3519), while
-// getFullBranch() returns the whole persisted path.
-function hostSession(id: string) {
-  const entries: Record<string, unknown>[] = []
+type Entry = Record<string, unknown> & { readonly id: string; readonly parentId: string | null }
+
+// A host session, as senpi keeps it: a tree of entries with a leaf. getFullBranch() walks the leaf's whole persisted
+// path to the root, getBranch() answers only that path's latest compaction window (senpi#3519), and getEntries()
+// returns every branch in append order.
+function hostSession(
+  id: string,
+  methods: readonly ("getFullBranch" | "getBranch" | "getEntries")[] = ["getFullBranch", "getBranch", "getEntries"],
+) {
+  const entries: Entry[] = []
+  let leaf: string | null = null
+  const append = (body: Record<string, unknown>): string => {
+    const entry: Entry = { ...body, id: `e${entries.length}`, parentId: leaf }
+    entries.push(entry)
+    leaf = entry.id
+    return entry.id
+  }
+  const fullBranch = (): Entry[] => {
+    const path: Entry[] = []
+    for (let at = leaf; at !== null;) {
+      const entry = entries.find((e) => e.id === at)
+      if (entry === undefined) break
+      path.unshift(entry)
+      at = entry.parentId
+    }
+    return path
+  }
+  const toolTurn = (callId: string, name: string, args: Record<string, unknown>, output: string) => {
+    append({
+      type: "message",
+      message: { role: "assistant", content: [{ type: "toolCall", id: callId, name, arguments: args }] },
+    })
+    append({
+      type: "message",
+      message: {
+        role: "toolResult",
+        toolCallId: callId,
+        toolName: name,
+        isError: false,
+        content: [{ type: "text", text: output }],
+      },
+    })
+  }
+  const all = {
+    getFullBranch: async () => fullBranch(),
+    getBranch: async () => {
+      const path = fullBranch()
+      return path.slice(path.findLastIndex((e) => e["type"] === "compaction") + 1)
+    },
+    getEntries: async () => [...entries],
+  }
   return {
-    entries,
-    printed(path: string) {
-      entries.push({
-        type: "message",
-        message: {
-          role: "toolResult",
-          toolName: "eval",
-          isError: false,
-          content: [{ type: "text", text: `notepad: ${path}\n` }],
-        },
-      })
+    // The directive's notepad creation: mktemp run through eval -> tool.bash, printing the new path.
+    printed(path: string): string {
+      toolTurn(
+        `call-${entries.length}`,
+        "eval",
+        { language: "js", code: 'await tool.bash({ command: "mktemp -t ulw-$(date +%Y%m%d-%H%M%S).XXXXXX.md" })' },
+        `notepad: ${path}\n`,
+      )
+      return leaf as string
+    },
+    // Any other tool whose output happens to contain a notepad-shaped path (a bug report, a log, another session's file).
+    readOutput(path: string) {
+      toolTurn(
+        `call-${entries.length}`,
+        "read",
+        { path: "/tmp/bug-report.md" },
+        `See the stale notepad ${path} from that run.\n`,
+      )
     },
     compacted() {
-      entries.push({ type: "compaction", summary: "Work in progress; no file paths kept." })
+      append({ type: "compaction", summary: "Work in progress; no file paths kept." })
+    },
+    navigate(entryId: string | null) {
+      leaf = entryId
     },
     ctx: {
       sessionManager: {
         getSessionId: () => id,
-        getBranch: async () => entries.slice(entries.findLastIndex((e) => e["type"] === "compaction") + 1),
-        getFullBranch: async () => entries,
+        ...Object.fromEntries(methods.map((name) => [name, all[name]])),
       },
     },
   }
@@ -124,6 +180,57 @@ describe("omo-senpi ultrawork notepad path across compaction (senpi#8800)", () =
     await compact(pi, session)
     session.printed(pathA)
     await compact(pi, session, false)
+    expect(notices(pi)).toHaveLength(0)
+  })
+
+  it("#given the session created notepad A #when another tool's output later prints path B #then the notice still restores A", async () => {
+    const session = hostSession("s-other-tool")
+    const pi = await register()
+    session.printed(pathA)
+    session.readOutput(pathB)
+
+    await compact(pi, session)
+
+    const [notice] = notices(pi)
+    expect(notice).toContain(`notepad is ${pathA} `)
+    expect(notice).not.toContain(pathB)
+  })
+
+  it("#given a session that never created a notepad #when a tool's output prints a notepad path #then no notice is sent", async () => {
+    const session = hostSession("s-read-only")
+    const pi = await register()
+    session.readOutput(pathB)
+
+    await compact(pi, session)
+
+    expect(notices(pi)).toHaveLength(0)
+  })
+
+  it("#given notepad B was created on a branch the session navigated away from #when the selected branch compacts #then only that branch's notepad is restored", async () => {
+    const session = hostSession("s-tree")
+    const pi = await register()
+    const branchA = session.printed(pathA)
+    session.navigate(null)
+    session.printed(pathB)
+
+    session.navigate(branchA)
+    await compact(pi, session)
+    session.navigate(null)
+    await compact(pi, session)
+
+    const sent = notices(pi)
+    expect(sent).toHaveLength(1)
+    expect(sent[0]).toContain(`notepad is ${pathA} `)
+    expect(sent[0]).not.toContain(pathB)
+  })
+
+  it("#given a host without a branch reader #when it compacts #then the all-branch history is never read for a notepad", async () => {
+    const session = hostSession("s-entries-only", ["getEntries"])
+    const pi = await register()
+    session.printed(pathB)
+
+    await compact(pi, session)
+
     expect(notices(pi)).toHaveLength(0)
   })
 
