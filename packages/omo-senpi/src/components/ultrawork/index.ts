@@ -5,6 +5,14 @@ import type { ComponentContext, OmoSenpiComponent, SenpiExtensionAPI } from "../
 import { classifyUltraworkInput, isUltraworkInput, type InputAttribution, type InputSource } from "./classify-input"
 import { ULTRAWORK_DIRECTIVES, ultraworkDirectiveFor } from "./directive-variants"
 import * as keywordDetector from "./keyword-detector-settings"
+import {
+  lastNotepadPathIn,
+  latestPersistedNotepad,
+  NOTEPAD_ENTRY_TYPE,
+  NOTEPAD_NOTICE_TYPE,
+  notepadNotice,
+  toolResultText,
+} from "./notepad-recovery"
 import { type SessionArming, sharedSessionArming, snapshotSessionArming } from "./session-arming"
 
 export {
@@ -62,9 +70,17 @@ export function createUltraworkComponent(
     if (!settingsByCwd.has(cwd)) settingsByCwd.set(cwd, loadSettings(cwd))
     return settingsByCwd.get(cwd)
   }
+  const notepadBySession = new Map<string, string>()
   return {
     name: "ultrawork",
     register(pi: SenpiExtensionAPI, ctx: ComponentContext): void {
+      pi.on("tool_result", (payload: unknown, eventCtx: unknown) => {
+        const path = lastNotepadPathIn(toolResultText(payload))
+        const sessionId = sessionIdFromEventCtx(eventCtx) ?? arming.currentSessionId()
+        if (path === undefined || sessionId === undefined || notepadBySession.get(sessionId) === path) return
+        notepadBySession.set(sessionId, path)
+        pi.appendEntry?.(NOTEPAD_ENTRY_TYPE, { version: 1, path })
+      })
       pi.on("input", (payload: unknown, eventCtx: unknown): SenpiInputEventResult =>
         handleInput(pi, payload, ctx, arming, eventCtx, cachedSettings),
       )
@@ -115,11 +131,19 @@ export function createUltraworkComponent(
       pi.on("session_before_switch", (_payload: unknown, eventCtx: unknown) => {
         arming.trackSession(sessionIdFromEventCtx(eventCtx))
       })
-      pi.on("session_compact", (payload: unknown, eventCtx: unknown) => {
+      pi.on("session_compact", async (payload: unknown, eventCtx: unknown) => {
         // A REJECTED compaction leaves the transcript (and the directive) intact;
         // re-arming there would re-inject ~17KB the session still holds.
         if (isRejectedCompaction(payload)) return
-        arming.rearmOnCompact(sessionIdFromEventCtx(eventCtx))
+        const sessionId = sessionIdFromEventCtx(eventCtx)
+        arming.rearmOnCompact(sessionId)
+        if (keywordDetector.isUltraworkFlagDisabled(ctx)) return
+        const path =
+          (sessionId === undefined ? undefined : notepadBySession.get(sessionId)) ??
+          (await latestPersistedNotepad(eventCtx))
+        if (path === undefined) return
+        if (sessionId !== undefined) notepadBySession.set(sessionId, path)
+        pi.sendMessage({ customType: NOTEPAD_NOTICE_TYPE, content: notepadNotice(path), display: false })
       })
     },
   }
