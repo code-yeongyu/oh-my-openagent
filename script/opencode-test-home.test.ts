@@ -39,4 +39,4 @@ test("#given caller XDG files #when running tests from omo-opencode #then cleanu
   } finally {
     rmSync(home, { recursive: true, force: true })
   }
-}, 40_000)
+})
