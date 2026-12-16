@@ -89,7 +89,7 @@ const causeOf = (line: string | undefined): string | undefined =>
   /^OmO device service: ([a-z_]+),/.exec(line ?? "")?.[1]
 
 describe.skipIf(process.platform === "win32")("a relayd that died and left its endpoint file behind", () => {
-  test("the hand-off reads it as no relayd running, logs it, and never throws", async () => {
+  test("the hand-off returns the typed failure, logs it, and never throws (omo#14471)", async () => {
     const stateDir = stateDirOf()
     await deadEndpoint(stateDir)
     const lines: string[] = []
@@ -100,7 +100,7 @@ describe.skipIf(process.platform === "win32")("a relayd that died and left its e
       log: (line) => lines.push(line),
       connect: () => connectDeviceService({ version: "5.1.60", stateDir }),
     })
-    expect(outcome).toBe("not_running")
+    expect(outcome).toEqual({ notHanded: "dead_endpoint", detail: expect.any(String) })
     expect(lines.map(causeOf)).toEqual(["dead_endpoint"])
   })
 
@@ -116,7 +116,7 @@ describe.skipIf(process.platform === "win32")("a relayd that died and left its e
       log: (line) => lines.push(line),
       connect: () => connectDeviceService({ version: "5.1.60", stateDir }),
     })
-    expect(outcome).toBe("not_running")
+    expect(outcome).toEqual({ notHanded: "unreadable", detail: expect.any(String) })
     expect(lines.map(causeOf)).toEqual(["unreadable"])
   })
 
@@ -138,7 +138,7 @@ describe.skipIf(process.platform === "win32")("a relayd that died and left its e
         throw new LocalApiError(code, "synthetic")
       },
     })
-    expect(outcome).toBe("not_running")
+    expect(outcome).toEqual({ notHanded: cause, detail: `${code}: synthetic` })
     expect(lines.map(causeOf)).toEqual([cause])
   })
 

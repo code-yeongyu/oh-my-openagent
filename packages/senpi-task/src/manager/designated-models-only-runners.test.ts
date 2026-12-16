@@ -35,44 +35,58 @@ describe.each(["in-process", "process", "host"] as const)("a %s child runs only 
   const { primary, second, parent, opus55, shippedRung } = chainIds(runner)
   const userChains = { [primary]: [parent, second], [opus55]: [parent, second] }
 
-  test("#given the user's settings chain its only model to the parent's and another model #when that model hits its usage limit #then no other model is called and the task fails typed", async () => {
-    // given / when
-    const { record, world } = await runCategoryChild({
-      runner,
-      category: "deep",
-      chain: [primary],
-      scripts: { [primary]: ["quota"] },
-      userFallbackChains: userChains,
-    })
+  test.each([
+    ["quota", "usage limit (resets 3:20am)"],
+    ["missing", "model not found"],
+  ] as const)(
+    "#given the user's settings chain its only model to the parent's and another model #when that model answers %s #then no other model is called and the task fails typed",
+    async (step, reason) => {
+      // given / when
+      const { record, world } = await runCategoryChild({
+        runner,
+        category: "deep",
+        chain: [primary],
+        scripts: { [primary]: [step] },
+        userFallbackChains: userChains,
+      })
 
-    // then
-    expect(calledModels(world)).toEqual([primary])
-    expect(record.status).toBe("error")
-    expect(record.failure_kind).toBe("model_chain_exhausted")
-    expect(record.error_message).toContain(`${primary}: usage limit (resets 3:20am)`)
-  }, 60_000)
+      // then
+      expect(calledModels(world)).toEqual([primary])
+      expect(record.status).toBe("error")
+      expect(record.failure_kind).toBe("model_chain_exhausted")
+      expect(record.error_message).toContain(`${primary}: ${reason}`)
+    },
+    60_000,
+  )
 
-  test("#given a two-model chain and user chains that name other models #when both are refused #then only the two designated models ran, and the shipped default after the second never did", async () => {
-    // given / when
-    const { record, world } = await runCategoryChild({
-      runner,
-      category: "deep",
-      chain: [primary, opus55],
-      scripts: { [primary]: ["refusal"], [opus55]: ["refusal"] },
-      userFallbackChains: userChains,
-    })
+  test.each(["refusal", "missing"] as const)(
+    "#given a two-model chain and user chains that name other models #when both answer %s #then only the two designated models ran, and the shipped default after the second never did",
+    async (step) => {
+      // given / when
+      const last = step === "missing" ? second : opus55
+      const { record, world } = await runCategoryChild({
+        runner,
+        category: "deep",
+        chain: [primary, last],
+        scripts: { [primary]: [step], [last]: [step] },
+        userFallbackChains: userChains,
+      })
 
-    // then
-    expect(new Set(calledModels(world))).toEqual(new Set([primary, opus55]))
-    expect(calledModels(world)).not.toContain(shippedRung)
-    expect(record.status).toBe("error")
-    expect(record.failure_kind).toBe("model_chain_exhausted")
-  }, 60_000)
+      // then
+      expect(new Set(calledModels(world))).toEqual(new Set([primary, last]))
+      if (step === "missing") expect(calledModels(world)).toEqual([primary, last])
+      expect(calledModels(world)).not.toContain(shippedRung)
+      expect(record.status).toBe("error")
+      expect(record.failure_kind).toBe("model_chain_exhausted")
+    },
+    60_000,
+  )
 
   // A tool that runs in the child's own engine: the parent's shared tool in process, a builtin elsewhere.
   const tool = { tool: runner === "in-process" ? COUNT_TOOL : "ls" }
   test.each([
     ["is spent", ["quota"], 0],
+    ["answers model_not_found (#11355)", ["missing"], 0],
     ["answers 400 unknown provider (#10832)", ["unknownProvider"], 0],
     ["ran a tool and then answers 400 unknown provider (#10832)", [tool, "unknownProvider"], 1],
   ] as const)(
