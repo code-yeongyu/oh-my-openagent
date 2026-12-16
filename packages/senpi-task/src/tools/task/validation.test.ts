@@ -15,19 +15,14 @@ describe("validateTaskTarget", () => {
     expect(result).toEqual({ kind: "category", category: "quick" })
   })
 
-  test("#given the retired deep category #when validated #then the spawn is canonicalized to deep-low", () => {
-    // given
-    const params = { prompt: "do it", category: " deep " }
-
-    // when
-    const result = validateTaskTarget(params)
-
-    // then
-    expect(result).toEqual({ kind: "category", category: "deep-low" })
+  test("#given a retired split category #when validated #then the spawn is canonicalized to deep", () => {
+    for (const legacy of [" deep-low ", "deep-high"]) {
+      expect(validateTaskTarget({ prompt: "do it", category: legacy })).toEqual({ kind: "category", category: "deep" })
+    }
   })
 
   test("#given a live category name #when validated #then it passes through unchanged", () => {
-    for (const category of ["deep-low", "deep-high", "ultrabrain", "my-own-lane"]) {
+    for (const category of ["deep", "ultrabrain", "my-own-lane"]) {
       expect(validateTaskTarget({ prompt: "do it", category })).toEqual({ kind: "category", category })
     }
   })

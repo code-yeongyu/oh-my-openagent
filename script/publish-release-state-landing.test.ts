@@ -18,9 +18,8 @@ import {
  * Release contract (#15513, #14818): a pinned release stamps the pin, but its release-state PR merges into a `dev` that
  * kept moving. When a bundle input lands on `dev` before that PR is opened, a PR headed by the pin-based stamp conflicts
  * with `dev` or merges stale bundles. publish.yml therefore heads the PR with a landing merge of the stamp into the
- * current base whose release files are regenerated there. This executes the shipped generation steps that run between
- * the stamp's own verification (its byte reproduction, `verify_stamp`, is verify-release-stamp-tree.test.ts's) and the
- * credential-bearing publish step, against a real git history, with the
+ * current base whose release files are regenerated there, after the release (land-release-state). This executes that
+ * shipped generation step against a real git history, with the
  * repo-specific stamp procedure replaced by a fixture that regenerates one bundle from one input.
  */
 
@@ -29,11 +28,9 @@ const SHELL_TIMEOUT_MS = process.platform === "win32" ? 25_000 : 15_000
 const workflow = Bun.YAML.parse(
   readFileSync(new URL("../.github/workflows/publish.yml", import.meta.url), "utf8").replace(/\r\n/g, "\n"),
 ) as { jobs: Record<string, { steps: Array<{ id?: string; name?: string; run?: string }> }> }
-const steps = workflow.jobs["prepare-release-state"]?.steps ?? []
-const verifyIndex = steps.findIndex((step) => step.id === "verify_stamp")
-const publishIndex = steps.findIndex((step) => step.id === "publish_state")
-if (verifyIndex < 0 || publishIndex <= verifyIndex) throw new Error("prepare-release-state step order changed")
-const landingRuns = steps.slice(verifyIndex + 1, publishIndex).flatMap((step) => (step.run ? [step.run] : []))
+const landingRun = workflow.jobs["land-release-state"]?.steps.find((step) => step.id === "landing")?.run
+if (!landingRun) throw new Error("land-release-state has no landing step")
+const landingRuns = [landingRun]
 
 const MANIFESTS = [
   "package.json",

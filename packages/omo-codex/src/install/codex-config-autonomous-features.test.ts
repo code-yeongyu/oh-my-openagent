@@ -7,8 +7,11 @@ import { tmpdir } from "node:os"
 import { join } from "node:path"
 import { updateCodexConfig } from "./codex-config-toml"
 
-const ALWAYS_ON_FEATURES = ["plugins", "plugin_hooks", "multi_agent"] as const
+const ALWAYS_ON_FEATURES = ["plugins", "plugin_hooks"] as const
 const AUTONOMOUS_PERMISSION_FEATURES = ["unified_exec", "goals"] as const
+// Codex enables `multi_agent` by default since 0.118 and deprecates the key (it warns on every start), so the
+// installer drops it whatever its value instead of writing it (#16429).
+const DEPRECATED_MULTI_AGENT_KEY = /^\s*multi_agent\s*=/m
 
 describe("codex-config autonomous features", () => {
   test("#given autonomous permissions requested #when updating config #then enables Codex autonomy feature flags", async () => {
@@ -41,6 +44,7 @@ describe("codex-config autonomous features", () => {
     // then
     const content = await readFile(configPath, "utf8")
     expect(content).not.toMatch(/^\s*network_access\s*=/m)
+    expect(content).not.toMatch(DEPRECATED_MULTI_AGENT_KEY)
     for (const featureName of ALWAYS_ON_FEATURES) {
       expect(content).toContain(`${featureName} = true`)
     }
@@ -79,6 +83,7 @@ describe("codex-config autonomous features", () => {
     // then
     const content = await readFile(configPath, "utf8")
     expect(content).toContain('network_access = "disabled"')
+    expect(content).not.toMatch(DEPRECATED_MULTI_AGENT_KEY)
     for (const featureName of ALWAYS_ON_FEATURES) {
       expect(content).toContain(`${featureName} = true`)
     }

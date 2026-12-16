@@ -13,6 +13,7 @@
         "scripts/stage-ast-grep-mcp-runtime.mjs",
         "scripts/stage-x-search-skill.mjs",
         "scripts/build-extension.mjs",
+        "scripts/build-stamp.mjs",
         "scripts/build-daemon-launch-spec.mjs",
         "scripts/sync-skills.mjs",
         "scripts/embed-directive.mjs",

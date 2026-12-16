@@ -5,14 +5,13 @@ import { createThreadTools } from "./tools"
 import { createGatewayHarness } from "./gateway/testing/harness"
 import type { ThreadHost } from "./tools/ports"
 import { assembleThreadFacade } from "../omo-sdk/thread-assembly"
+import { fakeClock } from "../remote/testing/fake-service"
 
-test("registered host schema admits required aliases without admitting missing fields; permission sees the same target", async () => {
-  const h = createGatewayHarness(),
-    host = h.session("caller")
+function unusedHost(): ThreadHost {
   const unused = async (): Promise<never> => {
     throw Error("unexpected host effect")
   }
-  const port: ThreadHost = {
+  return {
     socket: "unused",
     listSessions: unused,
     openSession: unused,
@@ -26,6 +25,12 @@ test("registered host schema admits required aliases without admitting missing f
     setThinkingLevel: unused,
     getAvailableThinkingLevels: unused,
   }
+}
+
+test("registered host schema admits required aliases without admitting missing fields; permission sees the same target", async () => {
+  const h = createGatewayHarness(),
+    host = h.session("caller"),
+    port = unusedHost()
   const surface = {
     host: port,
     store: host.store,
@@ -85,12 +90,6 @@ test("registered host schema admits required aliases without admitting missing f
         kind: "error",
         error: { code: "invalid_arguments", details: { field: "message", canonical: "prompt" } },
       })
-      expect(await root.threads.read({ thread_id: "peer", delivery_id: "absent", timeout: 600 })).toEqual({
-        kind: "ok",
-        thread: "peer",
-        delivery_id: "absent",
-        outcome: { kind: "outcome_unavailable" },
-      })
       expect(await root.threads.send({ thread: "self", thread_id: "other", text: "hi" })).toMatchObject({
         kind: "error",
         error: { code: "invalid_arguments", details: { field: "thread_id", canonical: "thread" } },
@@ -103,6 +102,46 @@ test("registered host schema admits required aliases without admitting missing f
       await root.dispose()
     }
   } finally {
+    await h.dispose()
+  }
+})
+
+// #16676: exercise the real receipt lookup without charging worker startup to the alias deadline.
+test.each(["before", "deadline", "cancelled"] as const)("receipt read with timeout alias: %s", async (when) => {
+  const h = createGatewayHarness()
+  const clock = fakeClock()
+  const caller = new AbortController()
+  const store = h.store({
+    _test: {
+      onWorkerStarted() {
+        clock.advance(when === "deadline" ? 600 : 599)
+        if (when === "cancelled") caller.abort()
+      },
+    },
+  })
+  const { root } = assembleThreadFacade({
+    principal: { kind: "session", session_id: "caller" },
+    agentDir: h.agentDir,
+    cwd: h.agentDir,
+    ports: { host: unusedHost(), store, remoteTimers: clock },
+  })
+  try {
+    const result = await root.threads.read(
+      { thread_id: "peer", delivery_id: "absent", timeout: 600 },
+      when === "cancelled" ? { signal: caller.signal } : undefined,
+    )
+    if (when === "before") {
+      expect(result).toEqual({
+        kind: "ok",
+        thread: "peer",
+        delivery_id: "absent",
+        outcome: { kind: "outcome_unavailable" },
+      })
+    } else {
+      expect(result).toMatchObject({ kind: "error", error: { code: when === "deadline" ? "timeout" : "cancelled" } })
+    }
+  } finally {
+    await root.dispose()
     await h.dispose()
   }
 })

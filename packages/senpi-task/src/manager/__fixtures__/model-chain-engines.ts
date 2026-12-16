@@ -1,9 +1,10 @@
 import { type ChildProcess, spawn } from "node:child_process"
-import { copyFileSync, mkdirSync, rmSync, writeFileSync } from "node:fs"
+import { copyFileSync, mkdirSync, writeFileSync } from "node:fs"
 import { join } from "node:path"
 import { Transform } from "node:stream"
 import { fileURLToPath } from "node:url"
 
+import { removeTree } from "../../../../../test-support/remove-tree"
 import { RpcHostRunner } from "../../runners/rpc-host"
 import { HostSessionClient } from "../../runners/rpc-host/session-client"
 import { shortSocketDir } from "../../runners/rpc-host/short-socket-dir.test-support"
@@ -11,7 +12,7 @@ import { buildRpcSpawn } from "../../runners/rpc/spawn"
 import { RpcProcessRunner } from "../../runners/rpc-process"
 import { createRpcManagedRunner } from "../runner"
 import type { ManagedRunner } from "../types"
-import type { Step } from "./model-chain-answers"
+import type { ProviderCall, Step } from "./model-chain-answers"
 import { ENGINE_MODELS, startHttpProviders } from "./model-chain-http"
 
 const HOST_READY_LINE = "senpi rpc listening on"
@@ -34,7 +35,7 @@ export type EngineInput = {
 
 export type EngineRunner = {
   readonly runner: ManagedRunner
-  readonly calls: readonly string[]
+  readonly calls: readonly ProviderCall[]
   stop(): Promise<void>
 }
 
@@ -165,8 +166,15 @@ export type SocketHost = {
   stop(): Promise<void>
 }
 
-/** A real multi-session senpi host process listening on a short socket, with no extensions or skills. */
-export async function startSocketHost(root: string, engineEnv: Readonly<Record<string, string>>): Promise<SocketHost> {
+/**
+ * A real multi-session senpi host process listening on a short socket, with no skills and, unless `discovery` is
+ * "on", no extensions.
+ */
+export async function startSocketHost(
+  root: string,
+  engineEnv: Readonly<Record<string, string>>,
+  discovery: "on" | "off" = "off",
+): Promise<SocketHost> {
   // A socket host advertises `extension_events` (a capability omo requires of a task host) only for this client set.
   // The host's own temp files (its per-user RPC host lock dir among them) stay in this test's root, never the
   // machine's shared temp dir. Windows resolves TEMP/TMP rather than TMPDIR.
@@ -183,12 +191,20 @@ export async function startSocketHost(root: string, engineEnv: Readonly<Record<s
   const rpcEntry = fileURLToPath(import.meta.resolve("@code-yeongyu/senpi/rpc-entry"))
   const host = spawn(
     process.execPath,
-    [rpcEntry, "--listen", socket, "--session-runtime", "in-process", "--no-extensions", "--no-skills"],
+    [
+      rpcEntry,
+      "--listen",
+      socket,
+      "--session-runtime",
+      "in-process",
+      ...(discovery === "on" ? [] : ["--no-extensions"]),
+      "--no-skills",
+    ],
     { cwd: root, env, stdio: ["ignore", "ignore", "pipe"] },
   )
   const stop = async () => {
     await stopChild(host)
-    rmSync(socketDir, { recursive: true, force: true })
+    await removeTree(socketDir)
   }
   try {
     await hostListening(host)
