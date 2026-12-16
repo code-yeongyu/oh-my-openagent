@@ -15,7 +15,7 @@ jobs:
     concurrency:
       group: pr-pin-guard-${{ github.event.pull_request.number }}
       cancel-in-progress: true
-    runs-on: ubuntu-24.04
+    runs-on: ${{ github.repository == 'code-yeongyu/oh-my-openagent' && (github.event_name != 'pull_request' || github.event.pull_request.head.repo.full_name == github.repository) && 'instabox-small' || 'ubuntu-26.04' }}
     timeout-minutes: 5
     steps:
       - uses: actions/checkout@v7
@@ -47,3 +47,13 @@ jobs:
             cp script/senpi-pin-guard.ts "$gate/senpi-pin-guard.ts"
           fi
           bun "$gate/senpi-pin-guard.ts" pr
+
+      - name: Write job summary
+        if: always()
+        env:
+          JOB_STATUS: ${{ job.status }}
+        run: |
+          {
+            echo "## Pin guard"
+            echo "- Status: $JOB_STATUS"
+          } >> "$GITHUB_STEP_SUMMARY"

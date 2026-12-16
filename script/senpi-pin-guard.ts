@@ -30,8 +30,21 @@ export function compareSenpiVersions(a: string, b: string): number {
 }
 
 export function pinnedSenpi(manifestText: string): string | null {
-  const manifest: { dependencies?: Record<string, string>; devDependencies?: Record<string, string> } = JSON.parse(manifestText)
+  const manifest: { dependencies?: Record<string, string>; devDependencies?: Record<string, string> } =
+    JSON.parse(manifestText)
   return manifest.dependencies?.[SENPI] ?? manifest.devDependencies?.[SENPI] ?? null
+}
+
+// The root resolution only: packages["@code-yeongyu/senpi"]. A nested copy ("<parent>/@code-yeongyu/senpi") is what
+// another package resolves, not what this repo pins, so a stale root behind a matching nested copy still fails.
+export function lockedSenpi(lockText: string): string | null {
+  const lock: unknown = Bun.JSONC.parse(lockText)
+  const packages: unknown = typeof lock === "object" && lock !== null && "packages" in lock ? lock.packages : undefined
+  const entry: unknown =
+    typeof packages === "object" && packages !== null && SENPI in packages ? Reflect.get(packages, SENPI) : undefined
+  const resolved: unknown = Array.isArray(entry) ? entry[0] : undefined
+  const prefix = `${SENPI}@`
+  return typeof resolved === "string" && resolved.startsWith(prefix) ? resolved.slice(prefix.length) : null
 }
 
 export function checkPrDiff(pr: {
@@ -46,8 +59,13 @@ export function checkPrDiff(pr: {
   const named = pinVersionNamedBy(pr)
   if (named === null) return errors
   const pinned = pinnedSenpi(pr.headManifest)
-  if (pinned !== named) errors.push(`this PR says it pins Senpi ${named}, but package.json pins ${SENPI} ${pinned ?? "nothing"}`)
-  if (!pr.headLock.includes(`"${SENPI}@${named}"`)) errors.push(`this PR says it pins Senpi ${named}, but bun.lock does not resolve ${SENPI}@${named}`)
+  if (pinned !== named)
+    errors.push(`this PR says it pins Senpi ${named}, but package.json pins ${SENPI} ${pinned ?? "nothing"}`)
+  const locked = lockedSenpi(pr.headLock)
+  if (locked !== named)
+    errors.push(
+      `this PR says it pins Senpi ${named}, but bun.lock resolves the root ${SENPI} to ${locked ?? "nothing"}`,
+    )
   return errors
 }
 
@@ -77,7 +95,8 @@ function main(mode: string | undefined): number {
       headLock: gitShow(head, "bun.lock"),
     })
     for (const error of errors) console.error(`::error::${error}`)
-    if (errors.length === 0) console.log("pin guard: PR diff is non-empty and any pin it names is in package.json and bun.lock")
+    if (errors.length === 0)
+      console.log("pin guard: PR diff is non-empty and any pin it names is in package.json and bun.lock")
     return errors.length === 0 ? 0 : 1
   }
   if (mode === "publish") {
@@ -86,7 +105,9 @@ function main(mode: string | undefined): number {
     if (shipping === null) throw new Error(`package.json at ${source} pins no ${SENPI}`)
     const lastTitle = process.env.PIN_GUARD_LAST_PIN_TITLE ?? ""
     const lastPinned = pinVersionNamedBy({ title: lastTitle, branch: process.env.PIN_GUARD_LAST_PIN_BRANCH ?? "" })
-    console.log(`::notice::this release ships ${SENPI} ${shipping} (source ${source}); last merged pin PR: ${lastTitle || "none"}`)
+    console.log(
+      `::notice::this release ships ${SENPI} ${shipping} (source ${source}); last merged pin PR: ${lastTitle || "none"}`,
+    )
     const error = checkPublishPin({ shipping, lastPinned })
     if (error === null) return 0
     console.error(`::error::${error}`)
