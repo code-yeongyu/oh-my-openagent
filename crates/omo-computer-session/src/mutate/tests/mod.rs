@@ -3,7 +3,6 @@
 mod addressed;
 mod batch;
 mod cursor_presence;
-mod landing;
 mod lockless;
 mod logged;
 mod marker;
@@ -23,8 +22,8 @@ use omo_computer_backend_fake::{
     FakeBackend, FakeClock, FakeScenario, Persona, RecordingSink, StopPathScript,
 };
 use omo_computer_core::backend::{
-    Backend, BackendClock, BackendResult, CaptureOptions, Delivered, EpochSource, FrameBytes,
-    PermissionProbe, Presence, Route, StopListener, TaggedInput, Target, WindowFilter, WindowList,
+    Backend, BackendResult, CaptureOptions, Delivered, EpochSource, FrameBytes, PermissionProbe,
+    Presence, Route, StopListener, TaggedInput, Target, WindowFilter, WindowList,
 };
 use omo_computer_core::capabilities::Capabilities;
 use omo_computer_core::paths::Roots;
@@ -155,7 +154,6 @@ type OnInput =
 /// A fake backend whose `post_input` runs `on_input` and whose captures are counted.
 pub(super) struct Probe {
     pub(super) inner: FakeBackend,
-    clock: Option<Box<dyn BackendClock + Send>>,
     on_input: OnInput,
     pub(super) captures: Arc<AtomicU32>,
 }
@@ -164,7 +162,6 @@ impl Probe {
     pub(super) fn new(inner: FakeBackend, on_input: OnInput) -> Self {
         Self {
             inner,
-            clock: None,
             on_input,
             captures: Arc::default(),
         }
@@ -172,20 +169,6 @@ impl Probe {
 }
 
 impl Backend for Probe {
-    fn clock(&self) -> Option<&dyn BackendClock> {
-        self.clock
-            .as_deref()
-            .map(|clock| clock as &dyn BackendClock)
-    }
-
-    fn reduced_motion(&self) -> bool {
-        self.inner.reduced_motion()
-    }
-
-    fn intervention(&self) -> Option<&dyn omo_computer_core::intervention::InterventionSource> {
-        self.inner.intervention()
-    }
-
     // Row 21 (R70bc): forward the consent view, platform and stop chord to the wrapped fake.
     fn host_consent(&self) -> Option<serde_json::Value> {
         self.inner.host_consent()
