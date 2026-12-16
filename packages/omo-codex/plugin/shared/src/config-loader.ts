@@ -2,7 +2,9 @@ import { userHomeDir } from "../../../../utils/src/home-directory.ts"
 
 import {
   isOmoTelemetryEnabled,
+  isTelemetrySwitchedOffInUserConfig,
   loadOmoConfig,
+  resolveEvidenceRetentionDays,
   type LoadOmoConfigOptions,
   type MigrationEnvironment,
   type MigrationFileSystem,
@@ -57,11 +59,20 @@ export function runCodexStartupMigration(options: CodexStartupMigrationOptions):
  * unreadable config keeps the documented default (on).
  */
 export function isCodexTelemetryConfigEnabled(env: NodeJS.ProcessEnv = process.env): boolean {
+  if (isTelemetrySwitchedOffInUserConfig(env)) return false
   try {
     return isOmoTelemetryEnabled(loadOmoConfig({ env, harness: "codex" }).config)
   } catch {
     return true
   }
+}
+
+/**
+ * `evidence.retention_days` for the project at `cwd`, read without the migration transaction (#10799). Throws when
+ * a config file or value could not be loaded, so the sweep is skipped rather than run on the default.
+ */
+export function codexEvidenceRetentionDays(cwd: string, env: NodeJS.ProcessEnv = process.env): number {
+  return resolveEvidenceRetentionDays(loadOmoConfig({ cwd, env, harness: "codex" }))
 }
 
 function migrationWarnings(result: CodexStartupMigrationResult): readonly string[] {

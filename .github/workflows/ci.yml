@@ -6,47 +6,54 @@ on:
   pull_request:
     branches: [master, dev]
     types: [opened, synchronize, reopened]
-  merge_group:
-    types: [checks_requested]
   # publish.yml dispatches CI on a release-ci/<sha>-<run>-<attempt> ref at a pinned release source, so the release owns a run that no
-  # later dev merge can cancel while it is pending (#15094).
+  # later dev merge can cancel while it is pending (#15094). A dispatched run runs every leg.
   workflow_dispatch:
-    inputs:
-      platforms:
-        # all: every leg (publish.yml's release-ci dispatch). non-linux: macOS and Windows only, for the scheduled pinned dev
-        # head of dev-pinned-platforms.yml; the Linux legs of every landed dev head run on InstaBox (#15542).
-        description: Which legs to run
-        type: choice
-        options: [all, non-linux]
-        default: all
-      only_job:
-        # One macOS/Windows job to run alone (one of bisectLegs in script/platform-red-bisect-plan.mjs): the pinned-run bisect re-runs
-        # only the red leg on a midpoint merge (#15542). Empty runs every leg.
-        description: Run only this macOS/Windows job
-        type: string
-        default: ""
+  # ci-platform.yml calls this workflow on the newest dev commit with platform_run, so macOS and Windows judge dev
+  # without a full matrix per commit (#10362).
   workflow_call:
+    inputs:
+      platform_run:
+        type: boolean
+        default: false
 
 concurrency:
-  # Queue refs are unique per group, so unrelated groups never cancel each other. One group per ref: a push to
-  # master/dev is never cancelled, so the running dev run always finishes (the baseline PR failures are judged
-  # against), and GitHub keeps only the newest pending push run, so at most two dev runs exist at a time. PR runs
-  # still cancel their superseded run on the same ref.
-  group: ${{ github.workflow }}-${{ github.ref }}
+  # One group per pushed commit (#10362): GitHub keeps one pending run per group and cancels the older pending one,
+  # so a per-ref group cancelled every dev push that was still queued when the next merge landed. Each push now has
+  # its own group, runs to a verdict and gives auto-revert a judged head per commit. PR runs share one group per ref
+  # and still cancel their superseded run.
+  group: ${{ github.workflow }}-${{ github.ref }}-${{ github.event_name == 'push' && github.sha || 'latest' }}
   cancel-in-progress: ${{ github.event_name != 'push' }}
 
 permissions:
   contents: read
 
+env:
+  # actions/cache gives up on a stalled cache segment after this many minutes and the job continues without the cache.
+  # The default (10) outlasts the 3-4 minute budgets of typecheck and build: a release-ci build on InstaBox timed out
+  # in a stalled restore (run 49234943935) while every other restore that day took 0-41 s (#16412).
+  SEGMENT_DOWNLOAD_TIMEOUT_MINS: "1"
+  # A stalled download fails within a minute and the caller's retry runs, instead of holding the job until its
+  # timeout: git (actions/checkout, the shared-skill submodules) and npm otherwise wait on a dead connection for
+  # 10 minutes or more (dev push run 49275308210, #16412). script/ci-job-timeouts.test.ts requires these keys.
+  GIT_HTTP_LOW_SPEED_LIMIT: "1000"
+  GIT_HTTP_LOW_SPEED_TIME: "60"
+  npm_config_fetch_timeout: "60000"
+  npm_config_fetch_retries: "3"
+
 jobs:
   # Job timeouts are about twice each job's measured p95 (25 green PR runs + 12 green dev pushes, 2026-11-22),
   # with a 3-minute floor for setup noise, so a regression fails loudly instead of creeping (#14573).
+  # A job that can run on InstaBox also carries an 8-minute start allowance (at least 10 minutes in all): GitHub
+  # starts the timeout when it assigns the job, and the InstaBox runner can take minutes more to reach "Set up job"
+  # (115 s on ci-mode, 111 s on build, up to 449 s in 600 jobs), which used to cancel short jobs before any step ran
+  # (#16412; ci-job-timeouts.test.ts).
   # A stable, unconditional context that dev's required checks can enforce even
   # when the rest of CI takes a docs/web/release fast path.
   lint-ratchet:
     name: Lint ratchet
-    runs-on: ubuntu-26.04
-    timeout-minutes: 3
+    runs-on: ${{ github.repository == 'code-yeongyu/oh-my-openagent' && (github.event_name != 'pull_request' || github.event.pull_request.head.repo.full_name == github.repository) && 'instabox-medium' || 'ubuntu-26.04' }}
+    timeout-minutes: 11
     steps:
       - uses: actions/checkout@v7
 
@@ -64,6 +71,11 @@ jobs:
       - name: Lint ratchet
         run: bun run lint:ratchet
 
+      - name: PostHog single-sink ratchet
+        run: |
+          bun script/check-posthog-sinks.mjs
+          bun test ./script/check-posthog-sinks.test.mjs
+
       - name: Write job summary
         if: always()
         shell: bash
@@ -77,48 +89,55 @@ jobs:
         run: GITHUB_STEP_SUMMARY="$GITHUB_STEP_SUMMARY" bash .github/scripts/write-job-summary.sh
 
   ci-mode:
-    # Same routing as its linux_runner output below (a job cannot read its own output): every heavy job waits on this
-    # one, so it must not wait for a GitHub-hosted slot either.
-    runs-on: ${{ ((github.event_name == 'push' && (github.ref == 'refs/heads/dev' || github.ref == 'refs/heads/master')) || github.event_name == 'workflow_dispatch' || (github.event_name == 'pull_request' && github.event.pull_request.head.repo.full_name == github.repository)) && fromJSON('["self-hosted","instabox"]') || 'ubuntu-26.04' }}
-    timeout-minutes: 3
-    # actions: read lets base-platform-green.sh read the base's dev push run.
+    runs-on: ${{ github.repository == 'code-yeongyu/oh-my-openagent' && (github.event_name != 'pull_request' || github.event.pull_request.head.repo.full_name == github.repository) && 'instabox-small' || 'ubuntu-26.04' }}
+    timeout-minutes: 10
     permissions:
       contents: read
-      actions: read
     outputs:
       generated_release_push: ${{ steps.classify.outputs.generated_release_push }}
       web_only: ${{ steps.classify.outputs.web_only }}
       run_heavy: ${{ steps.classify.outputs.run_heavy }}
-      linux_legs: ${{ steps.classify.outputs.linux_legs }}
-      linux_heavy: ${{ steps.classify.outputs.linux_heavy }}
       full_matrix: ${{ steps.classify.outputs.full_matrix }}
+      # The OS legs separately (#16737): a pull request runs macOS only for a change that can behave differently there,
+      # and Windows only for one that can behave differently there (script/ci-platform-rules.mjs). Every push and
+      # dispatch that runs the full matrix sets both.
+      macos_matrix: ${{ steps.classify.outputs.macos_matrix }}
+      windows_matrix: ${{ steps.classify.outputs.windows_matrix }}
       runtime_touching: ${{ steps.classify.outputs.runtime_touching }}
-      label_refused: ${{ steps.classify.outputs.label_refused }}
-      only_job: ${{ steps.classify.outputs.only_job }}
+      run_tests: ${{ steps.classify.outputs.run_tests }}
       shard_timings_key: ${{ steps.shard-timings.outputs.cache-matched-key }}
-      # Runner of the heavy Linux jobs. Pushes to dev/master, workflow_dispatch and PRs whose head branch lives in this
-      # repository run on this repository's own ephemeral InstaBox runners (one job per box, wiped after it); fork PRs,
-      # merge_group and every other event stay on GitHub-hosted runners, so fork code never reaches a self-hosted box.
-      linux_runner: ${{ ((github.event_name == 'push' && (github.ref == 'refs/heads/dev' || github.ref == 'refs/heads/master')) || github.event_name == 'workflow_dispatch' || (github.event_name == 'pull_request' && github.event.pull_request.head.repo.full_name == github.repository)) && '["self-hosted","instabox"]' || '"ubuntu-26.04"' }}
+      # Runners (#16412): dedicated InstaBox runners for every trusted event of this repository (a push, a dispatch such as
+      # a release's own CI run on release-ci/<sha>-<run>-<attempt> (#16569), dev's platform run, and a pull request whose
+      # head branch lives in this repository). A fork pull request, and a fork's own runs, stay GitHub-hosted, so fork code
+      # never reaches a dedicated runner; the InstaBox dispatcher refuses a fork head too (#15580).
+      # ci-mode, lint-ratchet and the status jobs inline the same predicate (a job cannot read its own outputs);
+      # script/ci-runner-placement.test.ts holds every copy to it.
+      linux_runner: ${{ github.repository == 'code-yeongyu/oh-my-openagent' && (github.event_name != 'pull_request' || github.event.pull_request.head.repo.full_name == github.repository) && '"instabox-large"' || '"ubuntu-26.04"' }}
+      # macOS and Windows legs (#16412, #16742): the repository variables OMO_MACOS_RUNNER / OMO_WINDOWS_RUNNER switch them
+      # to a dedicated runner for runs we start (a push, dispatch or schedule here, or a same-repository pull request opened
+      # by a trusted author; script/ci-trusted-runner.ts). Unset, or set to a label off the allow-list, they stay hosted, and
+      # every other pull request, forks included, stays hosted. With instabox-macos, macos-start-watchdog cancels a run whose
+      # macOS leg has no VM within 10 minutes (the vendor's macOS capacity is the known cause), and a re-run of all jobs
+      # (run_attempt > 1) routes macOS to hosted. A release's own CI keeps instabox-macos (#16569).
+      macos_runner: ${{ github.repository == 'code-yeongyu/oh-my-openagent' && github.event_name == 'workflow_dispatch' && startsWith(github.ref, 'refs/heads/release-ci/') && 'instabox-macos' || github.repository == 'code-yeongyu/oh-my-openagent' && (github.event_name != 'pull_request' || github.event.pull_request.head.repo.full_name == github.repository) && (github.event_name != 'pull_request' || contains(fromJSON('["code-yeongyu","sisyphus-dev-ai"]'), github.event.pull_request.user.login)) && contains(fromJSON('["instabox-macos","blacksmith-6vcpu-macos-15"]'), vars.OMO_MACOS_RUNNER) && (vars.OMO_MACOS_RUNNER != 'instabox-macos' || github.run_attempt == '1') && vars.OMO_MACOS_RUNNER || 'macos-latest' }}
+      macos_15_runner: ${{ github.repository == 'code-yeongyu/oh-my-openagent' && (github.event_name != 'pull_request' || github.event.pull_request.head.repo.full_name == github.repository) && (github.event_name != 'pull_request' || contains(fromJSON('["code-yeongyu","sisyphus-dev-ai"]'), github.event.pull_request.user.login)) && contains(fromJSON('["instabox-macos","blacksmith-6vcpu-macos-15"]'), vars.OMO_MACOS_RUNNER) && (vars.OMO_MACOS_RUNNER != 'instabox-macos' || github.run_attempt == '1') && vars.OMO_MACOS_RUNNER || 'macos-15' }}
+      windows_runner: ${{ github.repository == 'code-yeongyu/oh-my-openagent' && (github.event_name != 'pull_request' || github.event.pull_request.head.repo.full_name == github.repository) && (github.event_name != 'pull_request' || contains(fromJSON('["code-yeongyu","sisyphus-dev-ai"]'), github.event.pull_request.user.login)) && contains(fromJSON('["blacksmith-4vcpu-windows-2025","blacksmith-8vcpu-windows-2025"]'), vars.OMO_WINDOWS_RUNNER) && vars.OMO_WINDOWS_RUNNER || 'windows-latest' }}
     steps:
+      # Full history for the base diff and merge-base, but no historical file contents: a full clone (~1 GB) took 65 s
+      # (median of 12 runs, 2026-12-14) on the serial path every other job waits on. The diff reads trees; the few
+      # blobs a step reads at an old commit (the temp-leak list at the merge base) are fetched on demand (#16412).
       - uses: actions/checkout@v7
         with:
           fetch-depth: 0
+          filter: blob:none
 
       - name: Classify CI mode
         id: classify
         shell: bash
         env:
-          BASE_SHA: ${{ github.event_name == 'merge_group' && github.event.merge_group.base_sha || (github.event_name == 'pull_request' && github.event.pull_request.base.sha || github.event.before) }}
+          BASE_SHA: ${{ github.event_name == 'pull_request' && github.event.pull_request.base.sha || github.event.before }}
           HEAD_COMMIT_MESSAGE: ${{ github.event.head_commit.message || '' }}
-          HEAD_REF: ${{ github.head_ref || '' }}
-          PR_HEAD_SHA: ${{ github.event.pull_request.head.sha || '' }}
-          PR_HEAD_REPO: ${{ github.event.pull_request.head.repo.full_name || '' }}
-          PR_LABELS: ${{ toJSON(github.event.pull_request.labels.*.name) || '[]' }}
-          GH_TOKEN: ${{ github.token }}
-          CI_REF: ${{ github.ref }}
-          CI_PLATFORMS: ${{ inputs.platforms }}
-          CI_ONLY_JOB: ${{ inputs.only_job }}
+          PLATFORM_RUN: ${{ inputs.platform_run == true }}
         run: |
           set -euo pipefail
 
@@ -132,60 +151,24 @@ jobs:
             : > "$PATHS_FILE"
           fi
 
-          # A release-state pull request skips the macOS/Windows matrix only when its stamp commit is ONE commit on the pinned
-          # source, that pin is on the base branch, the pin's completed dev push run passed with every macOS/Windows leg run
-          # and green, the head is not a fork, and the stamp changes nothing but versions (release-stamp-strict.mjs prints
-          # STRICT_STAMP_OK; exit 0 without it is no proof). Any
-          # failure, API error or unfinished run keeps the full matrix (#14847).
-          BASE_PLATFORM_GREEN=false
-          if [ "$GITHUB_EVENT_NAME" = "pull_request" ] && [[ "$HEAD_REF" =~ ^release/v.+-source-state$ ]] &&
-             [ "$DIFF_AVAILABLE" = true ] && [ "$PR_HEAD_REPO" = "$GITHUB_REPOSITORY" ] &&
-             [ -n "$PR_HEAD_SHA" ] && git cat-file -e "${PR_HEAD_SHA}^{commit}" 2>/dev/null; then
-            STAMP_PARENTS="$(git show -s --format=%P "$PR_HEAD_SHA")"
-            if [ "$(wc -w <<< "$STAMP_PARENTS")" -eq 1 ] &&
-               git merge-base --is-ancestor "$STAMP_PARENTS" "$BASE_SHA" &&
-               [ "$(node script/release-stamp-strict.mjs "$STAMP_PARENTS" "$PR_HEAD_SHA")" = STRICT_STAMP_OK ] &&
-               [ "$(GH_REPO="$GITHUB_REPOSITORY" BASE_SHA="$STAMP_PARENTS" bash .github/scripts/base-platform-green.sh || true)" = true ]; then
-              BASE_PLATFORM_GREEN=true
-            fi
-          fi
-          echo "release-stamp platform proof: $BASE_PLATFORM_GREEN"
-
           MERGE_PARENTS="$(git show -s --format=%P "$GITHUB_SHA" | wc -w)"
-          BODY_FILE="$RUNNER_TEMP/pr-body.md"
-          # Read from the event file: a PR body can exceed the per-variable environment limit.
-          jq -r '.pull_request.body // ""' "$GITHUB_EVENT_PATH" > "$BODY_FILE"
-
           MODE_JSON="$(node script/ci-fast-path.mjs \
             --event "$GITHUB_EVENT_NAME" \
+            --ref "$GITHUB_REF" \
+            --platform-run "$PLATFORM_RUN" \
             --message "$HEAD_COMMIT_MESSAGE" \
             --diff-available "$DIFF_AVAILABLE" \
             --merge-parents "$MERGE_PARENTS" \
-            --head-ref "$HEAD_REF" \
-            --labels "${PR_LABELS:-[]}" \
-            --body-file "$BODY_FILE" \
-            --changed-files "$(jq -r '.pull_request.changed_files // 0' "$GITHUB_EVENT_PATH")" \
-            --base-platform-green "$BASE_PLATFORM_GREEN" \
-            --ref "${CI_REF:-}" \
-            --platforms "${CI_PLATFORMS:-}" \
             < "$PATHS_FILE")"
 
           jq -r '"generated_release_push=\(.generatedReleasePush)"' <<< "$MODE_JSON" >> "$GITHUB_OUTPUT"
           jq -r '"web_only=\(.webOnly)"' <<< "$MODE_JSON" >> "$GITHUB_OUTPUT"
           jq -r '"run_heavy=\(.runHeavy)"' <<< "$MODE_JSON" >> "$GITHUB_OUTPUT"
-          jq -r '"linux_legs=\(.linuxLegs)"' <<< "$MODE_JSON" >> "$GITHUB_OUTPUT"
-          jq -r '"linux_heavy=\(.linuxHeavy)"' <<< "$MODE_JSON" >> "$GITHUB_OUTPUT"
           jq -r '"full_matrix=\(.fullMatrix)"' <<< "$MODE_JSON" >> "$GITHUB_OUTPUT"
+          jq -r '"macos_matrix=\(.macosMatrix)"' <<< "$MODE_JSON" >> "$GITHUB_OUTPUT"
+          jq -r '"windows_matrix=\(.windowsMatrix)"' <<< "$MODE_JSON" >> "$GITHUB_OUTPUT"
+          jq -r '"run_tests=\(.runTests)"' <<< "$MODE_JSON" >> "$GITHUB_OUTPUT"
           jq -r '"runtime_touching=\(.runtimeTouching)"' <<< "$MODE_JSON" >> "$GITHUB_OUTPUT"
-          jq -r '"label_refused=\(.labelRefused)"' <<< "$MODE_JSON" >> "$GITHUB_OUTPUT"
-          if [ -n "${CI_ONLY_JOB:-}" ] && ! node -e 'import("./script/platform-red-bisect-plan.mjs").then((m) => process.exit(m.legOf(process.argv[1]) === process.argv[1] ? 0 : 1))' "$CI_ONLY_JOB"; then
-            echo "::error::only_job '$CI_ONLY_JOB' is not a bisectable macOS/Windows job"
-            exit 1
-          fi
-          echo "only_job=${CI_ONLY_JOB:-}" >> "$GITHUB_OUTPUT"
-          if jq -e '.labelRefused' <<< "$MODE_JSON" > /dev/null; then
-            echo "::warning title=ci:full-matrix refused::This diff touches no platform path and the PR body has no 'Platform-reason: <why>' line, so this run stays on Linux. Add the line or remove the label."
-          fi
           jq . <<< "$MODE_JSON"
 
       # Resolve the prefix once. Independent prefix lookups could see different dev snapshots mid-run.
@@ -218,14 +201,15 @@ jobs:
             - Run heavy validation: `${{ steps.classify.outputs.run_heavy || 'unknown' }}`.
             - Shard timing snapshot: `${{ steps.shard-timings.outputs.cache-matched-key || 'committed fallback' }}`.
             - Runtime-touching change: `${{ steps.classify.outputs.runtime_touching || 'unknown' }}` (informational; the OS matrix follows the full-matrix flag below).
-            - `ci:full-matrix` refused: `${{ steps.classify.outputs.label_refused || 'unknown' }}` (the label needs a platform path in the diff or a `Platform-reason: <why>` line in the PR body).
-            - Full 3-OS matrix: `${{ steps.classify.outputs.full_matrix || 'unknown' }}` (pull requests set it only for the `ci:full-matrix` label or a release-state head, #13802; false keeps heavy work on ubuntu; add `ci:full-matrix` for a separate run with optional `full-matrix / ...` checks that do not gate merge; keep the label and push a commit or reopen the PR to run the full matrix in required checks).
-          JOB_SUMMARY_NEXT: Classification failures default to heavy validation (every OS on push, Linux only on a pull request); inspect the changed-path diff and event metadata.
+            - Full 3-OS matrix: `${{ steps.classify.outputs.full_matrix || 'unknown' }}` (true for a dispatch, a master push and a ci-platform.yml run; a dev push runs the Linux legs per commit, #10362; a pull request runs the Linux legs, #16077, unless it touches platform-sensitive code, #16456).
+            - macOS legs: `${{ steps.classify.outputs.macos_matrix || 'unknown' }}`; Windows legs: `${{ steps.classify.outputs.windows_matrix || 'unknown' }}` (a pull request runs each only for a change that can behave differently on that OS, #16737).
+          JOB_SUMMARY_NEXT: Classification failures default to heavy validation (every OS on push, Linux on a pull request); inspect the changed-path diff and event metadata.
         run: GITHUB_STEP_SUMMARY="$GITHUB_STEP_SUMMARY" bash .github/scripts/write-job-summary.sh
 
   # Block PRs targeting master branch (comment + auto-close, then fail the check)
   block-master-pr:
-    runs-on: ubuntu-26.04
+    runs-on: ${{ github.repository == 'code-yeongyu/oh-my-openagent' && (github.event_name != 'pull_request' || github.event.pull_request.head.repo.full_name == github.repository) && 'instabox-small' || 'ubuntu-26.04' }}
+    timeout-minutes: 10
     if: github.event_name == 'pull_request'
     permissions:
       pull-requests: write
@@ -295,8 +279,8 @@ jobs:
   test-windows-2:
     name: test-windows-2 (${{ matrix.part }})
     needs: [ci-mode]
-    if: needs.ci-mode.outputs.run_heavy == 'true' && needs.ci-mode.outputs.full_matrix == 'true' && (needs.ci-mode.outputs.only_job == '' || needs.ci-mode.outputs.only_job == 'test-windows-2')
-    runs-on: windows-latest
+    if: needs.ci-mode.outputs.run_heavy == 'true' && needs.ci-mode.outputs.windows_matrix == 'true'
+    runs-on: ${{ needs.ci-mode.outputs.windows_runner }}
     timeout-minutes: 60
     strategy:
       fail-fast: false
@@ -351,6 +335,12 @@ jobs:
         if: matrix.part == 'b'
         run: npm test
         working-directory: packages/lsp-daemon
+
+      # Codemode probes Python before opening its lazy bridge. Keep the first cold tool-cache read
+      # outside its three-second version probe, as in the packaged Windows smoke (#10904, #16604).
+      - name: Prepare the Python kernel for the in-process child tests
+        if: matrix.part == 'a'
+        run: bun script/qa/python-kernel-warmup.mjs
 
       # Git Bash sets SHELL/MSYSTEM on Windows, which makes process-platform tests observe sh instead of the native
       # PowerShell/cmd execution path, so both parts run under pwsh.
@@ -429,7 +419,7 @@ jobs:
           LEG_JOB_STATUS: ${{ job.status }}
           TEST_OUTCOMES: ${{ steps.lsp-daemon-tests.outcome }} ${{ steps.root-tests-windows-2a.outcome }} ${{ steps.root-tests-windows-2b.outcome }}
           RUN_HEAVY: ${{ needs.ci-mode.outputs.run_heavy }}
-          FULL_MATRIX: ${{ needs.ci-mode.outputs.full_matrix }}
+          FULL_MATRIX: ${{ needs.ci-mode.outputs.windows_matrix }}
         run: node script/ci-leg-tests-guard.mjs --os windows-latest --job-status "$LEG_JOB_STATUS" --outcomes "$TEST_OUTCOMES" --run-heavy "$RUN_HEAVY" --full-matrix "$FULL_MATRIX"
 
       - name: Write job summary
@@ -452,7 +442,8 @@ jobs:
     name: test
     needs: [ci-mode, test-windows-2]
     if: ${{ always() && !cancelled() }}
-    runs-on: ubuntu-26.04
+    runs-on: ${{ github.repository == 'code-yeongyu/oh-my-openagent' && (github.event_name != 'pull_request' || github.event.pull_request.head.repo.full_name == github.repository) && 'instabox-small' || 'ubuntu-26.04' }}
+    timeout-minutes: 10
     strategy:
       matrix:
         include:
@@ -484,7 +475,7 @@ jobs:
           LEG_JOB_STATUS: ${{ needs.test-windows-2.result }}
           TEST_OUTCOMES: ${{ needs.test-windows-2.result }} ${{ steps.coverage.outcome || 'missing' }}
           RUN_HEAVY: ${{ needs.ci-mode.outputs.run_heavy }}
-          FULL_MATRIX: ${{ needs.ci-mode.outputs.full_matrix }}
+          FULL_MATRIX: ${{ needs.ci-mode.outputs.windows_matrix }}
           RUNTIME_TOUCHING: ${{ needs.ci-mode.outputs.runtime_touching }}
         run: GITHUB_STEP_SUMMARY="$GITHUB_STEP_SUMMARY" bash .github/scripts/ci-macos-status.sh
 
@@ -495,9 +486,9 @@ jobs:
   test-linux:
     name: test-linux (${{ matrix.part }})
     needs: [ci-mode]
-    if: needs.ci-mode.outputs.linux_heavy == 'true'
+    if: needs.ci-mode.outputs.run_tests == 'true'
     runs-on: ${{ fromJSON(needs.ci-mode.outputs.linux_runner) }}
-    timeout-minutes: 15
+    timeout-minutes: 18
     strategy:
       fail-fast: false
       matrix:
@@ -559,11 +550,17 @@ jobs:
         if: matrix.part == 'memory-core'
         run: |
           set -euo pipefail
+          # Where an unprivileged user namespace cannot mount /proc, sudo makes the same PID namespace and the tests drop
+          # back to the runner user.
           if [ -e /proc/sys/kernel/apparmor_restrict_unprivileged_userns ]; then
             sudo sysctl -w kernel.apparmor_restrict_unprivileged_userns=0
           fi
-          if ! procs="$(unshare -Upf --mount-proc --map-current-user -- sh -c 'ls /proc | grep -c "^[0-9]"')"; then
-            echo "::error::cannot create an unprivileged PID namespace; memory-core's lock tests must not fall back to the host process table (omo #10199)"
+          if procs="$(unshare -Upf --mount-proc --map-current-user -- sh -c 'ls /proc | grep -c "^[0-9]"' 2>/dev/null)"; then
+            run=(unshare -Upf --mount-proc --map-current-user -- env CI=1 bun test --timeout 20000 packages/memory-core)
+          elif procs="$(sudo -n unshare -pf --mount-proc -- sh -c 'ls /proc | grep -c "^[0-9]"')"; then
+            run=(sudo -n unshare -pf --mount-proc -- runuser -u "$(id -un)" -- env CI=1 HOME="$HOME" TMPDIR="${TMPDIR:-/tmp}" PATH="$PATH" bun test --timeout 20000 packages/memory-core)
+          else
+            echo "::error::cannot create a PID namespace; memory-core's lock tests must not fall back to the host process table (omo #10199)"
             exit 1
           fi
           if [ "$procs" -gt 8 ]; then
@@ -571,7 +568,7 @@ jobs:
             exit 1
           fi
           echo "PID namespace ready ($procs processes visible)"
-          unshare -Upf --mount-proc --map-current-user -- env CI=1 bun test --timeout 20000 packages/memory-core
+          "${run[@]}"
 
       - name: Restore selected shard timing snapshot
         id: shard-timings
@@ -628,7 +625,8 @@ jobs:
     name: test
     needs: [ci-mode, test-linux]
     if: ${{ always() && !cancelled() }}
-    runs-on: ubuntu-26.04
+    runs-on: ${{ github.repository == 'code-yeongyu/oh-my-openagent' && (github.event_name != 'pull_request' || github.event.pull_request.head.repo.full_name == github.repository) && 'instabox-small' || 'ubuntu-26.04' }}
+    timeout-minutes: 10
     strategy:
       matrix:
         include:
@@ -661,29 +659,92 @@ jobs:
           LEG_OS: ${{ matrix.os }}
           LEG_JOB_STATUS: ${{ needs.test-linux.result }}
           TEST_OUTCOMES: ${{ needs.test-linux.result }} ${{ steps.coverage.outcome || 'missing' }}
-          RUN_HEAVY: ${{ needs.ci-mode.outputs.linux_heavy }}
+          # A light dev push runs no Linux test job on purpose (#16412); the guard reads that as an intended skip.
+          RUN_HEAVY: ${{ needs.ci-mode.outputs.run_tests }}
           FULL_MATRIX: ${{ needs.ci-mode.outputs.full_matrix }}
           RUNTIME_TOUCHING: ${{ needs.ci-mode.outputs.runtime_touching }}
         run: GITHUB_STEP_SUMMARY="$GITHUB_STEP_SUMMARY" bash .github/scripts/ci-macos-status.sh
 
-  # Two parallel macOS allocations per head for the four former matrix legs (#14849); one sequential job was the long
-  # pole of push CI (58m02s in run 45354936676). The parts are split by the measured step times of that run: job 1 runs
-  # LSP + shard 1 (both halves) + shard 2 light + Codex (~28 min of steps), job 2 runs shard 2 heavy + Senpi (~28 min),
-  # each plus its own ~2-3 min install. Native binary parity remains independent. Each job's full install runs prepare
-  # and provides the LSP daemon/runtime artifacts its suites need. ci-macos-partition.test.ts proves the two jobs run
-  # every root test file exactly once.
+  # With OMO_MACOS_RUNNER=instabox-macos, a macOS leg waits for an InstaBox VM, and timeout-minutes counts only once a job
+  # has started, so a vendor capacity shortage could hold the run for GitHub's 24-hour queue limit. This watcher cancels
+  # the run when one of its instabox-macos legs has had no VM 10 minutes after it was queued (instabox-start-watch.mjs,
+  # shared with publish-platform.yml); a re-run of all jobs then routes macOS to hosted (run_attempt > 1). A cancelled run
+  # is neither red nor green to auto-revert. A release's own CI is left to its own rule (#16569).
+  macos-start-watchdog:
+    needs: [ci-mode]
+    if: needs.ci-mode.outputs.run_heavy == 'true' && (needs.ci-mode.outputs.macos_runner == 'instabox-macos' || needs.ci-mode.outputs.macos_15_runner == 'instabox-macos') && !startsWith(github.ref, 'refs/heads/release-ci/')
+    runs-on: ${{ github.repository == 'code-yeongyu/oh-my-openagent' && (github.event_name != 'pull_request' || github.event.pull_request.head.repo.full_name == github.repository) && 'instabox-small' || 'ubuntu-26.04' }}
+    timeout-minutes: 90
+    permissions:
+      contents: read
+      actions: write
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          sparse-checkout: |
+            .github/scripts/instabox-start-watch.mjs
+            .github/scripts/write-job-summary.sh
+          sparse-checkout-cone-mode: false
+
+      - name: Cancel the run if an InstaBox macOS leg does not start
+        env:
+          GITHUB_TOKEN: ${{ github.token }}
+          MACOS_LEGS: ${{ needs.ci-mode.outputs.macos_matrix == 'true' && needs.ci-mode.outputs.macos_runner == 'instabox-macos' && '3' || '0' }}
+          PARITY_LEGS: ${{ needs.ci-mode.outputs.full_matrix == 'true' && needs.ci-mode.outputs.macos_15_runner == 'instabox-macos' && '1' || '0' }}
+        run: |
+          expect=$((MACOS_LEGS + PARITY_LEGS))
+          if [ "$expect" -eq 0 ]; then
+            echo "No instabox-macos leg runs in this run."
+            exit 0
+          fi
+          node .github/scripts/instabox-start-watch.mjs --on-expire=fail --expect="$expect"
+
+      - name: Write job summary
+        if: always()
+        shell: bash
+        env:
+          JOB_SUMMARY_TITLE: InstaBox macOS start watch
+          JOB_SUMMARY_STATUS: ${{ job.status }}
+          JOB_SUMMARY_DETAILS: |
+            - Watches this run's instabox-macos legs (OMO_MACOS_RUNNER) and cancels the run when one has no VM 10 minutes after it was queued.
+          JOB_SUMMARY_NEXT: If this cancelled the run, use "Re-run all jobs"; the re-run routes macOS to hosted. To stop using InstaBox macOS, unset OMO_MACOS_RUNNER.
+        run: GITHUB_STEP_SUMMARY="$GITHUB_STEP_SUMMARY" bash .github/scripts/write-job-summary.sh
+
+  # Three parallel macOS allocations per head for the four former matrix legs (#14849, #16367); one sequential job was
+  # the long pole of push CI (58m02s in run 45354936676). Hosted macOS arm64 runners get throttled to ~0.5x speed
+  # (run 48155796565: install 2m22s -> 4m42s, shard 1 memory-core sync 7m24s -> timed out at 14m, shard 2 heavy
+  # 11m31s -> timed out at 20m, no assertion failed), so every part budget is sized for a 2x slowdown:
+  #   step cap >= ceil(2 x the slowest green dev-push duration + 2 min),
+  # measured on the five green dev pushes of 2026-12-08 (runs 48119666292, 48132262881, 48137442271, 48146113555,
+  # plus 48151286031 for the parts that passed). The parts are balanced across the jobs by their mean step time on
+  # those runs (seconds, mean / slowest): job 1 = LSP 6/9 + shard 1 memory-core sync 463/516 + shard 2 light 799/825
+  # + Codex 39/47 = 1307/1395; job 2 = shard 1 rest 623/700 + shard 2 heavy 691/763 = 1314/1463; job 3 = Senpi
+  # 869/897. Native binary parity remains independent. Each job's full install runs prepare and provides the LSP
+  # daemon/runtime artifacts its suites need. ci-macos-partition.test.ts proves the jobs run every root test file
+  # exactly once; ci-macos-combined.test.ts pins each part to one job and each job budget to its part budgets.
+  # PR macOS slots (#16737): the account has five hosted macOS runners for every repository, and a release's darwin
+  # builds queue behind whatever holds them. Every pull request's macOS legs share three repository-wide concurrency
+  # groups (combined-1 -> slot 1, combined-2 -> slot 2, combined-3 and the darwin parity leg -> slot 3), so pull
+  # requests hold at most three macOS runners (running or queued for one) at any time. `queue: max` keeps up to 100
+  # legs pending per slot in arrival order instead of cancelling the older pending one; a pending leg takes no place
+  # in the runner queue. A superseded run's pending legs go with the run (ci.yml's per-ref cancel-in-progress). Pushes,
+  # dispatches (release CI) and dev's platform run get a group of their own per job (a literal job name: github.job is
+  # empty when a job-level concurrency expression is evaluated), so nothing holds them. The slots ration hosted macOS
+  # only: a leg that OMO_MACOS_RUNNER switched to a dedicated runner takes a group of its own (#16742).
   macos-combined-1:
     needs: [ci-mode]
-    if: needs.ci-mode.outputs.run_heavy == 'true' && needs.ci-mode.outputs.full_matrix == 'true' && (needs.ci-mode.outputs.only_job == '' || needs.ci-mode.outputs.only_job == 'macos-combined-1')
-    runs-on: macos-latest
+    if: needs.ci-mode.outputs.run_heavy == 'true' && needs.ci-mode.outputs.macos_matrix == 'true'
+    runs-on: ${{ needs.ci-mode.outputs.macos_runner }}
+    concurrency:
+      group: ${{ github.event_name == 'pull_request' && needs.ci-mode.outputs.macos_runner == 'macos-latest' && 'ci-pr-macos-slot-1' || format('ci-{0}-{1}-macos-combined-1', github.run_id, github.run_attempt) }}
+      queue: max
     # Each part has its own step timeout so one hung part fails only its own context. The job budget is the sum of the
-    # part budgets (69) plus 10 minutes for checkout, setup, install (measured 2-6 min) and the upload/summary steps;
-    # ci-macos-combined.test.ts checks that sum.
-    timeout-minutes: 80
+    # part budgets (65) plus 10 minutes for checkout, setup, install and the upload/summary steps (slowest green 201 s,
+    # 402 s at 2x); ci-macos-combined.test.ts checks that sum.
+    timeout-minutes: 75
     outputs:
       lsp: ${{ steps.lsp-daemon-tests.outcome }}
       shard1a: ${{ steps.root-tests-posix-1a.outcome }}
-      shard1b: ${{ steps.root-tests-posix-1b.outcome }}
       shard2b: ${{ steps.root-tests-posix-2b.outcome }}
       codex: ${{ steps.codex-platform-tests.outcome }}
     steps:
@@ -709,39 +770,30 @@ jobs:
         timeout-minutes: 5
         working-directory: packages/lsp-daemon
         run: npm test
-      # Shard 1 is split by measured time (#14849): one 20-minute step did not fit a runner 2.4-2.7x slower than the
-      # fast one (571 s fast, ~1350-1545 s projected on the slow runners). memory-core's sync and memfs trees (249 s fast,
-      # ~672 s at 2.7x) run in 1a; the rest of memory-core and omo-opencode (322 s fast, ~870 s at 2.7x) run in 1b, which
-      # ignores those two trees.
+      # Shard 1 is split by measured time (#14849): memory-core's sync and memfs trees run in 1a (this job); the rest of
+      # memory-core and omo-opencode run in 1b (job 2), which ignores those two trees.
       - name: Run root test shard 1 memory-core sync
         id: root-tests-posix-1a
         if: ${{ !cancelled() && steps.install.outcome == 'success' }}
-        # 14 minutes: ~11 min projected at 2.7x the fast runner's 249 s.
-        timeout-minutes: 14
+        # 20 minutes: slowest green 516 s; 2 x 516 s + 2 min = 1152 s = 19.2 min.
+        timeout-minutes: 20
         env:
           CI_JUNIT_DIR: ${{ runner.temp }}/junit
         run: |
           mkdir -p "$CI_JUNIT_DIR"
           bun test --timeout 20000 packages/memory-core/src/sync/ packages/memory-core/src/memfs/ --reporter=junit --reporter-outfile="$CI_JUNIT_DIR/root-1a.xml"
-      - name: Run root test shard 1 rest
-        id: root-tests-posix-1b
-        if: ${{ !cancelled() && steps.install.outcome == 'success' }}
-        timeout-minutes: 20
-        env:
-          CI_JUNIT_DIR: ${{ runner.temp }}/junit
-        run: |
-          mkdir -p "$CI_JUNIT_DIR"
-          bun --config=bunfig.root-shard-1b.toml test --timeout 20000 packages/omo-opencode packages/memory-core --reporter=junit --reporter-outfile="$CI_JUNIT_DIR/root-1b.xml"
       - name: Run root test shard 2 light
         id: root-tests-posix-2b
         if: ${{ !cancelled() && steps.install.outcome == 'success' }}
-        timeout-minutes: 20
+        # 30 minutes: slowest green 825 s; 2 x 825 s + 2 min = 1770 s = 29.5 min.
+        timeout-minutes: 30
         env:
           CI_JUNIT_DIR: ${{ runner.temp }}/junit
         run: bash .github/scripts/ci-root-shard-2.sh light
       - name: Run Codex platform smoke
         id: codex-platform-tests
         if: ${{ !cancelled() && steps.install.outcome == 'success' }}
+        # 10 minutes: slowest green 47 s; 2 x 47 s + 2 min = 214 s = 3.6 min.
         timeout-minutes: 10
         run: |
           bash .github/scripts/ci-codex-platform-build.sh
@@ -762,12 +814,11 @@ jobs:
       - name: Write job summary
         if: always()
         env:
-          JOB_SUMMARY_TITLE: macOS validation 1/2
+          JOB_SUMMARY_TITLE: macOS validation 1/3
           JOB_SUMMARY_STATUS: ${{ job.status }}
           JOB_SUMMARY_DETAILS: |
             - LSP daemon: `${{ steps.lsp-daemon-tests.outcome }}`.
             - Root shard 1 memory-core sync: `${{ steps.root-tests-posix-1a.outcome }}`.
-            - Root shard 1 rest: `${{ steps.root-tests-posix-1b.outcome }}`.
             - Root shard 2 light: `${{ steps.root-tests-posix-2b.outcome }}`.
             - Codex platform: `${{ steps.codex-platform-tests.outcome }}`.
           JOB_SUMMARY_NEXT: Inspect the failed part; independent parts continue after an earlier failure.
@@ -775,13 +826,86 @@ jobs:
 
   macos-combined-2:
     needs: [ci-mode]
-    if: needs.ci-mode.outputs.run_heavy == 'true' && needs.ci-mode.outputs.full_matrix == 'true' && (needs.ci-mode.outputs.only_job == '' || needs.ci-mode.outputs.only_job == 'macos-combined-2')
-    runs-on: macos-latest
-    # The job budget is the sum of the part budgets (40) plus 10 minutes for checkout, setup, install (measured 2-6 min)
-    # and the upload/summary steps; ci-macos-combined.test.ts checks that sum.
-    timeout-minutes: 50
+    if: needs.ci-mode.outputs.run_heavy == 'true' && needs.ci-mode.outputs.macos_matrix == 'true'
+    runs-on: ${{ needs.ci-mode.outputs.macos_runner }}
+    concurrency:
+      group: ${{ github.event_name == 'pull_request' && needs.ci-mode.outputs.macos_runner == 'macos-latest' && 'ci-pr-macos-slot-2' || format('ci-{0}-{1}-macos-combined-2', github.run_id, github.run_attempt) }}
+      queue: max
+    # The job budget is the sum of the part budgets (54) plus 10 minutes for checkout, setup, install and the
+    # upload/summary steps (slowest green 166 s, 332 s at 2x); ci-macos-combined.test.ts checks that sum.
+    timeout-minutes: 64
     outputs:
+      shard1b: ${{ steps.root-tests-posix-1b.outcome }}
       shard2a: ${{ steps.root-tests-posix-2a.outcome }}
+    steps:
+      - uses: actions/checkout@v7
+      - uses: actions/setup-node@v7
+        with:
+          node-version: "24"
+      - uses: oven-sh/setup-bun@0c5077e51419868618aeaa5fe8019c62421857d6 # v2
+        with:
+          bun-version: "1.4.4"
+      - uses: actions/cache@v6
+        with:
+          path: ~/.bun/install/cache
+          key: ${{ runner.os }}-bun-1.4.4-${{ hashFiles('bun.lock') }}
+      - name: Install dependencies
+        id: install
+        run: |
+          bun install --frozen-lockfile
+          bun run script/remove-stale-self-package-tests.ts
+      - name: Run root test shard 1 rest
+        id: root-tests-posix-1b
+        if: ${{ !cancelled() && steps.install.outcome == 'success' }}
+        # 26 minutes: slowest green 700 s; 2 x 700 s + 2 min = 1520 s = 25.3 min.
+        timeout-minutes: 26
+        env:
+          CI_JUNIT_DIR: ${{ runner.temp }}/junit
+        run: |
+          mkdir -p "$CI_JUNIT_DIR"
+          bun --config=bunfig.root-shard-1b.toml test --timeout 20000 packages/omo-opencode packages/memory-core --reporter=junit --reporter-outfile="$CI_JUNIT_DIR/root-1b.xml"
+      - name: Run root test shard 2 heavy
+        id: root-tests-posix-2a
+        if: ${{ !cancelled() && steps.install.outcome == 'success' }}
+        # 28 minutes: slowest green 763 s; 2 x 763 s + 2 min = 1646 s = 27.4 min.
+        timeout-minutes: 28
+        env:
+          CI_JUNIT_DIR: ${{ runner.temp }}/junit
+        run: bash .github/scripts/ci-root-shard-2.sh heavy
+
+      # The JUnit reports prove a re-sharded layout runs exactly the tests this one runs (#13315).
+      - name: Upload macOS JUnit reports
+        if: always()
+        continue-on-error: true
+        uses: actions/upload-artifact@v6
+        with:
+          name: macos-junit-2-${{ github.run_id }}-${{ github.run_attempt }}
+          path: ${{ runner.temp }}/junit/*.xml
+          if-no-files-found: warn
+          overwrite: false
+
+      - name: Write job summary
+        if: always()
+        env:
+          JOB_SUMMARY_TITLE: macOS validation 2/3
+          JOB_SUMMARY_STATUS: ${{ job.status }}
+          JOB_SUMMARY_DETAILS: |
+            - Root shard 1 rest: `${{ steps.root-tests-posix-1b.outcome }}`.
+            - Root shard 2 heavy: `${{ steps.root-tests-posix-2a.outcome }}`.
+          JOB_SUMMARY_NEXT: Inspect the failed part; independent parts continue after an earlier failure.
+        run: GITHUB_STEP_SUMMARY="$GITHUB_STEP_SUMMARY" bash .github/scripts/write-job-summary.sh
+
+  macos-combined-3:
+    needs: [ci-mode]
+    if: needs.ci-mode.outputs.run_heavy == 'true' && needs.ci-mode.outputs.macos_matrix == 'true'
+    runs-on: ${{ needs.ci-mode.outputs.macos_runner }}
+    concurrency:
+      group: ${{ github.event_name == 'pull_request' && needs.ci-mode.outputs.macos_runner == 'macos-latest' && 'ci-pr-macos-slot-3' || format('ci-{0}-{1}-macos-combined-3', github.run_id, github.run_attempt) }}
+      queue: max
+    # The job budget is the sum of the part budgets (32) plus 10 minutes for checkout, setup, install and the
+    # upload/summary steps (slowest green 166 s, 332 s at 2x); ci-macos-combined.test.ts checks that sum.
+    timeout-minutes: 42
+    outputs:
       senpi: ${{ steps.senpi-tests-posix.outcome }}
     steps:
       - uses: actions/checkout@v7
@@ -800,17 +924,11 @@ jobs:
         run: |
           bun install --frozen-lockfile
           bun run script/remove-stale-self-package-tests.ts
-      - name: Run root test shard 2 heavy
-        id: root-tests-posix-2a
-        if: ${{ !cancelled() && steps.install.outcome == 'success' }}
-        timeout-minutes: 20
-        env:
-          CI_JUNIT_DIR: ${{ runner.temp }}/junit
-        run: bash .github/scripts/ci-root-shard-2.sh heavy
       - name: Run Senpi compatibility tests
         id: senpi-tests-posix
         if: ${{ !cancelled() && steps.install.outcome == 'success' }}
-        timeout-minutes: 20
+        # 32 minutes: slowest green 897 s; 2 x 897 s + 2 min = 1914 s = 31.9 min.
+        timeout-minutes: 32
         env:
           CI_JUNIT_DIR: ${{ runner.temp }}/junit
         run: bash .github/scripts/ci-senpi-posix.sh pair
@@ -821,7 +939,7 @@ jobs:
         continue-on-error: true
         uses: actions/upload-artifact@v6
         with:
-          name: macos-junit-2-${{ github.run_id }}-${{ github.run_attempt }}
+          name: macos-junit-3-${{ github.run_id }}-${{ github.run_attempt }}
           path: ${{ runner.temp }}/junit/*.xml
           if-no-files-found: warn
           overwrite: false
@@ -829,23 +947,24 @@ jobs:
       - name: Write job summary
         if: always()
         env:
-          JOB_SUMMARY_TITLE: macOS validation 2/2
+          JOB_SUMMARY_TITLE: macOS validation 3/3
           JOB_SUMMARY_STATUS: ${{ job.status }}
           JOB_SUMMARY_DETAILS: |
-            - Root shard 2 heavy: `${{ steps.root-tests-posix-2a.outcome }}`.
             - Senpi: `${{ steps.senpi-tests-posix.outcome }}`.
           JOB_SUMMARY_NEXT: Inspect the failed part; independent parts continue after an earlier failure.
         run: GITHUB_STEP_SUMMARY="$GITHUB_STEP_SUMMARY" bash .github/scripts/write-job-summary.sh
 
   # Matrix values deliberately retain the ruleset's exact required check names,
   # but these status jobs never allocate macOS runners, including on fast paths.
-  # Each needs exactly the macOS job(s) its parts ran in; test 2/2 reads both (shard 2 heavy runs in job 2), so its
-  # LEG_JOB_STATUS lists both results. An output of a job that did not run reads as 'missing' and fails the status.
+  # Each needs exactly the macOS job(s) its parts ran in; test 1/2 and 2/2 read jobs 1 and 2 (shard 1 rest and shard 2
+  # heavy run in job 2), so their LEG_JOB_STATUS lists both results. An output of a job that did not run reads as
+  # 'missing' and fails the status.
   macos-test-1-status:
     name: test
-    needs: [ci-mode, macos-combined-1]
+    needs: [ci-mode, macos-combined-1, macos-combined-2]
     if: ${{ always() && !cancelled() }}
-    runs-on: ubuntu-26.04
+    runs-on: ${{ github.repository == 'code-yeongyu/oh-my-openagent' && (github.event_name != 'pull_request' || github.event.pull_request.head.repo.full_name == github.repository) && 'instabox-small' || 'ubuntu-26.04' }}
+    timeout-minutes: 10
     strategy:
       matrix:
         include:
@@ -859,10 +978,10 @@ jobs:
       - name: Write job summary
         env:
           LEG_OS: ${{ matrix.os }}
-          LEG_JOB_STATUS: ${{ needs.macos-combined-1.result }}
-          TEST_OUTCOMES: ${{ needs.macos-combined-1.outputs.lsp || 'missing' }} ${{ needs.macos-combined-1.outputs.shard1a || 'missing' }} ${{ needs.macos-combined-1.outputs.shard1b || 'missing' }}
+          LEG_JOB_STATUS: ${{ needs.macos-combined-1.result }} ${{ needs.macos-combined-2.result }}
+          TEST_OUTCOMES: ${{ needs.macos-combined-1.outputs.lsp || 'missing' }} ${{ needs.macos-combined-1.outputs.shard1a || 'missing' }} ${{ needs.macos-combined-2.outputs.shard1b || 'missing' }}
           RUN_HEAVY: ${{ needs.ci-mode.outputs.run_heavy }}
-          FULL_MATRIX: ${{ needs.ci-mode.outputs.full_matrix }}
+          FULL_MATRIX: ${{ needs.ci-mode.outputs.macos_matrix }}
           RUNTIME_TOUCHING: ${{ needs.ci-mode.outputs.runtime_touching }}
         run: GITHUB_STEP_SUMMARY="$GITHUB_STEP_SUMMARY" bash .github/scripts/ci-macos-status.sh
 
@@ -870,7 +989,8 @@ jobs:
     name: test
     needs: [ci-mode, macos-combined-1, macos-combined-2]
     if: ${{ always() && !cancelled() }}
-    runs-on: ubuntu-26.04
+    runs-on: ${{ github.repository == 'code-yeongyu/oh-my-openagent' && (github.event_name != 'pull_request' || github.event.pull_request.head.repo.full_name == github.repository) && 'instabox-small' || 'ubuntu-26.04' }}
+    timeout-minutes: 10
     strategy:
       matrix:
         include:
@@ -887,7 +1007,7 @@ jobs:
           LEG_JOB_STATUS: ${{ needs.macos-combined-1.result }} ${{ needs.macos-combined-2.result }}
           TEST_OUTCOMES: ${{ needs.macos-combined-1.outputs.lsp || 'missing' }} ${{ needs.macos-combined-2.outputs.shard2a || 'missing' }} ${{ needs.macos-combined-1.outputs.shard2b || 'missing' }}
           RUN_HEAVY: ${{ needs.ci-mode.outputs.run_heavy }}
-          FULL_MATRIX: ${{ needs.ci-mode.outputs.full_matrix }}
+          FULL_MATRIX: ${{ needs.ci-mode.outputs.macos_matrix }}
           RUNTIME_TOUCHING: ${{ needs.ci-mode.outputs.runtime_touching }}
         run: GITHUB_STEP_SUMMARY="$GITHUB_STEP_SUMMARY" bash .github/scripts/ci-macos-status.sh
 
@@ -895,7 +1015,8 @@ jobs:
     name: codex-compatibility
     needs: [ci-mode, macos-combined-1]
     if: ${{ always() && !cancelled() }}
-    runs-on: ubuntu-26.04
+    runs-on: ${{ github.repository == 'code-yeongyu/oh-my-openagent' && (github.event_name != 'pull_request' || github.event.pull_request.head.repo.full_name == github.repository) && 'instabox-small' || 'ubuntu-26.04' }}
+    timeout-minutes: 10
     strategy:
       matrix:
         include:
@@ -912,15 +1033,16 @@ jobs:
           LEG_JOB_STATUS: ${{ needs.macos-combined-1.result }}
           TEST_OUTCOMES: ${{ needs.macos-combined-1.outputs.codex || 'missing' }}
           RUN_HEAVY: ${{ needs.ci-mode.outputs.run_heavy }}
-          FULL_MATRIX: ${{ needs.ci-mode.outputs.full_matrix }}
+          FULL_MATRIX: ${{ needs.ci-mode.outputs.macos_matrix }}
           RUNTIME_TOUCHING: ${{ needs.ci-mode.outputs.runtime_touching }}
         run: GITHUB_STEP_SUMMARY="$GITHUB_STEP_SUMMARY" bash .github/scripts/ci-macos-status.sh
 
   macos-senpi-status:
     name: senpi-compatibility
-    needs: [ci-mode, macos-combined-2]
+    needs: [ci-mode, macos-combined-3]
     if: ${{ always() && !cancelled() }}
-    runs-on: ubuntu-26.04
+    runs-on: ${{ github.repository == 'code-yeongyu/oh-my-openagent' && (github.event_name != 'pull_request' || github.event.pull_request.head.repo.full_name == github.repository) && 'instabox-small' || 'ubuntu-26.04' }}
+    timeout-minutes: 10
     strategy:
       matrix:
         os: [macos-latest]
@@ -932,10 +1054,10 @@ jobs:
       - name: Write job summary
         env:
           LEG_OS: ${{ matrix.os }}
-          LEG_JOB_STATUS: ${{ needs.macos-combined-2.result }}
-          TEST_OUTCOMES: ${{ needs.macos-combined-2.outputs.senpi || 'missing' }}
+          LEG_JOB_STATUS: ${{ needs.macos-combined-3.result }}
+          TEST_OUTCOMES: ${{ needs.macos-combined-3.outputs.senpi || 'missing' }}
           RUN_HEAVY: ${{ needs.ci-mode.outputs.run_heavy }}
-          FULL_MATRIX: ${{ needs.ci-mode.outputs.full_matrix }}
+          FULL_MATRIX: ${{ needs.ci-mode.outputs.macos_matrix }}
           RUNTIME_TOUCHING: ${{ needs.ci-mode.outputs.runtime_touching }}
         run: GITHUB_STEP_SUMMARY="$GITHUB_STEP_SUMMARY" bash .github/scripts/ci-macos-status.sh
 
@@ -948,8 +1070,8 @@ jobs:
   test-windows-1:
     name: test-windows-1 (${{ matrix.part }})
     needs: [ci-mode]
-    if: needs.ci-mode.outputs.run_heavy == 'true' && needs.ci-mode.outputs.full_matrix == 'true' && (needs.ci-mode.outputs.only_job == '' || needs.ci-mode.outputs.only_job == 'test-windows-1')
-    runs-on: windows-latest
+    if: needs.ci-mode.outputs.run_heavy == 'true' && needs.ci-mode.outputs.windows_matrix == 'true'
+    runs-on: ${{ needs.ci-mode.outputs.windows_runner }}
     timeout-minutes: 60
     strategy:
       fail-fast: false
@@ -1075,7 +1197,7 @@ jobs:
           LEG_JOB_STATUS: ${{ job.status }}
           TEST_OUTCOMES: ${{ steps.root-tests-windows-1a.outcome }} ${{ steps.root-tests-windows-1b.outcome }}
           RUN_HEAVY: ${{ needs.ci-mode.outputs.run_heavy }}
-          FULL_MATRIX: ${{ needs.ci-mode.outputs.full_matrix }}
+          FULL_MATRIX: ${{ needs.ci-mode.outputs.windows_matrix }}
         run: node script/ci-leg-tests-guard.mjs --os windows-latest --job-status "$LEG_JOB_STATUS" --outcomes "$TEST_OUTCOMES" --run-heavy "$RUN_HEAVY" --full-matrix "$FULL_MATRIX"
 
       - name: Write job summary
@@ -1097,7 +1219,8 @@ jobs:
     name: test
     needs: [ci-mode, test-windows-1]
     if: ${{ always() && !cancelled() }}
-    runs-on: ubuntu-26.04
+    runs-on: ${{ github.repository == 'code-yeongyu/oh-my-openagent' && (github.event_name != 'pull_request' || github.event.pull_request.head.repo.full_name == github.repository) && 'instabox-small' || 'ubuntu-26.04' }}
+    timeout-minutes: 10
     strategy:
       matrix:
         include:
@@ -1129,42 +1252,40 @@ jobs:
           LEG_JOB_STATUS: ${{ needs.test-windows-1.result }}
           TEST_OUTCOMES: ${{ needs.test-windows-1.result }} ${{ steps.coverage.outcome || 'missing' }}
           RUN_HEAVY: ${{ needs.ci-mode.outputs.run_heavy }}
-          FULL_MATRIX: ${{ needs.ci-mode.outputs.full_matrix }}
+          FULL_MATRIX: ${{ needs.ci-mode.outputs.windows_matrix }}
           RUNTIME_TOUCHING: ${{ needs.ci-mode.outputs.runtime_touching }}
         run: GITHUB_STEP_SUMMARY="$GITHUB_STEP_SUMMARY" bash .github/scripts/ci-macos-status.sh
 
   typecheck:
     needs: [ci-mode]
     runs-on: ${{ fromJSON(needs.ci-mode.outputs.linux_runner) }}
-    timeout-minutes: 3
+    timeout-minutes: 10
+    # Lint (copy, format, oxlint) and knip cover packages/web, so they run on every event, web-only pull requests
+    # included; only the full type check follows run_heavy (#16318).
     steps:
       - uses: actions/checkout@v7
 
       - uses: actions/setup-node@v7
-        if: needs.ci-mode.outputs.linux_heavy == 'true'
         with:
           node-version: "24"
 
       - uses: oven-sh/setup-bun@0c5077e51419868618aeaa5fe8019c62421857d6 # v2
-        if: needs.ci-mode.outputs.linux_heavy == 'true'
         with:
           bun-version: "1.4.4"
 
       - uses: actions/cache@v6
-        if: needs.ci-mode.outputs.linux_heavy == 'true'
         with:
           path: ~/.bun/install/cache
           key: ${{ runner.os }}-bun-1.4.4-${{ hashFiles('bun.lock') }}
 
       - name: Install dependencies
-        if: needs.ci-mode.outputs.linux_heavy == 'true'
         run: bun install --frozen-lockfile --ignore-scripts
 
-      # A Bun 1.4.3 frozen install once left @types/node out of the tree; tsgo then fell back to
+      # A Bun 1.4.3 frozen install once left @types/node out of the tree; the type checker then fell back to
       # bun-types' ForkOptions and reported a false 'windowsHide' error in omo-senpi. Fail here,
       # with the cause, if the declared @types/node does not resolve from omo-senpi.
       - name: Verify @types/node resolves from omo-senpi
-        if: needs.ci-mode.outputs.linux_heavy == 'true'
+        if: needs.ci-mode.outputs.run_heavy == 'true'
         shell: bash
         run: |
           node -e '
@@ -1178,18 +1299,21 @@ jobs:
           '
 
       - name: Type check
-        if: needs.ci-mode.outputs.linux_heavy == 'true'
+        if: needs.ci-mode.outputs.run_heavy == 'true'
         run: bun run typecheck
 
       # oxlint for the packages that linted with Biome (root .oxlintrc.json, packages/web's own
       # .oxlintrc.json); Biome stays their formatter.
       - name: Lint
-        if: needs.ci-mode.outputs.linux_heavy == 'true'
         run: bun run lint
+
+      # The release stamp re-resolves the Codex plugin lock and its proof accepts a version-only change, so a lock left
+      # stale by a linked workspace manifest fails here instead of at release time (#10973, v5.1.104).
+      - name: Codex plugin lockfile is current
+        run: bun script/check-codex-plugin-lock.ts
 
       # Unused files, exports and dependencies; pre-existing findings are scoped ignores in each directory's knip.workspace.jsonc.
       - name: Dead-code check (knip)
-        if: needs.ci-mode.outputs.linux_heavy == 'true'
         run: bun run knip:check
 
       - name: Write job summary
@@ -1201,7 +1325,9 @@ jobs:
           JOB_SUMMARY_DETAILS: |
             - Builds vendored LSP packages required by the workspace.
             - Checks that `@types/node` resolves from `packages/omo-senpi` after the frozen install.
-            - Runs root `bun run typecheck`, including script and package checks.
+            - Runs root `bun run typecheck`, including script and package checks, when heavy validation is on.
+            - Runs root `bun run lint` (copy, format, oxlint) and `bun run knip:check` on every event, web-only pull requests included.
+            - Fails when `npm install --package-lock-only` would rewrite `packages/omo-codex/plugin/package-lock.json` (the release stamp's refresh).
           JOB_SUMMARY_NEXT: Start with the first TypeScript diagnostic; shared package failures can cascade into adapters.
         run: GITHUB_STEP_SUMMARY="$GITHUB_STEP_SUMMARY" bash .github/scripts/write-job-summary.sh
 
@@ -1210,10 +1336,10 @@ jobs:
     # Preserve required matrix check names during the Ubuntu image migration.
     # Outside the full matrix a macOS/Windows leg still reports its required context, from an ubuntu
     # runner with every heavy step skipped, so it never waits for a hosted macOS/Windows slot (#10856).
-    runs-on: ${{ (matrix.os == 'ubuntu-latest' || needs.ci-mode.outputs.full_matrix != 'true') && fromJSON(needs.ci-mode.outputs.linux_runner) || matrix.os }}
+    runs-on: ${{ (matrix.os == 'ubuntu-latest' || needs.ci-mode.outputs.windows_matrix != 'true') && fromJSON(needs.ci-mode.outputs.linux_runner) || matrix.os == 'windows-latest' && needs.ci-mode.outputs.windows_runner || matrix.os }}
+    timeout-minutes: 15
     strategy:
       fail-fast: false
-      # merge_group retains all three required compatibility contexts.
       matrix:
         include:
           - os: ubuntu-latest
@@ -1224,34 +1350,34 @@ jobs:
       - uses: actions/checkout@v7
 
       - uses: actions/setup-node@v7
-        if: (matrix.os == 'ubuntu-latest' && needs.ci-mode.outputs.linux_heavy == 'true') || (matrix.os != 'ubuntu-latest' && needs.ci-mode.outputs.run_heavy == 'true' && needs.ci-mode.outputs.full_matrix == 'true')
+        if: (matrix.os == 'ubuntu-latest' && needs.ci-mode.outputs.run_heavy == 'true') || (matrix.os != 'ubuntu-latest' && needs.ci-mode.outputs.run_heavy == 'true' && needs.ci-mode.outputs.windows_matrix == 'true')
         with:
           node-version: "24"
 
       - uses: oven-sh/setup-bun@0c5077e51419868618aeaa5fe8019c62421857d6 # v2
-        if: (matrix.os == 'ubuntu-latest' && needs.ci-mode.outputs.linux_heavy == 'true') || (matrix.os != 'ubuntu-latest' && needs.ci-mode.outputs.run_heavy == 'true' && needs.ci-mode.outputs.full_matrix == 'true')
+        if: (matrix.os == 'ubuntu-latest' && needs.ci-mode.outputs.run_heavy == 'true') || (matrix.os != 'ubuntu-latest' && needs.ci-mode.outputs.run_heavy == 'true' && needs.ci-mode.outputs.windows_matrix == 'true')
         with:
           bun-version: "1.4.4"
 
       - uses: actions/cache@v6
-        if: (matrix.os == 'ubuntu-latest' && needs.ci-mode.outputs.linux_heavy == 'true') || (matrix.os != 'ubuntu-latest' && needs.ci-mode.outputs.run_heavy == 'true' && needs.ci-mode.outputs.full_matrix == 'true')
+        if: (matrix.os == 'ubuntu-latest' && needs.ci-mode.outputs.run_heavy == 'true') || (matrix.os != 'ubuntu-latest' && needs.ci-mode.outputs.run_heavy == 'true' && needs.ci-mode.outputs.windows_matrix == 'true')
         with:
           path: ~/.bun/install/cache
           key: ${{ runner.os }}-bun-1.4.4-${{ hashFiles('bun.lock') }}
 
       - name: Install dependencies
-        if: (matrix.os == 'ubuntu-latest' && needs.ci-mode.outputs.linux_heavy == 'true') || (matrix.os != 'ubuntu-latest' && needs.ci-mode.outputs.run_heavy == 'true' && needs.ci-mode.outputs.full_matrix == 'true')
+        if: (matrix.os == 'ubuntu-latest' && needs.ci-mode.outputs.run_heavy == 'true') || (matrix.os != 'ubuntu-latest' && needs.ci-mode.outputs.run_heavy == 'true' && needs.ci-mode.outputs.windows_matrix == 'true')
         run: bun install --frozen-lockfile --ignore-scripts
 
       - name: Run full Codex compatibility suite
         id: codex-full-tests
-        if: needs.ci-mode.outputs.linux_heavy == 'true' && matrix.suite == 'full'
+        if: needs.ci-mode.outputs.run_heavy == 'true' && matrix.suite == 'full'
         run: bun run test:codex
 
 
       - name: Run omo-codex component checks and tests
         id: codex-component-tests
-        if: needs.ci-mode.outputs.linux_heavy == 'true' && matrix.suite == 'full'
+        if: needs.ci-mode.outputs.run_heavy == 'true' && matrix.suite == 'full'
         shell: bash
         run: |
           set -uo pipefail
@@ -1271,17 +1397,17 @@ jobs:
           done
           exit $status
       - name: Build Codex platform smoke prerequisites
-        if: needs.ci-mode.outputs.run_heavy == 'true' && matrix.suite == 'platform' && (matrix.os == 'ubuntu-latest' || needs.ci-mode.outputs.full_matrix == 'true')
+        if: needs.ci-mode.outputs.run_heavy == 'true' && matrix.suite == 'platform' && (matrix.os == 'ubuntu-latest' || needs.ci-mode.outputs.windows_matrix == 'true')
         run: bash .github/scripts/ci-codex-platform-build.sh
 
       - name: Run Codex platform smoke tests (.mjs via node --test)
         id: codex-smoke-node-tests
-        if: needs.ci-mode.outputs.run_heavy == 'true' && matrix.suite == 'platform' && (matrix.os == 'ubuntu-latest' || needs.ci-mode.outputs.full_matrix == 'true')
+        if: needs.ci-mode.outputs.run_heavy == 'true' && matrix.suite == 'platform' && (matrix.os == 'ubuntu-latest' || needs.ci-mode.outputs.windows_matrix == 'true')
         run: bash .github/scripts/ci-codex-platform-node.sh
 
       - name: Run Codex platform smoke tests (.ts via bun test)
         id: codex-smoke-bun-tests
-        if: needs.ci-mode.outputs.run_heavy == 'true' && matrix.suite == 'platform' && (matrix.os == 'ubuntu-latest' || needs.ci-mode.outputs.full_matrix == 'true')
+        if: needs.ci-mode.outputs.run_heavy == 'true' && matrix.suite == 'platform' && (matrix.os == 'ubuntu-latest' || needs.ci-mode.outputs.windows_matrix == 'true')
         run: bun test packages/omo-opencode/src/cli/cli-installer.platform.test.ts
 
       # A leg whose test steps were all skipped must never look like a pass.
@@ -1292,8 +1418,8 @@ jobs:
           LEG_OS: ${{ matrix.os }}
           LEG_JOB_STATUS: ${{ job.status }}
           TEST_OUTCOMES: ${{ steps.codex-full-tests.outcome }} ${{ steps.codex-component-tests.outcome }} ${{ steps.codex-smoke-node-tests.outcome }} ${{ steps.codex-smoke-bun-tests.outcome }}
-          RUN_HEAVY: ${{ matrix.os == 'ubuntu-latest' && needs.ci-mode.outputs.linux_heavy || needs.ci-mode.outputs.run_heavy }}
-          FULL_MATRIX: ${{ needs.ci-mode.outputs.full_matrix }}
+          RUN_HEAVY: ${{ matrix.os == 'ubuntu-latest' && needs.ci-mode.outputs.run_heavy || needs.ci-mode.outputs.run_heavy }}
+          FULL_MATRIX: ${{ needs.ci-mode.outputs.windows_matrix }}
         run: node script/ci-leg-tests-guard.mjs --os "$LEG_OS" --job-status "$LEG_JOB_STATUS" --outcomes "$TEST_OUTCOMES" --run-heavy "$RUN_HEAVY" --full-matrix "$FULL_MATRIX"
 
       - name: Write job summary
@@ -1319,10 +1445,10 @@ jobs:
   senpi-tests-windows:
     name: senpi-tests-windows (${{ matrix.part }})
     needs: [ci-mode]
-    if: needs.ci-mode.outputs.run_heavy == 'true' && needs.ci-mode.outputs.full_matrix == 'true' && (needs.ci-mode.outputs.only_job == '' || needs.ci-mode.outputs.only_job == 'senpi-tests-windows')
+    if: needs.ci-mode.outputs.run_heavy == 'true' && needs.ci-mode.outputs.windows_matrix == 'true'
     # #11815: without a job budget a hung leg sits until GitHub's 360-minute default.
     timeout-minutes: 100
-    runs-on: windows-latest
+    runs-on: ${{ needs.ci-mode.outputs.windows_runner }}
     strategy:
       fail-fast: false
       matrix:
@@ -1414,6 +1540,7 @@ jobs:
           path: |
             ${{ runner.temp }}/windows-senpi-compatibility-telemetry/*.json
             ${{ runner.temp }}/windows-senpi-compatibility-telemetry/*.junit.xml
+            ${{ runner.temp }}/omo-runtime-fallback-failures/**
           if-no-files-found: warn
           overwrite: false
 
@@ -1434,7 +1561,7 @@ jobs:
           LEG_JOB_STATUS: ${{ job.status }}
           TEST_OUTCOMES: ${{ steps.senpi-tests-windows.outcome }}
           RUN_HEAVY: ${{ needs.ci-mode.outputs.run_heavy }}
-          FULL_MATRIX: ${{ needs.ci-mode.outputs.full_matrix }}
+          FULL_MATRIX: ${{ needs.ci-mode.outputs.windows_matrix }}
         run: node script/ci-leg-tests-guard.mjs --os windows-latest --job-status "$LEG_JOB_STATUS" --outcomes "$TEST_OUTCOMES" --run-heavy "$RUN_HEAVY" --full-matrix "$FULL_MATRIX"
 
       - name: Write job summary
@@ -1446,7 +1573,7 @@ jobs:
           JOB_SUMMARY_DETAILS: |
             - Builds the local-path Senpi adapter package artifacts and runs this part of the hermetic Senpi tests.
             - Part one also packs the Pi package, runs the Windows named-pipe daemon smoke, `bun check` and the evidence-dir test.
-            - Linux runs as the senpi-* jobs below, macOS in macos-combined-2.
+            - Linux runs as the senpi-* jobs below, macOS in macos-combined-3.
           JOB_SUMMARY_NEXT: Open the first failing test; `senpi-compatibility (windows-latest)` reports all three parts.
         run: GITHUB_STEP_SUMMARY="$GITHUB_STEP_SUMMARY" bash .github/scripts/write-job-summary.sh
 
@@ -1457,7 +1584,8 @@ jobs:
     name: senpi-compatibility
     needs: [ci-mode, senpi-tests-windows]
     if: ${{ always() && !cancelled() }}
-    runs-on: ubuntu-26.04
+    runs-on: ${{ github.repository == 'code-yeongyu/oh-my-openagent' && (github.event_name != 'pull_request' || github.event.pull_request.head.repo.full_name == github.repository) && 'instabox-small' || 'ubuntu-26.04' }}
+    timeout-minutes: 10
     strategy:
       matrix:
         os: [windows-latest]
@@ -1487,16 +1615,16 @@ jobs:
           LEG_JOB_STATUS: ${{ needs.senpi-tests-windows.result }}
           TEST_OUTCOMES: ${{ needs.senpi-tests-windows.result }} ${{ steps.coverage.outcome || 'missing' }}
           RUN_HEAVY: ${{ needs.ci-mode.outputs.run_heavy }}
-          FULL_MATRIX: ${{ needs.ci-mode.outputs.full_matrix }}
+          FULL_MATRIX: ${{ needs.ci-mode.outputs.windows_matrix }}
           RUNTIME_TOUCHING: ${{ needs.ci-mode.outputs.runtime_touching }}
         run: GITHUB_STEP_SUMMARY="$GITHUB_STEP_SUMMARY" bash .github/scripts/ci-macos-status.sh
 
   # The Linux Senpi leg as parallel jobs (#14573): none of the three needs another's output.
   senpi-bundle-check:
     needs: [ci-mode]
-    if: needs.ci-mode.outputs.linux_heavy == 'true'
+    if: needs.ci-mode.outputs.run_heavy == 'true'
     runs-on: ${{ fromJSON(needs.ci-mode.outputs.linux_runner) }}
-    timeout-minutes: 4
+    timeout-minutes: 10
     steps:
       - uses: actions/checkout@v7
 
@@ -1546,9 +1674,9 @@ jobs:
 
   senpi-eq:
     needs: [ci-mode]
-    if: needs.ci-mode.outputs.linux_heavy == 'true'
+    if: needs.ci-mode.outputs.run_tests == 'true'
     runs-on: ${{ fromJSON(needs.ci-mode.outputs.linux_runner) }}
-    timeout-minutes: 11
+    timeout-minutes: 12
     steps:
       - uses: actions/checkout@v7
 
@@ -1577,7 +1705,7 @@ jobs:
         shell: bash
         timeout-minutes: 10
         env:
-          SENPI_EQ_HARNESS_SHA: 5ab795e3392325c961596d7944a1740f4d0a9e20
+          SENPI_EQ_HARNESS_SHA: 9bc2e9f5ce0122ffedaa1d502e2e6c30020af97f
         run: |
           set -euo pipefail
           cargo build --release -p senpi-desktop-engine --locked
@@ -1606,7 +1734,7 @@ jobs:
   senpi-tests-linux:
     name: senpi-tests-linux (${{ matrix.part }})
     needs: [ci-mode]
-    if: needs.ci-mode.outputs.linux_heavy == 'true'
+    if: needs.ci-mode.outputs.run_tests == 'true'
     runs-on: ${{ fromJSON(needs.ci-mode.outputs.linux_runner) }}
     timeout-minutes: 18
     strategy:
@@ -1681,7 +1809,8 @@ jobs:
     name: senpi-compatibility
     needs: [ci-mode, senpi-bundle-check, senpi-eq, senpi-tests-linux]
     if: ${{ always() && !cancelled() }}
-    runs-on: ubuntu-26.04
+    runs-on: ${{ github.repository == 'code-yeongyu/oh-my-openagent' && (github.event_name != 'pull_request' || github.event.pull_request.head.repo.full_name == github.repository) && 'instabox-small' || 'ubuntu-26.04' }}
+    timeout-minutes: 10
     strategy:
       matrix:
         os: [ubuntu-latest]
@@ -1709,8 +1838,9 @@ jobs:
         env:
           LEG_OS: ${{ matrix.os }}
           LEG_JOB_STATUS: ${{ (needs.senpi-bundle-check.result == 'skipped' && needs.senpi-eq.result == 'skipped' && needs.senpi-tests-linux.result == 'skipped') && 'skipped' || 'success' }}
-          TEST_OUTCOMES: ${{ needs.senpi-bundle-check.result }} ${{ needs.senpi-eq.result }} ${{ needs.senpi-tests-linux.result }} ${{ steps.coverage.outcome || 'missing' }}
-          RUN_HEAVY: ${{ needs.ci-mode.outputs.linux_heavy }}
+          # senpi-bundle-check is light and runs on every dev push; senpi-eq and senpi-tests-linux run only with run_tests (#16412).
+          TEST_OUTCOMES: ${{ needs.senpi-bundle-check.result }} ${{ needs.ci-mode.outputs.run_tests == 'true' && format('{0} {1} {2}', needs.senpi-eq.result, needs.senpi-tests-linux.result, steps.coverage.outcome || 'missing') || '' }}
+          RUN_HEAVY: ${{ needs.ci-mode.outputs.run_heavy }}
           FULL_MATRIX: ${{ needs.ci-mode.outputs.full_matrix }}
           RUNTIME_TOUCHING: ${{ needs.ci-mode.outputs.runtime_touching }}
         run: GITHUB_STEP_SUMMARY="$GITHUB_STEP_SUMMARY" bash .github/scripts/ci-macos-status.sh
@@ -1718,8 +1848,8 @@ jobs:
   save-shard-timings:
     needs: [test-linux, senpi-tests-linux]
     if: github.event_name == 'push' && github.ref == 'refs/heads/dev'
-    runs-on: ubuntu-26.04
-    timeout-minutes: 5
+    runs-on: ${{ github.repository == 'code-yeongyu/oh-my-openagent' && (github.event_name != 'pull_request' || github.event.pull_request.head.repo.full_name == github.repository) && 'instabox-small' || 'ubuntu-26.04' }}
+    timeout-minutes: 10
     steps:
       - uses: actions/checkout@v7
       - uses: oven-sh/setup-bun@0c5077e51419868618aeaa5fe8019c62421857d6 # v2
@@ -1753,23 +1883,23 @@ jobs:
   # cannot change its result, so only dev/master pushes run it as the registry-drift signal.
   lazycodex-published-smoke:
     needs: [ci-mode]
-    if: github.event_name == 'push' && needs.ci-mode.outputs.linux_legs != 'false'
-    runs-on: ubuntu-26.04
-    timeout-minutes: 3
+    if: github.event_name == 'push'
+    runs-on: ${{ github.repository == 'code-yeongyu/oh-my-openagent' && (github.event_name != 'pull_request' || github.event.pull_request.head.repo.full_name == github.repository) && 'instabox-small' || 'ubuntu-26.04' }}
+    timeout-minutes: 10
     continue-on-error: true
     steps:
       - uses: actions/setup-node@v7
-        if: needs.ci-mode.outputs.linux_heavy == 'true'
+        if: needs.ci-mode.outputs.run_heavy == 'true'
         with:
           node-version: "24"
 
       - uses: oven-sh/setup-bun@0c5077e51419868618aeaa5fe8019c62421857d6 # v2
-        if: needs.ci-mode.outputs.linux_heavy == 'true'
+        if: needs.ci-mode.outputs.run_heavy == 'true'
         with:
           bun-version: "1.4.4"
 
       - name: Run published lazycodex-ai smoke commands
-        if: needs.ci-mode.outputs.linux_heavy == 'true'
+        if: needs.ci-mode.outputs.run_heavy == 'true'
         env:
           HOME: ${{ runner.temp }}/lazycodex-published-smoke/home
           CODEX_HOME: ${{ runner.temp }}/lazycodex-published-smoke/codex
@@ -1798,10 +1928,10 @@ jobs:
           fi
 
       - uses: actions/checkout@v7
-        if: needs.ci-mode.outputs.linux_heavy == 'true'
+        if: needs.ci-mode.outputs.run_heavy == 'true'
 
       - name: Install published payloads into an isolated CODEX_HOME
-        if: needs.ci-mode.outputs.linux_heavy == 'true'
+        if: needs.ci-mode.outputs.run_heavy == 'true'
         run: |
           set -uo pipefail
           status=0
@@ -1845,35 +1975,37 @@ jobs:
   build:
     needs: [ci-mode]
     runs-on: ${{ fromJSON(needs.ci-mode.outputs.linux_runner) }}
-    timeout-minutes: 4
+    timeout-minutes: 11
     permissions:
       contents: read
     steps:
       - uses: actions/checkout@v7
         with:
           token: ${{ secrets.GITHUB_TOKEN }}
+          # The merge ref and its two parents: verify-release-written-schemas.ts diffs the PR and builds at its head.
+          fetch-depth: 2
 
       - uses: oven-sh/setup-bun@0c5077e51419868618aeaa5fe8019c62421857d6 # v2
-        if: needs.ci-mode.outputs.linux_heavy == 'true'
+        if: needs.ci-mode.outputs.run_heavy == 'true'
         with:
           bun-version: "1.4.4"
 
       - uses: actions/cache@v6
-        if: needs.ci-mode.outputs.linux_heavy == 'true'
+        if: needs.ci-mode.outputs.run_heavy == 'true'
         with:
           path: ~/.bun/install/cache
           key: ${{ runner.os }}-bun-1.4.4-${{ hashFiles('bun.lock') }}
 
       - name: Install dependencies
-        if: needs.ci-mode.outputs.linux_heavy == 'true'
+        if: needs.ci-mode.outputs.run_heavy == 'true'
         run: bun install --frozen-lockfile --ignore-scripts
 
       - name: Build
-        if: needs.ci-mode.outputs.linux_heavy == 'true'
+        if: needs.ci-mode.outputs.run_heavy == 'true'
         run: bun run build
 
       - name: Verify build output
-        if: needs.ci-mode.outputs.linux_heavy == 'true'
+        if: needs.ci-mode.outputs.run_heavy == 'true'
         run: |
           test -f dist/index.js || (echo "ERROR: dist/index.js not found!" && exit 1)
           test -f dist/index.d.ts || (echo "ERROR: dist/index.d.ts not found!" && exit 1)
@@ -1882,23 +2014,25 @@ jobs:
       # after `bun run build`, because under CI it also scans the gitignored omowright runtimes that the build stages
       # into both plugins (KNOWN_BUILT_RUNTIMES) and fails when one is missing; a job without a build cannot pass it.
       - name: Raw TLS client guard
-        if: needs.ci-mode.outputs.linux_heavy == 'true'
+        if: needs.ci-mode.outputs.run_heavy == 'true'
         run: bun run check:tls-client
 
-      # `bun run build` regenerates both JSON Schema artifacts, and every job
-      # builds before it tests, so tests/omo-schema-freshness.test.ts compares
-      # the regenerated file with itself in CI. Diffing against the commit is
-      # what actually catches a stale committed schema.
-      - name: Verify generated schema artifacts are committed
-        if: needs.ci-mode.outputs.linux_heavy == 'true'
+      # Only the release writes assets/omo.schema.json and assets/oh-my-opencode.schema.json (#13256): `bun run build`
+      # writes its schemas under dist/, and the changelog gate refuses them in any PR that is not the release-state PR or a
+      # judged landing. A pull request whose own diff changes them (whatever its branch is called) must carry exactly a
+      # fresh generator run at its head commit; every other run leaves them alone. The step always runs so the release push
+      # proof sees it succeed. Needs the merge ref's two parents (checkout fetch-depth: 2).
+      - name: Verify release-written schema artifacts
+        if: needs.ci-mode.outputs.run_heavy == 'true'
         run: |
-          if ! git diff --exit-code -- assets/oh-my-opencode.schema.json assets/omo.schema.json; then
-            echo "::error::Committed JSON Schema artifacts are stale. Run 'bun run build:schema && bun run build:omo-schema' and commit assets/*.schema.json."
-            exit 1
+          if [ "$GITHUB_EVENT_NAME" != "pull_request" ]; then
+            echo "Not a pull request: assets/*.schema.json describe the last release and are not compared."
+            exit 0
           fi
+          bun script/verify-release-written-schemas.ts HEAD
 
       - name: Verify dist bundle tests
-        if: needs.ci-mode.outputs.linux_heavy == 'true'
+        if: needs.ci-mode.outputs.run_heavy == 'true'
         run: bun test --timeout 20000 packages/omo-opencode/src/shared/dist-bundle-bun-globals.test.ts packages/omo-opencode/src/shared/dist-bundle-prompt-content.test.ts
 
       - name: Write job summary
@@ -1910,59 +2044,70 @@ jobs:
           JOB_SUMMARY_DETAILS: |
             - Builds the distributable OpenCode/Codex packages.
             - Confirms `dist/index.js` and `dist/index.d.ts` exist.
-            - Fails when the build regenerates `assets/oh-my-opencode.schema.json` or `assets/omo.schema.json` differently from the committed copy.
+            - In the release-state PR only, fails when `assets/oh-my-opencode.schema.json` or `assets/omo.schema.json` differ from a fresh generator run.
             - Runs dist bundle regression tests.
-          JOB_SUMMARY_NEXT: Fix the first failing build prerequisite before debugging downstream dist checks; a stale schema artifact is fixed by `bun run build:schema && bun run build:omo-schema` plus committing the result.
+          JOB_SUMMARY_NEXT: Fix the first failing build prerequisite before debugging downstream dist checks; a stale schema artifact in the release-state PR means its stamp did not run `bun script/build-schema.ts assets` on the merged tree.
         run: GITHUB_STEP_SUMMARY="$GITHUB_STEP_SUMMARY" bash .github/scripts/write-job-summary.sh
 
   omo-ai-payload-check:
     needs: [ci-mode]
-    if: needs.ci-mode.outputs.linux_legs != 'false'
     runs-on: ${{ fromJSON(needs.ci-mode.outputs.linux_runner) }}
-    timeout-minutes: 6
+    timeout-minutes: 11
     steps:
       - uses: actions/checkout@v7
 
       - uses: actions/setup-node@v7
-        if: needs.ci-mode.outputs.linux_heavy == 'true'
+        if: needs.ci-mode.outputs.run_heavy == 'true'
         with:
           node-version: "24"
 
       - uses: oven-sh/setup-bun@0c5077e51419868618aeaa5fe8019c62421857d6 # v2
-        if: needs.ci-mode.outputs.linux_heavy == 'true'
+        if: needs.ci-mode.outputs.run_heavy == 'true'
         with:
           bun-version: "1.4.4"
 
       - uses: actions/cache@v6
-        if: needs.ci-mode.outputs.linux_heavy == 'true'
+        if: needs.ci-mode.outputs.run_heavy == 'true'
         with:
           path: ~/.bun/install/cache
           key: ${{ runner.os }}-bun-1.4.4-${{ hashFiles('bun.lock') }}
 
       - name: Install dependencies
-        if: needs.ci-mode.outputs.linux_heavy == 'true'
+        if: needs.ci-mode.outputs.run_heavy == 'true'
         run: bun install --frozen-lockfile --ignore-scripts
 
       - name: Build native payload inputs
-        if: needs.ci-mode.outputs.linux_heavy == 'true'
+        if: needs.ci-mode.outputs.run_heavy == 'true'
         env:
           OMO_BUILD_PROFILE: omo-native
         run: bun run build
 
       - name: Build omo-native
-        if: needs.ci-mode.outputs.linux_heavy == 'true'
+        if: needs.ci-mode.outputs.run_heavy == 'true'
         run: bun run build:omo-native
 
+      - name: Run built-runtime guard over the omo-native tree
+        if: needs.ci-mode.outputs.run_heavy == 'true'
+        # The guard's built-tree case fails when a staged omowright runtime
+        # is missing from KNOWN_BUILT_RUNTIMES (#12242): this job is the
+        # only CI path that runs build:omo-native, so it is the only place
+        # the omo-native copy can be probed and its contents scanned. This
+        # build stages no Codex or Senpi runtime, so the content guard is
+        # scoped to the omo-native tree it built (--built-root).
+        run: |
+          bun test script/no-raw-tls-client-built.test.ts
+          bun run check:tls-client --built-root=packages/omo-native/plugin
+
       - name: Verify omo-ai payload
-        if: needs.ci-mode.outputs.linux_heavy == 'true'
+        if: needs.ci-mode.outputs.run_heavy == 'true'
         run: node script/verify-omo-ai-payload.mjs
 
       - name: Verify packed omo-ai consumer
-        if: needs.ci-mode.outputs.linux_heavy == 'true'
+        if: needs.ci-mode.outputs.run_heavy == 'true'
         run: node packages/omo-native/test/packed-consumer.mjs
 
       - name: Dry-run publish
-        if: needs.ci-mode.outputs.linux_heavy == 'true'
+        if: needs.ci-mode.outputs.run_heavy == 'true'
         # dev carries the last released version, which npm refuses to publish over.
         # Stamp a throwaway prerelease in this job's checkout so the dry run checks the package, not release timing.
         run: |
@@ -1978,6 +2123,7 @@ jobs:
           JOB_SUMMARY_STATUS: ${{ job.status }}
           JOB_SUMMARY_DETAILS: |
             - Builds the omo-native package.
+            - Runs the built-runtime guard over the tree where build:omo-native ran: the probe keeps every staged omowright runtime listed in KNOWN_BUILT_RUNTIMES, and check:tls-client scans the omo-native copies' contents for raw TLS clients (#12242).
             - Verifies the omo-ai tarball payload whitelist.
             - Runs `npm publish --dry-run` to confirm publishability without publishing.
           JOB_SUMMARY_NEXT: Inspect the failing build, payload verifier, or dry-run publish step.
@@ -1989,11 +2135,17 @@ jobs:
   # Both legs start the binary copied alone into an empty download folder (#7485). macOS compares it
   # with the npm launcher; Windows has no npm leg here and runs the binary twice (first run provisions,
   # second reuses the runtime), requiring its eval and pty steps to succeed.
+  # Both legs run when either OS leg does (full_matrix): the release proof models only a static include matrix, so a leg
+  # cannot be dropped per OS here. On a pull request the darwin leg shares PR macOS slot 3 with macos-combined-3 (see
+  # macos-combined-1).
   native-binary-parity:
     needs: [ci-mode]
-    if: needs.ci-mode.outputs.run_heavy == 'true' && needs.ci-mode.outputs.full_matrix == 'true' && (needs.ci-mode.outputs.only_job == '' || needs.ci-mode.outputs.only_job == 'native-binary-parity')
-    runs-on: ${{ matrix.os }}
+    if: needs.ci-mode.outputs.run_heavy == 'true' && needs.ci-mode.outputs.full_matrix == 'true'
+    runs-on: ${{ matrix.os == 'macos-15' && needs.ci-mode.outputs.macos_15_runner || matrix.os == 'windows-latest' && needs.ci-mode.outputs.windows_runner || matrix.os }}
     timeout-minutes: 60
+    concurrency:
+      group: ${{ github.event_name == 'pull_request' && matrix.target == 'darwin-arm64' && needs.ci-mode.outputs.macos_15_runner == 'macos-15' && 'ci-pr-macos-slot-3' || format('ci-{0}-{1}-native-binary-parity-{2}', github.run_id, github.run_attempt, matrix.target) }}
+      queue: max
     strategy:
       fail-fast: false
       matrix:
@@ -2101,65 +2253,18 @@ jobs:
           JOB_SUMMARY_NEXT: Read the listed differences or failures; the uploaded parity-runs.json or binary-runs.json holds the runs.
         run: GITHUB_STEP_SUMMARY="$GITHUB_STEP_SUMMARY" bash .github/scripts/write-job-summary.sh
 
-  auto-commit-schema:
-    # Pin until this release/deploy path is proven on Ubuntu 26.04: #9947.
-    runs-on: ubuntu-24.04
-    needs: [ci-mode, lint-ratchet, windows-test-1-status, windows-test-2-status, linux-test-status, macos-test-1-status, macos-test-2-status, typecheck, codex-compatibility, macos-codex-status, windows-senpi-status, linux-senpi-status, macos-senpi-status, build, omo-ai-payload-check]
-    if: github.event_name == 'push' && github.ref == 'refs/heads/master'
-    permissions:
-      contents: write
-    steps:
-      - uses: actions/checkout@v7
-        with:
-          token: ${{ secrets.GITHUB_TOKEN }}
-
-      - uses: oven-sh/setup-bun@0c5077e51419868618aeaa5fe8019c62421857d6 # v2
-        with:
-          bun-version: "1.4.4"
-
-      - uses: actions/cache@v6
-        with:
-          path: ~/.bun/install/cache
-          key: ${{ runner.os }}-bun-1.4.4-${{ hashFiles('bun.lock') }}
-
-      - name: Install dependencies
-        run: bun install --frozen-lockfile --ignore-scripts
-
-      - name: Build
-        run: bun run build
-
-      - name: Auto-commit schema changes
-        run: |
-          if git diff --quiet assets/oh-my-opencode.schema.json assets/omo.schema.json; then
-            echo "No schema changes to commit"
-          else
-            git config user.name "github-actions[bot]"
-            git config user.email "github-actions[bot]@users.noreply.github.com"
-            git add assets/oh-my-opencode.schema.json assets/omo.schema.json
-            git commit -m "chore: auto-update schema.json"
-            git push
-          fi
-
-      - name: Write job summary
-        if: always()
-        shell: bash
-        env:
-          JOB_SUMMARY_TITLE: Schema auto-commit
-          JOB_SUMMARY_STATUS: ${{ job.status }}
-          JOB_SUMMARY_DETAILS: |
-            - Rebuilds the schema artifacts on `master` pushes.
-            - Commits `assets/oh-my-opencode.schema.json` and `assets/omo.schema.json` only when generation changes them.
-          JOB_SUMMARY_NEXT: If this fails, inspect schema generation first, then check bot write permissions.
-        run: GITHUB_STEP_SUMMARY="$GITHUB_STEP_SUMMARY" bash .github/scripts/write-job-summary.sh
-
   draft-release:
     # Pin until this release/deploy path is proven on Ubuntu 26.04: #9948.
     runs-on: ubuntu-24.04
+    timeout-minutes: 10
     needs: [ci-mode, lint-ratchet, windows-test-1-status, windows-test-2-status, linux-test-status, macos-test-1-status, macos-test-2-status, typecheck, codex-compatibility, macos-codex-status, windows-senpi-status, linux-senpi-status, macos-senpi-status, build, omo-ai-payload-check]
     if: >-
       github.event_name == 'push' &&
       github.ref == 'refs/heads/dev' &&
-      needs.ci-mode.outputs.run_heavy == 'true'
+      needs.ci-mode.outputs.generated_release_push == 'false' &&
+      needs.ci-mode.outputs.web_only == 'false' &&
+      needs.ci-mode.outputs.run_heavy == 'true' &&
+      needs.ci-mode.outputs.full_matrix == 'true'
     permissions:
       contents: write
     steps:

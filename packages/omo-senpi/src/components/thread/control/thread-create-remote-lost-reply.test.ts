@@ -425,7 +425,9 @@ describe("thread_create same-key recovery on another device (#14569)", () => {
       })
   })
 
-  test("#given the lost open's session is one b's route never lists #when the create is retried under the same key #then the adopted session is ended by the routing id b's engine names and the receipt stays uncertain", async () => {
+  // #15393: the relay carries no record naming a session on the endpoint route (decision H1), so the adopted session is
+  // not ended from here: the retry names it as left on b, and no such record is sent.
+  test("#given the lost open's session is one b's route never lists #when the create is retried under the same key #then host_unavailable names the thread left on b and no endpoint record names a session", async () => {
     const a = account({
       openLosesReply: 1,
       listFailsAfterLostReply: true,
@@ -437,14 +439,17 @@ describe("thread_create same-key recovery on another device (#14569)", () => {
     const id = createdThreadId("dur-caller", "remote-lost-unrouted")
 
     expect(await run("thread_create", args)).toMatchObject({ kind: "error", error: { code: "idempotency_uncertain" } })
-    expect(await run("thread_create", args)).toMatchObject({
+    const left = {
       kind: "error",
-      error: { code: "host_unavailable", details: { reason: "route_unlisted", created: false } },
-    })
-    const unloads = a.sent.filter((entry) => entry.via === "endpoint" && entry.rpc?.["type"] === "unload_session")
-    expect(unloads.map((entry) => entry.rpc?.["sessionId"])).toEqual([`rpc-lost-${id}`])
-    // Not replayed as a final answer: the next retry runs again and, with nothing left on b, answers uncertain.
-    expect(await run("thread_create", args)).toMatchObject({ kind: "error", error: { code: "idempotency_uncertain" } })
+      error: {
+        code: "host_unavailable",
+        details: { reason: "route_unlisted", created: true, thread: id, unload: "no_route" },
+      },
+    }
+    expect(await run("thread_create", args)).toMatchObject(left)
+    expect(a.sent.filter((entry) => entry.via === "endpoint" && "sessionId" in (entry.rpc ?? {}))).toEqual([])
+    // The session is still on b: a later retry names it again and never opens a second one.
+    expect(await run("thread_create", args)).toMatchObject(left)
     expect(opens(a.sent)).toHaveLength(1)
   })
 })

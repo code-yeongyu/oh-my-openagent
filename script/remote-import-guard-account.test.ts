@@ -115,6 +115,30 @@ describe("account core family A (#14364)", () => {
     }
   })
 
+  // The move guard does not judge a file the core gains after the last recorded move (an ordinary later commit), so that
+  // file inherits nothing from the moves: the edition shim a moved file's original specifier named is still refused here.
+  test("#given a file added to the core after the move that imports the shim a moved file's old specifier named #then the core rule names it", () => {
+    const root = mkdtempSync(join(tmpdir(), "account-core-guard-"))
+    try {
+      const put = (path: string, text: string): void => {
+        mkdirSync(dirname(join(root, path)), { recursive: true })
+        writeFileSync(join(root, path), text)
+      }
+      put("packages/omo-opencode/src/shared/bun-spawn-shim.ts", "export const spawn = () => undefined\n")
+      put(
+        "packages/account-core/src/calls/added.ts",
+        'import { spawn } from "../../../omo-opencode/src/shared/bun-spawn-shim"\nexport const a = spawn\n',
+      )
+      execFileSync("git", ["init", "-q"], { cwd: root })
+      execFileSync("git", ["add", "packages"], { cwd: root })
+      expect(coreReach(root, scanRepository(root))).toEqual({
+        "packages/account-core/src/calls/added.ts": ["packages/omo-opencode/"],
+      })
+    } finally {
+      rmSync(root, { recursive: true, force: true })
+    }
+  })
+
   test("#given a marker outside the core #then the file and its kind are named; the same text inside the core is not", () => {
     const sources = [
       { file: "packages/omo-native/store.ts", text: 'spawn("secret-tool", ["lookup"])' },

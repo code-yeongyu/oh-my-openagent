@@ -98,7 +98,17 @@ describe("the signed grant spend at the root's boundary", () => {
         env: { OMO_SERVICE_API_URL: ORIGIN },
         ports: {
           desktopLaunch: () => false,
-          credentialStore: { read: async () => ({ device: { id: "dev-1", name: "laptop" }, signingPrivateKey }) },
+          // A whole stored credential, as the account calls read one (A1b); the spend uses only its device and key.
+          credentialStore: {
+            read: async () => ({
+              accessToken: token,
+              accessTokenExpiresAt: "2099-01-01T00:00:00.000Z",
+              refreshToken: "fake-refresh-token",
+              device: { id: "dev-1", name: "laptop" },
+              signingPrivateKey,
+              sealingPrivateKey: "fake-sealing-key",
+            }),
+          },
           session: {
             accessToken: async () => token,
             request: async (path, init) => {

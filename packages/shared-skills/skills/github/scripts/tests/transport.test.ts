@@ -24,6 +24,18 @@ describe("transport", () => {
       "acme/wid.gets",
     );
     expect(parseRepo("https://gitlab.com/acme/widgets")).toBeUndefined();
+    expect(parseRepo("git@gitlab.com:acme/widgets.git")).toBeUndefined();
+    for (const remote of [
+      "https://x-access-token:TOKEN@github.com/o/n.git",
+      "git@github-work:o/n.git",
+      "ssh://git@ssh.github.com:443/o/n.git",
+      "git://github.com/o/n.git",
+      "https://www.github.com/o/n",
+      "github.com/o/n",
+      "https://github.com/o/n/pull/123",
+      "https://github.com/o/n/issues/4#issuecomment-1",
+    ])
+      expect([remote, parseRepo(remote)?.full]).toEqual([remote, "o/n"]);
   });
 
   test("repo defaults to the git origin and the token is sent as a bearer", async () => {

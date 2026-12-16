@@ -8,14 +8,13 @@ import { dirname, join } from "node:path"
 import { fileURLToPath } from "node:url"
 import {
   embeddedText,
-  materializeProvisionedExecutable,
-  provisionEmbeddedRuntime,
   runningExecutablePath,
   selectRuntimeManifest,
   type EmbeddedFile,
   type EmbeddedManifest,
 } from "./compile-runtime"
 import { handOffToProvisionedRuntime, planProvisionedLaunch, type ProvisionedLaunch } from "./provisioned-handoff"
+import { provisionLauncher } from "./launcher-provision"
 import { pruneProvisionedRuntimes, removeReplacedLauncher, type RuntimePruneResult } from "./runtime-prune"
 import { parseBuildInfo, parseEngineBuildStamp, versionLines } from "./build-info"
 import {
@@ -39,9 +38,12 @@ import { adoptedTrustLaunchEnvironment, launchOperatorHost, observeCompiledHost 
 import { runThreadCommand } from "./bin/lib/thread.js"
 import { isHostStatusAll, runHostStatusAll, sessionActivityReader } from "./bin/lib/host-status.js"
 import { runDoctor } from "./bin/lib/doctor.js"
+import { reportFatal, reportSetupFatal } from "./bin/lib/fatal.js"
+import { version } from "./bin/lib/install-calls.js"
 import { isSelfUpdate, updateUsageAnswer } from "./bin/lib/update-args.js"
 import { detectHarnesses } from "./bin/lib/setup-detect.js"
 import { runSetup } from "./bin/lib/setup-import.js"
+import { runTelemetryCommand } from "./bin/lib/telemetry-command.js"
 import { runCompiledDoctor, type CompiledDoctorOptions } from "./compiled-doctor"
 import {
   compiledDiagnosticRuntimeLoader,
@@ -50,6 +52,7 @@ import {
 } from "./compiled-diagnostic-runtime"
 import { isInternalSupervisorLaunch, runInternalSupervisor } from "./supervisor-fast-path"
 import { enterOwnHostScope } from "./host-scope"
+import { hostProcessRole, recordHostExits } from "./host-exit-record"
 import { registerEngineRuntimeModules } from "./engine-runtime-modules"
 import { applyCachedClaudeCode } from "../omo-senpi/src/components/claude-code/index"
 import { buildSenpiArgs, shouldPrintCompiledBanner, trustLaunchKind } from "./compile-args"
@@ -58,6 +61,7 @@ import { runAccountCommand } from "./account-cli"
 import { registerHelperCandidates } from "../account-core/src/keychain-helper/darwin-backend"
 import { runDeviceServiceBootstrapCommand } from "./device-service-bootstrap-entry"
 import { refreshSessionHostUnit, runRemoteAttachCommand, runRemoteCommand } from "./remote-entry"
+import { runRemoteTopicCommand } from "./remote-topic"
 import { sessionHostRuntimeVersion } from "./remote-cold-wake"
 import { runtimeGate } from "./release-version"
 import { runSyncCommand } from "./sync-cli"
@@ -93,6 +97,30 @@ export function versionLine(
     return `omo ${packageJson.version} (engine: senpi ${enginePin}+${stamp.epoch}.${stamp.sha7}; scheme epoch)`
   }
   return `omo ${packageJson.version} (engine: senpi ${enginePin}; scheme nodef)`
+}
+
+/** `omo --version` in the compiled edition: install.version's answer, with the stamps it carries, as `versionLine` renders it. */
+function compiledVersionText(
+  stamped: { version: string; omoBuild?: unknown; engineBuild?: unknown },
+  enginePin: string,
+): string {
+  const omoBuild = parseBuildInfo(stamped.omoBuild)
+  const engineBuild = parseEngineBuildStamp(stamped.engineBuild)
+  const { value } = version(
+    {},
+    {
+      read: () => ({
+        version: stamped.version,
+        engine: enginePin,
+        ...(omoBuild === undefined ? {} : { omo_build: omoBuild }),
+        ...(engineBuild === undefined ? {} : { engine_build: engineBuild }),
+      }),
+    },
+  )
+  return versionLine(
+    { version: value.version, omoBuild: value.omo_build, engineBuild: value.engine_build },
+    value.engine,
+  )
 }
 
 /**
@@ -136,12 +164,8 @@ export function answerCompiledFastPath(
 ): boolean {
   if ((args[0] === "--version" || args[0] === "-v") && args.length === 1) {
     console.log(
-      versionLine(
-        {
-          version: manifest.omoAiVersion,
-          omoBuild: manifest.buildInfo,
-          engineBuild: manifest.engineBuild,
-        },
+      compiledVersionText(
+        { version: manifest.omoAiVersion, omoBuild: manifest.buildInfo, engineBuild: manifest.engineBuild },
         manifest.enginePin,
       ),
     )
@@ -149,6 +173,11 @@ export function answerCompiledFastPath(
   }
   if (isSelfUpdate(args)) {
     answerUpdateHint(args, manifest.buildInfo)
+    return true
+  }
+  // `omo telemetry` is a static launch: without this the compiled binary hands it to the service-auth program.
+  if (args[0] === "telemetry") {
+    process.exitCode = runTelemetryCommand(args.slice(1))
     return true
   }
   return false
@@ -195,6 +224,10 @@ export async function runCompiledLauncher(
     await runSyncCommand(args)
     return true
   }
+  if (args[0] === "telemetry") {
+    process.exitCode = runTelemetryCommand(args.slice(1))
+    return true
+  }
   if (args[0] === "account") {
     await runAccountCommand(args)
     return true
@@ -208,6 +241,10 @@ export async function runCompiledLauncher(
   }
   if (args[0] === "__device-service-bootstrap") {
     await runDeviceServiceBootstrapCommand()
+    return true
+  }
+  if (args[0] === "remote" && args[1] === "topic") {
+    await runRemoteTopicCommand(args)
     return true
   }
   if (args[0] === "remote") {
@@ -320,16 +357,20 @@ export async function runCompiledLauncher(
   }
   // The same consent-gated import as `bin/omo.js`, with its coverage row answered by this binary.
   if (command === "setup") {
-    await (migration.runSetup ?? runSetup)(args.slice(1), {
-      loadCoverageRuntime: compiledDiagnosticRuntimeLoader(compiledPackageRoot ?? execDir),
-      loadCoverageEngine: loadCompiledCoverageEngine,
-      loadModelCatalog: loadCompiledModelCatalog,
-      pluginRoot: join(compiledPackageRoot ?? execDir, "plugin"),
-    })
+    try {
+      await (migration.runSetup ?? runSetup)(args.slice(1), {
+        loadCoverageRuntime: compiledDiagnosticRuntimeLoader(compiledPackageRoot ?? execDir),
+        loadCoverageEngine: loadCompiledCoverageEngine,
+        loadModelCatalog: loadCompiledModelCatalog,
+        pluginRoot: join(compiledPackageRoot ?? execDir, "plugin"),
+      })
+    } catch (error) {
+      process.exitCode = reportSetupFatal(error)
+    }
     return true
   }
   if ((command === "--version" || command === "-v") && args.length === 1) {
-    console.log(versionLine(packageJson, enginePin ?? "unknown"))
+    console.log(compiledVersionText(packageJson, enginePin ?? "unknown"))
     return true
   }
   if (isSelfUpdate(args)) {
@@ -370,7 +411,7 @@ function setTrustExitCode(action: "static" | "import-exec" | "ensure" | "usage" 
 const STATIC_HELP = `Usage: omo [options] [message...]
        omo <command> [args]
 
-Commands: setup, doctor, update, daemon, thread, remote, login, logout, whoami, sync, account
+Commands: setup, doctor, update, daemon, thread, remote, login, logout, whoami, sync, account, telemetry
 Options: --version, -v, --help, -p, --print, --mode <json|rpc>, --session <file>`
 
 const HELP_WITHOUT_ENGINE = `Usage: omo [options] [message...]
@@ -483,14 +524,11 @@ async function main(): Promise<void> {
     process.platform === "win32" ? "omo.exe" : "omo",
   )
   const launch = planProvisionedLaunch(runningExecutable, expected)
-  // Materialize the provisioned runtime BEFORE answering the informational fast-path.
-  // First-run provisioning must happen even for `--version`/`-v`: the release smoke test
-  // asserts the provisioned binary exists after `--version`, and provisioning used to be a
-  // side effect of the (now-skipped) re-exec. Only the re-exec (relocate) is deferred here,
-  // so an already-provisioned install keeps the fast-path's no-re-exec speed.
+  // Provision BEFORE answering the informational fast-path (launcher-provision.ts says why). Provisioning used to
+  // be a side effect of the (now-skipped) re-exec; only the re-exec (relocate) is deferred here, so an
+  // already-provisioned install keeps the fast-path's no-re-exec speed.
   if (launch.provision) {
-    await provisionEmbeddedRuntime(manifest, embedded, dirname(expected))
-    materializeProvisionedExecutable(runningExecutable, expected)
+    await provisionLauncher({ manifest, embedded, launcher: runningExecutable, runtime: expected, home: userHomeDir() })
   }
   const args = process.argv.slice(2)
   if (args.length === 1 && args[0] === "--help") {
@@ -589,8 +627,12 @@ async function main(): Promise<void> {
     for (const line of compiledBannerLines(manifest)) process.stderr.write(`${line}\n`)
   }
   process.argv.splice(2, process.argv.length - 2, ...buildSenpiArgs(process.argv.slice(2), execDir))
-  Object.assign(process.env, remapSenpiEnvironment(process.env, execDir))
+  Object.assign(process.env, remapSenpiEnvironment(process.env, execDir, launch.launcher))
   applyCachedClaudeCode(process.env, execDir)
+  const hostRole = hostProcessRole(process.argv.slice(2))
+  const agentDir = process.env.OMO_CODING_AGENT_DIR
+  if (hostRole !== undefined && agentDir !== undefined)
+    recordHostExits({ role: hostRole, args: process.argv.slice(2), agentDir, version: manifest.omoAiVersion })
   if (isInternalSupervisorLaunch(process.argv.slice(2))) {
     // #14341: before the supervisor spawns its host, so the host and its tool children are born in the scope.
     await enterOwnHostScope(process.argv.slice(2))
@@ -601,4 +643,10 @@ async function main(): Promise<void> {
   await import("@code-yeongyu/senpi/cli") // literal: see import note above
 }
 
-if (import.meta.main) await main()
+if (import.meta.main) {
+  try {
+    await main()
+  } catch (error) {
+    process.exitCode = reportFatal(error)
+  }
+}

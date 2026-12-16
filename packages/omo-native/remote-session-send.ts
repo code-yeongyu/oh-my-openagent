@@ -1,9 +1,9 @@
-import type { RemoteClient, SendReceipt, ThreadHandle } from "../omo-senpi/src/components/remote/index"
+import type { ThreadHandle } from "../omo-senpi/src/components/remote/index"
 import { REMOTE_EXIT } from "./remote-exit"
 import { sendLines, sendWaitNotice, sessionEndedLine } from "./remote-render"
 import { escapeForDisplay } from "@oh-my-opencode/utils/escape-for-display"
 import type { SessionArgs } from "./remote-session-args"
-import type { Answer, Refusal } from "./remote-session-answer"
+import type { Answer, PersonRemote, Refusal } from "./remote-session-answer"
 
 type Send = Extract<SessionArgs, { readonly verb: "send" }>
 
@@ -16,7 +16,7 @@ const DEFAULT_WAIT_MS = 120_000
  * receipt as it settles (F1): only that send's turn prints, and only its end ends the wait (#13267).
  */
 export async function sendTo(
-  client: RemoteClient,
+  remote: PersonRemote,
   thread: ThreadHandle,
   label: string,
   args: Send,
@@ -31,25 +31,19 @@ export async function sendTo(
   }
   const request = { text: args.text, mode: args.delivery }
   if (!args.wait) {
-    const sent = await client.sessions.send(thread, request)
+    const sent = await remote.client.sessions.send(thread, request)
     return sent.kind === "error" ? refuse(sent) : answer.ok(sent.value, sendLines(label, sent.value))
   }
   const waitMs = args.timeout_seconds === undefined ? DEFAULT_WAIT_MS : args.timeout_seconds * 1000
-  let settle: { resolve: (receipt: SendReceipt) => void; reject: (failure: Refusal) => void } | undefined
-  const receipt = new Promise<SendReceipt>((resolve, reject) => (settle = { resolve, reject }))
-  const stream = client.sessions.follow(thread, { from: receipt, deadlineMs: waitMs })
+  const followed = await remote.surface.sendWithReply(thread, request, { deadlineMs: waitMs })
+  if (followed.kind === "error") return refuse(followed)
+  const { receipt, stream } = followed
   try {
-    const sent = await client.sessions.send(thread, request)
-    if (sent.kind === "error") {
-      settle?.reject(sent)
-      return refuse(sent)
-    }
-    settle?.resolve(sent.value)
     // A send that waits behind a running turn says so at once (#13268); under --json the notice rides the final JSON
     // value instead of stderr, so one JSON value always carries it (#13425).
-    const notice = sendWaitNotice(label, sent.value)
+    const notice = sendWaitNotice(label, receipt)
     if (notice !== null && !json) dependencies.error(escapeForDisplay(notice))
-    const typed = { ...sent.value, ...(notice === null ? {} : { queued_notice: notice }) }
+    const typed = { ...receipt, ...(notice === null ? {} : { queued_notice: notice }) }
     let reply = ""
     for await (const event of stream) {
       if (event.kind === "text") {
@@ -67,7 +61,7 @@ export async function sendTo(
         return REMOTE_EXIT.failed
       }
       if (json) dependencies.output(JSON.stringify({ ...typed, kind: "session_ended", end: reason }))
-      else dependencies.error(sessionEndedLine(sent.value.device.id, String(reason)))
+      else dependencies.error(sessionEndedLine(receipt.device.id, String(reason)))
       return REMOTE_EXIT.failed
     }
     dependencies.error(escapeForDisplay(`omo remote: the follow of ${label} stopped before its turn settled.`))

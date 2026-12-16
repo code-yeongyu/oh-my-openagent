@@ -71,6 +71,7 @@ function rootOver(
     authority: { signal: new AbortController().signal, admit: <T>(dispatch: () => T): T => dispatch() },
   }
   const ports: SyncCorePorts = {
+    retiring: unused,
     enabling: async () => {
       throw new Error("enabling is not used by the ownership calls")
     },
@@ -88,6 +89,7 @@ function rootOver(
     ownership: deviceOwnership(memory.root),
     cwd: memory.root,
     terminal: () => classifyTerminal(terminalPorts(options.terminal ?? virtualConsoleWorld()), TERMINAL_HOSTS),
+    approving: { clock: { now: unused }, run: unused, schedule: unused },
   }
   return assembleOmoSdk(
     {

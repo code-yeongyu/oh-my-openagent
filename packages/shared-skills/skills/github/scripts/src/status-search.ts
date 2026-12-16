@@ -1,6 +1,6 @@
 // The `status` views: several @me searches in one GraphQL call, merged by number with the reasons each item matched.
 import type { GitHub } from "./http.ts";
-import { at, nodes, str, type Json } from "./read.ts";
+import { at, bool, nodes, str, type Json } from "./read.ts";
 
 export type Hit = { readonly reason: string; readonly node: unknown };
 
@@ -21,7 +21,7 @@ export const statusSearch = async (gh: GitHub, q: StatusQuery) => {
   const searches = groups
     .map(
       ([reason], i) =>
-        `${reason}:search(query:$q${i},type:ISSUE,first:$limit){nodes{${q.select}}}`,
+        `${reason}:search(query:$q${i},type:ISSUE,first:$limit){pageInfo{hasNextPage} nodes{${q.select}}}`,
     )
     .join(" ");
   const data = await gh.graphql(
@@ -35,7 +35,8 @@ export const statusSearch = async (gh: GitHub, q: StatusQuery) => {
   const hits: Hit[] = groups.flatMap(([reason]) =>
     nodes(data, reason).map((node) => ({ reason, node })),
   );
-  return { data, user: str(data, "viewer", "login"), hits };
+  const truncated = groups.some(([reason]) => bool(data, reason, "pageInfo", "hasNextPage"));
+  return { data, user: str(data, "viewer", "login"), hits, truncated };
 };
 
 export const byNumber = <T extends { readonly number: number }>(

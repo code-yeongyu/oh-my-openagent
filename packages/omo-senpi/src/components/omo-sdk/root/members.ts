@@ -1,15 +1,8 @@
-import type { Namespace, OmoPrincipal, OmoSdkRoot, RootCallKey } from "../contract"
+import type { CanonicalMember } from "../contract/root"
+import type { Namespace, OmoPrincipal, RootCallKey } from "../contract"
 
-type At<Node, Key extends string> = Key extends `${infer Head}.${infer Rest}`
-  ? Head extends keyof Node
-    ? At<Node[Head], Rest>
-    : never
-  : Key extends keyof Node
-    ? Node[Key]
-    : never
-
-/** The member of the root type that one registry key names, so a namespace's implementation is checked against it. */
-export type MemberOf<Key extends RootCallKey> = At<OmoSdkRoot, Key>
+/** Internal implementations receive canonical validated input. */
+export type MemberOf<Key extends RootCallKey> = CanonicalMember<Key>
 
 /** What one namespace module serves: a member per call it implements; every call it leaves out answers not_implemented. */
 export type Members = { readonly [Key in RootCallKey]?: MemberOf<Key> }

@@ -143,7 +143,7 @@ export async function sendToTarget(
       ? sessionSender(options, principal.id)
       : { kind: target.kind === "remote" ? "person" : "cli", uid: principal.uid, user: principal.user }
   const inboundHop = principal.kind === "session" ? options.callerChainHop?.() : undefined
-  return pipeline.deliver({
+  const answer = await pipeline.deliver({
     sender,
     caller_id: principal.kind === "session" ? principal.id : `${sender.kind}:${principal.uid}`,
     target,
@@ -170,6 +170,7 @@ export async function sendToTarget(
         }
       : {}),
   })
+  return answer.kind === "ok" && value.summary !== undefined ? { ...answer, not_carried: ["summary"] } : answer
 }
 
 function sessionSender(options: ThreadToolSurfaceOptions, id: string): GatewaySender {
@@ -238,6 +239,7 @@ export async function locate(
       here,
       probe: true,
       id_prefix: { exclude: callerId },
+      ...(options.sessionFileApprovesHere === true && match === "exact" ? { file_here: "local" as const } : {}),
     },
   )
   if (resolved.kind === "error") return refuse(resolved)

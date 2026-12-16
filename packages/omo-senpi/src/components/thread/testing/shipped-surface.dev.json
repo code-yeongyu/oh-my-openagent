@@ -1355,7 +1355,12 @@
     "kind": "ok",
     "delivery": {
       "kind": "queued_offline",
-      "queue_position": 1
+      "queue_position": 1,
+      "next_action": {
+        "resume": "reopen",
+        "tool": "thread_create",
+        "thread": "0aa00004-0000-4000-8000-000000000004"
+      }
     },
     "effective_mode": "auto",
     "delivery_id": "<id>",
@@ -1453,7 +1458,12 @@
     "kind": "ok",
     "delivery": {
       "kind": "queued_offline",
-      "queue_position": 1
+      "queue_position": 1,
+      "next_action": {
+        "resume": "reopen",
+        "tool": "thread_create",
+        "thread": "0aa00002-0000-4000-8000-000000000002"
+      }
     },
     "effective_mode": "auto",
     "delivery_id": "<id>",
@@ -1504,7 +1514,12 @@
       "kind": "ok",
       "delivery": {
         "kind": "queued_offline",
-        "queue_position": 1
+        "queue_position": 1,
+        "next_action": {
+          "resume": "reopen",
+          "tool": "thread_create",
+          "thread": "0aa00004-0000-4000-8000-000000000004"
+        }
       },
       "effective_mode": "auto",
       "delivery_id": "<id>",
@@ -1517,7 +1532,12 @@
       "kind": "ok",
       "delivery": {
         "kind": "queued_offline",
-        "queue_position": 1
+        "queue_position": 1,
+        "next_action": {
+          "resume": "reopen",
+          "tool": "thread_create",
+          "thread": "0aa00004-0000-4000-8000-000000000004"
+        }
       },
       "effective_mode": "auto",
       "delivery_id": "<id>",
@@ -1714,7 +1734,12 @@
       "kind": "ok",
       "delivery": {
         "kind": "queued_offline",
-        "queue_position": 1
+        "queue_position": 1,
+        "next_action": {
+          "resume": "reopen",
+          "tool": "thread_create",
+          "thread": "0aa00002-0000-4000-8000-000000000002"
+        }
       },
       "effective_mode": "auto",
       "delivery_id": "<id>",
@@ -1727,7 +1752,12 @@
       "kind": "ok",
       "delivery": {
         "kind": "queued_offline",
-        "queue_position": 1
+        "queue_position": 1,
+        "next_action": {
+          "resume": "reopen",
+          "tool": "thread_create",
+          "thread": "0aa00002-0000-4000-8000-000000000002"
+        }
       },
       "effective_mode": "auto",
       "delivery_id": "<id>",
@@ -1800,7 +1830,12 @@
       "kind": "ok",
       "delivery": {
         "kind": "queued_offline",
-        "queue_position": 1
+        "queue_position": 1,
+        "next_action": {
+          "resume": "reopen",
+          "tool": "thread_create",
+          "thread": "0aa00004-0000-4000-8000-000000000004"
+        }
       },
       "effective_mode": "auto",
       "delivery_id": "<id>",
@@ -1813,7 +1848,12 @@
       "kind": "ok",
       "delivery": {
         "kind": "queued_offline",
-        "queue_position": 1
+        "queue_position": 1,
+        "next_action": {
+          "resume": "reopen",
+          "tool": "thread_create",
+          "thread": "0aa00004-0000-4000-8000-000000000004"
+        }
       },
       "effective_mode": "auto",
       "delivery_id": "<id>",
@@ -2004,7 +2044,12 @@
       "kind": "ok",
       "delivery": {
         "kind": "queued_offline",
-        "queue_position": 1
+        "queue_position": 1,
+        "next_action": {
+          "resume": "reopen",
+          "tool": "thread_create",
+          "thread": "0aa00002-0000-4000-8000-000000000002"
+        }
       },
       "effective_mode": "auto",
       "delivery_id": "<id>",
@@ -2017,7 +2062,12 @@
       "kind": "ok",
       "delivery": {
         "kind": "queued_offline",
-        "queue_position": 1
+        "queue_position": 1,
+        "next_action": {
+          "resume": "reopen",
+          "tool": "thread_create",
+          "thread": "0aa00002-0000-4000-8000-000000000002"
+        }
       },
       "effective_mode": "auto",
       "delivery_id": "<id>",
@@ -2070,7 +2120,12 @@
     "kind": "ok",
     "delivery": {
       "kind": "queued_offline",
-      "queue_position": 1
+      "queue_position": 1,
+      "next_action": {
+        "resume": "reopen",
+        "tool": "thread_create",
+        "thread": "0aa00004-0000-4000-8000-000000000004"
+      }
     },
     "effective_mode": "auto",
     "delivery_id": "<id>",
@@ -2184,7 +2239,12 @@
     "kind": "ok",
     "delivery": {
       "kind": "queued_offline",
-      "queue_position": 1
+      "queue_position": 1,
+      "next_action": {
+        "resume": "reopen",
+        "tool": "thread_create",
+        "thread": "0aa00002-0000-4000-8000-000000000002"
+      }
     },
     "effective_mode": "auto",
     "delivery_id": "<id>",
@@ -3352,6 +3412,11 @@
     "delivery": {
       "kind": "queued_offline",
       "queue_position": 1,
+      "next_action": {
+        "resume": "reopen",
+        "tool": "thread_create",
+        "thread": "0aa00001-0000-4000-8000-000000000001"
+      },
       "reason": "wake_unavailable"
     },
     "effective_mode": "auto",
@@ -3366,6 +3431,11 @@
     "delivery": {
       "kind": "queued_offline",
       "queue_position": 1,
+      "next_action": {
+        "resume": "reopen",
+        "tool": "thread_create",
+        "thread": "0aa00004-0000-4000-8000-000000000004"
+      },
       "reason": "wake_unavailable"
     },
     "effective_mode": "auto",
@@ -3437,6 +3507,11 @@
     "delivery": {
       "kind": "queued_offline",
       "queue_position": 1,
+      "next_action": {
+        "resume": "reopen",
+        "tool": "thread_create",
+        "thread": "0aa00002-0000-4000-8000-000000000002"
+      },
       "reason": "wake_unavailable"
     },
     "effective_mode": "auto",
@@ -3463,6 +3538,11 @@
       "delivery": {
         "kind": "queued_offline",
         "queue_position": 1,
+        "next_action": {
+          "resume": "reopen",
+          "tool": "thread_create",
+          "thread": "0aa00001-0000-4000-8000-000000000001"
+        },
         "reason": "wake_unavailable"
       },
       "effective_mode": "auto",
@@ -3477,6 +3557,11 @@
       "delivery": {
         "kind": "queued_offline",
         "queue_position": 1,
+        "next_action": {
+          "resume": "reopen",
+          "tool": "thread_create",
+          "thread": "0aa00001-0000-4000-8000-000000000001"
+        },
         "reason": "wake_unavailable"
       },
       "effective_mode": "auto",
@@ -3493,6 +3578,11 @@
       "delivery": {
         "kind": "queued_offline",
         "queue_position": 1,
+        "next_action": {
+          "resume": "reopen",
+          "tool": "thread_create",
+          "thread": "0aa00004-0000-4000-8000-000000000004"
+        },
         "reason": "wake_unavailable"
       },
       "effective_mode": "auto",
@@ -3507,6 +3597,11 @@
       "delivery": {
         "kind": "queued_offline",
         "queue_position": 1,
+        "next_action": {
+          "resume": "reopen",
+          "tool": "thread_create",
+          "thread": "0aa00004-0000-4000-8000-000000000004"
+        },
         "reason": "wake_unavailable"
       },
       "effective_mode": "auto",
@@ -3643,6 +3738,11 @@
       "delivery": {
         "kind": "queued_offline",
         "queue_position": 1,
+        "next_action": {
+          "resume": "reopen",
+          "tool": "thread_create",
+          "thread": "0aa00002-0000-4000-8000-000000000002"
+        },
         "reason": "wake_unavailable"
       },
       "effective_mode": "auto",
@@ -3657,6 +3757,11 @@
       "delivery": {
         "kind": "queued_offline",
         "queue_position": 1,
+        "next_action": {
+          "resume": "reopen",
+          "tool": "thread_create",
+          "thread": "0aa00002-0000-4000-8000-000000000002"
+        },
         "reason": "wake_unavailable"
       },
       "effective_mode": "auto",
@@ -3697,6 +3802,11 @@
       "delivery": {
         "kind": "queued_offline",
         "queue_position": 1,
+        "next_action": {
+          "resume": "reopen",
+          "tool": "thread_create",
+          "thread": "0aa00001-0000-4000-8000-000000000001"
+        },
         "reason": "wake_unavailable"
       },
       "effective_mode": "auto",
@@ -3711,6 +3821,11 @@
       "delivery": {
         "kind": "queued_offline",
         "queue_position": 1,
+        "next_action": {
+          "resume": "reopen",
+          "tool": "thread_create",
+          "thread": "0aa00001-0000-4000-8000-000000000001"
+        },
         "reason": "wake_unavailable"
       },
       "effective_mode": "auto",
@@ -3727,6 +3842,11 @@
       "delivery": {
         "kind": "queued_offline",
         "queue_position": 1,
+        "next_action": {
+          "resume": "reopen",
+          "tool": "thread_create",
+          "thread": "0aa00004-0000-4000-8000-000000000004"
+        },
         "reason": "wake_unavailable"
       },
       "effective_mode": "auto",
@@ -3741,6 +3861,11 @@
       "delivery": {
         "kind": "queued_offline",
         "queue_position": 1,
+        "next_action": {
+          "resume": "reopen",
+          "tool": "thread_create",
+          "thread": "0aa00004-0000-4000-8000-000000000004"
+        },
         "reason": "wake_unavailable"
       },
       "effective_mode": "auto",
@@ -3877,6 +4002,11 @@
       "delivery": {
         "kind": "queued_offline",
         "queue_position": 1,
+        "next_action": {
+          "resume": "reopen",
+          "tool": "thread_create",
+          "thread": "0aa00002-0000-4000-8000-000000000002"
+        },
         "reason": "wake_unavailable"
       },
       "effective_mode": "auto",
@@ -3891,6 +4021,11 @@
       "delivery": {
         "kind": "queued_offline",
         "queue_position": 1,
+        "next_action": {
+          "resume": "reopen",
+          "tool": "thread_create",
+          "thread": "0aa00002-0000-4000-8000-000000000002"
+        },
         "reason": "wake_unavailable"
       },
       "effective_mode": "auto",
@@ -4305,7 +4440,7 @@
     "device": "b7c41e09d2a64f1e",
     "dropped_deliveries": [],
     "closed": true,
-    "reason": "retired"
+    "reason": "closed"
   },
   "sdk rename | here live": {
     "kind": "error",
@@ -4470,7 +4605,12 @@
     "kind": "ok",
     "delivery": {
       "kind": "queued_offline",
-      "queue_position": 1
+      "queue_position": 1,
+      "next_action": {
+        "resume": "reopen",
+        "tool": "thread_create",
+        "thread": "0aa00004-0000-4000-8000-000000000004"
+      }
     },
     "effective_mode": "steer",
     "delivery_id": "<id>",
@@ -4484,6 +4624,11 @@
     "delivery": {
       "kind": "queued_offline",
       "queue_position": 1,
+      "next_action": {
+        "resume": "reopen",
+        "tool": "thread_create",
+        "thread": "0aa00004-0000-4000-8000-000000000004"
+      },
       "reason": "wake_unavailable"
     },
     "effective_mode": "steer",
@@ -4513,7 +4658,12 @@
     "kind": "ok",
     "delivery": {
       "kind": "queued_offline",
-      "queue_position": 1
+      "queue_position": 1,
+      "next_action": {
+        "resume": "reopen",
+        "tool": "thread_create",
+        "thread": "0aa00004-0000-4000-8000-000000000004"
+      }
     },
     "effective_mode": "steer",
     "delivery_id": "<id>",
@@ -4527,6 +4677,11 @@
     "delivery": {
       "kind": "queued_offline",
       "queue_position": 1,
+      "next_action": {
+        "resume": "reopen",
+        "tool": "thread_create",
+        "thread": "0aa00004-0000-4000-8000-000000000004"
+      },
       "reason": "wake_unavailable"
     },
     "effective_mode": "steer",

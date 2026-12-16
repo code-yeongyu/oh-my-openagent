@@ -1,5 +1,5 @@
 {
-  "workflowSha256": "7682e009282330144477ede4abcde74108e6fee2f16a3b48ec4d14d7390ebf01",
+  "workflowSha256": "e56c93363c63a2d27e5343e7d70c033e45944007e75bce75fcad490c5ed4495c",
   "jobs": {
     "Lint ratchet": [
       "Run actions/checkout@v7",
@@ -7,6 +7,7 @@
       "Run oven-sh/setup-bun@0c5077e51419868618aeaa5fe8019c62421857d6",
       "Install dependencies",
       "Lint ratchet",
+      "PostHog single-sink ratchet",
       "Write job summary"
     ],
     "ci-mode": [
@@ -28,6 +29,7 @@
       "Remove stale self-package test copies",
       "Create the second local user for the DACL tests",
       "Run vendored lsp-daemon tests",
+      "Prepare the Python kernel for the in-process child tests",
       "Run root test shard 2a with Windows telemetry",
       "Run root test shard 2b with Windows telemetry",
       "Upload Windows post-test telemetry",
@@ -43,6 +45,7 @@
       "Remove stale self-package test copies",
       "Create the second local user for the DACL tests",
       "Run vendored lsp-daemon tests",
+      "Prepare the Python kernel for the in-process child tests",
       "Run root test shard 2a with Windows telemetry",
       "Run root test shard 2b with Windows telemetry",
       "Upload Windows post-test telemetry",
@@ -150,6 +153,11 @@
       "Verify root shard coverage",
       "Write job summary"
     ],
+    "macos-start-watchdog": [
+      "Run actions/checkout@v7",
+      "Cancel the run if an InstaBox macOS leg does not start",
+      "Write job summary"
+    ],
     "macos-combined-1": [
       "Run actions/checkout@v7",
       "Run actions/setup-node@v7",
@@ -158,7 +166,6 @@
       "Install dependencies",
       "Run vendored lsp-daemon tests",
       "Run root test shard 1 memory-core sync",
-      "Run root test shard 1 rest",
       "Run root test shard 2 light",
       "Run Codex platform smoke",
       "Upload macOS JUnit reports",
@@ -170,7 +177,17 @@
       "Run oven-sh/setup-bun@0c5077e51419868618aeaa5fe8019c62421857d6",
       "Run actions/cache@v6",
       "Install dependencies",
+      "Run root test shard 1 rest",
       "Run root test shard 2 heavy",
+      "Upload macOS JUnit reports",
+      "Write job summary"
+    ],
+    "macos-combined-3": [
+      "Run actions/checkout@v7",
+      "Run actions/setup-node@v7",
+      "Run oven-sh/setup-bun@0c5077e51419868618aeaa5fe8019c62421857d6",
+      "Run actions/cache@v6",
+      "Install dependencies",
       "Run Senpi compatibility tests",
       "Upload macOS JUnit reports",
       "Write job summary"
@@ -242,6 +259,7 @@
       "Verify @types/node resolves from omo-senpi",
       "Type check",
       "Lint",
+      "Codex plugin lockfile is current",
       "Dead-code check (knip)",
       "Write job summary"
     ],
@@ -397,7 +415,7 @@
       "Build",
       "Verify build output",
       "Raw TLS client guard",
-      "Verify generated schema artifacts are committed",
+      "Verify release-written schema artifacts",
       "Verify dist bundle tests",
       "Write job summary"
     ],
@@ -409,6 +427,7 @@
       "Install dependencies",
       "Build native payload inputs",
       "Build omo-native",
+      "Run built-runtime guard over the omo-native tree",
       "Verify omo-ai payload",
       "Verify packed omo-ai consumer",
       "Dry-run publish",
@@ -442,15 +461,6 @@
       "Upload parity runs",
       "Write job summary"
     ],
-    "auto-commit-schema": [
-      "Run actions/checkout@v7",
-      "Run oven-sh/setup-bun@0c5077e51419868618aeaa5fe8019c62421857d6",
-      "Run actions/cache@v6",
-      "Install dependencies",
-      "Build",
-      "Auto-commit schema changes",
-      "Write job summary"
-    ],
     "draft-release": [
       "Run actions/checkout@v7",
       "Run git fetch --force --tags",
@@ -464,10 +474,6 @@
     {
       "job": "block-master-pr",
       "reason": "Guards pull requests that target master; push runs skip it."
-    },
-    {
-      "job": "auto-commit-schema",
-      "reason": "Commits regenerated schema on master pushes only."
     },
     {
       "job": "save-shard-timings",
@@ -611,14 +617,78 @@
     },
     {
       "job": "test-windows-2 (b)",
-      "reason": "Part b runs only shard 2b; part a runs shard 2a.",
+      "reason": "Part b runs shard 2b. Only part a prepares Python and runs shard 2a.",
       "steps": [
+        "Prepare the Python kernel for the in-process child tests",
         "Run root test shard 2a with Windows telemetry"
       ]
     },
     {
       "job": "lazycodex-published-smoke",
       "reason": "Smokes the already-published lazycodex-ai on dev pushes only; a dispatched release-ci run has nothing published to smoke."
+    },
+    {
+      "job": "macos-start-watchdog",
+      "reason": "Watches InstaBox macOS legs only when OMO_MACOS_RUNNER switches them for a pull request or dev push; a release's own CI keeps its own rule."
     }
-  ]
+  ],
+  "platformAdvisory": {
+    "jobs": {
+      "test-windows-1 (a)": [
+        "Run root test shard 1a with Windows telemetry"
+      ],
+      "test-windows-1 (b)": [
+        "Run root test shard 1b with Windows telemetry"
+      ],
+      "test-windows-2 (a)": [
+        "Run root test shard 2a with Windows telemetry"
+      ],
+      "test-windows-2 (b)": [
+        "Run root test shard 2b with Windows telemetry"
+      ],
+      "macos-combined-1": [
+        "Run root test shard 1 memory-core sync",
+        "Run root test shard 2 light"
+      ],
+      "macos-combined-2": [
+        "Run root test shard 1 rest",
+        "Run root test shard 2 heavy"
+      ],
+      "macos-combined-3": [
+        "Run Senpi compatibility tests"
+      ],
+      "senpi-tests-windows (one)": [
+        "Run Senpi compatibility tests with Windows telemetry"
+      ],
+      "senpi-tests-windows (two)": [
+        "Run Senpi compatibility tests with Windows telemetry"
+      ],
+      "senpi-tests-windows (three)": [
+        "Run Senpi compatibility tests with Windows telemetry"
+      ]
+    },
+    "aggregates": {
+      "test (windows-latest, 1/2)": [
+        "Write job summary"
+      ],
+      "test (windows-latest, 2/2)": [
+        "Write job summary"
+      ],
+      "test (macos-latest, 1/2)": [
+        "Write job summary"
+      ],
+      "test (macos-latest, 2/2)": [
+        "Write job summary"
+      ],
+      "senpi-compatibility (windows-latest)": [
+        "Write job summary"
+      ],
+      "senpi-compatibility (macos-latest)": [
+        "Write job summary"
+      ],
+      "codex-compatibility (macos-latest, platform)": [
+        "Write job summary"
+      ]
+    }
+  }
 }

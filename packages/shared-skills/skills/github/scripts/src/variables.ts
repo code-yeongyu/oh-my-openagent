@@ -29,8 +29,9 @@ export const variableOps = (gh: GitHub) => {
       annotations: reads,
       run: async (input) => {
         const scope = await scopeOf(input);
-        const raw = await gh.list(scope.base, 1000, { key: "variables" });
-        return { ...scope.fields, items: raw.map(variable) };
+        const max = 1000;
+        const raw = await gh.list(scope.base, max + 1, { key: "variables" });
+        return { ...scope.fields, items: raw.slice(0, max).map(variable), truncated: raw.length > max };
       },
     }),
     get: op({

@@ -88,16 +88,16 @@ export const sshKeyOps = (gh: GitHub) => ({
     annotations: reads,
     run: async () => {
       const kinds = ["authentication", "signing"] as const;
+      const max = 1000;
       const lists = await Promise.all(
-        kinds.map(async (type) =>
-          (
-            await scoped(`read:${SSH_SCOPE[type]}`, () =>
-              gh.list(SSH_PATH[type], 1000),
-            )
-          ).map((x) => sshKey(x, type)),
-        ),
+        kinds.map(async (type) => {
+          const raw = await scoped(`read:${SSH_SCOPE[type]}`, () =>
+            gh.list(SSH_PATH[type], max + 1),
+          );
+          return { items: raw.slice(0, max).map((x) => sshKey(x, type)), truncated: raw.length > max };
+        }),
       );
-      return { items: lists.flat() };
+      return { items: lists.flatMap((list) => list.items), truncated: lists.some((list) => list.truncated) };
     },
   }),
   add: op({
@@ -137,11 +137,11 @@ export const gpgKeyOps = (gh: GitHub) => ({
       "Your GPG keys with their key ids, emails and expiry. Replaces `gh gpg-key list`.",
     input: s.object({}),
     annotations: reads,
-    run: async () => ({
-      items: (
-        await scoped("read:gpg_key", () => gh.list("user/gpg_keys", 1000))
-      ).map(gpgKey),
-    }),
+    run: async () => {
+      const max = 1000;
+      const raw = await scoped("read:gpg_key", () => gh.list("user/gpg_keys", max + 1));
+      return { items: raw.slice(0, max).map(gpgKey), truncated: raw.length > max };
+    },
   }),
   add: op({
     description:

@@ -13,27 +13,19 @@ import { runThreadCommand } from "./thread.js"
 import { isHostStatusAll, runHostStatusAll, sessionActivityReader } from "./host-status.js"
 import { printDoctorFix, printDoctorReap, printDoctorReport } from "./doctor.js"
 import { engineHostCall, preparedSenpi } from "./engine-host-call.js"
-import { ensureEnginePrepared, preparePluginLaunchSpec } from "./engine-prepare.js"
+import { preparePluginLaunchSpec } from "./engine-prepare.js"
 import { migrateLegacyBunGlobalManifest } from "./legacy-bun-global-migration.js"
 import { removeLegacyServiceCredentials } from "./legacy-service-credentials.js"
 import { adoptLegacyFlatState, canonicalAgentDir } from "./agent-dir.js"
 import { senpiEnvironment } from "./engine-environment.js"
 import { withHerdrAgentHint } from "./herdr-agent-hint.js"
-import { packageManifest, packageRoot, readJson, releaseBanner, resolveSenpi, updateTarget } from "./package-paths.js"
+import { version } from "./install-calls.js"
+import { withPinnedColdStart } from "./pinned-session-host.js"
+import { packageRoot, releaseBanner, updateTarget } from "./package-paths.js"
 import { runSelfUpdate } from "./self-update.js"
 import { isSelfUpdate } from "./update-args.js"
-import { detectHarnesses } from "./setup-detect.js"
 import { readSetupSuggestionCache, spawnSetupSuggestionRefresh } from "./setup-detect-cache.js"
-import { printSetupReport } from "./setup-report.js"
 import { refuseRetiredCommand } from "./retired-command.js"
-
-function engineVersion() {
-  try {
-    return readJson(join(resolveSenpi().packageRoot, "package.json")).version
-  } catch {
-    return "unknown"
-  }
-}
 
 // A memory-sync launch reaches the engine through this entry, which claims before senpi's CLI loads (#11997).
 const ENGINE_BOOT_ENTRY = join(packageRoot, "bin", "lib", "engine-boot.js")
@@ -54,10 +46,11 @@ async function bootsWithMemorySyncClaim(args, env) {
   }
 }
 
-async function spawnSenpi(args, withExtension, captureStdout = false) {
+async function spawnSenpi(args, withExtension, captureStdout = false, operatorAgentDir = undefined) {
   const senpi = preparedSenpi()
   const finalArgs = withExtension ? ["--extension", join(packageRoot, "plugin"), ...args] : args
-  const env = senpiEnvironment(senpi.packageRoot)
+  const engineEnv = senpiEnvironment(senpi.packageRoot)
+  const env = operatorAgentDir === undefined ? engineEnv : withPinnedColdStart(engineEnv, operatorAgentDir)
   if (withExtension) withHerdrAgentHint(env, args)
   const handoff = privateFdHandoff(env)
   if (!captureStdout && handoff === undefined && process.platform !== "win32" && typeof process.execve === "function") {
@@ -204,13 +197,9 @@ export async function runLauncher(args = process.argv.slice(2)) {
     else process.exitCode = await printDoctorReport()
     return
   }
-  if (command === "setup") {
-    printSetupReport(await detectHarnesses())
-    process.exitCode = 0
-    return
-  }
   if ((command === "--version" || command === "-v") && args.length === 1) {
-    console.log(`omo ${packageManifest().version} (engine: senpi ${engineVersion()})`)
+    const answer = version()
+    if (answer.kind === "ok") console.log(`omo ${answer.value.version} (engine: senpi ${answer.value.engine})`)
     process.exitCode = 0
     return
   }
@@ -238,7 +227,7 @@ export async function runLauncher(args = process.argv.slice(2)) {
     const launch = withProductLaunchSpec(args, pluginRoot)
     const agentDir = canonicalAgentDir()
     if (operatorHostLaunch(args, agentDir)) {
-      const result = await spawnSenpi(launch, false, true)
+      const result = await spawnSenpi(launch, false, true, agentDir)
       const answer = await observedLaunch(result, { args, agentDir, pluginRoot, observe: observeProductHost })
       process.stdout.write(answer.stdout)
       process.exitCode = answer.exitCode

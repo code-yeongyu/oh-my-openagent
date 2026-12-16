@@ -15,6 +15,8 @@ export type DevicesApi = {
     readonly rename: (target: {
         readonly id: string;
         readonly name: string;
+    }, options?: {
+        readonly signal?: AbortSignal;
     }) => Promise<OmoResult<LiveDevice>>;
 };
 export type DeviceListing = {

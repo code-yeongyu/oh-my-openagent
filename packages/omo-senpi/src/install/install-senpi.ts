@@ -131,7 +131,7 @@ function resolveInstallContext(options: SenpiInstallOptions): {
     options.repoRoot ??
       (allowBuild ? findRepoRoot(dirname(fileURLToPath(import.meta.url))) : dirname(resolve(options.pluginPath))),
   )
-  const homeDir = options.homeDir ?? env.HOME ?? userHomeDir()
+  const homeDir = options.homeDir ?? resolveHomeDir(options.env)
   const agentDir = resolve(options.agentDir ?? resolveAgentHome({ env, homeDir }))
   const pluginPath = resolve(options.pluginPath ?? join(repoRoot, "packages", "omo-senpi", "plugin"))
   return {
@@ -145,6 +145,17 @@ function resolveInstallContext(options: SenpiInstallOptions): {
     allowBuild,
     runCommand: options.runCommand ?? defaultRunCommand,
   }
+}
+
+// The process's own home is the answer only for a run in the process's own environment. A caller that hands in an
+// environment has chosen where this install goes, so an environment without HOME is refused before the first write
+// instead of falling back to the home of whoever runs it, which replaced a real launcher once (#13253).
+function resolveHomeDir(env: Env | undefined): string {
+  if (env === undefined) return process.env.HOME ?? userHomeDir()
+  if (env.HOME) return env.HOME
+  throw new Error(
+    "the omo-senpi installer was given an environment without HOME; pass homeDir or set HOME in that environment (refusing to fall back to the real home)",
+  )
 }
 
 async function defaultRunCommand(

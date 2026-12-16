@@ -1,0 +1,105 @@
+{
+  "request": "machine.batch",
+  "cases": [
+    {
+      "name": "a mesh.message toward a machine device is acknowledged, then appended and answered with its seq",
+      "outcome": "ok",
+      "world": {
+        "machine": {
+          "devices": [
+            "dev-peer-1"
+          ]
+        }
+      },
+      "steps": [
+        {
+          "send": {
+            "id": "1",
+            "type": "machine.batch",
+            "device": "dev-peer-1",
+            "ops": [
+              {
+                "op_id": "b3AtaWQtMDAwMDAwMDAwMQ",
+                "op": "mesh.message",
+                "args": {
+                  "topic": "chat",
+                  "body": {
+                    "text": "hi"
+                  }
+                }
+              }
+            ]
+          }
+        },
+        {
+          "expect": {
+            "id": "1",
+            "type": "response",
+            "ok": true,
+            "data": {
+              "batch_id": "<any>"
+            }
+          }
+        },
+        {
+          "skip": [
+            "machine.op_state"
+          ],
+          "expect": {
+            "type": "event",
+            "kind": "machine.op_result",
+            "op_id": "b3AtaWQtMDAwMDAwMDAwMQ",
+            "response": {
+              "state": "applied",
+              "response": {
+                "accepted": true,
+                "seq": 1,
+                "inboxPath": "<any>"
+              }
+            }
+          }
+        }
+      ]
+    },
+    {
+      "name": "a batch toward a device that is not a machine is refused peer_not_found",
+      "outcome": "refusal",
+      "world": {
+        "machine": {
+          "devices": [
+            "dev-peer-1"
+          ]
+        }
+      },
+      "steps": [
+        {
+          "send": {
+            "id": "1",
+            "type": "machine.batch",
+            "device": "dev-unknown",
+            "ops": [
+              {
+                "op_id": "b3AtaWQtMDAwMDAwMDAwMQ",
+                "op": "mesh.message",
+                "args": {
+                  "topic": "chat",
+                  "body": "x"
+                }
+              }
+            ]
+          }
+        },
+        {
+          "expect": {
+            "id": "1",
+            "type": "response",
+            "ok": false,
+            "error": {
+              "code": "peer_not_found"
+            }
+          }
+        }
+      ]
+    }
+  ]
+}

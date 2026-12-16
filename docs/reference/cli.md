@@ -21,7 +21,7 @@ The former `omo` bin was removed from these packages in this major release. The 
 
 | Bin | Package | Channel | What it is |
 | --- | --- | --- | --- |
-| `omo` | `omo-ai` | bun (recommended): `bun add -g omo-ai`; npm fallback: `npm i -g omo-ai` | Launches the pinned senpi release with the full OMO extension loaded. Prerelease builds live on `omo-ai@beta`; see the [omo-ai publishing runbook](./omo-ai-publishing.md). |
+| `omo` | `omo-ai` | bun (recommended): `bun add -g --trust omo-ai`; npm fallback: `npm i -g omo-ai` | Launches the pinned senpi release with the full OMO extension loaded. Prerelease builds live on `omo-ai@beta`; see the [omo-ai publishing runbook](./omo-ai-publishing.md). |
 
 The `omo-agent-toolkit` npm bin stays with the wrapper packages above; `omo-ai` never declares it.
 
@@ -123,6 +123,10 @@ read. Native operations are still awaited: there is no additional command
 deadline or forced process termination. A native timeout can therefore still
 take approximately 25 seconds, but the error handler does not repeat that wait.
 
+### `omo telemetry` (OmO Native)
+
+`omo telemetry off|on|status` reads and writes the one persisted telemetry switch: `telemetry.enabled` at the top level of `~/.omo/omo.jsonc` (`omo.json` when only that exists; a missing file is created with owner-only permissions). `off` turns telemetry off in every OmO product (the CLI, OmO Desktop and the engines it runs, the OpenCode plugin and the Codex adapter), and no project file, profile or consent answer turns it back on; `on` sets the key to `true`; `status` prints it. The edit changes only that value, so comments and the rest of the file stay as written. Exit codes: 0 done, 1 the file could not be parsed, read or written (it is left unchanged), 2 usage. It works offline and starts no engine.
+
 ## Basic Usage
 
 ```bash
@@ -195,6 +199,8 @@ Anonymous telemetry uses PostHog with a SHA-256 hash of a random install id crea
 
 - `omo_daily_active`: fired by the main plugin when it loads (`reason: "plugin_loaded"`) and by `oh-my-openagent run` (`reason: "run_started"`).
 - `omo_codex_daily_active`: fired by `omo-agent-toolkit install --platform=codex` or `--platform=both` (`reason: "install_completed"`) and by the Codex plugin's `SessionStart` hook on every Codex session (`reason: "session_start"`). Both sources share the same UTC-day deduplication, so daily/weekly/monthly active counts reflect real Codex usage, not just install events.
+
+The one persisted opt-out for every product is `"telemetry": { "enabled": false }` at the top level of `~/.omo/omo.jsonc` (`omo telemetry off` writes it); see [`omo telemetry`](#omo-telemetry-omo-native).
 
 Opt-out env vars:
 

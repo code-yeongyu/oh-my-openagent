@@ -22,12 +22,8 @@ elif [ "$count" -gt 0 ] && [ -z "$job_status" ]; then
   job_status=success
 fi
 
-# An unallocated macOS job is an intended skip only if the classifier agrees.
-# Missing/failed classification still fails closed in the existing leg guard.
-guard_status="$job_status"
-if [ "$guard_status" = "skipped" ]; then guard_status=success; fi
 node script/ci-leg-tests-guard.mjs \
-  --os "$LEG_OS" --job-status "$guard_status" --outcomes "$TEST_OUTCOMES" \
+  --os "$LEG_OS" --job-status "$job_status" --outcomes "$TEST_OUTCOMES" \
   --run-heavy "$RUN_HEAVY" --full-matrix "$FULL_MATRIX" --runtime-touching "$RUNTIME_TOUCHING"
 
 if [ "$job_status" = "skipped" ]; then exit 0; fi

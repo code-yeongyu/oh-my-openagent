@@ -1,4 +1,4 @@
-import { afterEach, describe, expect, test } from "bun:test"
+import { afterEach, describe, expect, jest, test } from "bun:test"
 import { mkdir, mkdtemp, writeFile, readFile, readdir } from "node:fs/promises"
 import { realpathSync } from "node:fs"
 import { tmpdir } from "node:os"
@@ -10,6 +10,7 @@ import { GitMemoryRepo, TranscriptJournal, buildIdentityPaths } from "@oh-my-ope
 import type { SenpiExtensionAPI } from "../../extension/types"
 import { createMemoryIdentityContext, type MemoryIdentityContext } from "./context"
 import {
+  MEMORY_REFLECTIONS_DEADLINE_MS,
   MEMORY_STATUS_RPC_METHOD,
   MEMORY_UPDATED_RPC_EVENT,
   createMemoryRpcBridge,
@@ -35,22 +36,25 @@ interface FakeRpcHost {
   readonly pi: SenpiExtensionAPI
   readonly emits: Array<{ name: string; data: unknown }>
   readonly handlers: Map<string, (data: unknown) => unknown | Promise<unknown>>
+  readonly handleOptions: Map<string, unknown>
 }
 
 function rpcHost(options: { readonly withHandle?: boolean } = {}): FakeRpcHost {
   const emits: Array<{ name: string; data: unknown }> = []
   const handlers = new Map<string, (data: unknown) => unknown | Promise<unknown>>()
+  const handleOptions = new Map<string, unknown>()
   const rpc: NonNullable<SenpiExtensionAPI["rpc"]> = {
     emit: (name, data) => {
       emits.push({ name, data })
     },
   }
   if (options.withHandle !== false) {
-    rpc.handle = (name, handler) => {
+    rpc.handle = (name, handler, options) => {
       handlers.set(name, handler)
+      handleOptions.set(name, options)
     }
   }
-  return { pi: { rpc } as unknown as SenpiExtensionAPI, emits, handlers }
+  return { pi: { rpc } as unknown as SenpiExtensionAPI, emits, handlers, handleOptions }
 }
 
 function stubRepo(overrides: Partial<MemoryRpcGitRepo> = {}): MemoryRpcGitRepo {
@@ -408,6 +412,36 @@ describe("memory rpc bridge", () => {
       expect(await result).toMatchObject({ kind: "unavailable" })
     },
   )
+  test("#given a bound session #when reflections are registered #then they are a session-scoped observable read (#12829)", () => {
+    const host = rpcHost()
+    createMemoryRpcBridge(host.pi, { resolveContext: () => undefined, activeRun: () => undefined })
+    expect(host.handleOptions.get("omo.memory.reflections")).toEqual({ observe: "session" })
+  })
+
+  test("#given a cold read that has not answered #when the deadline passes #then reflections answer unavailable (#12829)", async () => {
+    const context = await contextFixture()
+    const host = rpcHost()
+    const started = Promise.withResolvers<void>()
+    jest.useFakeTimers()
+    try {
+      const bridge = createMemoryRpcBridge(host.pi, {
+        resolveContext: () => context,
+        activeRun: () => undefined,
+        readReflections: () => {
+          started.resolve()
+          return new Promise(() => {})
+        },
+      })
+      bridge.attach("session-1")
+      const result = host.handlers.get("omo.memory.reflections")?.({})
+      await started.promise
+      jest.advanceTimersByTime(MEMORY_REFLECTIONS_DEADLINE_MS)
+      expect(await result).toEqual({ kind: "unavailable", reason: "Memory reflections are not ready yet." })
+    } finally {
+      jest.useRealTimers()
+    }
+  })
+
   test("#given a bound session #when reflections are requested #then a read-only page is returned", async () => {
     const context = await contextFixture()
     const host = rpcHost()

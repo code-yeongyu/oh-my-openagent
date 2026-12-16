@@ -35,6 +35,8 @@ const GUIDANCE: Record<Exclude<Refusal["reason"], PinReason>, string> = {
   "bad-device": `This device's sync keys do not match its identity, so it cannot join. ${LATER} ${PERSISTS}`,
   "wrap-refused": `The memory key sealed for this device could not be opened. ${AGAIN} ${PERSISTS}`,
   "recovery-expired": `The recovery session expired before it finished. ${AGAIN}`,
+  "rp-mismatch": `The passkey that answered belongs to another sign-in site, so it cannot recover this account. ${AGAIN} ${PERSISTS}`,
+  "too-many-attempts": "Too many tries. Wait a minute, then run `omo sync recover` again.",
   unavailable: `The sync service could not be reached or could not serve your account history. ${LATER}`,
   rate_limited:
     "The sync service is limiting requests right now. Wait a few minutes, then run `omo sync recover` again.",

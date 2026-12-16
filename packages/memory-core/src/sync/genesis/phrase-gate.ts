@@ -81,7 +81,8 @@ export const phraseKeyBlockersOf = (value: unknown): ReadonlyArray<PhraseKeyBloc
  */
 export interface PhraseGate {
   readonly enabled: boolean
-  readonly serviceFloor?: (chain: AccountHttp) => Promise<ServiceFloor>
+  /** `signal` aborts once the gate has decided, so a read that lost the timeout race never outlives it (#13692). */
+  readonly serviceFloor?: (chain: AccountHttp, signal: AbortSignal) => Promise<ServiceFloor>
   /** How long a floor read may take before it counts as unknown; tests shorten it. */
   readonly floorTimeoutMs?: number
   refused(reason: PhraseGateRefusal, account: string): void
@@ -92,9 +93,9 @@ const FLOOR_TIMEOUT_MS = 10_000
 export type PhraseGateRefusal = "disabled" | "service-floor-off"
 
 /** `GET /v1/sync/state` `accepts_phrase_keys`: true is on; false or absent (an older service) is off; an error is unknown. */
-export const readServiceFloor = async (chain: AccountHttp): Promise<ServiceFloor> => {
+export const readServiceFloor = async (chain: AccountHttp, signal?: AbortSignal): Promise<ServiceFloor> => {
   try {
-    const state = await chain.state()
+    const state = await chain.state(signal === undefined ? {} : { signal })
     if (state === null) return "unknown"
     if (state.acceptsPhraseKeys) return "on"
     return state.phraseKeyBlockers.length > 0 ? { blockedBy: state.phraseKeyBlockers } : "off"
@@ -106,18 +107,20 @@ export const readServiceFloor = async (chain: AccountHttp): Promise<ServiceFloor
 /**
  * One fresh floor read per ceremony, never cached (A1.1-M4). A port that throws, rejects, outlasts its
  * timeout or answers anything but "on" | "off" | "unknown" reads as unknown. With no port the answer is
- * unknown: production wires `readServiceFloor` only after the A1 delta conditions hold.
+ * unknown: production wires `readServiceFloor` only after the A1 delta conditions hold. The port's signal
+ * is aborted as soon as the answer is settled, timeout included, so its request does not outlive the gate.
  */
 export const boundedServiceFloor = async (gate: PhraseGate, chain: AccountHttp): Promise<ServiceFloor> => {
   const port = gate.serviceFloor
   if (port === undefined) return "unknown"
+  const read = new AbortController()
   let timer: ReturnType<typeof setTimeout> | undefined
   const timeout = new Promise<ServiceFloor>((resolve) => {
     timer = setTimeout(() => resolve("unknown"), gate.floorTimeoutMs ?? FLOOR_TIMEOUT_MS)
     timer.unref?.()
   })
   try {
-    const answer: unknown = await Promise.race([Promise.resolve().then(() => port(chain)), timeout])
+    const answer: unknown = await Promise.race([Promise.resolve().then(() => port(chain, read.signal)), timeout])
     if (answer === "on" || answer === "off") return answer
     if (typeof answer === "object" && answer !== null && "blockedBy" in answer) {
       const devices = phraseKeyBlockersOf(answer.blockedBy)
@@ -128,6 +131,7 @@ export const boundedServiceFloor = async (gate: PhraseGate, chain: AccountHttp):
     return "unknown"
   } finally {
     clearTimeout(timer)
+    read.abort()
   }
 }
 

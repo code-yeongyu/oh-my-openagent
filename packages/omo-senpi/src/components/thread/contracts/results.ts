@@ -1,6 +1,7 @@
+import type { ListingCause } from "@oh-my-opencode/thread-address-core"
 import type { ThreadErrorCode, ThreadToolFailure } from "../errors"
 import type { ReceiptOutcome } from "../gateway/types"
-import type { ThreadWorktree } from "../worktree/thread-worktree"
+import type { ThreadWorktree } from "../worktree/worktree-types"
 import type { ThreadActivity, ThreadModel, ThreadState } from "./state"
 
 export { THREAD_ACTIVITIES, THREAD_STATES, type ThreadActivity, type ThreadModel, type ThreadState } from "./state"
@@ -34,8 +35,11 @@ export type ThreadSummary = {
     readonly durable_session_id: string
   } | null
   readonly surface?: "tui" | "desktop" | "child" | "daemon" | null
-  /** What a caller can do to this thread through its endpoint; an older terminal accepts only send, read and rename. */
-  readonly controls?: readonly ("send" | "read" | "rename" | "set_model" | "set_reasoning" | "interrupt")[]
+  /**
+   * What a caller can do to this thread through its endpoint; an older terminal accepts only send, read and rename. A
+   * terminal lists `close` once it closes gracefully, the only way it closes (omo#15148).
+   */
+  readonly controls?: readonly ("send" | "read" | "rename" | "set_model" | "set_reasoning" | "interrupt" | "close")[]
   /** `thread_create` only: the initial skills attached to the new thread (`initial-skills.ts`). */
   readonly skills?: readonly string[]
   /** The account device that holds the thread, when it is not this device's (A3: resolved from the account's session list). */
@@ -121,6 +125,8 @@ export type ThreadResultSummary = {
    * not carry one yet).
    */
   readonly engine_version?: string
+  /** Set when this device's thread runs an older engine than the one installed on this device (#15901). */
+  readonly engine_outdated?: EngineOutdated
   /** Present only on a thread listed from disk because its endpoint stopped answering. */
   readonly error_note?: string
   /** `thread_create` only: the initial skills attached to the new thread (`initial-skills.ts`). */
@@ -128,8 +134,8 @@ export type ThreadResultSummary = {
 }
 
 export type ThreadDelivery =
-  | { readonly kind: "steered"; readonly turn_id: string }
-  | { readonly kind: "started"; readonly turn_id: string }
+  | { readonly kind: "steer"; readonly turn_id: string }
+  | { readonly kind: "new_turn"; readonly turn_id: string }
   /**
    * `waiting_on`: what the message waits on, on that device (`device`, absent when this install has no device identity):
    * an `approval` a human must answer, a `hold` on the session (a Stop, a pause), the `wake` of a session no engine runs
@@ -139,7 +145,7 @@ export type ThreadDelivery =
    * Resume lifts it, a resend does not); the message runs after it.
    */
   | {
-      readonly kind: "queued"
+      readonly kind: "follow_up"
       readonly queue_position: number
       readonly waiting_on?:
         | {
@@ -157,8 +163,16 @@ export type ThreadDelivery =
             readonly next_action?: string
           }
     }
-  /** Gateway only: the target has no answering endpoint; the message is durable and its drain takes it on the next start. */
-  | { readonly kind: "queued_offline"; readonly queue_position: number; readonly reason?: "wake_unavailable" }
+  /**
+   * Gateway only: the target has no answering endpoint; the message is durable and its drain takes it on the next start.
+   * `next_action` names what actually brings such a session back: the explicit reopen drains the queue (#15249).
+   */
+  | {
+      readonly kind: "queued_offline"
+      readonly queue_position: number
+      readonly reason?: "wake_unavailable"
+      readonly next_action?: { readonly resume: "reopen"; readonly tool: "thread_create"; readonly thread: string }
+    }
 
 /**
  * What a send through the session gateway adds to a delivery result: the durable `delivery_id` and the lane the target
@@ -166,6 +180,8 @@ export type ThreadDelivery =
  * endpoint internal (#14044): only the SDK's send (`endpoint_kind`, for `omo thread send` and connectors) reports it.
  */
 export type ThreadGatewayDeliveryFacts = {
+  /** Fields the sender supplied but the engine did not carry (amendment 24); never their contents. */
+  readonly not_carried?: readonly ["summary"]
   readonly outcome?: ReceiptOutcome
   readonly delivery_id?: string
   readonly effective_mode?: "auto" | "start" | "steer" | "follow_up"
@@ -176,6 +192,7 @@ export type ThreadGatewayDeliveryFacts = {
 export type ThreadAddressResolution = "id" | "exact_name" | "fuzzy"
 
 export type ThreadReadSource = "live_host" | "session_jsonl"
+export type ThreadFileReadReason = "host_busy" | "host_not_answering" | "file_cursor"
 
 export type ThreadTranscriptItem = {
   readonly seq: number
@@ -258,6 +275,14 @@ export type ThreadDevice = {
   readonly last_seen: string | null
   readonly this_device: boolean
   readonly listing: "listed" | "incomplete" | "offline"
+  /**
+   * On another device's `incomplete` row: why its listing did not finish this round (#15258). `slow`: the round ended
+   * while the device was still sending rows; `no_answer`: nothing came from it; `row_cap`: the relay's page limit stopped
+   * it; `listing_loop`: it repeated a page cursor; `undelivered`: the request never reached it; `skipped`: the relay did
+   * not ask it. `listing_next_action` says what to do about it.
+   */
+  readonly listing_cause?: ListingCause
+  readonly listing_next_action?: string
   readonly threads: number
   /** On this device's row: the inactive or archived threads this listing left out (`inactive_dropped`); absent when none were. */
   readonly dropped?: number
@@ -299,6 +324,8 @@ export type ThreadListResult =
        */
       readonly listing?: "incomplete"
       readonly unanswered_endpoints?: number
+      /** With `limit`: the matching threads this answer left out. */
+      readonly rows_omitted?: number
     }
   | ThreadDataError
 
@@ -319,16 +346,33 @@ export type ThreadReadResult =
       readonly truncated: boolean
       readonly next_cursor?: string
       readonly source: ThreadReadSource
+      /**
+       * The approval mode the live session runs in (FAP's preset in use), for a thread on this device; absent on a file
+       * read, a read of another device's thread, or when the engine says none.
+       */
+      readonly permission_preset?: string
       readonly state?: ThreadState
       readonly liveness?: ThreadResultSummary["liveness"]
       readonly verification?: "unverified"
       readonly hold?: ThreadResultSummary["hold"]
-      /** Set on the JSONL fallback for a thread whose endpoint is dead: the file may lag the session. */
+      /** Why a local terminal read used persisted messages. A timeout alone does not prove a running turn. */
+      readonly reason?: ThreadFileReadReason
+      /** A JSONL read may lack messages the owner has not flushed. */
       readonly source_incomplete?: boolean
       readonly error_note?: string
       readonly device?: string
       /** Set when the read asked to wait (`wait_ms`): how the wait ended, read before the transcript. */
       readonly wait?: ThreadWaitOutcome
+      /** A `limit` over the window's ceiling (200): what was asked and what the read used (#15146). */
+      readonly reduced?: { readonly limit: { readonly requested: number; readonly used: number } }
+      /** Follow-ups waiting for their own turn (#15871), oldest first, under the turn id each was promised. */
+      readonly queued_turns?: readonly {
+        readonly turn_id: string
+        readonly status: "queued"
+        readonly delivery_id: string
+      }[]
+      /** Why this device's gateway store could not list the waiting follow-ups. */
+      readonly queued_turns_error?: string
     }
   | ThreadDataError
 
@@ -336,10 +380,11 @@ export type ThreadReadResult =
  * A `thread_read` wait (#13417). `settled`: a turn end was observed (`turn_id`), or the thread showed no run for the
  * quiet window and is idle (no `turn_id`); a snapshot's idle alone never settles it.
  * `timeout`: `wait_ms` passed with the thread still running. `cancelled`: the call was aborted. `ended`: the watch
- * could not continue (the session closed for good or the access ended; `status` names why).
+ * could not continue (the session closed for good or the access ended; `status` names why). `not_waited`: `wait_ms` was
+ * 0, so the read ran at once (#15073).
  */
 export type ThreadWaitOutcome = {
-  readonly outcome: "settled" | "timeout" | "cancelled" | "ended"
+  readonly outcome: "settled" | "timeout" | "cancelled" | "ended" | "not_waited"
   readonly status: string
   readonly waited_ms: number
   /** The turn whose observed end settled the wait; absent when the session showed no run and settled on its idle. */
@@ -356,8 +401,17 @@ export type ThreadSendResult =
       readonly message_seq?: number
       readonly deduplicated: boolean
       readonly device?: string
+      /** Set when the target (a thread on this device) runs an older engine than the one installed here; it still got the message. */
+      readonly engine_outdated?: EngineOutdated & { readonly next_action: string }
     } & ThreadGatewayDeliveryFacts)
   | ThreadDataError
+
+/**
+ * #15901: the thread's holder runs `engine_version`, older (senpi CalVer, #14314) than `installed_version`, the newest
+ * engine installed on the device that holds it. Claimed only by that device, never from another device's listing, a mixed
+ * version scheme or an unknown version.
+ */
+export type EngineOutdated = { readonly engine_version: string; readonly installed_version: string }
 
 export type ThreadInterruptBackgroundJob = {
   readonly kind: string
@@ -377,6 +431,17 @@ export type ThreadInterruptBackground =
     }
   | { readonly status: "not_supported" }
 
+export type ThreadRetractResult =
+  | {
+      readonly kind: "ok"
+      readonly thread: string
+      readonly turn_id: string
+      readonly retracted: boolean
+      readonly reason: "retracted" | "too_late"
+      readonly status: "queued" | "running" | "completed" | "canceled"
+    }
+  | ThreadDataError
+
 export type ThreadInterruptResult =
   | {
       readonly kind: "ok"
@@ -390,7 +455,7 @@ export type ThreadInterruptResult =
 
 /**
  * `closed` is whether this call shut the session down. `reason` is always set: `closed` when it did,
- * `not_live` when nothing live held it (the session stays as it was). `dropped_deliveries` is always set: the
+ * `already_closed` when nothing live held it (the session stays as it was). `dropped_deliveries` is always set: the
  * deliveries the close handed back unread (their senders redeliver them), empty when none (omo#14234). `graceful` is
  * set when a graceful close ended the session (omo#14313): the turn it waited for, how long, the work it stopped and the
  * person's queued text it handed back.
@@ -401,7 +466,12 @@ export type ThreadCloseResult =
       readonly thread: string
       readonly closed: boolean
       /** `retired`: nothing ran it and the close retired it; `already_retired`: an earlier close had (`retired.ts`). */
-      readonly reason: "closed" | "not_live" | "retired" | "already_retired"
+      readonly reason: "closed" | "already_closed" | "retired" | "already_retired"
+      /**
+       * `false` when the thread's own device was asked to retire it and its engine did not record that (an engine that
+       * cannot retire a session by id, omo#15268): it is retired for this device only. Absent when the engine did.
+       */
+      readonly engine_retired?: false
       readonly dropped_deliveries: readonly string[]
       readonly graceful?: {
         readonly turn: number
@@ -440,11 +510,40 @@ export type ThreadRenameResult =
     } & ThreadLocalAliasNote)
   | ThreadDataError
 
+/** A thread's model and thinking level as its holder's state reports them. */
+export type ThreadModelInEffect = { readonly model: ThreadModel; readonly thinking_level: string }
+
+/**
+ * A model switch the holder keeps until its next compaction (#14939). The holder keeps only the model: a requested
+ * thinking level is not sent while the old model runs, so `thinking_level` is what the call asked for and the caller
+ * sends once the switch lands.
+ */
+export type ThreadPendingModelSwitch = {
+  readonly model: ThreadModel
+  readonly thinking_level?: string
+  readonly thinking_level_sent?: false
+}
+
+/**
+ * `model` is the model the call asked for. `model_switch` says whether it is in effect (`applied`) or held until the
+ * holder's next compaction (`after_compaction`); `in_effect` is the holder's state read after the switch settled.
+ */
 export type ThreadSetModelResult =
   | {
       readonly kind: "ok"
       readonly thread: string
-      readonly model: { readonly provider: string; readonly id: string }
+      readonly model: ThreadModel
+      readonly model_switch: "applied"
+      readonly in_effect: ThreadModelInEffect
+      readonly device?: string
+    }
+  | {
+      readonly kind: "ok"
+      readonly thread: string
+      readonly model: ThreadModel
+      readonly model_switch: "after_compaction"
+      readonly in_effect: ThreadModelInEffect
+      readonly pending: ThreadPendingModelSwitch
       readonly device?: string
     }
   | ThreadDataError
@@ -482,7 +581,7 @@ export type ThreadSetMetadataResult =
   (ThreadLedgerSpread & { readonly kind: "ok"; readonly thread: string }) | ThreadDataError
 
 export type ThreadToolResult =
-  | import("../control/resume").ResumeAnswer
+  | import("../control/resume-types").ResumeAnswer
   | ThreadHandOverResult
   | ThreadSetMetadataResult
   | ThreadCreateResult
@@ -491,9 +590,14 @@ export type ThreadToolResult =
   | ThreadReceiptResult
   | ThreadSendResult
   | ThreadInterruptResult
+  | ThreadRetractResult
   | ThreadCloseResult
   | ThreadHandoffResult
   | ThreadRenameResult
   | ThreadSetModelResult
   | ThreadSetReasoningResult
   | ThreadArchiveResult
+  | import("./harnesses").HarnessesResult
+
+/** What a thread tool answers: every result above, and FAP `devices`, kept apart because its `devices` field is not thread_list's. */
+export type ThreadToolAnswer = ThreadToolResult | import("./devices").DevicesResult

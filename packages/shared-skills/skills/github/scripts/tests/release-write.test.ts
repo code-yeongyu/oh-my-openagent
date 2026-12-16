@@ -39,8 +39,9 @@ describe("release writes", () => {
   test("create sends the release fields, then uploads each file to the upload host", async () => {
     await Bun.write(join(dir, "app.zip"), "zipdata");
     const { gh, seen } = fakeGitHub([
-      on("POST", /\/repos\/acme\/widgets\/releases$/, () => json(rel(), 201)),
+      on("POST", /\/repos\/acme\/widgets\/releases$/, () => json(rel({ draft: true }), 201)),
       on("POST", /\/releases\/1\/assets\?/, uploaded),
+      on("PATCH", /\/releases\/1$/, () => json(rel())),
     ]);
     const out = await releaseWriteOps(gh).create.invoke({
       tag: "v1.0.0",
@@ -57,16 +58,42 @@ describe("release writes", () => {
       target_commitish: "main",
       name: "One",
       body: "hi",
+      draft: true,
       prerelease: true,
       make_latest: "false",
       generate_release_notes: true,
     });
+    expect(seen.map((r) => r.method)).toEqual(["POST", "POST", "PATCH"]);
+    expect(seen[2]?.body).toEqual({ draft: false, make_latest: "false" });
     expect(seen[1]?.url).toBe(
       "https://uploads.github.com/repos/acme/widgets/releases/1/assets?name=app.zip&label=App",
     );
     expect(seen[1]?.contentType).toBe("application/zip");
     expect(new TextDecoder().decode(seen[1]?.bytes)).toBe("zipdata");
-    expect(out).toMatchObject({ tag: "v1.0.0", id: 1, assets: ["app.zip"] });
+    expect(out).toMatchObject({ tag: "v1.0.0", id: 1, draft: false, assets: ["app.zip"] });
+  });
+
+  test("a failed asset upload leaves the release a draft and names its id and what uploaded", async () => {
+    await Bun.write(join(dir, "a.zip"), "a");
+    await Bun.write(join(dir, "b.zip"), "b");
+    let uploads = 0;
+    const { gh, seen } = fakeGitHub([
+      on("POST", /\/repos\/acme\/widgets\/releases$/, () => json(rel({ draft: true }), 201)),
+      on("POST", /\/releases\/1\/assets\?/, (req) =>
+        ++uploads === 1 ? uploaded(req) : json({ message: "Server Error" }, 502),
+      ),
+      on("GET", /\/releases\/1$/, () => json(rel({ draft: true, assets: [{ id: 9, name: "a.zip" }] }))),
+    ]);
+    const err = await releaseWriteOps(gh)
+      .create.invoke({ tag: "v1.0.0", files: [{ path: join(dir, "a.zip") }, { path: join(dir, "b.zip") }] })
+      .then(
+        () => undefined,
+        (e: Error) => e.message,
+      );
+    expect(err).toContain("id 1");
+    expect(err).toContain("stays a draft");
+    expect(err).toContain("a.zip");
+    expect(seen.some((r) => r.method === "PATCH")).toBe(false);
   });
 
   test("notesStartTag generates notes first; verifyTag stops on a missing tag; a missing file sends nothing", async () => {

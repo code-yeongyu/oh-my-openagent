@@ -19,16 +19,21 @@ Build, publish, QA, and repo-invariant automation. Run via `bun run <script>` fr
 | `build-omo-schema.ts` + `build-omo-schema-document.ts` | Generate the unified OMO config schema + companion document |
 | `build-omo-native.ts` | Build the native omo runtime artifacts |
 | `ensure-vendored-lsp-daemon.ts` | Build/watch the vendored LSP daemon (daemon bin + lock-dir watch) |
-| `verify-omo-ai-payload.mjs` | omo-ai npm payload gate: required artifact list, 18-skill minimum, 30 MB unpacked cap, no nested `node_modules`/source paths |
+| `verify-omo-ai-payload.mjs` | omo-ai npm payload gate: required artifact list, 18-skill minimum, 31 MiB unpacked cap, no nested `node_modules`/source paths |
 | `test-fast.ts` | `bun run test:fast` partitioned suite: `opencode-memory` -> `senpi` -> root-rest via `bunfig.win2.toml`. Groups run detached (own process groups) and are killed with the parent on SIGINT/SIGTERM; a spawned group inherits `OMO_TEST_FAST_ACTIVE=1` and re-entry refuses to recurse |
-| `ci-fast-path.mjs` | CI skip classifier (`classifyCiMode`): runtime-touching paths (`isRuntimePath`: every path except an explicit allowlist of web, prose such as top-level Markdown and README/CHANGELOG/AGENTS-style Markdown outside `packages/*/src`, and listed repository metadata) are reported but no longer select the OS matrix; on pull requests no path selects the OS matrix: only a `release/v*-source-state` head or the `ci:full-matrix` label does, and the label is honored only when a changed path is platform-sensitive (`isPlatformSensitivePath`) or the PR body has a `Platform-reason: <why>` line (otherwise `labelRefused`), while pushes and merge groups always run it (#10856, #13802) |
-| `ci-leg-tests-guard.mjs` | Last step of every OS test leg (`judgeLeg`): fails a leg whose required tests were all skipped; points to the optional label run for diagnosis and a push/reopen with the label for required checks; passes an intended skip with a notice and job-summary line |
+| `ci-fast-path.mjs` | CI skip classifier (`classifyCiMode`): a web-only diff or a generated release merge skips the heavy legs, while typecheck's root lint (copy, format, oxlint) and knip gates run on every event (#16318, `ci-web-only-gates.test.ts`); `macosMatrix` / `windowsMatrix` are true for every full-matrix push and dispatch; a pull request runs each OS's legs only when its change can behave differently there (`ci-platform-rules.mjs`, #16737), and both when its diff is unavailable. No label, body line or branch name changes it (#16077). `fullMatrix` is either of the two. Runtime-touching paths (`isRuntimePath`) are reported only |
+| `ci-platform-rules.mjs` | Per-OS selection for pull requests (#16456, #16737) with the deciding path and rule per OS (`osReasons`, printed in ci-mode's summary). Fail open: global inputs (`package.json`, lockfiles, bunfig, tsconfig, Cargo, `.github/**`, `script/ci-*`, root `test-*.ts`, `test-support/`), the test preload's import closure, platform paths, orphan or unmapped generated files and any unmapped path run both. macOS is at least as wide as the former single full-matrix rule; Windows is never narrowed; the one narrowing is a changed platform branch naming only win32 (Windows only) |
+| `ci-platform-signals.mjs` / `ci-platform-bundles.mjs` | The path categories and content tokens the rules read; the generated-bundle map (`BUNDLES`: bundle, producer, sources, every-PR freshness check), where a bundle selects no OS only when a mapped source changed with it |
+| `ci-scope-canary.ts` | auto-revert.yml step on a red `CI platform` run: re-classifies every merge in auto-revert's red range and comments on each PR (and #16737) whose PR CI skipped the OS that failed. Shares auto-revert's real ports (`auto-revert-ports.ts`) |
+| `ci-leg-tests-guard.mjs` | Last step of every OS test leg (`judgeLeg`): fails a leg whose required tests were all skipped; passes an intended skip with a notice and job-summary line |
+| `auto-revert.ts` / `auto-revert-culprit.ts` | `auto-revert.yml`'s driver: picks the merge that turned a red `dev` push run red (first red head after the last green head; the newest of several), opens `auto-revert/<sha>` with auto-merge and comments on the culprit PR; idempotent, never reverts a revert. Git and GitHub sit behind ports (`auto-revert.test.ts`) |
 | `telemetry-schema-block.mjs` | Generate the telemetry schema doc block (`generateTelemetrySchemaBlock`) |
 | `remove-stale-self-package-tests.ts` | Prune self-package tests that reference deleted sources |
 | `agent-command-string-scan.ts` | Scan tracked sources for unsafe agent command strings; allowlisted exceptions live in `agent-command-string-audit.allowlist.json` |
 | `verify-npm-payload.mjs` | npm payload verification |
 | `build-help-schemas.ts` | Generate CLI help schemas |
-| `build-schema.ts` + `build-schema-document.ts` | Zod schema to JSON Schema for `assets/oh-my-opencode.schema.json` |
+| `build-schema.ts` + `build-schema-document.ts` | Zod schemas to both config JSON Schemas under `dist/`; `bun script/build-schema.ts assets` (the release stamp only, #13256) writes the committed `assets/omo.schema.json` and `assets/oh-my-opencode.schema.json` |
+| `release-written-schemas.ts` | The changelog gate's rule that only the release-state PR (or a judged landing) may change those two files |
 | `json-schema-defaulted-optional.ts` | Drops Zod-defaulted fields from generated `required` so both config schemas accept configs that omit them (#6445) |
 | `build-model-capabilities.ts` | Refresh the generated model-capabilities artifact consumed by `packages/model-core/` |
 | `patch-node-require-shim.ts` | Patches `dist/index.js` for Node/Electron require compatibility |
@@ -50,8 +55,6 @@ Build, publish, QA, and repo-invariant automation. Run via `bun run <script>` fr
 - `agent/` -- dev-env contract: `setup.sh`, `cleanup.sh`, `cleanup-hook.sh`, `docker-dev.sh`, `qa-sandbox.sh`, `qa-docker.sh` (see root AGENTS.md DEVELOPMENT ENVIRONMENT).
 
 ## TESTS (61 `*.test.ts`)
-
-The `ci:full-matrix` label launches the separate `ci-full-matrix-label.yml` caller; its `full-matrix / ...` checks are optional and do not gate merge. Keep the label and push a commit or reopen the PR to run the full matrix in required checks. Normal `ci.yml` does not trigger on labels. `ci-label-workflow-policy.test.ts` guards target branches, distinct workflow identity, the reusable call, and concurrency behind the exact job label gate. The classifier still receives the caller's PR labels.
 
 Co-located per script (`build-binaries.test.ts`, `stats.test.ts`, `sync-lazycodex-marketplace.test.ts`, `package-layout.test.ts`, `lazycodex-marketplace-validation.pin.test.ts`, `web-terminal-visual-qa.test.ts`, ...). Repo-wide meta-audits also live here and run in root `bun test`:
 

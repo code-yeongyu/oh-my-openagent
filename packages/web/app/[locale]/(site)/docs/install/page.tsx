@@ -38,10 +38,10 @@ export default async function InstallDocsPage(): Promise<JSX.Element> {
         dangerouslySetInnerHTML={{ __html: page.afterWidget }}
       />
       {page.sections.map((section) => (
-        <section key={section.id} id={section.id} className="scroll-mt-20 lg:scroll-mt-12">
+        <section key={section.id}>
           <article
             lang="en"
-            className="docs-content"
+            className="docs-content [&_pre]:wrap-anywhere [&_pre]:whitespace-pre-wrap [&_table]:wrap-anywhere [&_th]:whitespace-normal"
             dangerouslySetInnerHTML={{ __html: section.html }}
           />
         </section>

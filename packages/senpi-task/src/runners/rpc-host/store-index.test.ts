@@ -274,3 +274,53 @@ describe("registerStoreIndex", () => {
     60_000,
   )
 })
+
+// omo#12194: the index lock is the first writer of `<agentDir>/rpc`, which senpi's RPC host refuses as a key root once
+// group or others can write it. POSIX only: Windows has no umask and the key root's mode rule does not apply there.
+describe.skipIf(process.platform === "win32")("store index under umask 0002 (omo#12194)", () => {
+  function freshAgentDir(): string {
+    const home = mkdtempSync(join(tmpdir(), "omo-12194-"))
+    dirs.push(home)
+    const agentDir = join(home, "agent")
+    mkdirSync(agentDir, { mode: 0o700 })
+    return agentDir
+  }
+
+  async function underUmask(umask: number, run: () => Promise<unknown>): Promise<void> {
+    const previous = process.umask(umask)
+    try {
+      await run()
+    } finally {
+      process.umask(previous)
+    }
+  }
+
+  const modeOf = (path: string) => statSync(path).mode & 0o777
+
+  test("#given a fresh 0700 agent dir #when the first child store is admitted #then rpc/ is created 0700, not group-writable", async () => {
+    // given
+    const agentDir = freshAgentDir()
+
+    // when
+    await underUmask(0o002, () =>
+      registerStoreIndex({ indexPath: taskStoreIndexPath(agentDir), storeDir: "/stores/a", now: () => 1 }),
+    )
+
+    // then
+    expect(modeOf(join(agentDir, "rpc"))).toBe(0o700)
+  })
+
+  test("#given an rpc/ dir that already exists 0775 #when a store is admitted #then its mode is left for the key check to refuse", async () => {
+    // given
+    const agentDir = freshAgentDir()
+    await underUmask(0o002, async () => mkdirSync(join(agentDir, "rpc")))
+
+    // when
+    await underUmask(0o002, () =>
+      registerStoreIndex({ indexPath: taskStoreIndexPath(agentDir), storeDir: "/stores/a", now: () => 1 }),
+    )
+
+    // then
+    expect(modeOf(join(agentDir, "rpc"))).toBe(0o775)
+  })
+})

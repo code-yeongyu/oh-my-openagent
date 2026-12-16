@@ -88,7 +88,7 @@ function modelIdOf(record: TaskRecord): string | undefined {
 /**
  * The terminal error text: a credential failure names the provider and how to restore it, and a spent
  * usage limit says the task stopped on it (and, when nothing was left, that no other model could take
- * over), so a single-model lane such as deep-high never ends on a bare provider error.
+ * over), so a single-model lane such as deep never ends on a bare provider error.
  */
 export function terminalFailureMessage(record: TaskRecord | null | undefined, failureMessage: string): string {
   const provider = record == null ? undefined : providerOf(record)
