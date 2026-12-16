@@ -67,6 +67,20 @@ export function deviceServiceStateDir(
 }
 
 /**
+ * The state dirs of the default device service instance (omo#16914): the built-in default, and the existing dir
+ * `device-service.location.json` names when there is one. Either keeps the default instance's unit names.
+ */
+export function defaultDeviceServiceStateDirs(
+  platform: NodeJS.Platform,
+  env: Env,
+  home: string = envHome(platform, env) ?? userHomeDir(),
+): readonly string[] {
+  const defaultDir = defaultStateDir(platform, env, home) ?? join(home, ".omo", "device-service")
+  const discovered = discoveredStateDir(platform, defaultDir)
+  return discovered === undefined ? [defaultDir] : [defaultDir, discovered]
+}
+
+/**
  * The state dir for a caller that was handed an environment: the same rule, with the home taken from `home` when given,
  * else from the environment itself (`envHome`), never from this process. Undefined when the environment names neither a
  * state dir nor a home: such a caller has no device service to reach, and the process's own home is not its to use.

@@ -2,30 +2,19 @@ import { AsyncLocalStorage } from "node:async_hooks"
 
 import { resolveMemoryModelRegistry, type ChildModelRegistry } from "./model-registry-resolver"
 import { resolveMemorySessionModel } from "./session-model-resolver"
-import {
-  resolveParentCacheReusable,
-  resolveParentContextTokens,
-  resolveParentSessionFile,
-  resolveSessionAgentDir,
-} from "./session-context-resolver"
+import { resolveSessionAgentDir } from "./session-context-resolver"
 import type { ReflectionSessionModel } from "./worker"
 
 /** What a reflection launch needs from the session that triggered it. */
 export interface LaunchFacts {
   readonly modelRegistry: ChildModelRegistry | undefined
   readonly sessionModel: ReflectionSessionModel | undefined
-  readonly parentContextTokens: number | undefined
-  readonly parentSessionFile: string | undefined
-  readonly parentCacheReusable: boolean
   readonly agentDir: string | undefined
 }
 
 export const NO_LAUNCH_FACTS: LaunchFacts = {
   modelRegistry: undefined,
   sessionModel: undefined,
-  parentContextTokens: undefined,
-  parentSessionFile: undefined,
-  parentCacheReusable: false,
   agentDir: undefined,
 }
 
@@ -33,9 +22,6 @@ export function readLaunchFacts(eventContext: unknown): LaunchFacts {
   return {
     modelRegistry: resolveMemoryModelRegistry(eventContext),
     sessionModel: resolveMemorySessionModel(eventContext),
-    parentContextTokens: resolveParentContextTokens(eventContext),
-    parentSessionFile: resolveParentSessionFile(eventContext),
-    parentCacheReusable: resolveParentCacheReusable(eventContext),
     agentDir: resolveSessionAgentDir(eventContext),
   }
 }

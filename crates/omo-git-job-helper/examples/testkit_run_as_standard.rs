@@ -5,6 +5,9 @@
 #[path = "../testkit/token.rs"]
 mod token;
 #[cfg(windows)]
+#[path = "../testkit/token_owner.rs"]
+mod token_owner;
+#[cfg(windows)]
 #[path = "../testkit/win.rs"]
 mod win;
 
