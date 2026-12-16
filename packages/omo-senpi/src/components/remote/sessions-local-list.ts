@@ -3,6 +3,7 @@ import type { ThreadSocketConnect } from "../thread/live-surface-wire"
 import type { AddressBookHost } from "../thread/address-book"
 import type { ThreadHost, ThreadHostSession } from "../thread/tools/ports"
 import { handleOf } from "./seams"
+import { hostUnavailableRefusal } from "../../../../senpi-task/src/runners/rpc-host/host-refusal"
 import type { DeviceRow, SessionRow } from "./types"
 
 const text = (value: unknown): string | undefined => (typeof value === "string" && value !== "" ? value : undefined)
@@ -18,9 +19,11 @@ const updatedMs = (session: ThreadHostSession): number => {
 const NOT_RUNNING_CODES: ReadonlySet<string> = new Set(["ENOENT", "ECONNREFUSED"])
 const runsNothing = (error: unknown): boolean =>
   error instanceof Error &&
-  (error.message.startsWith("host_unavailable:") || NOT_RUNNING_CODES.has(String(Reflect.get(error, "code"))))
+  (error.message.startsWith("device_unavailable:") ||
+    hostUnavailableRefusal(error) !== undefined ||
+    NOT_RUNNING_CODES.has(String(Reflect.get(error, "code"))))
 const endpointRunsNothing = (host: AddressBookHost): boolean =>
-  host.reason === "dead" || String(host.error ?? "").startsWith("host_unavailable:")
+  host.reason === "dead" || String(host.error ?? "").startsWith("device_unavailable:")
 
 export type LocalListing = {
   readonly rows: readonly SessionRow[]

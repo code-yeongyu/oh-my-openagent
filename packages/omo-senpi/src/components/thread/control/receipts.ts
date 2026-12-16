@@ -94,7 +94,7 @@ export const withReceiptExpiry = (result: ThreadToolResult, expiresAt: number): 
  */
 /**
  * What a receipt records of a failed call, and so what a retry under its key replays (B8): an expected refusal's own
- * text (a schema refusal, `host_unavailable:`, `unsupported:`), never an unexpected exception's message.
+ * text (a schema refusal, `device_unavailable:`, `unsupported:`), never an unexpected exception's message.
  */
 function failureNote(error: unknown): string {
   return JSON.stringify({ message: thrown(error).error.code })

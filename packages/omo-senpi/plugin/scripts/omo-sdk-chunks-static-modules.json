@@ -851,6 +851,7 @@
     "packages/senpi-task/src/category/google-categories.ts",
     "packages/senpi-task/src/category/kimi-categories.ts",
     "packages/senpi-task/src/category/openai-categories.ts",
+    "packages/senpi-task/src/runners/rpc-host/host-refusal.ts",
     "packages/team-core/src/team-state-store/lock-lease.ts",
     "packages/team-core/src/team-state-store/lock-publish.ts",
     "packages/team-core/src/team-state-store/lock-reclaim.ts",
