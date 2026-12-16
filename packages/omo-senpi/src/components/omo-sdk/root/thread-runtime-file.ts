@@ -204,6 +204,7 @@ const SESSION_KEYS = [
   "threads.create",
   "threads.resume",
   "threads.interrupt",
+  "threads.restart",
   "threads.retract",
   "threads.close",
   "threads.rename",

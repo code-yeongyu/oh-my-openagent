@@ -99,6 +99,7 @@ export function threadsNamespace(options: ThreadNamespaceInput): NamespaceServin
           "threads.rename",
           "threads.handoff",
           "threads.interrupt",
+          "threads.restart",
           "threads.retract",
           "threads.setModel",
         ] as const

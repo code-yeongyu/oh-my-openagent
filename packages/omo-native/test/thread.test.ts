@@ -22,7 +22,7 @@ function fakeSdk(answers: Record<string, unknown> = {}) {
     calls.push({ method: name, request })
     return answers[name] ?? { kind: "ok", method: name, request }
   }
-  const sdk = Object.fromEntries(["list", "read", "send", "close"].map((name) => [name, method(name)]))
+  const sdk = Object.fromEntries(["list", "read", "send", "close", "restart"].map((name) => [name, method(name)]))
   return {
     calls,
     disposed: () => disposed,
@@ -62,6 +62,14 @@ async function run(args: readonly string[], fake = fakeSdk(), extra: Record<stri
 }
 
 describe("omo thread: argv to SDK calls", () => {
+  test("#given restart with --interrupt and a key #when run #then the SDK restarts once with those fields and the CLI exits ok", async () => {
+    const result = await run(["restart", "dur-x", "--interrupt", "--idempotency-key", "k1", "--json"])
+    expect(result.calls).toEqual([
+      { method: "restart", request: { thread: "dur-x", interrupt: true, idempotency_key: "k1" } },
+    ])
+    expect(result.exitCode).toBe(THREAD_EXIT.ok)
+  })
+
   test("#given close with --force and a key #when run #then the SDK closes once with those fields and the CLI exits ok", async () => {
     const result = await run(["close", "dur-x", "--force", "--idempotency-key", "k1", "--json"])
     expect(result.calls).toEqual([
@@ -318,9 +326,11 @@ describe("omo thread: exit codes", () => {
     },
   )
 
-  test("#given --help #when run #then the usage names exactly list, send, read, close and resume", async () => {
+  test("#given --help #when run #then the usage names exactly list, send, read, close, resume and restart", async () => {
     const result = await run(["--help"])
-    expect(result.stdout.split("\n")[0]).toBe("usage: omo thread <list|send|read|close|resume> [options] [--json]")
+    expect(result.stdout.split("\n")[0]).toBe(
+      "usage: omo thread <list|send|read|close|resume|restart> [options] [--json]",
+    )
     expect(result.stdout).not.toMatch(/\b(bind|unbind|rebind|bindings|report|answer|outbox|ack)\b|--binding/)
   })
 
