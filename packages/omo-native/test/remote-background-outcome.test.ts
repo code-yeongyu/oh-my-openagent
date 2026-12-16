@@ -74,7 +74,7 @@ describe("the background enable's outcome", () => {
     expect(status.code).toBe(REMOTE_EXIT.unavailable)
     expect(JSON.parse(status.out.join(""))).toMatchObject({
       kind: "error",
-      code: "host_unavailable",
+      code: "device_unavailable",
       next_action: "Run omo remote enable.",
       details: {
         reason: "service_setup_failed",

@@ -1,5 +1,6 @@
 import { createHash } from "node:crypto"
 
+import { currentThreadCode } from "../../../../../senpi-task/src/runners/rpc-host/host-refusal"
 import type { ThreadInterruptBackgroundJob, ThreadToolAnswer, ThreadToolResult } from "../contracts"
 import type { ThreadErrorCode, ThreadToolFailure } from "../errors"
 import { type GuidanceId, guidanceOf, provenanceOf, type RefusalId, replayRefusal } from "../refusal-texts"
@@ -317,7 +318,11 @@ export function decodeResult(record: unknown, input: unknown): ThreadToolResult 
     Object.entries(slots ?? {}).map(([name, value]) => [name, String(decodeValue(value, input) ?? "")]),
   )
   const decodedDetails = details === undefined ? undefined : (decodeValue(details, input) as Record<string, unknown>)
-  return { kind: "error", error: replayRefusal(code, template, filled, decodedDetails) } as ThreadToolResult
+  // A receipt a build before #16510 settled may hold the retired unavailable code; it replays as the code a current call answers.
+  return {
+    kind: "error",
+    error: replayRefusal(currentThreadCode(code), template, filled, decodedDetails),
+  } as ThreadToolResult
 }
 
 /** A stored note with its references filled from the retrying call's own input, for that call's answer and recovery. */

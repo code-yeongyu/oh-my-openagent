@@ -26,7 +26,7 @@ export async function connectCarrierHost(options: {
   readonly background?: boolean
 }): Promise<CarrierHostConnection> {
   const transport = await resolveRpcSocketTransport(options.socket)
-  if (transport === undefined) throw new Error(`host_unavailable:${options.socket}`)
+  if (transport === undefined) throw new Error(`device_unavailable:${options.socket}`)
   const socket: Socket = createConnection(transport.address)
   const decoder = new StringDecoder("utf8")
   const pending = new Map<string, { resolve: (frame: RpcObject) => void; reject: (error: Error) => void }>()
