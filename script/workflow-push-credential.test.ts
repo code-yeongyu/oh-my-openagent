@@ -54,16 +54,30 @@ function pushingJobs(): Map<string, Job> {
 
 const isCheckout = (step: Step) => (step.uses ?? "").startsWith("actions/checkout@")
 
+/**
+ * The credentials Git itself sends on push. A checkout that persists credentials installs an `http.extraheader`
+ * that wins over anything else, so its token is the push credential. Without one, Git only sees a credential written
+ * into the push command (a token in the remote URL), inline or through an env var that command expands. Env vars the
+ * command never expands (`GH_TOKEN` for the gh CLI, say) are not Git credentials.
+ */
 function pushCredentials(job: Job): string[] {
   const steps = job.steps ?? []
-  const found: string[] = []
-  for (const step of steps.filter(isCheckout)) {
-    if (step.with?.["persist-credentials"] === false) continue
-    found.push(typeof step.with?.["token"] === "string" ? step.with["token"] : "${{ github.token }}")
-  }
-  for (const step of steps.filter((candidate) => GIT_PUSH.test(String(candidate.run ?? ""))))
-    for (const value of Object.values({ ...job.env, ...step.env })) found.push(String(value))
-  return found.flatMap((text) => [...text.matchAll(CREDENTIAL)].map((match) => match[1] ?? ""))
+  const persisted = steps
+    .filter((step) => isCheckout(step) && step.with?.["persist-credentials"] !== false)
+    .map((step) => (typeof step.with?.["token"] === "string" ? step.with["token"] : "${{ github.token }}"))
+  const supplied =
+    persisted.length > 0
+      ? persisted
+      : steps
+          .filter((step) => GIT_PUSH.test(String(step.run ?? "")))
+          .flatMap((step) => {
+            const run = String(step.run)
+            const expanded = Object.entries({ ...job.env, ...step.env })
+              .filter(([name]) => new RegExp(`\\$\\{?${name}\\b`).test(run))
+              .map(([, value]) => String(value))
+            return [run, ...expanded]
+          })
+  return supplied.flatMap((text) => [...text.matchAll(CREDENTIAL)].map((match) => match[1] ?? ""))
 }
 
 function appTokenStepIds(job: Job): Set<string> {
@@ -134,7 +148,25 @@ describe("credentials of workflow pushes (#16952)", () => {
         false,
       ],
       ["app token", { steps: [app, checkout("${{ steps.app.outputs.token }}"), push] }, true],
-      ["PAT env", { steps: [checkout(), { ...push, env: { GH_TOKEN: "${{ secrets.GH_PAT }}" } }] }, true],
+      ["unused PAT env", { steps: [checkout(), { ...push, env: { GH_TOKEN: "${{ secrets.GH_PAT }}" } }] }, false],
+      [
+        "default checkout plus an unrelated secret",
+        { env: { NPM_TOKEN: "${{ secrets.NPM_TOKEN }}" }, steps: [checkout(), push] },
+        false,
+      ],
+      [
+        "PAT in the push URL",
+        {
+          steps: [
+            { ...checkout(), with: { "persist-credentials": false } },
+            {
+              run: 'git push "https://x-access-token:${PAT}@github.com/o/r.git" HEAD:main',
+              env: { PAT: "${{ secrets.GH_PAT }}" },
+            },
+          ],
+        },
+        true,
+      ],
     ]
     expect(cases.map(([name, job]) => [name, startsWorkflows(job)])).toEqual(
       cases.map(([name, , want]) => [name, want]),
