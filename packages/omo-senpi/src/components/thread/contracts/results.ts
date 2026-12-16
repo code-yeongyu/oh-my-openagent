@@ -210,11 +210,11 @@ export type ThreadLocalAliasNote = {
   /**
    * Set only when the account was gone by the alias claim, after thread_create had made the thread: the alias could
    * not become its local name (`name_conflict` with another thread, the code that refused the rename, or
-   * `host_unavailable` when the rename failed with no typed refusal), so the thread keeps the name it was created with.
+   * `device_unavailable` when the rename failed with no typed refusal), so the thread keeps the name it was created with.
    */
   readonly local_name_unavailable?: ThreadErrorCode
   /**
-   * Set only with `local_name_unavailable: "host_unavailable"` from a rename that failed with no typed refusal: the
+   * Set only with `local_name_unavailable: "device_unavailable"` from a rename that failed with no typed refusal: the
    * error's message (its string form when the thrown value is not an Error), capped at 300 code points with an ellipsis,
    * so a failure in the rename path is traceable instead of a bare code.
    */
@@ -279,9 +279,10 @@ export type ThreadDevice = {
    * On another device's `incomplete` row: why its listing did not finish this round (#15258). `slow`: the round ended
    * while the device was still sending rows; `no_answer`: nothing came from it; `row_cap`: the relay's page limit stopped
    * it; `listing_loop`: it repeated a page cursor; `undelivered`: the request never reached it; `skipped`: the relay did
-   * not ask it. `listing_next_action` says what to do about it.
+   * not ask it; `local_relay_not_ready` (#15128): THIS device's service holds other devices' answers for its relay
+   * stream pairs (`streams_not_ready`), so the device is not slow. `listing_next_action` says what to do about it.
    */
-  readonly listing_cause?: ListingCause
+  readonly listing_cause?: ListingCause | "local_relay_not_ready"
   readonly listing_next_action?: string
   readonly threads: number
   /** On this device's row: the inactive or archived threads this listing left out (`inactive_dropped`); absent when none were. */
@@ -305,11 +306,11 @@ export type ThreadListResult =
       readonly remote_unavailable?: string
       /**
        * Set when the threads are listed without the account's aliases, so a missing alias is unknown, not free: the alias
-       * registry could not be read (`sign_in`, or `host_unavailable`), or was not asked because the account's other devices
+       * registry could not be read (`sign_in`, or `device_unavailable`), or was not asked because the account's other devices
        * cannot be reached from here (`not_asked`): the device service is not connected, or it answered that the account's
        * plan has no relay (`plan_required`, a Free plan).
        */
-      readonly aliases_unavailable?: "sign_in" | "host_unavailable" | "not_asked"
+      readonly aliases_unavailable?: "sign_in" | "device_unavailable" | "not_asked"
       /** More session files were in scope than one list reads (newest first): older inactive threads are left out. */
       readonly inactive_truncated?: true
       /**

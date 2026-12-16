@@ -1223,7 +1223,7 @@
       "id": "threads.locate/no-host",
       "row": "threads.locate",
       "kind": "refusal",
-      "refusal": "host_unavailable",
+      "refusal": "device_unavailable",
       "input": {
         "thread": "t-1"
       },
@@ -2487,7 +2487,7 @@
       "id": "threads.close/no-host",
       "row": "threads.close",
       "kind": "refusal",
-      "refusal": "host_unavailable",
+      "refusal": "device_unavailable",
       "input": {
         "thread": "t-1"
       },
@@ -5945,7 +5945,7 @@
       "id": "threads.resolve/device-silent",
       "row": "threads.resolve",
       "kind": "refusal",
-      "refusal": "host_unavailable",
+      "refusal": "device_unavailable",
       "input": {
         "address": "studio/nothere"
       },
@@ -5962,7 +5962,7 @@
           "port": "remote",
           "op": "sessions.list",
           "result": {
-            "error": "host_unavailable"
+            "error": "device_unavailable"
           }
         }
       ],
