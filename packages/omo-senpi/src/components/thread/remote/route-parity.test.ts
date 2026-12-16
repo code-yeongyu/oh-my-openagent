@@ -278,7 +278,7 @@ describe("#13012 route parity", () => {
     const { run } = surface(a.remote)
     expect(await run("thread_read", { thread: B_ROW.durable_id })).toMatchObject({
       kind: "error",
-      error: { code: "host_unavailable" },
+      error: { code: "device_unavailable" },
     })
     expect(a.sent).toEqual([])
   })
@@ -293,7 +293,7 @@ describe("#13012 route parity", () => {
         devices: () => [],
         devicesFail: {
           kind: "error",
-          code: "host_unavailable",
+          code: "device_unavailable",
           message: "device lookup failed",
           next_action: "Retry.",
         },
@@ -301,7 +301,7 @@ describe("#13012 route parity", () => {
     })
     expect(await run("thread_read", { thread: B_ROW.title })).toMatchObject({
       kind: "error",
-      error: { code: "host_unavailable", details: { reason: "device lookup failed" } },
+      error: { code: "device_unavailable", details: { reason: "device lookup failed" } },
     })
     expect(a.sent).toEqual([])
   })
@@ -389,12 +389,12 @@ describe("#13012 route parity", () => {
     return { a, run: surface(remote).run }
   }
 
-  test("#given a thread listed on b, then a round b missed (#14172) #when it is sent to by durable id #then host_unavailable names b, never not_found", async () => {
+  test("#given a thread listed on b, then a round b missed (#14172) #when it is sent to by durable id #then device_unavailable names b, never not_found", async () => {
     const { a, run } = missedSecondRound()
     expect(await run("thread_list", {})).toMatchObject({ kind: "ok" })
     expect(await run("thread_send", { thread: B_ROW.durable_id ?? "", message: "continue" })).toMatchObject({
       kind: "error",
-      error: { code: "host_unavailable", details: { reason: "listing_incomplete", devices: [B_ROW.device] } },
+      error: { code: "device_unavailable", details: { reason: "listing_incomplete", devices: [B_ROW.device] } },
     })
     expect(admits(a.sent)).toEqual([])
   })
@@ -403,14 +403,14 @@ describe("#13012 route parity", () => {
     ["a name no device ever listed (a typo)", "relase planer"],
     ["a durable id no device ever listed", "0195f0c2-1a2b-7c3d-8e4f-0000000000ff"],
   ])(
-    "#given b missed this round #when %s is sent to #then it is host_unavailable naming b (b could hold it), never not_found (#14305 design section 5)",
+    "#given b missed this round #when %s is sent to #then it is device_unavailable naming b (b could hold it), never not_found (#14305 design section 5)",
     async (_case, thread) => {
       const { a, run } = missedSecondRound()
       expect(await run("thread_list", {})).toMatchObject({ kind: "ok" })
       expect(await run("thread_send", { thread, message: "continue" })).toMatchObject({
         kind: "error",
         error: {
-          code: "host_unavailable",
+          code: "device_unavailable",
           details: { reason: "listing_incomplete", devices: [B_ROW.device], device_names: ["studio"] },
         },
       })
@@ -468,12 +468,12 @@ describe("#13012 route parity", () => {
     "service_degraded",
     "update_required",
   ])(
-    "#given a configured relay reports %s #when a remote name is resolved #then the failure stays typed host_unavailable",
+    "#given a configured relay reports %s #when a remote name is resolved #then the failure stays typed device_unavailable",
     async (plan) => {
       const a = account({ plan })
       expect(await surface(a.remote).run("thread_read", { thread: B_ROW.title })).toMatchObject({
         kind: "error",
-        error: { code: "host_unavailable", details: { state: plan } },
+        error: { code: "device_unavailable", details: { state: plan } },
       })
       expect(a.sent).toEqual([])
     },
@@ -491,7 +491,7 @@ describe("#13012 route parity", () => {
     },
   )
 
-  test("#given the target device's rename listing fails after resolution #when an alias and name are requested #then it returns typed host_unavailable before either mutation", async () => {
+  test("#given the target device's rename listing fails after resolution #when an alias and name are requested #then it returns typed device_unavailable before either mutation", async () => {
     const a = account()
     let listings = 0
     const { run } = surface({
@@ -513,7 +513,7 @@ describe("#13012 route parity", () => {
       await run("thread_rename", { thread: B_ROW.durable_id, name: "release planner", alias: "kept-free" }),
     ).toMatchObject({
       kind: "error",
-      error: { code: "host_unavailable", details: { device: B_ROW.device, reason: "rename listing failed" } },
+      error: { code: "device_unavailable", details: { device: B_ROW.device, reason: "rename listing failed" } },
     })
     expect(listings).toBe(2)
     expect(a.aliases.has("kept-free")).toBe(false)

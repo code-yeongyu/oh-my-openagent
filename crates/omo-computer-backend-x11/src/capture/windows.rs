@@ -6,7 +6,7 @@ use std::fs;
 use std::os::unix::fs::MetadataExt;
 
 use omo_computer_core::backend::{WindowFilter, WindowList};
-use omo_computer_core::listing::{Rect, WindowIdentity, WindowInfo};
+use omo_computer_core::listing::{Placement, Rect, WindowIdentity, WindowInfo};
 use omo_computer_core::untrusted::UntrustedText;
 
 use super::server::ClientWindow;
@@ -96,6 +96,8 @@ fn info(
         focused: client.focused,
         is_on_screen: client.placement.viewable && !client.placement.minimized && on_screen,
         space: client.desktop.map(|desktop| desktop.to_string()),
+        placement: Placement::Unknown,
+        in_use: false,
         minimized: client.placement.minimized,
         elevated: process.elevated,
         z: u32::try_from(z).unwrap_or(u32::MAX),

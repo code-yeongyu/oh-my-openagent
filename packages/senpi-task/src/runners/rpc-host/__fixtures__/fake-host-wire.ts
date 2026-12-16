@@ -2,6 +2,7 @@ import { existsSync } from "node:fs"
 import { dirname, isAbsolute } from "node:path"
 import type { Socket } from "node:net"
 
+import { answerChallenge } from "./fake-host-auth"
 import type { FakeSessionTable } from "./fake-host-sessions"
 import type { FakeInputAdmissions } from "./fake-input-admissions"
 
@@ -52,7 +53,7 @@ export interface FakeHostWirePorts {
 }
 
 export function writeFrame(socket: Socket, payload: unknown): void {
-  socket.write(`${JSON.stringify(payload)}\n`)
+  socket.write(`${JSON.stringify(answerChallenge(socket, payload))}\n`)
 }
 
 export function handleWireLine(ports: FakeHostWirePorts, socket: Socket, line: string, replay = false): void {

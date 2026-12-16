@@ -63,6 +63,8 @@ const NOT_REPLAYED = new Map(
     "web-doc-tests":
       "runs only for a web-only pull request, which a whole run (runHeavy) never is; the test shards run those root tests",
     "web-doc-guard": "diffs against the pull request's base sha and gates its steps on a step output (#16739)",
+    "generated-artifacts":
+      "regenerates every generated artifact in the checkout and fails on its git diff (#16952); a whole run builds those artifacts itself, so a replay proves nothing the shards do not",
   }),
 )
 

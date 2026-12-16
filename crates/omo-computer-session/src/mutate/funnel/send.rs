@@ -36,6 +36,9 @@ impl Session {
             }
             Ok(Verdict::Proceed) => {}
         }
+        // D7: one approved intent, not a delivery receipt. Never publish on replay
+        // or repeat the offer when the last pass has to reacquire the lock.
+        self.offer_cursor(&call.mutation);
         // Time passes between the first gate and here (the busy wait, another holder of the
         // interaction lock, a takeover wait): the last pass runs the gate again under the lock,
         // after every wait, and nothing is SENT before it. (The exec permit and the marker
