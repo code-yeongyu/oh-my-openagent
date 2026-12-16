@@ -1,6 +1,11 @@
 #!/usr/bin/env bun
 /** Release step: print the GitHub release body for <version>, fail-closed. */
-import { composeReleaseBody, extractReleaseNotes } from "./changelog-release-notes"
+import {
+  assertDenyListConfigured,
+  composeReleaseBody,
+  extractReleaseNotes,
+  PrivateNameLeakError,
+} from "./changelog-release-notes"
 
 /** The install line for the released channel: bare `omo-ai` for a stable version, `omo-ai@beta` for a prerelease. */
 export function installFooter(version: string): string {
@@ -9,6 +14,7 @@ export function installFooter(version: string): string {
 }
 
 async function main(): Promise<void> {
+  assertDenyListConfigured()
   const version = process.argv[2]
   if (!version) {
     console.error("usage: bun script/print-release-notes.ts <version> [contributors-file]")
@@ -19,7 +25,13 @@ async function main(): Promise<void> {
   const contributorsFile = process.argv[3]
   const contributors = contributorsFile ? await Bun.file(contributorsFile).text() : ""
   const fullNotesUrl = `https://github.com/code-yeongyu/oh-my-openagent/blob/v${version}/CHANGELOG.md`
-  process.stdout.write(composeReleaseBody(notes, contributors, installFooter(version), fullNotesUrl))
+  try {
+    process.stdout.write(composeReleaseBody(notes, contributors, installFooter(version), fullNotesUrl))
+  } catch (error) {
+    if (!(error instanceof PrivateNameLeakError)) throw error
+    console.error(error.message)
+    process.exit(1)
+  }
 }
 
 if (import.meta.main) await main()

@@ -129,6 +129,10 @@ jobs:
   # #16562: a ci.yml push run on dev that ended green starts a beta of exactly its commit. The beta is an ordinary pinned
   # release (#14818), so a later merge cannot fail it; pin-ci dispatches its own full CI run at the commit (#16412), since
   # only the newest dev commit keeps a full push run.
+  # #16984: this run only dispatches, so its green says nothing about the beta. It marks the dev commit with a pending
+  # `beta-release` commit status linking the release run, and beta-alert replaces it with the outcome. It does not wait:
+  # it shares the concurrency group publish-refs/heads/dev with the release it dispatches, which stays pending until
+  # this run ends, and the beta publishes in the tagged child that release dispatches (~60 minutes later).
   beta-from-green-dev:
     if: >-
       github.event_name == 'workflow_run' &&
@@ -139,6 +143,7 @@ jobs:
     timeout-minutes: 5
     permissions:
       actions: write
+      statuses: write
     steps:
       - uses: actions/checkout@v7
 
@@ -198,8 +203,28 @@ jobs:
             echo "::notice::${HEAD_SHA} has no changelog fragment to release (a release-state landing); no beta."
             exit 0
           fi
-          gh workflow run publish.yml --ref dev -f channel=beta -f bump=patch -f "source_sha=${HEAD_SHA}"
+          # The dispatch API returns the run it created with return_run_details
+          # (https://docs.github.com/en/rest/actions/workflows#create-a-workflow-dispatch-event), so the run is known by id.
+          run_id="$(gh api --method POST "repos/${GH_REPO}/actions/workflows/publish.yml/dispatches" -f ref=dev \
+            -f 'inputs[channel]=beta' -f 'inputs[bump]=patch' -f "inputs[source_sha]=${HEAD_SHA}" \
+            -F return_run_details=true --jq '.workflow_run_id // empty')"
           echo "Beta release dispatched for ${HEAD_SHA}."
+          if ! [[ "$run_id" =~ ^[0-9]+$ ]]; then
+            echo "::warning::The dispatch returned no run id ('${run_id}'); the release reports its outcome as the beta-release status on ${HEAD_SHA}."
+            exit 0
+          fi
+          release_url="${GITHUB_SERVER_URL}/${GH_REPO}/actions/runs/${run_id}"
+          # A commit status (https://docs.github.com/en/rest/commits/statuses#create-a-commit-status); beta-alert in the
+          # release replaces it with success, failure or error.
+          gh api --method POST "repos/${GH_REPO}/statuses/${HEAD_SHA}" -f state=pending -f context=beta-release \
+            -f "target_url=${release_url}" -f "description=Beta release dispatched; not published yet" > /dev/null ||
+            echo "::warning::Could not mark ${HEAD_SHA} pending; the release still reports its outcome there."
+          {
+            printf '### Beta release dispatched\n\n'
+            printf 'Release run: %s\n\n' "$release_url"
+            printf 'This run is green once the dispatch succeeds. Whether the beta published shows as the `beta-release` status on %s\n\n' \
+              "${GITHUB_SERVER_URL}/${GH_REPO}/commit/${HEAD_SHA}"
+          } >> "$GITHUB_STEP_SUMMARY"
 
       - name: Write job summary
         if: always()
@@ -209,7 +234,8 @@ jobs:
           JOB_SUMMARY_STATUS: ${{ job.status }}
           JOB_SUMMARY_DETAILS: |
             - Dispatches a pinned beta release (channel=beta) of the green dev commit, unless another publish.yml release run is in flight.
-          JOB_SUMMARY_NEXT: If the dispatch failed, dispatch publish.yml with channel=beta and this source_sha by hand. A skipped beta is carried by the next green dev push, or dispatch it by hand once the blocking release ends.
+            - Marks the commit's beta-release status pending; the release sets it to its outcome when it ends.
+          JOB_SUMMARY_NEXT: Read the commit's beta-release status for the outcome. If the dispatch failed, dispatch publish.yml with channel=beta and this source_sha by hand. A skipped beta is carried by the next green dev push, or dispatch it by hand once the blocking release ends.
         run: GITHUB_STEP_SUMMARY="$GITHUB_STEP_SUMMARY" bash .github/scripts/write-job-summary.sh
 
   # A pinned release owns the CI run its gate waits on (#15094). ci.yml keeps only the newest pending dev push run, so
@@ -974,6 +1000,25 @@ jobs:
             echo "::error::dry_run cannot be combined with prepared_release_sha: a tagged child tags and publishes. Dry-run the parent (source_sha) instead."
             exit 1
           fi
+
+      # #16932: name the Senpi pin this release ships at the top of the run, and refuse one older than the version the
+      # last merged "pin Senpi" PR named (#16931 merged empty and dev kept the old pin).
+      - uses: oven-sh/setup-bun@0c5077e51419868618aeaa5fe8019c62421857d6 # v2
+        with:
+          bun-version: "1.4.4"
+
+      - name: Log and guard the shipped Senpi pin
+        env:
+          GH_TOKEN: ${{ github.token }}
+          REPO: ${{ github.repository }}
+          PIN_GUARD_SOURCE_SHA: ${{ inputs.prepared_release_sha || inputs.source_sha || github.sha }}
+        run: |
+          git fetch --no-tags --depth 1 origin "$PIN_GUARD_SOURCE_SHA"
+          last="$(gh pr list --repo "$REPO" --base dev --state merged --search 'pin Senpi in:title' --limit 20 \
+            --json title,headRefName,mergedAt --jq 'map(select(.title | test("pin senpi"; "i"))) | sort_by(.mergedAt) | last // {}')"
+          export PIN_GUARD_LAST_PIN_TITLE="$(jq -r '.title // ""' <<< "$last")"
+          export PIN_GUARD_LAST_PIN_BRANCH="$(jq -r '.headRefName // ""' <<< "$last")"
+          bun script/senpi-pin-guard.ts release
 
       - name: Calculate version
         id: version
@@ -2393,6 +2438,8 @@ jobs:
       - name: Verify the release notes exist on the prepared source
         env:
           VERSION: ${{ needs.release-metadata.outputs.version }}
+          RELEASE_NOTES_PRIVATE_NAMES: ${{ secrets.RELEASE_NOTES_PRIVATE_NAMES }}
+          CI_RELEASE_NOTES_REQUIRE_DENY: "1"
         run: bun run script/print-release-notes.ts "$VERSION" > /dev/null
 
       - name: Write job summary
@@ -2406,6 +2453,72 @@ jobs:
             - Fails closed when the section is absent, empty, or duplicated.
             - Runs before the platform builds so a source without notes cannot burn a tag.
           JOB_SUMMARY_NEXT: Add changes/unreleased fragments and prepare a fresh release state.
+        run: GITHUB_STEP_SUMMARY="$GITHUB_STEP_SUMMARY" bash .github/scripts/write-job-summary.sh
+
+  # Renders the release body with the private-names deny list (#13162) and installs and builds nothing: only its render
+  # step sees the list, and release-build, which installs and builds, stays keyless (#16569) and takes the notes as an
+  # artifact. The release scripts it runs are dependency-free.
+  release-notes:
+    # Pin until this release/deploy path is proven on Ubuntu 26.04: #9939.
+    runs-on: ubuntu-24.04
+    timeout-minutes: 10
+    needs: [release-metadata, prepare-release-state]
+    permissions:
+      contents: read
+    if: >-
+      always() &&
+      inputs.prepared_release_sha != '' &&
+      inputs.lazycodex_only != true &&
+      needs.release-metadata.result == 'success' &&
+      needs.prepare-release-state.result == 'success'
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          fetch-depth: 0
+          ref: ${{ needs.prepare-release-state.outputs.release_sha }}
+          persist-credentials: false
+
+      - run: git fetch --force --tags
+
+      - uses: oven-sh/setup-bun@v2
+        with:
+          bun-version: "1.4.4"
+
+      - name: Render the release notes
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+          VERSION: ${{ needs.release-metadata.outputs.version }}
+          RELEASE_NOTES_PRIVATE_NAMES: ${{ secrets.RELEASE_NOTES_PRIVATE_NAMES }}
+          CI_RELEASE_NOTES_REQUIRE_DENY: "1"
+        run: |
+          # The release body comes from the CHANGELOG section stamped into the released commit,
+          # so the notes are reviewed in the release PR rather than written after publication.
+          # Fail-closed: a missing or empty section aborts before the release is created.
+          set -euo pipefail
+          bun run script/generate-changelog.ts > /tmp/contributors.md || true
+          mkdir -p "$RUNNER_TEMP/release-notes"
+          bun run script/print-release-notes.ts "$VERSION" /tmp/contributors.md > "$RUNNER_TEMP/release-notes/changelog.md"
+          cat "$RUNNER_TEMP/release-notes/changelog.md"
+
+      - name: Upload the release notes
+        uses: actions/upload-artifact@v6
+        with:
+          name: release-notes
+          path: ${{ runner.temp }}/release-notes
+          if-no-files-found: error
+          retention-days: 7
+          overwrite: true
+
+      - name: Write job summary
+        if: always()
+        shell: bash
+        env:
+          JOB_SUMMARY_TITLE: Release notes
+          JOB_SUMMARY_STATUS: ${{ job.status }}
+          JOB_SUMMARY_DETAILS: |
+            - Renders this version's release body from the released commit's CHANGELOG section, redacted against the private-names deny list.
+            - The only release job that reads the deny list; it installs and builds nothing and hands the notes to release-build.
+          JOB_SUMMARY_NEXT: Read the render step; a deny-list match or a missing section fails it closed.
         run: GITHUB_STEP_SUMMARY="$GITHUB_STEP_SUMMARY" bash .github/scripts/write-job-summary.sh
 
   publish-platform:
@@ -2444,7 +2557,7 @@ jobs:
     # Pin until this release/deploy path is proven on Ubuntu 26.04: #9939.
     runs-on: ubuntu-24.04
     timeout-minutes: 30
-    needs: [release-metadata, prepare-release-state, publish-main, publish-platform, gate-reuse]
+    needs: [release-metadata, prepare-release-state, publish-main, publish-platform, gate-reuse, release-notes]
     permissions:
       contents: read
     outputs:
@@ -2459,7 +2572,8 @@ jobs:
       needs.release-metadata.result == 'success' &&
       needs.prepare-release-state.result == 'success' &&
       needs.publish-main.result == 'success' &&
-      (inputs.skip_platform == true || inputs.lazycodex_only == true || needs.publish-platform.result == 'success')
+      (inputs.skip_platform == true || inputs.lazycodex_only == true || needs.publish-platform.result == 'success') &&
+      (inputs.lazycodex_only == true || needs.release-notes.result == 'success')
     steps:
       - uses: actions/checkout@v7
         with:
@@ -2476,20 +2590,13 @@ jobs:
       - name: Install dependencies
         run: bun install --frozen-lockfile --ignore-scripts
 
-      - name: Generate changelog
+      # release-notes rendered the body with the deny list, which this installing job never sees (#13162).
+      - name: Take the release notes
         if: inputs.lazycodex_only != true
-        env:
-          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
-          VERSION: ${{ needs.release-metadata.outputs.version }}
-        run: |
-          # The release body comes from the CHANGELOG section stamped into the released commit,
-          # so the notes are reviewed in the release PR rather than written after publication.
-          # Fail-closed: a missing or empty section aborts before the release is created.
-          set -euo pipefail
-          bun run script/generate-changelog.ts > /tmp/contributors.md || true
-          mkdir -p "$RUNNER_TEMP/release-handoff"
-          bun run script/print-release-notes.ts "$VERSION" /tmp/contributors.md > "$RUNNER_TEMP/release-handoff/changelog.md"
-          cat "$RUNNER_TEMP/release-handoff/changelog.md"
+        uses: actions/download-artifact@v8
+        with:
+          name: release-notes
+          path: ${{ runner.temp }}/release-handoff
 
 
 
@@ -2609,7 +2716,7 @@ jobs:
           JOB_SUMMARY_TITLE: Release build
           JOB_SUMMARY_STATUS: ${{ job.status }}
           JOB_SUMMARY_DETAILS: |
-            - Renders the release notes and builds the LazyCodex marketplace commit, with no release credential.
+            - Takes the release notes from release-notes and builds the LazyCodex marketplace commit, with no release credential.
             - Hands both to release as one artifact named by its SHA256SUMS digest.
           JOB_SUMMARY_NEXT: Inspect the first failing changelog, marketplace build or payload step.
         run: GITHUB_STEP_SUMMARY="$GITHUB_STEP_SUMMARY" bash .github/scripts/write-job-summary.sh
@@ -3988,36 +4095,59 @@ jobs:
         run: GITHUB_STEP_SUMMARY="$GITHUB_STEP_SUMMARY" bash .github/scripts/write-job-summary.sh
 
   # #16562: a red beta alerts once; the next green beta closes the alert. Parent and child runs both report.
+  # #16984: a parent reports only when it failed or was cancelled before dispatch-provenance-safe-publish handed off to
+  # its child; once that job succeeded, the child owns the outcome.
   beta-alert:
-    needs: [release-metadata, prepare-release-state, release, publish-wrapper, post-publish-verify, installer-mirror-assets, installer-mirror, installer-mirror-beta]
-    if: always() && github.event_name == 'workflow_dispatch' && inputs.channel == 'beta' && (inputs.prepared_release_sha != '' || failure())
+    needs: [release-metadata, prepare-release-state, dispatch-provenance-safe-publish, release, publish-wrapper, post-publish-verify, installer-mirror-assets, installer-mirror, installer-mirror-beta]
+    if: >-
+      always() && github.event_name == 'workflow_dispatch' && inputs.channel == 'beta' &&
+      (inputs.prepared_release_sha != '' || ((failure() || cancelled()) && needs.dispatch-provenance-safe-publish.result != 'success'))
     runs-on: ubuntu-24.04
     timeout-minutes: 5
     permissions:
       issues: write
+      statuses: write
     steps:
+      # In a cancelled run every step without a status function is skipped, which would leave the pending
+      # beta-release status behind; the job's 5-minute timeout bounds these always() steps.
       - uses: actions/checkout@v7
+        if: always()
 
-      - name: Open or close the beta alert
-        id: alert
+      # Status functions only work in if:, so the cancellation reaches the decision through this output.
+      - name: Note a cancelled run
+        id: cancel
+        if: cancelled()
+        run: echo "cancelled=true" >> "$GITHUB_OUTPUT"
+
+      # Green only once the whole beta landed: the release, the wrapper packages and the live-install check succeeded,
+      # and the installer jobs either succeeded or were skipped by their own conditions (skip_platform, a beta channel).
+      # One decision feeds both the alert and the dev commit's beta-release status (#16984).
+      - name: Decide the beta outcome
+        id: decide
+        if: always()
         env:
-          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
-          GH_REPO: ${{ github.repository }}
+          CHILD: ${{ inputs.prepared_release_sha != '' }}
+          CANCELLED: ${{ steps.cancel.outputs.cancelled == 'true' }}
+          VERSION: ${{ needs.release-metadata.outputs.version }}
           RELEASE_RESULT: ${{ needs.release.result }}
           WRAPPER_RESULT: ${{ needs.publish-wrapper.result }}
           VERIFY_RESULT: ${{ needs.post-publish-verify.result }}
           ASSETS_RESULT: ${{ needs.installer-mirror-assets.result }}
           INSTALLER_RESULT: ${{ needs.installer-mirror.result }}
           CHANNEL_RESULT: ${{ needs.installer-mirror-beta.result }}
+        run: node script/beta-release-status.mjs >> "$GITHUB_OUTPUT"
+
+      - name: Open or close the beta alert
+        id: alert
+        if: always() && steps.decide.outputs.outcome != ''
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+          GH_REPO: ${{ github.repository }}
+          OUTCOME: ${{ steps.decide.outputs.outcome }}
           RUN_URL: ${{ github.server_url }}/${{ github.repository }}/actions/runs/${{ github.run_id }}
           SHA: ${{ inputs.source_sha }}
         run: |
           set -euo pipefail
-          # Green only once the whole beta landed: the release, the wrapper packages and the live-install check succeeded,
-          # and the installer jobs either succeeded or were skipped by their own conditions (skip_platform, a beta channel).
-          OUTCOME=success
-          for result in "$RELEASE_RESULT" "$WRAPPER_RESULT" "$VERIFY_RESULT"; do [ "$result" = success ] || OUTCOME=failure; done
-          for result in "$ASSETS_RESULT" "$INSTALLER_RESULT" "$CHANNEL_RESULT"; do case "$result" in success|skipped) ;; *) OUTCOME=failure ;; esac; done
           title="Beta publish is red"
           open="$(gh issue list --state open --search "in:title \"${title}\"" --json number --jq '.[0].number // empty')"
           if [ "$OUTCOME" = success ]; then
@@ -4025,6 +4155,35 @@ jobs:
           elif [ -z "$open" ]; then
             gh issue create --title "$title" --body "The beta publish of ${SHA} failed: ${RUN_URL}. The next green dev commit retries; this issue closes when one publishes."
           fi
+
+      # #16984: the outcome lands on the dev commit the trigger marked pending, even when the alert step failed.
+      - name: Report the outcome on the dev commit
+        id: status
+        if: always() && inputs.source_sha != '' && steps.decide.outputs.state != ''
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+          GH_REPO: ${{ github.repository }}
+          CHILD: ${{ inputs.prepared_release_sha != '' }}
+          SHA: ${{ inputs.source_sha }}
+          STATE: ${{ steps.decide.outputs.state }}
+          DESCRIPTION: ${{ steps.decide.outputs.description }}
+          RUN_URL: ${{ github.server_url }}/${{ github.repository }}/actions/runs/${{ github.run_id }}
+        run: |
+          set -euo pipefail
+          if [ "$CHILD" != true ]; then
+            # A parent cancelled mid-handoff may already have a child; a child never writes pending, so the parent replaces
+            # only the trigger's pending mark (or no status), never a child's outcome. Statuses list newest first
+            # (https://docs.github.com/en/rest/commits/statuses#list-commit-statuses-for-a-reference).
+            current="$(gh api "repos/${GH_REPO}/commits/${SHA}/statuses?per_page=100" \
+              --jq '[.[] | select(.context == "beta-release")][0].state // empty')"
+            if [ -n "$current" ] && [ "$current" != pending ]; then
+              echo "::notice::beta-release on ${SHA} is already ${current}, set by the child; the parent leaves it."
+              exit 0
+            fi
+          fi
+          gh api --method POST "repos/${GH_REPO}/statuses/${SHA}" -f "state=${STATE}" -f context=beta-release \
+            -f "target_url=${RUN_URL}" -f "description=${DESCRIPTION}" > /dev/null
+          printf '### Beta release outcome\n\n`beta-release` on %s: **%s** (%s)\n\n' "$SHA" "$STATE" "$DESCRIPTION" >> "$GITHUB_STEP_SUMMARY"
       - name: Write job summary
         if: always()
         shell: bash
@@ -4033,5 +4192,6 @@ jobs:
           JOB_SUMMARY_STATUS: ${{ job.status }}
           JOB_SUMMARY_DETAILS: |
             - Opens one alert issue for a red beta, closes it on the next green one.
+            - Sets the dev commit's beta-release status to this beta's outcome.
           JOB_SUMMARY_NEXT: Read the run linked in the alert issue.
         run: GITHUB_STEP_SUMMARY="$GITHUB_STEP_SUMMARY" bash .github/scripts/write-job-summary.sh

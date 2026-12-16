@@ -167,6 +167,12 @@ async function run(action: ServiceAuthAction, options: Options, hooks: ServiceAu
     if (auditUnavailable === true) console.error(AUDIT_UNAVAILABLE_NOTE)
     if (replacedDeviceId !== undefined)
       console.log(`This computer's earlier OmO device (id ${terminalText(replacedDeviceId)}) was signed out.`)
+    // omo#14471: the keys never reached this computer's device service. The hand-off already printed the cause and the
+    // step that clears it, so the sign-in does not report success.
+    if (deviceService?.notHanded?.() !== undefined) {
+      process.exitCode = 1
+      return
+    }
     const email = await session.accountEmail().catch(() => undefined)
     console.log(
       email === undefined
