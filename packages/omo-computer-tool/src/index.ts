@@ -1,6 +1,8 @@
 import { packageName as sdkPackageName } from "@oh-my-opencode/omo-computer-sdk"
 import { packageName as protocolPackageName } from "@oh-my-opencode/omo-computer-protocol"
 
+export { createComputerTools } from "./eval-tools.ts"
+
 /** The computer tool, CUA adapter, settings, /computer command and generated skill of computer-use v3. */
 export const packageName = "@oh-my-opencode/omo-computer-tool" as const
 
