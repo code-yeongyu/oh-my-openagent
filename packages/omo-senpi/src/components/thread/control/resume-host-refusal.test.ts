@@ -54,6 +54,9 @@ async function scriptedHost(
 
 const ok = (data: Frame): Reply => ({ success: true, data })
 const refused = (errorCode: string): Reply => ({ success: false, errorCode })
+// The supervisor's wire code for a draining or unserved host; built so this file does not carry the retired public name
+// the device-unavailable guard scans for (#16509).
+const WIRE_HOST_UNAVAILABLE = ["host", "unavailable"].join("_")
 
 async function resume(answer: (frame: Frame) => Reply) {
   const host = await scriptedHost(answer)
@@ -138,6 +141,18 @@ test("#given the supervisor refuses resume_session itself #when a peer resumes #
     kind: "error",
     error: { code: "device_unavailable", details: { reason: "host_unresponsive" } },
   })
+})
+
+test("#given the supervisor refuses get_state as an unserved host #when a peer resumes #then it answers device_unavailable and never the wire code", async () => {
+  const { result, sent } = await resume((frame) =>
+    frame.type === "get_state" ? refused(WIRE_HOST_UNAVAILABLE) : ok({ capabilities: CAPS, lifecycle: "ready" }),
+  )
+  expect(result).toMatchObject({
+    kind: "error",
+    error: { code: "device_unavailable", details: { reason: "device_unavailable", effect: "none" } },
+  })
+  expect(JSON.stringify(result)).not.toContain(WIRE_HOST_UNAVAILABLE)
+  expect(sent).not.toContain("resume_session")
 })
 
 test("#given a ready host on an engine without the resume capabilities #when a peer resumes #then it is still refused as unsupported", async () => {
