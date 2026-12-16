@@ -1156,6 +1156,46 @@
       ]
     },
     {
+      "id": "threads.restart/control-refuses-connector",
+      "row": "threads.restart",
+      "input": {
+        "thread": "studio"
+      },
+      "principal": {
+        "kind": "connector",
+        "binding": "binding-1"
+      },
+      "kind": "refusal",
+      "refusal": "sender_not_allowed",
+      "change": "B5",
+      "expect": [
+        {
+          "port": "host",
+          "op": "close_session",
+          "count": 0
+        }
+      ]
+    },
+    {
+      "id": "threads.restart/control-refuses-service",
+      "row": "threads.restart",
+      "input": {
+        "thread": "studio"
+      },
+      "principal": {
+        "kind": "service"
+      },
+      "kind": "refusal",
+      "refusal": "sender_not_allowed",
+      "expect": [
+        {
+          "port": "host",
+          "op": "close_session",
+          "count": 0
+        }
+      ]
+    },
+    {
       "id": "threads.retract/control-refuses-connector",
       "row": "threads.retract",
       "input": {
