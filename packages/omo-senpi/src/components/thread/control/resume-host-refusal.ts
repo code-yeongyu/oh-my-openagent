@@ -14,7 +14,12 @@ import type { ResumeAnswer } from "./resume-types"
  * The draining or unserved host's wire code is recognised through `currentThreadCode`, which answers it as
  * `device_unavailable` (#16510), so this component never names the retired code.
  */
-const HOST_STATE_CODES: ReadonlySet<string> = new Set(["host_stopping", "host_unresponsive", "host_overloaded", "host_busy"])
+const HOST_STATE_CODES: ReadonlySet<string> = new Set([
+  "host_stopping",
+  "host_unresponsive",
+  "host_overloaded",
+  "host_busy",
+])
 
 function isHostState(code: string): boolean {
   return HOST_STATE_CODES.has(code) || currentThreadCode(code) === "device_unavailable"
@@ -30,7 +35,8 @@ const NEXT_ACTION: Readonly<Record<string, string>> = {
     "The holding host is handing over or shutting down; nothing was sent. Retry the resume once its successor lists the session (thread_read (tool.thread_read() in an eval cell) shows it).",
   host_unresponsive:
     "The holding host is alive but not answering new connections; nothing was sent. Retry after it answers, or run omo host ensure --json on this device.",
-  device_unavailable: "The holding host could not take the request; nothing was sent. Retry when it serves the session.",
+  device_unavailable:
+    "The holding host could not take the request; nothing was sent. Retry when it serves the session.",
   host_overloaded: "The holding host is busy; nothing was sent. Retry the resume after a short wait.",
 }
 
