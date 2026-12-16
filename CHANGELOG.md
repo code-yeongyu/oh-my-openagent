@@ -7,6 +7,32 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+## [5.1.134] - 2026-12-16
+
+**A device that cannot serve a call answers `device_unavailable`.** The thread tools, `omo thread`, `omo remote`, `omo daemon adopt`, the remote module and the omo SDK now name this refusal `device_unavailable`, the code FAP uses, instead of `host_unavailable`; its reasons, details and exit code 3 are unchanged. There is no alias: a caller that branched on `host_unavailable` reads `device_unavailable`. The task engine's own start-failure kind of the old spelling (the local task host, shown in `task_output` notices and kept in task records) is a different value and keeps its name. ([#16510](https://github.com/code-yeongyu/oh-my-openagent/pull/16510))
+
+### Changed
+
+- A computer-use cell now stops at the first action whose effect did not hold and reports where it stopped. ([#16971](https://github.com/code-yeongyu/oh-my-openagent/pull/16971))
+- Bundled Senpi 2026.12.16-3:
+  - Provider wait timing is reported correctly while a request waits on the provider (senpi#8788).
+  - Shared sessions redact secrets (senpi#7552).
+  - A settings file that fails to load now fails closed instead of starting with defaults (senpi#7555).
+  - File tools refuse protected items, and shell and terminal output redacts values that must stay hidden (senpi#7528).
+  ([#16958](https://github.com/code-yeongyu/oh-my-openagent/pull/16958))
+
+### Internal
+
+- Computer Use window listings now show whether a window is on another desktop and whether another session has reserved it. ([#16970](https://github.com/code-yeongyu/oh-my-openagent/pull/16970))
+
+### Added
+
+- The new computer-use engine reports approved cursor targets before the final safety check. Session hosts can read drawn frames separately with `presence.cursorTrace`, so a proposed move never counts as a frame on screen. ([#16968](https://github.com/code-yeongyu/oh-my-openagent/pull/16968))
+
+### Fixed
+
+- Releases no longer leave `oh-my-openagent` unpublished when npm is slow to propagate the `oh-my-opencode` payload. The wrapper publish now downloads the exact payload tarball the registry confirmed, checks it against its published integrity hash, and retries for up to 10 minutes instead of failing silently in `npm pack`. ([#16740](https://github.com/code-yeongyu/oh-my-openagent/pull/16740))
+
 ## [5.1.132] - 2026-12-16
 
 ### Fixed

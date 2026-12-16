@@ -1,3 +1,7 @@
+## 2026-12-10 - device_unavailable replaces the device-facing host_unavailable code (#16510)
+
+`THREAD_ERROR_CODES` (and through it `REMOTE_CODES` and the omo SDK's `OMO_CODE_REGISTRY`, `CODE_NAMESPACES` and `BOUNDARY_CODES`) lists `device_unavailable` where it listed `host_unavailable`. Every emitter follows: the thread address refusals (`thread-address-core` `refusals.ts`, `thread/address/*`), the remote wire mapping (`remote/codes.ts`, `device-connection.ts`, `bunshin-ts-errors.ts`), the thread core's session and transport failures, and the internal `device_unavailable:<socket>` message the live surface throws for the tools to classify. `omo-native`'s `omo thread` and `omo daemon adopt` exit 3 on it, and `omo remote` / `omo remote topic` treat it as unreachable. The senpi-task start-failure kind `host_unavailable` (a `TaskStartFailureKind` read back from persisted task records by the r0 rollback contract) is not this code and is unchanged. `omo-sdk/contract/device-unavailable-code.test.ts` fails if a public code table or a thread, remote or SDK emitter names the retired code.
+
 ## 2026-12-15 - Keep incomplete assistant blocks out of provider replay (#16912)
 
 The Senpi adapter filters incomplete blocks before image scanning and provider conversion. It preserves valid text, signatures, thinking blocks and tool calls, and omits a turn only if filtering leaves it empty.

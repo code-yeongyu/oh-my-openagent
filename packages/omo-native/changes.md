@@ -1,3 +1,7 @@
+## 2026-12-10 - omo thread, omo remote and omo daemon adopt read device_unavailable (#16510)
+
+`bin/lib/thread.js` and `bin/lib/daemon-adopt.js` exit 3 (unavailable / not running) on `device_unavailable`; `remote-local.ts` keeps its `service_not_installed` and connect-phase guidance on that code, and `remote-topic.ts` counts it as unreachable. The generated `remote-sdk`, `omo-sdk` and `service-auth` bundles and their declarations are rebuilt from the renamed source.
+
 ## 2026-12-14 - Show the device service database size (#16241)
 
 The launcher reads the file size from the configured device service directory without opening SQLite or contacting the service. The count excludes the write-ahead log.
