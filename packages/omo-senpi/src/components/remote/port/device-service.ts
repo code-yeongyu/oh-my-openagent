@@ -174,7 +174,7 @@ export async function attachAddressed(
       })
   if (DURABLE_ID.test(sessionId)) {
     // Only a locate that answered "none" means the session is gone; any other failure (b not answering, a lost connection)
-    // is the refusal as it came, so a close never reports a running session not_live (review M1 of 6ce7397).
+    // is the refusal as it came, so a close never reports a running session already_closed (review M1 of 6ce7397).
     return await on((await locateOn(device, sessionId)).key)
   }
   try {

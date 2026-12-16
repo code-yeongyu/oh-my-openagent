@@ -117,7 +117,7 @@ export async function closeThread(
     kind: "ok",
     ...controlIdentity(control),
     closed,
-    reason: closed ? "closed" : "not_live",
+    reason: closed ? "closed" : "already_closed",
     dropped_deliveries: [...dropped_deliveries],
     ...(graceful === undefined ? {} : { graceful }),
   }

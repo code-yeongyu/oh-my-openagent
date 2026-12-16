@@ -287,13 +287,15 @@ export type ReconcileOutcome = {
 export type ClaimRequest = {
   readonly now: number
   readonly delivery_id: string
+  /** A registered drain must still own this endpoint when the store takes the claim. */
+  readonly incarnation?: string
   readonly self: ProcessIdentity
   readonly lane: EffectiveLane
 }
 
 export type ClaimOutcome =
   | { readonly kind: "claimed"; readonly row: DeliveryRow }
-  | { readonly kind: "lost"; readonly state: DeliveryState | null }
+  | { readonly kind: "lost"; readonly state: DeliveryState | null; readonly reason?: "opening" }
 
 export type OutcomeRecord =
   | {
@@ -324,9 +326,9 @@ export type RecordOutcomeRequest = {
 }
 
 export type GatewayDeliveryDelivery =
-  | { readonly kind: "started" | "steered"; readonly turn_id: string }
+  | { readonly kind: "new_turn" | "steer"; readonly turn_id: string }
   | {
-      readonly kind: "queued"
+      readonly kind: "follow_up"
       readonly queue_position: number
       readonly waiting_on?: DeliveryWait
       /** A follow-up's own turn id, promised at enqueue (#15871). */

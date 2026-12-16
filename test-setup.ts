@@ -55,6 +55,10 @@ delete process.env.OPENCODE_SERVER_PASSWORD
 // `bun test` runner mid-run, and every later file then fails to load ('Cannot use describe outside of the test runner'),
 // so a whole run silently stops after the first file that imports compile-entry.ts.
 delete process.env.OSC7577_TOKEN
+// A compiled omo exports the installed launcher's path to the engine it runs (#15673). Under it, the thread tools ask that
+// launcher for the installed engine (#15901) and tag rows of an older engine, so a run inside an omo session would differ
+// from CI. Tests inject the installed version they need.
+delete process.env.OMO_INSTALLED_LAUNCHER
 // A runner may export git config or repository redirection: a hermetic gate's GIT_CONFIG_COUNT pair sets
 // core.hooksPath=/dev/null, so every git a test started skipped the hooks its own fixture installed (#12354).
 // Tests own their git config (GIT_CONFIG_GLOBAL above), so the names memory git drops are dropped for the run,

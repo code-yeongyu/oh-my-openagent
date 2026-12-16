@@ -32,8 +32,8 @@ for (const [path, route] of Object.entries(prerender.routes)) {
   }
 }
 
-// Set only by web-deploy.yml / cutover-target-deploy.yml for a workflow_dispatch run with a non-empty reason; a push
-// can never set it (see those workflows), so a lost history on a normal deploy still fails closed.
+// Set only by web-deploy.yml for a workflow_dispatch run with a non-empty reason; a push
+// can never set it (see that workflow), so a lost history on a normal deploy still fails closed.
 const acceptMissingHistory = process.env.ACCEPT_MISSING_ASSET_HISTORY ?? ""
 if (acceptMissingHistory !== "" && acceptMissingHistory.trim() === "") {
   throw new AssetRetentionError("ACCEPT_MISSING_ASSET_HISTORY must carry a reason")

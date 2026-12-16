@@ -134,8 +134,12 @@ export function createDeviceSessionResolver(options: {
         turnedOff: () =>
           runtime.isDeviceSyncOff(options.pinDir, account.descriptor.accountId, account.descriptor.serviceDeviceId),
         onEnded: (notify) => {
-          if (account.signal.aborted) notify()
-          else account.signal.addEventListener("abort", notify, { once: true })
+          if (account.signal.aborted) {
+            notify()
+            return () => undefined
+          }
+          account.signal.addEventListener("abort", notify, { once: true })
+          return () => account.signal.removeEventListener("abort", notify)
         },
       }
     }
@@ -169,6 +173,7 @@ export function createDeviceSessionResolver(options: {
       turnedOff: () => runtime.isDeviceSyncOff(options.pinDir, account.accountId, account.serviceDeviceId),
       onEnded: (notify) => {
         ended.add(notify)
+        return () => ended.delete(notify)
       },
     }
   }

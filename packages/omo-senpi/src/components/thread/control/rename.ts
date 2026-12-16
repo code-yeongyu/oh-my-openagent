@@ -29,7 +29,7 @@ export async function renameThread(
   const thread = located.kind === "control" ? located.control : located
   // #13066: the name is checked on the target device's own listing, and only when a live owner holds the thread.
   const nameRefusal = async (name: string): Promise<ThreadToolResult | undefined> => {
-    if (located.kind === "not_live") return NOT_LIVE
+    if (located.kind === "ended") return NOT_LIVE
     if (located.kind !== "control") return undefined
     if (name.length === 0)
       return failure("invalid_arguments", "The new thread name is empty.", "Pass a non-empty name.")

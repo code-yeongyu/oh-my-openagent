@@ -32,7 +32,7 @@ export async function locateControl(
 ): Promise<LocatedControl> {
   // Decision 0027: the entries are the ones a send resolves against, session files no engine runs included, so every
   // tool finds the thread a send finds. A thread id no device lists gets the per-device probe (A4.3.3, #13215): a
-  // session another device holds but runs nowhere is its ended row, so it answers not_live there as here.
+  // session another device holds but runs nowhere is its ended row, so it answers as ended there as here.
   const localFor = sendBookFor(options, current)
   const entries = localFor(address)
   const resolved = await resolve(
@@ -60,7 +60,7 @@ export async function locateControl(
     // A thread whose endpoint answered but was refused for its host's identity is not ended: the refusal is the answer.
     const refusal = addressBook(options, current).find((entry) => entry.thread_id === resolved.id)?.identity_refusal
     if (refusal !== undefined) throw refusal
-    return { kind: "not_live", thread_id: resolved.id, title: resolved.entry.name }
+    return { kind: "ended", thread_id: resolved.id, title: resolved.entry.name }
   }
   if (session.status === "opening")
     return {

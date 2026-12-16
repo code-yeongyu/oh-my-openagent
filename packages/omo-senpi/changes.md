@@ -1,3 +1,76 @@
+## 2026-12-15 - Preserve session messages and release idle RPC workers (#16832)
+
+Senpi 2026.12.14-5 preserves session messages during concurrent saves and lets an RPC shard exit after its owner leaves, even if a former client is still observing it. Set `SENPI_DELIVERY_TIMING=1` to see where incoming messages wait without logging their contents.
+
+## 2026-12-14 - Finish an expired opening on takeover (#16797)
+
+The wake carrier now settles an inherited opening just like a first open. It signals the existing receiver on refusal, schedules transient retries and activates a successful open before requesting a drain. A stale opener releases only its own attachment.
+
+## 2026-12-14 - Update the Senpi runtime for RPC close and handoff (#16792)
+
+Senpi 2026.12.14-2 keeps the final status update when it closes a session, reports `restoring` during handoff and stops shared MCP servers when the host exits.
+
+## 2026-12-13 - Senpi 2026.12.13 (#16679)
+
+The macOS daemon checks ownership without spawning `ps` under Seatbelt. Compaction now reserves space for the summary and runs without tools.
+
+## 2026-12-12 - Limit delegated tasks to listed providers (#10378)
+
+Set `task.allowedProviders` to the provider ids you allow, for example `["opencodex"]`. Every category, subagent and model override is held to the list, fallbacks included, and a project config can only narrow a user's list, never widen it. Unset keeps today's behavior; an empty or malformed list allows nothing.
+
+The limit is fail-closed. A senpi engine without code-yeongyu/senpi#8465 cannot refuse a provider request once it is about to be sent, so while `task.allowedProviders` is set, every delegated task on such an engine is refused at start with `DelegationRefusedEngineCannotEnforce`. Upgrade to a senpi release that includes #8465 to delegate again, or remove `task.allowedProviders`.
+
+One case is not covered: a config file that cannot be read when the session starts is not loaded at all, so a list it holds is not enforced in either edition until the file is readable and the session restarts. A list saved malformed during a session applies at once and allows nothing. Process children are held to the list at launch too: a launch whose model is unlisted is refused, and a DAG node that would run as its own process without the omo extension is refused while the list is set (run it on the task host instead).
+
+## 2026-12-12 - Age-based retention for `.omo/evidence/` (#10799)
+
+New `evidence-retention` component: on `session_start` (deferred past first paint) it reads `evidence.retention_days` (omo-config-core `resolveEvidenceRetentionDays`, default 30, `0` = off) for the session cwd and runs ulw-loop's `sweepExpiredEvidence`. That sweep ages each top-level `.omo/evidence/` folder (and each `ulw/<session>` folder) by its newest entry's lstat mtime. It refuses a symlinked `.omo` or `.omo/evidence`, never follows links inside the tree, and refuses a cwd that is the home directory or contains it (compared as given and as real paths). `resolveEvidenceRetentionDays` takes the whole load result and throws when it carries a `read`, `parse`, `validation`, `invalid-value` or `profile` diagnostic, so a broken config skips the sweep with a warning instead of falling back to the default; the component reads the plain `loadOmoConfig` view so model-reference diagnostics do not block it. Removals are logged through the component logger. The Codex edition runs the same sweep from a new `ulw-execute-continuation` SessionStart hook.
+
+## 2026-12-05 - The local launcher warns on a plugin build older than the checkout (#PRNUM)
+
+`plugin/scripts/build-stamp.mjs` owns the stamp. `build:senpi-plugin:stage` and the local installer's build (`ensurePluginArtifacts`) run it right after `build-extension.mjs`, as its own step because `build-extension.mjs` is part of every committed bundle's source digest; with `OMO_SENPI_PLUGIN_OUTPUT` set it writes none, and an unreadable HEAD removes an older stamp. The rendered launcher imports `staleBuildWarning` from the checkout inside a guard, because the launcher outlives the checkout's version. A hit is any changed path on `bundle-inputs.json` (files, or below its directories) or a change to the map itself, unless `git ls-files` shows the plugin bundles tracked and none modified (the checkout carries HEAD's committed build, which CI keeps current). Must not break: the stamp stays out of every package (`verify-omo-ai-payload.mjs` forbids `plugin/.build-stamp`), an unresolvable HEAD stays silent rather than guessed, and the launcher starts whatever the check does.
+
+## 2026-12-12 - GPT-6.3 Astra profiles (#16625)
+
+The Obsessive profiles lead with GPT-6.3 Astra and keep GPT-6.2 Astra right behind it at the same effort, so a provider list without 6.3 still runs the lane. Telemetry exports the GPT-6.3 Astra ids.
+
+## 2026-10-28 - Feedback identifiers follow consent at send time (#11658)
+
+Submit re-runs the feedback identity-hash gate (fresh env and omo config for the draft's cwd) and drops the install and session hashes, and their identity lines, when consent is gone; the report itself is still sent. `hashSessionId` takes the caller's env (default `process.env`) and creates the salt next to its own path, so an injected env no longer reads or writes the process default's salt. Fixes #11638.
+
+## 2026-11-22 - Report partial Resume failures (#10864)
+
+Each Resume warning includes the number of participants it could not restore and safe reason codes. If you switch sessions, pending warnings appear in order when you return to the original session. Retrying the same Resume does not repeat its warning.
+
+## 2026-12-10 - A device updating its device service is a wait, not a denied grant (#16539, fixes #16538)
+
+`thread/remote/outcome.ts` `outcomeFailure` reads the cause a device service names beside a grant refusal: `draining` (the service is installing or still verifying its own update and takes no new command) answers `overloaded` with `details { reason: "draining", state: "updating", effect: "none", retry_after_ms }` and the busy-device next action; a grant refusal that names no cause, or another one, still answers `scope_denied`. The refusals given before any engine took a send (`route_unlisted`, `host_not_answering`, and now `draining`) move out of `thread/remote/relay-transport.ts` into `thread/remote/undispatched.ts`; a send refused this way has its receipt released, so a retry under the same `idempotency_key` is a fresh send.
+
+## 2026-12-10 - Send receipts use FAP's delivery kinds (#16509)
+
+A `thread_send`, `thread_handoff` and `thread_create` prompt receipt (`ThreadDelivery`, the gateway's `GatewayDeliveryDelivery`) names its delivery `new_turn`, `steer` or `follow_up` instead of `started`, `steered` or `queued`; `queued_offline` is unchanged. The store's `admission_kind`, the engine's admission answers and the cross-device wake envelope keep their own words: `gateway/result.ts` `turnDeliveryKind` maps a turn admission at each receipt the gateway and the relay build. `omo remote send`'s `lane` is a separate field and is unchanged.
+
+## 2026-11-12 - Read and set a folder's model_profile over RPC (#13193, fixes #13188)
+
+`model-profile/project-model-profile-rpc.ts` registers `omo.project.model_profile.get` / `.set` through `pi.rpc.handle`; a client reaches them as `extension_request`, which the engine classes `device_admin`. The model-profile component records the session's cwd and its `isProjectTrusted()` inside its existing `session_start` handler (the component keeps exactly one `session_start` handler). A set writes only `model_profile` through omo-config-core's `updateOmoConfig` (atomic, comment-preserving, refuses symlinks) and answers the file as read back; `null` removes the key. It refuses, writing nothing: an untrusted folder (`project_not_trusted`), a file that does not parse (`project_config_parse_error`), a value that is not a builtin or configured profile id or a literal `provider/model` pin (`invalid_model_profile`), and a call with no bound session (`no_session`). Must not break: no other omo.jsonc key is ever written by these verbs, and `settings.json` `defaultProvider`/`defaultModel` stay "last used" (`index.ts`), not a pin.
+
+## 2026-11-25 - set_model outcomes: applied, after compaction, not applied (#14997)
+
+`control/operations.ts` `setModelOn` decides the outcome from the holder's `get_state` read after `set_model` settles (`settleModelSwitch`): the selected model in effect is `applied` (a thinking suffix is then applied and confirmed in a second read); `pendingModelSwitch` naming the selected model is `after_compaction`, and no level is sent while the old model runs (the engine's held switch carries none, senpi#7468); a state naming neither is `not_applied` with a closed `details.reason`: `unchanged` or `changed_elsewhere` with a suffix, whose state is read before the switch for the rollback, `not_compared` for a plain switch, which reads none (new code in `THREAD_ERROR_CODES`, `REMOTE_CODES` and the omo SDK code registry); an unreadable state is `idempotency_uncertain` with the new optional `uncertain: true` on `ThreadToolFailure`. `partial_commit` comes only from a refused level after the model was read in effect, with `details.partial`. `SessionModelState` gains `pendingModel`. Every switch carries an effect id derived from the caller and key (`modelSwitchEffectId`), which the engine's effect ledger replays; `thread_set_model` joins `thread_create` in `RETRIES_UNCERTAIN`, so an uncertain answer under a key runs again instead of replaying.
+
+## 2026-12-05 - thread_archive answers a not-live thread like every control (#16338)
+
+`thread_archive` for a thread no engine holds now returns the shared not-live
+refusal, so the answer no longer depends on which device holds the thread.
+
+## 2026-10-25 - Observe terminal task record failures (#11274)
+
+The task adapter forwards atomic spawn-failure persistence through its completion and mutation-observation layers, delivering one terminal edge and preserving notification bookkeeping away from the held target.
+
+## 2026-10-21 - Cancelled facts extraction releases its queue claim (#10813)
+
+The cancellation branch in `components/memory/facts-runner.ts` now releases the run's own batch claim after abandonment, just as normal finalization does. A newly bound session can retry the retained input on its first eligible settle instead of waiting for stale-claim expiry. The queued input and failure ledger remain untouched by cancellation; crash recovery still requires expiry before taking another owner's claim.
+
 ## 2026-12-05 - Independent application-topic replay (#16229)
 
 Stopping a subscriber closes only its own watcher. No registration file is created or taken over; the existing principal checks and service proof remain in force.

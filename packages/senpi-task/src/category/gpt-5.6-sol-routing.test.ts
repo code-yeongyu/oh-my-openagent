@@ -15,7 +15,7 @@ const registry = {
 }
 
 describe("GPT-5.6 Sol category routing", () => {
-  for (const category of ["ultrabrain", "deep-low", "deep-high"] as const) {
+  for (const category of ["ultrabrain", "deep"] as const) {
     test(`#given only OpenCode Sol #when ${category} resolves #then the exact-model lane is unavailable`, () => {
       // given / when
       const result = resolveCategory(category, {}, registry)

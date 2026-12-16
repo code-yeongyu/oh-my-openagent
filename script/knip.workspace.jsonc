@@ -24,12 +24,17 @@
         "script/capture-shipped-thread-refusals.ts",
         "script/changelog-section.ts",
         "script/check-cargo-pinned-deps.mjs",
+        "script/check-codex-plugin-lock.ts",
         "script/check-copy.ts",
         "script/check-pr-changelog.ts",
         "script/check-temp-leak-report-only.mjs",
         "script/ci-fast-path.mjs",
         "script/ci-leg-tests-guard.mjs",
+        // run by path by auto-revert.yml's scope canary step (#16737)
+        "script/ci-scope-canary.ts",
         "script/ci-shard-coverage.ts",
+        "script/ci-web-doc-guard.ts",
+        "script/ci-web-doc-tests.ts",
         // imported by path from the github-script steps of cla.yml and pr-automation.yml (#16404)
         "script/cla-signatures.mjs",
         "script/desktop-engine-ci-proof.ts",
@@ -64,6 +69,7 @@
         "script/qa/computer/pool/windows-full.ts",
         "script/qa/computer/pool/xorg-uinput-probe.ts",
         "script/qa/computer/probes/hosted-macos-live.ts",
+        "script/qa/computer/probes/hosted-macos-spaces.ts",
         // run by path as the computer-use v3 corpus replay driver
         "script/qa/computer/replay.ts",
         "script/qa/computer/sentinel/sentinel.ts",
@@ -75,6 +81,7 @@
         "script/qa/desktop/linux/expect-sabotage.ts",
         "script/qa/desktop/windows.ts",
         "script/qa/desktop/windows/expect-sabotage.ts",
+        "script/qa/npm-invocation.integration.mjs",
         "script/qa/omo-native-eval-smoke.mjs",
         "script/qa/omo-native-parity-smoke.mjs",
         "script/qa/python-kernel-warmup.mjs",
@@ -97,12 +104,13 @@
         "script/stamp-release-changelog.ts",
         "script/stats.ts",
         "script/sync-lazycodex-marketplace.ts",
-        "script/takeover-trace-summary.ts",
         "script/test-fast.ts",
         "script/verify-npm-payload.mjs",
         "script/verify-omo-ai-payload.mjs",
         // run by path from publish.yml's publish-wrapper job before the oh-my-openagent publish
         "script/verify-openagent-wrapper.mjs",
+        // run by path from ci.yml's build job (#13256)
+        "script/verify-release-written-schemas.ts",
         "script/wait-registry-versions.mjs",
       ],
       "ignoreFiles": [
@@ -124,6 +132,8 @@
         "script/check-temp-leak-report-only.d.mts",
         // pre-existing at origin dev 4686e425b5: a file nothing imports or runs
         "script/ci-fast-path.d.mts",
+        // the declaration sidecar TypeScript resolves for the .ts tests that import ci-platform-rules.mjs (#16737)
+        "script/ci-platform-rules.d.mts",
         // pre-existing at origin dev 4686e425b5: a file nothing imports or runs
         "script/fixtures/senpi-hooks-state-error-runner.ts",
         // pre-existing at origin dev 4686e425b5: a file nothing imports or runs
@@ -282,8 +292,8 @@
     "script/omob-desktop-engine.ts": ["DESKTOP_ENGINE_SOURCE_PATHS", "desktopEngineFingerprint"],
     // pre-existing at origin dev 4686e425b5: unused export(s) binaryIdentity
     "script/omob-provenance.ts": ["binaryIdentity"],
-    // pre-existing at origin dev 4686e425b5: unused export(s) isOmobRuntimeDir, ProcessListUnavailableError
-    "script/omob-runtime-prune.ts": ["isOmobRuntimeDir", "ProcessListUnavailableError"],
+    // pre-existing at origin dev 4686e425b5: unused export(s) isOmobRuntimeDir
+    "script/omob-runtime-prune.ts": ["isOmobRuntimeDir"],
     // pre-existing at origin dev 4686e425b5: unused export(s) resolveSenpiWorkspaceDirs
     "script/omob-senpi-workspace-reset.ts": ["resolveSenpiWorkspaceDirs"],
     // pre-existing at origin dev 4686e425b5: unused export(s) parityDir

@@ -180,7 +180,7 @@ describe("generateModelConfig provider routes", () => {
       const result = generateModelConfig(config)
 
       // then Explore avoids retired OpenCode identifiers
-      expect(result.agents?.explore?.model).toBe("opencode/gpt-5-nano")
+      expect(result.agents?.explore?.model).toBe("opencode/gpt-6-luna")
       expect(JSON.stringify(result)).not.toContain("opencode/claude-haiku-4-5")
       expect(JSON.stringify(result)).not.toContain("opencode/gpt-5.4-nano")
     })
@@ -248,7 +248,7 @@ describe("generateModelConfig provider routes", () => {
       const result = generateModelConfig(config)
 
       // then Explore keeps the built-in nano default instead of a gateway lane
-      expect(result.agents?.explore?.model).toBe("opencode/gpt-5-nano")
+      expect(result.agents?.explore?.model).toBe("opencode/gpt-6-luna")
       expect(result.agents?.explore?.model).not.toContain("vercel/")
     })
 
@@ -297,7 +297,7 @@ describe("generateModelConfig provider routes", () => {
       // then the orchestration agents use the global MiniMax provider; explore and librarian
       // carry no Coding Plan rung, so librarian is omitted and explore takes the ultimate fallback
       expect(result.agents?.librarian).toBeUndefined()
-      expect(result.agents?.explore?.model).toBe("opencode/gpt-5-nano")
+      expect(result.agents?.explore?.model).toBe("opencode/gpt-6-luna")
       expect(result.agents?.atlas?.model).toBe("minimax-coding-plan/MiniMax-M3")
       expect(result.agents?.["sisyphus-junior"]?.model).toBe("minimax-coding-plan/MiniMax-M3")
     })
@@ -326,7 +326,7 @@ describe("generateModelConfig provider routes", () => {
       // then the orchestration agents use the regional MiniMax provider; explore and librarian
       // carry no Coding Plan rung, so librarian is omitted and explore takes the ultimate fallback
       expect(result.agents?.librarian).toBeUndefined()
-      expect(result.agents?.explore?.model).toBe("opencode/gpt-5-nano")
+      expect(result.agents?.explore?.model).toBe("opencode/gpt-6-luna")
       expect(result.agents?.atlas?.model).toBe("minimax-cn-coding-plan/MiniMax-M3")
       expect(result.agents?.["sisyphus-junior"]?.model).toBe("minimax-cn-coding-plan/MiniMax-M3")
     })

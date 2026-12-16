@@ -429,6 +429,7 @@ test("a running engine whose device signs out (or is revoked) closes and leaves 
       ...session,
       onEnded: (notify) => {
         endSignIn = notify
+        return () => undefined
       },
     }),
     open: fake.open,
@@ -819,4 +820,54 @@ test("#given a start replaced at its deadline whose replacement runs #when the d
   await runner.resumeIdle()
   expect(await runner.status(paths.repo)).toEqual({ kind: "never_synced" })
   expect(opened).toEqual([paths.repo, paths.repo])
+})
+
+// #16582 F9: the desktop account's signal lives as long as the account and is reused by every start; each engine's
+// sign-in-ended listener must leave it when that engine stops, not only when the account ends.
+test("#given one desktop account kept across engines #when three engines start and release #then the account's signal holds no listener of theirs", async () => {
+  const paths = await identity()
+  const fake = fakeOpen()
+  const lifetime = new AbortController()
+  const signal = lifetime.signal
+  let listening = 0
+  const add = signal.addEventListener.bind(signal)
+  const remove = signal.removeEventListener.bind(signal)
+  signal.addEventListener = ((...args: Parameters<AbortSignal["addEventListener"]>) => {
+    listening += 1
+    add(...args)
+  }) as AbortSignal["addEventListener"]
+  signal.removeEventListener = ((...args: Parameters<AbortSignal["removeEventListener"]>) => {
+    listening -= 1
+    remove(...args)
+  }) as AbortSignal["removeEventListener"]
+  const account = {
+    kind: "desktop",
+    descriptor: { accountId: "acct", serviceDeviceId: "dev" },
+    signal,
+    isCurrent: async () => true,
+  }
+  const runner = createSyncRunner({
+    logger,
+    resolveSession: createDeviceSessionResolver({
+      source: async () => account as never,
+      pinDir: join(paths.runtime, "pins"),
+      loadRuntime: async () =>
+        ({
+          openAccountSession: async () => ({ ok: true, session }),
+          repoHasCommit: () => true,
+          resolveSpace: () => ({ spaceId: "00", legacySpaceId: null }),
+          listRemotes: () => [],
+          GitSpaceConfig: class {},
+          isDeviceSyncOff: async () => false,
+        }) as never,
+    }),
+    open: fake.open,
+    watchHead: () => () => undefined,
+  })
+  for (let i = 0; i < 3; i++) {
+    await runner.acquire("agent", paths, { enabled: true })
+    await runner.release(paths.repo)
+  }
+  expect(fake.closed).toEqual([paths.repo, paths.repo, paths.repo])
+  expect(listening).toBe(0)
 })

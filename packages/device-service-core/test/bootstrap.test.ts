@@ -204,6 +204,26 @@ describe("device service bootstrap", () => {
     expect(calls.connect).toBe(0)
   })
 
+  // omo#13114: the typed refusal of an install that found a newer verified release reaches the caller as its own state.
+  test("an install that finds a newer release installed stops as newer_installed and never connects", async () => {
+    const { deps, calls } = harness(home(), {
+      install: async () => ({
+        ok: false,
+        state: "newer_installed",
+        action: "OmO device service 1.5.0 is installed.",
+        reason: "newer_installed",
+      }),
+    })
+    expect(await bootstrapDeviceService(deps)).toEqual({
+      kind: "stopped",
+      state: "newer_installed",
+      notice: "OmO device service 1.5.0 is installed.",
+      exitCode: 3,
+      reason: "newer_installed",
+    })
+    expect(calls.connect).toBe(0)
+  })
+
   test.skipIf(process.platform === "win32")(
     "a running service that only times out its handshake is never reinstalled",
     async () => {

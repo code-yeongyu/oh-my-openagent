@@ -38,7 +38,7 @@ export function sessionControls({ execute, options }: SessionExecution, operator
         async (current, value, _operationId, callerId) => {
           const located = await locateControl(options, current, value.thread, value.all_scope, callerId)
           if (located.kind === "error") return located.result
-          if (located.kind === "not_live") return notLiveAnswer("control", located)
+          if (located.kind === "ended") return notLiveAnswer("control", located)
           return await interruptThread(located.control, value.turn_id)
         },
         call.signal,
@@ -104,7 +104,7 @@ export function sessionControls({ execute, options }: SessionExecution, operator
         async (current, value, operationId, callerId) => {
           const located = await locateControl(options, current, value.thread, value.all_scope, callerId)
           if (located.kind === "error") return located.result
-          if (located.kind === "not_live") return notLiveAnswer("control", located)
+          if (located.kind === "ended") return notLiveAnswer("control", located)
           // #14939: the call's operation id is the switch's effect id, so a retried call is answered from the holder's ledger.
           return await setModelOn(located.control, value.model, value.provider, value.reasoning, {
             effectId: modelSwitchEffectId(`session:${callerId}`, operationId),
@@ -121,7 +121,7 @@ export function sessionControls({ execute, options }: SessionExecution, operator
         async (current, value, _operationId, callerId) => {
           const located = await locateControl(options, current, value.thread, value.all_scope, callerId)
           if (located.kind === "error") return located.result
-          if (located.kind === "not_live") return notLiveAnswer("control", located)
+          if (located.kind === "ended") return notLiveAnswer("control", located)
           return await setThinkingLevelOn(located.control, value.reasoning, value.scope)
         },
         call.signal,

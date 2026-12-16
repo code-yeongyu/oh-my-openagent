@@ -431,7 +431,7 @@ describe("notificationMessages", () => {
       config: {
         categories: {
           quick: { model: "devin/swe-2-low" },
-          "deep-low": { models: ["devin/swe-2-max", { model: "devin/swe-2-high-lite" }] },
+          deep: { models: ["devin/swe-2-max", { model: "devin/swe-2-high-lite" }] },
           writing: { model: "devin/swe-2-high", fallback_models: ["devin/swe-2"] },
         },
         agents: { scout: { model: "devin/swe-2-medium" } },
@@ -448,7 +448,7 @@ describe("notificationMessages", () => {
     expect(notices).toEqual([
       {
         message:
-          "OmO Native: Devin does not serve devin/swe-2-low (categories.quick.model), devin/swe-2-high-lite (categories.deep-low.models[1]), devin/swe-2 (categories.writing.fallback_models[0]); SWE-2 runs as devin/swe-2-medium, devin/swe-2-high or devin/swe-2-max",
+          "OmO Native: Devin does not serve devin/swe-2-low (categories.quick.model), devin/swe-2-high-lite (categories.deep.models[1]), devin/swe-2 (categories.writing.fallback_models[0]); SWE-2 runs as devin/swe-2-medium, devin/swe-2-high or devin/swe-2-max",
         type: "warning",
       },
     ])
@@ -519,6 +519,83 @@ describe("notificationMessages", () => {
 
     // then
     expect(notices).toEqual([])
+  })
+
+  test("#given migration diagnostics naming not-imported keys #when notices are built #then one warning names the keys and the backup location without values", () => {
+    // given
+    const legacyBackupPath =
+      "/home/alice/.omo/migration-backup-2026-11-22T00-00-00-000Z-opencode-config/.config/opencode/oh-my-openagent.json"
+    const migration: SenpiStartupMigrationResult = {
+      journalResumed: false,
+      migratedFrom: ["/home/alice/.config/opencode/oh-my-openagent.json"],
+      results: [
+        {
+          diagnostics: ["not imported: agents"],
+          journalResumed: false,
+          preview: {
+            backupMoves: [{ from: "/home/alice/.config/opencode/oh-my-openagent.json", to: legacyBackupPath }],
+            targetPath: "/home/alice/.omo/omo.jsonc",
+            transform: {},
+          },
+          status: "migrated",
+        },
+      ],
+    }
+    const config: SenpiOmoConfigResult = { config: {}, diagnostics: [], layers: [], sources: [] }
+
+    // when
+    const notices = notificationMessages(migration, config)
+
+    // then
+    expect(notices).toEqual([
+      {
+        message: "OmO Native: migrated legacy configuration from /home/alice/.config/opencode/oh-my-openagent.json",
+        type: "info",
+      },
+      {
+        message: `OmO Native: configuration migration: not imported: agents; backup: ${legacyBackupPath}`,
+        type: "warning",
+      },
+    ])
+  })
+
+  test("#given user and project legacy configs that both drop the same key #when notices are built #then the key is named once, other diagnostics stay and both backups are named", () => {
+    // given
+    const userSource = "/home/alice/.config/opencode/oh-my-openagent.json"
+    const projectSource = "/work/app/.opencode/oh-my-openagent.json"
+    const userBackup = "/home/alice/.omo/migration-backup-2026-11-22T00-00-00-000Z-opencode-config/user.json"
+    const projectBackup = "/home/alice/.omo/migration-backup-2026-11-22T00-00-00-000Z-opencode-config/project.json"
+    const migrated = (diagnostics: string[], from: string, to: string, targetPath: string) => ({
+      diagnostics,
+      journalResumed: false,
+      preview: { backupMoves: [{ from, to }], targetPath, transform: {} },
+      status: "migrated" as const,
+    })
+    const migration: SenpiStartupMigrationResult = {
+      journalResumed: false,
+      migratedFrom: [userSource, projectSource],
+      results: [
+        migrated(["not imported: agents"], userSource, userBackup, "/home/alice/.omo/omo.jsonc"),
+        migrated(
+          ["not imported: agents", "skipped: categories.quick.model"],
+          projectSource,
+          projectBackup,
+          "/work/app/.omo/omo.jsonc",
+        ),
+      ],
+    }
+    const config: SenpiOmoConfigResult = { config: {}, diagnostics: [], layers: [], sources: [] }
+
+    // when
+    const notices = notificationMessages(migration, config)
+
+    // then
+    expect(notices.filter((notice) => notice.type === "warning")).toEqual([
+      {
+        message: `OmO Native: configuration migration: not imported: agents; skipped: categories.quick.model; backup: ${projectBackup}, ${userBackup}`,
+        type: "warning",
+      },
+    ])
   })
 
   test("#given only canonical and custom agent keys #when notices are built #then no alias-deprecated notice is produced", () => {

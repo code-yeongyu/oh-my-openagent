@@ -6,7 +6,7 @@ import type { EngineView, ModelSwaps, PolicyFinding } from "./types"
 
 const CURATED_AGENTS: readonly string[] = ["explore", "librarian", "plan-consultant", "plan-reviewer"]
 const CURATED_AGENT_KEYS: readonly RoutingKey[] = ["model", "models"]
-const DEEP_CATEGORIES = ["deep-low", "deep-high"] as const
+const DEEP_CATEGORIES = ["deep"] as const
 const UNSPECIFIED_CATEGORIES = ["unspecified-low", "unspecified-high"] as const
 const BULK_ROUTING_ENTRIES = 3
 const MODEL_KEYS = ["model", "models", "fallback_models"] as const
@@ -91,14 +91,6 @@ function routingFindings(input: PolicyInput): PolicyFinding[] {
         path: change.path,
         message: `${change.name} runs a curated model chain; changing it changes every spawn of that agent`,
         next_action: "leave the curated agent's chain alone unless the user asked for this exact change",
-      })
-    if (change.kind === "categories" && change.name === "deep-low")
-      findings.push({
-        rule: "deep_low_changed",
-        severity: "block",
-        path: change.path,
-        message: "deep-low is the default deep lane; changing its routing moves most deep work",
-        next_action: "ask the user before changing deep-low routing",
       })
   }
   const entries = new Set(changes.map((change) => `${change.kind}.${change.name}`))

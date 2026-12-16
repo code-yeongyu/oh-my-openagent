@@ -57,6 +57,14 @@ export function waitWithNext(wait: DeliveryWait, thread: string): DeliveryWait {
 }
 
 /**
+ * The receipt's delivery kind (FAP's names, #16509) for a turn the engine's admission answer proves: the engine and the
+ * store say `started` or `steered`, a receipt says `new_turn` or `steer`.
+ */
+export function turnDeliveryKind(admission: "started" | "steered"): "new_turn" | "steer" {
+  return admission === "started" ? "new_turn" : "steer"
+}
+
+/**
  * What a row the receiver admitted to its queue waits on, if anything: the engine-turn cap or the hold it was kept under,
  * or the approval its receiver was parked on.
  */
@@ -98,7 +106,7 @@ export function resultFromRow(
     return {
       ...base,
       delivery: {
-        kind: "queued",
+        kind: "follow_up",
         queue_position: Math.max(queuePosition, 1),
         waiting_on: waitWithNext(sessionWait, row.target_durable_id),
         ...promised,
@@ -106,13 +114,16 @@ export function resultFromRow(
     }
   if (row.state === "admitted" || row.state === "applied") {
     if (row.admission_kind === "started" || row.admission_kind === "steered") {
-      return { ...base, delivery: { kind: row.admission_kind, turn_id: String(row.turn_epoch ?? 0) } }
+      return {
+        ...base,
+        delivery: { kind: turnDeliveryKind(row.admission_kind), turn_id: String(row.turn_epoch ?? 0) },
+      }
     }
     const wait = admittedWait(row)
     const waiting: { readonly waiting_on?: DeliveryWait } = wait === undefined ? {} : { waiting_on: wait }
     return {
       ...base,
-      delivery: { kind: "queued", queue_position: Math.max(queuePosition, 1), ...waiting, ...promised },
+      delivery: { kind: "follow_up", queue_position: Math.max(queuePosition, 1), ...waiting, ...promised },
     }
   }
   if (row.state === "refused") {
@@ -146,7 +157,7 @@ export function resultFromRow(
   return {
     ...base,
     delivery: {
-      kind: offline ? "queued_offline" : "queued",
+      kind: offline ? "queued_offline" : "follow_up",
       queue_position: Math.max(queuePosition, 1),
       // Nothing will wake this session on its own: name the reopen that drains the queue (#15249).
       ...(offline

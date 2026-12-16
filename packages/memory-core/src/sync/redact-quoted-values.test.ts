@@ -31,6 +31,40 @@ describe("secret scanner: credential assignments whose value is quoted", () => {
     expect(masked).toBe('connect({ ***, user: "bob" })')
   })
 
+  it("#given a JSON password holding an escaped quote #when redacted #then the whole value is masked and the next member survives", () => {
+    // given
+    const json = String.raw`{"password":"abc\"SuffixExample9","user":"keepme"}`
+
+    // when
+    const masked = redactSecretLikeMaterial(json)
+
+    // then
+    expect(masked).toBe('{"***,"user":"keepme"}')
+    expect(masked).not.toContain("SuffixExample9")
+  })
+
+  it("#given an even backslash run before a quote #when redacted #then that quote closes the value", () => {
+    // given
+    const json = String.raw`{"password":"abcdef\\","user":"keepme"}`
+
+    // when
+    const masked = redactSecretLikeMaterial(json)
+
+    // then
+    expect(masked).toBe('{"***,"user":"keepme"}')
+  })
+
+  it("#given an odd backslash run before a quote #when redacted #then the escaped quote stays inside the value", () => {
+    // given
+    const text = String.raw`token = "a\\\"bcSuffix9" next`
+
+    // when
+    const masked = redactSecretLikeMaterial(text)
+
+    // then
+    expect(masked).toBe("*** next")
+  })
+
   it("#given a quoted value after a whitespace-split key #when scanned #then it is a split_credential_assignment", () => {
     // given
     const text = 'p a s s w o r d = "hunter2Abrx9"'

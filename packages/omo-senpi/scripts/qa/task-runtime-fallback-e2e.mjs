@@ -1,6 +1,6 @@
 #!/usr/bin/env node
 import { execFileSync, spawnSync } from "node:child_process"
-import { existsSync, mkdirSync, readFileSync, readdirSync, rmSync, writeFileSync } from "node:fs"
+import { existsSync, mkdirSync, readFileSync, readdirSync, renameSync, rmSync, writeFileSync } from "node:fs"
 import { createHash } from "node:crypto"
 import { homedir } from "node:os"
 import { delimiter, dirname, extname, isAbsolute, join, resolve } from "node:path"
@@ -363,10 +363,21 @@ if (process.platform === "win32" && /\.(cmd|bat)$/i.test(senpiBin)) {
   throw new Error(`SENPI_BIN resolved to a shell shim (${senpiBin}); point it at senpi.exe or the engine binary`)
 }
 
-async function runScenario(scenario, runner, outDir) {
+// How the scenario's parent process ended, kept apart from its checks so a failed spawn or a timeout is named.
+function processReceipt(runResult) {
+  return {
+    code: runResult?.status ?? null,
+    signal: runResult?.signal ?? null,
+    error: runResult?.error === undefined ? null : String(runResult.error),
+    timed_out: runResult?.error?.code === "ETIMEDOUT",
+  }
+}
+
+async function runScenario(scenario, runner, outDir, onProgress) {
   const scenarioOutDir = join(outDir, runner.name, scenario.name)
   mkdirSync(scenarioOutDir, { recursive: true })
   const sandbox = createSandbox()
+  onProgress({ stateDir: sandboxStateDir(sandbox) })
   const beforeCredentials = credentialDigest(realAgentDir)
   let afterCredentials = beforeCredentials
   let cleanup = "FAIL"
@@ -424,6 +435,7 @@ async function runScenario(scenario, runner, outDir) {
         maxBuffer: 64 * 1024 * 1024,
       },
     )
+    onProgress({ process: processReceipt(runResult) })
     settingsAfter = settingsDigest(sandbox)
     artifacts = { ...readTaskArtifacts(sandboxStateDir(sandbox)), settingsBefore, settingsAfter }
   } finally {
@@ -452,6 +464,7 @@ async function runScenario(scenario, runner, outDir) {
     runner: runner.name,
     scenario: scenario.name,
     checks,
+    process: processReceipt(runResult),
     task_id: artifacts.task?.task_id,
     execution_mode: artifacts.task?.execution_mode,
     runner_kind: artifacts.task?.runner_kind,
@@ -477,13 +490,47 @@ async function run() {
     if (unknown.length > 0) throw new Error(`unknown ${label}(s): ${unknown.join(", ")}`)
     return entries.filter((entry) => names === undefined || names.includes(entry.name))
   }
+  const plan = pick("TASK_RUNTIME_FALLBACK_RUNNERS", runners, "runner").flatMap((runner) =>
+    pick("TASK_RUNTIME_FALLBACK_SCENARIOS", scenarios, "scenario").map((scenario) => ({ runner, scenario })),
+  )
+  // Written before each scenario starts, so a driver killed mid-run still names the scenario it was in and
+  // the sandbox state directory its task record lives in.
+  const progress = {
+    state: "RUNNING",
+    active: null,
+    scenarios: plan.map(({ runner, scenario }) => ({ runner: runner.name, scenario: scenario.name, state: "PENDING" })),
+  }
+  const progressPath = join(outDir, "progress.json")
+  const saveProgress = () => {
+    writeFileSync(`${progressPath}.tmp`, `${JSON.stringify(progress, null, 2)}\n`)
+    renameSync(`${progressPath}.tmp`, progressPath)
+  }
+  saveProgress()
   const verdicts = []
-  for (const runner of pick("TASK_RUNTIME_FALLBACK_RUNNERS", runners, "runner")) {
-    for (const scenario of pick("TASK_RUNTIME_FALLBACK_SCENARIOS", scenarios, "scenario")) {
-      verdicts.push(await runScenario(scenario, runner, outDir))
+  for (const [index, { runner, scenario }] of plan.entries()) {
+    const entry = progress.scenarios[index]
+    entry.state = "RUNNING"
+    progress.active = { runner: runner.name, scenario: scenario.name }
+    saveProgress()
+    try {
+      const verdict = await runScenario(scenario, runner, outDir, (update) => {
+        Object.assign(entry, update)
+        saveProgress()
+      })
+      verdicts.push(verdict)
+      Object.assign(entry, { state: verdict.result, checks: verdict.checks, process: verdict.process })
+    } catch (error) {
+      Object.assign(entry, { state: "ERROR", error: String(error) })
+      progress.state = "ERROR"
+      saveProgress()
+      throw error
     }
+    progress.active = null
+    saveProgress()
   }
   const result = verdicts.every((verdict) => verdict.result === "PASS") ? "PASS" : "FAIL"
+  progress.state = result
+  saveProgress()
   const summary = { result, scenarios: verdicts }
   writeFileSync(join(outDir, "verdict.json"), `${JSON.stringify(summary, null, 2)}\n`)
   console.log(JSON.stringify(summary))
