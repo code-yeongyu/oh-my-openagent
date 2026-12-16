@@ -2,7 +2,7 @@ import { userHomeDir } from "@oh-my-opencode/utils/home-directory"
 import { type CredentialStore, credentialId } from "../keystore"
 import { type Credentials, serviceOrigin } from "../protocol"
 import { readRecoveryClock, type RecoveryClock } from "../recovery-clock"
-import { eligibleAttempt } from "../refresh-attempt"
+import { eligibleAttempt, eligibleLegacyAttempt } from "../refresh-attempt"
 import { type SignedOutMarker, readSignedOutMarker, signedOutMarkerPath } from "../signed-out-marker"
 import { type CallOutcome, ok, refusedWith } from "./outcome"
 
@@ -39,7 +39,7 @@ export type ShowDependencies = {
 const isAttemptRecord = (value: unknown): value is { readonly state?: unknown } =>
   typeof value === "object" && value !== null && !Array.isArray(value)
 
-// `uncertain` is in progress only while a protocol-2 attempt is still eligible on this boot. No attempt, an exhausted
+// `uncertain` is in progress only while the original attempt is still eligible on this boot. No attempt, an exhausted
 // attempt, or one the recovery clock rejects (deadline, reboot, clock loss) is terminal: `omo token` already ends that
 // session, and the desktop must not treat it as a renewal still running.
 async function reportedRefreshState(current: Credentials, origin: string, clock: RecoveryClock): Promise<string> {
@@ -47,9 +47,12 @@ async function reportedRefreshState(current: Credentials, origin: string, clock:
   const attempt = current.refreshAttempt
   if (attempt === undefined || attempt === null) return "expired"
   if (isAttemptRecord(attempt) && attempt.state === "exhausted") return "expired"
-  if (current.owner === undefined) return "expired"
-  const eligible = eligibleAttempt(attempt, serviceOrigin(origin), current.owner, current.refreshToken, await clock())
-  return eligible === null ? "expired" : "uncertain"
+  const api = serviceOrigin(origin)
+  const reading = await clock()
+  const eligible =
+    eligibleLegacyAttempt(attempt, api, current, reading) ??
+    (current.owner && eligibleAttempt(attempt, api, current.owner, current.refreshToken, reading))
+  return eligible ? "uncertain" : "expired"
 }
 
 export async function accountShow(

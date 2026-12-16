@@ -1,0 +1,94 @@
+name: Refresh release-state landing
+
+# #16744: a release-state landing PR rewrites the version inside the committed generated files, so every dev merge
+# that regenerates them makes the landing PR conflict and its armed auto-merge never fires. On every dev push, a
+# landing that no longer merges into dev is regenerated on the new dev tip by publish.yml's own landing step (the same
+# step the release and its dry run run) and force-pushed, so it reaches MERGED without a manual merge or rerun.
+on:
+  push:
+    branches: [dev]
+  workflow_dispatch:
+
+# A newer dev push makes a refresh in flight stale: only the latest dev tip is worth landing on.
+concurrency:
+  group: refresh-release-state
+  cancel-in-progress: true
+
+permissions:
+  contents: read
+
+jobs:
+  refresh:
+    if: github.repository == 'code-yeongyu/oh-my-openagent'
+    runs-on: ubuntu-24.04
+    timeout-minutes: 60
+    env:
+      RELEASE_REF: dev
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          fetch-depth: 0
+          persist-credentials: false
+
+      - name: Plan the refresh of open landing PRs
+        id: plan
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          set -euo pipefail
+          branches="$(gh pr list --repo "$GITHUB_REPOSITORY" --base dev --state open --limit 100 --json headRefName \
+            --jq '.[].headRefName | select(test("^release/v[^/]+-source-state$"))')"
+          plan="$RUNNER_TEMP/refresh-plan"
+          : > "$plan"
+          if [ -n "$branches" ]; then
+            mapfile -t landings <<< "$branches"
+            for branch in "${landings[@]}"; do git fetch -q origin "refs/heads/${branch}:refs/remotes/origin/${branch}"; done
+            bash .github/scripts/release-state-refresh-plan.sh origin/dev "${landings[@]}" | tee "$plan"
+          fi
+          echo "plan=$plan" >> "$GITHUB_OUTPUT"
+          grep -q '^refresh ' "$plan" && echo "refresh=true" >> "$GITHUB_OUTPUT" || echo "Nothing to refresh."
+
+      - uses: oven-sh/setup-bun@v2
+        if: steps.plan.outputs.refresh == 'true'
+        with:
+          bun-version: "1.4.4"
+
+      - uses: actions/setup-node@v7
+        if: steps.plan.outputs.refresh == 'true'
+        with:
+          node-version: "24"
+
+      # The push needs a credential that starts workflows, so the landing PR's CI runs on the refreshed head.
+      - name: Regenerate and push each conflicting landing
+        if: steps.plan.outputs.refresh == 'true'
+        env:
+          GH_TOKEN: ${{ secrets.GH_PAT }}
+          PLAN: ${{ steps.plan.outputs.plan }}
+        run: |
+          set -euo pipefail
+          landing_step="$RUNNER_TEMP/landing-step.sh"
+          git show "${GITHUB_SHA}:.github/workflows/publish.yml" |
+            yq '.jobs["land-release-state"].steps[] | select(.id == "landing") | .run' > "$landing_step"
+          [ -s "$landing_step" ] || { echo "::error::publish.yml at ${GITHUB_SHA} declares no landing step."; exit 1; }
+          git remote set-url origin "https://x-access-token:${GH_TOKEN}@github.com/${GITHUB_REPOSITORY}.git"
+          trap 'git remote set-url origin "https://github.com/${GITHUB_REPOSITORY}.git"' EXIT
+          while read -r action branch head stamp version native; do
+            [ "$action" = refresh ] || continue
+            STAMP_SHA="$stamp" VERSION="$version" OMO_AI_VERSION="$native" GITHUB_OUTPUT=/dev/null bash "$landing_step"
+            landing="$(git rev-parse HEAD)"
+            git push --force-with-lease="refs/heads/${branch}:${head}" origin "${landing}:refs/heads/${branch}"
+            number="$(gh pr list --repo "$GITHUB_REPOSITORY" --head "$branch" --base dev --state open --json number --jq '.[0].number')"
+            gh pr merge "$number" --repo "$GITHUB_REPOSITORY" --merge --auto --delete-branch=false
+            echo "Refreshed #${number} (${branch}) from ${head} to ${landing} on dev $(git rev-parse "${landing}^1")." >> "$GITHUB_STEP_SUMMARY"
+          done < "$PLAN"
+
+      - name: Write job summary
+        if: always()
+        shell: bash
+        env:
+          JOB_SUMMARY_TITLE: Release-state landing refresh
+          JOB_SUMMARY_STATUS: ${{ job.status }}
+          JOB_SUMMARY_DETAILS: |
+            - Regenerates every open release-state landing PR that no longer merges into dev on the new dev tip, with publish.yml's landing step, and re-arms its auto-merge.
+          JOB_SUMMARY_NEXT: "If this failed, read the landing step's error above; land the stamp by hand (#14818) if it repeats."
+        run: GITHUB_STEP_SUMMARY="$GITHUB_STEP_SUMMARY" bash .github/scripts/write-job-summary.sh
