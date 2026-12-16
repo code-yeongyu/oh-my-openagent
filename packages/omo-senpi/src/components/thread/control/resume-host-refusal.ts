@@ -60,7 +60,7 @@ export function hostNotReady(thread: string, code: string, retryAfterMs?: number
   return {
     kind: "error",
     error: threadToolFailure(
-      overloaded ? "overloaded" : "host_unavailable",
+      overloaded ? "overloaded" : "device_unavailable",
       `The session was not resumed: its host is not taking requests (${code}).`,
       overloaded ? NEXT_ACTION.host_overloaded : (NEXT_ACTION[code] ?? NEXT_ACTION.host_unavailable),
       { thread, reason: code, effect: "none", ...(retryAfterMs === undefined ? {} : { retry_after_ms: retryAfterMs }) },
@@ -72,7 +72,7 @@ function notAuthenticated(thread: string, code: string): ResumeAnswer {
   return {
     kind: "error",
     error: threadToolFailure(
-      "host_unavailable",
+      "device_unavailable",
       `The session was not resumed: this client and the holding host did not authenticate each other (${code}).`,
       "Nothing was sent. Resume from a session or omo command of the same agent dir as the host, or run omo host ensure --json on this device.",
       { thread, reason: code, effect: "none" },
@@ -89,7 +89,7 @@ export function helloRefused(thread: string, hello: RpcObject): ResumeAnswer {
   return {
     kind: "error",
     error: threadToolFailure(
-      "host_unavailable",
+      "device_unavailable",
       "The session was not resumed: the holding host refused the protocol handshake.",
       "Nothing was sent. Read the session with thread_read (tool.thread_read() in an eval cell), then retry the resume.",
       { thread, reason: "hello_refused", ...(typeof code === "string" ? { host_code: code } : {}), effect: "none" },

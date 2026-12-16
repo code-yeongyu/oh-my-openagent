@@ -65,7 +65,7 @@ test("#given a host whose supervisor is stopping #when a peer resumes #then it a
   const { result, sent } = await resume(() => ok({ capabilities: [], lifecycle: "stopping" }))
   expect(result).toMatchObject({
     kind: "error",
-    error: { code: "host_unavailable", details: { thread: "rpc-1", reason: "host_stopping", effect: "none" } },
+    error: { code: "device_unavailable", details: { thread: "rpc-1", reason: "host_stopping", effect: "none" } },
   })
   expect(sent).toEqual(["get_protocol_info"])
 })
@@ -74,7 +74,7 @@ test("#given a host whose engine stopped answering #when a peer resumes #then no
   const { result, sent } = await resume(() => ok({ capabilities: CAPS, lifecycle: "unresponsive" }))
   expect(result).toMatchObject({
     kind: "error",
-    error: { code: "host_unavailable", details: { reason: "host_unresponsive" } },
+    error: { code: "device_unavailable", details: { reason: "host_unresponsive" } },
   })
   expect(sent).toEqual(["get_protocol_info"])
 })
@@ -83,7 +83,7 @@ test("#given a host that refuses the hello for authentication #when a peer resum
   const { result } = await resume(() => refused("auth_required"))
   expect(result).toMatchObject({
     kind: "error",
-    error: { code: "host_unavailable", details: { reason: "auth_required" } },
+    error: { code: "device_unavailable", details: { reason: "auth_required" } },
   })
 })
 
@@ -121,7 +121,7 @@ test("#given a host that starts stopping after the hello #when its supervisor re
   )
   expect(result).toMatchObject({
     kind: "error",
-    error: { code: "host_unavailable", details: { reason: "host_stopping" } },
+    error: { code: "device_unavailable", details: { reason: "host_stopping" } },
   })
   expect(sent).not.toContain("resume_session")
 })
@@ -136,7 +136,7 @@ test("#given the supervisor refuses resume_session itself #when a peer resumes #
   )
   expect(result).toMatchObject({
     kind: "error",
-    error: { code: "host_unavailable", details: { reason: "host_unresponsive" } },
+    error: { code: "device_unavailable", details: { reason: "host_unresponsive" } },
   })
 })
 
