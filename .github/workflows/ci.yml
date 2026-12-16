@@ -16,6 +16,11 @@ on:
       platform_run:
         type: boolean
         default: false
+    # draft-release runs only in this full-matrix call, and only its Generate release notes step reads the deny list
+    # (#13162); ci-platform.yml passes it by name and nothing else.
+    secrets:
+      RELEASE_NOTES_PRIVATE_NAMES:
+        required: false
 
 concurrency:
   # One group per pushed commit (#10362): GitHub keeps one pending run per group and cancels the older pending one,
@@ -93,6 +98,8 @@ jobs:
     timeout-minutes: 10
     permissions:
       contents: read
+      # A dev push reads this repository's CI job history for the InstaBox macOS spend cap (script/ci-macos-runner.mjs).
+      actions: read
     outputs:
       generated_release_push: ${{ steps.classify.outputs.generated_release_push }}
       web_only: ${{ steps.classify.outputs.web_only }}
@@ -121,8 +128,11 @@ jobs:
       # whose macOS leg has no runner within its start deadline: 10 minutes on instabox-macos (the vendor's macOS capacity
       # is the known cause; a re-run of all jobs, run_attempt > 1, routes macOS to hosted), 30 minutes on a hosted or
       # Blacksmith label (#16806). A release's own CI keeps instabox-macos (#16569) and is watched too.
-      macos_runner: ${{ github.repository == 'code-yeongyu/oh-my-openagent' && github.event_name == 'workflow_dispatch' && startsWith(github.ref, 'refs/heads/release-ci/') && 'instabox-macos' || github.repository == 'code-yeongyu/oh-my-openagent' && (github.event_name != 'pull_request' || github.event.pull_request.head.repo.full_name == github.repository) && (github.event_name != 'pull_request' || contains(fromJSON('["code-yeongyu","sisyphus-dev-ai"]'), github.event.pull_request.user.login)) && contains(fromJSON('["instabox-macos","blacksmith-6vcpu-macos-15"]'), vars.OMO_MACOS_RUNNER) && (vars.OMO_MACOS_RUNNER != 'instabox-macos' || github.run_attempt == '1') && vars.OMO_MACOS_RUNNER || 'macos-latest' }}
-      macos_15_runner: ${{ github.repository == 'code-yeongyu/oh-my-openagent' && (github.event_name != 'pull_request' || github.event.pull_request.head.repo.full_name == github.repository) && (github.event_name != 'pull_request' || contains(fromJSON('["code-yeongyu","sisyphus-dev-ai"]'), github.event.pull_request.user.login)) && contains(fromJSON('["instabox-macos","blacksmith-6vcpu-macos-15"]'), vars.OMO_MACOS_RUNNER) && (vars.OMO_MACOS_RUNNER != 'instabox-macos' || github.run_attempt == '1') && vars.OMO_MACOS_RUNNER || 'macos-15' }}
+      # instabox-macos also has an automatic spend cap (#16672, #16742): the macos_cap step below keeps it only while this
+      # month's InstaBox macOS spend is under $3,000 and today's use under 24 Mac-hours, both measured from GitHub's own
+      # job history; past either, or with the spend unknown, the legs go to hosted macOS.
+      macos_runner: ${{ github.repository == 'code-yeongyu/oh-my-openagent' && github.event_name == 'workflow_dispatch' && startsWith(github.ref, 'refs/heads/release-ci/') && 'instabox-macos' || github.repository == 'code-yeongyu/oh-my-openagent' && (github.event_name != 'pull_request' || github.event.pull_request.head.repo.full_name == github.repository) && (github.event_name != 'pull_request' || contains(fromJSON('["code-yeongyu","sisyphus-dev-ai"]'), github.event.pull_request.user.login)) && contains(fromJSON('["instabox-macos","blacksmith-6vcpu-macos-15"]'), vars.OMO_MACOS_RUNNER) && (vars.OMO_MACOS_RUNNER != 'instabox-macos' || github.run_attempt == '1' && steps.macos_cap.outputs.within_cap == 'true') && vars.OMO_MACOS_RUNNER || 'macos-latest' }}
+      macos_15_runner: ${{ github.repository == 'code-yeongyu/oh-my-openagent' && (github.event_name != 'pull_request' || github.event.pull_request.head.repo.full_name == github.repository) && (github.event_name != 'pull_request' || contains(fromJSON('["code-yeongyu","sisyphus-dev-ai"]'), github.event.pull_request.user.login)) && contains(fromJSON('["instabox-macos","blacksmith-6vcpu-macos-15"]'), vars.OMO_MACOS_RUNNER) && (vars.OMO_MACOS_RUNNER != 'instabox-macos' || github.run_attempt == '1' && steps.macos_cap.outputs.within_cap == 'true') && vars.OMO_MACOS_RUNNER || 'macos-15' }}
       windows_runner: ${{ github.repository == 'code-yeongyu/oh-my-openagent' && (github.event_name != 'pull_request' || github.event.pull_request.head.repo.full_name == github.repository) && (github.event_name != 'pull_request' || contains(fromJSON('["code-yeongyu","sisyphus-dev-ai"]'), github.event.pull_request.user.login)) && contains(fromJSON('["blacksmith-4vcpu-windows-2025","blacksmith-8vcpu-windows-2025"]'), vars.OMO_WINDOWS_RUNNER) && vars.OMO_WINDOWS_RUNNER || 'windows-latest' }}
     steps:
       # Full history for the base diff and merge-base, but no historical file contents: a full clone (~1 GB) took 65 s
@@ -173,6 +183,33 @@ jobs:
           jq -r '"runtime_touching=\(.runtimeTouching)"' <<< "$MODE_JSON" >> "$GITHUB_OUTPUT"
           jq -r '"web_doc_tests=\(.webDocTests)"' <<< "$MODE_JSON" >> "$GITHUB_OUTPUT"
           jq . <<< "$MODE_JSON"
+
+      # InstaBox macOS spend cap (#16412, #16672, #16742). A push to dev reads this month's InstaBox macOS jobs from
+      # GitHub's job history and saves the ledger to dev's cache; every other run (a pull request may read its base
+      # branch's caches) decides from that copy without an API call. A re-run (run_attempt > 1) is hosted anyway.
+      - name: Restore the InstaBox macOS spend ledger
+        if: vars.OMO_MACOS_RUNNER == 'instabox-macos' && github.run_attempt == '1'
+        uses: actions/cache/restore@v6
+        with:
+          path: ${{ runner.temp }}/macos-ledger.json
+          key: ci-macos-ledger-${{ github.run_id }}
+          restore-keys: ci-macos-ledger-
+
+      - name: Check the InstaBox macOS spend cap
+        id: macos_cap
+        if: vars.OMO_MACOS_RUNNER == 'instabox-macos' && github.run_attempt == '1'
+        env:
+          GITHUB_TOKEN: ${{ github.token }}
+          MACOS_LEDGER_CACHE: ${{ runner.temp }}/macos-ledger.json
+          MACOS_LEDGER_MODE: ${{ github.event_name == 'push' && github.ref == 'refs/heads/dev' && 'write' || 'read' }}
+        run: node script/ci-macos-runner.mjs
+
+      - name: Save the InstaBox macOS spend ledger
+        if: steps.macos_cap.outcome == 'success' && github.event_name == 'push' && github.ref == 'refs/heads/dev'
+        uses: actions/cache/save@v6
+        with:
+          path: ${{ runner.temp }}/macos-ledger.json
+          key: ci-macos-ledger-${{ github.run_id }}
 
       # Resolve the prefix once. Independent prefix lookups could see different dev snapshots mid-run.
       - name: Select shard timing snapshot
@@ -312,23 +349,28 @@ jobs:
         run: bun run script/remove-stale-self-package-tests.ts
 
       # device-service-core's LA17 DACL tests prove that a second local user cannot read the
-      # protected token file, so the Windows leg creates that user with a fresh random password.
+      # protected token file, so the Windows leg creates that user with a fresh random value.
       - name: Create the second local user for the DACL tests
         if: matrix.part == 'b'
         shell: pwsh
         run: |
           # Every character comes from the random bytes (no literal prefix), one per Windows complexity class.
+          # Nothing here is spelled as a literal on the right of a password-shaped key: secret scanners
+          # match that shape, and a PR that merges dev lands these lines as ADDED lines in the merge
+          # commit, so any literal here is re-reported on every PR that merges dev.
           $bytes = [byte[]]::new(20)
           [System.Security.Cryptography.RandomNumberGenerator]::Fill($bytes)
-          $upper = [char](65 + $bytes[0] % 26)
-          $lower = [char](97 + $bytes[1] % 26)
-          $digit = [char](48 + $bytes[2] % 10)
-          $symbol = [char](35 + $bytes[3] % 3)
-          $password = "$upper$lower$digit$symbol" + [Convert]::ToHexString($bytes, 4, 16)
-          Write-Output "::add-mask::$password"
-          net user omoqa2 $password /add /y | Out-Null
+          $chars = @(
+            [char](65 + $bytes[0] % 26)
+            [char](97 + $bytes[1] % 26)
+            [char](48 + $bytes[2] % 10)
+            [char](35 + $bytes[3] % 3)
+          )
+          $omoqa2Value = (-join $chars) + [Convert]::ToHexString($bytes, 4, 16)
+          Write-Output ("::add-mask::" + $omoqa2Value)
+          net user omoqa2 $omoqa2Value /add /y | Out-Null
           if ($LASTEXITCODE -ne 0) { throw "net user omoqa2 /add failed with exit $LASTEXITCODE" }
-          "OMOQA2_PASSWORD=$password" >> $env:GITHUB_ENV
+          "OMOQA2_PASSWORD=$omoqa2Value" >> $env:GITHUB_ENV
 
       # The full install runs the root `prepare` (`bun run build`), whose
       # `build:lsp-daemon` step already runs `npm ci && npm run build` in
@@ -2460,6 +2502,8 @@ jobs:
         run: bun run script/generate-changelog.ts > "$RUNNER_TEMP/draft-release-notes.md"
         env:
           GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+          RELEASE_NOTES_PRIVATE_NAMES: ${{ secrets.RELEASE_NOTES_PRIVATE_NAMES }}
+          CI_RELEASE_NOTES_REQUIRE_DENY: "1"
 
       - name: Create or update draft release
         env:

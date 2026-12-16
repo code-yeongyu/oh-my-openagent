@@ -107,6 +107,7 @@ describe("B8: an unexpected exception on every thread surface", () => {
       thread_read: { thread: "dur-local" },
       thread_send: { thread: "dur-local", message: "hi" },
       thread_interrupt: { thread: "dur-local" },
+      thread_restart: { thread: "dur-local" },
       thread_retract: { thread: "dur-local", turn_id: "7" },
       thread_close: { thread: "dur-local" },
       thread_rename: { thread: "dur-local", name: "renamed" },

@@ -1,4 +1,4 @@
-// Vendored from sisyphuslabs/omo-relay-daemon@88e58154bb592d781446a62a3d8d912769675079 packages/local-api/src/chunking.ts
+// Vendored from sisyphuslabs/omo-relay-daemon@23f50ae4b8a9f857c4d693b6fc9ce25c88e3913e packages/local-api/src/chunking.ts
 import { fromBase64 } from "./bytes-encoding.ts";
 import { protocolViolation } from "./errors.ts";
 import { chunkPayload, LOCAL_BLOB_MAX, LOCAL_CHUNK_MAX, sha256Hex } from "./limits.ts";

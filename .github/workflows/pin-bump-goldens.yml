@@ -5,13 +5,17 @@ name: Senpi pin-bump goldens
 # On a pull request that changes the pin, this re-records the linux-x64 EQ.omo goldens (E21-E24) and the sdk-parity
 # goldens in CI's environment and commits them to the pull request branch. A fork branch cannot be written, so there
 # the job fails with the exact commands instead.
+#
+# The push uses the bundle bot GitHub App's installation token, because a push made with GITHUB_TOKEN starts no workflow
+# and left the pull request head without CI (#16952). The App key lives only in the push job, which runs no code from
+# the pull request: record runs the branch's code without a write credential and hands over the goldens as a patch.
 on:
   pull_request:
     branches: [dev]
     paths: [package.json]
 
 permissions:
-  contents: write
+  contents: read
 
 concurrency:
   group: ${{ github.workflow }}-${{ github.event.pull_request.number }}
@@ -26,14 +30,18 @@ env:
 jobs:
   record:
     name: re-record goldens for a senpi pin bump
-    runs-on: ubuntu-24.04
+    # The runner of ci.yml senpi-eq (ci-mode's linux_runner), which compares these goldens.
+    runs-on: ${{ github.repository == 'code-yeongyu/oh-my-openagent' && (github.event_name != 'pull_request' || github.event.pull_request.head.repo.full_name == github.repository) && 'instabox-large' || 'ubuntu-26.04' }}
     timeout-minutes: 40
+    outputs:
+      stale: ${{ steps.goldens.outputs.stale }}
     steps:
       - uses: actions/checkout@v7
         with:
-          ref: ${{ github.event.pull_request.head.ref }}
+          ref: ${{ github.event.pull_request.head.sha }}
           repository: ${{ github.event.pull_request.head.repo.full_name }}
           fetch-depth: 0
+          persist-credentials: false
 
       - name: Did this pull request change the senpi pin?
         id: pin
@@ -81,25 +89,34 @@ jobs:
           bun script/sdk-parity/scenario-run.ts --out script/sdk-parity/goldens.json
           git status --short -- packages/omo-senpi/scripts/qa/fused-equivalence-golden script/sdk-parity/goldens.json
 
-      - name: Commit the re-recorded goldens to the pull request branch
+      - name: Collect the re-recorded goldens
+        id: goldens
         if: steps.pin.outputs.changed == 'true'
         env:
           SAME_REPO: ${{ github.event.pull_request.head.repo.full_name == github.repository }}
-          HEAD_REF: ${{ github.event.pull_request.head.ref }}
         run: |
           set -euo pipefail
           paths=(packages/omo-senpi/scripts/qa/fused-equivalence-golden/linux-x64 packages/omo-senpi/scripts/qa/fused-equivalence-golden/runtime-build.json script/sdk-parity/goldens.json)
           if git diff --quiet -- "${paths[@]}"; then
             echo "goldens already match the pinned engine"
+            echo "stale=false" >> "$GITHUB_OUTPUT"
             exit 0
           fi
           if [ "$SAME_REPO" != "true" ]; then
             echo "::error::the senpi pin changed and the goldens are stale; on this branch run the 'Re-record' step's commands and commit ${paths[*]}"
             exit 1
           fi
-          git -c user.name="github-actions[bot]" -c user.email="41898282+github-actions[bot]@users.noreply.github.com" \
-            commit -m "test: re-record goldens for the senpi pin bump" -- "${paths[@]}"
-          git push origin "HEAD:${HEAD_REF}"
+          mkdir -p "$RUNNER_TEMP/goldens"
+          git diff --binary -- "${paths[@]}" > "$RUNNER_TEMP/goldens/goldens.patch"
+          echo "stale=true" >> "$GITHUB_OUTPUT"
+
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7
+        if: steps.goldens.outputs.stale == 'true'
+        with:
+          name: pin-bump-goldens
+          path: ${{ runner.temp }}/goldens/goldens.patch
+          retention-days: 1
+          if-no-files-found: error
 
       - name: Write job summary
         if: always()
@@ -112,3 +129,58 @@ jobs:
             - Re-records the linux-x64 EQ.omo goldens and the sdk-parity goldens with the pinned engine, and commits them to a same-repo branch.
           JOB_SUMMARY_NEXT: On a fork, run the Re-record step's commands on the branch and commit the goldens it names.
         run: GITHUB_STEP_SUMMARY="$GITHUB_STEP_SUMMARY" bash .github/scripts/write-job-summary.sh
+
+  push:
+    name: commit the re-recorded goldens to the pull request branch
+    needs: record
+    if: needs.record.outputs.stale == 'true' && github.event.pull_request.head.repo.full_name == github.repository
+    runs-on: ubuntu-24.04
+    timeout-minutes: 10
+    steps:
+      # Contents write only; the token is revoked when the job ends.
+      - id: app-token
+        uses: actions/create-github-app-token@f418cff399f7aef4c2f0ad47e25ca7a6abbdd6fc # v3.4.0
+        with:
+          app-id: ${{ secrets.OMO_BUNDLE_BOT_APP_ID }}
+          private-key: ${{ secrets.OMO_BUNDLE_BOT_PRIVATE_KEY }}
+          permission-contents: write
+
+      # The exact head record judged: if the branch moved since, the push below is refused as a non-fast-forward.
+      - uses: actions/checkout@v7
+        with:
+          ref: ${{ github.event.pull_request.head.sha }}
+          token: ${{ steps.app-token.outputs.token }}
+
+      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8
+        with:
+          name: pin-bump-goldens
+          path: ${{ runner.temp }}/goldens
+
+      - name: Commit the re-recorded goldens to the pull request branch
+        env:
+          HEAD_REF: ${{ github.event.pull_request.head.ref }}
+        run: |
+          set -euo pipefail
+          git apply --index "$RUNNER_TEMP/goldens/goldens.patch"
+          # The patch comes from a job that ran the branch's code: commit nothing outside the golden paths.
+          outside="$(git diff --cached --name-only | grep -vE '^(packages/omo-senpi/scripts/qa/fused-equivalence-golden/(linux-x64/|runtime-build\.json$)|script/sdk-parity/goldens\.json$)' || true)"
+          if [ -n "$outside" ]; then
+            echo "::error::the goldens patch touches paths outside the goldens: ${outside}"
+            exit 1
+          fi
+          git -c user.name="github-actions[bot]" -c user.email="41898282+github-actions[bot]@users.noreply.github.com" \
+            commit -m "test: re-record goldens for the senpi pin bump"
+          git push origin "HEAD:${HEAD_REF}"
+
+      # Inline, not .github/scripts/write-job-summary.sh: this job holds the App token and runs no file from the branch.
+      - name: Write job summary
+        if: always()
+        env:
+          JOB_STATUS: ${{ job.status }}
+          HEAD_REF: ${{ github.event.pull_request.head.ref }}
+        run: |
+          {
+            echo "### Senpi pin-bump goldens push: ${JOB_STATUS}"
+            echo "- Commits the re-recorded goldens to \`${HEAD_REF}\` with the bundle bot App token, so CI runs on the new head."
+            echo "- On a refused push (the branch moved), re-run the workflow on the new head."
+          } >> "$GITHUB_STEP_SUMMARY"
