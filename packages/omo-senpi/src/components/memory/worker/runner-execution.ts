@@ -1,4 +1,5 @@
 import { existsSync } from "@oh-my-opencode/memory-core/fs"
+import { refreshableModelCatalog } from "@oh-my-opencode/senpi-task"
 import { join } from "node:path"
 import { memoryHookChecker } from "./spawn-supervisor-support"
 
@@ -65,6 +66,7 @@ export async function executeReflectionRun(input: {
       ...resolution.fallbacks,
     ]
     const env = options.env ?? process.env
+    const catalog = refreshableModelCatalog(options.resolveModelRegistry())
     let launched = false
     await (options.resolveAndPreflightLaunch ?? resolveAndPreflightMemoryLaunch)({
       candidates,
@@ -73,6 +75,7 @@ export async function executeReflectionRun(input: {
       env,
       envFlag: "SENPI_MEMORY_REFLECTION",
       configSources: loaded.sources,
+      ...(catalog === undefined ? {} : { catalog }),
       warn: (message, details) => options.logger?.warn(message, details),
       surfaceName: "reflection",
       attempt: async (candidate, attemptNumber, nextAttempt) => {

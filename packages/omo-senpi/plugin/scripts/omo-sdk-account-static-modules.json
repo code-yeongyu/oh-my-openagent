@@ -220,6 +220,7 @@
     "packages/memory-core/src/locks/process-start-time.ts",
     "packages/memory-core/src/locks/publish.ts",
     "packages/memory-core/src/locks/stale-owner.ts",
+    "packages/memory-core/src/locks/win32-process-image.ts",
     "packages/memory-core/src/memfs/expiry.ts",
     "packages/memory-core/src/memfs/frontmatter-entries.ts",
     "packages/memory-core/src/memfs/frontmatter-keys.ts",

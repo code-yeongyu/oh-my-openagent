@@ -1,5 +1,10 @@
 // EQ.omo observation (fused-equivalence-e2e.mjs): the senpi harness's collectors plus the plugin's own rules.
-import { dropTimestampOffsets, maskRuntimeBuild, splitStatusChannels } from "./fused-equivalence-support.mjs"
+import {
+  dropTimestampOffsets,
+  maskKernelBun,
+  maskRuntimeBuild,
+  splitStatusChannels,
+} from "./fused-equivalence-support.mjs"
 import { collectPluginState } from "./fused-equivalence-plugin-state.mjs"
 
 /**
@@ -85,6 +90,9 @@ export function observeOmo(run, observables, harness, settledStatus = []) {
     hostFacts: [...harness.hostFacts(), ...harness.childRuntimeFacts(run.childRuntime)],
   })
   return Object.fromEntries(
-    observables.map((id) => [id, maskRuntimeBuild(dropTimestampOffsets(normalize(raw[id])), run.runtimeBuildId)]),
+    observables.map((id) => [
+      id,
+      maskKernelBun(maskRuntimeBuild(dropTimestampOffsets(normalize(raw[id])), run.runtimeBuildId)),
+    ]),
   )
 }
