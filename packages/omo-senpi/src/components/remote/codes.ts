@@ -36,28 +36,28 @@ type Mapped = { readonly code: RemoteCode; readonly details?: Readonly<Record<st
 
 // How every code the local API (L0) or the device service raises reaches a caller. Typed over the whole vocabulary, so a
 // code the vendored client adds fails the typecheck here. The four lines the design names: handshake_timeout and closed
-// are host_unavailable, request_timeout is timeout (uncertain when it may have run, see failureFromError).
+// are device_unavailable, request_timeout is timeout (uncertain when it may have run, see failureFromError).
 const LOCAL_API_CODES: Readonly<Record<LocalApiCode, Mapped>> = {
-  handshake_timeout: { code: "host_unavailable" },
+  handshake_timeout: { code: "device_unavailable" },
   request_timeout: { code: "timeout" },
-  closed: { code: "host_unavailable" },
-  insecure_state_dir: { code: "host_unavailable" },
-  server_proof_invalid: { code: "host_unavailable" },
-  refused: { code: "host_unavailable" },
-  read_failed: { code: "host_unavailable" },
+  closed: { code: "device_unavailable" },
+  insecure_state_dir: { code: "device_unavailable" },
+  server_proof_invalid: { code: "device_unavailable" },
+  refused: { code: "device_unavailable" },
+  read_failed: { code: "device_unavailable" },
   host_not_answering: { code: "host_not_answering" },
-  signed_out: { code: "host_unavailable" },
-  sign_in_required: { code: "host_unavailable" },
-  service_disabled: { code: "host_unavailable" },
-  activation_pending: { code: "host_unavailable" },
-  authorization_stale: { code: "host_unavailable" },
-  device_mismatch: { code: "host_unavailable" },
-  device_changed: { code: "host_unavailable" },
-  account_changed: { code: "host_unavailable" },
-  device_key_invalid: { code: "host_unavailable" },
-  owner_transfer: { code: "host_unavailable" },
-  unauthenticated: { code: "host_unavailable" },
-  client_proof_invalid: { code: "host_unavailable" },
+  signed_out: { code: "device_unavailable" },
+  sign_in_required: { code: "device_unavailable" },
+  service_disabled: { code: "device_unavailable" },
+  activation_pending: { code: "device_unavailable" },
+  authorization_stale: { code: "device_unavailable" },
+  device_mismatch: { code: "device_unavailable" },
+  device_changed: { code: "device_unavailable" },
+  account_changed: { code: "device_unavailable" },
+  device_key_invalid: { code: "device_unavailable" },
+  owner_transfer: { code: "device_unavailable" },
+  unauthenticated: { code: "device_unavailable" },
+  client_proof_invalid: { code: "device_unavailable" },
   plan_required: { code: "relay_requires_paid_plan" },
   forbidden: { code: "scope_denied" },
   peer_not_found: { code: "not_found", details: { kind: "device" } },
@@ -101,7 +101,7 @@ export const engineCode = (code: string, candidates?: readonly string[]): Mapped
 
 // Each next action names an SDK operation, never a CLI verb: the CLI renderer adds the verb (B1, R7).
 const NEXT_ACTION: Partial<Record<RemoteCode, string>> = {
-  host_unavailable: "Call service.status to see why the device service cannot serve this, then retry.",
+  device_unavailable: "Call service.status to see why the device service cannot serve this, then retry.",
   relay_requires_paid_plan: "The account's plan has no relay; upgrade it, then call service.status.",
   timeout: "Retry the call; if it changes something, read the current state first.",
   cancelled: "Call it again if it is still wanted.",
@@ -148,14 +148,14 @@ export class LocalEngineUnavailable extends LocalApiError {
 export const failureFromError = (error: unknown, mutating: boolean): RemoteFailure => {
   if (!(error instanceof LocalApiError))
     return remoteFailure(
-      "host_unavailable",
+      "device_unavailable",
       `The device service did not answer: ${error instanceof Error ? error.message : String(error)}.`,
-      nextActionFor("host_unavailable"),
+      nextActionFor("device_unavailable"),
     )
   if (error instanceof LocalEngineUnavailable) {
     const running = error.engine === "unreachable"
     return remoteFailure(
-      "host_unavailable",
+      "device_unavailable",
       `This device's engine ${running ? "did not accept this client" : "is not running"}, so its sessions cannot be followed or attached here (${error.reason}).`,
       running ? "Restart omo on this device, then retry." : "Start omo on this device, then retry.",
       { details: { feature: "local_engine", reason: error.engine, local_api_code: error.code } },
@@ -187,7 +187,7 @@ export const readFailureFromError = (error: unknown): RemoteFailure => {
 }
 
 /**
- * Exit codes (B1): 0 ok, 1 a typed refusal, 3 unavailable (host_unavailable, relay_requires_paid_plan, the
+ * Exit codes (B1): 0 ok, 1 a typed refusal, 3 unavailable (device_unavailable, relay_requires_paid_plan, the
  * device service not installed or not reachable, this device signed out, a device that does not answer or cannot be
  * reached), 4 session_ended, 124 timeout, 130
  * cancelled. 2 (usage) is the CLI's own, never a failure.
@@ -195,7 +195,7 @@ export const readFailureFromError = (error: unknown): RemoteFailure => {
 export const exitCodeOf = (failure: RemoteFailure | undefined): 0 | 1 | 3 | 4 | 124 | 130 => {
   if (failure === undefined) return 0
   switch (failure.code) {
-    case "host_unavailable":
+    case "device_unavailable":
     case "device_service_unavailable":
     case "signed_out":
     case "relay_requires_paid_plan":

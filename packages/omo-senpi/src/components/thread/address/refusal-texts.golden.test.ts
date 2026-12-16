@@ -98,13 +98,13 @@ const GOLDEN: Record<string, { readonly args: readonly unknown[]; readonly want:
     args: [
       {
         reason: "listing_incomplete",
-        code: "host_unavailable",
+        code: "device_unavailable",
         typed: "x",
         details: { devices: ["dev-b", "dev-c"], device_names: ["Laptop", "Desk"] },
       },
     ],
     want: {
-      code: "host_unavailable",
+      code: "device_unavailable",
       message:
         "Nothing matched on the devices that answered; Laptop (dev-b), Desk (dev-c) did not answer this listing round.",
       next_action:
@@ -115,14 +115,14 @@ const GOLDEN: Record<string, { readonly args: readonly unknown[]; readonly want:
     args: [
       {
         reason: "device_unanswered",
-        code: "host_unavailable",
+        code: "device_unavailable",
         typed: "x",
         details: { devices: ["dev-b"], device_names: ["Laptop"] },
       },
       "dur-1",
     ],
     want: {
-      code: "host_unavailable",
+      code: "device_unavailable",
       message: "No device that answered holds session dur-1; Laptop (dev-b) did not answer.",
       next_action: "Retry when that device answers.",
     },
@@ -131,7 +131,7 @@ const GOLDEN: Record<string, { readonly args: readonly unknown[]; readonly want:
     args: [
       {
         reason: "device_unanswered",
-        code: "host_unavailable",
+        code: "device_unavailable",
         typed: "x",
         details: {
           devices: ["dev-b", "dev-c"],
@@ -143,7 +143,7 @@ const GOLDEN: Record<string, { readonly args: readonly unknown[]; readonly want:
       ["dev-d"],
     ],
     want: {
-      code: "host_unavailable",
+      code: "device_unavailable",
       message:
         "No device that answered (dev-d) holds it; Laptop (dev-b) was too slow for the lookup, and Desk (dev-c) did not answer.",
       next_action:
@@ -154,13 +154,13 @@ const GOLDEN: Record<string, { readonly args: readonly unknown[]; readonly want:
     args: [
       {
         reason: "remote_unavailable",
-        code: "host_unavailable",
+        code: "device_unavailable",
         typed: "x",
         details: { device: "dev-b", device_name: "Laptop", thread: "dur-1" },
       },
     ],
     want: {
-      code: "host_unavailable",
+      code: "device_unavailable",
       message:
         "This device has no connection to the account's other devices, so Laptop (dev-b) could not be asked for dur-1.",
       next_action: "Retry from a session whose device service is set up, or send to another thread as a normal send.",
@@ -170,13 +170,13 @@ const GOLDEN: Record<string, { readonly args: readonly unknown[]; readonly want:
     args: [
       {
         reason: "wake_unavailable",
-        code: "host_unavailable",
+        code: "device_unavailable",
         typed: "x",
         details: { device: "dev-b", device_name: "Laptop", thread: "dur-1" },
       },
     ],
     want: {
-      code: "host_unavailable",
+      code: "device_unavailable",
       message:
         "Laptop (dev-b) does not list dur-1, and this device's service cannot carry a wake, so it does not probe, so whether it still holds that session is unknown.",
       next_action: "Retry when the device service is reachable, or send to another thread as a normal send.",
@@ -186,13 +186,13 @@ const GOLDEN: Record<string, { readonly args: readonly unknown[]; readonly want:
     args: [
       {
         reason: "lookup_unavailable",
-        code: "host_unavailable",
+        code: "device_unavailable",
         typed: "x",
         details: { device: "dev-b", device_name: "Laptop", thread: "dur-1" },
       },
     ],
     want: {
-      code: "host_unavailable",
+      code: "device_unavailable",
       message:
         "Laptop (dev-b) does not list dur-1, and this device's service cannot make the single probe that would tell, so whether it still holds that session is unknown.",
       next_action: "Retry when the device service is reachable, or send to another thread as a normal send.",

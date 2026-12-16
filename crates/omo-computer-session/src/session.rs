@@ -33,6 +33,7 @@ pub const NOT_OPEN: Refusal = Refusal::bare(EngineCode::Closed);
 pub const POINT_REQUIRED: Refusal = Refusal::bare(EngineCode::InvalidTarget);
 
 pub(crate) struct Opened {
+    pub(crate) cursor: Option<crate::presence::reports::Publisher>,
     pub(crate) report_mode: ReportMode,
     pub(crate) tag: u64,
     pub(crate) settings: crate::intervention::OpenSettings,
@@ -81,6 +82,7 @@ impl Session {
         self.opened = None;
         self.guard.open(policy, HostAdditions::default())?;
         self.opened = Some(Opened {
+            cursor: None,
             report_mode: request.report_mode,
             tag: random_u64(),
             settings: crate::intervention::OpenSettings::read(&request),
@@ -92,6 +94,7 @@ impl Session {
             .as_ref()
             .and_then(|config| config.stop.stop_hotkey.as_deref());
         self.open_control(&resume_token[..16], stop_hotkey)?;
+        self.register_cursor();
         self.funnel.sweep(SweepTrigger::Open);
         self.open_trace(request.trace, &resume_token[..16]);
         Ok(SessionOpened {

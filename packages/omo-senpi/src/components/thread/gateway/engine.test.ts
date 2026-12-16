@@ -163,7 +163,7 @@ describe("#13014: a local send to a session parked on a question names the wait,
       state: () => "connected",
       here: "here",
       devices: () => [],
-      fail: { kind: "error", code: "host_unavailable", message: "device service down", next_action: "Retry." },
+      fail: { kind: "error", code: "device_unavailable", message: "device service down", next_action: "Retry." },
     }),
   }
   test.each([

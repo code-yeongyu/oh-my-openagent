@@ -20,18 +20,29 @@ const BUNDLES = [
     producer: "packages/omo-senpi/plugin/scripts/build-extension.mjs, build-install.mjs, bundle-inputs.mjs",
     sources: "bundle-inputs",
     check: "ci.yml senpi-bundle-check: build-extension.mjs --check, build-install.mjs --check, bundle-inputs:check",
+    // bundle-inputs reads the staged extension outputs, so they are staged before it runs.
+    regenerate: [
+      "sh",
+      "-c",
+      "bun run build:senpi-plugin && git add -A packages/omo-senpi/plugin && bun run bundle-inputs",
+    ],
+    releaseTrainOnly: true,
   },
   {
     bundle: /^packages\/omo-native\/bin\/lib\/(?:omo-sdk|remote-sdk)\.generated\.(?:js|d\.ts)$/,
     producer: "script/build-remote-sdk.ts (+ build-remote-sdk-bundle.ts)",
     sources: [/^script\/build-remote-sdk(?:-bundle)?\.ts$/, anyPackageSource],
     check: "script/build-remote-sdk.test.ts and `build-remote-sdk.ts --check` (test-linux)",
+    regenerate: ["bun", "script/build-remote-sdk.ts"],
+    releaseTrainOnly: true,
   },
   {
     bundle: /^packages\/omo-native\/bin\/lib\/service-auth\.generated\.js$/,
     producer: "script/build-service-auth.ts (entry packages/omo-native/launcher-commands.ts)",
     sources: [/^script\/build-service-auth\.ts$/, /^script\/service-auth-release-key\.ts$/, anyPackageSource],
     check: "script/build-service-auth.test.ts (test-linux)",
+    regenerate: ["bun", "script/build-service-auth.ts"],
+    releaseTrainOnly: true,
   },
   {
     bundle: /^packages\/omo-native\/bin\/lib\/reflection-lock\.generated\.js$/,
@@ -42,26 +53,97 @@ const BUNDLES = [
       /^packages\/(?:memory-core|utils|model-core|omo-config-core)\/.+\.(?:[cm]?[jt]sx?|json)$/,
     ],
     check: "script/build-reflection-lock.test.ts (test-linux)",
+    regenerate: ["bun", "script/build-reflection-lock.ts"],
   },
   {
     bundle: /^packages\/omo-native\/bin\/lib\/device-service-diagnostics\.generated\.js$/,
     producer: "script/build-device-service-diagnostics.ts (entry packages/omo-native/device-service-diagnostics.ts)",
     sources: [/^script\/build-device-service-diagnostics\.ts$/, anyPackageSource],
     check: "script/build-device-service-diagnostics.test.ts (test-linux)",
+    regenerate: ["bun", "script/build-device-service-diagnostics.ts"],
   },
   {
     bundle: /^packages\/omo-native\/bin\/lib\/brand-logo\.generated\.(?:js|d\.ts)$/,
     producer: "script/build-brand-logo.ts (from .github/assets/omo-icon-light.svg)",
     sources: [/^script\/build-brand-logo\.ts$/, /^\.github\/assets\/omo-icon-light\.svg$/],
     check: "ci.yml senpi-bundle-check: bun run brand-logo:check",
+    regenerate: ["bun", "script/build-brand-logo.ts"],
   },
   {
     bundle: /^packages\/omo-codex\/scripts\/install-dist\//,
     producer: "script/build-codex-install.ts (from packages/omo-codex/src/install)",
     sources: [/^script\/build-codex-install\.ts$/, /^packages\/omo-codex\/src\/install\//],
     check: "script/codex-install-bundle-freshness.test.ts (test-linux)",
+    regenerate: ["bun", "script/build-codex-install.ts"],
+    releaseTrainOnly: true,
+  },
+  {
+    bundle: /^script\/sdk-parity\/goldens\.json$/,
+    producer: "script/sdk-parity/scenario-run.ts (the pinned engine's live scenario outcomes)",
+    sources: [/^script\/sdk-parity\//, anyPackageSource],
+    check: "sdk-parity.yml: script/sdk-parity/gate-cli.ts",
+    regenerate: ["bun", "script/sdk-parity/scenario-run.ts", "--out", "script/sdk-parity/goldens.json"],
+  },
+  {
+    bundle: /^packages\/omo-computer-protocol\/src\/engine-schema\.generated\.ts$/,
+    producer: "packages/omo-computer-protocol/scripts/generate-protocol.ts",
+    sources: [/^packages\/omo-computer-protocol\//, /^crates\//],
+    check: "script/regenerate-generated.ts (generated-artifacts)",
+    regenerate: ["bun", "run", "--cwd", "packages/omo-computer-protocol", "generate"],
+  },
+  {
+    bundle: /^packages\/senpi-desktop-protocol\/src\/engine-schema\.generated\.ts$/,
+    producer: "packages/senpi-desktop-protocol/scripts/generate-engine-schema.ts",
+    sources: [/^packages\/senpi-desktop-protocol\//, /^crates\//],
+    check: "script/regenerate-generated.ts (generated-artifacts)",
+    regenerate: ["bun", "run", "--cwd", "packages/senpi-desktop-protocol", "generate"],
+  },
+  {
+    bundle: /^packages\/omo-computer-tool\/src\/cursor-(?:look|motion)\.generated\.ts$/,
+    producer: "packages/omo-computer-tool/scripts/generate-cursor-tables.ts",
+    sources: [/^packages\/omo-computer-tool\/scripts\//, /^crates\/omo-computer-session\//],
+    check: "packages/omo-computer-tool/test/cursor-tables.test.ts",
+    regenerate: ["bun", "run", "--cwd", "packages/omo-computer-tool", "generate"],
+  },
+  {
+    bundle: /^packages\/senpi-desktop-prelude\/src\/assets\.generated\.json$/,
+    producer: "packages/senpi-desktop-prelude/scripts/generate-assets.ts",
+    sources: [/^packages\/senpi-desktop-prelude\//],
+    check: "packages/senpi-desktop-prelude/test/assets-byte-identity.test.ts",
+    regenerate: ["bun", "run", "--cwd", "packages/senpi-desktop-prelude", "generate"],
+  },
+  {
+    bundle: /^packages\/omo-opencode\/src\/generated\/model-capabilities\.generated\.json$/,
+    producer: "script/build-model-capabilities.ts (models.dev snapshot)",
+    sources: [/^script\/build-model-capabilities\.ts$/],
+    check: "packages/model-core/src/model-capabilities-snapshot-schema.test.ts (#16749)",
+    unreproducible: "a network snapshot of models.dev; its shape test owns it (#16749)",
   },
 ]
+
+/**
+ * Every producer, for script/regenerate-generated.ts: the paths it writes and how to run it. releaseTrainOnly marks the
+ * #9903 set a feature branch carries from dev; it is checked on dev pushes only until #13192 stops tracking it.
+ */
+export const GENERATED_PRODUCERS = BUNDLES.map(
+  ({ bundle, producer, regenerate, unreproducible, releaseTrainOnly }) => ({
+    name: producer,
+    outputs: [bundle],
+    regenerate,
+    unreproducible,
+    releaseTrainOnly: releaseTrainOnly === true,
+  }),
+)
+
+/**
+ * The producer of a tracked path: null when the path is not generated, undefined when it is generated but no
+ * producer maps it.
+ */
+export function generatedProducer(path) {
+  const producer = GENERATED_PRODUCERS.find(({ outputs }) => outputs.some((output) => output.test(path)))
+  if (producer !== undefined) return producer
+  return isGeneratedPath(path) ? undefined : null
+}
 
 function isGeneratedPath(path) {
   return generatedPath.test(path) || senpiPluginArtifact.test(path)
