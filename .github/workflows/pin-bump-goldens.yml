@@ -85,6 +85,7 @@ jobs:
         if: steps.pin.outputs.changed == 'true'
         env:
           SAME_REPO: ${{ github.event.pull_request.head.repo.full_name == github.repository }}
+          HEAD_REF: ${{ github.event.pull_request.head.ref }}
         run: |
           set -euo pipefail
           paths=(packages/omo-senpi/scripts/qa/fused-equivalence-golden/linux-x64 packages/omo-senpi/scripts/qa/fused-equivalence-golden/runtime-build.json script/sdk-parity/goldens.json)
@@ -98,7 +99,7 @@ jobs:
           fi
           git -c user.name="github-actions[bot]" -c user.email="41898282+github-actions[bot]@users.noreply.github.com" \
             commit -m "test: re-record goldens for the senpi pin bump" -- "${paths[@]}"
-          git push origin "HEAD:${{ github.event.pull_request.head.ref }}"
+          git push origin "HEAD:${HEAD_REF}"
 
       - name: Write job summary
         if: always()

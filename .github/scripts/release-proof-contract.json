@@ -1,5 +1,5 @@
 {
-  "workflowSha256": "d838f1ad1a4c7d6db4255fc1cac5e6226828604b3867da37e096da576a37bcb6",
+  "workflowSha256": "e19518e3880b38eb70b5fbb6fb24bac34948aac1cae957fe24cce16f1ce5acec",
   "jobs": {
     "Lint ratchet": [
       "Run actions/checkout@v7",
@@ -371,6 +371,15 @@
       "Run actions/cache@v6",
       "Install dependencies",
       "Verify committed Senpi plugin bundle is current",
+      "Write job summary"
+    ],
+    "generated-artifacts": [
+      "Run actions/checkout@v7",
+      "Run actions/setup-node@v7",
+      "Run oven-sh/setup-bun@0c5077e51419868618aeaa5fe8019c62421857d6",
+      "Run actions/cache@v6",
+      "Install dependencies",
+      "Regenerate every generated artifact and fail on any diff",
       "Write job summary"
     ],
     "senpi-eq": [
