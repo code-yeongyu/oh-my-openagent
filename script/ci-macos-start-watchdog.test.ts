@@ -57,9 +57,11 @@ interface Mode {
 }
 const ALL_OS: Mode = { fullMatrix: true, macosMatrix: true }
 
+// ci-mode's InstaBox macOS spend cap step (#16672, #16742): these cases run under the cap.
+const WITHIN_CAP: Json = { macos_cap: { outputs: { within_cap: "true" } } }
+
 function needsFor(context: Json, mode: Mode, vars: Json): Json {
-  const runner = (name: string) =>
-    evaluate(ciModeOutputs[name], { github: context, vars, steps: new Proxy({}, { get: () => ({ outputs: {} }) }) })
+  const runner = (name: string) => evaluate(ciModeOutputs[name], { github: context, vars, steps: WITHIN_CAP })
   return {
     "ci-mode": {
       result: "success",

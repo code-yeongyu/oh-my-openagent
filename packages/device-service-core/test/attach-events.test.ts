@@ -42,6 +42,7 @@ function scriptedClient(onCommand: (commandId: string) => void = () => {}) {
     list: async () => ({ query_id: "q", revision: 0, rows: [], incomplete: [], devices: {} }),
     read: async () => ({ entries: [], next_before: null }),
     oversizedLines: () => 0,
+    openWork: () => ({ requests: 0, reads: 0, listings: 0 }),
     close,
     closed,
   }

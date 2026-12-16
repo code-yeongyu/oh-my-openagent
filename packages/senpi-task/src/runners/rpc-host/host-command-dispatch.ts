@@ -30,6 +30,8 @@ export function dispatchHostCommand(
       return client.abort()
     case "set_session_context":
       return client.setSessionContext(command.patch, routingId)
+    case "set_scoped_models":
+      return client.setScopedModels([...command.models])
     default:
       return unhandledCommand(command)
   }
