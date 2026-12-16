@@ -52,8 +52,8 @@ test.each([
   expect(exitOf(at(route), { kind: "ok" })).toBe(ACCOUNT_EXIT.ok)
 })
 
-// #16992: omo account devices prints exit 11 when the account has not accepted the current Terms.
-test("#given account devices revoke #when the service answers terms_not_accepted #then the root's answer exits 11", () => {
+// #16992: omo account devices prints exit 12 when the account has not accepted the current Terms.
+test("#given account devices revoke #when the service answers terms_not_accepted #then the root's answer exits 12", () => {
   expect(exitOf(at("account devices revoke"), accessFailure(new ApiRefusal("terms_not_accepted", 403)))).toBe(
     ACCOUNT_EXIT.termsNotAccepted,
   )

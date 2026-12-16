@@ -85,9 +85,9 @@ test.each([
   expect(reads).toBe(1)
 })
 
-// #16992: a refresh refused with terms_not_accepted is its own outcome: exit 11 and one JSON line, the message on
+// #16992: a refresh refused with terms_not_accepted is its own outcome: exit 12 and one JSON line, the message on
 // stderr, and the stored sign-in left as it was so a retry after accepting the Terms needs no new sign-in.
-test("a token refresh refused with terms_not_accepted exits 11 with the terms JSON and keeps the sign-in", async () => {
+test("a token refresh refused with terms_not_accepted exits 12 with the terms JSON and keeps the sign-in", async () => {
   const api = fakeApi(() => refusal("terms_not_accepted", undefined, 403))
   const store = memorySecrets().store(api)
   await store.write(expired)
@@ -106,7 +106,7 @@ test("a token refresh refused with terms_not_accepted exits 11 with the terms JS
     },
     ["token"],
   )
-  expect(ACCOUNT_EXIT.termsNotAccepted).toBe(11)
+  expect(ACCOUNT_EXIT.termsNotAccepted).toBe(12)
   expect(exit).toBe(ACCOUNT_EXIT.termsNotAccepted)
   expect(output).toEqual([{ terms: "not_accepted" }])
   expect(errors).toHaveLength(1)
