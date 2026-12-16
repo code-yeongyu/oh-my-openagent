@@ -15,9 +15,8 @@ import { OmoConfigSchema } from "@oh-my-opencode/omo-config-core"
 import type { ChildHandle, ChildSpec, InProcessRunnerLike } from "@oh-my-opencode/senpi-task"
 
 import { FACTS_AGREEMENT_TOOL_NAME } from "./facts-agreement-tool"
-import { FactsExtractorRunner } from "./facts-runner"
 import type { FactsExtractorRunnerOptions } from "./facts-runner-types"
-import { enqueue, fixture, runnerOptions } from "./facts-runner.test-support"
+import { enqueue, fixture, runnerOptions, FactsExtractorRunner } from "./facts-runner.test-support"
 
 const MONITOR = "Never filter the message monitor output"
 const MONITOR_ID = agreementId(MONITOR)
