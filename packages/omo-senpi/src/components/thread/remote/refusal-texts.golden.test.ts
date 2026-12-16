@@ -149,7 +149,7 @@ const GOLDEN: Record<
     id: "relay.wake_no_process",
     slots: { device: "dev-b" },
     want: {
-      code: "host_unavailable",
+      code: "device_unavailable",
       message: "No omo process on device dev-b can take the message now.",
       next_action: "Start omo once on that device, then retry.",
     },
@@ -473,6 +473,36 @@ const GOLDEN: Record<
       code: "invalid_arguments",
       message: "A steer needs expected_turn_id (the target's current turn_epoch).",
       next_action: "Fix the arguments and send again.",
+    },
+  },
+  // #15887: dev's catch-all sentence, kept for the reasons that name an older build on the other device.
+  engine_outdated: {
+    id: "relay.engine_outdated",
+    slots: { device: "dev-b", reason: "method_unclassified" },
+    want: {
+      code: "unsupported",
+      message: "Device dev-b refused the command (method_unclassified).",
+      next_action: "Update omo on that device, or address a thread on this device.",
+    },
+  },
+  engine_no_credentials: {
+    id: "relay.engine_no_credentials",
+    slots: { device: "dev-b", reason: "provider_credentials_missing" },
+    want: {
+      code: "prompt_not_started",
+      message:
+        "Device dev-b refused the command (provider_credentials_missing): the session there has no model credential it can use, so nothing ran.",
+      next_action:
+        "Sign in to a model provider on device dev-b, or set that session's model to one whose provider is signed in there, then send again; or address another thread.",
+    },
+  },
+  engine_refused: {
+    id: "relay.engine_refused",
+    slots: { device: "dev-b", reason: "x-reason" },
+    want: {
+      code: "unsupported",
+      message: "Device dev-b refused the command (x-reason).",
+      next_action: "Act on that reason on device dev-b, or address another thread.",
     },
   },
   caller_context_missing: {

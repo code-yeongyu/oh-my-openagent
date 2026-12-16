@@ -1,3 +1,5 @@
+import { holdUntilRecordStatus } from "./resume-e2e-runtime.mjs"
+
 export const CHILD_FIRST = "omo e2e child first unit complete"
 export const CHILD_SECOND = "omo e2e child second unit complete"
 export const SYNC_FINAL = "omo e2e sync child final text"
@@ -21,16 +23,21 @@ export const MAIN_SCRIPT = {
   ],
 }
 
-export const MAIN_SPAWN_SCRIPT = {
-  childSteps: [{ type: "text", text: CHILD_FIRST }],
-  parentSteps: [
-    {
-      type: "tool_call",
-      name: "task",
-      arguments: { category: "mockcat", prompt: "do the first unit", run_in_background: true, name: "e2echild" },
-    },
-    { type: "text", text: "parent turn one done, going idle" },
-  ],
+// Print mode exits once the parent's turn settles and never waits for background children, so the parent holds
+// until the child completed: its completion then reaches this run instead of a child cut off mid-start.
+export function mainSpawnScript(sandbox) {
+  return {
+    childSteps: [{ type: "text", text: CHILD_FIRST }],
+    parentSteps: [
+      {
+        type: "tool_call",
+        name: "task",
+        arguments: { category: "mockcat", prompt: "do the first unit", run_in_background: true, name: "e2echild" },
+      },
+      holdUntilRecordStatus(sandbox, "e2echild", "completed"),
+      { type: "text", text: "parent turn one done, going idle" },
+    ],
+  }
 }
 
 export const MAIN_FOLLOWUP_SCRIPT = {

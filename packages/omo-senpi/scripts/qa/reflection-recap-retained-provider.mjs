@@ -18,9 +18,10 @@ function stepFor(body) {
       count === 0
         ? {
             type: "tool_call",
-            name: "bash",
+            name: "write",
             arguments: {
-              command: `mkdir -p reference && printf '%s\\n' '---' 'description: Retained synthetic reflection' '---' 'RECAP_GIT_SENTINEL' > ${name} && git add ${name} && git commit -m 'qa: retained synthetic reflection'`,
+              path: name,
+              content: "---\ndescription: Retained synthetic reflection\n---\nRECAP_GIT_SENTINEL\n",
             },
           }
         : { type: "text", text: report.replaceAll("reference/recap.md", name) }

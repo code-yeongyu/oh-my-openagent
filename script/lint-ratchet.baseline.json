@@ -1961,9 +1961,6 @@
   "packages/senpi-task/src/runners/rpc/handle-detached.test.ts": {
     "omo-testing/no-flake-masking": 1
   },
-  "packages/senpi-task/src/runners/rpc/terminate.test.ts": {
-    "typescript/no-non-null-assertion": 2
-  },
   "packages/senpi-task/src/store/record-parse-v1.test.ts": {
     "typescript/no-non-null-assertion": 4
   },

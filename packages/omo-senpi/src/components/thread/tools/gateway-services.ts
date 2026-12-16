@@ -17,7 +17,7 @@ import { stampThisDevice } from "../remote/this-device"
 /** A host without the gateway port reaches no endpoint: every gateway send lands `queued_offline`. */
 const UNREACHABLE: GatewayEndpointPort = {
   wake: async (endpoint) => {
-    throw new Error(`host_unavailable:${endpoint.socket}`)
+    throw new Error(`device_unavailable:${endpoint.socket}`)
   },
 }
 

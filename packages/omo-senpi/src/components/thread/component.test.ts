@@ -149,6 +149,12 @@ describe("thread component control endpoint registration", () => {
     const agentDir = mkdtempSync(join(tmpdir(), "thr-component-"))
     try {
       const calls: string[] = []
+      const socket = join(agentDir, "t-0123456789abcdef.sock")
+      writeFileSync(socket + ".secret", Buffer.alloc(32, 7))
+      let onReady!: () => void
+      const ready = new Promise<void>((resolve) => {
+        onReady = resolve
+      })
       let registered: { inboxDir: string } | undefined
       let disposed!: () => void
       const disposal = new Promise<void>((resolve) => {
@@ -158,12 +164,14 @@ describe("thread component control endpoint registration", () => {
         persistHeaderNow: async () => {
           calls.push("persistHeaderNow")
         },
-        registerControlEndpoint: async (options: { inboxDir: string }) => {
+        registerControlEndpoint: async (options: { inboxDir: string; drain: (event: unknown) => Promise<unknown> }) => {
           calls.push("registerControlEndpoint")
           registered = options
+          // The initial drain waits for this incarnation to be recorded.
+          void options.drain({ reason: "inbox" }).then(onReady)
           return {
             status: "registered",
-            socket: "/tmp/t-0123456789abcdef.sock",
+            socket,
             dispose: async () => {
               calls.push("dispose")
               disposed()
@@ -185,6 +193,14 @@ describe("thread component control endpoint registration", () => {
         isIdle: () => true,
       }
       await f.dispatch("session_start", ctx)
+      await within(ready, remainingTestTime(), "the initial control drain")
+      await f.dispatch("before_agent_start", ctx, { preview: true })
+      expect(existsSync(socket + ".turn")).toBe(false)
+      await f.dispatch("before_agent_start", ctx)
+      expect(existsSync(socket + ".turn")).toBe(true)
+      await f.dispatch("agent_start", ctx)
+      await settleRun(f, "dur-1")
+      expect(existsSync(socket + ".turn")).toBe(false)
       await f.dispatch("session_shutdown", ctx)
       await disposal
       expect(calls).toEqual(["persistHeaderNow", "registerControlEndpoint", "dispose"])

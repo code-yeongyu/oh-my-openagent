@@ -109,7 +109,7 @@ export const THREAD_SURFACE_EXITS: SurfaceExits = {
     ],
   },
   rules: [
-    { code: "host_unavailable", exit: 3 },
+    { code: "device_unavailable", exit: 3 },
     { code: "device_service_unavailable", exit: 3 },
     { code: "signed_out", exit: 3 },
     { code: "internal_error", exit: 5 },

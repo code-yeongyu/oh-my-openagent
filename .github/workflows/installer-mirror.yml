@@ -18,6 +18,12 @@ on:
       dry_run:
         type: boolean
         default: false
+    # Passed by name from publish.yml: a called job does not read its environment's secrets (#16794).
+    secrets:
+      R2_RELEASES_ACCESS_KEY_ID:
+        required: true
+      R2_RELEASES_SECRET_ACCESS_KEY:
+        required: true
   workflow_dispatch:
     inputs:
       tag:
@@ -61,16 +67,20 @@ env:
 jobs:
   mirror:
     if: github.repository == 'code-yeongyu/oh-my-openagent' && inputs.op != 'head' && inputs.op != 'recreate'
-    # Pin until this release/deploy path is proven on Ubuntu 26.04: #9942.
+    # Holds the R2 release-bucket key, so it runs on a hosted runner (#16569): the job is the upload itself (download the
+    # release assets, verify, upload, read back), with no dependency install, build or test. Pin until this path is
+    # proven on Ubuntu 26.04: #9942.
     runs-on: ubuntu-24.04
     timeout-minutes: 45
     # omo-releases lives on the Sisyphus Labs account (moved 2026-10-09). The key pair in this environment is
     # scoped to that one bucket (object read + write), nothing else.
     environment: omo-releases-sl
     steps:
-      - uses: actions/checkout@v7
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
+        with:
+          persist-credentials: false
 
-      - uses: oven-sh/setup-bun@v2
+      - uses: oven-sh/setup-bun@0c5077e51419868618aeaa5fe8019c62421857d6 # v2
         with:
           bun-version: "1.4.4"
 
@@ -124,13 +134,16 @@ jobs:
 
   channel-maintenance:
     if: github.repository == 'code-yeongyu/oh-my-openagent' && github.event_name == 'workflow_dispatch' && (inputs.op == 'head' || inputs.op == 'recreate')
+    # Holds the R2 release-bucket key: hosted, a few requests and nothing else (#16569).
     runs-on: ubuntu-24.04
     timeout-minutes: 10
     environment: omo-releases-sl
     steps:
-      - uses: actions/checkout@v7
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
+        with:
+          persist-credentials: false
 
-      - uses: oven-sh/setup-bun@v2
+      - uses: oven-sh/setup-bun@0c5077e51419868618aeaa5fe8019c62421857d6 # v2
         with:
           bun-version: "1.4.4"
 

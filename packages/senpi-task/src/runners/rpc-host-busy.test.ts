@@ -7,7 +7,7 @@ import type { HostSessionOpenInput } from "./rpc-host/session-transport"
 import { isHostSessionHandle, type HostSessionChannel } from "./rpc-host"
 import { childSpec, ensuredDaemon, fakeFallbackRunner, hostRunnerHarness, stubChannel } from "./rpc-host.test-support"
 import { type FakeHost } from "./rpc-host/__fixtures__/fake-host"
-import { FAKE_HOST_KEY_ROOT } from "./rpc-host/__fixtures__/fake-host-key-root"
+import { NO_HOST_KEY_ROOT } from "./rpc-host/__fixtures__/fake-host-key-root"
 
 const { fakeHost, runnerOver, runnerWithout, release } = hostRunnerHarness()
 const opened: HostSessionClient[] = []
@@ -31,7 +31,7 @@ function timedOutChannel(paths: string[]): HostSessionChannel {
 
 function realClient(host: FakeHost): HostSessionClient {
   const client = new HostSessionClient({
-    keyRoot: FAKE_HOST_KEY_ROOT,
+    keyRoot: host.keyRoot,
     socketPath: host.socketPath,
     ports: { probeProtocolInfo: () => host.probeProtocolInfo() },
   })
@@ -64,7 +64,7 @@ describe("RpcHostRunner busy host (omo#9067)", () => {
       },
       createClient: (socketPath) => {
         const client = new HostSessionClient({
-          keyRoot: FAKE_HOST_KEY_ROOT,
+          keyRoot: NO_HOST_KEY_ROOT,
           socketPath,
           ports: {
             probeProtocolInfo: async (path) => {
@@ -252,7 +252,7 @@ describe("HostSessionClient silent probe (omo#9067)", () => {
   test("#given a daemon that accepts connections but does not answer its probe #when a child opens #then the open reports host_busy, not host_unreachable", async () => {
     // given
     const client = new HostSessionClient({
-      keyRoot: FAKE_HOST_KEY_ROOT,
+      keyRoot: NO_HOST_KEY_ROOT,
       socketPath: "/tmp/omo-9067-busy.sock",
       ports: { probeProtocolInfo: () => Promise.resolve(undefined), socketAccepts: () => Promise.resolve(true) },
     })
@@ -269,7 +269,7 @@ describe("HostSessionClient silent probe (omo#9067)", () => {
   test("#given a daemon socket that refuses #when a child opens #then the open still reports host_unreachable", async () => {
     // given
     const client = new HostSessionClient({
-      keyRoot: FAKE_HOST_KEY_ROOT,
+      keyRoot: NO_HOST_KEY_ROOT,
       socketPath: "/tmp/omo-9067-dead.sock",
       ports: { probeProtocolInfo: () => Promise.resolve(undefined), socketAccepts: () => Promise.resolve(false) },
     })
