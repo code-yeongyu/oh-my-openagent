@@ -3,9 +3,8 @@ import { join } from "node:path"
 
 import { FactsFailureStore } from "@oh-my-opencode/memory-core"
 
-import { FactsExtractorRunner } from "./facts-runner"
 import { createFactsRecordTool } from "./facts-record-tool"
-import { fixture, runnerOptions } from "./facts-runner.test-support"
+import { fixture, runnerOptions, FactsExtractorRunner } from "./facts-runner.test-support"
 
 describe("facts secret screening", () => {
   test("#given a batch whose planned content carries a vendor token #when the apply is refused #then the endpoint parks after one failure with the secret reason", async () => {
