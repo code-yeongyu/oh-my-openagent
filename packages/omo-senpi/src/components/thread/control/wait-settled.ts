@@ -5,11 +5,12 @@ import type { ControlRefusal } from "./port"
 /** What a leg's session watch reports to a wait: each record, each status change, each resync after a gap. */
 export type SessionWatchHandlers = Pick<RemoteWatchHandlers, "record" | "status" | "resynced">
 
-export type WaitGoal = {
-  readonly until?: "idle" | "done"
-  readonly from?: { readonly delivery_id: string; readonly turn_id?: string }
-  readonly anchor?: { readonly classify: (record: JsonObject) => "ours" | "end" | "over" | "ran_out" | "other" }
-}
+/** The caller supplies its settlement rule; the watch owns timeouts, cancellation and cleanup. */
+export type WaitGoal = (
+  snapshot: () => Promise<JsonObject>,
+  settle: (status: string, turn?: string) => void,
+  reject: (error: unknown) => void,
+) => Pick<SessionWatchHandlers, "record" | "resynced"> & { readonly opened?: () => void }
 
 /** One session followed until `stop`: the remote watch on another device, the endpoint subscription on this one. */
 type SessionWatch = {
@@ -80,7 +81,6 @@ export async function waitForTurnEnd(
   // overrides it. A content record says nothing about the status, so it leaves the baseline in place.
   let live = false
   let turn: string | undefined
-  const anchor = goal?.anchor
   const { promise: done, resolve, reject } = Promise.withResolvers<ThreadWaitOutcome>()
   const finish = (outcome: ThreadWaitOutcome["outcome"], at: string, turnId?: string) =>
     resolve({
@@ -100,38 +100,11 @@ export async function waitForTurnEnd(
   const onAbort = () => finish("cancelled", status, turn)
   signal?.addEventListener("abort", onAbort, { once: true })
   const cancelDeadline = clock.after(timeoutMs, () => finish("timeout", status, turn))
-  const checkState = async () => {
-    if (!snapshot) return
-    const state = await snapshot()
-    if (state.isStreaming === true) return
-    if (
-      goal?.until !== "done" &&
-      (Number(state.pendingMessageCount) > 0 ||
-        [state.steering, state.followUp, state.ordered].some((queue) => Array.isArray(queue) && queue.length))
-    )
-      return
-    finish("settled", "idle", turn)
-  }
+  const rule = snapshot && goal?.(snapshot, (at, id) => finish("settled", at, id), reject)
   const watching = open({
     record: (record) => {
+      if (rule) return rule.record(record)
       const type = record["type"]
-      if (anchor) {
-        const verdict = anchor.classify(record)
-        if (verdict === "ours") runSeen(turnOf(record))
-        if (
-          verdict === "end" ||
-          verdict === "over" ||
-          verdict === "ran_out" ||
-          (type === "agent_settled" && goal?.from?.turn_id !== undefined && turnOf(record) === goal.from.turn_id)
-        )
-          finish("settled", verdict === "over" ? "running" : "idle", goal?.from?.turn_id ?? turnOf(record) ?? turn)
-        return
-      }
-      if (goal && snapshot) {
-        if (type === "agent_settled" && goal.until === "done") finish("settled", "idle", turnOf(record))
-        else if (type === "agent_idle") void checkState().catch(reject)
-        return
-      }
       if (type === "agent_settled") {
         status = record["reason"] === "session_closed" ? "closed" : "idle"
         finish("settled", status, turnOf(record) ?? turn)
@@ -143,18 +116,14 @@ export async function waitForTurnEnd(
     status: (change) => {
       live = true
       status = change.to
-      if (anchor || (goal && snapshot)) return
+      if (rule) return
       if (IN_PROGRESS.has(status)) runSeen()
       else if (running || (change.from !== undefined && IN_PROGRESS.has(change.from))) finish("settled", status, turn)
     },
     resynced: (resync) => {
       live = true
       status = resync.state.status
-      if (anchor) {
-        const id = goal?.from?.turn_id
-        if (id && resync.settledTurns.includes(id)) finish("settled", status, id)
-        return
-      }
+      if (rule) return rule.resynced?.(resync)
       const settledTurn = resync.settledTurns.at(-1)
       if (settledTurn !== undefined) finish("settled", status, settledTurn)
       else if (IN_PROGRESS.has(status)) runSeen(resync.state.currentTurnId)
@@ -194,11 +163,9 @@ export async function waitForTurnEnd(
   )
   const initial = live ? undefined : watch.initial
   if (initial) status = initial.status
-  if (!anchor) {
-    if (goal && snapshot) void checkState().catch(reject)
-    else if (initial && IN_PROGRESS.has(status)) runSeen(initial.currentTurnId)
-    else if (!running) quiet = clock.after(QUIET_MS, () => finish("settled", status))
-  }
+  if (rule) rule.opened?.()
+  else if (initial && IN_PROGRESS.has(status)) runSeen(initial.currentTurnId)
+  else if (!running) quiet = clock.after(QUIET_MS, () => finish("settled", status))
   try {
     return await done
   } finally {

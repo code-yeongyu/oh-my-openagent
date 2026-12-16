@@ -11,6 +11,7 @@ import { replyData } from "../../remote/remote-ops"
 import { routingId, sessionPort, targetSession } from "../../tools/internals"
 import type { ThreadHostView } from "../../tools/ports"
 import type { ThreadToolResult } from "../../contracts"
+import type { WaitGoal } from "../../control/wait-settled"
 import { fail, thrown } from "../failures"
 import type { SessionExecution } from "./execution"
 import type { SessionInvocation } from "./operations"
@@ -36,6 +37,54 @@ function entryPage(thread: string, data: Readonly<Record<string, unknown>>): res
     kind: "ok",
     thread,
     page: { entries, next_before: typeof data.next_before === "string" ? data.next_before : null },
+  }
+}
+
+/** Observe before reading state. A send's own end, unlike idle, never follows from a quiet snapshot. */
+function waitGoal({ from, until }: Pick<Static<typeof input.ThreadsWait>, "from" | "until">): WaitGoal {
+  return (snapshot, settle, reject) => {
+    if (from) {
+      const anchor = new SendTurn(from.delivery_id)
+      let turn = from.turn_id
+      return {
+        record: (record) => {
+          const verdict = anchor.classify(record)
+          const id = typeof record.turnId === "string" ? record.turnId : undefined
+          if (verdict === "ours") turn ??= id
+          if (
+            verdict === "end" ||
+            verdict === "over" ||
+            verdict === "ran_out" ||
+            (record.type === "agent_settled" && turn !== undefined && id === turn)
+          )
+            settle(verdict === "over" ? "running" : "idle", turn ?? id)
+        },
+        resynced: ({ settledTurns, state }) => {
+          if (turn && settledTurns.includes(turn)) settle(state.status, turn)
+        },
+      }
+    }
+    const check = () => {
+      void snapshot().then((state) => {
+        if (state.isStreaming === true) return
+        if (
+          until !== "done" &&
+          (Number(state.pendingMessageCount) > 0 ||
+            [state.steering, state.followUp, state.ordered].some((queue) => Array.isArray(queue) && queue.length))
+        )
+          return
+        settle("idle")
+      }, reject)
+    }
+    return {
+      opened: check,
+      resynced: check,
+      record: (record) => {
+        if (record.type === "agent_settled" && until === "done")
+          settle("idle", typeof record.turnId === "string" ? record.turnId : undefined)
+        else if (record.type === "agent_idle") check()
+      },
+    }
   }
 }
 
@@ -112,10 +161,7 @@ export function inspectSessions({ options, view }: SessionExecution) {
           })
           return reply.kind === "error" ? remoteError(reply) : { kind: "ok", thread: id, wait: reply.value }
         }
-        const wait = await control.waitSettled(deadline_ms, call.signal, {
-          ...goal,
-          anchor: goal.from && new SendTurn(goal.from.delivery_id),
-        })
+        const wait = await control.waitSettled(deadline_ms, call.signal, waitGoal(goal))
         return { kind: "ok", thread: id, wait }
       }),
     messages: ({ thread }: Static<typeof input.ThreadsMessages>, call: SessionInvocation) =>
