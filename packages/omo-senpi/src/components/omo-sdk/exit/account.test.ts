@@ -9,6 +9,7 @@ import {
   KeychainLockedError,
   SecretServiceUnavailableError,
 } from "@oh-my-opencode/account-core/keystore"
+import { ApiRefusal } from "@oh-my-opencode/account-core/protocol"
 import { serviceAuthExit } from "../../../../../omo-opencode/src/cli/service-auth/commands"
 import { ACCOUNT_EXIT, type AccountShowDependencies, accountStoreFailure } from "../../../../../omo-native/account-show"
 import { type AccountStoreDependencies, runAccountStore } from "../../../../../omo-native/account-store"
@@ -49,6 +50,13 @@ test.each([
 ] as const)("#given %s #when a failure is projected #then it exits as the verb prints today", (route, answer, exit) => {
   expect(exitOf(at(route), answer)).toBe(exit)
   expect(exitOf(at(route), { kind: "ok" })).toBe(ACCOUNT_EXIT.ok)
+})
+
+// #16992: omo account devices prints exit 12 when the account has not accepted the current Terms.
+test("#given account devices revoke #when the service answers terms_not_accepted #then the root's answer exits 12", () => {
+  expect(exitOf(at("account devices revoke"), accessFailure(new ApiRefusal("terms_not_accepted", 403)))).toBe(
+    ACCOUNT_EXIT.termsNotAccepted,
+  )
 })
 
 // The projection is a copy of the verbs' exits; these cases read the verbs themselves, so the copy cannot drift.
