@@ -76,6 +76,12 @@ export async function refreshOwnedCredential(options: {
       await write({ ...current, refreshState: "uncertain", refreshAttempt: { ...attempt, state: "exhausted" } })
       throw new OwnedSessionEnded(error.code, revoked.has(error.code))
     }
+    // terms_not_accepted (#16992) refuses this transmission without consuming the token: the record goes back to what it
+    // was before the send (an earlier unanswered attempt, if any, keeps its identity and deadline).
+    if (error instanceof ApiRefusal && error.status === 403 && error.code === "terms_not_accepted") {
+      await write(current)
+      throw error
+    }
     // A refused or unsent transmission says nothing about any earlier unanswered transmission.
     // Keep the identity and deadline even for invalid_request, 429, or a connection refusal.
     if (eligibleAttempt(sent, origin, current.owner, current.refreshToken, await clock()) === null)
