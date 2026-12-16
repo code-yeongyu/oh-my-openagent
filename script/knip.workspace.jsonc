@@ -93,6 +93,8 @@
         "script/regenerate-generated.ts",
         "script/release-announce.ts",
         "script/release-desktop-engine-target.ts",
+        // run by path by publish.yml's beta-from-green-dev job (#16953)
+        "script/release-in-flight.mjs",
         "script/release-latest-flag.ts",
         // publish.yml runs both authority receipt creation and verification by path.
         "script/release-parent-authority.mjs",
@@ -233,6 +235,8 @@
         "script/qa/xterm-live-terminal.d.mts",
         // type declarations for script/release-emergency.mjs, which publish.yml runs by path and only tests and script/emergency-release.ts import
         "script/release-emergency.d.mts",
+        // type declarations for script/release-in-flight.mjs, which publish.yml runs by path and only a test imports
+        "script/release-in-flight.d.mts",
         // type declarations for script/release-state-paths.mjs, which publish.yml runs by path and only a test imports
         "script/release-state-paths.d.mts",
         // pre-existing at origin dev 4686e425b5: a file nothing imports or runs
