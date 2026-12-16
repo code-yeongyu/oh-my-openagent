@@ -202,6 +202,11 @@ pub trait Backend: Send {
         None
     }
 
+    /// Whether the desktop requests a fade instead of pointer travel.
+    fn reduced_motion(&self) -> bool {
+        false
+    }
+
     /// The settle reads: observer events with a deadline, the busy predicate and the
     /// notification surface; `None` (the default) makes every settle read `unsupported`.
     fn settle_source(&mut self) -> Option<Box<dyn SettleSource>> {
