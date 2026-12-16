@@ -7774,7 +7774,8 @@
           "op": "get_state",
           "result": {
             "turn": "running"
-          }
+          },
+          "count": 2
         },
         {
           "port": "host",
