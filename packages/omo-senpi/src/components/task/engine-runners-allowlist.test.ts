@@ -3,7 +3,7 @@ import { mkdirSync, mkdtempSync, rmSync, writeFileSync } from "node:fs"
 import { tmpdir } from "node:os"
 import { join } from "node:path"
 
-import { RunnerError, type RpcRunnerSpec } from "@oh-my-opencode/senpi-task"
+import { RunnerError, type ChildModelRegistry, type RpcRunnerSpec } from "@oh-my-opencode/senpi-task"
 
 import { buildRespawnRunner, DEFAULT_RUNNER_FACTORIES, type RunnerBuildContext } from "./engine-runners"
 import { buildContext, captureProcessStarts, rpcSpec } from "./engine-runners.test-support"
@@ -24,12 +24,27 @@ function refusalCause(error: unknown): string | undefined {
   return error.failure.cause instanceof Error ? error.failure.cause.name : undefined
 }
 
-function processContext(overrides: Partial<Omit<RunnerBuildContext, "settings">>): RunnerBuildContext {
-  return buildContext({
+// The parent's live registry: these models have credentials. The default holds a listed model, so a launch under the
+// list carries a scope; a test that names its own models decides what the scope can hold.
+function processContext(
+  overrides: Partial<Omit<RunnerBuildContext, "settings">>,
+  available: readonly string[] = ["opencodex/gpt-6"],
+): RunnerBuildContext {
+  const build = buildContext({
     settings: { process_runner: "child-process" },
     resolveInheritedExtensions: () => Promise.resolve([]),
     ...overrides,
   })
+  const models = available.map((selector) => {
+    const slash = selector.indexOf("/")
+    return { provider: selector.slice(0, slash), id: selector.slice(slash + 1) }
+  })
+  build.runtime.captureFrom({ modelRegistry: { getAvailable: () => models } as unknown as ChildModelRegistry })
+  return build
+}
+
+function scopeOf(spec: RpcRunnerSpec): string[] | undefined {
+  return spec.scopedModels?.map((entry) => `${entry.model.provider}/${entry.model.id}`)
 }
 
 const launches: readonly {
@@ -84,6 +99,7 @@ describe("process runner on an engine that cannot refuse a provider request", ()
 
       // then
       expect(seen.map((spec: RpcRunnerSpec) => spec.requireAncestry)).toEqual([undefined])
+      expect(seen.map(scopeOf)).toEqual([undefined])
     },
   )
 })
@@ -101,6 +117,43 @@ describe("process runner on an engine that refuses a provider request", () => {
 
       // then
       expect(seen.map((spec: RpcRunnerSpec) => spec.requireAncestry)).toEqual([true])
+    },
+  )
+
+  test.each(launches)(
+    "#given task.allowedProviders #when a process child is $path #then the launch carries the listed providers' models as its scope",
+    async ({ start }) => {
+      // given
+      const seen = captureProcessStarts(restores)
+      const build = processContext(
+        { allowedProviders: () => ["opencodex"], engineRefusesProviderRequests: () => true },
+        ["opencodex/gpt-6", "opengateway/deepseek/deepseek-v4-pro", "opencodex/mini"],
+      )
+
+      // when
+      await expect(start(build)).rejects.toThrow("stop before spawning")
+
+      // then
+      expect(seen.map(scopeOf)).toEqual([["opencodex/gpt-6", "opencodex/mini"]])
+    },
+  )
+
+  test.each(launches)(
+    "#given task.allowedProviders matching no available model #when a process child is $path #then it is refused before anything spawns, never with an empty scope",
+    async ({ start }) => {
+      // given
+      const seen = captureProcessStarts(restores)
+      const build = processContext(
+        { allowedProviders: () => ["opencodex"], engineRefusesProviderRequests: () => true },
+        ["opengateway/deepseek/deepseek-v4-pro"],
+      )
+
+      // when
+      const error = await start(build).catch((caught: unknown) => caught)
+
+      // then
+      expect(refusalCause(error)).toBe("ChildModelScopeEmptyError")
+      expect(seen).toEqual([])
     },
   )
 })

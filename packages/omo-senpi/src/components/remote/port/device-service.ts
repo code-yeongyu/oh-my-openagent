@@ -300,14 +300,22 @@ export function createDeviceServiceSessions(options: DeviceServiceSessionsOption
       if (waitMs <= 0) return { kind: "refused", reason: "request_timeout" }
       try {
         const outcome = outcomeOf(await send(() => attached.command(record, { ...marked, waitMs })))
-        if (!reattached && attachRequired(outcome)) {
-          pool.evict(device, sessionId)
+        if (attachRequired(outcome)) {
+          held.invalidate()
+          if (reattached) return outcome
           held.release()
           return await sendOnce(true, device, sessionId, rpc, commandOptions)
         }
         if (isHeld && outcome.kind === "ok") catalog.keep(key, outcome.response, sentAt)
         return readOnly && outcome.kind === "uncertain" ? { kind: "refused", reason: outcome.reason } : outcome
       } catch (error) {
+        if (error instanceof LocalApiError && error.code === "not_attached") {
+          held.invalidate()
+          if (readOnly && !reattached) {
+            held.release()
+            return await sendOnce(true, device, sessionId, rpc, commandOptions)
+          }
+        }
         // It left this device and its final state did not come back: the device has it, its answer was lost.
         if (error instanceof UnsettledCommandError && error.delivered)
           return { kind: readOnly ? "refused" : "uncertain", reason: "delivered_unconfirmed" }

@@ -1298,8 +1298,15 @@ export function createRemoteThreadFixture() {
       sameDeviceWake?: SameDeviceWake
       /** Where an unexpected exception goes (B8), for the tools and the SDK alike. */
       onUnexpected?: (error: unknown) => unknown
+      /** #15901: the engine version a session this device's host opens reports (the host the installed build ensured). */
+      openedEngineVersion?: string
       /** #15901: the engine version installed on this device; absent, none is known and no engine_outdated is claimed. */
       installedEngineVersion?: () => Promise<string | undefined>
+      /**
+       * #15901: what this device's engine adds to its `get_state` reply (`isCompacting`, `pendingMessageCount`,
+       * `lifecycle`, ...): `before` until the session is interrupted, `afterInterrupt` (default nothing) from then on.
+       */
+      localState?: { readonly before: JsonObject; readonly afterInterrupt?: JsonObject }
       /** Model catalog this device's fake host advertises; empty by default so shipped-surface captures stay unchanged. */
       localModels?: readonly { readonly provider: string; readonly id: string; readonly name?: string }[]
     } = {},
@@ -1349,6 +1356,7 @@ export function createRemoteThreadFixture() {
         cwd: process.cwd(),
         name: null,
         status: "open",
+        ...(extra.openedEngineVersion === undefined ? {} : { engine_version: extra.openedEngineVersion }),
       }
       sessions.push(created)
       if (created.durableSessionId !== undefined) createdIds.add(created.durableSessionId)
@@ -1419,6 +1427,7 @@ export function createRemoteThreadFixture() {
         isStreaming: false,
         model: { ...localModel.model },
         thinkingLevel: localModel.thinkingLevel,
+        ...(interrupts.length === 0 ? extra.localState?.before : extra.localState?.afterInterrupt),
       }),
       prompt: async () => {
         localPrompts += 1
@@ -1491,12 +1500,13 @@ export function createRemoteThreadFixture() {
     const enqueued: Array<Parameters<GatewayStore["enqueue"]>[0]> = []
     // A session this device's host created drains a delivery as its registered control endpoint does: one idle runtime
     // per pass, so its first prompt starts.
-    const drainCreated = async (durableId: string, phase?: RuntimePhase): Promise<void> => {
+    const drainCreated = async (durableId: string, phase?: RuntimePhase): Promise<readonly string[]> => {
       const runtime = new FakeSessionRuntime(join(agentDir, `${durableId}.jsonl`), durableId, process.cwd())
       if (phase !== undefined) runtime.phaseValue = phase
       const drain = createInboxDrain({ store, runtime, durableId, sessionPath: () => runtime.sessionPath })
       await drain.drain({ reason: "command" })
       drain.stop()
+      return runtime.enqueueCalls.map((call) => call.delivery_id)
     }
     let admissions = 0
     const countedStore = new Proxy(store, {
@@ -1612,6 +1622,8 @@ export function createRemoteThreadFixture() {
       endWatches: (reason: string) => {
         for (const end of [...ends]) end(reason)
       },
+      /** A session here starting and draining what its gateway holds, as a registered control endpoint does; the ids it admitted. */
+      drainAsStarted: (durableId: string) => drainCreated(durableId),
       enqueuedFor: (durableId: string) => enqueued.filter((request) => request.target_durable_id === durableId).length,
       enqueuedRequests: (durableId: string) => enqueued.filter((request) => request.target_durable_id === durableId),
     }
