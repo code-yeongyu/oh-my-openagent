@@ -171,8 +171,13 @@ function matrixLegs(job: Json, context: Parameters<typeof evaluate>[1]): Json[] 
   return legs.length === 0 ? [{}] : legs
 }
 
+// ci-mode's step outputs a runner output reads. By default the InstaBox macOS spend cap is not reached, so every policy
+// check below sees the widest placement the switches allow.
+const WITHIN_CAP: Json = { macos_cap: { outputs: { within_cap: "true" } } }
+const CAP_REACHED: Json = { macos_cap: { outputs: { within_cap: "false" } } }
+
 /** needs.<job>.outputs for each variant of ci.yml's selection flags; runner outputs are evaluated from the workflow. */
-function needsVariants(workflow: Workflow, github: Json, vars: Json = {}): unknown[] {
+function needsVariants(workflow: Workflow, github: Json, vars: Json = {}, steps: Json = WITHIN_CAP): unknown[] {
   return ["true", "false"].map((flag) => {
     const outputs = (name: string) => {
       const declared = workflow.jobs?.[name]?.["outputs"]
@@ -180,7 +185,11 @@ function needsVariants(workflow: Workflow, github: Json, vars: Json = {}): unkno
       if (isRecord(declared))
         for (const [key, expression] of Object.entries(declared)) {
           if (!/_runner$/.test(key)) continue
-          values[key] = evaluate(expression, { github, vars, steps: new Proxy({}, { get: () => ({ outputs: {} }) }) })
+          values[key] = evaluate(expression, {
+            github,
+            vars,
+            steps: new Proxy(steps, { get: (target, name) => Reflect.get(target, name) ?? { outputs: {} } }),
+          })
         }
       return new Proxy(values, { get: (target, key) => (key in target ? Reflect.get(target, key) : flag) })
     }
@@ -246,10 +255,17 @@ function topLevelConjuncts(condition: string): string[] {
 }
 
 /** Every runner label a job can resolve to for one event. */
-function resolve(workflow: Workflow, job: Json, github: Json, trusted = true, vars: Json = {}): string[] {
+function resolve(
+  workflow: Workflow,
+  job: Json,
+  github: Json,
+  trusted = true,
+  vars: Json = {},
+  steps: Json = WITHIN_CAP,
+): string[] {
   const found = new Set<string>()
   if (skipped(workflow, job, github, trusted)) return []
-  for (const needs of needsVariants(workflow, github, vars)) {
+  for (const needs of needsVariants(workflow, github, vars, steps)) {
     for (const matrix of matrixLegs(job, { github, needs })) {
       const runsOn = job["runs-on"]
       const value = isExpression(runsOn) ? evaluate(runsOn, { github, needs, matrix, vars }) : runsOn
@@ -625,10 +641,10 @@ describe("macOS and Windows runner switches (#16412, #16742)", () => {
 
   const ci = workflows.get("ci.yml")
   if (ci === undefined) throw new Error("ci.yml missing")
-  const labelsOfJob = (name: string, github: Json, vars: Json) => {
+  const labelsOfJob = (name: string, github: Json, vars: Json, steps: Json = WITHIN_CAP) => {
     const job = ci.jobs?.[name]
     if (job === undefined) throw new Error(`ci.yml/${name} missing`)
-    return resolve(ci, job, github, true, vars)
+    return resolve(ci, job, github, true, vars, steps)
   }
   const push = base("push", REPOSITORY)
   const ownPr = pr(REPOSITORY)
@@ -669,10 +685,26 @@ describe("macOS and Windows runner switches (#16412, #16742)", () => {
     ])
   })
 
-  test("#then a release's own CI keeps instabox-macos whatever the switch says (#16569)", () => {
+  test("#given instabox-macos #when the spend cap is reached or unknown #then every macOS leg is hosted, and a Blacksmith label stays (#16672, #16742)", () => {
+    const instabox = { OMO_MACOS_RUNNER: "instabox-macos" }
+    const unknown: Json = {}
+    for (const steps of [CAP_REACHED, unknown])
+      for (const github of [push, ownPr]) {
+        for (const name of ["macos-combined-1", "macos-combined-2", "macos-combined-3"])
+          expect(labelsOfJob(name, github, instabox, steps)).toEqual(["macos-latest"])
+        const parity = labelsOfJob("native-binary-parity", github, instabox, steps)
+        expect(parity).toContain("macos-15")
+        expect(parity).not.toContain("instabox-macos")
+      }
+    expect(
+      labelsOfJob("macos-combined-1", push, { OMO_MACOS_RUNNER: "blacksmith-6vcpu-macos-15" }, CAP_REACHED),
+    ).toEqual(["blacksmith-6vcpu-macos-15"])
+  })
+
+  test("#then a release's own CI keeps instabox-macos whatever the switch or the spend cap says (#16569)", () => {
     const release = base("workflow_dispatch", REPOSITORY, { ref: `refs/heads/release-ci/${"a".repeat(40)}-1-1` })
-    for (const vars of [{}, { OMO_MACOS_RUNNER: "blacksmith-6vcpu-macos-15" }])
-      expect(labelsOfJob("macos-combined-1", release, vars)).toEqual(["instabox-macos"])
+    for (const vars of [{}, { OMO_MACOS_RUNNER: "blacksmith-6vcpu-macos-15" }, { OMO_MACOS_RUNNER: "instabox-macos" }])
+      expect(labelsOfJob("macos-combined-1", release, vars, CAP_REACHED)).toEqual(["instabox-macos"])
   })
 
   test("#then every expression that reads a switch carries the trusted-author predicate and the allow-list verbatim", () => {
