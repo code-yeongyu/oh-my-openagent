@@ -76,7 +76,8 @@ while True:
     if not chunk:
         break
     after += chunk
-attrs = termios.tcgetattr(slave)
+# darwin revokes the slave when the session leader dies by a signal (tcgetattr: ENOTTY); the master shares its termios.
+attrs = termios.tcgetattr(master)
 os.close(master)
 os.close(slave)
 print(json.dumps({
