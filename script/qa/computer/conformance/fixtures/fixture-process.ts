@@ -8,11 +8,13 @@ export class FixtureProcess {
   private readonly lines: string[] = []
   private readonly waiters: Array<() => void> = []
   private ended = false
+  private windowPid: number
 
   private constructor(
     private readonly child: Bun.Subprocess<"pipe", "pipe", "inherit">,
     private readonly reportPath: string,
   ) {
+    this.windowPid = child.pid
     void this.pump()
   }
 
@@ -37,7 +39,9 @@ export class FixtureProcess {
       env,
     })
     const fixture = new FixtureProcess(child, reportPath)
-    await fixture.expect((line) => line.startsWith("READY pid="), "READY pid=<pid>")
+    // A supervisor can outlive the window host to check cleanup. Probe the host, not its supervisor.
+    const ready = await fixture.expect((line) => /^READY pid=[1-9]\d*$/.test(line), "READY pid=<pid>")
+    fixture.windowPid = Number(ready.slice("READY pid=".length))
     return fixture
   }
 
@@ -46,7 +50,7 @@ export class FixtureProcess {
   }
 
   get pid(): number {
-    return this.child.pid
+    return this.windowPid
   }
 
   reportText(): string {
@@ -77,6 +81,7 @@ export class FixtureProcess {
       await this.child.exited
       throw new Error(`fixture did not exit within ${LINE_DEADLINE_MS} ms of quit`)
     }
+    if (exited !== 0) throw new Error(`fixture exited with code ${exited}`)
   }
 
   private async pump(): Promise<void> {
@@ -108,9 +113,10 @@ export class FixtureProcess {
         const seen = this.lines.slice(-3).map((seenLine) => JSON.stringify(seenLine)).join(", ")
         throw new Error(`no ${JSON.stringify(wanted)} from the fixture within ${LINE_DEADLINE_MS} ms (last lines: ${seen || "none"})`)
       }
-      const { promise, resolve } = Promise.withResolvers<void>()
-      this.waiters.push(resolve)
-      const timer = setTimeout(resolve, left)
+      const { promise, resolve } = Promise.withResolvers<undefined>()
+      const wake = () => resolve(undefined)
+      this.waiters.push(wake)
+      const timer = setTimeout(wake, left)
       await promise
       clearTimeout(timer)
     }

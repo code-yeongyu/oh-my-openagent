@@ -33,12 +33,16 @@
         // run by path by auto-revert.yml's scope canary step (#16737)
         "script/ci-scope-canary.ts",
         "script/ci-shard-coverage.ts",
+        "script/ci-web-doc-guard.ts",
+        "script/ci-web-doc-tests.ts",
         // imported by path from the github-script steps of cla.yml and pr-automation.yml (#16404)
         "script/cla-signatures.mjs",
         "script/desktop-engine-ci-proof.ts",
         "script/desktop-engine-release.ts",
         "script/emergency.ts",
         "script/engine-trust-helper-smoke.ts",
+        // run by path from publish.yml's publish-wrapper job to stage the payload tarball (#16224)
+        "script/fetch-registry-tarball.mjs",
         // Compiled by path by script/compiled-engine-identity.test.ts.
         "script/fixtures/compiled-engine-identity/entry.ts",
         "script/generate-changelog.ts",
@@ -67,6 +71,7 @@
         "script/qa/computer/pool/windows-full.ts",
         "script/qa/computer/pool/xorg-uinput-probe.ts",
         "script/qa/computer/probes/hosted-macos-live.ts",
+        "script/qa/computer/probes/hosted-macos-spaces.ts",
         // run by path as the computer-use v3 corpus replay driver
         "script/qa/computer/replay.ts",
         "script/qa/computer/sentinel/sentinel.ts",
@@ -78,6 +83,7 @@
         "script/qa/desktop/linux/expect-sabotage.ts",
         "script/qa/desktop/windows.ts",
         "script/qa/desktop/windows/expect-sabotage.ts",
+        "script/qa/npm-invocation.integration.mjs",
         "script/qa/omo-native-eval-smoke.mjs",
         "script/qa/omo-native-parity-smoke.mjs",
         "script/qa/python-kernel-warmup.mjs",
@@ -85,8 +91,12 @@
         "script/qa/sdk-proof/run.ts",
         // loaded by path into every X1a world process (NODE_OPTIONS --import, BUN_OPTIONS --preload)
         "script/qa/sdk-proof/world/loopback-guard.mjs",
+        // ci.yml's generated-artifacts job runs it by path (#16952)
+        "script/regenerate-generated.ts",
         "script/release-announce.ts",
         "script/release-desktop-engine-target.ts",
+        // run by path by publish.yml's beta-from-green-dev job (#16953)
+        "script/release-in-flight.mjs",
         "script/release-latest-flag.ts",
         // publish.yml runs both authority receipt creation and verification by path.
         "script/release-parent-authority.mjs",
@@ -96,11 +106,12 @@
         "script/remove-stale-self-package-tests.ts",
         // the SDK parity gate's scenario drivers: conformance-run.ts imports every module of runs/ by path
         "script/sdk-parity/runs/*.ts",
+        // pin-bump-goldens.yml re-records the sdk-parity goldens with it by path (#16952)
+        "script/sdk-parity/scenario-run.ts",
         "script/senpi-worker-compile.ts",
         "script/stamp-release-changelog.ts",
         "script/stats.ts",
         "script/sync-lazycodex-marketplace.ts",
-        "script/takeover-trace-summary.ts",
         "script/test-fast.ts",
         "script/verify-npm-payload.mjs",
         "script/verify-omo-ai-payload.mjs",
@@ -131,6 +142,8 @@
         "script/ci-fast-path.d.mts",
         // the declaration sidecar TypeScript resolves for the .ts tests that import ci-platform-rules.mjs (#16737)
         "script/ci-platform-rules.d.mts",
+        // type declarations for script/fetch-registry-tarball.mjs, which publish.yml runs by path and only a test imports
+        "script/fetch-registry-tarball.d.mts",
         // pre-existing at origin dev 4686e425b5: a file nothing imports or runs
         "script/fixtures/senpi-hooks-state-error-runner.ts",
         // pre-existing at origin dev 4686e425b5: a file nothing imports or runs
@@ -226,6 +239,8 @@
         "script/qa/xterm-live-terminal.d.mts",
         // type declarations for script/release-emergency.mjs, which publish.yml runs by path and only tests and script/emergency-release.ts import
         "script/release-emergency.d.mts",
+        // type declarations for script/release-in-flight.mjs, which publish.yml runs by path and only a test imports
+        "script/release-in-flight.d.mts",
         // type declarations for script/release-state-paths.mjs, which publish.yml runs by path and only a test imports
         "script/release-state-paths.d.mts",
         // pre-existing at origin dev 4686e425b5: a file nothing imports or runs

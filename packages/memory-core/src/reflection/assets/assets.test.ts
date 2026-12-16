@@ -54,7 +54,8 @@ describe("reflection persona asset", () => {
     expect(packaged).toBe(source)
   })
 
-  it("#given the reflection persona asset #when trailer keys are parsed #then the runtime keys are present", () => {
+  // Agent-ID is the parent's to add when it commits the child's edits (#16172); the child writes Generated-By only.
+  it("#given the reflection persona asset #when trailer keys are parsed #then only the child-written runtime key is present", () => {
     // given
     const { markdown } = loadReflectionPersona()
 
@@ -65,6 +66,6 @@ describe("reflection persona asset", () => {
       .filter((key) => key === "Generated-By" || key === "Agent-ID")
 
     // then
-    expect(trailerKeys).toEqual(["Generated-By", "Agent-ID"])
+    expect(trailerKeys).toEqual(["Generated-By"])
   })
 })

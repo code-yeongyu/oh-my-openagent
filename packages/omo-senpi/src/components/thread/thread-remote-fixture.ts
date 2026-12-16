@@ -118,6 +118,8 @@ export function fakeRemoteClient(account: {
   readonly state: () => string
   /** omo#15863: the reason a sign_in_required service gives (`status.detail.sign_in_reason`), when it gives one. */
   readonly signInReason?: string
+  /** #15128: the cause code the service names with its state (`status.detail.code`, e.g. `streams_not_ready`). */
+  readonly statusDetail?: string
   readonly here: string | null
   readonly devices: () => readonly RemoteDevice[]
   readonly fail?: RemoteFailure
@@ -155,6 +157,7 @@ export function fakeRemoteClient(account: {
           value: {
             state,
             since_ms: 0,
+            ...(account.statusDetail === undefined ? {} : { detail: { code: account.statusDetail, action: null } }),
             ...(account.signInReason === undefined
               ? {}
               : {
@@ -282,6 +285,8 @@ export function createRemoteThreadFixture() {
       plan?: string
       /** omo#15863: the sign-in reason this device's service gives with `plan: "sign_in_required"`. */
       signInReason?: string
+      /** #15128: the cause code this device's service names with its state (`plan`), e.g. `streams_not_ready`. */
+      statusDetail?: string
       online?: boolean
       refuse?: string
       /**
@@ -981,19 +986,22 @@ export function createRemoteThreadFixture() {
       client: fakeRemoteClient({
         state: () => options.plan ?? "connected",
         ...(options.signInReason === undefined ? {} : { signInReason: options.signInReason }),
+        ...(options.statusDetail === undefined ? {} : { statusDetail: options.statusDetail }),
         // This device's own id comes from the same account read: unknown names no device, a failed read fails it.
         here: options.selfDevice === "unknown" ? null : "here",
         devices: () => devices,
         sessions: () => options.rows ?? [],
         reads: accountReads,
         ...(options.selfDevice === "throws"
-          ? { fail: { kind: "error", code: "host_unavailable", message: "device.info failed", next_action: "Retry." } }
+          ? {
+              fail: { kind: "error", code: "device_unavailable", message: "device.info failed", next_action: "Retry." },
+            }
           : {}),
         ...(options.devicesFail === true
           ? {
               devicesFail: {
                 kind: "error",
-                code: "host_unavailable",
+                code: "device_unavailable",
                 message: "closed",
                 next_action: "Retry.",
               } as const,
@@ -1288,6 +1296,8 @@ export function createRemoteThreadFixture() {
       closeUnlists?: boolean
       /** This process's same-device wake (its carrier), which answers a send to a session no endpoint drains. */
       sameDeviceWake?: SameDeviceWake
+      /** Where an unexpected exception goes (B8), for the tools and the SDK alike. */
+      onUnexpected?: (error: unknown) => unknown
       /** #15901: the engine version installed on this device; absent, none is known and no engine_outdated is claimed. */
       installedEngineVersion?: () => Promise<string | undefined>
       /** Model catalog this device's fake host advertises; empty by default so shipped-surface captures stay unchanged. */
@@ -1544,6 +1554,7 @@ export function createRemoteThreadFixture() {
       ...(extra.env === undefined ? {} : { env: extra.env }),
       firstPromptWaitMs: extra.firstPromptWaitMs ?? 0,
       ...(extra.sameDeviceWake === undefined ? {} : { sameDeviceWake: extra.sameDeviceWake }),
+      ...(extra.onUnexpected === undefined ? {} : { onUnexpected: extra.onUnexpected }),
       ...(extra.installedEngineVersion === undefined ? {} : { installedEngineVersion: extra.installedEngineVersion }),
     }
     const tools = createThreadTools(toolOptions)
@@ -1574,6 +1585,7 @@ export function createRemoteThreadFixture() {
         store: countedStore,
         ...(remote === undefined ? {} : { remote }),
         firstPromptWaitMs: toolOptions.firstPromptWaitMs ?? 0,
+        ...(extra.onUnexpected === undefined ? {} : { onUnexpected: extra.onUnexpected }),
       })
     return {
       run,
