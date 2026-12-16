@@ -324,6 +324,7 @@ const HOSTED_ALLOWED: Readonly<Record<string, string>> = {
   "web-deploy.yml/deploy-dry-run ubuntu-24.04": DEPLOY_DRY_RUN,
   "ci.yml/codex-compatibility windows-latest": WINDOWS_CI,
   "ci.yml/draft-release ubuntu-24.04": WRITE_TOKEN,
+  "pin-bump-goldens.yml/record ubuntu-24.04": WRITE_TOKEN,
   "ci.yml/macos-combined-1 macos-latest": MACOS_CI,
   "ci.yml/macos-combined-2 macos-latest": MACOS_CI,
   "ci.yml/macos-combined-3 macos-latest": MACOS_CI,

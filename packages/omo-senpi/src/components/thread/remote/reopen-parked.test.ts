@@ -123,8 +123,8 @@ describe("#16298 locate_failed and reopenParkedRow", () => {
   test.each([
     ["route_unlisted", "overloaded"],
     ["host_not_answering", "overloaded"],
-    ["lookup_fence_timeout", "host_unavailable"],
-    ["request_timeout", "host_unavailable"],
+    ["lookup_fence_timeout", "device_unavailable"],
+    ["request_timeout", "device_unavailable"],
   ] as const)(
     "#given reopenParkedRow sees view === running and locate refuses %s #then it answers retryable %s instead of not_resumable",
     async (reason, expectedCode) => {

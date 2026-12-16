@@ -15,14 +15,19 @@ describe("fake host win32 transport handshake", () => {
     const firstLine = `${JSON.stringify({ type: "get_protocol_info", id: "rpc-auth-protocol", observe: true })}\n`
     const admitted = Promise.withResolvers<string>()
     const server = createServer((socket) => {
-      socket.once("close", () => admitted.reject(new Error("the host closed a connection that carried no secret prefix")))
+      socket.once("close", () =>
+        admitted.reject(new Error("the host closed a connection that carried no secret prefix")),
+      )
       transport.authenticate(socket, () => socket.once("data", (chunk) => admitted.resolve(chunk.toString("utf8"))))
     })
     const socketPath = join(dir, "probe.sock")
     await new Promise<void>((resolve) => server.listen(socketPath, resolve))
     const client = connect(socketPath)
     client.on("error", () => undefined)
-    const timeout = setTimeout(() => admitted.reject(new Error("waited 5s for the host to admit the connection")), 5_000)
+    const timeout = setTimeout(
+      () => admitted.reject(new Error("waited 5s for the host to admit the connection")),
+      5_000,
+    )
     try {
       // when
       client.once("connect", () => client.write(firstLine))

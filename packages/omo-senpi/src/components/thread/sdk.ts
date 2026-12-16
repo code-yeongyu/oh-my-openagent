@@ -120,7 +120,7 @@ export type ThreadSdk = StoreExtensionApi & {
    * not mid-turn and holds at most 128 queued lines, without loading it (#15187). `caller` is a label kept with the answer.
    */
   readonly backlog: (request: BacklogRequest) => Promise<BacklogResult>
-  /** senpi `release_session` on the host that serves `thread`; a thrown transport failure is answered as `host_unavailable`. */
+  /** senpi `release_session` on the host that serves `thread`; a thrown transport failure is answered as `device_unavailable`. */
   readonly release: (
     thread: LocatedThread,
     request: Omit<ReleaseSessionRequest, "reason">,
