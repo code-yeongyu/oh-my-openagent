@@ -1,5 +1,5 @@
 import type { ThreadDataError } from "../contracts"
-import { threadToolFailure } from "../errors"
+import { refusal } from "../refusal-texts"
 import type { JsonObject, RemoteCommandOutcome } from "../remote/ports"
 import { endpointOutcomeFailure } from "../remote/outcome"
 import { folderFailure } from "../worktree/failures"
@@ -27,11 +27,29 @@ export function modelRefusal(text: string, model: string | undefined, device?: s
   const where = device === undefined ? "this device" : `device ${device}`
   return {
     kind: "error",
-    error: threadToolFailure(
-      "model_not_found",
-      `No thread was created: ${where} cannot run ${model}.`,
-      `Pass a provider/id ${where} has (thread_set_model, tool.thread_set_model() in an eval cell, lists them), or leave model unset for its default.`,
+    error: refusal(
+      "control.open_model_unavailable",
+      { where, model },
       { reason: "model_unavailable", model, ...(device === undefined ? {} : { device }) },
+    ),
+  }
+}
+
+/**
+ * An open the engine refused because it cannot fork the source `fork_from` named (senpi#7085), on either leg: the source
+ * is not a session file of that engine (`fork_source_not_local`: it lives on another device or in another agent dir), or
+ * no readable session file is there (`fork_source_not_found`). No thread was created.
+ */
+export function forkRefusal(text: string, forkFrom: string | undefined, device?: string): ThreadDataError | undefined {
+  const reason = /\bfork_source_not_(local|found)\b/.exec(text)?.[0]
+  if (forkFrom === undefined || reason === undefined) return undefined
+  const where = device === undefined ? "this device" : `device ${device}`
+  return {
+    kind: "error",
+    error: refusal(
+      reason === "fork_source_not_local" ? "control.open_fork_not_local" : "control.open_fork_not_found",
+      { source: forkFrom, where },
+      { reason, thread: forkFrom, ...(device === undefined ? {} : { device }) },
     ),
   }
 }
@@ -46,9 +64,12 @@ export function openRefusal(
   device: string,
   cwd: string | undefined,
   model?: string,
+  forkFrom?: string,
 ): ThreadDataError {
   const unrunnable = outcome.kind === "refused" ? modelRefusal(outcome.reason, model, device) : undefined
   if (unrunnable !== undefined) return unrunnable
+  const unforkable = outcome.kind === "refused" ? forkRefusal(outcome.reason, forkFrom, device) : undefined
+  if (unforkable !== undefined) return unforkable
   if (outcome.kind === "refused" && /missing_session_cwd|working directory does not exist/i.test(outcome.reason))
     return folderFailure("folder_missing", `Folder ${cwd ?? "(default)"} does not exist on device ${device}.`, {
       device,

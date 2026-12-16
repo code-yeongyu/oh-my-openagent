@@ -15,7 +15,8 @@ import { tmpdir, userInfo } from "node:os"
 import { basename, join } from "node:path"
 
 import { automatedRunReason, isOmoNativeTelemetryEnabled } from "./omo-native-session"
-import { getOmoNativeAttribution } from "./product-identity"
+import { recordOmoNativeConsent } from "./omo-native-consent"
+import { getOmoNativeAttribution, getOmoNativeStateDir } from "./product-identity"
 
 const roots: string[] = []
 afterEach(() => {
@@ -196,6 +197,28 @@ describe("telemetry is off by default for automated runs that cannot hold a stab
     }
   })
 
+  it("#given a darwin HOME lexically under /home that resolves into a temp root #when the automation check runs #then it still counts as ephemeral (#11891)", () => {
+    const deps = {
+      platform: "darwin" as const,
+      realpath: (p: string) => (p === "/home/x" ? "/var/folders/ab/T/omo-x" : p),
+      tmpdir: () => "/var/folders/ab/T",
+      posixTempRoots: [],
+    }
+    expect(automatedRunReason({ HOME: "/home/x" }, deps)).toBe("ephemeral_home")
+  })
+
+  it("#given a darwin HOME written with different case under a users dir #when the automation check runs #then the answer matches the same path in canonical case (#11891)", () => {
+    // TMPDIR is the users dir itself, so a HOME that misses the profile exemption counts as ephemeral.
+    const deps = {
+      platform: "darwin" as const,
+      realpath: (p: string) => p,
+      tmpdir: () => "/HOME",
+      posixTempRoots: [],
+    }
+    expect(automatedRunReason({ HOME: "/HOME/me" }, deps)).toBeUndefined()
+    expect(automatedRunReason({ HOME: "/home/me" }, deps)).toBeUndefined()
+  })
+
   it("#given a darwin HOME inside a temp dir under an automount trigger #then only that HOME itself is resolved and the run still counts as ephemeral", () => {
     const resolved: string[] = []
     const deps = {
@@ -239,6 +262,7 @@ describe("telemetry is off by default for automated runs that cannot hold a stab
   })
 
   it("#given an automated run #then the enablement gate is off, unless OMO_TELEMETRY_ALLOW_AUTOMATION opts back in", () => {
+    recordOmoNativeConsent(getOmoNativeStateDir(realHome), "accepted")
     const enabled = (env: Record<string, string>, automationDeps?: typeof realDeps) =>
       isOmoNativeTelemetryEnabled(
         { isConfigEnabled: () => true, ...(automationDeps === undefined ? {} : { automationDeps }) },

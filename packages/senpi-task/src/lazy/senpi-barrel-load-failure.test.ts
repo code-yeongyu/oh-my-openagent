@@ -2,7 +2,7 @@
 
 import { afterEach, describe, expect, it } from "bun:test"
 import { spawnSync } from "node:child_process"
-import { mkdtempSync, rmSync, writeFileSync } from "node:fs"
+import { mkdtempSync, realpathSync, rmSync, writeFileSync } from "node:fs"
 import { tmpdir } from "node:os"
 import { join } from "node:path"
 import { fileURLToPath, pathToFileURL } from "node:url"
@@ -13,6 +13,8 @@ import { fileURLToPath, pathToFileURL } from "node:url"
 // throw, which is how the engine refuses; the barrel promise is process-wide and cannot be reset in this process.
 
 const BARREL = pathToFileURL(fileURLToPath(new URL("./senpi-barrel.ts", import.meta.url))).href
+// The engine entry file the barrel imports, resolved as the barrel resolves it, so a bundled or linked engine matches.
+const ENGINE_ENTRY = realpathSync(fileURLToPath(import.meta.resolve("@code-yeongyu/senpi")))
 const roots: string[] = []
 afterEach(() => {
   for (const root of roots.splice(0)) rmSync(root, { recursive: true, force: true })
@@ -26,7 +28,7 @@ function loadWithEngineThrowing(thrown: string): Record<string, unknown> {
     script,
     `Bun.plugin({
   setup(build) {
-    build.onLoad({ filter: /@code-yeongyu[\\\\/]senpi[\\\\/]dist[\\\\/]index\\.js$/ }, () => ({ contents: ${JSON.stringify(thrown)}, loader: "js" }))
+    build.onLoad({ filter: new RegExp(${JSON.stringify(`^${RegExp.escape(ENGINE_ENTRY)}$`)}) }, () => ({ contents: ${JSON.stringify(thrown)}, loader: "js" }))
   },
 })
 const { loadSenpiBarrel, SenpiEngineRestartRequiredError } = await import(${JSON.stringify(BARREL)})

@@ -99,6 +99,7 @@ export function hostRunnerHarness(): HostRunnerHarness {
         ensureDaemon: () => Promise.resolve(ensuredDaemon(host.socketPath)),
         createClient: (socketPath) => {
           const client = new HostSessionClient({
+            keyRoot: host.keyRoot,
             socketPath,
             ports: { probeProtocolInfo: () => host.probeProtocolInfo() },
           })

@@ -5,16 +5,23 @@ import { join } from "node:path"
 
 import {
   categoryCoverage,
-  coverageSummaryParts,
-  doctorCoverageLines,
+  coverageSummaryItems,
+  coverageFindings,
+  doctorCoverageFindings,
   engineAvailableModels,
-  formatDoctorCoverageLines,
   setupCoverage,
 } from "../bin/lib/category-coverage.js"
 import { runDoctor } from "../bin/lib/doctor.js"
 import { runSetup } from "../bin/lib/setup-import.js"
 import { formatSetupSummary } from "../bin/lib/setup-summary.js"
 import { teardownRoots } from "./teardown.test-support"
+import { renderFindings } from "../bin/lib/diagnostics-findings.js"
+
+// The section as `omo doctor` prints it.
+const doctorCoverageLines = async (options: Parameters<typeof doctorCoverageFindings>[0]) =>
+  renderFindings(await doctorCoverageFindings(options))
+const formatDoctorCoverageLines = (coverage: Parameters<typeof coverageFindings>[0]) =>
+  renderFindings(coverageFindings(coverage))
 
 // The real engine (the pinned senpi this package resolves) and the real resolver entry the build
 // bundles; only the agent dir and HOME are fixtures.
@@ -84,8 +91,7 @@ describe("category coverage from the engine's model list", () => {
       expect(coverage.unusable.map((gap) => gap.name)).toEqual([
         "architect",
         "artistry",
-        "deep-high",
-        "deep-low",
+        "deep",
         "ultrabrain",
         "visual-engineering",
         "writing",
@@ -107,7 +113,7 @@ describe("category coverage from the engine's model list", () => {
         "visual-engineering",
         "writing",
       ])
-      expect(coverage.unusable.map((gap) => gap.name)).toEqual(["deep-high", "deep-low", "ultrabrain"])
+      expect(coverage.unusable.map((gap) => gap.name)).toEqual(["deep", "ultrabrain"])
       expect(coverage.unusable.every((gap) => gap.providers.includes("openai"))).toBe(true)
     })
   })
@@ -171,7 +177,7 @@ describe("category coverage from the engine's model list", () => {
 
 describe("category coverage reaches the commands", () => {
   describe("#given coverage lines from the launcher", () => {
-    test("#when doctor runs #then it prints them", () => {
+    test("#when doctor runs #then it prints them", async () => {
       const { home } = sandbox()
       const output: string[] = []
       const originalLog = console.log
@@ -180,7 +186,7 @@ describe("category coverage reaches the commands", () => {
         output.push(String(value))
       }
       try {
-        runDoctor({ harnesses: [] }, [], {
+        await runDoctor({ harnesses: [] }, [], {
           list: () => [],
           env: { HOME: home },
           fetchDistTags: () => ({ beta: "0.0.0-test" }),
@@ -281,7 +287,7 @@ describe("coverage rendering shape", () => {
     test("#when rendered for doctor and setup #then each is one line", () => {
       const coverage = { usable: ["quick", "writing"], unusable: [] }
       expect(formatDoctorCoverageLines(coverage)).toHaveLength(1)
-      expect(coverageSummaryParts(coverage)).toHaveLength(1)
+      expect(coverageSummaryItems(coverage)).toHaveLength(1)
     })
   })
 
@@ -291,11 +297,11 @@ describe("coverage rendering shape", () => {
         usable: ["quick"],
         unusable: [
           { name: "writing", providers: ["anthropic"] },
-          { name: "deep-high", providers: [] },
+          { name: "deep", providers: [] },
         ],
       }
       expect(formatDoctorCoverageLines(coverage)).toHaveLength(3)
-      expect(coverageSummaryParts(coverage)).toHaveLength(3)
+      expect(coverageSummaryItems(coverage)).toHaveLength(3)
       expect(summaryRowLabels(coverage)).toContain("categories")
     })
   })

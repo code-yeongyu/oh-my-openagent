@@ -2,7 +2,8 @@ import { spyOn } from "bun:test"
 import * as nodeFs from "node:fs"
 import * as nodeFsPromises from "node:fs/promises"
 
-import { homedir, tmpdir } from "node:os"
+import { tmpdir } from "node:os"
+import { userHomeDir } from "@oh-my-opencode/utils/home-directory"
 import { posix } from "node:path"
 
 import * as memoryFs from "@oh-my-opencode/memory-core/fs"
@@ -20,10 +21,12 @@ const isTrigger = (path: unknown): boolean => {
   if (!text.startsWith("/")) return false
   const under = (path: string, root: string) => path === root || path.startsWith(`${root}/`)
   const lexical = posix.resolve(text).toLowerCase()
-  const home = posix.resolve(homedir()).toLowerCase()
+  const home = posix.resolve(userHomeDir()).toLowerCase()
   const roots = ["/home", "/net", "/system/volumes/data/home", "/system/volumes/data/net"]
   // Fixture temp dirs are the test's own paths: a host whose TMPDIR sits under /home but outside HOME must not
-  // trap them (#11547). A TMPDIR that is itself a trigger root (or `/`) exempts nothing.
+  // trap them (#11547). A TMPDIR that is itself a trigger root (or `/`) exempts nothing. The exemption is host-
+  // dependent by nature (#11891): on a dev host whose TMPDIR lives under /home but outside HOME, a product
+  // regression that resolves such a path would not be caught here; CI hosts are unaffected.
   const tmp = posix.resolve(tmpdir()).toLowerCase()
   const fixture = tmp !== "/" && !roots.includes(tmp) && under(lexical, tmp)
   return roots.some((root) => under(lexical, root)) && (home === "/" || !under(lexical, home)) && !fixture

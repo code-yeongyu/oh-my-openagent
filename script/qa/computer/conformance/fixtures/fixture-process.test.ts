@@ -21,6 +21,26 @@ afterEach(() => {
 })
 
 describe("fixture process environment", () => {
+  test("the accessibility probe targets the window host, and failed cleanup fails the leg", async () => {
+    const run = mkdtempSync(join(tmpdir(), "fixture-process-test-"))
+    made.push(run)
+    const script = join(run, "supervisor.cjs")
+    writeFileSync(script, `
+      const { spawn } = require("node:child_process")
+      const report = process.argv[process.argv.indexOf("--report") + 1]
+      const host = spawn(process.execPath, ["-e", "console.log('READY pid=' + process.pid); process.stdin.resume()"],
+        { stdio: ["pipe", "inherit", "inherit"] })
+      require("node:fs").writeFileSync(report, String(host.pid))
+      host.on("exit", () => process.exit(4))
+      process.stdin.on("end", () => host.stdin.end())
+      process.stdin.resume()
+    `)
+    const fixture = await FixtureProcess.start([process.execPath, script], join(run, "pid"), "")
+    const pid = fixture.pid
+    await expect(fixture.stop()).rejects.toThrow("fixture exited with code 4")
+    expect(pid).toBe(Number(fixture.reportText()))
+  })
+
   test("#given a fixture started by the driver #when it reads its profile locations #then every one is inside the run's own directory", async () => {
     const run = mkdtempSync(join(tmpdir(), "fixture-process-test-"))
     made.push(run)

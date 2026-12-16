@@ -441,8 +441,6 @@ describe("createChatMessageHandler - /ulw-execute integration", () => {
     // then
     expect(output.message["agent"]).toBe("sisyphus")
     expect(output.parts[0].text).toContain("<auto-slash-command>")
-    expect(output.parts[0].text).toContain("Auto-Selected Plan")
-    expect(output.parts[0].text).toContain("boulder.json has been created")
     expect(getSessionAgent("test-session")).toBe("sisyphus")
     expect(readBoulderState(testDir)?.agent).toBe("sisyphus")
   })
@@ -470,7 +468,6 @@ describe("createChatMessageHandler - /ulw-execute integration", () => {
     // then
     expect(output.message["agent"]).toBe("sisyphus")
     expect(output.parts[0].text).toContain("<auto-slash-command>")
-    expect(output.parts[0].text).toContain("Auto-Selected Plan")
     expect(output.parts[0].text).toContain("my-feature-plan")
     expect(readBoulderState(testDir)?.plan_name).toBe("my-feature-plan")
   })

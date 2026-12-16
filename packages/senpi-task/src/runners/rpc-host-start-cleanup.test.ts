@@ -26,6 +26,7 @@ describe("host first-prompt refusal cleanup", () => {
     const runner = harness.runnerOver(host, {
       createClient: (socketPath) => {
         const client = new HostSessionClient({
+          keyRoot: host.keyRoot,
           socketPath,
           ports: { probeProtocolInfo: () => host.probeProtocolInfo() },
         })

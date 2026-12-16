@@ -78,7 +78,8 @@ async function crashedHandoff(status: TaskStatus, options: { readonly terminalAt
       return { ok: false, disposition: "retryable", code: "respawn_failed", reason: "launch observed" }
     },
   }).deps
-  return { store, host, taskId, original, closing, launched, deps }
+  // The production probe and closer prove the fake host under the key root it publishes its launch key in.
+  return { store, host, taskId, original, closing, launched, deps: { ...deps, hostKeyRoot: host.keyRoot } }
 }
 
 describe("the failed rung's child as an obligation of the record", () => {

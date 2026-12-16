@@ -1,0 +1,12 @@
+{
+  "name": "coding-agent-sessions",
+  "private": true,
+  "type": "module",
+  "description": "coding-agent-sessions: one definition served as a typed SDK (sdk.ts), a CLI and an MCP server (cli.ts).",
+  "scripts": {
+    "mcp": "bun cli.ts mcp"
+  },
+  "engines": {
+    "bun": ">=1.4"
+  }
+}

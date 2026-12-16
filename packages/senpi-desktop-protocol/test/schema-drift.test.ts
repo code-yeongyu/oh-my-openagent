@@ -1,13 +1,7 @@
 import { readFileSync } from "node:fs"
-import { dirname, join } from "node:path"
-import { fileURLToPath } from "node:url"
 import { describe, expect, it } from "vitest"
+import { generatedPath, renderEngineSchemaModule, schemaPath } from "../scripts/generate-engine-schema"
 import { ENGINE_ABI, ENGINE_METHODS, ENGINE_NOTIFICATIONS, ERROR_CODES, PROTOCOL_VERSION } from "../src/index"
-
-const schemaPath = join(
-  dirname(fileURLToPath(import.meta.url)),
-  "../../../crates/senpi-desktop-core/schema/engine.schema.json",
-)
 
 function isRecord(value: unknown): value is Record<string, unknown> {
   return typeof value === "object" && value !== null && !Array.isArray(value)
@@ -56,6 +50,10 @@ function errorCodesFromDefinition(definition: unknown): string[] {
 }
 
 describe("engine schema drift", () => {
+  it("regenerating from the committed schema reproduces the committed module byte for byte", () => {
+    expect(renderEngineSchemaModule(readFileSync(schemaPath, "utf8"))).toBe(readFileSync(generatedPath, "utf8"))
+  })
+
   it("keeps PROTOCOL_VERSION equal to the committed schema", () => {
     const schema = loadEngineSchema()
     expect(PROTOCOL_VERSION).toBe(schema.protocolVersion)

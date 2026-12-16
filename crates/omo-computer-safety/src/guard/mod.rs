@@ -10,8 +10,10 @@ use omo_computer_core::results::{PermissionState, StopPathStatus};
 use omo_computer_core::session_state::Tristate;
 
 mod sources;
+mod stages;
 
-pub use sources::{Clock, MonotonicClock, OwnProcess, ProcessSource};
+pub use sources::{Clock, MonotonicClock, OwnProcess, ProcessSource, ScriptedChain};
+pub use stages::StageVerdicts;
 
 use crate::gate::{gate, Admitted, GateFacts, GateRefusal, Tables, Tier, VerbKind};
 use crate::latch::SuspendReason;
@@ -109,6 +111,17 @@ impl Guard {
         self
     }
 
+    /// The self set over `backend`'s world: when the backend numbers its own processes (the
+    /// fake's scripted pids), its [`ScriptedChain`] replaces the host's, so a scripted window
+    /// is the engine's own exactly when its world says so, whatever the real pid is.
+    #[must_use]
+    pub fn in_world_of(mut self, backend: &dyn Backend) -> Self {
+        if let Some(chain) = backend.self_chain() {
+            self.source = Box::new(ScriptedChain { chain });
+        }
+        self
+    }
+
     #[must_use]
     pub fn now_ms(&self) -> u64 {
         self.clock.now_ms()
@@ -143,7 +156,7 @@ impl Guard {
         let locks = self.source.brain_locks();
         self.watched = watch_key(&snapshot, &locks);
         self.self_set = SelfSet::compute(&SelfSetInputs {
-            own_pid: std::process::id(),
+            own_pid: self.source.own_pid(),
             snapshot: &snapshot,
             brain_locks: &locks,
             brain_names: &self.brain_names,
@@ -186,6 +199,12 @@ impl Guard {
     pub fn heartbeat(&mut self) {
         let now = self.now_ms();
         self.supervisor.heartbeat(now);
+    }
+
+    /// Why the stop latch is set, or `None` while it is clear.
+    #[must_use]
+    pub const fn latch(&self) -> Option<crate::SuspendReason> {
+        self.supervisor.latch()
     }
 
     #[must_use]

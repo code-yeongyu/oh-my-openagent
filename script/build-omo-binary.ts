@@ -27,12 +27,17 @@ import { z } from "zod"
 import { engineSidecarSources, resolvePackageDir, senpiPackageDir, type SidecarSource } from "./engine-sidecar-sources"
 import { CLAUDE_CODE_PIN_REL_PATH, claudeCodePinFor } from "./claude-code-pin"
 import nativeFixture from "./release-binary-native-fixture.json"
-import { senpiWorkerCompileArgs } from "./senpi-worker-compile"
-import { parseBuildInfo, type EngineBuildStamp, type OmoBuildInfo } from "../packages/omo-native/build-info"
+import { BYTECODE_COMPILE_ARGS, senpiWorkerCompileArgs } from "./senpi-worker-compile"
+import {
+  parseBuildInfo,
+  resolveEngineBuildStamp,
+  type EngineBuildStamp,
+  type OmoBuildInfo,
+} from "../packages/omo-native/build-info"
 import {
   compileDefinesForOmoBinary,
-  engineBuildDefineArgs,
   omoBinaryEngineStamp,
+  readSenpiPackageJson,
   releaseEngineBuildStamp,
 } from "./engine-build-defines"
 import { keychainHelperPayload, stageKeychainHelper } from "./release-keychain-helper-target"
@@ -48,7 +53,7 @@ import { EMBEDDED_PAYLOAD_ROOT, RUNTIME_MANIFEST_REL_PATH } from "./embedded-pay
 import {
   RUNTIME_CAPABILITIES_FILE,
   runtimeCapabilitiesText,
-} from "../packages/omo-opencode/src/cli/service-auth/keychain-helper/runtime-capabilities"
+} from "@oh-my-opencode/account-core/keychain-helper/runtime-capabilities"
 import { reportEmbeddedPayload } from "./embedded-payload-probe"
 
 export { compileDefinesForOmoBinary, reportEmbeddedPayload }
@@ -88,15 +93,6 @@ const compileEntry = join(repoRoot, "packages", "omo-native", "compile-entry.ts"
  * speed (darwin-arm64 `--version` p50: plain 214 ms, depth 1 33 ms, full 31 ms).
  */
 export const MAX_BINARY_BYTES = 260 * 1024 * 1024
-
-/**
- * `--bytecode` stores the precompiled bytecode of the bundled graph, so a launch skips parsing it (#13440): a boot
- * took 880 ms p50 on Linux x64 and 214 ms on darwin-arm64 before, 202 ms and 33 ms after. Depth 1 compiles only the
- * outermost function level ahead of time; it keeps nearly all of the gain at about half the size of full depth, which
- * cannot fit the budget because the senpi worker entries in the same compile get bytecode too. ESM output is required:
- * the entry awaits at the top level.
- */
-export const BYTECODE_COMPILE_ARGS = ["--bytecode", "--format=esm", "--bytecode-depth=1"] as const
 
 /** Below this much headroom under the budget, the build warns so growth is seen a release ahead. */
 export const BINARY_HEADROOM_WARN_BYTES = 5 * 1024 * 1024
@@ -667,7 +663,9 @@ export async function buildReleaseBinary(
     // spelling. Basename is preserved, so embedded names stay
     // `${EMBEDDED_PAYLOAD_ROOT}/<relPath>`.
     const stageDir = realpathSync(stagedRoot)
-    const stamp = omoBinaryEngineStamp(options.buildInfo, senpiPackageDir)
+    const engine = { buildInfo: options.buildInfo, senpiPackage: readSenpiPackageJson(senpiPackageDir) }
+    const stamp = resolveEngineBuildStamp(engine)
+    const engineDefines = compileDefinesForOmoBinary(engine)
     stageSidecarPayload(target, stageDir, options.omoAiVersion, options.buildInfo)
 
     const manifest = await buildRuntimeManifest(stageDir, {
@@ -720,7 +718,7 @@ export async function buildReleaseBinary(
           `--asset=${stageDir}`,
           compileEntry,
           ...senpiWorkerCompileArgs(repoRoot),
-          ...engineBuildDefineArgs(stamp),
+          ...engineDefines,
           "--outfile",
           binaryPath,
         ],

@@ -78,7 +78,7 @@ try {
       "session_start",
       {},
       {
-        sessionManager: { getSessionId: () => root, getEntries: () => [] },
+        sessionManager: { getSessionId: () => root, getEntries: async () => [] },
       },
     )
     const service = new TrackedDesktopService({ onPermissionRequired: report })

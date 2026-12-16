@@ -55,21 +55,20 @@ describe("task.host_shard_prewarm warms the session's own host", () => {
   )
 
   posixPrewarmTest(
-    "#given the default settings #when a top-level session starts and then prompts #then its host warms on the first prompt, not at session_start",
+    "#given the default settings #when a top-level session starts and runs a turn that never delegates #then no host is ensured (#15558)",
     async () => {
       // given
       const w = world({ prewarm: "default" })
 
       // when
       await w.sessionStart("root-1")
-      await w.settled("root-1")
-      const atSessionStart = w.ensures.length
       await w.prompt("root-1")
+      await w.agentStart("root-1")
+      await w.toolCallStart("root-1", "eval")
       await w.settled("root-1")
 
       // then
-      expect(atSessionStart).toBe(0)
-      expect(sockets(w.ensures)).toEqual([w.host.shardSocket()])
+      expect(w.ensures).toEqual([])
     },
   )
 
