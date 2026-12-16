@@ -178,7 +178,7 @@ describe("thread_send's reply-route selection runs under the call's deadline (#1
     const run = await replyingRun(TOOL_CALL_BUDGET_MS + 1)
     expect(await run.reply()).toMatchObject({
       kind: "error",
-      error: { code: "host_unavailable", details: { device: "b", reason: "request_timeout" } },
+      error: { code: "device_unavailable", details: { device: "b", reason: "request_timeout" } },
     })
     expect(run.admitWaits).toHaveLength(1)
     expect(run.admitWaits[0]).toBeLessThanOrEqual(0)
@@ -193,7 +193,7 @@ describe("thread_send's reply-route selection runs under the call's deadline (#1
     const breaker = new Promise<"unsettled">((resolve) => setTimeout(() => resolve("unsettled"), 3_000).unref())
     expect(await Promise.race([run.reply(), breaker])).toMatchObject({
       kind: "error",
-      error: { code: "host_unavailable", details: { reason: "request_timeout" } },
+      error: { code: "device_unavailable", details: { reason: "request_timeout" } },
     })
     expect(run.admitWaits).toEqual([])
     expect(run.admitted()).toEqual([])

@@ -85,7 +85,7 @@ describe("omo remote read verbs: failures of the person client", () => {
 
   test("#given the connection itself failed #when status runs #then it says the service is not running, exit 3", async () => {
     const { code, err } = await fail({
-      code: "host_unavailable",
+      code: "device_unavailable",
       message: "The device service did not answer: connect ECONNREFUSED.",
       next_action: "Call service.status.",
       details: { phase: "connect" },
@@ -95,7 +95,7 @@ describe("omo remote read verbs: failures of the person client", () => {
 
   test("#given a failure inside the member after a good connect #when status runs #then its own message and next step are printed", async () => {
     const { code, err } = await fail({
-      code: "host_unavailable",
+      code: "device_unavailable",
       message: "The device service did not answer: boom.",
       next_action: "Call service.status to see why, then retry.",
     })

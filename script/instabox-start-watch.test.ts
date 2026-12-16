@@ -10,6 +10,7 @@ import {
   INSTABOX_MACOS_LABEL,
   INSTABOX_START_TIMEOUT_MINUTES,
   judgeStarts,
+  parseArgs,
   watch,
 } from "../.github/scripts/instabox-start-watch.mjs"
 
@@ -47,14 +48,21 @@ const running = (name: string, since: number, label: string = INSTABOX_MACOS_LAB
 const finished = (job: Job): Job => ({ ...job, status: "completed" })
 
 /** Drives watch() on a virtual clock: `timeline(nowMs)` answers the jobs API; sleep only advances the clock. */
-async function runWatch(mode: "fail" | "fallback", expectCount: number, timeline: (nowMs: number) => Job[]) {
+async function runWatch(
+  mode: "fail" | "fallback",
+  expectCount: number,
+  timeline: (nowMs: number) => Job[],
+  labels?: string[],
+) {
   let clock = T0
   const lines: string[] = []
   const outputs: string[] = []
+  const summaries: string[] = []
   let cancelled = 0
   const code = await watch({
     mode,
     expect: expectCount,
+    ...(labels === undefined ? {} : { labels }),
     self: "watcher-runner",
     now: () => clock,
     sleep: async (ms: number) => {
@@ -67,8 +75,9 @@ async function runWatch(mode: "fail" | "fallback", expectCount: number, timeline
     },
     log: (line: string) => lines.push(line),
     writeOutput: (line: string) => outputs.push(line),
+    writeSummary: (markdown: string) => summaries.push(markdown),
   })
-  return { code, lines, outputs, cancelled, elapsedMinutes: (clock - T0) / MINUTE }
+  return { code, lines, outputs, summaries, cancelled, elapsedMinutes: (clock - T0) / MINUTE }
 }
 
 describe("judgeStarts (#16569)", () => {
@@ -76,14 +85,14 @@ describe("judgeStarts (#16569)", () => {
 
   test("#given a job queued one second past the deadline #then it is expired; one second before, it is not", () => {
     const jobs = [queued("build (darwin-arm64)", T0)]
-    expect(judgeStarts(jobs, T0 + timeout + 1000, timeout, { expect: 1, self: "" }).expired).toEqual([
-      "build (darwin-arm64)",
+    expect(judgeStarts(jobs, T0 + timeout + 1000, { expect: 1, self: "" }).expired).toEqual([
+      { name: "build (darwin-arm64)", label: INSTABOX_MACOS_LABEL },
     ])
-    expect(judgeStarts(jobs, T0 + timeout - 1000, timeout, { expect: 1, self: "" }).expired).toEqual([])
+    expect(judgeStarts(jobs, T0 + timeout - 1000, { expect: 1, self: "" }).expired).toEqual([])
   })
 
   test("#given a job that got a runner and a step #then it is started and never expired", () => {
-    const verdict = judgeStarts([running("keychain-helper", T0)], T0 + 5 * timeout, timeout, { expect: 1, self: "" })
+    const verdict = judgeStarts([running("keychain-helper", T0)], T0 + 5 * timeout, { expect: 1, self: "" })
     expect(verdict).toEqual({ expired: [], started: 1, done: true })
   })
 
@@ -91,17 +100,15 @@ describe("judgeStarts (#16569)", () => {
     const job = { ...queued("keychain-helper", T0), status: "in_progress", runner_name: "runner-x" }
     expect(hasStarted(job)).toBe(false)
     expect(hasStarted({ ...job, steps: [{ name: "Set up job" }] })).toBe(true)
-    expect(judgeStarts([job], T0 + timeout + 1000, timeout, { expect: 1, self: "" }).expired).toEqual([
-      "keychain-helper",
+    expect(judgeStarts([job], T0 + timeout + 1000, { expect: 1, self: "" }).expired).toEqual([
+      { name: "keychain-helper", label: INSTABOX_MACOS_LABEL },
     ])
   })
 
   test("#then the watcher's own job and non-instabox jobs are never watched", () => {
     const self = { ...queued("watch", T0, "instabox-small"), runner_name: "watcher-runner" }
     const linux = queued("build (linux-x64)", T0, "instabox-large")
-    expect(
-      judgeStarts([self, linux], T0 + 2 * timeout, timeout, { expect: 1, self: "watcher-runner" }).expired,
-    ).toEqual([])
+    expect(judgeStarts([self, linux], T0 + 2 * timeout, { expect: 1, self: "watcher-runner" }).expired).toEqual([])
   })
 })
 
@@ -148,6 +155,78 @@ describe("watch (#16569)", () => {
     expect(result.code).toBe(0)
     expect(result.cancelled).toBe(0)
     expect(result.outputs).toEqual(["expired=macos-combined-1"])
+  })
+})
+
+// #16806: ci.yml's watchdog also watches hosted macOS legs. A hosted leg waits for the account's shared macOS runners,
+// so its start deadline is longer than InstaBox's; the instabox-macos deadline and the default label do not change.
+describe("caller-named labels (#16806)", () => {
+  const HOSTED = ["macos-latest", "macos-15"]
+  const HOSTED_DEADLINE_MINUTES = 30
+
+  test("#given a macos-latest leg still queued past the hosted deadline #then the run is cancelled and the log and summary name the leg and its label", async () => {
+    const result = await runWatch(
+      "fail",
+      4,
+      () => [
+        running("macos-combined-1", T0, "macos-latest"),
+        queued("macos-combined-2", T0, "macos-latest"),
+        queued("macos-combined-3", T0, "macos-latest"),
+        running("native-binary-parity (darwin-arm64)", T0, "macos-15"),
+      ],
+      HOSTED,
+    )
+
+    expect({ code: result.code, cancelled: result.cancelled }).toEqual({ code: 1, cancelled: 1 })
+    expect(result.lines).toContain(
+      `::error::macOS runner macos-latest did not start within ${HOSTED_DEADLINE_MINUTES} minutes: macos-combined-2, macos-combined-3`,
+    )
+    expect(result.elapsedMinutes).toBeGreaterThan(HOSTED_DEADLINE_MINUTES)
+    expect(result.elapsedMinutes).toBeLessThan(HOSTED_DEADLINE_MINUTES + 1)
+    const summaryLines = result.summaries.join("\n").split("\n")
+    for (const name of ["macos-combined-2", "macos-combined-3"])
+      expect(
+        summaryLines.some((line) => line.includes(name) && line.includes("macos-latest")),
+        name,
+      ).toBe(true)
+    expect(summaryLines.some((line) => line.includes("macos-combined-1"))).toBe(false)
+  })
+
+  test("#given a macos-latest leg that gets a runner inside the hosted deadline #then nothing is cancelled", async () => {
+    const startsAt = T0 + (HOSTED_DEADLINE_MINUTES - 5) * MINUTE
+    const result = await runWatch(
+      "fail",
+      1,
+      (now) => [
+        now < startsAt
+          ? queued("macos-combined-1", T0, "macos-latest")
+          : running("macos-combined-1", T0, "macos-latest"),
+      ],
+      HOSTED,
+    )
+    expect({ code: result.code, cancelled: result.cancelled }).toEqual({ code: 0, cancelled: 0 })
+    expect(result.elapsedMinutes).toBeGreaterThanOrEqual(HOSTED_DEADLINE_MINUTES - 5)
+  })
+
+  test("#given an instabox-macos leg among hosted labels #then it still expires at the InstaBox deadline", async () => {
+    const result = await runWatch(
+      "fail",
+      2,
+      () => [queued("macos-combined-1", T0), queued("native-binary-parity (darwin-arm64)", T0, "macos-15")],
+      [INSTABOX_MACOS_LABEL, "macos-15"],
+    )
+    expect({ code: result.code, cancelled: result.cancelled }).toEqual({ code: 1, cancelled: 1 })
+    expect(result.lines).toContain(
+      `::error::InstaBox macOS did not start within ${INSTABOX_START_TIMEOUT_MINUTES} minutes: macos-combined-1`,
+    )
+    expect(result.elapsedMinutes).toBeLessThan(INSTABOX_START_TIMEOUT_MINUTES + 1)
+  })
+
+  test("#given no --labels #then only instabox-macos is watched, as publish-platform.yml relies on", async () => {
+    expect(parseArgs(["--on-expire=fail", "--expect=3"]).labels).toEqual([INSTABOX_MACOS_LABEL])
+    expect(parseArgs(["--on-expire=fail", "--expect=4", "--labels=macos-latest,macos-15"]).labels).toEqual(HOSTED)
+    const hostedOnly = [queued("macos-combined-1", T0, "macos-latest")]
+    expect(judgeStarts(hostedOnly, T0 + 24 * 60 * MINUTE, { expect: 1, self: "" }).expired).toEqual([])
   })
 })
 

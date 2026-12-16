@@ -142,8 +142,39 @@ jobs:
     steps:
       - uses: actions/checkout@v7
 
+      # #16953 case 5: no beta starts while another release of this repository is in flight (queued, in_progress,
+      # waiting, pending or requested; any channel, pinned or not). The run is skipped with the blocking run named, never
+      # queued behind it, and the in-flight release is left alone. The concurrency group above cannot do this: it is keyed
+      # on the ref (a tagged child is in another group) and queues instead of skipping. See script/release-in-flight.mjs.
+      - name: Skip while another release is in flight
+        id: in-flight
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+          GH_REPO: ${{ github.repository }}
+          HEAD_SHA: ${{ github.event.workflow_run.head_sha }}
+        run: |
+          set -euo pipefail
+          runs='[]'
+          for status in queued in_progress waiting pending requested; do
+            page="$(gh api "repos/${GH_REPO}/actions/workflows/publish.yml/runs?status=${status}&per_page=100" \
+              --jq '[.workflow_runs[] | {id, status, conclusion, event, display_title, html_url}]')" || {
+              echo "::error::Could not list ${status} publish.yml runs; no beta is dispatched while a release may be in flight."
+              exit 1
+            }
+            runs="$(jq -c --argjson page "$page" '. + $page' <<< "$runs")"
+          done
+          decision="$(node script/release-in-flight.mjs "$GITHUB_RUN_ID" <<< "$runs")"
+          printf '%s\n' "$decision" >> "$GITHUB_OUTPUT"
+          if [ "$(head -n 1 <<< "$decision")" = blocked=true ]; then
+            reason="$(sed -n 's/^reason=//p' <<< "$decision")"
+            message="No beta for ${HEAD_SHA}: ${reason}. Its changelog fragments stay in changes/unreleased for the next beta."
+            echo "::notice::${message}"
+            printf '### Beta skipped\n\n%s\n\n' "$message" >> "$GITHUB_STEP_SUMMARY"
+          fi
+
       - name: Dispatch the beta release
         id: dispatch
+        if: steps.in-flight.outputs.blocked == 'false'
         env:
           GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
           GH_REPO: ${{ github.repository }}
@@ -177,8 +208,8 @@ jobs:
           JOB_SUMMARY_TITLE: Beta trigger
           JOB_SUMMARY_STATUS: ${{ job.status }}
           JOB_SUMMARY_DETAILS: |
-            - Dispatches a pinned beta release (channel=beta) of the green dev commit.
-          JOB_SUMMARY_NEXT: If the dispatch failed, dispatch publish.yml with channel=beta and this source_sha by hand.
+            - Dispatches a pinned beta release (channel=beta) of the green dev commit, unless another publish.yml release run is in flight.
+          JOB_SUMMARY_NEXT: If the dispatch failed, dispatch publish.yml with channel=beta and this source_sha by hand. A skipped beta is carried by the next green dev push, or dispatch it by hand once the blocking release ends.
         run: GITHUB_STEP_SUMMARY="$GITHUB_STEP_SUMMARY" bash .github/scripts/write-job-summary.sh
 
   # A pinned release owns the CI run its gate waits on (#15094). ci.yml keeps only the newest pending dev push run, so
@@ -2240,8 +2271,8 @@ jobs:
     # oh-my-openagent is a thin wrapper that pins oh-my-opencode exactly, so it is uninstallable until npm serves that
     # payload, which took up to ~55 minutes (#15400). The wait runs here, beside the release job, so it never holds
     # publish-main or the GitHub release, installer channel and omo-ai checks that follow it. One 90-minute deadline
-    # inside the job timeout, as in registry-wait.
-    timeout-minutes: 105
+    # inside the job timeout, as in registry-wait, plus the 10-minute payload tarball budget of the stage step.
+    timeout-minutes: 115
     needs: [release-metadata, prepare-release-state, publish-main]
     if: >-
       always() &&
@@ -2284,16 +2315,20 @@ jobs:
         run: node script/wait-registry-versions.mjs "oh-my-opencode@$VERSION"
 
       # The wrapper cannot export a file of its payload, so it ships a copy of the payload's schema, taken from the
-      # published tarball the wrapper pins.
+      # published tarball the wrapper pins. That tarball is read from the version document the wait above saw, retried
+      # until npm serves it whole: `npm pack` resolved through a packument still stale seconds after the wait and failed
+      # silently on 5.1.99, 5.1.108 and 5.1.111 (#16224).
       - name: Stage the wrapper
         if: steps.check.outputs.skip != 'true'
         env:
           VERSION: ${{ needs.release-metadata.outputs.version }}
+          REGISTRY_TARBALL_BUDGET_SECONDS: "600"
         run: |
           set -euo pipefail
           jq --arg v "$VERSION" '.version = $v | .dependencies["oh-my-opencode"] = $v' packages/oh-my-openagent-wrapper/package.json > tmp.json && mv tmp.json packages/oh-my-openagent-wrapper/package.json
           payload="$(mktemp -d)"
-          (cd "$payload" && npm pack "oh-my-opencode@$VERSION" --silent && tar -xzf ./*.tgz package/dist/oh-my-opencode.schema.json)
+          node script/fetch-registry-tarball.mjs "oh-my-opencode@$VERSION" "$payload/payload.tgz"
+          tar -xzf "$payload/payload.tgz" -C "$payload" package/dist/oh-my-opencode.schema.json
           cp "$payload/package/dist/oh-my-opencode.schema.json" packages/oh-my-openagent-wrapper/
           rm -rf "$payload"
           node script/verify-openagent-wrapper.mjs
