@@ -5,6 +5,7 @@ import type { ThreadHostView, ThreadToolSurfaceOptions } from "../tools/ports"
 import { createThread } from "./create"
 import { locateControl } from "./locate"
 import { notLiveAnswer } from "./not-live"
+import type { ThreadInUse } from "./in-use"
 import { controlIdentity, type SessionControl } from "./port"
 
 /** What a restart needs from the surface that runs it (the agent tools or the thread SDK). */
@@ -36,7 +37,8 @@ async function engineNow(
 /**
  * #15901 `thread_restart`: moves a live thread onto the newest engine installed on the device that holds it, keeping
  * its id and transcript. A terminal owns its process (omo#14313), so a terminal-held thread is refused naming it; a
- * running turn is refused `turn_active` (`reason: "busy"`) unless `interrupt` stops it first; a thread on this device
+ * thread in use (a turn, a compaction, messages queued in its engine, background work) is refused `turn_active`
+ * (`reason: "busy"`, `in_use`) unless `interrupt` aborts that work first (`stopIfInUse`); a thread on this device
  * already on the installed engine answers `restarted: false`. The restart unloads the session without recording a
  * close on request and without retiring it (`record: false`, never `thread_close`'s retirement), so the messages this
  * device's gateway holds for it stay queued and the reopened session drains them once, as any start-up does (#16079).
@@ -74,7 +76,7 @@ export async function restartThread(
       engine_version: before,
       installed_version: installed,
     } as ThreadToolResult
-  const busy = await stopIfRunning(control, value.interrupt === true)
+  const busy = await stopIfInUse(control, value.interrupt === true)
   if (busy !== undefined) return busy
   const closed = await control.close({ record: false })
   if (closed.outcome === "held_elsewhere")
@@ -122,16 +124,42 @@ export async function restartThread(
   return answer as ThreadToolResult
 }
 
-/** A running turn refuses the restart, unless the caller asked to interrupt it first; undefined when nothing runs now. */
-async function stopIfRunning(control: SessionControl, interrupt: boolean): Promise<ThreadToolResult | undefined> {
-  if (!(await control.running())) return undefined
+const IN_USE_TEXT: Readonly<Record<ThreadInUse, string>> = {
+  turn: "is running a turn",
+  compacting: "is compacting its context",
+  queued_messages: "has messages queued in its engine",
+  background_work: "has background jobs or children still running",
+}
+
+/**
+ * A thread in use refuses the restart, since unloading it would lose that work, unless the caller asked to abort it
+ * first. The abort is `thread_interrupt`'s (turn and background jobs); the engine is then read again, and work that
+ * survived it refuses the restart too, so nothing in flight is ever unloaded. Undefined when the thread may restart.
+ */
+async function stopIfInUse(control: SessionControl, interrupt: boolean): Promise<ThreadToolResult | undefined> {
+  const inUse = await control.inUse()
+  if (inUse === undefined) return undefined
+  const thread = control.thread_id
   if (!interrupt)
     return failure(
       "turn_active",
-      `Thread ${control.thread_id} is running a turn, so it was not restarted.`,
-      `Restart it once the turn ends, or pass interrupt: true to stop the turn first (tool.thread_restart({ thread: "${control.thread_id}", interrupt: true }) in an eval cell).`,
-      { ...controlIdentity(control), reason: "busy", retry_with: { interrupt: true } },
+      `Thread ${thread} ${IN_USE_TEXT[inUse]}, so it was not restarted.`,
+      `Restart it once that work ends, or pass interrupt: true to abort it first (tool.thread_restart({ thread: "${thread}", interrupt: true }) in an eval cell).`,
+      { ...controlIdentity(control), reason: "busy", in_use: inUse, retry_with: { interrupt: true } },
     )
-  await control.interrupt()
-  return undefined
+  const stopped = await control.interrupt()
+  const failed = stopped.background.status === "stopped" ? stopped.background.failed : []
+  const left = failed.length > 0 ? "background_work" : await control.inUse({ engineOnly: true })
+  if (left === undefined) return undefined
+  return failure(
+    "turn_active",
+    `Thread ${thread} was interrupted but still ${IN_USE_TEXT[left]}, so it was not restarted.`,
+    `Wait for that work to end (tool.thread_read({ thread: "${thread}" }) shows it), then restart the thread again.`,
+    {
+      ...controlIdentity(control),
+      reason: "abort_incomplete",
+      in_use: left,
+      ...(failed.length > 0 ? { background_failed: failed } : {}),
+    },
+  )
 }

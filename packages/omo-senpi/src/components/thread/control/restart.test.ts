@@ -6,7 +6,8 @@ import { join } from "node:path"
 import { afterEach, describe, expect, test } from "bun:test"
 
 import type { ThreadToolResult } from "../contracts"
-import { B_ROW, createRemoteThreadFixture } from "../thread-remote-fixture"
+import type { JsonObject } from "../remote/ports"
+import { B_ROW, createRemoteThreadFixture, ENGINE } from "../thread-remote-fixture"
 import type { ThreadHostSession } from "../tools/ports"
 
 const { account, surface, cleanup } = createRemoteThreadFixture()
@@ -29,13 +30,22 @@ function local(extra: Partial<ThreadHostSession> = {}): ThreadHostSession {
   }
 }
 
-function restartable(session: ThreadHostSession, options: { readonly opened?: string } = {}) {
+function restartable(
+  session: ThreadHostSession,
+  options: {
+    readonly opened?: string
+    readonly state?: { readonly before: JsonObject; readonly afterInterrupt?: JsonObject }
+    readonly interruptReply?: JsonObject
+  } = {},
+) {
   const fixture = surface(account().remote, {
     sessions: [session],
     diskSessions: ["dur-local"],
     closeUnlists: true,
     installedEngineVersion: async () => INSTALLED,
     openedEngineVersion: options.opened ?? INSTALLED,
+    ...(options.state === undefined ? {} : { localState: options.state }),
+    ...(options.interruptReply === undefined ? {} : { engine: { ...ENGINE, interrupt: options.interruptReply } }),
   })
   const header = `${JSON.stringify({ type: "session", version: 3, id: "dur-local", cwd: process.cwd(), timestamp: "2026-12-10T00:00:00.000Z" })}\n`
   writeFileSync(join(fixture.agentDir, "dur-local.jsonl"), header)
@@ -87,10 +97,81 @@ describe("thread_restart on this device", () => {
     const { run, closed, interrupts } = restartable(local({ activity: "running" }))
     expect(await run("thread_restart", { thread: "dur-local" })).toMatchObject({
       kind: "error",
-      error: { code: "turn_active", details: { thread: "dur-local", reason: "busy", retry_with: { interrupt: true } } },
+      error: {
+        code: "turn_active",
+        details: { thread: "dur-local", reason: "busy", in_use: "turn", retry_with: { interrupt: true } },
+      },
     })
     expect(closed).toEqual([])
     expect(interrupts).toEqual([])
+  })
+
+  // Unloading a thread in use loses the work in flight: a compaction, the messages queued in its engine (they live in
+  // the engine's memory, not in the gateway), or background jobs and children its last turn left running.
+  test.each([
+    ["compacting", { isCompacting: true }],
+    ["queued_messages", { pendingMessageCount: 2 }],
+    ["background_work", { lifecycle: { state: "waiting_background", waitingOn: { background: [{ kind: "bash" }] } } }],
+    ["background_work", { lifecycle: { state: "waiting_children", waitingOn: { children: 1 } } }],
+    ["turn", { isStreaming: true }],
+  ] as const)(
+    "#given an idle-listed thread whose engine reports %s work #when thread_restart names it #then it is refused busy naming that work and nothing is unloaded",
+    async (inUse, before) => {
+      const { run, closed, interrupts } = restartable(local(), { state: { before } })
+      expect(await run("thread_restart", { thread: "dur-local" })).toMatchObject({
+        kind: "error",
+        error: {
+          code: "turn_active",
+          details: { thread: "dur-local", reason: "busy", in_use: inUse, retry_with: { interrupt: true } },
+        },
+      })
+      expect(closed).toEqual([])
+      expect(interrupts).toEqual([])
+    },
+  )
+
+  test("#given a compacting thread #when thread_restart passes interrupt: true and the abort settles it #then the work is aborted first and the thread restarts", async () => {
+    const { run, closed, interrupts } = restartable(local(), { state: { before: { isCompacting: true } } })
+    expect(await run("thread_restart", { thread: "dur-local", interrupt: true })).toMatchObject({
+      kind: "ok",
+      restarted: true,
+    })
+    expect(interrupts).toEqual([{ type: "interrupt", background: "stop" }])
+    expect(closed).toEqual([["route-local", "dur-local"]])
+  })
+
+  test("#given a thread whose engine is still compacting after the abort #when thread_restart passes interrupt: true #then it is refused abort_incomplete and nothing is unloaded", async () => {
+    const state = { before: { isCompacting: true }, afterInterrupt: { isCompacting: true } }
+    const { run, closed, interrupts } = restartable(local(), { state })
+    expect(await run("thread_restart", { thread: "dur-local", interrupt: true })).toMatchObject({
+      kind: "error",
+      error: {
+        code: "turn_active",
+        details: { thread: "dur-local", reason: "abort_incomplete", in_use: "compacting" },
+      },
+    })
+    expect(interrupts).toHaveLength(1)
+    expect(closed).toEqual([])
+  })
+
+  test("#given a background job the abort could not stop #when thread_restart passes interrupt: true #then it is refused abort_incomplete naming the job and nothing is unloaded", async () => {
+    const failed = { kind: "bash", id: "job-7", reason: "kill_failed" }
+    const { run, closed } = restartable(local({ activity: "running" }), {
+      interruptReply: { interrupted: true, background: { stopped: [], failed: [failed] } },
+    })
+    expect(await run("thread_restart", { thread: "dur-local", interrupt: true })).toMatchObject({
+      kind: "error",
+      error: {
+        code: "turn_active",
+        details: {
+          thread: "dur-local",
+          reason: "abort_incomplete",
+          in_use: "background_work",
+          background_failed: [failed],
+        },
+      },
+    })
+    expect(closed).toEqual([])
   })
 
   test("#given a thread running a turn #when thread_restart passes interrupt: true #then the turn is stopped and the thread restarts", async () => {
@@ -168,5 +249,15 @@ describe("thread_restart of a thread on another device", () => {
     expect(unload).toBeDefined()
     expect(unload).not.toHaveProperty("effectId")
     expect(types.indexOf("unload_session")).toBeLessThan(types.lastIndexOf("open_session"))
+  })
+
+  test("#given a thread on device b whose engine is compacting #when thread_restart names it #then it is refused busy and b is never asked to unload it", async () => {
+    const a = account({ liveState: { isCompacting: true } })
+    const { run } = surface(a.remote, { installedEngineVersion: async () => INSTALLED })
+    expect(await run("thread_restart", { thread: B_ROW.durable_id ?? "" })).toMatchObject({
+      kind: "error",
+      error: { code: "turn_active", details: { device: "b", reason: "busy", in_use: "compacting" } },
+    })
+    expect(a.sent.map((entry) => entry.rpc?.["type"])).not.toContain("unload_session")
   })
 })

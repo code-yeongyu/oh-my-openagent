@@ -1298,10 +1298,15 @@ export function createRemoteThreadFixture() {
       sameDeviceWake?: SameDeviceWake
       /** Where an unexpected exception goes (B8), for the tools and the SDK alike. */
       onUnexpected?: (error: unknown) => unknown
-      /** #15901: the engine version installed on this device; absent, none is known and no engine_outdated is claimed. */
       /** #15901: the engine version a session this device's host opens reports (the host the installed build ensured). */
       openedEngineVersion?: string
+      /** #15901: the engine version installed on this device; absent, none is known and no engine_outdated is claimed. */
       installedEngineVersion?: () => Promise<string | undefined>
+      /**
+       * #15901: what this device's engine adds to its `get_state` reply (`isCompacting`, `pendingMessageCount`,
+       * `lifecycle`, ...): `before` until the session is interrupted, `afterInterrupt` (default nothing) from then on.
+       */
+      localState?: { readonly before: JsonObject; readonly afterInterrupt?: JsonObject }
       /** Model catalog this device's fake host advertises; empty by default so shipped-surface captures stay unchanged. */
       localModels?: readonly { readonly provider: string; readonly id: string; readonly name?: string }[]
     } = {},
@@ -1422,6 +1427,7 @@ export function createRemoteThreadFixture() {
         isStreaming: false,
         model: { ...localModel.model },
         thinkingLevel: localModel.thinkingLevel,
+        ...(interrupts.length === 0 ? extra.localState?.before : extra.localState?.afterInterrupt),
       }),
       prompt: async () => {
         localPrompts += 1
