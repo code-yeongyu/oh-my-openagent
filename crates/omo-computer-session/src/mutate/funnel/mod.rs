@@ -10,7 +10,6 @@ mod admit;
 mod binding;
 mod delivered;
 mod finish;
-mod landing;
 mod last_pass;
 mod lock;
 mod readmit;
