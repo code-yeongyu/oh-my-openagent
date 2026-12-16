@@ -41,7 +41,9 @@ function omoMcpServers(parsed: TomlTable): TomlTable {
 describe("codex-config plugin MCP policy TOML shapes (#16581)", () => {
   test("#given issue config with dotted mcp_servers key #when installing #then output parses and edits the dotted key in place", async () => {
     // given
-    const input = ['[plugins."omo@sisyphuslabs"]', "enabled = true", "mcp_servers.context7.enabled = false", ""].join("\n")
+    const input = ['[plugins."omo@sisyphuslabs"]', "enabled = true", "mcp_servers.context7.enabled = false", ""].join(
+      "\n",
+    )
 
     // when
     const { output, parsed } = await writeOmoConfig(input)
@@ -59,7 +61,7 @@ describe("codex-config plugin MCP policy TOML shapes (#16581)", () => {
       '[plugins."omo@sisyphuslabs"]',
       "enabled = true",
       "mcp_servers.lsp.enabled = true # keep lsp",
-      'mcp_servers.context7.startup_timeout_sec = 30',
+      "mcp_servers.context7.startup_timeout_sec = 30",
       "",
     ].join("\n")
 
@@ -78,7 +80,12 @@ describe("codex-config plugin MCP policy TOML shapes (#16581)", () => {
 
   test("#given inline-table mcp_servers #when installing #then output parses with user entries and policy entries in the inline table", async () => {
     // given
-    const input = ['[plugins."omo@sisyphuslabs"]', "enabled = true", "mcp_servers = { lsp = { enabled = true } } # inline", ""].join("\n")
+    const input = [
+      '[plugins."omo@sisyphuslabs"]',
+      "enabled = true",
+      "mcp_servers = { lsp = { enabled = true } } # inline",
+      "",
+    ].join("\n")
 
     // when
     const { output, parsed } = await writeOmoConfig(input)
@@ -128,7 +135,9 @@ describe("codex-config plugin MCP policy TOML shapes (#16581)", () => {
 
   test("#given literal-quoted outer inline table #when installing #then preserves unrelated entries", async () => {
     // given
-    const input = ['[plugins."omo@sisyphuslabs"]', "'mcp_servers' = { lsp = { enabled = true } } # keep lsp", ""].join("\n")
+    const input = ['[plugins."omo@sisyphuslabs"]', "'mcp_servers' = { lsp = { enabled = true } } # keep lsp", ""].join(
+      "\n",
+    )
 
     // when
     const { output, parsed } = await writeOmoConfig(input)
@@ -136,7 +145,9 @@ describe("codex-config plugin MCP policy TOML shapes (#16581)", () => {
     // then
     expect(output).toContain("# keep lsp")
     expect(omoMcpServers(parsed)).toEqual({
-      lsp: { enabled: true }, context7: { enabled: true }, git_bash: { enabled: false },
+      lsp: { enabled: true },
+      context7: { enabled: true },
+      git_bash: { enabled: false },
     })
   })
 
