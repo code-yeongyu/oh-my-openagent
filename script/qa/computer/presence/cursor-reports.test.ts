@@ -1,9 +1,9 @@
 import { expect, test } from "bun:test"
 import { fileURLToPath } from "node:url"
 
-test("row 52(c) drives the production cursor report and input boundaries", async () => {
+async function runCursorTests(...flags: string[]) {
   const cargo = Bun.spawn(
-    ["cargo", "test", "--locked", "-p", "omo-computer-session", "--lib", "mutate::tests::cursor_presence::"],
+    ["cargo", "test", "--locked", "-p", "omo-computer-session", "--lib", ...flags, "mutate::tests::cursor_presence::"],
     {
       cwd: fileURLToPath(new URL("../../../../", import.meta.url)),
       env: process.env,
@@ -18,7 +18,15 @@ test("row 52(c) drives the production cursor report and input boundaries", async
     new Response(cargo.stderr).text(),
     cargo.exited,
   ])
-  expect({ code, ...(code !== 0 && { stdout, stderr }) }).toEqual({ code: 0 })
+  if (code !== 0) throw new Error(`cargo test exited ${code}\n${stdout}\n${stderr}`)
+  return stdout
+}
+
+// Compile the Rust fixture before timing the five scenarios.
+await runCursorTests("--no-run")
+
+test("row 52(c) drives the production cursor report and input boundaries", async () => {
+  const stdout = await runCursorTests()
   expect(stdout).toContain("test result: ok. 5 passed;")
   console.info(stdout.trim())
-}, 250_000)
+})
