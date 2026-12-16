@@ -1,3 +1,17 @@
+## 2026-12-16 - ultrawork notepad path survives compaction (#16972)
+
+The ultrawork component's existing `session_compact` handler (`components/ultrawork/notepad-recovery.ts`) reads the session's full persisted branch (`getFullBranch`; `getBranch` answers only the latest compaction window) for the newest tool result that printed a `ulw-YYYYMMDD-HHMMSS.*.md` path (GNU, BSD/macOS and Windows shapes). It then sends a hidden `omo-ultrawork:notepad-notice` with that path, or a stale-path notice when the file no longer exists. Rejected compactions and sessions without a notepad send nothing. No hook is added, and nothing extra is persisted.
+
+## 2026-12-14 - Skip dead terminal registrations (#16772)
+
+The registry reader excludes a missing POSIX terminal socket only when its matching generation's process no longer exists. It leaves the session record intact for offline recovery.
+
+## 2026-12-14 - Retire stale thread attachments (#16767)
+
+The remote session pool invalidates only the handle that was refused. A read can attach again once within its original budget. A mutation is never replayed on `not_attached`.
+
+Parked files are resumable locally. For remote parked sessions whose IDs do not encode a creation time, the listing asks the owning engine for the file times within a shared deadline.
+
 ## 2026-12-14 - Delegated tasks start scoped to task.allowedProviders (#16712)
 
 Every delegated child (in-process, its own process, or a task-host session) now starts with its model scope set to the parent's available models whose provider is in `task.allowedProviders`. senpi narrows a session's model selectors and the eval `completion()` `smol`/`slow` tiers to that scope. Before, children started with no scope, which senpi reads as every model.
