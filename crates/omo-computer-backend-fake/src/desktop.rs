@@ -125,11 +125,7 @@ impl Backend for FakeBackend {
     }
 
     fn clock(&self) -> Option<&dyn omo_computer_core::backend::BackendClock> {
-        Some(self)
-    }
-
-    fn reduced_motion(&self) -> bool {
-        self.lock().scenario.reduced_motion
+        Some(&self.clock)
     }
 
     fn settle_source(&mut self) -> Option<Box<dyn omo_computer_core::backend::SettleSource>> {
