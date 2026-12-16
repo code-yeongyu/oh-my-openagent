@@ -225,6 +225,20 @@ ${taskMetadataBlock}`
     }
     const duration = formatDuration(startTime)
 
+    if (!textContent) {
+      return `SUPERVISED TASK FAILED (empty output)
+
+The task finished, but its assistant messages contain no text output. Treat this run as failed, not as a success.
+
+Duration: ${duration}
+Agent: ${agentToUse}${args.category ? ` (category: ${args.category})` : ""}
+Model: ${actualModel}
+
+Inspect the session to see what the model did before retrying.
+
+${taskMetadataBlock}`
+    }
+
     return `SUPERVISED TASK COMPLETED SUCCESSFULLY
 
 IMPORTANT: This model (${actualModel}) is marked as unstable/experimental.
@@ -243,7 +257,7 @@ MONITORING INSTRUCTIONS:
 
 RESULT:
 
-${textContent || "(No text output)"}
+${textContent}
 
 ${taskMetadataBlock}`
   } catch (error) {

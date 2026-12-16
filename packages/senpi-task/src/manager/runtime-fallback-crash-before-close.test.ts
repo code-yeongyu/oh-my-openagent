@@ -103,6 +103,8 @@ test("#given the parent dies before the failed rung's session closes #when anoth
   } = hostLifecycleDeps({ store, hostPid: 22_002, isAlive: (pid) => pid === 22_002 }).deps
   const lifecycle = createTaskLifecycle({
     ...deps,
+    // The production probe and closer prove the fake host under the key root it publishes its launch key in.
+    hostKeyRoot: host.keyRoot,
     registry: createManagerResidencyRegistry(() => sweeper),
     respawn: (record, sessionPath) => sweeper.respawn(record, sessionPath),
     reattach: (record, handle) => sweeper.reattach(record, handle),

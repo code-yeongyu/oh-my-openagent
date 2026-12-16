@@ -1,7 +1,12 @@
 import { handleLspMcpRequest } from "@oh-my-opencode/lsp-core/mcp";
-import { parseLspRequestContext, type RequestContext, runWithRequestContext } from "@oh-my-opencode/lsp-core/request-context";
+import {
+	parseLspRequestContext,
+	type RequestContext,
+	runWithRequestContext,
+} from "@oh-my-opencode/lsp-core/request-context";
 import { isPlainRecord } from "@oh-my-opencode/mcp-stdio-core/record";
 
+import { LEASE_METHOD } from "./daemon-lease.js";
 import { authenticateMessage, OMO_DAEMON_PROTOCOL_VERSION } from "./ipc-protocol.js";
 import type { DaemonOwner } from "./ownership.js";
 
@@ -37,6 +42,7 @@ export type DaemonRouteState = {
 	readonly token: string;
 	readonly owner: DaemonOwner;
 	readonly activeRequests?: Map<string, AbortController>;
+	readonly attachLease?: () => boolean;
 };
 
 export function handleDaemonMessage(raw: unknown, state: DaemonRouteState): Promise<unknown> {
@@ -47,6 +53,15 @@ export function handleDaemonMessage(raw: unknown, state: DaemonRouteState): Prom
 			jsonrpc: "2.0",
 			id: authenticated.id,
 			result: { protocolVersion: OMO_DAEMON_PROTOCOL_VERSION, ...state.owner },
+		});
+	}
+	if (authenticated.method === LEASE_METHOD) {
+		if (state.attachLease?.() === true)
+			return Promise.resolve({ jsonrpc: "2.0", id: authenticated.id, result: { attached: true } });
+		return Promise.resolve({
+			jsonrpc: "2.0",
+			id: authenticated.id,
+			error: { code: -32603, message: "daemon is shutting down", data: { code: "daemon_shutting_down" } },
 		});
 	}
 	if (authenticated.method === "$/cancelRequest") {

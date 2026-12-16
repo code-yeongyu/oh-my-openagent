@@ -5,7 +5,7 @@ import { connect, createServer, Socket } from "node:net"
 import { tmpdir } from "node:os"
 import { join } from "node:path"
 import { MessageChannel } from "node:worker_threads"
-import { credentialLockPaths } from "@oh-my-opencode/omo-opencode/service-auth"
+import { credentialLockPaths } from "@oh-my-opencode/account-core"
 import type { DeviceAccountSource } from "../device-session/account-source"
 import { accountSourceFromSelection } from "../device-session/selected-account-source"
 import { attachDesktopSyncChannel } from "./channel"
@@ -299,4 +299,40 @@ describe("an account rollover on a live desktop channel (#13325)", () => {
     await aborted(selection.channel.signal)
     expect(await source()).toEqual({ kind: "unavailable", reason: "private_channel_unavailable" })
   })
+})
+
+// #16582 F8: the host's desktop channel serves every session Worker for the host's lifetime; each Worker's retire
+// listener on the channel's signal must leave with that Worker's port.
+test("#given one desktop channel kept across Workers #when three Worker ports are served and closed #then the channel's signal holds no listener of theirs", async () => {
+  const lifetime = new AbortController()
+  const signal = lifetime.signal
+  let listening = 0
+  const add = signal.addEventListener.bind(signal)
+  const remove = signal.removeEventListener.bind(signal)
+  signal.addEventListener = ((...args: Parameters<AbortSignal["addEventListener"]>) => {
+    listening += 1
+    add(...args)
+  }) as AbortSignal["addEventListener"]
+  signal.removeEventListener = ((...args: Parameters<AbortSignal["removeEventListener"]>) => {
+    listening -= 1
+    remove(...args)
+  }) as AbortSignal["removeEventListener"]
+  const channel: DesktopSyncEngineWire = {
+    signal,
+    request: async () => null,
+    onEvent: () => () => undefined,
+    close: () => undefined,
+  }
+  const selection: Promise<MemorySyncSelection> = Promise.resolve({ kind: "desktop", channel })
+  for (let i = 0; i < 3; i++) {
+    const { port1, port2 } = new MessageChannel()
+    const closed = new AbortController()
+    const outcome = once(port2, "message")
+    serveWorkerPort(selection, port1, closed.signal)
+    expect((await outcome)[0]).toEqual({ kind: "outcome", outcome: "desktop" })
+    closed.abort()
+    port1.close()
+    port2.close()
+  }
+  expect(listening).toBe(0)
 })

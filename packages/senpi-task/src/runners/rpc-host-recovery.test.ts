@@ -30,6 +30,7 @@ describe("RpcHostRunner transport recovery", () => {
 
     // when - registered before the trigger: the reattach can re-prompt before restart() resolves
     const continued = host.waitForCommand("prompt")
+    host.crash()
     await host.restart()
     const continuation = await continued
 
@@ -55,6 +56,7 @@ describe("RpcHostRunner transport recovery", () => {
       ...NO_WAIT,
       createClient: (socketPath) => {
         const client = new HostSessionClient({
+          keyRoot: host.keyRoot,
           socketPath,
           ports: { probeProtocolInfo: () => host.probeProtocolInfo() },
         })
@@ -75,6 +77,7 @@ describe("RpcHostRunner transport recovery", () => {
     })
     const handle = await runner.start(childSpec())
     const reattached = host.waitForCommand("prompt")
+    host.crash()
     await host.restart()
     await reattached
 
@@ -103,6 +106,7 @@ describe("RpcHostRunner transport recovery", () => {
       ...NO_WAIT,
       createClient: (socketPath) => {
         const client = new HostSessionClient({
+          keyRoot: host.keyRoot,
           socketPath,
           ports: { probeProtocolInfo: () => host.probeProtocolInfo() },
         })
@@ -127,6 +131,7 @@ describe("RpcHostRunner transport recovery", () => {
       handle.onParked((event) => parked.resolve(event.reason))
 
       // when
+      host.crash()
       await host.restart()
       expect(await bounded(parked.promise)).toBe("daemon_unavailable")
       await handle.dispose()

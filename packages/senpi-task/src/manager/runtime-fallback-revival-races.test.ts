@@ -190,7 +190,7 @@ describe("lifecycle revivals racing the runtime-fallback close", () => {
         hostSessionClose: async (request) => {
           closeEntered.resolve()
           await releaseClose.promise
-          await defaultHostSessionCloser(request)
+          await defaultHostSessionCloser(host.keyRoot)(request)
         },
       })
       const promptsBefore = host.commands.filter((command) => command.type === "prompt").length

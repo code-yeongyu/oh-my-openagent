@@ -1,0 +1,84 @@
+import { classifyCallChain, type MethodParams } from "@oh-my-opencode/omo-computer-protocol"
+
+// Only methods implemented by the fake stdio router, with authority fields kept host-side.
+type Inputs = {
+  capabilities: MethodParams["capabilities"]
+  displays: MethodParams["displays"]
+  capture: Pick<MethodParams["capture"], "target">
+  observe: Pick<MethodParams["observe"], "target"> & { screenshot?: boolean }
+  "ax.node": MethodParams["ax.node"]
+  "ax.children": MethodParams["ax.children"]
+  "ax.drill": Pick<MethodParams["ax.drill"], "ref">
+  typeText: MethodParams["typeText"]
+  click: {
+    x: number
+    y: number
+    target: string
+    count?: 1 | 2
+    button?: NonNullable<MethodParams["click"]["button"]>
+  }
+}
+
+export type ComputerStep = {
+  [M in keyof Inputs]: { readonly method: M; readonly params: Readonly<Inputs[M]> }
+}[keyof Inputs]
+
+export function invalidArguments(reason: string): never {
+  throw Object.assign(new TypeError(reason), { code: "COMPUTER_INVALID_ARGUMENTS" })
+}
+
+function keys(params: object, ...allowed: string[]): boolean {
+  return Object.keys(params).every((key) => allowed.includes(key))
+}
+
+function identifier(value: unknown): boolean {
+  return typeof value === "string" && value.trim().length > 0
+}
+
+function valid(step: ComputerStep): boolean {
+  const { method, params } = step
+  if (!params || typeof params !== "object" || Array.isArray(params)) return false
+  switch (method) {
+    case "capabilities":
+    case "displays":
+      return keys(params)
+    case "capture":
+      return keys(params, "target") && identifier(params.target)
+    case "observe":
+      return (
+        keys(params, "target", "screenshot") &&
+        identifier(params.target) &&
+        (params.screenshot === undefined || typeof params.screenshot === "boolean")
+      )
+    case "ax.node":
+    case "ax.children":
+    case "ax.drill":
+      return keys(params, "ref") && identifier(params.ref)
+    case "typeText":
+      return keys(params, "target", "text") && identifier(params.target) && typeof params.text === "string"
+    case "click":
+      return (
+        keys(params, "target", "x", "y", "count", "button") &&
+        identifier(params.target) &&
+        Number.isFinite(params.x) &&
+        Number.isFinite(params.y) &&
+        (params.count === undefined || params.count === 1 || params.count === 2) &&
+        (params.button === undefined || ["left", "middle", "right"].includes(params.button))
+      )
+    default:
+      return false
+  }
+}
+
+export function prepare(steps: readonly ComputerStep[], readOnly: boolean) {
+  if (!Array.isArray(steps)) invalidArguments("Expected steps")
+  // Snapshot before the first await. A caller must not be able to change a validated tail.
+  const plan = structuredClone(steps)
+  for (const step of plan) {
+    if (!step || !keys(step, "method", "params") || !valid(step)) invalidArguments("Invalid step")
+  }
+  const verdict = classifyCallChain(plan)
+  if (verdict.kind === "refused") invalidArguments(verdict.reason)
+  if (readOnly && verdict.tier === "exec") invalidArguments("Read-only session")
+  return plan
+}

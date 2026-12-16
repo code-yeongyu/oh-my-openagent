@@ -44,10 +44,10 @@ async function oneLiveChild(): Promise<{
 describe("a daemon-hosted child stays with the process that launched it (#8932)", () => {
   test("#given a live worker child on the daemon #when the production probe asks #then its session reads as live", async () => {
     // given
-    const { record } = await oneLiveChild()
+    const { world, record } = await oneLiveChild()
     const identity = record.host_session
     if (identity === undefined) throw new Error("unreachable: oneLiveChild checked host_session")
-    const probe = defaultHostSessionProbe()
+    const probe = defaultHostSessionProbe(world.host.keyRoot)
 
     // when
     const daemonAlive = await probe.daemonAlive(identity)

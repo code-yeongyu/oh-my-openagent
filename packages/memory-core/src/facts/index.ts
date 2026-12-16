@@ -58,6 +58,7 @@ export {
   type FactsRecoveryPath,
 } from "./mutation-plan"
 export { applyFactsRecovery, findFactsBatchReceipt, type FactsRecoveryResult } from "./recovery"
+export { isUnappliedStaleFactsRecovery } from "./recovery-ownership"
 export {
   normalizeObservationText,
   planFactsRouting,

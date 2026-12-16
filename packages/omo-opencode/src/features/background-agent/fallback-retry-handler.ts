@@ -11,9 +11,11 @@ import {
   selectFallbackProvider,
 } from "../../shared/model-error-classifier"
 import { transformModelForProvider } from "../../shared/provider-model-id-transform"
+import { lowerReasoningForModel } from "../../shared/agent-variant"
 import { abortWithTimeout } from "./abort-with-timeout"
 import { ensureCurrentAttempt, scheduleRetryAttempt } from "./attempt-lifecycle"
 import { filterProvidersServingModel } from "./fallback-provider-model-filter"
+import { allowedFallbackChain, liveAllowedProviders } from "../../shared/delegation-allowed-providers"
 
 export class TeamModeFallbackError extends Error {
   constructor(message: string) {
@@ -105,9 +107,20 @@ export async function tryFallbackRetry(args: {
   let nextFallback: FallbackEntry | undefined
   let nextProviderID: string | undefined
   while (fallbackChain && selectedAttemptCount < fallbackChain.length) {
-    const candidate = deps.getNextFallback(fallbackChain, selectedAttemptCount)
-    if (!candidate) break
+    const chainEntry = deps.getNextFallback(fallbackChain, selectedAttemptCount)
+    if (!chainEntry) break
     selectedAttemptCount++
+    // omo#10378: a background child retries only on a provider task.allowedProviders lists now, not at launch.
+    const candidate = allowedFallbackChain([chainEntry], liveAllowedProviders())?.[0]
+    if (candidate === undefined) {
+      deps.log("[background-agent] Skipping fallback outside task.allowedProviders:", {
+        taskId: task.id,
+        source,
+        model: chainEntry.model,
+        providers: chainEntry.providers,
+      })
+      continue
+    }
     if (!isReachable(candidate)) {
       deps.log("[background-agent] Skipping unreachable fallback:", {
         taskId: task.id,
@@ -180,11 +193,17 @@ export async function tryFallbackRetry(args: {
   const previousModel = task.model
 
   const transformedModelId = deps.transformModelForProvider(providerID, nextFallback.model)
-  const nextModel = {
-    providerID,
-    modelID: transformedModelId,
-    variant: nextFallback.variant,
-  }
+  // A rung's reasoning wins over its variant, lowered for the rung's own model like the sync path does;
+  // keeping it on the task model lets the relaunch set reasoningEffort where no variant exists (#9918).
+  const nextModel =
+    nextFallback.reasoning === undefined
+      ? { providerID, modelID: transformedModelId, variant: nextFallback.variant }
+      : {
+          providerID,
+          modelID: transformedModelId,
+          variant: lowerReasoningForModel(nextFallback.reasoning, { providerID, modelID: transformedModelId }).variant,
+          reasoning: nextFallback.reasoning,
+        }
   task.attemptCount = selectedAttemptCount
   const failedAttemptID = ensureCurrentAttempt(task, previousModel).attemptId
   const nextAttempt = failedAttemptID

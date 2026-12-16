@@ -43,7 +43,7 @@ const omoRoot = resolve(here, "..", "..", "..", "..", "..")
  * a host older than that silently ignores the flag and closes every session the moment the opening
  * connection drops. Pinning the engine here also keeps the scenario runnable with no env setup.
  */
-const PINNED_CLI = join(omoRoot, "node_modules", "@code-yeongyu", "senpi", "dist", "cli.js")
+const PINNED_CLI = fileURLToPath(import.meta.resolve("@code-yeongyu/senpi/cli"))
 
 async function startPinnedHost(scratch) {
   const socket = join(scratch.dir, "rpc.sock")
@@ -154,8 +154,13 @@ try {
   const liveList = await call(liveTools, "thread_list", { all_scope: true })
   if (liveList.kind === "ok") {
     record(0, "live-default-socket-readonly", "pass", `socket=${defaultSocket} threads=${liveList.threads.length}`)
-  } else if (liveList.error.code === "host_unavailable") {
-    record(0, "live-default-socket-readonly", "skip", `no host at ${defaultSocket}; host_unavailable returned as data`)
+  } else if (liveList.error.code === "device_unavailable") {
+    record(
+      0,
+      "live-default-socket-readonly",
+      "skip",
+      `no host at ${defaultSocket}; device_unavailable returned as data`,
+    )
   } else {
     record(0, "live-default-socket-readonly", "fail", `unexpected ${errorCode(liveList)}`)
   }

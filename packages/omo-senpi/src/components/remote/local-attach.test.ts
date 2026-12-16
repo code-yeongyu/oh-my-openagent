@@ -1,9 +1,10 @@
 import { afterEach, describe, expect, test } from "bun:test"
 import { randomBytes } from "node:crypto"
 import { mkdtemp, rm, writeFile } from "node:fs/promises"
-import { Socket } from "node:net"
+import { createServer, Socket } from "node:net"
 import { tmpdir } from "node:os"
 import { join } from "node:path"
+import { LocalApiError } from "@oh-my-opencode/device-service-core/device-service"
 import { withContractHost } from "../../../../senpi-task/src/runners/rpc-host/testing/contract-host"
 import { defaultWorld, type World } from "../../../../device-service-core/test/local-api/conformance/world.ts"
 import { reader } from "./attach.test-support"
@@ -172,7 +173,7 @@ describe("a session on this device (local watch)", () => {
         const read = failureOf(await opened.value.read({ tail: 1 }))
         const command = failureOf(await opened.value.command({ type: "get_state" }))
         expect(read).toEqual(command)
-        expect(read).toMatchObject({ code: "host_unavailable", details: { local_api_code: "closed" } })
+        expect(read).toMatchObject({ code: "device_unavailable", details: { local_api_code: "closed" } })
       })
     },
   )
@@ -183,7 +184,7 @@ describe("a session on this device (local watch)", () => {
     ["session_closed", { kind: "session_closed" }],
     ["session_released", { kind: "channel_lost", reason: "peer_detached" }],
   ])(
-    "#given an attach whose session the engine ended (%s) #when read and command run #then both fail at once with not_found{session}, not host_unavailable",
+    "#given an attach whose session the engine ended (%s) #when read and command run #then both fail at once with not_found{session}, not device_unavailable",
     async (type, end) => {
       const owner = await startOwner(selfWorld())
       await withContractHost({ history: [{ type: "message", id: "e1" }] }, async (host) => {
@@ -225,7 +226,7 @@ describe("a session on this device (local watch)", () => {
     })
   })
 
-  /** Attach and follow on a self session both answer host_unavailable{local_engine} with this cause. */
+  /** Attach and follow on a self session both answer device_unavailable{local_engine} with this cause. */
   const expectEngineFailure = async (
     localAttach: ReturnType<typeof createLocalAttach>,
     reason: "not_running" | "unreachable",
@@ -233,7 +234,7 @@ describe("a session on this device (local watch)", () => {
     const owner = await startOwner(selfWorld())
     const client = clientOn(owner.stateDir, fakeClock(), undefined, { localAttach })
     const engine = {
-      code: "host_unavailable",
+      code: "device_unavailable",
       details: { feature: "local_engine", reason, local_api_code: "refused" },
     }
     expect(failureOf(await client.attach(THREAD))).toMatchObject(engine)
@@ -271,7 +272,7 @@ describe("a session on this device (local watch)", () => {
     ["no operator endpoint", async (_socket: string) => undefined],
     ["a stale operator endpoint", staleEndpoint],
   ])(
-    "#given %s on this device #when attach and follow open a self session #then host_unavailable{local_engine, not_running}, not the device service",
+    "#given %s on this device #when attach and follow open a self session #then device_unavailable{local_engine, not_running}, not the device service",
     (_how, prepare) =>
       withDir(async (dir) => {
         const socket = join(dir, "rpc.sock")
@@ -280,7 +281,7 @@ describe("a session on this device (local watch)", () => {
       }),
   )
 
-  test("#given an operator endpoint this client may not open (EACCES) #when attach and follow open a self session #then host_unavailable{local_engine, unreachable}, not the device service", () =>
+  test("#given an operator endpoint this client may not open (EACCES) #when attach and follow open a self session #then device_unavailable{local_engine, unreachable}, not the device service", () =>
     withDir(async (dir) => {
       const connect = (address: string): Socket => {
         const socket = new Socket()
@@ -299,12 +300,38 @@ describe("a session on this device (local watch)", () => {
 
   // POSIX endpoint authentication (win32's secret transport has no proof step): the engine refuses this client's proof.
   test.skipIf(process.platform === "win32")(
-    "#given an engine that refuses this client's proof (auth_failed) #when attach and follow open a self session #then host_unavailable{local_engine, unreachable}, not the device service",
+    "#given an engine that refuses this client's proof (auth_failed) #when attach and follow open a self session #then device_unavailable{local_engine, unreachable}, not the device service",
     async () => {
       await withContractHost({ auth: true, rejectProof: true }, (host) =>
         expectEngineFailure(createLocalAttach({ socket: host.socket, keyRoot: host.root }), "unreachable"),
       )
     },
+  )
+
+  // win32's secret transport sends no handshake request that could lose its connection.
+  test.skipIf(process.platform === "win32")(
+    "#given an engine that drops the connection during the handshake #when attach opens a self session #then closed, as any request that lost its connection",
+    () =>
+      withDir(async (dir) => {
+        // given
+        const socket = join(dir, "rpc.sock")
+        const engine = createServer((client) => client.once("data", () => client.destroy()))
+        await new Promise<void>((listening) => engine.listen(socket, listening))
+        try {
+          // when
+          const failed = await createLocalAttach({ socket, keyRoot: dir })({
+            device: SELF,
+            session: KEY,
+            durableId: "dur-selected",
+          }).catch((error: unknown) => error)
+
+          // then
+          expect(failed).toBeInstanceOf(LocalApiError)
+          expect(failed).toMatchObject({ code: "closed" })
+        } finally {
+          await new Promise<void>((closed) => engine.close(() => closed()))
+        }
+      }),
   )
 
   test("#given a client built without a local attach #when it follows a self session #then unsupported{local_attach}, not the relay's peer_not_found", async () => {

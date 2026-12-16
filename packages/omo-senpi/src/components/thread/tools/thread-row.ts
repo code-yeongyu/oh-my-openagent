@@ -2,12 +2,16 @@ import type { ThreadResultSummary, ThreadState, ThreadSummary, ThreadToolResult 
 import type { ThreadToolFailure } from "../errors"
 import type { ThreadWorktree } from "../worktree/thread-worktree"
 import { threadLink } from "../thread-link"
+import { currentThreadCode } from "../../../../../senpi-task/src/runners/rpc-host/host-refusal"
 
 type RowSource = Pick<ThreadSummary, "thread_id" | "name" | "status" | "cwd" | "created_at" | "updated_at"> &
   Pick<ThreadResultSummary, "state"> &
   Partial<
     Pick<
       ThreadResultSummary,
+      | "liveness"
+      | "verification"
+      | "hold"
       | "unnamed"
       | "model"
       | "activity"
@@ -55,6 +59,11 @@ export function threadRow(thread: RowSource, machine?: string): ThreadResultSumm
     ...(unnamed === undefined ? {} : { unnamed }),
     status: thread.status,
     state: thread.state,
+    ...(thread.verification === "unverified"
+      ? { verification: thread.verification }
+      : thread.liveness
+        ? { liveness: thread.liveness, ...(thread.liveness.kind === "held" ? { hold: thread.liveness.hold } : {}) }
+        : {}),
     ...(model === undefined ? {} : { model: { provider: model.provider, id: model.id } }),
     ...(activity === undefined ? {} : { activity }),
     ...(error_code === undefined ? {} : { error_code }),
@@ -130,11 +139,17 @@ function storedCandidates(value: unknown): unknown {
     : value
 }
 
+/** A stored failure (an error, a warning, an undelivered prompt) with the code a current call answers. */
+function storedFailure(failure: unknown): unknown {
+  return isRecord(failure) && "code" in failure ? { ...failure, code: currentThreadCode(failure["code"]) } : failure
+}
+
 /**
  * A stored tool receipt in today's shape. Receipts live 30 days, so a retry under the same idempotency key can replay a
  * result a build before #14044 wrote: a nested `thread` object or `thread_id`, rows with routing ids and endpoint
- * internals, an endpoint kind on a delivery, candidates named `id`. Each is mapped to the shape a current call answers;
- * a current result comes back unchanged.
+ * internals, an endpoint kind on a delivery, candidates named `id`; or one a build before #16510 wrote, with the retired
+ * unavailable code in an error, a warning, an undelivered prompt or `local_name_unavailable`. Each is mapped to the shape
+ * a current call answers; a current result comes back unchanged.
  */
 export function currentResult(result: ThreadToolResult): ThreadToolResult {
   let value: Loose = { ...(result as unknown as Loose) }
@@ -146,7 +161,7 @@ export function currentResult(result: ThreadToolResult): ThreadToolResult {
       ...value,
       ...("candidates" in value ? { candidates: storedCandidates(value["candidates"]) } : {}),
       error: {
-        ...error,
+        ...(storedFailure(error) as Loose),
         ...(isRecord(details) && "candidates" in details
           ? { details: { ...details, candidates: storedCandidates(details["candidates"]) } }
           : {}),
@@ -174,10 +189,14 @@ export function currentResult(result: ThreadToolResult): ThreadToolResult {
   if (Array.isArray(value["threads"]))
     value = { ...value, threads: value["threads"].map((row) => (isRecord(row) ? storedRow(row) : row)) }
   const { endpoint: _endpoint, ...withoutEndpoint } = value
-  const prompt = withoutEndpoint["prompt"]
-  if (isRecord(prompt) && "endpoint" in prompt) {
+  const current: Loose = { ...withoutEndpoint }
+  const prompt = current["prompt"]
+  if (isRecord(prompt)) {
     const { endpoint: _promptEndpoint, ...rest } = prompt
-    return { ...withoutEndpoint, prompt: rest } as unknown as ThreadToolResult
+    current["prompt"] = "error" in rest ? { ...rest, error: storedFailure(rest["error"]) } : rest
   }
-  return withoutEndpoint as unknown as ThreadToolResult
+  if (Array.isArray(current["warnings"])) current["warnings"] = current["warnings"].map(storedFailure)
+  if ("local_name_unavailable" in current)
+    current["local_name_unavailable"] = currentThreadCode(current["local_name_unavailable"])
+  return current as unknown as ThreadToolResult
 }

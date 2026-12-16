@@ -8,7 +8,7 @@ export function parseSessionStatusResponse(response: unknown): Record<string, Se
   return parseSessionStatusMap(response)
 }
 
-export function parseSessionStatusMap(data: unknown): Record<string, SessionStatus> {
+function parseSessionStatusMap(data: unknown): Record<string, SessionStatus> {
   if (typeof data !== "object" || data === null) return {}
   const record = data as Record<string, unknown>
 

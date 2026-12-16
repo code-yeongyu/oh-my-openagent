@@ -1,4 +1,4 @@
-import { homedir } from "node:os"
+import { userHomeDir } from "@oh-my-opencode/utils/home-directory"
 import { join, resolve } from "node:path"
 
 import {
@@ -62,7 +62,7 @@ export function findRuleCandidates(options: FinderOptions): RuleCandidate[] {
   const skipUserHome = options.skipUserHome ?? false
   const disabledSources = options.disabledSources ?? new Set<string>()
   const candidates: RuleCandidate[] = []
-  const homeDirectory = resolve(options.homeDir ?? homedir())
+  const homeDirectory = resolve(options.homeDir ?? userHomeDir())
 
   if (options.projectRoot !== null) {
     candidates.push(...findProjectCandidates(options.projectRoot, options.targetFile, disabledSources, options.cache))

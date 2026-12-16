@@ -25,7 +25,8 @@ describe("a create on another device that opened the session is never lost to a 
       device: "b",
       warnings: [{ code: "unsupported", details: { reason: "session_not_found" } }],
     })
-    expect(replay).toEqual(first)
+    const expectedReplay = { ...first, deduplicated: true }
+    expect(replay).toEqual(expectedReplay)
     expect(opens(a.sent)).toBe(1)
   })
 
@@ -49,7 +50,7 @@ describe("a create on another device that opened the session is never lost to a 
     expect(result).toMatchObject({
       kind: "ok",
       thread: "dur-new-on-b",
-      warnings: [{ code: "host_unavailable", details: { reason: "name_not_applied" } }],
+      warnings: [{ code: "device_unavailable", details: { reason: "name_not_applied" } }],
     })
     expect(opens(a.sent)).toBe(1)
   })

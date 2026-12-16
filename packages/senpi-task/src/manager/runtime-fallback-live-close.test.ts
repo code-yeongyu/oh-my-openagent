@@ -80,6 +80,9 @@ describe("runtime fallback over a live daemon session", () => {
         registry: createManagerResidencyRegistry(() => manager),
         idleReclaimerScheduler: { setInterval: () => ({}), clearInterval: () => undefined },
         hostCloseTimeoutMs: 50,
+        fallbackHandoffCloseGraceMs: 50,
+        // The production probe and closer prove the fake host under the key root it publishes its launch key in.
+        hostKeyRoot: host.keyRoot,
       })
       const task = await manager.start(baseSpec())
       if (task.kind !== "started") throw new Error("expected the task to start")

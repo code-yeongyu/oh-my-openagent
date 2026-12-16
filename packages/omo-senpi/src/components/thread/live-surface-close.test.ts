@@ -61,7 +61,7 @@ describe("thread_close on this device's host: the session ends for every client 
 
   test.each([
     ["a reason the ladder does not know", "attached", "unsupported"],
-    ["a draining host", "host_draining", "host_unavailable"],
+    ["a draining host", "host_draining", "device_unavailable"],
   ] as const)(
     "#given unload_session refused with %s #when it is closed #then the refusal is typed %s naming the reason, as on another device",
     async (_label, reason, code) => {
@@ -95,7 +95,7 @@ describe("thread_close on this device's host: the session ends for every client 
 
   test("#given a session that already left the host #when it is closed #then nothing was live and nothing is mutated", async () => {
     await withContractHost({ auth: true, attachRefusal: "unknown_session" }, async (host) => {
-      expect(await close(host)).toBe("not_live")
+      expect(await close(host)).toBe("already_closed")
       expect(host.mutations).toEqual([])
     })
   })

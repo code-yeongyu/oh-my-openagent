@@ -11,8 +11,8 @@ export const KNOWN_PROFILES = "daily-heavy, daily-normal, geeky-heavy, geeky-nor
 
 // The refresh token the fixture OAuth lane in model-profile-e2e-mock-provider.ts refuses to
 // exchange (kept literal on both sides: the mock runs inside the senpi process, this file in node).
-export const REJECTED_REFRESH_TOKEN = "rejected-refresh"
-export const FLAKY_REFRESH_TOKEN = "flaky-refresh"
+const REJECTED_REFRESH_TOKEN = "rejected-refresh"
+const FLAKY_REFRESH_TOKEN = "flaky-refresh"
 
 export const SCENARIOS = {
   "geeky-normal-api-sol": {
@@ -73,12 +73,20 @@ export const SCENARIOS = {
     registerProviders: ["chatgpt-subscription"],
     expect: { model: "gpt-6.1-sol-fast", provider: "chatgpt-subscription", notice: APPLIED_TYPE, thinking: "medium" },
   },
+  // A registry without GPT-6.3 Astra lands on the literal GPT-6.2 Astra rung right behind it.
   "geeky-heavy-astra": {
     omoConfig: { model_profile: "geeky-heavy" },
     mockModels: ["mock-1", "gpt-6.2-astra"],
     cliModel: undefined,
     registerProviders: ["chatgpt-subscription"],
     expect: { model: "gpt-6.2-astra", provider: "chatgpt-subscription", notice: APPLIED_TYPE, thinking: "high" },
+  },
+  "geeky-heavy-astra-63": {
+    omoConfig: { model_profile: "geeky-heavy" },
+    mockModels: ["mock-1", "gpt-6.2-astra", "gpt-6.3-astra"],
+    cliModel: undefined,
+    registerProviders: ["chatgpt-subscription"],
+    expect: { model: "gpt-6.3-astra", provider: "chatgpt-subscription", notice: APPLIED_TYPE, thinking: "high" },
   },
   "daily-normal-kimi": {
     omoConfig: { model_profile: "daily-normal" },
@@ -101,6 +109,13 @@ export const SCENARIOS = {
     cliModel: undefined,
     registerProviders: ["chatgpt-subscription"],
     expect: { model: "gpt-6.2-astra", provider: "chatgpt-subscription", notice: APPLIED_TYPE, thinking: "medium" },
+  },
+  "geeky-normal-astra-63": {
+    omoConfig: { model_profile: "geeky-normal" },
+    mockModels: ["mock-1", "gpt-6.1-sol", "gpt-6.2-astra", "gpt-6.3-astra"],
+    cliModel: undefined,
+    registerProviders: ["chatgpt-subscription"],
+    expect: { model: "gpt-6.3-astra", provider: "chatgpt-subscription", notice: APPLIED_TYPE, thinking: "medium" },
   },
   "geeky-normal-gpt6-only-unavailable": {
     omoConfig: { model_profile: "geeky-normal" },

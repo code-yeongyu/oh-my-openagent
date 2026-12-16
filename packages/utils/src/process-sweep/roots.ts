@@ -1,5 +1,5 @@
 import { existsSync, readdirSync, realpathSync } from "node:fs"
-import { homedir } from "node:os"
+import { userHomeDir } from "../home-directory"
 import { join, resolve } from "node:path"
 
 export interface OmoOwnedRootsOptions {
@@ -17,7 +17,7 @@ export interface OmoOwnedRootsOptions {
  */
 export function discoverOmoOwnedRoots(options: OmoOwnedRootsOptions = {}): string[] {
   const env = options.env ?? process.env
-  const homeDir = options.homeDir ?? env["HOME"] ?? env["USERPROFILE"] ?? homedir()
+  const homeDir = options.homeDir ?? env["HOME"] ?? env["USERPROFILE"] ?? userHomeDir()
   const roots = new Set<string>()
   addRoot(roots, join(homeDir, ".claude", "omo"))
   addRoot(roots, options.pluginRoot)

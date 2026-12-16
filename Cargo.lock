@@ -111,6 +111,15 @@ dependencies = [
 ]
 
 [[package]]
+name = "arc-swap"
+version = "1.9.5"
+source = "registry+https://github.com/rust-lang/crates.io-index"
+checksum = "84a22b5d51209f6de83d37a0b33d320acb8da88823e42a94c075140708f032a5"
+dependencies = [
+ "rustversion",
+]
+
+[[package]]
 name = "ashpd"
 version = "0.11.1"
 source = "registry+https://github.com/rust-lang/crates.io-index"
@@ -1984,8 +1993,13 @@ dependencies = [
 name = "omo-computer-backend-macos"
 version = "0.0.0"
 dependencies = [
+ "image",
+ "libc",
  "omo-computer-core",
  "omo-computer-safety",
+ "serde",
+ "serde_json",
+ "sha2",
 ]
 
 [[package]]
@@ -2003,15 +2017,19 @@ version = "0.0.0"
 dependencies = [
  "omo-computer-core",
  "omo-computer-safety",
+ "uiautomation",
+ "windows 0.62.2",
 ]
 
 [[package]]
 name = "omo-computer-backend-x11"
 version = "0.0.0"
 dependencies = [
+ "image",
  "omo-computer-backend-atspi",
  "omo-computer-core",
  "omo-computer-safety",
+ "x11rb",
 ]
 
 [[package]]
@@ -2063,6 +2081,7 @@ dependencies = [
 name = "omo-computer-session"
 version = "0.0.0"
 dependencies = [
+ "arc-swap",
  "libc",
  "omo-computer-backend-fake",
  "omo-computer-core",

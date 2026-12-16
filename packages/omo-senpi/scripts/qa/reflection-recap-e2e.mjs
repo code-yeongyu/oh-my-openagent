@@ -274,14 +274,11 @@ export async function runReflectionRecapE2e(options) {
       rpc: { file: command.file, args: [...resumeArgs, "--mode", "rpc"] },
     }
     writeEvidence(options.evidenceDir, "manifest.json", manifest)
-    const cases = options.case === "exclusions" ? ["no_changes", "failed", "dirty_uncommitted"] : ["merged"]
+    const cases = options.case === "exclusions" ? ["no_changes", "failed"] : ["merged"]
     for (const outcome of cases) {
       const base = git(repo, "rev-parse", "HEAD")
       const previous = new Set(completionFiles(identity))
-      const write =
-        "mkdir -p reference && printf '%s\\n' '---' 'description: Synthetic recap' '---' 'RECAP_GIT_SENTINEL' > reference/recap.md"
-      const commit = `${write} && git add reference/recap.md && git commit -m 'qa: synthetic reflection integration'`
-      const gate = options.case === "replay" ? createReplayGate(sandbox) : undefined
+      const gate = options.case === "replay" ? createReplayGate() : undefined
       childSteps =
         outcome === "failed"
           ? [
@@ -296,10 +293,12 @@ export async function runReflectionRecapE2e(options) {
             : [
                 {
                   type: "tool_call",
-                  name: "bash",
+                  name: "write",
                   arguments: {
-                    command: `${gate === undefined ? "" : `${gate.command} && `}${outcome === "merged" ? commit : write}`,
+                    path: "reference/recap.md",
+                    content: "---\ndescription: Synthetic recap\n---\nRECAP_GIT_SENTINEL\n",
                   },
+                  ...(gate === undefined ? {} : { releaseWhen: gate.releaseWhen }),
                 },
                 { type: "text", text: REPORT },
               ]

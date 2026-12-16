@@ -211,7 +211,7 @@ describe("generations of one task during a runtime-fallback close", () => {
           closeEntered.resolve()
           await finishClose.promise
         }
-        await defaultHostSessionCloser(request)
+        await defaultHostSessionCloser(host.keyRoot)(request)
       },
     })
 

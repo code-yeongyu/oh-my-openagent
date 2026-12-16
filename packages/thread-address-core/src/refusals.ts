@@ -5,7 +5,7 @@ export type RefusalCode =
   | "not_found"
   | "ambiguous_target"
   | "device_offline"
-  | "host_unavailable"
+  | "device_unavailable"
   | "scope_denied"
 
 /** A device as a refusal lists it. */
@@ -62,7 +62,7 @@ export type AddressRefusal =
       }
     }
   | {
-      readonly code: "host_unavailable"
+      readonly code: "device_unavailable"
       readonly reason: "listing_incomplete" | "device_unanswered"
       readonly details: {
         readonly reason: "listing_incomplete" | "device_unanswered"
@@ -72,7 +72,7 @@ export type AddressRefusal =
       }
     }
   | {
-      readonly code: "host_unavailable"
+      readonly code: "device_unavailable"
       readonly reason: NotAskedReason
       readonly details: {
         readonly reason: NotAskedReason
@@ -139,7 +139,7 @@ export const devicesSilent = (
     device.reason === undefined ? [] : [[device.id, device.reason] as const],
   )
   return {
-    code: "host_unavailable",
+    code: "device_unavailable",
     reason,
     details: {
       reason,
@@ -155,7 +155,7 @@ export const deviceNotAsked = (
   thread: string,
   device: { readonly id: string; readonly name: string },
 ): AddressRefusal => ({
-  code: "host_unavailable",
+  code: "device_unavailable",
   reason,
   details: { reason, thread, device: device.id, device_name: device.name },
 })

@@ -10,6 +10,11 @@ const isWouldBlock = (error: unknown): boolean =>
  * it fails at once with `EINVAL ... kqueue` (kqueue refuses the tty descriptor), which cancelled every phrase prompt.
  * Here each read is a synchronous `readSync` that returns at once: EAGAIN means "no key yet" and is retried after
  * `retryMs`; destroying the stream clears the pending retry, so nothing keeps the process alive.
+ *
+ * What is zeroed, exactly (#14157 item 3): destroying the stream zeroes the reused 256-byte read buffer. Each pushed
+ * chunk is a separate copy (under Bun it owns its whole backing store, so no shared pool holds it), and the consumer
+ * decodes the phrase into a JS string; neither is zeroed here, and a string cannot be zeroed in JS at all. They
+ * stay in the heap until garbage collection.
  */
 export function nonBlockingTtyReadable(fd: number, retryMs = 20): Readable {
   const chunk = Buffer.alloc(256)
