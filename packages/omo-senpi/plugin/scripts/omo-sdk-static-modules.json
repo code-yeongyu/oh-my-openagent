@@ -404,6 +404,7 @@
     "packages/account-core/src/owned-refresh.ts",
     "packages/account-core/src/protocol-request.ts",
     "packages/account-core/src/protocol.ts",
+    "packages/account-core/src/recovery-clock.ts",
     "packages/account-core/src/refresh-attempt.ts",
     "packages/account-core/src/secret-service-lock.ts",
     "packages/account-core/src/session.ts",
