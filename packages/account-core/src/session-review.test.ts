@@ -36,7 +36,7 @@ for (const mode of [
   "invalid-json",
   "invalid-grant-shape",
 ]) {
-  test(`refresh retains keys and never changes the retry key after ${mode}`, async () => {
+  test(`without authenticated recovery, refresh retains keys and never replays after ${mode}`, async () => {
     let requests = 0
     const keys: (string | null)[] = []
     const api = fakeApi((request) => {
@@ -74,10 +74,9 @@ for (const mode of [
     await expect(
       createSession({ beforeKeysDiscarded: async () => undefined, api, store, home, now }).accessToken(),
     ).rejects.toThrow()
-    expect(requests + sent).toBe(3)
+    expect(requests + sent).toBe(1)
     expect(keys[0]).toMatch(/^[A-Za-z0-9_-]{43}$/)
-    expect(keys).toEqual([keys[0], keys[0], keys[0]])
-    expect(await store.read()).toMatchObject({ refreshAttempt: { idempotencyKey: keys[0] } })
+    expect(await store.read()).toMatchObject({ refreshAttempt: { idempotencyKey: keys[0], state: "exhausted" } })
   })
 }
 

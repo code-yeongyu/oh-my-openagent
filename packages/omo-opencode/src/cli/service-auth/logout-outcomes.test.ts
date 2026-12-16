@@ -236,7 +236,7 @@ for (const outcome of [
       credentialGeneration: generationBeforeLogout,
     })
     expect(h.readStored()).toBeNull()
-    const sends = outcome === "network" || outcome === "tls" ? 0 : terminal ? 1 : 2
+    const sends = outcome === "network" || outcome === "tls" ? 0 : 1
     expect(h.calls).toEqual(Array(sends).fill("POST /v1/session/refresh"))
     expect(tlsRequests).toBe(0)
     const deviceRevokedByServer = outcome === "account_deleted" || outcome === "reauth_required"

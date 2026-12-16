@@ -30,7 +30,8 @@ import {
 import { requestApi } from "./protocol-request"
 import { RecoveryPending } from "./owned-refresh"
 import { readRecoveryClock, type RecoveryClock } from "./recovery-clock"
-import { eligibleLegacyAttempt, newLegacyAttempt, REFRESH_SEND_BUDGET_MS } from "./refresh-attempt"
+import { eligibleLegacyAttempt, newLegacyAttempt, LOOKUP_TIMEOUT_MS } from "./refresh-attempt"
+import { randomBytes } from "node:crypto"
 import { accountOfCredentials, owedRevokePath, oweRevoke, settleOwedRevokes } from "./owed-revoke"
 import {
   DEVICE_FIXUP_BUDGET_MS,
@@ -217,24 +218,54 @@ export function createSession(options: {
     const init = jsonRequest({ refreshToken: current.refreshToken })
     const headers = new Headers(init.headers)
     headers.set("Idempotency-Key", attempt.idempotencyKey)
-    // Check again after storage and immediately before every transmission. A timeout on the
-    // first request must leave room for a retry inside the original send budget.
-    const check = async () => {
-      if (!eligibleLegacyAttempt(attempt, api, current, await clock())) throw expired()
-    }
-    const rotate = async (retry: boolean): Promise<Credentials> => {
-      await check()
+    const check = async (operation: "rotate" | "lookup" = "lookup") => {
+      if (!eligibleLegacyAttempt(attempt, api, current, await clock(), operation)) throw expired()
       signal?.throwIfAborted()
-      let tokens
+    }
+    const unsupported = async (): Promise<never> => {
+      await store.write({ ...current, refreshState: "uncertain", refreshAttempt: { ...attempt, state: "exhausted" } })
+      throw expired()
+    }
+    const lookup = async () => {
+      // Never send the credential to probe support. TLS authenticates the configured origin;
+      // the fresh challenge rejects cached answers. requestApi refuses redirects on both calls.
+      if (!api.startsWith("https://")) return unsupported()
+      const path = "/v1/session/refresh-recovery"
+      const challenge = randomBytes(32).toString("base64url")
+      await check()
       try {
-        tokens = parseReply(
+        const answer = await request(path, { ...jsonRequest({ challenge }), signal: AbortSignal.timeout(3000) })
+        if (
+          typeof answer !== "object" ||
+          answer === null ||
+          !("origin" in answer) ||
+          answer.origin !== api ||
+          !("challenge" in answer) ||
+          answer.challenge !== challenge ||
+          !("recovery" in answer) ||
+          answer.recovery !== "lookup-v1"
+        )
+          return unsupported()
+        await check()
+        return parseReply(
           tokenSchema,
-          await request("/v1/session/refresh", {
-            ...init,
+          await request(path, {
+            ...jsonRequest({ predecessor: current.refreshToken }),
             headers,
-            ...(!retry && { signal: AbortSignal.timeout(REFRESH_SEND_BUDGET_MS / 2) }),
+            signal: AbortSignal.timeout(LOOKUP_TIMEOUT_MS),
           }),
         )
+      } catch (error) {
+        if (error instanceof SessionEnded || !(error instanceof SignInError)) throw error
+        if (error instanceof ApiRefusal && error.status < 500 && error.status !== 429) return unsupported()
+        await check()
+        throw new RecoveryPending(attempt.deadline)
+      }
+    }
+    const rotate = async () => {
+      await check("rotate")
+      try {
+        return parseReply(tokenSchema, await request("/v1/session/refresh", { ...init, headers }))
       } catch (error) {
         if (!(error instanceof SignInError)) throw error
         if (
@@ -253,26 +284,22 @@ export function createSession(options: {
             error.code,
           )
         }
-        // A refusal or connection failure on a retry says nothing about the first transmission.
-        if (!retry) {
-          if (
-            (error instanceof RequestFailure && error.notSent) ||
-            (error instanceof ApiRefusal && error.status === 429 && error.code === "rate_limited")
-          ) {
-            await store.write(current)
-            throw error
-          }
-          if (!(error instanceof ApiRefusal) || error.status >= 500) return rotate(true)
+        // Only the initial transmission can prove the credential was never spent.
+        if (
+          (error instanceof RequestFailure && error.notSent) ||
+          (error instanceof ApiRefusal && error.status === 429 && error.code === "rate_limited")
+        ) {
+          await store.write(current)
+          throw error
         }
-        await check()
-        throw new RecoveryPending(attempt.deadline)
+        return lookup()
       }
-      const { refreshState: _state, refreshAttempt: _attempt, ...credential } = current
-      const successor = { ...credential, ...tokens }
-      await store.write(successor)
-      return successor
     }
-    return rotate(recovering)
+    const tokens = recovering ? await lookup() : await rotate()
+    const { refreshState: _state, refreshAttempt: _attempt, ...credential } = current
+    const successor = { ...credential, ...tokens }
+    await store.write(successor)
+    return successor
   }
   /**
    * One refresh point for every caller (login, whoami, token, memory sync): after a rotation, outside the lock, the

@@ -48,7 +48,7 @@ for (const code of notSentCodes) {
 }
 
 for (const code of ["ECONNRESET", "ETIMEDOUT"]) {
-  test(`phase-ambiguous ${code} permits only a same-key retry`, async () => {
+  test(`phase-ambiguous ${code} cannot replay without an authenticated origin`, async () => {
     const api = fakeApi((request) => noOwnDevice(request) ?? Response.json({ ...grant, refreshToken: "rotated" }))
     const store = memorySecrets().store(api)
     await store.write(expired)
@@ -63,11 +63,9 @@ for (const code of ["ECONNRESET", "ETIMEDOUT"]) {
         store,
         home: await temporaryHome(),
       }).accessToken(),
-    ).resolves.toBe(grant.accessToken)
-    const keys = fetcher.mock.calls.slice(0, 2).map(([, init]) => new Headers(init?.headers).get("idempotency-key"))
-    expect(keys[0]).toMatch(/^[A-Za-z0-9_-]{43}$/)
-    expect(keys[1]).toBe(keys[0])
-    expect((await store.read())?.refreshToken).toBe("rotated")
+    ).rejects.toMatchObject({ code: "refresh_recovery_expired", deviceRevoked: false })
+    expect(fetcher).toHaveBeenCalledTimes(1)
+    expect(await store.read()).toMatchObject({ ...expired, refreshState: "uncertain" })
   })
 }
 

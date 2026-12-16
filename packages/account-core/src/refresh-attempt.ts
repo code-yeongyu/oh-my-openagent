@@ -6,6 +6,9 @@ export type { CredentialOwner } from "./credential-owner"
 
 // requestApi allows 30 seconds for transport; reserve another 5 seconds for arrival/clock error.
 export const REFRESH_SEND_BUDGET_MS = 60_000 - 30_000 - 5_000
+// A lookup never rotates. Its shorter transport bound leaves time after a full rotation timeout.
+export const LOOKUP_TIMEOUT_MS = 10_000
+export const LOOKUP_BUDGET_MS = 60_000 - LOOKUP_TIMEOUT_MS - 5_000
 const clockSchema = z.object({
   wallTimeMs: z.number().int().nonnegative().safe(),
   continuousTimeMs: z.number().finite().nonnegative(),
@@ -53,6 +56,7 @@ type LegacyIdentity = { readonly device: { readonly id: string }; readonly refre
 export function newLegacyAttempt(origin: string, current: LegacyIdentity, reading: RecoveryClockReading) {
   return {
     ...proof(origin, current.refreshToken, reading),
+    deadline: reading.wallTimeMs + LOOKUP_BUDGET_MS,
     writerProtocol: 1 as const,
     state: "sent_unknown" as const,
     deviceId: current.device.id,
@@ -64,10 +68,18 @@ export function eligibleLegacyAttempt(
   origin: string,
   current: LegacyIdentity,
   reading: RecoveryClockReading | null,
+  operation: "rotate" | "lookup" = "lookup",
 ) {
   const parsed = legacySchema.safeParse(raw)
   if (!parsed.success || parsed.data.deviceId !== current.device.id) return null
-  return eligibleProof(parsed.data, origin, current.refreshToken, reading)
+  return eligibleProof(
+    parsed.data,
+    origin,
+    current.refreshToken,
+    reading,
+    LOOKUP_BUDGET_MS,
+    operation === "rotate" ? REFRESH_SEND_BUDGET_MS : LOOKUP_BUDGET_MS,
+  )
 }
 
 export function newRefreshAttempt(
@@ -105,6 +117,8 @@ function eligibleProof<T extends z.infer<typeof proofSchema>>(
   origin: string,
   token: string,
   reading: RecoveryClockReading | null,
+  budget = REFRESH_SEND_BUDGET_MS,
+  sendBudget = budget,
 ): T | null {
   const clock = clockSchema.safeParse(reading)
   if (!clock.success) return null
@@ -113,7 +127,7 @@ function eligibleProof<T extends z.infer<typeof proofSchema>>(
     attempt.origin !== origin ||
     attempt.refreshTokenHash !== refreshTokenHash(token) ||
     attempt.firstSend.bootId !== current.bootId ||
-    attempt.deadline !== attempt.firstSend.wallTimeMs + REFRESH_SEND_BUDGET_MS
+    attempt.deadline !== attempt.firstSend.wallTimeMs + budget
   )
     return null
   const wallElapsed = current.wallTimeMs - attempt.firstSend.wallTimeMs
@@ -122,6 +136,6 @@ function eligibleProof<T extends z.infer<typeof proofSchema>>(
   // way) moves only the wall clock, so it never ends recovery by itself (desktop#8613); the larger elapsed time is judged,
   // so neither clock running behind can hide a sleep past the budget.
   if (continuousElapsed < 0) return null
-  if (Math.max(wallElapsed, continuousElapsed) >= REFRESH_SEND_BUDGET_MS) return null
+  if (Math.max(wallElapsed, continuousElapsed) >= sendBudget) return null
   return attempt
 }

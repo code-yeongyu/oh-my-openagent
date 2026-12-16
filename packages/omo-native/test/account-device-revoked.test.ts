@@ -41,13 +41,13 @@ for (const code of ["device_revoked", "unknown_refusal"]) {
       expect(await runAccountVerb(dependencies, ["show"])).toBe(ACCOUNT_EXIT.ok)
       expect(output.map((line) => JSON.parse(line))).toEqual([{ signedIn: false, storage: "keyring" }])
     } else {
-      expect(result).toBe(ACCOUNT_EXIT.uncertain)
-      const pending = JSON.parse(output[0] ?? "null")
-      expect(pending).toEqual({ uncertain: { deadline: expect.any(String) } })
+      expect(result).toBe(ACCOUNT_EXIT.ended)
+      const ended = { ended: { code: "refresh_recovery_expired" } }
+      expect(output.map((line) => JSON.parse(line))).toEqual([ended])
       expect(await store.read()).toEqual({
         ...expired,
         refreshState: "uncertain",
-        refreshAttempt: expect.objectContaining({ deadline: Date.parse(pending.uncertain.deadline) }),
+        refreshAttempt: expect.objectContaining({ state: "exhausted" }),
         credentialGeneration: expect.any(String),
       })
       output.length = 0
@@ -56,14 +56,14 @@ for (const code of ["device_revoked", "unknown_refusal"]) {
         {
           signedIn: true,
           device: grant.device,
-          refreshState: "uncertain",
+          refreshState: "expired",
           storage: "keyring",
         },
       ])
       expect(refreshes).toBe(1)
-      expect(await runAccountVerb(dependencies, ["token"])).toBe(ACCOUNT_EXIT.uncertain)
-      expect(JSON.parse(output.at(-1) ?? "{}")).toEqual(pending)
+      expect(await runAccountVerb(dependencies, ["token"])).toBe(ACCOUNT_EXIT.ended)
+      expect(JSON.parse(output.at(-1) ?? "{}")).toEqual(ended)
     }
-    expect(refreshes).toBe(code === "device_revoked" ? 1 : 2)
+    expect(refreshes).toBe(1)
   })
 }
