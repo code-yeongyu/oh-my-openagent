@@ -91,7 +91,6 @@ function assertAgentDirAllowedInTests(agentDir, env) {
   // One stderr line too: a caller that redacts or swallows the error (omo setup's fatal path) still shows the refusal.
   process.stderr.write(`omo test guard: ${error.message}\n`)
   throw error
-  return agentDir
 }
 
 /** Where omo keeps engine state: an explicit override, otherwise the canonical branded location. */
