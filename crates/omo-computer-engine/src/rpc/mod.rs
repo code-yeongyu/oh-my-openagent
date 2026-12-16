@@ -9,6 +9,8 @@ use serde::de::DeserializeOwned;
 use serde_json::{json, Map, Value};
 
 mod refusals;
+#[cfg(test)]
+mod listing_tests;
 use refusals::{host_failure, refused, refused_call, unresolved};
 
 pub const PARSE_ERROR: i64 = -32_700;
@@ -96,6 +98,7 @@ fn dispatch(session: &mut Session, name: &str, params: Value) -> Result<Value, F
             parse::<omo_computer_core::params::EmptyParams>(params)?;
             json!(session.displays().map_err(|r| refused(&r))?)
         }
+        Method::Windows => json!(session.windows(parse(params)?).map_err(|r| refused(&r))?),
         Method::Capture => json!(session.capture(parse(params)?).map_err(|r| refused(&r))?),
         Method::Click => json!(session.click(parse(params)?).map_err(|r| refused_call(&r))?),
         Method::TypeText => json!(session.type_text(parse(params)?).map_err(|r| refused_call(&r))?),
