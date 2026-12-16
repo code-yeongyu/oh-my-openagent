@@ -284,10 +284,11 @@ export const sdkRuntimeOutputPaths = (root, table = SDK_RUNTIME_FILES) =>
 export const SDK_RUNTIME_CHUNKS = {
   name: "chunks",
   // 742,115 measured at this change's build (bun 1.4.4): the 32 chunks of the split build of dev's seven files.
-  // 744,693 with #16991 (measured, bun 1.4.4): dev's own committed chunks were already over 742,115 (743,160 at
-  // c16f92d1cd, 744,790 at b5841e8315; dev's push CI skips senpi-tests, so nothing caught it); #16991 merged with
-  // b5841e8315 builds 744,693, its refused-delete store error and exit-11 projection included.
-  ceiling: 744_693,
+  // 744,841 with #16547 (#15901), measured: dev fbb8d90f01's 32 chunks at 741,197 -> 742,793 (+1,596: the in-use reading
+  // and engine-state reader the threads and signIn files share) + 2 KB margin; bun 1.4.5
+  // 748,303 with #16991, measured (bun 1.4.4): dev f4fa2f855c's committed chunks at 744,790 -> 746,255 (+1,465: the
+  // refused-delete store error and the exit-11 projection the account files share) + 2 KB margin.
+  ceiling: 748_303,
   staticSet: "omo-sdk-chunks-static-modules.json",
 }
 

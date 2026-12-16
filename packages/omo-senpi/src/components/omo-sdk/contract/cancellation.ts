@@ -36,6 +36,7 @@ const HONOURED = new Set<string>([
   "threads.extensions.sessionOps",
   "threads.extensions.sessionCall",
   "threads.retract",
+  "threads.restart",
   "devices.enroll",
   "devices.rename",
   "devices.resolve",
