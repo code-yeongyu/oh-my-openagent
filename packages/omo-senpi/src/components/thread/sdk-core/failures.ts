@@ -9,6 +9,7 @@ import {
   type ThreadToolFailure,
 } from "../errors"
 import { loadRefusalTexts, refusalTextsLoaded } from "../refusal-texts"
+import { hostUnavailableRefusal } from "../../../../../senpi-task/src/runners/rpc-host/host-refusal"
 import { reportUnexpected, type UnexpectedPort, withUnexpectedLog } from "../../omo-sdk/unexpected-port"
 
 export type Failure = { readonly kind: "error"; readonly error: ThreadToolFailure }
@@ -82,12 +83,15 @@ export function thrown(error: unknown, onUnexpected?: UnexpectedPort, wording: T
   const message = error instanceof Error ? error.message : undefined
   if (message === THREAD_CLIENT_UNAVAILABLE)
     return fail("internal_error", THREAD_CLIENT_UNAVAILABLE_TEXT.message, THREAD_CLIENT_UNAVAILABLE_TEXT.next_action)
-  if (message?.startsWith("host_unavailable:"))
+  if (message?.startsWith("device_unavailable:"))
     return fail(
-      "host_unavailable",
-      `The thread host is unavailable at ${message.slice("host_unavailable:".length)}.`,
+      "device_unavailable",
+      `The thread host is unavailable at ${message.slice("device_unavailable:".length)}.`,
       wording.hostUnavailable,
     )
+  const refused = hostUnavailableRefusal(error)
+  if (refused !== undefined)
+    return fail("device_unavailable", `The thread host is unavailable: ${refused}.`, wording.hostUnavailable)
   if (message?.startsWith("unsupported:")) {
     const command = message.slice("unsupported:".length)
     return fail("unsupported", wording.unsupported(command), wording.unsupportedNext, { command })

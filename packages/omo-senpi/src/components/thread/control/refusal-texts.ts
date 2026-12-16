@@ -60,7 +60,7 @@ export const CONTROL_TEXTS = {
     next_action: "Ask the person at that terminal to send or clear it, then close the thread again.",
   },
   "control.close_host_draining": {
-    code: "host_unavailable",
+    code: "device_unavailable",
     message: "The host holding thread {thread} is shutting down and refused to close it.",
     next_action: "Retry once that host has restarted.",
   },
@@ -113,7 +113,7 @@ export const CONTROL_TEXTS = {
     next_action: THINKING_NEXT,
   },
   "control.thread_opening": {
-    code: "host_unavailable",
+    code: "device_unavailable",
     message: "Thread {thread} is opening on its host and cannot accept controls yet.",
     next_action: "Retry once the thread is open.",
   },
@@ -189,13 +189,13 @@ export const CONTROL_TEXTS = {
       "Call thread_list with all_scope (tool.thread_list({{ all_scope: true }}) in an eval cell) and fork a thread it lists.",
   },
   "control.relay_made_no_route": {
-    code: "host_unavailable",
+    code: "device_unavailable",
     message:
       "Device {device} made thread {thread}, but its route does not reach it ({reason}), and no command from this device can reach it to end it: it is left there with no live owner.",
     next_action: NO_ROUTE_NEXT,
   },
   "control.relay_made_no_route_worktree": {
-    code: "host_unavailable",
+    code: "device_unavailable",
     message: `Device {device} made thread {thread}, but its route does not reach it ({reason}), and no command from this device can reach it to end it: it is left there with no live owner.${WORKTREE_LEFT}`,
     next_action: NO_ROUTE_NEXT,
   },
@@ -253,7 +253,7 @@ export const CONTROL_TEXTS = {
       'Do not send the first prompt again. Once the cause above is fixed, set the alias in an eval cell with thread_rename: tool.thread_rename({{ thread: "{thread}", alias, all_scope: true }}). Call thread_list (tool.thread_list() in an eval cell) to see the threads and their aliases.',
   },
   "control.create_alias_failed_after_prompt_unavailable": {
-    code: "host_unavailable",
+    code: "device_unavailable",
     message: "{cause} Thread {thread} exists and its first prompt was already delivered{receipt}: {delivery}.",
     next_action:
       'Do not send the first prompt again. Once the cause above is fixed, set the alias in an eval cell with thread_rename: tool.thread_rename({{ thread: "{thread}", alias, all_scope: true }}). Retry when the account service is reachable.',
