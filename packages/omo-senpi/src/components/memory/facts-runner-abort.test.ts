@@ -4,8 +4,7 @@ import { mkdir, readFile, readdir, rm } from "node:fs/promises"
 import { join } from "node:path"
 
 import { FactsFailureStore } from "@oh-my-opencode/memory-core"
-import { FactsExtractorRunner } from "./facts-runner"
-import { fixture, runnerOptions } from "./facts-runner.test-support"
+import { enqueue, fixture, runnerOptions, FactsExtractorRunner } from "./facts-runner.test-support"
 
 describe("facts runner shutdown abort boundary", () => {
   test("#given an aborted drain signal #when launch is attempted #then no run is reserved, no child spawns, and the batch stays retryable", async () => {
@@ -82,6 +81,86 @@ describe("facts runner shutdown abort boundary", () => {
     expect((await next.launchPending()).status).toBe("committed")
     expect(await queue.listPending()).toHaveLength(0)
   }, 30_000)
+
+  test.each([
+    { cancelBetweenBatches: true, expectedRuns: 1, expectedPending: 1 },
+    { cancelBetweenBatches: false, expectedRuns: 2, expectedPending: 0 },
+  ])(
+    "#given two successive batches #when cancelBetweenBatches=$cancelBetweenBatches #then exactly $expectedRuns batches finish and $expectedPending remain queued (#13319)",
+    async ({ cancelBetweenBatches, expectedRuns, expectedPending }) => {
+      // given: queue the second batch only after the first child has settled.
+      const { root, identity, queue } = await fixture()
+      const runner = new FactsExtractorRunner(runnerOptions(root, identity, queue, "fact"))
+      const consume = queue.markConsumed.bind(queue)
+      let queuedSecondBatch = false
+      let cancel: Promise<void> | undefined
+      queue.markConsumed = async (entries) => {
+        await consume(entries)
+        if (queuedSecondBatch) return
+        queuedSecondBatch = true
+        await enqueue(queue, identity, "session-2", "m2", "The runner drains after success.")
+        // The first run's terminal write is the boundary between drain attempts.
+        if (cancelBetweenBatches) cancel = runner.cancelActive()
+      }
+
+      // when
+      const result = await runner.launchPending()
+      await cancel
+      const runs = await readdir(join(identity.paths.facts, "runs"))
+
+      // then: cancellation preserves batch two; an uninterrupted drain commits both.
+      expect(result.status).toBe("committed")
+      expect(queuedSecondBatch).toBe(true)
+      expect(runs).toHaveLength(expectedRuns)
+      for (const run of runs) {
+        expect(existsSync(join(identity.paths.facts, "runs", run, "final.json"))).toBe(true)
+      }
+      expect(await queue.listPending()).toHaveLength(expectedPending)
+    },
+  )
+
+  test("#given a test teardown while a drain's child is still running #when the fixture cleans up #then the drain has settled before the root is removed (#13319)", async () => {
+    // given: the shape a timed-out test leaves behind - a launch nobody awaits, its child never idle.
+    const { root, identity, queue, cleanup } = await fixture(undefined, { registerCleanup: false })
+    let signalStart: (() => void) | undefined
+    const startCalled = new Promise<void>((resolve) => {
+      signalStart = resolve
+    })
+    const runner = new FactsExtractorRunner(
+      runnerOptions(root, identity, queue, "fact", {
+        createRunner: () => ({
+          start: async (spec) => {
+            signalStart?.()
+            return {
+              task_id: spec.taskId,
+              sessionId: spec.taskId,
+              effectiveModel: () => undefined,
+              steer: async () => undefined,
+              followUp: async () => undefined,
+              abort: async () => undefined,
+              subscribe: () => () => undefined,
+              waitForIdle: async () => await new Promise(() => undefined),
+              lastAssistantText: () => undefined,
+              dispose: () => undefined,
+            }
+          },
+        }),
+      }),
+    )
+    let settled = false
+    const launch = runner.launchPending().finally(() => {
+      settled = true
+    })
+    await startCalled
+
+    // when
+    await cleanup()
+
+    // then
+    expect(settled).toBe(true)
+    expect((await launch).status).toBe("failed")
+    expect(existsSync(root)).toBe(false)
+  })
 
   test("#given the abort fires at the batch-id hook mid-composite #when launch proceeds #then the reservation boundary refuses to start", async () => {
     // given: the abort lands mid-composite, inside the batch-id hook right before the

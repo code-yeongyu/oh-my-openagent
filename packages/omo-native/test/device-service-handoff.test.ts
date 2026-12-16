@@ -181,6 +181,63 @@ describe("the omo CLI device service hand-off", () => {
     expect(lines.filter((line) => line.includes("treated as not running"))).toEqual([])
   })
 
+  test("#given a service that left its endpoint and does not answer #when a sign-in hands its keys over #then the line names the cause and the step that clears it", async () => {
+    const stateDir = join(temp(), "ds")
+    mkdirSync(stateDir, { recursive: true, mode: 0o700 })
+    await Bun.write(deviceServiceEndpointPath(stateDir), "")
+    const lines: string[] = []
+    const handoff = cliDeviceServiceHandoff({
+      api: "http://127.0.0.1:9",
+      stateDir,
+      fetch: me,
+      log: (line) => lines.push(line),
+      connect: async () => {
+        throw Object.assign(new Error("connect ECONNREFUSED 127.0.0.1:1"), { code: "ECONNREFUSED" })
+      },
+    })
+    await handoff.adopt(signedIn("acct_42"))
+    const line =
+      "OmO device service: this sign-in did not reach it, so remote sessions stay signed out on this device: the device service is not running (dead_endpoint: connect ECONNREFUSED 127.0.0.1:1). Run `omo remote enable`, then start omo once to hand the sign-in over."
+    expect(lines).toEqual([line])
+    // `omo login` reads this to fail instead of reporting success (omo#14471).
+    expect(handoff.notHanded?.()).toBe(line)
+  })
+
+  test("#given the account read fails #when a sign-in hands its keys over #then the hand-off reports it as not handed, with the step that clears it", async () => {
+    const stateDir = join(temp(), "ds")
+    mkdirSync(stateDir, { recursive: true, mode: 0o700 })
+    await Bun.write(deviceServiceEndpointPath(stateDir), "")
+    const lines: string[] = []
+    const handoff = cliDeviceServiceHandoff({
+      api: "http://127.0.0.1:9",
+      stateDir,
+      fetch: Object.assign(async () => new Response("", { status: 500 }), { preconnect: fetch.preconnect }),
+      log: (line) => lines.push(line),
+      connect: async () => {
+        throw new Error("never reached: the account read fails first")
+      },
+    })
+    await handoff.adopt(signedIn())
+    expect(lines).toEqual([
+      "OmO device service: this sign-in did not reach it, so remote sessions stay signed out on this device: the account read failed (500). Run `omo remote enable`, then start omo once to hand the sign-in over.",
+    ])
+    expect(handoff.notHanded?.()).toBe(lines[0])
+  })
+
+  test("#given a running service #when a sign-in hands its keys over #then nothing is reported as not handed", async () => {
+    const s = await runningService()
+    const handoff = cliDeviceServiceHandoff({
+      api: "http://127.0.0.1:9",
+      stateDir: s.stateDir,
+      connect: s.connect,
+      fetch: me,
+      log: () => {},
+    })
+    await handoff.adopt(signedIn("acct_42"))
+    expect(s.owner.state.adoptRequests).toHaveLength(1)
+    expect(handoff.notHanded?.()).toBeUndefined()
+  })
+
   test("a failure is reported on the log and never fails the sign-in or sign-out", async () => {
     const stateDir = join(temp(), "ds")
     mkdirSync(stateDir, { recursive: true, mode: 0o700 })

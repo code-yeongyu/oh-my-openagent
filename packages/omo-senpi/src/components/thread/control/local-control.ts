@@ -7,6 +7,7 @@ import { threadState } from "../tools/thread-state"
 import type { ThreadHostSession, ThreadToolSurfaceOptions } from "../tools/ports"
 import type { ThreadSummary } from "../contracts"
 import { terminalClosesOnlyGracefully } from "./close-ladder"
+import { inUseOf } from "./in-use"
 import { interruptOver } from "./interrupt"
 import { refusal } from "../refusal-texts"
 import {
@@ -97,6 +98,12 @@ export function createLocalControl(
     running: async () =>
       threadState({ archived: session.archived, held: true, activity: session.activity }) === "running" ||
       (await port.getState(routing)).isStreaming === true,
+    inUse: async (inUseOptions) =>
+      inUseOf(
+        await port.getState(routing),
+        inUseOptions?.engineOnly !== true &&
+          threadState({ archived: session.archived, held: true, activity: session.activity }) === "running",
+      ),
     setArchived: async (archived) => {
       const unsupported = () =>
         refuseWith(refusal("control.archive_unsupported", { thread: threadId }, { command: "set_session_archived" }))

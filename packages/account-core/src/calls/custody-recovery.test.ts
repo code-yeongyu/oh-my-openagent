@@ -3,8 +3,7 @@ import { chmodSync, mkdirSync, readFileSync, statSync, writeFileSync } from "nod
 import { dirname } from "node:path"
 
 import { temporaryHome } from "../test-support"
-import { type CustodyRecord, audited, custodyLog, custodyLogPath } from "./custody-log"
-import { ok } from "./outcome"
+import { type CustodyRecord, custodyLog, custodyLogPath } from "./custody-log"
 import { processScope, processStart } from "./process-scope"
 import { currentUserSid } from "../../../device-service-core/src/local-api/dacl"
 import { verifyExactDacl } from "../../../device-service-core/src/release/windows-dacl"
@@ -117,22 +116,35 @@ describe("the custody log's recovery", () => {
     ).toEqual([undefined, "interrupted"])
   })
 
-  test("#given a record past retention and twenty calls from twenty logs at once #then the prune loses none of theirs", async () => {
+  // #16623: a record the writer was told is unwritten (the call answers auditUnavailable) and a record that was written
+  // and later disappeared (a prune losing it) are different defects, so each caller's record is judged on both counts.
+  test("#given a record past retention and twenty calls from twenty logs at once #then every record is written and the prune loses none of them", async () => {
     const home = await temporaryHome()
     seed(home, [...closedLongAgo("op-expired")])
-    await Promise.all(
-      Array.from({ length: 20 }, (_, index) =>
-        audited(custodyLog({ home, principal: { kind: "script", id: String(index) } }), "account.signOut", async () =>
-          ok({ signedOut: true, revoked: true }),
-        ),
-      ),
+    const calls = await Promise.all(
+      Array.from({ length: 20 }, async (_, index) => {
+        const operation = await custodyLog({ home, principal: { kind: "script", id: String(index) } }).begin(
+          "account.signOut",
+        )
+        return { id: String(index), started: operation.recorded, terminal: await operation.end("ok") }
+      }),
     )
     const all = records(home)
+    const present = (id: string, phase: CustodyRecord["phase"]) =>
+      all.some((record) => record.principal.id === id && record.phase === phase)
+    const failures = (phase: CustodyRecord["phase"]) => ({
+      unwritten: calls.filter((call) => !call[phase]).map((call) => call.id),
+      lostAfterWrite: calls.filter((call) => call[phase] && !present(call.id, phase)).map((call) => call.id),
+    })
     expect({
       expired: all.some((record) => record.operation_id === "op-expired"),
-      started: all.filter((record) => record.phase === "started").length,
-      terminal: all.filter((record) => record.phase === "terminal").length,
-    }).toEqual({ expired: false, started: 20, terminal: 20 })
+      started: failures("started"),
+      terminal: failures("terminal"),
+    }).toEqual({
+      expired: false,
+      started: { unwritten: [], lostAfterWrite: [] },
+      terminal: { unwritten: [], lostAfterWrite: [] },
+    })
   })
 
   test("#given lines that do not parse, are not objects or are spaced their own way #when a prune runs #then each is kept byte for byte, and a null line does not stop recovery", async () => {
