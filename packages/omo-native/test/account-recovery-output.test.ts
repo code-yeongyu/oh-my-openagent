@@ -8,10 +8,10 @@ import { ACCOUNT_EXIT, runAccountVerb } from "../account-cli"
 const expired = { ...grant, ...privateKeys, accessTokenExpiresAt: "2000-01-01T00:00:00Z" }
 
 test.each(["500", "timeout", "bad-json"])(
-  "a keyless legacy lost answer (%s) immediately exits 5 with terminal JSON",
+  "a keyed lost answer (%s) exits 6 with the original deadline, never the key",
   async (failure) => {
     const api = fakeApi((request) => {
-      expect(request.headers.get("idempotency-key")).toBeNull()
+      expect(request.headers.get("idempotency-key")).toMatch(/^[A-Za-z0-9_-]{43}$/)
       return failure === "500" ? refusal("internal", undefined, 500) : new Response("{")
     })
     const fetcher = spyOn(globalThis, "fetch")
@@ -31,16 +31,24 @@ test.each(["500", "timeout", "bad-json"])(
       error: () => {},
     }
 
-    expect(await runAccountVerb(dependencies, ["token"])).toBe(ACCOUNT_EXIT.ended)
-    expect(output).toEqual([{ ended: { code: "refresh_recovery_expired" } }])
-    expect(await store.read()).toEqual({
+    expect(await runAccountVerb(dependencies, ["token"])).toBe(ACCOUNT_EXIT.uncertain)
+    const stored = await store.read()
+    expect(stored).toEqual({
       ...expired,
       refreshState: "uncertain",
+      refreshAttempt: expect.objectContaining({ deadline: expect.any(Number) }),
       credentialGeneration: expect.any(String),
     })
+    const deadline = new Date((stored?.refreshAttempt as { deadline: number }).deadline).toISOString()
+    expect(output).toEqual([{ uncertain: { deadline } }])
+    expect(await runAccountVerb(dependencies, ["token"])).toBe(ACCOUNT_EXIT.uncertain)
+    expect(output).toEqual(Array.from({ length: 2 }, () => ({ uncertain: { deadline } })))
+    expect(fetcher).toHaveBeenCalledTimes(3)
+    expect(await store.read()).toEqual(stored)
+    await store.write({ ...expired, refreshState: "uncertain" })
     expect(await runAccountVerb(dependencies, ["token"])).toBe(ACCOUNT_EXIT.ended)
-    expect(output).toEqual(Array.from({ length: 2 }, () => ({ ended: { code: "refresh_recovery_expired" } })))
-    expect(fetcher).toHaveBeenCalledTimes(1)
+    expect(output.at(-1)).toEqual({ ended: { code: "refresh_recovery_expired" } })
+    expect(fetcher).toHaveBeenCalledTimes(3)
   },
 )
 

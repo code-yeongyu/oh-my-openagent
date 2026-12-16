@@ -11,14 +11,21 @@ const clockSchema = z.object({
   continuousTimeMs: z.number().finite().nonnegative(),
   bootId: z.string().min(1),
 })
-const refreshAttemptSchema = z.object({
-  writerProtocol: z.literal(2),
+const proofSchema = z.object({
   origin: z.string().url(),
-  owner: ownerSchema,
   refreshTokenHash: z.string().regex(/^[a-f0-9]{64}$/),
   idempotencyKey: z.string().regex(/^[A-Za-z0-9_-]{43}$/),
   firstSend: clockSchema,
   deadline: z.number().int().nonnegative().safe(),
+})
+const legacySchema = proofSchema.extend({
+  writerProtocol: z.literal(1),
+  state: z.literal("sent_unknown"),
+  deviceId: z.string().min(1),
+})
+const refreshAttemptSchema = proofSchema.extend({
+  writerProtocol: z.literal(2),
+  owner: ownerSchema,
   state: z.enum(["ready", "sent_unknown", "successor_received_uncommitted", "exhausted"]),
 })
 export type RefreshAttempt = z.infer<typeof refreshAttemptSchema>
@@ -26,21 +33,54 @@ export type RefreshAttempt = z.infer<typeof refreshAttemptSchema>
 const refreshTokenHash = (token: string): string => createHash("sha256").update(token).digest("hex")
 export const sameOwner = sameStableOwner
 
+function proof(
+  origin: string,
+  token: string,
+  reading: RecoveryClockReading,
+  key = randomBytes(32).toString("base64url"),
+) {
+  return {
+    origin,
+    refreshTokenHash: refreshTokenHash(token),
+    idempotencyKey: key,
+    firstSend: { ...reading },
+    deadline: reading.wallTimeMs + REFRESH_SEND_BUDGET_MS,
+  }
+}
+
+type LegacyIdentity = { readonly device: { readonly id: string }; readonly refreshToken: string }
+
+export function newLegacyAttempt(origin: string, current: LegacyIdentity, reading: RecoveryClockReading) {
+  return {
+    ...proof(origin, current.refreshToken, reading),
+    writerProtocol: 1 as const,
+    state: "sent_unknown" as const,
+    deviceId: current.device.id,
+  }
+}
+
+export function eligibleLegacyAttempt(
+  raw: unknown,
+  origin: string,
+  current: LegacyIdentity,
+  reading: RecoveryClockReading | null,
+) {
+  const parsed = legacySchema.safeParse(raw)
+  if (!parsed.success || parsed.data.deviceId !== current.device.id) return null
+  return eligibleProof(parsed.data, origin, current.refreshToken, reading)
+}
+
 export function newRefreshAttempt(
   origin: string,
   owner: CredentialOwner,
   token: string,
   reading: RecoveryClockReading,
-  idempotencyKey = randomBytes(32).toString("base64url"),
+  idempotencyKey?: string,
 ): RefreshAttempt {
   return {
     writerProtocol: 2,
-    origin,
+    ...proof(origin, token, reading, idempotencyKey),
     owner: { ...owner },
-    refreshTokenHash: refreshTokenHash(token),
-    idempotencyKey,
-    firstSend: { ...reading },
-    deadline: reading.wallTimeMs + REFRESH_SEND_BUDGET_MS,
     state: "ready",
   }
 }
@@ -53,15 +93,24 @@ export function eligibleAttempt(
   reading: RecoveryClockReading | null,
 ): RefreshAttempt | null {
   const parsed = refreshAttemptSchema.safeParse(raw)
-  const clock = clockSchema.safeParse(reading)
-  if (!parsed.success || !clock.success) return null
+  if (!parsed.success) return null
   const attempt = parsed.data
   if (attempt.state === "exhausted") return null
+  if (!sameOwner(attempt.owner, owner) || attempt.owner.generation !== owner.generation) return null
+  return eligibleProof(attempt, origin, token, reading)
+}
+
+function eligibleProof<T extends z.infer<typeof proofSchema>>(
+  attempt: T,
+  origin: string,
+  token: string,
+  reading: RecoveryClockReading | null,
+): T | null {
+  const clock = clockSchema.safeParse(reading)
+  if (!clock.success) return null
   const current = clock.data
   if (
     attempt.origin !== origin ||
-    !sameOwner(attempt.owner, owner) ||
-    attempt.owner.generation !== owner.generation ||
     attempt.refreshTokenHash !== refreshTokenHash(token) ||
     attempt.firstSend.bootId !== current.bootId ||
     attempt.deadline !== attempt.firstSend.wallTimeMs + REFRESH_SEND_BUDGET_MS

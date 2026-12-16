@@ -28,6 +28,9 @@ import {
   tokenSchema,
 } from "./protocol"
 import { requestApi } from "./protocol-request"
+import { RecoveryPending } from "./owned-refresh"
+import { readRecoveryClock, type RecoveryClock } from "./recovery-clock"
+import { eligibleLegacyAttempt, newLegacyAttempt, REFRESH_SEND_BUDGET_MS } from "./refresh-attempt"
 import { accountOfCredentials, owedRevokePath, oweRevoke, settleOwedRevokes } from "./owed-revoke"
 import {
   DEVICE_FIXUP_BUDGET_MS,
@@ -113,6 +116,7 @@ export function createSession(options: {
   readonly home?: string
   readonly signal?: AbortSignal
   readonly now?: () => number
+  readonly recoveryClock?: RecoveryClock
   /** Runs inside the credential lock immediately before a stored principal's keys are discarded. */
   readonly beforeKeysDiscarded: BeforeKeysDiscarded
   /** This machine's device service; absent, no device service is told anything. */
@@ -193,60 +197,82 @@ export function createSession(options: {
     await beforeKeysDiscarded(discardedOf(account === undefined ? current : { ...current, accountId: account }, cause))
   }
   async function refreshed(current: Credentials): Promise<Credentials> {
-    // Legacy state cannot prove the original key, identity and age. Only protocol-2's owned
-    // transaction can recover; neither a draft key nor a new key authorizes a legacy resend.
-    if (current.refreshState === "uncertain" || current.refreshAttempt !== undefined) {
-      throw new SessionEnded(
+    const recovering = current.refreshState === "uncertain" || current.refreshAttempt !== undefined
+    if (!recovering && Date.parse(current.accessTokenExpiresAt) > now() + 30_000) return current
+    const expired = () =>
+      new SessionEnded(
         `Refresh recovery can no longer be proved safe. ${signInHint("again")}`,
         false,
         "refresh_recovery_expired",
       )
-    }
-    if (Date.parse(current.accessTokenExpiresAt) > now() + 30_000) return current
+    const clock = options.recoveryClock ?? readRecoveryClock
+    const first = await clock()
+    if (first === null) throw expired()
+    const attempt = recovering
+      ? eligibleLegacyAttempt(current.refreshAttempt, api, current, first)
+      : newLegacyAttempt(api, current, first)
+    if (attempt === null) throw expired()
     refuseIfLocalOnly("service-auth/session.ts refresh")
-    // A legacy credential has no owner, so this fence cannot carry a refreshAttempt. That absence is terminal:
-    // the next token call ends the session, and `omo account show` reports refreshState "expired". An in-progress
-    // protocol-2 journal always includes refreshAttempt; this write is not one.
-    await store.write({ ...current, refreshState: "uncertain" })
-    try {
-      const tokens = parseReply(
-        tokenSchema,
-        await request("/v1/session/refresh", jsonRequest({ refreshToken: current.refreshToken })),
-      )
-      const successor = { ...current, ...tokens }
+    if (!recovering) await store.write({ ...current, refreshState: "uncertain", refreshAttempt: attempt })
+    const init = jsonRequest({ refreshToken: current.refreshToken })
+    const headers = new Headers(init.headers)
+    headers.set("Idempotency-Key", attempt.idempotencyKey)
+    // Check again after storage and immediately before every transmission. A timeout on the
+    // first request must leave room for a retry inside the original send budget.
+    const check = async () => {
+      if (!eligibleLegacyAttempt(attempt, api, current, await clock())) throw expired()
+    }
+    const rotate = async (retry: boolean): Promise<Credentials> => {
+      await check()
+      signal?.throwIfAborted()
+      let tokens
+      try {
+        tokens = parseReply(
+          tokenSchema,
+          await request("/v1/session/refresh", {
+            ...init,
+            headers,
+            ...(!retry && { signal: AbortSignal.timeout(REFRESH_SEND_BUDGET_MS / 2) }),
+          }),
+        )
+      } catch (error) {
+        if (!(error instanceof SignInError)) throw error
+        if (
+          error instanceof ApiRefusal &&
+          error.status < 500 &&
+          ["unauthorized", "account_deleted", "reauth_required", "invalid_grant", "device_revoked"].includes(error.code)
+        ) {
+          await discard(current, "refused")
+          await store.clear()
+          await deviceService?.forget()
+          throw new SessionEnded(
+            error.code === "reauth_required"
+              ? `This session was ended because its refresh token was reused. ${signInHint("again")}`
+              : refusalMessage(refusalGuidance(error.code, error.status)),
+            DEVICE_REVOKING_REFUSALS.has(error.code),
+            error.code,
+          )
+        }
+        // A refusal or connection failure on a retry says nothing about the first transmission.
+        if (!retry) {
+          if (
+            (error instanceof RequestFailure && error.notSent) ||
+            (error instanceof ApiRefusal && error.status === 429 && error.code === "rate_limited")
+          ) {
+            await store.write(current)
+            throw error
+          }
+          if (!(error instanceof ApiRefusal) || error.status >= 500) return rotate(true)
+        }
+        await check()
+        throw new RecoveryPending(attempt.deadline)
+      }
+      const { refreshState: _state, refreshAttempt: _attempt, ...credential } = current
+      const successor = { ...credential, ...tokens }
       await store.write(successor)
       return successor
-    } catch (error) {
-      if (error instanceof CredentialStoreError) throw error
-      if (
-        error instanceof ApiRefusal &&
-        error.status < 500 &&
-        ["unauthorized", "account_deleted", "reauth_required", "invalid_grant", "device_revoked"].includes(error.code)
-      ) {
-        await discard(current, "refused")
-        await store.clear()
-        await deviceService?.forget()
-        throw new SessionEnded(
-          error.code === "reauth_required"
-            ? `This session was ended because its refresh token was reused. ${signInHint("again")}`
-            : refusalMessage(refusalGuidance(error.code, error.status)),
-          DEVICE_REVOKING_REFUSALS.has(error.code),
-          error.code,
-        )
-      }
-      if (
-        (error instanceof RequestFailure && error.notSent) ||
-        (error instanceof ApiRefusal && error.status === 429 && error.code === "rate_limited")
-      ) {
-        await store.write(current)
-        throw error
-      }
-      throw new SessionEnded(
-        `The refresh outcome is unknown. Saved credentials and keys were retained. ${signInHint("again")}`,
-        false,
-        "refresh_recovery_expired",
-      )
     }
+    return rotate(recovering)
   }
   /**
    * One refresh point for every caller (login, whoami, token, memory sync): after a rotation, outside the lock, the
