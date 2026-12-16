@@ -105,12 +105,17 @@ describe("omo-senpi ultrawork notepad path across compaction (senpi#8800)", () =
     expect(notices(pi)).toHaveLength(0)
   })
 
-  it("#given macOS mktemp output, which keeps the template and appends a suffix #then the full path is recorded", async () => {
-    const mac = "/var/folders/xy/T/ulw-20261216-101500.XXXXXX.md.k3J9aB2c"
-    const session = hostSession("s-mac")
-    const pi = await registerWithHost(session.entries)
-    await pi.dispatch("tool_result", mktempOutput(mac), session.ctx)
-    expect(session.entries).toEqual([{ type: "custom", customType: "omo-ultrawork:notepad", data: { version: 1, path: mac } }])
+  it("#given macOS mktemp output (template kept, suffix appended) or a Windows path #then the full path is recorded", async () => {
+    for (const path of [
+      "/var/folders/xy/T/ulw-20261216-101500.XXXXXX.md.k3J9aB2c",
+      "C:\\Users\\me\\AppData\\Local\\Temp\\ulw-20261216-101500.Ab12Cd.md",
+    ]) {
+      const session = hostSession(`s-${path.length}`)
+      const pi = await registerWithHost(session.entries)
+      await pi.dispatch("tool_result", mktempOutput(path), session.ctx)
+      expect(session.entries).toEqual([
+        { type: "custom", customType: "omo-ultrawork:notepad", data: { version: 1, path } },
+      ])
+    }
   })
-
 })

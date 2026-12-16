@@ -13,8 +13,9 @@ export const NOTEPAD_ENTRY_TYPE = "omo-ultrawork:notepad"
 export const NOTEPAD_NOTICE_TYPE = "omo-ultrawork:notepad-notice"
 
 // GNU mktemp fills the XXXXXX in place; BSD/macOS `mktemp -t` keeps the template
-// literally and appends its own `.XXXXXXXX`, so both shapes are accepted.
-const NOTEPAD_PATH = /\/(?:[^\s'"`<>|;,()]+\/)*ulw-\d{8}-\d{6}\.[A-Za-z0-9]+\.md(?:\.[A-Za-z0-9]+)?(?![^\s'"`<>|;,()])/g
+// literally and appends its own `.XXXXXXXX`, so both shapes are accepted, under a POSIX or a Windows (`C:\...`) root.
+const NOTEPAD_PATH =
+  /(?:[A-Za-z]:)?[\\/](?:[^\s'"`<>|;,()\\/]+[\\/])*ulw-\d{8}-\d{6}\.[A-Za-z0-9]+\.md(?:\.[A-Za-z0-9]+)?(?![^\s'"`<>|;,()])/g
 
 export interface NotepadRecord {
   readonly version: 1
@@ -29,7 +30,9 @@ export function lastNotepadPathIn(text: string): string | undefined {
 export function toolResultText(payload: unknown): string {
   if (!isRecord(payload) || payload["isError"] === true || !Array.isArray(payload["content"])) return ""
   return payload["content"]
-    .map((block: unknown) => (isRecord(block) && block["type"] === "text" && typeof block["text"] === "string" ? block["text"] : ""))
+    .map((block: unknown) =>
+      isRecord(block) && block["type"] === "text" && typeof block["text"] === "string" ? block["text"] : "",
+    )
     .join("\n")
 }
 
