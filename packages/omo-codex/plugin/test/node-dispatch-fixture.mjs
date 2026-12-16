@@ -67,8 +67,8 @@ export const SHELLS = {
   ],
 }
 
-/** Runs `line` through `shell` from `cwd` with the probe payload on stdin; resolves with status, output and duration. */
-export function runHookLine({ line, shell, cwd, env }) {
+/** Runs `line` through `shell` from `cwd` with `input` on stdin; resolves with status, output and duration. */
+export function runHookLine({ line, shell, cwd, env, input = PROBE_INPUT }) {
   const [file, args] = SHELLS[shell](line)
   const started = performance.now()
   return new Promise((resolve, reject) => {
@@ -84,7 +84,7 @@ export function runHookLine({ line, shell, cwd, env }) {
     child.stderr.setEncoding("utf8").on("data", (chunk) => (stderr += chunk))
     child.on("error", reject)
     child.on("close", (status) => resolve({ status, stdout, stderr, ms: performance.now() - started }))
-    child.stdin.end(PROBE_INPUT)
+    child.stdin.end(input)
   })
 }
 

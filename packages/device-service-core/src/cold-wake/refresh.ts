@@ -17,7 +17,8 @@ import {
 
 // An installed unit's omo-managed runtime: the compiled `~/.omo/binary-runtime/<version>/omo`, or the version-directory
 // layout's `~/.omo/omo-versions/<version>/...` launcher script its unit names behind the runtime that runs it (omo#14258).
-const INSTALLED_RUNTIME = /\/(?:binary-runtime|omo-versions)\/([^/]+)\//
+// Either separator: the runtime path is joined with this host's path module.
+const INSTALLED_RUNTIME = /[\\/](?:binary-runtime|omo-versions)[\\/]([^\\/]+)[\\/]/
 
 const installedRuntimeVersion = (argv: readonly string[]): string | undefined => {
   for (const arg of argv) {

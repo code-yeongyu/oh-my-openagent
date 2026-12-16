@@ -149,7 +149,7 @@ const GOLDEN: Record<
     id: "relay.wake_no_process",
     slots: { device: "dev-b" },
     want: {
-      code: "host_unavailable",
+      code: "device_unavailable",
       message: "No omo process on device dev-b can take the message now.",
       next_action: "Start omo once on that device, then retry.",
     },
