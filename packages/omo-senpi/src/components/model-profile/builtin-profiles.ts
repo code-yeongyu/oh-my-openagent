@@ -68,9 +68,8 @@ const KIMI_PROVIDERS = ["kimi-coding", "kimi-for-coding", "moonshotai", "opencod
 const GPT_PROVIDERS = ["chatgpt-subscription", "openai", "github-copilot", "opencode"] as const
 // Copilot does not serve GPT-6.2 or GPT-6.3, so the Astra rungs list the other GPT providers. A latest-family
 // rung is served by a newer family member but never an older one (#16242), so each Obsessive lane keeps a
-// literal GPT-6.2 Astra rung right behind its GPT-6.3 rung for a registry without 6.3. GPT-6.x Sol and its Fast tier
-// are served only on the two OpenAI lanes here, and Obsessive · Normal ends on GPT-5.6 Sol, which keeps
-// the profile on every GPT provider.
+// literal GPT-6.2 Astra rung right behind its GPT-6.3 rung for a registry without 6.3. GPT-6.2 Sol and the Fast
+// tiers stay on the two OpenAI lanes; GPT-6.1 Sol and GPT-5.6 Sol cover all four GPT providers (#9225).
 const GPT_ASTRA_PROVIDERS = ["chatgpt-subscription", "openai", "opencode"] as const
 const GPT_SOL_PROVIDERS = ["chatgpt-subscription", "openai"] as const
 
@@ -117,7 +116,7 @@ export const BUILTIN_MODEL_PROFILES: Readonly<Record<string, BuiltinModelProfile
       { providers: [...GPT_SOL_PROVIDERS], model: LATEST_MODEL_BY_FAMILY.gptSolFast, variant: "medium" },
       { providers: [...GPT_SOL_PROVIDERS], model: LATEST_MODEL_BY_FAMILY.gptSol, variant: "medium" },
       { providers: [...GPT_SOL_PROVIDERS], model: "gpt-6.1-sol-fast", variant: "medium" },
-      { providers: [...GPT_SOL_PROVIDERS], model: "gpt-6.1-sol", variant: "medium" },
+      { providers: [...GPT_PROVIDERS], model: "gpt-6.1-sol", variant: "medium" },
       { providers: [...GPT_PROVIDERS], model: "gpt-5.6-sol", variant: "medium" },
     ],
   },
