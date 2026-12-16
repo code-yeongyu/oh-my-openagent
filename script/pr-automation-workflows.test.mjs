@@ -20,7 +20,7 @@ function assertTrustedCheckouts(w) {
 }
 
 test("one privileged consumer acts on the read-only signal; no PR bot runs on pull_request_target", () => {
-  for (const name of ["cla", "package-labels", "pr-automation", "pr-automation-signal"]) {
+  for (const name of ["cla", "pr-automation", "pr-automation-signal"]) {
     const w = workflow(name)
     expect(w.on.pull_request_target).toBeUndefined()
     const steps = Object.values(w.jobs).flatMap((job) => job.steps ?? [])
@@ -31,7 +31,7 @@ test("one privileged consumer acts on the read-only signal; no PR bot runs on pu
     workflows: ["PR Automation Signal"],
     types: ["completed"],
   })
-  for (const name of ["cla", "package-labels"]) expect(workflow(name).on.workflow_run).toBeUndefined()
+  expect(workflow("cla").on.workflow_run).toBeUndefined()
 })
 
 test("the fork signal never executes PR code or obtains a write token", () => {

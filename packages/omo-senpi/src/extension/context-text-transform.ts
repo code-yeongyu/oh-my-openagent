@@ -1,5 +1,30 @@
 type ContextTextTransform = (text: string, segment?: Record<string, unknown>) => string
 
+// Senpi skips incomplete blocks when rewriting replay headers, but leaves them
+// for the image scan and provider. Filter only the provider view, not session history.
+export function projectReplayContext(payload: unknown): { messages: unknown[] } | undefined {
+  if (!isRecord(payload) || !Array.isArray(payload["messages"])) return
+  const messages: unknown[] = payload["messages"]
+  let projected: unknown[] | undefined
+  for (const [index, message] of messages.entries()) {
+    if (isRecord(message) && message["role"] === "assistant" && Array.isArray(message["content"])) {
+      const blocks: unknown[] = message["content"]
+      if (blocks.some(isIncompleteReplayBlock)) {
+        projected ??= messages.slice(0, index)
+        const content = blocks.filter((block) => !isIncompleteReplayBlock(block))
+        if (content.length > 0) projected.push({ ...message, content })
+        continue
+      }
+    }
+    projected?.push(message)
+  }
+  return projected === undefined ? undefined : { messages: projected }
+}
+
+function isIncompleteReplayBlock(block: unknown): boolean {
+  return block == null || (isRecord(block) && block["type"] === "text" && typeof block["text"] !== "string")
+}
+
 // Keep producer-owned segment boundaries current when an earlier context hook changes text.
 export function transformContextText(
   message: Record<string, unknown>,

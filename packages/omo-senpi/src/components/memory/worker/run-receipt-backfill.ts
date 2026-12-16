@@ -16,7 +16,7 @@ import {
   type RunReceiptLedger,
 } from "../receipts-port"
 import { readRunJson } from "./run-artifacts"
-import { parseReservationRunLedger } from "./reservation-run-ledger"
+import { parseReservationRunLedger, type ReservationRunLedger } from "./reservation-run-ledger"
 
 const OUTCOMES = new Set<string>([
   "merged",
@@ -34,6 +34,7 @@ interface TerminalSentinel {
   readonly trigger?: unknown
   readonly origin?: unknown
   readonly generation?: unknown
+  readonly finishedAt?: unknown
   readonly outcome?: unknown
   readonly reason?: unknown
   readonly integrationSha?: unknown
@@ -72,6 +73,15 @@ async function terminalReceipt(runDir: string): Promise<MemoryReceiptInput | und
   if (existsSync(join(runDir, "final.json"))) {
     const final = await readSentinel(join(runDir, "final.json"))
     if (ledger === undefined || typeof final?.outcome !== "string" || !OUTCOMES.has(final.outcome)) return undefined
+    // A settled ledger is itself evidence. An unfinished one cannot supply a legacy final's
+    // missing generation when the final predates the attempt (#16844).
+    if (
+      ledger.finalizePhase !== "settled" &&
+      typeof final.generation !== "string" &&
+      typeof final.finishedAt === "string" &&
+      Date.parse(final.finishedAt) < Date.parse(ledger.startedAt)
+    )
+      return undefined
     const settled = typeof final.generation === "string" ? { ...ledger, startedAt: final.generation } : ledger
     return runOutcomeReceipt(settled, final.outcome as ReflectionOutcome, {
       ...(typeof final.integrationSha === "string" ? { integrationSha: final.integrationSha } : {}),
@@ -112,7 +122,7 @@ function sentinelLedger(sentinel: TerminalSentinel | undefined): RunReceiptLedge
   }
 }
 
-async function readLedger(runDir: string): Promise<RunReceiptLedger | undefined> {
+async function readLedger(runDir: string): Promise<ReservationRunLedger | undefined> {
   if (!existsSync(join(runDir, "ledger.json"))) return undefined
   try {
     return parseReservationRunLedger(await readRunJson<unknown>(join(runDir, "ledger.json")))

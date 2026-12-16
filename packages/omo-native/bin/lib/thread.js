@@ -7,6 +7,7 @@ import { integerOption, parseArgs, stateOption, THREAD_EXIT, validateThreadArgs 
 import { escapeForDisplay } from "./display-escape.js"
 import { isReadCursor } from "./thread-read-cursor.js"
 import { humanLines } from "./thread-output.js"
+import { agentDirUnexpectedLog } from "./thread-unexpected-log.js"
 
 export { THREAD_EXIT } from "./thread-args.js"
 
@@ -116,7 +117,7 @@ export function threadExitCode(result) {
   if (result?.kind === "ok") return THREAD_EXIT.ok
   const code = result?.error?.code
   // Nothing answering: no host, no device service to reach another device through, or this device signed out (#15689).
-  if (code === "host_unavailable" || code === "device_service_unavailable" || code === "signed_out")
+  if (code === "device_unavailable" || code === "device_service_unavailable" || code === "signed_out")
     return THREAD_EXIT.unavailable
   if (code === "internal_error") return THREAD_EXIT.failed
   return THREAD_EXIT.refused
@@ -176,6 +177,8 @@ export async function loadThreadSdk({
       user: who.user,
       env,
       ...(remote === undefined ? {} : { remote }),
+      // B8: an unexpected exception's text goes only to this owner-only file, which the fixed message names.
+      ...(typeof agentDir === "string" ? { onUnexpected: agentDirUnexpectedLog(agentDir) } : {}),
     }),
   }
 }

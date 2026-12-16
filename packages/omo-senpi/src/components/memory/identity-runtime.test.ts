@@ -243,6 +243,7 @@ describe("memory identity runtime", () => {
             transcript: join(paths.transcripts, "transcript.json"),
             persona: join(paths.reflectionSessions, "persona.md"),
             prompt: join(paths.reflectionSessions, "prompt.md"),
+            commitMessage: join(paths.reflectionSessions, "commit-message.txt"),
           },
         }
 
@@ -328,6 +329,7 @@ describe("memory identity runtime", () => {
           transcript: join(paths.transcripts, "transcript.json"),
           persona: join(paths.reflectionSessions, "persona.md"),
           prompt: join(paths.reflectionSessions, "prompt.md"),
+          commitMessage: join(paths.reflectionSessions, "commit-message.txt"),
         },
       })
       const commands: string[] = []
@@ -502,6 +504,7 @@ async function renderReflectionSandboxAgentDir(envShape: {
         transcript: join(paths.transcripts, "transcript.json"),
         persona: join(paths.reflectionSessions, "persona.md"),
         prompt: join(paths.reflectionSessions, "prompt.md"),
+        commitMessage: join(paths.reflectionSessions, "commit-message.txt"),
       },
     })
     return { fakeHome, renderedArgs: transformed.args, childEnv: transformed.env }
@@ -802,9 +805,6 @@ describe("memory identity runtime binds every launch to its own run (#10339)", (
       snapshot: {
         modelRegistry: undefined,
         sessionModel: { provider: "b", id: "b-model" },
-        parentContextTokens: 9,
-        parentSessionFile: "/B.jsonl",
-        parentCacheReusable: true,
         agentDir: "/B",
       },
     }
