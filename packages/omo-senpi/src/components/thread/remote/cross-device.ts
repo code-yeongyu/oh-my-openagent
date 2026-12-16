@@ -6,6 +6,7 @@ import { displayedThread } from "../control/relay-session-host"
 import { threadRow } from "../tools/thread-row"
 import { listedStates } from "../tools/thread-state"
 import { deviceRows, LOCAL_RELAY_NOT_READY } from "./device-rows"
+import { parkedTimes } from "./parked-times"
 import { type AliasRegistry, type RemoteSessionRow, type RemoteThreadSurface } from "./ports"
 import { relayNotSetUp } from "./address-book"
 import { readAccount } from "../address/account"
@@ -211,8 +212,8 @@ export async function listAcross(
   // Every row names the machine that holds it (#14044 step 4a): this device's name on its own rows, the roster's name on
   // another device's.
   const machines = new Map(roster.ok ? roster.devices.map((device) => [device.device, device.label]) : [])
-  const others = merged
-    .flatMap((entry) => (entry.row === undefined ? [] : [entry.row]))
+  const rows = merged.flatMap((entry) => (entry.row === undefined ? [] : [entry.row]))
+  const others = (await parkedTimes(remote.sessions, rows))
     .map((row) => ({ row, thread: threadRow(displayedThread(row), machines.get(row.device)) }))
     .filter(({ thread }) => shown.has(thread.state))
   const threads = [
