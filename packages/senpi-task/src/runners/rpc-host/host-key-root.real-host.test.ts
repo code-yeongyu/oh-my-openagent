@@ -1,5 +1,5 @@
 import { afterEach, describe, expect, setDefaultTimeout, test } from "bun:test"
-import { mkdirSync, mkdtempSync, realpathSync, rmSync, symlinkSync, writeFileSync } from "node:fs"
+import { existsSync, mkdirSync, mkdtempSync, realpathSync, rmSync, symlinkSync, writeFileSync } from "node:fs"
 import { tmpdir } from "node:os"
 import { join } from "node:path"
 
@@ -22,21 +22,37 @@ const BUDGET_MS = 30_000
 setDefaultTimeout(BUDGET_MS)
 
 const roots: string[] = []
-const hosts: SocketHost[] = []
+const hosts: Promise<SocketHost>[] = []
 const providers: HttpProviders[] = []
 const clients: HostSessionClient[] = []
 
-afterEach(async () => {
-  for (const client of clients.splice(0)) await client.detach()
-  for (const host of hosts.splice(0)) await host.stop()
-  for (const provider of providers.splice(0)) await provider.stop()
-  for (const root of roots.splice(0)) rmSync(root, { recursive: true, force: true })
-})
+async function teardown() {
+  // Snapshot the pending starts too: a test can time out while startSocketHost is
+  // still stopping a failed child. Never remove its root while it can write to it.
+  const pending = hosts.splice(0)
+  try {
+    try {
+      for (const client of clients.splice(0)) await client.detach()
+    } finally {
+      for (const result of await Promise.allSettled(pending)) {
+        if (result.status === "fulfilled") await result.value.stop()
+      }
+    }
+  } finally {
+    try {
+      for (const provider of providers.splice(0)) await provider.stop()
+    } finally {
+      for (const root of roots.splice(0)) rmSync(root, { recursive: true, force: true })
+    }
+  }
+}
+
+afterEach(teardown)
 
 type LaunchedHost = { readonly root: string; readonly socket: string; readonly launchDir: string }
 
 /** A real senpi socket host launched in its own agent dir, which is not this process's engine agent dir. */
-async function hostInOwnAgentDir(): Promise<LaunchedHost> {
+async function hostInOwnAgentDir(start = startSocketHost): Promise<LaunchedHost> {
   const root = mkdtempSync(join(tmpdir(), "rh-key-root-"))
   roots.push(root)
   const home = join(root, "home")
@@ -54,15 +70,32 @@ async function hostInOwnAgentDir(): Promise<LaunchedHost> {
     ),
     { mode: 0o600 },
   )
-  const host = await startSocketHost(root, {
+  const pending = start(root, {
     PATH: process.env["PATH"] ?? "",
     HOME: home,
     SENPI_CODING_AGENT_DIR: launchDir,
     BUN_RUNTIME_TRANSPILER_CACHE_PATH: "0",
   })
-  hosts.push(host)
+  hosts.push(pending)
+  const host = await pending
   return { root, socket: host.socket, launchDir }
 }
+
+test("a startup failure that settles after teardown begins cannot recreate the host root", async () => {
+  const barrier = Promise.withResolvers<void>()
+  let root = ""
+  const startup = hostInOwnAgentDir(async (path) => {
+    root = path
+    await barrier.promise
+    mkdirSync(join(path, "late-write"), { recursive: true })
+    throw new Error("failed to listen")
+  })
+  const closing = teardown()
+  barrier.resolve()
+  await expect(startup).rejects.toThrow("failed to listen")
+  await closing
+  expect(existsSync(root)).toBe(false)
+})
 
 function otherKeyRoot(root: string): string {
   const other = join(root, "other-agent")

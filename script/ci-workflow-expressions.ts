@@ -17,6 +17,7 @@ export function ciModeOutputs(mode: CiMode): ReadonlyMap<string, string> {
     ["runtime_touching", String(mode.runtimeTouching)],
     ["generated_release_push", String(mode.generatedReleasePush)],
     ["web_only", String(mode.webOnly)],
+    ["web_doc_tests", String(mode.webDocTests)],
     ["linux_runner", '"ubuntu-26.04"'],
     ["macos_runner", "macos-latest"],
     ["shard_timings_key", ""],

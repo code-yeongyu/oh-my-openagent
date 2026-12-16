@@ -155,6 +155,24 @@ export class ReflectionReservationStore {
     )
   }
 
+  /** No worker took ownership. Leave the journal and pending request for a healthy launcher. */
+  async releaseFailedLaunch(run: ReservedRun): Promise<void> {
+    await this.locked(run.runId, async () => {
+      const active = await readRun(this.activePath)
+      // A late rejection may refer to a prior generation of the same legacy run ID.
+      if (
+        active?.runId === run.runId &&
+        active.reservedAt === run.reservedAt &&
+        active.launcherPid === run.launcherPid &&
+        active.launcherHostname === run.launcherHostname &&
+        active.launcherMachineId === run.launcherMachineId &&
+        active.launcherProcessStart === run.launcherProcessStart
+      ) {
+        await writeOptionalRun(this.activePath, undefined)
+      }
+    })
+  }
+
   async complete(
     runId: string,
     outcome: ReflectionOutcome,

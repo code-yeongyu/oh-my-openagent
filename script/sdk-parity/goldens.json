@@ -702,7 +702,6 @@
               "name": "visual-engineering",
               "source": "builtin",
               "chain": [
-                "gemini-4-argon",
                 "claude-fable-5-2",
                 "claude-fable-5-1",
                 "claude-opus-5-5",
@@ -812,6 +811,13 @@
               "claude-opus-5-5": [
                 "claude-fable-5-2:medium",
                 "kimi-k3.1-pro:max"
+              ],
+              "gpt-6.3-astra": [
+                "gpt-6.2-astra",
+                "claude-opus-5-5"
+              ],
+              "gpt-6.2-astra": [
+                "claude-opus-5-5"
               ]
             }
           },

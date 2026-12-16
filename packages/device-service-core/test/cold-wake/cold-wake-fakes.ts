@@ -5,6 +5,7 @@ import { dirname, join } from "node:path"
 import type { ColdWakeHost } from "../../src/cold-wake/index.ts"
 import { SessionHostLaunch } from "../../src/cold-wake/session-host-unit.ts"
 import type { RunCommand } from "../../src/install.ts"
+import { deviceServiceUnitNames } from "../../src/instance-names.ts"
 
 // The fakes the cold-wake suites share: they keep the state systemd, launchd and plutil would keep, over a temp home.
 
@@ -14,6 +15,13 @@ const tempHomes: string[] = []
 export function removeTempHomes(): void {
   for (const dir of tempHomes.splice(0)) rmSync(dir, { recursive: true, force: true })
 }
+
+/** The default device service instance's names: today's fixed ones (omo#16914). */
+export const DEFAULT_UNITS = deviceServiceUnitNames("/h/.omo/device-service", {
+  platform: "linux",
+  env: {},
+  home: "/h",
+})
 
 export const LAUNCH = SessionHostLaunch.from({ omoBin: "/opt/omo", execPath: "/opt/omo", agentDir: "/h/.omo/agent" })
 export const UNIT_DIR = (home: string) => join(home, ".config", "systemd", "user")
@@ -71,7 +79,7 @@ export function fakeSystemd(
     }
     return ok()
   }
-  const host: ColdWakeHost = { platform: "linux", home, uid: 1000, run, pause: async () => {} }
+  const host: ColdWakeHost = { platform: "linux", home, uid: 1000, run, pause: async () => {}, units: DEFAULT_UNITS }
   return { host, home, runs, unit, omo }
 }
 
@@ -178,7 +186,7 @@ export function fakeLaunchd(
     }
     return ok()
   }
-  const host: ColdWakeHost = { platform: "darwin", home, uid: 501, run, pause: async () => {} }
+  const host: ColdWakeHost = { platform: "darwin", home, uid: 501, run, pause: async () => {}, units: DEFAULT_UNITS }
   /** Arms another writer for the next restart, after the fake was created (an uninstall after an install). */
   const arm = (next: Interloper) => {
     interloper = next

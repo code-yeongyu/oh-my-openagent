@@ -1,6 +1,6 @@
 {
   "name": "oh-my-opencode",
-  "version": "5.1.129",
+  "version": "5.1.135",
   "description": "The Best AI Agent Harness - Batteries-Included OpenCode Plugin with Multi-Model Orchestration, Parallel Background Agents, and Crafted LSP/AST Tools",
   "main": "./dist/index.js",
   "types": "dist/index.d.ts",
@@ -205,12 +205,12 @@
     "@opentui/solid": "^0.9.9",
     "detect-libc": "^2.1.2",
     "solid-js": "^1.9.20",
-    "zod": "^4.6.6"
+    "zod": "4.6.7"
   },
   "devDependencies": {
     "@actions/expressions": "^0.3.62",
     "@clack/prompts": "^1.8.1",
-    "@code-yeongyu/senpi": "2026.12.15-2",
+    "@code-yeongyu/senpi": "2026.12.16-5",
     "@modelcontextprotocol/sdk": "^1.30.0",
     "@oh-my-opencode/account-core": "workspace:*",
     "@oh-my-opencode/agents-md-core": "workspace:*",
@@ -258,7 +258,7 @@
     "@oh-my-opencode/utils": "workspace:*",
     "@opencode-ai/plugin": "1.18.31",
     "@opencode-ai/sdk": "1.18.31",
-    "@opencode/plugin": "2.0.32",
+    "@opencode/plugin": "2.5.1",
     "@opentui/core": "^0.9.9",
     "@opentui/keymap": "^0.9.9",
     "@types/js-yaml": "^4.0.9",
@@ -282,24 +282,29 @@
     "picocolors": "^1.1.1",
     "picomatch": "^4.0.7",
     "posthog-node": "^5.52.4",
-    "puppeteer-core": "^25.11.0",
+    "puppeteer-core": "^25.19.0",
     "typescript": "^7.0.2"
   },
   "optionalDependencies": {
-    "oh-my-opencode-darwin-arm64": "5.1.129",
-    "oh-my-opencode-darwin-x64": "5.1.129",
-    "oh-my-opencode-darwin-x64-baseline": "5.1.129",
-    "oh-my-opencode-linux-arm64": "5.1.129",
-    "oh-my-opencode-linux-arm64-musl": "5.1.129",
-    "oh-my-opencode-linux-x64": "5.1.129",
-    "oh-my-opencode-linux-x64-baseline": "5.1.129",
-    "oh-my-opencode-linux-x64-musl": "5.1.129",
-    "oh-my-opencode-linux-x64-musl-baseline": "5.1.129",
-    "oh-my-opencode-windows-arm64": "5.1.129",
-    "oh-my-opencode-windows-x64": "5.1.129",
-    "oh-my-opencode-windows-x64-baseline": "5.1.129"
+    "oh-my-opencode-darwin-arm64": "5.1.135",
+    "oh-my-opencode-darwin-x64": "5.1.135",
+    "oh-my-opencode-darwin-x64-baseline": "5.1.135",
+    "oh-my-opencode-linux-arm64": "5.1.135",
+    "oh-my-opencode-linux-arm64-musl": "5.1.135",
+    "oh-my-opencode-linux-x64": "5.1.135",
+    "oh-my-opencode-linux-x64-baseline": "5.1.135",
+    "oh-my-opencode-linux-x64-musl": "5.1.135",
+    "oh-my-opencode-linux-x64-musl-baseline": "5.1.135",
+    "oh-my-opencode-windows-arm64": "5.1.135",
+    "oh-my-opencode-windows-x64": "5.1.135",
+    "oh-my-opencode-windows-x64-baseline": "5.1.135"
   },
   "overrides": {
+    "cross-spawn": "7.1.2",
+    "node-gyp": "13.2.0",
+    "tar": "8.1.8",
+    "toml": "5.0.1",
+    "zod": "4.6.7",
     "hono": "^4.13.8",
     "@hono/node-server": "2.1.1",
     "express-rate-limit": "^8.7.0",
@@ -308,6 +313,9 @@
     "qs": "^6.16.0",
     "ip-address": "^10.7.2",
     "@types/node": "26.6.2"
+  },
+  "patchedDependencies": {
+    "pacote@21.5.1": "patches/pacote@21.5.1.patch"
   },
   "trustedDependencies": []
 }

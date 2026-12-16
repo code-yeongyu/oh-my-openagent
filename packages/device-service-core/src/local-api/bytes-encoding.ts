@@ -1,4 +1,4 @@
-// Vendored from sisyphuslabs/omo-relay-daemon@88e58154bb592d781446a62a3d8d912769675079 packages/daemon/src/bytes-encoding.ts
+// Vendored from sisyphuslabs/omo-relay-daemon@23f50ae4b8a9f857c4d693b6fc9ce25c88e3913e packages/daemon/src/bytes-encoding.ts
 // The one byte-encoding helper for code that runs in a browser as well as under Bun (omo-relay-spec decision 0021
 // section 3.4: the Buffer call sites on the browser path move here, bytes unchanged). It uses the standard
 // Uint8Array encoding methods where the runtime has them and a plain implementation where it does not (they are recent
