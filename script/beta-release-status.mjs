@@ -22,23 +22,29 @@ const RESULT_ENV = {
 // The results GitHub reports for a needed job (needs.<job>.result).
 const JOB_RESULTS = new Set(["success", "failure", "cancelled", "skipped"])
 
-export function decideBetaReleaseStatus({ child, version, results }) {
+export function decideBetaReleaseStatus({ child, cancelled = false, version, results }) {
   const blockers = [
     ...REQUIRED.filter((job) => results[job] !== "success"),
     ...OPTIONAL.filter((job) => results[job] !== "success" && results[job] !== "skipped"),
   ]
   const outcome = blockers.length === 0 ? "success" : "failure"
   if (!child) {
-    // beta-alert runs in a parent only when it failed; a parent that handed off is reported by its child.
+    // beta-alert runs in a parent only when it failed or was cancelled before it handed off; a parent that handed off
+    // is reported by its child. A cancellation is no verdict on the beta, so it reads error, like a cancelled child.
+    if (cancelled) {
+      return { outcome, state: "error", description: "The beta release was cancelled before its publish run started" }
+    }
     return { outcome, state: "failure", description: "The beta release failed before its publish run started" }
   }
   const beta = `v${version} beta`
   if (outcome === "success") return { outcome, state: "success", description: `${beta} published on npm` }
-  const first = blockers[0]
-  const cancelled = blockers.some((job) => results[job] === "cancelled")
-  if (cancelled && !blockers.some((job) => results[job] === "failure")) {
-    return { outcome, state: "error", description: `${beta} release was cancelled (${first} cancelled)` }
+  // Name the job that stopped the beta: a failed one, else a cancelled one. A skipped job only followed another.
+  const failed = blockers.find((job) => results[job] === "failure")
+  const stopped = blockers.find((job) => results[job] === "cancelled")
+  if (!failed && stopped) {
+    return { outcome, state: "error", description: `${beta} release was cancelled (${stopped} cancelled)` }
   }
+  const first = failed ?? blockers[0]
   return { outcome, state: "failure", description: `${beta} did not publish: ${first} ${results[first]}` }
 }
 
@@ -56,6 +62,7 @@ if (process.argv[1] && import.meta.url === pathToFileURL(process.argv[1]).href) 
   try {
     const decision = decideBetaReleaseStatus({
       child: process.env.CHILD === "true",
+      cancelled: process.env.CANCELLED === "true",
       version: process.env.VERSION ?? "",
       results: resultsFromEnv(process.env),
     })

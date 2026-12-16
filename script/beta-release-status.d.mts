@@ -14,6 +14,7 @@ export type BetaReleaseStatus = {
 }
 export function decideBetaReleaseStatus(input: {
   child: boolean
+  cancelled?: boolean
   version: string
   results: BetaJobResults
 }): BetaReleaseStatus

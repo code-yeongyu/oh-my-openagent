@@ -66,6 +66,30 @@ describe("decideBetaReleaseStatus (#16984)", () => {
     })
   })
 
+  test("#given the publish run was cancelled at publish-wrapper after release was skipped #then the status names publish-wrapper", () => {
+    const results = { ...V5133, "publish-wrapper": "cancelled" as const }
+    expect(decideBetaReleaseStatus({ child: true, version: "5.1.134", results })).toEqual({
+      outcome: "failure",
+      state: "error",
+      description: "v5.1.134 beta release was cancelled (publish-wrapper cancelled)",
+    })
+  })
+
+  test("#given a skipped job before the one that failed #then the status names the failed job", () => {
+    const results = { ...V5133, "post-publish-verify": "failure" as const }
+    const decision = decideBetaReleaseStatus({ child: true, version: "5.1.134", results })
+    expect(decision.state).toBe("failure")
+    expect(decision.description).toBe("v5.1.134 beta did not publish: post-publish-verify failure")
+  })
+
+  test("#given the parent release was cancelled before dispatching its publish run #then the dev commit reads error", () => {
+    expect(decideBetaReleaseStatus({ child: false, cancelled: true, version: "", results: V5133 })).toEqual({
+      outcome: "failure",
+      state: "error",
+      description: "The beta release was cancelled before its publish run started",
+    })
+  })
+
   test("#given the parent release failed before dispatching its publish run #then the dev commit reads failure", () => {
     expect(decideBetaReleaseStatus({ child: false, version: "", results: V5133 })).toEqual({
       outcome: "failure",
@@ -93,6 +117,18 @@ describe("beta-release-status CLI", () => {
     expect(result.status, result.stderr).toBe(0)
     expect(result.stdout).toBe(
       "outcome=failure\nstate=failure\ndescription=v5.1.133 beta did not publish: release skipped\n",
+    )
+  })
+
+  test("#given a cancelled parent in the environment #then it prints error", () => {
+    const result = spawnSync("node", [cli], {
+      env: { ...env(V5133), CHILD: "false", CANCELLED: "true" },
+      encoding: "utf8",
+      timeout: 10_000,
+    })
+    expect(result.status, result.stderr).toBe(0)
+    expect(result.stdout).toBe(
+      "outcome=failure\nstate=error\ndescription=The beta release was cancelled before its publish run started\n",
     )
   })
 

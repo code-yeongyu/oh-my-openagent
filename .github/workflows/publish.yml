@@ -4033,24 +4033,39 @@ jobs:
         run: GITHUB_STEP_SUMMARY="$GITHUB_STEP_SUMMARY" bash .github/scripts/write-job-summary.sh
 
   # #16562: a red beta alerts once; the next green beta closes the alert. Parent and child runs both report.
+  # #16984: a parent reports only when it failed or was cancelled before dispatch-provenance-safe-publish handed off to
+  # its child; once that job succeeded, the child owns the outcome.
   beta-alert:
-    needs: [release-metadata, prepare-release-state, release, publish-wrapper, post-publish-verify, installer-mirror-assets, installer-mirror, installer-mirror-beta]
-    if: always() && github.event_name == 'workflow_dispatch' && inputs.channel == 'beta' && (inputs.prepared_release_sha != '' || failure())
+    needs: [release-metadata, prepare-release-state, dispatch-provenance-safe-publish, release, publish-wrapper, post-publish-verify, installer-mirror-assets, installer-mirror, installer-mirror-beta]
+    if: >-
+      always() && github.event_name == 'workflow_dispatch' && inputs.channel == 'beta' &&
+      (inputs.prepared_release_sha != '' || ((failure() || cancelled()) && needs.dispatch-provenance-safe-publish.result != 'success'))
     runs-on: ubuntu-24.04
     timeout-minutes: 5
     permissions:
       issues: write
       statuses: write
     steps:
+      # In a cancelled run every step without a status function is skipped, which would leave the pending
+      # beta-release status behind; the job's 5-minute timeout bounds these always() steps.
       - uses: actions/checkout@v7
+        if: always()
+
+      # Status functions only work in if:, so the cancellation reaches the decision through this output.
+      - name: Note a cancelled run
+        id: cancel
+        if: cancelled()
+        run: echo "cancelled=true" >> "$GITHUB_OUTPUT"
 
       # Green only once the whole beta landed: the release, the wrapper packages and the live-install check succeeded,
       # and the installer jobs either succeeded or were skipped by their own conditions (skip_platform, a beta channel).
       # One decision feeds both the alert and the dev commit's beta-release status (#16984).
       - name: Decide the beta outcome
         id: decide
+        if: always()
         env:
           CHILD: ${{ inputs.prepared_release_sha != '' }}
+          CANCELLED: ${{ steps.cancel.outputs.cancelled == 'true' }}
           VERSION: ${{ needs.release-metadata.outputs.version }}
           RELEASE_RESULT: ${{ needs.release.result }}
           WRAPPER_RESULT: ${{ needs.publish-wrapper.result }}
@@ -4062,6 +4077,7 @@ jobs:
 
       - name: Open or close the beta alert
         id: alert
+        if: always() && steps.decide.outputs.outcome != ''
         env:
           GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
           GH_REPO: ${{ github.repository }}
@@ -4085,12 +4101,24 @@ jobs:
         env:
           GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
           GH_REPO: ${{ github.repository }}
+          CHILD: ${{ inputs.prepared_release_sha != '' }}
           SHA: ${{ inputs.source_sha }}
           STATE: ${{ steps.decide.outputs.state }}
           DESCRIPTION: ${{ steps.decide.outputs.description }}
           RUN_URL: ${{ github.server_url }}/${{ github.repository }}/actions/runs/${{ github.run_id }}
         run: |
           set -euo pipefail
+          if [ "$CHILD" != true ]; then
+            # A parent cancelled mid-handoff may already have a child; a child never writes pending, so the parent replaces
+            # only the trigger's pending mark (or no status), never a child's outcome. Statuses list newest first
+            # (https://docs.github.com/en/rest/commits/statuses#list-commit-statuses-for-a-reference).
+            current="$(gh api "repos/${GH_REPO}/commits/${SHA}/statuses?per_page=100" \
+              --jq '[.[] | select(.context == "beta-release")][0].state // empty')"
+            if [ -n "$current" ] && [ "$current" != pending ]; then
+              echo "::notice::beta-release on ${SHA} is already ${current}, set by the child; the parent leaves it."
+              exit 0
+            fi
+          fi
           gh api --method POST "repos/${GH_REPO}/statuses/${SHA}" -f "state=${STATE}" -f context=beta-release \
             -f "target_url=${RUN_URL}" -f "description=${DESCRIPTION}" > /dev/null
           printf '### Beta release outcome\n\n`beta-release` on %s: **%s** (%s)\n\n' "$SHA" "$STATE" "$DESCRIPTION" >> "$GITHUB_STEP_SUMMARY"

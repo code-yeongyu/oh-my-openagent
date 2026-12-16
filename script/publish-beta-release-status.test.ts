@@ -2,7 +2,7 @@
 
 import { afterEach, describe, expect, test } from "bun:test"
 import { removeTreeSync } from "../test-support/remove-tree"
-import { job, REPO_ROOT, runStep, step } from "./fixtures/publish-beta-workflow"
+import { job, needsOf, REPO_ROOT, runStep, step } from "./fixtures/publish-beta-workflow"
 import { POSIX_WORKFLOW_ONLY } from "./fixtures/workflow-shell"
 import { evaluateExpression } from "./release-announce-workflow-test-support"
 
@@ -42,6 +42,33 @@ describe("publish.yml beta-release status (#16984)", () => {
     })
     expect(evaluateExpression(condition, context(SHA), ["failure"])).toBe(true)
     expect(evaluateExpression(condition, context(""), ["success"])).toBe(false)
+  })
+
+  test("#given the parent was cancelled before its handoff #then beta-alert runs; once the handoff succeeded it leaves the child to report", () => {
+    const condition = job("beta-alert").if ?? ""
+    const parent = (handoff: string) => ({
+      github: { event_name: "workflow_dispatch" },
+      inputs: { channel: "beta", prepared_release_sha: "" },
+      needs: { "dispatch-provenance-safe-publish": { result: handoff } },
+    })
+    expect(needsOf("beta-alert")).toContain("dispatch-provenance-safe-publish")
+    expect(evaluateExpression(condition, parent("cancelled"), ["cancelled"])).toBe(true)
+    expect(evaluateExpression(condition, parent("skipped"), ["cancelled"])).toBe(true)
+    expect(evaluateExpression(condition, parent("skipped"), ["failure"])).toBe(true)
+    expect(evaluateExpression(condition, parent("success"), ["cancelled"])).toBe(false)
+    expect(evaluateExpression(condition, parent("success"), ["failure"])).toBe(false)
+    expect(evaluateExpression(condition, parent("success"), ["success"])).toBe(false)
+  })
+
+  test("#given a cancelled run #then beta-alert still checks out, decides, alerts and reports", () => {
+    const steps = job("beta-alert").steps
+    const cancelledRun = { steps: { decide: { outputs: { outcome: "failure" } } } }
+    expect(steps[0]?.if).toBe("always()")
+    for (const id of ["cancel", "decide", "alert"]) {
+      const condition = steps.find((candidate) => candidate.id === id)?.if ?? ""
+      expect(evaluateExpression(condition, cancelledRun, ["cancelled"]), id).toBe(true)
+    }
+    expect(step("beta-alert", "decide").env?.CANCELLED).toBe("${{ steps.cancel.outputs.cancelled == 'true' }}")
   })
 })
 
@@ -97,6 +124,7 @@ describe.skipIf(POSIX_WORKFLOW_ONLY)("publish.yml beta-release status steps (#16
       step("beta-alert", "status").run,
       {
         GH_REPO: REPO,
+        CHILD: "true",
         SHA,
         STATE: decided.outputs.state ?? "",
         DESCRIPTION: decided.outputs.description ?? "",
@@ -110,5 +138,73 @@ describe.skipIf(POSIX_WORKFLOW_ONLY)("publish.yml beta-release status steps (#16
       `api --method POST repos/${REPO}/statuses/${SHA} -f state=failure -f context=beta-release -f target_url=${runUrl} -f description=v5.1.133 beta did not publish: release skipped\n`,
     )
     expect(reported.summary).toContain("failure")
+  })
+
+  const statusStub = (current: string) => `gh() { printf '%s\\n' "$*" >> "$CALLS"; case "$*" in
+    *"/commits/"*"/statuses"*) printf '%s\\n' '${current}' ;;
+  esac; }`
+  const cancelledParent = { CHILD: "false", CANCELLED: "true" }
+  const allSkipped = {
+    RELEASE_RESULT: "skipped",
+    WRAPPER_RESULT: "skipped",
+    VERIFY_RESULT: "skipped",
+    ASSETS_RESULT: "skipped",
+    INSTALLER_RESULT: "skipped",
+    CHANNEL_RESULT: "skipped",
+  }
+
+  test.each(["pending", ""])(
+    "#given a parent cancelled before its handoff and beta-release is '%s' #then the dev commit reads error",
+    (current) => {
+      const decided = runStep(
+        roots,
+        step("beta-alert", "decide").run,
+        { ...cancelledParent, ...allSkipped },
+        "",
+        REPO_ROOT,
+      )
+      expect(decided.status, decided.text).toBe(0)
+      expect(decided.outputs.state).toBe("error")
+      const runUrl = "https://github.com/code-yeongyu/oh-my-openagent/actions/runs/49721946096"
+      const reported = runStep(
+        roots,
+        step("beta-alert", "status").run,
+        {
+          GH_REPO: REPO,
+          CHILD: "false",
+          SHA,
+          STATE: decided.outputs.state ?? "",
+          DESCRIPTION: decided.outputs.description ?? "",
+          RUN_URL: runUrl,
+        },
+        statusStub(current),
+      )
+
+      expect(reported.status, reported.text).toBe(0)
+      expect(reported.calls).toContain(
+        `api --method POST repos/${REPO}/statuses/${SHA} -f state=error -f context=beta-release -f target_url=${runUrl} -f description=The beta release was cancelled before its publish run started`,
+      )
+    },
+  )
+
+  test("#given a parent cancelled after its child already reported #then the parent leaves the child's outcome", () => {
+    const reported = runStep(
+      roots,
+      step("beta-alert", "status").run,
+      {
+        GH_REPO: REPO,
+        CHILD: "false",
+        SHA,
+        STATE: "error",
+        DESCRIPTION: "The beta release was cancelled before its publish run started",
+        RUN_URL: "u",
+      },
+      statusStub("success"),
+    )
+
+    expect(reported.status, reported.text).toBe(0)
+    expect(reported.calls).toContain(`/commits/${SHA}/statuses`)
+    expect(reported.calls).not.toContain("--method POST")
+    expect(reported.text).toContain("already success")
   })
 })
