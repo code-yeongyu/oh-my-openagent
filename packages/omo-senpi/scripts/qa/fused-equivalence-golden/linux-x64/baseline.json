@@ -1,12 +1,12 @@
 {
  "repo": {
-  "head": "eb556eb28a9146c8f6113d3f14649f96602192b3",
+  "head": "b0fec1bda5fbc5b22ab3d58f4bf8f05e294efc20",
   "harness": "9bc2e9f5ce0122ffedaa1d502e2e6c30020af97f"
  },
  "platform": "linux-x64",
  "runtimes": {
   "harness": "node@24.22.0",
-  "child": "bun@1.4.4 @code-yeongyu/senpi@2026.12.16-5 (pinned)"
+  "child": "bun@1.4.4 @code-yeongyu/senpi@2026.12.16-7 (pinned)"
  },
  "hashes": {
   "driver": "sha256:d46e8cb75afb3afd8030ce2ad4b020f8c94259d00f8bcc70896b53c3ed24d57a",
