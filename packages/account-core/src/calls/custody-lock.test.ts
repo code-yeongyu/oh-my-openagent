@@ -219,6 +219,25 @@ describe("the custody log's lock", () => {
     expect(now).toBeGreaterThanOrEqual(600)
   })
 
+  // #16623: on a loaded Windows runner the whole process stalled for over a second while twenty callers waited, and each
+  // waiter, waking past its patience on the wall clock, gave up without looking at the lock again: their `started`
+  // records went unwritten. A stall is not the holder staying; only the waiter's own retries count toward its patience.
+  test("#given a holder that stays while this process stalls past the patience #then the waiter looks again and gets the lock once it is released", async () => {
+    const { log, lock } = lockAt(await temporaryHome(), await self())
+    let now = 0
+    let sleeps = 0
+    const clock = {
+      now: () => now,
+      sleep: async (ms: number) => {
+        // The first sleep is the stall; the holder, stalled with it, releases one retry later.
+        sleeps++
+        now += sleeps === 1 ? 2500 : ms
+        if (sleeps === 2) rmSync(lock, { force: true })
+      },
+    }
+    expect(await withCustodyLock(log, async () => "held", wait(2000, 6000), clock)).toBe("held")
+  })
+
   test("#given the lock held by a live process #when a sign-out runs #then it writes no record and says the audit was unavailable", async () => {
     const home = await temporaryHome()
     const { log } = lockAt(home, await self())
