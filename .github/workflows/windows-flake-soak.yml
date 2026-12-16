@@ -21,7 +21,6 @@ on:
           - senpi-overflow
           - full-shard-2
           - member-residency
-          - custody-recovery
       iterations:
         description: Number of identical iterations to run
         required: true
@@ -149,12 +148,6 @@ jobs:
               }
             )
             "senpi-overflow" = @()
-            "custody-recovery" = @(
-              [ordered]@{
-                Phase = "test"
-                Arguments = [string[]]@("test", "packages/account-core/src/calls/custody-recovery.test.ts")
-              }
-            )
             "member-residency" = @(
               [ordered]@{
                 Phase = "test"
