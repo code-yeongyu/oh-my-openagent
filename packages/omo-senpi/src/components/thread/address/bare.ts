@@ -201,7 +201,8 @@ export async function resolveBare(
 /**
  * An exact id that this device holds only as a session file (#15246): the account decides. A session another device holds
  * live is the target; held elsewhere with no single live holder, the id is ambiguous; known only here, the file answers.
- * A listing that could not be read, or that a device missed, refuses: the copy here may be stale.
+ * A listing that could not be read, or that a device missed, refuses: the copy here may be stale. A plan with no relay
+ * (#16579) reaches no other device, so no holder elsewhere can be the target and the file answers.
  */
 function fileHere(
   ctx: ResolveContext,
@@ -210,6 +211,7 @@ function fileHere(
   opts: ResolveOptions,
   book: Book,
 ): Found | ThreadRefusal {
+  if (book.unavailable?.code === "relay_requires_paid_plan") return found(here, opts.all_scope)
   if (book.unavailable !== undefined) return asRefusal(book.unavailable)
   const account = book.account
   if (account === undefined) return found(here, opts.all_scope)
