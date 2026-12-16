@@ -33,9 +33,9 @@ describe("the thread failure conversion", () => {
 
 // Review of #14983 at 699c480398 (LOW 2; LEAD ruling: fix in this car): daemon.warm answered a failed warm with the
 // transport exception's own text, which names the key root and its mode. Every other path in the namespace answers fixed
-// text; a refused warm is the typed host_unavailable with a fixed message and the registry's next step.
+// text; a refused warm is the typed device_unavailable with a fixed message and the registry's next step.
 describe.skipIf(process.platform === "win32")("a warm the daemon's host refuses", () => {
-  test("#given a host whose key root is group-writable #when daemon.warm runs #then it answers host_unavailable without the exception's text", async () => {
+  test("#given a host whose key root is group-writable #when daemon.warm runs #then it answers device_unavailable without the exception's text", async () => {
     await withContractHost({ auth: true, prepareRecord: (_path, root) => chmodSync(root, 0o775) }, async (host) => {
       const namespace = threadsNamespace({
         agentDir: host.root,
@@ -51,8 +51,8 @@ describe.skipIf(process.platform === "win32")("a warm the daemon's host refuses"
       }
       await namespace.dispose?.()
       expect(answer.kind).toBe("error")
-      expect(answer.error?.code).toBe("host_unavailable")
-      expect(answer.error?.next_action).toBe(OMO_CODE_REGISTRY.host_unavailable.next_action)
+      expect(answer.error?.code).toBe("device_unavailable")
+      expect(answer.error?.next_action).toBe(OMO_CODE_REGISTRY.device_unavailable.next_action)
       expect(answer.error?.message ?? "").not.toContain(host.root)
     })
   })

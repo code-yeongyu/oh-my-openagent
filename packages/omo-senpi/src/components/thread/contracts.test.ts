@@ -402,7 +402,7 @@ describe("thread error taxonomy", () => {
       "unsupported",
       "overloaded",
       "transport_closed",
-      "host_unavailable",
+      "device_unavailable",
       "internal_error",
       "model_not_found",
       "model_ambiguous",

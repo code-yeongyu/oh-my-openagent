@@ -42,7 +42,7 @@ export function replyTargetMismatch(
 
 /**
  * This device's own id, read only when a consumed sender names a device: a sender naming it is a sender on this device.
- * A failed read is a typed host_unavailable, never undefined: without the id a sender on this device cannot be told from
+ * A failed read is a typed device_unavailable, never undefined: without the id a sender on this device cannot be told from
  * one on another device, and guessing "another device" would route a local reply through the relay (#13218 review).
  */
 export async function thisDeviceOf(
@@ -52,7 +52,7 @@ export async function thisDeviceOf(
   if (remote === undefined || !senders.some((sender) => sender.device !== undefined)) return undefined
   const unavailable = (reason: string) =>
     threadToolFailure(
-      "host_unavailable",
+      "device_unavailable",
       "This device's id could not be read, so a reply to a sender named by its device cannot be routed; nothing was sent.",
       "Retry when the device service is reachable.",
       {
