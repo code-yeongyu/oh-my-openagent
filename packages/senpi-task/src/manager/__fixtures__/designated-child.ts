@@ -88,6 +88,7 @@ export async function runCategoryChildren(
     config: settings({ default_concurrency: inputs.length + 1, max_depth: 1 }),
     cwd: project,
     destruction: { destroyResidentTask: async () => {} },
+    sameRungRetryDelayMs: 0,
   })
   try {
     const deps = makeDeps(manager)
