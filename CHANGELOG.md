@@ -7,6 +7,16 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+## [5.1.143] - 2026-12-17
+
+### Changed
+
+- The bundled Senpi engine moves to 2026.12.17-7. It adds persistent reasoning for Astra Responses, native audio and video in prompts with Realtime sessions over stdio RPC, and an `<ENV_PREFIX>_HOME` setting that relocates the engine's home. A killed transcript lock holder no longer leaves an owner-less lock, and the bundled model catalog is refreshed. ([#17061](https://github.com/code-yeongyu/oh-my-openagent/pull/17061))
+
+### Fixed
+
+- Queued telemetry records are judged against the same account home for every consent check, so whether a queued summary is sent no longer depends on which process reads it. The telemetry opt-out tests no longer fail on a machine whose own settings turn telemetry off. ([#14187](https://github.com/code-yeongyu/oh-my-openagent/issues/14187)) ([#17046](https://github.com/code-yeongyu/oh-my-openagent/pull/17046))
+
 ## [5.1.142] - 2026-12-17
 
 ### Fixed
