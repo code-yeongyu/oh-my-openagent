@@ -243,19 +243,22 @@ describe.skipIf(POSIX_WORKFLOW_ONLY)("publish.yml gate wait budget (#16603)", ()
   test.each([
     ["a person dispatched it", "maint", "maint"],
     ["a person dispatched it and the workflow token reran it", "maint", "github-actions[bot]"],
-  ] as const)("#given %s #when the gate checks the release's own CI run #then it refuses the run", (_name, actor, triggering) => {
-    // when
-    const result = runGate({
-      call: 'wait_for_ci "$SHA" push',
-      path: "owned",
-      greenDurations: [20 * MINUTE],
-      runActor: actor,
-      runTriggeringActor: triggering,
-    })
+  ] as const)(
+    "#given %s #when the gate checks the release's own CI run #then it refuses the run",
+    (_name, actor, triggering) => {
+      // when
+      const result = runGate({
+        call: 'wait_for_ci "$SHA" push',
+        path: "owned",
+        greenDurations: [20 * MINUTE],
+        runActor: actor,
+        runTriggeringActor: triggering,
+      })
 
-    // then
-    expect(result.status).not.toBe(0)
-    expect(result.output).toContain("CI run 333 is not a run this release dispatched")
-    expect(result.output).not.toContain("Waiting for the release's own CI run 333")
-  })
+      // then
+      expect(result.status).not.toBe(0)
+      expect(result.output).toContain("CI run 333 is not a run this release dispatched")
+      expect(result.output).not.toContain("Waiting for the release's own CI run 333")
+    },
+  )
 })
