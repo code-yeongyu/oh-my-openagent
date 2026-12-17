@@ -3,6 +3,7 @@ import {
   checkPrDiff,
   checkPublishPin,
   compareSenpiVersions,
+  lastPinInSource,
   pinnedSenpi,
   pinVersionNamedBy,
 } from "./senpi-pin-guard.ts"
@@ -99,6 +100,42 @@ describe("pinnedSenpi", () => {
   test("reads the pin from devDependencies (the root package.json) or dependencies", () => {
     expect(pinnedSenpi(manifest("2026.12.15-5"))).toBe("2026.12.15-5")
     expect(pinnedSenpi(JSON.stringify({ dependencies: { "@code-yeongyu/senpi": "2026.12.16" } }))).toBe("2026.12.16")
+  })
+})
+
+describe("lastPinInSource", () => {
+  const pin = (version: string, mergedAt: string, mergeCommit: string) => ({
+    title: `chore(deps): pin Senpi ${version}`,
+    branch: `chore/pin-senpi-${version}`,
+    mergedAt,
+    mergeCommit,
+  })
+  const older = pin("2026.12.16-8", "2026-12-16T23:10:00Z", "aaa")
+  const newer = pin("2026.12.16-10", "2026-12-17T00:40:00Z", "bbb")
+
+  test("ignores a pin PR merged after the release source (#17025)", () => {
+    const last = lastPinInSource([newer, older], (sha) => sha === "aaa")
+    expect(last?.version).toBe("2026.12.16-8")
+    expect(checkPublishPin({ shipping: "2026.12.16-8", lastPinned: last?.version ?? null })).toBeNull()
+  })
+
+  test("still refuses a source that contains a newer pin PR but ships the old pin (#16931)", () => {
+    const last = lastPinInSource([older, newer], () => true)
+    expect(last?.version).toBe("2026.12.16-10")
+    expect(checkPublishPin({ shipping: "2026.12.16-8", lastPinned: last?.version ?? null })).toContain(
+      "older than 2026.12.16-10",
+    )
+  })
+
+  test("skips entries that name no version and returns null when the source contains none", () => {
+    const unnamed = {
+      title: "pin senpi follow-up",
+      branch: "fix/x",
+      mergedAt: "2026-12-18T00:00:00Z",
+      mergeCommit: "ccc",
+    }
+    expect(lastPinInSource([unnamed, older], () => true)?.version).toBe("2026.12.16-8")
+    expect(lastPinInSource([older, newer], () => false)).toBeNull()
   })
 })
 

@@ -2,7 +2,8 @@
 // #16932: an empty or no-op "pin Senpi" PR (#16931, 0 changed files) merged and dev kept shipping the old pin.
 // `pr` mode is the PR check (any PR to dev with 0 changed files fails; a pin PR must move package.json and
 // bun.lock to the version it names). `release` mode logs the pin a release ships and refuses one older than the
-// version the last merged pin PR named.
+// version named by the newest merged pin PR the release's source contains (#17025: a pin PR merged after the source
+// is not part of that release, so a beta in flight when a pin bump lands is not refused for it).
 import { execFileSync } from "node:child_process"
 
 const SENPI = "@code-yeongyu/senpi"
@@ -69,9 +70,55 @@ export function checkPrDiff(pr: {
   return errors
 }
 
+export interface MergedPinPr {
+  readonly title: string
+  readonly branch: string
+  readonly mergedAt: string
+  readonly mergeCommit: string
+}
+
+// The newest merged pin PR (by merge time) whose merge commit the release source contains, with the version it names.
+export function lastPinInSource(
+  prs: readonly MergedPinPr[],
+  inSource: (mergeCommit: string) => boolean,
+): { readonly pr: MergedPinPr; readonly version: string } | null {
+  const newestFirst = [...prs].sort((a, b) => b.mergedAt.localeCompare(a.mergedAt))
+  for (const pr of newestFirst) {
+    const version = pinVersionNamedBy(pr)
+    if (version !== null && inSource(pr.mergeCommit)) return { pr, version }
+  }
+  return null
+}
+
 export function checkPublishPin(pin: { readonly shipping: string; readonly lastPinned: string | null }): string | null {
   if (pin.lastPinned === null || compareSenpiVersions(pin.shipping, pin.lastPinned) >= 0) return null
-  return `this release would ship ${SENPI} ${pin.shipping}, older than ${pin.lastPinned} named by the last merged pin PR`
+  return `this release would ship ${SENPI} ${pin.shipping}, older than ${pin.lastPinned} named by the last pin PR merged into its source`
+}
+
+// GitHub's compare of mergeCommit...source is "identical" or "ahead" exactly when source contains mergeCommit.
+function sourceContains(repo: string, source: string, mergeCommit: string): boolean {
+  const status = execFileSync("gh", ["api", `repos/${repo}/compare/${mergeCommit}...${source}`, "--jq", ".status"], {
+    encoding: "utf8",
+  }).trim()
+  return status === "identical" || status === "ahead"
+}
+
+function parsePinPrs(text: string): readonly MergedPinPr[] {
+  const parsed: unknown = JSON.parse(text)
+  if (!Array.isArray(parsed)) throw new Error("PIN_GUARD_PIN_PRS must be a JSON array")
+  return parsed.map((entry: unknown) => {
+    const field = (name: string): string => {
+      const value: unknown = typeof entry === "object" && entry !== null ? Reflect.get(entry, name) : undefined
+      if (typeof value !== "string" || value === "") throw new Error(`PIN_GUARD_PIN_PRS entry lacks ${name}`)
+      return value
+    }
+    return {
+      title: field("title"),
+      branch: field("branch"),
+      mergedAt: field("mergedAt"),
+      mergeCommit: field("mergeCommit"),
+    }
+  })
 }
 
 function gitShow(sha: string, path: string): string {
@@ -103,12 +150,14 @@ function main(mode: string | undefined): number {
     const source = requireEnv("PIN_GUARD_SOURCE_SHA")
     const shipping = pinnedSenpi(gitShow(source, "package.json"))
     if (shipping === null) throw new Error(`package.json at ${source} pins no ${SENPI}`)
-    const lastTitle = process.env.PIN_GUARD_LAST_PIN_TITLE ?? ""
-    const lastPinned = pinVersionNamedBy({ title: lastTitle, branch: process.env.PIN_GUARD_LAST_PIN_BRANCH ?? "" })
-    console.log(
-      `::notice::this release ships ${SENPI} ${shipping} (source ${source}); last merged pin PR: ${lastTitle || "none"}`,
+    const repo = requireEnv("REPO")
+    const last = lastPinInSource(parsePinPrs(requireEnv("PIN_GUARD_PIN_PRS")), (mergeCommit) =>
+      sourceContains(repo, source, mergeCommit),
     )
-    const error = checkPublishPin({ shipping, lastPinned })
+    console.log(
+      `::notice::this release ships ${SENPI} ${shipping} (source ${source}); last pin PR merged into it: ${last?.pr.title ?? "none"}`,
+    )
+    const error = checkPublishPin({ shipping, lastPinned: last?.version ?? null })
     if (error === null) return 0
     console.error(`::error::${error}`)
     return 1
