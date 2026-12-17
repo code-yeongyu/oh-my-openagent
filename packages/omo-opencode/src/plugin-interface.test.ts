@@ -396,14 +396,20 @@ describe("createPluginInterface - chat.params variant injection", () => {
   test.each([
     ["agent variant", { agents: { oracle: { variant: "high" } } }],
     ["agent reasoning", { agents: { oracle: { reasoning: "high" } } }],
-    ["category variant", {
-      agents: { oracle: { category: "analysis" } },
-      categories: { analysis: { variant: "high" } },
-    }],
-    ["category reasoning", {
-      agents: { oracle: { category: "analysis" } },
-      categories: { analysis: { reasoning: "high" } },
-    }],
+    [
+      "category variant",
+      {
+        agents: { oracle: { category: "analysis" } },
+        categories: { analysis: { variant: "high" } },
+      },
+    ],
+    [
+      "category reasoning",
+      {
+        agents: { oracle: { category: "analysis" } },
+        categories: { analysis: { reasoning: "high" } },
+      },
+    ],
   ] satisfies Array<[string, OhMyOpenCodeConfig]>)(
     "uses live model capabilities for %s when the cached variants are stale",
     async (_source, pluginConfig) => {
