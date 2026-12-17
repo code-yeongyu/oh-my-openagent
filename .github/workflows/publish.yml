@@ -185,6 +185,14 @@ jobs:
           fi
           echo "head_sha=${head}" >> "$GITHUB_OUTPUT"
 
+      - name: Write job summary
+        if: always()
+        env:
+          PICK_RESULT: ${{ steps.pick.outcome }}
+          HEAD_SHA: ${{ steps.pick.outputs.head_sha }}
+        run: |
+          printf '### Beta selection: %s\n\nSelected commit: `%s`\n' "$PICK_RESULT" "${HEAD_SHA:-none}" >> "$GITHUB_STEP_SUMMARY"
+
   beta-from-green-dev:
     needs: [beta-pick]
     if: needs.beta-pick.outputs.head_sha != ''
