@@ -7,6 +7,12 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+## [5.1.145] - 2026-12-17
+
+### Fixed
+
+- Remote thread listings now look up the original file times for every parked session even when a device lists its engines late. The lookup stops its own reads when its deadline passes or the call is cancelled. ([#17034](https://github.com/code-yeongyu/oh-my-openagent/pull/17034), fixes #17032)
+
 ## [5.1.144] - 2026-12-17
 
 **`omo update` keeps its authenticated GitHub release lookup under the sync-header audit.** The `GH_TOKEN`/`GITHUB_TOKEN` header from [#10128](https://github.com/code-yeongyu/oh-my-openagent/pull/10128) now comes from a dedicated GitHub header module, so the updater behaves the same while the guard that keeps sync clients on their contract headers stays strict. ([#17073](https://github.com/code-yeongyu/oh-my-openagent/pull/17073))
