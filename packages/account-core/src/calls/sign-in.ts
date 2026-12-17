@@ -52,6 +52,8 @@ export type SignInRequest = {
   readonly openBrowser?: boolean
   readonly accounts?: string
   readonly deviceName?: string
+  /** dori-web#3868: a device access token sent only as the device code mint's Authorization (device-flow.ts). */
+  readonly starterToken?: string
   /** Receives the code a person approves, and the call's signal so a pending callback can stop with it. */
   readonly onUserCode: (code: DisplayCode, signal?: AbortSignal) => void | Promise<void>
   /** Opens the sign-in page; absent, the system browser. Answers whether a page opened. */
@@ -157,6 +159,7 @@ async function signIn(deps: SignInDependencies, request: SignInRequest): Promise
         platform,
         chooseDevice,
         replaceDevice: request.replaceDevice ?? (async () => false),
+        ...(request.starterToken === undefined ? {} : { starterToken: request.starterToken }),
         ...(digest === undefined ? {} : { machineDigest: digest }),
         ...(deps.now === undefined ? {} : { now: deps.now }),
         ...(deps.sleep === undefined ? {} : { sleep: deps.sleep }),

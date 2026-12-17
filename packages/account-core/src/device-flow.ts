@@ -48,6 +48,12 @@ export type DeviceLoginOptions = {
   readonly replacing?: MachineDevice
   /** This machine's hardware digest (#6503), sent only when the service advertises machine identity. */
   readonly machineDigest?: string
+  /**
+   * dori-web#3868: the starting device's own access token. Sent as the Authorization of the device code mint only, so the
+   * service records that device as the code's starter (omo-service#1811) and its owner's app may approve the code. It
+   * goes on no other request and is never stored or shown; absent, the mint is anonymous as before.
+   */
+  readonly starterToken?: string
   readonly now?: () => number
   readonly sleep?: (ms: number) => Promise<void>
 }
@@ -125,14 +131,17 @@ async function authorizeDevice(
   keys: ReturnType<typeof generateDeviceKeys>,
   replace?: { readonly deviceId?: string },
 ): Promise<DeviceLoginResult> {
+  const mint = jsonRequest({
+    client: { name: options.name, platform: options.platform },
+    ...(replace === undefined ? {} : { replace }),
+  })
   const minted = parseReply(
     deviceCodeSchema,
     await session.request(
       "/v1/device/code",
-      jsonRequest({
-        client: { name: options.name, platform: options.platform },
-        ...(replace === undefined ? {} : { replace }),
-      }),
+      options.starterToken === undefined
+        ? mint
+        : { ...mint, headers: { ...mint.headers, authorization: `Bearer ${options.starterToken}` } },
     ),
   )
   const uri = new URL(minted.verificationUri)

@@ -1,4 +1,6 @@
 import { describe, expect, test } from "bun:test"
+import { readdir, readFile } from "node:fs/promises"
+import { join } from "node:path"
 import { createSession } from "../../account-core/src/session"
 import {
   clock,
@@ -32,11 +34,12 @@ async function signIn(
   const store = secrets.store(api)
   const lines: string[] = []
   const setups: string[] = []
+  const home = await temporaryHome()
   const code = await runSignInVerb(
     {
       api,
       store,
-      session: createSession({ api, store, home: await temporaryHome(), beforeKeysDiscarded: async () => undefined }),
+      session: createSession({ api, store, home, beforeKeysDiscarded: async () => undefined }),
       setUpDeviceService: async () => {
         setups.push("setup")
         return "on"
@@ -49,7 +52,7 @@ async function signIn(
     flags,
   )
   const events = lines.map((line) => JSON.parse(line) as SignInEvent)
-  return { api, code, lines, events, requests, setups, time, stored: await store.read() }
+  return { api, code, lines, events, requests, setups, time, home, stored: await store.read() }
 }
 
 const pollThen = (answers: Array<() => Response>) => (_request: Request, path: string) => {
@@ -58,7 +61,50 @@ const pollThen = (answers: Array<() => Response>) => (_request: Request, path: s
   return undefined
 }
 
+/** Every file's bytes under `dir`, for a scan that a secret was written nowhere. */
+async function filesUnder(dir: string): Promise<Buffer[]> {
+  const entries = await readdir(dir, { withFileTypes: true, recursive: true })
+  return Promise.all(entries.filter((e) => e.isFile()).map((e) => readFile(join(e.parentPath, e.name))))
+}
+
 describe("omo account sign-in", () => {
+  test("#given a starter token on stdin #when it signs in #then only the code mint carries it and it is written nowhere", async () => {
+    const token = "starter-token-3868.SECRET_BYTES"
+    const auth = new Map<string, string | null>()
+    const poll = pollThen([() => refusal("authorization_pending"), () => Response.json(grant)])
+    const run = await signIn(
+      (request, path) => {
+        auth.set(path, request.headers.get("authorization"))
+        return poll(request, path)
+      },
+      ["--stdin"],
+      JSON.stringify({ starterToken: token }),
+    )
+    expect(run.code).toBe(ACCOUNT_EXIT.ok)
+    expect(auth.get("/v1/device/code")).toBe(`Bearer ${token}`)
+    expect(auth.get("/v1/device/token") ?? "").not.toContain(token)
+    expect(run.lines.join("\n")).not.toContain(token)
+    expect(JSON.stringify(run.stored)).not.toContain(token)
+    for (const bytes of await filesUnder(run.home)) expect(bytes.includes(token)).toBe(false)
+  })
+
+  test("#given no starter token #when it signs in #then the code mint carries no authorization, as before", async () => {
+    const auth = new Map<string, string | null>()
+    const poll = pollThen([() => Response.json(grant)])
+    const run = await signIn((request, path) => {
+      auth.set(path, request.headers.get("authorization"))
+      return poll(request, path)
+    })
+    expect(run.code).toBe(ACCOUNT_EXIT.ok)
+    expect(auth.get("/v1/device/code")).toBeNull()
+  })
+
+  test("#given a starter token that is not one header-safe line #when it runs #then the line is refused and nothing is minted", async () => {
+    const run = await signIn(pollThen([]), ["--stdin"], JSON.stringify({ starterToken: "two words" }))
+    expect(run.code).toBe(ACCOUNT_EXIT.invalid)
+    expect(run.requests.some((r) => r.path === "/v1/device/code")).toBe(false)
+  })
+
   test("#given approval after two pending polls #when it runs #then one code event, the sign-in stored, then signed_in naming the origin", async () => {
     const run = await signIn(
       pollThen([
