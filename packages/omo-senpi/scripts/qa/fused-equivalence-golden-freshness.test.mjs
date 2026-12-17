@@ -60,7 +60,10 @@ describe("EQ.omo goldens", () => {
     const recorded = {
       "baseline.json": recordedSenpiVersion("linux-x64"),
       ...Object.fromEntries(
-        cases.map((name) => [name, [...readFileSync(join(platformDir, name), "utf8").matchAll(/"engineVersion": "([^"]*)"/g)].map((m) => m[1])]),
+        cases.map((name) => [
+          name,
+          [...readFileSync(join(platformDir, name), "utf8").matchAll(/"engineVersion": "([^"]*)"/g)].map((m) => m[1]),
+        ]),
       ),
     }
 
@@ -68,7 +71,9 @@ describe("EQ.omo goldens", () => {
     expect(cases.length).toBeGreaterThan(0)
     expect(recorded).toEqual({
       "baseline.json": pinned,
-      ...Object.fromEntries(cases.map((name) => [name, recorded[name].length > 0 ? recorded[name].map(() => pinned) : [pinned]])),
+      ...Object.fromEntries(
+        cases.map((name) => [name, recorded[name].length > 0 ? recorded[name].map(() => pinned) : [pinned]]),
+      ),
     })
   })
 
