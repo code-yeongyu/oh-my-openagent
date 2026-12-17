@@ -197,7 +197,7 @@ const rosterRead = (remote: RemoteThreadSurface): Promise<readonly RemoteDevice[
   )
 
 /** The account from a roster alone, no listing read: what a resolution on this device's own book needs. */
-export function rosterAccount(here: string | null, roster: readonly RemoteDevice[] | undefined): Account {
+function rosterAccount(here: string | null, roster: readonly RemoteDevice[] | undefined): Account {
   const listing = { rows: [], incomplete: [] }
   const online = (roster ?? []).map((device) => ({ id: device.device, online: device.online }))
   return {
