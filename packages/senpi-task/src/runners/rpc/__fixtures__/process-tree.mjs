@@ -5,7 +5,15 @@ import { fileURLToPath } from "node:url"
 const SELF_PATH = fileURLToPath(import.meta.url)
 process.on("SIGTERM", () => {})
 
-if (process.argv[2] === "descendant") {
+if (process.argv[2] === "lookup") {
+  process.stdin.resume()
+} else if (process.argv[2] === "lookup-barrier") {
+  const released = Promise.all([once(process.stdin, "end"), once(process, "message")])
+  process.stdin.resume()
+  process.stdout.write("ready\n")
+  await released
+  process.exit(0)
+} else if (process.argv[2] === "descendant") {
   process.stdout.write("ready\n")
   setInterval(() => {}, 60_000)
 } else {

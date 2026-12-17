@@ -19,6 +19,49 @@ function onExit(child: ChildProcess): Promise<{ code: number | null; signal: Nod
 }
 
 describe("terminateRpcChild", () => {
+  test("#given a pending fallback lookup #when the root exits #then its handle closes only after lookup exit", async () => {
+    const events: string[] = []
+    const root = spawn(process.execPath, [PROCESS_TREE_PATH, "lookup-barrier"], {
+      stdio: ["pipe", "pipe", "ignore", "ipc"],
+      windowsHide: true,
+    })
+    const lookup = spawn(process.execPath, [PROCESS_TREE_PATH, "lookup"], { stdio: "pipe", windowsHide: true })
+    const lookupExit = once(lookup, "exit")
+    try {
+      if (!root.stdout) throw new Error("missing root readiness pipe")
+      await once(root.stdout, "data")
+      await terminateWindowsProcessTree(
+        root,
+        { park: true },
+        undefined,
+        () => {
+          events.push("spawn")
+          root.send("lookup started")
+          return lookup
+        },
+        () => ({
+          survivors: () => {
+            events.push("survivors")
+            return []
+          },
+          close: () => {
+            events.push("close")
+          },
+        }),
+      )
+      expect(root.exitCode).toBe(0)
+      expect(lookup.exitCode).toBeNull()
+      expect(events).toEqual(["spawn", "survivors"])
+      lookup.stdin.end()
+      await lookupExit
+      expect(events).toEqual(["spawn", "survivors", "close"])
+    } finally {
+      for (const child of [root, lookup]) {
+        if (child.exitCode === null && child.signalCode === null) await terminateRpcChild(child)
+      }
+    }
+  })
+
   test("#given an unavailable parent snapshot #when parking #then EOF releases the writer without taskkill", async () => {
     const root = mkdtempSync(join(tmpdir(), "rpc-park-no-snapshot-"))
     const marker = join(root, "synthetic-owner")
