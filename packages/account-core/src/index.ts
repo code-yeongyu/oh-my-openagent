@@ -28,6 +28,7 @@ export {
   CredentialStoreError,
   createCredentialStore,
   KeychainApprovalPendingError,
+  KeychainDeleteRefusedError,
   KeychainLockedError,
   quietNotice,
   SecretServiceUnavailableError,

@@ -501,6 +501,32 @@ describe("omo account storage failures do not trigger another store call", () =>
     })
   })
 
+  test.each([{ args: ["forget"] }, { args: ["forget", "--device", "dev_a"] }])(
+    "#given an unlocked keychain that refuses the delete #when running %j #then it exits keychainDeleteRefused with the OSStatus, never store-unavailable",
+    async ({ args }) => {
+      const stored = JSON.stringify(credential("dev_a", 60_000))
+      const store = createCredentialStore("http://127.0.0.1:1", {
+        platform: "darwin",
+        secrets: {
+          get: async () => stored,
+          set: async () => {},
+          delete: async () => {
+            throw Object.assign(new Error("The user name or passphrase you entered is not correct. (code: -25293)"), {
+              code: "ERR_SECRETS_AUTH_FAILED",
+            })
+          },
+        },
+      })
+      const result = await run(store, [...args])
+      expect({ code: result.code, out: result.out }).toEqual({
+        code: ACCOUNT_EXIT.keychainDeleteRefused,
+        out: [{ keychain: "delete-refused", osStatus: -25293 }],
+      })
+      expect(result.err.join("\n")).toContain("-25293")
+      expect(result.err.join("\n")).not.toContain("Unlock or enable")
+    },
+  )
+
   test.each(["show", "adopt", "token", "export"])(
     "%s awaits a native get failure and reports it after exactly one store call",
     async (verb) => {

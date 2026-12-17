@@ -23,6 +23,7 @@ export type RemoteSessionRow = {
   readonly session_file?: string
   readonly state: string
   readonly updated_ms: number
+  readonly created_ms?: number
   /**
    * `live`: the device answered this listing round. `cache`: it did not, and the relay served its last snapshot, whose
    * `state` is only what it was then (#14043). Absent (an older service, a row built here): treated as `live`.
@@ -317,6 +318,7 @@ const UUID_V7 = /^([0-9a-f]{8})-([0-9a-f]{4})-7[0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-
  * UUIDv7 durable id encodes; a row without such an id keeps `updated_ms`.
  */
 export function rowCreatedAt(row: RemoteSessionRow): string {
+  if (row.created_ms !== undefined) return new Date(row.created_ms).toISOString()
   const match = UUID_V7.exec(row.durable_id ?? "")
   return new Date(match === null ? row.updated_ms : Number.parseInt(`${match[1]}${match[2]}`, 16)).toISOString()
 }

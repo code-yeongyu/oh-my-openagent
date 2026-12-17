@@ -1,3 +1,61 @@
+## 2026-12-14 - Delegated tasks start scoped to task.allowedProviders (#16712)
+
+Every delegated child (in-process, its own process, or a task-host session) now starts with its model scope set to the parent's available models whose provider is in `task.allowedProviders`. senpi narrows a session's model selectors and the eval `completion()` `smol`/`slow` tiers to that scope. Before, children started with no scope, which senpi reads as every model.
+
+An empty scope would mean every model, so a list that matches no available model refuses the child with `ChildModelScopeEmptyError` before anything starts. A process or task-host child whose engine does not report the scope back after it is sent refuses its start with `ChildModelScopeNotAppliedError`. Unset `task.allowedProviders` keeps today's behavior.
+
+## 2026-12-10 - device_unavailable replaces the device-facing host_unavailable code (#16510)
+
+`THREAD_ERROR_CODES` (and through it `REMOTE_CODES` and the omo SDK's `OMO_CODE_REGISTRY`, `CODE_NAMESPACES` and `BOUNDARY_CODES`) lists `device_unavailable` where it listed `host_unavailable`. Every emitter follows: the thread address refusals (`thread-address-core` `refusals.ts`, `thread/address/*`), the remote wire mapping (`remote/codes.ts`, `device-connection.ts`, `bunshin-ts-errors.ts`), the thread core's session and transport failures, and the internal `device_unavailable:<socket>` message the live surface throws for the tools to classify. `omo-native`'s `omo thread` and `omo daemon adopt` exit 3 on it, and `omo remote` / `omo remote topic` treat it as unreachable. The senpi-task start-failure kind `host_unavailable` (a `TaskStartFailureKind` read back from persisted task records by the r0 rollback contract) is not this code and is unchanged. `omo-sdk/contract/device-unavailable-code.test.ts` fails if a public code table or a thread, remote or SDK emitter names the retired code.
+
+## 2026-12-15 - Keep incomplete assistant blocks out of provider replay (#16912)
+
+The Senpi adapter filters incomplete blocks before image scanning and provider conversion. It preserves valid text, signatures, thinking blocks and tool calls, and omits a turn only if filtering leaves it empty.
+
+## 2026-12-15 - Memory reflection children run with memory-scoped tools only (#16910)
+
+Reflection and dream children launch with `read,grep,find,ls,edit,write`, never fork the parent session, run in their memory worktree, and lose repository credentials from their environment. Finalization and tip recovery commit the child's edits (emptied files are deletions, `COMMIT_MESSAGE_PATH` carries the message, the parent adds `Agent-ID`) before the completion gate.
+
+## 2026-12-15 - devices.revoke writes its custody records (#16909)
+
+`src/components/omo-sdk/root/devices-revoke.ts` serves the root's `devices.revoke` (moved out of `shipped.ts`): one refused record under a desktop launch, otherwise a started record before the credential store is read and a terminal record whose outcome comes from the answer (`still_live` is `partial`). `devices.revoke` is a `CustodyCapability` (account-core) and a root `CUSTODY_CALLS` entry, so boundary and agent-gate refusals record once. `Revoked` gains the optional `audit_unavailable`.
+
+## 2026-12-15 - Release the session before parking a Windows RPC task (#16858)
+
+A parked RPC child can still be writing its transcript after acknowledging an abort. The parent now closes the child's input and waits for it to exit within the existing shutdown budget. Unresponsive children still face forced termination. Cancellation and active writers are unchanged.
+
+## 2026-12-15 - Recheck input holds before claiming deliveries (#16855)
+
+The receiver checks the current input gate before and after device approval. It checks registration ownership and live openings when claiming a delivery, so a blocked message keeps its place in the queue.
+
+## 2026-12-15 - Recover reflection requests after a failed attempt (#16844)
+
+Recovery distinguishes an earlier run's final record, whatever its outcome, from a later attempt with the same run ID. Doctor keeps queued work for the next session. A live or unverified owner keeps its reservation.
+
+## 2026-12-15 - Coalesce redundant resumption-channel refreshes (#16852)
+
+The children wake source now keeps at most one queued refresh in its serialized chain instead of rebuilding a full task snapshot for every store mutation. A mutation arriving during an in-flight snapshot schedules exactly one trailing refresh, and session-start and shutdown publication keep their previous order.
+
+## 2026-12-15 - Reuse task records during background subscription synchronization (#16851)
+
+Subscription synchronization now classifies a record from its persisted `notify_on_terminal` flag when that flag is set, instead of reloading the record it just listed. Records without the flag still go through `wasBackground()`, so promotion and cross-process changes are preserved, and render-frame freshness is unchanged.
+
+## 2026-12-15 - Ship the direct task_output lookup in the Senpi bundle (#16850)
+
+The regenerated Senpi plugin bundle carries the direct exact-ID `task_output` lookup, so Senpi sessions read completed and running children without enumerating unrelated retained tasks.
+
+## 2026-12-15 - Coalesce task widget record refreshes (#16849)
+
+The Senpi task status widget now coalesces child-activity record refreshes into the existing repaint schedule instead of rescanning the entire task store on every activity event. Store mutations still establish child subscriptions synchronously, and synchronous event replay no longer re-enters subscription setup.
+
+## 2026-12-05 - A crash marker offers one report on the next launch (#10645, #16258)
+
+`components/feedback/crash-marker.ts` writes `<stateDir>/feedback/running/<pid>.json` at start and removes it on quit, SIGHUP and SIGTERM. A marker left by a dead process means the last run ended abnormally, and the next interactive TUI launch asks once (after first paint) whether to send a report through the same `/bug` flow, with a `crash` section passed through `prepare`'s input. Account, permission and limit errors are excluded; consent and the preview are required; a `dontAsk` preference turns it off. Do not send anything automatically from this path. Revives #10722.
+
+## 2026-11-22 - "not" and "instead of" prohibit a keyword (#9746)
+
+`packages/omo-senpi/src/components/skill-pointers/strip-quoted-regions.ts`: the prohibition mask accepts "not" and "instead of" as negators and an article between the negator and the keyword. It still masks only the keyword list the negation names.
+
 ## 2026-12-15 - Preserve session messages and release idle RPC workers (#16832)
 
 Senpi 2026.12.14-5 preserves session messages during concurrent saves and lets an RPC shard exit after its owner leaves, even if a former client is still observing it. Set `SENPI_DELIVERY_TIMING=1` to see where incoming messages wait without logging their contents.

@@ -58,7 +58,7 @@ function openCodeProfile(): Profile {
   write(
     join(profile.home, ".config", "opencode", "opencode.json"),
     JSON.stringify({
-      model: "openai/gpt-5",
+      model: "openai/gpt-5.5",
       mcp: { ctx: { type: "local", command: ["npx", "ctx"] } },
       provider: {
         myco: {

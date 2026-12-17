@@ -108,7 +108,7 @@ const REMOTE: SurfaceExits = {
     ],
   },
   rules: [
-    { code: "host_unavailable", exit: 3 },
+    { code: "device_unavailable", exit: 3 },
     { code: "device_service_unavailable", exit: 3 },
     { code: "signed_out", exit: 3 },
     { code: "relay_requires_paid_plan", exit: 3 },
@@ -162,6 +162,7 @@ export const SURFACE_EXITS: Readonly<Record<string, SurfaceExits>> = {
   "thread send": THREAD,
   "thread close": THREAD,
   "thread resume": THREAD,
+  "thread restart": THREAD,
   "remote open": REMOTE,
   "remote send": REMOTE,
   "remote model": REMOTE,

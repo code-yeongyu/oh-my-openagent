@@ -5,6 +5,7 @@ import {
   type ThreadCloseInput,
   type ThreadInterruptInput,
   type ThreadRenameInput,
+  type ThreadRestartInput,
   type ThreadRetractInput,
   type ThreadSetModelInput,
   type ThreadSetReasoningInput,
@@ -17,9 +18,11 @@ import { locateControl } from "../../control/locate"
 import { interruptThread, modelSwitchEffectId, setThinkingLevelOn } from "../../control/operations"
 import { setModelOn } from "../../control/set-model-lazy"
 import { renameThread } from "../../control/rename"
+import { restartThread } from "../../control/restart"
 import { retractThread } from "../../control/retract"
 import { resolveCallerDurableId } from "../resolution"
 import { type ThreadHostView, type ThreadToolSurfaceOptions, UNKNOWN_CALLER } from "../../tools/ports"
+import { hostView } from "../../tools/internals"
 import type { SessionExecution } from "./execution"
 import type { Operator, SessionInvocation } from "./operations"
 export function sessionControls({ execute, options }: SessionExecution, operator?: Operator) {
@@ -41,6 +44,17 @@ export function sessionControls({ execute, options }: SessionExecution, operator
           if (located.kind === "ended") return notLiveAnswer("control", located)
           return await interruptThread(located.control, value.turn_id)
         },
+        call.signal,
+      ),
+    // #15901: moves the thread onto the engine installed on its device, keeping its id, transcript and held messages.
+    restart: (args: ThreadRestartInput, call: SessionInvocation) =>
+      execute(
+        "thread_restart",
+        call.id,
+        args,
+        call.callerId,
+        async (current, value, operationId, callerId) =>
+          restartThread(options, current, value, { callerId, operationId, view: () => hostView(options) }),
         call.signal,
       ),
     // FAP thread_retract (#15871): withdraws a queued follow-up, by the turn id its send was promised, before it starts.
