@@ -13,10 +13,11 @@ import {
 import { CredentialStoreError, KeychainLockedError } from "../account-core/src/keystore"
 import { AccountsUnreachable } from "../account-core/src/login-prelude"
 import { MachineAlreadySignedIn, MachineCredentialUnreadable } from "../account-core/src/machine-device"
-import { ApiRefusal, RequestFailure } from "../account-core/src/protocol"
+import { ApiRefusal, deviceCodeSchema, RequestFailure } from "../account-core/src/protocol"
 import { type Refusal, refusal, SIGN_IN_ROUTES, type SignInEvent } from "./account-sign-in-events"
 import { finishSignIn as finish, type SignInVerbDependencies } from "./account-sign-in-finish"
 import { ACCOUNT_EXIT } from "./account-show"
+import type { MintedDeviceCode } from "../account-core/src/device-flow"
 
 export type { DeviceServiceOutcome, SignInEvent, SignInRefusalCode } from "./account-sign-in-events"
 export type { SignInVerbDependencies } from "./account-sign-in-finish"
@@ -28,7 +29,7 @@ export type { SignInVerbDependencies } from "./account-sign-in-finish"
 // appear only in the `code` event; the device code, an invite, tokens and keys never appear. Human text goes to stderr.
 
 const USAGE =
-  'omo account sign-in: use sign-in, or sign-in --stdin with one JSON line: {"deviceName"?: string, "replace"?: boolean, "starterToken"?: string}, {"via": "invite", "step": "keys", "deviceName"?: string} or {"via": "invite", "invite": string, "issuer": string}'
+  'omo account sign-in: use sign-in, or sign-in --stdin with one JSON line: {"deviceName"?: string, "replace"?: boolean} or {"deviceName"?: string, "deviceCode": object}, {"via": "invite", "step": "keys", "deviceName"?: string} or {"via": "invite", "invite": string, "issuer": string}'
 
 function createOptionsSchema() {
   const deviceNameSchema = z.string().trim().min(1).max(128)
@@ -40,14 +41,13 @@ function createOptionsSchema() {
         // Set by the omo SDK root that started this verb and writes the call's custody records itself, so one sign-in is
         // recorded once. A program of the same user could set it; it could equally write the owner-only log itself.
         custodyRecordedByCaller: z.literal(true).optional(),
-        // dori-web#3868: the caller's own device access token, so the service records that device as this code's starter
-        // and its owner's app may approve the code. Used only as the code mint's Authorization; never stored or printed.
-        starterToken: z
-          .string()
-          .regex(/^[\x21-\x7e]{1,8192}$/)
-          .optional(),
+        // dori-web#3868: a device code the caller (the owner's desktop app) minted with its own token, so the service
+        // records the caller's device as its starter. This sign-in only polls it; no token of the caller reaches omo.
+        deviceCode: deviceCodeSchema.optional(),
       })
-      .strict(),
+      .strict()
+      // A replacement mints its own code; a code minted by the caller cannot also ask for one.
+      .refine((options) => options.deviceCode === undefined || options.replace === undefined),
     z.object({ via: z.literal("invite"), step: z.literal("keys"), deviceName: deviceNameSchema.optional() }).strict(),
     z
       .object({
@@ -192,7 +192,7 @@ async function signInWithCode(
     readonly replace: boolean
     readonly name?: string
     readonly custodyRecordedByCaller?: true
-    readonly starterToken?: string
+    readonly minted?: MintedDeviceCode
   },
 ): Promise<number> {
   const emit = (event: SignInEvent): void => dependencies.output(JSON.stringify(event))
@@ -220,7 +220,7 @@ async function signInWithCode(
     {
       method: "device_code",
       ...(options.name === undefined ? {} : { deviceName: options.name }),
-      ...(options.starterToken === undefined ? {} : { starterToken: options.starterToken }),
+      ...(options.minted === undefined ? {} : { minted: options.minted }),
       onUserCode: (code) => emit({ event: "code", ...code }),
       // The SDK never removes a device to make room: the list goes back to the caller with the refusal.
       replaceDevice: async () => options.replace,
@@ -270,6 +270,6 @@ export async function runSignInVerb(dependencies: SignInVerbDependencies, flags:
     ...(options.custodyRecordedByCaller === undefined
       ? {}
       : { custodyRecordedByCaller: options.custodyRecordedByCaller }),
-    ...(options.starterToken === undefined ? {} : { starterToken: options.starterToken }),
+    ...(options.deviceCode === undefined ? {} : { minted: options.deviceCode }),
   })
 }
