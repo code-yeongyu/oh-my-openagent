@@ -1,4 +1,10 @@
 import { MINE_WITHOUT_SESSION } from "../failures"
+import { callMutation } from "../../../call-budget/call-deadline"
+import type { Static } from "typebox"
+import type { ThreadsUnload } from "../../../omo-sdk/contract/inputs/threads-control"
+import { unloadAnswer } from "../../control/close-ladder"
+import { unacted } from "../../control/unacted"
+import { failure, routingId, sessionPort, targetSession } from "../../tools/internals"
 import { threadToolFailure } from "../../errors"
 import { notLiveAnswer } from "../../control/not-live"
 import {
@@ -32,6 +38,29 @@ export function sessionControls({ execute, options }: SessionExecution, operator
   const senderOf = (callerId: string): string | undefined =>
     operator !== undefined ? `cli:${operator.uid}` : callerId === UNKNOWN_CALLER ? undefined : `session:${callerId}`
   return {
+    unload: (args: Static<typeof ThreadsUnload>, call: SessionInvocation) =>
+      execute(
+        "thread_unload",
+        call.id,
+        args,
+        call.callerId,
+        async (current, value, _key, callerId) => {
+          const { thread, idempotency_key: _receipt, ...flags } = value
+          const live = await locateControl(options, current, thread, undefined, callerId)
+          if (live.kind === "error") return live.result
+          const held = live.kind === "control" && !live.row && targetSession(current, live.control.thread_id)
+          if (!held || live.kind !== "control")
+            return unacted(failure("not_found", "No local host holds this session.", "Unload on its host device."))
+          const unload = sessionPort(options, held).unloadSession
+          if (!unload || held.endpoint_kind === "tui")
+            return unacted(failure("unsupported", "This endpoint cannot unload sessions.", "Use a session host."))
+          if (!flags.interrupt && (await live.control.running()))
+            return unacted(failure("turn_active", "The session is running.", "Wait for idle or use interrupt."))
+          const id = live.control.thread_id
+          return unloadAnswer(id, await callMutation(unload, routingId(held), id, flags))
+        },
+        call.signal,
+      ),
     interrupt: (args: ThreadInterruptInput, call: SessionInvocation) =>
       execute(
         "thread_interrupt",
