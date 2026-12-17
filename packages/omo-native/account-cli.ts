@@ -17,6 +17,7 @@ import {
 import { retireSyncDevice } from "../memory-core/src/sync/device-retire"
 import { runDevicesVerb } from "./account-devices"
 import { type DeviceServiceOutcome, runSignInVerb } from "./account-sign-in"
+import { takeDeviceCodeStarter } from "./device-code-starter"
 import { AUDIT_UNAVAILABLE_NOTE, type CustodyLog, processCustodyLog } from "../account-core/src/calls/custody-log"
 import { accountForget } from "../account-core/src/calls/forget"
 import { sessionFailure, signedOut } from "./account-session-outcome"
@@ -192,16 +193,20 @@ async function runVerb(dependencies: AccountCommandDependencies, args: readonly 
       return runAccountStore(accountStoreDependencies(dependencies.api, dependencies), flags)
     case "devices":
       return runDevicesVerb(dependencies, sessionOf(dependencies), flags)
-    case "sign-in":
+    case "sign-in": {
+      // Taken before anything runs, so no child of this sign-in inherits it.
+      const deviceCodeStarter = takeDeviceCodeStarter(process.env)
       return runSignInVerb(
         {
           ...dependencies,
+          ...(deviceCodeStarter === undefined ? {} : { deviceCodeStarter }),
           session: sessionOf(dependencies),
           setUpDeviceService: dependencies.setUpDeviceService ?? (async () => "not_on"),
           custody: processCustodyLog(),
         },
         flags,
       )
+    }
     case "retire-sync": {
       // The desktop's discard of its own sealed session (#12280): the pin of that account is retired.
       const account = flags[0] === "--account" && flags.length === 2 ? flags[1] : undefined

@@ -22,6 +22,8 @@ export interface SignInVerbDependencies {
   readonly home?: string
   /** The custody log this run writes (security design 8.2), unless the program that started it records the call. */
   readonly custody?: CustodyLog
+  /** The device-code mint's starter the caller handed in (device-code-starter.ts); absent, the code is anonymous. */
+  readonly deviceCodeStarter?: string
 }
 
 /**

@@ -48,6 +48,12 @@ export type DeviceLoginOptions = {
   readonly replacing?: MachineDevice
   /** This machine's hardware digest (#6503), sent only when the service advertises machine identity. */
   readonly machineDigest?: string
+  /**
+   * The access token of another device already signed in to the same account (the owner's app). Sent as the bearer of
+   * the device-code mint and nowhere else, so the service records that device as the code's starter and lets the same
+   * account approve it without a fresh browser sign-in. A token the service does not trust only makes the code anonymous.
+   */
+  readonly starter?: string
   readonly now?: () => number
   readonly sleep?: (ms: number) => Promise<void>
 }
@@ -119,6 +125,9 @@ async function saveOrUnlink(session: Session, credentials: Parameters<Session["s
   }
 }
 
+const withStarter = (init: RequestInit, starter: string | undefined): RequestInit =>
+  starter === undefined ? init : { ...init, headers: { ...init.headers, authorization: `Bearer ${starter}` } }
+
 async function authorizeDevice(
   session: Session,
   options: DeviceLoginOptions,
@@ -127,13 +136,13 @@ async function authorizeDevice(
 ): Promise<DeviceLoginResult> {
   const minted = parseReply(
     deviceCodeSchema,
-    await session.request(
-      "/v1/device/code",
+    await session.request("/v1/device/code", withStarter(
       jsonRequest({
         client: { name: options.name, platform: options.platform },
         ...(replace === undefined ? {} : { replace }),
       }),
-    ),
+      options.starter,
+    )),
   )
   const uri = new URL(minted.verificationUri)
   if (uri.protocol !== "https:" && !(uri.protocol === "http:" && uri.hostname === "127.0.0.1" && uri.port !== "")) {

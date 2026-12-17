@@ -212,6 +212,7 @@ async function signInWithCode(
       onUserCode: (code) => emit({ event: "code", ...code }),
       // The SDK never removes a device to make room: the list goes back to the caller with the refusal.
       replaceDevice: async () => options.replace,
+      ...(dependencies.deviceCodeStarter === undefined ? {} : { starter: dependencies.deviceCodeStarter }),
     },
   )
   if (signedIn.kind === "ok") {

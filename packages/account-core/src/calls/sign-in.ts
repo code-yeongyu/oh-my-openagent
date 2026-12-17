@@ -62,6 +62,8 @@ export type SignInRequest = {
   readonly chooseDevice?: ChooseDevice
   /** Whether to replace this machine's earlier device when the service names one; absent, it is not replaced. */
   readonly replaceDevice?: (existing: MachineDevice) => Promise<boolean>
+  /** Another signed-in device's access token, sent only on the device-code mint (device-flow.ts `starter`). */
+  readonly starter?: string
   /**
    * Cancels the sign-in. The commit point is the request that turns the approval into a granted device together with
    * the store write after it; an abort never splits it. Before it, the call answers `cancelled`: nothing is stored and
@@ -157,6 +159,7 @@ async function signIn(deps: SignInDependencies, request: SignInRequest): Promise
         platform,
         chooseDevice,
         replaceDevice: request.replaceDevice ?? (async () => false),
+        ...(request.starter === undefined ? {} : { starter: request.starter }),
         ...(digest === undefined ? {} : { machineDigest: digest }),
         ...(deps.now === undefined ? {} : { now: deps.now }),
         ...(deps.sleep === undefined ? {} : { sleep: deps.sleep }),
