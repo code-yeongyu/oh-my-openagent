@@ -396,9 +396,19 @@ export function isOmoNativeTelemetryConfigEnabled(
   const neutral: Record<string, string | undefined> = { ...env }
   for (const key of CONFIG_SELECTION_ENV_KEYS) delete neutral[key]
   const shared = selection === undefined ? neutral : withConfigSelection(neutral, selection)
-  // The account's own home, unless the record names the home its writer read (HOME, or USERPROFILE on Windows).
-  if (shared.HOME === undefined && shared.USERPROFILE === undefined) shared.HOME = accountHomeDir
-  return configEnabled(options, eventCtx, shared)
+  return configEnabled(options, eventCtx, withAccountHome(shared, accountHomeDir))
+}
+
+/**
+ * The account's own home, unless the env names the home its writer read (HOME, or USERPROFILE on Windows). Every
+ * gate that judges a record by its writer's config selection uses it, so one injected account home decides them all
+ * (#14187): a selection without a home must not fall back to whatever home the reading process happens to have.
+ */
+export function withAccountHome(
+  env: Readonly<Record<string, string | undefined>>,
+  accountHomeDir: string = userInfo().homedir,
+): Record<string, string | undefined> {
+  return env.HOME === undefined && env.USERPROFILE === undefined ? { ...env, HOME: accountHomeDir } : { ...env }
 }
 
 function configEnabled(

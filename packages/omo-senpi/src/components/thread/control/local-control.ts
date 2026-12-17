@@ -79,7 +79,7 @@ export function createLocalControl(
       if (await largeTranscript(session.sessionPath)) throw refuseWith(transcriptTooLarge())
       return port.getMessages(routing)
     },
-    waitSettled: async (timeoutMs, signal) => {
+    waitSettled: async (timeoutMs, signal, goal) => {
       const { watchSession } = port
       if (watchSession === undefined)
         throw refuseWith(refusal("control.wait_unsupported", { thread: threadId }, { command: "subscribe_sessions" }))
@@ -92,6 +92,8 @@ export function createLocalControl(
         timeoutMs,
         signal,
         options.waitTimers,
+        goal,
+        () => port.getState(routing, threadId),
       )
     },
     // The same rule thread_list applies: a queued or approval-waiting thread is mid-turn (tools/thread-state.ts).

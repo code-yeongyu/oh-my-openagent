@@ -6,6 +6,33 @@
   },
   "scenarios": [
     {
+      "id": "threads.messages/messages-refuses-session",
+      "row": "threads.messages",
+      "principal": { "kind": "session", "session_id": "session-1" },
+      "kind": "refusal",
+      "refusal": "sender_not_allowed",
+      "input": { "thread": "t-1" },
+      "expect": [{ "port": "host", "op": "get_messages", "count": 0 }]
+    },
+    {
+      "id": "threads.messages/messages-refuses-connector",
+      "row": "threads.messages",
+      "principal": { "kind": "connector", "binding": "binding-1" },
+      "kind": "refusal",
+      "refusal": "sender_not_allowed",
+      "input": { "thread": "t-1" },
+      "expect": [{ "port": "host", "op": "get_messages", "count": 0 }]
+    },
+    {
+      "id": "threads.messages/messages-refuses-service",
+      "row": "threads.messages",
+      "principal": { "kind": "service" },
+      "kind": "refusal",
+      "refusal": "sender_not_allowed",
+      "input": { "thread": "t-1" },
+      "expect": [{ "port": "host", "op": "get_messages", "count": 0 }]
+    },
+    {
       "id": "threads.attach/authority-base",
       "row": "threads.attach",
       "kind": "effect",

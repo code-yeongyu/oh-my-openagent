@@ -253,8 +253,8 @@ describe("omo-senpi task component wiring", () => {
     // host pre-warm's session_start (revival) plus its default `intent` edge (message_update);
     // the pre-warm registers nothing on win32, where task children never use a host
     const prewarmEvents = process.platform === "win32" ? [] : ["session_start", "message_update"]
-    // child-parent wiring's wakes for the parent's approval mode (#12853)
-    const parentModeWakeEvents = ["session_start", "turn_start"]
+    // Child-parent wiring follows the parent's approval mode until the session retires.
+    const parentPermissionEvents = ["session_start", "turn_start", "session_shutdown"]
     expect(pi.handlers.map((handler) => handler.event).sort()).toEqual(
       [
         "before_provider_request",
@@ -266,7 +266,7 @@ describe("omo-senpi task component wiring", () => {
         "session_shutdown",
         "session_start",
         ...prewarmEvents,
-        ...parentModeWakeEvents,
+        ...parentPermissionEvents,
       ].sort(),
     )
   })

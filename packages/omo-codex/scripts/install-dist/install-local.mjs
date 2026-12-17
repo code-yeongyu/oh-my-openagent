@@ -1,5 +1,5 @@
 #!/usr/bin/env node
-// omo-codex-install:41dde5b5e78c614aecf3903712187a423e8620d522446709c8a9cd219aa377a6:254a16f7e69c3fb5cbfc27fc55680e695d46b43cb0d14694257674c77de11ee6
+// omo-codex-install:17a4367060922f3e1032135db1e52842e66695a73f01ffba4970de768add12b4:05370c2c62a9f663fac920a77a425dbfa55b4806aeffcf477eec026e40d37e34
 var __esm = (fn, res, err) => () => {
   if (fn)
     try {
@@ -19593,7 +19593,7 @@ var package_default;
 var init_package = __esm(() => {
   package_default = {
     name: "@oh-my-opencode/omo-codex",
-    version: "5.1.139",
+    version: "5.1.142",
     type: "module",
     private: true,
     description: "Codex harness adapter for oh-my-openagent. Vendored Codex plugin namespace (omo) + TypeScript installer + telemetry.",
@@ -22169,6 +22169,15 @@ function delay(milliseconds) {
 }
 
 // packages/omo-codex/src/install/toml-setting-reader.ts
+function hasTomlSetting(config, keyPath) {
+  const targetPath = parseTomlDottedKey(keyPath);
+  if (!targetPath)
+    return false;
+  return hasTomlAssignment(config, (tablePath, settingPath) => {
+    const fullPath = [...tablePath, ...settingPath];
+    return fullPath.length === targetPath.length && fullPath.every((part, index) => part === targetPath[index]);
+  });
+}
 function hasTomlRootDottedKeyPrefix(config, rootKey) {
   return hasTomlAssignment(config, (tablePath, settingPath) => tablePath.length === 0 && settingPath.length > 1 && settingPath[0] === rootKey);
 }
@@ -22416,14 +22425,52 @@ trusted_hash = ${JSON.stringify(state.trustedHash)}
   return replaceOrInsertSetting(config, section, "trusted_hash", JSON.stringify(state.trustedHash));
 }
 function ensurePluginMcpEnabled(config, pluginKey, serverName, enabled) {
-  const header = `plugins.${JSON.stringify(pluginKey)}.mcp_servers.${serverName}`;
-  const section = findTomlSection(config, header);
+  const pluginHeader = `plugins.${JSON.stringify(pluginKey)}`;
+  const header = `${pluginHeader}.mcp_servers.${serverName}`;
   const enabledValue = enabled ? "true" : "false";
-  if (!section)
-    return appendBlock(config, `[${header}]
+  const section = findTomlSection(config, header);
+  if (section)
+    return replaceOrInsertSetting(config, section, "enabled", enabledValue);
+  const pluginSection = findTomlSection(config, pluginHeader);
+  if (pluginSection) {
+    const inline = findInlineMcpServersLine(pluginSection.text);
+    if (inline)
+      return insertInlineMcpServer(config, pluginSection, inline, serverName, enabledValue);
+    if (hasTomlSetting(pluginSection.text, `${pluginHeader}.mcp_servers.${serverName}`))
+      return config;
+    if (hasDottedMcpServersKey(pluginSection.text)) {
+      return replaceOrInsertSetting(config, pluginSection, `mcp_servers.${serverName}.enabled`, enabledValue);
+    }
+  }
+  return appendBlock(config, `[${header}]
 enabled = ${enabledValue}
 `);
-  return replaceOrInsertSetting(config, section, "enabled", enabledValue);
+}
+function findInlineMcpServersLine(sectionText) {
+  let offset = 0;
+  for (const line of sectionText.split(`
+`)) {
+    if (/^\s*(?:mcp_servers|"mcp_servers"|'mcp_servers')\s*=\s*\{/.test(line))
+      return { offset, line };
+    offset += line.length + 1;
+  }
+  return null;
+}
+function hasDottedMcpServersKey(sectionText) {
+  return sectionText.split(`
+`).some((line) => /^\s*(?:mcp_servers|"mcp_servers"|'mcp_servers')\s*\./.test(line));
+}
+function insertInlineMcpServer(config, pluginSection, inline, serverName, enabledValue) {
+  const value = stripUnquotedInlineComment3(inline.line).trimEnd();
+  const body = value.slice(value.indexOf("{") + 1, value.lastIndexOf("}"));
+  if (new RegExp(`(?:^|[{,\\s])(?:${serverName}|"${serverName}"|'${serverName}')\\s*[=.]`).test(body))
+    return config;
+  const closeIndex = value.lastIndexOf("}");
+  const separator = body.trim().length === 0 ? " " : ", ";
+  const head = value.slice(0, closeIndex).trimEnd();
+  const nextLine = `${head}${separator}${serverName} = { enabled = ${enabledValue} } ${inline.line.slice(closeIndex)}`;
+  const lineStart = pluginSection.start + inline.offset;
+  return config.slice(0, lineStart) + nextLine + config.slice(lineStart + inline.line.length);
 }
 function removeStaleContext7PlaceholderMcp(config) {
   return removeTomlSections(config, (header, section) => header === "mcp_servers.context7" && isContext7PlaceholderSection(section.text));

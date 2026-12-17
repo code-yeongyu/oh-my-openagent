@@ -130,6 +130,15 @@ function fail(code: ThreadErrorCode, message: string, nextAction: string): Threa
   return { kind: "error", error: threadToolFailure(code, message, nextAction) }
 }
 
+export const staleEntryCursor = (): Extract<ThreadTranscriptReadResult, { kind: "error" }> => ({
+  kind: "error",
+  error: threadToolFailure(
+    "cursor_stale",
+    "The transcript changed after this cursor was issued, so its position no longer names the same entries.",
+    "Re-read the thread without a cursor to restart from a current revision.",
+  ),
+})
+
 function isPositiveInteger(value: number): boolean {
   return Number.isSafeInteger(value) && value > 0
 }
@@ -391,12 +400,6 @@ export function readTranscript(source: ThreadReadSourceRef, opts: ThreadReadOpti
       : [...entries]
   const viewRevision = (revision: string): string => revision + (messageView ? ".m" : "")
 
-  const stale = (): ThreadTranscriptReadResult =>
-    fail(
-      "cursor_stale",
-      "The transcript changed after this cursor was issued, so its position no longer names the same entries.",
-      "Re-read the thread without a cursor to restart from a current revision.",
-    )
   const missing = (path: string): ThreadTranscriptReadResult =>
     fail(
       "not_found",
@@ -432,10 +435,10 @@ export function readTranscript(source: ThreadReadSourceRef, opts: ThreadReadOpti
   }
 
   if (cursor?.direction === "file_scan") {
-    if (source.kind !== "jsonl") return stale()
+    if (source.kind !== "jsonl") return staleEntryCursor()
     const page = readRecoveryPage(source.path, cursor, tailItems, maxBytes)
     if (page === "missing") return missing(source.path)
-    if (page === "changed") return stale()
+    if (page === "changed") return staleEntryCursor()
     return {
       kind: "ok",
       source: "session_jsonl",
@@ -457,10 +460,10 @@ export function readTranscript(source: ThreadReadSourceRef, opts: ThreadReadOpti
     const count = fileTail?.count ?? tailItems
     const tail = loadJsonlTail(source.path, count, messageView ? sessionMessage : (entry) => entry)
     if (tail === "missing") return missing(source.path)
-    if (tail === "changed") return stale()
+    if (tail === "changed") return staleEntryCursor()
     const revision = viewRevision(tailRevisionOf(tail))
     if (fileTail !== undefined && (fileTail.revision !== revision || fileTail.before > tail.entries.length))
-      return stale()
+      return staleEntryCursor()
     if (
       tail.size > THREAD_READ_MAX_BYTES &&
       !(messageView ? tail.entries.length > 0 : tail.entries.some((entry) => sessionMessage(entry) !== undefined))
@@ -499,7 +502,7 @@ export function readTranscript(source: ThreadReadSourceRef, opts: ThreadReadOpti
       skipped_lines: tail.skippedLines,
     }
   }
-  if (fileTail !== undefined) return stale()
+  if (fileTail !== undefined) return staleEntryCursor()
 
   let loaded: LoadedSource
   let readSourceKind: ThreadReadSource
@@ -519,7 +522,7 @@ export function readTranscript(source: ThreadReadSourceRef, opts: ThreadReadOpti
 
   const revision = viewRevision(revisionOf(loaded.entries))
 
-  if (cursor !== null && cursor.revision !== revision) return stale()
+  if (cursor !== null && cursor.revision !== revision) return staleEntryCursor()
 
   const entries = viewed(loaded.entries)
   const base: Omit<ThreadTranscriptReadOk, "items" | "truncated" | "next_cursor" | "encoded_bytes"> = {

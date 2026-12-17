@@ -5,9 +5,9 @@ import { prepareCreate, type SdkCreateRequest } from "./first-prompt"
 import { listAcross } from "../../remote/lazy-ops"
 import { listInView, type CoreListRequest } from "../reads"
 import { sessionControls } from "./controls"
+import { inspectSessions } from "./inspect"
 import { waitWithinCallBudget } from "../../../call-budget/call-deadline"
 import {
-  type ThreadCreateInput,
   type ThreadHandoffInput,
   type ThreadReadInput,
   type ThreadSendInput,
@@ -189,5 +189,6 @@ export function sessionOperations(surface: ThreadToolSurfaceOptions, operator?: 
         call.signal,
       ),
     ...sessionControls(execution, operator),
+    ...inspectSessions(execution),
   }
 }

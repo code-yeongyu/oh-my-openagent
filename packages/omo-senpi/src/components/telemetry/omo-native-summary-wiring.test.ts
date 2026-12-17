@@ -62,6 +62,8 @@ async function runSession(
     env: { ...createEnabledEnv(agentDir), ...variant.env },
     hashSessionId: (raw) => `hashed:${raw}`,
     isConfigEnabled: () => variant.configEnabled ?? true,
+    // The shared-queue verdict reads the account home's root switch; the machine's own ~/.omo must not decide (#14187).
+    accountHomeDir: agentDir,
     now: FIXED_NOW,
     osProvider: createOsProvider("ack-host"),
     stateDir: join(agentDir, "omo-senpi", "omo-native"),

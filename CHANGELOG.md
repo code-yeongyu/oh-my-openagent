@@ -7,6 +7,24 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+## [5.1.142] - 2026-12-17
+
+### Fixed
+
+- Keep Codex plugin MCP configuration valid when existing settings use dotted keys, inline tables, mixed dotted/inline server values, or literal-quoted keys. Preserve user-defined inline server settings and comments while adding the built-in MCP policies. ([#17044](https://github.com/code-yeongyu/oh-my-openagent/pull/17044))
+- A Claude subscription sign-in on a machine without `claude` installed now downloads and verifies the pinned Claude Code executable before the login runs, instead of failing at once with "Claude Code executable not found". The download shows on the login's progress line, and cancelling the sign-in stops the wait. ([#17040](https://github.com/code-yeongyu/oh-my-openagent/pull/17040), fixes [#12143](https://github.com/code-yeongyu/oh-my-openagent/issues/12143))
+- A dev commit whose automatic beta was skipped because another release was still running now gets its beta once that release ends: a sweep every 15 minutes releases the newest dev commit whose CI is green and which has no beta yet. Before, such a commit waited for the next merge to dev. The sweep and the CI trigger can never start two betas of the same commit: their dispatch runs one after the other per commit, and the second finds the first one's beta. ([#17025](https://github.com/code-yeongyu/oh-my-openagent/issues/17025)) ([#17028](https://github.com/code-yeongyu/oh-my-openagent/pull/17028))
+
+### Added
+
+- Scripts can read raw entries, messages and session state, wait for a reply, and unload a local session without closing it. Thread lookups now respect cancellation and deadlines. ([#17041](https://github.com/code-yeongyu/oh-my-openagent/pull/17041))
+
+## [5.1.140] - 2026-12-17
+
+### Changed
+
+- Bundled Senpi 2026.12.17-3 adds native audio and hosted video input for Astra through Responses. It also preserves the order of queued input and fixes duplicate redaction markers in streamed output. ([#17031](https://github.com/code-yeongyu/oh-my-openagent/pull/17031))
+
 ## [5.1.139] - 2026-12-17
 
 **Ultrawork keeps its notepad after a compaction.** After every compaction, the agent gets a hidden notice naming this session's ultrawork notepad (the file from `mktemp -t ulw-...`), so the "re-read the notepad" rule still works when the summary dropped the path. If the file was deleted, the notice says so and never points at another session's `ulw-*.md`. Thanks to @surlymochan for tracing the cause (code-yeongyu/senpi#8800). ([#16972](https://github.com/code-yeongyu/oh-my-openagent/pull/16972))

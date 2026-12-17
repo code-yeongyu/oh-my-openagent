@@ -23,6 +23,19 @@ export const refusal = (
 export const asRefusal = (failure: ThreadToolFailure): ThreadRefusal =>
   carryProvenance(failure, { kind: "error", ...failure })
 
+export const DEVICE_ADDRESS_HINT = "Address the session on one device with <device>/<session id>."
+
+export function listingFailure(
+  error: unknown,
+  message = "The account's session listing could not be reached.",
+  device?: string,
+): ThreadToolFailure {
+  return threadToolFailure("device_unavailable", message, "Retry when the device service is reachable.", {
+    ...(device === undefined ? {} : { device }),
+    reason: error instanceof Error ? error.message : String(error),
+  })
+}
+
 /** A refusal as the failure a tool result carries (`{ kind: "error", error }`). */
 export function asFailure(refused: ThreadRefusal): ThreadToolFailure {
   const { kind: _kind, candidates: _candidates, ...failure } = refused
@@ -51,7 +64,7 @@ export function localRelayCause<R extends { readonly kind: "ok" }>(
   if (template === undefined || !SILENT_DEVICES.has(template)) return refused
   const devices = idsOf(refused.details?.["devices"])
   const names = idsOf(refused.details?.["device_names"])
-  return asThreadRefusal(
+  return asRefusal(
     textRefusal(
       "address.local_relay_not_ready",
       { devices: labels(devices, names), here: here.here ?? "this device" },
@@ -60,20 +73,18 @@ export function localRelayCause<R extends { readonly kind: "ok" }>(
   )
 }
 
-/** A failure refusal() produced, as the thread tools answer it. */
-const asThreadRefusal = (failure: ThreadToolFailure): ThreadRefusal =>
-  carryProvenance(failure, { kind: "error", ...failure })
-
 /** The core's plain refusal, worded for the thread tools; `thread` is the address part that missed, when one did. */
 export function toolRefusal(core: AddressRefusal, thread?: string, answered?: readonly string[]): ThreadRefusal {
   const details = core.details
+  const template = `address.${core.reason}` as const
   switch (core.reason) {
     case "no_device":
-      return asThreadRefusal(textRefusal("address.no_device", { typed: core.typed }, details))
+    case "device_offline":
+      return asRefusal(textRefusal(template, { typed: core.typed }, details))
     case "devices_share_name":
-      return asThreadRefusal(
+      return asRefusal(
         textRefusal(
-          "address.devices_share_name",
+          template,
           {
             count: String(core.details.candidates.length),
             online: core.details.candidates.every((row) => row.online) ? "online " : "",
@@ -83,22 +94,12 @@ export function toolRefusal(core: AddressRefusal, thread?: string, answered?: re
         ),
       )
     case "devices_share_prefix":
-      return asThreadRefusal(
-        textRefusal(
-          "address.devices_share_prefix",
-          { count: String(core.details.candidates.length), typed: core.typed },
-          details,
-        ),
+      return asRefusal(
+        textRefusal(template, { count: String(core.details.candidates.length), typed: core.typed }, details),
       )
-    case "device_offline":
-      return asThreadRefusal(textRefusal("address.device_offline", { typed: core.typed }, details))
     case "listing_incomplete":
-      return asThreadRefusal(
-        textRefusal(
-          "address.listing_incomplete",
-          { devices: labels(core.details.devices, core.details.device_names) },
-          details,
-        ),
+      return asRefusal(
+        textRefusal(template, { devices: labels(core.details.devices, core.details.device_names) }, details),
       )
     case "device_unanswered": {
       const slow: string[] = []
@@ -123,9 +124,9 @@ export function toolRefusal(core: AddressRefusal, thread?: string, answered?: re
         answered === undefined || answered.length === 0
           ? retry
           : `${retry} If the session should be on a device that answered, its file is not where that device looks for sessions.`
-      return asThreadRefusal(
+      return asRefusal(
         textRefusal(
-          "address.device_unanswered",
+          template,
           {
             answered: answered === undefined || answered.length === 0 ? "" : ` (${answered.join(", ")})`,
             target: thread === undefined ? "it" : `session ${thread}`,
@@ -137,32 +138,12 @@ export function toolRefusal(core: AddressRefusal, thread?: string, answered?: re
       )
     }
     case "remote_unavailable":
-      return asThreadRefusal(
-        textRefusal(
-          "address.remote_unavailable",
-          {
-            device: deviceLabel({ id: core.details.device, name: core.details.device_name }),
-            thread: core.details.thread,
-          },
-          details,
-        ),
-      )
     case "wake_unavailable":
     case "lookup_unavailable":
-      return asThreadRefusal(
-        textRefusal(
-          core.reason === "wake_unavailable" ? "address.wake_unavailable" : "address.lookup_unavailable",
-          {
-            device: deviceLabel({ id: core.details.device, name: core.details.device_name }),
-            thread: core.details.thread,
-          },
-          details,
-        ),
-      )
     case "no_thread_on_device":
-      return asThreadRefusal(
+      return asRefusal(
         textRefusal(
-          "address.no_thread_on_device",
+          template,
           {
             device: deviceLabel({ id: core.details.device, name: core.details.device_name }),
             thread: core.details.thread,
