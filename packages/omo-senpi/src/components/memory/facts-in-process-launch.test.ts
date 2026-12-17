@@ -103,6 +103,7 @@ async function launchFactsChild(
   const cancelled = await launchFactsInProcess({
     runId,
     runDir,
+    childWorkDir: identity.paths.childWork,
     payload: {
       version: 1,
       identity: identity.id,

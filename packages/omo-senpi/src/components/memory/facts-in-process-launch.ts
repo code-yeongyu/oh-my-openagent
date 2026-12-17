@@ -32,6 +32,8 @@ type ResolvedChildModel = NonNullable<StartChildInput["model"]>
 type FactsInProcessLaunchInput = {
   readonly runId: string
   readonly runDir: string
+  /** The identity's stable child work dir (`MemoryIdentityPaths.childWork`), used as the child's cwd. */
+  readonly childWorkDir: string
   /** A conversation batch, or text that is already the extractor's input (onboarding's session digests). */
   readonly payload: FactsPayload | string
   readonly oversized?: boolean
@@ -143,7 +145,7 @@ async function launchCandidate(
     ...(input.options.createRunner === undefined ? {} : { createRunner: input.options.createRunner }),
     ...(createSession === undefined ? {} : { createSession }),
     setup: async () => {
-      await mkdir(input.options.identity.paths.childWork, { recursive: true, mode: 0o700 })
+      await mkdir(input.childWorkDir, { recursive: true, mode: 0o700 })
       await chmod(payloadPath, 0o600).catch((error: unknown) => {
         if (!(error instanceof Error) || !("code" in error) || error.code !== "ENOENT") throw error
       })
@@ -212,7 +214,7 @@ function buildStart(
     taskId: `facts-${input.runId}`,
     // One stable, pre-created cwd and no persisted session: a background run leaves no session record or new
     // folder-trust decision in any harness (senpi#8850). Run artifacts still live in runDir.
-    cwd: input.options.identity.paths.childWork,
+    cwd: input.childWorkDir,
     sessionDir: input.runDir,
     ephemeralSession: true,
     agentDir: resolveAgentHome({ env: input.env }),
