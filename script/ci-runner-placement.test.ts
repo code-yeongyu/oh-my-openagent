@@ -91,6 +91,12 @@ function events(trigger: string): Event[] {
       return [
         { name: "same-repo pull request", trusted: true, switchTrusted: true, github: pr(REPOSITORY) },
         {
+          name: "same-repo pull request by the agent account",
+          trusted: true,
+          switchTrusted: true,
+          github: pr(REPOSITORY, "doribot-ai"),
+        },
+        {
           name: "same-repo pull request by another author",
           trusted: true,
           switchTrusted: false,
@@ -102,6 +108,12 @@ function events(trigger: string): Event[] {
           trusted: false,
           switchTrusted: false,
           github: pr(FORK, "code-yeongyu"),
+        },
+        {
+          name: "fork pull request under the agent account's login",
+          trusted: false,
+          switchTrusted: false,
+          github: pr(FORK, "doribot-ai"),
         },
       ]
     case "push":
@@ -644,6 +656,7 @@ describe("macOS and Windows runner switches (#16412, #16742)", () => {
   }
   const push = base("push", REPOSITORY)
   const ownPr = pr(REPOSITORY)
+  const agentPr = pr(REPOSITORY, "doribot-ai")
 
   test.each([
     ["instabox-macos", ["macos-combined-1", "macos-combined-2", "macos-combined-3", "native-binary-parity"]],
@@ -651,14 +664,14 @@ describe("macOS and Windows runner switches (#16412, #16742)", () => {
   ] as const)(
     "#given OMO_MACOS_RUNNER=%s #then ci.yml's macOS legs take it for a push and for our own pull request",
     (label, jobs) => {
-      for (const github of [push, ownPr])
+      for (const github of [push, ownPr, agentPr])
         for (const name of jobs) expect(labelsOfJob(name, github, { OMO_MACOS_RUNNER: label })).toContain(label)
     },
   )
 
   test("#given OMO_WINDOWS_RUNNER #then ci.yml's Windows legs take it for a push and for our own pull request", () => {
     const label = "blacksmith-8vcpu-windows-2025"
-    for (const github of [push, ownPr])
+    for (const github of [push, ownPr, agentPr])
       for (const name of [
         "test-windows-1",
         "test-windows-2",
