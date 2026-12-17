@@ -77,6 +77,9 @@ export function wireHarness(sessionId?: string, options: HarnessOptions = {}) {
       parentState: () => ({ kind: "idle" as const }),
     },
     lifecycle: {
+      stopRecovery: () => {
+        order.push("stopRecovery")
+      },
       suspendOnSessionShutdown: async (input: SuspendInput) => {
         calls.push(input)
         order.push("suspend")
@@ -97,6 +100,9 @@ export function wireHarness(sessionId?: string, options: HarnessOptions = {}) {
       },
     } satisfies Partial<TaskLifecycle> as unknown as TaskLifecycle,
     manager: {
+      settleLaunchesForShutdown: async () => {
+        order.push("settleLaunchesForShutdown")
+      },
       get: (taskId: string) => records[taskId],
       residentTaskIds: () => [...(options.resident ?? [])],
       list: (scope: { scope: "all" } | { scope: "parent-session"; session_id: string }) =>
