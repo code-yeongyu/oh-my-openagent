@@ -13,8 +13,8 @@ describe("updateTarget", () => {
       const root = "/tmp/custom-bun/install/global/node_modules/omo-ai"
       expect(updateTarget(root, "linux", "5.1.1", "/home/u", noLockfile, "5.1.2")).toEqual({
         manager: "bun",
-        command: "bun add -g omo-ai@5.1.2",
-        argv: ["bun", "add", "-g", "omo-ai@5.1.2"],
+        command: "bun add -g --trust omo-ai@5.1.2",
+        argv: ["bun", "add", "-g", "--trust", "omo-ai@5.1.2"],
         env: { BUN_INSTALL: "/tmp/custom-bun" },
       })
     })
@@ -23,13 +23,15 @@ describe("updateTarget", () => {
       const hasBunLock = (path: string) => path.replace(/\\/g, "/") === "/home/u/bun.lock"
       expect(updateTarget("/home/u/node_modules/omo-ai", "linux", "5.1.1", "/home/u", hasBunLock, "5.1.2")).toEqual({
         manager: "bun",
-        command: "bun add -g omo-ai@5.1.2",
-        argv: ["bun", "add", "-g", "omo-ai@5.1.2"],
+        command: "bun add -g --trust omo-ai@5.1.2",
+        argv: ["bun", "add", "-g", "--trust", "omo-ai@5.1.2"],
       })
     })
 
     test("#then an npm install pins omo-ai@<version>", () => {
-      expect(updateTarget("/tmp/prefix/lib/node_modules/omo-ai", "linux", "5.1.1", "/home/u", noLockfile, "5.1.2")).toEqual({
+      expect(
+        updateTarget("/tmp/prefix/lib/node_modules/omo-ai", "linux", "5.1.1", "/home/u", noLockfile, "5.1.2"),
+      ).toEqual({
         manager: "npm",
         command: "npm i -g omo-ai@5.1.2",
         argv: ["npm", "i", "-g", "omo-ai@5.1.2"],
@@ -37,7 +39,14 @@ describe("updateTarget", () => {
     })
 
     test("#then a beta install pins the exact beta version instead of the beta tag", () => {
-      const target = updateTarget("/tmp/prefix/lib/node_modules/omo-ai", "linux", "5.0.0-0.beta.90", "/home/u", noLockfile, "5.0.0-0.beta.91")
+      const target = updateTarget(
+        "/tmp/prefix/lib/node_modules/omo-ai",
+        "linux",
+        "5.0.0-0.beta.90",
+        "/home/u",
+        noLockfile,
+        "5.0.0-0.beta.91",
+      )
       expect(target.argv).toEqual(["npm", "i", "-g", "omo-ai@5.0.0-0.beta.91"])
     })
   })
@@ -45,7 +54,8 @@ describe("updateTarget", () => {
 
 describe("omo update against the channel dist-tag", () => {
   const bunRootPath = "/tmp/custom-bun/install/global/node_modules/omo-ai"
-  const resolveBunUpdate = (targetVersion?: string) => updateTarget(bunRootPath, "linux", "5.1.1", "/home/u", () => false, targetVersion)
+  const resolveBunUpdate = (targetVersion?: string) =>
+    updateTarget(bunRootPath, "linux", "5.1.1", "/home/u", () => false, targetVersion)
   const resolveNpmUpdate = (targetVersion?: string) =>
     updateTarget("/tmp/prefix/lib/node_modules/omo-ai", "linux", "5.1.1", "/home/u", () => false, targetVersion)
 
@@ -53,6 +63,7 @@ describe("omo update against the channel dist-tag", () => {
     distTags: Record<string, string> | null
     versions: string[]
     status?: number
+    engine?: string
     resolveUpdate?: (targetVersion?: string) => ReturnType<typeof updateTarget>
   }) {
     const spawned: Array<{ command: string; args: string[]; env: NodeJS.ProcessEnv }> = []
@@ -70,7 +81,7 @@ describe("omo update against the channel dist-tag", () => {
         readInstalled: () => {
           const omo = options.versions[Math.min(reads, options.versions.length - 1)] ?? "unknown"
           reads += 1
-          return { omo, engine: "2026.9.29" }
+          return { omo, engine: options.engine ?? "2026.9.29" }
         },
         run: async (command: string, args: string[], runOptions: { env?: NodeJS.ProcessEnv } = {}) => {
           spawned.push({ command, args, env: runOptions.env ?? {} })
@@ -86,11 +97,13 @@ describe("omo update against the channel dist-tag", () => {
     const h = harness({ distTags: { latest: "5.1.2", beta: "5.0.0-0.beta.99" }, versions: ["5.1.1", "5.1.1"] })
     const code = await runSelfUpdate(["update"], h.options)
     expect(code).not.toBe(0)
-    expect(h.spawned.map((call) => [call.command, ...call.args])).toEqual([["bun", "add", "-g", "omo-ai@5.1.2"]])
-    expect(h.lines).toEqual(["omo is updated via bun: bun add -g omo-ai@5.1.2"])
+    expect(h.spawned.map((call) => [call.command, ...call.args])).toEqual([
+      ["bun", "add", "-g", "--trust", "omo-ai@5.1.2"],
+    ])
+    expect(h.lines).toEqual(["omo is updated via bun: bun add -g --trust omo-ai@5.1.2"])
     expect(h.errors).toEqual([
       "omo is still 5.1.1; 5.1.2 is published",
-      "omo: update failed; retry with: bun add -g omo-ai@5.1.2",
+      "omo: update failed; retry with: bun add -g --trust omo-ai@5.1.2",
     ])
   })
 
@@ -98,13 +111,15 @@ describe("omo update against the channel dist-tag", () => {
     const h = harness({ distTags: { latest: "5.1.2" }, versions: ["5.1.1", "5.1.2"] })
     const code = await runSelfUpdate(["update"], h.options)
     expect(code).toBe(0)
-    expect(h.spawned).toEqual([{
-      command: "bun",
-      args: ["add", "-g", "omo-ai@5.1.2"],
-      env: { PATH: "/usr/bin", BUN_INSTALL: "/tmp/custom-bun" },
-    }])
+    expect(h.spawned).toEqual([
+      {
+        command: "bun",
+        args: ["add", "-g", "--trust", "omo-ai@5.1.2"],
+        env: { PATH: "/usr/bin", BUN_INSTALL: "/tmp/custom-bun" },
+      },
+    ])
     expect(h.lines).toEqual([
-      "omo is updated via bun: bun add -g omo-ai@5.1.2",
+      "omo is updated via bun: bun add -g --trust omo-ai@5.1.2",
       "omo 5.1.1 -> 5.1.2 (engine: senpi 2026.9.29)",
     ])
     expect(h.errors).toEqual([])
@@ -126,6 +141,14 @@ describe("omo update against the channel dist-tag", () => {
     expect(h.errors).toEqual([])
   })
 
+  test("#given the installed version equals the dist-tag but the engine tree cannot be resolved #then it exits non-zero naming the reinstall command and runs no install", async () => {
+    const h = harness({ distTags: { latest: "5.1.2" }, versions: ["5.1.2"], engine: "unknown" })
+    const code = await runSelfUpdate(["update"], h.options)
+    expect(code).toBe(1)
+    expect(h.spawned).toEqual([])
+    expect(h.errors.join("\n")).toContain("bun add -g --trust omo-ai@5.1.2")
+  })
+
   test("#given a beta install #then it follows the beta dist-tag", async () => {
     const h = harness({
       distTags: { latest: "5.1.2", beta: "5.0.0-0.beta.99" },
@@ -141,10 +164,10 @@ describe("omo update against the channel dist-tag", () => {
     const h = harness({ distTags: null, versions: ["5.1.1", "5.1.2"] })
     const code = await runSelfUpdate(["update"], h.options)
     expect(code).toBe(0)
-    expect(h.spawned.map((call) => [call.command, ...call.args])).toEqual([["bun", "add", "-g", "omo-ai"]])
+    expect(h.spawned.map((call) => [call.command, ...call.args])).toEqual([["bun", "add", "-g", "--trust", "omo-ai"]])
     expect(h.lines).toEqual([
       "omo: could not confirm the latest omo-ai version from the npm registry; installing the unpinned omo-ai",
-      "omo is updated via bun: bun add -g omo-ai",
+      "omo is updated via bun: bun add -g --trust omo-ai",
       "omo 5.1.1 -> 5.1.2 (engine: senpi 2026.9.29)",
     ])
   })
@@ -154,6 +177,6 @@ describe("omo update against the channel dist-tag", () => {
     const code = await runSelfUpdate(["update", "--dry-run"], h.options)
     expect(code).toBe(0)
     expect(h.spawned).toEqual([])
-    expect(h.lines).toEqual(["omo is updated via bun: bun add -g omo-ai@5.1.2"])
+    expect(h.lines).toEqual(["omo is updated via bun: bun add -g --trust omo-ai@5.1.2"])
   })
 })

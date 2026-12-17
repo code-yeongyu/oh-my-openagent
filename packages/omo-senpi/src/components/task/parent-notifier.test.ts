@@ -5,7 +5,10 @@ import type { SenpiExtensionAPI } from "../../extension/types"
 import { createParentNotifier } from "./parent-notifier"
 
 type SentMessage = { readonly message: Record<string, unknown>; readonly options: Record<string, unknown> | undefined }
-type SentUserMessage = { readonly content: string | readonly Record<string, unknown>[]; readonly options: { deliverAs?: "steer" | "followUp" } | undefined }
+type SentUserMessage = {
+  readonly content: string | readonly Record<string, unknown>[]
+  readonly options: { deliverAs?: "steer" | "followUp" } | undefined
+}
 
 function fakePi(): SenpiExtensionAPI & { readonly sent: SentMessage[]; readonly userSent: SentUserMessage[] } {
   const sent: SentMessage[] = []
@@ -28,15 +31,28 @@ function fakePi(): SenpiExtensionAPI & { readonly sent: SentMessage[]; readonly 
   }
 }
 
-type Delivered = { content: string; deliverAs: "steer" | "followUp" }
+type Delivered = { content: string; deliverAs: "steer" | "followUp"; runRefs: readonly unknown[] }
 
 // A manually-driven flush scheduler stands in for the production batch-window timer so the tests
 // control exactly when the deferred flush runs (everything enqueued before it batches together).
-function coordinatorWithManualFlush(delivered: Delivered[]): { coordinator: IdleInjectionCoordinator; runFlush: () => void } {
+function coordinatorWithManualFlush(delivered: Delivered[]): {
+  coordinator: IdleInjectionCoordinator
+  runFlush: () => void
+} {
   let pending: (() => void) | undefined
   const coordinator = new IdleInjectionCoordinator(
-    (message, options) => delivered.push({ content: message.content, deliverAs: options.deliverAs }),
-    { scheduleFlush: (flush) => { pending = flush } },
+    (_message, options) => {
+      delivered.push({
+        content: options.items.map((item) => item.content).join("\n\n"),
+        deliverAs: options.deliverAs,
+        runRefs: options.items.map((item) => item.runRef),
+      })
+    },
+    {
+      scheduleFlush: (flush) => {
+        pending = flush
+      },
+    },
   )
   return {
     coordinator,
@@ -87,6 +103,7 @@ describe("createParentNotifier batched injection delivery", () => {
       {
         key: "task-completion:st_1",
         source: "task-completion",
+        runRef: { kind: "task", id: "st_1" },
         customType: "senpi-task.completion",
         content: "st_1 completed",
         display: false,
@@ -101,9 +118,14 @@ describe("createParentNotifier batched injection delivery", () => {
     const delivered: Delivered[] = []
     const failures: Array<{ taskIds: readonly string[]; error: unknown }> = []
     const { coordinator } = coordinatorWithManualFlush(delivered)
-    const notifier = createParentNotifier(fakePi(), coordinator, () => true, (taskIds, error) => {
-      failures.push({ taskIds, error })
-    })
+    const notifier = createParentNotifier(
+      fakePi(),
+      coordinator,
+      () => true,
+      (taskIds, error) => {
+        failures.push({ taskIds, error })
+      },
+    )
     notifier.enqueue(completionMessage("st_1"))
 
     // when the session shuts down (/reload) before the batch window closes
@@ -154,7 +176,7 @@ describe("createParentNotifier batched injection delivery", () => {
     expect(pi.userSent).toHaveLength(0)
   })
 
-  test("#given two near-simultaneous completions #when the batch window closes #then BOTH arrive in ONE steer injection", () => {
+  test("#given completions from different runs #when the batch window closes #then one admission carries each completion with its own reference", () => {
     // given
     const delivered: Delivered[] = []
     const { coordinator, runFlush } = coordinatorWithManualFlush(delivered)
@@ -166,11 +188,14 @@ describe("createParentNotifier batched injection delivery", () => {
     notifier.enqueue(completionMessage("st_2"))
     runFlush()
 
-    // then the parent receives exactly ONE steer carrying both notifications
+    // then one admission carries both, each item tagged with its own run
     expect(delivered).toHaveLength(1)
     expect(delivered[0]?.deliverAs).toBe("steer")
-    expect(delivered[0]?.content).toContain("st_1 completed")
-    expect(delivered[0]?.content).toContain("st_2 completed")
+    expect(delivered[0]?.content).toMatch(/st_1 completed[\s\S]*st_2 completed/)
+    expect(delivered[0]?.runRefs).toEqual([
+      { kind: "task", id: "st_1" },
+      { kind: "task", id: "st_2" },
+    ])
   })
 
   test("#given a re-enqueue of the same completion #when the batch window closes #then the key dedupes to one entry", () => {
@@ -191,10 +216,14 @@ describe("createParentNotifier batched injection delivery", () => {
 
   test("#given an IDLE parent #when two completions land in the same tick #then one microtask steer carries both", async () => {
     // given: no manual scheduler - the idle path flushes itself on the next microtask
-  const delivered: Delivered[] = []
-  const coordinator = new IdleInjectionCoordinator(
-    (message, options) => delivered.push({ content: message.content, deliverAs: options.deliverAs }),
-    )
+    const delivered: Delivered[] = []
+    const coordinator = new IdleInjectionCoordinator((_message, options) => {
+      delivered.push({
+        content: options.items.map((item) => item.content).join("\n\n"),
+        deliverAs: options.deliverAs,
+        runRefs: options.items.map((item) => item.runRef),
+      })
+    })
     const notifier = createParentNotifier(fakePi(), coordinator, () => false)
 
     // when both completions land in the same tick
@@ -206,8 +235,81 @@ describe("createParentNotifier batched injection delivery", () => {
     // then delivery is immediate (no exit race in print mode) and still batched into ONE steer
     expect(delivered).toHaveLength(1)
     expect(delivered[0]?.deliverAs).toBe("steer")
-    expect(delivered[0]?.content).toContain("st_1 completed")
-    expect(delivered[0]?.content).toContain("st_2 completed")
+    expect(delivered[0]?.content).toMatch(/st_1 completed[\s\S]*st_2 completed/)
+  })
+
+  test("#given a delivery listener #when the batch window closes #then each completion is reported delivered only after the flush", () => {
+    // given a streaming parent and a listener for delivered completions
+    const delivered: Delivered[] = []
+    const reported: string[] = []
+    const { coordinator, runFlush } = coordinatorWithManualFlush(delivered)
+    const notifier = createParentNotifier(
+      fakePi(),
+      coordinator,
+      () => true,
+      undefined,
+      undefined,
+      (detail) => {
+        reported.push(detail.task_id)
+      },
+    )
+
+    // when two completions enqueue inside the batch window
+    notifier.enqueue(completionMessage("st_1"))
+    notifier.enqueue(completionMessage("st_2"))
+
+    // then nothing is reported while the parent has not seen them
+    expect(reported).toEqual([])
+
+    // when the batch window closes
+    runFlush()
+
+    // then each delivered completion is reported once
+    expect(delivered).toHaveLength(1)
+    expect(reported).toEqual(["st_1", "st_2"])
+  })
+
+  test("#given a delivery listener #when the flush fails or the coordinator retires #then no completion is reported delivered", () => {
+    // given a coordinator whose delivery throws, and one that retires before its flush
+    const reported: string[] = []
+    const failures: string[] = []
+    const onDelivered = (detail: { readonly task_id: string }) => reported.push(detail.task_id)
+    const onDeliveryFailed = (taskIds: readonly string[]) => failures.push(...taskIds)
+    const throwing = new IdleInjectionCoordinator(
+      () => {
+        throw new Error("host send failed")
+      },
+      { scheduleFlush: () => undefined },
+    )
+    const retiring = coordinatorWithManualFlush([])
+
+    // when
+    createParentNotifier(fakePi(), throwing, () => true, onDeliveryFailed, undefined, onDelivered).enqueue(
+      completionMessage("st_1"),
+    )
+    expect(() => throwing.flushOnIdle()).toThrow("host send failed")
+    createParentNotifier(fakePi(), retiring.coordinator, () => true, onDeliveryFailed, undefined, onDelivered).enqueue(
+      completionMessage("st_2"),
+    )
+    retiring.coordinator.retire()
+
+    // then both go to the rollback receipt and neither is reported delivered
+    expect(failures).toEqual(["st_1", "st_2"])
+    expect(reported).toEqual([])
+  })
+
+  test("#given no coordinator and a delivery listener #when the direct steer is sent #then the completion is reported delivered", () => {
+    // given
+    const reported: string[] = []
+    const notifier = createParentNotifier(fakePi(), undefined, undefined, undefined, undefined, (detail) => {
+      reported.push(detail.task_id)
+    })
+
+    // when
+    notifier.enqueue(completionMessage("st_1"))
+
+    // then
+    expect(reported).toEqual(["st_1"])
   })
 
   test("#given no coordinator is wired #when a completion enqueues #then it falls back to a direct steer on the renderer channel", () => {

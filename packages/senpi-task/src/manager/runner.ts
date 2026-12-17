@@ -4,8 +4,9 @@ import type { ChildHandle as InProcessChildHandle } from "../runners/in-process/
 import { RunnerError, type ChildSpec } from "../runners/in-process"
 import { resolveChildSessionDir } from "../runners/rpc/spawn"
 import { modelSelector } from "../runners/in-process/runtime-fallback-settings"
+import { personaPolicy } from "../runners/rpc/persona-args"
 import { dirname } from "node:path"
-import type { RpcChildHandle, RpcRunnerSpec } from "../runners/types"
+import type { RpcChildHandle, RpcPersona, RpcRunnerSpec } from "../runners/types"
 import { adaptInProcessHandle, adaptRpcHandle, type ManagedChildHandle } from "./child-handle"
 import type { ManagedRunner, ManagedStartSpec } from "./types"
 
@@ -31,22 +32,43 @@ export type InProcessSessionContextProvider = ((spec: ManagedStartSpec) => InPro
 
 export type InProcessRunnerLike = {
   start(spec: ChildSpec): Promise<InProcessChildHandle>
+  startStaged?(
+    spec: ChildSpec,
+  ): Promise<{ readonly handle: InProcessChildHandle; readonly promptText: string; begin(): void }>
   resume?(spec: ChildSpec, sessionPath: string): Promise<InProcessChildHandle>
 }
 
 export type RpcRunnerLike = {
   start(spec: RpcRunnerSpec): Promise<RpcChildHandle>
+  settleTeardowns?(): Promise<void>
 }
 
 export function createInProcessManagedRunner(
   runner: InProcessRunnerLike,
   context: InProcessSessionContextProvider = () => ({}),
 ): ManagedRunner {
+  const startStaged = runner.startStaged?.bind(runner)
   return {
     async start(spec: ManagedStartSpec): Promise<ManagedChildHandle> {
       const childSpec = toChildSpec(spec, context(spec))
       return adaptInProcessHandle(await runner.start(childSpec))
     },
+    ...(startStaged === undefined
+      ? {}
+      : {
+          async startStaged(spec: ManagedStartSpec) {
+            const staged = await startStaged(toChildSpec(spec, context(spec)))
+            const child = adaptInProcessHandle(staged.handle)
+            return {
+              child,
+              firstPrompt: staged.promptText,
+              begin: () => {
+                staged.begin()
+                return { turnId: "initial", outcome: child.waitForOutcome() }
+              },
+            }
+          },
+        }),
     async resume(spec: ManagedStartSpec, sessionPath: string): Promise<ManagedChildHandle> {
       const resolved = context.resolveResumeContext?.(spec)
       if (resolved !== undefined && !resolved.ok) {
@@ -63,8 +85,10 @@ export function createInProcessManagedRunner(
 
 export function createRpcManagedRunner(runner: RpcRunnerLike): ManagedRunner {
   return {
+    settleTeardowns: () => runner.settleTeardowns?.() ?? Promise.resolve(),
     async start(spec: ManagedStartSpec): Promise<ManagedChildHandle> {
       const rpcSpec: RpcRunnerSpec = {
+        ...(spec.probeProviderRequest === true ? { probeProviderRequest: true } : {}),
         task_id: spec.taskId,
         cwd: spec.cwd,
         state_dir: spec.stateDir,
@@ -78,15 +102,34 @@ export function createRpcManagedRunner(runner: RpcRunnerLike): ManagedRunner {
         ...(spec.extensions !== undefined ? { extensions: spec.extensions } : {}),
         ...(spec.memberEnv !== undefined ? { memberEnv: spec.memberEnv } : {}),
         depth: spec.depth,
+        parent_session_id: spec.parentSessionId,
         root_session_id: spec.rootSessionId,
+        ...(spec.traceparent !== undefined ? { traceparent: spec.traceparent } : {}),
+        ...rpcPersona(spec),
       }
       return adaptRpcHandle(await runner.start(rpcSpec))
     },
   }
 }
 
+/**
+ * The persona fields of a managed spec, for every out-of-process launch path (start and respawn). Instructions
+ * no carrier on this platform can hold refuse the launch here (`PersonaTooLargeError`), before any runner I/O.
+ */
+export function rpcPersona(spec: Pick<ManagedStartSpec, keyof RpcPersona>): RpcPersona {
+  const persona = {
+    ...(spec.instructions !== undefined ? { instructions: spec.instructions } : {}),
+    ...(spec.toolAllowlist !== undefined ? { toolAllowlist: spec.toolAllowlist } : {}),
+    ...(spec.toolDenylist !== undefined ? { toolDenylist: spec.toolDenylist } : {}),
+    ...(spec.memberScopedToolNames !== undefined ? { memberScopedToolNames: spec.memberScopedToolNames } : {}),
+  }
+  personaPolicy(persona, process.platform)
+  return persona
+}
+
 function toChildSpec(spec: ManagedStartSpec, context: InProcessSessionContext): ChildSpec {
   return {
+    ...(spec.onProviderRequest === undefined ? {} : { onProviderRequest: spec.onProviderRequest }),
     taskId: spec.taskId,
     cwd: spec.cwd,
     // ManagedStartSpec.stateDir is already join(stateDir, "children", taskId); the session dir

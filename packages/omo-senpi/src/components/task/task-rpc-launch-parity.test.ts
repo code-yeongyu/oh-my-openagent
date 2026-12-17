@@ -1,24 +1,27 @@
 import { mkdtempSync, rmSync } from "node:fs"
-import { createRequire } from "node:module"
 import { tmpdir } from "node:os"
-import { dirname, join } from "node:path"
+import { join } from "node:path"
 import { fileURLToPath } from "node:url"
 import { afterEach, describe, expect, test } from "bun:test"
 
 import type { RpcRunnerSpec } from "@oh-my-opencode/senpi-task"
 import { createRpcModelAdmission } from "@oh-my-opencode/senpi-task/rpc-model-admission"
-import { buildRpcModelCatalogSpawn, type RpcSpawnDescriptor } from "@oh-my-opencode/senpi-task/rpc-spawn"
+import {
+  buildRpcModelCatalogSpawn,
+  declaredSenpiCli,
+  type RpcSpawnDescriptor,
+} from "@oh-my-opencode/senpi-task/rpc-spawn"
+
+import { senpiPackageRoot } from "../../../test-support/senpi-package-root"
 
 const agentDirs: string[] = []
-const mockProviderExtension = fileURLToPath(
-  new URL("../../../scripts/qa/mock-provider/index.ts", import.meta.url),
-)
+const mockProviderExtension = fileURLToPath(new URL("../../../scripts/qa/mock-provider/index.ts", import.meta.url))
 // Snapshot at module load, before any test in this process can mutate process.env:
 // other suites prepend fixture bin dirs to PATH, and a poisoned PATH changes
 // which Senpi launcher the probe resolves.
 const moduleLoadEnv: NodeJS.ProcessEnv = { ...process.env }
-const senpiPackageDir = dirname(createRequire(import.meta.url).resolve("@code-yeongyu/senpi/package.json"))
-const senpiRpcEntry = join(senpiPackageDir, "dist", "rpc-entry.js")
+const senpiPackageDir = senpiPackageRoot()
+const senpiRpcEntry = fileURLToPath(import.meta.resolve("@code-yeongyu/senpi/rpc-entry"))
 
 function buildPinnedCatalogSpawn(spec: RpcRunnerSpec, parentEnv: NodeJS.ProcessEnv): RpcSpawnDescriptor {
   return buildRpcModelCatalogSpawn(spec, {
@@ -28,9 +31,11 @@ function buildPinnedCatalogSpawn(spec: RpcRunnerSpec, parentEnv: NodeJS.ProcessE
   })
 }
 
-function createAdmission(options: {
-  readonly onProbe?: (descriptor: RpcSpawnDescriptor) => void
-} = {}) {
+function createAdmission(
+  options: {
+    readonly onProbe?: (descriptor: RpcSpawnDescriptor) => void
+  } = {},
+) {
   const agentDir = mkdtempSync(join(tmpdir(), "omo-task-rpc-model-profile-"))
   agentDirs.push(agentDir)
   const parentEnv = {
@@ -92,13 +97,17 @@ describe("task RPC launch profile parity", () => {
 
     // then
     expect(descriptor.command).toBe(process.execPath)
-    expect(descriptor.args[0]).toBe(join(senpiPackageDir, "dist", "cli.js"))
+    expect(descriptor.args[0]).toBe(declaredSenpiCli(senpiPackageDir))
   })
 
   test("#given an explicit provider extension #when process model admission runs #then its model is visible without credentials", async () => {
     // given
     let observed: RpcSpawnDescriptor | undefined
-    const admit = createAdmission({ onProbe: (descriptor) => { observed = descriptor } })
+    const admit = createAdmission({
+      onProbe: (descriptor) => {
+        observed = descriptor
+      },
+    })
 
     // when
     const admission = admit(makeSpec([mockProviderExtension]))
@@ -120,7 +129,9 @@ describe("task RPC launch profile parity", () => {
 
     // then
     return admission.then(
-      () => { throw new Error("expected model admission to reject") },
+      () => {
+        throw new Error("expected model admission to reject")
+      },
       (error: unknown) => {
         expect(error).toMatchObject({
           failure: {

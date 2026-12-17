@@ -4,8 +4,7 @@ import { readFile } from "node:fs/promises"
 import { join } from "node:path"
 import { FactsQueue, GitMemoryRepo, LockContentionError } from "@oh-my-opencode/memory-core"
 import { OmoMemorySettingsSchema } from "@oh-my-opencode/omo-config-core"
-import { FactsExtractorRunner } from "./facts-runner"
-import { enqueue, fixture, onlyRunDir, runnerOptions } from "./facts-runner.test-support"
+import { enqueue, fixture, onlyRunDir, runnerOptions, FactsExtractorRunner } from "./facts-runner.test-support"
 
 describe("deterministic facts writer-lock interleavings", () => {
   test("#given the lock releases through the injected retry boundary #when finalization retries #then the batch commits and the queue empties", async () => {
@@ -13,15 +12,19 @@ describe("deterministic facts writer-lock interleavings", () => {
     const { root, identity, queue } = await fixture()
     const attempts: number[] = []
     let released = false
-    const runner = new FactsExtractorRunner(runnerOptions(root, identity, queue, "fact", {
-      withWriterLock: async (operation, attempt) => {
-        attempts.push(attempt)
-        if (!released) throw new LockContentionError("memory-write.lock", null)
-        return operation()
-      },
-      retryDelay: async () => { released = true },
-      random: () => 0,
-    }))
+    const runner = new FactsExtractorRunner(
+      runnerOptions(root, identity, queue, "fact", {
+        withWriterLock: async (operation, attempt) => {
+          attempts.push(attempt)
+          if (!released) throw new LockContentionError("memory-write.lock", null)
+          return operation()
+        },
+        retryDelay: async () => {
+          released = true
+        },
+        random: () => 0,
+      }),
+    )
 
     // when
     const result = await runner.launchPending()
@@ -39,19 +42,23 @@ describe("deterministic facts writer-lock interleavings", () => {
     const attempts: number[] = []
     const delays: number[] = []
     const warnings: string[] = []
-    const runner = new FactsExtractorRunner(runnerOptions(root, identity, queue, "fact", {
-      withWriterLock: async (_operation, attempt) => {
-        attempts.push(attempt)
-        throw new LockContentionError("memory-write.lock", null)
-      },
-      retryDelay: async (attempt) => { delays.push(attempt) },
-      logger: {
-        info: () => undefined,
-        warn: (message) => warnings.push(message),
-        error: () => undefined,
-      },
-      random: () => 0,
-    }))
+    const runner = new FactsExtractorRunner(
+      runnerOptions(root, identity, queue, "fact", {
+        withWriterLock: async (_operation, attempt) => {
+          attempts.push(attempt)
+          throw new LockContentionError("memory-write.lock", null)
+        },
+        retryDelay: async (attempt) => {
+          delays.push(attempt)
+        },
+        logger: {
+          info: () => undefined,
+          warn: (message) => warnings.push(message),
+          error: () => undefined,
+        },
+        random: () => 0,
+      }),
+    )
 
     // when
     const result = await runner.launchPending()

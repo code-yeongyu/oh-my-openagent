@@ -1,5 +1,6 @@
 import type { MetadataRoute } from "next"
 
+import { locales } from "@/i18n/config"
 import { desktopDownloadEnabled } from "@/lib/desktop-download"
 import { DOC_GUIDE_PAGES } from "@/lib/docs-sections"
 
@@ -20,9 +21,7 @@ const PUBLIC_ROUTES = [
 ]
 
 export default function sitemap(): MetadataRoute.Sitemap {
-  const locales = ["en", "ko", "ja", "zh"]
-
-  return PUBLIC_ROUTES.flatMap((route) =>
+  const localized = PUBLIC_ROUTES.flatMap((route) =>
     locales.map((locale) => ({
       url: `${BASE_URL}/${locale}${route}`,
       lastModified: new Date(),
@@ -30,4 +29,5 @@ export default function sitemap(): MetadataRoute.Sitemap {
       priority: route === "" ? 1 : 0.8,
     })),
   )
+  return [...localized, { url: `${BASE_URL}/terms` }, { url: `${BASE_URL}/privacy` }]
 }

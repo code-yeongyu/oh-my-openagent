@@ -4,7 +4,17 @@ import { interactionPolicyForAgent } from "../agents"
 import { type DeferralOutlook, deferralOutlookFor } from "../lifecycle/deferred-revival-reasons"
 import { isHostSessionRecord } from "../lifecycle/host-session"
 import { nextRunEpoch, type TaskRecord } from "../state"
-import type { SendInput, SendOutcome } from "./types"
+import type { RedispatchOutcome, SendOutcome } from "./types"
+
+const NOT_FOUND_SUGGESTION = "Use /tasks to see available tasks, or task_output to read a known task."
+
+export function sendNotFound(idOrName: string): SendOutcome {
+  return { kind: "not_found", reason: `No task found for "${idOrName}".`, suggestion: NOT_FOUND_SUGGESTION }
+}
+
+export function redispatchNotFound(idOrName: string): RedispatchOutcome {
+  return { kind: "not_found", reason: `No task named ${idOrName}.` }
+}
 
 export function oneShotPolicyDenial(record: TaskRecord): SendOutcome | undefined {
   const agentType = record.agent_type
@@ -12,18 +22,6 @@ export function oneShotPolicyDenial(record: TaskRecord): SendOutcome | undefined
   const policy = interactionPolicyForAgent(agentType)
   if (policy?.oneShot !== true) return undefined
   return { kind: "one_shot_agent", task_id: record.task_id, agent: agentType, message: policy.sendDenialReminder }
-}
-
-export function scopeDenied(record: TaskRecord, input: SendInput): SendOutcome | undefined {
-  if (input.callerSessionId === undefined || input.allScope === true) return undefined
-  const caller = input.callerSessionId
-  if (caller === record.parent_session_id || caller === record.root_session_id) return undefined
-  return {
-    kind: "scope_denied",
-    task_id: record.task_id,
-    owning_session_id: record.parent_session_id,
-    reason: `Task ${record.task_id} belongs to session ${record.parent_session_id}; pass all_scope to send across sessions.`,
-  }
 }
 
 const DEFERRAL_OUTLOOK_TEXT: Readonly<Record<DeferralOutlook, string>> = {
@@ -46,8 +44,10 @@ export function notContinuableReason(record: TaskRecord): string {
     }
     return `Task ${record.task_id} is recovering automatically.`
   }
-  if (record.residency_state === "disposed") return `Task ${record.task_id} was disposed and can no longer be continued.`
-  if (record.residency_state === "evicted") return `Task ${record.task_id} was evicted from residency and can no longer be continued.`
+  if (record.residency_state === "disposed")
+    return `Task ${record.task_id} was disposed and can no longer be continued.`
+  if (record.residency_state === "evicted")
+    return `Task ${record.task_id} was evicted from residency and can no longer be continued.`
   return `Task ${record.task_id} is ${record.status} and can no longer be continued.`
 }
 
@@ -70,8 +70,11 @@ export function uncertainDeliveryDenial(record: TaskRecord, message: string): Se
   if (uncertain === undefined) return undefined
   // Retained batches cannot be retried implicitly, even by a distinct message. An ordinary
   // running turn without a retained batch still accepts distinct steering as before.
-  if (record.status !== "running" || (record.pending_steering?.length ?? 0) > 0 ||
-    (uncertain.run_epoch === record.notification.run_epoch && uncertain.message_sha256 === messageSha256(message))) {
+  if (
+    record.status !== "running" ||
+    (record.pending_steering?.length ?? 0) > 0 ||
+    (uncertain.run_epoch === record.notification.run_epoch && uncertain.message_sha256 === messageSha256(message))
+  ) {
     return deliveryUncertain(record, uncertain.run_epoch)
   }
   return undefined
@@ -103,8 +106,10 @@ export function buildRevived(record: TaskRecord, timestamp: string): TaskRecord 
     awaiting_input: _awaitingInput,
     ...rest
   } = record
+  const priorRunsCost = foldPriorRunsCost(record)
   return {
     ...rest,
+    ...(priorRunsCost === undefined ? {} : { prior_runs_cost_usd: priorRunsCost }),
     status: "running",
     residency_state: "resident",
     updated_at: timestamp,
@@ -121,4 +126,15 @@ export function evictionRefusal(taskId: string): SendOutcome {
     reason: `Task ${taskId} is being evicted; send was not started.`,
     suggestion: "Use task_output to read the final result.",
   }
+}
+
+// The finished run's reported spend joins the earlier runs' before its run_stats is dropped, so the
+// task's lifetime cost (prior_runs_cost_usd + the current run's) survives every revive (senpi#2471).
+// A "partial" (lower-bound) cost counts too, as the live subagent cost ledger counts it; otherwise
+// a revive would drop it from the footer total.
+function foldPriorRunsCost(record: TaskRecord): number | undefined {
+  const status = record.run_stats?.cost_status
+  const finished = status === "reported" || status === "partial" ? (record.run_stats?.cost_usd ?? 0) : 0
+  const total = (record.prior_runs_cost_usd ?? 0) + (Number.isFinite(finished) && finished > 0 ? finished : 0)
+  return total > 0 ? total : undefined
 }

@@ -4,6 +4,8 @@
 
 import type * as SessionHistoryRuntime from "./session-history/runtime"
 
+import { reinstallStep } from "../reinstall/reinstall-step"
+
 export type SessionHistoryRuntimeModule = Pick<
   typeof SessionHistoryRuntime,
   "createSessionDigestStore" | "createSessionHistoryScanner" | "scanSessionHistory"
@@ -11,6 +13,9 @@ export type SessionHistoryRuntimeModule = Pick<
 export type SessionHistoryRuntimeLoader = () => Promise<SessionHistoryRuntimeModule>
 
 export const SESSION_HISTORY_RUNTIME_ARTIFACT = "extensions/omo-session-history.js"
+
+/** The sidecar did not load. Its message is built from fixed words (artifact and remedy), so callers may show it. */
+export class SessionHistoryRuntimeUnavailable extends Error {}
 
 /** One shared import per process; a failed import is not cached, so the next scan retries. */
 export function createSessionHistoryRuntimeLoader(
@@ -20,7 +25,7 @@ export function createSessionHistoryRuntimeLoader(
   return () => {
     pending ??= importRuntime().catch((error: unknown) => {
       pending = undefined
-      throw new Error(sessionHistoryRuntimeLoadFailure(error), { cause: error })
+      throw new SessionHistoryRuntimeUnavailable(sessionHistoryRuntimeLoadFailure(), { cause: error })
     })
     return pending
   }
@@ -30,7 +35,7 @@ export const loadSessionHistoryRuntime: SessionHistoryRuntimeLoader = createSess
   () => import("#omo-session-history-runtime"),
 )
 
-export function sessionHistoryRuntimeLoadFailure(error: unknown): string {
-  const cause = error instanceof Error ? error.message : String(error)
-  return `The session history scan is unavailable: its runtime (${SESSION_HISTORY_RUNTIME_ARTIFACT}) failed to load: ${cause}. This build's plugin payload is incomplete; reinstall omo, then start a new session.`
+/** Names the missing artifact and the remedy. The import error stays in `cause`: it names local paths (#15352). */
+export function sessionHistoryRuntimeLoadFailure(): string {
+  return `The session history scan is unavailable: its runtime (${SESSION_HISTORY_RUNTIME_ARTIFACT}) failed to load. Part of this omo installation is missing; ${reinstallStep()}, then start a new session.`
 }

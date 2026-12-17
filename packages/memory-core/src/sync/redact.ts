@@ -36,24 +36,87 @@ export interface SecretMatch {
  */
 const SECRET_VALUE_TAIL = "[^\\s\"'<>,}\\])]"
 
-export const SECRET_PATTERN_SOURCES: ReadonlyArray<readonly [SecretPatternClass, string, string]> = [
+const VALUE_END = "(?![^\\s\"'<>,}\\])])"
+
+/**
+ * An assignment whose value only REFERS to a secret (an environment lookup, a shell variable, a template
+ * slot, an already-masked `[FILTERED]`, the `Bearer` scheme word, a literal such as null or example) holds no
+ * credential, so describing credentials in notes and scripts is not a hit. Each reference must be the WHOLE
+ * value: `process.env.X||hunter2`, `{{x}}secret` and `nullable-9fQ2...` keep the literal after the reference
+ * and still match. `memfs/hooks-scripts.ts` mirrors this list as its ERE exclusion.
+ */
+const REFERENCE_TOKEN = [
+  "process\\.env\\.[A-Za-z_][A-Za-z0-9_]*",
+  "os\\.environ(?:\\.get\\(|\\[)?",
+  "env\\.[A-Za-z_][A-Za-z0-9_]*",
+  // Balanced or bare, never half: `${FOO}secret` and `[FILTERED]secret` keep the literal and must match.
+  "\\$\\{[A-Za-z_][A-Za-z0-9_]*\\}",
+  "\\$[A-Za-z_][A-Za-z0-9_]*",
+  "\\{\\{[^}\\n]*\\}\\}",
+  "\\[(?:redacted|filtered)\\]",
+  "(?:redacted|filtered)",
+  "(?:bearer|changeme|placeholder|example|none|null|undefined|true|false)",
+].join("|")
+
+const REFERENCE_VALUE = `(?!(?:${REFERENCE_TOKEN})${VALUE_END})`
+
+/**
+ * A quoted value runs to its matching closing quote, so a value holding spaces or the other quote is masked whole and
+ * the closing quote ends it. The reference exclusion holds for the whole quoted value; an empty or blank value, or one
+ * that opens with `<` (a `<placeholder>`), is no hit, as an unquoted value starting there is none. A backslash
+ * escapes the next character, so an escaped quote (`\"`) stays inside the value and only an unescaped quote closes it;
+ * a run of backslashes pairs off, so `\\"` still closes. An opening quote with no closing quote on the line falls back
+ * to the unquoted tail.
+ */
+const quotedValue = (quote: string, minLength: number): string =>
+  `${quote}(?!(?:${REFERENCE_TOKEN})${quote})(?=[^\\s<${quote}])(?:\\\\[^\\r\\n]|[^${quote}\\\\\\r\\n]){${minLength},256}${quote}`
+
+/** A key written as a JSON or YAML string (`"password": ...`) closes its quote before the separator. */
+const KEY_CLOSING_QUOTE = `["']?`
+
+/**
+ * The value of an assignment-style class: double-quoted, single-quoted, or a bare tail. The bare tail may follow one
+ * unclosed opening quote, which counts toward the minimum length: the pre-commit hook (memfs/hooks-scripts.ts) screens
+ * such a value, so this screen must refuse it too, before the write lands (#9982).
+ */
+const assignedValue = (minLength: number): string =>
+  `(?:${quotedValue('"', minLength)}|${quotedValue("'", minLength)}|["']${REFERENCE_VALUE}${SECRET_VALUE_TAIL}{${Math.max(1, minLength - 1)},256}|${REFERENCE_VALUE}${SECRET_VALUE_TAIL}{${minLength},256})`
+
+export const SECRET_PATTERN_SOURCES: ReadonlyArray<readonly [ScannedPatternClass, string, string]> = [
   ["aws_access_key", "\\bAKIA[0-9A-Z]{16}\\b", ""],
   [
     "credential_assignment",
-    `\\b(?:bearer|token|api[_-]?key|secret|password|passwd|pwd)\\s*[=:]\\s*${SECRET_VALUE_TAIL}{1,256}`,
+    `\\b(?:bearer|token|api[_-]?key|secret|password|passwd|pwd)${KEY_CLOSING_QUOTE}\\s*[=:]\\s*${assignedValue(1)}`,
     "i",
   ],
-  ["authorization_header", `\\bAuthorization\\s*:\\s*Bearer\\s+${SECRET_VALUE_TAIL}{1,256}`, "i"],
+  ["authorization_header", `\\bAuthorization\\s*:\\s*Bearer\\s+${REFERENCE_VALUE}${SECRET_VALUE_TAIL}{1,256}`, "i"],
   ["openai_key", "\\bsk-(?:proj-)?[-_A-Za-z0-9]+\\b", ""],
   ["vendor_token", "\\b(?:ghp|github_pat|glpat|xox[baprs])[-_][-_A-Za-z0-9]+\\b", ""],
 ]
+
+type ScannedPatternClass = Exclude<SecretPatternClass, "pem_block" | "split_credential_assignment">
+
+/**
+ * Whether the seam pass may skip a start that lies inside the previous accepted match of the same pattern.
+ * That is safe only when the match's end does not depend on where it starts: the pattern ends in one
+ * unbounded run, so any later start inside the accepted match reaches the same run end. A bounded tail (a
+ * fixed length, or a value capped at 256 characters) can end past the accepted match from a later start,
+ * so its starts must all be tried. A new pattern class fails to typecheck until it is given a value here.
+ */
+export const SEAM_SKIPS_STARTS_INSIDE_MATCH: Readonly<Record<ScannedPatternClass, boolean>> = {
+  aws_access_key: false,
+  credential_assignment: false,
+  authorization_header: false,
+  openai_key: true,
+  vendor_token: true,
+}
 
 /**
  * Credential keys written with whitespace between the letters (`t o k e n`),
  * which the unsplit class cannot match. Applied only where no plain match
  * covers the span, so a normal assignment is never double-reported.
  */
-const SPLIT_CREDENTIAL_ASSIGNMENT_SOURCE = `(?:a\\s*u\\s*t\\s*h\\s*o\\s*r\\s*i\\s*z\\s*a\\s*t\\s*i\\s*o\\s*n|p\\s*a\\s*s\\s*s\\s*w\\s*(?:o\\s*r\\s*)?d|s\\s*e\\s*c\\s*r\\s*e\\s*t|t\\s*o\\s*k\\s*e\\s*n|a\\s*p\\s*i\\s*[_-]?\\s*k\\s*e\\s*y)\\s*[:=]\\s*${SECRET_VALUE_TAIL}{6,256}`
+const SPLIT_CREDENTIAL_ASSIGNMENT_SOURCE = `(?:a\\s*u\\s*t\\s*h\\s*o\\s*r\\s*i\\s*z\\s*a\\s*t\\s*i\\s*o\\s*n|p\\s*a\\s*s\\s*s\\s*w\\s*(?:o\\s*r\\s*)?d|s\\s*e\\s*c\\s*r\\s*e\\s*t|t\\s*o\\s*k\\s*e\\s*n|a\\s*p\\s*i\\s*[_-]?\\s*k\\s*e\\s*y)${KEY_CLOSING_QUOTE}\\s*[:=]\\s*${assignedValue(6)}`
 
 const FORMAT_CHARACTER = /\p{Cf}/u
 
@@ -72,7 +135,7 @@ function normalizeForSecretScan(text: string, formatCharacters: FormatCharacterH
   const map: number[] = []
   const seams = new Set<number>()
   let dropped = false
-  for (let index = 0; index < text.length; ) {
+  for (let index = 0; index < text.length;) {
     // Walk by code point: a format character above U+FFFF (the tag block) is two UTF-16 units, and
     // neither lone surrogate matches \p{Cf}, so a per-unit walk would keep it in the shadow.
     const code = text.codePointAt(index) ?? 0
@@ -152,11 +215,11 @@ const boundaryOrSeam = (scan: Shadow, end: number): boolean =>
  * Boundary-anchored patterns retried around the seams of the joined shadow. A dropped character that glued a
  * word to a token hides the token's boundary, and the separated scan only sees the token up to its next inner
  * character, so neither pass alone masks the whole token. A match may start at a seam (its leading `\b` is the
- * seam) or, for patterns that also end in `\b`, at a real boundary. Its end is the furthest position that is a
- * boundary or a seam and where the whole pattern still matches, the way the regex itself would backtrack.
- * For a pattern ending in an unbounded run (`]+`), a start inside the previous accepted match reaches the same
- * run end, so it is skipped; that keeps the pass linear on long runs. A bounded tail (a fixed length, or a value
- * capped at 256 characters) can end past the accepted match from a later start, so those starts are still tried.
+ * seam) or, for patterns that also end in `\b`, at a real boundary. For a pattern that ends in `\b`, the end is
+ * found by walking back from the sticky match's end to the nearest position that is a boundary or a seam; that one
+ * position is kept only if the whole pattern matches the span up to it, otherwise the start is dropped.
+ * Starts inside the previous accepted match are skipped only for the classes marked in
+ * SEAM_SKIPS_STARTS_INSIDE_MATCH; that keeps the pass linear on long runs.
  */
 function seamMatches(scan: Shadow): SecretMatch[] {
   if (scan.seams.size === 0) return []
@@ -169,10 +232,10 @@ function seamMatches(scan: Shadow): SecretMatch[] {
     const sticky = new RegExp(body, `${flags}y`)
     const whole = new RegExp(`^(?:${body})$`, flags)
     const starts = trailing ? mergeSorted(seams, boundaryStarts(scan, `${LEADING_BOUNDARY}${body}`, flags)) : seams
-    const unboundedTail = body.endsWith("]+")
+    const skipsStartsInsideMatch = SEAM_SKIPS_STARTS_INSIDE_MATCH[patternClass]
     let acceptedEnd = -1
     for (const start of starts) {
-      if (unboundedTail && start < acceptedEnd) continue
+      if (skipsStartsInsideMatch && start < acceptedEnd) continue
       sticky.lastIndex = start
       const match = sticky.exec(scan.shadow)
       if (match === null) continue
@@ -225,13 +288,19 @@ export function scanSecretLikeMaterial(value: string): SecretMatch[] {
     if (span !== undefined) matches.push({ class: "pem_block", ...span })
     pemOffset = block.end
   }
-  for (const [patternClass, source, flags] of SECRET_PATTERN_SOURCES) matches.push(...patternMatches(joined, patternClass, source, flags))
+  for (const [patternClass, source, flags] of SECRET_PATTERN_SOURCES)
+    matches.push(...patternMatches(joined, patternClass, source, flags))
   // A format character between a word character and a secret hides the secret's leading or trailing
   // \b once dropped; the separated shadow keeps that boundary. A separated match is kept unless a joined
   // match already covers all of it: one that only overlaps (a token read through the next key) would
   // otherwise leave the rest of the secret unmasked. The split pass follows the same rule. Masking merges
   // the overlapping spans.
-  keepUncovered(matches, SECRET_PATTERN_SOURCES.flatMap(([patternClass, source, flags]) => patternMatches(separated, patternClass, source, flags)))
+  keepUncovered(
+    matches,
+    SECRET_PATTERN_SOURCES.flatMap(([patternClass, source, flags]) =>
+      patternMatches(separated, patternClass, source, flags),
+    ),
+  )
   keepUncovered(matches, seamMatches(joined))
   keepUncovered(matches, patternMatches(joined, "split_credential_assignment", SPLIT_CREDENTIAL_ASSIGNMENT_SOURCE, "i"))
   return matches.sort((a, b) => a.start - b.start || a.end - b.end)
@@ -257,10 +326,24 @@ export function redactSecretLikeMaterial(value: string): string {
   let redacted = ""
   let cursor = 0
   for (const span of merged) {
-    redacted += `${value.slice(cursor, span.start)}${MASK}`
+    redacted += `${value.slice(cursor, span.start)}${maskSpan(value.slice(span.start, span.end))}`
     cursor = span.end
   }
   return `${redacted}${value.slice(cursor)}`
+}
+
+/** A key written as a string (`apiKey": "..."`) up to the opening quote of its quoted value, then that value. */
+const QUOTED_KEY_QUOTED_VALUE = /^([^"'\r\n]*["']\s*[:=]\s*)(["'])[^\r\n]*\2$/
+
+/**
+ * A credential written as a quoted key and a quoted value (JSON, YAML) keeps its key, separator and quotes, and only
+ * the value between the quotes is masked, so `{"apiKey":"v"}` stays readable JSON (`{"apiKey":"***"}`).
+ */
+function maskSpan(span: string): string {
+  const quoted = QUOTED_KEY_QUOTED_VALUE.exec(span)
+  if (quoted === null) return MASK
+  const [, key, quote] = quoted
+  return `${key}${quote}${MASK}${quote}`
 }
 
 function findPemBlock(value: string, from = 0): { readonly start: number; readonly end: number } | undefined {
@@ -287,8 +370,39 @@ function findPemBlock(value: string, from = 0): { readonly start: number; readon
  *
  * The userinfo character class deliberately excludes `/` and `@` so the match
  * cannot run past an authority boundary and swallow a path segment.
+ *
+ * The scheme is matched backwards from each "://" instead of by a leading
+ * `[a-z][a-z0-9+.-]*` (#14864): a regex scheme can start at every letter of a
+ * long run and rescan the run each time, quadratic in the run's length. The
+ * walk back stops at the previous match's end, as the global regex's resume
+ * point did, and the scheme starts at the first letter of the run, which is the
+ * leftmost start the regex would have tried, so the matches are the same.
  */
-const URL_USERINFO = /([a-z][a-z0-9+.-]*:\/\/)([^/@\s:]{1,256})(?::([^/@\s]{0,256}))?@/gi
+const URL_SCHEME_CHARACTER = /[a-z0-9+.-]/i
+const URL_SCHEME_FIRST = /[a-z]/i
+const URL_USERINFO_AFTER_SCHEME = /([^/@\s:]{1,256})(?::([^/@\s]{0,256}))?@/y
+
+export function maskUrlUserinfo(value: string): string {
+  let redacted = ""
+  let cursor = 0
+  let from = 0
+  for (let separator = value.indexOf("://", from); separator >= 0; separator = value.indexOf("://", from)) {
+    let start = separator
+    while (start > cursor && URL_SCHEME_CHARACTER.test(value.charAt(start - 1))) start--
+    while (start < separator && !URL_SCHEME_FIRST.test(value.charAt(start))) start++
+    URL_USERINFO_AFTER_SCHEME.lastIndex = separator + 3
+    const userinfo = start < separator ? URL_USERINFO_AFTER_SCHEME.exec(value) : null
+    if (userinfo === null) {
+      from = separator + 1
+      continue
+    }
+    const scheme = value.slice(start, separator + 3)
+    redacted += `${value.slice(cursor, start)}${scheme}${userinfo[2] === undefined ? MASK : `${MASK}:${MASK}`}@`
+    cursor = URL_USERINFO_AFTER_SCHEME.lastIndex
+    from = cursor
+  }
+  return `${redacted}${value.slice(cursor)}`
+}
 
 /**
  * scp-style `user@host:path` (no scheme), anchored on a word boundary so a
@@ -307,15 +421,12 @@ const SCP_USERINFO = /(^|[\s'"(<])([^\s:/@]{1,256})@([^\s:/@]{1,256}):/g
  */
 export function redactUrl(value: string): string {
   if (!value) return ""
-  const withUrlCredentials = value.includes("://")
-    ? value.replace(URL_USERINFO, (_match, scheme: string, _user: string, password?: string) =>
-      password === undefined ? `${scheme}${MASK}@` : `${scheme}${MASK}:${MASK}@`,
-    )
-    : value
+  const withUrlCredentials = value.includes("://") ? maskUrlUserinfo(value) : value
   const withScpCredentials = withUrlCredentials.includes("@")
-    ? withUrlCredentials.replace(SCP_USERINFO, (_match, prefix: string, _user: string, host: string) =>
-      `${prefix}${MASK}@${host}:`,
-    )
+    ? withUrlCredentials.replace(
+        SCP_USERINFO,
+        (_match, prefix: string, _user: string, host: string) => `${prefix}${MASK}@${host}:`,
+      )
     : withUrlCredentials
   return redactSecretLikeMaterial(withScpCredentials)
 }

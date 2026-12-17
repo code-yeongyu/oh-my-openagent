@@ -15,8 +15,8 @@ Harness-neutral primitives for the `omo.json` config surface: a Zod v4 schema tr
 | `src/schema/harness.ts` | `HARNESS_IDS` (`codex`/`opencode`/`omo`), `OMO_CONFIG_HARNESS_IDS` (`opencode`/`senpi`/`codex`), `OmoHarnessIdSchema`. |
 | `src/schema/model-catalog.ts` | `OmoModelCatalogSchema` / `*Layer` variants: record of short name to `{ model, variant?, reasoningEffort? }`. |
 | `src/schema/category.ts` | `OmoCategoryConfigSchema` / `OmoCategoriesConfigSchema`. Keeps the OpenCode camelCase keys (`maxTokens`, `reasoningEffort`, `textVerbosity`) verbatim for parity. |
-| `src/schema/git-master.ts` | `OmoGitMasterSettingsSchema` (`commit_footer` bool\|string default `false`, `include_co_authored_by` deprecated no-op default `false`) + `resolveOmoGitMasterSettings` for commit attribution in the Senpi harness. |
-| `src/schema/side-panel.ts` | `OmoSidePanelSettingsSchema` (`enabled` bool default `false`, `width` columns-or-percent default `"26%"`, `min_columns` default `120`, `usage_poll_seconds` default `150`, per-section `sections` switches) + `resolveOmoSidePanelSettings` for the Senpi side panel. |
+| `src/schema/git-master.ts` | `OmoGitMasterSettingsSchema` (`commit_footer` bool\|string default `false`, `include_co_authored_by` sisyphus-dev-ai co-author trailer default `true`) + `resolveOmoGitMasterSettings` for commit attribution in the Senpi harness. |
+| `src/schema/side-panel.ts` | `OmoSidePanelSettingsSchema` (`enabled` bool default `false`, `width` columns-or-percent default `"26%"`, `min_columns` default `120`, `usage_poll_seconds` (retired: still accepted, ignored since #10553; the engine polls), per-section `sections` switches) + `resolveOmoSidePanelSettings` for the Senpi side panel. |
 | `src/schema/agent.ts` | `OmoAgentDefSchema` / `OmoAgentsConfigSchema` (`execution_mode`, `max_depth`, `allowed_subagents`, ...). |
 | `src/schema/task.ts` | `OmoTaskSettingsSchema` + nested `OmoTaskNotificationSchema`, `OmoTaskWaitSchema`, `OmoTaskTeamSettingsSchema`, all with defaults. |
 | `src/schema/team.ts` | `OmoTeamSpecSchema` (discriminated `category` / `subagent_type` members) + `OmoTeamsConfigSchema`; `*Layer` partial variants for per-file overrides. |
@@ -68,7 +68,7 @@ Recursively deep-merges plain objects; scalars and arrays replace. `__proto__`, 
 ## QA
 
 ```sh
-tsgo --noEmit -p packages/omo-config-core/tsconfig.json
+bun check --no-script --all -p packages/omo-config-core/tsconfig.json
 bun test packages/omo-config-core
 ```
 
@@ -76,4 +76,4 @@ Co-located `*.test.ts` cover the schema (`src/schema/config-schema.test.ts`), th
 
 ## GENERATED SCHEMA
 
-The checked-in generated JSON artifact at `assets/omo.schema.json` is produced by `bun run build:omo-schema` via [`script/build-omo-schema.ts`](../../script/build-omo-schema.ts). Its `$id` and editor URL are `https://raw.githubusercontent.com/code-yeongyu/oh-my-openagent/dev/assets/omo.schema.json`. This package owns the schema source; the generated JSON artifact remains an ownership-boundary surface outside this package. Category-schema field parity with `packages/omo-opencode/src/config/schema/categories.ts` is pinned by the repo-root guard `tests/omo-config-category-drift.test.ts` (compares the inner `OmoCategoryConfigObjectSchema` shape, since the canonical export wraps a legacy-key preprocessor); schema changes must update both sides or that test fails.
+The checked-in generated JSON artifact at `assets/omo.schema.json` is written only by the release (#13256): its stamp runs [`script/build-schema.ts`](../../script/build-schema.ts) `assets`, so a PR that changes this package's schema leaves the file alone (`bun run build:omo-schema` writes a local copy to `dist/omo.schema.json`). Its `$id` and editor URL are `https://raw.githubusercontent.com/code-yeongyu/oh-my-openagent/dev/assets/omo.schema.json`, and the file at that URL describes the last release, not the tip of `dev`. This package owns the schema source; the generated JSON artifact remains an ownership-boundary surface outside this package. Category-schema field parity with `packages/omo-opencode/src/config/schema/categories.ts` is pinned by the repo-root guard `tests/omo-config-category-drift.test.ts` (compares the inner `OmoCategoryConfigObjectSchema` shape, since the canonical export wraps a legacy-key preprocessor); schema changes must update both sides or that test fails.

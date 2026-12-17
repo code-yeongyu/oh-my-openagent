@@ -1,20 +1,11 @@
 import { spawn } from "node:child_process"
-import { once } from "node:events"
-import {
-  existsSync,
-  mkdirSync,
-  mkdtempSync,
-  readFileSync,
-  realpathSync,
-  rmSync,
-  writeFileSync,
-} from "node:fs"
+import { existsSync, mkdirSync, mkdtempSync, readFileSync, realpathSync, rmSync, writeFileSync } from "node:fs"
 import { tmpdir } from "node:os"
 import { join } from "node:path"
 import { fileURLToPath } from "node:url"
 
 import { RpcProcessRunner } from "../../rpc-process"
-import { type ConsoleAttachment, consoleAttachment, mainWindowHandle } from "./windows-console-inspection"
+import { consoleAttachment, mainWindowHandle } from "./windows-console-inspection"
 import {
   credentialDigests,
   isAlive,
@@ -24,6 +15,7 @@ import {
   waitForFile,
 } from "./windows-console-probe-state"
 import { createWindowsModelAdmissionProbe } from "./windows-console-model-admission"
+import { awaitProbeParent } from "./windows-console-probe-phases"
 
 const PROBE_STEP_TIMEOUT_MS = process.platform === "win32" ? 60_000 : 15_000
 const SCRIPT_PATH = fileURLToPath(import.meta.url)
@@ -48,29 +40,10 @@ async function detachCurrentConsole(): Promise<void> {
   }
 }
 
-/**
- * Names the phase a probe step died in.
- *
- * Both step deadlines are armed before the console host is spawned, so when one expires the other
- * expires with it and the `finally` rethrows whichever AbortError it happened to touch last. That
- * produced a bare `AbortError: The operation was aborted` with no indication of whether the parent
- * never reached ready or never shut down, which is the difference between a starved step and a
- * hung one (#8323).
- */
-function withPhase<T>(label: string, mode: ProbeMode, promise: Promise<T>): Promise<T> {
-  return promise.catch((error: unknown) => {
-    throw new Error(
-      `windows console probe phase '${label}' (${mode}) failed within ${String(PROBE_STEP_TIMEOUT_MS)}ms: ${String(error)}`,
-      { cause: error },
-    )
-  })
-}
-
 async function runCase(mode: ProbeMode, root: string): Promise<ProbeCase> {
   const readyPath = join(root, `${mode}-ready.json`)
   const stopPath = join(root, `${mode}-stop`)
   const errorPath = join(root, `${mode}-error.txt`)
-  const ready = withPhase("ready", mode, waitForFile(readyPath, AbortSignal.timeout(PROBE_STEP_TIMEOUT_MS)))
   const parent = spawn(
     "powershell.exe",
     ["-NoProfile", "-NonInteractive", "-ExecutionPolicy", "Bypass", "-File", CONSOLE_HOST_PATH],
@@ -92,40 +65,27 @@ async function runCase(mode: ProbeMode, root: string): Promise<ProbeCase> {
       windowsHide: true,
     },
   )
-  const closed = withPhase(
-    "close",
+  const exitDetail = (): string => (existsSync(errorPath) ? readFileSync(errorPath, "utf8").trim() : "no error detail")
+  const { inspected, exitCode } = await awaitProbeParent({
+    parent,
     mode,
-    once(parent, "close", { signal: AbortSignal.timeout(PROBE_STEP_TIMEOUT_MS) }),
-  )
-
-  let readyPayload: ParentReady | undefined
-  let handle = 0
-  let attachment: ConsoleAttachment | undefined
-  let code: unknown
-  try {
-    const outcome = await Promise.race([
-      ready.then(() => ({ kind: "ready" as const })),
-      closed.then(([exitCode]) => ({ kind: "closed" as const, exitCode })),
-    ])
-    if (outcome.kind === "closed") {
-      const detail = existsSync(errorPath) ? readFileSync(errorPath, "utf8").trim() : "no error detail"
-      throw new Error(`console host exited ${String(outcome.exitCode)} before ready: ${detail}`)
-    }
-    readyPayload = JSON.parse(readFileSync(readyPath, "utf8")) as ParentReady
-    handle = mainWindowHandle(readyPayload.pid)
-    attachment = consoleAttachment(readyPayload.pid)
-  } finally {
-    writeFileSync(stopPath, "stop\n")
-    ;[code] = await closed
-  }
-
-  if (readyPayload === undefined || attachment === undefined) {
-    throw new Error("probe parent did not produce its ready payload")
-  }
-  const parentExitCode = typeof code === "number" ? code : -1
+    stepTimeoutMs: PROBE_STEP_TIMEOUT_MS,
+    ready: (signal) => waitForFile(readyPath, signal),
+    inspect: () => {
+      const readyPayload = JSON.parse(readFileSync(readyPath, "utf8")) as ParentReady
+      return {
+        readyPayload,
+        handle: mainWindowHandle(readyPayload.pid),
+        attachment: consoleAttachment(readyPayload.pid),
+      }
+    },
+    stop: () => writeFileSync(stopPath, "stop\n"),
+    exitDetail,
+  })
+  const { readyPayload, handle, attachment } = inspected
+  const parentExitCode = exitCode ?? -1
   if (parentExitCode !== 0) {
-    const detail = existsSync(errorPath) ? readFileSync(errorPath, "utf8").trim() : "no error detail"
-    throw new Error(`probe parent exited ${parentExitCode}: ${detail}`)
+    throw new Error(`probe parent exited ${parentExitCode}: ${exitDetail()}`)
   }
 
   return {
@@ -148,7 +108,6 @@ async function runParent(mode: ProbeMode, root: string): Promise<void> {
     throw new Error("console probe parent requires ready and stop file paths")
   }
   await detachCurrentConsole()
-  const stop = waitForFile(stopPath, AbortSignal.timeout(30_000))
   const catalogProbe = createWindowsModelAdmissionProbe({
     mode,
     root,
@@ -200,7 +159,8 @@ async function runParent(mode: ProbeMode, root: string): Promise<void> {
         parentConsoleDetached: true,
       })}\n`,
     )
-    await stop
+    // The stop wait starts at ready: a slow start-up must not use up the time left for the stop request.
+    await waitForFile(stopPath, AbortSignal.timeout(30_000))
   } finally {
     await handle.terminate({ sigkillDelayMs: 500 })
     await handle.waitForExit()
@@ -216,12 +176,14 @@ async function runProbe(): Promise<void> {
   const root = realpathSync.native(mkdtempSync(join(tmpdir(), "omo-rpc-window-probe-")))
   mkdirSync(join(root, "agent"), { recursive: true })
   const credentialsBefore = credentialDigests(CREDENTIAL_FILES)
-  let probeResult: {
-    readonly pass: boolean
-    readonly visible: ProbeCase
-    readonly hidden: ProbeCase
-    readonly credentialsUntouched: boolean
-  } | undefined
+  let probeResult:
+    | {
+        readonly pass: boolean
+        readonly visible: ProbeCase
+        readonly hidden: ProbeCase
+        readonly credentialsUntouched: boolean
+      }
+    | undefined
   try {
     const visible = await runCase("visible-control", root)
     const hidden = await runCase("hidden-fixed", root)

@@ -1,17 +1,10 @@
+import { GITHUB_REPOSITORY, fetchGitHub } from "../github"
 import { createOgCountSource, type OgCount } from "./live-count"
 
 export type OgStars = OgCount
 
 async function loadStars(): Promise<number> {
-  const headers: Record<string, string> = {
-    Accept: "application/vnd.github+json",
-    "User-Agent": "omo-web-og",
-  }
-  if (process.env.GITHUB_TOKEN) {
-    headers.Authorization = `Bearer ${process.env.GITHUB_TOKEN}`
-  }
-  const response = await fetch("https://api.github.com/repos/code-yeongyu/oh-my-openagent", {
-    headers,
+  const response = await fetchGitHub(`https://api.github.com/repos/${GITHUB_REPOSITORY}`, {
     cache: "no-store",
     signal: AbortSignal.timeout(5_000),
   })

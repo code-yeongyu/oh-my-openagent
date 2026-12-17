@@ -30,7 +30,7 @@ const UNDECIDED_TEXT = [
 	"  npm install -g @biomejs/biome",
 ].join("\n");
 const DECLINED_TEXT =
-	"LSP server 'biome' (.json, .jsonc) is NOT INSTALLED; user previously declined installation — proceed without LSP.";
+	"LSP server 'biome' (.json, .jsonc) is NOT INSTALLED; user previously declined installation: proceed without LSP.";
 const TS_ERROR = "error[typescript] (2322) at 1:7: Type 'string' is not assignable to type 'number'.";
 
 const tempDirs: string[] = [];
@@ -40,7 +40,50 @@ afterEach(() => {
 	for (const tempDir of tempDirs.splice(0)) rmSync(tempDir, { recursive: true, force: true });
 });
 
-describe("codex PostToolUse hook with a language server that is not installed", () => {
+describe("codex PostToolUse hook when diagnostics are unavailable", () => {
+	it("keeps an unconfirmed report with no matching errors as context without blocking (#9271)", async () => {
+		const caveat = "The previous report may not reflect this edit.";
+		daemonAnswering({
+			"src/value.ts": {
+				content: [{ type: "text", text: `${caveat}\nNo diagnostics found` }],
+				details: { diagnostics: [], totalDiagnostics: 0, unconfirmed: caveat },
+			},
+		});
+
+		const output = await withPluginData(() => runLspPostToolUseHook(editOf("s-empty", "src/value.ts")));
+		const parsed = parseHookOutput(output);
+		expect(additionalContext(parsed)).toContain(caveat);
+		expect(parsed["decision"]).toBeUndefined();
+		expect(parsed["reason"]).toBeUndefined();
+	});
+
+	it("keeps the caveat and blocks when the last report does contain an error (#9271)", async () => {
+		const caveat = "The previous report may not reflect this edit.";
+		daemonAnswering({
+			"src/value.ts": {
+				content: [{ type: "text", text: `${caveat}\n${TS_ERROR}` }],
+				details: { totalDiagnostics: 1, unconfirmed: caveat },
+			},
+		});
+
+		const output = await withPluginData(() => runLspPostToolUseHook(editOf("s-error", "src/value.ts")));
+		const parsed = parseHookOutput(output);
+		expect(parsed["decision"]).toBe("block");
+		expect(parsed["reason"]).toContain(TS_ERROR);
+		expect(additionalContext(parsed)).toContain(caveat);
+	});
+
+	it("reports a freshness timeout as context without blocking the edit (#9271)", async () => {
+		const message = "No fresh diagnostics arrived for this edit.";
+		daemonAnswering({
+			"src/value.ts": { content: [{ type: "text", text: message }], details: { errorKind: "freshness_timeout" } },
+		});
+		const output = await withPluginData(() => runLspPostToolUseHook(editOf("s-timeout", "src/value.ts")));
+		const parsed = parseHookOutput(output);
+		expect(parsed["decision"]).toBeUndefined();
+		expect(additionalContext(parsed)).toContain(message);
+	});
+
 	it("#given biome is not installed and the user has not decided #when a .json file is edited #then the install guidance is a note, not a block", async () => {
 		// given
 		daemonAnswering({ "config.json": biomeNotInstalled(null, UNDECIDED_TEXT) });

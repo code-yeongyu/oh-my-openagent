@@ -8,11 +8,15 @@
     ".": {
       "types": "./index.d.ts",
       "import": "./src/index.ts"
+    },
+    "./latest-models": {
+      "types": "./src/latest-models.ts",
+      "import": "./src/latest-models.ts"
     }
   },
   "types": "./index.d.ts",
   "scripts": {
-    "typecheck": "tsgo --noEmit -p tsconfig.json",
+    "typecheck": "bun check --no-script --all -p tsconfig.json",
     "test": "bun test src/*.test.ts"
   },
   "sideEffects": false

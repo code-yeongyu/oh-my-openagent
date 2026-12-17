@@ -1,8 +1,9 @@
 import { describe, expect, test } from "bun:test"
 import { spawnSync } from "node:child_process"
-import { mkdtempSync, readFileSync, readdirSync, rmSync, writeFileSync } from "node:fs"
+import { mkdtempSync, readFileSync, readdirSync, writeFileSync } from "node:fs"
 import { tmpdir } from "node:os"
 import { join } from "node:path"
+import { removeTreeSync } from "../test-support/remove-tree"
 
 const workflowDirectory = ".github/workflows"
 const WINDOWS_INTEGRATION_TEST_TIMEOUT = process.platform === "win32" ? 20_000 : 5_000
@@ -14,48 +15,38 @@ function discoverWorkflowPaths(): readonly string[] {
     .sort()
 }
 
-function discoverStepBasedJobs(workflow: string): readonly string[] {
-  const jobsStart = workflow.match(/^jobs:\s*$/m)
-  if (jobsStart?.index === undefined) return []
+function jobSections(workflow: string): ReadonlyMap<string, string> {
+  const lines = workflow.split("\n")
+  const jobs = lines.findIndex((line) => /^jobs:\s*$/.test(line))
+  const sections = new Map<string, string>()
+  if (jobs === -1) return sections
 
-  const jobs: string[] = []
-  const lines = workflow.slice(jobsStart.index + jobsStart[0].length).split("\n")
-  let currentJob: string | undefined
-  let currentJobHasSteps = false
-
-  function flushCurrentJob(): void {
-    if (currentJob !== undefined && currentJobHasSteps) jobs.push(currentJob)
-  }
-
-  for (const line of lines) {
-    const jobMatch = line.match(/^  ([A-Za-z0-9_-]+):\s*$/)
-    if (jobMatch !== null) {
-      flushCurrentJob()
-
-      const nextJob = jobMatch[1]
-      if (nextJob === undefined) throw new Error(`Unable to read job name from line: ${line}`)
-      currentJob = nextJob
-      currentJobHasSteps = false
-      continue
+  let name: string | undefined
+  let start = jobs + 1
+  for (let i = start; i <= lines.length; i++) {
+    const line = lines[i]
+    const end = line === undefined || /^[^\s#]/.test(line)
+    const next = line?.match(/^  ([A-Za-z0-9_-]+):\s*$/)?.[1]
+    if (!end && next === undefined) continue
+    if (name !== undefined) {
+      if (sections.has(name)) throw new Error(`duplicate job ${name}`)
+      sections.set(name, lines.slice(start, i).join("\n"))
     }
-
-    if (currentJob !== undefined && /^    steps:\s*$/.test(line)) currentJobHasSteps = true
+    if (end) break
+    name = next
+    start = i
   }
+  return sections
+}
 
-  flushCurrentJob()
-  return jobs
+function discoverStepBasedJobs(workflow: string): readonly string[] {
+  return [...jobSections(workflow)].filter(([, section]) => /^    steps:\s*$/m.test(section)).map(([name]) => name)
 }
 
 function sliceJob(workflow: string, jobName: string): string {
-  const marker = `  ${jobName}:`
-  const start = workflow.indexOf(marker)
-  if (start < 0) throw new Error(`missing job ${jobName}`)
-
-  const afterMarker = start + marker.length
-  const nextJob = workflow.slice(afterMarker).match(/\n  [A-Za-z0-9_-]+:\n/)
-  if (nextJob?.index === undefined) return workflow.slice(start)
-
-  return workflow.slice(start, afterMarker + nextJob.index)
+  const section = jobSections(workflow).get(jobName)
+  if (section === undefined) throw new Error(`missing job ${jobName}`)
+  return section
 }
 
 function sliceWorkflowSectionToEnd(workflow: string, startMarker: string): string {
@@ -70,6 +61,41 @@ function hasSummaryWriter(jobSection: string): boolean {
 }
 
 describe("GitHub workflow job summaries", () => {
+  test("#given a dispatch input named like a job #then only the job can supply its summary", () => {
+    const workflow = (description: string, steps: string) =>
+      [
+        "on:",
+        "  workflow_dispatch:",
+        "    inputs:",
+        "      probe:",
+        `        description: '${description}'`,
+        "        type: string",
+        "jobs:",
+        "  prepare:",
+        "    runs-on: ubuntu-latest",
+        "    steps:",
+        "      - run: echo setup",
+        "        env:",
+        "          probe: setup",
+        "  probe:",
+        "    runs-on: macos-15",
+        "    steps:",
+        steps,
+        "  other:",
+        "    runs-on: ubuntu-latest",
+        "    steps:",
+        "      - run: echo other",
+      ].join("\n")
+
+    const writer = '      - name: Write job summary\n        run: echo ok >> "$GITHUB_STEP_SUMMARY"'
+    const real = workflow("choose a fixture", writer)
+    const decoy = workflow("name: Write job summary with GITHUB_STEP_SUMMARY", "      - run: echo absent")
+    expect(discoverStepBasedJobs(real)).toEqual(["prepare", "probe", "other"])
+    expect(hasSummaryWriter(sliceJob(real, "prepare"))).toBe(false)
+    expect(hasSummaryWriter(sliceJob(real, "probe"))).toBe(true)
+    expect(hasSummaryWriter(sliceJob(decoy, "probe"))).toBe(false)
+  })
+
   test("#given a new step-based workflow job #when workflow coverage is checked #then the job is discovered automatically", () => {
     const workflow = [
       "name: Example",
@@ -79,7 +105,7 @@ describe("GitHub workflow job summaries", () => {
       "    runs-on: ubuntu-latest",
       "    steps:",
       "      - name: Write job summary",
-      "        run: echo ok >> \"$GITHUB_STEP_SUMMARY\"",
+      '        run: echo ok >> "$GITHUB_STEP_SUMMARY"',
       "  newly-added:",
       "    runs-on: ubuntu-latest",
       "    steps:",
@@ -117,46 +143,52 @@ describe("GitHub workflow job summaries", () => {
     expect(summaryStep).not.toContain("`${{ inputs.dist_tag || 'latest' }}`")
   })
 
-  test("#given summary inputs #when the shared writer runs #then it emits the Markdown contract GitHub renders", () => {
-    const tempDir = mkdtempSync(join(tmpdir(), "omo-ci-summary-"))
-    const summaryPath = join(tempDir, "summary.md")
-    writeFileSync(summaryPath, "")
+  test(
+    "#given summary inputs #when the shared writer runs #then it emits the Markdown contract GitHub renders",
+    () => {
+      const tempDir = mkdtempSync(join(tmpdir(), "omo-ci-summary-"))
+      const summaryPath = join(tempDir, "summary.md")
+      writeFileSync(summaryPath, "")
 
-    const result = spawnSync("bash", [".github/scripts/write-job-summary.sh"], {
-      cwd: new URL("..", import.meta.url),
-      encoding: "utf8",
-      env: {
-        ...process.env,
-        GITHUB_STEP_SUMMARY: summaryPath,
-        JOB_SUMMARY_TITLE: "Root CI tests",
-        JOB_SUMMARY_STATUS: "success",
-        JOB_SUMMARY_DETAILS: "- Runs the Bun test suite\n- Builds vendored MCP packages",
-        JOB_SUMMARY_NEXT: "Open failing step logs if this job is red.",
-        GITHUB_WORKFLOW: "CI",
-        GITHUB_EVENT_NAME: "pull_request",
-        GITHUB_REF_NAME: "dev",
-        GITHUB_SHA: "1234567890abcdef",
-        GITHUB_REPOSITORY: "code-yeongyu/oh-my-openagent",
-        GITHUB_RUN_ID: "42",
-        GITHUB_RUN_ATTEMPT: "2",
-      },
-    })
+      const result = spawnSync("bash", [".github/scripts/write-job-summary.sh"], {
+        cwd: new URL("..", import.meta.url),
+        encoding: "utf8",
+        env: {
+          ...process.env,
+          GITHUB_STEP_SUMMARY: summaryPath,
+          JOB_SUMMARY_TITLE: "Root CI tests",
+          JOB_SUMMARY_STATUS: "success",
+          JOB_SUMMARY_DETAILS: "- Runs the Bun test suite\n- Builds vendored MCP packages",
+          JOB_SUMMARY_NEXT: "Open failing step logs if this job is red.",
+          GITHUB_WORKFLOW: "CI",
+          GITHUB_EVENT_NAME: "pull_request",
+          GITHUB_REF_NAME: "dev",
+          GITHUB_SHA: "1234567890abcdef",
+          GITHUB_REPOSITORY: "code-yeongyu/oh-my-openagent",
+          GITHUB_RUN_ID: "42",
+          GITHUB_RUN_ATTEMPT: "2",
+        },
+      })
 
-    try {
-      expect(result.status, result.stderr).toBe(0)
-      const summary = readFileSync(summaryPath, "utf8")
+      try {
+        expect(result.status, result.stderr).toBe(0)
+        const summary = readFileSync(summaryPath, "utf8")
 
-      expect(summary).toContain("## Root CI tests")
-      expect(summary).toContain("| Field | Value |")
-      expect(summary).toContain("| Result | `success` |")
-      expect(summary).toContain("| Workflow | `CI` |")
-      expect(summary).toContain("### What this job checks")
-      expect(summary).toContain("- Runs the Bun test suite")
-      expect(summary).toContain("### If this fails")
-      expect(summary).toContain("Open failing step logs if this job is red.")
-      expect(summary).toContain("[Open run](https://github.com/code-yeongyu/oh-my-openagent/actions/runs/42/attempts/2)")
-    } finally {
-      rmSync(tempDir, { recursive: true, force: true })
-    }
-  }, WINDOWS_INTEGRATION_TEST_TIMEOUT)
+        expect(summary).toContain("## Root CI tests")
+        expect(summary).toContain("| Field | Value |")
+        expect(summary).toContain("| Result | `success` |")
+        expect(summary).toContain("| Workflow | `CI` |")
+        expect(summary).toContain("### What this job checks")
+        expect(summary).toContain("- Runs the Bun test suite")
+        expect(summary).toContain("### If this fails")
+        expect(summary).toContain("Open failing step logs if this job is red.")
+        expect(summary).toContain(
+          "[Open run](https://github.com/code-yeongyu/oh-my-openagent/actions/runs/42/attempts/2)",
+        )
+      } finally {
+        removeTreeSync(tempDir, { maxRetries: 10, retryDelay: 200 })
+      }
+    },
+    WINDOWS_INTEGRATION_TEST_TIMEOUT,
+  )
 })

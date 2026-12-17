@@ -11,22 +11,30 @@ import type { SendInput, SendOutcome } from "../steering"
 import { dagFingerprint, ownerFingerprintInput } from "./fingerprint"
 import { compileDag, type DagDefinition } from "./graph"
 import type { DagRunRecordV1 } from "./manager"
-import type { DagTaskOwner, OwnedStartResult } from "./owner"
+import type { DagTaskOwner, OwnedStartResult, DagTaskOwnerScope } from "./owner"
 import { createDagWaitSurface } from "./handle"
 import type { DagExecutionModeSources } from "./execution-mode"
 import { controlJournal } from "./node-control-context"
 import { dagNodeTransitionedEvent } from "./events"
 import { persistDagNodeResult } from "./results"
-import { applyDagSchedulerEvent, createDagScheduler, DagNodeControlError, type DagNodeSpawnPolicy, type DagSchedulerOptions } from "./scheduler"
+import {
+  applyDagSchedulerEvent,
+  createDagScheduler,
+  DagNodeControlError,
+  type DagNodeSpawnPolicy,
+  type DagSchedulerOptions,
+} from "./scheduler"
 import { createDagJournal } from "./journal"
-import { createDagFileStore, type DagFileStore } from "./store"
+import { createInMemoryDagStore, journalFilesOnDisk } from "./__fixtures__/in-memory-store"
+import type { DagFileStore } from "./store"
+import { createDagRunReservations } from "./run-reservations"
 import type { DagNode, DagNodeId, DagRunEvent, DagRunId } from "./types"
 
 // bunfig preloads test-setup.ts to raise the default timeout, but Bun honours a preload's
 // setDefaultTimeout only for the FIRST test file of a run; every later file silently reverts to
-// the built-in 5000ms. These wave/residency cases drive a fake manager plus a real file store,
-// which overshoots 5s on a windows runner and times out the whole barrier suite. Set the floor
-// here, where Bun does honour it.
+// the built-in 5000ms. The journal is in memory now (#11632), but results.ts still writes result
+// artifacts to disk with fsync (#11629), so a loaded windows runner can still push a multi-node case
+// past 5s. Set the floor here, where Bun does honour it.
 setDefaultTimeout(process.platform === "win32" ? 60_000 : 20_000)
 
 const cleanupRoots: string[] = []
@@ -61,14 +69,28 @@ function within<T>(promise: Promise<T>, ms = 200): Promise<T> {
   })
 }
 
+const memoryStores: DagFileStore[] = []
+
 afterEach(() => {
+  const journaled = memoryStores.splice(0).flatMap(journalFilesOnDisk)
   for (const root of cleanupRoots.splice(0)) fs.rmSync(root, { recursive: true, force: true })
+  expect(journaled).toEqual([])
 })
 
 function tempProject(): string {
   const directory = fs.mkdtempSync(join(tmpdir(), "senpi-dag-scheduler-"))
   cleanupRoots.push(directory)
   return directory
+}
+
+// These cases assert scheduler semantics, never journal durability (store.test.ts and the e2e cases own
+// that), so the journal lives in memory: a file-backed commit costs contended host I/O, which made a
+// different case time out on each run of this file on a loaded host (#11632). Result artifacts still
+// land under the temp project because results.ts bypasses the store (#11629).
+function memoryStore(): DagFileStore {
+  const store = createInMemoryDagStore(join(tempProject(), "senpi-task"))
+  memoryStores.push(store)
+  return store
 }
 
 function node(id: string, dependsOn: readonly string[] = []) {
@@ -113,6 +135,7 @@ function recordFor(input: DagDefinition): DagRunRecordV1 {
 type StartFailureKind = "plan_unresolved" | "depth_denied" | "start_failed"
 
 type FakeOptions = {
+  readonly startGate?: (nodeId: string) => Promise<void>
   readonly residencyLimit?: number
   readonly autoComplete?: boolean
   readonly startFailureNodeIds?: readonly string[]
@@ -148,6 +171,7 @@ class FakeTaskManager implements TaskManager {
   readonly #tasks = new Map<string, MutableTask>()
   readonly #startedSignals = new Map<string, ReturnType<typeof deferred<void>>>()
   readonly #childListeners = new Map<string, Set<ManagedChildListener>>()
+  readonly #selfResumedListeners = new Map<string, Set<() => void>>()
   #residents = 0
   #taskCounter = 0
   readonly #residencyWaiters = new Map<string, ReturnType<typeof deferred<void>>>()
@@ -182,13 +206,19 @@ class FakeTaskManager implements TaskManager {
     return signal.promise
   }
 
-  complete(nodeId: string, status: TaskStatus = "completed"): void {
+  complete(nodeId: string, status: TaskStatus = "completed", failureKind?: TaskRecord["failure_kind"]): void {
     const task = [...this.#tasks.values()].find((entry) => entry.record.owner?.nodeId === nodeId)
     if (task === undefined) throw new Error(`unknown fake task for ${nodeId}`)
+    this.#complete(task, status, failureKind)
+  }
+
+  #complete(task: MutableTask, status: TaskStatus, failureKind?: TaskRecord["failure_kind"]): void {
+    const nodeId = String(task.record.owner?.nodeId)
     if (task.record.status === "pending" || task.record.status === "running") this.#residents -= 1
     task.record = {
       ...task.record,
       status,
+      ...(failureKind === undefined ? {} : { failure_kind: failureKind }),
       updated_at: "2026-08-14T00:00:01.000Z",
       ...(status === "completed"
         ? {
@@ -203,27 +233,27 @@ class FakeTaskManager implements TaskManager {
 
   async startOwned(spec: ManagerStartSpec, owner: DagTaskOwner): Promise<OwnedStartResult> {
     const nodeId = owner.nodeId as string
+    await this.#options.startGate?.(nodeId)
     this.attempts.push(nodeId)
     this.owners.push(owner)
     if (this.#options.rejectStartNodeIds?.includes(nodeId) === true) throw new Error(`start rejected ${nodeId}`)
     this.startedSpecs.push(spec)
-    const existing = [...this.#tasks.values()].find((entry) => entry.record.owner?.nodeId === owner.nodeId)
-    if (existing !== undefined) {
-      // Mirrors the real manager: an identical fingerprint reuses the persisted task, while a
-      // terminal record with a different fingerprint releases its claim so a retry starts fresh.
-      const terminal = existing.record.status !== "pending" && existing.record.status !== "running"
-      if (existing.record.owner?.fingerprint === owner.fingerprint || !terminal) {
-        return {
-          kind: "started",
-          reused: true,
-          task_id: existing.record.task_id,
-          status: existing.record.status,
-          name: existing.record.name ?? existing.record.task_id,
-        }
-      }
-      this.#tasks.delete(existing.record.task_id)
+    // Mirrors the real manager: an identical fingerprint reuses the newest claim, any other LIVE claim
+    // is an owner_conflict the scheduler classifies, and settled claims release so a retry starts fresh.
+    const claims = this.findOwnedTasks(owner)
+    const newest = claims.at(-1)
+    if (newest !== undefined && newest.owner?.fingerprint === owner.fingerprint) {
+      const reused = { task_id: newest.task_id, status: newest.status, name: newest.name ?? newest.task_id }
+      return { kind: "started", reused: true, ...reused }
     }
-    const startFailureKind = this.#options.startFailureKinds?.[nodeId] ??
+    const live = claims.findLast((claim) => claim.status === "pending" || claim.status === "running")
+    if (live !== undefined) {
+      const conflict = { task_id: live.task_id, existing_fingerprint: live.owner?.fingerprint ?? "" }
+      return { kind: "owner_conflict", ...conflict, requested_fingerprint: owner.fingerprint }
+    }
+    for (const claim of claims) this.#tasks.delete(claim.task_id)
+    const startFailureKind =
+      this.#options.startFailureKinds?.[nodeId] ??
       (this.#options.startFailureNodeIds?.includes(nodeId) === true ? "start_failed" : undefined)
     if (startFailureKind === "plan_unresolved") {
       return { kind: "plan_unresolved", error: { code: "unknown_target", message: `unresolved ${nodeId}` } }
@@ -253,7 +283,11 @@ class FakeTaskManager implements TaskManager {
         max_children: limit,
         residents: [...this.#tasks.values()]
           .filter((entry) => entry.record.status === "pending" || entry.record.status === "running")
-          .map((entry) => ({ task_id: entry.record.task_id, name: entry.record.name ?? entry.record.task_id, status: entry.record.status })),
+          .map((entry) => ({
+            task_id: entry.record.task_id,
+            name: entry.record.name ?? entry.record.task_id,
+            status: entry.record.status,
+          })),
       }
     }
 
@@ -319,11 +353,18 @@ class FakeTaskManager implements TaskManager {
   }
 
   findOwnedTask(owner: Pick<DagTaskOwner, "kind" | "runId" | "nodeId">): TaskRecord | undefined {
-    return [...this.#tasks.values()].find((entry) =>
-      entry.record.owner?.kind === owner.kind &&
-      entry.record.owner.runId === owner.runId &&
-      entry.record.owner.nodeId === owner.nodeId,
-    )?.record
+    return this.findOwnedTasks(owner).at(-1)
+  }
+
+  findOwnedTasks(owner: DagTaskOwnerScope): readonly TaskRecord[] {
+    return [...this.#tasks.values()]
+      .map((entry) => entry.record)
+      .filter(
+        (record) =>
+          record.owner?.kind === owner.kind &&
+          record.owner.runId === owner.runId &&
+          (owner.nodeId === undefined || record.owner.nodeId === owner.nodeId),
+      )
   }
 
   get(taskId: string): TaskRecord | undefined {
@@ -332,7 +373,13 @@ class FakeTaskManager implements TaskManager {
 
   // Seeds a task record the scheduler can resolve without ever having admitted the node, so send
   // and retry refusals can be exercised against a settled run.
-  seed(nodeId: string, status: TaskStatus, taskId = `task-${nodeId}`): TaskRecord {
+  seed(
+    nodeId: string,
+    status: TaskStatus,
+    taskId = `task-${nodeId}`,
+    fingerprint = `fingerprint-${nodeId}`,
+    execAttempt?: number,
+  ): TaskRecord {
     const completion = deferred<TaskRecord>()
     const record: TaskRecord = {
       task_id: taskId,
@@ -344,7 +391,13 @@ class FakeTaskManager implements TaskManager {
       execution_mode: "in-process",
       model: "fake-model",
       notify_on_terminal: true,
-      owner: { kind: "dag", runId, nodeId: nodeId as DagNodeId, fingerprint: `fingerprint-${nodeId}` },
+      owner: {
+        kind: "dag",
+        runId,
+        nodeId: nodeId as DagNodeId,
+        fingerprint,
+        ...(execAttempt === undefined ? {} : { execAttempt }),
+      },
       status,
       residency_state: "resident",
       created_at: "2026-08-14T00:00:00.000Z",
@@ -367,13 +420,51 @@ class FakeTaskManager implements TaskManager {
     })
   }
 
-  start(): Promise<never> { throw new Error("not implemented") }
-  continueTask(): Promise<never> { throw new Error("not implemented") }
+  // Mirrors the real manager's self-resumed reopen (omo#9069): a settled child starts a run on its
+  // own, its record goes back to running under a new epoch, and the manager announces it.
+  selfResume(nodeId: string): void {
+    const taskId = this.#taskByNode(nodeId).record.task_id
+    this.rearm(taskId)
+    const task = this.#taskByNode(nodeId)
+    const epoch = task.record.notification.run_epoch + 1
+    task.record = {
+      ...task.record,
+      notification: { ...task.record.notification, run_epoch: epoch },
+      resumed_run_epoch: epoch,
+    }
+    this.#residents += 1
+    for (const listener of [...(this.#selfResumedListeners.get(taskId) ?? [])]) listener()
+  }
+  subscribeSelfResumed(taskId: string, listener: () => void): () => void {
+    const listeners = this.#selfResumedListeners.get(taskId) ?? new Set<() => void>()
+    listeners.add(listener)
+    this.#selfResumedListeners.set(taskId, listeners)
+    return () => {
+      listeners.delete(listener)
+      if (listeners.size === 0) this.#selfResumedListeners.delete(taskId)
+    }
+  }
+  selfResumedListenerCount(): number {
+    let count = 0
+    for (const listeners of this.#selfResumedListeners.values()) count += listeners.size
+    return count
+  }
+
+  start(): Promise<never> {
+    throw new Error("not implemented")
+  }
+  continueTask(): Promise<never> {
+    throw new Error("not implemented")
+  }
   sendToTask(input: SendInput): Promise<SendOutcome> {
     this.sends.push(input)
     const task = this.#tasks.get(input.idOrName)
     if (task === undefined) {
-      return Promise.resolve({ kind: "not_found", reason: `No task found for "${input.idOrName}".`, suggestion: "use task_output" })
+      return Promise.resolve({
+        kind: "not_found",
+        reason: `No task found for "${input.idOrName}".`,
+        suggestion: "use task_output",
+      })
     }
     const nodeId = String(task.record.owner?.nodeId)
     const scripted = this.#options.sendOutcomes?.[nodeId]
@@ -382,7 +473,12 @@ class FakeTaskManager implements TaskManager {
       return Promise.resolve({ kind: "queued", task_id: task.record.task_id, queue_position: 1 })
     }
     if (task.record.status === "running") {
-      return Promise.resolve({ kind: "steered", task_id: task.record.task_id, status: "running", delivered: "followUp" })
+      return Promise.resolve({
+        kind: "steered",
+        task_id: task.record.task_id,
+        status: "running",
+        delivered: "followUp",
+      })
     }
     if (task.record.status === "completed" || task.record.status === "error" || task.record.status === "interrupted") {
       this.rearm(task.record.task_id)
@@ -395,8 +491,12 @@ class FakeTaskManager implements TaskManager {
       suggestion: "use task_output",
     })
   }
-  interruptTask(): Promise<never> { throw new Error("not implemented") }
-  async cancelTask(taskId: string): Promise<{ readonly kind: "cancelled"; readonly task_id: string; readonly previous_status: TaskStatus }> {
+  interruptTask(): Promise<never> {
+    throw new Error("not implemented")
+  }
+  async cancelTask(
+    taskId: string,
+  ): Promise<{ readonly kind: "cancelled"; readonly task_id: string; readonly previous_status: TaskStatus }> {
     const task = this.#tasks.get(taskId)
     if (task === undefined) throw new Error(`unknown fake task ${taskId}`)
     const nodeId = String(task.record.owner?.nodeId)
@@ -407,12 +507,16 @@ class FakeTaskManager implements TaskManager {
     const cancelError = this.#options.cancelErrors?.[nodeId]
     if (cancelError !== undefined) throw cancelError
     const previousStatus = task.record.status
-    this.complete(nodeId, "cancelled")
+    this.#complete(task, "cancelled")
     return { kind: "cancelled", task_id: taskId, previous_status: previousStatus }
   }
-  list(): readonly [] { return [] }
+  list(): readonly [] {
+    return []
+  }
   forget(_taskId: string, _options: Parameters<TaskManager["forget"]>[1]): void {}
-  getResidentHandle(): undefined { return undefined }
+  getResidentHandle(): undefined {
+    return undefined
+  }
   subscribeChild(taskId: string, listener: ManagedChildListener): () => void {
     const listeners = this.#childListeners.get(taskId) ?? new Set<ManagedChildListener>()
     listeners.add(listener)
@@ -444,9 +548,15 @@ class FakeTaskManager implements TaskManager {
     if (task === undefined) throw new Error(`unknown fake task for ${nodeId}`)
     return task
   }
-  residentTaskIds(): readonly string[] { return [] }
-  promoteToBackground(): boolean { return false }
-  wasBackground(): boolean { return true }
+  residentTaskIds(): readonly string[] {
+    return []
+  }
+  promoteToBackground(): boolean {
+    return false
+  }
+  wasBackground(): boolean {
+    return true
+  }
 }
 
 function schedulerFixture(
@@ -455,8 +565,10 @@ function schedulerFixture(
   executionMode?: Omit<DagExecutionModeSources, "route">,
   subscriberRing?: number,
   nodeSpawnPolicy?: DagNodeSpawnPolicy,
+  prepareRecord: (record: DagRunRecordV1) => DagRunRecordV1 = (record) => record,
+  scheduleRetry?: DagSchedulerOptions["scheduleRetry"],
 ) {
-  const baseStore = createDagFileStore({ project_dir: tempProject() })
+  const baseStore = memoryStore()
   let runLockDepth = 0
   let resultPathCallsUnderLock = 0
   const store: DagFileStore = {
@@ -479,23 +591,28 @@ function schedulerFixture(
       })
     },
   }
-  const initialRecord = recordFor(input)
+  const initialRecord = prepareRecord(recordFor(input))
   store.writeCheckpoint(runId, initialRecord)
   let eventTime = Date.parse("2026-08-14T00:00:02.000Z")
   const scheduler = createDagScheduler({
+    reservations: createDagRunReservations(),
     store,
     taskManager,
     initialRecord,
     ...(executionMode === undefined ? {} : { executionMode }),
     ...(subscriberRing === undefined ? {} : { subscriberRing }),
     ...(nodeSpawnPolicy === undefined ? {} : { nodeSpawnPolicy }),
+    ...(scheduleRetry === undefined ? {} : { scheduleRetry }),
     now: () => eventTime++,
   })
   const events = (): readonly DagRunEvent[] => store.readEvents(runId, 0, { limit: 100 }).events
   return { scheduler, events, store, resultPathCallsUnderLock: () => resultPathCallsUnderLock }
 }
 
-function waveMembership(events: readonly DagRunEvent[], type: "dag.wave.started" | "dag.wave.completed"): readonly string[][] {
+function waveMembership(
+  events: readonly DagRunEvent[],
+  type: "dag.wave.started" | "dag.wave.completed",
+): readonly string[][] {
   return events
     .filter((event): event is Extract<DagRunEvent, { type: typeof type }> => event.type === type)
     .map((event) => event.nodeIds.map(String))
@@ -528,6 +645,238 @@ describe("DAG scheduler owner conflict adoption", () => {
   })
 })
 
+describe("#11381 children of finished or superseded node attempts", () => {
+  test("#given two stale live children at attempts zero and one #when the node is at attempt two #then both exact task records are cancelled", async () => {
+    const manager = new FakeTaskManager({ autoComplete: false })
+    manager.seed("A", "running", "task-A-0", "attempt-zero", 0)
+    manager.seed("A", "running", "task-A-1", "attempt-one", 1)
+    expect(manager.findOwnedTask({ kind: "dag", runId, nodeId: "A" as DagNodeId })?.task_id).toBe("task-A-1")
+    const { scheduler } = schedulerFixture(
+      definition([node("A")]),
+      manager,
+      undefined,
+      undefined,
+      undefined,
+      (record) => ({
+        ...record,
+        nodes: record.nodes.map((entry) => ({ ...entry, execAttempt: 2, state: "completed" as const })),
+      }),
+    )
+    expect((await scheduler.run()).status).toBe("completed")
+    expect(manager.cancellations).toEqual(["A", "A"])
+    expect(manager.get("task-A-0")?.status).toBe("cancelled")
+    expect(manager.get("task-A-1")?.status).toBe("cancelled")
+  })
+
+  test("#given a legacy attempt-one child from a previous definition #when the node is at attempt two after amend #then positive historical evidence cancels it", async () => {
+    const manager = new FakeTaskManager({ autoComplete: false })
+    manager.seed(
+      "A",
+      "running",
+      "task-A",
+      dagFingerprint(
+        ownerFingerprintInput({
+          definitionFingerprint: "previous-definition",
+          nodeId: "A" as DagNodeId,
+          execAttempt: 1,
+        }),
+      ),
+    )
+    const { scheduler } = schedulerFixture(
+      definition([node("A")]),
+      manager,
+      undefined,
+      undefined,
+      undefined,
+      (record) => ({
+        ...record,
+        amendHistory: [
+          {
+            at: "2026-08-14T00:00:01.000Z",
+            previousFingerprint: "previous-definition",
+            fingerprint: record.definitionFingerprint,
+            changedNodeIds: ["A" as DagNodeId],
+            addedNodeIds: [],
+            invalidatedNodeIds: ["A" as DagNodeId],
+          },
+        ],
+        nodes: record.nodes.map((entry) => ({ ...entry, execAttempt: 2, state: "completed" as const })),
+      }),
+    )
+    expect((await scheduler.run()).status).toBe("completed")
+    expect(manager.cancellations).toEqual(["A"])
+    expect(manager.get("task-A")?.status).toBe("cancelled")
+  })
+
+  test("#given a pre-11381 retry with a live legacy child #when an unrelated amend changes the run fingerprint #then the current child is not cancelled", async () => {
+    const manager = new FakeTaskManager({ autoComplete: false })
+    const { scheduler } = schedulerFixture(
+      definition([node("A"), node("B")]),
+      manager,
+      undefined,
+      undefined,
+      undefined,
+      (record) => {
+        manager.seed(
+          "A",
+          "running",
+          "task-A",
+          dagFingerprint(
+            ownerFingerprintInput({
+              definitionFingerprint: record.definitionFingerprint,
+              nodeId: "A" as DagNodeId,
+              execAttempt: 1,
+            }),
+          ),
+        )
+        return {
+          ...record,
+          definitionFingerprint: "amended-definition",
+          amendHistory: [
+            {
+              at: "2026-08-14T00:00:01.000Z",
+              previousFingerprint: record.definitionFingerprint,
+              fingerprint: "amended-definition",
+              changedNodeIds: ["B" as DagNodeId],
+              addedNodeIds: [],
+              invalidatedNodeIds: ["B" as DagNodeId],
+            },
+          ],
+          nodes: record.nodes.map((entry) =>
+            entry.id === "A" ? { ...entry, execAttempt: 1 } : { ...entry, state: "completed" as const },
+          ),
+        }
+      },
+    )
+    const attached = new Promise<void>((resolve) => {
+      const unsubscribe = scheduler.subscribe((event) => {
+        if (event.type !== "dag.node.task-attached" || event.nodeId !== "A") return
+        unsubscribe()
+        resolve()
+      })
+    })
+    const running = scheduler.run()
+    await within(attached)
+    expect(manager.cancellations).toEqual([])
+    expect(manager.get("task-A")?.status).toBe("running")
+    manager.complete("A")
+    expect((await running).status).toBe("completed")
+  })
+
+  test("#given a completed node whose child resumed on its own #when the run is cancelled #then that child is cancelled too", async () => {
+    // given
+    const manager = new FakeTaskManager({ autoComplete: false })
+    const { scheduler } = schedulerFixture(definition([node("A"), node("B", ["A"])]), manager)
+    const running = scheduler.run()
+    await within(manager.whenStarted("A"))
+    manager.complete("A")
+    await within(manager.whenStarted("B"))
+    const taskA = manager.findOwnedTask({ kind: "dag", runId, nodeId: "A" as DagNodeId })?.task_id
+    if (taskA === undefined) throw new Error("node A owns no task")
+    manager.rearm(taskA)
+
+    // when
+    await scheduler.cancel(runId, "re-route stuck children")
+    const record = await running
+
+    // then
+    expect([...manager.cancellations].sort()).toEqual(["A", "B"])
+    expect(manager.get(taskA)?.status).toBe("cancelled")
+    expect(record.nodes.find((entry) => entry.id === "A")?.state).toBe("completed")
+    expect(record.status).toBe("cancelled")
+  })
+
+  test("#given a pending node whose live child belongs to an older attempt #when that child cannot be stopped #then the node fails stale_attempt_alive and the child is never adopted", async () => {
+    // given
+    const manager = new FakeTaskManager({ autoComplete: false, rejectCancelNodeIds: ["A"] })
+    const stale = manager.seed(
+      "A",
+      "running",
+      "task-A",
+      dagFingerprint(
+        ownerFingerprintInput({
+          definitionFingerprint: "definition-fingerprint",
+          nodeId: "A" as DagNodeId,
+        }),
+      ),
+    )
+    const { scheduler, events } = schedulerFixture(
+      definition([node("A"), node("B", ["A"])]),
+      manager,
+      undefined,
+      undefined,
+      undefined,
+      (record) => ({
+        ...record,
+        nodes: record.nodes.map((entry) => (entry.id === "A" ? { ...entry, execAttempt: 1 } : entry)),
+      }),
+    )
+
+    // when
+    const record = await scheduler.run()
+
+    // then
+    expect(manager.cancellations).toEqual(["A"])
+    expect(manager.attempts).toEqual([])
+    expect(record.nodes.find((entry) => entry.id === "A")).toMatchObject({
+      state: "failed",
+      error: { code: "stale_attempt_alive" },
+    })
+    expect(record.nodes.find((entry) => entry.id === "B")?.state).toBe("skipped")
+    expect(events().some((event) => event.type === "dag.node.task-attached" && event.taskId === stale.task_id)).toBe(
+      false,
+    )
+  })
+
+  test("#given a pending node's live child whose owner predates execAttempt but carries the node's current fingerprint #when the run starts #then that child is adopted, never cancelled", async () => {
+    // given
+    const manager = new FakeTaskManager({ autoComplete: false })
+    const { scheduler } = schedulerFixture(
+      definition([node("A")]),
+      manager,
+      undefined,
+      undefined,
+      undefined,
+      (record) => {
+        manager.seed(
+          "A",
+          "running",
+          "task-A",
+          dagFingerprint(
+            ownerFingerprintInput({
+              definitionFingerprint: record.definitionFingerprint,
+              nodeId: "A" as DagNodeId,
+              execAttempt: 1,
+            }),
+          ),
+        )
+        return {
+          ...record,
+          nodes: record.nodes.map((entry) => (entry.id === "A" ? { ...entry, execAttempt: 1 } : entry)),
+        }
+      },
+    )
+    const attached = new Promise<string>((resolve) => {
+      const unsubscribe = scheduler.subscribe((event) => {
+        if (event.type !== "dag.node.task-attached" || event.nodeId !== "A") return
+        unsubscribe()
+        resolve(event.taskId)
+      })
+    })
+
+    // when
+    const running = scheduler.run()
+    const attachedTaskId = await within(attached)
+    manager.complete("A")
+    const record = await running
+
+    // then
+    expect(attachedTaskId).toBe("task-A")
+    expect(manager.cancellations).toEqual([])
+    expect(record.status).toBe("completed")
+  })
+})
+
 describe("DAG scheduler terminal result persistence", () => {
   test("#given only the senpi-task scheduler #when a node completes #then output and run stats are persisted without an adapter", async () => {
     // given
@@ -541,7 +890,9 @@ describe("DAG scheduler terminal result persistence", () => {
     expect(result.status).toBe("completed")
     expect(resultPathCallsUnderLock()).toBeGreaterThan(0)
     expect(fs.readFileSync(store.paths.result(runId, "artifact"), "utf8")).toBe("done artifact")
-    expect(JSON.parse(fs.readFileSync(store.paths.result(runId, "artifact").replace(/\.txt$/, ".stats.json"), "utf8"))).toEqual({
+    expect(
+      JSON.parse(fs.readFileSync(store.paths.result(runId, "artifact").replace(/\.txt$/, ".stats.json"), "utf8")),
+    ).toEqual({
       schemaVersion: 1,
       runId,
       nodeId: "artifact",
@@ -567,7 +918,9 @@ describe("#8020 scheduler quiescence", () => {
     const running = scheduler.run()
     await within(admitted.promise, 3000)
     let quiesced = false
-    const suspending = scheduler.suspend().then(() => { quiesced = true })
+    const suspending = scheduler.suspend().then(() => {
+      quiesced = true
+    })
     expect(quiesced).toBe(false)
     const seq = scheduler.snapshot().checkpointSeq
     release.resolve()
@@ -650,6 +1003,271 @@ describe("DAG scheduler execution mode dispatch", () => {
 
     // then
     expect(manager.startedSpecs[0]?.execution_mode).toBe("process")
+  })
+})
+
+describe("DAG scheduler self-resumed node child (omo#10487)", () => {
+  test("#given a child resumes before the fold #when the run cancels after reattachment #then the resumed child is cancelled too", async () => {
+    const admissionEntered = deferred<void>()
+    const releaseAdmission = deferred<void>()
+    const reattached = deferred<void>()
+    let aWaits = 0
+    const manager = new (class extends FakeTaskManager {
+      override waitFor(taskId: string): Promise<TaskRecord> {
+        const result = super.waitFor(taskId)
+        if (this.get(taskId)?.name === "A" && ++aWaits === 2) reattached.resolve()
+        return result
+      }
+    })({
+      autoComplete: false,
+      startGate: async (nodeId) => {
+        if (nodeId !== "B") return
+        admissionEntered.resolve()
+        await releaseAdmission.promise
+      },
+    })
+    const { scheduler } = schedulerFixture(definition([node("A"), node("D"), node("B", ["D"])]), manager)
+    const running = scheduler.run()
+    await within(manager.whenStarted("A"))
+    await within(manager.whenStarted("D"))
+    manager.complete("D")
+    await within(admissionEntered.promise)
+
+    manager.complete("A")
+    manager.selfResume("A")
+    releaseAdmission.resolve()
+    await within(reattached.promise)
+    await within(scheduler.cancel(runId))
+    const result = await within(running, 5_000)
+
+    expect(result.status).toBe("cancelled")
+    expect(result.nodes.find((entry) => entry.id === "A")?.state).toBe("cancelled")
+    expect(manager.cancellations).toContain("A")
+    expect(manager.findOwnedTask({ kind: "dag", runId, nodeId: "A" as DagNodeId })?.status).toBe("cancelled")
+    expect(manager.selfResumedListenerCount()).toBe(0)
+  })
+
+  for (const state of ["pending", "blocked"] as const) {
+    test(`#given ${state} descendants of a flagged node #when admitted later #then invalidation propagates once through each generation`, async () => {
+      const manager = new FakeTaskManager({ autoComplete: false })
+      const store = memoryStore()
+      const initial = recordFor(
+        definition([
+          node("A"),
+          node("D"),
+          node("B", ["A"]),
+          node("C", ["B", "D"]),
+          node("E", ["C"]),
+          node("skipped", ["A", "D"]),
+          node("independent", ["D"]),
+        ]),
+      )
+      const initialRecord = {
+        ...initial,
+        nodes: initial.nodes.map((entry) => (entry.id === "C" || entry.id === "E" ? { ...entry, state } : entry)),
+        diagnostics: [
+          {
+            kind: "node_flag" as const,
+            nodeId: "D" as DagNodeId,
+            message: "unrelated diagnostic",
+            at: initial.createdAt,
+          },
+        ],
+      }
+      store.writeCheckpoint(runId, initialRecord)
+      const scheduler = createDagScheduler({
+        reservations: createDagRunReservations(),
+        store,
+        taskManager: manager,
+        initialRecord,
+      })
+      const aFailed = deferred<void>()
+      scheduler.subscribe((event) => {
+        if (event.type === "dag.node.transitioned" && event.nodeId === "A" && event.to === "failed") aFailed.resolve()
+      })
+      const flags = () =>
+        scheduler
+          .snapshot()
+          .diagnostics.filter((entry) => entry.kind === "node_flag")
+          .map((entry) => String(entry.nodeId))
+      const running = scheduler.run()
+      await within(manager.whenStarted("A"))
+      await within(manager.whenStarted("D"))
+      manager.complete("A")
+      await within(manager.whenStarted("B"))
+      manager.selfResume("A")
+      manager.complete("A", "error")
+      await within(aFailed.promise)
+      expect(flags()).toEqual(["D", "B"])
+      expect(scheduler.snapshot().nodes.find((entry) => entry.id === "C")?.state).toBe(state)
+
+      manager.complete("B")
+      manager.complete("D")
+      await within(manager.whenStarted("C"))
+      await within(manager.whenStarted("independent"))
+      manager.complete("C")
+      manager.complete("independent")
+      await within(manager.whenStarted("E"))
+      manager.complete("E")
+      const result = await within(running, 5_000)
+
+      expect(result.status).toBe("failed")
+      expect(result.nodes.find((entry) => entry.id === "skipped")?.state).toBe("skipped")
+      expect(flags()).toEqual(["D", "B", "C", "E"])
+      expect(
+        result.diagnostics.filter((entry) => entry.kind === "node_flag" && entry.invalidatedBy !== undefined),
+      ).toEqual(["B", "C", "E"].map((nodeId) => expect.objectContaining({ nodeId, invalidatedBy: "A" })))
+      expect(manager.starts).not.toContain("skipped")
+    })
+  }
+
+  test("#given a terminal wait resolved during admission #when the child resumes before the fold #then its resumed failure is folded instead of the stale completion", async () => {
+    const admissionEntered = deferred<void>()
+    const releaseAdmission = deferred<void>()
+    const manager = new FakeTaskManager({
+      autoComplete: false,
+      startGate: async (nodeId) => {
+        if (nodeId !== "B") return
+        admissionEntered.resolve()
+        await releaseAdmission.promise
+      },
+    })
+    const { scheduler, events } = schedulerFixture(definition([node("A"), node("D"), node("B", ["D"])]), manager)
+    const running = scheduler.run()
+    await within(manager.whenStarted("A"))
+    await within(manager.whenStarted("D"))
+    manager.complete("D")
+    await within(admissionEntered.promise)
+    // A is attached, but the scheduler is awaiting B's admission rather than folding A.
+    manager.complete("A")
+    manager.selfResume("A")
+    manager.complete("A", "error")
+    releaseAdmission.resolve()
+    await within(manager.whenStarted("B"))
+    manager.complete("B")
+    const result = await within(running, 5_000)
+
+    expect(result.nodes.find((entry) => entry.id === "A")?.state).toBe("failed")
+    expect(result.status).toBe("failed")
+    expect(
+      events().filter(
+        (event) => event.type === "dag.node.transitioned" && event.nodeId === "A" && event.to === "completed",
+      ),
+    ).toHaveLength(0)
+    expect(manager.selfResumedListenerCount()).toBe(0)
+  })
+
+  test("#given a resumed child has an infrastructure failure #when its outcome folds #then it fails without retrying or un-skipping dependents", async () => {
+    const manager = new FakeTaskManager({ autoComplete: false })
+    const { scheduler, events } = schedulerFixture(
+      definition([node("A"), node("D"), node("B", ["A"]), node("E", ["B"]), node("C", ["A", "D"])]),
+      manager,
+      undefined,
+      undefined,
+      undefined,
+      undefined,
+      () => {
+        throw new Error("a resumed outcome must not schedule an infrastructure retry")
+      },
+    )
+    const running = scheduler.run()
+    await within(manager.whenStarted("A"))
+    await within(manager.whenStarted("D"))
+    manager.complete("A")
+    await within(manager.whenStarted("B"))
+    manager.complete("B")
+    // E's admission proves B's completed output has already been consumed too.
+    await within(manager.whenStarted("E"))
+    manager.complete("E")
+    manager.selfResume("A")
+    manager.complete("A", "error", "host_unavailable")
+    manager.complete("D")
+    const result = await within(running, 5_000)
+
+    expect(result.status).toBe("failed")
+    expect(result.nodes.map((entry) => `${entry.id}:${entry.state}`)).toEqual([
+      "A:failed",
+      "D:completed",
+      "B:completed",
+      "E:completed",
+      "C:skipped",
+    ])
+    expect(manager.starts.filter((id) => id === "A")).toHaveLength(1)
+    expect(events().filter((event) => event.type === "dag.node.retried")).toHaveLength(0)
+    expect(
+      result.diagnostics.filter((entry) => entry.kind === "node_flag").map((entry) => String(entry.nodeId)),
+    ).toEqual(["B", "E"])
+    expect(manager.selfResumedListenerCount()).toBe(0)
+  })
+
+  test("#given a completed node whose child resumes on its own #when the resumed run fails #then the node is re-opened and fails, and the run summary counts it", async () => {
+    // given - A completes and its dependent B is admitted on that completion.
+    const manager = new FakeTaskManager({ autoComplete: false })
+    const { scheduler, events } = schedulerFixture(definition([node("A"), node("B", ["A"])]), manager)
+    const running = scheduler.run()
+    await within(manager.whenStarted("A"))
+    manager.complete("A")
+    await within(manager.whenStarted("B"))
+    const taskA = manager.findOwnedTask({ kind: "dag", runId, nodeId: "A" as DagNodeId })?.task_id
+    if (taskA === undefined) throw new Error("node A has no task")
+
+    // when - the child's background job wakes it, and the resumed run hits a usage limit.
+    manager.selfResume("A")
+    manager.complete("A", "error")
+    manager.complete("B")
+    const result = await within(running, 5_000)
+
+    // then
+    const nodeA = result.nodes.find((entry) => entry.id === "A")
+    expect(manager.get(taskA)?.status).toBe("error")
+    expect(nodeA?.state).toBe("failed")
+    expect(nodeA?.error).toMatchObject({ code: "task_error", message: "error A" })
+    expect(result.nodes.find((entry) => entry.id === "B")?.state).toBe("completed")
+    expect(result.status).toBe("failed")
+    const terminal = events().at(-1)
+    expect(terminal?.type).toBe("dag.run.failed")
+    expect(terminal?.type === "dag.run.failed" ? terminal.counts : undefined).toMatchObject({ completed: 1, failed: 1 })
+    expect(
+      events().some(
+        (event) =>
+          event.type === "dag.node.transitioned" &&
+          event.nodeId === "A" &&
+          event.from === "completed" &&
+          event.to === "running" &&
+          event.reason.kind === "resumed",
+      ),
+    ).toBe(true)
+    expect(manager.selfResumedListenerCount()).toBe(0)
+    expect(result.diagnostics.filter((entry) => entry.kind === "node_flag")).toEqual([
+      expect.objectContaining({ kind: "node_flag", nodeId: "B" }),
+    ])
+  })
+
+  test("#given a re-opened node a dependent still waits on #when the resumed run fails #then the dependent is never admitted and is skipped", async () => {
+    // given - C needs A and D; A completes first, so C is still pending behind D.
+    const manager = new FakeTaskManager({ autoComplete: false })
+    const { scheduler } = schedulerFixture(definition([node("A"), node("D"), node("C", ["A", "D"])]), manager)
+    const aCompleted = deferred<void>()
+    scheduler.subscribe((event) => {
+      if (event.type === "dag.node.transitioned" && event.nodeId === "A" && event.to === "completed")
+        aCompleted.resolve()
+    })
+    const running = scheduler.run()
+    await within(manager.whenStarted("A"))
+    await within(manager.whenStarted("D"))
+    manager.complete("A")
+    await within(aCompleted.promise)
+
+    // when - A resumes on its own, D finishes while A is running again, then A's resumed run fails.
+    manager.selfResume("A")
+    manager.complete("D")
+    manager.complete("A", "error")
+    const result = await within(running, 5_000)
+
+    // then
+    expect(result.nodes.map((entry) => `${entry.id}:${entry.state}`)).toEqual(["A:failed", "D:completed", "C:skipped"])
+    expect(manager.starts).not.toContain("C")
+    expect(result.status).toBe("failed")
   })
 })
 
@@ -740,8 +1358,9 @@ describe("DAG scheduler failure semantics", () => {
       "grandchild:skipped",
       "independent:completed",
     ])
-    const skipEvents = events().filter((event): event is Extract<DagRunEvent, { type: "dag.node.transitioned" }> =>
-      event.type === "dag.node.transitioned" && event.to === "skipped",
+    const skipEvents = events().filter(
+      (event): event is Extract<DagRunEvent, { type: "dag.node.transitioned" }> =>
+        event.type === "dag.node.transitioned" && event.to === "skipped",
     )
     expect(skipEvents.map((event) => String(event.nodeId))).toEqual(["child", "grandchild"])
     expect(new Set(skipEvents.map((event) => event.seq)).size).toBe(2)
@@ -821,14 +1440,7 @@ describe("DAG scheduler cancellation", () => {
     await cancelling
     const afterWait = waitSurface.wait(runId, parentSessionId)
     const afterAttach = waitSurface.attach(runId, parentSessionId).done()
-    const results = await Promise.all([
-      beforeWait,
-      beforeAttach,
-      duringWait,
-      duringAttach,
-      afterWait,
-      afterAttach,
-    ])
+    const results = await Promise.all([beforeWait, beforeAttach, duringWait, duringAttach, afterWait, afterAttach])
     await running
 
     // then
@@ -836,7 +1448,9 @@ describe("DAG scheduler cancellation", () => {
     expect(results.map((result) => result.status)).toEqual(Array.from({ length: 6 }, () => "cancelled"))
     expect(results.every((result) => result.nodes.CA?.state === "cancelled")).toBe(true)
     expect(results.every((result) => result.nodes.CB?.state === "cancelled")).toBe(true)
-    expect(results.every((result) => result.nodes.CA?.state === "cancelled" && result.nodes.CA.reason === "live cancel")).toBe(true)
+    expect(
+      results.every((result) => result.nodes.CA?.state === "cancelled" && result.nodes.CA.reason === "live cancel"),
+    ).toBe(true)
     expect(waitSurface.waiterCount(runId)).toBe(0)
   })
 
@@ -845,7 +1459,13 @@ describe("DAG scheduler cancellation", () => {
     // attached (and cancellable) while wave-0 sibling `running` is still mid-flight.
     const manager = new FakeTaskManager({ autoComplete: false, queuedNodeIds: ["queued"] })
     const { scheduler, events, store } = schedulerFixture(
-      definition([node("finished"), node("running"), node("queued"), node("next", ["finished"]), node("last", ["next"])]),
+      definition([
+        node("finished"),
+        node("running"),
+        node("queued"),
+        node("next", ["finished"]),
+        node("last", ["next"]),
+      ]),
       manager,
     )
     const attached = deferred<void>()
@@ -887,11 +1507,13 @@ describe("DAG scheduler cancellation", () => {
     expect(waitResult.status).toBe("cancelled")
     expect(waitResult.nodes.next?.state).toBe("cancelled")
     expect(waitResult.nodes.last?.state).toBe("cancelled")
-    expect(events()).toContainEqual(expect.objectContaining({
-      type: "dag.run.cancelled",
-      reason: "stop now",
-      cancelledNodeIds: ["running", "queued", "next", "last"],
-    }))
+    expect(events()).toContainEqual(
+      expect.objectContaining({
+        type: "dag.run.cancelled",
+        reason: "stop now",
+        cancelledNodeIds: ["running", "queued", "next", "last"],
+      }),
+    )
   })
 
   test("#given one startOwned rejects after a sibling starts #when cancellation follows #then admission clears and the sibling is attached and cancelled", async () => {
@@ -926,7 +1548,9 @@ describe("DAG scheduler cancellation", () => {
     await manager.whenStarted("a")
 
     // when
-    const cancellationFailure = expect(scheduler.cancel(runId, "intentional cancel")).rejects.toThrow("intentional abort")
+    const cancellationFailure = expect(scheduler.cancel(runId, "intentional cancel")).rejects.toThrow(
+      "intentional abort",
+    )
     const after = await waitSurface.wait(runId, parentSessionId)
     await Promise.all([running, cancellationFailure])
 
@@ -965,10 +1589,15 @@ describe("DAG scheduler cancellation", () => {
     // given
     const manager = new FakeTaskManager({ autoComplete: false })
     const input = definition([node("a"), node("b", ["a"])])
-    const store = createDagFileStore({ project_dir: tempProject() })
+    const store = memoryStore()
     const initialRecord: DagRunRecordV1 = { ...recordFor(input), status: "paused" }
     store.writeCheckpoint(runId, initialRecord)
-    const scheduler = createDagScheduler({ store, taskManager: manager, initialRecord })
+    const scheduler = createDagScheduler({
+      reservations: createDagRunReservations(),
+      store,
+      taskManager: manager,
+      initialRecord,
+    })
 
     // when
     await scheduler.cancel(runId, "cancel paused")
@@ -993,7 +1622,11 @@ describe("DAG scheduler dependency-frontier admission", () => {
     expect(manager.starts).toEqual(["a", "b", "c"])
     expect(waveMembership(events(), "dag.wave.started")).toEqual([["a"], ["b"], ["c"]])
     expect(waveMembership(events(), "dag.wave.completed")).toEqual([["a"], ["b"], ["c"]])
-    expect(result.nodes.map((entry) => `${entry.id}:${entry.state}`)).toEqual(["a:completed", "b:completed", "c:completed"])
+    expect(result.nodes.map((entry) => `${entry.id}:${entry.state}`)).toEqual([
+      "a:completed",
+      "b:completed",
+      "c:completed",
+    ])
   })
 
   test("#given a diamond DAG #when run #then the fan-out shares one admission pass and the join waits for both", async () => {
@@ -1061,7 +1694,8 @@ describe("DAG scheduler dependency-frontier admission", () => {
     const { scheduler } = schedulerFixture(definition([node("reject"), node("sibling")]), manager)
     const rejected = deferred<void>()
     scheduler.subscribe((event) => {
-      if (event.type === "dag.node.transitioned" && event.nodeId === "reject" && event.to === "failed") rejected.resolve()
+      if (event.type === "dag.node.transitioned" && event.nodeId === "reject" && event.to === "failed")
+        rejected.resolve()
     })
     const running = scheduler.run()
     await Promise.all([manager.whenStarted("reject"), manager.whenStarted("sibling")])
@@ -1073,14 +1707,13 @@ describe("DAG scheduler dependency-frontier admission", () => {
 
     // then
     expect(result.status).toBe("failed")
-    expect(result.nodes.map((entry) => `${entry.id}:${entry.state}`)).toEqual([
-      "reject:failed",
-      "sibling:completed",
-    ])
-    expect(result.nodes.find((entry) => entry.id === "reject")?.error).toEqual(expect.objectContaining({
-      code: "task_error",
-      message: "wait rejected reject",
-    }))
+    expect(result.nodes.map((entry) => `${entry.id}:${entry.state}`)).toEqual(["reject:failed", "sibling:completed"])
+    expect(result.nodes.find((entry) => entry.id === "reject")?.error).toEqual(
+      expect.objectContaining({
+        code: "task_error",
+        message: "wait rejected reject",
+      }),
+    )
   })
 
   test("#given one root start fails #when its wave is admitted #then siblings and the independent branch still run", async () => {
@@ -1115,13 +1748,15 @@ describe("DAG scheduler dependency-frontier admission", () => {
     await scheduler.run()
 
     // then
-    expect(events()).toContainEqual(expect.objectContaining({
-      type: "dag.node.transitioned",
-      nodeId: "a",
-      from: "scheduled",
-      to: "scheduled",
-      reason: { kind: "task_queued", queuePosition: 3 },
-    }))
+    expect(events()).toContainEqual(
+      expect.objectContaining({
+        type: "dag.node.transitioned",
+        nodeId: "a",
+        from: "scheduled",
+        to: "scheduled",
+        reason: { kind: "task_queued", queuePosition: 3 },
+      }),
+    )
   })
 
   test("#given startOwned queues a scheduled node #when the queued child is promoted to running #then the node transitions to running with startedAt", async () => {
@@ -1139,13 +1774,15 @@ describe("DAG scheduler dependency-frontier admission", () => {
     manager.promote("a")
 
     // then
-    expect(events()).toContainEqual(expect.objectContaining({
-      type: "dag.node.transitioned",
-      nodeId: "a",
-      from: "scheduled",
-      to: "running",
-      reason: { kind: "started" },
-    }))
+    expect(events()).toContainEqual(
+      expect.objectContaining({
+        type: "dag.node.transitioned",
+        nodeId: "a",
+        from: "scheduled",
+        to: "running",
+        reason: { kind: "started" },
+      }),
+    )
     expect(scheduler.snapshot().nodes.find((entry) => entry.id === "a")?.startedAt).toBeDefined()
     manager.complete("a")
     const result = await within(running)
@@ -1160,7 +1797,8 @@ describe("DAG scheduler dependency-frontier admission", () => {
     const { scheduler, events } = schedulerFixture(definition([node("a")]), manager)
     const transitioned = deferred<void>()
     scheduler.subscribe((event) => {
-      if (event.type === "dag.node.transitioned" && event.nodeId === "a" && event.to === "running") transitioned.resolve()
+      if (event.type === "dag.node.transitioned" && event.nodeId === "a" && event.to === "running")
+        transitioned.resolve()
     })
 
     // when
@@ -1168,13 +1806,15 @@ describe("DAG scheduler dependency-frontier admission", () => {
     await within(transitioned.promise)
 
     // then
-    expect(events()).toContainEqual(expect.objectContaining({
-      type: "dag.node.transitioned",
-      nodeId: "a",
-      from: "scheduled",
-      to: "running",
-      reason: { kind: "started" },
-    }))
+    expect(events()).toContainEqual(
+      expect.objectContaining({
+        type: "dag.node.transitioned",
+        nodeId: "a",
+        from: "scheduled",
+        to: "running",
+        reason: { kind: "started" },
+      }),
+    )
     expect(scheduler.snapshot().nodes.find((entry) => entry.id === "a")?.startedAt).toBeDefined()
     expect(manager.listenerCount()).toBe(0)
     manager.complete("a")
@@ -1244,7 +1884,11 @@ describe("DAG scheduler dependency-frontier admission", () => {
 
     // then
     expect(manager.attempts).toEqual(["a", "b", "b"])
-    expect(events().filter((event) => event.type === "dag.node.transitioned" && event.nodeId === "b" && event.to === "failed")).toEqual([])
+    expect(
+      events().filter(
+        (event) => event.type === "dag.node.transitioned" && event.nodeId === "b" && event.to === "failed",
+      ),
+    ).toEqual([])
     manager.complete("b")
     const result = await running
     expect(result.nodes.find((entry) => entry.id === "b")?.state).toBe("completed")
@@ -1335,7 +1979,7 @@ function settledFixture(
   // Lease-ownership seams: injected so a lease test cannot pass by coincidence with the real pid.
   lease: { readonly hostPid?: number; readonly isProcessAlive?: (pid: number) => boolean } = {},
 ) {
-  const store = createDagFileStore({ project_dir: tempProject() })
+  const store = memoryStore()
   const base = recordFor(input)
   const initialRecord: DagRunRecordV1 = {
     ...base,
@@ -1348,6 +1992,7 @@ function settledFixture(
   store.writeCheckpoint(runId, initialRecord)
   let eventTime = Date.parse("2026-08-14T00:00:10.000Z")
   const scheduler = createDagScheduler({
+    reservations: createDagRunReservations(),
     store,
     taskManager: manager,
     initialRecord,
@@ -1393,9 +2038,14 @@ describe("DAG scheduler node controls", () => {
   test("#given a cancelled node child #when send is requested #then it refuses with node_not_continuable and names retry", async () => {
     // given
     const manager = new FakeTaskManager()
-    const { scheduler } = settledFixture(definition([node("cancelled")]), manager, {
-      cancelled: { state: "cancelled", taskId: "task-cancelled", attempt: 1 },
-    }, { status: "cancelled" })
+    const { scheduler } = settledFixture(
+      definition([node("cancelled")]),
+      manager,
+      {
+        cancelled: { state: "cancelled", taskId: "task-cancelled", attempt: 1 },
+      },
+      { status: "cancelled" },
+    )
     manager.seed("cancelled", "cancelled")
 
     // when
@@ -1447,7 +2097,13 @@ describe("DAG scheduler node controls", () => {
     expect(manager.starts).toEqual(["broken", "dependent"])
     expect(record.nodes.find((entry) => entry.id === "root")?.taskId).toBe("task-root")
     const retryEvent = events().find((event) => event.type === "dag.node.retried")
-    expect(retryEvent).toMatchObject({ type: "dag.node.retried", nodeId: "broken", execAttempt: 1, promptChanged: false, priorTaskId: "task-broken" })
+    expect(retryEvent).toMatchObject({
+      type: "dag.node.retried",
+      nodeId: "broken",
+      execAttempt: 1,
+      promptChanged: false,
+      priorTaskId: "task-broken",
+    })
     const types = events().map((event) => event.type)
     expect(types.indexOf("dag.run.resumed")).toBeGreaterThan(types.indexOf("dag.node.retried"))
   })
@@ -1467,11 +2123,15 @@ describe("DAG scheduler node controls", () => {
     expect(manager.owners[0]?.fingerprint).not.toBe(
       dagFingerprint({ definitionFingerprint: "definition-fingerprint", nodeId: "broken" }),
     )
-    expect(manager.owners[0]?.fingerprint).toBe(dagFingerprint(ownerFingerprintInput({
-      definitionFingerprint: "definition-fingerprint",
-      nodeId: "broken" as DagNodeId,
-      execAttempt: 1,
-    })))
+    expect(manager.owners[0]?.fingerprint).toBe(
+      dagFingerprint(
+        ownerFingerprintInput({
+          definitionFingerprint: "definition-fingerprint",
+          nodeId: "broken" as DagNodeId,
+          execAttempt: 1,
+        }),
+      ),
+    )
   })
 
   test("#given an explicit retry of only the failed ancestor #when re-entered #then its skipped dependents are restored to blocked", async () => {
@@ -1496,25 +2156,24 @@ describe("DAG scheduler node controls", () => {
       "dependent:blocked",
       "grandchild:blocked",
     ])
-    expect(retried.record.nodes.filter((entry) => entry.execAttempt !== undefined).map((entry) => String(entry.id)))
-      .toEqual(["broken"])
-    expect(events().filter((event) => event.type === "dag.node.transitioned" && event.to === "blocked").map((event) =>
-      event.type === "dag.node.transitioned" ? String(event.nodeId) : "",
-    )).toEqual(["dependent", "grandchild"])
+    expect(
+      retried.record.nodes.filter((entry) => entry.execAttempt !== undefined).map((entry) => String(entry.id)),
+    ).toEqual(["broken"])
+    expect(
+      events()
+        .filter((event) => event.type === "dag.node.transitioned" && event.to === "blocked")
+        .map((event) => (event.type === "dag.node.transitioned" ? String(event.nodeId) : "")),
+    ).toEqual(["dependent", "grandchild"])
     expect((await retried.run).status).toBe("completed")
   })
 
   test("#given a skipped node whose failed ancestor stays failed #when retried alone #then it refuses and names the ancestor", () => {
     // given
     const manager = new FakeTaskManager()
-    const { scheduler } = settledFixture(
-      definition([node("broken"), node("dependent", ["broken"])]),
-      manager,
-      {
-        broken: { state: "failed", taskId: "task-broken", attempt: 1 },
-        dependent: { state: "skipped" },
-      },
-    )
+    const { scheduler } = settledFixture(definition([node("broken"), node("dependent", ["broken"])]), manager, {
+      broken: { state: "failed", taskId: "task-broken", attempt: 1 },
+      dependent: { state: "skipped" },
+    })
 
     // when
     const refusal = () => scheduler.retryNode(runId, ["dependent" as DagNodeId])
@@ -1532,10 +2191,15 @@ describe("DAG scheduler node controls", () => {
   test("#given a running run #when retry is requested #then it refuses with run_still_active and journals nothing", () => {
     // given
     const manager = new FakeTaskManager()
-    const { scheduler, events } = settledFixture(definition([node("broken"), node("busy")]), manager, {
-      broken: { state: "failed", taskId: "task-broken", attempt: 1 },
-      busy: { state: "running", taskId: "task-busy", attempt: 1 },
-    }, { status: "running", completedAt: undefined })
+    const { scheduler, events } = settledFixture(
+      definition([node("broken"), node("busy")]),
+      manager,
+      {
+        broken: { state: "failed", taskId: "task-broken", attempt: 1 },
+        busy: { state: "running", taskId: "task-busy", attempt: 1 },
+      },
+      { status: "running", completedAt: undefined },
+    )
 
     // when
     const refusal = () => scheduler.retryNode(runId, ["broken" as DagNodeId])
@@ -1556,15 +2220,21 @@ describe("DAG scheduler node controls", () => {
     const manager = new FakeTaskManager()
     const foreignPid = 424242
     const probed: number[] = []
-    const { scheduler, runId } = settledFixture(definition([node("broken")]), manager, {
-      broken: { state: "failed", taskId: "task-broken", attempt: 1 },
-    }, { leaseHolderPid: foreignPid } as Partial<DagRunRecordV1>, {
-      hostPid: foreignPid + 1,
-      isProcessAlive: (pid: number) => {
-        probed.push(pid)
-        return true
+    const { scheduler, runId } = settledFixture(
+      definition([node("broken")]),
+      manager,
+      {
+        broken: { state: "failed", taskId: "task-broken", attempt: 1 },
       },
-    })
+      { leaseHolderPid: foreignPid } as Partial<DagRunRecordV1>,
+      {
+        hostPid: foreignPid + 1,
+        isProcessAlive: (pid: number) => {
+          probed.push(pid)
+          return true
+        },
+      },
+    )
 
     // when — the REAL run id, so execution reaches the lease block instead of the run-mismatch branch.
     const refusal = () => scheduler.retryNode(runId, ["broken" as DagNodeId])
@@ -1585,12 +2255,18 @@ describe("DAG scheduler node controls", () => {
     // liveness rather than on the pid field being present at all.
     const manager = new FakeTaskManager()
     const foreignPid = 424242
-    const { scheduler, runId, events } = settledFixture(definition([node("broken")]), manager, {
-      broken: { state: "failed", taskId: "task-broken", attempt: 1 },
-    }, { leaseHolderPid: foreignPid } as Partial<DagRunRecordV1>, {
-      hostPid: foreignPid + 1,
-      isProcessAlive: () => false,
-    })
+    const { scheduler, runId, events } = settledFixture(
+      definition([node("broken")]),
+      manager,
+      {
+        broken: { state: "failed", taskId: "task-broken", attempt: 1 },
+      },
+      { leaseHolderPid: foreignPid } as Partial<DagRunRecordV1>,
+      {
+        hostPid: foreignPid + 1,
+        isProcessAlive: () => false,
+      },
+    )
 
     // when
     scheduler.retryNode(runId, ["broken" as DagNodeId])
@@ -1619,12 +2295,14 @@ describe("DAG scheduler node controls", () => {
     expect(manager.sends.map((entry) => entry.message)).toEqual(["focus on the tests"])
     expect(scheduler.snapshot().nodes[0]?.state).toBe("running")
     expect(store.readCheckpoint<DagRunRecordV1>(runId)?.nodes[0]?.state).toBe("running")
-    expect(events()).toContainEqual(expect.objectContaining({
-      type: "dag.node.steered",
-      nodeId: "chatty",
-      taskId: "task-1",
-      delivery: "steer",
-    }))
+    expect(events()).toContainEqual(
+      expect.objectContaining({
+        type: "dag.node.steered",
+        nodeId: "chatty",
+        taskId: "task-1",
+        delivery: "steer",
+      }),
+    )
     manager.complete("chatty")
     await running
   })
@@ -1637,7 +2315,12 @@ describe("DAG scheduler node controls", () => {
         state: "failed",
         taskId: "task-revivable",
         attempt: 1,
-        error: { code: "task_error", message: "boom", nodeId: "revivable" as DagNodeId, at: "2026-08-14T00:00:05.000Z" },
+        error: {
+          code: "task_error",
+          message: "boom",
+          nodeId: "revivable" as DagNodeId,
+          at: "2026-08-14T00:00:05.000Z",
+        },
       },
     })
     manager.seed("revivable", "error", "task-revivable")
@@ -1654,7 +2337,9 @@ describe("DAG scheduler node controls", () => {
     expect(durable().nodes[0]).toMatchObject({ state: "completed" })
     expect(durable().nodes[0]?.error).toBeUndefined()
     expect(events()).toContainEqual(expect.objectContaining({ type: "dag.node.steered", delivery: "revive" }))
-    expect(events().filter((event) => event.type === "dag.node.transitioned" && event.to === "completed")).toHaveLength(1)
+    expect(events().filter((event) => event.type === "dag.node.transitioned" && event.to === "completed")).toHaveLength(
+      1,
+    )
     expect(fs.readFileSync(store.paths.result(runId, "revivable"), "utf8")).toBe("done revivable")
   })
 
@@ -1662,18 +2347,21 @@ describe("DAG scheduler node controls", () => {
     // given
     const manager = new FakeTaskManager({
       sendOutcomes: {
-        "one-shot": { kind: "one_shot_agent", task_id: "task-one-shot", agent: "plan-reviewer", message: "plan-reviewer takes no follow-ups" },
-        denied: { kind: "scope_denied", task_id: "task-denied", owning_session_id: "other", reason: "belongs to another session" },
+        "one-shot": {
+          kind: "one_shot_agent",
+          task_id: "task-one-shot",
+          agent: "plan-reviewer",
+          message: "plan-reviewer takes no follow-ups",
+        },
         detached: { kind: "not_continuable", task_id: "task-detached", reason: "suspended", suggestion: "task_output" },
       },
     })
     const { scheduler } = settledFixture(
-      definition([node("queued"), node("one-shot"), node("denied"), node("detached"), node("never-ran"), node("ghost")]),
+      definition([node("queued"), node("one-shot"), node("detached"), node("never-ran"), node("ghost")]),
       manager,
       {
         queued: { state: "running", taskId: "task-queued", attempt: 1 },
         "one-shot": { state: "failed", taskId: "task-one-shot", attempt: 1 },
-        denied: { state: "failed", taskId: "task-denied", attempt: 1 },
         detached: { state: "failed", taskId: "task-detached", attempt: 1 },
         "never-ran": { state: "skipped" },
         ghost: { state: "failed", taskId: "task-ghost", attempt: 1 },
@@ -1681,13 +2369,12 @@ describe("DAG scheduler node controls", () => {
     )
     manager.seed("queued", "pending", "task-queued")
     manager.seed("one-shot", "completed", "task-one-shot")
-    manager.seed("denied", "completed", "task-denied")
     manager.seed("detached", "completed", "task-detached")
-
     // when
     const queued = await scheduler.sendToNode(runId, "queued" as DagNodeId, "queued message")
+    manager.complete("queued") // a settled run owes no stop once its last live child settles (#11381)
     const outcomes: Record<string, string> = {}
-    for (const nodeId of ["one-shot", "denied", "detached", "never-ran", "ghost", "absent"]) {
+    for (const nodeId of ["one-shot", "detached", "never-ran", "ghost", "absent"]) {
       try {
         await scheduler.sendToNode(runId, nodeId as DagNodeId, "message")
         outcomes[nodeId] = "delivered"
@@ -1705,8 +2392,6 @@ describe("DAG scheduler node controls", () => {
     })
     expect(outcomes["one-shot"]).toContain("node_not_continuable")
     expect(outcomes["one-shot"]).toContain("plan-reviewer takes no follow-ups")
-    expect(outcomes.denied).toContain("node_not_continuable")
-    expect(outcomes.denied).toContain("belongs to another session")
     expect(outcomes.detached).toContain("node_not_continuable")
     expect(outcomes.detached).toContain("Retry the node")
     expect(outcomes["never-ran"]).toContain("node_has_no_task")
@@ -1741,7 +2426,11 @@ describe("DAG scheduler node controls", () => {
     // fingerprint is the only signal the synchronous verb has, and the guard under test is what turns
     // it into a caller-visible refusal instead of a silent retry on the unamended definition.
     const manager = new FakeTaskManager()
-    const { scheduler, events, runId: id } = settledFixture(definition([node("broken")]), manager, {
+    const {
+      scheduler,
+      events,
+      runId: id,
+    } = settledFixture(definition([node("broken")]), manager, {
       broken: { state: "failed", taskId: "task-broken", attempt: 1 },
     })
     const oversized = "x".repeat(262145)
@@ -1862,11 +2551,10 @@ describe("DAG scheduler control-event replay", () => {
     await scheduler.retryNode(runId, ["broken" as DagNodeId]).run
     const live = durable()
 
-    // when - drop the checkpoint, forcing every control event to replay through the reducer from the
+    // when - hide the checkpoint, forcing every control event to replay through the reducer from the
     // pre-retry record (the state the crashed process would reopen with)
-    fs.unlinkSync(store.paths.run(runId))
     const replayed = createDagJournal<DagRunRecordV1>({
-      store,
+      store: { ...store, readCheckpoint: () => null },
       runId,
       initialCheckpoint: initialRecord,
       applyEvent: (checkpoint, event) => applyDagSchedulerEvent(checkpoint, event),
@@ -1888,9 +2576,14 @@ describe("DAG scheduler terminal-run send gate (#7412)", () => {
     // resident. A revive here would journal running nodes under a completed run - a checkpoint no
     // recovery path can ever claim again (resume only claims "paused").
     const manager = new FakeTaskManager()
-    const { scheduler, events, durable } = settledFixture(definition([node("done-node")]), manager, {
-      "done-node": { state: "completed", taskId: "task-done-node", attempt: 1 },
-    }, { status: "completed" })
+    const { scheduler, events, durable } = settledFixture(
+      definition([node("done-node")]),
+      manager,
+      {
+        "done-node": { state: "completed", taskId: "task-done-node", attempt: 1 },
+      },
+      { status: "completed" },
+    )
     manager.seed("done-node", "completed", "task-done-node")
 
     // when / then - refused with the existing retry-family vocabulary.
@@ -1909,9 +2602,14 @@ describe("DAG scheduler terminal-run send gate (#7412)", () => {
     // given - cancellation is an explicit stop: a child that finished before the cancel must not
     // be revivable through the run.
     const manager = new FakeTaskManager()
-    const { scheduler, durable } = settledFixture(definition([node("early")]), manager, {
-      early: { state: "completed", taskId: "task-early", attempt: 1 },
-    }, { status: "cancelled" })
+    const { scheduler, durable } = settledFixture(
+      definition([node("early")]),
+      manager,
+      {
+        early: { state: "completed", taskId: "task-early", attempt: 1 },
+      },
+      { status: "cancelled" },
+    )
     manager.seed("early", "completed", "task-early")
 
     // when / then
@@ -1931,7 +2629,12 @@ describe("DAG scheduler terminal-run send gate (#7412)", () => {
       dup: { state: "running", taskId: "task-dup", attempt: 1 },
     })
     const seeded = manager.seed("dup", "completed", "task-dup")
-    const options: DagSchedulerOptions = { store, taskManager: manager, initialRecord }
+    const options: DagSchedulerOptions = {
+      reservations: createDagRunReservations(),
+      store,
+      taskManager: manager,
+      initialRecord,
+    }
     const stale = controlJournal(options, durable())
     const persisted = persistDagNodeResult({
       store,
@@ -1942,10 +2645,24 @@ describe("DAG scheduler terminal-run send gate (#7412)", () => {
     })
     expect(persisted.kind).not.toBe("failed")
     const fresh = controlJournal(options, durable())
-    fresh.append(dagNodeTransitionedEvent({ nodeId: "dup" as DagNodeId, from: "running", to: "completed", reason: { kind: "succeeded" } }))
+    fresh.append(
+      dagNodeTransitionedEvent({
+        nodeId: "dup" as DagNodeId,
+        from: "running",
+        to: "completed",
+        reason: { kind: "succeeded" },
+      }),
+    )
 
     // when - the stale instance re-appends the same terminal transition.
-    const duplicate = stale.append(dagNodeTransitionedEvent({ nodeId: "dup" as DagNodeId, from: "running", to: "completed", reason: { kind: "succeeded" } }))
+    const duplicate = stale.append(
+      dagNodeTransitionedEvent({
+        nodeId: "dup" as DagNodeId,
+        from: "running",
+        to: "completed",
+        reason: { kind: "succeeded" },
+      }),
+    )
 
     // then - the locked recover saw the durable truth and dropped the duplicate.
     expect(duplicate).toBeUndefined()

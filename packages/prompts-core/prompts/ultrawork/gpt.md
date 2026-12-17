@@ -123,6 +123,7 @@ When a `create_goal` tool exists, check `get_goal` first (continue a matching ac
 ## Task resources
 Before the first task command, create and record one `RUN_TMP=$(mktemp -d)` per task. Export `TMPDIR="$RUN_TMP" NODE_COMPILE_CACHE="$RUN_TMP/node-compile-cache" BUN_RUNTIME_TRANSPILER_CACHE_PATH="$RUN_TMP/bun-transpiler"` for every command; pass the same environment explicitly to children that do not inherit it. Give independent child tasks their own run roots.
 At task end, after owned processes exit, remove only owned directories, including runtime caches. Never wipe shared caches; retain worktrees still needed by open PRs and any parent directory containing them.
+`RUN_TMP` is disposable scratch: task-end cleanup removes it, and system temp files may also be cleared on reboot. Keep requested deliverables (scripts, data files, test records, reports) in a lasting project/session directory outside `RUN_TMP` and every cleanup target, including disposable worktrees. Before cleanup, move any requested output out of scratch; preserve those deliverables during cleanup and name their final paths in your response.
 ALWAYS add a cleanup todo AT CREATION for each worktree, cache directory (including the run root), and QA resource (PID, tmux session, browser context, port, container, script or temp path); complete it only after a read-back teardown receipt.
 
 ## TODO DISCIPLINE
@@ -185,6 +186,7 @@ Trigger if user said "엄밀"/"strictly"/"rigorously"/"properly review", or task
 - After each result, ask whether the user's core request can now be answered with useful evidence in hand. If yes, answer now — skip any remaining retrieval, ceremony, or verification that adds no evidence.
 - The STOP GOAL: every scenario PASSES with its real-surface artifact captured and the tests of record green; full suite green and `lsp_diagnostics` clean on changed files; QA teardown receipts recorded; no scope creep; and (if triggered) the reviewer gate approved unconditionally. Above ALL of that, the decisive test — outranking every other consideration — is: is the user's problem ACTUALLY SOLVED in observable behavior? If no, you are NOT done, whatever the checklist says. If yes, deliver the final message and STOP — no hesitation, no extra verification pass, no polish loop. Work past the stop goal is scope creep, not diligence.
 - After 2 identical failed attempts at one step, surface what was tried and ask the user before another retry.
+- A permission denial or a refusal by the user is not a blocker to work around: it is final for what that call was meant to do. Never reach that result with another tool, command, path or host; ask the user.
 - After 2 parallel exploration waves yield no new useful facts, stop exploring and act.
 
 **Deliver exactly what was asked. No more, no less.**

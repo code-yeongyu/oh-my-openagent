@@ -35,7 +35,11 @@ function reopenOn(host: FakeHost): HostSessionReattach {
   }
 }
 
-async function openWithReattach(host: FakeHost, sessionPath: string, reattach: HostSessionReattach): Promise<HostSessionChildHandle> {
+async function openWithReattach(
+  host: FakeHost,
+  sessionPath: string,
+  reattach: HostSessionReattach,
+): Promise<HostSessionChildHandle> {
   const client = hostClient(host)
   const opened = await client.open(childOpenInput(sessionPath))
   return createHostSessionHandle({
@@ -140,6 +144,7 @@ describe("host-session handle reattach", () => {
     // when: the host restarts (sessions gone, socket back) and the handle reattaches - the reattach
     // can re-prompt before restart() resolves, so the wait is registered before the trigger
     const continued = host.waitForCommand("prompt")
+    host.crash()
     await host.restart()
     const continuation = await continued
 
@@ -167,6 +172,7 @@ describe("host-session handle reattach", () => {
     await handle.startInitialPrompt("do the work")
 
     // when
+    host.crash()
     await host.restart()
     const continuation = await host.waitForCommand("prompt")
 
@@ -232,14 +238,15 @@ describe("host-session handle reattach", () => {
     host.completeTurn(first.routingId, "done")
     expect((await handle.waitForOutcome()).status).toBe("completed")
     // when: the host restarts and the next command waits for the reattach instead of failing
+    host.crash()
     await host.restart()
     await handle.steer("one more thing")
 
     // then: nothing was re-prompted; the steer is the only command after the restart
     expect(promptsOn(host)).toEqual(["do the work"])
-    expect(host.commands.filter((command) => command.type === "steer").map((command) => command.payload.message)).toEqual([
-      "one more thing",
-    ])
+    expect(
+      host.commands.filter((command) => command.type === "steer").map((command) => command.payload.message),
+    ).toEqual(["one more thing"])
     // no turn was running when the host died, so none is reported resumed
     expect(observed).not.toContain(HOST_TURN_RESUMED_EVENT)
     expect(handle.hasExited()).toBe(false)

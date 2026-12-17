@@ -15,7 +15,7 @@ function dateFromMillis(value: unknown): Date | undefined {
   return new Date(value)
 }
 
-export function extractSessionActivityDate(sessionInfo: unknown): Date | undefined {
+function extractSessionActivityDate(sessionInfo: unknown): Date | undefined {
   if (!isRecord(sessionInfo)) return undefined
   const time = isRecord(sessionInfo.time) ? sessionInfo.time : undefined
   return dateFromMillis(time?.updated) ?? dateFromMillis(sessionInfo.time_updated)
@@ -41,7 +41,10 @@ export async function getSessionActivityFromClient(
     })
     if (isRecord(response) && response.error !== undefined && response.error !== null) {
       if (isTransportUnreachableError(response.error)) {
-        log("[background-agent] Session server is unreachable while reading activity:", { sessionID, error: response.error })
+        log("[background-agent] Session server is unreachable while reading activity:", {
+          sessionID,
+          error: response.error,
+        })
         return { type: "missing" }
       }
       log("[background-agent] Failed to read session activity:", { sessionID, error: response.error })

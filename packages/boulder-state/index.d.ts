@@ -37,6 +37,7 @@ export interface BoulderWorkState {
   elapsed_ms?: number
   updated_at?: string
   stale_since?: string
+  completion_nudged_at?: string
   session_ids: string[]
   session_origins?: Record<string, BoulderSessionOrigin>
   agent?: string
@@ -134,7 +135,6 @@ export interface TaskTimerInput extends TaskSessionInput {
 
 export declare function readCurrentTopLevelTask(planPath: string): TopLevelTaskRef | null
 export declare function getPlanChecklist(planPath: string): PlanChecklist
-export declare function parsePlanChecklist(markdown: string): PlanChecklist
 export declare function isStructuredTaskRow(line: string, section: "todo" | "final-wave"): boolean
 export declare function addBoulderWork(directory: string, input: BoulderWorkInput): BoulderState | null
 export declare function appendSessionId(
@@ -150,6 +150,7 @@ export declare function appendSessionIdForWork(
 ): BoulderState | null
 export declare function clearBoulderState(directory: string): boolean
 export declare function completeBoulder(directory: string, workId?: string, endedAt?: string): BoulderState | null
+export declare function markCompletionNudged(directory: string, workId: string, nudgedAt?: string): boolean
 export declare function createBoulderState(
   planPath: string,
   sessionId: string,
@@ -208,4 +209,36 @@ export declare function upsertTaskSessionStateForWork(
   workId: string,
   input: TaskSessionInput,
 ): BoulderState | null
-export declare function writeBoulderState(directory: string, state: BoulderState): boolean
+declare class BoulderStateWriteError extends Error {
+  readonly code: string | undefined
+  readonly path: string
+  constructor(path: string, cause: unknown)
+}
+export type BoulderWriteResult = { readonly ok: true } | { readonly ok: false; readonly error: BoulderStateWriteError }
+export declare function writeBoulderState(directory: string, state: BoulderState): BoulderWriteResult
+
+export type MomusReviewVerdict = "okay" | "reject"
+
+export interface MomusReviewArtifactInput {
+  verdict: MomusReviewVerdict
+  reviewedAt: Date
+  model?: string
+  planHash?: string
+  durationMs?: number
+  sessionId?: string
+  reviewerOutput: string
+}
+
+export declare function getPlanReviewsDir(directory: string, planPath: string): string
+export declare function hashPlanContent(content: string): string
+export declare function isContainedPlanPath(directory: string, planPath: string): boolean
+export declare function formatMomusReviewArtifact(input: {
+  sequence: number
+  planPath: string
+  artifact: MomusReviewArtifactInput
+}): string
+export declare function writeMomusReviewArtifact(
+  directory: string,
+  planPath: string,
+  artifact: MomusReviewArtifactInput,
+): string | null

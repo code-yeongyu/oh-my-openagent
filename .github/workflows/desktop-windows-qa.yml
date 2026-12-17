@@ -33,12 +33,14 @@ permissions:
   contents: read
 
 concurrency:
-  group: desktop-windows-qa-${{ github.ref }}
-  cancel-in-progress: true
+  group: ${{ github.workflow }}-${{ github.event.pull_request.number || github.ref }}
+  cancel-in-progress: ${{ github.event_name == 'pull_request' }}
 
 jobs:
   windows-desktop-qa:
     name: Windows interactive-desktop QA
+    # macOS/Windows only on push and dispatch; a pull request runs Linux (#16077).
+    if: github.event_name != 'pull_request'
     runs-on: windows-latest
     timeout-minutes: 60
     env:
@@ -56,7 +58,7 @@ jobs:
 
       - uses: oven-sh/setup-bun@v2
         with:
-          bun-version: "1.4.3"
+          bun-version: "1.4.4"
 
       # SendInput and UI Automation need an interactive window station; fail fast without one.
       - name: Windows interactive-desktop smoke

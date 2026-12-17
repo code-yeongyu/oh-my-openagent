@@ -20,8 +20,8 @@ describe("omo-senpi skill-pointers queued prompts and session scope", () => {
       expect(result.action).toBe("transform")
       if (result.action !== "transform") throw new Error("expected transform")
       expect(result.text).toMatch(/^mass ulw loop queued work\n/)
-      expect(result.text).toContain("mass-ulw/SKILL.md")
-      expect(result.text).toContain("ulw-loop/SKILL.md")
+      expect(result.text).toContain("the built-in `mass-ulw` skill")
+      expect(result.text).toContain("the built-in `ulw-loop` skill")
       expect(pi.messages).toHaveLength(0)
     })
   })
@@ -48,7 +48,7 @@ describe("omo-senpi skill-pointers queued prompts and session scope", () => {
         sessionManager: { getSessionId: () => "previous-session" },
       })
 
-      const prompt = "/skill:mass-ulw then ulw-loop"
+      const prompt = "/skill:ulw-plan then ulw-loop"
       const result = await dispatchInput(pi, prompt, "rpc", "steer", {
         sessionManager: { getSessionId: () => "new/session" },
       })

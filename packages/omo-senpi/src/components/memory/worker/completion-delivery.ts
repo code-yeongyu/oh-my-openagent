@@ -40,11 +40,15 @@ export async function consumePendingReflectionCompletions(
   const fresh = pending.filter((record) => Date.parse(record.finishedAt) >= cutoff)
   const stale = pending.filter((record) => Date.parse(record.finishedAt) < cutoff)
   const consumed: ReflectionCompletionRecord[] = []
-  for (const record of fresh.slice(0, DETAILED_DRAIN_LIMIT)) {
-    consumed.push(await deliverReflectionCompletion(completionsDir, record, live))
+  const collapsed: ReflectionCompletionRecord[] = []
+  for (const [index, record] of fresh.entries()) {
+    if (index < DETAILED_DRAIN_LIMIT || (record.droppedCount ?? 0) > 0) {
+      consumed.push(await deliverReflectionCompletion(completionsDir, record, live))
+    } else {
+      collapsed.push(record)
+    }
   }
 
-  const collapsed = fresh.slice(DETAILED_DRAIN_LIMIT)
   if (collapsed.length > 0) {
     live.api.appendEntry(REFLECTION_SUMMARY_ENTRY_TYPE, summarize(collapsed))
     for (const record of collapsed) consumed.push(await markDelivered(completionsDir, record, live.sessionId))
@@ -59,7 +63,8 @@ export async function deliverReflectionCompletion(
   live: ReflectionLiveSession,
 ): Promise<ReflectionCompletionRecord> {
   const delivered = await markDelivered(completionsDir, record, live.sessionId)
-  const recap = live.identityContext === undefined ? undefined : await readReflectionRecap(live.identityContext, delivered)
+  const recap =
+    live.identityContext === undefined ? undefined : await readReflectionRecap(live.identityContext, delivered)
   live.api.appendEntry(REFLECTION_COMPLETION_ENTRY_TYPE, recap === undefined ? delivered : { ...delivered, recap })
   return delivered
 }
@@ -93,7 +98,8 @@ function summarize(records: readonly ReflectionCompletionRecord[]): ReflectionCo
     failedCount: records.filter(isUnsuccessful).length,
     oldestISO: records.at(-1)?.finishedAt ?? "",
     newestISO: records[0]?.finishedAt ?? "",
-    dominantFingerprint: [...fingerprints].sort((left, right) => right[1] - left[1] || left[0].localeCompare(right[0]))[0]?.[0] ?? "",
+    dominantFingerprint:
+      [...fingerprints].sort((left, right) => right[1] - left[1] || left[0].localeCompare(right[0]))[0]?.[0] ?? "",
   }
 }
 
@@ -105,11 +111,7 @@ function isUnsuccessful(record: ReflectionCompletionRecord): boolean {
   return record.outcome !== "merged" && record.outcome !== "no_changes"
 }
 
-export function safeNotify(
-  live: ReflectionLiveSession,
-  message: string,
-  level: "info" | "warning" | "error",
-): void {
+export function safeNotify(live: ReflectionLiveSession, message: string, level: "info" | "warning" | "error"): void {
   if (!live.ui) return
   try {
     live.ui.notify(message, level)

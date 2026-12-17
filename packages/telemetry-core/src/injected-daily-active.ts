@@ -1,6 +1,6 @@
 import { getDailyActiveCaptureState } from "./activity-state"
 import { createTelemetryClient, isTelemetryClientEnabled } from "./injected-client"
-import { getTelemetryDistinctId } from "./machine-id"
+import { getTelemetryIdentity } from "./identity"
 import type {
   TelemetryDiagnosticInput,
   TelemetryEnv,
@@ -51,11 +51,18 @@ export async function recordDailyActive(input: RecordDailyActiveInput): Promise<
     return
   }
 
+  const identity = getTelemetryIdentity(input.stateDir, { env: input.env })
   client.trackActive({
     dayUTC: activityState.dayUTC,
-    distinctId: getTelemetryDistinctId(input.product.machineIdPrefix, osProvider),
+    distinctId: identity.distinctId,
+    idScheme: identity.idScheme,
+    installHash: identity.installHash,
     reason: input.reason,
   })
-  await client.flush()
-  await client.shutdown()
+  try {
+    await client.flush()
+  } finally {
+    // A failed flush (a 5xx or a refused connection) must not leave the client and its timers running.
+    await client.shutdown()
+  }
 }

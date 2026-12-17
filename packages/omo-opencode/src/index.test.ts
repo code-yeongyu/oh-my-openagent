@@ -1,4 +1,5 @@
 import { beforeEach, describe, expect, it, mock } from "bun:test"
+import type { OpenCodeStartupMigrationResult } from "./startup-migration"
 import { createPluginModule } from "./testing/create-plugin-module"
 
 const mockInitConfigContext = mock(() => {})
@@ -14,13 +15,15 @@ const mockGetSkillPluginConflictWarning = mock(() => "")
 const mockInjectServerAuthIntoClient = mock(() => {})
 const mockLogLegacyPluginStartupWarning = mock(() => {})
 const mockMigrateLegacyWorkspaceDirectory = mock(() => ({ migrated: false, skipped: [] }))
-const mockRunOpenCodeStartupMigration = mock(() => ({
+const mockRunOpenCodeStartupMigration = mock((): OpenCodeStartupMigrationResult => ({
   journalResumed: false,
+  legacyBackupPaths: [],
   migratedFrom: [],
+  notImportedKeys: [],
   reloadRequired: false,
   results: [],
   skippedConflictCount: 0,
-  targetBackupPaths: [] as string[],
+  targetBackupPaths: [],
 }))
 const mockLoadPluginConfig = mock(() => ({}))
 const mockLoadConfigChain = mock((directory: string) => ({
@@ -152,19 +155,23 @@ describe("oh-my-openagent plugin module", () => {
     expect(mockInitializeOpenClaw).toHaveBeenCalledWith(openclawConfig)
   })
 
-  it("does not start openclaw when openclaw config is absent", async () => {
-    // given
-    mockLoadPluginConfig.mockReturnValue({})
+  it(
+    "does not start openclaw when openclaw config is absent",
+    async () => {
+      // given
+      mockLoadPluginConfig.mockReturnValue({})
 
-    // when
-    await pluginModule.server({
-      directory: "/tmp/project",
-      client: {},
-    } as Parameters<typeof pluginModule.server>[0])
+      // when
+      await pluginModule.server({
+        directory: "/tmp/project",
+        client: {},
+      } as Parameters<typeof pluginModule.server>[0])
 
-    // then
-    expect(mockInitializeOpenClaw).not.toHaveBeenCalled()
-  }, { timeout: 15000 })
+      // then
+      expect(mockInitializeOpenClaw).not.toHaveBeenCalled()
+    },
+    { timeout: 15000 },
+  )
 
   it("migrates legacy workspace state during plugin bootstrap", async () => {
     // given

@@ -1,5 +1,5 @@
 import { existsSync, readFileSync, statSync } from "fs"
-import { homedir } from "os"
+import { userHomeDir } from "@oh-my-opencode/utils/home-directory"
 import { isAbsolute, posix, resolve, win32 } from "path"
 import { isWithinProject } from "./contains-path"
 import { log } from "./logger"
@@ -32,7 +32,7 @@ function expandEnvironmentVariable(match: string, variableName: string | undefin
   }
 
   if (variableName === "HOME") {
-    return homedir()
+    return userHomeDir()
   }
 
   return match
@@ -73,9 +73,12 @@ function findFileReferences(text: string): FileMatch[] {
 }
 
 export function resolveFilePath(filePath: string, cwd: string): string {
-  const expanded = filePath.replace(/\$\{(\w+)\}|\$(\w+)/g, (match, braced: string | undefined, bare: string | undefined) => {
-    return expandEnvironmentVariable(match, braced ?? bare)
-  })
+  const expanded = filePath.replace(
+    /\$\{(\w+)\}|\$(\w+)/g,
+    (match, braced: string | undefined, bare: string | undefined) => {
+      return expandEnvironmentVariable(match, braced ?? bare)
+    },
+  )
 
   if (isAbsolute(expanded) || isPosixAbsolutePath(expanded) || isWindowsAbsolutePath(expanded)) {
     return resolvePathForInput(expanded, cwd)
@@ -103,7 +106,7 @@ export async function resolveFileReferencesInText(
   text: string,
   cwd: string = process.cwd(),
   depth: number = 0,
-  maxDepth: number = 3
+  maxDepth: number = 3,
 ): Promise<string> {
   if (depth >= maxDepth) {
     return text

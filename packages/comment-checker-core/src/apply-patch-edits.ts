@@ -3,10 +3,7 @@ import type { ApplyPatchAccumulator, ApplyPatchFileMetadata, CheckerEdit } from 
 
 export { isRecord } from "@oh-my-opencode/utils/record-type-guard"
 
-export function extractApplyPatchEdits(
-  details: unknown,
-  args?: Record<string, unknown>,
-): CheckerEdit[] {
+export function extractApplyPatchEdits(details: unknown, args?: Record<string, unknown>): CheckerEdit[] {
   const metadataEdits = getApplyPatchMetadataFiles(details)
     .filter((file) => file.type?.toLowerCase() !== "delete")
     .map((file) => ({
@@ -37,7 +34,7 @@ export function getApplyPatchMetadataFiles(details: unknown): ApplyPatchFileMeta
   return isRecord(metadataDetails) ? readApplyPatchMetadataFiles(metadataDetails["files"]) : []
 }
 
-export function readApplyPatchMetadataFiles(value: unknown): ApplyPatchFileMetadata[] {
+function readApplyPatchMetadataFiles(value: unknown): ApplyPatchFileMetadata[] {
   if (!Array.isArray(value)) return []
 
   const files: ApplyPatchFileMetadata[] = []
@@ -64,7 +61,7 @@ export function readApplyPatchMetadataFiles(value: unknown): ApplyPatchFileMetad
   return files
 }
 
-export function parseApplyPatchRequests(patch: string): CheckerEdit[] {
+function parseApplyPatchRequests(patch: string): CheckerEdit[] {
   const edits: CheckerEdit[] = []
   let current: ApplyPatchAccumulator | undefined
 
@@ -137,10 +134,7 @@ export function parseApplyPatchRequests(patch: string): CheckerEdit[] {
   return edits
 }
 
-export function makeAccumulator(
-  operation: ApplyPatchAccumulator["operation"],
-  filePath: string,
-): ApplyPatchAccumulator {
+function makeAccumulator(operation: ApplyPatchAccumulator["operation"], filePath: string): ApplyPatchAccumulator {
   return {
     operation,
     filePath,
@@ -158,6 +152,6 @@ export function getString(input: Record<string, unknown>, keys: readonly string[
   return undefined
 }
 
-export function joinPatchLines(lines: readonly string[]): string {
+function joinPatchLines(lines: readonly string[]): string {
   return lines.length === 0 ? "" : `${lines.join("\n")}\n`
 }

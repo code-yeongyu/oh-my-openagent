@@ -1,0 +1,5 @@
+runner	arch	leg	hosted_run	verdict	reason	synthetic_result
+windows-latest	x64	foreground-acquire	SKIPPED	UNMEASURED	synthetic_only	MATCH
+windows-latest	x64	virtual-desktop	SKIPPED	UNMEASURED	synthetic_only	MATCH
+windows-11-arm	arm64	foreground-acquire	SKIPPED	UNMEASURED	synthetic_only	MATCH
+windows-11-arm	arm64	virtual-desktop	SKIPPED	UNMEASURED	synthetic_only	MATCH

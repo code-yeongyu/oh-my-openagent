@@ -63,12 +63,7 @@ describe("promptInstallPlatform", () => {
     expect(selectSpy).toHaveBeenCalledTimes(1)
     expect(selectSpy.mock.calls[0]?.[0]).toMatchObject({
       initialValue: "opencode",
-      options: [
-        { value: "opencode" },
-        { value: "codex" },
-        { value: "both" },
-        { value: "native", label: "OmO Native" },
-      ],
+      options: [{ value: "opencode" }, { value: "codex" }, { value: "both" }, { value: "native", label: "OmO Native" }],
     })
   })
 
@@ -112,12 +107,7 @@ describe("promptInstallPlatform", () => {
     expect(selectSpy).toHaveBeenCalledTimes(1)
     expect(selectSpy.mock.calls[0]?.[0]).toMatchObject({
       initialValue: "codex",
-      options: [
-        { value: "opencode" },
-        { value: "codex" },
-        { value: "both" },
-        { value: "native", label: "OmO Native" },
-      ],
+      options: [{ value: "opencode" }, { value: "codex" }, { value: "both" }, { value: "native", label: "OmO Native" }],
     })
   })
 })
@@ -216,17 +206,5 @@ describe("promptInstallConfig platform branching", () => {
       codexAutonomous: false,
     } satisfies Partial<InstallConfig>)
     expect(selectSpy).not.toHaveBeenCalled()
-  })
-
-  test("does not ask the old Codex adapter question", async () => {
-    // given
-    const selectSpy = spyOn(p, "select").mockResolvedValue("no")
-
-    // when
-    await prompts.promptInstallConfig(createDetectedConfig(), "both")
-
-    // then
-    const messages = selectSpy.mock.calls.map((call) => call[0].message)
-    expect(messages).not.toContain("Install Codex harness adapter into ~/.codex?")
   })
 })

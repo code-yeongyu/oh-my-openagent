@@ -1,4 +1,5 @@
 import { getPostCommitHookScript } from "../sync/mirror"
+import { MEMORY_FRONTMATTER_KEYS } from "./frontmatter-keys"
 
 /**
  * Git hook scripts installed into memory repositories, kept as data so the
@@ -16,25 +17,81 @@ import { getPostCommitHookScript } from "../sync/mirror"
  * format-character normalisation exists here (that is the authoritative TypeScript gates'
  * job), and ERE has no `\\b`, `(?:...)` or `\\S`, so boundaries and alternations are spelled out.
  */
-export const HOOK_SECRET_PATTERNS = [
+/**
+ * ERE cannot look ahead, so the reference-value exclusion of sync/redact.ts runs as a second stage: each
+ * match printed by grep -o is filtered, case-insensitively, through an exclude expression, and only a match
+ * that survives counts. The value a match carries ends where the TypeScript value tail ends (whitespace,
+ * quotes, angle brackets, commas, closing delimiters), so what follows a value is scanned as its own match
+ * (token=$FOO,api_key=hunter2 refuses on api_key) and is never read as part of the value. A balanced
+ * reference that itself holds a closing delimiter (${X}, {{x}}, [FILTERED]) is taken whole, with any literal
+ * glued after it, so ${X}hunter2 is still one value. The exclusion is anchored to the match's OWN keyword and
+ * separator, allows a closing quote on the key (a quoted JSON or YAML key) and one opening quote on the value,
+ * and must consume the whole value; the token list mirrors
+ * REFERENCE_TOKEN in sync/redact.ts. A value opening with a quote or a delimiter is still screened.
+ */
+const VALUE_TAIL = `[^]"'<>,})[:space:]]`
+const BALANCED_REFERENCE = "(\\$\\{[A-Za-z_][A-Za-z0-9_]*\\}|\\{\\{[^}]*\\}\\}|\\[[A-Za-z]+\\])"
+const VALUE = `([^[:space:]]${BALANCED_REFERENCE}?|${BALANCED_REFERENCE})${VALUE_TAIL}{0,255}`
+const REFERENCE_TOKEN =
+  "(process\\.env\\.[A-Za-z_][A-Za-z0-9_]*|os\\.environ(\\.get\\(|\\[)?|env\\.[A-Za-z_][A-Za-z0-9_]*|" +
+  "\\$\\{[A-Za-z_][A-Za-z0-9_]*\\}|\\$[A-Za-z_][A-Za-z0-9_]*|\\{\\{[^}]*\\}\\}|\\[(redacted|filtered)\\]|(redacted|filtered)|" +
+  "(bearer|changeme|placeholder|example|none|null|undefined|true|false))"
+const QUOTED_REFERENCE = `["']?${REFERENCE_TOKEN}$`
+const MATCH_START = "^[^A-Za-z0-9_]?"
+
+/** Letters of `word` in either case, each optionally separated by whitespace, as split_credential_assignment reads keys. */
+const spacedKey = (word: string): string =>
+  [...word].map((letter) => `[${letter.toUpperCase()}${letter}]`).join("[[:space:]]*")
+const SPLIT_KEY = [
+  spacedKey("authorization"),
+  `${spacedKey("passw")}[[:space:]]*(${spacedKey("or")}[[:space:]]*)?[Dd]`,
+  spacedKey("secret"),
+  spacedKey("token"),
+  `${spacedKey("api")}[[:space:]]*[-_]?[[:space:]]*${spacedKey("key")}`,
+].join("|")
+
+export const HOOK_SECRET_PATTERNS: ReadonlyArray<{
+  readonly class: string
+  readonly ere: string
+  readonly exclude?: string
+}> = [
   { class: "aws_access_key", ere: "(^|[^A-Za-z0-9_])AKIA[0-9A-Z]{16}([^A-Za-z0-9_]|$)" },
   {
     class: "credential_assignment",
-    ere: "(^|[^A-Za-z0-9_])([Bb][Ee][Aa][Rr][Ee][Rr]|[Tt][Oo][Kk][Ee][Nn]|[Aa][Pp][Ii][-_]?[Kk][Ee][Yy]|[Ss][Ee][Cc][Rr][Ee][Tt]|[Pp][Aa][Ss][Ss][Ww][Oo][Rr][Dd]|[Pp][Aa][Ss][Ss][Ww][Dd]|[Pp][Ww][Dd])[[:space:]]*[=:][[:space:]]*[^[:space:]]{1,255}",
+    ere: `(^|[^A-Za-z0-9_])([Bb][Ee][Aa][Rr][Ee][Rr]|[Tt][Oo][Kk][Ee][Nn]|[Aa][Pp][Ii][-_]?[Kk][Ee][Yy]|[Ss][Ee][Cc][Rr][Ee][Tt]|[Pp][Aa][Ss][Ss][Ww][Oo][Rr][Dd]|[Pp][Aa][Ss][Ss][Ww][Dd]|[Pp][Ww][Dd])["']?[[:space:]]*[=:][[:space:]]*${VALUE}`,
+    exclude: `${MATCH_START}[A-Za-z_-]+["']?[[:space:]]*[=:][[:space:]]*${QUOTED_REFERENCE}`,
   },
   {
     class: "authorization_header",
-    ere: "(^|[^A-Za-z0-9_])[Aa][Uu][Tt][Hh][Oo][Rr][Ii][Zz][Aa][Tt][Ii][Oo][Nn][[:space:]]*:[[:space:]]*[Bb][Ee][Aa][Rr][Ee][Rr][[:space:]]+[^[:space:]]{1,255}",
+    ere: `(^|[^A-Za-z0-9_])[Aa][Uu][Tt][Hh][Oo][Rr][Ii][Zz][Aa][Tt][Ii][Oo][Nn][[:space:]]*:[[:space:]]*[Bb][Ee][Aa][Rr][Ee][Rr][[:space:]]+${VALUE}`,
+    // TS stops the Bearer value at a quote, bracket or comma, so a value starting with one is never a hit there either.
+    exclude: `${MATCH_START}authorization[[:space:]]*:[[:space:]]*bearer[[:space:]]+([]"'<>,})]|${REFERENCE_TOKEN}$)`,
   },
   { class: "openai_key", ere: "(^|[^A-Za-z0-9_])sk-(proj-)?[-_A-Za-z0-9]+([^A-Za-z0-9_-]|$)" },
-  { class: "vendor_token", ere: "(^|[^A-Za-z0-9_])(ghp|github_pat|glpat|xox[baprs])[-_][-_A-Za-z0-9]+([^A-Za-z0-9_-]|$)" },
-] as const
+  {
+    class: "vendor_token",
+    ere: "(^|[^A-Za-z0-9_])(ghp|github_pat|glpat|xox[baprs])[-_][-_A-Za-z0-9]+([^A-Za-z0-9_-]|$)",
+  },
+  {
+    // No leading boundary (client_secret=...), so like the TypeScript class it needs six value characters.
+    class: "split_credential_assignment",
+    ere: `(${SPLIT_KEY})[[:space:]]*[=:][[:space:]]*${VALUE}`,
+    exclude: `^[A-Za-z_[:space:]-]+[=:][[:space:]]*(${QUOTED_REFERENCE}|[^[:space:]]{1,5}$)`,
+  },
+]
 
-const SECRET_SCAN_LINES = HOOK_SECRET_PATTERNS.map(({ class: patternClass, ere }) => [
-  `      if printf '%s' "$blob" | grep -E -q -e '${ere}'; then`,
-  `        printf 'memory pre-commit: %s contains secret-like content (${patternClass})\\n' "$p"`,
-  "      fi",
-].join("\n")).join("\n")
+/** `expression` as one single-quoted sh word: each `'` it holds closes the quote, adds `\'` and reopens it. */
+const shellWord = (expression: string): string => `'${expression.replaceAll("'", "'\\''")}'`
+
+const SECRET_SCAN_LINES = HOOK_SECRET_PATTERNS.map(({ class: patternClass, ere, exclude }) =>
+  [
+    exclude === undefined
+      ? `      if printf '%s' "$blob" | grep -E -q -e ${shellWord(ere)}; then`
+      : `      if printf '%s' "$blob" | grep -E -o -e ${shellWord(ere)} | grep -E -v -i -e ${shellWord(exclude)} | grep -q .; then`,
+    `        printf 'memory pre-commit: %s contains secret-like content (${patternClass})\\n' "$p"`,
+    "      fi",
+  ].join("\n"),
+).join("\n")
 
 /**
  * Pre-commit validator for staged memory markdown.
@@ -47,8 +104,9 @@ const SECRET_SCAN_LINES = HOOK_SECRET_PATTERNS.map(({ class: patternClass, ere }
  * - `description` is required and must be a non-empty single line.
  * - Every value must be a quoted scalar or a plain scalar that strict YAML
  *   reads verbatim: no `: `, no ` #`, no trailing `:`, no leading indicator.
- * - Known keys are `description`, `read_only`, the legacy `limit`, and the
- *   people-record keys `kind` and `aliases`; any other key fails the commit.
+ * - Known keys are `description`, `read_only`, the legacy `limit`, the
+ *   people-record keys `kind` and `aliases`, the claim receipt `provenance`,
+ *   and `expires` (#11450); any other key fails the commit.
  *   SKILL.md may carry any additional key (`name`, `version`, `deprecated`).
  * - `read_only` is protected: it cannot be added, changed or removed by the
  *   agent, and a file that is `read_only: true` in HEAD cannot be modified.
@@ -59,7 +117,9 @@ export const PRE_COMMIT_HOOK_SCRIPT = `#!/bin/sh
 # Validate frontmatter in staged memory .md files.
 # Installed by omo memory-core. Do not edit by hand - regenerated on startup.
 
-ALL_KNOWN_KEYS="description read_only limit kind aliases"
+# provenance is the claim receipt the memory tool stamps (#10488); its value is always a quoted JSON string.
+# expires is the instant a file stops being projected (#11450); an unreadable value means no expiry, never a rejection.
+ALL_KNOWN_KEYS="${MEMORY_FRONTMATTER_KEYS.join(" ")}"
 TAB=$(printf '\\t')
 
 fm_value() {
@@ -170,14 +230,14 @@ check_file() {
 
 errors=$(
   # Skills must always be directories: skills/<name>/SKILL.md.
-  git diff --cached --name-only --diff-filter=ACMR |
+  git -c core.quotePath=false diff --cached --name-only --diff-filter=ACMR |
     grep -E '^(memory/)?skills/[^/]+\\.md$' |
     while IFS= read -r skill_file; do
       printf '  %s: invalid skill path (skills must be folders). Use skills/<name>/SKILL.md\\n' "$skill_file"
     done
 
   # Memory content keys are an allowlist under system/, reference/ and people/.
-  git diff --cached --name-only --diff-filter=ACM |
+  git -c core.quotePath=false diff --cached --name-only --diff-filter=ACMR |
     grep -E '^(memory/)?(system|reference|people)/.*\\.md$' |
     while IFS= read -r file; do
       check_file "$file" contract
@@ -185,7 +245,7 @@ errors=$(
 
   # SKILL.md is read by the skill loader as strict YAML: same value rules,
   # description required, any key allowed.
-  git diff --cached --name-only --diff-filter=ACM |
+  git -c core.quotePath=false diff --cached --name-only --diff-filter=ACMR |
     grep -E '^(memory/)?skills/.+/SKILL\\.md$' |
     while IFS= read -r file; do
       check_file "$file" skill

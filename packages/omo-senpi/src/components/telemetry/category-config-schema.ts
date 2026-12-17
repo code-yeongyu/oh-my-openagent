@@ -1,9 +1,12 @@
+import { LEGACY_CATEGORY_NAME_ALIASES } from "@oh-my-opencode/omo-config-core/legacy-category-names"
 import { BUILTIN_CATEGORY_DEFAULTS } from "@oh-my-opencode/senpi-task/category-builtins"
 
 const NUMBER_PROPERTY = Object.freeze({ type: "number" } as const)
 const STRING_PROPERTY = Object.freeze({ type: "string" } as const)
 
-function enumProperty<const Values extends readonly string[]>(values: Values): Readonly<{
+function enumProperty<const Values extends readonly string[]>(
+  values: Values,
+): Readonly<{
   type: "string"
   values: Values
 }> {
@@ -18,6 +21,20 @@ export function categoryPropertyName(categoryName: string): string {
   return `cat_${categoryName.replaceAll("-", "_")}`
 }
 
+/**
+ * Category names a stored event may carry: every builtin, then the retired names (`deep-low`,
+ * `deep-high`) that events recorded before #16620 still hold.
+ */
+export const TELEMETRY_CATEGORY_NAMES: readonly string[] = Object.freeze([
+  ...BUILTIN_CATEGORY_DEFAULTS.map(({ name }) => name),
+  ...Object.keys(LEGACY_CATEGORY_NAME_ALIASES),
+])
+
+/** `cat_*` properties of retired category names: still accepted from stored snapshots, never emitted. */
+export const RETIRED_CATEGORY_CONFIG_PROPERTY_NAMES: readonly string[] = Object.freeze(
+  Object.keys(LEGACY_CATEGORY_NAME_ALIASES).map(categoryPropertyName),
+)
+
 /** Every builtin category, in the order the builtins ship, as its `cat_*` property name. */
 export const CATEGORY_CONFIG_PROPERTY_NAMES: readonly string[] = Object.freeze(
   BUILTIN_CATEGORY_DEFAULTS.map(({ name }) => categoryPropertyName(name)),
@@ -31,10 +48,12 @@ export const CATEGORY_CONFIG_PROPERTY_NAMES: readonly string[] = Object.freeze(
  * "how many distinct configured combinations exist" into a single GROUP BY.
  */
 export const CATEGORY_CONFIG_SCHEMA = Object.freeze({
-  "$session_id": STRING_PROPERTY,
+  $session_id: STRING_PROPERTY,
   builtin_overridden_count: NUMBER_PROPERTY,
   cat_architect: STRING_PROPERTY,
   cat_artistry: STRING_PROPERTY,
+  cat_deep: STRING_PROPERTY,
+  // Retired with the deep split (#16620): no longer emitted, kept so stored snapshots still validate.
   cat_deep_high: STRING_PROPERTY,
   cat_deep_low: STRING_PROPERTY,
   cat_quick: STRING_PROPERTY,

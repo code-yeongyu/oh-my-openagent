@@ -29,7 +29,7 @@ type Decision = "declined" | "allowed" | null
 
 function notInstalledResult(filePath: string, decision: Decision = null) {
   const serverId = filePath.endsWith(".json") ? "biome" : "typescript"
-  const text = `LSP server '${serverId}' is NOT INSTALLED.\nACTION REQUIRED — ASK THE USER whether to install this LSP server. [${decision ?? "ask"}]`
+  const text = `LSP server '${serverId}' is NOT INSTALLED.\nACTION REQUIRED: ASK THE USER whether to install this LSP server. [${decision ?? "ask"}]`
   return {
     content: [{ type: "text" as const, text }],
     details: {
@@ -113,9 +113,9 @@ describe("omo-senpi post-edit not-installed guidance (#9223)", () => {
     const root = tempRoot("senpi-9223-noproject-")
     const pi = setup(root)
 
-    expect(await appendedTexts(pi, touch(join(root, "rules_test.mjs")), eventContext("s", join(root, "agent")))).toEqual(
-      [],
-    )
+    expect(
+      await appendedTexts(pi, touch(join(root, "rules_test.mjs")), eventContext("s", join(root, "agent"))),
+    ).toEqual([])
   })
 
   it("#given a recorded declined decision #when edits repeat #then the declined text is appended every time", async () => {
@@ -126,5 +126,21 @@ describe("omo-senpi post-edit not-installed guidance (#9223)", () => {
 
     expect(await appendedTexts(pi, "a.ts", context)).toHaveLength(1)
     expect(await appendedTexts(pi, "b.ts", context)).toHaveLength(1)
+  })
+
+  it("#given a missing server #when its guidance is appended #then it reads as a non-blocking note, never 'please fix' (#13126)", async () => {
+    const root = tempRoot("senpi-13126-")
+    const project = join(root, "project")
+    touch(join(project, "package.json"))
+    const pi = setup(project)
+    const texts = await appendedTexts(
+      pi,
+      "src/a.ts",
+      eventContext("session-13126", join(root, "home", ".omo", "agent")),
+    )
+    expect(texts).toHaveLength(1)
+    expect(texts[0]).toContain("LSP note for")
+    expect(texts[0]).toContain("the edit itself is not affected")
+    expect(texts[0]).not.toContain("please fix")
   })
 })
