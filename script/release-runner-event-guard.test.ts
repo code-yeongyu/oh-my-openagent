@@ -143,10 +143,9 @@ describe("dedicated release runners (#16569)", () => {
     if (!("workflow_run" in triggers(publish.on))) return
     for (const [name, job] of Object.entries(publish.jobs)) {
       const needs = job.needs === undefined ? [] : typeof job.needs === "string" ? [job.needs] : job.needs
-      if (name === "beta-pick" || name === "beta-from-green-dev") {
+      if (name === "beta-from-green-dev") {
         expect(asksForDedicated(job)).toBe(false)
-        if (name === "beta-pick") expect(job.if ?? "").toContain("github.event.workflow_run.event == 'push'")
-        else expect(needs).toEqual(["beta-pick"])
+        expect(job.if ?? "").toContain("github.event.workflow_run.event == 'push'")
         continue
       }
       if (needs.length === 0)
