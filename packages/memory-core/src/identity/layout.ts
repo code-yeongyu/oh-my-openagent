@@ -2,7 +2,7 @@
 // Layout decision (plan todo 3): <memory-root>/agents/<safe-id>/{repo,runtime/...}
 // where memory-root = OMO_MEMORY_HOME override else ~/.omo/memory.
 
-import { userHomeDir } from "@oh-my-opencode/utils/home-directory"
+import { omoHomeDir } from "@oh-my-opencode/utils/home-directory"
 import { join, resolve } from "node:path"
 
 export const MEMORY_ROOT_ENV_VAR = "OMO_MEMORY_HOME"
@@ -45,7 +45,7 @@ export interface MemoryIdentityPaths {
 }
 
 export function defaultMemoryRoot(): string {
-  return join(userHomeDir(), ".omo", "memory")
+  return join(omoHomeDir(), "memory")
 }
 
 export function resolveMemoryRoot(env: Record<string, string | undefined>, cwd: string): string {

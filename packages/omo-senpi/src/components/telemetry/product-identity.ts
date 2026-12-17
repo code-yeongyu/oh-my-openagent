@@ -1,6 +1,6 @@
 import { createHash, randomBytes } from "node:crypto"
 import { mkdirSync, readFileSync, writeFileSync } from "node:fs"
-import { userHomeDir } from "@oh-my-opencode/utils/home-directory"
+import { omoHomeDir, userHomeDir } from "@oh-my-opencode/utils/home-directory"
 import { fileURLToPath } from "node:url"
 import { dirname, join, sep } from "node:path"
 import {
@@ -204,7 +204,7 @@ function readOrCreateSalt(path: string): Buffer {
  * release wrote under the resolved agent home is adopted once into that path, so an existing install keeps its id.
  */
 export function getOmoNativeInstallIdPath(env: TelemetryEnv = process.env): string {
-  return join(userHome(env), ".omo", "agent", "omo-senpi", "omo-native", INSTALL_ID_FILE_NAME)
+  return join(omoHomeDir(env, userHome(env)), "agent", "omo-senpi", "omo-native", INSTALL_ID_FILE_NAME)
 }
 
 function resolveUserInstallId(env: TelemetryEnv): string {

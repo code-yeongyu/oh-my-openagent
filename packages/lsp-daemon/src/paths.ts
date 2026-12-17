@@ -93,6 +93,9 @@ export function daemonBaseDir(
 		if (!platform.path.isAbsolute(override)) throw new InvalidDaemonDirectoryError(override);
 		return platform.path.resolve(override);
 	}
+	// The omo home (OMO_HOME, else ~/.omo; omo#17049) is read here: this vendored package cannot import omo's resolver.
+	const omoHome = env["OMO_HOME"]?.trim();
+	if (omoHome) return platform.path.resolve(omoHome, "lsp-daemon");
 	return platform.path.resolve(platform.path.join(platform.homedir(), ".omo", "lsp-daemon"));
 }
 
