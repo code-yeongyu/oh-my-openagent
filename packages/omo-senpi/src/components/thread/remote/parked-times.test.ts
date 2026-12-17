@@ -4,6 +4,39 @@ import { listAcross } from "./cross-device"
 import type { RemoteThreadSurface } from "./ports"
 import { createEndpointLister } from "../live-surface-listing"
 import { createSurfaceDialer } from "../live-surface-dial"
+import { parkedTimes } from "./parked-times"
+
+test("a single device can return its parked times while three sibling engines stall (#16767)", async () => {
+  const fixture = createRemoteThreadFixture()
+  const durableSessionId = "01234567-89ab-8def-8abc-0123456789ab"
+  const row = { ...B_ROW, durable_id: durableSessionId, state: "ended", source: "live" as const }
+  const { remote } = fixture.account({ rows: [row] })
+  const createdAt = "2026-12-05T12:00:00.000Z"
+  const updatedAt = "2026-12-06T13:00:00.000Z"
+  const parked = { durableSessionId, dormant: true, createdAt, updatedAt }
+  const stalled = Promise.withResolvers<{ kind: "refused"; reason: string }>()
+  const readers = new Set<string>()
+  try {
+    const result = await parkedTimes(
+      {
+        ...remote.sessions,
+        endpointKeys: async () => ({ keys: ["first", "second", "third", "owner", "extra"] }),
+        endpointCommand: async (_device, _rpc, options) => {
+          const key = options?.endpoint ?? ""
+          readers.add(key)
+          if (key !== "owner") return stalled.promise
+          return { kind: "ok", response: { data: { sessions: [parked] } } }
+        },
+      },
+      [row],
+    )
+    expect(result).toMatchObject([{ created_ms: Date.parse(createdAt), updated_ms: Date.parse(updatedAt) }])
+    expect(readers).toEqual(new Set(["first", "second", "third", "owner"]))
+  } finally {
+    stalled.resolve({ kind: "refused", reason: "closed" })
+    await fixture.cleanup()
+  }
+})
 
 test("an opaque durable ID keeps the original creation and file times after rehost (#16767)", async () => {
   const fixture = createRemoteThreadFixture()
