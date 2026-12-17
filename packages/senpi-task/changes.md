@@ -1,3 +1,7 @@
+## 2026-11-02 - model_not_found walks the designated chain per model (#11355)
+
+`credential-failure.ts` gains `isModelNotFound` (the senpi#4283 shapes). It outranks the credential and usage-limit classes, so `runtimeFallbackCandidates` keeps the whole remaining `fallback_models` (scoped to one model, like a model-scoped limit, never provider-wide even on a 401), and `terminalFailureMessage` adds no re-authentication hint. `ModelRefusalReason` gains `model_not_found` (label "model not found"), so each `model_refusals` entry and the `model_chain_exhausted` list name it.
+
 ## 2026-12-15 - Avoid task-store enumeration for exact task_output lookups (#16850)
 
 Successful exact-ID `task_output` reads now resolve through a direct record lookup with the same parent/root session checks and live metadata projection as the enumerated path. Name fallback, misses and foreign IDs still enumerate and keep the previous not-found response.
