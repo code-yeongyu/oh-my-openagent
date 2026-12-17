@@ -61,28 +61,6 @@ export function isModelNotFound(message: string): boolean {
   return MODEL_NOT_FOUND.test(message)
 }
 
-// CLIProxyAPI answers "unknown provider for model <id>" when no credential in its pool can serve the model at that
-// moment (#10832), even though the route still lists it: the pool refills on its own, so one retry on the same rung
-// is worth it before the chain moves on. Every other model_not_found wording stays a refusal of that model.
-const PROXY_EMPTY_POOL = /\bunknown provider for model\b/i
-export const SAME_RUNG_RETRY_DELAY_MS = 2_000
-
-export function isProxyEmptyPool(message: string): boolean {
-  return PROXY_EMPTY_POOL.test(message)
-}
-
-function sameRung(a: ResolvedModelRecord, b: ResolvedModelRecord): boolean {
-  return a.provider === b.provider && a.model_id === b.model_id
-}
-
-/** The failed rung once more, when the proxy's pool was empty and this rung has not been retried yet. */
-function proxyRetryRung(record: TaskRecord, failureMessage: string): ResolvedModelRecord | undefined {
-  const current = record.resolved_model
-  if (current === undefined || !isProxyEmptyPool(failureMessage)) return undefined
-  const tries = (record.fallback_attempts ?? [current]).filter((attempt) => sameRung(attempt, current)).length
-  return tries < 2 ? current : undefined
-}
-
 export type UsageLimitScope = "model" | "account" | "ambiguous"
 
 export function usageLimitScope(message: string): UsageLimitScope | undefined {
@@ -175,10 +153,7 @@ export function runtimeFallbackCandidates(
   const all = record.fallback_models ?? []
   const known = all.filter((model) => limits?.familySpent(model.provider, model.model_id) === true)
   const fallbacks = all.filter((model) => !known.includes(model))
-  if (isModelNotFound(failureMessage)) {
-    const retry = proxyRetryRung(record, failureMessage)
-    return { remaining: retry === undefined ? fallbacks : [retry, ...fallbacks], skipped: known }
-  }
+  if (isModelNotFound(failureMessage)) return { remaining: fallbacks, skipped: known }
   const provider = providerOf(record)
   if (provider !== undefined && isCredentialFailure(failureMessage, modelIdOf(record))) {
     return {

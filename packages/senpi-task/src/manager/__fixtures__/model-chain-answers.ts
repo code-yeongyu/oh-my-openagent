@@ -11,7 +11,7 @@ const REFUSAL_ERROR =
   "400: This request was flagged as a possible cybersecurity risk and refused under the content policy."
 const AUTH_ERROR = "401: Unauthorized - invalid api key"
 // The route does not serve the model, carried on a 401 so a provider-wide credential reading would also match.
-const MODEL_NOT_FOUND_ERROR = '401 {"code":"model_not_found","message":"The model `primary` does not exist"}'
+const MODEL_NOT_FOUND_ERROR = '401 {"code":"model_not_found","message":"unknown provider for model primary"}'
 // The same answer carried on a 503, which a transient-retry reading would retry on the same model.
 const MODEL_NOT_FOUND_UNAVAILABLE_ERROR = '503 {"code":"model_not_found","message":"model primary not found"}'
 
@@ -19,7 +19,7 @@ const MODEL_NOT_FOUND_UNAVAILABLE_ERROR = '503 {"code":"model_not_found","messag
 const WEEKLY_LIMIT_ERROR =
   '{"type":"error","error":{"type":"rate_limit_error","message":"Weekly usage limit reached. Resets at 2099-10-29T04:27:07Z."}}'
 
-// A gateway that still routes the model but has no account with capacity for it (#10832): one same-rung retry first.
+// A gateway that still routes the model but has no account with capacity for it (#10832).
 const UNKNOWN_PROVIDER_ERROR =
   '400 {"error":{"message":"unknown provider for model gpt-5.6-sol","type":"invalid_request_error"}}'
 

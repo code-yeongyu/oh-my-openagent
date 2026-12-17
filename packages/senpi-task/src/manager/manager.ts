@@ -50,7 +50,7 @@ import {
 } from "./child-handle"
 import { TaskConcurrency } from "./concurrency"
 import { failOwnedRun, launchRunOf, ownsRun, type LaunchRun } from "./launch-fence"
-import { runtimeFallbackCandidates, SAME_RUNG_RETRY_DELAY_MS } from "./credential-failure"
+import { runtimeFallbackCandidates } from "./credential-failure"
 import {
   createUsageLimitMemory,
   LIMIT_PROBE_TIMEOUT_MS,
@@ -1831,14 +1831,6 @@ class TaskManagerImpl implements TaskManager {
     }
     const managedSpec = live.managedSpec
     const runner = live.runner
-    const failedRung = record.resolved_model
-    if (
-      failedRung !== undefined &&
-      failedRung.provider === nextModel.provider &&
-      failedRung.model_id === nextModel.model_id
-    ) {
-      await Bun.sleep(this.#options.sameRungRetryDelayMs ?? SAME_RUNG_RETRY_DELAY_MS)
-    }
 
     // Committed BEFORE the failed rung's teardown can yield: while the daemon closes that session, a
     // reconciler must already see a handoff owned by this live pid, never a vanished session it could

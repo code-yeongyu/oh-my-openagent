@@ -310,8 +310,6 @@ export type TaskManagerOptions = {
   readonly now?: () => number
   // How long the one same-provider rung an ambiguous usage limit hops onto may stay silent (#11383); default 60 s.
   readonly limitProbeTimeoutMs?: number
-  // Pause before the one same-rung retry after a proxy's "unknown provider for model" (empty credential pool); default 2 s.
-  readonly sameRungRetryDelayMs?: number
   readonly scheduleExitConfirmation?: ExitConfirmationSchedule
   // Injected by lifecycle (todo 12). Steering-driven cancel delegates destruction here; defaults to
   // a no-op so the manager stays usable before lifecycle wiring lands.
