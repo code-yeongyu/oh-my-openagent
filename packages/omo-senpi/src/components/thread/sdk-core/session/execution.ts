@@ -3,7 +3,8 @@ import { randomUUID } from "node:crypto"
 import { TOOL_CALL_BUDGET_MS, unlessAborted, withCallDeadline } from "../../../call-budget/call-deadline"
 import { gatewaySchemaRefusal } from "../../errors"
 import { type Static } from "typebox"
-import { parseThreadParams, threadToolParamSchemas, type ThreadToolName, type ThreadToolResult } from "../../contracts"
+import { parseThreadParams, threadToolParamSchemas, type ThreadToolResult } from "../../contracts"
+import { ThreadsUnload } from "../../../omo-sdk/contract/inputs/threads-control"
 import { withClosedRows } from "../../remote/closed-rows"
 import { isReadCursor } from "../../../../../../omo-native/bin/lib/thread-read-cursor.js"
 import { invalidReadCursor } from "../../reader"
@@ -22,6 +23,7 @@ const isCancelled = (signal: AbortSignal | undefined): boolean => signal?.aborte
 
 /** #13426: thrown inside a call that was cancelled before its side effect started. */
 const NOT_STARTED = Symbol("thread-tool-not-started")
+const operationSchemas = { ...threadToolParamSchemas, thread_unload: ThreadsUnload }
 
 /** #13426: the caller cancelled the call while it ran; what it already sent may have reached the thread. */
 const CANCELLED_WHILE_RUNNING = failure(
@@ -56,14 +58,14 @@ export function createSessionExecution(
   }
   // Every receipted call is admitted, replayed and settled by the thread core's one receipt protocol (#14995).
   const receipts = createReceipts(store, now, options.onUnexpected)
-  async function execute<T extends ThreadToolName>(
+  async function execute<T extends keyof typeof operationSchemas>(
     name: T,
     callId: string | undefined,
     args: unknown,
     callerId: string,
     sideEffect: (
       view: ThreadHostView,
-      value: Static<(typeof threadToolParamSchemas)[T]>,
+      value: Static<(typeof operationSchemas)[T]>,
       operationId: string,
       callerId: string,
       retrying: { readonly error_note: string | null } | undefined,
@@ -73,13 +75,9 @@ export function createSessionExecution(
   ): Promise<ThreadToolResult> {
     // #13426: a call its caller already cancelled runs nothing, not even its receipt.
     if (signal?.aborted === true) return CANCELLED_BEFORE_START
-    const parsed = parseThreadParams(
-      threadToolParamSchemas[name],
-      args,
-      operator === undefined ? { tool: name } : undefined,
-    )
+    const parsed = parseThreadParams(operationSchemas[name], args, operator === undefined ? { tool: name } : undefined)
     if (parsed.kind === "error") return parsed as ThreadToolResult
-    const value = parsed.value as Static<(typeof threadToolParamSchemas)[T]>
+    const value = parsed.value as Static<(typeof operationSchemas)[T]>
     if (name === "thread_read" && "cursor" in value && typeof value.cursor === "string" && !isReadCursor(value.cursor))
       return invalidReadCursor()
     if (

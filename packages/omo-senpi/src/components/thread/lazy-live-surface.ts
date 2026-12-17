@@ -34,6 +34,11 @@ export function createLazyLiveThreadSurface(
       return endpoint === undefined ? host : host.endpoint(endpoint)
     }
     return {
+      getEntries: async (sessionId, page, durableId) => {
+        const port = await target()
+        if (!port.getEntries) throw new Error("unsupported:get_entries")
+        return port.getEntries(sessionId, page, durableId)
+      },
       readEntryPage: async (sessionId, read) => {
         const port = await target()
         return port.readEntryPage?.(sessionId, read) ?? { kind: "unsupported" }
@@ -89,6 +94,11 @@ export function createLazyLiveThreadSurface(
         if (port.releaseSession === undefined) throw new Error("unsupported:release_session")
         return await port.releaseSession(sessionId, request, durableId)
       },
+      unloadSession: preparesMutation(async (sessionId, durableId, options) => {
+        const port = await target()
+        if (!port.unloadSession) throw new Error("unsupported:unload_session")
+        return port.unloadSession(sessionId, durableId, options)
+      }),
       closeSession: preparesMutation(async (sessionId, durableId, options) => {
         const port = await target()
         if (port.closeSession === undefined) throw new Error("unsupported:close_session")

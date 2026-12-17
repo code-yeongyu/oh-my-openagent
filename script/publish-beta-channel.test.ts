@@ -49,12 +49,13 @@ describe("publish.yml beta channel (#16562)", () => {
 
   test("#then the trigger event starts only the beta dispatcher; every other root job is a dispatch", () => {
     for (const [name, definition] of Object.entries(workflow.jobs)) {
-      if (needsOf(name).length > 0 || name === "beta-from-green-dev") continue
+      if (needsOf(name).length > 0 || name === "beta-pick") continue
       expect(definition.if ?? "", name).toContain("github.event_name == 'workflow_dispatch'")
     }
     expect(job("gate-reuse").if ?? "").toContain("github.event_name == 'workflow_dispatch'")
-    expect(job("beta-from-green-dev").if ?? "").toContain("github.event.workflow_run.conclusion == 'success'")
-    expect(job("beta-from-green-dev").if ?? "").toContain("github.event.workflow_run.event == 'push'")
+    expect(job("beta-pick").if ?? "").toContain("github.event.workflow_run.conclusion == 'success'")
+    expect(job("beta-pick").if ?? "").toContain("github.event.workflow_run.event == 'push'")
+    expect(needsOf("beta-from-green-dev")).toEqual(["beta-pick"])
   })
 
   test("#then a beta dispatches its own full CI run at the pin: a superseded dev push run cannot prove it (#16412)", () => {
