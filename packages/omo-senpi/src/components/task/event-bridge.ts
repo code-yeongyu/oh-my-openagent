@@ -208,8 +208,6 @@ export function wireEventBridge(
 
   pi.on("session_shutdown", async (payload, eventCtx) => {
     startup?.abort()
-    // A launch can park during the shutdown wait. Only the next session should revive it.
-    engine.lifecycle.stopRecovery?.()
     const liveContext = asLiveContext(eventCtx)
     unsubscribeTaskSnapshots()
     taskRpc.dispose()

@@ -7,7 +7,6 @@ import { isAdmissionHeld, type HeldStart } from "./start-admission"
 import type { ManagedRunner, ManagedStartSpec, StartResult } from "./types"
 import { recordSpawnFailure, spawnFailureMessage } from "./spawn-failure"
 import { isTerminalRecord } from "./manager-helpers"
-import { ParentSessionRetiredError } from "../runners/parent-link"
 
 export type LaunchContext = {
   readonly record: TaskRecord
@@ -47,7 +46,6 @@ export type LaunchPorts = {
   readonly now: () => number
   readonly creation?: ChildCreationPort
   isShuttingDown(): boolean
-  parkRetiredLaunch(context: LaunchContext): boolean
   release(context: LaunchContext): void
   settleWaiters(taskId: string, terminal?: TaskRecord): void
   dropPending(taskId: string): void
@@ -120,10 +118,6 @@ async function launchAdmitted(initial: LaunchContext, ports: LaunchPorts): Promi
       break
     } catch (error) {
       if (isAdmissionHeld(error)) throw error
-      if (ParentSessionRetiredError.from(error) !== undefined && ports.parkRetiredLaunch(context)) {
-        ports.release(context)
-        return { ok: true }
-      }
       const advanced = ports.advance(context, error)
       if (advanced?.kind === "queued")
         return {

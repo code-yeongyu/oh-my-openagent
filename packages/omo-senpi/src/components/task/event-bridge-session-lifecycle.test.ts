@@ -221,20 +221,18 @@ describe("event-bridge session_compact", () => {
 })
 
 describe("event-bridge session_shutdown", () => {
-  it("#given a session_shutdown with a captured session id #when the event fires #then it stops recovery before waiting for launches and suspends the session", async () => {
+  it("#given a session_shutdown with a reason and a captured session id #when the event fires #then it suspends with parentSessionId and reason", async () => {
     const { pi, calls, order } = wireHarness("parent-session")
 
     await pi.dispatch("session_shutdown", { type: "session_shutdown", reason: "quit" } as SessionShutdownEvent, {})
 
     expect(order).toEqual([
-      "stopRecovery",
       "capture",
       "transition",
       "clearUi",
       "dispose",
       "leadShutdown",
       "resumptionShutdown:0",
-      "settleLaunchesForShutdown",
       "suspend",
     ])
     expect(calls).toEqual([{ parentSessionId: "parent-session", reason: "quit" }])
@@ -262,16 +260,7 @@ describe("event-bridge session_shutdown", () => {
 
     await pi.dispatch("session_shutdown", { type: "session_shutdown", reason: "reload" } as SessionShutdownEvent, {})
 
-    expect(order).toEqual([
-      "stopRecovery",
-      "capture",
-      "transition",
-      "clearUi",
-      "dispose",
-      "leadShutdown",
-      "resumptionShutdown:0",
-      "settleLaunchesForShutdown",
-    ])
+    expect(order).toEqual(["capture", "transition", "clearUi", "dispose", "leadShutdown", "resumptionShutdown:0"])
     expect(calls).toHaveLength(0)
     expect(warnings).toHaveLength(0)
   })
