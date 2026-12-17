@@ -954,7 +954,15 @@ export function createRemoteThreadFixture() {
         ? {}
         : {
             // The service's transfer (contract 1.47.0): one step; an expected holder that is not the holder is alias_taken.
-            transfer: async ({ alias, to, expected_from }: { alias: string; to: AliasHolder; expected_from?: string }) => {
+            transfer: async ({
+              alias,
+              to,
+              expected_from,
+            }: {
+              alias: string
+              to: AliasHolder
+              expected_from?: string
+            }) => {
               registryCalls.push("transfer")
               if (options.takenBeforeTransfer !== undefined) aliases.set(alias, options.takenBeforeTransfer)
               const held = aliases.get(alias)
@@ -963,7 +971,11 @@ export function createRemoteThreadFixture() {
                   ? { kind: "error" as const, error: { code: "alias_not_found" as const, message: "no such alias" } }
                   : {
                       kind: "error" as const,
-                      error: { code: "alias_taken" as const, message: `alias ${alias} is taken`, details: { holder: held } },
+                      error: {
+                        code: "alias_taken" as const,
+                        message: `alias ${alias} is taken`,
+                        details: { holder: held },
+                      },
                     }
               for (const [other, holder] of aliases) if (holder.session_id === to.session_id) aliases.delete(other)
               aliases.set(alias, to)

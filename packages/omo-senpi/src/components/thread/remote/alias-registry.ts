@@ -27,7 +27,6 @@ const ROUTES = {
 // Transfers arrived in contract 1.47.0; every other route keeps the version it was written against.
 const TRANSFER_CONTRACT_VERSION = "1.47.0"
 
-
 // The service's alias rules, checked before anything is sent: an alias it would refuse never leaves this device.
 const SESSION_ID_SHAPE = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/
 const CONTROL_OR_FORMAT = /[\p{Cc}\p{Cf}]/u
