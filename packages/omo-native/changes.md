@@ -1,3 +1,7 @@
+## 2026-11-05 - Launcher protocol modes: --hand and --headless (#12458)
+
+New `bin/lib/mode-flags.js`: `ENGINE_PROTOCOL_MODE_FLAGS` (`--hand`, `--headless`, senpi#5840) and `isEngineProtocolMode(args)`, which reads flags before `--` only. The launcher's interactive gate (`isInteractiveDefault`) skips the banner and the setup-suggestion read for them, and `herdr-agent-hint.js` treats them as non-interactive, so a hand or headless host started in a herdr pane is never named as an agent. Engine argv is unchanged: `--extension <plugin>` plus the user's flags.
+
 ## 2026-12-10 - omo thread, omo remote and omo daemon adopt read device_unavailable (#16510)
 
 `bin/lib/thread.js` and `bin/lib/daemon-adopt.js` exit 3 (unavailable / not running) on `device_unavailable`; `remote-local.ts` keeps its `service_not_installed` and connect-phase guidance on that code, and `remote-topic.ts` counts it as unreachable. The generated `remote-sdk`, `omo-sdk` and `service-auth` bundles and their declarations are rebuilt from the renamed source.
