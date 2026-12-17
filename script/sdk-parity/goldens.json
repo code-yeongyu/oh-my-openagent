@@ -532,13 +532,14 @@
       "error": {
         "code": "invalid_arguments",
         "message": "This tool takes no field \"unknown_field\" Nothing was done.",
-        "next_action": "Call the tool again without \"unknown_field\": tool.thread_rename({}). It takes: thread, name, alias, all_scope, idempotency_key.",
+        "next_action": "Call the tool again without \"unknown_field\": tool.thread_rename({}). It takes: thread, name, alias, move_alias, all_scope, idempotency_key.",
         "details": {
           "field": "unknown_field",
           "accepted": [
             "thread",
             "name",
             "alias",
+            "move_alias",
             "all_scope",
             "idempotency_key"
           ],

@@ -3162,6 +3162,32 @@
       "target": "this_device"
     },
     {
+      "id": "threads.rename/move-alias",
+      "row": "threads.rename",
+      "kind": "effect",
+      "input": {
+        "thread": "t-1",
+        "alias": "rev",
+        "move_alias": true
+      },
+      "expect": [
+        {
+          "port": "remote",
+          "op": "aliases.move",
+          "args": {
+            "thread": "t-1",
+            "alias": "rev"
+          }
+        },
+        {
+          "port": "host",
+          "op": "rename_session",
+          "count": 0
+        }
+      ],
+      "target": "this_device"
+    },
+    {
       "id": "threads.rename/all-scope",
       "row": "threads.rename",
       "kind": "effect",
