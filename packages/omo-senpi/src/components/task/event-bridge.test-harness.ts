@@ -35,6 +35,8 @@ type HarnessOptions = {
   readonly stateDir?: string
   // The run-pause bridge the event bridge drives (absent: run-pause wiring is off).
   readonly runPause?: Parameters<typeof wireEventBridge>[5]["runPause"]
+  // Runs after the recorded capture, so a test can read the event ctx the way the real runtime does.
+  readonly captureFrom?: (ctx: unknown) => void
 }
 
 export function wireHarness(sessionId?: string, options: HarnessOptions = {}) {
@@ -67,8 +69,9 @@ export function wireHarness(sessionId?: string, options: HarnessOptions = {}) {
 
   const engine = {
     runtime: {
-      captureFrom: () => {
+      captureFrom: (ctx: unknown) => {
         order.push("capture")
+        options.captureFrom?.(ctx)
       },
       sessionId: () => sessionId,
       clearUi: () => {
