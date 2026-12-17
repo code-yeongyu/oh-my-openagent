@@ -31,7 +31,7 @@ reusable_release_ci() {
         | select(.head_sha == \"${sha}\" and .event == \"workflow_dispatch\" and .status == \"completed\"
             and .conclusion != \"cancelled\" and .conclusion != \"skipped\" and .workflow_id == ${ci_workflow}
             and .head_repository.full_name == \"${repo}\"
-            and .triggering_actor.login == \"github-actions[bot]\"
+            and .actor.login == \"github-actions[bot]\"
             and ((.head_branch // \"\") | test(\"^release-ci/${sha}-[0-9]+-[0-9]+$\")))]
       | sort_by(.created_at) | reverse | .[] | [.id, .head_branch, .created_at, (.conclusion // \"none\")] | @tsv")" || return 1
   # jq on a Windows runner ends every line with CRLF; a kept CR would make the newest verdict read "success<CR>".
