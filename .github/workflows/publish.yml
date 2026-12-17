@@ -137,7 +137,10 @@ jobs:
   # `beta-release` commit status linking the release run, and beta-alert replaces it with the outcome. It does not wait:
   # it shares the concurrency group publish-refs/heads/dev with the release it dispatches, which stays pending until
   # this run ends, and the beta publishes in the tagged child that release dispatches (~60 minutes later).
-  beta-from-green-dev:
+  # #17025: the trigger skips its commit while a release is in flight, and a skipped commit used to wait for the
+  # next green dev push, which may never come (the 2026.12.16-10 pin merge 70763cc0 got no beta). The sweep picks
+  # the dev head when its ci push run is green. beta-pick only chooses the commit; beta-from-green-dev dispatches it.
+  beta-pick:
     if: >-
       github.repository == 'code-yeongyu/oh-my-openagent' && (
       github.event_name == 'schedule' || (
@@ -147,15 +150,14 @@ jobs:
     runs-on: ubuntu-24.04
     timeout-minutes: 5
     permissions:
-      actions: write
-      statuses: write
+      actions: read
+      statuses: read
+    outputs:
+      head_sha: ${{ steps.pick.outputs.head_sha }}
     steps:
-      - uses: actions/checkout@v7
-
-      # #17025: the trigger skips its commit while a release is in flight, and a skipped commit used to wait for the
-      # next green dev push, which may never come (the 2026.12.16-10 pin merge 70763cc0 got no beta). The sweep picks
-      # the dev head when its ci push run is green. Either path skips a commit that already has a beta-release status,
-      # so the trigger and the sweep never dispatch one commit twice.
+      # A commit that already has a beta-release status is not picked. This read is only a fast filter: the trigger and
+      # the sweep run in different workflow concurrency groups, so both can pass it for one commit before either
+      # dispatches. beta-from-green-dev re-reads it inside the commit's own concurrency group.
       - name: Pick the commit to release
         id: pick
         env:
@@ -183,17 +185,50 @@ jobs:
           fi
           echo "head_sha=${head}" >> "$GITHUB_OUTPUT"
 
+  beta-from-green-dev:
+    needs: [beta-pick]
+    if: needs.beta-pick.outputs.head_sha != ''
+    # One group per commit (#17025): a trigger and a sweep that picked the same commit queue here and run one after the
+    # other, so the second one's re-check sees the first one's pending beta-release status. A running dispatcher is
+    # never cancelled; a newer pending one for the same commit may replace an older pending one, which is the same work.
+    concurrency:
+      group: publish-beta-${{ needs.beta-pick.outputs.head_sha }}
+      cancel-in-progress: false
+    runs-on: ubuntu-24.04
+    timeout-minutes: 5
+    permissions:
+      actions: write
+      statuses: write
+    steps:
+      - uses: actions/checkout@v7
+
+      - name: Re-check for a beta of this commit
+        id: recheck
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+          GH_REPO: ${{ github.repository }}
+          HEAD_SHA: ${{ needs.beta-pick.outputs.head_sha }}
+        run: |
+          set -euo pipefail
+          state="$(gh api "repos/${GH_REPO}/commits/${HEAD_SHA}/statuses?per_page=100" \
+            --jq '[.[] | select(.context == "beta-release")][0].state // empty')"
+          if [ -n "$state" ]; then
+            echo "::notice::${HEAD_SHA} got a beta-release status (${state}) while this run waited; no second beta."
+            exit 0
+          fi
+          echo "fresh=true" >> "$GITHUB_OUTPUT"
+
       # #16953 case 5: no beta starts while another release of this repository is in flight (queued, in_progress,
       # waiting, pending or requested; any channel, pinned or not). The run is skipped with the blocking run named, never
       # queued behind it, and the in-flight release is left alone. The concurrency group above cannot do this: it is keyed
       # on the ref (a tagged child is in another group) and queues instead of skipping. See script/release-in-flight.mjs.
       - name: Skip while another release is in flight
         id: in-flight
-        if: steps.pick.outputs.head_sha != ''
+        if: steps.recheck.outputs.fresh == 'true'
         env:
           GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
           GH_REPO: ${{ github.repository }}
-          HEAD_SHA: ${{ steps.pick.outputs.head_sha }}
+          HEAD_SHA: ${{ needs.beta-pick.outputs.head_sha }}
         run: |
           set -euo pipefail
           runs='[]'
@@ -220,7 +255,7 @@ jobs:
         env:
           GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
           GH_REPO: ${{ github.repository }}
-          HEAD_SHA: ${{ steps.pick.outputs.head_sha }}
+          HEAD_SHA: ${{ needs.beta-pick.outputs.head_sha }}
         run: |
           set -euo pipefail
           # A commit that adds nothing to release (a release-state landing after the previous beta consumed every

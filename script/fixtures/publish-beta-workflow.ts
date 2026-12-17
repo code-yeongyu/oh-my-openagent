@@ -21,6 +21,10 @@ const Job = z.object({
   uses: z.string().optional(),
   with: z.record(z.string(), z.unknown()).optional(),
   permissions: z.record(z.string(), z.string()).optional(),
+  concurrency: z
+    .union([z.string(), z.object({ group: z.string(), "cancel-in-progress": z.boolean().optional() })])
+    .optional(),
+  outputs: z.record(z.string(), z.string()).optional(),
   steps: z.array(Step).default([]),
 })
 export const workflow = z
