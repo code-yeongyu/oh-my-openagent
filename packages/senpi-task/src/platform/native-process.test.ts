@@ -4,55 +4,6 @@ import { once } from "node:events"
 import { readProcessCpuSeconds } from "./native-process"
 import { readProcessTreeCpuSeconds } from "./process-tree-cpu"
 
-/** Windows' default clock interval: GetProcessTimes advances CPU time in steps of this size. */
-const WINDOWS_TICK_SECONDS = 0.015625
-/** Linux and darwin readers count at microsecond or finer grain, so no slack beyond the ratio. */
-const readerTickSeconds = process.platform === "win32" ? WINDOWS_TICK_SECONDS : 0
-const MACH_TICK_AS_NANOSECONDS = 125 / 3
-
-/**
- * The window a correct reader's delta must land in. The ratio catches a units error; the tick slack covers a reader
- * whose delta is two quantized samples plus sampling lag, which on Windows came out 1.4 ticks under the ratio (#16662).
- */
-function cpuAgreementBounds(runtimeSeconds: number, tickSeconds: number) {
-  const slack = 2 * tickSeconds
-  return { lower: runtimeSeconds * 0.8 - slack, upper: runtimeSeconds * 1.25 + slack }
-}
-
-function agrees(readerSeconds: number, runtimeSeconds: number, tickSeconds: number): boolean {
-  const { lower, upper } = cpuAgreementBounds(runtimeSeconds, tickSeconds)
-  return readerSeconds > lower && readerSeconds < upper
-}
-
-describe("cpuAgreementBounds", () => {
-  test("#given the Windows sample a correct reader returned #when it is checked with tick slack #then it agrees", () => {
-    // given: 25 ticks read while the runtime counted 0.515 s (CI job 150905563797)
-    const readerSeconds = 25 * WINDOWS_TICK_SECONDS
-
-    // then
-    expect(agrees(readerSeconds, 0.515, WINDOWS_TICK_SECONDS)).toBe(true)
-    expect(agrees(readerSeconds, 0.515, 0)).toBe(false)
-  })
-
-  test("#given a reader off by a units factor #when it is checked with or without tick slack #then it never agrees", () => {
-    // given: wrong scalings a reader has shipped or could ship (#14808 Mach timebase, #14821 CLK_TCK)
-    const factors = [0.001, 0.01, 0.1, 10, 1000, MACH_TICK_AS_NANOSECONDS, 1 / MACH_TICK_AS_NANOSECONDS]
-    const runtimes = [0.5, 0.515, 0.6, 1]
-
-    // when
-    const agreeing = factors.flatMap((factor) =>
-      runtimes.flatMap((runtimeSeconds) =>
-        [0, WINDOWS_TICK_SECONDS]
-          .filter((tickSeconds) => agrees(runtimeSeconds * factor, runtimeSeconds, tickSeconds))
-          .map((tickSeconds) => ({ factor, runtimeSeconds, tickSeconds })),
-      ),
-    )
-
-    // then
-    expect(agreeing).toEqual([])
-  })
-})
-
 // The startup bounds (stall window, CPU cap) read a child's CPU seconds through this reader. A wrong unit silently moves
 // every bound: on Apple Silicon proc_taskinfo counts Mach ticks of 125/3 ns, so reading them as nanoseconds made the
 // 120 s cap ~83 min of real CPU (#14808 review M1). The reader must agree with the runtime's own CPU clock.
@@ -75,9 +26,8 @@ describe("readProcessCpuSeconds", () => {
     expect(before).not.toBeNull()
     expect(after).not.toBeNull()
     const readerSeconds = (after ?? 0) - (before ?? 0)
-    const { lower, upper } = cpuAgreementBounds(runtimeSeconds, readerTickSeconds)
-    expect(readerSeconds).toBeGreaterThan(lower)
-    expect(readerSeconds).toBeLessThan(upper)
+    expect(readerSeconds).toBeGreaterThan(runtimeSeconds * 0.8)
+    expect(readerSeconds).toBeLessThan(runtimeSeconds * 1.25)
   })
 
   test("#given a pid that is not a positive integer #then nothing is read", () => {
