@@ -1,4 +1,4 @@
-// Vendored from sisyphuslabs/omo-relay-daemon@88e58154bb592d781446a62a3d8d912769675079 packages/local-api/src/vocabulary.ts
+// Vendored from sisyphuslabs/omo-relay-daemon@23f50ae4b8a9f857c4d693b6fc9ce25c88e3913e packages/local-api/src/vocabulary.ts
 // The value lists of the local API v1 vocabulary. Every name and value here is generic: none contains a
 // transport-internal word (docs/local-api.md "Wording"); LA18 scans this file, protocol.ts and the docs.
 export const LOCAL_API_VERSION = 1;
@@ -252,6 +252,7 @@ export const CLIENT_ERROR_CODES = [
   "read_failed",
   "handshake_timeout",
   "request_timeout",
+  "aborted",
 ] as const;
 export type ClientErrorCode = (typeof CLIENT_ERROR_CODES)[number];
 // Why the refresher path rule refused a refresher.register; travels as path_refusal on a forbidden answer only.

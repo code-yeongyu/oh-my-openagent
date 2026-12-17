@@ -11,6 +11,7 @@ import { replyData } from "../remote/remote-ops"
 import type { ModelChoice } from "../tools/model-match"
 import { REMOTE_GRACEFUL_MAX_WAIT_MS } from "../contracts/fields"
 import { closeLadder, SESSION_GONE, type RecordAnswer } from "./close-ladder"
+import { inUseOf } from "./in-use"
 import { interruptOver } from "./interrupt"
 import { refusal } from "../refusal-texts"
 import {
@@ -171,7 +172,7 @@ export function createRelayControl(
       if (tail.kind === "failed") return outcomeFailure(tail.outcome, device)
       return selectEntryPage(tail.tail, read)
     },
-    waitSettled: (timeoutMs, signal) =>
+    waitSettled: (timeoutMs, signal, goal) =>
       waitForTurnEnd(
         (handlers) => remote.sessions.watch(device, sessionId, handlers, { baseline: true }),
         (reason) => new ControlRefusal(outcomeFailure({ kind: "refused", reason }, device).error),
@@ -179,8 +180,15 @@ export function createRelayControl(
         waitWithinCallBudget(timeoutMs),
         signal,
         waitTimers,
+        goal,
+        () => command({ type: "get_state" }),
       ),
     running: async () => row.state === "running" || (await command({ type: "get_state" }))["isStreaming"] === true,
+    inUse: async (inUseOptions) => {
+      const engineOnly = inUseOptions?.engineOnly === true
+      const state = await command({ type: "get_state" }, engineOnly ? { fresh: true } : undefined)
+      return inUseOf(state, !engineOnly && row.state === "running")
+    },
     setArchived: async (archived) => {
       await command({ type: "set_session_archived", archived })
     },

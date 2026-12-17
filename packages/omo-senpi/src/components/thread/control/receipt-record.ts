@@ -70,7 +70,7 @@ const alias = { alias_scope: "closed", alias_unavailable: "closed", local_name_u
 const switchState = { model, thinking_level: "closed" } as const
 const success: Readonly<Record<string, Shape>> = {
   thread_archive: row,
-  thread_unload: row,
+  thread_unload: { ...row, dropped_deliveries: "id", detached_children: "id" },
   thread_create: {
     ...row,
     ...alias,
@@ -86,6 +86,12 @@ const success: Readonly<Record<string, Shape>> = {
   thread_interrupt: {
     turn_id: "id",
     background: { status: "closed", stopped: job, failed: { ...job, reason: "jobReason" } },
+  },
+  thread_restart: {
+    reason: "closed",
+    engine_version: "closed",
+    previous_engine_version: "closed",
+    installed_version: "closed",
   },
   thread_retract: { turn_id: "id", reason: "closed", status: "closed" },
   thread_rename: alias,

@@ -22,6 +22,7 @@ import type { RemoteThreadSurface } from "../remote/ports"
 import type { SessionWatchHandlers, SessionWatchOutcome } from "../control/wait-settled"
 
 export type ThreadHostSession = {
+  readonly dormant?: boolean
   /** A verified turn answered discovery after this terminal missed its socket deadline. */
   readonly busyTurn?: true
   readonly row_evidence?: import("./row-liveness").RowLiveness | undefined
@@ -75,6 +76,7 @@ export type ThreadHostSession = {
 export type ThreadSessionPort = Pick<
   ThreadHost,
   | "readEntryPage"
+  | "getEntries"
   | "getMessages"
   | "getState"
   | "resumeGuarded"
@@ -89,6 +91,7 @@ export type ThreadSessionPort = Pick<
   | "wake"
   | "releaseSession"
   | "closeSession"
+  | "unloadSession"
   | "watchSession"
 >
 
@@ -143,6 +146,11 @@ export type ThreadHost = {
     sessionId: string,
     read: EntryRead,
   ) => Promise<EntryPageRead | { readonly kind: "unsupported" }>
+  readonly getEntries?: (
+    sessionId: string,
+    page: { since?: string; before?: string; tail?: number; limit?: number; maxBytes?: number },
+    durableId: string,
+  ) => Promise<import("../remote/ports").JsonObject>
   readonly getMessages: (sessionId: string) => Promise<readonly ThreadTranscriptEntry[]>
   readonly getState: (
     sessionId: string,
@@ -220,6 +228,11 @@ export type ThreadHost = {
     durable_session_id?: string,
   ) => Promise<SessionWatchOutcome>
   /** Ends one session on its host for every client that holds it; hosts only, a terminal keeps its own session. */
+  readonly unloadSession?: (
+    sessionId: string,
+    durableId: string,
+    options: { interrupt?: boolean; force?: boolean; clear_queue?: boolean; children?: "refuse" | "detach" },
+  ) => Promise<import("../remote/ports").JsonObject>
   readonly closeSession?: (
     sessionId: string,
     durable_session_id?: string,
