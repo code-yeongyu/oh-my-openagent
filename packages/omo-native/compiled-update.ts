@@ -3,6 +3,7 @@ import { realpathSync } from "node:fs"
 import { exitOf, INSTALL_UPDATE_EXITS } from "./bin/lib/install-calls.js"
 import { isPrintOnlyUpdate, updateUsageAnswer } from "./bin/lib/update-args.js"
 import { isProvisionedExecutable } from "./compile-runtime"
+import { githubAuthHeaders } from "./github-auth-headers"
 import {
   BinaryUpdateError,
   installReleaseBinary,
@@ -144,7 +145,7 @@ export const fetchGitHubReleases: FetchReleases = async () => {
   let response = await fetch(RELEASES_API, {
     headers: {
       ...headers,
-      ...(token ? { Authorization: `Bearer ${token}` } : {}),
+      ...githubAuthHeaders(token),
     },
     signal: AbortSignal.timeout(15_000),
   })

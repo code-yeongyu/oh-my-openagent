@@ -867,11 +867,7 @@ describe("createMessagesTransformHandler", () => {
           info: { role: "user", model: { providerID: "anthropic", modelID: "claude-opus-4-7" } },
           parts: [{ type: "text", text: "run the tests" }],
         },
-        createAssistantTail([
-          { type: "step-start" },
-          createToolPart("call_bash", status),
-          { type: "step-finish" },
-        ]),
+        createAssistantTail([{ type: "step-start" }, createToolPart("call_bash", status), { type: "step-finish" }]),
       ]
 
       //#when
@@ -935,12 +931,14 @@ describe("createMessagesTransformHandler", () => {
 function createCompactionContinuationTurn(model: { providerID: string; modelID: string }): TestMessage {
   return {
     info: { role: "user", model },
-    parts: [{
-      type: "text",
-      text: `[session recovered - continuing previous task]\n${OMO_INTERNAL_INITIATOR_MARKER}`,
-      synthetic: true,
-      metadata: { compaction_continue: true },
-    }],
+    parts: [
+      {
+        type: "text",
+        text: `[session recovered - continuing previous task]\n${OMO_INTERNAL_INITIATOR_MARKER}`,
+        synthetic: true,
+        metadata: { compaction_continue: true },
+      },
+    ],
   }
 }
 
