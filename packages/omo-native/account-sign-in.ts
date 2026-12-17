@@ -42,7 +42,10 @@ function createOptionsSchema() {
         custodyRecordedByCaller: z.literal(true).optional(),
         // dori-web#3868: the caller's own device access token, so the service records that device as this code's starter
         // and its owner's app may approve the code. Used only as the code mint's Authorization; never stored or printed.
-        starterToken: z.string().regex(/^[\x21-\x7e]{1,8192}$/).optional(),
+        starterToken: z
+          .string()
+          .regex(/^[\x21-\x7e]{1,8192}$/)
+          .optional(),
       })
       .strict(),
     z.object({ via: z.literal("invite"), step: z.literal("keys"), deviceName: deviceNameSchema.optional() }).strict(),
