@@ -82,18 +82,13 @@ export function threadsNamespace(options: ThreadNamespaceInput): NamespaceServin
   })
   const { use, runtimeOf, disposing, dispose, withOperator } = access
   const resolvedDevice = deviceResolution(access)
-  const restricted = restrictedThreadSurface(options.principal, access, resolvedDevice, options.ports?.remoteTimers)
+  const restricted = restrictedThreadSurface(options.principal, access, resolvedDevice)
   if (restricted) return restricted
   const members: Members = {
     ...Object.fromEntries(
       (
         [
           "threads.archive",
-          "threads.entries",
-          "threads.messages",
-          "threads.get",
-          "threads.wait",
-          "threads.unload",
           "threads.setReasoning",
           "threads.close",
           "threads.rename",
@@ -141,13 +136,10 @@ export function threadsNamespace(options: ThreadNamespaceInput): NamespaceServin
       if (!row.ran) return row.refusal
       return await loadedThreadCall((o) => o.resolveAnswer(row.value))
     },
-    "threads.locate": async (input, opts) => {
-      const signal = waitSignal(opts ?? {}, options.ports?.remoteTimers)
-      if (signal?.aborted) return stoppedBy(signal)
-      return answered(
+    "threads.locate": async (input) =>
+      answered(
         await use(async (core) => {
-          const located = await core.locate(input, undefined, signal)
-          if (signal?.aborted) return stoppedBy(signal)
+          const located = await core.locate(input)
           if (located.kind === "error") return threadFailure(located.error)
           return {
             kind: "ok" as const,
@@ -155,8 +147,7 @@ export function threadsNamespace(options: ThreadNamespaceInput): NamespaceServin
             located: located.thread,
           }
         }),
-      )
-    },
+      ),
     // A host or relay read whose core takes no signal is raced (ROOT_RACED_CALLS); one that throws can carry what its
     // connection held, so it answers fixed text (ruling B8).
     "threads.harnesses": answeredInTime(async () => {

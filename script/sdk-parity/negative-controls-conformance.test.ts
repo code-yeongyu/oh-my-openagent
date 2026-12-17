@@ -255,9 +255,7 @@ describe("the scenario table, valid apart from a row being built (design lane ru
     const target = withLocate({
       scenarios: { effect: ["threads.locate/by-id", "threads.locate/all-scope"], refusal: [] },
     })
-    expect(
-      tableProblems(target, [...missing, ...headScenarios.filter((entry) => entry.row !== "threads.locate")]),
-    ).toEqual([
+    expect(tableProblems(target, [...missing, ...headScenarios])).toEqual([
       "row threads.locate: the table has no effect scenario on other_device; write the target contract, even before it can pass",
     ])
   })

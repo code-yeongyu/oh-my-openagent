@@ -10,7 +10,7 @@ import {
 } from "../remote/ports"
 import { remoteReady } from "../remote/remote-ops"
 import { accountDevices, type Ready } from "./account"
-import { asRefusal, DEVICE_ADDRESS_HINT, listingFailure, refusal, toolRefusal, type ThreadRefusal } from "./refusals"
+import { asRefusal, refusal, toolRefusal, type ThreadRefusal } from "./refusals"
 import { askSilentAlone } from "./solo-retry"
 import type { Found } from "./types"
 
@@ -76,7 +76,7 @@ export async function probeAcross(
       ...threadToolFailure(
         "ambiguous_target",
         `Session ${thread} is held on more than one device; none was picked.`,
-        DEVICE_ADDRESS_HINT,
+        "Address the session on one device with <device>/<session id>.",
         { candidates },
       ),
       candidates,
@@ -144,7 +144,12 @@ export async function pinned(
     try {
       listing = given ?? (await deviceListing(remote, pin.device))
     } catch (error) {
-      return asRefusal(listingFailure(error))
+      return refusal(
+        "device_unavailable",
+        "The account's session listing could not be reached.",
+        "Retry when the device service is reachable.",
+        { reason: error instanceof Error ? error.message : String(error) },
+      )
     }
     const row = listing.rows.find((candidate) =>
       sameSession(
