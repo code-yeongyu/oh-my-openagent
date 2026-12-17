@@ -3,15 +3,50 @@ import { fetchGitHubReleases } from "../compiled-update"
 
 describe("compiled update GitHub authentication", () => {
   const cases = [
-    { name: "GH_TOKEN alone", GH_TOKEN: "gh-test-token", GITHUB_TOKEN: undefined, authorization: "Bearer gh-test-token" },
-    { name: "GITHUB_TOKEN alone", GH_TOKEN: undefined, GITHUB_TOKEN: "github-test-token", authorization: "Bearer github-test-token" },
-    { name: "both tokens", GH_TOKEN: "gh-test-token", GITHUB_TOKEN: "github-test-token", authorization: "Bearer gh-test-token" },
-    { name: "empty GH_TOKEN", GH_TOKEN: "", GITHUB_TOKEN: "github-test-token", authorization: "Bearer github-test-token" },
+    {
+      name: "GH_TOKEN alone",
+      GH_TOKEN: "gh-test-token",
+      GITHUB_TOKEN: undefined,
+      authorization: "Bearer gh-test-token",
+    },
+    {
+      name: "GITHUB_TOKEN alone",
+      GH_TOKEN: undefined,
+      GITHUB_TOKEN: "github-test-token",
+      authorization: "Bearer github-test-token",
+    },
+    {
+      name: "both tokens",
+      GH_TOKEN: "gh-test-token",
+      GITHUB_TOKEN: "github-test-token",
+      authorization: "Bearer gh-test-token",
+    },
+    {
+      name: "empty GH_TOKEN",
+      GH_TOKEN: "",
+      GITHUB_TOKEN: "github-test-token",
+      authorization: "Bearer github-test-token",
+    },
     { name: "missing tokens", GH_TOKEN: undefined, GITHUB_TOKEN: undefined, authorization: null },
     { name: "empty tokens", GH_TOKEN: "", GITHUB_TOKEN: "", authorization: null },
-    { name: "padded GH_TOKEN", GH_TOKEN: "  gh-test-token  ", GITHUB_TOKEN: "github-test-token", authorization: "Bearer gh-test-token" },
-    { name: "whitespace GH_TOKEN", GH_TOKEN: " \t ", GITHUB_TOKEN: "  github-test-token  ", authorization: "Bearer github-test-token" },
-    { name: "padded GITHUB_TOKEN", GH_TOKEN: undefined, GITHUB_TOKEN: "  github-test-token  ", authorization: "Bearer github-test-token" },
+    {
+      name: "padded GH_TOKEN",
+      GH_TOKEN: "  gh-test-token  ",
+      GITHUB_TOKEN: "github-test-token",
+      authorization: "Bearer gh-test-token",
+    },
+    {
+      name: "whitespace GH_TOKEN",
+      GH_TOKEN: " \t ",
+      GITHUB_TOKEN: "  github-test-token  ",
+      authorization: "Bearer github-test-token",
+    },
+    {
+      name: "padded GITHUB_TOKEN",
+      GH_TOKEN: undefined,
+      GITHUB_TOKEN: "  github-test-token  ",
+      authorization: "Bearer github-test-token",
+    },
     { name: "whitespace tokens", GH_TOKEN: " \t ", GITHUB_TOKEN: " \t ", authorization: null },
   ]
 

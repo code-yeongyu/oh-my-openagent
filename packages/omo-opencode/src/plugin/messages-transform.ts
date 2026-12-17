@@ -183,15 +183,15 @@ function isClientExecutedToolPart(part: Part): boolean {
 // next to the tool result, and that text moves on the next round, rewriting earlier history.
 function assistantTailEndsOnToolResult(message: MessageWithParts): boolean {
   const parts = message.parts
-  const lastWirePartIndex = parts.findLastIndex((part) =>
-    part.type === "text" || part.type === "reasoning" || part.type === "tool"
+  const lastWirePartIndex = parts.findLastIndex(
+    (part) => part.type === "text" || part.type === "reasoning" || part.type === "tool",
   )
   if (lastWirePartIndex < 0) {
     return false
   }
 
-  const lastStepStartIndex = parts.findLastIndex((part, index) =>
-    index < lastWirePartIndex && part.type === "step-start"
+  const lastStepStartIndex = parts.findLastIndex(
+    (part, index) => index < lastWirePartIndex && part.type === "step-start",
   )
   return parts.slice(lastStepStartIndex + 1, lastWirePartIndex + 1).some(isClientExecutedToolPart)
 }
