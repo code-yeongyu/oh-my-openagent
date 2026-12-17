@@ -1,5 +1,5 @@
 {
-  "workflowSha256": "e19518e3880b38eb70b5fbb6fb24bac34948aac1cae957fe24cce16f1ce5acec",
+  "workflowSha256": "af485703b2b7cab9641a75f107ae67fca31caf6c493cff57bd984258b57dc945",
   "jobs": {
     "Lint ratchet": [
       "Run actions/checkout@v7",
@@ -13,6 +13,9 @@
     "ci-mode": [
       "Run actions/checkout@v7",
       "Classify CI mode",
+      "Restore the InstaBox macOS spend ledger",
+      "Check the InstaBox macOS spend cap",
+      "Save the InstaBox macOS spend ledger",
       "Select shard timing snapshot",
       "Report-only temp-leak list only shrinks",
       "Write job summary"
@@ -524,6 +527,15 @@
         "Report-only temp-leak list only shrinks"
       ],
       "reason": "Compares against a pull request base; push runs have none."
+    },
+    {
+      "job": "ci-mode",
+      "steps": [
+        "Restore the InstaBox macOS spend ledger",
+        "Check the InstaBox macOS spend cap",
+        "Save the InstaBox macOS spend ledger"
+      ],
+      "reason": "Run only while vars.OMO_MACOS_RUNNER is instabox-macos (first attempt); with the hosted macOS runner selected, push runs skip them."
     },
     {
       "job": "codex-compatibility (ubuntu-latest, full)",
