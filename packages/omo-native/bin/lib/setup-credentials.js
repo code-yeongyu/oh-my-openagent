@@ -10,7 +10,7 @@ import { join } from "node:path"
 import { readRow, readRows } from "./sqlite-rows.js"
 import { describeReadFailure } from "./read-failure.js"
 import { credentialGuidance } from "./setup-guidance.js"
-import { literalConfigValue, readAuthStore, writeAuthStore } from "./auth-store.js"
+import { isFixtureCredential, literalConfigValue, readAuthStore, writeAuthStore } from "./auth-store.js"
 import providerMap from "./provider-map.json" with { type: "json" }
 
 export const API_KEY_TYPE_ACCEPTLIST = new Set(["api_key"])
@@ -32,6 +32,15 @@ function targetProvider(provider, providerMap) {
   return providerMap.providers[provider]
 }
 
+// A test fixture's placeholder is never carried, whatever store it was found in (#16885).
+function addCandidate(plan, provider, key, source, providerMap) {
+  if (isFixtureCredential(key)) {
+    plan.notices.push(`NOTICE ${source}: ignored a test fixture placeholder stored as the ${provider} key`)
+    return
+  }
+  plan.candidates.push(candidate(provider, key, source, providerMap))
+}
+
 function candidate(provider, key, source, providerMap) {
   const target = targetProvider(provider, providerMap)
   return target ? { provider: target, key, source } : { provider, source, unmapped: true }
@@ -47,7 +56,7 @@ function readOpencode(path, providerMap, plan) {
       if (entry.type === "oauth") {
         plan.oauth.push(provider)
       } else if (entry.type === "api" && typeof entry.key === "string") {
-        plan.candidates.push(candidate(provider, literalConfigValue(entry.key), "opencode", providerMap))
+        addCandidate(plan, provider, literalConfigValue(entry.key), "opencode", providerMap)
       }
     }
   } catch (error) {
@@ -79,7 +88,7 @@ function readSqliteStore(id, path, expectedVersion, DatabaseSync, providerMap, p
       try {
         const data = JSON.parse(row.data)
         if (typeof data?.key === "string") {
-          plan.candidates.push(candidate(row.provider, data.key, id, providerMap))
+          addCandidate(plan, row.provider, data.key, id, providerMap)
         }
       } catch {
         plan.notices.push(`WARN ${id}: ignored malformed ${row.credential_type} row for ${row.provider}`)
