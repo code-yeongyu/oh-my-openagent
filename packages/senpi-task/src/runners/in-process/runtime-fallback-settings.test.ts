@@ -91,6 +91,28 @@ describe("createRuntimeFallbackSettings", () => {
     })
   })
 
+  test("#given a `-fast` alias whose base has its own chain #when child settings are created #then the designated chain wins under the running base model", () => {
+    // given - senpi runs `vendor/primary-fast` as `vendor/primary`, whose shipped chain points elsewhere
+    const source = caller({
+      retry: {
+        modelFallback: true,
+        fallbackChains: { "vendor/primary": ["vendor/outside-designated-chain"] },
+      },
+    })
+
+    // when
+    const settings = createRuntimeFallbackSettings(source, "vendor/primary-fast", [fallback])
+
+    // then
+    expect(settings.getRetryFallbackSettings()).toMatchObject({
+      modelFallback: true,
+      chains: {
+        "vendor/primary-fast": ["vendor/fallback"],
+        "vendor/primary": ["vendor/fallback"],
+      },
+    })
+  })
+
   test("#given a child retry budget beside the chain #when settings are created #then the same-model budget is overridden and the chain stays enabled", () => {
     // given / when
     const settings = createRuntimeFallbackSettings(caller({}), "vendor/primary", [fallback], { maxRetries: 1 })
