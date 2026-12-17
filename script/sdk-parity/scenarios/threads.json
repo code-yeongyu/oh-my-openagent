@@ -12,50 +12,6 @@
   },
   "scenarios": [
     {
-      "id": "threads.unload/idempotent-repeat",
-      "row": "threads.unload",
-      "kind": "effect",
-      "target": "this_device",
-      "input": { "thread": "t-1", "idempotency_key": "k1" },
-      "answer": { "unloaded": true, "dropped_deliveries": ["d1"], "detached_children": [] },
-      "expect": [
-        { "port": "host", "op": "unload_session", "args": { "thread": "t-1" }, "result": { "dropped": { "deliveries": ["d1"] } } },
-        { "port": "host", "op": "close_session", "count": 0 }
-      ],
-      "then": [
-        {
-          "input": { "thread": "t-1", "idempotency_key": "k1" },
-          "answer": { "unloaded": true, "dropped_deliveries": ["d1"] },
-          "expect": [
-            { "port": "store", "op": "idempotency_get", "args": { "key": "k1" } },
-            { "port": "host", "op": "unload_session", "count": 0 }
-          ]
-        }
-      ]
-    },
-    {
-      "id": "threads.locate/cancel",
-      "row": "threads.locate",
-      "kind": "refusal",
-      "refusal": "cancelled",
-      "input": { "thread": "t-1" },
-      "abort": { "after_ms": 10 },
-      "given": [{ "port": "host", "state": { "listing_elapsed_ms": 10 } }],
-      "expect": [{ "port": "host", "op": "list_sessions" }, { "port": "remote", "op": "sessions.list", "count": 0 }],
-      "target": "this_device"
-    },
-    {
-      "id": "threads.locate/deadline",
-      "row": "threads.locate",
-      "kind": "refusal",
-      "refusal": "timeout",
-      "input": { "thread": "t-1" },
-      "wait": { "deadline_ms": 10 },
-      "given": [{ "port": "host", "state": { "listing_elapsed_ms": 10 } }],
-      "expect": [{ "port": "host", "op": "list_sessions" }],
-      "target": "this_device"
-    },
-    {
       "id": "threads.list/this-workspace",
       "row": "threads.list",
       "kind": "effect",
@@ -1071,8 +1027,6 @@
     },
     {
       "id": "threads.wait/until-idle",
-      "given": [{ "port": "host", "state": { "watch": "delivery" } }],
-      "answer": { "wait": { "outcome": "settled", "status": "idle" } },
       "row": "threads.wait",
       "kind": "effect",
       "input": {
@@ -1081,7 +1035,7 @@
       "expect": [
         {
           "port": "host",
-          "op": "subscribe",
+          "op": "wait_idle",
           "args": {
             "thread": "t-1"
           }
@@ -1091,8 +1045,6 @@
     },
     {
       "id": "threads.wait/anchored",
-      "given": [{ "port": "host", "state": { "watch": "delivery" } }],
-      "answer": { "wait": { "outcome": "settled", "turn_id": "reply" } },
       "row": "threads.wait",
       "kind": "effect",
       "input": {
@@ -1105,19 +1057,17 @@
       "expect": [
         {
           "port": "host",
-          "op": "subscribe",
+          "op": "wait_idle",
           "args": {
-            "thread": "t-1"
+            "thread": "t-1",
+            "delivery_id": "d1"
           }
-        },
-        { "port": "host", "op": "get_state", "count": 0 }
+        }
       ],
       "target": "this_device"
     },
     {
       "id": "threads.wait/until-done",
-      "given": [{ "port": "host", "state": { "watch": "done" } }],
-      "answer": { "wait": { "outcome": "settled", "turn_id": "done" } },
       "row": "threads.wait",
       "kind": "effect",
       "input": {
@@ -1127,19 +1077,17 @@
       "expect": [
         {
           "port": "host",
-          "op": "subscribe",
+          "op": "wait_idle",
           "args": {
-            "thread": "t-1"
+            "thread": "t-1",
+            "until": "done"
           }
-        },
-        { "port": "host", "op": "get_state", "result": { "turn": "running" } }
+        }
       ],
       "target": "this_device"
     },
     {
       "id": "threads.wait/deadline",
-      "given": [{ "port": "host", "state": { "advance": 50 } }],
-      "answer": { "wait": { "outcome": "timeout", "waited_ms": 50 } },
       "row": "threads.wait",
       "kind": "effect",
       "input": {
@@ -1149,12 +1097,21 @@
       "expect": [
         {
           "port": "host",
-          "op": "subscribe",
+          "op": "wait_idle",
           "args": {
             "thread": "t-1"
+          },
+          "result": {
+            "outcome": "timeout"
           }
         },
-        { "port": "host", "op": "abort", "count": 0 }
+        {
+          "port": "clock",
+          "op": "sleep",
+          "args": {
+            "ms": 50
+          }
+        }
       ],
       "target": "this_device"
     },
@@ -2588,14 +2545,15 @@
         {
           "port": "host",
           "op": "abort",
-          "count": 0
+          "args": {
+            "thread": "t-1"
+          }
         },
         {
           "port": "host",
           "op": "unload_session",
           "args": {
-            "thread": "t-1",
-            "interrupt": true
+            "thread": "t-1"
           }
         }
       ],
@@ -3663,7 +3621,6 @@
     },
     {
       "id": "threads.wait/until-idle-value",
-      "given": [{ "port": "host", "state": { "watch": "delivery" } }],
       "row": "threads.wait",
       "kind": "effect",
       "input": {
@@ -3673,12 +3630,12 @@
       "expect": [
         {
           "port": "host",
-          "op": "subscribe",
+          "op": "wait_idle",
           "args": {
-            "thread": "t-1"
+            "thread": "t-1",
+            "until": "idle"
           }
-        },
-        { "port": "host", "op": "get_state", "args": { "thread": "t-1" } }
+        }
       ],
       "target": "this_device"
     },
@@ -4277,7 +4234,6 @@
     },
     {
       "id": "threads.locate/on-other-device",
-      "answer": { "located": { "device": "b", "thread_id": "t-2" } },
       "row": "threads.locate",
       "kind": "effect",
       "input": {
@@ -4286,9 +4242,9 @@
       "expect": [
         {
           "port": "remote",
-          "op": "sessions.list",
+          "op": "sessions.resolve",
           "args": {
-            "device": "studio"
+            "scope": "workspace"
           }
         }
       ],
@@ -4329,7 +4285,12 @@
         {
           "port": "host",
           "op": "unload_session",
-          "count": 0
+          "args": {
+            "thread": "studio/t-2"
+          },
+          "result": {
+            "error": "unknown_session"
+          }
         }
       ]
     },
@@ -4434,7 +4395,6 @@
     },
     {
       "id": "threads.wait/caller-cancels",
-      "given": [{ "port": "host", "state": { "advance": 50 } }],
       "row": "threads.wait",
       "kind": "refusal",
       "refusal": "cancelled",
@@ -4444,7 +4404,7 @@
       "expect": [
         {
           "port": "host",
-          "op": "subscribe",
+          "op": "wait_idle",
           "args": {
             "thread": "t-1"
           }

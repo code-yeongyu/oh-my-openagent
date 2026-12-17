@@ -79,11 +79,6 @@ function fullCore(overrides: Readonly<Record<string, unknown>> = {}): Record<str
       Object.fromEntries(
         [
           "threads.archive",
-          "threads.entries",
-          "threads.messages",
-          "threads.get",
-          "threads.wait",
-          "threads.unload",
           "threads.setReasoning",
           "threads.handoff",
           "threads.close",
@@ -602,11 +597,6 @@ describe("a dispose that races the first thread call", () => {
 const CONSTRUCTION_TEXT = "the core's constructor failed while opening /home/probe/.omo/agent/sessions"
 
 const MEMBER_INPUTS: Readonly<Record<string, unknown>> = {
-  "threads.entries": { thread: "t" },
-  "threads.messages": { thread: "t" },
-  "threads.get": { thread: "t" },
-  "threads.wait": { thread: "t" },
-  "threads.unload": { thread: "t" },
   "threads.extensions.register": { name: "probe", moduleUrl: "file:///probe/extension.js" },
   "threads.extensions.call": { name: "probe", op: "ping", args: {} },
   "threads.read": { thread: "t" },
@@ -631,11 +621,11 @@ describe("a thread core that cannot be built from a loaded file", () => {
   }
   const members = Object.keys(namespace(() => Promise.resolve(throwingRuntime)).members)
 
-  test("#given the namespace #then it serves the twenty-eight thread members this boundary covers", () => {
+  test("#given the namespace #then it serves the twenty-three remaining thread members this boundary covers", () => {
     expect(members).not.toContain("threads.receipt")
     expect(members).not.toContain("threads.readAfterWait")
     expect(members).not.toContain("threads.sendAndFollow")
-    expect(members).toHaveLength(28)
+    expect(members).toHaveLength(23)
   })
 
   for (const member of members)
@@ -877,11 +867,6 @@ describe("a core's refusal and the root's refusal are told apart for every membe
           Object.fromEntries(
             [
               "threads.archive",
-              "threads.entries",
-              "threads.messages",
-              "threads.get",
-              "threads.wait",
-              "threads.unload",
               "threads.setReasoning",
               "threads.handoff",
               "threads.close",
@@ -926,7 +911,7 @@ describe("a core's refusal and the root's refusal are told apart for every membe
   const members = Object.keys(namespace(() => Promise.resolve(refusingRuntime([]))).members)
 
   test("#given the members the namespace serves #then the pair below covers every one of them", () => {
-    expect(members.length).toBe(28)
+    expect(members.length).toBe(23)
   })
 
   for (const member of members) {

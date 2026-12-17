@@ -195,9 +195,6 @@ async function withOperatorCall<R>(use: Use, run: (m: OperatorMembers) => Promis
   return loadedThreadCall((ops) => use((core) => run(core.operatorMembers(ops))).then(answered))
 }
 const SESSION_KEYS = [
-  "threads.entries",
-  "threads.get",
-  "threads.wait",
   "threads.list",
   "threads.read",
   "threads.send",

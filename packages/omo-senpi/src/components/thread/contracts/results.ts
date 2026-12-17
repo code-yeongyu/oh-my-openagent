@@ -609,7 +609,6 @@ export type ReceiptExpiry = { readonly receipt_expires_at?: string }
 
 export type ThreadToolResult = ReceiptExpiry &
   (
-    | import("../../omo-sdk/contract/results/threads").ThreadUnloadResult
     | import("../control/resume-types").ResumeAnswer
     | ThreadHandOverResult
     | ThreadSetMetadataResult

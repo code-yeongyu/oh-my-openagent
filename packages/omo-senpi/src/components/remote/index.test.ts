@@ -16,7 +16,6 @@ describe("remote module barrel", () => {
       "LocalApiError",
       "REMOTE_CODES",
       "SESSION_ROW_STATES",
-      "SendTurn",
       "accountStateNotice",
       "canonicalizeThreadHandle",
       "classifyAccountShow",
@@ -38,7 +37,6 @@ describe("remote module barrel", () => {
       "remoteSessionsPort",
       "resolveTypedAddress",
       "resolveTypedDevice",
-      "sessionDetail",
     ])
   })
 })
