@@ -1,5 +1,5 @@
 #!/usr/bin/env node
-// omo-codex-install:783d8b263455cf304030f1fe865e2edd5fe9642d6c15c7c23adee9d234f80171:ef4b2af3744ef1c8a8455489a727a6c9e9dfdcb9e63d5e3ff6ee2d633aceb193
+// omo-codex-install:d18519a2a7dfb5956dfc041da899d94630b31b5d5cd0091b12e6454d3e76fb84:5941bb4297da8c30d06003acb322777408a1a918e41e10b4169e66aeed1c820f
 var __esm = (fn, res, err) => () => {
   if (fn)
     try {
@@ -99,10 +99,16 @@ var init_destinations = __esm(() => {
 
 // packages/utils/src/home-directory.ts
 import { homedir } from "node:os";
+import * as nodePath from "node:path";
 function userHomeDir(env = process.env, platform = process.platform) {
   const fromEnv = platform === "win32" ? env["USERPROFILE"] : env["HOME"];
   return fromEnv ? fromEnv : homedir();
 }
+function omoHomeDir(env = process.env, home = userHomeDir(env), paths = nodePath) {
+  const configured = env[OMO_HOME_ENV]?.trim();
+  return configured ? paths.resolve(configured) : paths.join(home, ".omo");
+}
+var OMO_HOME_ENV = "OMO_HOME";
 var init_home_directory = () => {};
 
 // node_modules/.bun/zod@4.6.7/node_modules/zod/v4/core/util.js
@@ -8830,11 +8836,17 @@ function resolveHomeDir(env = process.env) {
   const homeDir = env.HOME ?? env.USERPROFILE ?? process.cwd();
   return homeDir.startsWith("/") ? posix.resolve(homeDir) : toPosixPath2(resolve9(homeDir));
 }
+function resolveOmoHomeDir(env = process.env) {
+  const configured = env["OMO_HOME"]?.trim();
+  if (!configured)
+    return join21(resolveHomeDir(env), ".omo");
+  return configured.startsWith("/") ? posix.resolve(configured) : toPosixPath2(resolve9(configured));
+}
 function resolveUserOmoConfigDirectory(env = process.env) {
   const agentDir = explicitAgentDir(env);
   if (agentDir !== undefined && resolveAgentDirOnly({ env, agentDir }))
     return agentDir;
-  return join21(resolveHomeDir(env), ".omo");
+  return resolveOmoHomeDir(env);
 }
 function detectUserOmoJsonPath(env, fileSystem) {
   const configDir = resolveUserOmoConfigDirectory(env);
@@ -9174,10 +9186,11 @@ var init_loader = __esm(() => {
 
 // packages/omo-config-core/src/loader/telemetry-switch.ts
 import { userInfo as userInfo2 } from "node:os";
-import { join as join22 } from "node:path";
+import { join as join22, resolve as resolve10 } from "node:path";
 function isTelemetrySwitchedOffInUserConfig(env = process.env, fileSystem = DEFAULT_READ_FILE_SYSTEM) {
   try {
-    const directory = join22(env.HOME ?? env.USERPROFILE ?? userInfo2().homedir, ".omo");
+    const omoHome = env["OMO_HOME"]?.trim();
+    const directory = omoHome ? resolve10(omoHome) : join22(env.HOME ?? env.USERPROFILE ?? userInfo2().homedir, ".omo");
     const jsoncPath = join22(directory, "omo.jsonc");
     const path = fileSystem.existsSync(jsoncPath) ? jsoncPath : join22(directory, "omo.json");
     if (!fileSystem.existsSync(path))
@@ -19805,7 +19818,7 @@ var init_telemetry2 = __esm(() => {
 
 // packages/omo-codex/src/install/install-local-cli.ts
 import { readFile as readFile27 } from "node:fs/promises";
-import { dirname as dirname14, join as join47, resolve as resolve13 } from "node:path";
+import { dirname as dirname14, join as join47, resolve as resolve14 } from "node:path";
 import { fileURLToPath as fileURLToPath2 } from "node:url";
 
 // packages/telemetry-core/src/install-disclosure.ts
@@ -20087,7 +20100,7 @@ var defaultRunCommand = async (command, args, options) => {
 
 // packages/omo-codex/src/install/install-codex.ts
 init_home_directory();
-import { join as join43, resolve as resolve12 } from "node:path";
+import { join as join43, resolve as resolve13 } from "node:path";
 import { existsSync as existsSync8 } from "node:fs";
 
 // packages/omo-codex/src/install/codex-cache-bins.ts
@@ -20290,7 +20303,7 @@ async function readGeneratedFileHead(path, homeDir = userHomeDir()) {
 async function isNativeInstallTarget(path, homeDir) {
   let record;
   try {
-    record = JSON.parse(await readFile2(join2(homeDir, ".omo", "install.json"), "utf8"));
+    record = JSON.parse(await readFile2(join2(omoHomeDir(process.env, homeDir), "install.json"), "utf8"));
   } catch {
     return false;
   }
@@ -24259,7 +24272,7 @@ function normalizeHookStatusVersion(version) {
 
 // packages/omo-codex/src/install/codex-project-local-cleanup.ts
 import { copyFile as copyFile2, lstat as lstat12, readFile as readFile20, writeFile as writeFile11 } from "node:fs/promises";
-import { dirname as dirname9, join as join31, resolve as resolve10 } from "node:path";
+import { dirname as dirname9, join as join31, resolve as resolve11 } from "node:path";
 var LEGACY_AGENT_CONFLICT_KEYS = ["max_threads"];
 var PROJECT_LOCAL_ARTIFACT_PATHS = [".codex/hooks.json", ".codex/agents", ".codex/prompts", ".codex/skills"];
 async function repairNearestProjectLocalCodexArtifacts(input) {
@@ -24357,13 +24370,13 @@ async function findProjectLocalCodexConfigs(startDirectory, codexHome) {
   if (startDirectoryStat !== null && !startDirectoryStat.isDirectory()) {
     throw new ProjectLocalCleanupStartDirectoryError(startDirectory);
   }
-  const codexHomeConfigPath = codexHome === undefined ? null : join31(resolve10(codexHome), "config.toml");
-  let current = resolve10(startDirectory);
+  const codexHomeConfigPath = codexHome === undefined ? null : join31(resolve11(codexHome), "config.toml");
+  let current = resolve11(startDirectory);
   const configPathsFromCwd = [];
   while (true) {
     const configPath = join31(current, ".codex", "config.toml");
     if (await isRegularProjectLocalConfig(current, configPath)) {
-      if (codexHomeConfigPath === null || resolve10(configPath) !== codexHomeConfigPath) {
+      if (codexHomeConfigPath === null || resolve11(configPath) !== codexHomeConfigPath) {
         configPathsFromCwd.push(configPath);
       }
     }
@@ -24803,17 +24816,17 @@ function processIsRunning(pid) {
 
 // packages/omo-codex/src/install/codex-installer-bin-dir.ts
 init_home_directory();
-import { join as join33, resolve as resolve11 } from "node:path";
+import { join as join33, resolve as resolve12 } from "node:path";
 function resolveCodexInstallerBinDir(input) {
   const explicitBinDir = input.binDir ?? input.env?.CODEX_LOCAL_BIN_DIR;
   if (explicitBinDir !== undefined && explicitBinDir.trim().length > 0)
-    return resolve11(explicitBinDir.trim());
+    return resolve12(explicitBinDir.trim());
   const homeDir = input.homeDir ?? userHomeDir();
-  const defaultCodexHome = resolve11(homeDir, ".codex");
-  const resolvedCodexHome = resolve11(input.codexHome);
+  const defaultCodexHome = resolve12(homeDir, ".codex");
+  const resolvedCodexHome = resolve12(input.codexHome);
   if (resolvedCodexHome !== defaultCodexHome)
     return join33(resolvedCodexHome, "bin");
-  return resolve11(homeDir, ".local", "bin");
+  return resolve12(homeDir, ".local", "bin");
 }
 
 // packages/omo-codex/src/install/codex-installed-bin-dir.ts
@@ -25116,9 +25129,9 @@ var SISYPHUS_LEGACY_CACHE_MARKETPLACES = ["lazycodex", "code-yeongyu-codex-plugi
 async function runCodexInstaller(options = {}) {
   const env = options.env ?? process.env;
   const platform = options.platform ?? process.platform;
-  const repoRoot = resolve12(options.repoRoot ?? findRepoRoot({ importerDir: import.meta.dir, env }));
-  const codexHome = resolve12(options.codexHome ?? env.CODEX_HOME ?? join43(userHomeDir(), ".codex"));
-  const projectDirectory = resolve12(options.projectDirectory ?? env.OMO_CODEX_PROJECT ?? process.cwd());
+  const repoRoot = resolve13(options.repoRoot ?? findRepoRoot({ importerDir: import.meta.dir, env }));
+  const codexHome = resolve13(options.codexHome ?? env.CODEX_HOME ?? join43(userHomeDir(), ".codex"));
+  const projectDirectory = resolve13(options.projectDirectory ?? env.OMO_CODEX_PROJECT ?? process.cwd());
   const binDir = resolveCodexInstallerBinDir({ binDir: options.binDir, codexHome, env });
   const runCommand = options.runCommand ?? defaultRunCommand;
   const log = options.log ?? (() => {
@@ -25295,14 +25308,14 @@ function findRepoRootFromImporter(importerDir) {
           return packageRoot;
       }
     }
-    current = resolve12(current, "..");
+    current = resolve13(current, "..");
   }
   throw new Error("Unable to locate vendored Codex plugin: expected packages/omo-codex/plugin/.codex-plugin/plugin.json in this package or a sibling oh-my-openagent or oh-my-opencode package within 7 parent levels");
 }
 function findRepoRoot(input) {
   const wrapperPackageRoot = input.env?.OMO_WRAPPER_PACKAGE_ROOT;
   if (wrapperPackageRoot !== undefined && wrapperPackageRoot.trim().length > 0) {
-    const resolvedWrapperPackageRoot = resolve12(wrapperPackageRoot);
+    const resolvedWrapperPackageRoot = resolve13(wrapperPackageRoot);
     if (isRepoRootWithCodexPlugin(resolvedWrapperPackageRoot))
       return resolvedWrapperPackageRoot;
   }
@@ -25901,7 +25914,7 @@ async function installMarketplaceLocally(options = {}) {
   return runCodexInstaller(options);
 }
 function resolveDefaultRepoRootForEntrypoint(entrypointPath) {
-  return resolve13(dirname14(entrypointPath), "..", "..", "..");
+  return resolve14(dirname14(entrypointPath), "..", "..", "..");
 }
 function resolveDefaultRepoRoot() {
   return resolveDefaultRepoRootForEntrypoint(fileURLToPath2(import.meta.url));
@@ -25933,7 +25946,7 @@ async function runLazyCodexInstallLocalCli(input) {
         return 0;
       }
       const result = await installMarketplaceLocally({
-        repoRoot: resolve13(parsed.repoRoot),
+        repoRoot: resolve14(parsed.repoRoot),
         autonomousPermissions: true,
         env: input.env,
         log: logWarning
@@ -25948,7 +25961,7 @@ async function runLazyCodexInstallLocalCli(input) {
       invokedPath: input.invokedPath
     });
   }
-  const repoRoot = parsed.repoRoot ? resolve13(parsed.repoRoot) : input.defaultRepoRoot;
+  const repoRoot = parsed.repoRoot ? resolve14(parsed.repoRoot) : input.defaultRepoRoot;
   const result = await installMarketplaceLocally({
     repoRoot,
     autonomousPermissions: parsed.autonomousPermissions,
