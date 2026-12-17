@@ -83,7 +83,9 @@ function importedEntryPoints(source: string): readonly string[] {
 
 function namespaceImports(source: string): readonly string[] {
   const namespaces = new Set<string>()
-  for (const [, name] of source.matchAll(/import\s*\*\s*as\s+([A-Za-z_$][\w$]*)\s+from\s*["']node:child_process["']/g)) {
+  for (const [, name] of source.matchAll(
+    /import\s*\*\s*as\s+([A-Za-z_$][\w$]*)\s+from\s*["']node:child_process["']/g,
+  )) {
     namespaces.add((name ?? "").trim())
   }
   return [...namespaces]

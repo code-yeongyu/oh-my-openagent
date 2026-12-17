@@ -42,7 +42,8 @@ const withExecutable = (path: string) => ({ resolveSenpiExecutable: () => path }
 function extensionArgs(args: readonly string[]): readonly string[] {
   const extensions: string[] = []
   for (let index = 0; index < args.length - 1; index += 1) {
-    if (args[index] === "--extension") extensions.push(args[index + 1]!)
+    const value = args[index + 1]
+    if (args[index] === "--extension" && value !== undefined) extensions.push(value)
   }
   return extensions
 }
