@@ -1,0 +1,7 @@
+<<<<<<<< HEAD:packages/omo-senpi/plugin/runtime/omo-sdk/chunk-e32n2has-6VkcDhvxxXjAsFfc.js
+// omo:E6ouCyf7UAII273mCuxNrzXjCK-XpK5L-G5XZzb1pCQ:xx-mSOjiGK2PpOocBoVQRAEjop_mXJC5VTYNoycbn-g
+import{existsSync as t}from"node:fs";import{join as o}from"node:path";import{pathToFileURL as r}from"node:url";function e(t,o){try{let r=t?.(o);return r instanceof Promise&&r.catch(()=>{}),!1!==r&&("string"==typeof r&&""!==r?r:void 0)}catch{return}}function n(t,o){return void 0===o?t:!1===o?`${t} Its details could not be written to the local log.`:`${t}${(t=>` The details are in ${t}.`)(o)}`}var i="gateway-store-worker.mjs";function a(e){return t(o(e,"gateway-store-worker.mjs"))?r(o(e,"omo.js")):void 0}export{e as Wt,i as Zo,a as ks,n as ur};
+========
+// omo:KptomdqSeFV5c8uc9bnZJ8qB09snYtOP_5NpBNxYgeE:ZMNhN5dRSgE1uYsOdb0wA9kisAtECfPpU9ut3wgm2QY
+import{existsSync as t}from"node:fs";import{join as o}from"node:path";import{pathToFileURL as r}from"node:url";function e(t,o){try{let r=t?.(o);return r instanceof Promise&&r.catch(()=>{}),!1!==r&&("string"==typeof r&&""!==r?r:void 0)}catch{return}}function n(t,o){return void 0===o?t:!1===o?`${t} Its details could not be written to the local log.`:`${t}${(t=>` The details are in ${t}.`)(o)}`}var i="gateway-store-worker.mjs";function a(e){return t(o(e,"gateway-store-worker.mjs"))?r(o(e,"omo.js")):void 0}export{e as Kt,i as Yo,n as lr,a as vs};
+>>>>>>>> origin/dev:packages/omo-senpi/plugin/runtime/omo-sdk/chunk-qsfn3sqw-UL_esKxfokk5Mils.js

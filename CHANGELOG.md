@@ -7,6 +7,18 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+## [5.1.142] - 2026-12-17
+
+### Fixed
+
+- Keep Codex plugin MCP configuration valid when existing settings use dotted keys, inline tables, mixed dotted/inline server values, or literal-quoted keys. Preserve user-defined inline server settings and comments while adding the built-in MCP policies. ([#17044](https://github.com/code-yeongyu/oh-my-openagent/pull/17044))
+- A Claude subscription sign-in on a machine without `claude` installed now downloads and verifies the pinned Claude Code executable before the login runs, instead of failing at once with "Claude Code executable not found". The download shows on the login's progress line, and cancelling the sign-in stops the wait. ([#17040](https://github.com/code-yeongyu/oh-my-openagent/pull/17040), fixes [#12143](https://github.com/code-yeongyu/oh-my-openagent/issues/12143))
+- A dev commit whose automatic beta was skipped because another release was still running now gets its beta once that release ends: a sweep every 15 minutes releases the newest dev commit whose CI is green and which has no beta yet. Before, such a commit waited for the next merge to dev. The sweep and the CI trigger can never start two betas of the same commit: their dispatch runs one after the other per commit, and the second finds the first one's beta. ([#17025](https://github.com/code-yeongyu/oh-my-openagent/issues/17025)) ([#17028](https://github.com/code-yeongyu/oh-my-openagent/pull/17028))
+
+### Added
+
+- Scripts can read raw entries, messages and session state, wait for a reply, and unload a local session without closing it. Thread lookups now respect cancellation and deadlines. ([#17041](https://github.com/code-yeongyu/oh-my-openagent/pull/17041))
+
 ## [5.1.140] - 2026-12-17
 
 ### Changed
