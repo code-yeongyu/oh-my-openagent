@@ -5,6 +5,7 @@ import {
   serializeFactsPayload,
   type FactsPayload,
 } from "@oh-my-opencode/memory-core"
+import { mkdir } from "node:fs/promises"
 import { join } from "node:path"
 
 import { resolveAgentHome } from "../agent-home/resolve-agent-home"
@@ -142,6 +143,7 @@ async function launchCandidate(
     ...(input.options.createRunner === undefined ? {} : { createRunner: input.options.createRunner }),
     ...(createSession === undefined ? {} : { createSession }),
     setup: async () => {
+      await mkdir(input.options.identity.paths.childWork, { recursive: true, mode: 0o700 })
       await chmod(payloadPath, 0o600).catch((error: unknown) => {
         if (!(error instanceof Error) || !("code" in error) || error.code !== "ENOENT") throw error
       })
@@ -208,8 +210,11 @@ function buildStart(
     agreementTool === undefined ? [FACTS_RECORD_TOOL_NAME] : [FACTS_RECORD_TOOL_NAME, FACTS_AGREEMENT_TOOL_NAME]
   return {
     taskId: `facts-${input.runId}`,
-    cwd: input.runDir,
+    // One stable, pre-created cwd and no persisted session: a background run leaves no session record or new
+    // folder-trust decision in any harness (senpi#8850). Run artifacts still live in runDir.
+    cwd: input.options.identity.paths.childWork,
     sessionDir: input.runDir,
+    ephemeralSession: true,
     agentDir: resolveAgentHome({ env: input.env }),
     modelRegistry: childRegistry,
     model,
