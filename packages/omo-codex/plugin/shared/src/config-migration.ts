@@ -107,7 +107,9 @@ function migrationPlan(homeDir: string, options: CodexConfigMigrationOptions): M
   const paths = options.pathOperations ?? (platform === "win32" ? win32 : posix)
   // OMO_HOME (omo#17049) is read here: the Codex plugin cannot import omo's resolver.
   const configuredOmoHome = (options.environment ?? process.env)["OMO_HOME"]?.trim()
-  const omoHome = configuredOmoHome ? paths.resolve(configuredOmoHome) : paths.join(homeDir, ".omo")
+  const omoHome = configuredOmoHome
+    ? (platform === "win32" ? win32 : posix).resolve(configuredOmoHome)
+    : paths.join(homeDir, ".omo")
   const configPath = paths.join(omoHome, "config.jsonc")
   const sidecarPath = `${configPath}.migrations.json`
   const sourcePaths = [configPath, sidecarPath].filter((path) => sourceExists(options, path))
