@@ -34,12 +34,11 @@ export function designatedFallbackProfile(model: string, fallbackModels: readonl
     ...(modelFallback ? { modelConfigFallback: true } : {}),
   }
 }
-}
 
 /**
  * senpi starts a paired `-fast` priority alias on its base model (#10536) and looks the chain up by
- * the model that is running, so a chain keyed only by the alias is never found: a usage limit on the
- * base then ends the child with no fallback at all. The alias's chain also answers under its base.
+ * the model that is running. When that base has its own default chain, it wins over the alias-only
+ * designated chain and can route the child outside its designated models. Answer under the base too.
  */
 function priorityAliasBaseChain(model: string, fallbackModels: readonly string[]): Record<string, string[]> {
   if (fallbackModels.length === 0) return {}

@@ -91,9 +91,17 @@ describe("createRuntimeFallbackSettings", () => {
     })
   })
 
-  test("#given a `-fast` priority alias primary with a chain #when settings are created #then the chain also answers under the base model senpi starts the alias on", () => {
-    // given / when - senpi runs `vendor/primary-fast` as `vendor/primary` and resolves the chain by the running model
-    const settings = createRuntimeFallbackSettings(caller({}), "vendor/primary-fast", [fallback])
+  test("#given a `-fast` alias whose base has its own chain #when child settings are created #then the designated chain wins under the running base model", () => {
+    // given - senpi runs `vendor/primary-fast` as `vendor/primary`, whose shipped chain points elsewhere
+    const source = caller({
+      retry: {
+        modelFallback: true,
+        fallbackChains: { "vendor/primary": ["vendor/outside-designated-chain"] },
+      },
+    })
+
+    // when
+    const settings = createRuntimeFallbackSettings(source, "vendor/primary-fast", [fallback])
 
     // then
     expect(settings.getRetryFallbackSettings()).toMatchObject({
