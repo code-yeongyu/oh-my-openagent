@@ -18,15 +18,38 @@ export type OtlpLegOptions = {
 const MAX_HELD_CAPTURES = 256
 const START_RETRY_MS = 60_000
 
+/** Temporary compatibility composition for dual-sending clients until the collector schema is deployed. */
+export function withOtlpTransport(posthog: TelemetryTransport, input: OtlpLegOptions): TelemetryTransport {
+  const collector = createBufferedCollectorTransport(input)
+  return {
+    ...collector,
+    capture(message) {
+      collector.capture(message)
+      posthog.capture(message)
+    },
+    async captureImmediate(message) {
+      await collector.captureImmediate(message)
+      if (input.consent?.() !== false) posthog.capture(message)
+    },
+    async flush() {
+      await Promise.all([collector.flush?.(), posthog.flush?.()])
+    },
+    async shutdown() {
+      await Promise.allSettled([collector.shutdown(), posthog.shutdown()])
+    },
+  }
+}
+
 /**
- * The PostHog transport plus the collector leg; neither can hold up the other. Events captured while the leg starts
+ * Events captured while the collector starts
  * are held (bounded, overflow counted) and handed over once it is up, however long the start takes. Only null from
  * the loader (opted out, no consent, unsupported platform) turns the leg off for the process; a failed start is
  * retried after a minute with the held events kept. While the leg is live or starting, the session-summary
  * acknowledgment is the collector's answer.
  */
-export function withOtlpTransport(posthog: TelemetryTransport, input: OtlpLegOptions): TelemetryTransport {
-  // The native client already bounds shutdown at one second; waiting for the leg on flush/shutdown gets the same.
+export function createBufferedCollectorTransport(
+  input: OtlpLegOptions,
+): TelemetryTransport & Required<Pick<TelemetryTransport, "captureImmediate">> {
   const timeoutMs = input.timeoutMs ?? 1_000
   const now = input.now ?? Date.now
   let target: TelemetryTransport | undefined
@@ -121,37 +144,28 @@ export function withOtlpTransport(posthog: TelemetryTransport, input: OtlpLegOpt
     hold(message)
     if (now() >= retryAt) void start(message)
   }
-  const ackByPostHog = async (message: TelemetryCaptureMessage): Promise<void> => {
-    if (posthog.captureImmediate === undefined) throw new Error("PostHog immediate capture is unavailable")
-    await posthog.captureImmediate(message)
-  }
   const finish = async (method: "flush" | "shutdown"): Promise<void> => {
     reportOverflow()
-    const [posthogResult] = await Promise.allSettled([
-      Promise.resolve().then(() => posthog[method]?.()),
-      within(
+    try {
+      await within(
         (async () => {
           await starting
           if (method === "shutdown") closed = true
           await target?.[method]?.()
         })(),
         undefined,
-      ),
-    ])
-    // A start still pending past the bound is disposed when it lands instead of starting a sender after shutdown.
-    if (method === "shutdown") closed = true
-    // The consent-withdrawal drain must keep its gate closed when PostHog did not drain its queue.
-    if (method === "flush" && posthogResult.status === "rejected") throw posthogResult.reason
+      )
+    } finally {
+      // A late start must not leave a sender running after shutdown.
+      if (method === "shutdown") closed = true
+    }
   }
   return {
-    capture(message) {
-      captureOtlp(message)
-      posthog.capture(message)
-    },
+    capture: captureOtlp,
     async captureImmediate(message) {
       const leg = carries(message) ? await start(message) : undefined
-      if (leg?.captureImmediate === undefined) return ackByPostHog(message)
-      posthog.capture(message)
+      if (leg?.captureImmediate === undefined || !carries(message))
+        throw new Error("Collector acknowledgement unavailable; the pending event stays for a later run")
       await leg.captureImmediate(message)
     },
     traces: { startTurn: (turn) => target?.traces?.startTurn(turn) },

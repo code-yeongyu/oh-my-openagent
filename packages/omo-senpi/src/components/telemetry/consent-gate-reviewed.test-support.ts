@@ -105,11 +105,20 @@ export const REVIEWED_WRITERS: readonly ReviewedWriter[] = [
   },
   {
     file: "otlp-leg.ts",
-    fn: "withOtlpTransport>forward",
+    fn: "createBufferedCollectorTransport>forward",
     guard: "unless(!allowed())",
     route: VIA_SESSION_CLIENT,
     call: "target?.capture(message)",
     reason: "the optional OTLP branch re-reads the same consent before forwarding buffered or live events",
+  },
+  {
+    file: "otlp-leg.ts",
+    fn: "withOtlpTransport>capture",
+    guard: "",
+    route: VIA_SESSION_CLIENT,
+    call: "collector.capture(message)",
+    reason:
+      "hands an admitted client capture to the buffered collector leg, whose forward re-reads the same consent before sending",
   },
   {
     file: "otlp-leg.ts",
@@ -123,7 +132,7 @@ export const REVIEWED_WRITERS: readonly ReviewedWriter[] = [
   {
     file: "otlp-leg.ts",
     fn: "withOtlpTransport>captureImmediate",
-    guard: "unless(leg?.captureImmediate === undefined)",
+    guard: "if(input.consent?.() !== false)",
     route: VIA_SESSION_CLIENT,
     call: "posthog.capture(message)",
     reason:
