@@ -46,4 +46,18 @@ export type AliasRegistry = {
     }>>;
     readonly resolve: (alias: string) => Promise<AliasResult<AliasHolder>>;
     readonly aliasesOf: (sessionIds: readonly string[]) => Promise<AliasResult<ReadonlyMap<string, string>>>;
+    /**
+     * Moves an alias to another session in one transaction (account service contract 1.47.0, #13923). With
+     * `expected_from` only that holder's alias moves (another holder is alias_taken); without it a free alias is claimed.
+     * A registry without it cannot move a held alias.
+     */
+    readonly transfer?: (input: {
+        readonly alias: string;
+        readonly to: AliasHolder;
+        readonly expected_from?: string;
+        readonly idempotency_key: string;
+    }) => Promise<AliasResult<{
+        readonly alias: string;
+        readonly holder: AliasHolder;
+    }>>;
 };

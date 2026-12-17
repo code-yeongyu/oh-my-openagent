@@ -111,6 +111,7 @@ export type ThreadRenameInput = {
   thread?: string
   name?: string
   alias?: string
+  move_alias?: boolean
   all_scope?: boolean
   idempotency_key?: string
 }
