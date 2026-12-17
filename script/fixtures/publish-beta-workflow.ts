@@ -32,6 +32,7 @@ export const workflow = z
         types: z.array(z.string()),
         branches: z.array(z.string()),
       }),
+      schedule: z.array(z.object({ cron: z.string() })),
     }),
     jobs: z.record(z.string(), Job),
   })
