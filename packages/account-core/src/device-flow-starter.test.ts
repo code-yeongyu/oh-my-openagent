@@ -5,7 +5,8 @@ import { clock, fakeApi, grant, memorySecrets, minted, temporaryHome } from "./t
 
 // Security contract: the starter (another signed-in device's access token) is sent on the device-code mint only.
 
-const STARTER = "eyJhbGciOiJFUzI1NiJ9.eyJzY29wZSI6ImFjY2VzcyJ9.c2lnbmF0dXJl"
+const segment = (value: unknown): string => Buffer.from(JSON.stringify(value)).toString("base64url")
+const STARTER = `${segment({ alg: "none" })}.${segment({ scope: "access" })}.${segment("fake-signature")}`
 
 async function signInSeeing(starter: string | undefined) {
   const seen: { readonly path: string; readonly authorization: string | null }[] = []

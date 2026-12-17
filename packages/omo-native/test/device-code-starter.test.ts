@@ -6,7 +6,8 @@ import { DEVICE_CODE_STARTER_ENV } from "../device-code-starter"
 // Security contract: `omo account sign-in` takes the starter from its environment, deletes it there before the sign-in
 // runs (no child inherits it) and sends it only as the device-code mint's bearer.
 
-const STARTER = "eyJhbGciOiJFUzI1NiJ9.eyJzY29wZSI6ImFjY2VzcyJ9.c2lnbmF0dXJl"
+const segment = (value: unknown): string => Buffer.from(JSON.stringify(value)).toString("base64url")
+const STARTER = `${segment({ alg: "none" })}.${segment({ scope: "access" })}.${segment("fake-signature")}`
 
 afterEach(() => {
   delete process.env[DEVICE_CODE_STARTER_ENV]
