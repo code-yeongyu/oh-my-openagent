@@ -1,6 +1,11 @@
 import { scenarioRuns } from "../fakes/setup"
 
 export const runs = scenarioRuns([
+  "threads.entries",
+  "threads.messages",
+  "threads.get",
+  "threads.wait",
+  "threads.unload",
   "threads.extensions.call",
   "threads.extensions.register",
   "threads.extensions.sessionCall",

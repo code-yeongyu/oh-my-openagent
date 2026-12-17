@@ -113,7 +113,11 @@ export function hostPort(
       return created
     },
     getMessages: async (sessionId) =>
-      messagesOf(recorder.record("host", "get_messages", { thread: durableOf(sessionId) }).result),
+      messagesOf(recorder.record("host", "get_messages", { thread: durableOf(sessionId), all: true }).result),
+    unloadSession: async (route, durable, flags) => {
+      const { result } = recorder.record("host", "unload_session", { thread: durableOf(route, durable), ...flags })
+      return { outcome: "unloaded", ...Object(result) }
+    },
     setSessionArchived: async (route, archived, durable) => {
       recorder.record("host", "set_session_archived", { thread: durableOf(route, durable), archived })
     },
@@ -125,27 +129,37 @@ export function hostPort(
     },
     watchSession: async (route, handlers, durable) => {
       recorder.record("host", "subscribe", { thread: durableOf(route, durable) })
-      if (given["watch"] === "pending") where.advance?.(10)
+      if (typeof given["advance"] === "number") where.advance?.(given["advance"])
+      else if (given["watch"] === "pending") where.advance?.(10)
+      else if (given["watch"] === "delivery") {
+        handlers.record({ type: "agent_settled", turnId: "unrelated" })
+        handlers.record({ type: "agent_end", turnId: "reply", clientMessageId: "d1" })
+      } else if (given["watch"] === "done") handlers.record({ type: "agent_settled", turnId: "done" })
       else handlers.record({ type: "agent_settled", turnId: "turn-1" })
       return { kind: "ok", watch: { ended: new Promise(() => {}), stop: () => undefined } }
     },
-    ...(given["pages"] === true
-      ? {
-          getEntries: async (sessionId: string, page: Readonly<Record<string, unknown>>) => {
-            recorder.record("host", "get_entries", { thread: durableOf(sessionId) })
-            const entries = pagedEntries(PAGED_MESSAGES)
-            // `since` asks for the entries after one, `before` for those before it; a page holds the rest at once.
-            const at = (id: unknown) => entries.findIndex((entry) => entry.id === id)
-            const range =
-              page["since"] !== undefined
-                ? entries.slice(at(page["since"]) + 1)
-                : page["before"] !== undefined
-                  ? entries.slice(0, Math.max(0, at(page["before"])))
-                  : entries
-            return { entries: range, leafId: entries.at(-1)?.id ?? null, hasMore: false }
-          },
-        }
-      : {}),
+    ...{
+      getEntries: async (sessionId: string, page: Readonly<Record<string, unknown>>) => {
+        const { maxBytes, ...fields } = page
+        const { result } = recorder.record("host", "get_entries", {
+          thread: durableOf(sessionId),
+          ...fields,
+          ...(maxBytes === undefined ? {} : { max_bytes: maxBytes }),
+        })
+        if (result && typeof result === "object" && "code" in result)
+          throw Object.assign(new Error("get_entries"), { code: result.code })
+        const entries = pagedEntries(PAGED_MESSAGES)
+        // `since` asks for the entries after one, `before` for those before it; a page holds the rest at once.
+        const at = (id: unknown) => entries.findIndex((entry) => entry.id === id)
+        const range =
+          page["since"] !== undefined
+            ? entries.slice(at(page["since"]) + 1)
+            : page["before"] !== undefined
+              ? entries.slice(0, Math.max(0, at(page["before"])))
+              : entries
+        return { entries: range, leafId: entries.at(-1)?.id ?? null, hasMore: false }
+      },
+    },
     getState: async (sessionId, durable) => {
       const { result } = recorder.record("host", "get_state", { thread: durableOf(sessionId, durable) })
       // A stated failure is a read that got no answer (a lost reply): the socket client throws it the same way.
