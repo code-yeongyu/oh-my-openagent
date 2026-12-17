@@ -1,5 +1,5 @@
 import { openSignInBrowser } from "../browser"
-import type { DisplayCode } from "../device-flow"
+import type { DisplayCode, MintedDeviceCode } from "../device-flow"
 import { deviceName, devicePlatform } from "../device-name"
 import type { CredentialStore } from "../keystore"
 import { beginLogin } from "../login-prelude"
@@ -52,6 +52,8 @@ export type SignInRequest = {
   readonly openBrowser?: boolean
   readonly accounts?: string
   readonly deviceName?: string
+  /** dori-web#3868: a device code the caller minted with its own token; this sign-in only polls it (device-flow.ts). */
+  readonly minted?: MintedDeviceCode
   /** Receives the code a person approves, and the call's signal so a pending callback can stop with it. */
   readonly onUserCode: (code: DisplayCode, signal?: AbortSignal) => void | Promise<void>
   /** Opens the sign-in page; absent, the system browser. Answers whether a page opened. */
@@ -157,6 +159,7 @@ async function signIn(deps: SignInDependencies, request: SignInRequest): Promise
         platform,
         chooseDevice,
         replaceDevice: request.replaceDevice ?? (async () => false),
+        ...(request.minted === undefined ? {} : { minted: request.minted }),
         ...(digest === undefined ? {} : { machineDigest: digest }),
         ...(deps.now === undefined ? {} : { now: deps.now }),
         ...(deps.sleep === undefined ? {} : { sleep: deps.sleep }),
