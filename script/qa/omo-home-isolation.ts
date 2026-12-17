@@ -103,7 +103,7 @@ async function main(): Promise<number> {
     runtimeProvisionedUnderOmoHome: existsSync(join(b.omoHome, "binary-runtime")),
     sessionsUnderOmoHome: existsSync(join(b.omoHome, "agent", "sessions")),
     toolSawRealHome: existsSync(toolHome) && readFileSync(toolHome, "utf8").trim() === home,
-    accountSignedOut: /signed out|not signed in/i.test(runs[1]?.output ?? ""),
+    accountSignedOut: /"signedIn":\s*false/.test(runs[1]?.output ?? ""),
     copyBRunsAfterPruneOfA: runs[4]?.exitCode === 0,
   }
   const report = {

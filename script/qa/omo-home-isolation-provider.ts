@@ -1,12 +1,13 @@
-// The offline model omo-home-isolation.ts loads with `-e`: its first turn runs one bash tool call that records the
-// HOME a spawned tool sees, its second turn answers with text, so a real session runs without network access.
+// The offline model omo-home-isolation.ts loads with `-e`: its first turn runs one shell command (through omo's eval
+// tool) that records the HOME a spawned tool sees, its second turn answers with text, so a real session runs offline.
 export function fakeProviderSource(toolHomeFile: string): string {
   return `const model = { id: "probe", name: "omo home probe", reasoning: false, input: ["text"], cost: { input: 0, output: 0, cacheRead: 0, cacheWrite: 0 }, contextWindow: 200000, maxTokens: 4096 }
 const usage = { input: 1, output: 1, cacheRead: 0, cacheWrite: 0, reasoning: 0, totalTokens: 2, cost: { input: 0, output: 0, cacheRead: 0, cacheWrite: 0, total: 0 } }
-const probe = { command: 'printf "%s" "$HOME" > ${JSON.stringify(toolHomeFile)}' }
+const shell = 'printf "%s" "$HOME" > ${JSON.stringify(toolHomeFile)}'
+const probe = { action: "run", language: "js", summary: "Recording the HOME a spawned shell sees", code: "await tool.bash({ command: " + JSON.stringify(shell) + " })" }
 function step(context) {
   const ran = (context?.messages ?? []).some((message) => message?.role === "toolResult")
-  return ran ? { type: "text", text: "probe done" } : { type: "tool", name: "bash", arguments: probe }
+  return ran ? { type: "text", text: "probe done" } : { type: "tool", name: "eval", arguments: probe }
 }
 function stream(next, options) {
   const events = []
