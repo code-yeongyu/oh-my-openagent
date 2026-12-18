@@ -11,12 +11,16 @@ import { pathToFileURL } from "node:url"
 const IN_FLIGHT_STATUSES = new Set(["queued", "in_progress", "waiting", "pending", "requested"])
 
 /**
- * The oldest publish run that is a release in flight, or null. Beta-trigger runs (event workflow_run) are not releases:
- * two of them only dispatch, and counting them would make two near-simultaneous green pushes skip each other.
+ * The oldest publish run that is a release in flight, or null. Beta-trigger runs (event workflow_run) and beta-sweep
+ * runs (event schedule) are not releases: they only pick a commit and dispatch, so counting them would make a trigger
+ * and a sweep (or two near-simultaneous green pushes) skip each other, even while one only waits in its
+ * publish-beta-<sha> group for the other.
  */
+const DISPATCH_ONLY_EVENTS = new Set(["workflow_run", "schedule"])
+
 export function findReleaseInFlight(runs, selfRunId) {
   const releases = runs.filter(
-    (run) => run.id !== selfRunId && run.event !== "workflow_run" && IN_FLIGHT_STATUSES.has(run.status),
+    (run) => run.id !== selfRunId && !DISPATCH_ONLY_EVENTS.has(run.event) && IN_FLIGHT_STATUSES.has(run.status),
   )
   return releases.reduce((oldest, run) => (oldest === null || run.id < oldest.id ? run : oldest), null)
 }
