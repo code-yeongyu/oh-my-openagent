@@ -28,17 +28,27 @@ function tools(answers: {
 }
 
 describe("threadPortFromTools", () => {
-  test("#given a list answer #when listed #then rows keep thread, name and machine and the call passes options through", async () => {
+  test("#given a list answer #when listed #then rows keep thread, name, machine and device and the call passes options through", async () => {
     // given
     const fake = tools({
-      list: { kind: "ok", threads: [{ thread: "t-1", name: "one", machine: "device-b", link: "x" }], scope: "all" },
+      list: {
+        kind: "ok",
+        threads: [
+          { thread: "t-1", name: "one", machine: "device-a", link: "x" },
+          { thread: "t-2", name: "two", machine: "device-b", device: "dev-b-id", link: "y" },
+        ],
+        scope: "all",
+      },
     })
 
     // when
     const answer = await threadPortFromTools(fake).list({ all_scope: true })
 
     // then
-    expect(answer.kind === "ok" ? answer.threads : []).toEqual([{ thread: "t-1", name: "one", machine: "device-b" }])
+    expect(answer.kind === "ok" ? answer.threads : []).toEqual([
+      { thread: "t-1", name: "one", machine: "device-a" },
+      { thread: "t-2", name: "two", machine: "device-b", device: "dev-b-id" },
+    ])
     expect(fake.calls).toEqual([["list", { all_scope: true }]])
   })
 
