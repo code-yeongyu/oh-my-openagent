@@ -1,6 +1,6 @@
 import { preparesMutation } from "../call-budget/call-deadline"
 import { closeLadder, SESSION_GONE } from "./control/close-ladder"
-import { resumeLocalSocket } from "./control/resume"
+import { resumeLocalSocket } from "./control/resume-local-socket"
 import { releaseReply, wakeReply } from "./gateway-replies"
 import { localEntryPage } from "./local-entry-page"
 import type { SurfaceDialer } from "./live-surface-dial"
@@ -18,6 +18,7 @@ export const sessionMethods = (
 ): ThreadSessionPort & Required<Pick<ThreadSessionPort, "watchSession">> => {
   const { legacy, dialFor, keyRoot, callFrame, callOn } = dialer
   return {
+    getEntries: (sessionId, page, durableId) => send("get_entries", { sessionId, ...page }, durableId),
     readEntryPage: async (sessionId, read) => {
       try {
         return await localEntryPage((request) => send("get_entries", { ...request, sessionId }), read)
@@ -74,6 +75,9 @@ export const sessionMethods = (
       ),
     // Every rung of the ladder is sent attached (`durableId`), the `get_state` probe included although the host exempts
     // that read from its gate: the probe's attach itself answers whether the engine still holds the session.
+    unloadSession: preparesMutation((sessionId, durableId, { clear_queue, ...options }) =>
+      send("unload_session", { sessionId, ...options, clearQueue: clear_queue }, durableId),
+    ),
     closeSession: preparesMutation((sessionId, durableId, options) =>
       closeLadder(
         sessionId,

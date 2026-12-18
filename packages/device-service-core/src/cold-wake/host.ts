@@ -2,15 +2,20 @@ import { chmodSync, existsSync, mkdirSync, readFileSync, renameSync, rmSync, sta
 import { dirname } from "node:path"
 
 import type { RunCommand } from "../install.ts"
+import type { DeviceServiceUnitNames } from "../instance-names.ts"
 import type { ServicePlatform } from "./service-table.ts"
 
-/** Where and how the cold-wake unit is installed: this user's home and uid, the command runner and a retry pause. */
+/**
+ * Where and how the cold-wake unit is installed: this user's home and uid, the command runner, a retry pause, and the
+ * device service instance whose units these are (deviceServiceUnitNames of its state dir, omo#16914).
+ */
 export type ColdWakeHost = {
   readonly platform: ServicePlatform
   readonly home: string
   readonly uid: number
   readonly run: RunCommand
   readonly pause: (milliseconds: number) => Promise<void>
+  readonly units: DeviceServiceUnitNames
 }
 
 /**

@@ -115,10 +115,10 @@ const WIRE_RULES: Readonly<Record<string, Rule>> = {
 
 // The relay transport's own codes where they mean something else than the same word on the hub.
 const RELAY_TRANSPORT_RULES: Readonly<Record<string, Rule>> = {
-  not_connected: rule("host_unavailable", serviceDown),
-  refused: rule("host_unavailable", serviceDown),
-  server_proof_invalid: rule("host_unavailable", serviceDown),
-  insecure_state_dir: rule("host_unavailable", serviceDown),
+  not_connected: rule("device_unavailable", serviceDown),
+  refused: rule("device_unavailable", serviceDown),
+  server_proof_invalid: rule("device_unavailable", serviceDown),
+  insecure_state_dir: rule("device_unavailable", serviceDown),
 }
 
 const NAMED_RULES: Readonly<Record<string, Rule>> = {
@@ -128,7 +128,7 @@ const NAMED_RULES: Readonly<Record<string, Rule>> = {
   MachineNotFoundError: rule("not_found", () => "use an id or alias from bunshin.listMachines()"),
   AmbiguousMachineLookupError: rule("ambiguous_target", () => "use the exact machine id from bunshin.listMachines()"),
   MachineHubConnectError: rule(
-    "host_unavailable",
+    "device_unavailable",
     () => "check the hub config (or the device service with BUNSHIN_TS_TRANSPORT=relay), then retry",
   ),
   FanoutOptionsError: rule("invalid_arguments", fixArguments),
@@ -155,7 +155,14 @@ const relayUncertain = (error: unknown): boolean => {
 
 const TRANSPORT_PREFIX = /^(?:hub transport error \[[^\]]*\]: |invalid composed tool input: )/
 
-const ruleFor = (error: unknown, name: string | undefined, wireCode: string | undefined): Rule | undefined => {
+const ruleFor = (
+  error: unknown,
+  name: string | undefined,
+  wireCode: string | undefined,
+  deviceState: DeviceState | undefined,
+): Rule | undefined => {
+  // The hub refuses before sending when a route lists no capability, and an offline device's route lists none.
+  if (name === "CapabilityUnavailableError" && deviceState === "offline") return WIRE_RULES["device_offline"]
   if (name === "ComposedToolResultError" && /increase limitBytes/.test(text(field(error, "reason")) ?? ""))
     return rule(
       "invalid_arguments",
@@ -168,19 +175,26 @@ const ruleFor = (error: unknown, name: string | undefined, wireCode: string | un
   return name === undefined ? undefined : NAMED_RULES[name]
 }
 
-/** `requestId` defaults to the error's own request id; a caller that passes one (`resultOf`, whose argument is that id) overrides it. */
+/** A device's reachability at the last directory read (`StandaloneMachine.state`). */
+export type DeviceState = "online" | "offline"
+
+/**
+ * `requestId` defaults to the error's own request id; a caller that passes one (`resultOf`, whose argument is that id)
+ * overrides it. `deviceState` is the device's state when the failing call came from one machine.
+ */
 export function deviceOperationError(
   error: unknown,
   operation: string,
   device: string,
   requestId = text(field(error, "requestId")) ?? "",
+  deviceState?: DeviceState,
 ): BunshinSessionError {
   if (error instanceof BunshinSessionError) return error
   const name = text(field(error, "name"))
   const wireCode = text(field(error, "code"))
   const reason = (error instanceof Error ? error.message : String(error)).replace(TRANSPORT_PREFIX, "")
   const target = { operation, device }
-  const matched = ruleFor(error, name, wireCode)
+  const matched = ruleFor(error, name, wireCode, deviceState)
   const code = matched?.code ?? "internal_error"
   const nextAction =
     matched?.next(target, requestId) ?? `${operation} failed on ${device}; read the message, fix the cause, then retry`

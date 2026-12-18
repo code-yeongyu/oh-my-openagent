@@ -20,8 +20,6 @@
 // The helper opens it with SecKeychainOpen, which never adds it to the search list, and never changes the search list
 // or the default keychain. Every check refuses by name; nothing is repaired and nothing falls back to the login keychain.
 
-#define ROOT_SUFFIX "/Library/Application Support/OmO/credential-keychain"
-
 const char *dedicated_root_override = NULL;
 
 // This user's home from the password database. Test builds read HOME instead, so tests run in a throwaway home.
@@ -37,7 +35,7 @@ static const char *account_home(void) {
 static bool root_under(const char *home, char *out, size_t size) {
   if (dedicated_root_override != NULL) return (size_t)snprintf(out, size, "%s", dedicated_root_override) < size;
   if (home == NULL || home[0] != '/') return false;
-  return (size_t)snprintf(out, size, "%s%s", home, ROOT_SUFFIX) < size;
+  return (size_t)snprintf(out, size, "%s%s", home, DEDICATED_ROOT_SUFFIX) < size;
 }
 
 // A request that names the store is served only when HOME is this user's home (r2 finding 7, delta L1).

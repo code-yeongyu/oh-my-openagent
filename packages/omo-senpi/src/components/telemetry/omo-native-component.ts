@@ -28,6 +28,7 @@ import {
   isOmoNativeTelemetryConfigEnabled,
   isOmoNativeTelemetryEnabled,
   type OmoNativeSessionOptions,
+  withAccountHome,
 } from "./omo-native-session"
 import type { SessionSummaryRecorder } from "./omo-native-session-summary"
 import { registerOmoNativeToolTelemetry } from "./omo-native-tools"
@@ -134,7 +135,7 @@ export function createOmoNativeTelemetryComponent(options: OmoNativeTelemetryCom
           : isOmoNativeTelemetryEnabled(
               consentOptions,
               scope.cwd === undefined ? {} : { cwd: scope.cwd },
-              withConfigSelection(env, scope.config),
+              withAccountHome(withConfigSelection(env, scope.config), options.accountHomeDir),
             )
       let consentCwd = typeof pi.cwd === "string" && pi.cwd.length > 0 ? pi.cwd : undefined
       const consentedAtRegistration = readConsent(consentCwd)

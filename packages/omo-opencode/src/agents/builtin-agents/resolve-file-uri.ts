@@ -1,5 +1,5 @@
 import { existsSync, readFileSync } from "node:fs"
-import { userHomeDir } from "@oh-my-opencode/utils/home-directory"
+import { omoHomeDir, userHomeDir } from "@oh-my-opencode/utils/home-directory"
 import { isAbsolute, join, resolve } from "node:path"
 import { isWithinProject } from "../../shared/contains-path"
 import { log } from "../../shared/logger"
@@ -7,7 +7,7 @@ import { log } from "../../shared/logger"
 const ALLOWED_HOME_SUBDIRS = [
   join(userHomeDir(), ".config", "opencode"),
   join(userHomeDir(), ".config", "oh-my-openagent"),
-  join(userHomeDir(), ".omo"),
+  omoHomeDir(),
   join(userHomeDir(), ".opencode"),
 ] as const
 

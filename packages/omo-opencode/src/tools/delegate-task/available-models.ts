@@ -33,7 +33,7 @@ function addFromProviderModels(
   }
 }
 
-export async function getAvailableModelsForDelegateTask(client: OpencodeClient): Promise<Set<string>> {
+export async function getAvailableModelsForDelegateTask(client?: OpencodeClient): Promise<Set<string>> {
   const providerModelsCache = connectedProvidersCache.readProviderModelsCache()
 
   if (providerModelsCache?.models) {
@@ -53,7 +53,7 @@ export async function getAvailableModelsForDelegateTask(client: OpencodeClient):
     return new Set()
   }
 
-  if (!hasModelList(client)) {
+  if (!client || !hasModelList(client)) {
     return new Set()
   }
 
