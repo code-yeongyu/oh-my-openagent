@@ -327,7 +327,7 @@ var SDK_RUNTIME_FILES = [
     lazy: true,
     ceiling: 456347,
     staticSet: "omo-sdk-sign-in-static-modules.json",
-    packages: ["typebox", "zod"]
+    packages: ["zod"]
   }
 ];
 var runtimeArtifactPaths = (table = SDK_RUNTIME_FILES) => table.map((row) => join3(...row.output.split("/")));

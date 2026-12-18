@@ -150,6 +150,19 @@ describe("omo-ai SDK builds", () => {
     expect(inputs.filter((path) => /@code-yeongyu[/+]senpi/.test(path))).toEqual([])
   })
 
+  test("#given the omo-ai/remote entry #when it is bundled #then no typebox module is in it", async () => {
+    const built = await Bun.build({
+      entrypoints: [join(root, "packages/omo-native/remote-sdk.ts")],
+      target: "node",
+      format: "esm",
+      metafile: true,
+    })
+    expect(built.success).toBe(true)
+    const inputs = Object.keys(built.metafile?.inputs ?? {})
+    expect(inputs.length).toBeGreaterThan(0)
+    expect(inputs.filter((path) => /(?:^|[/\\])typebox(?:[@/\\]|$)/.test(path))).toEqual([])
+  })
+
   test("every bundle and its declarations match their source", async () => {
     await buildSdkBundles(true)
   })
