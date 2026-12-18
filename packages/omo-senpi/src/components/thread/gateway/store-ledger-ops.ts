@@ -33,6 +33,8 @@ export type HandOverRequest = {
   readonly from_durable_id: string
   readonly to_durable_id: string
   readonly to_device?: string
+  /** A device receiving the change may have no creation row yet or have recorded the same transfer already. */
+  readonly replica?: true
 }
 
 export type HandOverResult =
@@ -128,20 +130,28 @@ export function threadChildren(ctx: StoreContext, creator: string): readonly Thr
 
 /** Moves a child to another opener; only its current opener may. The row keeps who handed it over. */
 export async function handOverThread(ctx: StoreContext, request: HandOverRequest): Promise<HandOverResult> {
+  // A replay can finish in the read snapshot. Recheck after taking the writer lock in case another worker won.
+  const applied = (opener: ThreadOpener | undefined) => opener?.creator_durable_id === request.to_durable_id
+  if (request.replica && applied(openerOf(ctx, request.created_durable_id))) return { kind: "ok" }
   return await transaction(ctx, "hand_over_thread", (): HandOverResult => {
     const opener = openerOf(ctx, request.created_durable_id)
-    if (opener?.creator_durable_id !== request.from_durable_id)
+    if (request.replica && applied(opener)) return { kind: "ok" }
+    if (opener === undefined ? !request.replica : opener.creator_durable_id !== request.from_durable_id)
       return {
         kind: "refused",
         code: "not_creator",
         message: `${request.from_durable_id} did not open ${request.created_durable_id}; only its opener can hand it over.`,
       }
-    const created = ctx.sql.one(
-      ["created_device"],
-      "SELECT created_device FROM thread_creations WHERE creator_durable_id = ? AND created_durable_id = ?",
-      [request.from_durable_id, request.created_durable_id],
-    )
-    ctx.sql.run("DELETE FROM thread_creations WHERE created_durable_id = ?", [request.created_durable_id])
+    let createdDevice: string | null = null
+    if (opener !== undefined) {
+      const created = ctx.sql.one(
+        ["created_device"],
+        "SELECT created_device FROM thread_creations WHERE creator_durable_id = ? AND created_durable_id = ?",
+        [request.from_durable_id, request.created_durable_id],
+      )
+      if (created !== undefined && created["created_device"] !== null) createdDevice = String(created["created_device"])
+      ctx.sql.run("DELETE FROM thread_creations WHERE created_durable_id = ?", [request.created_durable_id])
+    }
     ctx.sql.run(
       `INSERT INTO thread_creations (creator_durable_id, created_durable_id, created_at, creator_device, created_device, handed_over_from)
        VALUES (?, ?, ?, ?, ?, ?)`,
@@ -150,8 +160,8 @@ export async function handOverThread(ctx: StoreContext, request: HandOverRequest
         request.created_durable_id,
         request.now,
         request.to_device ?? null,
-        created === undefined || created["created_device"] === null ? null : String(created["created_device"]),
-        request.from_durable_id,
+        createdDevice,
+        opener?.creator_durable_id ?? null,
       ],
     )
     return { kind: "ok" }
