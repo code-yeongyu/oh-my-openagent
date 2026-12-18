@@ -84,9 +84,14 @@ function parseAnswer(tool: string, result: ToolText): Parsed {
 
 function rowOf(value: unknown): ThreadRow | undefined {
   if (!isFields(value)) return undefined
-  const { thread, name, machine } = value
+  const { thread, name, machine, device } = value
   if (typeof thread !== "string" || typeof name !== "string") return undefined
-  return { thread, name, ...(typeof machine === "string" ? { machine } : {}) }
+  return {
+    thread,
+    name,
+    ...(typeof machine === "string" ? { machine } : {}),
+    ...(typeof device === "string" ? { device } : {}),
+  }
 }
 
 function listAnswer(result: ToolText): PortAnswer<ThreadListValue> {

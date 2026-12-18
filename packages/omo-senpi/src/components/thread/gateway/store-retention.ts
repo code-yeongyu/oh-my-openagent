@@ -73,9 +73,11 @@ export function sweepRetention(ctx: StoreContext, now: number, receiptBatch = RE
     [now, receiptBatch],
   )
   // A terminal delivery a live receipt points at stays: the receipt's replay reads it.
+  // Use an uncorrelated NOT IN with IS NOT NULL so SQLite materializes non-null delivery IDs once
+  // (with a bloom filter) instead of scanning every receipt per candidate delivery under the write lock (#17148).
   const deliveries = write(
     ctx,
-    "DELETE FROM deliveries WHERE delivery_id IN (SELECT d.delivery_id FROM deliveries d WHERE d.state IN ('applied', 'refused') AND d.updated_at <= ? AND NOT EXISTS (SELECT 1 FROM receipts r WHERE r.delivery_id = d.delivery_id) LIMIT ?)",
+    "DELETE FROM deliveries WHERE delivery_id IN (SELECT d.delivery_id FROM deliveries d WHERE d.state IN ('applied', 'refused') AND d.updated_at <= ? AND d.delivery_id NOT IN (SELECT r.delivery_id FROM receipts r WHERE r.delivery_id IS NOT NULL) LIMIT ?)",
     [now - DELIVERY_RETENTION_MS, batch],
   )
   // An expired root is bookkeeping only (a continuation starts a fresh root), and edges are no longer
