@@ -1,4 +1,4 @@
-// Vendored from sisyphuslabs/omo-relay-daemon@23f50ae4b8a9f857c4d693b6fc9ce25c88e3913e packages/local-api/src/protocol-deliveries.ts
+// Vendored from sisyphuslabs/omo-relay-daemon@eada9b6f55ec7743bf000c6e18d1e844c4b364cb packages/local-api/src/protocol-deliveries.ts
 import type { Empty, EventOf, JsonObject } from "./protocol.ts";
 
 // omo#13037 on the local API v1: delivery consumers. An omo engine process that holds the long-lived connection
