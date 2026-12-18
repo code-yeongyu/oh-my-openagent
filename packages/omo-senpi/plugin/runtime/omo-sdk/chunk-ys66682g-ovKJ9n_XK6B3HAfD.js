@@ -1,0 +1,2 @@
+// omo:KITJyAerbUibdZwv5KaU8oMeGNmNUTX-3JJQKO3XBDY:JlhgzHaaSut3hQ4a5BRvv70W-MjJGuH1vhUtn9OHNzc
+var I=["PI_CODING_AGENT","AI_AGENT","CI"],e=e=>I.some(I=>Object.hasOwn(e,I));export{e as en};
