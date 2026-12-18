@@ -34,6 +34,9 @@ export class DeviceSignInRefused extends SignInError {
     super(message)
   }
 }
+/** A device code as the service mints it (`POST /v1/device/code`). */
+export type MintedDeviceCode = ReturnType<typeof deviceCodeSchema.parse>
+
 export type DeviceLoginOptions = {
   readonly name: string
   readonly platform: Platform
@@ -48,6 +51,12 @@ export type DeviceLoginOptions = {
   readonly replacing?: MachineDevice
   /** This machine's hardware digest (#6503), sent only when the service advertises machine identity. */
   readonly machineDigest?: string
+  /**
+   * dori-web#3868: a device code the caller already minted with its own token, so the account service records the
+   * caller's device as the code's starter. This sign-in only polls it: it mints none, and a `machine_exists` refusal is
+   * returned to the caller rather than answered with a new (anonymous) code. The caller's token never reaches here.
+   */
+  readonly minted?: MintedDeviceCode
   readonly now?: () => number
   readonly sleep?: (ms: number) => Promise<void>
 }
@@ -63,6 +72,7 @@ const REPLACE_MISMATCH =
 export async function loginDevice(session: Session, options: DeviceLoginOptions): Promise<DeviceLoginResult> {
   await session.ready()
   const keys = generateDeviceKeys()
+  if (options.minted !== undefined) return authorizeDevice(session, options, keys)
   if (options.replacing !== undefined) return replaceEarlierDevice(session, options, keys, options.replacing)
   try {
     return await authorizeDevice(session, options, keys)
@@ -125,16 +135,18 @@ async function authorizeDevice(
   keys: ReturnType<typeof generateDeviceKeys>,
   replace?: { readonly deviceId?: string },
 ): Promise<DeviceLoginResult> {
-  const minted = parseReply(
-    deviceCodeSchema,
-    await session.request(
-      "/v1/device/code",
-      jsonRequest({
-        client: { name: options.name, platform: options.platform },
-        ...(replace === undefined ? {} : { replace }),
-      }),
-    ),
-  )
+  const minted =
+    options.minted ??
+    parseReply(
+      deviceCodeSchema,
+      await session.request(
+        "/v1/device/code",
+        jsonRequest({
+          client: { name: options.name, platform: options.platform },
+          ...(replace === undefined ? {} : { replace }),
+        }),
+      ),
+    )
   const uri = new URL(minted.verificationUri)
   if (uri.protocol !== "https:" && !(uri.protocol === "http:" && uri.hostname === "127.0.0.1" && uri.port !== "")) {
     throw new SignInError("The service returned an unsafe verification URL.")

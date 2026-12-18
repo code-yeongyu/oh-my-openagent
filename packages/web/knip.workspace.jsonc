@@ -45,12 +45,6 @@
         // pre-existing at origin dev 4686e425b5: a file nothing imports or runs
         "components/landing/agents-data.ts",
         // pre-existing at origin dev 4686e425b5: a file nothing imports or runs
-        "components/ui/card.tsx",
-        // pre-existing at origin dev 4686e425b5: a file nothing imports or runs
-        "components/ui/section.tsx",
-        // pre-existing at origin dev 4686e425b5: a file nothing imports or runs
-        "components/ui/separator.tsx",
-        // pre-existing at origin dev 4686e425b5: a file nothing imports or runs
         "e2e/support/download-fixture-server.ts",
         // pre-existing at origin dev 4686e425b5: a file nothing imports or runs
         "lib/og/graph-glyph.tsx",
@@ -181,8 +175,8 @@
     "packages/web/components/manifesto/reading/closing.tsx": ["LEGACY_MANIFESTO_PATH"],
     // pre-existing at origin dev 4686e425b5: unused export(s) READING_CLASS
     "packages/web/components/manifesto/reading/paragraph.tsx": ["READING_CLASS"],
-    // pre-existing at origin dev 4686e425b5: unused export(s) Badge, badgeVariants, chipVariants
-    "packages/web/components/ui/badge.tsx": ["Badge", "badgeVariants", "chipVariants"],
+    // pre-existing at origin dev 4686e425b5: unused export(s) chipVariants
+    "packages/web/components/ui/badge.tsx": ["chipVariants"],
     // pre-existing at origin dev 4686e425b5: unused export(s) buttonVariants
     "packages/web/components/ui/button.tsx": ["buttonVariants"],
     // pre-existing at origin dev 4686e425b5: unused export(s) default

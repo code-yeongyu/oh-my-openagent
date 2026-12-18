@@ -49,7 +49,7 @@ import {
   type ManagedChildListener,
 } from "./child-handle"
 import { TaskConcurrency } from "./concurrency"
-import { failOwnedRun, launchRunOf, ownsRun } from "./launch-fence"
+import { failOwnedRun, launchRunOf, ownsRun, type LaunchRun } from "./launch-fence"
 import { runtimeFallbackCandidates } from "./credential-failure"
 import {
   createUsageLimitMemory,
@@ -1341,14 +1341,16 @@ class TaskManagerImpl implements TaskManager {
   // Parks only a launch that is still this host's and has never reached a child: no session, no pid.
   // started_at goes too, so revival reads it as never started and relaunches it fresh instead of
   // deferring it for a transcript that never existed. A launch cancelled or admitted meanwhile is left alone.
-  #parkUnadmittedLaunch(taskId: string): void {
+  #parkUnadmittedLaunch(taskId: string, run?: LaunchRun): boolean {
     let parked = false
     this.#options.store.mutate(taskId, (fresh) => {
       if (fresh.status !== "running" || fresh.host_pid !== this.#hostPid) return fresh
+      if (run !== undefined && !ownsRun(run, fresh)) return fresh
+      if (fresh.killed === true || fresh.cancel_requested !== undefined) return fresh
       if (fresh.child_session_id !== undefined || fresh.host_session !== undefined || fresh.pid !== undefined)
         return fresh
       parked = true
-      const { host_pid: _hostPid, started_at: _startedAt, ...rest } = fresh
+      const { host_pid: _hostPid, host_claim: _hostClaim, started_at: _startedAt, ...rest } = fresh
       return { ...rest, residency_state: "persisted_only", updated_at: nowIso(this.#now) }
     })
     if (parked) {
@@ -1357,6 +1359,7 @@ class TaskManagerImpl implements TaskManager {
         payload: { reason: "session_shutdown_before_admission" },
       })
     }
+    return parked
   }
 
   /** Settles once the task's in-flight launch has settled, admitted or refused; at once when none is in flight. */
@@ -1429,6 +1432,10 @@ class TaskManagerImpl implements TaskManager {
       now: this.#now,
       creation: this.#creation,
       isShuttingDown: () => this.#shutdownStarted,
+      parkRetiredLaunch: ({ record }) =>
+        this.#options.config.resume_children !== false &&
+        this.#background.has(record.task_id) &&
+        this.#parkUnadmittedLaunch(record.task_id, launchRunOf(record)),
       release: (context) =>
         this.#releaseSlot(context.record.task_id, context.model, context.record.notification.run_epoch),
       settleWaiters: (taskId, terminal) => {

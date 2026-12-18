@@ -1,3 +1,15 @@
+## 2026-12-17 - Keep parked-time lookups complete and bounded (#17034)
+
+The four lookup readers now take endpoints that device enumeration adds after they start. Each listing read runs on its own cancellable connection, which closes at the deadline, on caller cancellation, or once every wanted session is found. Shared attachments stay open. A failed read keeps the existing summary, and mutations are never replayed.
+
+## 2026-12-16 - Complete thread SDK reads and host unload (#17041)
+
+The SDK shares thread resolution, turn watches and control receipts with the tools. A repeated unload key does not dispatch another unload.
+
+## 2026-12-17 - claude-code acquires Claude Code on provider_login_start (#17040)
+
+The `claude-code` component handles senpi's awaited `provider_login_start` (senpi#4436) for `anthropic-subscription`. Through the existing single-flight `ensure()` it acquires the pinned executable before `claude auth login` resolves it, and maps the download notice and percent lines onto `event.progress`. It resolves early when `event.signal` aborts, while the shared download keeps running for the next caller. Pin, integrity, PATH preference and the turn hooks are unchanged. Before this, only the `input` and `before_agent_start` turn hooks downloaded the executable, so a sign-in with no prior turn failed on a fresh machine (#12143).
+
 ## 2026-12-16 - ultrawork notepad path survives compaction (#16972)
 
 The ultrawork component's existing `session_compact` handler (`components/ultrawork/notepad-recovery.ts`) reads the session's full persisted branch (`getFullBranch`; `getBranch` answers only the latest compaction window) for the newest tool result that printed a `ulw-YYYYMMDD-HHMMSS.*.md` path (GNU, BSD/macOS and Windows shapes). It then sends a hidden `omo-ultrawork:notepad-notice` with that path, or a stale-path notice when the file no longer exists. Rejected compactions and sessions without a notepad send nothing. No hook is added, and nothing extra is persisted.
