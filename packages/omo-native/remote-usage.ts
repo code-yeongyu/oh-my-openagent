@@ -62,9 +62,8 @@ const USAGE_ENTRIES: readonly { readonly verbs: readonly string[]; readonly text
     verbs: ["send"],
     text: `  send <session> <text|-> [--steer|--follow-up] [--no-wait] [--timeout S]
                                            send a message and print the answer as it arrives (--steer: into the
-                                           running turn; --no-wait: return once the session took it; --timeout:
-                                           wait 1..600 s for the turn). Use the thread value from open --json, or
-                                           <device>/<session>.`,
+                                           running turn; --no-wait: return once the session took it).
+                                           Use the thread value from open --json, or <device>/<session>.`,
   },
   {
     verbs: ["model"],
@@ -76,9 +75,7 @@ const USAGE_ENTRIES: readonly { readonly verbs: readonly string[]; readonly text
   },
   {
     verbs: ["close"],
-    text: `  close <session> [--force | --graceful [--wait-ms MS]]
-                                           end the session (--force: drop unread messages; --graceful: let the
-                                           running turn finish within --wait-ms)`,
+    text: "  close <session> [--force|--graceful [--wait-ms MS]] end the session; --force drops unread, --graceful drains",
   },
 ]
 
