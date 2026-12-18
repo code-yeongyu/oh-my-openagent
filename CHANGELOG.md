@@ -7,6 +7,30 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+## [5.1.148] - 2026-12-18
+
+### Changed
+
+- The bundled Senpi engine moves to 2026.12.18. A non-persisted session leaves no Claude Code session record, a proxy that briefly reports "unknown provider for model" gets one same-model retry instead of failing the turn, a Claude account switch logs its cause, the Claude sign-in shows its expiry date with a warning three days ahead, and automatic wakes recover a fallback primary without skipping the outage backoff. ([#17097](https://github.com/code-yeongyu/oh-my-openagent/pull/17097))
+
+### Fixed
+
+- A device operation sent through the fleet SDK (`bunshin` in eval cells) to a device that is offline now fails with `device_offline` and says nothing was sent, instead of `unsupported` with advice to update omo. An online device that lacks the operation still answers `unsupported`. ([#17096](https://github.com/code-yeongyu/oh-my-openagent/pull/17096))
+- After OmO stopped unexpectedly, the next session no longer opens a dialog at startup that takes the first thing typed: the problem-report offer is a notice that names `/bug`, and the next `/bug` carries the crash details once. A terminal started by another agent or a script now gets its first prompt as its first turn. ([#17093](https://github.com/code-yeongyu/oh-my-openagent/pull/17093), fixes [#17092](https://github.com/code-yeongyu/oh-my-openagent/issues/17092))
+- `omo account sign-in --stdin` can finish a sign-in from a device code the caller already minted: `{"deviceCode": {...}}` with the service's `POST /v1/device/code` answer. omo then mints no code and only polls that one. The Dori desktop app uses this so the owner's own app mints the code with its own token and can approve it, while omo never receives that token. ([#17088](https://github.com/code-yeongyu/oh-my-openagent/pull/17088))
+- The OpenCode edition's "NEVER Use Sisyphus with GPT" toast now says GPT-5.4 and newer, including every GPT-6 model, have GPT-native prompt support. It previously named only GPT-5.4, GPT-5.5 and GPT-5.6 Sol, although Sisyphus already keeps GPT-6 models such as `gpt-6.2-astra-ultrafast`. A regression test pins that Sisyphus stays selected for `gpt-6.2-astra-ultrafast`. ([#17078](https://github.com/code-yeongyu/oh-my-openagent/pull/17078)) ([#17084](https://github.com/code-yeongyu/oh-my-openagent/pull/17084))
+- `omo account store enable` now works for a macOS user who has never logged in at the screen. The helper creates the missing `~/Library/Application Support` and `OmO` folders under the user's own home instead of refusing with `(mkdir)`, never through a symlink; a folder with the wrong owner or mode is still refused. ([#17062](https://github.com/code-yeongyu/oh-my-openagent/pull/17062), fixes [#17060](https://github.com/code-yeongyu/oh-my-openagent/issues/17060))
+
+### Added
+
+- `thread_rename` takes `move_alias: true` to move an alias another thread holds in one step: the holder it read must still hold it (else `alias_taken` names the new holder), so no other session can take the alias between a release and a claim. An account service without transfers answers `unsupported`. ([#17076](https://github.com/code-yeongyu/oh-my-openagent/pull/17076), fixes [#13923](https://github.com/code-yeongyu/oh-my-openagent/issues/13923))
+
+## [5.1.145] - 2026-12-17
+
+### Fixed
+
+- Remote thread listings now look up the original file times for every parked session even when a device lists its engines late. The lookup stops its own reads when its deadline passes or the call is cancelled. ([#17034](https://github.com/code-yeongyu/oh-my-openagent/pull/17034), fixes #17032)
+
 ## [5.1.144] - 2026-12-17
 
 **`omo update` keeps its authenticated GitHub release lookup under the sync-header audit.** The `GH_TOKEN`/`GITHUB_TOKEN` header from [#10128](https://github.com/code-yeongyu/oh-my-openagent/pull/10128) now comes from a dedicated GitHub header module, so the updater behaves the same while the guard that keeps sync clients on their contract headers stays strict. ([#17073](https://github.com/code-yeongyu/oh-my-openagent/pull/17073))

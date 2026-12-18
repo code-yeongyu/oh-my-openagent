@@ -37,6 +37,20 @@ export type BuildChildSessionOptionsInput = {
  * to senpi's default (~/.senpi) location or an in-memory session - either would strand the
  * transcript outside stateDir/children/<taskId>/ where reconcile discovery looks.
  */
+type SessionManagerFactory = Pick<typeof SessionManager, "create" | "inMemory">
+type NewChildSessionOptions = Parameters<typeof SessionManager.create>[2]
+
+/** A start's session: persisted under the child's own dir, or in memory for an ephemeral child (senpi#8850). */
+export function createChildSessionManager(
+  factory: SessionManagerFactory,
+  spec: ChildSpec,
+  options: NewChildSessionOptions,
+): SessionManager {
+  return spec.ephemeralSession === true
+    ? factory.inMemory(spec.cwd, options)
+    : factory.create(spec.cwd, requireChildSessionDir(spec), options)
+}
+
 export function requireChildSessionDir(spec: ChildSpec): string {
   if (typeof spec.sessionDir !== "string" || spec.sessionDir.length === 0) {
     throw new RunnerError({

@@ -85,13 +85,20 @@ describe.each(["in-process", "process", "host"] as const)("a %s child runs only 
   // A tool that runs in the child's own engine: the parent's shared tool in process, a builtin elsewhere.
   const tool = { tool: runner === "in-process" ? COUNT_TOOL : "ls" }
   test.each([
-    ["is spent", ["quota"], 0],
-    ["answers model_not_found (#11355)", ["missing"], 0],
-    ["answers 400 unknown provider (#10832)", ["unknownProvider"], 0],
-    ["ran a tool and then answers 400 unknown provider (#10832)", [tool, "unknownProvider"], 1],
+    // The proxy's "unknown provider for model" is an empty credential pool: senpi retries the same model once before
+    // the hop (senpi#8865, omo#17080), so those rows answer it twice and record one extra call on the first model.
+    ["is spent", ["quota"], 0, false],
+    ["answers model_not_found (#11355)", ["missing"], 0, false],
+    ["answers 400 unknown provider (#10832)", ["unknownProvider", "unknownProvider"], 0, true],
+    [
+      "ran a tool and then answers 400 unknown provider (#10832)",
+      [tool, "unknownProvider", "unknownProvider"],
+      1,
+      true,
+    ],
   ] as const)(
     "#given a two-model chain whose first model %s #when the second works #then the child completes on the second with the same transcript and calls nothing else",
-    async (_why, steps, toolResults) => {
+    async (_why, steps, toolResults, poolRetried) => {
       // given / when
       const { record, world } = await runCategoryChild({
         runner,
@@ -106,6 +113,7 @@ describe.each(["in-process", "process", "host"] as const)("a %s child runs only 
       expect(world.calls).toEqual([
         { model: primary, toolResults: 0 },
         ...(toolResults > 0 ? [{ model: primary, toolResults }] : []),
+        ...(poolRetried ? [{ model: primary, toolResults }] : []),
         { model: second, toolResults },
       ])
     },
