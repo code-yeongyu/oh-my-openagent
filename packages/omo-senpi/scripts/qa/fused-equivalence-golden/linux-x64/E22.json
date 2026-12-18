@@ -18,11 +18,11 @@
        "content": [
         {
          "type": "text",
-         "text": "<omo-senpi-task>\nBackground task results are automatically delivered: an idle session is always woken, and a running turn receives them at its next tool boundary.\n- /tasks shows this session's children; task_output is for one midpoint status or transcript peek (mode:\"tail\" for recent output).\n- task_send always steers a message into the addressed child, while task_cancel ends it.\n- Team mail is steered into the recipient's running turn. Use task_send for updates; team mail never queues as editable follow-up work.\nIf no independent work remains, end your turn.\n</omo-senpi-task>"
+         "text": "<environment_context>\n  <cwd><sandbox>/work</cwd>\n  <current_date><ts:content.text:1></current_date>\n</environment_context>"
         },
         {
          "type": "text",
-         "text": "<environment_context>\n  <cwd><sandbox>/work</cwd>\n  <current_date><ts:content.text:1></current_date>\n</environment_context>"
+         "text": "<omo-senpi-task>\nBackground task results are automatically delivered: an idle session is always woken, and a running turn receives them at its next tool boundary.\n- /tasks shows this session's children; task_output is for one midpoint status or transcript peek (mode:\"tail\" for recent output).\n- task_send always steers a message into the addressed child, while task_cancel ends it.\n- Team mail is steered into the recipient's running turn. Use task_send for updates; team mail never queues as editable follow-up work.\nIf no independent work remains, end your turn.\n</omo-senpi-task>"
         },
         {
          "type": "text",
@@ -1781,11 +1781,11 @@
        "content": [
         {
          "type": "text",
-         "text": "<omo-senpi-task>\nBackground task results are automatically delivered: an idle session is always woken, and a running turn receives them at its next tool boundary.\n- /tasks shows this session's children; task_output is for one midpoint status or transcript peek (mode:\"tail\" for recent output).\n- task_send always steers a message into the addressed child, while task_cancel ends it.\n- Team mail is steered into the recipient's running turn. Use task_send for updates; team mail never queues as editable follow-up work.\nIf no independent work remains, end your turn.\n</omo-senpi-task>"
+         "text": "<environment_context>\n  <cwd><sandbox>/work</cwd>\n  <current_date><ts:content.text:3></current_date>\n</environment_context>"
         },
         {
          "type": "text",
-         "text": "<environment_context>\n  <cwd><sandbox>/work</cwd>\n  <current_date><ts:content.text:3></current_date>\n</environment_context>"
+         "text": "<omo-senpi-task>\nBackground task results are automatically delivered: an idle session is always woken, and a running turn receives them at its next tool boundary.\n- /tasks shows this session's children; task_output is for one midpoint status or transcript peek (mode:\"tail\" for recent output).\n- task_send always steers a message into the addressed child, while task_cancel ends it.\n- Team mail is steered into the recipient's running turn. Use task_send for updates; team mail never queues as editable follow-up work.\nIf no independent work remains, end your turn.\n</omo-senpi-task>"
         },
         {
          "type": "text",
@@ -5475,41 +5475,6 @@
      {
       "type": "entry_appended",
       "entry": {
-       "type": "custom_message",
-       "customType": "senpi-task.usage",
-       "content": "<omo-senpi-task>\nBackground task results are automatically delivered: an idle session is always woken, and a running turn receives them at its next tool boundary.\n- /tasks shows this session's children; task_output is for one midpoint status or transcript peek (mode:\"tail\" for recent output).\n- task_send always steers a message into the addressed child, while task_cancel ends it.\n- Team mail is steered into the recipient's running turn. Use task_send for updates; team mail never queues as editable follow-up work.\nIf no independent work remains, end your turn.\n</omo-senpi-task>",
-       "display": false,
-       "details": {},
-       "id": "<id:4>",
-       "parentId": "<id:3>",
-       "timestamp": "<ts:entry.timestamp:3>"
-      }
-     },
-     {
-      "type": "message_start",
-      "message": {
-       "role": "custom",
-       "customType": "senpi-task.usage",
-       "content": "<omo-senpi-task>\nBackground task results are automatically delivered: an idle session is always woken, and a running turn receives them at its next tool boundary.\n- /tasks shows this session's children; task_output is for one midpoint status or transcript peek (mode:\"tail\" for recent output).\n- task_send always steers a message into the addressed child, while task_cancel ends it.\n- Team mail is steered into the recipient's running turn. Use task_send for updates; team mail never queues as editable follow-up work.\nIf no independent work remains, end your turn.\n</omo-senpi-task>",
-       "display": false,
-       "details": {},
-       "timestamp": "<ts:message.timestamp:1>"
-      }
-     },
-     {
-      "type": "message_end",
-      "message": {
-       "role": "custom",
-       "customType": "senpi-task.usage",
-       "content": "<omo-senpi-task>\nBackground task results are automatically delivered: an idle session is always woken, and a running turn receives them at its next tool boundary.\n- /tasks shows this session's children; task_output is for one midpoint status or transcript peek (mode:\"tail\" for recent output).\n- task_send always steers a message into the addressed child, while task_cancel ends it.\n- Team mail is steered into the recipient's running turn. Use task_send for updates; team mail never queues as editable follow-up work.\nIf no independent work remains, end your turn.\n</omo-senpi-task>",
-       "display": false,
-       "details": {},
-       "timestamp": "<ts:message.timestamp:2>"
-      }
-     },
-     {
-      "type": "entry_appended",
-      "entry": {
        "type": "custom",
        "customType": "omo-memory:projection-pin",
        "data": {
@@ -5520,9 +5485,9 @@
         "compactionId": null,
         "pinnedAtMs": "<ts:data.pinnedAtMs:1>"
        },
-       "id": "<id:5>",
-       "parentId": "<id:4>",
-       "timestamp": "<ts:entry.timestamp:4>"
+       "id": "<id:4>",
+       "parentId": "<id:3>",
+       "timestamp": "<ts:entry.timestamp:3>"
       }
      },
      {
@@ -5536,9 +5501,9 @@
         "priorUserTurns": 1,
         "sessionBaselineTurns": 0
        },
-       "id": "<id:6>",
-       "parentId": "<id:5>",
-       "timestamp": "<ts:entry.timestamp:5>"
+       "id": "<id:5>",
+       "parentId": "<id:4>",
+       "timestamp": "<ts:entry.timestamp:4>"
       }
      },
      {
@@ -5559,7 +5524,7 @@
         "cwd": "<sandbox>/work",
         "currentDate": "<ts:details.currentDate:1>"
        },
-       "timestamp": "<ts:message.timestamp:3>"
+       "timestamp": "<ts:message.timestamp:1>"
       }
      },
      {
@@ -5573,6 +5538,28 @@
         "cwd": "<sandbox>/work",
         "currentDate": "<ts:details.currentDate:2>"
        },
+       "timestamp": "<ts:message.timestamp:2>"
+      }
+     },
+     {
+      "type": "message_start",
+      "message": {
+       "role": "custom",
+       "customType": "senpi-task.usage",
+       "content": "<omo-senpi-task>\nBackground task results are automatically delivered: an idle session is always woken, and a running turn receives them at its next tool boundary.\n- /tasks shows this session's children; task_output is for one midpoint status or transcript peek (mode:\"tail\" for recent output).\n- task_send always steers a message into the addressed child, while task_cancel ends it.\n- Team mail is steered into the recipient's running turn. Use task_send for updates; team mail never queues as editable follow-up work.\nIf no independent work remains, end your turn.\n</omo-senpi-task>",
+       "display": false,
+       "details": {},
+       "timestamp": "<ts:message.timestamp:3>"
+      }
+     },
+     {
+      "type": "message_end",
+      "message": {
+       "role": "custom",
+       "customType": "senpi-task.usage",
+       "content": "<omo-senpi-task>\nBackground task results are automatically delivered: an idle session is always woken, and a running turn receives them at its next tool boundary.\n- /tasks shows this session's children; task_output is for one midpoint status or transcript peek (mode:\"tail\" for recent output).\n- task_send always steers a message into the addressed child, while task_cancel ends it.\n- Team mail is steered into the recipient's running turn. Use task_send for updates; team mail never queues as editable follow-up work.\nIf no independent work remains, end your turn.\n</omo-senpi-task>",
+       "display": false,
+       "details": {},
        "timestamp": "<ts:message.timestamp:4>"
       }
      },
@@ -5606,9 +5593,9 @@
       "type": "entry_appended",
       "entry": {
        "type": "message",
-       "id": "<id:7>",
-       "parentId": "<id:8>",
-       "timestamp": "<ts:entry.timestamp:6>",
+       "id": "<id:6>",
+       "parentId": "<id:7>",
+       "timestamp": "<ts:entry.timestamp:5>",
        "message": {
         "role": "user",
         "content": [
@@ -5669,7 +5656,7 @@
        "content": [
         {
          "type": "toolCall",
-         "id": "<id:9>",
+         "id": "<id:8>",
          "name": "task",
          "arguments": {
           "category": "eqcat",
@@ -5700,7 +5687,7 @@
        },
        "stopReason": "pending",
        "timestamp": "<ts:message.timestamp:12>",
-       "responseId": "<id:10>"
+       "responseId": "<id:9>"
       },
       "streaming": true
      },
@@ -5723,7 +5710,7 @@
       "assistantMessageEvent": {
        "type": "toolcall_start",
        "contentIndex": 0,
-       "id": "<id:9>",
+       "id": "<id:8>",
        "toolName": "task"
       },
       "resolvedToolName": "task"
@@ -5771,7 +5758,7 @@
        "contentIndex": 0,
        "toolCall": {
         "type": "toolCall",
-        "id": "<id:9>",
+        "id": "<id:8>",
         "name": "task",
         "arguments": {
          "category": "eqcat",
@@ -5790,7 +5777,7 @@
        "content": [
         {
          "type": "toolCall",
-         "id": "<id:9>",
+         "id": "<id:8>",
          "name": "task",
          "arguments": {
           "category": "eqcat",
@@ -5819,7 +5806,7 @@
        },
        "stopReason": "toolUse",
        "timestamp": "<ts:message.timestamp:13>",
-       "responseId": "<id:10>",
+       "responseId": "<id:9>",
        "rawStopReason": "tool_calls",
        "thinkingLevel": "off",
        "timing": {
@@ -5834,15 +5821,15 @@
       "type": "entry_appended",
       "entry": {
        "type": "message",
-       "id": "<id:11>",
-       "parentId": "<id:12>",
-       "timestamp": "<ts:entry.timestamp:7>",
+       "id": "<id:10>",
+       "parentId": "<id:11>",
+       "timestamp": "<ts:entry.timestamp:6>",
        "message": {
         "role": "assistant",
         "content": [
          {
           "type": "toolCall",
-          "id": "<id:9>",
+          "id": "<id:8>",
           "name": "task",
           "arguments": {
            "category": "eqcat",
@@ -5871,7 +5858,7 @@
         },
         "stopReason": "toolUse",
         "timestamp": "<ts:message.timestamp:14>",
-        "responseId": "<id:10>",
+        "responseId": "<id:9>",
         "rawStopReason": "tool_calls",
         "thinkingLevel": "off",
         "timing": {
@@ -5885,7 +5872,7 @@
      },
      {
       "type": "tool_execution_start",
-      "toolCallId": "<id:9>",
+      "toolCallId": "<id:8>",
       "toolName": "task",
       "args": {
        "category": "eqcat",
@@ -5899,7 +5886,7 @@
       "hookRunId": "call_task:PreToolUse:0",
       "hookName": "PreToolUse",
       "toolName": "task",
-      "toolCallId": "<id:9>",
+      "toolCallId": "<id:8>",
       "extensionPath": "<builtin:loop-guard>",
       "startedAt": "<ts:turn.startedAt:1>",
       "phase": "start",
@@ -5910,7 +5897,7 @@
       "hookRunId": "call_task:PreToolUse:0",
       "hookName": "PreToolUse",
       "toolName": "task",
-      "toolCallId": "<id:9>",
+      "toolCallId": "<id:8>",
       "extensionPath": "<builtin:loop-guard>",
       "startedAt": "<ts:turn.startedAt:2>",
       "phase": "end",
@@ -5923,7 +5910,7 @@
       "hookRunId": "call_task:PreToolUse:1",
       "hookName": "PreToolUse",
       "toolName": "task",
-      "toolCallId": "<id:9>",
+      "toolCallId": "<id:8>",
       "extensionPath": "<builtin:moved-path-guard>",
       "startedAt": "<ts:turn.startedAt:3>",
       "phase": "start",
@@ -5934,7 +5921,7 @@
       "hookRunId": "call_task:PreToolUse:1",
       "hookName": "PreToolUse",
       "toolName": "task",
-      "toolCallId": "<id:9>",
+      "toolCallId": "<id:8>",
       "extensionPath": "<builtin:moved-path-guard>",
       "startedAt": "<ts:turn.startedAt:4>",
       "phase": "end",
@@ -5947,7 +5934,7 @@
       "hookRunId": "call_task:PreToolUse:2",
       "hookName": "PreToolUse",
       "toolName": "task",
-      "toolCallId": "<id:9>",
+      "toolCallId": "<id:8>",
       "extensionPath": "<builtin:kill-guard>",
       "startedAt": "<ts:turn.startedAt:5>",
       "phase": "start",
@@ -5958,7 +5945,7 @@
       "hookRunId": "call_task:PreToolUse:2",
       "hookName": "PreToolUse",
       "toolName": "task",
-      "toolCallId": "<id:9>",
+      "toolCallId": "<id:8>",
       "extensionPath": "<builtin:kill-guard>",
       "startedAt": "<ts:turn.startedAt:6>",
       "phase": "end",
@@ -5971,7 +5958,7 @@
       "hookRunId": "call_task:PreToolUse:3",
       "hookName": "PreToolUse",
       "toolName": "task",
-      "toolCallId": "<id:9>",
+      "toolCallId": "<id:8>",
       "extensionPath": "<builtin:hooks>",
       "startedAt": "<ts:turn.startedAt:7>",
       "phase": "start",
@@ -5982,7 +5969,7 @@
       "hookRunId": "call_task:PreToolUse:3",
       "hookName": "PreToolUse",
       "toolName": "task",
-      "toolCallId": "<id:9>",
+      "toolCallId": "<id:8>",
       "extensionPath": "<builtin:hooks>",
       "startedAt": "<ts:turn.startedAt:8>",
       "phase": "end",
@@ -5995,7 +5982,7 @@
       "hookRunId": "call_task:PreToolUse:4",
       "hookName": "PreToolUse",
       "toolName": "task",
-      "toolCallId": "<id:9>",
+      "toolCallId": "<id:8>",
       "extensionPath": "<builtin:permission-system>",
       "startedAt": "<ts:turn.startedAt:9>",
       "phase": "start",
@@ -6006,7 +5993,7 @@
       "hookRunId": "call_task:PreToolUse:4",
       "hookName": "PreToolUse",
       "toolName": "task",
-      "toolCallId": "<id:9>",
+      "toolCallId": "<id:8>",
       "extensionPath": "<builtin:permission-system>",
       "startedAt": "<ts:turn.startedAt:10>",
       "phase": "end",
@@ -6019,7 +6006,7 @@
       "hookRunId": "call_task:PreToolUse:5",
       "hookName": "PreToolUse",
       "toolName": "task",
-      "toolCallId": "<id:9>",
+      "toolCallId": "<id:8>",
       "extensionPath": "<builtin:terminal>",
       "startedAt": "<ts:turn.startedAt:11>",
       "phase": "start",
@@ -6030,7 +6017,7 @@
       "hookRunId": "call_task:PreToolUse:5",
       "hookName": "PreToolUse",
       "toolName": "task",
-      "toolCallId": "<id:9>",
+      "toolCallId": "<id:8>",
       "extensionPath": "<builtin:terminal>",
       "startedAt": "<ts:turn.startedAt:12>",
       "phase": "end",
@@ -6043,7 +6030,7 @@
       "hookRunId": "call_task:PreToolUse:6",
       "hookName": "PreToolUse",
       "toolName": "task",
-      "toolCallId": "<id:9>",
+      "toolCallId": "<id:8>",
       "extensionPath": "<builtin:compaction>",
       "startedAt": "<ts:turn.startedAt:13>",
       "phase": "start",
@@ -6054,7 +6041,7 @@
       "hookRunId": "call_task:PreToolUse:6",
       "hookName": "PreToolUse",
       "toolName": "task",
-      "toolCallId": "<id:9>",
+      "toolCallId": "<id:8>",
       "extensionPath": "<builtin:compaction>",
       "startedAt": "<ts:turn.startedAt:14>",
       "phase": "end",
@@ -6067,7 +6054,7 @@
       "hookRunId": "call_task:PreToolUse:7",
       "hookName": "PreToolUse",
       "toolName": "task",
-      "toolCallId": "<id:9>",
+      "toolCallId": "<id:8>",
       "extensionPath": "<omo-repo>/packages/omo-senpi/plugin/extensions/omo.js",
       "startedAt": "<ts:turn.startedAt:15>",
       "phase": "start",
@@ -6078,7 +6065,7 @@
       "hookRunId": "call_task:PreToolUse:7",
       "hookName": "PreToolUse",
       "toolName": "task",
-      "toolCallId": "<id:9>",
+      "toolCallId": "<id:8>",
       "extensionPath": "<omo-repo>/packages/omo-senpi/plugin/extensions/omo.js",
       "startedAt": "<ts:turn.startedAt:16>",
       "phase": "end",
@@ -6091,7 +6078,7 @@
       "hookRunId": "call_task:PreToolUse:8",
       "hookName": "PreToolUse",
       "toolName": "task",
-      "toolCallId": "<id:9>",
+      "toolCallId": "<id:8>",
       "extensionPath": "<omo-repo>/packages/omo-senpi/plugin/extensions/omo.js",
       "startedAt": "<ts:turn.startedAt:17>",
       "phase": "start",
@@ -6102,7 +6089,7 @@
       "hookRunId": "call_task:PreToolUse:8",
       "hookName": "PreToolUse",
       "toolName": "task",
-      "toolCallId": "<id:9>",
+      "toolCallId": "<id:8>",
       "extensionPath": "<omo-repo>/packages/omo-senpi/plugin/extensions/omo.js",
       "startedAt": "<ts:turn.startedAt:18>",
       "phase": "end",
@@ -6115,7 +6102,7 @@
       "hookRunId": "call_task:PreToolUse:9",
       "hookName": "PreToolUse",
       "toolName": "task",
-      "toolCallId": "<id:9>",
+      "toolCallId": "<id:8>",
       "extensionPath": "<omo-repo>/packages/omo-senpi/plugin/extensions/omo.js",
       "startedAt": "<ts:turn.startedAt:19>",
       "phase": "start",
@@ -6126,7 +6113,7 @@
       "hookRunId": "call_task:PreToolUse:9",
       "hookName": "PreToolUse",
       "toolName": "task",
-      "toolCallId": "<id:9>",
+      "toolCallId": "<id:8>",
       "extensionPath": "<omo-repo>/packages/omo-senpi/plugin/extensions/omo.js",
       "startedAt": "<ts:turn.startedAt:20>",
       "phase": "end",
@@ -6139,7 +6126,7 @@
       "hookRunId": "call_task:PreToolUse:10",
       "hookName": "PreToolUse",
       "toolName": "task",
-      "toolCallId": "<id:9>",
+      "toolCallId": "<id:8>",
       "extensionPath": "<omo-repo>/packages/omo-senpi/plugin/extensions/omo.js",
       "startedAt": "<ts:turn.startedAt:21>",
       "phase": "start",
@@ -6150,7 +6137,7 @@
       "hookRunId": "call_task:PreToolUse:10",
       "hookName": "PreToolUse",
       "toolName": "task",
-      "toolCallId": "<id:9>",
+      "toolCallId": "<id:8>",
       "extensionPath": "<omo-repo>/packages/omo-senpi/plugin/extensions/omo.js",
       "startedAt": "<ts:turn.startedAt:22>",
       "phase": "end",
@@ -6163,7 +6150,7 @@
       "hookRunId": "call_task:PreToolUse:11",
       "hookName": "PreToolUse",
       "toolName": "task",
-      "toolCallId": "<id:9>",
+      "toolCallId": "<id:8>",
       "extensionPath": "<omo-repo>/packages/omo-senpi/plugin/extensions/omo.js",
       "startedAt": "<ts:turn.startedAt:23>",
       "phase": "start",
@@ -6174,7 +6161,7 @@
       "hookRunId": "call_task:PreToolUse:11",
       "hookName": "PreToolUse",
       "toolName": "task",
-      "toolCallId": "<id:9>",
+      "toolCallId": "<id:8>",
       "extensionPath": "<omo-repo>/packages/omo-senpi/plugin/extensions/omo.js",
       "startedAt": "<ts:turn.startedAt:24>",
       "phase": "end",
@@ -6187,7 +6174,7 @@
       "hookRunId": "call_task:PreToolUse:12",
       "hookName": "PreToolUse",
       "toolName": "task",
-      "toolCallId": "<id:9>",
+      "toolCallId": "<id:8>",
       "extensionPath": "<omo-repo>/packages/omo-senpi/plugin/extensions/omo.js",
       "startedAt": "<ts:turn.startedAt:25>",
       "phase": "start",
@@ -6198,7 +6185,7 @@
       "hookRunId": "call_task:PreToolUse:12",
       "hookName": "PreToolUse",
       "toolName": "task",
-      "toolCallId": "<id:9>",
+      "toolCallId": "<id:8>",
       "extensionPath": "<omo-repo>/packages/omo-senpi/plugin/extensions/omo.js",
       "startedAt": "<ts:turn.startedAt:26>",
       "phase": "end",
@@ -6211,7 +6198,7 @@
       "hookRunId": "call_task:PreToolUse:13",
       "hookName": "PreToolUse",
       "toolName": "task",
-      "toolCallId": "<id:9>",
+      "toolCallId": "<id:8>",
       "extensionPath": "<omo-repo>/packages/omo-senpi/plugin/extensions/omo.js",
       "startedAt": "<ts:turn.startedAt:27>",
       "phase": "start",
@@ -6222,7 +6209,7 @@
       "hookRunId": "call_task:PreToolUse:13",
       "hookName": "PreToolUse",
       "toolName": "task",
-      "toolCallId": "<id:9>",
+      "toolCallId": "<id:8>",
       "extensionPath": "<omo-repo>/packages/omo-senpi/plugin/extensions/omo.js",
       "startedAt": "<ts:turn.startedAt:28>",
       "phase": "end",
@@ -6235,7 +6222,7 @@
       "hookRunId": "call_task:PreToolUse:14",
       "hookName": "PreToolUse",
       "toolName": "task",
-      "toolCallId": "<id:9>",
+      "toolCallId": "<id:8>",
       "extensionPath": "<omo-repo>/packages/omo-senpi/plugin/extensions/omo.js",
       "startedAt": "<ts:turn.startedAt:29>",
       "phase": "start",
@@ -6246,7 +6233,7 @@
       "hookRunId": "call_task:PreToolUse:14",
       "hookName": "PreToolUse",
       "toolName": "task",
-      "toolCallId": "<id:9>",
+      "toolCallId": "<id:8>",
       "extensionPath": "<omo-repo>/packages/omo-senpi/plugin/extensions/omo.js",
       "startedAt": "<ts:turn.startedAt:30>",
       "phase": "end",
@@ -6259,7 +6246,7 @@
       "hookRunId": "call_task:PreToolUse:15",
       "hookName": "PreToolUse",
       "toolName": "task",
-      "toolCallId": "<id:9>",
+      "toolCallId": "<id:8>",
       "extensionPath": "<omo-repo>/packages/omo-senpi/plugin/extensions/omo.js",
       "startedAt": "<ts:turn.startedAt:31>",
       "phase": "start",
@@ -6270,7 +6257,7 @@
       "hookRunId": "call_task:PreToolUse:15",
       "hookName": "PreToolUse",
       "toolName": "task",
-      "toolCallId": "<id:9>",
+      "toolCallId": "<id:8>",
       "extensionPath": "<omo-repo>/packages/omo-senpi/plugin/extensions/omo.js",
       "startedAt": "<ts:turn.startedAt:32>",
       "phase": "end",
@@ -6280,7 +6267,7 @@
      },
      {
       "type": "tool_execution_update",
-      "toolCallId": "<id:9>",
+      "toolCallId": "<id:8>",
       "toolName": "task",
       "args": {
        "prompt": "say CHILD-DONE",
@@ -6333,7 +6320,7 @@
      },
      {
       "type": "tool_execution_update",
-      "toolCallId": "<id:9>",
+      "toolCallId": "<id:8>",
       "toolName": "task",
       "args": {
        "prompt": "say CHILD-DONE",
@@ -6392,7 +6379,7 @@
       "hookRunId": "call_task:PostToolUse:16",
       "hookName": "PostToolUse",
       "toolName": "task",
-      "toolCallId": "<id:9>",
+      "toolCallId": "<id:8>",
       "extensionPath": "<builtin:hooks>",
       "startedAt": "<ts:turn.startedAt:33>",
       "phase": "start",
@@ -6403,7 +6390,7 @@
       "hookRunId": "call_task:PostToolUse:16",
       "hookName": "PostToolUse",
       "toolName": "task",
-      "toolCallId": "<id:9>",
+      "toolCallId": "<id:8>",
       "extensionPath": "<builtin:hooks>",
       "startedAt": "<ts:turn.startedAt:34>",
       "phase": "end",
@@ -6416,7 +6403,7 @@
       "hookRunId": "call_task:PostToolUse:17",
       "hookName": "PostToolUse",
       "toolName": "task",
-      "toolCallId": "<id:9>",
+      "toolCallId": "<id:8>",
       "extensionPath": "<builtin:permission-system>",
       "startedAt": "<ts:turn.startedAt:35>",
       "phase": "start",
@@ -6427,7 +6414,7 @@
       "hookRunId": "call_task:PostToolUse:17",
       "hookName": "PostToolUse",
       "toolName": "task",
-      "toolCallId": "<id:9>",
+      "toolCallId": "<id:8>",
       "extensionPath": "<builtin:permission-system>",
       "startedAt": "<ts:turn.startedAt:36>",
       "phase": "end",
@@ -6440,7 +6427,7 @@
       "hookRunId": "call_task:PostToolUse:18",
       "hookName": "PostToolUse",
       "toolName": "task",
-      "toolCallId": "<id:9>",
+      "toolCallId": "<id:8>",
       "extensionPath": "<builtin:rules>",
       "startedAt": "<ts:turn.startedAt:37>",
       "phase": "start",
@@ -6451,7 +6438,7 @@
       "hookRunId": "call_task:PostToolUse:18",
       "hookName": "PostToolUse",
       "toolName": "task",
-      "toolCallId": "<id:9>",
+      "toolCallId": "<id:8>",
       "extensionPath": "<builtin:rules>",
       "startedAt": "<ts:turn.startedAt:38>",
       "phase": "end",
@@ -6464,7 +6451,7 @@
       "hookRunId": "call_task:PostToolUse:19",
       "hookName": "PostToolUse",
       "toolName": "task",
-      "toolCallId": "<id:9>",
+      "toolCallId": "<id:8>",
       "extensionPath": "<omo-repo>/packages/omo-senpi/plugin/extensions/omo.js",
       "startedAt": "<ts:turn.startedAt:39>",
       "phase": "start",
@@ -6475,7 +6462,7 @@
       "hookRunId": "call_task:PostToolUse:19",
       "hookName": "PostToolUse",
       "toolName": "task",
-      "toolCallId": "<id:9>",
+      "toolCallId": "<id:8>",
       "extensionPath": "<omo-repo>/packages/omo-senpi/plugin/extensions/omo.js",
       "startedAt": "<ts:turn.startedAt:40>",
       "phase": "end",
@@ -6488,7 +6475,7 @@
       "hookRunId": "call_task:PostToolUse:20",
       "hookName": "PostToolUse",
       "toolName": "task",
-      "toolCallId": "<id:9>",
+      "toolCallId": "<id:8>",
       "extensionPath": "<omo-repo>/packages/omo-senpi/plugin/extensions/omo.js",
       "startedAt": "<ts:turn.startedAt:41>",
       "phase": "start",
@@ -6499,7 +6486,7 @@
       "hookRunId": "call_task:PostToolUse:20",
       "hookName": "PostToolUse",
       "toolName": "task",
-      "toolCallId": "<id:9>",
+      "toolCallId": "<id:8>",
       "extensionPath": "<omo-repo>/packages/omo-senpi/plugin/extensions/omo.js",
       "startedAt": "<ts:turn.startedAt:42>",
       "phase": "end",
@@ -6512,7 +6499,7 @@
       "hookRunId": "call_task:PostToolUse:21",
       "hookName": "PostToolUse",
       "toolName": "task",
-      "toolCallId": "<id:9>",
+      "toolCallId": "<id:8>",
       "extensionPath": "<omo-repo>/packages/omo-senpi/plugin/extensions/omo.js",
       "startedAt": "<ts:turn.startedAt:43>",
       "phase": "start",
@@ -6523,7 +6510,7 @@
       "hookRunId": "call_task:PostToolUse:21",
       "hookName": "PostToolUse",
       "toolName": "task",
-      "toolCallId": "<id:9>",
+      "toolCallId": "<id:8>",
       "extensionPath": "<omo-repo>/packages/omo-senpi/plugin/extensions/omo.js",
       "startedAt": "<ts:turn.startedAt:44>",
       "phase": "end",
@@ -6536,7 +6523,7 @@
       "hookRunId": "call_task:PostToolUse:22",
       "hookName": "PostToolUse",
       "toolName": "task",
-      "toolCallId": "<id:9>",
+      "toolCallId": "<id:8>",
       "extensionPath": "<omo-repo>/packages/omo-senpi/plugin/extensions/omo.js",
       "startedAt": "<ts:turn.startedAt:45>",
       "phase": "start",
@@ -6547,7 +6534,7 @@
       "hookRunId": "call_task:PostToolUse:22",
       "hookName": "PostToolUse",
       "toolName": "task",
-      "toolCallId": "<id:9>",
+      "toolCallId": "<id:8>",
       "extensionPath": "<omo-repo>/packages/omo-senpi/plugin/extensions/omo.js",
       "startedAt": "<ts:turn.startedAt:46>",
       "phase": "end",
@@ -6560,7 +6547,7 @@
       "hookRunId": "call_task:PostToolUse:23",
       "hookName": "PostToolUse",
       "toolName": "task",
-      "toolCallId": "<id:9>",
+      "toolCallId": "<id:8>",
       "extensionPath": "<omo-repo>/packages/omo-senpi/plugin/extensions/omo.js",
       "startedAt": "<ts:turn.startedAt:47>",
       "phase": "start",
@@ -6571,7 +6558,7 @@
       "hookRunId": "call_task:PostToolUse:23",
       "hookName": "PostToolUse",
       "toolName": "task",
-      "toolCallId": "<id:9>",
+      "toolCallId": "<id:8>",
       "extensionPath": "<omo-repo>/packages/omo-senpi/plugin/extensions/omo.js",
       "startedAt": "<ts:turn.startedAt:48>",
       "phase": "end",
@@ -6584,7 +6571,7 @@
       "hookRunId": "call_task:PostToolUse:24",
       "hookName": "PostToolUse",
       "toolName": "task",
-      "toolCallId": "<id:9>",
+      "toolCallId": "<id:8>",
       "extensionPath": "<omo-repo>/packages/omo-senpi/plugin/extensions/omo.js",
       "startedAt": "<ts:turn.startedAt:49>",
       "phase": "start",
@@ -6595,7 +6582,7 @@
       "hookRunId": "call_task:PostToolUse:24",
       "hookName": "PostToolUse",
       "toolName": "task",
-      "toolCallId": "<id:9>",
+      "toolCallId": "<id:8>",
       "extensionPath": "<omo-repo>/packages/omo-senpi/plugin/extensions/omo.js",
       "startedAt": "<ts:turn.startedAt:50>",
       "phase": "end",
@@ -6608,7 +6595,7 @@
       "hookRunId": "call_task:PostToolUse:25",
       "hookName": "PostToolUse",
       "toolName": "task",
-      "toolCallId": "<id:9>",
+      "toolCallId": "<id:8>",
       "extensionPath": "<omo-repo>/packages/omo-senpi/plugin/extensions/omo.js",
       "startedAt": "<ts:turn.startedAt:51>",
       "phase": "start",
@@ -6619,7 +6606,7 @@
       "hookRunId": "call_task:PostToolUse:25",
       "hookName": "PostToolUse",
       "toolName": "task",
-      "toolCallId": "<id:9>",
+      "toolCallId": "<id:8>",
       "extensionPath": "<omo-repo>/packages/omo-senpi/plugin/extensions/omo.js",
       "startedAt": "<ts:turn.startedAt:52>",
       "phase": "end",
@@ -6632,7 +6619,7 @@
       "hookRunId": "call_task:PostToolUse:26",
       "hookName": "PostToolUse",
       "toolName": "task",
-      "toolCallId": "<id:9>",
+      "toolCallId": "<id:8>",
       "extensionPath": "<omo-repo>/packages/omo-senpi/plugin/extensions/omo.js",
       "startedAt": "<ts:turn.startedAt:53>",
       "phase": "start",
@@ -6643,7 +6630,7 @@
       "hookRunId": "call_task:PostToolUse:26",
       "hookName": "PostToolUse",
       "toolName": "task",
-      "toolCallId": "<id:9>",
+      "toolCallId": "<id:8>",
       "extensionPath": "<omo-repo>/packages/omo-senpi/plugin/extensions/omo.js",
       "startedAt": "<ts:turn.startedAt:54>",
       "phase": "end",
@@ -6656,7 +6643,7 @@
       "hookRunId": "call_task:PostToolUse:27",
       "hookName": "PostToolUse",
       "toolName": "task",
-      "toolCallId": "<id:9>",
+      "toolCallId": "<id:8>",
       "extensionPath": "<omo-repo>/packages/omo-senpi/plugin/extensions/omo.js",
       "startedAt": "<ts:turn.startedAt:55>",
       "phase": "start",
@@ -6667,7 +6654,7 @@
       "hookRunId": "call_task:PostToolUse:27",
       "hookName": "PostToolUse",
       "toolName": "task",
-      "toolCallId": "<id:9>",
+      "toolCallId": "<id:8>",
       "extensionPath": "<omo-repo>/packages/omo-senpi/plugin/extensions/omo.js",
       "startedAt": "<ts:turn.startedAt:56>",
       "phase": "end",
@@ -6680,7 +6667,7 @@
       "hookRunId": "call_task:PostToolUse:28",
       "hookName": "PostToolUse",
       "toolName": "task",
-      "toolCallId": "<id:9>",
+      "toolCallId": "<id:8>",
       "extensionPath": "<omo-repo>/packages/omo-senpi/plugin/extensions/omo.js",
       "startedAt": "<ts:turn.startedAt:57>",
       "phase": "start",
@@ -6691,7 +6678,7 @@
       "hookRunId": "call_task:PostToolUse:28",
       "hookName": "PostToolUse",
       "toolName": "task",
-      "toolCallId": "<id:9>",
+      "toolCallId": "<id:8>",
       "extensionPath": "<omo-repo>/packages/omo-senpi/plugin/extensions/omo.js",
       "startedAt": "<ts:turn.startedAt:58>",
       "phase": "end",
@@ -6704,7 +6691,7 @@
       "hookRunId": "call_task:PostToolUse:29",
       "hookName": "PostToolUse",
       "toolName": "task",
-      "toolCallId": "<id:9>",
+      "toolCallId": "<id:8>",
       "extensionPath": "<omo-repo>/packages/omo-senpi/plugin/extensions/omo.js",
       "startedAt": "<ts:turn.startedAt:59>",
       "phase": "start",
@@ -6715,7 +6702,7 @@
       "hookRunId": "call_task:PostToolUse:29",
       "hookName": "PostToolUse",
       "toolName": "task",
-      "toolCallId": "<id:9>",
+      "toolCallId": "<id:8>",
       "extensionPath": "<omo-repo>/packages/omo-senpi/plugin/extensions/omo.js",
       "startedAt": "<ts:turn.startedAt:60>",
       "phase": "end",
@@ -6728,7 +6715,7 @@
       "hookRunId": "call_task:PostToolUse:30",
       "hookName": "PostToolUse",
       "toolName": "task",
-      "toolCallId": "<id:9>",
+      "toolCallId": "<id:8>",
       "extensionPath": "<omo-repo>/packages/omo-senpi/plugin/extensions/omo.js",
       "startedAt": "<ts:turn.startedAt:61>",
       "phase": "start",
@@ -6739,7 +6726,7 @@
       "hookRunId": "call_task:PostToolUse:30",
       "hookName": "PostToolUse",
       "toolName": "task",
-      "toolCallId": "<id:9>",
+      "toolCallId": "<id:8>",
       "extensionPath": "<omo-repo>/packages/omo-senpi/plugin/extensions/omo.js",
       "startedAt": "<ts:turn.startedAt:62>",
       "phase": "end",
@@ -6749,7 +6736,7 @@
      },
      {
       "type": "tool_execution_end",
-      "toolCallId": "<id:9>",
+      "toolCallId": "<id:8>",
       "toolName": "task",
       "result": {
        "content": [
@@ -6801,7 +6788,7 @@
       "type": "message_start",
       "message": {
        "role": "toolResult",
-       "toolCallId": "<id:9>",
+       "toolCallId": "<id:8>",
        "toolName": "task",
        "content": [
         {
@@ -6853,7 +6840,7 @@
       "type": "message_end",
       "message": {
        "role": "toolResult",
-       "toolCallId": "<id:9>",
+       "toolCallId": "<id:8>",
        "toolName": "task",
        "content": [
         {
@@ -6905,12 +6892,12 @@
       "type": "entry_appended",
       "entry": {
        "type": "message",
-       "id": "<id:13>",
-       "parentId": "<id:11>",
-       "timestamp": "<ts:entry.timestamp:8>",
+       "id": "<id:12>",
+       "parentId": "<id:10>",
+       "timestamp": "<ts:entry.timestamp:7>",
        "message": {
         "role": "toolResult",
-        "toolCallId": "<id:9>",
+        "toolCallId": "<id:8>",
         "toolName": "task",
         "content": [
          {
@@ -6966,7 +6953,7 @@
        "content": [
         {
          "type": "toolCall",
-         "id": "<id:9>",
+         "id": "<id:8>",
          "name": "task",
          "arguments": {
           "category": "eqcat",
@@ -6995,7 +6982,7 @@
        },
        "stopReason": "toolUse",
        "timestamp": "<ts:message.timestamp:18>",
-       "responseId": "<id:10>",
+       "responseId": "<id:9>",
        "rawStopReason": "tool_calls",
        "thinkingLevel": "off",
        "timing": {
@@ -7008,7 +6995,7 @@
       "toolResults": [
        {
         "role": "toolResult",
-        "toolCallId": "<id:9>",
+        "toolCallId": "<id:8>",
         "toolName": "task",
         "content": [
          {
@@ -7084,7 +7071,7 @@
        },
        "stopReason": "pending",
        "timestamp": "<ts:message.timestamp:19>",
-       "responseId": "<id:10>"
+       "responseId": "<id:9>"
       },
       "streaming": true
      },
@@ -7182,7 +7169,7 @@
        },
        "stopReason": "stop",
        "timestamp": "<ts:message.timestamp:20>",
-       "responseId": "<id:10>",
+       "responseId": "<id:9>",
        "rawStopReason": "stop",
        "thinkingLevel": "off",
        "timing": {
@@ -7197,9 +7184,9 @@
       "type": "entry_appended",
       "entry": {
        "type": "message",
-       "id": "<id:14>",
-       "parentId": "<id:13>",
-       "timestamp": "<ts:entry.timestamp:9>",
+       "id": "<id:13>",
+       "parentId": "<id:12>",
+       "timestamp": "<ts:entry.timestamp:8>",
        "message": {
         "role": "assistant",
         "content": [
@@ -7227,7 +7214,7 @@
         },
         "stopReason": "stop",
         "timestamp": "<ts:message.timestamp:21>",
-        "responseId": "<id:10>",
+        "responseId": "<id:9>",
         "rawStopReason": "stop",
         "thinkingLevel": "off",
         "timing": {
@@ -7268,7 +7255,7 @@
        },
        "stopReason": "stop",
        "timestamp": "<ts:message.timestamp:22>",
-       "responseId": "<id:10>",
+       "responseId": "<id:9>",
        "rawStopReason": "stop",
        "thinkingLevel": "off",
        "timing": {
@@ -7288,11 +7275,11 @@
        "data": {
         "count": 0,
         "sessionId": "<uuid:1>",
-        "turnKey": "1:<id:14>"
+        "turnKey": "1:<id:13>"
        },
-       "id": "<id:15>",
-       "parentId": "<id:14>",
-       "timestamp": "<ts:entry.timestamp:10>"
+       "id": "<id:14>",
+       "parentId": "<id:13>",
+       "timestamp": "<ts:entry.timestamp:9>"
       }
      },
      {
@@ -7310,6 +7297,14 @@
         "timestamp": "<ts:messages.timestamp:1>"
        },
        {
+        "role": "custom",
+        "customType": "senpi-task.usage",
+        "content": "<omo-senpi-task>\nBackground task results are automatically delivered: an idle session is always woken, and a running turn receives them at its next tool boundary.\n- /tasks shows this session's children; task_output is for one midpoint status or transcript peek (mode:\"tail\" for recent output).\n- task_send always steers a message into the addressed child, while task_cancel ends it.\n- Team mail is steered into the recipient's running turn. Use task_send for updates; team mail never queues as editable follow-up work.\nIf no independent work remains, end your turn.\n</omo-senpi-task>",
+        "display": false,
+        "details": {},
+        "timestamp": "<ts:messages.timestamp:2>"
+       },
+       {
         "role": "user",
         "content": [
          {
@@ -7317,28 +7312,28 @@
           "text": "delegate one foreground sub-agent"
          }
         ],
-        "timestamp": "<ts:messages.timestamp:2>"
+        "timestamp": "<ts:messages.timestamp:3>"
        },
        {
         "role": "custom",
         "customType": "senpi.todo-first-turn",
         "content": "<system-reminder>\nThis is the first request of the session. Use the available tools to do the requested work. For planning, call the todo tool with op \"init\" and a phased list covering the whole request end to end, with only the phases this request needs - a question is one task, and its reply is the answer itself, with no handoff block. Give every task a unique 5-10 word label; phase names are short noun phrases. Use other available tools alongside init or immediately afterward in this same turn. Planning does not restrict tool access. If blocked, describe the specific blocker based on the tools actually offered.\n</system-reminder>",
         "display": false,
-        "timestamp": "<ts:messages.timestamp:3>"
+        "timestamp": "<ts:messages.timestamp:4>"
        },
        {
         "role": "custom",
         "customType": "omo-onboarding:context",
         "content": "Answer fully; greet in their language; offer a one-line tour. On request/acceptance: Follow the built-in `onboarding` skill. Migration inventory (from the same scan omo setup runs): \n\nOnboarding scan <uuid:3> (the same scan omo setup and the desktop app run; one row per found item):\n- detect senpi [harness: found] - 0 login(s), 0 importable\nValue summary: nothing found to carry over.",
         "display": false,
-        "timestamp": "<ts:messages.timestamp:4>"
+        "timestamp": "<ts:messages.timestamp:5>"
        },
        {
         "role": "assistant",
         "content": [
          {
           "type": "toolCall",
-          "id": "<id:9>",
+          "id": "<id:8>",
           "name": "task",
           "arguments": {
            "category": "eqcat",
@@ -7366,8 +7361,8 @@
          }
         },
         "stopReason": "toolUse",
-        "timestamp": "<ts:messages.timestamp:5>",
-        "responseId": "<id:10>",
+        "timestamp": "<ts:messages.timestamp:6>",
+        "responseId": "<id:9>",
         "rawStopReason": "tool_calls",
         "thinkingLevel": "off",
         "timing": {
@@ -7379,7 +7374,7 @@
        },
        {
         "role": "toolResult",
-        "toolCallId": "<id:9>",
+        "toolCallId": "<id:8>",
         "toolName": "task",
         "content": [
          {
@@ -7424,7 +7419,7 @@
          "run_in_background": false
         },
         "isError": false,
-        "timestamp": "<ts:messages.timestamp:6>"
+        "timestamp": "<ts:messages.timestamp:7>"
        },
        {
         "role": "assistant",
@@ -7452,8 +7447,8 @@
          }
         },
         "stopReason": "stop",
-        "timestamp": "<ts:messages.timestamp:7>",
-        "responseId": "<id:10>",
+        "timestamp": "<ts:messages.timestamp:8>",
+        "responseId": "<id:9>",
         "rawStopReason": "stop",
         "thinkingLevel": "off",
         "timing": {
@@ -7506,9 +7501,9 @@
         "runActive": true,
         "interrupted": false
        },
-       "id": "<id:16>",
-       "parentId": "<id:6>",
-       "timestamp": "<ts:entry.timestamp:11>"
+       "id": "<id:15>",
+       "parentId": "<id:5>",
+       "timestamp": "<ts:entry.timestamp:10>"
       }
      },
      {
@@ -7631,7 +7626,7 @@
        "activity": {
         "kind": "tool",
         "toolName": "task",
-        "toolCallId": "<id:9>",
+        "toolCallId": "<id:8>",
         "since": "<ts:activity.since:2>",
         "outstanding": 1
        },
@@ -7771,9 +7766,9 @@
          "deadlineStop": false
         }
        },
-       "id": "<id:17>",
-       "parentId": "<id:15>",
-       "timestamp": "<ts:entry.timestamp:12>"
+       "id": "<id:16>",
+       "parentId": "<id:14>",
+       "timestamp": "<ts:entry.timestamp:11>"
       }
      },
      {
@@ -8144,16 +8139,6 @@
      "timestamp": "<ts:entries.timestamp:5>"
     },
     {
-     "type": "custom_message",
-     "customType": "senpi-task.usage",
-     "content": "<omo-senpi-task>\nBackground task results are automatically delivered: an idle session is always woken, and a running turn receives them at its next tool boundary.\n- /tasks shows this session's children; task_output is for one midpoint status or transcript peek (mode:\"tail\" for recent output).\n- task_send always steers a message into the addressed child, while task_cancel ends it.\n- Team mail is steered into the recipient's running turn. Use task_send for updates; team mail never queues as editable follow-up work.\nIf no independent work remains, end your turn.\n</omo-senpi-task>",
-     "display": false,
-     "details": {},
-     "id": "<id:5>",
-     "parentId": "<id:4>",
-     "timestamp": "<ts:entries.timestamp:6>"
-    },
-    {
      "type": "custom",
      "customType": "omo-memory:projection-pin",
      "data": {
@@ -8164,9 +8149,9 @@
       "compactionId": null,
       "pinnedAtMs": "<ts:data.pinnedAtMs:1>"
      },
-     "id": "<id:6>",
-     "parentId": "<id:5>",
-     "timestamp": "<ts:entries.timestamp:7>"
+     "id": "<id:5>",
+     "parentId": "<id:4>",
+     "timestamp": "<ts:entries.timestamp:6>"
     },
     {
      "type": "custom",
@@ -8177,9 +8162,9 @@
       "priorUserTurns": 1,
       "sessionBaselineTurns": 0
      },
-     "id": "<id:7>",
-     "parentId": "<id:6>",
-     "timestamp": "<ts:entries.timestamp:8>"
+     "id": "<id:6>",
+     "parentId": "<id:5>",
+     "timestamp": "<ts:entries.timestamp:7>"
     },
     {
      "type": "custom_message",
@@ -8190,14 +8175,24 @@
       "cwd": "<sandbox>/work",
       "currentDate": "<ts:details.currentDate:1>"
      },
-     "id": "<id:8>",
-     "parentId": "<id:9>",
+     "id": "<id:7>",
+     "parentId": "<id:8>",
+     "timestamp": "<ts:entries.timestamp:8>"
+    },
+    {
+     "type": "custom_message",
+     "customType": "senpi-task.usage",
+     "content": "<omo-senpi-task>\nBackground task results are automatically delivered: an idle session is always woken, and a running turn receives them at its next tool boundary.\n- /tasks shows this session's children; task_output is for one midpoint status or transcript peek (mode:\"tail\" for recent output).\n- task_send always steers a message into the addressed child, while task_cancel ends it.\n- Team mail is steered into the recipient's running turn. Use task_send for updates; team mail never queues as editable follow-up work.\nIf no independent work remains, end your turn.\n</omo-senpi-task>",
+     "display": false,
+     "details": {},
+     "id": "<id:9>",
+     "parentId": "<id:7>",
      "timestamp": "<ts:entries.timestamp:9>"
     },
     {
      "type": "message",
      "id": "<id:10>",
-     "parentId": "<id:8>",
+     "parentId": "<id:9>",
      "timestamp": "<ts:entries.timestamp:10>",
      "message": {
       "role": "user",
@@ -8423,8 +8418,8 @@
       "runActive": true,
       "interrupted": false
      },
-     "id": "<id:9>",
-     "parentId": "<id:7>",
+     "id": "<id:8>",
+     "parentId": "<id:6>",
      "timestamp": "<ts:lifecycleEntries.timestamp:1>"
     },
     {
