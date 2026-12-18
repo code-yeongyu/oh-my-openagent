@@ -329,4 +329,65 @@ describe("gateway store retention", () => {
       db.close()
     }
   })
+
+  test("#given NULL, duplicate, multi-operation, and expired receipts across mixed delivery states #when retention sweeps #then it matches the exact live-receipt protection contract without correlated scans (#17148)", async () => {
+    const h = (harness = createGatewayHarness())
+    const t0 = h.clock.now
+    const store = h.store()
+    expect(await store.journalMode()).toBe("wal")
+    const db = new Database(gatewayDatabasePath(h.agentDir))
+    try {
+      db.run("PRAGMA busy_timeout = 5000")
+      const sweepNow = t0 + DELIVERY_RETENTION_MS + 10
+      const exactCutoff = sweepNow - DELIVERY_RETENTION_MS
+
+      // Mixed states and exact updated_at boundary.
+      insertDelivery(db, "d-boundary-delete", "applied", exactCutoff, { seq: 1 })
+      insertDelivery(db, "d-boundary-keep", "applied", exactCutoff + 1, { seq: 2 })
+      insertDelivery(db, "d-refused-delete", "refused", exactCutoff, { seq: 3 })
+      insertDelivery(db, "d-queued-old", "queued", exactCutoff, { seq: 4, expiresAt: sweepNow + DAY })
+      insertDelivery(db, "d-admitted-old", "admitted", exactCutoff, { seq: 5, expiresAt: sweepNow + DAY })
+      insertDelivery(db, "d-live-dup-receipt", "applied", exactCutoff, { seq: 6 })
+      insertDelivery(db, "d-live-notice-receipt", "refused", exactCutoff, { seq: 7 })
+      insertDelivery(db, "d-expired-receipt", "applied", exactCutoff, { seq: 8 })
+
+      const addReceipt = db.prepare(
+        "INSERT INTO receipts (principal, operation, idempotency_key, args_hash, status, delivery_id, owner_instance, created_at, updated_at, expires_at) VALUES (?, ?, ?, 'h', 'completed', ?, 'i', ?, ?, ?)",
+      )
+      db.transaction(() => {
+        // Many NULL delivery_id receipts must never break NOT IN semantics.
+        for (let i = 0; i < 40; i++) {
+          addReceipt.run("session:A", "thread_list", receiptDigest("session:A", "thread_list", `null-${i}`), null, t0, t0, sweepNow + DAY)
+        }
+        // Duplicate live receipts referencing the same delivery_id.
+        addReceipt.run("session:A", "deliver", receiptDigest("session:A", "deliver", "dup-1"), "d-live-dup-receipt", t0, t0, sweepNow + DAY)
+        addReceipt.run("session:B", "deliver", receiptDigest("session:B", "deliver", "dup-2"), "d-live-dup-receipt", t0, t0, sweepNow + DAY)
+        // Live receipt under a non-deliver operation referencing a delivery_id.
+        addReceipt.run("device:peer", "outcome_notice", receiptDigest("device:peer", "outcome_notice", "n-1"), "d-live-notice-receipt", t0, t0, sweepNow + DAY)
+        // Expired receipt is removed in the same sweep, allowing its old delivery to be pruned immediately.
+        addReceipt.run("session:A", "deliver", receiptDigest("session:A", "deliver", "exp-1"), "d-expired-receipt", t0, t0, sweepNow)
+      })()
+      addReceipt.finalize()
+
+      const plan = db
+        .query(
+          "EXPLAIN QUERY PLAN DELETE FROM deliveries WHERE delivery_id IN (SELECT d.delivery_id FROM deliveries d WHERE d.state IN ('applied', 'refused') AND d.updated_at <= ? AND d.delivery_id NOT IN (SELECT r.delivery_id FROM receipts r WHERE r.delivery_id IS NOT NULL) LIMIT ?)",
+        )
+        .all(exactCutoff, RETENTION_SWEEP_BATCH) as { detail: string }[]
+      expect(plan.some((row) => row.detail.includes("CORRELATED"))).toBe(false)
+      expect(plan.some((row) => row.detail.includes("LIST SUBQUERY"))).toBe(true)
+
+      h.clock.now = sweepNow
+      await toolCall(store, h.clock.now, "verify-equivalence")
+      expect(ids(db, "deliveries", "delivery_id")).toEqual([
+        "d-admitted-old",
+        "d-boundary-keep",
+        "d-live-dup-receipt",
+        "d-live-notice-receipt",
+        "d-queued-old",
+      ])
+    } finally {
+      db.close()
+    }
+  })
 })
