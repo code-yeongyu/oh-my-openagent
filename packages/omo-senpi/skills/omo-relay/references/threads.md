@@ -12,7 +12,7 @@ const l = JSON.parse((await tool.thread_list({ all_scope: true })).text)
 ```
 
 - `devices` has one row per device: `{ device, name, platform, online, this_device, listing, threads }`. `listing` is `"listed"` when that device answered in full.
-- `threads` has one row per thread: `{ thread, name, device?, status, state, cwd, ... }`. A thread on this device carries no `device`.
+- `threads` has one row per thread: `{ thread, name, machine?, device?, status, state, cwd, ... }`. `machine` names the holding device when known; a thread on this device carries no `device`.
 - `all_scope: true` widens this device's part of the list from this workspace to every workspace. The other devices' threads are always listed.
 - `state` takes a list: `{ state: ["running", "idle", "inactive"] }`. A closed thread is still listed, as `state: "inactive"`, `status: "resumable"`.
 
