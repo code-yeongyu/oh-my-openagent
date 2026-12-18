@@ -125,10 +125,15 @@ TAB=$(printf '\\t')
 fm_value() {
   # $1 = file content, $2 = key. Prints the value of a top-level frontmatter
   # key, or nothing when the key is absent.
-  closing=$(printf '%s\\n' "$1" | tail -n +2 | grep -n '^---$' | head -1 | cut -d: -f1)
-  [ -z "$closing" ] && return 0
-  printf '%s\\n' "$1" | tail -n +2 | head -n $((closing - 1)) |
-    grep "^$2:" | head -1 | cut -d: -f2- | sed 's/^ *//;s/ *$//'
+  printf '%s\\n' "$1" | awk -v key="$2:" '
+    NR > 1 && !closed && $0 == "---" { closed = 1 }
+    NR > 1 && !closed && !found && index($0, key) == 1 {
+      value = substr($0, length(key) + 1)
+      sub(/^ */, "", value); sub(/ *$/, "", value)
+      found = 1
+    }
+    END { if (closed && found) print value }
+  '
 }
 
 check_plain_scalar() {
@@ -198,12 +203,14 @@ check_file() {
   policy="\${2:-contract}"
   staged=$(git show ":$file")
 
-  if [ "$(printf '%s\\n' "$staged" | head -1)" != "---" ]; then
+  # Read the entire blob even when only the header is needed. An early head
+  # closes the pipe while the supervisor's child still has SIGPIPE ignored.
+  if [ "$(printf '%s\\n' "$staged" | sed -n '1p')" != "---" ]; then
     printf '  %s: missing frontmatter (must start with ---)\\n' "$file"
     return 0
   fi
 
-  closing_line=$(printf '%s\\n' "$staged" | tail -n +2 | grep -n '^---$' | head -1 | cut -d: -f1)
+  closing_line=$(printf '%s\\n' "$staged" | awk 'NR > 1 && !seen && $0 == "---" { print NR; seen = 1 }')
   if [ -z "$closing_line" ]; then
     printf '  %s: frontmatter opened but never closed (missing closing ---)\\n' "$file"
     return 0
@@ -215,7 +222,7 @@ check_file() {
     return 0
   fi
 
-  frontmatter=$(printf '%s\\n' "$staged" | tail -n +2 | head -n $((closing_line - 1)))
+  frontmatter=$(printf '%s\\n' "$staged" | awk -v stop="$closing_line" 'NR > 1 && NR < stop')
   check_keys "$file" "$head_content" "$frontmatter" "$policy"
 
   if ! printf '%s\\n' "$frontmatter" | grep -q '^description:'; then
