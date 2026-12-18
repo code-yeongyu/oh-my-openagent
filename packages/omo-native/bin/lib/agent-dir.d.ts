@@ -12,13 +12,11 @@ export class RealAgentDirInTestError extends Error {
 }
 export const ADOPTED_STATE_FILES: string[]
 export function userHomeDir(env?: Env, platform?: NodeJS.Platform): string
-export const OMO_HOME_ENV: string
 export function omoHomeDir(
   env?: Env,
   home?: string,
   paths?: { join(...parts: string[]): string; resolve(...parts: string[]): string },
 ): string
-export const OMO_HOME_FLAG: string
 export class OmoHomeFlagError extends Error {}
 export function applyOmoHomeFlag(argv?: string[], env?: Record<string, string | undefined>): void
 export function runtimeHome(env?: Env): string

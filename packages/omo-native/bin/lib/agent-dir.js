@@ -42,7 +42,7 @@ export function userHomeDir(env = process.env, platform = process.platform) {
 }
 
 /** Names the directory that replaces `<home>/.omo` for one process and everything it starts (#17049). */
-export const OMO_HOME_ENV = "OMO_HOME"
+const OMO_HOME_ENV = "OMO_HOME"
 
 /**
  * The omo home: `OMO_HOME` when set, otherwise `<home>/.omo`.
@@ -53,7 +53,7 @@ export function omoHomeDir(env = process.env, home = userHomeDir(env), paths = {
   return configured ? paths.resolve(configured) : paths.join(home, ".omo")
 }
 
-export const OMO_HOME_FLAG = "--omo-home"
+const OMO_HOME_FLAG = "--omo-home"
 
 /** `--omo-home` without a directory: the start refuses instead of silently using the user's omo home. */
 export class OmoHomeFlagError extends Error {

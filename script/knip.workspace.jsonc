@@ -71,6 +71,8 @@
         "script/qa/computer/conformance/run.ts",
         // run by path as the computer-use v3 Linux QA driver (row 47)
         "script/qa/computer/linux.ts",
+        // run by path as the OMO_HOME isolation QA driver (docs/reference/omo-home.md, #17049)
+        "script/qa/omo-home-isolation.ts",
         "script/qa/computer/pool/macos-vm.ts",
         "script/qa/computer/pool/windows-full.ts",
         "script/qa/computer/pool/xorg-uinput-probe.ts",
