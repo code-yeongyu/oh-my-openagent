@@ -1,4 +1,5 @@
 import { THREAD_CLIENT_UNAVAILABLE, type ThreadErrorCode, threadToolFailure, type ThreadToolFailure } from "./errors"
+import type { ThreadOperationErrorCode } from "./operation-errors"
 import type { RefusalTexts } from "./refusal-texts-table"
 
 // The one producer of a keyed refusal's sentence (#14951, design lane ruling): each refusal is TEMPLATE DATA with named
@@ -7,7 +8,7 @@ import type { RefusalTexts } from "./refusal-texts-table"
 // own input, byte-equal to the first.
 
 export type RefusalText = {
-  readonly code: ThreadErrorCode
+  readonly code: ThreadOperationErrorCode
   /** `{slot}` fills a value; `{{` and `}}` are literal braces. */
   readonly message: string
   readonly next_action: string
