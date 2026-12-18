@@ -5,7 +5,7 @@ record a relay verdict or a pair test in script/rpc-relay-parity.rows.json, then
 
 One row per inbound RPC record type the engine classifies: `RPC_METHOD_CLASS` in the pinned `@code-yeongyu/senpi`
 (`@code-yeongyu/senpi/rpc-protocol`, read through `describeRpcMethodClasses()`), table version 1,
-digest `d9d87f7763dec19dcb56b7c5903e959897d6e3253b380d994ca376d12eac5907`. A method the engine adds, removes or reclassifies changes this table, and
+digest `28cb7c915edb654e82710ceca0eed27bc0b2eee6271e3ea9cf4227338da77573`. A method the engine adds, removes or reclassifies changes this table, and
 `script/rpc-relay-parity.test.ts` fails until it is regenerated (#13478); a pin bump that leaves the method table
 alone leaves this file alone.
 
@@ -16,7 +16,7 @@ alone leaves this file alone.
   otherwise `not verified`.
 - **Pair test**: the test that proves the local and relay answers agree, or `none`.
 
-143 methods: 1 with a pair test, 16 excluded, 126 with neither.
+144 methods: 1 with a pair test, 16 excluded, 127 with neither.
 
 | Method | Engine class | Local | Through the relay | Pair test |
 | --- | --- | --- | --- | --- |
@@ -78,6 +78,7 @@ alone leaves this file alone.
 | `set_retry_fallback` | drive | served (not measured) | same: session set_retry_fallback is for a single-session rpc p both; endpoint missing_session_id both (measured 2026-11-16 on 5.1.72; harness script/rpc-relay-parity-sweep.test.ts) | none |
 | `realtime` | drive | served (not measured) | not verified | none |
 | `pause_for_run` | drive | served (not measured) | unsafe-to-probe, harmless form: same: session task_parent_required both; endpoint missing_session_id both (measured 2026-11-16 on 5.1.72; harness script/rpc-relay-parity-sweep.test.ts) | none |
+| `cancel_for_run` | drive | served (not measured) | not verified | none |
 | `resume_for_run` | drive | served (not measured) | unsafe-to-probe, harmless form: same: session task_parent_required both; endpoint missing_session_id both (measured 2026-11-16 on 5.1.72; harness script/rpc-relay-parity-sweep.test.ts) | none |
 | `wake` | drive | served (not measured) | same: session ok both; endpoint missing_session_id both (measured 2026-11-16 on 5.1.72; harness script/rpc-relay-parity-sweep.test.ts) | none |
 | `admit_external_message` | drive | served (not measured) | same: session admit_external_message needs deliveryId both; endpoint missing_session_id both (measured 2026-11-16 on 5.1.72; harness script/rpc-relay-parity-sweep.test.ts) | script/rpc-relay-parity-engine.test.ts |
