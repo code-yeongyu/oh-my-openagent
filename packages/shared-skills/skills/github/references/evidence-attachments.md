@@ -4,6 +4,8 @@ GitHub has no public REST or GraphQL API for `https://github.com/user-attachment
 
 ## 1. GitHub `user-attachments` URLs (required when a repo forbids asset-ref commits)
 
+> **Status: live browser upload verification pending (unverified).** Do not treat this flow as already proven until a signed-in browser run confirms `setInputFiles` produces a `user-attachments/assets/<uuid>` URL.
+
 Use the `browser` skill on a signed-in GitHub PR or issue page without extracting any CSRF token, `authenticity_token`, cookie, or S3 upload policy from the DOM:
 
 - **OmO Desktop built-in browser (`omowright.connectBuiltinBrowser()`):** open the PR page, snapshot interactive controls, locate the editor's `<input type="file">`, and call `page.locator(ref).setInputFiles(paths)` so GitHub's own UI uploads the file(s) and inserts `https://github.com/user-attachments/assets/<uuid>` Markdown into the editor. Read only the resulting `user-attachments` URLs and update the PR body with `pr.edit` (or save in the UI).

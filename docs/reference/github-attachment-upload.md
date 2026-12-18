@@ -18,6 +18,8 @@ For both paths:
 
 ## Path A: GitHub `user-attachments` via Native Browser File Input
 
+> **Status: live browser upload verification pending (unverified).** Treat this flow as a documented target procedure rather than an already-proven path until a signed-in browser run confirms the returned `user-attachments/assets/<uuid>` URL.
+
 This flow uses GitHub's own web editor upload widget in a signed-in browser session without extracting any token or cookie from the page.
 
 ### OmO Desktop built-in browser (`connectBuiltinBrowser`)
