@@ -42,8 +42,8 @@ import {
   THREAD_READ_MAX_BYTES,
   THREAD_TAIL_DEFAULT_ITEMS,
   THREAD_TAIL_MAX_ITEMS,
-  type ThreadReadSource,
-} from "./contracts"
+} from "./contracts/constants"
+import type { ThreadReadSource } from "./contracts/results"
 import { threadToolFailure, type ThreadErrorCode, type ThreadToolFailure } from "./errors"
 import { fileRevision, parseLine, readFileWindow, readRange, readRecoveryPage } from "./reader-file-window"
 import { takeWithinBudget } from "./read-budget"

@@ -2,7 +2,7 @@ import {
   DEFAULT_THREAD_DELIVERY,
   REMOTE_GRACEFUL_MAX_WAIT_MS,
   THINKING_LEVELS,
-} from "../omo-senpi/src/components/thread/contracts/fields"
+} from "../omo-senpi/src/components/remote/index"
 import type { WorktreeRequest } from "../omo-senpi/src/components/thread/worktree/thread-worktree"
 import { UsageError } from "./remote-exit"
 import { isPermissionPreset, PERMISSION_PRESETS } from "./remote-permission-preset"
