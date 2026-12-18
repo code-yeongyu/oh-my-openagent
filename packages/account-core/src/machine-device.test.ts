@@ -191,9 +191,13 @@ describe("start over a held uncertain sign-in (#13858)", () => {
     const session = await sessionWith({ ...stored, refreshState: "uncertain" })
     const forgotten: string[] = []
     const watched = service(absent)
-    await refuseSecondMachineDevice(session, { ...watched, forget: async () => void forgotten.push("device-service") }, {
-      startOver: true,
-    })
+    await refuseSecondMachineDevice(
+      session,
+      { ...watched, forget: async () => void forgotten.push("device-service") },
+      {
+        startOver: true,
+      },
+    )
     expect(await session.accessSnapshot().catch(() => "still held")).toBeNull()
   })
 
