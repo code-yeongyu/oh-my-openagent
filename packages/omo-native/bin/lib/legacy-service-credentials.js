@@ -1,5 +1,5 @@
 import { lstatSync, readFileSync, unlinkSync } from "node:fs"
-import { userHomeDir } from "./agent-dir.js"
+import { omoHomeDir, userHomeDir } from "./agent-dir.js"
 import { join } from "node:path"
 
 // An intermediate sign-in build left device private keys and refresh material in a plaintext
@@ -9,7 +9,7 @@ import { join } from "node:path"
 const MAX_LEGACY_BYTES = 64 * 1024
 
 export function removeLegacyServiceCredentials(home = process.env.HOME || process.env.USERPROFILE || userHomeDir()) {
-  const path = join(home, ".omo", "credentials.json")
+  const path = join(omoHomeDir(process.env, home), "credentials.json")
   let stats
   try {
     stats = lstatSync(path)

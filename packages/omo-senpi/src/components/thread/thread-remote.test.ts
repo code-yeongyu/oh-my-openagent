@@ -1036,6 +1036,46 @@ describe("A3: an existing thread is named by id or alias only; a device only to 
     expect(a.sent).toEqual([])
   })
 
+  test("#given an alias b's thread holds #when thread_rename takes it with move_alias #then it moves in one transfer from exactly that holder and the thread's old alias is freed (#13923)", async () => {
+    const a = account({ aliases: new Map([["other", { session_id: "dur-on-b", device: "b" }]]) })
+    const { run } = surface(a.remote)
+    expect(await run("thread_create", { alias: "mine" })).toMatchObject({ kind: "ok", alias: "mine" })
+    expect(await run("thread_rename", { thread: "mine", alias: "other", move_alias: true })).toMatchObject({
+      kind: "ok",
+      thread: "dur-created-here",
+      alias: "other",
+    })
+    expect(a.aliases.get("other")).toMatchObject({ session_id: "dur-created-here" })
+    expect([...a.aliases.keys()]).toEqual(["other"])
+    expect(a.sent).toEqual([])
+  })
+
+  test("#given the holder changes after it was read #when thread_rename moves the alias #then alias_taken names the new holder and nothing moves (#13923)", async () => {
+    const a = account({
+      aliases: new Map([["other", { session_id: "dur-on-b", device: "b" }]]),
+      takenBeforeTransfer: { session_id: "dur-third", device: "b" },
+    })
+    const { run } = surface(a.remote)
+    expect(await run("thread_create", { alias: "mine" })).toMatchObject({ kind: "ok", alias: "mine" })
+    expect(await run("thread_rename", { thread: "mine", alias: "other", move_alias: true })).toMatchObject({
+      kind: "error",
+      error: { code: "alias_taken", details: { holder: { thread: "dur-third" } } },
+    })
+    expect(a.aliases.get("other")).toMatchObject({ session_id: "dur-third" })
+    expect(a.aliases.get("mine")).toMatchObject({ session_id: "dur-created-here" })
+  })
+
+  test("#given a registry without transfers #when thread_rename asks to move an alias #then it is unsupported and nothing changes (#13923)", async () => {
+    const a = account({ aliases: new Map([["other", { session_id: "dur-on-b", device: "b" }]]), noTransfer: true })
+    const { run } = surface(a.remote)
+    expect(await run("thread_create", { alias: "mine" })).toMatchObject({ kind: "ok", alias: "mine" })
+    expect(await run("thread_rename", { thread: "mine", alias: "other", move_alias: true })).toMatchObject({
+      kind: "error",
+      error: { code: "unsupported" },
+    })
+    expect(a.aliases.get("other")).toMatchObject({ session_id: "dur-on-b" })
+  })
+
   test("#given a free alias #when thread_create sets it and thread_rename moves it #then the alias resolves to the new thread, the old alias is freed, and a duplicate rename is alias_taken", async () => {
     const a = account({ aliases: new Map([["other", { session_id: "dur-on-b", device: "b" }]]) })
     const { run } = surface(a.remote)

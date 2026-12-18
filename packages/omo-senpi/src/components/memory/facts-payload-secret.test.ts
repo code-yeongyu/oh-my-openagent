@@ -43,7 +43,7 @@ describe("facts payload secret-like spans (#10116)", () => {
         const real = create(options)
         return {
           start: async (spec: ChildSpec) => {
-            filePayloads.push(await readFile(join(spec.cwd, "facts-payload.json"), "utf8"))
+            filePayloads.push(await readFile(join(spec.sessionDir, "facts-payload.json"), "utf8"))
             prompts.push(spec.prompt)
             return real.start(spec)
           },
