@@ -1,1 +1,1 @@
-upstream: https://github.com/code-yeongyu/ast-grep-skill @ ee14c00 (ast-grep 0.51.4). Vendored as a sync; do not fork-drift.
+upstream: https://github.com/code-yeongyu/ast-grep-skill @ 3148c69 (ast-grep 0.45.0). Vendored as a sync; do not fork-drift.

@@ -5,7 +5,7 @@ description: "Searches and rewrites code by AST shape across 25 languages. Use w
 
 # ast-grep
 
-`ast-grep` (also aliased as `sg`, though `sg` is deprecated since `0.45.0` and prints a deprecation warning) is an **AST-aware search and rewrite tool** across 25 languages. It treats your pattern as code, parses it the same way it parses your project, and matches structurally. It is the right tool whenever your question depends on **code shape** rather than text bytes.
+`sg` (also installed as `ast-grep`) is an **AST-aware search and rewrite tool** across 25 languages. It treats your pattern as code, parses it the same way it parses your project, and matches structurally. It is the right tool whenever your question depends on **code shape** rather than text bytes.
 
 This skill ships a Python wrapper at `scripts/ast_grep_helper.py` and platform install scripts at `install.sh` (POSIX) and `install.ps1` (Windows). The helper adds offline pattern validation, the two-pass write trick, and binary auto-resolution. Use it as your default entry point.
 
@@ -283,4 +283,4 @@ When summarizing for the user, **always include the count of files affected**, n
 - **Single-quote patterns in shell.** `'$VAR'` not `"$VAR"`. The shell expands `$VAR` to the empty string in double quotes, breaking the pattern.
 - **Pattern is code, not regex.** When the pattern would need `|`, `.*`, `\w`, or `[a-z]`, switch to `rg` instead. Don't try to force ast-grep into a regex shape.
 - **`--lang` is required for stdin.** When piping with `--stdin`, set `--lang` explicitly; `sg` cannot infer from extension.
-- **Prefer `ast-grep` over `sg`** — since `ast-grep 0.45.0`, `ast-grep` is the canonical CLI command across all platforms (`sg` prints a deprecation warning and collides with `setgroups` on Linux). The helper handles resolution automatically; if you call `sg` directly, alias it: `alias sg=ast-grep`.
+- **Linux: prefer `ast-grep` over `sg`** because `sg` collides with `setgroups`. The helper handles this; if you call `sg` directly, alias it: `alias sg=ast-grep`.
