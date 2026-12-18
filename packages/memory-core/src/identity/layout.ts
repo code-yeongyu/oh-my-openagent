@@ -21,6 +21,7 @@ export const RUNTIME_SUBDIRNAMES = [
   "facts",
   "notices",
   "recall",
+  "child-work",
 ] as const
 export type RuntimeSubdirname = (typeof RUNTIME_SUBDIRNAMES)[number]
 
@@ -42,6 +43,11 @@ export interface MemoryIdentityPaths {
   recall: string
   recallLedger: string
   recallPending: string
+  /**
+   * The one stable working directory every background memory child runs in (senpi#8850). A per-run cwd made each
+   * run a never-seen folder to harnesses that key sessions and folder trust by directory.
+   */
+  childWork: string
 }
 
 export function defaultMemoryRoot(): string {
@@ -76,5 +82,6 @@ export function buildIdentityPaths(memoryRoot: string, id: string): MemoryIdenti
     recall: join(runtime, "recall"),
     recallLedger: join(runtime, "recall", "ledger"),
     recallPending: join(runtime, "recall", "pending"),
+    childWork: join(runtime, "child-work"),
   }
 }

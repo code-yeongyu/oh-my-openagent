@@ -66,7 +66,7 @@ describe("facts lane: a repeat correction counts against its agreement", () => {
       const createRunner = (): InProcessRunnerLike => ({
         start: async (spec: ChildSpec) => {
           await writeFile(
-            join(spec.cwd, "agreements.jsonl"),
+            join(spec.sessionDir, "agreements.jsonl"),
             `${JSON.stringify({
               action: "new",
               applies: "global",
