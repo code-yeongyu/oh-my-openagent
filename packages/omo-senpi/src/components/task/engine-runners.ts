@@ -3,6 +3,7 @@ import type { OmoTaskSettings } from "@oh-my-opencode/omo-config-core"
 import {
   InProcessRunner,
   RpcHostRunner,
+  childModelScope,
   RpcProcessRunner,
   createInProcessManagedRunner,
   createParentRegistrySessionContext,
@@ -192,8 +193,9 @@ function buildProcessRunner(build: RunnerBuildContext): ManagedRunner {
 
 /**
  * Every process launch, fresh or respawned, under omo.json task.allowedProviders (omo#10378): refused outright on an
- * engine that cannot refuse a provider request; otherwise its fallback chain is cut to the listed providers and the
- * launch demands the child's spawn ancestry, which the child's own gate keys on.
+ * engine that cannot refuse a provider request; otherwise its fallback chain is cut to the listed providers, the
+ * launch demands the child's spawn ancestry, which the child's own gate keys on, and it carries the model scope the
+ * child must hold (refused when no listed model is available, since an empty scope means every model).
  */
 async function admitProcessLaunch(spec: RpcRunnerSpec, build: RunnerBuildContext): Promise<RpcRunnerSpec> {
   const allowed = build.allowedProviders?.()
@@ -203,7 +205,8 @@ async function admitProcessLaunch(spec: RpcRunnerSpec, build: RunnerBuildContext
     spec.fallbackModels === undefined
       ? spec
       : { ...spec, fallbackModels: withoutExcludedSelectors(spec.fallbackModels, build.excludeModels?.(), allowed) }
-  return allowed === undefined ? filtered : { ...filtered, requireAncestry: true }
+  const scopedModels = childModelScope(build.runtime.modelRegistry(), allowed)
+  return scopedModels === undefined ? filtered : { ...filtered, requireAncestry: true, scopedModels }
 }
 
 /**

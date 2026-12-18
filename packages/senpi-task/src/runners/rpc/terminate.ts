@@ -1,6 +1,8 @@
 import { type ChildProcess, spawn } from "node:child_process"
 
 import type { TerminateOptions } from "../types"
+import { endWindowsDescendant, readProcessStartTime } from "../../platform/native-process"
+import { captureParkTree } from "./park-descendants"
 
 const DEFAULT_SIGKILL_DELAY_MS = 5_000
 const PROCESS_EXIT_OBSERVATION_TIMEOUT_MS = 2_000
@@ -17,7 +19,7 @@ export async function terminateRpcChild(child: ChildProcess, options?: Terminate
     return
   }
   if (process.platform === "win32") {
-    await terminateWindowsProcessTree(child, pid)
+    await terminateWindowsProcessTree(child, options)
     return
   }
   await terminatePosixProcessGroup(child, pid, options?.sigkillDelayMs ?? DEFAULT_SIGKILL_DELAY_MS)
@@ -75,16 +77,70 @@ async function waitForExitOrDelay(exited: Promise<void>, delay: number): Promise
   }
 }
 
-async function terminateWindowsProcessTree(child: ChildProcess, pid: number): Promise<void> {
-  if (hasExited(child)) {
+// Unlike SIGTERM on POSIX, taskkill /F can interrupt an owner between a
+// transcript append and unlock. An abort ACK only ends the turn. EOF lets
+// the stdio RPC host dispose its session before it exits (#16856).
+export async function terminateWindowsProcessTree(
+  child: ChildProcess,
+  options?: TerminateOptions,
+  readParents?: () => Map<number, number> | null,
+  spawnTaskkill: (pid: number) => ChildProcess = startTaskkill,
+  captureTree: typeof captureParkTree = captureParkTree,
+): Promise<void> {
+  const pid = child.pid
+  if (pid === undefined || hasExited(child)) {
     return
   }
+  const deadline = performance.now() + 2 * PROCESS_EXIT_OBSERVATION_TIMEOUT_MS
   const exited = childExit(child)
-  const taskkill = spawn("taskkill.exe", ["/PID", String(pid), "/T", "/F"], {
+  let observationMs = PROCESS_EXIT_OBSERVATION_TIMEOUT_MS
+  const input = options?.park ? child.stdin : null
+  const writable = input?.writable && !input.destroyed && !input.writableEnded
+  const tree = writable ? captureTree(pid, readParents) : undefined
+  let lookup: ChildProcess | undefined
+  try {
+    if (writable) {
+      // Spend half the existing observation window, not an extra timeout.
+      const grace = observationMs / 2
+      // A missing snapshot prevents signalling descendants, not closing our own pipe.
+      if (finishInput(input)) {
+        observationMs -= grace
+        await waitForExitOrDelay(exited, grace)
+      }
+    }
+    if (!hasExited(child)) {
+      lookup = spawnTaskkill(pid)
+      await forceWindowsTree(child, lookup, exited, observationMs, deadline)
+    }
+  } finally {
+    // The root can exit *after* grace but before taskkill finds it. Keep
+    // ownership through that race, sharing the original two windows.
+    try {
+      if (tree && hasExited(child)) await reapParkedDescendants(tree.survivors(), deadline)
+    } finally {
+      // A detached lookup may still be resolving the PID. Don't block
+      // parking on it, but keep the original root handle until it exits.
+      if (tree && lookup?.pid !== undefined && !hasExited(lookup)) lookup.once("exit", tree.close)
+      else tree?.close()
+    }
+  }
+}
+
+function startTaskkill(pid: number): ChildProcess {
+  return spawn("taskkill.exe", ["/PID", String(pid), "/T", "/F"], {
     shell: false,
     stdio: "ignore",
     windowsHide: true,
   })
+}
+
+async function forceWindowsTree(
+  child: ChildProcess,
+  taskkill: ChildProcess,
+  exited: Promise<void>,
+  observationMs: number,
+  deadline: number,
+): Promise<void> {
   // taskkill.exe itself is a process that can hang (AV hooks, a tree member it cannot open): its own
   // completion is not the cleanup contract. The child's exit EVENT is. Race the tool's close against
   // the child's exit and the shared observation window, then reap the tool best-effort (#14300: the
@@ -98,7 +154,7 @@ async function terminateWindowsProcessTree(child: ChildProcess, pid: number): Pr
     }),
     exited,
     new Promise<void>((resolve) => {
-      observationWindow = setTimeout(() => resolve(), PROCESS_EXIT_OBSERVATION_TIMEOUT_MS)
+      observationWindow = setTimeout(() => resolve(), observationMs)
       observationWindow.unref?.()
     }),
   ]).finally(() => {
@@ -115,7 +171,38 @@ async function terminateWindowsProcessTree(child: ChildProcess, pid: number): Pr
   // stdio pipes outlive the process, and the unbounded wait held a cleanup hook for 46.8 s until its
   // bound (hosted run 44169815547, job 134346049552). The POSIX path already races post-kill liveness
   // against an observation window; Windows now matches: bounded observation, never an open-ended wait.
-  await waitForExitOrDelay(exited, PROCESS_EXIT_OBSERVATION_TIMEOUT_MS)
+  await waitForExitOrDelay(exited, remainingObservation(deadline))
+}
+
+function remainingObservation(deadline: number): number {
+  return Math.max(0, Math.min(PROCESS_EXIT_OBSERVATION_TIMEOUT_MS, deadline - performance.now()))
+}
+
+async function reapParkedDescendants(owned: [number, bigint][], deadline: number): Promise<void> {
+  for (const [pid, born] of owned) {
+    if (process.platform === "win32") endWindowsDescendant(pid, born)
+    else if (readProcessStartTime(pid) === born) {
+      try {
+        process.kill(pid, "SIGKILL")
+      } catch (error) {
+        if (!isNoSuchProcess(error)) throw error
+      }
+    }
+  }
+  if (!owned.length) return
+  const alive = () => owned.some(([pid, born]) => readProcessStartTime(pid) === born)
+  await waitForCondition(alive, remainingObservation(deadline))
+  if (alive()) throw new Error("An owned RPC descendant survived cooperative exit")
+}
+
+function finishInput(input: NonNullable<ChildProcess["stdin"]>): boolean {
+  try {
+    input.end()
+    return true
+  } catch {
+    // The pipe may have closed between the writable check and end().
+    return false
+  }
 }
 
 function childExit(child: ChildProcess): Promise<void> {

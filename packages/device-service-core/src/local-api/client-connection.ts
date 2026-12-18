@@ -1,4 +1,4 @@
-// Vendored from sisyphuslabs/omo-relay-daemon@88e58154bb592d781446a62a3d8d912769675079 packages/local-api/src/client-connection.ts
+// Vendored from sisyphuslabs/omo-relay-daemon@23f50ae4b8a9f857c4d693b6fc9ce25c88e3913e packages/local-api/src/client-connection.ts
 import { LocalApiError } from "./errors.ts";
 import { encodeLine, LineDecoder, parseLine } from "./framing.ts";
 import { lineBytes, LOCAL_INLINE_MAX } from "./limits.ts";
@@ -19,9 +19,10 @@ type Pending = {
 // Arms `expire` to run after `ms` and returns its cancel; tests inject one to fire an expiry without waiting.
 export type DeadlineTimer = (expire: () => void, ms: number) => () => void;
 export type RequestDeadline = { readonly timer: DeadlineTimer; readonly ms: number };
-// A request the owner has not answered in time: settled as request_timeout, its id kept so the late answer is dropped.
-// One key per expired request until its answer arrives or the connection closes; 30 s of silence makes each one.
-const EXPIRED: Pending = { settle: () => {}, fail: () => {} };
+// #1643: a request leaves the pending map when it settles, answered or timed out; nothing of it is kept afterwards.
+// Ids are minted in order and never reused, so an answer to an id this connection sent that is no longer pending is a
+// late answer to a timed-out request and is dropped; an answer to an id it never sent is a protocol violation.
+const MINTED_ID = /^[1-9][0-9]*$/;
 
 const typeOf = (message: unknown): unknown =>
   typeof message === "object" && message !== null ? Reflect.get(message, "type") : undefined;
@@ -83,6 +84,11 @@ export class ClientConnection {
     return this.#oversized;
   }
 
+  // #1643: the requests still waiting for an answer; every one leaves when it settles.
+  pendingRequests(): number {
+    return this.#pending.size;
+  }
+
   get endpoint(): string {
     return this.#transport.endpoint;
   }
@@ -104,16 +110,16 @@ export class ClientConnection {
   ): Promise<ResponseData[T]> {
     if (this.#ended) return Promise.reject(new LocalApiError("closed", "the connection is closed"));
     const id = String(this.#nextId);
-    this.#nextId += 1;
     const message = { id, type, ...params };
     if (lineBytes(message) > LOCAL_INLINE_MAX)
       return Promise.reject(
         new LocalApiError("protocol_violation", "a request line over LOCAL_INLINE_MAX"),
       );
+    // Advance only once the request will be sent: #sent() reads every id below #nextId as one that went out (#1645).
+    this.#nextId += 1;
     return new Promise<ResponseData[T]>((resolve, reject) => {
       const cancel = this.#deadline.timer(() => {
-        if (this.#pending.get(id) === undefined) return;
-        this.#pending.set(id, EXPIRED);
+        if (!this.#pending.delete(id)) return;
         reject(new LocalApiError("request_timeout", `the owner did not answer ${type} in time`));
       }, this.#deadline.ms);
       this.#pending.set(id, {
@@ -167,11 +173,16 @@ export class ClientConnection {
   #settle(message: unknown): void {
     const id =
       typeof message === "object" && message !== null ? Reflect.get(message, "id") : undefined;
-    const pending = typeof id === "string" ? this.#pending.get(id) : undefined;
-    if (typeof id !== "string" || pending === undefined)
-      return this.#violation("a response to no pending request");
+    if (typeof id !== "string") return this.#violation("a response to no pending request");
+    const pending = this.#pending.get(id);
+    if (pending === undefined)
+      return this.#sent(id) ? undefined : this.#violation("a response to no pending request");
     this.#pending.delete(id);
     pending.settle(message);
+  }
+
+  #sent(id: string): boolean {
+    return MINTED_ID.test(id) && Number(id) < this.#nextId;
   }
 
   #violation(detail: string): void {

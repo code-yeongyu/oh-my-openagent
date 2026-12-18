@@ -48,6 +48,11 @@ export function operatorThreadCalls(
   const shared = sessionThreadCalls((run) => run(ops), { callerId: surface.callerSessionId() }, timers)
   return {
     members: {
+      "threads.entries": shared["threads.entries"],
+      "threads.messages": shared["threads.messages"],
+      "threads.get": shared["threads.get"],
+      "threads.wait": shared["threads.wait"],
+      "threads.unload": shared["threads.unload"],
       "threads.send": shared["threads.send"],
       "threads.create": shared["threads.create"],
       "threads.close": shared["threads.close"],
@@ -58,6 +63,7 @@ export function operatorThreadCalls(
       "threads.list": shared["threads.list"],
       "threads.read": shared["threads.read"],
       "threads.interrupt": shared["threads.interrupt"],
+      "threads.restart": shared["threads.restart"],
       "threads.retract": shared["threads.retract"],
       "threads.setModel": shared["threads.setModel"],
     },

@@ -1,6 +1,6 @@
 import { open, readFile } from "node:fs/promises"
 import { join, resolve } from "node:path"
-import { userHomeDir } from "@oh-my-opencode/utils/home-directory"
+import { omoHomeDir, userHomeDir } from "@oh-my-opencode/utils/home-directory"
 
 // A generated wrapper or shim keeps its marker on the second line, so a bounded prefix is enough, and a
 // ~260 MB native binary is never read into memory to decide that it is not ours (#10205).
@@ -46,7 +46,7 @@ export async function readGeneratedFileHead(
 async function isNativeInstallTarget(path: string, homeDir: string): Promise<boolean> {
   let record: unknown
   try {
-    record = JSON.parse(await readFile(join(homeDir, ".omo", "install.json"), "utf8"))
+    record = JSON.parse(await readFile(join(omoHomeDir(process.env, homeDir), "install.json"), "utf8"))
   } catch {
     return false
   }

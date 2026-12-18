@@ -43,10 +43,14 @@ test.skipIf(process.platform === "win32")(
       kind: "error",
       error: expect.objectContaining({
         code: "internal_error",
-        message: `Thread operation failed: host_identity_unproven:${socket}: the host did not authenticate, and key record ${keyRecord} names this endpoint`,
+        message:
+          "Thread operation failed: host_identity_unproven: the thread host did not authenticate, and a key record names its endpoint",
         next_action: "Run omo thread list and retry after checking the target.",
       }),
     })
+    // B8 (#14951): the answer names neither the endpoint nor the key record, only the fixed sentence.
+    expect(JSON.stringify(located)).not.toContain(socket)
+    expect(JSON.stringify(located)).not.toContain(keyRecord)
     expect(received.length).toBeGreaterThan(0)
     expect(received.filter((type) => type !== "get_protocol_info")).toEqual([])
   },

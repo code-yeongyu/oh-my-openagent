@@ -10,7 +10,19 @@ export type HealthyRow = {
   readonly notServed?: Readonly<Partial<Record<string, string>>>
 }
 
+const absent = {
+  kinds: { script: ["not_found"], person: ["not_found"] },
+  scanned: false,
+  owner: "T1b",
+  reason: "the scan's fake host holds no thread with the sample ids",
+} as const
+const absentRead = { ...absent, kinds: { ...absent.kinds, session: ["not_found"] } }
 export const HEALTHY_THREADS: Readonly<Record<string, HealthyRow>> = {
+  "threads.entries": absentRead,
+  "threads.get": absentRead,
+  "threads.wait": absentRead,
+  "threads.messages": absent,
+  "threads.unload": absent,
   "threads.close": {
     kinds: {
       script: ["caller_context_missing", "not_found"],
@@ -51,6 +63,16 @@ export const HEALTHY_THREADS: Readonly<Record<string, HealthyRow>> = {
     reason: "the scan's fake host holds no thread (and no extension) with the sample ids",
   },
   "threads.interrupt": {
+    kinds: {
+      script: ["not_found"],
+      person: ["not_found"],
+      session: ["not_found"],
+    },
+    scanned: false,
+    owner: "T1a",
+    reason: "the scan's fake host holds no thread (and no extension) with the sample ids",
+  },
+  "threads.restart": {
     kinds: {
       script: ["not_found"],
       person: ["not_found"],
@@ -207,6 +229,9 @@ export const HEALTHY_THREADS: Readonly<Record<string, HealthyRow>> = {
 }
 
 export const SESSION_THREAD_INPUT_FIELDS: Readonly<Record<string, readonly string[]>> = {
+  "threads.entries": ["$.error.message"],
+  "threads.get": ["$.error.message"],
+  "threads.wait": ["$.error.message"],
   "threads.resolve": ["$.error.message"],
   "threads.read": ["$.delivery_id", "$.error.message", "$.thread"],
   "threads.locate": ["$.error.message"],
@@ -214,6 +239,7 @@ export const SESSION_THREAD_INPUT_FIELDS: Readonly<Record<string, readonly strin
   "threads.resume": ["$.error.message"],
   "threads.retract": ["$.error.message"],
   "threads.interrupt": ["$.error.message"],
+  "threads.restart": ["$.error.message"],
   "threads.close": ["$.error.message"],
   "threads.setModel": ["$.error.message"],
   "threads.setReasoning": ["$.error.message"],

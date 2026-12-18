@@ -1,18 +1,12 @@
 import { describe, expect, test } from "bun:test"
-import { readdirSync, readFileSync } from "node:fs"
-import { join } from "node:path"
 import { z } from "zod"
+import { calls, readWorkflow, workflowFiles } from "./reusable-workflow.test-support"
 
 // A reusable workflow sees only the secrets its caller passes. An `environment:` on the called job does not make that
 // environment's secrets readable under workflow_call: v5.1.112's installer mirror ran in omo-releases-sl and still read
 // an empty R2 key, because publish.yml passed nothing (#16794). Every secret a called workflow reads must therefore be
 // declared under on.workflow_call.secrets and passed by name from every caller, never through `secrets: inherit` (#9919).
 
-const WORKFLOWS_DIR = join(import.meta.dir, "..", ".github", "workflows")
-const LOCAL_WORKFLOW = "./.github/workflows/"
-
-const callerJob = z.object({ uses: z.string().optional(), secrets: z.unknown().optional() }).passthrough()
-const callerWorkflow = z.object({ jobs: z.record(z.string(), callerJob) }).passthrough()
 const calleeWorkflow = z
   .object({
     on: z
@@ -27,32 +21,12 @@ const calleeWorkflow = z
   .passthrough()
 const passedSecrets = z.record(z.string(), z.string())
 
-function readWorkflow(file: string): string {
-  return readFileSync(join(WORKFLOWS_DIR, file), "utf8")
-}
-
 function secretsRead(text: string): string[] {
   const names = new Set([...text.matchAll(/\bsecrets\.([A-Za-z0-9_]+)/g)].map((match) => match[1] ?? ""))
   names.delete("GITHUB_TOKEN")
   names.delete("")
   return [...names].sort()
 }
-
-const calls = readdirSync(WORKFLOWS_DIR)
-  .filter((file) => file.endsWith(".yml") || file.endsWith(".yaml"))
-  .flatMap((file) =>
-    Object.entries(callerWorkflow.parse(Bun.YAML.parse(readWorkflow(file))).jobs).flatMap(([job, definition]) =>
-      definition.uses?.startsWith(LOCAL_WORKFLOW)
-        ? [
-            {
-              caller: `${file}/${job}`,
-              callee: definition.uses.slice(LOCAL_WORKFLOW.length),
-              passed: definition.secrets,
-            },
-          ]
-        : [],
-    ),
-  )
 
 describe("reusable workflow secrets (#16794, #9919)", () => {
   test("#given the release workflows #when scanned #then publish.yml calls installer-mirror.yml", () => {
@@ -79,6 +53,87 @@ describe("reusable workflow secrets (#16794, #9919)", () => {
         const given = passed === undefined ? [] : Object.keys(passedSecrets.parse(passed))
         expect(read.filter((name) => !given.includes(name))).toEqual([])
       })
+
+      test("#then the caller passes no secret the callee does not read", () => {
+        const given = passed === undefined || passed === "inherit" ? [] : Object.keys(passedSecrets.parse(passed))
+        expect(given.filter((name) => !read.includes(name))).toEqual([])
+      })
     })
   }
+})
+
+// The release-notes deny list names private repositories and people (#13162). Only the step that renders or checks the
+// notes may see it: never the workflow or a job env, never a second step, and never an installing or building job.
+const DENY_LIST = "RELEASE_NOTES_PRIVATE_NAMES"
+const DENY_LIST_READERS: Readonly<Record<string, readonly string[]>> = {
+  "ci-platform.yml": ["platform#secrets"],
+  "ci.yml": ["draft-release/Generate release notes#env"],
+  "publish.yml": [
+    "release-notes/Render the release notes#env",
+    "verify-release-notes/Verify the release notes exist on the prepared source#env",
+  ],
+}
+
+const step = z.object({ name: z.string().optional(), env: z.unknown().optional() }).passthrough()
+const workflowJobs = z
+  .object({ jobs: z.record(z.string(), z.object({ steps: z.array(step).optional() }).passthrough()) })
+  .passthrough()
+
+function mentions(value: unknown, secret: string): boolean {
+  return new RegExp(`\\bsecrets\\s*\\.\\s*${secret}\\b`).test(JSON.stringify(value ?? null))
+}
+
+/**
+ * Every place in a workflow that reads `secret`: `workflow`, `<job>`, `<job>#secrets` (a reusable call's by-name pass,
+ * held to the callee's reads above), `<job>/<step>#env` or `<job>/<step>#other`.
+ */
+function placesReading(text: string, secret: string): string[] {
+  const { jobs, ...top } = workflowJobs.parse(Bun.YAML.parse(text))
+  const places = mentions(top, secret) ? ["workflow"] : []
+  for (const [name, job] of Object.entries(jobs)) {
+    const { steps, secrets, ...rest } = job
+    if (mentions(rest, secret)) places.push(name)
+    if (mentions(secrets, secret)) places.push(`${name}#secrets`)
+    for (const [index, { env, ...other }] of (steps ?? []).entries()) {
+      const label = `${name}/${other.name ?? `step ${index}`}`
+      if (mentions(env, secret)) places.push(`${label}#env`)
+      if (mentions(other, secret)) places.push(`${label}#other`)
+    }
+  }
+  return places.sort()
+}
+
+describe("release-notes deny list scope (#13162)", () => {
+  for (const file of workflowFiles) {
+    test(`#given ${file} #when scanned #then only its release-notes step env reads the deny list`, () => {
+      expect({ file, places: placesReading(readWorkflow(file), DENY_LIST) }).toEqual({
+        file,
+        places: [...(DENY_LIST_READERS[file] ?? [])].sort(),
+      })
+    })
+  }
+
+  test("#given the deny list at workflow, job and second-step level #when scanned #then each place is reported", () => {
+    const ref = "${{ secrets.RELEASE_NOTES_PRIVATE_NAMES }}"
+    const text = JSON.stringify({
+      env: { A: ref },
+      jobs: {
+        build: {
+          env: { B: ref },
+          steps: [
+            { name: "Notes", env: { C: ref } },
+            { name: "Other", run: `echo ${ref}` },
+          ],
+        },
+        call: { uses: "./.github/workflows/x.yml", secrets: { D: ref } },
+      },
+    })
+    expect(placesReading(text, DENY_LIST)).toEqual([
+      "build",
+      "build/Notes#env",
+      "build/Other#other",
+      "call#secrets",
+      "workflow",
+    ])
+  })
 })
