@@ -2,7 +2,7 @@ import { createHash, randomUUID, X509Certificate } from "node:crypto"
 import { constants, unlinkSync } from "node:fs"
 import * as fs from "node:fs/promises"
 import { tmpdir, uptime } from "node:os"
-import { userHomeDir } from "../utils/src/home-directory"
+import { OMO_HOME_ENV, omoHomeDir, userHomeDir } from "../utils/src/home-directory"
 import { basename, dirname, join, resolve } from "node:path"
 import type { EngineTrustMarker } from "@code-yeongyu/senpi/engine-trust"
 import type { TrustDiagnosticEntry } from "./trust-diagnostics"
@@ -42,9 +42,10 @@ export class UnsafeTrustAncestor extends Error {
 }
 
 export function trustDirectory(env: NodeJS.ProcessEnv, platform: NodeJS.Platform): string {
+  if (env[OMO_HOME_ENV]?.trim()) return join(omoHomeDir(env), "engine-trust")
   return platform === "win32"
     ? join(env.LOCALAPPDATA ?? join(userHomeDir(), "AppData", "Local"), "omo", "engine-trust")
-    : join(userHomeDir(), ".omo", "engine-trust")
+    : join(omoHomeDir(env), "engine-trust")
 }
 
 const digest = (bytes: string | Uint8Array): string => createHash("sha256").update(bytes).digest("hex")

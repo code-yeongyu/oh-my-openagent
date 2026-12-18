@@ -24,9 +24,9 @@ export async function provisionLauncher(input: {
   readonly embedded: EmbeddedFile[]
   /** The installed binary this process was started as. */
   readonly launcher: string
-  /** The runtime's copy of the executable, under `<home>/.omo/binary-runtime/<version>/`. */
+  /** The runtime's copy of the executable, under `<omo home>/binary-runtime/<version>/`. */
   readonly runtime: string
-  readonly home: string
+  readonly omoHome: string
 }): Promise<void> {
   await provisionEmbeddedRuntime(input.manifest, input.embedded, dirname(input.runtime))
   materializeProvisionedExecutable(input.launcher, input.runtime)
@@ -34,6 +34,6 @@ export async function provisionLauncher(input: {
     launcher: input.launcher,
     version: releaseVersionOf(input.manifest.omoAiVersion),
     asset: releaseAssetName(input.manifest.releaseTarget, process.platform, process.arch),
-    home: input.home,
+    omoHome: input.omoHome,
   })
 }
