@@ -1,6 +1,7 @@
 import { onTestFinished } from "bun:test"
 import { mkdtemp, mkdir } from "node:fs/promises"
 import { join } from "node:path"
+import { omoHomeDir } from "@oh-my-opencode/utils/home-directory"
 import { tmpdir } from "node:os"
 import type { IsolationBackend } from "./backend"
 import { settleInFlightGit } from "./git-in-flight"
@@ -19,7 +20,7 @@ export async function fixture() {
   })
   const homeDir = join(root, "home")
   const repoRoot = join(root, "repo")
-  await mkdir(join(homeDir, ".omo"), { recursive: true })
+  await mkdir(omoHomeDir({}, homeDir), { recursive: true })
   await mkdir(repoRoot)
   return { root, homeDir, repoRoot }
 }

@@ -1,5 +1,6 @@
 import { mkdir, readFile, rename, rm, writeFile } from "node:fs/promises"
 import { dirname, join } from "node:path"
+import { omoHomeDir } from "@oh-my-opencode/utils/home-directory"
 import { syncRequestHeaders } from "@oh-my-opencode/memory-core/sync-capabilities"
 import { z } from "zod"
 import { devicePlatform } from "./device-name"
@@ -32,7 +33,7 @@ const listedSchema = z.object({
 })
 
 export const owedRevokePath = (home: string, credential: string): string =>
-  join(home, ".omo", "account-state", `${credential}.revoke-owed.json`)
+  join(omoHomeDir(process.env, home), "account-state", `${credential}.revoke-owed.json`)
 
 /** A sign-in's account: the owner record a grant carries, then the account `omo sync` stamped. */
 export const accountOfCredentials = (credentials: Credentials): string | undefined =>

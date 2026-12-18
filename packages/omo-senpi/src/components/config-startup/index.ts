@@ -1,5 +1,6 @@
 import { existsSync } from "node:fs"
 import { posix, win32 } from "node:path"
+import { omoHomeDir } from "@oh-my-opencode/utils/home-directory"
 
 import {
   runMigrations,
@@ -145,8 +146,8 @@ function userConfigPath(
   fileSystem: MigrationFileSystem | undefined,
 ): string {
   const exists = fileSystem?.existsSync ?? existsSync
-  const jsonc = pathOperations.join(homeDir, ".omo", "omo.jsonc")
-  const json = pathOperations.join(homeDir, ".omo", "omo.json")
+  const jsonc = pathOperations.join(omoHomeDir(process.env, homeDir, pathOperations), "omo.jsonc")
+  const json = pathOperations.join(omoHomeDir(process.env, homeDir, pathOperations), "omo.json")
   return exists(jsonc) || !exists(json) ? jsonc : json
 }
 

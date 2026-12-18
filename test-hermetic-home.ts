@@ -46,6 +46,8 @@ export function installHermeticHome(): HermeticHome {
   delete process.env.OPENCODE_CONFIG
   delete process.env.OPENCODE_CONFIG_DIR
   delete process.env.CLAUDE_CONFIG_DIR
+  // An inherited OMO_HOME (#17049) would move every omo home path out of the hermetic home.
+  delete process.env.OMO_HOME
   installHermeticSecrets()
   installHermeticGitConfig(home)
   // Loaded now, not at teardown: a cold engine import costs about a second under load, which must not come out
