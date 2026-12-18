@@ -26,24 +26,22 @@ export function createRpcRunPause(input: {
     }
   }
   return {
+    cancelForRun: (owner) => unsupported((control) => control.cancelForRun(owner)),
     pauseForRun: (owner) => unsupported((control) => control.pauseForRun(owner)),
     async resumeForRun(request) {
       const releaseClaim = input.claimNextTurn()
       try {
         const receipt = await unsupported((control) => control.resumeForRun(request))
-        if (!receipt.released) {
-          releaseClaim()
-          return receipt
-        }
+        if (!receipt.released) return receipt
         if (receipt.otherHoldLive === true || receipt.turnId === undefined) {
-          releaseClaim()
           return { released: true, otherHoldLive: true }
         }
         // The engine answers after the turn's agent_start, which this connection already delivered.
         return { released: true, turnId: receipt.turnId, outcome: input.currentOutcome() }
-      } catch (error) {
+      } finally {
+        // An idle turn pending background work has no settled outcome to re-arm on agent_start.
+        // Release its claim too, or it swallows the next independent wake.
         releaseClaim()
-        throw error
       }
     },
     holdInput: (parentSessionId, held) => unsupported((control) => control.holdInput(parentSessionId, held)),

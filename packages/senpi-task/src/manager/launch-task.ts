@@ -1,3 +1,4 @@
+import { recordRunOwner } from "../pause/recorded-owner"
 import type { ChildCreationPort, GuardedChild, ResumedChildTurn, RunPauseOwner } from "../pause/ports"
 import type { EffectiveModelRecord, ResolvedModelRecord, TaskRecord } from "../state"
 import type { TaskRecordStore } from "../store"
@@ -159,7 +160,12 @@ async function launchAdmitted(initial: LaunchContext, ports: LaunchPorts): Promi
     try {
       const activation = await guarded.activate()
       if ("kind" in activation) {
-        ports.store.transition(record.task_id, { type: "pause", timestamp: new Date(ports.now()).toISOString() })
+        const paused = ports.store.transition(record.task_id, {
+          type: "pause",
+          timestamp: new Date(ports.now()).toISOString(),
+          run_pause: recordRunOwner(activation.owner),
+        })
+        if (!paused.applied) return { ok: false, error: "task stopped during launch" }
         ports.park(context)
         ports.paused(context, activation.owner, activation.childSeq)
         if (managedSpec.admission === undefined) throw new Error("guarded child has no admission owner")

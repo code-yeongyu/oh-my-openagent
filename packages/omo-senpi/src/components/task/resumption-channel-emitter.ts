@@ -8,7 +8,7 @@ import {
 } from "@oh-my-opencode/senpi-task"
 
 import type { ComponentLogger, SenpiExtensionAPI } from "../../extension/types"
-import { isTerminal, taskStatusDescription } from "./status-row-format"
+import { isTerminalTask, taskStatusDescription } from "./status-row-format"
 
 export const RESUMPTION_CHANNEL_STATE_EVENT = "wake_source_state"
 const RESUMPTION_CHANNEL_SOURCE = "senpi-task"
@@ -88,7 +88,7 @@ export function createResumptionChannelEmitter(deps: ResumptionChannelEmitterDep
       return poolTaskIds.has(taskId)
     }
     for (const { record } of deps.manager.list({ scope: "parent-session", session_id: sessionId })) {
-      if (isTerminal(record.status)) continue
+      if (isTerminalTask(record)) continue
       const background = deps.manager.wasBackground(record.task_id) || ownedByPool(record.task_id)
       const owned = background
         ? false

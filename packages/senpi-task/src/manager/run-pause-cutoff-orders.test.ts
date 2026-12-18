@@ -86,6 +86,7 @@ test("design 41: a child Stop after the parent's request outlives the Resume, le
     await h.manager.resumePausedTask(h.taskId, { ...h.owner, resumeId: "resume-1", childSeqCutoff: h.cutoff }),
   ).toEqual({ otherHoldLive: true, childSeq: 9 })
   expect(h.manager.get(h.taskId)?.status).toBe("paused")
+  expect(h.manager.get(h.taskId)?.run_pause).toBeUndefined()
   expect(h.manager.concurrency?.leaseState(h.taskId, 0)).toBe("parked")
   expect(h.child.turns()).toBe(0)
   await h.manager.cancelTask(h.taskId)

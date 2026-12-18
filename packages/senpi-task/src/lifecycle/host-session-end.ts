@@ -1,3 +1,4 @@
+import { savedRunOwner } from "../pause/recorded-owner"
 import { log } from "@oh-my-opencode/utils"
 
 import type { TaskRecord } from "../state"
@@ -89,7 +90,16 @@ async function runPass(context: LifecycleContext, record: HostSessionRecord): Pr
   const deadline = context.now() + context.hostCloseTimeoutMs
   const remaining = (): number => deadline - context.now()
   const close = async (): Promise<HostSessionEnd> =>
-    fromClose(await closeHostSession(context, record.task_id, record.host_session, record.spawn_spec?.cwd, remaining()))
+    fromClose(
+      await closeHostSession(
+        context,
+        record.task_id,
+        record.host_session,
+        record.spawn_spec?.cwd,
+        remaining(),
+        savedRunOwner(record),
+      ),
+    )
   const first = await listing(context, record)
   if (first !== "gone") return first === "live" ? close() : { kind: "not_ended", reason: "host_unknown" }
   const view = context.hostGenerationView

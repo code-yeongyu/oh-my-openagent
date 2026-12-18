@@ -6,6 +6,9 @@ import type { AdmissionBarrier, ResumeCredential } from "../../../../senpi-task/
 import type { RunRef, RunPauseOwner } from "../../../../senpi-task/src/pause/ports"
 import { PauseRegistry, type PauseParticipant } from "../../../../senpi-task/src/pause/registry"
 import { RunPauseController, type RunPauseEffects } from "../../../../senpi-task/src/pause/run-controller"
+import { watchCancelledTasks } from "./cancelled-task-fences"
+import type { StoreMutation } from "./store-mutation-observer"
+import { readEngineRunHold } from "./engine-hold-reader"
 import { EngineRunPauseBridge, type LostParticipantRecovery } from "./run-pause-bridge"
 import { createWorkpoolRunPauseSource } from "./workpool-run-pause-source"
 
@@ -34,11 +37,17 @@ export function createEngineRunPause(ports: {
   readonly stateDir: string
   readonly barrier: AdmissionBarrier
   readonly manager: TaskManager & TaskPauseMethods
-  readonly runtime: ConstructorParameters<typeof EngineRunPauseBridge>[1] & { fenceRun(runRef: RunRef): void }
+  readonly runtime: ConstructorParameters<typeof EngineRunPauseBridge>[1] & {
+    fenceRun(runRef: RunRef): void
+    releaseRunFence?(runRef: RunRef): boolean
+    sessionId?(): string | undefined
+  }
+  readonly onMutation?: (listener: (change: StoreMutation) => void) => void
   readonly resumeAdmission?: RunPauseEffects["resume"]
   readonly lostRecovery?: LostParticipantRecovery
 }) {
   const registry = new PauseRegistry(ports.stateDir, ports.barrier)
+  const reconcileCancellations = watchCancelledTasks(ports, registry)
   const sources = new Set<RunPauseSource>()
   const admission = (record: TaskRecord): PauseParticipant["admission"] => {
     const state = ports.manager.concurrency?.admission(record.task_id, record.notification.run_epoch)
@@ -129,7 +138,10 @@ export function createEngineRunPause(ports: {
       await Promise.all([...sources].map((source) => source.quiesce?.(parentSessionId, pauseSeq)))
     },
     settleCreations: (parentSessionId) => ports.barrier.creationsSettled(parentSessionId),
-    async addFences(_parentSessionId, _pauseSeq, runs) {
+    async addFences(_parentSessionId, pauseSeq, runs) {
+      // Restart can finish propagation after input already released this Stop.
+      const state = ports.runtime.getPauseState()
+      if (state !== undefined && state.pauseSeq >= pauseSeq && !readEngineRunHold(state).stopped) return
       for (const run of runs) ports.runtime.fenceRun(run)
     },
     async pause(participant, owner) {
@@ -163,6 +175,8 @@ export function createEngineRunPause(ports: {
       )
     },
     async resume(participant, request, credential) {
+      if (participant.taskId !== undefined && ports.manager.get(participant.taskId)?.cancel_requested !== undefined)
+        return { kind: "settled" }
       if (participant.key.startsWith("run:")) return { kind: "resumed" }
       // A queued admission has no engine to hold it: it is always re-admitted, lost or not.
       if (participant.kind === "held_admission") {
@@ -250,6 +264,7 @@ export function createEngineRunPause(ports: {
         for (const source of sources) await source.released?.(parent)
       },
       ports.lostRecovery ?? lostParticipantRecovery,
+      reconcileCancellations,
     ),
     notePausedChild(record: TaskRecord, owner: RunPauseOwner, childSeq: number): void {
       const prior = registry.require(owner.parentSessionId).participants[record.task_id]

@@ -1,3 +1,4 @@
+import { cancelOwner, cancelRunHold } from "../pause/cancel-run-hold"
 import { log } from "@oh-my-opencode/utils"
 
 import type { TaskRecord } from "../state"
@@ -76,6 +77,18 @@ export async function destroyResidentTask(
     const handle = context.registry.get(taskId)
     if (handle !== undefined) {
       try {
+        if (cause === "cancel" || cause === "target_gone" || cause === "ttl" || cause === "reconcile_lost") {
+          const record = orphan?.record ?? context.store.load(taskId)
+          if (record?.status === "paused") {
+            const owner = cancelOwner(record, handle.runPause)
+            if (owner !== undefined && handle.runPause?.cancelForRun !== undefined)
+              await cancelRunHold(
+                owner,
+                async () => handle.runPause?.cancelForRun?.(owner),
+                context.teardownStepDeadline,
+              )
+          }
+        }
         await teardownHandle(context, handle)
         context.failedTeardowns.delete(taskId)
       } catch (error) {

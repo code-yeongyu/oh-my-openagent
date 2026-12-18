@@ -14,7 +14,7 @@ import { PendingPauses } from "./pending-pauses"
 import type { AdmissionBarrier, ResumeCredential } from "../pause/admission-barrier"
 import { buildRevived } from "../steering/engine-policy"
 import { transitionTaskRecord, type TaskRecord, type TaskTransitionResult } from "../state"
-import { savedRunOwner } from "./paused-restore"
+import { recordRunOwner, savedRunOwner } from "../pause/recorded-owner"
 
 export type ResumeTaskRequest = RunPauseOwner & {
   readonly resumeCredential?: ResumeCredential
@@ -68,11 +68,9 @@ export function createTaskRunPause(ports: {
   const capacity = new ResumeCapacity(ports.concurrency)
   const resumed = new Map<string, { readonly resumeId: string; readonly result: ResumeTaskResult }>()
   const attempts = new Map<string, { readonly resumeId: string; readonly cancel: AbortController }>()
-  const owners = new Map<string, RunPauseOwner>()
 
   function park(taskId: string, epoch: number): void {
     capacity.park(taskId, epoch)
-    intents.settle(taskId, epoch)
   }
 
   function childPort(): ChildPausePort {
@@ -82,15 +80,24 @@ export function createTaskRunPause(ports: {
 
   // The owner is saved on the record so a restarted host re-holds the child under exactly this run.
   function remember(taskId: string, owner: RunPauseOwner): void {
-    owners.set(taskId, owner)
-    ports.store.mutate(taskId, (fresh) => ({
-      ...fresh,
-      run_pause: {
-        parent_session_id: owner.parentSessionId,
-        parent_pause_seq: owner.parentPauseSeq,
-        run_ref: owner.runRef,
-      },
-    }))
+    const run_pause = recordRunOwner(owner)
+    const current = load(taskId)
+    if (current.status === "paused") {
+      if ((current.run_pause?.parent_pause_seq ?? 0) > owner.parentPauseSeq) return
+      ports.store.mutate(taskId, (fresh) => {
+        if (fresh.status !== "paused" || fresh.notification.run_epoch !== current.notification.run_epoch)
+          throw new Error(`child ${taskId} changed while pausing`)
+        return (fresh.run_pause?.parent_pause_seq ?? 0) > owner.parentPauseSeq ? fresh : { ...fresh, run_pause }
+      })
+    } else if (
+      !ports.store.transition(taskId, {
+        type: "pause",
+        timestamp: new Date(ports.now()).toISOString(),
+        run_pause,
+      }).applied
+    ) {
+      throw new Error(`child ${taskId} changed while pausing`)
+    }
   }
 
   function load(taskId: string): TaskRecord {
@@ -108,7 +115,6 @@ export function createTaskRunPause(ports: {
     const handle = await ports.restore(record)
     const ack = await childPort().pauseForRun(handle, owner)
     if ("refused" in ack) throw new Error(`restored child ${record.task_id} is held by another parent`)
-    owners.set(record.task_id, owner)
     return { handle, childSeq: ack.childSeq }
   }
 
@@ -132,16 +138,10 @@ export function createTaskRunPause(ports: {
       if (ports.ownedByLiveHost?.(record) === true) return { refused: "owned_elsewhere" }
       // Its host is gone, so nothing runs: record the pause and the run's sequence; the restore that
       // precedes Resume re-holds the child and reads the cutoff from the child's own answer.
-      if (
-        record.status === "running" &&
-        !ports.store.transition(taskId, { type: "pause", timestamp: new Date(ports.now()).toISOString() }).applied
-      ) {
-        throw new Error(`child ${taskId} changed while pausing`)
-      }
       remember(taskId, owner)
       return { childSeq: 0 }
     }
-    const settled = record.status === "paused" ? undefined : intents.begin(taskId, epoch)
+    if (record.status === "running") intents.begin(taskId, epoch)
     const resuming = attempts.get(taskId)
     resumed.delete(taskId)
     // Registration above MUST precede the child call: its abort can settle immediately.
@@ -153,7 +153,7 @@ export function createTaskRunPause(ports: {
       // the engine's own hold view, not the failed call, decides whether this child is held.
       const observed = await port.observeHold?.(handle, owner.parentSessionId).catch(() => undefined)
       if (observed?.held !== true) {
-        if (settled !== undefined) intents.clear(taskId)
+        if (record.status === "running") intents.clear(taskId)
         throw error
       }
       ack = { childSeq: observed.childSeq }
@@ -162,14 +162,17 @@ export function createTaskRunPause(ports: {
       intents.clear(taskId)
       return ack
     }
+    // pauseForRun has installed the hold and awaited abort. A turn already idle on background
+    // work has no abort outcome: waiting for it here blocks the very Resume that would wake it.
+    if (ports.liveHandle(taskId) !== handle || load(taskId).notification.run_epoch !== epoch)
+      throw new Error(`child ${taskId} changed while pausing`)
     remember(taskId, owner)
     if (attempts.get(taskId) === resuming) {
       attempts.delete(taskId)
       resuming?.cancel.abort()
-      if (record.status === "paused") park(taskId, epoch)
+      park(taskId, epoch)
     }
     intents.acknowledge(taskId, epoch)
-    if (settled !== undefined) await settled
     return ack
   }
 
@@ -179,6 +182,7 @@ export function createTaskRunPause(ports: {
     const port = childPort()
     const record = load(taskId)
     let handle = ports.liveHandle(taskId)
+    if (record.cancel_requested !== undefined) throw new Error("a cancellation is pending")
     if (record.status !== "paused") throw new Error(`cannot resume ${record.status} task`)
     const entered = ports.barrier?.enter(
       record.root_session_id ?? record.parent_session_id,
@@ -197,6 +201,7 @@ export function createTaskRunPause(ports: {
       const current = ports.store.load(taskId)
       if (
         current?.status !== "paused" ||
+        current.cancel_requested !== undefined ||
         current.notification.run_epoch !== record.notification.run_epoch ||
         ports.liveHandle(taskId) !== handle
       ) {
@@ -222,6 +227,16 @@ export function createTaskRunPause(ports: {
       const result = await port.resumeTurn(handle, { ...request, childSeqCutoff })
       assertCurrent()
       if ("otherHoldLive" in result) {
+        // A later direct Stop belongs to the child. The parent no longer owns this pause.
+        ports.store.mutate(taskId, (fresh) => {
+          if (
+            fresh.run_pause?.parent_session_id !== request.parentSessionId ||
+            fresh.run_pause.parent_pause_seq !== request.parentPauseSeq
+          )
+            return fresh
+          const { run_pause: _released, ...held } = fresh
+          return held
+        })
         park(taskId, record.notification.run_epoch)
         return result
       }
@@ -231,8 +246,6 @@ export function createTaskRunPause(ports: {
         timestamp: new Date(ports.now()).toISOString(),
       })
       if (!unpaused.applied) throw new Error("paused child changed while resuming")
-      owners.delete(taskId)
-      ports.store.mutate(taskId, ({ run_pause: _resumed, ...fresh }) => fresh)
       // The returned promise belongs to turnId even when already settled; never waitForOutcome here.
       ports.track(taskId, handle, record.model, record.notification.run_epoch, result)
       const receipt = { turnId: result.turnId }
@@ -274,7 +287,7 @@ export function createTaskRunPause(ports: {
     const port = childPort()
     const record = load(taskId)
     if (record.status !== "paused") throw new Error(`cannot hold input for ${record.status} task`)
-    const owner = owners.get(taskId) ?? savedRunOwner(record)
+    const owner = savedRunOwner(record)
     if (owner === undefined) throw new Error(`paused child ${taskId} has no recorded run owner`)
     const handle = ports.liveHandle(taskId) ?? (await rehold(record, owner)).handle
     return port.holdInput(handle, input, { parentSessionId: owner.parentSessionId })
@@ -297,7 +310,7 @@ export function createTaskRunPause(ports: {
       opened = true
       return buildRevived(fresh, timestamp)
     })
-    if (!opened || !ports.store.transition(taskId, { type: "pause", timestamp }).applied) {
+    if (!opened) {
       throw new Error(`idle child ${taskId} changed while joining the pause`)
     }
     remember(taskId, owner)
@@ -317,8 +330,7 @@ export function createTaskRunPause(ports: {
     let ended: TaskTransitionResult | undefined
     ports.store.mutate(taskId, (fresh) => {
       if (fresh.status !== "paused" || !mayEnd(fresh)) return fresh
-      const { run_pause: _ended, ...unpaused } = fresh
-      const result = transitionTaskRecord(unpaused, {
+      const result = transitionTaskRecord(fresh, {
         type: "fail",
         timestamp: new Date(ports.now()).toISOString(),
         error_message: `The run's Resume could not restore this paused child (${reason}), so its run ended. Its transcript is kept for task_output.`,
@@ -336,7 +348,6 @@ export function createTaskRunPause(ports: {
   }
 
   function forget(taskId: string): void {
-    owners.delete(taskId)
     intents.clear(taskId)
     const attempt = attempts.get(taskId)
     attempts.delete(taskId)

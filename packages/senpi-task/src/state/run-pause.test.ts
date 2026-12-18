@@ -32,10 +32,25 @@ describe("user Stop is a nonterminal task pause", () => {
   })
 
   test("#given a paused task #when cancelled #then cancellation remains terminal", () => {
-    const paused = transitionTaskRecord(running(), { type: "pause", timestamp: at }).record
+    const before = running()
+    const run_pause = {
+      parent_session_id: "parent",
+      parent_pause_seq: 1,
+      run_ref: { kind: "task" as const, id: before.task_id },
+    }
+    const paused = transitionTaskRecord(before, { type: "pause", timestamp: at, run_pause }).record
+    expect(transitionTaskRecord(paused, { type: "detach_rpc", timestamp: at }).record.run_pause).toEqual(run_pause)
+    expect(transitionTaskRecord(paused, { type: "dispose", timestamp: at }).record).toMatchObject({
+      status: "cancelled",
+      residency_state: "disposed",
+    })
     const cancelled = transitionTaskRecord(paused, { type: "cancel", timestamp: at })
     expect(cancelled.applied).toBe(true)
     expect(cancelled.record.status).toBe("cancelled")
+    expect(cancelled.record.run_pause).toBeUndefined()
+    expect(
+      transitionTaskRecord({ ...cancelled.record, run_pause }, { type: "dispose", timestamp: at }).record.run_pause,
+    ).toBeUndefined()
     expect(cancelled.record.terminal_at).toBe(at)
     expect(transitionTaskRecord(cancelled.record, { type: "unpause", timestamp: at }).applied).toBe(false)
   })
