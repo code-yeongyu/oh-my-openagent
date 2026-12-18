@@ -22,10 +22,16 @@ export const renderAgreementFlaggedEntry: EntryRenderer<AgreementFlaggedRecord> 
   return noticeComponent(
     {
       glyph: "!",
-      title: joinFields(["Agreement", "keeps being broken"]),
+      title: "Agreement needs review",
       tone: "warning",
-      why: `"${normalizeRendererText(record.text)}" was broken ${record.n} times.`,
-      extra: [{ text: `/agreements ack ${id} resets it; /agreements drop ${id} removes it.`, tone: "dim" as const }],
+      why: `"${normalizeRendererText(record.text)}" (recorded x${record.n})`,
+      extra: [
+        { text: `/agreements explain ${id} shows what the count means.`, tone: "dim" as const },
+        {
+          text: `/agreements ack ${id} resets the count; /agreements drop ${id} removes the item.`,
+          tone: "dim" as const,
+        },
+      ],
       detail: joinFields([id, record.by === "human" ? "written by you" : "learned by the agent"]),
     },
     options,
