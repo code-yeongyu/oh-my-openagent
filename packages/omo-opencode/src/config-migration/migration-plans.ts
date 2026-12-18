@@ -56,7 +56,10 @@ function descriptors(
 ): readonly MigrationSourceDescriptor[] {
   const homeDir = canonicalPath(options.homeDir, options)
   const pathOperations = hostPathOperations(options)
-  const userBackupRoot = pathOperations.join(omoHomeDir(process.env, homeDir, pathOperations), `migration-backup-${timestamp}-opencode-config`)
+  const userBackupRoot = pathOperations.join(
+    omoHomeDir(process.env, homeDir, pathOperations),
+    `migration-backup-${timestamp}-opencode-config`,
+  )
   return sources.map((source) => ({
     backupPath:
       source.projectRoot === undefined

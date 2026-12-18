@@ -536,7 +536,13 @@ async function main(): Promise<void> {
   // be a side effect of the (now-skipped) re-exec; only the re-exec (relocate) is deferred here, so an
   // already-provisioned install keeps the fast-path's no-re-exec speed.
   if (launch.provision) {
-    await provisionLauncher({ manifest, embedded, launcher: runningExecutable, runtime: expected, omoHome: omoHomeDir() })
+    await provisionLauncher({
+      manifest,
+      embedded,
+      launcher: runningExecutable,
+      runtime: expected,
+      omoHome: omoHomeDir(),
+    })
   }
   const args = process.argv.slice(2)
   if (args.length === 1 && args[0] === "--help") {

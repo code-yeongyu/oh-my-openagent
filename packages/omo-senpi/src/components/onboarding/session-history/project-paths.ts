@@ -71,7 +71,9 @@ export function createProjectPathRules(input: ProjectPathRulesInput): ProjectPat
   const excludedAncestors = [
     join(homeDir, "Downloads"),
     join(homeDir, "Documents", "Codex"),
-    ...(input.excludedDirectories ?? [omoHomeDir(process.env, homeDir), omoHomeDir({}, homeDir)]).map((directory) => resolve(directory)),
+    ...(input.excludedDirectories ?? [omoHomeDir(process.env, homeDir), omoHomeDir({}, homeDir)]).map((directory) =>
+      resolve(directory),
+    ),
     ...(input.managedWorktreeDirectories ?? []).map((directory) => resolve(directory)),
   ].map((directory) => normalizeForPrefixMatch(directory, caseFold))
 

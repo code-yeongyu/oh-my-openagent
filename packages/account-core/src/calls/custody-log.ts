@@ -51,7 +51,8 @@ export type CustodyRecord = {
   readonly code?: string
 }
 
-export const custodyLogPath = (home: string): string => join(omoHomeDir(process.env, home), "account-state", "custody.jsonl")
+export const custodyLogPath = (home: string): string =>
+  join(omoHomeDir(process.env, home), "account-state", "custody.jsonl")
 
 export type CustodyOperation = {
   /** Whether the `started` record was written. */

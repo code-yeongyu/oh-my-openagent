@@ -71,7 +71,7 @@ export class OmoHomeFlagError extends Error {
  */
 export function applyOmoHomeFlag(argv = process.argv, env = process.env) {
   let directory
-  for (let index = 2; index < argv.length && argv[index] !== "--"; ) {
+  for (let index = 2; index < argv.length && argv[index] !== "--";) {
     const argument = argv[index]
     if (argument !== OMO_HOME_FLAG && !argument.startsWith(`${OMO_HOME_FLAG}=`)) {
       index += 1

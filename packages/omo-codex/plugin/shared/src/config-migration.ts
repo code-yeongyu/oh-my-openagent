@@ -161,7 +161,12 @@ export function runCodexConfigMigration(options: CodexConfigMigrationOptions): C
         return plan === undefined ? [] : [plan]
       },
       ...(options.env === undefined
-        ? { env: { HOME: homeDir, ...(environment["OMO_HOME"] === undefined ? {} : { OMO_HOME: environment["OMO_HOME"] }) } }
+        ? {
+            env: {
+              HOME: homeDir,
+              ...(environment["OMO_HOME"] === undefined ? {} : { OMO_HOME: environment["OMO_HOME"] }),
+            },
+          }
         : { env: options.env }),
       ...(options.fileSystem === undefined ? {} : { fileSystem: options.fileSystem }),
       ...(options.isProcessAlive === undefined ? {} : { isProcessAlive: options.isProcessAlive }),

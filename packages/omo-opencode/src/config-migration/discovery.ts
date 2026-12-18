@@ -106,7 +106,10 @@ function discoverOpenCodeSources(options: ConfigMigrationDiscoveryOptions): read
 }
 
 function discoverConfigJsoncSources(options: ConfigMigrationDiscoveryOptions): readonly DiscoveredLegacyConfigSource[] {
-  const configPath = options.pathOperations.join(omoHomeDir(process.env, options.homeDir, options.pathOperations), "config.jsonc")
+  const configPath = options.pathOperations.join(
+    omoHomeDir(process.env, options.homeDir, options.pathOperations),
+    "config.jsonc",
+  )
   const sources: DiscoveredLegacyConfigSource[] = []
   if (discoveryFileSystem(options).existsSync(configPath)) {
     sources.push({

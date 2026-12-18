@@ -44,7 +44,11 @@ const PATH_CALLS = new Set(["join", "resolve"])
 const HOME_EXPRESSION = /home|homedir|HOME|USERPROFILE/i
 
 const calleeName = (callee: unknown): unknown =>
-  isNode(callee) ? (callee.type === "MemberExpression" && isNode(callee["property"]) ? callee["property"]["name"] : callee["name"]) : undefined
+  isNode(callee)
+    ? callee.type === "MemberExpression" && isNode(callee["property"])
+      ? callee["property"]["name"]
+      : callee["name"]
+    : undefined
 
 const isOmoSegment = (node: unknown): boolean =>
   isNode(node) &&
@@ -81,7 +85,11 @@ function joinsByFile(): Map<string, string[]> {
     const source = readFileSync(resolve(ROOT, file), "utf8")
     if (!source.includes(".omo")) continue
     const joins = homeOmoJoins(file, source)
-    if (joins.length > 0) found.set(file, joins.map((offset) => `${file}:${lineOf(source, offset)}`))
+    if (joins.length > 0)
+      found.set(
+        file,
+        joins.map((offset) => `${file}:${lineOf(source, offset)}`),
+      )
   }
   return found
 }
@@ -116,7 +124,9 @@ describe("omo home guard (#17049)", () => {
 
   test("#given the allowlist #when scanned #then every entry still covers a home .omo join", () => {
     const files = [...joinsByFile().keys()]
-    const stale = ALLOWED.filter(({ prefix }) => !files.some((file) => file.startsWith(prefix))).map(({ prefix }) => prefix)
+    const stale = ALLOWED.filter(({ prefix }) => !files.some((file) => file.startsWith(prefix))).map(
+      ({ prefix }) => prefix,
+    )
     expect(stale).toEqual([])
   })
 })

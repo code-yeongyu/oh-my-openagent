@@ -29,7 +29,8 @@ export type RemoteOptOut = {
   readonly clear: () => void
 }
 
-const remoteOptOutPath = (home: string = runtimeHome()): string => join(omoHomeDir(process.env, home), "remote-sessions.json")
+const remoteOptOutPath = (home: string = runtimeHome()): string =>
+  join(omoHomeDir(process.env, home), "remote-sessions.json")
 
 const isRecord = (value: unknown): value is Readonly<Record<string, unknown>> =>
   typeof value === "object" && value !== null && !Array.isArray(value)

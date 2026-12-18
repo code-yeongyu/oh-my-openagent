@@ -9,7 +9,9 @@ export interface WalkDirectory {
 
 /** A user rule dir under the home; `.omo/rules` lives in the omo home, which OMO_HOME relocates (#17049). */
 export function userHomeRuleDirectory(homeDirectory: string, ruleSubdir: string): string {
-  return ruleSubdir === ".omo/rules" ? join(omoHomeDir(process.env, homeDirectory), "rules") : join(homeDirectory, ruleSubdir)
+  return ruleSubdir === ".omo/rules"
+    ? join(omoHomeDir(process.env, homeDirectory), "rules")
+    : join(homeDirectory, ruleSubdir)
 }
 
 export function getWalkDirectories(projectRoot: string, targetFile: string | null): WalkDirectory[] {

@@ -69,7 +69,13 @@ export function runConfigMigrate(options: ConfigMigrateOptions = {}): number {
     environment,
     ...(homeDir === undefined
       ? {}
-      : { env: { HOME: homeDir, ...(environment["OMO_HOME"] === undefined ? {} : { OMO_HOME: environment["OMO_HOME"] }) }, homeDir }),
+      : {
+          env: {
+            HOME: homeDir,
+            ...(environment["OMO_HOME"] === undefined ? {} : { OMO_HOME: environment["OMO_HOME"] }),
+          },
+          homeDir,
+        }),
     pathOperations: posix,
   })
   const report = reports(result)

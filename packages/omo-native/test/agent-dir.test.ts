@@ -68,7 +68,9 @@ describe("omo agent directory", () => {
         const home = createHome()
         const omoHome = join(home, "app-omo")
         expect(canonicalAgentDir({ OMO_HOME: omoHome }, home)).toBe(join(omoHome, "agent"))
-        expect(canonicalAgentDir({ OMO_HOME: omoHome, OMO_CODING_AGENT_DIR: join(home, "x") }, home)).toBe(join(home, "x"))
+        expect(canonicalAgentDir({ OMO_HOME: omoHome, OMO_CODING_AGENT_DIR: join(home, "x") }, home)).toBe(
+          join(home, "x"),
+        )
       })
     })
     describe("#when the launcher adopts legacy flat state", () => {
@@ -93,7 +95,11 @@ describe("omo agent directory", () => {
     })
 
     test("#then a flag without a directory refuses instead of falling back to the user's omo home", () => {
-      for (const argv of [["node", "omo", "--omo-home"], ["node", "omo", "--omo-home="], ["node", "omo", "--omo-home", "-p"]]) {
+      for (const argv of [
+        ["node", "omo", "--omo-home"],
+        ["node", "omo", "--omo-home="],
+        ["node", "omo", "--omo-home", "-p"],
+      ]) {
         const env: Record<string, string | undefined> = {}
         expect(() => applyOmoHomeFlag(argv, env)).toThrow(OmoHomeFlagError)
         expect(env["OMO_HOME"]).toBeUndefined()

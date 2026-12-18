@@ -129,7 +129,12 @@ describe("install receipt reconciliation at launcher start", () => {
     writeFileSync(f.sidecar, legacyReceipt(f.launcher))
 
     // when
-    reconcileInstallReceipts({ launcher: f.launcher, version: "5.2.0-beta.3", asset: "omo-linux-x64", omoHome: f.omoHome })
+    reconcileInstallReceipts({
+      launcher: f.launcher,
+      version: "5.2.0-beta.3",
+      asset: "omo-linux-x64",
+      omoHome: f.omoHome,
+    })
 
     // then
     expect(read(f.sidecar)).toMatchObject({ version: "5.2.0-beta.3", channel: "beta" })

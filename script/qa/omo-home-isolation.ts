@@ -3,14 +3,29 @@
 // omo home, traces every file access with strace (Linux), and fails if any access reaches the sentinel `~/.omo`.
 // Usage: bun script/qa/omo-home-isolation.ts --omo <compiled omo> [--evidence <dir>]
 import { createHash } from "node:crypto"
-import { chmodSync, copyFileSync, existsSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, statSync, writeFileSync } from "node:fs"
+import {
+  chmodSync,
+  copyFileSync,
+  existsSync,
+  mkdirSync,
+  mkdtempSync,
+  readdirSync,
+  readFileSync,
+  statSync,
+  writeFileSync,
+} from "node:fs"
 import { rmSync } from "node:fs"
 import { tmpdir } from "node:os"
 import { join, relative } from "node:path"
 
 import { fakeProviderSource } from "./omo-home-isolation-provider"
 
-type Run = { readonly name: string; readonly exitCode: number; readonly output: string; readonly touched: readonly string[] }
+type Run = {
+  readonly name: string
+  readonly exitCode: number
+  readonly output: string
+  readonly touched: readonly string[]
+}
 
 function argument(name: string): string | undefined {
   const index = process.argv.indexOf(name)
@@ -95,7 +110,12 @@ async function main(): Promise<number> {
   runs.push(await traced("session-flag", root, [a.binary, "--omo-home", a.omoHome, ...session, ...model], base))
   runs.push(await traced("version-copy-b", root, [b.binary, "--version"], { ...base, OMO_HOME: b.omoHome }))
   rmSync(join(a.omoHome, "binary-runtime"), { recursive: true, force: true })
-  runs.push(await traced("session-copy-b-after-prune-a", root, [b.binary, ...session, ...model], { ...base, OMO_HOME: b.omoHome }))
+  runs.push(
+    await traced("session-copy-b-after-prune-a", root, [b.binary, ...session, ...model], {
+      ...base,
+      OMO_HOME: b.omoHome,
+    }),
+  )
   const after = treeDigest(join(home, ".omo"))
   const checks = {
     sentinelUntouchedByTrace: runs.every((run) => run.touched.length === 0),
