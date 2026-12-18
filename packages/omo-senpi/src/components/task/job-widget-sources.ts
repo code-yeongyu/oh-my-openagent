@@ -7,7 +7,7 @@ import type {
   JobWidgetSourcesApi,
   JobWidgetTextTap,
 } from "./job-widget-host"
-import { isTerminal } from "./status-row-format"
+import { isTerminalTask } from "./status-row-format"
 import type { StoreMutation } from "./store-mutation-observer"
 
 // senpi's `TOOLS_SOURCE_ID` / `TOOL_CALL_MARK` (job-widgets/source-types.ts): the source a task job's
@@ -110,7 +110,7 @@ export function createTaskJobWidgetFeed(deps: TaskJobWidgetFeedDeps): TaskJobWid
   }
   const accept = (sessionId: string, record: TaskRecord): void => {
     if (record.parent_session_id !== sessionId || !record.notify_on_terminal) return
-    if (isTerminal(record.status)) return settle(record.task_id)
+    if (isTerminalTask(record)) return settle(record.task_id)
     // The paused footer owns this row until Resume. Retire the job's live clock without settling the task.
     if (record.status === "paused") return forget(record.task_id)
     if (record.status !== "running" || declined.has(record.task_id)) return

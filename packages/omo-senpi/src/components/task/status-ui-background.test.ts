@@ -92,6 +92,18 @@ describe("createTaskStatusUi.background progress", () => {
     expect(ui.widgetCalls.at(-1)?.content).toBeUndefined()
   })
 
+  it("#given an external kill marker #when restoring the last running record #then no background row remains", () => {
+    const ui = fakeUi()
+    const task = record({ task_id: "st_killed", status: "running", killed: true })
+    const statusUi = createTaskStatusUi({
+      manager: { list: () => listed([task]), wasBackground: () => true },
+      runtime: { ui: () => ui, sessionId: () => "session-a", mode: () => "tui" },
+    })
+    statusUi.syncNow()
+    statusUi.dispose()
+    expect(ui.widgetCalls[0]?.content).toBeUndefined()
+  })
+
   it("#given a paused background child #when killed #then its still row clears with no live timer", () => {
     let status: TaskStatus = "paused"
     const ui = fakeUi()

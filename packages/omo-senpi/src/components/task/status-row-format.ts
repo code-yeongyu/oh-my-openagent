@@ -32,6 +32,11 @@ export function isTerminal(status: TaskStatus): boolean {
   return TERMINAL_STATUSES.has(status)
 }
 
+// An external kill writes only the kill marker, preserving the last turn's status for recovery.
+export function isTerminalTask(record: TaskRecord): boolean {
+  return record.killed === true || isTerminal(record.status)
+}
+
 /**
  * Whether a live child is parked rather than running here. The side panel's rule: a host that gave
  * up records `suspension_reason`, while an ordinary suspension (the parent session ended or
@@ -39,10 +44,11 @@ export function isTerminal(status: TaskStatus): boolean {
  * finished can be parked; a finished child is `evicted` or `disposed` and keeps its own status.
  */
 export function isSuspended(record: TaskRecord): boolean {
-  return !isTerminal(record.status) && recoveryPresentation(record) !== undefined
+  return !isTerminalTask(record) && recoveryPresentation(record) !== undefined
 }
 
 function statusLabel(record: TaskRecord): string {
+  if (record.killed === true && !isTerminal(record.status)) return "killed"
   return recoveryPresentation(record)?.state ?? normalizeRendererText(record.status)
 }
 
@@ -94,7 +100,7 @@ export function formatTaskRow(record: TaskRecord): string {
 // its handle stays resident (a team member waiting for mail): `/tasks` lists it and `task_send`
 // revives it, and a revived child is non-terminal again, so its row returns (#12159).
 function selectWidgetRecords(records: readonly TaskRecord[]): TaskRecord[] {
-  return records.filter((record) => !isTerminal(record.status))
+  return records.filter((record) => !isTerminalTask(record))
 }
 
 export function buildWidgetRows(records: readonly TaskRecord[]): string[] {
