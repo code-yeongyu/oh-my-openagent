@@ -5,6 +5,7 @@
  * a second record of the same pair only fills a device it did not know.
  */
 import { THREAD_METADATA_MAX_BYTES } from "./constants"
+import type { SqlRow } from "./sql"
 import { transaction, type StoreContext } from "./store-ops"
 
 export type ThreadCreationRequest = {
@@ -56,18 +57,21 @@ export type ThreadMetadata = {
   readonly updated_at: number
 }
 
-const OPENER_SQL =
-  "SELECT creator_durable_id, creator_device, created_at FROM thread_creations WHERE created_durable_id = ? ORDER BY created_at DESC, rowid DESC LIMIT 1"
+const OPENER_COLUMNS = ["creator_durable_id", "creator_device", "created_at"] as const
+const LATEST_CREATION = "ORDER BY created_at DESC, rowid DESC LIMIT 1"
+const OPENER_SQL = `SELECT creator_durable_id, creator_device, created_at FROM thread_creations WHERE created_durable_id = ? ${LATEST_CREATION}`
+
+function openerFrom(row: SqlRow): ThreadOpener {
+  return {
+    creator_durable_id: String(row["creator_durable_id"]),
+    creator_device: row["creator_device"] === null ? null : String(row["creator_device"]),
+    created_at: Number(row["created_at"]),
+  }
+}
 
 function openerOf(ctx: StoreContext, created: string): ThreadOpener | undefined {
-  const row = ctx.sql.one(["creator_durable_id", "creator_device", "created_at"], OPENER_SQL, [created])
-  return row === undefined
-    ? undefined
-    : {
-        creator_durable_id: String(row["creator_durable_id"]),
-        creator_device: row["creator_device"] === null ? null : String(row["creator_device"]),
-        created_at: Number(row["created_at"]),
-      }
+  const row = ctx.sql.one(OPENER_COLUMNS, OPENER_SQL, [created])
+  return row === undefined ? undefined : openerFrom(row)
 }
 
 /** Whether `creator` opened `created`: a session op's `caller_created_target` reads it. */
@@ -103,12 +107,19 @@ export function threadOpener(ctx: StoreContext, created: string): ThreadOpener |
 
 /** The openers of several threads at once (a listing's rows), keyed by thread; a thread with none is absent. */
 export function threadOpeners(ctx: StoreContext, created: readonly string[]): Record<string, ThreadOpener> {
-  const found: Record<string, ThreadOpener> = {}
-  for (const id of new Set(created)) {
-    const opener = openerOf(ctx, id)
-    if (opener !== undefined) found[id] = opener
+  if (created.length === 0) return {}
+  if (created.length === 1) {
+    const opener = openerOf(ctx, created[0])
+    return opener === undefined ? {} : { [created[0]]: opener }
   }
-  return found
+  const rows = ctx.sql.all(
+    ["created_durable_id", ...OPENER_COLUMNS],
+    `SELECT c.created_durable_id, c.creator_durable_id, c.creator_device, c.created_at
+     FROM json_each(?) AS ids JOIN thread_creations AS c
+       ON c.rowid = (SELECT rowid FROM thread_creations WHERE created_durable_id = ids.value ${LATEST_CREATION})`,
+    [JSON.stringify([...new Set(created)])],
+  )
+  return Object.fromEntries(rows.map((row) => [String(row["created_durable_id"]), openerFrom(row)]))
 }
 
 export function threadChildren(ctx: StoreContext, creator: string): readonly ThreadChild[] {
