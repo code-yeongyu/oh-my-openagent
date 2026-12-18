@@ -6929,7 +6929,7 @@
     {
      "type": "session",
      "version": 3,
-     "engineVersion": "2026.12.18-11",
+     "engineVersion": "2026.12.18-10",
      "id": "<uuid:1>",
      "timestamp": "<ts:entries.timestamp:1>",
      "cwd": "<sandbox>/work"
@@ -7527,16 +7527,7 @@
       "percent": 0.0015625
      },
      "favoriteModels": [],
-     "scopedModels": [],
-     "quiescence": {
-      "version": 1,
-      "seq": 3,
-      "epoch": 1,
-      "humanInputRevision": 1,
-      "quiet": true,
-      "reason": "ended",
-      "blockers": []
-     }
+     "scopedModels": []
     }
    ]
   }
