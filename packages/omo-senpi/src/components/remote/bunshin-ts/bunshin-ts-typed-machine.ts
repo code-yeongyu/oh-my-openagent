@@ -54,7 +54,13 @@ function typedMachine<Machine extends StandaloneMachine>(machine: Machine): Mach
     get(target, property) {
       const value: unknown = Reflect.get(target, property, target)
       if (typeof value !== "function" || typeof property !== "string") return value
-      return typedCall((...args) => Reflect.apply(value, target, args), property, device, undefined, () => target.state)
+      return typedCall(
+        (...args) => Reflect.apply(value, target, args),
+        property,
+        device,
+        undefined,
+        () => target.state,
+      )
     },
   })
 }
