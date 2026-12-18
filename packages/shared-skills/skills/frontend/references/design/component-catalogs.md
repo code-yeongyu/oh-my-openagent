@@ -7,15 +7,15 @@
 | Tone or situation | Read first | Then | Note |
 |---|---|---|---|
 | Calm, precise product UI: settings, menus, tabs, forms (Linear, Vercel, Notion feel) | beui.dev via `interaction-skill.md` | smoothui; microkit for one micro-interaction (a button, tab, or input); animate-ui when the project already uses Radix or Base UI primitives | Restraint is the motion decision; one feedback per event. |
-| Premium or glossy SaaS marketing (`soft-skill.md`) | magicui: CSS-first border beam, shimmer button, number ticker, animated beam | cult-ui: texture cards, dynamic island, lens blur | Prefer zero-dependency items; one signature moment per section. |
-| Cinematic hero, scroll storytelling, Awwwards brief (`gpt-tasteskill.md`) | react-bits via `ambience-skill.md` | aceternity free items (spotlight, lamp, sticky scroll reveal); vengenceui | One atmosphere per page; cursor effects stay quarantined. |
+| Premium or glossy SaaS marketing (`premium.md`, `luxury.md`, `glassmorphism.md`) | magicui: CSS-first border beam, shimmer button, number ticker, animated beam | cult-ui: texture cards, dynamic island, lens blur | Prefer zero-dependency items; one signature moment per section. |
+| Cinematic hero, scroll storytelling, Awwwards brief (`dramatic.md`, `expressive.md`, `storytelling.md`) | react-bits via `ambience-skill.md` | aceternity free items (spotlight, lamp, sticky scroll reveal); vengenceui | One atmosphere per page; cursor effects stay quarantined. |
 | AI product and agent UI: composer, streaming text, approval, artifact, citation, context meter, voice | smoothui `ai-*` | kokonutui `ai-*` | smoothui is the one catalog here that ships reduced motion by default. |
 | Playful, tactile consumer | kokonutui: hold / attract / particle buttons, card flip, smooth tab | cult-ui | Press feedback stays same-frame; delight is one moment, not every hover. |
-| Brutalist, retro, Swiss (`brutalist-skill.md`) | neobrutalism: 54 restyled shadcn primitives, Radix and Base UI indexes | - | Styling source only; motion still comes from `interaction-skill.md`. |
+| Brutalist, retro, Swiss (`brutalism.md`, `neobrutalism.md`) | neobrutalism: 54 restyled shadcn primitives, Radix and Base UI indexes | - | Styling source only; motion still comes from `interaction-skill.md`. |
 | Tailwind-only, no React, server-rendered HTML | daisyUI class components | - | Motion is CSS transitions on `DESIGN.md` section 6 tokens. |
-| Charts and data viz | `ui-ux-db` `--domain chart` for the chart type | bklit for animated chart source; MUI X Charts on Material projects | Section 4. |
+| Charts and data viz | bklit for animated chart source; MUI X Charts on Material projects | `dribbble.md` (`data visualization card`) for visual hierarchy and layout balance | Section 4. |
 | Landing sections: header, pricing, FAQ, logo cloud, stats, testimonials, footer | smoothui blocks, cult-ui blocks | the section galleries in section 2 (navbar, pricing, CTA, hero, footer) | Take structure only; copy and imagery stay the project's. |
-| A brand outside the 70 Layer B files | The nexu-io/open-design library | designmd.ai: community `DESIGN.md` files, MCP; read each file's licence first (its uploader picks MIT, CC0, CC-BY, CC-BY-SA, or a custom one) | Never refero styles (section 2). |
+| A brand outside the 153 Layer B files | The nexu-io/open-design library | `dribbble.md` + designmd.ai: community `DESIGN.md` files, MCP; read each file's licence first (its uploader picks MIT, CC0, CC-BY, CC-BY-SA, or a custom one) | Never refero styles (section 2). |
 
 ## 2. Catalogs (measured 2026-10-06; microkit, motion-primitives, uiverse, and 21st.dev on 2026-10-25)
 
@@ -72,7 +72,7 @@ Verification is the anchors': `/visual-qa` with motion driven, an interruption p
 
 ## 4. Charts
 
-- **Type:** `ui-ux-db` `--domain chart`.
+- **Type & visual craft:** pick the chart geometry from the data shape (comparison -> bar, trend -> line/area, distribution -> histogram/box, part-to-whole -> stacked bar), and consult `dribbble.md` (`data visualization card`) when calibrating label density and card framing.
 - **Color:** series colors come from a `DESIGN.md` categorical ramp that holds in both themes; value-to-color scales (piecewise, continuous, ordinal) are named tokens; direct labels or patterns keep color from being the only cue. MUI X Charts' styling model is the reference grammar: <https://mui.com/x/react-charts/styling/>.
 - **Motion:** data is readable at first paint; entrance animation is optional and static under reduced motion; ticking values use tabular numerals.
 - **Source:** read bklit's `chart-animation` item and one chart item before building. MUI X Pro and Premium features are commercial; use the community package unless the project holds a licence.

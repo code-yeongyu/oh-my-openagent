@@ -181,8 +181,8 @@ describe("sisyphus-task", () => {
 
       // when / #then
       expect(category).toBeDefined()
-      expect(category.model).toBe("google/gemini-4-argon")
-      expect(category.variant).toBe("low")
+      expect(category.model).toBe("anthropic/claude-fable-5-2")
+      expect(category.variant).toBe("max")
     })
 
     test("ultrabrain category has model and variant config", () => {
@@ -1020,7 +1020,7 @@ describe("sisyphus-task", () => {
 
       // then
       const resolved = expectResolvedCategoryConfig(result)
-      expect(resolved.config.model).toBe("google/gemini-4-argon")
+      expect(resolved.config.model).toBe("anthropic/claude-fable-5-2")
       expect(resolved.promptAppend).toContain(CATEGORY_PROMPT_APPENDS["visual-engineering"])
     })
 
@@ -1106,7 +1106,7 @@ describe("sisyphus-task", () => {
 
       // then - category's built-in model wins over inheritedModel
       const resolved = expectResolvedCategoryConfig(result)
-      expect(resolved.config.model).toBe("google/gemini-4-argon")
+      expect(resolved.config.model).toBe("anthropic/claude-fable-5-2")
     })
 
     test("systemDefaultModel is used as fallback when custom category has no model", () => {
@@ -1156,7 +1156,7 @@ describe("sisyphus-task", () => {
 
       // then
       const resolved = expectResolvedCategoryConfig(result)
-      expect(resolved.config.model).toBe("google/gemini-4-argon")
+      expect(resolved.config.model).toBe("anthropic/claude-fable-5-2")
     })
   })
 
@@ -4224,9 +4224,9 @@ describe("sisyphus-task", () => {
         systemDefaultModel: SYSTEM_DEFAULT_MODEL,
       })
 
-      // then should use category's built-in model (Opus 5 high for visual-engineering)
+      // A temperature override does not replace the category's built-in model.
       const category = expectResolvedCategoryConfig(resolved)
-      expect(category.model).toBe("google/gemini-4-argon")
+      expect(category.model).toBe("anthropic/claude-fable-5-2")
     })
 
     test("systemDefaultModel is used when no other model is available", () => {

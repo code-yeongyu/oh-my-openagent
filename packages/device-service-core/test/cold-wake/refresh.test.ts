@@ -5,7 +5,7 @@ import { join } from "node:path"
 import {
   type ColdWakeHost,
   installColdWake,
-  installedSessionHostRuntimeVersion,
+  installedSessionHostRuntimeVersions,
   refreshColdWake,
 } from "../../src/cold-wake/index.ts"
 import { SessionHostLaunch } from "../../src/cold-wake/session-host-unit.ts"
@@ -226,7 +226,7 @@ describe("a unit that serves another agent dir", () => {
       expect(await refresh(host, "/h/.omo/agent")).toBeUndefined()
       expect(readFileSync(unitOf(home), "utf8")).toBe(text)
       expect(runs).toEqual([])
-      expect(installedSessionHostRuntimeVersion(host)).toBe("5.1.75")
+      expect(installedSessionHostRuntimeVersions(host)).toEqual(["5.1.75"])
     })
 
     test(`${platform}: the same agent dir spelled with a trailing separator is the unit's own`, async () => {
@@ -238,7 +238,7 @@ describe("a unit that serves another agent dir", () => {
   }
 
   test("no installed unit names no runtime", () => {
-    expect(installedSessionHostRuntimeVersion(fakeSystemd().host)).toBeUndefined()
+    expect(installedSessionHostRuntimeVersions(fakeSystemd().host)).toEqual([])
   })
 })
 

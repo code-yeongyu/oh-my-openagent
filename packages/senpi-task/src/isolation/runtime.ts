@@ -1,4 +1,4 @@
-import { userHomeDir } from "@oh-my-opencode/utils/home-directory"
+import { omoHomeDir, userHomeDir } from "@oh-my-opencode/utils/home-directory"
 import { join } from "node:path"
 
 import {
@@ -102,6 +102,6 @@ export function createIsolationRuntime(options: { readonly homeDir?: string } = 
     retain: (handle, reason) => retainIsolation(handle, reason),
     writeOwner: (baseDir, id, owner) => writeOwnerMarker(baseDir, id, owner),
     sweep: (roots, probe) => sweepStaleIsolations(roots, { backends, probe }),
-    sweepRoots: [join(homeDir, ".omo", "wt")],
+    sweepRoots: [join(omoHomeDir(process.env, homeDir), "wt")],
   }
 }

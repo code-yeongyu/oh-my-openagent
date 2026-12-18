@@ -15,8 +15,7 @@ import {
 } from "@oh-my-opencode/memory-core"
 import type { ChildSpec } from "@oh-my-opencode/senpi-task"
 
-import { FactsExtractorRunner } from "./facts-runner"
-import { fixture, runLedgers, runnerOptions } from "./facts-runner.test-support"
+import { fixture, runLedgers, runnerOptions, FactsExtractorRunner } from "./facts-runner.test-support"
 
 const NOW = new Date("2026-08-16T12:00:00.000Z")
 
@@ -58,7 +57,7 @@ describe("facts payload byte cap", () => {
         const real = create(options)
         return {
           start: async (spec: ChildSpec) => {
-            const payload = await readFile(join(spec.cwd, "facts-payload.json"), "utf8")
+            const payload = await readFile(join(spec.sessionDir, "facts-payload.json"), "utf8")
             filePayloads.push(payload)
             promptPayloads.push(spec.prompt.slice(spec.prompt.indexOf("\n\n") + 2))
             return real.start(spec)
@@ -94,7 +93,7 @@ describe("facts payload byte cap", () => {
         const real = create(options)
         return {
           start: async (spec: ChildSpec) => {
-            payloads.push(await readFile(join(spec.cwd, "facts-payload.json"), "utf8"))
+            payloads.push(await readFile(join(spec.sessionDir, "facts-payload.json"), "utf8"))
             return real.start(spec)
           },
         }

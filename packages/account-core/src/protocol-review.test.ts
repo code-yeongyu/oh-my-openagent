@@ -86,6 +86,7 @@ test.each([
   ["account_deleted", 410, "account_deleted"],
   ["forbidden", 403, "account_refused"],
   ["entitlement_required", 403, "account_refused"],
+  ["terms_not_accepted", 403, "accept_terms"],
   ["no_such_code", 401, "sign_in_again"],
   ["no_such_code", 429, "wait"],
   ["no_such_code", 502, "service_trouble"],
