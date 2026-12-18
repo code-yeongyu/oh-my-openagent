@@ -11,7 +11,9 @@ const REFUSAL_ERROR =
   "400: This request was flagged as a possible cybersecurity risk and refused under the content policy."
 const AUTH_ERROR = "401: Unauthorized - invalid api key"
 // The route does not serve the model, carried on a 401 so a provider-wide credential reading would also match.
-const MODEL_NOT_FOUND_ERROR = '401 {"code":"model_not_found","message":"unknown provider for model primary"}'
+// A route that does not serve the model. Not the proxy's empty-pool wording ("unknown provider for model"), which
+// senpi retries once on the same model first (senpi#8865); UNKNOWN_PROVIDER_ERROR below is that case.
+const MODEL_NOT_FOUND_ERROR = '401 {"code":"model_not_found","message":"model primary is not served by this route"}'
 // The same answer carried on a 503, which a transient-retry reading would retry on the same model.
 const MODEL_NOT_FOUND_UNAVAILABLE_ERROR = '503 {"code":"model_not_found","message":"model primary not found"}'
 
