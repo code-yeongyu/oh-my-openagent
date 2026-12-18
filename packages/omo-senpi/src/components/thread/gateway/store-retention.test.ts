@@ -436,7 +436,12 @@ describe("gateway store retention", () => {
           lock_wait_max_ms: 30000,
           test_hooks: {},
         },
-        self: { pid: process.pid, process_start_time: "1", instance_id: "joined-test", runtime_instance: "joined-runtime" },
+        self: {
+          pid: process.pid,
+          process_start_time: "1",
+          instance_id: "joined-test",
+          runtime_instance: "joined-runtime",
+        },
         stats: { writes: 0, marker_unlinks: 0, transactions: 0 },
         emit: () => {},
         hook: async () => {},
