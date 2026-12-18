@@ -240,26 +240,26 @@ function toCandidates(matches: readonly ThreadAddressEntry[]): readonly ThreadCa
     .map(toCandidate)
 }
 
-// One root resolver per call: memoizes gitWorktreeRoot (process-wide cache in workspace-root.ts, #16107)
-// so duplicate cwds—including deleted worktrees—resolve at most once per listing or resolution call.
+// One root resolver per call: memoizes gitWorktreeRoot (#16107) so duplicate cwds—including deleted
+// worktrees—resolve at most once per listing or resolution call.
 function makeRootResolver(): (dir: string) => string | null {
-  const rootMemo = new Map<string, string | null>()
-  return (dir: string) => {
-    if (rootMemo.has(dir)) return rootMemo.get(dir) ?? null
-    const resolved = gitWorktreeRoot(dir)
-    rootMemo.set(dir, resolved)
-    return resolved
+  const m = new Map<string, string | null>()
+  return (dir) => {
+    if (m.has(dir)) return m.get(dir) ?? null
+    const r = gitWorktreeRoot(dir)
+    m.set(dir, r)
+    return r
   }
 }
 
 function makeCanonicalResolver(): (path: string) => string {
-  const canonicalMemo = new Map<string, string>()
-  return (path: string) => {
-    const hit = canonicalMemo.get(path)
-    if (hit !== undefined) return hit
-    const resolved = canonicalPath(path)
-    canonicalMemo.set(path, resolved)
-    return resolved
+  const m = new Map<string, string>()
+  return (p) => {
+    const h = m.get(p)
+    if (h !== undefined) return h
+    const r = canonicalPath(p)
+    m.set(p, r)
+    return r
   }
 }
 
@@ -271,9 +271,7 @@ function sameWorkspace(
 ): boolean {
   const entryRoot = rootOf(entryCwd)
   const callerRootTop = rootOf(callerRoot)
-  if (entryRoot !== null && callerRootTop !== null) {
-    return canonicalOf(entryRoot) === canonicalOf(callerRootTop)
-  }
+  if (entryRoot !== null && callerRootTop !== null) return canonicalOf(entryRoot) === canonicalOf(callerRootTop)
   return canonicalOf(entryCwd) === canonicalOf(callerRoot)
 }
 
@@ -309,10 +307,8 @@ export function workspaceEntries(
 function scopedIdHit(
   entry: ThreadAddressEntry,
   opts: ThreadResolveOptions,
-  callerRoot: string,
   hasCallerRoot: boolean,
-  rootResolver: (dir: string) => string | null,
-  canonicalResolver: (path: string) => string,
+  inCallerWorkspace: (cwd: string) => boolean,
 ): ThreadResolveResult {
   // A thread on another device belongs to the account, not to a workspace of this device (decision 0027).
   if (opts.all_scope === true || entry.transport !== undefined) return { kind: "ok", entry, resolution: "id" }
@@ -323,8 +319,7 @@ function scopedIdHit(
       "Set all_scope to address every workspace, or call thread_list (tool.thread_list() in an eval cell) from a session that knows its workspace.",
     )
   }
-  if (sameWorkspace(entry.cwd, callerRoot, rootResolver, canonicalResolver))
-    return { kind: "ok", entry, resolution: "id" }
+  if (inCallerWorkspace(entry.cwd)) return { kind: "ok", entry, resolution: "id" }
   return addressError(
     "scope_denied",
     `Thread ${entry.thread_id} exists outside this workspace.`,
@@ -376,14 +371,13 @@ export function resolveTarget(
   const hasCallerRoot = callerRoot.length > 0
   const rootResolver = makeRootResolver()
   const canonicalResolver = makeCanonicalResolver()
+  const inCallerWorkspace = (cwd: string): boolean => sameWorkspace(cwd, callerRoot, rootResolver, canonicalResolver)
 
   // The steps are thread-address-core's ladder (matchThread), shared with the remote client's sessions.resolve; this
   // function adds this device's workspace scope and words the outcome.
   // A thread on another device belongs to the account, not to a workspace of this device: it stays visible (decision 0027).
   const inScope = (entry: ThreadAddressEntry): boolean =>
-    opts.all_scope === true ||
-    entry.transport !== undefined ||
-    (hasCallerRoot && sameWorkspace(entry.cwd, callerRoot, rootResolver, canonicalResolver))
+    opts.all_scope === true || entry.transport !== undefined || (hasCallerRoot && inCallerWorkspace(entry.cwd))
   const hit = matchThread(entries, target, { view: ladderView, named: inScope, idPrefix: opts.id_prefix ?? true })
 
   // Step 1: the exact durable id wins immediately, across every entry; this device's book is listed first, so the ladder
@@ -391,13 +385,13 @@ export function resolveTarget(
   // only a session file (#15246).
   if (hit.kind !== "none" && hit.step === "id") {
     const first = hit.kind === "one" ? hit.entry : hit.entries[0]
-    if (first !== undefined) return scopedIdHit(first, opts, callerRoot, hasCallerRoot, rootResolver, canonicalResolver)
+    if (first !== undefined) return scopedIdHit(first, opts, hasCallerRoot, inCallerWorkspace)
   }
 
   // Step 1b: a sessionId (`rpc-N`, a short engine session id, another device's listing key) is an alias of the
   // durable thread_id. One live match resolves to that id; two are ambiguous and name the durable ids.
   if (hit.kind === "one" && hit.step === "session_id") {
-    const scoped = scopedIdHit(hit.entry, opts, callerRoot, hasCallerRoot, rootResolver, canonicalResolver)
+    const scoped = scopedIdHit(hit.entry, opts, hasCallerRoot, inCallerWorkspace)
     if (scoped.kind === "error" && scoped.code === "scope_denied") {
       return addressError(
         "scope_denied",
@@ -442,7 +436,7 @@ export function resolveTarget(
 
   // Step 3: a durable-id prefix, over every entry the id step sees, one entry per thread.
   if (hit.kind === "one" && hit.step === "id_prefix") {
-    const scoped = scopedIdHit(hit.entry, opts, callerRoot, hasCallerRoot, rootResolver, canonicalResolver)
+    const scoped = scopedIdHit(hit.entry, opts, hasCallerRoot, inCallerWorkspace)
     return scoped.kind === "ok" ? { ...scoped, resolution: "id_prefix" } : scoped
   }
   if (hit.kind === "many" && hit.step === "id_prefix") {
@@ -461,7 +455,7 @@ export function resolveTarget(
     const outOfScope = entries.filter(
       (entry) =>
         entry.transport === undefined &&
-        !sameWorkspace(entry.cwd, callerRoot, rootResolver, canonicalResolver) &&
+        !inCallerWorkspace(entry.cwd) &&
         normalizeThreadName(entry.name) === guard.normalized,
     )
     if (outOfScope.length > 0)
