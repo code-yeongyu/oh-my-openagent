@@ -2,7 +2,6 @@ import { expect } from "bun:test"
 import { existsSync } from "node:fs"
 import { readdir } from "node:fs/promises"
 import { rmEfaultTolerant } from "../teardown.test-support"
-import { resetModelPreflightCacheForTests } from "./model-preflight"
 import { createRunnerHarness, type RunnerHarness } from "./runner.test-support"
 
 const harnesses: RunnerHarness[] = []
@@ -16,18 +15,18 @@ async function removeRoot(root: string): Promise<void> {
     await rmEfaultTolerant(root, { recursive: true, force: true, maxRetries: 30, retryDelay: 200 })
   } catch (error) {
     if (
-      process.platform === "win32"
-      && error instanceof Error
-      && "code" in error
-      && typeof error.code === "string"
-      && WINDOWS_CLEANUP_RACE_CODES.has(error.code)
-    ) return
+      process.platform === "win32" &&
+      error instanceof Error &&
+      "code" in error &&
+      typeof error.code === "string" &&
+      WINDOWS_CLEANUP_RACE_CODES.has(error.code)
+    )
+      return
     throw error
   }
 }
 
 export async function cleanupRunnerHarnesses(): Promise<void> {
-  resetModelPreflightCacheForTests()
   await Promise.all(harnesses.splice(0).map((item) => removeRoot(item.root)))
 }
 

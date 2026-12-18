@@ -17,10 +17,12 @@ const ASSISTANT_PREFILL_UNSUPPORTED_PROVIDERS = new Set([
   "opencode-zen-proxy",
   "vercel",
 ])
+// Fable and Mythos ship as one release pair and both reject assistant prefill.
 const ASSISTANT_PREFILL_UNSUPPORTED_MODEL_PREFIXES = [
   "claude-opus-4",
   "claude-sonnet-4-6",
   "claude-mythos",
+  "claude-fable",
 ]
 
 type MessageWithParts = {
@@ -90,8 +92,6 @@ function findLastUserTurn(messages: MessageWithParts[]): MessageWithParts | unde
   return undefined
 }
 
-
-
 function readStringField(record: Record<string, unknown>, key: string): string | undefined {
   const value = record[key]
   return typeof value === "string" && value.length > 0 ? value : undefined
@@ -105,10 +105,10 @@ function readModelIdentifier(info: unknown): ModelIdentifier | undefined {
   const model = info["model"]
   const nestedModel = isRecord(model) ? model : undefined
   const providerID = nestedModel
-    ? readStringField(nestedModel, "providerID") ?? readStringField(info, "providerID")
+    ? (readStringField(nestedModel, "providerID") ?? readStringField(info, "providerID"))
     : readStringField(info, "providerID")
   const modelID = nestedModel
-    ? readStringField(nestedModel, "modelID") ?? readStringField(info, "modelID")
+    ? (readStringField(nestedModel, "modelID") ?? readStringField(info, "modelID"))
     : readStringField(info, "modelID")
 
   return providerID && modelID ? { providerID, modelID } : undefined
@@ -127,9 +127,7 @@ function findLastUserModel(messages: MessageWithParts[]): ModelIdentifier | unde
 
 function normalizeAssistantPrefillModelID(modelID: string): string {
   const normalizedModelID = normalizeModelID(modelID.toLowerCase())
-  return normalizedModelID
-    .split(/[/.~:@]+/)
-    .find((segment) => segment.startsWith("claude-")) ?? normalizedModelID
+  return normalizedModelID.split(/[/.~:@]+/).find((segment) => segment.startsWith("claude-")) ?? normalizedModelID
 }
 
 function hasAnthropicModelNamespace(modelID: string): boolean {
@@ -138,8 +136,7 @@ function hasAnthropicModelNamespace(modelID: string): boolean {
 }
 
 function providerCanExposeUnsupportedAssistantPrefill(providerID: string, modelID: string): boolean {
-  return ASSISTANT_PREFILL_UNSUPPORTED_PROVIDERS.has(providerID) ||
-    hasAnthropicModelNamespace(modelID)
+  return ASSISTANT_PREFILL_UNSUPPORTED_PROVIDERS.has(providerID) || hasAnthropicModelNamespace(modelID)
 }
 
 function shouldRepairAssistantPrefillForModel(model: ModelIdentifier | undefined): boolean {
@@ -167,6 +164,36 @@ function isCompactionContinuationPart(part: unknown): boolean {
 
 function hasInternalContinuationTrigger(messages: MessageWithParts[]): boolean {
   return findLastUserTurn(messages)?.parts.some(isCompactionContinuationPart) === true
+}
+
+function isClientExecutedToolPart(part: Part): boolean {
+  if (part.type !== "tool") {
+    return false
+  }
+
+  const metadata: unknown = part.metadata
+  return !(isRecord(metadata) && metadata["providerExecuted"] === true)
+}
+
+// OpenCode sends an assistant message step by step (steps are split at step-start parts), and
+// every client-executed tool part in a step goes out as a tool_use plus a tool_result after it -
+// a pending or running one as an "interrupted" error result. When the last step that reaches the
+// wire carries such a part, the request already ends on a tool result, which is a user turn, so
+// there is no assistant prefill to repair. Appending a recovery turn there would only push text
+// next to the tool result, and that text moves on the next round, rewriting earlier history.
+function assistantTailEndsOnToolResult(message: MessageWithParts): boolean {
+  const parts = message.parts
+  const lastWirePartIndex = parts.findLastIndex(
+    (part) => part.type === "text" || part.type === "reasoning" || part.type === "tool",
+  )
+  if (lastWirePartIndex < 0) {
+    return false
+  }
+
+  const lastStepStartIndex = parts.findLastIndex(
+    (part, index) => index < lastWirePartIndex && part.type === "step-start",
+  )
+  return parts.slice(lastStepStartIndex + 1, lastWirePartIndex + 1).some(isClientExecutedToolPart)
 }
 
 function createAssistantPrefillRecoveryMessage(
@@ -207,11 +234,12 @@ function createAssistantPrefillRecoveryMessage(
 
 function ensureUserTurnAfterAssistantTail(output: MessagesTransformOutput): void {
   const lastMessage = output.messages.at(-1)
-  if (!lastMessage || lastMessage.info.role !== "assistant") {
+  if (!lastMessage || lastMessage.info.role !== "assistant" || assistantTailEndsOnToolResult(lastMessage)) {
     return
   }
 
-  const shouldRepairAssistantTail = hasInternalContinuationTrigger(output.messages) ||
+  const shouldRepairAssistantTail =
+    hasInternalContinuationTrigger(output.messages) ||
     shouldRepairAssistantPrefillForModel(findLastUserModel(output.messages)) ||
     shouldRepairAssistantPrefillForModel(readModelIdentifier(lastMessage.info))
   if (!shouldRepairAssistantTail) {
@@ -248,18 +276,12 @@ export function createMessagesTransformHandler(args: {
 }): (input: Record<string, never>, output: MessagesTransformOutput) => Promise<void> {
   return async (input, output): Promise<void> => {
     for (const hook of MESSAGES_TRANSFORM_HOOKS) {
-      const handler =
-        args.hooks[hook.key]?.["experimental.chat.messages.transform"]
+      const handler = args.hooks[hook.key]?.["experimental.chat.messages.transform"]
       if (hook.fatal) {
         if (handler) await Promise.resolve(handler(input, output))
         continue
       }
-      await runMessagesTransformHookSafely(
-        hook.name,
-        handler,
-        input,
-        output,
-      )
+      await runMessagesTransformHookSafely(hook.name, handler, input, output)
     }
 
     ensureUserTurnAfterAssistantTail(output)

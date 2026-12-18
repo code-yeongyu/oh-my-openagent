@@ -5,6 +5,9 @@ import type { ManagedChildHandle } from "./child-handle"
 import type { describeStartFailure } from "./start-failure"
 import { isAdmissionHeld, type HeldStart } from "./start-admission"
 import type { ManagedRunner, ManagedStartSpec, StartResult } from "./types"
+import { recordSpawnFailure, spawnFailureMessage } from "./spawn-failure"
+import { isTerminalRecord } from "./manager-helpers"
+import { ParentSessionRetiredError } from "../runners/parent-link"
 
 export type LaunchContext = {
   readonly record: TaskRecord
@@ -14,16 +17,29 @@ export type LaunchContext = {
 }
 
 export type LaunchOutcome =
-  | { readonly ok: true; readonly held?: HeldStart; readonly run_epoch?: number; readonly resolved_model?: ResolvedModelRecord; readonly effective_model?: EffectiveModelRecord; readonly queue_position?: number }
   | {
-    readonly ok: false; readonly error: string
-    readonly failure_kind?: Extract<StartResult, { kind: "start_failed" }>["failure_kind"]
-    readonly failure_reason?: Extract<StartResult, { kind: "start_failed" }>["failure_reason"]
-  }
+      readonly ok: true
+      readonly held?: HeldStart
+      readonly run_epoch?: number
+      readonly resolved_model?: ResolvedModelRecord
+      readonly effective_model?: EffectiveModelRecord
+      readonly queue_position?: number
+    }
+  | {
+      readonly ok: false
+      readonly error: string
+      readonly failure_kind?: Extract<StartResult, { kind: "start_failed" }>["failure_kind"]
+      readonly failure_reason?: Extract<StartResult, { kind: "start_failed" }>["failure_reason"]
+    }
 
 export type LaunchAdvance =
   | { readonly kind: "retry"; readonly context: LaunchContext }
-  | { readonly kind: "queued"; readonly runEpoch: number; readonly resolvedModel: ResolvedModelRecord | undefined; readonly queuePosition: number }
+  | {
+      readonly kind: "queued"
+      readonly runEpoch: number
+      readonly resolvedModel: ResolvedModelRecord | undefined
+      readonly queuePosition: number
+    }
   | { readonly kind: "stale" }
 
 export type LaunchPorts = {
@@ -31,8 +47,9 @@ export type LaunchPorts = {
   readonly now: () => number
   readonly creation?: ChildCreationPort
   isShuttingDown(): boolean
+  parkRetiredLaunch(context: LaunchContext): boolean
   release(context: LaunchContext): void
-  settleWaiters(taskId: string): void
+  settleWaiters(taskId: string, terminal?: TaskRecord): void
   dropPending(taskId: string): void
   advance(context: LaunchContext, error: unknown): LaunchAdvance | undefined
   failure(record: TaskRecord, error: unknown): ReturnType<typeof describeStartFailure>
@@ -65,7 +82,22 @@ async function launchAdmitted(initial: LaunchContext, ports: LaunchPorts): Promi
     ports.release(initial)
     return { ok: false, error: "the session is shutting down" }
   }
-  const start = ports.store.transition(initial.record.task_id, { type: "start", timestamp: new Date(ports.now()).toISOString() })
+  const timestamp = new Date(ports.now()).toISOString()
+  let start: ReturnType<TaskRecordStore["transition"]>
+  try {
+    start = ports.store.transition(initial.record.task_id, {
+      type: "start",
+      timestamp,
+    })
+  } catch (cause) {
+    // The runner has not been called. A sidecar commits the failure even while the Windows
+    // target refuses both replacement and deletion.
+    const failed = recordSpawnFailure(ports.store, initial.record, cause)
+    ports.release(initial)
+    const error = spawnFailureMessage(cause)
+    if (failed !== null && isTerminalRecord(failed)) ports.settleWaiters(initial.record.task_id, failed)
+    return { ok: false, error }
+  }
   if (!start.applied) {
     ports.release(initial)
     if (start.record.status === "cancelled") ports.dropPending(initial.record.task_id)
@@ -80,22 +112,35 @@ async function launchAdmitted(initial: LaunchContext, ports: LaunchPorts): Promi
     try {
       managedSpec.admission?.assertOpen()
       managedSpec.admission?.creating()
-      guarded = ports.creation === undefined || managedSpec.admission === undefined
-        ? undefined : await ports.creation.startPaused(managedSpec, runner, managedSpec.admission)
-      handle = guarded?.child ?? await runner.start(managedSpec)
+      guarded =
+        ports.creation === undefined || managedSpec.admission === undefined
+          ? undefined
+          : await ports.creation.startPaused(managedSpec, runner, managedSpec.admission)
+      handle = guarded?.child ?? (await runner.start(managedSpec))
       break
     } catch (error) {
       if (isAdmissionHeld(error)) throw error
-      const advanced = ports.advance(context, error)
-      if (advanced?.kind === "queued") return {
-        ok: true, run_epoch: advanced.runEpoch, resolved_model: advanced.resolvedModel, queue_position: advanced.queuePosition,
+      if (ParentSessionRetiredError.from(error) !== undefined && ports.parkRetiredLaunch(context)) {
+        ports.release(context)
+        return { ok: true }
       }
+      const advanced = ports.advance(context, error)
+      if (advanced?.kind === "queued")
+        return {
+          ok: true,
+          run_epoch: advanced.runEpoch,
+          resolved_model: advanced.resolvedModel,
+          queue_position: advanced.queuePosition,
+        }
       if (advanced?.kind === "stale") {
         ports.release(context)
         ports.settleWaiters(record.task_id)
         return { ok: false, error: "task stopped during launch" }
       }
-      if (advanced?.kind === "retry") { context = advanced.context; continue }
+      if (advanced?.kind === "retry") {
+        context = advanced.context
+        continue
+      }
       return fail(ports, context, error)
     }
   }
@@ -103,7 +148,10 @@ async function launchAdmitted(initial: LaunchContext, ports: LaunchPorts): Promi
   const current = ports.load(record.task_id)
   if (!ports.owns(context, current)) {
     await ports.discard(context, handle)
-    return { ok: false, error: current?.status === "cancelled" ? "task was cancelled during launch" : "task stopped during launch" }
+    return {
+      ok: false,
+      error: current?.status === "cancelled" ? "task was cancelled during launch" : "task stopped during launch",
+    }
   }
   ports.install(context, handle)
   let turn: ResumedChildTurn | undefined
@@ -128,7 +176,8 @@ async function launchAdmitted(initial: LaunchContext, ports: LaunchPorts): Promi
   ports.track(context, handle, turn)
   const recorded = ports.load(record.task_id)
   return {
-    ok: true, run_epoch: record.notification.run_epoch,
+    ok: true,
+    run_epoch: record.notification.run_epoch,
     ...(record.resolved_model === undefined ? {} : { resolved_model: record.resolved_model }),
     ...(recorded?.effective_model === undefined ? {} : { effective_model: recorded.effective_model }),
   }
@@ -139,7 +188,8 @@ function fail(ports: LaunchPorts, context: LaunchContext, error: unknown): Launc
   const failure = ports.failure(context.record, error)
   ports.settleWaiters(context.record.task_id)
   return {
-    ok: false, error: failure.errorMessage,
+    ok: false,
+    error: failure.errorMessage,
     ...(failure.failureKind === undefined ? {} : { failure_kind: failure.failureKind }),
     ...(failure.failureReason === undefined ? {} : { failure_reason: failure.failureReason }),
   }

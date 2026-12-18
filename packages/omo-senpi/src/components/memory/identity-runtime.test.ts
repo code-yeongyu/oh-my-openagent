@@ -1,6 +1,6 @@
 import { afterEach, describe, expect, spyOn, test } from "bun:test"
 import { existsSync, realpathSync, statSync } from "node:fs"
-import { chmod, mkdir, mkdtemp, rm, writeFile } from "node:fs/promises"
+import { chmod, mkdir, mkdtemp, rm, utimes, writeFile } from "node:fs/promises"
 import { tmpdir } from "node:os"
 import { join } from "node:path"
 
@@ -17,47 +17,173 @@ const roots: string[] = []
 afterEach(async () => Promise.all(roots.splice(0).map((root) => rm(root, { recursive: true, force: true }))))
 
 describe("memory identity runtime", () => {
-  test.each(["manual", "different", "aborted", "shared", "success", "failure"] as const)("#given overlapping identity observers (%s) #when the owner settles #then cancellation belongs to each caller", async (kind) => {
+  const kinds = ["manual", "different", "aborted", "shared", "success", "failure"] as const
+  test.each(kinds)(
+    "#given overlapping identity observers (%s) #when the owner settles #then cancellation belongs to each caller",
+    async (kind) => {
+      const root = await mkdtemp(join(tmpdir(), "omo-reconcile-flight-"))
+      roots.push(root)
+      const identity = createMemoryIdentityContext({
+        identity: "agent-test",
+        identityPaths: buildIdentityPaths(root, "agent-test"),
+        binding: { identity: "agent-test", repoPathHash: "hash", boundAt: 1 },
+      })
+      const runtime = createIdentityRuntime(identity, {
+        loadConfig: () => loadedMemoryConfig(memorySettings()),
+        cwd: () => root,
+        resolveModelRegistry: () => undefined,
+      })
+      const state = await runtime.store.readState()
+      const readState = runtime.store.readState.bind(runtime.store)
+      const entered = Promise.withResolvers<void>()
+      const release = Promise.withResolvers<typeof state>()
+      const probe = spyOn(runtime.store, "readState")
+        .mockImplementationOnce(() => {
+          entered.resolve()
+          return release.promise
+        })
+        .mockImplementation(readState)
+      const controller = new AbortController()
+      const joiner = new AbortController()
+      const reason = new DOMException("Settle observer budget exhausted", "TimeoutError")
+      const ownReason = new Error("joining observer retired")
+      const failure = new Error("reservation read failed")
+      // Per-kind expectations (#11277): the second caller's signal, both settle outcomes, and the
+      // passes it takes, as one table instead of nested ternaries over six cases.
+      type Kind = (typeof kinds)[number]
+      const secondSignal: Record<Kind, AbortSignal | undefined> = {
+        manual: undefined,
+        different: joiner.signal,
+        aborted: joiner.signal,
+        shared: controller.signal,
+        success: joiner.signal,
+        failure: joiner.signal,
+      }
+      const firstOutcome: Record<Kind, unknown> = {
+        manual: reason,
+        different: reason,
+        aborted: reason,
+        shared: reason,
+        success: undefined,
+        failure,
+      }
+      const secondOutcome: Record<Kind, unknown> = {
+        manual: undefined,
+        different: undefined,
+        aborted: ownReason,
+        shared: reason,
+        success: undefined,
+        failure,
+      }
+      const probeCalls: Record<Kind, number> = {
+        manual: 3,
+        different: 3,
+        aborted: 1,
+        shared: 1,
+        success: 2,
+        failure: 1,
+      }
+      const first = runtime.reconcile(controller.signal).catch((error: unknown) => error)
+      const second = runtime.reconcile(secondSignal[kind]).catch((error: unknown) => error)
+      try {
+        await entered.promise
+        expect(probe).toHaveBeenCalledTimes(1)
+        if (kind === "aborted") joiner.abort(ownReason)
+        if (kind !== "success") controller.abort(reason)
+        if (kind === "failure") release.reject(failure)
+        else release.resolve(state)
+        expect(await first).toBe(firstOutcome[kind])
+        expect(await second).toBe(secondOutcome[kind])
+        expect(probe).toHaveBeenCalledTimes(probeCalls[kind])
+        probe.mockRestore()
+        await runtime.reconcile()
+      } finally {
+        release.resolve(state)
+        await Promise.all([first, second])
+        probe.mockRestore()
+      }
+    },
+  )
+
+  test("#given a foreign-abort retry #when a later joiner's flight aborts too #then the retry still runs under its own signal and completes (#11277)", async () => {
     const root = await mkdtemp(join(tmpdir(), "omo-reconcile-flight-"))
     roots.push(root)
     const identity = createMemoryIdentityContext({
-      identity: "agent-test", identityPaths: buildIdentityPaths(root, "agent-test"),
+      identity: "agent-test",
+      identityPaths: buildIdentityPaths(root, "agent-test"),
       binding: { identity: "agent-test", repoPathHash: "hash", boundAt: 1 },
     })
     const runtime = createIdentityRuntime(identity, {
-      loadConfig: () => loadedMemoryConfig(memorySettings()), cwd: () => root,
+      loadConfig: () => loadedMemoryConfig(memorySettings()),
+      cwd: () => root,
       resolveModelRegistry: () => undefined,
     })
     const state = await runtime.store.readState()
     const readState = runtime.store.readState.bind(runtime.store)
-    const entered = Promise.withResolvers<void>()
-    const release = Promise.withResolvers<typeof state>()
-    const probe = spyOn(runtime.store, "readState").mockImplementationOnce(() => {
-      entered.resolve()
-      return release.promise
-    }).mockImplementation(readState)
-    const controller = new AbortController()
-    const joiner = new AbortController()
-    const reason = new DOMException("Settle observer budget exhausted", "TimeoutError")
-    const ownReason = new Error("joining observer retired")
-    const failure = new Error("reservation read failed")
-    const first = runtime.reconcile(controller.signal).catch((error: unknown) => error)
-    const second = runtime.reconcile(kind === "manual" ? undefined : kind === "shared" ? controller.signal : joiner.signal).catch((error: unknown) => error)
+    const enteredFirst = Promise.withResolvers<void>()
+    const enteredSecond = Promise.withResolvers<void>()
+    const releaseFirst = Promise.withResolvers<typeof state>()
+    const releaseSecond = Promise.withResolvers<typeof state>()
+    const probe = spyOn(runtime.store, "readState")
+      .mockImplementationOnce(() => {
+        enteredFirst.resolve()
+        return releaseFirst.promise
+      })
+      .mockImplementationOnce(() => {
+        enteredSecond.resolve()
+        return releaseSecond.promise
+      })
+      .mockImplementation(readState)
+    const owner = new AbortController()
+    const claimer = new AbortController()
+    const lateJoiner = new AbortController()
+    const ownerReason = new DOMException("Settle observer budget exhausted", "TimeoutError")
+    const claimerReason = new DOMException("second observer retired", "TimeoutError")
+    const first = runtime.reconcile(owner.signal).catch((error: unknown) => error)
+    // The claimer joins flight 1 first, so its foreign-abort retry claims the next slot; the late
+    // joiner is the caller whose retry must survive that second flight's own abort.
+    const second = runtime.reconcile(claimer.signal).catch((error: unknown) => error)
+    const third = runtime.reconcile(lateJoiner.signal).catch((error: unknown) => error)
+    await enteredFirst.promise
+    expect(probe).toHaveBeenCalledTimes(1)
+    owner.abort(ownerReason)
+    releaseFirst.resolve(state)
+    await enteredSecond.promise
+    expect(probe).toHaveBeenCalledTimes(2)
+    claimer.abort(claimerReason)
+    releaseSecond.resolve(state)
+    expect(await first).toBe(ownerReason)
+    expect(await second).toBe(claimerReason)
+    expect(await third).toBe(undefined)
+    probe.mockRestore()
+    await runtime.reconcile()
+  })
+
+  test("#given a held reflection-scheduler lock #when a pass beside the turn reconciles #then it waits for the lock while the default pass defers (#12355)", async () => {
+    const root = await mkdtemp(join(tmpdir(), "omo-reconcile-flight-"))
+    roots.push(root)
+    const identity = createMemoryIdentityContext({
+      identity: "agent-test",
+      identityPaths: buildIdentityPaths(root, "agent-test"),
+      binding: { identity: "agent-test", repoPathHash: "hash", boundAt: 1 },
+    })
+    const runtime = createIdentityRuntime(identity, {
+      loadConfig: () => loadedMemoryConfig(memorySettings()),
+      cwd: () => root,
+      resolveModelRegistry: () => undefined,
+    })
+    const probe = spyOn(runtime.store, "readState")
     try {
-      await entered.promise
-      expect(probe).toHaveBeenCalledTimes(1)
-      if (kind === "aborted") joiner.abort(ownReason)
-      if (kind !== "success") controller.abort(reason)
-      if (kind === "failure") release.reject(failure)
-      else release.resolve(state)
-      expect(await first).toBe(kind === "success" ? undefined : kind === "failure" ? failure : reason)
-      expect(await second).toBe(kind === "shared" ? reason : kind === "aborted" ? ownReason : kind === "failure" ? failure : undefined)
-      expect(probe).toHaveBeenCalledTimes(kind === "manual" || kind === "different" ? 3 : kind === "success" ? 2 : 1)
-      probe.mockRestore()
       await runtime.reconcile()
+      const deferred = probe.mock.calls.map(([lockOptions]) => lockOptions?.waitTimeoutMs)
+      probe.mockClear()
+      await runtime.reconcile(undefined, { onContention: "wait" })
+      const waited = probe.mock.calls.map(([lockOptions]) => lockOptions?.waitTimeoutMs)
+
+      expect(deferred.length).toBeGreaterThan(0)
+      expect(deferred.every((timeout) => timeout === 0)).toBe(true)
+      expect(waited).toEqual(deferred.map(() => undefined))
     } finally {
-      release.resolve(state)
-      await Promise.all([first, second])
       probe.mockRestore()
     }
   })
@@ -69,13 +195,11 @@ describe("memory identity runtime", () => {
       const root = await mkdtemp(join(tmpdir(), "omo-memory-identity-runtime-"))
       roots.push(root)
       const paths = buildIdentityPaths(root, "agent-test")
-      await Promise.all([
-        paths.repo,
-        paths.transcripts,
-        paths.reflection,
-        paths.reflectionSessions,
-        paths.worktrees,
-      ].map((path) => mkdir(path, { recursive: true })))
+      await Promise.all(
+        [paths.repo, paths.transcripts, paths.reflection, paths.reflectionSessions, paths.worktrees].map((path) =>
+          mkdir(path, { recursive: true }),
+        ),
+      )
       const binDir = join(root, "bin")
       await mkdir(binDir)
       const sandboxExecutable = join(binDir, process.platform === "darwin" ? "sandbox-exec" : "bwrap")
@@ -119,6 +243,7 @@ describe("memory identity runtime", () => {
             transcript: join(paths.transcripts, "transcript.json"),
             persona: join(paths.reflectionSessions, "persona.md"),
             prompt: join(paths.reflectionSessions, "prompt.md"),
+            commitMessage: join(paths.reflectionSessions, "commit-message.txt"),
           },
         }
 
@@ -132,7 +257,8 @@ describe("memory identity runtime", () => {
           details: {
             identity: "agent-test",
             runId: "reflection-run-visible",
-            warning: 'reflection sandbox unavailable: inner command "missing-senpi" is not absolute and could not be resolved; running unsandboxed',
+            warning:
+              'reflection sandbox unavailable: inner command "missing-senpi" is not absolute and could not be resolved; running unsandboxed',
           },
         })
       } finally {
@@ -145,93 +271,154 @@ describe("memory identity runtime", () => {
     30_000,
   )
 
+  // The deferred bwrap probe on Linux, driven through the real runtime: a fake `bwrap` on PATH answers the smoke
+  // as `smoke` says (it gets the fixture root, so it can count its own runs), and `spawns` reflection spawns go
+  // through the lazy sandbox in order. Returns each spawn's command and the sandbox-state log lines.
+  async function deferredSandboxRuns(prefix: string, smoke: (root: string) => string, spawns: number) {
+    const root = await mkdtemp(join(tmpdir(), prefix))
+    roots.push(root)
+    const paths = buildIdentityPaths(root, "agent-test")
+    await Promise.all(
+      [paths.repo, paths.transcripts, paths.reflection, paths.reflectionSessions, paths.worktrees].map((path) =>
+        mkdir(path, { recursive: true }),
+      ),
+    )
+    const binDir = join(root, "bin")
+    await mkdir(binDir)
+    const bwrap = join(binDir, "bwrap")
+    await writeFile(bwrap, `#!/bin/sh\n${smoke(root)}`)
+    await chmod(bwrap, 0o755)
+    const innerCommand = join(binDir, "senpi-fake")
+    await writeFile(innerCommand, "#!/bin/sh\nexit 0\n")
+    await chmod(innerCommand, 0o755)
+    const identity = createMemoryIdentityContext({
+      identity: "agent-test",
+      identityPaths: paths,
+      binding: { identity: "agent-test", repoPathHash: "hash", boundAt: 1 },
+    })
+    const ctx = componentContext()
+    const previousPath = process.env.PATH
+    const previousAgentDir = process.env.SENPI_CODING_AGENT_DIR
+    process.env.PATH = `${binDir}:${previousPath ?? ""}`
+    process.env.SENPI_CODING_AGENT_DIR = paths.runtime
+
+    try {
+      const runtime = createIdentityRuntime(identity, {
+        loadConfig: () => loadedMemoryConfig(memorySettings()),
+        cwd: () => root,
+        resolveModelRegistry: () => undefined,
+        logger: ctx.logger,
+      })
+      const sandbox = (runtime.runner as unknown as { options: { sandbox: ReflectionSandbox } }).options.sandbox
+      const spawnArgs = (runId: string): ReflectionSpawnArgs => ({
+        runId,
+        attempt: 1,
+        hardDeadlineAt: Date.now() + 10_000,
+        category: "quick",
+        conversationIds: ["conversation-a"],
+        model: "fixture/model",
+        command: innerCommand,
+        args: [],
+        cwd: paths.worktrees,
+        env: { PATH: binDir },
+        detached: true,
+        paths: {
+          sessionDir: paths.reflectionSessions,
+          worktree: paths.worktrees,
+          gitCommonDir: paths.repo,
+          transcript: join(paths.transcripts, "transcript.json"),
+          persona: join(paths.reflectionSessions, "persona.md"),
+          prompt: join(paths.reflectionSessions, "prompt.md"),
+          commitMessage: join(paths.reflectionSessions, "commit-message.txt"),
+        },
+      })
+      const commands: string[] = []
+      for (let run = 1; run <= spawns; run += 1)
+        commands.push((await sandbox(spawnArgs(`reflection-run-${run}`))).command)
+      const transitions = ctx.logs.filter(
+        (entry) =>
+          entry.message === "memory reflection sandbox degraded" ||
+          entry.message === "memory reflection sandbox restored",
+      )
+      return { commands, transitions, bwrap, innerCommand }
+    } finally {
+      if (previousPath === undefined) delete process.env.PATH
+      else process.env.PATH = previousPath
+      if (previousAgentDir === undefined) delete process.env.SENPI_CODING_AGENT_DIR
+      else process.env.SENPI_CODING_AGENT_DIR = previousAgentDir
+    }
+  }
+  const runIdOf = (entry: { readonly details?: unknown }): string | undefined =>
+    (entry.details as { readonly runId?: string } | undefined)?.runId
+  // The probe's 3 s smoke timeout is the one verdict it never caches, so a smoke that outlives it is followed by a
+  // fresh probe on the next spawn. The marker file lets the fake answer its first smoke differently.
+  const firstSmokeTimesOut = (root: string, then: string) =>
+    `if [ ! -e '${join(root, "first-smoke-ran")}' ]; then : > '${join(root, "first-smoke-ran")}'; exec sleep 10; fi\n${then}`
+
   test.skipIf(process.platform !== "linux")(
     "#given auto policy and a bwrap whose smoke is denied at spawn time #when three reflection spawns run #then each runs unsandboxed and the degradation is logged once",
     async () => {
-      // given
-      const root = await mkdtemp(join(tmpdir(), "omo-memory-identity-runtime-deferred-"))
-      roots.push(root)
-      const paths = buildIdentityPaths(root, "agent-test")
-      await Promise.all([
-        paths.repo,
-        paths.transcripts,
-        paths.reflection,
-        paths.reflectionSessions,
-        paths.worktrees,
-      ].map((path) => mkdir(path, { recursive: true })))
-      const binDir = join(root, "bin")
-      await mkdir(binDir)
-      const bwrap = join(binDir, "bwrap")
-      await writeFile(bwrap, "#!/bin/sh\necho 'bwrap: setting up uid map: Permission denied' >&2\nexit 1\n")
-      await chmod(bwrap, 0o755)
-      const innerCommand = join(binDir, "senpi-fake")
-      await writeFile(innerCommand, "#!/bin/sh\nexit 0\n")
-      await chmod(innerCommand, 0o755)
-      const identity = createMemoryIdentityContext({
-        identity: "agent-test",
-        identityPaths: paths,
-        binding: { identity: "agent-test", repoPathHash: "hash", boundAt: 1 },
+      // given / when
+      const { commands, transitions, innerCommand } = await deferredSandboxRuns(
+        "omo-memory-identity-runtime-deferred-",
+        () => "echo 'bwrap: setting up uid map: Permission denied' >&2\nexit 1\n",
+        3,
+      )
+
+      // then
+      expect(commands).toEqual([innerCommand, innerCommand, innerCommand])
+      expect(transitions).toHaveLength(1)
+      expect(transitions[0]).toMatchObject({
+        level: "warn",
+        message: "memory reflection sandbox degraded",
+        details: { identity: "agent-test", runId: "reflection-run-1" },
       })
-      const ctx = componentContext()
-      const previousPath = process.env.PATH
-      const previousAgentDir = process.env.SENPI_CODING_AGENT_DIR
-      process.env.PATH = `${binDir}:${previousPath ?? ""}`
-      process.env.SENPI_CODING_AGENT_DIR = paths.runtime
-
-      try {
-        const runtime = createIdentityRuntime(identity, {
-          loadConfig: () => loadedMemoryConfig(memorySettings()),
-          cwd: () => root,
-          resolveModelRegistry: () => undefined,
-          logger: ctx.logger,
-        })
-        const sandbox = (runtime.runner as unknown as { options: { sandbox: ReflectionSandbox } }).options.sandbox
-        const spawnArgs = (runId: string): ReflectionSpawnArgs => ({
-          runId,
-          attempt: 1,
-          hardDeadlineAt: Date.now() + 10_000,
-          category: "quick",
-          conversationIds: ["conversation-a"],
-          model: "fixture/model",
-          command: innerCommand,
-          args: [],
-          cwd: paths.worktrees,
-          env: { PATH: binDir },
-          detached: true,
-          paths: {
-            sessionDir: paths.reflectionSessions,
-            worktree: paths.worktrees,
-            gitCommonDir: paths.repo,
-            transcript: join(paths.transcripts, "transcript.json"),
-            persona: join(paths.reflectionSessions, "persona.md"),
-            prompt: join(paths.reflectionSessions, "prompt.md"),
-          },
-        })
-
-        // when
-        const transformed = [
-          await sandbox(spawnArgs("reflection-run-1")),
-          await sandbox(spawnArgs("reflection-run-2")),
-          await sandbox(spawnArgs("reflection-run-3")),
-        ]
-
-        // then
-        expect(transformed.map((args) => args.command)).toEqual([innerCommand, innerCommand, innerCommand])
-        const degraded = ctx.logs.filter((entry) => entry.message === "memory reflection sandbox degraded")
-        expect(degraded).toHaveLength(1)
-        expect(degraded[0]).toMatchObject({
-          level: "warn",
-          details: { identity: "agent-test", runId: "reflection-run-1" },
-        })
-        expect(JSON.stringify(degraded[0]?.details)).toContain("setting up uid map: Permission denied")
-      } finally {
-        if (previousPath === undefined) delete process.env.PATH
-        else process.env.PATH = previousPath
-        if (previousAgentDir === undefined) delete process.env.SENPI_CODING_AGENT_DIR
-        else process.env.SENPI_CODING_AGENT_DIR = previousAgentDir
-      }
+      expect(JSON.stringify(transitions[0]?.details)).toContain("setting up uid map: Permission denied")
     },
     30_000,
+  )
+
+  test.skipIf(process.platform !== "linux")(
+    "#given auto policy and a bwrap whose first smoke times out and later smokes pass #when three reflection spawns run #then the first runs unsandboxed, the second restores the sandbox, and each transition is logged once",
+    async () => {
+      // given / when
+      const { commands, transitions, bwrap, innerCommand } = await deferredSandboxRuns(
+        "omo-memory-identity-runtime-recovered-",
+        (root) => firstSmokeTimesOut(root, "exit 0\n"),
+        3,
+      )
+
+      // then
+      expect(commands).toEqual([innerCommand, bwrap, bwrap])
+      expect(transitions.map((entry) => [entry.message, runIdOf(entry)])).toEqual([
+        ["memory reflection sandbox degraded", "reflection-run-1"],
+        ["memory reflection sandbox restored", "reflection-run-2"],
+      ])
+      expect(transitions[0]?.level).toBe("warn")
+      expect(transitions[1]?.level).toBe("info")
+      expect(JSON.stringify(transitions[0]?.details)).toContain("smoke test timed out")
+    },
+  )
+
+  test.skipIf(process.platform !== "linux")(
+    "#given auto policy and a bwrap whose first smoke times out and later smokes are denied #when three reflection spawns run #then each new reason logs its own degraded warning and a repeat logs nothing",
+    async () => {
+      // given / when: run 1 degrades on the timeout, run 2 on the (now cached) denial, run 3 on the same denial
+      const { commands, transitions, innerCommand } = await deferredSandboxRuns(
+        "omo-memory-identity-runtime-reasons-",
+        (root) => firstSmokeTimesOut(root, "echo 'bwrap: setting up uid map: Permission denied' >&2\nexit 1\n"),
+        3,
+      )
+
+      // then
+      expect(commands).toEqual([innerCommand, innerCommand, innerCommand])
+      expect(transitions.map((entry) => [entry.message, runIdOf(entry)])).toEqual([
+        ["memory reflection sandbox degraded", "reflection-run-1"],
+        ["memory reflection sandbox degraded", "reflection-run-2"],
+      ])
+      expect(JSON.stringify(transitions[0]?.details)).toContain("smoke test timed out")
+      expect(JSON.stringify(transitions[1]?.details)).toContain("setting up uid map: Permission denied")
+    },
   )
 })
 
@@ -317,6 +504,7 @@ async function renderReflectionSandboxAgentDir(envShape: {
         transcript: join(paths.transcripts, "transcript.json"),
         persona: join(paths.reflectionSessions, "persona.md"),
         prompt: join(paths.reflectionSessions, "prompt.md"),
+        commitMessage: join(paths.reflectionSessions, "commit-message.txt"),
       },
     })
     return { fakeHome, renderedArgs: transformed.args, childEnv: transformed.env }
@@ -331,7 +519,9 @@ async function renderReflectionSandboxAgentDir(envShape: {
 function sandboxGrantsAgentDir(renderedArgs: readonly string[], agentDirReal: string): boolean {
   if (process.platform === "darwin") {
     const profile = renderedArgs[1]
-    return typeof profile === "string" && profile.includes(`(allow file-write* (subpath ${JSON.stringify(agentDirReal)}))`)
+    return (
+      typeof profile === "string" && profile.includes(`(allow file-write* (subpath ${JSON.stringify(agentDirReal)}))`)
+    )
   }
   for (let i = 0; i + 2 < renderedArgs.length; i++) {
     if (renderedArgs[i] === "--bind" && renderedArgs[i + 1] === agentDirReal && renderedArgs[i + 2] === agentDirReal) {
@@ -369,7 +559,11 @@ describe("memory identity runtime backfills runtime dirs of existing identities 
       resolveModelRegistry: () => undefined,
       logger: ctx.logger,
     })
-    const reserved = await runtime.store.tryReserve({ trigger: "manual", conversationIds: ["conversation-a"], snapshots: [] })
+    const reserved = await runtime.store.tryReserve({
+      trigger: "manual",
+      conversationIds: ["conversation-a"],
+      snapshots: [],
+    })
     if (reserved.status !== "active") throw new Error("expected an active manual reservation")
 
     // when
@@ -400,10 +594,16 @@ describe("memory identity runtime backfills runtime dirs of existing identities 
       resolveModelRegistry: () => undefined,
       logger: ctx.logger,
     })
-    const first = await runtime.store.tryReserve({ trigger: "manual", conversationIds: ["conversation-a"], snapshots: [] })
+    const first = await runtime.store.tryReserve({
+      trigger: "manual",
+      conversationIds: ["conversation-a"],
+      snapshots: [],
+    })
     if (first.status !== "active") throw new Error("expected an active manual reservation")
     await runtime.launch(first.run)
-    const warning = ctx.logs.find((log) => log.level === "warn" && log.message.includes("could not create its runtime directories"))
+    const warning = ctx.logs.find(
+      (log) => log.level === "warn" && log.message.includes("could not create its runtime directories"),
+    )
     expect(warning?.message).toContain("retries on the next run")
     expect(existsSync(paths.viewers)).toBe(true)
 
@@ -415,34 +615,42 @@ describe("memory identity runtime backfills runtime dirs of existing identities 
     expect(statSync(paths.reflectionSessions).isDirectory()).toBe(true)
   }, 30_000)
 
-  test.skipIf(process.platform === "win32")("#given a fresh identity #when the backfill creates its runtime dirs #then they are owner-only (0700)", async () => {
-    // given
-    const root = await mkdtemp(join(tmpdir(), "omo-memory-identity-runtime-backfill-mode-"))
-    roots.push(root)
-    const paths = buildIdentityPaths(root, "agent-mode")
-    const identity = createMemoryIdentityContext({
-      identity: "agent-mode",
-      identityPaths: paths,
-      binding: { identity: "agent-mode", repoPathHash: "hash", boundAt: 1 },
-    })
-    const ctx = componentContext()
-    const runtime = createIdentityRuntime(identity, {
-      loadConfig: () => loadedMemoryConfig(memorySettings()),
-      cwd: () => root,
-      resolveModelRegistry: () => undefined,
-      logger: ctx.logger,
-    })
-    const reserved = await runtime.store.tryReserve({ trigger: "manual", conversationIds: ["conversation-a"], snapshots: [] })
-    if (reserved.status !== "active") throw new Error("expected an active manual reservation")
+  test.skipIf(process.platform === "win32")(
+    "#given a fresh identity #when the backfill creates its runtime dirs #then they are owner-only (0700)",
+    async () => {
+      // given
+      const root = await mkdtemp(join(tmpdir(), "omo-memory-identity-runtime-backfill-mode-"))
+      roots.push(root)
+      const paths = buildIdentityPaths(root, "agent-mode")
+      const identity = createMemoryIdentityContext({
+        identity: "agent-mode",
+        identityPaths: paths,
+        binding: { identity: "agent-mode", repoPathHash: "hash", boundAt: 1 },
+      })
+      const ctx = componentContext()
+      const runtime = createIdentityRuntime(identity, {
+        loadConfig: () => loadedMemoryConfig(memorySettings()),
+        cwd: () => root,
+        resolveModelRegistry: () => undefined,
+        logger: ctx.logger,
+      })
+      const reserved = await runtime.store.tryReserve({
+        trigger: "manual",
+        conversationIds: ["conversation-a"],
+        snapshots: [],
+      })
+      if (reserved.status !== "active") throw new Error("expected an active manual reservation")
 
-    // when
-    await runtime.launch(reserved.run)
+      // when
+      await runtime.launch(reserved.run)
 
-    // then
-    for (const dir of [paths.reflectionSessions, paths.viewers, paths.pushQueue]) {
-      expect(statSync(dir).mode & 0o777).toBe(0o700)
-    }
-  }, 30_000)
+      // then
+      for (const dir of [paths.reflectionSessions, paths.viewers, paths.pushQueue]) {
+        expect(statSync(dir).mode & 0o777).toBe(0o700)
+      }
+    },
+    30_000,
+  )
 })
 
 describe("memory identity runtime agent-dir resolution", () => {
@@ -541,7 +749,9 @@ describe("memory identity runtime agent-dir resolution", () => {
 })
 
 describe("memory identity runtime binds every launch to its own run (#10339)", () => {
-  async function runtimeSeeingScopes(name: string): Promise<{ runtime: ReturnType<typeof createIdentityRuntime>; seen: (LaunchScope | undefined)[] }> {
+  async function runtimeSeeingScopes(
+    name: string,
+  ): Promise<{ runtime: ReturnType<typeof createIdentityRuntime>; seen: (LaunchScope | undefined)[] }> {
     const root = await mkdtemp(join(tmpdir(), `omo-memory-identity-runtime-scope-${name}-`))
     roots.push(root)
     const identity = createMemoryIdentityContext({
@@ -567,7 +777,11 @@ describe("memory identity runtime binds every launch to its own run (#10339)", (
   test("#given a reconcile-style launch with no trigger snapshot #when the runner resolves its facts #then it runs in a scope of its own run's conversations", async () => {
     // given
     const { runtime, seen } = await runtimeSeeingScopes("agent-scope-plain")
-    const reserved = await runtime.store.tryReserve({ trigger: "manual", conversationIds: ["conversation-a"], snapshots: [] })
+    const reserved = await runtime.store.tryReserve({
+      trigger: "manual",
+      conversationIds: ["conversation-a"],
+      snapshots: [],
+    })
     if (reserved.status !== "active") throw new Error("expected an active manual reservation")
 
     // when
@@ -580,16 +794,17 @@ describe("memory identity runtime binds every launch to its own run (#10339)", (
   test("#given a launch for conversation A started inside session B's trigger scope #when the runner resolves its facts #then it never sees B's snapshot", async () => {
     // given: B's trigger scope carries B's snapshot (a queued follow-up for A is launched from inside it)
     const { runtime, seen } = await runtimeSeeingScopes("agent-scope-nested")
-    const reserved = await runtime.store.tryReserve({ trigger: "manual", conversationIds: ["conversation-a"], snapshots: [] })
+    const reserved = await runtime.store.tryReserve({
+      trigger: "manual",
+      conversationIds: ["conversation-a"],
+      snapshots: [],
+    })
     if (reserved.status !== "active") throw new Error("expected an active manual reservation")
     const sessionB = {
       conversationIds: ["conversation-b"],
       snapshot: {
         modelRegistry: undefined,
         sessionModel: { provider: "b", id: "b-model" },
-        parentContextTokens: 9,
-        parentSessionFile: "/B.jsonl",
-        parentCacheReusable: true,
         agentDir: "/B",
       },
     }
@@ -600,4 +815,105 @@ describe("memory identity runtime binds every launch to its own run (#10339)", (
     // then
     expect(seen).toEqual([{ conversationIds: ["conversation-a"] }])
   }, 30_000)
+})
+
+// Review 4875313693: a completion temporary too fresh to remove is deferred work no runs/ or reservation write announces.
+test("#given a fresh completion temporary a pass had to keep #when it ages past the cleanup threshold #then a later skip-unchanged pass removes it", async () => {
+  // given
+  const root = realpathSync.native(await mkdtemp(join(tmpdir(), "omo-reconcile-latch-temp-")))
+  roots.push(root)
+  const identity = createMemoryIdentityContext({
+    identity: "agent-test",
+    identityPaths: buildIdentityPaths(root, "agent-test"),
+    binding: { identity: "agent-test", repoPathHash: "hash", boundAt: 1 },
+  })
+  const completions = join(identity.identityPaths.reflection, "completions")
+  await mkdir(join(identity.identityPaths.reflection, "runs"), { recursive: true })
+  await mkdir(completions, { recursive: true })
+  const temporary = join(completions, `completion.json.tmp-${crypto.randomUUID()}`)
+  await writeFile(temporary, "{}")
+  const runtime = createIdentityRuntime(identity, {
+    loadConfig: () => loadedMemoryConfig(memorySettings()),
+    cwd: () => root,
+    resolveModelRegistry: () => undefined,
+  })
+  await runtime.reconcile(undefined, { skipUnchanged: true })
+  expect(existsSync(temporary)).toBe(true)
+
+  // when
+  const twoDaysAgo = new Date(Date.now() - 2 * 24 * 60 * 60 * 1000)
+  await utimes(temporary, twoDaysAgo, twoDaysAgo)
+  await runtime.reconcile(undefined, { skipUnchanged: true })
+
+  // then
+  expect(existsSync(temporary)).toBe(false)
+})
+
+test("#given a pass that left every run reconciled #when later passes may skip an unchanged identity #then only a new run directory starts another pass", async () => {
+  // given
+  const root = realpathSync.native(await mkdtemp(join(tmpdir(), "omo-reconcile-latch-")))
+  roots.push(root)
+  const identity = createMemoryIdentityContext({
+    identity: "agent-test",
+    identityPaths: buildIdentityPaths(root, "agent-test"),
+    binding: { identity: "agent-test", repoPathHash: "hash", boundAt: 1 },
+  })
+  const runsDir = join(identity.identityPaths.reflection, "runs")
+  await mkdir(runsDir, { recursive: true })
+  const runtime = createIdentityRuntime(identity, {
+    loadConfig: () => loadedMemoryConfig(memorySettings()),
+    cwd: () => root,
+    resolveModelRegistry: () => undefined,
+  })
+  const passes = spyOn(runtime.store, "readState")
+  await runtime.reconcile(undefined, { skipUnchanged: true })
+  const afterFirst = passes.mock.calls.length
+  expect(afterFirst).toBeGreaterThan(0)
+
+  // when
+  await runtime.reconcile(undefined, { skipUnchanged: true })
+
+  // then
+  expect(passes.mock.calls.length).toBe(afterFirst)
+
+  // when: a caller that needs a real pass, and then a new run directory
+  await runtime.reconcile()
+  const afterForced = passes.mock.calls.length
+  expect(afterForced).toBeGreaterThan(afterFirst)
+  await mkdir(join(runsDir, "run-new"))
+  await runtime.reconcile(undefined, { skipUnchanged: true })
+
+  // then
+  expect(passes.mock.calls.length).toBeGreaterThan(afterForced)
+
+  // when: the empty run directory goes away, the latch is set again, then another process reserves
+  await rm(join(runsDir, "run-new"), { recursive: true })
+  await runtime.reconcile(undefined, { skipUnchanged: true })
+  const latched = passes.mock.calls.length
+  await runtime.reconcile(undefined, { skipUnchanged: true })
+  expect(passes.mock.calls.length).toBe(latched)
+  // A reservation another process took and then died holding: no run directory was created.
+  await writeFile(join(identity.identityPaths.reflection, "pending.json"), "")
+  // The pass reads the reservation through these stubs (readState, the stale-queue set-aside that runs first, and
+  // the lone-pending promotion prelaunch tries next), so the planted file is only the on-disk signal.
+  passes.mockImplementation(async () => ({}))
+  const setsAside = spyOn(runtime.store, "setAsidePending").mockImplementation(async () => undefined)
+  const promotes = spyOn(runtime.store, "promotePending").mockImplementation(async () => undefined)
+  await runtime.reconcile(undefined, { skipUnchanged: true })
+  await rm(join(identity.identityPaths.reflection, "pending.json"))
+
+  // then
+  expect(passes.mock.calls.length).toBeGreaterThan(latched)
+
+  // when: a pass ends while a reservation is held
+  await writeFile(join(identity.identityPaths.reflection, "active.lock"), "")
+  await runtime.reconcile()
+  const afterHeld = passes.mock.calls.length
+  await runtime.reconcile(undefined, { skipUnchanged: true }).catch(() => undefined)
+
+  // then: the latch was not set, so the next turn-end call runs a pass
+  expect(passes.mock.calls.length).toBeGreaterThan(afterHeld)
+  promotes.mockRestore()
+  setsAside.mockRestore()
+  passes.mockRestore()
 })

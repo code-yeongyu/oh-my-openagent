@@ -1,5 +1,11 @@
 import { log } from "@oh-my-opencode/utils"
+import {
+  PausedChildLostError,
+  PausedChildOwnedElsewhereError,
+  PausedChildRespawnError,
+} from "../manager/paused-restore"
 import type { AdmissionParticipant, ResumeCredential } from "./admission-barrier"
+import { NativePauseUnavailableError, NativeResumeRefusedError } from "./native-child-pause"
 import type { ObservedHold, RunPauseOwner, RunRef } from "./ports"
 import { PauseRegistry, type PauseParticipant } from "./registry"
 
@@ -13,14 +19,24 @@ export type RunPauseEffects = {
   quiesce(parentSessionId: string, pauseSeq: number): void | Promise<void>
   settleCreations?(parentSessionId: string, pauseSeq: number): Promise<void>
   addFences(parentSessionId: string, pauseSeq: number, runs: readonly RunRef[]): Promise<void>
-  pause(participant: PauseParticipant, owner: RunPauseOwner): Promise<
-    { readonly kind: "held"; readonly childSeq: number } | { readonly kind: "settled" } | { readonly kind: "pending" }>
+  pause(
+    participant: PauseParticipant,
+    owner: RunPauseOwner,
+  ): Promise<
+    { readonly kind: "held"; readonly childSeq: number } | { readonly kind: "settled" } | { readonly kind: "pending" }
+  >
   dispatchGuidance(parentSessionId: string, pauseSeq: number, resumeId: string): Promise<void>
   // `credential` is undefined only when a later Resume retries a lost participant after a restart,
   // when admission is already open and no resume transaction is live.
-  resume(participant: PauseParticipant, request: ResumeParticipantRequest, credential: ResumeCredential | undefined): Promise<
-    { readonly kind: "resumed"; readonly turnId?: string } | { readonly kind: "held_by_user"; readonly childSeq: number }
-    | { readonly kind: "settled" }>
+  resume(
+    participant: PauseParticipant,
+    request: ResumeParticipantRequest,
+    credential: ResumeCredential | undefined,
+  ): Promise<
+    | { readonly kind: "resumed"; readonly turnId?: string }
+    | { readonly kind: "held_by_user"; readonly childSeq: number }
+    | { readonly kind: "settled" }
+  >
   install(parentSessionId: string, pauseSeq: number, credential: ResumeCredential): Promise<void>
   acknowledgeInstalled(parentSessionId: string, pauseSeq: number, resumeId: string): Promise<void>
   cancel(participant: PauseParticipant, parentSessionId: string): Promise<void>
@@ -28,36 +44,72 @@ export type RunPauseEffects = {
   endLost?(participant: PauseParticipant, reason: string): Promise<boolean>
   // The child's engine view of this parent's hold; undefined when it reports none.
   observeHold?(participant: PauseParticipant, parentSessionId: string): Promise<ObservedHold | undefined>
+  isTerminal?(participant: PauseParticipant): boolean
+}
+
+function ownedElsewherePid(error: unknown): number | undefined {
+  if (
+    typeof error !== "object" ||
+    error === null ||
+    !("code" in error) ||
+    error.code !== "paused_child_owned_elsewhere"
+  )
+    return undefined
+  return "ownerPid" in error && typeof error.ownerPid === "number" ? error.ownerPid : undefined
 }
 
 type ResumeTransaction = { readonly pauseSeq: number; readonly resumeId: string; readonly credential: ResumeCredential }
 
-export type ResumeFailure = { readonly key: string; readonly reason: string }
-export type RunResumeResult = { readonly kind: "installed" | "superseded"; readonly failures?: readonly ResumeFailure[] }
+type ParticipantFailure = { readonly key: string; readonly reason: string }
+export type ResumeFailure = ParticipantFailure & {
+  readonly code:
+    | PausedChildLostError["code"]
+    | PausedChildOwnedElsewhereError["code"]
+    | PausedChildRespawnError["code"]
+    | NativePauseUnavailableError["code"]
+    | NativeResumeRefusedError["code"]
+    | "resume_failed"
+}
+export type RunResumeResult = {
+  readonly kind: "installed" | "superseded"
+  readonly failures?: readonly ResumeFailure[]
+}
 
 export class RunPauseController {
   readonly #resuming = new Map<string, ResumeTransaction>()
-  readonly #released = new Map<string, ResumeTransaction>()
 
-  constructor(readonly registry: PauseRegistry, readonly effects: RunPauseEffects) {}
+  constructor(
+    readonly registry: PauseRegistry,
+    readonly effects: RunPauseEffects,
+  ) {}
 
   async pause(parentSessionId: string, pauseSeq: number): Promise<void> {
     // Close before reading disk, enumerating children, or invoking any asynchronous effect.
     const admissions = this.registry.barrier.close(parentSessionId, pauseSeq)
     const prior = this.registry.load(parentSessionId)
-    if (prior !== undefined && (prior.pauseSeq > pauseSeq || (prior.pauseSeq === pauseSeq && prior.phase !== "propagating"))) return
+    if (
+      prior !== undefined &&
+      (prior.pauseSeq > pauseSeq || (prior.pauseSeq === pauseSeq && prior.phase !== "propagating"))
+    )
+      return
     this.#resuming.delete(parentSessionId)
-    const record = prior?.pauseSeq === pauseSeq ? prior
-      : this.registry.begin(parentSessionId, pauseSeq, this.effects.snapshot(parentSessionId, admissions))
+    const record =
+      prior?.pauseSeq === pauseSeq
+        ? prior
+        : this.registry.begin(parentSessionId, pauseSeq, this.effects.snapshot(parentSessionId, admissions))
     const quiesced = this.effects.quiesce(parentSessionId, pauseSeq)
-    const runs = [...new Map(Object.values(record.participants).map(entry => [JSON.stringify(entry.runRef), entry.runRef])).values()]
+    const runs = [
+      ...new Map(
+        Object.values(record.participants).map((entry) => [JSON.stringify(entry.runRef), entry.runRef]),
+      ).values(),
+    ]
     await this.effects.addFences(parentSessionId, pauseSeq, runs)
     await quiesced
     if (this.registry.require(parentSessionId).pauseSeq !== pauseSeq) return
-    if (!await this.#propagate(parentSessionId, pauseSeq)) return
+    if (!(await this.#propagate(parentSessionId, pauseSeq))) return
     await this.effects.settleCreations?.(parentSessionId, pauseSeq)
     if (this.registry.require(parentSessionId).pauseSeq !== pauseSeq) return
-    if (!await this.#propagate(parentSessionId, pauseSeq)) return
+    if (!(await this.#propagate(parentSessionId, pauseSeq))) return
     // A participant that never acknowledged is out of the run's custody; it must never hold the
     // Stop open, or neither Resume nor a person's message could reopen admission.
     for (const participant of Object.values(this.registry.require(parentSessionId).participants)) {
@@ -84,7 +136,8 @@ export class RunPauseController {
     const requested = this.registry.requestResume(parentSessionId, pauseSeq, resumeId)
     await this.effects.dispatchGuidance(parentSessionId, pauseSeq, resumeId)
     const afterGuidance = this.registry.require(parentSessionId)
-    if (afterGuidance.pauseSeq !== pauseSeq || afterGuidance.resume?.resumeId !== resumeId) return { kind: "superseded" }
+    if (afterGuidance.pauseSeq !== pauseSeq || afterGuidance.resume?.resumeId !== resumeId)
+      return { kind: "superseded" }
     const credential = this.registry.authorizeResume(parentSessionId, pauseSeq, resumeId)
     const transaction = { pauseSeq, resumeId, credential }
     this.#resuming.set(parentSessionId, transaction)
@@ -92,8 +145,15 @@ export class RunPauseController {
     for (const participant of this.registry.orderedAdmissions(parentSessionId)) {
       if (!this.#current(parentSessionId, transaction)) return { kind: "superseded" }
       if (participant.state === "resumed") continue
-      const outcome = await this.#resumeOne(parentSessionId, pauseSeq, resumeId, participant,
-        requested.childSeqCutoffs[participant.key], credential, () => this.#current(parentSessionId, transaction))
+      const outcome = await this.#resumeOne(
+        parentSessionId,
+        pauseSeq,
+        resumeId,
+        participant,
+        requested.childSeqCutoffs[participant.key],
+        credential,
+        () => this.#current(parentSessionId, transaction),
+      )
       if (outcome === "superseded") return { kind: "superseded" }
       if (outcome !== undefined) failures.push(outcome)
     }
@@ -111,17 +171,39 @@ export class RunPauseController {
     const record = this.registry.load(parentSessionId)
     if (record === undefined || record.pauseSeq !== pauseSeq || record.phase !== "resumed") return []
     if (this.registry.barrier.state(parentSessionId).kind !== "open") return []
-    const released = this.#released.get(parentSessionId)
-    const credential = released?.pauseSeq === pauseSeq ? released.credential : undefined
     const resumeId = record.resume?.resumeId ?? `parent-resume:${pauseSeq}`
+    const credential = this.registry.barrier.releasedCredential(parentSessionId, pauseSeq, resumeId)
     const failures: ResumeFailure[] = []
     const current = () => {
       const latest = this.registry.load(parentSessionId)
-      return latest?.pauseSeq === pauseSeq && latest.phase === "resumed" && this.registry.barrier.state(parentSessionId).kind === "open"
+      return (
+        latest?.pauseSeq === pauseSeq &&
+        latest.phase === "resumed" &&
+        this.registry.barrier.state(parentSessionId).kind === "open"
+      )
     }
     for (const participant of this.registry.orderedAdmissions(parentSessionId)) {
-      if (participant.state !== "lost") continue
-      const outcome = await this.#resumeOne(parentSessionId, pauseSeq, resumeId, participant, undefined, credential, current)
+      if (participant.state !== "lost" && participant.state !== "owned_elsewhere") continue
+      if (!current()) break
+      // An open barrier after restart has no queued admission or credential to replay.
+      if (participant.kind === "held_admission" && credential === undefined) {
+        this.registry.drop(parentSessionId, pauseSeq, participant.key)
+        continue
+      }
+      // Only a terminal task record proves it is safe to stop retrying. A missing live hold does not.
+      if (this.effects.isTerminal?.(participant) === true) {
+        this.registry.drop(parentSessionId, pauseSeq, participant.key)
+        continue
+      }
+      const outcome = await this.#resumeOne(
+        parentSessionId,
+        pauseSeq,
+        resumeId,
+        participant,
+        undefined,
+        credential,
+        current,
+      )
       if (outcome === "superseded") break
       if (outcome !== undefined) failures.push(outcome)
     }
@@ -130,23 +212,36 @@ export class RunPauseController {
 
   hasLost(parentSessionId: string, pauseSeq: number): boolean {
     const record = this.registry.load(parentSessionId)
-    return record?.pauseSeq === pauseSeq && record.phase === "resumed"
-      && Object.values(record.participants).some(participant => participant.state === "lost")
+    return (
+      record?.pauseSeq === pauseSeq &&
+      record.phase === "resumed" &&
+      Object.values(record.participants).some((participant) => participant.state === "lost")
+    )
   }
 
   // After the bounded retries a released Resume still could not reach these participants: each run
   // ends with its reason, so no child stays paused under a Stop nobody holds any more (#12249).
-  async endLost(parentSessionId: string, pauseSeq: number): Promise<readonly ResumeFailure[]> {
-    const failures: ResumeFailure[] = []
+  async endLost(parentSessionId: string, pauseSeq: number): Promise<readonly ParticipantFailure[]> {
+    const failures: ParticipantFailure[] = []
     const record = this.registry.load(parentSessionId)
-    if (record === undefined || record.pauseSeq !== pauseSeq || record.phase !== "resumed" || this.effects.endLost === undefined) return failures
+    if (
+      record === undefined ||
+      record.pauseSeq !== pauseSeq ||
+      record.phase !== "resumed" ||
+      this.effects.endLost === undefined
+    )
+      return failures
     for (const participant of Object.values(record.participants)) {
       if (participant.state !== "lost") continue
       const reason = participant.lostReason ?? "never acknowledged the pause"
       try {
-        if (await this.effects.endLost(participant, reason)) this.registry.drop(parentSessionId, pauseSeq, participant.key)
+        if (await this.effects.endLost(participant, reason))
+          this.registry.drop(parentSessionId, pauseSeq, participant.key)
       } catch (error) {
-        failures.push({ key: participant.key, reason: `ending the lost run failed: ${error instanceof Error ? error.message : String(error)}` })
+        failures.push({
+          key: participant.key,
+          reason: `ending the lost run failed: ${error instanceof Error ? error.message : String(error)}`,
+        })
       }
     }
     return failures
@@ -155,8 +250,13 @@ export class RunPauseController {
   // An acknowledged child's durable cutoff also survives a failed restore: there may be no live
   // engine to observe yet. Never let one unavailable child prevent the parent's Resume.
   async #resumeOne(
-    parentSessionId: string, pauseSeq: number, resumeId: string, participant: PauseParticipant,
-    frozenCutoff: number | undefined, credential: ResumeCredential | undefined, current: () => boolean,
+    parentSessionId: string,
+    pauseSeq: number,
+    resumeId: string,
+    participant: PauseParticipant,
+    frozenCutoff: number | undefined,
+    credential: ResumeCredential | undefined,
+    current: () => boolean,
   ): Promise<ResumeFailure | "superseded" | undefined> {
     const outsideCustody = participant.state === "lost" || participant.state === "pending"
     const acknowledged = participant.ackSeq === pauseSeq && participant.observedChildSeq !== undefined
@@ -166,34 +266,90 @@ export class RunPauseController {
       if (!current()) return "superseded"
       if (observed?.held !== true) {
         const lostReason = participant.lostReason ?? "never acknowledged the pause"
-        log("[senpi-task] run resume skips a lost participant", { parentSessionId, pauseSeq, key: participant.key, lostReason })
-        if (participant.state === "pending") this.registry.update(parentSessionId, pauseSeq, participant.key, { state: "lost", lostReason })
+        log("[senpi-task] run resume skips a lost participant", {
+          parentSessionId,
+          pauseSeq,
+          key: participant.key,
+          lostReason,
+        })
+        if (participant.state === "pending")
+          this.registry.update(parentSessionId, pauseSeq, participant.key, { state: "lost", lostReason })
         return undefined
       }
       cutoff = observed.childSeq
     }
-    if (participant.kind !== "held_admission" && cutoff === undefined) throw new Error(`missing pause acknowledgement for ${participant.key}`)
+    if (participant.kind !== "held_admission" && cutoff === undefined)
+      throw new Error(`missing pause acknowledgement for ${participant.key}`)
     this.registry.update(parentSessionId, pauseSeq, participant.key, { state: "resuming" })
     let result: Awaited<ReturnType<RunPauseEffects["resume"]>>
     try {
-      result = await this.effects.resume(participant, {
-        parentSessionId, parentPauseSeq: pauseSeq, resumeId, runRef: participant.runRef,
-        ...(cutoff === undefined ? {} : { childSeqCutoff: cutoff }),
-      }, credential)
+      result = await this.effects.resume(
+        participant,
+        {
+          parentSessionId,
+          parentPauseSeq: pauseSeq,
+          resumeId,
+          runRef: participant.runRef,
+          ...(cutoff === undefined ? {} : { childSeqCutoff: cutoff }),
+        },
+        credential,
+      )
     } catch (error) {
+      const ownerPid = ownedElsewherePid(error)
+      if (ownerPid !== undefined) {
+        // Another live host holds the child: it is that host's run, not a lost one, and never ended here.
+        log("[senpi-task] run resume left a child its live owner holds", {
+          parentSessionId,
+          pauseSeq,
+          key: participant.key,
+          ownerPid,
+        })
+        this.registry.update(parentSessionId, pauseSeq, participant.key, {
+          state: "owned_elsewhere",
+          ownerPid,
+          lostReason: undefined,
+        })
+        return current()
+          ? {
+              key: participant.key,
+              reason: `owned_elsewhere: held by live host ${ownerPid}`,
+              code: "paused_child_owned_elsewhere",
+            }
+          : "superseded"
+      }
       const reason = `resume failed: ${error instanceof Error ? error.message : String(error)}`
-      log("[senpi-task] run resume failed for a lost participant", { parentSessionId, pauseSeq, key: participant.key, reason })
+      log("[senpi-task] run resume failed for a lost participant", {
+        parentSessionId,
+        pauseSeq,
+        key: participant.key,
+        reason,
+      })
       this.registry.update(parentSessionId, pauseSeq, participant.key, { state: "lost", lostReason: reason })
-      return current() ? { key: participant.key, reason } : "superseded"
+      if (!current()) return "superseded"
+      const code =
+        error instanceof NativeResumeRefusedError ||
+        error instanceof NativePauseUnavailableError ||
+        error instanceof PausedChildLostError ||
+        error instanceof PausedChildOwnedElsewhereError ||
+        error instanceof PausedChildRespawnError
+          ? error.code
+          : "resume_failed"
+      return { key: participant.key, reason, code }
     }
     if (!current()) return "superseded"
     if (result.kind === "settled") this.registry.drop(parentSessionId, pauseSeq, participant.key)
-    else if (result.kind === "held_by_user") this.registry.update(parentSessionId, pauseSeq, participant.key, {
-      state: "held_by_user", observedChildSeq: result.childSeq,
-    })
-    else this.registry.update(parentSessionId, pauseSeq, participant.key, {
-      state: "resumed", lostReason: undefined, ...(result.turnId === undefined ? {} : { resumeTurnId: result.turnId }),
-    })
+    else if (result.kind === "held_by_user")
+      this.registry.update(parentSessionId, pauseSeq, participant.key, {
+        state: "held_by_user",
+        observedChildSeq: result.childSeq,
+      })
+    else
+      this.registry.update(parentSessionId, pauseSeq, participant.key, {
+        state: "resumed",
+        lostReason: undefined,
+        ownerPid: undefined,
+        ...(result.turnId === undefined ? {} : { resumeTurnId: result.turnId }),
+      })
     return undefined
   }
 
@@ -203,13 +359,13 @@ export class RunPauseController {
     if (!this.registry.barrier.release(parentSessionId, transaction.credential)) return false
     this.registry.phase(parentSessionId, pauseSeq, "resumed")
     this.#resuming.delete(parentSessionId)
-    this.#released.set(parentSessionId, transaction)
     return true
   }
 
   async cancel(parentSessionId: string, runRef: RunRef): Promise<void> {
-    const selected = Object.values(this.registry.require(parentSessionId).participants)
-      .filter(entry => JSON.stringify(entry.runRef) === JSON.stringify(runRef))
+    const selected = Object.values(this.registry.require(parentSessionId).participants).filter(
+      (entry) => JSON.stringify(entry.runRef) === JSON.stringify(runRef),
+    )
     for (const participant of selected) {
       await this.effects.cancel(participant, parentSessionId)
       const current = this.registry.require(parentSessionId)
@@ -222,40 +378,68 @@ export class RunPauseController {
       const record = this.registry.require(parentSessionId)
       if (record.pauseSeq !== pauseSeq) return false
       const participant = record.participants[key]
-      if (participant === undefined || participant.state === "held" || participant.state === "restorable" || participant.state === "lost") continue
+      if (
+        participant === undefined ||
+        participant.state === "held" ||
+        participant.state === "restorable" ||
+        participant.state === "lost"
+      )
+        continue
       if (participant.kind === "held_admission") {
         this.registry.update(parentSessionId, pauseSeq, key, { state: "held", ackSeq: pauseSeq })
         continue
       }
       let result: Awaited<ReturnType<RunPauseEffects["pause"]>> | { readonly kind: "lost"; readonly reason: string }
       try {
-        result = await this.effects.pause(participant, { parentSessionId, parentPauseSeq: pauseSeq, runRef: participant.runRef })
+        result = await this.effects.pause(participant, {
+          parentSessionId,
+          parentPauseSeq: pauseSeq,
+          runRef: participant.runRef,
+        })
       } catch (error) {
         result = { kind: "lost", reason: error instanceof Error ? error.message : String(error) }
       }
       if (this.registry.require(parentSessionId).pauseSeq !== pauseSeq) return false
       if (result.kind === "lost") await this.#holdOrLose(parentSessionId, pauseSeq, participant, result.reason)
       else if (result.kind === "settled") this.registry.drop(parentSessionId, pauseSeq, key)
-      else if (result.kind === "held") this.registry.update(parentSessionId, pauseSeq, key, {
-        state: "held", ackSeq: pauseSeq, observedChildSeq: result.childSeq,
-      })
+      else if (result.kind === "held")
+        this.registry.update(parentSessionId, pauseSeq, key, {
+          state: "held",
+          ackSeq: pauseSeq,
+          observedChildSeq: result.childSeq,
+        })
     }
     return true
   }
 
   #observe(parentSessionId: string, participant: PauseParticipant): Promise<ObservedHold | undefined> {
-    return this.effects.observeHold?.(participant, parentSessionId).catch((error: unknown) => {
-      log("[senpi-task] run hold observation failed", { parentSessionId, key: participant.key, error: error instanceof Error ? error.message : String(error) })
-      return undefined
-    }) ?? Promise.resolve(undefined)
+    return (
+      this.effects.observeHold?.(participant, parentSessionId).catch((error: unknown) => {
+        log("[senpi-task] run hold observation failed", {
+          parentSessionId,
+          key: participant.key,
+          error: error instanceof Error ? error.message : String(error),
+        })
+        return undefined
+      }) ?? Promise.resolve(undefined)
+    )
   }
 
   // Only a child its engine does not hold is lost: a failed pause request can land after the hold.
-  async #holdOrLose(parentSessionId: string, pauseSeq: number, participant: PauseParticipant, reason: string): Promise<void> {
+  async #holdOrLose(
+    parentSessionId: string,
+    pauseSeq: number,
+    participant: PauseParticipant,
+    reason: string,
+  ): Promise<void> {
     const observed = await this.#observe(parentSessionId, participant)
     if (this.registry.require(parentSessionId).pauseSeq !== pauseSeq) return
     if (observed?.held === true) {
-      this.registry.update(parentSessionId, pauseSeq, participant.key, { state: "held", ackSeq: pauseSeq, observedChildSeq: observed.childSeq })
+      this.registry.update(parentSessionId, pauseSeq, participant.key, {
+        state: "held",
+        ackSeq: pauseSeq,
+        observedChildSeq: observed.childSeq,
+      })
       return
     }
     log("[senpi-task] run pause lost a participant", { parentSessionId, pauseSeq, key: participant.key, reason })
@@ -264,8 +448,12 @@ export class RunPauseController {
 
   #current(parentSessionId: string, transaction: ResumeTransaction): boolean {
     const state = this.registry.barrier.state(parentSessionId)
-    return this.#resuming.get(parentSessionId) === transaction && state.kind === "resuming"
-      && state.pauseSeq === transaction.pauseSeq && state.resumeId === transaction.resumeId
-      && this.registry.require(parentSessionId).pauseSeq === transaction.pauseSeq
+    return (
+      this.#resuming.get(parentSessionId) === transaction &&
+      state.kind === "resuming" &&
+      state.pauseSeq === transaction.pauseSeq &&
+      state.resumeId === transaction.resumeId &&
+      this.registry.require(parentSessionId).pauseSeq === transaction.pauseSeq
+    )
   }
 }

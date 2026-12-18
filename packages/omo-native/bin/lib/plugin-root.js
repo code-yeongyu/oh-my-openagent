@@ -65,7 +65,10 @@ function ensurePrivateDirectory(path, security) {
     }
   }
   const root = parse(absolute).root
-  const parts = absolute.slice(root.length).split(/[\\/]+/).filter(Boolean)
+  const parts = absolute
+    .slice(root.length)
+    .split(/[\\/]+/)
+    .filter(Boolean)
   let current = root
   for (const part of parts) {
     current = join(current, part)
@@ -82,7 +85,8 @@ function ensurePrivateDirectory(path, security) {
         if (!errorCode(creationError, "EEXIST")) throw creationError
       }
       stat = statPath(current, security.io)
-      if (!stat.isDirectory() || stat.uid !== security.uid) throw new Error(`unsafe new plugin cache directory: ${current}`)
+      if (!stat.isDirectory() || stat.uid !== security.uid)
+        throw new Error(`unsafe new plugin cache directory: ${current}`)
       if (created) {
         chmodSync(current, 0o700)
         stat = statPath(current, security.io)
@@ -140,10 +144,12 @@ function validateCacheTree(cacheRoot, sourceEntries, security) {
     const stat = statPath(path, security.io)
     if (stat.uid !== security.uid) throw new Error(`plugin cache path is not user-owned: ${path}`)
     if (entry.directory) {
-      if (!stat.isDirectory() || (stat.mode & 0o7777) !== 0o700) throw new Error(`plugin cache directory is not private: ${path}`)
+      if (!stat.isDirectory() || (stat.mode & 0o7777) !== 0o700)
+        throw new Error(`plugin cache directory is not private: ${path}`)
     } else {
       const mode = 0o600 | (entry.mode & 0o100)
-      if (!stat.isFile() || (stat.mode & 0o7777) !== mode) throw new Error(`plugin cache file has unsafe type or mode: ${path}`)
+      if (!stat.isFile() || (stat.mode & 0o7777) !== mode)
+        throw new Error(`plugin cache file has unsafe type or mode: ${path}`)
       const digest = createHash("sha256").update(readFileSync(path)).digest("hex")
       if (digest !== entry.digest) throw new Error(`plugin cache file does not match its source: ${path}`)
     }
@@ -230,7 +236,9 @@ export function resolvePluginRoot(installedPluginRoot, cacheRoot, io = {}) {
   try {
     prunePluginCaches(privateRoot, selected, security)
   } catch (error) {
-    console.error(`WARN plugin cache: could not prune old private copies: ${error instanceof Error ? error.message : String(error)}`)
+    console.error(
+      `WARN plugin cache: could not prune old private copies: ${error instanceof Error ? error.message : String(error)}`,
+    )
   }
   return selected
 }

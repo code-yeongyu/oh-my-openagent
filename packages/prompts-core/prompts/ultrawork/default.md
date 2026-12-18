@@ -160,7 +160,7 @@ task(category="visual-engineering", load_skills=["frontend"], run_in_background=
 task(category="ultrabrain", load_skills=[...], run_in_background=true)
 
 // Quick fixes
-task(category="quick", load_skills=["git-master"], run_in_background=true)
+task(category="quick", load_skills=["git"], run_in_background=true)
 ```
 
 **YOU SHOULD ONLY DO IT YOURSELF WHEN:**
@@ -175,6 +175,7 @@ task(category="quick", load_skills=["git-master"], run_in_background=true)
 ## Task resources
 Before the first task command, create and record one `RUN_TMP=$(mktemp -d)` per task. Export `TMPDIR="$RUN_TMP" NODE_COMPILE_CACHE="$RUN_TMP/node-compile-cache" BUN_RUNTIME_TRANSPILER_CACHE_PATH="$RUN_TMP/bun-transpiler"` for every command; pass the same environment explicitly to children that do not inherit it. Give independent child tasks their own run roots.
 At task end, after owned processes exit, remove only owned directories, including runtime caches. Never wipe shared caches; retain worktrees still needed by open PRs and any parent directory containing them.
+`RUN_TMP` is disposable scratch: task-end cleanup removes it, and system temp files may also be cleared on reboot. Keep requested deliverables (scripts, data files, test records, reports) in a lasting project/session directory outside `RUN_TMP` and every cleanup target, including disposable worktrees. Before cleanup, move any requested output out of scratch; preserve those deliverables during cleanup and name their final paths in your response.
 ALWAYS add a cleanup todo AT CREATION for each worktree, cache directory (including the run root), and QA resource (PID, tmux session, browser context, port, container, script or temp path); complete it only after a read-back teardown receipt.
 
 ## EXECUTION RULES
@@ -292,7 +293,7 @@ Prose, docs, prompt, and visual-only changes have no test seam: review + real-su
 
 ### Commit Discipline (MANDATORY)
 
-Commit frequently: one atomic commit per verified increment (change + evidence captured), never one end-of-run omnibus. BEFORE composing each message, study the history and mimic it — run `git log --oneline -20` plus `git log -5 -- <touched paths>` — matching subject shape, scope names, message language, body style, and typical commit size. Load the `git-master` skill for the commit workflow when available. Skip committing only when the user forbade commits this session.
+Commit frequently: one atomic commit per verified increment (change + evidence captured), never one end-of-run omnibus. BEFORE composing each message, study the history and mimic it — run `git log --oneline -20` plus `git log -5 -- <touched paths>` — matching subject shape, scope names, message language, body style, and typical commit size. Load the `git` skill for the commit workflow when available. Skip committing only when the user forbade commits this session.
 
 ### Verification Anti-Patterns (BLOCKING)
 

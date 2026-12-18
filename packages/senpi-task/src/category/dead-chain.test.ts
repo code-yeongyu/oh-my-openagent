@@ -155,14 +155,14 @@ describe("dead-chain category disabling", () => {
   describe("#given a gateway-prefixed registry id", () => {
     test("#when the gateway is not a rung provider #then its copy keeps the chain dead", () => {
       // given
-      const models = registry([model("vercel", "openai/gpt-5.6-sol")])
+      const models = registry([model("vercel", "openai/gpt-6.2-astra")])
 
       // when
-      const result = resolveCategory("deep-low", {}, models)
+      const result = resolveCategory("deep", {}, models)
 
       // then
       expect(result.kind).toBe("model_unavailable")
-      expect(result.availableCategories).not.toContain("deep-low")
+      expect(result.availableCategories).not.toContain("deep")
     })
   })
 
@@ -172,11 +172,7 @@ describe("dead-chain category disabling", () => {
       const models = registry([model("omo-mock", "mock-parent")])
 
       // when
-      const result = resolveCategory(
-        "quick",
-        { categories: { quick: { model: "omo-mock/mock-parent" } } },
-        models,
-      )
+      const result = resolveCategory("quick", { categories: { quick: { model: "omo-mock/mock-parent" } } }, models)
 
       // then
       expect(result.kind).toBe("resolved")
@@ -188,11 +184,7 @@ describe("dead-chain category disabling", () => {
       const models = registry([model("omo-mock", "mock-parent")])
 
       // when
-      const result = resolveCategory(
-        "quick",
-        { categories: { quick: { model: "omo-mock/absent" } } },
-        models,
-      )
+      const result = resolveCategory("quick", { categories: { quick: { model: "omo-mock/absent" } } }, models)
 
       // then
       expect(result.kind).toBe("model_unavailable")
@@ -211,8 +203,7 @@ describe("dead-chain category disabling", () => {
       expect(result.kind).toBe("disabled")
       expect(result.availableCategories).toContain("quick")
       expect(result.availableCategories).toContain("visual-engineering")
-      expect(result.availableCategories).not.toContain("deep-low")
-      expect(result.availableCategories).not.toContain("deep-high")
+      expect(result.availableCategories).not.toContain("deep")
     })
 
     test("#when the category is unknown #then the result still returns the gated list", () => {
@@ -223,8 +214,7 @@ describe("dead-chain category disabling", () => {
       expect(result.kind).toBe("not_found")
       expect(result.availableCategories).toContain("visual-engineering")
       expect(result.availableCategories).not.toContain("quick")
-      expect(result.availableCategories).not.toContain("deep-low")
-      expect(result.availableCategories).not.toContain("deep-high")
+      expect(result.availableCategories).not.toContain("deep")
     })
   })
 })

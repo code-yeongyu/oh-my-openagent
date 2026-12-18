@@ -1,3 +1,4 @@
+// Vendored from sisyphuslabs/omo-relay-daemon@23f50ae4b8a9f857c4d693b6fc9ce25c88e3913e packages/local-api/src/validate-events.ts
 import { SESSION_READ_TAIL_MAX } from "./spec-proto.ts";
 import type { CommandStateEvent, EventKind, LocalEvent, RoundDeviceState } from "./protocol.ts";
 import {
@@ -13,10 +14,15 @@ import {
   nullable,
   oneOf,
   safeKey,
+  semver,
   uint,
 } from "./validate-fields.ts";
+import { MACHINE_EVENT_VALIDATORS } from "./validate-machine-events.ts";
 import { DELEGATED_EVENT_VALIDATORS } from "./validate-delegated.ts";
-import { deviceId, listingRowOf, readEntryOf, statusOf } from "./validate-shapes.ts";
+import { PRESENTER_EVENT_VALIDATORS } from "./validate-presenter.ts";
+import { DELIVERIES_EVENT_VALIDATORS } from "./validate-deliveries.ts";
+import { listingRowOf } from "./validate-listing-row.ts";
+import { deviceId, millis, readEntryOf, statusOf } from "./validate-shapes.ts";
 import {
   attachOf,
   eventFields,
@@ -31,6 +37,8 @@ import {
   RETRYABLE_STATES,
   ROUND_DEVICE_STATES,
   ROUND_STATES,
+  UPDATE_NOTICE_PHASES,
+  UPDATE_POLICIES,
   UPLOAD_ABORT_REASONS,
 } from "./vocabulary.ts";
 
@@ -45,6 +53,20 @@ const devicesOf = (v: unknown): { readonly [device: string]: RoundDeviceState } 
       ROUND_DEVICE_STATES,
       state,
       "round device state",
+    );
+  return out;
+};
+
+// #1602: per device, how many sessions it keeps on disk and does not list.
+const unlistedOf = (v: unknown): { readonly [device: string]: number } => {
+  if (!isRecord(v)) return fail("round unlisted");
+  const out: Record<string, number> = {};
+  for (const [device, count] of Object.entries(v))
+    out[safeKey(deviceId(device), "unlisted device")] = uint(
+      count,
+      0,
+      Number.MAX_SAFE_INTEGER,
+      "unlisted",
     );
   return out;
 };
@@ -92,14 +114,17 @@ const commandStateOf = (v: Fields): CommandStateEvent => {
 
 const VALIDATORS: EventValidators<EventKind> = {
   ...STREAM_EVENT_VALIDATORS,
+  ...MACHINE_EVENT_VALIDATORS,
   ...DELEGATED_EVENT_VALIDATORS,
+  ...PRESENTER_EVENT_VALIDATORS,
+  ...DELIVERIES_EVENT_VALIDATORS,
   "status.changed": (v) => ({
     type: "event",
     kind: "status.changed",
     status: statusOf(eventFields(v, ["status"])["status"]),
   }),
   "sessions.round": (v) => {
-    const m = eventFields(v, ["query_id", "state", "devices"]);
+    const m = eventFields(v, ["query_id", "state", "devices"], ["unlisted"]);
     const state = oneOf(ROUND_STATES, m["state"], "round state");
     return {
       type: "event",
@@ -107,6 +132,7 @@ const VALIDATORS: EventValidators<EventKind> = {
       query_id: queryOf(m),
       state,
       devices: devicesOf(m["devices"]),
+      ...(m["unlisted"] === undefined ? {} : { unlisted: unlistedOf(m["unlisted"]) }),
     };
   },
   "sessions.listing_begin": (v) => {
@@ -128,6 +154,17 @@ const VALIDATORS: EventValidators<EventKind> = {
       query_id: queryOf(m),
       revision: revisionOf(m),
       rows: rows.map(listingRowOf),
+    };
+  },
+  "sessions.listing_changed": (v) => {
+    const m = eventFields(v, ["device", "generation"]);
+    return {
+      type: "event",
+      kind: "sessions.listing_changed",
+      device: deviceId(m["device"]),
+      generation: nullable(m["generation"], (g) =>
+        uint(g, 0, Number.MAX_SAFE_INTEGER, "generation"),
+      ),
     };
   },
   "sessions.listing_end": (v) => {
@@ -159,6 +196,20 @@ const VALIDATORS: EventValidators<EventKind> = {
       query_id: queryOf(m),
       entries: rows,
       next_before,
+    };
+  },
+  "host.update_notice": (v) => {
+    const m = eventFields(v, ["target_version", "phase", "policy"], ["update_id", "deadline_ms"]);
+    const id = m["update_id"];
+    const deadline = m["deadline_ms"];
+    return {
+      type: "event",
+      kind: "host.update_notice",
+      ...(id === undefined ? {} : { update_id: localId(id, "update_id") }),
+      target_version: semver(m["target_version"], "target_version"),
+      phase: oneOf(UPDATE_NOTICE_PHASES, m["phase"], "update notice phase"),
+      ...(deadline === undefined ? {} : { deadline_ms: millis(deadline, "deadline_ms") }),
+      policy: oneOf(UPDATE_POLICIES, m["policy"], "update policy"),
     };
   },
   "session.upload_abort": (v) => {

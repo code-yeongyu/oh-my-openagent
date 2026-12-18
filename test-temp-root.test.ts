@@ -1,5 +1,6 @@
 import { afterEach, describe, expect, spyOn, test } from "bun:test"
 import { type ChildProcess, spawn, spawnSync } from "node:child_process"
+import { once } from "node:events"
 import { existsSync, mkdirSync, mkdtempSync, readdirSync, utimesSync, writeFileSync } from "node:fs"
 import { tmpdir } from "node:os"
 import { join } from "node:path"
@@ -7,6 +8,63 @@ import { removeTreeSync } from "./test-support/remove-tree"
 import { removeAbandonedRunRoots, removeRunRootAside } from "./test-temp-root"
 
 describe("test temp root teardown", () => {
+  test.skipIf(process.platform === "win32" || process.getuid?.() === 0)(
+    "an unreadable leftover keeps its name in the leak report and gets removed aside",
+    () => {
+      const script = `
+        import { chmodSync, existsSync, mkdirSync, rmSync, writeFileSync } from "node:fs";
+        import { join } from "node:path";
+        const previous = process.env.TMPDIR;
+        const { runTestTempRootTeardown } = await import(${JSON.stringify(join(import.meta.dir, "test-temp-root.ts"))});
+        const root = process.env.TMPDIR;
+        const entry = "world-unreadable";
+        mkdirSync(join(root, entry));
+        writeFileSync(join(root, entry, "child"), "");
+        chmodSync(join(root, entry), 0o400);
+        try {
+          try { runTestTempRootTeardown(); } catch (error) { console.log(error.message); }
+          if (existsSync(root) || process.env.TMPDIR !== previous) throw new Error("teardown incomplete");
+        } finally {
+          for (const dir of [root, root + ".removing"]) {
+            if (existsSync(join(dir, entry))) chmodSync(join(dir, entry), 0o700);
+            rmSync(dir, { recursive: true, force: true });
+          }
+        }
+      `
+      const result = spawnSync(process.execPath, ["-e", script], { encoding: "utf8" })
+      expect(result.error).toBeUndefined()
+      expect(result.status).toBe(0)
+      expect(result.stdout).toContain("#9766")
+      expect(result.stdout).toContain("world-unreadable")
+      expect(result.stdout).toContain("EACCES")
+    },
+  )
+
+  test("a failed leak scan still restores the temp environment and removes the root", () => {
+    const script = `
+      import { existsSync, rmSync, writeFileSync } from "node:fs";
+      const names = ["TMPDIR", "TEMP", "TMP"];
+      const previous = names.map(name => process.env[name]);
+      const { runTestTempRootTeardown } = await import(${JSON.stringify(join(import.meta.dir, "test-temp-root.ts"))});
+      const root = process.env.TEMP;
+      try {
+        rmSync(root, { recursive: true });
+        writeFileSync(root, "not a directory");
+        let failure;
+        try { runTestTempRootTeardown(); } catch (error) { failure = error; }
+        if (!failure) throw new Error("the scan failure was swallowed");
+        if (existsSync(root)) throw new Error("failed scan left the run root behind");
+        if (names.some((name, i) => process.env[name] !== previous[i])) throw new Error("temp environment not restored");
+      } finally {
+        rmSync(root, { recursive: true, force: true });
+      }
+    `
+    const result = spawnSync(process.execPath, ["-e", script], { encoding: "utf8" })
+    expect(result.error).toBeUndefined()
+    expect(result.stderr).toBe("")
+    expect(result.status).toBe(0)
+  })
+
   test("#given a removed run root #when another child starts #then temp variables point to the original live directories", () => {
     const script = `
       import { existsSync } from "node:fs";
@@ -38,13 +96,56 @@ describe("test temp root teardown", () => {
     expect(result.stderr).toBe("")
     expect(result.status).toBe(0)
   })
+
+  // The preload sweeps abandoned roots at module load, so its remover must be usable before the rest of the module runs.
+  test("#given an abandoned run root in the temp dir #when the preload loads #then it sweeps the root without crashing", () => {
+    const tempDir = mkdtempSync(join(tmpdir(), "omo-preload-sweep-"))
+    try {
+      const abandoned = join(tempDir, "omo-test-run-abandoned")
+      mkdirSync(abandoned)
+      const old = new Date(Date.now() - 2 * 24 * 60 * 60 * 1000)
+      utimesSync(abandoned, old, old)
+      const script = `
+        const { runTestTempRootTeardown } = await import(${JSON.stringify(join(import.meta.dir, "test-temp-root.ts"))});
+        runTestTempRootTeardown();
+      `
+      const result = spawnSync(process.execPath, ["-e", script], {
+        cwd: import.meta.dir,
+        env: { ...process.env, TMPDIR: tempDir, TEMP: tempDir, TMP: tempDir },
+        encoding: "utf8",
+        timeout: 20_000,
+      })
+      expect(result.error).toBeUndefined()
+      expect(result.stderr).toBe("")
+      expect(result.status).toBe(0)
+      expect(existsSync(abandoned)).toBe(false)
+    } finally {
+      removeTreeSync(tempDir)
+    }
+  })
 })
 
 describe("removeAbandonedRunRoots", () => {
   const fixtures: string[] = []
-  afterEach(() => {
-    for (const fixture of fixtures.splice(0)) removeTreeSync(fixture)
+  const removerExits: Promise<unknown[]>[] = []
+  afterEach(async () => {
+    for (const exited of removerExits.splice(0)) expect((await exited)[0]).toBe(0)
+    for (const fixture of fixtures.splice(0)) {
+      removeTreeSync(fixture)
+      expect(existsSync(fixture)).toBe(false)
+    }
   })
+
+  // A remover the test can join before afterEach removes the fixture; runs on every platform (no /bin/rm on Windows).
+  function spawnJoinedRemover(path: string): ChildProcess {
+    const remover = spawn(
+      process.execPath,
+      ["-e", 'require("node:fs").rmSync(process.argv[1], { recursive: true, force: true })', path],
+      { stdio: "ignore" },
+    )
+    removerExits.push(once(remover, "exit", { signal: AbortSignal.timeout(20_000) }))
+    return remover
+  }
 
   function fixtureRoot(): string {
     const fixture = mkdtempSync(join(tmpdir(), "omo-root-sweep-"))
@@ -72,11 +173,13 @@ describe("removeAbandonedRunRoots", () => {
       const warnings = spyOn(console, "warn").mockImplementation(() => {})
 
       try {
-        expect(() => removeAbandonedRunRoots(fixture, (root) => {
-          attempted.push(root)
-          if (root === held) throw error
-          removeTreeSync(root)
-        })).not.toThrow()
+        expect(() =>
+          removeAbandonedRunRoots(fixture, (root) => {
+            attempted.push(root)
+            if (root === held) throw error
+            removeTreeSync(root)
+          }),
+        ).not.toThrow()
         const reports = warnings.mock.calls
           .filter(([kind]) => kind === "SKIPPED_TEST_TEMP_ROOT")
           .map(([, record]) => JSON.parse(String(record)))
@@ -89,7 +192,8 @@ describe("removeAbandonedRunRoots", () => {
       expect(existsSync(held)).toBe(true)
       expect(existsSync(removable)).toBe(false)
 
-      removeAbandonedRunRoots(fixture)
+      // Join the detached sweep before afterEach removes the fixture that contains it.
+      removeAbandonedRunRoots(fixture, undefined, spawnJoinedRemover)
       expect(existsSync(held)).toBe(false)
     })
   }
@@ -100,7 +204,9 @@ describe("removeAbandonedRunRoots", () => {
     const error = Object.assign(new Error("device I/O error"), { code: "EIO" })
     let caught: unknown
     try {
-      removeAbandonedRunRoots(fixture, () => { throw error })
+      removeAbandonedRunRoots(fixture, () => {
+        throw error
+      })
     } catch (failure) {
       caught = failure
     }
@@ -115,7 +221,9 @@ describe("removeAbandonedRunRoots", () => {
     mkdirSync(unrelated)
     const attempted: string[] = []
 
-    removeAbandonedRunRoots(fixture, (root) => { attempted.push(root) })
+    removeAbandonedRunRoots(fixture, (root) => {
+      attempted.push(root)
+    })
 
     expect(attempted).toEqual([])
     expect(existsSync(live)).toBe(true)
@@ -126,11 +234,18 @@ describe("removeAbandonedRunRoots", () => {
 describe("removeRunRootAside (#11630)", () => {
   const fixtures: string[] = []
   afterEach(() => {
-    for (const fixture of fixtures.splice(0)) removeTreeSync(fixture)
+    for (const fixture of fixtures.splice(0)) {
+      removeTreeSync(fixture)
+      expect(existsSync(fixture)).toBe(false)
+    }
   })
 
   // Stands for the OS temp dir of a lane that keeps its bun caches there, beside one run's root.
-  function tempDirWithCachesAndRoot(files: number): { readonly tempDir: string; readonly cache: string; readonly root: string } {
+  function tempDirWithCachesAndRoot(files: number): {
+    readonly tempDir: string
+    readonly cache: string
+    readonly root: string
+  } {
     const tempDir = mkdtempSync(join(tmpdir(), "omo-aside-"))
     fixtures.push(tempDir)
     const cache = join(tempDir, "bun-transpiler")
@@ -171,7 +286,8 @@ describe("removeRunRootAside (#11630)", () => {
         removing.push(path)
         return spawn("true")
       })
-      if (standIn !== undefined && standIn.exitCode === null) await new Promise((resolve) => standIn.once("exit", resolve))
+      if (standIn !== undefined && standIn.exitCode === null)
+        await new Promise((resolve) => standIn.once("exit", resolve))
 
       expect(removing).toEqual([`${root}.removing`])
       expect(readdirSync(`${root}.removing`)).toHaveLength(11)

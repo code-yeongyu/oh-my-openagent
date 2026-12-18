@@ -8,6 +8,8 @@ export interface ReflectionSpawnPaths {
   readonly transcript: string
   readonly persona: string
   readonly prompt: string
+  /** Where the child leaves the message for the commit the parent makes of its edits. */
+  readonly commitMessage: string
   readonly skillsUsage?: string
   readonly memoryUsage?: string
   readonly dreamState?: string
@@ -23,10 +25,6 @@ export interface DreamPeoplePolicy {
 }
 
 export interface ReflectionSpawnArgs {
-  /** Fork mode reuses the parent session's request prefix so the provider cache can hit. */
-  readonly fork?: {
-    readonly parentSessionFile: string
-  }
   readonly runId?: string
   readonly attempt: number
   readonly hardDeadlineAt: number
@@ -53,9 +51,7 @@ export interface ReflectionSpawnArgs {
   readonly paths: ReflectionSpawnPaths
 }
 
-export type ReflectionSandbox = (
-  spawnArgs: ReflectionSpawnArgs,
-) => ReflectionSpawnArgs | Promise<ReflectionSpawnArgs>
+export type ReflectionSandbox = (spawnArgs: ReflectionSpawnArgs) => ReflectionSpawnArgs | Promise<ReflectionSpawnArgs>
 
 export interface ReflectionChildResult {
   readonly code: number | null
@@ -66,9 +62,6 @@ export interface ReflectionChildResult {
 }
 
 export interface PrepareReflectionSpawnInput {
-  /** Fork mode: the live parent session file to fork, and the parent's cwd for prefix identity. */
-  readonly parentSessionFile?: string
-  readonly parentCwd?: string
   readonly run: ReservedRun
   readonly worktree: ReflectionWorktree
   readonly reflectionSessionsDir: string

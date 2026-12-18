@@ -8,20 +8,48 @@ export async function captureOwnedFactsState(
   repo: GitMemoryRepo,
   recovery: FactsApplyRecovery,
 ): Promise<FactsOwnedState | undefined> {
-  if (await repo.head() !== recovery.headBeforeApply) return undefined
+  if ((await repo.head()) !== recovery.headBeforeApply) return undefined
   const allowed = new Set(recovery.paths.map((entry) => entry.path))
   const dirty = (await repo.status()).split(/\r?\n/).filter(Boolean)
-  if (dirty.some((line) => {
-    const path = parsePorcelainPath(line)
-    return path === null || !allowed.has(path)
-  })) return undefined
+  if (
+    dirty.some((line) => {
+      const path = parsePorcelainPath(line)
+      return path === null || !allowed.has(path)
+    })
+  )
+    return undefined
   const current = await repo.pathState.captureAll([...allowed])
   return recovery.paths.every((entry) => {
     const state = current.get(entry.path)
-    return state !== undefined
-      && ownedIdentity(state.index, entry.pre.index, entry.post.index)
-      && ownedIdentity(state.worktree, entry.pre.worktree, entry.post.worktree)
-  }) ? current : undefined
+    return (
+      state !== undefined &&
+      ownedIdentity(state.index, entry.pre.index, entry.post.index) &&
+      ownedIdentity(state.worktree, entry.pre.worktree, entry.post.worktree)
+    )
+  })
+    ? current
+    : undefined
+}
+
+/**
+ * A stored recovery planned on an older HEAD that has written nothing yet: every path still holds its pre-state.
+ * Its plan is stale (routing and content were read at the old HEAD) but discarding it loses no write, so the caller
+ * re-plans instead of failing closed for good (#15417). A path at its post-state or anywhere else keeps the recovery.
+ */
+export async function isUnappliedStaleFactsRecovery(
+  repo: GitMemoryRepo,
+  recovery: FactsApplyRecovery,
+): Promise<boolean> {
+  if ((await repo.head()) === recovery.headBeforeApply) return false
+  const current = await repo.pathState.captureAll(recovery.paths.map((entry) => entry.path))
+  return recovery.paths.every((entry) => {
+    const state = current.get(entry.path)
+    return (
+      state !== undefined &&
+      sameIdentity(state.index, entry.pre.index) &&
+      sameIdentity(state.worktree, entry.pre.worktree)
+    )
+  })
 }
 
 export function sameFactsOwnedState(left: FactsOwnedState, right: FactsOwnedState): boolean {

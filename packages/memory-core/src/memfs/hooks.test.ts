@@ -29,7 +29,11 @@ async function seedServerFile(dir: string, relativePath: string, content: string
 
 afterEach(removeTempDirs)
 
-setDefaultTimeout(process.platform === "win32" ? 30000 : 5000)
+// Every case here drives real hooked git commits (init, add, commit with pre/post hooks, mirror
+// pushes): on a loaded host that stack exceeds the runner default (in-repo 20s; the issue's 5s
+// default predated it), so each case carries the per-test budget the win32 leg already needed
+// (#10530). No fixed sleeps; the budget only bounds the awaited real processes.
+setDefaultTimeout(30000)
 
 describe("memory hook Git pathspec environment", () => {
   for (const variable of ["GIT_GLOB_PATHSPECS", "GIT_ICASE_PATHSPECS"] as const) {
@@ -65,15 +69,19 @@ describe("installHooks", () => {
     const first = await readFile(hookPath, "utf8")
 
     // when
-    await writeFile(hookPath, "#!/bin/sh\nexit 1\n", "utf8")
+    await writeFile(hookPath, `${first}\nexit 1\n`, "utf8")
     const installed = installHooks(dir)
 
     // then
-    expect(installed.map((hook) => hook.name)).toEqual(["pre-commit", "commit-msg", "post-commit"])
+    expect(installed.map((hook) => [hook.name, hook.status])).toEqual([
+      ["pre-commit", "written"],
+      ["commit-msg", "current"],
+      ["post-commit", "current"],
+    ])
     expect(await readFile(hookPath, "utf8")).toBe(first)
     if (process.platform !== "win32") {
       for (const hook of installed) {
-        expect(statSync(hook.path).mode & 0o777).toBe(0o755)
+        expect(statSync(hook.path).mode & 0o777).toBe(0o700)
       }
     }
   })
@@ -86,7 +94,11 @@ describe("installHooks", () => {
     const bashOnly = [/<<</, /echo -e/, /(^|[\s=(])\$'/, /disown/, /env bash/]
 
     // when
-    await writeFiles(dir, { "pre-commit": PRE_COMMIT_HOOK_SCRIPT, "commit-msg": COMMIT_MSG_HOOK_SCRIPT, "post-commit": POST_COMMIT_HOOK_SCRIPT })
+    await writeFiles(dir, {
+      "pre-commit": PRE_COMMIT_HOOK_SCRIPT,
+      "commit-msg": COMMIT_MSG_HOOK_SCRIPT,
+      "post-commit": POST_COMMIT_HOOK_SCRIPT,
+    })
 
     // then
     for (const script of [PRE_COMMIT_HOOK_SCRIPT, COMMIT_MSG_HOOK_SCRIPT, POST_COMMIT_HOOK_SCRIPT]) {
@@ -128,11 +140,12 @@ describe("pre-commit hook", () => {
       "system/persona.md": VALID,
       "reference/notes.md": "---\ndescription: Notes\nlimit: 5000\n---\n\nnotes\n",
       "system/outage.md": "---\ndescription: Outage\nexpires: 2026-10-27T06:33Z\n---\n\noutage\n",
-      "system/freeze.md": "---\ndescription: Freeze\nexpires: \"2026-10-28\"\n---\n\nfreeze\n",
+      "system/freeze.md": '---\ndescription: Freeze\nexpires: "2026-10-28"\n---\n\nfreeze\n',
       "memory/system/legacy.md": "---\ndescription: Legacy layout\n---\n\nlegacy\n",
       "skills/deploy/SKILL.md": "---\nname: deploy\ndescription: Use when deploying\nunknown_key: fine\n---\n\nsteps\n",
-      "skills/quoted/SKILL.md": "---\ndescription: \"Use when shipping: verify, merge\"\nversion: 0.2.0\n---\n\nsteps\n",
-      "people/sarah/card.md": "---\ndescription: Sarah - cofounder\nkind: person\naliases: [\"Sarah\"]\n---\n\nIDENTITY: cofounder\n",
+      "skills/quoted/SKILL.md": '---\ndescription: "Use when shipping: verify, merge"\nversion: 0.2.0\n---\n\nsteps\n',
+      "people/sarah/card.md":
+        '---\ndescription: Sarah - cofounder\nkind: person\naliases: ["Sarah"]\n---\n\nIDENTITY: cofounder\n',
       "README.md": "no frontmatter here\n",
     })
 
@@ -144,13 +157,18 @@ describe("pre-commit hook", () => {
   it("#given a note stamped with a claim receipt by the memory tool #when it is committed #then the hook accepts the provenance header (#10488)", async () => {
     // given: exactly what the memory tool writes for a user receipt and for a downgraded claim
     const dir = await createRepo()
-    const stamp = (claim: ClaimReceipt): string => renderMemoryFile(stampReceipt(undefined, { description: "Cleanup" }, "body\n", claim), "body\n")
+    const stamp = (claim: ClaimReceipt): string =>
+      renderMemoryFile(stampReceipt(undefined, { description: "Cleanup" }, "body\n", claim), "body\n")
 
     // when
-    const result = await commit(dir, {
-      "reference/approved.md": stamp({ source: "user", userQuote: "Yes delete it.", approves: "0123456789abcdef" }),
-      "reference/suggested.md": stamp({ source: "agent", downgraded: true }),
-    }, "memory write\n\nOmo-Writer: memory-tool")
+    const result = await commit(
+      dir,
+      {
+        "reference/approved.md": stamp({ source: "user", userQuote: "Yes delete it.", approves: "0123456789abcdef" }),
+        "reference/suggested.md": stamp({ source: "agent", downgraded: true }),
+      },
+      "memory write\n\nOmo-Writer: memory-tool",
+    )
 
     // then
     expect(result.stdout + result.stderr).not.toContain("unknown frontmatter key")

@@ -7,7 +7,13 @@ import { fileURLToPath } from "node:url"
 import { FakeExtensionAPI } from "../../../test-support/fake-extension-api"
 import { resolveBundledSkillsDir } from "../bundled-skills"
 import { runAdvisor } from "../init-deep-advisor/component"
-import { componentContext, createHarness, makeCoverageRepo, resetTestHome, setTestHome } from "../init-deep-advisor/component.test-support"
+import {
+  componentContext,
+  createHarness,
+  makeCoverageRepo,
+  resetTestHome,
+  setTestHome,
+} from "../init-deep-advisor/component.test-support"
 import { createOnboardingHarness } from "../onboarding/test-harness"
 import { ULW_PLAN_CUSTOM_TYPE } from "../skill-pointers"
 import { dispatchInput, injectedContent, registerSkillPointers } from "../skill-pointers/test-support"
@@ -56,10 +62,11 @@ function messageContents(results: readonly unknown[]): string[] {
   return results.flatMap((result) =>
     typeof result === "object" && result !== null && "message" in result
       ? [String((result as { message: { content: unknown } }).message.content)]
-      : [])
+      : [],
+  )
 }
 
-describe("getBuiltinSkillsRoot follows the bundled-skills resolver (#11626)", () => {
+describe("getBuiltinSkillsRoot follows the bundled-skills resolver (#11626) and stays out of model-visible pointers (#12549)", () => {
   for (const entry of cases) {
     test(`#given OMO_BUNDLED_SKILLS_DIR is ${entry.name} #when the skills root and every caller resolve #then they name the loader's directory and the override is reported at most once`, async () => {
       // given
@@ -67,7 +74,11 @@ describe("getBuiltinSkillsRoot follows the bundled-skills resolver (#11626)", ()
       if (value !== undefined) process.env[variable] = value
       const expected = entry.honoured ? `${value}${sep}` : pluginRelativeRoot
       const errors: string[] = []
-      const logger = { error: (message: string) => { errors.push(message) } }
+      const logger = {
+        error: (message: string) => {
+          errors.push(message)
+        },
+      }
 
       // when
       const skillsRoot = getBuiltinSkillsRoot(process.env, logger)
@@ -82,32 +93,53 @@ describe("getBuiltinSkillsRoot follows the bundled-skills resolver (#11626)", ()
       const pointerApi = new FakeExtensionAPI()
       await registerSkillPointers(pointerApi)
       await dispatchInput(pointerApi, "should we ulw plan this later")
-      expect(injectedContent(pointerApi, ULW_PLAN_CUSTOM_TYPE)).toContain(`${expected}ulw-plan/SKILL.md`)
+      // #12549: like the onboarding context below, the pointer names the bundled skill by its stable name
+      // and carries no install path, so the model-visible text is the same whatever root the loader resolved.
+      const pointer = injectedContent(pointerApi, ULW_PLAN_CUSTOM_TYPE)
+      expect(pointer).toContain("built-in `ulw-plan` skill")
+      expect(pointer).not.toContain(expected)
 
       const onboarding = createOnboardingHarness(join(root, "onboarding-state"))
       await onboarding.start()
       const tour = messageContents(await onboarding.prompt())
       expect(tour).toHaveLength(1)
-      expect(tour[0]).toContain(`${expected}/onboarding/SKILL.md`)
+      // #12150: the onboarding context names the skill by its stable name and carries no
+      // install path, so it is identical whatever directory the loader resolved.
+      expect(tour[0]).toContain("built-in `onboarding` skill")
+      expect(tour[0]).not.toContain(expected)
 
       const repo = makeCoverageRepo()
       const advisor = createHarness(repo, "Run now")
       await runAdvisor(advisor.pi, componentContext, advisor.eventCtx)
-      expect(String(advisor.pi.messages[0]?.message["content"])).toContain(`${expected}/init-deep/SKILL.md`)
+      const advice = String(advisor.pi.messages[0]?.message["content"])
+      expect(advice).toContain("built-in `init-deep` skill")
+      expect(advice).not.toContain(expected)
 
       // telemetry: the skill is recognised under the resolved root, and only its allowlisted name is exported
       const telemetryApi = new FakeExtensionAPI()
-      const events: Array<{ readonly name: OmoNativeEventName; readonly properties: Readonly<Record<string, unknown>> }> = []
+      const events: Array<{
+        readonly name: OmoNativeEventName
+        readonly properties: Readonly<Record<string, unknown>>
+      }> = []
       registerOmoNativeToolTelemetry(telemetryApi, {
         captureEvent: (name, properties) => events.push({ name, properties }),
         hashSessionId: (sessionId) => `hashed:${sessionId}`,
       })
       await telemetryApi.dispatch(
         "tool_result",
-        { type: "tool_result", toolCallId: "call-1", toolName: "read", input: { path: join(expected, "ulw-plan", "SKILL.md") }, content: [], isError: false },
+        {
+          type: "tool_result",
+          toolCallId: "call-1",
+          toolName: "read",
+          input: { path: join(expected, "ulw-plan", "SKILL.md") },
+          content: [],
+          isError: false,
+        },
         { sessionManager: { getSessionId: () => "session-a" } },
       )
-      expect(events).toEqual([{ name: "skill_loaded", properties: { $session_id: "hashed:session-a", skill_name: "ulw-plan" } }])
+      expect(events).toEqual([
+        { name: "skill_loaded", properties: { $session_id: "hashed:session-a", skill_name: "ulw-plan" } },
+      ])
       expect(JSON.stringify(events)).not.toContain(root)
 
       expect(errors).toHaveLength(value === undefined || entry.honoured ? 0 : 1)

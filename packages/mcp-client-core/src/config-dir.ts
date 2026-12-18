@@ -1,5 +1,5 @@
 import { existsSync, realpathSync } from "node:fs"
-import { homedir } from "node:os"
+import { userHomeDir } from "@oh-my-opencode/utils/home-directory"
 import { join, resolve } from "node:path"
 
 function resolveConfigPath(pathValue: string): string {
@@ -20,6 +20,6 @@ export function getOpenCodeCliConfigDir(env: NodeJS.ProcessEnv = process.env): s
     return resolveConfigPath(customConfigDir)
   }
 
-  const xdgConfigDir = env["XDG_CONFIG_HOME"]?.trim() || join(homedir(), ".config")
+  const xdgConfigDir = env["XDG_CONFIG_HOME"]?.trim() || join(userHomeDir(), ".config")
   return resolveConfigPath(join(xdgConfigDir, "opencode"))
 }

@@ -1,14 +1,12 @@
+import { delayToNextLoadingSpinnerFrame, loadingSpinnerFrame } from "@oh-my-opencode/utils/loading-spinner"
+
 import { MEMORY_STATUS_KEY } from "./status"
+import { sequencedStatus } from "./wiring-context"
 
-const FRAME_INTERVAL_MS = 320
-
-/** Braille spinner frames, matching the ulw-loop footer's animation vocabulary. */
-export const MEMORY_REFLECTING_FRAMES = ["⠋", "⠙", "⠹", "⠸", "⠼", "⠴", "⠦", "⠧", "⠇", "⠏"] as const
-
-type TimerHandle = ReturnType<typeof setInterval> | number
+type TimerHandle = ReturnType<typeof setTimeout> | number
 
 export interface MemoryFooterTimers {
-  set(callback: () => void, intervalMs: number): TimerHandle
+  set(callback: () => void, delayMs: number): TimerHandle
   clear(handle: TimerHandle): void
 }
 
@@ -18,6 +16,7 @@ export interface MemoryFooterUi {
 
 export interface MemoryFooterLiveOptions {
   readonly timers?: MemoryFooterTimers
+  readonly now?: () => number
   /**
    * Cheap change probe (headSha + dirty + backlog + streak + active). A refresh recomputes the
    * segment line only when this value moves, so agent_settled does not run git on every event.
@@ -39,7 +38,7 @@ export interface MemoryFooterLive {
    * clears its footer can animate again. Used by clearStatus, which fires on every session start.
    */
   stop(): void
-  /** Stops the interval permanently; every later call becomes a no-op. */
+  /** Stops the animation permanently; every later call becomes a no-op. */
   dispose(): void
 }
 
@@ -49,18 +48,19 @@ export interface MemoryFooterLive {
  */
 export function createMemoryFooterLive(options: MemoryFooterLiveOptions = {}): MemoryFooterLive {
   const timers = options.timers ?? defaultTimers
+  const now = options.now ?? Date.now
   let timer: TimerHandle | undefined
-  let frameIndex = 0
   let activeIdentity: string | undefined
   let activeUi: MemoryFooterUi | undefined
   let disposed = false
   let lastFingerprint: string | undefined
+  /** Bumped by every recompute; only the newest one may record a fingerprint (#14837). */
+  let generation = 0
   let pending: Promise<void> = Promise.resolve()
 
   function publishFrame(): void {
-    const frame = MEMORY_REFLECTING_FRAMES[frameIndex]
-    if (disposed || activeIdentity === undefined || activeUi === undefined || frame === undefined) return
-    activeUi.setStatus(MEMORY_STATUS_KEY, `mem:${activeIdentity} ${frame} reflecting`)
+    if (disposed || activeIdentity === undefined || activeUi === undefined) return
+    activeUi.setStatus(MEMORY_STATUS_KEY, `mem:${activeIdentity} ${loadingSpinnerFrame(now())} reflecting`)
   }
 
   function stopTimer(): void {
@@ -69,25 +69,29 @@ export function createMemoryFooterLive(options: MemoryFooterLiveOptions = {}): M
     timer = undefined
   }
 
-  function tick(): void {
-    if (disposed || activeIdentity === undefined) {
-      stopTimer()
-      return
-    }
-    frameIndex = (frameIndex + 1) % MEMORY_REFLECTING_FRAMES.length
+  function paintAndSchedule(): void {
+    timer = timers.set(paintAndSchedule, delayToNextLoadingSpinnerFrame(now()))
     publishFrame()
   }
 
   async function recompute(identity: string, ui: MemoryFooterUi): Promise<void> {
+    // Taken before the first read, so this recompute cannot replace a line a later refresh already published.
+    const status = sequencedStatus(ui)
+    generation += 1
+    const mine = generation
     try {
       const fingerprint = await options.fingerprint?.(identity)
+      // A newer recompute started while this one was reading: its result, fingerprint included, is stale. Recording
+      // the fingerprint here would make the newer recompute skip as unchanged although this line is never shown.
+      if (mine !== generation) return
       // An absent probe means "always recompute"; a stable probe short-circuits the git work.
       if (fingerprint !== undefined && fingerprint === lastFingerprint) return
       const text = await options.refreshSegments?.(identity)
+      if (mine !== generation) return
       lastFingerprint = fingerprint
       // The run may have started animating while the recompute was in flight; the spinner wins.
       if (disposed || text === undefined || activeIdentity !== undefined) return
-      ui.setStatus(MEMORY_STATUS_KEY, text)
+      status.setStatus(MEMORY_STATUS_KEY, text)
     } catch {
       // A footer refresh is decoration: a failed probe must never surface as a session error.
     }
@@ -101,9 +105,7 @@ export function createMemoryFooterLive(options: MemoryFooterLiveOptions = {}): M
         activeIdentity = identity
         activeUi = ui
         if (timer !== undefined) return
-        frameIndex = 0
-        publishFrame()
-        timer = timers.set(tick, FRAME_INTERVAL_MS)
+        paintAndSchedule()
         return
       }
       const restoreIdentity = activeIdentity ?? identity
@@ -111,7 +113,6 @@ export function createMemoryFooterLive(options: MemoryFooterLiveOptions = {}): M
       activeIdentity = undefined
       activeUi = undefined
       stopTimer()
-      frameIndex = 0
       if (restoreIdentity === undefined || restoreUi === undefined) return
       // The spinner overwrote the segment line, so the restore must bypass the dedupe cache.
       lastFingerprint = undefined
@@ -132,7 +133,6 @@ export function createMemoryFooterLive(options: MemoryFooterLiveOptions = {}): M
       activeIdentity = undefined
       activeUi = undefined
       stopTimer()
-      frameIndex = 0
       lastFingerprint = undefined
     },
 
@@ -141,19 +141,18 @@ export function createMemoryFooterLive(options: MemoryFooterLiveOptions = {}): M
       activeIdentity = undefined
       activeUi = undefined
       stopTimer()
-      frameIndex = 0
       lastFingerprint = undefined
     },
   }
 }
 
 const defaultTimers: MemoryFooterTimers = {
-  set(callback, intervalMs) {
-    const handle = setInterval(callback, intervalMs)
+  set(callback, delayMs) {
+    const handle = setTimeout(callback, delayMs)
     handle.unref()
     return handle
   },
   clear(handle) {
-    clearInterval(handle)
+    clearTimeout(handle)
   },
 }

@@ -1,11 +1,24 @@
 import { afterEach, describe, expect, test } from "bun:test"
-import { existsSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, rmSync, writeFileSync } from "node:fs"
+import {
+  chmodSync,
+  existsSync,
+  mkdirSync,
+  mkdtempSync,
+  readdirSync,
+  readFileSync,
+  rmSync,
+  statSync,
+  writeFileSync,
+} from "node:fs"
 import { tmpdir } from "node:os"
-import { dirname, join } from "node:path"
+import { dirname, join, resolve } from "node:path"
 import {
   ADOPTION_MARKER,
   adoptLegacyFlatState,
+  applyOmoHomeFlag,
   canonicalAgentDir,
+  OmoHomeFlagError,
+  ensureAgentDir,
   legacyFlatAgentDir,
 } from "../bin/lib/agent-dir.js"
 
@@ -26,10 +39,14 @@ function readJson(path: string): Record<string, unknown> {
   return JSON.parse(readFileSync(path, "utf8"))
 }
 
-const FLAT_SETTINGS = JSON.stringify({
-  favoriteModels: ["anthropic/claude-fable-5"],
-  retry: { fallbackChains: { "claude-fable-5": [] }, modelFallback: true },
-}, null, 2)
+const FLAT_SETTINGS = JSON.stringify(
+  {
+    favoriteModels: ["anthropic/claude-fable-5"],
+    retry: { fallbackChains: { "claude-fable-5": [] }, modelFallback: true },
+  },
+  null,
+  2,
+)
 
 afterEach(() => {
   for (const root of roots.splice(0)) rmSync(root, { recursive: true, force: true })
@@ -42,6 +59,59 @@ describe("omo agent directory", () => {
         const home = createHome()
         expect(canonicalAgentDir({}, home)).toBe(join(home, ".omo", "agent"))
       })
+    })
+  })
+
+  describe("#given OMO_HOME (#17049)", () => {
+    describe("#when the agent directory is resolved", () => {
+      test("#then it is <OMO_HOME>/agent and an explicit agent-dir override still wins", () => {
+        const home = createHome()
+        const omoHome = join(home, "app-omo")
+        expect(canonicalAgentDir({ OMO_HOME: omoHome }, home)).toBe(join(omoHome, "agent"))
+        expect(canonicalAgentDir({ OMO_HOME: omoHome, OMO_CODING_AGENT_DIR: join(home, "x") }, home)).toBe(
+          join(home, "x"),
+        )
+      })
+    })
+    describe("#when the launcher adopts legacy flat state", () => {
+      test("#then it reads only the OMO_HOME flat dir and never the user's ~/.omo", () => {
+        const home = createHome()
+        const omoHome = join(home, "app-omo")
+        write(join(home, ".omo", "settings.json"), FLAT_SETTINGS)
+        const result = adoptLegacyFlatState({ OMO_HOME: omoHome }, home)
+        expect(result.adopted).toBe(false)
+        expect(existsSync(join(omoHome, "agent", "settings.json"))).toBe(false)
+      })
+    })
+  })
+
+  describe("#given --omo-home on the command line (#17049)", () => {
+    test("#then every spelling before -- is removed and the last one is exported as an absolute OMO_HOME", () => {
+      const argv = ["node", "omo", "--omo-home", "first", "-p", "hi", "--omo-home=/app/omo", "--", "--omo-home", "kept"]
+      const env: Record<string, string | undefined> = {}
+      applyOmoHomeFlag(argv, env)
+      expect(argv).toEqual(["node", "omo", "-p", "hi", "--", "--omo-home", "kept"])
+      expect(env["OMO_HOME"]).toBe(resolve("/app/omo"))
+    })
+
+    test("#then a flag without a directory refuses instead of falling back to the user's omo home", () => {
+      for (const argv of [
+        ["node", "omo", "--omo-home"],
+        ["node", "omo", "--omo-home="],
+        ["node", "omo", "--omo-home", "-p"],
+      ]) {
+        const env: Record<string, string | undefined> = {}
+        expect(() => applyOmoHomeFlag(argv, env)).toThrow(OmoHomeFlagError)
+        expect(env["OMO_HOME"]).toBeUndefined()
+      }
+    })
+
+    test("#then a command line without the flag leaves argv and OMO_HOME alone", () => {
+      const argv = ["node", "omo", "-p", "hi"]
+      const env: Record<string, string | undefined> = { OMO_HOME: "/set/by/env" }
+      applyOmoHomeFlag(argv, env)
+      expect(argv).toEqual(["node", "omo", "-p", "hi"])
+      expect(env["OMO_HOME"]).toBe("/set/by/env")
     })
   })
 
@@ -156,5 +226,35 @@ describe("omo agent directory", () => {
         expect(readJson(join(canonical, "settings.json"))).toEqual({ favoriteModels: [] })
       })
     })
+  })
+})
+
+// The engine refuses to publish its keys under a dir any group or other user can write (#13958), so the agent dir the
+// launcher creates must not take a group-writable umask; a dir the user already has is left exactly as it is.
+describe.skipIf(process.platform === "win32")("ensureAgentDir under a group-writable umask (#13958)", () => {
+  const underUmask = <T>(mask: number, body: () => T): T => {
+    const previous = process.umask(mask)
+    try {
+      return body()
+    } finally {
+      process.umask(previous)
+    }
+  }
+
+  test("#given umask 002 and no agent dir #when the launcher prepares it #then it and every dir it creates are owner-only", () => {
+    const home = createHome()
+    const agentDir = join(home, ".omo", "agent")
+    underUmask(0o002, () => ensureAgentDir(agentDir))
+    expect(statSync(agentDir).mode & 0o777).toBe(0o700)
+    expect(statSync(join(home, ".omo")).mode & 0o777).toBe(0o700)
+  })
+
+  test("#given an existing group-writable agent dir #when the launcher prepares it #then its mode is left as the user set it", () => {
+    const home = createHome()
+    const agentDir = join(home, "agent")
+    mkdirSync(agentDir)
+    chmodSync(agentDir, 0o775)
+    underUmask(0o002, () => ensureAgentDir(agentDir))
+    expect(statSync(agentDir).mode & 0o777).toBe(0o775)
   })
 })

@@ -1,10 +1,21 @@
 import { afterAll, afterEach, describe, expect, test } from "bun:test"
 import { spawn, spawnSync } from "node:child_process"
-import { mkdirSync, mkdtempSync, rmSync, writeFileSync } from "node:fs"
+import { randomUUID } from "node:crypto"
+import { existsSync, mkdirSync, mkdtempSync, rmSync, writeFileSync } from "node:fs"
 import { createServer } from "node:net"
 import { tmpdir } from "node:os"
 import { isAbsolute, join, relative } from "node:path"
-import { probeSocket, runCheckThenTeardown, shardsCreatedBy, type SocketState, stopRunTaskHosts, type TaskHostEngine } from "./test-hermetic-home"
+import { RealAgentDirInTestError, TEST_AGENT_DIR_GUARD_ENV } from "./packages/omo-native/bin/lib/agent-dir.js"
+import { writeAuthStore } from "./packages/omo-native/bin/lib/auth-store.js"
+import { RULES_INJECTOR_STORAGE } from "./packages/omo-opencode/src/hooks/rules-injector/constants"
+import {
+  probeSocket,
+  runCheckThenTeardown,
+  shardsCreatedBy,
+  type SocketState,
+  stopRunTaskHosts,
+  type TaskHostEngine,
+} from "./test-hermetic-home"
 
 describe("hermetic memory home (#9469)", () => {
   test("the preload pins memory inside the temporary home", () => {
@@ -16,6 +27,45 @@ describe("hermetic memory home (#9469)", () => {
     const path = relative(home, memory)
     expect(path).toBe(join(".omo", "memory"))
     expect(isAbsolute(path)).toBe(false)
+  })
+})
+
+// A test fixture's credential reached a real ~/.omo auth.json (#16885). Every location a product module derives from the
+// launching environment, including one it captures while the preload imports it, must land in the temporary home.
+describe("hermetic user locations (#16885)", () => {
+  function insideHome(path: string | undefined): boolean {
+    const home = process.env.HOME
+    if (!home || !path) return false
+    const rel = relative(home, path)
+    return rel !== "" && !rel.startsWith("..") && !isAbsolute(rel)
+  }
+
+  test("#given the preload #then XDG data, state and cache dirs are inside the temporary home and no OpenCode config file is inherited", () => {
+    expect(insideHome(process.env.XDG_DATA_HOME)).toBe(true)
+    expect(insideHome(process.env.XDG_STATE_HOME)).toBe(true)
+    expect(insideHome(process.env.XDG_CACHE_HOME)).toBe(true)
+    expect(process.env.OPENCODE_CONFIG).toBeUndefined()
+  })
+
+  test("#given a path a module captured while the root preload imported it #then it is inside the temporary home", () => {
+    expect(insideHome(RULES_INJECTOR_STORAGE)).toBe(true)
+  })
+
+  test("#given a recorded real agent root #when the auth store writes inside it #then the write is refused and nothing lands", () => {
+    const realRoot = mkdtempSync(join(tmpdir(), "omo-fake-real-omo-"))
+    const previous = process.env[TEST_AGENT_DIR_GUARD_ENV]
+    process.env[TEST_AGENT_DIR_GUARD_ENV] = JSON.stringify([realRoot])
+    try {
+      const target = join(realRoot, "agent", "auth.json")
+      expect(() =>
+        writeAuthStore(target, { entries: {} }, [{ provider: "openai", key: `sk-${randomUUID()}` }]),
+      ).toThrow(RealAgentDirInTestError)
+      expect(existsSync(join(realRoot, "agent"))).toBe(false)
+    } finally {
+      if (previous === undefined) delete process.env[TEST_AGENT_DIR_GUARD_ENV]
+      else process.env[TEST_AGENT_DIR_GUARD_ENV] = previous
+      rmSync(realRoot, { recursive: true, force: true })
+    }
   })
 })
 
@@ -40,7 +90,18 @@ describe("hermetic git config (#11742)", () => {
     for (const [key, value] of repoConfig) git("config", key, value)
     writeFileSync(join(dir, "file.txt"), "content\n")
     git("add", "-A")
-    const result = git("-c", "user.name=t", "-c", "user.email=t@t", "-c", "commit.gpgsign=false", "commit", "-q", "-m", "probe")
+    const result = git(
+      "-c",
+      "user.name=t",
+      "-c",
+      "user.email=t@t",
+      "-c",
+      "commit.gpgsign=false",
+      "commit",
+      "-q",
+      "-m",
+      "probe",
+    )
     expect(result.status, result.stderr).toBe(0)
     expect(result.stderr).toContain("built-in: git commit")
     return result.stderr
@@ -94,7 +155,10 @@ describe("shardsCreatedBy (#9673)", () => {
   test("reports a shard naming this pid whose created_at cannot be parsed", () => {
     const dir = mkdtempSync(join(tmpdir(), "omo-shards-"))
     dirs.push(dir)
-    writeFileSync(join(dir, "p-abc.meta.json"), JSON.stringify({ created_by_pid: process.pid, created_at: "not a date" }))
+    writeFileSync(
+      join(dir, "p-abc.meta.json"),
+      JSON.stringify({ created_by_pid: process.pid, created_at: "not a date" }),
+    )
     expect(shardsCreatedBy(dir, process.pid, startedAt)).toEqual([join(dir, "p-abc.meta.json")])
   })
 
@@ -111,9 +175,12 @@ describe("runCheckThenTeardown (#9766)", () => {
 
   test("#given the check throws #when run #then the teardown still runs and the check error is thrown", async () => {
     let tornDown = false
-    const run = runCheckThenTeardown(async () => fail("shards")(), () => {
-      tornDown = true
-    })
+    const run = runCheckThenTeardown(
+      async () => fail("shards")(),
+      () => {
+        tornDown = true
+      },
+    )
 
     await expect(run).rejects.toThrow("shards")
     expect(tornDown).toBe(true)
@@ -136,9 +203,12 @@ describe("runCheckThenTeardown (#9766)", () => {
 
   test("#given an async teardown that rejects #when run #then the rejection is thrown", async () => {
     await expect(
-      runCheckThenTeardown(async () => {}, async () => {
-        throw new Error("async leftovers")
-      }),
+      runCheckThenTeardown(
+        async () => {},
+        async () => {
+          throw new Error("async leftovers")
+        },
+      ),
     ).rejects.toThrow("async leftovers")
   })
 })
@@ -186,7 +256,12 @@ describe("stopRunTaskHosts (#11630)", () => {
     const dir = mkdtempSync(join(tmpdir(), "omo-agent-"))
     dirs.push(dir)
     let loaded = false
-    await stopRunTaskHosts(dir, { loadEngine: async () => { loaded = true; return engine({}) } })
+    await stopRunTaskHosts(dir, {
+      loadEngine: async () => {
+        loaded = true
+        return engine({})
+      },
+    })
     expect(loaded).toBe(false)
   })
 
@@ -194,13 +269,14 @@ describe("stopRunTaskHosts (#11630)", () => {
     const pid = sleeper()
     const stops: unknown[] = []
     await stopRunTaskHosts(agentDirWithHosts(), {
-      loadEngine: async () => engine({
-        stopHost: async (options) => {
-          stops.push(options)
-          process.kill(pid, "SIGTERM")
-          return { action: "stopped", pid }
-        },
-      }),
+      loadEngine: async () =>
+        engine({
+          stopHost: async (options) => {
+            stops.push(options)
+            process.kill(pid, "SIGTERM")
+            return { action: "stopped", pid }
+          },
+        }),
     })
     expect(stops).toEqual([expect.objectContaining({ socket: "/run/a.sock", force: true })])
   })
@@ -214,13 +290,17 @@ describe("stopRunTaskHosts (#11630)", () => {
   test("#given a terminal endpoint #when torn down #then only rpc hosts are stopped", async () => {
     const stopped: string[] = []
     await stopRunTaskHosts(agentDirWithHosts(), {
-      loadEngine: async () => engine({
-        listHostEndpoints: async () => [{ socket: "/run/t.sock", endpoint_kind: "tui" }, { socket: null, endpoint_kind: "rpc_host" }],
-        stopHost: async (options) => {
-          stopped.push(options.socket)
-          return { action: "refuse", reason: "unknown_owner" }
-        },
-      }),
+      loadEngine: async () =>
+        engine({
+          listHostEndpoints: async () => [
+            { socket: "/run/t.sock", endpoint_kind: "tui" },
+            { socket: null, endpoint_kind: "rpc_host" },
+          ],
+          stopHost: async (options) => {
+            stopped.push(options.socket)
+            return { action: "refuse", reason: "unknown_owner" }
+          },
+        }),
     })
     expect(stopped).toEqual([])
   })
@@ -261,12 +341,21 @@ describe("stopRunTaskHosts (#11630)", () => {
     await stopRunTaskHosts(agentDirWithHosts(), {
       deadlineMs: 200,
       engineWaitMs: 5_000,
-      loadEngine: () => new Promise((resolve) => setTimeout(() => resolve(engine({
-        stopHost: async (options) => {
-          stopped.push(options.socket)
-          return { action: "refuse", reason: "unknown_owner" }
-        },
-      })), 400)),
+      loadEngine: () =>
+        new Promise((resolve) =>
+          setTimeout(
+            () =>
+              resolve(
+                engine({
+                  stopHost: async (options) => {
+                    stopped.push(options.socket)
+                    return { action: "refuse", reason: "unknown_owner" }
+                  },
+                }),
+              ),
+            400,
+          ),
+        ),
       probeSocket: socketIs("gone"),
     })
     expect(stopped).toEqual(["/run/a.sock"])
@@ -322,16 +411,23 @@ describe("probeSocket (#11630)", () => {
     expect(await probeSocket(socketPath(), 1_000)).toBe("gone")
   })
 
-  test.skipIf(process.platform === "win32")("#given a socket file its listener left behind #when probed #then it is gone", async () => {
-    const path = socketPath()
-    // A host killed outright leaves its socket file with nothing listening on it.
-    const holder = spawn(process.execPath, ["-e", `require("node:net").createServer().listen(${JSON.stringify(path)}, () => console.log("ready"))`], {
-      stdio: ["ignore", "pipe", "ignore"],
-    })
-    await new Promise<void>((resolve) => holder.stdout.once("data", () => resolve()))
-    const exited = new Promise((resolve) => holder.once("exit", resolve))
-    holder.kill("SIGKILL")
-    await exited
-    expect(await probeSocket(path, 1_000)).toBe("gone")
-  })
+  test.skipIf(process.platform === "win32")(
+    "#given a socket file its listener left behind #when probed #then it is gone",
+    async () => {
+      const path = socketPath()
+      // A host killed outright leaves its socket file with nothing listening on it.
+      const holder = spawn(
+        process.execPath,
+        ["-e", `require("node:net").createServer().listen(${JSON.stringify(path)}, () => console.log("ready"))`],
+        {
+          stdio: ["ignore", "pipe", "ignore"],
+        },
+      )
+      await new Promise<void>((resolve) => holder.stdout.once("data", () => resolve()))
+      const exited = new Promise((resolve) => holder.once("exit", resolve))
+      holder.kill("SIGKILL")
+      await exited
+      expect(await probeSocket(path, 1_000)).toBe("gone")
+    },
+  )
 })

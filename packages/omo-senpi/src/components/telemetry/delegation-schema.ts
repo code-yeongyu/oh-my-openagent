@@ -1,10 +1,12 @@
 import { CURATED_READONLY_AGENT_NAMES } from "@oh-my-opencode/senpi-task/agents-builtin"
-import { BUILTIN_CATEGORY_DEFAULTS } from "@oh-my-opencode/senpi-task/category-builtins"
+import { TELEMETRY_CATEGORY_NAMES } from "./category-config-schema"
 
 const NUMBER_PROPERTY = Object.freeze({ type: "number" } as const)
 const STRING_PROPERTY = Object.freeze({ type: "string" } as const)
 
-function enumProperty<const Values extends readonly string[]>(values: Values): Readonly<{
+function enumProperty<const Values extends readonly string[]>(
+  values: Values,
+): Readonly<{
   type: "string"
   values: Values
 }> {
@@ -41,7 +43,15 @@ export const DELEGATION_BACKGROUND_MODES = ["foreground", "background", "promote
 
 /** Canonical reasoning levels; harness-native presets collapse to `other`, absent reads `none`. */
 export const DELEGATION_REASONING_EFFORTS = [
-  "off", "minimal", "low", "medium", "high", "xhigh", "max", "other", "none",
+  "off",
+  "minimal",
+  "low",
+  "medium",
+  "high",
+  "xhigh",
+  "max",
+  "other",
+  "none",
 ] as const
 
 export const DELEGATION_MODEL_SOURCES = ["category", "explicit", "agent", "none"] as const
@@ -50,8 +60,6 @@ export const DELEGATION_MODEL_SOURCES = ["category", "explicit", "agent", "none"
 export const DELEGATION_COVERAGE_STATUSES = ["complete", "partial", "unavailable"] as const
 export const DELEGATION_COST_STATUSES = ["reported", "partial", "unavailable", "invalid"] as const
 export const DELEGATION_DURATION_STATUSES = ["monotonic", "wall_clock", "unavailable"] as const
-
-const BUILTIN_CATEGORY_NAMES = BUILTIN_CATEGORY_DEFAULTS.map(({ name }) => name)
 
 /**
  * `delegation_completed`: one row per terminal edge of one run of one delegated task. Every string is
@@ -66,12 +74,12 @@ export function buildDelegationCompletedSchema(masked: {
   readonly models: readonly string[]
 }) {
   return Object.freeze({
-    "$session_id": STRING_PROPERTY,
+    $session_id: STRING_PROPERTY,
     agent_type: enumProperty([...CURATED_READONLY_AGENT_NAMES, "custom", "none"] as const),
     background_mode: enumProperty(DELEGATION_BACKGROUND_MODES),
     cache_read_tokens: NUMBER_PROPERTY,
     cache_write_tokens: NUMBER_PROPERTY,
-    category: enumProperty([...BUILTIN_CATEGORY_NAMES, "custom", "none"] as const),
+    category: enumProperty([...TELEMETRY_CATEGORY_NAMES, "custom", "none"] as const),
     config_generation: NUMBER_PROPERTY,
     cost_status: enumProperty(DELEGATION_COST_STATUSES),
     cost_usd: NUMBER_PROPERTY,

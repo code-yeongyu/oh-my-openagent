@@ -29,4 +29,4 @@ export * from "./schema/tmux"
 export * from "./schema/tui"
 export * from "./schema/websearch"
 
-export { AnyMcpNameSchema, type AnyMcpName, McpNameSchema, type McpName } from "../mcp/types"
+export { type AnyMcpName, type McpName } from "../mcp/types"

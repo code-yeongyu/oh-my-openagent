@@ -9,12 +9,16 @@ import { buildIdentityPaths } from "@oh-my-opencode/memory-core"
 
 import { createMemoryIdentityContext, type MemoryIdentityContext } from "./context"
 import { MEMORY_STATUS_KEY, refreshMemoryStatus, type GitRepoForStatus } from "./status"
-import { type MemoryFooterTimers } from "./status-live"
+import type { MemoryFooterTimers } from "./status-live"
 import { createMemoryFooterStatusLive } from "./status-live-wiring"
 
 const roots: string[] = []
 afterEach(async () => {
-  await Promise.all(roots.splice(0).map((root) => rmEfaultTolerant(root, { recursive: true, force: true, maxRetries: 10, retryDelay: 200 })))
+  await Promise.all(
+    roots
+      .splice(0)
+      .map((root) => rmEfaultTolerant(root, { recursive: true, force: true, maxRetries: 10, retryDelay: 200 })),
+  )
 })
 
 interface FakeTimers extends MemoryFooterTimers {
@@ -38,7 +42,9 @@ function fakeTimers(): FakeTimers {
     live: () => handles.size,
     advance(ticks) {
       for (let tick = 0; tick < ticks; tick += 1) {
-        for (const callback of [...handles.values()]) callback()
+        for (const [handle, callback] of [...handles]) {
+          if (handles.delete(handle)) callback()
+        }
       }
     },
   }
@@ -84,21 +90,22 @@ describe("memory footer status live wiring", () => {
     const context = await contextFixture()
     const timers = fakeTimers()
     const ui = recorder()
+    let now = NOW + 180
     const live = createMemoryFooterStatusLive({
       resolveContext: () => context,
       isActive: () => true,
       timers,
-      now: () => NOW,
+      now: () => now,
       createGitRepo: () => stubRepo(),
     })
 
     live.syncActive("session-1", ui.ui)
+    now += 90
     timers.advance(1)
 
-    // Literal glyphs: expectations built from MEMORY_REFLECTING_FRAMES would survive a corrupted table.
     expect(ui.calls).toEqual([
-      { key: MEMORY_STATUS_KEY, text: "mem:agent-test ⠋ reflecting" },
-      { key: MEMORY_STATUS_KEY, text: "mem:agent-test ⠙ reflecting" },
+      { key: MEMORY_STATUS_KEY, text: "mem:agent-test ⠹ reflecting" },
+      { key: MEMORY_STATUS_KEY, text: "mem:agent-test ⠸ reflecting" },
     ])
     live.dispose()
   })
@@ -133,21 +140,31 @@ describe("memory footer status live wiring", () => {
     const ui = recorder()
     let active = true
     let releaseStatus!: () => void
-    const statusGate = new Promise<void>((resolve) => { releaseStatus = resolve })
+    const statusGate = new Promise<void>((resolve) => {
+      releaseStatus = resolve
+    })
     let released = false
     const live = createMemoryFooterStatusLive({
       resolveContext: () => context,
       isActive: () => active,
       timers,
       now: () => NOW,
-      createGitRepo: () => stubRepo({ status: async () => { await statusGate; return "" } }),
+      createGitRepo: () =>
+        stubRepo({
+          status: async () => {
+            await statusGate
+            return ""
+          },
+        }),
     })
     live.syncActive("session-1", ui.ui)
     active = false
     live.syncActive("session-1", ui.ui)
 
     let releasedBeforeSettle: boolean | undefined
-    const settled = live.settled().then(() => { releasedBeforeSettle = released })
+    const settled = live.settled().then(() => {
+      releasedBeforeSettle = released
+    })
     // Opened on a later event-loop turn: a settled() that resolves early records false.
     setImmediate(() => {
       released = true
@@ -193,12 +210,13 @@ describe("memory footer status live wiring", () => {
       isActive: () => false,
       timers: fakeTimers(),
       now: () => NOW,
-      createGitRepo: () => stubRepo({
-        head: async () => {
-          headReads += 1
-          return "sha-1"
-        },
-      }),
+      createGitRepo: () =>
+        stubRepo({
+          head: async () => {
+            headReads += 1
+            return "sha-1"
+          },
+        }),
     })
 
     await live.refresh("session-1", ui.ui)
@@ -220,10 +238,11 @@ describe("memory footer status live wiring", () => {
       isActive: () => false,
       timers: fakeTimers(),
       now: () => NOW,
-      createGitRepo: () => stubRepo({
-        head: async () => head,
-        headCommitTimestamp: async () => committedAt,
-      }),
+      createGitRepo: () =>
+        stubRepo({
+          head: async () => head,
+          headCommitTimestamp: async () => committedAt,
+        }),
     })
 
     await live.refresh("session-1", ui.ui)
@@ -231,10 +250,7 @@ describe("memory footer status live wiring", () => {
     committedAt = Date.parse("2026-08-10T01:30:00.000Z") / 1000
     await live.refresh("session-1", ui.ui)
 
-    expect(ui.calls.map((call) => call.text)).toEqual([
-      "mem:agent-test 2h ago",
-      "mem:agent-test 30m ago",
-    ])
+    expect(ui.calls.map((call) => call.text)).toEqual(["mem:agent-test 2h ago", "mem:agent-test 30m ago"])
     live.dispose()
   })
 

@@ -7,25 +7,17 @@ import { dirname, join } from "node:path"
 import {
   readRunJson,
   runOutcomeMatchesLedger,
+  updateRunLedger,
   writeRunJsonAtomic,
   type RunLaunchManifest,
   type RunOutcome,
 } from "./run-artifacts"
 import { emitMemoryReceipt, runReceipt, type ReceiptWarn, type RunReceiptLedger } from "../receipts-port"
 import { requireRunMetadata } from "./spawn-metadata"
-import { describeReflectionLauncher } from "./launcher-identity"
+import { describeReflectionLauncher, isReflectionHostStopping, REFLECTION_HOST_STOPPING } from "./launcher-identity"
 import { waitForRunCompletion } from "./run-sentinel"
-import {
-  defaultSupervisorPath,
-  definedEnvironment,
-  isNodeSignal,
-  readTail,
-} from "./spawn-supervisor-support"
-import type {
-  ReflectionChildResult,
-  ReflectionSandbox,
-  ReflectionSpawnArgs,
-} from "./spawn-types"
+import { defaultSupervisorPath, definedEnvironment, isNodeSignal, readTail } from "./spawn-supervisor-support"
+import type { ReflectionChildResult, ReflectionSandbox, ReflectionSpawnArgs } from "./spawn-types"
 
 /** Prefix of the error the launcher sees when the supervisor exits without a complete outcome. */
 export const SUPERVISOR_EXIT_PREFIX = "memory run supervisor exited with"
@@ -169,9 +161,23 @@ async function runSupervisedChild(input: {
     hardDeadlineAt: input.hardDeadlineAt,
     deadlineAt: input.hardDeadlineAt + input.terminationGraceMs,
   }
-  await writeRunJsonAtomic(join(input.runDir, "ledger.json"), ledger)
+  const ledgerPath = join(input.runDir, "ledger.json")
+  await writeRunJsonAtomic(ledgerPath, ledger)
   await writeRunJsonAtomic(join(input.runDir, "launch.json"), launch)
 
+  // Reservation, sandbox preparation and artifact writes can all race a host teardown.
+  // Read the host, not the sandbox's child environment, after the final preparation await.
+  if (isReflectionHostStopping(process.env)) {
+    const detail = "memory reflection launch refused: RPC host is stopping"
+    await updateRunLedger(ledgerPath, {
+      launching: false,
+      queued: false,
+      finalizeOutcome: "failed",
+      finalizeReason: REFLECTION_HOST_STOPPING,
+      finalizeDetail: detail,
+    })
+    throw new Error(detail)
+  }
   const supervisor = spawn(process.execPath, [input.supervisorPath ?? defaultSupervisorPath(), input.runDir], {
     env: { ...process.env, ...input.env, BUN_BE_BUN: "1" },
     detached: true,
@@ -181,9 +187,6 @@ async function runSupervisedChild(input: {
     windowsHide: true,
   })
   supervisor.unref()
-  if (input.receiptsDir !== undefined && input.attempt === 1) {
-    await emitMemoryReceipt(input.receiptsDir, runReceipt(launchedRun(input.ledger), "launched"), undefined, input.receiptWarn)
-  }
   const outcomePath = join(input.runDir, "outcome.json")
   const launchPath = join(input.runDir, "launch.json")
   const publishingPath = join(input.runDir, "publishing.json")
@@ -200,7 +203,10 @@ async function runSupervisedChild(input: {
   const outcomeWait = new AbortController()
   type RunCompletion =
     | { readonly kind: "error"; readonly error: Error }
-    | { readonly kind: "close"; readonly exit: { readonly code: number | null; readonly signal: NodeJS.Signals | null } }
+    | {
+        readonly kind: "close"
+        readonly exit: { readonly code: number | null; readonly signal: NodeJS.Signals | null }
+      }
     | { readonly kind: "outcome"; readonly result: "present" | "timeout" }
   let settle: (completion: RunCompletion) => void = () => {}
   const completion = new Promise<RunCompletion>((resolve) => {
@@ -215,16 +221,26 @@ async function runSupervisedChild(input: {
   const onClose = (code: number | null, signal: NodeJS.Signals | null) => {
     settle({ kind: "close", exit: { code, signal } })
   }
+  // Subscribed before the first await: a supervisor that exits during the launch receipt write has
+  // already emitted `close`, and a listener attached afterwards would wait for an outcome it cannot publish.
   supervisor.once("error", onError)
   supervisor.once("close", onClose)
+  if (input.receiptsDir !== undefined && input.attempt === 1) {
+    await emitMemoryReceipt(
+      input.receiptsDir,
+      runReceipt(launchedRun(input.ledger), "launched"),
+      undefined,
+      input.receiptWarn,
+    )
+  }
   void waitForRunCompletion(
-      outcomePath,
-      launchPath,
-      hasCompleteOutcome,
-      createLedgerDeadlineReader(input.runDir, OUTCOME_PUBLICATION_MARGIN_MS),
-      Date.now,
-      outcomeWait.signal,
-    ).then((result) => settle({ kind: "outcome", result }))
+    outcomePath,
+    launchPath,
+    hasCompleteOutcome,
+    createLedgerDeadlineReader(input.runDir, OUTCOME_PUBLICATION_MARGIN_MS),
+    Date.now,
+    outcomeWait.signal,
+  ).then((result) => settle({ kind: "outcome", result }))
   const result = await completion.finally(() => {
     outcomeWait.abort()
     supervisor.off("error", onError)

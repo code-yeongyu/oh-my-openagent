@@ -1,6 +1,7 @@
 import { userInfo } from "node:os"
 import { dirname, join, posix, resolve } from "node:path"
 import { toPosixPath } from "../internal/posix-path"
+import { explicitAgentDir, resolveAgentDirOnly } from "./agent-dir-only"
 import { DEFAULT_READ_FILE_SYSTEM, type OmoConfigEnv, type OmoConfigReadFileSystem } from "./types"
 
 export type OmoConfigPathCandidate = {
@@ -24,12 +25,29 @@ export function resolveHomeDir(env: OmoConfigEnv = process.env): string {
   return homeDir.startsWith("/") ? posix.resolve(homeDir) : toPosixPath(resolve(homeDir))
 }
 
+/**
+ * The omo home in this package's posix form: `OMO_HOME` when set (omo#17049), else `<home>/.omo`. A local twin of
+ * omoHomeDir (packages/utils/src/home-directory.ts): this core package keeps no workspace dependencies.
+ */
+export function resolveOmoHomeDir(env: OmoConfigEnv = process.env): string {
+  const configured = env["OMO_HOME"]?.trim()
+  if (!configured) return join(resolveHomeDir(env), ".omo")
+  return configured.startsWith("/") ? posix.resolve(configured) : toPosixPath(resolve(configured))
+}
+
 export function resolveUserOmoConfigPath(env: OmoConfigEnv = process.env): string {
   return join(resolveUserOmoConfigDirectory(env), "omo.jsonc")
 }
 
+/**
+ * The user layer's directory: `~/.omo`, or, for an engine run with its own agent directory under
+ * `contextFiles.agentDirOnly` (omo#15455), that agent directory, so a separate assistant never takes prompt text or
+ * routing from the owner's own omo config.
+ */
 export function resolveUserOmoConfigDirectory(env: OmoConfigEnv = process.env): string {
-  return join(resolveHomeDir(env), ".omo")
+  const agentDir = explicitAgentDir(env)
+  if (agentDir !== undefined && resolveAgentDirOnly({ env, agentDir })) return agentDir
+  return resolveOmoHomeDir(env)
 }
 
 function detectUserOmoJsonPath(env: OmoConfigEnv, fileSystem: OmoConfigReadFileSystem): string {
@@ -105,7 +123,12 @@ export function resolveOmoConfigPaths(options: ResolveOmoConfigPathsOptions): re
   const fileSystem = options.fileSystem ?? DEFAULT_READ_FILE_SYSTEM
   const env = options.env ?? process.env
   const userPath = detectUserOmoJsonPath(env, fileSystem)
-  const projectPaths = findProjectConfigPathsFarthestFirst(options.cwd, resolveHomeDir(env), fileSystem, ACCOUNT_HOME_DIR)
+  const projectPaths = findProjectConfigPathsFarthestFirst(
+    options.cwd,
+    resolveHomeDir(env),
+    fileSystem,
+    ACCOUNT_HOME_DIR,
+  )
   return [
     { path: userPath, scope: "user" },
     ...projectPaths.map((path): OmoConfigPathCandidate => ({ path, scope: "project" })),

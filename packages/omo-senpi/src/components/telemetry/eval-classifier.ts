@@ -17,6 +17,8 @@ export type NonEvalWaveCounters = {
   readonly wavesMulti: number
   readonly joinedCalls: number
   readonly waveSizeHistogram: string
+  /** The same buckets as numbers, smallest wave size first: the wire carries these (#15976). */
+  readonly waveSizeBuckets: readonly number[]
 }
 
 export type WaveBucketSummary = {
@@ -87,6 +89,7 @@ export function summarizeWaveBuckets(waves: readonly ClassifiableWave[]): WaveBu
       wavesMulti,
       joinedCalls,
       waveSizeHistogram: histogram.join(":"),
+      waveSizeBuckets: [...histogram],
     },
     evalOnlyWaves,
     evalOnlyDurationMs,
@@ -108,7 +111,12 @@ function durationOf(wave: ClassifiableWave): number {
 function matchesToolName(toolName: string, expected: string): boolean {
   const normalized = normalizeToolName(toolName)
   const suffix = normalizeToolName(expected)
-  return normalized === suffix || normalized.endsWith(`_${suffix}`) || normalized.endsWith(`:${suffix}`) || normalized.endsWith(`/${suffix}`)
+  return (
+    normalized === suffix ||
+    normalized.endsWith(`_${suffix}`) ||
+    normalized.endsWith(`:${suffix}`) ||
+    normalized.endsWith(`/${suffix}`)
+  )
 }
 
 function normalizeToolName(toolName: string): string {

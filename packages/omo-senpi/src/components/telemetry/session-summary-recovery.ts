@@ -11,6 +11,7 @@ import type { LiveWindow } from "./omo-native-session-summary"
 import { adoptForeignWindow } from "./session-summary-adopt"
 import { withRecoveryOps, type RecoveryStorage } from "./session-summary-recovery-storage"
 import { purgeOptedOutQueue } from "./session-summary-optout-purge"
+import { prepareProcessStartTime } from "./session-summary-process-start"
 import { newSummaryEpoch } from "./session-summary-window"
 import { currentProcessOwner } from "./session-summary-owner"
 import {
@@ -36,6 +37,7 @@ export { createImmediateSender } from "@oh-my-opencode/telemetry-core/immediate-
 export { createSessionSummaryRecorder } from "./omo-native-session-summary"
 export { createSummaryStorage } from "./session-summary-storage"
 export { currentProcessOwner } from "./session-summary-owner"
+export { prepareProcessStartTime } from "./session-summary-process-start"
 // The persisted-opt-out half of the OTLP cleanup: this lightweight sidecar, never the OTLP exporter.
 export function purgeSenpiOtlpSpoolOnOptOut(input: {
   readonly env: TransportInput["env"]
@@ -44,7 +46,8 @@ export function purgeSenpiOtlpSpoolOnOptOut(input: {
 }): void {
   const spoolRoot = resolveAgentHome({ env: input.env })
   purgeIdleOtlpSpool({
-    spoolRoot, spoolDir: join(spoolRoot, "omo-senpi", "otlp"),
+    spoolRoot,
+    spoolDir: join(spoolRoot, "omo-senpi", "otlp"),
     ...(input.diagnostics === undefined ? {} : { diagnostics: input.diagnostics }),
     ...(input.isPidAlive === undefined ? {} : { isPidAlive: input.isPidAlive }),
   })
@@ -63,11 +66,13 @@ export const RESEND_BACKOFF_MS = { first: 60_000, max: 60 * 60_000 } as const
  * The liveness-aware half of the opt-out purge: dead owners' temps, claims and registry entries, decided by owner
  * liveness. The storage is built here, so the entry bundle never carries the storage or owner modules.
  */
-export function purgeOptedOutStorage(input: {
+export async function purgeOptedOutStorage(input: {
   readonly stateDir: string
   readonly isScopeConsented: (scope: ConsentScope) => boolean
   readonly isPidAlive?: (pid: number) => boolean
-}): void {
+}): Promise<void> {
+  // Opted-out starts never build the recorder that normally prepares the Darwin probe.
+  await prepareProcessStartTime()
   const storage = createSummaryStorage({
     stateDir: input.stateDir,
     owner: currentProcessOwner(),
@@ -128,7 +133,15 @@ export function createSummaryRecovery(input: {
     // A dead process's own copy is never continued (its key names that process), so it is not recreated.
     const keepNumbering = () => {
       if (!storage.isOwnCopyKey(key)) {
-        storage.createWindow(key, { ...record, owner: storage.owner, heartbeatAt: storage.now(), epoch, seq: nextSeq, windowId: null, window: null })
+        storage.createWindow(key, {
+          ...record,
+          owner: storage.owner,
+          heartbeatAt: storage.now(),
+          epoch,
+          seq: nextSeq,
+          windowId: null,
+          window: null,
+        })
       }
       removeFile(claimed.claimPath)
     }
@@ -138,18 +151,21 @@ export function createSummaryRecovery(input: {
       keepNumbering()
       return nextSeq
     }
-    void publisher.publishWindow({
-      consent: record.consent,
-      scope: record.scope,
-      sessionHash: record.sessionHash,
-      sessionRole: record.sessionRole,
-      sampleRate: record.sampleRate,
-      epoch,
-      seq: record.seq,
-      windowId: record.windowId,
-      window: record.window,
-      endedBy: "recovered",
-    }, keepNumbering)
+    void publisher.publishWindow(
+      {
+        consent: record.consent,
+        scope: record.scope,
+        sessionHash: record.sessionHash,
+        sessionRole: record.sessionRole,
+        sampleRate: record.sampleRate,
+        epoch,
+        seq: record.seq,
+        windowId: record.windowId,
+        window: record.window,
+        endedBy: "recovered",
+      },
+      keepNumbering,
+    )
     return nextSeq
   }
 
@@ -200,11 +216,18 @@ export function createSummaryRecovery(input: {
 
   // Oldest first, past either cap: a long outage cannot grow the spool without bound.
   const dropOverCap = (uuids: readonly string[]): ReadonlySet<string> => {
-    const aged = uuids.map((uuid) => {
-      const record: ReadResult<PendingRecord> = storage.readPending(uuid)
-      const readable = record !== undefined && record !== CORRUPT ? record : undefined
-      return { uuid, readable, createdAt: readable?.createdAt ?? 0, bytes: fileBytes(join(storage.dir, "pending", `${uuid}.json`)) }
-    }).sort((left, right) => left.createdAt - right.createdAt)
+    const aged = uuids
+      .map((uuid) => {
+        const record: ReadResult<PendingRecord> = storage.readPending(uuid)
+        const readable = record !== undefined && record !== CORRUPT ? record : undefined
+        return {
+          uuid,
+          readable,
+          createdAt: readable?.createdAt ?? 0,
+          bytes: fileBytes(join(storage.dir, "pending", `${uuid}.json`)),
+        }
+      })
+      .sort((left, right) => left.createdAt - right.createdAt)
     let files = aged.length
     let bytes = aged.reduce((total, entry) => total + entry.bytes, 0)
     const dropped = new Set<string>()

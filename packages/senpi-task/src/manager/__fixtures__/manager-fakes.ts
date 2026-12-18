@@ -1,3 +1,4 @@
+import type { ResolveRouteGateway } from "../task-route"
 import { mkdtempSync, rmSync } from "node:fs"
 import { tmpdir } from "node:os"
 import { join } from "node:path"
@@ -8,13 +9,15 @@ import { OmoTaskSettingsSchema, type OmoTaskSettings } from "@oh-my-opencode/omo
 import type { RunnerOutcome } from "../../runners/in-process/child-handle"
 import type { SuspensionReason } from "../../state"
 import type { ManagedChildEvent, ManagedChildListener } from "../child-handle"
-import type { StartResult, TaskManager } from "../types"
+import type { StartResult, TaskManager, TaskManagerOptions } from "../types"
 import { createTaskRecordStore } from "../../store"
 import type { TaskRecordStore } from "../../store"
 import type { ManagedChildHandle } from "../child-handle"
 import type { ExecutionModeGate } from "../execution-mode"
 import { createTaskManager } from "../manager"
 import type { AdmitResident, ChildPlanner, ManagedRunner, ManagedStartSpec, ManagerStartSpec } from "../types"
+import { ownedTaskState } from "../../store/__fixtures__/owned-task-state"
+import type { DestructionPort } from "../../steering"
 
 const cleanupRoots: string[] = []
 
@@ -47,7 +50,11 @@ export type FakeHandle = {
   selfResume(): void
 }
 
-export function makeHandle(taskId: string, pid?: number, effectiveModel?: { readonly provider: string; readonly id: string }): FakeHandle {
+export function makeHandle(
+  taskId: string,
+  pid?: number,
+  effectiveModel?: { readonly provider: string; readonly id: string },
+): FakeHandle {
   let resolveOutcome: (outcome: RunnerOutcome) => void = () => {}
   // Re-armable: each settle resolves the current cycle's promise and arms a fresh one for the next
   // tracking cycle, so a revived task (re-tracked under a new epoch) awaits its OWN completion.
@@ -118,12 +125,10 @@ export function makeHandle(taskId: string, pid?: number, effectiveModel?: { read
     park: (reason) => {
       for (const listener of [...parkWatches]) listener({ reason })
     },
-    waitForSubscription: () => subscribeCalls > 0
-      ? Promise.resolve()
-      : new Promise((resolve) => subscriptionWaiters.push(resolve)),
-    waitForUnsubscription: () => unsubscribeCalls > 0
-      ? Promise.resolve()
-      : new Promise((resolve) => unsubscriptionWaiters.push(resolve)),
+    waitForSubscription: () =>
+      subscribeCalls > 0 ? Promise.resolve() : new Promise((resolve) => subscriptionWaiters.push(resolve)),
+    waitForUnsubscription: () =>
+      unsubscribeCalls > 0 ? Promise.resolve() : new Promise((resolve) => unsubscriptionWaiters.push(resolve)),
     selfResume: () => {
       for (const listener of [...resumedListeners]) listener()
     },
@@ -171,19 +176,24 @@ export function flush(): Promise<void> {
   return new Promise((resolve) => setTimeout(resolve, 0))
 }
 
-export function makeManager(options: {
-  project?: string
-  // A caller-owned store (e.g. a wrapper that injects persistence faults) over the same project dir.
-  store?: TaskRecordStore
-  config?: OmoTaskSettings
-  planner?: ChildPlanner
-  inProcess?: FakeRunner
-  process?: ManagedRunner
-  admit?: AdmitResident
-  executionModeGate?: ExecutionModeGate
-} = {}) {
+export function makeManager(
+  options: {
+    project?: string
+    // A caller-owned store (e.g. a wrapper that injects persistence faults) over the same project dir.
+    store?: TaskRecordStore
+    config?: OmoTaskSettings
+    planner?: ChildPlanner
+    modelCatalog?: TaskManagerOptions["modelCatalog"]
+    inProcess?: FakeRunner
+    process?: ManagedRunner
+    admit?: AdmitResident
+    executionModeGate?: ExecutionModeGate
+    destruction?: DestructionPort
+    resolveRouteGateway?: ResolveRouteGateway
+  } = {},
+) {
   const project = options.project ?? tempProject()
-  const store = options.store ?? createTaskRecordStore({ project_dir: project })
+  const store = options.store ?? createTaskRecordStore(ownedTaskState(project))
   const inProcess = options.inProcess ?? new FakeRunner()
   const processRunner: ManagedRunner = options.process ?? new FakeRunner()
   const manager = createTaskManager({
@@ -193,7 +203,10 @@ export function makeManager(options: {
     config: options.config ?? settings({ default_concurrency: 5, max_depth: 1 }),
     cwd: project,
     ...(options.admit !== undefined && { admit: options.admit }),
+    ...(options.modelCatalog !== undefined && { modelCatalog: options.modelCatalog }),
     ...(options.executionModeGate !== undefined && { executionModeGate: options.executionModeGate }),
+    ...(options.destruction !== undefined && { destruction: options.destruction }),
+    ...(options.resolveRouteGateway !== undefined && { resolveRouteGateway: options.resolveRouteGateway }),
   })
   return { manager, store, inProcess, process: processRunner, project }
 }
@@ -225,9 +238,15 @@ export async function launchSettled(
     await Promise.race([
       launched,
       new Promise<never>((_, reject) => {
-        timer = setTimeout(() => reject(new Error(
-          `awaited whenLaunched(${taskId}); exhausted launch settlement share of ${testTimeoutMs} ms test budget`,
-        )), remainingMs)
+        timer = setTimeout(
+          () =>
+            reject(
+              new Error(
+                `awaited whenLaunched(${taskId}); exhausted launch settlement share of ${testTimeoutMs} ms test budget`,
+              ),
+            ),
+          remainingMs,
+        )
       }),
     ])
   } finally {

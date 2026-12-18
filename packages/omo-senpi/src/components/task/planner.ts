@@ -1,4 +1,12 @@
-import { createModelDistributor, isExcludedModel, type ModelDistributor, type OmoConfig } from "@oh-my-opencode/omo-config-core"
+import {
+  allowedProvidersRefusal,
+  createModelDistributor,
+  disallowedProvider,
+  isExcludedModel,
+  isProviderAllowed,
+  type ModelDistributor,
+  type OmoConfig,
+} from "@oh-my-opencode/omo-config-core"
 
 import { inheritParentFastMode, type ResolveParentServiceTier } from "./fast-mode-inheritance"
 import { NO_REGISTRY_MESSAGE, resolveExplicitPin, type ResolveDefaultRoute } from "./planner-explicit-pin"
@@ -13,6 +21,8 @@ import {
   type ResolvedAgentResult,
   type SenpiModelPort,
   type SenpiModelRegistryPort,
+  splitModelDecorators,
+  withinAllowedProviders,
 } from "@oh-my-opencode/senpi-task"
 
 type ResolvedPlan = Extract<PlanResolution, { readonly kind: "resolved" }>["plan"]
@@ -30,6 +40,10 @@ export type ResolveModelRegistry = () => TaskModelRegistry | undefined
 
 export type { ResolveDefaultRoute } from "./planner-explicit-pin"
 
+// A ChildPlanner that can be handed the config snapshot to plan against, so a caller that reads the
+// live config for the same plan (the generation observer) observes exactly what the planner used.
+export type ConfigScopedChildPlanner = (spec: Parameters<ChildPlanner>[0], omoConfig?: OmoConfig) => PlanResolution
+
 // The category-and-agent resolving ChildPlanner the manager consumes. Resolution order:
 // 1. a subagent_type naming a known agent wins: an explicit `model` pin is parsed ONCE with
 //    senpi's own resolver and must resolve against the live registry, or the spawn fails typed
@@ -42,22 +56,36 @@ export type { ResolveDefaultRoute } from "./planner-explicit-pin"
 // Whatever path resolved, the plan then inherits the parent's effective execution tier
 // (fast-mode-inheritance.ts) so a fast parent never delegates to a standard-tier child.
 export function createTaskChildPlanner(
-  omoConfig: OmoConfig,
+  omoConfig: OmoConfig | (() => OmoConfig),
   agents: Readonly<Record<string, AgentDefinition>>,
   resolveRegistry: ResolveModelRegistry,
   resolveParentServiceTier: ResolveParentServiceTier = () => undefined,
   resolveDefaultRoute?: ResolveDefaultRoute,
-): ChildPlanner {
+): ConfigScopedChildPlanner {
   const distributeModels = createModelDistributor()
   const availableAgents = listAvailableAgents(agents)
-  const planChild = (spec: Parameters<ChildPlanner>[0]): PlanResolution => {
+  const planChild = (
+    spec: Parameters<ChildPlanner>[0],
+    liveConfig: OmoConfig,
+    resolveRegistry: ResolveModelRegistry,
+  ): PlanResolution => {
     if (spec.subagent_type !== undefined) {
-      const agentResolution = resolveAgentTarget(spec.subagent_type, spec.model, agents, resolveRegistry, omoConfig, distributeModels, resolveDefaultRoute)
-      return agentResolution ?? unresolvableAgentTarget(spec.subagent_type, availableAgents, resolveRegistry, omoConfig)
+      const agentResolution = resolveAgentTarget(
+        spec.subagent_type,
+        spec.model,
+        agents,
+        resolveRegistry,
+        liveConfig,
+        distributeModels,
+        resolveDefaultRoute,
+      )
+      return (
+        agentResolution ?? unresolvableAgentTarget(spec.subagent_type, availableAgents, resolveRegistry, liveConfig)
+      )
     }
 
     if (spec.model !== undefined && spec.model.length > 0) {
-      const pin = resolveExplicitPin(spec.model, resolveRegistry, resolveDefaultRoute, omoConfig.exclude_models)
+      const pin = resolveExplicitPin(spec.model, resolveRegistry, resolveDefaultRoute, liveConfig.exclude_models)
       if (pin.kind !== "resolved") return { kind: "error", error: pin.error }
       return {
         kind: "resolved",
@@ -71,7 +99,10 @@ export function createTaskChildPlanner(
 
     const categoryName = spec.category
     if (categoryName === undefined) {
-      return { kind: "error", error: { code: "invalid_target", message: "A task requires a category, subagent_type, or model." } }
+      return {
+        kind: "error",
+        error: { code: "invalid_target", message: "A task requires a category, subagent_type, or model." },
+      }
     }
 
     const registry = resolveRegistry()
@@ -82,26 +113,80 @@ export function createTaskChildPlanner(
       }
     }
 
-    const resolution = resolveCategory(categoryName, omoConfig, registry, { distributeModels })
+    const resolution = resolveCategory(categoryName, liveConfig, registry, { distributeModels })
     const plan = toPlanResolution(categoryName, resolution, availableAgents)
     // Q's standing model rule: a chain ends in a typed failure that names each model, so the parent
     // reads the whole chain and the fix instead of retrying a dead binding. No substitution happens.
     if (plan.kind === "error" && plan.error.code === "model_unavailable") {
       const message = categoryModelFailureText(
         plan.error,
-        omoConfig,
+        liveConfig,
         resolution.kind === "model_unavailable" ? resolution.category : undefined,
       )
       if (message !== undefined) return { kind: "error", error: { ...plan.error, message } }
     }
     return plan
   }
-  return (spec): PlanResolution => {
-    const resolution = planChild(spec)
+  return (spec, planConfig): PlanResolution => {
+    // Mid-session omo.json(c) edits must reach new plans: resolve the config per plan instead of
+    // closing over the composition-time snapshot (a stale object silently pins old category models).
+    const liveConfig = planConfig ?? (typeof omoConfig === "function" ? omoConfig() : omoConfig)
+    const allowed = liveConfig.task?.allowedProviders
+    if (allowed !== undefined) return planWithinAllowedProviders(spec, liveConfig, allowed)
+    const resolution = planChild(spec, liveConfig, resolveRegistry)
     if (resolution.kind !== "resolved") return resolution
     const fast = inheritParentFastMode(resolution.plan, resolveRegistry(), resolveParentServiceTier())
     // The -fast sibling is a different model: exclude_models can keep it out while the planned one runs.
-    return { kind: "resolved", plan: isExcludedModel(fast.model, omoConfig.exclude_models) ? resolution.plan : fast }
+    return { kind: "resolved", plan: isExcludedModel(fast.model, liveConfig.exclude_models) ? resolution.plan : fast }
+  }
+
+  // omo#10378: task.allowedProviders, fail closed on every route. Chains resolve against the registry as the allowlist
+  // leaves it, so a category or agent walks past an unlisted provider to a listed one; an explicit model (a pin on its
+  // own or on a subagent) resolves as written and is refused when its provider is unlisted. When nothing listed is
+  // left, the route the child would otherwise have taken is resolved once more to name it in the refusal. Fallbacks
+  // and the fast sibling are held to the same list.
+  function planWithinAllowedProviders(
+    spec: Parameters<ChildPlanner>[0],
+    liveConfig: OmoConfig,
+    allowed: readonly string[],
+  ): PlanResolution {
+    const refuse = (model: string): PlanResolution => ({
+      kind: "error",
+      error: { code: "model_unavailable", message: allowedProvidersRefusal(model, allowed) },
+    })
+    const allowedRegistry: ResolveModelRegistry = () => {
+      const registry = resolveRegistry()
+      if (registry === undefined) return undefined
+      const filtered = withinAllowedProviders(registry, allowed)
+      return registry.modelRuntime === undefined ? filtered : { ...filtered, modelRuntime: registry.modelRuntime }
+    }
+    const resolution = planChild(spec, liveConfig, allowedRegistry)
+    if (resolution.kind !== "resolved") {
+      if (resolution.error.code !== "model_unavailable") return resolution
+      const unrestricted = planChild(spec, liveConfig, resolveRegistry)
+      return unrestricted.kind === "resolved" && !isProviderAllowed(baseModel(unrestricted.plan.model), allowed)
+        ? refuse(baseModel(unrestricted.plan.model))
+        : resolution
+    }
+    if (disallowedProvider(baseModel(resolution.plan.model), allowed) !== undefined)
+      return refuse(baseModel(resolution.plan.model))
+    const plan = withAllowedFallbacks(resolution.plan, allowed)
+    const fast = inheritParentFastMode(plan, resolveRegistry(), resolveParentServiceTier())
+    const fastAllowed =
+      !isExcludedModel(fast.model, liveConfig.exclude_models) && isProviderAllowed(baseModel(fast.model), allowed)
+    return { kind: "resolved", plan: fastAllowed ? fast : plan }
+  }
+}
+
+const baseModel = (model: string): string => splitModelDecorators(model).base
+
+function withAllowedFallbacks(plan: ResolvedPlan, allowed: readonly string[]): ResolvedPlan {
+  if (plan.fallback_models === undefined) return plan
+  return {
+    ...plan,
+    fallback_models: plan.fallback_models.filter((model) =>
+      isProviderAllowed(`${model.provider}/${model.model_id}`, allowed),
+    ),
   }
 }
 
@@ -175,19 +260,19 @@ function unresolvableAgentTarget(
   }
 }
 
-function toAgentPlan(resolution: ResolvedAgentResult, explicitModel: ResolvedModelMetadata | undefined, canonicalModel?: string): ResolvedPlan {
+function toAgentPlan(
+  resolution: ResolvedAgentResult,
+  explicitModel: ResolvedModelMetadata | undefined,
+  canonicalModel?: string,
+): ResolvedPlan {
   const resolvedModel = resolution.resolved_model ?? explicitModel
   // Identical precedence to the category path below: reasoning outranks reasoningEffort outranks
   // variant, and whichever is chosen becomes the child's thinking level through asSenpiThinkingLevel.
   const appliedVariant = resolvedModel?.reasoning ?? resolvedModel?.reasoning_effort ?? resolvedModel?.variant
   return {
     model: canonicalModel ?? resolution.model,
-    ...(resolution.requested_model !== undefined
-      ? { requested_model: resolution.requested_model }
-      : {}),
-    ...(resolution.fallback_models !== undefined
-      ? { fallback_models: resolution.fallback_models }
-      : {}),
+    ...(resolution.requested_model !== undefined ? { requested_model: resolution.requested_model } : {}),
+    ...(resolution.fallback_models !== undefined ? { fallback_models: resolution.fallback_models } : {}),
     ...(resolvedModel !== undefined ? { resolved_model: resolvedModel } : {}),
     ...(appliedVariant !== undefined ? { variant: appliedVariant } : {}),
     agentType: resolution.agentType,
@@ -220,19 +305,17 @@ function toPlanResolution(
       kind: "resolved",
       plan: {
         model: `${resolution.spec.provider}/${resolution.spec.modelId}`,
-        ...(resolution.spec.requested_model !== undefined
-          ? { requested_model: resolution.spec.requested_model }
-          : {}),
-        ...(resolution.spec.fallback_models !== undefined
-          ? { fallback_models: resolution.spec.fallback_models }
-          : {}),
+        ...(resolution.spec.requested_model !== undefined ? { requested_model: resolution.spec.requested_model } : {}),
+        ...(resolution.spec.fallback_models !== undefined ? { fallback_models: resolution.spec.fallback_models } : {}),
         resolved_model: {
           source: "category",
           provider: resolution.spec.provider,
           model_id: resolution.spec.modelId,
           display: resolution.spec.displayName ?? `${resolution.spec.provider}/${resolution.spec.modelId}`,
           ...(resolution.spec.variant !== undefined ? { variant: resolution.spec.variant } : {}),
-          ...(resolution.spec.reasoningEffort !== undefined ? { reasoning_effort: resolution.spec.reasoningEffort } : {}),
+          ...(resolution.spec.reasoningEffort !== undefined
+            ? { reasoning_effort: resolution.spec.reasoningEffort }
+            : {}),
           ...(resolution.spec.reasoning !== undefined ? { reasoning: resolution.spec.reasoning } : {}),
         },
         ...(appliedVariant !== undefined ? { variant: appliedVariant } : {}),
@@ -244,7 +327,11 @@ function toPlanResolution(
   if (resolution.kind === "disabled") {
     return {
       kind: "error",
-      error: { code: "category_disabled", message: resolution.reason, availableCategories: resolution.availableCategories },
+      error: {
+        code: "category_disabled",
+        message: resolution.reason,
+        availableCategories: resolution.availableCategories,
+      },
     }
   }
   if (resolution.kind === "not_found") {
@@ -268,7 +355,9 @@ function toPlanResolution(
       category: categoryName,
       ...(resolution.attempted_chain !== undefined && { attempted_chain: resolution.attempted_chain }),
       ...(resolution.missing_providers !== undefined && { missing_providers: resolution.missing_providers }),
-      ...(resolution.unlisted_provider_model !== undefined && { unlisted_provider_model: resolution.unlisted_provider_model }),
+      ...(resolution.unlisted_provider_model !== undefined && {
+        unlisted_provider_model: resolution.unlisted_provider_model,
+      }),
     },
   }
 }

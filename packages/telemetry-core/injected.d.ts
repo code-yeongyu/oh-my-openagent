@@ -23,6 +23,8 @@ export {
   getDefaultTelemetryOsProvider,
   TELEMETRY_INSTALL_ID_FILE_NAME,
   getTelemetryInstallDistinctId,
+  hashDeviceId,
+  getTelemetryIdentity,
   resolveTelemetryStateDir,
   getTelemetryActivityStateFilePath,
   getDailyActiveCaptureState,
@@ -37,10 +39,6 @@ export type CreateEventTelemetryClientInput = WithTransport<DefaultEventInput>
 export type RecordDailyActiveInput = WithTransport<DefaultDailyInput>
 export type CreateTelemetryClientInput = WithTransport<Parameters<typeof import("./index").createTelemetryClient>[0]>
 
-export declare function createTelemetryClient(
-  input: CreateTelemetryClientInput,
-): TelemetryClient
-export declare function createEventTelemetryClient(
-  input: CreateEventTelemetryClientInput,
-): EventTelemetryClient
+export declare function createTelemetryClient(input: CreateTelemetryClientInput): TelemetryClient
+export declare function createEventTelemetryClient(input: CreateEventTelemetryClientInput): EventTelemetryClient
 export declare function recordDailyActive(input: RecordDailyActiveInput): Promise<void>

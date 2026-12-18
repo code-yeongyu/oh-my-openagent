@@ -5,13 +5,32 @@ import { basename, dirname, isAbsolute, join, relative, resolve, sep } from "nod
 
 import { defaultSignaller } from "../lifecycle/context"
 import { resolveStateDir } from "../store/state-dir"
-import { DAG_SETTINGS_DEFAULTS, isSafeDagPathSegment, type DagEventLane, type DagRunEvent, type DagRunId, type DagRunStatus, type DagSettings, isTerminalDagRunStatus } from "./types"
+import { recordedLeaseHolder } from "./run-lease"
+import type { DagRunRecordV1 } from "./manager"
+import {
+  DAG_SETTINGS_DEFAULTS,
+  isSafeDagPathSegment,
+  type DagEventLane,
+  type DagRunEvent,
+  type DagRunId,
+  type DagSettings,
+  isTerminalDagRunStatus,
+} from "./types"
 import type { DagRunEventType } from "./events"
-import { decodePausedNodes, decodePausedTransition, encodePausedNodes, encodePausedTransition } from "./paused-node-encoding"
+import {
+  decodePausedNodes,
+  decodePausedTransition,
+  encodePausedNodes,
+  encodePausedTransition,
+} from "./paused-node-encoding"
 
 const SCHEMA_VERSION = 1
 const LOCK_RETRY_MS = 10
-const LOCK_WAIT_TIMEOUT_MS = 1_000
+// How long ONE live holder may keep a DAG lock before a waiter gives up. Holders run a few fsynced writes, which on a
+// starved host stall for seconds while the holder is still live and progressing; a 1 s bound turned that into a failed
+// dag start ("Timed out acquiring DAG lock") for the losing side of a same-key race (#9306, #14095). A live holder past
+// 30 s is stuck, not slow; a dead one is reclaimed at once regardless of this bound.
+const LOCK_WAIT_TIMEOUT_MS = 30_000
 const WINDOWS_CLEANUP_RETRIES = 8
 const WINDOWS_CLEANUP_RETRY_MS = 5
 const READ_BUFFER_BYTES = 64 * 1024
@@ -77,6 +96,7 @@ export type DagStorePaths = {
   readonly runLock: (runId: DagRunId) => string
   readonly keyLock: (parentSessionId: string, runKey: string) => string
   readonly taskOwnerLock: (taskOwner: string) => string
+  readonly sessionRunsLock: (parentSessionId: string) => string
 }
 
 export type DagFileStore = {
@@ -96,7 +116,7 @@ export type DagFileStore = {
   readonly withTaskOwnerLock: <T>(taskOwner: string, runId: DagRunId, operation: () => T) => T
   /** Runs `operation` under the session capacity lock once `runId` fits under the active-run cap (it is not counted). */
   readonly withSessionRunCapacity: <T>(parentSessionId: string, runId: DagRunId, operation: () => T) => T
-  readonly pruneExpired: (now?: number) => readonly DagRunId[]
+  readonly pruneExpired: (now?: number, onFailure?: (runId: DagRunId, error: unknown) => void) => readonly DagRunId[]
 }
 
 export class DagJournalCorruptError extends Error {
@@ -113,19 +133,15 @@ type StoreOptions = {
   readonly now?: () => number
   readonly isProcessAlive?: (pid: number) => boolean
   readonly platform?: NodeJS.Platform
+  readonly hasLiveChildren?: (record: DagRunRecordV1) => boolean
   // Ordering-focused tests can disable fsync without bypassing real filesystem writes.
   readonly fsync?: boolean
 }
 
-type RetentionCheckpoint = {
-  readonly schemaVersion: number
-  readonly runId: DagRunId
-  readonly runKey?: string
-  readonly parentSessionId?: string
-  readonly status?: DagRunStatus
-  readonly completedAt?: string
-  readonly updatedAt?: string
-  readonly nodes?: readonly { readonly taskId?: string }[]
+function expired(checkpoint: DagRunRecordV1 | null, cutoff: number): checkpoint is DagRunRecordV1 {
+  if (checkpoint === null || !isTerminalDagRunStatus(checkpoint.status)) return false
+  const at = checkpoint.completedAt ?? checkpoint.updatedAt
+  return at !== undefined && Date.parse(at) <= cutoff
 }
 
 export function dagKeyHash(parentSessionId: string, runKey: string): string {
@@ -146,7 +162,7 @@ export function readDagDirectory(directory: string): readonly fs.Dirent[] {
 
 export function createDagFileStore(config: DagStoreConfig, options: StoreOptions = {}): DagFileStore {
   const stateDir = resolveStateDir(config)
-  const paths = createPaths(stateDir)
+  const paths = createDagStorePaths(stateDir)
   const diagnosticLog: DagStoreDiagnostic[] = []
   const recoveredPaths = new Set<string>()
   const now = options.now ?? Date.now
@@ -267,17 +283,23 @@ export function createDagFileStore(config: DagStoreConfig, options: StoreOptions
       assertSafeSegment(runId, "run id")
       return withLock(paths.runLock(runId), runId, operation, isProcessAlive, now, fsyncWrites)
     },
-    withKeyLock: (parentSessionId, runKey, operation) => withLock(
-      paths.keyLock(parentSessionId, runKey), undefined, operation, isProcessAlive, now, fsyncWrites,
-    ),
-    withTaskOwnerLock: (taskOwner, runId, operation) => withLock(
-      paths.taskOwnerLock(taskOwner), runId, operation, isProcessAlive, now, fsyncWrites,
-    ),
-    withSessionRunCapacity: (parentSessionId, runId, operation) => withLock(sessionCapacityLock(paths, parentSessionId), undefined, () => {
-      assertSessionRunCapacity(paths, parentSessionId, runId, maxRunsPerSession, now)
-      return operation()
-    }, isProcessAlive, now, fsyncWrites),
-    pruneExpired(pruneNow = now()) {
+    withKeyLock: (parentSessionId, runKey, operation) =>
+      withLock(paths.keyLock(parentSessionId, runKey), undefined, operation, isProcessAlive, now, fsyncWrites),
+    withTaskOwnerLock: (taskOwner, runId, operation) =>
+      withLock(paths.taskOwnerLock(taskOwner), runId, operation, isProcessAlive, now, fsyncWrites),
+    withSessionRunCapacity: (parentSessionId, runId, operation) =>
+      withLock(
+        paths.sessionRunsLock(parentSessionId),
+        undefined,
+        () => {
+          assertSessionRunCapacity(paths, parentSessionId, runId, maxRunsPerSession, now)
+          return operation()
+        },
+        isProcessAlive,
+        now,
+        fsyncWrites,
+      ),
+    pruneExpired(pruneNow = now(), onFailure = (id, error) => console.warn(`DAG retention failed for ${id}`, error)) {
       const cutoff = pruneNow - retentionDays * 24 * 60 * 60 * 1000
       const pruned: DagRunId[] = []
       // The key and lock directories are indexed ONCE. Re-reading them per expired run made the
@@ -285,17 +307,29 @@ export function createDagFileStore(config: DagStoreConfig, options: StoreOptions
       const artifacts = indexRunArtifacts(paths)
       for (const entry of readDagDirectory(paths.runs)) {
         if (!entry.isFile() || !entry.name.endsWith(".json")) continue
-        const path = join(paths.runs, entry.name)
-        const value = readJsonFile(path, entry.name.slice(0, -5) as DagRunId, now)
-        if (value === null) continue
-        const checkpoint = value as RetentionCheckpoint
-        const runId = checkpoint.runId ?? entry.name.slice(0, -5) as DagRunId
-        assertSupportedSchema(checkpoint, path, runId, now)
-        if (!isTerminalDagRunStatus(checkpoint.status)) continue
-        const terminalAt = checkpoint.completedAt ?? checkpoint.updatedAt
-        if (terminalAt === undefined || Date.parse(terminalAt) > cutoff) continue
-        pruneRunArtifacts(paths, checkpoint, runId, artifacts)
-        pruned.push(runId)
+        const runId = entry.name.slice(0, -5) as DagRunId
+        try {
+          if (!expired(store.readCheckpoint<DagRunRecordV1>(runId), cutoff)) continue
+          const tryLocked = (path: string, operation: () => boolean) =>
+            withLock(path, runId, operation, isProcessAlive, now, fsyncWrites, () => false)
+          const reclaimed = tryLocked(paths.runLock(runId), () => {
+            const fresh = store.readCheckpoint<DagRunRecordV1>(runId)
+            if (!expired(fresh, cutoff)) return false
+            const holder = recordedLeaseHolder(fresh)
+            // Unlike re-entry, GC cannot take over even our own lease. Without a task manager
+            // the store cannot prove a scheduled/running child on a legacy checkpoint has ended.
+            if (holder !== undefined && (holder === process.pid || isProcessAlive(holder))) return false
+            if (
+              options.hasLiveChildren?.(fresh) ??
+              fresh.nodes?.some((node) => node.state === "running" || node.state === "scheduled")
+            )
+              return false
+            return pruneRunArtifacts(paths, runId, artifacts, tryLocked)
+          })
+          if (reclaimed) pruned.push(runId)
+        } catch (error) {
+          onFailure(runId, error)
+        }
       }
       return pruned
     },
@@ -303,7 +337,9 @@ export function createDagFileStore(config: DagStoreConfig, options: StoreOptions
   return store
 }
 
-function createPaths(stateDir: string): DagStorePaths {
+// Exported for the in-memory store (#11621): a test double with its own copy of the layout drifted from
+// this one (no result-path containment, raw task-owner lock names), so both build paths here.
+export function createDagStorePaths(stateDir: string): DagStorePaths {
   const root = join(stateDir, "dag")
   const keys = join(root, "keys")
   const runs = join(root, "runs")
@@ -341,6 +377,7 @@ function createPaths(stateDir: string): DagStorePaths {
     runLock: (runId) => join(locks, `${runId}.lock`),
     keyLock: (parentSessionId, runKey) => join(locks, `key-${dagKeyHash(parentSessionId, runKey)}.lock`),
     taskOwnerLock: (taskOwner) => join(locks, `task-owner-${sha256(taskOwner)}.lock`),
+    sessionRunsLock: (parentSessionId) => join(locks, `session-runs-${sha256(parentSessionId)}.lock`),
   }
 }
 
@@ -360,23 +397,26 @@ function writeCheckpointWithinSessionLimit(
     writeJsonAtomic(path, checkpoint, platform, fsyncWrites)
     return
   }
-  withLock(sessionCapacityLock(paths, parentSessionId), undefined, () => {
-    if (fs.existsSync(path)) {
+  withLock(
+    paths.sessionRunsLock(parentSessionId),
+    undefined,
+    () => {
+      if (fs.existsSync(path)) {
+        writeJsonAtomic(path, checkpoint, platform, fsyncWrites)
+        return
+      }
+      try {
+        assertSessionRunCapacity(paths, parentSessionId, runId, maxRunsPerSession, now)
+      } catch (error) {
+        fs.rmSync(join(paths.root, "skills", `${runId}.json`), { force: true })
+        throw error
+      }
       writeJsonAtomic(path, checkpoint, platform, fsyncWrites)
-      return
-    }
-    try {
-      assertSessionRunCapacity(paths, parentSessionId, runId, maxRunsPerSession, now)
-    } catch (error) {
-      fs.rmSync(join(paths.root, "skills", `${runId}.json`), { force: true })
-      throw error
-    }
-    writeJsonAtomic(path, checkpoint, platform, fsyncWrites)
-  }, isProcessAlive, now, fsyncWrites)
-}
-
-function sessionCapacityLock(paths: DagStorePaths, parentSessionId: string): string {
-  return join(paths.locks, `session-runs-${sha256(parentSessionId)}.lock`)
+    },
+    isProcessAlive,
+    now,
+    fsyncWrites,
+  )
 }
 
 // Only runs that can still hold a scheduler count: a finished run waits for retention, not a slot.
@@ -508,10 +548,7 @@ function forEachJsonLine(path: string, visit: (value: unknown) => void): void {
   })
 }
 
-function forEachRawLine(
-  path: string,
-  visit: (line: Buffer, endOffset: number, complete: boolean) => void,
-): void {
+function forEachRawLine(path: string, visit: (line: Buffer, endOffset: number, complete: boolean) => void): void {
   if (!fs.existsSync(path)) return
   const fd = fs.openSync(path, "r")
   const buffer = Buffer.allocUnsafe(READ_BUFFER_BYTES)
@@ -570,7 +607,14 @@ function readJsonFile(path: string, runId?: DagRunId, now: () => number = Date.n
   }
 }
 
-function assertSupportedSchema(value: unknown, path: string, runId: DagRunId | undefined, now: () => number): void {
+// Exported for the in-memory store the retry tests journal to (#11621): a test double that skips these
+// refusals would pass journal state the file store rejects, so both stores call the SAME validator.
+export function assertSupportedSchema(
+  value: unknown,
+  path: string,
+  runId: DagRunId | undefined,
+  now: () => number,
+): void {
   if (!isRecord(value) || typeof value.schemaVersion !== "number") {
     throw corrupt(path, runId, "missing schemaVersion", now)
   }
@@ -579,7 +623,12 @@ function assertSupportedSchema(value: unknown, path: string, runId: DagRunId | u
   }
 }
 
-function corrupt(path: string, runId: DagRunId | undefined, message: string, now: () => number): DagJournalCorruptError {
+function corrupt(
+  path: string,
+  runId: DagRunId | undefined,
+  message: string,
+  now: () => number,
+): DagJournalCorruptError {
   return new DagJournalCorruptError({
     kind: "journal_corrupt",
     ...(runId === undefined ? {} : { runId }),
@@ -596,6 +645,7 @@ function withLock<T>(
   isProcessAlive: (pid: number) => boolean,
   now: () => number,
   fsyncWrites: boolean,
+  onBusy?: () => T,
 ): T {
   assertSafeSegment(basename(path), "lock name")
   // LOCK_WAIT_TIMEOUT_MS bounds how long we sit behind ONE unchanged holder, not wall clock: a holder
@@ -617,7 +667,10 @@ function withLock<T>(
       break
     }
     const observedHolder = readLockHolder(path)
-    if (observedHolder === undefined) continue
+    if (observedHolder === undefined) {
+      if (onBusy !== undefined) return onBusy()
+      continue
+    }
     if (stalledBehind === undefined || !sameLockHolder(stalledBehind, observedHolder)) {
       stalledBehind = observedHolder
       stalledSince = now()
@@ -628,9 +681,11 @@ function withLock<T>(
         acquiredHolder = outcome.holder
         break
       }
+      if (onBusy !== undefined) return onBusy()
       if (outcome.kind === "holder_changed") continue
       if (outcome.clearedStaleMutex) stalledSince = now()
     }
+    if (onBusy !== undefined) return onBusy()
     if (now() - stalledSince >= LOCK_WAIT_TIMEOUT_MS) throw new Error(`Timed out acquiring DAG lock: ${path}`)
     Atomics.wait(sleeper, 0, 0, LOCK_RETRY_MS)
   }
@@ -757,8 +812,11 @@ function reclaimObservedLock(
     fs.closeSync(fd)
     fd = undefined
     const currentHolder = readLockHolder(path)
-    if (currentHolder === undefined || !sameLockHolder(observedHolder, currentHolder) ||
-      (currentHolder.pid !== undefined && isProcessAlive(currentHolder.pid))) {
+    if (
+      currentHolder === undefined ||
+      !sameLockHolder(observedHolder, currentHolder) ||
+      (currentHolder.pid !== undefined && isProcessAlive(currentHolder.pid))
+    ) {
       return { kind: "holder_changed" }
     }
     fs.renameSync(successorPath, path)
@@ -790,8 +848,7 @@ function tryAcquireReclaimMutex(
     return { holder: { pid: process.pid, content }, clearedStaleMutex: false }
   }
   const observedHolder = readLockHolder(path)
-  if (observedHolder === undefined ||
-    (observedHolder.pid !== undefined && isProcessAlive(observedHolder.pid))) {
+  if (observedHolder === undefined || (observedHolder.pid !== undefined && isProcessAlive(observedHolder.pid))) {
     return { holder: undefined, clearedStaleMutex: false }
   }
   const clearedStaleMutex = removeObservedLock(
@@ -834,8 +891,12 @@ function removeWindowsContendedFile(path: string): void {
       fs.rmSync(path, { force: true })
       return
     } catch (error) {
-      if (process.platform !== "win32" || attempt >= WINDOWS_CLEANUP_RETRIES ||
-        (!hasCode(error, "EPERM") && !hasCode(error, "EBUSY"))) throw error
+      if (
+        process.platform !== "win32" ||
+        attempt >= WINDOWS_CLEANUP_RETRIES ||
+        (!hasCode(error, "EPERM") && !hasCode(error, "EBUSY"))
+      )
+        throw error
       Atomics.wait(sleeper, 0, 0, WINDOWS_CLEANUP_RETRY_MS)
     }
   }
@@ -889,7 +950,7 @@ function indexRunArtifacts(paths: DagStorePaths): RunArtifactIndex {
   }
   const lockFilesByRun = new Map<string, string[]>()
   for (const entry of readDagDirectory(paths.locks)) {
-    if (!entry.isFile() || !entry.name.endsWith(".lock")) continue
+    if (!entry.isFile() || !entry.name.startsWith("task-owner-") || !entry.name.endsWith(".lock")) continue
     try {
       const value = JSON.parse(fs.readFileSync(join(paths.locks, entry.name), "utf8")) as unknown
       if (isRecord(value)) appendTo(lockFilesByRun, value.runId, entry.name)
@@ -902,28 +963,32 @@ function indexRunArtifacts(paths: DagStorePaths): RunArtifactIndex {
 
 function pruneRunArtifacts(
   paths: DagStorePaths,
-  checkpoint: RetentionCheckpoint,
   runId: DagRunId,
   artifacts: RunArtifactIndex,
-): void {
-  fs.rmSync(paths.event(runId), { force: true })
-  fs.rmSync(join(paths.results, runId), { recursive: true, force: true })
-  fs.rmSync(join(paths.root, "skills", `${runId}.json`), { force: true })
-  fs.rmSync(paths.runLock(runId), { force: true })
-  for (const name of artifacts.keyFilesByRun.get(runId) ?? []) {
-    fs.rmSync(join(paths.keys, name), { force: true })
-    fs.rmSync(join(paths.locks, `key-${name.slice(0, -5)}.lock`), { force: true })
+  tryLocked: (path: string, operation: () => boolean) => boolean,
+): boolean {
+  const keys = artifacts.keyFilesByRun.get(runId) ?? []
+  const locks = [...keys.map((name) => `key-${name.slice(0, -5)}.lock`), ...(artifacts.lockFilesByRun.get(runId) ?? [])]
+  // A key can be rebound after the directory scan. Fence its current binding and never unlink
+  // another writer's lock. All acquisitions here are nonblocking, including the reverse key/run order.
+  function remove(index: number): boolean {
+    const lock = locks[index]
+    if (lock !== undefined) return tryLocked(join(paths.locks, lock), () => remove(index + 1))
+    fs.rmSync(paths.event(runId), { force: true })
+    fs.rmSync(join(paths.results, runId), { recursive: true, force: true })
+    fs.rmSync(join(paths.root, "skills", `${runId}.json`), { force: true })
+    for (const name of keys) {
+      const path = join(paths.keys, name)
+      if (readOptionalString(readJsonFile(path), "runId") === runId) fs.rmSync(path, { force: true })
+    }
+    fs.rmSync(paths.run(runId), { force: true })
+    return true
   }
-  for (const node of checkpoint.nodes ?? []) {
-    if (node.taskId !== undefined) fs.rmSync(paths.taskOwnerLock(node.taskId), { force: true })
-  }
-  for (const name of artifacts.lockFilesByRun.get(runId) ?? []) {
-    fs.rmSync(join(paths.locks, name), { force: true })
-  }
-  fs.rmSync(paths.run(runId), { force: true })
+  return remove(0)
 }
 
-function assertSafeSegment(value: string, label: string): void {
+// Exported with assertSupportedSchema above, for the same reason.
+export function assertSafeSegment(value: string, label: string): void {
   if (!isSafeDagPathSegment(value)) {
     throw new Error(`Invalid ${label}`)
   }

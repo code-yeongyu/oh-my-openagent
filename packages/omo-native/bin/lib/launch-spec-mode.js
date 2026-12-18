@@ -1,6 +1,7 @@
 import { chmodSync, lstatSync, statSync } from "node:fs"
 import { userInfo } from "node:os"
 import { join } from "node:path"
+import { finding, findingsFromLines } from "./diagnostics-findings.js"
 
 export const LAUNCH_SPEC_FILENAME = "daemon-launch-spec.json"
 
@@ -54,28 +55,46 @@ function ownerName() {
  * The doctor view applies the task host's own rule (the reader follows symlinks), so it reports
  * exactly the specs the host would refuse: the ones a launch could not normalize.
  */
-export function launchSpecDoctorLines(pluginRoot, io = {}) {
-  if ((io.platform ?? process.platform) === "win32") return []
+export function launchSpecFindings(pluginRoot, io = {}, relocationWarning) {
+  const findings = findingsFromLines("launch-spec", relocationWarning === undefined ? [] : [relocationWarning])
+  if ((io.platform ?? process.platform) === "win32") return findings
   const path = join(pluginRoot, LAUNCH_SPEC_FILENAME)
   let stat
   try {
     stat = (io.stat ?? statSync)(path)
   } catch (error) {
-    if (isMissing(error)) return []
+    if (isMissing(error)) return findings
     throw error
   }
-  if (!stat.isFile()) return []
+  if (!stat.isFile()) return findings
   const uid = io.getuid === undefined ? currentUid() : io.getuid()
   const impact = "the task host refuses it, so process-mode task children and every team_create fail"
   if (uid !== undefined && stat.uid !== uid) {
-    const fix = stat.uid === 0
-      ? 'reinstall omo with a user-owned npm prefix: npm i -g --prefix "$HOME/.local" omo-ai'
-      : `reinstall omo as this user, or run: sudo chown ${ownerName()} ${path}`
-    return [`FAIL launch spec: launch_spec_insecure: ${path} is not owned by you (uid ${stat.uid}); ${impact}. Fix: ${fix}`]
+    const fix =
+      stat.uid === 0
+        ? 'reinstall omo with a user-owned npm prefix: npm i -g --prefix "$HOME/.local" omo-ai'
+        : `reinstall omo as this user, or run: sudo chown ${ownerName()} ${path}`
+    return [
+      ...findings,
+      finding(
+        "launch-spec",
+        "fail",
+        `launch spec: launch_spec_insecure: ${path} is not owned by you (uid ${stat.uid}); ${impact}. Fix: ${fix}`,
+        { path, problem: "owner", uid: stat.uid },
+      ),
+    ]
   }
   if ((stat.mode & WRITABLE_BY_OTHERS) !== 0) {
     const mode = (stat.mode & 0o777).toString(8)
-    return [`FAIL launch spec: launch_spec_insecure: ${path} is group/world-writable (${mode}); ${impact}. Fix: chmod 644 ${path}`]
+    return [
+      ...findings,
+      finding(
+        "launch-spec",
+        "fail",
+        `launch spec: launch_spec_insecure: ${path} is group/world-writable (${mode}); ${impact}. Fix: chmod 644 ${path}`,
+        { path, problem: "writable", mode },
+      ),
+    ]
   }
-  return []
+  return findings
 }

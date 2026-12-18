@@ -1,7 +1,7 @@
 {
   "artifact_format": 1,
   "product": "omo-senpi",
-  "schema_version": 4,
+  "schema_version": 5,
   "proto_tag": "v1.7.0",
   "identity": "install",
   "relay": true,
@@ -128,10 +128,12 @@
         "type": "string",
         "values": [
           "qwen3.6-flash",
+          "qwen3.8-max",
           "qwen3.8-max-preview",
-          "claude-fable-5-5",
           "claude-fable-5",
           "claude-fable-5-1",
+          "claude-fable-5-2",
+          "claude-fable-5-5",
           "claude-haiku-4-5",
           "claude-haiku-5-5",
           "claude-opus-4-6",
@@ -151,6 +153,12 @@
           "gpt-6-sol-fast",
           "gpt-6.1-sol",
           "gpt-6.1-sol-fast",
+          "gpt-6.2-astra",
+          "gpt-6.2-astra-fast",
+          "gpt-6.2-sol",
+          "gpt-6.2-sol-fast",
+          "gpt-6.3-astra",
+          "gpt-6.3-astra-fast",
           "deepseek-flash",
           "deepseek-v4-flash",
           "deepseek-v4-pro",
@@ -184,10 +192,12 @@
         "type": "string",
         "values": [
           "qwen3.6-flash",
+          "qwen3.8-max",
           "qwen3.8-max-preview",
-          "claude-fable-5-5",
           "claude-fable-5",
           "claude-fable-5-1",
+          "claude-fable-5-2",
+          "claude-fable-5-5",
           "claude-haiku-4-5",
           "claude-haiku-5-5",
           "claude-opus-4-6",
@@ -207,6 +217,12 @@
           "gpt-6-sol-fast",
           "gpt-6.1-sol",
           "gpt-6.1-sol-fast",
+          "gpt-6.2-astra",
+          "gpt-6.2-astra-fast",
+          "gpt-6.2-sol",
+          "gpt-6.2-sol-fast",
+          "gpt-6.3-astra",
+          "gpt-6.3-astra-fast",
           "deepseek-flash",
           "deepseek-v4-flash",
           "deepseek-v4-pro",
@@ -236,14 +252,16 @@
         "required": false,
         "posthog_name": "cat_artistry"
       },
-      "omo.cat_deep_high": {
+      "omo.cat_deep": {
         "type": "string",
         "values": [
           "qwen3.6-flash",
+          "qwen3.8-max",
           "qwen3.8-max-preview",
-          "claude-fable-5-5",
           "claude-fable-5",
           "claude-fable-5-1",
+          "claude-fable-5-2",
+          "claude-fable-5-5",
           "claude-haiku-4-5",
           "claude-haiku-5-5",
           "claude-opus-4-6",
@@ -263,6 +281,76 @@
           "gpt-6-sol-fast",
           "gpt-6.1-sol",
           "gpt-6.1-sol-fast",
+          "gpt-6.2-astra",
+          "gpt-6.2-astra-fast",
+          "gpt-6.2-sol",
+          "gpt-6.2-sol-fast",
+          "gpt-6.3-astra",
+          "gpt-6.3-astra-fast",
+          "deepseek-flash",
+          "deepseek-v4-flash",
+          "deepseek-v4-pro",
+          "gemini-3.1-pro",
+          "gemini-3.6-flash",
+          "gemini-4-argon",
+          "grok-4.6",
+          "grok-4.7",
+          "k3",
+          "k3.1-pro",
+          "k3.1-pro-highspeed",
+          "kimi-for-coding-highspeed",
+          "kimi-k3",
+          "kimi-k3.1-pro",
+          "kimi-k3.1-pro-highspeed",
+          "glm-5.2",
+          "glm-5.3",
+          "mimo-v2.5-pro",
+          "mimo-v2.6-pro",
+          "minimax-m2.7",
+          "minimax-m3",
+          "grok-4.20-0309-non-reasoning",
+          "mimo-v2.6-flash",
+          "glm-5.3-flash",
+          "custom"
+        ],
+        "required": false,
+        "posthog_name": "cat_deep"
+      },
+      "omo.cat_deep_high": {
+        "type": "string",
+        "values": [
+          "qwen3.6-flash",
+          "qwen3.8-max",
+          "qwen3.8-max-preview",
+          "claude-fable-5",
+          "claude-fable-5-1",
+          "claude-fable-5-2",
+          "claude-fable-5-5",
+          "claude-haiku-4-5",
+          "claude-haiku-5-5",
+          "claude-opus-4-6",
+          "claude-opus-5",
+          "claude-opus-5-5",
+          "claude-sonnet-5",
+          "claude-sonnet-5-5",
+          "qwen3.7-plus",
+          "gpt-5.6-luna-fast",
+          "gpt-5.6-sol",
+          "gpt-5.6-sol-fast",
+          "gpt-5.6-terra",
+          "gpt-6-astra",
+          "gpt-6-luna",
+          "gpt-6-luna-fast",
+          "gpt-6-sol",
+          "gpt-6-sol-fast",
+          "gpt-6.1-sol",
+          "gpt-6.1-sol-fast",
+          "gpt-6.2-astra",
+          "gpt-6.2-astra-fast",
+          "gpt-6.2-sol",
+          "gpt-6.2-sol-fast",
+          "gpt-6.3-astra",
+          "gpt-6.3-astra-fast",
           "deepseek-flash",
           "deepseek-v4-flash",
           "deepseek-v4-pro",
@@ -296,10 +384,12 @@
         "type": "string",
         "values": [
           "qwen3.6-flash",
+          "qwen3.8-max",
           "qwen3.8-max-preview",
-          "claude-fable-5-5",
           "claude-fable-5",
           "claude-fable-5-1",
+          "claude-fable-5-2",
+          "claude-fable-5-5",
           "claude-haiku-4-5",
           "claude-haiku-5-5",
           "claude-opus-4-6",
@@ -319,6 +409,12 @@
           "gpt-6-sol-fast",
           "gpt-6.1-sol",
           "gpt-6.1-sol-fast",
+          "gpt-6.2-astra",
+          "gpt-6.2-astra-fast",
+          "gpt-6.2-sol",
+          "gpt-6.2-sol-fast",
+          "gpt-6.3-astra",
+          "gpt-6.3-astra-fast",
           "deepseek-flash",
           "deepseek-v4-flash",
           "deepseek-v4-pro",
@@ -352,10 +448,12 @@
         "type": "string",
         "values": [
           "qwen3.6-flash",
+          "qwen3.8-max",
           "qwen3.8-max-preview",
-          "claude-fable-5-5",
           "claude-fable-5",
           "claude-fable-5-1",
+          "claude-fable-5-2",
+          "claude-fable-5-5",
           "claude-haiku-4-5",
           "claude-haiku-5-5",
           "claude-opus-4-6",
@@ -375,6 +473,12 @@
           "gpt-6-sol-fast",
           "gpt-6.1-sol",
           "gpt-6.1-sol-fast",
+          "gpt-6.2-astra",
+          "gpt-6.2-astra-fast",
+          "gpt-6.2-sol",
+          "gpt-6.2-sol-fast",
+          "gpt-6.3-astra",
+          "gpt-6.3-astra-fast",
           "deepseek-flash",
           "deepseek-v4-flash",
           "deepseek-v4-pro",
@@ -408,10 +512,12 @@
         "type": "string",
         "values": [
           "qwen3.6-flash",
+          "qwen3.8-max",
           "qwen3.8-max-preview",
-          "claude-fable-5-5",
           "claude-fable-5",
           "claude-fable-5-1",
+          "claude-fable-5-2",
+          "claude-fable-5-5",
           "claude-haiku-4-5",
           "claude-haiku-5-5",
           "claude-opus-4-6",
@@ -431,6 +537,12 @@
           "gpt-6-sol-fast",
           "gpt-6.1-sol",
           "gpt-6.1-sol-fast",
+          "gpt-6.2-astra",
+          "gpt-6.2-astra-fast",
+          "gpt-6.2-sol",
+          "gpt-6.2-sol-fast",
+          "gpt-6.3-astra",
+          "gpt-6.3-astra-fast",
           "deepseek-flash",
           "deepseek-v4-flash",
           "deepseek-v4-pro",
@@ -464,10 +576,12 @@
         "type": "string",
         "values": [
           "qwen3.6-flash",
+          "qwen3.8-max",
           "qwen3.8-max-preview",
-          "claude-fable-5-5",
           "claude-fable-5",
           "claude-fable-5-1",
+          "claude-fable-5-2",
+          "claude-fable-5-5",
           "claude-haiku-4-5",
           "claude-haiku-5-5",
           "claude-opus-4-6",
@@ -487,6 +601,12 @@
           "gpt-6-sol-fast",
           "gpt-6.1-sol",
           "gpt-6.1-sol-fast",
+          "gpt-6.2-astra",
+          "gpt-6.2-astra-fast",
+          "gpt-6.2-sol",
+          "gpt-6.2-sol-fast",
+          "gpt-6.3-astra",
+          "gpt-6.3-astra-fast",
           "deepseek-flash",
           "deepseek-v4-flash",
           "deepseek-v4-pro",
@@ -520,10 +640,12 @@
         "type": "string",
         "values": [
           "qwen3.6-flash",
+          "qwen3.8-max",
           "qwen3.8-max-preview",
-          "claude-fable-5-5",
           "claude-fable-5",
           "claude-fable-5-1",
+          "claude-fable-5-2",
+          "claude-fable-5-5",
           "claude-haiku-4-5",
           "claude-haiku-5-5",
           "claude-opus-4-6",
@@ -543,6 +665,12 @@
           "gpt-6-sol-fast",
           "gpt-6.1-sol",
           "gpt-6.1-sol-fast",
+          "gpt-6.2-astra",
+          "gpt-6.2-astra-fast",
+          "gpt-6.2-sol",
+          "gpt-6.2-sol-fast",
+          "gpt-6.3-astra",
+          "gpt-6.3-astra-fast",
           "deepseek-flash",
           "deepseek-v4-flash",
           "deepseek-v4-pro",
@@ -576,10 +704,12 @@
         "type": "string",
         "values": [
           "qwen3.6-flash",
+          "qwen3.8-max",
           "qwen3.8-max-preview",
-          "claude-fable-5-5",
           "claude-fable-5",
           "claude-fable-5-1",
+          "claude-fable-5-2",
+          "claude-fable-5-5",
           "claude-haiku-4-5",
           "claude-haiku-5-5",
           "claude-opus-4-6",
@@ -599,6 +729,12 @@
           "gpt-6-sol-fast",
           "gpt-6.1-sol",
           "gpt-6.1-sol-fast",
+          "gpt-6.2-astra",
+          "gpt-6.2-astra-fast",
+          "gpt-6.2-sol",
+          "gpt-6.2-sol-fast",
+          "gpt-6.3-astra",
+          "gpt-6.3-astra-fast",
           "deepseek-flash",
           "deepseek-v4-flash",
           "deepseek-v4-pro",
@@ -632,10 +768,12 @@
         "type": "string",
         "values": [
           "qwen3.6-flash",
+          "qwen3.8-max",
           "qwen3.8-max-preview",
-          "claude-fable-5-5",
           "claude-fable-5",
           "claude-fable-5-1",
+          "claude-fable-5-2",
+          "claude-fable-5-5",
           "claude-haiku-4-5",
           "claude-haiku-5-5",
           "claude-opus-4-6",
@@ -655,6 +793,12 @@
           "gpt-6-sol-fast",
           "gpt-6.1-sol",
           "gpt-6.1-sol-fast",
+          "gpt-6.2-astra",
+          "gpt-6.2-astra-fast",
+          "gpt-6.2-sol",
+          "gpt-6.2-sol-fast",
+          "gpt-6.3-astra",
+          "gpt-6.3-astra-fast",
           "deepseek-flash",
           "deepseek-v4-flash",
           "deepseek-v4-pro",
@@ -702,7 +846,12 @@
         "min": 0,
         "max": 1000000000,
         "required": false,
-        "posthog_name": "custom_category_count"
+        "posthog_name": "user_category_count"
+      },
+      "omo.native_delivered": {
+        "type": "boolean",
+        "required": false,
+        "posthog_name": "native_delivered"
       },
       "omo.source": {
         "type": "string",
@@ -759,6 +908,11 @@
         ],
         "required": false,
         "posthog_name": "host_platform"
+      },
+      "omo.native_delivered": {
+        "type": "boolean",
+        "required": false,
+        "posthog_name": "native_delivered"
       },
       "omo.source": {
         "type": "string",
@@ -830,6 +984,9 @@
           "AxUnconfirmed",
           "SpaceUnsupported",
           "SpaceMoveDenied",
+          "AmbiguousTarget",
+          "CaptureConsentRequired",
+          "ProtectedProcess",
           "native-unavailable",
           "quarantined",
           "abi-mismatch",
@@ -848,6 +1005,11 @@
         ],
         "required": false,
         "posthog_name": "host_platform"
+      },
+      "omo.native_delivered": {
+        "type": "boolean",
+        "required": false,
+        "posthog_name": "native_delivered"
       },
       "session.id": {
         "type": "string",
@@ -887,6 +1049,11 @@
         ],
         "required": false,
         "posthog_name": "host_platform"
+      },
+      "omo.native_delivered": {
+        "type": "boolean",
+        "required": false,
+        "posthog_name": "native_delivered"
       },
       "omo.permission": {
         "type": "string",
@@ -929,13 +1096,18 @@
         "required": false,
         "posthog_name": "day_utc"
       },
+      "omo.native_delivered": {
+        "type": "boolean",
+        "required": false,
+        "posthog_name": "native_delivered"
+      },
       "omo.start_trigger": {
         "type": "string",
         "values": [
           "session_start"
         ],
         "required": false,
-        "posthog_name": "start_trigger"
+        "posthog_name": "reason"
       },
       "session.id": {
         "type": "string",
@@ -995,13 +1167,14 @@
           "visual-engineering",
           "artistry",
           "ultrabrain",
-          "deep-low",
-          "deep-high",
+          "deep",
           "quick",
           "unspecified-low",
           "unspecified-high",
           "architect",
           "writing",
+          "deep-low",
+          "deep-high",
           "custom",
           "none"
         ],
@@ -1077,10 +1250,12 @@
         "type": "string",
         "values": [
           "qwen3.6-flash",
+          "qwen3.8-max",
           "qwen3.8-max-preview",
-          "claude-fable-5-5",
           "claude-fable-5",
           "claude-fable-5-1",
+          "claude-fable-5-2",
+          "claude-fable-5-5",
           "claude-haiku-4-5",
           "claude-haiku-5-5",
           "claude-opus-4-6",
@@ -1100,6 +1275,12 @@
           "gpt-6-sol-fast",
           "gpt-6.1-sol",
           "gpt-6.1-sol-fast",
+          "gpt-6.2-astra",
+          "gpt-6.2-astra-fast",
+          "gpt-6.2-sol",
+          "gpt-6.2-sol-fast",
+          "gpt-6.3-astra",
+          "gpt-6.3-astra-fast",
           "deepseek-flash",
           "deepseek-v4-flash",
           "deepseek-v4-pro",
@@ -1139,6 +1320,11 @@
         ],
         "required": false,
         "posthog_name": "model_source"
+      },
+      "omo.native_delivered": {
+        "type": "boolean",
+        "required": false,
+        "posthog_name": "native_delivered"
       },
       "omo.output_tokens": {
         "type": "number",
@@ -1231,7 +1417,7 @@
           "unknown"
         ],
         "required": false,
-        "posthog_name": "start_trigger"
+        "posthog_name": "start_reason"
       },
       "omo.stats_status": {
         "type": "string",
@@ -1351,13 +1537,14 @@
           "visual-engineering",
           "artistry",
           "ultrabrain",
-          "deep-low",
-          "deep-high",
+          "deep",
           "quick",
           "unspecified-low",
           "unspecified-high",
           "architect",
           "writing",
+          "deep-low",
+          "deep-high",
           "explore",
           "librarian",
           "plan-consultant",
@@ -1366,6 +1553,11 @@
         ],
         "required": false,
         "posthog_name": "name"
+      },
+      "omo.native_delivered": {
+        "type": "boolean",
+        "required": false,
+        "posthog_name": "native_delivered"
       },
       "session.id": {
         "type": "string",
@@ -1390,6 +1582,11 @@
         ],
         "required": false,
         "posthog_name": "feature"
+      },
+      "omo.native_delivered": {
+        "type": "boolean",
+        "required": false,
+        "posthog_name": "native_delivered"
       },
       "session.id": {
         "type": "string",
@@ -1433,10 +1630,12 @@
         "type": "string",
         "values": [
           "qwen3.6-flash",
+          "qwen3.8-max",
           "qwen3.8-max-preview",
-          "claude-fable-5-5",
           "claude-fable-5",
           "claude-fable-5-1",
+          "claude-fable-5-2",
+          "claude-fable-5-5",
           "claude-haiku-4-5",
           "claude-haiku-5-5",
           "claude-opus-4-6",
@@ -1456,6 +1655,12 @@
           "gpt-6-sol-fast",
           "gpt-6.1-sol",
           "gpt-6.1-sol-fast",
+          "gpt-6.2-astra",
+          "gpt-6.2-astra-fast",
+          "gpt-6.2-sol",
+          "gpt-6.2-sol-fast",
+          "gpt-6.3-astra",
+          "gpt-6.3-astra-fast",
           "deepseek-flash",
           "deepseek-v4-flash",
           "deepseek-v4-pro",
@@ -1484,6 +1689,11 @@
         ],
         "required": false,
         "posthog_name": "model_id"
+      },
+      "omo.native_delivered": {
+        "type": "boolean",
+        "required": false,
+        "posthog_name": "native_delivered"
       },
       "omo.next_reply_usd": {
         "type": "number",
@@ -1613,10 +1823,12 @@
         "type": "string",
         "values": [
           "qwen3.6-flash",
+          "qwen3.8-max",
           "qwen3.8-max-preview",
-          "claude-fable-5-5",
           "claude-fable-5",
           "claude-fable-5-1",
+          "claude-fable-5-2",
+          "claude-fable-5-5",
           "claude-haiku-4-5",
           "claude-haiku-5-5",
           "claude-opus-4-6",
@@ -1636,6 +1848,12 @@
           "gpt-6-sol-fast",
           "gpt-6.1-sol",
           "gpt-6.1-sol-fast",
+          "gpt-6.2-astra",
+          "gpt-6.2-astra-fast",
+          "gpt-6.2-sol",
+          "gpt-6.2-sol-fast",
+          "gpt-6.3-astra",
+          "gpt-6.3-astra-fast",
           "deepseek-flash",
           "deepseek-v4-flash",
           "deepseek-v4-pro",
@@ -1664,6 +1882,11 @@
         ],
         "required": false,
         "posthog_name": "model_top"
+      },
+      "omo.native_delivered": {
+        "type": "boolean",
+        "required": false,
+        "posthog_name": "native_delivered"
       },
       "omo.nudge_gap_ms_median": {
         "type": "number",
@@ -1929,6 +2152,11 @@
         "required": false,
         "posthog_name": "modeled_wallclock_saved_ms"
       },
+      "omo.native_delivered": {
+        "type": "boolean",
+        "required": false,
+        "posthog_name": "native_delivered"
+      },
       "omo.non_eval_joined_calls": {
         "type": "number",
         "min": 0,
@@ -1942,6 +2170,70 @@
         "max": 1000000000,
         "required": false,
         "posthog_name": "non_eval_saved_round_trips"
+      },
+      "omo.non_eval_wave_size_b1": {
+        "type": "number",
+        "integer": true,
+        "min": 0,
+        "max": 1000000000,
+        "required": false,
+        "posthog_name": "non_eval_wave_size_b1"
+      },
+      "omo.non_eval_wave_size_b2": {
+        "type": "number",
+        "integer": true,
+        "min": 0,
+        "max": 1000000000,
+        "required": false,
+        "posthog_name": "non_eval_wave_size_b2"
+      },
+      "omo.non_eval_wave_size_b3": {
+        "type": "number",
+        "integer": true,
+        "min": 0,
+        "max": 1000000000,
+        "required": false,
+        "posthog_name": "non_eval_wave_size_b3"
+      },
+      "omo.non_eval_wave_size_b4": {
+        "type": "number",
+        "integer": true,
+        "min": 0,
+        "max": 1000000000,
+        "required": false,
+        "posthog_name": "non_eval_wave_size_b4"
+      },
+      "omo.non_eval_wave_size_b5": {
+        "type": "number",
+        "integer": true,
+        "min": 0,
+        "max": 1000000000,
+        "required": false,
+        "posthog_name": "non_eval_wave_size_b5"
+      },
+      "omo.non_eval_wave_size_b6": {
+        "type": "number",
+        "integer": true,
+        "min": 0,
+        "max": 1000000000,
+        "required": false,
+        "posthog_name": "non_eval_wave_size_b6"
+      },
+      "omo.non_eval_wave_size_b7": {
+        "type": "number",
+        "integer": true,
+        "min": 0,
+        "max": 1000000000,
+        "required": false,
+        "posthog_name": "non_eval_wave_size_b7"
+      },
+      "omo.non_eval_wave_size_b8": {
+        "type": "number",
+        "integer": true,
+        "min": 0,
+        "max": 1000000000,
+        "required": false,
+        "posthog_name": "non_eval_wave_size_b8"
       },
       "omo.non_eval_waves_multi": {
         "type": "number",
@@ -2015,6 +2307,11 @@
         ],
         "required": false,
         "posthog_name": "detection"
+      },
+      "omo.native_delivered": {
+        "type": "boolean",
+        "required": false,
+        "posthog_name": "native_delivered"
       },
       "omo.process_kind": {
         "type": "string",
@@ -2166,10 +2463,15 @@
         "required": false,
         "posthog_name": "keyword_variant"
       },
+      "omo.native_delivered": {
+        "type": "boolean",
+        "required": false,
+        "posthog_name": "native_delivered"
+      },
       "omo.prompt.is_real_user": {
         "type": "boolean",
         "required": false,
-        "posthog_name": "is_real_user"
+        "posthog_name": "is_real_user_prompt"
       },
       "omo.prompt_length_bucket": {
         "type": "string",
@@ -2219,7 +2521,7 @@
           "skill_name_only"
         ],
         "required": false,
-        "posthog_name": "suppression_cause"
+        "posthog_name": "suppression_reason"
       },
       "session.id": {
         "type": "string",
@@ -2242,6 +2544,45 @@
         "required": false,
         "posthog_name": "configured_provider_count"
       },
+      "omo.connected_account_count": {
+        "type": "string",
+        "values": [
+          "alibaba-token-plan",
+          "alibaba-token-plan-cn",
+          "anthropic",
+          "anthropic-api",
+          "anthropic-subscription",
+          "bailian-coding-plan",
+          "chatgpt-subscription",
+          "claude-sdk-oauth",
+          "deepseek",
+          "google",
+          "google-vertex",
+          "github-copilot",
+          "kimi-coding",
+          "kimi-for-coding",
+          "moonshotai",
+          "openai",
+          "openai-codex",
+          "opencode",
+          "opencode-go",
+          "qwen-token-plan",
+          "qwen-token-plan-cn",
+          "vercel",
+          "xai",
+          "xiaomi",
+          "zai",
+          "zai-coding-cn",
+          "zai-coding-plan",
+          "custom"
+        ],
+        "list": {
+          "counted": true,
+          "max_items": 64
+        },
+        "required": false,
+        "posthog_name": "connected_account_count"
+      },
       "omo.cpu_count": {
         "type": "number",
         "min": 0,
@@ -2253,10 +2594,12 @@
         "type": "string",
         "values": [
           "qwen3.6-flash",
+          "qwen3.8-max",
           "qwen3.8-max-preview",
-          "claude-fable-5-5",
           "claude-fable-5",
           "claude-fable-5-1",
+          "claude-fable-5-2",
+          "claude-fable-5-5",
           "claude-haiku-4-5",
           "claude-haiku-5-5",
           "claude-opus-4-6",
@@ -2276,6 +2619,12 @@
           "gpt-6-sol-fast",
           "gpt-6.1-sol",
           "gpt-6.1-sol-fast",
+          "gpt-6.2-astra",
+          "gpt-6.2-astra-fast",
+          "gpt-6.2-sol",
+          "gpt-6.2-sol-fast",
+          "gpt-6.3-astra",
+          "gpt-6.3-astra-fast",
           "deepseek-flash",
           "deepseek-v4-flash",
           "deepseek-v4-pro",
@@ -2359,12 +2708,56 @@
         "required": false,
         "posthog_name": "model_count"
       },
+      "omo.native_delivered": {
+        "type": "boolean",
+        "required": false,
+        "posthog_name": "native_delivered"
+      },
       "omo.provider_count": {
         "type": "number",
         "min": 0,
         "max": 1000000000,
         "required": false,
         "posthog_name": "provider_count"
+      },
+      "omo.providers": {
+        "type": "string",
+        "values": [
+          "alibaba-token-plan",
+          "alibaba-token-plan-cn",
+          "anthropic",
+          "anthropic-api",
+          "anthropic-subscription",
+          "bailian-coding-plan",
+          "chatgpt-subscription",
+          "claude-sdk-oauth",
+          "deepseek",
+          "google",
+          "google-vertex",
+          "github-copilot",
+          "kimi-coding",
+          "kimi-for-coding",
+          "moonshotai",
+          "openai",
+          "openai-codex",
+          "opencode",
+          "opencode-go",
+          "qwen-token-plan",
+          "qwen-token-plan-cn",
+          "vercel",
+          "xai",
+          "xiaomi",
+          "zai",
+          "zai-coding-cn",
+          "zai-coding-plan",
+          "custom"
+        ],
+        "list": {
+          "counted": false,
+          "max_items": 64
+        },
+        "required": false,
+        "posthog_name": "providers"
       },
       "omo.session.role": {
         "type": "string",
@@ -2393,7 +2786,15 @@
           "fork"
         ],
         "required": false,
-        "posthog_name": "start_trigger"
+        "posthog_name": "reason"
+      },
+      "omo.utc_offset_minutes": {
+        "type": "number",
+        "integer": true,
+        "min": -720,
+        "max": 840,
+        "required": false,
+        "posthog_name": "utc_offset_minutes"
       },
       "session.id": {
         "type": "string",
@@ -2435,7 +2836,8 @@
         "integer": true,
         "min": 0,
         "max": 10000000000,
-        "required": false
+        "required": false,
+        "posthog_name": "cost_1e4"
       },
       "omo.custom_model_turns": {
         "type": "number",
@@ -2522,10 +2924,12 @@
         "type": "string",
         "values": [
           "qwen3.6-flash",
+          "qwen3.8-max",
           "qwen3.8-max-preview",
-          "claude-fable-5-5",
           "claude-fable-5",
           "claude-fable-5-1",
+          "claude-fable-5-2",
+          "claude-fable-5-5",
           "claude-haiku-4-5",
           "claude-haiku-5-5",
           "claude-opus-4-6",
@@ -2545,6 +2949,12 @@
           "gpt-6-sol-fast",
           "gpt-6.1-sol",
           "gpt-6.1-sol-fast",
+          "gpt-6.2-astra",
+          "gpt-6.2-astra-fast",
+          "gpt-6.2-sol",
+          "gpt-6.2-sol-fast",
+          "gpt-6.3-astra",
+          "gpt-6.3-astra-fast",
           "deepseek-flash",
           "deepseek-v4-flash",
           "deepseek-v4-pro",
@@ -2650,10 +3060,12 @@
         "type": "string",
         "values": [
           "qwen3.6-flash",
+          "qwen3.8-max",
           "qwen3.8-max-preview",
-          "claude-fable-5-5",
           "claude-fable-5",
           "claude-fable-5-1",
+          "claude-fable-5-2",
+          "claude-fable-5-5",
           "claude-haiku-4-5",
           "claude-haiku-5-5",
           "claude-opus-4-6",
@@ -2673,6 +3085,12 @@
           "gpt-6-sol-fast",
           "gpt-6.1-sol",
           "gpt-6.1-sol-fast",
+          "gpt-6.2-astra",
+          "gpt-6.2-astra-fast",
+          "gpt-6.2-sol",
+          "gpt-6.2-sol-fast",
+          "gpt-6.3-astra",
+          "gpt-6.3-astra-fast",
           "deepseek-flash",
           "deepseek-v4-flash",
           "deepseek-v4-pro",
@@ -2778,10 +3196,12 @@
         "type": "string",
         "values": [
           "qwen3.6-flash",
+          "qwen3.8-max",
           "qwen3.8-max-preview",
-          "claude-fable-5-5",
           "claude-fable-5",
           "claude-fable-5-1",
+          "claude-fable-5-2",
+          "claude-fable-5-5",
           "claude-haiku-4-5",
           "claude-haiku-5-5",
           "claude-opus-4-6",
@@ -2801,6 +3221,12 @@
           "gpt-6-sol-fast",
           "gpt-6.1-sol",
           "gpt-6.1-sol-fast",
+          "gpt-6.2-astra",
+          "gpt-6.2-astra-fast",
+          "gpt-6.2-sol",
+          "gpt-6.2-sol-fast",
+          "gpt-6.3-astra",
+          "gpt-6.3-astra-fast",
           "deepseek-flash",
           "deepseek-v4-flash",
           "deepseek-v4-pro",
@@ -2894,6 +3320,11 @@
         "max": 1000000000,
         "required": false,
         "posthog_name": "model_count"
+      },
+      "omo.native_delivered": {
+        "type": "boolean",
+        "required": false,
+        "posthog_name": "native_delivered"
       },
       "omo.other_cost_usd": {
         "type": "number",
@@ -3035,23 +3466,29 @@
         "required": true,
         "posthog_name": "event_id"
       },
+      "omo.native_delivered": {
+        "type": "boolean",
+        "required": false,
+        "posthog_name": "native_delivered"
+      },
       "omo.skill_name": {
         "type": "string",
         "values": [
           "ast-grep",
           "browser",
           "coding-agent-sessions",
-          "dag-library",
           "data-scientist",
           "debugging",
           "eval-integrity",
           "frontend",
-          "git-master",
+          "git",
+          "github",
           "give-me-tips",
           "hyperplan",
           "init-deep",
           "lsp-setup",
           "mass-ulw",
+          "omo-relay",
           "onboarding",
           "programming",
           "refactor",
@@ -3064,7 +3501,9 @@
           "ulw-plan",
           "ulw-research",
           "visual-qa",
-          "visualize"
+          "visualize",
+          "dag-library",
+          "git-master"
         ],
         "required": false,
         "posthog_name": "skill_name"
@@ -3115,10 +3554,12 @@
         "type": "string",
         "values": [
           "qwen3.6-flash",
+          "qwen3.8-max",
           "qwen3.8-max-preview",
-          "claude-fable-5-5",
           "claude-fable-5",
           "claude-fable-5-1",
+          "claude-fable-5-2",
+          "claude-fable-5-5",
           "claude-haiku-4-5",
           "claude-haiku-5-5",
           "claude-opus-4-6",
@@ -3138,6 +3579,12 @@
           "gpt-6-sol-fast",
           "gpt-6.1-sol",
           "gpt-6.1-sol-fast",
+          "gpt-6.2-astra",
+          "gpt-6.2-astra-fast",
+          "gpt-6.2-sol",
+          "gpt-6.2-sol-fast",
+          "gpt-6.3-astra",
+          "gpt-6.3-astra-fast",
           "deepseek-flash",
           "deepseek-v4-flash",
           "deepseek-v4-pro",
@@ -3171,10 +3618,12 @@
         "type": "string",
         "values": [
           "qwen3.6-flash",
+          "qwen3.8-max",
           "qwen3.8-max-preview",
-          "claude-fable-5-5",
           "claude-fable-5",
           "claude-fable-5-1",
+          "claude-fable-5-2",
+          "claude-fable-5-5",
           "claude-haiku-4-5",
           "claude-haiku-5-5",
           "claude-opus-4-6",
@@ -3194,6 +3643,12 @@
           "gpt-6-sol-fast",
           "gpt-6.1-sol",
           "gpt-6.1-sol-fast",
+          "gpt-6.2-astra",
+          "gpt-6.2-astra-fast",
+          "gpt-6.2-sol",
+          "gpt-6.2-sol-fast",
+          "gpt-6.3-astra",
+          "gpt-6.3-astra-fast",
           "deepseek-flash",
           "deepseek-v4-flash",
           "deepseek-v4-pro",
@@ -3269,16 +3724,19 @@
         "integer": true,
         "min": 0,
         "max": 10000000000,
-        "required": true
+        "required": true,
+        "posthog_name": "cost_1e4"
       },
       "omo.model_id": {
         "type": "string",
         "values": [
           "qwen3.6-flash",
+          "qwen3.8-max",
           "qwen3.8-max-preview",
-          "claude-fable-5-5",
           "claude-fable-5",
           "claude-fable-5-1",
+          "claude-fable-5-2",
+          "claude-fable-5-5",
           "claude-haiku-4-5",
           "claude-haiku-5-5",
           "claude-opus-4-6",
@@ -3298,6 +3756,12 @@
           "gpt-6-sol-fast",
           "gpt-6.1-sol",
           "gpt-6.1-sol-fast",
+          "gpt-6.2-astra",
+          "gpt-6.2-astra-fast",
+          "gpt-6.2-sol",
+          "gpt-6.2-sol-fast",
+          "gpt-6.3-astra",
+          "gpt-6.3-astra-fast",
           "deepseek-flash",
           "deepseek-v4-flash",
           "deepseek-v4-pro",
@@ -3326,6 +3790,11 @@
         ],
         "required": true,
         "posthog_name": "model_id"
+      },
+      "omo.native_delivered": {
+        "type": "boolean",
+        "required": false,
+        "posthog_name": "native_delivered"
       },
       "omo.provider": {
         "type": "string",
@@ -3449,10 +3918,12 @@
         "type": "string",
         "values": [
           "qwen3.6-flash",
+          "qwen3.8-max",
           "qwen3.8-max-preview",
-          "claude-fable-5-5",
           "claude-fable-5",
           "claude-fable-5-1",
+          "claude-fable-5-2",
+          "claude-fable-5-5",
           "claude-haiku-4-5",
           "claude-haiku-5-5",
           "claude-opus-4-6",
@@ -3472,6 +3943,12 @@
           "gpt-6-sol-fast",
           "gpt-6.1-sol",
           "gpt-6.1-sol-fast",
+          "gpt-6.2-astra",
+          "gpt-6.2-astra-fast",
+          "gpt-6.2-sol",
+          "gpt-6.2-sol-fast",
+          "gpt-6.3-astra",
+          "gpt-6.3-astra-fast",
           "deepseek-flash",
           "deepseek-v4-flash",
           "deepseek-v4-pro",
@@ -3504,10 +3981,12 @@
         "type": "string",
         "values": [
           "qwen3.6-flash",
+          "qwen3.8-max",
           "qwen3.8-max-preview",
-          "claude-fable-5-5",
           "claude-fable-5",
           "claude-fable-5-1",
+          "claude-fable-5-2",
+          "claude-fable-5-5",
           "claude-haiku-4-5",
           "claude-haiku-5-5",
           "claude-opus-4-6",
@@ -3527,6 +4006,12 @@
           "gpt-6-sol-fast",
           "gpt-6.1-sol",
           "gpt-6.1-sol-fast",
+          "gpt-6.2-astra",
+          "gpt-6.2-astra-fast",
+          "gpt-6.2-sol",
+          "gpt-6.2-sol-fast",
+          "gpt-6.3-astra",
+          "gpt-6.3-astra-fast",
           "deepseek-flash",
           "deepseek-v4-flash",
           "deepseek-v4-pro",
@@ -3559,10 +4044,12 @@
         "type": "string",
         "values": [
           "qwen3.6-flash",
+          "qwen3.8-max",
           "qwen3.8-max-preview",
-          "claude-fable-5-5",
           "claude-fable-5",
           "claude-fable-5-1",
+          "claude-fable-5-2",
+          "claude-fable-5-5",
           "claude-haiku-4-5",
           "claude-haiku-5-5",
           "claude-opus-4-6",
@@ -3582,6 +4069,12 @@
           "gpt-6-sol-fast",
           "gpt-6.1-sol",
           "gpt-6.1-sol-fast",
+          "gpt-6.2-astra",
+          "gpt-6.2-astra-fast",
+          "gpt-6.2-sol",
+          "gpt-6.2-sol-fast",
+          "gpt-6.3-astra",
+          "gpt-6.3-astra-fast",
           "deepseek-flash",
           "deepseek-v4-flash",
           "deepseek-v4-pro",
@@ -3854,5 +4347,22 @@
       }
     }
   },
-  "sha256": "73f6d314bf085df12f41f672ad6913bc6a9234d5f11a023d1fec20bde7eb3f7f"
+  "joined_properties": {
+    "omo.parallelism_summary": {
+      "non_eval_wave_size_histogram": {
+        "from": [
+          "omo.non_eval_wave_size_b1",
+          "omo.non_eval_wave_size_b2",
+          "omo.non_eval_wave_size_b3",
+          "omo.non_eval_wave_size_b4",
+          "omo.non_eval_wave_size_b5",
+          "omo.non_eval_wave_size_b6",
+          "omo.non_eval_wave_size_b7",
+          "omo.non_eval_wave_size_b8"
+        ],
+        "separator": ":"
+      }
+    }
+  },
+  "sha256": "319beb107c1356e086e015990ecacaf7ba66a686cf0a078619934b97d7519662"
 }

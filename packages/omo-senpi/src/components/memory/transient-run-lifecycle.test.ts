@@ -2,6 +2,7 @@ import { afterEach, describe, expect, test } from "bun:test"
 import { existsSync, mkdtempSync, readdirSync } from "node:fs"
 import { tmpdir } from "node:os"
 import { join } from "node:path"
+import { FRONTMATTER_NORMALIZATION_MARKER } from "@oh-my-opencode/memory-core"
 import { rmSyncEfaultTolerant } from "./teardown.test-support"
 
 import { ensureIdentityRuntimeDirs } from "./context"
@@ -10,11 +11,13 @@ import type { MemoryIdentityRuntime } from "./identity-runtime"
 import { createMemoryComponent } from "./index"
 import { componentContext, loadedMemoryConfig, memorySettings, MemoryFakeExtensionAPI } from "./memory.test-support"
 import { TRANSIENT_DIRNAME } from "./transient-identity"
+import { createMemoryTools } from "./tools"
 
 const roots: string[] = []
 
 afterEach(() => {
-  for (const root of roots.splice(0)) rmSyncEfaultTolerant(root, { recursive: true, force: true, maxRetries: 10, retryDelay: 200 })
+  for (const root of roots.splice(0))
+    rmSyncEfaultTolerant(root, { recursive: true, force: true, maxRetries: 10, retryDelay: 200 })
 })
 
 function fixture(): { readonly cwd: string; readonly memoryHome: string } {
@@ -27,8 +30,9 @@ function sessionEventContext(hasUI: boolean): unknown {
   return {
     hasUI,
     sessionManager: {
-      getBranch: () => [],
-      getEntries: () => [],
+      getBranch: async () => [],
+      getEntryCount: () => [].length,
+      getEntries: async () => [],
       getSessionId: () => "session-transient",
     },
     ui: { notify: () => {} },
@@ -42,9 +46,7 @@ function fakeRuntime(): MemoryIdentityRuntime {
   } as unknown as MemoryIdentityRuntime
 }
 
-async function bind(options: {
-  readonly hasUI: boolean
-}): Promise<{
+async function bind(options: { readonly hasUI: boolean }): Promise<{
   readonly pi: MemoryFakeExtensionAPI
   readonly context: MemoryIdentityContext
   readonly memoryHome: string
@@ -81,6 +83,25 @@ async function bind(options: {
 }
 
 describe("transient one-shot memory runs", () => {
+  test("#given a new transient identity #when a memory tool creates its repository #then legacy normalization is not run", async () => {
+    const bound = await bind({ hasUI: false })
+    try {
+      expect(bound.context.identityPaths.root).not.toBe(bound.context.durableRoot)
+      const [tool] = createMemoryTools(() => bound.context)
+      const result = await tool.execute("transient-write", {
+        command: "create",
+        reason: "Remember a note",
+        file_path: "reference/note.md",
+        description: "Note",
+      })
+      expect(result.isError).toBeUndefined()
+      expect(existsSync(join(bound.context.identityPaths.repo, "reference", "note.md"))).toBe(true)
+      expect(existsSync(join(bound.context.identityPaths.repo, ".git", FRONTMATTER_NORMALIZATION_MARKER))).toBe(false)
+    } finally {
+      await bound.shutdown()
+    }
+  })
+
   test("#given a headless one-shot run #when it writes runtime state #then nothing lands under the agents root and the run root is reclaimed at shutdown", async () => {
     const bound = await bind({ hasUI: false })
 
@@ -128,5 +149,69 @@ describe("transient one-shot memory runs", () => {
     await started
 
     expect(swept).toEqual([memoryHome])
+  })
+
+  test("#given one engine process #when it opens many sessions on one memory root #then the transient sweep runs once, and never inside an open", async () => {
+    // given
+    const { cwd, memoryHome } = fixture()
+    let sweeps = 0
+    let firstSweep: () => void = () => undefined
+    const swept = new Promise<void>((resolve) => {
+      firstSweep = resolve
+    })
+    const open = (): number => {
+      createMemoryComponent({
+        env: { OMO_MEMORY_HOME: memoryHome },
+        loadConfig: () => loadedMemoryConfig(memorySettings()),
+        resolveCwd: () => cwd,
+        transientSweepDeferMs: 0,
+        sweepTransientRuns: () => {
+          sweeps += 1
+          firstSweep()
+          return Promise.resolve({ removedRuns: 0, removedIdentities: 0, promoted: 0, stranded: 0, kept: 0 })
+        },
+      }).register(new MemoryFakeExtensionAPI(), componentContext())
+      return sweeps
+    }
+
+    // when
+    const sweepsSeenByEachOpen = Array.from({ length: 5 }, open)
+    await swept
+    open()
+
+    // then
+    expect(sweepsSeenByEachOpen).toEqual([0, 0, 0, 0, 0])
+    expect(sweeps).toBe(1)
+  })
+
+  test("#given a session that shuts down before its deferred sweep started #when the process opens another session #then that session still sweeps", async () => {
+    // given
+    const { cwd, memoryHome } = fixture()
+    const roots: string[] = []
+    const component = (deferMs: number, onSweep: () => void) =>
+      createMemoryComponent({
+        env: { OMO_MEMORY_HOME: memoryHome },
+        loadConfig: () => loadedMemoryConfig(memorySettings()),
+        resolveCwd: () => cwd,
+        createRuntime: () => fakeRuntime(),
+        transientSweepDeferMs: deferMs,
+        sweepTransientRuns: (input) => {
+          roots.push(input.memoryRoot)
+          onSweep()
+          return Promise.resolve({ removedRuns: 0, removedIdentities: 0, promoted: 0, stranded: 0, kept: 0 })
+        },
+      })
+    const first = new MemoryFakeExtensionAPI()
+    component(60_000, () => undefined).register(first, componentContext())
+    await first.dispatch("session_shutdown", { type: "session_shutdown", reason: "quit" }, sessionEventContext(false))
+
+    // when
+    const swept = new Promise<void>((resolve) => {
+      component(0, resolve).register(new MemoryFakeExtensionAPI(), componentContext())
+    })
+    await swept
+
+    // then
+    expect(roots).toEqual([memoryHome])
   })
 })

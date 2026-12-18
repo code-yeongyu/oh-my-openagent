@@ -34,8 +34,9 @@ export function scanForeignRoots(
       if (error instanceof Error && "code" in error && error.code === "ENOENT") continue
       return { kind: "unlisted", area }
     }
-    const foreign = entries.some((entry) =>
-      !entry.isFile && !ownRoots.some((own) => isWithin(path.resolve(area, entry.name), own, path)))
+    const foreign = entries.some(
+      (entry) => !entry.isFile && !ownRoots.some((own) => isWithin(path.resolve(area, entry.name), own, path)),
+    )
     if (foreign) return { kind: "foreign", area }
   }
   return { kind: "clear" }
@@ -43,5 +44,6 @@ export function scanForeignRoots(
 
 export function isWithin(root: string, target: string, path: PathApi): boolean {
   const rel = path.relative(root, target)
-  return rel === "" || (!rel.startsWith("..") && !path.isAbsolute(rel))
+  // Only a leading ".." segment leaves the root; a child named "..x" stays inside (#15367).
+  return rel === "" || (!/^\.\.(?:[\\/]|$)/.test(rel) && !path.isAbsolute(rel))
 }

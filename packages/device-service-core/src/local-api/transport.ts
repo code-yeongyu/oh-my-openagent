@@ -1,3 +1,4 @@
+// Vendored from sisyphuslabs/omo-relay-daemon@23f50ae4b8a9f857c4d693b6fc9ce25c88e3913e packages/local-api/src/transport.ts
 import { lstatSync, readFileSync, unlinkSync } from "node:fs";
 import { createConnection, createServer, type Server, type Socket } from "node:net";
 import { join } from "node:path";
@@ -126,7 +127,7 @@ export const listenLocal = async (
     const path = join(stateDir, SOCKET_FILE);
     removeStaleSocket(path);
     await listen(server, { path });
-    await secure(path, "socket");
+    await secure(path, "socket", "created");
   }
   return {
     accepted: () => accepted,
@@ -138,11 +139,7 @@ export const listenLocal = async (
   };
 };
 
-// `background`: the socket never keeps the process alive (an engine's long-lived registrant connection).
-export const connectLocal = (
-  stateDir: string,
-  options: { readonly background?: boolean } = {},
-): Promise<Transport> =>
+export const connectLocal = (stateDir: string): Promise<Transport> =>
   new Promise((resolve, reject) => {
     const port = process.platform === "win32" ? readEndpointPort(stateDir) : undefined;
     const endpoint = port === undefined ? UNIX_ENDPOINT : tcpEndpoint(port);
@@ -150,7 +147,6 @@ export const connectLocal = (
       port === undefined
         ? createConnection({ path: join(stateDir, SOCKET_FILE) })
         : createConnection({ host: "127.0.0.1", port });
-    if (options.background === true) socket.unref();
     socket.once("error", reject);
     socket.once("connect", () => {
       socket.off("error", reject);

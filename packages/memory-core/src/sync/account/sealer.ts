@@ -5,10 +5,11 @@
 
 import { randomBytes } from "node:crypto"
 
-import { buildBatch, signRecord } from "../crypto/build.ts"
+import { buildBatch, framedRecordBytes, signRecord } from "../crypto/build.ts"
 import { verifyRecordSig } from "../crypto/signatures.ts"
 import { nextLink } from "../crypto/links.ts"
 import { b64urlDecode, sha256B64 } from "../crypto/vendor/sync-format/jcs.ts"
+import { PLAINTEXT_LIMIT } from "../crypto/vendor/sync-format/stream.ts"
 import type { DeviceKeyring } from "../keyring-port.ts"
 import type { BatchPayload, SealedBatch, Sealer } from "../engine/ports.ts"
 import type { AccountChain } from "./account-chain.ts"
@@ -21,6 +22,9 @@ export class SealRefusedError extends Error {
   }
 }
 
+/** The engine keeps a batch digest as hex; the chain and its record signatures carry it as base64url. */
+const wireDigest = (hex: string): string => Buffer.from(hex, "hex").toString("base64url")
+
 export function createChainSealer(input: {
   readonly chain: AccountChain
   readonly keyring: DeviceKeyring
@@ -31,6 +35,8 @@ export function createChainSealer(input: {
   const { chain, keyring, spaceId } = input
   const now = input.now ?? Date.now
   return {
+    limitBytes: PLAINTEXT_LIMIT.ops,
+    recordBytes: framedRecordBytes,
     async seal(batchId: string, baseSeq: number, payload: BatchPayload): Promise<SealedBatch> {
       await chain.reach(baseSeq)
       const authority = chain.state().authority
@@ -50,17 +56,55 @@ export function createChainSealer(input: {
         batchId: b64urlDecode(batchId),
         salt: new Uint8Array(randomBytes(32)),
         createdAt: now(),
-        records: payload.items.map((item) => ({ type: OPS_RECORD, spaceId: new Uint8Array(spaceId), itemKey: item.key, body: new Uint8Array(item.ops) })),
+        records: payload.items.map((item) => ({
+          type: OPS_RECORD,
+          spaceId: new Uint8Array(spaceId),
+          itemKey: item.key,
+          body: new Uint8Array(item.ops),
+        })),
       })
       const digest = await sha256B64(bytes)
       const link = await nextLink(prior, digest)
       if (link === null) throw new SealRefusedError("unverified_base")
-      const recordSig = await signRecord(keyring, { account: chain.account, base_seq: baseSeq, digest, epoch, link, keyring_link: null })
+      const recordSig = await signRecord(keyring, {
+        account: chain.account,
+        base_seq: baseSeq,
+        digest,
+        epoch,
+        link,
+        keyring_link: null,
+      })
       return { bytes, epoch, link, recordSig }
     },
-    sealedBySelf: (sealed) => verifyRecordSig(keyring.publicKeys().signing, {
-      account: chain.account, base_seq: sealed.baseSeq, digest: Buffer.from(sealed.digest, "hex").toString("base64url"),
-      epoch: sealed.epoch, link: sealed.link, keyring_link: null, record_sig: sealed.recordSig,
-    }),
+    appended: async (own) => {
+      const keys = keyring.publicKeys()
+      await chain.acceptOwn({
+        seq: own.seq,
+        kind: "batch",
+        account: chain.account,
+        base_seq: own.baseSeq,
+        digest: wireDigest(own.digest),
+        epoch: own.epoch,
+        link: own.link,
+        keyring_link: null,
+        author: {
+          kind: "device",
+          id: keyring.principal().id,
+          sealing_public_key: keys.sealing,
+          signing_public_key: keys.signing,
+        },
+        record_sig: own.recordSig,
+      })
+    },
+    sealedBySelf: (sealed) =>
+      verifyRecordSig(keyring.publicKeys().signing, {
+        account: chain.account,
+        base_seq: sealed.baseSeq,
+        digest: wireDigest(sealed.digest),
+        epoch: sealed.epoch,
+        link: sealed.link,
+        keyring_link: null,
+        record_sig: sealed.recordSig,
+      }),
   }
 }

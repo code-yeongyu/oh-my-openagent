@@ -9,7 +9,7 @@ export function goalFilePath(ref: GoalStoreRef): string {
   return join(ref.baseDir, `${encodeURIComponent(ref.sessionID)}.json`)
 }
 
-export function ensureGoalStoreDir(baseDir: string): void {
+function ensureGoalStoreDir(baseDir: string): void {
   mkdirSync(baseDir, { recursive: true })
 }
 

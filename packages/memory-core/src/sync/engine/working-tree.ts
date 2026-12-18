@@ -21,7 +21,10 @@ export interface TreeEntry {
 /** Lists one directory, named relative to the memory root ("" is the root itself). */
 export type ListDir = (relative: string) => Promise<readonly TreeEntry[]>
 
-export const diskLister = (root: string): ListDir => (relative) => readdir(join(root, relative), { withFileTypes: true })
+export const diskLister =
+  (root: string): ListDir =>
+  (relative) =>
+    readdir(join(root, relative), { withFileTypes: true })
 
 export interface WorkingTree {
   /** Regular files, "/"-separated and relative to the root; .git and temp files excluded. */
@@ -74,3 +77,7 @@ export function landingPath(paths: ItemPaths, key: string): string | null {
   const path = paths.byKey.get(key)
   return path === undefined ? key : path
 }
+
+/** The item paths of the repository's working tree as it stands on disk. */
+export const itemPathsOnDisk = async (root: string): Promise<ItemPaths> =>
+  itemPaths((await scanWorkingTree(diskLister(root))).files)

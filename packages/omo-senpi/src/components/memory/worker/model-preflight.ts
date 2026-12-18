@@ -1,7 +1,12 @@
+import { AsyncResource } from "node:async_hooks"
 import { spawn } from "node:child_process"
 import { stat } from "@oh-my-opencode/memory-core/fs"
 
-import type { SenpiLauncher } from "@oh-my-opencode/senpi-task"
+import {
+  recheckAfterCatalogRefresh,
+  type RefreshableModelCatalog,
+  type SenpiLauncher,
+} from "@oh-my-opencode/senpi-task"
 
 import { OMO_SENPI_DISABLED_ENV } from "../../../extension/disable-env"
 import type { MemoryModelChain } from "./memory-model-attempts"
@@ -9,7 +14,12 @@ import type { ReflectionModelCandidate } from "./resolve-model"
 
 const PREFLIGHT_TIMEOUT_MS = 10_000
 const CATALOG_CACHE_TTL_MS = 2 * 60_000
-const EXTENSION_MODEL_LIST_ARGS = ["--no-skills", "--no-prompt-templates", "--no-context-files", "--list-models"] as const
+const EXTENSION_MODEL_LIST_ARGS = [
+  "--no-skills",
+  "--no-prompt-templates",
+  "--no-context-files",
+  "--list-models",
+] as const
 const CATALOG_ARGS = {
   "discovery-disabled": ["--no-extensions", ...EXTENSION_MODEL_LIST_ARGS],
   // A provider an extension registers exists only in a child that loads extensions (#9175).
@@ -39,17 +49,30 @@ type ModelPreflightInput = {
   readonly launch: SenpiLauncher
   readonly env: NodeJS.ProcessEnv
   readonly configSources: readonly { readonly path: string; readonly exists: boolean }[]
+  // The parent's live catalog. A candidate both child catalogs omit is re-probed, past the probe cache, after one
+  // refresh: an extension persists its refreshed catalog where the child reads it (#16732).
+  readonly catalog?: RefreshableModelCatalog
   readonly warn?: (message: string, details?: unknown) => void
   readonly timeoutMs?: number
   readonly now?: () => number
 }
 
+type VisibleCatalogs = {
+  readonly core: ReadonlySet<string>
+  readonly extended: ReadonlySet<string>
+}
+
 type CatalogCacheEntry = {
+  readonly fingerprint: string
   readonly visible: ReadonlySet<string>
   readonly probedAt: number
 }
 
 const catalogCache = new Map<string, CatalogCacheEntry>()
+// A reserved reflection belongs to its identity, not its triggering session. Its catalog
+// child must keep its kill deadline even if the session stops waiting for the launch.
+// Capture the host scope at extension import, before senpi enters a session handler.
+const catalogOwner = new AsyncResource("omo-memory-model-catalog")
 
 /**
  * Route each candidate to the cheapest child that can see it. The discovery-disabled catalog is the
@@ -57,20 +80,26 @@ const catalogCache = new Map<string, CatalogCacheEntry>()
  * there, launched in a child that loads extensions, so core-provider models never pay for them.
  */
 export async function preflightMemoryModels(input: ModelPreflightInput): Promise<ModelPreflightResult> {
-  let core: ReadonlySet<string>
+  let visible: VisibleCatalogs
   try {
-    core = await visibleModels(input, "discovery-disabled")
+    visible = await recheckAfterCatalogRefresh({
+      check: (afterRefresh) => visibleCatalogs(input, afterRefresh),
+      missed: (catalogs) => input.candidates.some((candidate) => !isVisible(catalogs, candidate.model)),
+      catalog: input.catalog,
+      env: input.env,
+      ...(input.warn === undefined ? {} : { warn: input.warn }),
+    })
   } catch (error) {
     input.warn?.("memory child model preflight failed; falling back to reactive model retries", {
       error: describe(error),
     })
     return { kind: "unavailable", candidates: input.candidates }
   }
+  const { core, extended } = visible
   if (input.candidates.every((candidate) => core.has(candidate.model))) {
     return { kind: "filtered", candidates: input.candidates, rejected: [] }
   }
 
-  const extended = await extensionModels(input)
   const candidates = input.candidates.flatMap((candidate): ReflectionModelCandidate[] => {
     if (core.has(candidate.model)) return [candidate]
     return extended.has(candidate.model) ? [{ ...candidate, loadExtensions: true }] : []
@@ -94,9 +123,19 @@ export async function preflightMemoryModels(input: ModelPreflightInput): Promise
   return { kind: "filtered", candidates: asMemoryModelChain(candidates), rejected }
 }
 
-async function extensionModels(input: ModelPreflightInput): Promise<ReadonlySet<string>> {
+async function visibleCatalogs(input: ModelPreflightInput, bypassCache: boolean): Promise<VisibleCatalogs> {
+  const core = await visibleModels(input, "discovery-disabled", bypassCache)
+  if (input.candidates.every((candidate) => core.has(candidate.model))) return { core, extended: new Set() }
+  return { core, extended: await extensionModels(input, bypassCache) }
+}
+
+function isVisible(catalogs: VisibleCatalogs, model: string): boolean {
+  return catalogs.core.has(model) || catalogs.extended.has(model)
+}
+
+async function extensionModels(input: ModelPreflightInput, bypassCache: boolean): Promise<ReadonlySet<string>> {
   try {
-    return await visibleModels(input, "extensions")
+    return await visibleModels(input, "extensions", bypassCache)
   } catch (error) {
     input.warn?.("memory child model preflight with extensions failed; extension-registered models stay unrouted", {
       error: describe(error),
@@ -105,30 +144,38 @@ async function extensionModels(input: ModelPreflightInput): Promise<ReadonlySet<
   }
 }
 
-async function visibleModels(input: ModelPreflightInput, mode: CatalogMode): Promise<ReadonlySet<string>> {
-  const cacheKey = await modelCatalogCacheKey(input.launch, input.configSources, mode)
+async function visibleModels(
+  input: ModelPreflightInput,
+  mode: CatalogMode,
+  bypassCache: boolean,
+): Promise<ReadonlySet<string>> {
+  const cacheKey = JSON.stringify([
+    mode,
+    input.launch.command,
+    input.launch.prefixArgs,
+    input.configSources.map((source) => source.path),
+  ])
+  const fingerprint = await modelCatalogFingerprint(input.configSources)
   const now = (input.now ?? Date.now)()
   const cached = catalogCache.get(cacheKey)
-  if (cached !== undefined && now - cached.probedAt < CATALOG_CACHE_TTL_MS) return cached.visible
+  if (!bypassCache && cached?.fingerprint === fingerprint && now - cached.probedAt < CATALOG_CACHE_TTL_MS)
+    return cached.visible
   const visible = await probeChildModels(input.launch, mode, input.env, input.timeoutMs ?? PREFLIGHT_TIMEOUT_MS)
-  catalogCache.set(cacheKey, { visible, probedAt: now })
+  catalogCache.set(cacheKey, { fingerprint, visible, probedAt: now })
   return visible
 }
 
-export function resetModelPreflightCacheForTests(): void {
-  catalogCache.clear()
+function probeChildModels(...args: Parameters<typeof runCatalogProbe>): Promise<ReadonlySet<string>> {
+  return catalogOwner.runInAsyncScope(runCatalogProbe, undefined, ...args)
 }
 
-async function probeChildModels(
+async function runCatalogProbe(
   launch: SenpiLauncher,
   mode: CatalogMode,
   env: NodeJS.ProcessEnv,
   timeoutMs: number,
 ): Promise<ReadonlySet<string>> {
-  const child = spawn(launch.command, [
-    ...launch.prefixArgs,
-    ...CATALOG_ARGS[mode],
-  ], {
+  const child = spawn(launch.command, [...launch.prefixArgs, ...CATALOG_ARGS[mode]], {
     // Same child shape as the reflection spawn: extensions load, omo's own components stay off.
     env: mode === "extensions" ? { ...env, [OMO_SENPI_DISABLED_ENV]: "1" } : env,
     stdio: ["ignore", "pipe", "pipe"],
@@ -139,18 +186,25 @@ async function probeChildModels(
   child.stdout.on("data", (chunk: Buffer) => stdout.push(chunk))
   child.stderr.on("data", (chunk: Buffer) => stderr.push(chunk))
   let timedOut = false
+  const killChild = () => child.kill("SIGKILL")
+  // An explicit host exit can precede the watchdog. Never leave the probe behind then.
+  process.once("exit", killChild)
   const timeout = setTimeout(() => {
     timedOut = true
-    child.kill("SIGKILL")
+    killChild()
   }, timeoutMs)
   const code = await new Promise<number | null>((resolve, reject) => {
     child.once("error", reject)
     child.once("exit", resolve)
-  }).finally(() => clearTimeout(timeout))
+  }).finally(() => {
+    clearTimeout(timeout)
+    process.off("exit", killChild)
+  })
   const stdoutText = Buffer.concat(stdout).toString("utf8")
   const stderrText = Buffer.concat(stderr).toString("utf8")
   if (timedOut) throw new Error(`model catalog probe timed out after ${timeoutMs}ms`)
-  if (code !== 0) throw new Error(`model catalog probe exited with code ${code}: ${stderrText.trim() || stdoutText.trim()}`)
+  if (code !== 0)
+    throw new Error(`model catalog probe exited with code ${code}: ${stderrText.trim() || stdoutText.trim()}`)
   const models = parseModelCatalog(stdoutText)
   if (models.size === 0) throw new Error("model catalog probe returned no parseable model ids")
   return models
@@ -158,7 +212,10 @@ async function probeChildModels(
 
 function parseModelCatalog(output: string): ReadonlySet<string> {
   const models = new Set<string>()
-  const lines = stripAnsi(output).split(/\r?\n/).map((line) => line.trim()).filter(Boolean)
+  const lines = stripAnsi(output)
+    .split(/\r?\n/)
+    .map((line) => line.trim())
+    .filter(Boolean)
   const headerIndex = lines.findIndex((line) => /^provider\s{2,}model(?:\s{2,}|$)/i.test(line))
   if (headerIndex >= 0) {
     for (const line of lines.slice(headerIndex + 1)) {
@@ -175,19 +232,20 @@ function parseModelCatalog(output: string): ReadonlySet<string> {
   return models
 }
 
-async function modelCatalogCacheKey(
-  launch: SenpiLauncher,
+async function modelCatalogFingerprint(
   sources: readonly { readonly path: string; readonly exists: boolean }[],
-  mode: CatalogMode,
 ): Promise<string> {
-  const sourceMtimes = await Promise.all(sources.filter((source) => source.exists).map(async (source) => {
-    try {
-      return `${source.path}:${(await stat(source.path)).mtimeMs}`
-    } catch {
-      return `${source.path}:missing`
-    }
-  }))
-  return JSON.stringify([mode, launch.command, launch.prefixArgs, sourceMtimes])
+  const sourceMtimes = await Promise.all(
+    sources.map(async (source) => {
+      if (!source.exists) return null
+      try {
+        return (await stat(source.path)).mtimeMs
+      } catch {
+        return null
+      }
+    }),
+  )
+  return JSON.stringify(sourceMtimes)
 }
 
 function asMemoryModelChain(candidates: readonly ReflectionModelCandidate[]): MemoryModelChain {

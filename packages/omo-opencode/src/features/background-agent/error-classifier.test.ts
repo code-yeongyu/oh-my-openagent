@@ -269,24 +269,24 @@ describe("extractErrorMessage", () => {
     })
   })
 
-	describe("#given complex error with data wrapper", () => {
-		test("extracts from error.data.message", () => {
-			const error = {
-				data: {
-					message: "data message",
-				},
-			}
-			expect(extractErrorMessage(error)).toBe("data message")
-		})
+  describe("#given complex error with data wrapper", () => {
+    test("extracts from error.data.message", () => {
+      const error = {
+        data: {
+          message: "data message",
+        },
+      }
+      expect(extractErrorMessage(error)).toBe("data message")
+    })
 
-		test("prefers nested message over generic top-level message", () => {
-			const error = {
-				message: "Error",
-				data: { message: "Forbidden: Selected provider is forbidden" },
-			}
-			expect(extractErrorMessage(error)).toBe("Forbidden: Selected provider is forbidden")
-		})
-	})
+    test("prefers nested message over generic top-level message", () => {
+      const error = {
+        message: "Error",
+        data: { message: "Forbidden: Selected provider is forbidden" },
+      }
+      expect(extractErrorMessage(error)).toBe("Forbidden: Selected provider is forbidden")
+    })
+  })
 
   describe("#given invalid inputs", () => {
     test("returns undefined for null", () => {
@@ -391,6 +391,10 @@ describe("isTerminalSessionError", () => {
       ["all providers unavailable"],
       ["all providers are disconnected"],
       ["all providers exhausted"],
+      [
+        "AI_APICallError: Claude Code returned an error result: Failed to authenticate: OAuth session expired and could not be refreshed",
+      ],
+      ["Authentication failed for provider anthropic"],
     ])("classifies %s as terminal", (message) => {
       expect(isTerminalSessionError({ message })).toBe(true)
     })
@@ -422,9 +426,7 @@ describe("isTerminalSessionError", () => {
 
   describe("#given name and message together", () => {
     test("classifies as terminal when message matches even with generic name", () => {
-      expect(
-        isTerminalSessionError({ name: "Error", message: "no provider available" }),
-      ).toBe(true)
+      expect(isTerminalSessionError({ name: "Error", message: "no provider available" })).toBe(true)
     })
 
     test("does NOT classify as terminal when only a generic error name is present", () => {

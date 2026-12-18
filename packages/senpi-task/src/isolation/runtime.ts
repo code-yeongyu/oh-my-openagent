@@ -1,4 +1,4 @@
-import { homedir } from "node:os"
+import { omoHomeDir, userHomeDir } from "@oh-my-opencode/utils/home-directory"
 import { join } from "node:path"
 
 import {
@@ -74,7 +74,7 @@ export function isolationBackends(): readonly IsolationBackend[] {
 }
 
 export function createIsolationRuntime(options: { readonly homeDir?: string } = {}): IsolationRuntime {
-  const homeDir = options.homeDir ?? homedir()
+  const homeDir = options.homeDir ?? userHomeDir()
   const backends = isolationBackends()
   return {
     async resolveRepoRoot(cwd) {
@@ -87,20 +87,21 @@ export function createIsolationRuntime(options: { readonly homeDir?: string } = 
       }
     },
     captureBaseline: (repoRoot) => captureBaseline(repoRoot),
-    ensure: (input) => ensureIsolation({
-      repoRoot: input.repoRoot,
-      id: input.id,
-      preferred: input.preferred,
-      backends,
-      homeDir,
-      ...(input.owner === undefined ? {} : { owner: input.owner }),
-    }),
+    ensure: (input) =>
+      ensureIsolation({
+        repoRoot: input.repoRoot,
+        id: input.id,
+        preferred: input.preferred,
+        backends,
+        homeDir,
+        ...(input.owner === undefined ? {} : { owner: input.owner }),
+      }),
     captureDelta: (mergedDir, baseline) => captureDeltaPatch(mergedDir, baseline),
     merge: (mergeOptions) => mergeIsolatedChanges(mergeOptions),
     cleanup: (handle) => cleanupIsolation(handle),
     retain: (handle, reason) => retainIsolation(handle, reason),
     writeOwner: (baseDir, id, owner) => writeOwnerMarker(baseDir, id, owner),
     sweep: (roots, probe) => sweepStaleIsolations(roots, { backends, probe }),
-    sweepRoots: [join(homeDir, ".omo", "wt")],
+    sweepRoots: [join(omoHomeDir(process.env, homeDir), "wt")],
   }
 }

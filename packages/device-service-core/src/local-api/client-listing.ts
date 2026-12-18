@@ -1,3 +1,4 @@
+// Vendored from sisyphuslabs/omo-relay-daemon@23f50ae4b8a9f857c4d693b6fc9ce25c88e3913e packages/local-api/src/client-listing.ts
 import { type LocalApiError, protocolViolation } from "./errors.ts";
 import type { ListingRow, LocalEvent, RoundDeviceState } from "./protocol.ts";
 import { assertNever } from "./validate-fields.ts";
@@ -10,12 +11,18 @@ export type ListingRevision = {
 };
 export type ListingResult = ListingRevision & {
   readonly devices: { readonly [device: string]: RoundDeviceState };
+  /** #1602: only for a list that asked `unlisted`; per device, the sessions it keeps on disk and does not list. */
+  readonly unlisted?: { readonly [device: string]: number };
 };
 export type Settle<T> = {
   readonly resolve: (value: T) => void;
   readonly reject: (error: LocalApiError) => void;
 };
-type ListingEvent = Extract<LocalEvent, { readonly kind: `sessions.${string}` }>;
+// #1066: sessions.listing_changed names no query; it is the caller's hint, not part of a listing.
+type ListingEvent = Exclude<
+  Extract<LocalEvent, { readonly kind: `sessions.${string}` }>,
+  { readonly kind: "sessions.listing_changed" }
+>;
 type Watch = Settle<ListingResult> & {
   readonly onRevision: ((revision: ListingRevision) => void) | undefined;
   open: { readonly revision: number; readonly rows: ListingRow[] } | undefined;
@@ -33,6 +40,15 @@ export class ListingTracker {
     onRevision?: (revision: ListingRevision) => void,
   ): void {
     this.#watches.set(query_id, { ...settle, onRevision, open: undefined, last: undefined });
+  }
+
+  // #1643: the caller ended the listing early; a later event for its query id is ignored.
+  drop(query_id: string): void {
+    this.#watches.delete(query_id);
+  }
+
+  get size(): number {
+    return this.#watches.size;
   }
 
   failAll(error: LocalApiError): void {
@@ -56,6 +72,7 @@ export class ListingTracker {
           rows: last?.rows ?? [],
           incomplete: last?.incomplete ?? [],
           devices: event.devices,
+          ...(event.unlisted === undefined ? {} : { unlisted: event.unlisted }),
         });
       }
       case "sessions.listing_begin":

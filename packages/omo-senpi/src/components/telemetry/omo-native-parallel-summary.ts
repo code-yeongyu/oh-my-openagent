@@ -80,10 +80,10 @@ export function buildParallelismSummary(
 
   const buckets = summarizeWaveBuckets(classifiable)
   if (
-    buckets.nonEval.wavesTotal === 0
-    && buckets.evalOnlyWaves === 0
-    && buckets.mixedWaves === 0
-    && snapshot.evalExecution.eventCount === 0
+    buckets.nonEval.wavesTotal === 0 &&
+    buckets.evalOnlyWaves === 0 &&
+    buckets.mixedWaves === 0 &&
+    snapshot.evalExecution.eventCount === 0
   ) {
     return undefined
   }
@@ -116,6 +116,9 @@ export function buildParallelismSummary(
     non_eval_joined_calls: buckets.nonEval.joinedCalls,
     non_eval_saved_round_trips: savedRoundTrips(nonEvalWaves),
     non_eval_wave_size_histogram: buckets.nonEval.waveSizeHistogram,
+    ...Object.fromEntries(
+      buckets.nonEval.waveSizeBuckets.map((count, index) => [`non_eval_wave_size_b${index + 1}`, count]),
+    ),
     non_eval_waves_multi: buckets.nonEval.wavesMulti,
     non_eval_waves_total: buckets.nonEval.wavesTotal,
     schema_kind: "parallelism_v2",
