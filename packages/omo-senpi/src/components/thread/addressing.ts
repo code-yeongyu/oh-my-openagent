@@ -240,18 +240,38 @@ function toCandidates(matches: readonly ThreadAddressEntry[]): readonly ThreadCa
     .map(toCandidate)
 }
 
-// One root resolver per call: the git root of each directory comes from workspace-root.ts's process-wide cache (#16107).
-function makeRootResolver(): (dir: string) => string | null {
-  return (dir: string) => gitWorktreeRoot(dir)
+// One root resolver per call: memoizes both gitWorktreeRoot (process-wide cache in workspace-root.ts, #16107) and
+// canonicalPath so duplicate cwds—including deleted worktrees—resolve at most once per listing or resolution call.
+function makeRootResolver(): {
+  readonly rootOf: (dir: string) => string | null
+  readonly canonicalOf: (path: string) => string
+} {
+  const rootMemo = new Map<string, string | null>()
+  const canonicalMemo = new Map<string, string>()
+  return {
+    rootOf: (dir: string) => {
+      if (rootMemo.has(dir)) return rootMemo.get(dir) ?? null
+      const resolved = gitWorktreeRoot(dir)
+      rootMemo.set(dir, resolved)
+      return resolved
+    },
+    canonicalOf: (path: string) => {
+      const hit = canonicalMemo.get(path)
+      if (hit !== undefined) return hit
+      const resolved = canonicalPath(path)
+      canonicalMemo.set(path, resolved)
+      return resolved
+    },
+  }
 }
 
-function sameWorkspace(entryCwd: string, callerRoot: string, rootOf: (dir: string) => string | null): boolean {
-  const entryRoot = rootOf(entryCwd)
-  const callerRootTop = rootOf(callerRoot)
+function sameWorkspace(entryCwd: string, callerRoot: string, resolver: ReturnType<typeof makeRootResolver>): boolean {
+  const entryRoot = resolver.rootOf(entryCwd)
+  const callerRootTop = resolver.rootOf(callerRoot)
   if (entryRoot !== null && callerRootTop !== null) {
-    return canonicalPath(entryRoot) === canonicalPath(callerRootTop)
+    return resolver.canonicalOf(entryRoot) === resolver.canonicalOf(callerRootTop)
   }
-  return canonicalPath(entryCwd) === canonicalPath(callerRoot)
+  return resolver.canonicalOf(entryCwd) === resolver.canonicalOf(callerRoot)
 }
 
 /**
@@ -287,7 +307,7 @@ function scopedIdHit(
   opts: ThreadResolveOptions,
   callerRoot: string,
   hasCallerRoot: boolean,
-  rootResolver: (dir: string) => string | null,
+  rootResolver: ReturnType<typeof makeRootResolver>,
 ): ThreadResolveResult {
   // A thread on another device belongs to the account, not to a workspace of this device (decision 0027).
   if (opts.all_scope === true || entry.transport !== undefined) return { kind: "ok", entry, resolution: "id" }
