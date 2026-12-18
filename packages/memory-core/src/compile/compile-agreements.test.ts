@@ -58,8 +58,8 @@ describe("compiled memory block: the <agreements> section (prompt-byte contract)
     const section = block.slice(open, block.indexOf("</agreements>"))
     const lines = section.split("\n").filter((line) => line.startsWith("- ["))
     expect(lines).toEqual([
-      "- [global] [human] [broken x3] NEEDS-HUMAN: Never filter the message monitor output.",
-      "- [project] [agent] [broken x1] Run bun test before claiming done.",
+      "- [global] [human] [recorded x3] NEEDS-HUMAN: Never filter the message monitor output.",
+      "- [project] [agent] [recorded x1] Run bun test before claiming done.",
     ])
     expect(block).not.toContain("<!-- id:")
     expect(block).not.toContain("<!-- agreement-event:")
