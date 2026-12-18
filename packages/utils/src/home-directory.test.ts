@@ -35,8 +35,8 @@ describe("userHomeDir", () => {
 
 describe("omoHomeDir (#17049)", () => {
   test("#given OMO_HOME is unset or blank #when resolving #then it is the home's .omo", () => {
-    expect(omoHomeDir({ HOME: "/u" })).toBe(join("/u", ".omo"))
-    expect(omoHomeDir({ HOME: "/u", OMO_HOME: "  " })).toBe(join("/u", ".omo"))
+    expect(omoHomeDir({}, "/u")).toBe(join("/u", ".omo"))
+    expect(omoHomeDir({ OMO_HOME: "  " }, "/u")).toBe(join("/u", ".omo"))
   })
 
   test("#given OMO_HOME is set #when resolving #then it replaces the home's .omo whatever home is passed", () => {
