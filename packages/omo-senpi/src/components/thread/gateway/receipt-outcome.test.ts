@@ -117,9 +117,9 @@ test("#given a different WAL writer #when a CLI and a device read completed deli
     await store.refuseQueued({ now, delivery_id: intake.row_id, reason: "expired" })
     const local = { now, principal: "cli:501", delivery_id: sent.delivery_id, target_durable_id: target.id }
     const peer = { now, principal: "device:peer", delivery_id: "second", target_durable_id: "remote" }
-    const applied = { kind: "applied" }
-    const refused = { kind: "refused", reason: "expired" }
-    const unknown = { kind: "outcome_unavailable" }
+    const applied = { kind: "applied" } as const
+    const refused = { kind: "refused", reason: "expired" } as const
+    const unknown = { kind: "outcome_unavailable" } as const
     const before = await store.stats()
     const wakes = h.wakes.length
     const holder = new Database(gatewayDatabasePath(h.agentDir))
@@ -174,8 +174,8 @@ test("#given a batch with an expiring message and a retained session result #whe
     const script = { now, principal: "cli:501", target_durable_id: "pending", delivery_id: first.delivery_id }
     const session = { ...script, principal: "session:sender", delivery_id: second.delivery_id }
     const before = await store.stats()
-    const expired = { kind: "refused", reason: "expired" }
-    const closed = { kind: "refused", reason: "target_closed" }
+    const expired = { kind: "refused", reason: "expired" } as const
+    const closed = { kind: "refused", reason: "target_closed" } as const
     expect(await store.receiptOutcomes([{ ...script, now: now - 1 }, script, script, session, script])).toEqual([
       { kind: "pending" },
       expired,
