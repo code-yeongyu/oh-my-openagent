@@ -5,7 +5,7 @@ import { threadFailure } from "./thread-failures"
 export const NO_ACCOUNT: OmoFailure = {
   kind: "error",
   error: {
-    code: "host_unavailable",
+    code: "device_unavailable",
     message: "This device reaches no omo account, so no account listing holds the thread's row.",
     next_action: "Sign in (omo login), then retry.",
   },

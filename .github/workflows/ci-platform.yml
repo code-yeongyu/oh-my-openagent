@@ -25,3 +25,6 @@ jobs:
     uses: ./.github/workflows/ci.yml
     with:
       platform_run: true
+    # Only the release-notes deny list, by name (#13162, #9919): draft-release's notes step is the one reader.
+    secrets:
+      RELEASE_NOTES_PRIVATE_NAMES: ${{ secrets.RELEASE_NOTES_PRIVATE_NAMES }}

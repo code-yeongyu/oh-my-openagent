@@ -5,7 +5,7 @@ import { join } from "node:path"
 import { afterEach, describe, expect, test } from "bun:test"
 
 import { daemonReachable } from "./liveness"
-import { FAKE_HOST_KEY_ROOT } from "./__fixtures__/fake-host-key-root"
+import { NO_HOST_KEY_ROOT } from "./__fixtures__/fake-host-key-root"
 import { fakeHostTransport } from "./__fixtures__/fake-host-transport"
 
 const cleanups: Array<() => Promise<void> | void> = []
@@ -46,7 +46,7 @@ describe("daemonReachable (omo#9069)", () => {
     await silentDaemon(socketPath)
 
     // when
-    const reachable = await daemonReachable(socketPath, FAKE_HOST_KEY_ROOT)
+    const reachable = await daemonReachable(socketPath, NO_HOST_KEY_ROOT)
 
     // then
     expect(reachable).toBe(true)
@@ -69,7 +69,7 @@ describe("daemonReachable (omo#9069)", () => {
     const socketPath = join(socketDir(), "rpc.sock")
 
     // when
-    const reachable = await daemonReachable(socketPath, FAKE_HOST_KEY_ROOT)
+    const reachable = await daemonReachable(socketPath, NO_HOST_KEY_ROOT)
 
     // then
     expect(reachable).toBe(false)

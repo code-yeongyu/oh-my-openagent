@@ -16,6 +16,7 @@ const tables = {
   thread_set_reasoning: { ...address, ...thinking },
   thread_rename: { ...address, title: "name" },
   thread_interrupt: address,
+  thread_restart: address,
   thread_close: address,
   thread_archive: address,
   thread_resume: address,

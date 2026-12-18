@@ -4,40 +4,27 @@ import type { ToolDefinition } from "@opencode-ai/plugin"
 
 type ToolArgSchema = ToolDefinition["args"][string]
 
-type SchemaWithJsonSchemaOverride = ToolArgSchema & {
-  _zod: ToolArgSchema["_zod"] & {
-    toJSONSchema?: () => unknown
-  }
-}
-
 function stripRootJsonSchemaFields(jsonSchema: Record<string, unknown>): Record<string, unknown> {
   const { $schema: _schema, ...rest } = jsonSchema
   return rest
 }
 
-function attachJsonSchemaOverride(schema: SchemaWithJsonSchemaOverride): void {
-  if (schema._zod.toJSONSchema) {
-    return
-  }
+function withJsonSchemaOverride(schema: ToolArgSchema): ToolArgSchema {
+  if (schema._zod.toJSONSchema) return schema
 
-  schema._zod.toJSONSchema = (): Record<string, unknown> => {
-    const originalOverride = schema._zod.toJSONSchema
-    delete schema._zod.toJSONSchema
-
-    try {
-      return stripRootJsonSchemaFields(tool.schema.toJSONSchema(schema))
-    } finally {
-      schema._zod.toJSONSchema = originalOverride
-    }
-  }
+  // Zod skips parent traversal for overrides but still resolves parents during finalization.
+  // A clone with an explicit definition has no parent. Serialize the original with its metadata.
+  const normalized = tool.schema.clone(schema, schema._zod.def)
+  normalized._zod.toJSONSchema = () => stripRootJsonSchemaFields(tool.schema.toJSONSchema(schema))
+  return normalized
 }
 
 export function normalizeToolArgSchemas<TDefinition extends Pick<ToolDefinition, "args">>(
   toolDefinition: TDefinition,
 ): TDefinition {
-  for (const schema of Object.values(toolDefinition.args)) {
-    attachJsonSchemaOverride(schema)
-  }
+  toolDefinition.args = Object.fromEntries(
+    Object.entries(toolDefinition.args).map(([name, schema]) => [name, withJsonSchemaOverride(schema)]),
+  )
 
   return toolDefinition
 }

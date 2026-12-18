@@ -11,8 +11,16 @@ interface WorkflowJob {
   readonly needs?: readonly string[]
   readonly if?: string
   readonly "runs-on"?: string
-  readonly strategy?: { readonly matrix?: { readonly include?: ReadonlyArray<Record<string, string>> } }
-  readonly steps?: ReadonlyArray<{ readonly id?: string; readonly run?: string }>
+  readonly strategy?: {
+    readonly matrix?: { readonly include?: ReadonlyArray<Record<string, string>>; readonly part?: readonly string[] }
+  }
+  readonly steps?: ReadonlyArray<{
+    readonly id?: string
+    readonly run?: string
+    readonly if?: string
+    readonly "continue-on-error"?: boolean
+    readonly "timeout-minutes"?: number
+  }>
 }
 
 // The arguments of every `windows-ci-telemetry.ps1 -Invocation <name>` call in a job, keyed by invocation name.
@@ -108,6 +116,21 @@ function assertWindowsTelemetryContract(script: string): void {
 }
 
 describe("root test CI partition", () => {
+  test("#given Windows CI #then Node exercises real npm resolution outside the Bun test budget", () => {
+    const job = workflowJobs["test-windows-2"]
+    expect(job?.["runs-on"]).toBe("${{ needs.ci-mode.outputs.windows_runner }}")
+    expect(job?.strategy?.matrix).toEqual({ part: ["a", "b"] })
+    const steps = (job?.steps ?? []).filter(
+      (step) => step.run?.trim() === "node --test script/qa/npm-invocation.integration.mjs",
+    )
+
+    expect(steps).toHaveLength(1)
+    const [step] = steps
+    expect(step?.if).toBeUndefined()
+    expect(step?.["continue-on-error"] ?? false).toBe(false)
+    expect(step?.["timeout-minutes"]).toBeGreaterThan(0)
+  })
+
   test("#given required status check names #when the root matrix is declared #then only os and shard appear", () => {
     for (const [statusId, parts, shard] of [
       ["windows-test-1-status", "test-windows-1", "1/2"],
@@ -123,7 +146,7 @@ describe("root test CI partition", () => {
     }
 
     const linux = linuxTestJobs()
-    expect(linux).toContain("name: test\n    needs: [ci-mode, test-linux]")
+    expect(linux).toContain("name: test\n    needs: [ci-mode, test-linux, web-doc-tests, web-doc-guard]")
     expect(linux).toContain('- os: ubuntu-latest\n            shard: "1/2"')
     expect(linux).toContain('- os: ubuntu-latest\n            shard: "2/2"')
     expect(linux).toContain("LEG_JOB_STATUS: ${{ needs.test-linux.result }}")

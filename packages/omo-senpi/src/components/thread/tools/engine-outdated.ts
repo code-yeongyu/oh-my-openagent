@@ -14,6 +14,17 @@ function older(running: readonly number[], newest: readonly number[]): boolean {
 }
 
 /**
+ * Whether a thread's engine is known to be the installed one or newer: both versions senpi CalVer and the engine not
+ * older. A mixed or unknown scheme is neither current nor outdated, so it answers false here and no claim elsewhere.
+ */
+export function engineCurrent(engine: string | undefined, installed: string | undefined): boolean {
+  if (engine === undefined || installed === undefined) return false
+  const running = senpiCalVerFields(engine)
+  const newest = senpiCalVerFields(installed)
+  return running !== undefined && newest !== undefined && !older(running, newest)
+}
+
+/**
  * #15901: the gap between the engine a thread runs and the newest engine installed on the device that holds it. Only two
  * senpi CalVer versions are compared (#14314), on `[year, month, day, post]`; a mixed or unknown scheme, or a gap in the
  * build epoch alone, makes no claim. `next_action` names both versions and the restart that closes the gap.
@@ -30,7 +41,7 @@ export function engineOutdated(
   return {
     engine_version: engine,
     installed_version: installed,
-    next_action: `Thread ${thread} runs engine ${engine}, older than the ${installed} installed on its device; it moves to ${installed} only when it restarts: close it (tool.thread_close({ thread: "${thread}" }) in an eval cell) and reopen it (tool.thread_create({ thread: "${thread}" })), or quit and reopen it in its terminal.`,
+    next_action: `Thread ${thread} runs engine ${engine}, older than the ${installed} installed on its device; it moves to ${installed} only when it restarts: tool.thread_restart({ thread: "${thread}" }) in an eval cell restarts it there keeping its id, transcript and held messages (a thread in an interactive terminal is restarted by quitting and reopening omo there).`,
   }
 }
 
