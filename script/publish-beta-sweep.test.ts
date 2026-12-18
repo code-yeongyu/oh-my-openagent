@@ -201,5 +201,26 @@ describe.skipIf(POSIX_WORKFLOW_ONLY)(
         expect(run.outputs.newer).toBeUndefined()
       },
     )
+
+    test.each(["", "null"])(
+      "#given the latest release answers no tag name (%j) #then the step fails before comparing and nothing is marked newer",
+      (latest) => {
+        const run = newer("ahead", latest)
+        expect(run.status).not.toBe(0)
+        expect(run.outputs.newer).toBeUndefined()
+        expect(run.text).toContain("has no tag name")
+      },
+    )
+
+    test.each(["", "null", "unknown"])(
+      "#given the comparison answers an unexpected status (%j) #then the step fails instead of skipping and nothing is marked newer",
+      (compare) => {
+        const run = newer(compare)
+        expect(run.status).not.toBe(0)
+        expect(run.outputs.newer).toBeUndefined()
+        expect(run.text).not.toContain("already contains it")
+        expect(run.text).toContain("unexpected status")
+      },
+    )
   },
 )

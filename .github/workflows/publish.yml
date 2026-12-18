@@ -242,16 +242,24 @@ jobs:
             echo "::error::Could not read the latest stable release; no beta is dispatched without knowing it."
             exit 1
           }
+          if [ -z "$latest" ] || [ "$latest" = "null" ]; then
+            echo "::error::The latest stable release has no tag name ('${latest}'); no beta is dispatched without knowing it."
+            exit 1
+          fi
           status="$(gh api "repos/${GH_REPO}/compare/${latest}...${HEAD_SHA}" --jq .status)" || {
             echo "::error::Could not compare ${HEAD_SHA} with ${latest}; no beta is dispatched without knowing it is newer."
             exit 1
           }
           case "$status" in
             ahead | diverged) echo "newer=true" >> "$GITHUB_OUTPUT" ;;
-            *)
+            identical | behind)
               message="No beta for ${HEAD_SHA}: the latest stable release ${latest} already contains it (compare: ${status})."
               echo "::notice::${message}"
               printf '### Beta skipped\n\n%s\n\n' "$message" >> "$GITHUB_STEP_SUMMARY"
+              ;;
+            *)
+              echo "::error::Compare of ${latest}...${HEAD_SHA} answered an unexpected status ('${status}'); no beta is dispatched without knowing it is newer."
+              exit 1
               ;;
           esac
 
