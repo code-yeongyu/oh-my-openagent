@@ -12,7 +12,9 @@ const repoRoot = join(import.meta.dir, "..")
 describe("every committed generated artifact has a producer (N-Whys: stale generated artifacts on dev)", () => {
   test("#given every tracked generated path #when its producer is looked up #then each has a regenerate command or a stated reason it cannot be reproduced", () => {
     // given
-    const tracked = execFileSync("git", ["ls-files"], { cwd: repoRoot, encoding: "utf8" }).trim().split("\n")
+    const tracked = execFileSync("git", ["ls-files"], { cwd: repoRoot, encoding: "utf8", maxBuffer: 64 * 1024 * 1024 })
+      .trim()
+      .split("\n")
 
     // when
     const orphans = tracked.filter((path) => {
