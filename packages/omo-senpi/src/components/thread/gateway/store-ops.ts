@@ -1107,7 +1107,7 @@ function transition(
   }
 }
 
-/** The caller holds the write lock; unresolved claims never expire by time alone. */
+/** A queued row needs the write lock to expire it. An unresolved claim never expires by time alone. */
 function currentReceiptOutcome(ctx: StoreContext, row: DeliveryRow | undefined, now: number): ReceiptOutcome {
   if (row === undefined) return { kind: "outcome_unavailable" }
   switch (row.state) {
@@ -1230,7 +1230,7 @@ export async function claimRefusalNotice(
   })
 }
 
-/** Query-only. It writes no receipt, admission, marker, or wake, even after retention. */
+/** A read can reconcile a pending delivery and refresh an existing session receipt. It never creates a delivery. */
 export async function receiptOutcome(
   ctx: StoreContext,
   request: ReceiptOutcomeRequest,
@@ -1259,8 +1259,9 @@ export async function receiptOutcome(
     }
     return { kind: "outcome_unavailable" }
   }
+  const session = request.principal.startsWith("session:")
   const remember = (row: DeliveryRow, outcome: ReceiptOutcome): ReceiptOutcome => {
-    if (!request.principal.startsWith("session:")) return outcome
+    if (!session) return outcome
     write(
       ctx,
       "UPDATE receipts SET result = json_set(result, '$.outcome', json(?)), updated_at = ? WHERE principal = ? AND operation = 'deliver' AND delivery_id = ? AND status = 'completed' AND expires_at > ? AND json_extract(result, '$.kind') = 'ok' AND COALESCE(json_extract(result, '$.outcome'), '') != ?",
@@ -1268,14 +1269,16 @@ export async function receiptOutcome(
     )
     return outcome
   }
-  // A terminal fact needs no filesystem observation and is immutable.
-  if (before.state === "applied" || before.state === "refused")
+  // Terminal facts are immutable. Only a session needs the writer to refresh its saved receipt.
+  if (before.state === "applied" || before.state === "refused") {
+    if (!session) return currentReceiptOutcome(ctx, before, request.now)
     return await transaction(ctx, "receipt_outcome", () => {
       const row = find()
       return row === undefined
         ? { kind: "outcome_unavailable" }
         : remember(row, currentReceiptOutcome(ctx, row, request.now))
     })
+  }
   const paths =
     request.session_path === undefined
       ? findDiskSessions(join(ctx.config.agent_dir, "sessions"), before.target_durable_id, { id_only: true })
@@ -1315,7 +1318,12 @@ export async function receiptOutcomes(
 ): Promise<readonly ReceiptOutcome[]> {
   const transcripts = new Map<string, string>()
   const outcomes: ReceiptOutcome[] = []
-  for (const request of requests) outcomes.push(await receiptOutcome(ctx, request, transcripts))
+  for (const request of requests) {
+    // Reconciling a previous item may have ended the batch's checked read snapshot.
+    const read = () => receiptOutcome(ctx, request, transcripts)
+    const checked = readSnapshots.has(ctx.sql) || ctx.afterCommit !== undefined
+    outcomes.push(await (checked ? read() : inCheckedSnapshot(ctx, read)))
+  }
   return outcomes
 }
 

@@ -1,4 +1,4 @@
-// Vendored from sisyphuslabs/omo-relay-daemon@23f50ae4b8a9f857c4d693b6fc9ce25c88e3913e packages/local-api/src/protocol-control.ts
+// Vendored from sisyphuslabs/omo-relay-daemon@eada9b6f55ec7743bf000c6e18d1e844c4b364cb packages/local-api/src/protocol-control.ts
 import type { StatusUpdatePhase } from "./vocabulary.ts";
 
 // #184 D1: the host's attach setting. Local only: served on this device's own local API, never over the relay.
@@ -31,6 +31,16 @@ export type ControlRemoteCommandsState = {
   readonly changedAt: string;
   readonly overridden: boolean;
 };
+// #1294: the host-local consent for managed senders' hand_link batches. Local only, owner clients only, like the
+// remote-commands switch; denied until allowed.
+export type ControlHandLinkGet = { readonly id: string; readonly type: "control.hand_link.get" };
+export type ControlHandLinkSet = {
+  readonly id: string;
+  readonly type: "control.hand_link.set";
+  readonly allowed: boolean;
+};
+/** allowed is false when never set; changedAt is the RFC 3339 UTC time of the last set, or "" when never set. */
+export type ControlHandLinkState = { readonly allowed: boolean; readonly changedAt: string };
 // #774: the optional session.attach fields. `seqs: true` keeps `seqs` on this attach's session.records whatever the
 // client's version; `resume` (implies seqs) names the last record the client applied, so a replay of that attach_id
 // sends only the records after it.
@@ -75,6 +85,16 @@ export type ControlSessionWakeState = {
   readonly changedAt: string;
   readonly overridden: boolean;
 };
+// #1259: the hand's attach/detach toggle of a hosted session, served by relayd so the hand's own host refuses a detached
+// session at once (deny first, then the account service). Local only, owner clients only, like the settings above.
+export type HostedAttachment = {
+  readonly id: string;
+  readonly type: "hosted.attachment";
+  readonly session: string;
+  readonly attached: boolean;
+};
+/** attached is what the account service confirmed; any other outcome is an error and a detach stays denied locally. */
+export type HostedAttachmentState = { readonly attached: boolean };
 export type UpdateCommitted = {
   readonly id: string;
   readonly type: "owner.update_committed";
@@ -87,6 +107,9 @@ export type ControlRequest =
   | ControlRemoteCommandsSet
   | ControlSessionWakeGet
   | ControlSessionWakeSet
+  | ControlHandLinkGet
+  | ControlHandLinkSet
+  | HostedAttachment
   | UpdateCommitted;
 export type ControlResponseData = {
   readonly "control.attach.get": ControlAttachState;
@@ -95,5 +118,8 @@ export type ControlResponseData = {
   readonly "control.remote_commands.set": ControlRemoteCommandsState;
   readonly "control.session_wake.get": ControlSessionWakeState;
   readonly "control.session_wake.set": ControlSessionWakeState;
+  readonly "control.hand_link.get": ControlHandLinkState;
+  readonly "control.hand_link.set": ControlHandLinkState;
+  readonly "hosted.attachment": HostedAttachmentState;
   readonly "owner.update_committed": { readonly [key: string]: never };
 };

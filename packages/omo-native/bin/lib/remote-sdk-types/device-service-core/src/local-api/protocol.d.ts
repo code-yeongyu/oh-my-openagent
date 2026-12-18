@@ -135,6 +135,10 @@ export type DevicesList = {
     readonly type: "devices.list";
     /** #993: true: each row whose peer the roster speaks for (roster v2) carries `managed`; absent, no row does. */
     readonly managed?: true;
+    /** Decision 0026 section 7: true: each row carries `presence`; absent, no row does. */
+    readonly presence?: true;
+    /** #1122: true: this device's own row comes first, marked `current`; absent, the list names peers only. */
+    readonly own?: true;
 };
 export type SessionsList = {
     readonly id: string;
@@ -148,6 +152,8 @@ export type SessionsList = {
     readonly rows?: 2 | 3 | 4 | 5 | 6 | 7;
     /** #1602: each sessions.round names, per device, how many sessions it keeps on disk and does not list. */
     readonly unlisted?: true;
+    /** #1122: true: this device's own sessions are listed beside its peers'; a filter naming this device always lists them. */
+    readonly own?: true;
 };
 export type SessionsEventsSubscribe = {
     readonly id: string;
@@ -195,7 +201,13 @@ export type DeviceRow = {
     readonly online: boolean;
     /** #993: only when the request asked (`managed: true`) and the roster is v2: the peer is hosted, not the user's own. */
     readonly managed?: boolean;
+    /** Decision 0026 section 7: only when the request asked (`presence: true`); `online` keeps its meaning. */
+    readonly presence?: DevicePresence;
+    /** #1122: only on this device's own row, listed when the request asked (`own: true`). */
+    readonly current?: boolean;
 };
+export declare const DEVICE_PRESENCES: readonly ["online", "asleep", "offline"];
+export type DevicePresence = (typeof DEVICE_PRESENCES)[number];
 export type ResponseData = {
     readonly authenticate: Empty;
     readonly "status.get": Status;
