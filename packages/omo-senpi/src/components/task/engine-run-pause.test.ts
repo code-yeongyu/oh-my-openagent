@@ -263,7 +263,7 @@ test("releaseStale returns at once while a Resume is in flight and starts no sec
   }
 })
 
-// The same wedged ledger is released by a session restart: restore() adopts the engine's newer seq and
+// The same wedged ledger is released by a session restart: restore() retains the original Stop and
 // the reconcile resumes it, because the engine holds no Stop at that seq.
 test("a restart reconcile releases a Stop whose Resume the bridge missed", async () => {
   const cwd = tempProject()
@@ -306,6 +306,7 @@ test("a restart reconcile releases a Stop whose Resume the bridge missed", async
     const after = createEngineRunPause({ stateDir: store.stateDir, manager, barrier, runtime })
     await after.bridge.restore("parent")
     await after.bridge.reconciled("parent")
+    expect(state.holds).toEqual([])
     expect(manager.get(started.task_id)?.status).toBe("running")
     expect(barrier.state("parent").kind).toBe("open")
     turn.resolve({ status: "completed", finalResponse: "resumed" })
