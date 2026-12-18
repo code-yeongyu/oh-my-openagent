@@ -92,6 +92,30 @@ describe("createTaskStatusUi.background progress", () => {
     expect(ui.widgetCalls.at(-1)?.content).toBeUndefined()
   })
 
+  it("#given a paused background child #when killed #then its still row clears with no live timer", () => {
+    let status: TaskStatus = "paused"
+    const ui = fakeUi()
+    const timers = new Set<() => void>()
+    const statusUi = createTaskStatusUi({
+      manager: { list: () => listed([record({ task_id: "st_paused", status })]), wasBackground: () => true },
+      runtime: { ui: () => ui, sessionId: () => "session-a", mode: () => "tui" },
+      timers: {
+        set: (cb) => {
+          timers.add(cb)
+          return 1
+        },
+        clear: () => timers.clear(),
+      },
+    })
+    statusUi.syncNow()
+    expect(ui.widgetCalls.at(-1)?.content?.[0]).toContain("paused")
+    expect(timers.size).toBe(0)
+    status = "cancelled"
+    statusUi.syncNow()
+    expect(ui.widgetCalls.at(-1)?.content).toBeUndefined()
+    expect(timers.size).toBe(0)
+  })
+
   it("#given only suspended background children #when syncing #then no repaint timer runs", () => {
     // given one background child that is parked, not running
     const active = new Map<number, () => void>()
