@@ -1,8 +1,7 @@
 import { describe, expect, test } from "bun:test"
 
 import { drainFactsLaunches } from "./facts-drain"
-import { FactsExtractorRunner } from "./facts-runner"
-import { enqueue, fixture, runnerOptions } from "./facts-runner.test-support"
+import { enqueue, fixture, runnerOptions, FactsExtractorRunner } from "./facts-runner.test-support"
 import type { FactsLaunchResult } from "./facts-runner-types"
 
 /** Scripted launch outcomes: the drain is exercised on injected results, never on timing. */

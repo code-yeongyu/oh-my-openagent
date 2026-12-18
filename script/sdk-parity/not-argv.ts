@@ -59,7 +59,7 @@ export const NOT_ARGV: Readonly<Record<string, NotArgv>> = {
     reason: "engine RPC record types",
   },
   "packages/omo-senpi/src/components/thread/remote/alias-registry.ts": {
-    tokens: ["claim", "of", "release", "rename", "resolve"],
+    tokens: ["claim", "of", "release", "rename", "resolve", "transfer"],
     reason: "the alias service's HTTP routes",
   },
   "packages/senpi-desktop-engine/src/acquire.ts": {

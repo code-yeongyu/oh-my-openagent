@@ -7,6 +7,7 @@ import { integerOption, parseArgs, stateOption, THREAD_EXIT, validateThreadArgs 
 import { escapeForDisplay } from "./display-escape.js"
 import { isReadCursor } from "./thread-read-cursor.js"
 import { humanLines } from "./thread-output.js"
+import { agentDirUnexpectedLog } from "./thread-unexpected-log.js"
 
 export { THREAD_EXIT } from "./thread-args.js"
 
@@ -18,13 +19,14 @@ export { THREAD_EXIT } from "./thread-args.js"
  */
 
 const USAGE = [
-  "usage: omo thread <list|send|read|close|resume> [options] [--json]",
+  "usage: omo thread <list|send|read|close|resume|restart> [options] [--json]",
   "",
   "  list      [--all-scope] [--state opening|running|idle|inactive|archived[,...]]  (repeatable; default: all but archived)",
   "  send      <target> <text> [--mode auto|steer|follow_up] [--expected-turn <n>] [--idempotency-key <k>] [--collapse-key <k>]",
   "  read      <target> [--limit <items>] [--from-start] [--max-bytes <n>] [--cursor <c>]",
   "  close     <target> [--force | --graceful [--wait-ms <n>]] [--idempotency-key <k>]",
   "  resume    <target>  (interrupted runs only)",
+  "  restart   <target> [--interrupt] [--idempotency-key <k>]  (onto the engine installed on its device)",
   "",
   "  <target>/<session> takes a thread id, session id, alias, exact name, unique id prefix,",
   "                or <device>/<thread> (device: id, here, name or unique device id prefix)",
@@ -41,6 +43,19 @@ const COMMANDS = {
     booleans: [],
     arity: [1, 1],
     call: (sdk, p, _o, scope) => sdk.resume({ ...scope, thread: p[0] }),
+  },
+  // #15901: the thread_restart tool's body; --interrupt stops a running turn first instead of refusing it busy.
+  restart: {
+    values: ["--idempotency-key"],
+    booleans: ["--interrupt"],
+    arity: [1, 1],
+    call: (sdk, p, o, scope, flags) =>
+      sdk.restart({
+        ...scope,
+        thread: p[0],
+        ...(flags.has("--interrupt") ? { interrupt: true } : {}),
+        idempotency_key: o["--idempotency-key"],
+      }),
   },
   list: {
     values: ["--state"],
@@ -116,7 +131,7 @@ export function threadExitCode(result) {
   if (result?.kind === "ok") return THREAD_EXIT.ok
   const code = result?.error?.code
   // Nothing answering: no host, no device service to reach another device through, or this device signed out (#15689).
-  if (code === "host_unavailable" || code === "device_service_unavailable" || code === "signed_out")
+  if (code === "device_unavailable" || code === "device_service_unavailable" || code === "signed_out")
     return THREAD_EXIT.unavailable
   if (code === "internal_error") return THREAD_EXIT.failed
   return THREAD_EXIT.refused
@@ -176,6 +191,8 @@ export async function loadThreadSdk({
       user: who.user,
       env,
       ...(remote === undefined ? {} : { remote }),
+      // B8: an unexpected exception's text goes only to this owner-only file, which the fixed message names.
+      ...(typeof agentDir === "string" ? { onUnexpected: agentDirUnexpectedLog(agentDir) } : {}),
     }),
   }
 }

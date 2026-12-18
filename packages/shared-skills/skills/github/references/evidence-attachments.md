@@ -1,16 +1,21 @@
 # PR body evidence attachments
 
-When a PR body needs screenshots or terminal PNGs, host them as GitHub user attachments. Never commit temporary images, never use GitHub Releases for PR evidence, and never use external image hosts.
+When a PR body needs screenshots or terminal PNGs, attach them with `pr.attach`. It needs only the API token the skill already uses: no browser session, no page script, and no web form token.
 
-Uploading needs an authenticated GitHub web session (drive it with the `browser` skill); an API token alone is not enough. No token, cookie, form field or upload header may reach tool output, so the whole upload runs inside ONE in-page script that returns only the final asset URL:
+```js
+const { markdown } = await client.pr.attach({
+  repo: "owner/name",
+  number: 123,
+  files: [{ path: "/tmp/evidence/after.png", alt: "after: the dialog keeps focus" }],
+  appendToBody: true,
+})
+```
 
-1. Open the target PR or issue page in the signed-in session.
-2. Run one page-context script that takes the image bytes (base64) plus file name and content type, and inside the page:
-   - reads the page's file-attachment CSRF token and repository id from the DOM,
-   - `POST https://github.com/upload/policies/assets` (`repository_id`, `name`, `size`, `content_type`, the token as `authenticity_token`),
-   - uploads the bytes to the returned S3 URL with the returned form fields exactly as given,
-   - `PUT https://github.com/upload/assets/:id` with the returned `asset_upload_authenticity_token`,
-   - returns only the `https://github.com/user-attachments/assets/<uuid>` URL (or an error string without any header, token or form value).
-3. Put that URL in the PR body through `pr.edit` (read the body back with `pr.view` first so the edit keeps everything else).
+What it does:
 
-Never split these steps across calls, never print an intermediate response, and never log the script's inputs beyond the file name. If no authenticated browser session is available, leave the local evidence paths in the PR body and state the blocker.
+- Each image is committed to an assets ref outside every branch and tag (default `refs/pr-assets/<number>`), under a content-addressed path, as one commit per call. The PR's own branch never carries an image, and a branch list never shows the ref.
+- It returns `markdown` (and one `url` per image) that embeds each image by its commit-pinned `https://github.com/<owner>/<repo>/raw/<commit>/<path>` URL. With `appendToBody: true` the Markdown is appended to the PR body; otherwise place it yourself with `pr.edit` after reading the body back with `pr.view`.
+- Limits: PNG, JPEG, GIF or WebP (checked from the file's bytes), up to 10 images per call, 10 MiB each and 25 MiB together. A file over a limit or not an image is refused before anything is written.
+- Readers need read access to the repository to see the images, so on a private repository they render only for its collaborators.
+
+Never commit temporary images to the PR branch, never use GitHub Releases for PR evidence, and never use external image hosts.

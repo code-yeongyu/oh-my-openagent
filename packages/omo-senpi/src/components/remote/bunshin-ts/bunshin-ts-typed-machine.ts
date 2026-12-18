@@ -6,7 +6,7 @@ import type {
   StandaloneMachine,
 } from "../../../../vendor/bunshin-ts/index.js"
 
-import { deviceOperationError } from "./bunshin-ts-errors"
+import { deviceOperationError, type DeviceState } from "./bunshin-ts-errors"
 
 const FLEET = "the fleet"
 
@@ -19,23 +19,31 @@ const isMachine = (value: unknown): value is StandaloneMachine =>
 const deviceOf = (machine: StandaloneMachine): string => (machine.alias === "" ? machine.id : machine.alias)
 
 const typedCall =
-  (call: (...args: unknown[]) => unknown, operation: string, device: string, requestId?: string) =>
+  (
+    call: (...args: unknown[]) => unknown,
+    operation: string,
+    device: string,
+    requestId?: string,
+    deviceState?: () => DeviceState,
+  ) =>
   (...args: unknown[]): unknown => {
+    const failure = (error: unknown) => deviceOperationError(error, operation, device, requestId, deviceState?.())
     let result: unknown
     try {
       result = call(...args)
     } catch (error) {
-      throw deviceOperationError(error, operation, device, requestId)
+      throw failure(error)
     }
     if (isMachine(result)) return typedMachine(result)
     if (result instanceof Promise)
       return result.then(
         (value: unknown) => (isMachine(value) ? typedMachine(value) : value),
         (error: unknown) => {
-          throw deviceOperationError(error, operation, device, requestId)
+          throw failure(error)
         },
       )
-    if (typeof result === "function") return typedCall(result as (...a: unknown[]) => unknown, String(args[0]), device)
+    if (typeof result === "function")
+      return typedCall(result as (...a: unknown[]) => unknown, String(args[0]), device, undefined, deviceState)
     return result
   }
 
@@ -46,7 +54,13 @@ function typedMachine<Machine extends StandaloneMachine>(machine: Machine): Mach
     get(target, property) {
       const value: unknown = Reflect.get(target, property, target)
       if (typeof value !== "function" || typeof property !== "string") return value
-      return typedCall((...args) => Reflect.apply(value, target, args), property, device)
+      return typedCall(
+        (...args) => Reflect.apply(value, target, args),
+        property,
+        device,
+        undefined,
+        () => target.state,
+      )
     },
   })
 }

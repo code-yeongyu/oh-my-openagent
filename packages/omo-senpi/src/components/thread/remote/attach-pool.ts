@@ -46,7 +46,11 @@ export type AttachAddressed = (
   sessionId: string,
 ) => Promise<{ readonly attached: RemoteAttach; readonly key: string }>
 
-export type HeldAttach = { readonly session: PooledSession; readonly release: () => void }
+export type HeldAttach = {
+  readonly session: PooledSession
+  readonly release: () => void
+  readonly invalidate: () => void
+}
 
 // How long an attach nobody holds is kept: a send, then a read of the same session, reuse it (one round trip each, and
 // the held catalog), while a watch that stopped long ago no longer pins a remote stream. The catalog's own bound.
@@ -105,6 +109,12 @@ export function createAttachPool(
     let released = false
     return {
       session,
+      // A late refusal from another holder of this generation must not retire its replacement.
+      invalidate: () => {
+        if (released || entries.get(key) !== held) return
+        entries.delete(key)
+        held.evicted = true
+      },
       release: () => {
         if (released) return
         released = true
@@ -123,23 +133,6 @@ export function createAttachPool(
   }
   return {
     hold,
-    /**
-     * The other device no longer counts this attach (a command on it was refused attach_required): the next holder
-     * attaches again, and this one is detached once its last holder lets go.
-     */
-    evict: (device: string, sessionId: string) => {
-      const key = `${device}\u0000${sessionId}`
-      const entry = entries.get(key)
-      if (entry === undefined) return
-      entries.delete(key)
-      clearTimeout(entry.idle)
-      entry.evicted = true
-      if (entry.holders === 0)
-        void entry.opened.then(
-          (session) => session.attached.detach().catch(() => {}),
-          () => {},
-        )
-    },
     clear: () => {
       for (const entry of entries.values()) clearTimeout(entry.idle)
       entries.clear()

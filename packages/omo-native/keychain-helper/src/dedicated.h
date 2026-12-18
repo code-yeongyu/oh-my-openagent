@@ -3,6 +3,7 @@
 
 #include "omo-keychain.h"
 
+#define DEDICATED_ROOT_SUFFIX "/Library/Application Support/OmO/credential-keychain"
 #define DEDICATED_KEYCHAIN_NAME "omo-credentials.keychain-db"
 #define DEDICATED_KEY_NAME "unlock-key"
 #define DEDICATED_ACTIVE_NAME "active"

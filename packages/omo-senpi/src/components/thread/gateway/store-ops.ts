@@ -1421,6 +1421,20 @@ export async function claim(ctx: StoreContext, request: ClaimRequest): Promise<C
   return await transaction(ctx, "claim", (): ClaimOutcome => {
     const row = selectRow(ctx, request.delivery_id)
     if (row === undefined || row.state !== "queued") return { kind: "lost", state: row?.state ?? null }
+    // Registration and opening can both change after the pass's read. Check under the claim's
+    // write lock, leaving the marker and attempt count untouched for the rightful receiver.
+    if (request.incarnation !== undefined) {
+      const owner = ctx.sql.one(
+        ["incarnation", "endpoint_socket"],
+        "SELECT incarnation, endpoint_socket FROM session_meta WHERE durable_id = ?",
+        [row.target_durable_id],
+      )
+      // Legacy discovery has no published incarnation. A cleared endpoint retains its incarnation.
+      if (owner?.incarnation != null && (owner.incarnation !== request.incarnation || owner.endpoint_socket === null))
+        return { kind: "lost", state: row.state }
+      if (openingGated(ctx, row.target_durable_id, request.now))
+        return { kind: "lost", state: row.state, reason: "opening" }
+    }
     if (row.expires_at <= request.now) {
       transition(ctx, row, "refused", request.now, { reason: "expired" })
       unlinkMarker(ctx, row.target_durable_id, row.delivery_id)
@@ -1434,6 +1448,16 @@ export async function claim(ctx: StoreContext, request: ClaimRequest): Promise<C
     unlinkMarker(ctx, row.target_durable_id, row.delivery_id)
     return { kind: "claimed", row: selectRow(ctx, request.delivery_id) as DeliveryRow }
   })
+}
+
+export function openingGated(ctx: StoreContext, target: string, now: number): boolean {
+  return (
+    ctx.sql.one(
+      ["durable_id"],
+      "SELECT durable_id FROM woken_sessions WHERE durable_id = ? AND state = 'opening' AND lease_expires_at > ?",
+      [target, now],
+    ) !== undefined
+  )
 }
 
 export async function recordOutcome(ctx: StoreContext, request: RecordOutcomeRequest): Promise<ClaimOutcome> {

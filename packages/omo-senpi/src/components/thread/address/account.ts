@@ -69,17 +69,26 @@ function onAccount(
  * The device service state (`connected`, `plan_required`, ...) and this device's account id from the same status
  * round, so a caller that checks the relay needs no device read to know which device it is on.
  */
-export async function accountState(
-  client: RemoteClient,
-): Promise<{ readonly state: string; readonly here: string | null; readonly signInReason?: string } | RemoteFailure> {
+export async function accountState(client: RemoteClient): Promise<
+  | {
+      readonly state: string
+      readonly here: string | null
+      readonly signInReason?: string
+      readonly detail?: string
+    }
+  | RemoteFailure
+> {
   const status = await client.service.status()
   if (status.kind === "error") return status
   // omo#15863: why a sign_in_required service asks for sign-in, when it said (a 0.1.31+ service, asked by status.get).
   const reason = status.value.detail?.sign_in_reason
+  // #15128: the state's cause code (relay daemon #1548: `streams_not_ready`), when the service names one.
+  const detail = status.value.detail?.code
   return {
     state: status.value.state,
     here: status.value.device?.id ?? null,
     ...(reason === undefined ? {} : { signInReason: reason }),
+    ...(detail === undefined ? {} : { detail }),
   }
 }
 
@@ -188,7 +197,7 @@ const rosterRead = (remote: RemoteThreadSurface): Promise<readonly RemoteDevice[
   )
 
 /** The account from a roster alone, no listing read: what a resolution on this device's own book needs. */
-export function rosterAccount(here: string | null, roster: readonly RemoteDevice[] | undefined): Account {
+function rosterAccount(here: string | null, roster: readonly RemoteDevice[] | undefined): Account {
   const listing = { rows: [], incomplete: [] }
   const online = (roster ?? []).map((device) => ({ id: device.device, online: device.online }))
   return {

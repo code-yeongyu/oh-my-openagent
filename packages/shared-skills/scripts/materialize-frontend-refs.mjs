@@ -1,7 +1,7 @@
 import { existsSync, mkdirSync, readFileSync, readdirSync, rmSync, writeFileSync } from "node:fs"
 import { dirname, join } from "node:path"
 import { fileURLToPath, pathToFileURL } from "node:url"
-import { frontendSkillRoot, thirdPartyMaterializeMap, uiUxDbScripts, upstreamsRoot } from "./frontend-refs-manifest.mjs"
+import { frontendSkillRoot, thirdPartyMaterializeMap, upstreamsRoot } from "./frontend-refs-manifest.mjs"
 
 function upstreamPopulated(name) {
   const dir = join(upstreamsRoot, name)
@@ -15,7 +15,7 @@ function quoteYamlScalar(value) {
 }
 
 export function normalizeSkillFrontmatter(content) {
-  return content.replace(/^description:\s+([^"'\[{\|>][^\r\n]*)$/m, (_match, description) => {
+  return content.replace(/^description:\s+([^"'[{|>][^\r\n]*)$/m, (_match, description) => {
     return `description: ${quoteYamlScalar(description.trim())}`
   })
 }
@@ -25,19 +25,8 @@ export function isSkillMarkdownSourcePath(sourcePath) {
   return normalizedPath === "SKILL.md" || normalizedPath.endsWith("/SKILL.md")
 }
 
-const uiUxDbSiblingImport = new RegExp(
-  `^(?:from|import) (?:${uiUxDbScripts.map((name) => name.replace(/\.py$/, "")).join("|")})\\b`,
-  "m",
-)
-
-// The skill tree ships inside the signed desktop bundle (#11373): a sibling import must not leave __pycache__ next to it.
-function disableSiblingBytecodeWrites(content) {
-  return content.replace(uiUxDbSiblingImport, (line) => `import sys\nsys.dont_write_bytecode = True\n${line}`)
-}
-
 function materializedContent(relTarget, sourcePath) {
   const content = readFileSync(sourcePath, "utf8")
-  if (relTarget.startsWith("references/ui-ux-db/scripts/")) return disableSiblingBytecodeWrites(content)
   const isDesignpowersSkillReference =
     relTarget.startsWith("references/designpowers/vendor/skills/") &&
     relTarget.endsWith("/reference.md") &&
@@ -59,7 +48,6 @@ export function materializeFrontendRefs({ strict = false, targetRoot = frontendS
     return { materialized: 0, skipped: true }
   }
 
-  rmSync(join(targetRoot, "references", "ui-ux-db"), { recursive: true, force: true })
   rmSync(join(targetRoot, "references", "designpowers", "vendor"), { recursive: true, force: true })
 
   let materialized = 0

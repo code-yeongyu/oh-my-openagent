@@ -1,3 +1,4 @@
+import type { UnexpectedPort } from "../../omo-sdk/unexpected-port"
 import type { EntryPageRead, EntryRead } from "../paged-reader"
 import type { AddressBookHost, DiskSession } from "../address-book"
 import type { ThreadActivity } from "../contracts/state"
@@ -21,6 +22,7 @@ import type { RemoteThreadSurface } from "../remote/ports"
 import type { SessionWatchHandlers, SessionWatchOutcome } from "../control/wait-settled"
 
 export type ThreadHostSession = {
+  readonly dormant?: boolean
   /** A verified turn answered discovery after this terminal missed its socket deadline. */
   readonly busyTurn?: true
   readonly row_evidence?: import("./row-liveness").RowLiveness | undefined
@@ -74,6 +76,7 @@ export type ThreadHostSession = {
 export type ThreadSessionPort = Pick<
   ThreadHost,
   | "readEntryPage"
+  | "getEntries"
   | "getMessages"
   | "getState"
   | "resumeGuarded"
@@ -88,6 +91,7 @@ export type ThreadSessionPort = Pick<
   | "wake"
   | "releaseSession"
   | "closeSession"
+  | "unloadSession"
   | "watchSession"
 >
 
@@ -103,6 +107,8 @@ export type ThreadHostView = {
 }
 
 export type ThreadHostViewRequest = {
+  /** Each live endpoint's reply, for callers whose deadline may precede another endpoint's timeout. */
+  readonly onEndpoint?: (sessions: readonly ThreadHostSession[]) => void
   /**
    * Answer the view even when no endpoint answered, instead of raising that failure: for a send,
    * nothing live is the offline case (`queued_offline`), not an error.
@@ -140,6 +146,11 @@ export type ThreadHost = {
     sessionId: string,
     read: EntryRead,
   ) => Promise<EntryPageRead | { readonly kind: "unsupported" }>
+  readonly getEntries?: (
+    sessionId: string,
+    page: { since?: string; before?: string; tail?: number; limit?: number; maxBytes?: number },
+    durableId: string,
+  ) => Promise<import("../remote/ports").JsonObject>
   readonly getMessages: (sessionId: string) => Promise<readonly ThreadTranscriptEntry[]>
   readonly getState: (
     sessionId: string,
@@ -217,6 +228,11 @@ export type ThreadHost = {
     durable_session_id?: string,
   ) => Promise<SessionWatchOutcome>
   /** Ends one session on its host for every client that holds it; hosts only, a terminal keeps its own session. */
+  readonly unloadSession?: (
+    sessionId: string,
+    durableId: string,
+    options: { interrupt?: boolean; force?: boolean; clear_queue?: boolean; children?: "refuse" | "detach" },
+  ) => Promise<import("../remote/ports").JsonObject>
   readonly closeSession?: (
     sessionId: string,
     durable_session_id?: string,
@@ -238,6 +254,8 @@ export type ThreadHost = {
 export type ThreadToolSurfaceOptions = {
   readonly onReadFailure?: (line: string) => void
   readonly env?: Readonly<Record<string, string | undefined>>
+  /** Where an unexpected exception goes (security ruling B8): the engine's local log; never into a tool answer. */
+  readonly onUnexpected?: UnexpectedPort
   /** Reads the sender's `provenance.workspaces` table; absent, only the sender's environment and git classify it. */
   readonly loadProvenanceWorkspaces?: ProvenanceRuntime["loadWorkspaces"]
   /** Receives a degraded-classification diagnostic; the send goes on either way. */
