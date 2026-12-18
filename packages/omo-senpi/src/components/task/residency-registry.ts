@@ -52,6 +52,7 @@ function toResidentHandle(handle: ManagedChildHandle | undefined): ResidentHandl
   const kind = handle.kind ?? "in-process"
   return {
     task_id: handle.task_id,
+    ...(handle.runPause === undefined ? {} : { runPause: handle.runPause }),
     ...(handle.reconcileInputs === undefined ? {} : { reconcileInputs: handle.reconcileInputs }),
     ...(handle.markStopping === undefined ? {} : { markStopping: () => handle.markStopping?.() }),
     ...(handle.hostEndAnswered === undefined ? {} : { hostEndAnswered: () => handle.hostEndAnswered?.() === true }),

@@ -13,6 +13,7 @@ export type NativeResumeResult =
  * task-parent run hold (senpi#3811); a child on an older engine exposes none of it.
  */
 export type NativeRunPause = {
+  cancelForRun?(owner: RunPauseOwner): Promise<unknown>
   pauseForRun(owner: RunPauseOwner): Promise<EngineInheritReceipt>
   resumeForRun(request: {
     readonly parentSessionId: string
@@ -53,9 +54,22 @@ function native(child: ManagedChildHandle): NativeRunPause {
   return child.runPause
 }
 
+// A Stop can already be installed on the engine while its acknowledgement is still in flight.
+const nativeOwners = new WeakMap<NativeRunPause, RunPauseOwner>()
+
+export function nativeRunOwner(native: NativeRunPause | undefined): RunPauseOwner | undefined {
+  return native === undefined ? undefined : nativeOwners.get(native)
+}
+
 /** The production ChildPausePort: every call goes to the child's own engine, never a local stand-in. */
 export const nativeChildPausePort: ChildPausePort = {
-  pauseForRun: async (child, owner) => native(child).pauseForRun(owner),
+  async pauseForRun(child, owner) {
+    const port = native(child)
+    nativeOwners.set(port, owner)
+    const ack = await port.pauseForRun(owner)
+    if ("refused" in ack && nativeOwners.get(port) === owner) nativeOwners.delete(port)
+    return ack
+  },
   async resumeTurn(child, request) {
     const result = await native(child).resumeForRun({
       parentSessionId: request.parentSessionId,
@@ -64,6 +78,10 @@ export const nativeChildPausePort: ChildPausePort = {
       childSeqCutoff: request.childSeqCutoff,
     })
     if (!result.released) throw new NativeResumeRefusedError(child.task_id, result.reason)
+    const port = native(child)
+    const owner = nativeOwners.get(port)
+    if (owner?.parentSessionId === request.parentSessionId && owner.parentPauseSeq === request.parentPauseSeq)
+      nativeOwners.delete(port)
     if ("otherHoldLive" in result) return { otherHoldLive: true }
     return { turnId: result.turnId, outcome: result.outcome }
   },
