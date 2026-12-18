@@ -57,7 +57,7 @@ describe("facts payload byte cap", () => {
         const real = create(options)
         return {
           start: async (spec: ChildSpec) => {
-            const payload = await readFile(join(spec.cwd, "facts-payload.json"), "utf8")
+            const payload = await readFile(join(spec.sessionDir, "facts-payload.json"), "utf8")
             filePayloads.push(payload)
             promptPayloads.push(spec.prompt.slice(spec.prompt.indexOf("\n\n") + 2))
             return real.start(spec)
@@ -93,7 +93,7 @@ describe("facts payload byte cap", () => {
         const real = create(options)
         return {
           start: async (spec: ChildSpec) => {
-            payloads.push(await readFile(join(spec.cwd, "facts-payload.json"), "utf8"))
+            payloads.push(await readFile(join(spec.sessionDir, "facts-payload.json"), "utf8"))
             return real.start(spec)
           },
         }
