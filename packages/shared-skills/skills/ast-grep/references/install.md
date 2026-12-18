@@ -38,12 +38,12 @@ brew install ast-grep                  # Linuxbrew
 nix-shell -p ast-grep
 ```
 
-> **Linux gotcha**: the binary is named `sg`, but on most Linux systems `sg` is also the **`setgroups` command** from `util-linux`. The shell sees `setgroups` first and ignores ast-grep. Two options:
+> **Binary name & Linux gotcha**: since `ast-grep 0.45.0`, `ast-grep` is the canonical command name across all platforms — `sg` is deprecated and prints a deprecation warning, and on most Linux systems `sg` also collides with the **`setgroups` command** from `util-linux`. Two options:
 >
 > 1. Always invoke `ast-grep` (full name).
-> 2. Add an alias: `alias sg=ast-grep` in your `~/.bashrc` / `~/.zshrc`.
+> 2. Add an alias if needed: `alias sg=ast-grep` in your `~/.bashrc` / `~/.zshrc`.
 >
-> The `ast_grep_helper.py` script in `scripts/` already handles this — when it sees `sg` on PATH on Linux, it runs `--version` and rejects the binary if it isn't ast-grep.
+> The `ast_grep_helper.py` script in `scripts/` already handles this — it prefers the standalone `ast-grep` binary and, when it sees `sg` on PATH on Linux, runs `--version` and rejects the binary if it isn't ast-grep.
 
 ### Windows
 
@@ -94,7 +94,7 @@ If every package manager fails:
 #      app-aarch64-pc-windows-msvc.zip       Windows ARM64
 
 # 2. Download and extract:
-VERSION=0.45.0
+VERSION=0.51.4
 TRIPLE=aarch64-apple-darwin
 curl -fsSL "https://github.com/ast-grep/ast-grep/releases/download/${VERSION}/app-${TRIPLE}.zip" -o /tmp/ast-grep.zip
 unzip /tmp/ast-grep.zip -d /tmp/ast-grep
@@ -124,8 +124,8 @@ Requires Rust 1.74+. Slowest path; only useful when you need a specific commit o
 ## Verifying the install
 
 ```bash
-ast-grep --version            # or `sg --version`
-# ast-grep 0.45.0
+ast-grep --version            # or `sg --version` (deprecated since 0.45.0)
+# ast-grep 0.51.4
 ```
 
 Then sanity-check a real query:
