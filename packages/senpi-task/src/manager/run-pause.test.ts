@@ -48,6 +48,35 @@ describe("manager run pause capacity and turn ownership", () => {
     expect(await terminal).toMatchObject({ status: "completed", final_response: "finished normally" })
   })
 
+  test("#given a held child #when the runner reports a kill #then it leaves the pause and settles as killed", async () => {
+    const cwd = tempProject()
+    const runner = new FakeRunner()
+    const manager = createTaskManager({
+      cwd,
+      store: createTaskRecordStore(ownedTaskState(cwd)),
+      config: settings(),
+      planner: categoryPlanner(),
+      runners: { "in-process": runner, process: runner },
+      childPausePort: {
+        pauseForRun: async () => ({ childSeq: 1 }),
+        resumeTurn: async () => ({ otherHoldLive: true }),
+        holdInput: async () => ({ kind: "held", entryId: "g", duplicate: false }),
+      },
+    })
+    const started = await manager.start(baseSpec())
+    if (started.kind !== "started") throw new Error(started.kind)
+    const id = started.task_id
+    const terminal = manager.waitFor(id)
+    await manager.pauseTask(id, { parentSessionId: "parent-1", parentPauseSeq: 1, runRef: { kind: "task", id } })
+    runner.handles
+      .get(id)
+      ?.settle({ status: "error", killed: true, failure: { kind: "child-prompt-failed", message: "killed by signal" } })
+    const ended = await terminal
+    expect(ended).toMatchObject({ status: "error", killed: true })
+    expect(ended.run_pause).toBeUndefined()
+    expect(manager.concurrency?.leaseState(id, 0)).toBeUndefined()
+  }, 3000)
+
   test("#given a paused child #when cancelled through the manager #then it becomes terminal and releases every lease", async () => {
     const { manager, store } = makeManager()
     const started = await manager.start(baseSpec())

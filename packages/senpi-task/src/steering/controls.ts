@@ -1,3 +1,4 @@
+import { cancelOwner, cancelRunHold } from "../pause/cancel-run-hold"
 import { log } from "@oh-my-opencode/utils"
 import { isHostSessionRecord } from "../lifecycle/host-session"
 import { defaultTeardownStepDeadline, withinTeardownBudget } from "../lifecycle/teardown-budget"
@@ -166,6 +167,9 @@ export function createSteeringControls(
     // From here no transport recovery may bring the child back: a host that crashes before the stop
     // lands is reached again only to end the session (omo#9403).
     handle?.markStopping?.()
+    const owner = cancelOwner(record, handle?.runPause)
+    if (owner !== undefined && handle?.runPause?.cancelForRun !== undefined)
+      await cancelRunHold(owner, async () => handle.runPause?.cancelForRun?.(owner), port.abortDeadline)
     // An exited RPC child's abort rejection must not skip destruction and leak residency.
     if (handle !== undefined && options?.abort !== "skip") {
       try {
@@ -251,7 +255,7 @@ export function createSteeringControls(
       }
     }
     void stop
-      .call(handle)
+      .call(handle, cancelOwner(record, handle.runPause))
       .then(finish, finish)
       .catch((error: unknown) => {
         log("senpi-task deferred cancel of an unreachable child failed", {

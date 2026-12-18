@@ -25,7 +25,7 @@ export function isRevivalCandidate(record: TaskRecord, parentSessionId: string):
   return (
     record.parent_session_id === parentSessionId &&
     isSuspendedResidency(record.residency_state) &&
-    REVIVABLE_STATUSES.has(record.status) &&
+    (REVIVABLE_STATUSES.has(record.status) || (record.status === "paused" && record.cancel_requested !== undefined)) &&
     record.killed !== true
   )
 }

@@ -101,6 +101,23 @@ describe("session shutdown of a deliberately stopped task's session", () => {
     })
   }
 
+  test("#given a killed owner #when shutdown finds a paused child #then it cancels and disposes the child", async () => {
+    const { store, lifecycle } = await world("error", true)
+    store.transition(CHILD_TASK, {
+      type: "pause",
+      timestamp: new Date(0).toISOString(),
+      run_pause: {
+        parent_session_id: PARENT_SESSION,
+        parent_pause_seq: 1,
+        run_ref: { kind: "task", id: CHILD_TASK },
+      },
+    })
+    await lifecycle.suspendOnSessionShutdown({ parentSessionId: PARENT_SESSION, reason: "quit" })
+    const ended = store.load(CHILD_TASK)
+    expect(ended).toMatchObject({ status: "cancelled", residency_state: "disposed" })
+    expect(ended?.run_pause).toBeUndefined()
+  })
+
   test("#given the session's own task completed #when it quits #then its hosted child detaches so task_send can still collect it", async () => {
     const { host, store, lifecycle } = await world("completed")
     const detached = host.waitForConnections(0)

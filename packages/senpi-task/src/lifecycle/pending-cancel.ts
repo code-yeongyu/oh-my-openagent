@@ -36,6 +36,6 @@ export async function finishPendingCancel(
       payload: { previous_status: record.status, finished_on: "revival", ...(reason === undefined ? {} : { reason }) },
     })
   }
-  await destroyResidentTask(context, record.task_id, "cancel")
+  await destroyResidentTask(context, record.task_id, "cancel", { record })
   return { task_id: record.task_id, kind: "resumed", reason: "pending cancel finished" }
 }
