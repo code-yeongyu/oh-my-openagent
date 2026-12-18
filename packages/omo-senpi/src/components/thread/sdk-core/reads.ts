@@ -156,7 +156,7 @@ async function readLocated(
   callerId: string,
   signal?: AbortSignal,
 ): Promise<ThreadToolResult> {
-  const located = await locateControl(options, current, value.thread, value.all_scope, callerId)
+  const located = await locateControl(options, current, value.thread, value.all_scope, callerId, "read")
   if (located.kind === "error") return located.result
   const proof = readProof(options, current, located)
   if (located.kind === "ended" && located.row !== undefined && options.remote !== undefined) {
