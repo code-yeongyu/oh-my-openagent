@@ -7,6 +7,19 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+## [5.1.150] - 2026-12-18
+
+**Background memory jobs no longer leave Claude Code or Codex Desktop sessions or folder-trust prompts.** Facts extraction now runs its child from one stable per-agent work directory on a session that keeps no transcript, so the Claude lane writes no `~/.claude/projects` record for it (with senpi#8860) and Codex Desktop has nothing to import. Run artifacts still live in the per-run directory. ([code-yeongyu/senpi#8850](https://github.com/code-yeongyu/senpi/issues/8850)) ([#17074](https://github.com/code-yeongyu/oh-my-openagent/pull/17074))
+
+### Added
+
+- The bundled `github` skill attaches PR evidence images without a browser: `pr.attach` commits them to `refs/pr-assets/<number>` (outside every branch) and returns Markdown that embeds them, optionally appending it to the PR body. The evidence reference no longer reads a web form token from the page. A pull request closed without merging has its assets ref deleted. ([#17105](https://github.com/code-yeongyu/oh-my-openagent/pull/17105), fixes [#17104](https://github.com/code-yeongyu/oh-my-openagent/issues/17104))
+
+### Changed
+
+- The computer-use engine now waits for the cursor to land before clicking a visible target. Pressing stop during the glide cancels the click. Hidden targets, typing and legacy calls skip the wait. ([#17058](https://github.com/code-yeongyu/oh-my-openagent/pull/17058))
+- OmO Native telemetry sent to the collector now carries the same event names and properties as the direct PostHog rows (schema 5): providers and connected-account counts as named value lists, the UTC offset in minutes instead of a time-zone name, and the wave-size histogram as eight integer buckets. Unknown providers never leave the machine. ([#15990](https://github.com/code-yeongyu/oh-my-openagent/pull/15990), part of [#15976](https://github.com/code-yeongyu/oh-my-openagent/issues/15976))
+
 ## [5.1.148] - 2026-12-18
 
 ### Changed
