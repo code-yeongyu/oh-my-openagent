@@ -56,6 +56,16 @@ describe("the local API mapping", () => {
     expect(failureFromError(new LocalApiError(local, "x"), false).code).toBe(remote)
   })
 
+  test("an offline refusal keeps its code and has a known outcome even for a command", () => {
+    const failure = failureFromError(new LocalApiError("device_offline", "nothing queued"), true)
+    expect(failure).toMatchObject({
+      code: "device_offline",
+      details: { local_api_code: "device_offline" },
+    })
+    expect(failure.uncertain).toBeUndefined()
+    expect(exitCodeOf(failure)).toBe(3)
+  })
+
   test("#given request_timeout #then a read is a plain timeout, a mutator or a command an uncertain one with its command id", () => {
     expect(failureFromError(new LocalApiError("request_timeout", "x"), false)).toMatchObject({ code: "timeout" })
     expect(failureFromError(new LocalApiError("request_timeout", "x"), false).uncertain).toBeUndefined()

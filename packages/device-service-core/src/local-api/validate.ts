@@ -1,4 +1,4 @@
-// Vendored from sisyphuslabs/omo-relay-daemon@23f50ae4b8a9f857c4d693b6fc9ce25c88e3913e packages/local-api/src/validate.ts
+// Vendored from sisyphuslabs/omo-relay-daemon@eada9b6f55ec7743bf000c6e18d1e844c4b364cb packages/local-api/src/validate.ts
 import { LocalApiError } from "./errors.ts";
 import type {
   Empty,
@@ -15,7 +15,9 @@ import type {
 } from "./protocol.ts";
 import { LOCAL_UPLOAD_PARTS_MAX } from "./upload.ts";
 import { EVENT_KINDS, validateEventFields } from "./validate-events.ts";
+import { attachState, handLinkState, remoteCommandsState } from "./validate-control.ts";
 import { sessionWakeState } from "./validate-session-wake.ts";
+import { hostedAttachmentState } from "./validate-hosted-attachment.ts";
 import {
   absolutePath,
   bool,
@@ -171,23 +173,6 @@ const empty = (v: unknown): Empty => {
   return {};
 };
 const one = (v: unknown, name: string): unknown => known(v, [name], [], "data")[name];
-const attachState = (v: unknown) => {
-  const m = known(v, ["attached", "changedAt"], [], "data");
-  const changedAt = m["changedAt"];
-  return {
-    attached: bool(m["attached"], "attached"),
-    changedAt: typeof changedAt === "string" ? changedAt : fail("changedAt"),
-  };
-};
-const remoteCommandsState = (v: unknown) => {
-  const m = known(v, ["enabled", "changedAt", "overridden"], [], "data");
-  const changedAt = m["changedAt"];
-  return {
-    enabled: bool(m["enabled"], "enabled"),
-    changedAt: typeof changedAt === "string" ? changedAt : fail("changedAt"),
-    overridden: bool(m["overridden"], "overridden"),
-  };
-};
 const DATA: { readonly [T in RequestType]: (v: unknown) => ResponseData[T] } = {
   authenticate: empty,
   "status.get": statusOf,
@@ -226,6 +211,9 @@ const DATA: { readonly [T in RequestType]: (v: unknown) => ResponseData[T] } = {
   "control.remote_commands.set": remoteCommandsState,
   "control.session_wake.get": sessionWakeState,
   "control.session_wake.set": sessionWakeState,
+  "control.hand_link.get": handLinkState,
+  "control.hand_link.set": handLinkState,
+  "hosted.attachment": hostedAttachmentState,
   "session.endpoints": endpointsData,
   "session.locate": (v) => refOf(v, "session.locate data"),
   ...MACHINE_DATA,

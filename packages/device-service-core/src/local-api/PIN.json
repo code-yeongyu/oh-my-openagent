@@ -1,6 +1,6 @@
 {
   "upstream": "sisyphuslabs/omo-relay-daemon",
-  "upstreamCommit": "23f50ae4b8a9f857c4d693b6fc9ce25c88e3913e",
+  "upstreamCommit": "eada9b6f55ec7743bf000c6e18d1e844c4b364cb",
   "importRewrites": [
     {
       "from": "@sisyphuslabs/relay-spec/proto",
@@ -12,7 +12,7 @@
     }
   ],
   "ported": {
-    "spec-proto.ts": "sisyphuslabs/omo-relay-spec@139d0f83a6a4127b1afae3bc8d5e25c2eb9a0ca3 packages/relay-proto/src (vendor/relay-spec/PIN.json at the commit above)"
+    "spec-proto.ts": "sisyphuslabs/omo-relay-spec@9452c07953678c1476f3ec0e4e5c67e8a17d16cb packages/relay-proto/src (vendor/relay-spec/PIN.json at the commit above)"
   },
   "files": [
     {
@@ -131,8 +131,8 @@
     },
     {
       "upstreamPath": "packages/local-api/src/protocol-control.ts",
-      "sha256": "5a5c4881ca407490a25a676e8ecbef8381d861a3618ff83d3cc6180245b2993a",
-      "gitBlobSha1": "ce344a9a59059bf0f1cfb78e008c8327f2900611",
+      "sha256": "c3f7440050a13eacb4038cfc4098af30c7d35eb1d56c0b93ee8523c4180751c3",
+      "gitBlobSha1": "0c1d81517ca5ad395198ddfbece8a2a8c477c991",
       "importRewrite": false
     },
     {
@@ -179,8 +179,8 @@
     },
     {
       "upstreamPath": "packages/local-api/src/protocol.ts",
-      "sha256": "903f8367e8669c694e793140c720279c56f3d7387139d31606429cbc89a151c3",
-      "gitBlobSha1": "e93d89ef1931d055408dfbdc8a63d2630ab88ff6",
+      "sha256": "cf59e09762f8362ead8df32bf046a377b81247779ca042c2d7ad6e3ef26f5aa3",
+      "gitBlobSha1": "488411a24e5cd732e8148b4d7d0e1f33ae5dd655",
       "importRewrite": false
     },
     {
@@ -203,14 +203,20 @@
     },
     {
       "upstreamPath": "packages/local-api/src/upload.ts",
-      "sha256": "646e94a6fe868569ca68b001712b1cc5cf16f3b615a4b58187241510a4c56fe6",
-      "gitBlobSha1": "1110aec602fec4f9994b3df79ffefb11ac198e2a",
+      "sha256": "ee7d8d22b5633c411f35edb5e6b515b1a92bf82642a4f83b8f35751e5a2a6ee0",
+      "gitBlobSha1": "1db4b712471937fb22536c4b77c1231510752bdc",
       "importRewrite": true
     },
     {
       "upstreamPath": "packages/local-api/src/validate-command.ts",
       "sha256": "3e0100d885939c7bfc57f5b88333785010a189a45b31cf6a3973fa6523a10926",
       "gitBlobSha1": "68ec4af87dbb47da7141a53a39091acf42c6d5f7",
+      "importRewrite": false
+    },
+    {
+      "upstreamPath": "packages/local-api/src/validate-control.ts",
+      "sha256": "6f2c5b07434d9542459e932792258a59d6dd6e43f362463d8c9a2b616df9ed4e",
+      "gitBlobSha1": "f17f4848641b39d1a40a593c2653abc366248f82",
       "importRewrite": false
     },
     {
@@ -244,9 +250,21 @@
       "importRewrite": true
     },
     {
+      "upstreamPath": "packages/local-api/src/validate-hosted-attachment.ts",
+      "sha256": "b9e587f4a85552a2c3d501be0d4bada20465b6338e16ea152ba012ba932fb7fa",
+      "gitBlobSha1": "dd9b391632524202bb47c58aa5b7172a35d0dee9",
+      "importRewrite": false
+    },
+    {
       "upstreamPath": "packages/local-api/src/validate-listing-row.ts",
       "sha256": "fbe85f3c60bafc72e66b2e27f3b4431226aa8002452df1f525b8ca2047bd1f47",
       "gitBlobSha1": "87b154becbf09a3229438d9b1d9293edfd9bd48a",
+      "importRewrite": true
+    },
+    {
+      "upstreamPath": "packages/local-api/src/validate-listing.ts",
+      "sha256": "bd74e2a257b58ced4cbd9d324048b9927b90144745cada27d82c75b2892c661d",
+      "gitBlobSha1": "d04adce2997c9439ad5c4d5e615f73aa8d8be93b",
       "importRewrite": true
     },
     {
@@ -275,8 +293,8 @@
     },
     {
       "upstreamPath": "packages/local-api/src/validate-requests.ts",
-      "sha256": "0b2b77bb1a789a1478535d1ac1adff7fbaeb71e95f9e5f5859d51f76f93aaba5",
-      "gitBlobSha1": "98298235ec11f0f82bad36e3ae89dbd1250f0a77",
+      "sha256": "9f9311469fc8f144909191d54396755bd831ab71ba36f1af242e1b1b460b6d73",
+      "gitBlobSha1": "7a9391737636b4d50a894bf3299cf60b4bcfb1fc",
       "importRewrite": true
     },
     {
@@ -293,8 +311,8 @@
     },
     {
       "upstreamPath": "packages/local-api/src/validate-shapes.ts",
-      "sha256": "afdf907fc15072e021cd9491dc1e734afe7e4ccd16236923f4daab750c99f5e7",
-      "gitBlobSha1": "560fc7b4da97d1823a80d957ca68e578734d1554",
+      "sha256": "744835cfe36f378ddf9a29d7b590e78afba34f9686aef1e111ed9e5accf94b7f",
+      "gitBlobSha1": "221e4c093166d314db03c42dc6b496908fcf8269",
       "importRewrite": true
     },
     {
@@ -317,14 +335,14 @@
     },
     {
       "upstreamPath": "packages/local-api/src/validate.ts",
-      "sha256": "3c1456c1309fc144cdb57c2356a19bd33566c2c3986e5240928fd7a5c31107d9",
-      "gitBlobSha1": "81d75f250db997a87fdbb9f18fc68ab212c09d36",
+      "sha256": "41f3ef8cc217597b90000adeab5a4c97f0fbd83f089cfea32a35611b32f0be21",
+      "gitBlobSha1": "3a7bb40353e02a4fbe3e0f7a2f41ff0a16d6d960",
       "importRewrite": false
     },
     {
       "upstreamPath": "packages/local-api/src/vocabulary.ts",
-      "sha256": "82137c9901b7cee0be060f4ad0ca48845b7994e5a04ff6254294989c1344bea0",
-      "gitBlobSha1": "7962375c67c3b392a548debc95be9536ae6f0e64",
+      "sha256": "08a0a936d88315f865fc25802f5587d91ae8c3bdf5130066c47254a7c5bddb6e",
+      "gitBlobSha1": "3499e3d40ad5fe8b88a221fc88682d88a76e68d8",
       "importRewrite": false
     }
   ]
