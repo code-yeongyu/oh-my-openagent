@@ -357,15 +357,55 @@ describe("gateway store retention", () => {
       db.transaction(() => {
         // Many NULL delivery_id receipts must never break NOT IN semantics.
         for (let i = 0; i < 40; i++) {
-          addReceipt.run("session:A", "thread_list", receiptDigest("session:A", "thread_list", `null-${i}`), null, t0, t0, sweepNow + DAY)
+          addReceipt.run(
+            "session:A",
+            "thread_list",
+            receiptDigest("session:A", "thread_list", `null-${i}`),
+            null,
+            t0,
+            t0,
+            sweepNow + DAY,
+          )
         }
         // Duplicate live receipts referencing the same delivery_id.
-        addReceipt.run("session:A", "deliver", receiptDigest("session:A", "deliver", "dup-1"), "d-live-dup-receipt", t0, t0, sweepNow + DAY)
-        addReceipt.run("session:B", "deliver", receiptDigest("session:B", "deliver", "dup-2"), "d-live-dup-receipt", t0, t0, sweepNow + DAY)
+        addReceipt.run(
+          "session:A",
+          "deliver",
+          receiptDigest("session:A", "deliver", "dup-1"),
+          "d-live-dup-receipt",
+          t0,
+          t0,
+          sweepNow + DAY,
+        )
+        addReceipt.run(
+          "session:B",
+          "deliver",
+          receiptDigest("session:B", "deliver", "dup-2"),
+          "d-live-dup-receipt",
+          t0,
+          t0,
+          sweepNow + DAY,
+        )
         // Live receipt under a non-deliver operation referencing a delivery_id.
-        addReceipt.run("device:peer", "outcome_notice", receiptDigest("device:peer", "outcome_notice", "n-1"), "d-live-notice-receipt", t0, t0, sweepNow + DAY)
+        addReceipt.run(
+          "device:peer",
+          "outcome_notice",
+          receiptDigest("device:peer", "outcome_notice", "n-1"),
+          "d-live-notice-receipt",
+          t0,
+          t0,
+          sweepNow + DAY,
+        )
         // Expired receipt is removed in the same sweep, allowing its old delivery to be pruned immediately.
-        addReceipt.run("session:A", "deliver", receiptDigest("session:A", "deliver", "exp-1"), "d-expired-receipt", t0, t0, sweepNow)
+        addReceipt.run(
+          "session:A",
+          "deliver",
+          receiptDigest("session:A", "deliver", "exp-1"),
+          "d-expired-receipt",
+          t0,
+          t0,
+          sweepNow,
+        )
       })()
       addReceipt.finalize()
 
