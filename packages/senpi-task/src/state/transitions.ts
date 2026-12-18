@@ -28,8 +28,9 @@ function transitionStatus(transition: TaskTransition, current: TaskStatus): Task
       return "interrupted"
     case "lose":
       return "lost"
-    case "evict":
     case "dispose":
+      return current === "paused" ? "cancelled" : current
+    case "evict":
     case "persist_only":
     case "detach_rpc":
     case "mark_resident":
@@ -120,9 +121,13 @@ function applyTransitionFields(record: TaskRecord, transition: TaskTransition): 
     case "evict":
     case "dispose":
     case "mark_resident":
-    case "pause":
-    case "unpause":
       return record
+    case "pause":
+      return transition.run_pause === undefined ? record : { ...record, run_pause: transition.run_pause }
+    case "unpause": {
+      const { run_pause: _released, ...resumed } = record
+      return resumed
+    }
     default:
       return assertNever(transition)
   }
@@ -173,9 +178,9 @@ export function transitionTaskRecord(record: TaskRecord, transition: TaskTransit
   const nextResidency = transitionResidency(transition, record.residency_state)
   const withFields = applyTransitionFields(record, transition)
   const entersTerminal = terminalStatuses.has(nextStatus) && !terminalStatuses.has(record.status)
-  const { provisional_exit: _provisionalExit, ...confirmedFields } = withFields
+  const { provisional_exit: _provisionalExit, run_pause: _ended, ...confirmedFields } = withFields
   const nextRecord = {
-    ...(entersTerminal || transition.type === "start" ? confirmedFields : withFields),
+    ...(terminalStatuses.has(nextStatus) || transition.type === "start" ? confirmedFields : withFields),
     status: nextStatus,
     residency_state: nextResidency,
     updated_at: transition.timestamp,
@@ -222,7 +227,7 @@ export function markRecordLostForReconciliation(
     }
   }
 
-  const { provisional_exit: _provisionalExit, ...withoutProvisionalExit } = record
+  const { provisional_exit: _provisionalExit, run_pause: _ended, ...withoutProvisionalExit } = record
   const nextRecord = {
     ...withoutProvisionalExit,
     status: "lost" as const,
@@ -260,7 +265,7 @@ function isStatusTransitionAllowed(current: TaskStatus, transition: TaskTransiti
         current === "running" ||
         (current === "pending" && transition.failure_kind === "suspended_unresumable") ||
         // A paused child its run's Resume could not restore ends here instead of staying paused (#12249).
-        (current === "paused" && transition.failure_kind === "session_unavailable")
+        (current === "paused" && (transition.killed === true || transition.failure_kind === "session_unavailable"))
       )
     case "lose":
       return false

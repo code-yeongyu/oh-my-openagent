@@ -329,7 +329,9 @@ export function createOutcomeTracker(ports: OutcomeTrackerPorts): OutcomeTracker
           ports.usageLimits?.endProbe(taskId, epoch)
           return await settleStopped(taskId, handle, model, epoch, stopped)
         }
-        const paused = ports.pauseSettlement?.(taskId, epoch)
+        // A process kill ends the child itself, even when its last turn was held for a run.
+        const killed = outcome.status === "error" && outcome.killed === true
+        const paused = killed ? undefined : ports.pauseSettlement?.(taskId, epoch)
         if (paused !== undefined) {
           if (await settlePaused(ports, taskId, handle, epoch, paused)) return
           if (turns.get(taskId) !== tracking) return
@@ -345,7 +347,7 @@ export function createOutcomeTracker(ports: OutcomeTrackerPorts): OutcomeTracker
           const commit = (): void => {
             if (turns.get(taskId) !== tracking) return
             const stopped = ports.stopSettlement?.(taskId)
-            const paused = ports.pauseSettlement?.(taskId, epoch)
+            const paused = killed ? undefined : ports.pauseSettlement?.(taskId, epoch)
             const settling =
               stopped !== undefined
                 ? settleStopped(taskId, handle, model, epoch, stopped)
@@ -359,7 +361,7 @@ export function createOutcomeTracker(ports: OutcomeTrackerPorts): OutcomeTracker
               log("senpi-task manager error outcome tracking failed", { taskId, error: String(error) })
             })
           }
-          if (!provisional.defer(input, owned, commit)) commit()
+          if ((killed && owned.status === "paused") || !provisional.defer(input, owned, commit)) commit()
           return
         }
 
