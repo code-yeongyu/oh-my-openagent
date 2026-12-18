@@ -82,8 +82,8 @@ export interface RemoteCommandDependencies {
    * module paths sit inside the executable and resolve to nothing on disk.
    */
   readonly packageRoot?: string
-  /** `status` only: this device's units as its service manager reports them, read by remote-cli (omo#13594). */
-  readonly localUnits?: LocalStatus
+  /** Only a successful status response displays the service manager's local units (omo#13594, #17143). */
+  readonly readLocalUnits?: () => Promise<LocalStatus | undefined>
   /** `status` failure only: the device service instance's Windows task state; test seam (omo#16122). */
   readonly windowsTaskState?: () => WindowsTaskState
   /** `status` failure only: the command that re-enables the disabled Windows task, from device-service-core (omo#16122). */
@@ -287,9 +287,10 @@ async function runRead(client: RemoteClient, parsed: Parsed, dependencies: Remot
   const now = dependencies.now()
   switch (parsed.command) {
     case "status": {
-      const local = dependencies.localUnits
+      const answer = await client.service.status()
+      const local = answer.kind === "ok" ? await dependencies.readLocalUnits?.() : undefined
       return show(
-        await client.service.status(),
+        answer,
         (status) => {
           const pending = dependencies.readPendingUpdate?.(dependencies.stateDir, status.service_version)
           const extra: (readonly [string, string])[] = [
