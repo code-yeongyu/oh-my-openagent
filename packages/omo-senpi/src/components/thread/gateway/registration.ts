@@ -85,14 +85,19 @@ export type ControlSession = {
   readonly notify?: (text: string) => void
 }
 
-export function controlSessionOf(eventCtx: unknown): ControlSession | undefined {
+export function controlSessionOf(eventCtx: unknown, hostSocket: string | undefined): ControlSession | undefined {
   if (typeof eventCtx !== "object" || eventCtx === null) return undefined
   const context = eventCtx as {
+    readonly mode?: unknown
     readonly sessionManager?: unknown
     readonly isIdle?: unknown
     readonly ui?: unknown
     readonly cwd?: unknown
   }
+  // Senpi installs no endpoint in print/JSON mode. Its RPC registrar needs the host's public socket.
+  // Deciding here keeps their unused sessions in memory without delaying a reachable session's first wake.
+  if (context.mode === "print" || context.mode === "json" || (context.mode === "rpc" && hostSocket === undefined))
+    return undefined
   const manager = context.sessionManager as
     { readonly getSessionId?: unknown; readonly getSessionFile?: unknown } | undefined
   if (typeof manager?.getSessionId !== "function") return undefined
