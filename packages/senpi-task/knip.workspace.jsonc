@@ -185,8 +185,6 @@
     "packages/senpi-task/src/runners/rpc/model-admission.ts": ["PROBE_TIMEOUT_MS"],
     // pre-existing at origin dev 4686e425b5: unused export(s) PROBE_TIMEOUT_MS
     "packages/senpi-task/src/runners/rpc/model-catalog-probe.ts": ["PROBE_TIMEOUT_MS"],
-    // pre-existing at origin dev 4686e425b5: unused export(s) buildModelCatalogArgs
-    "packages/senpi-task/src/runners/rpc/spawn.ts": ["buildModelCatalogArgs"],
     // pre-existing at origin dev 4686e425b5: unused export(s) AWAITING_INPUT_REASONS, createTaskId, TRANSPORT_LOST_REASON, MODEL_START_FAILURE_REASONS, HOST_START_FAILURE_REASONS
     "packages/senpi-task/src/state/index.ts": ["AWAITING_INPUT_REASONS", "createTaskId", "TRANSPORT_LOST_REASON", "MODEL_START_FAILURE_REASONS", "HOST_START_FAILURE_REASONS"],
     // pre-existing at origin dev 4686e425b5: unused export(s) MODEL_START_FAILURE_REASONS

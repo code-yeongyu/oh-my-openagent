@@ -32,7 +32,9 @@ export const OUTPUTS: readonly SdkOutput[] = [
     // query/limit, set_model reasoning, create all_scope and their schema text the remote SDK carries; bun 1.4.5)
     // 384,354 with #16252 (#15812), measured: dev 319f9ab0ef at 392,040 -> 382,306 (-9,734; the thread refusal templates
     // load from the thread client sidecar omo-ai ships instead of shipping here) + 2 KB margin; bun 1.4.5
-    ceiling: 384_354,
+    // 387,129 with #16547 (#15901), measured: dev 051cf00cf7 at 383,440 -> 385,081 (+1,641; the threads.restart call, its
+    // input checks and refusal shapes, and the in-use reading the remote SDK carries) + 2 KB margin; bun 1.4.5
+    ceiling: 387_129,
   } /* train 19: 586,705 + #15519 +940 + #14490 +2,210 + #15735 +54 + 78 B from #15794/#15725/dev (LEAD tolerance <100 B) */,
   // 1,256,607 at train 18 (#15762 f40497b4b6), measured: +8,261 B all train-brought, mostly #15762 enrollment grant and
   // device invite (enrollment-grant.ts +1,682, invite-sign-in.ts +1,324, codes.ts +1,041); #15737 adds 0 B to it.

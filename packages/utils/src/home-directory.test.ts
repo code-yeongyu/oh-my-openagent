@@ -1,7 +1,8 @@
 import { describe, expect, test } from "bun:test"
 import { homedir } from "node:os"
+import { join, resolve } from "node:path"
 
-import { userHomeDir } from "./home-directory"
+import { omoHomeDir, userHomeDir } from "./home-directory"
 
 describe("userHomeDir", () => {
   test("#given HOME is set on POSIX #when resolving #then HOME wins over the OS answer", () => {
@@ -29,5 +30,17 @@ describe("userHomeDir", () => {
     expect(userHomeDir(env, "linux")).toBe("/first")
     env["HOME"] = "/second"
     expect(userHomeDir(env, "linux")).toBe("/second")
+  })
+})
+
+describe("omoHomeDir (#17049)", () => {
+  test("#given OMO_HOME is unset or blank #when resolving #then it is the home's .omo", () => {
+    expect(omoHomeDir({}, "/u")).toBe(join("/u", ".omo"))
+    expect(omoHomeDir({ OMO_HOME: "  " }, "/u")).toBe(join("/u", ".omo"))
+  })
+
+  test("#given OMO_HOME is set #when resolving #then it replaces the home's .omo whatever home is passed", () => {
+    expect(omoHomeDir({ HOME: "/u", OMO_HOME: "/app/omo" })).toBe(resolve("/app/omo"))
+    expect(omoHomeDir({ OMO_HOME: "/app/omo" }, "/other")).toBe(resolve("/app/omo"))
   })
 })

@@ -98,7 +98,7 @@ for (const api of ["sdk", "tool"] as const)
       describe(liveListing ? "on the listed key" : "after recovery", () => {
         test.each([
           ["refused", "capability_missing", "scope_denied"],
-          ["refused", "request_timeout", "host_unavailable"],
+          ["refused", "request_timeout", "device_unavailable"],
           ["uncertain", "delivered_unconfirmed", "delivered_unconfirmed"],
         ] as const)("a write ending %s/%s is never repeated", async (kind, reason, code) => {
           const w = scenario(api, "route_unlisted", ["owner"], { kind, reason }, liveListing)

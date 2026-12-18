@@ -43,12 +43,14 @@ fn with_display_awake(mut session: crate::Session) -> crate::Session {
 }
 
 impl crate::Session {
-    /// Every session is built here, so the lease hooks are installed on its own funnel.
+    /// Every session is built here, so the lease hooks are installed on its own funnel and the
+    /// guard's self set is computed over the backend's own world.
     pub(crate) fn build(
         backend: Box<dyn Backend>,
         guard: omo_computer_safety::Guard,
         funnel: crate::mutate::Funnel,
     ) -> Self {
+        let guard = guard.in_world_of(backend.as_ref());
         with_display_awake(Self {
             backend,
             guard,

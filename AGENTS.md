@@ -422,7 +422,6 @@ When the `dev` push run of `ci.yml` ends red, `auto-revert.yml` opens a revert P
 | `lint-workflows.yml` | push/PR touching `.github/workflows/**` | actionlint only (`shellcheck=""` disables shellcheck) |
 | `web-ci.yml` | push/PR to master/dev touching `packages/web/**`, `docs/**`, or the workflow file itself | format-check, lint, type-check, next build, opennextjs-cloudflare build |
 | `web-deploy.yml` | push to master/dev touching `packages/web/**`, `docs/**`, or the workflow file itself, OR manual dispatch | OpenNext build on InstaBox (no key), then a hosted `deploy` job runs `wrangler deploy` from the build's archive after a sha256 check (`.github/scripts/cloudflare-worker-bundle.sh`; `omo-production` environment, `CLOUDFLARE_API_TOKEN` scoped to Workers scripts + omo.dev zone routes); dispatch `dry_run` proves that path without the token (#16412) |
-| `package-labels.yml` | issues opened/edited | Auto-applies package labels to issues (PR labels: `pr-automation.yml`) |
 | `stats.yml` | weekly cron (Sun) / dispatch | Runs `script/stats.ts` (npm + GitHub-release download counts) |
 
 ## CHANGELOG FRAGMENTS

@@ -1,4 +1,5 @@
 import { existsSync } from "@oh-my-opencode/memory-core/fs"
+import { refreshableModelCatalog } from "@oh-my-opencode/senpi-task"
 import { join } from "node:path"
 import { memoryHookChecker } from "./spawn-supervisor-support"
 
@@ -18,7 +19,6 @@ import { resolveAgentReflectionSettings } from "../reflection-settings"
 import { createRunWorktree } from "./create-run-worktree"
 import { resolveAndPreflightMemoryLaunch } from "./memory-launch-preflight"
 import { MemoryModelExhaustedError, type MemoryModelChain } from "./memory-model-attempts"
-import type { MemoryLaunchRoute } from "./fork-cost"
 import { prepareReflectionCandidateSpawn } from "./reflection-spawn-input"
 import type { ReflectionModelResolution } from "./resolve-model"
 import { readRunJson } from "./run-artifacts"
@@ -33,13 +33,13 @@ import { runReflectionChild, SUPERVISOR_EXIT_PREFIX } from "./spawn"
 export async function executeReflectionRun(input: {
   readonly run: ReservedRun
   readonly resolution: Extract<ReflectionModelResolution, { readonly kind: "resolved" }>
-  readonly route?: MemoryLaunchRoute
   readonly loaded: SenpiOmoConfigResult
   readonly startedAt: string
   readonly options: SenpiSubprocessRunnerOptions
   readonly now: () => number
   readonly finalizationContext: () => RunFinalizationContext
   readonly appendLaunched: () => Promise<void>
+  readonly onDispatch: () => void
 }): Promise<ExecutionResult | ReflectionRunResult> {
   const { run, resolution, loaded, options } = input
   const repo = new GitMemoryRepo({ dir: options.identity.paths.repo, agentId: options.identity.id })
@@ -67,6 +67,7 @@ export async function executeReflectionRun(input: {
       ...resolution.fallbacks,
     ]
     const env = options.env ?? process.env
+    const catalog = refreshableModelCatalog(options.resolveModelRegistry())
     let launched = false
     await (options.resolveAndPreflightLaunch ?? resolveAndPreflightMemoryLaunch)({
       candidates,
@@ -75,6 +76,7 @@ export async function executeReflectionRun(input: {
       env,
       envFlag: "SENPI_MEMORY_REFLECTION",
       configSources: loaded.sources,
+      ...(catalog === undefined ? {} : { catalog }),
       warn: (message, details) => options.logger?.warn(message, details),
       surfaceName: "reflection",
       attempt: async (candidate, attemptNumber, nextAttempt) => {
@@ -85,12 +87,7 @@ export async function executeReflectionRun(input: {
           )
           hardDeadlineAt = previous.hardDeadlineAt
         }
-        const parentSessionFile = input.route?.route === "fork" ? options.resolveParentSessionFile?.() : undefined
-        const parentCwd = input.route?.route === "fork" ? options.cwd : undefined
         const spawnArgs = await prepareReflectionCandidateSpawn({
-          ...(parentSessionFile === undefined
-            ? {}
-            : { fork: { parentSessionFile, ...(parentCwd === undefined ? {} : { parentCwd }) } }),
           run,
           worktree: activeWorktree,
           mergePolicy: reflection.merge,
@@ -110,6 +107,7 @@ export async function executeReflectionRun(input: {
           await input.appendLaunched()
           launched = true
         }
+        input.onDispatch()
         return runReflectionChild(spawnArgs, {
           terminationGraceMs: options.terminationGraceMs,
           maxOutputBytes: options.maxOutputBytes,

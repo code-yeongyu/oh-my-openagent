@@ -36,7 +36,8 @@ describe("omo-native: the user's root telemetry switch", () => {
       writeConfig(home, DESKTOP_ACCEPTED)
       const env = consentedEnv(home, { OMO_PROFILE: "omo-desktop" })
 
-      expect(isOmoNativeTelemetryEnabled({}, {}, env)).toBe(true)
+      // The event's cwd is the sandbox home, so the project-config walk never climbs into the machine's own ~/.omo (#14187).
+      expect(isOmoNativeTelemetryEnabled({}, { cwd: home }, env)).toBe(true)
     })
   })
 
@@ -44,7 +45,7 @@ describe("omo-native: the user's root telemetry switch", () => {
     await withTempAgentDir(async (home) => {
       writeConfig(home, { telemetry: { enabled: false } })
 
-      expect(isOmoNativeTelemetryEnabled({}, {}, consentedEnv(home))).toBe(false)
+      expect(isOmoNativeTelemetryEnabled({}, { cwd: home }, consentedEnv(home))).toBe(false)
     })
   })
 
@@ -53,7 +54,7 @@ describe("omo-native: the user's root telemetry switch", () => {
       writeConfig(home, { telemetry: { enabled: false }, ...DESKTOP_ACCEPTED })
       const env = consentedEnv(home, { OMO_PROFILE: "omo-desktop" })
 
-      expect(isOmoNativeTelemetryEnabled({}, {}, env)).toBe(false)
+      expect(isOmoNativeTelemetryEnabled({}, { cwd: home }, env)).toBe(false)
     })
   })
 

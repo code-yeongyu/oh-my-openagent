@@ -29,6 +29,7 @@ import type { AdmissionBarrier, ResumeCredential } from "../pause/admission-barr
 import type { HeldStart, StartAdmission } from "./start-admission"
 import type { HostLivenessStatus } from "../runners/rpc-host/handle-heartbeat"
 import type { OwnerResumeFence } from "./owner-resume"
+import type { RefreshableModelCatalog } from "../senpi/catalog-refresh"
 
 export type { ExecutionMode, ExecutionModeGate } from "./execution-mode"
 
@@ -301,6 +302,9 @@ export type TaskManagerOptions = {
   readonly store: TaskRecordStore
   readonly runners: Readonly<Record<ExecutionMode, ManagedRunner>>
   readonly planner: ChildPlanner
+  // The live registry's refreshable catalog: a spawn planned as model_unavailable is re-planned once after one
+  // refresh, so a stale extension catalog never refuses a model its provider serves (#16731).
+  readonly modelCatalog?: () => RefreshableModelCatalog | undefined
   readonly config: OmoTaskSettings
   readonly cwd: string
   readonly now?: () => number
