@@ -183,7 +183,9 @@ is adopted once into `~/.omo/agent` (marker `.adopted-from-omo-flat`; sessions, 
 are not copied). If neither branded layout exists, the engine falls back to `~/.senpi/agent`
 without copying it, so an older standalone install keeps working. Set `OMO_CODING_AGENT_DIR` to
 override the location; the legacy `SENPI_*` and `PI_*` variables are still read when the `OMO_*`
-one is unset.
+one is unset. To move everything omo keeps under `~/.omo` (runtime, agent dir, config, account and
+device-service state, caches), for example in an app that bundles its own omo, set `OMO_HOME=<dir>` or
+pass `--omo-home <dir>`; see [the omo home](../reference/omo-home.md).
 
 **Older machines: the global `omo` name is already taken.** oh-my-openagent/oh-my-opencode 4.19.4 and earlier ship their own global `omo` command. A raw `npm i -g omo-ai` on such a machine fails with EEXIST, and a raw `bun add -g --trust omo-ai` succeeds while the old command keeps winning on PATH, so `omo --version` still prints `4.19.4`. `bunx oh-my-openagent install --platform=native` (`npx` without bun) handles it: it removes that one stale `omo` entry (the old package and its other commands stay), installs `omo-ai`, and then verifies `omo --version`. If another `omo` still shadows it, the installer prints the exact `export PATH=...` line to fix the order. When you later remove the old package: `bun remove -g oh-my-openagent` leaves omo-ai's `omo` alone, but `npm uninstall -g oh-my-openagent` deletes every bin name the old package declared, including the `omo` that npm-installed omo-ai now owns, so run `npm i -g omo-ai` again right after it.
 

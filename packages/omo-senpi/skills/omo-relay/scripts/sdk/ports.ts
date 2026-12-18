@@ -49,6 +49,7 @@ export type ThreadRow = {
   readonly thread: string
   readonly name: string
   readonly machine?: string
+  readonly device?: string
 }
 
 export type ThreadListOptions = {

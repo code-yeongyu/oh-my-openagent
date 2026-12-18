@@ -23,7 +23,7 @@ const pr = await client.pr.view({ repo: "owner/name", number: 123 })
 5. **A WRITE THAT FAILS WITH `server` OR `network` MAY HAVE LANDED.** Writes are never retried for you. Read the target back (`issue.view({ comments: 3 })`, `pr.view`) before sending it again, or you post it twice.
 6. **BEFORE CREATING OR CONFIGURING A REPO, READ THE REFERENCE FOR THAT STEP.** Creating one, description, topics, README, merge options, labels, secrets: [references/repo-setup.md](references/repo-setup.md). Rulesets and branch protection: [references/branch-rules.md](references/branch-rules.md). Workflow files and action pins: [references/workflows.md](references/workflows.md).
 7. **CHANGE REPO SETTINGS ONLY WHERE THE TASK OWNS THE REPO.** Visibility, rulesets, secrets, Actions and merge options on a shared repo are the owner's call: read and report, write on their word.
-8. **PR BODY SCREENSHOTS GO THROUGH `pr.attach` ONLY.** It commits them to an assets ref outside every branch and embeds them by URL; never commit images to the PR branch, never use Releases or an external host: [references/evidence-attachments.md](references/evidence-attachments.md).
+8. **PR BODY SCREENSHOTS NEVER SCRAPE PAGE TOKENS OR COMMIT TO THE PR BRANCH.** For repositories that require `https://github.com/user-attachments/assets/<uuid>` URLs, upload through the `browser` skill's native file input (`setInputFiles` / `requestHelp`) without reading `authenticity_token` or cookies; where repository policy allows non-branch asset refs (`refs/pr-assets/<number>`), use `pr.attach`. Never commit images to the PR branch, never use Releases or an external host: [references/evidence-attachments.md](references/evidence-attachments.md).
 
 ## Pull requests, issues, runs
 
@@ -35,7 +35,7 @@ const pr = await client.pr.view({ repo: "owner/name", number: 123 })
 | `gh pr list`, `gh pr status` | `pr.list`, `pr.status` | items carry `headSha`, `baseSha`, `state: "merged"`, `mergedAt`, `mergeCommit`; `truncated` says the limit cut the list; `author`, `label`, `search` and merged-only also return `total` |
 | `gh pr diff` | `pr.files`, `pr.diff` | read `files` first; `diff` is capped by `maxBytes` |
 | `gh pr create / edit / comment / ready / close / reopen` | `pr.create` `pr.edit` `pr.comment` `pr.ready` `pr.close` | `comment.editId` replaces a comment; `ready.undo` turns it back into a draft; reopen is `edit({ state: "open" })` |
-| PR screenshots (gh has no command) | `pr.attach` | images go to an assets ref outside every branch; returns embeddable `markdown`, `appendToBody` adds it to the PR body |
+| PR screenshots (gh has no command) | `pr.attach` or `browser` native file input | `pr.attach` commits to `refs/pr-assets/<number>` outside every branch and returns embeddable `markdown`; when a repo requires `user-attachments/assets/<uuid>` URLs, use the `browser` skill's file-input flow (never scrape `authenticity_token`) |
 | `gh pr review / update-branch / revert / lock / unlock` | `pr.review` `pr.updateBranch` `pr.revert` `pr.lock` `pr.unlock` | `review.comments` puts comments on lines of the diff; `updateBranch.expectedHeadSha` refuses a moved head with kind `conflict` |
 | review feedback (gh has no command) | `pr.reviews` `pr.replyToThread` `pr.resolveThread` `pr.dismissReview` | `reviews` returns review bodies and line threads with `resolved` and `outdated`; `unresolvedOnly: true` is the list still to handle; reply first, then resolve |
 | `gh pr checkout` | `pr.checkout` | runs git in the `dir` you pass |

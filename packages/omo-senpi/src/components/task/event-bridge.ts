@@ -324,8 +324,17 @@ export function wireEventBridge(
       if (ctx.config.getFlag(TASK_USAGE_HINT_FLAG) === false) return undefined
       const sessionId = liveSessionId ?? "unknown-session"
       if (!guidanceGuard(sessionId)) return undefined
-      pi.sendMessage({ customType: "senpi-task.usage", content: TASK_USAGE_GUIDANCE, display: false, details: {} }, {})
-      return undefined
+      // Returned, not sent: a sendMessage from here queues behind a turn that is already streaming and
+      // wakes one more turn with nothing to do (#16986). The returned message rides this turn's prompt.
+      return {
+        message: {
+          customType: "senpi-task.usage",
+          content: TASK_USAGE_GUIDANCE,
+          display: false,
+          details: {},
+          placement: "before-prompt" as const,
+        },
+      }
     },
     { previewSafe: true },
   )

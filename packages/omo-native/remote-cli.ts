@@ -102,14 +102,13 @@ export async function runRemoteVerb(dependencies: RemoteVerbDependencies, args: 
       recordFailure = error instanceof Error ? error.message : String(error)
     }
   }
-  const localUnits = parsed.command === "status" ? await dependencies.coldWake.status() : undefined
   // The task of the device service instance this command talks to (omo#16914).
   const task = deviceServiceUnitNames(dependencies.stateDir).windowsRelayTask
   const code = await runLocalRemoteVerb(
     {
       ...dependencies,
       localSessions: dependencies.localSessions ?? thisDeviceSessions,
-      ...(localUnits === undefined ? {} : { localUnits }),
+      readLocalUnits: () => dependencies.coldWake.status(),
       // Asked only when status fails to reach the service (a PowerShell call of up to 3 s), never on success.
       windowsTaskState: dependencies.windowsTaskState ?? (() => queryWindowsRelayTask({ task })),
       windowsTaskEnableCommand: windowsRelayTaskEnableCommand(task),

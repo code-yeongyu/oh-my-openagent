@@ -3,7 +3,7 @@
 // time on argv buildSenpiArgs already rewrote (senpi#7493, senpi#7537).
 import "@code-yeongyu/senpi/program-resume-startup"
 import { existsSync } from "node:fs"
-import { userHomeDir } from "../utils/src/home-directory"
+import { omoHomeDir } from "../utils/src/home-directory"
 import { dirname, join } from "node:path"
 import { fileURLToPath } from "node:url"
 import {
@@ -27,7 +27,7 @@ import {
 import { startCompiledAutoUpdate } from "./compiled-auto-update"
 import { migrateLegacyBunGlobalManifest } from "./bin/lib/legacy-bun-global-migration.js"
 import { removeLegacyServiceCredentials } from "./bin/lib/legacy-service-credentials.js"
-import { adoptLegacyFlatState, canonicalAgentDir } from "./bin/lib/agent-dir.js"
+import { adoptLegacyFlatState, applyOmoHomeFlag, canonicalAgentDir, OmoHomeFlagError } from "./bin/lib/agent-dir.js"
 import { readJson, releaseBanner } from "./bin/lib/package-paths.js"
 import { remapSenpiEnvironment } from "./compiled-environment"
 import { SERVICE_ACCOUNTS_OPEN } from "../omo-opencode/src/cli/service-auth/commands"
@@ -452,6 +452,15 @@ async function answerUnderRefusedTrust(args: string[]): Promise<boolean> {
 }
 
 async function main(): Promise<void> {
+  // #17049: first, so every step below - provisioning included - resolves the omo home the caller chose.
+  try {
+    applyOmoHomeFlag()
+  } catch (error) {
+    if (!(error instanceof OmoHomeFlagError)) throw error
+    process.stderr.write(`omo: ${error.message}\n`)
+    process.exitCode = 2
+    return
+  }
   const help = hostHelp(process.argv.slice(2))
   if (help !== undefined) {
     console.log(help)
@@ -517,8 +526,7 @@ async function main(): Promise<void> {
   const manifest = JSON.parse(await embeddedText(manifestFile)) as EmbeddedManifest
   const runningExecutable = runningExecutablePath()
   const expected = join(
-    userHomeDir(),
-    ".omo",
+    omoHomeDir(),
     "binary-runtime",
     manifest.omoAiVersion,
     process.platform === "win32" ? "omo.exe" : "omo",
@@ -528,7 +536,13 @@ async function main(): Promise<void> {
   // be a side effect of the (now-skipped) re-exec; only the re-exec (relocate) is deferred here, so an
   // already-provisioned install keeps the fast-path's no-re-exec speed.
   if (launch.provision) {
-    await provisionLauncher({ manifest, embedded, launcher: runningExecutable, runtime: expected, home: userHomeDir() })
+    await provisionLauncher({
+      manifest,
+      embedded,
+      launcher: runningExecutable,
+      runtime: expected,
+      omoHome: omoHomeDir(),
+    })
   }
   const args = process.argv.slice(2)
   if (args.length === 1 && args[0] === "--help") {
