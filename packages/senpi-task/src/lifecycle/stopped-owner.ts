@@ -46,11 +46,10 @@ export async function stopOwnedChildren(
     if (context.registry.get(record.task_id) === undefined && record.status !== "pending") continue
     try {
       if (record.status === "pending") context.dequeuePending(record.task_id)
-      if (record.status === "pending" || record.status === "running" || record.status === "paused")
-        cancelChild(context, record.task_id, reason)
+      if (record.status === "pending" || record.status === "running") cancelChild(context, record.task_id, reason)
       // Read after the cancel: a launch that admitted the pending child meanwhile has registered it by now.
       context.registry.get(record.task_id)?.markStopping?.()
-      await destroyResidentTask(context, record.task_id, "cancel", { record })
+      await destroyResidentTask(context, record.task_id, "cancel")
       disposed += 1
     } catch (error) {
       failures.push({ task_id: record.task_id, error: String(error) })

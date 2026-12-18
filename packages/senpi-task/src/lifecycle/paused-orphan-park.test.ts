@@ -53,21 +53,6 @@ function pausedOrphan(withTranscript: boolean) {
 // The owning process died while its run held this child paused (a parent restart). Disposing it
 // threw away work the run's own Resume would have restored from the transcript (omo#12080).
 describe("a paused child whose owner process is gone", () => {
-  for (const state of ["resident", "persisted_only"] as const) {
-    test(`#given a ${state} paused child with cancellation accepted #when the parent restarts #then it ends without a Resume`, async () => {
-      const h = pausedOrphan(true)
-      h.store.mutate(h.taskId, (fresh) => ({
-        ...fresh,
-        residency_state: state,
-        cancel_requested: { requested_at: new Date(1).toISOString() },
-      }))
-      await h.lifecycle.reconcileOnSessionStart("s1")
-      const ended = h.store.load(h.taskId)
-      expect(ended).toMatchObject({ status: "cancelled", residency_state: "disposed" })
-      expect(ended?.run_pause).toBeUndefined()
-    })
-  }
-
   test("#given a transcript #when session start reconciles #then it stays paused with its run owner, parked for the run's Resume", async () => {
     // given
     const h = pausedOrphan(true)

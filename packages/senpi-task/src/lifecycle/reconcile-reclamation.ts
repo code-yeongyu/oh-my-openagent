@@ -114,13 +114,6 @@ export async function settlePausedOrphan(
   claimed: TaskRecord,
   sessionPath: string | undefined,
 ): Promise<ReconcileOutcome> {
-  if (claimed.cancel_requested !== undefined)
-    return reviveClaimed(
-      context,
-      claimed,
-      claimed.execution_mode === "process" ? "rpc_detached" : "persisted_only",
-      sessionPath,
-    )
   if (sessionPath === undefined) {
     await destroyResidentTask(context, claimed.task_id, "reconcile_lost")
     return { task_id: claimed.task_id, kind: "resumed", reason: "non-revivable orphan disposed" }
@@ -168,9 +161,7 @@ export async function reviveClaimed(
   if (
     !isClaimHeld(context, fresh, claimed.parent_session_id) ||
     fresh.killed === true ||
-    (!REVIVABLE_STATUSES.has(fresh.status) &&
-      !terminalAllowed &&
-      !(fresh.status === "paused" && fresh.cancel_requested !== undefined))
+    (!REVIVABLE_STATUSES.has(fresh?.status ?? "pending") && !terminalAllowed)
   ) {
     return rollbackOrDeferred(context, claimed.task_id, rollbackResidency, lostClaim(), claimed)
   }

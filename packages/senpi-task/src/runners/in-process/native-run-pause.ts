@@ -8,7 +8,6 @@ import type { RunnerOutcome } from "./child-handle"
  * pinned engine may predate them; the in-process runner exposes native pause only when all exist.
  */
 export type RunHoldSession = {
-  cancelForRun?(owner: RunPauseOwner): Promise<unknown>
   pauseForRun?(owner: RunPauseOwner): Promise<EngineInheritReceipt>
   resumeForRun?(request: {
     parentSessionId: string
@@ -34,13 +33,10 @@ export function createInProcessRunPause(
   session: RunHoldSession,
   watchEngineTurn: () => EngineTurnWatch,
 ): NativeRunPause | undefined {
-  const { cancelForRun, pauseForRun, resumeForRun, holdInput, pauseView } = session
+  const { pauseForRun, resumeForRun, holdInput, pauseView } = session
   if (pauseForRun === undefined || resumeForRun === undefined || holdInput === undefined || pauseView === undefined)
     return undefined
   return {
-    ...(cancelForRun === undefined
-      ? {}
-      : { cancelForRun: (owner: RunPauseOwner) => cancelForRun.call(session, owner) }),
     pauseForRun: (owner) => pauseForRun.call(session, owner),
     async resumeForRun(request) {
       const watch = watchEngineTurn()

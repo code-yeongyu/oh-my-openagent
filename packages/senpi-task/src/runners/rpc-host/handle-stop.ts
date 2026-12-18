@@ -1,5 +1,3 @@
-import { cancelHostHold } from "../../pause/cancel-run-hold"
-import type { RunPauseOwner } from "../../pause/ports"
 import type { ChildExitOutcome } from "../types"
 import { sessionExitFacts } from "./exit-mapping"
 import type { HostSessionPort } from "./handle-port"
@@ -29,7 +27,7 @@ export interface HandleStop {
   endOnHost(client: HostSessionPort): Promise<void>
   stopUnreached(): void
   recoveryEnded(adopted: boolean): void
-  stopWhenReachable(owner?: RunPauseOwner): Promise<void>
+  stopWhenReachable(): Promise<void>
 }
 
 /**
@@ -41,13 +39,11 @@ export interface HandleStop {
  */
 export function createHandleStop(host: HandleStopHost): HandleStop {
   let requested = false
-  let held: RunPauseOwner | undefined
 
   // A cancel or terminate ends the session as terminated; a plain close() that a recovery overlapped
   // still ends as the clean close it asked for.
   const endOnHost = async (client: HostSessionPort): Promise<void> => {
     const kind = requested || host.intent() !== "closed" ? "terminated" : "closed"
-    if (held !== undefined) await cancelHostHold(held, client)
     if (await endSessionOnHost({ taskId: host.taskId, closeGraceMs: host.closeGraceMs, port: () => client }, kind))
       host.markHostEndAnswered()
     if (kind === "closed") host.settleClosed()
@@ -70,8 +66,7 @@ export function createHandleStop(host: HandleStopHost): HandleStop {
       if (adopted) void endOnHost(host.port())
       else stopUnreached()
     },
-    stopWhenReachable: async (owner) => {
-      held = owner
+    stopWhenReachable: async () => {
       // Marked first: a transport that drops while the session is being ended must find the stop
       // already recorded, so the recovery it starts ends the child instead of resuming it.
       markStopping()

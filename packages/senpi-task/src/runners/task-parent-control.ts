@@ -2,7 +2,6 @@ import type { EngineHoldInputResult, EngineResumeReceipt, ObservedHold, RunPause
 
 export type TaskParentCommand =
   | { readonly type: "set_client_info"; readonly width: number; readonly capabilities: readonly ["task_parent"] }
-  | ({ readonly type: "cancel_for_run" } & RunPauseOwner)
   | ({ readonly type: "pause_for_run" } & RunPauseOwner)
   | {
       readonly type: "resume_for_run"
@@ -74,15 +73,6 @@ export function createTaskParentControl(wire: TaskParentWire) {
       )
         throw new TaskParentControlError("protocol_error")
       return { childSeq: data.childSeq }
-    },
-    async cancelForRun(owner: RunPauseOwner): Promise<void> {
-      await identify()
-      const response = await wire.send({ type: "cancel_for_run", ...owner })
-      if (!response.success) throw rejection(response.error)
-      const data = response.data
-      if (!isRecord(data)) throw new TaskParentControlError("protocol_error")
-      if (data.released !== true && !(data.released === false && data.reason === "not_held"))
-        throw new TaskParentControlError("request_rejected")
     },
     async resumeForRun(request: {
       readonly parentSessionId: string

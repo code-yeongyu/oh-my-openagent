@@ -72,9 +72,7 @@ function emptySessionTasksText(otherSessionCount: number): string {
 async function runTaskKillCommand(manager: CommandManager, ctx: CommandContext): Promise<void> {
   const ui = ctx.ui
   if (ui === undefined) return
-  const cancellable = collect(manager, scopeFor(ctx, false)).filter(
-    (record) => record.killed !== true && CANCELLABLE_STATUSES.has(record.status),
-  )
+  const cancellable = collect(manager, scopeFor(ctx, false)).filter((record) => CANCELLABLE_STATUSES.has(record.status))
   if (cancellable.length === 0) {
     ui.notify("No cancellable tasks.", "info")
     return

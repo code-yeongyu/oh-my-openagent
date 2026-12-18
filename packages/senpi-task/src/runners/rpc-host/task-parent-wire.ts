@@ -1,4 +1,4 @@
-import type { RunPauseOwner, RunRef } from "../../pause/ports"
+import type { RunRef } from "../../pause/ports"
 import { TaskParentControlError, type TaskParentWire } from "../task-parent-control"
 
 /**
@@ -8,7 +8,6 @@ import { TaskParentControlError, type TaskParentWire } from "../task-parent-cont
  */
 export type HostRunHoldClient = {
   setClientInfo?(width: number, capabilities?: string[]): Promise<void>
-  cancelForRun?(owner: RunPauseOwner): Promise<unknown>
   pauseForRun?(owner: { parentSessionId: string; parentPauseSeq: number; runRef: RunRef }): Promise<unknown>
   resumeForRun?(request: {
     parentSessionId: string
@@ -61,9 +60,8 @@ export function createHostTaskParentWire(client: HostRunHoldClient): TaskParentW
             ? unsupported()
             : answer(() => declare.call(client, command.width, [...command.capabilities]))
         }
-        case "cancel_for_run":
         case "pause_for_run": {
-          const pause = command.type === "cancel_for_run" ? client.cancelForRun : client.pauseForRun
+          const pause = client.pauseForRun
           return pause === undefined
             ? unsupported()
             : answer(() =>
