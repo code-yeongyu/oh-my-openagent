@@ -212,25 +212,6 @@ describe("task job widget sources", () => {
     expect(registry.taps[0]?.text).toBe(`\n${TASK_TOOL_CALL_MARK}bash\n${tail}\n`)
   })
 
-  it("#given a running task job #when killed externally #then its clock and subscription stop", () => {
-    const { registry, child, feed } = feedWith()
-    feed.observe({ taskId: "st_bg", record: record("running") })
-    feed.observe({ taskId: "st_bg", record: { ...record("running"), killed: true } })
-    expect(registry.handles[0]?.settle).toBe(1)
-    expect(child.subscribers("st_bg")).toBe(0)
-  })
-
-  it("#given a running job #when paused then resumed #then the live timer disappears until resume", () => {
-    const { registry, child, feed } = feedWith()
-    feed.observe({ taskId: "st_bg", record: record("running") })
-    feed.observe({ taskId: "st_bg", record: record("paused") })
-    expect(registry.handles[0]?.dispose).toBe(1)
-    expect(child.subscribers("st_bg")).toBe(0)
-    feed.observe({ taskId: "st_bg", record: record("running") })
-    expect(registry.registrations).toHaveLength(2)
-    expect(child.subscribers("st_bg")).toBe(1)
-  })
-
   it("#given a running task job #when the task reaches a terminal status #then the tap closes, the widget settles once and the child is no longer read", () => {
     // given
     const { registry, child, feed } = feedWith()

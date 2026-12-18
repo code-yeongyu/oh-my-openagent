@@ -122,7 +122,6 @@ function canonicalSessionPath(path: string): string {
 }
 
 export type HostSessionCloseRequest = {
-  readonly owner?: import("../pause/ports").RunPauseOwner
   readonly hostSession: HostSessionIdentity
   readonly cwd?: string
 }

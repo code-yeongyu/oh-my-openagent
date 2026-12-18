@@ -1,4 +1,3 @@
-import type { RunPauseOwner } from "../../pause/ports"
 import type { RunnerOutcome } from "../in-process/child-handle"
 import type { ChildExtensionListener } from "../child-extension-events"
 import type {
@@ -158,7 +157,7 @@ export type HostSessionChildHandle = RpcChildHandle & {
    * Stop the child. With its transport down the stop waits for the recovered connection and runs
    * there before anything else; it resolves once the child has ended on this side.
    */
-  stopWhenReachable(owner?: RunPauseOwner): Promise<void>
+  stopWhenReachable(): Promise<void>
   waitForOutcome(): Promise<RunnerOutcome>
   hasExited(): boolean
   terminalAssistantMessage(): RpcTerminalAssistantMessage | undefined

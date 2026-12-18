@@ -1,6 +1,7 @@
 import type { ReattachResult, RespawnFailureCode, RespawnResult } from "../lifecycle/port"
 import { observeRecordOwners, recordOwnerAlive, type OwnerProcessView } from "../lifecycle/owner-process"
 import { newestSessionPath } from "../lifecycle/session-path"
+import type { RunPauseOwner } from "../pause/ports"
 import type { TaskRecord } from "../state"
 import type { TaskRecordStore } from "../store"
 import type { ManagedChildHandle } from "./child-handle"
@@ -43,6 +44,13 @@ export type PausedRestorePorts = {
   respawn(record: TaskRecord, sessionPath: string): Promise<RespawnResult>
   reattach(record: TaskRecord, handle: ManagedChildHandle): Promise<ReattachResult>
   liveHandle(taskId: string): ManagedChildHandle | undefined
+}
+
+export function savedRunOwner(record: TaskRecord): RunPauseOwner | undefined {
+  const saved = record.run_pause
+  return saved === undefined
+    ? undefined
+    : { parentSessionId: saved.parent_session_id, parentPauseSeq: saved.parent_pause_seq, runRef: saved.run_ref }
 }
 
 /**

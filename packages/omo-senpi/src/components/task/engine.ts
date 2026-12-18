@@ -330,13 +330,7 @@ export function composeTaskEngine(deps: ComposeTaskEngineDeps): TaskEngine {
     }),
   })
   managerRef = manager
-  const runPause = createEngineRunPause({
-    stateDir: baseStore.stateDir,
-    manager,
-    barrier: admissionBarrier,
-    runtime,
-    onMutation: storeChain.onMutation,
-  })
+  const runPause = createEngineRunPause({ stateDir: baseStore.stateDir, manager, barrier: admissionBarrier, runtime })
   registerTaskMemoryReporter(deps.pi, {
     residentTaskIds: () => manager.residentTaskIds(),
     residentFigures: () => baseStore.residentFigures(),

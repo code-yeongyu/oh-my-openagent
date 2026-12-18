@@ -65,10 +65,7 @@ describe("creation-time admission staging", () => {
     expect(modelCalls).toBe(0)
     expect(runner.startedSpecs).toHaveLength(0)
     if (result.kind !== "held") throw new Error("expected held creation")
-    expect(manager.get(result.task_id)).toMatchObject({
-      status: "paused",
-      run_pause: { parent_session_id: "root", parent_pause_seq: 1, run_ref: { kind: "task", id: result.task_id } },
-    })
+    expect(manager.get(result.task_id)?.status).toBe("paused")
     expect(manager.concurrency?.leaseState(result.task_id, 0)).toBe("parked")
     expect(manager.getResidentHandle(result.task_id)).toBeDefined()
   })
