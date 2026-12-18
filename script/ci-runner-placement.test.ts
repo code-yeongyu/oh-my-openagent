@@ -404,6 +404,8 @@ const HOSTED_ALLOWED: Readonly<Record<string, string>> = {
   "publish-platform.yml/publish ubuntu-24.04": RELEASE_LANE,
   "publish-platform.yml/smoke-linux-arm64 ubuntu-24.04-arm": ARM64,
   "publish.yml/beta-alert ubuntu-24.04": RELEASE_LANE,
+  "publish.yml/beta-from-green-dev ubuntu-24.04": RELEASE_LANE,
+  "publish.yml/beta-pick ubuntu-24.04": RELEASE_LANE,
   "publish.yml/dispatch-provenance-safe-publish ubuntu-24.04": RELEASE_LANE,
   "publish.yml/emergency-verify ubuntu-24.04": RELEASE_LANE,
   "publish.yml/gate-reuse ubuntu-24.04": RELEASE_LANE,
