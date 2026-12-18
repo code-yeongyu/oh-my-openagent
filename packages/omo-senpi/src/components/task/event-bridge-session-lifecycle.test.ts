@@ -162,7 +162,11 @@ describe("event-bridge before_agent_start", () => {
     // streaming turn and wake one more turn with nothing to do (#16986)
     expect(result).toEqual([
       {
-        message: expect.objectContaining({ customType: "senpi-task.usage", display: false, placement: "before-prompt" }),
+        message: expect.objectContaining({
+          customType: "senpi-task.usage",
+          display: false,
+          placement: "before-prompt",
+        }),
       },
     ])
     expect(pi.messages).toEqual([])
