@@ -10,8 +10,18 @@ import { runRemoteAttachLaunch } from "./lib/remote-attach-launch.js"
 import { reportFatal, reportSetupFatal } from "./lib/fatal.js"
 import { runSetup } from "./lib/setup-import.js"
 import { hostHelp } from "./lib/host-help.js"
+import { applyOmoHomeFlag, OmoHomeFlagError } from "./lib/agent-dir.js"
 
 async function main() {
+  // #17049: first, so the launcher, the engine and everything they start resolve the omo home the caller chose.
+  try {
+    applyOmoHomeFlag()
+  } catch (error) {
+    if (!(error instanceof OmoHomeFlagError)) throw error
+    process.stderr.write(`omo: ${error.message}\n`)
+    process.exitCode = 2
+    return
+  }
   const help = hostHelp(process.argv.slice(2))
   if (help !== undefined) {
     console.log(help)

@@ -14,6 +14,7 @@
         "test-env.ts",
         "test-hermetic-home.ts",
         "test-setup.ts",
+        "test-temp-leak-history.ts",
         "test-temp-leak-match.ts",
         "test-temp-root.ts",
         "{index,cli,main}.{js,cjs,mjs,jsx,ts,cts,mts,tsx}",

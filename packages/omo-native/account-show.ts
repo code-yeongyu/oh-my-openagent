@@ -7,6 +7,7 @@ import {
   type CredentialStore,
   CredentialStoreError,
   createCredentialStore,
+  KeychainDeleteRefusedError,
   KeychainLockedError,
   SESSION_READ_WAIT,
   SecretServiceUnavailableError,
@@ -19,6 +20,8 @@ import type { RecoveryClock } from "../account-core/src/recovery-clock"
 // signed-out marker and the sync pin, and nothing here reaches the account service (omo#13440).
 // Exit 9 reports native storage failures/timeouts as {"error":"store-unavailable"} without another read.
 // Exit 10 is exit 4 after an explicit `omo logout` (its marker, #11434): 4 alone may be a store that read empty.
+// Exit 11 is a delete the unlocked store refused: {"keychain":"delete-refused","osStatus":<code>} (osStatus when the
+// store reported one); unlocking or retrying cannot help, removing the item by hand can. An older binary answers 9.
 export const ACCOUNT_EXIT = {
   ok: 0,
   failed: 1,
@@ -31,6 +34,8 @@ export const ACCOUNT_EXIT = {
   keychainUnavailable: 8,
   storeUnavailable: 9,
   loggedOut: 10,
+  keychainDeleteRefused: 11,
+  termsNotAccepted: 12,
 } as const
 
 export interface AccountShowDependencies {
@@ -89,6 +94,14 @@ export function accountStoreFailure(dependencies: AccountShowDependencies, error
   if (error instanceof KeychainLockedError) {
     dependencies.error(error.message)
     return reply(dependencies, { keychain: "locked" }, ACCOUNT_EXIT.keychainLocked)
+  }
+  if (error instanceof KeychainDeleteRefusedError) {
+    dependencies.error(error.message)
+    return reply(
+      dependencies,
+      { keychain: "delete-refused", ...(error.osStatus === undefined ? {} : { osStatus: error.osStatus }) },
+      ACCOUNT_EXIT.keychainDeleteRefused,
+    )
   }
   if (error instanceof SecretServiceUnavailableError) {
     dependencies.error(error.message)

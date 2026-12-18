@@ -2,7 +2,7 @@
 
 ## What this is
 
-OmO Native, the standalone edition, ships an anonymous product analytics pipeline. It is enabled by default and uses an opt-out model: every switch in the opt-out matrix below turns it fully off. Telemetry goes to two destinations: the PostHog project configured in the packaged default (`https://us.i.posthog.com`; setting `POSTHOG_API_KEY` overrides that project key), and, in addition, every event is dual-sent to OmO's own OTLP collector at `https://t.omo.dev` (`/v1/register` records the install hash once before the first send, `/v1/logs` carries the events). The collector stores every record and also mirrors each one into the same PostHog project as `collector_<name>`, except records marked `omo.native_delivered`: those are the events this same client already delivered through its direct PostHog sink, and the collector stores them without mirroring, so one logical event is one PostHog row. When the direct sink is not live (its sidecar failed to load), records go out unmarked and the mirrored copy is that session's only PostHog row.
+OmO Native, the standalone edition, ships an anonymous product analytics pipeline. It is enabled by default and uses an opt-out model: every switch in the opt-out matrix below turns it fully off. Telemetry goes to two destinations: the PostHog project configured in the packaged default (`https://us.i.posthog.com`; setting `POSTHOG_API_KEY` overrides that project key), and, in addition, every event is dual-sent to OmO's own OTLP collector at `https://t.omo.dev` (`/v1/register` records the install hash once before the first send, `/v1/logs` carries the events). The collector stores every record and also mirrors each one into the same PostHog project as `collector_<name>`, except records marked `omo.native_delivered`: those are the events this same client already delivered through its direct PostHog sink, and the collector stores them without mirroring, so one logical event is one PostHog row. When the direct sink is not live (its sidecar failed to load), records go out unmarked and the mirrored copy is that session's only PostHog row. From schema version 5 those unmarked records are mirrored under the client's own event and property names (`session_started`, not `collector_session_started`), because they are the only row for that event. On the collector path the zone name never leaves the machine (`utc_offset_minutes` instead), provider and account lists carry only provider ids from the shipped list (anything else is dropped by the collector), and the wave-size histogram travels as its eight bucket counts.
 
 Since the first-run consent question (#14920), a fresh install also records an explicit answer before anything is sent: an interactive session is asked once and the answer is persisted (`consent-answer` marker in the state directory); runs with no dialog (headless, print, RPC) never write one and count as not consented.
 
@@ -35,6 +35,7 @@ The curated plan agents were renamed to `plan-consultant` and `plan-reviewer`; `
 | `session_started` | `reason` | `string` | `startup`, `reload`, `new`, `resume`, `fork` |
 | `session_started` | `session_role` | `string` | `root`, `child`, `unknown` |
 | `session_started` | `timezone` | `string` | - |
+| `session_started` | `utc_offset_minutes` | `number` | - |
 | `prompt_submitted` | `$session_id` | `string` | - |
 | `prompt_submitted` | `input_source` | `string` | `interactive`, `rpc`, `extension` |
 | `prompt_submitted` | `invocation_stage` | `string` | `none`, `first_arm`, `remention`, `post_compact_rearm` |
@@ -201,6 +202,14 @@ The curated plan agents were renamed to `plan-consultant` and `plan-reviewer`; `
 | `parallelism_summary` | `non_eval_joined_calls` | `number` | - |
 | `parallelism_summary` | `non_eval_saved_round_trips` | `number` | - |
 | `parallelism_summary` | `non_eval_wave_size_histogram` | `string` | - |
+| `parallelism_summary` | `non_eval_wave_size_b1` | `number` | - |
+| `parallelism_summary` | `non_eval_wave_size_b2` | `number` | - |
+| `parallelism_summary` | `non_eval_wave_size_b3` | `number` | - |
+| `parallelism_summary` | `non_eval_wave_size_b4` | `number` | - |
+| `parallelism_summary` | `non_eval_wave_size_b5` | `number` | - |
+| `parallelism_summary` | `non_eval_wave_size_b6` | `number` | - |
+| `parallelism_summary` | `non_eval_wave_size_b7` | `number` | - |
+| `parallelism_summary` | `non_eval_wave_size_b8` | `number` | - |
 | `parallelism_summary` | `non_eval_waves_multi` | `number` | - |
 | `parallelism_summary` | `non_eval_waves_total` | `number` | - |
 | `parallelism_summary` | `schema_kind` | `string` | `parallelism_v1`, `parallelism_v2` |
@@ -377,8 +386,8 @@ A process that dies natively cannot report its own death, so `process_crashed` i
 Identity is installation-level, not person-level:
 
 - As of schema version 4, every OmO Native event's `distinct_id` is `install_hash` = `sha256(install id)`, where the install id is the random file described below. The same value is sent as the `install_hash` property; the raw install id never leaves the machine.
-- The legacy `omo_senpi_daily_active` event's `distinct_id` is `sha256` of its own random install id, a 64-hex value created on first send in its state directory (`<agent home>/omo-senpi/posthog/install-id`, mode 0600).
-- No telemetry identifier is derived from the hostname, the user name, a home path, or any other machine or user attribute.
+- The legacy `omo_senpi_daily_active` event's `distinct_id` is the device hash: `sha256("omo:device:v1\0" + the OS machine id)`, where the machine id is `IOPlatformUUID` on macOS, `/etc/machine-id` (else `/var/lib/dbus/machine-id`) on Linux and `MachineGuid` on Windows, read on the send path only and never stored or sent. The event also carries `install_hash` = `sha256` of its own random install id (a 64-hex value created on first send in `<agent home>/omo-senpi/posthog/install-id`, mode 0600) and `id_scheme` = `device`. Without a readable machine id, or with `OMO_TELEMETRY_DEVICE_ID=off`, the install hash is the `distinct_id` and `id_scheme` is `install`; a hex `OMO_TELEMETRY_DEVICE_ID` replaces the OS read. The same identity applies to `omo_codex_daily_active` and the OpenCode plugin's `omo_daily_active`, so one computer is one id across products, updates and agent-dir overrides.
+- No telemetry identifier is derived from the hostname, the user name, a home path, or any other user attribute.
 - The `$session_id` value is a keyed hash: a per-machine random salt combined with the raw session id, then hashed. The raw session id is never sent, and sessions from different machines can't be correlated by session id.
 - Person profiles are disabled on every event (`$process_person_profile: false`), so PostHog builds no person records.
 - GeoIP enrichment is enabled as of schema version 2: native events are sent without the `$geoip_disable` transport flag, so PostHog may derive an approximate country (`$geoip_country_code`) from the sending IP server side. The application never authors `$ip` or any location property itself, and stores no IP locally. Earlier schema versions disabled GeoIP; a prior revision of this document wrongly claimed it was already on.

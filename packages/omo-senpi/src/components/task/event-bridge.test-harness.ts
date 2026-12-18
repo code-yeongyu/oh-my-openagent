@@ -35,6 +35,8 @@ type HarnessOptions = {
   readonly stateDir?: string
   // The run-pause bridge the event bridge drives (absent: run-pause wiring is off).
   readonly runPause?: Parameters<typeof wireEventBridge>[5]["runPause"]
+  // Runs after the recorded capture, so a test can read the event ctx the way the real runtime does.
+  readonly captureFrom?: (ctx: unknown) => void
 }
 
 export function wireHarness(sessionId?: string, options: HarnessOptions = {}) {
@@ -67,8 +69,9 @@ export function wireHarness(sessionId?: string, options: HarnessOptions = {}) {
 
   const engine = {
     runtime: {
-      captureFrom: () => {
+      captureFrom: (ctx: unknown) => {
         order.push("capture")
+        options.captureFrom?.(ctx)
       },
       sessionId: () => sessionId,
       clearUi: () => {
@@ -77,6 +80,9 @@ export function wireHarness(sessionId?: string, options: HarnessOptions = {}) {
       parentState: () => ({ kind: "idle" as const }),
     },
     lifecycle: {
+      stopRecovery: () => {
+        order.push("stopRecovery")
+      },
       suspendOnSessionShutdown: async (input: SuspendInput) => {
         calls.push(input)
         order.push("suspend")
@@ -97,6 +103,9 @@ export function wireHarness(sessionId?: string, options: HarnessOptions = {}) {
       },
     } satisfies Partial<TaskLifecycle> as unknown as TaskLifecycle,
     manager: {
+      settleLaunchesForShutdown: async () => {
+        order.push("settleLaunchesForShutdown")
+      },
       get: (taskId: string) => records[taskId],
       residentTaskIds: () => [...(options.resident ?? [])],
       list: (scope: { scope: "all" } | { scope: "parent-session"; session_id: string }) =>
