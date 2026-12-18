@@ -7,6 +7,12 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+## [5.1.153] - 2026-12-18
+
+### Fixed
+
+- An automatic beta no longer rebuilds a commit the latest stable release already contains, and a beta skipped while a release was running is picked up again by the 15-minute sweep. ([#17135](https://github.com/code-yeongyu/oh-my-openagent/pull/17135))
+
 ## [5.1.152] - 2026-12-18
 
 **Read a saved local thread while the device service connects.** An exact local session ID now returns the saved transcript instead of a device error. Known conflicts with another holder still require a device-qualified address. (#17115) ([#17117](https://github.com/code-yeongyu/oh-my-openagent/pull/17117))
