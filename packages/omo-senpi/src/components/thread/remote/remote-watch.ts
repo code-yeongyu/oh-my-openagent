@@ -29,7 +29,7 @@ export type WatchLink = {
   readonly getState: (device: string, sessionId: string) => Promise<RemoteCommandOutcome>
   /** The listing key the session with this durable engine id is served under now; rejects when its device has none. */
   readonly locate: (device: string, durableSessionId: string) => Promise<string>
-  readonly delay: (ms: number) => Promise<void>
+  readonly delay: (ms: number, signal?: AbortSignal) => Promise<void>
 }
 
 type AttachEvent = Parameters<Parameters<RemoteAttach["onEvent"]>[0]>[0]
@@ -58,6 +58,7 @@ class SessionWatch {
   #lostReported = false
   #leftReason: "session_closed" | "session_replaced" | undefined
   #done = false
+  readonly #stopped = new AbortController()
   #resolveEnded!: (end: RemoteWatchEnd) => void
   readonly ended = new Promise<RemoteWatchEnd>((resolve) => {
     this.#resolveEnded = resolve
@@ -238,11 +239,13 @@ class SessionWatch {
     for (;;) {
       try {
         this.#key = await this.link.locate(this.device, durable)
+        if (this.#done) return
         break
       } catch (error) {
+        if (this.#done) return
         if (!(error instanceof LookupFenceRefused)) return this.#finish(reason)
         this.#reportLost("lookup_fence_timeout")
-        await this.link.delay(wait)
+        await this.link.delay(wait, this.#stopped.signal)
         wait = Math.min(wait * 2, RETRY_MAX_MS)
         if (this.#done) return
       }
@@ -257,7 +260,7 @@ class SessionWatch {
     if (lost !== undefined) this.#reportLost(lost)
     let wait = RETRY_FIRST_MS
     const backOff = async (): Promise<void> => {
-      await this.link.delay(wait)
+      await this.link.delay(wait, this.#stopped.signal)
       wait = Math.min(wait * 2, RETRY_MAX_MS)
     }
     if (waitFirst) await backOff()
@@ -325,6 +328,7 @@ class SessionWatch {
   #finish(end: RemoteWatchEnd): void {
     if (this.#done) return
     this.#done = true
+    this.#stopped.abort()
     this.#queue.close()
     this.#release()
     this.#resolveEnded(end)

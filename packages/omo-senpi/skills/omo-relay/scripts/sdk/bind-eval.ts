@@ -56,7 +56,14 @@ function portErrorFrom(value: unknown): PortError | undefined {
   if (!isFields(value)) return undefined
   const { code, message, next_action: nextAction } = value
   if (typeof code !== "string" || typeof message !== "string" || typeof nextAction !== "string") return undefined
-  return { code, message, next_action: nextAction, ...(value["uncertain"] === true ? { uncertain: true } : {}) }
+  const details = value["details"]
+  return {
+    code,
+    message,
+    next_action: nextAction,
+    ...(value["uncertain"] === true ? { uncertain: true } : {}),
+    ...(isFields(details) ? { details } : {}),
+  }
 }
 
 type Parsed = { readonly ok: true; readonly fields: Fields } | { readonly ok: false; readonly answer: ErrorBranch }
