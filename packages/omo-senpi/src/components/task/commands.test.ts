@@ -88,16 +88,6 @@ async function invoke(pi: FakeExtensionAPI, name: string, args: string, ctx: unk
 }
 
 describe("registerTaskCommands", () => {
-  it("#given an externally killed task with its last running status #when listed #then no second kill is offered", async () => {
-    const pi = new FakeExtensionAPI()
-    registerTaskCommands(pi, fakeManager([record({ task_id: "st_killed", status: "running", killed: true })]))
-    const { ctx, ui } = commandCtx("session-a", "tui")
-    await invoke(pi, "task-kill", "", ctx)
-    expect(ui.selectCalls).toHaveLength(0)
-    await invoke(pi, "tasks", "", ctx)
-    expect(ui.notifications.at(-1)).toContain("status:killed")
-  })
-
   it("#given the component registers commands #when inspecting the api #then /tasks and /task-kill exist", () => {
     // given
     const pi = new FakeExtensionAPI()

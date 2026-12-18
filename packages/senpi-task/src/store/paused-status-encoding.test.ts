@@ -40,17 +40,6 @@ describe("paused status stored encoding (R0 rollback compatibility)", () => {
     })
   })
 
-  test("#given a Stop saved before the paused marker #when restarting #then the owner still pauses the child", () => {
-    const stored = writeAndReadRaw(paused)
-    delete stored.paused
-    expect(parseTaskRecord(stored, "record.json").status).toBe("paused")
-  })
-
-  test("#given an older cancelled and disposed task #when restored #then no stale owner survives", () => {
-    const stored = { ...writeAndReadRaw(paused), status: "cancelled", residency_state: "disposed" }
-    expect(parseTaskRecord(stored, "record.json").run_pause).toBeUndefined()
-  })
-
   test("#given a running task #when written and read back #then it stays running with no pause marker", () => {
     const running = makeRecord({ task_id: "st_0000a0c2", status: "running" })
     const stored = writeAndReadRaw(running)

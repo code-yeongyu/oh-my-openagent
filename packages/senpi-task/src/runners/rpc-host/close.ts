@@ -1,7 +1,6 @@
 import { log } from "@oh-my-opencode/utils"
 
-import type { HostSessionCloseRequest } from "../../lifecycle/host-session"
-import { cancelHostHold } from "../../pause/cancel-run-hold"
+import type { HostSessionIdentity } from "../../state"
 import { HostSessionClient } from "./session-client"
 import type { HostSessionPort } from "./handle-port"
 
@@ -17,10 +16,14 @@ import type { HostSessionPort } from "./handle-port"
 
 export type HostSessionCloseOutcome = "closed" | "unreachable"
 
-export type HostSessionCloseInput = HostSessionCloseRequest
+export type HostSessionCloseInput = {
+  readonly hostSession: HostSessionIdentity
+  /** The child's recorded cwd; the daemon needs one to open a session, and it never changes here. */
+  readonly cwd?: string
+}
 
 /** The seam a suite drives: an attachable session that can be aborted and closed. */
-export interface HostSessionCloseChannel extends Pick<HostSessionPort, "send" | "close" | "taskParentWire"> {
+export interface HostSessionCloseChannel extends Pick<HostSessionPort, "send" | "close"> {
   open(input: { readonly sessionPath: string; readonly cwd: string }): Promise<unknown>
   detach(): Promise<void>
 }
@@ -45,7 +48,6 @@ function defaultChannel(socket: string, keyRoot: string): HostSessionCloseChanne
         retainOnDisconnect: false,
         autoTitle: false,
       }),
-    taskParentWire: () => client.taskParentWire(),
     send: (command) => client.send(command),
     close: () => client.close(),
     detach: () => client.detach(),
@@ -75,7 +77,6 @@ export async function closeHostSession(
     return "unreachable"
   }
   try {
-    if (input.owner !== undefined) await cancelHostHold(input.owner, channel)
     await channel.send({ type: "abort" }).catch((error: unknown) => {
       log("senpi-task host session close abort rejected", { error: String(error) })
     })

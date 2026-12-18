@@ -13,7 +13,7 @@ import {
 import { delayToNextLoadingSpinnerFrame } from "@oh-my-opencode/utils/loading-spinner"
 
 import type { CapturedUi } from "./runtime-context"
-import { backgroundWidgetRows, buildWidgetRows, isSuspended, isTerminalTask } from "./status-row-format"
+import { backgroundWidgetRows, buildWidgetRows, isSuspended, isTerminal } from "./status-row-format"
 import { createTreeCostFeed } from "./subagent-cost-feed"
 import type { StoreMutation } from "./store-mutation-observer"
 
@@ -158,7 +158,7 @@ export function createTaskStatusUi(deps: TaskStatusUiDeps): TaskStatusUi {
     // Only a live child needs the repaint; a parked one renders a still row.
     if (
       deps.manager.wasBackground !== undefined &&
-      background.some((record) => !isTerminalTask(record) && record.status !== "paused" && !isSuspended(record))
+      background.some((record) => !isTerminal(record.status) && !isSuspended(record))
     ) {
       scheduleLiveRefresh()
     } else clearLiveRefresh()
@@ -201,7 +201,9 @@ export function createTaskStatusUi(deps: TaskStatusUiDeps): TaskStatusUi {
   function syncChildSubscriptions(records: readonly TaskRecord[]): void {
     if (deps.manager.subscribeChild === undefined || deps.manager.wasBackground === undefined) return
     const activeBackgroundIds = new Set(
-      records.filter((record) => !isTerminalTask(record) && recordIsBackground(record)).map((record) => record.task_id),
+      records
+        .filter((record) => !isTerminal(record.status) && recordIsBackground(record))
+        .map((record) => record.task_id),
     )
     for (const [taskId, unsubscribe] of subscriptions) {
       if (activeBackgroundIds.has(taskId)) continue

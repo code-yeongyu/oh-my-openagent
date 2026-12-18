@@ -1,11 +1,10 @@
 import type { TaskStartFailureTransition } from "./start-failure"
-import type { RecordedRunPause, TaskInterruptCause, TaskRecord } from "./record-types"
+import type { TaskInterruptCause, TaskRecord } from "./record-types"
 import type { TaskRunStats } from "./run-stats-types"
 import type { HostSessionIdentity, ResidencyState, RunnerKind, TaskStatus } from "./types"
 
 export type TaskTransition =
-  | { readonly type: "pause"; readonly timestamp: string; readonly run_pause?: RecordedRunPause }
-  | { readonly type: "unpause"; readonly timestamp: string }
+  | { readonly type: "pause" | "unpause"; readonly timestamp: string }
   | {
       readonly type: "start"
       readonly timestamp: string

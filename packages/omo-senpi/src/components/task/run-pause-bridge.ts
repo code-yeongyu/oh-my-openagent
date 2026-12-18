@@ -27,7 +27,6 @@ export class EngineRunPauseBridge {
     },
     readonly afterReleased?: (parentSessionId: string) => void | Promise<void>,
     readonly lostRecovery?: LostParticipantRecovery,
-    readonly reconcileCancellations?: (parentSessionId: string) => void,
   ) {}
 
   async restore(parentSessionId: string): Promise<void> {
@@ -36,10 +35,7 @@ export class EngineRunPauseBridge {
     const state = this.native.getPauseState()
     const live = state === undefined ? undefined : readEngineRunHold(state)
     if (persisted === undefined && live?.stopped !== true) return
-    // A released ledger can count fences past the Stop. Rebuilding at that seq would fence the
-    // parent again and replace the participants' original Resume cutoffs.
-    this.reconcileCancellations?.(parentSessionId)
-    const pauseSeq = Math.max(persisted?.pauseSeq ?? 0, live?.stopped ? live.pauseSeq : 0)
+    const pauseSeq = Math.max(persisted?.pauseSeq ?? 0, live?.pauseSeq ?? 0)
     registry.restore(parentSessionId, {
       pauseSeq,
       rebuild: () => this.controller.effects.snapshot(parentSessionId, registry.barrier.inFlight(parentSessionId)),
@@ -58,7 +54,7 @@ export class EngineRunPauseBridge {
     if (record.phase === "resumed" && !live.stopped) return this.#retryLost(parentSessionId, pauseSeq)
     // Only an authoritative engine ledger at this epoch proves that the user's Stop
     // was released. An absent/old context must not turn a restart into Resume.
-    if (!live.stopped && live.pauseSeq >= pauseSeq) return this.#resume(parentSessionId, pauseSeq)
+    if (!live.stopped && live.pauseSeq === pauseSeq) return this.#resume(parentSessionId, pauseSeq)
     await this.#pause(parentSessionId, pauseSeq)
   }
 

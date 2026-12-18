@@ -26,15 +26,10 @@ export async function closeHostSession(
   hostSession: HostSessionIdentity,
   cwd: string | undefined,
   timeoutMs: number = context.hostCloseTimeoutMs,
-  owner?: import("../pause/ports").RunPauseOwner,
 ): Promise<HostSessionCloseOutcome> {
   const close = context.hostSessionClose
   if (close === undefined) return { kind: "refused" }
-  const settled = close({
-    hostSession,
-    ...(owner === undefined ? {} : { owner }),
-    ...(cwd === undefined ? {} : { cwd }),
-  }).then(
+  const settled = close({ hostSession, ...(cwd === undefined ? {} : { cwd }) }).then(
     () => {
       // The daemon confirmed the close; failing to record that must not turn it into a refusal.
       try {

@@ -109,12 +109,6 @@ function createHarness(
 }
 
 describe("createResumptionChannelEmitter", () => {
-  it("#given a killed background child #when the parent reopens #then it no longer counts as a wake source", async () => {
-    const harness = createHarness({ records: [taskRecord({ killed: true })] })
-    await harness.emitter.emitSessionStart()
-    expect(harness.emitted).toMatchObject([{ data: { activeCount: 0, items: [] } }])
-  })
-
   it("#given a background child #when it spawns and then reaches a terminal state #then snapshots transition from one channel to zero", async () => {
     // given
     const child = taskRecord()

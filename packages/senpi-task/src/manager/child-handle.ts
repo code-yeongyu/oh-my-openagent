@@ -1,4 +1,3 @@
-import type { RunPauseOwner } from "../pause/ports"
 import type { ChildHandle as InProcessChildHandle, RunnerOutcome } from "../runners/in-process/child-handle"
 import { mapExitOutcomeToError } from "../runners/rpc/exit-mapping"
 import { finishedTurnOutcome } from "../runners/pending-async-work"
@@ -85,7 +84,7 @@ export type ManagedChildHandle = {
   // Host-session: publish `task_status` in the session's context while still attached (omo#10778).
   publishTaskStatus?(status: TaskStatus): Promise<void>
   // Stop it once reachable, before it runs anything else; resolves once it has ended on this side.
-  stopWhenReachable?(owner?: RunPauseOwner): Promise<void>
+  stopWhenReachable?(): Promise<void>
   // `identity` names the input by the caller's own durable id (a queued steer's entry id), which the
   // child then holds it under (#2838 step 4); without it the runner mints one.
   steer(text: string, identity?: InputIdentity): Promise<void>
@@ -163,7 +162,7 @@ export function adaptRpcHandle(handle: RpcChildHandle): ManagedChildHandle {
           markStopping: () => handle.markStopping(),
           hostEndAnswered: () => handle.hostEndAnswered(),
           publishTaskStatus: (status: TaskStatus) => handle.publishTaskStatus(status),
-          stopWhenReachable: (owner) => handle.stopWhenReachable(owner),
+          stopWhenReachable: () => handle.stopWhenReachable(),
           onReconciled: (listener: (notice: ReconciledTurnNotice) => void) => handle.onReconciled(listener),
           continuationDelivered: () => handle.continuationDelivered(),
         }

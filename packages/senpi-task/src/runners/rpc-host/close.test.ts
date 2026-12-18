@@ -48,32 +48,6 @@ describe("the single host-session close writer", () => {
     expect(channel.calls).toEqual([`open:${IDENTITY.session_path}:/repo`, "send:abort", "close_session"])
   })
 
-  test("#given a paused child without a handle #when closing it #then cancel its inherited hold before close", async () => {
-    const channel = fakeChannel()
-    const owner = { parentSessionId: "parent", parentPauseSeq: 5, runRef: { kind: "task" as const, id: "child" } }
-    const commands: unknown[] = []
-    const outcome = await closeHostSession(
-      { hostSession: IDENTITY, owner },
-      {
-        createChannel: () => ({
-          ...channel,
-          taskParentWire: () => ({
-            width: 80,
-            send: async (command) => {
-              commands.push(command)
-              return { success: true, data: { released: true } }
-            },
-          }),
-        }),
-      },
-    )
-    expect(outcome).toBe("closed")
-    expect(commands).toEqual([
-      { type: "set_client_info", width: 80, capabilities: ["task_parent"] },
-      { type: "cancel_for_run", ...owner },
-    ])
-  })
-
   test("#given a daemon that will not open the session #when it is closed #then the connection is dropped and nothing is aborted", async () => {
     // given
     const channel = fakeChannel("open")

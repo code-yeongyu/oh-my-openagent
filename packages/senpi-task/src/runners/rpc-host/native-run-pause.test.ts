@@ -78,31 +78,6 @@ describe("host-session native run pause", () => {
     }
   })
 
-  test("#given an unsettled background turn #when Resume finishes #then a later autonomous wake is still announced", async () => {
-    const h = hostChild((emit) => ({
-      resumeForRun: async () => {
-        emit({ type: "agent_start" })
-        return { released: true, turnId: "resumed" }
-      },
-    }))
-    let wakes = 0
-    h.handle.onSelfResumed?.(() => {
-      wakes++
-    })
-    try {
-      h.emit({ type: "agent_start" })
-      const turn = await nativeChildPausePort.resumeTurn(h.handle, resume)
-      if (!("turnId" in turn)) throw new Error("expected a resumed turn")
-      h.settleTurn("finished")
-      await turn.outcome
-      expect(wakes).toBe(0)
-      h.emit({ type: "agent_start" })
-      expect(wakes).toBe(1)
-    } finally {
-      await h.raw.dispose()
-    }
-  })
-
   test("#given a released hold #when the engine starts the Resume turn #then it is claimed, not self-resumed, and settles with its own result", async () => {
     const h = hostChild((emit) => ({
       pauseForRun: async () => ({ held: true, childSeq: 4 }),
