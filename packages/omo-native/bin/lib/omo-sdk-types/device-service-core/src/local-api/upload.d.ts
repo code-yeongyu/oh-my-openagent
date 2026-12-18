@@ -3,7 +3,6 @@ import type { UploadAbortReason } from "./protocol.js";
 export declare const MESSAGE_LIMIT_CHARS = 1000000;
 export declare const LOCAL_UPLOAD_PARTS_MAX: number;
 export declare const REFUSED_UPLOADS_KEPT = 64;
-export declare const UPLOAD_IDLE_MS = 30000;
 export declare const checkCommandText: (value: string) => "ok" | "message_too_long" | "malformed";
 export type UploadPart = {
     readonly upload_id: string;
@@ -36,8 +35,7 @@ export type TakeBytesResult = {
 }>;
 export declare class UploadAssembler {
     #private;
-    readonly now: () => number;
-    constructor(maxBytes?: number, now?: () => number);
+    constructor(maxBytes?: number);
     accept(part: UploadPart): PartVerdict;
     takeBytes(uploadId: string): TakeBytesResult;
     take(uploadId: string): TakeResult;

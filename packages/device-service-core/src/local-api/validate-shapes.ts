@@ -1,4 +1,4 @@
-// Vendored from sisyphuslabs/omo-relay-daemon@eada9b6f55ec7743bf000c6e18d1e844c4b364cb packages/local-api/src/validate-shapes.ts
+// Vendored from sisyphuslabs/omo-relay-daemon@23f50ae4b8a9f857c4d693b6fc9ce25c88e3913e packages/local-api/src/validate-shapes.ts
 import { SESSION_DEVICE_MAX_CHARS, SESSION_ID_MAX_CHARS } from "./spec-proto.ts";
 import type {
   DeviceRef,
@@ -42,7 +42,6 @@ import {
   THIS_DEVICE_STATES,
 } from "./vocabulary.ts";
 import { SIGN_IN_REASONS, type StatusDetail } from "./protocol-status.ts";
-import { DEVICE_PRESENCES } from "./protocol.ts";
 import { aliasErrorFields } from "./validate-session-answer.ts";
 import { statusUpdateOf } from "./validate-update.ts";
 
@@ -149,10 +148,10 @@ export const deviceRowOf = (v: unknown): DeviceRow => {
   const m = known(
     v,
     ["device", "label", "kind", "platform", "last_seen_ms", "online"],
-    ["managed", "presence", "current"],
+    ["managed"],
     "device row",
   );
-  const { managed, presence, current } = m;
+  const managed = m["managed"];
   return {
     device: deviceId(m["device"]),
     label: text(m["label"], LABEL_MAX_CHARS, "label", 0),
@@ -161,8 +160,6 @@ export const deviceRowOf = (v: unknown): DeviceRow => {
     last_seen_ms: nullable(m["last_seen_ms"], (t) => millis(t, "last_seen_ms")),
     online: bool(m["online"], "online"),
     ...(managed === undefined ? {} : { managed: bool(managed, "managed") }),
-    ...(presence === undefined ? {} : { presence: oneOf(DEVICE_PRESENCES, presence, "presence") }),
-    ...(current === undefined ? {} : { current: bool(current, "current") }),
   };
 };
 

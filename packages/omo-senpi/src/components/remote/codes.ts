@@ -62,7 +62,6 @@ const LOCAL_API_CODES: Readonly<Record<LocalApiCode, Mapped>> = {
   client_proof_invalid: { code: "device_unavailable" },
   plan_required: { code: "relay_requires_paid_plan" },
   forbidden: { code: "scope_denied" },
-  device_offline: { code: "device_offline" },
   peer_not_found: { code: "not_found", details: { kind: "device" } },
   peer_not_session_client: { code: "not_found", details: { kind: "device" } },
   session_not_found: { code: "not_found", details: { kind: "session" } },
