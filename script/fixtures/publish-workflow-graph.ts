@@ -75,8 +75,8 @@ export const PRE_TAG_WRITERS: Readonly<Record<string, PreTagWriter>> = {
     guard: "inputs.prepared_release_sha == ''",
   },
   "beta-from-green-dev": {
-    reason: "runs only for a green ci.yml push run on dev and dispatches a pinned beta release of that commit; it publishes nothing itself (#16562)",
-    guard: "github.event_name == 'workflow_run'",
+    reason: "runs only for the commit beta-pick chose (a green ci.yml push run on dev, or the beta sweep) and dispatches a pinned beta release of it; it publishes nothing itself (#16562, #17025)",
+    guard: "needs.beta-pick.outputs.head_sha != ''",
   },
   promote: {
     reason: "promotion of an already published and tagged beta: it moves the latest dist-tag to that version; nothing is built or tagged (#16562)",

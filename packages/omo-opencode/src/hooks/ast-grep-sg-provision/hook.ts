@@ -1,4 +1,4 @@
-import { userHomeDir } from "@oh-my-opencode/utils/home-directory"
+import { omoHomeDir, userHomeDir } from "@oh-my-opencode/utils/home-directory"
 import { join } from "node:path"
 
 import {
@@ -61,7 +61,7 @@ export function clearAstGrepSgProvisionTargetsForTesting(): void {
 export function createAstGrepSgProvisionHook(depsOverride: Partial<AstGrepSgProvisionDeps> = {}) {
   const deps: AstGrepSgProvisionDeps = { ...defaultDeps, ...depsOverride }
   const platform = deps.platform ?? process.platform
-  const targetDir = astGrepRuntimeDir(join(deps.homeDir(), ".omo"), platform, deps.arch ?? process.arch)
+  const targetDir = astGrepRuntimeDir(omoHomeDir(process.env, deps.homeDir()), platform, deps.arch ?? process.arch)
 
   return {
     event(input: AstGrepSgProvisionEventInput): void {

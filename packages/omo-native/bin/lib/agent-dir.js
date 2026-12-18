@@ -41,6 +41,51 @@ export function userHomeDir(env = process.env, platform = process.platform) {
   return fromEnv ? fromEnv : homedir()
 }
 
+/** Names the directory that replaces `<home>/.omo` for one process and everything it starts (#17049). */
+const OMO_HOME_ENV = "OMO_HOME"
+
+/**
+ * The omo home: `OMO_HOME` when set, otherwise `<home>/.omo`.
+ * Plain-JS twin of omoHomeDir in packages/utils/src/home-directory.ts, which documents the contract.
+ */
+export function omoHomeDir(env = process.env, home = userHomeDir(env), paths = { join, resolve }) {
+  const configured = env[OMO_HOME_ENV]?.trim()
+  return configured ? paths.resolve(configured) : paths.join(home, ".omo")
+}
+
+const OMO_HOME_FLAG = "--omo-home"
+
+/** `--omo-home` without a directory: the start refuses instead of silently using the user's omo home. */
+export class OmoHomeFlagError extends Error {
+  constructor() {
+    super(`${OMO_HOME_FLAG} needs a directory: ${OMO_HOME_FLAG} <dir> or ${OMO_HOME_FLAG}=<dir>`)
+    this.name = "OmoHomeFlagError"
+  }
+}
+
+/**
+ * The CLI spelling of OMO_HOME: removes every `--omo-home <dir>` / `--omo-home=<dir>` before a `--` from argv (index 2
+ * on) and exports the last one as OMO_HOME, so the command, the engine and every process they start see one omo home.
+ * @param {string[]} argv process.argv, edited in place
+ * @param {Record<string, string | undefined>} env process.env, edited in place
+ */
+export function applyOmoHomeFlag(argv = process.argv, env = process.env) {
+  let directory
+  for (let index = 2; index < argv.length && argv[index] !== "--";) {
+    const argument = argv[index]
+    if (argument !== OMO_HOME_FLAG && !argument.startsWith(`${OMO_HOME_FLAG}=`)) {
+      index += 1
+      continue
+    }
+    const inline = argument !== OMO_HOME_FLAG
+    const value = inline ? argument.slice(OMO_HOME_FLAG.length + 1) : argv[index + 1]
+    if (value === undefined || value.trim() === "" || (!inline && value.startsWith("-"))) throw new OmoHomeFlagError()
+    directory = value
+    argv.splice(index, inline ? 1 : 2)
+  }
+  if (directory !== undefined) env[OMO_HOME_ENV] = resolve(directory)
+}
+
 /** Windows launches carry the runtime home in the environment, which must outrank os.homedir. */
 export function runtimeHome(env = process.env) {
   return env.HOME || env.USERPROFILE || userHomeDir(env)
@@ -74,10 +119,12 @@ function guardForm(path) {
 }
 
 /**
+ * Refuses, in a test run, any path that is or lies inside the real account's recorded agent state. Every writer of a
+ * state file checks the path it writes, so a path composed without canonicalAgentDir() is refused too (#16885).
  * @param {string} agentDir
  * @param {Readonly<Record<string, string | undefined>>} env
  */
-function assertAgentDirAllowedInTests(agentDir, env) {
+export function assertNotRealAgentStateInTests(agentDir, env = process.env) {
   const recorded = env[TEST_AGENT_DIR_GUARD_ENV]
   if (!recorded || env[TEST_USE_REAL_AGENT_DIR_ENV] === "1") return agentDir
   const roots = JSON.parse(recorded)
@@ -97,18 +144,18 @@ function assertAgentDirAllowedInTests(agentDir, env) {
 export function canonicalAgentDir(env = process.env, home = runtimeHome(env)) {
   for (const name of AGENT_DIR_ENV_NAMES) {
     const configured = env[name]?.trim()
-    if (configured) return assertAgentDirAllowedInTests(resolve(configured), env)
+    if (configured) return assertNotRealAgentStateInTests(resolve(configured), env)
   }
-  return assertAgentDirAllowedInTests(defaultAgentDir(home), env)
+  return assertNotRealAgentStateInTests(defaultAgentDir(home, env), env)
 }
 
-export function defaultAgentDir(home) {
-  return join(home, ".omo", "agent")
+export function defaultAgentDir(home, env = process.env) {
+  return join(omoHomeDir(env, home), "agent")
 }
 
 /** Pre-unification layout: engine state written directly under the config directory. */
-export function legacyFlatAgentDir(home) {
-  return join(home, ".omo")
+export function legacyFlatAgentDir(home, env = process.env) {
+  return omoHomeDir(env, home)
 }
 
 function timestamp() {
@@ -172,9 +219,9 @@ export function adoptLegacyFlatState(env = process.env, home = runtimeHome(env))
   /** @type {AdoptionResult} */
   const result = { adopted: false, copied: [], backfilled: [] }
   const canonical = canonicalAgentDir(env, home)
-  if (canonical !== defaultAgentDir(home)) return result
+  if (canonical !== defaultAgentDir(home, env)) return result
 
-  const flat = legacyFlatAgentDir(home)
+  const flat = legacyFlatAgentDir(home, env)
   if (!existsSync(flat)) return result
   if (existsSync(join(canonical, ADOPTION_MARKER))) return result
 

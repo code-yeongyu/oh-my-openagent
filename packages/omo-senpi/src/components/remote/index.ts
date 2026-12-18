@@ -51,3 +51,5 @@ export type {
 } from "@oh-my-opencode/device-service-core"
 // The thread client sidecar's port and client (#omo-thread-client-runtime, live-surface.ts).
 export { remoteClient, remoteSessionsPort } from "./port/thread-runtime"
+// Zero-dependency thread contract constants shared by `omo remote` argument parsing (G2).
+export { DEFAULT_THREAD_DELIVERY, REMOTE_GRACEFUL_MAX_WAIT_MS, THINKING_LEVELS } from "../thread/contracts/constants"

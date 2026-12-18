@@ -141,9 +141,11 @@ export async function renameAlias(
   device: string | undefined,
   alias: string,
   key: string,
+  move = false,
 ): Promise<ThreadToolResult | { readonly local: LocalAliasReason } | undefined> {
   if (remote === undefined) return { local: "no_remote" }
   if (remote.aliases === undefined) return { local: "no_registry" }
+  if (move) return await moveAlias(remote, remote.aliases, threadId, device, alias, key)
   const current = await remote.aliases.aliasesOf([threadId])
   if (current.kind === "error") return signedOut(current.error) ? { local: "sign_in" } : aliasFailure(current.error)
   const from = current.value.get(threadId)
@@ -159,6 +161,44 @@ export async function renameAlias(
   if (changed.kind !== "error") return undefined
   // The account can be gone by the claim or rename even when aliasesOf answered (a token that expired in between).
   return signedOut(changed.error) ? { local: "sign_in" } : aliasFailure(changed.error)
+}
+
+/**
+ * thread_rename with move_alias (#13923): the holder is read, then the alias moves from exactly that holder in one
+ * transaction, so no other session can take it between a release and a claim. A holder that changed in between is
+ * alias_taken naming it; the thread's own earlier alias is given up by the service and named nowhere else.
+ */
+async function moveAlias(
+  remote: RemoteThreadSurface,
+  aliases: NonNullable<RemoteThreadSurface["aliases"]>,
+  threadId: string,
+  device: string | undefined,
+  alias: string,
+  key: string,
+): Promise<ThreadToolResult | { readonly local: LocalAliasReason } | undefined> {
+  if (aliases.transfer === undefined)
+    return {
+      kind: "error",
+      error: threadToolFailure(
+        "unsupported",
+        "This alias registry cannot move an alias held by another thread.",
+        "Release the alias from its holder, then claim it.",
+      ),
+    }
+  const holder = await aliases.resolve(alias)
+  if (holder.kind === "error" && holder.error.code !== "alias_not_found")
+    return signedOut(holder.error) ? { local: "sign_in" } : aliasFailure(holder.error)
+  const from = holder.kind === "ok" ? holder.value.session_id : undefined
+  if (from === threadId) return undefined
+  const to = { session_id: threadId, device: device ?? (await accountDevices(remote.client)).here ?? "" }
+  const moved = await callMutation(aliases.transfer, {
+    alias,
+    to,
+    ...(from === undefined ? {} : { expected_from: from }),
+    idempotency_key: key,
+  })
+  if (moved.kind !== "error") return undefined
+  return signedOut(moved.error) ? { local: "sign_in" } : aliasFailure(moved.error)
 }
 
 /**
