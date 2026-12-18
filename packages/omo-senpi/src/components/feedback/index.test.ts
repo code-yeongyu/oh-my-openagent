@@ -737,58 +737,89 @@ describe("report prompt after OmO stopped unexpectedly", () => {
     await made.pi.dispatch("session_start", {}, ctx)
     return { ...made, ctx, deferred, selects, notices, stops }
   }
+  const bugCommand = (launched: Awaited<ReturnType<typeof launch>>) =>
+    launched.pi.commands.find((entry) => entry.name === "bug")?.options.handler as (
+      args: string,
+      ctx: unknown,
+    ) => Promise<void>
 
-  test("#given an earlier OmO process left its marker #when the next interactive session starts and the user sends the report #then it carries the crash section and goes through the usual preview", async () => {
+  // oh-my-openagent#17092: a terminal started by an orchestrator gets its task typed in right after start; a dialog
+  // opened at first paint took that input, so the agent began with no task.
+  test("#given an earlier OmO process left its marker #when the next interactive session starts #then the report offer is a notice and no dialog claims the first input", async () => {
+    const seeded = await launch({ pid: 1500 })
+    leaveMarker(seeded.stateDir, 4141)
+    const next = await launch({ stateDir: seeded.stateDir, pid: 1501, alive: (pid) => pid === 1500 })
+
+    expect(next.deferred).toHaveLength(1)
+    await next.deferred[0]?.()
+
+    expect(next.selects).toEqual([])
+    expect(next.notices).toHaveLength(1)
+    expect(next.sent).toHaveLength(0)
+  })
+
+  test("#given the crash notice was shown and the report already sent once #when /bug runs again #then the later report has no crash section", async () => {
+    const seeded = await launch({ pid: 1600 })
+    leaveMarker(seeded.stateDir, 4646)
+    const next = await launch({
+      stateDir: seeded.stateDir,
+      pid: 1601,
+      alive: (pid) => pid === 1600,
+      choices: ["Send report", "Send report"],
+    })
+    await next.deferred[0]?.()
+    await bugCommand(next)("", next.ctx)
+    await bugCommand(next)("again", next.ctx)
+
+    const crashSections = next.sent.map(
+      (body) => JSON.parse(body).sections.filter((section: { id: string }) => section.id === "crash").length,
+    )
+    expect(crashSections).toEqual([1, 0])
+  })
+
+  test("#given an earlier OmO process left its marker #when the next interactive session starts and the user runs /bug #then the report carries the crash section and goes through the usual preview", async () => {
     const first = await launch({ pid: 1000, choices: [] })
     leaveMarker(first.stateDir, 4242, "2026-10-20T01:00:00.000Z")
     const next = await launch({
       stateDir: first.stateDir,
       pid: 1001,
       alive: (pid) => pid === 1000,
-      choices: ["Send a report", "Send report"],
+      choices: ["Send report"],
     })
 
     expect(next.deferred).toHaveLength(1)
     await next.deferred[0]?.()
+    expect(next.notices).toEqual([expect.stringContaining("/bug")])
+    await bugCommand(next)("", next.ctx)
 
-    expect(next.selects[0]).toEqual(["Send a report", "Not now", "Don't ask again"])
-    expect(next.selects[1]).toEqual(["Send report", "See exactly what is sent", "Cancel"])
+    expect(next.selects[0]).toEqual(["Send report", "See exactly what is sent", "Cancel"])
     expect(next.sent).toHaveLength(1)
     const crash = JSON.parse(next.sent[0] ?? "{}").sections.find((section: { id: string }) => section.id === "crash")
     expect(crash.text).toContain("2026-10-20T01:00:00.000Z")
     expect(markers(next.stateDir)).toEqual(["1000.json", "1001.json"])
   })
 
-  test("#given the user answered once #when OmO launches again #then the same stopped run is never asked about twice", async () => {
+  test("#given the notice was shown once #when OmO launches again #then the same stopped run is never offered twice", async () => {
     const seeded = await launch({ pid: 2000 })
     leaveMarker(seeded.stateDir, 4343)
     const asked = await launch({
       stateDir: seeded.stateDir,
       pid: 2001,
       alive: (pid) => pid === 2000,
-      choices: ["Not now"],
     })
     expect(asked.deferred).toHaveLength(1)
     await asked.deferred[0]?.()
-    expect(asked.selects).toHaveLength(1)
+    expect(asked.notices).toHaveLength(1)
     expect(asked.sent).toHaveLength(0)
 
     const again = await launch({ stateDir: seeded.stateDir, pid: 2002, alive: (pid) => pid === 2000 || pid === 2001 })
     expect(again.deferred).toHaveLength(0)
   })
 
-  test("#given the user chose Don't ask again #when a later run also stops unexpectedly #then OmO does not ask", async () => {
+  test("#given the user chose Don't ask again under the earlier prompt #when a later run also stops unexpectedly #then OmO does not offer", async () => {
     const seeded = await launch({ pid: 3000 })
-    leaveMarker(seeded.stateDir, 4444)
-    const asked = await launch({
-      stateDir: seeded.stateDir,
-      pid: 3001,
-      alive: (pid) => pid === 3000,
-      choices: ["Don't ask again"],
-    })
-    await asked.deferred[0]?.()
-    expect(asked.sent).toHaveLength(0)
-    expect(asked.notices).toHaveLength(1)
+    mkdirSync(join(seeded.stateDir, "feedback"), { recursive: true })
+    writeFileSync(join(seeded.stateDir, "feedback", "crash-prompt.json"), JSON.stringify({ dontAsk: true }))
 
     leaveMarker(seeded.stateDir, 4545)
     const later = await launch({ stateDir: seeded.stateDir, pid: 3002, alive: (pid) => pid === 3000 || pid === 3001 })
@@ -846,11 +877,10 @@ describe("report prompt after OmO stopped unexpectedly", () => {
       stateDir: seeded.stateDir,
       pid: 9002,
       alive: (pid) => pid === 9000 || pid === 9001,
-      choices: ["Not now"],
     })
     expect(tui.deferred).toHaveLength(1)
     await tui.deferred[0]?.()
-    expect(tui.selects).toHaveLength(1)
+    expect(tui.notices).toHaveLength(1)
     expect(markers(seeded.stateDir)).toEqual(["9000.json", "9002.json"])
   })
 })
