@@ -84,7 +84,12 @@ export function createAttachPool(
         .then(
           ({ attached, key: attachedOn }) => {
             void attached.detached.then(() => {
-              if (entries.get(key)?.opened === opened) entries.delete(key)
+              const current = entries.get(key)
+              if (current?.opened === opened) {
+                clearTimeout(current.idle)
+                current.idle = undefined
+                entries.delete(key)
+              }
             })
             return { attached, key: attachedOn, catalog: createCatalogHold(attached, now) }
           },
@@ -99,6 +104,7 @@ export function createAttachPool(
     const held = entry
     held.holders += 1
     clearTimeout(held.idle)
+    held.idle = undefined
     let session: PooledSession
     try {
       session = await held.opened
@@ -123,6 +129,7 @@ export function createAttachPool(
         if (held.evicted === true) return void session.attached.detach().catch(() => {})
         if (entries.get(key) !== held) return
         held.idle = setTimeout(() => {
+          held.idle = undefined
           if (held.holders > 0 || entries.get(key) !== held) return
           entries.delete(key)
           void session.attached.detach().catch(() => {})
@@ -134,7 +141,10 @@ export function createAttachPool(
   return {
     hold,
     clear: () => {
-      for (const entry of entries.values()) clearTimeout(entry.idle)
+      for (const entry of entries.values()) {
+        clearTimeout(entry.idle)
+        entry.idle = undefined
+      }
       entries.clear()
     },
   }
