@@ -7,6 +7,12 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+## [5.1.149] - 2026-12-18
+
+### Added
+
+- The bundled `github` skill attaches PR evidence images without a browser: `pr.attach` commits them to `refs/pr-assets/<number>` (outside every branch) and returns Markdown that embeds them, optionally appending it to the PR body. The evidence reference no longer reads a web form token from the page. A pull request closed without merging has its assets ref deleted. ([#17105](https://github.com/code-yeongyu/oh-my-openagent/pull/17105), fixes [#17104](https://github.com/code-yeongyu/oh-my-openagent/issues/17104))
+
 ## [5.1.148] - 2026-12-18
 
 ### Changed
