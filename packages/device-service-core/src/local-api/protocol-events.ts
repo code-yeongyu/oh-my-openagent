@@ -1,4 +1,4 @@
-// Vendored from sisyphuslabs/omo-relay-daemon@23f50ae4b8a9f857c4d693b6fc9ce25c88e3913e packages/local-api/src/protocol-events.ts
+// Vendored from sisyphuslabs/omo-relay-daemon@eada9b6f55ec7743bf000c6e18d1e844c4b364cb packages/local-api/src/protocol-events.ts
 import type { EventOf, JsonObject, JsonValue, Status } from "./protocol.ts";
 import type { MachineEvent } from "./protocol-machine.ts";
 import type { DelegatedEvent } from "./protocol-delegated.ts";
