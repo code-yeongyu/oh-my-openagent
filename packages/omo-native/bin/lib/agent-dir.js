@@ -74,10 +74,12 @@ function guardForm(path) {
 }
 
 /**
+ * Refuses, in a test run, any path that is or lies inside the real account's recorded agent state. Every writer of a
+ * state file checks the path it writes, so a path composed without canonicalAgentDir() is refused too (#16885).
  * @param {string} agentDir
  * @param {Readonly<Record<string, string | undefined>>} env
  */
-function assertAgentDirAllowedInTests(agentDir, env) {
+export function assertNotRealAgentStateInTests(agentDir, env = process.env) {
   const recorded = env[TEST_AGENT_DIR_GUARD_ENV]
   if (!recorded || env[TEST_USE_REAL_AGENT_DIR_ENV] === "1") return agentDir
   const roots = JSON.parse(recorded)
@@ -97,9 +99,9 @@ function assertAgentDirAllowedInTests(agentDir, env) {
 export function canonicalAgentDir(env = process.env, home = runtimeHome(env)) {
   for (const name of AGENT_DIR_ENV_NAMES) {
     const configured = env[name]?.trim()
-    if (configured) return assertAgentDirAllowedInTests(resolve(configured), env)
+    if (configured) return assertNotRealAgentStateInTests(resolve(configured), env)
   }
-  return assertAgentDirAllowedInTests(defaultAgentDir(home), env)
+  return assertNotRealAgentStateInTests(defaultAgentDir(home), env)
 }
 
 export function defaultAgentDir(home) {

@@ -1,9 +1,13 @@
 import { afterAll, afterEach, describe, expect, test } from "bun:test"
 import { spawn, spawnSync } from "node:child_process"
-import { mkdirSync, mkdtempSync, rmSync, writeFileSync } from "node:fs"
+import { randomUUID } from "node:crypto"
+import { existsSync, mkdirSync, mkdtempSync, rmSync, writeFileSync } from "node:fs"
 import { createServer } from "node:net"
 import { tmpdir } from "node:os"
 import { isAbsolute, join, relative } from "node:path"
+import { RealAgentDirInTestError, TEST_AGENT_DIR_GUARD_ENV } from "./packages/omo-native/bin/lib/agent-dir.js"
+import { writeAuthStore } from "./packages/omo-native/bin/lib/auth-store.js"
+import { RULES_INJECTOR_STORAGE } from "./packages/omo-opencode/src/hooks/rules-injector/constants"
 import {
   probeSocket,
   runCheckThenTeardown,
@@ -23,6 +27,45 @@ describe("hermetic memory home (#9469)", () => {
     const path = relative(home, memory)
     expect(path).toBe(join(".omo", "memory"))
     expect(isAbsolute(path)).toBe(false)
+  })
+})
+
+// A test fixture's credential reached a real ~/.omo auth.json (#16885). Every location a product module derives from the
+// launching environment, including one it captures while the preload imports it, must land in the temporary home.
+describe("hermetic user locations (#16885)", () => {
+  function insideHome(path: string | undefined): boolean {
+    const home = process.env.HOME
+    if (!home || !path) return false
+    const rel = relative(home, path)
+    return rel !== "" && !rel.startsWith("..") && !isAbsolute(rel)
+  }
+
+  test("#given the preload #then XDG data, state and cache dirs are inside the temporary home and no OpenCode config file is inherited", () => {
+    expect(insideHome(process.env.XDG_DATA_HOME)).toBe(true)
+    expect(insideHome(process.env.XDG_STATE_HOME)).toBe(true)
+    expect(insideHome(process.env.XDG_CACHE_HOME)).toBe(true)
+    expect(process.env.OPENCODE_CONFIG).toBeUndefined()
+  })
+
+  test("#given a path a module captured while the root preload imported it #then it is inside the temporary home", () => {
+    expect(insideHome(RULES_INJECTOR_STORAGE)).toBe(true)
+  })
+
+  test("#given a recorded real agent root #when the auth store writes inside it #then the write is refused and nothing lands", () => {
+    const realRoot = mkdtempSync(join(tmpdir(), "omo-fake-real-omo-"))
+    const previous = process.env[TEST_AGENT_DIR_GUARD_ENV]
+    process.env[TEST_AGENT_DIR_GUARD_ENV] = JSON.stringify([realRoot])
+    try {
+      const target = join(realRoot, "agent", "auth.json")
+      expect(() =>
+        writeAuthStore(target, { entries: {} }, [{ provider: "openai", key: `sk-${randomUUID()}` }]),
+      ).toThrow(RealAgentDirInTestError)
+      expect(existsSync(join(realRoot, "agent"))).toBe(false)
+    } finally {
+      if (previous === undefined) delete process.env[TEST_AGENT_DIR_GUARD_ENV]
+      else process.env[TEST_AGENT_DIR_GUARD_ENV] = previous
+      rmSync(realRoot, { recursive: true, force: true })
+    }
   })
 })
 
