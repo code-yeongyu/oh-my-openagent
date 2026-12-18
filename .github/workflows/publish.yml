@@ -226,13 +226,42 @@ jobs:
           fi
           echo "fresh=true" >> "$GITHUB_OUTPUT"
 
+      # #16694: a beta of a commit the latest stable release already contains (equal, or an ancestor of its tag) would
+      # publish nothing new and take the publish lock from the next stable. GitHub's compare of the latest release's tag
+      # with the commit says which: `ahead` or `diverged` means the commit has work that release lacks.
+      - name: Skip a commit the latest stable release already contains
+        id: newer
+        if: steps.recheck.outputs.fresh == 'true'
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+          GH_REPO: ${{ github.repository }}
+          HEAD_SHA: ${{ needs.beta-pick.outputs.head_sha }}
+        run: |
+          set -euo pipefail
+          latest="$(gh api "repos/${GH_REPO}/releases/latest" --jq .tag_name)" || {
+            echo "::error::Could not read the latest stable release; no beta is dispatched without knowing it."
+            exit 1
+          }
+          status="$(gh api "repos/${GH_REPO}/compare/${latest}...${HEAD_SHA}" --jq .status)" || {
+            echo "::error::Could not compare ${HEAD_SHA} with ${latest}; no beta is dispatched without knowing it is newer."
+            exit 1
+          }
+          case "$status" in
+            ahead | diverged) echo "newer=true" >> "$GITHUB_OUTPUT" ;;
+            *)
+              message="No beta for ${HEAD_SHA}: the latest stable release ${latest} already contains it (compare: ${status})."
+              echo "::notice::${message}"
+              printf '### Beta skipped\n\n%s\n\n' "$message" >> "$GITHUB_STEP_SUMMARY"
+              ;;
+          esac
+
       # #16953 case 5: no beta starts while another release of this repository is in flight (queued, in_progress,
       # waiting, pending or requested; any channel, pinned or not). The run is skipped with the blocking run named, never
       # queued behind it, and the in-flight release is left alone. The concurrency group above cannot do this: it is keyed
       # on the ref (a tagged child is in another group) and queues instead of skipping. See script/release-in-flight.mjs.
       - name: Skip while another release is in flight
         id: in-flight
-        if: steps.recheck.outputs.fresh == 'true'
+        if: steps.newer.outputs.newer == 'true'
         env:
           GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
           GH_REPO: ${{ github.repository }}

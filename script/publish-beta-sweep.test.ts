@@ -73,7 +73,8 @@ describe("publish.yml beta sweep (#17025)", () => {
     expect(job("beta-pick").outputs?.["head_sha"]).toBe("${{ steps.pick.outputs.head_sha }}")
     for (const id of ["recheck", "in-flight", "dispatch"])
       expect(step("beta-from-green-dev", id).env?.["HEAD_SHA"], id).toBe("${{ needs.beta-pick.outputs.head_sha }}")
-    expect(step("beta-from-green-dev", "in-flight").if).toBe("steps.recheck.outputs.fresh == 'true'")
+    expect(step("beta-from-green-dev", "newer").if).toBe("steps.recheck.outputs.fresh == 'true'")
+    expect(step("beta-from-green-dev", "in-flight").if).toBe("steps.newer.outputs.newer == 'true'")
   })
 
   test("#then the trigger and the sweep for one commit queue in that commit's concurrency group, never cancelling a running one", () => {
@@ -151,3 +152,54 @@ describe.skipIf(POSIX_WORKFLOW_ONLY)("publish.yml beta sweep pick (#17025)", () 
     expect(result.outputs.head_sha).toBeUndefined()
   })
 })
+
+/** #16694: the latest stable release's tag compared with the candidate commit, as GitHub's compare API answers it. */
+function newer(compare: string | "unreadable", latest: string | "unreadable" = "v5.1.149") {
+  const stubs = `gh() { printf '%s\\n' "$*" >> "$CALLS"; case "$*" in
+    "api repos/code-yeongyu/oh-my-openagent/releases/latest --jq .tag_name") ${latest === "unreadable" ? "return 1" : `printf '%s\\n' "${latest}"`} ;;
+    "api repos/code-yeongyu/oh-my-openagent/compare/${latest}...${DEV_HEAD} --jq .status") ${compare === "unreadable" ? "return 1" : `printf '%s\\n' "${compare}"`} ;;
+    *) return 1 ;;
+  esac; }`
+  return runStepIn(
+    roots,
+    step("beta-from-green-dev", "newer").run,
+    { GH_REPO: "code-yeongyu/oh-my-openagent", HEAD_SHA: DEV_HEAD },
+    stubs,
+  )
+}
+
+describe.skipIf(POSIX_WORKFLOW_ONLY)(
+  "publish.yml beta never rebuilds what the latest stable release contains (#16694)",
+  () => {
+    test.each(["identical", "behind"])(
+      "#given a commit the latest stable tag already has (%s) #then no beta goes on",
+      (compare) => {
+        const run = newer(compare)
+        expect(run.status, run.text).toBe(0)
+        expect(run.outputs.newer).toBeUndefined()
+        expect(run.text).toContain("already contains it")
+      },
+    )
+
+    test.each(["ahead", "diverged"])(
+      "#given a commit with work the latest stable lacks (%s) #then the beta goes on",
+      (compare) => {
+        const run = newer(compare)
+        expect(run.status, run.text).toBe(0)
+        expect(run.outputs.newer).toBe("true")
+      },
+    )
+
+    test.each([
+      ["the latest release", "ahead", "unreadable"],
+      ["the comparison", "unreadable", "v5.1.149"],
+    ] as const)(
+      "#given %s cannot be read #then the step fails and nothing is marked newer",
+      (_what, compare, latest) => {
+        const run = newer(compare, latest)
+        expect(run.status).not.toBe(0)
+        expect(run.outputs.newer).toBeUndefined()
+      },
+    )
+  },
+)
