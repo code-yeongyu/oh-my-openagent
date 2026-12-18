@@ -4,7 +4,7 @@ import type { ReceiptOutcome } from "../gateway/types"
 import type { ThreadWorktree } from "../worktree/worktree-types"
 import type { ThreadActivity, ThreadModel, ThreadState } from "./state"
 
-export { THREAD_ACTIVITIES, THREAD_STATES, type ThreadActivity, type ThreadModel, type ThreadState } from "./state"
+export { THREAD_STATES, type ThreadActivity, type ThreadModel, type ThreadState } from "./state"
 
 // Discriminated result unions. The error branch is shared data, never an exception: a caller
 // that sent a malformed payload receives { kind: "error", error: { code: "invalid_arguments" } }.

@@ -65,6 +65,22 @@ describe("threadPortFromTools", () => {
     expect(answer).toEqual({ kind: "error", error })
   })
 
+  test("#given a tool error with details #when returned #then details is preserved unchanged", async () => {
+    // given
+    const error = {
+      code: "device_unavailable",
+      message: "device did not answer",
+      next_action: "retry with <device>/<thread>",
+      details: { reason: "device_unanswered", device: "device-b" },
+    }
+
+    // when
+    const answer = await threadPortFromTools(tools({ send: { kind: "error", error } })).send("t-x", "hi")
+
+    // then
+    expect(answer).toEqual({ kind: "error", error })
+  })
+
   test("#given text that is not JSON #when read #then the answer is unreadable_result, not a throw", async () => {
     // when
     const answer = await threadPortFromTools(tools({ read: "not json" })).read("t-1")

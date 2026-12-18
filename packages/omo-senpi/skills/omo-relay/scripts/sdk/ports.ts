@@ -38,6 +38,7 @@ export type PortError = {
   readonly message: string
   readonly next_action: string
   readonly uncertain?: boolean
+  readonly details?: Readonly<Record<string, unknown>>
 }
 
 export type PortOk<Value> = { readonly kind: "ok" } & Value
@@ -54,17 +55,32 @@ export type ThreadRow = {
 
 export type ThreadListOptions = {
   readonly all_scope?: boolean
-  readonly state?: readonly ("opening" | "running" | "idle" | "inactive" | "archived")[]
+  readonly state?: readonly ("opening" | "running" | "idle" | "held" | "unknown" | "inactive" | "archived")[]
+  readonly children_of?: string
+  readonly query?: string
+  readonly limit?: number
+  readonly idempotency_key?: string
 }
 
 export type ThreadReadOptions = {
-  readonly wait_ms?: number
+  readonly deadline_ms?: number
+  readonly delivery_id?: string
+  readonly cursor?: string
   readonly max_bytes?: number
+  readonly limit?: number
+  readonly from_start?: boolean
+  readonly wait_ms?: number
   readonly all_scope?: boolean
+  readonly idempotency_key?: string
 }
 
 export type ThreadSendOptions = {
+  readonly deadline_ms?: number
   readonly delivery?: "auto" | "steer" | "follow_up"
+  readonly expected_turn_id?: string
+  readonly summary?: string
+  readonly idempotency_key?: string
+  readonly collapse_key?: string
   readonly all_scope?: boolean
 }
 

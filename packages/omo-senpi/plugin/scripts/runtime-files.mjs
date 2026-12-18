@@ -263,7 +263,7 @@ export const SDK_RUNTIME_FILES = [
     // 456,347 dev-brought since 4dd5a371 (5.1.91's source), measured at dev 3436c16724 by building at each merge: #14701 +24, #16086 +412, #16090 (#15073) +1,178 (signIn was 454,733 under the 454,766 ceiling)
     ceiling: 456_347,
     staticSet: "omo-sdk-sign-in-static-modules.json",
-    packages: ["typebox", "zod"],
+    packages: ["zod"],
   },
 ]
 
