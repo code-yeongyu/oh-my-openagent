@@ -6,6 +6,7 @@ import { join } from "node:path"
 
 import { GATEWAY_MIGRATIONS } from "./schema"
 import { Sql, type SqliteConnection } from "./sql"
+import { threadOpeners } from "./store-ledger-ops"
 import {
   inCheckedSnapshot,
   listDeliveries,
@@ -198,4 +199,33 @@ test("#given a checked snapshot of a completed delivery #when another writer pru
   const read = () => inCheckedSnapshot(ctx, () => receiptOutcome(ctx, request))
   expect(await read()).toEqual({ kind: "applied" })
   expect(await read()).toEqual({ kind: "outcome_unavailable" })
+})
+
+test("#given a listing during a hand-over #then one opener query reads the newest creator in the checked snapshot", async () => {
+  const { ctx, before, other } = await fileStore()
+  other(`INSERT INTO thread_creations (creator_durable_id, created_durable_id, created_at, creator_device) VALUES
+    ('first', 'child', 7, 'dev-a'), ('second', 'child', 7, 'dev-b'), ('older', 'child', 3, NULL),
+    ('lead', 'peer', 5, NULL), ('lead', 'outside', 1, NULL)`)
+  const ids = ["peer", "child", ...Array.from({ length: 1000 }, (_, i) => `missing-${i}`), "child"]
+  let selects = 0
+  const openers = await inCheckedSnapshot(ctx, () => {
+    other("UPDATE thread_creations SET creator_durable_id = 'successor' WHERE creator_durable_id = 'second'")
+    before.all = () => {
+      selects++
+    }
+    return threadOpeners(ctx, ids)
+  })
+  expect(openers).toEqual({
+    child: { creator_durable_id: "second", creator_device: "dev-b", created_at: 7 },
+    peer: { creator_durable_id: "lead", creator_device: null, created_at: 5 },
+  })
+  expect(selects).toBe(1)
+  await inCheckedSnapshot(ctx, () => {
+    expect(threadOpeners(ctx, [])).toEqual({})
+    expect(threadOpeners(ctx, ["outside-list"])).toEqual({})
+    expect(threadOpeners(ctx, ["child"])).toEqual({
+      child: { creator_durable_id: "successor", creator_device: "dev-b", created_at: 7 },
+    })
+  })
+  expect((await inCheckedSnapshot(ctx, () => threadOpeners(ctx, ids))).child.creator_durable_id).toBe("successor")
 })
