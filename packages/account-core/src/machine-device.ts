@@ -9,6 +9,21 @@ export class MachineAlreadySignedIn extends SignInError {}
 /** Sign-in refused because the credential store could not be read, so this machine's device cannot be ruled out. */
 export class MachineCredentialUnreadable extends SignInError {}
 
+/**
+ * A start-over refused because this computer's device service holds the device (#13858): forgetting would sign it, and
+ * the OmO desktop app sharing it, out. The desktop app's share is the way forward there.
+ */
+export class MachineHeldByDeviceService extends SignInError {}
+
+/** What the caller asks of a stored sign-in omo can no longer use. */
+export type MachineDeviceOptions = {
+  /**
+   * The owner confirmed starting over a held uncertain refresh (#13858): forget the local item and sign in again, only
+   * when no device service holds the device. A usable or unreadable item is never started over.
+   */
+  readonly startOver?: boolean
+}
+
 /** A stored sign-in omo can no longer use: its recovery depends on what the device service holds (#13265 design gate). */
 const DAMAGED = Symbol("damaged stored sign-in")
 
@@ -43,8 +58,9 @@ function unreadableRefusal(heldDeviceName: string | undefined): MachineCredentia
  * cleared no longer counts.
  */
 export async function refuseSecondMachineDevice(
-  session: Pick<Session, "accessSnapshot">,
+  session: Pick<Session, "accessSnapshot" | "forget">,
   deviceService: DeviceServiceHandoff | undefined,
+  options: MachineDeviceOptions = {},
 ): Promise<void> {
   let damaged: "unreadable" | "uncertain" | undefined
   const stored = await session.accessSnapshot().catch((error: unknown) => {
@@ -82,6 +98,17 @@ export async function refuseSecondMachineDevice(
   // The share from the desktop app comes first: forget would also end the device the device service holds. The share
   // replaces an uncertain item of the same device only; for another device the desktop keeps the stored item
   // (#13265 design gate), so the start-over steps follow as the fallback, with their cost.
+  if (damaged === "uncertain" && options.startOver === true) {
+    if (held.kind === "held")
+      throw new MachineHeldByDeviceService(
+        `${UNCERTAIN_REFRESH} This computer's OmO device service holds its device, ${terminalText(held.device.name)}, so omo did not start over: that would also sign out the device service and the OmO desktop app. Sign in from the OmO desktop app on this computer to share it with omo.`,
+      )
+    if (held.kind === "absent") {
+      // Nothing else holds this device: forgetting ends only omo's own unusable item, under the credential lock.
+      await session.forget()
+      return
+    }
+  }
   if (damaged === "uncertain" && held.kind === "held") {
     throw new MachineAlreadySignedIn(
       `${UNCERTAIN_REFRESH} This computer's OmO device service holds its device, ${terminalText(held.device.name)}: sign in from the OmO desktop app to share it with omo. If this refusal still appears afterwards, ${START_OVER.charAt(0).toLowerCase()}${START_OVER.slice(1)}${heldCost(held.device.name)}`,
