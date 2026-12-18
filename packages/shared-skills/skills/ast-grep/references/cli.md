@@ -2,7 +2,7 @@
 
 Compact reference for the underlying `sg` binary that the helper wraps. Use this when the helper isn't enough or when you want to invoke `sg` directly.
 
-> **Binary name on Linux**: prefer `ast-grep` over `sg` because `sg` collides with `setgroups` from `util-linux`.
+> **Binary name**: since `ast-grep 0.45.0`, `ast-grep` is the canonical CLI name across all platforms — `sg` prints a deprecation warning, and on Linux `sg` also collides with `setgroups` from `util-linux`. Prefer `ast-grep` in new scripts.
 
 ---
 

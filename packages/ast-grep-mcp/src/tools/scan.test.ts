@@ -1,9 +1,9 @@
 /*
- * Runtime-contract fixture pin (recorded 2026-08-03): this environment successfully
- * provisioned and ran the OMO-pinned ast-grep 0.43.0 binary at
+ * Runtime-contract fixture pin (updated 2026-12-18): this environment provisions and
+ * runs the OMO-pinned ast-grep 0.51.4 binary at
  * ~/.omo/runtime/ast-grep/<platform-arch>/sg. The matrix below pins all three probed
  * facts: --update-all + --json=stream does not mutate, plain --update-all mutates,
- * and a no-match scan exits 0 with an empty stream. No 0.45.0 fallback was needed.
+ * and a no-match scan exits 0 with an empty stream.
  */
 import { afterEach, describe, expect, it } from "bun:test"
 import { createHash } from "node:crypto"
@@ -205,7 +205,7 @@ describe("scan tool: stderr compatibility", () => {
 })
 
 describe.skipIf(!SG_AVAILABLE)("scan tool: pinned real-binary fixtures", () => {
-  it("#given the provisioned runtime #when inspected #then it is the 0.43.0 OMO pin", () => {
+  it("#given the provisioned runtime #when inspected #then it is the 0.51.4 OMO pin", () => {
     expect(existsSync(PINNED_SG_PATH)).toBe(true)
     const version = spawnSync(PINNED_SG_PATH, ["--version"], { encoding: "utf8" })
     expect(version.status).toBe(0)
