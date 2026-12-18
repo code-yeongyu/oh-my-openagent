@@ -74,6 +74,24 @@ export function createWorkpoolEngine(
     if (pool.aggregate?.delivered === true && pool.aggregate.generation === pool.generation) return
     if (awaitingAck.has(key) || (pool.aggregate?.accepted === true && pool.aggregate.generation === pool.generation))
       return
+    // A lost acknowledgment can still be replaced by the worker's durable yield when its turn ends.
+    if (pool.status === "closing") {
+      for (const { binding, error, yield_sha256 } of pool.items) {
+        if (
+          error?.code !== "delivery_uncertain" ||
+          yield_sha256 !== undefined ||
+          binding?.generation !== pool.generation
+        )
+          continue
+        const worker = pool.workers.find((worker) => worker.task_id === binding.task_id)
+        if (
+          worker?.status === "busy" &&
+          worker.run_epoch === binding.run_epoch &&
+          admission.get(binding.task_id)?.notification.run_epoch === binding.run_epoch
+        )
+          return
+      }
+    }
     awaitingAck.add(key)
     const started = deliverAggregate(
       pool,

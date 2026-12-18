@@ -1,5 +1,6 @@
 import { expect, test } from "bun:test"
 import { createHash } from "node:crypto"
+import type { WorkpoolAggregateMessage } from "../aggregate"
 import { deliveryFixture } from "./delivery"
 import { createWorkpoolStore } from "../store"
 import { createWorkpoolYieldCapability } from "../worker-capability"
@@ -206,8 +207,16 @@ export function runRecoveryCases(): void {
     f.followUp(async () => {
       throw new Error("fixture lost acknowledgment")
     })
+    const messages: WorkpoolAggregateMessage[] = []
+    f.manager.workpools.bindAggregate({
+      enqueue(message, receipts) {
+        messages.push(message)
+        receipts.ack()
+      },
+    })
     const failed = f.event("admission_failed")
     f.push("late-yield")
+    f.manager.workpools.close(f.caller, f.pool.pool_id)
     await failed
     // when
     const accepted = f.yieldResults(worker.taskId, 1, [{ key: "late-yield", data: 42 }])
@@ -221,6 +230,7 @@ export function runRecoveryCases(): void {
     await f.settle(worker.taskId)
     expect(f.inspect().items[1]).toMatchObject({ status: "completed", data: 42 })
     expect(f.resumes).toHaveLength(1)
+    expect(messages.map((message) => message.results[1])).toEqual([{ key: "late-yield", data: 42 }])
     failureReceipt("yield-after-ack-loss", { accepted, duplicate, conflicting, pool: f.inspect() })
   })
 
