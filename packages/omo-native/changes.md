@@ -1,3 +1,16 @@
+## 2026-12-18 - Sign-in can poll a caller-minted device code (#17088)
+
+The account service lets a device-flow token approve a device code only when the code's recorded starter is a live device of the same account and person, and it records the starter from the token on the `/v1/device/code` request. When the Dori desktop app started `omo account sign-in` for a local Dori, omo minted the code anonymously, so the owner's app page could not approve it and the owner was asked for a second approval (sisyphuslabs/dori-web#3868). The owner's token must not reach the omo child, so the app now mints the code itself. omo only finishes the sign-in:
+- `packages/omo-native/account-sign-in.ts` accepts `deviceCode` (the service's `deviceCodeSchema`) in the `--stdin` JSON line; combining it with `replace` is refused.
+- `SignInRequest.minted` and `DeviceLoginOptions.minted` carry it, and `authorizeDevice` skips the mint and polls that code with this machine's freshly generated keys.
+- A `machine_exists` answer goes back to the caller rather than being answered with a new anonymous code.
+
+Tests in `packages/omo-native/test/account-sign-in.test.ts` check that a caller-minted code mints nothing, polls exactly that code, sends no authorization, and keeps the device code out of stdout. They also check that `machine_exists` mints nothing new, and that `replace` together with a code, or a malformed code, is refused before any request.
+
+## 2026-12-17 - keychain helper creates missing store ancestors (#17062)
+
+`ensure_parent()` in the keychain helper still makes the store's parent with one `mkdir` first. When that fails with ENOENT, it walks from the password-database home with `mkdirat` and `openat(O_DIRECTORY | O_NOFOLLOW)`, making each missing folder (`~/Library` 0700, `Application Support` 0755, `OmO` 0700) and refusing an existing ancestor that is a symlink (`symlink`) or belongs to someone else (`parent`). `dedicated_check_parent` is unchanged. Before this, a user without `~/Library/Application Support` (no login at the screen yet) got `store-refused / mkdir` (#17060).
+
 ## 2026-11-05 - Launcher protocol modes: --hand and --headless (#12458)
 
 New `bin/lib/mode-flags.js`: `ENGINE_PROTOCOL_MODE_FLAGS` (`--hand`, `--headless`, senpi#5840) and `isEngineProtocolMode(args)`, which reads flags before `--` only. The launcher's interactive gate (`isInteractiveDefault`) skips the banner and the setup-suggestion read for them, and `herdr-agent-hint.js` treats them as non-interactive, so a hand or headless host started in a herdr pane is never named as an agent. Engine argv is unchanged: `--extension <plugin>` plus the user's flags.

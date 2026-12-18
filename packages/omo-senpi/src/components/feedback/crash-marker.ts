@@ -90,10 +90,6 @@ export function createCrashMarker(stateDir: () => string, io: CrashMarkerIo) {
         return false
       }
     },
-    disableAsking(): void {
-      mkdirSync(feedbackDir(), { recursive: true, mode: 0o700 })
-      writeFileSync(prefsPath(), JSON.stringify({ dontAsk: true }), { mode: 0o600 })
-    },
   }
 }
 

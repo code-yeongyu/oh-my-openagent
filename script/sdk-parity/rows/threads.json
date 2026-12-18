@@ -2333,6 +2333,9 @@
             "minLength": 1,
             "maxLength": 64
           },
+          "move_alias": {
+            "type": "boolean"
+          },
           "all_scope": {
             "type": "boolean"
           },
@@ -2355,6 +2358,7 @@
             "thread",
             "name",
             "alias",
+            "move_alias",
             "all_scope",
             "idempotency_key",
             "thread_id",
@@ -2375,6 +2379,7 @@
         "effect": [
           "threads.rename/name",
           "threads.rename/alias",
+          "threads.rename/move-alias",
           "threads.rename/all-scope",
           "threads.rename/idempotent-repeat",
           "threads.rename/on-other-device",

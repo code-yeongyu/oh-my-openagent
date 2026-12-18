@@ -16,8 +16,6 @@ const buttonVariants = cva(
         primary: "bg-accent text-ink-0 hover:bg-accent-dim",
         secondary:
           "border border-line-strong bg-ink-1 text-text-hi hover:border-accent-32 hover:text-accent",
-        outline:
-          "border border-line-strong bg-ink-1 text-text-hi hover:border-accent-32 hover:text-accent",
         ghost: "text-text-mid hover:text-text-hi",
         link: "underline-grow h-auto rounded-none px-0 font-mono text-xs tracking-nav text-text-mid uppercase hover:text-text-hi",
       },
