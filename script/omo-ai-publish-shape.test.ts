@@ -225,7 +225,10 @@ describe("beta follows latest on a stable release (#12987)", () => {
   )
 
   test("release runs are serialized by a workflow-wide concurrency group that never cancels a running release (#13149)", () => {
-    expect(workflow.concurrency).toBe("${{ github.workflow }}-${{ github.ref }}")
+    // The scheduled beta sweep only dispatches and keeps its own group, so it never replaces a pending release (#17025).
+    expect(workflow.concurrency).toBe(
+      "${{ github.workflow }}-${{ github.event_name == 'schedule' && 'beta-sweep' || github.ref }}",
+    )
     expect(workflowText).not.toContain("cancel-in-progress: true")
   })
 

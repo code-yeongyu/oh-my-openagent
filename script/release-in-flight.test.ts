@@ -56,6 +56,20 @@ describe("findReleaseInFlight (#16953 case 5)", () => {
     expect(findReleaseInFlight(runs, SELF)).toBeNull()
   })
 
+  test.each(["in_progress", "waiting", "queued"])(
+    "#given a beta sweep run (event schedule) that is %s #then it does not block: a sweep only dispatches",
+    (status) => {
+      const sweep = run({ id: SELF + 2, event: "schedule", status, display_title: "beta sweep" })
+      expect(findReleaseInFlight([sweep], SELF)).toBeNull()
+    },
+  )
+
+  test("#given a beta sweep and a real release in flight #then only the release is named", () => {
+    const sweep = run({ id: 49600000001, event: "schedule", display_title: "beta sweep" })
+    const release = run({ id: 49687764080, status: "queued", display_title: "release patch" })
+    expect(findReleaseInFlight([sweep, release], SELF)).toEqual(release)
+  })
+
   test("#given several releases in flight #then the oldest run is named", () => {
     const older = run({ id: 49661483150, status: "queued", display_title: "release patch" })
     const newer = run({ id: 49687764080 })
