@@ -1,9 +1,6 @@
 import { existsSync, readFileSync } from "node:fs"
-import {
-  getTelemetryActivityStateFilePath,
-  getTelemetryHost,
-  resolveTelemetryStateDir,
-} from "@oh-my-opencode/telemetry-core"
+import { getTelemetryActivityStateFilePath, resolveTelemetryStateDir } from "@oh-my-opencode/telemetry-core"
+import { resolveOtlpEndpoint } from "@oh-my-opencode/telemetry-core/otlp"
 import { validatePluginConfig } from "../../../config/validate"
 import { createOpencodeTelemetryProductConfig } from "../../../shared/telemetry-product-identity"
 import { shouldDisablePostHog } from "../../../shared/posthog"
@@ -55,7 +52,7 @@ export async function checkTelemetry(): Promise<CheckResult> {
     status: "pass",
     message: `Telemetry: ${status}`,
     details: [
-      `PostHog host: ${getTelemetryHost(process.env, product.defaultHost)}`,
+      `Collector: ${resolveOtlpEndpoint(process.env)}`,
       `Last daily active date: ${lastActiveDay}`,
       `State file: ${stateFilePath}`,
     ],

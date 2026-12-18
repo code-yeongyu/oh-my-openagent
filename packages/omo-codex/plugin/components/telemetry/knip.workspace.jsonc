@@ -29,9 +29,9 @@
   "preExistingExports": {
     // pre-existing at origin dev 4686e425b5: unused export(s) DEFAULT_POSTHOG_API_KEY, DEFAULT_POSTHOG_HOST, getComponentVersion
     // #11572 (origin dev 4c87d16a73) removed the exports __createPluginPostHogForTesting and getPostHogDistinctIdForTesting; their rows are gone with them.
-    "packages/omo-codex/plugin/components/telemetry/src/posthog.ts": ["DEFAULT_POSTHOG_API_KEY", "DEFAULT_POSTHOG_HOST", "getComponentVersion"],
+    "packages/omo-codex/plugin/components/telemetry/src/posthog.ts": ["getComponentVersion"],
     // pre-existing at origin dev 4686e425b5: unused export(s) DEFAULT_POSTHOG_API_KEY, DEFAULT_POSTHOG_HOST, PRODUCT_NAME, PACKAGE_NAME, EVENT_NAME, LEGACY_PARENT_PACKAGE, PRODUCT_ENV_PREFIX
-    "packages/omo-codex/plugin/components/telemetry/src/product-identity.ts": ["DEFAULT_POSTHOG_API_KEY", "DEFAULT_POSTHOG_HOST", "PRODUCT_NAME", "PACKAGE_NAME", "EVENT_NAME", "LEGACY_PARENT_PACKAGE", "PRODUCT_ENV_PREFIX"],
+    "packages/omo-codex/plugin/components/telemetry/src/product-identity.ts": ["PRODUCT_NAME", "PACKAGE_NAME", "LEGACY_PARENT_PACKAGE"],
     // pre-existing at origin dev 4686e425b5: unused export(s) default
     "packages/omo-codex/plugin/components/telemetry/vitest.config.ts": ["default"]
   }

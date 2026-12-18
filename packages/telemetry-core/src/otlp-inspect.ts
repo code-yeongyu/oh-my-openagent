@@ -84,11 +84,11 @@ export function inspectOtlpRequest(
     .flatMap((rs) => rs.scopeSpans.flatMap((ss) => ss.spans))
     .map((span) => ({
       name: span.name,
-      kind: KINDS[span.kind],
+      kind: KINDS[span.kind] ?? "unspecified",
       traceId: hex(span.traceId) ?? "",
       spanId: hex(span.spanId) ?? "",
       parentSpanId: hex(span.parentSpanId),
-      status: STATUSES[span.status?.code ?? Status_StatusCode.UNSET],
+      status: STATUSES[span.status?.code ?? Status_StatusCode.UNSET] ?? "unset",
       startTimeUnixNano: span.startTimeUnixNano,
       endTimeUnixNano: span.endTimeUnixNano,
       attributes: attributes(span.attributes),

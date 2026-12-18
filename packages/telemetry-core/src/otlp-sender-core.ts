@@ -148,8 +148,7 @@ class OtlpSender {
     this.#input.diagnostics?.({
       event,
       source: this.#input.source ?? "otlp",
-      error,
-      errorKind: error === undefined ? undefined : error instanceof Error ? "error" : "non_error",
+      ...(error === undefined ? {} : { error, errorKind: error instanceof Error ? "error" : "non_error" }),
     })
   }
 

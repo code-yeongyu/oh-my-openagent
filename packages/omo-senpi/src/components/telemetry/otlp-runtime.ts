@@ -3,7 +3,9 @@ import { arch, platform, release } from "node:os"
 import { join } from "node:path"
 import {
   createOtlpTelemetryTransport,
+  invalidateInstallIngestKey,
   isOtlpTelemetryEnabled,
+  resolveInstallIngestKey,
   type OtlpTelemetryTransport,
   type OtlpWireProjection,
 } from "@oh-my-opencode/telemetry-core/otlp"
@@ -11,7 +13,6 @@ import type { TelemetryCaptureMessage, TelemetryTransport } from "@oh-my-opencod
 import { resolveAgentHome } from "../agent-home/resolve-agent-home"
 import { isOtlpEvent, OTLP_SPANS, projectOtlpEvent } from "./otlp-projection"
 import type { TransportInput } from "./otlp"
-import { invalidateInstallIngestKey, resolveInstallIngestKey } from "./ingest-key"
 
 /**
  * The dual-send dedupe (#15811): while the native PostHog transport is live, every record carries
@@ -64,6 +65,7 @@ export async function createSenpiOtlpTransport(
   const installKey = async (): Promise<string | null> => {
     if (rejected || !allowed()) return null
     const result = await resolveInstallIngestKey({
+      product: "omo-senpi",
       root: spoolRoot,
       env: input.env,
       hash: message.distinctId,
@@ -91,7 +93,7 @@ export async function createSenpiOtlpTransport(
               const response = await fetch(url, init)
               const sentKey = new Headers(init.headers).get("x-omo-ingest-key")
               if (response.status === 401 && sentKey !== null) {
-                invalidateInstallIngestKey(spoolRoot, sentKey)
+                invalidateInstallIngestKey(spoolRoot, "omo-senpi", sentKey)
                 stop()
               }
               return response
