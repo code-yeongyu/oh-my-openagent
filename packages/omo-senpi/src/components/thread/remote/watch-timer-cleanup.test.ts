@@ -231,15 +231,16 @@ describe("remote watch and attach pool timer cleanup", () => {
       expect(started.kind).toBe("ok")
       if (started.kind !== "ok") return
 
-      const looked = await port.lookup("dev-1", "dur-1")
-      expect(looked.kind).toBe("found")
+      expect(port.lookup).toBeDefined()
+      const looked = await port.lookup?.("dev-1", "dur-1")
+      expect(looked?.kind).toBe("found")
 
       resolveDetached("connection_lost")
       await new Promise((resolve) => origSet(resolve, 25))
       expect(liveTracked.size).toBeGreaterThanOrEqual(2)
 
       started.watch.stop()
-      await port.close()
+      await port.close?.()
       expect(liveTracked.size).toBe(0)
     } finally {
       for (const handle of liveTracked) origClear(handle)
