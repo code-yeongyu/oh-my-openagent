@@ -7,18 +7,19 @@
 **READ THIS BEFORE TOUCHING `engine/**` OR PROPOSING AN UPSTREAM SYNC.**
 
 This engine is NOT project-original code. It is a vendored-and-modified snapshot of
-[fivetaku/insane-search](https://github.com/fivetaku/insane-search), and the version
+[fivetaku/insane-search](https://github.com/fivetaku/insane-search), and the version <!-- NOTE-BIAS-OK -->
 we run on is a deliberate choice, not an accident of neglect.
 
 ### The pin
 
 | Fact | Value |
 |---|---|
-| Upstream project | `https://github.com/fivetaku/insane-search` |
+| Upstream project | `https://github.com/fivetaku/insane-search` | <!-- NOTE-BIAS-OK -->
 | Import commit | `a4e4ed797` (2026-06-21) `feat(ultimate-browsing): vendor insane-search engine (junk-excluded)` |
 | De-personalization | `4743199a5` (2026-06-21) |
 | Pinned upstream baseline | upstream state as of 2026-06-21, **pre-0.7.0** (0.7.0 is dated 2026-06-22) |
-| Re-vendors since | none — every later change here is ours |
+| Selective cherry-picks | `v0.16.1..v0.19.1` (2026-12-18): `url_masking.py` (`v0.16.1`), `content_safety.py` + `untrusted_content`/`content_origin` + `--json-content` (`v0.16.3`/`v0.19.0`), `field_extract.py` + `--field` (`v0.18.1`); X long-form/Article fallback guidance (`v0.17.0`) documented in `references/insane-search/twitter.md` |
+| Re-vendors since | none — every change here is ours or a reviewed, site-agnostic cherry-pick |
 
 We intentionally track a **pinned baseline plus local divergence**, not upstream HEAD.
 There is no submodule and no automated drift check for this engine (unlike the
@@ -115,7 +116,7 @@ Any future upstream sync preserves BOTH sides. Concretely:
 
 ## OVERVIEW
 
-A 13-file Python package (`__init__.py`, `__main__.py` and 11 modules) embedded in the `ultimate-browsing` skill: a site-agnostic fetch chain that escalates from a cheap curl probe to a real browser, with declarative WAF and surrogate registries. Not "optional scripts" — it has its own CLI entry (`python3 -B -m engine URL`; `-B` keeps bytecode caches out of a signed app bundle, #11373), two YAML config schemas, a 6-file test suite (source checkout only), and a standalone CI guard. Package exports (`__init__.py`): `fetch`, `FetchResult`, `Attempt`, `Verdict`, `ValidationResult`, `validate`, `CHALLENGE_MARKERS`, `detect`, `TRANSFORMS`, `apply_transform`.
+A 16-file Python package (`__init__.py`, `__main__.py`, and 14 modules including `url_masking.py`, `content_safety.py`, and `field_extract.py`) embedded in the `ultimate-browsing` skill: a site-agnostic fetch chain that escalates from a cheap curl probe to a real browser, with declarative WAF and surrogate registries, URL credential masking, untrusted-content prompt-injection envelopes, and explicit raw-HTML field projection. Not "optional scripts" — it has its own CLI entry (`python3 -B -m engine URL`; `-B` keeps bytecode caches out of a signed app bundle, #11373), two YAML config schemas, a 9-file test suite (source checkout only), and a standalone CI guard. Package exports (`__init__.py`): `fetch`, `FetchResult`, `Attempt`, `Verdict`, `ValidationResult`, `validate`, `CHALLENGE_MARKERS`, `detect`, `TRANSFORMS`, `apply_transform`, `REDACTED`, `mask_url`, `BEGIN_UNTRUSTED_WEB_CONTENT`, `END_UNTRUSTED_WEB_CONTENT`, `CONTENT_TRUST_UNTRUSTED_PUBLIC_WEB`, `ContentSafetyReport`, `analyze_untrusted_content`, `wrap_untrusted_content`, `extract_fields`.
 
 ## THE NO-SITE-NAME RULE (enforced in CI)
 
@@ -165,12 +166,13 @@ L3+   content checks
 ```bash
 python3 -B -m engine URL [--selector S] [--device auto|desktop|mobile]
                       [--timeout 25] [--max-attempts 12]
-                      [--no-playwright] [--allow-proxy] [--json] [--trace]
+                      [--no-playwright] [--allow-proxy]
+                      [--json | --json-content] [--field NAME=SELECTOR] [--trace]
 ```
 
 ## TESTS
 
-`tests/` (source checkout only; not shipped with the skill) — `test_surrogate.py` (staleness, proxy gating, short-circuit), `test_surrogate_validators.py`, `test_fetch_chain.py`, `test_playwright_templates.py`, `test_playwright_stealth.py`, `test_executor_timeout.py`, plus HTML/JSON fixtures under `tests/fixtures/`.
+`tests/` (source checkout only; not shipped with the skill) — `test_surrogate.py` (staleness, proxy gating, short-circuit), `test_surrogate_validators.py`, `test_fetch_chain.py`, `test_playwright_templates.py`, `test_playwright_stealth.py`, `test_executor_timeout.py`, `test_url_masking.py`, `test_untrusted_marker.py`, `test_field_extract.py`, plus HTML/JSON fixtures under `tests/fixtures/`.
 
 ## NOTES
 

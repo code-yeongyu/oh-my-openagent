@@ -86,6 +86,32 @@ curl -sL "https://publish.twitter.com/oembed?url=https://x.com/{user}/status/{tw
 | `html` | 트윗 전문이 포함된 HTML blockquote |
 | `url` | 트윗 원본 URL |
 
+## Single Post — `tweet-result` Endpoint
+
+`cdn.syndication.twimg.com/tweet-result` returns structured JSON (text, author metadata, engagement counts) directly without HTML scraping:
+
+```bash
+python3 -c "from curl_cffi import requests as r; \
+d=r.get('https://cdn.syndication.twimg.com/tweet-result?id={tweet_id}&token=a', impersonate='safari').json(); \
+print(d['user']['name'], '@'+d['user']['screen_name']); print(d['text'])"
+```
+
+## Long-Form Posts & X Articles — `api.fxtwitter.com` Conditional Fallback (v0.17.0)
+
+Both `tweet-result` and `oEmbed` silently truncate long-form posts around 280 characters and return only a `t.co` link for X Articles, with no truncation flag. Escalate to `https://api.fxtwitter.com/{handle}/status/{tweet_id}` **only** when the initial `tweet-result` JSON shows a truncation signal:
+
+| Signal in `tweet-result` JSON | Meaning |
+|---|---|
+| `note_tweet` key present | Long-form post |
+| `article` key present | X Article (body blocks live at `tweet.article.content.blocks[].text`) |
+| `text` length `>= 270` characters | Likely truncated long-form post |
+| `text` contains only a `t.co` URL | Likely an X Article or media wrapper |
+
+- **Short posts**: do NOT call `api.fxtwitter.com` when none of the four signals is present.
+- **On success**: record `route: fxtwitter` and extract the full text (or article title + content blocks).
+- **On failure or non-longer response**: keep the `tweet-result` body and explicitly mark `truncated_possible: true` with `truncation_reason` (`fxtwitter_failed` or `fxtwitter_disabled`) so truncation is never silent.
+- **Third-party transmission notice**: querying `api.fxtwitter.com` sends the post ID and author handle to a third-party service (`fxtwitter.com`, community-operated, no SLA). Disable this fallback via `INSANE_SEARCH_FXTWITTER=0` when third-party relay is disallowed (record `truncation_reason: fxtwitter_disabled`).
+
 ## 조합 패턴 (검색 → 상세)
 
 ```
