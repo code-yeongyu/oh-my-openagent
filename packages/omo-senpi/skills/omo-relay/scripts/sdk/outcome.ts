@@ -34,18 +34,27 @@ function stringField(value: object, key: string): string | undefined {
   return typeof field === "string" && field.length > 0 ? field : undefined
 }
 
-/** Reads `{ code, message, next_action, uncertain }` off anything a callback or the fleet client threw. */
+function detailsField(value: object): Readonly<Record<string, unknown>> | undefined {
+  const field: unknown = Reflect.get(value, "details")
+  return typeof field === "object" && field !== null && !Array.isArray(field)
+    ? (field as Readonly<Record<string, unknown>>)
+    : undefined
+}
+
+/** Reads `{ code, message, next_action, uncertain, details }` off anything a callback or the fleet client threw. */
 export function portErrorOf(thrown: unknown): PortError {
   if (typeof thrown !== "object" || thrown === null) {
     return { code: "callback_failed", message: String(thrown), next_action: CALLBACK_NEXT_ACTION }
   }
   const message = stringField(thrown, "message") ?? String(thrown)
   const uncertain = Reflect.get(thrown, "uncertain") === true
+  const details = detailsField(thrown)
   return {
     code: stringField(thrown, "code") ?? "callback_failed",
     message,
     next_action: stringField(thrown, "next_action") ?? CALLBACK_NEXT_ACTION,
     ...(uncertain ? { uncertain } : {}),
+    ...(details === undefined ? {} : { details }),
   }
 }
 

@@ -13,7 +13,7 @@
  */
 
 import { decodeEntryCursor, encodeEntryCursor } from "../../../../omo-native/bin/lib/thread-read-cursor.js"
-import { THREAD_READ_DEFAULT_BYTES } from "./contracts"
+import { THREAD_READ_DEFAULT_BYTES } from "./contracts/constants"
 import type { ThreadToolFailure } from "./errors"
 import { takeWithinBudget } from "./read-budget"
 import { staleEntryCursor, THREAD_TAIL_DEFAULT_ITEMS, type ThreadTranscriptEntry } from "./reader"
