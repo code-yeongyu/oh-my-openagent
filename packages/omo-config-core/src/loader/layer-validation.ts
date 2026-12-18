@@ -163,20 +163,33 @@ const validateLayerRecord: PruneValidator = (record) => {
  * prune bound, or a file with nothing valid left rejects the file with its validation diagnostic.
  */
 export function validateConfigLayer(path: string, data: unknown): OmoConfigLayerValidation {
-  const sanitized = sanitizeUnsafeKeys(data)
+  const unsafeSanitized = sanitizeUnsafeKeys(data)
+  const allowlists = denyMalformedAllowlists(unsafeSanitized.value)
+  const sanitized = { ...unsafeSanitized, value: allowlists.value }
   const record = toRecord(sanitized.value)
   const unsafeIssuePaths = sanitized.issues.flatMap((issue) => issue.keys.map((key) => [...issue.path, key].join(".")))
-  const unsafeDiagnostics: OmoConfigDiagnostic[] =
-    unsafeIssuePaths.length === 0
+  const unsafeDiagnostics: OmoConfigDiagnostic[] = [
+    ...(unsafeIssuePaths.length === 0
       ? []
       : [
           {
-            kind: "unknown-keys",
+            kind: "unknown-keys" as const,
             message: `Ignored unknown keys in ${path}: ${unsafeIssuePaths.join(", ")}`,
             path,
             issuePaths: unsafeIssuePaths,
           },
-        ]
+        ]),
+    ...(allowlists.issuePaths.length === 0
+      ? []
+      : [
+          {
+            kind: "validation" as const,
+            message: `Invalid omo config at ${path}: ${allowlists.issuePaths.join(", ")} must be a list of provider ids; it allows no provider until fixed`,
+            path,
+            issuePaths: allowlists.issuePaths,
+          },
+        ]),
+  ]
   const validation = OmoConfigLayerSchema.safeParse(sanitized.value)
   if (validation.success) {
     if (record !== null) return { loaded: true, diagnostics: unsafeDiagnostics, value: record }
@@ -217,3 +230,35 @@ export function validateConfigLayer(path: string, data: unknown): OmoConfigLayer
     value: pruned.config,
   }
 }
+
+/**
+ * A `task.allowedProviders` (omo#10378) a file sets but gets wrong - at the top level, in a `[harness]` block or in a
+ * profile - becomes an empty list before validation instead of being pruned: an allowlist dropped from the file (or a
+ * file rejected because nothing else was in it) would allow every provider, so a malformed one allows none.
+ */
+function denyMalformedAllowlists(value: unknown): { readonly value: unknown; readonly issuePaths: readonly string[] } {
+  const issuePaths: string[] = []
+  const visit = (node: unknown, at: readonly string[]): unknown => {
+    if (!isRecord(node)) return node
+    const next: Record<string, unknown> = { ...node }
+    const task = next["task"]
+    if (isRecord(task) && Object.hasOwn(task, "allowedProviders") && !isProviderList(task["allowedProviders"])) {
+      next["task"] = { ...task, allowedProviders: [] }
+      issuePaths.push([...at, "task", "allowedProviders"].join("."))
+    }
+    for (const [key, child] of Object.entries(next)) {
+      if (key === "profiles" && isRecord(child)) {
+        next[key] = Object.fromEntries(
+          Object.entries(child).map(([name, profile]) => [name, visit(profile, [...at, key, name])]),
+        )
+      } else if (key.startsWith("[") && key.endsWith("]")) {
+        next[key] = visit(child, [...at, key])
+      }
+    }
+    return next
+  }
+  return { value: visit(value, []), issuePaths }
+}
+
+const isProviderList = (value: unknown): boolean =>
+  Array.isArray(value) && value.every((entry) => typeof entry === "string" && entry.trim() !== "")

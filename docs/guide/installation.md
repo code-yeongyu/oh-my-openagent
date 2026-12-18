@@ -138,6 +138,7 @@ A detached worker finishes the install in the background (the `sg` download is t
 |---|---|---|
 | `omo-agent-toolkit` absent | The top-level `omo-agent-toolkit` command was not linked because the installed payload is old or incomplete and lacks the root CLI runtime. Current marketplace payloads ship `dist/cli/index.js` plus `dist/cli-node/index.js`, so this should not appear on a fresh marketplace install. Component CLIs still link normally. | Upgrade or reinstall the marketplace plugin, then start a new Codex session so bootstrap relinks bins. Verify with `npx lazycodex-ai doctor`; use `npx lazycodex-ai <command>` only as a temporary workaround. |
 | `sg` pending / offline | The ast-grep provisioning entry appears in the degraded list and the `ast-grep` skill cannot find `sg` yet — the first download is still running, or it failed while offline. | Start another session (bootstrap retries automatically), or install ast-grep yourself and/or set `OMO_AST_GREP_SG_PATH=/path/to/sg`. Verify with `npx lazycodex-ai doctor`. |
+| `comment-checker` unavailable | `codex plugin add` does not install npm dependencies. An npm install can also leave the optional checker binary unavailable when npm blocks its postinstall script. The first affected edit in each session proceeds with a notice. | Check the LazyCodex install output for blocked install scripts or a checker installation failure. |
 | Proxy limitation | Binary downloads fail behind an HTTP(S) proxy. The logged error says it plainly: the bootstrap downloader "does not tunnel through HTTP(S) proxies in v1; the download was attempted directly." | Run one session on a direct connection, or provide `sg` via `OMO_AST_GREP_SG_PATH`/`PATH`. Verify with `npx lazycodex-ai doctor`. |
 | OpenCode Windows proxy preinstall | OpenCode starts before OMO loads, shows only default agents, or logs `fetch() proxy.url must be a non-empty string` while trying to install `oh-my-openagent@latest`. | Set `HTTP_PROXY`/`HTTPS_PROXY` for the shell that launches OpenCode, then preinstall into OpenCode's Windows config prefix: `npm install oh-my-openagent@latest --prefix "%APPDATA%\\opencode"`. Restart OpenCode and run `bunx oh-my-openagent doctor --json`. |
 
@@ -200,7 +201,7 @@ one is unset.
      MCP servers   3 will be imported (context7, filesystem, disabled-one); 1 refused (shelly: uses $(...) or a leading !)
      skills        2 will be imported (db-migrate, release-notes); 1 skipped (broken-no-skillmd: no SKILL.md)
      providers     acme -> https://api.acme.example/v1, 2 models (acme-large, acme-small), key from opencode config apiKey - will be imported
-     model choices default kimi-coding/k3; categories deep-low, quick; agents librarian - will be written
+     model choices default kimi-coding/k3; categories deep, quick; agents librarian - will be written
    ...
    OmO sends anonymous usage telemetry (no prompts, code, file paths, or account data) to improve the product.
    The data goes to PostHog in the United States.
@@ -269,7 +270,7 @@ Map their answer to:
    - **no** → `--claude=no`
 
 2. **Do you have an OpenAI/ChatGPT Plus Subscription?**
-   - **yes** → `--openai=yes` (enables OpenAI routes; the `ultrabrain` (max) and `deep-high` (high) categories run GPT-6.2 Astra, `deep-low` runs GPT-6.2 Sol (medium), the `quick` category starts on GPT-6 Luna Fast (low), and the Plan Reviewer starts on GPT-6.2 Astra (xhigh))
+   - **yes** → `--openai=yes` (enables OpenAI routes; the `ultrabrain` (max) and `deep` (medium) categories run GPT-6.3 Astra, the `quick` category starts on GPT-6 Luna Fast (low), and the Plan Reviewer starts on GPT-6.3 Astra (xhigh))
    - **no** → `--openai=no` (default)
 
 3. **Will you integrate Gemini models?**
@@ -560,7 +561,7 @@ After OpenCode sees the provider, reference models with the OpenCode provider pr
     "plan-reviewer": { "model": "amazon-bedrock/us.anthropic.claude-opus-5-5" }
   },
   "categories": {
-    "deep-low": { "model": "amazon-bedrock/us.anthropic.claude-opus-5-5" }
+    "deep": { "model": "amazon-bedrock/us.anthropic.claude-opus-5-5" }
   }
 }
 ```
@@ -602,7 +603,7 @@ When OpenCode Zen is the best available provider, common examples:
 | --------------------- | ---------------------------------------------------- |
 | **plan-consultant**   | `opencode/claude-fable-5-2` (max)                    |
 | **plan-reviewer**     | `opencode/gpt-6.2-astra` (high)                      |
-| **deep-high** (category) | `opencode/gpt-6.2-astra` (high)                   |
+| **deep** (category) | `opencode/gpt-6.3-astra` (medium)                 |
 | main agent (session)  | `opencode/claude-opus-5-5` or `opencode-go/kimi-k3.1-pro` |
 
 Run the installer with `--opencode-zen=yes` and select "Yes" for OpenCode Zen at the prompt. If your OpenCode environment prompts for provider authentication, follow the OpenCode provider flow for `opencode/` models.
@@ -633,10 +634,10 @@ Not all models behave the same way. Understanding "similar" families helps you m
 
 | Model             | Provider(s)                      | Notes                                                                                                       |
 | ----------------- | -------------------------------- | ----------------------------------------------------------------------------------------------------------- |
-| **GPT-6.2 Astra** | openai, chatgpt-subscription, opencode | OpenAI's most capable model and the recommended GPT flagship. Default for the Plan Reviewer (xhigh), `ultrabrain` (max), `deep-high` (high) and both Obsessive profiles. Accepts reasoning effort `low` through `max` (no `none` or `minimal`), no temperature, 1.05M context. `gpt-6.2-astra-fast` is the Fast-mode variant. |
+| **GPT-6.3 Astra** | openai, chatgpt-subscription, opencode | Default for the Plan Reviewer (xhigh), `ultrabrain` (max), `deep` (medium) and both Obsessive profiles. Native also accepts GPT-6.2 Astra for those categories and profiles. |
 | **GPT-6 Astra**   | openai, chatgpt-subscription, github-copilot, opencode | The previous flagship. No builtin chain or profile runs it anymore, so you get it only by naming it in `omo.json`. GitHub Copilot doesn't serve 6.2, so Copilot-only setups reach the plan reviewer through its Claude rung instead. `gpt-6-astra-fast` is the Fast-mode variant. |
 | **GPT-6 Sol**     | openai, chatgpt-subscription, github-copilot, opencode | The GPT-6 workhorse tier and the default for Hephaestus (medium), with GPT-5.6 Sol kept as its fallback rung. Accepts reasoning effort `none` through `max`, no temperature, 1.05M context. `gpt-6-sol-fast` is the Fast-mode variant. |
-| **GPT-6.2 Sol**   | openai, chatgpt-subscription | The `deep-low` category model (medium), with no fallback model. It is also the `unspecified-low` GPT rung (medium). Its Fast tier is the first Sol rung on the Obsessive · Normal model profile, with plain GPT-6.2 Sol right behind it. Accepts reasoning effort `low` through `max` (no `none` or `minimal`), no temperature. |
+| **GPT-6.2 Sol**   | openai, chatgpt-subscription | The `unspecified-low` GPT rung (medium). Its Fast tier is the first Sol rung on the Obsessive · Normal model profile, with plain GPT-6.2 Sol right behind it. Accepts reasoning effort `low` through `max` (no `none` or `minimal`), no temperature. |
 | **GPT-6.1 Sol**   | openai, chatgpt-subscription | The previous Sol: kept right behind the GPT-6.2 Sol rungs in `unspecified-low` and Obsessive · Normal, with GPT-5.6 Sol behind it. Accepts reasoning effort `low` through `max` (no `none` or `minimal`), no temperature, 400K context. |
 | **GPT-6 Luna**    | openai, chatgpt-subscription             | The GPT-6 light tier. `gpt-6-luna-fast` (low) is the OpenAI rung for `explore`, `librarian` and the `quick` category. Same effort ladder and limits as GPT-6 Sol. |
 | **GPT-5.6 Sol**   | openai, chatgpt-subscription, github-copilot, opencode | The fallback rung under GPT-6 Sol for Hephaestus. |
@@ -701,7 +702,7 @@ If the user wants to override which model a curated agent or category uses, edit
     "plan-reviewer": { "model": "openai/gpt-6.2-astra" }, // the plan gate; keep it on a strong reasoning model
   },
   "categories": {
-    "deep-low": { "model": "openai/gpt-6-sol" },
+    "deep": { "model": "openai/gpt-6-sol" },
   },
 }
 ```
@@ -908,7 +909,7 @@ Merge rules:
 - `mcp_env_allowlist`: **user-layer only** for security; project layers cannot extend it
 - Profile activation: `OMO_PROFILE` > `OCX_PROFILE` > `OPENCODE_CONFIG_DIR` tail `profiles/<name>` > none
 
-Schema autocomplete in your editor:
+Schema autocomplete in your editor. The file at this URL describes the last release, not the tip of `dev`:
 
 ```json
 "$schema": "https://raw.githubusercontent.com/code-yeongyu/oh-my-openagent/dev/assets/omo.schema.json"

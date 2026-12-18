@@ -895,7 +895,7 @@ describe("Prometheus category config resolution", () => {
 
     // then
     expect(config).toBeDefined()
-    expect(config?.model).toBe("openai/gpt-6.2-astra")
+    expect(config?.model).toBe("openai/gpt-6.3-astra")
     expect(config?.variant).toBe("max")
   })
 
@@ -908,7 +908,8 @@ describe("Prometheus category config resolution", () => {
 
     // then
     expect(config).toBeDefined()
-    expect(config?.model).toBe("google/gemini-4-argon")
+    expect(config?.model).toBe("anthropic/claude-fable-5-2")
+    expect(config?.variant).toBe("max")
   })
 
   test("user categories override default categories", () => {
@@ -955,7 +956,7 @@ describe("Prometheus category config resolution", () => {
 
     // then - falls back to DEFAULT_CATEGORIES
     expect(config).toBeDefined()
-    expect(config?.model).toBe("openai/gpt-6.2-astra")
+    expect(config?.model).toBe("openai/gpt-6.3-astra")
     expect(config?.variant).toBe("max")
   })
 

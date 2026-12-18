@@ -20,7 +20,7 @@ For the `omo-ai` package (OmO Native), see the [omo-ai publishing runbook](./omo
 
 ## Releasing a green commit
 
-Every omo release is pinned: `source_sha` is required (only `lazycodex_only` and the emergency route take none).
+Every release is pinned: `source_sha` is required, LazyCodex-only releases included (they publish the pin itself, unstamped); only the emergency route takes none. The pin is proven by a completed full `ci.yml` run at that exact commit, which `pin-ci` dispatches; no release proves its platforms through another commit's dev push run (#16412).
 
 ```bash
 gh workflow run publish.yml --ref dev -f source_sha=<full-40-hex-sha> -f bump=patch
@@ -41,6 +41,18 @@ When the release-state pull request did not open or did not merge:
 1. Rerun the failed `land-release-state` job of the tagged child run; it rebuilds the stamp on the current `dev` tip and reopens the pull request.
 2. If that cannot succeed, merge the tag into `dev` on a branch, rebuild the stamp's regenerated paths there (`bash .github/scripts/release-state-stamp.sh` via `apply_release_stamp`), and open it as `release: v<version>`.
 3. Once it has merged, the next pinned release can use any `dev` commit at or after that merge.
+
+## Beta channel and promotion
+
+Every `ci.yml` push run on `dev` that ends green starts `publish.yml` with `channel=beta` and `source_sha` set to that commit (job `beta-from-green-dev`). A beta is an ordinary pinned release whose version is the next unused `X.Y.Z` (the highest stable version ever published, plus one), published on the `beta` dist-tag of every package. It stands on the green push run that triggered it and dispatches no CI of its own. It takes no Latest badge and does not move `master`. Every publish run shares one concurrency group (#13149): one runs, and only the newest pending run waits behind it, so a burst of green commits collapses to the newest. A stable dispatch made while a beta is pending can be superseded by a later beta; promote a beta instead. A red beta opens one `Beta publish is red` issue, and the next green beta closes it.
+
+Promote a beta to stable with one dispatch; nothing is rebuilt:
+
+```bash
+gh workflow run publish.yml --ref dev -f promote_version=X.Y.Z
+```
+
+`promote` moves every package's `latest` tag to `X.Y.Z` with `npm-dist-tag-move.sh` (admin or maintain only), which reads every moved tag back. `promote-installer` then moves the installer `latest` channel, and `promote-finish` gives `vX.Y.Z` the Latest badge, mirrors it to `master` and dispatches its announcement.
 
 ## Platform validation
 

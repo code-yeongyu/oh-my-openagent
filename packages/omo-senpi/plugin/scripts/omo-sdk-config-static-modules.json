@@ -85,6 +85,7 @@
     "packages/omo-config-core/src/schema/computer.ts",
     "packages/omo-config-core/src/schema/config.ts",
     "packages/omo-config-core/src/schema/device-service.ts",
+    "packages/omo-config-core/src/schema/evidence.ts",
     "packages/omo-config-core/src/schema/fallback-models.ts",
     "packages/omo-config-core/src/schema/format-on-mutation.ts",
     "packages/omo-config-core/src/schema/git-master.ts",

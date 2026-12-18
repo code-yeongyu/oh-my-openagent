@@ -136,7 +136,7 @@ export async function reconcilePrelaunch(context: ReconcileContext): Promise<Pre
 }
 
 /** The shared rule (memory-core reflection/launcher-host.ts): only a launcher on this machine may be released here. */
-async function launcherIsLocal(context: ReconcileContext, active: ReservedRun): Promise<boolean> {
+export async function launcherIsLocal(context: ReconcileContext, active: ReservedRun): Promise<boolean> {
   if (active.launcherHostname === undefined) return false
   const record = { hostname: active.launcherHostname, machineId: active.launcherMachineId }
   return (await launcherHostOwnership(record, context)) === "local"

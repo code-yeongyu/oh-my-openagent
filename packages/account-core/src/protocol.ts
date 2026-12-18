@@ -117,6 +117,7 @@ const REFUSAL_CODES = [
   "service_upgrade_required",
   "refresh_recovery_expired",
   "machine_exists",
+  "terms_not_accepted",
 ] as const
 export type RefusalCode = (typeof REFUSAL_CODES)[number] | "unknown"
 const isKnownRefusal = (code: string): code is (typeof REFUSAL_CODES)[number] =>
@@ -124,7 +125,14 @@ const isKnownRefusal = (code: string): code is (typeof REFUSAL_CODES)[number] =>
 
 /** What a refused request asks of the person; the message keys on this, never on the server's text. */
 export type RefusalGuidance =
-  "sign_in_again" | "wait" | "service_trouble" | "update_omo" | "account_deleted" | "account_refused" | "machine_exists"
+  | "sign_in_again"
+  | "wait"
+  | "service_trouble"
+  | "update_omo"
+  | "account_deleted"
+  | "account_refused"
+  | "machine_exists"
+  | "accept_terms"
 
 export function refusalGuidance(code: RefusalCode, status: number): RefusalGuidance {
   switch (code) {
@@ -147,6 +155,8 @@ export function refusalGuidance(code: RefusalCode, status: number): RefusalGuida
       return "account_deleted"
     case "machine_exists":
       return "machine_exists"
+    case "terms_not_accepted":
+      return "accept_terms"
     case "entitlement_required":
     case "forbidden":
     case "access_denied":
@@ -180,6 +190,8 @@ export function refusalMessage(guidance: RefusalGuidance): string {
       return "OmO accounts refused this request for your account. Check your account and its devices, then try again."
     case "machine_exists":
       return "This computer already has an OmO device. Use its existing sign-in, or remove or replace that device on the Devices page of your OmO account, then try again."
+    case "accept_terms":
+      return "Your OmO account has not accepted the current Terms. Accept them on your OmO account page, then try again."
   }
 }
 

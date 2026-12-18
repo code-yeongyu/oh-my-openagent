@@ -154,8 +154,13 @@ try {
   const liveList = await call(liveTools, "thread_list", { all_scope: true })
   if (liveList.kind === "ok") {
     record(0, "live-default-socket-readonly", "pass", `socket=${defaultSocket} threads=${liveList.threads.length}`)
-  } else if (liveList.error.code === "host_unavailable") {
-    record(0, "live-default-socket-readonly", "skip", `no host at ${defaultSocket}; host_unavailable returned as data`)
+  } else if (liveList.error.code === "device_unavailable") {
+    record(
+      0,
+      "live-default-socket-readonly",
+      "skip",
+      `no host at ${defaultSocket}; device_unavailable returned as data`,
+    )
   } else {
     record(0, "live-default-socket-readonly", "fail", `unexpected ${errorCode(liveList)}`)
   }

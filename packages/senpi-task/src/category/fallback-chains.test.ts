@@ -13,8 +13,7 @@ const CATEGORY_NAMES = [
   "visual-engineering",
   "architect",
   "ultrabrain",
-  "deep-low",
-  "deep-high",
+  "deep",
   "artistry",
   "quick",
   "unspecified-low",
@@ -23,14 +22,13 @@ const CATEGORY_NAMES = [
 ] as const
 
 describe("CATEGORY_FALLBACK_CHAINS", () => {
-  test("#given the builtin chains #when listing keys #then exactly the 10 category names are present", () => {
+  test("#given the builtin chains #when listing keys #then exactly the 9 category names are present", () => {
     expect(Object.keys(CATEGORY_FALLBACK_CHAINS).sort()).toEqual([...CATEGORY_NAMES].sort())
   })
 
   test("#given the mirrored fallback table #when compared with the independent transcription #then every provider model variant and order is pinned", () => {
     expect(CATEGORY_FALLBACK_CHAINS).toEqual({
       "visual-engineering": [
-        { providers: ["google", "google-vertex", "opencode"], model: "gemini-4-argon", variant: "low" },
         {
           providers: ["anthropic-subscription", "anthropic", "anthropic-api", "github-copilot", "opencode"],
           model: "claude-fable-5-2",
@@ -65,11 +63,12 @@ describe("CATEGORY_FALLBACK_CHAINS", () => {
         },
       ],
       ultrabrain: [
+        { providers: ["chatgpt-subscription", "openai", "opencode"], model: "gpt-6.3-astra", variant: "max" },
         { providers: ["chatgpt-subscription", "openai", "opencode"], model: "gpt-6.2-astra", variant: "max" },
       ],
-      "deep-low": [{ providers: ["chatgpt-subscription", "openai"], model: "gpt-6.2-sol", variant: "medium" }],
-      "deep-high": [
-        { providers: ["chatgpt-subscription", "openai", "opencode"], model: "gpt-6.2-astra", variant: "high" },
+      deep: [
+        { providers: ["chatgpt-subscription", "openai", "opencode"], model: "gpt-6.3-astra", variant: "medium" },
+        { providers: ["chatgpt-subscription", "openai", "opencode"], model: "gpt-6.2-astra", variant: "medium" },
       ],
       artistry: [
         {

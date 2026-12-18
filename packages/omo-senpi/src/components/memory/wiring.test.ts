@@ -399,77 +399,148 @@ const eventCtx = {
   },
 }
 
-for (const assertion of ["bounded", "attributed"] as const) {
-  test(`#given a never-resolving reflection reconcile #when the composed memory subscriber settles #then it is ${assertion}`, async () => {
-    useTestTimeout(15_000)
-    // given: the real memory wiring reaches its injected runtime, not a substitute settle handler.
-    const root = realpathSync.native(await mkdtemp(join(tmpdir(), "omo-memory-settle-")))
-    roots.push(root)
-    const identity = createMemoryIdentityContext({
-      identity: "settle-agent",
-      identityPaths: buildIdentityPaths(root, "settle-agent"),
-      binding: { identity: "settle-agent", repoPathHash: "hash", boundAt: 1 },
-    })
-    const entered = Promise.withResolvers<undefined>()
-    const release = Promise.withResolvers<undefined>()
-    const runtime = {
-      reconcile: () => {
-        entered.resolve(undefined)
-        return release.promise
-      },
-    } as unknown as MemoryIdentityRuntime
-    const pi = new MemoryFakeExtensionAPI()
-    const context = componentContext()
-    await composeOmoSenpiExtension(
-      [
-        {
-          name: "memory",
-          register(api, ctx) {
-            createMemoryWiring({
-              sessions: new Map([["session-1", { context: identity }]]),
-              loadConfig: () => loadedMemoryConfig(memorySettings()),
-              cwd: () => root,
-              env: {},
-              logger: ctx.logger,
-              createRuntime: () => runtime,
-            }).registerStatic(api, ctx)
-          },
+test("#given a never-resolving reflection reconcile #when two turns settle #then neither waits on it, cancels it or starts another pass, and none starts after it finishes (#12355)", async () => {
+  useTestTimeout(15_000)
+  // given: the real memory wiring reaches its injected runtime, not a substitute settle handler.
+  const root = realpathSync.native(await mkdtemp(join(tmpdir(), "omo-memory-settle-")))
+  roots.push(root)
+  const identity = createMemoryIdentityContext({
+    identity: "settle-agent",
+    identityPaths: buildIdentityPaths(root, "settle-agent"),
+    binding: { identity: "settle-agent", repoPathHash: "hash", boundAt: 1 },
+  })
+  const entered = Promise.withResolvers<undefined>()
+  const release = Promise.withResolvers<undefined>()
+  const passSignals: Array<AbortSignal | undefined> = []
+  const passOptions: unknown[] = []
+  const runtime = {
+    // Ignores its abort: only the settle path itself may decide whether the turn end waits.
+    reconcile: (signal?: AbortSignal, options?: unknown) => {
+      passSignals.push(signal)
+      passOptions.push(options)
+      entered.resolve(undefined)
+      return release.promise
+    },
+  } as unknown as MemoryIdentityRuntime
+  const pi = new MemoryFakeExtensionAPI()
+  const context = componentContext()
+  await composeOmoSenpiExtension(
+    [
+      {
+        name: "memory",
+        register(api, ctx) {
+          createMemoryWiring({
+            sessions: new Map([["session-1", { context: identity }]]),
+            loadConfig: () => loadedMemoryConfig(memorySettings()),
+            cwd: () => root,
+            env: {},
+            logger: ctx.logger,
+            createRuntime: () => runtime,
+          }).registerStatic(api, ctx)
         },
-      ],
-      { logger: context.logger },
-    )(pi)
-    await pi.dispatch("input", { source: "rpc", inputId: "accepted", text: "Work." }, eventCtx)
-    await pi.dispatch("input_disposition", { inputId: "accepted", disposition: "started" }, eventCtx)
-    const settled = pi.dispatch("agent_settled", {}, eventCtx)
-    try {
-      await withinMs(entered.promise, "memory reconciliation entered", remainingTestTime())
-      // when: this watchdog bounds the assertion, never supplies the completion under test.
-      const completed = await withinMs(settled, "bounded memory settle", remainingTestTime()).then(
-        () => true,
-        () => false,
-      )
-      // then
-      if (assertion === "bounded") expect(completed).toBe(true)
-      else
-        expect(context.logs).toContainEqual(
-          expect.objectContaining({
-            message: "extension_handler_stalled",
-            details: expect.objectContaining({
-              component: "memory",
-              hook: "onSettled.reflection.reconcile",
-              handlerEvent: "agent_settled",
-              stage: "timeout",
-              sessionId: "session-1",
-            }),
-          }),
-        )
-    } finally {
-      release.resolve(undefined)
-      await settled
-      await pi.dispatch("session_shutdown", {})
-    }
-  }, 15_000)
-}
+      },
+    ],
+    { logger: context.logger },
+  )(pi)
+  await pi.dispatch("input", { source: "rpc", inputId: "accepted", text: "Work." }, eventCtx)
+  await pi.dispatch("input_disposition", { inputId: "accepted", disposition: "started" }, eventCtx)
+  let settled: Promise<unknown> = pi.dispatch("agent_settled", {}, eventCtx)
+  try {
+    // when: the watchdogs bound the assertions, never supply the completion under test.
+    await withinMs(entered.promise, "memory reconciliation entered", remainingTestTime())
+    await withinMs(settled, "first memory settle", remainingTestTime())
+    await pi.dispatch("input", { source: "rpc", inputId: "accepted-2", text: "More." }, eventCtx)
+    await pi.dispatch("input_disposition", { inputId: "accepted-2", disposition: "started" }, eventCtx)
+    settled = pi.dispatch("agent_settled", {}, eventCtx)
+    await withinMs(settled, "second memory settle", remainingTestTime())
+
+    // then: no turn end stalled on the pass, the pass outlived both settles, and it was started once.
+    expect(context.logs).not.toContainEqual(expect.objectContaining({ message: "extension_handler_stalled" }))
+    expect(passSignals).toHaveLength(1)
+    expect(passSignals[0]?.aborted).toBe(false)
+    // The session pass is the incremental one: a turn with no run directory or reservation change returns at once.
+    expect(passOptions).toEqual([expect.objectContaining({ skipUnchanged: true })])
+
+    // when: the pass finishes, a later turn finds the session reconciled
+    release.resolve(undefined)
+    settled = pi.dispatch("agent_settled", {}, eventCtx)
+    await withinMs(settled, "third memory settle", remainingTestTime())
+
+    // then
+    expect(passSignals).toHaveLength(1)
+  } finally {
+    release.resolve(undefined)
+    await settled
+    await pi.dispatch("session_shutdown", {})
+  }
+}, 15_000)
+
+test("#given the session's reflection reconcile never settles #when the session shuts down #then the drain waits on that retired pass in its own reconcile-settle step (#12355)", async () => {
+  // given: a pass started by the turn end that never finishes, so the drain's budget names the step that waits on it.
+  const root = realpathSync.native(await mkdtemp(join(tmpdir(), "omo-memory-shutdown-reconcile-")))
+  roots.push(root)
+  const identity = createMemoryIdentityContext({
+    identity: "shutdown-agent",
+    identityPaths: buildIdentityPaths(root, "shutdown-agent"),
+    binding: { identity: "shutdown-agent", repoPathHash: "hash", boundAt: 1 },
+  })
+  const entered = Promise.withResolvers<undefined>()
+  const passSignals: AbortSignal[] = []
+  const runtime = {
+    reconcile: (signal: AbortSignal) => {
+      passSignals.push(signal)
+      entered.resolve(undefined)
+      return new Promise<void>(() => undefined)
+    },
+  } as unknown as MemoryIdentityRuntime
+  const pi = new MemoryFakeExtensionAPI()
+  const context = componentContext()
+  let wiring: ReturnType<typeof createMemoryWiring> | undefined
+  await composeOmoSenpiExtension(
+    [
+      {
+        name: "memory",
+        register(api, ctx) {
+          wiring = createMemoryWiring({
+            sessions: new Map([["session-1", { context: identity }]]),
+            loadConfig: () => loadedMemoryConfig(memorySettings()),
+            cwd: () => root,
+            env: {},
+            logger: ctx.logger,
+            createRuntime: () => runtime,
+          })
+          wiring.registerStatic(api, ctx)
+        },
+      },
+    ],
+    { logger: context.logger },
+  )(pi)
+  await pi.dispatch("input", { source: "rpc", inputId: "accepted", text: "Work." }, eventCtx)
+  await pi.dispatch("input_disposition", { inputId: "accepted", disposition: "started" }, eventCtx)
+  await withinMs(pi.dispatch("agent_settled", {}, eventCtx), "memory settle", remainingTestTime())
+  await withinMs(entered.promise, "memory reconciliation entered", remainingTestTime())
+
+  // when: the component's session_shutdown handler calls this with the drain's own deadline.
+  await withinMs(
+    wiring?.onSessionShutdown({
+      eventCtx,
+      reason: "quit",
+      sessionId: "session-1",
+      deadlineAt: Date.now() + SESSION_SHUTDOWN_DRAIN_BUDGET_MS,
+    }) ?? Promise.reject(new Error("the memory wiring was never registered")),
+    "memory shutdown",
+    remainingTestTime(),
+  )
+
+  // then: shutdown cancelled the pass and spent the drain budget waiting on it in reconcile-settle, before any later
+  // step; a drain that no longer awaits the retired pass would only reach it in memory-work-settle.
+  expect(passSignals).toHaveLength(1)
+  expect(passSignals[0]?.aborted).toBe(true)
+  const budgetSteps = context.logs
+    .filter((log) => log.message === "memory shutdown drain hit its budget")
+    .map((log) => (log.details as { step?: string } | undefined)?.step)
+  expect(budgetSteps[0]).toBe("reconcile-settle")
+})
 
 describe("memory wiring reflection completion delivery", () => {
   describe("#given a pending completion and a bound session with a real UI callback", () => {

@@ -131,6 +131,8 @@ export {
 } from "./progress"
 export { createMinimalSenpiResourceLoader } from "./senpi/minimal-resource-loader"
 export type { MinimalSenpiResourceLoaderOptions } from "./senpi/minimal-resource-loader"
+export { recheckAfterCatalogRefresh, refreshableModelCatalog } from "./senpi/catalog-refresh"
+export type { CatalogRecheckInput, RefreshableModelCatalog } from "./senpi/catalog-refresh"
 export { readSettingsDefaultRoute, resolveExplicitTaskPin, splitModelDecorators } from "./senpi/explicit-pin"
 export type {
   ExplicitPinFailure,
@@ -173,8 +175,17 @@ export {
   resolveAvailableCategoryNames,
   resolveCategory,
 } from "./category"
+export { childModelScope, type ChildScopedModel } from "./child-model-scope"
 export { withoutExcludedFallbacks, withoutExcludedSelectors } from "./manager/exclude-fallbacks"
-export { withoutExcludedModels } from "./model-exclusion"
+export { withinAllowedProviders, withoutExcludedModels } from "./model-exclusion"
+export {
+  refuseChildWhenEngineCannotEnforce,
+  refuseLaunchOutsideAllowedProviders,
+  refuseCompactionWhenEngineCannotEnforce,
+  refuseUnlistedProviderRequest,
+  type EngineRefusalProbe,
+} from "./provider-request-gate"
+export { endpointHost, type ResolveRouteGateway, type TaskRoute } from "./manager/task-route"
 export { resolveTaskAgents } from "./agents/task-agents"
 export type {
   BuiltinCategoryDefinition,

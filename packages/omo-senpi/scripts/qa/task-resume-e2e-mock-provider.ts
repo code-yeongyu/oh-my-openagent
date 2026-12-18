@@ -152,8 +152,11 @@ function lastUserText(context: Context): string {
   return last === undefined ? "" : messageText(last)
 }
 
-function isChild(context: Context): boolean {
-  return threadText(context).includes(CHILD_IDENTITY)
+// A child the task host runs (`--mode rpc`) never sees the in-process identity line in its thread, so the host's argv
+// is the structural child signal; the identity line stays the in-process one. Without it a host-run child replays the
+// parent's script (spawning children it may not spawn and never reaching its own scripted turns).
+export function isChild(context: Context, argv: readonly string[] = process.argv): boolean {
+  return threadText(context).includes(CHILD_IDENTITY) || argv.includes("rpc")
 }
 
 // Child routing. The continuation nudge and the post-resume task_send are followUp USER messages,

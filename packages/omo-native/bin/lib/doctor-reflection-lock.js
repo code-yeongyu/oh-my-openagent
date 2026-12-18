@@ -31,7 +31,7 @@ export function reflectionLockFindings(identity, verdict, reflectionDir, decisio
   if (verdict.state === "none" || verdict.state === "live") return []
   const lock = join(reflectionDir, "active.lock")
   const details = { identity, run_id: verdict.runId, lock, state: verdict.state }
-  if (verdict.state === "dead") {
+  if (verdict.state === "dead" && decision?.kind !== "reap") {
     return [
       finding(
         "memory.reflection-lock",

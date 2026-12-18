@@ -1,3 +1,4 @@
+import type { DirectoryDiagnosticsResult } from "../lsp/directory-diagnostics.js"
 import type {
   Diagnostic,
   DocumentSymbol,
@@ -50,6 +51,9 @@ export interface LspDiagnosticsDetails {
   truncated: boolean
   error?: string
   errorKind?: "freshness_timeout" | "missing_dependency" | "no_files" | "invalid_path"
+  /** The server did not republish for the current edit; `diagnostics` are its last publish for an earlier state (#9271). */
+  unconfirmed?: string
+  unconfirmedFiles?: DirectoryDiagnosticsResult["unconfirmedFiles"]
   fileFailures?: Array<{ file: string; error: string }>
   projectCommands?: string[]
 }

@@ -31,7 +31,7 @@ export async function omoDevices(remote: RemoteThreadSurface | undefined): Promi
     remote.sessions.thisDeviceName?.().catch(() => null) ?? Promise.resolve(null),
     remote.sessions.devices().catch(() => undefined),
   ])
-  if (roster === undefined) return hereOnly("host_unavailable")
+  if (roster === undefined) return hereOnly("device_unavailable")
   const own = roster.find((device) => device.device === ready.here)
   const others = roster.filter((device) => device.device !== ready.here)
   const here = entry(own?.label ?? hereName ?? UNNAMED_HERE, true, true, own?.platform)

@@ -18,6 +18,11 @@ const TYPESCRIPT_DIAGNOSTIC_COMMANDS = [
 
 export interface LspDiagnosticsResult {
   readonly items: Diagnostic[]
+  /** A push-only server's last publish for an earlier edit, never a confirmed result for this one. */
+  readonly unconfirmed?: {
+    readonly kind: "not_republished"
+    readonly message: string
+  }
   readonly transientError?: {
     readonly kind: "freshness_timeout"
     readonly message: string
@@ -202,6 +207,7 @@ export class LspClientDiagnostics extends LspClientConnection {
 
       if (!pushFallbackOnly) continue
 
+      const probed = probedDocument?.document === snapshot.document && probedDocument.version === snapshot.version
       const remainingMs = deadlineAt - this.timerProvider.now()
       if (remainingMs <= 0) {
         // Preserve the clean fallback for servers that have never published and do not support
@@ -210,13 +216,25 @@ export class LspClientDiagnostics extends LspClientConnection {
           const cached = documents.getPullCache(snapshot)
           return { items: cached === null ? [] : [...cached.diagnostics] }
         }
+        // A failed TypeScript confirmation can mean tsserver found new errors. Keep its timeout
+        // instead of reporting the earlier clean publish for the document we just probed.
+        const previous = documents.previousPublish(snapshot)
+        if (!this.isDiagnosticPullSupported() && !probed && previous) {
+          return {
+            items: [...previous.diagnostics],
+            unconfirmed: {
+              kind: "not_republished",
+              message: `The language server did not republish diagnostics for ${absPath} within ${this.diagnosticsFreshnessTimeoutMs}ms. Its last diagnostics may not reflect the current edit.`,
+            },
+          }
+        }
         return this.freshnessTimeout(absPath)
       }
       if (
         push.status === "missing" &&
         !this.isDiagnosticPullSupported() &&
         this.supportsTypeScriptServerRequests &&
-        (probedDocument?.document !== snapshot.document || probedDocument.version !== snapshot.version) &&
+        !probed &&
         documents.hasEarlierVersionlessCleanPublish(snapshot)
       ) {
         probedDocument = snapshot

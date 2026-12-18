@@ -1,11 +1,12 @@
 /// <reference types="bun-types" />
-import { afterAll } from "bun:test"
+import { afterAll, afterEach } from "bun:test"
 import { existsSync, mkdtempSync, readdirSync, readFileSync, writeFileSync } from "node:fs"
 import { createConnection } from "node:net"
 import { homedir, tmpdir } from "node:os"
-import { join } from "node:path"
+import { join, resolve } from "node:path"
+import { TEST_AGENT_DIR_GUARD_ENV, TEST_USE_REAL_AGENT_DIR_ENV } from "./packages/omo-native/bin/lib/agent-dir.js"
 import { systemAccountFacts, useAccountFacts } from "@oh-my-opencode/account-core/account-home"
-import { markTestInfrastructureDir, runTestTempRootTeardown } from "./test-temp-root"
+import { markTestInfrastructureDir, observeTestTempEntries, runTestTempRootTeardown } from "./test-temp-root"
 
 const AGENT_DIR_ENV_NAMES = ["OMO_CODING_AGENT_DIR", "SENPI_CODING_AGENT_DIR", "PI_CODING_AGENT_DIR"] as const
 
@@ -21,6 +22,7 @@ export interface HermeticHome {
 // a live omo session are dropped and only the LAST is pinned to the hermetic home, so a test that sets
 // OMO_ or SENPI_CODING_AGENT_DIR for itself or a child still wins exactly as it did before.
 export function installHermeticHome(): HermeticHome {
+  recordRealAgentDirGuard()
   const home = mkdtempSync(join(tmpdir(), "omo-test-home-"))
   markTestInfrastructureDir(home)
   process.env.HOME = home
@@ -43,6 +45,7 @@ export function installHermeticHome(): HermeticHome {
   // Loaded now, not at teardown: a cold engine import costs about a second under load, which must not come out
   // of the stop deadline (#11630).
   const engine = preloadTaskHostEngine()
+  afterEach(observeTestTempEntries)
   afterAll(async () => {
     // The temp-root teardown reads and removes the directory these hosts write into, so it waits for them
     // to exit, and it runs even when the shard check throws: a later preload afterAll does not run
@@ -60,6 +63,26 @@ export function installHermeticHome(): HermeticHome {
     }, runTestTempRootTeardown)
   })
   return { home, agentDir }
+}
+
+const REAL_CONFIG_DIR_NAMES = [".omo", ".senpi", ".pi"] as const
+
+// Clearing the inherited agent-dir variables keeps the engine away from the real account's state only while no test
+// names that state again: a fixture that sets OMO_CODING_AGENT_DIR from a stale copy of the environment, or a launcher a
+// test starts with a partial override, still reached the real auth.json (#16911). So before HOME moves, the account's
+// config dirs and every agent dir the run inherited are recorded, and canonicalAgentDir() refuses them in this process
+// and in every process a test starts. A nested run keeps the roots its parent recorded.
+function recordRealAgentDirGuard(): void {
+  const inherited = process.env[TEST_AGENT_DIR_GUARD_ENV]
+  const roots = new Set<string>(inherited ? (JSON.parse(inherited) as string[]) : [])
+  const accountHome = process.env.HOME || process.env.USERPROFILE || homedir()
+  for (const name of REAL_CONFIG_DIR_NAMES) roots.add(resolve(accountHome, name))
+  for (const name of AGENT_DIR_ENV_NAMES) {
+    const configured = process.env[name]?.trim()
+    if (configured) roots.add(resolve(configured))
+  }
+  process.env[TEST_AGENT_DIR_GUARD_ENV] = JSON.stringify([...roots])
+  delete process.env[TEST_USE_REAL_AGENT_DIR_ENV]
 }
 
 // The OS credential store ignores HOME: a test that reads sign-in state (memory sync reads the
