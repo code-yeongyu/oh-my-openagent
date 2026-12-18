@@ -1,4 +1,5 @@
 import { callMutation } from "../../call-budget/call-deadline"
+import { largeTranscript, transcriptTooLarge } from "../local-read-failure"
 import { threadLink } from "../thread-link"
 import { routingId, sessionPort, summary } from "../tools/internals"
 import { threadRow } from "../tools/thread-row"
@@ -6,6 +7,7 @@ import { threadState } from "../tools/thread-state"
 import type { ThreadHostSession, ThreadToolSurfaceOptions } from "../tools/ports"
 import type { ThreadSummary } from "../contracts"
 import { terminalClosesOnlyGracefully } from "./close-ladder"
+import { inUseOf } from "./in-use"
 import { interruptOver } from "./interrupt"
 import { refusal } from "../refusal-texts"
 import {
@@ -72,8 +74,12 @@ export function createLocalControl(
         )
       }
     },
-    getMessages: () => port.getMessages(routing),
-    waitSettled: async (timeoutMs, signal) => {
+    readEntryPage: async (read) => port.readEntryPage?.(routing, read) ?? { kind: "unsupported" },
+    getMessages: async () => {
+      if (await largeTranscript(session.sessionPath)) throw refuseWith(transcriptTooLarge())
+      return port.getMessages(routing)
+    },
+    waitSettled: async (timeoutMs, signal, goal) => {
       const { watchSession } = port
       if (watchSession === undefined)
         throw refuseWith(refusal("control.wait_unsupported", { thread: threadId }, { command: "subscribe_sessions" }))
@@ -86,12 +92,20 @@ export function createLocalControl(
         timeoutMs,
         signal,
         options.waitTimers,
+        goal,
+        () => port.getState(routing, threadId),
       )
     },
     // The same rule thread_list applies: a queued or approval-waiting thread is mid-turn (tools/thread-state.ts).
     running: async () =>
       threadState({ archived: session.archived, held: true, activity: session.activity }) === "running" ||
       (await port.getState(routing)).isStreaming === true,
+    inUse: async (inUseOptions) =>
+      inUseOf(
+        await port.getState(routing),
+        inUseOptions?.engineOnly !== true &&
+          threadState({ archived: session.archived, held: true, activity: session.activity }) === "running",
+      ),
     setArchived: async (archived) => {
       const unsupported = () =>
         refuseWith(refusal("control.archive_unsupported", { thread: threadId }, { command: "set_session_archived" }))

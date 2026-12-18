@@ -23,12 +23,12 @@ pub use additions::{
 };
 pub use events::{DisplaysChange, EpochEvent, EpochReason, IdentityChange};
 pub use invalid::{field_names, InvalidKind, ScenarioInvalid};
-pub use session_timeline::{state_at, SessionMark};
 pub use records::{
     DelayMs, FakeAxNode, FakeDisplay, FakeMenuNode, FakeWindow, FocusRead, FocusRecordKind,
     FocusRecordOutcome, RemoteForwarding, ScriptedFailure, ScriptedHit, TimedUserInput,
     UserInputKind, UserPress, WindowIdentityScript,
 };
+pub use session_timeline::{state_at, SessionMark};
 
 use crate::method::FakeMethod;
 use crate::persona::Persona;
@@ -85,7 +85,8 @@ pub struct FakeScenario {
     /// `false` scripts a host without a presence surface; absent has one.
     pub presence_surface: Option<bool>,
     pub preview_subscribed: bool,
-    /// Pids of the engine's own chain (terminal, host, engine).
+    /// Pids of the engine's own chain in the fake's world, in order (terminal, host, engine):
+    /// the guard's self set over the fake. Empty: no scripted window is the engine's own.
     pub self_set: Vec<u32>,
     /// Frame-verb results per window: kept axes and immovable windows.
     pub window_frame_policy: BTreeMap<String, FramePolicy>,

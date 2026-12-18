@@ -59,6 +59,55 @@ const pollThen = (answers: Array<() => Response>) => (_request: Request, path: s
 }
 
 describe("omo account sign-in", () => {
+  // dori-web#3868: the owner's desktop app mints the code with its own token; omo only polls it and never sees a token.
+  const callerMinted = { ...minted, deviceCode: `dc.${"b".repeat(43)}` }
+  test("#given a code the caller minted on stdin #when it signs in #then nothing is minted, that code is polled, and no request carries authorization", async () => {
+    const polled: unknown[] = []
+    const authorization: (string | null)[] = []
+    const run = await signIn(
+      async (request, path) => {
+        authorization.push(request.headers.get("authorization"))
+        if (path === "/v1/device/token") {
+          polled.push(((await request.json()) as { deviceCode: string }).deviceCode)
+          return Response.json(grant)
+        }
+        return undefined
+      },
+      ["--stdin"],
+      JSON.stringify({ deviceCode: callerMinted }),
+    )
+    expect(run.code).toBe(ACCOUNT_EXIT.ok)
+    expect(run.requests.some((r) => r.path === "/v1/device/code")).toBe(false)
+    expect(polled).toEqual([callerMinted.deviceCode])
+    expect(authorization.every((value) => value === null)).toBe(true)
+    expect(run.events[0]).toMatchObject({ event: "code", userCode: callerMinted.userCode })
+    expect(run.lines.join("\n")).not.toContain(callerMinted.deviceCode)
+  })
+
+  test("#given a caller-minted code and the device exists #when the poll says machine_exists #then no new code is minted", async () => {
+    const run = await signIn(
+      (_request, path) =>
+        path === "/v1/device/token"
+          ? refusal("machine_exists", { deviceId: "dev-old", deviceName: "device-old" }, 409)
+          : undefined,
+      ["--stdin"],
+      JSON.stringify({ deviceCode: callerMinted }),
+    )
+    expect(run.code).toBe(ACCOUNT_EXIT.conflict)
+    expect(run.requests.some((r) => r.path === "/v1/device/code")).toBe(false)
+  })
+
+  test("#given a caller-minted code that also asks to replace, or a malformed code #when it runs #then usage and nothing is sent", async () => {
+    for (const line of [
+      { deviceCode: callerMinted, replace: true },
+      { deviceCode: { ...callerMinted, deviceCode: "not-a-code" } },
+    ]) {
+      const run = await signIn(() => undefined, ["--stdin"], JSON.stringify(line))
+      expect(run.code).toBe(ACCOUNT_EXIT.invalid)
+      expect(run.requests.filter((r) => r.path !== "/v1/health")).toEqual([])
+    }
+  })
+
   test("#given approval after two pending polls #when it runs #then one code event, the sign-in stored, then signed_in naming the origin", async () => {
     const run = await signIn(
       pollThen([

@@ -40,6 +40,8 @@ async function startOptedOut(
     env: { ...env, OMO_TELEMETRY_INGEST_KEY: "", OMO_TELEMETRY_ALLOW_AUTOMATION: "1" },
     stateDir: join(root, "omo-senpi", "omo-native"),
     isConfigEnabled: () => persisted,
+    // The shared-queue verdict reads the account home's root switch; the machine's own ~/.omo must not decide (#14187).
+    accountHomeDir: root,
     ...(isPidAlive === undefined ? {} : { isPidAlive }),
     onOptOutPurge: (purge) => {
       purged = purge

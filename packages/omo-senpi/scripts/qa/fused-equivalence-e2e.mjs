@@ -29,6 +29,7 @@ import { tmpdir } from "node:os"
 import { dirname, join, resolve } from "node:path"
 import { fileURLToPath, pathToFileURL } from "node:url"
 import {
+  caseRunRoots,
   goldenHostLeaks,
   pinEnginePackage,
   readRuntimeBuildId,
@@ -498,11 +499,14 @@ async function main() {
           // prompt, so a third party's wording change broke E21-E24 with no omo change (#12256). Turn them off in
           // the sandbox's own mcp.json, the documented switch that wins over the extension declarations.
           writeFileSync(join(run.box.agentDir, "mcp.json"), `${JSON.stringify(SANDBOX_MCP_CONFIG, null, 2)}\n`)
-          // The checkout and engine locations are run-scoped prefixes, like the sandbox root.
+          // The checkout, engine and desktop engine locations are run-scoped prefixes, like the sandbox root.
           run.extraRoots.push(
-            { prefix: repoRoot, token: "<omo-repo>" },
-            { prefix: engine.cliDir, token: "<engine>" },
-            { prefix: workDir, token: "<engine-work>" },
+            ...caseRunRoots({
+              repoRoot,
+              engineDir: engine.cliDir,
+              workDir,
+              desktopEngine: options.desktopEngine,
+            }),
           )
           // The engine's runtime build id changes with every senpi pin: masked here, recorded in runtime-build.json.
           run.runtimeBuildId = engine.runtimeBuildId
@@ -596,7 +600,10 @@ async function main() {
     }
     if (options.mode === "record" && results.every((r) => r.pass)) {
       mkdirSync(dir, { recursive: true })
-      writeFileSync(join(dir, "baseline.json"), `${JSON.stringify(manifest, null, 1)}\n`)
+      // The committed baseline leaves out the commit it is recorded on: that sha changes with every commit, so a baseline
+      // naming it is stale on the next head and a re-record never settles. The local receipt keeps the full manifest.
+      const { head: _recordedOn, ...committedRepo } = manifest.repo
+      writeFileSync(join(dir, "baseline.json"), `${JSON.stringify({ ...manifest, repo: committedRepo }, null, 1)}\n`)
     }
     const passed = results.filter((r) => r.pass).length
     process.stdout.write(

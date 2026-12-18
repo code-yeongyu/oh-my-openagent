@@ -160,6 +160,7 @@ function pinCi(input: Pin): Outcome {
     SOURCE_SHA_LOWER: input.pin.toLowerCase(),
     LAZYCODEX_ONLY: "false",
     PREPARED_RELEASE_SHA: "",
+    DRY_RUN: "false",
     CI_YML: join(root, "ci.yml"),
     GITHUB_RUN_ID: "900",
     GITHUB_RUN_ATTEMPT: "1",
@@ -263,6 +264,7 @@ describe.skipIf(POSIX_WORKFLOW_ONLY)("publish.yml pin-ci (#15094)", () => {
       conclusion: "success",
       head_branch: `release-ci/${sha}-500-1`,
       head_repository: { full_name: REPO },
+      actor: { login: "github-actions[bot]" },
       triggering_actor: { login: "github-actions[bot]" },
       created_at: "2026-01-01T00:05:00Z",
       ...change,
@@ -280,12 +282,21 @@ describe.skipIf(POSIX_WORKFLOW_ONLY)("publish.yml pin-ci (#15094)", () => {
     expect(result.ghCalls).not.toContain("--method POST")
   })
 
+  test("#when the earlier attempt's green run was a maintainer's rerun of a failed job #then it is still reused", () => {
+    const rerun = listedRun(fixture.sha.B, { triggering_actor: { login: "maint" } })
+    const result = pinCi({ pin: fixture.sha.B, reuseRuns: rerun })
+    expect(result.status, result.output).toBe(0)
+    expect(result.outputs.ci_run_id).toBe("60")
+    expect(result.ghCalls).not.toContain("--method POST")
+  })
+
   test.each([
     ["it concluded red", { conclusion: "failure" }, {}],
     ["it was cancelled", { conclusion: "cancelled" }, {}],
     ["it tested another commit", { head_sha: "0123456789abcdef0123456789abcdef01234567" }, {}],
     ["its ref names another source", { head_branch: "release-ci/0123456789abcdef0123456789abcdef01234567-500-1" }, {}],
-    ["a person dispatched it", { triggering_actor: { login: "maint" } }, {}],
+    ["a person dispatched it", { actor: { login: "maint" }, triggering_actor: { login: "maint" } }, {}],
+    ["a person dispatched it and the workflow token reran it", { actor: { login: "maint" } }, {}],
     ["it is another workflow's run", { workflow_id: 99 }, {}],
     ["its head is a fork's", { head_repository: { full_name: "someone/oh-my-openagent" } }, {}],
     ["its ref names no publish.yml attempt", {}, { parentWorkflow: "99" }],

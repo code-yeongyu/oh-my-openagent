@@ -23,7 +23,7 @@ import {
 } from "../../thread/remote/ports"
 import { openSessionWatch } from "../../thread/remote/remote-watch"
 import { dispatchCall, preparesMutation, commandWaitMs, withinCallBudget } from "../../call-budget/call-deadline"
-import { createListingRound } from "./listing-round"
+import { createListingRound, listingConnections } from "./listing-round"
 import { createLookupGate, type LookupStart } from "./lookup-gate"
 
 export type DeviceServiceSessionsOptions = {
@@ -197,6 +197,7 @@ export function createDeviceServiceSessions(options: DeviceServiceSessionsOption
     options.connect ??
     (async () => ({ conn: await connectDeviceService({ version: options.version }), owned: true as const }))
   const dialEndpoint = options.dialEndpoint ?? connect
+  const listingConnection = listingConnections(dialEndpoint)
   const retryDelay = options.retryDelay ?? ((ms: number) => new Promise<void>((resolve) => setTimeout(resolve, ms)))
   const svc = (): Promise<DeviceService> =>
     (service ??= connect().then(
@@ -300,14 +301,22 @@ export function createDeviceServiceSessions(options: DeviceServiceSessionsOption
       if (waitMs <= 0) return { kind: "refused", reason: "request_timeout" }
       try {
         const outcome = outcomeOf(await send(() => attached.command(record, { ...marked, waitMs })))
-        if (!reattached && attachRequired(outcome)) {
-          pool.evict(device, sessionId)
+        if (attachRequired(outcome)) {
+          held.invalidate()
+          if (reattached) return outcome
           held.release()
           return await sendOnce(true, device, sessionId, rpc, commandOptions)
         }
         if (isHeld && outcome.kind === "ok") catalog.keep(key, outcome.response, sentAt)
         return readOnly && outcome.kind === "uncertain" ? { kind: "refused", reason: outcome.reason } : outcome
       } catch (error) {
+        if (error instanceof LocalApiError && error.code === "not_attached") {
+          held.invalidate()
+          if (readOnly && !reattached) {
+            held.release()
+            return await sendOnce(true, device, sessionId, rpc, commandOptions)
+          }
+        }
         // It left this device and its final state did not come back: the device has it, its answer was lost.
         if (error instanceof UnsettledCommandError && error.delivered)
           return { kind: readOnly ? "refused" : "uncertain", reason: "delivered_unconfirmed" }
@@ -487,8 +496,14 @@ export function createDeviceServiceSessions(options: DeviceServiceSessionsOption
       if (commandWaitMs(SEND_WAIT_MS) <= 0) return { kind: "refused", reason: "request_timeout" }
       let dialed: { readonly conn: DeviceService; readonly owned: boolean }
       try {
+        const signal =
+          record["type"] === "list_sessions" && endpointOptions?.endpoint !== undefined
+            ? endpointOptions.signal
+            : undefined
         const dialing =
-          record["type"] === "open_session" ? dialEndpoint() : svc().then((conn) => ({ conn, owned: false }))
+          record["type"] === "open_session"
+            ? dialEndpoint()
+            : (signal ? listingConnection(signal) : svc()).then((conn) => ({ conn, owned: false }))
         const settled = await withinCallBudget(dialing)
         if (settled === undefined) {
           void dialing.then(
@@ -499,6 +514,7 @@ export function createDeviceServiceSessions(options: DeviceServiceSessionsOption
           )
           return { kind: "refused", reason: "request_timeout" }
         }
+        signal?.throwIfAborted()
         dialed = settled
       } catch (error) {
         return { kind: "refused", reason: notSentReason(error) }
@@ -559,8 +575,11 @@ export function createDeviceServiceSessions(options: DeviceServiceSessionsOption
         if (dialed.owned) connected.close()
       }
     },
-    endpointKeys: async (device) =>
-      await budgeted((await budgeted(svc(), "device service connect")).engineEndpoints(device), "engine endpoints"),
+    endpointKeys: async (device, signal) => {
+      const conn = await budgeted(signal ? listingConnection(signal) : svc(), "device service connect")
+      signal?.throwIfAborted()
+      return await budgeted(conn.engineEndpoints(device), "engine endpoints")
+    },
     sessionCommand,
     read: async (device, sessionId, tail) => {
       // A read changes nothing on the other device, so every failure is a typed refusal, never uncertain.

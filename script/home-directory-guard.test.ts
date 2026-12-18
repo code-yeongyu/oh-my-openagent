@@ -51,6 +51,7 @@ const ALLOWED: readonly { readonly prefix: string; readonly reason: string }[] =
     reason:
       "desktop package boundary (scripts/desktop-package-boundaries.test.mjs) admits senpi-desktop-* edges only; omo's caller passes cacheDir resolved with userHomeDir",
   },
+  { prefix: "packages/omo-codex/plugin/components/comment-checker/src/", reason: CODEX_COMPONENT },
   { prefix: "packages/omo-codex/plugin/components/git-bash/src/", reason: CODEX_COMPONENT },
   { prefix: "packages/omo-codex/plugin/components/lsp/src/", reason: CODEX_COMPONENT },
   { prefix: "packages/omo-codex/plugin/components/rules/src/", reason: CODEX_COMPONENT },

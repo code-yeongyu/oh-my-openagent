@@ -4,6 +4,12 @@ export type AdoptionResult = { adopted: boolean; copied: string[]; backfilled: s
 
 export const AGENT_DIR_ENV_NAMES: string[]
 export const ADOPTION_MARKER: string
+export const TEST_AGENT_DIR_GUARD_ENV: string
+export const TEST_USE_REAL_AGENT_DIR_ENV: string
+export class RealAgentDirInTestError extends Error {
+  readonly agentDir: string
+  constructor(agentDir: string)
+}
 export const ADOPTED_STATE_FILES: string[]
 export function userHomeDir(env?: Env, platform?: NodeJS.Platform): string
 export function runtimeHome(env?: Env): string

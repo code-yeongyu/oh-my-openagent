@@ -1,27 +1,23 @@
-import { mkdirSync, mkdtempSync, rmSync, writeFileSync } from "node:fs"
+import { mkdirSync, mkdtempSync, writeFileSync } from "node:fs"
 import { tmpdir } from "node:os"
 import { join } from "node:path"
 
 import type { ToolDefinition } from "@code-yeongyu/senpi"
 import { Type } from "typebox"
 
+import { removeTree } from "../../../../../test-support/remove-tree"
 import { loadSenpiBarrel } from "../../lazy/senpi-barrel"
 import { InProcessRunner } from "../../runners/in-process"
 import { createInProcessManagedRunner } from "../runner"
 import type { ManagedRunner } from "../types"
 import type { ManagedChildHandle } from "../child-handle"
-import { answer, ALT, CLAUDE, MODELS, type Step, testModel } from "./model-chain-answers"
+import { answer, ALT, CLAUDE, MODELS, type ProviderCall, type Step, testModel } from "./model-chain-answers"
 import { type EngineRunner, type EngineRunnerKind, engineAgentDir, startEngineRunner } from "./model-chain-engines"
 
-export { ALT, CLAUDE, type Step }
+export { ALT, CLAUDE, type ProviderCall, type Step }
 export const COUNT_TOOL = "count_once"
 
 export type RunnerKind = "in-process" | EngineRunnerKind
-
-export type ProviderCall = {
-  readonly model: string
-  readonly toolResults: number
-}
 
 export type ModelChainWorld = {
   readonly settingsPath: string
@@ -115,7 +111,7 @@ export async function createModelChainWorld(
   return {
     settingsPath,
     get calls(): readonly ProviderCall[] {
-      return [...calls, ...engines.flatMap((engine) => engine.calls.map((model) => ({ model, toolResults: 0 })))]
+      return [...calls, ...engines.flatMap((engine) => engine.calls)]
     },
     toolRuns: () => toolRuns,
     aborts: () => aborts,
@@ -171,7 +167,10 @@ export async function createModelChainWorld(
         )
         for (const engine of engines.splice(0)) await engine.stop()
       } finally {
-        rmSync(root, { recursive: true, force: true })
+        // Windows can still list a file the stopped engine just closed, and Bun's recursive rm then reports success
+        // but leaves the root (#11806 class), which the end-of-run check found long after this case passed (#16736).
+        // The verified remover retries until the root is gone, or fails this case by name.
+        await removeTree(root)
       }
     },
   }

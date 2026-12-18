@@ -192,6 +192,7 @@ export type ThreadGatewayDeliveryFacts = {
 export type ThreadAddressResolution = "id" | "exact_name" | "fuzzy"
 
 export type ThreadReadSource = "live_host" | "session_jsonl"
+export type ThreadFileReadReason = "host_busy" | "host_not_answering" | "file_cursor"
 
 export type ThreadTranscriptItem = {
   readonly seq: number
@@ -209,11 +210,11 @@ export type ThreadLocalAliasNote = {
   /**
    * Set only when the account was gone by the alias claim, after thread_create had made the thread: the alias could
    * not become its local name (`name_conflict` with another thread, the code that refused the rename, or
-   * `host_unavailable` when the rename failed with no typed refusal), so the thread keeps the name it was created with.
+   * `device_unavailable` when the rename failed with no typed refusal), so the thread keeps the name it was created with.
    */
   readonly local_name_unavailable?: ThreadErrorCode
   /**
-   * Set only with `local_name_unavailable: "host_unavailable"` from a rename that failed with no typed refusal: the
+   * Set only with `local_name_unavailable: "device_unavailable"` from a rename that failed with no typed refusal: the
    * error's message (its string form when the thrown value is not an Error), capped at 300 code points with an ellipsis,
    * so a failure in the rename path is traceable instead of a bare code.
    */
@@ -278,9 +279,10 @@ export type ThreadDevice = {
    * On another device's `incomplete` row: why its listing did not finish this round (#15258). `slow`: the round ended
    * while the device was still sending rows; `no_answer`: nothing came from it; `row_cap`: the relay's page limit stopped
    * it; `listing_loop`: it repeated a page cursor; `undelivered`: the request never reached it; `skipped`: the relay did
-   * not ask it. `listing_next_action` says what to do about it.
+   * not ask it; `local_relay_not_ready` (#15128): THIS device's service holds other devices' answers for its relay
+   * stream pairs (`streams_not_ready`), so the device is not slow. `listing_next_action` says what to do about it.
    */
-  readonly listing_cause?: ListingCause
+  readonly listing_cause?: ListingCause | "local_relay_not_ready"
   readonly listing_next_action?: string
   readonly threads: number
   /** On this device's row: the inactive or archived threads this listing left out (`inactive_dropped`); absent when none were. */
@@ -304,11 +306,11 @@ export type ThreadListResult =
       readonly remote_unavailable?: string
       /**
        * Set when the threads are listed without the account's aliases, so a missing alias is unknown, not free: the alias
-       * registry could not be read (`sign_in`, or `host_unavailable`), or was not asked because the account's other devices
+       * registry could not be read (`sign_in`, or `device_unavailable`), or was not asked because the account's other devices
        * cannot be reached from here (`not_asked`): the device service is not connected, or it answered that the account's
        * plan has no relay (`plan_required`, a Free plan).
        */
-      readonly aliases_unavailable?: "sign_in" | "host_unavailable" | "not_asked"
+      readonly aliases_unavailable?: "sign_in" | "device_unavailable" | "not_asked"
       /** More session files were in scope than one list reads (newest first): older inactive threads are left out. */
       readonly inactive_truncated?: true
       /**
@@ -354,7 +356,9 @@ export type ThreadReadResult =
       readonly liveness?: ThreadResultSummary["liveness"]
       readonly verification?: "unverified"
       readonly hold?: ThreadResultSummary["hold"]
-      /** Set on the JSONL fallback for a thread whose endpoint is dead: the file may lag the session. */
+      /** Why a local terminal read used persisted messages. A timeout alone does not prove a running turn. */
+      readonly reason?: ThreadFileReadReason
+      /** A JSONL read may lack messages the owner has not flushed. */
       readonly source_incomplete?: boolean
       readonly error_note?: string
       readonly device?: string
@@ -447,6 +451,25 @@ export type ThreadInterruptResult =
       readonly interrupted: boolean
       readonly background: ThreadInterruptBackground
       readonly device?: string
+    }
+  | ThreadDataError
+
+/**
+ * #15901 `thread_restart`. `restarted: false` with `reason: "already_current"`: this device's thread already runs the
+ * installed engine, and nothing changed. `restarted: true`: the session was unloaded and reopened under the same id;
+ * `engine_version` is what its holder lists after the reopen. `installed_version` is named only for this device's
+ * threads (another device's install is not known here).
+ */
+export type ThreadRestartResult =
+  | {
+      readonly kind: "ok"
+      readonly thread: string
+      readonly device?: string
+      readonly restarted: boolean
+      readonly reason?: "already_current"
+      readonly engine_version?: string
+      readonly previous_engine_version?: string
+      readonly installed_version?: string
     }
   | ThreadDataError
 
@@ -577,24 +600,35 @@ export type ThreadHandOverResult =
 export type ThreadSetMetadataResult =
   (ThreadLedgerSpread & { readonly kind: "ok"; readonly thread: string }) | ThreadDataError
 
-export type ThreadToolResult =
-  | import("../control/resume-types").ResumeAnswer
-  | ThreadHandOverResult
-  | ThreadSetMetadataResult
-  | ThreadCreateResult
-  | ThreadListResult
-  | ThreadReadResult
-  | ThreadReceiptResult
-  | ThreadSendResult
-  | ThreadInterruptResult
-  | ThreadRetractResult
-  | ThreadCloseResult
-  | ThreadHandoffResult
-  | ThreadRenameResult
-  | ThreadSetModelResult
-  | ThreadSetReasoningResult
-  | ThreadArchiveResult
-  | import("./harnesses").HarnessesResult
+/**
+ * When the receipt of a call made under the caller's own `idempotency_key` expires (ISO time): until then a repeat under
+ * that key answers this result again and acts no second time (control/receipts.ts `RECEIPT_HORIZON_MS`, #14951).
+ * Absent when the caller named no key.
+ */
+export type ReceiptExpiry = { readonly receipt_expires_at?: string }
+
+export type ThreadToolResult = ReceiptExpiry &
+  (
+    | import("../../omo-sdk/contract/results/threads").ThreadUnloadResult
+    | import("../control/resume-types").ResumeAnswer
+    | ThreadHandOverResult
+    | ThreadSetMetadataResult
+    | ThreadCreateResult
+    | ThreadListResult
+    | ThreadReadResult
+    | ThreadReceiptResult
+    | ThreadSendResult
+    | ThreadInterruptResult
+    | ThreadRestartResult
+    | ThreadRetractResult
+    | ThreadCloseResult
+    | ThreadHandoffResult
+    | ThreadRenameResult
+    | ThreadSetModelResult
+    | ThreadSetReasoningResult
+    | ThreadArchiveResult
+    | import("./harnesses").HarnessesResult
+  )
 
 /** What a thread tool answers: every result above, and FAP `devices`, kept apart because its `devices` field is not thread_list's. */
 export type ThreadToolAnswer = ThreadToolResult | import("./devices").DevicesResult

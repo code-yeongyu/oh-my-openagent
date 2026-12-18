@@ -1,7 +1,7 @@
 import { createLocalSessionHost } from "../thread/control/local-session-host"
 import type { SessionOpenRequest } from "../thread/control/session-host"
 import type { ThreadToolFailure } from "../thread/errors"
-import type { ThreadSocketConnect } from "../thread/live-surface"
+import type { ThreadSocketConnect } from "../thread/live-surface-wire"
 import type { ThreadHost } from "../thread/tools/ports"
 import { probing, wireFailure, type WireProbe } from "./local-wire"
 import type { RemoteFailure } from "./types"

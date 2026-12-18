@@ -2,6 +2,7 @@
 
 mod addressed;
 mod batch;
+mod cursor_presence;
 mod lockless;
 mod logged;
 mod marker;

@@ -7,6 +7,10 @@
 
 pub mod look;
 pub mod motion;
+mod palette;
+pub mod reports;
+mod session_reports;
+mod trace;
 pub mod units;
 
 use omo_computer_core::backend::{Backend, Presence};
@@ -47,7 +51,9 @@ impl PresenceState {
     /// it cannot be shown.
     pub fn begin(&mut self, backend: &mut dyn Backend) -> Result<(), LeaseRefusal> {
         let mut surface = backend.presence().ok_or(LeaseRefusal::NoPresenceSurface)?;
-        surface.show().map_err(|_| LeaseRefusal::NoPresenceSurface)?;
+        surface
+            .show()
+            .map_err(|_| LeaseRefusal::NoPresenceSurface)?;
         self.shown = Some(surface);
         Ok(())
     }

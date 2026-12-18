@@ -3,7 +3,8 @@ import { randomUUID } from "node:crypto"
 import { TOOL_CALL_BUDGET_MS, unlessAborted, withCallDeadline } from "../../../call-budget/call-deadline"
 import { gatewaySchemaRefusal } from "../../errors"
 import { type Static } from "typebox"
-import { parseThreadParams, threadToolParamSchemas, type ThreadToolName, type ThreadToolResult } from "../../contracts"
+import { parseThreadParams, threadToolParamSchemas, type ThreadToolResult } from "../../contracts"
+import { ThreadsUnload } from "../../../omo-sdk/contract/inputs/threads-control"
 import { withClosedRows } from "../../remote/closed-rows"
 import { isReadCursor } from "../../../../../../omo-native/bin/lib/thread-read-cursor.js"
 import { invalidReadCursor } from "../../reader"
@@ -13,7 +14,7 @@ import { readReceipt } from "../../remote/lazy-ops"
 import { sessionErrorText } from "../../tools/session-error"
 import type { HostEnsureFailure } from "../../wake/host-ensure"
 import { controlRefusalOf } from "../../control/port"
-import { CANCELLED_BEFORE_START, createReceipts, type Retrying } from "../../control/receipts"
+import { CANCELLED_BEFORE_START, createReceipts, type Retrying, withReceiptExpiry } from "../../control/receipts"
 import { type ThreadHostView, type ThreadHostViewRequest, type ThreadToolSurfaceOptions } from "../../tools/ports"
 import { failure, hostView } from "../../tools/internals"
 import { releasedOnAbort } from "./remote-abort"
@@ -22,6 +23,7 @@ const isCancelled = (signal: AbortSignal | undefined): boolean => signal?.aborte
 
 /** #13426: thrown inside a call that was cancelled before its side effect started. */
 const NOT_STARTED = Symbol("thread-tool-not-started")
+const operationSchemas = { ...threadToolParamSchemas, thread_unload: ThreadsUnload }
 
 /** #13426: the caller cancelled the call while it ran; what it already sent may have reached the thread. */
 const CANCELLED_WHILE_RUNNING = failure(
@@ -55,15 +57,15 @@ export function createSessionExecution(
     return hostView(options, request)
   }
   // Every receipted call is admitted, replayed and settled by the thread core's one receipt protocol (#14995).
-  const receipts = createReceipts(store, now)
-  async function execute<T extends ThreadToolName>(
+  const receipts = createReceipts(store, now, options.onUnexpected)
+  async function execute<T extends keyof typeof operationSchemas>(
     name: T,
     callId: string | undefined,
     args: unknown,
     callerId: string,
     sideEffect: (
       view: ThreadHostView,
-      value: Static<(typeof threadToolParamSchemas)[T]>,
+      value: Static<(typeof operationSchemas)[T]>,
       operationId: string,
       callerId: string,
       retrying: { readonly error_note: string | null } | undefined,
@@ -73,13 +75,9 @@ export function createSessionExecution(
   ): Promise<ThreadToolResult> {
     // #13426: a call its caller already cancelled runs nothing, not even its receipt.
     if (signal?.aborted === true) return CANCELLED_BEFORE_START
-    const parsed = parseThreadParams(
-      threadToolParamSchemas[name],
-      args,
-      operator === undefined ? { tool: name } : undefined,
-    )
+    const parsed = parseThreadParams(operationSchemas[name], args, operator === undefined ? { tool: name } : undefined)
     if (parsed.kind === "error") return parsed as ThreadToolResult
-    const value = parsed.value as Static<(typeof threadToolParamSchemas)[T]>
+    const value = parsed.value as Static<(typeof operationSchemas)[T]>
     if (name === "thread_read" && "cursor" in value && typeof value.cursor === "string" && !isReadCursor(value.cursor))
       return invalidReadCursor()
     if (
@@ -134,14 +132,22 @@ export function createSessionExecution(
     const budget = new AbortController()
     const effectiveSignal = signal === undefined ? budget.signal : AbortSignal.any([signal, budget.signal])
     // The lookup only reads; the admission itself reserves an uncertain create for this retry (#14623 H1).
+    // One receipt book, two projections (#14951): a key the SDK's caller named is that caller's contract until its receipt
+    // expires, so the SDK's answers carry receipt_expires_at; the thread tools keep their shipped answer.
+    const explicit = operator !== undefined && explicitKey !== undefined && explicitKey.length > 0
+    let expiresAt: number | undefined
     const begin = async (inspect: boolean): Promise<ThreadToolResult | undefined> => {
       const admission = await receipts.admit(scope, receiptInput ?? value, {
         inspect,
+        explicit,
         cancelled: () => isCancelled(effectiveSignal),
       })
       if (admission.kind === "answer") return admission.result
       if (admission.retrying !== undefined) retrying = admission.retrying
-      if (!inspect) admitted = true
+      if (!inspect) {
+        admitted = true
+        expiresAt = admission.expires_at
+      }
       return undefined
     }
     const admit = () => (pending ??= begin(false))
@@ -151,12 +157,12 @@ export function createSessionExecution(
       if (receipted && !admitted && (await admit()) !== undefined) throw NOT_STARTED
       if (isCancelled(effectiveSignal)) throw NOT_STARTED
     }
-    // omo#14376: why the host ensure this call ran started no host; a host_unavailable that follows is answered with it.
+    // omo#14376: why the host ensure this call ran started no host; a device_unavailable that follows is answered with it.
     let ensureFailure: HostEnsureFailure | undefined
     const failed = async (error: unknown): Promise<ThreadToolResult> => {
       const message = sessionErrorText(error)
-      if (admitted) await receipts.fail(scope, message)
-      return sessionFailure(error, message, scope.idempotency_key, ensureFailure)
+      if (admitted) await receipts.fail(scope, error)
+      return sessionFailure(error, message, scope.idempotency_key, ensureFailure, options.onUnexpected)
     }
     // #13426: cancelled before anything mutating left this device. Nothing ran, so the receipt is dropped and the same
     // key runs again; a release the store cannot record leaves the key recoverable instead of uncertain.
@@ -167,7 +173,7 @@ export function createSessionExecution(
     }
     const timedOutBeforeDispatch = (): ThreadToolResult =>
       failure(
-        "host_unavailable",
+        "device_unavailable",
         "The thread operation timed out before dispatch.",
         "Retry the call; check thread_list (tool.thread_list() in an eval cell) or address <device>/<thread> directly.",
         { reason: "call_budget_exceeded", effect: "none" },
@@ -194,7 +200,7 @@ export function createSessionExecution(
           if (prior.value !== undefined) return prior.value
         }
       }
-      // A send takes nothing live as the offline case: its view never raises host_unavailable.
+      // A send takes nothing live as the offline case: its view never raises device_unavailable.
       // A reply whose sender is on another device resolves there alone (A4.3.1), so it takes no local listing.
       const sendTo = name === "thread_send" && "thread" in value && typeof value.thread === "string" ? value.thread : ""
       // #13427: enforce TOOL_CALL_BUDGET_MS as a hard safety-net timer (slightly past the inner deadline so budget-aware
@@ -248,7 +254,7 @@ export function createSessionExecution(
             )
           if (timedOutByBudget)
             return failure(
-              "host_unavailable",
+              "device_unavailable",
               "The thread operation timed out.",
               "Retry the call; if it repeats, call thread_list (tool.thread_list() in an eval cell) or address <device>/<thread>.",
               { reason: "call_budget_exceeded" },
@@ -277,7 +283,7 @@ export function createSessionExecution(
       if (isCancelled(signal)) return await notStarted()
     }
     if (receipted) await receipts.settle(scope, result, retrying)
-    return result
+    return explicit && expiresAt !== undefined ? withReceiptExpiry(result, expiresAt) : result
   }
 
   return {

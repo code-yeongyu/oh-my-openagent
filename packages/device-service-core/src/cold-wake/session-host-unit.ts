@@ -1,17 +1,22 @@
 import { accessSync, constants } from "node:fs"
 import { basename, delimiter, isAbsolute, join } from "node:path"
 
-// omo#13594: the ONE session host unit, always on beside the device service and its only cold-wake unit: the device
-// service starts it only by the fixed name its launch-time table carries (OMO_RELAYD_SERVICES entry "omo"), and it runs
-// exactly `<omo> daemon run --pinned` for the agent dir the bootstrap registered, so neither the name nor the command is
-// something a caller can configure. `--pinned`: the host it starts never idle-exits.
+import { DEVICE_SERVICE_STATE_DIR_ENV } from "../state-dir.ts"
+
+/** The account service a device service instance and its session host serve. */
+export const SERVICE_API_URL_ENV = "OMO_SERVICE_API_URL"
+
+// omo#13594: the ONE session host unit of a device service instance, always on beside it and its only cold-wake unit: the
+// device service starts it only by the name its launch-time table carries (OMO_RELAYD_SERVICES entry "omo"), which
+// deviceServiceUnitNames derives from the instance's state dir (omo#16914), and it runs exactly `<omo> daemon run
+// --pinned` for the agent dir the bootstrap registered, so neither the name nor the command is something a caller can
+// configure. `--pinned`: the host it starts never idle-exits. A non-default instance's unit also names its state dir and
+// account service, so the host it starts registers with that instance and no other.
 //
 // `omo daemon run` ensures the host, which detaches, and exits. The service manager runs it once per start: at login and
 // on every cold wake (the device service starts the unit), so a host that died is ensured again then; one that runs is
 // reused and never killed (systemd KillMode=process, launchd AbandonProcessGroup), so a stop never ends a session.
 const ENSURE_TIMEOUT_SECONDS = 300
-export const SESSION_HOST_SYSTEMD_UNIT = "omo-session-host.service"
-export const SESSION_HOST_LAUNCHD_LABEL = "ai.omo.session-host"
 
 export class ColdWakeUnitError extends Error {}
 
@@ -57,6 +62,9 @@ export class SessionHostLaunch {
     readonly execPath: string
     readonly agentDir: string
     readonly path?: string | undefined
+    /** A non-default device service instance's state dir and account service (omo#16914); the default's unit names neither. */
+    readonly stateDir?: string | undefined
+    readonly serviceApiUrl?: string | undefined
     readonly preferredRuntime?: string | undefined
     readonly findRuntime?: (name: "bun" | "node") => string | null
   }): SessionHostLaunch {
@@ -65,6 +73,10 @@ export class SessionHostLaunch {
     const omo = program.endsWith(".js") ? [launcherRuntime({ ...options, findRuntime }), program] : [program]
     const env: (readonly [string, string])[] = [["OMO_CODING_AGENT_DIR", checked("agent dir", options.agentDir, true)]]
     if (options.path !== undefined && options.path !== "") env.push(["PATH", checked("PATH", options.path, false)])
+    if (options.stateDir !== undefined)
+      env.push([DEVICE_SERVICE_STATE_DIR_ENV, checked("device service state dir", options.stateDir, true)])
+    if (options.serviceApiUrl !== undefined && options.serviceApiUrl !== "")
+      env.push([SERVICE_API_URL_ENV, checked("account service URL", options.serviceApiUrl, false)])
     return new SessionHostLaunch(omo, env)
   }
 }
@@ -133,7 +145,7 @@ const xml = (value: string): string =>
   value.replaceAll("&", "&amp;").replaceAll("<", "&lt;").replaceAll(">", "&gt;").replaceAll('"', "&quot;")
 
 /** Runs its ensure once at load and again on every cold wake (`launchctl kickstart`); never kept alive. */
-export const launchdSessionHostPlist = (launch: SessionHostLaunch): string => {
+export const launchdSessionHostPlist = (launch: SessionHostLaunch, label: string): string => {
   const argv = launch.argv.map((arg) => `    <string>${xml(arg)}</string>`).join("\n")
   const env = launch.env
     .map(([key, value]) => `    <key>${xml(key)}</key>\n    <string>${xml(value)}</string>`)
@@ -143,7 +155,7 @@ export const launchdSessionHostPlist = (launch: SessionHostLaunch): string => {
 <plist version="1.0">
 <dict>
   <key>Label</key>
-  <string>${SESSION_HOST_LAUNCHD_LABEL}</string>
+  <string>${xml(label)}</string>
   <key>ProgramArguments</key>
   <array>
 ${argv}

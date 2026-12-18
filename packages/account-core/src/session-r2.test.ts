@@ -1,7 +1,7 @@
 import { expect, onTestFinished, spyOn, test } from "bun:test"
 import { inspect } from "node:util"
 import { createSession } from "./session"
-import { SignInError } from "./protocol"
+import { ApiRefusal, refusalGuidance, SignInError } from "./protocol"
 import { clock, fakeApi, grant, memorySecrets, noOwnDevice, privateKeys, refusal, temporaryHome } from "./test-support"
 
 const expired = { ...grant, ...privateKeys, accessTokenExpiresAt: "2000-01-01T00:00:00Z" }
@@ -48,8 +48,8 @@ for (const code of notSentCodes) {
 }
 
 for (const code of ["ECONNRESET", "ETIMEDOUT"]) {
-  test(`phase-ambiguous ${code} still blocks refresh replay`, async () => {
-    const api = fakeApi(() => Response.json(grant))
+  test(`phase-ambiguous ${code} cannot replay without an authenticated origin`, async () => {
+    const api = fakeApi((request) => noOwnDevice(request) ?? Response.json({ ...grant, refreshToken: "rotated" }))
     const store = memorySecrets().store(api)
     await store.write(expired)
     const fetcher = spyOn(globalThis, "fetch").mockRejectedValueOnce(
@@ -63,7 +63,8 @@ for (const code of ["ECONNRESET", "ETIMEDOUT"]) {
         store,
         home: await temporaryHome(),
       }).accessToken(),
-    ).rejects.toThrow()
+    ).rejects.toMatchObject({ code: "refresh_recovery_expired", deviceRevoked: false })
+    expect(fetcher).toHaveBeenCalledTimes(1)
     expect(await store.read()).toMatchObject({ ...expired, refreshState: "uncertain" })
   })
 }
@@ -111,7 +112,32 @@ test("refresh 429 restores the original record and a later retry succeeds", asyn
   expect(refreshes).toBe(2)
 })
 
-test("failed legacy not-sent restoration retains the durable fence without inventing recovery proof", async () => {
+// #16992: the service refuses a refresh with 403 terms_not_accepted until the account accepts the current Terms. The token
+// was not consumed, so the record is restored (never left uncertain) and the refusal reaches the caller as itself.
+test("refresh 403 terms_not_accepted restores the original record and a retry after acceptance succeeds", async () => {
+  let refreshes = 0
+  const api = fakeApi(
+    (request) =>
+      noOwnDevice(request) ??
+      (++refreshes === 1
+        ? refusal("terms_not_accepted", undefined, 403)
+        : Response.json({ ...grant, refreshToken: "rotated" })),
+  )
+  const store = memorySecrets().store(api)
+  await store.write(expired)
+  const persisted = await store.read()
+  const session = createSession({ beforeKeysDiscarded: async () => undefined, api, store, home: await temporaryHome() })
+  const error: unknown = await session.accessToken().catch((error) => error)
+  expect(error).toBeInstanceOf(ApiRefusal)
+  expect(error).toMatchObject({ code: "terms_not_accepted", status: 403, retryable: false })
+  if (!(error instanceof ApiRefusal)) throw error
+  expect(refusalGuidance(error.code, error.status)).toBe("accept_terms")
+  expect(await store.read()).toEqual(persisted)
+  expect(await session.accessToken()).toBe(grant.accessToken)
+  expect(refreshes).toBe(2)
+})
+
+test("failed not-sent restoration retains the original proof and never rekeys after reboot", async () => {
   const keys: (string | null)[] = []
   const api = fakeApi((request) => {
     keys.push(request.headers.get("idempotency-key"))
@@ -140,7 +166,14 @@ test("failed legacy not-sent restoration retains the durable fence without inven
   expect(journal).toMatchObject({ ...expired, refreshState: "uncertain" })
   await time.sleep(5_000)
   await expect(
-    createSession({ beforeKeysDiscarded: async () => undefined, api, store: base, home, now: time.now }).accessToken(),
+    createSession({
+      beforeKeysDiscarded: async () => undefined,
+      api,
+      store: base,
+      home,
+      now: time.now,
+      recoveryClock: async () => ({ bootId: "different-boot", continuousTimeMs: 1, wallTimeMs: time.now() }),
+    }).accessToken(),
   ).rejects.toMatchObject({ code: "refresh_recovery_expired" })
   expect(fetcher).toHaveBeenCalledTimes(1)
   expect(keys).toEqual([])
