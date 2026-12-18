@@ -1,11 +1,13 @@
 import { fileURLToPath } from "node:url"
 import { resolve } from "node:path"
+import { assertIndexedBundleMatches, writeBundleIfChanged } from "./indexed-bundle-check"
 import { assertReleaseKeySet } from "./service-auth-release-key"
 
 const root = fileURLToPath(new URL("..", import.meta.url))
+const relativeTarget = "packages/omo-native/bin/lib/service-auth.generated.js"
 
-export async function buildServiceAuth(check = false, out?: string): Promise<void> {
-  const target = out ?? `${root}packages/omo-native/bin/lib/service-auth.generated.js`
+export async function buildServiceAuth(check = false, out?: string): Promise<"current" | "updated"> {
+  const target = out ?? `${root}${relativeTarget}`
   const result = await Bun.build({
     entrypoints: [`${root}packages/omo-native/launcher-commands.ts`],
     target: "node",
@@ -34,16 +36,22 @@ export async function buildServiceAuth(check = false, out?: string): Promise<voi
   assertReleaseKeySet(text)
   if (check) {
     if (out !== undefined) throw new Error("--check and --out are separate invocations")
-    if (!(await Bun.file(target).exists()) || (await Bun.file(target).text()) !== text) {
-      throw new Error("Service auth bundle is stale; run bun script/build-service-auth.ts")
-    }
-  } else {
-    await Bun.write(target, text)
+    await assertIndexedBundleMatches({
+      repoRoot: root,
+      relativePath: relativeTarget,
+      expected: text,
+      staleMessage: "Service auth bundle is stale; run bun script/build-service-auth.ts",
+    })
+    return "current"
   }
+  return writeBundleIfChanged(target, text)
 }
 
 if (import.meta.main) {
   const outIndex = process.argv.indexOf("--out")
-  await buildServiceAuth(process.argv.includes("--check"), outIndex === -1 ? undefined : process.argv[outIndex + 1])
-  console.log("Service auth bundle is current.")
+  const outcome = await buildServiceAuth(
+    process.argv.includes("--check"),
+    outIndex === -1 ? undefined : process.argv[outIndex + 1],
+  )
+  console.log(outcome === "updated" ? "Updated service auth bundle." : "Service auth bundle is current.")
 }
