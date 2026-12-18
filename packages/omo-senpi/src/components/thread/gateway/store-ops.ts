@@ -859,13 +859,16 @@ export async function enqueue(
     const position = queuePosition(ctx, row)
     insertReceipt(ctx, request, row.delivery_id, intakeFields?.answer(row, position))
     marker = createMarker(ctx, row.target_durable_id, row.delivery_id, false)
-    sweepRetentionIfDue(ctx, request.now, cleared)
+    const retention = sweepRetentionIfDue(ctx, request.now, cleared)
     if (ctx.afterCommit === undefined) await ctx.hook("beforeDbCommit")
     ctx.sql.exec(commitSql)
     committed = true
-    // Markers of rows this enqueue refused (expired, superseded) go only once those refusals committed: a later refusal
-    // in this enqueue rolls them back to queued, and a queued row always keeps its wake (a receiver's reconcile removes a
-    // marker left behind).
+    // Markers of rows this enqueue refused (expired, superseded) and retention sweep side effects go only once those
+    // changes committed: a rollback returns them to queued, and a queued row always keeps its wake (#17153).
+    if (retention !== null) {
+      if (ctx.afterCommit !== undefined) ctx.afterCommit.push(retention.commit)
+      else retention.commit()
+    }
     for (const gone of expired) unlinkMarker(ctx, gone.target_durable_id, gone.delivery_id)
     for (const id of collapse.superseded) unlinkMarker(ctx, request.target_durable_id, id)
     if (ctx.afterCommit === undefined) await ctx.hook("afterDbCommit")
