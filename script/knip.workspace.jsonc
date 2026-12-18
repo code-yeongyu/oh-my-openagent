@@ -88,6 +88,8 @@
         "script/qa/desktop/windows.ts",
         "script/qa/desktop/windows/expect-sabotage.ts",
         "script/qa/npm-invocation.integration.mjs",
+        // run by path as the OMO_HOME isolation QA driver (docs/reference/omo-home.md, #17049)
+        "script/qa/omo-home-isolation.ts",
         "script/qa/omo-native-eval-smoke.mjs",
         "script/qa/omo-native-parity-smoke.mjs",
         "script/qa/python-kernel-warmup.mjs",

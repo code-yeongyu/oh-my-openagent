@@ -12,9 +12,16 @@ export class RealAgentDirInTestError extends Error {
 }
 export const ADOPTED_STATE_FILES: string[]
 export function userHomeDir(env?: Env, platform?: NodeJS.Platform): string
+export function omoHomeDir(
+  env?: Env,
+  home?: string,
+  paths?: { join(...parts: string[]): string; resolve(...parts: string[]): string },
+): string
+export class OmoHomeFlagError extends Error {}
+export function applyOmoHomeFlag(argv?: string[], env?: Record<string, string | undefined>): void
 export function runtimeHome(env?: Env): string
 export function canonicalAgentDir(env?: Env, home?: string): string
-export function defaultAgentDir(home: string): string
-export function legacyFlatAgentDir(home: string): string
+export function defaultAgentDir(home: string, env?: Env): string
+export function legacyFlatAgentDir(home: string, env?: Env): string
 export function ensureAgentDir(agentDir: string): void
 export function adoptLegacyFlatState(env?: Env, home?: string): AdoptionResult

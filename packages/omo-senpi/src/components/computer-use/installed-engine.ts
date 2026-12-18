@@ -1,5 +1,5 @@
 import { accessSync, constants, existsSync } from "node:fs"
-import { userHomeDir } from "@oh-my-opencode/utils/home-directory"
+import { omoHomeDir, userHomeDir } from "@oh-my-opencode/utils/home-directory"
 import { join } from "node:path"
 import {
   desktopEngineReleaseAssetName,
@@ -95,7 +95,7 @@ export function resolveInstalledEngine(
     const cached = findCachedDesktopEngine({
       host,
       version,
-      cacheDir: join(env.HOME ?? userHomeDir(), ".omo", "cache", "senpi-desktop-engine"),
+      cacheDir: join(omoHomeDir(env, env.HOME ?? userHomeDir()), "cache", "senpi-desktop-engine"),
     })
     if (cached.path !== null) return { path: cached.path, source: "cache" }
   }
