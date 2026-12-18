@@ -27,11 +27,11 @@ omo remote attach <session>      # open a session in the terminal UI, to watch a
 omo remote open <device> --project P [--model provider/id] [--thinking LEVEL] [--permission-preset MODE]
                 [--worktree [--branch B] [--base REF]] [--prompt TEXT [--steer|--follow-up]] [--json]
                                  # start a session on another device; prints <device>/<session>
-omo remote send <session> <text|-> [--steer|--follow-up] [--no-wait] [--json]
+omo remote send <session> <text|-> [--steer|--follow-up] [--no-wait] [--timeout S] [--json]
                                  # send a message and print the answer as it arrives
 omo remote model <session> <provider/id> [--json]   # switch the session's model
 omo remote interrupt <session> [--json]   # stop the session's running turn
-omo remote close <session> [--force] [--json]  # end the session on its device; --force also drops messages it has not read
+omo remote close <session> [--force|--graceful [--wait-ms MS]] [--json]  # end the session on its device; --force drops unread, --graceful drains
 ```
 
 With `remote topic watch`, each subscriber reads independently from its own `--after` sequence
