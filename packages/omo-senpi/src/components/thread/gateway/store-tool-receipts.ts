@@ -90,14 +90,18 @@ export async function toolReceiptBegin(
       ? { kind: "accepted", expires_at: request.now + GATEWAY_RECEIPT_RETENTION_MS }
       : priorToolReceipt(ctx, request, receipt)
   }
-  return await transaction(ctx, "tool_receipt_begin", (): ToolReceiptBegin => {
+  const { admission, retention } = await transaction(ctx, "tool_receipt_begin", () => {
     const key = stored()
     const cleared = deleteExpiredReceipt(ctx, key, request.now)
-    const admission = admitToolReceipt(ctx, key)
+    const admitted = admitToolReceipt(ctx, key)
     // After the admission, so the receipt this call just wrote or read is not what the sweep removes.
-    sweepRetentionIfDue(ctx, request.now, cleared)
-    return admission
+    return { admission: admitted, retention: sweepRetentionIfDue(ctx, request.now, cleared) }
   })
+  if (retention !== null) {
+    if (ctx.afterCommit !== undefined) ctx.afterCommit.push(retention.commit)
+    else retention.commit()
+  }
+  return admission
 }
 
 function admitToolReceipt(
