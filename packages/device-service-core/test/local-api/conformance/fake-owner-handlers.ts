@@ -9,8 +9,11 @@ import { type Conn, eventOf, ok, type Outcome, type OwnerState, refuse } from ".
 
 // The requests the vendored client added that no omo test drives: this owner refuses them unsupported.
 export const UNSERVED_REQUEST_TYPES: readonly string[] = [
+  "control.hand_link.get",
+  "control.hand_link.set",
   "control.remote_commands.get",
   "control.remote_commands.set",
+  "hosted.attachment",
   "machine.batch_part",
   "machine.cancel",
   "machine.credit",
