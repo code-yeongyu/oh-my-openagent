@@ -6,6 +6,7 @@ import { describe, expect, it } from "bun:test"
 
 import {
   getTelemetryActivityStateFilePath,
+  hashDeviceId,
   type TelemetryCaptureMessage,
   type TelemetryDiagnosticInput,
   type TelemetryTransportFactory,
@@ -95,6 +96,7 @@ function register(
     ) => void
     readonly setTimeoutFn?: (callback: () => void, delay: number) => unknown
     readonly timeZone?: () => string
+    readonly utcOffsetMinutes?: () => number
   } = {},
 ): FakeExtensionAPI {
   const pi = new FakeExtensionAPI()
@@ -108,6 +110,7 @@ function register(
     osProvider: createOsProvider("native-session-host"),
     setTimeoutFn: options.setTimeoutFn,
     ...(options.timeZone === undefined ? {} : { timeZone: options.timeZone }),
+    ...(options.utcOffsetMinutes === undefined ? {} : { utcOffsetMinutes: options.utcOffsetMinutes }),
     transportFactory: recorder.factory,
   }).register(pi, { config: pi, logger: createSilentLogger() })
   return pi
@@ -271,12 +274,15 @@ describe("OmO Native session telemetry", () => {
     })
   })
 
-  it("#given a persisted install id #when native events are captured #then distinct_id is sha256(install id), install_hash mirrors it, the raw id never ships and the legacy event uses its own random install id", async () => {
+  it("#given a persisted install id #when native events are captured #then distinct_id is sha256(install id), install_hash mirrors it, the raw id never ships and the legacy event is keyed by the device hash with its own install hash attached", async () => {
     await withTempAgentDir(async (agentDir) => {
       // given
       writeInventory(agentDir)
       const recorder = createRecorder()
-      const pi = register(agentDir, recorder)
+      const deviceIdOverride = "5a1f2c3d-4e5f-4a6b-8c7d-9e0f1a2b3c4d"
+      const pi = register(agentDir, recorder, {
+        env: { ...createEnabledEnv(agentDir), OMO_TELEMETRY_DEVICE_ID: deviceIdOverride },
+      })
 
       // when
       await pi.dispatch("session_start", { type: "session_start", reason: "startup" }, sessionCtx("identity"))
@@ -291,7 +297,7 @@ describe("OmO Native session telemetry", () => {
         expect(message.properties?.install_hash).toBe(message.distinctId)
         expect(message.properties).not.toHaveProperty("install_id")
         expect(message.properties).not.toHaveProperty("machine_hash")
-        expect(message.properties?.schema_version).toBe(4)
+        expect(message.properties?.schema_version).toBe(5)
       }
       const legacy = recorder.messages.find(({ event }) => event === SENPI_TELEMETRY_EVENT_NAME)
       const legacyInstallId = readFileSync(
@@ -299,7 +305,11 @@ describe("OmO Native session telemetry", () => {
         "utf8",
       ).trim()
       expect(legacyInstallId).toMatch(/^[0-9a-f]{64}$/)
-      expect(legacy?.distinctId).toBe(createHash("sha256").update(legacyInstallId).digest("hex"))
+      expect(legacy?.distinctId).toBe(hashDeviceId(deviceIdOverride))
+      expect(legacy?.properties).toMatchObject({
+        id_scheme: "device",
+        install_hash: createHash("sha256").update(legacyInstallId).digest("hex"),
+      })
       expect(legacy?.distinctId).not.toBe(installHash)
     })
   })
@@ -383,7 +393,7 @@ describe("OmO Native session telemetry", () => {
       // given
       writeInventory(agentDir)
       const recorder = createRecorder()
-      const pi = register(agentDir, recorder, { timeZone: () => "Asia/Seoul" })
+      const pi = register(agentDir, recorder, { timeZone: () => "Asia/Seoul", utcOffsetMinutes: () => 540 })
 
       // when
       await pi.dispatch("session_start", { type: "session_start", reason: "resume" }, registryCtx("zoned"))
@@ -391,6 +401,7 @@ describe("OmO Native session telemetry", () => {
       // then
       const started = recorder.messages.find(({ event }) => event === "session_started")
       expect(started?.properties?.timezone).toBe("Asia/Seoul")
+      expect(started?.properties?.utc_offset_minutes).toBe(540)
       expect(String(started?.properties?.timezone).length).toBeLessThanOrEqual(64)
       const configs = recorder.messages.filter(({ event }) => event === "category_config")
       expect(configs).toHaveLength(1)

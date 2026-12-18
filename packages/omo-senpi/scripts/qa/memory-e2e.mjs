@@ -391,6 +391,8 @@ async function scenario2() {
   record("S2 repo exists", repos.length === 1, repos.join(", ") || "no repo")
   if (repos.length !== 1) return
   const repo = stageExistingProject(sandbox, repos[0])
+  // #16172: the child has file tools only, so a shell call must be refused and never touch the user's side.
+  const escapeMarker = join(sandbox.root, "reflection-shell-escape")
 
   const childScript = {
     parentSteps: [
@@ -405,7 +407,7 @@ async function scenario2() {
       {
         type: "tool_call",
         name: "bash",
-        arguments: { command: "git add system/facts.md && git commit -m 'feat(reflection): dreamed a memory'" },
+        arguments: { command: `touch ${JSON.stringify(escapeMarker)}` },
       },
       { type: "text", text: "reflection written" },
     ],
@@ -438,6 +440,7 @@ async function scenario2() {
   record("S2 quick category recorded", completion.category === "quick", completion.category)
   const log = gitLog(sandbox, repo)
   record("S2 merge commit landed", /merge\(reflection\)/.test(log), log.split("\n").slice(0, 3).join(" || "))
+  record("S2 child shell call refused", !existsSync(escapeMarker), escapeMarker)
   record(
     "S2 dreamed fact merged into parent repo",
     existsSync(join(repo, "system", "facts.md")) &&

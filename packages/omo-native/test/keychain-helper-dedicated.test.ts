@@ -120,6 +120,35 @@ describe.skipIf(!isDarwin)("omo-keychain helper: OmO's own keychain (#13116 desi
     expect(existsSync(root)).toBe(false)
   })
 
+  test("store-create makes the folders a user who never logged in at the screen lacks, and never through a symlink (#17060)", async () => {
+    // No --store-root: a test build takes HOME as the password-database home, so the store sits where a release puts it.
+    const home = join(harness.dir, "home")
+    const support = join(home, "Library", "Application Support")
+    const store = join(support, "OmO", "credential-keychain")
+    const runAt = (body: object) =>
+      harness.run(body, { args: ["--keychain", harness.keychain, "--no-ui"], env: { HOME: home } })
+    mkdirSync(join(home, "Library"), { recursive: true, mode: 0o700 })
+    try {
+      expect((await runAt(omo("store-create"))).reply).toEqual({ ok: true, created: true })
+      expect(lstatSync(support).mode & 0o777).toBe(0o755)
+      expect(lstatSync(join(support, "OmO")).mode & 0o777).toBe(0o700)
+      expect(lstatSync(store).mode & 0o777).toBe(0o700)
+      expect((await runAt(omo("store-activate"))).reply).toEqual({ ok: true })
+      await harness.fixtureAt("destroy", join(store, "omo-credentials.keychain-db"))
+      rmSync(join(support, "OmO"), { recursive: true })
+      mkdirSync(join(support, "OmO"), { mode: 0o700 })
+      chmodSync(join(support, "OmO"), 0o770)
+      expect((await runAt(omo("store-create"))).reply).toMatchObject({ error: "store-refused", reason: "parent" })
+      rmSync(join(home, "Library"), { recursive: true })
+      mkdirSync(join(home, "elsewhere"), { mode: 0o700 })
+      symlinkSync(join(home, "elsewhere"), join(home, "Library"))
+      expect((await runAt(omo("store-create"))).reply).toMatchObject({ error: "store-refused", reason: "symlink" })
+      expect(existsSync(join(home, "elsewhere", "Application Support"))).toBe(false)
+    } finally {
+      rmSync(home, { recursive: true, force: true })
+    }
+  })
+
   test("store-create removes a partial store a crashed create left behind", async () => {
     const partial = `${root}.partial-999999`
     mkdirSync(partial, { mode: 0o700 })

@@ -1,4 +1,5 @@
 import { win32 } from "node:path"
+import { omoHomeDir } from "@oh-my-opencode/utils/home-directory"
 
 import {
   canonicalPath,
@@ -105,7 +106,10 @@ function discoverOpenCodeSources(options: ConfigMigrationDiscoveryOptions): read
 }
 
 function discoverConfigJsoncSources(options: ConfigMigrationDiscoveryOptions): readonly DiscoveredLegacyConfigSource[] {
-  const configPath = options.pathOperations.join(options.homeDir, ".omo", "config.jsonc")
+  const configPath = options.pathOperations.join(
+    omoHomeDir(process.env, options.homeDir, options.pathOperations),
+    "config.jsonc",
+  )
   const sources: DiscoveredLegacyConfigSource[] = []
   if (discoveryFileSystem(options).existsSync(configPath)) {
     sources.push({

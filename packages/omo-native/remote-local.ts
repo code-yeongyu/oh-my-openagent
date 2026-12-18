@@ -84,7 +84,7 @@ export interface RemoteCommandDependencies {
   readonly packageRoot?: string
   /** `status` only: this device's units as its service manager reports them, read by remote-cli (omo#13594). */
   readonly localUnits?: LocalStatus
-  /** `status` failure only: Windows \\OmO\\RelayDaemon task state; test seam (omo#16122). */
+  /** `status` failure only: the device service instance's Windows task state; test seam (omo#16122). */
   readonly windowsTaskState?: () => WindowsTaskState
   /** `status` failure only: the command that re-enables the disabled Windows task, from device-service-core (omo#16122). */
   readonly windowsTaskEnableCommand?: string
@@ -376,9 +376,9 @@ function renderFailure(dependencies: RemoteCommandDependencies, failure: RemoteF
   const details = failure.details ?? {}
   const notRunningNotice = () =>
     dependencies.windowsTaskEnableCommand !== undefined && dependencies.windowsTaskState?.() === "disabled"
-      ? `The OmO device service's scheduled task (\\OmO\\RelayDaemon) is disabled. Re-enable it with: ${dependencies.windowsTaskEnableCommand}`
+      ? `The OmO device service's scheduled task is disabled. Re-enable it with: ${dependencies.windowsTaskEnableCommand}`
       : NOT_RUNNING
-  if (failure.code === "host_unavailable" && details["reason"] === "service_not_installed") {
+  if (failure.code === "device_unavailable" && details["reason"] === "service_not_installed") {
     dependencies.error(
       existsSync(dependencies.stateDir)
         ? notRunningNotice()
@@ -388,7 +388,7 @@ function renderFailure(dependencies: RemoteCommandDependencies, failure: RemoteF
   }
   // The client tags a failure of the connection itself with phase "connect" (the service is not running); a failure
   // inside a member after a good connect keeps its own message below.
-  if (failure.code === "host_unavailable" && details["phase"] === "connect") {
+  if (failure.code === "device_unavailable" && details["phase"] === "connect") {
     dependencies.error(notRunningNotice())
     return REMOTE_EXIT.unavailable
   }

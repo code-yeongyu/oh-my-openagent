@@ -1,4 +1,5 @@
 import { addressBook } from "../tools/internals"
+import { unlessAborted } from "../../call-budget/call-deadline"
 import { UNKNOWN_CALLER, type ThreadHostView, type ThreadToolSurfaceOptions } from "../tools/ports"
 import type { ThreadToolFailure } from "../errors"
 import { projectedCandidates } from "./candidates"
@@ -6,7 +7,7 @@ import type { ThreadCoreContext } from "./context"
 import type { CoreLocateResult, CoreResolveResult, CoreResolveRequest, createReads } from "./reads"
 import { resolve, type ResolvePrincipal } from "../address"
 import { toThreadAddressEntries } from "../address-book"
-import { fail, guarded } from "./failures"
+import { fail } from "./failures"
 import { unknownKeys } from "../contracts"
 // The resolution calls' own logic for the SDK root (security design 4.6, revision 22; design lane ruling A), reached only
 // through threads.resolve, threads.locate and devices.resolve, so it ships in the thread runtime file and the root keeps
@@ -40,8 +41,8 @@ export function createResolution(context: ThreadCoreContext, reads: Reads) {
   }
 
   /** A session's threads.locate: the located thread without its endpoint and session file path. */
-  const locateForSession = async (request: CoreLocateRequest, session: SessionResolution) => {
-    const located = await reads.locate(request, session.caller)
+  const locateForSession = async (request: CoreLocateRequest, session: SessionResolution, signal?: AbortSignal) => {
+    const located = await reads.locate(request, session.caller, signal)
     if (located.kind === "error")
       return { kind: "error", error: await sessionRefusal(located.error, session, request.all_scope) } as const
     const { endpoint: _endpoint, session_path: _path, ...shown } = located.thread
@@ -100,17 +101,23 @@ export function addressReads(context: ThreadCoreContext) {
   const locate = (
     request: { readonly all_scope?: boolean; readonly thread: string },
     principal: ResolvePrincipal = { kind: "script" },
+    signal?: AbortSignal,
   ): Promise<CoreLocateResult> =>
-    guarded(async () => {
+    context.guard(async () => {
+      const stopped = () => fail("cancelled", "The lookup was cancelled.", "Retry the lookup.")
+      if (signal?.aborted) return stopped()
       const refused = unknownKeys(request, LOCATE_KEYS)
       if (refused !== undefined) return refused
-      const current = await view()
+      const current = signal ? (await unlessAborted(view(), signal))?.value : await view()
+      if (!current || signal?.aborted) return stopped()
       const book = toThreadAddressEntries(addressBook(surface, current))
-      const resolved = await resolve(
+      const lookup = resolve(
         { remote: options.remote, workspace: surface.callerWorkspaceRoot(), book: () => book },
         request.thread,
         { operation: "locate", principal, scope: { all_scope: request.all_scope }, probe: true },
       )
+      const resolved = signal ? (await unlessAborted(lookup, signal))?.value : await lookup
+      if (!resolved || signal?.aborted) return stopped()
       if (resolved.kind === "error") return { kind: "error", error: resolved } as const
       // A thread on another device: the same located shape, carrying its device and the address every tool takes.
       if (resolved.holder.kind === "device") {
@@ -150,7 +157,7 @@ export function addressReads(context: ThreadCoreContext) {
     request: CoreResolveRequest,
     principal: ResolvePrincipal = { kind: "script" },
   ): Promise<CoreResolveResult> =>
-    guarded(async () => {
+    context.guard(async () => {
       const refused = unknownKeys(request, RESOLVE_KEYS)
       if (refused !== undefined) return refused
       const book = toThreadAddressEntries(addressBook(surface, await view()))

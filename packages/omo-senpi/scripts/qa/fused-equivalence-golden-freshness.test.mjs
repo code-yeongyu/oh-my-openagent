@@ -49,6 +49,34 @@ describe("EQ.omo goldens", () => {
     expect(stale).toEqual([])
   })
 
+  test("#given the linux-x64 goldens CI compares #when each one's recorded engine is read #then it is exactly the pinned senpi", () => {
+    // given: E21-E24 record the engine version in each session header, so a pin bump without a re-record fails CI's
+    // EQ.omo compare after merge (#17024 kept 2026.12.17 goldens under a 2026.12.17-2 pin, reverted by #17030)
+    const pinned = readJson(join(repoRoot, "package.json")).devDependencies[SENPI]
+    const platformDir = join(goldenRoot, "linux-x64")
+    const cases = readdirSync(platformDir).filter((name) => /^E\d+\.json$/.test(name))
+
+    // when
+    const recorded = {
+      "baseline.json": recordedSenpiVersion("linux-x64"),
+      ...Object.fromEntries(
+        cases.map((name) => [
+          name,
+          [...readFileSync(join(platformDir, name), "utf8").matchAll(/"engineVersion": "([^"]*)"/g)].map((m) => m[1]),
+        ]),
+      ),
+    }
+
+    // then: on a mismatch, re-record with the pin-bump-goldens workflow's commands
+    expect(cases.length).toBeGreaterThan(0)
+    expect(recorded).toEqual({
+      "baseline.json": pinned,
+      ...Object.fromEntries(
+        cases.map((name) => [name, recorded[name].length > 0 ? recorded[name].map(() => pinned) : [pinned]]),
+      ),
+    })
+  })
+
   test("#given the goldens mask the senpi runtime build id #when runtime-build.json is read #then it names the pinned senpi and the installed package's build id", () => {
     // given: the build id is recorded once here instead of in every case golden, so a pin bump changes this file only
     const recordPath = join(goldenRoot, "runtime-build.json")

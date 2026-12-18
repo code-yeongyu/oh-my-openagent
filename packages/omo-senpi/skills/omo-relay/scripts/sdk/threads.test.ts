@@ -110,7 +110,7 @@ describe("onEveryThread", () => {
     const threads = fakeThreads({
       list: async () => ({
         kind: "error",
-        error: { code: "host_unavailable", message: "down", next_action: "retry later" },
+        error: { code: "device_unavailable", message: "down", next_action: "retry later" },
       }),
     })
     let ran = 0

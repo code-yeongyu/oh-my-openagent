@@ -63,7 +63,11 @@ function turnEvents(
 async function launchFactsChild(
   fallbacks: readonly ReflectionModelCandidate[],
   mode: LaunchMode = "completed",
-): Promise<{ readonly captured: readonly CreateAgentSessionOptions[]; readonly runDir: string }> {
+): Promise<{
+  readonly captured: readonly CreateAgentSessionOptions[]
+  readonly runDir: string
+  readonly childWork: string
+}> {
   const { root, identity, queue } = await fixture()
   const runId = "facts-chain"
   const runDir = join(root, runId)
@@ -99,6 +103,7 @@ async function launchFactsChild(
   const cancelled = await launchFactsInProcess({
     runId,
     runDir,
+    childWorkDir: identity.paths.childWork,
     payload: {
       version: 1,
       identity: identity.id,
@@ -118,7 +123,7 @@ async function launchFactsChild(
     deadlineMs: 10_000,
   })
   expect(cancelled).toBe(false)
-  return { captured, runDir }
+  return { captured, runDir, childWork: identity.paths.childWork }
 }
 
 async function launchSessionOptions(
@@ -133,6 +138,14 @@ async function readOutcome(runDir: string): Promise<RunOutcome> {
 }
 
 describe("launchFactsInProcess quick chain", () => {
+  test("#given a facts run #when its child session is created #then it runs unpersisted from the identity's stable work dir (senpi#8850)", async () => {
+    const { captured, runDir, childWork } = await launchFactsChild([])
+
+    expect(captured[0]?.sessionManager?.isPersisted()).toBe(false)
+    expect(captured[0]?.sessionManager?.getCwd()).toBe(childWork)
+    expect(childWork).not.toBe(runDir)
+  })
+
   test("#given a quick fallback #when the facts child is created #then its runtime enables the remaining chain", async () => {
     const captured = await launchSessionOptions([{ model: FALLBACK }])
 
@@ -221,6 +234,7 @@ describe("launchFactsInProcess child grant", () => {
       await launchFactsInProcess({
         runId,
         runDir,
+        childWorkDir: identity.paths.childWork,
         payload: {
           version: 1,
           identity: identity.id,

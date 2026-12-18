@@ -356,7 +356,9 @@ const TASK_CALL_OPEN = /\b(?:task|call_omo_agent|delegate_task)\s*\(/g
 const SKILL_RELATIVE_PATH = /`(\.{1,2}\/[^`\s]+\.md|(?:references|scripts|assets|templates)\/[^`\s]+)`/g
 const SKILL_OWNER = /`([a-z0-9][a-z0-9-]*)`(?:'s\b|\s+skill\b)|\bload\s+`([a-z0-9][a-z0-9-]*)`/g
 // A conditional mention of a skill the user's own project may define ("some repositories define one project-locally") names no shipped target.
-const PROJECT_LOCAL_MENTION = /\bproject[- ]local(?:ly)?\b/i
+const PROJECT_LOCAL_PREFIX = /\bproject[- ]local\s+$/i
+const PROJECT_LOCAL_SUFFIX =
+  /^\s*(?:(?:is\s+)?project[- ]local(?:ly)?\b|\((?:[^()`]*\b(?:define[ds]?|provide[ds]?)\s+(?:(?:one|it)\s+)?)?project[- ]local(?:ly)?\s*\))/i
 const CONDITIONAL_WORD = /\b(?:when|whenever|if|where|unless)\b/i
 // An optional mention names availability of the skill or of a harness surface, never a generic "has": "when the \`x\`
 // skill is available", "if the session lists the \`x\` skill", "where the harness has a dependency-graph surface".
@@ -497,6 +499,20 @@ function isOptionalMention(content: string, index: number): boolean {
   return CONDITIONAL_WORD.test(sentence) && AVAILABILITY_WORD.test(sentence)
 }
 
+function isProjectLocalSkill(sentence: string, name: string): boolean {
+  for (const pattern of [BACKTICK_THEN_SKILL, SKILL_THEN_BACKTICK]) {
+    for (const match of sentence.matchAll(pattern)) {
+      if (match[1] !== name) continue
+      if (
+        PROJECT_LOCAL_PREFIX.test(sentence.slice(0, match.index)) ||
+        PROJECT_LOCAL_SUFFIX.test(sentence.slice(match.index + match[0].length))
+      )
+        return true
+    }
+  }
+  return false
+}
+
 /** The skill a relative path belongs to when the prose names one just before it (`x` skill's / `x`'s). */
 function owningSkill(content: string, index: number): string | undefined {
   const paragraphStart = Math.max(content.lastIndexOf("\n\n", index), index - 600, 0)
@@ -634,7 +650,7 @@ function auditFile(file: AuditedFile, catalog: ReferenceCatalog, repoRoot: strin
     const optional = isOptionalMention(content, raw.index)
     const missingIn = optional
       ? SHIPPED_EDITIONS.some((edition) => byEdition[edition].has(name)) ||
-        PROJECT_LOCAL_MENTION.test(sentenceAround(content, raw.index)) ||
+        isProjectLocalSkill(sentenceAround(content, raw.index), name) ||
         (editions.includes("repo") && byEdition.repo.has(name))
         ? []
         : editions
