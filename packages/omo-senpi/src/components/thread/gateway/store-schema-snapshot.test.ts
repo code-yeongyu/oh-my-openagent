@@ -7,7 +7,16 @@ import { join } from "node:path"
 import { GATEWAY_MIGRATIONS } from "./schema"
 import { Sql, type SqliteConnection } from "./sql"
 import { threadOpeners } from "./store-ledger-ops"
-import { inCheckedSnapshot, listDeliveries, migrate, type StoreContext, transaction, write } from "./store-ops"
+import {
+  inCheckedSnapshot,
+  listDeliveries,
+  migrate,
+  receiptOutcome,
+  receiptOutcomes,
+  type StoreContext,
+  transaction,
+  write,
+} from "./store-ops"
 import { settled } from "./testing/settled"
 
 // Every store op checks the schema and reads its data in one SQLite snapshot, and every write checks again under its
@@ -152,6 +161,44 @@ test("#given an op's snapshot older than another process's commit #when the op w
   expect(result).toEqual({ value: 1 })
   expect(meta("other")).toEqual({ value: "first" })
   expect(meta("mine")).toEqual({ value: "second" })
+})
+
+async function outcomeStore() {
+  const store = await fileStore()
+  store.other(`
+    INSERT INTO deliveries (delivery_id, target_durable_id, seq, sender, envelope, body, bytes, mode_requested, state, root_id, hop, created_at, updated_at, expires_at)
+    VALUES
+      ('waiting', 'B', 1, 'cli:501', '{"provenance":{"workspace":"qa","project":"qa"}}', 'first', 5, 'auto', 'queued', 'root', 1, 0, 0, 100),
+      ('done', 'B', 2, 'cli:501', '{"provenance":{"workspace":"qa","project":"qa"}}', 'next', 4, 'auto', 'applied', 'root', 1, 0, 0, 100)`)
+  const request = { now: 10, principal: "cli:501", target_durable_id: "B", delivery_id: "done" }
+  return { ...store, request }
+}
+
+test("#given a receipt batch has left its read snapshot to reconcile a queue #when the schema changes between items #then the next result checks the new schema first", async () => {
+  const { ctx, before, other, request } = await outcomeStore()
+  let reconciling = false
+  before.exec = (sql) => {
+    if (sql === "BEGIN IMMEDIATE") reconciling = true
+    if (sql === "COMMIT" && reconciling) {
+      reconciling = false
+      before.all = once(() => other(`ALTER TABLE deliveries RENAME COLUMN body TO body_next; ${INCOMPATIBLE}`))
+    }
+  }
+  const result = await settled(
+    inCheckedSnapshot(ctx, () => receiptOutcomes(ctx, [{ ...request, delivery_id: "waiting" }, request])),
+  )
+  expect(result.error).toMatchObject({ code: "gateway_schema_too_new" })
+})
+
+test("#given a checked snapshot of a completed delivery #when another writer prunes the row #then the next read sees the deletion", async () => {
+  const { ctx, before, other, request } = await outcomeStore()
+  const prune = once(() => other("DELETE FROM deliveries WHERE delivery_id = 'done'"))
+  before.all = (sql) => {
+    if (sql.includes("FROM deliveries")) prune()
+  }
+  const read = () => inCheckedSnapshot(ctx, () => receiptOutcome(ctx, request))
+  expect(await read()).toEqual({ kind: "applied" })
+  expect(await read()).toEqual({ kind: "outcome_unavailable" })
 })
 
 test("#given a listing during a hand-over #then one opener query reads the newest creator in the checked snapshot", async () => {
