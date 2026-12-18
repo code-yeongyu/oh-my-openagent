@@ -66,6 +66,10 @@ export class HostUnavailableError extends Error {
   // The host lacks `session_persona` and the child carries instructions or a tool policy (#13057): a recorded
   // child is refused with its own reason, so its parent can tell it apart from any other incompatible host.
   readonly personaUnsupported?: true
+  // The child's designated models, computed by omo itself from the retry fallback profile (never
+  // child output), so the public start failure can name them when this host cannot hold the child
+  // to them (#12778). Absent unless the refusal is about the designated chain.
+  readonly designatedChain?: string
 
   constructor(
     reason: HostUnavailableReason,
@@ -74,6 +78,7 @@ export class HostUnavailableError extends Error {
       readonly detail?: string
       readonly launchSpecPath?: string
       readonly personaUnsupported?: true
+      readonly designatedChain?: string
     },
   ) {
     super(`task daemon unavailable (${reason})${options.detail === undefined ? "" : `: ${options.detail}`}`)
@@ -81,6 +86,7 @@ export class HostUnavailableError extends Error {
     this.fallbackAllowed = options.fallbackAllowed
     if (options.launchSpecPath !== undefined) this.launchSpecPath = options.launchSpecPath
     if (options.personaUnsupported === true) this.personaUnsupported = true
+    if (options.designatedChain !== undefined) this.designatedChain = options.designatedChain
   }
 }
 
