@@ -116,12 +116,20 @@ impl Backend for FakeBackend {
         })
     }
 
+    fn self_chain(&self) -> Option<Vec<u32>> {
+        Some(self.self_set())
+    }
+
     fn host_consent(&self) -> Option<serde_json::Value> {
         self.scripted_host_consent()
     }
 
     fn clock(&self) -> Option<&dyn omo_computer_core::backend::BackendClock> {
-        Some(&self.clock)
+        Some(self)
+    }
+
+    fn reduced_motion(&self) -> bool {
+        self.lock().scenario.reduced_motion
     }
 
     fn settle_source(&mut self) -> Option<Box<dyn omo_computer_core::backend::SettleSource>> {

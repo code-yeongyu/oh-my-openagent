@@ -168,6 +168,8 @@ export async function registerProcess(input: {
     osProvider: createOsProvider("optout-host"),
     stateDir: join(input.agentDir, "omo-senpi", "omo-native"),
     transportFactory: input.recorder.factory,
+    // The shared-queue verdict reads the account home's root switch; the machine's own ~/.omo must not decide (#14187).
+    accountHomeDir: input.agentDir,
     onOptOutPurge: (purge) => {
       purged = purge
     },

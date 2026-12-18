@@ -1,6 +1,7 @@
 import { createHash } from "node:crypto"
 import { mkdir, mkdtemp, rmdir, stat } from "node:fs/promises"
 import { dirname, join, resolve, sep } from "node:path"
+import { omoHomeDir } from "@oh-my-opencode/utils/home-directory"
 
 export interface BaseDirIO {
   stat(path: string): Promise<{ readonly dev: number }>
@@ -42,9 +43,9 @@ export async function chooseBaseDir(
     .update(repoRoot + id)
     .digest("hex")
     .slice(0, 10)}`
-  const homeBase = join(homeDir, ".omo", "wt", segment)
+  const homeBase = join(omoHomeDir(process.env, homeDir), "wt", segment)
   const repoDevice = (await io.stat(repoRoot)).dev
-  let homeParent = join(homeDir, ".omo")
+  let homeParent = omoHomeDir(process.env, homeDir)
   let homeDevice: number
   for (;;) {
     try {

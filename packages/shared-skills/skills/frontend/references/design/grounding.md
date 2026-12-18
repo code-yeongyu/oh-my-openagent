@@ -6,7 +6,7 @@ The output is `DESIGN.md` section 9 (`design-system-architecture.md` gives the t
 
 ## 1. Guideline source, read in full
 
-Pick the authoritative sources for the platform and the domain: the platform's guidelines (Apple Human Interface Guidelines, Material 3, Fluent 2), WCAG 2.2, and the project's own `DESIGN.md`. Read every page. If a source is too large for one context (the Apple HIG runs to hundreds of pages), split it across parallel readers with `/mass-ulw`, or with parallel subagents where it is unavailable. Each reader returns the principles from its pages with their URLs. A skimmed or sampled source counts as unread.
+Pick the authoritative sources for the platform and the domain: the platform's guidelines (Apple Human Interface Guidelines, Material 3, Fluent 2), WCAG 2.2, and the project's own `DESIGN.md`. Read every page. If a source is too large for one context (the Apple HIG runs to hundreds of pages), split it across parallel readers with `/mass-ulw`, or with parallel subagents where it is unavailable. Each reader returns the principles from its pages with their URLs. A skimmed or sampled source counts as unread. When the task also sets or upgrades visual direction (greenfield UI, redesign, editorial/infographic polish), pair the guideline read with visual craft references via `dribbble.md` (3-5 visually inspected shots) and `lazyweb.md` so the ideal state is anchored in both usability principles and real-world craft.
 
 ## 2. Universal principles
 

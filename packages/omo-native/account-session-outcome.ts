@@ -1,5 +1,6 @@
 import { CredentialStoreError, type CredentialStore } from "../account-core/src/keystore"
 import { RecoveryExhausted, RecoveryPending } from "../account-core/src/owned-refresh"
+import { ApiRefusal } from "../account-core/src/protocol"
 import { type Session, SessionEnded } from "../account-core/src/session"
 import { ACCOUNT_EXIT } from "./account-show"
 
@@ -41,6 +42,11 @@ export async function sessionFailure(
       { uncertain: { deadline: new Date(error.deadline).toISOString() } },
       ACCOUNT_EXIT.uncertain,
     )
+  // #16992: the account must accept the current Terms; the sign-in is kept, so a retry after accepting them works.
+  if (error instanceof ApiRefusal && error.code === "terms_not_accepted") {
+    dependencies.error(error.message)
+    return reply(dependencies, { terms: "not_accepted" }, ACCOUNT_EXIT.termsNotAccepted)
+  }
   const after = await dependencies.store.read()
   dependencies.error(error instanceof Error ? error.message : fallbackMessage)
   // The refusal code tells the desktop why the sign-in ended (desktop#3522); the message never leaves stderr.

@@ -1,7 +1,7 @@
 // The text `--help` prints: the overview of a surface or a group, one operation's flags, and the
 // `mcp` command. It is built from the surface definition and the caller's label, and the command
 // line prints it through its redactor like everything else.
-import { propertiesOf, typeLabel } from "./flags.ts";
+import { kebab, propertiesOf, typeLabel } from "./flags.ts";
 import { toolName } from "./mcp.ts";
 import {
   isOp,
@@ -12,13 +12,17 @@ import {
 
 const firstLine = (text: string): string => text.split("\n")[0] ?? "";
 
+/** The words that run an operation path: `["notes", "putMany"]` is `notes put-many`, the casing of its flags. */
+export const command = (path: readonly string[]): string =>
+  path.map(kebab).join(" ");
+
 const listing = (
   ops: Ops,
   prefix: readonly string[],
   depth: number,
 ): string[] =>
   Object.entries(ops).flatMap(([name, value]) => {
-    const path = [...prefix, name].join(" ");
+    const path = command([...prefix, name]);
     return isOp(value)
       ? [`  ${path.padEnd(28)} ${firstLine(value.description)}`]
       : depth > 0
@@ -37,9 +41,9 @@ export const overview = (
   [
     prefix.length === 0
       ? `${surface.name} ${surface.version}${surface.description === undefined ? "" : `: ${surface.description}`}`
-      : `${cli} ${prefix.join(" ")}`,
+      : `${cli} ${command(prefix)}`,
     "",
-    `usage: ${cli} ${[...prefix, "<command>"].join(" ")} [--flags | --json '{...}' | --input file]`,
+    `usage: ${cli} ${command([...prefix, "<command>"])} [--flags | --json '{...}' | --input file]`,
     "",
     "commands:",
     ...listing(ops, prefix, prefix.length === 0 ? 0 : 1),
@@ -68,10 +72,12 @@ export const opHelp = (
     .filter(([, on]) => on)
     .map(([hint]) => hint);
   return [
-    `${cli} ${path.join(" ")}: ${op.description}`,
+    `${cli} ${command(path)}: ${op.description}`,
     "",
     ...(flags.length === 0 ? ["takes no input"] : ["flags:", ...flags]),
     "  --json <object>, --input <file|->    the whole input as JSON; flags override its fields",
+    "  --<text flag>-file <file|->          a text field read from a file or stdin (e.g. --body-file notes.md)",
+    "  --pick <a,b.c>                       print only these dotted fields (each item of a list)",
     "",
     `mcp tool: ${toolName(path)}${hints.length === 0 ? "" : ` (${hints.join(", ")})`}`,
   ].join("\n");

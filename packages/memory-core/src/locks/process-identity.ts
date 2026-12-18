@@ -1,6 +1,7 @@
 import { execFile } from "node:child_process"
 import { readFile } from "../fs/resilient"
 import { readDarwinProcessStartSeconds, readWin32ProcessCreationFiletime } from "./process-start-time"
+import { readNativeImageName } from "./win32-process-image"
 import { systemCommand } from "../git/win32-executable"
 
 export { systemCommand }
@@ -70,6 +71,8 @@ export function tasklistImageName(output: string | null, pid: number): string | 
 }
 
 async function readWin32ImageName(pid: number): Promise<string | null> {
+  const name = await readNativeImageName(pid)
+  if (name !== undefined) return name
   return tasklistImageName(await execFileText("tasklist.exe", ["/FI", `PID eq ${pid}`, "/FO", "CSV", "/NH"]), pid)
 }
 
@@ -126,7 +129,7 @@ export async function readPsLstartIdentity(pid: number, exec: ExecFileText = exe
 
 /**
  * The basename of a live process's argv[0], or null when the process is gone or the platform cannot say. Lets a
- * caller name a lock holder by what it runs; Linux reads /proc, macOS and FreeBSD ask ps, Windows asks tasklist for the
+ * caller name a lock holder by what it runs; Linux reads /proc, macOS and FreeBSD ask ps, Windows reads the process
  * image name (Windows keeps no argv[0] another process can read).
  */
 export async function getProcessCommandName(pid: number): Promise<string | null> {

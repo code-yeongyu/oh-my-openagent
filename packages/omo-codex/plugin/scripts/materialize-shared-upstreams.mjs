@@ -15,7 +15,6 @@ const stageOmowrightScript = join(sharedSkillsRoot, "stage-omowright-runtime.mjs
 const upstreamPaths = [
   "packages/shared-skills/upstreams/open-design",
   "packages/shared-skills/upstreams/taste-skill",
-  "packages/shared-skills/upstreams/ui-ux-pro-max",
   "packages/shared-skills/upstreams/designpowers",
 ]
 

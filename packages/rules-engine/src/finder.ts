@@ -8,6 +8,7 @@ import {
   PROJECT_RULE_SUBDIRS,
   USER_RULE_DIR,
 } from "./constants"
+import { userHomeRuleDirectory } from "./engine/finder-paths"
 import { sortCandidates } from "./ordering"
 import { findRuleFilesRecursive, safeRealpathSync } from "./scanner"
 import type { DirectoryScanEntry, FindRuleFilesOptions, RuleFileCandidate, RuleScanCache, RuleSource } from "./types"
@@ -127,7 +128,7 @@ function addUserRuleCandidates(
   cache: RuleScanCache | undefined,
 ): void {
   const userRuleDirs: Array<readonly [string, RuleSource]> = OPENCODE_USER_RULE_DIRS.map((dir) => [
-    join(homeDir, dir),
+    userHomeRuleDirectory(homeDir, dir),
     `~/${dir}` as RuleSource,
   ])
   if (!skipClaudeUserRules) userRuleDirs.push([join(homeDir, USER_RULE_DIR), "~/.claude/rules"])

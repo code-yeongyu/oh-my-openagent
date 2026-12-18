@@ -26,7 +26,9 @@ export function trustedRunner(size: InstaboxSize): string {
 // `author_association` describes a relationship, not an identity). Every other pull request, forks included, stays
 // hosted. Workflows inline these exact texts; script/ci-runner-placement.test.ts holds every copy to them.
 
-const TRUSTED_AUTHORS = ["code-yeongyu", "sisyphus-dev-ai"] as const
+// doribot-ai is the agent account that opens this repository's own pull requests; fork pull requests stay hosted
+// whatever their author, because TRUSTED_EVENT requires the head branch to live here.
+const TRUSTED_AUTHORS = ["code-yeongyu", "sisyphus-dev-ai", "doribot-ai"] as const
 
 export const TRUSTED_AUTHOR_EVENT = `${TRUSTED_EVENT} && (github.event_name != 'pull_request' || contains(fromJSON('${JSON.stringify(TRUSTED_AUTHORS)}'), github.event.pull_request.user.login))`
 

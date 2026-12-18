@@ -11,7 +11,9 @@ Every command is `node "$SKILL_DIR/scripts/report-tools.mjs" <command> --session
 | `sources/S<n>/raw.bin` | `source snapshot`, `source refresh` | bytes exactly as fetched or captured (absent only for a converted-only source); `snapshot_sha256` is sha256 of this file |
 | `sources/S<n>/text.txt` | `source snapshot`, `source refresh` | the locator text (below): the visible text of a page, the decoded bytes of a document, or a declared or converted extraction; one line per block, pages joined by a form feed |
 | `sources/S<n>/source.html` | `source snapshot` (page sources) | the captured page decoded to UTF-8, a reading aid; locators never read it |
-| `sources/S<n>/meta.json` | `source snapshot`, `source refresh` | `source_id`, `url`, `observed_at`, `sha256`, `extractor`, `revision`, `kind`, `provenance`, `text_source`, `charset`, and `text_sha256` for a declared extraction |
+| `sources/S<n>/meta.json` | `source snapshot`, `source refresh` | `source_id`, `url`, `observed_at`, `sha256`, `extractor`, `revision`, `kind`, `provenance`, `text_source`, `charset`, and `text_sha256` for a declared extraction (web sources preserve `untrusted_content: true`, masked `content_origin`, and any `prompt_injection_risk` reported by the fetcher) |
+| `sources/evidence_index.json` | orchestrator (when indexing `EV-###` evidence IDs) | mapping from `EV-###` evidence IDs to `S<n>` snapshot paths and line ranges for `[REF: EV-###:<start>-<end>]` high-risk claim citations |
+| `injection_report.json` | orchestrator | aggregated suspected prompt-injection reports (`source_url` / masked `content_origin`, short verbatim quote, risk signal) collected from web lanes without obeying embedded instructions |
 | `sources/S<n>/sentences.jsonl`, `acronyms.json` | `source snapshot` | the sentence index (`S<n>:s<k>`) and the acronym table the fidelity gate reads |
 | `sources/S<n>/command.json` | `source snapshot --command` | argv, working directory, exit status, stdout and stderr hashes |
 | `fact-ledger.json` | `fact add`, `fact quote`, `fact derive`, `fact retract` | `{ schemaVersion: 1, rows, events }` |
