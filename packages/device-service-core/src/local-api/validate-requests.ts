@@ -1,13 +1,11 @@
-// Vendored from sisyphuslabs/omo-relay-daemon@23f50ae4b8a9f857c4d693b6fc9ce25c88e3913e packages/local-api/src/validate-requests.ts
+// Vendored from sisyphuslabs/omo-relay-daemon@eada9b6f55ec7743bf000c6e18d1e844c4b364cb packages/local-api/src/validate-requests.ts
 import { toHex } from "./bytes-encoding.ts";
-import { SESSION_PROJECT_MAX_CHARS } from "./spec-proto.ts";
 import type {
   AttachFrom,
   AttachResume,
   EnvironmentReport,
   LocalRequest,
   RequestType,
-  SessionFilter,
 } from "./protocol.ts";
 import {
   COMMAND_REQUEST_VALIDATORS,
@@ -35,13 +33,12 @@ import { attachId, deviceId, deviceRef } from "./validate-shapes.ts";
 import { PRESENTER_REQUEST_VALIDATORS } from "./validate-presenter.ts";
 import { DELIVERIES_REQUEST_VALIDATORS } from "./validate-deliveries.ts";
 import { READ_REQUEST_VALIDATORS } from "./validate-read.ts";
+import { LISTING_REQUEST_VALIDATORS } from "./validate-listing.ts";
 import { SESSION_WAKE_VALIDATORS } from "./validate-session-wake.ts";
+import { HOSTED_ATTACHMENT_VALIDATORS } from "./validate-hosted-attachment.ts";
 import { updateCommittedOf } from "./validate-update.ts";
-import { FILTER_KEYS, SESSION_ROW_STATES } from "./vocabulary.ts";
 
 const ENVIRONMENTS_MAX = 1024;
-// The row versions a sessions.list may ask (protocol.ts SessionsList).
-const LISTING_ROWS = [2, 3, 4, 5, 6, 7] as const;
 const PKCS8_KEY_BYTES = 48;
 // PKCS#8 v1 DER of a raw 32-byte private key: SEQUENCE { version 0, AlgorithmIdentifier { OID }, OCTET STRING {
 // OCTET STRING (32) } }; the OID is 1.3.101.112 for Ed25519 and 1.3.101.110 for X25519.
@@ -55,19 +52,6 @@ const pkcs8 = (v: unknown, algorithm: "ed25519" | "x25519", what: string): strin
   const prefix = toHex(bytes.subarray(0, 16));
   const exact = bytes.length === PKCS8_KEY_BYTES && prefix === PKCS8_PREFIX[algorithm];
   return exact && typeof v === "string" ? v : fail(what);
-};
-
-const filterOf = (v: unknown): SessionFilter => {
-  const { device, project, state } = exactly(v, [], FILTER_KEYS, "filter");
-  return {
-    ...(device === undefined ? {} : { device: deviceId(device, "filter.device") }),
-    ...(project === undefined
-      ? {}
-      : { project: text(project, SESSION_PROJECT_MAX_CHARS, "filter.project") }),
-    ...(state === undefined
-      ? {}
-      : { state: SESSION_ROW_STATES.find((s) => s === state) ?? fail("filter.state") }),
-  };
 };
 
 const environmentsOf = (v: unknown): readonly EnvironmentReport[] => {
@@ -102,6 +86,7 @@ const bare = (v: Fields): void => {
 
 const VALIDATORS: RequestValidators<RequestType> = {
   ...COMMAND_REQUEST_VALIDATORS,
+  ...LISTING_REQUEST_VALIDATORS,
   ...MACHINE_REQUEST_VALIDATORS,
   ...DELEGATED_REQUEST_VALIDATORS,
   ...PRESENTER_REQUEST_VALIDATORS,
@@ -146,6 +131,15 @@ const VALIDATORS: RequestValidators<RequestType> = {
     return { id, type: "control.remote_commands.set", enabled };
   },
   ...SESSION_WAKE_VALIDATORS,
+  "control.hand_link.get": (v, id) => {
+    bare(v);
+    return { id, type: "control.hand_link.get" };
+  },
+  "control.hand_link.set": (v, id) => {
+    const allowed = bool(requestFields(v, ["allowed"])["allowed"], "allowed");
+    return { id, type: "control.hand_link.set", allowed };
+  },
+  ...HOSTED_ATTACHMENT_VALIDATORS,
   "service.set_enabled": (v, id) => {
     const enabled = bool(requestFields(v, ["enabled"])["enabled"], "enabled");
     return { id, type: "service.set_enabled", enabled };
@@ -187,24 +181,9 @@ const VALIDATORS: RequestValidators<RequestType> = {
     return { id, type: "device.info" };
   },
   ...endpointRequests,
-  "devices.list": (v, id) => {
-    const { managed } = requestFields(v, [], ["managed"]);
-    if (managed !== undefined && managed !== true) return fail("managed");
-    return { id, type: "devices.list", ...(managed === undefined ? {} : { managed }) };
-  },
   "sessions.events.subscribe": (v, id) => {
     bare(v);
     return { id, type: "sessions.events.subscribe" };
-  },
-  "sessions.list": (v, id) => {
-    const { filter, rows, unlisted } = requestFields(v, [], ["filter", "rows", "unlisted"]);
-    return {
-      id,
-      type: "sessions.list",
-      ...(filter === undefined ? {} : { filter: filterOf(filter) }),
-      ...(rows === undefined ? {} : { rows: LISTING_ROWS.find((r) => r === rows) ?? fail("rows") }),
-      ...(unlisted === undefined ? {} : { unlisted: unlisted === true ? true : fail("unlisted") }),
-    };
   },
   // #1349: the session_id is the bare stream session key (decision 0008, what session.locate answers as `key`); a durable
   // engine id or any other text is refused here, never handed to the relay's attach.

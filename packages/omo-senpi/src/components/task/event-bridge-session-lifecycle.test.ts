@@ -156,12 +156,20 @@ describe("event-bridge before_agent_start", () => {
     await pi.dispatch("before_agent_start", { type: "before_agent_start", preview: true }, {})
     expect(pi.messages).toEqual([])
     expect(order).toEqual([])
-    await pi.dispatch("before_agent_start", { type: "before_agent_start" }, {})
+    const result = await pi.dispatch("before_agent_start", { type: "before_agent_start" }, {})
 
-    // then
-    expect(pi.messages).toEqual([
-      expect.objectContaining({ message: expect.objectContaining({ customType: "senpi-task.usage" }) }),
+    // then: the guidance rides this turn before its prompt; a sendMessage would queue it behind a
+    // streaming turn and wake one more turn with nothing to do (#16986)
+    expect(result).toEqual([
+      {
+        message: expect.objectContaining({
+          customType: "senpi-task.usage",
+          display: false,
+          placement: "before-prompt",
+        }),
+      },
     ])
+    expect(pi.messages).toEqual([])
     expect(order).toEqual(["capture"])
   })
 })
@@ -185,11 +193,9 @@ describe("event-bridge before_agent_start stale Stop release", () => {
 
     // when: the first real turn's release never settles (a child resume port that never answers)
     await pi.dispatch("before_agent_start", { type: "before_agent_start", preview: true }, {})
-    await pi.dispatch("before_agent_start", { type: "before_agent_start" }, {})
+    const firstTurn = await pi.dispatch("before_agent_start", { type: "before_agent_start" }, {})
     // then: the turn started anyway, and its usage guidance went out
-    expect(pi.messages).toEqual([
-      expect.objectContaining({ message: expect.objectContaining({ customType: "senpi-task.usage" }) }),
-    ])
+    expect(firstTurn).toEqual([{ message: expect.objectContaining({ customType: "senpi-task.usage" }) }])
 
     // when: the next turn's release fails
     await pi.dispatch("before_agent_start", { type: "before_agent_start" }, {})

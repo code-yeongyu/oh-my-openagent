@@ -1,4 +1,4 @@
-// Vendored from sisyphuslabs/omo-relay-daemon@23f50ae4b8a9f857c4d693b6fc9ce25c88e3913e packages/local-api/src/validate-engine-health.ts
+// Vendored from sisyphuslabs/omo-relay-daemon@eada9b6f55ec7743bf000c6e18d1e844c4b364cb packages/local-api/src/validate-engine-health.ts
 import type { EngineHealthRow } from "./protocol-status.ts";
 import { fail, known, oneOf, text, uint } from "./validate-fields.ts";
 

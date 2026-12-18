@@ -1,4 +1,4 @@
-// Vendored from sisyphuslabs/omo-relay-daemon@23f50ae4b8a9f857c4d693b6fc9ce25c88e3913e packages/local-api/src/vocabulary.ts
+// Vendored from sisyphuslabs/omo-relay-daemon@eada9b6f55ec7743bf000c6e18d1e844c4b364cb packages/local-api/src/vocabulary.ts
 // The value lists of the local API v1 vocabulary. Every name and value here is generic: none contains a
 // transport-internal word (docs/local-api.md "Wording"); LA18 scans this file, protocol.ts and the docs.
 export const LOCAL_API_VERSION = 1;
@@ -230,6 +230,9 @@ export const ERROR_CODES = [
   "unsupported",
   // omo#13037 A5.1: a delivery.answer whose (sender_device, command_id) pair no waiting hand-off has; nothing is applied.
   "unknown_delivery",
+  // #941 (omo-relay-spec decision 0027 D3): a session command toward a device the relay reports offline; nothing was
+  // bound or queued. Version-gated for old clients; see error-gate.ts.
+  "device_offline",
 ] as const;
 export type ErrorCode = (typeof ERROR_CODES)[number];
 // #393 part B: why a device's listing could not settle an alias (an incomplete entry on session_not_found).
