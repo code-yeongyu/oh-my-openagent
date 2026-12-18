@@ -90,7 +90,12 @@ describe.each(["in-process", "process", "host"] as const)("a %s child runs only 
     ["is spent", ["quota"], 0, false],
     ["answers model_not_found (#11355)", ["missing"], 0, false],
     ["answers 400 unknown provider (#10832)", ["unknownProvider", "unknownProvider"], 0, true],
-    ["ran a tool and then answers 400 unknown provider (#10832)", [tool, "unknownProvider", "unknownProvider"], 1, true],
+    [
+      "ran a tool and then answers 400 unknown provider (#10832)",
+      [tool, "unknownProvider", "unknownProvider"],
+      1,
+      true,
+    ],
   ] as const)(
     "#given a two-model chain whose first model %s #when the second works #then the child completes on the second with the same transcript and calls nothing else",
     async (_why, steps, toolResults, poolRetried) => {
