@@ -66,7 +66,7 @@ export function renderLocalLauncher(options: LocalLauncherOptions): string {
   return `${LAUNCHER_HEADER}import { spawn } from "node:child_process"
 import { existsSync } from "node:fs"
 import { homedir } from "node:os"
-import { join } from "node:path"
+import { join, resolve } from "node:path"
 import { pathToFileURL } from "node:url"
 
 const brand = ${JSON.stringify(brand)}
@@ -86,7 +86,8 @@ try {
 // The same directory the published launcher pins, so a local install shares one state location
 // with the published one and with anything either of them spawns.
 const agentDir = process.env.OMO_CODING_AGENT_DIR ?? process.env.SENPI_CODING_AGENT_DIR
-  ?? process.env.PI_CODING_AGENT_DIR ?? join(homedir(), ".omo", "agent")
+  ?? process.env.PI_CODING_AGENT_DIR
+  ?? join(process.env.OMO_HOME?.trim() ? resolve(process.env.OMO_HOME.trim()) : join(homedir(), ".omo"), "agent")
 const env = {
   ...process.env,
   // The plugin this launcher prepends with --extension is the engine's own, never a user flag (#14465).

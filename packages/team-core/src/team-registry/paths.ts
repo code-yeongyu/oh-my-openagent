@@ -1,5 +1,5 @@
 import { mkdir, readdir, stat, chmod } from "node:fs/promises"
-import { userHomeDir } from "@oh-my-opencode/utils/home-directory"
+import { omoHomeDir, userHomeDir } from "@oh-my-opencode/utils/home-directory"
 import path from "node:path"
 
 import type { TeamModeConfig } from "../config"
@@ -66,7 +66,7 @@ function resolveContainedPath(baseDir: string, pathSegments: readonly string[]):
 }
 
 export function resolveBaseDir(config: TeamModeConfig): string {
-  return expandHomeDirectory(config.base_dir ?? path.join(userHomeDir(), ".omo"))
+  return expandHomeDirectory(config.base_dir ?? omoHomeDir())
 }
 
 function expandHomeDirectory(directoryPath: string): string {

@@ -1,16 +1,20 @@
 import { homedir } from "node:os"
 
 import {
+  type ColdWakeHost,
   type ColdWakeOutcome,
   ColdWakeUnitError,
+  deviceServiceStateDir,
+  deviceServiceUnitNames,
   installColdWake,
-  installedSessionHostRuntimeVersion,
+  installedSessionHostRuntimeVersions,
   LEGACY_PRIMARY_HOST_LABEL,
   type LegacyAgentOutcome,
   readColdWake,
   refreshColdWake,
   retireLegacyPrimaryHost,
   runCommand,
+  SERVICE_API_URL_ENV,
   SessionHostLaunch,
   uninstallColdWake,
   type UnitState,
@@ -45,33 +49,55 @@ const UNSUPPORTED: ColdWakeOutcome = { kind: "unsupported" }
 
 const pause = (milliseconds: number): Promise<void> => new Promise((resolve) => setTimeout(resolve, milliseconds))
 
+type Env = Readonly<Record<string, string | undefined>>
+
 type ColdWakeOptions = {
   readonly binaryPath: string
   readonly agentDir: string
   readonly platform?: NodeJS.Platform
-  readonly env?: Readonly<Record<string, string | undefined>>
+  readonly env?: Env
+  readonly home?: string
 }
 
-/** This user's service manager; undefined off Linux and macOS. */
-function coldWakeHost(platform: NodeJS.Platform, home = homedir()) {
+/**
+ * This user's service manager, for the units of the device service instance `env` names (its state dir, omo#16914):
+ * the default instance's fixed names, or another instance's own. Undefined off Linux and macOS.
+ */
+function coldWakeHost(platform: NodeJS.Platform, env: Env, home?: string): ColdWakeHost | undefined {
   const uid = typeof process.getuid === "function" ? process.getuid() : undefined
   if ((platform !== "linux" && platform !== "darwin") || uid === undefined) return undefined
-  return { platform, home, uid, run: runCommand, pause }
+  const units = deviceServiceUnitNames(instanceStateDir(platform, env, home), {
+    platform,
+    env,
+    ...(home === undefined ? {} : { home }),
+  })
+  return { platform, home: home ?? homedir(), uid, run: runCommand, pause, units }
 }
+
+// The state dir every `omo remote` path talks to (remote-entry's deviceServiceStateDir()), unless a test names a home.
+const instanceStateDir = (platform: NodeJS.Platform, env: Env, home: string | undefined): string =>
+  home === undefined ? deviceServiceStateDir(platform, env) : deviceServiceStateDir(platform, env, home)
 
 /** This device's service manager and the session host start for `binaryPath`; undefined off Linux and macOS. */
 function deviceColdWake(options: ColdWakeOptions) {
-  const host = coldWakeHost(options.platform ?? process.platform)
+  const env = options.env ?? process.env
+  const host = coldWakeHost(options.platform ?? process.platform, env, options.home)
   if (host === undefined) return undefined
+  // A non-default instance's session host names its state dir and account service, so the host it starts registers
+  // with that instance; the default's unit keeps today's text.
+  const instance =
+    host.units.instanceId === undefined
+      ? {}
+      : { stateDir: instanceStateDir(host.platform, env, options.home), serviceApiUrl: env[SERVICE_API_URL_ENV] }
   const launchOf = (): SessionHostLaunch | ColdWakeOutcome => {
     try {
-      const env = options.env ?? process.env
       return SessionHostLaunch.from({
         omoBin: options.binaryPath,
         execPath: process.execPath,
         agentDir: options.agentDir,
         path: env.PATH,
         preferredRuntime: env.SENPI_RUNTIME,
+        ...instance,
       })
     } catch (error) {
       if (error instanceof ColdWakeUnitError) return { kind: "failed", step: "unit", detail: error.message }
@@ -145,10 +171,11 @@ export async function refreshColdWakeAtLaunch(
     readonly agentDir: string
     readonly platform?: NodeJS.Platform
     readonly home?: string
+    readonly env?: Env
   },
   error: (line: string) => void,
 ): Promise<void> {
-  const host = coldWakeHost(options.platform ?? process.platform, options.home)
+  const host = coldWakeHost(options.platform ?? process.platform, options.env ?? process.env, options.home)
   if (host === undefined) return
   try {
     const outcome = await refreshColdWake(host, {
@@ -164,15 +191,16 @@ export async function refreshColdWakeAtLaunch(
 }
 
 /**
- * The runtime version this device's installed session host unit names, whatever agent dir it serves; undefined off
- * Linux and macOS or with no unit. A launch's runtime prune keeps it (#15264 review M1). A unit that exists but cannot
- * be read throws, so the caller skips the prune rather than delete a runtime the unit may name.
+ * The runtime versions this device's installed session host units name, of every device service instance and whatever
+ * agent dir each serves (omo#16914); empty off Linux and macOS or with no unit. A launch's runtime prune keeps them
+ * (#15264 review M1). A unit that exists but cannot be read throws, so the caller skips the prune rather than delete a
+ * runtime the unit may name.
  */
-export function sessionHostRuntimeVersion(
+export function sessionHostRuntimeVersions(
   options: { readonly platform?: NodeJS.Platform; readonly home?: string } = {},
-): string | undefined {
-  const host = coldWakeHost(options.platform ?? process.platform, options.home)
-  return host === undefined ? undefined : installedSessionHostRuntimeVersion(host)
+): readonly string[] {
+  const host = coldWakeHost(options.platform ?? process.platform, process.env, options.home)
+  return host === undefined ? [] : installedSessionHostRuntimeVersions(host)
 }
 
 /**

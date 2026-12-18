@@ -63,7 +63,7 @@ const STUBS = [
   '  case "$*" in',
   '    *"/actions/workflows/ci.yml "*) echo \'{"id":11}\' | jq -r "${filter:-.}" ;;',
   '    *"actions/runs/333/jobs"*) echo \'{"jobs":[{"name":"test (macos-latest, 2/2)","status":"in_progress","conclusion":null},{"name":"lint","status":"completed","conclusion":"success"}]}\' | jq -r "${filter:-.}" ;;',
-  '    *"actions/runs/333 "*) printf \'{"id":333,"workflow_id":11,"run_attempt":1,"head_sha":"%s","event":"workflow_dispatch","head_branch":"%s","triggering_actor":{"login":"github-actions[bot]"},"created_at":"2026-12-11T20:22:22Z","status":"in_progress","conclusion":null}\' "$SHA" "$RELEASE_CI_REF" | jq -r "${filter:-.}" ;;',
+  '    *"actions/runs/333 "*) printf \'{"id":333,"workflow_id":11,"run_attempt":1,"head_sha":"%s","event":"workflow_dispatch","head_branch":"%s","actor":{"login":"%s"},"triggering_actor":{"login":"%s"},"created_at":"2026-12-11T20:22:22Z","status":"in_progress","conclusion":null}\' "$SHA" "$RELEASE_CI_REF" "$RUN_ACTOR" "$RUN_TRIGGERING_ACTOR" | jq -r "${filter:-.}" ;;',
   '    *"ci.yml/runs "*"status=success"*)',
   '      [ "${HISTORY:-}" = unreadable ] && return 1',
   '      printf \'%s\' "$GREEN_RUNS" | jq -r "${filter:-.}" ;;',
@@ -106,6 +106,9 @@ interface Gate {
   readonly ciDoneAfter?: number
   readonly greenDurations?: readonly number[]
   readonly history?: "unreadable"
+  /** Who dispatched the release's own run 333 (`actor`) and who started its latest attempt (`triggering_actor`). */
+  readonly runActor?: string
+  readonly runTriggeringActor?: string
 }
 
 function runGate(gate: Gate): { status: number; output: string } {
@@ -123,7 +126,8 @@ function runGate(gate: Gate): { status: number; output: string } {
   const script = join(root, "gate.sh")
   const proof = `source ${JSON.stringify(`${SCRIPTS}release-push-proof.sh`)}\n`
   writeFileSync(script, `${STUBS}${sourcedHelpers()}\n${proof}${gateFunctions()}\n${gate.call}\n`)
-  const result = spawnSync("bash", ["-eo", "pipefail", script], {
+  // The step runs under `set -euo pipefail`; -u keeps an unset or empty-array expansion fatal here too (#16650).
+  const result = spawnSync("bash", ["-euo", "pipefail", script], {
     encoding: "utf8",
     timeout: SPAWN_TIMEOUT_MS,
     env: {
@@ -141,6 +145,8 @@ function runGate(gate: Gate): { status: number; output: string } {
       PREPARED_RELEASE_SHA: gate.path === "owned" ? "" : SHA,
       RELEASE_CI_RUN: gate.path === "owned" ? "333" : "",
       RELEASE_CI_REF: gate.path === "owned" ? `release-ci/${SHA}-900-1` : "",
+      RUN_ACTOR: gate.runActor ?? "github-actions[bot]",
+      RUN_TRIGGERING_ACTOR: gate.runTriggeringActor ?? "github-actions[bot]",
     },
   })
   if (result.error) throw result.error
@@ -218,4 +224,42 @@ describe.skipIf(POSIX_WORKFLOW_ONLY)("publish.yml gate wait budget (#16603)", ()
     expect(result.output).toContain("test (macos-latest, 2/2)")
     expect(result.output).not.toContain("No CI run at")
   })
+
+  // Release contract (5.1.143): rerunning a failed job of the release's own run makes the person who reran it the run's
+  // triggering_actor; the run is still the one this release dispatched, so the gate keeps judging it.
+  test("#given a maintainer reran a job of the release's own CI run #when the gate checks the run #then it still waits on it", () => {
+    // when
+    const result = runGate({
+      call: 'wait_for_ci "$SHA" push',
+      path: "owned",
+      greenDurations: [20 * MINUTE],
+      runTriggeringActor: "maint",
+    })
+
+    // then
+    expect(result.output).toContain("Waiting for the release's own CI run 333")
+    expect(result.output).not.toContain("is not a run this release dispatched")
+  })
+
+  test.each([
+    ["a person dispatched it", "maint", "maint"],
+    ["a person dispatched it and the workflow token reran it", "maint", "github-actions[bot]"],
+  ] as const)(
+    "#given %s #when the gate checks the release's own CI run #then it refuses the run",
+    (_name, actor, triggering) => {
+      // when
+      const result = runGate({
+        call: 'wait_for_ci "$SHA" push',
+        path: "owned",
+        greenDurations: [20 * MINUTE],
+        runActor: actor,
+        runTriggeringActor: triggering,
+      })
+
+      // then
+      expect(result.status).not.toBe(0)
+      expect(result.output).toContain("CI run 333 is not a run this release dispatched")
+      expect(result.output).not.toContain("Waiting for the release's own CI run 333")
+    },
+  )
 })

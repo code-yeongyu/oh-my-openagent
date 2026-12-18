@@ -63,8 +63,6 @@
     "packages/omo-codex/src/install/lsp-daemon-reaper.test-support.ts": ["versionDirFor"],
     // pre-existing at origin dev 4686e425b5: unused export(s) extractTopLevelStringSetting
     "packages/omo-codex/src/install/preserved-agent-settings.ts": ["extractTopLevelStringSetting"],
-    // pre-existing at origin dev 4686e425b5: unused export(s) hasTomlSetting
-    "packages/omo-codex/src/install/toml-setting-reader.ts": ["hasTomlSetting"],
     // pre-existing at origin dev 4686e425b5: unused export(s) getOsProvider
     "packages/omo-codex/src/telemetry/data-path.ts": ["getOsProvider"],
     // pre-existing at origin dev 4686e425b5: unused export(s) getPostHogApiKey, hasPostHogApiKey, getPostHogHost

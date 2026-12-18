@@ -7,11 +7,13 @@
 //! stop pressed during it refuses `Suspended`, and an input the user made right before switching
 //! away holds the send.
 
-use omo_computer_core::backend::{Refusal, Route};
+use omo_computer_core::backend::Refusal;
 use omo_computer_core::error::EngineCode;
+use omo_computer_core::params::ReportMode;
 
-use super::super::{Mutation, Refused, TRANSACTION_FAILED};
-use crate::intervention::{foreign_input_holds, Admission};
+use super::super::{Refused, TRANSACTION_FAILED};
+use super::Admitted;
+use crate::intervention::{foreign_input_holds, MidSend};
 use crate::lock::LockGuard;
 use crate::Session;
 
@@ -20,19 +22,19 @@ pub(super) type PassRefused = Box<(String, Refused)>;
 
 impl Session {
     /// Takes the interaction lock and runs the last pass; answers the lock to send under.
-    /// `pausing` is the call's pause ceiling in object mode.
+    /// The glide watch covers input since the cursor report, even on a long path.
     ///
     /// # Errors
     /// The first refusing stage (`Lock`, a gate stage, `Attribution` or `Pause`), with the lock
     /// released and nothing sent.
     pub(super) fn last_pass(
         &mut self,
-        mutation: &Mutation<'_>,
-        route: &Route,
-        admission: &mut Admission,
-        pausing: Option<u64>,
-        object: bool,
+        call: &mut Admitted<'_>,
+        glide: Option<MidSend>,
     ) -> Result<Option<LockGuard>, PassRefused> {
+        let object = call.report_mode == ReportMode::Object;
+        let admission = &mut call.admission;
+        let pausing = call.pausing;
         let mut may_pause = pausing.is_some();
         loop {
             let lock = self.interaction_lock().map_err(|error| {
@@ -42,12 +44,14 @@ impl Session {
             })?;
             // Row 21 on #13391's re-admit (R70bg(2)): the stop is reconciled through the funnel,
             // the epoch is read fresh and the gate runs on a fresh plan's stages.
-            if let Err(refused) = self.readmit(mutation, route) {
+            if let Err(refused) = self.readmit(&call.mutation, &call.route) {
                 let (stage, out) = *refused;
                 return Err(Box::new((stage, self.stamp(out, object))));
             }
             // R70s(5): a foreign input inside the attribution window just before the send holds it.
-            if object && foreign_input_holds(self.backend.as_ref(), admission.pid) {
+            if glide.is_some_and(|watch| watch.intervened(self.backend.as_ref()))
+                || (object && foreign_input_holds(self.backend.as_ref(), admission.pid))
+            {
                 let out = self.stamp(Refusal::bare(EngineCode::UserIntervened).into(), object);
                 return Err(Box::new(("Attribution".to_owned(), out)));
             }

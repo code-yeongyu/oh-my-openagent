@@ -134,6 +134,28 @@ describe.skipIf(process.platform === "win32")("the Linux sign-in state file (#71
     expect(fileRefusal(await stat(dir), uid)).toBe("not-a-file")
   })
 
+  test("#given the user is signed in and OMO_HOME names an empty omo home #then the app reads signed out and its sign-in and sign-out never touch the user's (#17049)", async () => {
+    const home = await temporaryHome()
+    const user = await fileStore(home)
+    await user.store.write(secret)
+    const userBytes = await readFile(user.file, "utf8")
+    const previous = process.env["OMO_HOME"]
+    onTestFinished(() => {
+      if (previous === undefined) delete process.env["OMO_HOME"]
+      else process.env["OMO_HOME"] = previous
+    })
+    const omoHome = join(home, "app", "omo-home")
+    process.env["OMO_HOME"] = omoHome
+    const app = await fileStore(home)
+    expect(app.dir).toBe(join(omoHome, "account-state"))
+    expect(await app.store.read()).toBeNull()
+    await app.store.write({ token: "app-sign-in" })
+    expect(await readFile(join(omoHome, "account-state", "omo-cli-test.json"), "utf8")).toContain("app-sign-in")
+    await app.store.clear()
+    expect(await app.store.read()).toBeNull()
+    expect(await readFile(user.file, "utf8")).toBe(userBytes)
+  })
+
   test("#when cleared #then the file is gone and a read is signed out", async () => {
     const home = await temporaryHome()
     const { store, file } = await fileStore(home)

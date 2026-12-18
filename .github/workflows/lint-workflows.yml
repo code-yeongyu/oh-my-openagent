@@ -22,9 +22,35 @@ jobs:
     steps:
       - uses: actions/checkout@v7
 
+      # The release archive itself, checked against its SHA-256 before extraction (#7901). The upstream
+      # download script is not run: its default version trails its tag (v1.7.10's installed 1.7.9, which
+      # rejects the YAML anchors in publish-platform.yml), and it verifies nothing it downloads.
+      # Digests: https://github.com/rhysd/actionlint/releases/download/v1.7.12/actionlint_1.7.12_checksums.txt
       - name: Install actionlint
+        shell: bash
+        env:
+          ACTIONLINT_VERSION: '1.7.12'
+          ACTIONLINT_SHA256_X64: 8aca8db96f1b94770f1b0d72b6dddcb1ebb8123cb3712530b08cc387b349a3d8
+          ACTIONLINT_SHA256_ARM64: 325e971b6ba9bfa504672e29be93c24981eeb1c07576d730e9f7c8805afff0c6
         run: |
-          bash <(curl -sSL https://raw.githubusercontent.com/rhysd/actionlint/v1.7.10/scripts/download-actionlint.bash)
+          set -euo pipefail
+          case "$RUNNER_ARCH" in
+            X64) arch=amd64; sha256="$ACTIONLINT_SHA256_X64" ;;
+            ARM64) arch=arm64; sha256="$ACTIONLINT_SHA256_ARM64" ;;
+            *) echo "::error::no pinned actionlint digest for runner arch $RUNNER_ARCH"; exit 1 ;;
+          esac
+          archive="actionlint_${ACTIONLINT_VERSION}_linux_${arch}.tar.gz"
+          download_dir="$(mktemp -d "$RUNNER_TEMP/actionlint.XXXXXX")"
+          trap 'rm -rf "$download_dir"' EXIT
+          curl --fail --silent --show-error --location \
+            --proto '=https' --proto-redir '=https' \
+            --connect-timeout 10 --max-time 120 --retry 3 \
+            --output "$download_dir/$archive" \
+            "https://github.com/rhysd/actionlint/releases/download/v${ACTIONLINT_VERSION}/${archive}"
+          (cd "$download_dir" && printf '%s  %s\n' "$sha256" "$archive" | sha256sum --check --strict -)
+          tar --extract --gzip --file "$download_dir/$archive" --directory "$download_dir" actionlint
+          install -m 0755 "$download_dir/actionlint" ./actionlint
+          ./actionlint -version
 
       - name: Run actionlint
         run: ./actionlint -color -shellcheck=""
@@ -36,7 +62,7 @@ jobs:
           JOB_SUMMARY_TITLE: Workflow lint
           JOB_SUMMARY_STATUS: ${{ job.status }}
           JOB_SUMMARY_DETAILS: |
-            - Downloads the pinned actionlint release.
+            - Downloads actionlint 1.7.12 and verifies its pinned SHA-256 before extraction.
             - Validates every workflow changed in this repository.
           JOB_SUMMARY_NEXT: Fix the first actionlint diagnostic; most failures point to an exact workflow line.
         run: GITHUB_STEP_SUMMARY="$GITHUB_STEP_SUMMARY" bash .github/scripts/write-job-summary.sh

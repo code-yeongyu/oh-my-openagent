@@ -50,6 +50,7 @@ function fakeClient(): LocalApiClient {
     list: () => new Promise(() => {}),
     read: () => new Promise(() => {}),
     oversizedLines: () => 0,
+    openWork: () => ({ requests: 0, reads: 0, listings: 0 }),
     close: () => {},
     closed: new Promise(() => {}),
   }

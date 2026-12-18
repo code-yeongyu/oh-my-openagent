@@ -3,6 +3,7 @@ import { realpathSync } from "node:fs"
 import { exitOf, INSTALL_UPDATE_EXITS } from "./bin/lib/install-calls.js"
 import { isPrintOnlyUpdate, updateUsageAnswer } from "./bin/lib/update-args.js"
 import { isProvisionedExecutable } from "./compile-runtime"
+import { githubAuthHeaders } from "./github-auth-headers"
 import {
   BinaryUpdateError,
   installReleaseBinary,
@@ -139,11 +140,28 @@ function ownedUpdateLine(owner: { readonly manager: PackageOwner["manager"]; rea
 }
 
 export const fetchGitHubReleases: FetchReleases = async () => {
-  const response = await fetch(RELEASES_API, {
-    headers: { Accept: "application/vnd.github+json", "User-Agent": "omo" },
+  const token = process.env.GH_TOKEN?.trim() || process.env.GITHUB_TOKEN?.trim()
+  const headers = { Accept: "application/vnd.github+json", "User-Agent": "omo" }
+  let response = await fetch(RELEASES_API, {
+    headers: {
+      ...headers,
+      ...githubAuthHeaders(token),
+    },
     signal: AbortSignal.timeout(15_000),
   })
-  if (!response.ok) throw new Error(`GitHub answered ${response.status}`)
+  const rejectedToken = Boolean(token) && response.status === 401
+  if (rejectedToken) {
+    try {
+      response = await fetch(RELEASES_API, { headers, signal: AbortSignal.timeout(15_000) })
+      if (response.ok) return await response.json()
+    } catch {
+      throw new Error("GitHub anonymous retry failed after HTTP 401; check GH_TOKEN or GITHUB_TOKEN")
+    }
+  }
+  if (!response.ok) {
+    const hint = rejectedToken || response.status === 403 ? "; check GH_TOKEN or GITHUB_TOKEN" : ""
+    throw new Error(`GitHub answered ${response.status}${hint}`)
+  }
   return response.json()
 }
 

@@ -20,10 +20,28 @@ export type Status = {
     readonly update?: StatusUpdate;
     /** 0.1.30: the service's executable path, only in a status.get answer to a request that asked (`exe: true`). */
     readonly exe?: string;
+    /** 0.1.57 (omo#15844): each engine endpoint's health, only in a status.get answer to a request that asked (`engines: true`). */
+    readonly engines?: readonly EngineHealthRow[];
+};
+/**
+ * 0.1.57 (omo#15844): one engine endpoint by its endpoint key. `observed`: a live observer holds it and this device lists
+ * every session it serves; `degraded`: it serves sessions this device does not list (`listed` < `rows`), or no live
+ * observer holds it and `failure` names the last failed dial (an engine error code, an errno or the error class).
+ */
+export type EngineHealthRow = {
+    readonly endpoint: string;
+    readonly state: "observed" | "degraded";
+    readonly rows: number;
+    readonly listed: number;
+    readonly failure?: {
+        readonly code: string;
+        readonly at_ms: number;
+    };
 };
 export type StatusGet = {
     readonly id: string;
     readonly type: "status.get";
     readonly exe?: true;
     readonly sign_in_reason?: true;
+    readonly engines?: true;
 };

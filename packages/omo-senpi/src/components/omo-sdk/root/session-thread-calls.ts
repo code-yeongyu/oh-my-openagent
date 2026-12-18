@@ -1,4 +1,4 @@
-import type { ThreadToolResult } from "../../thread/contracts"
+import type { SessionAnswer as Answer } from "../../thread/sdk-core/session/inspect"
 import type { sessionOperations, SessionInvocation } from "../../thread/sdk-core/session/operations"
 import type { CallOptions, OmoFailure } from "../contract"
 import type * as result from "../contract/results/threads"
@@ -8,16 +8,14 @@ import { ATTACHMENT_REFUSAL, HOST_SPEC_FIXED } from "./thread-cold-operations"
 import { stoppedBy, waitSignal } from "./wait-signal"
 
 type Operations = ReturnType<typeof sessionOperations>
-export type RunSession = (
-  run: (operations: Operations) => Promise<ThreadToolResult>,
-) => Promise<ThreadToolResult | OmoFailure>
+export type RunSession = (run: (operations: Operations) => Promise<Answer>) => Promise<Answer | OmoFailure>
 type CallFrame = Omit<SessionInvocation, "signal" | "id"> & { readonly id?: string }
 
 /** Both the tool binding and a session root serve exactly these SDK members. The engine supplies the frame, never the input. */
 export function sessionThreadCalls(run: RunSession, frame: CallFrame, timers?: Parameters<typeof waitSignal>[1]) {
-  const call = async <R extends ThreadToolResult>(
+  const call = async <R extends Answer>(
     opts: CallOptions | undefined,
-    body: (ops: Operations, call: SessionInvocation) => Promise<ThreadToolResult>,
+    body: (ops: Operations, call: SessionInvocation) => Promise<Answer>,
   ) => {
     const stop = waitSignal(opts ?? {}, timers)
     const res = await run((ops) => body(ops, { ...frame, signal: stop }))
@@ -27,6 +25,11 @@ export function sessionThreadCalls(run: RunSession, frame: CallFrame, timers?: P
     return onRoot(res as R)
   }
   return {
+    "threads.entries": (input, opts) => call<result.ThreadEntriesResult>(opts, (ops, c) => ops.entries(input, c)),
+    "threads.messages": (input, opts) => call<result.ThreadMessagesResult>(opts, (ops, c) => ops.messages(input, c)),
+    "threads.get": (input, opts) => call<result.ThreadGetResult>(opts, (ops, c) => ops.get(input, c)),
+    "threads.wait": (input, opts) => call<result.ThreadWaitResult>(opts, (ops, c) => ops.wait(input, c)),
+    "threads.unload": (input, opts) => call<result.ThreadUnloadResult>(opts, (ops, c) => ops.unload(input, c)),
     "threads.list": (input = {}, opts) => call<result.ThreadListResult>(opts, (ops, c) => ops.list(input, c)),
     "threads.read": (input, opts) =>
       call<result.ThreadReadResult | result.ThreadReceiptResult>(opts, (ops, c) => ops.read(input, c)),
@@ -43,6 +46,7 @@ export function sessionThreadCalls(run: RunSession, frame: CallFrame, timers?: P
         ? Promise.resolve(ATTACHMENT_REFUSAL)
         : call<result.ThreadSendResult>(opts, (ops, c) => ops.send(input, c)),
     "threads.interrupt": (input, opts) => call<result.ThreadInterruptResult>(opts, (ops, c) => ops.interrupt(input, c)),
+    "threads.restart": (input, opts) => call<result.ThreadRestartResult>(opts, (ops, c) => ops.restart(input, c)),
     "threads.retract": (input, opts) => call<result.ThreadRetractResult>(opts, (ops, c) => ops.retract(input, c)),
     "threads.close": (input = {}, opts) => call<result.ThreadCloseResult>(opts, (ops, c) => ops.close(input, c)),
     "threads.rename": (input = {}, opts) => call<result.ThreadRenameResult>(opts, (ops, c) => ops.rename(input, c)),

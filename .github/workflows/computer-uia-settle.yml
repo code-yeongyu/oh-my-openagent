@@ -1,0 +1,74 @@
+name: Computer UIA settle
+
+# Independent of the full desktop probes. Only the fixture creates a window.
+on:
+  push:
+    branches: [dev, "cu-w2/**"]
+    paths:
+      - ".github/workflows/computer-uia-settle.yml"
+      - "crates/omo-computer-backend-win32/src/uia/**"
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: ${{ github.workflow }}-${{ github.ref }}
+  cancel-in-progress: ${{ github.ref != 'refs/heads/dev' }}
+
+jobs:
+  uia-settle:
+    strategy:
+      fail-fast: false
+      matrix:
+        os: [windows-latest, windows-11-arm]
+    runs-on: ${{ matrix.os }}
+    timeout-minutes: 25
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+
+      - name: Check the native toolchain
+        shell: bash
+        run: |
+          set -euo pipefail
+          rustc -vV
+          cargo fmt -p omo-computer-backend-win32 -- --check
+
+      - name: Read and settle tests
+        shell: bash
+        run: |
+          cargo test -p omo-computer-backend-win32 --locked --lib uia::
+
+      - name: Observe the disposable WPF provider
+        id: fixture
+        shell: bash
+        env:
+          OMO_UIA_FIXTURE: "1"
+        run: |
+          set -euo pipefail
+          cargo test -p omo-computer-backend-win32 --locked --lib -- \
+            --ignored --nocapture --test-threads=1 uia_live_ 2>&1 | tee uia-settle.log
+          grep -F 'test result: ok. 2 passed; 0 failed; 0 ignored;' uia-settle.log
+
+      - name: Check all Win32 targets
+        shell: bash
+        run: cargo clippy -p omo-computer-backend-win32 --locked --all-targets -- -D warnings
+
+      - name: Write job summary
+        if: always()
+        shell: bash
+        env:
+          RESULT: ${{ steps.fixture.outcome }}
+        run: |
+          {
+            echo "## UIA settle ($RUNNER_ARCH) at $GITHUB_SHA"
+            echo "Fixture: $RESULT"
+            if [[ -f uia-settle.log ]]; then
+              awk '/^LEG uia-settle/ { print "- " $0 }' uia-settle.log
+            fi
+            if [[ "$RESULT" != success ]]; then
+              echo "Incomplete fixture coverage. Missing observations are UNMEASURED."
+            fi
+          } >> "$GITHUB_STEP_SUMMARY"

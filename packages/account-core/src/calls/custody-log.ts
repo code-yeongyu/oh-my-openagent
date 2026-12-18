@@ -2,6 +2,7 @@ import { randomUUID } from "node:crypto"
 import { appendFile, chmod, mkdir } from "node:fs/promises"
 import { userInfo } from "node:os"
 import { dirname, join } from "node:path"
+import { omoHomeDir } from "@oh-my-opencode/utils/home-directory"
 import { type OwnerOnlyPass, windowsOwnerOnly } from "@oh-my-opencode/device-service-core/owner-only"
 import { accountHome } from "../account-home"
 import { CredentialStoreError, KeychainLockedError } from "../keystore"
@@ -29,6 +30,7 @@ export type CustodyCapability =
   | "account.store.disable"
   | "account.adopt"
   | "account.credentials.handOver"
+  | "devices.revoke"
 export type CustodyOutcome = "ok" | "refused" | "cancelled" | "partial" | "failed" | "interrupted"
 
 export type CustodyRecord = {
@@ -49,7 +51,8 @@ export type CustodyRecord = {
   readonly code?: string
 }
 
-export const custodyLogPath = (home: string): string => join(home, ".omo", "account-state", "custody.jsonl")
+export const custodyLogPath = (home: string): string =>
+  join(omoHomeDir(process.env, home), "account-state", "custody.jsonl")
 
 export type CustodyOperation = {
   /** Whether the `started` record was written. */

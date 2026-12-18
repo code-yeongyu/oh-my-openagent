@@ -49,7 +49,7 @@ export declare const ERROR_CODES: readonly ["unauthenticated", "client_proof_inv
 export type ErrorCode = (typeof ERROR_CODES)[number];
 export declare const ALIAS_INCOMPLETE_REASONS: readonly ["cache", "timed_out", "undelivered", "skipped", "stopped"];
 export type AliasIncompleteReason = (typeof ALIAS_INCOMPLETE_REASONS)[number];
-export declare const CLIENT_ERROR_CODES: readonly ["insecure_state_dir", "server_proof_invalid", "refused", "protocol_violation", "closed", "message_too_long", "read_failed", "handshake_timeout", "request_timeout"];
+export declare const CLIENT_ERROR_CODES: readonly ["insecure_state_dir", "server_proof_invalid", "refused", "protocol_violation", "closed", "message_too_long", "read_failed", "handshake_timeout", "request_timeout", "aborted"];
 export type ClientErrorCode = (typeof CLIENT_ERROR_CODES)[number];
 export declare const PATH_REFUSAL_PROBLEMS: readonly ["not_absolute", "not_found", "not_regular_file", "not_executable", "foreign_owner", "group_writable", "world_writable", "windows_acl"];
 export type PathRefusalProblem = (typeof PATH_REFUSAL_PROBLEMS)[number];
