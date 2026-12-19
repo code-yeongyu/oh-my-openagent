@@ -243,6 +243,51 @@ test(
   TIMEOUT,
 )
 
+test("#given a revoked device the rotation already removed #when a later list serves it again as a live row #then the next rotation leaves it out and it holds no key for the new epoch", async () => {
+  const w = await revokeWorld()
+  try {
+    const b = await w.join("b", 20)
+    const c = await w.join("c", 30)
+    const id = (device: WorldDevice) => device.keyring.principal().id
+    await w.call(w.a, "DELETE", `/v1/devices/${c.serviceDeviceId}`)
+    expect(await (await settlerFor(w, w.a)).settler.settle()).toEqual({ kind: "rotated" })
+    expect(w.rotations()).toEqual([[id(w.a), id(b)].sort()])
+
+    const d = await w.join("d", 40)
+    await w.call(w.a, "DELETE", `/v1/devices/${d.serviceDeviceId}`)
+    const relisted = async () => {
+      const rows = (await servedList(w, b)).devices.filter((row) => row["syncPrincipal"] !== id(c))
+      return parseRevocationView({
+        devices: [...rows, { id: c.serviceDeviceId, current: false, revokedAt: null, syncPrincipal: id(c) }],
+      })
+    }
+    const view = await relisted()
+    expect(view.kind === "usable" && view.listed.has(id(c)) && !view.revoked.has(id(c))).toBe(true)
+    expect(await (await settlerFor(w, b, { view: relisted })).settler.settle()).toEqual({ kind: "rotated" })
+    expect(w.rotations()).toEqual([[id(w.a), id(b)].sort(), [id(w.a), id(b)].sort()])
+
+    const pin = await loadTrustAnchor(b.pinDir, ACCOUNT)
+    if (!pin.ok) throw new Error("no pin")
+    const http = createAccountHttp({ baseUrl: w.f.server.url, token: () => b.token })
+    const asRevoked = await openAccountChain({
+      account: ACCOUNT,
+      anchor: pin.anchor,
+      keyring: c.keyring,
+      http,
+      rejections: createRejectionCounter(),
+    })
+    const served = await http.state()
+    if (served === null) throw new Error("no state")
+    await asRevoked.reach(served.head.seq)
+    const authority = asRevoked.state().authority
+    if (authority === null) throw new Error("no authority")
+    expect(authority.members.has(id(c))).toBe(false)
+    expect(await asRevoked.epochKey(authority.epoch)).toBeNull()
+  } finally {
+    await w.close()
+  }
+})
+
 const fixtureSelf = (keyring: DeviceKeyring) => ({ id: keyring.principal().id, signing: keyring.publicKeys().signing })
 
 test("R-A6 (guard) #given freezes set by a recovery-join, a veto, or a fork-resolution #then the settler leaves them to their dedicated rotation", async () => {

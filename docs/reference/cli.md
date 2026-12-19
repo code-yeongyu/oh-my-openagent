@@ -74,6 +74,10 @@ While OmO accounts are not open to everyone, these are the only forms of `omo lo
 
 A Linux machine with no Secret Service keyring, or with a locked one, cannot store the sign-in: omo reports the store as unavailable or locked and saves nothing. A Mac whose login keychain stays locked can use OmO's own keychain; see [`omo account store`](#omo-account-store-macos-opt-in) below.
 
+**Upgrading from a legacy sign-in.** An older build saved credentials in `~/.omo/credentials.json`. When omo finds and removes that file, an interactive session asks you once to review your devices and run `omo login` again. Commands, scripts and redirected sessions remove the file silently. There is no reminder on a later launch.
+
+Deleting the file does not sign the old device out on the service. Review the devices on your account and revoke any affected device. If you are already signed in on this computer, follow the `omo logout` instructions above before signing in again.
+
 If the credential store fails while `omo logout` reads it (a locked or stalled keyring), the command stops after that one store call: nothing is cleared, the message says the store could not be read, and the exit code is 9 (native storage failure), the same code `omo account` uses for a storage failure. Nothing else about the stored sign-in changes; run `omo logout` again once the keyring answers.
 
 Before it prints a code, `omo login` checks that the OmO service answers, so an unreachable service fails at once.

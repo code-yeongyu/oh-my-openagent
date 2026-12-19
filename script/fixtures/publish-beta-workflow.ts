@@ -61,6 +61,13 @@ export function needsOf(name: string): readonly string[] {
 
 export const REPO_ROOT = new URL("../..", import.meta.url).pathname
 
+/** Cases for a stubbed gh: use the real CI filter, never the SHA of the event that woke the selector. */
+export function devHeadReads(head: string, ci: object | null = { status: "completed", conclusion: "success" }): string {
+  const runs = JSON.stringify({ workflow_runs: ci === null ? [] : [ci] })
+  return `"api repos/code-yeongyu/oh-my-openagent/commits/dev --jq .sha") printf '%s\\n' "${head}" ;;
+    *"actions/workflows/ci.yml/runs?event=push&head_sha=\${HEAD_SHA:-${head}}&branch=dev&per_page=1 --jq "*) printf '%s' '${runs}' | jq -r "\${@: -1}" ;;`
+}
+
 type StepRun = {
   status: number
   text: string

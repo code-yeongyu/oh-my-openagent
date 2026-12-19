@@ -1,4 +1,4 @@
-// Vendored from sisyphuslabs/omo-relay-daemon@eada9b6f55ec7743bf000c6e18d1e844c4b364cb packages/local-api/src/validate.ts
+// Vendored from sisyphuslabs/omo-relay-daemon@dbc3ff7841c93b901476842f242d4bc9fb711604 packages/local-api/src/validate.ts
 import { LocalApiError } from "./errors.ts";
 import type {
   Empty,
@@ -17,7 +17,8 @@ import { LOCAL_UPLOAD_PARTS_MAX } from "./upload.ts";
 import { EVENT_KINDS, validateEventFields } from "./validate-events.ts";
 import { attachState, handLinkState, remoteCommandsState } from "./validate-control.ts";
 import { sessionWakeState } from "./validate-session-wake.ts";
-import { hostedAttachmentState } from "./validate-hosted-attachment.ts";
+import { hostedAttachmentState, hostedSessionsState } from "./validate-hosted-attachment.ts";
+import { handLinkApprovalsState } from "./validate-hand-link-approvals.ts";
 import {
   absolutePath,
   bool,
@@ -211,9 +212,12 @@ const DATA: { readonly [T in RequestType]: (v: unknown) => ResponseData[T] } = {
   "control.remote_commands.set": remoteCommandsState,
   "control.session_wake.get": sessionWakeState,
   "control.session_wake.set": sessionWakeState,
+  "hosted.attachment": hostedAttachmentState,
+  "hosted.sessions": hostedSessionsState,
   "control.hand_link.get": handLinkState,
   "control.hand_link.set": handLinkState,
-  "hosted.attachment": hostedAttachmentState,
+  "control.hand_link.approvals.get": handLinkApprovalsState,
+  "control.hand_link.approvals.set": handLinkApprovalsState,
   "session.endpoints": endpointsData,
   "session.locate": (v) => refOf(v, "session.locate data"),
   ...MACHINE_DATA,

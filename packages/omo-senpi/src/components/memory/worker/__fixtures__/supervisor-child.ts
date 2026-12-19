@@ -3,6 +3,7 @@ import { readFile, writeFile } from "node:fs/promises"
 import { createConnection } from "node:net"
 import { join } from "node:path"
 import { fileURLToPath } from "node:url"
+import { waitForFilesystemState } from "../supervisor-test-signals"
 
 const [mode, runDir] = process.argv.slice(2)
 if (mode === undefined || runDir === undefined) throw new Error("mode and runDir are required")
@@ -58,12 +59,14 @@ if (mode === "model-not-found") {
   process.on("SIGTERM", () => {
     if (terminating) return
     terminating = true
-    void writeMarker("child-terminated.json", { signal: "SIGTERM" }).then(() => {
-      const exitWhenReleased = () => {
-        if (existsSync(join(runDir, "release-exit"))) process.exit(0)
-      }
-      watch(runDir, exitWhenReleased)
-      exitWhenReleased()
+    void writeMarker("child-terminated.json", { signal: "SIGTERM" }).then(async () => {
+      await waitForFilesystemState(
+        runDir,
+        () => existsSync(join(runDir, "release-exit")) || undefined,
+        60_000,
+        "release",
+      )
+      process.exit(0)
     })
   })
 } else if (mode === "stubborn") {
