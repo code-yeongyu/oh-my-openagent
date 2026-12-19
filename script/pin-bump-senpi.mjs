@@ -16,14 +16,19 @@ const GOLDEN = "packages/omo-senpi/scripts/qa/fused-equivalence-golden/runtime-b
 
 export function updatePinManifestText(text, version) {
   const json = JSON.parse(text)
+  let found = false
   let changed = false
   for (const section of ["dependencies", "devDependencies", "peerDependencies", "optionalDependencies"]) {
     const value = json[section]?.[SENPI]
     if (typeof value === "string" && CALVER.test(value)) {
+      found = true
+      if (value === version) continue
       json[section][SENPI] = version
       changed = true
     }
   }
+  // The bot checks out an already-pinned PR. A no-op edit still needs the recording and freshness steps.
+  if (!found) return undefined
   return changed ? `${JSON.stringify(json, null, 2)}\n` : text
 }
 
@@ -45,6 +50,11 @@ function run(command, args, cwd) {
 
 function pinBump(root, version) {
   if (!CALVER.test(version)) throw new Error(`invalid Senpi CalVer: ${version}`)
+  const harness = process.env.SENPI_EQ_REPO
+  const lsp = process.env.SENPI_EQ_LSP_DIR
+  const evidence = process.env.SENPI_EQ_EVIDENCE_DIR
+  if (!harness || !lsp || !evidence)
+    throw new Error("SENPI_EQ_REPO, SENPI_EQ_LSP_DIR and SENPI_EQ_EVIDENCE_DIR are required")
   const files = execFileSync("git", ["ls-files", "**/package.json", "package.json"], { cwd: root, encoding: "utf8" })
     .trim()
     .split("\n")
@@ -54,21 +64,15 @@ function pinBump(root, version) {
     const path = join(root, relative)
     const before = readFileSync(path, "utf8")
     const after = updatePinManifestText(before, version)
-    if (after !== before) {
-      writeFileSync(path, after)
-      manifests++
-    }
+    if (after === undefined) continue
+    manifests++
+    if (after !== before) writeFileSync(path, after)
   }
   if (manifests === 0) throw new Error(`no ${SENPI} CalVer pin found`)
   run("bun", ["install", "--lockfile-only"], root)
   run("bun", ["install", "--frozen-lockfile", "--ignore-scripts"], root)
   run("bun", ["run", "build:senpi-plugin"], root)
   const record = writeRuntimeBuildGolden(root, version)
-  const harness = process.env.SENPI_EQ_REPO
-  const lsp = process.env.SENPI_EQ_LSP_DIR
-  const evidence = process.env.SENPI_EQ_EVIDENCE_DIR
-  if (!harness || !lsp || !evidence)
-    throw new Error("SENPI_EQ_REPO, SENPI_EQ_LSP_DIR and SENPI_EQ_EVIDENCE_DIR are required")
   run(
     "node",
     [
