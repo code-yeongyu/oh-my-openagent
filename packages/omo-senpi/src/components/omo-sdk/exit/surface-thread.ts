@@ -42,6 +42,7 @@ export const THREAD_SURFACE_EXITS: SurfaceExits = {
       "grant_provider",
       "grant_revoked",
       "grant_unknown",
+      "held_by_device_service",
       "host_error",
       "host_not_answering",
       "idempotency_conflict",
