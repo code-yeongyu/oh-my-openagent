@@ -1,4 +1,9 @@
-import { normalizeThreadFields, receiptWindowField, threadFieldAliases } from "../../thread/contracts/aliases"
+import {
+  checkThreadMessageSize,
+  normalizeThreadFields,
+  receiptWindowField,
+  threadFieldAliases,
+} from "../../thread/contracts/aliases"
 import type { OmoFailure } from "./failure"
 import { Check } from "typebox/value"
 
@@ -298,7 +303,13 @@ export async function admitted(
     })
     return undefined
   }
-  return inputAccepts(key, await checkedInput(key, fields.value)) ? fields.value : undefined
+  const checked = (await checkedInput(key, fields.value)) as Record<string, unknown>
+  const oversized = checkThreadMessageSize(threadTool(key), checked, (v) => inputAccepts(key, v))
+  if (oversized !== undefined) {
+    conflict?.(oversized)
+    return undefined
+  }
+  return inputAccepts(key, checked) ? fields.value : undefined
 }
 
 export const copiedInput = async (key: RootCallKey, input: unknown) => ownCopy(input, await inputShape(key))
