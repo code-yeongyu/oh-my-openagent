@@ -3,6 +3,7 @@ import type { MonitorManager } from "../../features/monitor"
 import type { PluginContext } from "../types"
 
 import {
+  createAnsiStripperHook,
   createClaudeCodeHooksHook,
   createKeywordDetectorHook,
   createMonitorStatusInjectorHook,
@@ -23,6 +24,7 @@ export type TransformHooks = {
   teamMailboxInjector: ReturnType<typeof createTeamMailboxInjector> | null
   toolPairValidator: ReturnType<typeof createToolPairValidatorHook> | null
   monitorStatusInjector: ReturnType<typeof createMonitorStatusInjectorHook> | null
+  ansiStripper: ReturnType<typeof createAnsiStripperHook> | null
 }
 
 export function createTransformHooks(args: {
@@ -91,6 +93,10 @@ export function createTransformHooks(args: {
     ? safeCreateHook("tool-pair-validator", () => createToolPairValidatorHook(), { enabled: safeHookEnabled })
     : null
 
+  const ansiStripper = isHookEnabled("ansi-stripper")
+    ? safeCreateHook("ansi-stripper", () => createAnsiStripperHook(), { enabled: safeHookEnabled })
+    : null
+
   const monitorConfig = pluginConfig.monitor
   const monitorStatusInjector =
     monitorConfig?.enabled && monitorManager && isHookEnabled("monitor-status-injector")
@@ -110,5 +116,6 @@ export function createTransformHooks(args: {
     teamMailboxInjector,
     toolPairValidator,
     monitorStatusInjector,
+    ansiStripper,
   }
 }

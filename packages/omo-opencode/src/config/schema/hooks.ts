@@ -24,6 +24,7 @@ export const HookNameSchema = z.enum([
   "interactive-bash-session",
 
   "tool-pair-validator",
+  "ansi-stripper",
   "monitor-status-injector",
   "goal",
   "category-skill-reminder",
