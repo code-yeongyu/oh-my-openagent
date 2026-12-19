@@ -261,7 +261,6 @@
     "@opencode/plugin": "2.5.1",
     "@opentui/core": "^0.9.9",
     "@opentui/keymap": "^0.9.9",
-    "@types/js-yaml": "^4.0.9",
     "@types/node": "26.6.2",
     "@types/picomatch": "^4.0.3",
     "@typescript/native-preview": "7.0.0-dev.20260707.2",
