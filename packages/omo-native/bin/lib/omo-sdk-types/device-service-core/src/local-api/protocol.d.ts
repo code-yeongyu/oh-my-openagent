@@ -10,6 +10,7 @@ export type * from "./protocol-delegated.js";
 export * from "./protocol-presenter.js";
 export * from "./protocol-deliveries.js";
 import type { DeliveriesRequest, DeliveriesResponseData } from "./protocol-deliveries.js";
+import type { SessionReadStored, StoredReadResponseData } from "./protocol-stored-read.js";
 import type { AttachFeatures, ControlRequest, ControlResponseData } from "./protocol-control.js";
 import type { MachineRequest, MachineResponseData } from "./protocol-machine.js";
 import type { DelegatedRequest, DelegatedResponseData } from "./protocol-delegated.js";
@@ -134,6 +135,10 @@ export type DevicesList = {
     readonly type: "devices.list";
     /** #993: true: each row whose peer the roster speaks for (roster v2) carries `managed`; absent, no row does. */
     readonly managed?: true;
+    /** Decision 0026 section 7: true: each row carries `presence`; absent, no row does. */
+    readonly presence?: true;
+    /** #1122: true: this device's own row comes first, marked `current`; absent, the list names peers only. */
+    readonly own?: true;
 };
 export type SessionsList = {
     readonly id: string;
@@ -145,6 +150,10 @@ export type SessionsList = {
      * those and `engine_version` (#1447); absent, they never do.
      */
     readonly rows?: 2 | 3 | 4 | 5 | 6 | 7;
+    /** #1602: each sessions.round names, per device, how many sessions it keeps on disk and does not list. */
+    readonly unlisted?: true;
+    /** #1122: true: this device's own sessions are listed beside its peers'; a filter naming this device always lists them. */
+    readonly own?: true;
 };
 export type SessionsEventsSubscribe = {
     readonly id: string;
@@ -181,7 +190,7 @@ export type ShutdownForUpgrade = {
     readonly type: "owner.shutdown_for_upgrade";
     readonly target_version: string;
 };
-export type LocalRequest = Authenticate | StatusGet | StatusSubscribe | SetEnabled | RefresherRegister | DeviceAdopt | DeviceForget | DeviceInfo | EndpointsRegister | EndpointsUnregister | EndpointsList | DevicesList | SessionsList | SessionsEventsSubscribe | SessionAttach | SessionDetach | SessionCommand | SessionCommandPart | SessionRead | EnforcementReport | ShutdownForUpgrade | ControlRequest | DelegatedRequest | MachineRequest | DeliveriesRequest;
+export type LocalRequest = Authenticate | StatusGet | StatusSubscribe | SetEnabled | RefresherRegister | DeviceAdopt | DeviceForget | DeviceInfo | EndpointsRegister | EndpointsUnregister | EndpointsList | DevicesList | SessionsList | SessionsEventsSubscribe | SessionAttach | SessionDetach | SessionCommand | SessionCommandPart | SessionRead | SessionReadStored | EnforcementReport | ShutdownForUpgrade | ControlRequest | DelegatedRequest | MachineRequest | DeliveriesRequest;
 export type RequestType = LocalRequest["type"];
 export type DeviceRow = {
     readonly device: string;
@@ -192,7 +201,13 @@ export type DeviceRow = {
     readonly online: boolean;
     /** #993: only when the request asked (`managed: true`) and the roster is v2: the peer is hosted, not the user's own. */
     readonly managed?: boolean;
+    /** Decision 0026 section 7: only when the request asked (`presence: true`); `online` keeps its meaning. */
+    readonly presence?: DevicePresence;
+    /** #1122: only on this device's own row, listed when the request asked (`own: true`). */
+    readonly current?: boolean;
 };
+export declare const DEVICE_PRESENCES: readonly ["online", "asleep", "offline"];
+export type DevicePresence = (typeof DEVICE_PRESENCES)[number];
 export type ResponseData = {
     readonly authenticate: Empty;
     readonly "status.get": Status;
@@ -233,7 +248,7 @@ export type ResponseData = {
     };
     readonly "enforcement.report": Empty;
     readonly "owner.shutdown_for_upgrade": Empty;
-} & ControlResponseData & DelegatedResponseData & MachineResponseData & DeliveriesResponseData;
+} & ControlResponseData & DelegatedResponseData & MachineResponseData & DeliveriesResponseData & StoredReadResponseData;
 export type PathRefusal = {
     readonly component: string;
     readonly problem: PathRefusalProblem;

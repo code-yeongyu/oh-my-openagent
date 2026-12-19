@@ -28,6 +28,49 @@ const holding = { alias_value: "build bot", session_value: "dur-1", device: "dev
 
 // The account service's session-alias routes (contract 1.31.0, plain-v1): the wire the port v1 is spoken over.
 describe("the account service alias registry client", () => {
+  test("#given a held alias #when the device transfers it #then one POST /v1/session-aliases/transfer names the expected holder under contract 1.47.0 (#13923)", async () => {
+    const versions: (string | null)[] = []
+    const svc = service(() => ({
+      status: 200,
+      body: { alias_value: "build bot", holder: { session_value: "dur-2", device: "dev-b" }, previous_holder: null },
+    }))
+    const registry = createServiceAliasRegistry({
+      origin: "https://api.example.test",
+      accessToken: async () => "tok-1",
+      fetch: async (request) => {
+        versions.push(request.headers.get("omo-contract-version"))
+        return await svc.fetch(request)
+      },
+    })
+    const transfer = registry.transfer
+    if (transfer === undefined) throw new Error("the service registry must transfer")
+    expect(
+      await transfer({
+        alias: " Build Bot",
+        to: { session_id: "dur-2", device: "dev-b" },
+        expected_from: "dur-1",
+        idempotency_key: "k-9",
+      }),
+    ).toEqual({ kind: "ok", value: { alias: "build bot", holder: { session_id: "dur-2", device: "dev-b" } } })
+    expect(versions).toEqual(["1.47.0"])
+    expect(svc.seen).toEqual([
+      {
+        method: "POST",
+        url: "https://api.example.test/v1/session-aliases/transfer",
+        authorization: "Bearer tok-1",
+        body: {
+          scheme: "plain-v1",
+          alias_key: "build bot",
+          to_session_key: "dur-2",
+          to_session_value: "dur-2",
+          to_device: "dev-b",
+          expected_from_session_key: "dur-1",
+          idempotency_key: "k-9",
+        },
+      },
+    ])
+  })
+
   test("#given a signed-in device #when it claims an alias #then one POST /v1/session-aliases carries the bearer token and the normalized plain-v1 body, and the holding comes back", async () => {
     const svc = service(() => ({ status: 200, body: holding }))
     const registry = createServiceAliasRegistry({

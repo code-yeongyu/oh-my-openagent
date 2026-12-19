@@ -1,5 +1,5 @@
 import { openSignInBrowser } from "../browser"
-import type { DisplayCode } from "../device-flow"
+import type { DisplayCode, MintedDeviceCode } from "../device-flow"
 import { deviceName, devicePlatform } from "../device-name"
 import type { CredentialStore } from "../keystore"
 import { beginLogin } from "../login-prelude"
@@ -52,6 +52,8 @@ export type SignInRequest = {
   readonly openBrowser?: boolean
   readonly accounts?: string
   readonly deviceName?: string
+  /** dori-web#3868: a device code the caller minted with its own token; this sign-in only polls it (device-flow.ts). */
+  readonly minted?: MintedDeviceCode
   /** Receives the code a person approves, and the call's signal so a pending callback can stop with it. */
   readonly onUserCode: (code: DisplayCode, signal?: AbortSignal) => void | Promise<void>
   /** Opens the sign-in page; absent, the system browser. Answers whether a page opened. */
@@ -60,6 +62,11 @@ export type SignInRequest = {
   readonly onStarted?: () => void
   /** Picks a device to remove at the device limit; absent, none is removed and the list comes back with the refusal. */
   readonly chooseDevice?: ChooseDevice
+  /**
+   * The owner confirmed starting over a held uncertain refresh (#13858): omo forgets its own unusable item and signs in,
+   * only when no device service holds the device; otherwise the sign-in is refused `held_by_device_service`.
+   */
+  readonly startOver?: boolean
   /** Whether to replace this machine's earlier device when the service names one; absent, it is not replaced. */
   readonly replaceDevice?: (existing: MachineDevice) => Promise<boolean>
   /**
@@ -128,7 +135,9 @@ async function signIn(deps: SignInDependencies, request: SignInRequest): Promise
   let callbackFailure: { readonly error: unknown } | undefined
   let replacedDeviceId: string | undefined
   try {
-    const health = await beginLogin(deps.session, deps.deviceService, deps.api)
+    const health = await beginLogin(deps.session, deps.deviceService, deps.api, {
+      ...(request.startOver === true ? { startOver: true } : {}),
+    })
     const digest = advertisesMachineIdentity(health) ? await (deps.machineDigest ?? readMachineDigest)() : undefined
     request.onStarted?.()
     const name = request.deviceName ?? deviceName()
@@ -157,6 +166,7 @@ async function signIn(deps: SignInDependencies, request: SignInRequest): Promise
         platform,
         chooseDevice,
         replaceDevice: request.replaceDevice ?? (async () => false),
+        ...(request.minted === undefined ? {} : { minted: request.minted }),
         ...(digest === undefined ? {} : { machineDigest: digest }),
         ...(deps.now === undefined ? {} : { now: deps.now }),
         ...(deps.sleep === undefined ? {} : { sleep: deps.sleep }),

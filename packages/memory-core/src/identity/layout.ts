@@ -2,7 +2,7 @@
 // Layout decision (plan todo 3): <memory-root>/agents/<safe-id>/{repo,runtime/...}
 // where memory-root = OMO_MEMORY_HOME override else ~/.omo/memory.
 
-import { userHomeDir } from "@oh-my-opencode/utils/home-directory"
+import { omoHomeDir } from "@oh-my-opencode/utils/home-directory"
 import { join, resolve } from "node:path"
 
 export const MEMORY_ROOT_ENV_VAR = "OMO_MEMORY_HOME"
@@ -21,6 +21,7 @@ export const RUNTIME_SUBDIRNAMES = [
   "facts",
   "notices",
   "recall",
+  "child-work",
 ] as const
 export type RuntimeSubdirname = (typeof RUNTIME_SUBDIRNAMES)[number]
 
@@ -42,10 +43,15 @@ export interface MemoryIdentityPaths {
   recall: string
   recallLedger: string
   recallPending: string
+  /**
+   * The one stable working directory every background memory child runs in (senpi#8850). A per-run cwd made each
+   * run a never-seen folder to harnesses that key sessions and folder trust by directory.
+   */
+  childWork: string
 }
 
 export function defaultMemoryRoot(): string {
-  return join(userHomeDir(), ".omo", "memory")
+  return join(omoHomeDir(), "memory")
 }
 
 export function resolveMemoryRoot(env: Record<string, string | undefined>, cwd: string): string {
@@ -76,5 +82,6 @@ export function buildIdentityPaths(memoryRoot: string, id: string): MemoryIdenti
     recall: join(runtime, "recall"),
     recallLedger: join(runtime, "recall", "ledger"),
     recallPending: join(runtime, "recall", "pending"),
+    childWork: join(runtime, "child-work"),
   }
 }

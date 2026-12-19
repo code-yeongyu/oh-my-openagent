@@ -85,6 +85,7 @@ export async function terminateWindowsProcessTree(
   options?: TerminateOptions,
   readParents?: () => Map<number, number> | null,
   spawnTaskkill: (pid: number) => ChildProcess = startTaskkill,
+  captureTree: typeof captureParkTree = captureParkTree,
 ): Promise<void> {
   const pid = child.pid
   if (pid === undefined || hasExited(child)) {
@@ -95,7 +96,7 @@ export async function terminateWindowsProcessTree(
   let observationMs = PROCESS_EXIT_OBSERVATION_TIMEOUT_MS
   const input = options?.park ? child.stdin : null
   const writable = input?.writable && !input.destroyed && !input.writableEnded
-  const tree = writable ? captureParkTree(pid, readParents) : undefined
+  const tree = writable ? captureTree(pid, readParents) : undefined
   let lookup: ChildProcess | undefined
   try {
     if (writable) {

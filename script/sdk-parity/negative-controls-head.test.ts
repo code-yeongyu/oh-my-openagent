@@ -32,7 +32,7 @@ describe("real SDK head evidence and the first closure", () => {
       originalText: original,
       pinText: text(PIN_PATH),
       unresolved: cleared,
-      evidence: [...head, ...evidence],
+      evidence: [...head.filter((record) => record.row !== "threads.locate"), ...evidence],
       context: CONTEXT,
       atBase: { originalText: original, pinText: text(PIN_PATH), unresolved },
     }

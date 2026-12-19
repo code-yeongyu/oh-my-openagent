@@ -18,6 +18,16 @@ const expired = { ...grant, ...privateKeys, accessTokenExpiresAt: "2000-01-01T00
 // states it before logout instead of reading the expected value back out of the object under assertion.
 const generationBeforeLogout = "generation-before-logout"
 
+const refreshAttempt = expect.objectContaining({
+  writerProtocol: 1,
+  deviceId: grant.device.id,
+  state: "sent_unknown",
+  idempotencyKey: expect.stringMatching(/^[A-Za-z0-9_-]{43}$/),
+  refreshTokenHash: expect.stringMatching(/^[a-f0-9]{64}$/),
+  firstSend: expect.objectContaining({ bootId: expect.any(String) }),
+  deadline: expect.any(Number),
+})
+
 async function logoutHarness(
   reply: () => Response | Promise<Response>,
   overrideApi?: string,
@@ -46,6 +56,7 @@ async function logoutHarness(
     }
     calls.push(`${request.method} ${path}`)
     if (path === "/v1/session/refresh") {
+      expect(writes[0]?.refreshAttempt).toMatchObject({ idempotencyKey: request.headers.get("Idempotency-Key") })
       atRefresh.push(readStored())
       entered.resolve(readStored())
       expect(await request.json()).toEqual({ refreshToken: grant.refreshToken })
@@ -107,9 +118,10 @@ test("native logout journals before refresh and persists rotated credentials bef
   expect(result.stderr).toBe("")
   const credentialGeneration = h.writes[0]?.credentialGeneration
   expect(typeof credentialGeneration).toBe("string")
-  expect(h.atRefresh).toEqual([{ ...expired, refreshState: "uncertain", credentialGeneration }])
+  expect(h.atRefresh).toEqual([{ ...expired, refreshState: "uncertain", refreshAttempt, credentialGeneration }])
   expect(h.atRevoke[0]).toMatchObject({ accessToken: "rotated-access", refreshToken: "rotated-refresh" })
   expect(h.atRevoke[0]).not.toHaveProperty("refreshState")
+  expect(h.atRevoke[0]).not.toHaveProperty("refreshAttempt")
   expect(h.calls).toEqual(["POST /v1/session/refresh", "DELETE /v1/devices/device-1"])
   expect(h.readStored()).toBeNull()
 }, 15_000)
@@ -217,9 +229,15 @@ for (const outcome of [
     const result = await h.launch("logout", fault).result
     expect(result.code).toBe(0)
     expect(result.stdout.length).toBeGreaterThan(0)
-    expect(h.writes[0]).toEqual({ ...expired, refreshState: "uncertain", credentialGeneration: generationBeforeLogout })
+    expect(h.writes[0]).toEqual({
+      ...expired,
+      refreshState: "uncertain",
+      refreshAttempt,
+      credentialGeneration: generationBeforeLogout,
+    })
     expect(h.readStored()).toBeNull()
-    expect(h.calls).toEqual(outcome === "network" || outcome === "tls" ? [] : ["POST /v1/session/refresh"])
+    const sends = outcome === "network" || outcome === "tls" ? 0 : 1
+    expect(h.calls).toEqual(Array(sends).fill("POST /v1/session/refresh"))
     expect(tlsRequests).toBe(0)
     const deviceRevokedByServer = outcome === "account_deleted" || outcome === "reauth_required"
     if (deviceRevokedByServer) expect(result.stderr).toBe("")
@@ -253,7 +271,7 @@ test("crashed logout refresh is cleared by a fresh logout without replay, then w
   ])
   const credentialGeneration = h.writes[0]?.credentialGeneration
   expect(typeof credentialGeneration).toBe("string")
-  expect(journal).toEqual({ ...expired, refreshState: "uncertain", credentialGeneration })
+  expect(journal).toEqual({ ...expired, refreshState: "uncertain", refreshAttempt, credentialGeneration })
   // Only this owned PID is killed; the held response cannot complete beforehand.
   process.kill(first.child.pid, "SIGKILL")
   await first.result

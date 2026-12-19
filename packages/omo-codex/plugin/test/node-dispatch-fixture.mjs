@@ -67,8 +67,8 @@ export const SHELLS = {
   ],
 }
 
-/** Runs `line` through `shell` from `cwd` with the probe payload on stdin; resolves with status, output and duration. */
-export function runHookLine({ line, shell, cwd, env }) {
+/** Runs `line` through `shell` from `cwd` with `input` on stdin; resolves with status, output and duration. */
+export function runHookLine({ line, shell, cwd, env, input = PROBE_INPUT }) {
   const [file, args] = SHELLS[shell](line)
   const started = performance.now()
   return new Promise((resolve, reject) => {
@@ -84,7 +84,7 @@ export function runHookLine({ line, shell, cwd, env }) {
     child.stderr.setEncoding("utf8").on("data", (chunk) => (stderr += chunk))
     child.on("error", reject)
     child.on("close", (status) => resolve({ status, stdout, stderr, ms: performance.now() - started }))
-    child.stdin.end(PROBE_INPUT)
+    child.stdin.end(input)
   })
 }
 
@@ -110,24 +110,47 @@ export async function dispatch({ name = "omo dispatch plain", shell = "cmd", end
   return outcome.value
 }
 
+// A freshly copied node.exe can stay locked for a moment after its process exits, with no process holding it
+// (#16745: an on-access scan of a new executable is the likely holder). Only those lock codes are retried, and only
+// for this cleanup; the hook itself is never re-run.
+const TRANSIENT_LOCK_CODES = new Set(["EBUSY", "EPERM"])
+export const CLEANUP_RETRY_DELAYS_MS = [100, 200, 400, 800, 1600]
+
 /**
  * Removes the hook's directory. On Windows a directory cannot be removed while a process runs an executable from it
- * (every decoy here is a Node copy) or works in it, so a failed removal names those processes instead of hiding the
- * case's own result: an EBUSY from cleanup must never replace the assertion that explains it.
+ * (every decoy here is a Node copy) or works in it. A transient lock is retried with bounded backoff; a lock that
+ * outlasts it fails with the processes running from the directory named. A failed case keeps its own error: the
+ * caller rethrows it unchanged, and a cleanup failure on top of it is reported beside it, never instead of it.
  */
-async function removeOrName(dir, outcome) {
-  try {
-    await rm(dir, { recursive: true, force: true })
-  } catch (cause) {
-    const holders = process.platform === "win32" ? processesUnder(dir) : "(not Windows)"
-    const result = outcome.ok ? "the case passed" : `the case failed: ${outcome.error?.message ?? outcome.error}`
-    throw new Error(
-      `could not remove ${dir} (${cause.code ?? cause}); ${result}\nprocesses running from it:\n${holders}`,
-      {
-        cause: outcome.ok ? cause : outcome.error,
-      },
-    )
+export async function removeOrName(dir, outcome, deps = {}) {
+  const {
+    remove = (target) => rm(target, { recursive: true, force: true }),
+    wait = (ms) => new Promise((resolve) => setTimeout(resolve, ms)),
+    delaysMs = CLEANUP_RETRY_DELAYS_MS,
+    holders = (target) => (process.platform === "win32" ? processesUnder(target) : "(not Windows)"),
+    report = (message) => console.error(message),
+  } = deps
+  let cause
+  for (let attempt = 0; ; attempt += 1) {
+    try {
+      await remove(dir)
+      return
+    } catch (error) {
+      cause = error
+      if (!TRANSIENT_LOCK_CODES.has(error?.code) || attempt >= delaysMs.length) break
+      await wait(delaysMs[attempt])
+    }
   }
+  const result = outcome.ok ? "the case passed" : `the case failed: ${outcome.error?.message ?? outcome.error}`
+  const failure = new Error(
+    `could not remove ${dir} (${cause?.code ?? cause}); ${result}\nprocesses running from it:\n${holders(dir)}`,
+    { cause },
+  )
+  if (!outcome.ok) {
+    report(failure.message)
+    return
+  }
+  throw failure
 }
 
 /** Every process whose executable or command line names `dir`, by pid, parent and command line (Windows only). */

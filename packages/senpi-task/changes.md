@@ -1,3 +1,15 @@
+## 2026-11-02 - model_not_found walks the designated chain per model (#11355)
+
+`credential-failure.ts` gains `isModelNotFound` (the senpi#4283 shapes). It outranks the credential and usage-limit classes, so `runtimeFallbackCandidates` keeps the whole remaining `fallback_models` (scoped to one model, like a model-scoped limit, never provider-wide even on a 401), and `terminalFailureMessage` adds no re-authentication hint. `ModelRefusalReason` gains `model_not_found` (label "model not found"), so each `model_refusals` entry and the `model_chain_exhausted` list name it.
+
+## 2026-12-15 - Avoid task-store enumeration for exact task_output lookups (#16850)
+
+Successful exact-ID `task_output` reads now resolve through a direct record lookup with the same parent/root session checks and live metadata projection as the enumerated path. Name fallback, misses and foreign IDs still enumerate and keep the previous not-found response.
+
+## 2026-11-23 - Keep the remaining visual-engineering defaults in order
+
+Remove the first rung from the shared default and the Senpi mirror. Writing retains its own primary; explicit category configuration still wins over built-in defaults.
+
 ## 2026-12-13 - Task hosts run without extension discovery (#16682, fixes #8975)
 
 `runners/rpc-host/daemon.ts`: `ensureTaskDaemon` launches the task host from `taskHostLaunchSpec(spec)` (`launch-spec.ts`), the shipped spec with `core.no_extensions: true`, and passes `requiresNoExtensions: true` to the engine's `decideHostAction`. `launch-options.ts` turns the field into `--no-extensions` and adds `no_extensions` to `daemonLaunchProfileId`'s canonical JSON only when set, so the operator and thread hosts, which keep the shipped spec, hash exactly as before. A running task host that discovers extensions is refused `profile_isolation_unmet` (omo: `engine_refused`, no fallback) instead of attached to (senpi#8586). `runners/rpc-host/task-host-isolation.real-host.test.ts` proves it against two real hosts and the engine's own decision; it fails on the base (the discovering host is attached to, and the launch lacks `--no-extensions`). The QA driver `omo-senpi/scripts/qa/task-e2e.mjs` pins `task.default_execution_mode: "process"`: under `auto` its mock category resolved in-process, so `extension_suppression` never reached the task host and passed on the base as well.

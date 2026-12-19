@@ -14,7 +14,7 @@ import { randomBytes } from "node:crypto"
 import { dirname, join } from "node:path"
 
 import type { PeerID } from "../../crdt/loro-runtime"
-import { mkdir, readFile, rename, rm, writeFile } from "../../fs/resilient"
+import { mkdir, readFile, rename, renameToPublish, rm, writeFile } from "../../fs/resilient"
 
 export class DevicePeerError extends Error {
   override readonly name = "DevicePeerError"
@@ -39,7 +39,9 @@ export async function loadOrCreateDevicePeer(path: string, machine: string): Pro
   try {
     await writeFile(join(candidate, "id"), `${freshPeer()}\n`, { flag: "wx", mode: 0o600 })
     await writeFile(join(candidate, "machine"), `${machine}\n`, { flag: "wx", mode: 0o600 })
-    await rename(candidate, path)
+    // A candidate that finds another's peer published lost the race; on Windows that refusal must not wait out the
+    // contention retries (#16540), so 63 of 64 racing opens fail at once and read the winner below.
+    await renameToPublish(candidate, path, async () => (await readOptional(join(path, "id"))) !== null)
   } catch (error) {
     lost = error
   } finally {

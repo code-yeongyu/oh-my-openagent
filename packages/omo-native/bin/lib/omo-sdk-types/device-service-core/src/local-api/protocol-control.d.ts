@@ -33,6 +33,20 @@ export type ControlRemoteCommandsState = {
     readonly changedAt: string;
     readonly overridden: boolean;
 };
+export type ControlHandLinkGet = {
+    readonly id: string;
+    readonly type: "control.hand_link.get";
+};
+export type ControlHandLinkSet = {
+    readonly id: string;
+    readonly type: "control.hand_link.set";
+    readonly allowed: boolean;
+};
+/** allowed is false when never set; changedAt is the RFC 3339 UTC time of the last set, or "" when never set. */
+export type ControlHandLinkState = {
+    readonly allowed: boolean;
+    readonly changedAt: string;
+};
 export type AttachResume = {
     readonly attach_id: number;
     readonly seq: number;
@@ -73,12 +87,22 @@ export type ControlSessionWakeState = {
     readonly changedAt: string;
     readonly overridden: boolean;
 };
+export type HostedAttachment = {
+    readonly id: string;
+    readonly type: "hosted.attachment";
+    readonly session: string;
+    readonly attached: boolean;
+};
+/** attached is what the account service confirmed; any other outcome is an error and a detach stays denied locally. */
+export type HostedAttachmentState = {
+    readonly attached: boolean;
+};
 export type UpdateCommitted = {
     readonly id: string;
     readonly type: "owner.update_committed";
     readonly update_id: string;
 };
-export type ControlRequest = ControlAttachGet | ControlAttachSet | ControlRemoteCommandsGet | ControlRemoteCommandsSet | ControlSessionWakeGet | ControlSessionWakeSet | UpdateCommitted;
+export type ControlRequest = ControlAttachGet | ControlAttachSet | ControlRemoteCommandsGet | ControlRemoteCommandsSet | ControlSessionWakeGet | ControlSessionWakeSet | ControlHandLinkGet | ControlHandLinkSet | HostedAttachment | UpdateCommitted;
 export type ControlResponseData = {
     readonly "control.attach.get": ControlAttachState;
     readonly "control.attach.set": ControlAttachState;
@@ -86,6 +110,9 @@ export type ControlResponseData = {
     readonly "control.remote_commands.set": ControlRemoteCommandsState;
     readonly "control.session_wake.get": ControlSessionWakeState;
     readonly "control.session_wake.set": ControlSessionWakeState;
+    readonly "control.hand_link.get": ControlHandLinkState;
+    readonly "control.hand_link.set": ControlHandLinkState;
+    readonly "hosted.attachment": HostedAttachmentState;
     readonly "owner.update_committed": {
         readonly [key: string]: never;
     };

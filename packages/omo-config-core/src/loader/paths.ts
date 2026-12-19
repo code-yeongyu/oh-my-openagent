@@ -25,6 +25,16 @@ export function resolveHomeDir(env: OmoConfigEnv = process.env): string {
   return homeDir.startsWith("/") ? posix.resolve(homeDir) : toPosixPath(resolve(homeDir))
 }
 
+/**
+ * The omo home in this package's posix form: `OMO_HOME` when set (omo#17049), else `<home>/.omo`. A local twin of
+ * omoHomeDir (packages/utils/src/home-directory.ts): this core package keeps no workspace dependencies.
+ */
+export function resolveOmoHomeDir(env: OmoConfigEnv = process.env): string {
+  const configured = env["OMO_HOME"]?.trim()
+  if (!configured) return join(resolveHomeDir(env), ".omo")
+  return configured.startsWith("/") ? posix.resolve(configured) : toPosixPath(resolve(configured))
+}
+
 export function resolveUserOmoConfigPath(env: OmoConfigEnv = process.env): string {
   return join(resolveUserOmoConfigDirectory(env), "omo.jsonc")
 }
@@ -37,7 +47,7 @@ export function resolveUserOmoConfigPath(env: OmoConfigEnv = process.env): strin
 export function resolveUserOmoConfigDirectory(env: OmoConfigEnv = process.env): string {
   const agentDir = explicitAgentDir(env)
   if (agentDir !== undefined && resolveAgentDirOnly({ env, agentDir })) return agentDir
-  return join(resolveHomeDir(env), ".omo")
+  return resolveOmoHomeDir(env)
 }
 
 function detectUserOmoJsonPath(env: OmoConfigEnv, fileSystem: OmoConfigReadFileSystem): string {

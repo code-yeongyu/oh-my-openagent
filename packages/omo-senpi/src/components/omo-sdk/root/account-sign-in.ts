@@ -134,6 +134,7 @@ export function accountSignIn(
           ...(own.deviceName === undefined ? {} : { deviceName: own.deviceName }),
           onUserCode: own.onUserCode,
           replaceDevice: async () => own.replace === true,
+          ...(own.startOver === true ? { startOver: true } : {}),
           ...(own.signal === undefined ? {} : { signal: own.signal }),
         },
         custody,
