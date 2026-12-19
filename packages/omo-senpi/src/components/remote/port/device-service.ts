@@ -213,23 +213,29 @@ export function createDeviceServiceSessions(options: DeviceServiceSessionsOption
             timer.unref?.()
             signal?.addEventListener("abort", done, { once: true })
           }))
-  const svc = (): Promise<DeviceService> =>
-    (service ??= connect().then(
-      (dialed) => {
-        void dialed.conn.closed.then(() => {
-          service = undefined
-          round.invalidate()
-          clearLookups()
-          endpoints.clear()
-          pool.clear()
-        })
-        return dialed
-      },
-      (error: unknown) => {
-        service = undefined
-        throw error
-      },
-    )).then((dialed) => dialed.conn)
+  const svc = (): Promise<DeviceService> => {
+    if (service === undefined) {
+      const opening = connect().then(
+        (dialed) => {
+          void dialed.conn.closed.then(() => {
+            if (service !== opening) return
+            service = undefined
+            round.invalidate()
+            clearLookups()
+            endpoints.clear()
+            pool.clear()
+          })
+          return dialed
+        },
+        (error: unknown) => {
+          if (service === opening) service = undefined
+          throw error
+        },
+      )
+      service = opening
+    }
+    return service.then((dialed) => dialed.conn)
+  }
   // omo#14748 review round 5: an attach's locate goes through the lookup gate like every other locate of this port.
   const pool = createAttachPool(
     svc,
@@ -708,11 +714,13 @@ export function createDeviceServiceSessions(options: DeviceServiceSessionsOption
       endpoints.clear()
       const open = service
       service = undefined
-      pool.clear()
-      // Only a connection this port owns is closed here: a borrowed one (the CLI's) stays open for its owner.
+      const cleared = pool.clear()
       if (open !== undefined) {
         const dialed = await open.catch(() => undefined)
-        if (dialed !== undefined && dialed.owned) dialed.conn.close()
+        if (dialed !== undefined) {
+          if (dialed.owned) dialed.conn.close()
+          else cleared.detach()
+        }
       }
     },
     locate: async (device, engineId, knownKey) => {
