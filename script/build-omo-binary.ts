@@ -714,6 +714,7 @@ export async function buildReleaseBinary(
         [
           "build",
           "--compile",
+          "--trim",
           `--target=${target.bunTarget}`,
           "--minify-whitespace",
           ...BYTECODE_COMPILE_ARGS,
