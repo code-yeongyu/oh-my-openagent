@@ -3,10 +3,10 @@ import type { RemoteSessionRow, RemoteSessionsPort, RemoteThreadSurface } from "
 const rowKey = (row: RemoteSessionRow): string => `${row.device}\u0000${row.durable_id ?? row.session_id}`
 
 /** How long a close/reopen mark is kept before expiring if its row never reappears in a listing (#14181 L3). */
-export const CLOSED_ROW_MARK_MAX_AGE_MS = 15 * 60_000
+const CLOSED_ROW_MARK_MAX_AGE_MS = 15 * 60_000
 
 /** Maximum number of pending close/reopen marks retained per sessions port (#14181 L3). */
-export const CLOSED_ROW_MARK_MAX_ENTRIES = 512
+const CLOSED_ROW_MARK_MAX_ENTRIES = 512
 
 export type ClosedRowsOptions = {
   readonly now?: () => number
