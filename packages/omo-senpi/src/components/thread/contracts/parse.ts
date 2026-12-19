@@ -2,7 +2,7 @@ import { Value } from "typebox/value"
 import type { Static, TObject } from "typebox"
 
 import { threadToolFailure } from "../errors"
-import { normalizeThreadFields, receiptWindowField } from "./aliases"
+import { checkThreadMessageSize, normalizeThreadFields, receiptWindowField } from "./aliases"
 import { threadToolParamSchemas } from "./params"
 import { isPermissionPreset, PERMISSION_PRESETS } from "./permission-presets"
 import type { ThreadDataError } from "./results"
@@ -104,6 +104,12 @@ export function parseThreadParams<S extends TObject>(
   }
   const preset = unsupportedPreset(schema, input)
   if (preset !== undefined) return { kind: "error", error: preset }
+  if (typeof input === "object" && input !== null && !Array.isArray(input)) {
+    const oversized = checkThreadMessageSize(TOOL_OF_SCHEMA.get(schema), input as Record<string, unknown>, (v) =>
+      Value.Check(schema, v),
+    )
+    if (oversized !== undefined) return { kind: "error", error: oversized }
+  }
   if (Value.Check(schema, input)) {
     return { kind: "ok", value: input as Static<S> }
   }

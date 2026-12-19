@@ -19,7 +19,8 @@ jobs:
   review-evidence:
     name: Review Evidence
     runs-on: ${{ github.repository == 'code-yeongyu/oh-my-openagent' && (github.event_name != 'pull_request' || github.event.pull_request.head.repo.full_name == github.repository) && 'instabox-small' || 'ubuntu-26.04' }}
-    timeout-minutes: 5
+    # Allow 8 minutes for InstaBox startup and 4 for checkout, tool setup and model checks.
+    timeout-minutes: 12
     permissions:
       contents: read
       pull-requests: write
@@ -54,13 +55,26 @@ jobs:
           REPO_NAME: ${{ github.repository }}
         run: |
           set -euo pipefail
-          node scripts/ci/review-evidence.mjs \
+          # The summary step publishes the card once, including on failure.
+          GITHUB_STEP_SUMMARY='' node scripts/ci/review-evidence.mjs \
             --repo "$REPO_NAME" \
             --base "$BASE_SHA" \
             --head "$HEAD_SHA" \
             --event "$EVENT_NAME" \
             --out-md "$RUNNER_TEMP/review-evidence.md" \
             --out-json "$RUNNER_TEMP/review-evidence.json"
+      - name: Write job summary
+        if: always()
+        shell: bash
+        env:
+          JOB_STATUS: ${{ job.status }}
+        run: |
+          set -euo pipefail
+          if [[ -s "$RUNNER_TEMP/review-evidence.md" ]]; then
+            cat "$RUNNER_TEMP/review-evidence.md" >> "$GITHUB_STEP_SUMMARY"
+          else
+            printf '## Review Evidence\n\nJob status is %s. No verification card was produced.\n' "$JOB_STATUS" >> "$GITHUB_STEP_SUMMARY"
+          fi
       - name: Upsert sticky PR verification card
         if: always() && github.event_name == 'pull_request' && github.event.pull_request.head.repo.full_name == github.repository
         uses: actions/github-script@3a2844b7e9c422d3c10d287c895573f7108da1b3 # v9.0.0
