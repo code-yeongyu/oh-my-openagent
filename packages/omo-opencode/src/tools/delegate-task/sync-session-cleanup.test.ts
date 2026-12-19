@@ -111,6 +111,25 @@ describe("sync-session-cleanup", () => {
     expect(TASK_CLEANUP_DELAY_MS).toBe(600000)
   })
 
+  test("retainFinishedSessions cancels a pending deletion and schedules no new timer", () => {
+    //#given - a handed-back session with a deletion already scheduled
+    const { client, deleteMock } = createClient()
+    handedBackSyncSessions.add("ses_sscd_d")
+    scheduleSyncSessionDeletion(client, "ses_sscd_d", 120000)
+    const scheduledHandle = fakeTimers.timers[0]?.handle
+
+    //#when - cleanup runs again with retention enabled
+    scheduleSyncSessionDeletion(client, "ses_sscd_d", 120000, true)
+
+    //#then - the pending timer was cleared and no replacement timer was recorded
+    expect(fakeTimers.clearedHandles).toContain(scheduledHandle)
+    expect(fakeTimers.timers).toHaveLength(1)
+
+    //#then - the session stays marked as handed back and was never deleted
+    expect(handedBackSyncSessions.has("ses_sscd_d")).toBe(true)
+    expect(deleteMock).not.toHaveBeenCalled()
+  })
+
   test("cancelSyncSessionDeletion clears the pending timer and prevents the deletion", () => {
     //#given - a scheduled deletion
     const { client, deleteMock } = createClient()

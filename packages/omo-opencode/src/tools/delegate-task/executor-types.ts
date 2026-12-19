@@ -24,6 +24,7 @@ export interface ExecutorContext {
   onSyncSessionCreated?: (event: { sessionID: string; parentID: string; title: string }) => Promise<void>
   syncPollTimeoutMs?: number
   taskCleanupDelayMs?: number
+  retainFinishedSessions?: boolean
 }
 
 export interface ParentContext {
