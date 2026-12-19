@@ -1,10 +1,9 @@
-import { Database } from "bun:sqlite"
+import type { Database } from "bun:sqlite"
 import { expect, test } from "bun:test"
 import { createHash } from "node:crypto"
 import { mkdtempSync, rmSync } from "node:fs"
 import { tmpdir } from "node:os"
 import { join } from "node:path"
-import { DatabaseSync } from "node:sqlite"
 import { gatewayDatabasePath } from "./paths"
 import { lookupReceipt } from "./receipt-storage-key"
 import { Sql, type SqliteConnection } from "./sql"
@@ -21,6 +20,7 @@ const digest = (key: string) =>
     .digest()
 
 test("an open v14 worker replays real legacy rows; new writers store only scoped digests and old writers cannot admit the same explicit key", async () => {
+  const sqlite = await import("bun:sqlite")
   const h = createGatewayHarness()
   const old = h.store({ workerModuleUrl: frozen }),
     now = h.clock.now
@@ -35,7 +35,7 @@ test("an open v14 worker replays real legacy rows; new writers store only scoped
       expect(await old.toolReceiptBegin({ ...key, now, args_hash: "original" })).toMatchObject({ kind: "accepted" })
     expect(await old.toolReceiptSettle({ ...complete, now, result: { kind: "ok", thread: "original" } })).toBe(true)
     expect(await old.toolReceiptSettle({ ...uncertain, now, error_note: "unknown outcome" })).toBe(true)
-    db = new Database(gatewayDatabasePath(h.agentDir))
+    db = new sqlite.Database(gatewayDatabasePath(h.agentDir))
     expect(
       db
         .query(
@@ -145,9 +145,10 @@ test("an open v14 worker replays real legacy rows; new writers store only scoped
 })
 
 test("lookupReceipt resolves every live/expired BLOB+TEXT slot matrix in one query and skips no-op expiry DELETEs", async () => {
+  const sqlite = await import("bun:sqlite")
   const dir = mkdtempSync(join(tmpdir(), "receipt-lookup-matrix-"))
   const dbPath = join(dir, "gateway.sqlite")
-  const db = new DatabaseSync(dbPath)
+  const db = new sqlite.Database(dbPath)
   const executed: string[] = []
   const rawExec = db.exec.bind(db)
   db.exec = ((statement: string) => {
