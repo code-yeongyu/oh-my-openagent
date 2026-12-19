@@ -1582,6 +1582,7 @@
     "packages/omo-senpi/src/components/memory/worker/spawn.ts",
     "packages/omo-senpi/src/components/memory/worker/supervisor-admission.ts",
     "packages/omo-senpi/src/components/memory/worker/supervisor-child-bootstrap.ts",
+    "packages/omo-senpi/src/components/memory/worker/supervisor-deadline.ts",
     "packages/omo-senpi/src/components/memory/worker/supervisor-group-guard.ts",
     "packages/omo-senpi/src/components/memory/worker/supervisor-process-identity.ts",
     "packages/omo-senpi/src/components/model-profile/builtin-profiles.ts",
