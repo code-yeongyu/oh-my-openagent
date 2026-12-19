@@ -14,14 +14,22 @@ afterEach(() => {
 
 // The real refresh, offline: the fixture's only dependency is a linked workspace package, so no registry read is needed.
 function offlineNpm(cache: string) {
+  let phase = "seed"
   return (argv: readonly string[], cwd: string) => {
+    const start = performance.now()
     const result = spawnSync(argv[0], [...argv.slice(1), "--offline"], {
       cwd,
       encoding: "utf8",
-      env: { ...process.env, npm_config_cache: cache },
+      env: { ...process.env, npm_config_cache: cache, npm_config_timing: "true" },
       shell: process.platform === "win32",
     })
-    if (result.status !== 0) throw new Error(`${argv.join(" ")} failed: ${result.stderr}`)
+    // Compare the process lifetime with npm's own work. A shell can outlive npm or exit before its child (#16558).
+    const elapsed = Math.round(performance.now() - start)
+    const npm = /npm timing npm Completed in (\d+)ms/.exec(result.stderr ?? "")?.[1] ?? "unknown"
+    const detail = `[codex-plugin-lock] ${phase} wall=${elapsed}ms npm=${npm}ms status=${result.status} signal=${result.signal}`
+    if (result.error || result.status !== 0) throw new Error(`${detail}: ${result.error?.message ?? result.stderr}`)
+    if (process.env.CI) console.error(detail)
+    phase = "refresh"
   }
 }
 
