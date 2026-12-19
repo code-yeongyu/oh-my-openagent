@@ -27,7 +27,7 @@ describe("remote watch and attach pool timer cleanup", () => {
       void abortableRetryDelay(60_000, controller.signal).then(() => {
         settled = true
       })
-      await new Promise((resolve) => setTimeout(resolve, 25))
+      for (let i = 0; i < 20 && !settled; i += 1) await Promise.resolve()
       expect(controller.signal.aborted).toBe(true)
       expect(settled).toBe(true)
     } finally {
@@ -214,6 +214,11 @@ describe("remote watch and attach pool timer cleanup", () => {
     const origSet = globalThis.setTimeout
     const origClear = globalThis.clearTimeout
     const liveTracked = new Set<ReturnType<typeof setTimeout>>()
+    let maxTracked = 0
+    let resolveTimersTracked!: () => void
+    const timersTracked = new Promise<void>((resolve) => {
+      resolveTimersTracked = resolve
+    })
     ;(globalThis as unknown as Record<string, unknown>).setTimeout = ((
       fn: (...args: unknown[]) => void,
       ms?: number,
@@ -228,7 +233,11 @@ describe("remote watch and attach pool timer cleanup", () => {
         ms,
         ...rest,
       )
-      if ((ms ?? 0) >= 500) liveTracked.add(handle)
+      if ((ms ?? 0) >= 500) {
+        liveTracked.add(handle)
+        maxTracked = Math.max(maxTracked, liveTracked.size)
+        if (maxTracked >= 2) resolveTimersTracked()
+      }
       return handle
     }) as typeof setTimeout
     ;(globalThis as unknown as Record<string, unknown>).clearTimeout = ((handle?: ReturnType<typeof setTimeout>) => {
@@ -274,8 +283,8 @@ describe("remote watch and attach pool timer cleanup", () => {
       expect(looked?.kind).toBe("found")
 
       resolveDetached("connection_lost")
-      await new Promise((resolve) => origSet(resolve, 25))
-      expect(liveTracked.size).toBeGreaterThanOrEqual(2)
+      await timersTracked
+      expect(maxTracked).toBeGreaterThanOrEqual(2)
 
       started.watch.stop()
       await port.close?.()
