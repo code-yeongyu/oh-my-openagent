@@ -1,0 +1,14 @@
+{
+  "version": 1,
+  "models": [
+    {
+      "id": "workpool-ack-reconcile",
+      "spec": "specs/tla/workpool-ack-reconcile.tla.ts",
+      "watch": [
+        "packages/delegate-core/**/*.ts",
+        "packages/boulder-state/**/*.ts"
+      ],
+      "description": "Workpool result reconciliation and drain invariants across lost acknowledgments"
+    }
+  ]
+}
