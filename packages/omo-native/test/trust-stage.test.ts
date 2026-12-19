@@ -437,6 +437,80 @@ test.each([
   expect(await readFile(required(written.defaults, "fallback closure").file, "utf8")).toBe("")
 })
 
+test.each(["helper-timeout", null] as const)(
+  "a zero-certificate generation (%s) is adopted by compiled Bun without an extra CA file or warning",
+  async (fallbackReason) => {
+    const dir = await directory()
+    let next: NodeJS.ProcessEnv | undefined
+    await runTrustStage({
+      args: [],
+      platform: "win32",
+      directory: dir,
+      env: cleanEnv(),
+      loadedExtra: () => [],
+      // Even if a timed-out source returned partial output, none of it is eligible.
+      acquire: async () => ({ certificates: fallbackReason ? [ca] : [], fallbackReason, codes: [] }),
+      exec: async (_file, _argv, env) => {
+        next = env
+      },
+    })
+    const env = required(next, "trust launch")
+    const marker = trustMarker(env)
+    expect(await readFile(marker.file, "utf8")).toBe("# omo-engine-trust-generation v1 user=none\n")
+    const output = await child(env, dir, "native-child")
+    expect(output.code).toBe(0)
+    expect(output.stderr).not.toContain("Ignoring extra certs")
+    expect(env.NODE_EXTRA_CA_CERTS).toBeUndefined()
+    const result = JSON.parse(output.stdout)
+    expect(result.marker).toEqual(marker)
+    expect(result.nested.code).toBe(0)
+    expect(result.nested.stderr).not.toContain("Ignoring extra certs")
+    expect(JSON.parse(result.nested.stdout).marker).toEqual(marker)
+    expect((await records(dir)).map((record) => record.action)).toEqual(["import-exec"])
+    await writeFile(marker.file, ca)
+    const changed = await child(env, dir)
+    expect(changed.code).toBe(78)
+    expect(changed.stderr).toContain("trust-load-mismatch (file)")
+  },
+)
+
+test.each(["server", "user"] as const)(
+  "a Windows timeout keeps an explicit %s CA and no partial roots",
+  async (source) => {
+    const dir = await directory()
+    const file = join(dir, "original.pem")
+    await writeFile(file, other)
+    let next: NodeJS.ProcessEnv | undefined
+    await runTrustStage({
+      args: [],
+      platform: "win32",
+      directory: dir,
+      env: {
+        ...cleanEnv(),
+        ...(source === "server" ? { OMO_EXTRA_CA_CERTIFICATES: other } : { Node_Extra_CA_Certs: file }),
+      },
+      loadedExtra: () => (source === "user" ? [other] : []),
+      acquire: async () => ({ certificates: [ca], fallbackReason: "helper-timeout", codes: [] }),
+      exec: async (_file, _argv, env) => {
+        next = env
+      },
+    })
+    const env = required(next, "trust launch")
+    const marker = trustMarker(env)
+    expect(marker.owner).toBe(source === "server" ? "server" : "standalone")
+    expect(marker.fallbackReason).toBe("helper-timeout")
+    expect(env.NODE_EXTRA_CA_CERTS).toBe(marker.file)
+    expect(env.Node_Extra_CA_Certs).toBeUndefined()
+    const text = await readFile(marker.file, "utf8")
+    expect(text).toContain(other.trim())
+    expect(text).not.toContain(ca.trim())
+    const output = await child(env, dir)
+    expect(output.code).toBe(0)
+    expect(output.stderr).not.toContain("Ignoring extra certs")
+    expect(JSON.parse(output.stdout).env.NODE_EXTRA_CA_CERTS).toBe(source === "user" ? file : null)
+  },
+)
+
 test("ambiguous Windows extra paths are not a pathless generation or recoverable user input", async () => {
   const dir = await directory()
   const result = await runTrustStage({
