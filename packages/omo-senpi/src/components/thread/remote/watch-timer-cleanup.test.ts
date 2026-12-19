@@ -189,7 +189,15 @@ describe("remote watch and attach pool timer cleanup", () => {
       ms?: number,
       ...rest: unknown[]
     ) => {
-      const handle = origSet(fn, ms, ...rest)
+      let handle!: ReturnType<typeof setTimeout>
+      handle = origSet(
+        (...args: unknown[]) => {
+          liveTracked.delete(handle)
+          fn(...args)
+        },
+        ms,
+        ...rest,
+      )
       if ((ms ?? 0) >= 500) liveTracked.add(handle)
       return handle
     }) as typeof setTimeout
@@ -223,7 +231,7 @@ describe("remote watch and attach pool timer cleanup", () => {
       }
       const port = createDeviceServiceSessions({
         version: "test",
-        lookupCapMs: 500,
+        lookupCapMs: 60_000,
         connect: async () => ({ conn: fakeConn as never, owned: false }),
       })
 
@@ -244,6 +252,86 @@ describe("remote watch and attach pool timer cleanup", () => {
       expect(liveTracked.size).toBe(0)
     } finally {
       for (const handle of liveTracked) origClear(handle)
+      ;(globalThis as unknown as Record<string, unknown>).setTimeout = origSet
+      ;(globalThis as unknown as Record<string, unknown>).clearTimeout = origClear
+    }
+  })
+
+  test("#given an in-flight hung single-probe locate and a completed pending lookup #when port.close() or conn.closed runs #then settleBound and pending lookup timers are cleared immediately", async () => {
+    const origSet = globalThis.setTimeout
+    const origClear = globalThis.clearTimeout
+    const liveLong = new Set<ReturnType<typeof setTimeout>>()
+    ;(globalThis as unknown as Record<string, unknown>).setTimeout = ((
+      fn: (...args: unknown[]) => void,
+      ms?: number,
+      ...rest: unknown[]
+    ) => {
+      let handle!: ReturnType<typeof setTimeout>
+      handle = origSet(
+        (...args: unknown[]) => {
+          liveLong.delete(handle)
+          fn(...args)
+        },
+        ms,
+        ...rest,
+      )
+      if ((ms ?? 0) >= 5_000) liveLong.add(handle)
+      return handle
+    }) as typeof setTimeout
+    ;(globalThis as unknown as Record<string, unknown>).clearTimeout = ((handle?: ReturnType<typeof setTimeout>) => {
+      if (handle !== undefined) liveLong.delete(handle)
+      return origClear(handle)
+    }) as typeof clearTimeout
+
+    try {
+      // Case 1: port.close() while locate is hung clears the 4x lookupCapMs settleBound timer
+      {
+        const fakeConn = {
+          carriesWakeMark: false,
+          takesSingleLocate: true,
+          closed: new Promise<void>(() => {}),
+          close: () => {},
+          locate: () => new Promise<{ readonly key: string }>(() => {}),
+        }
+        const port = createDeviceServiceSessions({
+          version: "test",
+          lookupCapMs: 5_000,
+          connect: async () => ({ conn: fakeConn as never, owned: false }),
+        })
+        void port.lookup?.("dev-1", "dur-hung")
+        await new Promise((resolve) => origSet(resolve, 10))
+        expect(liveLong.size).toBeGreaterThanOrEqual(1)
+        await port.close?.()
+        expect(liveLong.size).toBe(0)
+      }
+
+      // Case 2: conn.closed clears pending lookup expiry timers without waiting for 4x lookupCapMs
+      {
+        let markClosed!: () => void
+        const fakeConn = {
+          carriesWakeMark: false,
+          takesSingleLocate: true,
+          closed: new Promise<void>((resolve) => {
+            markClosed = resolve
+          }),
+          close: () => {},
+          locate: async () => ({ key: "k-2" }),
+        }
+        const port = createDeviceServiceSessions({
+          version: "test",
+          lookupCapMs: 5_000,
+          connect: async () => ({ conn: fakeConn as never, owned: false }),
+        })
+        const looked = await port.lookup?.("dev-1", "dur-2")
+        expect(looked?.kind).toBe("found")
+        await Promise.resolve()
+        expect(liveLong.size).toBeGreaterThanOrEqual(1)
+        markClosed()
+        await new Promise((resolve) => origSet(resolve, 10))
+        expect(liveLong.size).toBe(0)
+      }
+    } finally {
+      for (const handle of liveLong) origClear(handle)
       ;(globalThis as unknown as Record<string, unknown>).setTimeout = origSet
       ;(globalThis as unknown as Record<string, unknown>).clearTimeout = origClear
     }

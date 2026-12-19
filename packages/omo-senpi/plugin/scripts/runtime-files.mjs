@@ -288,7 +288,9 @@ export const SDK_RUNTIME_CHUNKS = {
   // and engine-state reader the threads and signIn files share) + 2 KB margin; bun 1.4.5
   // 748,303 with #16991, measured (bun 1.4.4): dev f4fa2f855c's committed chunks at 744,790 -> 746,255 (+1,465: the
   // refused-delete store error and the exit-11 projection the account files share) + 2 KB margin.
-  ceiling: 748_303,
+  // 751,753 with #17136 (#13858), measured (bun 1.4.5): dev 8f14ca70ae's committed chunks at 748,098 -> 749,705
+  // (+1,607: held_by_device_service code and Session.forgetUncertainLocal shared by account & signIn) + 2 KB margin.
+  ceiling: 751_753,
   staticSet: "omo-sdk-chunks-static-modules.json",
 }
 

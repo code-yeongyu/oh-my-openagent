@@ -2,8 +2,8 @@
 import { LocalApiError } from "../../../../device-service-core/src/wire.js";
 import type { RemoteFailure } from "./types.js";
 /**
- * The one code list of the remote module (design v8-core r2, B1): the thread taxonomy's codes with their names unchanged
- * (thread/errors.ts), plus exactly the codes below. `unsupported` is reused with `details.feature`.
+ * Remote wire codes include every thread code a peer can return, including historical ones.
+ * The device SDK also uses `transport_closed` for a lost connection.
  */
 export declare const REMOTE_CODES: readonly ["invalid_arguments", "caller_context_missing", "not_found", "reply_target_mismatch", "ambiguous_target", "scope_denied", "name_conflict", "not_resumable", "target_retired", "orphaned", "foreign_live_owner", "no_active_turn", "turn_conflict", "turn_active", "not_steerable", "message_too_large", "queue_full", "cursor_invalid", "cursor_stale", "idempotency_conflict", "idempotency_in_progress", "idempotency_uncertain", "delivered_unconfirmed", "prompt_not_started", "approval_unavailable", "approval_route_locked", "partial_commit", "unsupported", "overloaded", "transport_closed", "device_unavailable", "internal_error", "model_not_found", "model_ambiguous", "thinking_level_unsupported", "loop_detected", "pair_loop_guard", "chain_count_limit", "device_offline", "relay_requires_paid_plan", "device_service_unavailable", "signed_out", "alias_taken", "gateway_schema_too_new", "cancelled", "not_creator", "metadata_too_large", "not_applied", "timeout", "session_ended", "sender_not_allowed", "local_only", "host_not_answering", "no_transport", "undelivered", "transport_expired", "unconfirmed", "host_error"];
 export type RemoteCode = (typeof REMOTE_CODES)[number];

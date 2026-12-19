@@ -8,6 +8,7 @@ const THREADS_ONLY = ["threads"] as const
 export const CODE_NAMESPACES: { readonly [Code in keyof typeof OMO_CODE_REGISTRY]: readonly Namespace[] } = {
   accounts_unreachable: ["account", "devices"],
   already_signed_in: ["account"],
+  held_by_device_service: ["account"],
   device_limit: ["account", "devices"],
   machine_exists: ["account", "devices"],
   account_mismatch: ["sync"],

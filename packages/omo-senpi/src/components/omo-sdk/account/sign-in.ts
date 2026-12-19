@@ -4,6 +4,7 @@ import type { SignedIn, SignInOptions, SignInProcess, UserCode } from "./types"
 
 const SIGN_IN_CODES = [
   "already_signed_in",
+  "held_by_device_service",
   "approval_expired",
   "approval_denied",
   "device_limit",
@@ -78,6 +79,7 @@ export async function runSignIn(
   const stdin = JSON.stringify({
     ...(options.deviceName === undefined ? {} : { deviceName: options.deviceName }),
     ...(options.replace === true ? { replace: true } : {}),
+    ...(options.startOver === true ? { startOver: true } : {}),
     custodyRecordedByCaller: true,
   })
   try {
