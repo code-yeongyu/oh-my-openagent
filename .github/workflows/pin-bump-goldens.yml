@@ -51,6 +51,7 @@ jobs:
           base="$(git show "$BASE_SHA:package.json" | jq -r '.devDependencies["@code-yeongyu/senpi"] // ""')"
           head="$(jq -r '.devDependencies["@code-yeongyu/senpi"] // ""' package.json)"
           echo "senpi pin: $base -> $head"
+          echo "version=$head" >> "$GITHUB_OUTPUT"
           echo "changed=$([ "$base" != "$head" ] && echo true || echo false)" >> "$GITHUB_OUTPUT"
 
       - uses: actions/setup-node@v7
@@ -63,20 +64,8 @@ jobs:
         with:
           bun-version: "1.4.4"
 
-      - name: Install dependencies and build the Senpi plugin
+      - name: Prepare the EQ harness and language server
         if: steps.pin.outputs.changed == 'true'
-        run: |
-          bun install --frozen-lockfile --ignore-scripts
-          bun run build:senpi-plugin
-
-      # Same harness, pins and inputs as ci.yml senpi-eq, in record mode: written only when both repeats agree.
-      - name: Rewrite runtime-build.json from the installed Senpi package
-        if: steps.pin.outputs.changed == 'true'
-        run: node script/update-senpi-runtime-build.mjs
-
-      - name: Re-record EQ.omo E21-E24 and the sdk-parity goldens
-        if: steps.pin.outputs.changed == 'true'
-        shell: bash
         env:
           SENPI_EQ_HARNESS_SHA: 9bc2e9f5ce0122ffedaa1d502e2e6c30020af97f
         run: |
@@ -87,12 +76,16 @@ jobs:
           git -C "$RUNNER_TEMP/senpi-eq" -c advice.detachedHead=false checkout -q FETCH_HEAD
           npm install --prefix "$RUNNER_TEMP/eq-lsp" --no-save --no-audit --no-fund typescript-language-server@5.3.0 typescript@5.9.3
           npm --prefix packages/omo-codex/plugin ci --ignore-scripts --no-audit --no-fund
-          node packages/omo-senpi/scripts/qa/fused-equivalence-e2e.mjs --record --repeat 2 --placement fused \
-            --senpi-repo "$RUNNER_TEMP/senpi-eq" --lsp-dir "$RUNNER_TEMP/eq-lsp/node_modules/.bin" \
-            --evidence-dir "$RUNNER_TEMP/eq-omo"
-          bun script/sdk-parity/scenario-run.ts --out script/sdk-parity/goldens.json
-          bun test packages/omo-senpi/scripts/qa/fused-equivalence-golden-freshness.test.mjs
-          git status --short -- packages/omo-senpi/scripts/qa/fused-equivalence-golden script/sdk-parity/goldens.json
+
+      # REG-016: the bot uses the same atomic transaction as a human pin bump. It owns pins, lockfile, runtime id,
+      # recordings and the freshness gate before the push job can collect a patch.
+      - name: Run the atomic Senpi pin-bump transaction
+        if: steps.pin.outputs.changed == 'true'
+        env:
+          SENPI_EQ_REPO: ${{ runner.temp }}/senpi-eq
+          SENPI_EQ_LSP_DIR: ${{ runner.temp }}/eq-lsp/node_modules/.bin
+          SENPI_EQ_EVIDENCE_DIR: ${{ runner.temp }}/eq-omo
+        run: bun run pin-bump:senpi "${{ steps.pin.outputs.version }}"
 
       - name: Collect the re-recorded goldens
         id: goldens

@@ -48,6 +48,13 @@ jobs:
           fi
           bun "$gate/senpi-pin-guard.ts" pr
 
+      # REG-016: keep the runtime identity check in this fast (~40s) guard so a stale buildId is red before merge,
+      # instead of waiting for the long senpi-eq leg after the branch has already landed.
+      - name: Check the installed Senpi runtime build golden
+        run: |
+          bun install --frozen-lockfile --ignore-scripts
+          bun test packages/omo-senpi/scripts/qa/fused-equivalence-golden-freshness.test.mjs
+
       - name: Write job summary
         if: always()
         env:
