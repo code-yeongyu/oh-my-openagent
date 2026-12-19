@@ -1,3 +1,51 @@
+## 2026-12-19 - Retire released wake leases (#17221)
+
+The gateway distinguishes a queued request from a live lease and preserves the generation floor across deletion and restart.
+
+## 2026-12-19 - Recover once when a watch read races a detach (#17201)
+
+The watch lets a queued end handle recovery and keeps the retry delay for transient failures. A session that has moved is located directly by its durable ID.
+
+## 2026-12-18 - Preserve status order across a queued snapshot (#17199)
+
+Queue compaction keeps the latest status on the same side of a snapshot as it appeared on the wire. Repeated sequences in that attachment are ignored.
+
+## 2026-12-18 - Coalesce pending watch recovery reads (#17197)
+
+When another burst arrives during a recovery read, the watch still schedules one follow-up for the newer records.
+
+## 2026-12-18 - Stop a remote watch during delivery or recovery (#17196)
+
+The session watch checks for cancellation after each listener and after a replacement attach succeeds or fails. Other watches sharing that attach can still recover.
+
+## 2026-12-18 - Defer retention marker unlinks and sweep schedule until commit (#17153)
+
+`sweepRetentionIfDue` now returns a post-commit callback that `enqueue` and `toolReceiptBegin` execute only after `COMMIT` (or register on `ctx.afterCommit` for joined extension transactions), keeping wake markers and sweep scheduling consistent across rollbacks.
+
+## 2026-12-18 - Avoid correlated receipt scans during gateway delivery retention (#17148)
+
+`sweepRetention` now filters live receipt references with `d.delivery_id NOT IN (SELECT r.delivery_id FROM receipts r WHERE r.delivery_id IS NOT NULL)` so SQLite materializes non-null delivery references once per sweep instead of scanning the full `receipts` table for each candidate delivery under `BEGIN IMMEDIATE`.
+
+## 2026-12-18 - Mark successful remote send replays without a delivery ID (#17146)
+
+`reconcileRemoteReceipt` now sets `deduplicated: true` when returning a saved remote delivery success that has no usable `delivery_id`, matching the documented idempotency contract across CLI, SDK, and plugin bundles.
+
+## 2026-12-18 - Read settled CLI and peer delivery outcomes without the write lock (#17162)
+
+`receiptOutcome` now returns already applied and refused delivery outcomes directly from the schema-checked read snapshot for non-session principals, and `receiptOutcomes` re-enters a checked read snapshot if an earlier item in the batch opened a write transaction. Session receipt writeback and pending delivery reconciliation continue to use write transactions.
+
+## 2026-12-18 - Align the device client with desktop (#17090)
+
+The local API client preserves optional roster fields, validates listing options and recognizes the service's typed offline refusal. Existing default requests stay the same.
+
+## 2026-12-18 - Check control endpoint support before writing a session header (#9728)
+
+The thread gateway skips registration for print, JSON and RPC sessions without a public host socket. Interactive terminals and socket hosts still persist the header before they accept deliveries.
+
+## 2026-12-18 - Harden ulw-research verification gates and injection defense (#17127)
+
+Adopted `insane-research` `v2.10.0..v2.14.0` patterns in `ulw-research`: web-collection lanes preserve `untrusted_content: true` and masked `content_origin` while reporting suspected prompt injections to `injection_report.json`; high-risk non-code claims require verbatim quotes and `EV-###` line-range locators with verified-evidence-ratio grade ceilings (`A >= 90%`, `B >= 75%`, `C >= 60%`, `D >= 40%`, `F < 40%`); and wave collection targets `8-10` concurrent lanes (`12` max) with automatic 429 backoff.
+
 ## 2026-12-17 - Keep parked-time lookups complete and bounded (#17034)
 
 The four lookup readers now take endpoints that device enumeration adds after they start. Each listing read runs on its own cancellable connection, which closes at the deadline, on caller cancellation, or once every wanted session is found. Shared attachments stay open. A failed read keeps the existing summary, and mutations are never replayed.
