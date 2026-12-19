@@ -43,7 +43,7 @@ function run(command, args, cwd) {
   execFileSync(command, args, { cwd, stdio: "inherit" })
 }
 
-export function pinBump(root, version) {
+function pinBump(root, version) {
   if (!CALVER.test(version)) throw new Error(`invalid Senpi CalVer: ${version}`)
   const files = execFileSync("git", ["ls-files", "**/package.json", "package.json"], { cwd: root, encoding: "utf8" })
     .trim()
