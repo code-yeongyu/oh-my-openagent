@@ -94,7 +94,13 @@ export class Sql {
     } finally {
       this.params = []
     }
-    return Number(this.all(["n"], "SELECT changes() AS n")[0]?.n ?? 0)
+    this.sinkRows = []
+    try {
+      this.db.exec("SELECT gw_sink(0, changes())")
+      return Number(this.sinkRows[0]?.[1] ?? 0)
+    } finally {
+      this.sinkRows = []
+    }
   }
 
   all(columns: readonly string[], sql: string, params: readonly SqlValue[] = [], orderBy?: string): SqlRow[] {
@@ -106,12 +112,19 @@ export class Sql {
         `SELECT gw_sink(${ordinal}, ${columns.join(", ")}) FROM (${bind(sql)}\n)${orderBy === undefined ? "" : ` ORDER BY ${orderBy}`}`,
       )
       const rows =
-        orderBy === undefined
+        orderBy === undefined || this.sinkRows.length <= 1
           ? this.sinkRows
           : this.sinkRows.toSorted((left, right) => Number(left[0]) - Number(right[0]))
-      return rows.map((values) =>
-        Object.fromEntries(columns.map((column, index) => [column, values[index + 1] ?? null])),
-      )
+      const result: SqlRow[] = []
+      for (const values of rows) {
+        const row: Record<string, unknown> = {}
+        for (let c = 0; c < columns.length; c++) {
+          const column = columns[c]
+          if (column !== undefined) row[column] = values[c + 1] ?? null
+        }
+        result.push(row)
+      }
+      return result
     } finally {
       this.params = []
       this.sinkRows = []
@@ -123,10 +136,21 @@ export class Sql {
   }
 }
 
+const BIND_CACHE_MAX = 512
+const boundSqlCache = new Map<string, string>()
+
 function bind(sql: string): string {
+  if (!sql.includes("?")) return sql
+  const cached = boundSqlCache.get(sql)
+  if (cached !== undefined) return cached
   let index = 0
   let bound = ""
   for (const token of sqlTokens(sql)) bound += token.kind === "parameter" ? `gw_p(${index++})` : token.text
+  if (boundSqlCache.size >= BIND_CACHE_MAX) {
+    const oldest = boundSqlCache.keys().next().value
+    if (oldest !== undefined) boundSqlCache.delete(oldest)
+  }
+  boundSqlCache.set(sql, bound)
   return bound
 }
 
