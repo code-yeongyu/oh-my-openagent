@@ -62,6 +62,38 @@ export function receiptWindowField(value: Record<string, unknown>) {
       )
 }
 
+const MSG_FIELDS: Readonly<Record<string, "message" | "prompt">> = {
+  thread_send: "message",
+  thread_handoff: "message",
+  thread_create: "prompt",
+}
+
+export const oversizedMessageError = (field: "message" | "prompt", bytes: number, limit = 32768) => ({
+  code: "message_too_large" as const,
+  message: `${field} exceeds ${limit} UTF-8 bytes (${bytes}).`,
+  next_action: `Keep ${field} within ${limit} UTF-8 bytes.`,
+  details: { field, bytes, limit },
+})
+
+export function checkThreadMessageSize(
+  tool: string | undefined,
+  value: Record<string, unknown>,
+  accepts: (withinLimit: Record<string, unknown>) => boolean,
+  limit = 32768,
+) {
+  const field = tool ? MSG_FIELDS[tool] : undefined
+  if (!field) return
+  const raw = value[field]
+  const obj =
+    field === "prompt" && raw && typeof raw === "object" && !Array.isArray(raw)
+      ? (raw as Record<string, unknown>)
+      : undefined
+  const text = obj ? obj.message : raw
+  const bytes = typeof text === "string" ? Buffer.byteLength(text) : 0
+  if (bytes > limit && accepts({ ...value, [field]: obj ? { ...obj, message: "x" } : "x" }))
+    return oversizedMessageError(field, bytes, limit)
+}
+
 export function normalizeThreadFields(
   name: string | undefined,
   input: Record<string, unknown>,

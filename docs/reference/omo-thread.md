@@ -139,7 +139,7 @@ Every send is checked against fixed budgets, which no setting raises:
 
 | Guard | Limit | Answer |
 | --- | --- | --- |
-| Message size | 1 MiB for `send` | `message_too_large` |
+| Message size | 32 KiB (32,768 UTF-8 bytes) across thread tools, SDK and CLI (`send`, `create` prompt, `handoff`); 1 MiB independent gateway engine safety bound | `message_too_large` |
 | Backlog of one target | 128 undelivered follow-up/auto messages or 1 MiB; steers have their own 16 / 256 KiB; an expired message no longer counts, also while the target is not running | `queue_full` (details: held count, how many the session holds vs the gateway, oldest age, reason, `target_running`, and `frees_at`: when the oldest queued message expires and frees a slot) |
 | One sender to one target (the loop guard) | bursts of 8, then one every 5 s | `pair_loop_guard` with `burst`, `window_ms` and `retry_after_ms` |
 | One causal chain (a message and the messages it caused) | no count limit; each delivery records its hop | - |
