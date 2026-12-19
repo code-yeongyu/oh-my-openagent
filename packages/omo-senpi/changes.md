@@ -1,3 +1,7 @@
+## 2026-12-19 - Keep the memory deadline across clock changes (#16423)
+
+The supervisor and bootstrap record the first deadline crossing in the run directory before signalling. Each attempt has its own record. A normal termination signal is not a timeout. If the supervisor dies after sending a deadline signal, the bootstrap still enforces the grace period.
+
 ## 2026-12-19 - Retire released wake leases (#17221)
 
 The gateway distinguishes a queued request from a live lease and preserves the generation floor across deletion and restart.
