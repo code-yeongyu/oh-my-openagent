@@ -2,6 +2,7 @@ import { describe, expect, test } from "bun:test"
 
 import type { CredentialStore } from "../keystore"
 import { createSession } from "../session"
+import type { DeviceServiceHandoff } from "../session"
 import { clock, fakeApi, grant, memorySecrets, minted, refusal, temporaryHome } from "../test-support"
 import type { CustodyLog } from "./custody-log"
 import { accountSignIn } from "./sign-in"
@@ -51,6 +52,7 @@ function run(
     readonly onUserCode?: (signal?: AbortSignal) => void | Promise<void>
     readonly setUp?: (signal?: AbortSignal) => Promise<"on">
     readonly store?: CredentialStore
+    readonly deviceService?: DeviceServiceHandoff
   } = {},
 ) {
   const store = extra.store ?? w.store
@@ -60,6 +62,7 @@ function run(
     home: w.home,
     signal: w.controller.signal,
     beforeKeysDiscarded: async () => undefined,
+    ...(extra.deviceService === undefined ? {} : { deviceService: extra.deviceService }),
   })
   return accountSignIn(
     {
@@ -68,6 +71,7 @@ function run(
       store,
       accountsOpen: false,
       custody: w.custody,
+      ...(extra.deviceService === undefined ? {} : { deviceService: extra.deviceService }),
       ...(extra.setUp === undefined ? {} : { setUpDeviceService: extra.setUp }),
       ...clock(),
     },
@@ -91,6 +95,26 @@ test("#given a sign-in that completes #then its custody record closes ok", async
   const w = await world()
   expect(await run(w, { setUp: async () => "on" })).toMatchObject({ kind: "ok", value: { deviceService: "on" } })
   expect(w.records).toEqual(["ok"])
+})
+
+test("#given a held device #then replacement requires explicit consent and rejects a different device id", async () => {
+  const w = await world({
+    token: () => refusal("machine_exists", { deviceId: "different-device", deviceName: "Other" }, 409),
+  })
+  const held: DeviceServiceHandoff = {
+    adopt: async () => undefined,
+    forget: async () => undefined,
+    machineDevice: async () => ({ kind: "held", device: { id: "held-device", name: "Relay" } }),
+  }
+  const refused = await run(w, { deviceService: held })
+  expect(refused.kind).toBe("refused")
+  expect(w.calls.filter((path) => path === "/v1/device/code")).toHaveLength(1)
+
+  const consented = await run(w, {
+    deviceService: held,
+    onUserCode: () => undefined,
+  })
+  expect(consented.kind).toBe("refused")
 })
 
 describe("an onUserCode that rejects (#14523)", () => {

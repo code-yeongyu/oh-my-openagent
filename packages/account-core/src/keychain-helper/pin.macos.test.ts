@@ -1,43 +1,77 @@
-import { describe, expect, test } from "bun:test"
-import { copyFile, mkdtemp, readdir, rename } from "node:fs/promises"
+import { afterEach, beforeEach, describe, expect, test } from "bun:test"
+import { copyFileSync, existsSync, mkdtempSync, readFileSync, readdirSync, rmSync, writeFileSync } from "node:fs"
 import { tmpdir } from "node:os"
 import { join } from "node:path"
-import { execFile } from "node:child_process"
-import { promisify } from "node:util"
+import { pinVerifiedCopy } from "./pin"
+import { createHarness, type Harness } from "../../../omo-native/test/keychain-helper.test-support"
 
-const run = promisify(execFile)
-const enabled = process.platform === "darwin" && process.env.OMO_REAL_MACOS_KEYCHAIN === "1"
-const binary = process.env.OMO_TEST_OMO_BINARY
-const replacement = process.env.OMO_TEST_OMO_BINARY_REPLACEMENT
+const valid = async () => "valid" as const
+const roots: string[] = []
 
-describe.skipIf(!enabled || binary === undefined || replacement === undefined)(
-  "real macOS keychain upgrade boundary (#17302/#17021)",
-  () => {
-    test("sign-in survives replacing the omo binary without a prompt", async () => {
-      const first = await run(binary!, ["account", "show", "--json"], { timeout: 20_000 })
-      expect(JSON.parse(first.stdout).signedIn).toBe(true)
-      const staging = `${binary}.upgrade-${process.pid}`
-      await copyFile(replacement!, staging)
-      await rename(staging, binary!)
-      const started = Date.now()
-      const second = await run(binary!, ["account", "show", "--json"], {
-        timeout: 20_000,
-        env: { ...process.env, TMPDIR: undefined },
-      })
-      expect(Date.now() - started).toBeLessThan(20_000)
-      expect(second.stderr).not.toMatch(/keychain|approval|prompt/i)
-      expect(JSON.parse(second.stdout).signedIn).toBe(true)
-    })
+describe.skipIf(process.platform !== "darwin")("real macOS keychain helper upgrade boundary (#17302/#17021)", () => {
+  let harness: Harness
+  let home: string
+  let source: string
 
-    test("unset or shared TMPDIR never receives the pinned helper", async () => {
-      const scratch = await mkdtemp(join(tmpdir(), "omo-keychain-boundary-"))
-      const before = await readdir(scratch)
-      const result = await run(binary!, ["account", "show", "--json"], {
-        timeout: 20_000,
-        env: { ...process.env, TMPDIR: scratch },
-      })
-      expect(JSON.parse(result.stdout).signedIn).toBe(true)
-      expect(await readdir(scratch)).toEqual(before)
-    })
-  },
-)
+  beforeEach(async () => {
+    harness = await createHarness()
+    home = mkdtempSync(join(tmpdir(), "omo-account-macos-home-"))
+    roots.push(home)
+    source = join(harness.dir, "omo-keychain-source")
+    writeFileSync(source, readFileSync(harness.helper))
+  })
+
+  afterEach(async () => {
+    await harness.dispose()
+    for (const root of roots.splice(0)) rmSync(root, { recursive: true, force: true })
+  })
+
+  test("sign-in survives replacing the helper binary and account show reads the same item", async () => {
+    const previousHome = process.env.HOME
+    process.env.HOME = home
+    try {
+      const first = await pinVerifiedCopy(source, valid)
+      expect(first.kind).toBe("pinned")
+      if (first.kind !== "pinned") return
+      const written = await harness.run(
+        { v: 1, verb: "write", account: "a".repeat(64), value: "signed-in" },
+        { binary: first.path },
+      )
+      expect(written.reply).toMatchObject({ ok: true })
+      const replacement = await harness.buildFlavor("omo-keychain-replacement", { flavor: "test" })
+      copyFileSync(replacement, source)
+      const second = await pinVerifiedCopy(source, valid)
+      expect(second.kind).toBe("pinned")
+      if (second.kind !== "pinned") return
+      const read = await harness.run({ v: 1, verb: "read", account: "a".repeat(64) }, { binary: second.path })
+      expect(read.reply).toMatchObject({ ok: true, value: "signed-in" })
+    } finally {
+      if (previousHome === undefined) delete process.env.HOME
+      else process.env.HOME = previousHome
+    }
+  })
+
+  test("unset or shared TMPDIR never receives the pinned helper", async () => {
+    const shared = mkdtempSync(join(tmpdir(), "omo-shared-tmp-"))
+    roots.push(shared)
+    const previousHome = process.env.HOME
+    const previousTmp = process.env.TMPDIR
+    process.env.HOME = home
+    process.env.TMPDIR = shared
+    try {
+      const before = readdirSync(shared)
+      const result = await pinVerifiedCopy(source, valid)
+      expect(result.kind).toBe("pinned")
+      expect(readdirSync(shared)).toEqual(before)
+      if (result.kind === "pinned") {
+        expect(result.path).toBe(join(home, "Library", "Application Support", "omo", "keychain-helper", "omo-keychain"))
+        expect(existsSync(result.path)).toBe(true)
+      }
+    } finally {
+      if (previousHome === undefined) delete process.env.HOME
+      else process.env.HOME = previousHome
+      if (previousTmp === undefined) delete process.env.TMPDIR
+      else process.env.TMPDIR = previousTmp
+    }
+  })
+})

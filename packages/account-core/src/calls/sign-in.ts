@@ -151,7 +151,7 @@ async function signIn(deps: SignInDependencies, request: SignInRequest): Promise
         return null
       })
     const result = await signInByRoute(deps.session, {
-      ...(request.method === "browser" && request.openBrowser !== false
+      ...(request.method === "browser" && request.openBrowser !== false && preflight.heldDevice === undefined
         ? {
             loopback: {
               accounts: request.accounts ?? DEFAULT_ACCOUNTS_ORIGIN,
@@ -168,10 +168,15 @@ async function signIn(deps: SignInDependencies, request: SignInRequest): Promise
         platform,
         chooseDevice,
         replaceDevice: async (existing) => {
-          if (preflight.heldDevice !== undefined && existing.deviceId === preflight.heldDevice.id) return true
+          // A device-service-held identity is a safety constraint, not consent. Never silently answer the
+          // #14032 replacement prompt: replacing a machine device is an explicit user decision. When repair
+          // is requested, only the exact held identity may be offered to that decision; a different ID would
+          // strand the relay address and must remain refused.
+          if (preflight.heldDevice !== undefined && existing.deviceId !== preflight.heldDevice.id) return false
           return (request.replaceDevice ?? (async () => false))(existing)
         },
         ...(request.minted === undefined ? {} : { minted: request.minted }),
+        ...(preflight.heldDevice === undefined ? {} : { expectedDeviceId: preflight.heldDevice.id }),
         ...(digest === undefined ? {} : { machineDigest: digest }),
         ...(deps.now === undefined ? {} : { now: deps.now }),
         ...(deps.sleep === undefined ? {} : { sleep: deps.sleep }),

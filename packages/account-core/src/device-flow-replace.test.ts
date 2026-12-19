@@ -119,4 +119,32 @@ describe("replacing this computer's earlier device on machine_exists", () => {
     expect(run.offered).toHaveLength(1)
     expect(run.secrets.writes).toHaveLength(0)
   })
+
+  test("a repair refuses a grant for a different device and unlinks it", async () => {
+    const secrets = memorySecrets()
+    const api = fakeApi(async (request) => {
+      const path = new URL(request.url).pathname
+      if (path === "/v1/device/code") return Response.json(minted)
+      if (path === "/v1/device/token") return Response.json({ ...grant, device: { id: "new-device", name: "New" } })
+      if (path === "/v1/devices/new-device" && request.method === "DELETE") return new Response(null, { status: 204 })
+      return new Response(null, { status: 404 })
+    })
+    const session = createSession({
+      api,
+      store: secrets.store(api),
+      home: await temporaryHome(),
+    })
+    await expect(
+      loginDevice(session, {
+        name: "Test CLI",
+        platform: "linux",
+        ...clock(),
+        show: () => undefined,
+        chooseDevice: async () => null,
+        replaceDevice: async () => true,
+        expectedDeviceId: "dev-earlier",
+      }),
+    ).rejects.toThrow("must keep its existing device dev-earlier")
+    expect(await secrets.store(api).read()).toBeNull()
+  })
 })

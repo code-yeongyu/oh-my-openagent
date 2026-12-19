@@ -329,5 +329,16 @@ describe("single machine-device truth table for split-brain repair", () => {
       if (item.error) await expect(outcome).rejects.toBeInstanceOf(MachineAlreadySignedIn)
       else await expect(outcome).resolves.toEqual(item.result)
     }
+    await expect(
+      refuseSecondMachineDevice(
+        createSession({
+          api: fakeApi(() => new Response(null, { status: 204 })),
+          store: unreadableStore,
+          home: await temporaryHome(),
+          beforeKeysDiscarded: async () => undefined,
+        }),
+        service({ kind: "unknown", reason: "offline" }),
+      ),
+    ).rejects.toBeInstanceOf(MachineCredentialUnreadable)
   })
 })

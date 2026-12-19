@@ -96,7 +96,8 @@ export async function refuseSecondMachineDevice(
   }
   // An account record with an unreadable/missing credential is signed out locally. Allow re-authentication so
   // session.save() can replace the damaged item on the same device instead of forcing `omo logout`.
-  // The service will enforce same-device identity during enrollment; the local stale record must never block repair.
+  // The login flow carries this exact identity and rejects any different grant; the local stale record must never
+  // block repair.
   if (damaged === "unreadable") {
     if (held.kind === "unknown") throw unreadableRefusal(undefined)
     return held.kind === "held" ? held.device : undefined

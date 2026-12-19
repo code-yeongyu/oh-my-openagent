@@ -2,6 +2,7 @@ import { createHash } from "node:crypto"
 import { afterEach, describe, expect, test } from "bun:test"
 import {
   chmodSync,
+  chownSync,
   lstatSync,
   mkdirSync,
   mkdtempSync,
@@ -135,12 +136,29 @@ describe("pinned helper copies (#11586 review LOWs)", () => {
     mkdirSync(pins, { mode: 0o755 })
     writeFileSync(source, "signed helper")
     expect((await pinVerifiedCopy(source, alwaysValid, pins)).kind).toBe("unavailable")
-    if ((process.getuid?.() ?? 0) !== 0) {
+    if ((process.getuid?.() ?? 0) === 0) {
+      chmodSync(pins, 0o700)
+      chownSync(pins, 1, 1)
+      expect((await pinVerifiedCopy(source, alwaysValid, pins)).kind).toBe("unavailable")
+    } else {
       chmodSync(pins, 0o700)
       // chown is intentionally not used in the test; a non-root runner cannot manufacture a foreign owner safely.
       expect(lstatSync(pins).uid).toBe(process.getuid?.())
     }
   })
+
+  test.skipIf(!posixPermissions || (process.getuid?.() ?? 0) !== 0)(
+    "rejects a helper directory whose parent is owned by another uid",
+    async () => {
+      const root = tempRoot()
+      const source = join(root, "omo-keychain")
+      const pins = join(root, "pins")
+      mkdirSync(pins, { mode: 0o700 })
+      writeFileSync(source, "signed helper")
+      chownSync(root, 1, 1)
+      expect((await pinVerifiedCopy(source, alwaysValid, pins)).kind).toBe("unavailable")
+    },
+  )
 
   test.skipIf(!posixPermissions)("replaces a target symlink itself and leaves a regular private helper", async () => {
     const root = tempRoot()
@@ -172,6 +190,20 @@ describe("pinned helper copies (#11586 review LOWs)", () => {
     writeFileSync(source, "signed helper")
     const previous = process.env.OMO_HOME
     process.env.OMO_HOME = join(tmpdir(), "omo-home-under-tmp")
+    try {
+      expect((await pinVerifiedCopy(source, alwaysValid)).kind).toBe("unavailable")
+    } finally {
+      if (previous === undefined) delete process.env.OMO_HOME
+      else process.env.OMO_HOME = previous
+    }
+  })
+
+  test.skipIf(!posixPermissions)("rejects OMO_HOME through macOS /private/tmp alias", async () => {
+    const root = tempRoot()
+    const source = join(root, "omo-keychain")
+    writeFileSync(source, "signed helper")
+    const previous = process.env.OMO_HOME
+    process.env.OMO_HOME = join("/private/tmp", "omo-home-under-tmp")
     try {
       expect((await pinVerifiedCopy(source, alwaysValid)).kind).toBe("unavailable")
     } finally {
