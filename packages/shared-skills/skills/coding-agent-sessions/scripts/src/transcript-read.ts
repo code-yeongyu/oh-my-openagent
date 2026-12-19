@@ -8,6 +8,7 @@ import { resolveOne, type ScopeInput } from "./ops.ts"
 import { fail, ok, type Ok, type OpError } from "./results.ts"
 import { childCounts, type SessionRow, toRow } from "./rows.ts"
 import type { Runtime } from "./runtime.ts"
+import { isAgyDbPath, readAgyDb } from "./sources/agy-db.ts"
 
 const DEFAULT_SLICE_BYTES = 32_768
 const MAX_SLICE_BYTES = 1_048_576
@@ -32,7 +33,12 @@ export type ReadResult =
     }>
   | OpError
 
-type Window = { readonly start: number; readonly bytes: Uint8Array; readonly size: number }
+type Window = {
+  readonly start: number
+  readonly bytes: Uint8Array
+  readonly size: number
+  readonly atLineStart?: boolean
+}
 
 async function readWindow(path: string, from: "head" | "tail", maxBytes: number): Promise<Window> {
   const handle = await open(path, "r")
@@ -54,9 +60,9 @@ function sliceEvents(
   from: "head" | "tail",
 ): { readonly events: SliceEvent[]; readonly end: number; readonly first: number } {
   const { bytes, start, size } = window
-  let cursor = from === "tail" && start > 0 ? bytes.indexOf(10) + 1 : 0
-  if (from === "tail" && start > 0 && cursor === 0)
-    return { events: [], end: start + bytes.length, first: start + bytes.length }
+  const partialTail = from === "tail" && start > 0 && window.atLineStart !== true
+  let cursor = partialTail ? bytes.indexOf(10) + 1 : 0
+  if (partialTail && cursor === 0) return { events: [], end: start + bytes.length, first: start + bytes.length }
   const first = start + cursor
   const events: SliceEvent[] = []
   const decoder = new TextDecoder("utf-8", { fatal: false })
@@ -88,12 +94,12 @@ async function locate(input: ReadInput, runtime: Runtime): Promise<Target | OpEr
         `no file at ${input.path}`,
         "Take path from a current sessions.list or sessions.search row.",
       )
-    if (!input.path.endsWith(".jsonl")) return notJsonl(input.path)
+    if (!input.path.endsWith(".jsonl") && !isAgyDbPath(input.path)) return notJsonl(input.path)
     return { path: input.path, session: null }
   }
   const found = await resolveOne({ ...input, session: input.session ?? "" }, runtime)
   if ("kind" in found) return found
-  if (!found.path.endsWith(".jsonl")) return notJsonl(found.path)
+  if (!found.path.endsWith(".jsonl") && !isAgyDbPath(found.path)) return notJsonl(found.path)
   return { path: found.path, session: toRow(found, childCounts([found])) }
 }
 
@@ -116,7 +122,22 @@ export async function transcriptRead(input: ReadInput, runtime: Runtime): Promis
   const target = await locate(input, runtime)
   if ("kind" in target) return target
   const from = input.from ?? "tail"
-  const window = await readWindow(target.path, from, maxBytes)
+  let window: Window
+  if (isAgyDbPath(target.path)) {
+    const rows = readAgyDb(target.path)
+    if ("kind" in rows) return rows
+    // Offsets refer to this normalized JSONL projection, not SQLite pages. No projected file is written.
+    const bytes = new TextEncoder().encode(rows.map((row) => `${JSON.stringify(row)}\n`).join(""))
+    const start = from === "head" ? 0 : Math.max(0, bytes.length - maxBytes)
+    window = {
+      start,
+      bytes: bytes.subarray(start, start + maxBytes),
+      size: bytes.length,
+      atLineStart: start === 0 || bytes[start - 1] === 10,
+    }
+  } else {
+    window = await readWindow(target.path, from, maxBytes)
+  }
   const { events, end, first } = sliceEvents(window, from)
   return ok({
     session: target.session,

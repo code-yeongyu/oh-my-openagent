@@ -1,21 +1,47 @@
 // Read-only access to the SQLite stores other agents own. A store is never written: it is opened read-only with
 // query_only on. A store left with a WAL file and no -shm would get a -shm created next to it by any open, so such a
 // store is copied into a temporary folder, read there, and the copy is removed.
-import { Database, type SQLQueryBindings } from "bun:sqlite"
-import { copyFileSync, existsSync, mkdtempSync, rmSync, statSync } from "node:fs"
+import { constants, Database, type SQLQueryBindings } from "bun:sqlite"
+import {
+  closeSync,
+  copyFileSync,
+  existsSync,
+  mkdtempSync,
+  openSync,
+  readSync,
+  realpathSync,
+  rmSync,
+  statSync,
+} from "node:fs"
 import { tmpdir } from "node:os"
 import { basename, join } from "node:path"
+import { pathToFileURL } from "node:url"
 
 export type SqlValue = string | number | bigint | boolean | Uint8Array | null
 export type SqlRow = { readonly [column: string]: SqlValue }
 
-export type ReadDb = {
-  all(sql: string, params?: readonly SQLQueryBindings[]): readonly SqlRow[]
-}
+export type ReadDb = { all(sql: string, params?: readonly SQLQueryBindings[]): readonly SqlRow[] }
 
 function coldWal(path: string): boolean {
-  const wal = `${path}-wal`
-  return existsSync(wal) && statSync(wal).size > 0 && !existsSync(`${path}-shm`)
+  if (existsSync(`${path}-shm`)) return false
+  const fd = openSync(path, "r")
+  try {
+    const header = new Uint8Array(20)
+    readSync(fd, header, 0, header.length, 0)
+    return header[18] === 2 && header[19] === 2
+  } finally {
+    closeSync(fd)
+  }
+}
+
+function snapshotState(path: string): string {
+  return [path, `${path}-wal`]
+    .map((file) => {
+      if (!existsSync(file)) return "missing"
+      const stat = statSync(file, { bigint: true })
+      return `${stat.dev}:${stat.ino}:${stat.size}:${stat.mtimeNs}:${stat.ctimeNs}`
+    })
+    .join("|")
 }
 
 /** Runs `read` on the store at `path`; `undefined` when the file is not a readable database or a query fails. */
@@ -23,17 +49,32 @@ export function withReadDb<T>(path: string, read: (db: ReadDb) => T): T | undefi
   let copyDir: string | undefined
   let db: Database | undefined
   try {
-    let target = path
-    if (coldWal(path)) {
+    const source = realpathSync(path)
+    let target = source
+    let immutable = false
+    let snapshot: string | undefined
+    if (coldWal(source)) {
+      snapshot = snapshotState(source)
       copyDir = mkdtempSync(join(tmpdir(), "cas-sqlite-"))
-      target = join(copyDir, basename(path))
-      copyFileSync(path, target)
-      copyFileSync(`${path}-wal`, `${target}-wal`)
+      target = join(copyDir, basename(source))
+      copyFileSync(source, target)
+      const wal = `${source}-wal`
+      if (existsSync(wal) && statSync(wal).size > 0) copyFileSync(wal, `${target}-wal`)
+      else immutable = true
+      if (snapshot !== snapshotState(source)) return undefined
     }
-    db = new Database(target, { readonly: true })
+    // A checkpointed WAL-mode copy has no sidecars to replay. Immutable applies only to this private copy:
+    // refuse the result if the source DB/WAL changes during the copy or read.
+    db = immutable
+      ? new Database(
+          `${pathToFileURL(target).href}?immutable=1`,
+          constants.SQLITE_OPEN_READONLY | constants.SQLITE_OPEN_URI,
+        )
+      : new Database(target, { readonly: true })
     db.run("PRAGMA query_only = 1")
     const open = db
-    return read({ all: (sql, params = []) => open.query<SqlRow, SQLQueryBindings[]>(sql).all(...params) })
+    const result = read({ all: (sql, params = []) => open.query<SqlRow, SQLQueryBindings[]>(sql).all(...params) })
+    return snapshot !== undefined && snapshot !== snapshotState(source) ? undefined : result
   } catch (error) {
     if (error instanceof Error) return undefined
     throw error
