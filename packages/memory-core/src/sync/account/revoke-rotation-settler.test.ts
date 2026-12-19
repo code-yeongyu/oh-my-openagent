@@ -289,7 +289,6 @@ test(
       await w.close()
     }
   },
-  TIMEOUT,
 )
 
 const fixtureSelf = (keyring: DeviceKeyring) => ({ id: keyring.principal().id, signing: keyring.publicKeys().signing })
