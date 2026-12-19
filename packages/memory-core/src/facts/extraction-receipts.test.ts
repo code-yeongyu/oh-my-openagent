@@ -8,7 +8,7 @@ import { GitMemoryRepo } from "../git"
 import { parseMemoryFile, renderMemoryFile } from "../memfs"
 import { MIXED_PROVENANCE, readHeader, stampReceipt } from "../tools/claim-frontmatter"
 import { buildDefaultSeedFiles } from "../seeds"
-import { factDisplayText } from "./display"
+import { factDisplayText, stripReceiptSuffix } from "./display"
 import { applyFactsBatch, FactsExtractionValidationError, parseFactsExtractionRecord } from "./extraction"
 import { removeTree } from "../../../../test-support/remove-tree"
 
@@ -121,6 +121,15 @@ describe("facts claim receipts", () => {
         receipt: { source: "agent" },
       }),
     ).toContain("(source: arXiv 2401.0001)")
+  })
+
+  test("#given a fact carrying the old downgrade suffix #when rendered with a downgraded receipt #then the historical suffix is replaced and the fact text is kept", () => {
+    const historical =
+      "User agreed to remove plugins X and Y. (source: agent suggestion, not a user decision (claimed as the user's, but no matching user words))"
+    expect(stripReceiptSuffix(historical)).toBe("User agreed to remove plugins X and Y.")
+    expect(factDisplayText({ text: historical, receipt: { source: "agent", downgraded: true } })).toBe(
+      "User agreed to remove plugins X and Y. (source: agent suggestion, not a user decision (claimed as the user's, but no unique matching reply to a proposal))",
+    )
   })
 
   test("#given a malformed receipt #when parsed #then the record is rejected", () => {
