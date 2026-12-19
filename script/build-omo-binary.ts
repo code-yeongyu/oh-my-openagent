@@ -705,7 +705,6 @@ export async function buildReleaseBinary(
       )
     }
 
-    // Flags mirror senpi's own scripts.build:binary (node_modules/@code-yeongyu/senpi/package.json), plus bytecode.
     // A binary that fails post-compile verification must not survive on disk.
     let compileOutput: string
     try {
@@ -715,7 +714,6 @@ export async function buildReleaseBinary(
           "build",
           "--compile",
           `--target=${target.bunTarget}`,
-          "--minify-whitespace",
           ...RELEASE_COMPILE_ARGS,
           "--compile-autoload-package-json",
           "--no-compile-autoload-dotenv",

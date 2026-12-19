@@ -126,6 +126,18 @@ process.exit(0);`,
       // then
       expect(result.status, formatSpawnFailure("relocated binary", result)).toBe(0)
       expect(result.stdout.trim()).toBe("two-workers-ready judge-ok path-identity-ok")
+
+      // The LSP daemon runs a sidecar with the relocated executable as its interpreter.
+      const helper = join(relocated, "helper.mjs")
+      writeFileSync(helper, 'console.log("helper-ready")')
+      const interpreted = spawnSync(moved, [helper], {
+        cwd: relocated,
+        env: { ...process.env, BUN_BE_BUN: "1" },
+        encoding: "utf8",
+        timeout: RUN_TIMEOUT_MS,
+      })
+      expect(interpreted.status, formatSpawnFailure("relocated helper", interpreted)).toBe(0)
+      expect(interpreted.stdout.trim()).toBe("helper-ready")
     } finally {
       // Windows keeps a just-executed image locked briefly after the process exits; allow the same
       // bounded release window the isolation-core fixtures use for this EBUSY family.
