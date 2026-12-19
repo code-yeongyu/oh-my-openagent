@@ -13,6 +13,17 @@ export function failureReceipt(name: string, value: unknown): void {
   observations.push({ name, value })
   evidence("failure", observations)
 }
+export function captureAggregates(f: ReturnType<typeof deliveryFixture>) {
+  const messages: WorkpoolAggregateMessage[] = []
+  f.manager.workpools.bindAggregate({
+    enqueue(message, receipts) {
+      messages.push(message)
+      receipts.ack()
+    },
+  })
+  return messages
+}
+
 export function runRecoveryCases(): void {
   test("#given assignment persisted before queue append #when restart repairs twice #then item IDs appear once in the durable worker queue", async () => {
     // given
@@ -207,13 +218,7 @@ export function runRecoveryCases(): void {
     f.followUp(async () => {
       throw new Error("fixture lost acknowledgment")
     })
-    const messages: WorkpoolAggregateMessage[] = []
-    f.manager.workpools.bindAggregate({
-      enqueue(message, receipts) {
-        messages.push(message)
-        receipts.ack()
-      },
-    })
+    const messages = captureAggregates(f)
     const failed = f.event("admission_failed")
     f.push("late-yield")
     f.manager.workpools.close(f.caller, f.pool.pool_id)
