@@ -1348,7 +1348,13 @@ jobs:
           BASE_REF="${RELEASE_REF:-dev}"
           RELEASE_BRANCH="release/v${VERSION}-source-state"
 
-          git fetch origin "${BASE_REF}" --tags
+          # Every remote git call below is bounded and retried: a TLS stall to github.com failed a release twice.
+          git_retry="$(mktemp "$RUNNER_TEMP/release-git-retry.XXXXXXXXXX")"
+          git show "${GITHUB_SHA}:.github/scripts/release-git-retry.sh" > "$git_retry"
+          # shellcheck source=/dev/null
+          source "$git_retry"
+
+          retry_git "Fetch ${BASE_REF} and tags" git fetch origin "${BASE_REF}" --tags
 
           BASE_HEAD="$(git rev-parse "origin/${BASE_REF}")"
 
@@ -1414,9 +1420,9 @@ jobs:
             reuse_or_refuse "$(git rev-list --max-count=1 "refs/tags/v${VERSION}")" "Release tag v${VERSION}"
           fi
           for branch in release hotfix; do
-            published="$(git ls-remote origin "refs/heads/${branch}/v${VERSION}" | cut -f1)"
+            published="$(retry_git "List ${branch}/v${VERSION}" git ls-remote origin "refs/heads/${branch}/v${VERSION}" | cut -f1)"
             if [ -n "$published" ]; then
-              git fetch -q origin "$published"
+              retry_git "Fetch ${branch}/v${VERSION}" git fetch -q origin "$published"
               reuse_or_refuse "$published" "${branch}/v${VERSION}"
             fi
           done
