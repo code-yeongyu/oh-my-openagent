@@ -4,6 +4,7 @@
 import { createHash } from "node:crypto"
 import { existsSync } from "@oh-my-opencode/memory-core/fs"
 import { readdir, readFile } from "@oh-my-opencode/memory-core/fs"
+import type { Dirent } from "@oh-my-opencode/memory-core/fs"
 import { hostname } from "node:os"
 import { join } from "node:path"
 
@@ -52,7 +53,7 @@ export interface DoctorCheck {
 const PERSONA_PATH = "system/persona.md"
 
 async function listMarkdown(root: string, prefix: string): Promise<string[]> {
-  let entries
+  let entries: Dirent[]
   try {
     entries = await readdir(prefix === "" ? root : join(root, prefix), { withFileTypes: true })
   } catch {
@@ -137,7 +138,11 @@ export async function checkRepositoryIntegrity(deps: MemoryCommandDeps, repoDir:
   }
 }
 
-export async function checkFrontmatter(repoDir: string, audit?: MemoryAuditReport): Promise<DoctorCheck[]> {
+export async function checkFrontmatter(
+  repoDir: string,
+  audit?: MemoryAuditReport,
+  nestedFrontmatter = false,
+): Promise<DoctorCheck[]> {
   // Only the frontmatter contract (the set the pre-commit hook validates); root files such as
   // ARCHIVE.md and notes/ are outside it.
   const paths = (await listMarkdown(repoDir, "")).filter(isMemoryContentPath)
@@ -150,7 +155,9 @@ export async function checkFrontmatter(repoDir: string, audit?: MemoryAuditRepor
       ? {
           name: "frontmatter",
           level: "ok",
-          detail: `${paths.length} memory file${paths.length === 1 ? "" : "s"} valid`,
+          detail: nestedFrontmatter
+            ? `${paths.length} outer frontmatter header${paths.length === 1 ? "" : "s"} valid; nested advisory below`
+            : `${paths.length} memory file${paths.length === 1 ? "" : "s"} valid`,
         }
       : {
           name: "frontmatter",
@@ -273,7 +280,7 @@ async function isInterruptedLaunch(sentinel: string): Promise<boolean> {
 
 export async function checkAbandonedRuns(reflectionDir: string): Promise<DoctorCheck> {
   const runsDir = join(reflectionDir, "runs")
-  let entries
+  let entries: Dirent[]
   try {
     entries = await readdir(runsDir, { withFileTypes: true })
   } catch {

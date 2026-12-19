@@ -155,6 +155,7 @@
     "packages/memory-core/src/agreements/ledger-file.ts",
     "packages/memory-core/src/agreements/notice-watermark.ts",
     "packages/memory-core/src/audit/audit.ts",
+    "packages/memory-core/src/audit/nested-frontmatter.ts",
     "packages/memory-core/src/compile/cache.ts",
     "packages/memory-core/src/compile/compile.ts",
     "packages/memory-core/src/compile/external-projection-dirs.ts",
