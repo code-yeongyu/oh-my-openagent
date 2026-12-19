@@ -22,7 +22,7 @@ import { registerLifecycleReattachPorts, type ReattachResult, type RespawnResult
 import { RunnerError } from "../runners/in-process/runner-error"
 import { RpcProcessRunner } from "../runners/rpc-process"
 import type { RpcChildHandle, RpcRunnerSpec } from "../runners/types"
-import { createTaskRecord, isSpawnSpecV1, nextRunEpoch, parseTaskId, syncTaskIdFloor } from "../state"
+import { createTaskRecord, fenceRun, isSpawnSpecV1, nextRunEpoch, parseTaskId, syncTaskIdFloor } from "../state"
 import { TaskIdSpaceExhaustedError } from "../state/id"
 import type { AwaitingInputReason, LiveRunStats, ResolvedModelRecord, TaskRecord, TaskRunStats } from "../state"
 import { createSelfResumedListeners, reopenSelfResumedTurn, type SelfResumedTurnPorts } from "./self-resumed-turn"
@@ -418,7 +418,10 @@ class TaskManagerImpl implements TaskManager {
       runStatsSnapshot: (taskId) => this.#runStats.get(taskId)?.snapshot(this.#now()),
       releaseSlot: (taskId, model, epoch) => this.#releaseSlot(taskId, model, epoch),
       forget: (taskId, options) => this.forget(taskId, options),
-      settleWaiters: (taskId, terminal) => this.#settleWaiters(taskId, terminal),
+      settleWaiters: (taskId, terminal) => {
+        this.#isolation.releaseApply(taskId)
+        this.#settleWaiters(taskId, terminal)
+      },
       tryRuntimeFallback: (input) => this.#tryRuntimeFallback(input),
       usageLimits: this.#limits,
       stopSettlement: (taskId) => this.#stopsPending.settlement(taskId),
@@ -843,6 +846,20 @@ class TaskManagerImpl implements TaskManager {
     const taskId = record?.task_id ?? idOrName
     const refused = cancelBehindRefusedStop(this.#refusedStops, taskId, () => this.#tryLoad(taskId)?.status)
     if (refused !== undefined) return refused
+    // Once merge can change the checkout, join that run. Steering again after the wait could stop a newer run.
+    if (
+      record !== undefined &&
+      this.#isolation.applying(taskId) &&
+      (options?.expectedRunEpoch === undefined || fenceRun(record, options.expectedRunEpoch) === "live")
+    ) {
+      const terminal = await this.waitFor(taskId)
+      return {
+        kind: "noop",
+        task_id: taskId,
+        status: terminal.status,
+        reason: `Task ${taskId} had already started merging isolated changes.`,
+      }
+    }
     const outcome = await this.#steering.cancelTask(taskId, reason, options)
     if (outcome.kind === "cancelled") {
       this.#removeCapacityWaiter(outcome.task_id)
