@@ -70,6 +70,10 @@ jobs:
           bun run build:senpi-plugin
 
       # Same harness, pins and inputs as ci.yml senpi-eq, in record mode: written only when both repeats agree.
+      - name: Rewrite runtime-build.json from the installed Senpi package
+        if: steps.pin.outputs.changed == 'true'
+        run: node script/update-senpi-runtime-build.mjs
+
       - name: Re-record EQ.omo E21-E24 and the sdk-parity goldens
         if: steps.pin.outputs.changed == 'true'
         shell: bash
@@ -87,6 +91,7 @@ jobs:
             --senpi-repo "$RUNNER_TEMP/senpi-eq" --lsp-dir "$RUNNER_TEMP/eq-lsp/node_modules/.bin" \
             --evidence-dir "$RUNNER_TEMP/eq-omo"
           bun script/sdk-parity/scenario-run.ts --out script/sdk-parity/goldens.json
+          bun test packages/omo-senpi/scripts/qa/fused-equivalence-golden-freshness.test.mjs
           git status --short -- packages/omo-senpi/scripts/qa/fused-equivalence-golden script/sdk-parity/goldens.json
 
       - name: Collect the re-recorded goldens
