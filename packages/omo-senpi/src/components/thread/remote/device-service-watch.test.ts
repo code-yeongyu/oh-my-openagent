@@ -503,6 +503,19 @@ describe("watch v2 (#12719): a remote session followed across drops, restarts an
     expect(seen.log).toEqual(["resync running -> idle settled=[7]"])
   })
 
+  test("#given two overflows #when the queue drains #then one resync precedes the next live record", async () => {
+    const device = fakeDevice({ state: IDLE })
+    const seen = recorder()
+    const watch = await watching(portOver(device), seen.handlers)
+    const backlog = Array.from({ length: 300 }, () => ({ type: "message_update" }))
+    device.records(1, backlog)
+    device.records(1, backlog)
+    device.records(1, [{ type: "agent_start", turnId: "8" }])
+    await seen.until(2)
+    watch.stop()
+    expect(seen.log).toEqual(["resync idle -> idle settled=[]", "record agent_start 8"])
+  })
+
   test("#given `omo remote send` following a turn #when the relay drops before the turn ends #then the follow ends with the drop's reason, typed, instead of waiting through the re-attach", async () => {
     const engine = { state: RUNNING as JsonObject }
     const device = fakeDevice(engine)

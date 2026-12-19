@@ -59,11 +59,10 @@ export class WatchQueue {
           }
       })
     }
-    const others = this.#items.filter((item) => item.kind !== "records")
-    // A queued snapshot or attach end already leads to a fresh read; otherwise one is forced.
-    const readsAnyway = others.some((item) => item.kind !== "resync")
-    const resync: readonly WatchItem[] = readsAnyway ? [] : [{ kind: "resync" }]
-    this.#items = [...(newestStatus === undefined ? [] : [newestStatus]), ...others, ...resync]
+    // One forced read covers all discarded batches unless a queued snapshot or attach end handles recovery.
+    const recovery: WatchItem[] = this.#items.filter((item) => item.kind !== "records" && item.kind !== "resync")
+    if (recovery.length === 0) recovery.push({ kind: "resync" })
+    this.#items = newestStatus === undefined ? recovery : [newestStatus, ...recovery]
     this.#records = newestStatus === undefined ? 0 : 1
   }
 
