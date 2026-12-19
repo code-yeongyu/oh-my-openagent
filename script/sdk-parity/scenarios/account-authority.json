@@ -96,25 +96,6 @@
       ]
     },
     {
-      "id": "account.signIn/authority-start-over",
-      "row": "account.signIn",
-      "kind": "effect",
-      "input": {
-        "method": "device_code",
-        "onUserCode": "$callback",
-        "startOver": true
-      },
-      "expect": [
-        {
-          "port": "session",
-          "op": "sign_in",
-          "args": {
-            "startOver": true
-          }
-        }
-      ]
-    },
-    {
       "id": "account.signIn/authority-method-browser",
       "row": "account.signIn",
       "kind": "effect",
@@ -328,27 +309,6 @@
           "result": {
             "event": "refused",
             "code": "already_signed_in"
-          }
-        }
-      ]
-    },
-    {
-      "id": "account.signIn/authority-refused-held-by-device-service",
-      "row": "account.signIn",
-      "kind": "refusal",
-      "refusal": "held_by_device_service",
-      "input": {
-        "method": "device_code",
-        "onUserCode": "$callback",
-        "startOver": true
-      },
-      "expect": [
-        {
-          "port": "session",
-          "op": "sign_in",
-          "result": {
-            "event": "refused",
-            "code": "held_by_device_service"
           }
         }
       ]

@@ -348,9 +348,6 @@
           "replace": {
             "type": "boolean"
           },
-          "startOver": {
-            "type": "boolean"
-          },
           "signal": {}
         },
         "required": [
