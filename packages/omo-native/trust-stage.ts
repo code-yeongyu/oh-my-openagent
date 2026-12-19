@@ -243,9 +243,13 @@ export async function runTrustStage(options: TrustStageOptions): Promise<TrustSt
    */
   let defaultFileDrop: DefaultFileDrop | undefined
   const generate = async (closure: boolean, leasePid: number | null) => {
+    const incoming = value(env, "NODE_EXTRA_CA_CERTS", platform)
+    // Multiple Windows spellings are ambiguous, not an absent extra path.
+    if (incoming === undefined && present(env, "NODE_EXTRA_CA_CERTS", platform))
+      return "trust-user-extras-unrecoverable"
     let user: Awaited<ReturnType<typeof recoverUserExtras>>
     try {
-      user = await recoverUserExtras(value(env, "NODE_EXTRA_CA_CERTS", platform), loaded, addressed !== undefined)
+      user = await recoverUserExtras(incoming, loaded, addressed !== undefined)
     } catch (error) {
       if (error instanceof TrustStorageError) return error.code
       throw error

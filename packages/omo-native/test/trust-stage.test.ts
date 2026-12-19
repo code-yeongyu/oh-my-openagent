@@ -437,6 +437,21 @@ test.each([
   expect(await readFile(required(written.defaults, "fallback closure").file, "utf8")).toBe("")
 })
 
+test("ambiguous Windows extra paths are not a pathless generation or recoverable user input", async () => {
+  const dir = await directory()
+  const result = await runTrustStage({
+    args: [],
+    directory: dir,
+    platform: "win32",
+    env: { NODE_EXTRA_CA_CERTS: join(dir, "a.pem"), Node_Extra_CA_Certs: join(dir, "b.pem") },
+    loadedExtra: () => [ca],
+    acquire: async () => ({ certificates: [], fallbackReason: "helper-timeout", codes: [] }),
+    exec: async () => {},
+    stderr: () => {},
+  })
+  expect(result).toMatchObject({ action: "refuse", code: "trust-user-extras-unrecoverable" })
+})
+
 test("a slow Windows selection reaches the engine; the next launch respects a new distrust decision", async () => {
   const dir = await directory()
   const acquire = windowsStore({ roots: ["root"] })
@@ -466,6 +481,31 @@ test("a slow Windows selection reaches the engine; the next launch respects a ne
     expect(JSON.parse(output.stdout).marker).toEqual(marker)
   }
   expect((await records(dir)).map((record) => record.action)).toEqual(["import-exec", "import-exec"])
+})
+
+test("an empty hand-off with unexpected native roots refuses a hop and never promotes them on retry", async () => {
+  const dir = await directory()
+  const markers: EngineTrustMarker[] = []
+  const options: TrustStageOptions = {
+    args: [],
+    directory: dir,
+    env: {},
+    loadedExtra: () => [],
+    acquire: async () => ({ certificates: [], fallbackReason: "helper-timeout", codes: [] }),
+    exec: async (_file, _argv, env) => {
+      markers.push(trustMarker(env))
+    },
+    stderr: () => {},
+  }
+  await runTrustStage(options)
+  const first = required(markers[0], "empty generation")
+  for (const hop of [true, false]) {
+    const env = buildTrustLaunchEnvironment({}, { marker: first, hop, platform: process.platform })
+    const result = await runTrustStage({ ...options, env, loadedExtra: () => [ca] })
+    if (hop) expect(result).toEqual({ action: "refuse", code: "trust-load-mismatch", check: "loaded-set" })
+    else expect(result.action).toBe("import-exec")
+  }
+  expect(markers).toEqual([first, first])
 })
 
 test.each(["native-child", "shell-child"] as const)(

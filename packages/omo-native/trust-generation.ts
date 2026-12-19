@@ -289,6 +289,9 @@ export async function recoverUserExtras(
   loaded: () => readonly string[],
   knownGeneration = false,
 ) {
+  // Only the empty generation is addressed without a native extra path. If its loaded set
+  // mismatched, those unexpected roots are not user input for the next generation.
+  if (incoming === undefined && knownGeneration) return { certificates: [], recognized: true }
   if (incoming === undefined) return { certificates: [...loaded()], recognized: false }
   let prefix: string
   try {
