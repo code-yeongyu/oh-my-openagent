@@ -26,7 +26,7 @@ import {
 } from "./compiled-update"
 import { startCompiledAutoUpdate } from "./compiled-auto-update"
 import { migrateLegacyBunGlobalManifest } from "./bin/lib/legacy-bun-global-migration.js"
-import { removeLegacyServiceCredentials } from "./bin/lib/legacy-service-credentials.js"
+import { cleanupLegacyServiceCredentials } from "./bin/lib/legacy-service-credentials.js"
 import { adoptLegacyFlatState, applyOmoHomeFlag, canonicalAgentDir, OmoHomeFlagError } from "./bin/lib/agent-dir.js"
 import { readJson, releaseBanner } from "./bin/lib/package-paths.js"
 import { remapSenpiEnvironment } from "./compiled-environment"
@@ -461,11 +461,6 @@ async function main(): Promise<void> {
     process.exitCode = 2
     return
   }
-  const help = hostHelp(process.argv.slice(2))
-  if (help !== undefined) {
-    console.log(help)
-    return
-  }
   // #13449: in a compiled binary the kill guard's shims ask THIS executable `__kill-guard check ...` before every kill,
   // so this branch hands it to the engine's judge before any boot step: on this route there is no handoff, no
   // migration and no agent-dir write. It is the one exception to the #10697 line below; every other start still runs
@@ -476,7 +471,12 @@ async function main(): Promise<void> {
     return
   }
   // The #10697 plaintext file goes before ANY command, including the answers below that return early.
-  removeLegacyServiceCredentials()
+  cleanupLegacyServiceCredentials(process.argv.slice(2))
+  const help = hostHelp(process.argv.slice(2))
+  if (help !== undefined) {
+    console.log(help)
+    return
+  }
   // Before anything opens TLS, and on every start: `host ensure`, the host daemon and the
   // provisioned handoff all re-enter here (#10215). A bad value refuses to start (exit 78). Only the
   // exact argv `--version` or `--help` is answered, from static local data, before anything else runs
