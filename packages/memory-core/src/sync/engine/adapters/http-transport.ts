@@ -207,11 +207,17 @@ export function createHttpTransport(options: HttpTransportOptions): Transport {
         },
         {
           ...handlers,
-          // The announced-head pull skips the state read, so a service that began - or stopped - taking inline batches
-          // after this client's last state read is noticed on the next stream connect instead of never (#14476,
-          // #14496 review M1). A failed re-read keeps the previous answer; the next connect or full pull reads again.
+          // A fresh stream starts at the current cursor. The inline capability refresh (#14496) also tells us
+          // about batches that landed between the last pull and the stream opening.
           onConnected: (up, cause) => {
-            if (up) void readState().catch(() => undefined)
+            if (up) {
+              void readState()
+                .then(({ head }) => {
+                  if (!abort.signal.aborted && Number.isSafeInteger(head.seq) && head.seq > 0)
+                    handlers.onAdvanced(head.seq)
+                })
+                .catch(() => undefined)
+            }
             handlers.onConnected(up, cause)
           },
         },

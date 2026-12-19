@@ -1,4 +1,4 @@
-import { mkdirSync, readFileSync, renameSync, writeFileSync } from "node:fs"
+import { mkdirSync, readdirSync, readFileSync, renameSync, writeFileSync } from "node:fs"
 import { dirname, join } from "node:path"
 
 import { engineRetirementOf, type Retirement } from "./retired-failure"
@@ -90,6 +90,29 @@ function engineRetirement(sessionsDirectory: string, durableId: string): Retirem
   }
 }
 
+function combineRetirement(
+  mark: RetiredMark | undefined,
+  engine: Retirement | undefined,
+  closedAt?: number,
+): Retirement | undefined {
+  const retiredAt = Math.max(mark?.retired_at ?? -Infinity, closedAt ?? -Infinity, engine?.retired_at ?? -Infinity)
+  if (retiredAt === -Infinity || retiredAt <= (mark?.reopened_at ?? -Infinity)) return undefined
+  return {
+    retired_at: retiredAt,
+    ...(mark?.role === undefined ? {} : { role: mark.role }),
+    ...(mark?.successor === undefined ? {} : { successor: mark.successor }),
+  }
+}
+
+function directoryEntries(directory: string): ReadonlySet<string> | null {
+  try {
+    return new Set(readdirSync(directory))
+  } catch (error) {
+    if ((error as NodeJS.ErrnoException).code === "ENOENT") return new Set()
+    return null
+  }
+}
+
 /**
  * Whether the thread is retired now: the newest of its mark and its transcript's close on request, unless an explicit
  * reopen came after it. `closedAt` is the holder's transcript record, absent anywhere else.
@@ -97,11 +120,25 @@ function engineRetirement(sessionsDirectory: string, durableId: string): Retirem
 export function retirementOf(sessionsDirectory: string, durableId: string, closedAt?: number): Retirement | undefined {
   const mark = readRetiredMark(sessionsDirectory, durableId)
   const engine = engineRetirement(sessionsDirectory, durableId)
-  const retiredAt = Math.max(mark?.retired_at ?? -Infinity, closedAt ?? -Infinity, engine?.retired_at ?? -Infinity)
-  if (retiredAt === -Infinity || retiredAt <= (mark?.reopened_at ?? -Infinity)) return undefined
-  return {
-    retired_at: retiredAt,
-    ...(mark?.role === undefined ? {} : { role: mark.role }),
-    ...(mark?.successor === undefined ? {} : { successor: mark.successor }),
+  return combineRetirement(mark, engine, closedAt)
+}
+
+/**
+ * Snapshot-backed retirement lookup for batch listing (`listCandidates`): scans the two retirement directories once so
+ * non-retired threads cost zero `readFileSync` syscalls while preserving exact `retirementOf` semantics.
+ */
+export function createRetirementReader(
+  sessionsDirectory: string,
+): (durableId: string, closedAt?: number) => Retirement | undefined {
+  const markFiles = directoryEntries(join(sessionsDirectory, RETIRED_DIRECTORY))
+  const engineFiles = directoryEntries(join(dirname(sessionsDirectory), "retired-sessions"))
+  return (durableId: string, closedAt?: number): Retirement | undefined => {
+    const file = `${encodeURIComponent(durableId)}.json`
+    const hasMark = markFiles === null || markFiles.has(file)
+    const hasEngine = engineFiles === null || engineFiles.has(file)
+    if (!hasMark && !hasEngine && closedAt === undefined) return undefined
+    const mark = hasMark ? readRetiredMark(sessionsDirectory, durableId) : undefined
+    const engine = hasEngine ? engineRetirement(sessionsDirectory, durableId) : undefined
+    return combineRetirement(mark, engine, closedAt)
   }
 }

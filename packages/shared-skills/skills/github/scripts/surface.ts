@@ -26,6 +26,7 @@ import { pullExtraOps } from "./src/pulls-extra.ts";
 import { pullReadOps } from "./src/pulls-read.ts";
 import { pullReviewOps } from "./src/pulls-review.ts";
 import { pullWriteOps } from "./src/pulls-write.ts";
+import { prAttachOps } from "./src/pr-attach.ts";
 import { rawOps } from "./src/raw.ts";
 import { issueActivityOps } from "./src/issue-activity.ts";
 import { notificationOps } from "./src/notifications.ts";
@@ -72,6 +73,7 @@ const createSurface = (gh: GitHub, tokenInjected = false) =>
       pr: {
         ...pullReadOps(gh),
         ...pullWriteOps(gh),
+        ...prAttachOps(gh),
         ...pullExtraOps(gh),
         ...pullReviewOps(gh),
         ...reviewCommentOps(gh),

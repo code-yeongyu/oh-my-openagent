@@ -1,4 +1,31 @@
-import type { RemoteListing } from "../../thread/remote/ports"
+import type { DeviceServiceDial, RemoteListing } from "../../thread/remote/ports"
+
+// The service has no per-request cancellation. Give one listing's probes their
+// own connection so a deadline can interrupt them without dropping attachments.
+export function listingConnections(dial: DeviceServiceDial) {
+  const active = new WeakMap<AbortSignal, ReturnType<DeviceServiceDial>>()
+  return async (signal: AbortSignal) => {
+    signal.throwIfAborted()
+    let opening = active.get(signal)
+    if (!opening) {
+      opening = dial().then((connection) => {
+        if (connection.owned) {
+          const close = () => connection.conn.close()
+          if (signal.aborted) close()
+          else {
+            signal.addEventListener("abort", close, { once: true })
+            void connection.conn.closed.finally(() => signal.removeEventListener("abort", close))
+          }
+        }
+        return connection
+      })
+      active.set(signal, opening)
+    }
+    const { conn } = await opening
+    signal.throwIfAborted()
+    return conn
+  }
+}
 
 // An account listing waits on every device (0.5-2 s on a loaded fleet, measured 2026-11-14), and one thread op can read
 // it several times (the address book, the remote control, the session host). Calls that overlap share one round, and a

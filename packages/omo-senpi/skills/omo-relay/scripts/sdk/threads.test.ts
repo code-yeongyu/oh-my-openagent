@@ -48,6 +48,46 @@ describe("sendToThreads", () => {
     })
     expect(threads.sent).toEqual(["t-1:status", "t-missing:status", "t-2:status"])
   })
+
+  test("#given steer and deadline send options #when sent #then expected_turn_id and all contract options are forwarded", async () => {
+    // given
+    const seen: unknown[] = []
+    const threads = fakeThreads({
+      send: async (thread, message, options) => {
+        seen.push({ thread, message, options })
+        return { kind: "ok", thread }
+      },
+    })
+
+    // when
+    const batch = await sendToThreads(threads, ["t-1"], "steer now", {
+      delivery: "steer",
+      expected_turn_id: "turn-42",
+      deadline_ms: 15_000,
+      summary: "urgent steer",
+      idempotency_key: "key-1",
+      collapse_key: "alert-1",
+      all_scope: true,
+    })
+
+    // then
+    expect(batch.ok).toBe(true)
+    expect(seen).toEqual([
+      {
+        thread: "t-1",
+        message: "steer now",
+        options: {
+          delivery: "steer",
+          expected_turn_id: "turn-42",
+          deadline_ms: 15_000,
+          summary: "urgent steer",
+          idempotency_key: "key-1",
+          collapse_key: "alert-1",
+          all_scope: true,
+        },
+      },
+    ])
+  })
 })
 
 describe("onThreads", () => {
@@ -91,6 +131,47 @@ describe("readThreads", () => {
       [{ text: "pong from t-2" }],
     ])
   })
+
+  test("#given paging and deadline read options #when read #then all contract options are forwarded", async () => {
+    // given
+    const seen: unknown[] = []
+    const threads = fakeThreads({
+      read: async (thread, options) => {
+        seen.push({ thread, options })
+        return { kind: "ok", thread, items: [] }
+      },
+    })
+
+    // when
+    const batch = await readThreads(threads, ["t-1"], {
+      deadline_ms: 10_000,
+      cursor: "cur-1",
+      max_bytes: 4096,
+      limit: 20,
+      from_start: true,
+      wait_ms: 5000,
+      all_scope: true,
+      idempotency_key: "r-1",
+    })
+
+    // then
+    expect(batch.ok).toBe(true)
+    expect(seen).toEqual([
+      {
+        thread: "t-1",
+        options: {
+          deadline_ms: 10_000,
+          cursor: "cur-1",
+          max_bytes: 4096,
+          limit: 20,
+          from_start: true,
+          wait_ms: 5000,
+          all_scope: true,
+          idempotency_key: "r-1",
+        },
+      },
+    ])
+  })
 })
 
 describe("onEveryThread", () => {
@@ -105,24 +186,32 @@ describe("onEveryThread", () => {
     ])
   })
 
-  test("#given a list that fails #when run #then it rejects with the list's code and nothing runs", async () => {
+  test("#given a list that fails #when run #then it rejects with the list's code and details and nothing runs", async () => {
     // given
+    const details = { reason: "device_unanswered", device: "device-b" }
     const threads = fakeThreads({
       list: async () => ({
         kind: "error",
-        error: { code: "host_unavailable", message: "down", next_action: "retry later" },
+        error: { code: "device_unavailable", message: "down", next_action: "retry later", details },
       }),
     })
     let ran = 0
 
     // when
-    const run = onEveryThread(threads, async () => {
-      ran += 1
-      return { kind: "ok" }
-    })
+    let caught: unknown
+    try {
+      await onEveryThread(threads, async () => {
+        ran += 1
+        return { kind: "ok" }
+      })
+    } catch (error) {
+      caught = error
+    }
 
     // then
-    await expect(run).rejects.toBeInstanceOf(ThreadListError)
+    expect(caught).toBeInstanceOf(ThreadListError)
+    expect((caught as ThreadListError).code).toBe("device_unavailable")
+    expect((caught as ThreadListError).details).toEqual(details)
     expect(ran).toBe(0)
   })
 })

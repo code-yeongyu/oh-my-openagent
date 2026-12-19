@@ -8,6 +8,7 @@ const THREADS_ONLY = ["threads"] as const
 export const CODE_NAMESPACES: { readonly [Code in keyof typeof OMO_CODE_REGISTRY]: readonly Namespace[] } = {
   accounts_unreachable: ["account", "devices"],
   already_signed_in: ["account"],
+  held_by_device_service: ["account"],
   device_limit: ["account", "devices"],
   machine_exists: ["account", "devices"],
   account_mismatch: ["sync"],
@@ -37,7 +38,7 @@ export const CODE_NAMESPACES: { readonly [Code in keyof typeof OMO_CODE_REGISTRY
   gateway_schema_too_new: THREADS_ONLY,
   host_error: THREADS_ONLY,
   host_not_answering: THREADS_ONLY,
-  host_unavailable: ["daemon", "deviceService", "devices", "threads"],
+  device_unavailable: ["daemon", "deviceService", "devices", "threads"],
   idempotency_conflict: ["daemon", "threads"],
   idempotency_in_progress: THREADS_ONLY,
   idempotency_uncertain: THREADS_ONLY,

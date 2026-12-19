@@ -1,9 +1,10 @@
 import { afterEach, describe, expect, test } from "bun:test"
 import { mkdirSync, mkdtempSync, rmSync, writeFileSync } from "node:fs"
 import { tmpdir } from "node:os"
-import { join } from "node:path"
+import { dirname, join } from "node:path"
 
 import { deviceServiceInstanceId, deviceServiceUnitNames } from "../src/instance-names.ts"
+import { defaultDeviceServiceStateDirs } from "../src/state-dir.ts"
 
 // omo#16914: a device service instance is identified by its state dir. The default dir keeps today's names; any other
 // absolute dir gets the suffix <id> = the first 12 lowercase hex characters of sha256 over the UTF-8 bytes of the
@@ -73,14 +74,21 @@ describe("deviceServiceUnitNames", () => {
   test("a state dir device-service.location.json names keeps today's names, and so does the built-in default", () => {
     const home = mkdtempSync(join(tmpdir(), "dsn-home-"))
     homes.push(home)
+    // The location file is read from this host's filesystem, so the layout is this host's platform.
+    const host = { platform: process.platform, env: {}, home }
+    const [builtIn] = defaultDeviceServiceStateDirs(host.platform, host.env, home)
+    if (builtIn === undefined) throw new Error("no built-in default state dir")
     const relocated = join(home, "relocated", "device-service")
     mkdirSync(relocated, { recursive: true })
-    mkdirSync(join(home, ".omo"), { recursive: true })
-    writeFileSync(join(home, ".omo", "device-service.location.json"), JSON.stringify({ v: 1, state_dir: relocated }))
-    expect(deviceServiceUnitNames(relocated, linux(home))).toEqual(LEGACY)
-    expect(deviceServiceUnitNames(join(home, ".omo", "device-service"), linux(home))).toEqual(LEGACY)
-    const other = "/srv/omo-instances/a/device-service"
-    expect(deviceServiceUnitNames(other, linux(home))).toEqual(suffixed("d06460481308"))
+    mkdirSync(dirname(builtIn), { recursive: true })
+    writeFileSync(
+      join(dirname(builtIn), "device-service.location.json"),
+      JSON.stringify({ v: 1, state_dir: relocated }),
+    )
+    expect(deviceServiceUnitNames(relocated, host)).toEqual(LEGACY)
+    expect(deviceServiceUnitNames(builtIn, host)).toEqual(LEGACY)
+    const other = join(home, "other", "device-service")
+    expect(deviceServiceUnitNames(other, host)).toEqual(suffixed(deviceServiceInstanceId(other, host.platform)))
   })
 
   test("any other absolute state dir gets the instance suffix on every name", () => {

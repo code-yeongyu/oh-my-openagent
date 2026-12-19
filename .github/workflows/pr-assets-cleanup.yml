@@ -1,0 +1,47 @@
+name: PR assets cleanup
+
+# `pr.attach` (github skill, #17104) keeps a pull request's evidence images on refs/pr-assets/<number>, outside every
+# branch, and the PR body embeds them by commit-pinned URL. A merged PR keeps its ref so that evidence stays readable; a PR
+# closed without merging has nothing to keep, so its ref is deleted here. Only that one ref is touched, and no PR code is
+# checked out or run.
+on:
+  pull_request_target:
+    types: [closed]
+
+permissions:
+  contents: write
+
+jobs:
+  delete:
+    name: Delete the assets ref of a PR closed without merge
+    if: github.event.pull_request.merged == false
+    runs-on: ubuntu-26.04
+    # One API call; the floor covers runner start.
+    timeout-minutes: 10
+    steps:
+      - name: Delete refs/pr-assets/<number>
+        env:
+          GH_TOKEN: ${{ github.token }}
+          REPO: ${{ github.repository }}
+          NUMBER: ${{ github.event.pull_request.number }}
+        run: |
+          set -euo pipefail
+          if gh api --method DELETE "repos/${REPO}/git/refs/pr-assets/${NUMBER}" 2>err.txt; then
+            echo "deleted refs/pr-assets/${NUMBER}"
+          elif grep -q -E 'HTTP 4(04|22)' err.txt; then
+            echo "no refs/pr-assets/${NUMBER}; nothing to delete"
+          else
+            cat err.txt >&2
+            exit 1
+          fi
+
+      - name: Write job summary
+        if: always()
+        env:
+          NUMBER: ${{ github.event.pull_request.number }}
+          STATUS: ${{ job.status }}
+        run: |
+          {
+            echo "## PR assets cleanup: ${STATUS}"
+            echo "- PR #${NUMBER} closed without merge; refs/pr-assets/${NUMBER} deleted (a missing ref counts as done)."
+          } >> "$GITHUB_STEP_SUMMARY"

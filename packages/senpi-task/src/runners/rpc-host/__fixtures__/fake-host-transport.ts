@@ -78,13 +78,14 @@ function authenticateHandshake(socket: Socket, secret: Buffer, accept: () => voi
 
 /**
  * The client side of the same contract, for the fixture's own out-of-band connections: on win32
- * read the secret, connect to the derived pipe and send the secret first; elsewhere just connect.
+ * read the secret, connect to the derived pipe and send the secret first; elsewhere just connect. The secret is
+ * queued before the socket is returned, so a caller's own writes, even ones issued before `connect`, follow it.
  */
 export function connectFakeHost(socketPath: string, platform: NodeJS.Platform = process.platform): Socket {
   if (platform !== "win32") return connect(socketPath)
   const secret = readFileSync(`${socketPath}.secret`)
   const socket = connect(pipeNameFor(socketPath, secret))
-  socket.once("connect", () => socket.write(secret))
+  socket.write(secret)
   return socket
 }
 

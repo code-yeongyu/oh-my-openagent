@@ -1,4 +1,4 @@
-// Vendored from sisyphuslabs/omo-relay-daemon@88e58154bb592d781446a62a3d8d912769675079 packages/local-api/src/powershell.ts
+// Vendored from sisyphuslabs/omo-relay-daemon@eada9b6f55ec7743bf000c6e18d1e844c4b364cb packages/local-api/src/powershell.ts
 import { spawn } from "node:child_process";
 
 // Running Windows PowerShell 5.1 for the DACL and level scripts, and reading the error line of a failed one.

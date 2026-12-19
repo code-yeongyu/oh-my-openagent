@@ -2,7 +2,7 @@
 // Do not edit by hand; run `bun run --cwd packages/omo-computer-protocol generate`.
 
 /** sha256 of the schema file this module was generated from; the schema-drift test compares it. */
-export const SCHEMA_SHA256 = "faf0562409ee599fe649375fadc2b04b32551f16befecf9b95787580e818c25f" as const
+export const SCHEMA_SHA256 = "09d59a444dc928ed76a517431a30ee0755f38625ed2e967b379239b174c0ba17" as const
 
 /** The wire protocol version `engine.hello` reports. */
 export const PROTOCOL_VERSION = "1" as const
@@ -1253,6 +1253,8 @@ export type PermissionReport = {
 
 export type PermissionState = "Granted" | "Denied" | "Unknown"
 
+export type Placement = "current" | "other" | "unknown"
+
 export type Point = {
 	x: number
 	y: number
@@ -1664,6 +1666,8 @@ export type WindowInfo = {
 	focused: boolean
 	isOnScreen: boolean
 	space?: string | null
+	placement: Placement
+	inUse: boolean
 	minimized: boolean
 	elevated: boolean
 	z: number
