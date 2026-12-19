@@ -4,7 +4,7 @@ import { createHash } from "node:crypto"
 import { mkdirSync, mkdtempSync, readFileSync, renameSync, rmSync, symlinkSync, writeFileSync } from "node:fs"
 import { tmpdir } from "node:os"
 import { dirname, join } from "node:path"
-import { BYTECODE_COMPILE_ARGS, senpiWorkerCompileArgs } from "./senpi-worker-compile"
+import { RELEASE_COMPILE_ARGS, senpiWorkerCompileArgs } from "./senpi-worker-compile"
 import { removeTreeSync } from "../test-support/remove-tree"
 
 const IS_WINDOWS = process.platform === "win32"
@@ -103,7 +103,7 @@ process.exit(0);`,
       // when: use the same args as the release builder, then remove the entire source.
       const built = spawnSync(
         process.execPath,
-        ["build", "--compile", ...BYTECODE_COMPILE_ARGS, entry, ...senpiWorkerCompileArgs(root), "--outfile", binary],
+        ["build", "--compile", ...RELEASE_COMPILE_ARGS, entry, ...senpiWorkerCompileArgs(root), "--outfile", binary],
         { cwd: root, encoding: "utf8", timeout: COMPILE_TIMEOUT_MS },
       )
       expect(built.status, formatSpawnFailure("bun build --compile", built)).toBe(0)

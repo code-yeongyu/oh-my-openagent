@@ -27,7 +27,7 @@ import { z } from "zod"
 import { engineSidecarSources, resolvePackageDir, senpiPackageDir, type SidecarSource } from "./engine-sidecar-sources"
 import { CLAUDE_CODE_PIN_REL_PATH, claudeCodePinFor } from "./claude-code-pin"
 import nativeFixture from "./release-binary-native-fixture.json"
-import { BYTECODE_COMPILE_ARGS, senpiWorkerCompileArgs } from "./senpi-worker-compile"
+import { RELEASE_COMPILE_ARGS, senpiWorkerCompileArgs } from "./senpi-worker-compile"
 import {
   parseBuildInfo,
   resolveEngineBuildStamp,
@@ -714,10 +714,9 @@ export async function buildReleaseBinary(
         [
           "build",
           "--compile",
-          "--trim",
           `--target=${target.bunTarget}`,
           "--minify-whitespace",
-          ...BYTECODE_COMPILE_ARGS,
+          ...RELEASE_COMPILE_ARGS,
           "--compile-autoload-package-json",
           "--no-compile-autoload-dotenv",
           "--no-compile-autoload-bunfig",

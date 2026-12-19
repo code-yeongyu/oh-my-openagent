@@ -8,8 +8,9 @@ import { dirname, isAbsolute, relative, sep } from "node:path"
  * cannot fit the budget because the senpi worker entries in the same compile get bytecode too. ESM output is required:
  * the entry awaits at the top level. It lives here, with no imports beyond node:, so the relocated-worker check
  * (compiled-worker.yml) can copy this file and its test without the repository's dependencies.
+ * `--trim` removes unused runtime APIs (72,318,144 bytes on Linux x64 with Bun 1.5.0).
  */
-export const BYTECODE_COMPILE_ARGS = ["--bytecode", "--format=esm", "--bytecode-depth=1"] as const
+export const RELEASE_COMPILE_ARGS = ["--trim", "--bytecode", "--format=esm", "--bytecode-depth=1"] as const
 
 // Each entry is the file the engine's exported subpath resolves to, never a path into its per-file tree.
 const SENPI_COMPILE_ENTRIES = [
