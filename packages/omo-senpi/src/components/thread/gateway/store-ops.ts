@@ -1384,7 +1384,8 @@ export async function reconcile(ctx: StoreContext, request: ReconcileRequest): P
     const emitted = new Set(request.ledger.emitted)
     const transitions: { delivery_id: string; from: DeliveryState; to: DeliveryState }[] = []
     const dual: string[] = []
-    for (const row of selectRows(ctx, `target_durable_id = ? AND state IN ${OPEN_STATES}`, [target], "seq")) {
+    const openRows = selectRows(ctx, `target_durable_id = ? AND state IN ${OPEN_STATES}`, [target], "seq")
+    for (const row of openRows) {
       let to: DeliveryState = row.state
       if (row.state === "queued") {
         if (row.ledger_id != null && (alreadyWritten.has(row.delivery_id) || emitted.has(row.ledger_id))) {
@@ -1418,13 +1419,25 @@ export async function reconcile(ctx: StoreContext, request: ReconcileRequest): P
       transition(ctx, row, to, request.now)
       transitions.push({ delivery_id: row.delivery_id, from: row.state, to })
     }
-    for (const name of markerNames(ctx, target)) {
-      const state = ctx.sql.one(["state"], "SELECT state FROM deliveries WHERE delivery_id = ?", [name])?.state
-      if (state !== "queued") unlinkMarker(ctx, target, name)
+    const queued =
+      transitions.length === 0
+        ? openRows.filter((row) => row.state === "queued")
+        : selectRows(ctx, "target_durable_id = ? AND state = 'queued'", [target], "seq")
+    const markers = markerNames(ctx, target)
+    if (markers.length > 0) {
+      const queuedIds = new Set(queued.map((row) => row.delivery_id))
+      for (const name of markers) {
+        if (queuedIds.has(name)) continue
+        const state = ctx.sql.one(["state"], "SELECT state FROM deliveries WHERE delivery_id = ?", [name])?.state
+        if (state !== "queued") unlinkMarker(ctx, target, name)
+      }
     }
-    if ((request.turn_epoch ?? 0) > 0) write(ctx, NOTE_TURN_ISSUED_SQL, [target, target, request.turn_epoch ?? 0])
-    const queued = selectRows(ctx, "target_durable_id = ? AND state = 'queued'", [target], "seq")
-    return { queued, transitions, dual_runtime: dual, ...turnFloor(ctx, target) }
+    let floor = turnFloor(ctx, target)
+    if ((request.turn_epoch ?? 0) > floor.turn_epoch_issued) {
+      write(ctx, NOTE_TURN_ISSUED_SQL, [target, target, request.turn_epoch ?? 0])
+      floor = turnFloor(ctx, target)
+    }
+    return { queued, transitions, dual_runtime: dual, ...floor }
   })
 }
 
