@@ -228,15 +228,21 @@ describe("monitor rpc remote targets (#12719): omo's RpcRemoteSource", () => {
         let call = 0
         let resolveRound!: (rows: Awaited<ReturnType<typeof a.remote.sessions.sessions>>) => void
         const baseSessions = a.remote.sessions.sessions
-        a.remote.sessions.sessions = (filter) => {
-          call += 1
-          if (call === 1) return baseSessions(filter)
-          return new Promise((resolve) => {
-            resolveRound = resolve
-          })
+        const remote = {
+          ...a.remote,
+          sessions: {
+            ...a.remote.sessions,
+            sessions: (filter?: { readonly device?: string }) => {
+              call += 1
+              if (call === 1) return baseSessions(filter)
+              return new Promise<Awaited<ReturnType<typeof a.remote.sessions.sessions>>>((resolve) => {
+                resolveRound = resolve
+              })
+            },
+          },
         }
         const { lines, handlers } = capture()
-        const opened = await registered(a.remote).open({ device: "b", session: "*" }, {}, handlers)
+        const opened = await registered(remote).open({ device: "b", session: "*" }, {}, handlers)
         expect(tick).toBeDefined()
         tick?.()
         opened.stop()
@@ -264,15 +270,21 @@ describe("monitor rpc remote targets (#12719): omo's RpcRemoteSource", () => {
         let call = 0
         let rejectRound!: (error: Error) => void
         const baseSessions = a.remote.sessions.sessions
-        a.remote.sessions.sessions = (filter) => {
-          call += 1
-          if (call === 1) return baseSessions(filter)
-          return new Promise((_resolve, reject) => {
-            rejectRound = reject
-          })
+        const remote = {
+          ...a.remote,
+          sessions: {
+            ...a.remote.sessions,
+            sessions: (filter?: { readonly device?: string }) => {
+              call += 1
+              if (call === 1) return baseSessions(filter)
+              return new Promise<Awaited<ReturnType<typeof a.remote.sessions.sessions>>>((_resolve, reject) => {
+                rejectRound = reject
+              })
+            },
+          },
         }
         const { lines, handlers } = capture()
-        const opened = await registered(a.remote).open({ device: "b", session: "*" }, {}, handlers)
+        const opened = await registered(remote).open({ device: "b", session: "*" }, {}, handlers)
         tick?.()
         opened.stop()
         rejectRound(new Error("transport_closed"))
