@@ -108,7 +108,7 @@ describe("keychain helper location (#11262 design 1, addendum rows 9-10)", () =>
 
   test("an installed omo binary searches for the helper beside that binary", () => {
     const moduleUrl = pathToFileURL(join(tmpdir(), "omo-runtime", "plugin", "omo.js")).href
-    const adjacent = "/Users/someone/.doribot/omo/omo-keychain"
+    const adjacent = join("/Users/someone/.doribot/omo", "omo-keychain")
     const candidates = storeCandidates({
       registered: [],
       moduleUrl,

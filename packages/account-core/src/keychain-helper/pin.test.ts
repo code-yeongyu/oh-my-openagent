@@ -1,12 +1,13 @@
-import { createHash } from "node:crypto"
 import { afterEach, describe, expect, test } from "bun:test"
 import {
   chmodSync,
   chownSync,
+  existsSync,
   lstatSync,
   mkdirSync,
   mkdtempSync,
   readFileSync,
+  realpathSync,
   readdirSync,
   rmSync,
   symlinkSync,
@@ -32,7 +33,7 @@ const alwaysValid = async () => "valid" as const
 // writable and os.tmpdir() reads TEMP), and the pinned keychain helper only ever runs on macOS.
 const posixPermissions = process.platform !== "win32"
 describe("pinned helper copies (#11586 review LOWs)", () => {
-  test("#given the same unchanged source #when it is pinned twice #then one copy is reused; a changed source gets a new one", async () => {
+  test("#given the same unchanged source #when it is pinned twice #then one copy is reused; a changed source atomically replaces it at the same path", async () => {
     const root = tempRoot()
     const source = join(root, "omo-keychain")
     const pins = join(root, "pins")
@@ -43,14 +44,15 @@ describe("pinned helper copies (#11586 review LOWs)", () => {
     expect(first.kind).toBe("pinned")
     expect(second).toEqual(first)
     expect(readdirSync(pins)).toHaveLength(1)
-    if (first.kind === "pinned") {
-      const digest = createHash("sha256").update(readFileSync(source)).digest("hex").slice(0, 32)
-      expect(first.path).toBe(join(pins, `${digest}-omo-keychain`))
-    }
-
+    const target = join(pins, "omo-keychain")
+    expect(first).toEqual({ kind: "pinned", path: target })
+    const original = lstatSync(target)
     writeFileSync(source, "signed helper, new build")
     const third = await pinVerifiedCopy(source, alwaysValid, pins)
-    expect(third.kind === "pinned" && first.kind === "pinned" && third.path !== first.path).toBe(true)
+    expect(third).toEqual(first)
+    expect(readFileSync(target, "utf8")).toBe("signed helper, new build")
+    expect(readdirSync(pins)).toEqual(["omo-keychain"])
+    if (posixPermissions) expect(lstatSync(target).ino).not.toBe(original.ino)
   })
 
   test.skipIf(!posixPermissions)(
@@ -88,7 +90,9 @@ describe("pinned helper copies (#11586 review LOWs)", () => {
   test.skipIf(!posixPermissions)(
     "#given TMPDIR points at a shared directory #when pinning with no explicit directory #then the copy stays outside TMPDIR at a fixed path",
     async () => {
-      const root = tempRoot()
+      // A real HOME is outside the OS temp directory, including on Linux runners where that is /tmp.
+      const root = mkdtempSync(join(process.cwd(), ".omo-pin-home-"))
+      roots.push(root)
       const source = join(root, "omo-keychain")
       writeFileSync(source, "signed helper, tmpdir case")
       const custom = join(root, "custom-tmp")
@@ -104,7 +108,7 @@ describe("pinned helper copies (#11586 review LOWs)", () => {
         const again = await pinVerifiedCopy(source, alwaysValid)
         expect(again).toEqual(pinned)
         if (pinned.kind !== "pinned") throw new Error(`expected pinned, got ${pinned.kind}`)
-        expect(pinned.path).toBe(join(root, ".omo", "keychain-helper", "omo-keychain"))
+        expect(pinned.path).toBe(join(root, "Library", "Application Support", "omo", "keychain-helper", "omo-keychain"))
         expect(pinned.path.startsWith(custom)).toBe(false)
       } finally {
         if (previous === undefined) delete process.env.TMPDIR
@@ -149,38 +153,92 @@ describe("pinned helper copies (#11586 review LOWs)", () => {
 
   test.skipIf(!posixPermissions)("rejects a helper directory whose parent is owned by another uid", async () => {
     const root = tempRoot()
-    const source = join(root, "omo-keychain")
-    const pins = join("/tmp", `helper-pin-parent-owned-${process.pid}`)
-    mkdirSync(pins, { mode: 0o700 })
-    roots.push(pins)
-    writeFileSync(source, "signed helper")
-    // /tmp is intentionally root-owned on hosted and local POSIX runners. This is a genuine
-    // foreign-parent case and does not require the test process itself to be root.
-    expect((await pinVerifiedCopy(source, alwaysValid, pins)).kind).toBe("unavailable")
+    const parent = process.getuid?.() === 0 ? join(root, "foreign") : "/usr"
+    if (parent !== "/usr") {
+      mkdirSync(parent, { mode: 0o700 })
+      chownSync(parent, 1, 1)
+    }
+    // A real foreign parent, not just a world-writable directory. Refusal precedes lookup of the nonexistent child.
+    expect(lstatSync(parent).uid).not.toBe(process.getuid?.())
+    expect(await pinVerifiedCopy(join(root, "source"), alwaysValid, join(parent, "no-helper-directory"))).toMatchObject(
+      {
+        kind: "unavailable",
+        reason: expect.stringContaining("helper parent"),
+      },
+    )
   })
 
-  test.skipIf(!posixPermissions)("replaces a target symlink itself and leaves a regular private helper", async () => {
+  test.skipIf(!posixPermissions)(
+    "a home alias into temporary storage fails before creating any directory",
+    async () => {
+      const home = mkdtempSync(join(process.cwd(), ".omo-pin-alias-"))
+      roots.push(home)
+      const temp = tempRoot()
+      const alias = join(home, "alias")
+      symlinkSync(temp, alias)
+      const previous = process.env.OMO_HOME
+      const previousTemp = process.env.TMPDIR
+      process.env.TMPDIR = realpathSync(temp)
+      process.env.OMO_HOME = join(alias, "not-created")
+      try {
+        expect(await pinVerifiedCopy(join(home, "unused"), alwaysValid)).toMatchObject({
+          kind: "unavailable",
+          reason: expect.stringContaining("temporary directory"),
+        })
+        expect(existsSync(join(temp, "not-created"))).toBe(false)
+      } finally {
+        if (previous === undefined) delete process.env.OMO_HOME
+        else process.env.OMO_HOME = previous
+        if (previousTemp === undefined) delete process.env.TMPDIR
+        else process.env.TMPDIR = previousTemp
+      }
+    },
+  )
+
+  test.skipIf(!posixPermissions)("pinning rechecks permissions after installing the verified file", async () => {
+    const root = tempRoot()
+    const source = join(root, "source")
+    const pins = join(root, "pins")
+    mkdirSync(pins, { mode: 0o700 })
+    writeFileSync(source, "test helper")
+    const result = await pinVerifiedCopy(
+      source,
+      async () => {
+        chmodSync(pins, 0o755)
+        return "valid"
+      },
+      pins,
+    )
+    expect(result).toMatchObject({ kind: "unavailable", reason: expect.stringContaining("helper directory") })
+  })
+
+  test.skipIf(!posixPermissions)("refuses a target symlink without modifying its referent", async () => {
     const root = tempRoot()
     const source = join(root, "omo-keychain")
-    const home = join(root, "home")
-    const pins = join(home, ".omo", "keychain-helper")
+    const pins = join(root, "pins")
     const other = join(root, "other")
-    mkdirSync(pins, { recursive: true, mode: 0o700 })
+    mkdirSync(pins, { mode: 0o700 })
     writeFileSync(other, "do not replace")
     symlinkSync(other, join(pins, "omo-keychain"))
     writeFileSync(source, "signed helper")
-    const previous = process.env.HOME
-    process.env.HOME = home
-    try {
-      const result = await pinVerifiedCopy(source, alwaysValid)
-      expect(result.kind).toBe("pinned")
-      expect(lstatSync(join(pins, "omo-keychain")).isFile()).toBe(true)
-      expect(lstatSync(join(pins, "omo-keychain")).mode & 0o777).toBe(0o500)
-      expect(readFileSync(other, "utf8")).toBe("do not replace")
-    } finally {
-      if (previous === undefined) delete process.env.HOME
-      else process.env.HOME = previous
-    }
+    expect(await pinVerifiedCopy(source, alwaysValid, pins)).toMatchObject({
+      kind: "unavailable",
+      reason: expect.stringContaining("file"),
+    })
+    expect(readFileSync(other, "utf8")).toBe("do not replace")
+  })
+
+  test.skipIf(!posixPermissions)("a failed upgrade never removes the verified previous build", async () => {
+    const root = tempRoot()
+    const source = join(root, "source")
+    const pins = join(root, "pins")
+    mkdirSync(pins, { mode: 0o700 })
+    writeFileSync(source, "original")
+    expect((await pinVerifiedCopy(source, alwaysValid, pins)).kind).toBe("pinned")
+    writeFileSync(source, "invalid")
+    expect(await pinVerifiedCopy(source, async () => "invalid", pins)).toEqual({ kind: "invalid" })
+    expect(readdirSync(pins)).toEqual(["omo-keychain"])
+    expect(readFileSync(join(pins, "omo-keychain"), "utf8")).toBe("original")
   })
 
   test.skipIf(!posixPermissions)("rejects OMO_HOME rooted in TMPDIR", async () => {

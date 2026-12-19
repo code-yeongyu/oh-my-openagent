@@ -28,15 +28,11 @@ export function storeCandidates(input: {
   readonly execPath: string
   readonly home: string
 }): readonly string[] {
-  const executableAdjacent = basename(input.execPath) === "omo" ? [join(dirname(input.execPath), "omo-keychain")] : []
   return [
     ...input.registered,
     ...bundleCandidates(input.moduleUrl),
-    // dori-web installs ~/.doribot/omo/omo and ~/.doribot/omo/omo-keychain together.
-    // A missing adjacent helper is reported as a closed `missing`/`unavailable` result by locateHelper;
-    // never fall back to PATH or an untrusted environment override.
-    ...executableAdjacent,
-    ...(new URL(input.moduleUrl).pathname.startsWith("/$bunfs/")
+    // A standalone installer places the helper beside omo. Never search beside a script interpreter or on PATH.
+    ...(basename(input.execPath) === "omo" || new URL(input.moduleUrl).pathname.startsWith("/$bunfs/")
       ? [join(dirname(input.execPath), "omo-keychain")]
       : []),
     ...machineCandidates(input.home),

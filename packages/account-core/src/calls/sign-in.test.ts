@@ -1,8 +1,7 @@
 import { describe, expect, test } from "bun:test"
 
 import type { CredentialStore } from "../keystore"
-import { createSession } from "../session"
-import type { DeviceServiceHandoff } from "../session"
+import { createSession, type DeviceServiceHandoff } from "../session"
 import { clock, fakeApi, grant, memorySecrets, minted, refusal, temporaryHome } from "../test-support"
 import type { CustodyLog } from "./custody-log"
 import { accountSignIn } from "./sign-in"
@@ -52,7 +51,6 @@ function run(
     readonly onUserCode?: (signal?: AbortSignal) => void | Promise<void>
     readonly setUp?: (signal?: AbortSignal) => Promise<"on">
     readonly store?: CredentialStore
-    readonly deviceService?: DeviceServiceHandoff
   } = {},
 ) {
   const store = extra.store ?? w.store
@@ -62,7 +60,6 @@ function run(
     home: w.home,
     signal: w.controller.signal,
     beforeKeysDiscarded: async () => undefined,
-    ...(extra.deviceService === undefined ? {} : { deviceService: extra.deviceService }),
   })
   return accountSignIn(
     {
@@ -71,7 +68,6 @@ function run(
       store,
       accountsOpen: false,
       custody: w.custody,
-      ...(extra.deviceService === undefined ? {} : { deviceService: extra.deviceService }),
       ...(extra.setUp === undefined ? {} : { setUpDeviceService: extra.setUp }),
       ...clock(),
     },
@@ -97,24 +93,54 @@ test("#given a sign-in that completes #then its custody record closes ok", async
   expect(w.records).toEqual(["ok"])
 })
 
-test("#given a held device #then replacement requires explicit consent and rejects a different device id", async () => {
+test("#given a held identity #then login cannot ask to replace it, show a code or request a new device", async () => {
   const w = await world({
-    token: () => refusal("machine_exists", { deviceId: "different-device", deviceName: "Other" }, 409),
+    token: () => refusal("machine_exists", { deviceId: "held-device", deviceName: "Relay" }, 409),
   })
+  const prompts: string[] = []
   const held: DeviceServiceHandoff = {
-    adopt: async () => undefined,
-    forget: async () => undefined,
+    adopt: async () => {
+      throw new Error("unexpected adoption")
+    },
+    forget: async () => {
+      throw new Error("unexpected forget")
+    },
     machineDevice: async () => ({ kind: "held", device: { id: "held-device", name: "Relay" } }),
   }
-  const refused = await run(w, { deviceService: held })
-  expect(refused.kind).toBe("refused")
-  expect(w.calls.filter((path) => path === "/v1/device/code")).toHaveLength(1)
-
-  const consented = await run(w, {
+  const session = createSession({
+    api: w.api,
+    store: w.store,
+    home: w.home,
     deviceService: held,
-    onUserCode: () => undefined,
+    beforeKeysDiscarded: async () => {},
   })
-  expect(consented.kind).toBe("refused")
+  const result = await accountSignIn(
+    { api: w.api, session, store: w.store, deviceService: held, accountsOpen: true, ...clock() },
+    {
+      method: "browser",
+      onOpenUrl: async () => {
+        prompts.push("open")
+        return false
+      },
+      onUserCode: () => {
+        prompts.push("code")
+      },
+      replaceDevice: async () => {
+        prompts.push("replace")
+        return true
+      },
+      chooseDevice: async () => {
+        prompts.push("choose")
+        return null
+      },
+    },
+  )
+  expect({ requests: w.calls, prompts, stored: await w.store.read() }).toEqual({
+    requests: [],
+    prompts: [],
+    stored: null,
+  })
+  expect(result).toMatchObject({ kind: "refused", code: "held_by_device_service" })
 })
 
 describe("an onUserCode that rejects (#14523)", () => {

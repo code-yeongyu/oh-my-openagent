@@ -27,17 +27,12 @@ async function ensureServiceAvailable(session: Pick<Session, "request">, api: st
  * Login order (#6503): refuse a second device from the stored sign-in and the machine's device service before
  * `/v1/health`. A logged-out computer is the one that waits on accounts being reachable.
  */
-export type LoginPreflight = {
-  readonly health: unknown
-  readonly heldDevice?: { readonly id: string; readonly name: string }
-}
-
 export async function beginLogin(
   session: Pick<Session, "accessSnapshot" | "request" | "forgetUncertainLocal">,
   deviceService: DeviceServiceHandoff | undefined,
   api: string,
   options: MachineDeviceOptions = {},
-): Promise<LoginPreflight> {
-  const heldDevice = await refuseSecondMachineDevice(session, deviceService, options)
-  return { health: await ensureServiceAvailable(session, api), ...(heldDevice === undefined ? {} : { heldDevice }) }
+): Promise<unknown> {
+  await refuseSecondMachineDevice(session, deviceService, options)
+  return ensureServiceAvailable(session, api)
 }

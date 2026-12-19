@@ -1,5 +1,5 @@
 import { userHomeDir } from "@oh-my-opencode/utils/home-directory"
-import { CredentialStoreError, InvalidCredentialState, type CredentialStore, credentialId } from "../keystore"
+import { InvalidCredentialState, type CredentialStore, credentialId } from "../keystore"
 import { type Credentials, serviceOrigin } from "../protocol"
 import { readRecoveryClock, type RecoveryClock } from "../recovery-clock"
 import { eligibleAttempt, eligibleLegacyAttempt } from "../refresh-attempt"
@@ -24,7 +24,8 @@ export type AccountShown =
   | {
       readonly signedIn: false
       readonly signedOut?: SignedOutMarker
-      readonly repairableDevice?: { readonly id: string; readonly name: string }
+      readonly deviceServiceUnavailable?: true
+      readonly heldDevice?: { readonly id: string; readonly name: string }
       readonly sync?: SyncState
       readonly storage?: string
     }
@@ -65,23 +66,19 @@ export async function accountShow(
   input: { readonly account?: string },
 ): Promise<CallOutcome<AccountShown, { readonly code: "invalid_account" }>> {
   if (input.account === "") return refusedWith({ code: "invalid_account" })
-  let current: Credentials | null
-  let credentialState: "usable" | "missing" | "unreadable" | "locked" = "missing"
-  try {
-    current = await deps.store.read()
-    credentialState = current === null ? "missing" : "usable"
-  } catch (error) {
+  let unreadable: InvalidCredentialState | undefined
+  const current = await deps.store.read().catch((error: unknown) => {
     if (!(error instanceof InvalidCredentialState)) throw error
-    // Keep the historical account-show error contract for callers that do not provide the
-    // device-service reader. Production account/remote paths inject it so split-brain
-    // recovery uses the unified decider below.
-    if (deps.machineDevice === undefined) throw error
-    credentialState = "unreadable"
-    // A stale account record without a readable credential is signed out, not already signed in.
-    current = null
-  }
-  const machine = (await deps.machineDevice?.()) ?? { kind: "absent" as const }
-  const decision = decideMachineSignIn(credentialState, current?.device, machine)
+    unreadable = error
+    return null
+  })
+  const machine = current === null ? await deps.machineDevice?.() : undefined
+  const decision = decideMachineSignIn(
+    current !== null ? "usable" : unreadable ? "unreadable" : "missing",
+    current?.device,
+    machine ?? { kind: "absent" },
+  )
+  if (unreadable && decision.kind !== "held_by_device_service") throw unreadable
   const sync = input.account === undefined ? {} : { sync: await deps.syncState(input.account) }
   // Where the shared sign-in lives, or would be kept (#7185b): the OS store, or Linux's private state file.
   const storage = deps.store.storage === undefined ? {} : { storage: deps.store.storage() }
@@ -96,7 +93,8 @@ export async function accountShow(
   const marker = await readSignedOutMarker(signedOutMarkerPath(deps.home ?? userHomeDir(), credentialId(deps.api)))
   return ok({
     signedIn: false,
-    ...(decision.kind === "repairable" ? { repairableDevice: decision.device } : {}),
+    ...(decision.kind === "held_by_device_service" ? { heldDevice: decision.device } : {}),
+    ...(decision.kind === "blocked" ? { deviceServiceUnavailable: true as const } : {}),
     ...(marker === null ? {} : { signedOut: marker }),
     ...sync,
     ...storage,

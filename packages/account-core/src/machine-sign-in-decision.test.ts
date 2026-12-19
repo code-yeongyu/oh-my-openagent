@@ -1,45 +1,29 @@
-import { describe, expect, test } from "bun:test"
+import { expect, test } from "bun:test"
 import { decideMachineSignIn, type CredentialReadState } from "./machine-sign-in-decision"
 import type { MachineDeviceState } from "./session"
 
+const cli = { id: "cli-device", name: "CLI" }
+const held = { id: "held-device", name: "Desktop" }
 const devices: readonly MachineDeviceState[] = [
   { kind: "absent" },
-  { kind: "held", device: { id: "held-device", name: "Desktop" } },
+  { kind: "held", device: held },
   { kind: "unknown", reason: "timed_out" },
 ]
+const signedIn = { kind: "signed_in", device: cli }
+const heldOnly = { kind: "held_by_device_service", device: held }
+const unknown = { kind: "blocked", reason: "device_service_unknown" }
+const blocked = { kind: "blocked", reason: "credential_unreadable" }
+const rows = {
+  usable: [signedIn, signedIn, signedIn],
+  missing: [{ kind: "signed_out" }, heldOnly, unknown],
+  unreadable: [blocked, heldOnly, unknown],
+  locked: [blocked, blocked, blocked],
+} satisfies Record<CredentialReadState, readonly unknown[]>
 
-describe("single machine sign-in decider", () => {
-  test("all credential x device-service states have one deterministic verdict", () => {
-    const credentials: readonly CredentialReadState[] = ["usable", "missing", "unreadable", "locked"]
-    const rows = credentials.flatMap((credential) =>
-      devices.map((deviceService) => ({
-        credential,
-        deviceService,
-        decision: decideMachineSignIn(
-          credential,
-          credential === "usable" ? { id: "cli-device", name: "CLI" } : undefined,
-          deviceService,
-        ),
-      })),
-    )
-    expect(rows).toHaveLength(12)
-    expect(rows.find((row) => row.credential === "usable" && row.deviceService.kind === "absent")?.decision).toEqual({
-      kind: "signed_in",
-      device: { id: "cli-device", name: "CLI" },
-    })
-    expect(rows.find((row) => row.credential === "missing" && row.deviceService.kind === "held")?.decision).toEqual({
-      kind: "repairable",
-      device: { id: "held-device", name: "Desktop" },
-    })
+for (const credential of Object.keys(rows) as CredentialReadState[]) {
+  test(`${credential} credential with absent, held and unreachable device service`, () => {
     expect(
-      rows.find((row) => row.credential === "unreadable" && row.deviceService.kind === "unknown")?.decision,
-    ).toEqual({
-      kind: "blocked",
-      reason: "device_service_unknown",
-    })
-    expect(rows.find((row) => row.credential === "locked" && row.deviceService.kind === "held")?.decision).toEqual({
-      kind: "blocked",
-      reason: "credential_unreadable",
-    })
+      devices.map((state) => decideMachineSignIn(credential, credential === "usable" ? cli : undefined, state)),
+    ).toEqual(rows[credential])
   })
-})
+}

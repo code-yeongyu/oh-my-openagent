@@ -30,8 +30,18 @@ export function remoteDependencies(packageRoot?: string): RemoteVerbDependencies
   const stateDir = deviceServiceStateDir()
   const binaryPath = omoBinaryPath()
   const agentDir = canonicalAgentDir()
+  const handoff = (api: string) =>
+    cliDeviceServiceHandoff({
+      api,
+      stateDir,
+      log: (line) => process.stderr.write(`${escapeForDisplay(line, { keepLineFeeds: true })}\n`),
+    })
   return {
-    ...localRemoteDependencies(packageRoot),
+    ...localRemoteDependencies(
+      packageRoot,
+      async () =>
+        (await handoff(accountServiceApi()).machineDevice?.()) ?? { kind: "unknown", reason: "no device reader" },
+    ),
     bootstrap: deviceServiceBootstrapSetup({ stateDir, binaryPath, agentDir }),
     coldWake: coldWakeSetup({ binaryPath, agentDir }),
     optOut: remoteOptOut(),
@@ -40,11 +50,7 @@ export function remoteDependencies(packageRoot?: string): RemoteVerbDependencies
       const api = accountServiceApi()
       const credentials = await readLinkCredentials(api)
       if (credentials === null) return "signed_out"
-      await cliDeviceServiceHandoff({
-        api,
-        stateDir,
-        log: (line) => process.stderr.write(`${escapeForDisplay(line, { keepLineFeeds: true })}\n`),
-      }).adopt(credentials)
+      await handoff(api).adopt(credentials)
       return "linked"
     },
   }

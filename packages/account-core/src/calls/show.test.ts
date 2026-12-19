@@ -21,7 +21,7 @@ const store = (value: Credentials | null): CredentialStore => ({
 })
 
 describe("account.show and login use the same machine decision", () => {
-  test("a held device with no CLI credential is explicitly repairable with its exact id", async () => {
+  test("a held device with no CLI credential reports its exact id, not a usable session", async () => {
     const held: MachineDeviceState = { kind: "held", device: { id: "held-device", name: "Desktop" } }
     const result = await accountShow(
       {
@@ -36,7 +36,7 @@ describe("account.show and login use the same machine decision", () => {
       kind: "ok",
       value: {
         signedIn: false,
-        repairableDevice: { id: "held-device", name: "Desktop" },
+        heldDevice: { id: "held-device", name: "Desktop" },
       },
     })
   })
@@ -46,7 +46,9 @@ describe("account.show and login use the same machine decision", () => {
       {
         api: "https://api.omo.dev",
         store: store(credentials),
-        machineDevice: async () => ({ kind: "absent" }),
+        machineDevice: async () => {
+          throw new Error("a usable credential needs no socket probe")
+        },
         syncState: async () => "not_joined",
       },
       {},

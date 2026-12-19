@@ -49,11 +49,6 @@ export type DeviceLoginOptions = {
   readonly replaceDevice?: (existing: MachineDevice) => Promise<boolean>
   /** A replacement already agreed on another route (the browser sign-in's `machine_exists`): start with it. */
   readonly replacing?: MachineDevice
-  /**
-   * A repair of a device-service-held sign-in must keep that exact identity. A grant for another
-   * device is rejected before it is written and the newly granted device is unlinked.
-   */
-  readonly expectedDeviceId?: string
   /** This machine's hardware digest (#6503), sent only when the service advertises machine identity. */
   readonly machineDigest?: string
   /**
@@ -134,25 +129,6 @@ async function saveOrUnlink(session: Session, credentials: Parameters<Session["s
   }
 }
 
-async function saveExpectedOrUnlink(
-  session: Session,
-  credentials: Parameters<Session["save"]>[0],
-  expectedDeviceId: string | undefined,
-): Promise<void> {
-  if (expectedDeviceId !== undefined && credentials.device.id !== expectedDeviceId) {
-    await session
-      .request(`/v1/devices/${encodeURIComponent(credentials.device.id)}`, {
-        method: "DELETE",
-        headers: syncRequestHeaders(credentials.accessToken),
-      })
-      .catch(() => undefined)
-    throw new SignInError(
-      `The sign-in returned device ${credentials.device.id}, but this computer must keep its existing device ${expectedDeviceId}. Nothing was saved.`,
-    )
-  }
-  await saveOrUnlink(session, credentials)
-}
-
 async function authorizeDevice(
   session: Session,
   options: DeviceLoginOptions,
@@ -202,7 +178,7 @@ async function authorizeDevice(
           }),
         ),
       )
-      await saveExpectedOrUnlink(session, { ...grant, ...keys.private }, options.expectedDeviceId)
+      await saveOrUnlink(session, { ...grant, ...keys.private })
       return replacedDeviceId === undefined ? {} : { replacedDeviceId }
     } catch (error) {
       if (!(error instanceof ApiRefusal)) throw error
