@@ -343,6 +343,24 @@ describe("watch v2 (#12719): a remote session followed across drops, restarts an
     expect(seen.log).toEqual(["record a", "record b", "record c", "record d"])
   })
 
+  test("#given a new snapshot and an overflow #when its retained status repeats #then it follows the resync once", async () => {
+    const device = fakeDevice({ state: IDLE })
+    const seen = recorder()
+    const watch = await watching(portOver(device), seen.handlers)
+    const status = { type: "session_status", status: "idle" }
+    const batch = [...Array.from({ length: 256 }, () => ({ type: "message_update" })), status]
+    device.snapshot(2)
+    device.records(
+      2,
+      batch,
+      batch.map((_, index) => index + 1),
+    )
+    device.records(2, [status, { type: "agent_start", turnId: "8" }], [257, 258])
+    await seen.until(3)
+    watch.stop()
+    expect(seen.log).toEqual(["resync idle -> idle settled=[]", "record session_status", "record agent_start 8"])
+  })
+
   test("#given the local device service restarts #when its connection closes #then the watch says lost once, reconnects, re-attaches and resyncs, and does not end", async () => {
     const engine = { state: RUNNING as JsonObject }
     const device = fakeDevice(engine)
