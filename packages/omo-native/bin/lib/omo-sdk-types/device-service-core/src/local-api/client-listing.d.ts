@@ -11,6 +11,10 @@ export type ListingResult = ListingRevision & {
     readonly devices: {
         readonly [device: string]: RoundDeviceState;
     };
+    /** #1602: only for a list that asked `unlisted`; per device, the sessions it keeps on disk and does not list. */
+    readonly unlisted?: {
+        readonly [device: string]: number;
+    };
 };
 export type Settle<T> = {
     readonly resolve: (value: T) => void;
@@ -24,6 +28,8 @@ type ListingEvent = Exclude<Extract<LocalEvent, {
 export declare class ListingTracker {
     #private;
     watch(query_id: string, settle: Settle<ListingResult>, onRevision?: (revision: ListingRevision) => void): void;
+    drop(query_id: string): void;
+    get size(): number;
     failAll(error: LocalApiError): void;
     accept(event: ListingEvent): void;
 }

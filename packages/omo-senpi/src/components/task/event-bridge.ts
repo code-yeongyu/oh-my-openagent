@@ -13,6 +13,7 @@ import { wireTaskRpcBridge, type TaskRpcBridgeDeps } from "./task-rpc-bridge"
 import { wireDagVerificationContext } from "./dag-verification-context"
 import { createOncePerSessionGuard, TASK_USAGE_GUIDANCE } from "./usage-guidance"
 import { isRunHoldChange, type EngineRunPauseBridge } from "./run-pause-bridge"
+import { isStaleExtensionContextError } from "../memory/stale-extension-context"
 
 export const TASK_USAGE_HINT_FLAG = "omo-task-usage-hint"
 
@@ -69,7 +70,14 @@ export function wireEventBridge(
   wireReloadGuard(pi, engine.manager, state.dagReloadSource)
   if (runPause !== undefined) {
     pi.on("session_hold_changed", (payload, eventCtx) => {
-      engine.runtime.captureFrom(asLiveContext(eventCtx))
+      // A hold released while the session is replaced or reloaded reaches the retired generation
+      // with its retired ctx; the new generation restores holds on its own session_start (#16796).
+      try {
+        engine.runtime.captureFrom(asLiveContext(eventCtx))
+      } catch (error) {
+        if (isStaleExtensionContextError(error)) return undefined
+        throw error
+      }
       const sessionId = engine.runtime.sessionId()
       if (sessionId !== undefined && isRunHoldChange(payload)) return runPause.changed(sessionId, payload)
       return undefined
@@ -200,6 +208,8 @@ export function wireEventBridge(
 
   pi.on("session_shutdown", async (payload, eventCtx) => {
     startup?.abort()
+    // A launch can park during the shutdown wait. Only the next session should revive it.
+    engine.lifecycle.stopRecovery?.()
     const liveContext = asLiveContext(eventCtx)
     unsubscribeTaskSnapshots()
     taskRpc.dispose()
@@ -314,8 +324,17 @@ export function wireEventBridge(
       if (ctx.config.getFlag(TASK_USAGE_HINT_FLAG) === false) return undefined
       const sessionId = liveSessionId ?? "unknown-session"
       if (!guidanceGuard(sessionId)) return undefined
-      pi.sendMessage({ customType: "senpi-task.usage", content: TASK_USAGE_GUIDANCE, display: false, details: {} }, {})
-      return undefined
+      // Returned, not sent: a sendMessage from here queues behind a turn that is already streaming and
+      // wakes one more turn with nothing to do (#16986). The returned message rides this turn's prompt.
+      return {
+        message: {
+          customType: "senpi-task.usage",
+          content: TASK_USAGE_GUIDANCE,
+          display: false,
+          details: {},
+          placement: "before-prompt" as const,
+        },
+      }
     },
     { previewSafe: true },
   )

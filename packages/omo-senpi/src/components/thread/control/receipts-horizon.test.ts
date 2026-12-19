@@ -5,7 +5,7 @@ import { join } from "node:path"
 
 import type { ThreadToolResult } from "../contracts"
 import { createGatewayStore, type GatewayStore } from "../gateway/store"
-import { createReceipts, RECEIPT_HORIZON_MS, withReceiptExpiry } from "./receipts"
+import { createReceipts, RECEIPT_HORIZON_MS, RECEIPT_RECOVERY_MAX_KEYS, withReceiptExpiry } from "./receipts"
 
 // #14951 review 6064335726 (HIGH): a control call's idempotency key acts at most once WITHIN its horizon, on the one
 // receipt protocol the tools and the thread SDK both run. Driven over a real gateway store on a virtual clock; the body
@@ -125,5 +125,102 @@ describe("the repeat horizon of a control call's idempotency key", () => {
     const reused = await w.call(receipts, "k", { thread: "t-2" })
     expect(reused).toMatchObject({ kind: "error", error: { code: "idempotency_conflict" } })
     expect(w.effects()).toBe(1)
+  })
+})
+
+describe("unsettled receipt tracking bounds", () => {
+  const closedOk: ThreadToolResult = {
+    kind: "ok",
+    thread: "t-1",
+    closed: true,
+    reason: "closed",
+    dropped_deliveries: [],
+  }
+
+  test("#given a settle failure #when the repeat horizon passes or the key resolves #then stale unsettled notes expire and do not poison later calls", async () => {
+    let clock = T0
+    let mode: "accepted" | "in_progress" | "replay" = "accepted"
+    const receipts = createReceipts(
+      {
+        toolReceiptBegin: async () =>
+          mode === "replay"
+            ? { kind: "replay", expires_at: clock + RECEIPT_HORIZON_MS, result: { kind: "ok" } }
+            : { kind: mode, expires_at: clock + RECEIPT_HORIZON_MS },
+        toolReceiptSettle: async () => {
+          throw new Error("store unavailable")
+        },
+        toolReceiptRelease: async () => false,
+      },
+      () => clock,
+    )
+    const scope = { principal: "cli:501", operation: "thread_close" as const, idempotency_key: "k-expire" }
+    expect(await receipts.admit(scope, { thread: "t-1" })).toMatchObject({ kind: "run" })
+    await receipts.settle(scope, closedOk, undefined)
+
+    mode = "in_progress"
+    clock = T0 + RECEIPT_HORIZON_MS - 1
+    expect(await receipts.admit(scope, { thread: "t-1" })).toMatchObject({
+      kind: "answer",
+      result: { error: { code: "idempotency_uncertain" } },
+    })
+
+    // Once the receipt horizon passes, the stale unsettled entry expires.
+    clock = T0 + RECEIPT_HORIZON_MS
+    expect(await receipts.admit(scope, { thread: "t-1" })).toMatchObject({
+      kind: "answer",
+      result: { error: { code: "idempotency_in_progress" } },
+    })
+
+    // A non-in_progress admission clears any prior unsettled note for that key.
+    const scope2 = { principal: "cli:501", operation: "thread_close" as const, idempotency_key: "k-resolve" }
+    mode = "accepted"
+    expect(await receipts.admit(scope2, { thread: "t-1" })).toMatchObject({ kind: "run" })
+    await receipts.settle(scope2, closedOk, undefined)
+    mode = "replay"
+    await receipts.admit(scope2, { thread: "t-1" })
+    mode = "in_progress"
+    expect(await receipts.admit(scope2, { thread: "t-1" })).toMatchObject({
+      kind: "answer",
+      result: { error: { code: "idempotency_in_progress" } },
+    })
+  })
+
+  test("#given repeated settle failures #when more than RECEIPT_RECOVERY_MAX_KEYS fail or dispose runs #then unsettled entries stay bounded and release on dispose", async () => {
+    const clock = T0
+    let mode: "accepted" | "in_progress" = "accepted"
+    const receipts = createReceipts(
+      {
+        toolReceiptBegin: async () => ({ kind: mode, expires_at: clock + RECEIPT_HORIZON_MS }),
+        toolReceiptSettle: async () => {
+          throw new Error("store unavailable")
+        },
+        toolReceiptRelease: async () => false,
+      },
+      () => clock,
+    )
+    const total = RECEIPT_RECOVERY_MAX_KEYS + 16
+    for (let i = 0; i < total; i++) {
+      const scope = { principal: "cli:501", operation: "thread_close" as const, idempotency_key: `k-${i}` }
+      await receipts.admit(scope, { i })
+      await receipts.settle(scope, closedOk, undefined)
+    }
+
+    mode = "in_progress"
+    const oldest = { principal: "cli:501", operation: "thread_close" as const, idempotency_key: "k-0" }
+    const newest = { principal: "cli:501", operation: "thread_close" as const, idempotency_key: `k-${total - 1}` }
+    expect(await receipts.admit(oldest, { i: 0 })).toMatchObject({
+      kind: "answer",
+      result: { error: { code: "idempotency_in_progress" } },
+    })
+    expect(await receipts.admit(newest, { i: total - 1 })).toMatchObject({
+      kind: "answer",
+      result: { error: { code: "idempotency_uncertain" } },
+    })
+
+    receipts.dispose()
+    expect(await receipts.admit(newest, { i: total - 1 })).toMatchObject({
+      kind: "answer",
+      result: { error: { code: "idempotency_in_progress" } },
+    })
   })
 })

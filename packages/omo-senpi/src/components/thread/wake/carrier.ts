@@ -147,10 +147,11 @@ export function createCarrier(options: CarrierOptions): Carrier {
   const serial = <T>(durableId: string, work: () => Promise<T>): Promise<T> => {
     const previous = chains.get(durableId) ?? Promise.resolve()
     const next = previous.then(work, work)
-    chains.set(
-      durableId,
-      next.catch(() => undefined),
-    )
+    const tail = next.catch(() => undefined)
+    chains.set(durableId, tail)
+    void tail.finally(() => {
+      if (chains.get(durableId) === tail) chains.delete(durableId)
+    })
     return next
   }
 
@@ -369,7 +370,8 @@ export function createCarrier(options: CarrierOptions): Carrier {
     if (target.retired !== undefined) {
       await settleClosedIntake(store, durableId, target.closed_at, target.retired.retired_at)
       const record = (await store.woken.list()).find((row) => row.durable_id === durableId)
-      if (record?.state === "requested") await store.woken.end({ durable_id: durableId, generation: record.generation })
+      if (record?.state === "requested")
+        await store.woken.end({ durable_id: durableId, generation: record.generation, requested: true })
       return { kind: "retired" }
     }
     const wait = await store.sessionWait.read({ durable_id: durableId })
@@ -382,7 +384,7 @@ export function createCarrier(options: CarrierOptions): Carrier {
         const record = (await store.woken.list()).find((row) => row.durable_id === durableId)
         if (record === undefined) return { kind: "nothing_queued" }
         if (record.state !== "requested") return { kind: "busy", code: "wake_in_progress" }
-        const ended = await store.woken.end({ durable_id: durableId, generation: record.generation })
+        const ended = await store.woken.end({ durable_id: durableId, generation: record.generation, requested: true })
         return ended.kind === "ended" ? { kind: "nothing_queued" } : { kind: "busy", code: "wake_in_progress" }
       }
       await store.woken.request({ durable_id: durableId, session_file: target.session_path })
@@ -392,7 +394,7 @@ export function createCarrier(options: CarrierOptions): Carrier {
       // #15290: still waiting for the person; the row stays requested and the sweep looks again at its next re-check.
       const { row } = await store.woken.request({ durable_id: durableId, session_file: target.session_path })
       if (row.state === "requested" && (row.next_attempt_at === null || row.next_attempt_at <= store.now()))
-        await store.woken.waitForPerson({ durable_id: durableId, generation: row.generation })
+        await store.woken.waitForPerson({ durable_id: durableId, generation: row.generation, requested: true })
       return { kind: "waiting" }
     }
     const limit = options.wakeLimit?.() ?? 0
@@ -636,6 +638,7 @@ export function createCarrier(options: CarrierOptions): Carrier {
       stopped = true
       cancelTimer?.()
       await Promise.allSettled([...chains.values()])
+      cancelTimer?.()
       for (const entry of [...carried.values()]) forget(entry)
     },
   }

@@ -7,6 +7,10 @@
 
 pub mod look;
 pub mod motion;
+mod palette;
+pub mod reports;
+mod session_reports;
+mod trace;
 pub mod units;
 
 use omo_computer_core::backend::{Backend, Presence};

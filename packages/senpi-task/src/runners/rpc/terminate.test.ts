@@ -107,6 +107,54 @@ describe("terminateRpcChild", () => {
     }
   }
 
+  test("#given a root exiting while the taskkill lookup is pending #when parking #then the tree handle closes once, after the lookup exits", async () => {
+    // The handle pins the root PID while taskkill may still resolve it (#17033): an early close lets a reused PID be killed.
+    const lookup = spawn(process.execPath, [PROCESS_TREE_PATH, "descendant"], {
+      stdio: ["ignore", "pipe", "ignore"],
+      windowsHide: true,
+    })
+    const child = spawn(process.execPath, [PROCESS_TREE_PATH, "late-park"], {
+      stdio: ["pipe", "pipe", "ignore", "ipc"],
+      windowsHide: true,
+    })
+    const events: string[] = []
+    let descendant: number | undefined
+    try {
+      if (!child.stdout || !lookup.stdout) throw new Error("missing readiness pipe")
+      const [[chunk]] = await Promise.all([once(child.stdout, "data"), once(lookup.stdout, "data")])
+      descendant = Number.parseInt(String(chunk).trim(), 10)
+      await terminateWindowsProcessTree(
+        child,
+        { park: true },
+        undefined,
+        () => {
+          events.push("spawn")
+          child.send("lookup started")
+          return lookup
+        },
+        () => ({
+          close: () => events.push("close"),
+          survivors: () => {
+            events.push("survivors")
+            return []
+          },
+        }),
+      )
+      expect(child.exitCode).toBe(0)
+      expect(events).toEqual(["spawn", "survivors"])
+
+      const lookupExited = once(lookup, "exit")
+      lookup.kill("SIGKILL")
+      await lookupExited
+      expect(events).toEqual(["spawn", "survivors", "close"])
+    } finally {
+      if (child.exitCode === null && child.signalCode === null) await terminateRpcChild(child)
+      if (lookup.exitCode === null && lookup.signalCode === null) lookup.kill("SIGKILL")
+      if (descendant !== undefined && Number.isSafeInteger(descendant) && descendant > 0 && isRunning(descendant))
+        process.kill(descendant, "SIGKILL")
+    }
+  })
+
   test.skipIf(isWin32)(
     "#given a cooperating child #when terminating #then SIGTERM ends it without escalation",
     async () => {

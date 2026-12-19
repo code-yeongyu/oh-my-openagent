@@ -13,7 +13,7 @@ import {
   writeFileSync,
 } from "node:fs"
 import { homedir } from "node:os"
-import { join } from "node:path"
+import { join, resolve } from "node:path"
 import {
   type DesktopEngineLocateDiagnostic,
   type DesktopEngineLocatorOptions,
@@ -47,6 +47,12 @@ export type AcquiredDesktopEngine =
   | { readonly path: string; readonly sha256?: string }
   | { readonly path: null; readonly diagnostic: DesktopEngineLocateDiagnostic }
 
+// The omo home (OMO_HOME, else ~/.omo; omo#17049), read here because the desktop package boundary admits no omo import.
+function omoHome(): string {
+  const configured = process.env["OMO_HOME"]?.trim()
+  return configured ? resolve(configured) : join(homedir(), ".omo")
+}
+
 /** Finds a verified, executable release-cache generation without acquiring or starting an engine. */
 export function findCachedDesktopEngine(
   options: Pick<AcquireDesktopEngineOptions, "version" | "host" | "cacheDir">,
@@ -59,7 +65,7 @@ export function findCachedDesktopEngine(
   let attemptedPaths: readonly string[] = []
   if (asset === null) return { path: null, attemptedPaths }
   const platform = host.slice(0, host.indexOf("-"))
-  const cacheRoot = options.cacheDir ?? join(homedir(), ".omo", "cache", "senpi-desktop-engine")
+  const cacheRoot = options.cacheDir ?? join(omoHome(), "cache", "senpi-desktop-engine")
   const hostDir = join(cacheRoot, version, host)
   if (existsSync(hostDir)) {
     for (const entry of readdirSync(hostDir)) {
@@ -147,7 +153,7 @@ export async function acquireDesktopEngine(options: AcquireDesktopEngineOptions)
     if (!/^[0-9]+\.[0-9]+\.[0-9]+(?:[-+][0-9A-Za-z.-]+)?$/.test(version)) {
       return unavailable(`Invalid omo release version: ${version}`)
     }
-    const cacheRoot = options.cacheDir ?? join(homedir(), ".omo", "cache", "senpi-desktop-engine")
+    const cacheRoot = options.cacheDir ?? join(omoHome(), "cache", "senpi-desktop-engine")
     const hostDir = join(cacheRoot, version, host)
     const cached = findCachedDesktopEngine(options, (path) => {
       attemptedPaths = [...attemptedPaths, path]
@@ -208,7 +214,7 @@ export async function launchDesktopEngine<T>(
       path: source.path,
       sha256: source.sha256,
       version: options.version,
-      directory: join(options.installDir ?? join(homedir(), ".omo", "engines", "senpi-desktop-engine"), options.host),
+      directory: join(options.installDir ?? join(omoHome(), "engines", "senpi-desktop-engine"), options.host),
     },
     (path) => {
       if (isQuarantinedFile(path)) {

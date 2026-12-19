@@ -72,6 +72,7 @@ export const watchEndpointFile: EndpointWatch = (endpointPath, onChange, options
     watched = target
     try {
       watcher = watchDir(target, (_event, name) => {
+        if (stopped) return
         if (target !== stateDir || !existsSync(stateDir)) {
           arm()
           if (existsSync(endpointPath)) onChange()
@@ -80,6 +81,7 @@ export const watchEndpointFile: EndpointWatch = (endpointPath, onChange, options
         if (name === null || name === endpointName) onChange()
       })
       watcher.on("error", () => {
+        if (stopped) return
         watched = undefined
         arm()
       })
@@ -103,6 +105,8 @@ export const watchEndpointFile: EndpointWatch = (endpointPath, onChange, options
   return () => {
     stopped = true
     cancelSettle?.()
+    cancelSettle = undefined
     watcher?.close()
+    watcher = undefined
   }
 }

@@ -6,21 +6,10 @@ import { resolve } from "node:path"
 
 import { parseSync } from "oxc-parser"
 
+import { ROOT, productionFiles } from "./production-sources"
+
 // Architecture contract (#15526): Bun's os.homedir() keeps the HOME the process started with, so production code
 // resolves the home through userHomeDir() (packages/utils/src/home-directory.ts), never os.homedir() directly.
-
-const ROOT = resolve(import.meta.dir, "..")
-
-const PRODUCTION = [
-  /^packages\/[^/]+\/(?:src|bin)\//,
-  /^packages\/omo-native\/[^/]+\.ts$/,
-  /^packages\/omo-codex\/plugin\/(?:components\/[^/]+\/src|shared\/src|scripts)\//,
-  /^bin\//,
-  /^postinstall\.mjs$/,
-]
-const NOT_PRODUCTION =
-  /(?:\.(?:test|spec|test-support)\.|\.d\.[cm]?ts$|\.generated\.|\/(?:test|tests|__tests__|testing|fixtures|__fixtures__|test-support)\/)/
-const SOURCE = /\.(?:[cm]?[jt]s|tsx)$/
 
 const NODE_HONORS_HOME = "runs and is tested only under Node, whose os.homedir() reads HOME on every call"
 const CODEX_COMPONENT = `standalone Codex component compiled with rootDir=src, so it cannot import the resolver; ${NODE_HONORS_HOME}`
@@ -51,6 +40,7 @@ const ALLOWED: readonly { readonly prefix: string; readonly reason: string }[] =
     reason:
       "desktop package boundary (scripts/desktop-package-boundaries.test.mjs) admits senpi-desktop-* edges only; omo's caller passes cacheDir resolved with userHomeDir",
   },
+  { prefix: "packages/omo-codex/plugin/components/comment-checker/src/", reason: CODEX_COMPONENT },
   { prefix: "packages/omo-codex/plugin/components/git-bash/src/", reason: CODEX_COMPONENT },
   { prefix: "packages/omo-codex/plugin/components/lsp/src/", reason: CODEX_COMPONENT },
   { prefix: "packages/omo-codex/plugin/components/rules/src/", reason: CODEX_COMPONENT },
@@ -114,15 +104,6 @@ function directHomedirUses(file: string, source: string): number[] {
 }
 
 const lineOf = (source: string, offset: number): number => source.slice(0, offset).split("\n").length
-
-function productionFiles(): string[] {
-  const listed = Bun.spawnSync(["git", "ls-files", "--cached", "-z"], { cwd: ROOT })
-  if (listed.exitCode !== 0) throw new Error(`git ls-files failed: ${listed.stderr.toString()}`)
-  return listed.stdout
-    .toString()
-    .split("\0")
-    .filter((file) => SOURCE.test(file) && !NOT_PRODUCTION.test(file) && PRODUCTION.some((root) => root.test(file)))
-}
 
 function directUsesByFile(): Map<string, string[]> {
   const found = new Map<string, string[]>()

@@ -44,7 +44,14 @@ export function createTaskLifecycle(deps: LifecycleDeps): TaskLifecycle {
   registerLifecycleDetachedRevival(context.store, (taskId) => reviveDetachedTerminal(context, taskId))
   registerLifecycleDetachedRevivalRollback(context.store, (prior) => rollbackDetachedRevival(context, prior))
   const stopIdleReclaimer = startIdleResidentReclaimer(context, cleanup)
+  const stopRecovery = () => {
+    if (disposed) return
+    disposed = true
+    recovery.dispose()
+    disposeScopedRetries(context)
+  }
   return {
+    stopRecovery,
     destroyResidentTask: (taskId: string, cause: DestroyCause) => destroyResidentTask(context, taskId, cause),
     rollbackDetachedRevival: (prior) => rollbackDetachedRevival(context, prior),
     reclaimIdleResidents: () => reclaimIdleResidents(context),
@@ -57,10 +64,8 @@ export function createTaskLifecycle(deps: LifecycleDeps): TaskLifecycle {
     // Parent shutdown: the kernel that owns every granted closure dies with this engine, so the
     // whole runtime binding map goes too - no strong reference to a disposed kernel survives.
     dispose: () => {
-      disposed = true
+      stopRecovery()
       stopIdleReclaimer()
-      recovery.dispose()
-      disposeScopedRetries(context)
       context.kernelToolBindings?.releaseAll()
     },
     admitResident: (parentSessionId: string) => admitResident(context, parentSessionId),

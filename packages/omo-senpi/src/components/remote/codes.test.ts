@@ -40,7 +40,7 @@ describe("the remote code list", () => {
     ])
   })
 
-  test("#given a device that did not answer #then host_not_answering, not host_unavailable", () => {
+  test("#given a device that did not answer #then host_not_answering, not device_unavailable", () => {
     const failure = failureFromError(new LocalApiError("host_not_answering", "no answer"), false)
     expect(failure.code).toBe("host_not_answering")
   })
@@ -48,12 +48,22 @@ describe("the remote code list", () => {
 
 describe("the local API mapping", () => {
   test.each([
-    ["handshake_timeout", "host_unavailable"],
-    ["closed", "host_unavailable"],
+    ["handshake_timeout", "device_unavailable"],
+    ["closed", "device_unavailable"],
     ["plan_required", "relay_requires_paid_plan"],
     ["session_not_found", "not_found"],
   ] as const)("#given %s #then it answers %s", (local, remote) => {
     expect(failureFromError(new LocalApiError(local, "x"), false).code).toBe(remote)
+  })
+
+  test("an offline refusal keeps its code and has a known outcome even for a command", () => {
+    const failure = failureFromError(new LocalApiError("device_offline", "nothing queued"), true)
+    expect(failure).toMatchObject({
+      code: "device_offline",
+      details: { local_api_code: "device_offline" },
+    })
+    expect(failure.uncertain).toBeUndefined()
+    expect(exitCodeOf(failure)).toBe(3)
   })
 
   test("#given request_timeout #then a read is a plain timeout, a mutator or a command an uncertain one with its command id", () => {
@@ -67,10 +77,10 @@ describe("the local API mapping", () => {
     })
   })
 
-  test("#given a thrown error that is not the local API's #then it is host_unavailable, as data", () => {
+  test("#given a thrown error that is not the local API's #then it is device_unavailable, as data", () => {
     expect(failureFromError(new Error("socket hang up"), false)).toMatchObject({
       kind: "error",
-      code: "host_unavailable",
+      code: "device_unavailable",
     })
   })
 })
@@ -111,7 +121,7 @@ describe("the engine mapping (R-05 restored)", () => {
 
 describe("exit codes", () => {
   test.each([
-    ["host_unavailable", 3],
+    ["device_unavailable", 3],
     ["relay_requires_paid_plan", 3],
     ["host_not_answering", 3],
     ["no_transport", 3],

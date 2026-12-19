@@ -13,6 +13,11 @@ export type SignInOptions = {
     readonly deviceName?: string;
     /** Replace this machine's earlier device when the account already has one for it. */
     readonly replace?: boolean;
+    /**
+     * The owner confirmed starting over a held uncertain refresh (#13858): omo forgets its own unusable sign-in and signs
+     * in again, and refuses `held_by_device_service` while this computer's device service holds the device.
+     */
+    readonly startOver?: true;
     readonly signal?: AbortSignal;
 };
 export type SignedIn = {

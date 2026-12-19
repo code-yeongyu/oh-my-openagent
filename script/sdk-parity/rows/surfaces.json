@@ -298,7 +298,8 @@
           "via": "launcher",
           "route": [],
           "flags": {
-            "--json": "render"
+            "--json": "render",
+            "--omo-home": "process"
           },
           "positionals": {},
           "values": []
