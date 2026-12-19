@@ -77,7 +77,7 @@ export function enqueueLater() {
 }
 
 export function drain() {
-  if (step !== "accepted" || (parkedAt === epoch) || queue === "") return
+  if (step !== "accepted" || parkedAt === epoch || queue === "") return
   if (queue === "b") {
     delivered = delivered + "b"
     queue = ""
@@ -90,6 +90,7 @@ export function drain() {
 export const admissionTargetsRun = () => acceptedAt < 0 || !fenced || (runStart === 0 && (!legacy || acceptedAt === 0))
 export const detachTargetsHost = () => parkedAt <= 0 && destroyedAt <= 0 && (parkedAt < 0 || parkedAt === acceptedAt)
 export const refusalIsClean = () => (step !== "stale" && !cancelled) || (queue === "" && acceptedAt < 0 && parkedAt < 0)
-export const preserveLiveSend = () => step !== "stale" || (detached && epoch > 0) || (fenced && (legacy || runStart > 0))
+export const preserveLiveSend = () =>
+  step !== "stale" || (detached && epoch > 0) || (fenced && (legacy || runStart > 0))
 export const onceInOrder = () => delivered === "" || delivered === "a" || (joined && delivered === "ab")
 export const noLoss = () => acceptedAt < 0 || delivered + queue === (joined ? "ab" : "a")
