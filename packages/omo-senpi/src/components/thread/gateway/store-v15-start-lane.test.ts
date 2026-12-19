@@ -18,7 +18,8 @@ const V14 = 14
 
 /**
  * What the steps after v15 add to `deliveries`: v16's collapse key column and its index (#14428), v20's promised turn
- * id of a follow-up (#15871), and v21's partial indexes for claimed and queued-expiry sweeps.
+ * id of a follow-up (#15871), v21's partial indexes for claimed and queued-expiry sweeps, and v22's partial index for
+ * terminal delivery retention sweeps.
  */
 const SINCE_V15 = {
   columns: [
@@ -29,6 +30,7 @@ const SINCE_V15 = {
     { type: "index", name: "deliveries_collapse" },
     { type: "index", name: "deliveries_claimed_state" },
     { type: "index", name: "deliveries_queued_expiry" },
+    { type: "index", name: "deliveries_terminal_retention" },
   ],
   row: { collapse_key: null, reserved_turn_epoch: null },
 }
