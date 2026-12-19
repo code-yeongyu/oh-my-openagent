@@ -104,6 +104,13 @@ function createFixture(): Fixture & { readonly pin: string } {
   fixtures.push(fixture)
   git(fixture, root, ["init", "-q", "--bare", origin])
   git(fixture, root, ["init", "-q", "-b", "dev", seed])
+  // The prepare step sources its git retry helper from the dispatch commit (GITHUB_SHA), which these cases set to the pin.
+  mkdirSync(join(seed, ".github/scripts"), { recursive: true })
+  writeFileSync(
+    join(seed, ".github/scripts/release-git-retry.sh"),
+    readFileSync(join(scriptsDir, "release-git-retry.sh")),
+  )
+  git(fixture, seed, ["add", ".github"])
   const pin = commit(fixture, seed, "bundle.js", "pin bundle\n", "pin")
   git(fixture, seed, ["remote", "add", "origin", origin])
   git(fixture, seed, ["push", "-q", "origin", "dev", "dev:master"])

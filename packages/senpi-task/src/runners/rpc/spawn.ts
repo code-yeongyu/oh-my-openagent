@@ -5,8 +5,12 @@ import { fileURLToPath } from "node:url"
 
 import type { RpcRunnerSpec } from "../types"
 import { rpcChildAncestry } from "../child-ancestry"
-import { engineAcceptsSpawnedBy } from "../engine-spawned-by"
-import { ancestryUnrecordedRefusal } from "../ancestry-refusal"
+import {
+  engineAcceptsSpawnedBy,
+  engineRefusesProviderRequestsAt,
+  PROVIDER_REFUSAL_MIN_ENGINE_VERSION,
+} from "../engine-spawned-by"
+import { ancestryUnrecordedRefusal, engineCannotEnforceRefusal } from "../ancestry-refusal"
 import { asSenpiThinkingLevel } from "../../senpi/thinking-level"
 import { personaArgs } from "./persona-args"
 import {
@@ -241,6 +245,12 @@ export function buildRpcSpawn(spec: RpcSpawnSpec, runtime?: Partial<RpcSpawnRunt
       spawnedBy === undefined
         ? "the child has no parent session to record"
         : `${target()} (engine version ${engineVersion ?? "unknown"}) does not accept --spawned-by`,
+    )
+  }
+  // The launched engine, not this process's, decides whether the child can hold task.allowedProviders (omo#16617).
+  if (spec.requireAncestry === true && !engineRefusesProviderRequestsAt(engineVersion)) {
+    throw engineCannotEnforceRefusal(
+      `${target()} (engine version ${engineVersion ?? "unknown"}) predates senpi ${PROVIDER_REFUSAL_MIN_ENGINE_VERSION} and cannot refuse a provider request`,
     )
   }
   // The host path logs its drop; this one names the launch target so a dropped ancestry is diagnosable (#11352).

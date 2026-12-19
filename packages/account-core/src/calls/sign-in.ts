@@ -62,6 +62,11 @@ export type SignInRequest = {
   readonly onStarted?: () => void
   /** Picks a device to remove at the device limit; absent, none is removed and the list comes back with the refusal. */
   readonly chooseDevice?: ChooseDevice
+  /**
+   * The owner confirmed starting over a held uncertain refresh (#13858): omo forgets its own unusable item and signs in,
+   * only when no device service holds the device; otherwise the sign-in is refused `held_by_device_service`.
+   */
+  readonly startOver?: boolean
   /** Whether to replace this machine's earlier device when the service names one; absent, it is not replaced. */
   readonly replaceDevice?: (existing: MachineDevice) => Promise<boolean>
   /**
@@ -130,7 +135,9 @@ async function signIn(deps: SignInDependencies, request: SignInRequest): Promise
   let callbackFailure: { readonly error: unknown } | undefined
   let replacedDeviceId: string | undefined
   try {
-    const health = await beginLogin(deps.session, deps.deviceService, deps.api)
+    const health = await beginLogin(deps.session, deps.deviceService, deps.api, {
+      ...(request.startOver === true ? { startOver: true } : {}),
+    })
     const digest = advertisesMachineIdentity(health) ? await (deps.machineDigest ?? readMachineDigest)() : undefined
     request.onStarted?.()
     const name = request.deviceName ?? deviceName()
