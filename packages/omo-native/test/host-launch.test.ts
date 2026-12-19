@@ -152,9 +152,12 @@ test("a compiled operator handoff the engine refuses answers the engine's exit c
   expect(observed).toEqual([])
 })
 test("status and doctor distinguish the live primary's reported extensions from an unobserved profile", () => {
+  const privateRoot = join("/agent", "native-plugin", "a".repeat(64))
   for (const [extensions, expected] of [
     // Native separators, as a live primary reports them on every platform (#15312: a POSIX literal missed on win32).
     [[join("/runtime", "plugin"), join("/runtime", "plugin", "extensions", "omo-member.js")], "loaded"],
+    [[privateRoot, join(privateRoot, "extensions", "omo-member.js")], "loaded"],
+    [[privateRoot], "absent"],
     [[], "absent"],
     [undefined, "unknown"],
   ] as const) {

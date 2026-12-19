@@ -1,5 +1,5 @@
 import { existsSync } from "node:fs"
-import { basename, join, resolve } from "node:path"
+import { basename, dirname, join, resolve } from "node:path"
 import { LAUNCH_SPEC_FILENAME } from "./launch-spec-mode.js"
 
 /** Only the engine arguments before `--` belong to the launcher. */
@@ -18,12 +18,13 @@ export function withProductLaunchSpec(args, pluginRoot) {
 export function productPluginState(profile, pluginRoot) {
   const extensions = profile?.core?.extensions
   if (!Array.isArray(extensions) || !extensions.every((path) => typeof path === "string")) return "unknown"
-  // A primary can outlive its installation. Recognize an earlier product root by its member sibling,
-  // never just because an unrelated extension directory happens to be named "plugin".
+  // A primary can outlive its installation. Match the installed or private-cache layout and the member extension.
   return extensions.some(
     (path) =>
       path === pluginRoot ||
-      (basename(path) === "plugin" && extensions.includes(join(path, "extensions", "omo-member.js"))),
+      ((basename(path) === "plugin" ||
+        (basename(dirname(path)) === "native-plugin" && /^[a-f0-9]{64}$/.test(basename(path)))) &&
+        extensions.includes(join(path, "extensions", "omo-member.js"))),
   )
     ? "loaded"
     : "absent"

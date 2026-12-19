@@ -11,10 +11,8 @@
  */
 
 import { canonicalAgentDir } from "./agent-dir.js"
-import { COVERAGE_RUNTIME, engineAvailableModels } from "./category-coverage.js"
-import { packageRoot } from "./package-paths.js"
-import { join } from "node:path"
-import { pathToFileURL } from "node:url"
+import { engineAvailableModels, loadCoverageRuntime } from "./category-coverage.js"
+import { nativePluginRoot } from "./package-paths.js"
 
 /**
  * @typedef {{
@@ -84,10 +82,6 @@ export function formatModelChainLines(view) {
   ]
 }
 
-async function loadRuntime() {
-  return import(pathToFileURL(join(packageRoot, COVERAGE_RUNTIME)).href)
-}
-
 /**
  * `diagnostics.models`: the view the runtime's resolvers answer. A runtime or engine that cannot answer is
  * `internal_error` with the reason it gave in `details.reason`: free text that can embed what the runtime read (a path,
@@ -96,7 +90,7 @@ async function loadRuntime() {
  */
 export async function models(_input = {}, ports = {}) {
   try {
-    const runtime = await (ports.loadRuntime ?? loadRuntime)()
+    const runtime = await (ports.loadRuntime?.() ?? loadCoverageRuntime(nativePluginRoot(ports.env)))
     const cwd = ports.cwd ?? process.cwd()
     const env = ports.env ?? process.env
     const available = await engineAvailableModels({

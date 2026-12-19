@@ -31,7 +31,7 @@ import {
 import { keychainHelperFindings } from "./keychain-helper-doctor.js"
 import { launchSpecFindings } from "./launch-spec-mode.js"
 import { memoryIdentityFindings } from "./memory-identities.js"
-import { packageRoot, updateTarget } from "./package-paths.js"
+import { nativePluginSelection, packageRoot, updateTarget } from "./package-paths.js"
 import { processAccess } from "./process-list.js"
 import { detectHarnesses, needsSetupSuggestion } from "./setup-detect.js"
 import { engineHostCall } from "./engine-host-call.js"
@@ -55,10 +55,8 @@ const BLOCKING = new Set([
   "computer-use",
 ])
 
-/** @returns {Promise<readonly DiagnosticFinding[]>} */
-/** @param {RunPorts} ports @returns {Promise<readonly DiagnosticFinding[]>} */
-function npmMemoryRuntime(ports) {
-  const pluginRoot = join(packageRoot, "plugin")
+/** @param {RunPorts} ports @param {string} pluginRoot @returns {Promise<readonly DiagnosticFinding[]>} */
+function npmMemoryRuntime(ports, pluginRoot) {
   const scope = {
     pluginRoot,
     ...(ports.env === undefined ? {} : { env: ports.env }),
@@ -144,17 +142,22 @@ function setupFindings(inventory) {
  * @returns {Promise<DiagnosticFinding[]>}
  */
 async function npmFindings(ports) {
-  const pluginRoot = join(packageRoot, "plugin")
+  const selection =
+    ports.pluginRoot === undefined
+      ? nativePluginSelection(ports.env, ports.homeDir)
+      : { root: ports.pluginRoot, warning: undefined }
+  const pluginRoot = selection.root
   // The call's own context reaches every section, so a root built for a scratch home reads only that home.
   const scope = {
     ...(ports.env === undefined ? {} : { env: ports.env }),
     ...(ports.cwd === undefined ? {} : { cwd: ports.cwd }),
+    pluginRoot,
   }
   const home = ports.homeDir === undefined ? {} : { home: ports.homeDir }
   const [config, reflectionLock, memoryRuntime, computerUse, coverage, inventory] = await Promise.all([
     (ports.configDiagnostics ?? (() => doctorConfigFindings(scope)))(),
     (ports.reflectionLock ?? (() => reflectionLockReport({ ...scope, ...home })))(),
-    (ports.memoryRuntime ?? (() => npmMemoryRuntime(ports)))(),
+    (ports.memoryRuntime ?? (() => npmMemoryRuntime(ports, pluginRoot)))(),
     (ports.computerUse ?? (() => doctorComputerUseFindings(scope)))(),
     (
       ports.categoryCoverage ??
@@ -182,7 +185,7 @@ async function npmFindings(ports) {
     ...memoryIdentityFindings(ports),
     ...reflectionLock,
     ...memoryRuntime,
-    ...launchSpecFindings(ports.pluginRoot ?? pluginRoot, ports.launchSpecIo),
+    ...launchSpecFindings(pluginRoot, ports.launchSpecIo, selection.warning),
     ...(ports.keychainHelper ?? (() => keychainHelperFindings({ packageRoot })))(),
     ...(await daemonSection({ daemonEngine: NPM_DAEMON_ENGINE, ...ports }, pluginRoot)),
     ...(await deviceServiceDoctorFindings({ env: ports.env, homeDir: ports.homeDir, platform: ports.platform })),
