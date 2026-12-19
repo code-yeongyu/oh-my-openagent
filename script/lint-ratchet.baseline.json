@@ -747,9 +747,6 @@
   "packages/omo-opencode/src/features/hook-message-injector/injection-boundaries.test.ts": {
     "omo-testing/no-module-mock": 2
   },
-  "packages/omo-opencode/src/features/hook-message-injector/injector.test.ts": {
-    "omo-testing/no-module-mock": 1
-  },
   "packages/omo-opencode/src/features/hook-message-injector/message-directory.test.ts": {
     "omo-testing/no-module-mock": 1
   },
