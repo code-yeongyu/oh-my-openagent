@@ -54,6 +54,23 @@ describe("resolveModelProfile", () => {
     })
   })
 
+  for (const provider of ["chatgpt-subscription", "openai", "github-copilot", "opencode"]) {
+    it(`selects gpt-6.1-sol medium over 5.6 with only ${provider} available (#9225)`, () => {
+      const result = resolveModelProfile({
+        active: "geeky-normal",
+        availableModels: [`${provider}/gpt-5.6-sol`, `${provider}/gpt-6.1-sol`],
+      })
+
+      expect(result).toMatchObject({ kind: "resolved", provider, modelId: "gpt-6.1-sol", reasoning: "medium" })
+    })
+
+    it(`falls back to gpt-5.6-sol medium when only ${provider} serves 5.6 (#9225)`, () => {
+      const result = resolveModelProfile({ active: "geeky-normal", availableModels: [`${provider}/gpt-5.6-sol`] })
+
+      expect(result).toMatchObject({ kind: "resolved", provider, modelId: "gpt-5.6-sol", reasoning: "medium" })
+    })
+  }
+
   it("treats a value carrying a slash as a literal pin", () => {
     const result = resolveModelProfile({ active: OPUS, availableModels: [FABLE, OPUS] })
 

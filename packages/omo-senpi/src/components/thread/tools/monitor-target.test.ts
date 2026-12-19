@@ -43,7 +43,7 @@ describe("monitor rpc target addressing (#14294): the address thread_send takes"
       await resolve("0195f0c2-1a2b-7c3d-8e4f-00000000a003", { wakeFeature: true, lookupTimeouts: ["b"] }),
     ).toMatchObject({
       kind: "refused",
-      failure: { code: "host_unavailable", details: { device_reasons: { b: "lookup_timeout" } } },
+      failure: { code: "device_unavailable", details: { device_reasons: { b: "lookup_timeout" } } },
     })
   })
 

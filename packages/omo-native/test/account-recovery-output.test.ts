@@ -8,10 +8,10 @@ import { ACCOUNT_EXIT, runAccountVerb } from "../account-cli"
 const expired = { ...grant, ...privateKeys, accessTokenExpiresAt: "2000-01-01T00:00:00Z" }
 
 test.each(["500", "timeout", "bad-json"])(
-  "a keyless legacy lost answer (%s) immediately exits 5 with terminal JSON",
+  "a keyed lost answer (%s) without authenticated recovery ends without a replay",
   async (failure) => {
     const api = fakeApi((request) => {
-      expect(request.headers.get("idempotency-key")).toBeNull()
+      expect(request.headers.get("idempotency-key")).toMatch(/^[A-Za-z0-9_-]{43}$/)
       return failure === "500" ? refusal("internal", undefined, 500) : new Response("{")
     })
     const fetcher = spyOn(globalThis, "fetch")
@@ -32,14 +32,22 @@ test.each(["500", "timeout", "bad-json"])(
     }
 
     expect(await runAccountVerb(dependencies, ["token"])).toBe(ACCOUNT_EXIT.ended)
-    expect(output).toEqual([{ ended: { code: "refresh_recovery_expired" } }])
-    expect(await store.read()).toEqual({
+    const stored = await store.read()
+    expect(stored).toEqual({
       ...expired,
       refreshState: "uncertain",
+      refreshAttempt: expect.objectContaining({ state: "exhausted", deadline: expect.any(Number) }),
       credentialGeneration: expect.any(String),
     })
+    const ended = { ended: { code: "refresh_recovery_expired" } }
+    expect(output).toEqual([ended])
     expect(await runAccountVerb(dependencies, ["token"])).toBe(ACCOUNT_EXIT.ended)
-    expect(output).toEqual(Array.from({ length: 2 }, () => ({ ended: { code: "refresh_recovery_expired" } })))
+    expect(output).toEqual([ended, ended])
+    expect(fetcher).toHaveBeenCalledTimes(1)
+    expect(await store.read()).toEqual(stored)
+    await store.write({ ...expired, refreshState: "uncertain" })
+    expect(await runAccountVerb(dependencies, ["token"])).toBe(ACCOUNT_EXIT.ended)
+    expect(output.at(-1)).toEqual({ ended: { code: "refresh_recovery_expired" } })
     expect(fetcher).toHaveBeenCalledTimes(1)
   },
 )
@@ -83,6 +91,34 @@ test.each([
   expect(exit).toBe(outcome.exit)
   expect(output).toEqual([outcome.body])
   expect(reads).toBe(1)
+})
+
+// #16992: a refresh refused with terms_not_accepted is its own outcome: exit 12 and one JSON line, the message on
+// stderr, and the stored sign-in left as it was so a retry after accepting the Terms needs no new sign-in.
+test("a token refresh refused with terms_not_accepted exits 12 with the terms JSON and keeps the sign-in", async () => {
+  const api = fakeApi(() => refusal("terms_not_accepted", undefined, 403))
+  const store = memorySecrets().store(api)
+  await store.write(expired)
+  const persisted = await store.read()
+  const output: unknown[] = []
+  const errors: string[] = []
+  const exit = await runAccountVerb(
+    {
+      api,
+      store,
+      home: await temporaryHome(),
+      pinDir: () => "",
+      readStdin: async () => "",
+      output: (line) => output.push(JSON.parse(line)),
+      error: (line) => errors.push(line),
+    },
+    ["token"],
+  )
+  expect(ACCOUNT_EXIT.termsNotAccepted).toBe(12)
+  expect(exit).toBe(ACCOUNT_EXIT.termsNotAccepted)
+  expect(output).toEqual([{ terms: "not_accepted" }])
+  expect(errors).toHaveLength(1)
+  expect(await store.read()).toEqual(persisted)
 })
 
 // desktop#8613: the desktop's token call waited for the lock while another process (memory sync, a terminal) was inside

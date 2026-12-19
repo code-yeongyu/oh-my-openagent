@@ -108,12 +108,12 @@ describe("an alias with no account", () => {
     expect(setSessionName).not.toHaveBeenCalled()
   })
 
-  test("#given the signed-in registry fails otherwise #when thread_rename sets an alias #then it is host_unavailable and the name is unchanged", async () => {
+  test("#given the signed-in registry fails otherwise #when thread_rename sets an alias #then it is device_unavailable and the name is unchanged", async () => {
     const a = account({ registryDown: "refused" })
     const { run, setSessionName } = surface(a.remote)
     expect(await run("thread_rename", { thread: "local peer", alias: "about-me" })).toMatchObject({
       kind: "error",
-      error: { code: "host_unavailable" },
+      error: { code: "device_unavailable" },
     })
     expect(setSessionName).not.toHaveBeenCalled()
   })

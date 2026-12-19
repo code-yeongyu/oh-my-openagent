@@ -6,6 +6,7 @@ import { displayedThread } from "../control/relay-session-host"
 import { threadRow } from "../tools/thread-row"
 import { listedStates } from "../tools/thread-state"
 import { deviceRows, LOCAL_RELAY_NOT_READY } from "./device-rows"
+import { parkedTimes } from "./parked-times"
 import { type AliasRegistry, type RemoteSessionRow, type RemoteThreadSurface } from "./ports"
 import { relayNotSetUp } from "./address-book"
 import { readAccount } from "../address/account"
@@ -140,9 +141,11 @@ export async function renameAlias(
   device: string | undefined,
   alias: string,
   key: string,
+  move = false,
 ): Promise<ThreadToolResult | { readonly local: LocalAliasReason } | undefined> {
   if (remote === undefined) return { local: "no_remote" }
   if (remote.aliases === undefined) return { local: "no_registry" }
+  if (move) return await moveAlias(remote, remote.aliases, threadId, device, alias, key)
   const current = await remote.aliases.aliasesOf([threadId])
   if (current.kind === "error") return signedOut(current.error) ? { local: "sign_in" } : aliasFailure(current.error)
   const from = current.value.get(threadId)
@@ -158,6 +161,44 @@ export async function renameAlias(
   if (changed.kind !== "error") return undefined
   // The account can be gone by the claim or rename even when aliasesOf answered (a token that expired in between).
   return signedOut(changed.error) ? { local: "sign_in" } : aliasFailure(changed.error)
+}
+
+/**
+ * thread_rename with move_alias (#13923): the holder is read, then the alias moves from exactly that holder in one
+ * transaction, so no other session can take it between a release and a claim. A holder that changed in between is
+ * alias_taken naming it; the thread's own earlier alias is given up by the service and named nowhere else.
+ */
+async function moveAlias(
+  remote: RemoteThreadSurface,
+  aliases: NonNullable<RemoteThreadSurface["aliases"]>,
+  threadId: string,
+  device: string | undefined,
+  alias: string,
+  key: string,
+): Promise<ThreadToolResult | { readonly local: LocalAliasReason } | undefined> {
+  if (aliases.transfer === undefined)
+    return {
+      kind: "error",
+      error: threadToolFailure(
+        "unsupported",
+        "This alias registry cannot move an alias held by another thread.",
+        "Release the alias from its holder, then claim it.",
+      ),
+    }
+  const holder = await aliases.resolve(alias)
+  if (holder.kind === "error" && holder.error.code !== "alias_not_found")
+    return signedOut(holder.error) ? { local: "sign_in" } : aliasFailure(holder.error)
+  const from = holder.kind === "ok" ? holder.value.session_id : undefined
+  if (from === threadId) return undefined
+  const to = { session_id: threadId, device: device ?? (await accountDevices(remote.client)).here ?? "" }
+  const moved = await callMutation(aliases.transfer, {
+    alias,
+    to,
+    ...(from === undefined ? {} : { expected_from: from }),
+    idempotency_key: key,
+  })
+  if (moved.kind !== "error") return undefined
+  return signedOut(moved.error) ? { local: "sign_in" } : aliasFailure(moved.error)
 }
 
 /**
@@ -198,7 +239,7 @@ export async function listAcross(
   )
   // Without this device's id its own rows cannot be told apart from another device's, so none are merged.
   if (read?.kind !== "account" || read.account.here === null)
-    return withAliases(remote, { ...local, remote_unavailable: "host_unavailable" }, ids)
+    return withAliases(remote, { ...local, remote_unavailable: "device_unavailable" }, ids)
   const account = read.account
   const here = read.account.here
   // A device the account no longer lists contributes no rows (#13505, readAccount); an offline one keeps its rows.
@@ -211,8 +252,8 @@ export async function listAcross(
   // Every row names the machine that holds it (#14044 step 4a): this device's name on its own rows, the roster's name on
   // another device's.
   const machines = new Map(roster.ok ? roster.devices.map((device) => [device.device, device.label]) : [])
-  const others = merged
-    .flatMap((entry) => (entry.row === undefined ? [] : [entry.row]))
+  const rows = merged.flatMap((entry) => (entry.row === undefined ? [] : [entry.row]))
+  const others = (await parkedTimes(remote.sessions, rows))
     .map((row) => ({ row, thread: threadRow(displayedThread(row), machines.get(row.device)) }))
     .filter(({ thread }) => shown.has(thread.state))
   const threads = [
@@ -261,11 +302,11 @@ async function withAliases(
   try {
     aliases = await remote.aliases.aliasesOf(ids)
   } catch {
-    return { ...listed, aliases_unavailable: "host_unavailable" }
+    return { ...listed, aliases_unavailable: "device_unavailable" }
   }
   // Said, never silently dropped (#13923): a row without an alias then means "not read", never "holds none".
   if (aliases.kind === "error")
-    return { ...listed, aliases_unavailable: signedOut(aliases.error) ? "sign_in" : "host_unavailable" }
+    return { ...listed, aliases_unavailable: signedOut(aliases.error) ? "sign_in" : "device_unavailable" }
   return {
     ...listed,
     threads: listed.threads.map((thread) => {

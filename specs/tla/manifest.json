@@ -1,0 +1,160 @@
+{
+  "version": 1,
+  "models": [
+    {
+      "id": "workpool-ack-reconcile",
+      "spec": "specs/tla/workpool-ack-reconcile.tla.ts",
+      "watch": [
+        "packages/delegate-core/**/*.ts",
+        "packages/boulder-state/**/*.ts",
+        "packages/senpi-task/src/manager/workpool-admission.ts",
+        "packages/senpi-task/src/workpool/engine.ts",
+        "packages/senpi-task/src/workpool/aggregate.ts",
+        "packages/senpi-task/src/workpool/dispatcher.ts",
+        "packages/senpi-task/src/workpool/reconcile.ts",
+        "packages/senpi-task/src/workpool/worker-turn.ts",
+        "packages/senpi-task/src/workpool/yield.ts"
+      ],
+      "description": "Final workpool offers after refused admission, lost worker acknowledgments and late yields"
+    },
+    {
+      "id": "remote-watch-stop",
+      "spec": "specs/tla/remote-watch-stop.tla.ts",
+      "watch": [
+        "packages/omo-senpi/src/components/thread/remote/remote-watch.ts",
+        "packages/omo-senpi/src/components/thread/remote/watch-queue.ts"
+      ],
+      "description": "Suppress callbacks, reads and late replacement errors after a watch stops"
+    },
+    {
+      "id": "remote-watch-shared",
+      "spec": "specs/tla/remote-watch-shared.tla.ts",
+      "watch": [
+        "packages/omo-senpi/src/components/thread/remote/remote-watch.ts",
+        "packages/omo-senpi/src/components/thread/remote/attach-pool.ts",
+        "packages/omo-senpi/src/components/remote/port/device-service.ts"
+      ],
+      "description": "Preserve the other watch and balance pooled holds through recovery and stop"
+    },
+    {
+      "id": "remote-watch-backlog",
+      "spec": "specs/tla/remote-watch-backlog.tla.ts",
+      "watch": [
+        "packages/omo-senpi/src/components/thread/remote/watch-queue.ts",
+        "packages/omo-senpi/src/components/thread/remote/remote-watch.ts"
+      ],
+      "description": "Coalesce forced reads across three overflow batches while retaining a queued end or snapshot"
+    },
+    {
+      "id": "attach-history",
+      "spec": "specs/tla/attach-history.tla.ts",
+      "watch": [
+        "packages/device-service-core/src/remote-attach.ts",
+        "packages/omo-senpi/src/components/thread/remote/remote-watch.ts"
+      ],
+      "description": "Keep the snapshot at the front of bounded history so a late watch can position its sequence cursor"
+    },
+    {
+      "id": "remote-watch-boundary",
+      "spec": "specs/tla/remote-watch-boundary.tla.ts",
+      "watch": [
+        "packages/omo-senpi/src/components/thread/remote/watch-queue.ts",
+        "packages/omo-senpi/src/components/thread/remote/remote-watch.ts"
+      ],
+      "description": "Apply each replacement snapshot before its status even when sequence numbers repeat"
+    },
+    {
+      "id": "remote-watch-compaction",
+      "spec": "specs/tla/remote-watch-compaction.tla.ts",
+      "watch": [
+        "packages/omo-senpi/src/components/thread/remote/watch-queue.ts",
+        "packages/omo-senpi/src/components/thread/remote/remote-watch.ts"
+      ],
+      "description": "Preserve snapshot order and cover every loss when status and control items compete across overflows"
+    },
+    {
+      "id": "remote-watch-recovery",
+      "spec": "specs/tla/remote-watch-recovery.tla.ts",
+      "watch": [
+        "packages/omo-senpi/src/components/thread/remote/remote-watch.ts",
+        "packages/omo-senpi/src/components/thread/remote/watch-queue.ts",
+        "packages/omo-senpi/src/components/thread/remote/attach-pool.ts"
+      ],
+      "description": "Let a queued detach own recovery when a state read fails on the same attach"
+    },
+    {
+      "id": "remote-watch-relocation",
+      "spec": "specs/tla/remote-watch-relocation.tla.ts",
+      "watch": [
+        "packages/omo-senpi/src/components/thread/remote/remote-watch.ts"
+      ],
+      "description": "Carry the departure reason through retries and mark only the first successful resync as restarted"
+    },
+    {
+      "id": "wake-fence",
+      "spec": "specs/tla/wake-fence.tla.ts",
+      "watch": [
+        "packages/omo-senpi/src/components/thread/gateway/store-worker.ts",
+        "packages/omo-senpi/src/components/thread/gateway/woken-types.ts",
+        "packages/omo-senpi/src/components/thread/gateway/store-woken-facade.ts",
+        "packages/omo-senpi/src/components/thread/wake/carrier.ts"
+      ],
+      "description": "Reject stale writes across wake releases, retry exhaustion and row recreation"
+    },
+    {
+      "id": "wake-probe",
+      "spec": "specs/tla/wake-probe.tla.ts",
+      "watch": [
+        "packages/omo-senpi/src/components/thread/gateway/store-worker.ts",
+        "packages/omo-senpi/src/components/thread/gateway/woken-types.ts",
+        "packages/omo-senpi/src/components/thread/gateway/store-woken-facade.ts",
+        "packages/omo-senpi/src/components/thread/wake/carrier.ts"
+      ],
+      "description": "Recheck the lease phase, generation and expiry when a delayed takeover probe commits"
+    },
+    {
+      "id": "thread-handover",
+      "spec": "specs/tla/thread-handover.tla.ts",
+      "watch": [
+        "packages/omo-senpi/src/components/thread/ledger-change.ts",
+        "packages/omo-senpi/src/components/thread/gateway/store-ledger-ops.ts"
+      ],
+      "description": "Serialize competing replica handovers and accept replay of the committed target"
+    },
+    {
+      "id": "task-steering-combined",
+      "spec": "specs/tla/task-steering-combined.tla.ts",
+      "watch": [
+        "packages/senpi-task/src/steering/engine.ts",
+        "packages/senpi-task/src/steering/pending-steering.ts",
+        "packages/senpi-task/src/steering/stale-run.ts",
+        "packages/senpi-task/src/state/run-fence.ts",
+        "packages/senpi-task/src/steering/revive*.ts"
+      ],
+      "description": "Steering admission, host detachment and FIFO delivery across reattachment and task revival"
+    },
+    {
+      "id": "task-isolation-combined",
+      "spec": "specs/tla/task-isolation-combined.tla.ts",
+      "watch": [
+        "packages/senpi-task/src/manager/manager.ts",
+        "packages/senpi-task/src/manager/manager-outcome.ts",
+        "packages/senpi-task/src/manager/isolation-wiring.ts",
+        "packages/senpi-task/src/manager/launch-fence.ts",
+        "packages/senpi-task/src/isolation/settle.ts",
+        "packages/senpi-task/src/isolation/salvage.ts",
+        "packages/senpi-task/src/steering/cancel*.ts"
+      ],
+      "description": "Cancellation, merge handoff, workspace disposal and terminal receipts for an isolated task"
+    },
+    {
+      "id": "memory-subscription-stream",
+      "spec": "specs/tla/memory-subscription-stream.tla.ts",
+      "watch": [
+        "packages/memory-core/src/sync/engine/engine.ts",
+        "packages/memory-core/src/sync/engine/adapters/http-transport.ts"
+      ],
+      "description": "Initial memory pulls on restart and remote edits between the first pull and event subscription"
+    }
+  ]
+}

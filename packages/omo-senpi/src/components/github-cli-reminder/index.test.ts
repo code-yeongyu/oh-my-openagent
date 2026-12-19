@@ -34,8 +34,12 @@ function evalResult(code: string): Record<string, unknown> {
   return { ...bashResult(""), toolName: "eval", input: { language: "js", code } }
 }
 
-async function setup(enabled = true): Promise<FakeExtensionAPI> {
+type SkillListing = readonly string[] | "host-without-listing"
+
+async function setup(enabled = true, skills: SkillListing = ["github"]): Promise<FakeExtensionAPI> {
   const pi = new FakeExtensionAPI()
+  if (skills !== "host-without-listing")
+    pi.getCommands = () => skills.map((name) => ({ name: `skill:${name}`, source: "skill" }))
   await createGithubCliReminderComponent({ loadEnabled: () => enabled }).register(pi, testContext())
   return pi
 }
@@ -143,6 +147,40 @@ describe("omo-senpi github-cli-reminder component", () => {
   it("#given github_cli_reminder.enabled false #when gh runs #then nothing is appended", async () => {
     // given
     const pi = await setup(false)
+
+    // when
+    const transform = await dispatchResult(pi, bashResult("gh pr view 12"))
+
+    // then
+    expect(transform).toBeUndefined()
+  })
+
+  it("#given a session whose skill listing lacks github (disabled_skills, enabled_skills or an empty bundled root) #when gh runs #then nothing is appended", async () => {
+    // given
+    const pi = await setup(true, ["git", "programming"])
+
+    // when
+    const transform = await dispatchResult(pi, bashResult("gh pr view 12"))
+
+    // then
+    expect(transform).toBeUndefined()
+  })
+
+  it("#given a host that cannot list the session's skills #when gh runs #then nothing is appended", async () => {
+    // given
+    const pi = await setup(true, "host-without-listing")
+
+    // when
+    const transform = await dispatchResult(pi, bashResult("gh pr view 12"))
+
+    // then
+    expect(transform).toBeUndefined()
+  })
+
+  it("#given github listed by a non-skill source only #when gh runs #then nothing is appended", async () => {
+    // given
+    const pi = await setup(true, [])
+    pi.getCommands = () => [{ name: "skill:github", source: "prompt" }]
 
     // when
     const transform = await dispatchResult(pi, bashResult("gh pr view 12"))

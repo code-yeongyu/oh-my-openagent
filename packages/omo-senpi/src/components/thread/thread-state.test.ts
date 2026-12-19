@@ -582,7 +582,7 @@ describe("a thread its engine closed (t2pp, measured on omo 5.1.69: it vanished 
     expect(rows(await run("thread_list", { state: ["opening"] }))).toHaveLength(1)
     expect(await run("thread_close", { thread: "dur-a" })).toMatchObject({
       kind: "error",
-      error: { code: "host_unavailable", details: { reason: "session_opening" } },
+      error: { code: "device_unavailable", details: { reason: "session_opening" } },
     })
     expect(sessions).toHaveLength(1)
     sessions[0] = open

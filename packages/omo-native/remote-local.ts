@@ -82,8 +82,8 @@ export interface RemoteCommandDependencies {
    * module paths sit inside the executable and resolve to nothing on disk.
    */
   readonly packageRoot?: string
-  /** `status` only: this device's units as its service manager reports them, read by remote-cli (omo#13594). */
-  readonly localUnits?: LocalStatus
+  /** Only a successful status response displays the service manager's local units (omo#13594, #17143). */
+  readonly readLocalUnits?: () => Promise<LocalStatus | undefined>
   /** `status` failure only: the device service instance's Windows task state; test seam (omo#16122). */
   readonly windowsTaskState?: () => WindowsTaskState
   /** `status` failure only: the command that re-enables the disabled Windows task, from device-service-core (omo#16122). */
@@ -287,9 +287,10 @@ async function runRead(client: RemoteClient, parsed: Parsed, dependencies: Remot
   const now = dependencies.now()
   switch (parsed.command) {
     case "status": {
-      const local = dependencies.localUnits
+      const answer = await client.service.status()
+      const local = answer.kind === "ok" ? await dependencies.readLocalUnits?.() : undefined
       return show(
-        await client.service.status(),
+        answer,
         (status) => {
           const pending = dependencies.readPendingUpdate?.(dependencies.stateDir, status.service_version)
           const extra: (readonly [string, string])[] = [
@@ -378,7 +379,7 @@ function renderFailure(dependencies: RemoteCommandDependencies, failure: RemoteF
     dependencies.windowsTaskEnableCommand !== undefined && dependencies.windowsTaskState?.() === "disabled"
       ? `The OmO device service's scheduled task is disabled. Re-enable it with: ${dependencies.windowsTaskEnableCommand}`
       : NOT_RUNNING
-  if (failure.code === "host_unavailable" && details["reason"] === "service_not_installed") {
+  if (failure.code === "device_unavailable" && details["reason"] === "service_not_installed") {
     dependencies.error(
       existsSync(dependencies.stateDir)
         ? notRunningNotice()
@@ -388,7 +389,7 @@ function renderFailure(dependencies: RemoteCommandDependencies, failure: RemoteF
   }
   // The client tags a failure of the connection itself with phase "connect" (the service is not running); a failure
   // inside a member after a good connect keeps its own message below.
-  if (failure.code === "host_unavailable" && details["phase"] === "connect") {
+  if (failure.code === "device_unavailable" && details["phase"] === "connect") {
     dependencies.error(notRunningNotice())
     return REMOTE_EXIT.unavailable
   }
