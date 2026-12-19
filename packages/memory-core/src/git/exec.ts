@@ -262,10 +262,7 @@ export function createNodeGitExec(runtime: NodeGitExecRuntime = {}): GitExec {
       // `diff-files`) so a SIGKILL during a read cannot leave a stranded 0-byte `.git/index.lock` (#17213);
       // mutating commands still take required locks.
       const filtered = withNoOptionalLocks(
-        withMemoryHooksPath(
-          memoryGitEnvironment(options.env ?? process.env, platform),
-          resolveHooksDir(options.cwd),
-        ),
+        withMemoryHooksPath(memoryGitEnvironment(options.env ?? process.env, platform), resolveHooksDir(options.cwd)),
         platform,
       )
       const environment =

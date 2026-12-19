@@ -172,7 +172,8 @@ export function withNoOptionalLocks(
 ): NodeJS.ProcessEnv {
   const result: NodeJS.ProcessEnv = {}
   for (const [name, value] of Object.entries(environment)) {
-    const isOptionalLocks = platform === "win32" ? name.toUpperCase() === "GIT_OPTIONAL_LOCKS" : name === "GIT_OPTIONAL_LOCKS"
+    const isOptionalLocks =
+      platform === "win32" ? name.toUpperCase() === "GIT_OPTIONAL_LOCKS" : name === "GIT_OPTIONAL_LOCKS"
     if (isOptionalLocks) continue
     result[name] = value
   }
