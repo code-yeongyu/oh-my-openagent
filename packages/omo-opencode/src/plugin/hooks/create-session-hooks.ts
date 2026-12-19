@@ -36,6 +36,13 @@ import { sessionExists } from "../../tools"
 import { isTmuxIntegrationEnabled } from "../../create-runtime-tmux-config"
 import { createModelFallbackTitleUpdater } from "./model-fallback-title-updater"
 
+export function resolveSessionNotificationConfig(
+  pluginConfig: OhMyOpenCodeConfig,
+): Parameters<typeof createSessionNotification>[1] | undefined {
+  const maxTrackedSessions = pluginConfig.notification?.max_tracked_sessions
+  return maxTrackedSessions === undefined ? undefined : { maxTrackedSessions }
+}
+
 export type SessionHooks = {
   preemptiveCompaction: ReturnType<typeof createPreemptiveCompactionHook> | null
   sessionNotification: ReturnType<typeof createSessionNotification> | null
@@ -71,6 +78,13 @@ export function createSessionHooks(args: {
   modelFallbackControllerAccessor?: ModelFallbackControllerAccessor
   isHookEnabled: (hookName: HookName) => boolean
   safeHookEnabled: boolean
+  /** Test seam for observing the config passed to the notification factory. */
+  deps?: {
+    createSessionNotification?: (
+      ctx: Parameters<typeof createSessionNotification>[0],
+      config?: Parameters<typeof createSessionNotification>[1],
+    ) => ReturnType<typeof createSessionNotification>
+  }
 }): SessionHooks {
   const {
     ctx,
@@ -80,7 +94,9 @@ export function createSessionHooks(args: {
     modelFallbackControllerAccessor,
     isHookEnabled,
     safeHookEnabled,
+    deps,
   } = args
+  const createNotification = deps?.createSessionNotification ?? createSessionNotification
   const safeHook = <T>(hookName: HookName, factory: () => T): T | null =>
     safeCreateHook(hookName, factory, { enabled: safeHookEnabled })
 
@@ -96,7 +112,9 @@ export function createSessionHooks(args: {
     if (externalNotifier.detected && externalNotifier.pluginName && !forceEnable) {
       log(getNotificationConflictWarning(externalNotifier.pluginName))
     } else {
-      sessionNotification = safeHook("session-notification", () => createSessionNotification(ctx))
+      sessionNotification = safeHook("session-notification", () =>
+        createNotification(ctx, resolveSessionNotificationConfig(pluginConfig)),
+      )
     }
   }
 

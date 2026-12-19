@@ -165,3 +165,44 @@ describe("OhMyOpenCodeConfigSchema agent_order", () => {
     expect(tooManyResult.success).toBe(false)
   })
 })
+
+describe("OhMyOpenCodeConfigSchema notification", () => {
+  it("accepts max_tracked_sessions", () => {
+    // given
+    const rawConfig = { notification: { max_tracked_sessions: 250 } }
+
+    // when
+    const result = OhMyOpenCodeConfigSchema.safeParse(rawConfig)
+
+    // then
+    expect(result.success).toBe(true)
+    if (result.success) {
+      expect(result.data.notification?.max_tracked_sessions).toBe(250)
+    }
+  })
+
+  it("allows max_tracked_sessions omission", () => {
+    // given
+    const rawConfig = { notification: { force_enable: true } }
+
+    // when
+    const result = OhMyOpenCodeConfigSchema.safeParse(rawConfig)
+
+    // then
+    expect(result.success).toBe(true)
+    if (result.success) {
+      expect(result.data.notification?.max_tracked_sessions).toBeUndefined()
+    }
+  })
+
+  it("rejects a non-positive max_tracked_sessions", () => {
+    // given
+    const rawConfig = { notification: { max_tracked_sessions: 0 } }
+
+    // when
+    const result = OhMyOpenCodeConfigSchema.safeParse(rawConfig)
+
+    // then
+    expect(result.success).toBe(false)
+  })
+})

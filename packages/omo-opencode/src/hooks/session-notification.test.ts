@@ -84,6 +84,7 @@ function createMockInput(shell: ReturnType<typeof createShellMock>, directory = 
 
 describe("session-notification", () => {
   let notificationCalls: string[]
+  let notificationWaiters: Array<{ target: number; resolve: () => void }> = []
   const tempDirs: string[] = []
 
   function createTempDir(): string {
@@ -106,6 +107,13 @@ describe("session-notification", () => {
     )
   }
 
+  function waitForNotificationCount(target: number): Promise<void> {
+    if (notificationCalls.length >= target) return Promise.resolve()
+    return new Promise((resolve) => {
+      notificationWaiters.push({ target, resolve })
+    })
+  }
+
   beforeEach(() => {
     jest.useRealTimers()
     globalThis.setTimeout = originalSetTimeout
@@ -113,6 +121,7 @@ describe("session-notification", () => {
     Date.now = originalDateNow
     _resetForTesting()
     notificationCalls = []
+    notificationWaiters = []
 
     spyOn(utils, "getOsascriptPath").mockResolvedValue("/usr/bin/osascript")
     spyOn(utils, "getNotifySendPath").mockResolvedValue("/usr/bin/notify-send")
@@ -131,6 +140,11 @@ describe("session-notification", () => {
         message: Parameters<typeof sender.sendSessionNotification>[3],
       ) => {
         notificationCalls.push(message)
+        notificationWaiters = notificationWaiters.filter((waiter) => {
+          if (notificationCalls.length < waiter.target) return true
+          waiter.resolve()
+          return false
+        })
       },
     )
   })
@@ -224,6 +238,25 @@ describe("session-notification", () => {
 
     // then - notification should be sent
     expect(notificationCalls.length).toBeGreaterThanOrEqual(1)
+  })
+
+  test("should evict a session beyond maxTrackedSessions so it can notify again", async () => {
+    // given - a notifier that tracks a single session
+    const hook = createSessionNotification(createMockPluginInput(), {
+      idleConfirmationDelay: 0,
+      skipIfIncompleteTodos: false,
+      enforceMainSessionFilter: false,
+      maxTrackedSessions: 1,
+    })
+
+    // when - three sessions go idle, then the first one goes idle again
+    for (const [index, sessionID] of ["session-a", "session-b", "session-c", "session-a"].entries()) {
+      await hook({ event: { type: "session.idle", properties: { sessionID } } })
+      await waitForNotificationCount(index + 1)
+    }
+
+    // then - the first session was evicted by the cap and notified a second time
+    expect(notificationCalls).toHaveLength(4)
   })
 
   test("should not trigger ready notification while background tasks are active", async () => {
