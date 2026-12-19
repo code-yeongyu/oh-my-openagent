@@ -5,24 +5,25 @@ import { barWidth, field, heading, LABEL_WIDTH } from "./layout"
 describe("section layout", () => {
   test("#given a summary #when a heading is built #then it reads as name plus summary in the accent colour", () => {
     // given
-    const name = "SESSION"
+    const name = "Session"
 
     // when
     const row = heading(name, "$1.20 · 45K")
 
     // then
-    expect(row).toEqual({ text: "SESSION  $1.20 · 45K", color: "accent" })
+    expect(row.text).toBe("Session  $1.20 · 45K")
+    expect(row.segments?.[1]).toEqual({ text: "  $1.20 · 45K", color: "muted" })
   })
 
   test("#given no summary #when a heading is built #then only the name is rendered", () => {
     // given
-    const name = "CONTEXT"
+    const name = "Context"
 
     // when
     const row = heading(name)
 
     // then
-    expect(row.text).toBe("CONTEXT")
+    expect(row.text).toBe("Context")
   })
 
   test("#given labels of different lengths #when fields are built #then values start at the same column", () => {

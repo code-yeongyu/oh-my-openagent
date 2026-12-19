@@ -1,7 +1,7 @@
 import { bar } from "../format/bars"
 import { compactTokens } from "../format/units"
 import type { PanelRow } from "../types"
-import { barWidth, field, heading } from "./layout"
+import { LABEL_WIDTH, barWidth, field, heading } from "./layout"
 
 /** Mirrors senpi's `ContextUsage`: tokens are null until the first response lands. */
 export interface PanelContextUsage {
@@ -22,6 +22,8 @@ export function buildContextRows(usage: PanelContextUsage | undefined, width: nu
   const percent = usage.percent ?? (tokens / window) * 100
   const tail = 5
   const rendered = bar(percent / 100, barWidth(width, tail))
-  if (rendered !== "") rows.push(field("used", `${rendered} ${Math.round(percent)}%`, "accent"))
+  // The bar continues the heading above it: an extra "used" label here read as a gap between
+  // "Context" and its number.
+  if (rendered !== "") rows.push({ text: `${" ".repeat(LABEL_WIDTH)}${rendered} ${Math.round(percent)}%`, color: "muted" })
   return rows
 }

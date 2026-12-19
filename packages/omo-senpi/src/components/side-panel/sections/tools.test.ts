@@ -25,7 +25,7 @@ describe("buildToolRows", () => {
     const rows = texts(buildToolRows(tools, 40, 4))
 
     // then
-    expect(rows).toEqual(["TOOLS  1", "read  src/index.ts"])
+    expect(rows).toEqual(["Tools  1", "read  src/index.ts"])
   })
 
   test("#given a call without a detail #when built #then only the name is rendered", () => {
@@ -47,7 +47,7 @@ describe("buildToolRows", () => {
     const rows = texts(buildToolRows(tools, 40, 2))
 
     // then
-    expect(rows).toEqual(["TOOLS  6 · +4 earlier", "tool5", "tool6"])
+    expect(rows).toEqual(["Tools  6 · +4 earlier", "tool5", "tool6"])
   })
 
   test("#given no room for rows #when built #then nothing is rendered", () => {

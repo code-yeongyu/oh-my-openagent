@@ -203,7 +203,9 @@ export function createOnboardingComponent(
 
       const showWelcome = (ctx: ExtensionContext): void => {
         if (ctx.mode !== "tui") return
-        ctx.ui.setWidget("omo-onboarding", ["Welcome to OmO. Ask anything.", "Use ulw for full workflows."])
+        // The engine draws its own startup page now (logo, version, examples); this widget only
+        // repeated two of those lines above the composer, so it stays out of the first screen.
+        ctx.ui.setWidget("omo-onboarding", undefined)
       }
       const ownsRun = (ctx: unknown): ctx is ExtensionContext =>
         isExtensionContext(ctx) && pending != null && ctx.sessionManager.getSessionId() === pending.id
