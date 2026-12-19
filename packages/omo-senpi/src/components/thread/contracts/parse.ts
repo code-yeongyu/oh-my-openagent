@@ -101,13 +101,9 @@ export function parseThreadParams<S extends TObject>(
         ),
       }
     }
-  }
-  const preset = unsupportedPreset(schema, input)
-  if (preset !== undefined) return { kind: "error", error: preset }
-  if (typeof input === "object" && input !== null && !Array.isArray(input)) {
-    const oversized = checkThreadMessageSize(TOOL_OF_SCHEMA.get(schema), input as Record<string, unknown>, (v) =>
-      Value.Check(schema, v),
-    )
+    const preset = unsupportedPreset(schema, fields)
+    if (preset !== undefined) return { kind: "error", error: preset }
+    const oversized = checkThreadMessageSize(tool, fields, (v) => Value.Check(schema, v))
     if (oversized !== undefined) return { kind: "error", error: oversized }
   }
   if (Value.Check(schema, input)) {
@@ -128,9 +124,12 @@ export function parseThreadParams<S extends TObject>(
  * An approval mode this host does not run (#15931, FAP host table): the schema keeps the explicit list of modes, and a
  * name outside it is answered `unsupported` with the modes this host runs, not as a generic validation failure.
  */
-function unsupportedPreset(schema: TObject, input: unknown): ReturnType<typeof threadToolFailure> | undefined {
-  if (!("permission_preset" in schema.properties) || typeof input !== "object" || input === null) return undefined
-  const asked = (input as Record<string, unknown>)["permission_preset"]
+function unsupportedPreset(
+  schema: TObject,
+  input: Record<string, unknown>,
+): ReturnType<typeof threadToolFailure> | undefined {
+  if (!("permission_preset" in schema.properties)) return undefined
+  const asked = input["permission_preset"]
   if (typeof asked !== "string" || isPermissionPreset(asked)) return undefined
   return threadToolFailure(
     "unsupported",

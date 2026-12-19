@@ -9,8 +9,8 @@ import { hostView } from "../tools/internals"
 import { sentThreadLink } from "../tools/send-link"
 import type { ThreadCoreContext } from "./context"
 import { type Failure, fail } from "./failures"
-import { THREAD_MESSAGE_MAX_BYTES, unknownKeys } from "../contracts"
-import { oversizedMessageError } from "../contracts/aliases"
+import { unknownKeys } from "../contracts"
+import { checkThreadMessageSize } from "../contracts/aliases"
 
 export type CoreSendRequest = {
   readonly thread: string
@@ -56,13 +56,8 @@ export function createSend(context: ThreadCoreContext) {
     context.guard(async () => {
       const refused = unknownKeys(request, SEND_KEYS)
       if (refused !== undefined) return refused
-      if (typeof request.message === "string") {
-        const bytes = Buffer.byteLength(request.message, "utf8")
-        if (bytes > THREAD_MESSAGE_MAX_BYTES) {
-          const error = oversizedMessageError("message", bytes)
-          return fail(error.code, error.message, error.next_action, error.details)
-        }
-      }
+      const oversized = checkThreadMessageSize("thread_send", request)
+      if (oversized !== undefined) return { kind: "error", error: oversized }
       // The agent's send operation (sdk-send.ts): one locate, the stale-route recovery and the sender a principal takes. A
       // script sends as cli here and as the person's prompt to another device, because the engine admits a command-line
       // delivery only from its own machine (#14616); the process runs as that same user, so it reaches nothing more.
