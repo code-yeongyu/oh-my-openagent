@@ -20,6 +20,7 @@ export function fakeCloseChannel(socket: string, keyRoot: string): HostSessionCl
       client.open({ ...request, kind: "worker", context: {}, retainOnDisconnect: false, autoTitle: false }),
     send: (command) => client.send(command),
     close: () => client.close(),
+    closeConfirmed: () => client.closeConfirmed(),
     detach: () => client.detach(),
   }
 }

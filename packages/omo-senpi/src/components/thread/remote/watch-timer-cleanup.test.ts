@@ -1,10 +1,40 @@
 import { describe, expect, test } from "bun:test"
-import { createDeviceServiceSessions } from "../../remote/port/device-service"
+import { abortableRetryDelay, createDeviceServiceSessions } from "../../remote/port/device-service"
 import { createAttachPool } from "./attach-pool"
 import { LookupFenceRefused } from "./ports"
 import { openSessionWatch } from "./remote-watch"
 
 describe("remote watch and attach pool timer cleanup", () => {
+  test("#given abort fires while the delay listener is being installed #when the retry delay starts #then it clears its timer and resolves", async () => {
+    const controller = new AbortController()
+    const originalAdd = AbortSignal.prototype.addEventListener
+    let injected = false
+    AbortSignal.prototype.addEventListener = function (
+      this: AbortSignal,
+      type: string,
+      listener: unknown,
+      options?: unknown,
+    ) {
+      if (!injected && type === "abort") {
+        injected = true
+        controller.abort()
+      }
+      return originalAdd.call(this, type, listener as never, options as never)
+    } as typeof AbortSignal.prototype.addEventListener
+
+    try {
+      let settled = false
+      void abortableRetryDelay(60_000, controller.signal).then(() => {
+        settled = true
+      })
+      for (let i = 0; i < 20 && !settled; i += 1) await Promise.resolve()
+      expect(controller.signal.aborted).toBe(true)
+      expect(settled).toBe(true)
+    } finally {
+      AbortSignal.prototype.addEventListener = originalAdd
+    }
+  })
+
   test("#given a watch stopped during re-attach backoff #when stop() runs #then the delay signal aborts immediately and no further attach runs", async () => {
     let resolveDetached!: (reason: string) => void
     let holds = 0
@@ -184,6 +214,11 @@ describe("remote watch and attach pool timer cleanup", () => {
     const origSet = globalThis.setTimeout
     const origClear = globalThis.clearTimeout
     const liveTracked = new Set<ReturnType<typeof setTimeout>>()
+    let maxTracked = 0
+    let resolveTimersTracked!: () => void
+    const timersTracked = new Promise<void>((resolve) => {
+      resolveTimersTracked = resolve
+    })
     ;(globalThis as unknown as Record<string, unknown>).setTimeout = ((
       fn: (...args: unknown[]) => void,
       ms?: number,
@@ -198,7 +233,11 @@ describe("remote watch and attach pool timer cleanup", () => {
         ms,
         ...rest,
       )
-      if ((ms ?? 0) >= 500) liveTracked.add(handle)
+      if ((ms ?? 0) >= 500) {
+        liveTracked.add(handle)
+        maxTracked = Math.max(maxTracked, liveTracked.size)
+        if (maxTracked >= 2) resolveTimersTracked()
+      }
       return handle
     }) as typeof setTimeout
     ;(globalThis as unknown as Record<string, unknown>).clearTimeout = ((handle?: ReturnType<typeof setTimeout>) => {
@@ -244,8 +283,8 @@ describe("remote watch and attach pool timer cleanup", () => {
       expect(looked?.kind).toBe("found")
 
       resolveDetached("connection_lost")
-      await new Promise((resolve) => origSet(resolve, 25))
-      expect(liveTracked.size).toBeGreaterThanOrEqual(2)
+      await timersTracked
+      expect(maxTracked).toBeGreaterThanOrEqual(2)
 
       started.watch.stop()
       await port.close?.()
