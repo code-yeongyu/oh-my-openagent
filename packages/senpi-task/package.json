@@ -88,11 +88,11 @@
     "@oh-my-opencode/omo-config-core": "workspace:*",
     "@oh-my-opencode/team-core": "workspace:*",
     "@oh-my-opencode/utils": "workspace:*",
-    "typebox": "1.3.34"
+    "typebox": "1.4.10"
   },
   "peerDependencies": {
-    "@code-yeongyu/senpi": "2026.12.19-2",
-    "@earendil-works/pi-tui": "2026.12.19-2",
+    "@code-yeongyu/senpi": "2026.12.19-7",
+    "@earendil-works/pi-tui": "2026.12.19-7",
     "typebox": "*"
   },
   "peerDependenciesMeta": {
@@ -107,9 +107,9 @@
     }
   },
   "devDependencies": {
-    "@code-yeongyu/senpi": "2026.12.19-2",
-    "@earendil-works/pi-tui": "npm:@code-yeongyu/senpi-tui@2026.12.19-2",
-    "typebox": "1.3.34"
+    "@code-yeongyu/senpi": "2026.12.19-7",
+    "@earendil-works/pi-tui": "npm:@code-yeongyu/senpi-tui@2026.12.19-7",
+    "typebox": "1.4.10"
   },
   "sideEffects": false
 }
