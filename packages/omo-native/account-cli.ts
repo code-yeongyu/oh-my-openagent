@@ -149,7 +149,15 @@ async function runVerb(dependencies: AccountCommandDependencies, args: readonly 
   const [verb, ...flags] = args
   switch (verb) {
     case "show":
-      return showAccount(dependencies, flags)
+      return showAccount(
+        {
+          ...dependencies,
+          ...(dependencies.deviceService?.machineDevice === undefined
+            ? {}
+            : { machineDevice: dependencies.deviceService.machineDevice }),
+        },
+        flags,
+      )
     case "adopt": {
       if (flags.length > 1 || (flags.length === 1 && flags[0] !== "--replace")) {
         dependencies.error("omo account adopt: use adopt or adopt --replace")

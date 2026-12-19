@@ -19,7 +19,8 @@ import {
   type RemoteFailure,
   remoteClientForPerson,
 } from "../omo-senpi/src/components/remote/index"
-import { readAccountInProcess } from "./account-show"
+import { accountServiceApi, readAccountInProcess } from "./account-show"
+import { cliDeviceServiceHandoff } from "./device-service-handoff"
 import type { LocalStatus } from "./remote-cold-wake"
 import packageJson from "./package.json" with { type: "json" }
 import { escapeForDisplay } from "@oh-my-opencode/utils/escape-for-display"
@@ -98,8 +99,9 @@ export interface RemoteCommandDependencies {
 export function localRemoteDependencies(packageRoot?: string): RemoteCommandDependencies {
   const stateDir = deviceServiceStateDir()
   const error = (line: string) => process.stderr.write(`${escapeForDisplay(line, { keepLineFeeds: true })}\n`)
+  const handoff = cliDeviceServiceHandoff({ api: accountServiceApi(), stateDir, log: error })
   return {
-    accountShow: () => readAccountInProcess(error),
+    accountShow: () => readAccountInProcess(error, undefined, handoff.machineDevice),
     stateDir,
     ...(packageRoot === undefined ? {} : { packageRoot }),
     version: packageJson.version,

@@ -15,6 +15,7 @@ import {
 import { accountShow, type SyncState } from "../account-core/src/calls/show"
 import { SignInError, serviceOrigin } from "../account-core/src/protocol"
 import type { RecoveryClock } from "../account-core/src/recovery-clock"
+import type { MachineDeviceState } from "../account-core/src/session"
 
 // `omo account show`, apart from the verbs that sign in, refresh or hand keys over: it reads the stored credential, the
 // signed-out marker and the sync pin, and nothing here reaches the account service (omo#13440).
@@ -145,6 +146,7 @@ export const accountServiceApi = (): string => serviceOrigin(process.env.OMO_SER
 export async function readAccountInProcess(
   error: (line: string) => void,
   openStore: (api: string) => CredentialStore = (api) => createCredentialStore(api, { wait: SESSION_READ_WAIT }),
+  machineDevice?: () => Promise<MachineDeviceState>,
 ): Promise<AccountShowResult> {
   const api = accountServiceApi()
   const lines: string[] = []
@@ -159,6 +161,7 @@ export async function readAccountInProcess(
       pinDir: () => syncPinDir(resolveMemoryRoot(process.env, process.cwd())),
       output: (line) => lines.push(line),
       error,
+      ...(machineDevice === undefined ? {} : { machineDevice }),
     },
     [],
   )

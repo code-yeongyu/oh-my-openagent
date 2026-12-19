@@ -54,6 +54,7 @@ export type BootstrapDependencies = {
 
 const ACCOUNT_STOP: Readonly<Record<Exclude<AccountState["kind"], "signed_in">, BootstrapStopState>> = {
   signed_out: "signed_out",
+  repairable: "signed_out",
   keychain_locked: "keychain_locked",
   // No credential store means no proof of a sign-in either: its own state, so a caller can tell it from a broken service.
   store_unavailable: "store_unavailable",

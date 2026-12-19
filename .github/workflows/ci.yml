@@ -874,6 +874,11 @@ jobs:
           bash .github/scripts/ci-codex-platform-build.sh
           bash .github/scripts/ci-codex-platform-node.sh
           bun test packages/omo-opencode/src/cli/cli-installer.platform.test.ts
+      - name: Run real keychain helper upgrade boundary
+        id: account-keychain-boundary
+        if: ${{ !cancelled() && steps.install.outcome == 'success' }}
+        timeout-minutes: 10
+        run: bun test packages/account-core/src/keychain-helper/pin.macos.test.ts
 
       # The JUnit reports prove a re-sharded layout runs exactly the tests this one runs (#13315).
       - name: Upload macOS JUnit reports
@@ -896,6 +901,7 @@ jobs:
             - Root shard 1 memory-core sync: `${{ steps.root-tests-posix-1a.outcome }}`.
             - Root shard 2 light: `${{ steps.root-tests-posix-2b.outcome }}`.
             - Codex platform: `${{ steps.codex-platform-tests.outcome }}`.
+            - Real keychain helper boundary: `${{ steps.account-keychain-boundary.outcome }}`.
           JOB_SUMMARY_NEXT: Inspect the failed part; independent parts continue after an earlier failure.
         run: GITHUB_STEP_SUMMARY="$GITHUB_STEP_SUMMARY" bash .github/scripts/write-job-summary.sh
 

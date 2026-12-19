@@ -147,18 +147,17 @@ describe("pinned helper copies (#11586 review LOWs)", () => {
     }
   })
 
-  test.skipIf(!posixPermissions || (process.getuid?.() ?? 0) !== 0)(
-    "rejects a helper directory whose parent is owned by another uid",
-    async () => {
-      const root = tempRoot()
-      const source = join(root, "omo-keychain")
-      const pins = join(root, "pins")
-      mkdirSync(pins, { mode: 0o700 })
-      writeFileSync(source, "signed helper")
-      chownSync(root, 1, 1)
-      expect((await pinVerifiedCopy(source, alwaysValid, pins)).kind).toBe("unavailable")
-    },
-  )
+  test.skipIf(!posixPermissions)("rejects a helper directory whose parent is owned by another uid", async () => {
+    const root = tempRoot()
+    const source = join(root, "omo-keychain")
+    const pins = join("/tmp", `helper-pin-parent-owned-${process.pid}`)
+    mkdirSync(pins, { mode: 0o700 })
+    roots.push(pins)
+    writeFileSync(source, "signed helper")
+    // /tmp is intentionally root-owned on hosted and local POSIX runners. This is a genuine
+    // foreign-parent case and does not require the test process itself to be root.
+    expect((await pinVerifiedCopy(source, alwaysValid, pins)).kind).toBe("unavailable")
+  })
 
   test.skipIf(!posixPermissions)("replaces a target symlink itself and leaves a regular private helper", async () => {
     const root = tempRoot()

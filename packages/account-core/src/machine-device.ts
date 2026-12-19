@@ -2,6 +2,7 @@ import { CredentialStoreError, InvalidCredentialState } from "./keystore"
 import { SignInError } from "./protocol"
 import { type DeviceServiceHandoff, type Session, SessionEnded } from "./session"
 import { terminalText } from "./terminal-text"
+import { decideMachineSignIn } from "./machine-sign-in-decision"
 
 /** Sign-in refused because this machine already has, or may have, its one account device (#6503). */
 export class MachineAlreadySignedIn extends SignInError {}
@@ -94,15 +95,28 @@ export async function refuseSecondMachineDevice(
   const held = (await deviceService?.machineDevice?.()) ?? {
     kind: "absent" as const,
   }
+  const decision =
+    damaged === "uncertain"
+      ? undefined
+      : decideMachineSignIn(
+          damaged === "unreadable" ? "unreadable" : stored === null ? "missing" : "usable",
+          undefined,
+          held,
+        )
   // An account record with an unreadable/missing credential is signed out locally. Allow re-authentication so
   // session.save() can replace the damaged item on the same device instead of forcing `omo logout`.
   // The login flow carries this exact identity and rejects any different grant; the local stale record must never
   // block repair.
   if (damaged === "unreadable") {
-    if (held.kind === "unknown") throw unreadableRefusal(undefined)
-    return held.kind === "held" ? held.device : undefined
+    if (decision?.kind === "blocked")
+      throw decision.reason === "device_service_unknown"
+        ? unreadableRefusal(undefined)
+        : new MachineCredentialUnreadable(
+            "omo could not read this computer's stored OmO sign-in, so it did not register another device.",
+          )
+    return decision?.kind === "repairable" ? decision.device : undefined
   }
-  if (stored === null && held.kind === "held") return held.device
+  if (decision?.kind === "repairable") return decision.device
   // The share from the desktop app comes first: forget would also end the device the device service holds. The share
   // replaces an uncertain item of the same device only; for another device the desktop keeps the stored item
   // (#13265 design gate), so the start-over steps follow as the fallback, with their cost.

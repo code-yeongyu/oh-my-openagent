@@ -74,4 +74,22 @@ describe.skipIf(process.platform !== "darwin")("real macOS keychain helper upgra
       else process.env.TMPDIR = previousTmp
     }
   })
+
+  test("an unset TMPDIR still uses the fixed helper path", async () => {
+    const previousHome = process.env.HOME
+    const previousTmp = process.env.TMPDIR
+    process.env.HOME = home
+    delete process.env.TMPDIR
+    try {
+      const result = await pinVerifiedCopy(source, valid)
+      expect(result.kind).toBe("pinned")
+      if (result.kind === "pinned")
+        expect(result.path).toBe(join(home, "Library", "Application Support", "omo", "keychain-helper", "omo-keychain"))
+    } finally {
+      if (previousHome === undefined) delete process.env.HOME
+      else process.env.HOME = previousHome
+      if (previousTmp === undefined) delete process.env.TMPDIR
+      else process.env.TMPDIR = previousTmp
+    }
+  })
 })
