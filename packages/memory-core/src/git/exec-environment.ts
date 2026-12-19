@@ -165,3 +165,18 @@ export function withMemoryHooksPath(filtered: NodeJS.ProcessEnv, hooksDir: strin
     [`GIT_CONFIG_VALUE_${index}`]: hooksDir,
   }
 }
+
+export function withNoOptionalLocks(
+  environment: NodeJS.ProcessEnv,
+  platform: NodeJS.Platform = process.platform,
+): NodeJS.ProcessEnv {
+  const result: NodeJS.ProcessEnv = {}
+  for (const [name, value] of Object.entries(environment)) {
+    const isOptionalLocks =
+      platform === "win32" ? name.toUpperCase() === "GIT_OPTIONAL_LOCKS" : name === "GIT_OPTIONAL_LOCKS"
+    if (isOptionalLocks) continue
+    result[name] = value
+  }
+  result.GIT_OPTIONAL_LOCKS = "0"
+  return result
+}
