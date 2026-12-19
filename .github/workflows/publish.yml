@@ -2,7 +2,7 @@ name: publish
 run-name: "${{ github.event_name == 'workflow_run' && format('beta trigger {0}', github.event.workflow_run.head_sha) || github.event_name == 'schedule' && 'beta sweep' || inputs.promote_version && format('promote {0}', inputs.promote_version) || format('release {0}{1}{2}{3}', inputs.version || inputs.bump, inputs.channel == 'beta' && ' beta' || '', inputs.emergency_prs && ' emergency' || '', inputs.dry_run && ' dry run' || '') }}"
 
 on:
-  # #16562: green dev push CI wakes the beta selector (job beta-from-green-dev).
+  # #16562: every dev commit whose CI is green becomes a beta (job beta-from-green-dev).
   workflow_run:
     workflows: [ci]
     types: [completed]
@@ -112,9 +112,10 @@ on:
         type: string
         default: ""
 
-# Stable and beta builds still serialize on their ref (#13149). Only the trigger and sweep select a pin.
-# Give selectors one pending slot of their own: replacing a waiting release happens BEFORE any job can skip (#16694).
-concurrency: ${{ github.workflow }}-${{ github.event_name == 'workflow_dispatch' && github.ref || 'beta-select' }}
+# One group for every run (#13149): builds, betas included, compute the next unused version from the registry, so two
+# must never run at once. The newest pending run replaces an older pending one; a running release is never cancelled.
+# The sweep (#17025) has its own group: it only dispatches, and in the release group it could replace a pending release.
+concurrency: ${{ github.workflow }}-${{ github.event_name == 'schedule' && 'beta-sweep' || github.ref }}
 
 permissions:
   contents: write
@@ -129,10 +130,16 @@ env:
   GIT_HTTP_LOW_SPEED_TIME: "60"
 
 jobs:
-  # #16694: green push runs can finish out of order. Both the trigger and the 15-minute sweep (#17025)
-  # pick the current green dev head, not the SHA of the run that happened to finish last.
-  # #16984: dispatch is not publication. The pinned release runs its own CI and replaces the pending
-  # beta-release status with its outcome. Nothing here waits for the tagged child.
+  # #16562: a ci.yml push run on dev that ended green starts a beta of exactly its commit. The beta is an ordinary pinned
+  # release (#14818), so a later merge cannot fail it; pin-ci dispatches its own full CI run at the commit (#16412), since
+  # only the newest dev commit keeps a full push run.
+  # #16984: this run only dispatches, so its green says nothing about the beta. It marks the dev commit with a pending
+  # `beta-release` commit status linking the release run, and beta-alert replaces it with the outcome. It does not wait:
+  # it shares the concurrency group publish-refs/heads/dev with the release it dispatches, which stays pending until
+  # this run ends, and the beta publishes in the tagged child that release dispatches (~60 minutes later).
+  # #17025: the trigger skips its commit while a release is in flight, and a skipped commit used to wait for the
+  # next green dev push, which may never come (the 2026.12.16-10 pin merge 70763cc0 got no beta). The sweep picks
+  # the dev head when its ci push run is green. beta-pick only chooses the commit; beta-from-green-dev dispatches it.
   beta-pick:
     if: >-
       github.repository == 'code-yeongyu/oh-my-openagent' && (
@@ -144,29 +151,31 @@ jobs:
     timeout-minutes: 5
     permissions:
       actions: read
-      contents: read
       statuses: read
     outputs:
       head_sha: ${{ steps.pick.outputs.head_sha }}
     steps:
-      # A fast filter. The dispatcher checks again under the selected commit's lock.
+      # A commit that already has a beta-release status is not picked. This read is only a fast filter: the trigger and
+      # the sweep run in different workflow concurrency groups, so both can pass it for one commit before either
+      # dispatches. beta-from-green-dev re-reads it inside the commit's own concurrency group.
       - name: Pick the commit to release
         id: pick
         env:
           GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
           GH_REPO: ${{ github.repository }}
+          EVENT_NAME: ${{ github.event_name }}
+          TRIGGER_SHA: ${{ github.event.workflow_run.head_sha }}
         run: |
           set -euo pipefail
-          head="$(gh api "repos/${GH_REPO}/commits/dev" --jq .sha)"
-          if ! [[ "$head" =~ ^[0-9a-f]{40}$ ]]; then
-            echo "::error::Cannot identify the dev head; no beta is dispatched."
-            exit 1
-          fi
-          ci="$(gh api "repos/${GH_REPO}/actions/workflows/ci.yml/runs?event=push&head_sha=${head}&branch=dev&per_page=1" \
-            --jq '.workflow_runs[0] | (.status // "none") + "/" + (.conclusion // "none")')"
-          if [ "$ci" != completed/success ]; then
-            echo "::notice::dev head ${head}: ci push run is ${ci:-missing}; its own trigger or a later sweep releases it."
-            exit 0
+          head="$TRIGGER_SHA"
+          if [ "$EVENT_NAME" = schedule ]; then
+            head="$(gh api "repos/${GH_REPO}/commits/dev" --jq .sha)"
+            ci="$(gh api "repos/${GH_REPO}/actions/workflows/ci.yml/runs?event=push&head_sha=${head}&per_page=1" \
+              --jq '.workflow_runs[0] | (.status // "none") + "/" + (.conclusion // "none")')"
+            if [ "$ci" != completed/success ]; then
+              echo "::notice::dev head ${head}: ci push run is ${ci:-missing}; its own trigger or a later sweep releases it."
+              exit 0
+            fi
           fi
           state="$(gh api "repos/${GH_REPO}/commits/${head}/statuses?per_page=100" \
             --jq '[.[] | select(.context == "beta-release")][0].state // empty')"
@@ -187,7 +196,9 @@ jobs:
   beta-from-green-dev:
     needs: [beta-pick]
     if: needs.beta-pick.outputs.head_sha != ''
-    # Keep the per-commit lock and status check (#17025), including for a sweep queued before the group changed.
+    # One group per commit (#17025): a trigger and a sweep that picked the same commit queue here and run one after the
+    # other, so the second one's re-check sees the first one's pending beta-release status. A running dispatcher is
+    # never cancelled; a newer pending one for the same commit may replace an older pending one, which is the same work.
     concurrency:
       group: publish-beta-${{ needs.beta-pick.outputs.head_sha }}
       cancel-in-progress: false
@@ -195,7 +206,6 @@ jobs:
     timeout-minutes: 5
     permissions:
       actions: write
-      contents: read
       statuses: write
     steps:
       - uses: actions/checkout@v7
@@ -255,8 +265,8 @@ jobs:
 
       # #16953 case 5: no beta starts while another release of this repository is in flight (queued, in_progress,
       # waiting, pending or requested; any channel, pinned or not). The run is skipped with the blocking run named, never
-      # queued behind it, and the in-flight release is left alone. The selector lock cannot see an actual build
-      # or a tagged child running on a different ref. See script/release-in-flight.mjs.
+      # queued behind it, and the in-flight release is left alone. The concurrency group above cannot do this: it is keyed
+      # on the ref (a tagged child is in another group) and queues instead of skipping. See script/release-in-flight.mjs.
       - name: Skip while another release is in flight
         id: in-flight
         if: steps.newer.outputs.newer == 'true'
@@ -310,15 +320,6 @@ jobs:
             echo "::notice::${HEAD_SHA} has no changelog fragment to release (a release-state landing); no beta."
             exit 0
           fi
-          # Never substitute a new SHA here: only the selected pin passed the status, stable and fragment guards.
-          # Recheck its own push CI and read dev last. A new head gets its own pass through all the guards.
-          ci="$(gh api "repos/${GH_REPO}/actions/workflows/ci.yml/runs?event=push&head_sha=${HEAD_SHA}&branch=dev&per_page=1" \
-            --jq '.workflow_runs[0] | (.status // "none") + "/" + (.conclusion // "none")')"
-          head="$(gh api "repos/${GH_REPO}/commits/dev" --jq .sha)"
-          if [ "$head" != "$HEAD_SHA" ] || [ "$ci" != completed/success ]; then
-            echo "::notice::Skipping ${HEAD_SHA}: dev is now ${head}, selected push CI is ${ci:-missing}."
-            exit 0
-          fi
           # The dispatch API returns the run it created with return_run_details
           # (https://docs.github.com/en/rest/actions/workflows#create-a-workflow-dispatch-event), so the run is known by id.
           run_id="$(gh api --method POST "repos/${GH_REPO}/actions/workflows/publish.yml/dispatches" -f ref=dev \
@@ -349,7 +350,7 @@ jobs:
           JOB_SUMMARY_TITLE: Beta trigger
           JOB_SUMMARY_STATUS: ${{ job.status }}
           JOB_SUMMARY_DETAILS: |
-            - Dispatches a pinned beta release (channel=beta) of the current green dev head, unless another publish.yml release run is in flight or the commit already has a beta-release status.
+            - Dispatches a pinned beta release (channel=beta) of the green dev commit (the trigger's commit, or the dev head on the 15-minute sweep), unless another publish.yml release run is in flight or the commit already has a beta-release status.
             - Marks the commit's beta-release status pending; the release sets it to its outcome when it ends.
           JOB_SUMMARY_NEXT: Read the commit's beta-release status for the outcome. If the dispatch failed, dispatch publish.yml with channel=beta and this source_sha by hand. A skipped beta is carried by the next beta sweep (every 15 minutes) once the blocking release ends.
         run: GITHUB_STEP_SUMMARY="$GITHUB_STEP_SUMMARY" bash .github/scripts/write-job-summary.sh
