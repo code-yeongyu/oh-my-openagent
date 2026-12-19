@@ -1,3 +1,11 @@
+## 2026-12-18 - Preserve offline command refusals (#17090)
+
+The CLI and native SDK now recognize the local service's offline reply. The CLI exits with status 3 for this refusal.
+
+## 2026-12-18 - Defer local unit checks until the service returns status (#17143)
+
+A successful status still includes the session host and device service units. A refusal no longer spawns the nested daemon status command or queries the service manager for those fields.
+
 ## 2026-12-18 - Sign-in can poll a caller-minted device code (#17088)
 
 The account service lets a device-flow token approve a device code only when the code's recorded starter is a live device of the same account and person, and it records the starter from the token on the `/v1/device/code` request. When the Dori desktop app started `omo account sign-in` for a local Dori, omo minted the code anonymously, so the owner's app page could not approve it and the owner was asked for a second approval (sisyphuslabs/dori-web#3868). The owner's token must not reach the omo child, so the app now mints the code itself. omo only finishes the sign-in:
