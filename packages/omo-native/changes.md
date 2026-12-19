@@ -1,3 +1,13 @@
+## 2026-12-19 - Suggest signing in after removing legacy credentials (#10768)
+
+Both launchers clean up the selected home before handling help or handing off to a runtime. Only the launch that successfully removes the file can print the reminder on stderr. Protocol modes, non-interactive runs and later launches do not print it. The compiled kill check still leaves the home alone.
+
+## 2026-12-19 - Allow slow Windows trust imports without treating a header as a CA bundle (#17264)
+
+`trust-stage.ts` gives long-lived Windows sessions the same 20-second cap as network commands. `trust-acquisition.ts` shares the cap with the deadline clamp. A fresh launch reads the current OS selection instead of reusing roots that may have been distrusted. Short non-network launches and other platforms keep their budgets.
+
+The pinned engine now hands off a zero-certificate generation without a native extra path. `trust-generation.ts` does not recover unexpected loaded roots as user input if that handoff fails verification. `trust-stage.ts` refuses conflicting Windows path spellings. A fallback directory that cannot be represented in a directory list is removed on refusal. Compiled child tests cover empty imports, timeouts, explicit user and server certificates, and verified re-adoption.
+
 ## 2026-12-18 - Preserve offline command refusals (#17090)
 
 The CLI and native SDK now recognize the local service's offline reply. The CLI exits with status 3 for this refusal.
