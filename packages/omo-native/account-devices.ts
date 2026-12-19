@@ -75,31 +75,22 @@ async function revoke(dependencies: AccountDevicesDependencies, session: Session
   }
 }
 
-export function parseDevicesFlags(
-  dependencies: Pick<AccountDevicesDependencies, "error">,
+export async function runDevicesVerb(
+  dependencies: AccountDevicesDependencies,
+  session: Session,
   flags: readonly string[],
-): { readonly ok: true; readonly revokeId?: string } | { readonly ok: false } {
+): Promise<number> {
   const [action, id, ...rest] = flags
   if (
     flags.length > 0 &&
     (action !== "revoke" || id === undefined || id === "" || id.startsWith("--") || rest.length > 0)
   ) {
     dependencies.error(USAGE)
-    return { ok: false }
+    return ACCOUNT_EXIT.invalid
   }
-  return { ok: true, ...(id === undefined ? {} : { revokeId: id }) }
-}
-
-export async function runDevicesVerb(
-  dependencies: AccountDevicesDependencies,
-  session: Session,
-  flags: readonly string[],
-): Promise<number> {
-  const parsed = parseDevicesFlags(dependencies, flags)
-  if (!parsed.ok) return ACCOUNT_EXIT.invalid
   try {
-    if (parsed.revokeId === undefined) return reply(dependencies, { devices: await listLiveDevices(session) })
-    return await revoke(dependencies, session, parsed.revokeId)
+    if (id === undefined) return reply(dependencies, { devices: await listLiveDevices(session) })
+    return await revoke(dependencies, session, id)
   } catch (error) {
     return sessionFailure(dependencies, session, error, "omo account devices: the request failed")
   }

@@ -65,19 +65,11 @@ async function syncStateOf(pinDir: string, account: string): Promise<SyncState> 
 }
 
 export async function showAccount(dependencies: AccountShowDependencies, flags: readonly string[]): Promise<number> {
-  let account: string | undefined
-  if (flags.length > 0) {
-    if (flags[0] === "--account" && flags.length <= 2) {
-      const candidate = flags[1]
-      if (candidate === undefined || candidate === "" || candidate.startsWith("--")) {
-        dependencies.error("omo account show: --account needs an account id")
-        return ACCOUNT_EXIT.invalid
-      }
-      account = candidate
-    } else {
-      dependencies.error("omo account show: use show or show --account <id>")
-      return ACCOUNT_EXIT.invalid
-    }
+  const accountAt = flags.indexOf("--account")
+  const account = accountAt === -1 ? undefined : flags[accountAt + 1]
+  if (accountAt !== -1 && (account === undefined || account === "")) {
+    dependencies.error("omo account show: --account needs an account id")
+    return ACCOUNT_EXIT.invalid
   }
   const shown = await accountShow(
     {
