@@ -121,6 +121,8 @@
         "script/stats.ts",
         "script/sync-lazycodex-marketplace.ts",
         "script/test-fast.ts",
+        // Executed by the behavioral stale-runtime-build fixture and usable as a local repair command (#16952).
+        "script/update-senpi-runtime-build.mjs",
         "script/verify-npm-payload.mjs",
         "script/verify-omo-ai-payload.mjs",
         // run by path from publish.yml's publish-wrapper job before the oh-my-openagent publish
