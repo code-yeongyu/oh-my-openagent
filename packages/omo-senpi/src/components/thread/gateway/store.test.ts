@@ -254,3 +254,48 @@ describe("legacy mailbox migration", () => {
     ])
   })
 })
+
+describe("reconcile fast paths", () => {
+  test("#given queued deliveries and inbox markers #when reconcile runs with unchanged turn_epoch and an orphan marker #then it keeps queued markers, unlinks orphan markers, and skips redundant turn-epoch writes", async () => {
+    const h = (harness = createGatewayHarness())
+    const a = h.session("A")
+    h.session("B", { online: false })
+    const sent = await a.engine.deliver({
+      sender: { kind: "session", durable_id: "A" },
+      target: "B",
+      text: "keep-my-marker",
+    })
+    if (sent.kind !== "ok") throw new Error(`unexpected delivery failure: ${sent.error.code}`)
+
+    const inbox = gatewayInboxDirectory(h.agentDir, "B")
+    writeFileSync(join(inbox, "orphan-marker-id"), "")
+    const self = await a.store.identity()
+
+    const first = await a.store.reconcile({
+      now: h.clock.now,
+      target_durable_id: "B",
+      self,
+      ledger: { pending: [], emitted: [] },
+      session_path: null,
+      turn_epoch: 2,
+    })
+    expect(first.queued.map((row) => row.delivery_id)).toEqual([sent.delivery_id])
+    expect(first.turn_epoch_issued).toBe(2)
+    expect(readdirSync(inbox)).toEqual([sent.delivery_id])
+
+    const writesBefore = (await a.store.stats()).writes
+    const second = await a.store.reconcile({
+      now: h.clock.now + 1,
+      target_durable_id: "B",
+      self,
+      ledger: { pending: [], emitted: [] },
+      session_path: null,
+      turn_epoch: 2,
+    })
+    const writesAfter = (await a.store.stats()).writes
+    expect(second.queued.map((row) => row.delivery_id)).toEqual([sent.delivery_id])
+    expect(second.turn_epoch_issued).toBe(2)
+    expect(writesAfter - writesBefore).toBe(0)
+    expect(readdirSync(inbox)).toEqual([sent.delivery_id])
+  })
+})
