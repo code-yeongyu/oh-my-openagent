@@ -1,3 +1,7 @@
+## 2026-12-19 - Pin Senpi 2026.12.19-12 (#17297)
+
+Regenerate the Senpi plugin bundles, lockfile, and generated artifacts with Bun 1.4.4 so OmO includes the latest merged Senpi fixes.
+
 ## 2026-12-19 - Pin Senpi 2026.12.19-11 (#17296)
 
 Regenerate the Senpi plugin bundles, lockfile, and generated artifacts with Bun 1.4.4 so OmO includes the latest merged Senpi fixes.
