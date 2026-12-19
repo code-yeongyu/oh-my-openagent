@@ -121,6 +121,8 @@
         "script/stats.ts",
         "script/sync-lazycodex-marketplace.ts",
         "script/test-fast.ts",
+        // package.json's pin-bump:senpi command executes this transaction by path (#16952).
+        "script/pin-bump-senpi.mjs",
         // Executed by the behavioral stale-runtime-build fixture and usable as a local repair command (#16952).
         "script/update-senpi-runtime-build.mjs",
         "script/verify-npm-payload.mjs",
