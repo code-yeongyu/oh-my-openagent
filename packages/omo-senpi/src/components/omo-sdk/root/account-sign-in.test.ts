@@ -410,9 +410,10 @@ describe("account.signIn startOver forwarding (#13858)", () => {
       },
       {},
     )
-    expect(
-      (await sdk.account.signIn({ startOver: true, onUserCode: () => undefined })) as unknown,
-    ).toMatchObject({ kind: "ok", value: { deviceService: "on" } })
+    expect((await sdk.account.signIn({ startOver: true, onUserCode: () => undefined })) as unknown).toMatchObject({
+      kind: "ok",
+      value: { deviceService: "on" },
+    })
     expect(stdins.map((line) => JSON.parse(line))).toEqual([{ startOver: true, custodyRecordedByCaller: true }])
   })
 })
