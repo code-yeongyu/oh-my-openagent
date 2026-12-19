@@ -1,3 +1,7 @@
+## 2026-12-18 - Harden ulw-research verification gates and injection defense (#17127)
+
+Adopted `insane-research` `v2.10.0..v2.14.0` patterns in `ulw-research`: web-collection lanes preserve `untrusted_content: true` and masked `content_origin` while reporting suspected prompt injections to `injection_report.json`; high-risk non-code claims require verbatim quotes and `EV-###` line-range locators with verified-evidence-ratio grade ceilings (`A >= 90%`, `B >= 75%`, `C >= 60%`, `D >= 40%`, `F < 40%`); and wave collection targets `8-10` concurrent lanes (`12` max) with automatic 429 backoff.
+
 ## 2026-12-17 - Keep parked-time lookups complete and bounded (#17034)
 
 The four lookup readers now take endpoints that device enumeration adds after they start. Each listing read runs on its own cancellable connection, which closes at the deadline, on caller cancellation, or once every wanted session is found. Shared attachments stay open. A failed read keeps the existing summary, and mutations are never replayed.
