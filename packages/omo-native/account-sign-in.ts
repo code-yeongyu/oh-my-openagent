@@ -266,7 +266,10 @@ async function signInWithCode(
   return refuse(dependencies, refusal(code, message, next_action, details))
 }
 
-export async function runSignInVerb(dependencies: SignInVerbDependencies, flags: readonly string[]): Promise<number> {
+export function precheckSignInFlags(
+  dependencies: Pick<SignInVerbDependencies, "output" | "error">,
+  flags: readonly string[],
+): number | undefined {
   // A probe for a program that drives this verb (enroll): it answers that the verb exists, the routes it takes, and
   // touches nothing.
   if (flags.length === 1 && flags[0] === "--check") {
@@ -274,6 +277,16 @@ export async function runSignInVerb(dependencies: SignInVerbDependencies, flags:
       dependencies.output(JSON.stringify({ event: "ready", via: [...SIGN_IN_ROUTES] } satisfies SignInEvent))
     return ACCOUNT_EXIT.ok
   }
+  if (flags.length > 1 || (flags.length === 1 && flags[0] !== "--stdin")) {
+    dependencies.error(USAGE)
+    return ACCOUNT_EXIT.invalid
+  }
+  return undefined
+}
+
+export async function runSignInVerb(dependencies: SignInVerbDependencies, flags: readonly string[]): Promise<number> {
+  const early = precheckSignInFlags(dependencies, flags)
+  if (early !== undefined) return early
   const options = await readOptions(flags, dependencies.readStdin)
   if (options === undefined) {
     dependencies.error(USAGE)

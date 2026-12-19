@@ -1,10 +1,10 @@
 import { describe, expect, test } from "bun:test"
-import { DatabaseSync } from "node:sqlite"
 import { Sql, type SqliteConnection } from "./sql"
 
 describe("gateway Sql bind cache and row materialization", () => {
-  test("preserves quoted and commented question marks across repeated and cache-evicted queries", () => {
-    const db = new DatabaseSync(":memory:")
+  test("preserves quoted and commented question marks across repeated and cache-evicted queries", async () => {
+    const sqlite = await import("bun:sqlite")
+    const db = new sqlite.Database(":memory:")
     try {
       const sql = new Sql(db as unknown as SqliteConnection)
       sql.exec("CREATE TABLE items (id INTEGER PRIMARY KEY, label TEXT, note TEXT)")
