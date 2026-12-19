@@ -1,4 +1,4 @@
-import { closeSync, fstatSync, openSync, readSync } from "node:fs"
+import { closeSync, fstatSync, openSync, readSync, statSync } from "node:fs"
 import { join } from "node:path"
 import type { JsonValue } from "../local-api/protocol.ts"
 
@@ -58,7 +58,8 @@ function bytesFrom(path: string, offset: number): Buffer | undefined {
   }
   try {
     const size = fstatSync(fd).size
-    const buffer = Buffer.alloc(Math.max(0, size - offset))
+    if (size <= offset) return undefined
+    const buffer = Buffer.alloc(size - offset)
     let read = 0
     while (read < buffer.length) {
       const n = readSync(fd, buffer, read, buffer.length - read, offset + read)
@@ -88,14 +89,24 @@ export function readApplicationTopicInbox(path: string, offset: number): Applica
   return { messages, malformed, nextOffset: offset + end + 1 }
 }
 
-/** The inbox's size, so a consumer notices the file was replaced by a shorter one. */
-export function inboxSize(path: string): number | undefined {
+export type InboxStat = {
+  readonly size: number
+  readonly ino: bigint
+  readonly dev: bigint
+  readonly mtimeNs: bigint
+  readonly ctimeNs: bigint
+}
+
+/** The inbox's metadata, so a consumer detects truncation, atomic replacement, and unchanged ticks with one stat. */
+export function inboxStat(path: string): InboxStat | undefined {
   try {
-    const fd = openSync(path, "r")
-    try {
-      return fstatSync(fd).size
-    } finally {
-      closeSync(fd)
+    const stat = statSync(path, { bigint: true })
+    return {
+      size: Number(stat.size),
+      ino: stat.ino,
+      dev: stat.dev,
+      mtimeNs: stat.mtimeNs,
+      ctimeNs: stat.ctimeNs,
     }
   } catch (error) {
     if ((error as NodeJS.ErrnoException).code === "ENOENT") return undefined
