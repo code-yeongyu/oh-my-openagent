@@ -147,10 +147,11 @@ export function createCarrier(options: CarrierOptions): Carrier {
   const serial = <T>(durableId: string, work: () => Promise<T>): Promise<T> => {
     const previous = chains.get(durableId) ?? Promise.resolve()
     const next = previous.then(work, work)
-    chains.set(
-      durableId,
-      next.catch(() => undefined),
-    )
+    const tail = next.catch(() => undefined)
+    chains.set(durableId, tail)
+    void tail.finally(() => {
+      if (chains.get(durableId) === tail) chains.delete(durableId)
+    })
     return next
   }
 
@@ -636,6 +637,7 @@ export function createCarrier(options: CarrierOptions): Carrier {
       stopped = true
       cancelTimer?.()
       await Promise.allSettled([...chains.values()])
+      cancelTimer?.()
       for (const entry of [...carried.values()]) forget(entry)
     },
   }
