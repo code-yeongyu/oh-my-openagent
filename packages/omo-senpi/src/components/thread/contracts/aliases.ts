@@ -1,4 +1,5 @@
 import type { TObject } from "typebox"
+import { THREAD_MESSAGE_MAX_BYTES } from "./constants"
 
 /** One vocabulary for registered tools and the thread SDK. A field not present on the canonical schema has no alias. */
 const address = { thread_id: "thread" } as const
@@ -68,30 +69,29 @@ const MSG_FIELDS: Readonly<Record<string, "message" | "prompt">> = {
   thread_create: "prompt",
 }
 
-export const oversizedMessageError = (field: "message" | "prompt", bytes: number, limit = 32768) => ({
-  code: "message_too_large" as const,
-  message: `${field} exceeds ${limit} UTF-8 bytes (${bytes}).`,
-  next_action: `Keep ${field} within ${limit} UTF-8 bytes.`,
-  details: { field, bytes, limit },
-})
-
 export function checkThreadMessageSize(
   tool: string | undefined,
   value: Record<string, unknown>,
-  accepts: (withinLimit: Record<string, unknown>) => boolean,
-  limit = 32768,
+  accepts?: (withinLimit: Record<string, unknown>) => boolean,
 ) {
   const field = tool ? MSG_FIELDS[tool] : undefined
-  if (!field) return
+  if (field === undefined) return
   const raw = value[field]
-  const obj =
-    field === "prompt" && raw && typeof raw === "object" && !Array.isArray(raw)
-      ? (raw as Record<string, unknown>)
-      : undefined
-  const text = obj ? obj.message : raw
-  const bytes = typeof text === "string" ? Buffer.byteLength(text) : 0
-  if (bytes > limit && accepts({ ...value, [field]: obj ? { ...obj, message: "x" } : "x" }))
-    return oversizedMessageError(field, bytes, limit)
+  const prompt =
+    field === "prompt" && raw && typeof raw === "object" && !Array.isArray(raw) && "message" in raw ? raw : undefined
+  const text = prompt ? prompt.message : raw
+  if (typeof text !== "string") return
+  const bytes = Buffer.byteLength(text)
+  const limit = THREAD_MESSAGE_MAX_BYTES
+  if (bytes <= limit) return
+  // A size error takes precedence only if replacing the text alone makes the request valid.
+  if (accepts && !accepts({ ...value, [field]: prompt ? { ...prompt, message: "x" } : "x" })) return
+  return {
+    code: "message_too_large" as const,
+    message: `${field} exceeds ${limit} UTF-8 bytes (${bytes}).`,
+    next_action: `Keep ${field} within ${limit} UTF-8 bytes.`,
+    details: { field, bytes, limit },
+  }
 }
 
 export function normalizeThreadFields(
