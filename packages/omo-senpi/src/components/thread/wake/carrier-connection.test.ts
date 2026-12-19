@@ -1,9 +1,12 @@
 import { afterEach, describe, expect, test } from "bun:test"
+import { randomBytes } from "node:crypto"
 import { EventEmitter } from "node:events"
-import { mkdtempSync, rmSync } from "node:fs"
+import { mkdtempSync, rmSync, writeFileSync } from "node:fs"
 import { createServer, type Server, type Socket } from "node:net"
 import { tmpdir } from "node:os"
 import { join } from "node:path"
+
+import { resolveRpcSocketTransport } from "@oh-my-opencode/senpi-task/rpc-socket-client"
 
 import { createCarrier } from "./carrier"
 import { connectCarrierHost } from "./carrier-connection"
@@ -27,18 +30,28 @@ function tempDir(): string {
   return dir
 }
 
-async function startUnixServer(onConnection: (socket: Socket) => void): Promise<{ socketPath: string; dir: string }> {
+async function prepareEndpoint(socketPath: string): Promise<{ address: string; secretBytes: number }> {
+  if (process.platform === "win32") writeFileSync(`${socketPath}.secret`, randomBytes(32))
+  const transport = await resolveRpcSocketTransport(socketPath)
+  if (transport === undefined) throw new Error(`failed to resolve test transport for ${socketPath}`)
+  return { address: transport.address, secretBytes: transport.secret?.length ?? 0 }
+}
+
+async function startTestServer(
+  onConnection: (socket: Socket, secretBytes: number) => void,
+): Promise<{ socketPath: string; dir: string }> {
   const dir = tempDir()
   const socketPath = join(dir, "host.sock")
+  const { address, secretBytes } = await prepareEndpoint(socketPath)
   const server = createServer((socket) => {
     sockets.add(socket)
     socket.once("close", () => sockets.delete(socket))
-    onConnection(socket)
+    onConnection(socket, secretBytes)
   })
   servers.push(server)
   await new Promise<void>((resolve, reject) => {
     server.once("error", reject)
-    server.listen(socketPath, () => {
+    server.listen(address, () => {
       server.off("error", reject)
       resolve()
     })
@@ -46,23 +59,39 @@ async function startUnixServer(onConnection: (socket: Socket) => void): Promise<
   return { socketPath, dir }
 }
 
-/** Handles the initial unchallenged get_protocol_info handshake that authenticateRpcHost sends. */
-function handleHandshake(socket: Socket, onAfterHandshake: (line: string, frame: Record<string, unknown>) => void) {
+/** Strips the leading win32 secret prefix (if any) and handles the initial get_protocol_info handshake. */
+function handleFrames(
+  socket: Socket,
+  secretBytes: number,
+  onFrame: (frame: Record<string, unknown>, authed: boolean) => boolean | void,
+) {
+  let raw = Buffer.alloc(0)
+  let secretStripped = secretBytes === 0
   let buf = ""
   let authed = false
-  socket.on("data", (chunk) => {
+  socket.on("data", (chunk: Buffer) => {
+    if (!secretStripped) {
+      raw = Buffer.concat([raw, chunk])
+      if (raw.length < secretBytes) return
+      chunk = raw.subarray(secretBytes)
+      raw = Buffer.alloc(0)
+      secretStripped = true
+    }
     buf += chunk.toString("utf8")
     for (let nl = buf.indexOf("\n"); nl >= 0; nl = buf.indexOf("\n")) {
       const line = buf.slice(0, nl)
       buf = buf.slice(nl + 1)
       if (!line.trim()) continue
       const frame = JSON.parse(line) as Record<string, unknown>
+      const handled = onFrame(frame, authed)
+      if (handled === true) {
+        authed = true
+        continue
+      }
       if (!authed && frame.type === "get_protocol_info") {
         authed = true
         socket.write(`${JSON.stringify({ id: frame.id, type: "response", success: true, data: {} })}\n`)
-        continue
       }
-      onAfterHandshake(line, frame)
     }
   })
 }
@@ -73,9 +102,10 @@ describe("connectCarrierHost fault and resource cleanup", () => {
     const peerClosedPromise = new Promise<void>((resolve) => {
       peerClosed = resolve
     })
-    const { socketPath, dir } = await startUnixServer((socket) => {
+    const { socketPath, dir } = await startTestServer((socket, secretBytes) => {
       socket.once("close", peerClosed)
-      handleHandshake(socket, () => {
+      handleFrames(socket, secretBytes, (_frame, authed) => {
+        if (!authed) return
         socket.write("{not-valid-json\n")
       })
     })
@@ -91,14 +121,9 @@ describe("connectCarrierHost fault and resource cleanup", () => {
     const peerClosedPromise = new Promise<void>((resolve) => {
       peerClosed = resolve
     })
-    const { socketPath, dir } = await startUnixServer((socket) => {
+    const { socketPath, dir } = await startTestServer((socket, secretBytes) => {
       socket.once("close", peerClosed)
-      let buf = ""
-      socket.on("data", (chunk) => {
-        buf += chunk.toString("utf8")
-        const nl = buf.indexOf("\n")
-        if (nl < 0) return
-        const frame = JSON.parse(buf.slice(0, nl)) as Record<string, unknown>
+      handleFrames(socket, secretBytes, (frame) => {
         // Force authenticateRpcHost to fail by returning a challenge that has no matching host key.
         socket.write(
           `${JSON.stringify({
@@ -108,6 +133,7 @@ describe("connectCarrierHost fault and resource cleanup", () => {
             data: { auth: { challenge: "bad-challenge", host_key: "bad-key" } },
           })}\n`,
         )
+        return true
       })
     })
 
@@ -118,8 +144,9 @@ describe("connectCarrierHost fault and resource cleanup", () => {
   })
 
   test("#given an event listener that throws #when a broadcast and a response arrive in the same chunk #then the pending RPC response still resolves", async () => {
-    const { socketPath, dir } = await startUnixServer((socket) => {
-      handleHandshake(socket, (_line, frame) => {
+    const { socketPath, dir } = await startTestServer((socket, secretBytes) => {
+      handleFrames(socket, secretBytes, (frame, authed) => {
+        if (!authed) return
         const eventLine = JSON.stringify({ type: "session_lifecycle", sessionId: "s1", event: "settled" })
         const replyLine = JSON.stringify({ id: frame.id, type: "response", success: true, data: { ok: true } })
         socket.write(`${eventLine}\n${replyLine}\n`)
@@ -148,9 +175,10 @@ describe("connectCarrierHost fault and resource cleanup", () => {
     const peerClosedPromise = new Promise<void>((resolve) => {
       peerClosed = resolve
     })
-    const { socketPath, dir } = await startUnixServer((socket) => {
+    const { socketPath, dir } = await startTestServer((socket, secretBytes) => {
       socket.once("close", peerClosed)
-      handleHandshake(socket, () => {
+      handleFrames(socket, secretBytes, (_frame, authed) => {
+        if (!authed) return
         socket.write("x".repeat(2_048))
       })
     })
@@ -169,6 +197,7 @@ describe("connectCarrierHost fault and resource cleanup", () => {
   test("#given a hung socket that never emits connect #when connectTimeoutMs elapses #then connectCarrierHost rejects and destroys the socket", async () => {
     const dir = tempDir()
     const socketPath = join(dir, "hung.sock")
+    await prepareEndpoint(socketPath)
     let destroyed = false
     const fakeSocket = Object.assign(new EventEmitter(), {
       destroyed: false,
