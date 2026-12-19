@@ -1,7 +1,8 @@
 import { access, mkdir, readFile, unlink, writeFile } from "../fs/resilient"
 import { dirname, relative } from "node:path"
 
-import { isMissingFrontmatterError, parseMemoryFile, renderMemoryFile } from "../memfs/frontmatter"
+import { isMissingFrontmatterError, parseMemoryFile, renderAddedMemoryFile } from "../memfs/frontmatter"
+import { describeDescriptionViolation } from "../memfs/frontmatter-validation"
 import { MemoryPathError, validateMemoryPath } from "../memfs/paths"
 import type { ClaimReceipt } from "../provenance"
 import { checkPatchVersions, type MemoryObservedVersions } from "./observed-versions"
@@ -103,11 +104,18 @@ async function applyOperations(
     const source = resolvePath(operation.sourcePath, "Update File path")
     const target = resolvePath(operation.targetPath, "Move to path")
     const current = await loadCurrent(source)
-    assertEditable(parseForTool(current).frontmatter.read_only, source.relative)
+    const currentParsed = parseForTool(current)
+    assertEditable(currentParsed.frontmatter.read_only, source.relative)
     let next = current
     for (const hunk of operation.hunks) next = applyMemoryPatchHunk(next, hunk, source.relative)
-    if (parseForTool(next).frontmatter.read_only === "true") {
+    const nextParsed = parseForTool(next)
+    if (nextParsed.frontmatter.read_only === "true") {
       throw new Error(`memory apply_patch: ${target.relative} cannot be written with read_only=true`)
+    }
+    // Only a description this patch actually changed is a new value; an unchanged legacy
+    // description stays accepted on this route so a body edit is not blocked by old metadata.
+    if (nextParsed.frontmatter.description !== currentParsed.frontmatter.description) {
+      assertDescriptionAcceptable(nextParsed.frontmatter.description, target.relative)
     }
     const written = restampContent(current, next, claim)
     if (hasLegacyUserHeader(current) && !hasLegacyUserHeader(written)) strippedPaths.push(source.relative)
@@ -156,12 +164,12 @@ function parseForTool(content: string): ReturnType<typeof parseMemoryFile> {
 }
 
 function normalizeAddedContent(label: string, rawContent: string): string {
-  try {
-    const parsed = parseMemoryFile(rawContent)
-    return renderMemoryFile(parsed.frontmatter, parsed.body)
-  } catch {
-    return renderMemoryFile({ description: `Memory block ${label}` }, rawContent)
-  }
+  return renderAddedMemoryFile(label, rawContent, (message) => new Error(`memory apply_patch: ${label}: ${message}`))
+}
+
+function assertDescriptionAcceptable(description: string, path: string): void {
+  const violation = describeDescriptionViolation(description)
+  if (violation !== null) throw new Error(`memory apply_patch: ${path}: ${violation}`)
 }
 
 function assertEditable(readOnly: string | undefined, path: string): void {
