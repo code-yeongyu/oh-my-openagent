@@ -170,8 +170,6 @@
     // pre-existing at origin dev 4686e425b5: unused export(s) buttonVariants
     "packages/web/components/ui/button.tsx": ["buttonVariants"],
     // pre-existing at origin dev 4686e425b5: unused export(s) default
-    "packages/web/scripts/navigation-rule.mjs": ["default"],
-    // pre-existing at origin dev 4686e425b5: unused export(s) default
     "packages/web/i18n/request.ts": ["default"],
     // pre-existing at origin dev 4686e425b5: unused export(s) redirect, useRouter, getPathname
     "packages/web/i18n/routing.ts": ["redirect", "useRouter", "getPathname"],
@@ -190,6 +188,8 @@
     // pre-existing at origin dev 4686e425b5: unused export(s) default
     "packages/web/playwright.reading.config.ts": ["default"],
     // pre-existing at origin dev 4686e425b5: unused export(s) default
-    "packages/web/postcss.config.mjs": ["default"]
+    "packages/web/postcss.config.mjs": ["default"],
+    // Bun loads the JS rule plugin directly from the web lint configuration.
+    "packages/web/scripts/navigation-rule.mjs": ["default"]
   }
 }

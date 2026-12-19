@@ -23,7 +23,7 @@
 		"@oh-my-opencode/senpi-desktop-engine": "workspace:*",
 		"@oh-my-opencode/senpi-desktop-protocol": "workspace:*",
 		"@oh-my-opencode/senpi-desktop-sdk": "workspace:*",
-		"quickjs-wasi": "3.10.0"
+		"quickjs-wasi": "3.6.4"
 	},
 	"devDependencies": {
 		"@types/node": "26.6.12",
