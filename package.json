@@ -261,7 +261,6 @@
     "@opencode/plugin": "2.6.4",
     "@opentui/core": "^0.9.19",
     "@opentui/keymap": "^0.9.19",
-    "@types/js-yaml": "^4.0.9",
     "@types/node": "26.6.12",
     "@types/picomatch": "^4.0.3",
     "@typescript/typescript6": "6.0.2",
