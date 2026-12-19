@@ -7,6 +7,135 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+## [5.1.158] - 2026-12-19
+
+- Eliminated redundant queued `selectRows()` re-queries, per-marker SQLite lookups for live queued inbox markers, and no-op `NOTE_TURN_ISSUED_SQL` writes inside gateway `reconcile()` (#17224). ([#17224](https://github.com/code-yeongyu/oh-my-openagent/pull/17224))
+
+- Pruned retired sockets from `SurfaceDialer` (`kinds`, `tuiCommands`, `tuiVersions`) in `listView()` using an O(F) active-socket set, cleared dead TUI capability/version cache entries immediately on death so recreated TUI sockets re-probe fresh metadata, and swept expired `SharedEnumeration` entries before adding new agent-dir keys (#17223). ([#17223](https://github.com/code-yeongyu/oh-my-openagent/pull/17223))
+
+- Bounded `noticed` delivery IDs in the gateway inbox drain alongside `held` deliveries using an O(H+N+Q) queued-id set (cleared on `stop()`), and bounded `unsettled` receipt tracking by `RECEIPT_HORIZON_MS` and `RECEIPT_RECOVERY_MAX_KEYS` (cleared on resolution and `dispose()`) (#17220). ([#17220](https://github.com/code-yeongyu/oh-my-openagent/pull/17220))
+
+- Fixed concurrent lost-WAL gateway store worker recovery so callers wait for the discarded worker to finish closing before opening a replacement, bind calls to their opened worker handle, and record the worker exit reason and last error in `failAll` diagnostics (#14330, #17217). ([#17217](https://github.com/code-yeongyu/oh-my-openagent/pull/17217))
+
+---
+type: fix
+---
+Verify each candidate session directory's JSONL header `cwd` against `workspaceRoots` in `listDiskSessions` so sibling directories sharing a name prefix (such as `/work-other` for `/work`) are neither read nor counted in `inactive_dropped` (#14315). ([#17216](https://github.com/code-yeongyu/oh-my-openagent/pull/17216))
+
+---
+type: fix
+---
+Report retained remote session details without prompting a second open when reopen locate fails, classify missing device-service locate capability as `unsupported`, and bound `withClosedRows` marks by age and count (#14181). ([#17215](https://github.com/code-yeongyu/oh-my-openagent/pull/17215))
+
+---
+type: perf
+---
+Reuse already-read head/tail windows and pre-filter JSONL buffers in `readSessionFacts` / `readSessionFactsAsync` to eliminate redundant disk reads and parsing during `thread_list` disk scans (#13588). ([#17211](https://github.com/code-yeongyu/oh-my-openagent/pull/17211))
+
+- Add gateway schema v21 partial indexes (keeping reader floor 14) for `openClaims`, `refuseExpiredQueued`, and delivery/remote receipt lookups, avoiding full-table and principal scans under write locks. ([#17194](https://github.com/code-yeongyu/oh-my-openagent/pull/17194))
+
+- Guard device-wide remote monitors against post-stop callbacks, cancel in-flight lookup timers on port close/disconnect, and eliminate a CI-load timer flake in `watch-timer-cleanup.test.ts`. ([#17193](https://github.com/code-yeongyu/oh-my-openagent/pull/17193))
+
+- Stat-gate application-topic inbox reads, filter directory watcher events by topic filename, detect same-size atomic inbox replacements via inode change, and halt listener delivery immediately on `stop()`. ([#17192](https://github.com/code-yeongyu/oh-my-openagent/pull/17192))
+
+---
+type: perf
+--- ([#17182](https://github.com/code-yeongyu/oh-my-openagent/pull/17182))
+
+Extract pure thread contract constants into a zero-dependency leaf (`contracts/constants.ts`), eliminating 676 unused TypeBox modules from `remote-sdk.generated.js` (-30.7% size, -20.3% p50 cold import), `service-auth.generated.js` (-12.2% size, -17.3% p50 cold import), and the `omo-sdk` `signIn` runtime (-63.1% static modules). ([#17182](https://github.com/code-yeongyu/oh-my-openagent/pull/17182))
+
+---
+type: fix
+--- ([#17181](https://github.com/code-yeongyu/oh-my-openagent/pull/17181))
+
+Preserve structured error details in the built-in `omo-relay` skill SDK, align its thread list/read/send option types and helpers with live thread tool contracts, and document `--timeout`, `--graceful`, and `--wait-ms` in `omo remote` usage. ([#17181](https://github.com/code-yeongyu/oh-my-openagent/pull/17181))
+
+---
+audience: internal
+---
+- Cancel remote watch re-attach/relocate backoff timers immediately on `watch.stop()`, clear `attach-pool` idle timers on early detach, and clear pending lookup expiry timers and cached endpoints on `port.close()`. ([#17176](https://github.com/code-yeongyu/oh-my-openagent/pull/17176))
+
+---
+audience: internal
+---
+- Check `service-auth`, `reflection-lock`, and `device-service-diagnostics` generated bundles against git's index instead of the working tree so CI `prepare` builds cannot mask stale committed bundles. ([#17175](https://github.com/code-yeongyu/oh-my-openagent/pull/17175))
+
+**Read a saved local thread while the device service connects.** An exact local session ID now returns the saved transcript instead of a device error. Known conflicts with another holder still require a device-qualified address. (#17115) ([#17117](https://github.com/code-yeongyu/oh-my-openagent/pull/17117))
+
+### Fixed
+
+- A delayed session wake can no longer cancel a newer wake or change the retry time after the session returns to the queue. ([#17221](https://github.com/code-yeongyu/oh-my-openagent/pull/17221))
+- Memory git commands now run with `GIT_OPTIONAL_LOCKS=0`, so read-only checks such as `git status` do not take an opportunistic `.git/index.lock` that could strand and block future memory saves if a session is killed mid-read. ([#17213](https://github.com/code-yeongyu/oh-my-openagent/issues/17213)) ([#17214](https://github.com/code-yeongyu/oh-my-openagent/pull/17214))
+- Bounded `followDelegatedChannel`'s forgotten command-id set (FIFO 1,024) and incomplete blob map (FIFO 64 with loss reporting), cleared forgotten ids on channel close and `stop()`, and guarded `watchEndpointFile` `fs.watch` callbacks against firing after `stop()`. ([#17208](https://github.com/code-yeongyu/oh-my-openagent/pull/17208))
+- Hardened `connectCarrierHost` against malformed or oversized JSON frames, authentication-failure socket leaks, hung connects, and throwing event listeners, and evicted settled tail entries from `createCarrier`'s `chains` map so long-lived carrier processes do not retain historical session entries. ([#17204](https://github.com/code-yeongyu/oh-my-openagent/pull/17204))
+- A remote thread watch now recovers once when an attachment ends during a failed state read. The first live record on the new attachment reaches the caller. ([#17201](https://github.com/code-yeongyu/oh-my-openagent/pull/17201))
+- A remote watch that falls behind during reconnection now shows the new snapshot before its status and suppresses a repeated status from the same attach. ([#17199](https://github.com/code-yeongyu/oh-my-openagent/pull/17199))
+- A second remote watch joining a long-running session now receives the latest snapshot, so it can follow replacement connections and skip duplicate records. ([#17198](https://github.com/code-yeongyu/oh-my-openagent/pull/17198))
+- A remote watch that falls behind now catches up with one pending state read, so repeated bursts no longer delay the next live event with redundant resyncs. ([#17197](https://github.com/code-yeongyu/oh-my-openagent/pull/17197))
+- Stopping a remote thread watch inside a callback now ends the current batch immediately. A reconnect that finishes later no longer triggers another state read or loss notification for that watch. ([#17196](https://github.com/code-yeongyu/oh-my-openagent/pull/17196))
+- Memory sync now picks up edits made on another device between the initial pull and the opening of the event stream. ([#17191](https://github.com/code-yeongyu/oh-my-openagent/pull/17191))
+- Restarting memory sync now brings in edits made on another device while sync was stopped, without waiting for another edit. ([#17190](https://github.com/code-yeongyu/oh-my-openagent/pull/17190))
+- After a lost acknowledgment, a workpool now delivers the worker’s accepted result and reports any later refusal to the parent without replaying the previous batch. ([#17187](https://github.com/code-yeongyu/oh-my-openagent/pull/17187))
+- A parent now receives the final workpool results when the pool closes and its last queued item cannot start. ([#17185](https://github.com/code-yeongyu/oh-my-openagent/pull/17185))
+- Document `device_offline` separately from `unsupported` in the built-in `omo-relay` skill reference and preserve optional `device` alongside `machine` in `threadPortFromTools` `ThreadRow` results. ([#17170](https://github.com/code-yeongyu/oh-my-openagent/pull/17170))
+- Avoid O(n^2) string concatenation and repeated splitting when scanning session-history transcript CWD chunks, reducing 64/65-file 1 MiB metadata scans by ~63-65% and preventing load-sensitive budget test timeouts. ([#17169](https://github.com/code-yeongyu/oh-my-openagent/pull/17169))
+- Removed disallowed DOM `authenticity_token` / `/upload/policies/assets` scraping instructions from GitHub PR attachment documentation and documented the policy-compliant native browser file-input `user-attachments` flow alongside API-only `pr.attach` (`refs/pr-assets/<number>`). ([#17168](https://github.com/code-yeongyu/oh-my-openagent/pull/17168))
+- Thread gateway retention sweeps now defer expired wake-marker unlinks and the next-sweep schedule update until after the enclosing SQLite transaction commits, preventing a rolled-back send or extension transaction from deleting another session's wake marker or skipping retention for an hour. ([#17153](https://github.com/code-yeongyu/oh-my-openagent/issues/17153)) ([#17167](https://github.com/code-yeongyu/oh-my-openagent/pull/17167))
+- Replaying a saved successful cross-device `thread send` whose peer reply omitted a usable `delivery_id` now reports `deduplicated: true` with `outcome: { kind: "outcome_unavailable" }` instead of `deduplicated: false`, without querying the peer or sending a second prompt. ([#17146](https://github.com/code-yeongyu/oh-my-openagent/issues/17146)) ([#17165](https://github.com/code-yeongyu/oh-my-openagent/pull/17165))
+- Reading an already applied or refused thread delivery via the local SDK or an authorized peer no longer acquires the SQLite gateway write lock, preventing 25-second `internal_error` / `gateway_lock_wait_exceeded` timeouts behind unrelated concurrent writers while keeping identity, peer admission, schema, and session-receipt checks intact. ([#17162](https://github.com/code-yeongyu/oh-my-openagent/issues/17162)) ([#17164](https://github.com/code-yeongyu/oh-my-openagent/pull/17164))
+- The remote client preserves device presence and current-device markers from the service. An offline command refusal now reaches callers as `device_offline` with a retry instruction. (#17090) ([#17159](https://github.com/code-yeongyu/oh-my-openagent/pull/17159))
+- Thread error guidance now distinguishes failures a thread operation can produce from codes clients may still receive from a peer or a saved receipt. Existing error strings and retry behavior are preserved. ([#17157](https://github.com/code-yeongyu/oh-my-openagent/pull/17157), fixes [#13447](https://github.com/code-yeongyu/oh-my-openagent/issues/13447))
+- Starting a print, JSON or stdio RPC session no longer writes an empty transcript just to register an unreachable thread endpoint. ([#17151](https://github.com/code-yeongyu/oh-my-openagent/pull/17151))
+- When two hand-overs reach a device together, only the recorded owner gets a successful transfer. Retrying the same hand-over still succeeds. (#17142) ([#17150](https://github.com/code-yeongyu/oh-my-openagent/pull/17150))
+- An automatic beta no longer rebuilds a commit the latest stable release already contains, and a beta skipped while a release was running is picked up again by the 15-minute sweep. ([#17135](https://github.com/code-yeongyu/oh-my-openagent/pull/17135))
+- With `task.allowedProviders` set, a delegated task now starts only when the senpi it actually runs on can refuse a provider outside the list. Before, only the main session's own senpi was checked, so a task launched on an older senpi could send a summary request to any provider. ([#17133](https://github.com/code-yeongyu/oh-my-openagent/pull/17133))
+- The repository's own checks pass again on every pull request: the frontend skill's routing table no longer reads as pointing into the browser skill, and the two checks that list every tracked file no longer run out of buffer on a large checkout. ([#17130](https://github.com/code-yeongyu/oh-my-openagent/pull/17130))
+- Return the `senpi-task.usage` guidance message directly from `before_agent_start` (`placement: "before-prompt"`) instead of calling `pi.sendMessage`, preventing an extra spurious model turn when a turn is already streaming (#16986). ([#17069](https://github.com/code-yeongyu/oh-my-openagent/pull/17069))
+- `omo setup` no longer imports a test fixture placeholder (`SK-SENTINEL-*`, `sk-test-SYNTHETIC-*`) as a provider key, from any source it reads, and the auth.json writer refuses one. Before, a run that read a test fixture's store could write such a placeholder into a real `~/.omo/agent/auth.json`, and every request on that provider then failed with an invalid-key error. omo's test runs now install their temporary home before any product module loads, keep the XDG data, state and cache dirs inside it, and refuse to write auth.json into the real account's agent state. ([#16885](https://github.com/code-yeongyu/oh-my-openagent/issues/16885)) ([#17053](https://github.com/code-yeongyu/oh-my-openagent/pull/17053))
+
+### Changed
+
+- The bundled Senpi engine moves to 2026.12.19-2. A turn whose provider failed now settles when the retry it predicted never starts, so the session no longer stays marked as running. ([#17210](https://github.com/code-yeongyu/oh-my-openagent/pull/17210))
+- The bundled Senpi engine moves to 2026.12.19. A session restarted mid-shutdown no longer gets stuck on a held retirement or trust lock, two live sessions can no longer share one durable session ID, and an extension dialog that is removed now settles as dismissed. ([#17206](https://github.com/code-yeongyu/oh-my-openagent/pull/17206))
+- Updated `omo.dev/terms` and `omo.dev/privacy` (Effective December 19, 2026) with Stripe billing, subscription auto-renewal, cancellation, refund, and Stripe Tax disclosures, plus Sisyphus Labs, Inc.'s San Francisco mailing address and support phone. ([#17172](https://github.com/code-yeongyu/oh-my-openagent/pull/17172))
+- Thread gateway retention sweeps now avoid correlated per-delivery full scans of the `receipts` table under the SQLite write lock by using an uncorrelated `NOT IN` lookup over non-null `receipts.delivery_id` values, cutting populated 256-delivery sweep latency during `thread_list` by ~3.5x end-to-end (~67x on the SQLite delete statement) with no schema migration. ([#17148](https://github.com/code-yeongyu/oh-my-openagent/issues/17148)) ([#17166](https://github.com/code-yeongyu/oh-my-openagent/pull/17166))
+- `omo remote status` reports a signed-out account or an unavailable service sooner by skipping local service checks that cannot appear in the result. (#17143) ([#17154](https://github.com/code-yeongyu/oh-my-openagent/pull/17154))
+- Thread lists look up who opened each thread in one database query, reducing the wait for large workspaces even when the listing shows only a few matches. (#17141) ([#17149](https://github.com/code-yeongyu/oh-my-openagent/pull/17149))
+- The bundled Senpi engine moves to 2026.12.18-11. A busy background task host now turns away a request it cannot serve instead of letting it queue, a host that lost its record of the running session finds that session again instead of starting a second one, turning compaction off in settings now also stops the automatic summary when a conversation outgrows its context window, and long sessions open much faster. ([#17145](https://github.com/code-yeongyu/oh-my-openagent/pull/17145))
+- Upgraded `open-design` to `cf58d385` (+83 brand and style systems; 152 upstream plus `aside.md` indexed in `_INDEX.md`), `taste-skill` to v2.6.0 (`bada7b70`, shipping `taste-skill.md` and `taste-copywriting.md`), and `designpowers` to `3870170c`. ([#17129](https://github.com/code-yeongyu/oh-my-openagent/pull/17129))
+- Updated `references/design/clone-from-url.md` with `ai-website-cloner-template` v0.6.1 rule-based multi-viewport/state fidelity guidance and v0.6.2 reference parity, and synced Impeccable (`e27f603e`) and StyleGallery (`6359054d`) attribution pins. ([#17129](https://github.com/code-yeongyu/oh-my-openagent/pull/17129))
+- Updated the bundled `programming` skill's Hono backend reference (`backend-hono.md`) to Hono v5.0.3 (ESM-only, separated `@hono/*` runtime adapters, experimental `hono/handler` and `hono/jsx/signal`, Hono CLI 1.0, and GHSA-4g8q-x826-x59j / GHSA-j3r2-rrfw-mq2r security fixes), `hono-openapi` 1.6.0 (conditional OpenAPI 3.2.0 for HTTP `QUERY`, `resolver()` in headers/webhooks, closed output component sharing, and its `hono ^4.11.2` peer-dependency caveat), `@scalar/hono-api-reference` 0.12.33 (`Scalar.serve()` and Hono v5 peer support), `@hono/swagger-ui` 0.6.3 (automatic standalone preset for `urls`), and Zod 4.6.7. ([#17126](https://github.com/code-yeongyu/oh-my-openagent/pull/17126))
+- Updated the bundled `programming` skill's PydanticAI reference (`pydantic-ai.md`) to v2.82.0, covering the V2 capability-first `Agent` API (`capabilities=[...]`, `retries={'tools': ..., 'output': ...}`, `end_strategy='graceful'`), unified `MCPToolset`, updated provider prefixes, `ModelProfile` as a `TypedDict`, `InstructionDeltaPart` source-derived authority, `user_id` run support, V2 streaming APIs, and V1-to-V2 migration pitfalls. ([#17126](https://github.com/code-yeongyu/oh-my-openagent/pull/17126))
+- Synced the vendored `surface` library in the `coding-agent-sessions` skill (`0c99880` to `131faf0`), adding `--pick` output selection, kebab-case command resolution, and aligned schema/CLI helpers matching the `github` skill. ([#17124](https://github.com/code-yeongyu/oh-my-openagent/pull/17124))
+- Updated the `actions/setup-node` commit pin in `github` skill workflow references to `v7.2.0` (`8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce`). ([#17124](https://github.com/code-yeongyu/oh-my-openagent/pull/17124))
+- Refreshed `browser` skill references for `omowright` `^0.5.1` and BrowserSkill `0.7.0` (protocol `2.1` compatible with `2.0`, Firefox 153+ MV3 Standard Mode and WebDriver BiDi Enhanced Mode alongside Chrome and Edge, compact VOM diff syncs via `--compact`, and `bsk plan` action batching) and updated the `dev-browser` installation reference for upstream `v1.0.0`. ([#17124](https://github.com/code-yeongyu/oh-my-openagent/pull/17124))
+
+### Performance
+
+- Shared a single process-wide ref-counted 50 ms stall-probe interval across concurrent `withRpcSocket` calls (50 concurrent RPC calls: 50 -> 1 active `setInterval` timers, -98%, 0 when idle) and switched JSONL line framing in `socket-client.ts` and `jsonl-lines.ts` to O(N) cursor slicing (1.75x faster on 10,000-line bursts). ([#17209](https://github.com/code-yeongyu/oh-my-openagent/pull/17209))
+- Pushed state filtering into `GatewayStore.list` (`deliveries_target_state_seq` index with `ORDER BY +seq` for multi-state queries) for active-only thread callers (`withQueuedTurns`, `settleExpiredIntake`, `dropHeldOnClose`, `settleClosedIntake`, `withdrawQueued`, `runPendingSweep`), cutting worker IPC payload from 9.5 MB to 654 B and `withQueuedTurns` p50 latency from 30.36 ms to 0.31 ms (97.9x faster) on sessions with 2,000 applied deliveries. ([#17205](https://github.com/code-yeongyu/oh-my-openagent/pull/17205))
+- Eliminate O(n^2) workspace/book lookups, per-session retirement `readFileSync` probes, and duplicate git spawns for shared/deleted worktree cwds in `thread_list` (p50 latency down 79–86% for 500–3,000 sessions and 98.6% for 100 deleted-worktree sessions). ([#17171](https://github.com/code-yeongyu/oh-my-openagent/pull/17171))
+
+### Added
+
+- `omo account sign-in` and the SDK's `account.signIn` take `startOver`: a sign-in whose refresh outcome is unknown can be started over without a terminal `omo account forget`. omo refuses with `held_by_device_service` while this computer's device service (the OmO desktop app) holds the device, so it never signs that app out. ([#17136](https://github.com/code-yeongyu/oh-my-openagent/pull/17136))
+- Added the project-original Dribbble visual-direction guide (`references/design/dribbble.md`) to the `frontend` skill and wired it into greenfield research, grounding, and visual-inspiration routing alongside `lazyweb.md` and `stylegallery.md`. ([#17129](https://github.com/code-yeongyu/oh-my-openagent/pull/17129))
+- Ported Impeccable's `hover-layout-shift` rule into `frontend/scripts/detect/` (page and source engines) and aligned `craft-floor.md`, `detect.md`, and `visual-qa/SKILL.md` to catch hover/focus geometry shifts on interactive controls. ([#17129](https://github.com/code-yeongyu/oh-my-openagent/pull/17129))
+- **Hardened `ultimate-browsing` with untrusted-content envelopes, URL credential masking, and raw-HTML field projection.** Cherry-picked `fivetaku/insane-search` `v0.16.1..v0.19.1` upgrades into `packages/shared-skills/skills/ultimate-browsing/` while preserving Phase 2.5 surrogate retrieval, the `Provenance`/`Trust` result contract, and `bias_check.py`:
+  - Output-boundary URL credential masking (`engine/url_masking.py`) redacting `user:pass@` userinfo and sensitive query params (`token`, `key`, `api_key`, `apikey`, `secret`, `password`, `auth`, `sig`, `signature`, `access_token`) in `content_origin`, `final_url`, `--trace`, and wrapped headers.
+  - Untrusted-content prompt-injection envelope (`engine/content_safety.py`) attaching `untrusted_content: true`, masked `content_origin`, `prompt_injection_risk`, and collision-free boundary delimiters to `--json` and `--json-content` outputs, paired with R8 untrusted-data defense rules in `SKILL.md` and `references/insane-search/README.md`.
+  - Deterministic, network-free raw-HTML `--field NAME=SELECTOR` extraction (`engine/field_extract.py`) for `og:*`, `meta:<name>`, and `jsonld.<path>` with line evidence, leaving default fetches unchanged.
+  - Updated X/Twitter reference with `api.fxtwitter.com` conditional fallback guidance for long-form posts and X Articles (`v0.17.0`), plus the `Agent-Reach v1.6.2` baseline note in `SKILL.md`. ([#17127](https://github.com/code-yeongyu/oh-my-openagent/pull/17127))
+- **Upgraded `ulw-research` verification and prompt-injection defense gates (shared and senpi).** Adopted `fivetaku/insane-research` `v2.10.0..v2.14.0` patterns across `packages/shared-skills/skills/ulw-research/` and `packages/omo-senpi/skills/ulw-research/`:
+  - Untrusted-content provenance preservation (`untrusted_content: true`, masked `content_origin`) and suspected prompt-injection reporting to `$SESSION_DIR/injection_report.json` without obeying embedded directives.
+  - High-risk non-code claim verification requiring verbatim quotes (`20-300` chars) and Evidence ID (`EV-###`) line-range locators (`[REF: EV-###:<start>-<end>]`) traceable to snapshotted sources, plus verified-evidence-ratio grade ceilings (`A >= 90%`, `B >= 75%`, `C >= 60%`, `D >= 40%`, `F < 40%`).
+  - Updated concurrent wave batch width guidance (`8-10` concurrent workers/lanes, `12` max per wave) with automatic backoff when HTTP 429 rate rises above 1%. ([#17127](https://github.com/code-yeongyu/oh-my-openagent/pull/17127))
+- `OMO_HOME=<dir>` and `omo --omo-home <dir>` give omo a home of its own instead of `~/.omo`: the runtime a compiled omo provisions and runs from, the agent dir, config, account and device-service state, engine trust, memory, caches, rules and LSP config all move there, for the process and everything it starts. An app that bundles omo uses it so its copy never reads or writes the user's own omo. `HOME` is unchanged, and without the setting every path stays where it was. See [the omo home](../../docs/reference/omo-home.md). ([#17055](https://github.com/code-yeongyu/oh-my-openagent/pull/17055), fixes [#17049](https://github.com/code-yeongyu/oh-my-openagent/issues/17049))
+
+### Removed
+
+- Removed the `ui-ux-pro-max` submodule and all `ui-ux-db` materialization scripts, manifest mappings, and skill references from `frontend`. ([#17129](https://github.com/code-yeongyu/oh-my-openagent/pull/17129))
+
 ## [5.1.151] - 2026-12-18
 
 **Background memory jobs no longer leave Claude Code or Codex Desktop sessions or folder-trust prompts.** Facts extraction now runs its child from one stable per-agent work directory on a session that keeps no transcript, so the Claude lane writes no `~/.claude/projects` record for it (with senpi#8860) and Codex Desktop has nothing to import. Run artifacts still live in the per-run directory. ([code-yeongyu/senpi#8850](https://github.com/code-yeongyu/senpi/issues/8850)) ([#17074](https://github.com/code-yeongyu/oh-my-openagent/pull/17074))
