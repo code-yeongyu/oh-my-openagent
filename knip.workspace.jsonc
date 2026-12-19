@@ -101,8 +101,6 @@
         // pre-existing at origin dev 4686e425b5: a declared devDependency nothing imports
         "@opencode/plugin",
         // pre-existing at origin dev 4686e425b5: a declared devDependency nothing imports
-        "@types/js-yaml",
-        // pre-existing at origin dev 4686e425b5: a declared devDependency nothing imports
         "@xterm/addon-unicode11",
         // pre-existing at origin dev 4686e425b5: a declared devDependency nothing imports
         "@xterm/xterm",

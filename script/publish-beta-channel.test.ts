@@ -2,11 +2,19 @@
 
 import { afterEach, describe, expect, test } from "bun:test"
 import { removeTreeSync } from "../test-support/remove-tree"
-import { job, needsOf, REPO_ROOT, runStep as runStepIn, step, workflow } from "./fixtures/publish-beta-workflow"
+import {
+  devHeadReads,
+  job,
+  needsOf,
+  REPO_ROOT,
+  runStep as runStepIn,
+  step,
+  workflow,
+} from "./fixtures/publish-beta-workflow"
 import { POSIX_WORKFLOW_ONLY } from "./fixtures/workflow-shell"
 
 /**
- * #16562: every dev commit whose CI is green is published to the npm beta tag as the next unused X.Y.Z, and stable is a
+ * #16562: the current green dev head is published to the npm beta tag as the next unused X.Y.Z, and stable is a
  * promotion of that same build: one dispatch moves latest and reads it back. These cases run the workflow's own steps.
  */
 
@@ -85,7 +93,7 @@ describe.skipIf(POSIX_WORKFLOW_ONLY)("publish.yml beta version and dispatch (#16
     const result = runStep(
       step("beta-from-green-dev", "dispatch").run,
       { HEAD_SHA: sha, GH_REPO: "code-yeongyu/oh-my-openagent" },
-      `gh() { printf '%s\\n' "$*" >> "$CALLS"; }`,
+      `gh() { printf '%s\\n' "$*" >> "$CALLS"; case "$*" in ${devHeadReads(sha)} esac; }`,
     )
 
     expect(result.status, result.text).toBe(0)
@@ -206,7 +214,7 @@ describe.skipIf(POSIX_WORKFLOW_ONLY)("publish.yml beta review 6312427157 (#16577
       const result = runStep(
         step("beta-from-green-dev", "dispatch").run,
         { HEAD_SHA: "d".repeat(40), GH_REPO: "code-yeongyu/oh-my-openagent" },
-        `gh() { printf '%s\\n' "$*" >> "$CALLS"; case "$*" in api*contents/changes/unreleased*) printf '%s' '${listing}' | jq -r "\${@: -1}" ;; esac; }`,
+        `gh() { printf '%s\\n' "$*" >> "$CALLS"; case "$*" in ${devHeadReads("d".repeat(40))} api*contents/changes/unreleased*) printf '%s' '${listing}' | jq -r "\${@: -1}" ;; esac; }`,
       )
       expect(result.status, result.text).toBe(0)
       expect(result.calls.includes("publish.yml/dispatches")).toBe(dispatched)
@@ -349,7 +357,7 @@ describe.skipIf(POSIX_WORKFLOW_ONLY)("publish.yml beta review 6312427157 (#16577
       const result = runStep(
         step("beta-from-green-dev", "dispatch").run,
         { HEAD_SHA: "d".repeat(40), GH_REPO: "code-yeongyu/oh-my-openagent" },
-        `gh() { printf '%s\\n' "$*" >> "$CALLS"; case "$*" in api*contents/changes/unreleased*) echo "${error}" >&2; return 1 ;; esac; }`,
+        `gh() { printf '%s\\n' "$*" >> "$CALLS"; case "$*" in ${devHeadReads("d".repeat(40))} api*contents/changes/unreleased*) echo "${error}" >&2; return 1 ;; esac; }`,
       )
       expect(result.status, result.text).toBe(0)
       expect(result.calls.includes("publish.yml/dispatches")).toBe(dispatched)

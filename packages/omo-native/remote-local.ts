@@ -11,8 +11,8 @@ import {
   exitCodeOf,
   LocalApiError,
   SESSION_ROW_STATES,
-  type SessionFilter,
   type SessionRowState,
+  type SessionsListFilter,
   type LocalSessions,
   personSurface,
   type RemoteClient,
@@ -178,7 +178,7 @@ const storedWake = (value: WakeValue): boolean | null => (value === "default" ? 
 export type Parsed = {
   readonly command: string
   readonly json: boolean
-  readonly filter: SessionFilter
+  readonly filter: SessionsListFilter
   readonly control: ControlValue | undefined
   readonly wake?: WakeValue
   readonly session?: SessionArgs
