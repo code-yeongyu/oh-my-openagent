@@ -268,6 +268,7 @@ class SessionWatch {
       try {
         await this.#attach()
       } catch (error) {
+        if (this.#done) break
         const code = codeOf(error)
         if (code !== undefined && ACCESS_REFUSED.has(code)) return this.#finish(`access:${code}`)
         if (code !== undefined && SESSION_GONE.has(code)) return this.#finish(this.#leftReason ?? "session_closed")
@@ -275,6 +276,7 @@ class SessionWatch {
         await backOff()
         continue
       }
+      if (this.#done) break
       const outcome = await this.#resyncOnce(restarted)
       if (outcome === "done") return
       this.#release()
@@ -310,12 +312,11 @@ class SessionWatch {
   // A handler that throws ends this watch only, with listener_failed; the attach and its other holders are untouched.
   #deliver(call: () => void): boolean {
     try {
-      call()
-      return true
+      if (!this.#done) call()
     } catch {
       this.#finish("listener_failed")
-      return false
     }
+    return !this.#done
   }
 
   #release(): void {
