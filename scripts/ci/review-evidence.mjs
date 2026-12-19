@@ -2,9 +2,11 @@
 import * as NodeChildProcess from "node:child_process"
 import * as NodeFS from "node:fs"
 import * as NodePath from "node:path"
+import { pathToFileURL } from "node:url"
 import * as NodeUtil from "node:util"
 
 const execFileAsync = NodeUtil.promisify(NodeChildProcess.execFile)
+const MAX_CONCURRENT_MODELS = 2
 const STICKY_MARKER = "<!-- sisyphus-verify-card -->"
 
 function globToRegex(pattern) {
@@ -321,6 +323,22 @@ async function evaluateModelEntry(entry, params, changedSet, normalizedChanged, 
   }
 }
 
+export async function evaluateModels(models, evaluate) {
+  // Each selected model starts a Node compiler. Share the iterator so a free slot
+  // can take the next model without waiting for its slower neighbour.
+  const pending = models.entries()
+  const outcomes = new Array(models.length)
+  async function runWorker() {
+    for (const [index, model] of pending) {
+      outcomes[index] = await evaluate(model, index)
+    }
+  }
+
+  const slots = Math.min(MAX_CONCURRENT_MODELS, models.length)
+  await Promise.all(Array.from({ length: slots }, runWorker))
+  return outcomes
+}
+
 async function runTlaVerification(params) {
   const absManifest = NodePath.resolve(params.cwd, params.manifestPath)
   if (!NodeFS.existsSync(absManifest)) {
@@ -343,8 +361,8 @@ async function runTlaVerification(params) {
   const changedSet = new Set(normalizedChanged)
   const tlaMod = params.tlaModulePath ?? process.env.TLA_PACKAGE_PATH ?? "tla"
 
-  const outcomes = await Promise.all(
-    manifest.models.map((entry) => evaluateModelEntry(entry, params, changedSet, normalizedChanged, tlaMod)),
+  const outcomes = await evaluateModels(manifest.models, (entry) =>
+    evaluateModelEntry(entry, params, changedSet, normalizedChanged, tlaMod),
   )
 
   return {
@@ -686,4 +704,4 @@ async function main() {
   }
 }
 
-void main()
+if (process.argv[1] !== undefined && import.meta.url === pathToFileURL(process.argv[1]).href) void main()
