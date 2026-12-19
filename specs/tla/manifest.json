@@ -125,6 +125,20 @@
         "packages/senpi-task/src/steering/revive*.ts"
       ],
       "description": "Steering admission, host detachment and FIFO delivery across reattachment and task revival"
+    },
+    {
+      "id": "task-isolation-combined",
+      "spec": "specs/tla/task-isolation-combined.tla.ts",
+      "watch": [
+        "packages/senpi-task/src/manager/manager.ts",
+        "packages/senpi-task/src/manager/manager-outcome.ts",
+        "packages/senpi-task/src/manager/isolation-wiring.ts",
+        "packages/senpi-task/src/manager/launch-fence.ts",
+        "packages/senpi-task/src/isolation/settle.ts",
+        "packages/senpi-task/src/isolation/salvage.ts",
+        "packages/senpi-task/src/steering/cancel*.ts"
+      ],
+      "description": "Cancellation, merge handoff, workspace disposal and terminal receipts for an isolated task"
     }
   ]
 }
