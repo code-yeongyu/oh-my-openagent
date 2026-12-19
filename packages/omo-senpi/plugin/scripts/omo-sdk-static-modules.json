@@ -475,7 +475,6 @@
     "packages/device-service-core/src/not-sent-error.ts",
     "packages/device-service-core/src/owner-only.ts",
     "packages/device-service-core/src/refused-before-sending.ts",
-    "packages/device-service-core/src/registrant.ts",
     "packages/device-service-core/src/release/owner-only-sddl.ts",
     "packages/device-service-core/src/release/release-assets.ts",
     "packages/device-service-core/src/release/release-key.json",
