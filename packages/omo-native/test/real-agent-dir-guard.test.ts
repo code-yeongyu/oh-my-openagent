@@ -25,7 +25,8 @@ import { teardownRoots } from "./teardown.test-support"
 // #16911: a temp dir plays the account whose real agent dir a test run must never resolve.
 
 const SOURCE_ROOT = resolve(fileURLToPath(new URL("..", import.meta.url)))
-const SENTINEL = "SK-SENTINEL-GUARD-16911"
+// Imported as a real key: the product refuses fixed fixture markers (#16885), so each run draws its own.
+const SENTINEL = `sk-${crypto.randomUUID()}`
 const roots: string[] = []
 
 afterEach(() => teardownRoots(roots))

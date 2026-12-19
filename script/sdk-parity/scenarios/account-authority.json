@@ -96,6 +96,25 @@
       ]
     },
     {
+      "id": "account.signIn/authority-start-over",
+      "row": "account.signIn",
+      "kind": "effect",
+      "input": {
+        "method": "device_code",
+        "onUserCode": "$callback",
+        "startOver": true
+      },
+      "expect": [
+        {
+          "port": "session",
+          "op": "sign_in",
+          "args": {
+            "startOver": true
+          }
+        }
+      ]
+    },
+    {
       "id": "account.signIn/authority-method-browser",
       "row": "account.signIn",
       "kind": "effect",

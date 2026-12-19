@@ -41,6 +41,7 @@ export const AccountSignIn = Type.Object({
   onOpenUrl: Optional(callback<(url: string) => void | Promise<void>>({ args: [Type.String()], answer: Nothing })),
   deviceName: Optional(Name),
   replace: Optional(Type.Boolean()),
+  startOver: Optional(Type.Boolean()),
   signal: Signal,
 })
 export const AccountAdopt = Type.Object({ credential: Handle, replace: Optional(Type.Boolean()) })

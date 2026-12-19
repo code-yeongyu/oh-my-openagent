@@ -100,8 +100,8 @@ export function reconcileInstallReceipts(input: {
   readonly launcher: string
   readonly version: string
   readonly asset: string
-  /** The home directory, whose `.omo/install.json` records the most recent installer run. */
-  readonly home: string
+  /** The omo home (omoHomeDir), whose `install.json` records the most recent installer run. */
+  readonly omoHome: string
   readonly platform?: NodeJS.Platform
   readonly io?: ReceiptIo
   readonly report?: (line: string) => void
@@ -123,7 +123,7 @@ export function reconcileInstallReceipts(input: {
       .modifiedAt(input.launcher)
       .toISOString()
       .replace(/\.\d+Z$/, "Z"))
-  for (const file of [path.join(installDir, SIDECAR_RECEIPT_NAME), path.join(input.home, ".omo", "install.json")]) {
+  for (const file of [path.join(installDir, SIDECAR_RECEIPT_NAME), path.join(input.omoHome, "install.json")]) {
     try {
       const text = io.read(file)
       const receipt = text === undefined ? undefined : parseInstallReceipt(text)

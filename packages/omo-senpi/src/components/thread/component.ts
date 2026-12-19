@@ -269,7 +269,7 @@ function registerControlEndpoint(
     ...(options.controlEndpointTest === undefined ? {} : { _test: options.controlEndpointTest }),
   })
   pi.on("session_start", (_event, eventCtx) => {
-    const session = controlSessionOf(eventCtx)
+    const session = controlSessionOf(eventCtx, hostSocketOf(pi))
     if (session === undefined) return
     void registrant
       .start(session)

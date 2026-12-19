@@ -28,7 +28,7 @@ async function ensureServiceAvailable(session: Pick<Session, "request">, api: st
  * `/v1/health`. A logged-out computer is the one that waits on accounts being reachable.
  */
 export async function beginLogin(
-  session: Pick<Session, "accessSnapshot" | "request" | "forget">,
+  session: Pick<Session, "accessSnapshot" | "request" | "forgetUncertainLocal">,
   deviceService: DeviceServiceHandoff | undefined,
   api: string,
   options: MachineDeviceOptions = {},

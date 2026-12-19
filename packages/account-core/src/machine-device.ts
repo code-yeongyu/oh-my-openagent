@@ -58,7 +58,7 @@ function unreadableRefusal(heldDeviceName: string | undefined): MachineCredentia
  * cleared no longer counts.
  */
 export async function refuseSecondMachineDevice(
-  session: Pick<Session, "accessSnapshot" | "forget">,
+  session: Pick<Session, "accessSnapshot" | "forgetUncertainLocal">,
   deviceService: DeviceServiceHandoff | undefined,
   options: MachineDeviceOptions = {},
 ): Promise<void> {
@@ -104,8 +104,25 @@ export async function refuseSecondMachineDevice(
         `${UNCERTAIN_REFRESH} This computer's OmO device service holds its device, ${terminalText(held.device.name)}, so omo did not start over: that would also sign out the device service and the OmO desktop app. Sign in from the OmO desktop app on this computer to share it with omo.`,
       )
     if (held.kind === "absent") {
-      // Nothing else holds this device: forgetting ends only omo's own unusable item, under the credential lock.
-      await session.forget()
+      // Nothing else holds this device: re-check under the credential lock that the item is still uncertain and clear
+      // only omo's own store without ever calling deviceService.forget() (#13858).
+      let outcome: Awaited<ReturnType<Session["forgetUncertainLocal"]>>
+      try {
+        outcome = await session.forgetUncertainLocal()
+      } catch (error) {
+        if (error instanceof CredentialStoreError) {
+          throw new MachineCredentialUnreadable(
+            `omo could not read this computer's OmO sign-in (${terminalText(error.message)}), so it did not register another device. Unlock the credential store, then sign in again.`,
+          )
+        }
+        throw error
+      }
+      if (outcome.kind === "usable") {
+        throw new MachineAlreadySignedIn(
+          `This computer is already signed in to OmO as ${terminalText(outcome.device.name)}, and omo uses that device. Run omo logout first to sign in again.`,
+        )
+      }
+      if (outcome.kind === "unreadable") throw unreadableRefusal(undefined)
       return
     }
   }

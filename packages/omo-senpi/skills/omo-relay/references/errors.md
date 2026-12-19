@@ -6,7 +6,8 @@ A failure carries `code`, `message` and `next_action`. In a batch it is the reje
 |---|---|---|---|
 | a skipped machine | `machine_offline` | The device is not connected; nothing ran there. | Report it. Do not retry in a loop. |
 | a skipped machine | `machine_unsupported` | The device's service cannot run machine operations. | Report it; omo on that device needs an update. |
-| a machine call | `unsupported` | A direct call on a machine that cannot run it (seen on an offline device). | Read the row's `state` and `unsupported` first and pick another machine. |
+| a machine call | `device_offline` | A direct call on a device whose directory state is offline; nothing was sent. | Resend once that device is online (check its state in `listMachines()`), or pick another machine. |
+| a machine call | `unsupported` | A direct call on an online device whose service cannot run that operation. | Read the row's `state` and `unsupported` first and pick another machine, or update omo on that device. |
 | a machine call | `invalid_arguments` | The arguments do not match the operation (the message names the field). | Fix the arguments; resending the same call fails the same way. |
 | a lookup | `not_found` | No machine has that id or alias. | Use an id or alias from `listMachines()`. |
 | a lookup | `ambiguous` | Several machines share that alias. | Use the id. |

@@ -41,12 +41,17 @@ const service = (state: MachineDeviceState): DeviceServiceHandoff => ({
 })
 const absent: MachineDeviceState = { kind: "absent" }
 
-async function sessionWith(initial: Credentials | null, api = fakeApi(() => new Response(null, { status: 204 }))) {
+async function sessionWith(
+  initial: Credentials | null,
+  api = fakeApi(() => new Response(null, { status: 204 })),
+  options: { readonly deviceService?: DeviceServiceHandoff; readonly store?: CredentialStore } = {},
+) {
   return createSession({
     api,
-    store: memoryStore(initial),
+    store: options.store ?? memoryStore(initial),
     home: await temporaryHome(),
     beforeKeysDiscarded: async () => undefined,
+    ...(options.deviceService === undefined ? {} : { deviceService: options.deviceService }),
   })
 }
 
@@ -187,29 +192,78 @@ describe("omo login reuses this machine's device instead of registering another"
 // #13858: a held uncertain refresh had no way forward but a terminal `omo account forget`, which an app acting for the
 // owner must never run unasked. `startOver` is that owner-confirmed step, and it never signs another app out.
 describe("start over a held uncertain sign-in (#13858)", () => {
-  test("with no device service holding the device, start-over forgets the uncertain item and the sign-in proceeds", async () => {
-    const session = await sessionWith({ ...stored, refreshState: "uncertain" })
+  test("with no device service holding the device, start-over forgets only the local uncertain item and never calls deviceService.forget()", async () => {
     const forgotten: string[] = []
-    const watched = service(absent)
-    await refuseSecondMachineDevice(
-      session,
-      { ...watched, forget: async () => void forgotten.push("device-service") },
-      {
-        startOver: true,
-      },
-    )
+    const watched: DeviceServiceHandoff = {
+      ...service(absent),
+      forget: async () => void forgotten.push("device-service"),
+    }
+    const session = await sessionWith({ ...stored, refreshState: "uncertain" }, undefined, { deviceService: watched })
+    await refuseSecondMachineDevice(session, watched, { startOver: true })
+    expect(forgotten).toEqual([])
     expect(await session.accessSnapshot().catch(() => "still held")).toBeNull()
   })
 
-  test("with the device service holding the device, start-over refuses with its own code and forgets nothing", async () => {
-    const session = await sessionWith({ ...stored, refreshState: "uncertain" })
+  test("if another writer replaces the uncertain item with a usable credential before the lock is acquired, start-over refuses without wiping it or calling deviceService.forget()", async () => {
+    const store = memoryStore({ ...stored, refreshState: "uncertain" })
+    const adopted: Credentials = { ...stored, device: { id: "dev-adopted", name: "Adopted Desktop" } }
     const forgotten: string[] = []
-    const held = service({ kind: "held", device: { id: "dev-desktop", name: "OmO Desktop on Studio" } })
-    const refused = refuseSecondMachineDevice(
-      session,
-      { ...held, forget: async () => void forgotten.push("device-service") },
-      { startOver: true },
+    const watched: DeviceServiceHandoff = {
+      adopt: async () => undefined,
+      forget: async () => void forgotten.push("device-service"),
+      machineDevice: async () => {
+        // Simulate a concurrent `omo account adopt` landing after accessSnapshot() saw uncertain.
+        await store.write(adopted)
+        return absent
+      },
+    }
+    const session = await sessionWith(null, undefined, { store, deviceService: watched })
+    const refused = refuseSecondMachineDevice(session, watched, { startOver: true })
+    await expect(refused).rejects.toBeInstanceOf(MachineAlreadySignedIn)
+    await expect(refused).rejects.toThrow("Adopted Desktop")
+    expect(forgotten).toEqual([])
+    expect((await store.read())?.device.id).toBe("dev-adopted")
+  })
+
+  test("if the uncertain item becomes unreadable before the lock is acquired, start-over refuses without clearing it or calling deviceService.forget()", async () => {
+    let unreadable = false
+    let cleared = false
+    const inner = memoryStore({ ...stored, refreshState: "uncertain" })
+    const store: CredentialStore = {
+      read: () => (unreadable ? Promise.reject(new InvalidCredentialState("corrupt")) : inner.read()),
+      readAuthoritative: () =>
+        unreadable ? Promise.reject(new InvalidCredentialState("corrupt")) : inner.readAuthoritative(),
+      write: (next) => inner.write(next),
+      clear: async () => {
+        cleared = true
+        await inner.clear()
+      },
+    }
+    const forgotten: string[] = []
+    const watched: DeviceServiceHandoff = {
+      adopt: async () => undefined,
+      forget: async () => void forgotten.push("device-service"),
+      machineDevice: async () => {
+        unreadable = true
+        return absent
+      },
+    }
+    const session = await sessionWith(null, undefined, { store, deviceService: watched })
+    await expect(refuseSecondMachineDevice(session, watched, { startOver: true })).rejects.toBeInstanceOf(
+      MachineCredentialUnreadable,
     )
+    expect(cleared).toBe(false)
+    expect(forgotten).toEqual([])
+  })
+
+  test("with the device service holding the device, start-over refuses with its own code and forgets nothing", async () => {
+    const forgotten: string[] = []
+    const held: DeviceServiceHandoff = {
+      ...service({ kind: "held", device: { id: "dev-desktop", name: "OmO Desktop on Studio" } }),
+      forget: async () => void forgotten.push("device-service"),
+    }
+    const session = await sessionWith({ ...stored, refreshState: "uncertain" }, undefined, { deviceService: held })
+    const refused = refuseSecondMachineDevice(session, held, { startOver: true })
     await expect(refused).rejects.toBeInstanceOf(MachineHeldByDeviceService)
     expect(forgotten).toEqual([])
     await expect(session.accessSnapshot()).rejects.toMatchObject({ code: "refresh_recovery_expired" })

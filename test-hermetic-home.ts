@@ -38,8 +38,16 @@ export function installHermeticHome(): HermeticHome {
   // The user skill roots follow these too, and a developer's shell may export any of them. Left
   // alone, a user skill (a `ulw-plan` in ~/.config/opencode/skills) outranks the shared one (#10632).
   process.env.XDG_CONFIG_HOME = join(home, ".config")
+  // The data, state and cache roots hold credential stores setup imports from (opencode's auth.json) and state the
+  // product writes; an inherited value, or an OPENCODE_CONFIG file, points a fixture at the developer's own (#16885).
+  process.env.XDG_DATA_HOME = join(home, ".local", "share")
+  process.env.XDG_STATE_HOME = join(home, ".local", "state")
+  process.env.XDG_CACHE_HOME = join(home, ".cache")
+  delete process.env.OPENCODE_CONFIG
   delete process.env.OPENCODE_CONFIG_DIR
   delete process.env.CLAUDE_CONFIG_DIR
+  // An inherited OMO_HOME (#17049) would move every omo home path out of the hermetic home.
+  delete process.env.OMO_HOME
   installHermeticSecrets()
   installHermeticGitConfig(home)
   // Loaded now, not at teardown: a cold engine import costs about a second under load, which must not come out

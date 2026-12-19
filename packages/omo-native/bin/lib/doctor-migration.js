@@ -1,5 +1,5 @@
 import { closeSync, lstatSync, openSync, readFileSync, readSync, realpathSync, statSync } from "node:fs"
-import { userHomeDir } from "./agent-dir.js"
+import { omoHomeDir, userHomeDir } from "./agent-dir.js"
 import { delimiter, dirname, isAbsolute, join, normalize, win32 } from "node:path"
 import { parseJsonc } from "./jsonc.js"
 import { releaseChannel } from "./package-paths.js"
@@ -471,7 +471,7 @@ function migrationFindings({
 // prints (omo-senpi config-startup), for as long as the gap exists.
 export function openCodeRoutingReport({ env, homeDir }) {
   const path = ["omo.jsonc", "omo.json"]
-    .map((name) => join(homeDir, ".omo", name))
+    .map((name) => join(omoHomeDir(env, homeDir), name))
     .find((candidate) => readWholeFile(candidate) !== undefined)
   let document = {}
   if (path !== undefined) {

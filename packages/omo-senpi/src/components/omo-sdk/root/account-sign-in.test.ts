@@ -368,3 +368,55 @@ describe("account.signIn cancellation (review 6064989985)", () => {
       })
     })
 })
+
+describe("account.signIn startOver forwarding (#13858)", () => {
+  for (const form of ["root call", "compatibility form"] as const)
+    test(`#given an in-process sign-in #when ${form} passes startOver: true #then SignInRequest carries startOver and held_by_device_service maps cleanly`, async () => {
+      const seen: (boolean | undefined)[] = []
+      const { sdk } = rootWith({
+        inProcess: async (_api, request: SignInRequest) => {
+          seen.push(request.startOver)
+          return {
+            kind: "refused",
+            code: "held_by_device_service",
+            message: "held by device service",
+            next_action: "share from desktop",
+            cause: new Error(CAUSE_CANARY),
+          }
+        },
+      })
+      const answer =
+        form === "root call"
+          ? await sdk.account.signIn({ method: "device_code", startOver: true, onUserCode: () => undefined })
+          : await sdk.account.signIn({ startOver: true, onUserCode: () => undefined })
+      expect(seen).toEqual([true])
+      expect(answer).toMatchObject({
+        kind: "error",
+        error: { code: "held_by_device_service", message: "held by device service", next_action: "share from desktop" },
+      })
+    })
+
+  test("#given a child-backed root call #when it passes startOver: true #then stdin carries startOver: true", async () => {
+    const stdins: string[] = []
+    const sdk = assembleOmoSdk(
+      {
+        principal: { kind: "session", session_id: "01-session" },
+        env: { OMO_SERVICE_API_URL: "https://api.example.test" },
+        cwd: "/work",
+        ports: {
+          desktopLaunch: () => false,
+          signInProcess: async ({ stdin, onLine }) => {
+            stdins.push(stdin)
+            onLine(JSON.stringify({ event: "signed_in", device: { id: "dev-1", name: "laptop" }, deviceService: "on" }))
+            return { code: 0 }
+          },
+        },
+      },
+      {},
+    )
+    expect(
+      (await sdk.account.signIn({ method: "device_code", startOver: true, onUserCode: () => undefined })) as unknown,
+    ).toMatchObject({ kind: "ok", value: { device_service: "on" } })
+    expect(stdins.map((line) => JSON.parse(line))).toEqual([{ startOver: true, custodyRecordedByCaller: true }])
+  })
+})

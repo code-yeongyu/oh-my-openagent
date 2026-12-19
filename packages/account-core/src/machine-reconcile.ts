@@ -1,6 +1,7 @@
 import { createHash, createPrivateKey, sign } from "node:crypto"
 import { mkdir, readFile, rename, rm, writeFile } from "node:fs/promises"
 import { dirname, join } from "node:path"
+import { omoHomeDir } from "@oh-my-opencode/utils/home-directory"
 import { syncRequestHeaders } from "@oh-my-opencode/memory-core/sync-capabilities"
 import { z } from "zod"
 import { deviceName, isGeneratedDeviceName } from "./device-name"
@@ -38,7 +39,7 @@ export const thisMachine: MachineIdentity = { digest: () => readMachineDigest(),
 
 /** Where a machine_exists refusal is remembered: a non-secret note beside the account's signed-out marker. */
 export const machineRefusalPath = (home: string, credential: string): string =>
-  join(home, ".omo", "account-state", `${credential}.machine-exists.json`)
+  join(omoHomeDir(process.env, home), "account-state", `${credential}.machine-exists.json`)
 
 const describe = (error: unknown): string => (error instanceof Error ? error.message : String(error))
 
