@@ -6,6 +6,7 @@ import { existsSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, rmSync, 
 import { tmpdir } from "node:os"
 import { join } from "node:path"
 import { fileURLToPath } from "node:url"
+import { data, Evaluator, Lexer, Parser } from "@actions/expressions"
 import { POSIX_WORKFLOW_ONLY } from "./fixtures/workflow-shell"
 import { resolveReleaseVersion } from "./release-version.mjs"
 
@@ -224,12 +225,34 @@ describe("beta follows latest on a stable release (#12987)", () => {
     },
   )
 
-  test("release runs are serialized by a workflow-wide concurrency group that never cancels a running release (#13149)", () => {
-    // The scheduled beta sweep only dispatches and keeps its own group, so it never replaces a pending release (#17025).
-    expect(workflow.concurrency).toBe(
-      "${{ github.workflow }}-${{ github.event_name == 'schedule' && 'beta-sweep' || github.ref }}",
-    )
+  test("#given a pending stable release #when a trigger and a sweep arrive #then only beta selectors compete for the same pending slot (#16694)", () => {
+    const group = workflow.concurrency
+    if (typeof group !== "string") throw new Error("expected workflow-wide concurrency")
+    const key = (event: string, channel: string, ref = "refs/heads/dev") => {
+      const context = JSON.parse(
+        JSON.stringify({ github: { workflow: "publish", event_name: event, ref }, inputs: { channel } }),
+        data.reviver,
+      )
+      return group.replace(/\$\{\{([^}]+)\}\}/g, (_, expression: string) => {
+        const { tokens } = new Lexer(expression).lex()
+        const tree = new Parser(tokens, ["github", "inputs"], []).parse()
+        return new Evaluator(tree, context).evaluate().coerceString()
+      })
+    }
+
+    // The release writers still share the ref lock (#13149). A tag child must not wait on its own parent.
+    const stable = key("workflow_dispatch", "stable")
+    expect(stable).toBe("publish-refs/heads/dev")
+    expect(key("workflow_dispatch", "beta")).toBe(stable)
+    expect(key("workflow_dispatch", "stable", "refs/tags/v5.1.160")).not.toBe(stable)
     expect(workflowText).not.toContain("cancel-in-progress: true")
+
+    // GitHub replaces an older pending run in the same group before any job or skip step can run.
+    const pending = new Map([[stable, "stable"]])
+    pending.set(key("workflow_run", ""), "B1")
+    pending.set(key("schedule", ""), "sweep")
+    pending.set(key("workflow_run", ""), "B2")
+    expect([...pending.values()]).toEqual(["stable", "B2"])
   })
 
   test.skipIf(POSIX_WORKFLOW_ONLY).each([

@@ -15,7 +15,7 @@ import { printDoctorFix, printDoctorReap, printDoctorReport } from "./doctor.js"
 import { engineHostCall, preparedSenpi } from "./engine-host-call.js"
 import { preparePluginLaunchSpec } from "./engine-prepare.js"
 import { migrateLegacyBunGlobalManifest } from "./legacy-bun-global-migration.js"
-import { removeLegacyServiceCredentials } from "./legacy-service-credentials.js"
+import { cleanupLegacyServiceCredentials } from "./legacy-service-credentials.js"
 import { adoptLegacyFlatState, canonicalAgentDir } from "./agent-dir.js"
 import { senpiEnvironment } from "./engine-environment.js"
 import { withHerdrAgentHint } from "./herdr-agent-hint.js"
@@ -139,7 +139,7 @@ export function rollbackMigrateCall(request) {
 
 export async function runLauncher(args = process.argv.slice(2)) {
   migrateLegacyBunGlobalManifest()
-  removeLegacyServiceCredentials()
+  cleanupLegacyServiceCredentials(args)
   reportLegacyFlatAdoption()
   const command = args[0]
   // The toolkit CLI is no longer part of the Native payload; the loop is driven in-process by the

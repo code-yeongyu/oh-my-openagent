@@ -59,7 +59,7 @@ export interface RunChildExit {
   readonly code: number | null
   readonly signal: string | null
   readonly finishedAt: string
-  /** The bootstrap's clock had reached the hard deadline, so its own enforcement may have ended the child. */
+  /** Either enforcer reached the hard deadline before the bootstrap recorded this exit. */
   readonly timedOut: boolean
 }
 
