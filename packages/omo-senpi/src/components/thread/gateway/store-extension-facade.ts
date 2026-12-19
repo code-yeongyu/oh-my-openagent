@@ -5,7 +5,14 @@ import { awaitSessionRequest } from "./extension-session-await"
 import { AWAIT_REQUEST_ID } from "./extension-registrations"
 import { gatewayDatabasePath } from "./paths"
 import type { SessionCallReply, SessionCallRequest } from "./store-extension-session-ops"
-import type { HandOverResult, SetMetadataResult, ThreadChild, ThreadMetadata, ThreadOpener } from "./store-ledger-ops"
+import type {
+  HandOverRequest,
+  HandOverResult,
+  SetMetadataResult,
+  ThreadChild,
+  ThreadMetadata,
+  ThreadOpener,
+} from "./store-ledger-ops"
 import type {
   SessionCaller,
   StoreExtensionApi,
@@ -38,12 +45,7 @@ export type ExtensionFacade = StoreExtensionApi &
     readonly threadOpener: (created: string) => Promise<ThreadOpener | undefined>
     readonly threadOpeners: (created: readonly string[]) => Promise<Record<string, ThreadOpener>>
     readonly threadChildren: (creator: string) => Promise<readonly ThreadChild[]>
-    readonly handOverThread: (request: {
-      readonly created_durable_id: string
-      readonly from_durable_id: string
-      readonly to_durable_id: string
-      readonly to_device?: string
-    }) => Promise<HandOverResult>
+    readonly handOverThread: (request: Omit<HandOverRequest, "now">) => Promise<HandOverResult>
     readonly setThreadMetadata: (request: {
       readonly durable_id: string
       readonly value: unknown

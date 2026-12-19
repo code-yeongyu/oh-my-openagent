@@ -43,6 +43,7 @@ import { basename } from "node:path"
 
 import type { ThreadStatus, ThreadSummary } from "./contracts"
 import { threadToolFailure, type ThreadErrorCode } from "./errors"
+import type { ThreadOperationErrorCode } from "./operation-errors"
 import { canonicalPath, gitWorktreeRoot } from "./workspace-root"
 
 // A thread as the addressing layer sees it: the shared summary plus the
@@ -174,7 +175,7 @@ function guardInput(value: string, what: string): Guarded {
 // stays taxonomy-validated; candidates ride both the top level (the addressing
 // contract) and details (the ThreadDataError convention in errors.ts).
 function addressError(
-  code: ThreadErrorCode,
+  code: ThreadOperationErrorCode,
   message: string,
   nextAction: string,
   candidates?: readonly ThreadCandidate[],

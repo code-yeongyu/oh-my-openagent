@@ -12,7 +12,7 @@ function retainedReceipt(
 ): (Omit<RemoteReceipt, "idempotency_key"> & { readonly slot: string | Uint8Array }) | null {
   const row = ctx.sql.one(
     ["idempotency_key", "result"],
-    "SELECT idempotency_key, result FROM receipts WHERE principal = ? AND operation = ? AND status = 'completed' AND expires_at > ? AND json_extract(result, '$.delivery_id') = ?",
+    "SELECT idempotency_key, result FROM receipts WHERE principal = ? AND operation = ? AND status = 'completed' AND expires_at > ? AND json_valid(result) AND json_extract(result, '$.delivery_id') = ?",
     [request.principal, REMOTE_SEND_OPERATION, request.now, request.delivery_id],
   )
   return row === undefined

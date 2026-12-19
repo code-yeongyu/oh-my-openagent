@@ -7,7 +7,7 @@ import {
   type RemoteAttach,
 } from "@oh-my-opencode/device-service-core/device-service"
 import { closingPorts } from "./testing/closing-ports"
-import type { JsonObject, RemoteResync, RemoteSessionRow, RemoteThreadSurface } from "./ports"
+import type { JsonObject, RemoteResync, RemoteSessionRow, RemoteThreadSurface, RemoteWatchHandlers } from "./ports"
 import { followRemote } from "./follow-remote"
 
 type AttachEvent = Parameters<Parameters<RemoteAttach["onEvent"]>[0]>[0]
@@ -17,8 +17,12 @@ type AttachRecord = Extract<AttachEvent, { readonly kind: "records" }>["records"
 // to a new listener (as remote-attach.ts does), `get_state` answers the engine's current state, and closing the
 // connection ends every attach on it with "closed".
 function fakeDevice(
-  engine: { state: JsonObject; failures?: number },
-  options: { readonly snapshotAfterAttach?: boolean; readonly soloHeld?: Promise<void> } = {},
+  engine: { state: JsonObject; failures?: number; commands?: string[] },
+  options: {
+    readonly snapshotAfterAttach?: boolean
+    readonly soloHeld?: Promise<void>
+    readonly onAttach?: (key: string) => void
+  } = {},
 ) {
   const attaches: string[] = []
   const live: Array<{
@@ -59,6 +63,7 @@ function fakeDevice(
       },
       attach: async (_device: string, sessionId: string) => {
         attaches.push(sessionId)
+        options.onAttach?.(sessionId)
         if (missing.has(sessionId)) throw new LocalApiError("session_not_found", "not listed")
         const history: AttachEvent[] =
           options.snapshotAfterAttach === true
@@ -117,7 +122,8 @@ function fakeDevice(
             detachCalled()
             entry.end("detached")
           },
-          command: async (): Promise<CommandResult> => {
+          command: async (rpc: JsonObject): Promise<CommandResult> => {
+            engine.commands?.push(String(rpc["type"]))
             if ((engine.failures ?? 0) > 0) {
               engine.failures = (engine.failures ?? 0) - 1
               return {
@@ -217,17 +223,68 @@ const portOver = (device: ReturnType<typeof fakeDevice>, attachIdleMs?: number, 
     ...(attachIdleMs === undefined ? {} : { attachIdleMs }),
   })
 
-async function watching(
-  port: ReturnType<typeof portOver>,
-  handlers: ReturnType<typeof recorder>["handlers"],
-  baseline = true,
-) {
+async function watching(port: ReturnType<typeof portOver>, handlers: RemoteWatchHandlers, baseline = true) {
   const watched = await port.watch("b", "s1", handlers, { baseline })
   if (watched.kind !== "ok") throw new Error(`watch refused: ${watched.reason}`)
   return watched.watch
 }
 
 describe("device-service adapter: following a session's records", () => {
+  test.each(["record", "status"])(
+    "#given a batch #when the %s handler stops the watch #then the batch ends at that callback",
+    async (stopAt) => {
+      const device = fakeDevice({ state: IDLE })
+      const seen: string[] = []
+      const watch = await watching(portOver(device), {
+        record: (record) => {
+          seen.push(String(record["type"]))
+          if (stopAt === "record") watch.stop()
+        },
+        status: ({ to }) => {
+          seen.push(to)
+          if (stopAt === "status") watch.stop()
+        },
+      })
+
+      device.records(1, [{ type: "agent_start" }, { type: "message_update" }])
+
+      expect(await watch.ended).toBe("stopped")
+      expect(seen).toEqual(stopAt === "record" ? ["agent_start"] : ["agent_start", "running"])
+    },
+  )
+
+  test.each(["succeeds", "fails"])(
+    "#given two watches #when one stops before a replacement attach %s #then only the live watch recovers",
+    async (outcome) => {
+      const commands: string[] = []
+      let firstReplacement = true
+      const onAttach = (key: string) => {
+        if (key !== "replacement" || !firstReplacement) return
+        firstReplacement = false
+        first.stop()
+        if (outcome === "fails") throw new Error("connection lost")
+      }
+      const device = fakeDevice({ state: IDLE, commands }, { onAttach })
+      const port = portOver(device, 0)
+      const stopped = recorder()
+      const live = recorder()
+      const first = await watching(port, stopped.handlers, false)
+      const second = await watching(port, live.handlers, false)
+      device.locate.key = "replacement"
+
+      const recovered = live.until(outcome === "fails" ? 2 : 1)
+      device.current().end("session_replaced")
+      await recovered
+      second.stop()
+      await device.current().detachCalled
+
+      expect(await first.ended).toBe("stopped")
+      expect(stopped.log).toEqual([])
+      expect(live.log.at(-1)).toBe("resync - -> idle settled=[] restarted")
+      expect(commands).toEqual(["get_state"])
+    },
+  )
+
   test("#given an attach with history #when b's session is watched #then only records written after go to the handler, none after stop, and ended settles stopped", async () => {
     const device = fakeDevice({ state: IDLE })
     const watch = await watching(portOver(device), recorder().handlers, false)
