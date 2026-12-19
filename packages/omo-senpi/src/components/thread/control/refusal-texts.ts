@@ -201,8 +201,17 @@ export const CONTROL_TEXTS = {
   },
   "control.relay_reopen_unreachable": {
     code: "not_resumable",
-    message: "Device {device} opened the thread's file, but the reopened session cannot be reached there ({reason}).",
-    next_action: LIST_ALL_THEN_OPEN,
+    message:
+      "Device {device} opened the thread's file and may still hold session {thread}, but the reopened session cannot be reached there ({reason}).",
+    next_action:
+      "Call thread_list with all_scope (tool.thread_list({ all_scope: true }) in an eval cell) to check whether the session is already live there before retrying; do not open it again if it is already listed.",
+  },
+  "control.relay_reopen_locate_unsupported": {
+    code: "unsupported",
+    message:
+      "Device {device} opened the thread's file and may still hold session {thread}, but its device service does not support locating reopened sessions ({reason}).",
+    next_action:
+      "Update omo on that device, or call thread_list with all_scope (tool.thread_list({ all_scope: true }) in an eval cell) to find the session if it is already listed; do not open it again while it may be held there.",
   },
   "control.relay_open_unnamed": {
     code: "internal_error",

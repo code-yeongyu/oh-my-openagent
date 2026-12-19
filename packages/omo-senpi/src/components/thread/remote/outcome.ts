@@ -81,6 +81,13 @@ export const engineLacksRecord = (reason: string): boolean =>
 // refusals an omo update can change; every other reason the device sent is answered as its own refusal.
 const SERVICE_LACKS_RECORD: ReadonlySet<string> = new Set(["unsupported", "unknown_type"])
 
+/** Whether a locate refusal names a device service that lacks `session.locate` (an older build, #14181). */
+export const serviceLacksLocate = (reason: string): boolean =>
+  SERVICE_LACKS_RECORD.has(reason) ||
+  reason === "unknown_method" ||
+  reason === "not_supported" ||
+  engineLacksRecord(reason)
+
 // #15887: the engine's typed refusals of a prompt whose session's provider cannot authenticate on that device (a missing
 // key or an expired login it could not refresh, as senpi-task's start-failure-cause.ts reads them). Nothing ran there.
 const NO_CREDENTIALS: ReadonlySet<string> = new Set(["provider_credentials_missing", "provider_credentials_expired"])
