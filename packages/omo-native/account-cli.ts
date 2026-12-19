@@ -15,8 +15,8 @@ import {
   type Session,
 } from "../account-core/src/session"
 import { retireSyncDevice } from "../memory-core/src/sync/device-retire"
-import { runDevicesVerb } from "./account-devices"
-import { type DeviceServiceOutcome, runSignInVerb } from "./account-sign-in"
+import { parseDevicesFlags, runDevicesVerb } from "./account-devices"
+import { type DeviceServiceOutcome, precheckSignInFlags, runSignInVerb } from "./account-sign-in"
 import { AUDIT_UNAVAILABLE_NOTE, type CustodyLog, processCustodyLog } from "../account-core/src/calls/custody-log"
 import { accountForget } from "../account-core/src/calls/forget"
 import { sessionFailure, signedOut } from "./account-session-outcome"
@@ -139,15 +139,36 @@ async function token(dependencies: AccountCommandDependencies): Promise<number> 
 }
 
 async function runVerb(dependencies: AccountCommandDependencies, args: readonly string[]): Promise<number> {
+  // Help is answered before touching the credential store, stdin, or network (#17043).
+  const { accountHelp } = await import("./account-usage")
+  const help = accountHelp(args)
+  if (help !== undefined) {
+    dependencies.output(help)
+    return ACCOUNT_EXIT.ok
+  }
   const [verb, ...flags] = args
   switch (verb) {
     case "show":
       return showAccount(dependencies, flags)
-    case "adopt":
-      return adopt(dependencies, flags.includes("--replace"))
-    case "token":
+    case "adopt": {
+      if (flags.length > 1 || (flags.length === 1 && flags[0] !== "--replace")) {
+        dependencies.error("omo account adopt: use adopt or adopt --replace")
+        return ACCOUNT_EXIT.invalid
+      }
+      return adopt(dependencies, flags.length === 1)
+    }
+    case "token": {
+      if (flags.length > 0) {
+        dependencies.error("omo account token: takes no flags")
+        return ACCOUNT_EXIT.invalid
+      }
       return token(dependencies)
+    }
     case "export": {
+      if (flags.length > 0) {
+        dependencies.error("omo account export: takes no flags")
+        return ACCOUNT_EXIT.invalid
+      }
       const current = await dependencies.store.read()
       return current === null ? signedOut(dependencies, sessionOf(dependencies)) : reply(dependencies, current)
     }
@@ -189,10 +210,18 @@ async function runVerb(dependencies: AccountCommandDependencies, args: readonly 
       return reply(dependencies, { forgotten: false, device: forgotten.device }, ACCOUNT_EXIT.conflict)
     }
     case "store":
-      return runAccountStore(accountStoreDependencies(dependencies.api, dependencies), flags)
-    case "devices":
+      return runAccountStore(
+        accountStoreDependencies(dependencies.api, { output: dependencies.output, error: dependencies.error }),
+        flags,
+      )
+    case "devices": {
+      const parsed = parseDevicesFlags(dependencies, flags)
+      if (!parsed.ok) return ACCOUNT_EXIT.invalid
       return runDevicesVerb(dependencies, sessionOf(dependencies), flags)
-    case "sign-in":
+    }
+    case "sign-in": {
+      const early = precheckSignInFlags(dependencies, flags)
+      if (early !== undefined) return early
       return runSignInVerb(
         {
           ...dependencies,
@@ -202,6 +231,7 @@ async function runVerb(dependencies: AccountCommandDependencies, args: readonly 
         },
         flags,
       )
+    }
     case "retire-sync": {
       // The desktop's discard of its own sealed session (#12280): the pin of that account is retired.
       const account = flags[0] === "--account" && flags.length === 2 ? flags[1] : undefined
