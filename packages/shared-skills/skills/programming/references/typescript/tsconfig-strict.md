@@ -72,7 +72,7 @@ For Bun projects, add to `compilerOptions`:
 
 ---
 
-## oxlint + oxfmt
+## Bun lint + Bun fmt
 
 Use [oxc-lint.md](oxc-lint.md) for the complete `.oxlintrc.json`, `.oxfmtrc.json`, and local JS plugin. It maps the strictness intent to verified oxlint rules, adds the two t3code copy rules, and documents type-aware support. Retain ESLint, Prettier, or Biome only in repositories already using them.
 
@@ -81,8 +81,8 @@ Use [oxc-lint.md](oxc-lint.md) for the complete `.oxlintrc.json`, `.oxfmtrc.json
 ## CI gate
 
 ```bash
-bunx oxlint --type-aware --deny-warnings
-bunx oxfmt --check
+bun lint --no-script --type-aware --deny-warnings
+bun fmt --no-script --check
 bunx tsc --noEmit
 bun test
 ```

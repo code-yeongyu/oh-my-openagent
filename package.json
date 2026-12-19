@@ -279,7 +279,7 @@
     "oxc-parser": "0.163.0",
     "picocolors": "^1.1.1",
     "picomatch": "^4.0.7",
-    "posthog-node": "^6.13.1",
+    "posthog-node": "5.68.2",
     "puppeteer-core": "^26.3.0",
     "typescript": "^7.1.2"
   },

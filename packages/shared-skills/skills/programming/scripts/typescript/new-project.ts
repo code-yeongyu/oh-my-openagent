@@ -11,7 +11,7 @@
  *
  * Creates:
  *   <name>/
- *     package.json          (Bun + Hono + Zod + oxlint + oxfmt)
+ *     package.json          (Bun + Hono + Zod + Bun lint + Bun fmt)
  *     tsconfig.json         (static ultra-strict config copied from oxc/)
  *     .oxlintrc.json         (strict rules and local copy plugin)
  *     .oxfmtrc.json          (format defaults)
@@ -67,25 +67,23 @@ const pkg = {
   scripts: {
     dev: "bun --hot src/index.ts",
     start: "bun src/index.ts",
-    lint: "oxlint --type-aware --deny-warnings",
-    fmt: "oxfmt",
-    "fmt:check": "oxfmt --check",
+    lint: "bun lint --no-script --type-aware --deny-warnings",
+    fmt: "bun fmt --no-script",
+    "fmt:check": "bun fmt --no-script --check",
     typecheck: "tsc --noEmit",
     check: "bun run lint && bun run fmt:check && bun run typecheck && bun test",
-    "check:fix": "oxlint --type-aware --fix && oxfmt",
+    "check:fix": "bun lint --no-script --type-aware --fix && bun fmt --no-script",
     test: "bun test",
   },
   dependencies: {
-    hono: "^4.12.5",
-    zod: "^4.0.0",
+    hono: "^5.0.3",
+    zod: "^4.6.7",
   },
   devDependencies: {
-    "@types/bun": "latest",
-    oxfmt: "0.74.0",
-    oxlint: "1.89.0",
-    "oxlint-tsgolint": "7.0.2005",
-    typescript: "^5.8.0",
+    "@types/bun": "1.5.0",
+    typescript: "^7.1.2",
   },
+  packageManager: "bun@1.5.0",
 }
 writeFileSync(join(root, "package.json"), JSON.stringify(pkg, null, 2) + "\n")
 
