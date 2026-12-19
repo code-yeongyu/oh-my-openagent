@@ -62,6 +62,25 @@ describe("omo telemetry", () => {
     expect(isTelemetrySwitchedOffInUserConfig({ HOME: dir })).toBe(true)
   })
 
+  test("#given a group-writable config and a umask that clears group write #when off runs #then the mode stays exactly as it was", () => {
+    // given
+    const dir = home(`{\n  "telemetry": { "enabled": true }\n}\n`)
+    chmodSync(join(dir, ".omo", "omo.jsonc"), 0o664)
+    const previous = process.umask(0o022)
+
+    // when
+    let result: ReturnType<typeof run>
+    try {
+      result = run(["off"], dir)
+    } finally {
+      process.umask(previous)
+    }
+
+    // then
+    expect(result.code).toBe(0)
+    expect(statSync(join(dir, ".omo", "omo.jsonc")).mode & 0o777).toBe(modeOf(0o664))
+  })
+
   test("#given the switch off #when on runs #then the switch is cleared for every reader", () => {
     const dir = home('{ "telemetry": { "enabled": false } }')
 
