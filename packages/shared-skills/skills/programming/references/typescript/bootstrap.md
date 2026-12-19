@@ -91,15 +91,15 @@ bun install
 bun run dev
 ```
 
-## Lint + format: oxlint + oxfmt
+## Lint + format: Bun lint + Bun fmt
 
-**Strongly prefer oxlint + oxfmt for new TS/JS projects**, including the local `no-em-dash-copy` and `require-suppression-reason` plugin. Keep ESLint, Prettier, or Biome only when the repository already uses them.
+**Strongly prefer Bun lint + Bun fmt for new TS/JS projects**, including the local `no-em-dash-copy` and `require-suppression-reason` plugin. Keep ESLint, Prettier, or Biome only when the repository already uses them.
 
 ```bash
-bun add --dev oxlint@1.89.0 oxfmt@0.74.0 oxlint-tsgolint@7.0.2005
+bun add --dev typescript@7.1.2 @types/bun@1.5.0
 ```
 
-Copy `.oxlintrc.json`, `.oxfmtrc.json`, and the plain-JS plugin with its license from [oxc-lint.md](oxc-lint.md), or run the scaffold. The reference explains product-source scoping and verified strict rules. Use `oxlint --type-aware --deny-warnings` where the companion/runtime/project supports it, plus `oxfmt --check` and `tsc --noEmit`. On unsupported targets use syntax lint and keep the compiler gate; do not claim type-aware checks ran.
+Copy `.oxlintrc.json`, `.oxfmtrc.json`, and the plain-JS plugin with its license from [oxc-lint.md](oxc-lint.md), or run the scaffold. The reference explains product-source scoping and verified strict rules. Use `bun lint --no-script --type-aware --deny-warnings` where the project supports it, plus `bun fmt --no-script --check` and `tsc --noEmit`. On unsupported targets use syntax lint and keep the compiler gate; do not claim type-aware checks ran.
 
 ## Test runner — bun test or vitest
 
@@ -150,7 +150,7 @@ NEVER Jest for a new project. Jest's CommonJS-first design fights every modern N
 mkdir my-api && cd my-api
 bun init -y
 bun add hono hono-openapi @scalar/hono-api-reference @hono/swagger-ui zod
-bun add --dev oxlint@1.89.0 oxfmt@0.74.0 oxlint-tsgolint@7.0.2005 typescript
+bun add --dev typescript@7.1.2 @types/bun@1.5.0
 # Copy the configs and plugin from oxc-lint.md, including the plugin LICENSE.
 ```
 
@@ -163,9 +163,9 @@ bun add --dev oxlint@1.89.0 oxfmt@0.74.0 oxlint-tsgolint@7.0.2005 typescript
     "start": "bun run src/index.ts",
     "build": "bun build src/index.ts --target bun --outdir dist",
     "typecheck": "tsc --noEmit",
-    "lint": "oxlint --type-aware --deny-warnings",
-    "fmt": "oxfmt",
-    "fmt:check": "oxfmt --check",
+    "lint": "bun lint --no-script --type-aware --deny-warnings",
+    "fmt": "bun fmt --no-script",
+    "fmt:check": "bun fmt --no-script --check",
     "test": "bun test"
   }
 }

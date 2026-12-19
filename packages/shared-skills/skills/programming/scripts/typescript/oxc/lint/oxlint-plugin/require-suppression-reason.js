@@ -1,7 +1,7 @@
 // Ported from pingdotgg/t3code at d7f3b72 (t3code#16294). MIT; see LICENSE.
 // Plain-JS port via sisyphuslabs/omo-relay; TypeScript types and defineRule removed.
 const DIRECTIVE_PATTERN =
-  /^\s*\*?\s*(?:(?:oxlint|eslint)-(?:disable|enable)|@ts-(?:expect-error|ignore|nocheck)|@effect-diagnostics)/u;
+  /^\s*\*?\s*(?:(?:bun-lint|oxlint|eslint)-(?:disable|enable)|@ts-(?:expect-error|ignore|nocheck)|@effect-diagnostics)/u;
 const TS_DIRECTIVE_PATTERN = /^\s*\*?\s*@ts-(?:expect-error|ignore|nocheck)(?![\w-])(.*)$/su;
 const EMPTY_COMMENT_PATTERN = /^[\s*]*$/u;
 
@@ -36,11 +36,17 @@ export default {
           return above !== undefined;
         };
 
-        for (const directive of sourceCode.getDisableDirectives().directives) {
-          if (directive.type === "enable" || directive.justification?.trim()) continue;
-          if (explainedAbove(directive.node)) continue;
+        // Bun may consume inline directives before JS plugins see getDisableDirectives().
+        for (const comment of comments) {
+          if (
+            !/^\s*\*?\s*(?:bun-lint|oxlint|eslint)-disable(?:-next-line|-line)?\b/u.test(
+              comment.value,
+            )
+          )
+            continue;
+          if (/\s--\s+\S/u.test(comment.value) || explainedAbove(comment)) continue;
           context.report({
-            loc: directive.node.loc,
+            loc: comment.loc,
             message:
               "Say why: end the directive with `-- reason` or put a comment on the line above.",
           });

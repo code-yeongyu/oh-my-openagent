@@ -17,7 +17,7 @@ Public-facing marketing site for OmO (omo.dev). Next.js 16 (App Router) deployed
 | i18n           | `next-intl` with `app/[locale]/...` routing; 4 locales (en/ja/ko/zh) in `messages/`                                                                           |
 | Animation      | CSS keyframes + Tailwind `animate-*`; **no motion library dep** (`motion/react` only for shared layout transitions — never full framer-motion, per DESIGN.md) |
 | E2E            | Playwright (`e2e/*.spec.ts`)                                                                                                                                  |
-| Lint/Format    | ESLint 10 + Next flat config + Prettier (Tailwind plugin)                                                                                                     |
+| Lint/Format    | Bun lint + Bun fmt (Tailwind sorting)                                                                                                                         |
 
 ## STRUCTURE
 
@@ -36,7 +36,7 @@ packages/web/
 ├── open-next.config.ts
 ├── wrangler.toml         # worker name + compatibility settings
 ├── playwright.config.ts
-├── eslint.config.mjs
+├── .oxlintrc.json
 ├── postcss.config.mjs
 ├── tsconfig.json
 ├── components.json       # shadcn config
@@ -49,11 +49,11 @@ packages/web/
 # from packages/web/ directory
 bun install
 bun run dev              # next dev (local Node.js)
-bun run lint             # biome lint + eslint
+bun run lint             # bun lint
 bun run lint:fix
-bun run format           # prettier --write
+bun run format           # bun fmt
 bun run format:check
-bun run type-check       # tsgo --noEmit
+bun run type-check       # tsc --noEmit
 bun run build            # next build (Turbopack, Node target)
 bun run preview          # opennextjs-cloudflare build + preview locally
 bun run deploy           # opennextjs-cloudflare build + deploy to Cloudflare

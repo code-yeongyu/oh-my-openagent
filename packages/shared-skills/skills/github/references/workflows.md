@@ -93,7 +93,7 @@ jobs:
 | `timeout-minutes` | on every job | a hung runner otherwise burns six hours |
 | Runner | a named image (`ubuntu-24.04`) in the newer files; the newest are on `ubuntu-26.04` | `-latest` moves under you |
 | Matrix | only when the artifact ships on more than one OS (a tool that runs on a laptop takes ubuntu and macOS), with `fail-fast: false` | a service that runs on Linux needs no Windows leg |
-| Bun | `bun-version-file: package.json`, or an exact `bun-version: "1.4.5"` | `latest` makes setup-bun call the API, which fails under token contention |
+| Bun | `bun-version-file: package.json`, or an exact `bun-version: "1.5.0"` | `latest` makes setup-bun call the API, which fails under token contention |
 | Install | `bun install --frozen-lockfile` | CI never resolves fresh |
 | The gate | one script (`bun run verify`, `bun run check`) | the same command passes locally and in CI |
 | Job `name:` | short and stable (`Check`, `Web e2e`) | it is the required-check context |
