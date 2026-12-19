@@ -83,7 +83,10 @@ export function renderReleaseLogs(
 ) {
   const compiled = compileBlocks(fragments, readLog)
   const preambles = fragments
-    .map((fragment) => ({ pr: fragment.pr, content: rebaseMarkdownLinks(splitFragment(fragment.content).preamble, "changes/unreleased", ".") }))
+    .map((fragment) => ({
+      pr: fragment.pr,
+      content: rebaseMarkdownLinks(splitFragment(fragment.content).preamble, "changes/unreleased", "."),
+    }))
     .filter((fragment) => fragment.content !== "")
   if (preambles.length === 0)
     throw new Error(`no CHANGELOG paragraph in any fragment under ${FRAGMENT_DIR}/ to release`)

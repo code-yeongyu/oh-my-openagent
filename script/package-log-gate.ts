@@ -39,7 +39,13 @@ export function checkPackageLogs(input: PackageLogInput): { readonly pass: boole
       reason: "the fragment needs CHANGELOG text before its log blocks (a paragraph or ### bullets)",
     }
   try {
-    renderReleaseLogs([{ pr: 1, content: input.fragment }], "# Changelog\n\n## [Unreleased]\n", "0.0.0", "1970-01-01", (path) => (input.existsAtHead(path) ? "" : null))
+    renderReleaseLogs(
+      [{ pr: 1, content: input.fragment }],
+      "# Changelog\n\n## [Unreleased]\n",
+      "0.0.0",
+      "1970-01-01",
+      (path) => (input.existsAtHead(path) ? "" : null),
+    )
   } catch (error) {
     const detail = error instanceof Error ? error.message : String(error)
     return {
