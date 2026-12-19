@@ -478,9 +478,9 @@ export const GATEWAY_MIGRATIONS: readonly (readonly string[])[] = [
   // unrelated receipts are never full-scanned (including under write locks).
   [
     "CREATE INDEX IF NOT EXISTS deliveries_claimed_state ON deliveries (state, expires_at, target_durable_id) WHERE state IN ('admitting', 'admitted')",
-    "CREATE INDEX IF NOT EXISTS deliveries_queued_expiry ON deliveries (expires_at, target_durable_id) WHERE state = 'queued' AND ledger_id IS NULL",
+    "CREATE INDEX IF NOT EXISTS deliveries_queued_expiry ON deliveries (expires_at, target_durable_id) WHERE state = 'queued'",
     "CREATE INDEX IF NOT EXISTS receipts_delivery_id ON receipts (delivery_id, operation, principal) WHERE delivery_id IS NOT NULL",
-    "CREATE INDEX IF NOT EXISTS receipts_remote_delivery_id ON receipts (principal, operation, json_extract(result, '$.delivery_id')) WHERE operation = 'thread_send:remote' AND status = 'completed' AND json_valid(result)",
+    "CREATE INDEX IF NOT EXISTS receipts_remote_delivery_id ON receipts (principal, operation, json_extract(result, '$.delivery_id')) WHERE status = 'completed' AND json_valid(result)",
   ],
 ]
 
