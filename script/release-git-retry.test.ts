@@ -7,7 +7,7 @@
 
 import { afterAll, describe, expect, test } from "bun:test"
 import { spawnSync } from "node:child_process"
-import { chmodSync, mkdirSync, mkdtempSync, readFileSync, writeFileSync } from "node:fs"
+import { chmodSync, existsSync, mkdirSync, mkdtempSync, readFileSync, symlinkSync, writeFileSync } from "node:fs"
 import { tmpdir } from "node:os"
 import { join } from "node:path"
 import { removeTreeSync } from "../test-support/remove-tree"
@@ -32,11 +32,11 @@ if [ "$n" -le "$FAIL_TIMES" ]; then echo "partial output" ; echo "${STALL}" >&2;
 printf '%s\\t%s\\n' ${LISTED.split("\t").join(" ")}
 `
 
-// Stubs: sleep records its argument instead of waiting; STUB_TIMEOUT=1 makes the first timeout call report a kill (124)
-// without running the command, as coreutils timeout does when the limit fires.
+// Stubs: sleep records its argument instead of waiting; STUB_TIMEOUT=1 makes the first time-limit call report a kill (124)
+// without running the command, as the real limit does when it fires.
 const STUBS = `sleep() { echo "$1" >> "$STATE/sleeps"; }
 if [ -n "\${STUB_TIMEOUT:-}" ]; then
-  timeout() { echo "$2" >> "$STATE/limits"; if [ ! -e "$STATE/timed-out" ]; then : > "$STATE/timed-out"; return 124; fi; shift 2; "$@"; }
+  release_git_time_limit() { echo "$1" >> "$STATE/limits"; if [ ! -e "$STATE/timed-out" ]; then : > "$STATE/timed-out"; return 124; fi; shift; "$@"; }
 fi`
 
 interface Outcome {
@@ -130,5 +130,37 @@ describe.skipIf(POSIX_WORKFLOW_ONLY)("retry_git bounds and retries a remote git 
     expect(outcome.limits).toEqual(["60", "60"])
     expect(outcome.attempts).toEqual([TRACED])
     expect(outcome.stderr).toContain("::warning::List release/v9.9.9: attempt 1/3 timed out after 60s.")
+  })
+
+  test("#given no timeout command on PATH (macOS) #then a stalled attempt is still cut off and reported", () => {
+    const root = mkdtempSync(join(tmpdir(), "release-git-retry-notimeout-"))
+    roots.push(root)
+    const tools = join(root, "tools")
+    mkdirSync(tools)
+    for (const name of ["bash", "env", "cat", "mktemp", "rm", "sleep"]) {
+      const found = ["/usr/bin", "/bin"].map((dir) => join(dir, name)).find((path) => existsSync(path))
+      if (found !== undefined) symlinkSync(found, join(tools, name))
+    }
+    writeFileSync(join(tools, "git"), "#!/usr/bin/env bash\nexec sleep 30\n")
+    chmodSync(join(tools, "git"), 0o755)
+    const bash = join(tools, "bash")
+    const script = `source "${helper}"\nif command -v timeout >/dev/null; then echo "timeout is on PATH" >&2; exit 3; fi\nretry_git "List release/v9.9.9" git ls-remote origin\n`
+    const started = Date.now()
+    const result = spawnSync(bash, ["-euo", "pipefail", "-c", script], {
+      cwd: root,
+      encoding: "utf8",
+      timeout: 20_000,
+      env: hermeticBashEnv(join(root, "tmp"), {
+        PATH: tools,
+        RELEASE_GIT_ATTEMPT_SECONDS: "1",
+        RELEASE_GIT_RETRY_PAUSES: "0",
+      }),
+    })
+    expect(result.stderr).not.toContain("timeout is on PATH")
+    expect(result.stderr).not.toContain("command not found")
+    expect(result.status).toBe(124)
+    expect(result.stderr).toContain("::warning::List release/v9.9.9: attempt 1/2 timed out after 1s.")
+    expect(result.stderr).toContain("::error::List release/v9.9.9 failed after 2 attempts (last exit 124)")
+    expect(Date.now() - started).toBeLessThan(15_000)
   })
 })

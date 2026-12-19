@@ -14,8 +14,47 @@
 # it stalls. Git redacts Authorization and Cookie headers in that trace (GIT_TRACE_REDACT, set explicitly here), and
 # this job checks out with persist-credentials: false, so no credential is configured for these calls at all.
 #
+# The time limit is release_git_time_limit below, plain bash with no GNU coreutils: macOS runners have no `timeout`
+# (it exited 127 there). It sends TERM when the limit passes, KILL ten seconds later, and returns 124 like timeout does.
+#
 # Tunables, for tests: RELEASE_GIT_ATTEMPT_SECONDS (default 60) and RELEASE_GIT_RETRY_PAUSES, the seconds slept
 # before each retry (default "5 15", so three attempts).
+
+release_git_time_limit() {
+  local seconds="$1"
+  shift
+  local fired pid watchdog status=0
+  fired="$(mktemp)"
+  rm -f "$fired"
+  "$@" &
+  pid=$!
+  (
+    elapsed=0
+    while kill -0 "$pid" 2>/dev/null; do
+      if [ "$elapsed" -ge "$seconds" ]; then
+        : > "$fired"
+        kill -TERM "$pid" 2>/dev/null
+        grace=0
+        while kill -0 "$pid" 2>/dev/null && [ "$grace" -lt 10 ]; do
+          command sleep 1
+          grace=$(( grace + 1 ))
+        done
+        kill -KILL "$pid" 2>/dev/null
+        exit 0
+      fi
+      command sleep 1
+      elapsed=$(( elapsed + 1 ))
+    done
+  ) &
+  watchdog=$!
+  wait "$pid" || status=$?
+  wait "$watchdog" 2>/dev/null || true
+  if [ -e "$fired" ]; then
+    rm -f "$fired"
+    return 124
+  fi
+  return "$status"
+}
 
 retry_git() {
   local description="$1"
@@ -29,7 +68,7 @@ retry_git() {
       if [ "$attempt" -gt 1 ]; then
         export GIT_TRACE=1 GIT_CURL_VERBOSE=1 GIT_TRACE_CURL_NO_DATA=1 GIT_TRACE_REDACT=1
       fi
-      timeout --kill-after=10 "$seconds" "$@"
+      release_git_time_limit "$seconds" "$@"
     ) > "$out"; then
       cat "$out"
       rm -f "$out"
