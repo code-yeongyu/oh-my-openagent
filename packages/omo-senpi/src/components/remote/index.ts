@@ -36,7 +36,6 @@ export {
   deviceServiceStateDir,
   LocalApiError,
   SESSION_ROW_STATES,
-  type SessionFilter,
   type SessionRowState,
 } from "@oh-my-opencode/device-service-core/device-service"
 export { connectLocalService } from "./local-service"

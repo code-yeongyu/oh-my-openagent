@@ -1,4 +1,4 @@
-// Vendored from sisyphuslabs/omo-relay-daemon@eada9b6f55ec7743bf000c6e18d1e844c4b364cb packages/local-api/src/protocol-stored-read.ts
+// Vendored from sisyphuslabs/omo-relay-daemon@dbc3ff7841c93b901476842f242d4bc9fb711604 packages/local-api/src/protocol-stored-read.ts
 import type { ReadEntry } from "./protocol-events.ts";
 
 // #1602 part 2: a history page of a session another device keeps only as a session file (no engine there serves it, so
