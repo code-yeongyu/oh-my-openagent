@@ -1,3 +1,19 @@
+## 2026-12-19 - Pin Senpi 2026.12.19-12 (#17297)
+
+Regenerate the Senpi plugin bundles, lockfile, and generated artifacts with Bun 1.4.4 so OmO includes the latest merged Senpi fixes.
+
+## 2026-12-19 - Pin Senpi 2026.12.19-11 (#17296)
+
+Regenerate the Senpi plugin bundles, lockfile, and generated artifacts with Bun 1.4.4 so OmO includes the latest merged Senpi fixes.
+
+## 2026-12-19 - Pin Senpi 2026.12.19-10 (#17292)
+
+Regenerate the Senpi plugin bundles, lockfile, and generated artifacts with Bun 1.4.4 so OmO includes the merged Senpi fixes from #9048, #9049, #9050, and #9052.
+
+## 2026-12-19 - Re-vendor the local API client at the desktop's revision (#17090)
+
+The local API client now matches the desktop's pinned revision file for file. It recognizes the hosted session list and the hand link approval requests, which omo does not send.
+
 ## 2026-12-19 - Keep the memory deadline across clock changes (#16423)
 
 The supervisor and bootstrap record the first deadline crossing in the run directory before signalling. Each attempt has its own record. A normal termination signal is not a timeout. If the supervisor dies after sending a deadline signal, the bootstrap still enforces the grace period.
