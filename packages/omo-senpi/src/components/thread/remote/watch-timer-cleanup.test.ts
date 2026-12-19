@@ -1,10 +1,40 @@
 import { describe, expect, test } from "bun:test"
-import { createDeviceServiceSessions } from "../../remote/port/device-service"
+import { abortableRetryDelay, createDeviceServiceSessions } from "../../remote/port/device-service"
 import { createAttachPool } from "./attach-pool"
 import { LookupFenceRefused } from "./ports"
 import { openSessionWatch } from "./remote-watch"
 
 describe("remote watch and attach pool timer cleanup", () => {
+  test("#given abort fires while the delay listener is being installed #when the retry delay starts #then it clears its timer and resolves", async () => {
+    const controller = new AbortController()
+    const originalAdd = AbortSignal.prototype.addEventListener
+    let injected = false
+    AbortSignal.prototype.addEventListener = function (
+      this: AbortSignal,
+      type: string,
+      listener: unknown,
+      options?: unknown,
+    ) {
+      if (!injected && type === "abort") {
+        injected = true
+        controller.abort()
+      }
+      return originalAdd.call(this, type, listener as never, options as never)
+    } as typeof AbortSignal.prototype.addEventListener
+
+    try {
+      let settled = false
+      void abortableRetryDelay(60_000, controller.signal).then(() => {
+        settled = true
+      })
+      await new Promise((resolve) => setTimeout(resolve, 25))
+      expect(controller.signal.aborted).toBe(true)
+      expect(settled).toBe(true)
+    } finally {
+      AbortSignal.prototype.addEventListener = originalAdd
+    }
+  })
+
   test("#given a watch stopped during re-attach backoff #when stop() runs #then the delay signal aborts immediately and no further attach runs", async () => {
     let resolveDetached!: (reason: string) => void
     let holds = 0
