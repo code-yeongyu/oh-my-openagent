@@ -1,4 +1,5 @@
-import { threadToolFailure, type ThreadErrorCode, type ThreadToolFailure } from "../errors"
+import { threadToolFailure, type ThreadToolFailure } from "../errors"
+import type { ThreadOperationErrorCode } from "../operation-errors"
 import type { EntryPageRead } from "../paged-reader"
 import type { ThreadTranscriptEntry } from "../reader"
 import type { ThreadInUse } from "./in-use"
@@ -134,7 +135,7 @@ export class ControlRefusal extends Error {
 }
 
 export function refuse(
-  code: ThreadErrorCode,
+  code: ThreadOperationErrorCode,
   message: string,
   next: string,
   details?: Readonly<Record<string, unknown>>,
