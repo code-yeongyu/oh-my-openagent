@@ -113,13 +113,18 @@ describe("runtime fallback of a daemon-session child", () => {
     const parentPid = recorded.host_pid
     const daemonSide = hostLifecycleDeps({ store, hostPid: parentPid + 1, isAlive: (pid) => pid === parentPid })
     // The holder's session is still running on the daemon; only the fallback task's rung was closed.
+    const holding = store.load(holder.task_id)?.host_session
+    const handle = runner.handles.get(holder.task_id)?.handle
+    if (!holding || !handle) throw new Error("expected the live holder's host session")
     daemonSide.daemon.hold(sessionFor(holder.task_id, NEXT).sessionPath)
+    Object.assign(handle, daemonSide.daemon.attachedStop(holding))
     const sweep = await createTaskLifecycle(daemonSide.deps).reconcileOnSessionStart("next-rung-child-session")
     expect(sweep.outcomes).toContainEqual({ task_id: task.task_id, kind: "deferred", reason: "foreign_live_owner" })
     expect(daemonSide.respawned.filter((entry) => entry.task_id === task.task_id)).toEqual([])
     expect(store.load(task.task_id)?.notification.run_epoch).toBe(between?.notification.run_epoch)
 
     expect((await manager.cancelTask(holder.task_id)).kind).toBe("cancelled")
+    expect(daemonSide.daemon.closed).toEqual([holding.session_path])
     await runner.nextRungStarted.promise
     expect(store.load(task.task_id)?.host_session?.session_path).toBe(sessionFor(task.task_id, NEXT).sessionPath)
     expect(store.load(task.task_id)?.fallback_handoff_epoch).toBeUndefined()

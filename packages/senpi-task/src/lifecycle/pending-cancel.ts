@@ -1,8 +1,9 @@
 import type { TaskRecord } from "../state"
-import { nowIso, type LifecycleContext } from "./context"
+import { stopOwnerKey } from "../state/run-fence"
+import { nowIso, reconciliationActive, type LifecycleContext } from "./context"
 import { destroyResidentTask } from "./destroy"
 import { endHostSessionChild } from "./host-session-end"
-import { isHostSessionRecord } from "./host-session"
+import { isHostSessionRecord, ownsPendingStop } from "./host-session"
 import type { ReconcileOutcome } from "./types"
 
 /**
@@ -20,22 +21,29 @@ export async function finishPendingCancel(
   context: LifecycleContext,
   record: TaskRecord,
 ): Promise<ReconcileOutcome | undefined> {
-  if (isHostSessionRecord(record) && context.registry.get(record.task_id) === undefined) {
-    // Not listed on the recorded socket is not an end: a draining generation may still run it (omo#11765).
-    if ((await endHostSessionChild(context, record)).kind !== "ended") return undefined
+  if (!reconciliationActive(context)) return undefined
+  if (isHostSessionRecord(record)) {
+    const handle = context.registry.get(record.task_id)
+    // An attached handle's stop belongs to steering. Its presence alone proves nothing (#17202).
+    if (handle !== undefined) {
+      if (handle.hostEndAnswered?.() !== true) return undefined
+    } else if ((await endHostSessionChild(context, record)).kind !== "ended") return undefined
+    // Another revival may have claimed this task while the host was answering.
+    if (!reconciliationActive(context) || !ownsPendingStop(record, context.store.load(record.task_id))) return undefined
   }
   const reason = record.cancel_requested?.reason
   const result = context.store.transition(record.task_id, {
     type: "cancel",
+    expected_run_epoch: record.notification.run_epoch,
+    ...(isHostSessionRecord(record) ? { expected_stop_owner: stopOwnerKey(record) } : {}),
     timestamp: nowIso(context),
     ...(reason === undefined ? {} : { error_message: reason }),
   })
-  if (result.applied) {
-    context.store.appendEvent(record.task_id, {
-      type: "cancelled",
-      payload: { previous_status: record.status, finished_on: "revival", ...(reason === undefined ? {} : { reason }) },
-    })
-  }
+  if (!result.applied) return undefined
+  context.store.appendEvent(record.task_id, {
+    type: "cancelled",
+    payload: { previous_status: record.status, finished_on: "revival", ...(reason === undefined ? {} : { reason }) },
+  })
   await destroyResidentTask(context, record.task_id, "cancel")
   return { task_id: record.task_id, kind: "resumed", reason: "pending cancel finished" }
 }
