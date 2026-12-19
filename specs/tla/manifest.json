@@ -6,9 +6,16 @@
       "spec": "specs/tla/workpool-ack-reconcile.tla.ts",
       "watch": [
         "packages/delegate-core/**/*.ts",
-        "packages/boulder-state/**/*.ts"
+        "packages/boulder-state/**/*.ts",
+        "packages/senpi-task/src/manager/workpool-admission.ts",
+        "packages/senpi-task/src/workpool/engine.ts",
+        "packages/senpi-task/src/workpool/aggregate.ts",
+        "packages/senpi-task/src/workpool/dispatcher.ts",
+        "packages/senpi-task/src/workpool/reconcile.ts",
+        "packages/senpi-task/src/workpool/worker-turn.ts",
+        "packages/senpi-task/src/workpool/yield.ts"
       ],
-      "description": "Workpool result reconciliation and drain invariants across lost acknowledgments"
+      "description": "Final workpool offers after refused admission, lost worker acknowledgments and late yields"
     },
     {
       "id": "remote-watch-stop",
@@ -139,6 +146,15 @@
         "packages/senpi-task/src/steering/cancel*.ts"
       ],
       "description": "Cancellation, merge handoff, workspace disposal and terminal receipts for an isolated task"
+    },
+    {
+      "id": "memory-subscription-stream",
+      "spec": "specs/tla/memory-subscription-stream.tla.ts",
+      "watch": [
+        "packages/memory-core/src/sync/engine/engine.ts",
+        "packages/memory-core/src/sync/engine/adapters/http-transport.ts"
+      ],
+      "description": "Initial memory pulls on restart and remote edits between the first pull and event subscription"
     }
   ]
 }
