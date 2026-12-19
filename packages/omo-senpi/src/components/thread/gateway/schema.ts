@@ -473,6 +473,15 @@ export const GATEWAY_MIGRATIONS: readonly (readonly string[])[] = [
   // v20 (#15871): the turn id a queued follow-up was promised at enqueue, and the highest turn id each session reported
   // issuing, so a reservation never names a turn the session already ran.
   TURN_RESERVATION_COLUMNS.map(([table, column]) => `ALTER TABLE ${table} ADD COLUMN ${column} INTEGER`),
+
+  // v21: partial indexes for hot sweep and receipt-reconciliation queries so historical applied/refused deliveries and
+  // unrelated receipts are never full-scanned (including under write locks).
+  [
+    "CREATE INDEX IF NOT EXISTS deliveries_claimed_state ON deliveries (state, expires_at, target_durable_id) WHERE state IN ('admitting', 'admitted')",
+    "CREATE INDEX IF NOT EXISTS deliveries_queued_expiry ON deliveries (expires_at, target_durable_id) WHERE state = 'queued'",
+    "CREATE INDEX IF NOT EXISTS receipts_delivery_id ON receipts (delivery_id, operation, principal) WHERE delivery_id IS NOT NULL",
+    "CREATE INDEX IF NOT EXISTS receipts_remote_delivery_id ON receipts (principal, operation, json_extract(result, '$.delivery_id')) WHERE status = 'completed' AND json_valid(result)",
+  ],
 ]
 
 /**
@@ -495,7 +504,9 @@ export const GATEWAY_TABLE_REBUILDS: ReadonlyMap<number, string> = new Map([
  * Only a binary that reads the floor relies on it (#14622 review M6): binaries released before it, schema 14 included,
  * refuse every store newer than their own schema whatever floor it carries.
  */
-const GATEWAY_READER_FLOORS: readonly number[] = [1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12, 13, 14, 14, 14, 14, 14, 14, 14]
+const GATEWAY_READER_FLOORS: readonly number[] = [
+  1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12, 13, 14, 14, 14, 14, 14, 14, 14, 14,
+]
 
 export const GATEWAY_READER_FLOOR_KEY = "reader_floor"
 
