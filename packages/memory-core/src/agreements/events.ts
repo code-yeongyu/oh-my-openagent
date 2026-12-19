@@ -1,6 +1,6 @@
 import { createHash } from "node:crypto"
 
-import type { AgreementExtractionRecord, AgreementItem } from "./types"
+import type { AgreementExtractionRecord, AgreementItem, AgreementSourceEvent } from "./types"
 
 const PREFIX = "<!-- agreement-event:"
 const LINE = /^<!-- agreement-event: ([0-9a-f]{64}) -->$/
@@ -15,9 +15,11 @@ export function serializeAgreementEvents(keys: readonly string[]): string[] {
 }
 
 export function agreementEventKey(id: string, record: AgreementExtractionRecord): string {
-  return record.source === undefined
-    ? legacyAgreementEventKey(id, record.date)
-    : digest(["source-v1", id, record.source.sessionId, record.source.messageId])
+  return record.source === undefined ? legacyAgreementEventKey(id, record.date) : sourceEventKey(id, record.source)
+}
+
+export function sourceEventKey(id: string, source: AgreementSourceEvent): string {
+  return digest(["source-v1", id, source.sessionId, source.messageId])
 }
 
 export function legacyAgreementEventKey(id: string, date: string): string {
