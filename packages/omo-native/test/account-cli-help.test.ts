@@ -293,7 +293,7 @@ describe("omo account --help / -h and fail-closed flag validation (#17043)", () 
       expect(adopted.code).toBe(ACCOUNT_EXIT.ok)
     }
 
-    for (const [args, expectedCode] of [
+    const checks = [
       [["--help"], ACCOUNT_EXIT.ok],
       [["-h"], ACCOUNT_EXIT.ok],
       [["export", "--help"], ACCOUNT_EXIT.ok],
@@ -303,8 +303,11 @@ describe("omo account --help / -h and fail-closed flag validation (#17043)", () 
       [["devices", "revoke", "--help"], ACCOUNT_EXIT.ok],
       [["export", "--dry-run"], ACCOUNT_EXIT.invalid],
       [["token", "--dry-run"], ACCOUNT_EXIT.invalid],
-    ] as const) {
-      const result = await spawnOmo(args)
+    ] as const
+    const results = await Promise.all(
+      checks.map(async ([args, expectedCode]) => ({ expectedCode, result: await spawnOmo(args) })),
+    )
+    for (const { expectedCode, result } of results) {
       expect(result.code).toBe(expectedCode)
       assertNoSecrets([result.stdout], [result.stderr])
       if (expectedCode === ACCOUNT_EXIT.ok) {
@@ -325,5 +328,5 @@ describe("omo account --help / -h and fail-closed flag validation (#17043)", () 
         device: { id: seeded.device.id, name: seeded.device.name },
       })
     }
-  }, 30_000)
+  })
 })
