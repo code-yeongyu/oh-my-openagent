@@ -9,6 +9,18 @@
         "packages/boulder-state/**/*.ts"
       ],
       "description": "Workpool result reconciliation and drain invariants across lost acknowledgments"
+    },
+    {
+      "id": "task-steering-combined",
+      "spec": "specs/tla/task-steering-combined.tla.ts",
+      "watch": [
+        "packages/senpi-task/src/steering/engine.ts",
+        "packages/senpi-task/src/steering/pending-steering.ts",
+        "packages/senpi-task/src/steering/stale-run.ts",
+        "packages/senpi-task/src/state/run-fence.ts",
+        "packages/senpi-task/src/steering/revive*.ts"
+      ],
+      "description": "Steering admission, host detachment and FIFO delivery across reattachment and task revival"
     }
   ]
 }
