@@ -2,7 +2,7 @@ import { lstatSync, readFileSync, unlinkSync } from "node:fs"
 import { join } from "node:path"
 import { omoHomeDir, runtimeHome } from "./agent-dir.js"
 import { isEngineCommand } from "./engine-commands.js"
-import { ENGINE_PROTOCOL_MODE_FLAGS } from "./mode-flags.js"
+import { ENGINE_PROTOCOL_MODE_FLAGS, INTERNAL_SUPERVISOR_FLAG } from "./mode-flags.js"
 
 // An intermediate sign-in build left device private keys and refresh material in a plaintext
 // `~/.omo/credentials.json`, sometimes world-readable (#10697). Credentials now live only in the OS
@@ -58,6 +58,7 @@ const launcherCommands = new Set([
 ])
 const quietFlags = new Set([
   ...ENGINE_PROTOCOL_MODE_FLAGS,
+  INTERNAL_SUPERVISOR_FLAG,
   "--mode",
   "--json",
   "--print",
@@ -70,7 +71,6 @@ const quietFlags = new Set([
   "--list-tips",
   "--export",
   "--print-prompt-sizes",
-  "--quiet",
 ])
 
 /** @param {readonly string[]} args
@@ -79,7 +79,7 @@ export function legacyLoginNotice(args, terminal) {
   if (isEngineCommand(args) || launcherCommands.has(args[0]) || args[0]?.startsWith("__")) return
   for (const arg of args) {
     if (arg === "--") break
-    if (quietFlags.has(arg.split("=", 1)[0]) || arg.startsWith("--internal-")) return
+    if (quietFlags.has(arg.split("=", 1)[0])) return
   }
   if (!terminal.stderr.isTTY || !terminal.stdout.isTTY || !terminal.stdin.isTTY) return
   return "omo: Removed legacy credentials from this computer. Review your devices and run `omo login` to sign in again."

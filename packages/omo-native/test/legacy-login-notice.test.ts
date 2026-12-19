@@ -3,6 +3,7 @@ import { spawnSync } from "node:child_process"
 import { existsSync, mkdirSync, mkdtempSync, rmSync, writeFileSync } from "node:fs"
 import { tmpdir } from "node:os"
 import { join } from "node:path"
+import { INTERNAL_SUPERVISOR_ROUTE_FLAG } from "@code-yeongyu/senpi/supervisor-route"
 import { legacyLoginNotice } from "../bin/lib/legacy-service-credentials.js"
 
 const native = join(import.meta.dir, "..")
@@ -51,6 +52,7 @@ test("the login notice is for a terminal session, not redirected input or output
   }
   expect(legacyLoginNotice([], tty)).toContain("omo login")
   expect(legacyLoginNotice(["--resume", "--", "--mode", "rpc", "-p"], tty)).toContain("omo login")
+  expect(legacyLoginNotice(["--", INTERNAL_SUPERVISOR_ROUTE_FLAG], tty)).toContain("omo login")
 })
 
 test("the login notice never accompanies machine output, metadata or a command", () => {
@@ -59,7 +61,8 @@ test("the login notice never accompanies machine output, metadata or a command",
     ["--mode=json"],
     ["--json"],
     ["--json=true"],
-    ["--internal-supervisor"],
+    [INTERNAL_SUPERVISOR_ROUTE_FLAG, "--socket", "fixture.sock"],
+    ["--extension", "fixture", INTERNAL_SUPERVISOR_ROUTE_FLAG],
     ["-p"],
     ["--print"],
     ["--hand"],
@@ -72,7 +75,6 @@ test("the login notice never accompanies machine output, metadata or a command",
     ["--print-prompt-sizes"],
     ["--list-models"],
     ["--list-tips"],
-    ["--quiet"],
     ["__device-service-bootstrap"],
     ["__kill-guard"],
     ["host", "status"],
