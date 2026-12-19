@@ -5,7 +5,7 @@ import { mkdtempSync, readFileSync, writeFileSync } from "node:fs"
 import { tmpdir } from "node:os"
 import { join } from "node:path"
 import { removeTreeSync } from "../test-support/remove-tree"
-import { job, needsOf, runStep as runStepIn, step, workflow } from "./fixtures/publish-beta-workflow"
+import { devHeadReads, job, needsOf, runStep as runStepIn, step, workflow } from "./fixtures/publish-beta-workflow"
 import { POSIX_WORKFLOW_ONLY } from "./fixtures/workflow-shell"
 
 /**
@@ -23,10 +23,8 @@ const DEV_HEAD = "7".repeat(40)
 const TRIGGER = "5".repeat(40)
 
 function pick(event: "schedule" | "workflow_run", ci: object | null, statuses: object[], trigger = TRIGGER) {
-  const runs = JSON.stringify({ workflow_runs: ci === null ? [] : [ci] })
   const stubs = `gh() { printf '%s\\n' "$*" >> "$CALLS"; case "$*" in
-    "api repos/code-yeongyu/oh-my-openagent/commits/dev --jq .sha") printf '%s\\n' "${DEV_HEAD}" ;;
-    *"actions/workflows/ci.yml/runs?event=push&head_sha=${DEV_HEAD}&"*) printf '%s' '${runs}' | jq -r "\${@: -1}" ;;
+    ${devHeadReads(DEV_HEAD, ci)}
     *"/statuses?per_page=100"*) printf '%s' '${JSON.stringify(statuses)}' | jq -r "\${@: -1}" ;;
     *) return 1 ;;
   esac; }`
@@ -39,7 +37,7 @@ function pick(event: "schedule" | "workflow_run", ci: object | null, statuses: o
 }
 
 /** One GitHub shared by every request: commit statuses live in a file, and each dispatch is appended to another. */
-function sharedGitHub() {
+function sharedGitHub(head = DEV_HEAD, ci?: object) {
   const state = mkdtempSync(join(tmpdir(), "publish-beta-shared-"))
   roots.push(state)
   const statuses = join(state, "statuses.json")
@@ -47,6 +45,7 @@ function sharedGitHub() {
   writeFileSync(statuses, "[]")
   writeFileSync(dispatches, "")
   const stubs = `gh() { printf '%s\\n' "$*" >> "$CALLS"; case "$*" in
+    ${devHeadReads(head, ci)}
     *"/statuses?per_page=100"*) jq -r "\${@: -1}" "${statuses}" ;;
     *contents/changes/unreleased*) printf '1\\n' ;;
     *"publish.yml/dispatches"*) printf '%s\\n' "$HEAD_SHA" >> "${dispatches}"; printf '4242\\n' ;;
@@ -64,13 +63,16 @@ function serializedDispatcher(github: ReturnType<typeof sharedGitHub>, headSha: 
   if (recheck.outputs.fresh !== "true") return
   const dispatch = runStepIn(roots, step("beta-from-green-dev", "dispatch").run, env, github.stubs)
   expect(dispatch.status, dispatch.text).toBe(0)
+  return dispatch
 }
 
 describe("publish.yml beta sweep (#17025)", () => {
-  test("#then a schedule starts the beta dispatcher, in its own concurrency group, and its pick feeds both later steps", () => {
+  test("#then a schedule wakes the selector and the verified pin feeds the dispatcher", () => {
     expect(workflow.on.schedule.length).toBeGreaterThan(0)
     expect(job("beta-pick").if ?? "").toContain("github.event_name == 'schedule'")
     expect(job("beta-pick").outputs?.["head_sha"]).toBe("${{ steps.pick.outputs.head_sha }}")
+    expect(job("beta-pick").permissions).toMatchObject({ actions: "read", contents: "read", statuses: "read" })
+    expect(job("beta-from-green-dev").permissions).toMatchObject({ actions: "write", contents: "read" })
     for (const id of ["recheck", "in-flight", "dispatch"])
       expect(step("beta-from-green-dev", id).env?.["HEAD_SHA"], id).toBe("${{ needs.beta-pick.outputs.head_sha }}")
     expect(step("beta-from-green-dev", "newer").if).toBe("steps.recheck.outputs.fresh == 'true'")
@@ -115,21 +117,110 @@ describe.skipIf(POSIX_WORKFLOW_ONLY)("publish.yml beta sweep pick (#17025)", () 
     expect(result.outputs.head_sha).toBeUndefined()
   })
 
-  test("#given a green trigger commit with no beta #when the trigger fires #then it picks that commit without reading dev", () => {
-    const result = pick("workflow_run", null, [{ context: "ci-mode", state: "success" }])
+  test("#given B1 finishes CI after B2 #when its trigger runs #then it selects only the green dev head B2 (#16694)", () => {
+    const result = pick("workflow_run", { status: "completed", conclusion: "success" }, [
+      { context: "ci-mode", state: "success" },
+    ])
     expect(result.status, result.text).toBe(0)
-    expect(result.outputs.head_sha).toBe(TRIGGER)
-    expect(result.calls).not.toContain("commits/dev")
+    expect(result.outputs.head_sha).toBe(DEV_HEAD)
+    expect(result.calls).toContain(`event=push&head_sha=${DEV_HEAD}&branch=dev&`)
+    expect(result.calls).not.toContain(TRIGGER)
   })
 
+  test.each([null, { status: "completed", conclusion: "failure" }, { status: "in_progress" }])(
+    "#given an old green trigger #when the new dev head has no successful push (%j) #then no commit is picked (#16694)",
+    (ci) => {
+      const result = pick("workflow_run", ci, [])
+      expect(result.status, result.text).toBe(0)
+      expect(result.outputs.head_sha).toBeUndefined()
+    },
+  )
+
+  test.each([
+    ["dev advances", DEV_HEAD, { status: "completed", conclusion: "success" }],
+    ["CI is rerunning", TRIGGER, { status: "in_progress", conclusion: null }],
+  ] as const)(
+    "#given a green pin #when %s during the guards #then dispatch writes nothing (#16694)",
+    (_why, head, ci) => {
+      const github = sharedGitHub(head, ci)
+      const dispatch = serializedDispatcher(github, TRIGGER)
+      if (!dispatch) throw new Error("the pin did not reach the dispatch checks")
+      expect(github.dispatched()).toEqual([])
+      expect(dispatch.calls).not.toContain("--method POST")
+      expect(dispatch.calls.trim().split("\n")).toEqual([
+        expect.stringContaining(`contents/changes/unreleased?ref=${TRIGGER}`),
+        expect.stringContaining(`event=push&head_sha=${TRIGGER}&branch=dev&`),
+        expect.stringContaining("commits/dev"),
+      ])
+    },
+  )
+
+  test.each(["actions/workflows/ci.yml/runs", "commits/dev"])(
+    "#given the last read of %s fails #then neither the beta nor its status is posted (#16694)",
+    (endpoint) => {
+      const dispatch = runStepIn(
+        roots,
+        step("beta-from-green-dev", "dispatch").run,
+        { GH_REPO: "code-yeongyu/oh-my-openagent", HEAD_SHA: DEV_HEAD },
+        `gh() { printf '%s\\n' "$*" >> "$CALLS"; case "$*" in
+          *"${endpoint}"*) return 1 ;;
+          ${devHeadReads(DEV_HEAD)}
+          *contents/changes/unreleased*) printf '1\\n' ;;
+        esac; }`,
+      )
+      expect(dispatch.calls).toContain(endpoint)
+      expect(dispatch.status).not.toBe(0)
+      expect(dispatch.calls).not.toContain("--method POST")
+    },
+  )
+
+  test.each(["", "null", "not-a-sha"])(
+    "#given an invalid dev head (%j) #then selection fails before querying CI (#16694)",
+    (head) => {
+      const result = runStepIn(
+        roots,
+        step("beta-pick", "pick").run,
+        { GH_REPO: "code-yeongyu/oh-my-openagent" },
+        `gh() { printf '%s\\n' "$*" >> "$CALLS"; case "$*" in ${devHeadReads(head)} esac; }`,
+      )
+      expect(result.status).not.toBe(0)
+      expect(result.calls).toContain("commits/dev")
+      expect(result.calls).not.toContain("ci.yml")
+      expect(result.outputs.head_sha).toBeUndefined()
+    },
+  )
+
+  test.each([
+    ["in order", TRIGGER, DEV_HEAD],
+    ["in reverse", DEV_HEAD, TRIGGER],
+  ] as const)(
+    "#given B1 and B2 finish %s #when dev is B2 #then only B2 is dispatched once (#16694)",
+    (_, first, last) => {
+      const github = sharedGitHub()
+      for (const trigger of [first, last]) {
+        const result = runStepIn(
+          roots,
+          step("beta-pick", "pick").run,
+          { GH_REPO: "code-yeongyu/oh-my-openagent", EVENT_NAME: "workflow_run", TRIGGER_SHA: trigger },
+          github.stubs,
+        )
+        expect(result.status, result.text).toBe(0)
+        if (result.outputs.head_sha) serializedDispatcher(github, result.outputs.head_sha)
+      }
+      expect(github.dispatched()).toEqual([DEV_HEAD])
+    },
+  )
+
   test("#given the trigger commit was already dispatched by the sweep #when the trigger fires #then it picks nothing", () => {
-    const result = pick("workflow_run", null, [{ context: "beta-release", state: "pending" }])
+    const result = pick("workflow_run", { status: "completed", conclusion: "success" }, [
+      { context: "beta-release", state: "pending" },
+    ])
     expect(result.status, result.text).toBe(0)
     expect(result.outputs.head_sha).toBeUndefined()
   })
 
   test("#given a trigger and a sweep that both picked one commit before either dispatched #when their dispatchers run #then exactly one beta is dispatched", () => {
-    const fromTrigger = pick("workflow_run", null, [], DEV_HEAD)
+    const fromTrigger = pick("workflow_run", { status: "completed", conclusion: "success" }, [], DEV_HEAD)
     const fromSweep = pick("schedule", { status: "completed", conclusion: "success" }, [])
     expect([fromTrigger.outputs.head_sha, fromSweep.outputs.head_sha]).toEqual([DEV_HEAD, DEV_HEAD])
 
@@ -145,9 +236,14 @@ describe.skipIf(POSIX_WORKFLOW_ONLY)("publish.yml beta sweep pick (#17025)", () 
     const result = runStepIn(
       roots,
       step("beta-pick", "pick").run,
-      { GH_REPO: "code-yeongyu/oh-my-openagent", EVENT_NAME: "workflow_run", TRIGGER_SHA: TRIGGER },
-      `gh() { echo "gh: Server Error (HTTP 502)" >&2; return 1; }`,
+      { GH_REPO: "code-yeongyu/oh-my-openagent", EVENT_NAME: "schedule" },
+      `gh() { printf '%s\\n' "$*" >> "$CALLS"; case "$*" in
+        ${devHeadReads(DEV_HEAD)}
+        *"/statuses?per_page=100"*) echo "gh: Server Error (HTTP 502)" >&2; return 1 ;;
+      esac; }`,
     )
+    expect(result.calls).toContain(`commits/${DEV_HEAD}/statuses`)
+    expect(result.text).toContain("HTTP 502")
     expect(result.status).not.toBe(0)
     expect(result.outputs.head_sha).toBeUndefined()
   })

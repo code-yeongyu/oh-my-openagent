@@ -11,6 +11,7 @@ omo-senpi plugin payload produced by `bun run build:omo-native` (gitignored, nev
 - `bin/lib/` - launcher modules:
   - `launcher.js` — `runLauncher()` dispatch, senpi environment/brand/update routing
   - `agent-dir.js` — `canonicalAgentDir()`, `adoptLegacyFlatState()`, legacy flat-dir migration
+  - `legacy-service-credentials.js` — run after `--omo-home` selection, before help or runtime handoff. Only a successful removal on an interactive launch can suggest `omo login`, on stderr. Commands and redirected sessions clean up silently. The compiled `__kill-guard` path never migrates state. Never use a local file to identify a device for remote revocation.
   - `setup-detect.js` / `setup-import.js` / `setup-models.js` / `setup-report.js` — harness detection, SQLite read-only import, provider mapping, report rendering
   - `setup-detect-cache.js` / `setup-detect-refresh.js` — the interactive launch's setup-suggestion cache: a
     synchronous, fail-open read of `harness-detect-cache.json` in the canonical agent dir, fingerprinted over

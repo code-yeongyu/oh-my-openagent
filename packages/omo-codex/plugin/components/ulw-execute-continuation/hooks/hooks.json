@@ -7,7 +7,7 @@
 						"type": "command",
 						"command": "node \"${PLUGIN_ROOT}/components/ulw-execute-continuation/dist/cli.js\" hook session-start",
 						"timeout": 10,
-						"statusMessage": "(OmO 5.1.151) Sweeping Expired Evidence"
+						"statusMessage": "(OmO 5.1.165) Sweeping Expired Evidence"
 					}
 				]
 			}
@@ -19,7 +19,7 @@
 						"type": "command",
 						"command": "node \"${PLUGIN_ROOT}/components/ulw-execute-continuation/dist/cli.js\" hook stop",
 						"timeout": 10,
-						"statusMessage": "(OmO 5.1.151) Checking Ulw-Execute Continuation"
+						"statusMessage": "(OmO 5.1.165) Checking Ulw-Execute Continuation"
 					}
 				]
 			}
