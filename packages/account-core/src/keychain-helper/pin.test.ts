@@ -4,7 +4,7 @@ import { chmodSync, mkdirSync, mkdtempSync, readFileSync, readdirSync, rmSync, w
 import { tmpdir } from "node:os"
 import { join } from "node:path"
 import { resolveHelperAccess } from "./access"
-import { pinVerifiedCopy, sweepDeadPinDirs } from "./pin"
+import { pinVerifiedCopy } from "./pin"
 import { processSignatureChecker } from "./signature"
 
 const roots: string[] = []
@@ -20,12 +20,6 @@ const alwaysValid = async () => "valid" as const
 // POSIX directory modes and TMPDIR are what these cases exercise; Windows has neither (a read-only directory stays
 // writable and os.tmpdir() reads TEMP), and the pinned keychain helper only ever runs on macOS.
 const posixPermissions = process.platform !== "win32"
-const exitedPid = async () => {
-  const child = Bun.spawn([process.execPath, "-e", ""])
-  await child.exited
-  return child.pid
-}
-
 describe("pinned helper copies (#11586 review LOWs)", () => {
   test("#given the same unchanged source #when it is pinned twice #then one copy is reused; a changed source gets a new one", async () => {
     const root = tempRoot()
@@ -81,7 +75,7 @@ describe("pinned helper copies (#11586 review LOWs)", () => {
   })
 
   test.skipIf(!posixPermissions)(
-    "#given a private TMPDIR #when pinning with no explicit directory #then the copy is content-stable under that temp dir",
+    "#given TMPDIR points at a shared directory #when pinning with no explicit directory #then the copy stays outside TMPDIR at a fixed path",
     async () => {
       const root = tempRoot()
       const source = join(root, "omo-keychain")
@@ -89,17 +83,25 @@ describe("pinned helper copies (#11586 review LOWs)", () => {
       const custom = join(root, "custom-tmp")
       mkdirSync(custom)
       const previous = process.env.TMPDIR
+      const previousHome = process.env.HOME
+      const previousOmoHome = process.env.OMO_HOME
       process.env.TMPDIR = custom
+      process.env.HOME = root
       try {
+        delete process.env.OMO_HOME
         const pinned = await pinVerifiedCopy(source, alwaysValid)
         const again = await pinVerifiedCopy(source, alwaysValid)
         expect(again).toEqual(pinned)
         if (pinned.kind !== "pinned") throw new Error(`expected pinned, got ${pinned.kind}`)
-        const digest = createHash("sha256").update(readFileSync(source)).digest("hex").slice(0, 32)
-        expect(pinned.path).toBe(join(custom, "omo-keychain-stable", `${digest}-omo-keychain`))
+        expect(pinned.path).toBe(join(root, ".omo", "keychain-helper", "omo-keychain"))
+        expect(pinned.path.startsWith(custom)).toBe(false)
       } finally {
         if (previous === undefined) delete process.env.TMPDIR
         else process.env.TMPDIR = previous
+        if (previousHome === undefined) delete process.env.HOME
+        else process.env.HOME = previousHome
+        if (previousOmoHome === undefined) delete process.env.OMO_HOME
+        else process.env.OMO_HOME = previousOmoHome
       }
     },
   )
@@ -136,43 +138,6 @@ describe("pinned helper copies (#11586 review LOWs)", () => {
     expect(access.kind).toBe("unavailable")
   })
 
-  test("#given pin directories of a dead process, of a live one and an unrelated directory #when swept #then only the dead owner's goes", async () => {
-    const root = tempRoot()
-    const dead = await exitedPid()
-    // pid 1 is a live process this user does not own (EPERM) on POSIX; Windows has no such pid.
-    const foreignLive = posixPermissions ? ["omo-keychain-1-cccccc"] : []
-    for (const name of [
-      `omo-keychain-${dead}-aaaaaa`,
-      `omo-keychain-${process.pid}-bbbbbb`,
-      ...foreignLive,
-      "omo-keychain-notapid",
-    ]) {
-      mkdirSync(join(root, name))
-    }
-    expect(sweepDeadPinDirs(root)).toEqual([`omo-keychain-${dead}-aaaaaa`])
-    expect(readdirSync(root).sort()).toEqual(
-      [`omo-keychain-${process.pid}-bbbbbb`, ...foreignLive, "omo-keychain-notapid"].sort(),
-    )
-  })
-
-  test.skipIf(!posixPermissions || process.getuid?.() === 0)(
-    "#given a dead owner's pin directory this user cannot delete #when swept #then it is skipped, the sweep goes on, and nothing throws",
-    async () => {
-      const root = tempRoot()
-      const dead = { pid: await exitedPid() }
-      const stuck = join(root, `omo-keychain-${dead.pid}-stuck00`)
-      mkdirSync(stuck)
-      writeFileSync(join(stuck, "omo-keychain"), "helper copy")
-      chmodSync(stuck, 0o500)
-      mkdirSync(join(root, `omo-keychain-${dead.pid}-gone00`))
-      try {
-        expect(sweepDeadPinDirs(root)).toEqual([`omo-keychain-${dead.pid}-gone00`])
-        expect(readdirSync(root)).toEqual([`omo-keychain-${dead.pid}-stuck00`])
-      } finally {
-        chmodSync(stuck, 0o700)
-      }
-    },
-  )
 })
 
 describe.skipIf(process.platform !== "darwin")("the per-process signature checker (#11586 review LOW 1)", () => {

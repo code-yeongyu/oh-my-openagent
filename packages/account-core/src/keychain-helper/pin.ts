@@ -1,61 +1,31 @@
 import { createHash } from "node:crypto"
-import { readdirSync, rmSync } from "node:fs"
 import { chmod, copyFile, constants, mkdir, readFile, rename, rm, stat } from "node:fs/promises"
-import { tmpdir } from "node:os"
+import { homedir } from "node:os"
 import { basename, join } from "node:path"
+import { omoHomeDir } from "@oh-my-opencode/utils/home-directory"
 import type { SignatureVerdict } from "./signature"
 
-const DIR_PREFIX = "omo-keychain-"
-const OWNED_DIR = new RegExp(`^${DIR_PREFIX}(\\d+)-`)
-
-const isAlive = (pid: number): boolean => {
-  try {
-    process.kill(pid, 0)
-    return true
-  } catch (error) {
-    return !(error instanceof Error && "code" in error && error.code === "ESRCH")
-  }
-}
-
-/** Removes the pin directories of processes that are gone (a crash skips the exit cleanup). A live owner's is kept. */
-export function sweepDeadPinDirs(root: string = tmpdir()): readonly string[] {
-  const removed: string[] = []
-  let entries: string[]
-  try {
-    entries = readdirSync(root)
-  } catch {
-    return removed
-  }
-  for (const entry of entries) {
-    const owner = OWNED_DIR.exec(entry)?.[1]
-    if (owner === undefined || Number(owner) === process.pid || isAlive(Number(owner))) continue
-    try {
-      rmSync(join(root, entry), { recursive: true, force: true })
-    } catch {
-      continue
-    }
-    removed.push(entry)
-  }
-  return removed
-}
-
-const STABLE_DIR = "omo-keychain-stable"
+const FIXED_DIR = "keychain-helper"
+const FIXED_FILE = "omo-keychain"
 const DIGEST_CHARS = 32
 
-// The trusted-application entry macOS stores can name the helper path. A per-process random copy never matches the
-// entry written by the previous process, so an unlocked keychain then refuses access. The path is the helper's bytes,
-// under the user temp dir, and it is not removed on exit: the next process executes that same path.
 async function sourceDigest(source: string): Promise<string> {
-  return createHash("sha256")
-    .update(await readFile(source))
-    .digest("hex")
-    .slice(0, DIGEST_CHARS)
+  return createHash("sha256").update(await readFile(source)).digest("hex").slice(0, DIGEST_CHARS)
 }
 
+
 async function defaultPinDir(): Promise<string> {
-  sweepDeadPinDirs()
-  const dir = join(tmpdir(), STABLE_DIR)
+  // Keychain ACLs bind to the helper path. Keep it user-owned and version-independent, never in TMPDIR.
+  const configured = process.env.OMO_HOME?.trim()
+  const userHome = process.env.HOME?.trim() || homedir()
+  const root = configured
+    ? omoHomeDir(process.env, userHome)
+    : process.platform === "darwin"
+      ? join(userHome, "Library", "Application Support", "omo")
+      : omoHomeDir(process.env, userHome)
+  const dir = join(root, FIXED_DIR)
   await mkdir(dir, { recursive: true, mode: 0o700 })
+  await chmod(dir, 0o700)
   return dir
 }
 
@@ -87,15 +57,16 @@ async function copyAndVerify(
   source: string,
   verify: (path: string) => Promise<SignatureVerdict>,
   dir: string,
+  stable: boolean,
 ): Promise<PinResult> {
   let target: string
   try {
-    target = join(dir, `${await sourceDigest(source)}-${basename(source)}`)
+    target = stable ? join(dir, FIXED_FILE) : join(dir, `${await sourceDigest(source)}-${basename(source)}`)
   } catch (error) {
     return { kind: "unavailable", reason: error instanceof Error ? error.message : String(error) }
   }
   try {
-    if ((await fileVerdict(target, verify)) === "valid") return { kind: "pinned", path: target }
+    if (!stable && (await fileVerdict(target, verify)) === "valid") return { kind: "pinned", path: target }
   } catch (error) {
     return { kind: "unavailable", reason: error instanceof Error ? error.message : String(error) }
   }
@@ -125,7 +96,6 @@ async function copyAndVerify(
     return { kind: "invalid" }
   }
   try {
-    await rm(target, { force: true })
     await rename(temporary, target)
   } catch (error) {
     await rm(temporary, { force: true })
@@ -150,6 +120,7 @@ export async function pinVerifiedCopy(
 ): Promise<PinResult> {
   let identity: string
   let resolved: string
+  const stable = dir === undefined
   try {
     resolved = dir ?? (await defaultPinDir())
     identity = `${resolved}\0${await sourceIdentity(source)}`
@@ -171,7 +142,7 @@ export async function pinVerifiedCopy(
     if (verdict === "valid") return result
   }
   const created = Promise.resolve(resolved).then(
-    (target) => copyAndVerify(source, verify, target),
+    (target) => copyAndVerify(source, verify, target, stable),
     (error: unknown): PinResult => ({
       kind: "unavailable",
       reason: error instanceof Error ? error.message : String(error),
