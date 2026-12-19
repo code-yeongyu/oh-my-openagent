@@ -50,22 +50,47 @@ export function deleteExpiredReceipt(
  * Runs one bounded sweep when one is due; call it inside an open write transaction. `receiptsDeleted`
  * is what the call already deleted from `receipts` (`deleteExpiredReceipt`): the receipt sweep takes
  * only the rest of the batch, and a batch used up that way still makes the next sweep due at once.
+ * Returns a `commit` callback so callers unlink expired wake markers and advance `nextSweepDue`
+ * only after the enclosing SQLite transaction commits (#17153).
  */
-export function sweepRetentionIfDue(ctx: StoreContext, now: number, receiptsDeleted = 0): RetentionSweep | null {
+export function sweepRetentionIfDue(
+  ctx: StoreContext,
+  now: number,
+  receiptsDeleted = 0,
+): { readonly sweep: RetentionSweep; readonly commit: () => void } | null {
   if (now < (nextSweepDue.get(ctx.sql) ?? Number.NEGATIVE_INFINITY)) return null
-  const swept = sweepRetention(ctx, now, Math.max(RETENTION_SWEEP_BATCH - receiptsDeleted, 0))
+  const { sweep, expired } = runRetentionSweep(ctx, now, Math.max(RETENTION_SWEEP_BATCH - receiptsDeleted, 0))
   const full =
-    swept.receipts + receiptsDeleted >= RETENTION_SWEEP_BATCH ||
-    Object.values(swept).some((count) => count >= RETENTION_SWEEP_BATCH)
-  nextSweepDue.set(ctx.sql, full ? now : now + RETENTION_SWEEP_INTERVAL_MS)
-  return swept
+    sweep.receipts + receiptsDeleted >= RETENTION_SWEEP_BATCH ||
+    Object.values(sweep).some((count) => count >= RETENTION_SWEEP_BATCH)
+  const nextDue = full ? now : now + RETENTION_SWEEP_INTERVAL_MS
+  return {
+    sweep,
+    commit: () => {
+      const committedCtx = ctx.afterCommit === undefined ? ctx : { ...ctx, afterCommit: undefined }
+      for (const gone of expired) unlinkMarker(committedCtx, gone.target_durable_id, gone.delivery_id)
+      nextSweepDue.set(ctx.sql, nextDue)
+    },
+  }
 }
 
 export function sweepRetention(ctx: StoreContext, now: number, receiptBatch = RETENTION_SWEEP_BATCH): RetentionSweep {
+  const { sweep, expired } = runRetentionSweep(ctx, now, receiptBatch)
+  for (const gone of expired) unlinkMarker(ctx, gone.target_durable_id, gone.delivery_id)
+  return sweep
+}
+
+function runRetentionSweep(
+  ctx: StoreContext,
+  now: number,
+  receiptBatch: number,
+): {
+  readonly sweep: RetentionSweep
+  readonly expired: readonly { readonly target_durable_id: string; readonly delivery_id: string }[]
+} {
   const batch = RETENTION_SWEEP_BATCH
   // A target that is not running never reaches its own drain, the other place a queued row past its TTL is refused.
   const expired = refuseExpiredQueued(ctx, now, batch)
-  for (const gone of expired) unlinkMarker(ctx, gone.target_durable_id, gone.delivery_id)
   // A receipt check clears only an expired receipt under its own key; the backlog goes here, a batch at a time.
   const receipts = write(
     ctx,
@@ -73,9 +98,11 @@ export function sweepRetention(ctx: StoreContext, now: number, receiptBatch = RE
     [now, receiptBatch],
   )
   // A terminal delivery a live receipt points at stays: the receipt's replay reads it.
+  // Use an uncorrelated NOT IN with IS NOT NULL so SQLite materializes non-null delivery IDs once
+  // (with a bloom filter) instead of scanning every receipt per candidate delivery under the write lock (#17148).
   const deliveries = write(
     ctx,
-    "DELETE FROM deliveries WHERE delivery_id IN (SELECT d.delivery_id FROM deliveries d WHERE d.state IN ('applied', 'refused') AND d.updated_at <= ? AND NOT EXISTS (SELECT 1 FROM receipts r WHERE r.delivery_id = d.delivery_id) LIMIT ?)",
+    "DELETE FROM deliveries WHERE delivery_id IN (SELECT d.delivery_id FROM deliveries d WHERE d.state IN ('applied', 'refused') AND d.updated_at <= ? AND d.delivery_id NOT IN (SELECT r.delivery_id FROM receipts r WHERE r.delivery_id IS NOT NULL) LIMIT ?)",
     [now - DELIVERY_RETENTION_MS, batch],
   )
   // An expired root is bookkeeping only (a continuation starts a fresh root), and edges are no longer
@@ -106,12 +133,15 @@ export function sweepRetention(ctx: StoreContext, now: number, receiptBatch = RE
     [batch],
   )
   return {
-    expired_queued: expired.length,
-    receipts,
-    deliveries,
-    causal_edges: causalEdges,
-    causal_roots: causalRoots,
-    rate_buckets: rateBuckets,
-    session_meta: sessionMeta,
+    sweep: {
+      expired_queued: expired.length,
+      receipts,
+      deliveries,
+      causal_edges: causalEdges,
+      causal_roots: causalRoots,
+      rate_buckets: rateBuckets,
+      session_meta: sessionMeta,
+    },
+    expired,
   }
 }

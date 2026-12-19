@@ -81,7 +81,7 @@ export async function resolveMonitorTarget(
 }
 
 /** The refusals a restore outlives: the device is offline, busy (#14938) or did not answer now, and the watch's reattach waits for it. */
-const TRANSIENT: ReadonlySet<string> = new Set(["device_offline", "host_unavailable", "overloaded"])
+const TRANSIENT: ReadonlySet<string> = new Set(["device_offline", "device_unavailable", "overloaded"])
 
 /** The account's devices once per restore; undefined when this device's service cannot list them. */
 const rosterOnce = (remote: RemoteThreadSurface) => accountDevices(remote.client).catch(() => undefined)
@@ -214,18 +214,22 @@ async function openDevice(remote: RemoteThreadSurface, device: string, handlers:
       .map((row) => ({ sessionId: row.session_id, status: LISTED_STATUS[row.state] ?? row.state }))
   let known = new Map(rowsOf(await remote.sessions.sessions()).map((row) => [row.sessionId, row.status]))
   let lost = false
+  let stopped = false
   const round = async (): Promise<void> => {
     let rows: RpcRemoteRow[]
     try {
       rows = rowsOf(await remote.sessions.sessions())
     } catch (error) {
+      if (stopped) return
       if (!lost) handlers.lost(error instanceof Error ? error.message : String(error))
       lost = true
       return
     }
+    if (stopped) return
     if (lost) handlers.resynced({ rows })
     else
-      for (const row of rows)
+      for (const row of rows) {
+        if (stopped) return
         if (known.get(row.sessionId) !== row.status)
           handlers.record({
             type: "session_status",
@@ -233,6 +237,7 @@ async function openDevice(remote: RemoteThreadSurface, device: string, handlers:
             status: row.status,
             lastChange: { cause: "listing", by: "device" },
           })
+      }
     lost = false
     known = new Map(rows.map((row) => [row.sessionId, row.status]))
   }
@@ -240,15 +245,16 @@ async function openDevice(remote: RemoteThreadSurface, device: string, handlers:
   // ends this monitor (senpi settles it) instead of escaping as an unhandled rejection.
   let inRound = false
   const tick = (): void => {
-    if (inRound) return
+    if (stopped || inRound) return
     inRound = true
     round().then(
       () => {
         inRound = false
       },
       (error: unknown) => {
+        inRound = false
         clearInterval(timer)
-        handlers.ended(`listener_failed: ${error instanceof Error ? error.message : String(error)}`)
+        if (!stopped) handlers.ended(`listener_failed: ${error instanceof Error ? error.message : String(error)}`)
       },
     )
   }
@@ -256,6 +262,9 @@ async function openDevice(remote: RemoteThreadSurface, device: string, handlers:
   timer.unref?.()
   return {
     initial: { rows: [...known].map(([sessionId, status]) => ({ sessionId, status })) },
-    stop: () => clearInterval(timer),
+    stop: () => {
+      stopped = true
+      clearInterval(timer)
+    },
   }
 }

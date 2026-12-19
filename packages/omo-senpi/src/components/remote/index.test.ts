@@ -13,9 +13,13 @@ import * as remote from "./index"
 describe("remote module barrel", () => {
   test("#given the barrel #when its runtime exports are listed #then they are exactly the public values", () => {
     expect(Object.keys(remote).sort()).toEqual([
+      "DEFAULT_THREAD_DELIVERY",
       "LocalApiError",
       "REMOTE_CODES",
+      "REMOTE_GRACEFUL_MAX_WAIT_MS",
       "SESSION_ROW_STATES",
+      "SendTurn",
+      "THINKING_LEVELS",
       "accountStateNotice",
       "canonicalizeThreadHandle",
       "classifyAccountShow",
@@ -37,6 +41,7 @@ describe("remote module barrel", () => {
       "remoteSessionsPort",
       "resolveTypedAddress",
       "resolveTypedDevice",
+      "sessionDetail",
     ])
   })
 })

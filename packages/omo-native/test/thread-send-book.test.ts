@@ -1,7 +1,8 @@
-import { afterEach, describe, expect, test } from "bun:test"
+import { afterEach, describe, expect, mock, test } from "bun:test"
 
 import { assembleOmoSdk } from "../../omo-senpi/src/components/omo-sdk/assembly"
 import type { OmoPrincipal } from "../../omo-senpi/src/components/omo-sdk/contract"
+import { createThreadSdk } from "../../omo-senpi/src/components/thread/sdk"
 import { createRemoteThreadFixture } from "../../omo-senpi/src/components/thread/thread-remote-fixture"
 import { runThreadCommand } from "../bin/lib/thread.js"
 
@@ -15,8 +16,8 @@ type Surface = "tool" | "sdk" | "cli"
 const SURFACES: readonly Surface[] = ["tool", "sdk", "cli"]
 const LEGS = { here: "dur-local", b: "dur-on-b" } as const
 
-function world() {
-  const a = account()
+function world(options?: Parameters<typeof account>[0]) {
+  const a = account(options)
   const s = surface(a.remote)
   const sdk = s.sdk()
   const send = async (via: Surface, thread: string, text: string, key: string): Promise<Record<string, unknown>> => {
@@ -49,7 +50,7 @@ function world() {
       },
       {},
     )
-  return { send, onB, root }
+  return { send, onB, root, peer: a, client: s }
 }
 
 describe("cross-surface same-class dedup: one key, one thread, one delivery across surfaces of one class", () => {
@@ -118,4 +119,81 @@ describe("cross-class isolation: connector and service never share a person's bo
         delivery_id: first["delivery_id"],
       })
     })
+})
+
+describe("a saved successful send to another device (#17146)", () => {
+  const started = { disposition: "started", turnId: "1" }
+  const cases = [
+    { name: "no ID", promptResponse: started, id: undefined },
+    { name: "a malformed ID", promptResponse: { ...started, clientMessageId: "invalid id" }, id: undefined },
+    { name: "an engine ID", promptResponse: { ...started, clientMessageId: "cm-started" }, id: "cm-started" },
+    {
+      name: "a held admission",
+      promptResponse: { disposition: "queued", admission: { clientMessageId: "cm-held" } },
+      id: "cm-held",
+      liveState: { paused: true },
+    },
+  ]
+  for (const first of ["cli", "sdk"] as const)
+    for (const { name, id, ...options } of cases)
+      test(`#given ${first} received ${name} #when replayed offline and after reopen #then one prompt and every replay marked`, async () => {
+        const { send, onB, peer, client } = world(options)
+        const request = { thread: LEGS.b, text: "hello", idempotency_key: "remote-key" }
+        const original = await send(first, request.thread, request.text, request.idempotency_key)
+        expect(original).toMatchObject({ kind: "ok", deduplicated: false, device: "b" })
+        if (id === undefined) expect(original).not.toHaveProperty("delivery_id")
+        else expect(original["delivery_id"]).toBe(id)
+        peer.setOnline("b", false)
+        const offline = await send(
+          first === "cli" ? "sdk" : "cli",
+          request.thread,
+          request.text,
+          request.idempotency_key,
+        )
+        await client.store.dispose()
+        peer.setOnline("b", true)
+        const receipt = mock(async () => ({ kind: "unavailable" as const }))
+        const reopened = createThreadSdk({
+          agentDir: client.agentDir,
+          cwd: process.cwd(),
+          uid: 501,
+          user: "tester",
+          host: client.host,
+          remote: { ...peer.remote, sessions: { ...peer.remote.sessions, receipt } },
+        })
+        try {
+          const retries = await Promise.all([reopened.send(request), reopened.send(request)])
+          expect(await reopened.send({ ...request, text: "changed" })).toMatchObject({
+            kind: "error",
+            error: { code: "idempotency_conflict" },
+          })
+          expect(onB()).toHaveLength(1)
+          if (id === undefined) expect(receipt).not.toHaveBeenCalled()
+          else expect(receipt).toHaveBeenCalledWith("b", request.thread, id)
+          for (const retry of [offline, ...retries])
+            expect(retry).toEqual({ ...original, deduplicated: true, outcome: { kind: "outcome_unavailable" } })
+        } finally {
+          await reopened.dispose()
+        }
+      })
+
+  test("#given a session delivery #when retried across a disconnect #then one admission and the same ID", async () => {
+    const { send, peer, onB } = world()
+    const deliver = () => send("tool", LEGS.b, "hello", "session-key")
+    const original = await deliver()
+    expect(original).toMatchObject({ kind: "ok", deduplicated: false })
+    expect(typeof original["delivery_id"]).toBe("string")
+    peer.setOnline("b", false)
+    const offline = await deliver()
+    peer.setOnline("b", true)
+    const online = await Promise.all([deliver(), deliver()])
+    for (const retry of [offline, ...online])
+      expect(retry).toMatchObject({
+        kind: "ok",
+        delivery_id: original["delivery_id"],
+        deduplicated: true,
+        outcome: { kind: "outcome_unavailable" },
+      })
+    expect(onB()).toHaveLength(1)
+  })
 })

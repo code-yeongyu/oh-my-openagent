@@ -9,8 +9,8 @@ export type SettleIsolationInput = {
   readonly stateDir: string
   readonly taskId: string
   readonly isolation: TaskIsolationSpec
-  /** Only a `completed` child earns a merge; every other terminal keeps artifacts and touches nothing. */
-  readonly merge: boolean
+  /** Claim the right to change the parent after delta capture. Without a claim, only save artifacts. */
+  readonly claimApply?: () => boolean
   readonly reason?: string
   readonly baseline?: WorktreeBaseline
   readonly handle?: IsolationHandle
@@ -34,7 +34,7 @@ export async function settleIsolation(input: SettleIsolationInput): Promise<Isol
     const delta = await input.runtime.captureDelta(input.isolation.merged_dir, baseline)
     core = await input.runtime.merge({
       mode: input.isolation.mode,
-      apply: input.merge && input.isolation.apply,
+      apply: input.isolation.apply && input.claimApply?.() === true,
       repoRoot: baseline.root.repoRoot,
       isolationDir: input.isolation.merged_dir,
       baseline,
@@ -53,7 +53,14 @@ export async function settleIsolation(input: SettleIsolationInput): Promise<Isol
   }
 
   const result = project(core, Date.now() - started, input.reason)
-  await disposeWorkspace(input, result)
+  try {
+    await disposeWorkspace(input, result)
+  } catch (error) {
+    // The merge already finished. A busy workspace cannot undo changes in the parent.
+    const message = error instanceof Error ? error.message : String(error)
+    const warning = `Workspace disposal failed: ${message}`
+    return { ...result, error: result.error ? `${result.error}\n${warning}` : warning }
+  }
   return result
 }
 

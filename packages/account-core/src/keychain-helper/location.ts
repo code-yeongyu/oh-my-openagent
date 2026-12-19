@@ -1,5 +1,6 @@
 import { readdirSync } from "node:fs"
 import { dirname, join, posix } from "node:path"
+import { omoHomeDir } from "@oh-my-opencode/utils/home-directory"
 import { fileURLToPath } from "node:url"
 import type { SignatureVerdict } from "./signature"
 
@@ -54,7 +55,7 @@ function newestFirst(left: string, right: string): number {
 /** The release versions a standalone omo provisioned under `~/.omo/binary-runtime/`; none when it has none. */
 function standaloneRuntimeVersions(home: string): readonly string[] {
   try {
-    return readdirSync(posix.join(home, ".omo", "binary-runtime"))
+    return readdirSync(posix.join(omoHomeDir(process.env, home, posix), "binary-runtime"))
   } catch {
     return []
   }
@@ -76,7 +77,7 @@ export function machineCandidates(
   const standalone = runtimeVersions
     .filter((version) => RELEASE.test(version))
     .sort(newestFirst)
-    .map((version) => posix.join(home, ".omo", "binary-runtime", version, "omo-keychain"))
+    .map((version) => posix.join(omoHomeDir(process.env, home, posix), "binary-runtime", version, "omo-keychain"))
   return [
     `/Applications/OmO.app/Contents/Resources/omo-runtime/darwin-${runtimeArch}/omo-keychain`,
     posix.join(

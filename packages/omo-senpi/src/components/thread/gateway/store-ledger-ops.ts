@@ -5,6 +5,7 @@
  * a second record of the same pair only fills a device it did not know.
  */
 import { THREAD_METADATA_MAX_BYTES } from "./constants"
+import type { SqlRow } from "./sql"
 import { transaction, type StoreContext } from "./store-ops"
 
 export type ThreadCreationRequest = {
@@ -33,6 +34,8 @@ export type HandOverRequest = {
   readonly from_durable_id: string
   readonly to_durable_id: string
   readonly to_device?: string
+  /** A device receiving the change may have no creation row yet or have recorded the same transfer already. */
+  readonly replica?: true
 }
 
 export type HandOverResult =
@@ -56,18 +59,21 @@ export type ThreadMetadata = {
   readonly updated_at: number
 }
 
-const OPENER_SQL =
-  "SELECT creator_durable_id, creator_device, created_at FROM thread_creations WHERE created_durable_id = ? ORDER BY created_at DESC, rowid DESC LIMIT 1"
+const OPENER_COLUMNS = ["creator_durable_id", "creator_device", "created_at"] as const
+const LATEST_CREATION = "ORDER BY created_at DESC, rowid DESC LIMIT 1"
+const OPENER_SQL = `SELECT creator_durable_id, creator_device, created_at FROM thread_creations WHERE created_durable_id = ? ${LATEST_CREATION}`
+
+function openerFrom(row: SqlRow): ThreadOpener {
+  return {
+    creator_durable_id: String(row["creator_durable_id"]),
+    creator_device: row["creator_device"] === null ? null : String(row["creator_device"]),
+    created_at: Number(row["created_at"]),
+  }
+}
 
 function openerOf(ctx: StoreContext, created: string): ThreadOpener | undefined {
-  const row = ctx.sql.one(["creator_durable_id", "creator_device", "created_at"], OPENER_SQL, [created])
-  return row === undefined
-    ? undefined
-    : {
-        creator_durable_id: String(row["creator_durable_id"]),
-        creator_device: row["creator_device"] === null ? null : String(row["creator_device"]),
-        created_at: Number(row["created_at"]),
-      }
+  const row = ctx.sql.one(OPENER_COLUMNS, OPENER_SQL, [created])
+  return row === undefined ? undefined : openerFrom(row)
 }
 
 /** Whether `creator` opened `created`: a session op's `caller_created_target` reads it. */
@@ -103,12 +109,19 @@ export function threadOpener(ctx: StoreContext, created: string): ThreadOpener |
 
 /** The openers of several threads at once (a listing's rows), keyed by thread; a thread with none is absent. */
 export function threadOpeners(ctx: StoreContext, created: readonly string[]): Record<string, ThreadOpener> {
-  const found: Record<string, ThreadOpener> = {}
-  for (const id of new Set(created)) {
-    const opener = openerOf(ctx, id)
-    if (opener !== undefined) found[id] = opener
+  if (created.length === 0) return {}
+  if (created.length === 1) {
+    const opener = openerOf(ctx, created[0])
+    return opener === undefined ? {} : { [created[0]]: opener }
   }
-  return found
+  const rows = ctx.sql.all(
+    ["created_durable_id", ...OPENER_COLUMNS],
+    `SELECT c.created_durable_id, c.creator_durable_id, c.creator_device, c.created_at
+     FROM json_each(?) AS ids JOIN thread_creations AS c
+       ON c.rowid = (SELECT rowid FROM thread_creations WHERE created_durable_id = ids.value ${LATEST_CREATION})`,
+    [JSON.stringify([...new Set(created)])],
+  )
+  return Object.fromEntries(rows.map((row) => [String(row["created_durable_id"]), openerFrom(row)]))
 }
 
 export function threadChildren(ctx: StoreContext, creator: string): readonly ThreadChild[] {
@@ -128,20 +141,28 @@ export function threadChildren(ctx: StoreContext, creator: string): readonly Thr
 
 /** Moves a child to another opener; only its current opener may. The row keeps who handed it over. */
 export async function handOverThread(ctx: StoreContext, request: HandOverRequest): Promise<HandOverResult> {
+  // A replay can finish in the read snapshot. Recheck after taking the writer lock in case another worker won.
+  const applied = (opener: ThreadOpener | undefined) => opener?.creator_durable_id === request.to_durable_id
+  if (request.replica && applied(openerOf(ctx, request.created_durable_id))) return { kind: "ok" }
   return await transaction(ctx, "hand_over_thread", (): HandOverResult => {
     const opener = openerOf(ctx, request.created_durable_id)
-    if (opener?.creator_durable_id !== request.from_durable_id)
+    if (request.replica && applied(opener)) return { kind: "ok" }
+    if (opener === undefined ? !request.replica : opener.creator_durable_id !== request.from_durable_id)
       return {
         kind: "refused",
         code: "not_creator",
         message: `${request.from_durable_id} did not open ${request.created_durable_id}; only its opener can hand it over.`,
       }
-    const created = ctx.sql.one(
-      ["created_device"],
-      "SELECT created_device FROM thread_creations WHERE creator_durable_id = ? AND created_durable_id = ?",
-      [request.from_durable_id, request.created_durable_id],
-    )
-    ctx.sql.run("DELETE FROM thread_creations WHERE created_durable_id = ?", [request.created_durable_id])
+    let createdDevice: string | null = null
+    if (opener !== undefined) {
+      const created = ctx.sql.one(
+        ["created_device"],
+        "SELECT created_device FROM thread_creations WHERE creator_durable_id = ? AND created_durable_id = ?",
+        [request.from_durable_id, request.created_durable_id],
+      )
+      if (created !== undefined && created["created_device"] !== null) createdDevice = String(created["created_device"])
+      ctx.sql.run("DELETE FROM thread_creations WHERE created_durable_id = ?", [request.created_durable_id])
+    }
     ctx.sql.run(
       `INSERT INTO thread_creations (creator_durable_id, created_durable_id, created_at, creator_device, created_device, handed_over_from)
        VALUES (?, ?, ?, ?, ?, ?)`,
@@ -150,8 +171,8 @@ export async function handOverThread(ctx: StoreContext, request: HandOverRequest
         request.created_durable_id,
         request.now,
         request.to_device ?? null,
-        created === undefined || created["created_device"] === null ? null : String(created["created_device"]),
-        request.from_durable_id,
+        createdDevice,
+        opener?.creator_durable_id ?? null,
       ],
     )
     return { kind: "ok" }

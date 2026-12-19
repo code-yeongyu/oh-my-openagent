@@ -13,6 +13,7 @@ import {
 import type { TaskRecord } from "../state"
 import type { TaskRecordStore } from "../store"
 import type { ManagedChildHandle } from "./child-handle"
+import { launchRunOf, ownsRun } from "./launch-fence"
 import type { ManagerStartSpec } from "./types"
 
 export type IsolationWiringPorts = {
@@ -31,12 +32,15 @@ export type IsolationWiring = {
   /** Stamp the child's own identity onto the clone so a sweep can tell a live child from a dead host. */
   stamp(taskId: string, handle: ManagedChildHandle): Promise<void>
   settle(taskId: string, merge: boolean): Promise<void>
+  applying(taskId: string): boolean
+  releaseApply(taskId: string): void
 }
 
 type Binding = { readonly handle: IsolationHandle; readonly baseline: WorktreeBaseline }
 
 export function createIsolationWiring(ports: IsolationWiringPorts): IsolationWiring {
   const bindings = new Map<string, Binding>()
+  const applying = new Set<string>()
 
   const childOwner = (handle: ManagedChildHandle): IsolationOwner["child"] => {
     const hostSession = handle.hostSession
@@ -85,6 +89,9 @@ export function createIsolationWiring(ports: IsolationWiringPorts): IsolationWir
         .catch((error: unknown) => log("senpi-task isolation owner stamp failed", { taskId, error: String(error) }))
     },
 
+    applying: (taskId) => applying.has(taskId),
+    releaseApply: (taskId) => applying.delete(taskId),
+
     async settle(taskId, merge) {
       const runtime = ports.runtime
       if (runtime === undefined) return
@@ -93,13 +100,19 @@ export function createIsolationWiring(ports: IsolationWiringPorts): IsolationWir
       if (record === null || isolation === undefined || isolation.merge_result !== undefined) return
       const binding = bindings.get(taskId)
       bindings.delete(taskId)
+      // No await between checking the durable cancel, claiming this run and handing off to merge.
+      const claimApply = (): boolean => {
+        const fresh = ports.store.load(taskId)
+        if (!ownsRun(launchRunOf(record), fresh) || fresh.cancel_requested !== undefined) return false
+        applying.add(taskId)
+        return true
+      }
       const merge_result = await settleIsolation({
         runtime,
         stateDir: ports.store.stateDir,
         taskId,
         isolation,
-        merge,
-        ...(merge ? {} : { reason: "child did not complete" }),
+        ...(merge ? { claimApply } : { reason: "child did not complete" }),
         ...(binding === undefined ? {} : { baseline: binding.baseline, handle: binding.handle }),
       })
       ports.store.mutate(taskId, (fresh) =>

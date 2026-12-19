@@ -600,7 +600,10 @@ async function main() {
     }
     if (options.mode === "record" && results.every((r) => r.pass)) {
       mkdirSync(dir, { recursive: true })
-      writeFileSync(join(dir, "baseline.json"), `${JSON.stringify(manifest, null, 1)}\n`)
+      // The committed baseline leaves out the commit it is recorded on: that sha changes with every commit, so a baseline
+      // naming it is stale on the next head and a re-record never settles. The local receipt keeps the full manifest.
+      const { head: _recordedOn, ...committedRepo } = manifest.repo
+      writeFileSync(join(dir, "baseline.json"), `${JSON.stringify({ ...manifest, repo: committedRepo }, null, 1)}\n`)
     }
     const passed = results.filter((r) => r.pass).length
     process.stdout.write(

@@ -1,4 +1,4 @@
-// Vendored from sisyphuslabs/omo-relay-daemon@88e58154bb592d781446a62a3d8d912769675079 packages/local-api/src/validate-deliveries.ts
+// Vendored from sisyphuslabs/omo-relay-daemon@eada9b6f55ec7743bf000c6e18d1e844c4b364cb packages/local-api/src/validate-deliveries.ts
 import type { DeliveriesResponseData, PendingPair } from "./protocol-deliveries.ts";
 import { requestFields, type RequestValidators } from "./validate-command.ts";
 import {

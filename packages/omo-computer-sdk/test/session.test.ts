@@ -56,6 +56,28 @@ test("a failed step preserves earlier evidence and never sends the tail", async 
   expect(sent).toBe(2)
 })
 
+test("the cell stops at the first step whose effect did not hold and refunds the unsent tail", async () => {
+  let sent = 0
+  const noop: ActionReport = { ...receipt("b"), effect: "suspected_noop" }
+  const sdk = createComputerSdk(
+    {
+      backend: "fake",
+      async request() {
+        return ++sent === 2 ? noop : receipt(String(sent))
+      },
+    },
+    { callBudget: 4 },
+  )
+  await expect(sdk.batch("stop", [type, type, type])).resolves.toMatchObject({
+    stop: { step: 2, effect: "suspected_noop" },
+    value: [receipt("1"), noop],
+    report: noop,
+    auditIds: ["1", "b"],
+  })
+  expect(sent).toBe(2)
+  await expect(sdk.chain("tail", [type, type])).resolves.toMatchObject({ stop: null })
+})
+
 test("the session budget refuses a whole oversized chain without spending it", async () => {
   let sent = 0
   const sdk = createComputerSdk(

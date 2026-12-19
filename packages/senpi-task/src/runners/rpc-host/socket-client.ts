@@ -6,6 +6,7 @@ import { overloadedRedialDelay, waitBeforeRedial } from "./host-refusal"
 import type { RpcObject, RpcRequest } from "./socket-auth"
 
 export { createJsonlLines, parseJsonObjectLine } from "./jsonl-lines"
+export { currentThreadCode, refusalRetryAfter, RpcHostRefusalError } from "./host-refusal"
 export { authenticateRpcHost, authRequiredError, RpcIdentityError } from "./socket-auth"
 export type { RpcObject, RpcRequest } from "./socket-auth"
 export { openRpcSocketStream, RpcStreamError } from "./socket-stream"
@@ -92,6 +93,26 @@ type CallerStallMeter = {
   resume(): void
 }
 
+const activeProbes = new Set<() => void>()
+let sharedProbe: ReturnType<typeof setInterval> | undefined
+
+function attachStallProbe(tick: () => void): () => void {
+  activeProbes.add(tick)
+  if (sharedProbe === undefined) {
+    sharedProbe = setInterval(() => {
+      for (const fn of activeProbes) fn()
+    }, STALL_PROBE_MS)
+    sharedProbe.unref?.()
+  }
+  return () => {
+    activeProbes.delete(tick)
+    if (activeProbes.size === 0 && sharedProbe !== undefined) {
+      clearInterval(sharedProbe)
+      sharedProbe = undefined
+    }
+  }
+}
+
 /**
  * Milliseconds this process's event loop was blocked while a conversation was waiting on the clock: every look later than
  * its period plus the tolerance adds the excess. A conversation's deadline is moved by exactly that much.
@@ -102,7 +123,7 @@ function callerStallMeter(): CallerStallMeter {
   let stallCount = 0
   let recovered = true
   let lastProbe = last
-  let probe: ReturnType<typeof setInterval> | undefined
+  let detach: (() => void) | undefined
   const look = (probeTick = false) => {
     const now = performance.now()
     const excess = Math.max(0, now - last - STALL_PROBE_MS - STALL_TOLERANCE_MS)
@@ -120,26 +141,28 @@ function callerStallMeter(): CallerStallMeter {
     last = now
     return stalled
   }
+  const onTick = () => {
+    look(true)
+  }
   const resume = () => {
-    if (probe !== undefined) return
+    if (detach !== undefined) return
     last = performance.now()
     lastProbe = last
-    probe = setInterval(() => look(true), STALL_PROBE_MS)
-    probe.unref?.()
+    detach = attachStallProbe(onTick)
   }
   resume()
   return {
-    total: () => (probe === undefined ? stalled : look()),
+    total: () => (detach === undefined ? stalled : look()),
     stalls: () => {
-      if (probe !== undefined) look()
+      if (detach !== undefined) look()
       return stallCount
     },
     recovered: () => recovered,
     pause: () => {
-      if (probe === undefined) return
+      if (detach === undefined) return
       look()
-      clearInterval(probe)
-      probe = undefined
+      detach()
+      detach = undefined
     },
     resume,
   }
@@ -239,29 +262,34 @@ async function converse<T>(
     answered = true
     diagnostic?.at("response-bytes")
     buffer += decoder.write(chunk)
-    for (let newline = buffer.indexOf("\n"); newline >= 0; newline = buffer.indexOf("\n")) {
-      diagnostic?.at("response-frame")
-      const line = buffer.slice(0, newline)
-      buffer = buffer.slice(newline + 1)
-      if (line.trim() === "") continue
-      let frame: unknown
-      // A line that is not JSON (stray host output) is never the reply; it is skipped like a broadcast.
-      try {
-        frame = JSON.parse(line)
-      } catch {
-        continue
+    let start = 0
+    try {
+      for (let newline = buffer.indexOf("\n", start); newline >= 0; newline = buffer.indexOf("\n", start)) {
+        diagnostic?.at("response-frame")
+        const line = buffer.slice(start, newline)
+        start = newline + 1
+        if (line.trim() === "") continue
+        let frame: unknown
+        // A line that is not JSON (stray host output) is never the reply; it is skipped like a broadcast.
+        try {
+          frame = JSON.parse(line)
+        } catch {
+          continue
+        }
+        if (typeof frame !== "object" || frame === null) continue
+        if (!("id" in frame) || frame.id !== pending?.id) {
+          options.listen?.frame(frame as RpcObject)
+          continue
+        }
+        const waiter = pending
+        pending = undefined
+        clear()
+        // A subscription between requests waits only for frames, so nothing needs the clock (#14624 review L2).
+        if (options.listen !== undefined) meter.pause()
+        waiter?.resolve(frame as RpcObject)
       }
-      if (typeof frame !== "object" || frame === null) continue
-      if (!("id" in frame) || frame.id !== pending?.id) {
-        options.listen?.frame(frame as RpcObject)
-        continue
-      }
-      const waiter = pending
-      pending = undefined
-      clear()
-      // A subscription between requests waits only for frames, so nothing needs the clock (#14624 review L2).
-      if (options.listen !== undefined) meter.pause()
-      waiter?.resolve(frame as RpcObject)
+    } finally {
+      if (start > 0) buffer = buffer.slice(start)
     }
   })
   const request: RpcRequest = async (command, timeoutMs = options.timeoutMs) => {

@@ -50,7 +50,7 @@ const CLOSE_AFTER_KILL_MS = 10_000
 const SECRET_ENV_KEY = /TOKEN|SECRET|PASSWORD|COOKIE|CREDENTIAL|API_KEY|AUTHORIZATION/i
 const SECRET_FIELD = /credential_digest|token|password|secret|api[_-]?key|authorization|cookie/i
 // Only the driver's own fixture outputs are evidence. Sandbox trees, auth files and env dumps never are.
-const SCENARIO_FILES = ["verdict.json", "task.json", "task.jsonl.log", "stdout.json.log", "stderr.log"]
+const SCENARIO_FILES = ["verdict.json", "task.json", "task.jsonl.log", "stdout.json.log", "stderr.log", "debug.log"]
 
 function redactor(env: NodeJS.ProcessEnv): (text: string) => string {
   const values = Object.entries(env)
@@ -405,6 +405,7 @@ export async function runFallbackDriver(options: FallbackDriverOptions): Promise
           `task: ${evidenceOrReason(outDir, `${dir}/task.json`).slice(-SECTION_TAIL_CHARS)}`,
           `events tail: ${evidenceOrReason(outDir, `${dir}/task.jsonl.log`).slice(-SECTION_TAIL_CHARS)}`,
           `stderr tail: ${evidenceOrReason(outDir, `${dir}/stderr.log`).slice(-SECTION_TAIL_CHARS)}`,
+          `debug log tail: ${evidenceOrReason(outDir, `${dir}/debug.log`).slice(-SECTION_TAIL_CHARS)}`,
         ].join("\n")
       }),
     ].join("\n"),

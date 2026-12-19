@@ -12,6 +12,7 @@ import { resolveAgentHome } from "../agent-home/resolve-agent-home"
 import { isOtlpEvent, OTLP_SPANS, projectOtlpEvent } from "./otlp-projection"
 import type { TransportInput } from "./otlp"
 import { invalidateInstallIngestKey, resolveInstallIngestKey } from "./ingest-key"
+import { OMO_NATIVE_SCHEMA_VERSION } from "./product-identity"
 
 /**
  * The dual-send dedupe (#15811): while the native PostHog transport is live, every record carries
@@ -105,7 +106,7 @@ export async function createSenpiOtlpTransport(
       "service.version": version,
       "service.instance.id": randomBytes(16).toString("hex"),
       "omo.install.hash": message.distinctId,
-      "omo.schema.version": 4,
+      "omo.schema.version": OMO_NATIVE_SCHEMA_VERSION,
       "omo.surface": properties["surface"] === "desktop" ? "desktop" : "cli",
       "omo.ci": properties["ci"] === true,
       "os.type": os === "win32" ? "windows" : os,

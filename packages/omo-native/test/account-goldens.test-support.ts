@@ -2,6 +2,12 @@ import { cpSync, existsSync, mkdirSync, mkdtempSync, readFileSync, realpathSync,
 import { tmpdir } from "node:os"
 import { join, resolve } from "node:path"
 import { buildServiceAuth } from "../../../script/build-service-auth"
+import { startFakeOwner } from "../../device-service-core/test/local-api/conformance/fake-owner.ts"
+import { refuse } from "../../device-service-core/test/local-api/conformance/fake-owner-state.ts"
+import { defaultWorld } from "../../device-service-core/test/local-api/conformance/world.ts"
+
+/** The reason a `refuses-adopt` device service gives for refusing the key handover. */
+export const REFUSED_ADOPT = "synthetic adopt refusal"
 
 export const CANARY = {
   accessToken: "golden-canary-access-token",
@@ -45,6 +51,10 @@ export type GoldenCase = {
   readonly helper?: "ready" | "missing"
   /** The account service origin the entry is given; absent, the case's own fake service on the loopback address. */
   readonly origin?: string
+  /**
+   * A device service under HOME that holds no device and refuses the key handover (omo#14471); absent, none is there.
+   */
+  readonly deviceService?: "refuses-adopt"
   readonly steps: readonly Step[]
 }
 export type Observed = {
@@ -190,6 +200,22 @@ async function runCase(golden: GoldenCase): Promise<CaseRun> {
   mkdirSync(runtimeDir, { recursive: true })
   const storeFile = join(home, ".golden-store.json")
   writeFileSync(storeFile, JSON.stringify(STORES[golden.store]))
+  if (golden.deviceService === "refuses-adopt") {
+    const stateDir = join(home, ".omo", "device-service")
+    mkdirSync(stateDir, { recursive: true, mode: 0o700 })
+    const world = defaultWorld()
+    const owner = await startFakeOwner({
+      stateDir,
+      world: {
+        ...world,
+        service_version: "0.1.3",
+        status: { ...world.status, device: null, state: "sign_in_required" },
+      },
+      intercept: (_state, _conn, request) =>
+        request.type === "device.adopt" ? refuse("internal", REFUSED_ADOPT) : undefined,
+    })
+    onFinished(() => owner.stop())
+  }
   const observed: Observed[] = []
   for (const step of golden.steps) {
     const requests: string[] = []
