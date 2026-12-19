@@ -502,10 +502,10 @@
           },
           "apply": {
            "type": "boolean",
-           "description": "Merge the child's changes into this checkout when it completes; false keeps the patch/branch artifacts only."
+           "description": "Merge the child's changes into this checkout when it completes; false keeps the patch/branch artifacts only. Without isolation, false is ignored and true is refused."
           },
           "merge": {
-           "description": "Merge strategy for an isolated child; defaults to task.isolation.merge.",
+           "description": "Merge strategy for an isolated child; defaults to task.isolation.merge. Without isolation, the default is ignored and a different strategy is refused.",
            "type": "string",
            "enum": [
             "patch",
@@ -562,10 +562,10 @@
              },
              "apply": {
               "type": "boolean",
-              "description": "Merge the child's changes into this checkout when it completes; false keeps the patch/branch artifacts only."
+              "description": "Merge the child's changes into this checkout when it completes; false keeps the patch/branch artifacts only. Without isolation, false is ignored and true is refused."
              },
              "merge": {
-              "description": "Merge strategy for an isolated child; defaults to task.isolation.merge.",
+              "description": "Merge strategy for an isolated child; defaults to task.isolation.merge. Without isolation, the default is ignored and a different strategy is refused.",
               "type": "string",
               "enum": [
                "patch",
@@ -1450,10 +1450,10 @@
           },
           "apply": {
            "type": "boolean",
-           "description": "Merge the child's changes into this checkout when it completes; false keeps the patch/branch artifacts only."
+           "description": "Merge the child's changes into this checkout when it completes; false keeps the patch/branch artifacts only. Without isolation, false is ignored and true is refused."
           },
           "merge": {
-           "description": "Merge strategy for an isolated child; defaults to task.isolation.merge.",
+           "description": "Merge strategy for an isolated child; defaults to task.isolation.merge. Without isolation, the default is ignored and a different strategy is refused.",
            "type": "string",
            "enum": [
             "patch",
@@ -1510,10 +1510,10 @@
              },
              "apply": {
               "type": "boolean",
-              "description": "Merge the child's changes into this checkout when it completes; false keeps the patch/branch artifacts only."
+              "description": "Merge the child's changes into this checkout when it completes; false keeps the patch/branch artifacts only. Without isolation, false is ignored and true is refused."
              },
              "merge": {
-              "description": "Merge strategy for an isolated child; defaults to task.isolation.merge.",
+              "description": "Merge strategy for an isolated child; defaults to task.isolation.merge. Without isolation, the default is ignored and a different strategy is refused.",
               "type": "string",
               "enum": [
                "patch",
@@ -2407,10 +2407,10 @@
         },
         "apply": {
          "type": "boolean",
-         "description": "Merge the child's changes into this checkout when it completes; false keeps the patch/branch artifacts only."
+         "description": "Merge the child's changes into this checkout when it completes; false keeps the patch/branch artifacts only. Without isolation, false is ignored and true is refused."
         },
         "merge": {
-         "description": "Merge strategy for an isolated child; defaults to task.isolation.merge.",
+         "description": "Merge strategy for an isolated child; defaults to task.isolation.merge. Without isolation, the default is ignored and a different strategy is refused.",
          "type": "string",
          "enum": [
           "patch",
@@ -2467,10 +2467,10 @@
            },
            "apply": {
             "type": "boolean",
-            "description": "Merge the child's changes into this checkout when it completes; false keeps the patch/branch artifacts only."
+            "description": "Merge the child's changes into this checkout when it completes; false keeps the patch/branch artifacts only. Without isolation, false is ignored and true is refused."
            },
            "merge": {
-            "description": "Merge strategy for an isolated child; defaults to task.isolation.merge.",
+            "description": "Merge strategy for an isolated child; defaults to task.isolation.merge. Without isolation, the default is ignored and a different strategy is refused.",
             "type": "string",
             "enum": [
              "patch",
@@ -3286,10 +3286,10 @@
         },
         "apply": {
          "type": "boolean",
-         "description": "Merge the child's changes into this checkout when it completes; false keeps the patch/branch artifacts only."
+         "description": "Merge the child's changes into this checkout when it completes; false keeps the patch/branch artifacts only. Without isolation, false is ignored and true is refused."
         },
         "merge": {
-         "description": "Merge strategy for an isolated child; defaults to task.isolation.merge.",
+         "description": "Merge strategy for an isolated child; defaults to task.isolation.merge. Without isolation, the default is ignored and a different strategy is refused.",
          "type": "string",
          "enum": [
           "patch",
@@ -3346,10 +3346,10 @@
            },
            "apply": {
             "type": "boolean",
-            "description": "Merge the child's changes into this checkout when it completes; false keeps the patch/branch artifacts only."
+            "description": "Merge the child's changes into this checkout when it completes; false keeps the patch/branch artifacts only. Without isolation, false is ignored and true is refused."
            },
            "merge": {
-            "description": "Merge strategy for an isolated child; defaults to task.isolation.merge.",
+            "description": "Merge strategy for an isolated child; defaults to task.isolation.merge. Without isolation, the default is ignored and a different strategy is refused.",
             "type": "string",
             "enum": [
              "patch",
