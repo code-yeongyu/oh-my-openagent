@@ -7,6 +7,12 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+## [5.1.165] - 2026-12-19
+
+### Changed
+
+- Pin OmO's Senpi engine and companion packages to 2026.12.19-12. ([#17297](https://github.com/code-yeongyu/oh-my-openagent/pull/17297))
+
 ## [5.1.163] - 2026-12-19
 
 ### Changed
