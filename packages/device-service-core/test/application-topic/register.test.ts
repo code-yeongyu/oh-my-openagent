@@ -172,7 +172,8 @@ describe("registering an application topic", () => {
       })
     })
     await within(5_000, "primary listener stops registration", (resolve) => void done.then(() => resolve(undefined)))
-    await new Promise((resolve) => setTimeout(resolve, 30))
+    await Promise.resolve()
+    await Promise.resolve()
     expect(seen).toEqual(["primary:1"])
   })
 
