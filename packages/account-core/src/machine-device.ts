@@ -99,7 +99,7 @@ export async function refuseSecondMachineDevice(
   if (damaged !== "uncertain") {
     const decision = decideMachineSignIn(damaged ?? "missing", undefined, held)
     if (decision.kind === "held_by_device_service") {
-      // No service API can bind a fresh grant to the held identity. Stop before requesting even a code.
+      // The service cannot bind a fresh grant to the held identity, so refuse before requesting a code.
       throw new MachineHeldByDeviceService(
         `The device service holds ${terminalText(decision.device.name)}, but omo has no usable sign-in. ${HELD_RECOVERY}`,
       )
