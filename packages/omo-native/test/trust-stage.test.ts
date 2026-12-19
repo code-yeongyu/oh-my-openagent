@@ -11,6 +11,7 @@ import {
   type EnhancedKeyUsage,
   type WindowsCertificate,
 } from "../engine-trust-policy"
+import { trustAcquisitionBudgetMs } from "../trust-acquisition"
 import { runTrustStage, type TrustStageOptions } from "../trust-stage"
 import { issueCertificates } from "./trust-certificate-fixtures"
 import { usePrivateTmpdir } from "./trust-private-tmpdir"
@@ -402,23 +403,32 @@ test("failed addressed handoff preserves recorded originals and recovers only U"
   expect(refused).toMatchObject({ action: "refuse", code: "trust-user-extras-unrecoverable" })
 })
 
+// Test policy separately from storage: Windows drive letters contain the POSIX directory-list separator.
+test.each(["linux", "darwin", "win32"] as const)("%s trust budgets follow the launch kind", (platform) => {
+  const budget = (...args: string[]) => trustAcquisitionBudgetMs(trustLaunchKind(args), platform)
+  const interactive = platform === "win32" ? 20_000 : 1500
+  expect(budget()).toBe(interactive)
+  expect(budget("--continue")).toBe(interactive)
+  expect(budget("--mode", "rpc")).toBe(interactive)
+  expect(budget("host", "ensure")).toBe(1500)
+  expect(budget("-p")).toBe(20_000)
+  expect(budget("trust", "ensure", "--json")).toBe(1500)
+  expect(budget("trust", "ensure", "--json", "--wait")).toBe(20_000)
+})
+
+const interactiveBudget = process.platform === "win32" ? 20_000 : 1500
 test.each([
-  ["linux", [], 1500],
-  ["darwin", [], 1500],
-  ["win32", [], 20_000],
-  ["win32", ["--continue"], 20_000],
-  ["win32", ["--mode", "rpc"], 20_000],
-  ["win32", ["host", "ensure"], 1500],
-  ["win32", ["-p"], 20_000],
-  ["linux", ["host", "ensure"], 1500],
-  ["linux", ["-p"], 20_000],
-] as const)("%s launch %j bounds acquisition at %i ms and keeps fallback closure", async (platform, args, expected) => {
+  [[], interactiveBudget],
+  [["--continue"], interactiveBudget],
+  [["--mode", "rpc"], interactiveBudget],
+  [["host", "ensure"], 1500],
+  [["-p"], 20_000],
+] as const)("launch %j bounds acquisition at %i milliseconds and keeps fallback closure", async (args, expected) => {
   const dir = await directory()
   let budget = 0
   let marker: EngineTrustMarker | undefined
   await runTrustStage({
     args,
-    platform,
     directory: dir,
     env: {},
     loadedExtra: () => [],

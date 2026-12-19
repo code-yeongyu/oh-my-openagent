@@ -97,18 +97,13 @@ test.each([
 })
 
 test.each([
-  ["linux", [], 1500],
-  ["linux", ["--wait"], 20_000],
-  ["darwin", [], 1500],
-  ["darwin", ["--wait"], 20_000],
-  ["win32", [], 1500],
-  ["win32", ["--wait"], 20_000],
+  [[], 1500],
+  [["--wait"], 20_000],
 ] as const)(
-  "%s trust ensure %j imports with a %i ms budget, prints the 5.2 fields and never execs",
-  async (platform, args, expected) => {
+  "trust ensure %j imports with a %i ms budget, prints the 5.2 fields and never execs",
+  async (args, expected) => {
     const dir = await directory()
     const { result, out, budget } = await ensure(dir, ["--json", ...args], {
-      platform,
       env: { OMO_EXTRA_CA_CERTIFICATES: extra, SENPI_ENGINE_TRUST_HOP: "1" },
     })
     expect(result).toEqual({ action: "ensure" })

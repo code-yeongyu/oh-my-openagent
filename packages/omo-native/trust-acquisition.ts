@@ -18,6 +18,7 @@ import {
   encodeBundledRootsForHelper,
   windowsTrustHelperEnvironment,
 } from "./windows-trust-helper"
+import type { trustLaunchKind } from "./compile-args"
 import type { DefaultFileDropEntry, FallbackReason, TrustDiagnosticEntry } from "./trust-diagnostics"
 
 /** 4.4 item 6: the one OpenSSL default-file drop of a generation, as `trust ensure --json` reports it. */
@@ -44,7 +45,15 @@ export interface TrustAcquisitionOptions {
   readonly deadline?: (expire: () => void, milliseconds: number) => () => void
 }
 /** Also enforced independently by the native helper's watchdog. */
-export const TRUST_ACQUISITION_CAP_MS = 20_000
+const TRUST_ACQUISITION_CAP_MS = 20_000
+
+/** Windows chain building can take seconds. Give a fresh selection time rather than caching roots across launches. */
+export function trustAcquisitionBudgetMs(kind: ReturnType<typeof trustLaunchKind>, platform: NodeJS.Platform): number {
+  return kind === "one-shot-network" || (kind === "long-lived" && platform === "win32")
+    ? TRUST_ACQUISITION_CAP_MS
+    : 1500
+}
+
 const MAX_BYTES = 8 * 1024 * 1024
 const linuxPaths = [
   "/etc/ssl/certs/ca-certificates.crt",
