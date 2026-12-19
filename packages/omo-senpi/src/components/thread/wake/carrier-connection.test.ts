@@ -9,7 +9,7 @@ import { join } from "node:path"
 import { resolveRpcSocketTransport } from "@oh-my-opencode/senpi-task/rpc-socket-client"
 
 import { createCarrier } from "./carrier"
-import { connectCarrierHost } from "./carrier-connection"
+import { type CarrierHostConnection, connectCarrierHost } from "./carrier-connection"
 
 const dirs: string[] = []
 const servers: Server[] = []
@@ -96,6 +96,16 @@ function handleFrames(
   })
 }
 
+// Bun's rejects.toThrow pumps a nested event loop. Let Windows named-pipe I/O settle on the normal loop first.
+async function expectStateFailure(conn: CarrierHostConnection, message: RegExp): Promise<void> {
+  const error = await conn.request({ type: "get_state", sessionId: "s1" }).then(
+    () => undefined,
+    (cause: unknown) => cause,
+  )
+  expect(error).toBeInstanceOf(Error)
+  expect(error).toMatchObject({ message: expect.stringMatching(message) })
+}
+
 describe("connectCarrierHost fault and resource cleanup", () => {
   test("#given an engine host that sends malformed JSON #when a request is in flight #then the request rejects cleanly, closed resolves, and the peer socket closes without crashing", async () => {
     let peerClosed!: () => void
@@ -111,7 +121,7 @@ describe("connectCarrierHost fault and resource cleanup", () => {
     })
 
     const conn = await connectCarrierHost({ socket: socketPath, keyRoot: () => dir, requestTimeoutMs: 5_000 })
-    await expect(conn.request({ type: "get_state", sessionId: "s1" })).rejects.toThrow(/malformed JSON/i)
+    await expectStateFailure(conn, /malformed JSON/i)
     await conn.closed
     await peerClosedPromise
   })
@@ -189,7 +199,7 @@ describe("connectCarrierHost fault and resource cleanup", () => {
       requestTimeoutMs: 5_000,
       maxLineBytes: 512,
     })
-    await expect(conn.request({ type: "get_state", sessionId: "s1" })).rejects.toThrow(/exceeding 512 bytes/i)
+    await expectStateFailure(conn, /exceeding 512 bytes/i)
     await conn.closed
     await peerClosedPromise
   })
