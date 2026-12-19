@@ -82,7 +82,9 @@ export async function pinVerifiedCopy(source: string, verify: SignatureChecker, 
     const partial = `${path}.${randomUUID()}`
     await copyFile(source, partial, constants.COPYFILE_EXCL)
     try {
-      await chmod(partial, 0o500)
+      // Windows maps 0500 to READONLY, which blocks the next atomic rename over this file.
+      // Set the mode on the private staging file only, never on the existing trusted path.
+      await chmod(partial, process.platform === "win32" ? 0o700 : 0o500)
       if ((await verify(partial)) !== "valid") return { kind: "invalid" }
       await rename(partial, path)
       await checkPinnedPath(path)

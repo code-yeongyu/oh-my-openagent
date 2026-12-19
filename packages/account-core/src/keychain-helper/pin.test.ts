@@ -47,6 +47,8 @@ describe("pinned helper copies (#11586 review LOWs)", () => {
     const target = join(pins, "omo-keychain")
     expect(first).toEqual({ kind: "pinned", path: target })
     const original = lstatSync(target)
+    if (posixPermissions) expect(original.mode & 0o777).toBe(0o500)
+    else expect(original.mode & 0o200).toBe(0o200)
     writeFileSync(source, "signed helper, new build")
     const third = await pinVerifiedCopy(source, alwaysValid, pins)
     expect(third).toEqual(first)
@@ -77,9 +79,10 @@ describe("pinned helper copies (#11586 review LOWs)", () => {
     writeFileSync(source, "signed helper")
     const first = await pinVerifiedCopy(source, alwaysValid, pins)
     if (first.kind !== "pinned") throw new Error(`expected pinned, got ${first.kind}`)
+    const installedMode = lstatSync(first.path).mode & 0o777
     chmodSync(first.path, 0o700)
     writeFileSync(first.path, "tampered")
-    chmodSync(first.path, 0o500)
+    chmodSync(first.path, installedMode)
     const matchesSource = async (path: string) =>
       readFileSync(path, "utf8") === "signed helper" ? ("valid" as const) : ("invalid" as const)
     const second = await pinVerifiedCopy(source, matchesSource, pins)
@@ -228,7 +231,7 @@ describe("pinned helper copies (#11586 review LOWs)", () => {
     expect(readFileSync(other, "utf8")).toBe("do not replace")
   })
 
-  test.skipIf(!posixPermissions)("a failed upgrade never removes the verified previous build", async () => {
+  test("a failed upgrade never removes the verified previous build", async () => {
     const root = tempRoot()
     const source = join(root, "source")
     const pins = join(root, "pins")
