@@ -25,7 +25,7 @@ jobs:
 
       - uses: oven-sh/setup-bun@v2
         with:
-          bun-version: "1.4.4"
+          bun-version: "1.5.0"
 
       # #16932: refuses a PR with 0 changed files and a "pin Senpi <version>" PR whose package.json and bun.lock do
       # not pin that version. The base branch's copy judges the PR, so a PR cannot change its own verdict.
