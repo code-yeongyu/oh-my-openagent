@@ -7,6 +7,14 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+## [5.1.161] - 2026-12-19
+
+### Fixed
+
+- When an interactive launch removes a legacy sign-in file, omo now asks you once to review your devices and run `omo login`. Removing the file does not revoke the old device. Commands and redirected sessions stay quiet. ([#17289](https://github.com/code-yeongyu/oh-my-openagent/pull/17289))
+- A memory run that hits its deadline now reports a timeout even if the system clock moves back before the child exits. ([#17286](https://github.com/code-yeongyu/oh-my-openagent/pull/17286))
+- Interactive Windows sessions now allow larger certificate stores time to load. If there are no extra certificates, startup no longer asks Bun to read an empty CA bundle. ([#17275](https://github.com/code-yeongyu/oh-my-openagent/pull/17275))
+
 ## [5.1.160] - 2026-12-19
 
 ---
