@@ -7,6 +7,25 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+## [5.1.165] - 2026-12-19
+
+### Changed
+
+- Pin OmO's Senpi engine and companion packages to 2026.12.19-12. ([#17297](https://github.com/code-yeongyu/oh-my-openagent/pull/17297))
+
+## [5.1.163] - 2026-12-19
+
+### Changed
+
+- Pin OmO's Senpi engine and companion packages to 2026.12.19-11. ([#17296](https://github.com/code-yeongyu/oh-my-openagent/pull/17296))
+- Pin OmO's Senpi engine and companion packages to 2026.12.19-10. ([#17292](https://github.com/code-yeongyu/oh-my-openagent/pull/17292))
+- Developer installs now use the declarations bundled with js-yaml 5 instead of also installing the v4 types. ([#17263](https://github.com/code-yeongyu/oh-my-openagent/pull/17263))
+
+### Fixed
+
+- Release stamping now rebases fragment-relative Markdown links for the root changelog and package change-log outputs, while the PR gate applies the same fail-closed validation before merge. ([#17293](https://github.com/code-yeongyu/oh-my-openagent/pull/17293))
+- The device service client bundled with the CLI is the same upstream revision the desktop app uses again, so a fix in one reaches the other. ([#17090](https://github.com/code-yeongyu/oh-my-openagent/issues/17090)) ([#17285](https://github.com/code-yeongyu/oh-my-openagent/pull/17285))
+
 ## [5.1.161] - 2026-12-19
 
 ### Fixed
