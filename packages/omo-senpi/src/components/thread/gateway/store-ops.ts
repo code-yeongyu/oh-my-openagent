@@ -1548,11 +1548,39 @@ export function deliveryView(
 
 export function listDeliveries(
   ctx: StoreContext,
-  filter: { readonly target_durable_id?: string; readonly root_id?: string },
+  filter: {
+    readonly target_durable_id?: string
+    readonly root_id?: string
+    readonly states?: readonly DeliveryRow["state"][]
+  },
 ): DeliveryRow[] {
+  const states = filter.states
+  if (states !== undefined && states.length === 0) return []
+  const stateClause =
+    states === undefined
+      ? ""
+      : states.length === 1
+        ? " AND state = ?"
+        : ` AND state IN (${states.map(() => "?").join(", ")})`
+  const stateParams: readonly SqlValue[] = states ?? []
   if (filter.target_durable_id !== undefined)
-    return selectRows(ctx, "target_durable_id = ?", [filter.target_durable_id], "seq")
-  if (filter.root_id !== undefined) return selectRows(ctx, "root_id = ?", [filter.root_id], "created_at, seq")
+    return selectRows(
+      ctx,
+      `target_durable_id = ?${stateClause}`,
+      [filter.target_durable_id, ...stateParams],
+      // For multi-state IN (...), `+seq` prevents SQLite from picking UNIQUE(target_durable_id, seq) to avoid the
+      // tiny sort and instead drives the lookup through deliveries_target_state_seq(target_durable_id, state, seq).
+      states !== undefined && states.length > 1 ? "+seq" : "seq",
+    )
+  if (filter.root_id !== undefined)
+    return selectRows(ctx, `root_id = ?${stateClause}`, [filter.root_id, ...stateParams], "created_at, seq")
+  if (states !== undefined)
+    return selectRows(
+      ctx,
+      states.length === 1 ? "state = ?" : `state IN (${states.map(() => "?").join(", ")})`,
+      stateParams,
+      "created_at, seq",
+    )
   return selectRows(ctx, "1 = 1", [], "created_at, seq")
 }
 
