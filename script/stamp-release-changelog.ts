@@ -17,7 +17,7 @@ import {
 } from "./changelog-fragments"
 import { stampUnreleased } from "./changelog-release-notes"
 import { assembleRelease } from "./changelog-release-assembly.ts"
-import { compileBlocks, splitFragment } from "./package-log-blocks.ts"
+import { compileBlocks, rebaseMarkdownLinks, splitFragment } from "./package-log-blocks.ts"
 
 async function main(): Promise<void> {
   const version = process.argv[2]
@@ -83,7 +83,10 @@ export function renderReleaseLogs(
 ) {
   const compiled = compileBlocks(fragments, readLog)
   const preambles = fragments
-    .map((fragment) => ({ pr: fragment.pr, content: splitFragment(fragment.content).preamble }))
+    .map((fragment) => ({
+      pr: fragment.pr,
+      content: rebaseMarkdownLinks(splitFragment(fragment.content).preamble, "changes/unreleased", "."),
+    }))
     .filter((fragment) => fragment.content !== "")
   if (preambles.length === 0)
     throw new Error(`no CHANGELOG paragraph in any fragment under ${FRAGMENT_DIR}/ to release`)

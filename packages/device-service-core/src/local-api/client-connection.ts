@@ -1,4 +1,4 @@
-// Vendored from sisyphuslabs/omo-relay-daemon@eada9b6f55ec7743bf000c6e18d1e844c4b364cb packages/local-api/src/client-connection.ts
+// Vendored from sisyphuslabs/omo-relay-daemon@dbc3ff7841c93b901476842f242d4bc9fb711604 packages/local-api/src/client-connection.ts
 import { LocalApiError } from "./errors.ts";
 import { encodeLine, LineDecoder, parseLine } from "./framing.ts";
 import { lineBytes, LOCAL_INLINE_MAX } from "./limits.ts";
@@ -18,7 +18,13 @@ type Pending = {
 
 // Arms `expire` to run after `ms` and returns its cancel; tests inject one to fire an expiry without waiting.
 export type DeadlineTimer = (expire: () => void, ms: number) => () => void;
-export type RequestDeadline = { readonly timer: DeadlineTimer; readonly ms: number };
+// `expiredHoldMs` (#1116): how long a timed-out request's id still takes a late answer quietly. Unset, it does for the
+// life of the connection (the default); set, the id is forgotten after that long and a later answer is a stray line.
+export type RequestDeadline = {
+  readonly timer: DeadlineTimer;
+  readonly ms: number;
+  readonly expiredHoldMs?: number;
+};
 // #1643: a request leaves the pending map when it settles, answered or timed out; nothing of it is kept afterwards.
 // Ids are minted in order and never reused, so an answer to an id this connection sent that is no longer pending is a
 // late answer to a timed-out request and is dropped; an answer to an id it never sent is a protocol violation.
@@ -34,6 +40,7 @@ export class ClientConnection {
   readonly #transport: Transport;
   readonly #onEvent: (event: LocalEvent) => void;
   readonly #pending = new Map<string, Pending>();
+  readonly #expired = new Set<string>();
   readonly closed: Promise<void>;
   readonly #first: Promise<unknown>;
   #resolveFirst: ((message: unknown) => void) | undefined;
@@ -120,6 +127,7 @@ export class ClientConnection {
     return new Promise<ResponseData[T]>((resolve, reject) => {
       const cancel = this.#deadline.timer(() => {
         if (!this.#pending.delete(id)) return;
+        this.#holdExpired(id);
         reject(new LocalApiError("request_timeout", `the owner did not answer ${type} in time`));
       }, this.#deadline.ms);
       this.#pending.set(id, {
@@ -182,7 +190,15 @@ export class ClientConnection {
   }
 
   #sent(id: string): boolean {
+    if (this.#deadline.expiredHoldMs !== undefined) return this.#expired.has(id);
     return MINTED_ID.test(id) && Number(id) < this.#nextId;
+  }
+
+  #holdExpired(id: string): void {
+    const holdMs = this.#deadline.expiredHoldMs;
+    if (holdMs === undefined) return;
+    this.#expired.add(id);
+    this.#deadline.timer(() => this.#expired.delete(id), holdMs);
   }
 
   #violation(detail: string): void {

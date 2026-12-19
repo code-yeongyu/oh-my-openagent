@@ -3,11 +3,11 @@
 // `trust-tmpdir-unsafe` refusal and one stderr line that names the first unsafe directory, what is wrong with it, and
 // what to do, instead of dying with an uncaught error and a stack trace. A private ancestor reaches the next stage.
 import { afterAll, afterEach, beforeAll, describe, expect, mock, test } from "bun:test"
-import { chmod, mkdir, mkdtemp, realpath, rm, writeFile } from "node:fs/promises"
+import { chmod, mkdir, mkdtemp, readdir, realpath, rm, writeFile } from "node:fs/promises"
 import { tmpdir } from "node:os"
-import { join } from "node:path"
+import { delimiter, join } from "node:path"
 import { runTrustStage } from "../trust-stage"
-import { unsafeAncestorProblem } from "../trust-generation"
+import { temporaryTrustDirectory, unsafeAncestorProblem } from "../trust-generation"
 import { usePrivateTmpdir } from "./trust-private-tmpdir"
 
 usePrivateTmpdir()
@@ -114,6 +114,24 @@ test.skipIf(process.platform === "win32")(
     ])
   },
 )
+
+test("a trust fallback with the directory-list separator refuses without leaking a temporary directory", async () => {
+  const temporary = await mkdtemp(join(root, `bad${delimiter}path-`))
+  const previous = ["TMPDIR", "TEMP", "TMP"].map((name) => [name, process.env[name]] as const)
+  for (const [name] of previous) process.env[name] = temporary
+  try {
+    expect(await realpath(tmpdir())).toBe(temporary)
+    await expect(temporaryTrustDirectory(process.platform)).rejects.toMatchObject({
+      code: "trust-path-unrepresentable",
+    })
+    expect(await readdir(temporary)).toEqual([])
+  } finally {
+    for (const [name, value] of previous) {
+      if (value === undefined) delete process.env[name]
+      else process.env[name] = value
+    }
+  }
+})
 
 describe("the named problem of a refused ancestor", () => {
   test.each([
