@@ -482,6 +482,15 @@ export const GATEWAY_MIGRATIONS: readonly (readonly string[])[] = [
     "CREATE INDEX IF NOT EXISTS receipts_delivery_id ON receipts (delivery_id, operation, principal) WHERE delivery_id IS NOT NULL",
     "CREATE INDEX IF NOT EXISTS receipts_remote_delivery_id ON receipts (principal, operation, json_extract(result, '$.delivery_id')) WHERE status = 'completed' AND json_valid(result)",
   ],
+
+  // v22: retention-sweep indexes so runRetentionSweep() never full-scans historical terminal deliveries, causal_roots,
+  // rate_buckets, or active session_meta rows while holding the BEGIN IMMEDIATE write lock.
+  [
+    "CREATE INDEX IF NOT EXISTS deliveries_terminal_retention ON deliveries (updated_at, delivery_id) WHERE state IN ('applied', 'refused')",
+    "CREATE INDEX IF NOT EXISTS causal_roots_expiry ON causal_roots (expires_at, root_id)",
+    "CREATE INDEX IF NOT EXISTS rate_buckets_updated ON rate_buckets (updated_at)",
+    "CREATE INDEX IF NOT EXISTS session_meta_idle ON session_meta (durable_id) WHERE incarnation IS NULL",
+  ],
 ]
 
 /**
@@ -505,7 +514,7 @@ export const GATEWAY_TABLE_REBUILDS: ReadonlyMap<number, string> = new Map([
  * refuse every store newer than their own schema whatever floor it carries.
  */
 const GATEWAY_READER_FLOORS: readonly number[] = [
-  1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12, 13, 14, 14, 14, 14, 14, 14, 14, 14,
+  1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12, 13, 14, 14, 14, 14, 14, 14, 14, 14, 14,
 ]
 
 export const GATEWAY_READER_FLOOR_KEY = "reader_floor"
