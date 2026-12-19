@@ -403,15 +403,22 @@ test("failed addressed handoff preserves recorded originals and recovers only U"
 })
 
 test.each([
-  [[], 1500],
-  [["host", "ensure"], 1500],
-  [["-p"], 20_000],
-] as const)("launch %j bounds acquisition at %i milliseconds and keeps fallback closure", async (args, expected) => {
+  ["linux", [], 1500],
+  ["darwin", [], 1500],
+  ["win32", [], 20_000],
+  ["win32", ["--continue"], 20_000],
+  ["win32", ["--mode", "rpc"], 20_000],
+  ["win32", ["host", "ensure"], 1500],
+  ["win32", ["-p"], 20_000],
+  ["linux", ["host", "ensure"], 1500],
+  ["linux", ["-p"], 20_000],
+] as const)("%s launch %j bounds acquisition at %i ms and keeps fallback closure", async (platform, args, expected) => {
   const dir = await directory()
   let budget = 0
   let marker: EngineTrustMarker | undefined
   await runTrustStage({
     args,
+    platform,
     directory: dir,
     env: {},
     loadedExtra: () => [],
@@ -428,6 +435,37 @@ test.each([
   expect(written.automatic).toBe("fallback")
   expect(written.defaults).not.toBeNull()
   expect(await readFile(required(written.defaults, "fallback closure").file, "utf8")).toBe("")
+})
+
+test("a slow Windows selection reaches the engine; the next launch respects a new distrust decision", async () => {
+  const dir = await directory()
+  const acquire = windowsStore({ roots: ["root"] })
+  for (const disallowed of [false, true]) {
+    let next: NodeJS.ProcessEnv | undefined
+    await runTrustStage({
+      args: ["--continue"],
+      platform: "win32",
+      directory: dir,
+      env: cleanEnv(),
+      loadedExtra: () => [],
+      acquire: async (options) => {
+        if (options.deadlineMs < 3700) return { certificates: [], fallbackReason: "helper-timeout", codes: [] }
+        return disallowed ? windowsStore({ roots: ["root"], disallowed: ["root"] })(options) : acquire(options)
+      },
+      exec: async (_file, _argv, env) => {
+        next = env
+      },
+    })
+    const env = required(next, "trust launch")
+    const marker = trustMarker(env)
+    expect(marker.automatic).toBe("os")
+    expect((await readFile(marker.file, "utf8")).includes(ca.trim())).toBe(!disallowed)
+    expect(env.NODE_EXTRA_CA_CERTS).toBe(disallowed ? undefined : marker.file)
+    const output = await child(env, dir)
+    expect(output.code).toBe(0)
+    expect(JSON.parse(output.stdout).marker).toEqual(marker)
+  }
+  expect((await records(dir)).map((record) => record.action)).toEqual(["import-exec", "import-exec"])
 })
 
 test.each(["native-child", "shell-child"] as const)(

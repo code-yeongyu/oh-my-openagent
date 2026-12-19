@@ -14,6 +14,7 @@ import { reexecProvisionedRuntime } from "./provisioned-handoff"
 import { appendTrustDiagnostic, type TrustDiagnosticEntry, type TrustDiagnosticInput } from "./trust-diagnostics"
 import {
   acquireEngineTrust,
+  TRUST_ACQUISITION_CAP_MS,
   type DefaultFileDrop,
   type TrustAcquisition,
   type TrustAcquisitionOptions,
@@ -250,8 +251,11 @@ export async function runTrustStage(options: TrustStageOptions): Promise<TrustSt
       throw error
     }
     if (user.recognized) codes.push({ code: "trust-generation-recognized" })
+    // Windows chain building can take several seconds on a large store. Allow a fresh
+    // snapshot for the session rather than reusing roots the OS may no longer trust.
+    const waitForStore = kind === "one-shot-network" || (platform === "win32" && kind === "long-lived")
     const imported = await (options.acquire ?? acquireEngineTrust)({
-      deadlineMs: kind === "one-shot-network" ? 20_000 : 1500,
+      deadlineMs: waitForStore ? TRUST_ACQUISITION_CAP_MS : 1500,
       environment: env,
       platform,
       helper: options.helper,
