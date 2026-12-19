@@ -1,5 +1,5 @@
 import { userHomeDir } from "@oh-my-opencode/utils/home-directory"
-import { type CredentialStore, credentialId } from "../keystore"
+import { CredentialStoreError, InvalidCredentialState, type CredentialStore, credentialId } from "../keystore"
 import { type Credentials, serviceOrigin } from "../protocol"
 import { readRecoveryClock, type RecoveryClock } from "../recovery-clock"
 import { eligibleAttempt, eligibleLegacyAttempt } from "../refresh-attempt"
@@ -60,7 +60,14 @@ export async function accountShow(
   input: { readonly account?: string },
 ): Promise<CallOutcome<AccountShown, { readonly code: "invalid_account" }>> {
   if (input.account === "") return refusedWith({ code: "invalid_account" })
-  const current = await deps.store.read()
+  let current: Credentials | null
+  try {
+    current = await deps.store.read()
+  } catch (error) {
+    if (!(error instanceof InvalidCredentialState || error instanceof CredentialStoreError)) throw error
+    // A stale account record without a readable credential is signed out, not already signed in.
+    current = null
+  }
   const sync = input.account === undefined ? {} : { sync: await deps.syncState(input.account) }
   // Where the shared sign-in lives, or would be kept (#7185b): the OS store, or Linux's private state file.
   const storage = deps.store.storage === undefined ? {} : { storage: deps.store.storage() }
@@ -73,5 +80,10 @@ export async function accountShow(
       ...storage,
     })
   const marker = await readSignedOutMarker(signedOutMarkerPath(deps.home ?? userHomeDir(), credentialId(deps.api)))
-  return ok({ signedIn: false, ...(marker === null ? {} : { signedOut: marker }), ...sync, ...storage })
+  return ok({
+    signedIn: false,
+    ...(marker === null ? {} : { signedOut: marker }),
+    ...sync,
+    ...storage,
+  })
 }

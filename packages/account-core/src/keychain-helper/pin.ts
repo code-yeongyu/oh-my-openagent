@@ -1,7 +1,7 @@
 import { createHash } from "node:crypto"
-import { chmod, copyFile, constants, mkdir, readFile, rename, rm, stat } from "node:fs/promises"
-import { homedir } from "node:os"
-import { basename, join } from "node:path"
+import { chmod, copyFile, constants, lstat, mkdir, readFile, rename, rm, stat } from "node:fs/promises"
+import { homedir, tmpdir } from "node:os"
+import { basename, isAbsolute, join, relative, resolve } from "node:path"
 import { omoHomeDir } from "@oh-my-opencode/utils/home-directory"
 import type { SignatureVerdict } from "./signature"
 
@@ -10,9 +10,31 @@ const FIXED_FILE = "omo-keychain"
 const DIGEST_CHARS = 32
 
 async function sourceDigest(source: string): Promise<string> {
-  return createHash("sha256").update(await readFile(source)).digest("hex").slice(0, DIGEST_CHARS)
+  return createHash("sha256")
+    .update(await readFile(source))
+    .digest("hex")
+    .slice(0, DIGEST_CHARS)
 }
 
+function underPath(path: string, root: string): boolean {
+  const rel = relative(resolve(root), resolve(path))
+  return rel === "" || (!rel.startsWith("..") && !isAbsolute(rel))
+}
+
+async function checkedDirectory(dir: string): Promise<void> {
+  const uid = process.getuid?.()
+  const entry = await lstat(dir)
+  if (
+    !entry.isDirectory() ||
+    entry.isSymbolicLink() ||
+    (uid !== undefined && entry.uid !== uid) ||
+    (entry.mode & 0o777) !== 0o700
+  )
+    throw new Error("keychain helper directory is not a private user-owned directory")
+  const parent = await lstat(join(dir, ".."))
+  if ((uid !== undefined && parent.uid !== uid) || (parent.mode & 0o022) !== 0)
+    throw new Error("keychain helper parent directory is not private to this user")
+}
 
 async function defaultPinDir(): Promise<string> {
   // Keychain ACLs bind to the helper path. Keep it user-owned and version-independent, never in TMPDIR.
@@ -23,10 +45,29 @@ async function defaultPinDir(): Promise<string> {
     : process.platform === "darwin"
       ? join(userHome, "Library", "Application Support", "omo")
       : omoHomeDir(process.env, userHome)
+  if (configured && (underPath(root, tmpdir()) || underPath(root, "/tmp") || underPath(root, "/private/tmp")))
+    throw new Error("OMO_HOME may not be under a temporary directory")
   const dir = join(root, FIXED_DIR)
-  await mkdir(dir, { recursive: true, mode: 0o700 })
-  await chmod(dir, 0o700)
+  try {
+    await mkdir(dir, { recursive: true, mode: 0o700 })
+  } catch (error) {
+    throw error
+  }
+  // Never chmod before lstat: a symlink must be refused, not followed.
+  await checkedDirectory(dir)
   return dir
+}
+
+async function checkedTarget(path: string): Promise<void> {
+  const entry = await lstat(path)
+  const uid = process.getuid?.()
+  if (
+    !entry.isFile() ||
+    entry.isSymbolicLink() ||
+    (uid !== undefined && entry.uid !== uid) ||
+    (entry.mode & 0o777) !== 0o500
+  )
+    throw new Error("pinned keychain helper is not a private executable file")
 }
 
 async function fileVerdict(
@@ -59,16 +100,33 @@ async function copyAndVerify(
   dir: string,
   stable: boolean,
 ): Promise<PinResult> {
+  try {
+    await checkedDirectory(dir)
+  } catch (error) {
+    return {
+      kind: "unavailable",
+      reason: error instanceof Error ? error.message : String(error),
+    }
+  }
   let target: string
   try {
     target = stable ? join(dir, FIXED_FILE) : join(dir, `${await sourceDigest(source)}-${basename(source)}`)
   } catch (error) {
-    return { kind: "unavailable", reason: error instanceof Error ? error.message : String(error) }
+    return {
+      kind: "unavailable",
+      reason: error instanceof Error ? error.message : String(error),
+    }
   }
   try {
-    if (!stable && (await fileVerdict(target, verify)) === "valid") return { kind: "pinned", path: target }
+    if (!stable && (await fileVerdict(target, verify)) === "valid") {
+      await checkedTarget(target)
+      return { kind: "pinned", path: target }
+    }
   } catch (error) {
-    return { kind: "unavailable", reason: error instanceof Error ? error.message : String(error) }
+    return {
+      kind: "unavailable",
+      reason: error instanceof Error ? error.message : String(error),
+    }
   }
   const temporary = `${target}.${process.pid}.partial`
   const unavailable = (error: unknown): PinResult => ({
@@ -80,8 +138,10 @@ async function copyAndVerify(
     await chmod(temporary, 0o500)
   } catch (error) {
     await rm(temporary, { force: true })
-    if ((await fileVerdict(target, verify).catch(() => "absent" as const)) === "valid")
+    if ((await fileVerdict(target, verify).catch(() => "absent" as const)) === "valid") {
+      await checkedTarget(target)
       return { kind: "pinned", path: target }
+    }
     return unavailable(error)
   }
   let verdict: SignatureVerdict
@@ -99,8 +159,15 @@ async function copyAndVerify(
     await rename(temporary, target)
   } catch (error) {
     await rm(temporary, { force: true })
-    if ((await fileVerdict(target, verify).catch(() => "absent" as const)) === "valid")
+    if ((await fileVerdict(target, verify).catch(() => "absent" as const)) === "valid") {
+      await checkedTarget(target)
       return { kind: "pinned", path: target }
+    }
+    return unavailable(error)
+  }
+  try {
+    await checkedTarget(target)
+  } catch (error) {
     return unavailable(error)
   }
   return { kind: "pinned", path: target }
@@ -125,7 +192,10 @@ export async function pinVerifiedCopy(
     resolved = dir ?? (await defaultPinDir())
     identity = `${resolved}\0${await sourceIdentity(source)}`
   } catch (error) {
-    return { kind: "unavailable", reason: error instanceof Error ? error.message : String(error) }
+    return {
+      kind: "unavailable",
+      reason: error instanceof Error ? error.message : String(error),
+    }
   }
   const known = pinned.get(identity)
   if (known !== undefined) {
@@ -137,7 +207,10 @@ export async function pinVerifiedCopy(
     } catch (error) {
       pinned.delete(identity)
       await rm(result.path, { force: true })
-      return { kind: "unavailable", reason: error instanceof Error ? error.message : String(error) }
+      return {
+        kind: "unavailable",
+        reason: error instanceof Error ? error.message : String(error),
+      }
     }
     if (verdict === "valid") return result
   }

@@ -1,6 +1,16 @@
 import { createHash } from "node:crypto"
 import { afterEach, describe, expect, test } from "bun:test"
-import { chmodSync, mkdirSync, mkdtempSync, readFileSync, readdirSync, rmSync, writeFileSync } from "node:fs"
+import {
+  chmodSync,
+  lstatSync,
+  mkdirSync,
+  mkdtempSync,
+  readFileSync,
+  readdirSync,
+  rmSync,
+  symlinkSync,
+  writeFileSync,
+} from "node:fs"
 import { tmpdir } from "node:os"
 import { join } from "node:path"
 import { resolveHelperAccess } from "./access"
@@ -106,6 +116,70 @@ describe("pinned helper copies (#11586 review LOWs)", () => {
     },
   )
 
+  test.skipIf(!posixPermissions)("rejects a keychain-helper directory symlink", async () => {
+    const root = tempRoot()
+    const source = join(root, "omo-keychain")
+    const real = join(root, "real")
+    const pins = join(root, "pins")
+    mkdirSync(real, { mode: 0o700 })
+    symlinkSync(real, pins)
+    writeFileSync(source, "signed helper")
+    const result = await pinVerifiedCopy(source, alwaysValid, pins)
+    expect(result.kind).toBe("unavailable")
+  })
+
+  test.skipIf(!posixPermissions)("rejects an open or foreign-owned keychain-helper directory", async () => {
+    const root = tempRoot()
+    const source = join(root, "omo-keychain")
+    const pins = join(root, "pins")
+    mkdirSync(pins, { mode: 0o755 })
+    writeFileSync(source, "signed helper")
+    expect((await pinVerifiedCopy(source, alwaysValid, pins)).kind).toBe("unavailable")
+    if ((process.getuid?.() ?? 0) !== 0) {
+      chmodSync(pins, 0o700)
+      // chown is intentionally not used in the test; a non-root runner cannot manufacture a foreign owner safely.
+      expect(lstatSync(pins).uid).toBe(process.getuid?.())
+    }
+  })
+
+  test.skipIf(!posixPermissions)("replaces a target symlink itself and leaves a regular private helper", async () => {
+    const root = tempRoot()
+    const source = join(root, "omo-keychain")
+    const home = join(root, "home")
+    const pins = join(home, ".omo", "keychain-helper")
+    const other = join(root, "other")
+    mkdirSync(pins, { recursive: true, mode: 0o700 })
+    writeFileSync(other, "do not replace")
+    symlinkSync(other, join(pins, "omo-keychain"))
+    writeFileSync(source, "signed helper")
+    const previous = process.env.HOME
+    process.env.HOME = home
+    try {
+      const result = await pinVerifiedCopy(source, alwaysValid)
+      expect(result.kind).toBe("pinned")
+      expect(lstatSync(join(pins, "omo-keychain")).isFile()).toBe(true)
+      expect(lstatSync(join(pins, "omo-keychain")).mode & 0o777).toBe(0o500)
+      expect(readFileSync(other, "utf8")).toBe("do not replace")
+    } finally {
+      if (previous === undefined) delete process.env.HOME
+      else process.env.HOME = previous
+    }
+  })
+
+  test.skipIf(!posixPermissions)("rejects OMO_HOME rooted in TMPDIR", async () => {
+    const root = tempRoot()
+    const source = join(root, "omo-keychain")
+    writeFileSync(source, "signed helper")
+    const previous = process.env.OMO_HOME
+    process.env.OMO_HOME = join(tmpdir(), "omo-home-under-tmp")
+    try {
+      expect((await pinVerifiedCopy(source, alwaysValid)).kind).toBe("unavailable")
+    } finally {
+      if (previous === undefined) delete process.env.OMO_HOME
+      else process.env.OMO_HOME = previous
+    }
+  })
+
   test("#given a signature check that throws #when pinning #then a typed unavailable, no copy left behind, and the next attempt runs again", async () => {
     const root = tempRoot()
     const source = join(root, "omo-keychain")
@@ -115,7 +189,10 @@ describe("pinned helper copies (#11586 review LOWs)", () => {
     const throwing = async (): Promise<"valid"> => {
       throw new Error("checker crashed")
     }
-    expect(await pinVerifiedCopy(source, throwing, pins)).toEqual({ kind: "unavailable", reason: "checker crashed" })
+    expect(await pinVerifiedCopy(source, throwing, pins)).toEqual({
+      kind: "unavailable",
+      reason: "checker crashed",
+    })
     expect(readdirSync(pins)).toEqual([])
     expect((await pinVerifiedCopy(source, alwaysValid, pins)).kind).toBe("pinned")
   })
@@ -137,7 +214,6 @@ describe("pinned helper copies (#11586 review LOWs)", () => {
     })
     expect(access.kind).toBe("unavailable")
   })
-
 })
 
 describe.skipIf(process.platform !== "darwin")("the per-process signature checker (#11586 review LOW 1)", () => {

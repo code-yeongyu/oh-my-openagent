@@ -135,10 +135,12 @@ async function signIn(deps: SignInDependencies, request: SignInRequest): Promise
   let callbackFailure: { readonly error: unknown } | undefined
   let replacedDeviceId: string | undefined
   try {
-    const health = await beginLogin(deps.session, deps.deviceService, deps.api, {
+    const preflight = await beginLogin(deps.session, deps.deviceService, deps.api, {
       ...(request.startOver === true ? { startOver: true } : {}),
     })
-    const digest = advertisesMachineIdentity(health) ? await (deps.machineDigest ?? readMachineDigest)() : undefined
+    const digest = advertisesMachineIdentity(preflight.health)
+      ? await (deps.machineDigest ?? readMachineDigest)()
+      : undefined
     request.onStarted?.()
     const name = request.deviceName ?? deviceName()
     const platform = devicePlatform()
@@ -165,7 +167,10 @@ async function signIn(deps: SignInDependencies, request: SignInRequest): Promise
         name,
         platform,
         chooseDevice,
-        replaceDevice: request.replaceDevice ?? (async () => false),
+        replaceDevice: async (existing) => {
+          if (preflight.heldDevice !== undefined && existing.deviceId === preflight.heldDevice.id) return true
+          return (request.replaceDevice ?? (async () => false))(existing)
+        },
         ...(request.minted === undefined ? {} : { minted: request.minted }),
         ...(digest === undefined ? {} : { machineDigest: digest }),
         ...(deps.now === undefined ? {} : { now: deps.now }),

@@ -61,7 +61,7 @@ export async function refuseSecondMachineDevice(
   session: Pick<Session, "accessSnapshot" | "forgetUncertainLocal">,
   deviceService: DeviceServiceHandoff | undefined,
   options: MachineDeviceOptions = {},
-): Promise<void> {
+): Promise<{ readonly id: string; readonly name: string } | undefined> {
   let damaged: "unreadable" | "uncertain" | undefined
   const stored = await session.accessSnapshot().catch((error: unknown) => {
     // A locked or unreadable store is not "nothing stored": its item may be this machine's device, and the service keeps
@@ -91,10 +91,17 @@ export async function refuseSecondMachineDevice(
       `This computer is already signed in to OmO as ${terminalText(stored.device.name)}, and omo uses that device. Run omo logout first to sign in again.`,
     )
   }
-  const held = (await deviceService?.machineDevice?.()) ?? { kind: "absent" as const }
-  if (damaged === "unreadable" && held.kind !== "unknown") {
-    throw unreadableRefusal(held.kind === "held" ? held.device.name : undefined)
+  const held = (await deviceService?.machineDevice?.()) ?? {
+    kind: "absent" as const,
   }
+  // An account record with an unreadable/missing credential is signed out locally. Allow re-authentication so
+  // session.save() can replace the damaged item on the same device instead of forcing `omo logout`.
+  // The service will enforce same-device identity during enrollment; the local stale record must never block repair.
+  if (damaged === "unreadable") {
+    if (held.kind === "unknown") throw unreadableRefusal(undefined)
+    return held.kind === "held" ? held.device : undefined
+  }
+  if (stored === null && held.kind === "held") return held.device
   // The share from the desktop app comes first: forget would also end the device the device service holds. The share
   // replaces an uncertain item of the same device only; for another device the desktop keeps the stored item
   // (#13265 design gate), so the start-over steps follow as the fallback, with their cost.
@@ -144,4 +151,5 @@ export async function refuseSecondMachineDevice(
       `This computer's OmO device service is installed but did not answer (${terminalText(held.reason)}), so omo did not register another device. Start the device service (opening the OmO desktop app starts it), then sign in again.${held.endpoint === undefined ? "" : ` If the device service was removed, delete its leftover file ${terminalText(held.endpoint)} first.`}`,
     )
   }
+  return undefined
 }
