@@ -25,20 +25,6 @@ export const sessionAnswerAccepts = (call: keyof typeof SESSION_RESULTS, value: 
   Check(SESSION_RESULTS[call], value)
 
 /**
- * Calls whose unknown top-level input keys are dropped before the schema check, as their shipped members ignore them
- * today (design lane ruling on closed schemas). Closed list: slice P1a's follow-up fills it and pins each call; whether
- * such a key should be refused instead is a later, recorded decision.
- */
-const UNKNOWN_KEYS_DROPPED: readonly RootCallKey[] = []
-
-/** The input as its schema sees it: for a call in the list, only the keys the schema names. */
-async function checkedInput(key: RootCallKey, input: Record<string, unknown>): Promise<unknown> {
-  if (!UNKNOWN_KEYS_DROPPED.includes(key)) return input
-  const named = Object.keys((ROOT_CALLS[key].input as { readonly properties?: object }).properties ?? {})
-  return Object.fromEntries(Object.entries(input).filter(([field]) => named.includes(field)))
-}
-
-/**
  * A call's input is a plain object: its prototype is Object.prototype or null. A Date, a Map, a boxed string or a class
  * instance would satisfy a schema with no required field as if it were the empty input, so the boundary refuses it, and
  * so is an object built in another realm (a vm context), whose prototype is that realm's own.
@@ -283,7 +269,8 @@ export async function admitted(
   if (own === undefined) return undefined
   // The schema reads only the copy: what it describes is copied plain data, and it reads nothing inside a value it
   // accepts as any, so no caller code runs here (the security read's M7).
-  const fields = normalizeThreadFields(threadTool(key), own)
+  const tool = threadTool(key)
+  const fields = normalizeThreadFields(tool, own)
   if ("alias" in fields) {
     conflict?.({
       code: "invalid_arguments",
@@ -303,13 +290,12 @@ export async function admitted(
     })
     return undefined
   }
-  const checked = (await checkedInput(key, fields.value)) as Record<string, unknown>
-  const oversized = checkThreadMessageSize(threadTool(key), checked, (v) => inputAccepts(key, v))
+  const oversized = checkThreadMessageSize(tool, fields.value, (v) => inputAccepts(key, v))
   if (oversized !== undefined) {
     conflict?.(oversized)
     return undefined
   }
-  return inputAccepts(key, checked) ? fields.value : undefined
+  return inputAccepts(key, fields.value) ? fields.value : undefined
 }
 
 export const copiedInput = async (key: RootCallKey, input: unknown) => ownCopy(input, await inputShape(key))

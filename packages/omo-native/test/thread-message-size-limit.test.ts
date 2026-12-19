@@ -245,6 +245,7 @@ describe("thread UTF-8 message byte limit (#17156)", () => {
     const w = createWorld()
     const root = w.root()
     try {
+      const beforeStats = await w.local.store.stats()
       expect(await w.local.run("thread_send", { thread: 123 as never, message: OVER_ASCII })).toMatchObject({
         kind: "error",
         error: { code: "invalid_arguments" },
@@ -253,6 +254,15 @@ describe("thread UTF-8 message byte limit (#17156)", () => {
         kind: "error",
         error: { code: "invalid_arguments" },
       })
+      expect(await root.threads.send({ thread: "dur-on-b", text: OVER_ASCII, message: "different" })).toMatchObject({
+        kind: "error",
+        error: { code: "invalid_arguments", details: { field: "text", canonical: "message" } },
+      })
+      expect(
+        await root.threads.create({ prompt: { message: OVER_MULTIBYTE_2B, summary: "s".repeat(201) } }),
+      ).toMatchObject({ kind: "error", error: { code: "invalid_arguments" } })
+      expect((await w.local.store.stats()).transactions).toBe(beforeStats.transactions)
+      expect(w.remoteSendCalls()).toHaveLength(0)
     } finally {
       await root.dispose()
     }
