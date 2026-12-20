@@ -66,6 +66,19 @@ jobs:
           gh pr ready "$PR_NUMBER" --undo
           gh pr edit "$PR_NUMBER" --add-label hold
 
+      # Inline, not .github/scripts/write-job-summary.sh: this guard job does not check out the branch.
+      - name: Write job summary
+        if: always()
+        env:
+          JOB_STATUS: ${{ job.status }}
+          SENPI_CHANGED: ${{ steps.pin.outputs.changed }}
+        run: |
+          {
+            echo "### Senpi pin-bump hold: ${JOB_STATUS}"
+            echo "- Senpi pin changed: \`${SENPI_CHANGED:-unknown}\`."
+            echo "- Protects the pull request with draft and hold-label state before golden recording."
+          } >> "$GITHUB_STEP_SUMMARY"
+
   record:
     name: re-record goldens for a senpi pin bump
     needs: hold
@@ -238,4 +251,15 @@ jobs:
           set -euo pipefail
           gh pr edit "$PR_NUMBER" --remove-label hold
           gh pr ready "$PR_NUMBER"
+
+      # Inline, not .github/scripts/write-job-summary.sh: this guard job does not check out the branch.
+      - name: Write job summary
+        if: always()
+        env:
+          JOB_STATUS: ${{ job.status }}
+        run: |
+          {
+            echo "### Senpi pin-bump release: ${JOB_STATUS}"
+            echo "- Removes the hold label and marks the pull request ready after the freshness pass."
+          } >> "$GITHUB_STEP_SUMMARY"
 
