@@ -36,12 +36,22 @@ function measured(): Observations {
       personOnScreen: true,
       hw: { result: goodFrame, around: { before: offSpace, after: offSpace } },
       sck: { result: goodFrame, around: { before: offSpace, after: offSpace } },
-      axWindows: { kind: "read", contains: true, count: 1, note: "off" },
+      axWindows: {
+        result: { kind: "read", contains: true, count: 1, note: "off" },
+        around: { before: offSpace, after: offSpace },
+      },
       axPress: {
         result: { kind: "pressed", lookup: "token", toggles: 1, note: "off" },
         around: { before: offSpace, after: offSpace },
       },
-      visit: { kind: "tried", method: "NSRunningApplication.activate", switched: true, returned: true, note: "visit" },
+      visit: {
+        kind: "tried",
+        before: offSpace,
+        method: "NSRunningApplication.activate",
+        switched: true,
+        returned: true,
+        note: "visit",
+      },
     },
   }
 }
@@ -166,6 +176,32 @@ describe("second Space precondition", () => {
 })
 
 describe("off-Space legs", () => {
+  test("returning to the desktop invalidates AX reads and activation even after a valid transition", () => {
+    // given
+    const base = measured()
+    const current = { ...offSpace, active: DESKTOP, targetOnScreen: true }
+    // when
+    const after = {
+      ...base.after,
+      axWindows: { ...base.after.axWindows, around: { before: offSpace, after: current } },
+      visit: { ...base.after.visit, before: current },
+    }
+    const graded = gradeSpaces({ ...base, after })
+    // then
+    expect(graded.get("ax-windows-off-space")?.verdict).toBe("UNMEASURED")
+    expect(graded.get("space-visit-activate")?.verdict).toBe("UNMEASURED")
+  })
+
+  test("an off-Space frame cannot confirm without the matching on-Space control", () => {
+    // given
+    const base = measured()
+    const before = { ...base.before, hw: { kind: "error", note: "timeout" } as const }
+    // when
+    const graded = gradeSpaces({ ...base, before })
+    // then
+    expect(graded.get("hwcapture-off-space")?.verdict).toBe("UNMEASURED")
+  })
+
   test("SCK that cannot list the off-Space window contradicts only when SCK worked on the current Space", () => {
     const base = measured()
     const notListed = { kind: "not-listed", note: "absent" } as const
@@ -184,7 +220,13 @@ describe("off-Space legs", () => {
 
   test("AXWindows dropping the off-Space window contradicts against the on-Space control", () => {
     const base = measured()
-    const after = { ...base.after, axWindows: { kind: "read", contains: false, count: 0, note: "gone" } as const }
+    const after = {
+      ...base.after,
+      axWindows: {
+        ...base.after.axWindows,
+        result: { kind: "read", contains: false, count: 0, note: "gone" } as const,
+      },
+    }
     expect(gradeSpaces({ ...base, after }).get("ax-windows-off-space")?.verdict).toBe("CONTRADICTS")
   })
 
@@ -215,7 +257,14 @@ describe("off-Space legs", () => {
 
   test("an activation that leaves the Space unchanged contradicts space-visit-activate", () => {
     const base = measured()
-    const visit = { kind: "tried", method: "both", switched: false, returned: true, note: "" } as const
+    const visit = {
+      kind: "tried",
+      before: offSpace,
+      method: "both",
+      switched: false,
+      returned: true,
+      note: "",
+    } as const
     expect(gradeSpaces({ ...base, after: { ...base.after, visit } }).get("space-visit-activate")?.verdict).toBe(
       "CONTRADICTS",
     )

@@ -1,4 +1,4 @@
-// Synthetic replay only. The target stays on its original desktop while the full-screen fixture
+// The target stays on its original desktop while the full-screen fixture
 // takes the display to a different Space. Visibility alone cannot establish either membership.
 import { type LedgerRow, parseLedger, type Verdict } from "./hosted-macos-live-ledger.ts"
 
@@ -43,6 +43,7 @@ type Press =
 type Visit =
   | {
       readonly kind: "tried"
+      readonly before: Placement
       readonly method: string
       readonly switched: boolean
       readonly returned: boolean
@@ -72,7 +73,7 @@ export type Observations = {
     readonly personOnScreen: boolean | null
     readonly hw: Bracketed<Frame>
     readonly sck: Bracketed<Frame>
-    readonly axWindows: AxWindows
+    readonly axWindows: Bracketed<AxWindows>
     readonly axPress: Bracketed<Press>
     readonly visit: Visit
   }
@@ -80,17 +81,22 @@ export type Observations = {
 
 const FRAME_PASS = 0.8
 
-const framePasses = (frame: Frame): boolean => frame.kind === "frame" && frame.fixtureColorFraction >= FRAME_PASS
+const framePasses = (frame: Frame): boolean =>
+  frame.kind === "frame" && frame.fixtureColorFraction >= FRAME_PASS && frame.fixtureColorFraction <= 1
 const frameNote = (frame: Frame): string =>
   frame.kind === "frame"
     ? `fixture colour ${frame.fixtureColorFraction.toFixed(3)}; ${frame.note}`
     : `${frame.kind}: ${frame.note}`
 
-function onlySpace(ids: readonly number[] | null, expected: number | null): boolean {
+export function onlySpace(ids: readonly number[] | null, expected: number | null): boolean {
   return expected !== null && Number.isSafeInteger(expected) && expected > 0 && ids?.length === 1 && ids[0] === expected
 }
 
-function placement(o: Observations): Answer {
+export function placement(
+  o: Pick<Observations, "before" | "person"> & {
+    after: Pick<Observations["after"], "spaces" | "targetOnScreen" | "personOnScreen">
+  },
+): Answer {
   const before = o.before.spaces
   const after = o.after.spaces
   const evidence = JSON.stringify({
@@ -115,8 +121,9 @@ function placement(o: Observations): Answer {
   return confirms(evidence)
 }
 
-function frameAnswer(name: string, control: Frame, frame: Frame): Answer {
+function frameAnswer(name: string, control: Frame, frame: Frame, offSpace = true): Answer {
   const evidence = `${name}: ${frameNote(frame)}; on-Space control ${frameNote(control)}`
+  if (offSpace && !framePasses(control)) return unmeasured(evidence)
   if (framePasses(frame)) return confirms(evidence)
   if (frame.kind === "error") return unmeasured(evidence)
   return framePasses(control) || frame.kind === "unresolved" ? contradicts(evidence) : unmeasured(evidence)
@@ -124,10 +131,10 @@ function frameAnswer(name: string, control: Frame, frame: Frame): Answer {
 
 function axWindowsOff(o: Observations): Answer {
   const { before, after } = o
-  const evidence = `on-Space ${before.axWindows.note}; off-Space ${after.axWindows.note}`
-  if (before.axWindows.kind !== "read" || !before.axWindows.contains || after.axWindows.kind !== "read")
+  const evidence = `on-Space ${before.axWindows.note}; off-Space ${after.axWindows.result.note}`
+  if (before.axWindows.kind !== "read" || !before.axWindows.contains || after.axWindows.result.kind !== "read")
     return unmeasured(`the on-Space AXWindows control or the off-Space read failed; ${evidence}`)
-  return after.axWindows.contains ? confirms(evidence) : contradicts(evidence)
+  return after.axWindows.result.contains ? confirms(evidence) : contradicts(evidence)
 }
 
 function axPressOff(o: Observations): Answer {
@@ -141,9 +148,7 @@ function axPressOff(o: Observations): Answer {
   return contradicts(evidence)
 }
 
-function visitAnswer(o: Observations): Answer {
-  const visit = o.after.visit
-  if (visit.kind === "error") return unmeasured(visit.note)
+function visitAnswer(visit: Extract<Visit, { kind: "tried" }>): Answer {
   const evidence = `${visit.method}: switched=${visit.switched} returned=${visit.returned}; ${visit.note}`
   return visit.switched ? confirms(evidence) : contradicts(evidence)
 }
@@ -168,9 +173,12 @@ export function gradeSpaces(o: Observations): Map<SpaceRow, Answer> {
     onlySpace(before.spaces.displayCurrent, before.spaces.active) &&
     onlySpace(after.spaces.displayCurrent, before.spaces.active)
 
-  function bracket(around: Bracketed<unknown>["around"], answer: Answer): Answer {
+  function bracket(
+    around: Bracketed<unknown>["around"] | Pick<Bracketed<unknown>["around"], "before">,
+    answer: Answer,
+  ): Answer {
     if (proof.verdict !== "CONFIRMS") return missing
-    for (const sample of [around.before, around.after]) {
+    for (const sample of "after" in around ? [around.before, around.after] : [around.before]) {
       if (sample.targetOnScreen === true) return unmeasured(`target_on_current_space: ${JSON.stringify(sample)}`)
       if (
         sample.targetOnScreen !== false ||
@@ -186,7 +194,7 @@ export function gradeSpaces(o: Observations): Map<SpaceRow, Answer> {
     ["second-space-fullscreen", second],
     ["copy-spaces", onActive ? contradicts(second.evidence) : proof],
     ["display-spaces", staleDisplay ? contradicts(second.evidence) : proof],
-    ["hwcapture", frameAnswer("SLSHWCaptureWindowList on the current Space", before.sck, before.hw)],
+    ["hwcapture", frameAnswer("SLSHWCaptureWindowList on the current Space", before.sck, before.hw, false)],
     [
       "hwcapture-off-space",
       bracket(after.hw.around, frameAnswer("SLSHWCaptureWindowList", before.hw, after.hw.result)),
@@ -195,19 +203,26 @@ export function gradeSpaces(o: Observations): Map<SpaceRow, Answer> {
       "sck-off-space",
       bracket(after.sck.around, frameAnswer("SCK desktop-independent window", before.sck, after.sck.result)),
     ],
-    ["ax-windows-off-space", proof.verdict === "CONFIRMS" ? axWindowsOff(o) : missing],
+    ["ax-windows-off-space", bracket(after.axWindows.around, axWindowsOff(o))],
     ["ax-press-off-space", bracket(after.axPress.around, axPressOff(o))],
-    ["space-visit-activate", proof.verdict === "CONFIRMS" ? visitAnswer(o) : missing],
+    [
+      "space-visit-activate",
+      after.visit.kind === "tried"
+        ? bracket(after.visit, visitAnswer(after.visit))
+        : second.verdict === "CONFIRMS"
+          ? unmeasured(after.visit.note)
+          : missing,
+    ],
   ])
 }
 
-export function spaceRows(graded: Map<SpaceRow, Answer>, image: string): LedgerRow<SpaceRow>[] {
+export function spaceRows(graded: Map<SpaceRow, Answer>, image: string, runLink?: string): LedgerRow<SpaceRow>[] {
   return [...graded].map(([question, answer]) => ({
     question,
     image,
     verdict: answer.verdict,
-    evidence: `synthetic replay only: ${answer.evidence}`,
-    rerun: `computer-live-macos-probe.yml (spaces, ${image})`,
+    evidence: runLink ? answer.evidence : `synthetic replay only: ${answer.evidence}`,
+    rerun: runLink ?? `computer-live-macos-probe.yml (spaces, ${image})`,
   }))
 }
 
