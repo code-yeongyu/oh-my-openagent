@@ -153,6 +153,8 @@ pub struct FakeOs {
     pub displays: Vec<DisplayRecord>,
     pub skylight: Option<FakeSkylight>,
     pub helper: FakeHelper,
+    pub children: Vec<u32>,
+    pub replacement: Option<Vec<u32>>,
 }
 
 impl FakeOs {
@@ -210,6 +212,15 @@ impl CaptureOs for FakeOs {
         self.skylight
             .as_mut()
             .map(|s| s as &mut dyn SkylightCapture)
+    }
+
+    fn helper_pids(&mut self) -> Result<std::collections::BTreeSet<u32>, Refusal> {
+        if self.helper.requests.len() == 1 {
+            if let Some(children) = self.replacement.take() {
+                self.children = children;
+            }
+        }
+        Ok(self.children.iter().copied().collect())
     }
 
     fn helper(&mut self) -> Result<&mut dyn CaptureHelper, CaptureFault> {

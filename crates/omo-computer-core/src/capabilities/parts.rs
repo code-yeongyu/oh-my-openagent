@@ -50,7 +50,7 @@ mod capture_route_tests {
     use super::CaptureRoute;
 
     #[test]
-    fn c9_routes_keep_the_wire_vocabulary() {
+    fn capture_routes_keep_the_wire_vocabulary() {
         let routes = [
             (CaptureRoute::SkyLight, "\"skylight\""),
             (CaptureRoute::SckWindow, "\"sck_window\""),

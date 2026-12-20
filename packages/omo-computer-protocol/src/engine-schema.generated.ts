@@ -2,7 +2,7 @@
 // Do not edit by hand; run `bun run --cwd packages/omo-computer-protocol generate`.
 
 /** sha256 of the schema file this module was generated from; the schema-drift test compares it. */
-export const SCHEMA_SHA256 = "09d59a444dc928ed76a517431a30ee0755f38625ed2e967b379239b174c0ba17" as const
+export const SCHEMA_SHA256 = "e0c392253bdfe6ea13e1ea8d02af4bb885f228451f9e169edce66c154ea15791" as const
 
 /** The wire protocol version `engine.hello` reports. */
 export const PROTOCOL_VERSION = "1" as const
@@ -609,7 +609,7 @@ export type CapturePolicyRow = {
 
 export type CaptureReply = LegacyFrame | Frame
 
-export type CaptureRoute = "composite" | "root_crop" | "screencast" | "screencast_crop" | "screenshot_portal"
+export type CaptureRoute = "skylight" | "sck_window" | "sck_display" | "wgc" | "print_window" | "composite" | "root_crop" | "screencast" | "screencast_crop" | "screenshot_portal"
 
 export type ChainLink = {
 	role: ChainRole

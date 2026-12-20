@@ -22,13 +22,14 @@ fn with_overlay() -> FakeOs {
 }
 
 fn with_engine_and_helpers() -> FakeOs {
-    let mut engine = window(900, OWN_PID);
-    engine.layer = 25;
-    let mut capture_helper = window(901, 4343);
-    capture_helper.layer = 25;
-    let mut presence_helper = window(902, 4344);
-    presence_helper.layer = 25;
-    FakeOs::with_windows(vec![engine, capture_helper, presence_helper, window(7, 70)])
+    let mut os = FakeOs::with_windows(vec![
+        window(900, OWN_PID),
+        window(901, 4343),
+        window(902, 4344),
+        window(7, 70),
+    ]);
+    os.children = vec![4343, 4344];
+    os
 }
 
 fn untrusted() -> Refusal {
@@ -66,7 +67,7 @@ fn exclusion_unprovable_fails_the_frame() {
 fn missing_presence_helper_exclusion_refuses_display_pixels() {
     let mut os = with_engine_and_helpers();
     os.helper.omit_exclusion = Some(902);
-    let mut capturer = Capturer::new(os, OWN_PID).with_owner_pids([4343, 4344]);
+    let mut capturer = Capturer::new(os, OWN_PID);
     assert_eq!(
         capturer.capture(&Target::Display("1".into()), &OPTIONS),
         Err(untrusted())
@@ -80,8 +81,7 @@ fn missing_presence_helper_exclusion_refuses_display_pixels() {
 
 #[test]
 fn owner_pid_set_hides_engine_and_helper_windows_from_listing() {
-    let mut capturer =
-        Capturer::new(with_engine_and_helpers(), OWN_PID).with_owner_pids([4343, 4344]);
+    let mut capturer = Capturer::new(with_engine_and_helpers(), OWN_PID);
     let listing = capturer.windows(&WindowFilter::default()).expect("listing");
     let ids: Vec<_> = listing
         .windows
@@ -141,4 +141,42 @@ fn unknown_display_is_refused_before_any_still() {
         .capture(&Target::Display("9".into()), &OPTIONS)
         .is_err());
     assert!(capturer.os().helper.requests.is_empty());
+}
+
+#[test]
+fn helper_replacement_invalidates_the_still_and_refreshes_owners() {
+    let mut os = with_engine_and_helpers();
+    os.windows.push(window(903, 4345));
+    os.starts.insert(4345, 123);
+    os.replacement = Some(vec![4343, 4345]);
+    let mut capturer = Capturer::new(os, OWN_PID);
+    assert_eq!(
+        capturer.capture(&Target::Desktop, &OPTIONS),
+        Err(untrusted())
+    );
+    let listing = capturer.windows(&WindowFilter::default()).expect("listing");
+    assert_eq!(
+        listing
+            .windows
+            .iter()
+            .map(|w| w.id.as_str())
+            .collect::<Vec<_>>(),
+        ["902", "7"]
+    );
+    assert_eq!(
+        capturer.capture(&Target::Window("903".into()), &OPTIONS),
+        Err(Refusal::bare(EngineCode::WindowNotFound))
+    );
+    capturer.os_mut().helper.omit_exclusion = Some(903);
+    assert_eq!(
+        capturer.capture(&Target::Desktop, &OPTIONS),
+        Err(untrusted())
+    );
+    capturer.os_mut().helper.omit_exclusion = None;
+    capturer
+        .capture(&Target::Display("1".into()), &OPTIONS)
+        .expect("all acknowledged");
+    assert!(
+        matches!(capturer.os().helper.requests.last(), Some(HelperRequest::Screenshot {exclude,..}) if exclude == &[900,901,903])
+    );
 }

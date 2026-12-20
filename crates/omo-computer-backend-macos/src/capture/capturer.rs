@@ -20,7 +20,7 @@ use crate::displays::{infos, scale};
 /// Capture over one OS seam.
 pub struct Capturer<O> {
     os: O,
-    owner_pids: BTreeSet<u32>,
+    engine_pid: u32,
     skylight_opt_in: bool,
     next_id: u64,
     last_route: Option<CaptureRouteTaken>,
@@ -32,17 +32,11 @@ impl<O: CaptureOs> Capturer<O> {
     pub fn new(os: O, own_pid: u32) -> Self {
         Self {
             os,
-            owner_pids: BTreeSet::from([own_pid]),
+            engine_pid: own_pid,
             skylight_opt_in: false,
             next_id: 0,
             last_route: None,
         }
-    }
-
-    #[must_use]
-    pub fn with_owner_pids(mut self, pids: impl IntoIterator<Item = u32>) -> Self {
-        self.owner_pids.extend(pids);
-        self
     }
 
     /// Lets the SkyLight window route run when its symbol resolved.
@@ -68,7 +62,8 @@ impl<O: CaptureOs> Capturer<O> {
     /// # Errors
     /// The window server answered no list.
     pub fn windows(&mut self, filter: &WindowFilter) -> BackendResult<WindowList> {
-        enumerate::list(&mut self.os, &self.owner_pids, filter)
+        let owners = self.owners()?;
+        enumerate::list(&mut self.os, &owners, filter)
     }
 
     /// # Errors
@@ -122,13 +117,38 @@ impl<O: CaptureOs> Capturer<O> {
         })
     }
 
+    fn owners(&mut self) -> BackendResult<BTreeSet<u32>> {
+        let mut owners = self.os.helper_pids()?;
+        owners.insert(self.engine_pid);
+        Ok(owners)
+    }
+
+    fn display_image(&mut self, display: u32, cursor: bool) -> BackendResult<RgbaImage> {
+        // Start the helper before enumeration. A restart or a new overlay during a
+        // still invalidates its exclusion proof, even between tiles of a desktop.
+        self.os.helper().map_err(refusal)?;
+        let owners = self.owners()?;
+        let exclude = enumerate::own_on_screen(&mut self.os, &owners)?;
+        let request = self.id();
+        let image = route::display_still(&mut self.os, request, display, cursor, &exclude)?;
+        if owners != self.owners()?
+            || enumerate::own_on_screen(&mut self.os, &owners)?
+                .iter()
+                .any(|id| !exclude.contains(id))
+        {
+            return Err(super::exclusion::UNTRUSTED);
+        }
+        Ok(image)
+    }
+
     fn id(&mut self) -> u64 {
         self.next_id += 1;
         self.next_id
     }
 
     fn window(&mut self, id: &str, cursor: bool) -> BackendResult<(RgbaImage, f64)> {
-        let listed = enumerate::find(&mut self.os, &self.owner_pids, id)?;
+        let owners = self.owners()?;
+        let listed = enumerate::find(&mut self.os, &owners, id)?;
         if listed.minimized {
             return Err(Refusal::new(
                 EngineCode::CaptureUnavailable,
@@ -160,9 +180,7 @@ impl<O: CaptureOs> Capturer<O> {
             .iter()
             .find(|d| d.id.to_string() == id)
             .ok_or(Refusal::bare(EngineCode::InvalidTarget))?;
-        let exclude = enumerate::own_on_screen(&mut self.os, &self.owner_pids)?;
-        let request = self.id();
-        let image = route::display_still(&mut self.os, request, record.id, cursor, &exclude)?;
+        let image = self.display_image(record.id, cursor)?;
         self.last_route = Some(CaptureRouteTaken::Helper);
         Ok((image, scale(record)))
     }
@@ -172,11 +190,9 @@ impl<O: CaptureOs> Capturer<O> {
         if records.is_empty() {
             return Err(Refusal::bare(EngineCode::InvalidTarget));
         }
-        let exclude = enumerate::own_on_screen(&mut self.os, &self.owner_pids)?;
         let mut tiles = Vec::with_capacity(records.len());
         for record in &records {
-            let request = self.id();
-            let image = route::display_still(&mut self.os, request, record.id, cursor, &exclude)?;
+            let image = self.display_image(record.id, cursor)?;
             tiles.push(Tile {
                 bounds: record.bounds,
                 image,

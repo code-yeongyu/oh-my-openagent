@@ -95,6 +95,13 @@ fn cursor_contract_reports_none_without_pointer_and_os_with_pointer() {
     assert_eq!(background.cursor, Some(CursorMode::None));
     let lease = capturer.capture(&target(), &POINTER).expect("lease");
     assert_eq!(lease.cursor, Some(CursorMode::Os));
+    assert!(matches!(
+        capturer.os().helper.requests.as_slice(),
+        [
+            HelperRequest::Screenshot { cursor: false, .. },
+            HelperRequest::Screenshot { cursor: true, .. }
+        ]
+    ));
 }
 
 #[test]
