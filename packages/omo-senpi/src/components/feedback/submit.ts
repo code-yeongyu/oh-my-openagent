@@ -53,7 +53,6 @@ const SERVICE_REFUSALS = {
   export_expired: "service-rejected",
   step_up_required: "service-rejected",
   access_not_open: "service-rejected",
-  reports_disabled: "service-unavailable",
   not_available: "service-unavailable",
   not_configured: "service-unavailable",
   service_upgrade_required: "service-unavailable",
@@ -80,7 +79,6 @@ export type SubmitResult =
     }
 
 export interface SubmitOptions {
-  readonly capture?: (json: string, key: string) => void
   readonly draft: FeedbackDraft
   readonly kind: FeedbackKind
   readonly description: string
@@ -211,20 +209,9 @@ export async function submitReport(options: SubmitOptions): Promise<SubmitResult
     options.idempotencyKey !== undefined && FEEDBACK_IDEMPOTENCY_KEY.test(options.idempotencyKey)
       ? options.idempotencyKey
       : undefined
-  const key = keptKey ?? `feedback-${options.draft.draftId}`
-  options.capture?.(json, key)
-  return transmitReport(options, json, key, keptKey !== undefined)
-}
-
-export async function transmitReport(
-  options: Pick<SubmitOptions, "accessToken" | "apiOrigin" | "transport" | "stateDir" | "redact">,
-  json: string,
-  key: string,
-  acceptConflict = false,
-): Promise<SubmitResult> {
   const headers = new Headers({
     "content-type": "application/json",
-    "idempotency-key": key,
+    "idempotency-key": keptKey ?? `feedback-${options.draft.draftId}`,
   })
   headers.set("content-length", String(Buffer.byteLength(json)))
   headers.set("x-omo-content-sha256", createHash("sha256").update(json).digest("hex"))
@@ -243,7 +230,7 @@ export async function transmitReport(
   if (!response.ok) {
     const error = Object(Reflect.get(Object(answer), "error"))
     const code: unknown = Reflect.get(error, "code")
-    if (acceptConflict && response.status === 409 && code === "conflict") return { kind: "already-sent" }
+    if (keptKey !== undefined && response.status === 409 && code === "conflict") return { kind: "already-sent" }
     return refusalFor(
       response.status,
       code,
