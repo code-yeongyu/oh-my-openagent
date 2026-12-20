@@ -114,7 +114,7 @@
     "@oh-my-opencode/senpi-desktop-sdk": "workspace:*",
     "@types/node": "26.6.2",
     "@types/proper-lockfile": "4.1.4",
-    "bun-types": "1.4.4",
+    "bun-types": "1.5.0",
     "rolldown": "1.1.5",
     "terser": "5.51.2"
   }
