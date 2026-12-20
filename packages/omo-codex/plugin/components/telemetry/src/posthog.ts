@@ -7,16 +7,18 @@ import {
 	type TelemetryOsProvider,
 	type TelemetryTransportFactory,
 } from "@oh-my-opencode/telemetry-core";
+import { createDailyActiveCollectorTransport } from "@oh-my-opencode/telemetry-core/otlp";
 import { isCodexTelemetryConfigEnabled } from "../../../shared/src/config-loader.ts";
 
 import {
+	EVENT_NAME,
+	PRODUCT_ENV_PREFIX,
 	createComponentTelemetryProductConfig,
 	getComponentTelemetryStateDir,
 	getComponentVersion,
 	writeComponentTelemetryDiagnostic,
 } from "./product-identity.js";
 
-export { DEFAULT_POSTHOG_API_KEY, DEFAULT_POSTHOG_HOST } from "./product-identity.js";
 export { getComponentVersion };
 
 export type PostHogActivityReason = "session_start";
@@ -90,14 +92,17 @@ function createPluginPostHogClient(options: CreatePluginPostHogOptions = {}): Po
 		}),
 		source: "plugin",
 	};
-	const client = createTelemetryClient(
-		options.transportFactory === undefined
-			? clientInput
-			: {
-					...clientInput,
-					transportFactory: options.transportFactory,
-				},
-	);
+	// The collector is the only destination (#15976): the daily-active ping goes to t.omo.dev, never to PostHog.
+	const collector: TelemetryTransportFactory = () =>
+		createDailyActiveCollectorTransport({
+			product: "omo-codex",
+			event: EVENT_NAME,
+			productEnvPrefix: PRODUCT_ENV_PREFIX,
+			root: options.stateDir ?? getComponentTelemetryStateDir(),
+			env: options.env ?? process.env,
+			diagnostics: writeComponentTelemetryDiagnostic,
+		});
+	const client = createTelemetryClient({ ...clientInput, transportFactory: options.transportFactory ?? collector });
 
 	if (!client.enabled) {
 		return NO_OP_POSTHOG;
