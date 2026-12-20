@@ -1,4 +1,6 @@
 //! One snapshot per lease. Only successful engine writes advance the expected state.
+use std::time::Duration;
+
 use omo_computer_core::backend::foreground::Origin;
 use omo_computer_core::backend::{Backend, Refusal};
 use omo_computer_core::error::EngineCode;
@@ -94,16 +96,16 @@ impl Control {
         }
     }
 
-    pub(crate) fn expired(&self, backend: &dyn Backend) -> bool {
-        self.lease.as_ref().is_some_and(|lease| {
-            self.now_ms().saturating_sub(lease.last_report) >= AFTER_REPORT_MS
-                || lease
-                    .backend_report
-                    .zip(backend.clock())
-                    .is_some_and(|(start, clock)| {
-                        clock.now_ms().saturating_sub(start) >= AFTER_REPORT_MS
-                    })
-        })
+    pub(super) fn idle_remaining(&self, backend: &dyn Backend) -> Option<Duration> {
+        let lease = self.lease.as_ref()?;
+        let elapsed = self.now_ms().saturating_sub(lease.last_report);
+        let backend_elapsed = lease
+            .backend_report
+            .zip(backend.clock())
+            .map_or(0, |(start, clock)| clock.now_ms().saturating_sub(start));
+        Some(Duration::from_millis(
+            AFTER_REPORT_MS.saturating_sub(elapsed.max(backend_elapsed)),
+        ))
     }
 
     pub(crate) fn visit(

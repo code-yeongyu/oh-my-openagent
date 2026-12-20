@@ -3,6 +3,8 @@
 //! `preview.subscribe`, and the host's consent events (a denied prompt, the per-app stop, a newer
 //! user message, a re-approval). None of them is model-callable.
 
+use std::time::Duration;
+
 use omo_computer_core::backend::Refusal;
 use omo_computer_core::methods::Method;
 use omo_computer_core::params::ControlGrantParams;
@@ -153,10 +155,14 @@ impl Session {
         }
     }
 
-    pub(crate) fn expire_idle_lease(&mut self) {
-        if self.funnel.control.expired(self.backend.as_ref()) {
+    /// End a due lease and return the maximum wait until the next idle check, if any.
+    pub fn expire_idle_lease(&mut self) -> Option<Duration> {
+        let remaining = self.funnel.control.idle_remaining(self.backend.as_ref())?;
+        if remaining.is_zero() {
             self.end_lease(LeaseEnd::Idle);
+            return None;
         }
+        Some(remaining)
     }
 
     pub(crate) fn end_lease(&mut self, why: LeaseEnd) {
