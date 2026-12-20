@@ -94,7 +94,7 @@ impl Session {
                     count,
                     of,
                     effect: read_back.effect,
-                    user_moved_on: false,
+                    restoration: crate::grant::Restoration::default(),
                     warning: None,
                     settle: settled.as_ref().map(crate::settle::Settled::wire),
                     audit_id: None,

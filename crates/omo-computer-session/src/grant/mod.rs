@@ -8,6 +8,13 @@
 
 mod host;
 mod lease_hook;
+mod origin;
+mod preview;
+#[cfg(test)]
+mod preview_tests;
+pub(crate) use origin::Restoration;
+#[cfg(test)]
+mod origin_tests;
 #[cfg(test)]
 mod presence_tests;
 #[cfg(test)]

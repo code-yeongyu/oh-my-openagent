@@ -2,7 +2,7 @@
 // Do not edit by hand; run `bun run --cwd packages/omo-computer-protocol generate`.
 
 /** sha256 of the schema file this module was generated from; the schema-drift test compares it. */
-export const SCHEMA_SHA256 = "09d59a444dc928ed76a517431a30ee0755f38625ed2e967b379239b174c0ba17" as const
+export const SCHEMA_SHA256 = "b46f2a2d7a68f1475da8487c369c0506994eac134d91ee3acbd03762b7ac4f63" as const
 
 /** The wire protocol version `engine.hello` reports. */
 export const PROTOCOL_VERSION = "1" as const
@@ -393,6 +393,7 @@ export type ActionReport = {
 	route: Route
 	hit?: Hit | null
 	focusRestoration?: FocusRestoration | null
+	spaceRestoration?: FocusRestoration | null
 	openedSurfaces?: Surface[]
 	nextCall?: string | null
 	note?: string | null

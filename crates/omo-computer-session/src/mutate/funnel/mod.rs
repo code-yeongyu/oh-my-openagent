@@ -45,10 +45,28 @@ impl Session {
     /// The gate's, the marker's or the backend's refusal; nothing is sent on any refusal
     /// produced before the send.
     pub(crate) fn mutate(&mut self, mutation: Mutation<'_>) -> Result<ExecReply, Refused> {
-        let (plan, call) = self.admit_mutation(mutation)?;
-        let result = self.send_mutation(call);
-        // Even a refusal after commit must report the reservation.
-        self.funnel.control.reported(&plan);
+        let admitted = self.admit_mutation(mutation);
+        let result = admitted.and_then(|(plan, call)| {
+            let result = self.send_mutation(call, plan.foreground);
+            if plan.foreground && result.is_ok() {
+                self.funnel.control.renew(self.backend.as_ref());
+            }
+            // Even a refusal after commit must report the reservation.
+            self.funnel.control.reported(&plan);
+            result
+        });
+        if let Err(error) = &result {
+            use crate::presence::LeaseEnd;
+            use omo_computer_core::error::EngineCode;
+            if !self.funnel.control.presence.is_shown() {
+                return result;
+            }
+            match error.refusal.code {
+                EngineCode::Suspended => self.end_lease(LeaseEnd::Stop),
+                EngineCode::UserIntervened => self.end_lease(LeaseEnd::Takeover),
+                _ => {}
+            }
+        }
         result
     }
 }

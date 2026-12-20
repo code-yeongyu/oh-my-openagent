@@ -1,0 +1,217 @@
+//! One snapshot per lease. Only successful engine writes advance the expected state.
+use omo_computer_core::backend::foreground::Origin;
+use omo_computer_core::backend::{Backend, Refusal};
+use omo_computer_core::error::EngineCode;
+use omo_computer_core::report::FocusRestoration as Status;
+use omo_computer_safety::gate::verdicts::LeaseRefusal;
+
+use super::state::holder_detail;
+use super::Control;
+use crate::lease::SlotRefusal;
+use crate::mutate::{Refused, TRANSACTION_FAILED};
+use crate::reservation::AFTER_REPORT_MS;
+
+const UNSUPPORTED: Refusal = Refusal::bare(EngineCode::SpaceUnsupported);
+
+pub(crate) struct Lease {
+    pub epoch: u64,
+    original: Origin,
+    expected: Origin,
+    last_report: u64,
+    backend_report: Option<u64>,
+}
+
+#[derive(Default)]
+pub(crate) struct Restoration {
+    pub focus: Option<Status>,
+    pub space: Option<Status>,
+}
+
+impl Control {
+    pub(crate) fn begin_lease(
+        &mut self,
+        backend: &mut dyn Backend,
+        epoch: u64,
+    ) -> Result<(), Refused> {
+        self.slot
+            .acquire(&self.token)
+            .map_err(|error| match error {
+                SlotRefusal::Held(holder) => Refused {
+                    detail: Some(Box::new(holder_detail(&holder))),
+                    ..LeaseRefusal::InputBusy.refusal().into()
+                },
+                SlotRefusal::LockUnavailable => TRANSACTION_FAILED.into(),
+            })?;
+        let snapshot = backend
+            .foreground()
+            .ok_or(UNSUPPORTED)
+            .and_then(|f| f.origin());
+        let original = match snapshot.and_then(|origin| {
+            self.presence.begin(backend).map_err(|r| r.refusal())?;
+            Ok(origin)
+        }) {
+            Ok(origin) => origin,
+            Err(error) => {
+                self.slot.release(&self.token);
+                return Err(error.into());
+            }
+        };
+        self.lease = Some(Lease {
+            epoch,
+            expected: original.clone(),
+            original,
+            last_report: self.now_ms(),
+            backend_report: backend.clock().map(|c| c.now_ms()),
+        });
+        Ok(())
+    }
+
+    pub(super) fn finish_lease(
+        &mut self,
+        backend: &mut dyn Backend,
+        why: crate::presence::LeaseEnd,
+    ) {
+        self.preview.discard_pending();
+        if let Some(lease) = self.lease.take() {
+            self.restoration = lease.restore(backend);
+            self.presence.end(why);
+            self.slot.release(&self.token);
+        }
+        self.lease_hook.lease_ended(backend, why);
+    }
+
+    pub(crate) fn pointer_sent(&mut self, point: omo_computer_core::params::Point) {
+        if let Some(lease) = &mut self.lease {
+            lease.expected.pointer = Some(point);
+        }
+    }
+
+    pub(crate) fn renew(&mut self, backend: &dyn Backend) {
+        let now = self.now_ms();
+        if let Some(lease) = &mut self.lease {
+            lease.last_report = now;
+            lease.backend_report = backend.clock().map(|c| c.now_ms());
+        }
+    }
+
+    pub(crate) fn expired(&self, backend: &dyn Backend) -> bool {
+        self.lease.as_ref().is_some_and(|lease| {
+            self.now_ms().saturating_sub(lease.last_report) >= AFTER_REPORT_MS
+                || lease
+                    .backend_report
+                    .zip(backend.clock())
+                    .is_some_and(|(start, clock)| {
+                        clock.now_ms().saturating_sub(start) >= AFTER_REPORT_MS
+                    })
+        })
+    }
+
+    pub(crate) fn visit(
+        &mut self,
+        backend: &mut dyn Backend,
+        target: Option<&str>,
+    ) -> Result<(), Refusal> {
+        let lease = self.lease.as_mut().ok_or(TRANSACTION_FAILED)?;
+        let surface = backend.foreground().ok_or(UNSUPPORTED)?;
+        if surface.origin()? != lease.expected {
+            return Err(Refusal::bare(EngineCode::UserIntervened));
+        }
+        let Some(window) = target.filter(|id| !super::is_global_target(Some(id))) else {
+            return Ok(());
+        };
+        let visit = surface.enter(window)?;
+        let current = surface.origin()?;
+        let verified =
+            current.front_window.as_deref() == Some(window) && current.key_pid == Some(visit.pid);
+        if current.front_window.as_deref() == Some(window) {
+            lease.expected.front_window = current.front_window;
+        }
+        if current.key_pid == Some(visit.pid) {
+            lease.expected.key_pid = current.key_pid;
+        }
+        if let Some((display, space)) = visit.space {
+            if current.spaces.get(&display) != Some(&space) {
+                return Err(UNSUPPORTED);
+            }
+            lease.expected.spaces.insert(display, space);
+        } else if !current.spaces.is_empty() {
+            return Err(UNSUPPORTED);
+        }
+        if current.pointer != lease.expected.pointer || current.spaces != lease.expected.spaces {
+            return Err(Refusal::bare(EngineCode::UserIntervened));
+        }
+        if !verified {
+            return Err(UNSUPPORTED);
+        }
+        Ok(())
+    }
+}
+
+impl Lease {
+    pub fn restore(self, backend: &mut dyn Backend) -> Restoration {
+        let mut result = Restoration::default();
+        let Some(surface) = backend.foreground() else {
+            return self.failed();
+        };
+        let Ok(observed) = surface.origin() else {
+            return self.failed();
+        };
+        let mut desired = observed.clone();
+        let original = self.original;
+        let expected = self.expected;
+        let mut focus_moved = false;
+        if observed.front_window == expected.front_window {
+            desired.front_window = original.front_window;
+        } else {
+            focus_moved = true;
+        }
+        if observed.key_pid == expected.key_pid {
+            desired.key_pid = original.key_pid;
+        } else {
+            focus_moved = true;
+        }
+        if observed.pointer == expected.pointer && original.pointer.is_some() {
+            desired.pointer = original.pointer;
+        }
+        for (display, space) in original.spaces {
+            if observed.spaces.get(&display) == expected.spaces.get(&display) {
+                desired.spaces.insert(display, space);
+            } else {
+                result.space = Some(Status::UserMovedOn);
+            }
+        }
+        let after = if desired == observed {
+            Some(observed.clone())
+        } else {
+            surface.restore(&observed, &desired).ok()
+        };
+        if focus_moved {
+            result.focus = Some(Status::UserMovedOn);
+        } else if desired.front_window != observed.front_window
+            || desired.key_pid != observed.key_pid
+        {
+            result.focus = Some(status(after.as_ref().is_some_and(|a| {
+                a.front_window == desired.front_window && a.key_pid == desired.key_pid
+            })));
+        }
+        if result.space.is_none() && desired.spaces != observed.spaces {
+            result.space = Some(status(after.is_some_and(|a| a.spaces == desired.spaces)));
+        }
+        result
+    }
+
+    fn failed(&self) -> Restoration {
+        Restoration {
+            focus: Some(Status::Failed),
+            space: (!self.original.spaces.is_empty()).then_some(Status::Failed),
+        }
+    }
+}
+
+fn status(success: bool) -> Status {
+    if success {
+        Status::Restored
+    } else {
+        Status::Failed
+    }
+}

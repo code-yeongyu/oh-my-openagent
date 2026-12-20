@@ -33,6 +33,23 @@ pub use session_timeline::{state_at, SessionMark};
 use crate::method::FakeMethod;
 use crate::persona::Persona;
 
+#[derive(Debug, Clone, Default, PartialEq, Deserialize)]
+#[serde(default, deny_unknown_fields)]
+pub struct ForegroundScript {
+    pub spaces: BTreeMap<String, String>,
+    pub window_spaces: BTreeMap<String, String>,
+    pub ignore_space_switch: bool,
+    pub user_move: Option<SpaceChange>,
+}
+
+#[derive(Debug, Clone, PartialEq, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct SpaceChange {
+    pub t_ms: u64,
+    pub display: String,
+    pub space: String,
+}
+
 /// One parsed scenario: the imported fields first, then the fields the v3 rows add.
 #[derive(Debug, Clone, Default, PartialEq, Deserialize)]
 #[serde(default, deny_unknown_fields)]
@@ -60,6 +77,7 @@ pub struct FakeScenario {
     pub fail_next: Vec<ScriptedFailure>,
     pub focus_reads: Vec<FocusRead>,
     pub focus_record_effects: BTreeMap<FocusRecordKind, Vec<FocusRecordOutcome>>,
+    pub foreground: ForegroundScript,
     pub frontmost_pid: Option<u32>,
     pub hit_at: Vec<ScriptedHit>,
     pub identity: BTreeMap<String, WindowIdentityScript>,

@@ -22,6 +22,7 @@ fn parts(disposition: Disposition, effect: Effect, evidence: Vec<Evidence>) -> R
         effect,
         route: Route::BackgroundPid,
         hit: None,
+        space_restoration: None,
         focus_restoration: Some(FocusRestoration::Untouched),
         opened_surfaces: Vec::new(),
         next_call: None,

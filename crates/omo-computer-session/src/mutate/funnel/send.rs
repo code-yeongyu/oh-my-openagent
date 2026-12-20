@@ -11,7 +11,11 @@ use crate::intervention::MidSend;
 use crate::Session;
 
 impl Session {
-    pub(super) fn send_mutation(&mut self, mut call: Admitted<'_>) -> Result<ExecReply, Refused> {
+    pub(super) fn send_mutation(
+        &mut self,
+        mut call: Admitted<'_>,
+        foreground: bool,
+    ) -> Result<ExecReply, Refused> {
         // `&mut Session` serialises a session's calls, so no exec permit free means one leaked:
         // refused with nothing sent, never sent without one.
         let Some(_permit) = self.funnel.permits.try_take(PermitKind::Exec) else {
@@ -51,7 +55,48 @@ impl Session {
                 return Err(self.refuse(call.record, Some(stage), out));
             }
         };
+        if foreground {
+            let target = target_id(&call.mutation.call.target);
+            if let Err(error) = self.funnel.control.visit(self.backend.as_mut(), target) {
+                if error.code == omo_computer_core::error::EngineCode::UserIntervened {
+                    self.end_lease(crate::presence::LeaseEnd::Takeover);
+                } else {
+                    self.control_release();
+                }
+                return Err(self.refuse_stamped(
+                    call.record,
+                    Some("Lease".to_owned()),
+                    error.into(),
+                    call.pausing.is_some(),
+                ));
+            }
+            // Activation can wait for a desktop transition. Never send on a stale gate pass.
+            if target.is_some() {
+                if let Err(refused) = self.readmit(&call.mutation, &call.route) {
+                    let (stage, error) = *refused;
+                    if self.holds_lease() {
+                        self.control_release();
+                    }
+                    return Err(self.refuse_stamped(
+                        call.record,
+                        Some(stage),
+                        error,
+                        call.pausing.is_some(),
+                    ));
+                }
+                if !self.holds_lease() {
+                    return Err(self.refuse(
+                        call.record,
+                        Some("Lease".to_owned()),
+                        TRANSACTION_FAILED.into(),
+                    ));
+                }
+            }
+        }
         if let Err(error) = self.funnel.markers.create(&call.record.marker) {
+            if foreground {
+                self.control_release();
+            }
             self.funnel.warn(format!("marker not written: {error}"));
             return Err(self.refuse(
                 call.record,

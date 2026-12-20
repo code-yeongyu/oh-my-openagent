@@ -34,6 +34,7 @@ pub const POINT_REQUIRED: Refusal = Refusal::bare(EngineCode::InvalidTarget);
 
 pub(crate) struct Opened {
     pub(crate) cursor: Option<crate::presence::reports::Publisher>,
+    pub(crate) preview_enabled: bool,
     pub(crate) report_mode: ReportMode,
     pub(crate) tag: u64,
     pub(crate) settings: crate::intervention::OpenSettings,
@@ -51,6 +52,14 @@ pub struct Session {
     /// The session-scoped display-awake hold (design row C22).
     pub(crate) display_awake: crate::intervention::SharedHold,
     pub(crate) settle: crate::settle::SettleState,
+}
+
+impl Drop for Session {
+    fn drop(&mut self) {
+        if self.funnel.control.presence.is_shown() {
+            self.close_control();
+        }
+    }
 }
 
 impl Session {
@@ -79,10 +88,14 @@ impl Session {
     pub fn open(&mut self, params: SessionOpenParams) -> Result<SessionOpened, Refusal> {
         let request = read_session_open(params);
         let policy = StopPolicy::read(Transport::Local, request.allow_host_relay_only_stop);
+        if self.opened.is_some() {
+            self.close_control();
+        }
         self.opened = None;
         self.guard.open(policy, HostAdditions::default())?;
         self.opened = Some(Opened {
             cursor: None,
+            preview_enabled: request.config.as_ref().and_then(|c| c.capture.preview) == Some(true),
             report_mode: request.report_mode,
             tag: random_u64(),
             settings: crate::intervention::OpenSettings::read(&request),
@@ -137,6 +150,7 @@ impl Session {
     /// `stopPath.heartbeat` from the session's host.
     pub fn stop_path_heartbeat(&mut self) {
         self.guard.heartbeat();
+        self.reconcile_stop();
     }
 
     #[must_use]

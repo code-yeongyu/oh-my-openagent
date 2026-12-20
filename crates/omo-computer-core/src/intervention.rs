@@ -183,6 +183,7 @@ mod tests {
             effect: crate::report::Effect::Unverifiable,
             route: crate::report::Route::BackgroundWindow,
             hit: None,
+            space_restoration: None,
             focus_restoration: None,
             opened_surfaces: Vec::new(),
             next_call: None,
