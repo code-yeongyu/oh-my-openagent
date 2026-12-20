@@ -44,7 +44,9 @@ gh workflow run refresh-release-state.yml --ref dev
 
 Do not merge the tag or edit `CHANGELOG.md` or package logs by hand. The workflow reads published releases and the current Git graph on every run. It can recover a missing PR, so the order of wake-ups does not matter. It prioritizes the missing `master` ancestor and arms only one `release/v<version>-source-state` PR at a time. A moved branch lease causes a new plan, not an unconditional force push.
 
-The landing has two parents: `dev` and the published stamp. It replays intervening cuts in their landing order and compares the original fragment bytes and rendered logs. Only unconsumed fragments from this cut are added. A newer release rebuilds versioned artifacts on `dev` but keeps its published schemas. An older release never rolls back versions, bundles, locks or schemas. If every fragment is already accounted for, it lands the missing mirror ancestry with exactly the `dev` tree, or closes a superseded non-mirror PR with the per-fragment proof. An unexplained change stops the workflow.
+The landing has two parents: `dev` and the published stamp. It replays intervening cuts in their landing order and compares the original fragment bytes and rendered logs. Only unconsumed fragments from this cut are added. A newer release rebuilds versioned artifacts on `dev` but keeps its published schemas. An older release never rolls back versions, bundles, locks or schemas. If every fragment is already accounted for, it lands the missing mirror ancestry with exactly the `dev` tree, or closes a superseded non-mirror PR with the per-fragment proof.
+
+If the workflow warns that it left an older PR untouched, inspect that PR separately. Its tag is not in the history of `master` and none of its cut fragments are pending, but the workflow could not prove it was safe to close. The warning does not block an independent mirror landing. An unexplained change to a required stamp or a pending fragment still stops the workflow.
 
 ## Beta channel and promotion
 
