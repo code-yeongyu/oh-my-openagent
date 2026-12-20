@@ -44,7 +44,7 @@ jobs:
       - uses: actions/checkout@v7
       - uses: oven-sh/setup-bun@v2
         with:
-          bun-version: "1.4.4"
+          bun-version: "1.5.0"
       - run: bun install --frozen-lockfile
       - name: Type check
         run: bun run type-check
@@ -175,7 +175,7 @@ jobs:
       - uses: oven-sh/setup-bun@v2
         if: matrix.shell == 'powershell'
         with:
-          bun-version: "1.4.4"
+          bun-version: "1.5.0"
       # Executes install.ps1's binary check and downloader under Windows PowerShell 5.1 and pwsh (#12344).
       - name: install.ps1 under Windows PowerShell
         if: matrix.shell == 'powershell'

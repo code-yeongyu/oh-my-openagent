@@ -29,17 +29,17 @@ export type GuidanceId = { [K in TextKey]: RefusalTexts[K] extends GuidanceText 
 // its own installed table. The sidecar is named by its import-map alias in a non-literal import, as omo-ai/sdk names its
 // config runtime (#15737): each package maps the alias to the file it ships, and no bundle or module graph inlines or walks
 // the sidecar through this module.
-const SIDECAR = "#omo-thread-client-runtime"
+let sidecar = "#omo-thread-client-runtime"
 const importSidecar: (specifier: string) => Promise<Record<string, unknown>> = (specifier) => import(specifier)
 let installed: RefusalTexts | undefined
 let loading: Promise<void> | undefined
 
 /**
- * Loads the thread client sidecar (`#omo-thread-client-runtime`) by its import-map alias so no bundle or module graph
- * inlines or walks the sidecar through its callers. A failed load rejects with THREAD_CLIENT_UNAVAILABLE alone.
+ * Other bundles use their package import map; the compiled launcher supplies its provisioned file URL. Neither
+ * specifier is a literal import that would inline the table. A failed load reveals no module or file name.
  */
-export function loadThreadClientSidecar<T = Record<string, unknown>>(): Promise<T> {
-  return importSidecar(SIDECAR).catch(() => {
+export function loadThreadClientSidecar<T = Record<string, unknown>>(specifier = sidecar): Promise<T> {
+  return importSidecar(specifier).catch(() => {
     throw new Error(THREAD_CLIENT_UNAVAILABLE)
   }) as Promise<T>
 }
@@ -59,11 +59,13 @@ export function installRefusalTexts(texts: RefusalTexts): void {
  * rejects with THREAD_CLIENT_UNAVAILABLE alone: the import error names files, and every surface answers that code with
  * fixed text.
  */
-export function loadRefusalTexts(): Promise<void> {
+export function loadRefusalTexts(specifier = sidecar): Promise<void> {
   if (installed !== undefined) return Promise.resolve()
-  loading ??= loadThreadClientSidecar<{ readonly REFUSAL_TEXTS?: RefusalTexts }>()
+  loading ??= loadThreadClientSidecar<{ readonly REFUSAL_TEXTS?: RefusalTexts }>(specifier)
     .then((runtime) => {
       installRefusalTexts(sidecarTable(runtime))
+      // Later lazy controls (setModelOn) must read the same validated sidecar, including inside a compiled binary.
+      sidecar = specifier
     })
     .catch(() => {
       // A failed import and a sidecar without the table both leave nothing installed, so the next call loads again.
@@ -79,7 +81,7 @@ export function loadRefusalTexts(): Promise<void> {
  */
 export function sidecarTable(runtime: { readonly REFUSAL_TEXTS?: RefusalTexts } | undefined): RefusalTexts {
   const table = runtime?.REFUSAL_TEXTS
-  if (table === undefined || table === null || typeof table !== "object") throw new Error(THREAD_CLIENT_UNAVAILABLE)
+  if (table?.["address.no_device"]?.code !== "not_found") throw new Error(THREAD_CLIENT_UNAVAILABLE)
   return table
 }
 
