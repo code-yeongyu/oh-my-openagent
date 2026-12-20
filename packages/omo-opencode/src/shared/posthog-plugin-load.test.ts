@@ -46,6 +46,7 @@ function clearTelemetryEnv(): void {
   delete process.env.OMO_SEND_ANONYMOUS_TELEMETRY
   delete process.env.POSTHOG_API_KEY
   delete process.env.POSTHOG_HOST
+  delete process.env.OMO_TELEMETRY_ENDPOINT
 }
 
 function createRecordingTransportFactory(calls: TransportCalls): TelemetryTransportFactory {
@@ -100,23 +101,6 @@ describe("plugin load telemetry send path", () => {
     expect(calls.shutdownCount).toBe(0)
   })
 
-  it("#given the plugin client #when constructed #then capture does not start a background flush", async () => {
-    // given
-    enableTelemetryEnv()
-    const calls = createTransportCalls()
-    const posthogModule = await loadPostHogModule()
-    posthogModule.__setTransportFactoryForTesting(createRecordingTransportFactory(calls))
-
-    // when
-    posthogModule.createPluginPostHog()
-    posthogModule.createCliPostHog()
-
-    // then
-    const [pluginOptions, cliOptions] = calls.options
-    expect(pluginOptions?.flushAt).toBeGreaterThan(1)
-    expect(cliOptions?.flushAt).toBe(1)
-  })
-
   it("#given a rejecting transport flush #when the plugin client flushes #then the failure resolves without throwing", async () => {
     // given
     enableTelemetryEnv()
@@ -138,19 +122,19 @@ describe("plugin load telemetry send path", () => {
     await expect(flushed).resolves.toBeUndefined()
   })
 
-  it("#given a PostHog endpoint that rejects the batch #when the real plugin client flushes explicitly #then the failure is not printed to the console", async () => {
+  it("#given a collector that rejects every request #when the real plugin client flushes explicitly #then the failure is not printed to the console", async () => {
     // given
     enableTelemetryEnv()
-    const batchRequests: string[] = []
+    const collectorRequests: string[] = []
     using server = Bun.serve({
       port: 0,
       hostname: "127.0.0.1",
       fetch(request) {
-        batchRequests.push(new URL(request.url).pathname)
+        collectorRequests.push(new URL(request.url).pathname)
         return new Response("bad request", { status: 400 })
       },
     })
-    process.env.POSTHOG_HOST = `http://127.0.0.1:${server.port}`
+    process.env.OMO_TELEMETRY_ENDPOINT = `http://127.0.0.1:${server.port}`
     const consoleError = mock((..._args: unknown[]) => {})
     console.error = consoleError
     const posthogModule = await loadPostHogModule()
@@ -162,7 +146,7 @@ describe("plugin load telemetry send path", () => {
     await client.shutdown()
 
     // then
-    expect(batchRequests).toEqual(["/batch/"])
+    expect(collectorRequests).toEqual(["/v1/register"])
     expect(consoleError).not.toHaveBeenCalled()
   })
 })
