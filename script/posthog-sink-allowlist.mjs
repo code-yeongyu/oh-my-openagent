@@ -4,15 +4,10 @@ export const POSTHOG_SINK_ALLOWLIST = {
     "#15976: Disclosure of the current direct destination; not itself a sender",
   "packages/get-worker/scripts/install.sh": "#15976: Disclosure of the current direct destination; not itself a sender",
   "packages/omo-codex/plugin/components/telemetry/src/posthog.ts": "#15976: Codex plugin shared PostHog client",
-  "packages/omo-codex/plugin/components/telemetry/src/product-identity.ts":
-    "#15976: Codex plugin default PostHog key/host identity",
   "packages/omo-codex/src/telemetry/posthog.ts": "#15976: Codex CLI/install shared PostHog client",
-  "packages/omo-codex/src/telemetry/product-identity.ts": "#15976: Codex CLI default PostHog key/host identity",
   "packages/omo-native/bin/lib/setup-summary.js":
     "#15976: Disclosure of the current direct destination; not itself a sender",
   "packages/omo-opencode/src/shared/posthog.ts": "#15976: OpenCode CLI/plugin shared PostHog client",
-  "packages/omo-opencode/src/shared/telemetry-product-identity.ts":
-    "#15976: OpenCode default PostHog key/host identity",
   "packages/omo-senpi/scripts/qa/parallelism-eval-e2e.mjs": "#15976: QA batch sender",
   "packages/omo-senpi/scripts/qa/telemetry-attribution-e2e.mjs": "#15976: QA batch sender",
   "packages/omo-senpi/scripts/qa/telemetry-opt-out-env.mjs": "#15976: QA points POSTHOG_HOST at a loopback sink",
