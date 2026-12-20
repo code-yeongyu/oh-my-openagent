@@ -144,7 +144,7 @@ jobs:
   push:
     name: commit the re-recorded goldens to the pull request branch
     needs: record
-    if: needs.record.outputs.stale == 'true' && github.event.pull_request.head.repo.full_name == github.repository
+    if: needs.record.outputs.changed == 'true' && github.event.pull_request.head.repo.full_name == github.repository
     runs-on: ubuntu-24.04
     timeout-minutes: 10
     steps:
@@ -163,11 +163,13 @@ jobs:
           token: ${{ steps.app-token.outputs.token }}
 
       - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8
+        if: needs.record.outputs.stale == 'true'
         with:
           name: pin-bump-goldens
           path: ${{ runner.temp }}/goldens
 
       - name: Commit the re-recorded goldens to the pull request branch
+        if: needs.record.outputs.stale == 'true'
         env:
           HEAD_REF: ${{ github.event.pull_request.head.ref }}
         run: |
