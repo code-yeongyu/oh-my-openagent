@@ -20,6 +20,7 @@ These checks show which faults the finite graphs detect. They do not prove sourc
 | `omo-native-child` | Async spawn, two notifications and eventual finish or drain. | Repeat an interrupt, reset grace, retain listeners, finish twice, lose an exit during drain, listen on Windows, drop a relay, report the wrong signal or stall Windows completion. |
 | `omo-native-drain` | One inventory row including malformed input, returning engine calls, at most two polls before the deadline. | Accept incomplete inventory, select a terminal, confuse ownership with reachability, invert refusal, accept unknown or live status, reject valid exit 3, overrun the deadline or stall after one poll. |
 | `workpool-ack-reconcile` | One parked worker, sibling and possible reassignment. Closure can race admission. | Count an offer twice. |
+| `omo-native-versioned-install` | Single POSIX writer, settled Bun and launcher calls, no filesystem errors. | Ignore a busy stage, mishandle completion markers, reinstall a valid target, retain rejected files, misclassify a stop, publish before verification, lose rollback, skip confirmation, ignore a PATH mismatch or stall after cancellation. |
 | `remote-watch-stop` | Two records in one callback turn; stopping ends delivery. | Deliver after synchronous stop. |
 | `remote-watch-shared` | Two holds on one live replacement; excludes pool shutdown. | Omit a reference increment. |
 | `remote-watch-backlog` | One watch and up to three overflowing batches. | Queue duplicate forced reads. |

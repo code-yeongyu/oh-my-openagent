@@ -53,6 +53,43 @@ const faults = {
     ["else if (!owned)", "else if (!reachable)", "alreadyNeedsEmptyListing", "request"],
   ],
   "workpool-ack-reconcile": [["offerCount++", "offerCount += 2", "oneOfferPerGeneration", "cancel"]],
+  "omo-native-versioned-install": [
+    ['else if (busy) finish("busy")', "", "refusedWithoutStaging", "prepare"],
+    [
+      'if (!bun) finish("no_bun")',
+      'if (!bun) { marked = false; finish("no_bun") }',
+      "refusedWithoutStaging",
+      "prepare",
+    ],
+    ["      marked = false", "", "stageLifetime", "prepare"],
+    ["if (reusable) {", 'if (existing === "passesMarked") {', "adoptWithoutInstall", "prepare"],
+    ["  staging = false", "  staging = true", "stageLifetime", "install"],
+    ['aborted ? "stopped_install" : "install_failed"', '"install_failed"', "installFailureClassified", "install"],
+    [
+      '    versions = versions.filter((dir) => dir !== "target")\n    finish("wrong_version")',
+      '    finish("wrong_version")',
+      "rejectedTargetSetAside",
+      "probe",
+    ],
+    ['  phase = "probe"', '  switched = true\n  phase = "probe"', "switchRequiresProof", "install"],
+    ["  if (aborted) {", "  if (false) {", "stopKeepsTarget", "publish"],
+    ["  switched = true", '  switched = true\n  versions = ["target"]', "keepsRollback", "publish"],
+    ['  phase = "confirm"', '  finish("updated")', "finalVersionDecides", "publish"],
+    [
+      "  launcher = matches",
+      '  if (aborted) { finish("stopped_before_switch"); return }\n  launcher = matches',
+      "publishedAnswer",
+      "confirm",
+    ],
+    ['finish(matches ? "updated" : "not_on_path")', 'finish("updated")', "finalVersionDecides", "confirm"],
+    [
+      'if (phase !== "confirm") return',
+      'if (phase !== "confirm" || aborted) return',
+      "settles",
+      "cancel",
+      "liveness-violation",
+    ],
+  ],
   "remote-watch-stop": [
     [
       "if (stopAt === 1) release()\n  if (done) return",

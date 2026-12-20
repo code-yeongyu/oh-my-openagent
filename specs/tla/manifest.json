@@ -55,6 +55,20 @@
       "description": "Final workpool offers after refused admission, lost worker acknowledgments and late yields"
     },
     {
+      "id": "omo-native-versioned-install",
+      "spec": "specs/tla/omo-native-versioned-install.tla.ts",
+      "watch": [
+        "packages/omo-native/bin/lib/versioned-install.js",
+        "packages/omo-native/bin/lib/versioned-leftovers.js",
+        "packages/omo-native/bin/lib/bun-runtime.js",
+        "packages/omo-native/bin/lib/path-omo.js",
+        "packages/omo-native/bin/lib/install-calls.js",
+        "packages/omo-native/test/self-update-versioned-install.test.ts",
+        "packages/omo-native/test/install-cancellation-publish.test.ts"
+      ],
+      "description": "Single-writer Bun version staging, verified adoption, cancellation, rollback retention and final launcher check"
+    },
+    {
       "id": "remote-watch-stop",
       "spec": "specs/tla/remote-watch-stop.tla.ts",
       "watch": [
