@@ -12,12 +12,13 @@ node scripts/ci/check-tla-mutations.mjs
 
 For each registered graph the second command checks the original, then replaces one transition fragment at a time in memory. Keep `faults` in sync with the manifest. Each row specifies a unique source fragment, its replacement, the property name, the last action in the trace and optionally a violation kind (default: invariant). Never change the property to provoke a failure. Missing controls, ambiguous edits, compile errors, surviving faults and different counterexamples fail the run.
 
-These checks show which faults the finite graphs detect. They do not prove source equivalence, OS behavior or deadlock freedom. No current model opts into deadlock checking. A refusal, a settled child or a released worker can be terminal. Other schedules can stabilize at their event bound or wait for external input. The two liveness controls assume fairness for the annotated actions; the remaining controls check safety, not eventual progress.
+These checks show which faults the finite graphs detect. They do not prove source equivalence, OS behavior or deadlock freedom. No current model opts into deadlock checking. A refusal, a settled child or a released worker can be terminal. Other schedules can stabilize at their event bound or wait for external input. The liveness controls assume fairness for the annotated actions; the remaining controls check safety, not eventual progress.
 
 | Model | Scope | Fault |
 | --- | --- | --- |
 | `omo-native-bun-runtime` | Fixed launcher inputs and fair child entry; stay or refuse after at most one handoff. | Ignore the child pin, stay instead of launching compatible Bun, or block Node child entry indefinitely (liveness). |
 | `omo-native-child` | Async spawn, two notifications and eventual finish or drain. | Repeat an interrupt, reset grace, retain listeners, finish twice, lose an exit during drain, listen on Windows, drop a relay, report the wrong signal or stall Windows completion. |
+| `omo-native-drain` | One inventory row including malformed input, returning engine calls, at most two polls before the deadline. | Accept incomplete inventory, select a terminal, confuse ownership with reachability, invert refusal, accept unknown or live status, reject valid exit 3, overrun the deadline or stall after one poll. |
 | `workpool-ack-reconcile` | One parked worker, sibling and possible reassignment. Closure can race admission. | Count an offer twice. |
 | `remote-watch-stop` | Two records in one callback turn; stopping ends delivery. | Deliver after synchronous stop. |
 | `remote-watch-shared` | Two holds on one live replacement; excludes pool shutdown. | Omit a reference increment. |
