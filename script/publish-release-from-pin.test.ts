@@ -12,7 +12,7 @@ import { hermeticGitEnv, POSIX_WORKFLOW_ONLY, runWorkflowBash, writeHermeticGitC
 /**
  * #14818 / #16474: a release is cut from one pinned commit with green CI. The parent run stamps the pin, pushes the
  * stamp to release/v<version> and tags it there; nothing on the publish path reads, merges into or waits on dev. The
- * stamp returns to dev afterwards through land-release-state, an ordinary PR nothing waits on. These cases run the
+ * stamp returns through an ordinary PR after land-release-state wakes the reconciler. These cases run the
  * workflow's own step bodies against real git histories in which dev moves under the release.
  */
 
@@ -104,6 +104,13 @@ function createFixture(): Fixture & { readonly pin: string } {
   fixtures.push(fixture)
   git(fixture, root, ["init", "-q", "--bare", origin])
   git(fixture, root, ["init", "-q", "-b", "dev", seed])
+  // The prepare step sources its git retry helper from the dispatch commit (GITHUB_SHA), which these cases set to the pin.
+  mkdirSync(join(seed, ".github/scripts"), { recursive: true })
+  writeFileSync(
+    join(seed, ".github/scripts/release-git-retry.sh"),
+    readFileSync(join(scriptsDir, "release-git-retry.sh")),
+  )
+  git(fixture, seed, ["add", ".github"])
   const pin = commit(fixture, seed, "bundle.js", "pin bundle\n", "pin")
   git(fixture, seed, ["remote", "add", "origin", origin])
   git(fixture, seed, ["push", "-q", "origin", "dev", "dev:master"])
@@ -378,46 +385,29 @@ describe.skipIf(POSIX_WORKFLOW_ONLY)("publish.yml release source on a moving dev
     })
   }
 
-  // #16566 security read: the step that pushes the landing and opens the release-state PR had no test.
-  test("#given a landed stamp #when the release-state PR step runs #then it pushes only the source-state branch and opens one PR with auto-merge", () => {
+  test("#given a published stamp #when land-release-state runs #then it wakes the single writer without pushing or opening a PR", () => {
     const fixture = createFixture()
-    const landed = stamp(fixture, fixture.pin, "9.9.9")
     const bin = join(fixture.root, "bin")
     const calls = join(fixture.root, "gh-calls")
-    mkdirSync(bin, { recursive: true })
-    writeFileSync(calls, "")
+    mkdirSync(bin)
     writeFileSync(
       join(bin, "gh"),
-      `#!/usr/bin/env bash
-printf '%s\\n' "$*" >> "${calls}"
-case "$*" in
-  "pr list"*) if grep -q '^pr create' "${calls}"; then echo 42; fi ;;
-esac
+      `#!/bin/sh
+echo "$*" >> "${calls}"
 `,
       { mode: 0o755 },
     )
-    const before = git(fixture, fixture.root, ["--git-dir", fixture.origin, "for-each-ref", "--format=%(refname)"])
-
-    const opened = run(fixture, stepRun("land-release-state", "open_landing"), {
-      PATH: `${bin}:${process.env.PATH ?? ""}`,
-      GH_TOKEN: "test-token",
-      VERSION: "9.9.9",
-      LANDING_SHA: landed,
-      GITHUB_STEP_SUMMARY: join(fixture.root, "summary"),
-    })
-
+    const refs = () =>
+      git(fixture, fixture.root, ["--git-dir", fixture.origin, "for-each-ref", "--format=%(refname) %(objectname)"])
+    const before = refs()
+    const jobSteps = job("land-release-state")
+    expect(jobSteps.permissions).toEqual({ actions: "write" })
+    const opened = run(fixture, stepRun("land-release-state", "wake"), { PATH: `${bin}:${process.env.PATH ?? ""}` })
     expect(opened.status, opened.text).toBe(0)
-    const after = git(fixture, fixture.root, ["--git-dir", fixture.origin, "for-each-ref", "--format=%(refname)"])
-    expect(after.split("\n").filter((ref) => !before.split("\n").includes(ref))).toEqual([
-      "refs/heads/release/v9.9.9-source-state",
-    ])
-    expect(
-      git(fixture, fixture.root, ["--git-dir", fixture.origin, "rev-parse", "refs/heads/release/v9.9.9-source-state"]),
-    ).toBe(landed)
-    expect(git(fixture, fixture.root, ["--git-dir", fixture.origin, "rev-parse", "refs/heads/dev"])).toBe(fixture.pin)
-    const gh = readFileSync(calls, "utf8")
-    expect(gh).toContain("pr create --base dev --head release/v9.9.9-source-state")
-    expect(gh).toContain("pr merge 42 --merge --auto --delete-branch=false")
+    expect(refs()).toBe(before)
+    expect(readFileSync(calls, "utf8").trim()).toBe(
+      "workflow run refresh-release-state.yml --repo owner/repo --ref dev",
+    )
   })
 
   test("#given a release tag whose first parent is not the pin #when the release resumes #then it refuses", () => {

@@ -1,5 +1,5 @@
 import { afterEach, describe, expect, test } from "bun:test"
-import { appendFileSync, existsSync, mkdirSync, writeFileSync } from "node:fs"
+import { appendFileSync, existsSync, mkdirSync, renameSync, writeFileSync } from "node:fs"
 import { dirname, join } from "node:path"
 import {
   type ApplicationTopicMessage,
@@ -118,5 +118,90 @@ describe("registering an application topic", () => {
       code: "invalid_topic",
     })
     expect(existsSync(dirname(applicationTopicInboxPath(stateDir, "x")))).toBe(false)
+  })
+
+  test("#given an inbox atomically replaced with a same-size file #when renameSync swaps it #then messages in the new file arrive from offset 0", async () => {
+    const stateDir = dirs.make()
+    const line1 = inboxLine(1, "rot", "aaaa")
+    const line2 = inboxLine(2, "rot", "bbbb")
+    expect(Buffer.byteLength(line1)).toBe(Buffer.byteLength(line2))
+    const path = seeded(stateDir, "rot", line1)
+    const first = collector(1)
+    const registration = registerApplicationTopic({ stateDir, topic: "rot", afterSeq: 0, onMessage: first.onMessage })
+    if (registration.kind !== "registered") throw new Error(`not registered: ${registration.kind}`)
+    open.push(registration.registration)
+    await within(5_000, "seq 1 before rotation", (resolve) => void first.done.then(() => resolve(undefined)))
+
+    const second = within<ApplicationTopicMessage>(5_000, "seq 2 after same-size atomic replacement", (resolve) => {
+      const stopWatching = registration.registration.onMessage((message) => {
+        if (message.seq === 2) {
+          stopWatching()
+          resolve(message)
+        }
+      })
+    })
+    const replacement = `${path}.next`
+    writeFileSync(replacement, line2)
+    renameSync(replacement, path)
+
+    expect((await second).body).toBe("bbbb")
+    expect(registration.registration.lastSeq()).toBe(2)
+  })
+
+  test("#given two listeners on a registration #when the first calls stop() during delivery #then remaining listeners do not fire", async () => {
+    const stateDir = dirs.make()
+    seeded(stateDir, "stoprace", inboxLine(1, "stoprace", "first") + inboxLine(2, "stoprace", "second"))
+    const seen: string[] = []
+    let handle!: ApplicationTopicRegistration
+    const done = new Promise<void>((resolve) => {
+      const registered = registerApplicationTopic({
+        stateDir,
+        topic: "stoprace",
+        afterSeq: 0,
+        onMessage: (message) => {
+          seen.push(`primary:${message.seq}`)
+          void handle.stop()
+          resolve()
+        },
+      })
+      if (registered.kind !== "registered") throw new Error(`not registered: ${registered.kind}`)
+      handle = registered.registration
+      open.push(handle)
+      handle.onMessage((message) => {
+        seen.push(`secondary:${message.seq}`)
+      })
+    })
+    await within(5_000, "primary listener stops registration", (resolve) => void done.then(() => resolve(undefined)))
+    await Promise.resolve()
+    await Promise.resolve()
+    expect(seen).toEqual(["primary:1"])
+  })
+
+  test("#given an idle topic alongside a busy sibling topic #when sibling messages arrive #then the idle topic stays clean and still receives its own later message", async () => {
+    const stateDir = dirs.make()
+    const idlePath = seeded(stateDir, "idle", inboxLine(1, "idle", "seed"))
+    const busyPath = applicationTopicInboxPath(stateDir, "busy")
+    const idleSeen: number[] = []
+    const idleReg = registerApplicationTopic({
+      stateDir,
+      topic: "idle",
+      afterSeq: 1,
+      onMessage: (message) => idleSeen.push(message.seq),
+    })
+    if (idleReg.kind !== "registered") throw new Error("idle not registered")
+    open.push(idleReg.registration)
+
+    const nextIdle = within<ApplicationTopicMessage>(5_000, "seq 2 on idle topic", (resolve) => {
+      const stopWatching = idleReg.registration.onMessage((message) => {
+        if (message.seq === 2) {
+          stopWatching()
+          resolve(message)
+        }
+      })
+    })
+    for (let i = 1; i <= 50; i += 1) appendFileSync(busyPath, inboxLine(i, "busy", `b-${i}`))
+    appendFileSync(idlePath, inboxLine(2, "idle", "after-busy"))
+    expect((await nextIdle).body).toBe("after-busy")
+    expect(idleSeen).toEqual([2])
   })
 })

@@ -4,6 +4,7 @@
     ".": {
       "entry": [
         "scripts/check-third-party-notices.mjs",
+        "scripts/ci/review-evidence.mjs",
       ]
     }
   }

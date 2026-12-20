@@ -26,7 +26,8 @@ import {
 import { remainingTestTime } from "../../../../../test-support/test-deadline"
 
 const roots: string[] = []
-const SECRET = "SK-SENTINEL-ONBOARDING-SCAN"
+// Imported as a real key: the product refuses fixed fixture markers (#16885), so each run draws its own.
+const SECRET = `sk-${crypto.randomUUID()}`
 afterEach(() => {
   for (const root of roots.splice(0)) rmSync(root, { recursive: true, force: true })
 })

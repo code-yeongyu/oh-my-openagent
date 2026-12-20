@@ -1,3 +1,101 @@
+## 2026-12-19 - Keep Senpi pin metadata and goldens in sync (#17300)
+
+Run the shared Senpi pin-bump command from the fast guard and the golden-refresh workflow so stale runtime build IDs fail before merge and are repaired automatically.
+
+## 2026-12-19 - Pin Senpi 2026.12.19-12 (#17297)
+
+Regenerate the Senpi plugin bundles, lockfile, and generated artifacts with Bun 1.4.4 so OmO includes the latest merged Senpi fixes.
+
+## 2026-12-19 - Pin Senpi 2026.12.19-11 (#17296)
+
+Regenerate the Senpi plugin bundles, lockfile, and generated artifacts with Bun 1.4.4 so OmO includes the latest merged Senpi fixes.
+
+## 2026-12-19 - Pin Senpi 2026.12.19-10 (#17292)
+
+Regenerate the Senpi plugin bundles, lockfile, and generated artifacts with Bun 1.4.4 so OmO includes the merged Senpi fixes from #9048, #9049, #9050, and #9052.
+
+## 2026-12-19 - Re-vendor the local API client at the desktop's revision (#17090)
+
+The local API client now matches the desktop's pinned revision file for file. It recognizes the hosted session list and the hand link approval requests, which omo does not send.
+
+## 2026-12-19 - Keep the memory deadline across clock changes (#16423)
+
+The supervisor and bootstrap record the first deadline crossing in the run directory before signalling. Each attempt has its own record. A normal termination signal is not a timeout. If the supervisor dies after sending a deadline signal, the bootstrap still enforces the grace period.
+
+## 2026-12-19 - Retire released wake leases (#17221)
+
+The gateway distinguishes a queued request from a live lease and preserves the generation floor across deletion and restart.
+
+## 2026-12-19 - Recover once when a watch read races a detach (#17201)
+
+The watch lets a queued end handle recovery and keeps the retry delay for transient failures. A session that has moved is located directly by its durable ID.
+
+## 2026-12-18 - Preserve status order across a queued snapshot (#17199)
+
+Queue compaction keeps the latest status on the same side of a snapshot as it appeared on the wire. Repeated sequences in that attachment are ignored.
+
+## 2026-12-18 - Coalesce pending watch recovery reads (#17197)
+
+When another burst arrives during a recovery read, the watch still schedules one follow-up for the newer records.
+
+## 2026-12-18 - Stop a remote watch during delivery or recovery (#17196)
+
+The session watch checks for cancellation after each listener and after a replacement attach succeeds or fails. Other watches sharing that attach can still recover.
+
+## 2026-12-18 - Defer retention marker unlinks and sweep schedule until commit (#17153)
+
+`sweepRetentionIfDue` now returns a post-commit callback that `enqueue` and `toolReceiptBegin` execute only after `COMMIT` (or register on `ctx.afterCommit` for joined extension transactions), keeping wake markers and sweep scheduling consistent across rollbacks.
+
+## 2026-12-18 - Avoid correlated receipt scans during gateway delivery retention (#17148)
+
+`sweepRetention` now filters live receipt references with `d.delivery_id NOT IN (SELECT r.delivery_id FROM receipts r WHERE r.delivery_id IS NOT NULL)` so SQLite materializes non-null delivery references once per sweep instead of scanning the full `receipts` table for each candidate delivery under `BEGIN IMMEDIATE`.
+
+## 2026-12-18 - Mark successful remote send replays without a delivery ID (#17146)
+
+`reconcileRemoteReceipt` now sets `deduplicated: true` when returning a saved remote delivery success that has no usable `delivery_id`, matching the documented idempotency contract across CLI, SDK, and plugin bundles.
+
+## 2026-12-18 - Read settled CLI and peer delivery outcomes without the write lock (#17162)
+
+`receiptOutcome` now returns already applied and refused delivery outcomes directly from the schema-checked read snapshot for non-session principals, and `receiptOutcomes` re-enters a checked read snapshot if an earlier item in the batch opened a write transaction. Session receipt writeback and pending delivery reconciliation continue to use write transactions.
+
+## 2026-12-18 - Align the device client with desktop (#17090)
+
+The local API client preserves optional roster fields, validates listing options and recognizes the service's typed offline refusal. Existing default requests stay the same.
+
+## 2026-12-18 - Check control endpoint support before writing a session header (#9728)
+
+The thread gateway skips registration for print, JSON and RPC sessions without a public host socket. Interactive terminals and socket hosts still persist the header before they accept deliveries.
+
+## 2026-12-18 - Harden ulw-research verification gates and injection defense (#17127)
+
+Adopted `insane-research` `v2.10.0..v2.14.0` patterns in `ulw-research`: web-collection lanes preserve `untrusted_content: true` and masked `content_origin` while reporting suspected prompt injections to `injection_report.json`; high-risk non-code claims require verbatim quotes and `EV-###` line-range locators with verified-evidence-ratio grade ceilings (`A >= 90%`, `B >= 75%`, `C >= 60%`, `D >= 40%`, `F < 40%`); and wave collection targets `8-10` concurrent lanes (`12` max) with automatic 429 backoff.
+
+## 2026-12-17 - Keep parked-time lookups complete and bounded (#17034)
+
+The four lookup readers now take endpoints that device enumeration adds after they start. Each listing read runs on its own cancellable connection, which closes at the deadline, on caller cancellation, or once every wanted session is found. Shared attachments stay open. A failed read keeps the existing summary, and mutations are never replayed.
+
+## 2026-12-16 - Complete thread SDK reads and host unload (#17041)
+
+The SDK shares thread resolution, turn watches and control receipts with the tools. A repeated unload key does not dispatch another unload.
+
+## 2026-12-17 - claude-code acquires Claude Code on provider_login_start (#17040)
+
+The `claude-code` component handles senpi's awaited `provider_login_start` (senpi#4436) for `anthropic-subscription`. Through the existing single-flight `ensure()` it acquires the pinned executable before `claude auth login` resolves it, and maps the download notice and percent lines onto `event.progress`. It resolves early when `event.signal` aborts, while the shared download keeps running for the next caller. Pin, integrity, PATH preference and the turn hooks are unchanged. Before this, only the `input` and `before_agent_start` turn hooks downloaded the executable, so a sign-in with no prior turn failed on a fresh machine (#12143).
+
+## 2026-12-16 - ultrawork notepad path survives compaction (#16972)
+
+The ultrawork component's existing `session_compact` handler (`components/ultrawork/notepad-recovery.ts`) reads the session's full persisted branch (`getFullBranch`; `getBranch` answers only the latest compaction window) for the newest tool result that printed a `ulw-YYYYMMDD-HHMMSS.*.md` path (GNU, BSD/macOS and Windows shapes). It then sends a hidden `omo-ultrawork:notepad-notice` with that path, or a stale-path notice when the file no longer exists. Rejected compactions and sessions without a notepad send nothing. No hook is added, and nothing extra is persisted.
+
+## 2026-12-14 - Skip dead terminal registrations (#16772)
+
+The registry reader excludes a missing POSIX terminal socket only when its matching generation's process no longer exists. It leaves the session record intact for offline recovery.
+
+## 2026-12-14 - Retire stale thread attachments (#16767)
+
+The remote session pool invalidates only the handle that was refused. A read can attach again once within its original budget. A mutation is never replayed on `not_attached`.
+
+Parked files are resumable locally. For remote parked sessions whose IDs do not encode a creation time, the listing asks the owning engine for the file times within a shared deadline.
+
 ## 2026-12-14 - Delegated tasks start scoped to task.allowedProviders (#16712)
 
 Every delegated child (in-process, its own process, or a task-host session) now starts with its model scope set to the parent's available models whose provider is in `task.allowedProviders`. senpi narrows a session's model selectors and the eval `completion()` `smol`/`slow` tiers to that scope. Before, children started with no scope, which senpi reads as every model.

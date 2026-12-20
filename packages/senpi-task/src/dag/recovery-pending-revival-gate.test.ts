@@ -108,6 +108,8 @@ describe("the child gate on a waiting node's revived child (#15150, stack review
     const f = liveParentFixture("host-session", { default_concurrency: 3 })
     fixtures.push(f)
     const hang = await f.start()
+    const target = f.store.load(hang)?.host_session
+    if (!target) throw new Error("expected a live session before restart")
     const store = seedRun(f, { "k-hang": hang }, hangSideAfter)
     f.host.daemon.alive = false
     await f.restart().reconcileOnSessionStart(PARENT)
@@ -141,6 +143,7 @@ describe("the child gate on a waiting node's revived child (#15150, stack review
     const owned = f.manager.findOwnedTasks({ kind: "dag", runId })
     const sideTask = owned.find((task) => task.owner?.nodeId === "k-side")
     expect(sideTask?.status).toBe("cancelled")
+    expect(f.host.daemon.closed).toEqual([target.session_path])
     expect(owned.filter((task) => isLiveTask(task)).map((task) => task.task_id)).toEqual([])
     expect(store.readCheckpoint<DagRunRecordV1>(runId)?.status).toBe("cancelled")
   })

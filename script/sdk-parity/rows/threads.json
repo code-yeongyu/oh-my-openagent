@@ -879,7 +879,7 @@
       "id": "threads.entries",
       "kind": "capability",
       "sdk": "threads.entries",
-      "today": "partial",
+      "today": "yes",
       "slices": [
         "T1b"
       ],
@@ -939,10 +939,25 @@
       },
       "projection": {},
       "scenarios": {
-        "effect": [],
-        "refusal": []
+        "effect": [
+          "threads.entries/tail",
+          "threads.entries/since",
+          "threads.entries/before",
+          "threads.entries/tail-count",
+          "threads.entries/limit",
+          "threads.entries/budget",
+          "threads.entries/on-other-device"
+        ],
+        "refusal": [
+          "threads.entries/missing",
+          "threads.entries/unknown-before",
+          "threads.entries/read-refuses-connector",
+          "threads.entries/read-refuses-service"
+        ]
       },
-      "modules": []
+      "modules": [
+        "packages/omo-senpi/src/components/thread/sdk-core/session/inspect.ts"
+      ]
     },
     {
       "id": "threads.extensions.call",
@@ -1230,7 +1245,7 @@
       "id": "threads.get",
       "kind": "capability",
       "sdk": "threads.get",
-      "today": "partial",
+      "today": "yes",
       "slices": [
         "T1b"
       ],
@@ -1267,10 +1282,19 @@
       "omitted": {},
       "projection": {},
       "scenarios": {
-        "effect": [],
-        "refusal": []
+        "effect": [
+          "threads.get/state",
+          "threads.get/on-other-device"
+        ],
+        "refusal": [
+          "threads.get/missing",
+          "threads.get/read-refuses-connector",
+          "threads.get/read-refuses-service"
+        ]
       },
-      "modules": []
+      "modules": [
+        "packages/omo-senpi/src/components/thread/sdk-core/session/inspect.ts"
+      ]
     },
     {
       "id": "threads.handoff",
@@ -1906,16 +1930,30 @@
       },
       "projection": {},
       "scenarios": {
-        "effect": [],
-        "refusal": []
+        "effect": [
+          "threads.locate/here",
+          "threads.locate/all-scope",
+          "threads.locate/on-other-device"
+        ],
+        "refusal": [
+          "threads.locate/out-of-scope",
+          "threads.locate/missing",
+          "threads.locate/no-host",
+          "threads.locate/resolve-refuses-connector",
+          "threads.locate/resolve-refuses-service",
+          "threads.locate/cancel",
+          "threads.locate/deadline"
+        ]
       },
-      "modules": []
+      "modules": [
+        "packages/omo-senpi/src/components/thread/sdk-core/resolution.ts"
+      ]
     },
     {
       "id": "threads.messages",
       "kind": "capability",
       "sdk": "threads.messages",
-      "today": "no",
+      "today": "yes",
       "slices": [
         "T1b"
       ],
@@ -1954,10 +1992,20 @@
       },
       "projection": {},
       "scenarios": {
-        "effect": [],
-        "refusal": []
+        "effect": [
+          "threads.messages/list",
+          "threads.messages/on-other-device"
+        ],
+        "refusal": [
+          "threads.messages/missing",
+          "threads.messages/messages-refuses-session",
+          "threads.messages/messages-refuses-connector",
+          "threads.messages/messages-refuses-service"
+        ]
       },
-      "modules": []
+      "modules": [
+        "packages/omo-senpi/src/components/thread/sdk-core/session/inspect.ts"
+      ]
     },
     {
       "id": "threads.read",
@@ -2285,6 +2333,9 @@
             "minLength": 1,
             "maxLength": 64
           },
+          "move_alias": {
+            "type": "boolean"
+          },
           "all_scope": {
             "type": "boolean"
           },
@@ -2307,6 +2358,7 @@
             "thread",
             "name",
             "alias",
+            "move_alias",
             "all_scope",
             "idempotency_key",
             "thread_id",
@@ -2327,6 +2379,7 @@
         "effect": [
           "threads.rename/name",
           "threads.rename/alias",
+          "threads.rename/move-alias",
           "threads.rename/all-scope",
           "threads.rename/idempotent-repeat",
           "threads.rename/on-other-device",
@@ -3058,13 +3111,16 @@
       "id": "threads.unload",
       "kind": "capability",
       "sdk": "threads.unload",
-      "today": "no",
+      "today": "yes",
       "slices": [
         "T1b"
       ],
       "input": {
         "properties": {
           "thread": {
+            "type": "string"
+          },
+          "idempotency_key": {
             "type": "string"
           },
           "interrupt": {
@@ -3121,10 +3177,27 @@
       },
       "projection": {},
       "scenarios": {
-        "effect": [],
-        "refusal": []
+        "effect": [
+          "threads.unload/idle",
+          "threads.unload/interrupt",
+          "threads.unload/force",
+          "threads.unload/clear-queue",
+          "threads.unload/detach-children",
+          "threads.unload/children-refuse",
+          "threads.unload/idempotent-repeat"
+        ],
+        "refusal": [
+          "threads.unload/missing",
+          "threads.unload/running",
+          "threads.unload/on-other-device",
+          "threads.unload/unload-refuses-connector",
+          "threads.unload/unload-refuses-service",
+          "threads.unload/unload-refuses-session"
+        ]
       },
-      "modules": [],
+      "modules": [
+        "packages/omo-senpi/src/components/thread/sdk-core/session/controls.ts"
+      ],
       "addressScope": "this_device",
       "addressReason": "the host command unloads a session of this device's session host only. On another device the host answers its generic unknown_session (not_found): the call cannot tell another device from a mistyped reference (engine dist/modes/rpc/session-registry.js:141,147)"
     },
@@ -3132,7 +3205,7 @@
       "id": "threads.wait",
       "kind": "capability",
       "sdk": "threads.wait",
-      "today": "partial",
+      "today": "yes",
       "slices": [
         "T1b"
       ],
@@ -3210,10 +3283,24 @@
       },
       "projection": {},
       "scenarios": {
-        "effect": [],
-        "refusal": []
+        "effect": [
+          "threads.wait/until-idle",
+          "threads.wait/anchored",
+          "threads.wait/until-done",
+          "threads.wait/deadline",
+          "threads.wait/until-idle-value",
+          "threads.wait/on-other-device"
+        ],
+        "refusal": [
+          "threads.wait/missing",
+          "threads.wait/caller-cancels",
+          "threads.wait/read-refuses-connector",
+          "threads.wait/read-refuses-service"
+        ]
       },
-      "modules": []
+      "modules": [
+        "packages/omo-senpi/src/components/thread/sdk-core/session/inspect.ts"
+      ]
     }
   ],
   "tables": [
@@ -3272,7 +3359,7 @@
         "`threads.entries({ thread, since?, before?, tail?, limit?, max_bytes? })`: raw session entries by entry id. `since` is an entry id, not the read cursor",
         "`omo host session read <ref> [--tail N] [--since <entryId>]`",
         "none",
-        "partial: remote module `sessions.read(thread, { before, tail })`",
+        "yes",
         "Tool omitted: raw entries are unbounded engine records; the tool's read is the budgeted, model-shaped projection. CLI planned (T3)",
         "T1b"
       ]
@@ -3287,7 +3374,7 @@
         "`threads.messages({ thread })`: the engine's message list",
         "`omo host session read <ref> --messages`",
         "none",
-        "**no**",
+        "yes",
         "Tool omitted: same reason. CLI planned (T3)",
         "T1b"
       ]
@@ -3302,7 +3389,7 @@
         "`threads.get({ thread })`: model, reasoning, approval mode, turn, pending dialogs and queue",
         "`omo host session state <ref>`",
         "none",
-        "partial: remote module `sessions.get`",
+        "yes",
         "Tool planned (T2): the `thread_list` row gains `reasoning` and `pending`, which it lacks today (`T/contracts/results.ts:89-107`); until then the tool surface is narrower and the conformance test does not claim three-way equality for this row. CLI planned (T3): `omo thread state`",
         "T1b"
       ]
@@ -3317,7 +3404,7 @@
         "`threads.wait({ thread, from?, until?, deadline_ms? })`; `from` is a send's receipt and anchors the wait on the turn that answers it",
         "`omo host session wait <ref> [--until idle\\|done] [--timeout]`",
         "none (the wait branch of `thread_read` is its own row)",
-        "partial: remote module `sessions.wait`; the local wait is inside the tool body",
+        "yes",
         "CLI planned (T3): `omo thread wait`",
         "T1b"
       ]
@@ -3448,10 +3535,10 @@
         "threads.unload"
       ],
       "cells": [
-        "`threads.unload({ thread, interrupt?, force?, clear_queue?, children?: \"refuse\" \\| \"detach\" })`: takes the session out of its host and keeps it resumable. It is not a close",
+        "`threads.unload({ thread, interrupt?, force?, clear_queue?, children?: \"refuse\" \\| \"detach\", idempotency_key? })`: takes the session out of its host and keeps it resumable. It is not a close",
         "`omo host session unload <ref> [--interrupt] [--force] [--clear-queue] [--children refuse\\|detach]`",
         "none",
-        "**no**",
+        "yes",
         "Tool omitted: an agent ends a peer through the close ladder, which chooses the step and reports what it dropped; choosing the raw step lets a session detach another session's children, which no ruling grants. CLI planned (T3)",
         "T1b"
       ]

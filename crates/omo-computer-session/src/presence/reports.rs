@@ -65,6 +65,10 @@ impl Publisher {
         self.reader.clone()
     }
 
+    pub(crate) const fn point(&self) -> Option<Point> {
+        self.point
+    }
+
     pub(crate) fn offer(&mut self, badge: Action, aim: Option<Point>) {
         let placement = match aim {
             Some(point) => {

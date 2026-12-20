@@ -22,8 +22,9 @@ import { registerLifecycleReattachPorts, type ReattachResult, type RespawnResult
 import { RunnerError } from "../runners/in-process/runner-error"
 import { RpcProcessRunner } from "../runners/rpc-process"
 import type { RpcChildHandle, RpcRunnerSpec } from "../runners/types"
-import { createTaskRecord, isSpawnSpecV1, nextRunEpoch, parseTaskId, syncTaskIdFloor } from "../state"
+import { createTaskRecord, fenceRun, isSpawnSpecV1, nextRunEpoch, parseTaskId, syncTaskIdFloor } from "../state"
 import { TaskIdSpaceExhaustedError } from "../state/id"
+import { stopOwnerKey } from "../state/run-fence"
 import type { AwaitingInputReason, LiveRunStats, ResolvedModelRecord, TaskRecord, TaskRunStats } from "../state"
 import { createSelfResumedListeners, reopenSelfResumedTurn, type SelfResumedTurnPorts } from "./self-resumed-turn"
 import { ownedClaims, ownedStartResult } from "./owned-claims"
@@ -49,7 +50,7 @@ import {
   type ManagedChildListener,
 } from "./child-handle"
 import { TaskConcurrency } from "./concurrency"
-import { failOwnedRun, launchRunOf, ownsRun } from "./launch-fence"
+import { failOwnedRun, launchRunOf, ownsRun, type LaunchRun } from "./launch-fence"
 import { runtimeFallbackCandidates } from "./credential-failure"
 import {
   createUsageLimitMemory,
@@ -355,10 +356,13 @@ class TaskManagerImpl implements TaskManager {
       runStatsSnapshot: (taskId) => this.#runStats.get(taskId)?.snapshot(this.#now()),
       stopRequested: (taskId) => this.#stopsPending.request(taskId),
       releaseTaskLeases: (taskId) => this.#concurrency.releaseTask(taskId),
-      stopSettled: (taskId) => {
-        this.#concurrency.releaseTask(taskId)
-        this.#settleWaiters(taskId)
-        this.#stopsPending.settle(taskId)
+      stopSettled: (taskId, confirmedOwner) => {
+        const ended = confirmedOwner === undefined ? null : this.#tryLoad(taskId)
+        if (ended?.status === "cancelled" && stopOwnerKey(ended) === confirmedOwner) {
+          this.#concurrency.releaseTask(taskId)
+          this.#settleWaiters(taskId)
+        }
+        this.#stopsPending.settle(taskId, confirmedOwner)
       },
       now: this.#now,
     }
@@ -418,7 +422,10 @@ class TaskManagerImpl implements TaskManager {
       runStatsSnapshot: (taskId) => this.#runStats.get(taskId)?.snapshot(this.#now()),
       releaseSlot: (taskId, model, epoch) => this.#releaseSlot(taskId, model, epoch),
       forget: (taskId, options) => this.forget(taskId, options),
-      settleWaiters: (taskId, terminal) => this.#settleWaiters(taskId, terminal),
+      settleWaiters: (taskId, terminal) => {
+        this.#isolation.releaseApply(taskId)
+        this.#settleWaiters(taskId, terminal)
+      },
       tryRuntimeFallback: (input) => this.#tryRuntimeFallback(input),
       usageLimits: this.#limits,
       stopSettlement: (taskId) => this.#stopsPending.settlement(taskId),
@@ -843,6 +850,20 @@ class TaskManagerImpl implements TaskManager {
     const taskId = record?.task_id ?? idOrName
     const refused = cancelBehindRefusedStop(this.#refusedStops, taskId, () => this.#tryLoad(taskId)?.status)
     if (refused !== undefined) return refused
+    // Once merge can change the checkout, join that run. Steering again after the wait could stop a newer run.
+    if (
+      record !== undefined &&
+      this.#isolation.applying(taskId) &&
+      (options?.expectedRunEpoch === undefined || fenceRun(record, options.expectedRunEpoch) === "live")
+    ) {
+      const terminal = await this.waitFor(taskId)
+      return {
+        kind: "noop",
+        task_id: taskId,
+        status: terminal.status,
+        reason: `Task ${taskId} had already started merging isolated changes.`,
+      }
+    }
     const outcome = await this.#steering.cancelTask(taskId, reason, options)
     if (outcome.kind === "cancelled") {
       this.#removeCapacityWaiter(outcome.task_id)
@@ -1341,14 +1362,16 @@ class TaskManagerImpl implements TaskManager {
   // Parks only a launch that is still this host's and has never reached a child: no session, no pid.
   // started_at goes too, so revival reads it as never started and relaunches it fresh instead of
   // deferring it for a transcript that never existed. A launch cancelled or admitted meanwhile is left alone.
-  #parkUnadmittedLaunch(taskId: string): void {
+  #parkUnadmittedLaunch(taskId: string, run?: LaunchRun): boolean {
     let parked = false
     this.#options.store.mutate(taskId, (fresh) => {
       if (fresh.status !== "running" || fresh.host_pid !== this.#hostPid) return fresh
+      if (run !== undefined && !ownsRun(run, fresh)) return fresh
+      if (fresh.killed === true || fresh.cancel_requested !== undefined) return fresh
       if (fresh.child_session_id !== undefined || fresh.host_session !== undefined || fresh.pid !== undefined)
         return fresh
       parked = true
-      const { host_pid: _hostPid, started_at: _startedAt, ...rest } = fresh
+      const { host_pid: _hostPid, host_claim: _hostClaim, started_at: _startedAt, ...rest } = fresh
       return { ...rest, residency_state: "persisted_only", updated_at: nowIso(this.#now) }
     })
     if (parked) {
@@ -1357,6 +1380,7 @@ class TaskManagerImpl implements TaskManager {
         payload: { reason: "session_shutdown_before_admission" },
       })
     }
+    return parked
   }
 
   /** Settles once the task's in-flight launch has settled, admitted or refused; at once when none is in flight. */
@@ -1429,6 +1453,10 @@ class TaskManagerImpl implements TaskManager {
       now: this.#now,
       creation: this.#creation,
       isShuttingDown: () => this.#shutdownStarted,
+      parkRetiredLaunch: ({ record }) =>
+        this.#options.config.resume_children !== false &&
+        this.#background.has(record.task_id) &&
+        this.#parkUnadmittedLaunch(record.task_id, launchRunOf(record)),
       release: (context) =>
         this.#releaseSlot(context.record.task_id, context.model, context.record.notification.run_epoch),
       settleWaiters: (taskId, terminal) => {

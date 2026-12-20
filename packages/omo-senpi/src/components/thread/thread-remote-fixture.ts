@@ -347,6 +347,10 @@ export function createRemoteThreadFixture() {
       registryDown?: "refused" | "throws" | "signed_out"
       /** Only the claim fails (resolve and aliasesOf still answer): a token that expired between the two calls. */
       claimDown?: "refused" | "signed_out"
+      /** The registry has no transfer route (an account service before contract 1.47.0). */
+      noTransfer?: boolean
+      /** Before the transfer lands, this session takes the alias (a holder that changed after it was read). */
+      takenBeforeTransfer?: AliasHolder
       chainCountLimit?: number
       relayKeys?: ReadonlyMap<string, string>
       /** Every session.locate of a created session is refused with this reason (this device signed out mid-create). */
@@ -946,6 +950,38 @@ export function createRemoteThreadFixture() {
         aliases.set(to, holder)
         return { kind: "ok", value: { alias: to, holder } }
       },
+      ...(options.noTransfer === true
+        ? {}
+        : {
+            // The service's transfer (contract 1.47.0): one step; an expected holder that is not the holder is alias_taken.
+            transfer: async ({
+              alias,
+              to,
+              expected_from,
+            }: {
+              alias: string
+              to: AliasHolder
+              expected_from?: string
+            }) => {
+              registryCalls.push("transfer")
+              if (options.takenBeforeTransfer !== undefined) aliases.set(alias, options.takenBeforeTransfer)
+              const held = aliases.get(alias)
+              if (expected_from !== undefined && held?.session_id !== expected_from)
+                return held === undefined
+                  ? { kind: "error" as const, error: { code: "alias_not_found" as const, message: "no such alias" } }
+                  : {
+                      kind: "error" as const,
+                      error: {
+                        code: "alias_taken" as const,
+                        message: `alias ${alias} is taken`,
+                        details: { holder: held },
+                      },
+                    }
+              for (const [other, holder] of aliases) if (holder.session_id === to.session_id) aliases.delete(other)
+              aliases.set(alias, to)
+              return { kind: "ok" as const, value: { alias, holder: to } }
+            },
+          }),
       release: async ({ alias }) => ({ kind: "ok", value: { released: aliases.delete(alias) } }),
       resolve: async (alias) => {
         registryCalls.push("resolve")

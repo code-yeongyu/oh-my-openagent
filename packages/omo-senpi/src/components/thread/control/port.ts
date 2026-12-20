@@ -1,4 +1,5 @@
-import { threadToolFailure, type ThreadErrorCode, type ThreadToolFailure } from "../errors"
+import { threadToolFailure, type ThreadToolFailure } from "../errors"
+import type { ThreadOperationErrorCode } from "../operation-errors"
 import type { EntryPageRead } from "../paged-reader"
 import type { ThreadTranscriptEntry } from "../reader"
 import type { ThreadInUse } from "./in-use"
@@ -93,7 +94,11 @@ export type SessionControl = {
    * Waits, bounded, until the thread's turn is observed to end, on the leg's own status events (never a polling loop):
    * `wait-settled.ts` over the remote watch on another device, over the endpoint's session subscription on this one.
    */
-  readonly waitSettled: (timeoutMs: number, signal?: AbortSignal) => Promise<ThreadWaitOutcome>
+  readonly waitSettled: (
+    timeoutMs: number,
+    signal?: AbortSignal,
+    goal?: import("./wait-settled").WaitGoal,
+  ) => Promise<ThreadWaitOutcome>
   /** Whether a turn is in flight: the listing's activity, else the engine's own `get_state`. */
   readonly running: () => Promise<boolean>
   /**
@@ -130,7 +135,7 @@ export class ControlRefusal extends Error {
 }
 
 export function refuse(
-  code: ThreadErrorCode,
+  code: ThreadOperationErrorCode,
   message: string,
   next: string,
   details?: Readonly<Record<string, unknown>>,

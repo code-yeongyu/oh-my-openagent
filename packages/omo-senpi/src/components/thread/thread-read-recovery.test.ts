@@ -126,3 +126,14 @@ test("thread_read retains its 60-entry tail, 128 KiB default and 1 MiB maximum",
     error: { code: "invalid_arguments" },
   })
 })
+
+test("#17115: while connecting, read a local tail but keep the relay error for a miss", async () => {
+  const { remote } = fixture.account({ plan: "connecting" })
+  const { agentDir, run } = fixture.surface(remote, { diskSessions: [thread], sessions: [] })
+  fs.writeFileSync(join(agentDir, thread + ".jsonl"), ["old", "a", "b", "c"].map(message).join("\n"))
+  const read = (id: string) => run("thread_read", { thread: id, tail: 3, all_scope: true })
+  const result = await read(thread)
+  if (result.kind !== "ok" || !("items" in result)) throw new Error(JSON.stringify(result))
+  expect(result.items.map((item) => item.content)).toEqual(['"a"', '"b"', '"c"'])
+  expect(await read("missing")).toMatchObject({ kind: "error", error: { code: "device_unavailable" } })
+})

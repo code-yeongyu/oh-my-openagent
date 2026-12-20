@@ -15,6 +15,7 @@ import {
 import { accountShow, type SyncState } from "../account-core/src/calls/show"
 import { SignInError, serviceOrigin } from "../account-core/src/protocol"
 import type { RecoveryClock } from "../account-core/src/recovery-clock"
+import type { DeviceServiceHandoff, MachineDeviceState } from "../account-core/src/session"
 
 // `omo account show`, apart from the verbs that sign in, refresh or hand keys over: it reads the stored credential, the
 // signed-out marker and the sync pin, and nothing here reaches the account service (omo#13440).
@@ -41,6 +42,7 @@ export const ACCOUNT_EXIT = {
 export interface AccountShowDependencies {
   readonly api: string
   readonly store: CredentialStore
+  readonly deviceService?: Pick<DeviceServiceHandoff, "machineDevice">
   readonly home?: string
   readonly pinDir: () => string
   /** The device-service setup `omo login` left to the background (omo#15672); absent, none is reported. */
@@ -65,16 +67,27 @@ async function syncStateOf(pinDir: string, account: string): Promise<SyncState> 
 }
 
 export async function showAccount(dependencies: AccountShowDependencies, flags: readonly string[]): Promise<number> {
-  const accountAt = flags.indexOf("--account")
-  const account = accountAt === -1 ? undefined : flags[accountAt + 1]
-  if (accountAt !== -1 && (account === undefined || account === "")) {
-    dependencies.error("omo account show: --account needs an account id")
-    return ACCOUNT_EXIT.invalid
+  let account: string | undefined
+  if (flags.length > 0) {
+    if (flags[0] === "--account" && flags.length <= 2) {
+      const candidate = flags[1]
+      if (candidate === undefined || candidate === "" || candidate.startsWith("--")) {
+        dependencies.error("omo account show: --account needs an account id")
+        return ACCOUNT_EXIT.invalid
+      }
+      account = candidate
+    } else {
+      dependencies.error("omo account show: use show or show --account <id>")
+      return ACCOUNT_EXIT.invalid
+    }
   }
   const shown = await accountShow(
     {
       api: dependencies.api,
       store: dependencies.store,
+      ...(dependencies.deviceService?.machineDevice === undefined
+        ? {}
+        : { machineDevice: dependencies.deviceService.machineDevice }),
       ...(dependencies.home === undefined ? {} : { home: dependencies.home }),
       ...(dependencies.recoveryClock === undefined ? {} : { recoveryClock: dependencies.recoveryClock }),
       syncState: (id) => syncStateOf(dependencies.pinDir(), id),
@@ -137,6 +150,7 @@ export const accountServiceApi = (): string => serviceOrigin(process.env.OMO_SER
 export async function readAccountInProcess(
   error: (line: string) => void,
   openStore: (api: string) => CredentialStore = (api) => createCredentialStore(api, { wait: SESSION_READ_WAIT }),
+  machineDevice?: () => Promise<MachineDeviceState>,
 ): Promise<AccountShowResult> {
   const api = accountServiceApi()
   const lines: string[] = []
@@ -151,6 +165,7 @@ export async function readAccountInProcess(
       pinDir: () => syncPinDir(resolveMemoryRoot(process.env, process.cwd())),
       output: (line) => lines.push(line),
       error,
+      ...(machineDevice === undefined ? {} : { deviceService: { machineDevice } }),
     },
     [],
   )

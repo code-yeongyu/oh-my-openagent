@@ -1,7 +1,7 @@
 import { spawn } from "node:child_process"
 import { existsSync } from "../fs/resilient"
 import { GitAbortedError, GitNotFoundError, GitTimeoutError } from "./errors"
-import { memoryGitEnvironment, withMemoryHooksPath } from "./exec-environment"
+import { memoryGitEnvironment, withMemoryHooksPath, withNoOptionalLocks } from "./exec-environment"
 import { holdGitActivityShared } from "./git-activity-lock"
 import { resolveHooksDir } from "./git-dir"
 import { recordGitTimeout } from "./timeout-diagnostics"
@@ -258,9 +258,12 @@ export function createNodeGitExec(runtime: NodeGitExecRuntime = {}): GitExec {
       // A global core.hooksPath silently redirects hook lookup away from the hooks memory installs, so every commit
       // through this boundary would skip its own pre-commit, commit-msg and post-commit hooks (#12367): pin the memory
       // hooks directory, in the environment rather than argv (#15981); it is inert for commands that run no hooks.
-      const filtered = withMemoryHooksPath(
-        memoryGitEnvironment(options.env ?? process.env, platform),
-        resolveHooksDir(options.cwd),
+      // GIT_OPTIONAL_LOCKS=0 skips opportunistic index refreshes during read-only commands (`status`, `diff`,
+      // `diff-files`) so a SIGKILL during a read cannot leave a stranded 0-byte `.git/index.lock` (#17213);
+      // mutating commands still take required locks.
+      const filtered = withNoOptionalLocks(
+        withMemoryHooksPath(memoryGitEnvironment(options.env ?? process.env, platform), resolveHooksDir(options.cwd)),
+        platform,
       )
       const environment =
         options.indexFile === undefined ? filtered : { ...filtered, GIT_INDEX_FILE: options.indexFile }

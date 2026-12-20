@@ -1,6 +1,6 @@
 use omo_computer_core::methods::Method;
+use omo_computer_core::params::Point;
 
-use crate::mutate::Mutation;
 use crate::Session;
 
 use super::look::Action;
@@ -24,20 +24,15 @@ impl Session {
         }
     }
 
-    pub(crate) fn offer_cursor(&mut self, mutation: &Mutation<'_>) {
-        let Some(cursor) = self
-            .opened
-            .as_mut()
-            .and_then(|opened| opened.cursor.as_mut())
-        else {
-            return;
-        };
-        // These are the exec routes currently wired to this funnel. Use the admitted
-        // input point, never the request coordinates or the user's pointer.
-        match mutation.method {
-            Method::Click => cursor.offer(Action::Click, mutation.call.points.first().copied()),
+    /// Publish once and return the prior agent position, never the user's pointer.
+    pub(crate) fn offer_cursor(&mut self, method: Method, aim: Option<Point>) -> Option<Point> {
+        let cursor = self.opened.as_mut()?.cursor.as_mut()?;
+        let previous = cursor.point();
+        match method {
+            Method::Click => cursor.offer(Action::Click, aim),
             Method::TypeText => cursor.offer(Action::Text, None),
             _ => {}
         }
+        previous
     }
 }

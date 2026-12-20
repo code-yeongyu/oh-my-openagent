@@ -1,17 +1,18 @@
-// Vendored from sisyphuslabs/omo-relay-daemon@23f50ae4b8a9f857c4d693b6fc9ce25c88e3913e packages/local-api/src/protocol.ts
+// Vendored from sisyphuslabs/omo-relay-daemon@dbc3ff7841c93b901476842f242d4bc9fb711604 packages/local-api/src/protocol.ts
 import type {
   Capability,
   ClientName,
   ErrorCode,
   PathRefusalProblem,
   RefusedReason,
-  SessionRowState,
 } from "./vocabulary.ts";
 
 export * from "./vocabulary.ts";
 export type * from "./protocol-status.ts";
 import type { SignInReason, Status, StatusGet } from "./protocol-status.ts";
 export * from "./protocol-events.ts";
+export type { SessionFilter } from "./protocol-session-filter.ts";
+import type { SessionFilter } from "./protocol-session-filter.ts";
 export type * from "./protocol-control.ts";
 export type * from "./protocol-machine.ts";
 export type * from "./protocol-delegated.ts";
@@ -69,11 +70,6 @@ export type Welcome = {
 };
 export type Refused = { readonly type: "refused"; readonly reason: RefusedReason };
 
-export type SessionFilter = {
-  readonly device?: string;
-  readonly project?: string;
-  readonly state?: SessionRowState;
-};
 // One engine RPC inbound record (decision 0011, #105): opaque here, classified by the receiving engine.
 export type CommandRpc = JsonObject;
 export type EnvironmentReport = {
@@ -131,6 +127,10 @@ export type DevicesList = {
   readonly type: "devices.list";
   /** #993: true: each row whose peer the roster speaks for (roster v2) carries `managed`; absent, no row does. */
   readonly managed?: true;
+  /** Decision 0026 section 7: true: each row carries `presence`; absent, no row does. */
+  readonly presence?: true;
+  /** #1122: true: this device's own row comes first, marked `current`; absent, the list names peers only. */
+  readonly own?: true;
 };
 export type SessionsList = {
   readonly id: string;
@@ -144,6 +144,8 @@ export type SessionsList = {
   readonly rows?: 2 | 3 | 4 | 5 | 6 | 7;
   /** #1602: each sessions.round names, per device, how many sessions it keeps on disk and does not list. */
   readonly unlisted?: true;
+  /** #1122: true: this device's own sessions are listed beside its peers'; a filter naming this device always lists them. */
+  readonly own?: true;
 };
 // #1066: opt in, on this connection, to sessions.listing_changed. Send it only to a service at or above the release
 // that ships it (docs/local-api.md); an older service refuses the request type.
@@ -220,7 +222,13 @@ export type DeviceRow = {
   readonly online: boolean;
   /** #993: only when the request asked (`managed: true`) and the roster is v2: the peer is hosted, not the user's own. */
   readonly managed?: boolean;
+  /** Decision 0026 section 7: only when the request asked (`presence: true`); `online` keeps its meaning. */
+  readonly presence?: DevicePresence;
+  /** #1122: only on this device's own row, listed when the request asked (`own: true`). */
+  readonly current?: boolean;
 };
+export const DEVICE_PRESENCES = ["online", "asleep", "offline"] as const;
+export type DevicePresence = (typeof DEVICE_PRESENCES)[number];
 export type ResponseData = {
   readonly authenticate: Empty;
   readonly "status.get": Status;

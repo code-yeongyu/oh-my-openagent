@@ -1,5 +1,5 @@
 import { describe, expect, test } from "bun:test"
-import { createSession } from "../../account-core/src/session"
+import { createSession, type DeviceServiceHandoff } from "../../account-core/src/session"
 import {
   clock,
   fakeApi,
@@ -7,6 +7,7 @@ import {
   limitDetail,
   memorySecrets,
   minted,
+  privateKeys,
   refusal,
   temporaryHome,
 } from "../../account-core/src/test-support"
@@ -59,6 +60,55 @@ const pollThen = (answers: Array<() => Response>) => (_request: Request, path: s
 }
 
 describe("omo account sign-in", () => {
+  // dori-web#3868: the owner's desktop app mints the code with its own token; omo only polls it and never sees a token.
+  const callerMinted = { ...minted, deviceCode: `dc.${"b".repeat(43)}` }
+  test("#given a code the caller minted on stdin #when it signs in #then nothing is minted, that code is polled, and no request carries authorization", async () => {
+    const polled: unknown[] = []
+    const authorization: (string | null)[] = []
+    const run = await signIn(
+      async (request, path) => {
+        authorization.push(request.headers.get("authorization"))
+        if (path === "/v1/device/token") {
+          polled.push(((await request.json()) as { deviceCode: string }).deviceCode)
+          return Response.json(grant)
+        }
+        return undefined
+      },
+      ["--stdin"],
+      JSON.stringify({ deviceCode: callerMinted }),
+    )
+    expect(run.code).toBe(ACCOUNT_EXIT.ok)
+    expect(run.requests.some((r) => r.path === "/v1/device/code")).toBe(false)
+    expect(polled).toEqual([callerMinted.deviceCode])
+    expect(authorization.every((value) => value === null)).toBe(true)
+    expect(run.events[0]).toMatchObject({ event: "code", userCode: callerMinted.userCode })
+    expect(run.lines.join("\n")).not.toContain(callerMinted.deviceCode)
+  })
+
+  test("#given a caller-minted code and the device exists #when the poll says machine_exists #then no new code is minted", async () => {
+    const run = await signIn(
+      (_request, path) =>
+        path === "/v1/device/token"
+          ? refusal("machine_exists", { deviceId: "dev-old", deviceName: "device-old" }, 409)
+          : undefined,
+      ["--stdin"],
+      JSON.stringify({ deviceCode: callerMinted }),
+    )
+    expect(run.code).toBe(ACCOUNT_EXIT.conflict)
+    expect(run.requests.some((r) => r.path === "/v1/device/code")).toBe(false)
+  })
+
+  test("#given a caller-minted code that also asks to replace, or a malformed code #when it runs #then usage and nothing is sent", async () => {
+    for (const line of [
+      { deviceCode: callerMinted, replace: true },
+      { deviceCode: { ...callerMinted, deviceCode: "not-a-code" } },
+    ]) {
+      const run = await signIn(() => undefined, ["--stdin"], JSON.stringify(line))
+      expect(run.code).toBe(ACCOUNT_EXIT.invalid)
+      expect(run.requests.filter((r) => r.path !== "/v1/health")).toEqual([])
+    }
+  })
+
   test("#given approval after two pending polls #when it runs #then one code event, the sign-in stored, then signed_in naming the origin", async () => {
     const run = await signIn(
       pollThen([
@@ -236,5 +286,91 @@ describe("omo account sign-in", () => {
     expect(code).toBe(ACCOUNT_EXIT.invalid)
     expect(out).toEqual([])
     expect(errors).toHaveLength(1)
+  })
+
+  test("#given a held uncertain refresh and absent device service #when --stdin passes startOver: true #then local item is forgotten without calling deviceService.forget() and sign-in succeeds", async () => {
+    const time = clock()
+    const secrets = memorySecrets()
+    const api = fakeApi(async (request) => {
+      const path = new URL(request.url).pathname
+      if (path === "/v1/health") return Response.json({ ok: true })
+      if (path === "/v1/device/code") return Response.json(minted)
+      if (path === "/v1/device/token") return Response.json(grant)
+      return refusal("not_found", undefined, 404)
+    })
+    const store = secrets.store(api)
+    await store.write({ ...grant, ...privateKeys, refreshState: "uncertain" })
+    const forgotten: string[] = []
+    const deviceService: DeviceServiceHandoff = {
+      adopt: async () => undefined,
+      forget: async () => void forgotten.push("device-service"),
+      machineDevice: async () => ({ kind: "absent" }),
+    }
+    const lines: string[] = []
+    const code = await runSignInVerb(
+      {
+        api,
+        store,
+        deviceService,
+        session: createSession({
+          api,
+          store,
+          deviceService,
+          home: await temporaryHome(),
+          beforeKeysDiscarded: async () => undefined,
+        }),
+        setUpDeviceService: async () => "on",
+        readStdin: async () => JSON.stringify({ startOver: true }),
+        output: (line) => lines.push(line),
+        error: () => undefined,
+        ...time,
+      },
+      ["--stdin"],
+    )
+    expect(code).toBe(ACCOUNT_EXIT.ok)
+    expect(forgotten).toEqual([])
+    expect(lines.map((line) => JSON.parse(line)).at(-1)).toMatchObject({ event: "signed_in", device: grant.device })
+  })
+
+  test("#given a held uncertain refresh and held device service #when --stdin passes startOver: true #then it refuses held_by_device_service with exit 3 and forgets nothing", async () => {
+    const time = clock()
+    const secrets = memorySecrets()
+    const api = fakeApi(() => Response.json({ ok: true }))
+    const store = secrets.store(api)
+    await store.write({ ...grant, ...privateKeys, refreshState: "uncertain" })
+    const forgotten: string[] = []
+    const deviceService: DeviceServiceHandoff = {
+      adopt: async () => undefined,
+      forget: async () => void forgotten.push("device-service"),
+      machineDevice: async () => ({ kind: "held", device: { id: "dev-desktop", name: "OmO Desktop" } }),
+    }
+    const lines: string[] = []
+    const code = await runSignInVerb(
+      {
+        api,
+        store,
+        deviceService,
+        session: createSession({
+          api,
+          store,
+          deviceService,
+          home: await temporaryHome(),
+          beforeKeysDiscarded: async () => undefined,
+        }),
+        setUpDeviceService: async () => "on",
+        readStdin: async () => JSON.stringify({ startOver: true }),
+        output: (line) => lines.push(line),
+        error: () => undefined,
+        ...time,
+      },
+      ["--stdin"],
+    )
+    expect(code).toBe(ACCOUNT_EXIT.conflict)
+    expect(code).toBe(3)
+    expect(forgotten).toEqual([])
+    expect(lines.map((line) => JSON.parse(line))).toEqual([
+      expect.objectContaining({ event: "refused", code: "held_by_device_service" }),
+    ])
+    expect((await store.read())?.refreshState).toBe("uncertain")
   })
 })

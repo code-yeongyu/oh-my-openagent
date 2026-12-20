@@ -91,6 +91,12 @@ function events(trigger: string): Event[] {
       return [
         { name: "same-repo pull request", trusted: true, switchTrusted: true, github: pr(REPOSITORY) },
         {
+          name: "same-repo pull request by the agent account",
+          trusted: true,
+          switchTrusted: true,
+          github: pr(REPOSITORY, "doribot-ai"),
+        },
+        {
           name: "same-repo pull request by another author",
           trusted: true,
           switchTrusted: false,
@@ -102,6 +108,12 @@ function events(trigger: string): Event[] {
           trusted: false,
           switchTrusted: false,
           github: pr(FORK, "code-yeongyu"),
+        },
+        {
+          name: "fork pull request under the agent account's login",
+          trusted: false,
+          switchTrusted: false,
+          github: pr(FORK, "doribot-ai"),
         },
       ]
     case "push":
@@ -392,11 +404,14 @@ const HOSTED_ALLOWED: Readonly<Record<string, string>> = {
   "publish-platform.yml/publish ubuntu-24.04": RELEASE_LANE,
   "publish-platform.yml/smoke-linux-arm64 ubuntu-24.04-arm": ARM64,
   "publish.yml/beta-alert ubuntu-24.04": RELEASE_LANE,
+  "publish.yml/beta-from-green-dev ubuntu-24.04": RELEASE_LANE,
+  "publish.yml/beta-pick ubuntu-24.04": RELEASE_LANE,
   "publish.yml/dispatch-provenance-safe-publish ubuntu-24.04": RELEASE_LANE,
   "publish.yml/emergency-verify ubuntu-24.04": RELEASE_LANE,
   "publish.yml/gate-reuse ubuntu-24.04": RELEASE_LANE,
   "publish.yml/generate-release-state ubuntu-24.04": RELEASE_KEYLESS,
   "publish.yml/release-build ubuntu-24.04": RELEASE_KEYLESS,
+  "publish.yml/land-release-state ubuntu-24.04": RELEASE_LANE,
   "publish.yml/landing-alert ubuntu-24.04": RELEASE_LANE,
   "publish.yml/pin-ci ubuntu-24.04": RELEASE_LANE,
   "publish.yml/publish-main ubuntu-24.04": RELEASE_LANE,
@@ -644,6 +659,7 @@ describe("macOS and Windows runner switches (#16412, #16742)", () => {
   }
   const push = base("push", REPOSITORY)
   const ownPr = pr(REPOSITORY)
+  const agentPr = pr(REPOSITORY, "doribot-ai")
 
   test.each([
     ["instabox-macos", ["macos-combined-1", "macos-combined-2", "macos-combined-3", "native-binary-parity"]],
@@ -651,14 +667,14 @@ describe("macOS and Windows runner switches (#16412, #16742)", () => {
   ] as const)(
     "#given OMO_MACOS_RUNNER=%s #then ci.yml's macOS legs take it for a push and for our own pull request",
     (label, jobs) => {
-      for (const github of [push, ownPr])
+      for (const github of [push, ownPr, agentPr])
         for (const name of jobs) expect(labelsOfJob(name, github, { OMO_MACOS_RUNNER: label })).toContain(label)
     },
   )
 
   test("#given OMO_WINDOWS_RUNNER #then ci.yml's Windows legs take it for a push and for our own pull request", () => {
     const label = "blacksmith-8vcpu-windows-2025"
-    for (const github of [push, ownPr])
+    for (const github of [push, ownPr, agentPr])
       for (const name of [
         "test-windows-1",
         "test-windows-2",

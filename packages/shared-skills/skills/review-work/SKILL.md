@@ -204,6 +204,7 @@ REVIEW CHECKLIST:
 6. **Missed context**: does the change respect the reasons recorded in history, issues, PR reviews, and docs? Does anything that imports or documents the changed behavior need to move with it?
 7. **QA evidence audit**: for every matrix row, does the artifact exist and prove what the row claims? Name any success criterion that has no covering row.
 8. **Scope**: anything added that was not asked for - unnecessary abstraction, speculative generality, unrequested hardening - is a NOTE unless it breaks a constraint.
+9. **Formal model coverage (TLA-ts)**: for changes touching shared mutable state across awaits, queues, retries, locks, ordering guarantees, or state machines, missing/unupdated `specs/tla/*.tla.ts` coverage or a weakened invariant introduced to make the checker pass is a blocker.
 
 APPROVE unless you can cite a specific goal item, constraint, or QA row that the artifact fails, with the evidence that proves it (including an artifact a criterion requires but that is missing). A gap you cannot tie to the stated goal - style preference, alternative design, a scenario the goal never named - is a NOTE, not a blocker. You do not judge approach optimality or hypothetical future requirements.
 

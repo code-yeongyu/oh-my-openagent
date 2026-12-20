@@ -1,9 +1,10 @@
 #!/usr/bin/env bun
 // #16932: an empty or no-op "pin Senpi" PR (#16931, 0 changed files) merged and dev kept shipping the old pin.
-// `pr` mode is the PR check (any PR to dev with 0 changed files fails; a pin PR must move package.json and
-// bun.lock to the version it names). `release` mode logs the pin a release ships and refuses one older than the
+// `pr` mode rejects empty PRs except a proved mirror ancestry repair. A pin PR must move package.json and
+// bun.lock to the version it names. `release` mode logs the pin a release ships and refuses one older than the
 // version the last merged pin PR named.
-import { execFileSync } from "node:child_process"
+import { releaseStateTag, type ReleasePrFacts } from "./release-pr-marker.ts"
+import { git, inspectStamp, resolve, verifyLanding } from "./release-state-generation.ts"
 
 const SENPI = "@code-yeongyu/senpi"
 const VERSION = String.raw`(\d{4}\.\d{1,2}\.\d{1,2}(?:-\d+)?)`
@@ -74,25 +75,45 @@ export function checkPublishPin(pin: { readonly shipping: string; readonly lastP
   return `this release would ship ${SENPI} ${pin.shipping}, older than ${pin.lastPinned} named by the last merged pin PR`
 }
 
-function gitShow(sha: string, path: string): string {
-  return execFileSync("git", ["show", `${sha}:${path}`], { encoding: "utf8", maxBuffer: 64 * 1024 * 1024 })
-}
-
 function requireEnv(name: string): string {
   const value = process.env[name]
   if (value === undefined || value === "") throw new Error(`${name} is required`)
   return value
 }
 
+// #17322: a newer cut can already cover every note from master without containing its commit.
+// The PR marker only selects the proof. Use the writer's actual stamp and projection checks.
+function provesMirrorRepair(pr: ReleasePrFacts, head: string): boolean {
+  const tag = releaseStateTag(pr)
+  if (!tag || process.env.PIN_GUARD_SAME_REPO !== "true") return false
+  if (git("rev-parse", "--is-shallow-repository").trim() !== "false") return false
+  const base = resolve("refs/remotes/origin/dev")
+  const mirror = resolve("refs/remotes/origin/master")
+  if (resolve(`refs/remotes/origin/${pr.branch}`) !== head || resolve(`refs/tags/${tag}`) !== mirror) return false
+  if (git("merge-base", mirror, base).trim() === mirror) return false
+  if (git("rev-parse", `${base}^{tree}`) !== git("rev-parse", `${head}^{tree}`)) return false
+  verifyLanding(inspectStamp(base, mirror, tag), head)
+  return true
+}
+
 function main(mode: string | undefined): number {
   if (mode === "pr") {
     const head = requireEnv("PIN_GUARD_HEAD_SHA")
-    const errors = checkPrDiff({
+    const changedFiles = Number(requireEnv("PIN_GUARD_CHANGED_FILES"))
+    const pr = {
       title: process.env.PIN_GUARD_TITLE ?? "",
       branch: process.env.PIN_GUARD_BRANCH ?? "",
-      changedFiles: Number(requireEnv("PIN_GUARD_CHANGED_FILES")),
-      headManifest: gitShow(head, "package.json"),
-      headLock: gitShow(head, "bun.lock"),
+      body: process.env.PIN_GUARD_BODY ?? "",
+    }
+    if (changedFiles === 0 && provesMirrorRepair(pr, head)) {
+      console.log("pin guard: verified mirror ancestry repair with unchanged dev tree")
+      return 0
+    }
+    const errors = checkPrDiff({
+      ...pr,
+      changedFiles,
+      headManifest: git("show", `${head}:package.json`),
+      headLock: git("show", `${head}:bun.lock`),
     })
     for (const error of errors) console.error(`::error::${error}`)
     if (errors.length === 0)
@@ -101,7 +122,7 @@ function main(mode: string | undefined): number {
   }
   if (mode === "release") {
     const source = requireEnv("PIN_GUARD_SOURCE_SHA")
-    const shipping = pinnedSenpi(gitShow(source, "package.json"))
+    const shipping = pinnedSenpi(git("show", `${source}:package.json`))
     if (shipping === null) throw new Error(`package.json at ${source} pins no ${SENPI}`)
     const lastTitle = process.env.PIN_GUARD_LAST_PIN_TITLE ?? ""
     const lastPinned = pinVersionNamedBy({ title: lastTitle, branch: process.env.PIN_GUARD_LAST_PIN_BRANCH ?? "" })

@@ -1,4 +1,4 @@
-// Vendored from sisyphuslabs/omo-relay-daemon@23f50ae4b8a9f857c4d693b6fc9ce25c88e3913e packages/local-api/src/validate-machine.ts
+// Vendored from sisyphuslabs/omo-relay-daemon@dbc3ff7841c93b901476842f242d4bc9fb711604 packages/local-api/src/validate-machine.ts
 import { methodOf, ProtoError, SESSION_BLOB_MAX } from "./spec-proto.ts";
 import {
   LOCAL_CHUNK_MAX,

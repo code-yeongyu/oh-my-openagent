@@ -15,12 +15,29 @@ function versionFields(version: string): readonly number[] | undefined {
 }
 
 /**
+ * The first senpi release whose `before_provider_request` runner refuses a request a handler throws on instead of sending
+ * it anyway: v2026.12.16-9, the first tag containing senpi#8465 (merge 1d057f51e9). A child on an older engine could
+ * send a request outside `task.allowedProviders` (a compaction summary runs under its own controller), so it is not
+ * started while the list is set (omo#16617).
+ */
+export const PROVIDER_REFUSAL_MIN_ENGINE_VERSION = "2026.12.16-9"
+
+/**
  * Whether an engine reporting `version` accepts spawn ancestry. An absent or unparseable version
  * never does: an engine that cannot prove support must not receive a flag it may reject at boot.
  */
 export function engineAcceptsSpawnedBy(version: string | undefined): boolean {
+  return engineAtLeast(version, SPAWNED_BY_MIN_ENGINE_VERSION)
+}
+
+/** Whether the engine a child runs on refuses an unlisted provider request; an unproven version never does. */
+export function engineRefusesProviderRequestsAt(version: string | undefined): boolean {
+  return engineAtLeast(version, PROVIDER_REFUSAL_MIN_ENGINE_VERSION)
+}
+
+function engineAtLeast(version: string | undefined, release: string): boolean {
   const fields = version === undefined ? undefined : versionFields(version)
-  const minimum = versionFields(SPAWNED_BY_MIN_ENGINE_VERSION)
+  const minimum = versionFields(release)
   if (fields === undefined || minimum === undefined) return false
   for (let index = 0; index < minimum.length; index += 1) {
     const field = fields[index] ?? 0

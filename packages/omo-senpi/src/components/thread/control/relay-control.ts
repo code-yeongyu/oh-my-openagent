@@ -9,7 +9,7 @@ import { readContextTail } from "../remote/transcript-tail"
 import { entryReadWindow, selectEntryPage } from "../paged-reader"
 import { replyData } from "../remote/remote-ops"
 import type { ModelChoice } from "../tools/model-match"
-import { REMOTE_GRACEFUL_MAX_WAIT_MS } from "../contracts/fields"
+import { REMOTE_GRACEFUL_MAX_WAIT_MS } from "../contracts/constants"
 import { closeLadder, SESSION_GONE, type RecordAnswer } from "./close-ladder"
 import { inUseOf } from "./in-use"
 import { interruptOver } from "./interrupt"
@@ -172,7 +172,7 @@ export function createRelayControl(
       if (tail.kind === "failed") return outcomeFailure(tail.outcome, device)
       return selectEntryPage(tail.tail, read)
     },
-    waitSettled: (timeoutMs, signal) =>
+    waitSettled: (timeoutMs, signal, goal) =>
       waitForTurnEnd(
         (handlers) => remote.sessions.watch(device, sessionId, handlers, { baseline: true }),
         (reason) => new ControlRefusal(outcomeFailure({ kind: "refused", reason }, device).error),
@@ -180,6 +180,8 @@ export function createRelayControl(
         waitWithinCallBudget(timeoutMs),
         signal,
         waitTimers,
+        goal,
+        () => command({ type: "get_state" }),
       ),
     running: async () => row.state === "running" || (await command({ type: "get_state" }))["isStreaming"] === true,
     inUse: async (inUseOptions) => {
