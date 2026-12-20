@@ -33,10 +33,10 @@ import fs from "node:fs"
 import { createRequire } from "node:module"
 import path from "node:path"
 import process from "node:process"
-import type * as tsTypes from "typescript/unstable/ast"
+import type * as tsTypes from "typescript/ast"
 
-type TsApiModule = typeof import("typescript/unstable/async")
-type TsAstModule = typeof import("typescript/unstable/ast")
+type TsApiModule = typeof import("typescript/async")
+type TsAstModule = typeof import("typescript/ast")
 type TsModule = {
   readonly api: TsApiModule
   readonly ast: TsAstModule
@@ -48,8 +48,8 @@ function loadTypescriptFromCaller(): TsModule {
   // the caller so the script uses the project it audits.
   const callerRequire = createRequire(path.join(process.cwd(), "no-excuse-anchor.cjs"))
   try {
-    const api: Partial<TsApiModule> = callerRequire("typescript/unstable/async")
-    const ast: Partial<TsAstModule> = callerRequire("typescript/unstable/ast")
+    const api: Partial<TsApiModule> = callerRequire("typescript/async")
+    const ast: Partial<TsAstModule> = callerRequire("typescript/ast")
     if (typeof api.API === "function" && typeof ast.isAsExpression === "function") {
       return { api: api as TsApiModule, ast: ast as TsAstModule }
     }
