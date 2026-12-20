@@ -1,7 +1,4 @@
-import { describe, expect, onTestFinished, test } from "bun:test"
-import { chmodSync, mkdirSync, mkdtempSync, rmSync, writeFileSync } from "node:fs"
-import { tmpdir } from "node:os"
-import { join } from "node:path"
+import { describe, expect, test } from "bun:test"
 import {
   CredentialStoreError,
   createCredentialStore,
@@ -13,7 +10,8 @@ import {
 import type { HelperAccess } from "./access"
 import { A, API, credentials } from "./fake-keychain.test-support"
 import { dedicatedFake } from "./dedicated-fake.test-support"
-import { type DedicatedStoreState, dedicatedStoreRoot, dedicatedStoreState } from "./dedicated-store"
+import { unreadableStore } from "./dedicated-permission.test-support"
+import type { DedicatedStoreState } from "./dedicated-store"
 
 // #13116 design r2 finding 1: with OmO's own keychain active nothing reaches the login keychain, through the helper or
 // around it; with it inactive the helper requests are exactly today's.
@@ -131,35 +129,20 @@ describe("sign-in storage while OmO's own keychain is active (#13116)", () => {
     expect(untouchable.touched).toBe(0)
   })
 
-  test.skipIf(process.getuid?.() === 0)(
-    "#given an active store whose folder this user cannot read (chmod 000) #when the sign-in is read or written #then it is an OmO-keychain store error naming the folder, never signed out, and nothing reaches the helper or the login keychain (#17315)",
-    async () => {
-      const home = mkdtempSync(join(tmpdir(), "omo-dedicated-unreadable-"))
-      const root = dedicatedStoreRoot(home)
-      mkdirSync(root, { recursive: true, mode: 0o700 })
-      writeFileSync(join(root, "active"), "", { mode: 0o600 })
-      chmodSync(root, 0o000)
-      onTestFinished(() => {
-        chmodSync(root, 0o700)
-        rmSync(home, { recursive: true, force: true })
-      })
-      const fake = dedicatedFake({ state: "active" })
-      untouchable.touched = 0
-      const store = storeOn(
-        async () => fake.access,
-        () => dedicatedStoreState(home),
-      )
-      const read = await store.read().then(
-        () => null,
-        (error: unknown) => error,
-      )
-      expect(read).toBeInstanceOf(DedicatedStoreError)
-      expect(String(read)).toContain("credential-keychain")
-      await expect(store.write(credentials)).rejects.toBeInstanceOf(DedicatedStoreError)
-      expect(fake.calls).toEqual([])
-      expect(untouchable.touched).toBe(0)
-    },
-  )
+  test("#given an active store whose folder this user cannot read #when the sign-in is read or written #then it is an OmO-keychain store error naming the folder, never signed out, and nothing reaches the helper or the login keychain (#17315)", async () => {
+    const fake = dedicatedFake({ state: "active" })
+    untouchable.touched = 0
+    const store = storeOn(async () => fake.access, unreadableStore("store"))
+    const read = await store.read().then(
+      () => null,
+      (error: unknown) => error,
+    )
+    expect(read).toBeInstanceOf(DedicatedStoreError)
+    expect(String(read)).toContain("credential-keychain")
+    await expect(store.write(credentials)).rejects.toBeInstanceOf(DedicatedStoreError)
+    expect(fake.calls).toEqual([])
+    expect(untouchable.touched).toBe(0)
+  })
 
   test("#given an inactive store #when the sign-in is written and read #then no helper call carries a store field", async () => {
     const fake = dedicatedFake()

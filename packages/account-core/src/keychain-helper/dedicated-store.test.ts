@@ -1,18 +1,14 @@
 import { afterEach, describe, expect, test } from "bun:test"
-import { chmodSync, mkdirSync, mkdtempSync, rmSync, writeFileSync } from "node:fs"
+import { mkdirSync, mkdtempSync, rmSync, writeFileSync } from "node:fs"
 import { tmpdir } from "node:os"
-import { dirname, join } from "node:path"
+import { join } from "node:path"
 import { storeOf } from "../calls/store"
+import { deniedLookup, unreadableStore } from "./dedicated-permission.test-support"
 import { dedicatedStoreRoot, dedicatedStoreState } from "./dedicated-store"
 
-// #17315: the store folder is read with the real file system. root can search a 0000 folder, so the permission rows
-// prove nothing there and are skipped.
-const asRoot = process.getuid?.() === 0
 const homes: string[] = []
-const locked: string[] = []
 
 afterEach(() => {
-  for (const path of locked.splice(0)) chmodSync(path, 0o700)
   for (const home of homes.splice(0)) rmSync(home, { recursive: true, force: true })
 })
 
@@ -25,11 +21,6 @@ function storeHome(state: "absent" | "inactive" | "active"): { home: string; roo
   return { home, root }
 }
 
-const lock = (path: string) => {
-  chmodSync(path, 0o000)
-  locked.push(path)
-}
-
 describe("where the sign-in lives, read from OmO's keychain folder (#13116)", () => {
   test("#given no folder, a folder without the marker, and one with it #then absent, inactive and active", () => {
     expect(dedicatedStoreState(storeHome("absent").home)).toBe("absent")
@@ -37,22 +28,21 @@ describe("where the sign-in lives, read from OmO's keychain folder (#13116)", ()
     expect(dedicatedStoreState(storeHome("active").home)).toBe("active")
   })
 
-  test.skipIf(asRoot)(
-    "#given an active store whose folder this user cannot search (chmod 000) #then it is unreadable and still OmO's keychain, never inactive or the login keychain (#17315)",
-    () => {
-      const { home, root } = storeHome("active")
-      lock(root)
-      expect(dedicatedStoreState(home)).toBe("unreadable")
-      expect(storeOf(dedicatedStoreState(home))).toBe("omo")
-    },
-  )
+  test("#given an active store whose folder this user cannot search #then it is unreadable and still OmO's keychain, never inactive or the login keychain (#17315)", () => {
+    const state = unreadableStore("store")
+    expect(state()).toBe("unreadable")
+    expect(storeOf(state())).toBe("omo")
+  })
 
-  test.skipIf(asRoot)(
-    "#given a store whose parent folder this user cannot search #then it is unreadable, never absent (#17315)",
-    () => {
-      const { home, root } = storeHome("active")
-      lock(dirname(root))
-      expect(dedicatedStoreState(home)).toBe("unreadable")
-    },
-  )
+  test("#given a store whose parent folder this user cannot search #then it is unreadable, never absent (#17315)", () => {
+    const state = unreadableStore("parent")
+    expect(state()).toBe("unreadable")
+  })
+
+  test("#given EACCES at the folder or marker #when access returns #then the next check sees the original active store (#17315)", () => {
+    const { home, root } = storeHome("active")
+    expect(deniedLookup(home, root)).toBe("unreadable")
+    expect(deniedLookup(home, join(root, "active"))).toBe("unreadable")
+    expect(dedicatedStoreState(home)).toBe("active")
+  })
 })
