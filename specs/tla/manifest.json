@@ -11,6 +11,18 @@
       "description": "Native Bun version selection, explicit overrides, old-Bun refusal and one-way Node fallback"
     },
     {
+      "id": "omo-native-child",
+      "spec": "specs/tla/omo-native-child.tla.ts",
+      "watch": [
+        "packages/omo-native/bin/lib/child-process.js",
+        "packages/omo-native/bin/lib/launcher.js",
+        "packages/omo-native/bin/lib/bun-runtime.js",
+        "packages/omo-native/test/child-process-signal.test.ts",
+        "packages/omo-native/test/child-process-before-signal-exit.test.ts"
+      ],
+      "description": "Async child signal forwarding, grace ownership and single settlement across pipe drain"
+    },
+    {
       "id": "workpool-ack-reconcile",
       "spec": "specs/tla/workpool-ack-reconcile.tla.ts",
       "watch": [

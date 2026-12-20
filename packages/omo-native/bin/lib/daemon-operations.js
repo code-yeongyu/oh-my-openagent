@@ -2,6 +2,7 @@ import { randomUUID } from "node:crypto"
 import { existsSync, rmSync } from "node:fs"
 import { basename, join, resolve } from "node:path"
 
+import { DAEMON_EXIT } from "./daemon-args.js"
 import { decorateEndpoints, formatEndpointLines, statusPayload } from "./daemon-status.js"
 import { deviceServiceDatabaseBytes } from "./device-service-diagnostics.generated.js"
 import { observedLaunch } from "./host-launch.js"
@@ -208,10 +209,20 @@ export function runStopAll({ engine, agentDir, env, drain, wait, timeoutSeconds,
     if (result.done) stdout.write(`${endpoint.socket}: drained (${result.polls} polls)\n`)
     else {
       failed = true
-      stdout.write(`${endpoint.socket}: TIMEOUT: still live (${result.summary})\n`)
+      stdout.write(`${endpoint.socket}: TIMEOUT: ${result.summary}\n`)
     }
   }
   return failed ? 3 : 0
+}
+
+function drainStatus({ result, parsed }) {
+  // An unreachable host still reports generation and claim ownership with exit 3.
+  if (result.exitCode !== DAEMON_EXIT.ok && result.exitCode !== DAEMON_EXIT.notRunning) return undefined
+  if (!Number.isSafeInteger(parsed?.claims_live) || parsed.claims_live < 0) return undefined
+  if (!Array.isArray(parsed.generations) || !parsed.generations.every((row) => typeof row?.alive === "boolean")) {
+    return undefined
+  }
+  return parsed
 }
 
 function waitForEndpoint(engine, socket, agentDir, env, timeoutSeconds, now, pause) {
@@ -225,16 +236,16 @@ function waitForEndpoint(engine, socket, agentDir, env, timeoutSeconds, now, pau
       agentDir,
       env,
     )
-    latest = call.parsed
+    latest = drainStatus(call)
     polls += 1
-    const alive = (latest?.generations ?? []).some((generation) => generation.alive)
-    if (!alive && (latest?.claims_live ?? 0) === 0) return { done: true, polls }
+    if (latest?.claims_live === 0 && latest.generations.every((row) => row.alive === false))
+      return { done: true, polls }
     pause(250)
   }
-  const pid = latest?.pid ?? latest?.generations?.find((generation) => generation.alive)?.pid ?? "?"
-  const sessions = latest?.sessions?.total ?? 0
-  const claims = latest?.claims_live ?? 0
-  return { done: false, polls, summary: `pid ${pid}, ${sessions} sessions, ${claims} claims` }
+  if (!latest) return { done: false, polls, summary: "status unknown" }
+  const pid = latest.pid ?? latest.generations.find((row) => row.alive)?.pid ?? "?"
+  const sessions = latest.sessions?.total ?? 0
+  return { done: false, polls, summary: `still live (pid ${pid}, ${sessions} sessions, ${latest.claims_live} claims)` }
 }
 
 export function parseStoreArgs(args) {
