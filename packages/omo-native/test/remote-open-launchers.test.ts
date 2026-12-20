@@ -87,22 +87,18 @@ describe.skipIf(process.platform !== "linux")("cold remote open launchers", () =
       test.each([
         ["nonexistent-device-check-only", "not_found"],
         [OFFLINE_PEER, "device_offline"],
-      ])(
-        "#given a cold launcher #when opening %s #then it refuses with %s and sends nothing",
-        async (target, code) => {
-          expect(await open(launcher, target)).toMatchObject({
-            code: 1,
-            answer: { kind: "error", code, message: expect.stringContaining(target), next_action: expect.any(String) },
-            targets: [],
-          })
-        },
-        30_000,
-      )
+      ])("#given a cold launcher #when opening %s #then it refuses with %s and sends nothing", async (target, code) => {
+        expect(await open(launcher, target)).toMatchObject({
+          code: 1,
+          answer: { kind: "error", code, message: expect.stringContaining(target), next_action: expect.any(String) },
+          targets: [],
+        })
+      })
       test("#given an online device #when opening it #then one command opens the requested session", async () => {
         const result = await open(launcher, PEER)
         expect(result).toMatchObject({ code: 0, answer: { thread: `${PEER}/${NEW_KEY}` } })
         expect(result.targets).toEqual([expect.stringMatching(/^dev-peer-1\/endpoint\//)])
-      }, 30_000)
+      })
     })
   }
 
@@ -123,6 +119,5 @@ describe.skipIf(process.platform !== "linux")("cold remote open launchers", () =
         targets: [],
       })
     },
-    30_000,
   )
 })
