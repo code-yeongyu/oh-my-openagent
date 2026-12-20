@@ -171,7 +171,7 @@ describe.each(["process", "host"] as const)("a single-rung %s child at a gateway
     expect(record.error_message).toContain(`${opus55}: usage limit (resets 8:47pm)`)
     expect(record.error_message).not.toContain("Private detail")
     expect(record.error_message).not.toContain("access_terminated_error")
-  }, 60_000)
+  })
 })
 
 describe("a process child whose engine cannot hold its designated chain (#12759)", () => {
