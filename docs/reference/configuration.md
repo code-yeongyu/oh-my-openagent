@@ -349,7 +349,7 @@ The OpenCode edition and Senpi (OmO Native) ship the same categories, and Senpi 
 | `unspecified-low` | `anthropic/claude-sonnet-5-5` (medium) | `anthropic/claude-sonnet-5-5` (medium) | General tasks, low effort |
 | `unspecified-high` | `anthropic/claude-opus-5-5` (medium) | `anthropic/claude-opus-5-5` (medium) | General tasks, high effort |
 
-Legacy categories load as follows: `artistry` becomes `visual-engineering`, `git` becomes `quick`, `writing` becomes `unspecified-low`, and `ultrabrain` becomes `unspecified-high`. For Git tasks, use `quick` with `load_skills=["git"]`.
+Legacy categories load as follows: `artistry` becomes `visual-engineering`, `git` becomes `quick`, `writing` becomes `unspecified-low`, and `ultrabrain` becomes `deep`. For Git tasks, use `quick` with `load_skills=["git"]`.
 
 > **Note**: Built-in category defaults are available automatically. User-defined category config merges over the built-in defaults or adds custom categories.
 
