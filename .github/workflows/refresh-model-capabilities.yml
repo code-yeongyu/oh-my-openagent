@@ -13,7 +13,7 @@ on:
 permissions:
   contents: read
 
-# Key placement (#16412): the refresh and its guardrail tests run on InstaBox with no key. Only opening the pull
+# Key placement (#16412): the refresh and its guardrail tests run on hosted Ubuntu with no key. Only opening the pull
 # request needs GH_PAT, so that runs on a minimal GitHub-hosted job that receives the snapshot by name and sha256.
 env:
   # A stalled download fails within a minute and the caller's retry runs, instead of holding the job until its
@@ -26,7 +26,7 @@ env:
 
 jobs:
   refresh:
-    runs-on: instabox-small
+    runs-on: ubuntu-26.04
     if: github.repository == 'code-yeongyu/oh-my-openagent'
     timeout-minutes: 20
     outputs:

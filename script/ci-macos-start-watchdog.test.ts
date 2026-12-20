@@ -100,12 +100,12 @@ describe("macos-start-watchdog coverage (#16806)", () => {
     })
   })
 
-  test("#given OMO_MACOS_RUNNER=instabox-macos on a push #then every leg is watched on instabox-macos", () => {
+  test("#given OMO_MACOS_RUNNER=instabox-macos on a push #then all four legs are watched on hosted labels", () => {
     const verdict = watchdogFor(devPlatformRun, ALL_OS, { OMO_MACOS_RUNNER: "instabox-macos" })
-    expect({ ...verdict, labels: [...new Set(verdict.labels)] }).toEqual({
+    expect(verdict).toEqual({
       runs: true,
       expect: 4,
-      labels: ["instabox-macos"],
+      labels: ["macos-latest", "macos-15"],
     })
   })
 
