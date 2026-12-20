@@ -319,7 +319,11 @@ describe("omo setup model choices", () => {
 
       // then
       expect(loaded.config.categories?.quick?.model).toBe("opencode-go/glm-5.2")
-      expect(loaded.config.categories?.writing?.model).toBe("kimi-coding/k3")
+      expect(loaded.config.categories?.["unspecified-low"]?.model).toBe("kimi-coding/k3")
+      expect(loaded.config.categories?.writing).toBeUndefined()
+      expect(readJson(item.omoConfig)["[native]"]).toMatchObject({
+        categories: { "unspecified-low": { model: "kimi-coding/k3" } },
+      })
     })
   })
 

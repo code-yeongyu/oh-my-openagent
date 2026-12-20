@@ -37,7 +37,14 @@ const OPENCODE_PRIMARY_AGENTS = new Set(["build", "plan"])
 const AGENT_ALIASES = { metis: "plan-consultant", momus: "plan-reviewer" }
 
 // omo-config-core schema/legacy-category-names.ts: the loader renames these and reports it.
-const CATEGORY_ALIASES = { "deep-low": "deep", "deep-high": "deep" }
+const CATEGORY_ALIASES = {
+  artistry: "visual-engineering",
+  "deep-low": "deep",
+  "deep-high": "deep",
+  git: "quick",
+  ultrabrain: "unspecified-high",
+  writing: "unspecified-low",
+}
 
 // omo-config-core schema/reasoning-vocabulary.ts levels, plus the `none` and `auto` spellings it accepts.
 const REASONING = new Set(["off", "minimal", "low", "medium", "high", "xhigh", "max", "auto", "none"])
