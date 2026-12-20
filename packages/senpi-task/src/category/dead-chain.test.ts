@@ -115,37 +115,37 @@ describe("dead-chain category disabling", () => {
     })
   })
 
-  describe("#given a registry without any of writing's Claude models", () => {
-    test("#when writing resolves #then it is unavailable and unlisted instead of borrowing another family", () => {
+  describe("#given unspecified-high and a restricted registry", () => {
+    test("#when only Sol is available #then the category is unavailable and unlisted", () => {
       // given
       const models = registry([model("chatgpt-subscription", "gpt-6-sol"), model("openai", "gpt-5.6-sol")])
 
       // when
-      const result = resolveCategory("writing", {}, models)
+      const result = resolveCategory("unspecified-high", {}, models)
 
       // then
       expect(result.kind).toBe("model_unavailable")
-      expect(result.availableCategories).not.toContain("writing")
+      expect(result.availableCategories).not.toContain("unspecified-high")
     })
 
-    test("#when only Claude Fable 5.1 is connected #then writing is unavailable because Fable is no longer a writing rung", () => {
+    test("#when only Claude Fable 5.1 is connected #then unspecified-high cannot borrow it", () => {
       // given
       const models = registry([model("anthropic", "claude-fable-5-1"), model("github-copilot", "claude-fable-5.1")])
 
       // when
-      const result = resolveCategory("writing", {}, models)
+      const result = resolveCategory("unspecified-high", {}, models)
 
       // then
       expect(result.kind).toBe("model_unavailable")
-      expect(result.availableCategories).not.toContain("writing")
+      expect(result.availableCategories).not.toContain("unspecified-high")
     })
 
-    test("#when Copilot serves its dotted Opus 5.5 id #then writing resolves on it", () => {
+    test("#when Copilot serves its dotted Opus 5.5 id #then unspecified-high resolves on it", () => {
       // given
       const models = registry([model("github-copilot", "claude-opus-5.5")])
 
       // when
-      const result = resolveCategory("writing", {}, models)
+      const result = resolveCategory("unspecified-high", {}, models)
 
       // then
       expect(result.kind).toBe("resolved")

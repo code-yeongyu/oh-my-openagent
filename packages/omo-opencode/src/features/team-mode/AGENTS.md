@@ -67,7 +67,7 @@ Hard-reject agents throw at TeamSpec parse with a specific message ("Agent 'X' i
 {
   "members": [
     { "kind": "subagent_type", "name": "scout", "subagent_type": "sisyphus" },
-    { "kind": "category", "name": "writer", "category": "writing", "prompt": "Write release notes" }
+    { "kind": "category", "name": "writer", "category": "unspecified-low", "prompt": "Write release notes" }
   ]
 }
 ```
