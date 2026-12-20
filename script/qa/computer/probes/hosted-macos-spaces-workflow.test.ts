@@ -133,8 +133,10 @@ test("workflow saves the exact sanitized TSV path before rejecting drift", () =>
   expect(step.indexOf("Upload sanitized Spaces ledger")).toBeGreaterThan(step.indexOf("grep -q"))
   expect(step).toContain("Spaces ledger drifted from the versioned measured baseline")
   expect(step).toContain("Spaces ledger contains UNMEASURED evidence")
-  expect(step).toContain("hosted-macos-spaces-baseline.${PROBE_IMAGE}.tsv")
+  const probeImage = "$" + "{PROBE_IMAGE}"
+  expect(step).toContain(`hosted-macos-spaces-baseline.${probeImage}.tsv`)
   expect(step).toContain('safe=$(mktemp -d "$RUNNER_TEMP/p1-spaces-live-ledger-XXXXXX")')
-  expect(step).toContain("path: ${{ runner.temp }}/p1-spaces-live-ledger-*/spaces.${{ matrix.os }}.tsv")
+  const gha = "$" + "{{"
+  expect(step).toContain(`path: ${gha} runner.temp }}/p1-spaces-live-ledger-*/spaces.${gha} matrix.os }}.tsv`)
   expect(step).not.toContain("unmeasuredBaseline")
 })
