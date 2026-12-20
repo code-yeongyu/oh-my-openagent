@@ -136,7 +136,7 @@ describe("config.check bulk_routing_rewrite", () => {
     sandbox = configSandbox()
     const list = await findings([
       { path: "categories.quick.model", value: OPUS_55 },
-      { path: "categories.writing.model", value: OPUS_55 },
+      { path: "categories.visual-engineering.model", value: OPUS_55 },
       { path: "agents.omo-native-qa-executor.model", value: OPUS_55 },
     ])
     expect(finding(list, "bulk_routing_rewrite")).toMatchObject({ severity: "block" })
@@ -147,7 +147,7 @@ describe("config.check bulk_routing_rewrite", () => {
     const list = await findings([
       { path: "categories.quick.model", value: OPUS_55 },
       { path: "categories.quick.variant", value: "high" },
-      { path: "categories.writing.model", value: OPUS_55 },
+      { path: "categories.visual-engineering.model", value: OPUS_55 },
     ])
     expect(rules(list)).not.toContain("bulk_routing_rewrite")
   })
