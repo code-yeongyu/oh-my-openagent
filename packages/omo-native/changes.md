@@ -1,3 +1,15 @@
+## 2026-12-20 - Keep release-CI macOS parity off the hosted queue (#17318)
+
+Release-CI's native macOS parity now uses the same InstaBox exception as the combined legs, and the start watchdog retries transient GitHub API 5xx responses before cancelling a run.
+
+## 2026-12-20 - Make the temporary omo-ai publish bypass explicit (#17310)
+
+The release workflow can bypass a transient `omo-ai` trusted-publisher outage only when an operator names `skip_omo_ai=true` for a beta. Wrapper and platform publication remains fail-closed, and latest or `get.omo.dev` channel movement is refused.
+
+## 2026-12-20 - Keep the macOS Keychain helper at one path (#17303)
+
+Find the signed helper beside the launcher and pin it outside temporary directories. Account and remote commands now distinguish a device held by the local service from a usable CLI sign-in.
+
 ## 2026-12-19 - Suggest signing in after removing legacy credentials (#10768)
 
 Both launchers clean up the selected home before handling help or handing off to a runtime. Only the launch that successfully removes the file can print the reminder on stderr. Protocol modes, non-interactive runs and later launches do not print it. The compiled kill check still leaves the home alone.
