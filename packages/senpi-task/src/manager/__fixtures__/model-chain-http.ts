@@ -79,6 +79,11 @@ function toolResults(body: unknown): number {
 }
 
 function respond(model: string, step: Step): Response {
+  if (typeof step !== "string" && "quotaMessage" in step)
+    return Response.json(
+      { error: { message: step.quotaMessage, type: ERRORS.quota.type } },
+      { status: ERRORS.quota.status },
+    )
   if (typeof step !== "string" && "partialTool" in step)
     throw new Error(`${model}: an engine world scripts no partial tool steps`)
   if (step === "weekly" || step === "silent") throw new Error(`${model}: an engine world scripts no ${step} steps`)
