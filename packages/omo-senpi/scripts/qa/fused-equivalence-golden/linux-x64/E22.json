@@ -8091,7 +8091,7 @@
     {
      "type": "session",
      "version": 3,
-     "engineVersion": "2026.12.20-3",
+     "engineVersion": "2026.12.20-4",
      "id": "<uuid:1>",
      "timestamp": "<ts:entries.timestamp:1>",
      "cwd": "<sandbox>/work"

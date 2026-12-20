@@ -160,7 +160,6 @@ Load on demand — not all at once.
 | Error handling (Result, typed errors, union vs throw) | `error-handling.md` |
 | Bootstrapping a new project (Bun, pnpm, Hono, Vite) | `bootstrap.md` |
 | Hono backend stack (hono-openapi, Scalar, Swagger) | `backend-hono.md` |
-| Stateful concurrency (shared state across awaits, queues, retries, locks, ordering, state machines) | Model or extend `specs/tla/*.tla.ts` and run `npx tla <model>.tla.ts` on Node 24+ (see TLA-ts upstream at `aidenybai/tla-ts`) |
 
 ## No-excuse audit
 
