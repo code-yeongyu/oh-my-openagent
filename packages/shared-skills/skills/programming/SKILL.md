@@ -19,6 +19,7 @@ This file holds what every language shares. Each README holds that language's ha
 | `.go`, `go.mod`, `.golangci.yml`, `*.proto` next to a Go module | `references/go/README.md` |
 | a test file, or a change that adds, reshapes, or deletes a test | the language row PLUS `references/testing/README.md` (the authoring gate) and `references/testing/junk-classes.md` (the table the gate reviewer applies) |
 | log lines, logger setup, a service entrypoint, an error boundary | `references/logging.md`. The project's existing practice wins: its designated logger and nothing else, and no logging in a project that does not log. |
+| code written, fixed or restructured where a second caller or event (cancel, retry, timeout, close, reconnect) can land between two steps of one operation | the language row PLUS `references/tla.md`, before the first line. Model-check it, or say in your reply why no two events can cross here. |
 | a rendered web surface: `.html`, `.css`, `.jsx`, `.tsx`, `.vue`, `.svelte`, `.astro`, or any task that ships a UI | the language row, if any, PLUS the `frontend` skill, before the first line of UI code. With no design direction (no named brand, reference image or site, `DESIGN.md`, or existing styled UI to match), take the look from its references; never improvise one. The UI is done only after the `visual-qa` skill passes on the real rendered surface. |
 
 ## 2. AXIOMS

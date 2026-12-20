@@ -292,6 +292,8 @@ Based on test analysis:
 | LOW (<50%) | **PAUSE**: Propose adding tests first |
 | NONE | **BLOCK**: Refuse aggressive refactoring |
 
+Where a second caller or event (cancel, retry, timeout, close, reconnect) can land between two steps of [TARGET], tests are not the whole proof: model the current behavior first and keep that model green after every step (the `programming` skill's `references/tla.md`).
+
 **If coverage is LOW or NONE, ask user:**
 
 \`\`\`
