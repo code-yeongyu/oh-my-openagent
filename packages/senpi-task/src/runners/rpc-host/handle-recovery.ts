@@ -111,11 +111,7 @@ export function createHandleRecovery(host: HandleRecoveryHost): HandleRecovery {
     (reattach: HostSessionReattach, bound: RecoveryBound): HostSessionReattach =>
     async (lost) => {
       const attempt = reattach(lost, () => bound.isExpired() || host.detached())
-      const winner = await Promise.race([
-        attempt,
-        bound.expired,
-        host.stopSignal.then(() => "stopped" as const),
-      ])
+      const winner = await Promise.race([attempt, bound.expired, host.stopSignal.then(() => "stopped" as const)])
       if (winner === "stopped") {
         void attempt.then(endLate, () => undefined)
         return undefined

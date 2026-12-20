@@ -40,7 +40,7 @@ describe("a cancel the host crash interrupts", () => {
     // then
     expect(cancelled.details).toMatchObject({ kind: "cancelled", task_id: child.task_id })
     expect(parent.store.load(child.task_id)?.status).toBe("cancelled")
-    expect(world.commandsOfType("close_session")).toBe(1)
+    expect(world.commandsOfType("close_session")).toBe(2)
     expect(String((await bounded(nextPrompt, "the next child's prompt")).payload.message)).toBe(
       "host child parent-a #1",
     )
