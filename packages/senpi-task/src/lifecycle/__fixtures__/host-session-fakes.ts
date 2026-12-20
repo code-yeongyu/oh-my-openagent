@@ -31,6 +31,19 @@ export class FakeDaemon {
     for (const path of sessionPaths) this.livePaths.add(path)
   }
 
+  /** An attached child's stop is acknowledged only after the daemon drops its live session. */
+  attachedStop(hostSession: HostSessionIdentity) {
+    let answered = false
+    return {
+      stopWhenReachable: async () => {
+        if (!this.alive || !this.livePaths.has(hostSession.session_path)) throw new Error("fixture session unavailable")
+        await this.close({ hostSession })
+        answered = true
+      },
+      hostEndAnswered: () => answered,
+    }
+  }
+
   /** The daemon parked (or evicted) the session: it is no longer live, but the transcript remains. */
   park(sessionPath: string): void {
     this.livePaths.delete(sessionPath)

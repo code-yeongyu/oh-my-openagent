@@ -73,7 +73,7 @@ describe("call_omo_agent restricted agent set", () => {
 
     //#then
     expect(result).toContain("Invalid agent type")
-    expect(result).toContain("Only explore, librarian are allowed")
+    expect(result).toContain("Only explore is allowed")
     expect(launch).not.toHaveBeenCalled()
   })
 
@@ -96,11 +96,11 @@ describe("call_omo_agent restricted agent set", () => {
 
     //#then
     expect(result).toContain("Invalid agent type")
-    expect(result).toContain("Only explore, librarian are allowed")
+    expect(result).toContain("Only explore is allowed")
     expect(launch).not.toHaveBeenCalled()
   })
 
-  test("#when caller requests explore or librarian #then call_omo_agent still launches them", async () => {
+  test("#when the runtime still lists librarian #then only explore launches", async () => {
     //#given
     clearCallableAgentsCache()
     const pluginInput = createPluginInput([
@@ -115,12 +115,14 @@ describe("call_omo_agent restricted agent set", () => {
       { description: "Explore", prompt: "Read code", subagent_type: "explore", run_in_background: true },
       toolContext,
     )
-    await toolDefinition.execute(
+    const rejected = await toolDefinition.execute(
       { description: "Research", prompt: "Find docs", subagent_type: "librarian", run_in_background: true },
       toolContext,
     )
 
     //#then
-    expect(launch).toHaveBeenCalledTimes(2)
+    expect(rejected).toContain("Invalid agent type")
+    expect(launch).toHaveBeenCalledTimes(1)
+    expect(launch).toHaveBeenCalledWith(expect.objectContaining({ agent: "explore" }))
   })
 })

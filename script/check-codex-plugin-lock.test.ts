@@ -1,28 +1,50 @@
-import { afterEach, expect, test } from "bun:test"
+import { expect, onTestFinished, test } from "bun:test"
 import { spawnSync } from "node:child_process"
 import { mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs"
 import { tmpdir } from "node:os"
 import { join } from "node:path"
 import { fileURLToPath } from "node:url"
+import { resolveNpm } from "../packages/omo-senpi/plugin/scripts/bounded-stage.test-support.mjs"
+import { remainingTestTime } from "../test-support/test-deadline"
 import { CODEX_PLUGIN_LOCK_REFRESH, codexPluginLockDrift } from "./check-codex-plugin-lock.ts"
 
 const root = fileURLToPath(new URL("../", import.meta.url))
-const dirs: string[] = []
-afterEach(() => {
-  for (const dir of dirs.splice(0)) rmSync(dir, { recursive: true, force: true })
-})
 
-// The real refresh, offline: the fixture's only dependency is a linked workspace package, so no registry read is needed.
-function offlineNpm(cache: string) {
-  return (argv: readonly string[], cwd: string) => {
-    const result = spawnSync(argv[0], [...argv.slice(1), "--offline"], {
-      cwd,
-      encoding: "utf8",
-      env: { ...process.env, npm_config_cache: cache },
-      shell: process.platform === "win32",
-    })
-    if (result.status !== 0) throw new Error(`${argv.join(" ")} failed: ${result.stderr}`)
+// As in #10911, own npm's Node process, not a cmd.exe that can leave npm holding the fixture open.
+// Only a linked package is installed, offline and without scripts. Leave the last tenth of the test for teardown.
+function runOfflineNpm(
+  [command, ...args]: readonly string[],
+  cwd: string,
+  npm = resolveNpm(),
+  timeout = Math.max(1, Math.floor(remainingTestTime())),
+) {
+  if (command !== "npm" || !npm) throw new Error("Cannot resolve the npm CLI for the offline lock refresh")
+  const start = performance.now()
+  const result = spawnSync(npm.node, ["--single-threaded", npm.cli, ...args, "--offline"], {
+    cwd,
+    encoding: "utf8",
+    env: { ...process.env, npm_config_cache: join(cwd, ".npm-cache"), npm_config_timing: "true" },
+    timeout,
+    killSignal: "SIGKILL",
+    windowsHide: true,
+  })
+  const elapsed = Math.round(performance.now() - start)
+  const duration = /npm timing npm Completed in (\d+ms)/.exec(result.stderr ?? "")?.[1] ?? "unknown"
+  const detail = `offline npm refresh wall=${elapsed}ms npm=${duration} status=${result.status} signal=${result.signal}`
+  if (result.error || result.status !== 0) {
+    const error: NodeJS.ErrnoException | undefined = result.error
+    return {
+      pid: result.pid,
+      failure: `${detail} limit=${timeout}ms: ${error?.code ?? error?.message ?? result.stderr}`,
+    }
   }
+  if (process.env.CI) console.error(`[codex-plugin-lock] ${detail}`)
+  return { pid: result.pid, failure: null }
+}
+
+function offlineNpm(argv: readonly string[], cwd: string) {
+  const { failure } = runOfflineNpm(argv, cwd)
+  if (failure) throw new Error(failure)
 }
 
 function manifest(dir: string, body: object) {
@@ -33,17 +55,32 @@ function manifest(dir: string, body: object) {
 // A repo whose plugin lock was written before the linked lsp-core gained dev dependencies (#14664's shape).
 function fixture() {
   const repo = mkdtempSync(join(tmpdir(), "codex-plugin-lock-"))
-  dirs.push(repo)
-  const run = offlineNpm(join(repo, ".npm-cache"))
-  manifest(join(repo, "packages/lsp-core"), { name: "@oh-my-opencode/lsp-core", version: "0.1.0", private: true })
-  manifest(join(repo, "packages/omo-codex/plugin"), {
+  onTestFinished(() => rmSync(repo, { recursive: true, force: true }))
+  const linked = { name: "@oh-my-opencode/lsp-core", version: "0.1.0" }
+  const plugin = {
     name: "omo-codex-plugin",
     version: "5.1.102",
-    private: true,
-    devDependencies: { "@oh-my-opencode/lsp-core": "file:../../lsp-core" },
-  })
-  run(CODEX_PLUGIN_LOCK_REFRESH, repo)
-  return { repo, run, lock: join(repo, "packages/omo-codex/plugin/package-lock.json") }
+    devDependencies: { [linked.name]: "file:../../lsp-core" },
+  }
+  const pluginDir = join(repo, "packages/omo-codex/plugin")
+  manifest(join(repo, "packages/lsp-core"), { ...linked, private: true })
+  manifest(pluginDir, { ...plugin, private: true })
+
+  // Use the lock npm wrote for those manifests as the committed input, not a second npm install per test (#16558).
+  const lock = join(pluginDir, "package-lock.json")
+  const committed = {
+    name: plugin.name,
+    version: plugin.version,
+    lockfileVersion: 3,
+    requires: true,
+    packages: {
+      "": plugin,
+      "../../lsp-core": { ...linked, dev: true },
+      [`node_modules/${linked.name}`]: { resolved: "../../lsp-core", link: true },
+    },
+  }
+  writeFileSync(lock, `${JSON.stringify(committed, null, 2)}\n`)
+  return { repo, run: offlineNpm, lock }
 }
 
 test("a lock in step with every linked manifest passes", () => {
@@ -64,6 +101,21 @@ test("a linked package's new dev dependencies are reported by entry, and the com
 
   expect(codexPluginLockDrift(repo, run)).toEqual(["packages[../../lsp-core]"])
   expect(readFileSync(lock, "utf8")).toBe(committed)
+})
+
+test("a stalled offline refresh reports its deadline and has exited before fixture cleanup", () => {
+  // given a real child with a finite lifetime even if the runner loses its deadline
+  const { repo } = fixture()
+  const cli = join(repo, "stalled npm.cjs")
+  writeFileSync(cli, "setTimeout(() => {}, 4000)\n")
+
+  // when its own deadline fires
+  const { pid, failure } = runOfflineNpm(CODEX_PLUGIN_LOCK_REFRESH, repo, { node: "node", cli }, 200)
+
+  // then the timeout belongs to the refresh, not the test, and the process is gone
+  expect(failure).toMatch(/offline npm refresh .*ETIMEDOUT/)
+  expect(pid).toBeGreaterThan(0)
+  expect(() => process.kill(pid, 0)).toThrow()
 })
 
 test("the check refreshes the lock with exactly the release stamp's npm command", () => {

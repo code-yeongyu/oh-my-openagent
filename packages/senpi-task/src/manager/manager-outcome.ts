@@ -1,6 +1,7 @@
 import { log } from "@oh-my-opencode/utils"
 
 import type { SuspensionReason, TaskRecord, TaskRunStats, TaskTransition } from "../state"
+import { acceptsStopProof } from "../state/run-fence"
 import type { TaskRecordStore } from "../store"
 import type { ManagedChildHandle } from "./child-handle"
 import type { HostSessionReplaced } from "../runners/rpc-host/session-client"
@@ -45,7 +46,7 @@ export type OutcomeTrackerPorts = {
   readonly usageLimits?: UsageLimitMemory
   // A cancel is waiting to stop this task: the run ends as cancelled, never as the failure the stop
   // causes. Settles once that cancel finished, whether or not its own record write landed.
-  readonly stopSettlement?: (taskId: string) => Promise<void> | undefined
+  readonly stopSettlement?: (taskId: string) => Promise<string | undefined> | undefined
   readonly pauseSettlement?: (taskId: string, epoch: number) => Promise<void> | undefined
   readonly parkSlot?: (taskId: string, epoch: number) => void
   // Merges (or retains) an isolated child's clone. Awaited BEFORE the terminal record is written, so
@@ -83,14 +84,6 @@ export type OutcomeTracker = {
 // nobody can settle (chaos invariant 3 pins this drain behavior).
 // Returns the fresh record when the outcome is owned, null otherwise. The record is handed on so a
 // failed terminal write can still synthesize the terminal the waiters are owed.
-function stoppedRunRecord(ports: OutcomeTrackerPorts, taskId: string, epoch: number): TaskRecord | null {
-  const fresh = ports.tryLoad(taskId)
-  if (fresh === null || fresh.cancel_requested === undefined || fresh.notification.run_epoch !== epoch) return null
-  return STOPPED_RUN_TERMINAL.has(fresh.status) ? null : fresh
-}
-
-const STOPPED_RUN_TERMINAL: ReadonlySet<string> = new Set(["completed", "error", "cancelled", "interrupted", "lost"])
-
 function ownedRecord(
   ports: OutcomeTrackerPorts,
   taskId: string,
@@ -138,9 +131,16 @@ export function createOutcomeTracker(ports: OutcomeTrackerPorts): OutcomeTracker
   // settled: the residency is released through forget() and every waiter receives a synthesized
   // error terminal naming the failure, so waitFor resolves and a DAG node folds as failed/retryable
   // instead of pinning its dependents forever. The on-disk record stays non-terminal by necessity.
-  function persistTerminal(taskId: string, owned: TaskRecord, timestamp: string, transition: TaskTransition): void {
+  function persistTerminal(
+    taskId: string,
+    owned: TaskRecord,
+    timestamp: string,
+    transition: TaskTransition,
+    afterApplied?: () => void,
+  ): void {
     try {
-      ports.store.transition(taskId, transition)
+      const result = ports.store.transition(taskId, transition)
+      if (!result.applied && transition.type === "cancel" && transition.expected_stop_owner !== undefined) return
       publishHostTaskStatus(ports.liveHandle(taskId), taskId, ports.tryLoad(taskId)?.status)
     } catch (error) {
       log("senpi-task manager terminal record write failed", {
@@ -161,6 +161,7 @@ export function createOutcomeTracker(ports: OutcomeTrackerPorts): OutcomeTracker
       parksAfterTerminal.delete(taskId)
       return
     }
+    afterApplied?.()
     ports.settleWaiters(taskId)
     const park = parksAfterTerminal.get(taskId)
     parksAfterTerminal.delete(taskId)
@@ -287,24 +288,37 @@ export function createOutcomeTracker(ports: OutcomeTrackerPorts): OutcomeTracker
   // failure the stop caused, which would also start a runtime fallback.
   async function settleStopped(
     taskId: string,
-    handle: ManagedChildHandle,
     model: string,
     epoch: number,
-    stopped: Promise<void>,
+    stopped: Promise<string | undefined>,
   ): Promise<void> {
-    await stopped
+    // Exhausting the retry budget is not evidence of a closed session (#17202).
+    const owner = await stopped
+    if (owner === undefined) return
     // A teardown that already let the handle go must not strand the run: the record of this same run,
     // still non-terminal with its cancel on it, is still the cancel's to end.
-    const owned = ownedRecord(ports, taskId, handle, epoch) ?? stoppedRunRecord(ports, taskId, epoch)
-    if (owned === null) return
-    ports.releaseSlot(taskId, model, epoch)
+    const owned = ports.tryLoad(taskId)
+    if (
+      owned?.cancel_requested === undefined ||
+      owned.notification.run_epoch !== epoch ||
+      !acceptsStopProof(owned, owner)
+    )
+      return
     const runStats = ports.runStatsSnapshot(taskId)
     const timestamp = nowIso(ports.now)
-    persistTerminal(taskId, owned, timestamp, {
-      type: "cancel",
+    persistTerminal(
+      taskId,
+      owned,
       timestamp,
-      ...(runStats === undefined ? {} : { run_stats: runStats }),
-    })
+      {
+        type: "cancel",
+        expected_run_epoch: epoch,
+        expected_stop_owner: owner,
+        timestamp,
+        ...(runStats === undefined ? {} : { run_stats: runStats }),
+      },
+      () => ports.releaseSlot(taskId, model, epoch),
+    )
   }
 
   function trackOutcome(
@@ -327,14 +341,14 @@ export function createOutcomeTracker(ports: OutcomeTrackerPorts): OutcomeTracker
         const stopped = ports.stopSettlement?.(taskId)
         if (stopped !== undefined) {
           ports.usageLimits?.endProbe(taskId, epoch)
-          return await settleStopped(taskId, handle, model, epoch, stopped)
+          return await settleStopped(taskId, model, epoch, stopped)
         }
         const paused = ports.pauseSettlement?.(taskId, epoch)
         if (paused !== undefined) {
           if (await settlePaused(ports, taskId, handle, epoch, paused)) return
           if (turns.get(taskId) !== tracking) return
           const stoppedNow = ports.stopSettlement?.(taskId)
-          if (stoppedNow !== undefined) return await settleStopped(taskId, handle, model, epoch, stoppedNow)
+          if (stoppedNow !== undefined) return await settleStopped(taskId, model, epoch, stoppedNow)
         }
         const owned = ownedRecord(ports, taskId, handle, epoch)
         if (owned === null) return
@@ -348,7 +362,7 @@ export function createOutcomeTracker(ports: OutcomeTrackerPorts): OutcomeTracker
             const paused = ports.pauseSettlement?.(taskId, epoch)
             const settling =
               stopped !== undefined
-                ? settleStopped(taskId, handle, model, epoch, stopped)
+                ? settleStopped(taskId, model, epoch, stopped)
                 : paused !== undefined
                   ? settlePaused(ports, taskId, handle, epoch, paused).then((handled) => {
                       if (!handled && turns.get(taskId) === tracking)

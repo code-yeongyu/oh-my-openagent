@@ -1,4 +1,5 @@
 import { CredentialStoreError, InvalidCredentialState } from "./keystore"
+import { decideMachineSignIn } from "./machine-sign-in-decision"
 import { SignInError } from "./protocol"
 import { type DeviceServiceHandoff, type Session, SessionEnded } from "./session"
 import { terminalText } from "./terminal-text"
@@ -14,6 +15,10 @@ export class MachineCredentialUnreadable extends SignInError {}
  * the OmO desktop app sharing it, out. The desktop app's share is the way forward there.
  */
 export class MachineHeldByDeviceService extends SignInError {}
+
+/** Only static text reaches a machine-readable refusal, never a service-supplied name or error. */
+export const HELD_RECOVERY =
+  "Restore access to the existing sign-in or share it from the signed-in OmO desktop app. To start over instead, remove this device on the Devices page, run omo account forget, then sign in again. This signs out the local service and desktop app and creates a new device; its relay address may change."
 
 /** What the caller asks of a stored sign-in omo can no longer use. */
 export type MachineDeviceOptions = {
@@ -42,10 +47,9 @@ const heldCost = (name: string): string =>
  * the store's own sentence orders a different recovery, so printing it would give two disagreeing orders. A device
  * service that holds the device adds what the steps cost, because forgetting also ends that device here.
  */
-function unreadableRefusal(heldDeviceName: string | undefined): MachineCredentialUnreadable {
-  const cost = heldDeviceName === undefined ? "" : heldCost(heldDeviceName)
+function unreadableRefusal(): MachineCredentialUnreadable {
   return new MachineCredentialUnreadable(
-    `omo could not read this computer's stored OmO sign-in, so it did not register another device. ${START_OVER}${cost}`,
+    `omo could not read this computer's stored OmO sign-in, so it did not register another device. ${START_OVER}`,
   )
 }
 
@@ -92,8 +96,16 @@ export async function refuseSecondMachineDevice(
     )
   }
   const held = (await deviceService?.machineDevice?.()) ?? { kind: "absent" as const }
-  if (damaged === "unreadable" && held.kind !== "unknown") {
-    throw unreadableRefusal(held.kind === "held" ? held.device.name : undefined)
+  if (damaged !== "uncertain") {
+    const decision = decideMachineSignIn(damaged ?? "missing", undefined, held)
+    if (decision.kind === "held_by_device_service") {
+      // The service cannot bind a fresh grant to the held identity, so refuse before requesting a code.
+      throw new MachineHeldByDeviceService(
+        `The device service holds ${terminalText(decision.device.name)}, but omo has no usable sign-in. ${HELD_RECOVERY}`,
+      )
+    }
+    if (decision.kind === "signed_out") return
+    if (decision.kind === "blocked" && decision.reason === "credential_unreadable") throw unreadableRefusal()
   }
   // The share from the desktop app comes first: forget would also end the device the device service holds. The share
   // replaces an uncertain item of the same device only; for another device the desktop keeps the stored item
@@ -122,7 +134,7 @@ export async function refuseSecondMachineDevice(
           `This computer is already signed in to OmO as ${terminalText(outcome.device.name)}, and omo uses that device. Run omo logout first to sign in again.`,
         )
       }
-      if (outcome.kind === "unreadable") throw unreadableRefusal(undefined)
+      if (outcome.kind === "unreadable") throw unreadableRefusal()
       return
     }
   }
@@ -133,11 +145,6 @@ export async function refuseSecondMachineDevice(
   }
   if (damaged === "uncertain" && held.kind === "absent") {
     throw new MachineAlreadySignedIn(`${UNCERTAIN_REFRESH} ${START_OVER}`)
-  }
-  if (held.kind === "held") {
-    throw new MachineAlreadySignedIn(
-      `This computer's OmO device service already holds its device, ${terminalText(held.device.name)}. omo uses that device instead of registering another one: sign in from the OmO desktop app to share it with omo, or run omo logout first to sign this computer in again.`,
-    )
   }
   if (held.kind === "unknown") {
     throw new MachineAlreadySignedIn(

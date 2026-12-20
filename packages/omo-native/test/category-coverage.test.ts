@@ -88,32 +88,23 @@ describe("category coverage from the engine's model list", () => {
 
       expect([...new Set(models.map((model) => model.provider))]).toEqual(["zai"])
       expect(coverage.usable).toEqual(["quick", "unspecified-high", "unspecified-low"])
-      expect(coverage.unusable.map((gap) => gap.name)).toEqual([
-        "architect",
-        "artistry",
-        "deep",
-        "ultrabrain",
-        "visual-engineering",
-        "writing",
-      ])
+      expect(coverage.unusable.map((gap) => gap.name)).toEqual(["architect", "deep", "visual-engineering"])
       expect(readdirSync(agentDir)).toEqual(["auth.json"])
     })
   })
 
   describe("#given an agent dir whose only credential is an anthropic key", () => {
-    test("#when coverage is computed #then seven categories are usable and the GPT lanes name the GPT providers", async () => {
+    test("#when coverage is computed #then only deep is unusable and names OpenAI", async () => {
       const { coverage } = await coverageFor("anthropic")
 
       expect(coverage.usable).toEqual([
         "architect",
-        "artistry",
         "quick",
         "unspecified-high",
         "unspecified-low",
         "visual-engineering",
-        "writing",
       ])
-      expect(coverage.unusable.map((gap) => gap.name)).toEqual(["deep", "ultrabrain"])
+      expect(coverage.unusable.map((gap) => gap.name)).toEqual(["deep"])
       expect(coverage.unusable.every((gap) => gap.providers.includes("openai"))).toBe(true)
     })
   })
@@ -285,7 +276,7 @@ function summaryRowLabels(categories: unknown): string[] {
 describe("coverage rendering shape", () => {
   describe("#given every category usable", () => {
     test("#when rendered for doctor and setup #then each is one line", () => {
-      const coverage = { usable: ["quick", "writing"], unusable: [] }
+      const coverage = { usable: ["quick", "unspecified-low"], unusable: [] }
       expect(formatDoctorCoverageLines(coverage)).toHaveLength(1)
       expect(coverageSummaryItems(coverage)).toHaveLength(1)
     })
@@ -296,7 +287,7 @@ describe("coverage rendering shape", () => {
       const coverage = {
         usable: ["quick"],
         unusable: [
-          { name: "writing", providers: ["anthropic"] },
+          { name: "unspecified-high", providers: ["anthropic"] },
           { name: "deep", providers: [] },
         ],
       }
@@ -311,11 +302,15 @@ describe("coverage rendering shape", () => {
       const coverage = {
         usable: [],
         unusable: [
-          { name: "writing", providers: ["anthropic"], unlistedProviderModel: "openrouter/anthropic/claude-opus-5.5" },
+          {
+            name: "unspecified-high",
+            providers: ["anthropic"],
+            unlistedProviderModel: "openrouter/anthropic/claude-opus-5.5",
+          },
         ],
       }
       expect(formatDoctorCoverageLines(coverage)[1]).toContain(
-        'categories.writing.model = "openrouter/anthropic/claude-opus-5.5"',
+        'categories.unspecified-high.model = "openrouter/anthropic/claude-opus-5.5"',
       )
     })
   })

@@ -1,10 +1,10 @@
 # The Linux QA container image: every scenario session except `xorg` runs in a container
 # of this image (the `xorg` session runs directly on the host it needs). Node 24 + Bun
-# 1.4.4 match the repository's CI toolchain floor.
+# 1.5.0 match the repository's CI toolchain floor.
 FROM mcr.microsoft.com/devcontainers/javascript-node:24-bookworm
 
 ENV BUN_INSTALL=/usr/local
-RUN curl -fsSL https://bun.sh/install | bash -s "bun-v1.4.4" \
+RUN curl -fsSL https://bun.sh/install | bash -s "bun-v1.5.0" \
  && bun --version
 
 # Xvfb + xfwm4 + xcompmgr for the xvfb sessions, the private bus and the AT-SPI registry,

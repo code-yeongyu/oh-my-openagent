@@ -15,7 +15,7 @@ Tools registered via [`createToolRegistry()`](../plugin/tool-registry.ts) in `sr
 | **Search** (2) | `grep`, `glob` |
 | **Sessions** (4) | `session_list`, `session_read`, `session_search`, `session_info` |
 | **Background tasks** (2) | `background_output`, `background_cancel` |
-| **Delegation** (2) | `task` (delegate, full skill+category support), `call_omo_agent` (named agent only: explore, librarian) |
+| **Delegation** (2) | `task` (delegate, full skill+category support), `call_omo_agent` (explore only) |
 | **Skills/MCP** (2) | `skill` (load skill or invoke command), `skill_mcp` (call skill-embedded MCP tool/resource/prompt) |
 
 > LSP tools are provided by the built-in `lsp` MCP (Tier-1 stdio), backed by `packages/lsp-tools-mcp/`. AST-aware code search and rewrite is available through the `ast-grep` skill using `sg`.
@@ -56,13 +56,10 @@ Tools registered via [`createToolRegistry()`](../plugin/tool-registry.ts) in `sr
 | Category | Default Model | Source File | Domain |
 |----------|---------------|-------------|--------|
 | `visual-engineering` | anthropic/claude-fable-5-2 (variant: max) | google-categories.ts | Visual design, UI/UX, frontend |
-| `ultrabrain` | openai/gpt-6.2-astra (variant: max) | openai-categories.ts | Hard logic / heavy reasoning; GPT-6 Astra-specific prompt append; single exact rung, gated on gpt-6.2-astra |
 | `deep` | openai/gpt-6.2-astra (variant: medium) | openai-categories.ts | One autonomous goal whose mechanism must be traced before it changes; single exact rung, gated on the latest Astra. `deep-low` / `deep-high` are legacy names that load as `deep` |
-| `artistry` | anthropic/claude-fable-5-2 (variant: max) | google-categories.ts | Creative / unconventional approaches |
 | `quick` | openai/gpt-6-luna-fast (variant: low) | openai-categories.ts | Trivial single-file changes |
 | `unspecified-low` | anthropic/claude-sonnet-5-5 (variant: medium) | openai-categories.ts | Moderate effort fallback |
 | `unspecified-high` | anthropic/claude-opus-5-5 (variant: medium) | openai-categories.ts | High effort fallback; keeps the GPT-6 Astra-specific prompt append for a user override onto a GPT-6 model |
-| `writing` | anthropic/claude-opus-5-5 (variant: low) | kimi-categories.ts | Documentation, prose |
 
 User-defined categories declared in `categories: { ... }` config override and extend this set.
 
@@ -71,7 +68,7 @@ User-defined categories declared in `categories: { ... }` config override and ex
 ```
 tools/
 ├── background-task/      # background_output, background_cancel (LLM interface; engine in features/background-agent)
-├── call-omo-agent/       # call_omo_agent (explore + librarian only)
+├── call-omo-agent/       # call_omo_agent (explore only)
 ├── delegate-task/        # task — full delegation with categories + skills
 ├── glob/                 # glob (60s timeout, 100 file limit)
 ├── grep/                 # grep (60s timeout, 10MB limit)

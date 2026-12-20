@@ -65,16 +65,6 @@ export const AGENT_MODEL_REQUIREMENTS: Record<string, ModelRequirement> = {
       { providers: ["opencode-go"], model: "glm-5.2" },
     ],
   },
-  librarian: {
-    fallbackChain: [
-      { providers: ["kimi-for-coding"], model: "kimi-for-coding-highspeed", variant: "off" },
-      { providers: ["openai", "chatgpt-subscription"], model: LATEST_MODEL_BY_FAMILY.gptLunaFast, variant: "low" },
-      { providers: ["anthropic", "github-copilot"], model: LATEST_MODEL_BY_FAMILY.claudeHaiku, variant: "medium" },
-      { providers: ["deepseek"], model: "deepseek-flash", variant: "max" },
-      { providers: ["opencode-go", "bailian-coding-plan"], model: "qwen3.7-plus" },
-      { providers: ["opencode-go"], model: "minimax-m2.7" },
-    ],
-  },
   explore: {
     fallbackChain: [
       { providers: ["kimi-for-coding"], model: "kimi-for-coding-highspeed", variant: "off" },

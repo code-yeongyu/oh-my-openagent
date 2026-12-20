@@ -33,7 +33,7 @@ describe("agent-priority-order", () => {
     const prometheus = getAgentListDisplayName("prometheus")
     const atlas = getAgentListDisplayName("atlas")
     const oracle = getAgentDisplayName("oracle")
-    const librarian = getAgentDisplayName("librarian")
+    const metis = getAgentDisplayName("metis")
     const explore = getAgentDisplayName("explore")
 
     describe("#given agents in random order", () => {
@@ -94,7 +94,7 @@ describe("agent-priority-order", () => {
         const agents: Record<string, unknown> = {
           [oracle]: { name: "oracle" },
           [atlas]: { name: "atlas" },
-          [librarian]: { name: "librarian" },
+          [metis]: { name: "metis" },
           [prometheus]: { name: "prometheus" },
           [explore]: { name: "explore" },
           [hephaestus]: { name: "hephaestus" },
@@ -120,7 +120,7 @@ describe("agent-priority-order", () => {
           [prometheus]: { name: "prometheus" },
           [atlas]: { name: "atlas" },
           [oracle]: { name: "oracle" },
-          [librarian]: { name: "librarian" },
+          [metis]: { name: "metis" },
           custom1: { name: "custom1" },
           custom2: { name: "custom2" },
         }

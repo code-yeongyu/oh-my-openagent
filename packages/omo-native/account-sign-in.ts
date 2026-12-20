@@ -13,6 +13,7 @@ import {
 import { CredentialStoreError, KeychainLockedError } from "../account-core/src/keystore"
 import { AccountsUnreachable } from "../account-core/src/login-prelude"
 import {
+  HELD_RECOVERY,
   MachineAlreadySignedIn,
   MachineCredentialUnreadable,
   MachineHeldByDeviceService,
@@ -93,8 +94,8 @@ function preconditionRefusal(error: unknown): Refusal | undefined {
   if (error instanceof MachineHeldByDeviceService)
     return refusal(
       "held_by_device_service",
-      "this computer's device service holds the device, so omo did not start over",
-      "sign in from the OmO desktop app on this computer to share it with omo",
+      "the device service holds this device but omo has no usable sign-in; no new device was registered",
+      HELD_RECOVERY,
     )
   if (error instanceof MachineAlreadySignedIn)
     return refusal("already_signed_in", "this machine already has an OmO sign-in", "use the existing sign-in")

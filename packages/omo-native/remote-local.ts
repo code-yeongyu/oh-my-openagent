@@ -95,11 +95,14 @@ export interface RemoteCommandDependencies {
 }
 
 /** This device's real account read, local API and stdio: every dependency the local verbs need. */
-export function localRemoteDependencies(packageRoot?: string): RemoteCommandDependencies {
+export function localRemoteDependencies(
+  packageRoot?: string,
+  machineDevice?: Parameters<typeof readAccountInProcess>[2],
+): RemoteCommandDependencies {
   const stateDir = deviceServiceStateDir()
   const error = (line: string) => process.stderr.write(`${escapeForDisplay(line, { keepLineFeeds: true })}\n`)
   return {
-    accountShow: () => readAccountInProcess(error),
+    accountShow: () => readAccountInProcess(error, undefined, machineDevice),
     stateDir,
     ...(packageRoot === undefined ? {} : { packageRoot }),
     version: packageJson.version,
