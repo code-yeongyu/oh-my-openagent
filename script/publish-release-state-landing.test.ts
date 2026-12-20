@@ -317,3 +317,71 @@ describe.skipIf(POSIX_WORKFLOW_ONLY)("publish.yml pinned release-state landing (
     expect(landing.outputs.landing_sha).toBeUndefined()
   })
 })
+
+test.skipIf(POSIX_WORKFLOW_ONLY)(
+  "#given two cuts sharing a fragment #when the first lands before the second #then every note lands once and post-cut work stays pending (#17304)",
+  async () => {
+    const { renderReleaseLogs } = await import("./stamp-release-changelog.ts")
+    const f = createFixture()
+    const g = (...args: string[]) => git(f.seed, f.gitConfig, f.tmp, args)
+    const commit = (message: string) => commitAll(f.seed, f.gitConfig, f.tmp, message)
+    const log = "packages/omo-senpi/changes.md"
+    const fragment = (pr: number) => `changes/unreleased/${pr}.md`
+    const entry = (pr: number) => ({
+      pr,
+      content: `Fix ${pr}.\n\n<!-- changes-log: ${log} -->\n## 2026-12-19 - Fix ${pr}`,
+    })
+    const a = entry(1),
+      b = entry(2),
+      c = entry(3)
+    const root = "# Changelog\n\n## [Unreleased]\n\n## [1.0.0] - 2026-12-18\n\nEarlier.\n"
+    const pkg = "# Package notes\n"
+    const first = renderReleaseLogs([a], root, "1.0.1", "2026-12-19", () => pkg)
+    const second = renderReleaseLogs([b, a], root, "1.1.0", "2026-12-19", () => pkg)
+    function packageLog(notes: typeof first): string {
+      const text = notes.logs.get(log)
+      if (!text) throw new Error(`missing ${log}`)
+      return text
+    }
+    const expected = renderReleaseLogs([b], first.stamped, "1.1.0", "2026-12-19", () => packageLog(first))
+    async function cut(version: string, notes: typeof first, ids: number[]) {
+      const result = await runShell(f.root, f.seed, `${FIXTURE_STAMP_SH}\napply_release_stamp`, f.gitConfig, f.tmp, {
+        VERSION: version,
+        OMO_AI_VERSION: version,
+      })
+      expect(result.status, result.output).toBe(0)
+      put(f.seed, "CHANGELOG.md", notes.stamped)
+      put(f.seed, log, packageLog(notes))
+      g("rm", "--", ...ids.map(fragment))
+      const sha = commit(`release: v${version}`)
+      g("tag", `v${version}`, sha)
+      return sha
+    }
+    put(f.seed, "CHANGELOG.md", root)
+    put(f.seed, log, pkg)
+    put(f.seed, fragment(1), a.content)
+    commit("A")
+    g("switch", "-c", "earlier")
+    await cut("1.0.1", first, [1])
+    g("switch", "dev")
+    put(f.seed, fragment(2), b.content)
+    const pin = commit("B")
+    g("switch", "-c", "later")
+    const stamp = await cut("1.1.0", second, [1, 2])
+    g("switch", "dev")
+    g("merge", "--no-ff", "-m", "land 1.0.1", "earlier")
+    put(f.seed, fragment(3), c.content)
+    const base = commit("C after both cuts")
+    g("push", "-q", "origin", "dev", "--tags")
+    git(f.work, f.gitConfig, f.tmp, ["fetch", "-q", "origin", "--tags"])
+    const landing = await runLanding({ ...f, pin, stamp })
+    expect(landing.status, landing.output).toBe(0)
+    expect(git(f.work, f.gitConfig, f.tmp, ["show", "-s", "--format=%P", "HEAD"])).toBe(`${base} ${stamp}`)
+    expect(mergeReleasePr(f).conflicted).toBe(false)
+    expect(readFileSync(join(f.seed, "CHANGELOG.md"), "utf8")).toBe(expected.stamped)
+    expect(readFileSync(join(f.seed, log), "utf8")).toBe(packageLog(expected))
+    expect(g("ls-files", "changes/unreleased")).toBe(fragment(3))
+    expect(g("show", `HEAD:${fragment(3)}`)).toBe(c.content)
+  },
+  30_000,
+)
