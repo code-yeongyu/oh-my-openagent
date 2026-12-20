@@ -5,16 +5,10 @@ import { tmpdir } from "node:os"
 import { join } from "node:path"
 
 import { loadSenpiBarrel } from "../lazy/senpi-barrel"
-import { DEFAULT_CATEGORIES } from "./builtins"
-import { CATEGORY_FALLBACK_CHAINS } from "./fallback-chains"
 import { resolveCategory } from "./resolver"
 import type { SenpiModelPort, SenpiModelRegistryPort } from "./types"
 
-const ARGON_RUNG = {
-  providers: ["google", "google-vertex", "opencode"],
-  model: "gemini-4-argon",
-  variant: "low",
-} as const
+const ARGON = "gemini-4-argon"
 
 function model(provider: string, id: string): SenpiModelPort {
   return { provider, id }
@@ -32,79 +26,66 @@ function expectResolved(result: ReturnType<typeof resolveCategory<SenpiModelPort
   return result
 }
 
-describe("visual-engineering and writing routing", () => {
+describe("visual-engineering routing with Argon available", () => {
   test("visual-engineering uses the API at max without a subscription", () => {
-    const models = registry([model("google", ARGON_RUNG.model), model("anthropic", "claude-fable-5-2")])
+    const models = registry([model("google", ARGON), model("anthropic", "claude-fable-5-2")])
     const visual = expectResolved(resolveCategory("visual-engineering", {}, models))
     expect(visual.modelSelection).toMatchObject({ selectedModel: "anthropic/claude-fable-5-2", matchedFallback: true })
     expect(visual.spec.variant).toBe("max")
   })
 
-  test("a registry with only the writing primary cannot serve visual-engineering by default", () => {
-    const models = registry([model("google", ARGON_RUNG.model)])
+  test("a registry with only Argon cannot serve visual-engineering by default", () => {
+    const models = registry([model("google", ARGON)])
     expect(resolveCategory("visual-engineering", {}, models).kind).toBe("model_unavailable")
   })
 
   test("an explicit visual model still wins over the subscription default", () => {
-    const models = registry([model("anthropic-subscription", "claude-fable-5-2"), model("google", ARGON_RUNG.model)])
-    const config = { categories: { "visual-engineering": { model: `google/${ARGON_RUNG.model}`, variant: "low" } } }
+    const models = registry([model("anthropic-subscription", "claude-fable-5-2"), model("google", ARGON)])
+    const config = { categories: { "visual-engineering": { model: `google/${ARGON}`, variant: "low" } } }
 
     const visual = expectResolved(resolveCategory("visual-engineering", config, models))
 
-    expect(visual.modelSelection).toMatchObject({ selectedModel: `google/${ARGON_RUNG.model}`, source: "user" })
+    expect(visual.modelSelection).toMatchObject({ selectedModel: `google/${ARGON}`, source: "user" })
     expect(visual.spec.variant).toBe("low")
   })
 
-  test("writing retains its declared primary", () => {
-    expect(CATEGORY_FALLBACK_CHAINS.writing[0]).toEqual({ ...ARGON_RUNG, providers: [...ARGON_RUNG.providers] })
-    expect(DEFAULT_CATEGORIES.writing).toMatchObject({
-      model: `${ARGON_RUNG.providers[0]}/${ARGON_RUNG.model}`,
-      variant: "low",
-    })
+  test("an Argon-only registry cannot serve the former writing lane without an override", () => {
+    const result = resolveCategory("writing", {}, registry([model("google", ARGON)]))
+    expect(result).toMatchObject({ kind: "model_unavailable", category: "unspecified-low" })
   })
 
-  test("visual-engineering keeps the subscription-first rung while writing keeps its own primary", () => {
+  test("visual-engineering keeps the subscription-first rung ahead of Argon and the API", () => {
     const models = registry([
-      model(ARGON_RUNG.providers[0], ARGON_RUNG.model),
+      model("google", ARGON),
       model("anthropic", "claude-fable-5-2"),
       model("anthropic-subscription", "claude-fable-5-2"),
       model("anthropic", "claude-opus-5-5"),
     ])
 
     const visual = expectResolved(resolveCategory("visual-engineering", {}, models))
-    const writing = expectResolved(resolveCategory("writing", {}, models))
 
     expect(visual.modelSelection).toMatchObject({
       selectedModel: "anthropic-subscription/claude-fable-5-2",
       matchedFallback: false,
     })
     expect(visual.spec.variant).toBe("max")
-    expect(writing.modelSelection).toMatchObject({
-      selectedModel: `${ARGON_RUNG.providers[0]}/${ARGON_RUNG.model}`,
-      matchedFallback: false,
-    })
-    expect(writing.spec.variant).toBe("low")
+    expect(visual.spec.fallback_models?.map((entry) => entry.model_id)).not.toContain(ARGON)
   })
 
-  test("#given a registry serving only the previous heads #when both resolve #then they land on the previous head rung", () => {
+  test("#given Fable 5.1 and Opus #when visual-engineering resolves #then the previous Fable wins", () => {
     const models = registry([model("anthropic", "claude-fable-5-1"), model("anthropic", "claude-opus-5-5")])
 
     const visual = expectResolved(resolveCategory("visual-engineering", {}, models))
-    const writing = expectResolved(resolveCategory("writing", {}, models))
 
     expect([visual.spec.provider, visual.spec.modelId, visual.spec.variant]).toEqual([
       "anthropic",
       "claude-fable-5-1",
       "max",
     ])
-    expect([writing.spec.provider, writing.spec.modelId, writing.spec.variant]).toEqual([
-      "anthropic",
-      "claude-opus-5-5",
-      "low",
-    ])
+    expect(visual.spec.fallback_models?.map((entry) => entry.model_id)).toEqual(["claude-opus-5-5"])
   })
 
-  test("the pinned engine catalog changes Writing only when it serves the Writing primary", async () => {
+  test("the pinned catalog keeps Fable for visual work and honors an explicit Argon pin when served", async () => {
     const senpi = await loadSenpiBarrel()
     const root = mkdtempSync(join(tmpdir(), "senpi-task-10187-"))
     try {
@@ -125,7 +106,11 @@ describe("visual-engineering and writing routing", () => {
         .some((entry) => entry.provider === "google" && entry.id === "gemini-4-argon")
 
       const visual = expectResolved(resolveCategory("visual-engineering", {}, live))
-      const writing = expectResolved(resolveCategory("writing", {}, live))
+      const pinned = resolveCategory(
+        "visual-engineering",
+        { categories: { "visual-engineering": { model: `google/${ARGON}`, variant: "low" } } },
+        live,
+      )
 
       expect([visual.spec.provider, visual.spec.modelId, visual.spec.variant]).toEqual([
         "anthropic",
@@ -135,17 +120,9 @@ describe("visual-engineering and writing routing", () => {
         "max",
       ])
       if (servesArgon) {
-        expect([writing.spec.provider, writing.spec.modelId, writing.spec.variant]).toEqual([
-          "google",
-          "gemini-4-argon",
-          "low",
-        ])
+        expect(expectResolved(pinned).spec).toMatchObject({ provider: "google", modelId: ARGON, variant: "low" })
       } else {
-        expect([writing.spec.provider, writing.spec.modelId, writing.spec.variant]).toEqual([
-          "anthropic",
-          "claude-opus-5-5",
-          "low",
-        ])
+        expect(pinned.kind).toBe("model_unavailable")
       }
     } finally {
       rmSync(root, { recursive: true, force: true })

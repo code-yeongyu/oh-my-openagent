@@ -597,16 +597,15 @@ Use \`ast-grep\` skill helper or \`sg\` CLI for structural transformations.
 **Critical**: Always preview first, review, then execute.
 
 ## Agents
-- \`explore\`: Parallel codebase pattern discovery
+- \`explore\`: Local patterns, official docs and upstream code
 - \`plan\`: Detailed refactoring plan generation
 - \`oracle\`: Read-only consultation for complex architectural decisions and debugging
-- \`librarian\`: **Use proactively** when encountering deprecated methods or library migration tasks. Query official docs and OSS examples for modern replacements.
 
 ## Deprecated Code & Library Migration
 When you encounter deprecated methods/APIs during refactoring:
-1. Fire \`librarian\` to find the recommended modern alternative
+1. Ask \`explore\` to cite the official replacement for the installed version
 2. **DO NOT auto-upgrade to latest version** unless user explicitly requests migration
-3. If user requests library migration, use \`librarian\` to fetch latest API docs before making changes
+3. For a requested migration, verify the target version's API docs before editing
 
 ---
 
@@ -753,5 +752,5 @@ Append to the 6.6 summary a "Dispatch path" line and, when team path was used, t
 - Do not inline the Intent Card or verify-spec into task descriptions: rely on the broadcasts.
 - Do not recreate the team mid-session.
 - Do not run tests from Lead: the external verifier owns that lane.
-- Do not put \`oracle\` / \`librarian\` / a deep lane into the team spec: oracle/librarian are team-ineligible, and a deep lane under category routing downcasts to the category worker. Use them via \`task()\` outside the team when needed.
+- Use \`task()\` outside the team for \`oracle\` and \`explore\` (team-ineligible) or a deep lane (category routing downcasts it to the category worker).
 `

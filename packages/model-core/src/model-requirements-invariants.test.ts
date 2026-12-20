@@ -5,7 +5,6 @@ const expectedAgents = [
   "sisyphus",
   "hephaestus",
   "oracle",
-  "librarian",
   "explore",
   "multimodal-looker",
   "prometheus",
@@ -17,13 +16,10 @@ const expectedAgents = [
 
 const expectedCategories = [
   "visual-engineering",
-  "ultrabrain",
   "deep",
-  "artistry",
   "quick",
   "unspecified-low",
   "unspecified-high",
-  "writing",
 ] as const
 
 describe("model requirement global invariants", () => {

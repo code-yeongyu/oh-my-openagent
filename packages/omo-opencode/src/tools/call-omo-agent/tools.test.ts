@@ -35,7 +35,6 @@ function createFailingMockCtx(error: Error = new Error("API unavailable")): Plug
 
 const DEFAULT_AGENTS = [
   { name: "explore", mode: "subagent" },
-  { name: "librarian", mode: "subagent" },
 ]
 
 const assertCanSpawnMock = mock(() => Promise.resolve(undefined))
@@ -158,7 +157,7 @@ describe("createCallOmoAgent", () => {
       )
 
       expect(result).toContain("Invalid agent type")
-      expect(result).toContain("Only explore, librarian are allowed")
+      expect(result).toContain("Only explore is allowed")
     })
 
     test("should reject unknown non-allowed agents", async () => {

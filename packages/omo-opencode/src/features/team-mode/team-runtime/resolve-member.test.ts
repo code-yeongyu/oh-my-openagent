@@ -87,7 +87,7 @@ describe("resolveMember", () => {
       isActive: true,
       kind: "category",
       name: "architect",
-      category: "ultrabrain",
+      category: "deep",
       prompt: "design X",
     } satisfies Member
     const ctxWithJuniorOverride: ExecutorContext = {
@@ -103,7 +103,7 @@ describe("resolveMember", () => {
     })
 
     // when
-    await resolveMember(member, ctxWithJuniorOverride, "ultrabrain, deep")
+    await resolveMember(member, ctxWithJuniorOverride, "deep, quick")
 
     // then
     const [, executorCtxArg] = resolveCategoryExecutionMock.mock.calls[0]

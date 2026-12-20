@@ -141,7 +141,7 @@ export async function promptInstallConfig(
     message: "Do you have a Z.ai Coding Plan subscription?",
     options: [
       { value: "no", label: "No", hint: "Will use other configured providers" },
-      { value: "yes", label: "Yes", hint: "Fallback for Librarian and Multimodal Looker" },
+      { value: "yes", label: "Yes", hint: "Fallback for Multimodal Looker" },
     ],
     initialValue: initial.zaiCodingPlan,
   })

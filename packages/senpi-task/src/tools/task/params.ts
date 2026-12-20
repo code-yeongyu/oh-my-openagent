@@ -64,7 +64,7 @@ export const TaskToolParams = Type.Object({
   model: Type.Optional(
     Type.String({
       description:
-        "Explicit model override, e.g. anthropic/claude-opus-4, for a custom omo.json agent named by subagent_type. Refused with category (categories.<name>.models routes it) and with a builtin agent such as explore, librarian, plan-consultant or plan-reviewer, which runs on its designated chain (agents.<name>.models routes it).",
+        "Model override for a custom subagent_type only. Configure builtins and categories in omo.json instead.",
     }),
   ),
   load_skills: Type.Optional(
