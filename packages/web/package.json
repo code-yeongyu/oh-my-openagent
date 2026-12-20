@@ -86,7 +86,7 @@
     "prettier": "3.10.3",
     "prettier-plugin-tailwindcss": "^0.8.1",
     "tailwindcss": "4.3.3",
-    "typescript": "7.1.2",
+    "typescript": "6.0.2",
     "typescript-eslint": "8.76.0",
     "wrangler": "^4.173.1"
   }
