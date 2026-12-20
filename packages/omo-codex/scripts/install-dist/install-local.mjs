@@ -1,5 +1,5 @@
 #!/usr/bin/env node
-// omo-codex-install:6e2ad2a9fb8bce74c4af9dbdc78a24e90f5b4e6cee0df014beb889be1a1b1ae5:caba85af6442c87d43a6fd3f549959f873e75b4db32f73e337eb4a6d454a66f8
+// omo-codex-install:a833e863063f4736a722b180f8d10f070b657de8c6604eb6b39a452a2962b59a:be93836f10bcd89ae93efe3ddb843823d0436fec158f82ea9ccc61e841ba7755
 var __esm = (fn, res, err) => () => {
   if (fn)
     try {
@@ -7352,8 +7352,12 @@ function canonicalizeLegacyCategoryNames(document) {
 var LEGACY_CATEGORY_NAME_ALIASES;
 var init_legacy_category_names = __esm(() => {
   LEGACY_CATEGORY_NAME_ALIASES = {
+    artistry: "visual-engineering",
     "deep-low": "deep",
-    "deep-high": "deep"
+    "deep-high": "deep",
+    git: "quick",
+    ultrabrain: "unspecified-high",
+    writing: "unspecified-low"
   };
 });
 
