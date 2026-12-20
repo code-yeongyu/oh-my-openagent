@@ -202,7 +202,6 @@ fn display_and_desktop_never_take_a_background_route() {
 
 #[test]
 fn sibling_activity_requires_authorization_and_pauses_before_delivery() {
-    let run = Run::new();
     let mut scenario: Value = serde_json::from_str(super::SCENARIO).unwrap();
     let mut sibling = scenario["windows"][0].clone();
     sibling["id"] = json!("202");
@@ -210,33 +209,46 @@ fn sibling_activity_requires_authorization_and_pauses_before_delivery() {
     scenario["windows"].as_array_mut().unwrap().push(sibling);
     scenario["user_input_timeline"] =
         json!([{"t_ms":0,"pid":scenario["windows"][0]["pid"],"kind":"key"}]);
-    let fake = run.fake_of(&scenario.to_string(), super::Persona::host());
-    let mut session = Session::for_roots(Box::new(fake), &run.roots());
-    session
-        .open(params(json!({"reportMode":"object"})))
-        .unwrap();
-    session.stop_path_start(params(json!({})));
-    session.capture_frame("101", true, None).unwrap();
-    assert_eq!(
-        wire(&session.click(super::click("before")).unwrap_err()),
-        ("BackgroundUnavailable", Some("user_active_in_target"))
-    );
-    assert!(run.sink.is_empty());
-    session.control_grant(params(json!({"reason":"approved"})));
-    let report = session.click(super::click("after")).unwrap().0.unwrap();
-    assert_eq!(report.paused()[0].ms, 1500);
-    assert_eq!(
-        report.route(),
-        omo_computer_core::report::Route::ForegroundHid
-    );
-    assert_eq!(
-        run.sink
-            .lines()
-            .iter()
-            .filter(|l| l.starts_with("post_input"))
-            .count(),
-        3
-    );
+    // A refusal can latch the cell. Start both trials at the same input age.
+    for authorized in [false, true] {
+        let run = Run::new();
+        let fake = run.fake_of(&scenario.to_string(), super::Persona::host());
+        let mut session = Session::for_roots(Box::new(fake), &run.roots());
+        session
+            .open(params(json!({"reportMode":"object"})))
+            .unwrap();
+        session.stop_path_start(params(json!({})));
+        session.capture_frame("101", true, None).unwrap();
+        if !authorized {
+            assert_eq!(
+                wire(&session.click(super::click("before")).unwrap_err()),
+                ("BackgroundUnavailable", Some("user_active_in_target"))
+            );
+            assert!(run.sink.is_empty());
+            assert!(!session.holds_lease());
+            continue;
+        }
+        session.control_grant(params(json!({"reason":"approved"})));
+        let report = session.click(super::click("after")).unwrap().0.unwrap();
+        assert!(session.holds_lease());
+        assert_eq!(
+            serde_json::to_value(&report).unwrap()["escalation"]["reason"],
+            "user_active_in_target"
+        );
+        assert_eq!(report.paused()[0].ms, 1500);
+        assert_eq!(
+            report.route(),
+            omo_computer_core::report::Route::ForegroundHid
+        );
+        assert_eq!(
+            run.sink
+                .lines()
+                .iter()
+                .filter(|l| l.starts_with("post_input"))
+                .count(),
+            3
+        );
+    }
 }
 
 #[test]

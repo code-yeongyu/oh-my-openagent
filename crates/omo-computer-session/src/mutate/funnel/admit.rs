@@ -29,13 +29,13 @@ impl Session {
         let call_id = mutation.call_id.clone().unwrap_or_else(mint_call_id);
         self.reconcile_stop();
         let mut epoch = self.guard.supervisor().stop_epoch();
-        let escalation = self.select_route(&mut mutation, epoch);
         let target = target_id(&mutation.call.target);
         let secure = self.funnel.secure.secure(self.backend.as_ref(), target);
         let mut record = Record::new(&self.funnel, &mutation, &call_id, secure);
         // Review M1 of #13788: a route refused at the call site (a background call that names no
         // window) is refused here, after NOT_OPEN and with its audit line and session stamp,
         // before a plan is made for a route that does not exist.
+        let escalation = self.select_route(&mut mutation, epoch);
         let route = match mutation.route.clone() {
             Ok(route) => route,
             Err(refusal) => {
@@ -53,6 +53,7 @@ impl Session {
                 return Err(self.refuse_stamped(record, stage, out, object));
             }
         };
+        record.resolved_route(&route);
         let call = (mutation.method, &mutation.call.target, route.clone());
         let mut plan = self.funnel.control.plan(self.backend.as_mut(), call, epoch);
         let pausing = object.then_some(ceiling);
