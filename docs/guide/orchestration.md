@@ -43,15 +43,15 @@ flowchart TB
 
     subgraph Delegation["task tool"]
         Worker["Category worker<br/>task(category=...)"]
-        Curated["Curated read-only agents<br/>explore / librarian /<br/>plan-consultant / plan-reviewer"]
+        Curated["Curated read-only agents<br/>explore /<br/>plan-consultant / plan-reviewer"]
         Reviewers["ulw-loop reviewers<br/>omo-native-code-reviewer /<br/>omo-native-qa-executor /<br/>omo-native-gate-reviewer"]
     end
 
     Kibitzer["Kibitzer<br/>(memory recall nudges)"]
 
     User -->|"prompt / ulw / /ulw-plan / /ulw-execute"| Main
-    Main -->|"implementation, tests, QA"| Worker
-    Main -->|"research, gap analysis, plan review"| Curated
+    Main -->|"build, test, QA"| Worker
+    Main -->|"research, review"| Curated
     Main -->|"final gates"| Reviewers
     Kibitzer -.->|"recalled memory: #lt;hint#gt;"| Main
     Worker -->|"results + evidence"| Main
@@ -69,7 +69,7 @@ Every spawn provides exactly one of `category` or `subagent_type`:
 
 - `task(category="...")` routes to **the category worker**: a fresh worker session configured by the category's model and skills. This is how implementation, tests, and QA get done. A category-routed task always takes its model from `omo.json` (`categories.<name>.models`); passing `model` alongside `category` is rejected.
 - `task(subagent_type="...")` invokes a named agent directly. The builtin roster is:
-  - Curated read-only agents (in-process, cannot write files): `explore` (codebase grep: "where is X?"), `librarian` (remote repos, official docs, OSS examples), `plan-consultant` (pre-planning gap analysis), `plan-reviewer` (plan review). `plan-consultant` and `plan-reviewer` are **plan-gated**: spawnable only after you explicitly asked for the ulw-plan workflow, a `.omo/plans/*.md` file was touched this session, and `/ulw-execute` hasn't run.
+  - Curated read-only agents (in-process, cannot write files): `explore` (local code plus authoritative docs, web, and GitHub research), `plan-consultant` (pre-planning gap analysis), `plan-reviewer` (plan review). `plan-consultant` and `plan-reviewer` are **plan-gated**: spawnable only after you explicitly asked for the ulw-plan workflow, a `.omo/plans/*.md` file was touched this session, and `/ulw-execute` hasn't run.
   - ulw-loop reviewers (they write report artifacts, so they aren't in the read-only set): `omo-native-code-reviewer` (diff, tests, risk), `omo-native-qa-executor` (runs real scenarios, records surface evidence), `omo-native-gate-reviewer` (approves unless it can cite a failed success criterion). The pre-rename `omo-senpi-*` spellings still resolve.
 
 Useful spawn options: `run_in_background: true` for parallel waves (the default posture), `load_skills` to prepend skills to the child's prompt, `name` for a stable handle, `task_summary` for the one-line footer label. Continue a child with `task_send`, peek with `task_output`, end it with `task_cancel`; `/tasks` lists what this session spawned. `plan-reviewer` is one-shot: `task_send` to it is always refused.
@@ -90,7 +90,7 @@ Plan mode is sticky. "do X", "fix X", "just do it" all mean "plan X".
 
 ### The interview
 
-The planner explores first: parallel read-only research through `explore` and `librarian`, plus the `architect` and `ultrabrain` categories as advisory design lanes when they're available. Only then does it decide how to talk to you:
+The planner starts with parallel read-only research through `explore` and asks `architect` and `unspecified-high` for design advice when available. Only then does it decide how to talk to you:
 
 - **CLEAR intent** (you know the outcome; only preferences remain): it asks the surviving owner-decisions, with the reason for each, and nothing the repo could have answered.
 - **UNCLEAR intent** (the outcome itself is fuzzy): it adopts and announces best-practice defaults instead of interviewing you, and turns high-accuracy review on automatically.
@@ -200,14 +200,13 @@ Monday 2:00 PM (new session)
 A model name in a prompt carries the model's own idea of its limits. A category carries intent:
 
 ```typescript
-task({ category: "ultrabrain", prompt: "..." }); // one genuinely hard, logic-heavy problem
 task({ category: "visual-engineering", prompt: "..." }); // frontend, UI/UX, styling
 task({ category: "quick", prompt: "..." }); // mechanical, single-file, boilerplate
 ```
 
 ### Builtin categories
 
-`architect`, `artistry`, `deep`, `quick`, `ultrabrain`, `unspecified-high`, `unspecified-low`, `visual-engineering`, `writing`.
+`architect`, `deep`, `quick`, `unspecified-high`, `unspecified-low`, `visual-engineering`.
 
 The delegation router used by `/ulw-execute`:
 
@@ -217,14 +216,12 @@ The delegation router used by `/ulw-execute`:
 | `unspecified-low` | small tasks that fit no other category |
 | `unspecified-high` | standard features across a few files with known patterns |
 | `visual-engineering` | frontend, UI/UX, styling, animation |
-| `writing` | documentation and prose |
 | `deep` | hairy debugging, research-heavy or subtle cross-module work |
-| `ultrabrain` | one genuinely hard, logic-heavy problem; hand it the goal, not steps |
 | `architect` | the architect lane: module boundaries, decomposition, trade-offs, and broad debugging across code, logs, history and docs; implements when the task needs it, advisory-only on request |
 
-Splittable work splits into a swarm of `quick`/`unspecified-low` workers in one burst. Cohesive hard work stays whole and goes to `deep` or `ultrabrain` as one delegation.
+Splittable work splits into a swarm of `quick`/`unspecified-low` workers in one burst. Cohesive hard work stays whole and goes to `deep` as one delegation.
 
-Some categories gate on a model being present in your registry (`ultrabrain` and `deep` need a GPT flagship, for example); an unavailable category is reported as such rather than silently routed to a different family. Projects and users can add categories in `omo.json`.
+Some categories gate on a model being present in your registry (`deep` needs a GPT flagship, for example); an unavailable category is reported as such rather than silently routed to a different family. Projects and users can add categories in `omo.json`.
 
 ### Skills
 
@@ -271,7 +268,7 @@ Team mode is for overlapping lanes that need to exchange discoveries mid-flight.
     "quick": {
       "models": ["anthropic/claude-haiku-5-5"]
     },
-    "writing": {
+    "unspecified-low": {
       "models": ["anthropic/claude-opus-5-5"]
     }
   }

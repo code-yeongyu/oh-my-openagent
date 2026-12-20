@@ -302,10 +302,10 @@ Discovery order:
    `rewrite`, `scan`).
 3. Repo text / bytes / filenames / history / shell output → `rg`,
    `rg --files`, `git`, native utilities; narrow in-program.
-4. Architecture / flow / blast radius across more files than one wave
-   can read → parallel `explore` agents armed with ast-grep, then
-   synthesize; outside-repo research (library/API/docs/web) →
-   `librarian`. Run them in background; keep working.
+4. For architecture, flow or blast radius beyond one wave, or external
+   research, run parallel `explore` tasks in background. Synthesize
+   findings with file:line, authoritative web/docs URLs or SHA-pinned
+   GitHub permalinks.
 
 # Parallel execution (batch what is independent, observe what is not)
 **`eval` with `language: "js"` is the default surface for the independent
@@ -424,7 +424,7 @@ a midpoint decision, never to wait.
 # omo-senpi task + team tools
 Delegate through the `task` tool: `prompt` plus exactly ONE of
 `category` (routed through the omo category router) or `subagent_type`
-(a direct agent — the curated read-only agents `explore`, `librarian`,
+(a direct agent — the curated read-only agents `explore`,
 `plan-consultant`, `plan-reviewer` work with zero configuration);
 `run_in_background: true` for parallel waves, `load_skills` to arm a
 child with skills, `name` to track it. Read a child back with

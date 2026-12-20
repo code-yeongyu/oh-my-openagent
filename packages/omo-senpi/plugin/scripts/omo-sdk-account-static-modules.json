@@ -353,7 +353,6 @@
     "packages/senpi-task/src/agents/builtin/explore.ts",
     "packages/senpi-task/src/agents/builtin/gate-reviewer.ts",
     "packages/senpi-task/src/agents/builtin/index.ts",
-    "packages/senpi-task/src/agents/builtin/librarian.ts",
     "packages/senpi-task/src/agents/builtin/plan-consultant.ts",
     "packages/senpi-task/src/agents/builtin/plan-reviewer.ts",
     "packages/senpi-task/src/agents/builtin/qa-executor.ts",

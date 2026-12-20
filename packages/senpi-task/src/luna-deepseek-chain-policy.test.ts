@@ -38,10 +38,10 @@ describe("Senpi Luna and DeepSeek chain policy", () => {
     ])
   })
 
-  test.each(["explore", "librarian"])(
-    "%s leads with no-thinking Kimi HighSpeed, Luna, Haiku 5.5 medium, then max-reasoning DeepSeek V4.1 Flash",
-    (agentName) => {
-      const chain = AGENT_FALLBACK_CHAINS[agentName]
+  test(
+    "explore leads with no-thinking Kimi HighSpeed, Luna, Haiku 5.5 medium, then max-reasoning DeepSeek V4.1 Flash",
+    () => {
+      const chain = AGENT_FALLBACK_CHAINS.explore
 
       expect(chain?.slice(0, 4)).toEqual([
         KIMI_HIGHSPEED_OFF,
@@ -55,4 +55,8 @@ describe("Senpi Luna and DeepSeek chain policy", () => {
       ])
     },
   )
+
+  test("librarian has no fallback chain", () => {
+    expect(Object.hasOwn(AGENT_FALLBACK_CHAINS, "librarian")).toBe(false)
+  })
 })

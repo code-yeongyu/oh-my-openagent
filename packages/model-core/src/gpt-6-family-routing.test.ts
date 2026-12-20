@@ -12,8 +12,8 @@ describe("GPT-6 family routing", () => {
     })
   })
 
-  test.each(["explore", "librarian"])("%s carries gpt-6-luna-fast low as its OpenAI rung", (agentName) => {
-    const chain = AGENT_MODEL_REQUIREMENTS[agentName].fallbackChain
+  test("explore carries gpt-6-luna-fast low as its OpenAI rung", () => {
+    const chain = AGENT_MODEL_REQUIREMENTS.explore.fallbackChain
     expect(chain[1]).toEqual({
       providers: ["openai", "chatgpt-subscription"],
       model: "gpt-6-luna-fast",
@@ -31,7 +31,7 @@ describe("GPT-6 family routing", () => {
   })
 
   test.each([
-    ["artistry", CATEGORY_MODEL_REQUIREMENTS],
+    ["visual-engineering", CATEGORY_MODEL_REQUIREMENTS],
     ["prometheus", AGENT_MODEL_REQUIREMENTS],
   ] as const)("%s follows Fable 5.2 and 5.1 with claude-opus-5-5 max", (name, table) => {
     const chain = table[name].fallbackChain
