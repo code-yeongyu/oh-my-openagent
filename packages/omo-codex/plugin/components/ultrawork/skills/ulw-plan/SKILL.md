@@ -103,7 +103,7 @@ timeout only means no new mailbox update arrived. Treat a running child as
 alive. Fallback only when the child is completed without the deliverable,
 ack-only after followup, explicitly `BLOCKED:`, or no longer running.
 
-Roles: `explorer` (internal patterns/conventions/tests), `librarian` (external docs/contracts), `metis` (gap analysis), `momus` (high-accuracy plan review). Full spawn/wait/fallback discipline is in `references/full-workflow.md`.
+Roles: `explorer` (internal patterns, tests and external contracts), `metis` (gap analysis), `momus` (high-accuracy plan review). Full spawn/wait/fallback discipline is in `references/full-workflow.md`.
 
 ## Stop rules
 

@@ -277,12 +277,12 @@ describe("resolveAgent", () => {
     })
   })
 
-  test("#given curated tool rules #when resolved #then explicit denies become child exclusions while librarian keeps x_search", () => {
-    const explore = expectResolved(
+  test("#given custom tool rules #when resolved #then explicit denies become child exclusions", () => {
+    const custom = expectResolved(
       resolveAgent(
-        "explore",
+        "custom",
         roster({
-          name: "explore",
+          name: "custom",
           tools: [
             { pattern: "read", allow: true },
             { pattern: "x_search", allow: false },
@@ -292,25 +292,8 @@ describe("resolveAgent", () => {
         { modelOverride: "openai/explicit" },
       ),
     )
-    const librarian = expectResolved(
-      resolveAgent(
-        "librarian",
-        roster({
-          name: "librarian",
-          tools: [
-            { pattern: "read", allow: true },
-            { pattern: "x_search", allow: true },
-          ],
-        }),
-        undefined,
-        { modelOverride: "openai/explicit" },
-      ),
-    )
-
-    expect(explore.toolAllowlist).toEqual(["read"])
-    expect(explore.toolDenylist).toEqual(["x_search"])
-    expect(librarian.toolAllowlist).toEqual(["read", "x_search"])
-    expect(librarian.toolDenylist).toBeUndefined()
+    expect(custom.toolAllowlist).toEqual(["read"])
+    expect(custom.toolDenylist).toEqual(["x_search"])
   })
 
   test("#given a model override without a registry #when resolved #then it returns persona fields and filters the tool allowlist", () => {
@@ -346,8 +329,8 @@ describe("resolveAgent", () => {
   })
 })
 
-describe("resolveAgent curated explore/librarian chain", () => {
-  // Every model any past or present explore/librarian rung named is served, so the winner and the
+describe("resolveAgent curated explore chain", () => {
+  // Every model any past or present explore rung named is served, so the winner and the
   // runtime fallback list prove chain order and rung membership rather than availability.
   const everyRungModel = registry([
     model("kimi-coding", "kimi-for-coding-highspeed"),
@@ -362,23 +345,46 @@ describe("resolveAgent curated explore/librarian chain", () => {
     model("chatgpt-subscription", "gpt-5.4-nano"),
   ])
 
-  for (const agent of ["explore", "librarian"] as const) {
-    test(`#given every rung model is available #when ${agent} resolves #then it runs Kimi HighSpeed, Luna Fast, Haiku 5.5 medium, DeepSeek V4.1 Flash, Qwen 3.7 Plus, then M2.7`, () => {
-      // when
-      const result = expectResolved(resolveAgent(agent, BUILTIN_AGENTS, everyRungModel))
+  test("#given every rung model is available #when explore resolves #then the full fallback order is preserved", () => {
+    const result = expectResolved(resolveAgent("explore", BUILTIN_AGENTS, everyRungModel))
 
-      // then
-      expect(result.model).toBe("kimi-coding/kimi-for-coding-highspeed")
-      expect(result.fallback_models?.map((record) => record.display)).toEqual([
-        "chatgpt-subscription/gpt-6-luna-fast",
-        "anthropic-subscription/claude-haiku-5-5",
-        "deepseek/deepseek-flash",
-        "opencode-go/qwen3.7-plus",
-        "opencode-go/minimax-m2.7",
-      ])
-      expect(result.fallback_models?.[1]?.variant).toBe("medium")
-    })
-  }
+    expect(result.model).toBe("kimi-coding/kimi-for-coding-highspeed")
+    expect(result.fallback_models?.map((record) => record.display)).toEqual([
+      "chatgpt-subscription/gpt-6-luna-fast",
+      "anthropic-subscription/claude-haiku-5-5",
+      "deepseek/deepseek-flash",
+      "opencode-go/qwen3.7-plus",
+      "opencode-go/minimax-m2.7",
+    ])
+    expect(result.fallback_models?.[1]?.variant).toBe("medium")
+  })
+
+  test("#given builtin explore #when resolved #then its read-only research tools reach the child", () => {
+    const result = expectResolved(resolveAgent("explore", BUILTIN_AGENTS, everyRungModel))
+
+    expect(result.toolAllowlist).toEqual([
+      "read",
+      "find",
+      "grep",
+      "ls",
+      "bash",
+      "x_search",
+      "web_search",
+      "webfetch",
+      "web_fetch",
+      "mcp_context7_resolve-library-id",
+      "mcp_context7_query-docs",
+      "lsp_diagnostics",
+      "lsp_goto_definition",
+      "lsp_find_references",
+      "lsp_symbols",
+    ])
+    expect(result.toolDenylist).toBeUndefined()
+  })
+
+  test("#given every rung model is available #when librarian is requested #then it does not resolve to explore", () => {
+    expect(resolveAgent("librarian", BUILTIN_AGENTS, everyRungModel).kind).toBe("not_found")
+  })
 })
 
 describe("resolveAgent retired curated ids", () => {

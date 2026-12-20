@@ -60,7 +60,7 @@ export const NODE_SPECS: readonly DagNodeSpec[] = [
   {
     id: "report-draft",
     label: "report-draft",
-    category: "writing",
+    category: "unspecified-low",
     model: "Grok 4.6",
     dependsOn: ["claim-graph"],
   },
