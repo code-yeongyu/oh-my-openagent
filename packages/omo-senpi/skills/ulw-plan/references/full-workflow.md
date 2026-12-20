@@ -12,7 +12,6 @@ This skill may include examples copied from the OpenCode harness. In Senpi, do n
 | OpenCode example | Senpi tool to use |
 | --- | --- |
 | `call_omo_agent(subagent_type="explore", ...)` | `task` tool with `subagent_type: "explore"` |
-| `call_omo_agent(subagent_type="librarian", ...)` | `task` tool with `subagent_type: "librarian"` |
 | worker/implementation `task(...)` | `task` tool with `category` from the delegation router (`quick`, `unspecified-low`, `unspecified-high`, `deep`, `visual-engineering`); honor the plan's `Recommended task executor category:` line |
 | final-review / gate-reviewer `task(...)` | fresh `task` with `subagent_type: "omo-native-gate-reviewer"` (the builtin gate reviewer, category-routed `deep` then `unspecified-high`) and the review inputs; `plan-reviewer`/`plan-consultant` are plan-gated curated reviewers, spawnable only while the plan gate is open |
 | `background_output(task_id="...")` | `task_output` tool with the task id |
@@ -286,7 +285,7 @@ Every delegated prompt starts with `TASK:`, then DELIVERABLE / SCOPE / VERIFY; s
 task(subagent_type="explore", description="Map the implementation surface", prompt="TASK: act as an explorer. DELIVERABLE: ... SCOPE: ... VERIFY: ...")
 ```
 
-Roles - the ONLY spawnable subagents (all read-only; `plan-reviewer` also runs the high-accuracy review): `explore`, `librarian`, `plan-consultant`, `plan-reviewer`. Never dispatch with `category=` and never instruct a child to edit files. Spawn long plan/reviewer agents in the background through the OpenCode task surface; its completion arrives as a notification, so keep working or end the turn. Require the child to send `WORKING: <task> - <phase>` before long passes and `BLOCKED: <reason>` only when progress stops. A timeout only means no new update arrived; treat a running child as alive. Fall back only when the child completed without the deliverable, is ack-only after followup, explicitly `BLOCKED:`, or no longer running; then respawn a smaller delegated job. Close each agent after integrating its result.
+Spawn only read-only agents: `explore` for cited local and external research, `plan-consultant` for gaps and `plan-reviewer` for high-accuracy review. Never dispatch with `category=` and never instruct a child to edit files. Spawn long plan/reviewer agents in the background through `task`; completion arrives as a notification, so keep working or end the turn. Require the child to send `WORKING: <task> - <phase>` before long passes and `BLOCKED: <reason>` only when progress stops. A timeout only means no new update arrived; treat a running child as alive. Fall back only when the child completed without the deliverable, is ack-only after followup, explicitly `BLOCKED:`, or no longer running; then respawn a smaller delegated job. Close each agent after integrating its result.
 
 ## Stop rules
 - Plan file exists, template filled, every todo has references + acceptance + QA + commit, dependency matrix consistent, and any required high-accuracy receipts recorded: present the handoff explanation (Phase 4 format), then (CLEAR without `review_required`) ask the start-or-high-accuracy question, or (CLEAR with `review_required` / UNCLEAR) report the review result - and stop. Execution belongs to the worker, never to you.

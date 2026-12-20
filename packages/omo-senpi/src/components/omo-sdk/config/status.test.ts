@@ -20,7 +20,7 @@ describe("config.status routing", () => {
     expect(deep?.source).toBe("builtin")
     expect(deep?.chain.length).toBeGreaterThan(0)
     expect(routing.agents.map((entry) => entry.name)).toEqual(
-      expect.arrayContaining(["explore", "librarian", "plan-consultant", "plan-reviewer"]),
+      expect.arrayContaining(["explore", "plan-consultant", "plan-reviewer"]),
     )
   })
 

@@ -57,7 +57,7 @@ describe("config.check quota_swap", () => {
 })
 
 describe("config.check curated_agent_model", () => {
-  test.each(["explore", "librarian", "plan-consultant", "plan-reviewer"])(
+  test.each(["explore", "plan-consultant", "plan-reviewer"])(
     "#given an edit of agents.%s.model #when it is checked #then it blocks",
     async (agent) => {
       sandbox = configSandbox()

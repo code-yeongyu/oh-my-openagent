@@ -235,7 +235,7 @@ describe("loadSenpiOmoConfig", () => {
       agents: {
         explore: { prompt: "Explore.", prompt_append: "file://~/.omo/prompts/explore.md" },
         oracle: { prompt: "Advise.", prompt_append: "file://~/.omo/auth.json" },
-        librarian: { prompt: "Look up.", prompt_append: "file://~/.omo/sessions/s.jsonl" },
+        scout: { prompt: "Look up.", prompt_append: "file://~/.omo/sessions/s.jsonl" },
       },
     })
 

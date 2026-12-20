@@ -1184,7 +1184,6 @@
         "type": "string",
         "values": [
           "explore",
-          "librarian",
           "plan-consultant",
           "plan-reviewer",
           "custom",
@@ -1605,7 +1604,6 @@
           "ultrabrain",
           "writing",
           "explore",
-          "librarian",
           "plan-consultant",
           "plan-reviewer",
           "custom"
@@ -4423,5 +4421,5 @@
       }
     }
   },
-  "sha256": "c285a43f7a5fe53947a13a9bff58f4fa5faf05ee65460999a16b9924d73d6157"
+  "sha256": "08f1edc8f6d0c8975ac67a16014708fb20bf05075fe9dd735f23ab9af403182d"
 }
