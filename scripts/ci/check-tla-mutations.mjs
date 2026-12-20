@@ -2,6 +2,7 @@
 import assert from "node:assert/strict"
 import { readFileSync } from "node:fs"
 import { isAbsolute } from "node:path"
+import { flatAdoptionMutations } from "./flat-adoption-mutations.mjs"
 import { pathToFileURL } from "node:url"
 
 // #17383: Change one transition at a time. Require both the property and the action that exposes the fault.
@@ -90,6 +91,7 @@ const faults = {
       "liveness-violation",
     ],
   ],
+  "omo-native-flat-adoption": flatAdoptionMutations,
   "remote-watch-stop": [
     [
       "if (stopAt === 1) release()\n  if (done) return",
