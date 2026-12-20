@@ -90,7 +90,7 @@ Plan mode is sticky. "do X", "fix X", "just do it" all mean "plan X".
 
 ### The interview
 
-The planner explores first: parallel read-only research through `explore` and `librarian`, plus the `architect` and `ultrabrain` categories as advisory design lanes when they're available. Only then does it decide how to talk to you:
+The planner explores first: parallel read-only research through `explore` and `librarian`, plus the `architect` and `unspecified-high` categories as advisory design lanes when they're available. Only then does it decide how to talk to you:
 
 - **CLEAR intent** (you know the outcome; only preferences remain): it asks the surviving owner-decisions, with the reason for each, and nothing the repo could have answered.
 - **UNCLEAR intent** (the outcome itself is fuzzy): it adopts and announces best-practice defaults instead of interviewing you, and turns high-accuracy review on automatically.
@@ -200,14 +200,13 @@ Monday 2:00 PM (new session)
 A model name in a prompt carries the model's own idea of its limits. A category carries intent:
 
 ```typescript
-task({ category: "ultrabrain", prompt: "..." }); // one genuinely hard, logic-heavy problem
 task({ category: "visual-engineering", prompt: "..." }); // frontend, UI/UX, styling
 task({ category: "quick", prompt: "..." }); // mechanical, single-file, boilerplate
 ```
 
 ### Builtin categories
 
-`architect`, `artistry`, `deep`, `quick`, `ultrabrain`, `unspecified-high`, `unspecified-low`, `visual-engineering`, `writing`.
+`architect`, `deep`, `quick`, `unspecified-high`, `unspecified-low`, `visual-engineering`.
 
 The delegation router used by `/ulw-execute`:
 
@@ -217,14 +216,12 @@ The delegation router used by `/ulw-execute`:
 | `unspecified-low` | small tasks that fit no other category |
 | `unspecified-high` | standard features across a few files with known patterns |
 | `visual-engineering` | frontend, UI/UX, styling, animation |
-| `writing` | documentation and prose |
 | `deep` | hairy debugging, research-heavy or subtle cross-module work |
-| `ultrabrain` | one genuinely hard, logic-heavy problem; hand it the goal, not steps |
 | `architect` | the architect lane: module boundaries, decomposition, trade-offs, and broad debugging across code, logs, history and docs; implements when the task needs it, advisory-only on request |
 
-Splittable work splits into a swarm of `quick`/`unspecified-low` workers in one burst. Cohesive hard work stays whole and goes to `deep` or `ultrabrain` as one delegation.
+Splittable work splits into a swarm of `quick`/`unspecified-low` workers in one burst. Cohesive hard work stays whole and goes to `deep` as one delegation.
 
-Some categories gate on a model being present in your registry (`ultrabrain` and `deep` need a GPT flagship, for example); an unavailable category is reported as such rather than silently routed to a different family. Projects and users can add categories in `omo.json`.
+Some categories gate on a model being present in your registry (`deep` needs a GPT flagship, for example); an unavailable category is reported as such rather than silently routed to a different family. Projects and users can add categories in `omo.json`.
 
 ### Skills
 
@@ -271,7 +268,7 @@ Team mode is for overlapping lanes that need to exchange discoveries mid-flight.
     "quick": {
       "models": ["anthropic/claude-haiku-5-5"]
     },
-    "writing": {
+    "unspecified-low": {
       "models": ["anthropic/claude-opus-5-5"]
     }
   }

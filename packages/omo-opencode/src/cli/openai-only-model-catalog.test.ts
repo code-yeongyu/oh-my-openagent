@@ -10,6 +10,8 @@ function createConfig(overrides: Partial<InstallConfig> = {}): InstallConfig {
     platform: "opencode",
     hasOpenCode: true,
     hasCodex: false,
+    hasNative: false,
+    hasNativeDev: false,
     codexAutonomous: false,
     hasClaude: false,
     isMax20: false,
@@ -56,10 +58,9 @@ describe("generateModelConfig OpenAI-only model catalog", () => {
     const result = generateModelConfig(config)
 
     // #then
-    expect(result.categories?.artistry).toEqual({ model: "openai/gpt-5.6-sol", variant: "xhigh" })
     expect(result.categories?.quick).toEqual({ model: "openai/gpt-6-luna-fast" })
     expect(result.categories?.["visual-engineering"]).toEqual({ model: "openai/gpt-5.6-sol", variant: "high" })
-    expect(result.categories?.writing).toBeUndefined()
+    expect(result.categories?.["unspecified-low"]).toMatchObject({ model: "openai/gpt-6.2-sol", variant: "medium" })
   })
 
   test("does not apply OpenAI-only overrides when OpenCode Go is also available", () => {
@@ -97,7 +98,7 @@ describe("generateModelConfig OpenAI-only model catalog", () => {
 
       // #then
       expect(isOpenAiOnlyAvailability(availability)).toBe(false)
-      expect(result.categories?.writing).not.toEqual({ model: "openai/gpt-5.6-sol", variant: "medium" })
+      expect(result.categories?.quick).toMatchObject({ model: "openai/gpt-6-luna-fast", variant: "low" })
     })
   }
 })

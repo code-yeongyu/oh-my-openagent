@@ -43,6 +43,5 @@
     "deep": { "model": "openai/gpt-6.3-astra", "reasoning": "medium" },
 
     // Hard reasoning problems
-    "ultrabrain": { "model": "openai/gpt-6.3-astra", "reasoning": "max" },
   },
 }

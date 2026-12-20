@@ -40,7 +40,7 @@ Want more control? Run `/ulw-plan` for interview-based planning, then `/ulw-exec
 You don't have to know model names to get a good main agent. Pick a profile by intent and omo picks the model:
 
 - **Capable**: the strongest generalist you have. Claude Fable 5.2, then Claude Fable 5.1, then Claude Opus 5.5, then Kimi K3, then GLM 5.3.
-- **Deep work**: maximum reasoning for hard problems. GPT-6.3 Astra runs `ultrabrain` and the `deep` lane.
+- **Deep work**: GPT-6.3 Astra runs `deep` at medium effort for tasks that require tracing how a system works.
 
 Set one key in `omo.json`:
 
@@ -87,7 +87,7 @@ Planning path (same session, no agent switching):
 /ulw-plan  ->  plan-consultant gap analysis  ->  plan-reviewer rounds  ->  /ulw-execute
 ```
 
-When the main agent delegates, it doesn't pick a model name. Curated read-only agents (`explore`, `librarian`, `plan-consultant`, `plan-reviewer`) are invoked with `task(subagent_type: ...)`. Implementation work uses a **category**: `architect`, `visual-engineering`, `ultrabrain`, `deep`, `artistry`, `quick`, `unspecified-low`, `unspecified-high`, `writing`. The category maps to the right model automatically. You touch nothing.
+When the main agent delegates, it doesn't pick a model name. Curated read-only agents (`explore`, `librarian`, `plan-consultant`, `plan-reviewer`) are invoked with `task(subagent_type: ...)`. Implementation work uses a **category**: `architect`, `visual-engineering`, `deep`, `quick`, `unspecified-low`, `unspecified-high`. The category maps to the right model automatically. You touch nothing.
 
 For a deep dive into how the pieces collaborate, see the [Orchestration System Guide](./orchestration.md).
 
@@ -177,13 +177,11 @@ Override specific categories or curated agents in `omo.json`. The `$schema` URL 
     "visual-engineering": { "model": "anthropic/claude-fable-5-2", "reasoning": "max" },
 
     // Hard logic: GPT-6.3 Astra max
-    "ultrabrain": { "model": "openai/gpt-6.3-astra", "reasoning": "max" },
 
     // Autonomous research and execution: GPT-6.3 Astra medium
     "deep": { "model": "openai/gpt-6.3-astra", "reasoning": "medium" },
 
     // Creative and design work
-    "artistry": { "model": "anthropic/claude-fable-5-2", "reasoning": "max" },
 
     // Quick tasks: fast and cheap
     "quick": { "model": "openai/gpt-6-luna-fast", "reasoning": "low" },
@@ -195,7 +193,6 @@ Override specific categories or curated agents in `omo.json`. The `$schema` URL 
     "unspecified-high": { "model": "anthropic/claude-opus-5-5", "reasoning": "medium" },
 
     // Prose and documentation
-    "writing": { "model": "anthropic/claude-opus-5-5", "reasoning": "low" }
   }
 }
 ```
@@ -210,7 +207,7 @@ Override specific categories or curated agents in `omo.json`. The `$schema` URL 
 
 **GPT models** (explicit reasoning, principle-driven):
 
-- GPT-6.3 Astra: default for `plan-reviewer` (xhigh), `ultrabrain` (max), `deep` (medium) and both Obsessive profiles. Native keeps GPT-6.2 Astra behind it for those categories and profiles.
+- GPT-6.3 Astra: default for `plan-reviewer` (xhigh), `deep` (medium) and both Obsessive profiles. Native keeps GPT-6.2 Astra behind it for those categories and profiles.
 - GPT-6.2 Sol: the fifth `unspecified-low` rung (medium, OpenAI lanes); its Fast tier is also the first Sol rung on Obsessive · Normal, with plain GPT-6.2 Sol right behind it
 - GPT-5.6 Sol: the GPT-recommended main-agent configuration
 - GPT-5.6 Terra: balanced mid-tier; an optional override, not part of any default chain

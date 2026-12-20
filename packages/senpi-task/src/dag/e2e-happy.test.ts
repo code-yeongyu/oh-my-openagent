@@ -472,7 +472,7 @@ describe("DAG happy-path end to end", () => {
       agentNode("evidence", ["research"], "librarian"),
       categoryNode("budget", ["intake"], "deep"),
       agentNode("build", ["design", "evidence"], "librarian"),
-      categoryNode("docs", ["evidence", "budget"], "writing"),
+      categoryNode("docs", ["evidence", "budget"], "unspecified-low"),
       agentNode("review", ["build", "docs"], "plan-reviewer"),
     ])
     const waves = [["intake", "research"], ["design", "evidence", "budget"], ["build", "docs"], ["review"]]
@@ -491,7 +491,7 @@ describe("DAG happy-path end to end", () => {
       { id: "evidence", route: { kind: "agent", agent: "librarian" } },
       { id: "budget", route: { kind: "category", category: "deep" } },
       { id: "build", route: { kind: "agent", agent: "librarian" } },
-      { id: "docs", route: { kind: "category", category: "writing" } },
+      { id: "docs", route: { kind: "category", category: "unspecified-low" } },
       { id: "review", route: { kind: "agent", agent: "plan-reviewer" } },
     ])
     // Launch order follows the frontier, not declaration: budget starts as soon as intake
@@ -505,7 +505,7 @@ describe("DAG happy-path end to end", () => {
       ["budget", "scripted/deep", undefined],
       ["evidence", "scripted/librarian", "librarian"],
       ["build", "scripted/librarian", "librarian"],
-      ["docs", "scripted/writing", undefined],
+      ["docs", "scripted/unspecified-low", undefined],
       ["review", "scripted/plan-reviewer", "plan-reviewer"],
     ])
     expect(
