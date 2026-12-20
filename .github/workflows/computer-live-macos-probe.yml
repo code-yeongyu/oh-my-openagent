@@ -64,7 +64,7 @@ jobs:
           set -euo pipefail
           test "$RUNNER_ENVIRONMENT" = github-hosted
           out=$(mktemp -d "$RUNNER_TEMP/p1-spaces-live-raw.XXXXXX")
-          safe=$(mktemp -d "$RUNNER_TEMP/p1-spaces-live-ledger.XXXXXX")
+          safe=$(mktemp -d "$RUNNER_TEMP/p1-spaces-live-ledger-XXXXXX")
           trap 'rm -rf "$out"' EXIT
           bun script/qa/computer/probes/hosted-macos-spaces.ts --live "$out" >"$out/ledger.tsv"
           bun --eval '
@@ -108,13 +108,13 @@ jobs:
             cat "$safe/spaces.${PROBE_IMAGE}.tsv"
             echo
             if [ "$compare_status" -ne 0 ]; then
-              echo "Baseline comparison: drift detected (expected all-UNMEASURED baseline)"
+              echo "Baseline comparison: drift detected (expected versioned measured baseline)"
             else
               echo "Baseline comparison: no drift"
             fi
           } | tee -a "$GITHUB_STEP_SUMMARY"
           if [ "$compare_status" -ne 0 ]; then
-            echo "Spaces ledger drifted from the honest UNMEASURED baseline"
+            echo "Spaces ledger drifted from the versioned measured baseline"
             exit 1
           fi
           if grep -q $'\tUNMEASURED\t' "$safe/spaces.${PROBE_IMAGE}.tsv"; then

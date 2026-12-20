@@ -70,7 +70,8 @@ export function unmeasuredBaseline(image: string, link: string): string {
 export function safeRows(text: string): SafeSpaceRow[] {
   const rows = parseLedger(text, SPACE_ROWS)
   for (const row of rows) {
-    if (!(SAFE_REASON_CODES as readonly string[]).includes(row.evidence)) throw new Error(`unsafe reason code ${row.evidence}`)
+    if (!(SAFE_REASON_CODES as readonly string[]).includes(row.evidence))
+      throw new Error(`unsafe reason code ${row.evidence}`)
     if (!runLink(row.rerun)) throw new Error("invalid public run link")
   }
   return rows
