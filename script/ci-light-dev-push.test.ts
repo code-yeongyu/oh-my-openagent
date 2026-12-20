@@ -1,16 +1,15 @@
 /// <reference types="bun-types" />
 
-// The light set per dev commit (#16412 decision, 2026-12-12): a dev push runs the light set; the seven Linux test jobs
-// run with the platform matrix on the newest commit (ci-platform.yml), on pull requests and on release CI. Evaluated
-// with the workflow's own expressions, so a gate edit that drops a test job from pull requests, or keeps it on every
-// dev push, fails here.
 import { describe, expect, test } from "bun:test"
 import { spawnSync } from "node:child_process"
-import { readFileSync } from "node:fs"
+import { mkdtempSync, readFileSync, rmSync } from "node:fs"
+import { tmpdir } from "node:os"
+import { join } from "node:path"
 import { load } from "js-yaml"
-import { evaluate } from "../test-support/github-expression"
+import { evaluate, interpolate } from "../test-support/github-expression"
+import { hermeticBashEnv, POSIX_WORKFLOW_ONLY } from "./fixtures/workflow-shell"
 
-type Job = { if?: string; needs?: string[] | string; steps?: { env?: Record<string, string> }[] }
+type Job = { if?: string; needs?: string[] | string; steps?: { run?: string; env?: Record<string, string> }[] }
 const jobs = (
   load(readFileSync(new URL("../.github/workflows/ci.yml", import.meta.url), "utf8")) as { jobs: Record<string, Job> }
 ).jobs
@@ -18,7 +17,8 @@ const LINUX_TESTS = ["test-linux", "senpi-eq", "senpi-tests-linux"]
 const LIGHT = ["Lint ratchet", "typecheck", "build", "senpi-bundle-check", "omo-ai-payload-check"]
 const gate = (id: string, outputs: Record<string, string>) =>
   jobs[id]?.if === undefined ? true : Boolean(evaluate(jobs[id].if, { github: {}, needs: { "ci-mode": { outputs } } }))
-const lightDevPush = { run_heavy: "true", run_tests: "false", full_matrix: "false" }
+const lightDevPush = { run_heavy: "true", run_tests: "false", full_matrix: "false", runtime_touching: "false" }
+const runtimeDevPush = { ...lightDevPush, run_tests: "true", runtime_touching: "true" }
 const pullRequest = { run_heavy: "true", run_tests: "true", full_matrix: "false" }
 const platformRun = { run_heavy: "true", run_tests: "true", full_matrix: "true" }
 const idOf = (name: string) =>
@@ -29,6 +29,7 @@ describe("#given ci.yml's Linux test jobs", () => {
     "#when %s is gated #then it skips on a light dev push and runs on a pull request and the platform run",
     (id) => {
       expect(gate(id, lightDevPush)).toBe(false)
+      expect(gate(id, runtimeDevPush)).toBe(true)
       expect(gate(id, pullRequest)).toBe(true)
       expect(gate(id, platformRun)).toBe(true)
     },
@@ -39,13 +40,11 @@ describe("#given ci.yml's Linux test jobs", () => {
   })
 })
 
-// The status script (.github/scripts/ci-macos-status.sh) is the real consumer: run it with the env each Linux status
-// job passes. It is bash, run by ubuntu status jobs only.
-const STATUS = new URL("../.github/scripts/ci-macos-status.sh", import.meta.url).pathname
 function judge(id: string, outputs: Record<string, string>, results: Record<string, string>) {
-  const env = jobs[id]?.steps?.find((step) => step.env?.["RUN_HEAVY"] !== undefined)?.env ?? {}
+  const step = jobs[id]?.steps?.find((step) => step.env?.["RUN_HEAVY"] !== undefined)
+  if (!step?.run || !step.env) throw new Error(`Missing status step: ${id}`)
   const needs = Object.fromEntries([
-    ["ci-mode", { outputs: { ...outputs, runtime_touching: "true" } }],
+    ["ci-mode", { outputs }],
     ...Object.entries(results).map(([job, result]) => [job, { result, outputs: {} }]),
   ])
   const context = {
@@ -54,15 +53,21 @@ function judge(id: string, outputs: Record<string, string>, results: Record<stri
     matrix: { os: "ubuntu-latest" },
     steps: { coverage: { outcome: results["coverage"] ?? "" } },
   }
-  // An env value may hold several ${{ }} segments; GitHub resolves each, and an absent value renders empty.
-  const render = (value: string) =>
-    value.replace(/\$\{\{\s*([\s\S]+?)\s*\}\}/g, (_, body: string) => String(evaluate(body, context) ?? ""))
-  const resolved = Object.fromEntries(Object.entries(env).map(([key, value]) => [key, render(value)]))
-  return spawnSync("bash", [STATUS], {
-    env: { ...process.env, ...resolved, GITHUB_STEP_SUMMARY: "/dev/null" },
-    encoding: "utf8",
-    cwd: new URL("..", import.meta.url).pathname,
-  })
+  const resolved = Object.fromEntries(
+    Object.entries(step.env).map(([key, value]) => [key, interpolate(value, context)]),
+  )
+  const dir = mkdtempSync(join(tmpdir(), "ci-linux-status-"))
+  const summary = join(dir, "summary.md")
+  try {
+    const result = spawnSync("bash", ["-e", "-c", step.run], {
+      env: hermeticBashEnv(dir, { ...resolved, GITHUB_STEP_SUMMARY: summary }),
+      encoding: "utf8",
+      cwd: new URL("..", import.meta.url).pathname,
+    })
+    return { ...result, summary: readFileSync(summary, "utf8") }
+  } finally {
+    rmSync(dir, { recursive: true, force: true })
+  }
 }
 const skippedTests = {
   "test-linux": "skipped",
@@ -71,7 +76,28 @@ const skippedTests = {
   "senpi-bundle-check": "success",
 }
 
-describe.skipIf(process.platform === "win32")("#given the Linux status jobs", () => {
+describe.skipIf(POSIX_WORKFLOW_ONLY)("#given the Linux status jobs", () => {
+  test.each([
+    { result: "success", coverage: "success", status: 0 },
+    { result: "success", coverage: "skipped", status: 1 },
+    { result: "success", coverage: "", status: 1 },
+    { result: "failure", coverage: "skipped", status: 1 },
+    { result: "skipped", coverage: "skipped", status: 1 },
+  ])(
+    "#given a runtime push with test-linux=$result and coverage=$coverage #then report and judge both",
+    ({ result, coverage, status }) => {
+      const verdict = judge("linux-test-status", runtimeDevPush, { "test-linux": result, coverage })
+      expect(verdict.status).toBe(status)
+      expect(verdict.summary).toContain(`test-linux: ${result}; root shard coverage: ${coverage || "missing"}`)
+    },
+  )
+
+  test("#given a runtime push incorrectly scheduled as light #then a skipped Linux matrix still fails", () => {
+    const verdict = judge("linux-test-status", { ...runtimeDevPush, run_tests: "false" }, skippedTests)
+    expect(verdict.status).toBe(1)
+    expect(verdict.summary).toContain("tests not run")
+  })
+
   test.each(["linux-test-status", "linux-senpi-status"])(
     "#when %s judges a light dev push #then the skipped tests pass as intended",
     (id) => {

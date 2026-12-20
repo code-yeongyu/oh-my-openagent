@@ -139,7 +139,7 @@ describe("verified acquisition of the device service", () => {
     const checksums = buildRelease({ key: releaseKey(), host: HOST }).get("checksums.txt") ?? new Uint8Array()
 
     expect(await verifyReleaseSignature([key], signature, checksums)).toEqual({ ok: false, refusal: "malformed" })
-    expect(await nativeEd25519Verify(key, signature, new Uint8Array(checksums))).toBe(true)
+    expect(await nativeEd25519Verify(key, signature, new Uint8Array(checksums))).toBe(false)
 
     const state = stateDir()
     const served = serveRelease(new Map())

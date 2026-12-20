@@ -347,7 +347,15 @@ describe("OmO Native product identity", () => {
     expect(delegation.stats_status.values).toEqual(["complete", "partial", "unavailable"])
     expect(delegation.duration_status.values).toEqual(["monotonic", "wall_clock", "unavailable"])
     expect(delegation.category.values).toEqual([
-      ...BUILTIN_CATEGORY_NAMES, "artistry", "deep-low", "deep-high", "git", "ultrabrain", "writing", "custom", "none",
+      ...BUILTIN_CATEGORY_NAMES,
+      "artistry",
+      "deep-low",
+      "deep-high",
+      "git",
+      "ultrabrain",
+      "writing",
+      "custom",
+      "none",
     ])
     expect(delegation.agent_type.values).toEqual([...CURATED_AGENTS, "custom", "none"])
     expect(categoryConfig.source.values).toEqual(OMO_NATIVE_EVENT_SCHEMAS.session_started.reason.values)
