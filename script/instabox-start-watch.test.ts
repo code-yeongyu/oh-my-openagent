@@ -85,14 +85,21 @@ describe("github retry (#17318)", () => {
   test("retries transient 5xx responses before returning JSON", async () => {
     let attempts = 0
     const sleeps: number[] = []
-    const result = await github("/repos/example/jobs", {}, {
-      fetchImpl: (async () => {
-        attempts += 1
-        if (attempts < 3) return new Response("temporary", { status: 502 })
-        return new Response(JSON.stringify({ jobs: [] }), { status: 200, headers: { "content-type": "application/json" } })
-      }) as unknown as typeof fetch,
-      sleep: async (ms) => sleeps.push(ms),
-    })
+    const result = await github(
+      "/repos/example/jobs",
+      {},
+      {
+        fetchImpl: (async () => {
+          attempts += 1
+          if (attempts < 3) return new Response("temporary", { status: 502 })
+          return new Response(JSON.stringify({ jobs: [] }), {
+            status: 200,
+            headers: { "content-type": "application/json" },
+          })
+        }) as unknown as typeof fetch,
+        sleep: async (ms) => sleeps.push(ms),
+      },
+    )
     expect(result).toEqual({ jobs: [] })
     expect(attempts).toBe(3)
     expect(sleeps).toEqual([250, 500])
@@ -100,20 +107,36 @@ describe("github retry (#17318)", () => {
 
   test("does not retry non-transient errors", async () => {
     let attempts = 0
-    await expect(github("/repos/example/jobs", {}, { fetchImpl: (async () => { attempts += 1; return new Response("forbidden", { status: 403 }) }) as unknown as typeof fetch, sleep: async () => {} })).rejects.toThrow("HTTP 403")
+    await expect(
+      github(
+        "/repos/example/jobs",
+        {},
+        {
+          fetchImpl: (async () => {
+            attempts += 1
+            return new Response("forbidden", { status: 403 })
+          }) as unknown as typeof fetch,
+          sleep: async () => {},
+        },
+      ),
+    ).rejects.toThrow("HTTP 403")
     expect(attempts).toBe(1)
   })
 
   test("fails after exhausting all transient retries", async () => {
     let attempts = 0
     await expect(
-      github("/repos/example/jobs", {}, {
-        fetchImpl: (async () => {
-          attempts += 1
-          return new Response("upstream unavailable", { status: 503 })
-        }) as unknown as typeof fetch,
-        sleep: async () => {},
-      }),
+      github(
+        "/repos/example/jobs",
+        {},
+        {
+          fetchImpl: (async () => {
+            attempts += 1
+            return new Response("upstream unavailable", { status: 503 })
+          }) as unknown as typeof fetch,
+          sleep: async () => {},
+        },
+      ),
     ).rejects.toThrow("HTTP 503")
     expect(attempts).toBe(3)
   })
@@ -121,13 +144,17 @@ describe("github retry (#17318)", () => {
   test("does not retry transport exceptions", async () => {
     let attempts = 0
     await expect(
-      github("/repos/example/jobs", {}, {
-        fetchImpl: (async () => {
-          attempts += 1
-          throw new Error("socket closed")
-        }) as unknown as typeof fetch,
-        sleep: async () => {},
-      }),
+      github(
+        "/repos/example/jobs",
+        {},
+        {
+          fetchImpl: (async () => {
+            attempts += 1
+            throw new Error("socket closed")
+          }) as unknown as typeof fetch,
+          sleep: async () => {},
+        },
+      ),
     ).rejects.toThrow("socket closed")
     expect(attempts).toBe(1)
   })

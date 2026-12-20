@@ -128,7 +128,11 @@ export function parseArgs(argv) {
   return { mode: args["on-expire"], expect, labels: [...new Set(labels)] }
 }
 
-export async function github(path, init = {}, { fetchImpl = fetch, sleep = (ms) => new Promise((resolve) => setTimeout(resolve, ms)) } = {}) {
+export async function github(
+  path,
+  init = {},
+  { fetchImpl = fetch, sleep = (ms) => new Promise((resolve) => setTimeout(resolve, ms)) } = {},
+) {
   const attempts = 3
   for (let attempt = 1; attempt <= attempts; attempt++) {
     const response = await fetchImpl(`https://api.github.com${path}`, {
