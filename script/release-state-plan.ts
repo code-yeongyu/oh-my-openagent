@@ -46,8 +46,53 @@ function branches(): Map<string, string> {
   )
 }
 
-// Only GitHub releases (not draft releases or merely reserved tags) can create work. An older non-mirror tag
-// without a PR needs no write unless one of its cut fragments is still pending. Never infer *closure* that way.
+function hasPendingFragment(stamp: string, pending: Set<string>): boolean {
+  const removed = git(
+    "diff-tree",
+    "-r",
+    "--no-renames",
+    "--diff-filter=D",
+    "--name-only",
+    "-z",
+    "--no-commit-id",
+    stamp,
+    "--",
+    "changes/unreleased",
+  )
+  return removed.split("\0").some((path) => pending.has(path))
+}
+
+function proveCandidate(base: string, item: Candidate, pr: OpenLanding | undefined, published: Set<string>) {
+  const { tag, branch, stamp, head } = item
+  if (pr && (releaseStateTag(pr) !== tag || pr.head !== head)) throw new Error(`unverified PR for ${branch}`)
+  const { proof } = inspectStamp(base, stamp, tag)
+  for (const prior of proof.intervening) {
+    if (!published.has(prior)) throw new Error(`unpublished intervening cut ${prior}`)
+  }
+  if (head) {
+    const parent = resolve(`${head}^1`)
+    if (!ancestor(parent, base)) throw new Error(`unrelated landing head for ${branch}`)
+    verifyLanding(inspectStamp(parent, stamp, tag), head)
+  }
+  return proof
+}
+
+// Missing filenames can rule out projection work, but cannot prove that a PR is superseded.
+// Only a verified landing can be retired. A legacy branch pointing at the tag itself, for
+// example, may predate the current stamp format and must never be rewritten or auto-closed.
+function retirementProof(base: string, item: Candidate, pr: OpenLanding, published: Set<string>) {
+  if (!item.head || item.head === item.stamp) return
+  try {
+    const proof = proveCandidate(base, item, pr, published)
+    if (!proof.remaining.length) return proof
+  } catch (error) {
+    // This proof authorizes only closing an old PR. Propagate subprocess and runtime failures.
+    if (!(error instanceof Error) || error.name !== "Error" || "status" in error || "code" in error) throw error
+    return
+  }
+}
+
+// Only GitHub releases (not draft releases or merely reserved tags) can create work.
 export function planLandings(published: Set<string>, open: OpenLanding[]): Plan {
   const base = resolve("origin/dev")
   const mirror = resolve("origin/master")
@@ -70,33 +115,22 @@ export function planLandings(published: Set<string>, open: OpenLanding[]): Plan 
     const branch = `release/${tag}-source-state`
     const head = heads.get(branch) ?? ""
     const pr = prs.get(branch)
-    if (pr && (releaseStateTag(pr) !== tag || pr.head !== head)) throw new Error(`unverified PR for ${branch}`)
-    if (!pr && stamp !== mirror && Bun.semver.order(tag.slice(1), baseVersion) < 0) {
-      const removed = git(
-        "diff-tree",
-        "-r",
-        "--no-renames",
-        "--diff-filter=D",
-        "--name-only",
-        "-z",
-        "--no-commit-id",
-        stamp,
-        "--",
-        "changes/unreleased",
-      )
-      if (!removed.split("\0").some((path) => pending.has(path))) continue
-    }
+    const historical =
+      stamp !== mirror && Bun.semver.order(tag.slice(1), baseVersion) < 0 && !hasPendingFragment(stamp, pending)
+    if (historical && !pr) continue
     const candidate = { tag, stamp, branch, head, number: pr?.number, armed: pr?.armed ?? false }
-    const { proof } = inspectStamp(base, stamp, tag)
-    for (const prior of proof.intervening) {
-      if (!published.has(prior)) throw new Error(`unpublished intervening cut ${prior}`)
+    const mirrorAncestor = ancestor(stamp, mirror)
+    const proof =
+      historical && pr && !mirrorAncestor
+        ? retirementProof(base, candidate, pr, published)
+        : proveCandidate(base, candidate, pr, published)
+    if (!proof) {
+      console.log(
+        `::warning::Leaving #${candidate.number} (${tag}) untouched: could not prove supersession. Review manually.`,
+      )
+      continue
     }
-    if (head) {
-      const parent = resolve(`${head}^1`)
-      if (!ancestor(parent, base)) throw new Error(`unrelated landing head for ${branch}`)
-      verifyLanding(inspectStamp(parent, stamp, tag), head)
-    }
-    if (!proof.remaining.length && !ancestor(stamp, mirror)) {
+    if (!proof.remaining.length && !mirrorAncestor) {
       const coverage = proof.coverage.map(([path, { tag, id }]) => `- \`${path}\` (\`${id}\`) in ${tag}`).join("\n")
       const reason = `Superseded by the published cuts on dev \`${base}\` (${proof.baseVersion}). All fragments of ${tag} (\`${stamp}\`) match the replay byte for byte. The stamp is not an ancestor of master \`${mirror}\`, so no mirror ancestry is owed.\n\n${coverage}`
       if (pr) plan.close.push({ ...candidate, reason })
