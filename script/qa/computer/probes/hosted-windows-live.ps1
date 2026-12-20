@@ -1,7 +1,7 @@
 # Facts collector for the Windows live tier's five hosted-runner questions (q1 elevated, q2 lock, q3 disconnect,
 # q4 mixed-dpi, q5 secure-desktop) and the four lease questions (foreground-acquire, ll-hooks, capture-exclusion,
 # virtual-desktop; -Runner names the hosted runner label those rows belong to). Each -Leg appends ONE JSON line of raw observations to -Out; it never decides a
-# verdict. script/qa/computer/pool/windows-full.ts reads the lines and owns every verdict rule.
+# verdict. The full and lease graders in pool/ own the verdict rules.
 # Windows PowerShell 5.1; natives are compiled once from hosted-windows-live/*.cs. The legs lock, disconnect and
 # install a display driver, so run them only on a disposable runner, never in a person's session.
 param(
@@ -73,7 +73,9 @@ try {
 		throw
 	}
 	$message = $_.Exception.Message
-	Emit @{ leg = $Leg; run = $Run; error = $message }
+	$failure = @{ leg = $Leg; run = $Run; error = $message }
+	if ($Runner) { $failure.runner = $Runner }
+	Emit $failure
 	[Console]::Out.WriteLine("LEG_ERROR leg=$Leg run=$Run recorded: $message")
 }
 # The legs end on native calls that may exit non-zero by design (schtasks /Query on a task just deleted); the CI shell

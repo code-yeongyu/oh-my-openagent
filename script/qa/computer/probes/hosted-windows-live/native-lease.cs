@@ -105,7 +105,7 @@ namespace OmoHwl.Lease {
     }
 
     // The lease guard as the engine would hold it: WH_KEYBOARD_LL and WH_MOUSE_LL on a thread of their own with a
-    // message loop. While armed it drops every event whose dwExtraInfo is not the engine's tag.
+    // message loop. Only the injected, untagged test inputs are candidates for suppression.
     public sealed class Guard {
         delegate IntPtr HookProc(int code, IntPtr w, IntPtr l);
         [DllImport("user32.dll", SetLastError = true)] static extern IntPtr SetWindowsHookEx(int id, HookProc proc, IntPtr mod, uint thread);
@@ -149,7 +149,10 @@ namespace OmoHwl.Lease {
         public void Stop() { PostThreadMessage(threadId, 0x12, IntPtr.Zero, IntPtr.Zero); thread.Join(5000); }
 
         IntPtr Record(string kind, int vk, IntPtr extra, bool injected, IntPtr h, int code, IntPtr w, IntPtr l) {
-            bool drop = Armed && extra.ToInt64() != tag;
+            bool probe = injected && (kind == "key" ? vk == 0x50 || vk == 0x51 : vk == 0x0200);
+            if (!Armed || !probe) { return CallNextHookEx(h, code, w, l); }
+            if (extra != IntPtr.Zero && extra.ToInt64() != tag) { return CallNextHookEx(h, code, w, l); }
+            bool drop = extra == IntPtr.Zero;
             lock (seen) { Seen s = new Seen(); s.kind = kind; s.vk = vk; s.extra = extra.ToInt64(); s.injected = injected; s.dropped = drop; seen.Add(s); }
             return drop ? new IntPtr(1) : CallNextHookEx(h, code, w, l);
         }
@@ -182,8 +185,11 @@ namespace OmoHwl.Lease {
         public Desktops() {
             vdm = (IVirtualDesktopManager)Activator.CreateInstance(Type.GetTypeFromCLSID(new Guid("aa509086-5ca9-4c25-8f95-589d3c07b48a")));
         }
-        // 1 on the current desktop, 0 elsewhere, -1 when the read failed (never a placement).
-        public int OnCurrent(IntPtr h) { int v; return vdm.IsWindowOnCurrentVirtualDesktop(h, out v) == 0 ? (v != 0 ? 1 : 0) : -1; }
+        public int OnCurrent(IntPtr h) {
+            int v;
+            if (vdm.IsWindowOnCurrentVirtualDesktop(h, out v) != 0) { throw new InvalidOperationException("desktop placement read failed"); }
+            return v != 0 ? 1 : 0;
+        }
         public string DesktopId(IntPtr h) { Guid g; return vdm.GetWindowDesktopId(h, out g) == 0 ? g.ToString() : null; }
     }
 
@@ -191,7 +197,7 @@ namespace OmoHwl.Lease {
         // Share of the pixels inside r (frame coordinates) whose BGRA colour is within tol of rgb on every channel.
         public static double Fraction(byte[] bgra, int width, int height, int stride, Rect r, int rgb, int tol) {
             int x0 = Math.Max(0, r.Left), y0 = Math.Max(0, r.Top), x1 = Math.Min(width, r.Right), y1 = Math.Min(height, r.Bottom);
-            if (x1 <= x0 || y1 <= y0) { return 0; }
+            if (x1 <= x0 || y1 <= y0) { throw new ArgumentException("overlay outside frame"); }
             int red = (rgb >> 16) & 255, green = (rgb >> 8) & 255, blue = rgb & 255;
             long hit = 0;
             for (int y = y0; y < y1; y++) {

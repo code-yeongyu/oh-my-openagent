@@ -2,7 +2,7 @@
 # foreground lease depends on. Dot-sourced by hosted-windows-live.ps1 after legs-integrity.ps1, whose run directory,
 # child, fixture and text helpers these legs reuse. Facts only; script/qa/computer/pool/windows-lease-verdicts.ts judges.
 
-# The engine's dwExtraInfo tag ('OMO1'); the guard lets only this through.
+# The engine's dwExtraInfo tag ('OMO1') for the positive control.
 $LeaseTag = 0x4F4D4F31
 $VK = @{ Alt = 0x12; Ctrl = 0x11; Win = 0x5B; Left = 0x25; Right = 0x27; F4 = 0x73; D = 0x44; P = 0x50; Q = 0x51 }
 
@@ -52,13 +52,14 @@ function Leg-ForegroundAcquire {
 		$origin = Start-LeaseFixture $dir 'origin'; $kids += $origin.pid
 		$facts = Lease-Base 'foreground-acquire'
 		$facts.originSet = (Wait-Until { [OmoHwl.Lease.Win]::GetForegroundWindow() -eq $origin.form } 3000) -ge 0
-		$p0 = New-Object OmoHwl.Lease.Point; [void][OmoHwl.Lease.Win]::GetCursorPos([ref]$p0)
+		$p0 = New-Object OmoHwl.Lease.Point; if (-not [OmoHwl.Lease.Win]::GetCursorPos([ref]$p0)) { throw 'GetCursorPos failed' }
 		$facts.methods = Invoke-Foreground $target.form
-		$r = New-Object OmoHwl.Lease.Rect; [void][OmoHwl.Lease.Win]::GetWindowRect($target.form, [ref]$r)
-		[void][OmoHwl.Lease.Win]::SetCursorPos([int](($r.Left + $r.Right) / 2), [int](($r.Top + $r.Bottom) / 2))
-		$back = Invoke-Foreground $origin.form
-		[void][OmoHwl.Lease.Win]::SetCursorPos($p0.X, $p0.Y)
-		$p1 = New-Object OmoHwl.Lease.Point; [void][OmoHwl.Lease.Win]::GetCursorPos([ref]$p1)
+		$r = New-Object OmoHwl.Lease.Rect; if (-not [OmoHwl.Lease.Win]::GetWindowRect($target.form, [ref]$r)) { throw 'GetWindowRect failed' }
+		if (-not [OmoHwl.Lease.Win]::SetCursorPos([int](($r.Left + $r.Right) / 2), [int](($r.Top + $r.Bottom) / 2))) { throw 'SetCursorPos failed' }
+		try { $back = Invoke-Foreground $origin.form } finally {
+			if (-not [OmoHwl.Lease.Win]::SetCursorPos($p0.X, $p0.Y)) { throw 'SetCursorPos failed' }
+		}
+		$p1 = New-Object OmoHwl.Lease.Point; if (-not [OmoHwl.Lease.Win]::GetCursorPos([ref]$p1)) { throw 'GetCursorPos failed' }
 		$facts.restore = @{ methods = $back; foregroundIsOrigin = [OmoHwl.Lease.Win]::GetForegroundWindow() -eq $origin.form; pointerDeltaPx = [Math]::Max([Math]::Abs($p1.X - $p0.X), [Math]::Abs($p1.Y - $p0.Y)) }
 		Emit $facts
 	} finally {
@@ -80,32 +81,35 @@ function Leg-LlHooks {
 	try {
 		$fixture = Start-LeaseFixture $dir 'fixture'
 		$facts = Lease-Base 'll-hooks'
-		$facts.fixtureForeground = @(Invoke-Foreground $fixture.form | Where-Object { $_.landed }).Count -gt 0
+		[void](Invoke-Foreground $fixture.form)
+		$facts.fixtureForeground = [OmoHwl.Lease.Win]::GetForegroundWindow() -eq $fixture.form
 		$guard = New-Object OmoHwl.Lease.Guard ([long]$LeaseTag)
 		$guard.Start()
-		$facts.hooks = @{ keyboard = $guard.Keyboard; mouse = $guard.Mouse; keyboardError = $guard.KeyboardError; mouseError = $guard.MouseError }
 		$guard.Armed = $true
+		$facts.hooks = @{ keyboard = $guard.Keyboard; mouse = $guard.Mouse; keyboardError = $guard.KeyboardError; mouseError = $guard.MouseError }
 		[void][OmoHwl.Lease.Send]::Keys([uint16[]]@($VK.P), $LeaseTag)
 		$tagged = (Watch-Text $fixture.edit 'p' 3000)['p']
-		$c0 = New-Object OmoHwl.Lease.Point; [void][OmoHwl.Lease.Win]::GetCursorPos([ref]$c0)
+		$c0 = New-Object OmoHwl.Lease.Point; if (-not [OmoHwl.Lease.Win]::GetCursorPos([ref]$c0)) { throw 'GetCursorPos failed' }
 		$person = [OmoHwl.Token]::Start((Child-Command 'worker-person' "$dir\person.json"), $KeepLabel)
 		[void](Wait-Exit $person 30000)
 		$report = (Wait-File "$dir\person.json" 5000 "$dir\person.json") | ConvertFrom-Json
 		$q = (Watch-Text $fixture.edit 'q' 2000)['q']
-		$c1 = New-Object OmoHwl.Lease.Point; [void][OmoHwl.Lease.Win]::GetCursorPos([ref]$c1)
+		$text = [OmoHwl.Input]::Text($fixture.edit)
+		if (-not $text.Contains('p')) { throw 'fixture readback lost tagged control' }
+		$c1 = New-Object OmoHwl.Lease.Point; if (-not [OmoHwl.Lease.Win]::GetCursorPos([ref]$c1)) { throw 'GetCursorPos failed' }
 		$guard.Armed = $false
 		$guard.Stop()
 		$events = @($guard.Events())
 		$tagKey = @($events | Where-Object { $_.kind -eq 'key' -and $_.vk -eq $VK.P -and $_.extra -eq $LeaseTag })
-		$personKey = @($events | Where-Object { $_.kind -eq 'key' -and $_.vk -eq $VK.Q -and $_.extra -ne $LeaseTag })
-		$personMove = @($events | Where-Object { $_.kind -eq 'mouse' -and $_.extra -ne $LeaseTag })
+		$personKey = @($events | Where-Object { $_.kind -eq 'key' -and $_.vk -eq $VK.Q -and $_.extra -eq 0 -and $_.injected })
+		$personMove = @($events | Where-Object { $_.kind -eq 'mouse' -and $_.extra -eq 0 -and $_.injected })
 		$facts.tagged = @{ hookSeen = $tagKey.Count -gt 0; dropped = @($tagKey | Where-Object { $_.dropped }).Count -gt 0; fixtureGot = $tagged -ge 0; ms = $tagged }
-		$facts.person = @{ sent = $report.keys; hookSeen = $personKey.Count -gt 0; extraInfo = if ($personKey.Count) { $personKey[0].extra } else { $null }; injectedFlag = if ($personKey.Count) { $personKey[0].injected } else { $null }; swallowed = $personKey.Count -gt 0 -and @($personKey | Where-Object { -not $_.dropped }).Count -eq 0; fixtureGot = $q -ge 0; fixtureForeground = $report.foreground -eq $fixture.form.ToInt64() }
-		$facts.mouse = @{ sent = $report.moves; hookSeen = $personMove.Count -gt 0; swallowed = $personMove.Count -gt 0 -and @($personMove | Where-Object { -not $_.dropped }).Count -eq 0; pointerMoved = ($c1.X -ne $c0.X) -or ($c1.Y -ne $c0.Y) }
+		$facts.person = @{ sent = $report.keys; hookSeen = $personKey.Count -gt 0; extraInfo = if ($personKey.Count) { $personKey[0].extra } else { $null }; injectedFlag = if ($personKey.Count) { $personKey[0].injected } else { $null }; swallowed = $personKey.Count -eq $report.keys -and @($personKey | Where-Object { -not $_.dropped }).Count -eq 0; fixtureGot = $q -ge 0 -or $text -cne 'p'; fixtureForeground = $report.foreground -eq $fixture.form.ToInt64() }
+		$facts.mouse = @{ sent = $report.moves; hookSeen = $personMove.Count -gt 0; swallowed = $personMove.Count -eq $report.moves -and @($personMove | Where-Object { -not $_.dropped }).Count -eq 0; pointerMoved = ($c1.X -ne $c0.X) -or ($c1.Y -ne $c0.Y) }
 		$facts.events = $events.Count
 		Emit $facts
 	} finally {
-		if ($guard) { $guard.Armed = $false }
+		if ($guard -and $guard.Armed) { $guard.Armed = $false; $guard.Stop() }
 		if ($fixture) { Stop-Child $fixture.pid }
 		[IO.Directory]::Delete($dir, $true); [Console]::Out.WriteLine("dir REMOVED $dir")
 	}
@@ -122,9 +126,9 @@ function Child-Overlay {
 		$control.Show()
 		foreach ($f in @($flagged, $control)) { [OmoHwl.Lease.Win]::MakeOverlay($f.Handle) }
 		$ok = [OmoHwl.Lease.Win]::SetWindowDisplayAffinity($flagged.Handle, 0x11); $err = [Runtime.InteropServices.Marshal]::GetLastWin32Error()
-		$aff = [uint32]0; [void][OmoHwl.Lease.Win]::GetWindowDisplayAffinity($flagged.Handle, [ref]$aff)
-		$rect = { param($h) $r = New-Object OmoHwl.Lease.Rect; [void][OmoHwl.Lease.Win]::GetWindowRect($h, [ref]$r); @($r.Left, $r.Top, $r.Right, $r.Bottom) }
-		$report = @{ setOk = $ok; error = $(if ($ok) { 0 } else { $err }); readback = $aff; flagged = (& $rect $flagged.Handle); control = (& $rect $control.Handle) }
+		$aff = [uint32]0; $read = [OmoHwl.Lease.Win]::GetWindowDisplayAffinity($flagged.Handle, [ref]$aff)
+		$rect = { param($h) $r = New-Object OmoHwl.Lease.Rect; if (-not [OmoHwl.Lease.Win]::GetWindowRect($h, [ref]$r)) { throw 'GetWindowRect failed' }; @($r.Left, $r.Top, $r.Right, $r.Bottom) }
+		$report = @{ setOk = $ok; error = $(if ($ok) { 0 } else { $err }); readback = if ($read) { $aff } else { $null }; flagged = (& $rect $flagged.Handle); control = (& $rect $control.Handle) }
 		[IO.File]::WriteAllText($WorkerOut, ($report | ConvertTo-Json -Compress))
 	})
 	[System.Windows.Forms.Application]::Run($flagged)
@@ -201,8 +205,10 @@ function Leg-VirtualDesktop {
 		$origin = Start-LeaseFixture $dir 'origin'; $kids += $origin.pid
 		[void](Invoke-Foreground $origin.form)
 		$facts.originDesktop = $vd.DesktopId($origin.form)
-		Send-Chord @($VK.Win, $VK.Ctrl, $VK.D); $created = $true
+		Send-Chord @($VK.Win, $VK.Ctrl, $VK.D)
 		$facts.afterCreate = @{ originOnCurrent = $vd.OnCurrent($origin.form) }
+		$created = $facts.afterCreate.originOnCurrent -eq 0
+		if (-not $created) { throw 'no second desktop observed' }
 		$target = Start-LeaseFixture $dir 'target'; $kids += $target.pid
 		$facts.targetDesktop = $vd.DesktopId($target.form)
 		Send-Chord @($VK.Win, $VK.Ctrl, $VK.Left)
