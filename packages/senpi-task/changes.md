@@ -1,3 +1,7 @@
+## 2026-12-19 - Fence host-session cancellation and retry stalled closes (#17202, #11793)
+
+A stopped host-session child remains `cancel_pending` while its host is unreachable instead of being recorded cancelled without proof. Individual and parent cancellation share a bounded retry driver, preserve each backoff step, and re-drive after exhaustion. End proofs are scoped to the exact run, route, instance and residency owner; a late close cannot publish success for a successor or release its lane. Reattach and recovery paths use the same ownership fence.
+
 ## 2026-12-19 - Keep isolated task completion consistent with the checkout (#17249)
 
 Recheck the owning run after delta capture and let late cancellations join terminal publication. Preserve the applied result if workspace cleanup fails.
