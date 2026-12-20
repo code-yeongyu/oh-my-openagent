@@ -92,7 +92,7 @@
   },
   "peerDependencies": {
     "@code-yeongyu/senpi": "2026.12.20-12",
-    "@earendil-works/pi-tui": "2026.12.20-11",
+    "@earendil-works/pi-tui": "2026.12.20-12",
     "typebox": "*"
   },
   "peerDependenciesMeta": {
@@ -108,7 +108,7 @@
   },
   "devDependencies": {
     "@code-yeongyu/senpi": "2026.12.20-12",
-    "@earendil-works/pi-tui": "npm:@code-yeongyu/senpi-tui@2026.12.20-11",
+    "@earendil-works/pi-tui": "npm:@code-yeongyu/senpi-tui@2026.12.20-12",
     "typebox": "1.3.34"
   },
   "sideEffects": false
