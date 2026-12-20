@@ -4,9 +4,9 @@ on:
   workflow_dispatch:
     inputs:
       probe:
-        description: "spaces: synthetic placement replay only; live: existing live probe suite"
+        description: "spaces: synthetic placement replay only; spaces-live: manual Spaces probe without uploads; live: existing live probe suite"
         type: choice
-        options: [live, spaces]
+        options: [live, spaces, spaces-live]
         default: live
         required: true
   pull_request:
@@ -54,6 +54,39 @@ jobs:
           cd "$scratch"
           bun test ./hosted-macos-spaces-grade.test.ts ./hosted-macos-live-ledger.test.ts
           bun ./hosted-macos-spaces.ts | tee -a "$GITHUB_STEP_SUMMARY"
+
+      - name: Probe live Spaces placement (manual opt-in, no uploads)
+        if: github.event_name == 'workflow_dispatch' && inputs.probe == 'spaces-live'
+        shell: bash
+        env:
+          PROBE_IMAGE: ${{ matrix.os }}
+        run: |
+          set -euo pipefail
+          test "$RUNNER_ENVIRONMENT" = github-hosted
+          out=$(mktemp -d "$RUNNER_TEMP/p1-spaces-live.XXXXXX")
+          trap 'rm -rf "$out"' EXIT
+          bun script/qa/computer/probes/hosted-macos-spaces.ts --live "$out" >"$out/ledger.tsv"
+          bun --eval '
+            import { readFileSync } from "node:fs"
+            import { parseLedger } from "./script/qa/computer/probes/hosted-macos-live-ledger.ts"
+            const rows = parseLedger(readFileSync(process.argv[1], "utf8"), [
+              "second-space-fullscreen",
+              "copy-spaces",
+              "display-spaces",
+              "hwcapture",
+              "hwcapture-off-space",
+              "sck-off-space",
+              "ax-windows-off-space",
+              "ax-press-off-space",
+              "space-visit-activate",
+            ])
+            const counts = Object.fromEntries(["CONFIRMS", "CONTRADICTS", "UNMEASURED"].map((v) => [
+              v,
+              rows.filter((row) => row.verdict === v).length,
+            ]))
+            if (rows.length !== 9) throw new Error(`expected 9 graded rows, got ${rows.length}`)
+            console.log(`Spaces ${process.env.PROBE_IMAGE}: ${JSON.stringify(counts)}; ledger retained only in runner temp`)
+          ' "$out/ledger.tsv" | tee -a "$GITHUB_STEP_SUMMARY"
 
       - name: Probe live accessibility, input and capture
         if: inputs.probe == 'live'
