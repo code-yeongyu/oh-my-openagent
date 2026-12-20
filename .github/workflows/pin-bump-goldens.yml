@@ -34,6 +34,10 @@ jobs:
     # The runner of ci.yml senpi-eq (ci-mode's linux_runner), which compares these goldens.
     runs-on: ${{ github.repository == 'code-yeongyu/oh-my-openagent' && (github.event_name != 'pull_request' || github.event.pull_request.head.repo.full_name == github.repository) && 'instabox-large' || 'ubuntu-26.04' }}
     timeout-minutes: 40
+    permissions:
+      contents: read
+      issues: write
+      pull-requests: write
     outputs:
       stale: ${{ steps.goldens.outputs.stale }}
       changed: ${{ steps.pin.outputs.changed }}
@@ -62,6 +66,7 @@ jobs:
           GH_TOKEN: ${{ github.token }}
           PR_NUMBER: ${{ github.event.pull_request.number }}
         run: |
+          set -euo pipefail
           gh pr ready "$PR_NUMBER" --undo
           gh pr edit "$PR_NUMBER" --add-label hold
 
@@ -144,9 +149,13 @@ jobs:
   push:
     name: commit the re-recorded goldens to the pull request branch
     needs: record
-    if: needs.record.outputs.stale == 'true' && github.event.pull_request.head.repo.full_name == github.repository
+    if: needs.record.outputs.changed == 'true' && github.event.pull_request.head.repo.full_name == github.repository
     runs-on: ubuntu-24.04
     timeout-minutes: 10
+    permissions:
+      contents: read
+      issues: write
+      pull-requests: write
     steps:
       # Contents write only; the token is revoked when the job ends.
       - id: app-token
@@ -163,11 +172,13 @@ jobs:
           token: ${{ steps.app-token.outputs.token }}
 
       - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8
+        if: needs.record.outputs.stale == 'true'
         with:
           name: pin-bump-goldens
           path: ${{ runner.temp }}/goldens
 
       - name: Commit the re-recorded goldens to the pull request branch
+        if: needs.record.outputs.stale == 'true'
         env:
           HEAD_REF: ${{ github.event.pull_request.head.ref }}
         run: |
@@ -184,9 +195,9 @@ jobs:
           git push origin "HEAD:${HEAD_REF}"
 
       - name: Release pin-bump hold after committed freshness pass
-        if: needs.record.outputs.changed == 'true' && needs.record.outputs.stale == 'true'
+        if: needs.record.outputs.changed == 'true'
         env:
-          GH_TOKEN: ${{ steps.app-token.outputs.token }}
+          GH_TOKEN: ${{ github.token }}
           PR_NUMBER: ${{ github.event.pull_request.number }}
         run: |
           set -euo pipefail
