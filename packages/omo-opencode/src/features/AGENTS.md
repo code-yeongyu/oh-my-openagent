@@ -40,11 +40,11 @@ Standalone feature modules wired into `plugin/` layer. Each is self-contained wi
 
 Core orchestration engine. `BackgroundManager` manages task lifecycle:
 - States: `pending → running → completed | error | cancelled | interrupt`
-- Concurrency: per-key (`${providerID}/${modelID}`) limits via `ConcurrencyManager` (FIFO queue)
-- Polling: 3s interval, completion detected via idle event AND stability detection (10s unchanged)
-- Circuit breaker: automatic failure detection and recovery in `manager-circuit-breaker.test.ts`
-- `spawner/`: focused files composing via `SpawnerContext` interface
-- Parent-wake state extracted to `parent-wake-notifier.ts` (587 LOC, dependency-injected client + enqueue callback)
+- Concurrency: `ConcurrencyManager` groups by model, configured provider or agent; see `background-agent/concurrency.ts`.
+- Completion: either an idle event or the 3-second status poll can reach `tryCompleteTask` in `background-agent/manager.ts`.
+- Circuit breaker: see `background-agent/loop-detector.ts` and `background-agent/manager-circuit-breaker.test.ts`.
+- `background-agent/spawner.ts` defines `SpawnerContext` for standalone helpers. `BackgroundManager` has its own `startTask`.
+- `background-agent/parent-wake-notifier.ts` manages parent wake preparation and delivery.
 
 ### team-mode (~13k LOC)
 

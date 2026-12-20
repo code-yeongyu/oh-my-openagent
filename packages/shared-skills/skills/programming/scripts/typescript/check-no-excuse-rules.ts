@@ -33,10 +33,10 @@ import fs from "node:fs"
 import { createRequire } from "node:module"
 import path from "node:path"
 import process from "node:process"
-import type * as tsTypes from "typescript/unstable/ast"
+import type * as tsTypes from "typescript/ast"
 
-type TsApiModule = typeof import("typescript/unstable/async")
-type TsAstModule = typeof import("typescript/unstable/ast")
+type TsApiModule = typeof import("typescript/async")
+type TsAstModule = typeof import("typescript/ast")
 type TsModule = {
   readonly api: TsApiModule
   readonly ast: TsAstModule
@@ -48,15 +48,18 @@ function loadTypescriptFromCaller(): TsModule {
   // the caller so the script uses the project it audits.
   const callerRequire = createRequire(path.join(process.cwd(), "no-excuse-anchor.cjs"))
   try {
-    const api: Partial<TsApiModule> = callerRequire("typescript/unstable/async")
-    const ast: Partial<TsAstModule> = callerRequire("typescript/unstable/ast")
+    const api: Partial<TsApiModule> = callerRequire("typescript/async")
+    const ast: Partial<TsAstModule> = callerRequire("typescript/ast")
     if (typeof api.API === "function" && typeof ast.isAsExpression === "function") {
       return { api: api as TsApiModule, ast: ast as TsAstModule }
     }
   } catch {
-    // no-excuse-ok: catch
-    // fall through to the clear error below
+    return reportMissingTypescript()
   }
+  return reportMissingTypescript()
+}
+
+function reportMissingTypescript(): never {
   console.error(
     `error: cannot resolve "typescript" from the caller project (${process.cwd()}). ` +
       "Install it in the project being checked (e.g. `bun add -d typescript`) and re-run.",
@@ -149,7 +152,7 @@ function getLineText(sourceFile: tsTypes.SourceFile, line: number): string {
 async function parseSourceFiles(filePaths: readonly string[]): Promise<ReadonlyMap<string, tsTypes.SourceFile>> {
   const compiler = new typescript.api.API({ cwd: process.cwd() })
   try {
-    const snapshot = await compiler.updateSnapshot({ openFiles: [...filePaths] })
+    const snapshot = await compiler.createSnapshot({ openFiles: [...filePaths] })
     try {
       const sourceFiles = await Promise.all(
         filePaths.map(async (filePath) => {
