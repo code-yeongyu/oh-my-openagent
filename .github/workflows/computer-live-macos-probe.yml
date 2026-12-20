@@ -63,13 +63,28 @@ jobs:
         run: |
           set -euo pipefail
           test "$RUNNER_ENVIRONMENT" = github-hosted
-          out=$(mktemp -d "$RUNNER_TEMP/p1-spaces-live.XXXXXX")
+          out=$(mktemp -d "$RUNNER_TEMP/p1-spaces-live-raw.XXXXXX")
+          safe=$(mktemp -d "$RUNNER_TEMP/p1-spaces-live-ledger.XXXXXX")
           trap 'rm -rf "$out"' EXIT
           bun script/qa/computer/probes/hosted-macos-spaces.ts --live "$out" >"$out/ledger.tsv"
           bun --eval '
             import { readFileSync } from "node:fs"
+            import { writeFileSync } from "node:fs"
             import { parseLedger } from "./script/qa/computer/probes/hosted-macos-live-ledger.ts"
-            const rows = parseLedger(readFileSync(process.argv[1], "utf8"), [
+            import { sanitizeSpaceLedger, unmeasuredBaseline } from "./script/qa/computer/probes/hosted-macos-spaces-safe-ledger.ts"
+            // Bun --eval keeps the first user argument at process.argv[1].
+            const [input, output, baseline] = process.argv.slice(1)
+            if (!input || !output || !baseline) throw new Error("expected input, output and baseline paths")
+            const repo = process.env.GITHUB_REPOSITORY
+            const id = process.env.GITHUB_RUN_ID
+            const attempt = process.env.GITHUB_RUN_ATTEMPT
+            const server = process.env.GITHUB_SERVER_URL
+            if (!repo || !id || !attempt || !server) throw new Error("missing run provenance")
+            const link = `${server}/${repo}/actions/runs/${id}/attempts/${attempt}`
+            const image = process.env.PROBE_IMAGE
+            if (!image) throw new Error("missing probe image")
+            const raw = readFileSync(input, "utf8")
+            parseLedger(raw, [
               "second-space-fullscreen",
               "copy-spaces",
               "display-spaces",
@@ -80,13 +95,41 @@ jobs:
               "ax-press-off-space",
               "space-visit-activate",
             ])
-            const counts = Object.fromEntries(["CONFIRMS", "CONTRADICTS", "UNMEASURED"].map((v) => [
-              v,
-              rows.filter((row) => row.verdict === v).length,
-            ]))
-            if (rows.length !== 9) throw new Error(`expected 9 graded rows, got ${rows.length}`)
-            console.log(`Spaces ${process.env.PROBE_IMAGE}: ${JSON.stringify(counts)}; ledger retained only in runner temp`)
-          ' "$out/ledger.tsv" | tee -a "$GITHUB_STEP_SUMMARY"
+            writeFileSync(output, sanitizeSpaceLedger(raw, image, link))
+            writeFileSync(baseline, unmeasuredBaseline(image, link))
+          ' "$out/ledger.tsv" "$safe/spaces.${PROBE_IMAGE}.tsv" "$safe/baseline.${PROBE_IMAGE}.tsv"
+          compare_status=0
+          compare_output=$(bun script/qa/computer/probes/hosted-macos-spaces.ts --compare "$safe/baseline.${PROBE_IMAGE}.tsv" "$safe/spaces.${PROBE_IMAGE}.tsv" 2>&1) || compare_status=$?
+          printf '%s\n' "$compare_output" >"$safe/compare.txt"
+          {
+            echo "### Hosted Spaces ledger (${PROBE_IMAGE})"
+            echo
+            echo "Public run: $GITHUB_SERVER_URL/$GITHUB_REPOSITORY/actions/runs/$GITHUB_RUN_ID/attempts/$GITHUB_RUN_ATTEMPT"
+            echo
+            cat "$safe/spaces.${PROBE_IMAGE}.tsv"
+            echo
+            if [ "$compare_status" -ne 0 ]; then
+              echo "Baseline comparison: drift detected (expected all-UNMEASURED baseline)"
+            else
+              echo "Baseline comparison: no drift"
+            fi
+          } | tee -a "$GITHUB_STEP_SUMMARY"
+          if [ "$compare_status" -ne 0 ]; then
+            echo "Spaces ledger drifted from the honest UNMEASURED baseline"
+            exit 1
+          fi
+          if grep -q $'\tUNMEASURED\t' "$safe/spaces.${PROBE_IMAGE}.tsv"; then
+            echo "Spaces ledger contains UNMEASURED evidence"
+            exit 1
+          fi
+
+      - name: Upload sanitized Spaces ledger
+        if: always() && github.event_name == 'workflow_dispatch' && inputs.probe == 'spaces-live'
+        uses: actions/upload-artifact@v7
+        with:
+          name: hosted-macos-spaces-ledger-${{ matrix.os }}
+          path: ${{ runner.temp }}/p1-spaces-live-ledger-*/spaces.${{ matrix.os }}.tsv
+          if-no-files-found: error
 
       - name: Probe live accessibility, input and capture
         if: inputs.probe == 'live'
