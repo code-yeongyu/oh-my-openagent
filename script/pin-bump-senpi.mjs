@@ -7,7 +7,7 @@
  */
 import { execFileSync } from "node:child_process"
 import { readFileSync, realpathSync, writeFileSync } from "node:fs"
-import { join } from "node:path"
+import { isAbsolute, join, relative } from "node:path"
 import { readRuntimeBuildId } from "../packages/omo-senpi/scripts/qa/fused-equivalence-support.mjs"
 
 const SENPI = "@code-yeongyu/senpi"
@@ -53,6 +53,11 @@ function run(command, args, cwd) {
  * --force is intentional: Bun otherwise considers an existing package directory satisfied even
  * when a pin bump changed the lockfile underneath it (REG-016).
  */
+export function isInstalledPathInsideRoot(root, installedPath) {
+  const rel = relative(realpathSync(root), realpathSync(installedPath))
+  return rel !== "" && !rel.startsWith("..") && !isAbsolute(rel)
+}
+
 export function installCommittedSenpi(root, version) {
   run("bun", ["install", "--frozen-lockfile", "--force", "--ignore-scripts"], root)
   const installedPath = join(root, "node_modules", "@code-yeongyu", "senpi", "package.json")
@@ -64,7 +69,8 @@ export function installCommittedSenpi(root, version) {
   }
   if (installed.version !== version)
     throw new Error(`frozen install resolved ${SENPI}@${installed.version}; lockfile requires ${SENPI}@${version}`)
-  if (!realpathSync(installedPath).startsWith(`${root}/`)) assertSenpiLockIntegrity(root, version)
+  const insideRoot = isInstalledPathInsideRoot(root, installedPath)
+  if (!insideRoot) assertSenpiLockIntegrity(root, version)
   assertSingleSenpiAiVersion(root, version)
   return installedPath
 }
