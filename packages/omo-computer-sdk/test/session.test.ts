@@ -209,16 +209,19 @@ test("a bare partial report cannot resolve as a truncated batch", async () => {
   await expect(sdk.batch("bare", [type, type])).rejects.toMatchObject({ report, observation: null, step: 1 })
 })
 
-test.each([false, true])("stop observations omit capture content, including on host errors (throw: %s)", async (throws) => {
-  const snapshot = { ...observation, selectedText: "private selection", tree: "x".repeat(100_000) }
-  const sdk = createComputerSdk({
-    backend: "fake",
-    async request() {
-      if (throws) throw Object.assign(new Error("refused"), { observation: snapshot, code: "InputFailed" })
-      return { report: { ...receipt("b"), effect: "refused" }, observation: snapshot }
-    },
-  })
-  const failure = sdk.batch("bounded", [type])
-  await expect(failure).rejects.toHaveProperty("observation", { generation: 7 })
-  if (throws) await expect(failure).rejects.not.toHaveProperty("cause.observation")
-})
+test.each([false, true])(
+  "stop observations omit capture content, including on host errors (throw: %s)",
+  async (throws) => {
+    const snapshot = { ...observation, selectedText: "private selection", tree: "x".repeat(100_000) }
+    const sdk = createComputerSdk({
+      backend: "fake",
+      async request() {
+        if (throws) throw Object.assign(new Error("refused"), { observation: snapshot, code: "InputFailed" })
+        return { report: { ...receipt("b"), effect: "refused" }, observation: snapshot }
+      },
+    })
+    const failure = sdk.batch("bounded", [type])
+    await expect(failure).rejects.toHaveProperty("observation", { generation: 7 })
+    if (throws) await expect(failure).rejects.not.toHaveProperty("cause.observation")
+  },
+)
