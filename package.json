@@ -261,7 +261,7 @@
     "@opencode/plugin": "2.5.1",
     "@opentui/core": "^0.9.9",
     "@opentui/keymap": "^0.9.9",
-    "@types/node": "26.6.2",
+    "@types/node": "26.6.12",
     "@types/picomatch": "^4.0.3",
     "@typescript/native-preview": "7.0.0-dev.20260707.2",
     "@typescript/typescript6": "6.0.2",
@@ -272,16 +272,16 @@
     "diff": "^9.0.0",
     "js-yaml": "^5.4.2",
     "jsonc-parser": "^3.3.1",
-    "knip": "6.43.0",
+    "knip": "6.56.2",
     "libsodium-wrappers": "^0.8.4",
     "node-pty": "^1.1.0",
     "omowright": "^0.5.3",
-    "oxc-parser": "0.148.0",
+    "oxc-parser": "0.163.0",
     "picocolors": "^1.1.1",
     "picomatch": "^4.0.7",
     "posthog-node": "^5.52.4",
     "puppeteer-core": "^25.19.0",
-    "typescript": "^7.0.2"
+    "typescript": "^7.1.2"
   },
   "optionalDependencies": {
     "oh-my-opencode-darwin-arm64": "5.1.167",
@@ -310,7 +310,7 @@
     "path-to-regexp": "^8.4.2",
     "qs": "^6.16.0",
     "ip-address": "^10.7.2",
-    "@types/node": "26.6.2"
+    "@types/node": "26.6.12"
   },
   "patchedDependencies": {
     "pacote@21.5.1": "patches/pacote@21.5.1.patch"
