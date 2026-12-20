@@ -98,7 +98,7 @@ oh-my-opencode/                      # workspace root (no root src/ — it moved
 │   ├── utils/ model-core/ prompts-core/ rules-engine/ agents-md-core/ comment-checker-core/ hashline-core/ boulder-state/ memory-core/ telemetry-core/ lsp-core/ mcp-stdio-core/ tmux-core/ claude-code-compat-core/ skills-loader-core/ mcp-client-core/ openclaw-core/ team-core/ delegate-core/ omo-config-core/   # 20 Core (pure-TS) pkgs
 │   ├── lsp-tools-mcp/ git-bash-mcp/ lsp-daemon/ ast-grep-mcp/   # 4 MCP-layer pkgs (stdio); LSP packages consume lsp-core + mcp-stdio-core
 │   ├── shared-skills/               # Cross-harness SKILL.md bundle shared by OpenCode + Codex
-│   ├── web/                         # Marketing site (Next.js 15 + Cloudflare Workers); own bun.lock; only @/* alias zone in the repo
+│   ├── web/                         # Marketing site (Next.js 16 on Cloudflare Workers); own bun.lock; only @/* alias zone in the repo
 │   └── oh-my-opencode-<os>-<arch>[-variant]/   # 12 platform launcher packages (bin/ + package.json only; generated, never hand-edited)
 ├── bin/                             # Platform-detection JS shim; 5 public aliases. See bin/AGENTS.md
 ├── script/                          # Bun/TS build/publish automation (singular). See script/AGENTS.md
@@ -418,8 +418,8 @@ When the `dev` push run of `ci.yml` ends red, `auto-revert.yml` opens a revert P
 | `pr-automation-signal.yml` | PR events (read-only, no secrets) | Signal that wakes the privileged PR consumer; one run per PR (newer event cancels the older) |
 | `pr-automation.yml` | workflow_run on PR Automation Signal / dispatch (`pr_number`) | ONE job per PR event: CLA check (`cla`), package labels; each part posts its own check and the job fails if any part failed |
 | `lint-workflows.yml` | push/PR touching `.github/workflows/**` | actionlint only (`shellcheck=""` disables shellcheck) |
-| `web-ci.yml` | push/PR to master/dev touching `packages/web/**`, `docs/**`, or the workflow file itself | format-check, lint, type-check, next build, opennextjs-cloudflare build |
-| `web-deploy.yml` | push to master/dev touching `packages/web/**`, `docs/**`, or the workflow file itself, OR manual dispatch | OpenNext build on InstaBox (no key), then a hosted `deploy` job runs `wrangler deploy` from the build's archive after a sha256 check (`.github/scripts/cloudflare-worker-bundle.sh`; `omo-production` environment, `CLOUDFLARE_API_TOKEN` scoped to Workers scripts + omo.dev zone routes); dispatch `dry_run` proves that path without the token (#16412) |
+| `web-ci.yml` | pushes and PRs to master/dev touching `packages/web/**`, `docs/**` or the workflow itself | Generate docs, check format, lint, type-check, run Bun unit tests and build with OpenNext. A parallel Playwright job tests the flag-off build before the main suite. |
+| `web-deploy.yml` | pushes to master/dev touching `packages/web/**`, `docs/**`, the workflow or `.github/scripts/cloudflare-worker-bundle.sh`; manual dispatch | Production deploys from `dev`. Build and deploy jobs skip `master`. OpenNext builds the Worker without deploy credentials. The hosted job verifies the archive digest before deploying with Wrangler. Dispatch with `dry_run` to check the same path without uploading. |
 | `stats.yml` | weekly cron (Sun) / dispatch | Runs `script/stats.ts` (npm + GitHub-release download counts) |
 
 ## CHANGELOG FRAGMENTS
