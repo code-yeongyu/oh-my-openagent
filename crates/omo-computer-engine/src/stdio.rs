@@ -1,12 +1,12 @@
 //! `--stdio`: one JSON-RPC message per line in, one reply line out, until stdin closes. Lines
 //! are read as raw bytes, so a line that is not UTF-8 answers -32700 and the loop goes on.
 
-use std::io::{self, BufRead, Write};
+use std::io::{self, BufRead, Read, Write};
 use std::process::ExitCode;
-use std::sync::mpsc::{sync_channel, RecvTimeoutError};
+use std::sync::mpsc::{sync_channel, Receiver, RecvTimeoutError, SyncSender};
 use std::thread;
 
-use omo_computer_core::paths;
+use omo_computer_core::{hello::Limits, paths};
 use omo_computer_session::Session;
 
 use crate::{route, rpc};
@@ -35,7 +35,7 @@ pub fn run() -> ExitCode {
     match serve(
         &mut Session::for_roots(backend, &roots),
         io::BufReader::new(io::stdin()),
-        &mut io::stdout().lock(),
+        &mut io::stdout(),
     ) {
         Ok(()) => ExitCode::SUCCESS,
         Err(error) => {
@@ -45,46 +45,120 @@ pub fn run() -> ExitCode {
     }
 }
 
+enum Event {
+    Line(Vec<u8>),
+    InputClosed(io::Result<()>),
+    Flushed(io::Result<()>),
+}
+
 /// # Errors
-/// Reading the input or writing a reply failed.
+/// Starting a worker, reading the input or writing a reply failed.
 pub fn serve(
     session: &mut Session,
     input: impl BufRead + Send + 'static,
-    output: &mut impl Write,
+    output: &mut (impl Write + Send),
 ) -> io::Result<()> {
-    // Only the reader may block on a partial line. The session owns both dispatch and expiry.
-    let (send, lines) = sync_channel(0);
-    let reader = thread::Builder::new().spawn(move || -> io::Result<()> {
-        for line in input.split(b'\n') {
-            if send.send(line?).is_err() {
-                break;
-            }
-        }
-        Ok(())
+    let (events, inbox) = sync_channel(0);
+    let (advance, permit) = sync_channel(1);
+    let incoming = events.clone();
+    // A broken output must not force us to join a reader blocked on stdin.
+    thread::Builder::new().spawn(move || {
+        let result = read_lines(input, &incoming, permit);
+        let _ = incoming.send(Event::InputClosed(result));
     })?;
+    thread::scope(|scope| {
+        let (send, replies) = sync_channel::<String>(1);
+        thread::Builder::new().spawn_scoped(scope, move || {
+            for reply in replies {
+                let result = writeln!(output, "{reply}").and_then(|()| output.flush());
+                if events.send(Event::Flushed(result)).is_err() {
+                    break;
+                }
+            }
+        })?;
+        drive(session, inbox, advance, send)
+    })
+}
+
+fn read_lines(
+    mut input: impl BufRead,
+    incoming: &SyncSender<Event>,
+    permit: Receiver<()>,
+) -> io::Result<()> {
+    let limit = Limits::local().max_request_bytes as usize;
     loop {
-        let line = match session.expire_idle_lease() {
-            Some(wait) => match lines.recv_timeout(wait) {
-                Ok(line) => line,
-                Err(RecvTimeoutError::Timeout) => continue,
-                Err(RecvTimeoutError::Disconnected) => break,
-            },
-            None => match lines.recv() {
-                Ok(line) => line,
-                Err(_) => break,
-            },
-        };
+        let mut line = Vec::new();
+        let mut frame = input.by_ref().take(limit as u64 + 1);
+        if frame.read_until(b'\n', &mut line)? == 0 {
+            return Ok(());
+        }
+        if line.last() == Some(&b'\n') {
+            line.pop();
+        } else if line.len() > limit {
+            return Err(io::Error::new(
+                io::ErrorKind::InvalidData,
+                "request too large",
+            ));
+        }
         if line.trim_ascii().is_empty() {
             continue;
         }
-        if let Some(reply) = rpc::handle_line(session, &line) {
-            writeln!(output, "{reply}")?;
-            output.flush()?;
+        if incoming.send(Event::Line(line)).is_err() || permit.recv().is_err() {
+            return Ok(());
         }
     }
-    reader
-        .join()
-        .map_err(|_| io::Error::other("stdio reader panicked"))?
+}
+
+fn drive(
+    session: &mut Session,
+    inbox: Receiver<Event>,
+    advance: SyncSender<()>,
+    replies: SyncSender<String>,
+) -> io::Result<()> {
+    // One line of lookahead lets EOF close the session during the final write. Never
+    // dispatch that line until the preceding reply has been flushed successfully.
+    let mut pending = None;
+    let mut writing = false;
+    loop {
+        let event = match session.expire_idle_lease() {
+            Some(wait) => match inbox.recv_timeout(wait) {
+                Ok(event) => event,
+                Err(RecvTimeoutError::Timeout) => continue,
+                Err(RecvTimeoutError::Disconnected) => return Err(worker_stopped()),
+            },
+            None => inbox.recv().map_err(|_| worker_stopped())?,
+        };
+        match event {
+            Event::Line(line) => pending = Some(line),
+            Event::Flushed(result) => {
+                result?;
+                writing = false;
+            }
+            Event::InputClosed(result) => {
+                session.close();
+                if writing {
+                    let Ok(Event::Flushed(flushed)) = inbox.recv() else {
+                        return Err(worker_stopped());
+                    };
+                    flushed?;
+                }
+                return result;
+            }
+        }
+        if !writing {
+            if let Some(line) = pending.take() {
+                advance.try_send(()).map_err(|_| worker_stopped())?;
+                if let Some(reply) = rpc::handle_line(session, &line) {
+                    replies.try_send(reply).map_err(|_| worker_stopped())?;
+                    writing = true;
+                }
+            }
+        }
+    }
+}
+
+fn worker_stopped() -> io::Error {
+    io::Error::other("stdio worker stopped unexpectedly")
 }
 
 #[cfg(test)]
@@ -93,6 +167,18 @@ mod tests {
     use serde_json::Value;
 
     use super::*;
+
+    #[test]
+    fn unterminated_input_stops_at_the_request_limit() {
+        let backend = FakeBackend::from_json("{}").expect("empty scenario");
+        let mut session = Session::new(Box::new(backend));
+        let oversized = io::repeat(b'x').take(u64::from(Limits::local().max_request_bytes) + 1);
+        let mut output = Vec::new();
+        let error = serve(&mut session, io::BufReader::new(oversized), &mut output)
+            .expect_err("oversized frame");
+        assert_eq!(error.kind(), io::ErrorKind::InvalidData);
+        assert!(output.is_empty());
+    }
 
     #[test]
     fn a_non_utf8_line_answers_a_parse_error_and_the_loop_goes_on() {
