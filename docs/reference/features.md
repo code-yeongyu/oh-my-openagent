@@ -6,7 +6,7 @@ The main agent runs in your session and delegates through the `task` tool: categ
 
 ### Current Agent Model Chains
 
-The chains below are the Senpi (OmO Native) ones; the OpenCode edition's are in the [configuration reference](./configuration.md#category-provider-chains). Senpi uses `kimi-coding` for Kimi rungs. The OpenCode edition uses `kimi-for-coding` for the same Kimi chain positions. Senpi lists both OpenAI lanes on every GPT rung: `chatgpt-subscription` (the ChatGPT subscription lane) first, then `openai` (the API-key lane, or an OpenAI-compatible proxy configured under that id). For `ultrabrain` and `deep`, Native checks every listed provider for GPT-6.3 Astra before trying GPT-6.2 Astra at the same effort. Neither Fast tier qualifies. The OpenCode edition lists `openai` first, its single OpenAI provider id. The same resolved chain is used at spawn time and again if runtime retry fallback needs to recover.
+The chains below are the Senpi (OmO Native) ones; the OpenCode edition's are in the [configuration reference](./configuration.md#category-provider-chains). Senpi uses `kimi-coding` for Kimi rungs. The OpenCode edition uses `kimi-for-coding` for the same Kimi chain positions. Senpi lists both OpenAI lanes on every GPT rung: `chatgpt-subscription` (the ChatGPT subscription lane) first, then `openai` (the API-key lane, or an OpenAI-compatible proxy configured under that id). For `deep`, Native checks every listed provider for GPT-6.3 Astra before trying GPT-6.2 Astra at the same effort. Neither Fast tier qualifies. The OpenCode edition lists `openai` first, its single OpenAI provider id. The same resolved chain is used at spawn time and again if runtime retry fallback needs to recover.
 
 | Role | Primary | Full fallback chain |
 | --- | --- | --- |
@@ -17,13 +17,10 @@ The chains below are the Senpi (OmO Native) ones; the OpenCode edition's are in 
 | **plan-reviewer** | `gpt-6.2-astra` | `chatgpt-subscription\|openai/gpt-6.2-astra (xhigh)` → `chatgpt-subscription\|openai\|opencode/gpt-6.2-astra (high)` → `anthropic-subscription\|anthropic\|github-copilot\|opencode/claude-opus-5-5 (max)` → `google\|google-vertex\|opencode/gemini-4-argon (high)` → `google\|github-copilot\|opencode/gemini-3.1-pro (high)` → `opencode-go/glm-5.2` |
 | **category: visual-engineering** | `claude-fable-5-2` | `anthropic-subscription\|anthropic\|anthropic-api\|github-copilot\|opencode/claude-fable-5-2 (max)` → `anthropic-subscription\|anthropic\|anthropic-api\|github-copilot\|opencode/claude-fable-5-1 (max)` → `anthropic-subscription\|anthropic\|anthropic-api\|github-copilot\|opencode/claude-opus-5-5 (max)` → `kimi-coding\|kimi-for-coding\|moonshotai\|opencode-go/kimi-k3.1-pro (max)` |
 | **category: architect** | `claude-fable-5-2` | `anthropic-subscription\|anthropic\|anthropic-api\|github-copilot\|opencode/claude-fable-5-2 (xhigh)` → `anthropic-subscription\|anthropic\|anthropic-api\|github-copilot\|opencode/claude-fable-5-1 (xhigh)` |
-| **category: ultrabrain** | `gpt-6.3-astra` | `chatgpt-subscription\|openai\|opencode/gpt-6.3-astra (max)` → `chatgpt-subscription\|openai\|opencode/gpt-6.2-astra (max)` |
 | **category: deep** | `gpt-6.3-astra` | `chatgpt-subscription\|openai\|opencode/gpt-6.3-astra (medium)` → `chatgpt-subscription\|openai\|opencode/gpt-6.2-astra (medium)` |
-| **category: artistry** | `claude-fable-5-2` | `anthropic-subscription\|anthropic\|anthropic-api\|github-copilot\|opencode/claude-fable-5-2 (max)` → `anthropic-subscription\|anthropic\|anthropic-api\|github-copilot\|opencode/claude-fable-5-1 (max)` → `anthropic-subscription\|anthropic\|anthropic-api\|github-copilot\|opencode/claude-opus-5-5 (max)` → `kimi-coding\|kimi-for-coding\|moonshotai\|opencode-go/kimi-k3.1-pro (max)` |
 | **category: quick** | `gpt-6-luna-fast` | `chatgpt-subscription\|openai/gpt-6-luna-fast (low)` → `anthropic-subscription\|anthropic\|anthropic-api\|github-copilot/claude-haiku-5-5 (medium)` → `deepseek/deepseek-flash (off)` → `qwen-token-plan\|alibaba-token-plan\|bailian-coding-plan/qwen3.6-flash (low)` → `opencode-go/minimax-m3` → `opencode-go/minimax-m2.7` → `xai/grok-4.20-0309-non-reasoning` → `zai\|zai-coding-cn/glm-5.3-flash (low)` → `xiaomi/mimo-v2.6-flash (low)` |
 | **category: unspecified-low** | `claude-sonnet-5-5` | `anthropic-subscription\|anthropic\|anthropic-api\|github-copilot\|opencode/claude-sonnet-5-5 (medium)` → `xiaomi\|opencode-go/mimo-v2.6-pro (high)` → `xai\|github-copilot\|opencode-go/grok-4.7 (xhigh)` → `zai\|zai-coding-cn\|opencode-go/glm-5.3 (high)` → `chatgpt-subscription\|openai/gpt-6.2-sol (medium)` → `chatgpt-subscription\|openai/gpt-6.1-sol (medium)` → `chatgpt-subscription\|openai\|github-copilot\|opencode/gpt-5.6-sol (medium)` → `anthropic-subscription\|anthropic\|anthropic-api\|github-copilot\|opencode/claude-sonnet-5 (low)` → `qwen-token-plan\|qwen-token-plan-cn/qwen3.8-max (xhigh)` → `alibaba-token-plan\|alibaba-token-plan-cn/qwen3.8-max (high)` → `deepseek\|opencode-go/deepseek-v4-pro (max)` → `xiaomi\|opencode-go/mimo-v2.5-pro (high)` |
 | **category: unspecified-high** | `claude-opus-5-5` | `anthropic-subscription\|anthropic\|anthropic-api\|github-copilot\|opencode/claude-opus-5-5 (medium)` → `zai\|zai-coding-cn\|opencode-go/glm-5.3 (max)` → `kimi-coding\|kimi-for-coding\|moonshotai\|opencode-go/kimi-k3.1-pro (max)` |
-| **category: writing** | `gemini-4-argon` | `google\|google-vertex\|opencode/gemini-4-argon (low)` → `anthropic-subscription\|anthropic\|anthropic-api\|github-copilot\|opencode/claude-opus-5-5 (low)` → `anthropic-subscription\|anthropic\|anthropic-api\|github-copilot\|opencode/claude-opus-4-6 (max)` |
 
 ### Invoking Agents
 
@@ -165,13 +162,10 @@ The default model ids in this table are the OpenCode edition's. Senpi (OmO Nativ
 | Category             | Default Model                   | Use Cases                                                                                                                   |
 | -------------------- | ------------------------------- | --------------------------------------------------------------------------------------------------------------------------- |
 | `visual-engineering` | `anthropic/claude-fable-5-2` (max) → `anthropic/claude-fable-5-1` (max) → `anthropic/claude-opus-5-5` (max) → `kimi-for-coding/kimi-k3.1-pro` (max) | Frontend, UI/UX, design, styling, animation                                                                                |
-| `ultrabrain`         | `openai/gpt-6.3-astra` (max)    | Deep logical reasoning, complex architecture decisions requiring extensive analysis. No fallback model: unavailable without `gpt-6.3-astra`. |
 | `deep`               | `openai/gpt-6.3-astra` (medium) | One goal and one deliverable whose mechanism must be traced before it changes. ONE goal + ONE deliverable per call; fan out several goals as parallel calls. `deep-low` and `deep-high` load as `deep`. |
-| `artistry`           | `anthropic/claude-fable-5-2` (max) → `anthropic/claude-fable-5-1` (max) → `anthropic/claude-opus-5-5` (max) → `kimi-for-coding/kimi-k3.1-pro` (max) | Highly creative/artistic tasks, novel ideas                                                                                 |
 | `quick`              | `openai/gpt-6-luna-fast` (low) | Trivial tasks - single file changes, typo fixes, simple modifications                                                  |
 | `unspecified-low`    | `anthropic/claude-sonnet-5-5` (medium) | Tasks that don't fit other categories, low effort required                                                                  |
 | `unspecified-high`   | `anthropic/claude-opus-5-5` (medium) | Tasks that don't fit other categories, high effort required. Falls back to GLM 5.3, then Kimi K3.1 Pro.          |
-| `writing`            | `google/gemini-4-argon` (low) | Documentation, prose, technical writing. Runs only on its own rungs (`gemini-4-argon`, `claude-opus-5-5`, `claude-opus-4-6`); unavailable when none of them is connected, and it never falls back to another model. |
 
 ### Usage
 
@@ -597,9 +591,9 @@ You can create powerful specialized agents by combining Categories and Skills.
 
 #### The Architect (Design Review)
 
-- **Category**: `ultrabrain`
+- **Category**: `unspecified-high`
 - **load_skills**: `[]` (pure reasoning)
-- **Effect**: Uses GPT-6.3 Astra at max effort through OpenAI, ChatGPT Subscription or OpenCode. There's no fallback model: without GPT-6.3 Astra the category is unavailable unless you set `categories.ultrabrain` yourself.
+- **Effect**: Uses the high-effort general category for cross-module decisions.
 
 #### The Maintainer (Quick Fixes)
 
@@ -675,7 +669,7 @@ AST-aware search and rewrite now lives in the `ast-grep` skill. Load it with the
 | Tool                  | Description                                                                                                                                                                                                                             |
 | --------------------- | --------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
 | **call_omo_agent**    | Spawn explore/librarian agents. Supports `run_in_background`.                                                                                                                                                                           |
-| **task**              | Category-based task delegation. Supports built-in categories like `visual-engineering`, `ultrabrain`, `deep`, `artistry`, `quick`, `unspecified-low`, `unspecified-high`, and `writing`, or direct agent targeting via `subagent_type`. |
+| **task**              | Category-based task delegation. Supports built-in categories like `visual-engineering`, `deep`, `quick`, `unspecified-low`, `unspecified-high`, or direct agent targeting via `subagent_type`. |
 | **background_output** | Retrieve background task results                                                                                                                                                                                                        |
 | **background_cancel** | Cancel running background tasks                                                                                                                                                                                                         |
 

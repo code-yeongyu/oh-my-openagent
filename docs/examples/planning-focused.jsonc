@@ -36,7 +36,6 @@
     "unspecified-high": { "model": "anthropic/claude-opus-5-5", "reasoning": "medium" },
 
     // Documentation from plans
-    "writing": { "model": "anthropic/claude-opus-5-5", "reasoning": "low" },
 
     // Visual architecture
     "visual-engineering": { "model": "anthropic/claude-fable-5-2", "reasoning": "max" },
@@ -48,9 +47,7 @@
     "deep": { "model": "openai/gpt-6.3-astra", "reasoning": "medium" },
 
     // Strategic reasoning
-    "ultrabrain": { "model": "openai/gpt-6.3-astra", "reasoning": "max" },
 
     // Creative approaches to problems
-    "artistry": { "model": "anthropic/claude-fable-5-2", "reasoning": "max" },
   },
 }
