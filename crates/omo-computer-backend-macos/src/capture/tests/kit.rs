@@ -49,6 +49,7 @@ pub struct FakeHelper {
     pub requests: Vec<HelperRequest>,
     /// Display stills echo no exclusions (the helper could not remove them).
     pub drop_exclusions: bool,
+    pub omit_exclusion: Option<u32>,
     /// Stills come back marked as stream frames.
     pub stills_from_stream: bool,
     pub frame: Option<(u32, u32)>,
@@ -105,7 +106,11 @@ impl CaptureHelper for FakeHelper {
                 });
                 let mut frame = Self::reply(*id, source, filter, png(w, h, 255));
                 if !self.drop_exclusions {
-                    frame.reply.excluded.clone_from(exclude);
+                    frame.reply.excluded = exclude
+                        .iter()
+                        .copied()
+                        .filter(|number| Some(*number) != self.omit_exclusion)
+                        .collect();
                 }
                 frame
             }

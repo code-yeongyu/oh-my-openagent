@@ -5,9 +5,11 @@ use image::RgbaImage;
 use omo_computer_core::backend::{
     BackendResult, CaptureOptions, FrameBytes, Refusal, Target, WindowFilter, WindowList,
 };
+use omo_computer_core::capabilities::CaptureRoute;
 use omo_computer_core::error::{EngineCode, Reason};
 use omo_computer_core::observation::{CursorMode, ImageMime};
 use omo_computer_core::results::DisplayInfo;
+use std::collections::BTreeSet;
 
 use super::enumerate;
 use super::pixels::{composite, crop, draw_crosshair, encode_png, Tile};
@@ -18,7 +20,7 @@ use crate::displays::{infos, scale};
 /// Capture over one OS seam.
 pub struct Capturer<O> {
     os: O,
-    own_pid: u32,
+    owner_pids: BTreeSet<u32>,
     skylight_opt_in: bool,
     next_id: u64,
     last_route: Option<CaptureRouteTaken>,
@@ -27,14 +29,20 @@ pub struct Capturer<O> {
 impl<O: CaptureOs> Capturer<O> {
     /// `own_pid` is the engine's pid: its windows (overlay, receipt) are never listed and are
     /// excluded from every still.
-    pub const fn new(os: O, own_pid: u32) -> Self {
+    pub fn new(os: O, own_pid: u32) -> Self {
         Self {
             os,
-            own_pid,
+            owner_pids: BTreeSet::from([own_pid]),
             skylight_opt_in: false,
             next_id: 0,
             last_route: None,
         }
+    }
+
+    #[must_use]
+    pub fn with_owner_pids(mut self, pids: impl IntoIterator<Item = u32>) -> Self {
+        self.owner_pids.extend(pids);
+        self
     }
 
     /// Lets the SkyLight window route run when its symbol resolved.
@@ -60,7 +68,7 @@ impl<O: CaptureOs> Capturer<O> {
     /// # Errors
     /// The window server answered no list.
     pub fn windows(&mut self, filter: &WindowFilter) -> BackendResult<WindowList> {
-        enumerate::list(&mut self.os, self.own_pid, filter)
+        enumerate::list(&mut self.os, &self.owner_pids, filter)
     }
 
     /// # Errors
@@ -97,10 +105,14 @@ impl<O: CaptureOs> Capturer<O> {
             height: image.height(),
             mime: ImageMime::Png,
             bytes,
-            // No macOS route has a `CaptureRoute` name and no macOS tier crops a root window, so both
-            // stay unreported. The cursor flag reaches the capture request itself: the OS draws its own
-            // pointer into the still when asked, and the SkyLight route is taken only when it is not.
-            route: None,
+            route: Some(match self.last_route {
+                Some(CaptureRouteTaken::SkyLight) => CaptureRoute::SkyLight,
+                Some(CaptureRouteTaken::Helper) if matches!(target, Target::Window(_)) => {
+                    CaptureRoute::SckWindow
+                }
+                Some(CaptureRouteTaken::Helper) => CaptureRoute::SckDisplay,
+                None => return Err(Refusal::bare(EngineCode::CaptureFailed)),
+            }),
             occluders_visible: None,
             cursor: Some(if options.cursor {
                 CursorMode::Os
@@ -116,7 +128,7 @@ impl<O: CaptureOs> Capturer<O> {
     }
 
     fn window(&mut self, id: &str, cursor: bool) -> BackendResult<(RgbaImage, f64)> {
-        let listed = enumerate::find(&mut self.os, self.own_pid, id)?;
+        let listed = enumerate::find(&mut self.os, &self.owner_pids, id)?;
         if listed.minimized {
             return Err(Refusal::new(
                 EngineCode::CaptureUnavailable,
@@ -148,7 +160,7 @@ impl<O: CaptureOs> Capturer<O> {
             .iter()
             .find(|d| d.id.to_string() == id)
             .ok_or(Refusal::bare(EngineCode::InvalidTarget))?;
-        let exclude = enumerate::own_on_screen(&mut self.os, self.own_pid)?;
+        let exclude = enumerate::own_on_screen(&mut self.os, &self.owner_pids)?;
         let request = self.id();
         let image = route::display_still(&mut self.os, request, record.id, cursor, &exclude)?;
         self.last_route = Some(CaptureRouteTaken::Helper);
@@ -160,7 +172,7 @@ impl<O: CaptureOs> Capturer<O> {
         if records.is_empty() {
             return Err(Refusal::bare(EngineCode::InvalidTarget));
         }
-        let exclude = enumerate::own_on_screen(&mut self.os, self.own_pid)?;
+        let exclude = enumerate::own_on_screen(&mut self.os, &self.owner_pids)?;
         let mut tiles = Vec::with_capacity(records.len());
         for record in &records {
             let request = self.id();

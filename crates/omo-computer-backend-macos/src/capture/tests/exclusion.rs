@@ -1,7 +1,7 @@
 //! Overlay and receipt windows (the engine's own) never reach a model frame; a frame that
 //! cannot prove it fails instead of shipping.
 
-use omo_computer_core::backend::{CaptureOptions, Refusal, Target};
+use omo_computer_core::backend::{CaptureOptions, Refusal, Target, WindowFilter};
 use omo_computer_core::error::{EngineCode, Reason};
 
 use super::kit::{rect, window, FakeOs, OWN_PID};
@@ -19,6 +19,16 @@ fn with_overlay() -> FakeOs {
     let mut overlay = window(900, OWN_PID);
     overlay.layer = 25;
     FakeOs::with_windows(vec![overlay, window(7, 70)])
+}
+
+fn with_engine_and_helpers() -> FakeOs {
+    let mut engine = window(900, OWN_PID);
+    engine.layer = 25;
+    let mut capture_helper = window(901, 4343);
+    capture_helper.layer = 25;
+    let mut presence_helper = window(902, 4344);
+    presence_helper.layer = 25;
+    FakeOs::with_windows(vec![engine, capture_helper, presence_helper, window(7, 70)])
 }
 
 fn untrusted() -> Refusal {
@@ -50,6 +60,35 @@ fn exclusion_unprovable_fails_the_frame() {
         capturer.capture(&Target::Desktop, &OPTIONS),
         Err(untrusted())
     );
+}
+
+#[test]
+fn missing_presence_helper_exclusion_refuses_display_pixels() {
+    let mut os = with_engine_and_helpers();
+    os.helper.omit_exclusion = Some(902);
+    let mut capturer = Capturer::new(os, OWN_PID).with_owner_pids([4343, 4344]);
+    assert_eq!(
+        capturer.capture(&Target::Display("1".into()), &OPTIONS),
+        Err(untrusted())
+    );
+    assert!(matches!(
+        capturer.os().helper.requests.as_slice(),
+        [HelperRequest::Screenshot { exclude, .. }]
+            if exclude == &vec![900, 901, 902]
+    ));
+}
+
+#[test]
+fn owner_pid_set_hides_engine_and_helper_windows_from_listing() {
+    let mut capturer =
+        Capturer::new(with_engine_and_helpers(), OWN_PID).with_owner_pids([4343, 4344]);
+    let listing = capturer.windows(&WindowFilter::default()).expect("listing");
+    let ids: Vec<_> = listing
+        .windows
+        .iter()
+        .map(|window| window.id.as_str())
+        .collect();
+    assert_eq!(ids, ["7"]);
 }
 
 #[test]
