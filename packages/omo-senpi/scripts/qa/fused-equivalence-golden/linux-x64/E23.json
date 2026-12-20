@@ -3661,7 +3661,7 @@
     "x-stainless-package-version": "6.26.0",
     "x-stainless-retry-count": "0",
     "x-stainless-runtime": "node",
-    "x-stainless-runtime-version": "v26.3.0",
+    "x-stainless-runtime-version": "v26.12.1",
     "x-stainless-timeout": "300"
    },
    {
@@ -3677,7 +3677,7 @@
     "x-stainless-package-version": "6.26.0",
     "x-stainless-retry-count": "0",
     "x-stainless-runtime": "node",
-    "x-stainless-runtime-version": "v26.3.0",
+    "x-stainless-runtime-version": "v26.12.1",
     "x-stainless-timeout": "300"
    }
   ],
@@ -6203,7 +6203,7 @@
     {
      "type": "session",
      "version": 3,
-     "engineVersion": "2026.12.20-4",
+     "engineVersion": "2026.12.20-7",
      "id": "<uuid:1>",
      "timestamp": "<ts:entries.timestamp:1>",
      "cwd": "<sandbox>/work"
