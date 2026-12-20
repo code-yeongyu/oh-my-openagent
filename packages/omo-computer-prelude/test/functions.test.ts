@@ -58,7 +58,9 @@ test("both JS bridge paths reject a stopped receipt and leave subsequent refusal
       return stopped
     },
     async computer(data) {
-      calls.push(data.chain.at(-1)!.method)
+      const last = data.chain.at(-1)
+      if (!last) throw new TypeError("Expected a bridge action")
+      calls.push(last.method)
       if (calls.length === 2) throw refusal
       return { stop: { step: 1, effect: "partial" } }
     },
