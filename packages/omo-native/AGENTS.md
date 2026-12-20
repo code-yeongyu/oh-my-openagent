@@ -6,6 +6,39 @@ Publishes npm package `omo-ai` (bin `omo`) on the channel its version names: a p
 exact-pinned `@code-yeongyu/senpi` CLI with `--extension <pkgRoot>/plugin`, where `plugin/` is the staged
 omo-senpi plugin payload produced by `bun run build:omo-native` (gitignored, never committed).
 
+## Launcher startup and handoff
+
+- **Install:** `package.json` declares Node `>=24.0.0` and runs `node bin/senpi-patch.mjs` at postinstall.
+  The standalone binary uses `compile-entry.ts` and `provisionLauncher`, not the npm shebang or runtime probe.
+- **Shell:** A prepared POSIX `bin/omo.js` can start without Node. Line 2 tries Bun first unless
+  `OMO_RUNTIME=node` skips it, then tries Node and exits 127 if no eligible runtime exists.
+  Windows keeps the shipped Node shebang. See `bun-bin-shim.js` below.
+- **JavaScript:** Import `private-fds.js` first to capture the descriptor table before any helper spawns.
+  In `main`, run `applyOmoHomeFlag()` before `cleanupLegacyServiceCredentials(...)`, then let
+  `hostHelp(...)` return early. Otherwise call
+  `ensureBunBinShim(...)` and `maybeReexecUnderBun(...)` before dispatching commands.
+
+`bin/lib/bun-runtime.js` checks `BUN_MIN_VERSION` (1.4.0) based on the running process (#9563):
+
+- Starting on Node, `OMO_RUNTIME=node` skips discovery. No Bun binary means stay on Node. A compatible
+  version from `probeBunVersion` means run Bun. An old or unreadable version means stay silently unless the user chose Bun
+  (`OMO_RUNTIME=bun` or a Bun global install), in which case refuse with the upgrade message.
+- Already running Bun, `resolveBunGuard` runs first. A compatible Bun stays even with `OMO_RUNTIME=node`.
+  An old Bun refuses if chosen or pinned to Node. Otherwise it hands off to a real Node executable on
+  PATH with `OMO_RUNTIME=node` to prevent a loop. A shim resolving to Bun does not count; no Node means refusal.
+
+On POSIX, runtime and engine handoffs prefer `execve` with `argv[0]` and the same PID. Both use a child
+when `privateFdHandoff` supplies a descriptor table, on Windows, or when `execve` is unavailable or throws.
+In `bin/lib/launcher.js`, `spawnSenpi` also needs a child for `captureStdout`. `runAttachTui` always
+uses a child for `omo remote attach` because the launcher must keep serving the endpoint.
+
+Keep `bin/lib/child-process.js` asynchronous (`spawnNode` / `runChild`, never `spawnSync` for these handoffs).
+`propagateResult` preserves exit status or re-raises the child's signal. On POSIX, forward `SIGTERM` and
+`SIGHUP`, but wait for `SIGINT` without sending it twice. Re-raise the signal if the child outlasts
+`OMO_SIGNAL_GRACE_MS` (default 10s). Relay `SIGUSR1` and `SIGUSR2` without starting that timer.
+
+## Package map
+
 - `bin/omo.js` - launcher entry (dispatch, doctor, setup, senpi passthrough)
 - brand: the launcher injects a `SENPI_BRAND` profile (name, `~/.omo/agent` home, `OMO_*` env prefix, wire identity, omo-ai update channel of the running version) so the pinned engine presents as omo; `--version` and every self-update spelling are answered by the launcher. See `docs/reference/omo-ai-publishing.md`.
 - `bin/lib/` - launcher modules:
@@ -19,31 +52,16 @@ omo-senpi plugin payload produced by `bun run build:omo-native` (gitignored, nev
     the engine spawn - it is rebuilt by a detached, unref'd refresh child (`setup-detect-refresh.js`, the only
     writer) while the launch answers from the cached or empty value. `omo setup` and `omo doctor` always run
     full live detection and never read the cache.
-  - `bun-runtime.js` / `child-process.js` — `maybeReexecUnderBun`, `findBunBinary`, `probeBunVersion`,
-    `spawnNode`/`runChild`. Runtime policy: a machine with bun runs omo on bun, no config needed, and
-    every bun is held to `BUN_MIN_VERSION` (1.4.0; node:sqlite + worker_threads). A bun the user chose
-    (a bun-global install or `OMO_RUNTIME=bun`) that is older fails at startup with `OmO needs Bun >= 1.4.0
-    (found X); run \`bun upgrade\`` instead of silently switching runtimes; any other install (npm,
-    project-local, bunx) probes the discovered bun and stays on node when it is older. A process already
-    running on an older bun nobody chose (`resolveBunGuard`) hands off to a real node pinned with
-    `OMO_RUNTIME=node`, or fails with the same message when there is none (#9563). `OMO_RUNTIME=node`
-    always stays on node.
-    POSIX handoffs use `execve` with argv[0], preserving the PID, args and environment without a
-    resident wrapper. Windows, missing execve and thrown execve retain async `runChild`. The fallback forwards `SIGTERM`/`SIGHUP`, waits up to
-    `OMO_SIGNAL_GRACE_MS` (default 10s), then re-raises an ignored signal. It waits for `SIGINT`
-    without forwarding it twice. Never use `spawnSync` for these long-lived handoffs.
   - `bun-bin-shim.js` — `ensureBunBinShim`: prepares a shell/JS prelude in the package-owned
-    entrypoint so `omo` starts without node on PATH (every installed POSIX copy): `bin/omo.js` ships
-    `#!/usr/bin/env node` plus a sh launcher line 2 (bun, then node, else one line and exit 127), and
+    entrypoint so `omo` can start without Node on PATH on POSIX: `bin/omo.js` ships
+    `#!/usr/bin/env node` plus the shell launcher on line 2, and
     preparation swaps ONLY line 1 for `#!/bin/sh`: idempotent, same-directory temp + rename keeping the
     mode, only this user's regular file at `<pkg>/bin/omo.js` (realpath, no symlink out), one stderr
     line on failure, never blocking (`bun-bin-shim-entry-rewrite.test.ts`). Keep line 2 unformatted
-    (`.prettierignore`). Launch
-    and trusted postinstall prepare it (#9293, #15865); bun and npm block that postinstall by
-    default, so `omo update` runs `bun add -g --trust`. Both global bin paths
+    (`.prettierignore`). Launch and trusted postinstall prepare it (#9293, #15865). If install scripts
+    are blocked, a first launch can still prepare the next one. Both global bin paths
     remain Bun-owned symlinks; only marked legacy wrappers for this install are restored to links
-    (#11019). Windows keeps the shipped Node shebang: its npm and bun shims are generated from it,
-    so the shipped file and the package.json bin stay `#!/usr/bin/env node`. A first manual upgrade from an older
+    (#11019). Windows package managers generate shims from the shipped Node shebang. A first manual upgrade from an older
     shim can fail before the new code runs; one new-version launch migrates it for the next update.
   - `diagnostics.js` — the SDK `diagnostics` namespace's one body (`run`, `models`,
     `fixReflectionLock`, `reapStaleEngines`), `// @ts-check` against `diagnostics-contract.d.ts`;
@@ -73,7 +91,7 @@ omo-senpi plugin payload produced by `bun run build:omo-native` (gitignored, nev
 ## CONVENTIONS
 
 - ESM (`"type": "module"`); local JS imports use explicit `.js` extensions; Node built-ins via `node:` prefix.
-- Runtime requires Node >= 24; tests run under Bun.
+- Run the package tests under Bun. See the launcher rules above for the runtime used by `omo`.
 - Paths derive from `import.meta.url` + the agent-dir helpers — never recompose home-directory defaults elsewhere.
 - Setup is plan/classify/consent/write oriented; SQLite stores are read-only inputs.
 
