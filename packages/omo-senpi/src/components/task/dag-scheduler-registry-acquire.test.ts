@@ -56,13 +56,13 @@ describe("DAG scheduler registry acquisition of a pending run", () => {
       let raced = false
       const store: DagFileStore = {
         ...base,
-        withRunLock: (lockedRunId, operation) => {
+        withAsyncJournalLock: (lockedRunId, operation) => {
           if (!raced && lockedRunId === runId) {
             raced = true
             const record = base.readCheckpoint<DagRunRecordV1>(runId)
             if (record !== null) base.writeCheckpoint(runId, change(record))
           }
-          return base.withRunLock(lockedRunId, operation)
+          return base.withAsyncJournalLock(lockedRunId, operation)
         },
       }
       const taskManager = new LongRunningTaskManager()
@@ -81,7 +81,7 @@ describe("DAG scheduler registry acquisition of a pending run", () => {
       const eventsBefore = base.readEvents(runId, 0, { limit: 500 }).events.length
 
       // when
-      registry.ensureScheduled(runId, sessionId)
+      await registry.ensureScheduled(runId, sessionId)
 
       // then
       expect(raced).toBe(true)

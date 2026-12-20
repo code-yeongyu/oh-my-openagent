@@ -43,14 +43,17 @@ export function attachStarted(
 function watchQueuedPromotion(context: SchedulerContext, nodeId: DagNodeId, taskId: string): void {
   disposePromotionWatch(context, nodeId)
   const foldPromotion = (): void => {
-    if (context.suspended || context.cancellationStarted) return
-    if (context.taskManager.get(taskId)?.status !== "running") return
-    disposePromotionWatch(context, nodeId)
-    // A task can terminalize straight from the queue (cancelled/errored before launch); by the
-    // time a stray event lands the node may already be folded, and a terminal node must never be
-    // dragged back to running (that path is reserved for explicit revives).
-    if (nodeById(context.journal.snapshot(), nodeId).state !== "scheduled") return
-    transition(context, nodeId, "running", { kind: "started" })
+    const committed = context.journal.transact(() => {
+      if (context.suspended || context.cancellationStarted) return
+      if (context.taskManager.get(taskId)?.status !== "running") return
+      disposePromotionWatch(context, nodeId)
+      // A task can terminalize straight from the queue. A stray promotion must not revive it.
+      if (nodeById(context.journal.snapshot(), nodeId).state !== "scheduled") return
+      transition(context, nodeId, "running", { kind: "started" })
+    })
+    if (committed instanceof Promise) {
+      void committed.catch((error: unknown) => console.error("DAG queued promotion failed", error))
+    }
   }
   const unsubscribe = context.taskManager.subscribeChild(taskId, foldPromotion)
   context.promotionWatches.set(nodeId, unsubscribe)
@@ -123,9 +126,11 @@ export async function settleOne(context: SchedulerContext, residencyReleased?: P
   })
   if (wake.kind === "cancelled") return false
   if (wake.kind !== "settled") return true
-  if (context.suspended || context.cancellationStarted) return false
-  foldSettlement(context, wake.settled)
-  return true
+  return context.journal.transact(() => {
+    if (context.suspended || context.cancellationStarted) return false
+    foldSettlement(context, wake.settled)
+    return true
+  })
 }
 
 export function foldSettlement(context: SchedulerContext, settled: AttachedTaskSettlement): void {

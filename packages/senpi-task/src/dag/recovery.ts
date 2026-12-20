@@ -22,7 +22,7 @@ import { readDagNodeResult } from "./results"
 import {
   holderProbeOf,
   leaseAfterEvent,
-  releaseDagRunLease,
+  releaseDagRunLeaseAsync,
   type DagRunHolder,
   type DagRunHolderProbe,
 } from "./run-lease"
@@ -94,7 +94,10 @@ export type DagRecovery = {
     pauseSeq: number,
     credential?: ResumeCredential,
   ) => Promise<InstalledDagRun | DagRecoveryOutcome>
-  readonly pauseRunsForShutdown: (parentSessionId: string, held?: DagRunHeldReservations) => readonly DagRunId[]
+  readonly pauseRunsForShutdown: (
+    parentSessionId: string,
+    held?: DagRunHeldReservations,
+  ) => Promise<readonly DagRunId[]>
   readonly resumePausedRuns: (
     parentSessionId: string,
     forkSourceSessionId?: string,
@@ -248,10 +251,11 @@ async function installResumedRun(
   claimed: RecoverableRecord,
 ): Promise<Omit<InstalledDagRun, "release">> {
   return installRecoveredDag(context, claimed, {
-    journal: (record, errors, results) => recoveryJournal(context, record, errors, results),
+    journal: (record, errors, results) =>
+      context.store.withAsyncJournalLock(record.runId, () => recoveryJournal(context, record, errors, results)),
     reconcile: (journal, outputs, errors, results, tasks, awaiting) =>
       reconcileNodes(context, journal, outputs, errors, results, tasks, awaiting),
-    release: () => releaseDagRunLease(context.store, claimed.runId, context.hostPid),
+    release: () => releaseDagRunLeaseAsync(context.store, claimed.runId, context.hostPid),
   })
 }
 
@@ -295,11 +299,18 @@ async function reconcileNodes(
     const resolving = resolveRecoveredNodeTask(context.taskManager, journal.snapshot(), observed, staleLive)
     const resolved = resolving instanceof Promise ? await resolving : resolving
     if (resolved.kind === "fail") {
-      failNode(journal, observed.id, resolved.code, resolved.message, context.now, pendingErrors)
+      const failed = journal.transact(() =>
+        failNode(journal, observed.id, resolved.code, resolved.message, context.now, pendingErrors),
+      )
+      if (failed instanceof Promise) await failed
       continue
     }
     let task = resolved.kind === "task" ? resolved.task : undefined
-    if (task !== undefined && observed.taskId !== task.task_id) attachTask(journal, observed.id, task.task_id)
+    if (task !== undefined && observed.taskId !== task.task_id) {
+      const taskId = task.task_id
+      const attached = journal.transact(() => attachTask(journal, observed.id, taskId))
+      if (attached instanceof Promise) await attached
+    }
     if (resolved.kind === "start") {
       const result = await context.taskManager.startOwned(
         {
@@ -309,17 +320,23 @@ async function reconcileNodes(
         taskOwner(journal.snapshot(), observed.id),
       )
       if (result.kind === "residency_denied") {
-        journal.append(
-          dagNodeTransitionedEvent({
-            nodeId: observed.id,
-            from: "scheduled",
-            to: "pending",
-            reason: { kind: "resumed" },
-          }),
+        const deferred = journal.transact(() =>
+          journal.append(
+            dagNodeTransitionedEvent({
+              nodeId: observed.id,
+              from: "scheduled",
+              to: "pending",
+              reason: { kind: "resumed" },
+            }),
+          ),
         )
+        if (deferred instanceof Promise) await deferred
         continue
       }
-      task = attachStartedOrFail(journal, observed.id, result, context.now, pendingErrors)
+      const attached = journal.transact(() =>
+        attachStartedOrFail(journal, observed.id, result, context.now, pendingErrors),
+      )
+      task = attached instanceof Promise ? await attached : attached
       if (task === undefined && result.kind === "started") {
         startedHere.add(result.task_id)
         task = context.taskManager.get(result.task_id)
@@ -331,20 +348,24 @@ async function reconcileNodes(
       const result = readDagNodeResult({ store: context.store, runId: journal.snapshot().runId, nodeId: observed.id })
       if (result !== null) {
         reusedOutputs.set(observed.id, result.output)
-        transition(journal, observed.id, "completed", pendingErrors)
+        const completed = journal.transact(() => transition(journal, observed.id, "completed", pendingErrors))
+        if (completed instanceof Promise) await completed
         continue
       }
       const transcript = taskId === undefined ? false : hasTranscript(context.store.stateDir, taskId)
-      failNode(
-        journal,
-        observed.id,
-        "resume_task_missing",
-        transcript
-          ? `task ${taskId} has a transcript but no recoverable task owner record`
-          : `task ${taskId ?? "unknown"} and all recovery artifacts are missing`,
-        context.now,
-        pendingErrors,
+      const failed = journal.transact(() =>
+        failNode(
+          journal,
+          observed.id,
+          "resume_task_missing",
+          transcript
+            ? `task ${taskId} has a transcript but no recoverable task owner record`
+            : `task ${taskId ?? "unknown"} and all recovery artifacts are missing`,
+          context.now,
+          pendingErrors,
+        ),
       )
+      if (failed instanceof Promise) await failed
       continue
     }
 
@@ -366,20 +387,27 @@ async function reconcileNodes(
         task.started_at === undefined &&
         (observed.execAttempt ?? 0) < MAX_RECOVERY_READMISSIONS
       ) {
-        context.taskManager.withdrawAdmissions?.([task.task_id])
-        await context.taskManager.cancelTask(task.task_id, "never launched; the DAG node was re-admitted on recovery")
-        journal.append(
-          dagNodeRetriedEvent({
-            nodeId: observed.id,
-            priorTaskId: task.task_id,
-            execAttempt: (observed.execAttempt ?? 0) + 1,
-            promptChanged: false,
-          }),
+        const taskId = task.task_id
+        context.taskManager.withdrawAdmissions?.([taskId])
+        await context.taskManager.cancelTask(taskId, "never launched; the DAG node was re-admitted on recovery")
+        const retried = journal.transact(() =>
+          journal.append(
+            dagNodeRetriedEvent({
+              nodeId: observed.id,
+              priorTaskId: taskId,
+              execAttempt: (observed.execAttempt ?? 0) + 1,
+              promptChanged: false,
+            }),
+          ),
         )
+        if (retried instanceof Promise) await retried
         continue
       }
       if (orphaned !== undefined) {
-        failNode(journal, observed.id, "resume_task_orphaned", orphaned, context.now, pendingErrors)
+        const failed = journal.transact(() =>
+          failNode(journal, observed.id, "resume_task_orphaned", orphaned, context.now, pendingErrors),
+        )
+        if (failed instanceof Promise) await failed
         continue
       }
       context.reattach?.(journal.snapshot().runId, task.task_id)
@@ -389,7 +417,8 @@ async function reconcileNodes(
         continue
       }
       if (observed.state !== "running") {
-        transition(journal, observed.id, "running", pendingErrors)
+        const running = journal.transact(() => transition(journal, observed.id, "running", pendingErrors))
+        if (running instanceof Promise) await running
       }
       reattachedTasks.set(observed.id, task.task_id)
       continue
@@ -407,15 +436,18 @@ async function reconcileNodes(
       observed.state === "scheduled" &&
       (observed.execAttempt ?? 0) < MAX_RECOVERY_READMISSIONS
     ) {
-      const node = nodeById(journal.snapshot(), observed.id)
-      journal.append(
-        dagNodeRetriedEvent({
-          nodeId: observed.id,
-          priorTaskId: task.task_id,
-          execAttempt: (node.execAttempt ?? 0) + 1,
-          promptChanged: false,
-        }),
+      const taskId = task.task_id
+      const retried = journal.transact(() =>
+        journal.append(
+          dagNodeRetriedEvent({
+            nodeId: observed.id,
+            priorTaskId: taskId,
+            execAttempt: (nodeById(journal.snapshot(), observed.id).execAttempt ?? 0) + 1,
+            promptChanged: false,
+          }),
+        ),
       )
+      if (retried instanceof Promise) await retried
       continue
     }
     // The lifecycle gave up a revival before recovery read the child: fold it in the scheduler, exactly as
@@ -424,7 +456,11 @@ async function reconcileNodes(
       awaitingRevival.set(observed.id, task.task_id)
       continue
     }
-    foldTaskOutcome(context, journal, observed.id, task, pendingErrors, pendingTerminalResults)
+    const terminal = task
+    const folded = journal.transact(() =>
+      foldTaskOutcome(context, journal, observed.id, terminal, pendingErrors, pendingTerminalResults),
+    )
+    if (folded instanceof Promise) await folded
   }
 }
 

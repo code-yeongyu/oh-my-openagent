@@ -29,10 +29,10 @@ const flipAtLock =
     }
     return {
       ...base,
-      withRunLock: (lockedRunId, operation) => {
-        if (lockedRunId !== runId) return base.withRunLock(lockedRunId, operation)
+      withAsyncJournalLock: (lockedRunId, operation) => {
+        if (lockedRunId !== runId) return base.withAsyncJournalLock(lockedRunId, operation)
         if (!after) flip()
-        const result = base.withRunLock(lockedRunId, operation)
+        const result = base.withAsyncJournalLock(lockedRunId, operation)
         // A well-behaved process takes the run only while no live holder names it.
         if (after && base.readCheckpoint<Leased>(runId)?.leaseHolderPid !== THIS_HOST) flip()
         return result

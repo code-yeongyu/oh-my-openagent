@@ -40,17 +40,20 @@ async function performCancellation(context: SchedulerContext, reason?: string): 
       new Set(context.attachedTaskIds.values()),
       reason,
     )
-    const cancelledNodeIds: DagNodeId[] = []
-    for (const node of context.journal.snapshot().nodes) {
-      if (TERMINAL_NODE_STATES.has(node.state)) continue
-      transition(context, node.id, "cancelled", { kind: "cancelled" })
-      cancelledNodeIds.push(node.id)
-    }
-    const cancelled = context.journal.snapshot()
-    context.journal.append(
-      Object.assign(dagRunCancelledEvent({ reason, counts: countNodes(cancelled.nodes) }), { cancelledNodeIds }),
-    )
-    context.attachedTaskIds.clear()
+    const committed = context.journal.transact(() => {
+      const cancelledNodeIds: DagNodeId[] = []
+      for (const node of context.journal.snapshot().nodes) {
+        if (TERMINAL_NODE_STATES.has(node.state)) continue
+        transition(context, node.id, "cancelled", { kind: "cancelled" })
+        cancelledNodeIds.push(node.id)
+      }
+      const cancelled = context.journal.snapshot()
+      context.journal.append(
+        Object.assign(dagRunCancelledEvent({ reason, counts: countNodes(cancelled.nodes) }), { cancelledNodeIds }),
+      )
+      context.attachedTaskIds.clear()
+    })
+    if (committed instanceof Promise) await committed
     if (failure !== undefined) throw failure
   } finally {
     context.resolveCancellationCompleted()
