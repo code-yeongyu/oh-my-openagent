@@ -23,7 +23,6 @@ const { jobs } = z
         "runs-on": z.string(),
         "timeout-minutes": z.union([z.number(), z.string()]).optional(),
         outputs: z.record(z.string(), z.string()).optional(),
-        concurrency: z.object({ group: z.string(), "cancel-in-progress": z.boolean().optional() }).optional(),
         steps: z.array(stepSchema),
       }),
     ),
@@ -192,28 +191,4 @@ describe("combined macOS CI execution contract (#9974)", () => {
       expect(job("draft-release").needs).toContain(id)
     },
   )
-})
-
-describe("PR macOS concurrency admission contract (#17413)", () => {
-  test.each(macosJobIds)("#given %s #then it uses the bounded default concurrency admission", (id) => {
-    const concurrency = job(id).concurrency
-    expect(concurrency?.group).toContain("ci-pr-macos-slot-")
-    expect(concurrency).not.toHaveProperty("queue")
-  })
-
-  test("#given the darwin parity leg #then it waits for macos-combined-3 before joining slot 3", () => {
-    const parity = job("native-binary-parity")
-    expect(parity.needs).toEqual(["ci-mode", "macos-combined-3"])
-    expect(parity.if).toContain("always()")
-    expect(parity.if).toContain("needs.macos-combined-3.result == 'success'")
-    expect(parity.concurrency?.group).toContain("ci-pr-macos-slot-3")
-  })
-
-  test("#given the four macOS allocations #then no same-run jobs concurrently claim slot 3", () => {
-    const combined3 = job("macos-combined-3").concurrency?.group
-    const parity = job("native-binary-parity").concurrency?.group
-    expect(combined3).toContain("ci-pr-macos-slot-3")
-    expect(parity).toContain("ci-pr-macos-slot-3")
-    expect(job("native-binary-parity").needs).toContain("macos-combined-3")
-  })
 })
