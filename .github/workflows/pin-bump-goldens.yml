@@ -34,6 +34,10 @@ jobs:
     # The runner of ci.yml senpi-eq (ci-mode's linux_runner), which compares these goldens.
     runs-on: ${{ github.repository == 'code-yeongyu/oh-my-openagent' && (github.event_name != 'pull_request' || github.event.pull_request.head.repo.full_name == github.repository) && 'instabox-large' || 'ubuntu-26.04' }}
     timeout-minutes: 40
+    permissions:
+      contents: read
+      issues: write
+      pull-requests: write
     outputs:
       stale: ${{ steps.goldens.outputs.stale }}
       changed: ${{ steps.pin.outputs.changed }}
@@ -56,19 +60,10 @@ jobs:
           echo "version=$head" >> "$GITHUB_OUTPUT"
           echo "changed=$([ "$base" != "$head" ] && echo true || echo false)" >> "$GITHUB_OUTPUT"
 
-      - name: Mint GitHub App token for pull-request gating
-        if: steps.pin.outputs.changed == 'true'
-        id: app-token
-        uses: actions/create-github-app-token@f418cff399f7aef4c2f0ad47e25ca7a6abbdd6fc # v3.4.0
-        with:
-          app-id: ${{ secrets.OMO_BUNDLE_BOT_APP_ID }}
-          private-key: ${{ secrets.OMO_BUNDLE_BOT_PRIVATE_KEY }}
-          permission-pull-requests: write
-
       - name: Hold pin-bump pull request during golden recording
         if: steps.pin.outputs.changed == 'true'
         env:
-          GH_TOKEN: ${{ steps.app-token.outputs.token }}
+          GH_TOKEN: ${{ github.token }}
           PR_NUMBER: ${{ github.event.pull_request.number }}
         run: |
           set -euo pipefail
@@ -157,6 +152,10 @@ jobs:
     if: needs.record.outputs.changed == 'true' && github.event.pull_request.head.repo.full_name == github.repository
     runs-on: ubuntu-24.04
     timeout-minutes: 10
+    permissions:
+      contents: read
+      issues: write
+      pull-requests: write
     steps:
       # Contents write only; the token is revoked when the job ends.
       - id: app-token
@@ -198,7 +197,7 @@ jobs:
       - name: Release pin-bump hold after committed freshness pass
         if: needs.record.outputs.changed == 'true'
         env:
-          GH_TOKEN: ${{ steps.app-token.outputs.token }}
+          GH_TOKEN: ${{ github.token }}
           PR_NUMBER: ${{ github.event.pull_request.number }}
         run: |
           set -euo pipefail
