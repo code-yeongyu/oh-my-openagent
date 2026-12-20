@@ -1,8 +1,8 @@
 //! The agent cursor's one motion planner (IS row 52, ADP-65). A pure function of a report, the
 //! point the cursor is at and the display: it returns the timed path every overlay renderer draws,
 //! sampled at the display's refresh rate, and the renderer adds no timing of its own. It never
-//! moves the operating system's pointer and never holds an input send: the report goes out before
-//! the send and the renderer animates on its own clock. Times are milliseconds on the caller's
+//! moves the operating system's pointer. The funnel waits for planned travel, not for a renderer
+//! acknowledgement. Times are milliseconds on the caller's
 //! clock; positions are backing pixels and distances are converted to points through the scale.
 
 use std::cmp::Ordering;
@@ -131,6 +131,30 @@ pub enum Travel {
     },
 }
 
+impl Travel {
+    pub(crate) fn from_rest(distance: Points, reduced_motion: bool) -> Self {
+        let table = MotionTable::shipped();
+        if reduced_motion {
+            Self::Fade {
+                duration_ms: table.fade_ms,
+            }
+        } else if distance < Points(CursorLook::shipped().footprint_pt) {
+            Self::Place
+        } else {
+            Self::Glide {
+                duration_ms: table.glide_ms(distance),
+            }
+        }
+    }
+
+    pub(crate) const fn duration_ms(self) -> f64 {
+        match self {
+            Self::Place => 0.0,
+            Self::Glide { duration_ms } | Self::Fade { duration_ms } => duration_ms,
+        }
+    }
+}
+
 /// One drawn frame.
 #[derive(Debug, Clone, Copy, PartialEq)]
 pub struct Sample {
@@ -156,19 +180,8 @@ pub struct Plan {
 impl Plan {
     #[must_use]
     pub fn new(from: PixelPoint, report: &Report, display: &Display) -> Self {
-        let table = MotionTable::shipped();
         let distance = display.scale.to_points(from.distance(report.to));
-        let travel = if display.reduced_motion {
-            Travel::Fade {
-                duration_ms: table.fade_ms,
-            }
-        } else if distance < Points(CursorLook::shipped().footprint_pt) {
-            Travel::Place
-        } else {
-            Travel::Glide {
-                duration_ms: table.glide_ms(distance),
-            }
-        };
+        let travel = Travel::from_rest(distance, display.reduced_motion);
         Self {
             from,
             to: report.to,
@@ -243,12 +256,7 @@ impl Plan {
 
     #[must_use]
     pub fn end_ms(&self) -> f64 {
-        match self.travel {
-            Travel::Place => self.start_ms,
-            Travel::Glide { duration_ms } | Travel::Fade { duration_ms } => {
-                self.start_ms + duration_ms
-            }
-        }
+        self.start_ms + self.travel.duration_ms()
     }
 
     /// Every frame from the report to the end of the travel, at the display's refresh rate. The

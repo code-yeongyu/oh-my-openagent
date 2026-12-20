@@ -3,8 +3,8 @@ import { THREAD_ERROR_CODES } from "../thread/errors"
 import type { RemoteFailure } from "./types"
 
 /**
- * The one code list of the remote module (design v8-core r2, B1): the thread taxonomy's codes with their names unchanged
- * (thread/errors.ts), plus exactly the codes below. `unsupported` is reused with `details.feature`.
+ * Remote wire codes include every thread code a peer can return, including historical ones.
+ * The device SDK also uses `transport_closed` for a lost connection.
  */
 export const REMOTE_CODES = [
   ...THREAD_ERROR_CODES,
@@ -62,6 +62,7 @@ const LOCAL_API_CODES: Readonly<Record<LocalApiCode, Mapped>> = {
   client_proof_invalid: { code: "device_unavailable" },
   plan_required: { code: "relay_requires_paid_plan" },
   forbidden: { code: "scope_denied" },
+  device_offline: { code: "device_offline" },
   peer_not_found: { code: "not_found", details: { kind: "device" } },
   peer_not_session_client: { code: "not_found", details: { kind: "device" } },
   session_not_found: { code: "not_found", details: { kind: "session" } },

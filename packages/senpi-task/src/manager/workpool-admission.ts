@@ -122,6 +122,7 @@ export function createWorkpoolAdmission(ports: PoolManagerPorts): WorkpoolAdmiss
             record === undefined ||
             record.parent_session_id !== pool.parent_session_id ||
             record.notification.run_epoch !== worker.run_epoch ||
+            record.revive_delivery_uncertain !== undefined ||
             nextRunEpoch(record) !== epoch ||
             (!isColdRevivalCandidate(record) &&
               messageability(record.status, record.residency_state, record.execution_mode, record.killed) !==

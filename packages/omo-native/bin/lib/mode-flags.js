@@ -4,6 +4,9 @@
 // chat launch. A flag after `--` is prompt text, not a mode.
 export const ENGINE_PROTOCOL_MODE_FLAGS = Object.freeze(["--hand", "--headless"])
 
+/** Must equal the engine's `INTERNAL_SUPERVISOR_ROUTE_FLAG` (`modes/rpc/supervisor-route.ts`). */
+export const INTERNAL_SUPERVISOR_FLAG = "--internal-rpc-host-supervisor"
+
 /** @param {readonly string[]} args */
 export function isEngineProtocolMode(args) {
   const end = args.indexOf("--")

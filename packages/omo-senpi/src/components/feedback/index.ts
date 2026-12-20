@@ -34,23 +34,29 @@ export interface FeedbackComponentOptions {
   readonly watchStopSignals?: (stop: () => void) => void
 }
 
-const CRASH_PROMPT =
-  "OmO stopped unexpectedly last time. Send a problem report to the OmO team? You see exactly what is sent before anything goes."
-const SEND_CRASH_REPORT = "Send a report"
-const NOT_NOW = "Not now"
-const DONT_ASK_AGAIN = "Don't ask again"
+// A notice, never a dialog: a terminal an orchestrator starts gets its task typed in right after start, and a dialog
+// opened at first paint would take that input (oh-my-openagent#17092).
+const CRASH_NOTICE =
+  "OmO stopped unexpectedly last time. Run /bug to send a problem report; you see exactly what is sent before anything goes."
 
 const crashSectionText = (exits: readonly AbnormalExit[]): string =>
   exits.map((exit) => `An OmO session started ${exit.startedAt} ended without a clean exit.`).join("\n")
 
 // SIGHUP (terminal closed) and SIGTERM are deliberate stops, not crashes. Once the listener is gone the signal is raised
-// again so the process still ends the way it would have without it.
+// again so the process still ends the way it would have without it. Every /new, /resume and reload registers this
+// component again, so the process keeps one listener pair that stops the latest generation's marker: a pair per
+// generation would pin each retired generation for the life of the process.
+let stopTrackedProcess: (() => void) | undefined
+const onStopSignal = (signal: "SIGHUP" | "SIGTERM"): void => {
+  stopTrackedProcess?.()
+  if (process.listenerCount(signal) === 0) process.kill(process.pid, signal)
+}
+const stopSignalListeners = { SIGHUP: () => onStopSignal("SIGHUP"), SIGTERM: () => onStopSignal("SIGTERM") }
 const watchProcessStopSignals = (stop: () => void): void => {
+  stopTrackedProcess = stop
   for (const signal of ["SIGHUP", "SIGTERM"] as const) {
-    process.once(signal, () => {
-      stop()
-      if (process.listenerCount(signal) === 0) process.kill(process.pid, signal)
-    })
+    const listener = stopSignalListeners[signal]
+    if (!process.listeners(signal).includes(listener)) process.once(signal, listener)
   }
 }
 
@@ -91,6 +97,8 @@ export function createFeedbackComponent(options: FeedbackComponentOptions = {}):
         now: options.crashMarker?.now ?? options.now ?? (() => new Date()),
       })
       let trackingThisProcess = false
+      // The stopped runs the notice named; the next /bug in this process reports them, once.
+      let unreportedExits: readonly AbnormalExit[] = []
       const liveSessions = new Map<string, SessionLike>()
       let latestSessionId: string | undefined
       pi.on("session_start", (_payload, ctx) => {
@@ -196,17 +204,18 @@ export function createFeedbackComponent(options: FeedbackComponentOptions = {}):
         })
       }
 
-      const askAboutAbnormalExit = async (exits: readonly AbnormalExit[], ctx: unknown): Promise<void> => {
+      const offerAbnormalExitReport = (exits: readonly AbnormalExit[], ctx: unknown): void => {
         const ui = Reflect.get(Object(ctx), "ui") as FeedbackCommandUi | undefined
         if (ui === undefined) return
-        const choice = await ui.select(CRASH_PROMPT, [SEND_CRASH_REPORT, NOT_NOW, DONT_ASK_AGAIN])
-        if (choice === DONT_ASK_AGAIN) {
-          crashMarker.disableAsking()
-          ui.notify("OmO won't ask again. You can still report a problem anytime with /bug.", "info")
-          return
-        }
-        if (choice !== SEND_CRASH_REPORT) return
-        await runCommand("bug", "", ctx, { sections: [{ id: "crash", text: crashSectionText(exits) }] })
+        unreportedExits = exits
+        ui.notify(CRASH_NOTICE, "info")
+      }
+
+      const reportBug = (args: string, ctx: unknown): Promise<void> => {
+        const exits = unreportedExits
+        unreportedExits = []
+        if (exits.length === 0) return runCommand("bug", args, ctx)
+        return runCommand("bug", args, ctx, { sections: [{ id: "crash", text: crashSectionText(exits) }] })
       }
 
       function trackThisProcess(ctx: unknown): void {
@@ -220,7 +229,9 @@ export function createFeedbackComponent(options: FeedbackComponentOptions = {}):
         }
         ;(options.watchStopSignals ?? watchProcessStopSignals)(() => crashMarker.markStopped())
         if (exits.length === 0 || crashMarker.askingDisabled()) return
-        deferUntilAfterFirstPaint(componentCtx, "feedback crash report prompt", () => askAboutAbnormalExit(exits, ctx))
+        deferUntilAfterFirstPaint(componentCtx, "feedback crash report notice", () =>
+          offerAbnormalExitReport(exits, ctx),
+        )
       }
 
       pi.registerCommand("feedback", {
@@ -231,7 +242,7 @@ export function createFeedbackComponent(options: FeedbackComponentOptions = {}):
       pi.registerCommand("bug", {
         description: "Report a problem to the OmO team",
         argumentHint: "[what went wrong]",
-        handler: (args: string, ctx: unknown) => runCommand("bug", args, ctx),
+        handler: reportBug,
       })
     },
   }

@@ -84,12 +84,14 @@ names the `device` that answered, with no local `message_seq` or `endpoint_kind`
 (principal `cli:<uid>`) never is, so it answers `caller_context_missing` here. Without
 `--all-scope` only sessions in the current directory's workspace resolve (the
 same rule the agent tools apply); an id outside it is `scope_denied`. `--idempotency-key` on a
-mutation replays the first result instead of acting twice (`deduplicated: true`); reusing a key
-with other arguments is `idempotency_conflict`.
+mutation replays the first result instead of acting twice (`deduplicated: true`). A repeated
+`send` to another device also reports this flag when the device supplied no usable delivery ID.
+In that case the replay returns `outcome.kind: "outcome_unavailable"` and omits `delivery_id`.
+Reusing a key with other arguments is `idempotency_conflict`.
 
 ## Sending
 
-A `send` delivers as `cli:<uid>`. `--mode auto` (the default) steers a running turn:
+A local `send` delivers as `cli:<uid>`. `--mode auto` (the default) steers a running turn:
 the message enters the turn in flight, as typing into its terminal does, with that running turn as
 its expected turn (`delivery.kind: "steer"`, `effective_mode: "steer"`). On an idle session it
 starts a turn (`effective_mode: "start"`, and `effective=start` in the delivery header the receiver reads). The result's
@@ -137,7 +139,7 @@ Every send is checked against fixed budgets, which no setting raises:
 
 | Guard | Limit | Answer |
 | --- | --- | --- |
-| Message size | 1 MiB for `send` | `message_too_large` |
+| Message size | 32 KiB (32,768 UTF-8 bytes) across thread tools, SDK and CLI (`send`, `create` prompt, `handoff`); 1 MiB independent gateway engine safety bound | `message_too_large` |
 | Backlog of one target | 128 undelivered follow-up/auto messages or 1 MiB; steers have their own 16 / 256 KiB; an expired message no longer counts, also while the target is not running | `queue_full` (details: held count, how many the session holds vs the gateway, oldest age, reason, `target_running`, and `frees_at`: when the oldest queued message expires and frees a slot) |
 | One sender to one target (the loop guard) | bursts of 8, then one every 5 s | `pair_loop_guard` with `burst`, `window_ms` and `retry_after_ms` |
 | One causal chain (a message and the messages it caused) | no count limit; each delivery records its hop | - |
@@ -333,7 +335,7 @@ every other subcommand prints the full result.
 | Subcommand | `--json` on success |
 | --- | --- |
 | `list` | `[{thread, name, state: opening\|running\|idle\|inactive\|archived, model?: {provider, id}, status: live\|resumable (deprecated: resumable exactly when no engine holds the thread), machine?, cwd, created_at, updated_at: <ISO 8601 string>\|null, link, surface?: tui\|desktop\|child\|daemon, as_of?, controls?, error_note?, device?, alias?}]`; `--state` (repeatable or comma-separated) picks the states listed, and the default lists every state except `archived`; a thread its engine closed stays listed `inactive` from its session file (the newest 200 files in scope); `thread` is the address `read` and `send` take back. Live and degraded rows use the same bounded final-record policy, so `updated_at` is null rather than an older timestamp when the final complete valid entry's timestamp cannot be proved. After live and degraded rows are combined, the public list sorts known `updated_at` newest first, then unknown activity last, with `thread` ascending for ties. Routing ids, socket and session-file paths are not shown (#14044) |
-| `send` | `{kind:"ok", thread, delivery_id, message_seq, delivery: {kind: follow_up\|queued_offline\|new_turn\|steer, ...}, effective_mode: start\|steer\|follow_up (the requested mode while it waits for a receiver), endpoint_kind: rpc_host\|tui\|null, deduplicated}` |
+| `send` | `{kind:"ok", thread, delivery: {kind: follow_up\|queued_offline\|new_turn\|steer, ...}, deduplicated, effective_mode?: start\|steer\|follow_up, outcome?}`. Local sends include `delivery_id` and `message_seq`. The first local result also names the `endpoint_kind: rpc_host\|tui\|null`. While a delivery waits for a receiver, `effective_mode` can be the requested mode, including `auto`. Sends to another device name the `device`. They include `delivery_id` only when the device supplies a valid ID. |
 | `read` | `{kind:"ok", thread, link, items: [{seq, role: user\|assistant\|tool\|system, content}], truncated, next_cursor?, source, source_incomplete?, error_note?}` |
 
 A failure is `{kind:"error", error: {code, message, next_action, details?}}`; the code is one of

@@ -19,7 +19,7 @@ export interface CwdGroup {
 
 async function scanForCwd(file: SessionHistoryFile, size: number, budget: MetadataReadBudget): Promise<string | null> {
   const decoder = new TextDecoder()
-  let remaining = ""
+  const fragments: Array<string> = []
   let bytesRead = 0
   let recordsRead = 0
   const maxBytes = Math.min(MAX_TRANSCRIPT_SCAN_BYTES, size)
@@ -32,8 +32,15 @@ async function scanForCwd(file: SessionHistoryFile, size: number, budget: Metada
     budget.recordsRemaining -= 1
     return true
   }
+  const finishRecord = (tail: string) => {
+    if (fragments.length === 0) return tail
+    fragments.push(tail)
+    const record = fragments.join("")
+    fragments.length = 0
+    return record
+  }
   const readLastRecord = () => {
-    const record = remaining + decoder.decode()
+    const record = finishRecord(decoder.decode())
     return record.length === 0 || !reserveRecord() ? null : extractCwdFromLine(record.trim())
   }
   while (bytesRead < maxBytes) {
@@ -47,14 +54,16 @@ async function scanForCwd(file: SessionHistoryFile, size: number, budget: Metada
     const next = await file.read(readSize)
     if (next === null) return readLastRecord()
     bytesRead += next.byteLength
-    remaining += decoder.decode(next, { stream: true })
-    const lines = remaining.split("\n")
-    remaining = lines.pop() ?? ""
-    for (const line of lines) {
+    // A snapshot can span many reads. Search only the new text and assemble each record once.
+    const chunk = decoder.decode(next, { stream: true })
+    let start = 0
+    for (let end = chunk.indexOf("\n"); end !== -1; end = chunk.indexOf("\n", start)) {
       if (!reserveRecord()) return null
-      const cwd = extractCwdFromLine(line.trim())
+      const cwd = extractCwdFromLine(finishRecord(chunk.slice(start, end)).trim())
       if (cwd !== null) return cwd
+      start = end + 1
     }
+    if (start < chunk.length) fragments.push(chunk.slice(start))
   }
   if (bytesRead < size) {
     budget.truncated = true

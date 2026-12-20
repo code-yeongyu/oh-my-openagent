@@ -197,6 +197,14 @@ export function remotePort(recorder: Recorder): {
               "aliases.clear",
               { thread: input.session_id, alias: input.alias },
             ],
+            transfer: (input: { alias: string; to: { session_id: string }; expected_from?: string }) => [
+              "aliases.move",
+              {
+                thread: input.to.session_id,
+                alias: input.alias,
+                ...(input.expected_from === undefined ? {} : { from: input.expected_from }),
+              },
+            ],
             resolve: (alias: string) => ["aliases.resolve", { alias }],
             aliasesOf: (ids: readonly string[]) => ["aliases.resolve", { threads: ids }],
           },
