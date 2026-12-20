@@ -135,3 +135,41 @@ fn null_mode_refusal_does_not_start_a_cell() {
     assert!(session.click(click("legacy")).expect("no cell").0.is_none());
     assert!(!run.sink.is_empty());
 }
+
+#[test]
+fn final_marker_refusal_blocks_the_tail_even_after_storage_recovers() {
+    let run = Run::new();
+    let mut session = Session::for_roots(Box::new(run.fake()), &run.roots());
+    session
+        .open(params(json!({"reportMode":"object"})))
+        .expect("open");
+    session.stop_path_start(params(json!({})));
+    session.capture_frame("101", true, None).expect("frame");
+    session.click(click("first")).expect("delivered");
+    let sent = run.sink.lines();
+    assert!(!sent.is_empty());
+
+    let markers = run.dir.path().join("markers");
+    let saved = run.dir.path().join("saved");
+    std::fs::rename(&markers, &saved).expect("move marker directory");
+    std::fs::write(&markers, b"not a directory").expect("block marker writes");
+    let second = session.click(click("second")).expect_err("marker refused");
+    assert_eq!(
+        wire(&second),
+        ("TransactionFailed", Some("marker_unavailable"))
+    );
+    assert_eq!(run.sink.lines(), sent);
+    std::fs::remove_file(&markers).expect("remove obstruction");
+    std::fs::rename(saved, markers).expect("restore marker directory");
+
+    for id in ["third", "fourth"] {
+        let blocked = session.click(click(id)).expect_err("stopped cell");
+        assert_eq!(wire(&blocked), ("ControlRequired", Some("needs_observe")));
+    }
+    assert_eq!(run.sink.lines(), sent);
+    session
+        .observe(params(json!({"target":"101"})))
+        .expect("read");
+    session.click(click("after")).expect("marker works again");
+    assert!(run.sink.lines().len() > sent.len());
+}
