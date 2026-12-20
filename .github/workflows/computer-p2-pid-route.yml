@@ -80,9 +80,7 @@ jobs:
         run: |
           set -euo pipefail
           test "${{ needs.probe.result }}" = success
-          printf 'row\timage\tverdict\n' > fresh.tsv
-          cat fragments/*/*.tsv | tail -n +2 >> fresh.tsv
-          bun script/qa/computer/probes/hosted-macos-p2-baseline.ts script/qa/computer/probes/hosted-macos-p2-baseline.tsv fresh.tsv
+          bun script/qa/computer/probes/hosted-macos-p2-baseline.ts script/qa/computer/probes/hosted-macos-p2-baseline.tsv fragments/*/*.tsv > fresh.tsv
       - name: Upload merged allowlisted TSV
         if: always()
         uses: actions/upload-artifact@v7
