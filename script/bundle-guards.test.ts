@@ -69,7 +69,7 @@ function runGate(
   base: string,
   env: Record<string, string | undefined> = process.env,
   head = "HEAD",
-): { exitCode: number; output: string } {
+): { exitCode: number | null; output: string } {
   const result = Bun.spawnSync([process.execPath, cli, "--base", base, "--head", head], {
     cwd: root,
     env,

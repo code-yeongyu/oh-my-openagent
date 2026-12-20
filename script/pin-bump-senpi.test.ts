@@ -3,7 +3,13 @@ import { spawnSync } from "node:child_process"
 import { cpSync, mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs"
 import { tmpdir } from "node:os"
 import { join } from "node:path"
-import { updatePinManifestText } from "./pin-bump-senpi.mjs"
+import {
+  assertSenpiLockIntegrity,
+  assertSingleSenpiAiVersion,
+  installCommittedSenpi,
+  updatePinManifestText,
+  writeRuntimeBuildGolden,
+} from "./pin-bump-senpi.mjs"
 
 const scratch: string[] = []
 afterEach(() => {
@@ -77,6 +83,52 @@ describe("REG-016 atomic Senpi pin bump", () => {
     expect(updatePinManifestText("{}", "2026.12.19-12")).toBeUndefined()
   })
 
+  test("real Bun boundary: force refreshes a same-version tarball after stale content", () => {
+    const root = mkdtempSync(join(tmpdir(), "reg016-bun-boundary-"))
+    scratch.push(root)
+    const builds = ["old-build", "new-build"].map((buildId, index) => {
+      const source = join(root, `senpi-${index}`)
+      mkdirSync(join(source, "dist/bundle"), { recursive: true })
+      writeFileSync(
+        join(source, "package.json"),
+        JSON.stringify({ name: "@code-yeongyu/senpi", version: "2026.12.20-11" }),
+      )
+      writeFileSync(join(source, "dist/bundle/runtime-manifest.json"), JSON.stringify({ buildId }))
+      const packed = spawnSync("npm", ["pack", "--silent"], { cwd: source, encoding: "utf8" })
+      expect(packed.status, packed.stderr).toBe(0)
+      return join(source, packed.stdout.trim())
+    })
+    writeFileSync(
+      join(root, "package.json"),
+      JSON.stringify({ dependencies: { "@code-yeongyu/senpi": `file:${builds[0]}` } }),
+    )
+    expect(spawnSync("bun", ["install"], { cwd: root, encoding: "utf8" }).status).toBe(0)
+    const installedPackage = join(root, "node_modules/@code-yeongyu/senpi")
+    const installedManifest = join(installedPackage, "dist/bundle/runtime-manifest.json")
+    expect(JSON.parse(readFileSync(installedManifest, "utf8")).buildId).toBe("old-build")
+    writeFileSync(
+      join(root, "package.json"),
+      JSON.stringify({ dependencies: { "@code-yeongyu/senpi": `file:${builds[1]}` } }),
+    )
+    expect(spawnSync("bun", ["install", "--lockfile-only"], { cwd: root, encoding: "utf8" }).status).toBe(0)
+    expect(JSON.parse(readFileSync(installedManifest, "utf8")).buildId).toBe("old-build")
+    expect(() => installCommittedSenpi(root, "2026.12.20-11")).not.toThrow()
+    expect(JSON.parse(readFileSync(installedManifest, "utf8")).buildId).toBe("new-build")
+  })
+
+  test("fails closed when the lockfile entry or integrity is missing", () => {
+    const root = mkdtempSync(join(tmpdir(), "reg016-lock-integrity-"))
+    scratch.push(root)
+    writeFileSync(join(root, "bun.lock"), "{}\n")
+    expect(() => assertSenpiLockIntegrity(root, "2026.12.20-11")).toThrow(
+      "bun.lock has no entry for @code-yeongyu/senpi@2026.12.20-11",
+    )
+    writeFileSync(join(root, "bun.lock"), `"@code-yeongyu/senpi": ["@code-yeongyu/senpi@2026.12.20-11", ""]\n`)
+    expect(() => assertSenpiLockIntegrity(root, "2026.12.20-11")).toThrow(
+      "bun.lock has no integrity for @code-yeongyu/senpi@2026.12.20-11",
+    )
+  })
+
   test("RED -> GREEN: the workflow writer fixes a stale buildId and freshness passes before commit", () => {
     const { root, golden } = fixture()
     const red = runFreshness(root)
@@ -94,7 +146,6 @@ describe("REG-016 atomic Senpi pin bump", () => {
     expect(green.status).toBe(0)
     expect(`${green.stdout}${green.stderr}`).toContain("3 pass")
   })
-
   test("the bot can re-record a stale build when the PR already updated every pin", () => {
     const { root, scripts, qa, golden } = fixture()
     const version = "2026.12.19-13"
@@ -151,5 +202,13 @@ describe("REG-016 atomic Senpi pin bump", () => {
       buildId: "installed",
     })
     expect(replay.stderr).toContain("3 pass")
+  })
+  test("fails closed when bun.lock contains multiple senpi-ai versions", () => {
+    const { root } = fixture()
+    writeFileSync(
+      join(root, "bun.lock"),
+      '"@earendil-works/pi-ai": ["@code-yeongyu/senpi-ai@2026.12.20-11"],\n"other": ["@code-yeongyu/senpi-ai@2026.12.20-12"],',
+    )
+    expect(() => assertSingleSenpiAiVersion(root, "2026.12.20-12")).toThrow(/mismatched/)
   })
 })

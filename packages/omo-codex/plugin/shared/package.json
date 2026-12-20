@@ -13,9 +13,9 @@
 		"typecheck": "tsc --noEmit"
 	},
 	"devDependencies": {
-		"@types/node": "^26.6.2",
-		"bun-types": "1.4.4",
-		"typescript": "^7.0.2"
+		"@types/node": "^26.6.12",
+		"bun-types": "1.5.0",
+		"typescript": "^7.1.2"
 	},
 	"engines": {
 		"node": ">=20.0.0"

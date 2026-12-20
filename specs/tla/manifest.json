@@ -2,6 +2,43 @@
   "version": 1,
   "models": [
     {
+      "id": "omo-native-bun-runtime",
+      "spec": "specs/tla/omo-native-bun-runtime.tla.ts",
+      "watch": [
+        "packages/omo-native/bin/lib/bun-runtime.js",
+        "packages/omo-native/test/bun-runtime-decision.test.ts"
+      ],
+      "description": "Native Bun version selection, explicit overrides, old-Bun refusal and one-way Node fallback"
+    },
+    {
+      "id": "omo-native-child",
+      "spec": "specs/tla/omo-native-child.tla.ts",
+      "watch": [
+        "packages/omo-native/bin/lib/child-process.js",
+        "packages/omo-native/bin/lib/launcher.js",
+        "packages/omo-native/bin/lib/bun-runtime.js",
+        "packages/omo-native/test/child-process-signal.test.ts",
+        "packages/omo-native/test/child-process-before-signal-exit.test.ts"
+      ],
+      "description": "Async child signal forwarding, grace ownership and single settlement across pipe drain"
+    },
+    {
+      "id": "omo-native-drain",
+      "spec": "specs/tla/omo-native-drain.tla.ts",
+      "watch": [
+        "packages/omo-native/bin/lib/daemon.js",
+        "packages/omo-native/bin/lib/daemon-args.js",
+        "packages/omo-native/bin/lib/daemon-operations.js",
+        "packages/omo-native/bin/lib/daemon-status.js",
+        "packages/omo-native/bin/lib/daemon-stop-budget.js",
+        "packages/omo-native/test/daemon-drain-inventory.test.ts",
+        "packages/omo-native/test/daemon-drain-wait.test.ts",
+        "packages/omo-native/test/daemon-operations.test.ts",
+        "packages/omo-native/test/daemon-stop-budget.test.mjs"
+      ],
+      "description": "Stop-all wait target selection, refusal, ownership evidence and bounded polling"
+    },
+    {
       "id": "workpool-ack-reconcile",
       "spec": "specs/tla/workpool-ack-reconcile.tla.ts",
       "watch": [
@@ -18,10 +55,38 @@
       "description": "Final workpool offers after refused admission, lost worker acknowledgments and late yields"
     },
     {
+      "id": "omo-native-versioned-install",
+      "spec": "specs/tla/omo-native-versioned-install.tla.ts",
+      "watch": [
+        "packages/omo-native/bin/lib/versioned-install.js",
+        "packages/omo-native/bin/lib/versioned-leftovers.js",
+        "packages/omo-native/bin/lib/bun-runtime.js",
+        "packages/omo-native/bin/lib/path-omo.js",
+        "packages/omo-native/bin/lib/install-calls.js",
+        "packages/omo-native/test/self-update-versioned-install.test.ts",
+        "packages/omo-native/test/install-cancellation-publish.test.ts"
+      ],
+      "description": "Single-writer Bun version staging, verified adoption, cancellation, rollback retention and final launcher check"
+    },
+    {
+      "id": "omo-native-flat-adoption",
+      "spec": "specs/tla/omo-native-flat-adoption.tla.ts",
+      "watch": [
+        "packages/omo-native/bin/lib/agent-dir.js",
+        "packages/omo-native/bin/lib/launcher.js",
+        "packages/omo-native/compile-entry.ts",
+        "packages/omo-native/test/agent-dir.test.ts",
+        "packages/omo-native/test/launcher.test.ts",
+        "packages/omo-native/test/compile-entry.test.ts"
+      ],
+      "description": "Two Native launches, one-time flat settings adoption, backup, repair and marker ordering"
+    },
+    {
       "id": "remote-watch-stop",
       "spec": "specs/tla/remote-watch-stop.tla.ts",
       "watch": [
         "packages/omo-senpi/src/components/thread/remote/remote-watch.ts",
+        "packages/omo-senpi/src/components/thread/remote/session-state.ts",
         "packages/omo-senpi/src/components/thread/remote/watch-queue.ts"
       ],
       "description": "Suppress callbacks, reads and late replacement errors after a watch stops"
@@ -31,6 +96,7 @@
       "spec": "specs/tla/remote-watch-shared.tla.ts",
       "watch": [
         "packages/omo-senpi/src/components/thread/remote/remote-watch.ts",
+        "packages/omo-senpi/src/components/thread/remote/session-state.ts",
         "packages/omo-senpi/src/components/thread/remote/attach-pool.ts",
         "packages/omo-senpi/src/components/remote/port/device-service.ts"
       ],
@@ -41,7 +107,8 @@
       "spec": "specs/tla/remote-watch-backlog.tla.ts",
       "watch": [
         "packages/omo-senpi/src/components/thread/remote/watch-queue.ts",
-        "packages/omo-senpi/src/components/thread/remote/remote-watch.ts"
+        "packages/omo-senpi/src/components/thread/remote/remote-watch.ts",
+        "packages/omo-senpi/src/components/thread/remote/session-state.ts"
       ],
       "description": "Coalesce forced reads across three overflow batches while retaining a queued end or snapshot"
     },
@@ -50,7 +117,8 @@
       "spec": "specs/tla/attach-history.tla.ts",
       "watch": [
         "packages/device-service-core/src/remote-attach.ts",
-        "packages/omo-senpi/src/components/thread/remote/remote-watch.ts"
+        "packages/omo-senpi/src/components/thread/remote/remote-watch.ts",
+        "packages/omo-senpi/src/components/thread/remote/session-state.ts"
       ],
       "description": "Keep the snapshot at the front of bounded history so a late watch can position its sequence cursor"
     },
@@ -59,7 +127,8 @@
       "spec": "specs/tla/remote-watch-boundary.tla.ts",
       "watch": [
         "packages/omo-senpi/src/components/thread/remote/watch-queue.ts",
-        "packages/omo-senpi/src/components/thread/remote/remote-watch.ts"
+        "packages/omo-senpi/src/components/thread/remote/remote-watch.ts",
+        "packages/omo-senpi/src/components/thread/remote/session-state.ts"
       ],
       "description": "Apply each replacement snapshot before its status even when sequence numbers repeat"
     },
@@ -68,15 +137,36 @@
       "spec": "specs/tla/remote-watch-compaction.tla.ts",
       "watch": [
         "packages/omo-senpi/src/components/thread/remote/watch-queue.ts",
-        "packages/omo-senpi/src/components/thread/remote/remote-watch.ts"
+        "packages/omo-senpi/src/components/thread/remote/remote-watch.ts",
+        "packages/omo-senpi/src/components/thread/remote/session-state.ts"
       ],
       "description": "Preserve snapshot order and cover every loss when status and control items compete across overflows"
+    },
+    {
+      "id": "omo-native-setup",
+      "spec": "specs/tla/omo-native-setup.tla.ts",
+      "watch": [
+        "packages/omo-native/bin/lib/setup-stream.js",
+        "packages/omo-native/bin/lib/install-setup-calls.js",
+        "packages/omo-native/bin/lib/install-abort.js",
+        "packages/omo-native/bin/lib/setup-providers-import.js",
+        "packages/omo-native/bin/lib/setup-model-choices-import.js",
+        "packages/omo-native/test/install-setup-progress.test.ts",
+        "packages/omo-native/test/install-calls.test.ts",
+        "packages/omo-native/test/install-cancellation.test.ts",
+        "packages/omo-native/test/install-cancellation-publish.test.ts",
+        "packages/omo-native/test/setup-stream.test.ts",
+        "packages/omo-native/test/setup-model-choices.test.ts",
+        "packages/omo-native/test/setup-opencode-providers.test.ts"
+      ],
+      "description": "Provider consent, dependent choice replanning and per-call setup progress"
     },
     {
       "id": "remote-watch-recovery",
       "spec": "specs/tla/remote-watch-recovery.tla.ts",
       "watch": [
         "packages/omo-senpi/src/components/thread/remote/remote-watch.ts",
+        "packages/omo-senpi/src/components/thread/remote/session-state.ts",
         "packages/omo-senpi/src/components/thread/remote/watch-queue.ts",
         "packages/omo-senpi/src/components/thread/remote/attach-pool.ts"
       ],
@@ -86,7 +176,8 @@
       "id": "remote-watch-relocation",
       "spec": "specs/tla/remote-watch-relocation.tla.ts",
       "watch": [
-        "packages/omo-senpi/src/components/thread/remote/remote-watch.ts"
+        "packages/omo-senpi/src/components/thread/remote/remote-watch.ts",
+        "packages/omo-senpi/src/components/thread/remote/session-state.ts"
       ],
       "description": "Carry the departure reason through retries and mark only the first successful resync as restarted"
     },
@@ -113,6 +204,23 @@
       "description": "Recheck the lease phase, generation and expiry when a delayed takeover probe commits"
     },
     {
+      "id": "omo-native-rollback",
+      "spec": "specs/tla/omo-native-rollback.tla.ts",
+      "watch": [
+        "packages/omo-native/bin/lib/daemon.js",
+        "packages/omo-native/bin/lib/daemon-args.js",
+        "packages/omo-native/bin/lib/daemon-operations.js",
+        "packages/omo-native/bin/lib/daemon-rollback.js",
+        "packages/omo-native/compiled-rollback.ts",
+        "packages/omo-native/test/daemon-rollback.test.ts",
+        "packages/omo-native/test/daemon-rollback-options.test.ts",
+        "packages/omo-senpi/src/extension/rollback-migrate-runtime.ts",
+        "packages/senpi-task/src/store/rollback-migrate.ts",
+        "packages/senpi-task/src/store/rollback-migrate.test.ts"
+      ],
+      "description": "Rollback coverage, cross-store socket preflight and dry-run migration"
+    },
+    {
       "id": "thread-handover",
       "spec": "specs/tla/thread-handover.tla.ts",
       "watch": [
@@ -120,6 +228,18 @@
         "packages/omo-senpi/src/components/thread/gateway/store-ledger-ops.ts"
       ],
       "description": "Serialize competing replica handovers and accept replay of the committed target"
+    },
+    {
+      "id": "task-auto-mode",
+      "spec": "specs/tla/task-auto-mode.tla.ts",
+      "watch": [
+        "packages/senpi-task/src/manager/execution-mode.ts",
+        "packages/senpi-task/src/manager/manager.ts",
+        "packages/omo-senpi/src/components/task/host-execution-mode.ts",
+        "packages/omo-senpi/src/components/task/host-prewarm.ts",
+        "packages/omo-senpi/src/components/task/store-admission.ts"
+      ],
+      "description": "Join an overlapping host pre-warm before committing the session's automatic execution mode"
     },
     {
       "id": "task-steering-combined",
@@ -152,6 +272,8 @@
       "spec": "specs/tla/memory-subscription-stream.tla.ts",
       "watch": [
         "packages/memory-core/src/sync/engine/engine.ts",
+        "packages/memory-core/src/sync/engine/stream-state.ts",
+        "packages/memory-core/src/sync/engine/engine-timers.ts",
         "packages/memory-core/src/sync/engine/adapters/http-transport.ts"
       ],
       "description": "Initial memory pulls on restart and remote edits between the first pull and event subscription"

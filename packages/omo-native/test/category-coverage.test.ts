@@ -302,7 +302,11 @@ describe("coverage rendering shape", () => {
       const coverage = {
         usable: [],
         unusable: [
-          { name: "unspecified-high", providers: ["anthropic"], unlistedProviderModel: "openrouter/anthropic/claude-opus-5.5" },
+          {
+            name: "unspecified-high",
+            providers: ["anthropic"],
+            unlistedProviderModel: "openrouter/anthropic/claude-opus-5.5",
+          },
         ],
       }
       expect(formatDoctorCoverageLines(coverage)[1]).toContain(

@@ -42,14 +42,11 @@ describe("generateModelConfig", () => {
       ["no provider", {}],
       ["Copilot only", { hasCopilot: true }],
       ["Claude only", { hasClaude: true }],
-    ] as const)(
-      "omits deep with %s instead of writing an explicit override",
-      (_label, overrides) => {
-        const result = generateModelConfig(createConfig(overrides))
+    ] as const)("omits deep with %s instead of writing an explicit override", (_label, overrides) => {
+      const result = generateModelConfig(createConfig(overrides))
 
-        expect(result.categories?.deep).toBeUndefined()
-      },
-    )
+      expect(result.categories?.deep).toBeUndefined()
+    })
 
     test("writes the exact model alone on OpenAI, with no older, Fast or other-family fallback", () => {
       const result = generateModelConfig(createConfig({ hasOpenAI: true }))
