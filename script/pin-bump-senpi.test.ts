@@ -3,7 +3,7 @@ import { spawnSync } from "node:child_process"
 import { cpSync, mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs"
 import { tmpdir } from "node:os"
 import { join } from "node:path"
-import { updatePinManifestText } from "./pin-bump-senpi.mjs"
+import { installCommittedSenpi, updatePinManifestText, writeRuntimeBuildGolden } from "./pin-bump-senpi.mjs"
 
 const scratch: string[] = []
 afterEach(() => {
@@ -75,6 +75,39 @@ describe("REG-016 atomic Senpi pin bump", () => {
     expect(updatePinManifestText(pinned, "2026.12.19-12")).toBe(pinned)
     expect(updatePinManifestText(pinned.replace("2026", "^2026"), "2026.12.19-12")).toBeUndefined()
     expect(updatePinManifestText("{}", "2026.12.19-12")).toBeUndefined()
+  })
+
+  test("RED -> GREEN: stale node_modules is replaced from the newer committed lockfile before recording", () => {
+    const { root, golden } = fixture()
+    const packageJson = join(root, "node_modules/@code-yeongyu/senpi/package.json")
+    writeFileSync(packageJson, JSON.stringify({ name: "@code-yeongyu/senpi", version: "2026.12.19-13" }))
+    writeFileSync(join(root, "node_modules/@code-yeongyu/senpi/dist/bundle/runtime-manifest.json"), '{"buildId":"stale-node-modules"}\n')
+    writeFileSync(join(root, "bun.lock"), '{"packages":{"@code-yeongyu/senpi":["@code-yeongyu/senpi@2026.12.20-11","","{}","sha512-committed"]}}\n')
+
+    // RED: the old writer trusted the stale directory and recorded its build id.
+    writeRuntimeBuildGolden(root, "2026.12.20-11")
+    expect(JSON.parse(readFileSync(join(golden, "runtime-build.json"), "utf8")).buildId).toBe("stale-node-modules")
+
+    const bin = join(root, "bin")
+    mkdirSync(bin)
+    writeFileSync(
+      join(bin, "bun"),
+      `#!/bin/sh\nset -eu\n[ "$1" = install ] && printf '%s\n' '{"name":"@code-yeongyu/senpi","version":"2026.12.20-11"}' > '${packageJson}'\n`,
+      { mode: 0o755 },
+    )
+    const previousPath = process.env.PATH
+    process.env.PATH = `${bin}:${previousPath}`
+    try {
+      installCommittedSenpi(root, "2026.12.20-11")
+    } finally {
+      process.env.PATH = previousPath
+    }
+    writeFileSync(join(root, "node_modules/@code-yeongyu/senpi/dist/bundle/runtime-manifest.json"), '{"buildId":"lockfile-build"}\n')
+    writeRuntimeBuildGolden(root, "2026.12.20-11")
+    expect(JSON.parse(readFileSync(join(golden, "runtime-build.json"), "utf8"))).toEqual({
+      senpi: "2026.12.20-11",
+      buildId: "lockfile-build",
+    })
   })
 
   test("RED -> GREEN: the workflow writer fixes a stale buildId and freshness passes before commit", () => {
