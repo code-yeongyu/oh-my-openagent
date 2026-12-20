@@ -81,9 +81,6 @@
         // run by path as the computer-use v3 corpus replay driver
         "script/qa/computer/replay.ts",
         "script/qa/computer/sentinel/sentinel.ts",
-        // run by path as the dependency-audit CLIs (script/qa/dependency-audit/README.md)
-        "script/qa/dependency-audit-capture.ts",
-        "script/qa/dependency-audit-compare.ts",
         // run by path as the live GNOME Wayland window-input QA (docs/guide/computer-use.md)
         "script/qa/desktop/gnome.ts",
         "script/qa/desktop/hyprland.ts",
@@ -180,6 +177,28 @@
         "script/preflight-trust.d.mts",
         // pre-existing at origin dev 4686e425b5: a file nothing imports or runs
         "script/published-install-smoke.d.mts",
+        // pre-existing at origin dev 4686e425b5: a file nothing imports or runs
+        "script/qa/dependency-audit-capture.ts",
+        // pre-existing at origin dev 4686e425b5: a file nothing imports or runs
+        "script/qa/dependency-audit-compare.ts",
+        // pre-existing at origin dev 4686e425b5: a file nothing imports or runs
+        "script/qa/dependency-audit/changelog.ts",
+        // pre-existing at origin dev 4686e425b5: a file nothing imports or runs
+        "script/qa/dependency-audit/graph.ts",
+        // pre-existing at origin dev 4686e425b5: a file nothing imports or runs
+        "script/qa/dependency-audit/inventory.ts",
+        // pre-existing at origin dev 4686e425b5: a file nothing imports or runs
+        "script/qa/dependency-audit/model-server.ts",
+        // pre-existing at origin dev 4686e425b5: a file nothing imports or runs
+        "script/qa/dependency-audit/providers.ts",
+        // pre-existing at origin dev 4686e425b5: a file nothing imports or runs
+        "script/qa/dependency-audit/rpc.ts",
+        // pre-existing at origin dev 4686e425b5: a file nothing imports or runs
+        "script/qa/dependency-audit/session-cases.ts",
+        // pre-existing at origin dev 4686e425b5: a file nothing imports or runs
+        "script/qa/dependency-audit/startup.ts",
+        // pre-existing at origin dev 4686e425b5: a file nothing imports or runs
+        "script/qa/dependency-audit/webfetch.ts",
         // pre-existing at origin dev 4686e425b5: a file nothing imports or runs
         "script/qa/desktop/macos.ts",
         // pre-existing at origin dev 4686e425b5: a file nothing imports or runs
@@ -313,10 +332,12 @@
     "script/package-log-blocks.ts": ["combineFragments"],
     // pre-existing at origin dev 4686e425b5: unused export(s) main
     "script/preflight-trust.mjs": ["main"],
-    // pre-existing at origin dev 4686e425b5: unused export(s) captureSchema
-    "script/qa/dependency-audit/contracts.ts": ["captureSchema"],
-    // pre-existing at origin dev 4686e425b5: unused export(s) FIXTURES
-    "script/qa/dependency-audit/runtime.ts": ["FIXTURES"],
+    // pre-existing at origin dev 4686e425b5: unused export(s) compareDirectories
+    "script/qa/dependency-audit/comparison.ts": ["compareDirectories"],
+    // pre-existing at origin dev 4686e425b5: unused export(s) captureSchema, wireSchema, assistantSchema
+    "script/qa/dependency-audit/contracts.ts": ["captureSchema", "wireSchema", "assistantSchema"],
+    // pre-existing at origin dev 4686e425b5: unused export(s) FIXTURES, requireSuccess, execute, hashFile, createRuntime, writeModels, normalized, disposeRuntime
+    "script/qa/dependency-audit/runtime.ts": ["FIXTURES", "requireSuccess", "execute", "hashFile", "createRuntime", "writeModels", "normalized", "disposeRuntime"],
     // pre-existing at origin dev 4686e425b5: unused export(s) STOP_CHORD
     "script/qa/desktop/linux/engine.ts": ["STOP_CHORD"],
     // pre-existing at origin dev 4686e425b5: unused export(s) RUN_MARKER
