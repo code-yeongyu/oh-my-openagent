@@ -3,6 +3,7 @@ import { mkdtemp, rm } from "node:fs/promises"
 import { tmpdir } from "node:os"
 import { join } from "node:path"
 
+import { reachableAfterCollection } from "../../../test-support/retention"
 import { TRANSIENT_RUN_MAX_AGE_MS } from "./transient-sweep"
 import { scheduleTransientSweepOnce } from "./transient-sweep-once"
 
@@ -115,6 +116,39 @@ describe("scheduleTransientSweepOnce", () => {
     expect(second).toBeUndefined()
     expect(sweeps).toBe(1)
     second?.cancel()
+  })
+
+  test("#given a claim whose sweep already ran while a second registration keeps the root open #when the claimer's session ends #then the claim keeps nothing of the claimer and the root stays claimed", async () => {
+    // given
+    const memoryRoot = uniqueRoot()
+    let swept: () => void = () => undefined
+    const sweptOnce = new Promise<void>((resolve) => {
+      swept = resolve
+    })
+    const claimer = (() => {
+      const registration = { sweeps: 0 }
+      const schedule = scheduleTransientSweepOnce({
+        memoryRoot,
+        deferMs: 0,
+        now: () => 1_000_000,
+        start: () => {
+          registration.sweeps += 1
+          swept()
+        },
+      })
+      return { schedule, registration: new WeakRef(registration) }
+    })()
+    scheduleTransientSweepOnce({ memoryRoot, deferMs: 0, now: () => 1_000_000, start: () => undefined })
+    await sweptOnce
+
+    // when
+    claimer.schedule?.cancel()
+
+    // then
+    expect(await reachableAfterCollection([claimer.registration])).toBe(0)
+    expect(
+      scheduleTransientSweepOnce({ memoryRoot, deferMs: 0, now: () => 1_000_000, start: () => undefined }),
+    ).toBeUndefined()
   })
 
   test("#given one memory root spelled twice #when both spellings register #then exactly one sweep runs", async () => {

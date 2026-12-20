@@ -9,6 +9,8 @@ import {
 } from "@oh-my-opencode/omo-config-core"
 import { OMO_SENPI_TASK_RPC_CHILD } from "@oh-my-opencode/senpi-task/rpc-spawn"
 
+import type { ComponentLogger } from "../../../extension/types"
+
 import { loadSenpiBarrel } from "../../../../../senpi-task/src/lazy/senpi-barrel"
 
 import { resolveAgentHome } from "../../agent-home/resolve-agent-home"
@@ -198,12 +200,15 @@ export type ThreadWakeStart = {
   readonly options: ThreadWakeOptions
   readonly agentDir: () => string
   readonly sessionsDirectory: () => string
-  readonly settings: (cwd?: string) => ResolvedSessionWakeSettings
+  /** The starting session's workspace root: the cwd every settings read but a target's `same_device` falls back to. */
+  readonly cwd: () => string
   readonly engineVersion: string | undefined
-  /** `task.host_idle_exit_ms` for the host the carrier ensures; absent, the launch spec's default runs. */
-  readonly hostIdleExitMs?: () => number | undefined
   readonly ensureHost: HostEnsure | undefined
-  readonly warn: (line: string) => void
+  /**
+   * The extension's logger itself. The running wake outlives the session that starts it, so it keeps this logger and
+   * what the closures above answer at its start, never the closures: they belong to that session's registration.
+   */
+  readonly logger: Pick<ComponentLogger, "warn">
   /**
    * The extension's process-level scope, captured while senpi imports omo.js (component.ts). This sidecar is first
    * imported from a `session_start` handler or a send, so a scope created here would inherit that session's handle
@@ -231,27 +236,52 @@ export function startThreadWakeAtSession(eventCtx: unknown, input: ThreadWakeSta
   const latch = input.options.latch ?? processLatch()
   const running = (latch.running ??= new Map())
   if (running.has(agentDir)) return
+  const start: RunningWakeStart = {
+    agentDir,
+    env,
+    options: input.options,
+    sessionsDirectory: input.sessionsDirectory(),
+    workspaceRoot: input.cwd(),
+    engineVersion: input.engineVersion,
+    ensureHost: input.ensureHost,
+    logger: input.logger,
+    scope: input.scope,
+  }
   running.set(
     agentDir,
-    input.scope.runInAsyncScope(() => startRunning(agentDir, env, input, input.scope)),
+    start.scope.runInAsyncScope(() => startRunning(start)),
   )
 }
 
-function startRunning(agentDir: string, env: Env, input: ThreadWakeStart, scope: ProcessScope): RunningThreadWake {
-  const { options } = input
+/** What the running wake keeps for the life of the process: values read at its start, the logger and the scope. */
+type RunningWakeStart = {
+  readonly agentDir: string
+  readonly env: Env
+  readonly options: ThreadWakeOptions
+  readonly sessionsDirectory: string
+  readonly workspaceRoot: string
+  readonly engineVersion: string | undefined
+  readonly ensureHost: HostEnsure | undefined
+  readonly logger: ThreadWakeStart["logger"]
+  readonly scope: ProcessScope
+}
+
+function startRunning(start: RunningWakeStart): RunningThreadWake {
+  const { agentDir, env, options, sessionsDirectory, scope } = start
+  const warn = (line: string): void => start.logger.warn(line)
+  const settings = wakeSettingsReader(options, () => start.workspaceRoot, warn)
   const store = options.store ?? createGatewayStore({ agentDir })
-  const sessionsDirectory = input.sessionsDirectory()
   const ensureHost =
     options.ensureHost ??
-    input.ensureHost ??
+    start.ensureHost ??
     engineHostEnsure({
       env,
       socket: resolveThreadSocket(env),
       agentDir,
-      ...(input.hostIdleExitMs === undefined ? {} : { idleExitMs: input.hostIdleExitMs }),
+      idleExitMs: wakeHostIdleExitMs(options, () => start.workspaceRoot, warn),
       ...(options.launchSpecPath === undefined ? {} : { launchSpecPath: options.launchSpecPath }),
       ...(options.engineLaunch === undefined ? {} : { launch: options.engineLaunch }),
-      warn: input.warn,
+      warn,
     })
   let serving: ServingConsumer | undefined
   let consumer: DeliveryConsumer | undefined
@@ -272,8 +302,7 @@ function startRunning(agentDir: string, env: Env, input: ThreadWakeStart, scope:
   const reportDrained = (): Promise<void> =>
     serving?.consumer
       .reportDrained()
-      .catch((error: unknown) => input.warn(`thread wake: drained marks not reported: ${String(error)}`)) ??
-    Promise.resolve()
+      .catch((error: unknown) => warn(`thread wake: drained marks not reported: ${String(error)}`)) ?? Promise.resolve()
   const carrier = createCarrier({
     store,
     sessionsDirectory,
@@ -286,8 +315,8 @@ function startRunning(agentDir: string, env: Env, input: ThreadWakeStart, scope:
           keyRoot: () => env.SENPI_RPC_KEY_ROOT?.trim() || resolveAgentHome({ env }),
           background: true,
         })),
-    wakeLimit: () => input.settings().wakeLimit,
-    sameDevice: (cwd) => input.settings(cwd).sameDevice,
+    wakeLimit: () => settings().wakeLimit,
+    sameDevice: (cwd) => settings(cwd).sameDevice,
     // Owner ruling 2026-11-14: a device whose service serves this engine's consumer wakes; no switch has to be told on.
     remoteWake: () => consumer?.serving() ?? false,
     admitIntake: carrierAdmission,
@@ -298,7 +327,7 @@ function startRunning(agentDir: string, env: Env, input: ThreadWakeStart, scope:
       if (ENDED.has(event.outcome.kind)) void reportDrained()
     },
     onError: (error) =>
-      input.warn(`thread wake: the carrier's sweep failed and retries at its next tick: ${errorText(error)}`),
+      warn(`thread wake: the carrier's sweep failed and retries at its next tick: ${errorText(error)}`),
   })
   // A send calls this from the sending session's handler: the renewal timer and the woken session's connection the
   // carrier creates must still belong to the process scope, or that session's shutdown reclaims them (#13456 M1).
@@ -307,13 +336,13 @@ function startRunning(agentDir: string, env: Env, input: ThreadWakeStart, scope:
       const outcome = await carrier.wake(durableId).catch((error: unknown) => {
         // Every caller (a send, the consumer, the pending sweep) answers its sender without waiting on this wake, so the
         // failure is reported here; the requested row stays and the carrier's sweep tries it again.
-        input.warn(`thread wake: ${durableId} was not woken and is retried by the sweep: ${errorText(error)}`)
+        warn(`thread wake: ${durableId} was not woken and is retried by the sweep: ${errorText(error)}`)
         throw error
       })
       // The rows a close settled during this wake leave drained marks no carry ending will report (#14273 follow-up).
       if (outcome.kind === "nothing_queued" || outcome.kind === "retired") await reportDrained()
       if (outcome.kind === "failed")
-        input.warn(`thread wake: ${durableId} was not started after ${outcome.attempts} attempts`)
+        warn(`thread wake: ${durableId} was not started after ${outcome.attempts} attempts`)
       options.onWake?.(durableId, outcome)
     })
   // #13457's MEDIUM: the consumer is started again after every death - a connect failure, a refused declaration, a
@@ -328,7 +357,7 @@ function startRunning(agentDir: string, env: Env, input: ThreadWakeStart, scope:
   const reportConsumerFailure = (line: string): void => {
     if (line === consumerFailure) return
     consumerFailure = line
-    input.warn(line)
+    warn(line)
   }
   let starting: Promise<void> = Promise.resolve()
   const armConsumerRetry = (): void => {
@@ -368,7 +397,7 @@ function startRunning(agentDir: string, env: Env, input: ThreadWakeStart, scope:
       onClosed: () => {
         serving = undefined
       },
-      engineVersion: options.engineVersion ?? input.engineVersion,
+      engineVersion: options.engineVersion ?? start.engineVersion,
       minimumEngine: options.minimumEngine,
       wake,
       // The setting the running engine admits a live thread call against (senpi `admitInputChain`), read the same way,
@@ -376,7 +405,7 @@ function startRunning(agentDir: string, env: Env, input: ThreadWakeStart, scope:
       chainCountLimit:
         options.chainCountLimit ??
         (async (cwd) => (await loadSenpiBarrel()).SettingsManager.create(cwd, agentDir).getThreadChainCountLimit()),
-      sameDevice: (cwd) => input.settings(cwd).sameDevice,
+      sameDevice: (cwd) => settings(cwd).sameDevice,
       schedule: options.schedule ?? unrefSchedule,
       log: reportConsumerFailure,
     }).catch((error: unknown) => {

@@ -21,6 +21,8 @@ import { createOmoNativeDelegationCapture } from "./omo-native-delegation"
 import { registerOmoNativeHandoffHintTelemetry } from "./omo-native-handoff-hint"
 import { createOmoNativeNoticeRegistration } from "./omo-native-notice"
 import { registerOmoNativeKibitzerSummary } from "./omo-native-kibitzer-summary"
+import { createRegistrationGates, type RegistrationGate } from "./native-capture-gates"
+import { isLiveExtensionContext } from "../memory/stale-extension-context"
 import { registerOmoNativeParallelSummary } from "./omo-native-parallel-summary"
 import { createOmoNativePromptComponent } from "./omo-native-prompt"
 import {
@@ -99,6 +101,8 @@ export function createOmoNativeTelemetryComponent(options: OmoNativeTelemetryCom
   const env = options.env ?? process.env
   const stateDir = options.stateDir ?? getOmoNativeStateDir(env)
   const state: SharedState = { delivered: new Set(), acks: new Map() }
+  const gates = createRegistrationGates(state)
+  const sendAllowed = (): boolean => state.isSendAllowed?.() === true
   const client: Pick<EventTelemetryClient, "captureEvent"> = {
     captureEvent(name, properties, captureOptions) {
       if (state.isConsented?.() !== true) return
@@ -196,14 +200,23 @@ export function createOmoNativeTelemetryComponent(options: OmoNativeTelemetryCom
       }
       // Read before EVERY event leaves the fan-in, not only when a session is hashed or sampled: a
       // session sampled while opted in keeps its real hash after a withdrawal, so the sentinel cannot
-      // stop its later events.
-      state.isConsented = () => currentConsent(false)
-      state.isSendAllowed = () => currentConsent(true)
+      // stop its later events. The fan-in reads this registration's gate while it is the newest live one.
+      const gateKey = Symbol("telemetry registration")
+      const gate: RegistrationGate = {
+        isConsented: () => currentConsent(false),
+        isSendAllowed: () => currentConsent(true),
+      }
+      gates.adopt(gateKey, gate)
+      // A start that lands after this registration's shutdown carries its retired generation's stale ctx: adopting then
+      // would keep the retired registration in the shared state for good.
+      pi.on("session_start", (_event, eventCtx) => {
+        if (isLiveExtensionContext(eventCtx)) gates.adopt(gateKey, gate)
+      })
       const transportFactory = sharedTransportFactory(
         options.transportFactory ??
           createSenpiTelemetryTransportFactory({
             env,
-            consent: () => state.isSendAllowed?.() === true,
+            consent: sendAllowed,
             diagnostics: options.diagnostics,
             source: "omo-native-component",
           }),
@@ -279,9 +292,10 @@ export function createOmoNativeTelemetryComponent(options: OmoNativeTelemetryCom
           })
         : undefined
       // The first capture is when recovery runs: the capture path is installed by then.
-      state.onCaptureReady = () => {
+      gate.onCaptureReady = () => {
         void summary?.recover()
       }
+      gates.adopt(gateKey, gate)
       pi.on("session_shutdown", async (payload, eventCtx) => {
         consentCwd = cwdOf(eventCtx) ?? consentCwd
         if (summary === undefined) {
@@ -390,6 +404,9 @@ export function createOmoNativeTelemetryComponent(options: OmoNativeTelemetryCom
         env,
         stateDir,
       }).register(pi, ctx)
+
+      // Last of this registration's shutdown steps, so every one above still reads its gate.
+      pi.on("session_shutdown", () => gates.retire(gateKey))
     },
   }
 }

@@ -9,6 +9,7 @@ import { assertNoOpenHandlesUnder } from "../gateway/testing/harness"
 import { startThreadWakeAtSession, wakeHostIdleExitMs, type ThreadWakeLatch, type ThreadWakeOptions } from "./runtime"
 import { recordUnloadEffect, writeSessionFile } from "./testing/fake-wake-host"
 import { shortTempDir } from "../../../../test-support/short-tmp"
+import { reachableAfterCollection } from "../../../../test-support/retention"
 
 // A carrier that carries nothing arms no sweep timer (design A3.1.4; #13455's MEDIUM and its delta review), the
 // delivery consumer beside it is started again after it dies (#13457's MEDIUM), and the ensured host's idle-exit
@@ -56,19 +57,62 @@ function start(agentDir: string, options: Partial<ThreadWakeOptions>, warn: (lin
         engineVersion: "2026.12.1",
         minimumEngine: "2026.12.1",
         connect: () => Promise.reject(new Error("no carrier may open a session")),
+        loadConfig: () => ({ config: {} }),
         ...options,
       },
       agentDir: () => agentDir,
       sessionsDirectory: () => join(agentDir, "sessions"),
-      settings: () => ({ sameDevice: true, wakeLimit: 0 }),
+      cwd: () => agentDir,
       engineVersion: "2026.12.1",
       ensureHost: undefined,
-      warn,
+      logger: { warn },
       scope: directScope,
     },
   )
   return latch.running?.get(agentDir)
 }
+
+describe("what the running wake keeps of the session that started it", () => {
+  test("#given a session's registration started the process wake #when nothing else holds that registration #then the latched wake keeps none of its closures and stays running", async () => {
+    const agentDir = tempDir("omo-wake-owner-")
+    const latch: ThreadWakeLatch = {}
+    latches.push(latch)
+    const store = openStore(agentDir)
+    // Built outside the session's scope: the wake keeps its options and logger, which must not share that scope.
+    const options: ThreadWakeOptions = {
+      env: { HOME: agentDir },
+      latch,
+      store,
+      engineVersion: "2026.12.1",
+      minimumEngine: "2026.12.1",
+      connect: () => Promise.reject(new Error("no carrier may open a session")),
+      deliveries: async () => undefined,
+      schedule: () => () => undefined,
+      loadConfig: () => ({ config: {} }),
+    }
+    const logger = { warn: () => undefined }
+    const registration = (() => {
+      const session = { agentDir, cwd: agentDir }
+      startThreadWakeAtSession(
+        { mode: "tui" },
+        {
+          options,
+          agentDir: () => session.agentDir,
+          sessionsDirectory: () => join(session.agentDir, "sessions"),
+          cwd: () => session.cwd,
+          engineVersion: "2026.12.1",
+          ensureHost: undefined,
+          logger,
+          scope: directScope,
+        },
+      )
+      return new WeakRef(session)
+    })()
+
+    expect(await reachableAfterCollection([registration])).toBe(0)
+    expect(latch.running?.get(agentDir)).toBeDefined()
+  })
+})
 
 describe("a running wake over an empty wake table", () => {
   test("#given an engine at the wake minimum and an empty wake table #when the wake starts and its start read has settled #then no sweep timer is armed", async () => {
@@ -613,10 +657,10 @@ describe("the wake's process scope", () => {
         options,
         agentDir: () => agentDir,
         sessionsDirectory: () => join(agentDir, "sessions"),
-        settings: () => ({ sameDevice: true, wakeLimit: 0 }),
+        cwd: () => agentDir,
         engineVersion: "2026.12.1",
         ensureHost: undefined,
-        warn: () => undefined,
+        logger: { warn: () => undefined },
         scope,
       },
     )
@@ -655,10 +699,10 @@ describe("the wake's process scope", () => {
         options,
         agentDir: () => agentDir,
         sessionsDirectory: () => join(agentDir, "sessions"),
-        settings: () => ({ sameDevice: true, wakeLimit: 0 }),
+        cwd: () => agentDir,
         engineVersion: "2026.12.1",
         ensureHost: undefined,
-        warn: () => undefined,
+        logger: { warn: () => undefined },
         scope: { runInAsyncScope: (fn) => resource.runInAsyncScope(fn) },
       },
     )

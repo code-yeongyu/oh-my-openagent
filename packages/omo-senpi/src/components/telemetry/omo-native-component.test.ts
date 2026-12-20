@@ -4,6 +4,8 @@ import { describe, expect, spyOn, test } from "bun:test"
 
 import type { TelemetryCaptureMessage } from "@oh-my-opencode/telemetry-core"
 import { FakeExtensionAPI } from "../../../test-support/fake-extension-api"
+import { reachableAfterCollection } from "../../../test-support/retention"
+import { isStaleExtensionContextError } from "../memory/stale-extension-context"
 import { composeOmoSenpiExtension } from "../../extension/compose"
 import { omoSenpiComponents } from "../../extension/index"
 import { createTaskTerminalObservers } from "../task/terminal-observers"
@@ -1047,6 +1049,147 @@ describe("OmO Native telemetry component integration", () => {
           .map(({ properties }) => properties?.$session_id),
       ).toEqual(["hashed:first", "hashed:second"])
       expect(nativeMessages(recorder.messages).filter(({ event }) => event === "prompt_submitted")).toHaveLength(1)
+    })
+  })
+})
+
+/** A retired generation's ctx: senpi's runner guard throws on every read once the generation is stale. */
+const staleContext = new Proxy(
+  {},
+  {
+    get() {
+      throw new Error("stale extension generation after reload")
+    },
+  },
+)
+
+/** Senpi's runner reports a handler's stale-ctx error and goes on to the next handler; the fake would stop at it. */
+async function dispatchOnStaleContext(pi: FakeExtensionAPI, event: string, payload: unknown): Promise<void> {
+  for (const registration of pi.handlers.filter((entry) => entry.event === event)) {
+    try {
+      await registration.handler(payload, staleContext)
+    } catch (error) {
+      if (!isStaleExtensionContextError(error)) throw error
+    }
+  }
+}
+
+async function submitPrompt(pi: FakeExtensionAPI, inputId: string, sessionId: string): Promise<void> {
+  await pi.dispatch(
+    "input",
+    { type: "input", inputId, text: "ordinary prompt", source: "interactive" },
+    context(sessionId),
+  )
+  await pi.dispatch(
+    "input_disposition",
+    { type: "input_disposition", inputId, disposition: "started" },
+    context(sessionId),
+  )
+}
+
+describe("the capture state every registration of one loaded extension shares", () => {
+  test("#given a registration whose session ended and nothing else holds #when the next registration submits a prompt #then the shared state kept none of the ended registration and the prompt is sent", async () => {
+    await withTempAgentDir(async (agentDir) => {
+      const recorder = createTransportRecorder()
+      const component = createOmoNativeTelemetryComponent({
+        env: createEnabledEnv(agentDir),
+        hashSessionId: (raw) => `hashed:${raw}`,
+        isConfigEnabled: () => true,
+        now: FIXED_NOW,
+        osProvider: createOsProvider("retired-host"),
+        stateDir: join(agentDir, "omo-senpi", "omo-native"),
+        transportFactory: recorder.factory,
+      })
+      const retired = await (async () => {
+        const pi = new FakeExtensionAPI()
+        const ctx = { config: pi, logger: createSilentLogger() }
+        component.register(pi, ctx)
+        await pi.dispatch("session_start", { type: "session_start", reason: "startup" }, context("retired"))
+        await pi.dispatch("session_shutdown", { type: "session_shutdown", reason: "new" }, context("retired"))
+        return [new WeakRef(ctx), new WeakRef(pi)]
+      })()
+      expect(await reachableAfterCollection(retired)).toBe(0)
+
+      const next = new FakeExtensionAPI()
+      component.register(next, { config: next, logger: createSilentLogger() })
+      await next.dispatch("session_start", { type: "session_start", reason: "new" }, context("next"))
+      await submitPrompt(next, "next-prompt", "next")
+
+      expect(
+        nativeMessages(recorder.messages)
+          .filter(({ event }) => event === "prompt_submitted")
+          .map(({ properties }) => properties?.$session_id),
+      ).toEqual(["hashed:next"])
+    })
+  })
+
+  test("#given a registration a reload retired before its own session_start ran #when that late start lands on the stale context #then the shared state keeps none of the retired registration and serves the next one", async () => {
+    await withTempAgentDir(async (agentDir) => {
+      const recorder = createTransportRecorder()
+      const component = createOmoNativeTelemetryComponent({
+        env: createEnabledEnv(agentDir),
+        hashSessionId: (raw) => `hashed:${raw}`,
+        isConfigEnabled: () => true,
+        now: FIXED_NOW,
+        osProvider: createOsProvider("raced-host"),
+        stateDir: join(agentDir, "omo-senpi", "omo-native"),
+        transportFactory: recorder.factory,
+      })
+      const retired = await (async () => {
+        const pi = new FakeExtensionAPI()
+        const ctx = { config: pi, logger: createSilentLogger() }
+        component.register(pi, ctx)
+        await pi.dispatch("session_shutdown", { type: "session_shutdown", reason: "reload" }, context("raced"))
+        await dispatchOnStaleContext(pi, "session_start", { type: "session_start", reason: "new" })
+        return [new WeakRef(ctx), new WeakRef(pi)]
+      })()
+      expect(await reachableAfterCollection(retired)).toBe(0)
+
+      const next = new FakeExtensionAPI()
+      component.register(next, { config: next, logger: createSilentLogger() })
+      await next.dispatch("session_start", { type: "session_start", reason: "reload" }, context("next"))
+      await submitPrompt(next, "next-prompt", "next")
+
+      expect(
+        nativeMessages(recorder.messages)
+          .filter(({ event }) => event === "prompt_submitted")
+          .map(({ properties }) => properties?.$session_id),
+      ).toEqual(["hashed:next"])
+    })
+  })
+
+  test("#given registration A capturing for a consented project and a newer registration B for an opted-out one #when B's session ends before it captured #then A's consent answers for the shared fan-in again and A's prompt is sent", async () => {
+    await withTempAgentDir(async (agentDir) => {
+      const recorder = createTransportRecorder()
+      const component = createOmoNativeTelemetryComponent({
+        env: createEnabledEnv(agentDir),
+        hashSessionId: (raw) => `hashed:${raw}`,
+        isConfigEnabled: (cwd) => cwd !== "/opted-out",
+        now: FIXED_NOW,
+        osProvider: createOsProvider("handoff-host"),
+        stateDir: join(agentDir, "omo-senpi", "omo-native"),
+        transportFactory: recorder.factory,
+      })
+      const a = new FakeExtensionAPI()
+      a.cwd = "/repo"
+      component.register(a, { config: a, logger: createSilentLogger() })
+      await a.dispatch("session_start", { type: "session_start", reason: "startup" }, context("a"))
+      const b = new FakeExtensionAPI()
+      b.cwd = "/opted-out"
+      component.register(b, { config: b, logger: createSilentLogger() })
+      await b.dispatch(
+        "session_shutdown",
+        { type: "session_shutdown", reason: "new" },
+        { cwd: "/opted-out", sessionManager: { getSessionId: () => "b" } },
+      )
+
+      await submitPrompt(a, "a-prompt", "a")
+
+      expect(
+        nativeMessages(recorder.messages)
+          .filter(({ event }) => event === "prompt_submitted")
+          .map(({ properties }) => properties?.$session_id),
+      ).toEqual(["hashed:a"])
     })
   })
 })

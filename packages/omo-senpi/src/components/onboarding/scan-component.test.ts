@@ -24,6 +24,7 @@ import {
   type OnboardingScanStore,
 } from "./scan-component"
 import { remainingTestTime } from "../../../../../test-support/test-deadline"
+import { reachableAfterCollection } from "../../../test-support/retention"
 
 const roots: string[] = []
 // Imported as a real key: the product refuses fixed fixture markers (#16885), so each run draws its own.
@@ -616,6 +617,72 @@ describe("onboarding scan and apply across sessions of one process", () => {
     expect(log).toContain("enter:openai")
     const auth = JSON.parse(readFileSync(authPath(profile), "utf8")) as { openai?: { type?: string; key?: string } }
     expect(auth.openai).toEqual({ type: "api_key", key: SECRET })
+  })
+
+  test("#given session A captured a credential store and its session ended #when session B, which captured none, applies A's scan #then the ended session's store is not used and the apply answers unavailable", async () => {
+    const profile = openCodeProfile()
+    const store = createOnboardingScanStore()
+    const a = registerSession(profile, store)
+    const log: string[] = []
+    await a.dispatchEvent(
+      "session_start",
+      { type: "session_start", reason: "startup" },
+      { modelRegistry: { authStorage: fileStore(authPath(profile), log) } },
+    )
+    const { scanId } = await a.scan({})
+    await a.dispatchEvent("session_shutdown", { type: "session_shutdown", reason: "new" }, {})
+    const b = registerSession(profile, store)
+
+    const response = await b.apply({ scanId, stages: ["credentials"] })
+
+    expect(response).toEqual(expect.objectContaining({ kind: "unavailable" }))
+    expect(log).toEqual([])
+  })
+
+  test("#given sessions A and C captured credential stores and C's session ended #when session B, which captured none, applies a scan #then credentials go through A's store, the newest one still live", async () => {
+    const profile = openCodeProfile()
+    const store = createOnboardingScanStore()
+    const a = registerSession(profile, store)
+    const aLog: string[] = []
+    await a.dispatchEvent(
+      "session_start",
+      { type: "session_start", reason: "startup" },
+      { modelRegistry: { authStorage: fileStore(authPath(profile), aLog) } },
+    )
+    const c = registerSession(profile, store)
+    const cLog: string[] = []
+    await c.dispatchEvent(
+      "session_start",
+      { type: "session_start", reason: "startup" },
+      { modelRegistry: { authStorage: fileStore(authPath(profile), cLog) } },
+    )
+    const { scanId } = await a.scan({})
+    await c.dispatchEvent("session_shutdown", { type: "session_shutdown", reason: "new" }, {})
+    const b = registerSession(profile, store)
+
+    const response = await b.apply({ scanId, stages: ["credentials"] })
+
+    expect(response).toEqual(expect.objectContaining({ applied: ["credentials"] }))
+    expect(aLog).toContain("enter:openai")
+    expect(cLog).toEqual([])
+  })
+
+  test("#given session A ran a scan to its end and left #when session B applies that retained scan #then the retained scan kept nothing of session A", async () => {
+    const profile = openCodeProfile()
+    const store = createOnboardingScanStore()
+    const ran = await (async () => {
+      const a = registerSession(profile, store)
+      const { scanId } = await a.scan({})
+      return { scanId, session: new WeakRef(a.pi) }
+    })()
+    const b = registerSession(profile, store)
+
+    const response = await b.apply({ scanId: ran.scanId, stages: ["assets"] })
+
+    expect(response).toEqual(expect.objectContaining({ applied: ["assets"] }))
+    // The apply awaited the scan's outcome, so A's scan no longer runs: only what the retained scan kept (its expiry
+    // timer, its plans) could still reach A.
+    expect(await reachableAfterCollection([ran.session])).toBe(0)
   })
 
   test("#given session B applied session A's scan #when either session applies it again #then both answer unavailable", async () => {

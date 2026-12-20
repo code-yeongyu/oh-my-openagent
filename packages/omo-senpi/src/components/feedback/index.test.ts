@@ -4,6 +4,7 @@ import { tmpdir } from "node:os"
 import { join } from "node:path"
 
 import { FakeExtensionAPI } from "../../../test-support/fake-extension-api"
+import { reachableAfterCollection } from "../../../test-support/retention"
 import { grant, memorySecrets, privateKeys } from "@oh-my-opencode/account-core/test-support"
 import { type CredentialStore, KeychainLockedError } from "@oh-my-opencode/account-core/keystore"
 import type { SenpiExtensionAPI } from "../../extension/types"
@@ -918,6 +919,37 @@ describe("report prompt after OmO stopped unexpectedly", () => {
       expect(markers(generations[0]?.stateDir ?? "")).toEqual(["9500.json"])
       added()[0]?.("SIGTERM")
       expect(markers(generations[0]?.stateDir ?? "")).toEqual([])
+    } finally {
+      for (const signal of ["SIGHUP", "SIGTERM"] as const)
+        for (const listener of process.listeners(signal)) if (!before.has(listener)) process.off(signal, listener)
+    }
+  })
+
+  test("#given an interactive generation that tracked this process #when its session ends with nothing else holding it #then the process stop listener keeps none of it and still removes its marker", async () => {
+    const before = new Set(process.listeners("SIGTERM"))
+    const added = () => process.listeners("SIGTERM").filter((listener) => !before.has(listener))
+    const stateDir = mkdtempSync(join(tmpdir(), "omo-feedback-retired-"))
+    dirs.push(stateDir)
+    try {
+      const retired = await (async () => {
+        const made = host({
+          withRedactor: true,
+          stateDir,
+          component: { crashMarker: { pid: 9600, isAlive: () => false } },
+        })
+        const componentCtx = { logger: console, config: { getFlag: () => undefined } }
+        const ctx = { ...sessionCtx, hasUI: true, mode: "tui" }
+        await made.component.register(made.api, componentCtx)
+        await made.pi.dispatch("session_start", {}, ctx)
+        await made.pi.dispatch("session_shutdown", { reason: "new" }, ctx)
+        return [new WeakRef(made.pi), new WeakRef(componentCtx), new WeakRef(ctx)]
+      })()
+
+      expect(await reachableAfterCollection(retired)).toBe(0)
+      expect(added()).toHaveLength(1)
+      expect(markers(stateDir)).toEqual(["9600.json"])
+      added()[0]?.("SIGTERM")
+      expect(markers(stateDir)).toEqual([])
     } finally {
       for (const signal of ["SIGHUP", "SIGTERM"] as const)
         for (const listener of process.listeners(signal)) if (!before.has(listener)) process.off(signal, listener)

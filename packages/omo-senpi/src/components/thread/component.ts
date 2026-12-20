@@ -491,7 +491,7 @@ export function createThreadComponent(options: ThreadComponentOptions = {}): Omo
               cwd: callerWorkspaceRoot,
               engineVersion: pi.hostVersion,
               ensureHost: options.ensureHost,
-              warn,
+              logger: ctx.logger,
               scope: wakeProcessScope,
             }),
           )

@@ -17,6 +17,7 @@ import { processIntakeAdmission, type ThreadWakeLatch, type ThreadWakeOptions } 
 import { startFakeEngineHost, type FakeEngineHost, type FakeEngineOptions } from "./testing/fake-engine-host"
 import { writeSessionFile } from "./testing/fake-wake-host"
 import { shortTempDir } from "../../../../test-support/short-tmp"
+import { reachableAfterCollection } from "../../../../test-support/retention"
 
 // #13037 wired into production: the thread component an engine process registers starts ONE carrier for its agent
 // directory, gives the local transport the same-device wake, and (on an engine that drops a released session's retained
@@ -217,6 +218,26 @@ function inboundRecord(deliveryId: string): Record<string, unknown> {
     chainCount: 1,
   }
 }
+
+describe("the process wake and the thread registrations it outlives", () => {
+  test("#given the first thread registration started the process wake #when its session ends and a later registration takes over #then the wake keeps none of the first and still wakes a session for the later one", async () => {
+    const w = await wire(ENGINE_AT_MINIMUM, process.cwd(), { sessionStores: true })
+    const first = await (async () => {
+      const pi = await w.start()
+      await pi.dispatch("session_shutdown", { type: "session_shutdown", reason: "new" }, { mode: "tui" })
+      return new WeakRef(pi)
+    })()
+    const next = await w.start()
+
+    expect(await reachableAfterCollection([first])).toBe(0)
+    const woken = w.woken()
+    expect(await w.send(next, "after the first session ended")).toMatchObject({
+      kind: "ok",
+      delivery: { kind: "follow_up", waiting_on: { kind: "wake" } },
+    })
+    expect(await woken).toMatchObject({ kind: "open" })
+  })
+})
 
 describe("the same-device wake through the registered thread component", () => {
   test("#given an engine process with the thread component and the same-device switch on #when its thread_send names a session that is not running #then the carrier opens that session by path on the operator host and its drain admits the delivery once", async () => {

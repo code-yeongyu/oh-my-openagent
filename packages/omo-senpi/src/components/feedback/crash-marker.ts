@@ -74,10 +74,11 @@ export function createCrashMarker(stateDir: () => string, io: CrashMarkerIo) {
       pruneClaims(claimsDir(), live, io.now())
       return exits
     },
-    markRunning(): void {
+    markRunning(): () => void {
       mkdirSync(runningDir(), { recursive: true, mode: 0o700 })
       own = join(runningDir(), `${io.pid}.json`)
       writeFileSync(own, JSON.stringify({ pid: io.pid, startedAt: io.now().toISOString() }), { mode: 0o600 })
+      return markerRemoval(own)
     },
     markStopped(): void {
       if (own !== undefined) rmSync(own, { force: true })
@@ -92,6 +93,9 @@ export function createCrashMarker(stateDir: () => string, io: CrashMarkerIo) {
     },
   }
 }
+
+/** Holds only the marker's path: the process's stop listener keeps it, and must keep nothing of a session. */
+const markerRemoval = (path: string) => (): void => rmSync(path, { force: true })
 
 /** A claim outlives its marker by a day, so a launch that listed the marker just before it was removed still finds it. */
 const STALE_CLAIM_MS = 24 * 60 * 60 * 1000

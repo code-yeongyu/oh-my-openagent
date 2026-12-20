@@ -14,6 +14,7 @@ import {
   type FeedbackRuntimeModule,
 } from "./runtime-loader"
 import type { FeedbackCommandUi, FeedbackCore, FeedbackSessionLike } from "./runtime"
+import { watchProcessStopSignals } from "./stop-signals"
 import type { ReportTransport, SubmitResult } from "./submit"
 
 export const FEEDBACK_PREPARE_RPC_METHOD = "omo.feedback.prepare"
@@ -41,24 +42,6 @@ const CRASH_NOTICE =
 
 const crashSectionText = (exits: readonly AbnormalExit[]): string =>
   exits.map((exit) => `An OmO session started ${exit.startedAt} ended without a clean exit.`).join("\n")
-
-// SIGHUP (terminal closed) and SIGTERM are deliberate stops, not crashes. Once the listener is gone the signal is raised
-// again so the process still ends the way it would have without it. Every /new, /resume and reload registers this
-// component again, so the process keeps one listener pair that stops the latest generation's marker: a pair per
-// generation would pin each retired generation for the life of the process.
-let stopTrackedProcess: (() => void) | undefined
-const onStopSignal = (signal: "SIGHUP" | "SIGTERM"): void => {
-  stopTrackedProcess?.()
-  if (process.listenerCount(signal) === 0) process.kill(process.pid, signal)
-}
-const stopSignalListeners = { SIGHUP: () => onStopSignal("SIGHUP"), SIGTERM: () => onStopSignal("SIGTERM") }
-const watchProcessStopSignals = (stop: () => void): void => {
-  stopTrackedProcess = stop
-  for (const signal of ["SIGHUP", "SIGTERM"] as const) {
-    const listener = stopSignalListeners[signal]
-    if (!process.listeners(signal).includes(listener)) process.once(signal, listener)
-  }
-}
 
 type SessionLike = FeedbackSessionLike
 
@@ -227,14 +210,15 @@ export function createFeedbackComponent(options: FeedbackComponentOptions = {}):
 
       function trackThisProcess(ctx: unknown): void {
         let exits: AbnormalExit[]
+        let removeMarker: () => void
         try {
           exits = crashMarker.takeAbnormalExits()
-          crashMarker.markRunning()
+          removeMarker = crashMarker.markRunning()
         } catch (error) {
           componentCtx.logger.warn("omo-senpi feedback could not record this session for crash reports", error)
           return
         }
-        ;(options.watchStopSignals ?? watchProcessStopSignals)(() => crashMarker.markStopped())
+        ;(options.watchStopSignals ?? watchProcessStopSignals)(removeMarker)
         if (exits.length === 0 || crashMarker.askingDisabled()) return
         deferUntilAfterFirstPaint(componentCtx, "feedback crash report notice", () =>
           offerAbnormalExitReport(exits, ctx),

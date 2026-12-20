@@ -100,16 +100,17 @@ async function parkedSession() {
         deliveries: async () => undefined,
         memoryHeadroom: () => 64 * GIB,
         schedule: () => () => undefined,
+        loadConfig: () => ({ config: {} }),
         onWake: (durableId, outcome) => {
           if (durableId === PARKED) wakes.fire(outcome)
         },
       },
       agentDir: () => h.agentDir,
       sessionsDirectory: () => sessions,
-      settings,
+      cwd: () => h.agentDir,
       engineVersion: DEV_ENGINE,
       ensureHost: undefined,
-      warn: () => undefined,
+      logger: { warn: () => undefined },
       scope: directScope,
     },
   )

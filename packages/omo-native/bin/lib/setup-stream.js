@@ -102,11 +102,19 @@ export async function* scanSetup(runtime, agentDir, options = {}) {
   start("model-choices")
   let planChoices
   const modelChoices = await settle(() => {
-    const oauthProviders = opencodeOauthProviders(runtime)
-    planChoices = (customProviders) => planModelChoices({ runtime, agentDir, customProviders, oauthProviders })
+    planChoices = modelChoicesReplanner(runtime, agentDir, opencodeOauthProviders(runtime))
     return planChoices(providers.plan?.result.added ?? [])
   })
   yield { ...stageResult("model-choices", modelChoices), ...(planChoices === undefined ? {} : { replan: planChoices }) }
+}
+
+/**
+ * The replanner the plans keep for as long as their scan is retained. It is built outside the stream so it closes over
+ * only what replanning reads: a closure made inside the stream keeps the stream's whole scope, the caller's
+ * `onSourceStart` included, and with it whatever session asked for the scan.
+ */
+function modelChoicesReplanner(runtime, agentDir, oauthProviders) {
+  return (customProviders) => planModelChoices({ runtime, agentDir, customProviders, oauthProviders })
 }
 
 /**

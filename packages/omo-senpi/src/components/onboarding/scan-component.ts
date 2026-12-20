@@ -62,18 +62,19 @@ interface HeldScan {
 }
 
 /**
- * Retained scans and the last engine credential store, held for the whole engine process: a client
- * may scan on one control session and apply on the next, so nothing here may live per session.
+ * Retained scans and the live sessions' engine credential stores, held for the whole engine process: a
+ * client may scan on one control session and apply on the next, so nothing here may live per session.
  */
 export interface OnboardingScanStore {
   readonly scans: Map<string, HeldScan>
   /** Scans with an understanding run in progress, whichever session started it. */
   readonly understanding: Map<string, symbol>
-  latestAuthStore: OnboardingEngineAuthStore | undefined
+  /** The store each live session captured, newest last; a session's store leaves when its session ends. */
+  readonly authStores: Map<symbol, OnboardingEngineAuthStore>
 }
 
 export function createOnboardingScanStore(): OnboardingScanStore {
-  return { scans: new Map(), understanding: new Map(), latestAuthStore: undefined }
+  return { scans: new Map(), understanding: new Map(), authStores: new Map() }
 }
 
 const processScanStore = createOnboardingScanStore()
@@ -96,23 +97,24 @@ export function createOnboardingScanComponent(deps: OnboardingScanComponentDepen
       let modelRegistry: ChildModelRegistry | undefined
       // The engine's own AuthStorage (modelRegistry.authStorage): an apply's credential writes go
       // through its lock, so a token refresh that lands mid-apply is merged, never reverted. A
-      // session that captured none (a fresh control session) uses the one the process captured last.
-      let capturedStore: OnboardingEngineAuthStore | undefined
-      const authStore = deps.authStore ?? (() => capturedStore ?? shared.latestAuthStore)
+      // session that captured none (a fresh control session) uses the newest one a live session
+      // captured. An ended session's store is never kept: it would hold that session's runtime.
+      const registration = Symbol("onboarding-scan session")
+      const authStore =
+        deps.authStore ?? (() => shared.authStores.get(registration) ?? [...shared.authStores.values()].at(-1))
       if (typeof pi.on === "function") {
         pi.on("session_start", (_payload, eventCtx) => {
           modelRegistry = resolveMemoryModelRegistry(eventCtx) ?? modelRegistry
           const registry =
             isPlainRecord(eventCtx) && isPlainRecord(eventCtx["modelRegistry"]) ? eventCtx["modelRegistry"] : undefined
-          const candidate = isPlainRecord(registry?.["authStorage"]) ? registry?.["authStorage"] : undefined
-          if (
-            candidate !== undefined &&
-            typeof candidate["getStoragePath"] === "function" &&
-            typeof candidate["modify"] === "function"
-          ) {
-            capturedStore = candidate as unknown as OnboardingEngineAuthStore
-            shared.latestAuthStore = capturedStore
+          const candidate = registry?.["authStorage"]
+          if (isEngineAuthStore(candidate)) {
+            shared.authStores.delete(registration)
+            shared.authStores.set(registration, candidate)
           }
+        })
+        pi.on("session_shutdown", () => {
+          shared.authStores.delete(registration)
         })
       }
       const expired = (entry: Pick<HeldScan, "finishedAt">): boolean =>
@@ -172,10 +174,7 @@ export function createOnboardingScanComponent(deps: OnboardingScanComponentDepen
         const emit = (event: unknown): void => {
           if (isPlainRecord(event) && event["kind"] === "done") {
             held.finishedAt = now()
-            // Release the scan, digests included, once it has expired even if no later call prunes it.
-            setTimeout(() => {
-              if (scans.get(scanId) === held) scans.delete(scanId)
-            }, ONBOARDING_SCAN_TTL_MS).unref?.()
+            evictWhenExpired(scans, scanId, held)
           }
           pi.rpc?.emit(ONBOARDING_SCAN_RPC_EVENT, event)
         }
@@ -250,6 +249,20 @@ export function createOnboardingScanComponent(deps: OnboardingScanComponentDepen
       })
     },
   }
+}
+
+/**
+ * Releases a finished scan, digests included, once it has expired even if no later call prunes it. Its timer holds only
+ * the process store and the scan: the session that ran it may end long before, and must not stay alive with it.
+ */
+function evictWhenExpired(scans: Map<string, HeldScan>, scanId: string, held: HeldScan): void {
+  setTimeout(() => {
+    if (scans.get(scanId) === held) scans.delete(scanId)
+  }, ONBOARDING_SCAN_TTL_MS).unref?.()
+}
+
+function isEngineAuthStore(value: unknown): value is OnboardingEngineAuthStore {
+  return isPlainRecord(value) && typeof value["getStoragePath"] === "function" && typeof value["modify"] === "function"
 }
 
 function isApplyStage(value: unknown): value is OnboardingApplyStage {

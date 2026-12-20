@@ -14,3 +14,18 @@ export function isStaleExtensionContextError(error: unknown): boolean {
     error instanceof Error && STALE_EXTENSION_CONTEXT_ERROR_PREFIXES.some((prefix) => error.message.startsWith(prefix))
   )
 }
+
+/**
+ * Whether an event ctx still belongs to a live generation: senpi guards every ctx read, so a retired generation's ctx
+ * throws on the first one. A session_start that lands after its generation's shutdown (a reload racing the start of a
+ * new session) carries such a ctx.
+ */
+export function isLiveExtensionContext(ctx: unknown): boolean {
+  try {
+    Reflect.get(Object(ctx), "sessionManager")
+    return true
+  } catch (error) {
+    if (isStaleExtensionContextError(error)) return false
+    throw error
+  }
+}
