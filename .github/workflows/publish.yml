@@ -1,5 +1,5 @@
 name: publish
-run-name: "${{ github.event_name == 'workflow_run' && format('beta trigger {0}', github.event.workflow_run.head_sha) || github.event_name == 'schedule' && 'beta sweep' || inputs.promote_version && format('promote {0}', inputs.promote_version) || format('release {0}{1}{2}{3}', inputs.version || inputs.bump, inputs.channel == 'beta' && ' beta' || '', inputs.emergency_prs && ' emergency' || '', inputs.dry_run && ' dry run' || '') }}"
+run-name: "${{ github.event_name == 'workflow_run' && format('beta trigger {0}', github.event.workflow_run.head_sha) || github.event_name == 'schedule' && 'beta sweep' || inputs.promote_version && format('promote {0}', inputs.promote_version) || format('release {0}{1}{2}{3}{4}', inputs.version || inputs.bump, inputs.channel == 'beta' && ' beta' || '', inputs.skip_omo_ai && ' skip_omo_ai' || '', inputs.emergency_prs && ' emergency' || '', inputs.dry_run && ' dry run' || '') }}"
 
 on:
   # #16562: green dev push CI wakes the beta selector (job beta-from-green-dev).
@@ -48,6 +48,12 @@ on:
         default: false
       skip_platform:
         description: "Skip platform binary packages"
+        required: false
+        type: boolean
+        default: false
+      # TEMPORARY (#17310): remove once npm restores trusted publishing; target 2026-12-27.
+      skip_omo_ai:
+        description: "TEMPORARY: skip omo-ai trusted-publisher, publish, and registry waits. Only beta is allowed; never promotes latest or moves get.omo.dev."
         required: false
         type: boolean
         default: false
@@ -482,7 +488,8 @@ jobs:
       # its tree is exactly the base, the picks, the release tooling and a release stamp (check-delta).
       - name: Admit the emergency release
         id: emergency
-        if: inputs.emergency_prs != '' || inputs.emergency_base_tag != '' || inputs.emergency_reason != '' || inputs.emergency_incident != ''
+        # Emergency admission can probe the native npm tag independently of release-metadata.
+        if: inputs.skip_omo_ai != true && (inputs.emergency_prs != '' || inputs.emergency_base_tag != '' || inputs.emergency_reason != '' || inputs.emergency_incident != '')
         shell: bash
         env:
           GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
@@ -1042,12 +1049,18 @@ jobs:
           WORKFLOW_FILE: publish.yml
           PUBLISH_LAZYCODEX: ${{ inputs.publish_lazycodex }}
           LAZYCODEX_ONLY: ${{ inputs.lazycodex_only }}
+          SKIP_OMO_AI: ${{ inputs.skip_omo_ai }}
         run: |
           PLATFORMS=(darwin-arm64 darwin-x64 darwin-x64-baseline linux-x64 linux-x64-baseline linux-arm64 linux-x64-musl linux-x64-musl-baseline linux-arm64-musl windows-x64 windows-x64-baseline windows-arm64)
           if [ "${LAZYCODEX_ONLY}" = "true" ]; then
             ALL_PACKAGES=(lazycodex-ai)
           else
-            ALL_PACKAGES=(oh-my-opencode oh-my-openagent omo-ai)
+            ALL_PACKAGES=(oh-my-opencode oh-my-openagent)
+            if [ "${SKIP_OMO_AI}" != "true" ]; then
+              ALL_PACKAGES+=(omo-ai)
+            else
+              echo 'skipped: omo-ai (skip_omo_ai=true, #17310)' >> "$GITHUB_STEP_SUMMARY"
+            fi
             if [ "${PUBLISH_LAZYCODEX}" = "true" ]; then
               ALL_PACKAGES+=(lazycodex-ai)
             fi
@@ -1096,6 +1109,25 @@ jobs:
       previous_lazycodex_version: ${{ steps.version.outputs.previous_lazycodex_version }}
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+
+      - name: Refuse unsafe omo-ai skip modes
+        env:
+          SKIP_OMO_AI: ${{ inputs.skip_omo_ai }}
+          CHANNEL: ${{ inputs.channel }}
+          PROMOTE_VERSION: ${{ inputs.promote_version }}
+          LAZYCODEX_ONLY: ${{ inputs.lazycodex_only }}
+          EMERGENCY_PRS: ${{ inputs.emergency_prs || inputs.emergency_base_tag || inputs.emergency_reason || inputs.emergency_incident }}
+        run: |
+          set -euo pipefail
+          if [ "${SKIP_OMO_AI}" = "true" ]; then
+            if [ -n "$EMERGENCY_PRS" ] || [ "$LAZYCODEX_ONLY" = true ]; then
+              echo "::error::skip_omo_ai=true is only available for a normal beta, not emergency or LazyCodex-only releases."
+              exit 1
+            fi
+            [ -z "${PROMOTE_VERSION}" ] || { echo "::error::skip_omo_ai=true cannot promote a beta to latest."; exit 1; }
+            [ "${CHANNEL:-stable}" = "beta" ] || { echo "::error::skip_omo_ai=true is allowed only for channel=beta; it must not publish latest or move get.omo.dev."; exit 1; }
+            echo "::warning::skip_omo_ai=true: omo-ai publish and all get.omo.dev channel moves are disabled (#17310; remove by 2026-12-27)."
+          fi
 
       - name: Assert omo bin ownership
         run: |
@@ -1179,6 +1211,10 @@ jobs:
             esac
           fi
 
+          if [ "$VERSION" = 5.1.165 ] && [ "${CHANNEL:-stable}" != beta ]; then
+            echo "::error::5.1.165 is an incomplete beta (#17310); it cannot be published as stable."
+            exit 1
+          fi
           # Reject cross-line namespace use before drafting release state or probing npm.
           METADATA=$(node script/release-version.mjs "$VERSION")
           printf '%s\n' "$METADATA" >> "$GITHUB_OUTPUT"
@@ -1197,6 +1233,7 @@ jobs:
       - name: Calculate omo-ai metadata
         id: omo-ai
         env:
+          SKIP_OMO_AI: ${{ inputs.skip_omo_ai }}
           VERSION: ${{ steps.version.outputs.version }}
           CHANNEL: ${{ inputs.channel }}
         run: |
@@ -1217,6 +1254,11 @@ jobs:
           echo "omo_ai_version=$OMO_AI_VERSION" >> "$GITHUB_OUTPUT"
           echo "omo_ai_dist_tag=$OMO_AI_DIST_TAG" >> "$GITHUB_OUTPUT"
 
+          # The standalone binary still needs its version stamp; the npm package is not probed.
+          if [ "$SKIP_OMO_AI" = true ]; then
+            echo "already_published=skipped" >> "$GITHUB_OUTPUT"
+            exit 0
+          fi
           STATUS=$(curl -s -o /dev/null -w "%{http_code}" "https://registry.npmjs.org/omo-ai/${OMO_AI_VERSION}")
           if [ "$STATUS" = "200" ]; then
             echo "already_published=true" >> "$GITHUB_OUTPUT"
@@ -1909,6 +1951,7 @@ jobs:
           RELEASE_SHA: ${{ needs.prepare-release-state.outputs.release_sha }}
           BUMP: ${{ inputs.bump }}
           SKIP_PLATFORM: ${{ inputs.skip_platform }}
+          SKIP_OMO_AI: ${{ inputs.skip_omo_ai }}
           PUBLISH_LAZYCODEX: ${{ inputs.publish_lazycodex }}
           LAZYCODEX_ONLY: ${{ inputs.lazycodex_only }}
           EMERGENCY_PRS: ${{ inputs.emergency_prs }}
@@ -1991,6 +2034,14 @@ jobs:
               yq '.on.workflow_dispatch.inputs | has("source_ci_run")' -)"
             if [ -n "${SOURCE_CI_RUN:-}" ] && [ "$accepts_run" = true ]; then
               source_args+=(-f "source_ci_run=${SOURCE_CI_RUN}")
+            fi
+            accepts_skip_omo_ai="$(git show "${RELEASE_SHA}:.github/workflows/publish.yml" |
+              yq '.on.workflow_dispatch.inputs | has("skip_omo_ai")' -)"
+            if [ "$accepts_skip_omo_ai" = true ]; then
+              source_args+=(-f "skip_omo_ai=${SKIP_OMO_AI:-false}")
+            elif [ "${SKIP_OMO_AI:-false}" = true ]; then
+              echo "::error::The stamp's publish.yml cannot carry skip_omo_ai=true to its child."
+              exit 1
             fi
           fi
 
@@ -2192,9 +2243,12 @@ jobs:
         env:
           VERSION: ${{ needs.release-metadata.outputs.version }}
           OMO_AI_VERSION: ${{ needs.release-metadata.outputs.omo_ai_version }}
+          SKIP_OMO_AI: ${{ inputs.skip_omo_ai }}
         run: |
           jq --arg v "$VERSION" '.version = $v' package.json > tmp.json && mv tmp.json package.json
-          jq --arg v "$OMO_AI_VERSION" '.version = $v' packages/omo-native/package.json > tmp.json && mv tmp.json packages/omo-native/package.json
+          if [ "$SKIP_OMO_AI" != true ]; then
+            jq --arg v "$OMO_AI_VERSION" '.version = $v' packages/omo-native/package.json > tmp.json && mv tmp.json packages/omo-native/package.json
+          fi
 
           for platform in darwin-arm64 darwin-x64 darwin-x64-baseline linux-x64 linux-x64-baseline linux-arm64 linux-x64-musl linux-x64-musl-baseline linux-arm64-musl windows-x64 windows-x64-baseline windows-arm64; do
             package_dir="packages/oh-my-opencode-${platform}"
@@ -2246,21 +2300,21 @@ jobs:
         run: node script/verify-npm-payload.mjs
 
       - name: Build omo-ai payload
-        if: needs.release-metadata.outputs.already_published != 'true' && inputs.lazycodex_only != true
+        if: needs.release-metadata.outputs.already_published != 'true' && inputs.lazycodex_only != true && inputs.skip_omo_ai != true
         run: bun run build:omo-native
 
       # omo-ai ships the signed keychain helper (#11262) as bin/darwin/omo-keychain. A normal run takes
       # it from this run's keychain-helper job (the tarball keeps its mode); a skip_platform run has no
       # such job and restores the same asset from the existing release by digest instead.
       - name: Download keychain helper
-        if: inputs.skip_platform != true && inputs.lazycodex_only != true && needs.release-metadata.outputs.already_published != 'true'
+        if: inputs.skip_platform != true && inputs.lazycodex_only != true && inputs.skip_omo_ai != true && needs.release-metadata.outputs.already_published != 'true'
         uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
         with:
           name: keychain-helper
           path: .omo/keychain-helper
 
       - name: Stage keychain helper into the omo-ai payload
-        if: inputs.skip_platform != true && inputs.lazycodex_only != true && needs.release-metadata.outputs.already_published != 'true'
+        if: inputs.skip_platform != true && inputs.lazycodex_only != true && inputs.skip_omo_ai != true && needs.release-metadata.outputs.already_published != 'true'
         run: |
           set -euo pipefail
           mkdir -p packages/omo-native/bin/darwin
@@ -2270,7 +2324,7 @@ jobs:
       # Digest-verified, not requirement-verified: this job runs on ubuntu, and the requirement gate ran
       # in the keychain-helper job that produced the asset. A release without the asset fails here.
       - name: Restore keychain helper from the existing release
-        if: inputs.skip_platform == true && inputs.lazycodex_only != true && needs.release-metadata.outputs.already_published != 'true'
+        if: inputs.skip_platform == true && inputs.lazycodex_only != true && inputs.skip_omo_ai != true && needs.release-metadata.outputs.already_published != 'true'
         env:
           VERSION: ${{ needs.release-metadata.outputs.version }}
           GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
@@ -2285,7 +2339,7 @@ jobs:
           install -m 0755 "$dir/omo-keychain-darwin-universal" packages/omo-native/bin/darwin/omo-keychain
 
       - name: Verify omo-ai payload
-        if: needs.release-metadata.outputs.already_published != 'true' && inputs.lazycodex_only != true
+        if: needs.release-metadata.outputs.already_published != 'true' && inputs.lazycodex_only != true && inputs.skip_omo_ai != true
         run: node script/verify-omo-ai-payload.mjs --release
 
       # Runs after the build steps (they do not need it) and before every npm publish, so the ~4-min registry poll
@@ -2393,7 +2447,7 @@ jobs:
           release_npm_publish --ignore-scripts --access public --provenance --tag "${DIST_TAG:-latest}" --loglevel verbose
 
       - name: Strip token auth before omo-ai publish
-        if: needs.release-metadata.outputs.already_published != 'true' && inputs.lazycodex_only != true
+        if: needs.release-metadata.outputs.already_published != 'true' && inputs.lazycodex_only != true && inputs.skip_omo_ai != true
         run: |
           for f in .npmrc "$HOME/.npmrc"; do
             if [ -f "$f" ]; then
@@ -2404,7 +2458,7 @@ jobs:
           done
 
       - name: Publish omo-ai
-        if: needs.release-metadata.outputs.already_published != 'true' && inputs.lazycodex_only != true
+        if: needs.release-metadata.outputs.already_published != 'true' && inputs.lazycodex_only != true && inputs.skip_omo_ai != true
         working-directory: packages/omo-native
         env:
           OMO_AI_DIST_TAG: ${{ needs.release-metadata.outputs.omo_ai_dist_tag }}
@@ -2427,7 +2481,7 @@ jobs:
             - Verifies platform packages exist before wrapper publish.
             - Publishes `oh-my-opencode` and optionally `lazycodex-ai`; the `oh-my-openagent` wrapper follows in publish-wrapper.
             - omo-ai mapped version: `${{ needs.release-metadata.outputs.omo_ai_version }}` (already published before this run: `${{ needs.release-metadata.outputs.already_published }}`).
-            - omo-ai beta publish, registry readiness, dist-tag guard, and live-install gates: `${{ job.status }}`.
+            - omo-ai beta publish, registry readiness, dist-tag guard, and live-install gates: `${{ inputs.skip_omo_ai == true && 'disabled by skip_omo_ai' || job.status }}`.
             - Smoke-tests the published LazyCodex package when it was published.
           JOB_SUMMARY_NEXT: Check package existence probes first, then npm publish logs and the LazyCodex smoke section.
         run: GITHUB_STEP_SUMMARY="$GITHUB_STEP_SUMMARY" bash .github/scripts/write-job-summary.sh
@@ -2608,6 +2662,7 @@ jobs:
 
       - name: Render the release notes
         env:
+          SKIP_OMO_AI: ${{ inputs.skip_omo_ai }}
           GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
           VERSION: ${{ needs.release-metadata.outputs.version }}
           RELEASE_NOTES_PRIVATE_NAMES: ${{ secrets.RELEASE_NOTES_PRIVATE_NAMES }}
@@ -3243,6 +3298,7 @@ jobs:
     if: >-
       always() &&
       inputs.prepared_release_sha != '' &&
+      inputs.skip_omo_ai != true &&
       inputs.lazycodex_only != true &&
       inputs.skip_platform != true &&
       needs.release.result == 'success' &&
@@ -3268,6 +3324,7 @@ jobs:
     if: >-
       always() &&
       inputs.prepared_release_sha != '' &&
+      inputs.skip_omo_ai != true &&
       inputs.lazycodex_only != true &&
       inputs.skip_platform != true &&
       needs.installer-mirror-assets.result == 'success' &&
@@ -3316,6 +3373,7 @@ jobs:
           OMO_AI_VERSION: ${{ needs.release-metadata.outputs.omo_ai_version }}
           PUBLISH_LAZYCODEX: ${{ inputs.publish_lazycodex }}
           LAZYCODEX_ONLY: ${{ inputs.lazycodex_only }}
+          SKIP_OMO_AI: ${{ inputs.skip_omo_ai }}
           # A 90-minute budget PER PACKAGE, probe time included (each probe is capped at 15 s), each on its own
           # polling loop: a sibling whose probes hang cannot starve another package, and each package that runs
           # out gets its own error naming it (#9778). The loops run concurrently, so the step stays inside the
@@ -3334,7 +3392,10 @@ jobs:
             node script/wait-registry-versions.mjs "lazycodex-ai@$VERSION"
           else
             # omo-ai carries its own version (a prerelease spells it differently from the wrappers).
-            SPECS=("oh-my-opencode@$VERSION" "oh-my-openagent@$VERSION" "omo-ai@$OMO_AI_VERSION")
+            SPECS=("oh-my-opencode@$VERSION" "oh-my-openagent@$VERSION")
+            if [ "${SKIP_OMO_AI}" != "true" ]; then
+              SPECS+=("omo-ai@$OMO_AI_VERSION")
+            fi
             if [ "${PUBLISH_LAZYCODEX}" = "true" ]; then
               SPECS+=("lazycodex-ai@$VERSION")
             fi
@@ -3366,6 +3427,7 @@ jobs:
     if: >-
       always() &&
       inputs.prepared_release_sha != '' &&
+      inputs.skip_omo_ai != true &&
       needs.release-metadata.result == 'success' &&
       needs.publish-main.result == 'success' &&
       needs.release.result == 'success'
@@ -3547,7 +3609,7 @@ jobs:
       needs.release-metadata.result == 'success' &&
       needs.publish-main.result == 'success' &&
       needs.release.result == 'success'
-      && needs.move-omo-ai-beta.result == 'success'
+      && (inputs.skip_omo_ai == true || needs.move-omo-ai-beta.result == 'success')
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
@@ -3560,7 +3622,7 @@ jobs:
           registry-url: "https://registry.npmjs.org"
 
       - name: Guard omo-ai dist-tags
-        if: inputs.lazycodex_only != true
+        if: inputs.lazycodex_only != true && inputs.skip_omo_ai != true
         env:
           OMO_AI_VERSION: ${{ needs.release-metadata.outputs.omo_ai_version }}
           OMO_AI_DIST_TAG: ${{ needs.release-metadata.outputs.omo_ai_dist_tag }}
@@ -3605,7 +3667,7 @@ jobs:
           fi
 
       - name: Verify omo-ai live install
-        if: inputs.lazycodex_only != true
+        if: inputs.lazycodex_only != true && inputs.skip_omo_ai != true
         env:
           OMO_AI_VERSION: ${{ needs.release-metadata.outputs.omo_ai_version }}
           OMO_AI_DIST_TAG: ${{ needs.release-metadata.outputs.omo_ai_dist_tag }}
@@ -3990,8 +4052,18 @@ jobs:
         id: refuse-dry-run
         env:
           DRY_RUN: ${{ inputs.dry_run }}
+          SKIP_OMO_AI: ${{ inputs.skip_omo_ai }}
+          VERSION: ${{ inputs.promote_version }}
         run: |
           # A promotion has no read-only rehearsal: every later step writes npm, the installer, the badge or master.
+          if [ "$VERSION" = 5.1.165 ]; then
+            echo "::error::5.1.165 is an incomplete beta (#17310); nothing was moved."
+            exit 1
+          fi
+          if [ "$SKIP_OMO_AI" = true ]; then
+            echo "::error::skip_omo_ai=true cannot promote to latest or move a get.omo.dev channel."
+            exit 1
+          fi
           if [ "$DRY_RUN" = true ]; then
             echo "::error::promote_version cannot run with dry_run=true; nothing was moved."
             exit 1
@@ -4152,6 +4224,8 @@ jobs:
           title="Beta publish is red"
           open="$(gh issue list --state open --search "in:title \"${title}\"" --json number --jq '.[0].number // empty')"
           if [ "$OUTCOME" = success ]; then
+            # #17310 also tracks removal of the temporary input; only close it after reinstatement and removal.
+            [ "$open" != 17310 ] || exit 0
             [ -z "$open" ] || gh issue close "$open" --comment "Green again: ${RUN_URL} published a beta of ${SHA}."
           elif [ -z "$open" ]; then
             gh issue create --title "$title" --body "The beta publish of ${SHA} failed: ${RUN_URL}. The next green dev commit retries; this issue closes when one publishes."

@@ -112,7 +112,7 @@ jobs:
     needs: [generate, writer]
     if: failure() && github.repository == 'code-yeongyu/oh-my-openagent' && github.ref == 'refs/heads/dev'
     runs-on: ${{ github.repository == 'code-yeongyu/oh-my-openagent' && (github.event_name != 'pull_request' || github.event.pull_request.head.repo.full_name == github.repository) && 'instabox-small' || 'ubuntu-26.04' }}
-    timeout-minutes: 5
+    timeout-minutes: 10 # Allow 8 minutes for runner startup and 2 to find or file the issue (#16412).
     permissions:
       issues: write
     steps:
