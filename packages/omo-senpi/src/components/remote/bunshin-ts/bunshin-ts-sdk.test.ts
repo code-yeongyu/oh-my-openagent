@@ -4,6 +4,7 @@ import {
   bunshin,
   BunshinSessionError,
   connect,
+  connectMachineHub,
   createRelayTransport,
   FanoutRun,
   pickTransport,
@@ -11,12 +12,20 @@ import {
   RelayTransportError,
   SDK_VERSION,
 } from "./bunshin-ts-sdk"
+import { typedHub } from "./bunshin-ts-typed-machine"
+import {
+  CapabilityUnavailableError,
+  MachineNotFoundError,
+  type StandaloneMachine,
+  type StandaloneMachineHub,
+} from "../../../../vendor/bunshin-ts/index.js"
 
 // Public API contract: eval cells destructure these names from `${OMO_BUNSHIN_TS_SDK_ROOT}/sdk.js`.
 describe("bunshin-ts eval SDK entry", () => {
   it("#given the SDK entry #when a cell destructures the documented names #then each is the live value, and the transport pick runs through it", async () => {
     for (const value of [
       connect,
+      connectMachineHub,
       createRelayTransport,
       relayStatus,
       pickTransport,
@@ -41,5 +50,87 @@ describe("bunshin-ts eval SDK entry", () => {
     expect(transport.kind).toBe("relay")
     expect("uploadArtifact" in transport).toBe(false)
     expect("fetchArtifact" in transport).toBe(false)
+  })
+
+  it("#given a public hub operation #when an offline machine is missing shell #then the SDK keeps the offline typed error", async () => {
+    const machine: StandaloneMachine = {
+      id: "dev-1",
+      alias: "studio",
+      state: "offline",
+      shell: async () => {
+        throw new CapabilityUnavailableError("dev-1", "shell")
+      },
+      invoke: async () => {
+        throw new CapabilityUnavailableError("dev-1", "shell")
+      },
+      withToken: () => machine,
+    } as unknown as StandaloneMachine
+    const rawHub = {
+      getMachine: () => machine,
+      invoke: async () => {
+        throw new CapabilityUnavailableError("dev-1", "shell")
+      },
+      close: async () => {},
+    } as unknown as StandaloneMachineHub
+    const failure = await (typedHub(rawHub) as unknown as { invoke: (call: unknown) => Promise<unknown> })
+      .invoke({ machineId: "dev-1", capability: "shell", args: { command: "true" } })
+      .then(
+        () => undefined,
+        (error: unknown) => error,
+      )
+
+    expect(failure).toBeInstanceOf(BunshinSessionError)
+    expect((failure as BunshinSessionError).code).toBe("device_offline")
+    expect((failure as BunshinSessionError).next_action).toContain("nothing was sent")
+  })
+
+  it("#given a public hub operation #when an online machine is missing shell #then the SDK keeps unsupported", async () => {
+    const machine: StandaloneMachine = {
+      id: "dev-1",
+      alias: "studio",
+      state: "online",
+      shell: async () => {
+        throw new CapabilityUnavailableError("dev-1", "shell")
+      },
+      invoke: async () => {
+        throw new CapabilityUnavailableError("dev-1", "shell")
+      },
+      withToken: () => machine,
+    } as unknown as StandaloneMachine
+    const rawHub = {
+      getMachine: () => machine,
+      invoke: async () => {
+        throw new CapabilityUnavailableError("dev-1", "shell")
+      },
+      close: async () => {},
+    } as unknown as StandaloneMachineHub
+    const failure = await (typedHub(rawHub) as unknown as { invoke: (call: unknown) => Promise<unknown> })
+      .invoke({ machineId: "dev-1", capability: "shell", args: { command: "true" } })
+      .then(
+        () => undefined,
+        (error: unknown) => error,
+      )
+
+    expect(failure).toBeInstanceOf(BunshinSessionError)
+    expect((failure as BunshinSessionError).code).toBe("unsupported")
+  })
+
+  it("#given an unknown machine #when the public hub looks it up #then the SDK returns a typed not-found action", async () => {
+    const rawHub = {
+      getMachine: () => {
+        throw new MachineNotFoundError("not-a-real-device")
+      },
+      close: async () => {},
+    } as unknown as StandaloneMachineHub
+    let failure: unknown
+    try {
+      typedHub(rawHub).getMachine("not-a-real-device")
+    } catch (error) {
+      failure = error
+    }
+
+    expect(failure).toBeInstanceOf(BunshinSessionError)
+    expect((failure as BunshinSessionError).code).toBe("not_found")
+    expect((failure as BunshinSessionError).next_action).toContain("bunshin.listMachines()")
   })
 })
