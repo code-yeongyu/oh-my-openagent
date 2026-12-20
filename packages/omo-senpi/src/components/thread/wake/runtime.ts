@@ -300,9 +300,7 @@ function startRunning(agentDir: string, env: Env, input: ThreadWakeStart, scope:
     admitIntake: carrierAdmission,
     memoryHeadroom: options.memoryHeadroom ?? (() => readHostMemoryHeadroom()),
     memoryFloor: () => readWakeMemoryFloor(),
-    ...(options.registrationPending === undefined
-      ? {}
-      : { registrationPending: options.registrationPending }),
+    ...(options.registrationPending === undefined ? {} : { registrationPending: options.registrationPending }),
     ...(options.waitForRegistration === undefined ? {} : { waitForRegistration: options.waitForRegistration }),
     schedule: options.schedule ?? unrefSchedule,
     onEvent: (event) => {

@@ -201,7 +201,7 @@ describe("the carrier lifts, reads finished, and hands back", () => {
       remoteWake: () => true,
       admitIntake: async () => "admitted",
       registrationPending: (durableId) => durableId === "foreground" && registering,
-      waitForRegistration: (durableId) => durableId === "foreground" ? registrationFinished : Promise.resolve(),
+      waitForRegistration: (durableId) => (durableId === "foreground" ? registrationFinished : Promise.resolve()),
     })
     path("foreground")
     path("neighbor")

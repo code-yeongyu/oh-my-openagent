@@ -385,10 +385,7 @@ export function createThreadComponent(options: ThreadComponentOptions = {}): Omo
       // borrows this component's: this session's shutdown disposes that one, and every later wake would fail on it.
       // Its worker still retires when idle, since the carrier arms its sweep only while the wake table holds a row
       // (design A3.1.4).
-      const registrationWaiters = new Map<
-        string,
-        { readonly promise: Promise<void>; readonly resolve: () => void }
-      >()
+      const registrationWaiters = new Map<string, { readonly promise: Promise<void>; readonly resolve: () => void }>()
       const registrationRace = {
         begin: (durableId: string) => {
           if (registrationWaiters.has(durableId)) return
