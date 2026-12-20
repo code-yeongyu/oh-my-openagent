@@ -92,7 +92,11 @@ describe("capabilities across releases", () => {
   it("accepts explicit lock states but rejects an invalid marker", () => {
     const states = ["locked", "unlocked", "unknown", "invalid", false]
     expect(states.map((screenLockState) => isDesktopCapabilities({ ...capabilities, screenLockState }))).toEqual([
-      true, true, true, false, false,
+      true,
+      true,
+      true,
+      false,
+      false,
     ])
   })
 
