@@ -130,6 +130,25 @@
       "description": "Preserve snapshot order and cover every loss when status and control items compete across overflows"
     },
     {
+      "id": "omo-native-setup",
+      "spec": "specs/tla/omo-native-setup.tla.ts",
+      "watch": [
+        "packages/omo-native/bin/lib/setup-stream.js",
+        "packages/omo-native/bin/lib/install-setup-calls.js",
+        "packages/omo-native/bin/lib/install-abort.js",
+        "packages/omo-native/bin/lib/setup-providers-import.js",
+        "packages/omo-native/bin/lib/setup-model-choices-import.js",
+        "packages/omo-native/test/install-setup-progress.test.ts",
+        "packages/omo-native/test/install-calls.test.ts",
+        "packages/omo-native/test/install-cancellation.test.ts",
+        "packages/omo-native/test/install-cancellation-publish.test.ts",
+        "packages/omo-native/test/setup-stream.test.ts",
+        "packages/omo-native/test/setup-model-choices.test.ts",
+        "packages/omo-native/test/setup-opencode-providers.test.ts"
+      ],
+      "description": "Provider consent, dependent choice replanning and per-call setup progress"
+    },
+    {
       "id": "remote-watch-recovery",
       "spec": "specs/tla/remote-watch-recovery.tla.ts",
       "watch": [
