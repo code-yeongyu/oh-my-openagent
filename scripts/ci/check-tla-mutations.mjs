@@ -2,7 +2,9 @@
 import assert from "node:assert/strict"
 import { readFileSync } from "node:fs"
 import { isAbsolute } from "node:path"
+import { flatAdoptionMutations } from "./flat-adoption-mutations.mjs"
 import { pathToFileURL } from "node:url"
+import { autoModeMutations } from "./auto-mode-mutations.mjs"
 
 // #17383: Change one transition at a time. Require both the property and the action that exposes the fault.
 const faults = {
@@ -90,6 +92,7 @@ const faults = {
       "liveness-violation",
     ],
   ],
+  "omo-native-flat-adoption": flatAdoptionMutations,
   "remote-watch-stop": [
     [
       "if (stopAt === 1) release()\n  if (done) return",
@@ -110,6 +113,24 @@ const faults = {
   ],
   "remote-watch-boundary": [["if (seq >= 257)", "if (seq > 257)", "atMostOncePerAttach", "replay"]],
   "remote-watch-compaction": [["if (seq <= high)", "if (seq < high)", "noDuplicateStatus", "replay"]],
+  "omo-native-setup": [
+    ['phase = "replan"', 'phase = "consent"', "choicesUseCurrentProviders", "consent"],
+    ['if (all || answer === "apply")', 'if (all || answer !== "error")', "needsApproval", "consent"],
+    ['if (all || answer === "apply")', 'if (answer === "apply")', "blanketNeverSkips", "consent"],
+    ["if (failed) {", "if (failed) {\n    applied++", "countsOnlyCompleted", "write"],
+    ["reported = applied", "reported = 0", "preservesProgress", "interrupt"],
+    ['fault("stopped")', 'phase = "failed"', "stopEndsApply", "interrupt"],
+    ['phase = empty ? "ok" : "consent"', 'phase = "consent"', "noEmptyPrompt", "replan"],
+    ["skipped++", "skipped += 0", "accountsForBothStages", "replan"],
+    [
+      'if (phase !== "write") return',
+      'if (phase !== "write" || stage === "model-choices") return',
+      "finishes",
+      "consent",
+      "liveness-violation",
+    ],
+    ["providerDone = true", "providerDone = false", "choicesUseCurrentProviders", "write"],
+  ],
   "remote-watch-recovery": [["if (!loss) losses++", "losses++", "oneLoss", "handleFailure"]],
   "remote-watch-relocation": [
     ["const restarted = reason === 1", "const restarted = false", "restartOnFirstSuccess", "reply"],
@@ -119,7 +140,26 @@ const faults = {
     ["phase === 0 || deferred || grants === 4", "phase === 0 || grants === 4", "waitUntilDue", "startOrTakeOver"],
   ],
   "wake-probe": [["gen !== seen || !expires", "gen !== seen", "neverTakeLive", "commit"]],
+  "omo-native-rollback": [
+    ["!present && !storeFlag && !allowMissing", "!present && !storeFlag", "coverageGate", "discover"],
+    ["!present && !storeFlag && !allowMissing", "false", "coverageGate", "discover"],
+    ["if (plans === 2)", "if (plans === 1)", "planAllFirst", "plan"],
+    ["if (checked === distinct)", "if (checked === 1)", "preflightAll", "status"],
+    ["if (checked === distinct)", "if (checked === 2)", "checkOnce", "status"],
+    ['if (result !== "dead")', 'if (result === "generation" || result === "claim")', "refuseUnverified", "status"],
+    ['if (result !== "dead")', 'if (result === "unknown")', "refuseUnverified", "status"],
+    ["if (!preview) writes++", "writes++", "dryRunNeverWrites", "migrate"],
+    ["if (calls === 2)", "if (calls === 1)", "visitBoth", "migrate"],
+    [
+      'if (phase !== "migrate") return',
+      'if (phase !== "migrate" || calls === 1) return',
+      "settles",
+      "migrate",
+      "liveness-violation",
+    ],
+  ],
   "thread-handover": [["owner === 0 || owner === 1", "owner >= 0", "onlyCommittedTargetSucceeds", "apply"]],
+  "task-auto-mode": autoModeMutations,
   "task-steering-combined": [['queue = "ab"', 'queue = "b"', "noLoss", "enqueueLater"]],
   "task-isolation-combined": [["slot = false", "slot = true", "released", "complete"]],
   "memory-subscription-stream": [
