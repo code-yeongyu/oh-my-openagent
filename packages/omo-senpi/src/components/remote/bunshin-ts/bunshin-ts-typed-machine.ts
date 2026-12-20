@@ -3,6 +3,7 @@ import type {
   FanoutOutcome,
   FanoutResult,
   FanoutRun,
+  StandaloneMachineHub,
   StandaloneMachine,
 } from "../../../../vendor/bunshin-ts/index.js"
 
@@ -24,7 +25,7 @@ const typedCall =
     operation: string,
     device: string,
     requestId?: string,
-    deviceState?: () => DeviceState,
+    deviceState?: () => DeviceState | undefined,
   ) =>
   (...args: unknown[]): unknown => {
     const failure = (error: unknown) => deviceOperationError(error, operation, device, requestId, deviceState?.())
@@ -48,7 +49,7 @@ const typedCall =
   }
 
 /** The same machine, whose every operation rejects with a typed `BunshinSessionError` naming it and the device. */
-function typedMachine<Machine extends StandaloneMachine>(machine: Machine): Machine {
+export function typedMachine<Machine extends StandaloneMachine>(machine: Machine): Machine {
   const device = deviceOf(machine)
   return new Proxy(machine, {
     get(target, property) {
@@ -61,6 +62,63 @@ function typedMachine<Machine extends StandaloneMachine>(machine: Machine): Mach
         undefined,
         () => target.state,
       )
+    },
+  })
+}
+
+type HubTarget = { readonly operation: string; readonly device: string }
+
+const hubTarget = (operation: string, args: readonly unknown[]): HubTarget => {
+  const first = args[0]
+  if (typeof first === "string") return { operation, device: first }
+  if (typeof first === "object" && first !== null) {
+    const machineId = Reflect.get(first, "machineId")
+    const capability = Reflect.get(first, "capability")
+    return {
+      operation: typeof capability === "string" ? capability : operation,
+      device: typeof machineId === "string" ? machineId : FLEET,
+    }
+  }
+  return { operation, device: FLEET }
+}
+
+/** The public machine hub with the same typed errors as the default client. */
+export function typedHub(hub: StandaloneMachineHub): StandaloneMachineHub {
+  return new Proxy(hub, {
+    get(target, property) {
+      const value: unknown = Reflect.get(target, property, target)
+      if (typeof value !== "function" || typeof property !== "string") return value
+      if (property === "listMachines") {
+        return (...args: readonly unknown[]) =>
+          (
+            typedCall(
+              (...callArgs) => Reflect.apply(value, target, callArgs),
+              property,
+              FLEET,
+            )(...args) as readonly StandaloneMachine[]
+          ).map((machine) => typedMachine(machine))
+      }
+      return (...args: readonly unknown[]) => {
+        const { operation, device } = hubTarget(property, args)
+        const deviceState =
+          property === "invoke" && device !== FLEET
+            ? () => {
+                try {
+                  return target.getMachine(device).state
+                } catch (error) {
+                  if (error instanceof Error) return undefined
+                  throw error
+                }
+              }
+            : undefined
+        return typedCall(
+          (...callArgs) => Reflect.apply(value, target, callArgs),
+          operation,
+          device,
+          undefined,
+          deviceState,
+        )(...args)
+      }
     },
   })
 }
