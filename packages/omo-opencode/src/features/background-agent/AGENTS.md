@@ -1,68 +1,25 @@
-# src/features/background-agent/ — Core Orchestration Engine
+# OpenCode background tasks
 
-**Generated:** 2026-05-20
+Trace `BackgroundManager` in `manager.ts` for OpenCode. OmO Native uses the separate Senpi task engine. `types.ts` defines the task statuses: `pending`, `running`, `completed`, `error`, `cancelled`, `interrupt`. Polling is not a status.
 
-## OVERVIEW
+## Launch and admission
 
-50 non-test files (~110 `.ts` total incl. tests + `spawner/`). Manages async task lifecycle: launch → queue → run → poll → complete/error. Concurrency limited per model/provider (default 5). Central to multi-agent orchestration.
+1. `launch` registers the pending task and first attempt, then queues it by concurrency key. See `subagent-spawn-limits.ts` for per-parent limits and `attempt-lifecycle.ts` for retry attempts.
+2. `getRawConcurrencyKeyFromInput` uses `providerID/modelID` or the agent when no model is specified. `concurrency.ts` checks model overrides before provider limits, then the configured default or 5. A provider override groups models without individual overrides. Zero means unlimited.
+3. `processKey` waits for admission, then calls the manager's own `startTask`. That method creates the child session, records its running state and starts polling. Check slot release on errors and cancellation as well as completion.
 
-## TASK LIFECYCLE
+`spawner.ts` defines `SpawnerContext` and separate `createTask`, `startTask` and `resumeTask` functions. Do not confuse them with the manager methods. The standalone helpers use `spawner/task-record.ts` and `spawner/task-prompt-body.ts`. The manager also uses the fallback helpers from `spawner/fallback-agent.ts` via `spawner.ts` and the tmux callback in `spawner/tmux-callback-invoker.ts`.
 
-```
-LaunchInput → pending → [ConcurrencyManager queue] → running → polling → completed/error/cancelled/interrupt
-```
+## Completion and parent notification
 
-## KEY FILES
+Two paths can call `tryCompleteTask`; neither waits for the other:
 
-| File | Purpose |
-|------|---------|
-| `manager.ts` | `BackgroundManager` — main class (3.2k LOC, the production hotspot): launch, cancel, resume, getTask, listTasks, event handling, stale cleanup, archive |
-| `spawner.ts` | Task spawning: create session → inject prompt → start polling |
-| `concurrency.ts` | `ConcurrencyManager` — FIFO queue per concurrency key, slot acquisition/release |
-| `task-poller.ts` | 3s interval polling, completion via idle events + stability detection (10s unchanged) |
-| `types.ts` | `BackgroundTask`, `LaunchInput`, `ResumeInput`, `BackgroundTaskStatus` |
-| `parent-wake-notifier.ts` | Coordinates parent-session wake notification; queue/dedupe/dispatch/history/activity/recovery helpers are split into sibling `parent-wake-*.ts` modules |
-| `loop-detector.ts` | Detects polling/event loops that would otherwise burn budget. |
-| `error-classifier.ts` | Maps raw provider errors → `BackgroundTaskError` categories. |
-| `fallback-retry-handler.ts` | Coordinates retries with the runtime-fallback system. |
-| `process-cleanup.ts` | Best-effort cleanup on parent exit. `OMO_DISABLE_PROCESS_CLEANUP=1` opts out entirely. |
-| `subagent-spawn-limits.ts` | Enforces per-parent subagent spawn caps. |
-| `session-status-classifier.ts` | Normalizes OpenCode session status across versions. |
-| `compaction-aware-message-resolver.ts` | Resolves task result content even across mid-task compaction. |
-| `attempt-lifecycle.ts` | Tracks retry attempts on a single task. |
-| `task-history.ts` | Append-only history for completed tasks. |
-| `session-idle-event-handler.ts` | Bridges OpenCode `session.idle` → task-poller completion signal. |
-| `session-existence.ts` | Cheap existence check used by recovery code. |
-| `abort-with-timeout.ts` | Force-abort tasks past `syncPollTimeoutMs`. |
-| `remove-task-toast-tracking.ts` | Strips lingering toast tracker entries on task end. |
-| `background-task-notification-template.ts` | Template for parent-session result injection. |
+- `session-idle-event-handler.ts` defers early idle events until the task is 5 seconds old, checks output and unfinished todos, and excludes team runs from idle auto-completion.
+- `pollRunningTasks` in `manager.ts` checks statuses every 3 seconds (`constants.ts`). Active sessions keep running. Terminal statuses go directly to completion. Idle or missing statuses in a successful status response require valid output and no unfinished todos for normal completion. `task-poller.ts` handles stale interruption and pruning, not the polling timer.
 
-## SPAWNER SUBDIRECTORY
+Keep the running-state guard and parent notification reservation in `tryCompleteTask`. The reservation covers child teardown before `notifyParentSession` can queue a wake through `parent-wake-notifier.ts`. `task-history.ts` updates entries by task ID and bounds history per parent.
 
-| File | Purpose |
-|------|---------|
-| `spawner-context.ts` | `SpawnerContext` interface composing all spawner deps |
-| `background-session-creator.ts` | Create OpenCode session for background task |
-| `concurrency-key-from-launch-input.ts` | Derive concurrency key from model/provider |
-| `tmux-callback-invoker.ts` | Notify TmuxSessionManager on session creation |
+## Recovery and shutdown
 
-## COMPLETION DETECTION
-
-Two signals combined:
-1. **Session idle event** — OpenCode reports session became idle
-2. **Stability detection** — message count unchanged for 10s (3+ stable polls at 3s interval)
-
-Both must agree before marking a task complete. Prevents premature completion on brief pauses.
-
-## CONCURRENCY MODEL
-
-- Key format: `{providerID}/{modelID}` (e.g., `anthropic/claude-opus-4-7`)
-- Default limit: 5 concurrent per key (configurable via `background_task` config)
-- FIFO queue: tasks wait in order when slots full
-- Slot released on: completion, error, cancellation
-
-## NOTIFICATION FLOW
-
-```
-task completed → result-handler → parent-session-notifier → inject system message into parent session
-```
+- `fallback-retry-handler.ts` selects a fallback provider and schedules a retry attempt. `loop-detector.ts` tracks repeated calls. `compaction-aware-message-resolver.ts` resolves results across compaction.
+- `process-cleanup.ts`: `OMO_DISABLE_PROCESS_CLEANUP=1` disables exception and rejection logging listeners, not shutdown signal handlers.
