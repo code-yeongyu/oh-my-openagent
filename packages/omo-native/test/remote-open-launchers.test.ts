@@ -55,10 +55,14 @@ async function open(launcher: string[], device: string) {
 
 useRemoteCliCleanup()
 describe.skipIf(process.platform !== "linux")("cold remote open launchers", () => {
-  const root = mkdtempSync(join(tmpdir(), "remote-open-"))
-  const npm = join(root, "node_modules/omo-ai")
-  const binary = join(root, "omo")
+  let root: string
+  let npm: string
+  let binary: string
   beforeAll(async () => {
+    // Bun collects skipped suites too, but does not run their cleanup hooks.
+    root = mkdtempSync(join(tmpdir(), "remote-open-"))
+    npm = join(root, "node_modules/omo-ai")
+    binary = join(root, "omo")
     stage(npm)
     cpSync(join(native, "bin"), join(npm, "bin"), { recursive: true })
     const payload = join(root, "omo-runtime")
@@ -82,20 +86,21 @@ describe.skipIf(process.platform !== "linux")("cold remote open launchers", () =
   }, 300_000)
   afterAll(() => removeTree(root))
 
-  for (const launcher of [["node", join(npm, "bin/omo.js")], [binary]]) {
-    describe(launcher.length === 1 ? "standalone" : "npm", () => {
+  for (const kind of ["npm", "standalone"]) {
+    describe(kind, () => {
+      const launcher = () => (kind === "npm" ? ["node", join(npm, "bin/omo.js")] : [binary])
       test.each([
         ["nonexistent-device-check-only", "not_found"],
         [OFFLINE_PEER, "device_offline"],
       ])("#given a cold launcher #when opening %s #then it refuses with %s and sends nothing", async (target, code) => {
-        expect(await open(launcher, target)).toMatchObject({
+        expect(await open(launcher(), target)).toMatchObject({
           code: 1,
           answer: { kind: "error", code, message: expect.stringContaining(target), next_action: expect.any(String) },
           targets: [],
         })
       })
       test("#given an online device #when opening it #then one command opens the requested session", async () => {
-        const result = await open(launcher, PEER)
+        const result = await open(launcher(), PEER)
         expect(result).toMatchObject({ code: 0, answer: { thread: `${PEER}/${NEW_KEY}` } })
         expect(result.targets).toEqual([expect.stringMatching(/^dev-peer-1\/endpoint\//)])
       })
