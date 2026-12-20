@@ -15,18 +15,18 @@ function stderrTail(stderr, base) {
 }
 
 // Only an actual version answer AND removal on that first invocation prove the upgrade path (#10890).
-export function checkFirstCommand(dirs, evidence, runVersion) {
+export async function checkFirstCommand(dirs, evidence, runVersion) {
   const file = join(dirs.home, ".omo", "credentials.json")
   writeFileSync(file, JSON.stringify(LEGACY), { mode: 0o644 })
   let run
   try {
-    run = runVersion()
+    run = await runVersion()
   } catch (error) {
-    // Preparing the downloaded copy can fail before spawnSync returns a result.
-    run = { error }
+    // Copying the download can fail before launch. A deadline may already have partial output.
+    run = { error, stdout: error.stdout, stderr: error.stderr }
   }
   const receipt = {
-    status: run.status ?? null,
+    status: run.status ?? run.code ?? null,
     signal: run.signal ?? null,
     errorCode: run.error ? (run.error.code ?? "UNKNOWN") : null,
     stderrTail: stderrTail(run.stderr, dirs.base),
