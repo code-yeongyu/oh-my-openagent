@@ -1,4 +1,4 @@
-// Vendored from sisyphuslabs/omo-relay-daemon@23f50ae4b8a9f857c4d693b6fc9ce25c88e3913e packages/local-api/src/protocol-command.ts
+// Vendored from sisyphuslabs/omo-relay-daemon@dbc3ff7841c93b901476842f242d4bc9fb711604 packages/local-api/src/protocol-command.ts
 import type { CommandRpc } from "./protocol.ts";
 import type { DelegatedRoute } from "./protocol-delegated.ts";
 import type { AliasIncompleteReason } from "./vocabulary.ts";

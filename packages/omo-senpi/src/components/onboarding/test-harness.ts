@@ -1,4 +1,5 @@
 import { join } from "node:path"
+import { omoHomeDir } from "@oh-my-opencode/utils/home-directory"
 
 import { FakeExtensionAPI } from "../../../test-support/fake-extension-api"
 import { createOnboardingComponent } from "./component"
@@ -17,7 +18,7 @@ class OnboardingAPI extends FakeExtensionAPI {
 /** A scan environment rooted in an empty home under `dir`, so no test reads this machine's agent homes. */
 export function hermeticScanEnvironment(dir: string): () => OnboardingScanEnvironment {
   const home = join(dir, "home")
-  return () => ({ home, env: { HOME: home }, agentDir: join(home, ".omo", "agent") })
+  return () => ({ home, env: { HOME: home }, agentDir: join(omoHomeDir({}, home), "agent") })
 }
 
 export function createOnboardingHarness(

@@ -132,7 +132,9 @@ jobs:
       # month's InstaBox macOS spend is under $3,000 and today's use under 24 Mac-hours, both measured from GitHub's own
       # job history; past either, or with the spend unknown, the legs go to hosted macOS.
       macos_runner: ${{ github.repository == 'code-yeongyu/oh-my-openagent' && github.event_name == 'workflow_dispatch' && startsWith(github.ref, 'refs/heads/release-ci/') && 'instabox-macos' || github.repository == 'code-yeongyu/oh-my-openagent' && (github.event_name != 'pull_request' || github.event.pull_request.head.repo.full_name == github.repository) && (github.event_name != 'pull_request' || contains(fromJSON('["code-yeongyu","sisyphus-dev-ai","doribot-ai"]'), github.event.pull_request.user.login)) && contains(fromJSON('["instabox-macos","blacksmith-6vcpu-macos-15"]'), vars.OMO_MACOS_RUNNER) && (vars.OMO_MACOS_RUNNER != 'instabox-macos' || github.run_attempt == '1' && steps.macos_cap.outputs.within_cap == 'true') && vars.OMO_MACOS_RUNNER || 'macos-latest' }}
-      macos_15_runner: ${{ github.repository == 'code-yeongyu/oh-my-openagent' && (github.event_name != 'pull_request' || github.event.pull_request.head.repo.full_name == github.repository) && (github.event_name != 'pull_request' || contains(fromJSON('["code-yeongyu","sisyphus-dev-ai","doribot-ai"]'), github.event.pull_request.user.login)) && contains(fromJSON('["instabox-macos","blacksmith-6vcpu-macos-15"]'), vars.OMO_MACOS_RUNNER) && (vars.OMO_MACOS_RUNNER != 'instabox-macos' || github.run_attempt == '1' && steps.macos_cap.outputs.within_cap == 'true') && vars.OMO_MACOS_RUNNER || 'macos-15' }}
+      # #17318 (2026-12-20): release-ci must use the same InstaBox exception as macos_runner;
+      # hosted macos-15 starvation otherwise trips macos-start-watchdog before native parity starts.
+      macos_15_runner: ${{ github.repository == 'code-yeongyu/oh-my-openagent' && github.event_name == 'workflow_dispatch' && startsWith(github.ref, 'refs/heads/release-ci/') && 'instabox-macos' || github.repository == 'code-yeongyu/oh-my-openagent' && (github.event_name != 'pull_request' || github.event.pull_request.head.repo.full_name == github.repository) && (github.event_name != 'pull_request' || contains(fromJSON('["code-yeongyu","sisyphus-dev-ai","doribot-ai"]'), github.event.pull_request.user.login)) && contains(fromJSON('["instabox-macos","blacksmith-6vcpu-macos-15"]'), vars.OMO_MACOS_RUNNER) && (vars.OMO_MACOS_RUNNER != 'instabox-macos' || github.run_attempt == '1' && steps.macos_cap.outputs.within_cap == 'true') && vars.OMO_MACOS_RUNNER || 'macos-15' }}
       windows_runner: ${{ github.repository == 'code-yeongyu/oh-my-openagent' && (github.event_name != 'pull_request' || github.event.pull_request.head.repo.full_name == github.repository) && (github.event_name != 'pull_request' || contains(fromJSON('["code-yeongyu","sisyphus-dev-ai","doribot-ai"]'), github.event.pull_request.user.login)) && contains(fromJSON('["blacksmith-4vcpu-windows-2025","blacksmith-8vcpu-windows-2025"]'), vars.OMO_WINDOWS_RUNNER) && vars.OMO_WINDOWS_RUNNER || 'windows-latest' }}
     steps:
       # Full history for the base diff and merge-base, but no historical file contents: a full clone (~1 GB) took 65 s
@@ -814,9 +816,9 @@ jobs:
       group: ${{ github.event_name == 'pull_request' && needs.ci-mode.outputs.macos_runner == 'macos-latest' && 'ci-pr-macos-slot-1' || format('ci-{0}-{1}-macos-combined-1', github.run_id, github.run_attempt) }}
       queue: max
     # Each part has its own step timeout so one hung part fails only its own context. The job budget is the sum of the
-    # part budgets (65) plus 10 minutes for checkout, setup, install and the upload/summary steps (slowest green 201 s,
+    # part budgets (70) plus 10 minutes for checkout, setup, install and the upload/summary steps (slowest green 201 s,
     # 402 s at 2x); ci-macos-combined.test.ts checks that sum.
-    timeout-minutes: 75
+    timeout-minutes: 80
     outputs:
       lsp: ${{ steps.lsp-daemon-tests.outcome }}
       shard1a: ${{ steps.root-tests-posix-1a.outcome }}
@@ -824,6 +826,8 @@ jobs:
       codex: ${{ steps.codex-platform-tests.outcome }}
     steps:
       - uses: actions/checkout@v7
+        with:
+          fetch-depth: 2
       - uses: actions/setup-node@v7
         with:
           node-version: "24"
@@ -839,6 +843,11 @@ jobs:
         run: |
           bun install --frozen-lockfile
           bun run script/remove-stale-self-package-tests.ts
+      - name: Run real keychain helper upgrade boundary
+        id: account-keychain-boundary
+        if: ${{ !cancelled() && steps.install.outcome == 'success' }}
+        timeout-minutes: 5
+        run: bash .github/scripts/ci-keychain-upgrade.sh
       - name: Run vendored lsp-daemon tests
         id: lsp-daemon-tests
         if: ${{ !cancelled() && steps.install.outcome == 'success' }}
@@ -874,7 +883,6 @@ jobs:
           bash .github/scripts/ci-codex-platform-build.sh
           bash .github/scripts/ci-codex-platform-node.sh
           bun test packages/omo-opencode/src/cli/cli-installer.platform.test.ts
-
       # The JUnit reports prove a re-sharded layout runs exactly the tests this one runs (#13315).
       - name: Upload macOS JUnit reports
         if: always()
@@ -896,6 +904,7 @@ jobs:
             - Root shard 1 memory-core sync: `${{ steps.root-tests-posix-1a.outcome }}`.
             - Root shard 2 light: `${{ steps.root-tests-posix-2b.outcome }}`.
             - Codex platform: `${{ steps.codex-platform-tests.outcome }}`.
+            - Real keychain helper boundary: `${{ steps.account-keychain-boundary.outcome }}`.
           JOB_SUMMARY_NEXT: Inspect the failed part; independent parts continue after an earlier failure.
         run: GITHUB_STEP_SUMMARY="$GITHUB_STEP_SUMMARY" bash .github/scripts/write-job-summary.sh
 

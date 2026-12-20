@@ -29,7 +29,7 @@ export type WatchLink = {
   readonly getState: (device: string, sessionId: string) => Promise<RemoteCommandOutcome>
   /** The listing key the session with this durable engine id is served under now; rejects when its device has none. */
   readonly locate: (device: string, durableSessionId: string) => Promise<string>
-  readonly delay: (ms: number) => Promise<void>
+  readonly delay: (ms: number, signal?: AbortSignal) => Promise<void>
 }
 
 type AttachEvent = Parameters<Parameters<RemoteAttach["onEvent"]>[0]>[0]
@@ -55,9 +55,12 @@ class SessionWatch {
   #sawStatusRecord = false
   readonly #settled: string[] = []
   readonly #queue = new WatchQueue((item) => this.#process(item))
+  #pendingEnd: "queued" | "backoff" | undefined
   #lostReported = false
+  // A queued end may hand the next read to another attach. Keep the restart pending until a resync succeeds.
   #leftReason: "session_closed" | "session_replaced" | undefined
   #done = false
+  readonly #stopped = new AbortController()
   #resolveEnded!: (end: RemoteWatchEnd) => void
   readonly ended = new Promise<RemoteWatchEnd>((resolve) => {
     this.#resolveEnded = resolve
@@ -109,7 +112,9 @@ class SessionWatch {
     this.#unsubscribe = held.session.attached.onEvent((event) => this.#accept(event, replaying))
     replaying = false
     void held.session.attached.detached.then((reason) => {
-      if (this.#held === held) this.#queue.push({ kind: "ended", reason })
+      if (this.#held !== held) return
+      this.#pendingEnd = "queued"
+      this.#queue.push({ kind: "ended", reason })
     })
   }
 
@@ -149,9 +154,9 @@ class SessionWatch {
       case "snapshot":
         this.#attachId = item.attachId
         this.#lastSeq = 0
-        return await this.#resync(false)
+        return await this.#resync()
       case "resync":
-        return await this.#resync(false)
+        return await this.#resync()
       case "ended":
         return await this.#onAttachEnded(item.reason)
     }
@@ -185,22 +190,33 @@ class SessionWatch {
     )
   }
 
-  async #resync(restarted: boolean): Promise<void> {
-    const outcome = await this.#resyncOnce(restarted)
-    if (outcome !== "done") await this.#reattach(outcome.reason, restarted, true)
+  async #resync(): Promise<void> {
+    const outcome = await this.#resyncOnce()
+    if (outcome !== "done" && this.#retryRead()) await this.#reattach(outcome.reason, true)
+  }
+
+  // An end queued during a read owns recovery. Re-holding here would let that end release the replacement.
+  #retryRead(): boolean {
+    if (this.#done) return false
+    if (this.#pendingEnd === undefined) return true
+    this.#pendingEnd = "backoff"
+    return false
   }
 
   // One fresh read and its report. A read the device refused for any reason but the session being gone is handed back:
   // the caller retries it under the same backoff as a failed attach (the attach itself may be fine and re-hold at once).
-  async #resyncOnce(restarted: boolean): Promise<"done" | { readonly reason: string }> {
+  async #resyncOnce(): Promise<"done" | { readonly reason: string }> {
+    if (this.#pendingEnd !== undefined) return "done"
     const read = await this.#readState()
     if (this.#done) return "done"
     if (read.kind !== "ok") {
-      if (!SESSION_GONE.has(read.reason)) return { reason: read.reason }
-      if (restarted) this.#finish(this.#leftReason ?? "session_closed")
+      if (this.#pendingEnd !== undefined || !SESSION_GONE.has(read.reason)) return { reason: read.reason }
+      if (this.#leftReason !== undefined) this.#finish(this.#leftReason)
       else await this.#relocate("session_closed")
       return "done"
     }
+    const restarted = this.#leftReason !== undefined
+    this.#leftReason = undefined
     this.#lostReported = false
     const { state } = read
     const from = this.#status
@@ -218,11 +234,13 @@ class SessionWatch {
   }
 
   async #onAttachEnded(reason: string): Promise<void> {
+    const waitFirst = this.#pendingEnd === "backoff"
+    this.#pendingEnd = undefined
     this.#release()
     if (ACCESS_ENDED.has(reason)) return this.#finish(`access:${reason}`)
     if (SESSION_LEFT.has(reason))
       return await this.#relocate(reason === "session_replaced" ? "session_replaced" : "session_closed")
-    await this.#reattach(reason)
+    await this.#reattach(reason, waitFirst)
   }
 
   // The engine let the session go (a restart relists it under a new key, or it really closed): find it again by its
@@ -238,26 +256,28 @@ class SessionWatch {
     for (;;) {
       try {
         this.#key = await this.link.locate(this.device, durable)
+        if (this.#done) return
         break
       } catch (error) {
+        if (this.#done) return
         if (!(error instanceof LookupFenceRefused)) return this.#finish(reason)
         this.#reportLost("lookup_fence_timeout")
-        await this.link.delay(wait)
+        await this.link.delay(wait, this.#stopped.signal)
         wait = Math.min(wait * 2, RETRY_MAX_MS)
         if (this.#done) return
       }
     }
-    await this.#reattach(undefined, true)
+    await this.#reattach(undefined)
   }
 
   // Attach, then resync, until both succeed: every failed pass (an attach refused, or a fresh read refused on an attach
   // that is fine) waits 1 s doubling to 30 s, and the gap is reported lost once. `waitFirst`: the attach was just held.
-  async #reattach(lost: string | undefined, restarted = false, waitFirst = false): Promise<void> {
+  async #reattach(lost: string | undefined, waitFirst = false): Promise<void> {
     this.#release()
     if (lost !== undefined) this.#reportLost(lost)
     let wait = RETRY_FIRST_MS
     const backOff = async (): Promise<void> => {
-      await this.link.delay(wait)
+      await this.link.delay(wait, this.#stopped.signal)
       wait = Math.min(wait * 2, RETRY_MAX_MS)
     }
     if (waitFirst) await backOff()
@@ -265,6 +285,7 @@ class SessionWatch {
       try {
         await this.#attach()
       } catch (error) {
+        if (this.#done) break
         const code = codeOf(error)
         if (code !== undefined && ACCESS_REFUSED.has(code)) return this.#finish(`access:${code}`)
         if (code !== undefined && SESSION_GONE.has(code)) return this.#finish(this.#leftReason ?? "session_closed")
@@ -272,8 +293,9 @@ class SessionWatch {
         await backOff()
         continue
       }
-      const outcome = await this.#resyncOnce(restarted)
-      if (outcome === "done") return
+      if (this.#done) break
+      const outcome = await this.#resyncOnce()
+      if (outcome === "done" || !this.#retryRead()) return
       this.#release()
       this.#reportLost(outcome.reason)
       await backOff()
@@ -307,12 +329,11 @@ class SessionWatch {
   // A handler that throws ends this watch only, with listener_failed; the attach and its other holders are untouched.
   #deliver(call: () => void): boolean {
     try {
-      call()
-      return true
+      if (!this.#done) call()
     } catch {
       this.#finish("listener_failed")
-      return false
     }
+    return !this.#done
   }
 
   #release(): void {
@@ -325,6 +346,7 @@ class SessionWatch {
   #finish(end: RemoteWatchEnd): void {
     if (this.#done) return
     this.#done = true
+    this.#stopped.abort()
     this.#queue.close()
     this.#release()
     this.#resolveEnded(end)

@@ -53,11 +53,17 @@ export async function killProcessTree(child: ChildProcess): Promise<void> {
 export function runProcessTree(
   command: string,
   args: readonly string[],
-  options: { readonly cwd: string; readonly shell?: true; readonly deadline: AbortSignal },
+  options: {
+    readonly cwd: string
+    readonly env?: Readonly<Record<string, string>>
+    readonly shell?: true
+    readonly deadline: AbortSignal
+  },
 ): Promise<ProcessTreeResult> {
   return new Promise((resolve, reject) => {
     const child = spawn(command, args, {
       cwd: options.cwd,
+      env: options.env,
       shell: options.shell ?? false,
       stdio: ["ignore", "pipe", "pipe"],
       detached: process.platform !== "win32",

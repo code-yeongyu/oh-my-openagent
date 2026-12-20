@@ -93,7 +93,11 @@ describe("macos-start-watchdog coverage (#16806)", () => {
   })
 
   test("#given a release's own CI dispatch on release-ci/* #then its instabox-macos legs are watched too", () => {
-    expect(watchdogFor(releaseCiDispatch)).toEqual({ runs: true, expect: 4, labels: ["instabox-macos", "macos-15"] })
+    expect(watchdogFor(releaseCiDispatch)).toEqual({
+      runs: true,
+      expect: 4,
+      labels: ["instabox-macos", "instabox-macos"],
+    })
   })
 
   test("#given OMO_MACOS_RUNNER=instabox-macos on a push #then every leg is watched on instabox-macos", () => {

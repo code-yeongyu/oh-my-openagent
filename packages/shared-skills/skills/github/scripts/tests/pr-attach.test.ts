@@ -1,8 +1,9 @@
 import { afterAll, describe, expect, test } from "bun:test";
 import { createHash } from "node:crypto";
-import { mkdtempSync, rmSync, writeFileSync } from "node:fs";
+import { mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
-import { join } from "node:path";
+import { dirname, join, resolve } from "node:path";
+import { fileURLToPath } from "node:url";
 import { prAttachOps } from "../src/pr-attach.ts";
 import { fakeGitHub, json, on, type Seen } from "./fake.ts";
 
@@ -77,5 +78,27 @@ describe("pr attach", () => {
     const { gh, seen } = fakeGitHub([]);
     expect(await kindOf(prAttachOps(gh).attach.invoke(input))).toBe("usage");
     expect(seen).toEqual([]);
+  });
+
+  test("attachment references forbid DOM token scraping and document native file-input user-attachments alongside pr.attach", () => {
+    const repoRoot = resolve(dirname(fileURLToPath(import.meta.url)), "../../../../../..");
+    const docs = [
+      join(repoRoot, "docs/reference/github-attachment-upload.md"),
+      join(repoRoot, "packages/shared-skills/skills/github/references/evidence-attachments.md"),
+      join(repoRoot, "packages/shared-skills/skills/github/SKILL.md"),
+    ].map((file) => ({ file, text: readFileSync(file, "utf8") }));
+
+    for (const { text } of docs) {
+      expect(text).not.toContain("/upload/policies/assets");
+      expect(text).not.toContain("/upload/assets/");
+      expect(text).not.toContain("FILE_ATTACHMENT_CSRF_TOKEN");
+      expect(text).not.toContain("asset_upload_authenticity_token");
+      expect(text).toContain("user-attachments/assets/");
+      expect(text).toContain("pr.attach");
+    }
+    for (const { text } of docs.slice(0, 2)) {
+      expect(text).toContain("setInputFiles");
+      expect(text).toContain("requestHelp");
+    }
   });
 });

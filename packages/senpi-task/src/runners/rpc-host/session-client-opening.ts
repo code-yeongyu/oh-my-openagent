@@ -1,7 +1,11 @@
 import type { RpcTransportGoneError } from "@code-yeongyu/senpi"
 import { log } from "@oh-my-opencode/utils"
 import { loadSenpiBarrel } from "../../lazy/senpi-barrel"
-import { engineAcceptsSpawnedBy } from "../engine-spawned-by"
+import {
+  engineAcceptsSpawnedBy,
+  engineRefusesProviderRequestsAt,
+  PROVIDER_REFUSAL_MIN_ENGINE_VERSION,
+} from "../engine-spawned-by"
 import { HostUnavailableError } from "./daemon"
 import {
   assertHostUsable,
@@ -46,6 +50,13 @@ export async function openHostSessionConnection(input: HostSessionOpenInput, por
         input.spawnedBy === undefined
           ? "task.allowedProviders is set and the child has no spawn ancestry to record"
           : `task.allowedProviders is set and this host's engine (${identity.engineVersion ?? "unknown"}) cannot record the child's spawn ancestry`,
+    })
+  }
+  // The host's engine runs the child, so its version decides whether the child can hold the list (omo#16617).
+  if (input.requireSpawnedBy === true && !engineRefusesProviderRequestsAt(identity.engineVersion)) {
+    throw new HostUnavailableError("capability", {
+      fallbackAllowed: true,
+      detail: `task.allowedProviders is set and this host's engine (${identity.engineVersion ?? "unknown"}) predates senpi ${PROVIDER_REFUSAL_MIN_ENGINE_VERSION}, so the child could not refuse a provider request outside the list`,
     })
   }
   const client = await ports.createClient({

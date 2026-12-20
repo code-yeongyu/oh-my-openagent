@@ -490,6 +490,33 @@ export function createSession(options: {
       })
       await deviceService?.forget()
     },
+    /**
+     * Owner-confirmed local start-over (#13858): under the credential lock, forgets ONLY an item whose authoritative
+     * state is still `refreshState === "uncertain"`, and NEVER calls `deviceService.forget()`. If another writer (such
+     * as a concurrent `omo account adopt`) replaced it with a usable credential or unreadable data in the meantime,
+     * leaves it intact and reports that state so the caller refuses instead of wiping it.
+     */
+    async forgetUncertainLocal(): Promise<
+      | { readonly kind: "forgotten" }
+      | { readonly kind: "absent" }
+      | { readonly kind: "usable"; readonly device: { readonly id: string; readonly name: string } }
+      | { readonly kind: "unreadable" }
+    > {
+      return locked(async () => {
+        let current: Credentials | null
+        try {
+          current = await store.readAuthoritative()
+        } catch (error) {
+          if (error instanceof InvalidCredentialState) return { kind: "unreadable" }
+          throw error
+        }
+        if (current === null) return { kind: "absent" }
+        if (current.refreshState !== "uncertain") return { kind: "usable", device: current.device }
+        await discard(current, "forget")
+        await store.clear()
+        return { kind: "forgotten" }
+      })
+    },
     accessSnapshot: snapshot,
     // #13265: the signed-in account's email. accessTokenImpl, not the sibling property, so the same session reads it.
     accountEmail: async (): Promise<string | undefined> => emailOf(await accessTokenImpl()),

@@ -31,8 +31,17 @@ export type DelegatedChannel = {
 
 type Blob = { readonly ref: CommandBlobRef; readonly parts: Buffer[]; received: number }
 
-/** Frames held for a listener that has not subscribed yet; past this, a frame is dropped and reported as a loss. */
 const HELD_FRAMES_MAX = 64
+const FORGOTTEN_MAX = 1_024
+const BLOBS_MAX = 64
+const evict = <K>(c: Map<K, unknown> | Set<K>, max: number): boolean => {
+  if (c.size < max) return false
+  for (const k of c.keys()) {
+    c.delete(k)
+    return true
+  }
+  return false
+}
 
 const isObject = (value: unknown): value is JsonObject =>
   typeof value === "object" && value !== null && !Array.isArray(value)
@@ -90,8 +99,10 @@ export function followDelegatedChannel(device: string): DelegatedChannel {
     switch (event.kind) {
       case "session.command_event":
         if (event.device !== device) return
-        if ("blob" in event) blobs.set(event.blob.id, { ref: event.blob, parts: [], received: 0 })
-        else body(event)
+        if ("blob" in event) {
+          if (!blobs.has(event.blob.id) && evict(blobs, BLOBS_MAX)) lost(`command blob dropped (${BLOBS_MAX} held)`)
+          blobs.set(event.blob.id, { ref: event.blob, parts: [], received: 0 })
+        } else body(event)
         return
       case "session.command_blob_chunk": {
         const blob = blobs.get(event.id)
@@ -123,6 +134,7 @@ export function followDelegatedChannel(device: string): DelegatedChannel {
       case "session.channel_closed":
         if (event.device !== device) return
         blobs.clear()
+        forgotten.clear()
         return lost(`the delegated channel closed (${event.reason})`)
       default:
         return
@@ -140,7 +152,10 @@ export function followDelegatedChannel(device: string): DelegatedChannel {
       return located
     },
     forget: (commandId) => {
-      if (!replies.delete(commandId)) forgotten.add(commandId)
+      if (!replies.delete(commandId)) {
+        if (!forgotten.has(commandId)) evict(forgotten, FORGOTTEN_MAX)
+        forgotten.add(commandId)
+      }
       locateds.delete(commandId)
     },
     onFrame: (listener) => {
@@ -170,6 +185,7 @@ export function followDelegatedChannel(device: string): DelegatedChannel {
       losses.clear()
       blobs.clear()
       replies.clear()
+      forgotten.clear()
       held.length = 0
       unheardDrops = 0
       locateds.clear()

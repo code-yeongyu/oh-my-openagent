@@ -143,6 +143,11 @@ describe("composeReleaseBody", () => {
 })
 
 describe("installFooter", () => {
+  test("#given a partial beta #then state the remaining version instead of suggesting a native install", async () => {
+    const { installFooter } = await import("./print-release-notes")
+    expect(installFooter("5.1.166", true)).toBe("omo-ai remains on 5.1.164 pending npm review.")
+  })
+
   test("#given a stable version #then the footer installs the bare package", async () => {
     const { installFooter } = await import("./print-release-notes")
     expect(installFooter("5.0.0")).toContain("bun add -g omo-ai\n")

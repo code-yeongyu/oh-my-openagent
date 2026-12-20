@@ -19,6 +19,7 @@
 import { existsSync, readFileSync, realpathSync } from "node:fs"
 import { dirname, join } from "node:path"
 import { isDeepStrictEqual } from "node:util"
+import { omoHomeDir } from "./agent-dir.js"
 import { timestamp } from "./auth-store.js"
 import { loadEngineModels } from "./engine-models.js"
 import { insertJsoncMember, JsoncEditRefusal } from "./jsonc-edit.js"
@@ -46,8 +47,8 @@ function readTarget(path) {
 // The file omo-config-core's loader reads as the user layer (loader/paths.ts): omo.jsonc, else
 // omo.json; a new file is omo.jsonc.
 function omoTargetPath(home) {
-  const jsonc = join(home, ".omo", "omo.jsonc")
-  const json = join(home, ".omo", "omo.json")
+  const jsonc = join(omoHomeDir(process.env, home), "omo.jsonc")
+  const json = join(omoHomeDir(process.env, home), "omo.json")
   return existsSync(jsonc) || !existsSync(json) ? jsonc : json
 }
 

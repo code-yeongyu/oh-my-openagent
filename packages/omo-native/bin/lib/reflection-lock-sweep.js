@@ -1,7 +1,7 @@
 // `omo doctor --fix`'s host sweep over every memory identity (memory-core reflection/host-sweep.ts), run from the
 // committed memory-core bundle so the doctor and the session decide alike.
 import { createRequire } from "node:module"
-import { userHomeDir } from "./agent-dir.js"
+import { omoHomeDir, userHomeDir } from "./agent-dir.js"
 import { join, resolve } from "node:path"
 import {
   createRetentionHostSweepStep,
@@ -21,7 +21,7 @@ const MEMORY_ROOT_ENV_VAR = "OMO_MEMORY_HOME"
 /** @param {Readonly<Record<string, string | undefined>>} env */
 export function memoryRoot(env, home = userHomeDir(), cwd = process.cwd()) {
   const override = env[MEMORY_ROOT_ENV_VAR]
-  if (override === undefined || override.trim() === "") return join(home, ".omo", "memory")
+  if (override === undefined || override.trim() === "") return join(omoHomeDir(env, home), "memory")
   return resolve(cwd, override)
 }
 

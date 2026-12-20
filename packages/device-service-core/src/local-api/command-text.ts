@@ -1,4 +1,4 @@
-// Vendored from sisyphuslabs/omo-relay-daemon@23f50ae4b8a9f857c4d693b6fc9ce25c88e3913e packages/local-api/src/command-text.ts
+// Vendored from sisyphuslabs/omo-relay-daemon@dbc3ff7841c93b901476842f242d4bc9fb711604 packages/local-api/src/command-text.ts
 import { ProtoError } from "./spec-proto.ts";
 
 // The five-op session.command text limits and text check, kept local after relay-spec decision 0011 replaced that
