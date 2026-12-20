@@ -197,12 +197,15 @@ describe("the carrier lifts, reads finished, and hands back", () => {
     const registrationFinished = new Promise<void>((resolve) => {
       finishRegistration = resolve
     })
-    const { fake, carrier, path } = await setup({
+    const { fake, carrier, path, intakeRow } = await setup({
+      remoteWake: () => true,
+      admitIntake: async () => "admitted",
       registrationPending: (durableId) => durableId === "foreground" && registering,
       waitForRegistration: (durableId) => durableId === "foreground" ? registrationFinished : Promise.resolve(),
     })
     path("foreground")
     path("neighbor")
+    await intakeRow("neighbor", "neighbor-delivery")
 
     const foreground = carrier.wake("foreground")
     const neighbor = carrier.wake("neighbor")
