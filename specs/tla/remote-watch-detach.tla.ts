@@ -81,10 +81,16 @@ export const originalReason = () =>
   (queued.b === 0 || queued.b === reason) &&
   (queued.next === 0 || queued.next === reason)
 /** @always */
-export const neverInline = (before: { joins: number; pushes: number }) => joins === before.joins || pushes === before.pushes
+export const neverInline = (before: { joins: number; pushes: number }) =>
+  joins === before.joins || pushes === before.pushes
 
 const _drained = () =>
-  !waiting && !deferred.a && !deferred.b && !deferred.next &&
-  (!live.a || queued.a === reason) && (!live.b || queued.b === reason) && (!live.next || queued.next === reason)
+  !waiting &&
+  !deferred.a &&
+  !deferred.b &&
+  !deferred.next &&
+  (!live.a || queued.a === reason) &&
+  (!live.b || queued.b === reason) &&
+  (!live.next || queued.next === reason)
 /** @leadsTo _drained */
 export const settled = () => reason !== 0
