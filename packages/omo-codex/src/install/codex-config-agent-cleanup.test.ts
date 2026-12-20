@@ -12,35 +12,39 @@ describe("codex config managed agent cleanup", () => {
     ["./agents/librarian.toml", false, false],
     ["./agents/librarian.toml", true, true],
     ["./personal/other.toml", false, true],
-  ] as const)("upgrade with registration %s and custom file %s retains registration: %s", async (path, custom, keep) => {
-    const root = await mkdtemp(join(tmpdir(), "codex-retirement-"))
-    try {
-      const configPath = join(root, "config.toml")
-      const file = join(root, "agents", "librarian.toml")
-      const registration = `[agents.librarian]\nconfig_file = "${path}"`
-      const personal = 'name = "librarian"\ndeveloper_instructions = "My personal researcher."\n'
-      await mkdir(join(root, "agents"))
-      if (custom) await writeFile(file, personal)
-      await writeFile(configPath, `${registration}\n`)
-      const upgrade = () => updateCodexConfig({
-        configPath,
-        repoRoot: root,
-        marketplaceName: "sisyphuslabs",
-        marketplaceSource: { sourceType: "local", source: root },
-        preserveMarketplaceSource: true,
-        pluginNames: ["omo"],
-        agentConfigs: [{ name: "explorer", configFile: "./agents/explorer.toml" }],
-      })
-      await upgrade()
-      const first = await readFile(configPath, "utf8")
-      await upgrade()
-      expect(await readFile(configPath, "utf8")).toBe(first)
-      expect(first.includes(registration)).toBe(keep)
-      if (custom) expect(await readFile(file, "utf8")).toBe(personal)
-    } finally {
-      await rm(root, { recursive: true, force: true })
-    }
-  })
+  ] as const)(
+    "upgrade with registration %s and custom file %s retains registration: %s",
+    async (path, custom, keep) => {
+      const root = await mkdtemp(join(tmpdir(), "codex-retirement-"))
+      try {
+        const configPath = join(root, "config.toml")
+        const file = join(root, "agents", "librarian.toml")
+        const registration = `[agents.librarian]\nconfig_file = "${path}"`
+        const personal = 'name = "librarian"\ndeveloper_instructions = "My personal researcher."\n'
+        await mkdir(join(root, "agents"))
+        if (custom) await writeFile(file, personal)
+        await writeFile(configPath, `${registration}\n`)
+        const upgrade = () =>
+          updateCodexConfig({
+            configPath,
+            repoRoot: root,
+            marketplaceName: "sisyphuslabs",
+            marketplaceSource: { sourceType: "local", source: root },
+            preserveMarketplaceSource: true,
+            pluginNames: ["omo"],
+            agentConfigs: [{ name: "explorer", configFile: "./agents/explorer.toml" }],
+          })
+        await upgrade()
+        const first = await readFile(configPath, "utf8")
+        await upgrade()
+        expect(await readFile(configPath, "utf8")).toBe(first)
+        expect(first.includes(registration)).toBe(keep)
+        if (custom) expect(await readFile(file, "utf8")).toBe(personal)
+      } finally {
+        await rm(root, { recursive: true, force: true })
+      }
+    },
+  )
 
   test("#given stale managed OMO agent sections #when updating with current agent links #then removes missing managed roles", async () => {
     // given

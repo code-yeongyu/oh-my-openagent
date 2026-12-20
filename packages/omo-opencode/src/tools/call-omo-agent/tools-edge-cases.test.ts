@@ -25,9 +25,7 @@ function createMockCtx(agents: Array<{ name: string; mode?: string }> = []): Plu
   }
 }
 
-const DEFAULT_AGENTS = [
-  { name: "explore", mode: "subagent" },
-]
+const DEFAULT_AGENTS = [{ name: "explore", mode: "subagent" }]
 
 const reserveCommitMock = mock(() => 1)
 const reserveRollbackMock = mock(() => {})
