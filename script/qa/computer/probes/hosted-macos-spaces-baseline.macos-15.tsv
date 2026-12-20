@@ -1,0 +1,10 @@
+question	image	verdict	evidence	rerun
+second-space-fullscreen	macos-15	UNMEASURED	UNMEASURED_PRECONDITION	https://github.com/code-yeongyu/oh-my-openagent/actions/workflows/computer-live-macos-probe.yml
+copy-spaces	macos-15	UNMEASURED	UNMEASURED_PRECONDITION	https://github.com/code-yeongyu/oh-my-openagent/actions/workflows/computer-live-macos-probe.yml
+display-spaces	macos-15	UNMEASURED	UNMEASURED_PRECONDITION	https://github.com/code-yeongyu/oh-my-openagent/actions/workflows/computer-live-macos-probe.yml
+hwcapture	macos-15	UNMEASURED	UNMEASURED_PRECONDITION	https://github.com/code-yeongyu/oh-my-openagent/actions/workflows/computer-live-macos-probe.yml
+hwcapture-off-space	macos-15	UNMEASURED	UNMEASURED_PRECONDITION	https://github.com/code-yeongyu/oh-my-openagent/actions/workflows/computer-live-macos-probe.yml
+sck-off-space	macos-15	UNMEASURED	UNMEASURED_PRECONDITION	https://github.com/code-yeongyu/oh-my-openagent/actions/workflows/computer-live-macos-probe.yml
+ax-windows-off-space	macos-15	UNMEASURED	UNMEASURED_PRECONDITION	https://github.com/code-yeongyu/oh-my-openagent/actions/workflows/computer-live-macos-probe.yml
+ax-press-off-space	macos-15	UNMEASURED	UNMEASURED_PRECONDITION	https://github.com/code-yeongyu/oh-my-openagent/actions/workflows/computer-live-macos-probe.yml
+space-visit-activate	macos-15	UNMEASURED	UNMEASURED_PRECONDITION	https://github.com/code-yeongyu/oh-my-openagent/actions/workflows/computer-live-macos-probe.yml

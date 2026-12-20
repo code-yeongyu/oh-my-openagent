@@ -4,7 +4,7 @@ on:
   workflow_dispatch:
     inputs:
       probe:
-        description: "spaces: synthetic placement replay only; spaces-live: manual Spaces probe without uploads; live: existing live probe suite"
+        description: "spaces: synthetic placement replay only; spaces-live: manual Spaces probe with sanitized TSV artifact only; live: existing live probe suite"
         type: choice
         options: [live, spaces, spaces-live]
         default: live
@@ -55,7 +55,7 @@ jobs:
           bun test ./hosted-macos-spaces-grade.test.ts ./hosted-macos-live-ledger.test.ts
           bun ./hosted-macos-spaces.ts | tee -a "$GITHUB_STEP_SUMMARY"
 
-      - name: Probe live Spaces placement (manual opt-in, no uploads)
+      - name: Probe live Spaces placement (manual opt-in, sanitized TSV artifact only)
         if: github.event_name == 'workflow_dispatch' && inputs.probe == 'spaces-live'
         shell: bash
         env:
@@ -71,10 +71,10 @@ jobs:
             import { readFileSync } from "node:fs"
             import { writeFileSync } from "node:fs"
             import { parseLedger } from "./script/qa/computer/probes/hosted-macos-live-ledger.ts"
-            import { sanitizeSpaceLedger, unmeasuredBaseline } from "./script/qa/computer/probes/hosted-macos-spaces-safe-ledger.ts"
+            import { sanitizeSpaceLedger } from "./script/qa/computer/probes/hosted-macos-spaces-safe-ledger.ts"
             // Bun --eval keeps the first user argument at process.argv[1].
-            const [input, output, baseline] = process.argv.slice(1)
-            if (!input || !output || !baseline) throw new Error("expected input, output and baseline paths")
+            const [input, output] = process.argv.slice(1)
+            if (!input || !output) throw new Error("expected input and output paths")
             const repo = process.env.GITHUB_REPOSITORY
             const id = process.env.GITHUB_RUN_ID
             const attempt = process.env.GITHUB_RUN_ATTEMPT
@@ -96,10 +96,9 @@ jobs:
               "space-visit-activate",
             ])
             writeFileSync(output, sanitizeSpaceLedger(raw, image, link))
-            writeFileSync(baseline, unmeasuredBaseline(image, link))
-          ' "$out/ledger.tsv" "$safe/spaces.${PROBE_IMAGE}.tsv" "$safe/baseline.${PROBE_IMAGE}.tsv"
+          ' "$out/ledger.tsv" "$safe/spaces.${PROBE_IMAGE}.tsv"
           compare_status=0
-          compare_output=$(bun script/qa/computer/probes/hosted-macos-spaces.ts --compare "$safe/baseline.${PROBE_IMAGE}.tsv" "$safe/spaces.${PROBE_IMAGE}.tsv" 2>&1) || compare_status=$?
+          compare_output=$(bun script/qa/computer/probes/hosted-macos-spaces.ts --compare "script/qa/computer/probes/hosted-macos-spaces-baseline.${PROBE_IMAGE}.tsv" "$safe/spaces.${PROBE_IMAGE}.tsv" 2>&1) || compare_status=$?
           printf '%s\n' "$compare_output" >"$safe/compare.txt"
           {
             echo "### Hosted Spaces ledger (${PROBE_IMAGE})"

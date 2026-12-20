@@ -2,13 +2,25 @@ import { formatRow, LEDGER_HEADER, parseLedger, type LedgerRow, IMAGES } from ".
 import { SPACE_ROWS, type SpaceRow } from "./hosted-macos-spaces-grade.ts"
 
 export const SAFE_LEDGER_HEADER = LEDGER_HEADER
-export const SAFE_REASON_CODES = ["MEASURED_CONFIRM", "MEASURED_CONTRADICT", "UNMEASURED_PRECONDITION"] as const
+export const SAFE_REASON_CODES = [
+  "MEASURED_CONFIRM",
+  "MEASURED_CONTRADICT",
+  "UNMEASURED_PRECONDITION",
+  "no_second_space",
+  "target_on_current_space",
+] as const
 export type SafeReasonCode = (typeof SAFE_REASON_CODES)[number]
 
 export type SafeSpaceRow = LedgerRow<SpaceRow>
 
-const reasonCode = (verdict: SafeSpaceRow["verdict"]): SafeReasonCode =>
-  verdict === "CONFIRMS" ? "MEASURED_CONFIRM" : verdict === "CONTRADICTS" ? "MEASURED_CONTRADICT" : "UNMEASURED_PRECONDITION"
+const reasonCode = (row: SafeSpaceRow): SafeReasonCode => {
+  if (row.verdict === "CONFIRMS") return "MEASURED_CONFIRM"
+  if (row.verdict === "CONTRADICTS") return "MEASURED_CONTRADICT"
+  if (row.evidence === "no_second_space" || row.evidence.startsWith("no_second_space:")) return "no_second_space"
+  if (row.evidence === "target_on_current_space" || row.evidence.startsWith("target_on_current_space:"))
+    return "target_on_current_space"
+  return "UNMEASURED_PRECONDITION"
+}
 
 function runLink(value: string): boolean {
   try {
@@ -36,7 +48,7 @@ export function sanitizeSpaceLedger(text: string, image: string, link: string): 
     question: row.question,
     image: row.image,
     verdict: row.verdict,
-    evidence: reasonCode(row.verdict),
+    evidence: reasonCode(row),
     rerun: link,
   }))
   return `${[SAFE_LEDGER_HEADER, ...safe.map(formatRow)].join("\n")}\n`

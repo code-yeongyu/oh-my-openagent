@@ -1,6 +1,9 @@
 import { expect, test } from "bun:test"
-import { readFileSync } from "node:fs"
+import { mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs"
+import { tmpdir } from "node:os"
 import { join } from "node:path"
+import { sanitizeSpaceLedger } from "./hosted-macos-spaces-safe-ledger.ts"
+import { LEDGER_HEADER, parseLedger } from "./hosted-macos-live-ledger.ts"
 
 const workflow = readFileSync(
   join(import.meta.dir, "../../../../.github/workflows/computer-live-macos-probe.yml"),
@@ -32,9 +35,6 @@ test("the existing generic live route remains separate", () => {
   expect(spacesLiveStep()).not.toContain("hosted-macos-live.ts")
 })
 
-import { sanitizeSpaceLedger, unmeasuredBaseline } from "./hosted-macos-spaces-safe-ledger.ts"
-import { LEDGER_HEADER } from "./hosted-macos-live-ledger.ts"
-
 const run = "https://github.com/code-yeongyu/oh-my-openagent/actions/runs/123/attempts/1"
 const ids = [
   "second-space-fullscreen",
@@ -56,6 +56,14 @@ test("safe Spaces ledger retains exactly nine rows with fixed reason codes and p
   expect(lines.slice(1).every((line) => line.split("\t").slice(3).every((cell) => cell === run || cell === "MEASURED_CONFIRM"))).toBe(true)
 })
 
+test("UNMEASURED grader reasons remain fixed and suffix-free", () => {
+  const noSpace = raw.replaceAll("CONFIRMS\tuntrusted detail", "UNMEASURED\tno_second_space: raw details")
+  const targetStillVisible = raw.replaceAll("CONFIRMS\tuntrusted detail", "UNMEASURED\ttarget_on_current_space: raw details")
+  expect(sanitizeSpaceLedger(noSpace, "macos-15", run)).toContain("\tUNMEASURED\tno_second_space\t")
+  expect(sanitizeSpaceLedger(targetStillVisible, "macos-15", run)).toContain("\tUNMEASURED\ttarget_on_current_space\t")
+  expect(sanitizeSpaceLedger(noSpace, "macos-15", run)).not.toContain("raw details")
+})
+
 test("safe Spaces ledger rejects incomplete, duplicate and wrong-image data", () => {
   expect(() => sanitizeSpaceLedger(raw.replace("space-visit-activate", "missing"), "macos-15", run)).toThrow()
   expect(() => sanitizeSpaceLedger(`${raw}${raw.split("\n")[1]}\n`, "macos-15", run)).toThrow()
@@ -63,11 +71,33 @@ test("safe Spaces ledger rejects incomplete, duplicate and wrong-image data", ()
 })
 
 test("baseline is explicitly all UNMEASURED and bun eval receives argv after --eval", async () => {
-  const baseline = unmeasuredBaseline("macos-15", run)
-  expect(baseline).toContain("\tUNMEASURED\tUNMEASURED_PRECONDITION\t")
+  for (const image of ["macos-15", "macos-26"]) {
+    const baseline = readFileSync(join(import.meta.dir, `hosted-macos-spaces-baseline.${image}.tsv`), "utf8")
+    const rows = parseLedger(baseline, ids)
+    expect(rows).toHaveLength(9)
+    expect(rows.every((row) => row.image === image && row.verdict === "UNMEASURED")).toBe(true)
+  }
   const proc = Bun.spawn([process.execPath, "--eval", "process.stdout.write(process.argv.slice(1).join('|'))", "first.tsv", "second.tsv"], { stdout: "pipe" })
   expect(await new Response(proc.stdout).text()).toBe("first.tsv|second.tsv")
   expect(await proc.exited).toBe(0)
+})
+
+test("shell replay runs the sanitizer with fixture input on Linux", async () => {
+  const dir = mkdtempSync(join(tmpdir(), "spaces-ledger-test-"))
+  const input = join(dir, "input.tsv")
+  const output = join(dir, "output.tsv")
+  writeFileSync(input, raw)
+  const script = `import { readFileSync, writeFileSync } from "node:fs"; import { sanitizeSpaceLedger } from "./script/qa/computer/probes/hosted-macos-spaces-safe-ledger.ts"; writeFileSync(process.argv[2], sanitizeSpaceLedger(readFileSync(process.argv[1], "utf8"), "macos-15", "${run}"))`
+  const proc = Bun.spawn(["bash", "-lc", `${process.execPath} --eval '${script}' '${input}' '${output}'`], { cwd: join(import.meta.dir, "../../../.."), stdout: "pipe", stderr: "pipe" })
+  const [status, stdout, stderr] = await Promise.all([proc.exited, new Response(proc.stdout).text(), new Response(proc.stderr).text()])
+  try {
+    expect(status).toBe(0)
+    expect(stdout).toBe("")
+    expect(stderr).toBe("")
+    expect(readFileSync(output, "utf8").trimEnd().split("\n")).toHaveLength(10)
+  } finally {
+    rmSync(dir, { recursive: true, force: true })
+  }
 })
 
 test("workflow saves the TSV before rejecting unmeasured rows or baseline drift", () => {
@@ -75,4 +105,6 @@ test("workflow saves the TSV before rejecting unmeasured rows or baseline drift"
   expect(step.indexOf("Upload sanitized Spaces ledger")).toBeGreaterThan(step.indexOf("grep -q"))
   expect(step).toContain("Spaces ledger drifted from the honest UNMEASURED baseline")
   expect(step).toContain("Spaces ledger contains UNMEASURED evidence")
+  expect(step).toContain("hosted-macos-spaces-baseline.${PROBE_IMAGE}.tsv")
+  expect(step).not.toContain("unmeasuredBaseline")
 })
