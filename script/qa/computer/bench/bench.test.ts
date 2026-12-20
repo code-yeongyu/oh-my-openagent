@@ -110,8 +110,11 @@ test("#given transient background events or observation gaps #then restoration c
 
 test("#given incorrect fixture effects or interaction violations #then grade independently of driver status", () => {
   const rows = samples()
-  const at = (task: Trial["task"], repeat = 0) =>
-    rows.find((r) => r.trial.task === task && r.trial.repeat === repeat)!.outcome
+  const at = (task: Trial["task"], repeat = 0) => {
+    const row = rows.find((r) => r.trial.task === task && r.trial.repeat === repeat)
+    if (!row) throw new Error(`Missing fixture for ${task}, repeat ${repeat}`)
+    return row.outcome
+  }
   at("query").metrics.cells = 6
   at("slow-query").metrics.cells = 2
   at("native-form").effect = "other"
