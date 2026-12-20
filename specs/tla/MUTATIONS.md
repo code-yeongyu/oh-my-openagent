@@ -1,0 +1,41 @@
+# TLA-ts negative controls
+
+Run from the repository root with Node 24 and the checker pinned in `.github/workflows/review-evidence.yml`. If `TLA_PACKAGE_PATH` already points to its entry module, skip the install.
+
+```sh
+tool=$(mktemp -d)
+npm --prefix "$tool" install --ignore-scripts --no-save tla@0.0.22
+export TLA_PACKAGE_PATH="$tool/node_modules/tla/dist/index.js"
+node scripts/ci/review-evidence.mjs --all
+node scripts/ci/check-tla-mutations.mjs
+```
+
+For each registered graph the second command checks the original, then replaces one transition fragment at a time in memory. Keep `faults` in sync with the manifest. The flat adoption cases live in `scripts/ci/flat-adoption-mutations.mjs`. Each row specifies a unique source fragment, its replacement, the property name, the last action in the trace and optionally a violation kind (default: invariant). Never change the property to provoke a failure. Missing controls, ambiguous edits, compile errors, surviving faults and different counterexamples fail the run.
+
+These checks show which faults the finite graphs detect. They do not prove source equivalence, OS behavior or deadlock freedom. No current model opts into deadlock checking. A refusal, a settled child or a released worker can be terminal. Other schedules can stabilize at their event bound or wait for external input. The liveness controls assume fairness for the annotated actions; the remaining controls check safety, not eventual progress.
+
+| Model | Scope | Fault |
+| --- | --- | --- |
+| `omo-native-bun-runtime` | Fixed launcher inputs and fair child entry; stay or refuse after at most one handoff. | Ignore the child pin, stay instead of launching compatible Bun, or block Node child entry indefinitely (liveness). |
+| `omo-native-child` | Async spawn, two notifications and eventual finish or drain. | Repeat an interrupt, reset grace, retain listeners, finish twice, lose an exit during drain, listen on Windows, drop a relay, report the wrong signal or stall Windows completion. |
+| `omo-native-drain` | One inventory row including malformed input, returning engine calls, at most two polls before the deadline. | Accept incomplete inventory, select a terminal, confuse ownership with reachability, invert refusal, accept unknown or live status, reject valid exit 3, overrun the deadline or stall after one poll. |
+| `workpool-ack-reconcile` | One parked worker, sibling and possible reassignment. Closure can race admission. | Count an offer twice. |
+| `omo-native-versioned-install` | Single POSIX writer, settled Bun and launcher calls, no filesystem errors. | Ignore a busy stage, mishandle completion markers, reinstall a valid target, retain rejected files, misclassify a stop, publish before verification, lose rollback, skip confirmation, ignore a PATH mismatch or stall after cancellation. |
+| `omo-native-flat-adoption` | Two launches by one writer, one shared key, one missing key and one companion file. No I/O errors. | Ignore a pin or marker, select the wrong home, copy invalid settings, skip backup, overwrite newer state, lose independent work, mark too early or too late, misreport adoption or stall after a parse failure. |
+| `remote-watch-stop` | Two records in one callback turn; stopping ends delivery. | Deliver after synchronous stop. |
+| `remote-watch-shared` | Two holds on one live replacement; excludes pool shutdown. | Omit a reference increment. |
+| `remote-watch-backlog` | One watch and up to three overflowing batches. | Queue duplicate forced reads. |
+| `attach-history` | Two snapshot IDs and a three-item history. | Discard the active snapshot. |
+| `remote-watch-boundary` | Sequence 257 can recur across replacements. | Replay the boundary record on the same attach. |
+| `remote-watch-compaction` | Up to three overflows, two replacements and successful reads. | Accept the high-water sequence twice. |
+| `omo-native-setup` | One held plan, two pending stages, decisions and writes settle. | Bypass approval or replan, lose partial progress, count a failed write, prompt on empty work, continue after interruption or stall a write. |
+| `remote-watch-recovery` | One failed read racing a queued end. | Report the same loss twice. |
+| `remote-watch-relocation` | One move, up to two transport ends and a successful reply. | Drop the restart signal. |
+| `wake-fence` | Two row lifetimes, at most four grants and atomic commits. | Delay retirement past retry three or grant a lease before its due time. |
+| `wake-probe` | Two contenders and a paused probe. | Ignore renewal before commit. |
+| `omo-native-rollback` | Two present stores, one or two distinct sockets, stable records, returning calls. | Ignore a missing index, write before all plans or checks, accept unknown or live ownership, repeat a shared check, write during preview or strand a store. |
+| `thread-handover` | Two requests contend for one child. | Treat a transferred child as still available. |
+| `task-auto-mode` | One spawn, at most one admitted host pre-warm, boolean store admission and returning probes. | Race two probes, discard a warm answer, repeat or bypass admission, misroute refusal, keep a warm failure, lose fallback, disagree with the session or stall after a failed warm. |
+| `task-steering-combined` | One send and one later FIFO arrival. | Erase earlier admitted work. |
+| `task-isolation-combined` | One isolated child and two possible apply callers. | Keep capacity after completion. |
+| `memory-subscription-stream` | Two subscriptions, two remote edits and one possible inbound failure. | Omit the initial pull when already connected. |
