@@ -2,6 +2,15 @@
   "version": 1,
   "models": [
     {
+      "id": "omo-native-bun-runtime",
+      "spec": "specs/tla/omo-native-bun-runtime.tla.ts",
+      "watch": [
+        "packages/omo-native/bin/lib/bun-runtime.js",
+        "packages/omo-native/test/bun-runtime-decision.test.ts"
+      ],
+      "description": "Native Bun version selection, explicit overrides, old-Bun refusal and one-way Node fallback"
+    },
+    {
       "id": "workpool-ack-reconcile",
       "spec": "specs/tla/workpool-ack-reconcile.tla.ts",
       "watch": [
