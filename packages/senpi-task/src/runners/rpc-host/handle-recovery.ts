@@ -118,7 +118,6 @@ export function createHandleRecovery(host: HandleRecoveryHost): HandleRecovery {
       ])
       if (winner === "stopped") {
         void attempt.then(endLate, () => undefined)
-        host.stopUnreached()
         return undefined
       }
       if (winner === "expired" || bound.isExpired()) {

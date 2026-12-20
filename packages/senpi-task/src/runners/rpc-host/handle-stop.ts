@@ -26,7 +26,7 @@ export interface HandleStop {
   readonly stopped: Promise<void>
   markStopping(): void
   endOnHost(client: HostSessionPort): Promise<void>
-  stopUnreached(): void
+  stopUnreached(reason?: string): void
   recoveryEnded(adopted: boolean): void
   stopWhenReachable(): Promise<void>
 }
@@ -61,8 +61,8 @@ export function createHandleStop(host: HandleStopHost): HandleStop {
     if (kind === "closed") host.settleClosed()
     else host.settleExit({ kind: "killed", facts: sessionExitFacts("terminated") })
   }
-  const stopUnreached = (): void =>
-    host.settleExit({ kind: "killed", facts: sessionExitFacts(STOPPED_UNREACHED_REASON) })
+  const stopUnreached = (reason = STOPPED_UNREACHED_REASON): void =>
+    host.settleExit({ kind: "killed", facts: sessionExitFacts(reason) })
   const markStopping = (): void => {
     if (requested) return
     host.markAborted()

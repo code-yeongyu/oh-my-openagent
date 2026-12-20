@@ -62,30 +62,20 @@ describe("a pending cancel always ends the run", () => {
     expect(concurrencyOf(parent).getCount(HOST_CHILD_MODEL)).toBe(1)
   })
 
-  test("#given a pending cancel #when the transport's recovery exhausts its attempts without reaching the host #then the cancel settles, the session still ends on the host, and the lane frees", async () => {
+  test("#given a pending cancel #when transport recovery is already in flight #then the cancellation event settles the child and the late host session is closed", async () => {
     // given
     const lane = await startCancelLane(worlds, 1)
     const { world, parent } = lane
     await parent.startChildren(2)
     const child = recordAt(parent, 0)
-    const session = sessionOf(world, child)
-    await cancelUnreachable(lane, child)
-    const opensBefore = world.commandsOfType("open_session")
-
-    // when - every remaining reopen attempt is refused
-    world.host.failOpen({ code: "open_failed", detail: "the session store is unavailable" })
-    world.host.allowReply("open_session")
-    const lastAttempt = commandsSeen(world.host, "open_session", opensBefore + 1).then(() =>
-      world.host.failOpen(undefined),
-    )
+    const closed = world.host.waitForCommand("close_session")
     const nextPrompt = world.host.waitForCommand("prompt")
-    world.host.cutConnections()
-    await bounded(lastAttempt, "the last reopen attempt")
+    await cancelUnreachable(lane, child)
+    await bounded(closed, "the late reopened session close")
     const stopped = await bounded(parent.manager.waitFor(child.task_id), "the cancelled record")
 
     // then
     expect(stopped.status).toBe("cancelled")
-    await bounded(session.processExit ?? Promise.resolve(), "the cancelled child's process exit")
     expect(hostHolds(world, child)).toBe(false)
     expect(String((await bounded(nextPrompt, "the next child's prompt")).payload.message)).toBe(
       "host child parent-a #1",

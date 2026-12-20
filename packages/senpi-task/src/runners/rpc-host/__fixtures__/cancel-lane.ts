@@ -70,19 +70,26 @@ export function bounded<T>(work: Promise<T>, _label: string): Promise<T> {
  * Drop every connection while the host keeps the sessions, and hold the reopen in flight: the child's
  * transport is down and its recovery is waiting, so a cancel now cannot reach it.
  */
-export async function cutWithReopenHeld(world: HostWorld): Promise<void> {
-  world.host.withholdReply("open_session")
+export async function cutWithReopenHeld(world: HostWorld): Promise<() => void> {
+  const releaseOpen = world.host.holdReply("open_session")
   const reopenAsked = world.host.waitForCommand("open_session")
   world.host.cutConnections()
   await reopenAsked
+  return releaseOpen
 }
 
-export async function cancelUnreachable(lane: CancelLane, record: TaskRecord): Promise<void> {
-  await cutWithReopenHeld(lane.world)
+export async function cancelUnreachable(
+  lane: CancelLane,
+  record: TaskRecord,
+  beforeRelease?: () => void,
+): Promise<void> {
+  const releaseOpen = await cutWithReopenHeld(lane.world)
   const cancelled = await bounded(
     runTaskCancel(lane.parent.manager, { task_id: record.task_id }, lane.parent.sessionId),
     "task_cancel",
   )
+  beforeRelease?.()
+  releaseOpen()
   if (cancelled.details.kind !== "cancel_pending")
     throw new Error(`expected cancel_pending, got ${cancelled.details.kind}`)
 }
