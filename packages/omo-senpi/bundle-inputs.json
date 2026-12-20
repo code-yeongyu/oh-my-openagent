@@ -1192,6 +1192,7 @@
     "packages/omo-senpi/src/components/feedback/crash-marker.ts",
     "packages/omo-senpi/src/components/feedback/draft.ts",
     "packages/omo-senpi/src/components/feedback/index.ts",
+    "packages/omo-senpi/src/components/feedback/pending.ts",
     "packages/omo-senpi/src/components/feedback/runtime-loader.ts",
     "packages/omo-senpi/src/components/feedback/runtime.ts",
     "packages/omo-senpi/src/components/feedback/submit.ts",
