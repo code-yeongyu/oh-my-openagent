@@ -68,7 +68,7 @@ jobs:
 
       - uses: oven-sh/setup-bun@0c5077e51419868618aeaa5fe8019c62421857d6 # v2
         with:
-          bun-version: "1.4.4"
+          bun-version: "1.5.0"
 
       - name: Install dependencies
         run: bun install --frozen-lockfile --ignore-scripts
@@ -342,7 +342,7 @@ jobs:
 
       - uses: oven-sh/setup-bun@0c5077e51419868618aeaa5fe8019c62421857d6 # v2
         with:
-          bun-version: "1.4.4"
+          bun-version: "1.5.0"
 
       - name: Install dependencies
         run: bun install --frozen-lockfile
@@ -504,7 +504,7 @@ jobs:
       - uses: oven-sh/setup-bun@0c5077e51419868618aeaa5fe8019c62421857d6 # v2
         if: needs.test-windows-2.result == 'success'
         with:
-          bun-version: "1.4.4"
+          bun-version: "1.5.0"
       - name: Download Windows shard 2 records
         if: needs.test-windows-2.result == 'success'
         uses: actions/download-artifact@v8
@@ -549,12 +549,12 @@ jobs:
 
       - uses: oven-sh/setup-bun@0c5077e51419868618aeaa5fe8019c62421857d6 # v2
         with:
-          bun-version: "1.4.4"
+          bun-version: "1.5.0"
 
       - uses: actions/cache@v6
         with:
           path: ~/.bun/install/cache
-          key: ${{ runner.os }}-bun-1.4.4-${{ hashFiles('bun.lock') }}
+          key: ${{ runner.os }}-bun-1.5.0-${{ hashFiles('bun.lock') }}
 
       # The full install runs the root `prepare` (`bun run build`), whose `build:lsp-daemon` step already runs
       # `npm ci && npm run build` in packages/lsp-daemon, so its node_modules and dist exist before the tests.
@@ -689,7 +689,7 @@ jobs:
       - uses: oven-sh/setup-bun@0c5077e51419868618aeaa5fe8019c62421857d6 # v2
         if: needs.test-linux.result == 'success'
         with:
-          bun-version: "1.4.4"
+          bun-version: "1.5.0"
       - name: Download root shard records
         if: needs.test-linux.result == 'success'
         uses: actions/download-artifact@v8
@@ -833,11 +833,11 @@ jobs:
           node-version: "24"
       - uses: oven-sh/setup-bun@0c5077e51419868618aeaa5fe8019c62421857d6 # v2
         with:
-          bun-version: "1.4.4"
+          bun-version: "1.5.0"
       - uses: actions/cache@v6
         with:
           path: ~/.bun/install/cache
-          key: ${{ runner.os }}-bun-1.4.4-${{ hashFiles('bun.lock') }}
+          key: ${{ runner.os }}-bun-1.5.0-${{ hashFiles('bun.lock') }}
       - name: Install dependencies
         id: install
         run: |
@@ -928,11 +928,11 @@ jobs:
           node-version: "24"
       - uses: oven-sh/setup-bun@0c5077e51419868618aeaa5fe8019c62421857d6 # v2
         with:
-          bun-version: "1.4.4"
+          bun-version: "1.5.0"
       - uses: actions/cache@v6
         with:
           path: ~/.bun/install/cache
-          key: ${{ runner.os }}-bun-1.4.4-${{ hashFiles('bun.lock') }}
+          key: ${{ runner.os }}-bun-1.5.0-${{ hashFiles('bun.lock') }}
       - name: Install dependencies
         id: install
         run: |
@@ -998,11 +998,11 @@ jobs:
           node-version: "24"
       - uses: oven-sh/setup-bun@0c5077e51419868618aeaa5fe8019c62421857d6 # v2
         with:
-          bun-version: "1.4.4"
+          bun-version: "1.5.0"
       - uses: actions/cache@v6
         with:
           path: ~/.bun/install/cache
-          key: ${{ runner.os }}-bun-1.4.4-${{ hashFiles('bun.lock') }}
+          key: ${{ runner.os }}-bun-1.5.0-${{ hashFiles('bun.lock') }}
       - name: Install dependencies
         id: install
         run: |
@@ -1170,7 +1170,7 @@ jobs:
 
       - uses: oven-sh/setup-bun@0c5077e51419868618aeaa5fe8019c62421857d6 # v2
         with:
-          bun-version: "1.4.4"
+          bun-version: "1.5.0"
 
       - name: Install dependencies
         run: bun install --frozen-lockfile
@@ -1318,7 +1318,7 @@ jobs:
       - uses: oven-sh/setup-bun@0c5077e51419868618aeaa5fe8019c62421857d6 # v2
         if: needs.test-windows-1.result == 'success'
         with:
-          bun-version: "1.4.4"
+          bun-version: "1.5.0"
       - name: Download Windows shard 1 records
         if: needs.test-windows-1.result == 'success'
         uses: actions/download-artifact@v8
@@ -1355,12 +1355,12 @@ jobs:
 
       - uses: oven-sh/setup-bun@0c5077e51419868618aeaa5fe8019c62421857d6 # v2
         with:
-          bun-version: "1.4.4"
+          bun-version: "1.5.0"
 
       - uses: actions/cache@v6
         with:
           path: ~/.bun/install/cache
-          key: ${{ runner.os }}-bun-1.4.4-${{ hashFiles('bun.lock') }}
+          key: ${{ runner.os }}-bun-1.5.0-${{ hashFiles('bun.lock') }}
 
       - name: Install dependencies
         run: bun install --frozen-lockfile --ignore-scripts
@@ -1432,12 +1432,12 @@ jobs:
 
       - uses: oven-sh/setup-bun@0c5077e51419868618aeaa5fe8019c62421857d6 # v2
         with:
-          bun-version: "1.4.4"
+          bun-version: "1.5.0"
 
       - uses: actions/cache@v6
         with:
           path: ~/.bun/install/cache
-          key: ${{ runner.os }}-bun-1.4.4-${{ hashFiles('bun.lock') }}
+          key: ${{ runner.os }}-bun-1.5.0-${{ hashFiles('bun.lock') }}
 
       # The full install runs the root `prepare` build: some selected tests read its outputs (dist, synced skills).
       - name: Install dependencies
@@ -1479,7 +1479,7 @@ jobs:
 
       - uses: oven-sh/setup-bun@0c5077e51419868618aeaa5fe8019c62421857d6 # v2
         with:
-          bun-version: "1.4.4"
+          bun-version: "1.5.0"
 
       - name: List changed root tests outside the web-only selection
         id: candidates
@@ -1491,7 +1491,7 @@ jobs:
         if: steps.candidates.outputs.candidates != '0'
         with:
           path: ~/.bun/install/cache
-          key: ${{ runner.os }}-bun-1.4.4-${{ hashFiles('bun.lock') }}
+          key: ${{ runner.os }}-bun-1.5.0-${{ hashFiles('bun.lock') }}
 
       - name: Install dependencies
         if: steps.candidates.outputs.candidates != '0'
@@ -1541,13 +1541,13 @@ jobs:
       - uses: oven-sh/setup-bun@0c5077e51419868618aeaa5fe8019c62421857d6 # v2
         if: (matrix.os == 'ubuntu-latest' && needs.ci-mode.outputs.run_heavy == 'true') || (matrix.os != 'ubuntu-latest' && needs.ci-mode.outputs.run_heavy == 'true' && needs.ci-mode.outputs.windows_matrix == 'true')
         with:
-          bun-version: "1.4.4"
+          bun-version: "1.5.0"
 
       - uses: actions/cache@v6
         if: (matrix.os == 'ubuntu-latest' && needs.ci-mode.outputs.run_heavy == 'true') || (matrix.os != 'ubuntu-latest' && needs.ci-mode.outputs.run_heavy == 'true' && needs.ci-mode.outputs.windows_matrix == 'true')
         with:
           path: ~/.bun/install/cache
-          key: ${{ runner.os }}-bun-1.4.4-${{ hashFiles('bun.lock') }}
+          key: ${{ runner.os }}-bun-1.5.0-${{ hashFiles('bun.lock') }}
 
       - name: Install dependencies
         if: (matrix.os == 'ubuntu-latest' && needs.ci-mode.outputs.run_heavy == 'true') || (matrix.os != 'ubuntu-latest' && needs.ci-mode.outputs.run_heavy == 'true' && needs.ci-mode.outputs.windows_matrix == 'true')
@@ -1646,12 +1646,12 @@ jobs:
 
       - uses: oven-sh/setup-bun@0c5077e51419868618aeaa5fe8019c62421857d6 # v2
         with:
-          bun-version: "1.4.4"
+          bun-version: "1.5.0"
 
       - uses: actions/cache@v6
         with:
           path: ~/.bun/install/cache
-          key: ${{ runner.os }}-bun-1.4.4-${{ hashFiles('bun.lock') }}
+          key: ${{ runner.os }}-bun-1.5.0-${{ hashFiles('bun.lock') }}
 
       - name: Install dependencies
         run: bun install --frozen-lockfile --ignore-scripts
@@ -1781,7 +1781,7 @@ jobs:
       - uses: oven-sh/setup-bun@0c5077e51419868618aeaa5fe8019c62421857d6 # v2
         if: needs.senpi-tests-windows.result == 'success'
         with:
-          bun-version: "1.4.4"
+          bun-version: "1.5.0"
       - name: Download Windows Senpi records
         if: needs.senpi-tests-windows.result == 'success'
         uses: actions/download-artifact@v8
@@ -1818,12 +1818,12 @@ jobs:
 
       - uses: oven-sh/setup-bun@0c5077e51419868618aeaa5fe8019c62421857d6 # v2
         with:
-          bun-version: "1.4.4"
+          bun-version: "1.5.0"
 
       - uses: actions/cache@v6
         with:
           path: ~/.bun/install/cache
-          key: ${{ runner.os }}-bun-1.4.4-${{ hashFiles('bun.lock') }}
+          key: ${{ runner.os }}-bun-1.5.0-${{ hashFiles('bun.lock') }}
 
       - name: Install dependencies
         run: bun install --frozen-lockfile --ignore-scripts
@@ -1872,12 +1872,12 @@ jobs:
 
       - uses: oven-sh/setup-bun@0c5077e51419868618aeaa5fe8019c62421857d6 # v2
         with:
-          bun-version: "1.4.4"
+          bun-version: "1.5.0"
 
       - uses: actions/cache@v6
         with:
           path: ~/.bun/install/cache
-          key: ${{ runner.os }}-bun-1.4.4-${{ hashFiles('bun.lock') }}
+          key: ${{ runner.os }}-bun-1.5.0-${{ hashFiles('bun.lock') }}
 
       - name: Install dependencies
         run: bun install --frozen-lockfile --ignore-scripts
@@ -1913,12 +1913,12 @@ jobs:
 
       - uses: oven-sh/setup-bun@0c5077e51419868618aeaa5fe8019c62421857d6 # v2
         with:
-          bun-version: "1.4.4"
+          bun-version: "1.5.0"
 
       - uses: actions/cache@v6
         with:
           path: ~/.bun/install/cache
-          key: ${{ runner.os }}-bun-1.4.4-${{ hashFiles('bun.lock') }}
+          key: ${{ runner.os }}-bun-1.5.0-${{ hashFiles('bun.lock') }}
 
       - name: Install dependencies
         run: bun install --frozen-lockfile --ignore-scripts
@@ -1977,12 +1977,12 @@ jobs:
 
       - uses: oven-sh/setup-bun@0c5077e51419868618aeaa5fe8019c62421857d6 # v2
         with:
-          bun-version: "1.4.4"
+          bun-version: "1.5.0"
 
       - uses: actions/cache@v6
         with:
           path: ~/.bun/install/cache
-          key: ${{ runner.os }}-bun-1.4.4-${{ hashFiles('bun.lock') }}
+          key: ${{ runner.os }}-bun-1.5.0-${{ hashFiles('bun.lock') }}
 
       - name: Install dependencies
         run: bun install --frozen-lockfile --ignore-scripts
@@ -2049,7 +2049,7 @@ jobs:
       - uses: oven-sh/setup-bun@0c5077e51419868618aeaa5fe8019c62421857d6 # v2
         if: needs.senpi-tests-linux.result == 'success'
         with:
-          bun-version: "1.4.4"
+          bun-version: "1.5.0"
       - name: Download Senpi shard records
         if: needs.senpi-tests-linux.result == 'success'
         uses: actions/download-artifact@v8
@@ -2081,7 +2081,7 @@ jobs:
       - uses: actions/checkout@v7
       - uses: oven-sh/setup-bun@0c5077e51419868618aeaa5fe8019c62421857d6 # v2
         with:
-          bun-version: "1.4.4"
+          bun-version: "1.5.0"
       - name: Download both groups' shard records
         uses: actions/download-artifact@v8
         with:
@@ -2123,7 +2123,7 @@ jobs:
       - uses: oven-sh/setup-bun@0c5077e51419868618aeaa5fe8019c62421857d6 # v2
         if: needs.ci-mode.outputs.run_heavy == 'true'
         with:
-          bun-version: "1.4.4"
+          bun-version: "1.5.0"
 
       - name: Run published lazycodex-ai smoke commands
         if: needs.ci-mode.outputs.run_heavy == 'true'
@@ -2215,13 +2215,13 @@ jobs:
       - uses: oven-sh/setup-bun@0c5077e51419868618aeaa5fe8019c62421857d6 # v2
         if: needs.ci-mode.outputs.run_heavy == 'true'
         with:
-          bun-version: "1.4.4"
+          bun-version: "1.5.0"
 
       - uses: actions/cache@v6
         if: needs.ci-mode.outputs.run_heavy == 'true'
         with:
           path: ~/.bun/install/cache
-          key: ${{ runner.os }}-bun-1.4.4-${{ hashFiles('bun.lock') }}
+          key: ${{ runner.os }}-bun-1.5.0-${{ hashFiles('bun.lock') }}
 
       - name: Install dependencies
         if: needs.ci-mode.outputs.run_heavy == 'true'
@@ -2291,13 +2291,13 @@ jobs:
       - uses: oven-sh/setup-bun@0c5077e51419868618aeaa5fe8019c62421857d6 # v2
         if: needs.ci-mode.outputs.run_heavy == 'true'
         with:
-          bun-version: "1.4.4"
+          bun-version: "1.5.0"
 
       - uses: actions/cache@v6
         if: needs.ci-mode.outputs.run_heavy == 'true'
         with:
           path: ~/.bun/install/cache
-          key: ${{ runner.os }}-bun-1.4.4-${{ hashFiles('bun.lock') }}
+          key: ${{ runner.os }}-bun-1.5.0-${{ hashFiles('bun.lock') }}
 
       - name: Install dependencies
         if: needs.ci-mode.outputs.run_heavy == 'true'
@@ -2401,13 +2401,13 @@ jobs:
       - uses: oven-sh/setup-bun@0c5077e51419868618aeaa5fe8019c62421857d6 # v2
         if: needs.ci-mode.outputs.run_heavy == 'true'
         with:
-          bun-version: "1.4.4"
+          bun-version: "1.5.0"
 
       - uses: actions/cache@v6
         if: needs.ci-mode.outputs.run_heavy == 'true'
         with:
           path: ~/.bun/install/cache
-          key: ${{ runner.os }}-bun-1.4.4-${{ hashFiles('bun.lock') }}
+          key: ${{ runner.os }}-bun-1.5.0-${{ hashFiles('bun.lock') }}
 
       - name: Install dependencies
         if: needs.ci-mode.outputs.run_heavy == 'true'
@@ -2503,7 +2503,7 @@ jobs:
 
       - uses: oven-sh/setup-bun@0c5077e51419868618aeaa5fe8019c62421857d6 # v2
         with:
-          bun-version: "1.4.4"
+          bun-version: "1.5.0"
 
       # The notes travel as a file: passed through a step output into env, a long range exceeded the
       # per-string exec limit and failed the job with "Argument list too long" (#8894).
