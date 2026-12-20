@@ -90,6 +90,17 @@
       "description": "Preserve the other watch and balance pooled holds through recovery and stop"
     },
     {
+      "id": "remote-watch-detach",
+      "spec": "specs/tla/remote-watch-detach.tla.ts",
+      "watch": [
+        "packages/omo-senpi/src/components/thread/remote/remote-watch.ts",
+        "packages/omo-senpi/src/components/thread/remote/attach-pool.ts",
+        "packages/omo-senpi/src/components/thread/remote/watch-queue.ts",
+        "packages/device-service-core/src/remote-attach.ts"
+      ],
+      "description": "Release stopped listeners without losing live or late end notifications on a shared detach promise"
+    },
+    {
       "id": "remote-watch-backlog",
       "spec": "specs/tla/remote-watch-backlog.tla.ts",
       "watch": [
