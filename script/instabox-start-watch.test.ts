@@ -12,6 +12,7 @@ import {
   judgeStarts,
   parseArgs,
   watch,
+  github,
 } from "../.github/scripts/instabox-start-watch.mjs"
 
 // #16569 / #16412: an instabox-macos job that has not started within the deadline fails the release loudly (or, on dev,
@@ -79,6 +80,30 @@ async function runWatch(
   })
   return { code, lines, outputs, summaries, cancelled, elapsedMinutes: (clock - T0) / MINUTE }
 }
+
+describe("github retry (#17318)", () => {
+  test("retries transient 5xx responses before returning JSON", async () => {
+    let attempts = 0
+    const sleeps: number[] = []
+    const result = await github("/repos/example/jobs", {}, {
+      fetchImpl: async () => {
+        attempts += 1
+        if (attempts < 3) return new Response("temporary", { status: 502 })
+        return new Response(JSON.stringify({ jobs: [] }), { status: 200, headers: { "content-type": "application/json" } })
+      },
+      sleep: async (ms) => sleeps.push(ms),
+    })
+    expect(result).toEqual({ jobs: [] })
+    expect(attempts).toBe(3)
+    expect(sleeps).toEqual([250, 500])
+  })
+
+  test("does not retry non-transient errors", async () => {
+    let attempts = 0
+    await expect(github("/repos/example/jobs", {}, { fetchImpl: async () => { attempts += 1; return new Response("forbidden", { status: 403 }) }, sleep: async () => {} })).rejects.toThrow("HTTP 403")
+    expect(attempts).toBe(1)
+  })
+})
 
 describe("judgeStarts (#16569)", () => {
   const timeout = INSTABOX_START_TIMEOUT_MINUTES * MINUTE
