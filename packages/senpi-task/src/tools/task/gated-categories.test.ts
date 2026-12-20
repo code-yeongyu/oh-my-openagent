@@ -23,12 +23,10 @@ describe("gated category listing", () => {
       expect(entry?.description).toContain("(requires claude-fable-5-2 or claude-fable-5-1)")
     })
 
-    test("#when the categories are listed #then ultrabrain carries its required model annotation", () => {
-      // given / when
-      const entry = entryFor("ultrabrain", {})
-
-      // then
-      expect(entry?.description).toContain(requiredAnnotation("ultrabrain"))
+    test("#when the categories are listed #then retired aliases are not advertised", () => {
+      for (const alias of ["artistry", "writing", "git", "ultrabrain"]) {
+        expect(entryFor(alias, {})).toBeUndefined()
+      }
     })
 
     test("#when the categories are listed #then deep carries its required model annotation", () => {

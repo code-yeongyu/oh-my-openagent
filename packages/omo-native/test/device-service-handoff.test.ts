@@ -16,6 +16,9 @@ import { credentialId, type CredentialStore } from "../../account-core/src/keyst
 import type { Credentials } from "../../account-core/src/protocol"
 import { createSession, type DeviceServiceHandoff } from "../../account-core/src/session"
 import { signedOutMarkerPath, writeSignedOutMarker } from "../../account-core/src/signed-out-marker"
+import { fakeApi, grant, memorySecrets, minted } from "../../account-core/src/test-support"
+import { accountStateNotice, classifyAccountShow } from "../../device-service-core/src/account-state"
+import { readAccountInProcess } from "../account-show"
 import { ACCOUNT_EXIT, runAccountVerb } from "../account-cli"
 import { cliDeviceServiceHandoff } from "../device-service-handoff"
 
@@ -157,6 +160,78 @@ describe("the omo CLI device service hand-off", () => {
     })
     expect(await none.machineDevice?.()).toEqual({ kind: "absent" })
   })
+
+  test.each(["missing", "unreadable"])(
+    "#given a parked socket owner and a %s CLI credential state #then sign-in refuses before enrollment or consent",
+    async (condition) => {
+      const s = await runningService()
+      s.owner.state.status = { ...s.owner.state.status, state: "sign_in_required" }
+      const requests: string[] = []
+      const api = fakeApi((request) => {
+        const path = new URL(request.url).pathname
+        requests.push(path)
+        if (path === "/v1/health") return Response.json({ ok: true })
+        return Response.json(path === "/v1/device/code" ? minted : grant)
+      })
+      const deviceService = cliDeviceServiceHandoff({ api, stateDir: s.stateDir, connect: s.connect, log: () => {} })
+      const secrets = memorySecrets()
+      const store = secrets.store(api)
+      if (condition === "unreadable") {
+        await store.write(signedIn("account"))
+        for (const key of secrets.values.keys()) secrets.values.set(key, "not JSON")
+      }
+      const original = new Map(secrets.values)
+      const home = temp()
+      const lines: string[] = []
+      const run = (args: string[], stdin = "") =>
+        runAccountVerb(
+          {
+            api,
+            store,
+            home,
+            deviceService,
+            pinDir: () => join(home, "pins"),
+            readStdin: async () => stdin,
+            output: (line) => lines.push(line),
+            error: () => {},
+            sleep: async () => {},
+          },
+          args,
+        )
+      for (const input of [{ deviceCode: minted }, { replace: true }, {}]) {
+        lines.length = 0
+        const code = await run(["sign-in", "--stdin"], JSON.stringify(input))
+        expect({ requests, code, events: lines.map((line) => JSON.parse(line)) }).toMatchObject({
+          requests: [],
+          code: ACCOUNT_EXIT.conflict,
+          events: [{ event: "refused", code: "held_by_device_service" }],
+        })
+        expect(lines).toHaveLength(1)
+        const action = JSON.parse(lines[0] ?? "{}").next_action
+        expect(action).toContain("omo account forget")
+        expect(action).toContain("new device")
+        expect(action).not.toContain("omo login")
+      }
+      expect(secrets.values).toEqual(original)
+      expect(s.owner.state.adoptRequests).toHaveLength(0)
+      expect(s.owner.state.status.device?.id).toBe("dev-self")
+      lines.length = 0
+      expect(await run(["show"])).toBe(ACCOUNT_EXIT.ok)
+      const device = { id: "dev-self", name: "This Mac" }
+      expect(JSON.parse(lines.join(""))).toMatchObject({ signedIn: false, heldDevice: device })
+      const remote = classifyAccountShow(
+        await readAccountInProcess(
+          () => {},
+          () => store,
+          deviceService.machineDevice,
+        ),
+      )
+      expect(remote).toEqual({ kind: "held_by_device_service", device })
+      expect(accountStateNotice(remote)).toContain("omo account forget")
+      expect(accountStateNotice(remote)).not.toContain("repair the same device")
+      expect(requests).toEqual([])
+    },
+  )
 
   test("#given an endpoint file nothing answers #when machineDevice reads it #then it is not-responding, not absent", async () => {
     const stateDir = join(temp(), "ds")

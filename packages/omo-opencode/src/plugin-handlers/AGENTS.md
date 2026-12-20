@@ -80,7 +80,7 @@ PRs attempting any of the forbidden patterns will be rejected.
 
 | Agent | Granted | Denied |
 |-------|---------|--------|
-| Librarian | grep_app_* | - |
+| Explore | grep_app_* | task |
 | Atlas, Sisyphus, Prometheus | task, task_*, teammate | - |
 | Hephaestus | task | - |
 | Default (all others) | - | grep_app_*, task_*, teammate, LSP |

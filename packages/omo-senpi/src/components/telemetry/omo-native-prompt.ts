@@ -31,13 +31,14 @@ export function createOmoNativePromptComponent(options: OmoNativePromptComponent
     name: "telemetry",
     register(pi: SenpiExtensionAPI, _ctx: ComponentContext): void {
       const pending = new Map<string, PendingPrompt>()
-      const completed = new Set<string>()
       const realPromptOrdinals = new Map<string, number>()
       const hash = options.hashSessionId ?? hashSessionId
 
       pi.on("input", (payload: unknown, eventCtx: unknown): { action: "continue" } => {
         const input = parseInput(payload)
-        if (input === undefined || completed.has(input.inputId) || pending.has(input.inputId)) {
+        // Senpi mints a fresh inputId for every input event, so an emitted prompt's id never returns: `pending`
+        // alone dedupes, and nothing outlives the prompt's first disposition.
+        if (input === undefined || pending.has(input.inputId)) {
           return { action: "continue" }
         }
 
@@ -71,9 +72,8 @@ export function createOmoNativePromptComponent(options: OmoNativePromptComponent
 
       const emit = (inputId: string, disposition: Disposition | undefined): void => {
         const prompt = pending.get(inputId)
-        if (prompt === undefined || completed.has(inputId)) return
+        if (prompt === undefined) return
         pending.delete(inputId)
-        completed.add(inputId)
         options.client.captureEvent("prompt_submitted", properties(prompt, disposition))
       }
     },

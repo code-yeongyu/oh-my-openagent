@@ -443,6 +443,31 @@ describe("installModuleMockLifecycle", () => {
     ])
   })
 
+  test("#given a runtime preserving module mocks #when global spies reset #then the file mock is not registered twice", () => {
+    // given
+    const caller = "file:///repo/test.ts"
+    const module = mock((_id: string, _factory: () => Record<string, unknown>) => {})
+    const mockApi = { module, restore: mock(() => {}) }
+    const lifecycle = installModuleMockLifecycle(mockApi, {
+      getCallerUrl: () => caller,
+      resolveSpecifier: (specifier) => specifier,
+      loadUnmockedModule: () => ({ ok: true, value: { named: "original" } }),
+      shouldPreserveActiveMocksOnRestore: () => true,
+      restoreKeepsModuleMocks: true,
+    })
+    mockApi.module("./dependency", () => ({ named: "mock" }))
+    lifecycle.preserveModuleMocksForTestFile(caller)
+
+    // when
+    mockApi.restore()
+    lifecycle.restoreModuleMocks()
+
+    // then
+    expect(module).toHaveBeenCalledTimes(1)
+    lifecycle.restoreModuleMocksForTestFile(caller)
+    expect(module.mock.calls.at(-1)?.[1]()).toEqual({ named: "original" })
+  })
+
   test("#given owner is preserved #when owner calls mock.restore #then the owner mock is cleared", () => {
     // given
     const events: string[] = []

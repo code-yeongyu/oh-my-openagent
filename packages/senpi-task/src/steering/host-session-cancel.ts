@@ -1,113 +1,177 @@
 import { log } from "@oh-my-opencode/utils"
 
-import type { HostSessionEnd } from "../lifecycle/host-session"
+import { isHostSessionRecord, ownsPendingStop, type HostSessionEnd } from "../lifecycle/host-session"
+import type { ManagedChildHandle } from "../manager/child-handle"
 import type { TaskRecord } from "../state"
 import { withDroppedSteeringNotice } from "../state/queued-steering"
-import { runMoved, staleCancel } from "./stale-run"
+import { stopOwnerKey } from "../state/run-fence"
+import { staleCancel } from "./stale-run"
 import type { CancelOutcome, SteeringPort } from "./types"
 
-export type UnhandledHostSessionCancelDeps = {
+type HostSessionCancelDeps = {
   readonly port: SteeringPort
   readonly clearPersistedQueue: (taskId: string) => void
   readonly cancelPending: (record: TaskRecord, reason?: string) => CancelOutcome
 }
 
+type CancelAttempt = {
+  readonly record: TaskRecord
+  readonly current: () => boolean
+  pendingReason?: string
+}
+
 /**
- * task_cancel on a daemon-hosted child this process holds no handle for (omo#11765). The session may be
- * running on a generation the recorded socket no longer reaches, so the record is cancelled only after
- * the lifecycle confirmed the session's end: until then the answer is `cancel_pending`, the obligation stays
- * on the record, and the lifecycle's driver keeps trying. A repeat cancel joins the one already pending.
+ * A task session can outlive both its connection and its parent. Persist the obligation before
+ * sending anything, then publish cancellation only after the host confirms the end (#11765, #17202).
+ * The obligation outlives a bounded retry driver: join a live attempt, not an exhausted one (#11793).
  */
-export function createUnhandledHostSessionCancel(deps: UnhandledHostSessionCancelDeps) {
+export function createHostSessionCancel(deps: HostSessionCancelDeps) {
   const { port } = deps
+  const active = new Map<string, CancelAttempt>()
   const nowIso = (): string => new Date(port.now()).toISOString()
 
-  return async function cancelUnhandledHostSession(
+  return async function cancelHostSession(
     record: TaskRecord,
+    handle: ManagedChildHandle | undefined,
     reason: string | undefined,
-    expected?: number,
   ): Promise<CancelOutcome> {
-    if (record.cancel_requested !== undefined) return deps.cancelPending(record)
-    const errorMessage = withDroppedSteeringNotice(reason, record.pending_steering?.length ?? 0)
-    let moved: CancelOutcome | undefined
-    port.store.mutate(record.task_id, (fresh) => {
-      moved = runMoved(fresh, expected) ? staleCancel(fresh) : undefined
-      return moved !== undefined
-        ? fresh
-        : {
-            ...fresh,
-            cancel_requested: {
-              requested_at: nowIso(),
-              ...(errorMessage !== undefined ? { reason: errorMessage } : {}),
-            },
-          }
-    })
-    if (moved !== undefined) return moved
-    port.store.appendEvent(record.task_id, {
-      type: "cancel_requested",
-      payload: { unreachable: true, ...(reason !== undefined ? { reason } : {}) },
-    })
+    const taskId = record.task_id
+    const epoch = record.notification.run_epoch
+    const previous = active.get(taskId)
+    if (previous?.current() && ownsPendingStop(previous.record, record))
+      return deps.cancelPending(record, previous.pendingReason)
+    const recovering = handle?.transportRecovering?.() === true
+    let requested = false
+    const fresh =
+      record.cancel_requested === undefined
+        ? port.store.mutate(taskId, (current) => {
+            if (!ownsPendingStop(record, current) || current.cancel_requested !== undefined) return current
+            requested = true
+            const message = withDroppedSteeringNotice(reason, current.pending_steering?.length ?? 0)
+            return {
+              ...current,
+              cancel_requested: { requested_at: nowIso(), ...(message !== undefined ? { reason: message } : {}) },
+            }
+          })
+        : record
+    if (fresh === null || !ownsPendingStop(record, fresh)) return staleCancel(fresh ?? record)
+    const errorMessage = fresh.cancel_requested?.reason
+    if (requested)
+      port.store.appendEvent(taskId, {
+        type: "cancel_requested",
+        payload: { unreachable: handle === undefined || recovering, ...(reason !== undefined ? { reason } : {}) },
+      })
     const cancel = port.destruction.hostSessionCancel
-    if (cancel === undefined) return deps.cancelPending(record)
-    port.stopRequested?.(record.task_id)
+    if (cancel === undefined && handle === undefined) return deps.cancelPending(record)
+    if (previous !== undefined) port.stopSettled?.(taskId, undefined)
+    const current = cancel?.capture(record.parent_session_id) ?? (() => true)
+    const attempt: CancelAttempt = { record, current }
+    active.set(taskId, attempt)
+    port.stopRequested?.(taskId)
+    let confirmedOwner: string | undefined
+    const settle = (): void => {
+      if (active.get(taskId) !== attempt) return
+      active.delete(taskId)
+      port.stopSettled?.(taskId, confirmedOwner)
+    }
     const finish = async (): Promise<boolean> => {
-      const runStats = port.runStatsSnapshot(record.task_id)
-      const result = port.store.transition(record.task_id, {
+      if (!current() || !ownsPendingStop(record, port.store.load(taskId))) return false
+      // The outcome tracker may have to retry this write. Give it the original proof,
+      // never one derived from the record it finds after the failure.
+      confirmedOwner = stopOwnerKey(record)
+      const runStats = port.runStatsSnapshot(taskId)
+      const result = port.store.transition(taskId, {
         type: "cancel",
         timestamp: nowIso(),
+        expected_run_epoch: epoch,
+        expected_stop_owner: confirmedOwner,
         ...(errorMessage !== undefined ? { error_message: errorMessage } : {}),
         ...(runStats !== undefined ? { run_stats: runStats } : {}),
       })
       if (!result.applied) return false
-      deps.clearPersistedQueue(record.task_id)
-      port.store.appendEvent(record.task_id, {
+      deps.clearPersistedQueue(taskId)
+      port.store.appendEvent(taskId, {
         type: "cancelled",
-        payload: { previous_status: record.status, ...(reason !== undefined ? { reason } : {}) },
+        payload: { previous_status: record.status, ...(errorMessage !== undefined ? { reason: errorMessage } : {}) },
       })
-      await port.destruction.destroyResidentTask(record.task_id, "cancel")
+      await port.destruction.destroyResidentTask(taskId, "cancel")
       return true
     }
-    const settle = (): void => port.stopSettled?.(record.task_id)
-    const end = await firstEnd(cancel.end(record), record.task_id)
-    if (end.kind === "ended") {
-      let applied = false
+    const run = async (): Promise<CancelOutcome> => {
+      let driving = false
       try {
-        applied = await finish()
-      } finally {
-        settle()
-      }
-      // Another writer ended the record first: this cancel changed nothing, as the with-handle path reports it.
-      if (!applied) {
-        const status = port.store.load(record.task_id)?.status ?? record.status
-        return {
-          kind: "noop",
-          task_id: record.task_id,
-          status,
-          reason: `Task ${record.task_id} is ${status}, not running.`,
+        if (!current()) return deps.cancelPending(record)
+        const end = await firstEnd(port, record, current, handle)
+        if (!current()) return deps.cancelPending(record)
+        if (end.kind !== "ended") {
+          if (!ownsPendingStop(record, port.store.load(taskId))) return deps.cancelPending(record)
+          attempt.pendingReason = end.kind === "pending" ? "close_pending" : end.reason
+          if (cancel !== undefined) {
+            cancel.drive(record, {
+              active: current,
+              ended: async () => {
+                await finish()
+              },
+              settle,
+            })
+            driving = true
+          }
+          return deps.cancelPending(record, attempt.pendingReason)
         }
-      }
-      return {
-        kind: "cancelled",
-        task_id: record.task_id,
-        previous_status: record.status,
-        ...((record.pending_steering?.length ?? 0) > 0
-          ? { undelivered_messages: record.pending_steering?.length }
-          : {}),
+        if (!(await finish())) {
+          const latest = port.store.load(taskId)
+          if (latest === null) return { kind: "not_found", reason: `Task ${taskId} no longer exists.` }
+          if (ownsPendingStop(record, latest)) return deps.cancelPending(latest, "cancel_write_pending")
+          const status = latest.status
+          const reason =
+            status === "running" || status === "paused"
+              ? `Task ${taskId}: the owner changed before the stop could be recorded.`
+              : `Task ${taskId} is already ${status}.`
+          return { kind: "noop", task_id: taskId, status, reason }
+        }
+        return {
+          kind: "cancelled",
+          task_id: taskId,
+          previous_status: record.status,
+          ...((record.pending_steering?.length ?? 0) > 0
+            ? { undelivered_messages: record.pending_steering?.length }
+            : {}),
+        }
+      } finally {
+        if (!driving) settle()
       }
     }
-    cancel.drive(record, {
-      ended: async () => {
-        await finish()
-      },
-      settle,
+    if (!recovering) return run()
+    void run().catch((error: unknown) => {
+      log("senpi-task deferred cancel of an unreachable child failed", { taskId, error: String(error) })
     })
-    return deps.cancelPending(record, end.kind === "pending" ? "close_pending" : end.reason)
+    return deps.cancelPending(record)
   }
 }
 
-async function firstEnd(end: Promise<HostSessionEnd>, taskId: string): Promise<HostSessionEnd> {
+async function firstEnd(
+  port: SteeringPort,
+  record: TaskRecord,
+  current: () => boolean,
+  handle?: ManagedChildHandle,
+): Promise<HostSessionEnd | { readonly kind: "ended"; readonly via: "handle" }> {
+  const taskId = record.task_id
+  if (handle?.stopWhenReachable !== undefined && handle.hasExited?.() !== true) {
+    try {
+      await handle.stopWhenReachable()
+      // A non-host runner with a deferred stop has no separate daemon session to prove.
+      if (!isHostSessionRecord(record)) return { kind: "ended", via: "handle" }
+    } catch (error) {
+      log("senpi-task host session stop did not reach its child", { taskId, error: String(error) })
+    }
+  }
+  if (handle?.hostEndAnswered?.() === true) return { kind: "ended", via: "handle" }
+  if (!current() || !ownsPendingStop(record, port.store.load(taskId)))
+    return { kind: "not_ended", reason: "owner_changed" }
+  const cancel = port.destruction.hostSessionCancel
+  if (cancel === undefined) return { kind: "not_ended", reason: "host_unknown" }
   try {
-    return await end
+    return await cancel.end(record, current)
   } catch (error) {
     log("senpi-task host session cancel could not confirm the end", { taskId, error: String(error) })
     return { kind: "not_ended", reason: "end_failed" }

@@ -123,7 +123,7 @@ test("inherits the fallback variant for an explicit transformed gateway model", 
 })
 
 // Fable 5.2 is a released model: on a cold provider-models cache with only anthropic connected,
-// the chain head and the artistry default both resolve to it on the connected provider.
+// the chain head and the visual-engineering default both resolve to it on the connected provider.
 describe("Fable 5.2 on a cold provider-models cache", () => {
   const expected = "anthropic/claude-fable-5-2"
   const coldAnthropic = { availableModels: new Set<string>(), connectedProviders: ["anthropic"] }
@@ -136,12 +136,12 @@ describe("Fable 5.2 on a cold provider-models cache", () => {
     expect(result?.model).toBe(expected)
   })
 
-  test("artistry's Fable 5.2 category default resolves on the connected provider", () => {
+  test("visual-engineering's Fable 5.2 category default resolves on the connected provider", () => {
     const result = resolveModelPipeline({
       intent: { categoryDefaultModel: expected },
       constraints: coldAnthropic,
-      policy: { fallbackChain: CATEGORY_MODEL_REQUIREMENTS.artistry?.fallbackChain },
+      policy: { fallbackChain: CATEGORY_MODEL_REQUIREMENTS["visual-engineering"].fallbackChain },
     })
-    expect(result?.model).toBe(expected)
+    expect(result).toMatchObject({ model: expected, provenance: "category-default" })
   })
 })

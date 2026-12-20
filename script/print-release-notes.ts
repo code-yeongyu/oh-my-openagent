@@ -8,7 +8,8 @@ import {
 } from "./changelog-release-notes"
 
 /** The install line for the released channel: bare `omo-ai` for a stable version, `omo-ai@beta` for a prerelease. */
-export function installFooter(version: string): string {
+export function installFooter(version: string, skipOmoAi = false): string {
+  if (skipOmoAi) return "omo-ai remains on 5.1.164 pending npm review."
   const spec = version.includes("-") ? "omo-ai@beta" : "omo-ai"
   return ["\`\`\`bash", `bun add -g ${spec}`, "\`\`\`"].join("\n")
 }
@@ -26,7 +27,9 @@ async function main(): Promise<void> {
   const contributors = contributorsFile ? await Bun.file(contributorsFile).text() : ""
   const fullNotesUrl = `https://github.com/code-yeongyu/oh-my-openagent/blob/v${version}/CHANGELOG.md`
   try {
-    process.stdout.write(composeReleaseBody(notes, contributors, installFooter(version), fullNotesUrl))
+    process.stdout.write(
+      composeReleaseBody(notes, contributors, installFooter(version, process.env.SKIP_OMO_AI === "true"), fullNotesUrl),
+    )
   } catch (error) {
     if (!(error instanceof PrivateNameLeakError)) throw error
     console.error(error.message)
