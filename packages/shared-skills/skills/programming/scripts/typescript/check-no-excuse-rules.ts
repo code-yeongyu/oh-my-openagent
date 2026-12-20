@@ -54,9 +54,12 @@ function loadTypescriptFromCaller(): TsModule {
       return { api: api as TsApiModule, ast: ast as TsAstModule }
     }
   } catch {
-    // no-excuse-ok: catch
-    // fall through to the clear error below
+    return reportMissingTypescript()
   }
+  return reportMissingTypescript()
+}
+
+function reportMissingTypescript(): never {
   console.error(
     `error: cannot resolve "typescript" from the caller project (${process.cwd()}). ` +
       "Install it in the project being checked (e.g. `bun add -d typescript`) and re-run.",
@@ -149,7 +152,7 @@ function getLineText(sourceFile: tsTypes.SourceFile, line: number): string {
 async function parseSourceFiles(filePaths: readonly string[]): Promise<ReadonlyMap<string, tsTypes.SourceFile>> {
   const compiler = new typescript.api.API({ cwd: process.cwd() })
   try {
-    const snapshot = await compiler.updateSnapshot({ openFiles: [...filePaths] })
+    const snapshot = await compiler.createSnapshot({ openFiles: [...filePaths] })
     try {
       const sourceFiles = await Promise.all(
         filePaths.map(async (filePath) => {
