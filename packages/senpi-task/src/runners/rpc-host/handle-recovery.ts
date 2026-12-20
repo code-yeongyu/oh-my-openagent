@@ -41,6 +41,7 @@ export interface HandleRecoveryHost {
   continuationFailed(error: unknown): void
   /** A stop (cancel) was asked for while the transport was down: it runs before anything else. */
   stopRequested(): boolean
+  readonly stopSignal: Promise<void>
   endOnHost(client: HostSessionPort): Promise<void>
   /** The child stopped from this side without reaching its host (the bound ran out under a stop). */
   stopUnreached(): void
@@ -110,7 +111,16 @@ export function createHandleRecovery(host: HandleRecoveryHost): HandleRecovery {
     (reattach: HostSessionReattach, bound: RecoveryBound): HostSessionReattach =>
     async (lost) => {
       const attempt = reattach(lost, () => bound.isExpired() || host.detached())
-      const winner = await Promise.race([attempt, bound.expired])
+      const winner = await Promise.race([
+        attempt,
+        bound.expired,
+        host.stopSignal.then(() => "stopped" as const),
+      ])
+      if (winner === "stopped") {
+        void attempt.then(endLate, () => undefined)
+        host.stopUnreached()
+        return undefined
+      }
       if (winner === "expired" || bound.isExpired()) {
         void attempt.then(endLate, () => undefined)
         if (host.stopRequested() && !host.detached()) host.stopUnreached()
