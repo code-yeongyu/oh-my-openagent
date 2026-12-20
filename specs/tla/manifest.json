@@ -160,6 +160,8 @@
       "spec": "specs/tla/memory-subscription-stream.tla.ts",
       "watch": [
         "packages/memory-core/src/sync/engine/engine.ts",
+        "packages/memory-core/src/sync/engine/stream-state.ts",
+        "packages/memory-core/src/sync/engine/engine-timers.ts",
         "packages/memory-core/src/sync/engine/adapters/http-transport.ts"
       ],
       "description": "Initial memory pulls on restart and remote edits between the first pull and event subscription"
