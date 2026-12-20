@@ -1,9 +1,11 @@
 import { spawn } from "node:child_process"
 import { once } from "node:events"
+import { mkdirSync } from "node:fs"
 import { connect } from "node:net"
-import { dirname } from "node:path"
+import { dirname, join } from "node:path"
 import { finishParity } from "../qa/omo-native-parity-cleanup.mjs"
 import { parityCommand } from "../qa/omo-native-parity-command.mjs"
+import { checkFirstCommand } from "../qa/omo-native-parity-first-command.mjs"
 import { parityProcesses } from "../qa/omo-native-parity-processes.mjs"
 
 const [role, root, port, outcome] = process.argv.slice(2)
@@ -23,17 +25,22 @@ if (role === "echo") {
   await once(worker.stdout, "data")
   worker.stdout.destroy()
   worker.unref()
-  if (outcome === "timeout") process.stdin.resume()
+  if (outcome === "timeout" || outcome === "first-timeout") process.stdin.resume()
   else process.exit(outcome === "failure" ? 7 : 0)
 } else if (role === "driver") {
   const scope = parityProcesses()
   const deadline = new AbortController()
   process.stdin.once("data", () => deadline.abort())
+  const run = () => parityCommand(scope, { argv: command("launcher"), cwd: root, stdinText: "start\n" }, deadline.signal)
   try {
-    const result = await parityCommand(scope, { argv: command("launcher"), cwd: root, stdinText: "start\n" }, deadline.signal)
-    process.exitCode = result.code
+    if (outcome === "first-timeout") {
+      mkdirSync(join(root, ".omo"))
+      await checkFirstCommand({ base: root, home: root }, dirname(root), run)
+    } else {
+      process.exitCode = (await run()).code
+    }
   } catch (error) {
-    if (!error.message.includes("exceeded its deadline")) throw error
+    if (!error.message.includes(outcome === "first-timeout" ? "ETIMEDOUT" : "exceeded its deadline")) throw error
     process.exitCode = 124
   } finally {
     process.stdin.destroy()

@@ -1,5 +1,5 @@
 import { expect, test } from "bun:test"
-import { spawn } from "node:child_process"
+import { spawn, spawnSync } from "node:child_process"
 import { once } from "node:events"
 import { existsSync, mkdirSync, mkdtempSync, readFileSync } from "node:fs"
 import { createServer, type Socket } from "node:net"
@@ -11,7 +11,7 @@ const fixture = require.resolve("./fixtures/omo-native-parity-process.mjs")
 
 // The driver must be a standalone process: job membership/subreaping must never be enabled
 // in the test host. The observer has the same executable, fixture, connection and sandbox path.
-for (const [outcome, expected] of Object.entries({ success: 0, failure: 7, timeout: 124 })) {
+for (const [outcome, expected] of Object.entries({ success: 0, failure: 7, timeout: 124, "first-timeout": 124 })) {
   test(`#given a detached parity worker #when the command ends with ${outcome} #then only the worker exits`, async () => {
     const evidence = mkdtempSync(join(tmpdir(), "parity-fixture-"))
     const root = join(evidence, "sandbox")
@@ -46,7 +46,7 @@ for (const [outcome, expected] of Object.entries({ success: 0, failure: 7, timeo
       })
       worker.write("ready")
       // Force the command deadline only after this run proved a real worker exists.
-      if (outcome === "timeout") driver.child.stdin.write("expire")
+      if (outcome.endsWith("timeout")) driver.child.stdin.write("expire")
       expect(await driver.exited).toEqual([expected, null])
       await disconnected
       const echo = once(observer, "data", { signal })
@@ -57,6 +57,10 @@ for (const [outcome, expected] of Object.entries({ success: 0, failure: 7, timeo
       const receipt = JSON.parse(readFileSync(join(evidence, "cleanup.json"), "utf8"))
       expect(receipt.remaining).toBe(0)
       expect(receipt.requested).toBeGreaterThan(0)
+      if (outcome === "first-timeout") {
+        const startup = JSON.parse(readFileSync(join(evidence, "legacy-credentials.json"), "utf8"))
+        expect(startup).toMatchObject({ errorCode: "ETIMEDOUT", versionAnswered: false, removed: false })
+      }
     } finally {
       for (const socket of sockets) socket.destroy()
       server.close()
@@ -65,3 +69,23 @@ for (const [outcome, expected] of Object.entries({ success: 0, failure: 7, timeo
     }
   })
 }
+
+test("#given a missing download #when startup fails before spawning #then both startup and cleanup have receipts", () => {
+  const dir = mkdtempSync(join(tmpdir(), "parity-missing-"))
+  try {
+    const smoke = require.resolve("./qa/omo-native-parity-smoke.mjs")
+    const result = spawnSync(process.execPath, [smoke, "--binary", join(dir, "missing"), "--evidence-dir", dir], {
+      cwd: dir,
+      env: { ...process.env, HOME: dir, USERPROFILE: dir, TMPDIR: dir, TMP: dir, TEMP: dir },
+      encoding: "utf8",
+    })
+    expect(result.status).toBe(1)
+    expect(result.stderr).toContain("error=ENOENT")
+    const startup = JSON.parse(readFileSync(join(dir, "legacy-credentials.json"), "utf8"))
+    expect(startup).toMatchObject({ errorCode: "ENOENT", versionAnswered: false, removed: false })
+    const cleanup = JSON.parse(readFileSync(join(dir, "cleanup.json"), "utf8"))
+    expect(cleanup).toEqual({ requested: 0, remaining: 0, removed: true })
+  } finally {
+    removeTreeSync(dir)
+  }
+})

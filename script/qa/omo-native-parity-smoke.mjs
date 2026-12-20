@@ -2,7 +2,6 @@
 // Behavioural parity gate: drives the standalone binary and the npm launcher through the same
 // scripted session, omo doctor and omo setup --dry-run in isolated sandboxes, then fails on any
 // difference that is not an expected distribution line.
-import { spawnSync } from "node:child_process"
 import { mkdirSync, mkdtempSync, readdirSync, readFileSync, realpathSync, writeFileSync } from "node:fs"
 import { createServer } from "node:http"
 import { tmpdir } from "node:os"
@@ -13,29 +12,11 @@ import { parityProcesses } from "./omo-native-parity-processes.mjs"
 import { checkFirstCommand } from "./omo-native-parity-first-command.mjs"
 import { binaryOnlyFailures, compareRuns, normalizeText, PARITY_STEPS } from "./omo-native-parity-compare.mjs"
 import { parityProviderSource } from "./omo-native-parity-provider.mjs"
-import { withTelemetryOptOut } from "../../packages/omo-senpi/scripts/qa/telemetry-opt-out-env.mjs"
 
 const PNG_1X1 =
   "iVBORw0KGgoAAAANSUhEUgAAAAIAAAACCAYAAABytg0kAAAAFElEQVR4nGP4z8DAwMDAxMDAAAAR8QIDrWHbdwAAAABJRU5ErkJggg=="
 const SESSION_BUDGET_MS = 240_000
 const COMMAND_BUDGET_MS = 120_000
-
-function scrubbedEnv(overrides) {
-  const env = {}
-  for (const [key, value] of Object.entries(process.env)) {
-    if (value === undefined) continue
-    if (/^(SENPI_|OMO_|PI_|CLAUDE_|ANTHROPIC_|OPENAI_)/.test(key)) continue
-    if (/TOKEN|SECRET|PASSWORD|COOKIE|CREDENTIAL|API_KEY/i.test(key)) continue
-    env[key] = value
-  }
-  return withTelemetryOptOut({
-    ...env,
-    PI_OFFLINE: "1",
-    PI_TELEMETRY: "0",
-    OMO_SEND_ANONYMOUS_TELEMETRY: "0",
-    ...overrides,
-  })
-}
 
 function parseArgs(argv) {
   const options = {}
@@ -89,6 +70,10 @@ function sandbox(root, label) {
   return dirs
 }
 
+function sandboxEnv(dirs) {
+  return { HOME: dirs.home, USERPROFILE: dirs.home, TMPDIR: dirs.tmp, TEMP: dirs.tmp, TMP: dirs.tmp }
+}
+
 function toolResults(sessionDir) {
   const files = readdirSync(sessionDir, { recursive: true })
     .map(String)
@@ -117,15 +102,7 @@ async function collect({ scope, pageUrl }, label, launcher, dirs) {
     arguments: JSON.parse(JSON.stringify(step.arguments).replace("{{PAGE_URL}}", pageUrl)),
   }))
   writeFileSync(stepsFile, JSON.stringify(steps))
-  const env = {
-    HOME: dirs.home,
-    USERPROFILE: dirs.home,
-    TMPDIR: dirs.tmp,
-    TEMP: dirs.tmp,
-    TMP: dirs.tmp,
-    OMO_PARITY_STEPS: stepsFile,
-    OMO_PARITY_LOG: log,
-  }
+  const env = { ...sandboxEnv(dirs), OMO_PARITY_STEPS: stepsFile, OMO_PARITY_LOG: log }
   const argv = launcher.split(" ")
   const roots = [dirs.base, realpathSync(dirs.base)]
   const run = (argv, stdinText) =>
@@ -194,22 +171,12 @@ async function main() {
   let server
   try {
     const dirs = sandbox(root, "legacy-credentials")
-    const env = scrubbedEnv({
-      HOME: dirs.home,
-      USERPROFILE: dirs.home,
-      TMPDIR: dirs.tmp,
-      TEMP: dirs.tmp,
-      TMP: dirs.tmp,
-    })
-    checkFirstCommand(dirs, options.evidence, () =>
-      spawnSync(downloadedCopy(options.binary, dirs), ["--version"], {
-        cwd: dirs.cwd,
-        env,
-        encoding: "utf8",
-        timeout: COMMAND_BUDGET_MS,
-        killSignal: "SIGKILL",
-        windowsHide: true,
-      }),
+    await checkFirstCommand(dirs, options.evidence, () =>
+      parityCommand(
+        scope,
+        { argv: [downloadedCopy(options.binary, dirs), "--version"], cwd: dirs.cwd, env: sandboxEnv(dirs) },
+        AbortSignal.timeout(COMMAND_BUDGET_MS),
+      ),
     )
     server = await servePage()
     const run = { scope, pageUrl: `http://127.0.0.1:${server.address().port}/page` }

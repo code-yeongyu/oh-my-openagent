@@ -3,7 +3,7 @@ import { copyFileSync, mkdirSync } from "node:fs"
 import { basename, join } from "node:path"
 import { withTelemetryOptOut } from "../../packages/omo-senpi/scripts/qa/telemetry-opt-out-env.mjs"
 
-export function scrubbedEnv(overrides) {
+function scrubbedEnv(overrides) {
   const env = {}
   for (const [key, value] of Object.entries(process.env)) {
     if (value === undefined) continue
@@ -43,7 +43,14 @@ export function parityCommand(scope, { argv, cwd, env, stdinText }, deadline) {
     })
     let stdout = ""
     let stderr = ""
-    const expired = () => rejectRun(new Error(`${argv.join(" ")} exceeded its deadline\n${stderr.slice(-2000)}`))
+    const expired = () =>
+      rejectRun(
+        Object.assign(new Error(`${argv.join(" ")} exceeded its deadline\n${stderr.slice(-2000)}`), {
+          code: "ETIMEDOUT",
+          stdout,
+          stderr,
+        }),
+      )
     child.stdout.on("data", (chunk) => {
       stdout += chunk
       if (stdinText !== undefined && !child.stdin.writableEnded && stdout.includes('"type":"agent_settled"')) {
@@ -55,9 +62,9 @@ export function parityCommand(scope, { argv, cwd, env, stdinText }, deadline) {
     })
     child.once("error", rejectRun)
     child.stdin.on("error", rejectRun)
-    child.once("close", (code) => {
+    child.once("close", (code, signal) => {
       deadline.removeEventListener("abort", expired)
-      resolveRun({ code, stdout, stderr })
+      resolveRun({ code, signal, stdout, stderr })
     })
     if (child.pid) scope.observe?.(child.pid)
     if (deadline.aborted) return expired()
