@@ -134,7 +134,7 @@ export async function askPidRouteEcho(rig: PidRouteRig) {
   return { answer: decidePidRow(cells, control, { offSpace: null }), cells, control }
 }
 
-async function spaceOrder(spaceFile: string, order: "off" | "on"): Promise<Json> {
+export async function spaceOrder(spaceFile: string, order: "off" | "on"): Promise<Json> {
   writeFileSync(spaceFile, order)
   const done = `${spaceFile}.done.${order}`
   const text = await until(
@@ -143,6 +143,22 @@ async function spaceOrder(spaceFile: string, order: "off" | "on"): Promise<Json>
     10_000,
   )
   return text === "" ? { moved: false, why: `no answer to "${order}" in 10 s` } : JSON.parse(text)
+}
+
+export function restoredSpaceProof(read: Json): { proven: boolean; note: string } {
+  const { activeSpace, createdSpace, windowSpaces } = read
+  const valid = (value: unknown): value is number =>
+    typeof value === "number" && Number.isSafeInteger(value) && value > 0
+  const proven =
+    read.moved === true &&
+    read.onScreen === true &&
+    valid(activeSpace) &&
+    valid(createdSpace) &&
+    Array.isArray(windowSpaces) &&
+    windowSpaces.every(valid) &&
+    windowSpaces.includes(activeSpace) &&
+    !windowSpaces.includes(createdSpace)
+  return { proven, note: short(read) }
 }
 
 function validSpace(id: unknown): id is number {

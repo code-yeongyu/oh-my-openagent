@@ -99,6 +99,11 @@ case "ax-hit":
 case "frontmost":
   let front = NSWorkspace.shared.frontmostApplication
   emit(["frontmost": front?.processIdentifier == pidArgument(2), "frontPid": Int(front?.processIdentifier ?? -1)])
+case "window-owner":
+  let windows = CGWindowListCopyWindowInfo([.optionIncludingWindow], kCGNullWindowID) as? [[String: Any]] ?? []
+  let target = UInt32(argument(2)) ?? 0
+  let owner = windows.first { ($0[kCGWindowNumber as String] as? NSNumber)?.uint32Value == target }
+  emit(["pid": (owner?[kCGWindowOwnerPID as String] as? NSNumber)?.intValue ?? -1])
 case "activate":
   let app = NSRunningApplication(processIdentifier: pidArgument(2))
   emit(["activated": app?.activate(options: [.activateAllWindows]) ?? false])

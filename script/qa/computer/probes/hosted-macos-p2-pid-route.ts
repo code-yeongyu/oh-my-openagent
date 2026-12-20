@@ -5,7 +5,7 @@ import { startFixture } from "./hosted-macos-live-apps.ts"
 import { type Json, run, until } from "./hosted-macos-live-host.ts"
 import { type Cell, decidePidRow, echoed } from "./hosted-macos-live-pid-route-rule.ts"
 import { directInvoke, type Fixture } from "./hosted-macos-live-questions.ts"
-import { offSpaceProof } from "./hosted-macos-live-pid-route.ts"
+import { offSpaceProof, restoredSpaceProof, spaceOrder } from "./hosted-macos-live-pid-route.ts"
 
 const IMAGES = ["macos-15", "macos-26"] as const
 const RECIPES = ["legacy-cg", "legacy-sl", "stamped", "stamped-auth", "stamped-dual"] as const
@@ -35,8 +35,15 @@ async function freshEcho(file: string, before: number, tag: number): Promise<str
   )
 }
 
+function assertWindowOwner(rig: Rig): void {
+  const identity = rig.invoke(["window-owner", String(rig.fixture.windowNumber)])
+  if (identity.pid !== rig.fixture.pid)
+    throw new Error(`window owner mismatch: expected ${rig.fixture.pid}, got ${JSON.stringify(identity)}`)
+}
+
 async function cell(rig: Rig, recipe: string, tag: number): Promise<Cell> {
   const { fixture, frame } = rig
+  assertWindowOwner(rig)
   const before = lines(fixture.eventFile).length
   const [left = 0, top = 0] = frame
   const posted = rig.invoke([
@@ -66,9 +73,11 @@ async function cell(rig: Rig, recipe: string, tag: number): Promise<Cell> {
 }
 
 async function control(rig: Rig, tag: number) {
+  assertWindowOwner(rig)
   const front = rig.invoke(["frontmost", String(rig.fixture.pid)])
   if (front.frontmost !== true)
     return { reached: false, tag, lines: [], note: "fixture was not frontmost; aborted before input" }
+  assertWindowOwner(rig)
   const before = lines(rig.fixture.eventFile).length
   rig.invoke(["hid-tagged", String(rig.fixture.x), String(rig.fixture.y), String(tag)])
   const fresh = await freshEcho(rig.fixture.eventFile, before, tag)
@@ -110,42 +119,44 @@ async function main(): Promise<number> {
   }
   const out = process.env.P2_OUT ?? join(process.env.RUNNER_TEMP ?? tmpdir(), "p2-pid-route")
   mkdirSync(out, { recursive: true })
-  const scratch = realpathSync(mkdtempSync(join(process.env.RUNNER_TEMP ?? tmpdir(), "omo-p2-pid-route-")))
-  const binary = join(scratch, "omo-p2-fixture")
-  const sourceDir = join(import.meta.dir, "hosted-macos-live")
-  const sources = [
-    "main.swift",
-    "output.swift",
-    "accessibility.swift",
-    "pidroute.swift",
-    "spaces.swift",
-    "fixture.swift",
-    "events.swift",
-    "capture.swift",
-    "symbols.swift",
-  ].map((name) => join(sourceDir, name))
-  const built = run("/usr/bin/xcrun", [
-    "swiftc",
-    "-O",
-    "-o",
-    binary,
-    ...sources,
-    "-framework",
-    "AppKit",
-    "-framework",
-    "ApplicationServices",
-    "-framework",
-    "ScreenCaptureKit",
-  ])
-  if (built.code !== 0) throw new Error("fixture helper build failed")
-  const signed = run("/usr/bin/codesign", ["-f", "-s", "-", "-i", "dev.omo.computer.p2.fixture", binary])
-  if (signed.code !== 0) throw new Error("fixture helper signing failed")
-  const started = await startFixture(binary, scratch, ["240"], "echo")
-  const rig: Rig = { invoke: directInvoke(binary), fixture: started.fixture, frame: started.frame }
+  let scratch: string | undefined
+  let started: Awaited<ReturnType<typeof startFixture>> | undefined
   let stopOff: (() => void) | undefined
-  safeFixture(rig.fixture, rig.frame)
-  const link = `${process.env.GITHUB_SERVER_URL}/${process.env.GITHUB_REPOSITORY}/actions/runs/${process.env.GITHUB_RUN_ID}/attempts/${process.env.GITHUB_RUN_ATTEMPT}`
   try {
+    scratch = realpathSync(mkdtempSync(join(process.env.RUNNER_TEMP ?? tmpdir(), "omo-p2-pid-route-")))
+    const binary = join(scratch, "omo-p2-fixture")
+    const sourceDir = join(import.meta.dir, "hosted-macos-live")
+    const sources = [
+      "main.swift",
+      "output.swift",
+      "accessibility.swift",
+      "pidroute.swift",
+      "spaces.swift",
+      "fixture.swift",
+      "events.swift",
+      "capture.swift",
+      "symbols.swift",
+    ].map((name) => join(sourceDir, name))
+    const built = run("/usr/bin/xcrun", [
+      "swiftc",
+      "-O",
+      "-o",
+      binary,
+      ...sources,
+      "-framework",
+      "AppKit",
+      "-framework",
+      "ApplicationServices",
+      "-framework",
+      "ScreenCaptureKit",
+    ])
+    if (built.code !== 0) throw new Error("fixture helper build failed")
+    const signed = run("/usr/bin/codesign", ["-f", "-s", "-", "-i", "dev.omo.computer.p2.fixture", binary])
+    if (signed.code !== 0) throw new Error("fixture helper signing failed")
+    started = await startFixture(binary, scratch, ["240"], "echo")
+    const rig: Rig = { invoke: directInvoke(binary), fixture: started.fixture, frame: started.frame }
+    safeFixture(rig.fixture, rig.frame)
+    const link = `${process.env.GITHUB_SERVER_URL}/${process.env.GITHUB_REPOSITORY}/actions/runs/${process.env.GITHUB_RUN_ID}/attempts/${process.env.GITHUB_RUN_ATTEMPT}`
     const echoControl = await control(rig, 8_300_000)
     const echoCells = echoControl.reached ? await matrix(rig, 8_310_000) : []
     const echoAnswer = decidePidRow(echoCells, echoControl, { offSpace: null })
@@ -157,19 +168,15 @@ async function main(): Promise<number> {
     const offControl = await control(offRig, 8_400_000)
     let offAnswer = decidePidRow([], offControl, { offSpace: null })
     if (offControl.reached) {
-      writeFileSync(spaceFile, "off")
-      const movedText = await until(
-        () => (existsSync(`${spaceFile}.done.off`) ? readFileSync(`${spaceFile}.done.off`, "utf8") : ""),
-        (value) => value !== "",
-        10_000,
-      )
-      const moved: Json = movedText === "" ? { moved: false, why: "no placement receipt" } : JSON.parse(movedText)
+      const moved = await spaceOrder(spaceFile, "off")
       const proof = offSpaceProof(moved)
       const cells = proof.proven ? await matrix(offRig, 8_410_000) : []
       offAnswer = decidePidRow(cells, offControl, {
         offSpace: { proven: proof.proven, note: "fixture-only placement" },
       })
-      writeFileSync(`${spaceFile}.done.on`, "")
+      const restored = await spaceOrder(spaceFile, "on")
+      const restoredProof = restoredSpaceProof(restored)
+      if (!restoredProof.proven) throw new Error(`fixture failed to restore its own Space: ${restoredProof.note}`)
     }
     const text =
       [
@@ -188,8 +195,8 @@ async function main(): Promise<number> {
     return 0
   } finally {
     stopOff?.()
-    started.kill()
-    rmSync(scratch, { recursive: true, force: true })
+    started?.kill()
+    if (scratch !== undefined) rmSync(scratch, { recursive: true, force: true })
   }
 }
 
