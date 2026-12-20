@@ -1,9 +1,9 @@
 import { afterEach, describe, expect, test } from "bun:test"
-import { spawnSync } from "node:child_process"
+import { execFileSync, spawnSync } from "node:child_process"
 import { cpSync, mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs"
 import { tmpdir } from "node:os"
 import { join } from "node:path"
-import { updatePinManifestText } from "./pin-bump-senpi.mjs"
+import { installCommittedSenpi, updatePinManifestText, writeRuntimeBuildGolden } from "./pin-bump-senpi.mjs"
 
 const scratch: string[] = []
 afterEach(() => {
@@ -75,6 +75,40 @@ describe("REG-016 atomic Senpi pin bump", () => {
     expect(updatePinManifestText(pinned, "2026.12.19-12")).toBe(pinned)
     expect(updatePinManifestText(pinned.replace("2026", "^2026"), "2026.12.19-12")).toBeUndefined()
     expect(updatePinManifestText("{}", "2026.12.19-12")).toBeUndefined()
+  })
+
+  test("real Bun boundary: force refreshes a same-version tarball after stale content", () => {
+    const root = mkdtempSync(join(tmpdir(), "reg016-bun-boundary-"))
+    scratch.push(root)
+    const builds = ["old-build", "new-build"].map((buildId, index) => {
+      const source = join(root, `senpi-${index}`)
+      mkdirSync(join(source, "dist/bundle"), { recursive: true })
+      writeFileSync(
+        join(source, "package.json"),
+        JSON.stringify({ name: "@code-yeongyu/senpi", version: "2026.12.20-11" }),
+      )
+      writeFileSync(join(source, "dist/bundle/runtime-manifest.json"), JSON.stringify({ buildId }))
+      const packed = spawnSync("npm", ["pack", "--silent"], { cwd: source, encoding: "utf8" })
+      expect(packed.status, packed.stderr).toBe(0)
+      return join(source, packed.stdout.trim())
+    })
+    writeFileSync(
+      join(root, "package.json"),
+      JSON.stringify({ dependencies: { "@code-yeongyu/senpi": `file:${builds[1]}` } }),
+    )
+    expect(spawnSync("bun", ["install"], { cwd: root, encoding: "utf8" }).status).toBe(0)
+    const installedPackage = join(root, "node_modules/@code-yeongyu/senpi")
+    rmSync(installedPackage, { recursive: true, force: true })
+    mkdirSync(installedPackage, { recursive: true })
+    execFileSync("tar", ["-xzf", builds[0], "--strip-components=1", "-C", installedPackage])
+    const installedManifest = join(installedPackage, "dist/bundle/runtime-manifest.json")
+    expect(JSON.parse(readFileSync(installedManifest, "utf8")).buildId).toBe("old-build")
+    const forced = spawnSync("bun", ["install", "--frozen-lockfile", "--force", "--ignore-scripts"], {
+      cwd: root,
+      encoding: "utf8",
+    })
+    expect(forced.status, forced.stderr).toBe(0)
+    expect(JSON.parse(readFileSync(installedManifest, "utf8")).buildId).toBe("new-build")
   })
 
   test("RED -> GREEN: the workflow writer fixes a stale buildId and freshness passes before commit", () => {

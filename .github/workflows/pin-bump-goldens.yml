@@ -16,6 +16,7 @@ on:
 
 permissions:
   contents: read
+  pull-requests: write
 
 concurrency:
   group: ${{ github.workflow }}-${{ github.event.pull_request.number }}
@@ -35,6 +36,7 @@ jobs:
     timeout-minutes: 40
     outputs:
       stale: ${{ steps.goldens.outputs.stale }}
+      changed: ${{ steps.pin.outputs.changed }}
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
@@ -54,6 +56,15 @@ jobs:
           echo "version=$head" >> "$GITHUB_OUTPUT"
           echo "changed=$([ "$base" != "$head" ] && echo true || echo false)" >> "$GITHUB_OUTPUT"
 
+      - name: Hold pin-bump pull request during golden recording
+        if: steps.pin.outputs.changed == 'true'
+        env:
+          GH_TOKEN: ${{ github.token }}
+          PR_NUMBER: ${{ github.event.pull_request.number }}
+        run: |
+          gh pr ready "$PR_NUMBER" --undo
+          gh pr edit "$PR_NUMBER" --add-label hold
+
       - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
         if: steps.pin.outputs.changed == 'true'
         with:
@@ -62,7 +73,7 @@ jobs:
       - uses: oven-sh/setup-bun@0c5077e51419868618aeaa5fe8019c62421857d6 # v2
         if: steps.pin.outputs.changed == 'true'
         with:
-          bun-version: "1.4.4"
+          bun-version: "1.5.0"
 
       - name: Prepare the EQ harness and language server
         if: steps.pin.outputs.changed == 'true'
@@ -171,6 +182,16 @@ jobs:
           git -c user.name="github-actions[bot]" -c user.email="41898282+github-actions[bot]@users.noreply.github.com" \
             commit -m "test: re-record goldens for the senpi pin bump"
           git push origin "HEAD:${HEAD_REF}"
+
+      - name: Release pin-bump hold after committed freshness pass
+        if: needs.record.outputs.changed == 'true' && needs.record.outputs.stale == 'true'
+        env:
+          GH_TOKEN: ${{ steps.app-token.outputs.token }}
+          PR_NUMBER: ${{ github.event.pull_request.number }}
+        run: |
+          set -euo pipefail
+          gh pr edit "$PR_NUMBER" --remove-label hold
+          gh pr ready "$PR_NUMBER"
 
       # Inline, not .github/scripts/write-job-summary.sh: this job holds the App token and runs no file from the branch.
       - name: Write job summary

@@ -11,16 +11,21 @@ Small Node ESM helpers that are intentionally separate from the primary Bun/Type
 | `check-third-party-notices.mjs` | Validate third-party notice coverage for source and shipped payloads; `parseNpmPackJson` normalizes npm 11 (array) and npm 12 (keyed object) `npm pack --dry-run --json` manifests |
 | `third-party-notice-requirements.mjs` | Declarative notice requirements and path/package matching |
 | `check-third-party-notices.test.mjs` | Node test coverage for spawn invocation resolution (Windows/non-Windows) and `parseNpmPackJson` (npm 11 array, npm 12 keyed, malformed and ambiguous rejection) |
+| `ci/review-evidence.mjs` | Compare watched sources or run all registered TLA-ts models. A missing base or no match selects all; zero executed checks fail. |
+| `ci/check-tla-deadlock.mjs` | Verify the opt-in deadlock flag with a real checker and a terminal fixture. |
+| `ci/check-tla-mutations.mjs` | Check the clean graphs and reproduce named counterexamples in memory. Setup and bounds: `specs/tla/MUTATIONS.md`. |
 
 ## COMMANDS
 
 ```bash
-node --test scripts/check-third-party-notices.test.mjs
+node --test scripts/check-third-party-notices.test.mjs scripts/ci/review-evidence.test.mjs
 node scripts/check-third-party-notices.mjs
 node scripts/check-third-party-notices.mjs --ship
 ```
 
 `bun run test:codex` invokes the `--ship` check after building the Codex payload. Release workflows also rely on this surface before publication.
+
+After setting `TLA_PACKAGE_PATH` as in `specs/tla/MUTATIONS.md`, run `node --test scripts/ci/check-tla-deadlock.mjs` and `node scripts/ci/check-tla-mutations.mjs`.
 
 The checker test covers spawn invocation resolution (Windows/non-Windows) and `parseNpmPackJson` manifest parsing (npm 11/12 formats, malformed and ambiguous payloads); it does not cover notice discovery or failure cases. The default checker command is not a claim that the checker currently passes.
 
