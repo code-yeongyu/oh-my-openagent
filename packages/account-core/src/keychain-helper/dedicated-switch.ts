@@ -1,6 +1,6 @@
 import type { HelperAccess } from "./access"
 import type { HelperCall, HelperLease, HelperReply } from "./client"
-import { type DedicatedStoreState, dedicatedStoreRefusal } from "./dedicated-store"
+import { type DedicatedStoreState, dedicatedStoreRefusal, dedicatedStoreUnreadable } from "./dedicated-store"
 
 /**
  * Turning OmO's own keychain on and off (#13116 design r2, finding 2). Both run inside the credential lock that every
@@ -26,8 +26,13 @@ export type DisableOutcome = {
 
 export class StoreSwitchError extends Error {}
 
-const LOGIN_LOCKED =
-  "The login keychain is locked, so the sign-in cannot be moved back and nothing was changed. Sign in at this Mac's screen (or unlock the login keychain) and run omo account store disable again, or run omo logout and then omo account store disable --discard."
+// A user who never signed in at the screen may have no login keychain at all. Both failures leave OmO's store active.
+function loginCopyFailure(locked: boolean): StoreSwitchError {
+  const problem = locked ? "locked" : "missing or unwritable"
+  return new StoreSwitchError(
+    `The login keychain is ${problem}, so nothing was changed. OmO's own keychain stays active. Sign in at this Mac's screen to set up or unlock the login keychain and retry omo account store disable, or run omo logout then omo account store disable --discard.`,
+  )
+}
 
 function refused(reply: HelperReply, step: string): StoreSwitchError {
   return new StoreSwitchError(
@@ -49,15 +54,24 @@ export function storeSwitch(deps: StoreSwitchDeps) {
   }
   const copy = async (value: string, to: "omo-migrate" | "login", step: string): Promise<void> => {
     const written = await call({ verb: "write", value, store: to })
-    if (written.error === "locked" && to === "login") throw new StoreSwitchError(LOGIN_LOCKED)
-    if (written.ok !== true) throw refused(written, step)
+    if (written.ok !== true) {
+      if (to === "login" && dedicatedStoreRefusal(written) === null) throw loginCopyFailure(written.error === "locked")
+      throw refused(written, step)
+    }
     const back = await call({ verb: "read", store: to })
     if (back.value !== value) throw new StoreSwitchError(`The sign-in did not read back after it was copied (${step}).`)
   }
 
+  // #17315: a store this user cannot read is never created over, copied from or erased; the user fixes it first.
+  const readable = (): DedicatedStoreState => {
+    const state = deps.state()
+    if (state === "unreadable") throw new StoreSwitchError(dedicatedStoreUnreadable())
+    return state
+  }
+
   return {
     async enable(): Promise<EnableOutcome> {
-      const wasActive = deps.state() === "active"
+      const wasActive = readable() === "active"
       const created = (await ok({ verb: "store-create", store: "omo" }, "create OmO's keychain")).created === true
       const login = await call({ verb: "read", store: "login" })
       if (wasActive) {
@@ -85,7 +99,7 @@ export function storeSwitch(deps: StoreSwitchDeps) {
     },
 
     async disable(discard: boolean): Promise<DisableOutcome> {
-      const state = deps.state()
+      const state = readable()
       if (state === "absent") return { moved: "none", erased: false }
       let moved: DisableOutcome["moved"] = "none"
       // An inactive store is never authoritative: whatever it holds is a leftover from an enable or disable that
