@@ -19,6 +19,7 @@ These checks show which faults the finite graphs detect. They do not prove sourc
 | `omo-native-bun-runtime` | Fixed launcher inputs and fair child entry; stay or refuse after at most one handoff. | Ignore the child pin, stay instead of launching compatible Bun, or block Node child entry indefinitely (liveness). |
 | `omo-native-child` | Async spawn, two notifications and eventual finish or drain. | Repeat an interrupt, reset grace, retain listeners, finish twice, lose an exit during drain, listen on Windows, drop a relay, report the wrong signal or stall Windows completion. |
 | `workpool-ack-reconcile` | One parked worker, sibling and possible reassignment. Closure can race admission. | Count an offer twice. |
+| `omo-native-versioned-install` | Single POSIX writer, settled Bun and launcher calls, no filesystem errors. | Ignore a busy stage, mishandle completion markers, reinstall a valid target, retain rejected files, misclassify a stop, publish before verification, lose rollback, skip confirmation, ignore a PATH mismatch or stall after cancellation. |
 | `remote-watch-stop` | Two records in one callback turn; stopping ends delivery. | Deliver after synchronous stop. |
 | `remote-watch-shared` | Two holds on one live replacement; excludes pool shutdown. | Omit a reference increment. |
 | `remote-watch-backlog` | One watch and up to three overflowing batches. | Queue duplicate forced reads. |
