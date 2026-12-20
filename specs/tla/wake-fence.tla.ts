@@ -12,6 +12,7 @@ let requests = 0
 let grants = 0
 let epoch = 0
 let attempts = 0
+let deferred = false
 let savedPhase = 0
 let savedGeneration = 0
 let savedEpoch = 0
@@ -39,8 +40,15 @@ export function retain() {
   savedEpoch = epoch
 }
 
+// A retry or a wait for a person sets next_attempt_at. Abstract both
+// delays to the instant the clock reaches it (store-worker.ts, startWake).
+export function reachDeadline() {
+  if (!deferred) return
+  deferred = false
+}
+
 export function startOrTakeOver() {
-  if (phase === 0 || grants === 4) return
+  if (phase === 0 || deferred || grants === 4) return
   grants++
   generation++
   phase = 2
@@ -50,6 +58,7 @@ export function startOrTakeOver() {
 function retire() {
   if (floor <= generation) floor = generation + 1
   if (retired < generation) retired = generation
+  deferred = false
   phase = 0
 }
 
@@ -60,6 +69,7 @@ export function release(retry: boolean) {
     retire()
   } else {
     phase = 1
+    deferred = true
   }
   epoch++
 }
@@ -100,6 +110,7 @@ export const noStaleCleanup = () => !badRequest
 export const preserveRetryDeadline = () => !badRetry
 export const freshAfterDelete = () => !badReuse
 export const floorAfterRetirement = () => floor > retired
+export const waitUntilDue = () => !deferred || phase === 1
 export const retryBudget = () => phase === 0 || attempts < 3
 export const liveRowBeyondRetired = () => phase === 0 || generation > retired
 /** @eventually */
