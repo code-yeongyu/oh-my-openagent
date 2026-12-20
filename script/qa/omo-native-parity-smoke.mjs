@@ -2,20 +2,40 @@
 // Behavioural parity gate: drives the standalone binary and the npm launcher through the same
 // scripted session, omo doctor and omo setup --dry-run in isolated sandboxes, then fails on any
 // difference that is not an expected distribution line.
-import { existsSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, realpathSync, writeFileSync } from "node:fs"
+import { spawnSync } from "node:child_process"
+import { mkdirSync, mkdtempSync, readdirSync, readFileSync, realpathSync, writeFileSync } from "node:fs"
 import { createServer } from "node:http"
 import { tmpdir } from "node:os"
 import { join, resolve } from "node:path"
 import { finishParity } from "./omo-native-parity-cleanup.mjs"
 import { downloadedCopy, parityCommand } from "./omo-native-parity-command.mjs"
 import { parityProcesses } from "./omo-native-parity-processes.mjs"
+import { checkFirstCommand } from "./omo-native-parity-first-command.mjs"
 import { binaryOnlyFailures, compareRuns, normalizeText, PARITY_STEPS } from "./omo-native-parity-compare.mjs"
 import { parityProviderSource } from "./omo-native-parity-provider.mjs"
+import { withTelemetryOptOut } from "../../packages/omo-senpi/scripts/qa/telemetry-opt-out-env.mjs"
 
 const PNG_1X1 =
   "iVBORw0KGgoAAAANSUhEUgAAAAIAAAACCAYAAABytg0kAAAAFElEQVR4nGP4z8DAwMDAxMDAAAAR8QIDrWHbdwAAAABJRU5ErkJggg=="
 const SESSION_BUDGET_MS = 240_000
 const COMMAND_BUDGET_MS = 120_000
+
+function scrubbedEnv(overrides) {
+  const env = {}
+  for (const [key, value] of Object.entries(process.env)) {
+    if (value === undefined) continue
+    if (/^(SENPI_|OMO_|PI_|CLAUDE_|ANTHROPIC_|OPENAI_)/.test(key)) continue
+    if (/TOKEN|SECRET|PASSWORD|COOKIE|CREDENTIAL|API_KEY/i.test(key)) continue
+    env[key] = value
+  }
+  return withTelemetryOptOut({
+    ...env,
+    PI_OFFLINE: "1",
+    PI_TELEMETRY: "0",
+    OMO_SEND_ANONYMOUS_TELEMETRY: "0",
+    ...overrides,
+  })
+}
 
 function parseArgs(argv) {
   const options = {}
@@ -165,36 +185,32 @@ function servePage() {
   return new Promise((resolveServer) => server.listen(0, "127.0.0.1", () => resolveServer(server)))
 }
 
-// The #10697 plaintext credentials file must be gone after ANY first command, including the release binary's
-// own early answers (--version) that never reach the launcher (#10658). Only a compiled binary takes that path.
-async function legacyCredentialsSurvive(binary, root, scope) {
-  const dirs = sandbox(root, "legacy-credentials")
-  const file = join(dirs.home, ".omo", "credentials.json")
-  writeFileSync(
-    file,
-    JSON.stringify({ signingPrivateKey: "synthetic-signing-private", sealingPrivateKey: "synthetic-sealing-private" }),
-    { mode: 0o644 },
-  )
-  const env = { HOME: dirs.home, USERPROFILE: dirs.home, TMPDIR: dirs.tmp, TEMP: dirs.tmp, TMP: dirs.tmp }
-  await parityCommand(
-    scope,
-    { argv: [downloadedCopy(binary, dirs), "--version"], cwd: dirs.cwd, env },
-    AbortSignal.timeout(COMMAND_BUDGET_MS),
-  )
-  return existsSync(file)
-}
-
+// The first command owns a distinct startup contract. It must return a real OmO version and remove
+// the legacy plaintext file before the parity session starts (#10890, #13374).
 async function main() {
   const options = parseArgs(process.argv.slice(2))
   const scope = parityProcesses()
   const root = mkdtempSync(join(tmpdir(), "omo-parity-"))
   let server
   try {
-    if (await legacyCredentialsSurvive(options.binary, root, scope)) {
-      process.stderr.write("FAIL the binary's first `--version` left the legacy plaintext ~/.omo/credentials.json\n")
-      process.exitCode = 1
-      return
-    }
+    const dirs = sandbox(root, "legacy-credentials")
+    const env = scrubbedEnv({
+      HOME: dirs.home,
+      USERPROFILE: dirs.home,
+      TMPDIR: dirs.tmp,
+      TEMP: dirs.tmp,
+      TMP: dirs.tmp,
+    })
+    checkFirstCommand(dirs, options.evidence, () =>
+      spawnSync(downloadedCopy(options.binary, dirs), ["--version"], {
+        cwd: dirs.cwd,
+        env,
+        encoding: "utf8",
+        timeout: COMMAND_BUDGET_MS,
+        killSignal: "SIGKILL",
+        windowsHide: true,
+      }),
+    )
     server = await servePage()
     const run = { scope, pageUrl: `http://127.0.0.1:${server.address().port}/page` }
     const binaryDirs = sandbox(root, "binary")

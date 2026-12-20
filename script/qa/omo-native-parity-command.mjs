@@ -3,7 +3,7 @@ import { copyFileSync, mkdirSync } from "node:fs"
 import { basename, join } from "node:path"
 import { withTelemetryOptOut } from "../../packages/omo-senpi/scripts/qa/telemetry-opt-out-env.mjs"
 
-function scrubbedEnv(overrides) {
+export function scrubbedEnv(overrides) {
   const env = {}
   for (const [key, value] of Object.entries(process.env)) {
     if (value === undefined) continue

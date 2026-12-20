@@ -3,7 +3,7 @@ import { isHostSessionRecord } from "../lifecycle/host-session"
 import { defaultTeardownStepDeadline, withinTeardownBudget } from "../lifecycle/teardown-budget"
 import type { ManagedChildHandle } from "../manager/child-handle"
 import type { TaskRecord } from "../state"
-import { createUnhandledHostSessionCancel } from "./host-session-cancel"
+import { createHostSessionCancel } from "./host-session-cancel"
 import { runMoved, staleCancel } from "./stale-run"
 import { withDroppedSteeringNotice } from "../state/queued-steering"
 import type { CancelOptions, CancelOutcome, InterruptOptions, InterruptOutcome, SteeringPort } from "./types"
@@ -16,7 +16,7 @@ export function createSteeringControls(
   clearPersistedQueue: (taskId: string) => void,
 ) {
   const nowIso = (): string => new Date(port.now()).toISOString()
-  const cancelUnhandledHostSession = createUnhandledHostSessionCancel({ port, clearPersistedQueue, cancelPending })
+  const cancelHostSession = createHostSessionCancel({ port, clearPersistedQueue, cancelPending })
 
   // A child that never answers its abort must not hold the cancel or interrupt forever (omo#9791): past the
   // budget the caller moves on, and for a cancel the destruction that follows terminates the child (SIGKILL
@@ -134,14 +134,11 @@ export function createSteeringControls(
       return { kind: "noop", task_id: record.task_id, status: record.status, reason: reasonText }
     }
     const reachable = port.liveHandle(record.task_id)
-    if (reachable === undefined && isHostSessionRecord(record))
-      return cancelUnhandledHostSession(record, reason, expected)
-    const recovering = reachable?.transportRecovering?.() === true
-    // The stop already waiting on this child's connection is the cancel; a repeat joins it.
-    if (record.cancel_requested !== undefined && recovering) return cancelPending(record)
-    if (options?.abort !== "skip" && recovering && reachable?.stopWhenReachable !== undefined) {
-      return stopWhenReachable(record, reachable, reason, expected)
-    }
+    const deferred =
+      options?.abort !== "skip" &&
+      reachable?.transportRecovering?.() === true &&
+      reachable.stopWhenReachable !== undefined
+    if (isHostSessionRecord(record) || deferred) return cancelHostSession(record, reachable, reason)
     // Transition BEFORE abort so this cancel is the single terminal write; the tracker's later
     // complete/cancel transition (settled by abort) is rejected by terminal idempotence.
     const runStats = port.runStatsSnapshot(record.task_id)
@@ -192,81 +189,11 @@ export function createSteeringControls(
     }
   }
 
-  // omo#9403: a child whose connection is down cannot be told to stop, and calling it cancelled would
-  // be false - it may still be running on its host. The stop waits on the handle (applied on the host
-  // before anything else once reachable, or the child ends when its connection never comes back), and
-  // only then is the record cancelled and the child torn down, which releases its lane.
-  function stopWhenReachable(
-    record: TaskRecord,
-    handle: ManagedChildHandle,
-    reason: string | undefined,
-    expected?: number,
-  ): CancelOutcome {
-    const stop = handle.stopWhenReachable
-    if (stop === undefined) throw new Error("stopWhenReachable requires a stoppable handle")
-    // Durable first: a parent that shuts down or crashes before the stop lands leaves the cancel on the
-    // record, and every revival finishes it instead of running the child again.
-    const requestedAt = nowIso()
-    const errorMessage = withDroppedSteeringNotice(reason, record.pending_steering?.length ?? 0)
-    let moved: CancelOutcome | undefined
-    port.store.mutate(record.task_id, (fresh) => {
-      moved = runMoved(fresh, expected) ? staleCancel(fresh) : undefined
-      return moved !== undefined
-        ? fresh
-        : {
-            ...fresh,
-            cancel_requested: {
-              requested_at: requestedAt,
-              ...(errorMessage !== undefined ? { reason: errorMessage } : {}),
-            },
-          }
-    })
-    if (moved !== undefined) return moved
-    port.stopRequested?.(record.task_id)
-    port.store.appendEvent(record.task_id, {
-      type: "cancel_requested",
-      payload: { unreachable: true, ...(reason !== undefined ? { reason } : {}) },
-    })
-    // The pending stop is settled on every path, a failed record write included: the outcome tracker
-    // waits on that settlement and ends the run as cancelled itself when this write did not land.
-    const finish = async (): Promise<void> => {
-      try {
-        const runStats = port.runStatsSnapshot(record.task_id)
-        const result = port.store.transition(record.task_id, {
-          type: "cancel",
-          timestamp: nowIso(),
-          ...(errorMessage !== undefined ? { error_message: errorMessage } : {}),
-          ...(runStats !== undefined ? { run_stats: runStats } : {}),
-        })
-        if (result.applied) {
-          clearPersistedQueue(record.task_id)
-          port.store.appendEvent(record.task_id, {
-            type: "cancelled",
-            payload: { previous_status: "running", ...(reason !== undefined ? { reason } : {}) },
-          })
-        }
-        await port.destruction.destroyResidentTask(record.task_id, "cancel")
-      } finally {
-        port.stopSettled?.(record.task_id)
-      }
-    }
-    void stop
-      .call(handle)
-      .then(finish, finish)
-      .catch((error: unknown) => {
-        log("senpi-task deferred cancel of an unreachable child failed", {
-          taskId: record.task_id,
-          error: String(error),
-        })
-      })
-    return cancelPending(record)
-  }
-
   function cancelPending(record: TaskRecord, reason: string = CANCEL_PENDING_REASON): CancelOutcome {
     return {
       kind: "cancel_pending",
       task_id: record.task_id,
-      previous_status: "running",
+      previous_status: record.status,
       reason,
       ...((record.pending_steering?.length ?? 0) > 0 ? { undelivered_messages: record.pending_steering?.length } : {}),
     }

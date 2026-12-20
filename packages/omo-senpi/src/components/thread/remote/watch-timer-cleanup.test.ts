@@ -1,6 +1,7 @@
 import { describe, expect, test } from "bun:test"
 import { AsyncLocalStorage } from "node:async_hooks"
 import { awaitWithinTestBudget } from "../../../../../../test-support/test-deadline"
+import { abortableRetryDelay } from "../../remote/port/device-service"
 import { createAttachPool } from "./attach-pool"
 import { LookupFenceRefused } from "./ports"
 import { openSessionWatch } from "./remote-watch"
@@ -50,6 +51,23 @@ function observeTimers() {
 }
 
 describe("remote watch and attach pool timer cleanup", () => {
+  test("#given abort races listener registration #when watch backoff starts #then the retry timer clears immediately", async () => {
+    using timers = observeTimers()
+    const controller = new AbortController()
+    const { signal } = controller
+    signal.addEventListener = new Proxy(signal.addEventListener, {
+      apply(listen, receiver, args) {
+        controller.abort()
+        return Reflect.apply(listen, receiver, args)
+      },
+    })
+
+    const retry = timers.run(() => abortableRetryDelay(1_000, signal))
+    expect(signal.aborted).toBe(true)
+    expect(timers.delays()).toEqual([])
+    await awaitWithinTestBudget(retry, "retry aborted during listener registration")
+  })
+
   test("#given a watch stopped during re-attach backoff #when stop() runs #then the delay signal aborts immediately and no further attach runs", async () => {
     const detached = Promise.withResolvers<string>()
     let holds = 0
