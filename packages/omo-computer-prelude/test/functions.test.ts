@@ -78,3 +78,10 @@ test("the Python bridge exposes the same stop and forwards the next call", () =>
     input: JSON.stringify(stopped),
   })
 })
+
+test("a stopped bridge exposes only a safe generation", async () => {
+  const reply = async () => ({ ...stopped, observation: { generation: 7, selectedText: "private selection" } })
+  const computer = createComputerPrelude({ computer: reply, computer_actions: reply })
+  await expect(computer.type("text")).rejects.toHaveProperty("observation", { generation: 7 })
+  await expect(computer.batch([{ action: "screenshot" }])).rejects.toHaveProperty("observation", { generation: 7 })
+})

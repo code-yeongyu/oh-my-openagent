@@ -22,12 +22,19 @@ interface Bridge<Call, Batch> {
   }): Promise<Batch>
 }
 
+/** Error receipts carry freshness, not screen contents. Read explicitly for the full observation. */
+function stopObservation(value: unknown): { readonly generation: number } | null {
+  if (!value || typeof value !== "object" || !("generation" in value)) return null
+  const { generation } = value
+  return typeof generation === "number" && Number.isSafeInteger(generation) && generation >= 0 ? { generation } : null
+}
+
 export class ComputerCellStopped extends Error {
   readonly code = "COMPUTER_CELL_STOPPED"
   readonly stop: unknown
   readonly step: unknown
   readonly report: unknown
-  readonly observation: unknown
+  readonly observation: ReturnType<typeof stopObservation>
   readonly toolCallId: unknown
   readonly reports: unknown
   readonly auditIds: unknown
@@ -38,7 +45,7 @@ export class ComputerCellStopped extends Error {
     this.stop = stop
     this.step = stop && typeof stop === "object" && "step" in stop ? stop.step : null
     this.report = "report" in receipt ? receipt.report : null
-    this.observation = "observation" in receipt ? receipt.observation : null
+    this.observation = "observation" in receipt ? stopObservation(receipt.observation) : null
     this.toolCallId = "toolCallId" in receipt ? receipt.toolCallId : null
     this.reports = "reports" in receipt ? receipt.reports : null
     this.auditIds = "auditIds" in receipt ? receipt.auditIds : null
