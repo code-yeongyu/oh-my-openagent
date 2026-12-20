@@ -9,27 +9,36 @@ import type { HelperReply } from "./client"
  */
 const DEDICATED_STORE_DIRECTORY = join("Library", "Application Support", "OmO", "credential-keychain")
 
-export type DedicatedStoreState = "absent" | "inactive" | "active"
+/** `unreadable`: the folder or its marker exists but cannot be checked (#17315); it is OmO's keychain, refused by name. */
+export type DedicatedStoreState = "absent" | "inactive" | "active" | "unreadable"
 
 const accountHomeDirectory = (): string => userInfo().homedir
 
 export const dedicatedStoreRoot = (home: string = accountHomeDirectory()): string =>
   join(home, DEDICATED_STORE_DIRECTORY)
 
-const exists = (path: string): boolean => {
+// Only "no such file" means absent: any other answer (a folder this user cannot search) fails closed, so a damaged store
+// is never read as the login keychain and the user never looks signed out (#17315).
+const probe = (path: string): "present" | "missing" | "unreadable" => {
   try {
     lstatSync(path)
-    return true
-  } catch {
-    return false
+    return "present"
+  } catch (error) {
+    return error instanceof Error && "code" in error && error.code === "ENOENT" ? "missing" : "unreadable"
   }
 }
 
 export function dedicatedStoreState(home: string = accountHomeDirectory()): DedicatedStoreState {
   const root = dedicatedStoreRoot(home)
-  if (!exists(root)) return "absent"
-  return exists(join(root, "active")) ? "active" : "inactive"
+  const folder = probe(root)
+  if (folder !== "present") return folder === "missing" ? "absent" : "unreadable"
+  const marker = probe(join(root, "active"))
+  return marker === "present" ? "active" : marker === "missing" ? "inactive" : "unreadable"
 }
+
+/** What an unreadable store says on every account surface: the folder, the fix, and that nothing falls back. */
+export const dedicatedStoreUnreadable = (home?: string): string =>
+  `OmO's own keychain at ${dedicatedStoreRoot(home)} cannot be read: this user may not open that folder, so omo cannot tell whether it holds the sign-in, and nothing was changed. Make the folder yours and owner-only again (chmod 700 on the folder, 600 on its files), then run the command again; if it stays damaged, run omo account store disable --discard and sign in again. omo never reads it as signed out and never falls back to the login keychain.`
 
 const REFUSAL_MESSAGES: Readonly<Record<string, string>> = {
   "store-required":
