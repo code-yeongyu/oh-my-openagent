@@ -2,6 +2,7 @@
 import assert from "node:assert/strict"
 import { readFileSync } from "node:fs"
 import { isAbsolute } from "node:path"
+import { flatAdoptionMutations } from "./flat-adoption-mutations.mjs"
 import { pathToFileURL } from "node:url"
 import { autoModeMutations } from "./auto-mode-mutations.mjs"
 
@@ -91,6 +92,7 @@ const faults = {
       "liveness-violation",
     ],
   ],
+  "omo-native-flat-adoption": flatAdoptionMutations,
   "remote-watch-stop": [
     [
       "if (stopAt === 1) release()\n  if (done) return",

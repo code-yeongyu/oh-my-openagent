@@ -69,6 +69,19 @@
       "description": "Single-writer Bun version staging, verified adoption, cancellation, rollback retention and final launcher check"
     },
     {
+      "id": "omo-native-flat-adoption",
+      "spec": "specs/tla/omo-native-flat-adoption.tla.ts",
+      "watch": [
+        "packages/omo-native/bin/lib/agent-dir.js",
+        "packages/omo-native/bin/lib/launcher.js",
+        "packages/omo-native/compile-entry.ts",
+        "packages/omo-native/test/agent-dir.test.ts",
+        "packages/omo-native/test/launcher.test.ts",
+        "packages/omo-native/test/compile-entry.test.ts"
+      ],
+      "description": "Two Native launches, one-time flat settings adoption, backup, repair and marker ordering"
+    },
+    {
       "id": "remote-watch-stop",
       "spec": "specs/tla/remote-watch-stop.tla.ts",
       "watch": [
