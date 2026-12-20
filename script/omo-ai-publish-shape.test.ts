@@ -146,7 +146,7 @@ describe("omo-ai publish workflow shape", () => {
       namedStep("dispatch-provenance-safe-publish", "Tag prepared source and dispatch provenance-safe publish").run ??
       ""
     expect(dispatchRun).toContain("accepts_skip_omo_ai")
-    expect(dispatchRun).toContain('source_args+=(-f "skip_omo_ai=${SKIP_OMO_AI}")')
+    expect(dispatchRun).toContain('source_args+=(-f "skip_omo_ai=${SKIP_OMO_AI:-false}")')
   })
 
   test("pins the release-notes deny list and its fail-closed flag on both notes steps", () => {
