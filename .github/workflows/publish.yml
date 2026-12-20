@@ -2038,7 +2038,7 @@ jobs:
             accepts_skip_omo_ai="$(git show "${RELEASE_SHA}:.github/workflows/publish.yml" |
               yq '.on.workflow_dispatch.inputs | has("skip_omo_ai")' -)"
             if [ "$accepts_skip_omo_ai" = true ]; then
-              source_args+=(-f "skip_omo_ai=${SKIP_OMO_AI}")
+              source_args+=(-f "skip_omo_ai=${SKIP_OMO_AI:-false}")
             elif [ "${SKIP_OMO_AI:-false}" = true ]; then
               echo "::error::The stamp's publish.yml cannot carry skip_omo_ai=true to its child."
               exit 1
