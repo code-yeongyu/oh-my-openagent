@@ -110,7 +110,7 @@ describe("REG-016 atomic Senpi pin bump", () => {
     })
   })
 
-  test("real Bun boundary: same-version tarballs stay stale without --force and refresh with --force", () => {
+  test("real Bun boundary: force refreshes a same-version tarball after stale content", () => {
     const root = mkdtempSync(join(tmpdir(), "reg016-bun-boundary-"))
     scratch.push(root)
     const builds = ["old-build", "new-build"].map((buildId, index) => {
