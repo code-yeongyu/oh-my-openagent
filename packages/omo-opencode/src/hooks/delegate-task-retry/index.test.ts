@@ -60,7 +60,7 @@ describe("sisyphus-task-retry", () => {
     })
 
     it("should detect unknown agent error", () => {
-      const output = '[ERROR] Unknown agent: "fake-agent". Available agents: explore, librarian, oracle'
+      const output = '[ERROR] Unknown agent: "fake-agent". Available agents: explore, oracle'
 
       const result = detectDelegateTaskError(output)
 

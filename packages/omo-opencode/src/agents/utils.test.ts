@@ -739,7 +739,7 @@ describe("Hephaestus environment context toggle", () => {
   })
 })
 
-describe("Sisyphus and Librarian environment context toggle", () => {
+describe("Sisyphus and Explore environment context toggle", () => {
   let fetchSpy: ReturnType<typeof spyOn>
 
   beforeEach(() => {
@@ -780,8 +780,9 @@ describe("Sisyphus and Librarian environment context toggle", () => {
     const envContext = createEnvContext()
     expect(agentsDefault.sisyphus.prompt).toBe(`${agentsDisabled.sisyphus.prompt}${envContext}`)
     expect(agentsEnabled.sisyphus.prompt).toBe(`${agentsDisabled.sisyphus.prompt}${envContext}`)
-    expect(agentsDefault.librarian.prompt).toBe(`${agentsDisabled.librarian.prompt}${envContext}`)
-    expect(agentsEnabled.librarian.prompt).toBe(`${agentsDisabled.librarian.prompt}${envContext}`)
+    expect(agentsDefault).not.toHaveProperty("librarian")
+    expect(agentsDefault.explore.prompt).toBe(`${agentsDisabled.explore.prompt}${envContext}`)
+    expect(agentsEnabled.explore.prompt).toBe(`${agentsDisabled.explore.prompt}${envContext}`)
   })
 })
 
@@ -1244,7 +1245,7 @@ describe("createBuiltinAgents with skill overrides", () => {
     // #given
     const fetchSpy = spyOn(shared, "fetchAvailableModels").mockResolvedValue(new Set())
     const overrides = {
-      librarian: { skills: ["frontend"] },
+      explore: { skills: ["frontend"] },
     } as AgentOverrides
 
     try {
@@ -1252,8 +1253,8 @@ describe("createBuiltinAgents with skill overrides", () => {
       const agents = await createBuiltinAgents([], overrides, undefined, TEST_DEFAULT_MODEL)
 
       // #then - the injected skill's real content is composed into the prompt
-      expect(agents.librarian.prompt).toContain(frontendSkillContent())
-      expect("skills" in agents.librarian).toBe(false)
+      expect(agents.explore.prompt).toContain(frontendSkillContent())
+      expect("skills" in agents.explore).toBe(false)
     } finally {
       fetchSpy.mockRestore()
     }
@@ -1417,15 +1418,15 @@ describe("agent override tools migration", () => {
   test("tools: { x: true } is migrated to permission: { x: allow }", async () => {
     // #given
     const overrides = {
-      librarian: { tools: { "jetbrains_get_*": true } },
+      explore: { tools: { "jetbrains_get_*": true } },
     }
 
     // #when
     const agents = await createBuiltinAgents([], overrides, undefined, TEST_DEFAULT_MODEL)
 
     // #then
-    expect(agents.librarian).toBeDefined()
-    const permission = agents.librarian.permission as Record<string, string>
+    expect(agents.explore).toBeDefined()
+    const permission = agents.explore.permission as Record<string, string>
     expect(permission["jetbrains_get_*"]).toBe("allow")
   })
 
