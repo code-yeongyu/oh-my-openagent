@@ -26,7 +26,13 @@ class ComputerCellStopped(Exception):
         self.stop = receipt["stop"]
         self.step = self.stop.get("step") if isinstance(self.stop, Mapping) else None
         self.report = receipt.get("report")
-        self.observation = receipt.get("observation")
+        snapshot = receipt.get("observation")
+        generation = snapshot.get("generation") if isinstance(snapshot, Mapping) else None
+        self.observation = (
+            {"generation": generation}
+            if type(generation) is int and 0 <= generation < 2**53
+            else None
+        )
         self.toolCallId = receipt.get("toolCallId")
         self.reports = receipt.get("reports")
         self.auditIds = receipt.get("auditIds")

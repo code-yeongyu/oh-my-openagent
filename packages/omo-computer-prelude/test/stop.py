@@ -51,3 +51,12 @@ except ComputerCellStopped as error:
 else:
     raise AssertionError("stopped call returned a value")
 assert calls == [4, "type", "observe", "click"]
+
+for generation, expected in [(7, {"generation": 7}), (True, None), (-1, None), (2**53, None)]:
+    stopped["observation"] = {"generation": generation, "selectedText": "private selection"}
+    try:
+        computer.batch([{"action": "screenshot"}])
+    except ComputerCellStopped as error:
+        assert error.observation == expected
+    else:
+        raise AssertionError("stopped batch returned a value")
