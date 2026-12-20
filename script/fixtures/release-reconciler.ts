@@ -195,6 +195,17 @@ if [ "$1" = pr ]; then printf '%s\\n' "$*" >> "$FIXTURE/calls"; fi
     const schemas = run(seed, process.execPath, [script("verify-release-written-schemas.ts"), "HEAD"])
     return { changelog, schemas }
   }
+  function pinGuard(tag: string, head: string, extra: Record<string, string> = {}) {
+    return run(seed, process.execPath, [script("senpi-pin-guard.ts"), "pr"], {
+      PIN_GUARD_HEAD_SHA: head,
+      PIN_GUARD_CHANGED_FILES: "0",
+      PIN_GUARD_SAME_REPO: "true",
+      PIN_GUARD_BRANCH: `release/${tag}-source-state`,
+      PIN_GUARD_TITLE: `release: ${tag}`,
+      PIN_GUARD_BODY: `Automated release-state PR for ${tag}.`,
+      ...extra,
+    })
+  }
   function admit(sha: string) {
     run(
       seed,
@@ -203,5 +214,5 @@ if [ "$1" = pr ]; then printf '%s\\n' "$*" >> "$FIXTURE/calls"; fi
       { SOURCE_SHA: sha, PREPARED_RELEASE_SHA: "", RELEASE_CHANNEL: "stable", LAZYCODEX_ONLY: "false" },
     )
   }
-  return { g, put, read, start, commit, add, cut, land, sync, open, wake, gates, changelogGate, admit }
+  return { g, put, read, start, commit, add, cut, land, sync, open, wake, gates, changelogGate, pinGuard, admit }
 }
