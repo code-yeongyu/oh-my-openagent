@@ -318,7 +318,7 @@ describe("model-resolution check", () => {
         },
         categories: {
           "visual-engineering": { model: "github-copilot/claude-opus-4.7" },
-          artistry: { model: "github-copilot/claude-opus-4.7" },
+          "unspecified-high": { model: "github-copilot/claude-opus-4.7" },
         },
       })
 

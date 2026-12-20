@@ -653,16 +653,6 @@
               ]
             },
             {
-              "name": "artistry",
-              "source": "builtin",
-              "chain": [
-                "claude-fable-5-2",
-                "claude-fable-5-1",
-                "claude-opus-5-5",
-                "kimi-k3.1-pro"
-              ]
-            },
-            {
               "name": "deep",
               "source": "builtin",
               "chain": [
@@ -683,14 +673,6 @@
                 "grok-4.20-0309-non-reasoning",
                 "glm-5.3-flash",
                 "mimo-v2.6-flash"
-              ]
-            },
-            {
-              "name": "ultrabrain",
-              "source": "builtin",
-              "chain": [
-                "gpt-6.3-astra",
-                "gpt-6.2-astra"
               ]
             },
             {
@@ -728,32 +710,11 @@
                 "claude-opus-5-5",
                 "kimi-k3.1-pro"
               ]
-            },
-            {
-              "name": "writing",
-              "source": "builtin",
-              "chain": [
-                "gemini-4-argon",
-                "claude-opus-5-5",
-                "claude-opus-4-6"
-              ]
             }
           ],
           "agents": [
             {
               "name": "explore",
-              "source": "builtin",
-              "chain": [
-                "kimi-for-coding-highspeed",
-                "gpt-6-luna-fast",
-                "claude-haiku-5-5",
-                "deepseek-flash",
-                "qwen3.7-plus",
-                "minimax-m2.7"
-              ]
-            },
-            {
-              "name": "librarian",
               "source": "builtin",
               "chain": [
                 "kimi-for-coding-highspeed",

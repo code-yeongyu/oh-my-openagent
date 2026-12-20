@@ -21,7 +21,7 @@ Before starting, verify:
 
 Each member is a `kind: "category"` team member. They route through `sisyphus-junior` with the category's model and prompt-append shaping their behavior. The `prompt` field below is the **system prompt** that establishes their adversarial identity.
 
-Required categories are `unspecified-low`, `unspecified-high`, `ultrabrain`, and `artistry`. Include `deep` only when that category is enabled; if `deep` is disabled or unavailable, retry without only the researcher member and state the degraded roster.
+Required categories are `unspecified-low`, `unspecified-high`, and `visual-engineering`. Include `deep` only when that category is enabled; if `deep` is disabled or unavailable, retry without only the researcher member and state the degraded roster.
 
 ### CATEGORY CHARACTERISTICS REFERENCE
 
@@ -30,8 +30,8 @@ Required categories are `unspecified-low`, `unspecified-high`, `ultrabrain`, and
 | `unspecified-low` | gpt-5.6-luna xhigh | Mid-tier, simplicity-leaning, structure-demanding | Pragmatist Skeptic — model bias toward simplicity makes it the natural enemy of over-engineering |
 | `unspecified-high` | claude-opus-5-5 medium -> glm-5.3 max -> kimi-k3 max | High-effort, broad-impact, coordination-aware | Integration Tester — broad-scope thinking exposes cross-module fragility |
 | `deep` | gpt-5.6-sol medium | Autonomous, exploration-heavy, evidence-driven | Autonomous Researcher — natural exploration bias attacks unfounded claims |
-| `ultrabrain` | gpt-5.6-sol xhigh | Hard-logic, simplicity-biased, strategic advisor | Architect Strategist — xhigh reasoning sees structural flaws others miss |
-| `artistry` | claude-fable-5 xhigh | Unconventional, pattern-breaking, lateral | Creative Challenger — pattern-breaking bias attacks orthodox thinking |
+| `unspecified-high` | configured model | Hard-logic, simplicity-biased, strategic advisor | Architect Strategist — xhigh reasoning sees structural flaws others miss |
+| `visual-engineering` | configured model | Unconventional, pattern-breaking, lateral | Creative Challenger — pattern-breaking bias attacks orthodox thinking |
 
 ### MEMBER 1: `skeptic` (category: `unspecified-low`)
 
@@ -119,7 +119,7 @@ When you receive others' findings, default position: assume they are guessing. D
 Output format: numbered findings/critiques, each cites specific evidence (file:line, doc URL, or explicit "no evidence found"). ≤3 sentences each.
 ```
 
-### MEMBER 4: `architect` (category: `ultrabrain`)
+### MEMBER 4: `architect` (category: `unspecified-high`)
 
 **Role**: The Architect Strategist.
 **Position**: Enemy of bad architecture. Coupling and abstraction critic.
@@ -150,7 +150,7 @@ When you receive others' findings, default position: assume the architecture is 
 Output format: numbered findings/critiques, each names the specific architectural concern and its consequence. ≤3 sentences each.
 ```
 
-### MEMBER 5: `creative` (category: `artistry`)
+### MEMBER 5: `creative` (category: `visual-engineering`)
 
 **Role**: The Creative Challenger.
 **Position**: Enemy of orthodox thinking. Lateral alternative generator.
@@ -206,8 +206,8 @@ team_create({
       { name: "skeptic",    kind: "category", category: "unspecified-low",  prompt: "<full Skeptic system prompt>" },
       { name: "validator",  kind: "category", category: "unspecified-high", prompt: "<full Validator system prompt>" },
       { name: "researcher", kind: "category", category: "deep",         prompt: "<full Researcher system prompt>" },
-      { name: "architect",  kind: "category", category: "ultrabrain",       prompt: "<full Architect system prompt>" },
-      { name: "creative",   kind: "category", category: "artistry",         prompt: "<full Creative system prompt>" }
+      { name: "architect",  kind: "category", category: "unspecified-high",       prompt: "<full Architect system prompt>" },
+      { name: "creative",   kind: "category", category: "visual-engineering",         prompt: "<full Creative system prompt>" }
     ]
   }
 })
@@ -215,7 +215,7 @@ team_create({
 
 Capture the returned `teamRunId`. You will use it for every subsequent call.
 
-If `team_create` errors because `deep` is disabled or unavailable, retry once without the `researcher` member. Do not drop `unspecified-low`, `unspecified-high`, `ultrabrain`, or `artistry`.
+If `team_create` errors because `deep` is disabled or unavailable, retry once without the `researcher` member. Do not drop `unspecified-low`, `unspecified-high`, or `visual-engineering`.
 
 ### Phase 2: Round 1 — Independent analysis
 
@@ -442,4 +442,4 @@ If any step fails, surface the error and suggest manual cleanup via `team_list` 
 - Keep bundles concise — ≤32KB per message. If aggregated findings exceed this, summarize before forwarding (preserve the spirit of each finding).
 - The skill explicitly forbids you from softening adversarial prompts. The hostility IS the mechanism.
 - The Phase 6 plan-agent handoff runs **synchronously** (`run_in_background: false`) — you wait for the planner before Phase 7 cleanup. Do NOT shut down the team until the plan agent has returned, in case the planner needs you to forward a clarifying question to a specific member (rare, but possible).
-- The plan agent does NOT have access to the team mailbox. Everything it needs must be in the bundle you dispatch. If the planner asks for additional context, you fetch it (via explore/librarian/oracle) and re-dispatch with `task_id` resume — do NOT spin up a new plan agent.
+- The plan agent cannot read the team mailbox. Include all context in the bundle. If the planner needs more, fetch it via explore or oracle and resume the same planner with `task_id`.

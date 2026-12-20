@@ -72,7 +72,6 @@ describe("task engine builtin agent overlay", () => {
     // then
     expect(Object.keys(engine.agents).sort()).toEqual([
       "explore",
-      "librarian",
       "omo-native-code-reviewer",
       "omo-native-gate-reviewer",
       "omo-native-qa-executor",
@@ -96,7 +95,7 @@ describe("task engine builtin agent overlay", () => {
     expect(explore?.model).toBe("acme/custom-1")
     expect(explore?.prompt).toBe(BUILTIN_AGENTS["explore"]?.prompt)
     expect(explore?.tools?.length).toBe(BUILTIN_AGENTS["explore"]?.tools?.length)
-    expect(explore?.tools).toContainEqual({ pattern: "x_search", allow: false })
+    expect(explore?.tools).toContainEqual({ pattern: "x_search", allow: true })
   })
 
   test("#given an omo.json prompt_append for a builtin agent #when resolved #then the append lands after the builtin prompt", () => {
@@ -156,7 +155,6 @@ describe("task engine builtin agent overlay", () => {
     // then
     expect(Object.keys(engine.agents).sort()).toEqual([
       "explore",
-      "librarian",
       "omo-native-code-reviewer",
       "omo-native-gate-reviewer",
       "omo-native-qa-executor",
@@ -188,7 +186,7 @@ describe("task engine builtin agent overlay", () => {
     const engine = composeIn(cwd)
 
     // then
-    for (const name of ["explore", "librarian", "plan-consultant", "plan-reviewer"]) {
+    for (const name of ["explore", "plan-consultant", "plan-reviewer"]) {
       expect(engine.agents[name]?.executionMode).toBe("in-process")
     }
   })
@@ -227,7 +225,7 @@ describe("task engine builtin agent overlay", () => {
 
     // when / then
     expect(advertisedAgentNames(engine)).toBe(
-      "explore, librarian, omo-native-code-reviewer, omo-native-gate-reviewer, omo-native-qa-executor",
+      "explore (code, library docs, GitHub), omo-native-code-reviewer, omo-native-gate-reviewer, omo-native-qa-executor",
     )
     expect(advertisedPlanGatedAgentNames(engine)).toBe("plan-consultant, plan-reviewer")
   })
@@ -243,7 +241,7 @@ describe("task engine builtin agent overlay", () => {
     // then
     expect(engine.agents["plan-reviewer"]?.disable).toBe(true)
     expect(advertisedAgentNames(engine)).toBe(
-      "explore, librarian, omo-native-code-reviewer, omo-native-gate-reviewer, omo-native-qa-executor",
+      "explore (code, library docs, GitHub), omo-native-code-reviewer, omo-native-gate-reviewer, omo-native-qa-executor",
     )
     expect(advertisedPlanGatedAgentNames(engine)).toBe("plan-consultant")
   })

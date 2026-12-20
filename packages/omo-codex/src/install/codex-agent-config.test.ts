@@ -27,7 +27,7 @@ describe("readCodexAgentConfig agent overrides", () => {
   })
 
   test("#given only shared base agents #when read #then OpenCode model ids never reach Codex overrides", async () => {
-    const home = await homeWithConfig({ agents: { librarian: { model: "anthropic/claude-sonnet-4-6" } } })
+    const home = await homeWithConfig({ agents: { metis: { model: "anthropic/claude-sonnet-4-6" } } })
 
     const config = readFor(home)
 

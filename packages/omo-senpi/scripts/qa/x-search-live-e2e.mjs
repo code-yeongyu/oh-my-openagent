@@ -14,7 +14,7 @@ const repoRoot = resolve(scriptDir, "../../../../")
 const mockProviderEntry = join(scriptDir, "task-e2e-mock-provider.ts")
 const realAgentDir = join(homedir(), ".senpi", "agent")
 const sourceAuth = join(homedir(), ".omo", "agent", "auth.json")
-const scenarios = new Set(["negative", "positive", "reload", "child", "librarian", "explore"])
+const scenarios = new Set(["negative", "positive", "reload", "child", "explore"])
 const yesterday = new Date(Date.now() - 86400000).toISOString().slice(0, 10)
 const NEGATIVE_CONTROL_QUERY = "analyze the data"
 
@@ -151,7 +151,7 @@ export function senpiVersion(path) {
 }
 
 export function scenarioTarget(scenario) {
-  if (scenario === "explore" || scenario === "librarian") return { subagent_type: scenario }
+  if (scenario === "explore") return { subagent_type: scenario }
   return { category: "quick" }
 }
 
@@ -167,18 +167,11 @@ function scriptFor(scenario) {
     }
   if (scenario === "reload-initial")
     return { parentSteps: [{ type: "text", text: "Ready to reload." }], childSteps: [{ type: "text", text: "unused" }] }
-  const childSteps =
-    scenario === "explore"
-      ? [
-          { type: "tool_call", name: "tool_search", arguments: { query: "X posts" } },
-          { type: "tool_call", name: "x_search", arguments: { query: "xAI Grok CLI", from_date: yesterday } },
-          { type: "text", text: "Report the observed x_search call outcome." },
-        ]
-      : [
-          { type: "tool_call", name: "tool_search", arguments: { query: "X posts" } },
-          { type: "tool_call", name: "x_search", arguments: { query: "xAI Grok CLI", from_date: yesterday } },
-          { type: "text", text: "Return the preceding x_search results verbatim." },
-        ]
+  const childSteps = [
+    { type: "tool_call", name: "tool_search", arguments: { query: "X posts" } },
+    { type: "tool_call", name: "x_search", arguments: { query: "xAI Grok CLI", from_date: yesterday } },
+    { type: "text", text: "Return the preceding x_search results verbatim." },
+  ]
   const target = scenarioTarget(scenario)
   return {
     parentSteps: [
@@ -334,7 +327,7 @@ function runScenario(scenario, prompt, outDir) {
   mkdirSync(join(sandbox.cwd, ".omo"), { recursive: true })
   writeFileSync(
     join(sandbox.cwd, ".omo", "omo.json"),
-    `${JSON.stringify({ categories: { quick: { description: "isolated x-search child QA", model: "omo-mock/mock-1" } }, agents: { librarian: { model: "omo-mock/mock-1" }, explore: { model: "omo-mock/mock-1" } } }, null, 2)}\n`,
+    `${JSON.stringify({ categories: { quick: { description: "isolated x-search child QA", model: "omo-mock/mock-1" } }, agents: { explore: { model: "omo-mock/mock-1" } } }, null, 2)}\n`,
   )
   writeFileSync(join(sandbox.cwd, "mock-script.json"), `${JSON.stringify(scriptFor(scenario))}\n`)
   const sandboxExtensionDir = join(sandbox.root, "extensions")
@@ -471,15 +464,8 @@ function runScenario(scenario, prompt, outDir) {
         scenario === "negative"
           ? negativeSearches?.tool_searchExecuted && negativeSearches.noToolsMatched && negativeSearches.controlMatched
           : undefined,
-      positive:
-        scenario !== "negative" && scenario !== "explore"
-          ? (transcript.match(/x_search results:/g) ?? []).length >= 1
-          : undefined,
-      exploreUnavailable:
-        scenario === "explore"
-          ? (childXSearchCallOutcome?.outcome === "denied" || childXSearchCallOutcome?.outcome === "not-observed") &&
-            (transcript.match(/x_search results:/g) ?? []).length === 0
-          : undefined,
+      positive: scenario !== "negative" ? transcript.includes("x_search results:") : undefined,
+      exploreAvailable: scenario === "explore" ? childXSearchCallOutcome?.outcome === "success" : undefined,
       reload:
         scenario === "reload"
           ? transcript.includes("/reload") &&
@@ -492,6 +478,7 @@ function runScenario(scenario, prompt, outDir) {
     transcript: `transcript-${scenario}.txt`,
     cleanup,
   }
+  if (payload.result === "PASS" && Object.values(payload.verdict).includes(false)) payload.result = "FAIL"
   if (outDir) {
     mkdirSync(outDir, { recursive: true })
     writeFileSync(join(outDir, `${scenario}.json`), `${JSON.stringify(payload, null, 2)}\n`)
@@ -520,7 +507,7 @@ function main() {
     return
   }
   if (!scenarios.has(options.scenario) || typeof options.prompt !== "string")
-    throw new Error("usage: --scenario negative|positive|reload|child|librarian|explore --prompt <text> --out <dir>")
+    throw new Error("usage: --scenario negative|positive|reload|child|explore --prompt <text> --out <dir>")
   const payload = runScenario(options.scenario, options.prompt, options.out && resolve(options.out))
   console.log(JSON.stringify(payload))
   if (payload.result === "FAIL") process.exitCode = 1
