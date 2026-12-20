@@ -352,6 +352,9 @@ may keep working for minutes. Follow these steps in order:
    600`, and require exit 0. It waits until every generation of every endpoint is
    `alive: false` and every endpoint's `claims_live` is 0. Reachability is not
    evidence: a draining host refuses new connections while it still owns work.
+   Before sending any stop, the command checks the host inventory. If it is
+   incomplete or a live host has no usable socket, the command exits 3 without
+   stopping any hosts. Inspect `omo daemon status --json` before retrying.
    `TIMEOUT: still live` means a generation or claim remains. `TIMEOUT: status unknown`
    means the last poll could not confirm ownership. Both exit 3. Check the host,
    repeat this step and never downgrade without a successful drain.
@@ -549,7 +552,7 @@ error), its output passes through untouched.
 | --- | --- |
 | 0 | done — the engine's `action` says which of start / reuse / handoff |
 | 2 | usage: no subcommand, an unknown one, or `--foreground` (the engine is not called) |
-| 3 | `adopt`: no running host holds the session; `status`: no endpoint answers (`daemon: not running`); `stop --all`: an endpoint refused or, with `--wait`, is still live or has unknown status at the timeout; `handoff`: an endpoint refused; `rollback-prepare`: refused before writing |
+| 3 | `adopt`: no running host holds the session; `status`: no endpoint answers (`daemon: not running`); `stop --all`: an endpoint refused or, with `--wait`, the inventory check failed or a host was still live or unknown at the timeout; `handoff`: an endpoint refused; `rollback-prepare`: refused before writing |
 | 4 | unsupported platform: win32 has no unix socket to share (the engine is not called); `adopt`: the host refused the hand-over (`turn_active`, `attached`, `session_busy`, ...) or the session is already a terminal session |
 | 5 | the engine refused — read its line; the launch spec may be missing; `adopt`: the host could not write the hand-over (`release_failed`) |
 

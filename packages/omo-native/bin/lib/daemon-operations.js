@@ -18,11 +18,12 @@ export function parseEngineLine(stdout) {
   }
 }
 
+function queryEndpoints(engine, agentDir, env) {
+  return endpointCall(engine, ["host", "status", "--json", "--all", "--include-workers"], agentDir, env)
+}
+
 export function readAllEndpoints(engine, agentDir, env) {
-  const result = engine.run(["host", "status", "--json", "--all", "--include-workers"], {
-    env: { ...env, OMO_AGENT_DIR: agentDir },
-  })
-  const parsed = parseEngineLine(result.stdout ?? "")
+  const { result, parsed } = queryEndpoints(engine, agentDir, env)
   if (result.exitCode === 2 || !Array.isArray(parsed?.endpoints)) return { kind: "legacy", result }
   const endpoints = decorateEndpoints(parsed.endpoints, agentDir)
   return { kind: "all", result, endpoints }
@@ -54,15 +55,12 @@ function liveEndpoints(endpoints) {
   return endpoints.filter((endpoint) => operable(endpoint) && endpoint.reachable && typeof endpoint.socket === "string")
 }
 
+function hasOwners(endpoint) {
+  return (endpoint.generations ?? []).some((row) => row.alive) || (endpoint.claims_live ?? 0) > 0
+}
+
 function ownedEndpoints(endpoints) {
-  return endpoints.filter((endpoint) => {
-    if (!operable(endpoint) || typeof endpoint.socket !== "string") return false
-    return (
-      endpoint.reachable ||
-      (endpoint.generations ?? []).some((generation) => generation.alive) ||
-      (endpoint.claims_live ?? 0) > 0
-    )
-  })
+  return endpoints.filter((row) => operable(row) && typeof row.socket === "string" && (row.reachable || hasOwners(row)))
 }
 
 function endpointCall(engine, args, agentDir, env) {
@@ -174,8 +172,30 @@ export function hostCommandEnvironment(env, agentDir, config) {
   return result
 }
 
+// Validate the entire inventory before stopping even one host. A single-daemon fallback cannot honor --wait.
+function readWaitInventory(engine, agentDir, env) {
+  const { result, parsed } = queryEndpoints(engine, agentDir, env)
+  if (!isStatusExit(result.exitCode) || !Array.isArray(parsed?.endpoints))
+    return { kind: "refused", reason: "host inventory unavailable" }
+  for (const row of parsed.endpoints) {
+    if (row && !operable(row)) continue
+    if (typeof row?.reachable !== "boolean" || !hasOwnershipEvidence(row)) {
+      return { kind: "refused", reason: "incomplete host inventory" }
+    }
+    if (row.socket === null && !row.reachable && !hasOwners(row)) continue
+    if (typeof row.socket !== "string" || !row.socket.trim()) {
+      return { kind: "refused", reason: "host inventory contains an endpoint without a usable socket" }
+    }
+  }
+  return { kind: "all", endpoints: parsed.endpoints }
+}
+
 export function runStopAll({ engine, agentDir, env, drain, wait, timeoutSeconds, stdout, stderr, now, pause }) {
-  const all = readAllEndpoints(engine, agentDir, env)
+  const all = wait ? readWaitInventory(engine, agentDir, env) : readAllEndpoints(engine, agentDir, env)
+  if (all.kind === "refused") {
+    stderr.write(`stop refused: ${all.reason}; inspect omo daemon status --json before retrying\n`)
+    return DAEMON_EXIT.notRunning
+  }
   if (all.kind === "legacy") return undefined
   let failed = false
   for (const endpoint of ownedEndpoints(all.endpoints)) {
@@ -190,9 +210,7 @@ export function runStopAll({ engine, agentDir, env, drain, wait, timeoutSeconds,
     }
     const action = call.parsed?.action
     const refusal = action === "refuse" ? call.parsed?.reason : action
-    const liveAtRequest = (endpoint.generations ?? []).some((generation) => generation.alive)
-    const claimsAtRequest = (endpoint.claims_live ?? 0) > 0
-    const ownedAtRequest = liveAtRequest || claimsAtRequest
+    const ownedAtRequest = hasOwners(endpoint)
     if (
       call.result.exitCode !== 0 &&
       !(ownedAtRequest && (refusal === "drain_unsupported" || refusal === "unknown_owner"))
@@ -215,14 +233,14 @@ export function runStopAll({ engine, agentDir, env, drain, wait, timeoutSeconds,
   return failed ? 3 : 0
 }
 
-function drainStatus({ result, parsed }) {
+function isStatusExit(code) {
   // An unreachable host still reports generation and claim ownership with exit 3.
-  if (result.exitCode !== DAEMON_EXIT.ok && result.exitCode !== DAEMON_EXIT.notRunning) return undefined
-  if (!Number.isSafeInteger(parsed?.claims_live) || parsed.claims_live < 0) return undefined
-  if (!Array.isArray(parsed.generations) || !parsed.generations.every((row) => typeof row?.alive === "boolean")) {
-    return undefined
-  }
-  return parsed
+  return code === DAEMON_EXIT.ok || code === DAEMON_EXIT.notRunning
+}
+
+function hasOwnershipEvidence(row) {
+  if (!Number.isSafeInteger(row?.claims_live) || row.claims_live < 0) return false
+  return Array.isArray(row.generations) && row.generations.every((generation) => typeof generation?.alive === "boolean")
 }
 
 function waitForEndpoint(engine, socket, agentDir, env, timeoutSeconds, now, pause) {
@@ -236,7 +254,7 @@ function waitForEndpoint(engine, socket, agentDir, env, timeoutSeconds, now, pau
       agentDir,
       env,
     )
-    latest = drainStatus(call)
+    latest = isStatusExit(call.result.exitCode) && hasOwnershipEvidence(call.parsed) ? call.parsed : undefined
     polls += 1
     if (latest?.claims_live === 0 && latest.generations.every((row) => row.alive === false))
       return { done: true, polls }
