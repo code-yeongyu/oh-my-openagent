@@ -65,7 +65,9 @@ export function installCommittedSenpi(root, version) {
   if (installed.version !== version)
     throw new Error(`frozen install resolved ${SENPI}@${installed.version}; lockfile requires ${SENPI}@${version}`)
   const lock = readFileSync(join(root, "bun.lock"), "utf8")
-  const entry = lock.match(new RegExp(`\"${SENPI.replace("/", "\\/")}\"\s*:\s*\[[^\n]*${version.replaceAll(".", "\\.")}[^\n]*\]`))?.[0]
+  const entry = lock.match(
+    new RegExp(`\"${SENPI.replace("/", "\\/")}\"\s*:\s*\[[^\n]*${version.replaceAll(".", "\\.")}[^\n]*\]`),
+  )?.[0]
   if (entry && !/sha512-[A-Za-z0-9+/=]+/.test(entry))
     throw new Error(`bun.lock has no integrity for ${SENPI}@${version}`)
   return installedPath
