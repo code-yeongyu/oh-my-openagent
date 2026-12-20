@@ -255,20 +255,22 @@ describe("off-Space legs", () => {
     )
   })
 
-  test("an activation that leaves the Space unchanged contradicts space-visit-activate", () => {
-    const base = measured()
-    const visit = {
-      kind: "tried",
-      before: offSpace,
-      method: "both",
-      switched: false,
-      returned: true,
-      note: "",
-    } as const
-    expect(gradeSpaces({ ...base, after: { ...base.after, visit } }).get("space-visit-activate")?.verdict).toBe(
-      "CONTRADICTS",
-    )
-  })
+  for (const [switched, returned, expected] of [
+    [false, true, "CONTRADICTS"],
+    [false, false, "CONTRADICTS"],
+    [true, false, "CONTRADICTS"],
+    [true, true, "CONFIRMS"],
+  ] as const) {
+    test(`space-visit-activate switched=${switched} returned=${returned}: ${expected}`, () => {
+      // given
+      const base = measured()
+      const visit = { kind: "tried", before: offSpace, method: "both", switched, returned, note: "" } as const
+      // when
+      const graded = gradeSpaces({ ...base, after: { ...base.after, visit } })
+      // then
+      expect(graded.get("space-visit-activate")?.verdict).toBe(expected)
+    })
+  }
 })
 
 describe("committed ledger compare", () => {

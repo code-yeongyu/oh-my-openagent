@@ -150,7 +150,7 @@ function axPressOff(o: Observations): Answer {
 
 function visitAnswer(visit: Extract<Visit, { kind: "tried" }>): Answer {
   const evidence = `${visit.method}: switched=${visit.switched} returned=${visit.returned}; ${visit.note}`
-  return visit.switched ? confirms(evidence) : contradicts(evidence)
+  return visit.switched && visit.returned ? confirms(evidence) : contradicts(evidence)
 }
 
 export function gradeSpaces(o: Observations): Map<SpaceRow, Answer> {
