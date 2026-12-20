@@ -11,3 +11,8 @@ export declare function wrapperPinRefusals(
   manifest: { readonly version?: string; readonly dependencies?: Readonly<Record<string, string>> },
   version: string,
 ): string[]
+export declare function olderLandingRefusals(
+  base: string,
+  head: string,
+  projection: { older: boolean; remaining: readonly string[]; coverage: readonly unknown[] },
+): string[]

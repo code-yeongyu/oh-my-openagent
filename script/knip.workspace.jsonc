@@ -103,6 +103,7 @@
         // loaded by path into every X1a world process (NODE_OPTIONS --import, BUN_OPTIONS --preload)
         "script/qa/sdk-proof/world/loopback-guard.mjs",
         // ci.yml's generated-artifacts job runs it by path (#16952)
+        "script/reconcile-release-state.ts",
         "script/regenerate-generated.ts",
         "script/release-announce.ts",
         "script/release-desktop-engine-target.ts",
