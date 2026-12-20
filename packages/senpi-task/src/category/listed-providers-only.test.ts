@@ -124,7 +124,7 @@ describe("builtin chains resolve only on their listed providers (#9146)", () => 
 
   describe("#given a builtin hidden because only OpenRouter serves it", () => {
     test("#when it resolves #then the result names the exact gateway model to opt into", () => {
-      const result = resolveCategory("unspecified-high", {}, registry(OPENROUTER_ONLY))
+      const result = resolveCategory("writing", {}, registry(OPENROUTER_ONLY))
 
       expect(result).toMatchObject({
         kind: "model_unavailable",
@@ -136,17 +136,17 @@ describe("builtin chains resolve only on their listed providers (#9146)", () => 
       const coverage = resolveCategoryCoverage({}, registry(OPENROUTER_ONLY))
 
       expect(coverage.usable).toEqual([])
-      expect(coverage.unusable.find((gap) => gap.name === "unspecified-high")?.unlistedProviderModel).toBe(
+      expect(coverage.unusable.find((gap) => gap.name === "writing")?.unlistedProviderModel).toBe(
         "openrouter/anthropic/claude-opus-5.5",
       )
     })
 
     test("#when the user pins that model #then the category resolves on it", () => {
-      const config = { categories: { "unspecified-high": { model: "openrouter/anthropic/claude-opus-5.5" } } }
-      const result = resolveCategory("unspecified-high", config, registry(OPENROUTER_ONLY))
+      const config = { categories: { writing: { model: "openrouter/anthropic/claude-opus-5.5" } } }
+      const result = resolveCategory("writing", config, registry(OPENROUTER_ONLY))
 
       expect(result.kind).toBe("resolved")
-      expect(resolveCategoryCoverage(config, registry(OPENROUTER_ONLY)).usable).toEqual(["unspecified-high"])
+      expect(resolveCategoryCoverage(config, registry(OPENROUTER_ONLY)).usable).toEqual(["writing"])
     })
   })
 
@@ -166,8 +166,8 @@ describe("builtin chains resolve only on their listed providers (#9146)", () => 
 
     test("#when a category names it in models[] #then that pin is honored", () => {
       const result = resolveCategory(
-        "deep",
-        { categories: { deep: { models: ["openrouter/openai/gpt-6-astra"] } } },
+        "ultrabrain",
+        { categories: { ultrabrain: { models: ["openrouter/openai/gpt-6-astra"] } } },
         registry(OPENROUTER_ONLY),
       )
 
@@ -177,10 +177,10 @@ describe("builtin chains resolve only on their listed providers (#9146)", () => 
       expect(result.spec.modelId).toBe("openai/gpt-6-astra")
       expect(
         resolveAvailableCategoryNames(
-          { categories: { deep: { models: ["openrouter/openai/gpt-6-astra"] } } },
+          { categories: { ultrabrain: { models: ["openrouter/openai/gpt-6-astra"] } } },
           registry(OPENROUTER_ONLY),
         ),
-      ).toEqual(["deep"])
+      ).toEqual(["ultrabrain"])
     })
 
     test("#when an agent names it as its model #then that pin is honored", () => {
@@ -211,9 +211,9 @@ describe("builtin chains resolve only on their listed providers (#9146)", () => 
       expect(result.spec.fallback_models?.map((entry) => entry.provider) ?? []).not.toContain("openrouter")
     })
 
-    test("#when deep resolves #then the rung's last listed provider beats the gateway's copy of the same model", () => {
+    test("#when ultrabrain resolves #then the rung's last listed provider beats the gateway's copy of the same model", () => {
       const result = resolveCategory(
-        "deep",
+        "ultrabrain",
         {},
         registry([
           ...OPENROUTER_ONLY,

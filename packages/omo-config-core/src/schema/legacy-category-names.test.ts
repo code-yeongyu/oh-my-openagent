@@ -3,20 +3,13 @@ import { describe, expect, test } from "bun:test"
 import { canonicalCategoryName, canonicalizeLegacyCategoryNames, hasLegacyCategoryNames } from "./legacy-category-names"
 
 describe("canonicalCategoryName", () => {
-  test("#given retired builtin names #when canonicalized #then they resolve to their supported categories", () => {
-    expect(canonicalCategoryName("artistry")).toBe("visual-engineering")
-    expect(canonicalCategoryName("git")).toBe("quick")
-    expect(canonicalCategoryName("ultrabrain")).toBe("unspecified-high")
-    expect(canonicalCategoryName("writing")).toBe("unspecified-low")
-  })
-
   test("#given either retired split key #when canonicalized #then it becomes deep", () => {
     expect(canonicalCategoryName("deep-low")).toBe("deep")
     expect(canonicalCategoryName("deep-high")).toBe("deep")
   })
 
   test("#given a live category name #when canonicalized #then it is returned unchanged", () => {
-    for (const name of ["deep", "quick", "my-custom-lane"]) {
+    for (const name of ["deep", "quick", "ultrabrain", "my-custom-lane"]) {
       expect(canonicalCategoryName(name)).toBe(name)
     }
   })

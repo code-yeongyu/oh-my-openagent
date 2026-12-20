@@ -34,7 +34,7 @@ function deadChainError(category: string): PlanResolutionError {
     category,
     attempted_chain: QUICK_CHAIN,
     missing_providers: ["kimi-coding", "kimi-for-coding"],
-    availableCategories: ["deep", "visual-engineering"],
+    availableCategories: ["deep", "writing"],
   }
 }
 
@@ -42,7 +42,7 @@ function plainUnavailableError(category: string): PlanResolutionError {
   return {
     code: "model_unavailable",
     message: `No available model for category "${category}".`,
-    availableCategories: ["deep", "visual-engineering"],
+    availableCategories: ["deep", "writing"],
   }
 }
 
@@ -112,7 +112,7 @@ describe("createCategoryUnavailableWarningPlanner", () => {
         reason: "no_chain_rung_available",
         attempted_chain: QUICK_CHAIN,
         missing_providers: ["kimi-coding", "kimi-for-coding"],
-        available_categories: ["deep", "visual-engineering"],
+        available_categories: ["deep", "writing"],
       },
     })
     expect(messages[0]?.options).toEqual({})

@@ -145,6 +145,8 @@ Here's a practical starting `~/.omo/omo.jsonc`. OpenCode plugin settings live in
       // unspecified-high - complex work
       "unspecified-high": { "model": "anthropic/claude-opus-5-5", "reasoning": "medium" },
 
+      // writing - docs/prose
+      "writing": { "model": "anthropic/claude-opus-5-5", "reasoning": "low" },
 
       // visual-engineering - Fable 5.2 max, Fable 5.1 max, Opus 5.5 max and Kimi K3.1 Pro max
       "visual-engineering": {
@@ -152,10 +154,10 @@ Here's a practical starting `~/.omo/omo.jsonc`. OpenCode plugin settings live in
         "reasoning": "max",
       },
 
-      // Custom category for release preparation
-      "release-prep": {
+      // Custom category for git operations
+      "git": {
         "model": "opencode/gpt-6-luna",
-        "description": "Prepare a release",
+        "description": "All git operations",
         "prompt_append": "Focus on atomic commits, clear messages, and safe operations.",
       },
     },
@@ -345,12 +347,13 @@ The OpenCode edition and Senpi (OmO Native) ship the same categories, and Senpi 
 | --- | --- | --- | --- |
 | `visual-engineering` | `anthropic/claude-fable-5-2` (max) | `anthropic-subscription/claude-fable-5-2` (max) | Visual design, UI/UX, frontend, styling, animation, design systems. Falls back to `claude-fable-5-1` (max) first. |
 | `architect` | - | `anthropic/claude-fable-5-2` (xhigh) | Senpi only. Big-picture system design and broad debugging across many sources. Falls back only to `claude-fable-5-1` (xhigh); unavailable without one of the two. |
+| `ultrabrain` | `openai/gpt-6.3-astra` (max) | `chatgpt-subscription/gpt-6.3-astra` (max) | Deep logical reasoning, complex architecture. Native also accepts `gpt-6.2-astra` at the same effort. OpenCode requires `gpt-6.3-astra`. |
 | `deep` | `openai/gpt-6.3-astra` (medium) | `chatgpt-subscription/gpt-6.3-astra` (medium) | One goal and one deliverable whose mechanism must be traced before it changes. Native also accepts `gpt-6.2-astra` at the same effort. OpenCode requires `gpt-6.3-astra`. `deep-low` and `deep-high` are legacy names that load as `deep`. |
+| `artistry` | `anthropic/claude-fable-5-2` (max) | `anthropic/claude-fable-5-2` (max) | Creative/unconventional approaches |
 | `quick` | `openai/gpt-6-luna-fast` (low) | `chatgpt-subscription/gpt-6-luna-fast` (low) | Trivial tasks, typo fixes, single-file changes |
 | `unspecified-low` | `anthropic/claude-sonnet-5-5` (medium) | `anthropic/claude-sonnet-5-5` (medium) | General tasks, low effort |
 | `unspecified-high` | `anthropic/claude-opus-5-5` (medium) | `anthropic/claude-opus-5-5` (medium) | General tasks, high effort |
-
-Legacy categories load as follows: `artistry` becomes `visual-engineering`, `git` becomes `quick`, `writing` becomes `unspecified-low`, and `ultrabrain` becomes `unspecified-high`. For Git tasks, use `quick` with `load_skills=["git"]`.
+| `writing` | `google/gemini-4-argon` (low) | `google/gemini-4-argon` (low) | Documentation, prose, technical writing. Runs only on its own rungs (`gemini-4-argon`, `claude-opus-5-5`, `claude-opus-4-6`): it is unavailable when none of them is connected, it never falls back to another model, and the installer leaves it out. |
 
 > **Note**: Built-in category defaults are available automatically. User-defined category config merges over the built-in defaults or adds custom categories.
 
@@ -380,7 +383,7 @@ Legacy categories load as follows: `artistry` becomes `visual-engineering`, `git
 | `disable`           | boolean       | `false` | Exclude this category from task delegation                          |
 | `warn_unavailable`  | boolean       | -       | Present on the OpenCode schema. The dead-chain notice it suppresses is a Senpi/core `task` behavior. |
 
-Disable categories: `{ "categories": { "unspecified-high": { "disable": true } } }`
+Disable categories: `{ "categories": { "ultrabrain": { "disable": true } } }`
 
 ### Model Resolution
 
@@ -441,10 +444,13 @@ Each harness ships its own hardcoded chain per category. A rung reads `providers
 | Category | Provider Priority |
 | --- | --- |
 | `visual-engineering` | `anthropic\|anthropic-api\|github-copilot\|opencode/claude-fable-5-2 (max)` → `anthropic\|anthropic-api\|github-copilot\|opencode/claude-fable-5-1 (max)` → `anthropic\|anthropic-api\|github-copilot\|opencode/claude-opus-5-5 (max)` → `kimi-for-coding\|moonshotai\|opencode-go/kimi-k3.1-pro (max)` → `opencode/kimi-k3 (max)` |
+| `ultrabrain` | `openai\|chatgpt-subscription\|opencode/gpt-6.3-astra (max)` |
 | `deep` | `openai\|chatgpt-subscription\|opencode/gpt-6.3-astra (medium)` |
+| `artistry` | `anthropic\|anthropic-api\|github-copilot\|opencode/claude-fable-5-2 (max)` → `anthropic\|anthropic-api\|github-copilot\|opencode/claude-fable-5-1 (max)` → `anthropic\|anthropic-api\|github-copilot\|opencode/claude-opus-5-5 (max)` → `kimi-for-coding\|moonshotai\|opencode-go/kimi-k3.1-pro (max)` → `opencode/kimi-k3 (max)` |
 | `quick` | `openai\|chatgpt-subscription/gpt-6-luna-fast (low)` → `anthropic\|anthropic-api\|github-copilot/claude-haiku-5-5 (medium)` → `deepseek/deepseek-flash (off)` → `qwen-token-plan\|alibaba-token-plan\|bailian-coding-plan/qwen3.6-flash (low)` → `opencode-go/minimax-m3 (max)` → `opencode-go/minimax-m2.7 (max)` → `xai/grok-4.20-0309-non-reasoning` → `zai-coding-plan/glm-5.3-flash (low)` → `xiaomi/mimo-v2.6-flash (low)` |
 | `unspecified-low` | `anthropic\|anthropic-api\|github-copilot\|opencode/claude-sonnet-5-5 (medium)` → `xiaomi\|opencode-go/mimo-v2.6-pro (max)` → `xai\|github-copilot\|opencode-go/grok-4.7 (xhigh)` → `zai-coding-plan\|opencode-go/glm-5.3 (high)` → `openai\|chatgpt-subscription/gpt-6.2-sol (medium)` → `openai\|chatgpt-subscription/gpt-6.1-sol (medium)` → `openai\|chatgpt-subscription\|github-copilot\|opencode/gpt-5.6-sol (medium)` → `anthropic\|anthropic-api\|github-copilot\|opencode/claude-sonnet-5 (low)` → `qwen-token-plan\|alibaba-token-plan\|qwen-token-plan-cn\|alibaba-token-plan-cn/qwen3.8-max-preview (max)` → `deepseek\|opencode-go/deepseek-v4-pro (max)` → `xiaomi\|opencode-go/mimo-v2.5-pro (max)` |
 | `unspecified-high` | `anthropic\|anthropic-api\|github-copilot\|opencode/claude-opus-5-5 (medium)` → `zai-coding-plan\|opencode-go/glm-5.3 (max)` → `kimi-for-coding\|moonshotai\|opencode-go/kimi-k3.1-pro (max)` → `opencode/kimi-k3 (max)` |
+| `writing` | `google\|google-vertex\|opencode/gemini-4-argon (low)` → `anthropic\|anthropic-api\|github-copilot\|opencode/claude-opus-5-5 (low)` → `anthropic\|anthropic-api\|github-copilot\|opencode/claude-opus-4-6 (max)` |
 
 **Senpi (OmO Native)** (`packages/senpi-task/src/category/fallback-chains.ts`):
 
@@ -452,10 +458,13 @@ Each harness ships its own hardcoded chain per category. A rung reads `providers
 | --- | --- |
 | `visual-engineering` | `anthropic-subscription\|anthropic\|anthropic-api\|github-copilot\|opencode/claude-fable-5-2 (max)` → `anthropic-subscription\|anthropic\|anthropic-api\|github-copilot\|opencode/claude-fable-5-1 (max)` → `anthropic-subscription\|anthropic\|anthropic-api\|github-copilot\|opencode/claude-opus-5-5 (max)` → `kimi-coding\|kimi-for-coding\|moonshotai\|opencode-go/kimi-k3.1-pro (max)` |
 | `architect` | `anthropic-subscription\|anthropic\|anthropic-api\|github-copilot\|opencode/claude-fable-5-2 (xhigh)` → `anthropic-subscription\|anthropic\|anthropic-api\|github-copilot\|opencode/claude-fable-5-1 (xhigh)` |
+| `ultrabrain` | `chatgpt-subscription\|openai\|opencode/gpt-6.3-astra (max)` → `chatgpt-subscription\|openai\|opencode/gpt-6.2-astra (max)` |
 | `deep` | `chatgpt-subscription\|openai\|opencode/gpt-6.3-astra (medium)` → `chatgpt-subscription\|openai\|opencode/gpt-6.2-astra (medium)` |
+| `artistry` | `anthropic-subscription\|anthropic\|anthropic-api\|github-copilot\|opencode/claude-fable-5-2 (max)` → `anthropic-subscription\|anthropic\|anthropic-api\|github-copilot\|opencode/claude-fable-5-1 (max)` → `anthropic-subscription\|anthropic\|anthropic-api\|github-copilot\|opencode/claude-opus-5-5 (max)` → `kimi-coding\|kimi-for-coding\|moonshotai\|opencode-go/kimi-k3.1-pro (max)` |
 | `quick` | `chatgpt-subscription\|openai/gpt-6-luna-fast (low)` → `anthropic-subscription\|anthropic\|anthropic-api\|github-copilot/claude-haiku-5-5 (medium)` → `deepseek/deepseek-flash (off)` → `qwen-token-plan\|alibaba-token-plan\|bailian-coding-plan/qwen3.6-flash (low)` → `opencode-go/minimax-m3` → `opencode-go/minimax-m2.7` → `xai/grok-4.20-0309-non-reasoning` → `zai\|zai-coding-cn/glm-5.3-flash (low)` → `xiaomi/mimo-v2.6-flash (low)` |
 | `unspecified-low` | `anthropic-subscription\|anthropic\|anthropic-api\|github-copilot\|opencode/claude-sonnet-5-5 (medium)` → `xiaomi\|opencode-go/mimo-v2.6-pro (high)` → `xai\|github-copilot\|opencode-go/grok-4.7 (xhigh)` → `zai\|zai-coding-cn\|opencode-go/glm-5.3 (high)` → `chatgpt-subscription\|openai/gpt-6.2-sol (medium)` → `chatgpt-subscription\|openai/gpt-6.1-sol (medium)` → `chatgpt-subscription\|openai\|github-copilot\|opencode/gpt-5.6-sol (medium)` → `anthropic-subscription\|anthropic\|anthropic-api\|github-copilot\|opencode/claude-sonnet-5 (low)` → `qwen-token-plan\|qwen-token-plan-cn/qwen3.8-max (xhigh)` → `alibaba-token-plan\|alibaba-token-plan-cn/qwen3.8-max (high)` → `deepseek\|opencode-go/deepseek-v4-pro (max)` → `xiaomi\|opencode-go/mimo-v2.5-pro (high)` |
 | `unspecified-high` | `anthropic-subscription\|anthropic\|anthropic-api\|github-copilot\|opencode/claude-opus-5-5 (medium)` → `zai\|zai-coding-cn\|opencode-go/glm-5.3 (max)` → `kimi-coding\|kimi-for-coding\|moonshotai\|opencode-go/kimi-k3.1-pro (max)` |
+| `writing` | `google\|google-vertex\|opencode/gemini-4-argon (low)` → `anthropic-subscription\|anthropic\|anthropic-api\|github-copilot\|opencode/claude-opus-5-5 (low)` → `anthropic-subscription\|anthropic\|anthropic-api\|github-copilot\|opencode/claude-opus-4-6 (max)` |
 
 The Senpi chains differ from the OpenCode ones in these ways:
 

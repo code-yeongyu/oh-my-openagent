@@ -272,7 +272,7 @@ Map their answer to:
    - **no** → `--claude=no`
 
 2. **Do you have an OpenAI/ChatGPT Plus Subscription?**
-   - **yes** → `--openai=yes` (enables OpenAI routes; the `deep` (medium) category runs GPT-6.3 Astra, the `quick` category starts on GPT-6 Luna Fast (low), and the Plan Reviewer starts on GPT-6.3 Astra (xhigh))
+   - **yes** → `--openai=yes` (enables OpenAI routes; the `ultrabrain` (max) and `deep` (medium) categories run GPT-6.3 Astra, the `quick` category starts on GPT-6 Luna Fast (low), and the Plan Reviewer starts on GPT-6.3 Astra (xhigh))
    - **no** → `--openai=no` (default)
 
 3. **Will you integrate Gemini models?**
@@ -636,7 +636,7 @@ Not all models behave the same way. Understanding "similar" families helps you m
 
 | Model             | Provider(s)                      | Notes                                                                                                       |
 | ----------------- | -------------------------------- | ----------------------------------------------------------------------------------------------------------- |
-| **GPT-6.3 Astra** | openai, chatgpt-subscription, opencode | Default for the Plan Reviewer (xhigh), `deep` (medium) and both Obsessive profiles. Native also accepts GPT-6.2 Astra for those categories and profiles. |
+| **GPT-6.3 Astra** | openai, chatgpt-subscription, opencode | Default for the Plan Reviewer (xhigh), `ultrabrain` (max), `deep` (medium) and both Obsessive profiles. Native also accepts GPT-6.2 Astra for those categories and profiles. |
 | **GPT-6 Astra**   | openai, chatgpt-subscription, github-copilot, opencode | The previous flagship. No builtin chain or profile runs it anymore, so you get it only by naming it in `omo.json`. GitHub Copilot doesn't serve 6.2, so Copilot-only setups reach the plan reviewer through its Claude rung instead. `gpt-6-astra-fast` is the Fast-mode variant. |
 | **GPT-6 Sol**     | openai, chatgpt-subscription, github-copilot, opencode | The GPT-6 workhorse tier and the default for Hephaestus (medium), with GPT-5.6 Sol kept as its fallback rung. Accepts reasoning effort `none` through `max`, no temperature, 1.05M context. `gpt-6-sol-fast` is the Fast-mode variant. |
 | **GPT-6.2 Sol**   | openai, chatgpt-subscription | The `unspecified-low` GPT rung (medium). Its Fast tier is the first Sol rung on the Obsessive · Normal model profile, with plain GPT-6.2 Sol right behind it. Accepts reasoning effort `low` through `max` (no `none` or `minimal`), no temperature. |
@@ -684,7 +684,7 @@ Not all models behave the same way. Understanding "similar" families helps you m
 
 `explore` and `librarian` trade intelligence for speed. Don't "upgrade" them to Opus; it wastes money without improving results.
 
-**Categories** route execution work to the category worker, a fresh worker session configured by the category's model and skills. `task(category: "architect")` is the architect consult lane for architecture and debugging questions; `deep`, `quick`, `unspecified-low`, `unspecified-high`, `visual-engineering`, and `unspecified-low` cover the rest. Their chains live in `packages/senpi-task/src/category/fallback-chains.ts` and are summarized in [Agent Model Matching](./agent-model-matching.md).
+**Categories** route execution work to the category worker, a fresh worker session configured by the category's model and skills. `task(category: "architect")` is the architect consult lane for architecture and debugging questions; `deep`, `ultrabrain`, `quick`, `unspecified-low`, `unspecified-high`, `visual-engineering`, `artistry`, and `writing` cover the rest. Their chains live in `packages/senpi-task/src/category/fallback-chains.ts` and are summarized in [Agent Model Matching](./agent-model-matching.md).
 
 #### Why different models need different prompts
 

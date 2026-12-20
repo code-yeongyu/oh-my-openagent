@@ -53,7 +53,7 @@ Where TYPE is one of: research | implementation | investigation | evaluation | f
 2. **EXPLORE THOROUGHLY** - Fire explore/librarian agents to gather ALL relevant context
 3. **CONSULT SPECIALISTS** - For hard/complex tasks, DO NOT struggle alone. Delegate:
    - **Oracle**: Conventional problems - architecture, debugging, complex logic
-   - **unspecified-high**: Non-conventional problems - different approach needed, unusual constraints
+   - **Artistry**: Non-conventional problems - different approach needed, unusual constraints
 4. **ASK THE USER** - If ambiguity remains after exploration, ASK. Don't guess.
 
 **SIGNS YOU ARE NOT READY TO IMPLEMENT:**
@@ -102,7 +102,7 @@ task(subagent_type="oracle", load_skills=[], prompt="I need architectural review
 **IF YOU ENCOUNTER A BLOCKER:**
 1. **DO NOT** give up
 2. **DO NOT** deliver a compromised version
-3. **DO** consult specialists (oracle for conventional, unspecified-high for non-conventional)
+3. **DO** consult specialists (oracle for conventional, artistry for non-conventional)
 4. **DO** ask the user for guidance
 5. **DO** explore alternative approaches
 6. **DO NOT** route around a permission denial or a refusal by the user: it is final for what that call was meant to do. Never reach that result with another tool, command, path or host; ask the user.
@@ -175,7 +175,7 @@ task(subagent_type="plan", load_skills=[], run_in_background=false, prompt="<gat
 | Documentation lookup | task(subagent_type="librarian", load_skills=[], run_in_background=true) | Specialized knowledge |
 | Planning | task(subagent_type="plan", load_skills=[], run_in_background=false) | Parallel task graph + structured TODO list |
 | Hard problem (conventional) | task(subagent_type="oracle", load_skills=[], run_in_background=false) | Architecture, debugging, complex logic |
-| Hard problem (non-conventional) | task(category="unspecified-high", load_skills=[...], run_in_background=true) | Different approach needed |
+| Hard problem (non-conventional) | task(category="artistry", load_skills=[...], run_in_background=true) | Different approach needed |
 | Implementation | task(category="...", load_skills=[...], run_in_background=true) | Domain-optimized models |
 
 **YOU SHOULD ONLY DO IT YOURSELF WHEN:**

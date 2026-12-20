@@ -19,11 +19,11 @@ describe("applyCategoryOverride", () => {
       // given
       const base = makeBase()
       const categories: Record<string, CategoryConfig> = {
-        quick: { reasoning: "xhigh" },
+        ultrabrain: { reasoning: "xhigh" } as CategoryConfig,
       }
 
       // when
-      const result = applyCategoryOverride(base, "quick", categories)
+      const result = applyCategoryOverride(base, "ultrabrain", categories)
 
       // then
       expect(result.variant).toBe("xhigh")
@@ -33,11 +33,11 @@ describe("applyCategoryOverride", () => {
       // given
       const base = makeBase()
       const categories: Record<string, CategoryConfig> = {
-        quick: { reasoning: "high", variant: "medium" },
+        ultrabrain: { reasoning: "high", variant: "medium" } as CategoryConfig,
       }
 
       // when
-      const result = applyCategoryOverride(base, "quick", categories)
+      const result = applyCategoryOverride(base, "ultrabrain", categories)
 
       // then
       expect(result.variant).toBe("high")
@@ -47,11 +47,11 @@ describe("applyCategoryOverride", () => {
       // given
       const base = makeBase()
       const categories: Record<string, CategoryConfig> = {
-        quick: { variant: "medium" },
+        ultrabrain: { variant: "medium" } as CategoryConfig,
       }
 
       // when
-      const result = applyCategoryOverride(base, "quick", categories)
+      const result = applyCategoryOverride(base, "ultrabrain", categories)
 
       // then
       expect(result.variant).toBe("medium")
@@ -129,10 +129,10 @@ describe("applyOverrides", () => {
       // given
       const base = makeBase()
       const categories: Record<string, CategoryConfig> = {
-        quick: { reasoning: "medium" },
+        ultrabrain: { reasoning: "medium" } as CategoryConfig,
       }
       const override: AgentOverrideConfig = {
-        category: "quick",
+        category: "ultrabrain",
         reasoning: "high",
       }
 
@@ -147,10 +147,10 @@ describe("applyOverrides", () => {
       // given
       const base = makeBase()
       const categories: Record<string, CategoryConfig> = {
-        quick: { variant: "medium" },
+        ultrabrain: { variant: "medium" } as CategoryConfig,
       }
       const override: AgentOverrideConfig = {
-        category: "quick",
+        category: "ultrabrain",
         reasoning: "high",
       }
 
@@ -165,10 +165,10 @@ describe("applyOverrides", () => {
       // given
       const base = makeBase()
       const categories: Record<string, CategoryConfig> = {
-        quick: { reasoning: "high" },
+        ultrabrain: { reasoning: "high" } as CategoryConfig,
       }
       const override: AgentOverrideConfig = {
-        category: "quick",
+        category: "ultrabrain",
         temperature: 0.3,
       }
 

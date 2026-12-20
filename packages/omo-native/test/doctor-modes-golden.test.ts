@@ -95,7 +95,7 @@ const VIEW = {
   configProfile: "work",
   categories: [
     {
-      name: "visual-engineering",
+      name: "artistry",
       status: "resolved",
       runtime: ["anthropic/claude-opus-5-5", "openai/gpt-6.1"],
       rungs: [
@@ -164,7 +164,7 @@ describe("omo doctor --models golden", () => {
         "config profile: work",
         "",
         "categories",
-        "  visual-engineering: anthropic/claude-opus-5-5 -> openai/gpt-6.1",
+        "  artistry: anthropic/claude-opus-5-5 -> openai/gpt-6.1",
         "    1. anthropic/claude-opus-5-5        omo.json   runs first",
         '    2. anthropic/claude-fable-5-2       built-in   excluded by exclude_models "claude-fable-*"',
         "    3. openai/gpt-6.1 (openai | azure)  built-in   fallback 1",

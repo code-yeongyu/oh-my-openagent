@@ -167,28 +167,24 @@ describe("team-registry validator", () => {
     expect(act).not.toThrow()
   })
 
-  const requiredCategories = ["unspecified-low", "unspecified-high", "visual-engineering"]
-  test.each(requiredCategories)("rejects hyperplan teams missing %s even with deep", (missing) => {
+  test("rejects hyperplan teams that omit required adversarial categories", () => {
     // given
     const teamSpec: TeamSpec = {
       version: 1,
       name: "hyperplan",
       createdAt: 1,
       leadAgentId: "architect",
-      members: [
-        createHyperplanMember("architect", "deep"),
-        ...requiredCategories.filter((name) => name !== missing).map((name) => createHyperplanMember(name, name)),
-      ],
+      members: [createHyperplanMember("researcher", "deep"), createHyperplanMember("architect", "ultrabrain")],
     }
 
     // when
     const act = () => validateSpec(teamSpec)
 
     // then
-    expect(act).toThrow(`Hyperplan team must include category '${missing}'.`)
+    expect(act).toThrow("Hyperplan team must include category 'unspecified-low'.")
   })
 
-  test("accepts hyperplan teams with only the required adversarial categories", () => {
+  test("accepts hyperplan teams with required adversarial categories and optional deep", () => {
     // given
     const teamSpec: TeamSpec = {
       version: 1,
@@ -197,8 +193,9 @@ describe("team-registry validator", () => {
       leadAgentId: "architect",
       members: [
         createHyperplanMember("skeptic", "unspecified-low"),
-        createHyperplanMember("architect", "unspecified-high"),
-        createHyperplanMember("creative", "visual-engineering"),
+        createHyperplanMember("validator", "unspecified-high"),
+        createHyperplanMember("architect", "ultrabrain"),
+        createHyperplanMember("creative", "artistry"),
       ],
     }
 

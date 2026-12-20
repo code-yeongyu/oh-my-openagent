@@ -33,7 +33,7 @@ describe("createTaskChildPlanner", () => {
     const planner = createTaskChildPlanner(
       {
         categories: {
-          deep: {
+          ultrabrain: {
             model: "google/gemini-3.1-pro",
             variant: "high",
             reasoningEffort: "xhigh",
@@ -49,7 +49,7 @@ describe("createTaskChildPlanner", () => {
       prompt: "Find the hard bug.",
       parent_session_id: "parent-1",
       depth: 0,
-      category: "deep",
+      category: "ultrabrain",
     })
 
     // then
@@ -454,10 +454,10 @@ describe("createTaskChildPlanner", () => {
       "plan-consultant",
       "plan-reviewer",
     ])
-    // unspecified-high survives when its Opus 5.5 rung resolves; deep's
+    // writing survives when its Opus 5.5 rung resolves; ultrabrain's
     // Astra-only chain is dead, so the dead-chain gate excludes it.
-    expect(result.error.availableCategories).toContain("unspecified-high")
-    expect(result.error.availableCategories).not.toContain("deep")
+    expect(result.error.availableCategories).toContain("writing")
+    expect(result.error.availableCategories).not.toContain("ultrabrain")
   })
 
   test("#given subagent_type naming a builtin agent whose chain no registry model satisfies #when planned #then it reports model_unavailable with the agent list", () => {
@@ -495,7 +495,7 @@ describe("createTaskChildPlanner plan variant", () => {
     const planner = createTaskChildPlanner(
       {
         categories: {
-          deep: {
+          ultrabrain: {
             model: "google/gemini-3.1-pro",
             variant: "high",
             reasoningEffort: "xhigh",
@@ -511,7 +511,7 @@ describe("createTaskChildPlanner plan variant", () => {
       prompt: "Find the hard bug.",
       parent_session_id: "parent-1",
       depth: 0,
-      category: "deep",
+      category: "ultrabrain",
     })
 
     // then
@@ -525,7 +525,7 @@ describe("createTaskChildPlanner plan variant", () => {
     const planner = createTaskChildPlanner(
       {
         categories: {
-          deep: {
+          ultrabrain: {
             model: "google/gemini-3.1-pro",
             reasoningEffort: "xhigh",
           },
@@ -540,7 +540,7 @@ describe("createTaskChildPlanner plan variant", () => {
       prompt: "Find the hard bug.",
       parent_session_id: "parent-1",
       depth: 0,
-      category: "deep",
+      category: "ultrabrain",
     })
 
     // then
@@ -552,7 +552,7 @@ describe("createTaskChildPlanner plan variant", () => {
     const planner = createTaskChildPlanner(
       {
         categories: {
-          deep: {
+          ultrabrain: {
             model: "google/gemini-3.1-pro",
             variant: "high",
           },
@@ -567,7 +567,7 @@ describe("createTaskChildPlanner plan variant", () => {
       prompt: "Find the hard bug.",
       parent_session_id: "parent-1",
       depth: 0,
-      category: "deep",
+      category: "ultrabrain",
     })
 
     // then

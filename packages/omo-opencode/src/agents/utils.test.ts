@@ -1137,7 +1137,7 @@ describe("buildAgent with category and skills", () => {
       "test-agent": () =>
         ({
           description: "Test agent",
-          category: "deep",
+          category: "ultrabrain",
           skills: ["frontend"],
           prompt: "SENTINEL_CATEGORY_PROMPT",
         }) as AgentConfig,
@@ -1148,7 +1148,7 @@ describe("buildAgent with category and skills", () => {
 
     // #then - category's built-in model and skills are applied
     expect(agent.model).toBe("openai/gpt-6.3-astra")
-    expect(agent.variant).toBe("medium")
+    expect(agent.variant).toBe("max")
     const prompt = agent.prompt ?? ""
     const skillContent = frontendSkillContent()
     expect(prompt).toContain(skillContent)
@@ -1275,22 +1275,22 @@ describe("override.category expansion in createBuiltinAgents", () => {
   test("standard agent override with category expands category properties", async () => {
     // #given
     const overrides = {
-      oracle: { category: "deep" },
+      oracle: { category: "ultrabrain" },
     }
 
     // #when
     const agents = await createBuiltinAgents([], overrides, undefined, TEST_DEFAULT_MODEL)
 
-    // #then
+    // #then - ultrabrain category: model=openai/gpt-6.3-astra, variant=max
     expect(agents.oracle).toBeDefined()
     expect(agents.oracle.model).toBe("openai/gpt-6.3-astra")
-    expect(agents.oracle.variant).toBe("medium")
+    expect(agents.oracle.variant).toBe("max")
   })
 
   test("standard agent override with category AND direct variant - direct wins", async () => {
-    // #given - deep has variant=medium, but direct override says "high"
+    // #given - ultrabrain has variant=max, but direct override says "high"
     const overrides = {
-      oracle: { category: "deep", variant: "high" },
+      oracle: { category: "ultrabrain", variant: "high" },
     }
 
     // #when
@@ -1344,31 +1344,31 @@ describe("override.category expansion in createBuiltinAgents", () => {
   test("sisyphus override with category expands category properties", async () => {
     // #given
     const overrides = {
-      sisyphus: { category: "deep" },
+      sisyphus: { category: "ultrabrain" },
     }
 
     // #when
     const agents = await createBuiltinAgents([], overrides, undefined, TEST_DEFAULT_MODEL)
 
-    // #then
+    // #then - ultrabrain category: model=openai/gpt-6.3-astra, variant=max
     expect(agents.sisyphus).toBeDefined()
     expect(agents.sisyphus.model).toBe("openai/gpt-6.3-astra")
-    expect(agents.sisyphus.variant).toBe("medium")
+    expect(agents.sisyphus.variant).toBe("max")
   })
 
   test("atlas override with category expands category properties", async () => {
     // #given
     const overrides = {
-      atlas: { category: "deep" },
+      atlas: { category: "ultrabrain" },
     }
 
     // #when
     const agents = await createBuiltinAgents([], overrides, undefined, TEST_DEFAULT_MODEL)
 
-    // #then
+    // #then - ultrabrain category: model=openai/gpt-6.3-astra, variant=max
     expect(agents.atlas).toBeDefined()
     expect(agents.atlas.model).toBe("openai/gpt-6.3-astra")
-    expect(agents.atlas.variant).toBe("medium")
+    expect(agents.atlas.variant).toBe("max")
   })
 
   test("override with non-existent category has no effect on config", async () => {

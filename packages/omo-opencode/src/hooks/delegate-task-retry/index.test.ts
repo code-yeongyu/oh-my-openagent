@@ -51,7 +51,7 @@ describe("sisyphus-task-retry", () => {
     })
 
     it("should detect unknown category error", () => {
-      const output = '[ERROR] Unknown category: "invalid-cat". Available: visual-engineering, deep, quick'
+      const output = '[ERROR] Unknown category: "invalid-cat". Available: visual-engineering, ultrabrain, quick'
 
       const result = detectDelegateTaskError(output)
 
@@ -92,13 +92,13 @@ describe("sisyphus-task-retry", () => {
     it("should provide fix for unknown category with available list", () => {
       const errorInfo = {
         errorType: "unknown_category",
-        originalOutput: '[ERROR] Unknown category: "bad". Available: visual-engineering, deep',
+        originalOutput: '[ERROR] Unknown category: "bad". Available: visual-engineering, ultrabrain',
       }
 
       const guidance = buildRetryGuidance(errorInfo)
 
       expect(guidance).toContain("visual-engineering")
-      expect(guidance).toContain("deep")
+      expect(guidance).toContain("ultrabrain")
     })
 
     it("should provide fix for unknown agent with available list", () => {

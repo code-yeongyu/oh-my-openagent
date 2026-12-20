@@ -1,5 +1,5 @@
 import { describe, expect, test } from "bun:test"
-import { OhMyOpenCodeConfigSchema, type OhMyOpenCodeConfig } from "../config"
+import type { OhMyOpenCodeConfig } from "../config"
 import { applyAgentVariant, lowerReasoningForModel, resolveAgentVariant, resolveVariantForModel } from "./agent-variant"
 
 describe("resolveAgentVariant", () => {
@@ -31,14 +31,14 @@ describe("resolveAgentVariant", () => {
 
   test("returns category reasoning before legacy category variant", () => {
     // given
-    const config = OhMyOpenCodeConfigSchema.parse({
+    const config = {
       agents: {
-        sisyphus: { category: "deep" },
+        sisyphus: { category: "ultrabrain" },
       },
       categories: {
-        deep: { model: "openai/gpt-5.5", reasoning: "high", variant: "xhigh" },
+        ultrabrain: { model: "openai/gpt-5.5", reasoning: "high", variant: "xhigh" },
       },
-    })
+    } as OhMyOpenCodeConfig
 
     // when
     const variant = resolveAgentVariant(config, "sisyphus")
@@ -271,37 +271,37 @@ describe("resolveVariantForModel", () => {
 
   test("returns category reasoning before category chain metadata", () => {
     // given
-    const config = OhMyOpenCodeConfigSchema.parse({
+    const config = {
       agents: {
-        "custom-agent": { category: "deep" },
+        "custom-agent": { category: "ultrabrain" },
       },
       categories: {
-        deep: { reasoning: "high" },
+        ultrabrain: { reasoning: "medium" },
       },
-    })
-    const model = { providerID: "openai", modelID: "gpt-6.3-astra" }
-
-    // when
-    const variant = resolveVariantForModel(config, "custom-agent", model)
-
-    // then
-    expect(variant).toBe("high")
-  })
-
-  test("falls back to category chain when no configured reasoning or variant exists", () => {
-    // given
-    const config = OhMyOpenCodeConfigSchema.parse({
-      agents: {
-        "custom-agent": { category: "deep" },
-      },
-    })
-    const model = { providerID: "openai", modelID: "gpt-6.3-astra" }
+    } as OhMyOpenCodeConfig
+    const model = { providerID: "openai", modelID: "gpt-5.6-sol" }
 
     // when
     const variant = resolveVariantForModel(config, "custom-agent", model)
 
     // then
     expect(variant).toBe("medium")
+  })
+
+  test("falls back to category chain when no configured reasoning or variant exists", () => {
+    // given
+    const config = {
+      agents: {
+        "custom-agent": { category: "ultrabrain" },
+      },
+    } as OhMyOpenCodeConfig
+    const model = { providerID: "openai", modelID: "gpt-6.3-astra" }
+
+    // when
+    const variant = resolveVariantForModel(config, "custom-agent", model)
+
+    // then
+    expect(variant).toBe("max")
   })
 
   test("returns xhigh for oracle's openai GPT-5.6 Sol primary", () => {
