@@ -183,7 +183,9 @@ impl Session {
         else {
             unreachable!("read_click always reads a click");
         };
-        let at = at.ok_or(POINT_REQUIRED)?;
+        let Some(at) = at else {
+            return Err(self.missing_point(request.target.as_deref()));
+        };
         let (key, point, check) = self.frame_for(
             request.target.as_deref(),
             request.frame_id.as_deref(),

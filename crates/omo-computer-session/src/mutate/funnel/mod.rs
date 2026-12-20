@@ -45,10 +45,13 @@ impl Session {
     /// The gate's, the marker's or the backend's refusal; nothing is sent on any refusal
     /// produced before the send.
     pub(crate) fn mutate(&mut self, mutation: Mutation<'_>) -> Result<ExecReply, Refused> {
-        let (plan, call) = self.admit_mutation(mutation)?;
-        let result = self.send_mutation(call);
-        // Even a refusal after commit must report the reservation.
-        self.funnel.control.reported(&plan);
-        result
+        let target = super::record::target_id(&mutation.call.target);
+        let result = self.admit_mutation(mutation).and_then(|(plan, call)| {
+            let result = self.send_mutation(call);
+            // Even a refusal after commit must report the reservation.
+            self.funnel.control.reported(&plan);
+            result
+        });
+        self.cell_result(target, result)
     }
 }

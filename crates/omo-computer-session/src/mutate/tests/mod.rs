@@ -2,6 +2,7 @@
 
 mod addressed;
 mod batch;
+mod cell;
 mod cursor_presence;
 mod landing;
 mod lockless;
