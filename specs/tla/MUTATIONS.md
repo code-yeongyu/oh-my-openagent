@@ -34,6 +34,7 @@ These checks show which faults the finite graphs detect. They do not prove sourc
 | `wake-probe` | Two contenders and a paused probe. | Ignore renewal before commit. |
 | `omo-native-rollback` | Two present stores, one or two distinct sockets, stable records, returning calls. | Ignore a missing index, write before all plans or checks, accept unknown or live ownership, repeat a shared check, write during preview or strand a store. |
 | `thread-handover` | Two requests contend for one child. | Treat a transferred child as still available. |
+| `task-auto-mode` | One spawn, at most one admitted host pre-warm, boolean store admission and returning probes. | Race two probes, discard a warm answer, repeat or bypass admission, misroute refusal, keep a warm failure, lose fallback, disagree with the session or stall after a failed warm. |
 | `task-steering-combined` | One send and one later FIFO arrival. | Erase earlier admitted work. |
 | `task-isolation-combined` | One isolated child and two possible apply callers. | Keep capacity after completion. |
 | `memory-subscription-stream` | Two subscriptions, two remote edits and one possible inbound failure. | Omit the initial pull when already connected. |

@@ -217,6 +217,18 @@
       "description": "Serialize competing replica handovers and accept replay of the committed target"
     },
     {
+      "id": "task-auto-mode",
+      "spec": "specs/tla/task-auto-mode.tla.ts",
+      "watch": [
+        "packages/senpi-task/src/manager/execution-mode.ts",
+        "packages/senpi-task/src/manager/manager.ts",
+        "packages/omo-senpi/src/components/task/host-execution-mode.ts",
+        "packages/omo-senpi/src/components/task/host-prewarm.ts",
+        "packages/omo-senpi/src/components/task/store-admission.ts"
+      ],
+      "description": "Join an overlapping host pre-warm before committing the session's automatic execution mode"
+    },
+    {
       "id": "task-steering-combined",
       "spec": "specs/tla/task-steering-combined.tla.ts",
       "watch": [

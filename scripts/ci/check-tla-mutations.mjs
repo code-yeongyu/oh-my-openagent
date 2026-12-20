@@ -3,6 +3,7 @@ import assert from "node:assert/strict"
 import { readFileSync } from "node:fs"
 import { isAbsolute } from "node:path"
 import { pathToFileURL } from "node:url"
+import { autoModeMutations } from "./auto-mode-mutations.mjs"
 
 // #17383: Change one transition at a time. Require both the property and the action that exposes the fault.
 const faults = {
@@ -156,6 +157,7 @@ const faults = {
     ],
   ],
   "thread-handover": [["owner === 0 || owner === 1", "owner >= 0", "onlyCommittedTargetSucceeds", "apply"]],
+  "task-auto-mode": autoModeMutations,
   "task-steering-combined": [['queue = "ab"', 'queue = "b"', "noLoss", "enqueueLater"]],
   "task-isolation-combined": [["slot = false", "slot = true", "released", "complete"]],
   "memory-subscription-stream": [
