@@ -37,9 +37,9 @@ cli/
 ├── model-fallback.ts            # Model config gen by provider availability
 ├── provider-availability.ts     # Provider detection
 ├── fallback-chain-resolution.ts # Fallback chain logic
-├── config-manager/              # 27 config utilities
-│   ├── plugin registration, provider config
-│   ├── JSONC operations, auth plugins
+├── config-manager/              # OpenCode installer utilities
+│   ├── server and TUI plugin registration
+│   ├── JSONC edits, unified config writes
 │   └── npm dist-tags, binary detection
 ├── doctor/
 │   ├── runner.ts                # Parallel check execution

@@ -3,7 +3,7 @@ import { rmSync } from "node:fs"
 import { join } from "node:path"
 
 import { runDaemonCommand } from "../bin/lib/daemon.js"
-import { capture, endpoint, scriptedEngine, workspace } from "./daemon-test-support"
+import { capture, endpoint, type EngineResult, scriptedEngine, workspace } from "./daemon-test-support"
 
 const roots: string[] = []
 
@@ -17,7 +17,64 @@ function fixture() {
   return result
 }
 
+function drainWithStatus(status: (elapsed: number) => EngineResult) {
+  const { pluginRoot, agentDir } = fixture()
+  const live = endpoint(join(agentDir, "rpc.sock"), { claimsLive: 1 })
+  const stdout = capture()
+  let clock = 0
+  const engine = scriptedEngine((args) => {
+    if (args.includes("--all")) return { exitCode: 0, stdout: JSON.stringify({ endpoints: [live] }) }
+    if (args[1] === "stop") return { exitCode: 0, stdout: JSON.stringify({ action: "drained" }) }
+    return status(clock)
+  })
+  const exitCode = runDaemonCommand(["stop", "--drain", "--all", "--wait", "--timeout", "120"], {
+    engine,
+    agentDir,
+    pluginRoot,
+    env: {},
+    platform: "darwin",
+    stdout,
+    stderr: capture(),
+    now: () => clock,
+    pause: (milliseconds: number) => {
+      clock += milliseconds
+    },
+  })
+  return { exitCode, elapsed: clock, output: stdout.text() }
+}
+
 describe("omo daemon drain wait ownership evidence", () => {
+  test("#given a failed poll #when an unreachable host later confirms release #then wait retries before succeeding", () => {
+    const result = drainWithStatus((elapsed) =>
+      elapsed === 0
+        ? { exitCode: 1 }
+        : { exitCode: 3, stdout: JSON.stringify({ generations: [{ alive: false }], claims_live: 0 }) },
+    )
+
+    expect(result.exitCode).toBe(0)
+    expect(result.output).toContain("drained (2 polls)")
+  })
+
+  for (const [reason, observation] of [
+    ["truncated JSON", { exitCode: 3, stdout: "{" }],
+    ["missing generations", { exitCode: 0, stdout: '{"claims_live":0}' }],
+    ["missing claims", { exitCode: 3, stdout: '{"generations":[]}' }],
+    ["invalid generations", { exitCode: 3, stdout: '{"generations":{},"claims_live":0}' }],
+    ["null generation", { exitCode: 3, stdout: '{"generations":[null],"claims_live":0}' }],
+    ["partial liveness", { exitCode: 3, stdout: '{"generations":[{"alive":false},{}],"claims_live":0}' }],
+    ["non-boolean liveness", { exitCode: 3, stdout: '{"generations":[{"alive":0}],"claims_live":0}' }],
+    ["invalid claims", { exitCode: 0, stdout: '{"generations":[],"claims_live":"0"}' }],
+    ["failed command", { exitCode: 1, stdout: '{"generations":[],"claims_live":0}' }],
+  ] as const) {
+    test(`#given ${reason} #when every drain poll lacks evidence #then the deadline reports unknown status`, () => {
+      const result = drainWithStatus(() => observation)
+
+      expect(result.exitCode).toBe(3)
+      expect(result.elapsed).toBeGreaterThanOrEqual(120_000)
+      expect(result.output).toContain("TIMEOUT: status unknown")
+    })
+  }
+
   test("#given an endpoint with no live generation or claim #when drain is already unsupported #then it is already drained", () => {
     const { pluginRoot, agentDir } = fixture()
     const drained = {
