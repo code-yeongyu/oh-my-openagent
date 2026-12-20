@@ -42,7 +42,7 @@ const CATEGORY_ALIASES = {
   "deep-low": "deep",
   "deep-high": "deep",
   git: "quick",
-  ultrabrain: "unspecified-high",
+  ultrabrain: "deep",
   writing: "unspecified-low",
 }
 

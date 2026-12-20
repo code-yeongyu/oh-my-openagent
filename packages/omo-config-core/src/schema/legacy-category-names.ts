@@ -10,7 +10,7 @@ export const LEGACY_CATEGORY_NAME_ALIASES: Readonly<Record<string, string>> = {
   "deep-low": "deep",
   "deep-high": "deep",
   git: "quick",
-  ultrabrain: "unspecified-high",
+  ultrabrain: "deep",
   writing: "unspecified-low",
 }
 

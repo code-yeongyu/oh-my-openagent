@@ -1,5 +1,5 @@
 #!/usr/bin/env node
-// omo-codex-install:05977966ca280e42ed2a498a6e9290299e0e06684a734a34800502530c3c7951:9686fe3b895c2cb4be275a5b7a015767c6c867cfaceaff28853f475c80c4083f
+// omo-codex-install:681185472e08a74dfd592b20d3c54e09f49399834aee12031dd37ae5d18f1d4f:8596535be1fcd083e9e2ab39e65d5b58a0450a24cb5f45819c579fde09980ece
 var __esm = (fn, res, err) => () => {
   if (fn)
     try {
@@ -7356,7 +7356,7 @@ var init_legacy_category_names = __esm(() => {
     "deep-low": "deep",
     "deep-high": "deep",
     git: "quick",
-    ultrabrain: "unspecified-high",
+    ultrabrain: "deep",
     writing: "unspecified-low"
   };
 });

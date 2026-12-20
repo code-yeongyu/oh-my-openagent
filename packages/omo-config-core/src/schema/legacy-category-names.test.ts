@@ -6,7 +6,7 @@ describe("canonicalCategoryName", () => {
   test("#given retired builtin names #when canonicalized #then they resolve to their supported categories", () => {
     expect(canonicalCategoryName("artistry")).toBe("visual-engineering")
     expect(canonicalCategoryName("git")).toBe("quick")
-    expect(canonicalCategoryName("ultrabrain")).toBe("unspecified-high")
+    expect(canonicalCategoryName("ultrabrain")).toBe("deep")
     expect(canonicalCategoryName("writing")).toBe("unspecified-low")
   })
 
@@ -98,6 +98,27 @@ describe("canonicalizeLegacyCategoryNames", () => {
     expect(result.renames.map(({ path }) => path)).toEqual([
       "teams.reviewers.members.0.category",
       "[senpi].memory.reflection.category",
+    ])
+  })
+
+  test("#given ultrabrain as a category key and value #when canonicalized #then both become deep", () => {
+    // given
+    const document = {
+      categories: { ultrabrain: { model: "legacy/model" } },
+      teams: { reviewers: { members: [{ name: "one", kind: "category", category: "ultrabrain", prompt: "go" }] } },
+    }
+
+    // when
+    const result = canonicalizeLegacyCategoryNames(document)
+
+    // then
+    expect(result.document).toEqual({
+      categories: { deep: { model: "legacy/model" } },
+      teams: { reviewers: { members: [{ name: "one", kind: "category", category: "deep", prompt: "go" }] } },
+    })
+    expect(result.renames).toEqual([
+      { canonical: "deep", dropped: false, legacy: "ultrabrain", path: "categories.ultrabrain" },
+      { canonical: "deep", dropped: false, legacy: "ultrabrain", path: "teams.reviewers.members.0.category" },
     ])
   })
 

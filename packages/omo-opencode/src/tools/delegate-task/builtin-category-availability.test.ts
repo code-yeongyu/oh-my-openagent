@@ -106,7 +106,7 @@ describe("retired category requests", () => {
     ["artistry", "anthropic/claude-fable-5-2"],
     ["writing", "anthropic/claude-sonnet-5-5"],
     ["git", "openai/gpt-6-luna-fast"],
-    ["ultrabrain", "anthropic/claude-opus-5-5"],
+    ["ultrabrain", "openai/gpt-6.3-astra"],
   ] as const) {
     test(`${category} delegates through its replacement without becoming a builtin`, async () => {
       stubProviderCache({
