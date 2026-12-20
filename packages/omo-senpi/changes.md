@@ -1,3 +1,7 @@
+## 2026-12-19 - Keep Senpi pin metadata and goldens in sync (#17300)
+
+Run the shared Senpi pin-bump command from the fast guard and the golden-refresh workflow so stale runtime build IDs fail before merge and are repaired automatically.
+
 ## 2026-12-19 - Pin Senpi 2026.12.19-12 (#17297)
 
 Regenerate the Senpi plugin bundles, lockfile, and generated artifacts with Bun 1.4.4 so OmO includes the latest merged Senpi fixes.
