@@ -2,6 +2,8 @@
 // can renew, release, end or be replaced at expiry. Expiry is boolean.
 // At most one recreation and three subsequent grants. An aborted
 // deletion is an atomic stutter. Writers eventually acquire the lock.
+// Foreground endpoint registration is process-local and intentionally outside
+// this durable-row probe; carrier.ts waits for registration before open_session.
 let phase = 2 // absent, requested, leased
 let gen = 1
 let expires = true
