@@ -2,7 +2,7 @@ import { existsSync, mkdirSync, mkdtempSync, readFileSync, realpathSync, rmSync,
 import { join } from "node:path"
 import { tmpdir } from "node:os"
 import { startFixture } from "./hosted-macos-live-apps.ts"
-import { type Json, run, until } from "./hosted-macos-live-host.ts"
+import { run, until } from "./hosted-macos-live-host.ts"
 import { type Cell, decidePidRow, echoed } from "./hosted-macos-live-pid-route-rule.ts"
 import { directInvoke, type Fixture } from "./hosted-macos-live-questions.ts"
 import { offSpaceProof, restoredSpaceProof, spaceOrder } from "./hosted-macos-live-pid-route.ts"
@@ -122,6 +122,8 @@ async function main(): Promise<number> {
   let scratch: string | undefined
   let started: Awaited<ReturnType<typeof startFixture>> | undefined
   let stopOff: (() => void) | undefined
+  let offSpaceFile: string | undefined
+  let offSpaceNeedsRestore = false
   try {
     scratch = realpathSync(mkdtempSync(join(process.env.RUNNER_TEMP ?? tmpdir(), "omo-p2-pid-route-")))
     const binary = join(scratch, "omo-p2-fixture")
@@ -161,6 +163,7 @@ async function main(): Promise<number> {
     const echoCells = echoControl.reached ? await matrix(rig, 8_310_000) : []
     const echoAnswer = decidePidRow(echoCells, echoControl, { offSpace: null })
     const spaceFile = join(scratch, "space.order")
+    offSpaceFile = spaceFile
     const off = await startFixture(binary, scratch, ["640", spaceFile], "offspace")
     stopOff = off.kill
     safeFixture(off.fixture, off.frame)
@@ -169,12 +172,14 @@ async function main(): Promise<number> {
     let offAnswer = decidePidRow([], offControl, { offSpace: null })
     if (offControl.reached) {
       const moved = await spaceOrder(spaceFile, "off")
+      offSpaceNeedsRestore = true
       const proof = offSpaceProof(moved)
       const cells = proof.proven ? await matrix(offRig, 8_410_000) : []
       offAnswer = decidePidRow(cells, offControl, {
         offSpace: { proven: proof.proven, note: "fixture-only placement" },
       })
       const restored = await spaceOrder(spaceFile, "on")
+      offSpaceNeedsRestore = false
       const restoredProof = restoredSpaceProof(restored)
       if (!restoredProof.proven) throw new Error(`fixture failed to restore its own Space: ${restoredProof.note}`)
     }
@@ -194,6 +199,13 @@ async function main(): Promise<number> {
     process.stdout.write(text)
     return 0
   } finally {
+    if (offSpaceNeedsRestore && offSpaceFile !== undefined) {
+      try {
+        await spaceOrder(offSpaceFile, "on")
+      } catch {
+        /* cleanup is best effort */
+      }
+    }
     stopOff?.()
     started?.kill()
     if (scratch !== undefined) rmSync(scratch, { recursive: true, force: true })

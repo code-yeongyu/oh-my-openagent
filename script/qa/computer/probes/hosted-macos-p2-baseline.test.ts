@@ -1,10 +1,16 @@
-import { mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs"
+import { mkdtempSync, rmSync, writeFileSync } from "node:fs"
 import { tmpdir } from "node:os"
 import { join } from "node:path"
 import { describe, expect, test } from "bun:test"
 import { assembleFragments } from "./hosted-macos-p2-baseline.ts"
 
 const baseline = new URL("./hosted-macos-p2-baseline.tsv", import.meta.url)
+const runEnv = {
+  GITHUB_SERVER_URL: "https://github.com",
+  GITHUB_REPOSITORY: "validated/repo",
+  GITHUB_RUN_ID: "1",
+  GITHUB_RUN_ATTEMPT: "1",
+}
 const valid = (image: "macos-15" | "macos-26", verdict = "CONFIRMS") =>
   [
     "row\timage\tverdict\tevidence\trun\tprobe\timage_major",
@@ -14,14 +20,22 @@ const valid = (image: "macos-15" | "macos-26", verdict = "CONFIRMS") =>
 
 describe("P2 ledger assembly", () => {
   test("assembles two actual driver-schema fragments", () => {
-    const merged = assembleFragments([valid("macos-15"), valid("macos-26")])
+    const merged = assembleFragments(
+      [valid("macos-15"), valid("macos-26")],
+      "https://github.com/validated/repo/actions/runs/1/attempts/1",
+    )
     expect(merged.split("\n")[0]).toBe("row\timage\tverdict\tevidence\trun\tprobe\timage_major")
     expect(merged.trim().split("\n")).toHaveLength(5)
   })
   test("rejects retained second header, duplicates, malformed and incomplete fragments", () => {
     expect(() => assembleFragments([valid("macos-15") + valid("macos-15"), valid("macos-26")])).toThrow()
     expect(() => assembleFragments([valid("macos-15").replace("fixture evidence", ""), valid("macos-26")])).toThrow()
-    expect(() => assembleFragments([valid("macos-15").replace("\tmacos-15\tCONFIRMS", "\tmacos-15\tUNMEASURED"), valid("macos-26")])).not.toThrow()
+    expect(() =>
+      assembleFragments([
+        valid("macos-15").replace("\tmacos-15\tCONFIRMS", "\tmacos-15\tUNMEASURED"),
+        valid("macos-26"),
+      ]),
+    ).not.toThrow()
     expect(() => assembleFragments([valid("macos-15")])).toThrow()
   })
   test("comparison rejects UNMEASURED and legacy three-column fresh data", () => {
@@ -29,11 +43,42 @@ describe("P2 ledger assembly", () => {
     try {
       const unmeasured = join(root, "unmeasured.tsv")
       writeFileSync(unmeasured, valid("macos-15", "UNMEASURED"))
-      const result = Bun.spawnSync(["bun", "hosted-macos-p2-baseline.ts", baseline.pathname, unmeasured], { cwd: import.meta.dir })
+      const result = Bun.spawnSync(["bun", "hosted-macos-p2-baseline.ts", baseline.pathname, unmeasured, unmeasured], {
+        cwd: import.meta.dir,
+        env: { ...process.env, ...runEnv },
+      })
       expect(result.exitCode).not.toBe(0)
+      const measuredBaseline = join(root, "measured-baseline.tsv")
+      writeFileSync(
+        measuredBaseline,
+        "row\timage\tverdict\n" +
+          ["post-to-pid-echo", "post-to-pid-off-space"]
+            .flatMap((row) => [row + "\tmacos-15\tCONFIRMS", row + "\tmacos-26\tCONFIRMS"])
+            .join("\n") +
+          "\n",
+      )
+      writeFileSync(join(root, "f15.tsv"), valid("macos-15"))
+      writeFileSync(join(root, "f26.tsv"), valid("macos-26"))
+      const success = Bun.spawnSync(
+        ["bun", "hosted-macos-p2-baseline.ts", measuredBaseline, join(root, "f15.tsv"), join(root, "f26.tsv")],
+        { cwd: import.meta.dir, env: { ...process.env, ...runEnv } },
+      )
+      expect(success.exitCode).toBe(0)
+      expect(new TextDecoder().decode(success.stdout)).toMatch(
+        /^row\timage\tverdict\tevidence\trun\tprobe\timage_major\n/,
+      )
+      writeFileSync(join(root, "f26.tsv"), valid("macos-26", "CONTRADICTS"))
+      const mismatch = Bun.spawnSync(
+        ["bun", "hosted-macos-p2-baseline.ts", measuredBaseline, join(root, "f15.tsv"), join(root, "f26.tsv")],
+        { cwd: import.meta.dir, env: { ...process.env, ...runEnv } },
+      )
+      expect(mismatch.exitCode).not.toBe(0)
       const legacy = join(root, "legacy.tsv")
       writeFileSync(legacy, "row\timage\tverdict\npost-to-pid-echo\tmacos-15\tCONFIRMS\n")
-      const legacyResult = Bun.spawnSync(["bun", "hosted-macos-p2-baseline.ts", baseline.pathname, legacy], { cwd: import.meta.dir })
+      const legacyResult = Bun.spawnSync(["bun", "hosted-macos-p2-baseline.ts", baseline.pathname, legacy, legacy], {
+        cwd: import.meta.dir,
+        env: { ...process.env, ...runEnv },
+      })
       expect(legacyResult.exitCode).not.toBe(0)
     } finally {
       rmSync(root, { recursive: true, force: true })
