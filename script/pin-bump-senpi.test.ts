@@ -1,12 +1,13 @@
 import { afterEach, describe, expect, test } from "bun:test"
 import { spawnSync } from "node:child_process"
-import { cpSync, mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs"
+import { cpSync, mkdirSync, mkdtempSync, readFileSync, rmSync, symlinkSync, writeFileSync } from "node:fs"
 import { tmpdir } from "node:os"
 import { join } from "node:path"
 import {
   assertSenpiLockIntegrity,
   assertSingleSenpiAiVersion,
   installCommittedSenpi,
+  isInstalledPathInsideRoot,
   updatePinManifestText,
   writeRuntimeBuildGolden,
 } from "./pin-bump-senpi.mjs"
@@ -116,6 +117,19 @@ describe("REG-016 atomic Senpi pin bump", () => {
     expect(JSON.parse(readFileSync(installedManifest, "utf8")).buildId).toBe("new-build")
   })
 
+  test("resolves symlinked root aliases before checking installed containment", () => {
+    const physicalRoot = mkdtempSync(join(tmpdir(), "reg016-root-alias-"))
+    scratch.push(physicalRoot)
+    const installed = join(physicalRoot, "node_modules/@code-yeongyu/senpi/package.json")
+    mkdirSync(join(physicalRoot, "node_modules/@code-yeongyu/senpi"), { recursive: true })
+    writeFileSync(installed, "{}")
+    const aliasRoot = join(tmpdir(), `reg016-root-alias-link-${Date.now()}`)
+    symlinkSync(physicalRoot, aliasRoot, "dir")
+    scratch.push(aliasRoot)
+    expect(isInstalledPathInsideRoot(aliasRoot, join(aliasRoot, "node_modules/@code-yeongyu/senpi/package.json"))).toBe(
+      true,
+    )
+  })
   test("fails closed when the lockfile entry or integrity is missing", () => {
     const root = mkdtempSync(join(tmpdir(), "reg016-lock-integrity-"))
     scratch.push(root)
