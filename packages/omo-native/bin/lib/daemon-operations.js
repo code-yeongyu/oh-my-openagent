@@ -243,18 +243,22 @@ function hasOwnershipEvidence(row) {
   return Array.isArray(row.generations) && row.generations.every((generation) => typeof generation?.alive === "boolean")
 }
 
+export function readEndpointOwnership(engine, socket, agentDir, env) {
+  const call = endpointCall(
+    engine,
+    ["host", "status", "--json", "--socket", socket, "--include-workers"],
+    agentDir,
+    env,
+  )
+  return isStatusExit(call.result.exitCode) && hasOwnershipEvidence(call.parsed) ? call.parsed : undefined
+}
+
 function waitForEndpoint(engine, socket, agentDir, env, timeoutSeconds, now, pause) {
   const deadline = now() + Math.max(timeoutSeconds * 1_000, hostStopBudgetMs(env))
   let polls = 0
   let latest
   while (now() <= deadline) {
-    const call = endpointCall(
-      engine,
-      ["host", "status", "--json", "--socket", socket, "--include-workers"],
-      agentDir,
-      env,
-    )
-    latest = isStatusExit(call.result.exitCode) && hasOwnershipEvidence(call.parsed) ? call.parsed : undefined
+    latest = readEndpointOwnership(engine, socket, agentDir, env)
     polls += 1
     if (latest?.claims_live === 0 && latest.generations.every((row) => row.alive === false))
       return { done: true, polls }
