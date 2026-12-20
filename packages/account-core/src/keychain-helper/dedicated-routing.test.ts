@@ -131,7 +131,7 @@ describe("sign-in storage while OmO's own keychain is active (#13116)", () => {
     expect(untouchable.touched).toBe(0)
   })
 
-  test.skipIf(process.getuid?.() === 0)(
+  test.skipIf(process.getuid?.() === 0 || process.platform === "win32")(
     "#given an active store whose folder this user cannot read (chmod 000) #when the sign-in is read or written #then it is an OmO-keychain store error naming the folder, never signed out, and nothing reaches the helper or the login keychain (#17315)",
     async () => {
       const home = mkdtempSync(join(tmpdir(), "omo-dedicated-unreadable-"))

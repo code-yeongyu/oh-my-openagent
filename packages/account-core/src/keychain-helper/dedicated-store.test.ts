@@ -5,9 +5,9 @@ import { dirname, join } from "node:path"
 import { storeOf } from "../calls/store"
 import { dedicatedStoreRoot, dedicatedStoreState } from "./dedicated-store"
 
-// #17315: the store folder is read with the real file system. root can search a 0000 folder, so the permission rows
-// prove nothing there and are skipped.
-const asRoot = process.getuid?.() === 0
+// #17315: the store folder is read with the real file system. root can search a 0000 folder and Windows ignores the
+// POSIX mode bits, so the permission rows prove nothing there and are skipped.
+const noPermissionBits = process.getuid?.() === 0 || process.platform === "win32"
 const homes: string[] = []
 const locked: string[] = []
 
@@ -37,7 +37,7 @@ describe("where the sign-in lives, read from OmO's keychain folder (#13116)", ()
     expect(dedicatedStoreState(storeHome("active").home)).toBe("active")
   })
 
-  test.skipIf(asRoot)(
+  test.skipIf(noPermissionBits)(
     "#given an active store whose folder this user cannot search (chmod 000) #then it is unreadable and still OmO's keychain, never inactive or the login keychain (#17315)",
     () => {
       const { home, root } = storeHome("active")
@@ -47,7 +47,7 @@ describe("where the sign-in lives, read from OmO's keychain folder (#13116)", ()
     },
   )
 
-  test.skipIf(asRoot)(
+  test.skipIf(noPermissionBits)(
     "#given a store whose parent folder this user cannot search #then it is unreadable, never absent (#17315)",
     () => {
       const { home, root } = storeHome("active")
