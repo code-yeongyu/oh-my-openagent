@@ -181,7 +181,7 @@ describe("builtin category chains run at a thinking level the model accepts (#93
 
     // when: two loads per category, the way a live session revalidates on every reload
     const started: Session[] = []
-    for (const category of ["quick", "unspecified-low", "unspecified-high", "visual-engineering", "artistry"]) {
+    for (const category of ["quick", "unspecified-low", "unspecified-high", "visual-engineering"]) {
       started.push(await startCategoryChild(machine, category))
       started.push(await startCategoryChild(machine, category))
     }

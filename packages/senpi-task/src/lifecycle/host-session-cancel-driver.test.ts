@@ -11,6 +11,112 @@ afterEach(cleanupProjects)
 const drainMicrotasks = (): Promise<void> => new Promise((resolve) => setImmediate(resolve))
 
 describe("the host-session cancel driver", () => {
+  for (const at of ["listing", "close"] as const) {
+    test(`#given the first ${at} is in flight #when the engine shuts down #then only a successor may finish the durable stop (#17202)`, async () => {
+      // given
+      const taskId = "st_0d00000a"
+      const waiting = Promise.withResolvers<void>()
+      const resume = Promise.withResolvers<void>()
+      let closes = 0
+      const harness = cancelHarness({
+        taskId,
+        deps: {
+          hostSessionClose: async () => {
+            closes++
+            if (at === "close") {
+              waiting.resolve()
+              await resume.promise
+            }
+          },
+        },
+      })
+      harness.fixture.hostSessionProbe.sessionLiveness = async () => {
+        if (at === "listing") {
+          waiting.resolve()
+          await resume.promise
+        }
+        return "live"
+      }
+      const pending = harness.engine.cancelTask(taskId)
+      await within(waiting.promise, `the first ${at}`)
+
+      // when
+      harness.lifecycle.dispose?.()
+      resume.resolve()
+      const result = await within(pending, "old stop returning")
+
+      // then
+      expect(closes).toBe(at === "close" ? 1 : 0)
+      expect(result.kind).toBe("cancel_pending")
+      expect(harness.store.load(taskId)?.status).toBe("running")
+      expect(harness.store.load(taskId)?.cancel_requested).toBeDefined()
+      expect(eventsOf(harness, "host_session_closed")).toEqual([])
+      expect(eventsOf(harness, "cancelled")).toEqual([])
+      expect(eventsOf(harness, "destroyed")).toEqual([])
+    })
+  }
+
+  test("#given an exhausted retry schedule #when a second cancellation reaches the host #then it drives the original obligation once (#11793)", async () => {
+    // given
+    const taskId = "st_0d000007"
+    const harness = cancelHarness({ taskId, deferredRetryBackoffMs: [10] })
+    const exhausted = harness.nextSettlement()
+    await harness.engine.cancelTask(taskId, "original")
+    await within(exhausted, "the first driver's settlement")
+    harness.view.present = false
+
+    // when
+    const outcome = await harness.engine.cancelTask(taskId, "repeat")
+
+    // then
+    expect(outcome.kind).toBe("cancelled")
+    expect(eventsOf(harness, "cancel_requested")).toHaveLength(1)
+    expect(eventsOf(harness, "destroyed")).toHaveLength(1)
+    expect(harness.store.load(taskId)?.error_message).toBe("original")
+  })
+
+  test("#given a late refusal #when the backoff is still running #then no second close starts until it finishes (#11793)", async () => {
+    // given
+    const wait = Promise.withResolvers<void>()
+    const waiting = Promise.withResolvers<void>()
+    const answer = Promise.withResolvers<void>()
+    let closes = 0
+    const taskId = "st_0d000008"
+    const harness = cancelHarness({
+      taskId,
+      deps: {
+        hostCloseTimeoutMs: 0,
+        hostSessionClose: () => (++closes === 1 ? answer.promise : Promise.resolve()),
+        hostRetry: {
+          maxDrainAttempts: 1,
+          defaultRetryAfterMs: 0,
+          daemonLossBackoffMs: [],
+          deferredRetryBackoffMs: [10],
+          wait: () => {
+            waiting.resolve()
+            return wait.promise
+          },
+        },
+      },
+    })
+    harness.fixture.daemon.hold(harness.record.host_session?.session_path ?? "")
+    const settled = harness.nextSettlement()
+    await harness.engine.cancelTask(taskId)
+    await within(waiting.promise, "the first backoff")
+
+    // when
+    answer.reject(new Error("close refused"))
+    await drainMicrotasks()
+    const beforeRelease = closes
+    wait.resolve()
+    await within(settled, "the retry driver's settlement")
+
+    // then
+    expect(beforeRelease).toBe(1)
+    expect(closes).toBe(2)
+    expect(eventsOf(harness, "destroyed")).toHaveLength(1)
+  })
+
   test("#given the named generation exits during the first backoff #when the driver retries #then the child is cancelled and the stop settles once", async () => {
     // given
     let harnessView: { present: boolean } | undefined
@@ -87,6 +193,36 @@ describe("the host-session cancel driver", () => {
       expect(eventsOf(harness, "destroyed")).toEqual([])
     })
   }
+
+  test("#given a pending close racing a backoff #when disposal precedes the reply #then the old driver cannot finish a cancel (#17202)", async () => {
+    // given
+    const taskId = "st_0d000009"
+    const answer = Promise.withResolvers<void>()
+    const waiting = Promise.withResolvers<void>()
+    const backoff = Promise.withResolvers<void>()
+    const harness = cancelHarness({
+      taskId,
+      deferredRetryBackoffMs: [10],
+      onWait: () => waiting.resolve(),
+      gateWait: () => backoff.promise,
+      deps: { hostCloseTimeoutMs: 0, hostSessionClose: () => answer.promise },
+    })
+    harness.fixture.daemon.hold(harness.record.host_session?.session_path ?? "")
+    expect((await harness.engine.cancelTask(taskId)).kind).toBe("cancel_pending")
+    await within(waiting.promise, "entering the backoff")
+
+    // when
+    harness.lifecycle.dispose?.()
+    answer.resolve()
+    await drainMicrotasks()
+    backoff.resolve()
+    await drainMicrotasks()
+
+    // then
+    expect(harness.store.load(taskId)?.status).toBe("running")
+    expect(eventsOf(harness, "destroyed")).toEqual([])
+    expect(harness.stopSettlements).toEqual([])
+  })
 
   test("#given a close that never answers #when the backoff runs out #then the session was opened once and the stop settles once", async () => {
     // given

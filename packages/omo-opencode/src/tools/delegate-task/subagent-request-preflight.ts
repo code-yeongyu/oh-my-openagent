@@ -9,7 +9,7 @@ function buildSisyphusJuniorError(categoryExamples: string): string {
   const exampleHint =
     categoryExamples.trim() !== ""
       ? `Use category parameter instead (e.g., ${categoryExamples}).`
-      : `Use the category parameter instead (pick one of: quick, deep, ultrabrain, visual-engineering, artistry, writing).`
+      : `Use the category parameter instead (pick one of: quick, deep, visual-engineering, unspecified-low, unspecified-high).`
 
   return `Cannot use subagent_type="${SISYPHUS_JUNIOR_AGENT}" directly. ${exampleHint}
 

@@ -60,6 +60,8 @@
         // rule modules are its static imports and stay reachable (and flaggable) through this entry (#14208)
         "script/oxlint/testing.ts",
         "script/patch-node-require-shim.ts",
+        // package.json's pin-bump:senpi command executes this transaction by path (#16952).
+        "script/pin-bump-senpi.mjs",
         "script/preflight-trust.mjs",
         "script/print-release-notes.ts",
         "script/published-install-smoke.mjs",
@@ -79,6 +81,9 @@
         // run by path as the computer-use v3 corpus replay driver
         "script/qa/computer/replay.ts",
         "script/qa/computer/sentinel/sentinel.ts",
+        // run by path as the dependency-audit CLIs (script/qa/dependency-audit/README.md)
+        "script/qa/dependency-audit-capture.ts",
+        "script/qa/dependency-audit-compare.ts",
         // run by path as the live GNOME Wayland window-input QA (docs/guide/computer-use.md)
         "script/qa/desktop/gnome.ts",
         "script/qa/desktop/hyprland.ts",
@@ -98,6 +103,7 @@
         // loaded by path into every X1a world process (NODE_OPTIONS --import, BUN_OPTIONS --preload)
         "script/qa/sdk-proof/world/loopback-guard.mjs",
         // ci.yml's generated-artifacts job runs it by path (#16952)
+        "script/reconcile-release-state.ts",
         "script/regenerate-generated.ts",
         "script/release-announce.ts",
         "script/release-desktop-engine-target.ts",
@@ -121,6 +127,8 @@
         "script/stats.ts",
         "script/sync-lazycodex-marketplace.ts",
         "script/test-fast.ts",
+        // Executed by the behavioral stale-runtime-build fixture and usable as a local repair command (#16952).
+        "script/update-senpi-runtime-build.mjs",
         "script/verify-npm-payload.mjs",
         "script/verify-omo-ai-payload.mjs",
         // run by path from publish.yml's publish-wrapper job before the oh-my-openagent publish
@@ -173,28 +181,6 @@
         "script/preflight-trust.d.mts",
         // pre-existing at origin dev 4686e425b5: a file nothing imports or runs
         "script/published-install-smoke.d.mts",
-        // pre-existing at origin dev 4686e425b5: a file nothing imports or runs
-        "script/qa/dependency-audit-capture.ts",
-        // pre-existing at origin dev 4686e425b5: a file nothing imports or runs
-        "script/qa/dependency-audit-compare.ts",
-        // pre-existing at origin dev 4686e425b5: a file nothing imports or runs
-        "script/qa/dependency-audit/changelog.ts",
-        // pre-existing at origin dev 4686e425b5: a file nothing imports or runs
-        "script/qa/dependency-audit/graph.ts",
-        // pre-existing at origin dev 4686e425b5: a file nothing imports or runs
-        "script/qa/dependency-audit/inventory.ts",
-        // pre-existing at origin dev 4686e425b5: a file nothing imports or runs
-        "script/qa/dependency-audit/model-server.ts",
-        // pre-existing at origin dev 4686e425b5: a file nothing imports or runs
-        "script/qa/dependency-audit/providers.ts",
-        // pre-existing at origin dev 4686e425b5: a file nothing imports or runs
-        "script/qa/dependency-audit/rpc.ts",
-        // pre-existing at origin dev 4686e425b5: a file nothing imports or runs
-        "script/qa/dependency-audit/session-cases.ts",
-        // pre-existing at origin dev 4686e425b5: a file nothing imports or runs
-        "script/qa/dependency-audit/startup.ts",
-        // pre-existing at origin dev 4686e425b5: a file nothing imports or runs
-        "script/qa/dependency-audit/webfetch.ts",
         // pre-existing at origin dev 4686e425b5: a file nothing imports or runs
         "script/qa/desktop/macos.ts",
         // pre-existing at origin dev 4686e425b5: a file nothing imports or runs
@@ -328,12 +314,10 @@
     "script/package-log-blocks.ts": ["combineFragments"],
     // pre-existing at origin dev 4686e425b5: unused export(s) main
     "script/preflight-trust.mjs": ["main"],
-    // pre-existing at origin dev 4686e425b5: unused export(s) compareDirectories
-    "script/qa/dependency-audit/comparison.ts": ["compareDirectories"],
-    // pre-existing at origin dev 4686e425b5: unused export(s) captureSchema, wireSchema, assistantSchema
-    "script/qa/dependency-audit/contracts.ts": ["captureSchema", "wireSchema", "assistantSchema"],
-    // pre-existing at origin dev 4686e425b5: unused export(s) FIXTURES, requireSuccess, execute, hashFile, createRuntime, writeModels, normalized, disposeRuntime
-    "script/qa/dependency-audit/runtime.ts": ["FIXTURES", "requireSuccess", "execute", "hashFile", "createRuntime", "writeModels", "normalized", "disposeRuntime"],
+    // pre-existing at origin dev 4686e425b5: unused export(s) captureSchema
+    "script/qa/dependency-audit/contracts.ts": ["captureSchema"],
+    // pre-existing at origin dev 4686e425b5: unused export(s) FIXTURES
+    "script/qa/dependency-audit/runtime.ts": ["FIXTURES"],
     // pre-existing at origin dev 4686e425b5: unused export(s) STOP_CHORD
     "script/qa/desktop/linux/engine.ts": ["STOP_CHORD"],
     // pre-existing at origin dev 4686e425b5: unused export(s) RUN_MARKER

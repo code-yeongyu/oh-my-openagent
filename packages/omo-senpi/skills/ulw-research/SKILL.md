@@ -28,14 +28,14 @@ This skill is authored against the native senpi task + team tool surface. You co
 | Send work / a lead / a debate round to a member | `task_send` | `to: "<member>"`, `team_run_id`, `message`, optional `summary` |
 | Collect member replies | injected notifications | replies auto-inject as they arrive — keep working or end your turn |
 | Track shared research state | `task_create` / `task_list` / `task_update` / `task_get` | lead-only team tasklist |
-| Spawn a bounded recon / expansion / verification lane | `task` | `prompt` + `subagent_type: "explore" \| "librarian"` or a `category`; `run_in_background: true`; optional `load_skills`, `name` |
+| Spawn a bounded research or verification lane | `task` | `prompt` + `subagent_type: "explore"` or a `category`; `run_in_background: true`; optional `load_skills`, `name` |
 | Read a finished lane back | `task_output` | task id or name |
 | End a lane | `task_cancel` | — |
 | Disband the team at the end | `team_delete` | `team_run_id`, `force: true` |
 
 **Deferred tools: `team_create`, `team_delete`, `task_create`, `task_list`, `task_get`, `task_update`, `task_cancel`.** They are left out of your first tool list on purpose; their absence there does not mean they are unavailable. Call each one by name and that first call activates it (or run `tool_search "create team"` first). Only an error returned by a real `team_create` call means the team cannot be created.
 
-Members receive your mail as injected follow-ups inside their child process; they report to you with `task_send({ to: "lead", message: "..." })`. You are the information broker — members never see each other's replies except through what you relay. The curated agents (`explore`, `librarian`, `plan-consultant`, `plan-reviewer`) are read-only, in-process, and REJECTED as team members: route them through `task` lanes, never through `team_create`.
+Members receive your mail as injected follow-ups inside their child process; they report to you with `task_send({ to: "lead", message: "..." })`. Members see each other's replies only through what you relay. The curated agents (`explore`, `plan-consultant`, `plan-reviewer`) are read-only, in-process, and REJECTED as team members: route them through `task` lanes, never through `team_create`.
 
 ## Authority while active
 
@@ -80,7 +80,7 @@ Observation candidates, claim candidates, and EXPAND leads travel back from memb
 
 ## Execution references
 
-- **X / social (`x_search`, only when xAI is connected).** Run `tool_search "X posts"` first; if `x_search` activates, read the x-search skill and run the lane with its rules: from_date >= yesterday for time-sensitive topics (widen to 7 days), allowed_x_handles for the trusted accounts the brief names, latest/recent phrasing with since:/from:/filter: operators, 2-3 split searches (by handle, by keyword), one x_search call per search; give the lane to a `librarian` lane or a category member (curated explore cannot call it); record the `Queries used:` trailer as provenance and reconcile every X-only claim against the web lane before it enters the claim graph. If `tool_search` finds nothing, xAI is not connected: record `x_search: unavailable` in the brief and skip the lane.
+- **X / social (`x_search`, only when xAI is connected).** Run `tool_search "X posts"` first; if `x_search` activates, read the x-search skill and assign `explore` or a category member: from_date >= yesterday for time-sensitive topics (widen to 7 days), allowed_x_handles for the trusted accounts the brief names, latest/recent phrasing with since:/from:/filter: operators, 2-3 split searches (by handle, by keyword), one x_search call per search. Record the `Queries used:` trailer as provenance and reconcile every X-only claim against the web lane before it enters the claim graph. If `tool_search` finds nothing, record `x_search: unavailable` in the brief and skip the lane.
 
 Read [research-collection.md](references/research-collection.md) before scoping or collecting sources, then [research-delivery.md](references/research-delivery.md) before verification, synthesis, and delivery. These references continue this skill in phase order; their requirements remain binding.
 

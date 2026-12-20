@@ -49,6 +49,8 @@
         // plugin lists it as an exports-unchecked entry and its exports would go unchecked without this row
         "test/doctor-golden.test-support.ts",
         "test/keychain-helper.test-support.ts",
+        // Compiled by path for both sides of the macOS account upgrade test.
+        "test/fixtures/keychain-upgrade/entry.ts",
         // the SDK root and member devices the memory-sync definition-of-done SDK cases drive (#10178): a test-support module, so
         // knip's test plugin lists it as an exports-unchecked entry and its exports would go unchecked without this row
         "test/sdk-sync-dod.test-support.ts",

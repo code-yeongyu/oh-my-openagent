@@ -29,6 +29,7 @@ export interface HandleRecoveryHost {
   port(): HostSessionPort
   identity(): HostSessionIdentity
   alive(): boolean
+  detached(): boolean
   turnSettled(): boolean
   adopt(next: HostSessionReattached): void
   turnResumed(): void
@@ -90,9 +91,17 @@ export function createHandleRecovery(host: HandleRecoveryHost): HandleRecovery {
     }
   }
 
-  const endLate = (answer: ReattachAnswer): void => {
+  // A detached parent no longer owns a session it rejoined. Release just the connection.
+  // A fresh reopen, in contrast, started a child that this recovery must still end (#17202).
+  const endLate = async (answer: ReattachAnswer): Promise<void> => {
     if (answer === undefined || "refused" in answer) return
-    void host.endOnHost(answer.client)
+    if (answer.attached && host.detached()) {
+      await answer.client.detach().catch((error: unknown) => {
+        log("senpi-task late recovery detach failed", { taskId: host.taskId, error: String(error) })
+      })
+      return
+    }
+    await host.endOnHost(answer.client)
   }
 
   // The runner's reattach, raced against the bound. A connection that arrives after the child stopped
@@ -100,15 +109,15 @@ export function createHandleRecovery(host: HandleRecoveryHost): HandleRecovery {
   const boundedReattach =
     (reattach: HostSessionReattach, bound: RecoveryBound): HostSessionReattach =>
     async (lost) => {
-      const attempt = reattach(lost, bound.isExpired)
+      const attempt = reattach(lost, () => bound.isExpired() || host.detached())
       const winner = await Promise.race([attempt, bound.expired])
       if (winner === "expired" || bound.isExpired()) {
         void attempt.then(endLate, () => undefined)
-        if (host.stopRequested()) host.stopUnreached()
+        if (host.stopRequested() && !host.detached()) host.stopUnreached()
         return undefined
       }
       if (host.stopRequested() && winner !== undefined && !("refused" in winner)) {
-        await host.endOnHost(winner.client)
+        await endLate(winner)
         return undefined
       }
       return winner
