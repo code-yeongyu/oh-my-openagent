@@ -13,7 +13,7 @@ import {
 import type { HelperAccess } from "./access"
 import { A, API, credentials } from "./fake-keychain.test-support"
 import { dedicatedFake } from "./dedicated-fake.test-support"
-import { dedicatedStoreRoot, dedicatedStoreState } from "./dedicated-store"
+import { type DedicatedStoreState, dedicatedStoreRoot, dedicatedStoreState } from "./dedicated-store"
 
 // #13116 design r2 finding 1: with OmO's own keychain active nothing reaches the login keychain, through the helper or
 // around it; with it inactive the helper requests are exactly today's.
@@ -32,7 +32,11 @@ const untouchable: SecretApi & { touched: number } = {
   },
 }
 
-const storeOn = (access: () => Promise<HelperAccess>, dedicated: () => boolean, secrets: SecretApi = untouchable) =>
+const storeOn = (
+  access: () => Promise<HelperAccess>,
+  dedicated: () => DedicatedStoreState,
+  secrets: SecretApi = untouchable,
+) =>
   createCredentialStore(API, {
     secrets,
     platform: "darwin",
@@ -48,7 +52,7 @@ describe("sign-in storage while OmO's own keychain is active (#13116)", () => {
     untouchable.touched = 0
     const store = storeOn(
       async () => fake.access,
-      () => true,
+      () => "active",
     )
     await store.write(credentials, "fresh-sign-in")
     expect(fake.omo.items.has(A)).toBe(true)
@@ -64,7 +68,7 @@ describe("sign-in storage while OmO's own keychain is active (#13116)", () => {
     untouchable.touched = 0
     const store = storeOn(
       async () => ({ kind: "missing" }),
-      () => true,
+      () => "active",
     )
     await expect(store.read()).rejects.toThrow(/keychain helper is missing/)
     await expect(store.write(credentials)).rejects.toBeInstanceOf(CredentialStoreError)
@@ -75,7 +79,7 @@ describe("sign-in storage while OmO's own keychain is active (#13116)", () => {
     const fake = dedicatedFake({ state: "inactive" })
     const store = storeOn(
       async () => fake.access,
-      () => true,
+      () => "active",
     )
     await expect(store.read()).rejects.toThrow(/turned off while omo was using it/)
   })
@@ -88,7 +92,7 @@ describe("sign-in storage while OmO's own keychain is active (#13116)", () => {
     }
     const store = storeOn(
       async () => old,
-      () => true,
+      () => "active",
     )
     await expect(store.read()).rejects.toThrow(/older than this omo/)
   })
@@ -99,7 +103,7 @@ describe("sign-in storage while OmO's own keychain is active (#13116)", () => {
     untouchable.touched = 0
     const store = storeOn(
       async () => fake.access,
-      () => true,
+      () => "active",
     )
     expect(await store.read()).toBeNull()
     await store.write(credentials, "fresh-sign-in")
@@ -116,7 +120,7 @@ describe("sign-in storage while OmO's own keychain is active (#13116)", () => {
     untouchable.touched = 0
     const store = storeOn(
       async () => fake.access,
-      () => true,
+      () => "active",
     )
     const failure = await store.clear().then(
       () => null,
@@ -161,7 +165,7 @@ describe("sign-in storage while OmO's own keychain is active (#13116)", () => {
     const fake = dedicatedFake()
     const store = storeOn(
       async () => fake.access,
-      () => false,
+      () => "inactive",
     )
     await store.write(credentials, "fresh-sign-in")
     expect((await store.read())?.device.id).toBe(credentials.device.id)

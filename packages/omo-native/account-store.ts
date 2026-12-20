@@ -11,7 +11,11 @@ import {
 import { AUDIT_UNAVAILABLE_NOTE, processCustodyLog } from "../account-core/src/calls/custody-log"
 import { desktopRuntimeCandidates } from "../account-core/src/keychain-helper/creator-handoff"
 import { helperAccess } from "../account-core/src/keychain-helper/darwin-backend"
-import { dedicatedStoreRoot, dedicatedStoreState } from "../account-core/src/keychain-helper/dedicated-store"
+import {
+  dedicatedStoreRoot,
+  dedicatedStoreState,
+  dedicatedStoreUnreadable,
+} from "../account-core/src/keychain-helper/dedicated-store"
 import { ACCOUNT_EXIT } from "./account-show"
 
 // `omo account store status|enable|disable [--discard]` (#13116): the opt-in OmO keychain for a Mac whose login
@@ -49,7 +53,14 @@ export async function runAccountStore(deps: AccountStoreDependencies, flags: rea
   }
   const port = storeSwitchPort(deps)
   if (verb === "status") {
-    deps.output(JSON.stringify(storeStatus(port)))
+    const status = storeStatus(port)
+    // #17315: a store this user cannot read is a refusal, never "the login keychain": exit 9, named, with the fix.
+    if (status.state === "unreadable") {
+      deps.error(`omo account store: ${dedicatedStoreUnreadable()}`)
+      deps.output(JSON.stringify({ ...status, error: "store-unreadable" }))
+      return ACCOUNT_EXIT.storeUnavailable
+    }
+    deps.output(JSON.stringify(status))
     return ACCOUNT_EXIT.ok
   }
   if (verb === "disable") {

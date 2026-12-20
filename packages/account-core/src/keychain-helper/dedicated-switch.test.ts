@@ -67,7 +67,9 @@ describe("turning OmO's own keychain off (#13116)", () => {
   test("#given a login keychain that cannot take the sign-in (missing, not locked) #when disabled #then it refuses, says nothing changed with the way out, and the store keeps the sign-in (#17315)", async () => {
     const fake = dedicatedFake({ state: "active", loginUnusable: true })
     fake.omo.put(A, "dummy-sign-in", "helper")
-    await expect(switcherFor(fake).disable(false)).rejects.toThrow(/nothing was changed[\s\S]*omo account store disable --discard/)
+    await expect(switcherFor(fake).disable(false)).rejects.toThrow(
+      /nothing was changed[\s\S]*omo account store disable --discard/,
+    )
     expect(fake.state()).toBe("active")
     expect(fake.omo.items.get(A)?.value).toBe("dummy-sign-in")
     expect(fake.calls.some((call) => call.verb === "store-deactivate")).toBe(false)
