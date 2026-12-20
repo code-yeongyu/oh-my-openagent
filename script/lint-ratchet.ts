@@ -146,14 +146,7 @@ export const lint = (root: string): Lint => {
     const batch = files.slice(start, start + 2000)
     // --no-ignore: no .eslintignore entry, --ignore-path or --ignore-pattern may hide a file and drop
     // its counts silently. The only exclusions are ratchetedFiles and countsTowardRatchet above.
-    const result = run(root, NodePath.join(root, "node_modules/.bin/oxlint"), [
-      "--no-ignore",
-      "-c",
-      CONFIG,
-      "--format",
-      "json",
-      ...batch,
-    ])
+    const result = run(root, "bun", ["lint", "--no-script", "--no-ignore", "-c", CONFIG, "--format", "json", ...batch])
     if (result.error !== undefined || (result.status !== 0 && result.status !== 1))
       throw new Error(`oxlint failed (status ${String(result.status)}): ${result.stderr}`)
     const parsed: { readonly diagnostics: readonly Diagnostic[]; readonly number_of_files: number } = JSON.parse(

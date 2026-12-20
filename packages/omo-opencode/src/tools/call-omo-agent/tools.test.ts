@@ -33,9 +33,7 @@ function createFailingMockCtx(error: Error = new Error("API unavailable")): Plug
   }
 }
 
-const DEFAULT_AGENTS = [
-  { name: "explore", mode: "subagent" },
-]
+const DEFAULT_AGENTS = [{ name: "explore", mode: "subagent" }]
 
 const assertCanSpawnMock = mock(() => Promise.resolve(undefined))
 const reserveCommitMock = mock(() => 1)

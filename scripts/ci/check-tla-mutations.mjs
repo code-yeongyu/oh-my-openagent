@@ -1,0 +1,212 @@
+#!/usr/bin/env node
+import assert from "node:assert/strict"
+import { readFileSync } from "node:fs"
+import { isAbsolute } from "node:path"
+import { flatAdoptionMutations } from "./flat-adoption-mutations.mjs"
+import { pathToFileURL } from "node:url"
+import { autoModeMutations } from "./auto-mode-mutations.mjs"
+
+// #17383: Change one transition at a time. Require both the property and the action that exposes the fault.
+const faults = {
+  "omo-native-bun-runtime": [
+    ['const choice = pinnedNode ? "node" : request', "const choice = request", "noBounce", "enterChild"],
+    ['outcome = "run-bun"', 'outcome = "stay"', "compatibleBunTakesOver", "launch"],
+    [
+      "  child = true",
+      '  if (outcome === "run-node") return\n  child = true',
+      "launchSettles",
+      "launch",
+      "liveness-violation",
+    ],
+  ],
+  "omo-native-child": [
+    ['if (signal !== "interrupt") forward(signal)', "forward(signal)", "interruptNotRepeated", "notify"],
+    ['if (timer === "none") timer = signal', "timer = signal", "firstShutdownOwnsGrace", "notify"],
+    ["listeners = false\n  timer", "listeners = true\n  timer", "cleanupOnSettlement", "spawn"],
+    ['if (result !== "waiting") return', "", "oneCompletion", "finish"],
+    ["settle(pipeExit)", "settle(outcome)", "retainsExitDuringDrain", "finish"],
+    ["listeners = !win32", "listeners = true", "windowsOnlyWaits", "spawn"],
+    ["    forward(signal)\n    return", "    return", "relayAndShutdownForwarded", "notify"],
+    ["reported = timer", 'reported = "term"', "expiryReportsOriginal", "expire"],
+    ["if (!started) return", "if (!started || windows) return", "completes", "exitWithOpenPipe", "liveness-violation"],
+  ],
+  "omo-native-drain": [
+    ["if (!complete || (!tui", "if ((!tui", "inventoryBeforeDispatch", "list"],
+    ["!socket && (online || generation || claims)", "!socket && online", "inventoryBeforeDispatch", "list"],
+    ["if (valid && !generation && !claims)", "if (!generation && !claims)", "requiresEvidence", "poll"],
+    ["if (valid && !generation && !claims)", "if (valid && !claims)", "requiresEvidence", "poll"],
+    ["if (valid && !generation && !claims)", "if (valid && !generation)", "requiresEvidence", "poll"],
+    [
+      "if (valid && !generation && !claims)",
+      'if (valid && status === "ok" && !generation && !claims)',
+      "emptyReportEndsWait",
+      "poll",
+    ],
+    ["else if (tui || (", "else if ((", "targetOnlyOwnedOrReachable", "list"],
+    ['if (result === "other_failure")', 'if (result !== "other_failure")', "hardRefusalStops", "request"],
+    ["if (expired) {", "if (polls === 2) {", "deadlineStopsPolling", "poll"],
+    [
+      'if (phase !== "wait") return',
+      'if (phase !== "wait" || polls === 1) return',
+      "settles",
+      "poll",
+      "liveness-violation",
+    ],
+    ["else if (!owned)", "else if (!reachable)", "alreadyNeedsEmptyListing", "request"],
+  ],
+  "workpool-ack-reconcile": [["offerCount++", "offerCount += 2", "oneOfferPerGeneration", "cancel"]],
+  "omo-native-versioned-install": [
+    ['else if (busy) finish("busy")', "", "refusedWithoutStaging", "prepare"],
+    [
+      'if (!bun) finish("no_bun")',
+      'if (!bun) { marked = false; finish("no_bun") }',
+      "refusedWithoutStaging",
+      "prepare",
+    ],
+    ["      marked = false", "", "stageLifetime", "prepare"],
+    ["if (reusable) {", 'if (existing === "passesMarked") {', "adoptWithoutInstall", "prepare"],
+    ["  staging = false", "  staging = true", "stageLifetime", "install"],
+    ['aborted ? "stopped_install" : "install_failed"', '"install_failed"', "installFailureClassified", "install"],
+    [
+      '    versions = versions.filter((dir) => dir !== "target")\n    finish("wrong_version")',
+      '    finish("wrong_version")',
+      "rejectedTargetSetAside",
+      "probe",
+    ],
+    ['  phase = "probe"', '  switched = true\n  phase = "probe"', "switchRequiresProof", "install"],
+    ["  if (aborted) {", "  if (false) {", "stopKeepsTarget", "publish"],
+    ["  switched = true", '  switched = true\n  versions = ["target"]', "keepsRollback", "publish"],
+    ['  phase = "confirm"', '  finish("updated")', "finalVersionDecides", "publish"],
+    [
+      "  launcher = matches",
+      '  if (aborted) { finish("stopped_before_switch"); return }\n  launcher = matches',
+      "publishedAnswer",
+      "confirm",
+    ],
+    ['finish(matches ? "updated" : "not_on_path")', 'finish("updated")', "finalVersionDecides", "confirm"],
+    [
+      'if (phase !== "confirm") return',
+      'if (phase !== "confirm" || aborted) return',
+      "settles",
+      "cancel",
+      "liveness-violation",
+    ],
+  ],
+  "omo-native-flat-adoption": flatAdoptionMutations,
+  "remote-watch-stop": [
+    [
+      "if (stopAt === 1) release()\n  if (done) return",
+      "if (stopAt === 1) release()",
+      "noCallbacksAfterStop",
+      "records",
+    ],
+  ],
+  "remote-watch-shared": [["refs += 1", "refs += 0", "poolBalances", "continueRecovery"]],
+  "remote-watch-backlog": [["readsAnyway ? [] : [4]", "readsAnyway ? [] : [4, 4]", "onePendingForcedRead", "overflow"]],
+  "attach-history": [
+    [
+      "history[0] < 0 ? [history[0], ...history.slice(2)] : history.slice(1)",
+      "history.slice(1)",
+      "snapshotIsFirst",
+      "record",
+    ],
+  ],
+  "remote-watch-boundary": [["if (seq >= 257)", "if (seq > 257)", "atMostOncePerAttach", "replay"]],
+  "remote-watch-compaction": [["if (seq <= high)", "if (seq < high)", "noDuplicateStatus", "replay"]],
+  "omo-native-setup": [
+    ['phase = "replan"', 'phase = "consent"', "choicesUseCurrentProviders", "consent"],
+    ['if (all || answer === "apply")', 'if (all || answer !== "error")', "needsApproval", "consent"],
+    ['if (all || answer === "apply")', 'if (answer === "apply")', "blanketNeverSkips", "consent"],
+    ["if (failed) {", "if (failed) {\n    applied++", "countsOnlyCompleted", "write"],
+    ["reported = applied", "reported = 0", "preservesProgress", "interrupt"],
+    ['fault("stopped")', 'phase = "failed"', "stopEndsApply", "interrupt"],
+    ['phase = empty ? "ok" : "consent"', 'phase = "consent"', "noEmptyPrompt", "replan"],
+    ["skipped++", "skipped += 0", "accountsForBothStages", "replan"],
+    [
+      'if (phase !== "write") return',
+      'if (phase !== "write" || stage === "model-choices") return',
+      "finishes",
+      "consent",
+      "liveness-violation",
+    ],
+    ["providerDone = true", "providerDone = false", "choicesUseCurrentProviders", "write"],
+  ],
+  "remote-watch-recovery": [["if (!loss) losses++", "losses++", "oneLoss", "handleFailure"]],
+  "remote-watch-relocation": [
+    ["const restarted = reason === 1", "const restarted = false", "restartOnFirstSuccess", "reply"],
+  ],
+  "wake-fence": [
+    ["if (attempts === 3)", "if (attempts === 4)", "retryBudget", "release"],
+    ["phase === 0 || deferred || grants === 4", "phase === 0 || grants === 4", "waitUntilDue", "startOrTakeOver"],
+  ],
+  "wake-probe": [["gen !== seen || !expires", "gen !== seen", "neverTakeLive", "commit"]],
+  "omo-native-rollback": [
+    ["!present && !storeFlag && !allowMissing", "!present && !storeFlag", "coverageGate", "discover"],
+    ["!present && !storeFlag && !allowMissing", "false", "coverageGate", "discover"],
+    ["if (plans === 2)", "if (plans === 1)", "planAllFirst", "plan"],
+    ["if (checked === distinct)", "if (checked === 1)", "preflightAll", "status"],
+    ["if (checked === distinct)", "if (checked === 2)", "checkOnce", "status"],
+    ['if (result !== "dead")', 'if (result === "generation" || result === "claim")', "refuseUnverified", "status"],
+    ['if (result !== "dead")', 'if (result === "unknown")', "refuseUnverified", "status"],
+    ["if (!preview) writes++", "writes++", "dryRunNeverWrites", "migrate"],
+    ["if (calls === 2)", "if (calls === 1)", "visitBoth", "migrate"],
+    [
+      'if (phase !== "migrate") return',
+      'if (phase !== "migrate" || calls === 1) return',
+      "settles",
+      "migrate",
+      "liveness-violation",
+    ],
+  ],
+  "thread-handover": [["owner === 0 || owner === 1", "owner >= 0", "onlyCommittedTargetSucceeds", "apply"]],
+  "task-auto-mode": autoModeMutations,
+  "task-steering-combined": [['queue = "ab"', 'queue = "b"', "noLoss", "enqueueLater"]],
+  "task-isolation-combined": [["slot = false", "slot = true", "released", "complete"]],
+  "memory-subscription-stream": [
+    [
+      "need || !connected || advertised > applied",
+      "!connected || advertised > applied",
+      "startupPullAttempted",
+      "beginCycle",
+    ],
+  ],
+}
+
+const { models } = JSON.parse(readFileSync("specs/tla/manifest.json", "utf8"))
+assert.ok(models.length > 0, "No models registered")
+assert.deepEqual(
+  models.map(({ id }) => id).sort(),
+  Object.keys(faults).sort(),
+  "Expected controls for every registered model and no extras",
+)
+
+const modulePath = process.env.TLA_PACKAGE_PATH ?? "tla"
+const tla = await import(isAbsolute(modulePath) ? pathToFileURL(modulePath).href : modulePath)
+
+async function check(source, fileName, checkDeadlock) {
+  const compiled = await tla.compile({ source, fileName })
+  const options = { ...compiled, workers: 1 }
+  if (checkDeadlock === true) {
+    options.config = { ...tla.parseConfig(compiled.config), checkDeadlock: true }
+  }
+  return tla.check(options)
+}
+
+for (const { id, spec, checkDeadlock } of models) {
+  assert.ok(faults[id].length > 0, `${id}: no mutations`)
+  const source = readFileSync(spec, "utf8")
+  const baseline = await check(source, spec, checkDeadlock)
+  assert.equal(baseline.status, "success", `${id}: baseline failed: ${baseline.failure?.message ?? baseline.status}`)
+  for (const [before, after, property, action, kind = "invariant-violation"] of faults[id]) {
+    const label = `${id}: ${before} -> ${after}`
+    const parts = source.split(before)
+    assert.equal(parts.length, 2, `${label}: expected exactly one mutation target`)
+    const result = await check(parts.join(after), spec, checkDeadlock)
+    assert.equal(result.status, kind, `${label}: expected ${property}, got ${result.status}`)
+    const { name, trace } = result.violation
+    assert.equal(name, property, `${label}: unexpected property`)
+    const actions = trace.slice(1).map((step) => step.action)
+    assert.equal(actions.at(-1), action, `${label}: unexpected counterexample`)
+    console.log(`${id}: ${kind} ${name} via ${actions.join(" -> ")}`)
+  }
+}

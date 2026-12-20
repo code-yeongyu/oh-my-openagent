@@ -147,8 +147,10 @@ bool dedicated_active(void) {
 #endif
   if (!root_under(home, root, sizeof root) || !dedicated_join(marker, sizeof marker, root, DEDICATED_ACTIVE_NAME))
     return false;
+  // Only "no such file" means inactive. A marker this user cannot check (a store folder it may not search) counts as
+  // active, so a request naming no store is refused and never writes a second sign-in to the login keychain (#17315).
   struct stat info;
-  return lstat(marker, &info) == 0;
+  return lstat(marker, &info) == 0 || errno != ENOENT;
 }
 
 // `store-activate` / `store-deactivate`: the marker is published by one rename and withdrawn by one unlink.

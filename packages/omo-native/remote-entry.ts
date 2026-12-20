@@ -67,9 +67,12 @@ export const refreshSessionHostUnit = (isOlder: (installedRuntimeVersion: string
   )
 
 /** The launchers' entry for `omo remote attach`: the engine argv to run in place of this command, or undefined (exit code set). */
-export async function runRemoteAttachCommand(args: readonly string[]): Promise<readonly string[] | undefined> {
+export async function runRemoteAttachCommand(
+  args: readonly string[],
+  packageRoot?: string,
+): Promise<readonly string[] | undefined> {
   const { prepareRemoteAttach } = await import("./remote-cli")
-  const prepared = await prepareRemoteAttach(remoteDependencies(), args.slice(2))
+  const prepared = await prepareRemoteAttach(remoteDependencies(packageRoot), args.slice(2))
   if (typeof prepared === "number") {
     process.exitCode = prepared
     return undefined
