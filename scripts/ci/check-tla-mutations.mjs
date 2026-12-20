@@ -28,6 +28,30 @@ const faults = {
     ["reported = timer", 'reported = "term"', "expiryReportsOriginal", "expire"],
     ["if (!started) return", "if (!started || windows) return", "completes", "exitWithOpenPipe", "liveness-violation"],
   ],
+  "omo-native-drain": [
+    ["if (!complete || (!tui", "if ((!tui", "inventoryBeforeDispatch", "list"],
+    ["!socket && (online || generation || claims)", "!socket && online", "inventoryBeforeDispatch", "list"],
+    ["if (valid && !generation && !claims)", "if (!generation && !claims)", "requiresEvidence", "poll"],
+    ["if (valid && !generation && !claims)", "if (valid && !claims)", "requiresEvidence", "poll"],
+    ["if (valid && !generation && !claims)", "if (valid && !generation)", "requiresEvidence", "poll"],
+    [
+      "if (valid && !generation && !claims)",
+      'if (valid && status === "ok" && !generation && !claims)',
+      "emptyReportEndsWait",
+      "poll",
+    ],
+    ["else if (tui || (", "else if ((", "targetOnlyOwnedOrReachable", "list"],
+    ['if (result === "other_failure")', 'if (result !== "other_failure")', "hardRefusalStops", "request"],
+    ["if (expired) {", "if (polls === 2) {", "deadlineStopsPolling", "poll"],
+    [
+      'if (phase !== "wait") return',
+      'if (phase !== "wait" || polls === 1) return',
+      "settles",
+      "poll",
+      "liveness-violation",
+    ],
+    ["else if (!owned)", "else if (!reachable)", "alreadyNeedsEmptyListing", "request"],
+  ],
   "workpool-ack-reconcile": [["offerCount++", "offerCount += 2", "oneOfferPerGeneration", "cancel"]],
   "remote-watch-stop": [
     [
