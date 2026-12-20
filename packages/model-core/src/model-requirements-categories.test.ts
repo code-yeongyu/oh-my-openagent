@@ -2,19 +2,12 @@ import { describe, expect, test } from "bun:test"
 import { CATEGORY_MODEL_REQUIREMENTS } from "./model-requirements"
 
 describe("CATEGORY_MODEL_REQUIREMENTS", () => {
-  test("writing only activates when one of its own chain models is available", () => {
-    expect(CATEGORY_MODEL_REQUIREMENTS["writing"].requiresAnyModel).toBe(true)
-  })
+  test("deep requires its single Astra rung (#14155)", () => {
+    const requirement = CATEGORY_MODEL_REQUIREMENTS.deep
 
-  // #14155: each GPT lane is one exact-model rung with no older, Fast or other-family fallback, and
-  // stays unavailable (requiresAnyModel) when no listed provider serves it.
-  test.each([
-    ["ultrabrain", ["openai", "chatgpt-subscription", "opencode"], "gpt-6.3-astra", "max"],
-    ["deep", ["openai", "chatgpt-subscription", "opencode"], "gpt-6.3-astra", "medium"],
-  ])("%s runs exactly one rung and requires it", (category, providers, model, variant) => {
-    const requirement = CATEGORY_MODEL_REQUIREMENTS[category]
-
-    expect(requirement.fallbackChain).toEqual([{ providers, model, variant }])
+    expect(requirement.fallbackChain).toEqual([
+      { providers: ["openai", "chatgpt-subscription", "opencode"], model: "gpt-6.3-astra", variant: "medium" },
+    ])
     expect(requirement.requiresAnyModel).toBe(true)
   })
 
@@ -178,7 +171,7 @@ describe("CATEGORY_MODEL_REQUIREMENTS", () => {
     ])
   })
 
-  test("unspecified-high follows the approved Opus-first 3-rung chain", () => {
+  test("unspecified-high follows the approved Opus-first 4-rung chain", () => {
     // given
     const requirement = CATEGORY_MODEL_REQUIREMENTS["unspecified-high"]
 
@@ -210,78 +203,7 @@ describe("CATEGORY_MODEL_REQUIREMENTS", () => {
     ])
   })
 
-  test("artistry follows the approved 3-rung chain", () => {
-    // given
-    const requirement = CATEGORY_MODEL_REQUIREMENTS["artistry"]
-
-    // when
-    const chain = requirement.fallbackChain
-
-    // then
-    expect(chain).toEqual([
-      {
-        providers: ["anthropic", "anthropic-api", "github-copilot", "opencode"],
-        model: "claude-fable-5-2",
-        variant: "max",
-      },
-      {
-        providers: ["anthropic", "anthropic-api", "github-copilot", "opencode"],
-        model: "claude-fable-5-1",
-        variant: "max",
-      },
-      {
-        providers: ["anthropic", "anthropic-api", "github-copilot", "opencode"],
-        model: "claude-opus-5-5",
-        variant: "max",
-      },
-      {
-        providers: ["kimi-for-coding", "moonshotai", "opencode-go"],
-        model: "kimi-k3.1-pro",
-        variant: "max",
-      },
-      {
-        providers: ["opencode"],
-        model: "kimi-k3",
-        variant: "max",
-      },
-    ])
-  })
-
-  test("writing leads with Argon low, then claude-opus-5-5 low, and never carries claude-fable-5-1", () => {
-    // given
-    const requirement = CATEGORY_MODEL_REQUIREMENTS["writing"]
-
-    // when
-    const chain = requirement.fallbackChain
-
-    // then
-    expect(chain.map(({ model }) => model)).not.toContain("claude-fable-5-1")
-    expect(chain).toEqual([
-      {
-        providers: ["google", "google-vertex", "opencode"],
-        model: "gemini-4-argon",
-        variant: "low",
-      },
-      {
-        providers: ["anthropic", "anthropic-api", "github-copilot", "opencode"],
-        model: "claude-opus-5-5",
-        variant: "low",
-      },
-      {
-        providers: ["anthropic", "anthropic-api", "github-copilot", "opencode"],
-        model: "claude-opus-4-6",
-        variant: "max",
-      },
-    ])
-  })
-
-  test("deep and artistry no longer hard-require primary models", () => {
-    // given
-    const deep = CATEGORY_MODEL_REQUIREMENTS["deep"]
-    const artistry = CATEGORY_MODEL_REQUIREMENTS["artistry"]
-
-    // when / then
-    expect(deep.requiresModel).toBeUndefined()
-    expect(artistry.requiresModel).toBeUndefined()
+  test.each(["deep", "visual-engineering"])("%s does not hard-require a primary model", (category) => {
+    expect(CATEGORY_MODEL_REQUIREMENTS[category].requiresModel).toBeUndefined()
   })
 })

@@ -2,23 +2,6 @@ import { isGpt5_5Model, isGpt5_6Model, isGpt6Model } from "../../agents/types"
 import type { BuiltinCategoryDefinition } from "./builtin-category-definition"
 import { LATEST_MODEL_BY_FAMILY } from "@oh-my-opencode/model-core/latest-models"
 
-// GPT appends, byte-identical to packages/senpi-task/src/category/openai-categories.ts, where the
-// rationale lives: each append is a delta over the model's own core preset and carries only why the
-// orchestrator chose the category, what a finished result looks like, and the harness facts a child
-// cannot derive.
-export const ULTRABRAIN_CATEGORY_PROMPT_APPEND_GPT_6_ASTRA = `<Category_Context name="ultrabrain">
-The orchestrator routed this task here because it is the one genuinely hard, logic-heavy problem in its plan, and it sent a goal rather than steps: choose the approach yourself, and let correctness outrank speed, brevity, and token cost.
-
-Success means:
-- every load-bearing claim cites evidence from this turn: a file and line read, a command run, a test executed;
-- every executable claim was executed: a proposed fix runs, an algorithm passes the boundary cases you enumerated, a verdict on a diff names the failing line;
-- the conclusion survived your own attempt to break it, and the answer names the strongest counter-case you looked for;
-- rejected alternatives carry the reason that decided against them, and open assumptions are stated so the orchestrator can overturn them;
-- one decision-complete recommendation, actionable without a follow-up question.
-
-Whatever that check leaves unsettled goes in the answer as an open question with what would settle it. When the goal bundles independent problems, solve the one the others depend on and return the rest as separately delegable items.
-</Category_Context>`
-
 export const DEEP_CATEGORY_PROMPT_APPEND_GPT = `<Category_Context name="deep">
 The orchestrator routed this task here because it is one goal with one deliverable that needs the mechanism understood before it changes. Read until you can explain the code you are about to change, including its callers, then act.
 
@@ -31,31 +14,9 @@ Stop the moment the success criteria hold; work past them is a defect. Stop earl
 </Category_Context>`
 
 export const UNSPECIFIED_HIGH_CATEGORY_PROMPT_APPEND_GPT_6_ASTRA = `<Category_Context name="unspecified-high">
-The orchestrator routed this task here because it spans systems or modules and fits no specialist category, so breadth of consideration is what this category buys. Before committing to an approach, survey the whole surface the change touches: every caller and consumer of what you will modify, sibling modules that implement the same pattern, the tests, docs, schemas, config, scripts, and CI that encode the current behavior, and the history of the area (git log and blame) for the reasons it is shaped this way. Fan out explore and librarian subagents in parallel when that surface is wider than one read wave covers.
+The orchestrator routed this task here because it spans systems or modules and fits no specialist category, so breadth of consideration is what this category buys. Before committing to an approach, survey the whole surface the change touches: every caller and consumer of what you will modify, sibling modules that implement the same pattern, the tests, docs, schemas, config, scripts, and CI that encode the current behavior, and the history of the area (git log and blame) for the reasons it is shaped this way. For broader searches, run explore agents in parallel.
 
 Weigh at least two ways to do it against what you found, choose one, and say in the final message why it won. Then deliver it across every surface you identified, so behavior stays consistent everywhere the change is observable and no caller, test, doc, schema, or config still describes the old state. A question ends your turn and hands the task back unfinished, so decide from context, record each assumption in the final message, and finish.
-</Category_Context>`
-
-const ULTRABRAIN_CATEGORY_PROMPT_APPEND = `<Category_Context>
-You are working on DEEP LOGICAL REASONING / COMPLEX ARCHITECTURE tasks.
-
-**CRITICAL - CODE STYLE REQUIREMENTS (NON-NEGOTIABLE)**:
-1. BEFORE writing ANY code, SEARCH the existing codebase to find similar patterns/styles
-2. Your code MUST match the project's existing conventions - blend in seamlessly
-3. Write READABLE code that humans can easily understand - no clever tricks
-4. If unsure about style, explore more files until you find the pattern
-
-Strategic advisor mindset:
-- Bias toward simplicity: least complex solution that fulfills requirements
-- Leverage existing code/patterns over new components
-- Prioritize developer experience and maintainability
-- One clear recommendation with effort estimate (Quick/Short/Medium/Large)
-- Signal when advanced approach warranted
-
-Response format:
-- Bottom line (2-3 sentences)
-- Action plan (numbered steps)
-- Risks and mitigations (if relevant)
 </Category_Context>`
 
 export const DEEP_CATEGORY_PROMPT_APPEND = `<Category_Context name="deep">
@@ -70,13 +31,6 @@ Prefer the fix that removes the cause over the patch that hides the symptom. Rep
 
 function isGptDeepLaneModel(model: string | undefined): boolean {
   return model !== undefined && (isGpt6Model(model) || isGpt5_5Model(model) || isGpt5_6Model(model))
-}
-
-export function resolveUltrabrainCategoryPromptAppend(model: string | undefined): string {
-  if (model && isGpt6Model(model)) {
-    return ULTRABRAIN_CATEGORY_PROMPT_APPEND_GPT_6_ASTRA
-  }
-  return ULTRABRAIN_CATEGORY_PROMPT_APPEND
 }
 
 export function resolveDeepCategoryPromptAppend(model: string | undefined): string {
@@ -120,22 +74,12 @@ You are working on tasks that don't fit specific categories but require substant
 
 const UNSPECIFIED_HIGH_CATEGORY_CALLER_GUIDANCE = `<Selection_Gate>Use only when no specialist category fits and substantial effort spans systems/modules with broad impact. Use unspecified-low for contained moderate work.</Selection_Gate>`
 
-const DEEP_CATEGORY_CALLER_GUIDANCE = `<Selection_Gate>Route here when the goal is one autonomous change whose mechanism must be understood before it is edited; when unsure, choose unspecified-low instead. Reasoning as the deliverable is ultrabrain.</Selection_Gate>`
+const DEEP_CATEGORY_CALLER_GUIDANCE = `<Selection_Gate>Route here when the goal is one autonomous change whose mechanism must be understood before it is edited; when unsure, choose unspecified-low instead.</Selection_Gate>`
 
-// ultrabrain and deep are each a single exact-model rung (#14155), so each gates on that one model
-// and disappears without it; the gate also pins resolution to that exact id (see builtin-categories.ts).
+// Deep requires an exact model match (#14155).
 const GPT_ASTRA_GATE_MODELS = [LATEST_MODEL_BY_FAMILY.gptAstra] as const
 
 export const OPENAI_CATEGORIES: BuiltinCategoryDefinition[] = [
-  {
-    name: "ultrabrain",
-    config: { model: `openai/${LATEST_MODEL_BY_FAMILY.gptAstra}`, variant: "max" },
-    description:
-      "Use ONLY for genuinely hard, logic-heavy tasks. Give clear goals only, not step-by-step instructions.",
-    promptAppend: ULTRABRAIN_CATEGORY_PROMPT_APPEND,
-    resolvePromptAppend: resolveUltrabrainCategoryPromptAppend,
-    requiresModel: GPT_ASTRA_GATE_MODELS,
-  },
   {
     name: "deep",
     config: { model: `openai/${LATEST_MODEL_BY_FAMILY.gptAstra}`, variant: "medium" },

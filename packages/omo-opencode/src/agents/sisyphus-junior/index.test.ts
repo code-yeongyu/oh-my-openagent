@@ -251,7 +251,7 @@ describe("createSisyphusJuniorAgentWithOverrides", () => {
       // when
       const result = createSisyphusJuniorAgentWithOverrides(override)
 
-      // then - the tools override is migrated into permission; call_omo_agent stays allowed for explore/librarian
+      // then - the tools override is migrated into permission; call_omo_agent stays allowed for explore
       const permission = result.permission as Record<string, string> | undefined
       expect(permission?.task).toBe("deny")
       expect(permission?.call_omo_agent).toBe("allow")
@@ -273,7 +273,7 @@ describe("createSisyphusJuniorAgentWithOverrides", () => {
         override as Parameters<typeof createSisyphusJuniorAgentWithOverrides>[0],
       )
 
-      // then - task blocked, but call_omo_agent allowed for explore/librarian spawning
+      // then - task blocked, but call_omo_agent allowed for explore
       const permission = result.permission as Record<string, string> | undefined
       expect(permission?.task).toBe("deny")
       expect(permission?.call_omo_agent).toBe("allow")

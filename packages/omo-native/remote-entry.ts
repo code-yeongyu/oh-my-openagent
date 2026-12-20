@@ -30,8 +30,18 @@ export function remoteDependencies(packageRoot?: string): RemoteVerbDependencies
   const stateDir = deviceServiceStateDir()
   const binaryPath = omoBinaryPath()
   const agentDir = canonicalAgentDir()
+  const handoff = (api: string) =>
+    cliDeviceServiceHandoff({
+      api,
+      stateDir,
+      log: (line) => process.stderr.write(`${escapeForDisplay(line, { keepLineFeeds: true })}\n`),
+    })
   return {
-    ...localRemoteDependencies(packageRoot),
+    ...localRemoteDependencies(
+      packageRoot,
+      async () =>
+        (await handoff(accountServiceApi()).machineDevice?.()) ?? { kind: "unknown", reason: "no device reader" },
+    ),
     bootstrap: deviceServiceBootstrapSetup({ stateDir, binaryPath, agentDir }),
     coldWake: coldWakeSetup({ binaryPath, agentDir }),
     optOut: remoteOptOut(),
@@ -40,11 +50,7 @@ export function remoteDependencies(packageRoot?: string): RemoteVerbDependencies
       const api = accountServiceApi()
       const credentials = await readLinkCredentials(api)
       if (credentials === null) return "signed_out"
-      await cliDeviceServiceHandoff({
-        api,
-        stateDir,
-        log: (line) => process.stderr.write(`${escapeForDisplay(line, { keepLineFeeds: true })}\n`),
-      }).adopt(credentials)
+      await handoff(api).adopt(credentials)
       return "linked"
     },
   }
@@ -61,9 +67,12 @@ export const refreshSessionHostUnit = (isOlder: (installedRuntimeVersion: string
   )
 
 /** The launchers' entry for `omo remote attach`: the engine argv to run in place of this command, or undefined (exit code set). */
-export async function runRemoteAttachCommand(args: readonly string[]): Promise<readonly string[] | undefined> {
+export async function runRemoteAttachCommand(
+  args: readonly string[],
+  packageRoot?: string,
+): Promise<readonly string[] | undefined> {
   const { prepareRemoteAttach } = await import("./remote-cli")
-  const prepared = await prepareRemoteAttach(remoteDependencies(), args.slice(2))
+  const prepared = await prepareRemoteAttach(remoteDependencies(packageRoot), args.slice(2))
   if (typeof prepared === "number") {
     process.exitCode = prepared
     return undefined

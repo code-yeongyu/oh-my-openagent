@@ -65,7 +65,7 @@ describe("generateOmoConfig - model fallback system", () => {
     expect((result.agents as Record<string, { model: string }>).sisyphus).toBeUndefined()
   })
 
-  test("uses Haiku 5.5 medium for librarian when Z.ai is available with Claude", () => {
+  test("uses Haiku 5.5 medium for explore when Z.ai is available with Claude", () => {
     //#given
     const config: InstallConfig = {
       platform: "opencode",
@@ -89,7 +89,8 @@ describe("generateOmoConfig - model fallback system", () => {
     const result = generateOmoConfig(config)
 
     //#then
-    expect((result.agents as Record<string, { model: string; variant: string }>).librarian).toEqual({
+    expect(result.agents).not.toHaveProperty("librarian")
+    expect((result.agents as Record<string, { model: string; variant: string }>).explore).toEqual({
       model: "anthropic/claude-haiku-5-5",
       variant: "medium",
     })

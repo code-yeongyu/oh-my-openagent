@@ -18,7 +18,7 @@ describe("canonicalAgentName", () => {
   })
 
   test("#given a live agent name #when canonicalized #then it is returned unchanged", () => {
-    for (const name of ["explore", "librarian", "omo-native-code-reviewer", "my-own-agent"]) {
+    for (const name of ["explore", "omo-native-code-reviewer", "my-own-agent"]) {
       expect(canonicalAgentName(name)).toBe(name)
     }
   })

@@ -2,6 +2,7 @@ import { realpathSync } from "node:fs"
 import { basename, dirname, join } from "node:path"
 
 import type { HostSessionIdentity, TaskRecord } from "../state"
+import { acceptsStopProof, stopOwnerKey } from "../state/run-fence"
 
 /**
  * What the lifecycle needs to know about a child that lives as a SESSION of the shared daemon, and
@@ -122,6 +123,8 @@ function canonicalSessionPath(path: string): string {
 }
 
 export type HostSessionCloseRequest = {
+  /** Recheck after every await: a shutdown or a new claim revokes this writer. */
+  readonly canSend?: () => boolean
   readonly hostSession: HostSessionIdentity
   readonly cwd?: string
 }
@@ -147,14 +150,21 @@ export type HostSessionEnd =
   | { readonly kind: "pending"; readonly settled: Promise<boolean> }
   | { readonly kind: "not_ended"; readonly reason: string }
 
+export function ownsPendingStop(record: TaskRecord, fresh: TaskRecord | null): boolean {
+  return fresh !== null && acceptsStopProof(fresh, stopOwnerKey(record))
+}
+
 /** What a cancel driver reports back to its steering owner: the confirmed end, and the one settlement of its stop. */
 export type HostSessionCancelSink = {
+  active(): boolean
   ended(): Promise<void>
   settle(): void
 }
 
 export type HostSessionCancelPort = {
-  end(record: TaskRecord): Promise<HostSessionEnd>
+  /** Capture the parent generation once, before either an attached stop or an end pass can await. */
+  capture(parentSessionId: string): () => boolean
+  end(record: TaskRecord, active?: () => boolean): Promise<HostSessionEnd>
   drive(record: TaskRecord, sink: HostSessionCancelSink): void
 }
 

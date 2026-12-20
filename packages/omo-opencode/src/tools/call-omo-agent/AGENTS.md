@@ -4,20 +4,20 @@
 
 ## OVERVIEW
 
-27 files. The `call_omo_agent` tool — direct invocation of named agents (explore, librarian only). Distinct from `delegate-task`: no category system, no skill loading, no model selection. Fixed agent set, same execution modes (background/sync).
+`call_omo_agent` invokes explore for codebase and external research. Unlike `delegate-task`, it has no category system, skill loading or model selection. Both support background and sync execution.
 
 ## DISTINCTION FROM delegate-task
 
 | Aspect | `call_omo_agent` | `delegate-task` (`task`) |
 |--------|-----------------|--------------------------|
-| Agent selection | Named agent (explore/librarian) | Category or subagent_type |
+| Agent selection | explore only | Category or subagent_type |
 | Skill loading | None | `load_skills[]` supported |
 | Model selection | From agent's fallback chain | From category config |
 | Use case | Quick contextual grep | Full delegation with skills |
 
 ## ALLOWED AGENTS
 
-Only `explore` and `librarian` — enforced via `ALLOWED_AGENTS` constant in `constants.ts`. Case-insensitive validation.
+`ALLOWED_AGENTS` in `constants.ts` accepts only `explore`, case-insensitively.
 
 ## EXECUTION MODES
 

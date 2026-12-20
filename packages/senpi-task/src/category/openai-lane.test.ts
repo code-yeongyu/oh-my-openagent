@@ -32,7 +32,7 @@ function expectResolved(
 }
 
 const GPT_CATEGORY_CASES = [
-  { category: "ultrabrain", modelId: "gpt-6.3-astra", variant: "max" },
+  { category: "quick", modelId: "gpt-6-luna-fast", variant: "low" },
   { category: "deep", modelId: "gpt-6.3-astra", variant: "medium" },
 ] as const
 
@@ -53,7 +53,7 @@ describe("openai lane policy", () => {
       })
     }
 
-    test("#when the API lane is listed first beside older GPT models #then chatgpt-subscription still wins and both lanes retain the previous Astra", () => {
+    test("#when the API lane is listed first beside older GPT models #then chatgpt-subscription still wins and deep retains the previous Astra", () => {
       // given
       const models = registry([
         model("openai", "gpt-6.3-astra"),
@@ -68,16 +68,11 @@ describe("openai lane policy", () => {
       ])
 
       // when
-      const results = ["ultrabrain", "deep"].map((category) => expectResolved(resolveCategory(category, {}, models)))
+      const result = expectResolved(resolveCategory("deep", {}, models))
 
       // then
-      expect(results.map((result) => `${result.spec.provider}/${result.spec.modelId}`)).toEqual([
-        "chatgpt-subscription/gpt-6.3-astra",
-        "chatgpt-subscription/gpt-6.3-astra",
-      ])
-      for (const result of results) {
-        expect(result.spec.fallback_models?.map((entry) => entry.model_id)).toEqual(["gpt-6.2-astra"])
-      }
+      expect(result.spec).toMatchObject({ provider: "chatgpt-subscription", modelId: "gpt-6.3-astra" })
+      expect(result.spec.fallback_models?.map((entry) => entry.model_id)).toEqual(["gpt-6.2-astra"])
     })
   })
 
