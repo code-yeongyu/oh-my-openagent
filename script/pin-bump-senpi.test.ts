@@ -62,6 +62,16 @@ function fixture() {
 }
 
 describe("REG-016 atomic Senpi pin bump", () => {
+  test("pin-bump goldens uses hold labels without GraphQL draft toggles", () => {
+    const workflow = Bun.YAML.parse(
+      readFileSync(new URL("../.github/workflows/pin-bump-goldens.yml", import.meta.url), "utf8"),
+    )
+    const runs = [workflow.jobs.record.steps, workflow.jobs.push.steps].flat().map((step) => String(step.run ?? ""))
+    expect(runs.some((run) => run.includes('gh pr edit "$PR_NUMBER" --add-label hold'))).toBe(true)
+    expect(runs.some((run) => run.includes('gh pr edit "$PR_NUMBER" --remove-label hold || true'))).toBe(true)
+    expect(runs.some((run) => run.includes("gh pr ready"))).toBe(false)
+  })
+
   test("updates every CalVer Senpi manifest while preserving unrelated ranges", () => {
     const before =
       JSON.stringify(

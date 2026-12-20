@@ -67,7 +67,6 @@ jobs:
           PR_NUMBER: ${{ github.event.pull_request.number }}
         run: |
           set -euo pipefail
-          gh pr ready "$PR_NUMBER" --undo
           gh pr edit "$PR_NUMBER" --add-label hold
 
       - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
@@ -201,8 +200,7 @@ jobs:
           PR_NUMBER: ${{ github.event.pull_request.number }}
         run: |
           set -euo pipefail
-          gh pr edit "$PR_NUMBER" --remove-label hold
-          gh pr ready "$PR_NUMBER"
+          gh pr edit "$PR_NUMBER" --remove-label hold || true
 
       # Inline, not .github/scripts/write-job-summary.sh: this job holds the App token and runs no file from the branch.
       - name: Write job summary
