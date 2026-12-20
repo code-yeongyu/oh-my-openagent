@@ -49,9 +49,13 @@ describe("omo-ai keychain helper in publish-main (#11262)", () => {
       build.index + 3,
       build.index + 4,
     ])
-    expect(download.value.if).toBe(`inputs.skip_platform != true && inputs.lazycodex_only != true && ${notPublished}`)
+    expect(download.value.if).toBe(
+      `inputs.skip_platform != true && inputs.lazycodex_only != true && inputs.skip_omo_ai != true && ${notPublished}`,
+    )
     expect(stage.value.if).toBe(download.value.if)
-    expect(restore.value.if).toBe(`inputs.skip_platform == true && inputs.lazycodex_only != true && ${notPublished}`)
+    expect(restore.value.if).toBe(
+      `inputs.skip_platform == true && inputs.lazycodex_only != true && inputs.skip_omo_ai != true && ${notPublished}`,
+    )
     expect(restore.value.env).toEqual({
       VERSION: "${{ needs.release-metadata.outputs.version }}",
       GH_TOKEN: "${{ secrets.GITHUB_TOKEN }}",

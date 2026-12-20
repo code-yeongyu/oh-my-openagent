@@ -128,13 +128,23 @@ export function parseArgs(argv) {
   return { mode: args["on-expire"], expect, labels: [...new Set(labels)] }
 }
 
-async function github(path, init = {}) {
-  const response = await fetch(`https://api.github.com${path}`, {
-    ...init,
-    headers: { authorization: `Bearer ${process.env.GITHUB_TOKEN}`, accept: "application/vnd.github+json" },
-  })
-  if (!response.ok) throw new Error(`GitHub ${init.method ?? "GET"} ${path}: HTTP ${response.status}`)
-  return response.status === 202 || response.status === 204 ? null : response.json()
+export async function github(
+  path,
+  init = {},
+  { fetchImpl = fetch, sleep = (ms) => new Promise((resolve) => setTimeout(resolve, ms)) } = {},
+) {
+  const attempts = 3
+  for (let attempt = 1; attempt <= attempts; attempt++) {
+    const response = await fetchImpl(`https://api.github.com${path}`, {
+      ...init,
+      headers: { authorization: `Bearer ${process.env.GITHUB_TOKEN}`, accept: "application/vnd.github+json" },
+    })
+    if (response.ok) return response.status === 202 || response.status === 204 ? null : response.json()
+    if (response.status < 500 || attempt === attempts)
+      throw new Error(`GitHub ${init.method ?? "GET"} ${path}: HTTP ${response.status}`)
+    await sleep(250 * 2 ** (attempt - 1))
+  }
+  throw new Error(`GitHub ${init.method ?? "GET"} ${path}: retry budget exhausted`)
 }
 
 async function main() {

@@ -11,7 +11,8 @@ import {
   judgeReleaseStateLanding,
   parseLandedPr,
 } from "./release-state-landing.ts"
-import { matchesOverlappingRelease } from "./overlapping-release.ts"
+import { projectRelease, verifyProjection } from "./overlapping-release.ts"
+import { olderLandingRefusals } from "./release-state-paths.mjs"
 import { checkReleaseWrittenSchemas } from "./release-written-schemas.ts"
 
 function run(): number {
@@ -21,9 +22,9 @@ function run(): number {
   const actor = process.env["CHANGELOG_GATE_ACTOR"] ?? ""
   const prRaw = process.env["CHANGELOG_GATE_PR"] ?? ""
   const labels: readonly string[] = JSON.parse(process.env["CHANGELOG_GATE_LABELS"] ?? "[]")
-  // The release-state PR is what only publish.yml produces: a release branch pushed to this repository
-  // (CHANGELOG_GATE_RELEASE) carrying publish.yml's own title/body/branch marker (#10709). Its author is NOT part of it:
-  // publish.yml reuses whatever open PR sits on its fixed branch, so whoever opened that PR first decides nothing (#11704).
+  // The release-state PR is what only the release-state reconciler produces: a release branch pushed to this repository
+  // (CHANGELOG_GATE_RELEASE) carrying the release title/body/branch marker (#10709). Its author is NOT part of it:
+  // An existing PR can be refreshed on its fixed branch. Its original author decides nothing (#11704).
   const releaseTag =
     process.env["CHANGELOG_GATE_RELEASE"] === "1" && GATE_CONFIG.releaseBranchPattern.test(branch)
       ? releaseStateTag({
@@ -108,7 +109,7 @@ function run(): number {
   const isReleaseWorkflow = releaseTag !== null || landing?.landing === true
   // CI checks out refs/pull/<n>/merge: the PR merged into the base tip. There the release owes the fragments at its
   // cut (the PR side's merge base), and fragments the base gained after the cut belong to the next release (#11554).
-  // publish.yml also opens the landing itself as the release PR. Once dev merges into that branch its
+  // The reconciler opens the landing itself as the release PR. Once dev merges into that branch its
   // merge base moves, but the published tag still identifies the original cut (#16661).
   let cut = mergeBase
   let postCutBase: string | undefined
@@ -118,19 +119,48 @@ function run(): number {
       !pin ||
       otherParent ||
       (prHead && prHead !== head && prHead !== prSide) ||
-      !isAncestor(pin, mergeBase) ||
       !isAncestor(publishedStamp, prHead || head) ||
       isAncestor(publishedStamp, mergeBase)
     ) {
       console.log(`changelog-gate: FAIL - ${releaseTag} is not a published stamp from this base in the PR history`)
       return 1
     }
+    const baseVersion = JSON.parse(git("show", `${mergeBase}:package.json`)).version
     if (
-      landingGit.changelogDiff(pin, publishedStamp) !== landingGit.changelogDiff(mergeBase, head) &&
-      !(releaseTag && matchesOverlappingRelease(git, pin, publishedStamp, mergeBase, head, releaseTag))
+      releaseTag &&
+      (!isAncestor(pin, mergeBase) ||
+        (typeof baseVersion === "string" && Bun.semver.order(releaseTag.slice(1), baseVersion) < 0) ||
+        landingGit.changelogDiff(pin, publishedStamp) !== landingGit.changelogDiff(mergeBase, head))
     ) {
-      console.log(`changelog-gate: FAIL - release notes differ from the published stamp ${releaseTag}`)
-      return 1
+      try {
+        const proof = projectRelease(git, publishedStamp, mergeBase, releaseTag)
+        verifyProjection(git, mergeBase, head, proof.expected)
+        if (proof.older) {
+          const errors = olderLandingRefusals(mergeBase, head, proof)
+          if (errors.length) throw new Error(errors.join(", "))
+          if (!proof.remaining.length) {
+            const parents = landingGit.parents(prHead || head)
+            if (
+              parents.length !== 2 ||
+              parents[0] !== mergeBase ||
+              parents[1] !== publishedStamp ||
+              !isAncestor(publishedStamp, "refs/remotes/origin/master") ||
+              olderLandingRefusals(mergeBase, prHead || head, proof).length
+            ) {
+              throw new Error("not an ancestry-only mirror landing")
+            }
+            console.log(
+              `changelog-gate: PASS - ${releaseTag} mirror ancestry, ${proof.coverage.length} proven fragments, unchanged base tree`,
+            )
+            console.log("changelog-gate: package logs PASS - unchanged base tree")
+            return 0
+          }
+        }
+      } catch (error) {
+        console.log(`changelog-gate: FAIL - release notes differ from the published stamp ${releaseTag}`)
+        console.error(error instanceof Error ? error.message : error)
+        return 1
+      }
     }
     cut = pin
     postCutBase = mergeBase

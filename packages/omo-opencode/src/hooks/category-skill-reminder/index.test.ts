@@ -114,8 +114,8 @@ describe("category-skill-reminder hook", () => {
 
   test("#given a non-target agent #when three delegatable tools finish #then no reminder is queued", async () => {
     const hook = createHook()
-    const sessionID = "librarian-session"
-    updateSessionAgent(sessionID, "librarian")
+    const sessionID = "explore-session"
+    updateSessionAgent(sessionID, "explore")
 
     const output = await useTools({ hook, sessionID, tools: ["edit", "edit", "edit"] })
     const messages = [createUserTurn(sessionID, "continue")]

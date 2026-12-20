@@ -1,6 +1,6 @@
 {
   "name": "oh-my-opencode",
-  "version": "5.1.165",
+  "version": "5.1.167",
   "description": "The Best AI Agent Harness - Batteries-Included OpenCode Plugin with Multi-Model Orchestration, Parallel Background Agents, and Crafted LSP/AST Tools",
   "main": "./dist/index.js",
   "types": "dist/index.d.ts",
@@ -135,6 +135,7 @@
     "install:codex-dev": "bun run script/build-codex-install.ts && bun run script/install-codex-dev.ts",
     "build:codex-plugin": "npm --prefix packages/omo-codex/plugin ci && bun run --cwd packages/omo-codex/plugin build",
     "build:senpi-plugin": "bun run build:lsp-daemon && bun run build:ast-grep-mcp && bun run build:senpi-plugin:stage",
+    "pin-bump:senpi": "node script/pin-bump-senpi.mjs",
     "build:senpi-plugin:native": "node packages/omo-senpi/plugin/scripts/stage-lsp-daemon-runtime.mjs && node packages/omo-senpi/plugin/scripts/stage-ast-grep-mcp-runtime.mjs && node packages/omo-senpi/plugin/scripts/stage-x-search-skill.mjs && node packages/omo-senpi/plugin/scripts/build-extension.mjs && node packages/omo-senpi/plugin/scripts/build-daemon-launch-spec.mjs && node packages/omo-senpi/plugin/scripts/sync-skills.mjs && node packages/omo-senpi/plugin/scripts/embed-directive.mjs --check && node packages/omo-senpi/plugin/scripts/build-install.mjs",
     "build:senpi-plugin:stage": "bun run build:materialize-frontend && node packages/omo-senpi/plugin/scripts/stage-lsp-daemon-runtime.mjs && node packages/omo-senpi/plugin/scripts/stage-ast-grep-mcp-runtime.mjs && node packages/omo-senpi/plugin/scripts/stage-x-search-skill.mjs && node packages/omo-senpi/plugin/scripts/build-extension.mjs && node packages/omo-senpi/plugin/scripts/build-stamp.mjs && node packages/omo-senpi/plugin/scripts/build-daemon-launch-spec.mjs && node packages/omo-senpi/plugin/scripts/sync-skills.mjs && node packages/omo-senpi/plugin/scripts/embed-directive.mjs --check && node packages/omo-senpi/plugin/scripts/build-install.mjs",
     "bundle-inputs": "node packages/omo-senpi/plugin/scripts/bundle-inputs.mjs",
@@ -180,13 +181,12 @@
     "knip:check": "knip --no-progress --no-config-hints",
     "qa:rpc-relay-parity": "bun script/qa/rpc-relay-parity-live.ts",
     "lint:ratchet:update": "bun script/lint-ratchet.ts --update",
-    "lint": "bun run check:copy && bun run fmt:check && oxlint packages/lsp-tools-mcp packages/lsp-daemon packages/web packages/omo-codex/plugin/components/comment-checker packages/omo-codex/plugin/components/lazycodex-executor-verify packages/omo-codex/plugin/components/lsp packages/omo-codex/plugin/components/rules packages/omo-codex/plugin/components/telemetry packages/omo-codex/plugin/components/ultrawork packages/omo-codex/plugin/components/ulw-execute-continuation packages/omo-codex/plugin/components/ulw-loop"
+    "lint": "bun -e \"if (!Bun.semver.satisfies(Bun.version, '>=1.5.0')) throw Error('bun lint requires Bun 1.5.0 or newer')\" && bun run check:copy && bun run fmt:check && bun lint --no-script packages/lsp-tools-mcp packages/lsp-daemon packages/web packages/omo-codex/plugin/components/comment-checker packages/omo-codex/plugin/components/lazycodex-executor-verify packages/omo-codex/plugin/components/lsp packages/omo-codex/plugin/components/rules packages/omo-codex/plugin/components/telemetry packages/omo-codex/plugin/components/ultrawork packages/omo-codex/plugin/components/ulw-execute-continuation packages/omo-codex/plugin/components/ulw-loop"
   },
   "keywords": [
     "opencode",
     "plugin",
     "oracle",
-    "librarian",
     "agents",
     "ai",
     "llm"
@@ -210,7 +210,7 @@
   "devDependencies": {
     "@actions/expressions": "^0.3.62",
     "@clack/prompts": "^1.8.1",
-    "@code-yeongyu/senpi": "2026.12.19-12",
+    "@code-yeongyu/senpi": "2026.12.20-7",
     "@modelcontextprotocol/sdk": "^1.30.0",
     "@oh-my-opencode/account-core": "workspace:*",
     "@oh-my-opencode/agents-md-core": "workspace:*",
@@ -267,7 +267,7 @@
     "@typescript/typescript6": "6.0.2",
     "@xterm/addon-unicode11": "^0.9.0",
     "@xterm/xterm": "^6.0.0",
-    "bun-types": "1.4.4",
+    "bun-types": "1.5.0",
     "commander": "^15.0.0",
     "diff": "^9.0.0",
     "js-yaml": "^5.4.2",
@@ -275,9 +275,8 @@
     "knip": "6.43.0",
     "libsodium-wrappers": "^0.8.4",
     "node-pty": "^1.1.0",
-    "omowright": "^0.5.1",
+    "omowright": "^0.5.3",
     "oxc-parser": "0.148.0",
-    "oxlint": "1.89.0",
     "picocolors": "^1.1.1",
     "picomatch": "^4.0.7",
     "posthog-node": "^5.52.4",
@@ -285,18 +284,18 @@
     "typescript": "^7.0.2"
   },
   "optionalDependencies": {
-    "oh-my-opencode-darwin-arm64": "5.1.165",
-    "oh-my-opencode-darwin-x64": "5.1.165",
-    "oh-my-opencode-darwin-x64-baseline": "5.1.165",
-    "oh-my-opencode-linux-arm64": "5.1.165",
-    "oh-my-opencode-linux-arm64-musl": "5.1.165",
-    "oh-my-opencode-linux-x64": "5.1.165",
-    "oh-my-opencode-linux-x64-baseline": "5.1.165",
-    "oh-my-opencode-linux-x64-musl": "5.1.165",
-    "oh-my-opencode-linux-x64-musl-baseline": "5.1.165",
-    "oh-my-opencode-windows-arm64": "5.1.165",
-    "oh-my-opencode-windows-x64": "5.1.165",
-    "oh-my-opencode-windows-x64-baseline": "5.1.165"
+    "oh-my-opencode-darwin-arm64": "5.1.167",
+    "oh-my-opencode-darwin-x64": "5.1.167",
+    "oh-my-opencode-darwin-x64-baseline": "5.1.167",
+    "oh-my-opencode-linux-arm64": "5.1.167",
+    "oh-my-opencode-linux-arm64-musl": "5.1.167",
+    "oh-my-opencode-linux-x64": "5.1.167",
+    "oh-my-opencode-linux-x64-baseline": "5.1.167",
+    "oh-my-opencode-linux-x64-musl": "5.1.167",
+    "oh-my-opencode-linux-x64-musl-baseline": "5.1.167",
+    "oh-my-opencode-windows-arm64": "5.1.167",
+    "oh-my-opencode-windows-x64": "5.1.167",
+    "oh-my-opencode-windows-x64-baseline": "5.1.167"
   },
   "overrides": {
     "cross-spawn": "7.1.2",

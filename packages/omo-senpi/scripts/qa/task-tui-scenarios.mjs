@@ -1,7 +1,7 @@
 export const OMO_CONFIG = {
   categories: {
-    ultrabrain: {
-      description: "Local mock ultrabrain category for TUI QA.",
+    "unspecified-high": {
+      description: "Local mock unspecified-high category for TUI QA.",
       model: "omo-mock/mock-1",
       reasoningEffort: "xhigh",
     },
@@ -17,7 +17,7 @@ export const SCENARIOS = {
         type: "tool_call",
         name: "task",
         arguments: {
-          category: "ultrabrain",
+          category: "unspecified-high",
           prompt:
             "Inspect the isolated Senpi task lifecycle, report the initial result clearly, and remain ready for a continuation that verifies resident-session revival.",
           run_in_background: true,
@@ -110,7 +110,7 @@ export const SCENARIOS = {
         type: "tool_call",
         name: "task",
         arguments: {
-          category: "ultrabrain",
+          category: "unspecified-high",
           prompt:
             "Run a long built-in bash command for active-task TUI visual proof, then wait for completion without summarizing early.",
           run_in_background: true,
@@ -153,7 +153,7 @@ export const SCENARIOS = {
               {
                 name: "active-member",
                 kind: "category",
-                category: "ultrabrain",
+                category: "unspecified-high",
                 prompt:
                   "You are team member 'active-member'. Run the long built-in bash command for active-member TUI visual proof and stay in it; do not summarize early.",
               },

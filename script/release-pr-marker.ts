@@ -1,5 +1,5 @@
 /**
- * The release-state PR, recognised by what ONLY publish.yml writes (#10709): the branch
+ * The release-state PR, recognised by what ONLY the release-state writer emits (#10709): the branch
  * `release/v<version>-source-state`, the title `release: v<version>` and a body that starts with
  * `Automated release-state PR for v<version>.`, all naming the same version. A `release/*` branch alone,
  * or the release account alone, is not enough.

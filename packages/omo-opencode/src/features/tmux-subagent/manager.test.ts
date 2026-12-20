@@ -4,7 +4,6 @@ import type { TmuxConfig } from "../../config/schema"
 import type { WindowState, PaneAction } from "./types"
 import type { ActionResult, ExecuteContext } from "./action-executor"
 import type { TmuxSessionManager as TmuxSessionManagerType, TmuxUtilDeps } from "./manager"
-import { TmuxPollingManager } from "./polling-manager"
 import * as sharedModule from "../../shared"
 import * as sharedTmuxOriginal from "../../shared/tmux"
 
@@ -142,6 +141,7 @@ afterAll(() => {
 const trackedManagers = new Set<TmuxSessionManagerType>()
 
 function trackedManager(manager: TmuxSessionManagerType): TmuxSessionManagerType {
+  spyOn(Reflect.get(manager, "pollingManager"), "startPolling").mockImplementation(() => {})
   trackedManagers.add(manager)
   return manager
 }
@@ -269,7 +269,6 @@ function getFailedReadinessSessions(
 describe("TmuxSessionManager", () => {
   beforeEach(() => {
     mock.restore()
-    spyOn(TmuxPollingManager.prototype, "startPolling").mockImplementation(() => {})
     registerModuleMocks()
     mockQueryWindowState.mockClear()
     mockPaneExists.mockClear()

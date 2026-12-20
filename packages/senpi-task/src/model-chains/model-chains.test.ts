@@ -29,12 +29,12 @@ function entry(config: OmoConfig, kind: "categories" | "agents", name: string): 
 describe("describeModelChains", () => {
   test("#given a builtin-only category #when described #then the runtime chain is the builtin rungs in order", () => {
     // when
-    const artistry = entry({}, "categories", "artistry")
+    const visual = entry({}, "categories", "visual-engineering")
 
     // then
-    expect(artistry).toEqual({
+    expect(visual).toEqual({
       kind: "category",
-      name: "artistry",
+      name: "visual-engineering",
       status: "resolved",
       primary: "anthropic/claude-fable-5-2",
       runtime: [
@@ -54,14 +54,14 @@ describe("describeModelChains", () => {
 
   test("#given an omo.json override on a later rung #when described #then the earlier builtin rung is not reached and the later one is appended", () => {
     // given
-    const config: OmoConfig = { categories: { artistry: { model: "anthropic/claude-opus-5-5" } } }
+    const config: OmoConfig = { categories: { "visual-engineering": { model: "anthropic/claude-opus-5-5" } } }
 
     // when
-    const artistry = entry(config, "categories", "artistry")
+    const visual = entry(config, "categories", "visual-engineering")
 
     // then
-    expect(artistry.runtime).toEqual(["anthropic/claude-opus-5-5", "kimi-for-coding/k3.1-pro"])
-    expect(artistry.rungs).toEqual([
+    expect(visual.runtime).toEqual(["anthropic/claude-opus-5-5", "kimi-for-coding/k3.1-pro"])
+    expect(visual.rungs).toEqual([
       { model: "anthropic/claude-opus-5-5", source: "omo.json", state: "primary" },
       { model: "anthropic/claude-fable-5-2", source: "built-in", state: "not-reached" },
       { model: "anthropic/claude-fable-5-1", source: "built-in", state: "not-reached" },
@@ -75,18 +75,18 @@ describe("describeModelChains", () => {
 
     // when
     const report = describeModelChains(config, REGISTRY)
-    const artistry = entry(config, "categories", "artistry")
+    const visual = entry(config, "categories", "visual-engineering")
 
     // then
     expect(report.excludeModels).toEqual(["claude-fable-*"])
-    expect(artistry.primary).toBe("anthropic/claude-opus-5-5")
-    expect(artistry.rungs[0]).toEqual({
+    expect(visual.primary).toBe("anthropic/claude-opus-5-5")
+    expect(visual.rungs[0]).toEqual({
       model: "anthropic/claude-fable-5-2",
       source: "built-in",
       state: "excluded",
       excludedBy: "claude-fable-*",
     })
-    expect(artistry.rungs[1]).toEqual({
+    expect(visual.rungs[1]).toEqual({
       model: "anthropic/claude-fable-5-1",
       source: "built-in",
       state: "excluded",
@@ -116,16 +116,16 @@ describe("describeModelChains", () => {
     // given
     const config: OmoConfig = {
       agents: { scout: { models: ["anthropic/claude-opus-5-5"] } },
-      categories: { artistry: { disable: true } },
+      categories: { "visual-engineering": { disable: true } },
     }
 
     // when
     const scout = entry(config, "agents", "scout")
-    const artistry = entry(config, "categories", "artistry")
+    const visual = entry(config, "categories", "visual-engineering")
 
     // then
     expect(scout.rungs).toEqual([{ model: "anthropic/claude-opus-5-5", source: "omo.json", state: "primary" }])
-    expect(artistry.status).toBe("disabled")
-    expect(artistry.runtime).toEqual([])
+    expect(visual.status).toBe("disabled")
+    expect(visual.runtime).toEqual([])
   })
 })

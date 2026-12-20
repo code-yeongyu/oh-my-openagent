@@ -82,7 +82,7 @@ omo-senpi plugin payload produced by `bun run build:omo-native` (gitignored, nev
 ```bash
 bun run build:omo-native                 # stage plugin payload (repo root)
 bun test packages/omo-native/test        # package tests (repo root)
-bunx tsc -p packages/omo-native/tsconfig.json --noEmit
+bun check --no-script --all -p packages/omo-native/tsconfig.json
 node packages/omo-native/bin/omo.js --version   # entry smoke check
 python3 packages/omo-native/test/pty-signal-qa.py packages/omo-native/bin/omo.js /tmp/qa.txt   # launcher signal QA (bun chain wherever bun is installed; OMO_RUNTIME=node for the node chain)
 ```

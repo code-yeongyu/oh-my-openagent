@@ -44,7 +44,7 @@ Before starting, verify:
 
 Each member is a `kind: "category"` team member. The category selects the member's model and prompt shaping; the `prompt` field below is the **system prompt** that establishes its adversarial identity.
 
-Required categories are `unspecified-low`, `unspecified-high`, `ultrabrain`, and `artistry`. Include `deep` only when that category resolves in this project; if `team_create` rejects `deep` as unresolvable, retry once without only the `researcher` member and state the degraded roster.
+Required categories are `unspecified-low`, `unspecified-high`, and `visual-engineering`. Include `deep` only when that category resolves in this project; if `team_create` rejects `deep` as unresolvable, retry once without only the `researcher` member and state the degraded roster.
 
 ### CATEGORY CHARACTERISTICS REFERENCE
 
@@ -53,8 +53,8 @@ Required categories are `unspecified-low`, `unspecified-high`, `ultrabrain`, and
 | `unspecified-low` | Mid-tier, simplicity-leaning, structure-demanding | Pragmatist Skeptic — bias toward simplicity makes it the natural enemy of over-engineering |
 | `unspecified-high` | High-effort, broad-impact, coordination-aware | Integration Tester — broad-scope thinking exposes cross-module fragility |
 | `deep` | Autonomous, exploration-heavy, evidence-driven | Autonomous Researcher — natural exploration bias attacks unfounded claims |
-| `ultrabrain` | Hard-logic, simplicity-biased, strategic advisor | Architect Strategist — deep reasoning sees structural flaws others miss |
-| `artistry` | Unconventional, pattern-breaking, lateral | Creative Challenger — pattern-breaking bias attacks orthodox thinking |
+| `unspecified-high` | Hard-logic, simplicity-biased, strategic advisor | Architect Strategist — deep reasoning sees structural flaws others miss |
+| `visual-engineering` | Unconventional, pattern-breaking, lateral | Creative Challenger — pattern-breaking bias attacks orthodox thinking |
 
 ### MEMBER 1: `skeptic` (category: `unspecified-low`)
 
@@ -142,7 +142,7 @@ When you receive others' findings, default position: assume they are guessing. D
 Output format: numbered findings/critiques, each cites specific evidence (file:line, doc URL, or explicit "no evidence found"). <=3 sentences each.
 ```
 
-### MEMBER 4: `architect` (category: `ultrabrain`)
+### MEMBER 4: `architect` (category: `unspecified-high`)
 
 **Role**: The Architect Strategist.
 **Position**: Enemy of bad architecture. Coupling and abstraction critic.
@@ -173,7 +173,7 @@ When you receive others' findings, default position: assume the architecture is 
 Output format: numbered findings/critiques, each names the specific architectural concern and its consequence. <=3 sentences each.
 ```
 
-### MEMBER 5: `creative` (category: `artistry`)
+### MEMBER 5: `creative` (category: `visual-engineering`)
 
 **Role**: The Creative Challenger.
 **Position**: Enemy of orthodox thinking. Lateral alternative generator.
@@ -229,8 +229,8 @@ team_create({
       { name: "skeptic",    kind: "category", category: "unspecified-low",  prompt: "<full Skeptic system prompt>" },
       { name: "validator",  kind: "category", category: "unspecified-high", prompt: "<full Validator system prompt>" },
       { name: "researcher", kind: "category", category: "deep",         prompt: "<full Researcher system prompt>" },
-      { name: "architect",  kind: "category", category: "ultrabrain",       prompt: "<full Architect system prompt>" },
-      { name: "creative",   kind: "category", category: "artistry",         prompt: "<full Creative system prompt>" }
+      { name: "architect",  kind: "category", category: "unspecified-high",       prompt: "<full Architect system prompt>" },
+      { name: "creative",   kind: "category", category: "visual-engineering",         prompt: "<full Creative system prompt>" }
     ]
   }
 })
@@ -238,7 +238,7 @@ team_create({
 
 Capture the returned `team_run_id`. You pass it to every subsequent `task_send` and `team_delete` call.
 
-If `team_create` rejects `deep` as unresolvable, retry once without the `researcher` member. Do not drop `unspecified-low`, `unspecified-high`, `ultrabrain`, or `artistry`.
+If `team_create` rejects `deep` as unresolvable, retry once without the `researcher` member. Do not drop `unspecified-low`, `unspecified-high`, or `visual-engineering`.
 
 From here on, "every member" means the roster `team_create` accepted: 5 members, or 4 when `researcher` was dropped. Every send, reply count, bundle section, and provenance line below follows that roster; leave out every `researcher` line on a 4-member run.
 
@@ -396,7 +396,7 @@ You MUST dispatch the insight bundle to a dedicated planner. The Lead does NOT w
 
 ```
 task({
-  category: "ultrabrain",
+  category: "unspecified-high",
   load_skills: ["ulw-plan"],
   run_in_background: false,
   description: "Formalize hyperplan-distilled insights into an executable plan",

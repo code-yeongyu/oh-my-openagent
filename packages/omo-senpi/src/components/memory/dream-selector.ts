@@ -67,7 +67,7 @@ export interface DreamUnreflectedScan {
 }
 
 /** Recent-window size for automatic selection and its bounded backlog fallback. */
-export function dreamCandidateLimit(autoSelectMax: number): number {
+function dreamCandidateLimit(autoSelectMax: number): number {
   return Math.max(autoSelectMax * 4, 8)
 }
 

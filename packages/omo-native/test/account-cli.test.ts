@@ -11,6 +11,7 @@ import { createWorld, removeWorldStateDirs } from "../../memory-core/src/sync/re
 import {
   createCredentialStore,
   type CredentialStore,
+  DedicatedStoreError,
   KeychainLockedError,
   type SecretApi,
 } from "../../account-core/src/keystore"
@@ -209,6 +210,21 @@ describe("omo account", () => {
       calls: ["get"],
     })
   })
+
+  test.each(["show", "token"])(
+    "#given OmO's own keychain refuses the read #when %s runs #then exit 9 names OmO's keychain, never signed out (#17315)",
+    async (verb) => {
+      const refused = async (): Promise<never> => {
+        throw new DedicatedStoreError("OmO's own keychain cannot be read.")
+      }
+      const store: CredentialStore = { read: refused, readAuthoritative: refused, write: refused, clear: refused }
+      const result = await run(store, [verb])
+      expect({ code: result.code, out: result.out }).toEqual({
+        code: ACCOUNT_EXIT.storeUnavailable,
+        out: [{ error: "store-unavailable", store: "omo" }],
+      })
+    },
+  )
 
   test.each(["dev_a", "dev_b"])(
     "#given readable %s #when forgetting dev_a #then compare and delete targets only that device",

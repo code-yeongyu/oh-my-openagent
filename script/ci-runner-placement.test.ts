@@ -411,6 +411,7 @@ const HOSTED_ALLOWED: Readonly<Record<string, string>> = {
   "publish.yml/gate-reuse ubuntu-24.04": RELEASE_LANE,
   "publish.yml/generate-release-state ubuntu-24.04": RELEASE_KEYLESS,
   "publish.yml/release-build ubuntu-24.04": RELEASE_KEYLESS,
+  "publish.yml/land-release-state ubuntu-24.04": RELEASE_LANE,
   "publish.yml/landing-alert ubuntu-24.04": RELEASE_LANE,
   "publish.yml/pin-ci ubuntu-24.04": RELEASE_LANE,
   "publish.yml/publish-main ubuntu-24.04": RELEASE_LANE,

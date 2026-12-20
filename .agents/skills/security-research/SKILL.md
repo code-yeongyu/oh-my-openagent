@@ -43,7 +43,7 @@ Create one Team Mode run with these 5 members:
 | Member | Kind | Category | Role |
 |--------|------|----------|------|
 | `surface-hunter` | category | `deep` | Map entry points, trust boundaries, and reachable attack surfaces. |
-| `auth-data-hunter` | category | `ultrabrain` | Hunt auth, authorization, data isolation, injection, and secret handling flaws. |
+| `auth-data-hunter` | category | `unspecified-high` | Hunt auth, authorization, data isolation, injection, and secret handling flaws. |
 | `runtime-supply-hunter` | category | `unspecified-high` | Hunt filesystem, subprocess, archive, dependency, hook, MCP, and config risks. |
 | `poc-engineer-a` | category | `unspecified-high` | Build minimal PoCs for the strongest candidate findings. |
 | `poc-engineer-b` | category | `deep` | Independently reproduce, falsify, or downgrade candidate findings. |
@@ -65,7 +65,7 @@ team_create({
       {
         name: "auth-data-hunter",
         kind: "category",
-        category: "ultrabrain",
+        category: "unspecified-high",
         prompt: "You hunt auth, authorization, tenant/data isolation, injection, SSRF, credential exposure, and confused-deputy flaws. Reason from attacker capability to impact. Return only findings with concrete exploit preconditions, CWE candidates, and verification steps."
       },
       {

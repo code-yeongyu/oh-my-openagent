@@ -126,7 +126,7 @@ describe("agent model entries carrying effort", () => {
   test("#given an agent whose top level effort applies to its primary model #when resolved #then the effort reaches the record", () => {
     // given
     const agents = roster({
-      name: "librarian",
+      name: "explore",
       model: "chatgpt-subscription/gpt-5.6-luna-fast",
       reasoningEffort: "minimal",
       models: ["chatgpt-subscription/gpt-5.6-luna-fast"],
@@ -134,7 +134,7 @@ describe("agent model entries carrying effort", () => {
     const models = registry([{ provider: "chatgpt-subscription", id: "gpt-5.6-luna-fast" }])
 
     // when
-    const result = expectResolved(resolveAgent("librarian", agents, models))
+    const result = expectResolved(resolveAgent("explore", agents, models))
 
     // then
     expect(result.resolved_model?.reasoning_effort).toBe("minimal")

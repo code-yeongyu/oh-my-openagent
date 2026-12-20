@@ -166,6 +166,22 @@ describe.skipIf(!isDarwin)("omo-keychain helper: OmO's own keychain (#13116 desi
     chmodSync(join(root, "unlock-key"), 0o600)
   })
 
+  test("an active store whose folder this user cannot read is refused by name, and a request naming no store never reaches the login keychain (#17315)", async () => {
+    await activeStore()
+    chmodSync(root, 0o000)
+    try {
+      expect((await run(request("write", { value: "dummy-fallback" }))).reply).toEqual({
+        error: "store-refused",
+        reason: "store-required",
+      })
+      expect((await run(request("read"))).reply).toEqual({ error: "store-refused", reason: "store-required" })
+      expect((await run(omo("read"))).reply).toMatchObject({ error: "store-refused", reason: "mode" })
+    } finally {
+      chmodSync(root, 0o700)
+    }
+    expect((await run(request("read", { store: "login" }))).reply).toMatchObject({ missing: true })
+  })
+
   test("a symlinked store folder is refused even when it points at a valid store", async () => {
     await activeStore()
     renameSync(root, `${root}-real`)

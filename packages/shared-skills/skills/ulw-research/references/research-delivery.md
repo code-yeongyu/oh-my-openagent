@@ -69,7 +69,7 @@ Workers: <total> · Waves: <count> · Excursions: <count> · Sources: <count> (<
 
 ## Search craft
 
-English first: run every search in English by default — it is the largest, most authoritative corpus on every engine, GitHub, and documentation site. Add a secondary local-language sweep (1-2 librarians) only after the English sweep, when the topic is inherently local, or when the user asks for sources in a specific language.
+Search in English first. For local topics or a requested source language, follow with 1-2 `explore` tasks in that language. Prefer primary sources in either language.
 
 Vary operators on every query — same query twice wastes a worker:
 

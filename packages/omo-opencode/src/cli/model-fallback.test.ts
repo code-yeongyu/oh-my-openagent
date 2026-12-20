@@ -10,6 +10,8 @@ function createConfig(overrides: Partial<InstallConfig> = {}): InstallConfig {
     platform: "opencode",
     hasOpenCode: true,
     hasCodex: false,
+    hasNative: false,
+    hasNativeDev: false,
     codexAutonomous: false,
     hasClaude: false,
     isMax20: false,
@@ -35,26 +37,20 @@ function flattenConfiguredModels(result: ReturnType<typeof generateModelConfig>)
   ])
 }
 describe("generateModelConfig", () => {
-  describe("exact GPT-6.2 lanes (#14155)", () => {
-    const EXACT_LANES = ["ultrabrain", "deep"]
-
+  describe("exact Astra model for deep (#14155)", () => {
     test.each([
       ["no provider", {}],
       ["Copilot only", { hasCopilot: true }],
       ["Claude only", { hasClaude: true }],
-    ] as const)(
-      "writes no entry for the two lanes with %s, so none becomes an explicit override",
-      (_label, overrides) => {
-        const result = generateModelConfig(createConfig(overrides))
+    ] as const)("omits deep with %s instead of writing an explicit override", (_label, overrides) => {
+      const result = generateModelConfig(createConfig(overrides))
 
-        for (const lane of EXACT_LANES) expect(result.categories?.[lane]).toBeUndefined()
-      },
-    )
+      expect(result.categories?.deep).toBeUndefined()
+    })
 
     test("writes the exact model alone on OpenAI, with no older, Fast or other-family fallback", () => {
       const result = generateModelConfig(createConfig({ hasOpenAI: true }))
 
-      expect(result.categories?.ultrabrain).toEqual({ model: "openai/gpt-6.3-astra", variant: "max" })
       expect(result.categories?.deep).toEqual({ model: "openai/gpt-6.3-astra", variant: "medium" })
     })
   })
@@ -118,7 +114,7 @@ describe("generateModelConfig", () => {
       const result = generateModelConfig(config)
 
       // #then Bailian is limited to compatible utility routes
-      expect(result.agents?.librarian?.model).toBe("bailian-coding-plan/qwen3.7-plus")
+      expect(result.agents?.librarian).toBeUndefined()
       expect(result.agents?.explore?.model).toBe("bailian-coding-plan/qwen3.7-plus")
       expect(result.agents?.hephaestus).toBeUndefined()
     })
