@@ -1,7 +1,12 @@
 import { DeviceSignInRefused } from "../device-flow"
 import { CredentialStoreError, KeychainLockedError } from "../keystore"
 import { AccountsUnreachable } from "../login-prelude"
-import { MachineAlreadySignedIn, MachineCredentialUnreadable, MachineHeldByDeviceService } from "../machine-device"
+import {
+  HELD_RECOVERY,
+  MachineAlreadySignedIn,
+  MachineCredentialUnreadable,
+  MachineHeldByDeviceService,
+} from "../machine-device"
 import { ApiRefusal, type ListedDevice, RequestFailure } from "../protocol"
 
 // The refusals of account.signIn (security design 5.4): a closed set of codes with this module's own message and next
@@ -49,8 +54,8 @@ export function signInRefusal(error: unknown, limitDevices: readonly ListedDevic
   if (error instanceof MachineHeldByDeviceService)
     return refusal(
       "held_by_device_service",
-      "this computer's device service holds the device, so omo did not start over",
-      "sign in from the OmO desktop app on this computer to share it with omo",
+      "the device service holds this device but omo has no usable sign-in; no new device was registered",
+      HELD_RECOVERY,
       error,
     )
   if (error instanceof MachineAlreadySignedIn)

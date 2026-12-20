@@ -8,7 +8,7 @@ import {
   spawnDetachedHelper,
 } from "./client"
 import { locateHelper } from "./location"
-import { type PinResult, pinVerifiedCopy } from "./pin"
+import { checkPinnedPath, type PinResult, pinVerifiedCopy } from "./pin"
 import { processSignatureChecker, type SignatureVerdict } from "./signature"
 import { KeychainHelperUnderTestPreload, underTestRun } from "./test-preload"
 
@@ -23,7 +23,7 @@ export type HelperAccess =
   | { readonly kind: "unavailable"; readonly reason: string }
 
 /**
- * The only way the store reaches a helper process. The located copy is pinned (copied into this process's private
+ * The only way the store reaches a helper process. The located copy is pinned (copied into the user's private
  * directory and verified there), and the pinned copy is checked again before EVERY spawn through the process's one
  * checker. So an unsigned, ad-hoc-signed or tampered file is never executed: not at resolution, not after a later
  * swap at the original path (never spawned), and not after a change to the pinned copy (refused). Under the test
@@ -60,11 +60,15 @@ export async function resolveHelperAccess(
     kind: "ready",
     path: pinned,
     call: async (call, lease) => {
-      const verdict = await verify(pinned).catch((error: unknown) => {
+      let verdict: SignatureVerdict
+      try {
+        if (!options.pin || options.pin === pinVerifiedCopy) await checkPinnedPath(pinned)
+        verdict = await verify(pinned)
+      } catch (error) {
         throw new HelperProtocolError(
           `OmO's keychain helper could not be checked before it ran: ${error instanceof Error ? error.message : String(error)}`,
         )
-      })
+      }
       if (verdict !== "valid")
         throw new HelperProtocolError(
           "OmO's keychain helper changed on disk and failed its signature check; it was not run.",
