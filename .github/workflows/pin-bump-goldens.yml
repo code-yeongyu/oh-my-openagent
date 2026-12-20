@@ -184,7 +184,7 @@ jobs:
           git push origin "HEAD:${HEAD_REF}"
 
       - name: Release pin-bump hold after committed freshness pass
-        if: needs.record.outputs.changed == 'true' && needs.record.outputs.stale == 'true'
+        if: needs.record.outputs.changed == 'true'
         env:
           GH_TOKEN: ${{ steps.app-token.outputs.token }}
           PR_NUMBER: ${{ github.event.pull_request.number }}
