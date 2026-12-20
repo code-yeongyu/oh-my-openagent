@@ -2,6 +2,12 @@
   "version": 1,
   "models": [
     {
+      "id": "native-entry",
+      "spec": "specs/tla/native-entry.tla.ts",
+      "watch": ["packages/omo-native/bin/*.js"],
+      "description": "Load only the selected command after home cleanup, early help and runtime handoff"
+    },
+    {
       "id": "workpool-ack-reconcile",
       "spec": "specs/tla/workpool-ack-reconcile.tla.ts",
       "watch": [

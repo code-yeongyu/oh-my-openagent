@@ -59,6 +59,12 @@ for (const entry of ["npm", "compiled"]) {
         require("node:net").Socket.prototype.connect = deny
         process.execve = deny
         require("node:module").syncBuiltinESMExports()
+        if (!process.versions.bun) require("node:module").registerHooks({
+          load(url, context, nextLoad) {
+            if (url.includes("/bin/lib/")) process.stderr.write("LOAD " + url.split("/").pop() + "\\n")
+            return nextLoad(url, context)
+          },
+        })
       `,
           )
           const invoke = (...args: string[]) =>
@@ -90,6 +96,10 @@ for (const entry of ["npm", "compiled"]) {
             const result = invoke(...args)
             expect(result.status, `${args.join(" ")}: ${result.stderr}`).toBe(0)
             expect(result.stdout).toContain(`usage: omo ${family}`)
+            if (entry === "npm") {
+              expect(result.stderr).toContain("LOAD host-help.js")
+              expect(result.stderr).not.toMatch(/LOAD (?:launcher|remote-attach-launch|setup-import)\.js/)
+            }
             expect(result.stderr).not.toContain("UNEXPECTED HOST I/O")
             expect(result.stderr).not.toContain("omo login")
             expect(existsSync(credentials)).toBe(false)
