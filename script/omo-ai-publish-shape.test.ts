@@ -97,13 +97,55 @@ describe("omo-ai publish workflow shape", () => {
   test("keeps trusted publishing unconditional and delegates validated channel metadata", () => {
     const preflightRun = namedStep("preflight-trust", "Verify trusted publisher for release packages").run ?? ""
 
-    expect(preflightRun).toContain("ALL_PACKAGES=(oh-my-opencode oh-my-openagent omo-ai)")
+    expect(preflightRun).toContain("ALL_PACKAGES=(oh-my-opencode oh-my-openagent)")
+    expect(preflightRun).toContain('if [ "${SKIP_OMO_AI}" != "true" ]; then')
+    expect(preflightRun).toContain("ALL_PACKAGES+=(omo-ai)")
     expect(preflightRun).toContain("docs/reference/omo-ai-publishing.md")
     expect(preflightRun).toContain('node script/preflight-trust.mjs "${ALL_PACKAGES[@]}"')
     const versionRun = namedStep("release-metadata", "Calculate version").run ?? ""
     expect(versionRun).toContain("DIST_TAG=$(printf '%s\\n' \"$METADATA\" | awk -F= '$1 == \"dist_tag\" { print $2 }')")
     expect(resolveReleaseVersion("5.0.0", false).distTag).toBe("")
     expect(resolveReleaseVersion("5.0.0-rc.1", false).distTag).toBe("rc")
+  })
+
+  test("exposes an explicit temporary skip_omo_ai beta-only input", () => {
+    const input = (
+      workflow as {
+        on?: { workflow_dispatch?: { inputs?: Record<string, { default?: unknown; description?: string }> } }
+      }
+    ).on?.workflow_dispatch?.inputs?.skip_omo_ai
+    expect(input?.default).toBe(false)
+    expect(input?.description).toContain("never promotes latest or moves get.omo.dev")
+
+    const metadataGuard = namedStep("release-metadata", "Refuse unsafe omo-ai skip modes").run ?? ""
+    expect(metadataGuard).toContain("SKIP_OMO_AI")
+    expect(metadataGuard).toContain("CHANNEL:-stable")
+    expect(metadataGuard).toContain("skip_omo_ai=true is allowed only for channel=beta")
+  })
+
+  test("skips only omo-ai publication and waits, while preserving fail-closed promotion/channel guards", () => {
+    const publishOmoAi = namedStep("publish-main", "Publish omo-ai")
+    expect(publishOmoAi.if).toContain("inputs.skip_omo_ai != true")
+
+    const registry = namedStep("registry-wait", "Wait for every published package on the registry").run ?? ""
+    expect(registry).toContain("SKIP_OMO_AI")
+    expect(registry).toContain('SPECS+=("omo-ai@$OMO_AI_VERSION")')
+
+    expect(job("move-omo-ai-beta").if).toContain("inputs.skip_omo_ai != true")
+    expect(job("post-publish-verify").if).toContain(
+      "inputs.skip_omo_ai == true || needs.move-omo-ai-beta.result == 'success'",
+    )
+    expect(job("installer-mirror").if).toContain("inputs.skip_omo_ai != true")
+    expect(job("installer-mirror-beta").if).toContain("inputs.skip_omo_ai != true")
+    expect(job("promote").steps?.find((step) => step.id === "refuse-dry-run")?.run ?? "").toContain(
+      "skip_omo_ai=true cannot promote to latest or move a get.omo.dev channel",
+    )
+
+    const dispatchRun =
+      namedStep("dispatch-provenance-safe-publish", "Tag prepared source and dispatch provenance-safe publish").run ??
+      ""
+    expect(dispatchRun).toContain("accepts_skip_omo_ai")
+    expect(dispatchRun).toContain('source_args+=(-f "skip_omo_ai=${SKIP_OMO_AI}")')
   })
 
   test("pins the release-notes deny list and its fail-closed flag on both notes steps", () => {
