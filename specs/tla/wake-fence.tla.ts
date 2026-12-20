@@ -97,6 +97,9 @@ export function replay() {
   recordWrite()
 }
 
+// Foreground endpoint registration is process-local and intentionally remains outside this durable-row model.
+// carrier.ts waits on that registration before it can call open_session; the model below still covers the
+// durable wake fence that the resumed session uses once registration has settled.
 // Only the observer knows which epoch created the retained fence.
 function recordWrite() {
   if (savedEpoch === epoch) return
