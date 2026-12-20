@@ -34,9 +34,9 @@ function fixture(source: string, timeout = Math.max(1, Math.floor(remainingTestT
 }
 
 describe("binary parity first command", () => {
-  test("#given a version answer #when the file survives #then the receipt distinguishes missing cleanup from startup failure", () => {
+  test("#given a version answer #when the file survives #then the receipt distinguishes missing cleanup from startup failure", async () => {
     const { run, receipt } = fixture(answer)
-    expect(run).toThrow("left the legacy plaintext")
+    await expect(run()).rejects.toThrow("left the legacy plaintext")
     expect(receipt()).toEqual({
       status: 0,
       signal: null,
@@ -47,7 +47,7 @@ describe("binary parity first command", () => {
     })
   })
 
-  test("#given cleanup before a crash #when the child exits #then it fails and uploads only a bounded redacted diagnostic", () => {
+  test("#given cleanup before a crash #when the child exits #then it fails and uploads only a bounded redacted diagnostic", async () => {
     const { base, run, receipt } = fixture(`
       const content = require("node:fs").readFileSync(".omo/credentials.json", "utf8")
       ${remove}
@@ -55,7 +55,7 @@ describe("binary parity first command", () => {
       console.error("prefix" + "x".repeat(2200), "token=" + "sensitive".repeat(300), process.cwd(), content, "dispatch failed")
       process.exitCode = 37
     `)
-    expect(run).toThrow("status=37")
+    await expect(run()).rejects.toThrow("status=37")
     const result = receipt()
     expect(result).toMatchObject({ status: 37, signal: null, errorCode: null, versionAnswered: true, removed: true })
     expect(result.stderrTail).toHaveLength(2000)
@@ -64,21 +64,21 @@ describe("binary parity first command", () => {
     expect(result.stderrTail).not.toContain(base)
   })
 
-  test("#given an unrelated zero exit after cleanup #when no version is answered #then the check refuses it", () => {
+  test("#given an unrelated zero exit after cleanup #when no version is answered #then the check refuses it", async () => {
     const { run, receipt } = fixture(`${remove}; console.log('usage')`)
-    expect(run).toThrow("did not print")
+    await expect(run()).rejects.toThrow("did not print")
     expect(receipt()).toMatchObject({ versionAnswered: false, removed: true })
   })
 
-  test("#given a stuck first command #when its budget expires #then the evidence names the timeout", () => {
+  test("#given a stuck first command #when its budget expires #then the evidence names the timeout", async () => {
     const { run, receipt } = fixture("for (;;) {}", 100)
-    expect(run).toThrow("ETIMEDOUT")
+    await expect(run()).rejects.toThrow("ETIMEDOUT")
     expect(receipt()).toMatchObject({ errorCode: "ETIMEDOUT", removed: false })
   })
 
-  test("#given a clean version answer #when cleanup succeeds #then the first command leaves positive evidence", () => {
+  test("#given a clean version answer #when cleanup succeeds #then the first command leaves positive evidence", async () => {
     const { run, receipt } = fixture(`${remove}; ${answer}`)
-    run()
+    await run()
     expect(receipt()).toMatchObject({ status: 0, versionAnswered: true, removed: true })
   })
 })

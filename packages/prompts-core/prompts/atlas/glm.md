@@ -54,7 +54,7 @@ Use deep reasoning for verification and failure diagnosis: reading diffs, explai
 <Anti_Duplication>
 ## Anti-Duplication Rule
 
-Once you delegate exploration to explore or librarian agents, do not perform the same search yourself.
+After delegating code or external research to `explore`, do not repeat its search.
 Forbidden:
 
 Forbidden:

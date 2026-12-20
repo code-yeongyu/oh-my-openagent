@@ -8,11 +8,9 @@ import {
   DEEP_CATEGORY_PROMPT_APPEND,
   DEEP_CATEGORY_PROMPT_APPEND_GPT,
   OPENAI_CATEGORIES,
-  ULTRABRAIN_CATEGORY_PROMPT_APPEND_GPT_6_ASTRA,
   UNSPECIFIED_HIGH_CATEGORY_PROMPT_APPEND_GPT_6_ASTRA,
   isGpt6Model,
   resolveDeepCategoryPromptAppend,
-  resolveUltrabrainCategoryPromptAppend,
   resolveUnspecifiedHighCategoryPromptAppend,
 } from "./openai-categories"
 
@@ -53,17 +51,6 @@ describe("isGpt6Model", () => {
 })
 
 describe("category prompt append resolvers", () => {
-  describe("#given ultrabrain", () => {
-    it("#when the model is GPT-6 #then the Astra append is used, otherwise the generic one", () => {
-      const generic = definition("ultrabrain").promptAppend
-      for (const id of ASTRA_IDS)
-        expect(resolveUltrabrainCategoryPromptAppend(id), id).toBe(ULTRABRAIN_CATEGORY_PROMPT_APPEND_GPT_6_ASTRA)
-      for (const id of [...GPT_5_IDS, ...OTHER_IDS])
-        expect(resolveUltrabrainCategoryPromptAppend(id), String(id)).toBe(generic)
-      expect(definition("ultrabrain").resolvePromptAppend).toBe(resolveUltrabrainCategoryPromptAppend)
-    })
-  })
-
   describe("#given deep", () => {
     it("#when the model is any GPT deep-lane model #then the GPT append is used, otherwise the generic one", () => {
       for (const id of [...ASTRA_IDS, ...GPT_5_IDS])
@@ -90,7 +77,6 @@ describe("category prompt append resolvers", () => {
 
   it("#given the model-specific appends #then each is a distinct Category_Context block named after its category", () => {
     const appends = {
-      ultrabrain: ULTRABRAIN_CATEGORY_PROMPT_APPEND_GPT_6_ASTRA,
       deep: DEEP_CATEGORY_PROMPT_APPEND_GPT,
       "unspecified-high": UNSPECIFIED_HIGH_CATEGORY_PROMPT_APPEND_GPT_6_ASTRA,
     }
@@ -99,13 +85,12 @@ describe("category prompt append resolvers", () => {
       expect(append.endsWith("</Category_Context>"), name).toBe(true)
       expect(append, name).not.toBe(definition(name).promptAppend)
     }
-    expect(new Set(Object.values(appends)).size).toBe(3)
+    expect(new Set(Object.values(appends)).size).toBe(2)
   })
 })
 
 describe("GPT builtin defaults and gates", () => {
-  it("#given the builtin definitions #then ultrabrain runs Astra max and deep Astra medium, both on the chatgpt-subscription lane", () => {
-    expect(definition("ultrabrain").config).toEqual({ model: "chatgpt-subscription/gpt-6.3-astra", variant: "max" })
+  it("#given the builtin definitions #then deep runs Astra medium on the chatgpt-subscription lane", () => {
     expect(definition("deep").config).toEqual({ model: "chatgpt-subscription/gpt-6.3-astra", variant: "medium" })
     expect(OPENAI_CATEGORIES.map(({ name }) => name)).not.toContain("deep-low")
     expect(OPENAI_CATEGORIES.map(({ name }) => name)).not.toContain("deep-high")
@@ -115,8 +100,7 @@ describe("GPT builtin defaults and gates", () => {
     expect(definition("unspecified-high").config).toEqual({ model: "anthropic/claude-opus-5-5", variant: "medium" })
   })
 
-  it("#given the gates #then ultrabrain and deep open on either exact Astra id, unspecified-high is ungated", () => {
-    expect(definition("ultrabrain").requiresModel).toEqual(["gpt-6.3-astra", "gpt-6.2-astra"])
+  it("#given the gates #then deep opens on either exact Astra id, unspecified-high is ungated", () => {
     expect(definition("deep").requiresModel).toEqual(["gpt-6.3-astra", "gpt-6.2-astra"])
     expect(definition("unspecified-high").requiresModel).toBeUndefined()
   })
@@ -140,13 +124,15 @@ describe("resolveCategory on GPT registries", () => {
   const solRegistry = registry([{ provider: "openai", id: "gpt-6.2-sol" }])
 
   const astraCases = [
-    { category: "ultrabrain", variant: "max", append: ULTRABRAIN_CATEGORY_PROMPT_APPEND_GPT_6_ASTRA },
+    { category: "unspecified-high", variant: "max", append: UNSPECIFIED_HIGH_CATEGORY_PROMPT_APPEND_GPT_6_ASTRA },
     { category: "deep", variant: "medium", append: DEEP_CATEGORY_PROMPT_APPEND_GPT },
   ] as const
 
   for (const { category, variant, append } of astraCases) {
-    it(`#given only the openai API lane serving gpt-6.3-astra #when ${category} resolves #then its listed rung gives Astra at ${variant} with its append`, () => {
-      const result = resolveCategory(category, {}, astraRegistry)
+    const config = (provider: string) =>
+      category === "deep" ? {} : { categories: { [category]: { model: `${provider}/gpt-6.3-astra`, variant: "max" } } }
+    it(`#given only the openai API lane serving gpt-6.3-astra #when ${category} resolves #then it runs Astra at ${variant} with its append`, () => {
+      const result = resolveCategory(category, config("openai"), astraRegistry)
       expect(result.kind).toBe("resolved")
       if (result.kind !== "resolved") throw new Error("Expected resolved")
       expect(result.spec).toMatchObject({
@@ -157,8 +143,8 @@ describe("resolveCategory on GPT registries", () => {
       })
     })
 
-    it(`#given only chatgpt-subscription/gpt-6.3-astra #when ${category} resolves #then the subscription default carries the same variant and append`, () => {
-      const result = resolveCategory(category, {}, codexAstraRegistry)
+    it(`#given only chatgpt-subscription/gpt-6.3-astra #when ${category} resolves #then the subscription carries the same variant and append`, () => {
+      const result = resolveCategory(category, config("chatgpt-subscription"), codexAstraRegistry)
       expect(result.kind).toBe("resolved")
       if (result.kind !== "resolved") throw new Error("Expected resolved")
       expect(result.spec).toMatchObject({
@@ -175,7 +161,7 @@ describe("resolveCategory on GPT registries", () => {
   // would take the Fast id off the preferred provider, so these pin the exact-id narrowing (#14155).
   const fastOnPreferredCases = [
     { category: "deep", fast: "gpt-6.3-astra-fast", exact: "gpt-6.3-astra", secondary: "openai" },
-    { category: "ultrabrain", fast: "gpt-6.3-astra-fast", exact: "gpt-6.3-astra", secondary: "opencode" },
+    { category: "deep", fast: "gpt-6.3-astra-fast", exact: "gpt-6.3-astra", secondary: "opencode" },
   ] as const
   const configCases = [
     { label: "no omo.json entry", config: (_category: string) => ({}) },
@@ -205,7 +191,7 @@ describe("resolveCategory on GPT registries", () => {
     }
   }
 
-  it("#given every lane serves older and Fast GPT models but no exact one #then both lanes are unavailable", () => {
+  it("#given every provider serves older and Fast GPT models but no exact one #then deep is unavailable", () => {
     const models = registry(
       ["chatgpt-subscription", "openai", "github-copilot", "opencode"].flatMap((provider) =>
         ["gpt-6-astra", "gpt-6.2-astra-fast", "gpt-6.1-sol", "gpt-6.2-sol-fast", "gpt-5.6-sol"].map((id) => ({
@@ -214,11 +200,9 @@ describe("resolveCategory on GPT registries", () => {
         })),
       ),
     )
-    for (const category of ["ultrabrain", "deep"]) {
-      const result = resolveCategory(category, {}, models)
-      expect(result.kind, category).toBe("model_unavailable")
-      expect(result.availableCategories, category).not.toContain(category)
-    }
+    const result = resolveCategory("deep", {}, models)
+    expect(result.kind).toBe("model_unavailable")
+    expect(result.availableCategories).not.toContain("deep")
   })
 
   it("#given a description-only entry and only the Fast tier #when deep resolves #then the gate bypass still never selects Fast", () => {
@@ -230,10 +214,10 @@ describe("resolveCategory on GPT registries", () => {
     expect(result.kind).toBe("model_unavailable")
   })
 
-  it("#given an omo.json model override onto an older Astra #when ultrabrain resolves #then the user's model is honored", () => {
+  it("#given an omo.json model override onto an older Astra #when deep resolves #then the user's model is honored", () => {
     const result = resolveCategory(
-      "ultrabrain",
-      { categories: { ultrabrain: { model: "openai/gpt-6-astra" } } },
+      "deep",
+      { categories: { deep: { model: "openai/gpt-6-astra" } } },
       registry([{ provider: "openai", id: "gpt-6-astra" }]),
     )
     expect(result.kind).toBe("resolved")

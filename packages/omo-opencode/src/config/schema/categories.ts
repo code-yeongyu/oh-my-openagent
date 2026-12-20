@@ -43,13 +43,10 @@ export const CategoryConfigSchema = z.object({
 
 export const BuiltinCategoryNameSchema = z.enum([
   "visual-engineering",
-  "ultrabrain",
   "deep",
-  "artistry",
   "quick",
   "unspecified-low",
   "unspecified-high",
-  "writing",
 ])
 
 export const CategoriesConfigSchema = z.record(z.string(), CategoryConfigSchema)

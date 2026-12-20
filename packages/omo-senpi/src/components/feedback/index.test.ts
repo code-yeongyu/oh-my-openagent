@@ -864,6 +864,31 @@ describe("report prompt after OmO stopped unexpectedly", () => {
     expect(markers(seeded.stateDir)).toEqual(["8003.json"])
   })
 
+  test("#given three interactive extension generations in one process #when each starts a session #then one SIGTERM listener stays installed and it stops the latest marker", async () => {
+    const before = new Set(process.listeners("SIGTERM"))
+    const added = () => process.listeners("SIGTERM").filter((listener) => !before.has(listener))
+    const generations: ReturnType<typeof host>[] = []
+    try {
+      for (let generation = 0; generation < 3; generation++) {
+        const made = host({
+          withRedactor: true,
+          ...(generations[0] === undefined ? {} : { stateDir: generations[0].stateDir }),
+          component: { crashMarker: { pid: 9500, isAlive: () => false } },
+        })
+        await made.component.register(made.api, { logger: console, config: { getFlag: () => undefined } })
+        await made.pi.dispatch("session_start", {}, { ...sessionCtx, hasUI: true, mode: "tui" })
+        generations.push(made)
+      }
+      expect(added()).toHaveLength(1)
+      expect(markers(generations[0]?.stateDir ?? "")).toEqual(["9500.json"])
+      added()[0]?.("SIGTERM")
+      expect(markers(generations[0]?.stateDir ?? "")).toEqual([])
+    } finally {
+      for (const signal of ["SIGHUP", "SIGTERM"] as const)
+        for (const listener of process.listeners(signal)) if (!before.has(listener)) process.off(signal, listener)
+    }
+  })
+
   // Review 4874601407: senpi's RPC mode binds a real UI context (hasUI: true) with no person to answer it.
   test("#given an RPC engine starts after a crash and before the next TUI #when both start #then only the TUI is offered the report and the RPC engine leaves the marker alone", async () => {
     const seeded = await launch({ pid: 9000 })

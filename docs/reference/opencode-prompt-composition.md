@@ -52,7 +52,7 @@ Native has no Sisyphus/Junior/Atlas persona selector. Its explicit custom
 system-prompt override replaces the model core; this adapter does not use
 that override. Roles are an OpenCode-specific append, not a second source
 of Native model calibration. Existing OpenCode role variants remain where
-their instructions differ. Explore, librarian and multimodal-looker are
+their instructions differ. Explore and multimodal-looker are
 outside this composition change and keep their dev prompts unchanged.
 
 Hephaestus retains its existing supported-model predicate at construction.

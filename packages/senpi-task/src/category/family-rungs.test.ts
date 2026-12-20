@@ -41,10 +41,10 @@ describe("builtin categories follow the newest family member (#16240)", () => {
     expect(resolvedModel(result)).toBe("anthropic/claude-opus-5-6")
   })
 
-  test("#given only a newer GA Astra #when the gated ultrabrain resolves #then the gate opens on it", () => {
-    const result = resolveCategory("ultrabrain", {}, registry(["chatgpt-subscription/gpt-6.3-astra"]))
+  test("#given only a newer GA Astra #when the gated deep lane resolves #then the gate opens on it", () => {
+    const result = resolveCategory("deep", {}, registry(["chatgpt-subscription/gpt-6.4-astra"]))
 
-    expect(resolvedModel(result)).toBe("chatgpt-subscription/gpt-6.3-astra")
+    expect(resolvedModel(result)).toBe("chatgpt-subscription/gpt-6.4-astra")
   })
 
   test("#given only a newer Astra Fast #when the exact deep lane resolves #then the Fast tier never serves it", () => {

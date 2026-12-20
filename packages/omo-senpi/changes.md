@@ -1,3 +1,17 @@
+## 2026-12-20 - Align the Senpi adapter with 2026.12.20-3 (#17334)
+
+The adapter and task package use the same pinned engine and aliases. The SDK and Linux equivalence fixtures were regenerated from that install.
+
+## 2026-12-18 - Stop retaining retired feedback generations and emitted prompt ids (#17330)
+
+`components/feedback/index.ts` keeps one module-level SIGHUP/SIGTERM listener pair. Each interactive generation points it at its own crash marker's `markStopped()`, and the pair is added again only after a signal consumed it. Before, every TUI registration added a `process.once` pair that was never removed and kept that generation's `register()` scope alive. A signal still stops the marker and is raised again once no listener is left.
+
+`components/telemetry/omo-native-prompt.ts` drops the `completed` Set. Senpi mints a fresh `inputId` for every input event, so the Set never matched again and grew by one id per input; `pending` still dedupes a repeated disposition.
+
+## 2026-12-19 - Keep Senpi pin metadata and goldens in sync (#17300)
+
+Run the shared Senpi pin-bump command from the fast guard and the golden-refresh workflow so stale runtime build IDs fail before merge and are repaired automatically.
+
 ## 2026-12-19 - Pin Senpi 2026.12.19-12 (#17297)
 
 Regenerate the Senpi plugin bundles, lockfile, and generated artifacts with Bun 1.4.4 so OmO includes the latest merged Senpi fixes.
