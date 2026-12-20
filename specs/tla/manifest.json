@@ -191,6 +191,23 @@
       "description": "Recheck the lease phase, generation and expiry when a delayed takeover probe commits"
     },
     {
+      "id": "omo-native-rollback",
+      "spec": "specs/tla/omo-native-rollback.tla.ts",
+      "watch": [
+        "packages/omo-native/bin/lib/daemon.js",
+        "packages/omo-native/bin/lib/daemon-args.js",
+        "packages/omo-native/bin/lib/daemon-operations.js",
+        "packages/omo-native/bin/lib/daemon-rollback.js",
+        "packages/omo-native/compiled-rollback.ts",
+        "packages/omo-native/test/daemon-rollback.test.ts",
+        "packages/omo-native/test/daemon-rollback-options.test.ts",
+        "packages/omo-senpi/src/extension/rollback-migrate-runtime.ts",
+        "packages/senpi-task/src/store/rollback-migrate.ts",
+        "packages/senpi-task/src/store/rollback-migrate.test.ts"
+      ],
+      "description": "Rollback coverage, cross-store socket preflight and dry-run migration"
+    },
+    {
       "id": "thread-handover",
       "spec": "specs/tla/thread-handover.tla.ts",
       "watch": [
