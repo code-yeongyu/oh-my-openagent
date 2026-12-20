@@ -63,6 +63,10 @@ jobs:
             --event "$EVENT_NAME" \
             --out-md "$RUNNER_TEMP/review-evidence.md" \
             --out-json "$RUNNER_TEMP/review-evidence.json"
+      - name: Check deadlock opt-in through the review CLI
+        env:
+          TLA_PACKAGE_PATH: ${{ runner.temp }}/tla-tool/node_modules/tla/dist/index.js
+        run: node --test scripts/ci/review-evidence.test.mjs scripts/ci/check-tla-deadlock.mjs
       - name: Write job summary
         if: always()
         shell: bash
