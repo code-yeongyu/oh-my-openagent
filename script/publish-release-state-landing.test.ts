@@ -6,6 +6,7 @@ import { createHash } from "node:crypto"
 import { mkdirSync, mkdtempSync, readdirSync, readFileSync, rmSync, writeFileSync } from "node:fs"
 import { tmpdir } from "node:os"
 import { dirname, join } from "node:path"
+import { fileURLToPath } from "node:url"
 import { removeTreeSync } from "../test-support/remove-tree"
 import {
   hermeticGitEnv,
@@ -17,20 +18,14 @@ import {
 /**
  * Release contract (#15513, #14818): a pinned release stamps the pin, but its release-state PR merges into a `dev` that
  * kept moving. When a bundle input lands on `dev` before that PR is opened, a PR headed by the pin-based stamp conflicts
- * with `dev` or merges stale bundles. publish.yml therefore heads the PR with a landing merge of the stamp into the
- * current base whose release files are regenerated there, after the release (land-release-state). This executes that
- * shipped generation step against a real git history, with the
- * repo-specific stamp procedure replaced by a fixture that regenerates one bundle from one input.
+ * with `dev` or merges stale bundles. The reconciler therefore heads the PR with a landing merge of the stamp into the
+ * current base and regenerates the release files there. Run the shipped generator against real Git history,
+ * replacing only the repo-specific stamp procedure with a fixture that rebuilds one bundle from one input.
  */
 
 const SHELL_TIMEOUT_MS = process.platform === "win32" ? 25_000 : 15_000
 
-const workflow = Bun.YAML.parse(
-  readFileSync(new URL("../.github/workflows/publish.yml", import.meta.url), "utf8").replace(/\r\n/g, "\n"),
-) as { jobs: Record<string, { steps: Array<{ id?: string; name?: string; run?: string }> }> }
-const landingRun = workflow.jobs["land-release-state"]?.steps.find((step) => step.id === "landing")?.run
-if (!landingRun) throw new Error("land-release-state has no landing step")
-const landingRuns = [landingRun]
+const generator = fileURLToPath(new URL("./release-state-generation.ts", import.meta.url))
 
 const MANIFESTS = [
   "package.json",
@@ -150,8 +145,8 @@ function createFixture(): Fixture {
     fastImportFile(INPUT, "input-a") +
     fastImportFile(BUNDLE, bundle("input-a", "1.0.0")) +
     fastImportFile(chunkPath("input-a", "1.0.0"), chunkBody("input-a", "1.0.0")) +
-    fastImportFile("CHANGELOG.md", "# Changelog\n") +
-    fastImportFile("changes/unreleased/1.md", "- a fix\n")
+    fastImportFile("CHANGELOG.md", "# Changelog\n\n## [Unreleased]\n") +
+    fastImportFile("changes/unreleased/1.md", "A fix. (#1)\n")
   const dispatchFiles =
     fastImportFile(".github/scripts/release-state-stamp.sh", FIXTURE_STAMP_SH) +
     fastImportFile(
@@ -163,7 +158,10 @@ function createFixture(): Fixture {
     fastImportFile(BUNDLE, bundle("input-a", "1.1.0")) +
     `D ${chunkPath("input-a", "1.0.0")}\n` +
     fastImportFile(chunkPath("input-a", "1.1.0"), chunkBody("input-a", "1.1.0")) +
-    fastImportFile("CHANGELOG.md", "# Changelog\n\n## [1.1.0]\n- a fix\n") +
+    fastImportFile(
+      "CHANGELOG.md",
+      "# Changelog\n\n## [Unreleased]\n\n## [1.1.0] - 2026-12-19\n\nA fix. (#1) ([#1](https://github.com/code-yeongyu/oh-my-openagent/pull/1))\n\n",
+    ) +
     "D changes/unreleased/1.md\n"
   const stream =
     fastImportCommit("refs/heads/dev", 1, "pin", pinFiles) +
@@ -216,25 +214,24 @@ async function runLanding(
 ): Promise<{ status: number; output: string; outputs: Record<string, string> }> {
   const outputFile = join(fixture.root, "github-output")
   writeFileSync(outputFile, "")
-  let last = { status: 0, output: "" }
-  for (const run of landingRuns) {
-    last = await runShell(fixture.root, fixture.work, run, fixture.gitConfig, fixture.tmp, {
-      STAMP_SHA: fixture.stamp,
-      SOURCE_SHA: fixture.pin,
-      RELEASE_REF: "dev",
-      VERSION: "1.1.0",
-      OMO_AI_VERSION: "1.1.0",
-      GITHUB_SHA: fixture.dispatch,
-      GITHUB_OUTPUT: outputFile,
-    })
-    if (last.status !== 0) break
-  }
+  const g = (...args: string[]) => git(fixture.work, fixture.gitConfig, fixture.tmp, args)
+  g("fetch", "-q", "origin", "dev", "--tags")
+  g("checkout", "--force", "-q", "--detach", "origin/dev")
+  const last = await runShell(fixture.root, fixture.work, 'bun "$GENERATOR"', fixture.gitConfig, fixture.tmp, {
+    GENERATOR: generator,
+    STAMP_SHA: fixture.stamp,
+    VERSION: JSON.parse(g("show", `${fixture.stamp}:package.json`)).version,
+    OMO_AI_VERSION: JSON.parse(g("show", `${fixture.stamp}:${NATIVE}`)).version,
+    GITHUB_SHA: fixture.dispatch,
+    GITHUB_OUTPUT: outputFile,
+  })
   const outputs = Object.fromEntries(
     readFileSync(outputFile, "utf8")
       .split("\n")
       .filter((line) => line.includes("="))
       .map((line) => [line.slice(0, line.indexOf("=")), line.slice(line.indexOf("=") + 1)]),
   )
+  if (last.status === 0) g("checkout", "-q", "--force", "--detach", outputs.landing_sha)
   return { ...last, outputs }
 }
 
@@ -383,5 +380,4 @@ test.skipIf(POSIX_WORKFLOW_ONLY)(
     expect(g("ls-files", "changes/unreleased")).toBe(fragment(3))
     expect(g("show", `HEAD:${fragment(3)}`)).toBe(c.content)
   },
-  30_000,
 )
