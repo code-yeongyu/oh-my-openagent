@@ -1,7 +1,7 @@
 import { execFileSync } from "node:child_process"
 import { expect, test } from "vitest"
 
-import { createComputerPrelude } from "../src/index.ts"
+import { ComputerCellStopped, createComputerPrelude } from "../src/index.ts"
 
 test("a window helper calls the eval bridge once and carries its receipt", async () => {
   const calls: unknown[] = []
@@ -66,7 +66,9 @@ test("both JS bridge paths reject a stopped receipt and leave subsequent refusal
     },
   })
   const action = { action: "type", text: "hi" } as const
-  await expect(computer.batch([action, action, action, action])).rejects.toMatchObject({ ...stopped, step: 2 })
+  const failure = computer.batch([action, action, action, action])
+  await expect(failure).rejects.toBeInstanceOf(ComputerCellStopped)
+  await expect(failure).rejects.toMatchObject({ ...stopped, step: 2 })
   await expect(computer.type("third")).rejects.toBe(refusal)
   await expect(computer.window("101").click(1, 2)).rejects.toMatchObject({ step: 1, report: null, observation: null })
   expect(calls).toEqual(["batch:4", "type", "click"])

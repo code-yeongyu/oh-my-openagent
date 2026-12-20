@@ -1,7 +1,7 @@
 import type { ActionReport, Observation } from "@oh-my-opencode/omo-computer-protocol"
 import { expect, test } from "vitest"
 
-import { createComputerSdk, type FakeEngine } from "../src/index.ts"
+import { ComputerCellStopped, createComputerSdk, type FakeEngine } from "../src/index.ts"
 
 const type = { method: "typeText", params: { target: "101", text: "hello" } } as const
 
@@ -221,6 +221,7 @@ test.each([false, true])(
       },
     })
     const failure = sdk.batch("bounded", [type])
+    if (!throws) await expect(failure).rejects.toBeInstanceOf(ComputerCellStopped)
     await expect(failure).rejects.toHaveProperty("observation", { generation: 7 })
     if (throws) await expect(failure).rejects.not.toHaveProperty("cause.observation")
   },
