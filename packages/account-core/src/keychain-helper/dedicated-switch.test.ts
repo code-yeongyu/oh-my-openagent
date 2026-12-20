@@ -64,6 +64,27 @@ describe("turning OmO's own keychain off (#13116)", () => {
     expect(fake.calls.some((call) => call.verb === "store-deactivate")).toBe(false)
   })
 
+  test("#given a login keychain that cannot take the sign-in (missing, not locked) #when disabled #then it refuses, says nothing changed with the way out, and the store keeps the sign-in (#17315)", async () => {
+    const fake = dedicatedFake({ state: "active", loginUnusable: true })
+    fake.omo.put(A, "dummy-sign-in", "helper")
+    await expect(switcherFor(fake).disable(false)).rejects.toThrow(/nothing was changed[\s\S]*omo account store disable --discard/)
+    expect(fake.state()).toBe("active")
+    expect(fake.omo.items.get(A)?.value).toBe("dummy-sign-in")
+    expect(fake.calls.some((call) => call.verb === "store-deactivate")).toBe(false)
+  })
+
+  test.each(["enable", "disable"] as const)(
+    "#given an unreadable store #when %s runs #then it refuses naming the folder and makes no helper call (#17315)",
+    async (verb) => {
+      const fake = dedicatedFake({ state: "active" })
+      const switcher = storeSwitch({ access: fake.access, account: A, lease: LEASE, state: () => "unreadable" })
+      await expect(verb === "enable" ? switcher.enable() : switcher.disable(false)).rejects.toThrow(
+        /credential-keychain[\s\S]*cannot be read/,
+      )
+      expect(fake.calls).toEqual([])
+    },
+  )
+
   test.each([false, true])(
     "#given an inactive store holding a leftover copy (discard %p) #when disabled #then the newer login sign-in is kept and the leftover is dropped",
     async (discard) => {
