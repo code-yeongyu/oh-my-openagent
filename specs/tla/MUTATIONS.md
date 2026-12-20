@@ -28,10 +28,12 @@ These checks show which faults the finite graphs detect. They do not prove sourc
 | `attach-history` | Two snapshot IDs and a three-item history. | Discard the active snapshot. |
 | `remote-watch-boundary` | Sequence 257 can recur across replacements. | Replay the boundary record on the same attach. |
 | `remote-watch-compaction` | Up to three overflows, two replacements and successful reads. | Accept the high-water sequence twice. |
+| `omo-native-setup` | One held plan, two pending stages, decisions and writes settle. | Bypass approval or replan, lose partial progress, count a failed write, prompt on empty work, continue after interruption or stall a write. |
 | `remote-watch-recovery` | One failed read racing a queued end. | Report the same loss twice. |
 | `remote-watch-relocation` | One move, up to two transport ends and a successful reply. | Drop the restart signal. |
 | `wake-fence` | Two row lifetimes, at most four grants and atomic commits. | Delay retirement past retry three or grant a lease before its due time. |
 | `wake-probe` | Two contenders and a paused probe. | Ignore renewal before commit. |
+| `omo-native-rollback` | Two present stores, one or two distinct sockets, stable records, returning calls. | Ignore a missing index, write before all plans or checks, accept unknown or live ownership, repeat a shared check, write during preview or strand a store. |
 | `thread-handover` | Two requests contend for one child. | Treat a transferred child as still available. |
 | `task-steering-combined` | One send and one later FIFO arrival. | Erase earlier admitted work. |
 | `task-isolation-combined` | One isolated child and two possible apply callers. | Keep capacity after completion. |
