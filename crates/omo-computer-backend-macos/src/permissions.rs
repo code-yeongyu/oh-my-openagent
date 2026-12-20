@@ -3,7 +3,10 @@
 use std::sync::OnceLock;
 
 use omo_computer_core::backend::{Backend, PermissionProbe};
-use omo_computer_core::results::{Diagnosis, PermissionReport, PermissionState};
+use omo_computer_core::results::{
+    ConsentAuthority, Diagnosis, IdentityMatch, IdentityReport, PermissionReport, PermissionState,
+};
+use omo_computer_core::untrusted::UntrustedText;
 
 const SCREEN_RECORDING_SETTINGS_URL: &str =
     "x-apple.systempreferences:com.apple.preference.security?Privacy_ScreenCapture";
@@ -28,6 +31,31 @@ impl MacosPermissions {
             at_launch: *launch.get_or_init(preflight),
             preflight,
         }
+    }
+
+    /// Only the capture grant is measured, never overall readiness.
+    #[must_use]
+    pub fn diagnose(&self) -> Diagnosis {
+        let capabilities = self.capabilities();
+        let mut diagnosis = Diagnosis {
+            ok: false,
+            chain: Vec::new(),
+            responsible_process: String::new(),
+            attach_via: None,
+            permissions: Default::default(),
+            identity: IdentityReport {
+                matches: IdentityMatch::Unknown,
+                path: None,
+            },
+            consent_authority: ConsentAuthority::FileOnly,
+            session: capabilities.session,
+            lock_policy: "unknown".to_owned(),
+            stop_path: capabilities.stop_path,
+            release_helper: None,
+            observation: UntrustedText,
+        };
+        self.diagnose_permissions(&mut diagnosis);
+        diagnosis
     }
 
     /// Refresh only the capture entry in the host's diagnosis.
@@ -83,31 +111,7 @@ fn screen_recording_preflight() -> Option<bool> {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use omo_computer_core::backend::refusing_capabilities;
-    use omo_computer_core::results::{ConsentAuthority, IdentityMatch, IdentityReport};
-    use omo_computer_core::untrusted::UntrustedText;
     use std::cell::Cell;
-
-    fn diagnosis() -> Diagnosis {
-        let capabilities = refusing_capabilities();
-        Diagnosis {
-            ok: false,
-            chain: Vec::new(),
-            responsible_process: String::new(),
-            attach_via: None,
-            permissions: Default::default(),
-            identity: IdentityReport {
-                matches: IdentityMatch::Unknown,
-                path: None,
-            },
-            consent_authority: ConsentAuthority::FileOnly,
-            session: capabilities.session,
-            lock_policy: "unknown".to_owned(),
-            stop_path: capabilities.stop_path,
-            release_helper: None,
-            observation: UntrustedText,
-        }
-    }
 
     #[test]
     fn grant_after_launch_is_reported_and_requires_relaunch() {
@@ -115,23 +119,22 @@ mod tests {
         let preflight = || Some(GRANTED.get());
         let process = OnceLock::new();
         let backend = MacosPermissions::start(&process, preflight);
-        let mut result = diagnosis();
-        backend.diagnose_permissions(&mut result);
+        let result = backend.diagnose();
         assert_eq!(result.permissions["capture"].state, PermissionState::Denied);
         assert_eq!(result.permissions["capture"].relaunch_required, Some(true));
 
         GRANTED.set(true);
-        backend.diagnose_permissions(&mut result);
+        let result = backend.diagnose();
         assert_eq!(
             result.permissions["capture"].state,
             PermissionState::Granted
         );
         assert_eq!(result.permissions["capture"].relaunch_required, Some(true));
-        MacosPermissions::start(&process, preflight).diagnose_permissions(&mut result);
+        let result = MacosPermissions::start(&process, preflight).diagnose();
         assert_eq!(result.permissions["capture"].relaunch_required, Some(true));
 
         let restarted = MacosPermissions::start(&OnceLock::new(), preflight);
-        restarted.diagnose_permissions(&mut result);
+        let result = restarted.diagnose();
         assert_eq!(
             result.permissions["capture"].state,
             PermissionState::Granted
@@ -140,7 +143,7 @@ mod tests {
         assert!(!restarted.capabilities().capture.available);
 
         GRANTED.set(false);
-        restarted.diagnose_permissions(&mut result);
+        let result = restarted.diagnose();
         assert_eq!(result.permissions["capture"].state, PermissionState::Denied);
         assert_eq!(result.permissions["capture"].relaunch_required, Some(true));
     }
@@ -148,8 +151,7 @@ mod tests {
     #[cfg(not(target_os = "macos"))]
     #[test]
     fn unsupported_host_reports_unknown_without_relaunch_advice() {
-        let mut result = diagnosis();
-        MacosPermissions::at_process_launch().diagnose_permissions(&mut result);
+        let result = MacosPermissions::at_process_launch().diagnose();
         assert_eq!(
             result.permissions["capture"].state,
             PermissionState::Unknown
