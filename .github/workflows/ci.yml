@@ -816,8 +816,10 @@ jobs:
     if: needs.ci-mode.outputs.run_heavy == 'true' && needs.ci-mode.outputs.macos_matrix == 'true'
     runs-on: ${{ needs.ci-mode.outputs.macos_runner }}
     concurrency:
+      # Keep one running and one pending PR per hosted slot. The default GitHub concurrency
+      # admission is fail-open (a newer pending run replaces the older pending run); `queue: max`
+      # can reject admission with a zero-second failure when its bounded queue is exhausted.
       group: ${{ github.event_name == 'pull_request' && needs.ci-mode.outputs.macos_runner == 'macos-latest' && 'ci-pr-macos-slot-1' || format('ci-{0}-{1}-macos-combined-1', github.run_id, github.run_attempt) }}
-      queue: max
     # Each part has its own step timeout so one hung part fails only its own context. The job budget is the sum of the
     # part budgets (70) plus 10 minutes for checkout, setup, install and the upload/summary steps (slowest green 201 s,
     # 402 s at 2x); ci-macos-combined.test.ts checks that sum.
@@ -917,7 +919,6 @@ jobs:
     runs-on: ${{ needs.ci-mode.outputs.macos_runner }}
     concurrency:
       group: ${{ github.event_name == 'pull_request' && needs.ci-mode.outputs.macos_runner == 'macos-latest' && 'ci-pr-macos-slot-2' || format('ci-{0}-{1}-macos-combined-2', github.run_id, github.run_attempt) }}
-      queue: max
     # The job budget is the sum of the part budgets (54) plus 10 minutes for checkout, setup, install and the
     # upload/summary steps (slowest green 166 s, 332 s at 2x); ci-macos-combined.test.ts checks that sum.
     timeout-minutes: 64
@@ -988,7 +989,6 @@ jobs:
     runs-on: ${{ needs.ci-mode.outputs.macos_runner }}
     concurrency:
       group: ${{ github.event_name == 'pull_request' && needs.ci-mode.outputs.macos_runner == 'macos-latest' && 'ci-pr-macos-slot-3' || format('ci-{0}-{1}-macos-combined-3', github.run_id, github.run_attempt) }}
-      queue: max
     # The job budget is the sum of the part budgets (32) plus 10 minutes for checkout, setup, install and the
     # upload/summary steps (slowest green 166 s, 332 s at 2x); ci-macos-combined.test.ts checks that sum.
     timeout-minutes: 42
@@ -2366,16 +2366,17 @@ jobs:
   # with the npm launcher; Windows has no npm leg here and runs the binary twice (first run provisions,
   # second reuses the runtime), requiring its eval and pty steps to succeed.
   # Both legs run when either OS leg does (full_matrix): the release proof models only a static include matrix, so a leg
-  # cannot be dropped per OS here. On a pull request the darwin leg shares PR macOS slot 3 with macos-combined-3 (see
-  # macos-combined-1).
+  # cannot be dropped per OS here. On a pull request the darwin leg uses PR macOS slot 3, but it is serialized after
+  # macos-combined-3 so two jobs from the same run never contend for the same concurrency group.
   native-binary-parity:
-    needs: [ci-mode]
-    if: needs.ci-mode.outputs.run_heavy == 'true' && needs.ci-mode.outputs.full_matrix == 'true'
+    needs: [ci-mode, macos-combined-3]
+    if: >-
+      ${{ always() && needs.ci-mode.outputs.run_heavy == 'true' && needs.ci-mode.outputs.full_matrix == 'true' &&
+      (needs.macos-combined-3.result == 'success' || needs.ci-mode.outputs.macos_matrix != 'true') }}
     runs-on: ${{ matrix.os == 'macos-15' && needs.ci-mode.outputs.macos_15_runner || matrix.os == 'windows-latest' && needs.ci-mode.outputs.windows_runner || matrix.os }}
     timeout-minutes: 60
     concurrency:
       group: ${{ github.event_name == 'pull_request' && matrix.target == 'darwin-arm64' && needs.ci-mode.outputs.macos_15_runner == 'macos-15' && 'ci-pr-macos-slot-3' || format('ci-{0}-{1}-native-binary-parity-{2}', github.run_id, github.run_attempt, matrix.target) }}
-      queue: max
     strategy:
       fail-fast: false
       matrix:
