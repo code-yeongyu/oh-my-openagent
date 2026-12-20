@@ -95,6 +95,7 @@ mod tests {
         assert!(matches!(read(&CFNumber::new_i32(1)), Ok(true)));
         assert!(matches!(read(&CFNumber::new_i32(0)), Ok(false)));
         assert!(read(&CFNumber::new_i32(2)).is_err());
+        assert!(read(&CFNumber::new_f64(0.5)).is_err());
         assert!(read(&CFString::from_str("false")).is_err());
     }
 }
