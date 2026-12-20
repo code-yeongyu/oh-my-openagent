@@ -22,6 +22,7 @@
       "spec": "specs/tla/remote-watch-stop.tla.ts",
       "watch": [
         "packages/omo-senpi/src/components/thread/remote/remote-watch.ts",
+        "packages/omo-senpi/src/components/thread/remote/session-state.ts",
         "packages/omo-senpi/src/components/thread/remote/watch-queue.ts"
       ],
       "description": "Suppress callbacks, reads and late replacement errors after a watch stops"
@@ -31,6 +32,7 @@
       "spec": "specs/tla/remote-watch-shared.tla.ts",
       "watch": [
         "packages/omo-senpi/src/components/thread/remote/remote-watch.ts",
+        "packages/omo-senpi/src/components/thread/remote/session-state.ts",
         "packages/omo-senpi/src/components/thread/remote/attach-pool.ts",
         "packages/omo-senpi/src/components/remote/port/device-service.ts"
       ],
@@ -41,7 +43,8 @@
       "spec": "specs/tla/remote-watch-backlog.tla.ts",
       "watch": [
         "packages/omo-senpi/src/components/thread/remote/watch-queue.ts",
-        "packages/omo-senpi/src/components/thread/remote/remote-watch.ts"
+        "packages/omo-senpi/src/components/thread/remote/remote-watch.ts",
+        "packages/omo-senpi/src/components/thread/remote/session-state.ts"
       ],
       "description": "Coalesce forced reads across three overflow batches while retaining a queued end or snapshot"
     },
@@ -50,7 +53,8 @@
       "spec": "specs/tla/attach-history.tla.ts",
       "watch": [
         "packages/device-service-core/src/remote-attach.ts",
-        "packages/omo-senpi/src/components/thread/remote/remote-watch.ts"
+        "packages/omo-senpi/src/components/thread/remote/remote-watch.ts",
+        "packages/omo-senpi/src/components/thread/remote/session-state.ts"
       ],
       "description": "Keep the snapshot at the front of bounded history so a late watch can position its sequence cursor"
     },
@@ -59,7 +63,8 @@
       "spec": "specs/tla/remote-watch-boundary.tla.ts",
       "watch": [
         "packages/omo-senpi/src/components/thread/remote/watch-queue.ts",
-        "packages/omo-senpi/src/components/thread/remote/remote-watch.ts"
+        "packages/omo-senpi/src/components/thread/remote/remote-watch.ts",
+        "packages/omo-senpi/src/components/thread/remote/session-state.ts"
       ],
       "description": "Apply each replacement snapshot before its status even when sequence numbers repeat"
     },
@@ -68,7 +73,8 @@
       "spec": "specs/tla/remote-watch-compaction.tla.ts",
       "watch": [
         "packages/omo-senpi/src/components/thread/remote/watch-queue.ts",
-        "packages/omo-senpi/src/components/thread/remote/remote-watch.ts"
+        "packages/omo-senpi/src/components/thread/remote/remote-watch.ts",
+        "packages/omo-senpi/src/components/thread/remote/session-state.ts"
       ],
       "description": "Preserve snapshot order and cover every loss when status and control items compete across overflows"
     },
@@ -77,6 +83,7 @@
       "spec": "specs/tla/remote-watch-recovery.tla.ts",
       "watch": [
         "packages/omo-senpi/src/components/thread/remote/remote-watch.ts",
+        "packages/omo-senpi/src/components/thread/remote/session-state.ts",
         "packages/omo-senpi/src/components/thread/remote/watch-queue.ts",
         "packages/omo-senpi/src/components/thread/remote/attach-pool.ts"
       ],
@@ -86,7 +93,8 @@
       "id": "remote-watch-relocation",
       "spec": "specs/tla/remote-watch-relocation.tla.ts",
       "watch": [
-        "packages/omo-senpi/src/components/thread/remote/remote-watch.ts"
+        "packages/omo-senpi/src/components/thread/remote/remote-watch.ts",
+        "packages/omo-senpi/src/components/thread/remote/session-state.ts"
       ],
       "description": "Carry the departure reason through retries and mark only the first successful resync as restarted"
     },
