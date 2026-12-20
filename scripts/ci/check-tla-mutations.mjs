@@ -1,0 +1,111 @@
+#!/usr/bin/env node
+import assert from "node:assert/strict"
+import { readFileSync } from "node:fs"
+import { isAbsolute } from "node:path"
+import { pathToFileURL } from "node:url"
+
+// #17383: Change one transition at a time. Require both the property and the action that exposes the fault.
+const faults = {
+  "omo-native-bun-runtime": [
+    ['const choice = pinnedNode ? "node" : request', "const choice = request", "noBounce", "enterChild"],
+    ['outcome = "run-bun"', 'outcome = "stay"', "compatibleBunTakesOver", "launch"],
+    [
+      "  child = true",
+      '  if (outcome === "run-node") return\n  child = true',
+      "launchSettles",
+      "launch",
+      "liveness-violation",
+    ],
+  ],
+  "omo-native-child": [
+    ['if (signal !== "interrupt") forward(signal)', "forward(signal)", "interruptNotRepeated", "notify"],
+    ['if (timer === "none") timer = signal', "timer = signal", "firstShutdownOwnsGrace", "notify"],
+    ["listeners = false\n  timer", "listeners = true\n  timer", "cleanupOnSettlement", "spawn"],
+    ['if (result !== "waiting") return', "", "oneCompletion", "finish"],
+    ["settle(pipeExit)", "settle(outcome)", "retainsExitDuringDrain", "finish"],
+    ["listeners = !win32", "listeners = true", "windowsOnlyWaits", "spawn"],
+    ["    forward(signal)\n    return", "    return", "relayAndShutdownForwarded", "notify"],
+    ["reported = timer", 'reported = "term"', "expiryReportsOriginal", "expire"],
+    ["if (!started) return", "if (!started || windows) return", "completes", "exitWithOpenPipe", "liveness-violation"],
+  ],
+  "workpool-ack-reconcile": [["offerCount++", "offerCount += 2", "oneOfferPerGeneration", "cancel"]],
+  "remote-watch-stop": [
+    [
+      "if (stopAt === 1) release()\n  if (done) return",
+      "if (stopAt === 1) release()",
+      "noCallbacksAfterStop",
+      "records",
+    ],
+  ],
+  "remote-watch-shared": [["refs += 1", "refs += 0", "poolBalances", "continueRecovery"]],
+  "remote-watch-backlog": [["readsAnyway ? [] : [4]", "readsAnyway ? [] : [4, 4]", "onePendingForcedRead", "overflow"]],
+  "attach-history": [
+    [
+      "history[0] < 0 ? [history[0], ...history.slice(2)] : history.slice(1)",
+      "history.slice(1)",
+      "snapshotIsFirst",
+      "record",
+    ],
+  ],
+  "remote-watch-boundary": [["if (seq >= 257)", "if (seq > 257)", "atMostOncePerAttach", "replay"]],
+  "remote-watch-compaction": [["if (seq <= high)", "if (seq < high)", "noDuplicateStatus", "replay"]],
+  "remote-watch-recovery": [["if (!loss) losses++", "losses++", "oneLoss", "handleFailure"]],
+  "remote-watch-relocation": [
+    ["const restarted = reason === 1", "const restarted = false", "restartOnFirstSuccess", "reply"],
+  ],
+  "wake-fence": [
+    ["if (attempts === 3)", "if (attempts === 4)", "retryBudget", "release"],
+    ["phase === 0 || deferred || grants === 4", "phase === 0 || grants === 4", "waitUntilDue", "startOrTakeOver"],
+  ],
+  "wake-probe": [["gen !== seen || !expires", "gen !== seen", "neverTakeLive", "commit"]],
+  "thread-handover": [["owner === 0 || owner === 1", "owner >= 0", "onlyCommittedTargetSucceeds", "apply"]],
+  "task-steering-combined": [['queue = "ab"', 'queue = "b"', "noLoss", "enqueueLater"]],
+  "task-isolation-combined": [["slot = false", "slot = true", "released", "complete"]],
+  "memory-subscription-stream": [
+    [
+      "need || !connected || advertised > applied",
+      "!connected || advertised > applied",
+      "startupPullAttempted",
+      "beginCycle",
+    ],
+  ],
+}
+
+const { models } = JSON.parse(readFileSync("specs/tla/manifest.json", "utf8"))
+assert.ok(models.length > 0, "No models registered")
+assert.deepEqual(
+  models.map(({ id }) => id).sort(),
+  Object.keys(faults).sort(),
+  "Expected controls for every registered model and no extras",
+)
+
+const modulePath = process.env.TLA_PACKAGE_PATH ?? "tla"
+const tla = await import(isAbsolute(modulePath) ? pathToFileURL(modulePath).href : modulePath)
+
+async function check(source, fileName, checkDeadlock) {
+  const compiled = await tla.compile({ source, fileName })
+  const options = { ...compiled, workers: 1 }
+  if (checkDeadlock === true) {
+    options.config = { ...tla.parseConfig(compiled.config), checkDeadlock: true }
+  }
+  return tla.check(options)
+}
+
+for (const { id, spec, checkDeadlock } of models) {
+  assert.ok(faults[id].length > 0, `${id}: no mutations`)
+  const source = readFileSync(spec, "utf8")
+  const baseline = await check(source, spec, checkDeadlock)
+  assert.equal(baseline.status, "success", `${id}: baseline failed: ${baseline.failure?.message ?? baseline.status}`)
+  for (const [before, after, property, action, kind = "invariant-violation"] of faults[id]) {
+    const label = `${id}: ${before} -> ${after}`
+    const parts = source.split(before)
+    assert.equal(parts.length, 2, `${label}: expected exactly one mutation target`)
+    const result = await check(parts.join(after), spec, checkDeadlock)
+    assert.equal(result.status, kind, `${label}: expected ${property}, got ${result.status}`)
+    const { name, trace } = result.violation
+    assert.equal(name, property, `${label}: unexpected property`)
+    const actions = trace.slice(1).map((step) => step.action)
+    assert.equal(actions.at(-1), action, `${label}: unexpected counterexample`)
+    console.log(`${id}: ${kind} ${name} via ${actions.join(" -> ")}`)
+  }
+}
