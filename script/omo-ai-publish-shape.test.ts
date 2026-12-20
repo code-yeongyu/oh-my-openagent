@@ -1,12 +1,13 @@
 /// <reference types="bun-types" />
 
-import { describe, expect, test } from "bun:test"
+import { afterEach, describe, expect, test } from "bun:test"
 import { spawnSync } from "node:child_process"
 import { existsSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, rmSync, statSync } from "node:fs"
 import { tmpdir } from "node:os"
 import { join } from "node:path"
 import { fileURLToPath } from "node:url"
 import { data, Evaluator, Lexer, Parser } from "@actions/expressions"
+import { runStep as runWorkflowStep } from "./fixtures/publish-beta-workflow"
 import { POSIX_WORKFLOW_ONLY } from "./fixtures/workflow-shell"
 import { resolveReleaseVersion } from "./release-version.mjs"
 
@@ -162,6 +163,81 @@ describe("omo-ai publish workflow shape", () => {
 
 const repoRoot = fileURLToPath(new URL("../", import.meta.url))
 const actionsExpression = (inner: string): string => `\${{ ${inner} }}`
+
+describe.skipIf(POSIX_WORKFLOW_ONLY)("temporary beta package selection (#17310)", () => {
+  const roots: string[] = []
+  afterEach(() => {
+    for (const root of roots.splice(0)) rmSync(root, { recursive: true, force: true })
+  })
+
+  const record = `node() { printf '%s\\n' "$@" >> "$CALLS"; }
+curl() { printf '%s\\n' "$@" >> "$CALLS"; printf '404'; }`
+  const guard = namedStep("release-metadata", "Refuse unsafe omo-ai skip modes")
+  const promote = namedStep("promote", "Refuse a dry-run promotion")
+  test.each([false, true])("#given a beta #when skip_omo_ai=%s #then only the chosen packages reach npm", (skip) => {
+    const env = {
+      CHANNEL: "beta",
+      SKIP_OMO_AI: String(skip),
+      VERSION: "5.1.166",
+      OMO_AI_VERSION: "5.1.166",
+      PUBLISH_LAZYCODEX: "true",
+      LAZYCODEX_ONLY: "false",
+      PROMOTE_VERSION: "",
+      EMERGENCY_PRS: "",
+    }
+    const preflight = namedStep("preflight-trust", "Verify trusted publisher for release packages")
+    const registry = namedStep("registry-wait", "Wait for every published package on the registry")
+    const metadata = namedStep("release-metadata", "Calculate omo-ai metadata")
+    for (const step of [preflight, registry, metadata, guard, promote]) {
+      expect(step.env?.SKIP_OMO_AI).toBe("${{ inputs.skip_omo_ai }}")
+    }
+    expect(runWorkflowStep(roots, guard.run ?? "", env).status).toBe(0)
+    const trust = runWorkflowStep(roots, preflight.run ?? "", env, record)
+    const wait = runWorkflowStep(roots, registry.run ?? "", env, record)
+    const probe = runWorkflowStep(roots, metadata.run ?? "", env, record)
+    for (const result of [trust, wait, probe]) expect(result.status, result.text).toBe(0)
+    const names = ["oh-my-opencode", "oh-my-openagent", ...(skip ? [] : ["omo-ai"]), "lazycodex-ai"]
+    const platforms = Object.keys(JSON.parse(readFileSync(join(repoRoot, "package.json"), "utf8")).optionalDependencies)
+    expect(trust.calls.trim().split("\n").slice(1).sort()).toEqual([...names, ...platforms].sort())
+    expect(wait.calls.trim().split("\n")).toEqual([
+      "script/wait-registry-versions.mjs",
+      "--platform-packages",
+      env.VERSION,
+      ...names.map((name) => `${name}@${env.VERSION}`),
+    ])
+    expect(probe.calls.includes("registry.npmjs.org/omo-ai/")).toBe(!skip)
+    expect(trust.summary.includes("skipped: omo-ai (skip_omo_ai=true, #17310)")).toBe(skip)
+  })
+
+  test("#given a skipped package or incomplete cut #when asked to promote #then refuse before writes", () => {
+    const env = {
+      SKIP_OMO_AI: "true",
+      CHANNEL: "beta",
+      PROMOTE_VERSION: "",
+      EMERGENCY_PRS: "",
+      LAZYCODEX_ONLY: "false",
+    }
+    for (const input of [
+      { CHANNEL: "stable" },
+      { PROMOTE_VERSION: "5.1.166" },
+      { EMERGENCY_PRS: "123" },
+      { LAZYCODEX_ONLY: "true" },
+    ]) {
+      const result = runWorkflowStep(roots, guard.run ?? "", { ...env, ...input })
+      expect(result.status).toBe(1)
+      expect(result.text).toContain("::error::")
+    }
+    for (const [version, skip, expected] of [
+      ["5.1.166", "true", 1],
+      ["5.1.165", "false", 1],
+      ["5.1.166", "false", 0],
+    ] as const) {
+      expect(
+        runWorkflowStep(roots, promote.run ?? "", { SKIP_OMO_AI: skip, VERSION: version, DRY_RUN: "false" }).status,
+      ).toBe(expected)
+    }
+  })
+})
 
 // Runs a workflow step's real script with `npm` stubbed: `npm view` answers from LATEST/BETA (VIEW_FAIL=1 fails the
 // dist-tags lookup, ADD_FAIL=1 fails `npm dist-tag add`), `sleep` returns at once, and every npm call is recorded.
