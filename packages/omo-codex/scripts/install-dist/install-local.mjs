@@ -1,5 +1,5 @@
 #!/usr/bin/env node
-// omo-codex-install:81ff69ce9cd0c1ae267fbecfc0d5c2af466d3e51ce4a82b4e5c2a1d68e52b372:7d5e2e6d9495bc7f34f6608f4d55eaee67100aa2a72609944cf3c05390ca791d
+// omo-codex-install:0e8a76c07e819346658bae6d03d4aa58fcb40992e86d302cba1cad5def8b0269:7d5e2e6d9495bc7f34f6608f4d55eaee67100aa2a72609944cf3c05390ca791d
 import { createRequire } from "node:module";
 var __create = Object.create;
 var __getProtoOf = Object.getPrototypeOf;

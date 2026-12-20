@@ -4,7 +4,7 @@ import { resolveManagedAgentReasoning } from "./managed-agent-reasoning-defaults
 
 describe("resolveManagedAgentReasoning", () => {
   const bundled = { bundledModel: "gpt-6-luna", bundledEffort: "low" }
-  const bundledModelFor = (agentName: string) => agentName === "explorer" ? "gpt-6-luna" : "gpt-6.3-astra"
+  const bundledModelFor = (agentName: string) => (agentName === "explorer" ? "gpt-6-luna" : "gpt-6.3-astra")
 
   test.each([
     ["explorer", "gpt-5.6-luna", "low", "low"],
