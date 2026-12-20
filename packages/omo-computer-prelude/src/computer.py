@@ -18,6 +18,26 @@ class Bridge(Protocol[Result_co]):
     ) -> Result_co: ...
 
 
+class ComputerCellStopped(Exception):
+    code = "COMPUTER_CELL_STOPPED"
+
+    def __init__(self, receipt: Mapping[str, object]) -> None:
+        super().__init__("Computer cell stopped")
+        self.stop = receipt["stop"]
+        self.step = self.stop.get("step") if isinstance(self.stop, Mapping) else None
+        self.report = receipt.get("report")
+        self.observation = receipt.get("observation")
+        self.toolCallId = receipt.get("toolCallId")
+        self.reports = receipt.get("reports")
+        self.auditIds = receipt.get("auditIds")
+
+
+def _checked(receipt: Result) -> Result:
+    if isinstance(receipt, Mapping) and receipt.get("stop") is not None:
+        raise ComputerCellStopped(receipt)
+    return receipt
+
+
 class _Target(Generic[Result]):
     def __init__(self, tool: Bridge[Result], window_id: str | None = None) -> None:
         self._tool: Bridge[Result] = tool
@@ -30,7 +50,7 @@ class _Target(Generic[Result]):
         else:
             chain.append({"method": "window", "args": [self._window_id]})
             chain.append({"method": method, "args": list(args)})
-        return self._tool.computer({"action": "call", "chain": chain})
+        return _checked(self._tool.computer({"action": "call", "chain": chain}))
 
     def screenshot(self) -> Result:
         return self._call("screenshot")
@@ -49,9 +69,10 @@ class _Target(Generic[Result]):
 
     def batch(self, actions: Sequence[Action]) -> Result:
         target = "desktop" if self._window_id is None else self._window_id
-        return self._tool.computer_actions(
+        receipt = self._tool.computer_actions(
             {"action": "batch", "target": target, "actions": actions}
         )
+        return _checked(receipt)
 
 
 class _Accessibility(Generic[Result]):
@@ -59,9 +80,10 @@ class _Accessibility(Generic[Result]):
         self._tool: Bridge[Result] = tool
 
     def _read(self, method: str, ref: str) -> Result:
-        return self._tool.computer(
+        receipt = self._tool.computer(
             {"action": "call", "chain": [{"method": method, "args": [ref]}]}
         )
+        return _checked(receipt)
 
     def node(self, ref: str) -> Result:
         return self._read("ax.node", ref)
@@ -86,11 +108,13 @@ class Computer(_Target[Result]):
         return _Accessibility(self._tool)
 
     def capabilities(self) -> Result:
-        return self._tool.computer(
+        receipt = self._tool.computer(
             {"action": "call", "chain": [{"method": "capabilities"}]}
         )
+        return _checked(receipt)
 
     def displays(self) -> Result:
-        return self._tool.computer(
+        receipt = self._tool.computer(
             {"action": "call", "chain": [{"method": "displays"}]}
         )
+        return _checked(receipt)

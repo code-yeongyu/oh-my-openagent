@@ -1,4 +1,4 @@
-export { createComputerPrelude } from "./functions.ts"
+export { ComputerCellStopped, createComputerPrelude } from "./functions.ts"
 
 export const packageName = "@oh-my-opencode/omo-computer-prelude" as const
 

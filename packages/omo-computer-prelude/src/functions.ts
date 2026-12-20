@@ -22,11 +22,41 @@ interface Bridge<Call, Batch> {
   }): Promise<Batch>
 }
 
+export class ComputerCellStopped extends Error {
+  readonly code = "COMPUTER_CELL_STOPPED"
+  readonly stop: unknown
+  readonly step: unknown
+  readonly report: unknown
+  readonly observation: unknown
+  readonly toolCallId: unknown
+  readonly reports: unknown
+  readonly auditIds: unknown
+
+  constructor(stop: unknown, receipt: object) {
+    super("Computer cell stopped")
+    this.name = "ComputerCellStopped"
+    this.stop = stop
+    this.step = stop && typeof stop === "object" && "step" in stop ? stop.step : null
+    this.report = "report" in receipt ? receipt.report : null
+    this.observation = "observation" in receipt ? receipt.observation : null
+    this.toolCallId = "toolCallId" in receipt ? receipt.toolCallId : null
+    this.reports = "reports" in receipt ? receipt.reports : null
+    this.auditIds = "auditIds" in receipt ? receipt.auditIds : null
+  }
+}
+
+function checked<T>(receipt: T): T {
+  if (receipt && typeof receipt === "object" && "stop" in receipt && receipt.stop != null) {
+    throw new ComputerCellStopped(receipt.stop, receipt)
+  }
+  return receipt
+}
+
 /** Bind functions in the existing kernel. The bridge owns the tool call and its receipt. */
 export function createComputerPrelude<Call, Batch>(tool: Bridge<Call, Batch>) {
   function call(method: string, args: (string | number)[], id?: string) {
     const prefix = id === undefined ? [] : [{ method: "window", args: [id] }]
-    return tool.computer({ action: "call", chain: [...prefix, { method, args }] })
+    return tool.computer({ action: "call", chain: [...prefix, { method, args }] }).then(checked)
   }
 
   function helpers(id?: string) {
@@ -40,7 +70,7 @@ export function createComputerPrelude<Call, Batch>(tool: Bridge<Call, Batch>) {
       doubleClick: (x: number, y: number, button: Button = "left") => targeted("doubleClick", x, y, button),
       type: (text: string) => targeted("type", text),
       batch: (actions: readonly Action[]) =>
-        tool.computer_actions({ action: "batch", target: id ?? "desktop", actions }),
+        tool.computer_actions({ action: "batch", target: id ?? "desktop", actions }).then(checked),
     }
   }
 

@@ -1,3 +1,4 @@
+import { execFileSync } from "node:child_process"
 import { expect, test } from "vitest"
 
 import { createComputerPrelude } from "../src/index.ts"
@@ -39,4 +40,39 @@ test("a batch passes its target and ordered actions in one bridge request", asyn
   const actions = [{ action: "type", text: "hi" }, { action: "screenshot" }] as const
   expect(await computer.window("101").batch(actions)).toEqual({ action: "batch", target: "101", actions })
   expect(() => computer.window("")).toThrow(TypeError)
+})
+
+const stopped = {
+  stop: { step: 2, effect: "refused" },
+  report: { effect: "refused", observation: { untrustedText: true } },
+  observation: { generation: 7 },
+  auditIds: ["a", "b"],
+}
+
+test("both JS bridge paths reject a stopped receipt and leave subsequent refusal to the host", async () => {
+  const calls: string[] = []
+  const refusal = Object.assign(new Error("observe first"), { code: "ControlRequired", reason: "needs_observe" })
+  const computer = createComputerPrelude({
+    async computer_actions(data) {
+      calls.push(`batch:${data.actions.length}`)
+      return stopped
+    },
+    async computer(data) {
+      calls.push(data.chain.at(-1)!.method)
+      if (calls.length === 2) throw refusal
+      return { stop: { step: 1, effect: "partial" } }
+    },
+  })
+  const action = { action: "type", text: "hi" } as const
+  await expect(computer.batch([action, action, action, action])).rejects.toMatchObject({ ...stopped, step: 2 })
+  await expect(computer.type("third")).rejects.toBe(refusal)
+  await expect(computer.window("101").click(1, 2)).rejects.toMatchObject({ step: 1, report: null, observation: null })
+  expect(calls).toEqual(["batch:4", "type", "click"])
+})
+
+test("the Python bridge exposes the same stop and forwards the next call", () => {
+  execFileSync("python3", ["-B", "test/stop.py"], {
+    cwd: new URL("../", import.meta.url),
+    input: JSON.stringify(stopped),
+  })
 })
