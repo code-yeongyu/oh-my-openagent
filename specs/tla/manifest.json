@@ -23,6 +23,22 @@
       "description": "Async child signal forwarding, grace ownership and single settlement across pipe drain"
     },
     {
+      "id": "omo-native-drain",
+      "spec": "specs/tla/omo-native-drain.tla.ts",
+      "watch": [
+        "packages/omo-native/bin/lib/daemon.js",
+        "packages/omo-native/bin/lib/daemon-args.js",
+        "packages/omo-native/bin/lib/daemon-operations.js",
+        "packages/omo-native/bin/lib/daemon-status.js",
+        "packages/omo-native/bin/lib/daemon-stop-budget.js",
+        "packages/omo-native/test/daemon-drain-inventory.test.ts",
+        "packages/omo-native/test/daemon-drain-wait.test.ts",
+        "packages/omo-native/test/daemon-operations.test.ts",
+        "packages/omo-native/test/daemon-stop-budget.test.mjs"
+      ],
+      "description": "Stop-all wait target selection, refusal, ownership evidence and bounded polling"
+    },
+    {
       "id": "workpool-ack-reconcile",
       "spec": "specs/tla/workpool-ack-reconcile.tla.ts",
       "watch": [
@@ -37,6 +53,20 @@
         "packages/senpi-task/src/workpool/yield.ts"
       ],
       "description": "Final workpool offers after refused admission, lost worker acknowledgments and late yields"
+    },
+    {
+      "id": "omo-native-versioned-install",
+      "spec": "specs/tla/omo-native-versioned-install.tla.ts",
+      "watch": [
+        "packages/omo-native/bin/lib/versioned-install.js",
+        "packages/omo-native/bin/lib/versioned-leftovers.js",
+        "packages/omo-native/bin/lib/bun-runtime.js",
+        "packages/omo-native/bin/lib/path-omo.js",
+        "packages/omo-native/bin/lib/install-calls.js",
+        "packages/omo-native/test/self-update-versioned-install.test.ts",
+        "packages/omo-native/test/install-cancellation-publish.test.ts"
+      ],
+      "description": "Single-writer Bun version staging, verified adoption, cancellation, rollback retention and final launcher check"
     },
     {
       "id": "remote-watch-stop",
