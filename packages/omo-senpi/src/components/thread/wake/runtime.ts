@@ -63,6 +63,13 @@ export type ThreadWakeOptions = {
   readonly memoryHeadroom?: () => number | undefined
   readonly schedule?: (run: () => void, ms: number) => () => void
   readonly onWake?: (durableId: string, outcome: CarrierWakeOutcome) => void
+  /**
+   * A foreground session may still be registering its control endpoint while a wake request
+   * arrives. Wait for that registration before opening a second host attachment for the same
+   * session. The callbacks are process-local and are only used to close this startup race.
+   */
+  readonly registrationPending?: (durableId: string) => boolean
+  readonly waitForRegistration?: (durableId: string) => Promise<void>
 }
 
 export type RunningThreadWake = {
@@ -293,6 +300,10 @@ function startRunning(agentDir: string, env: Env, input: ThreadWakeStart, scope:
     admitIntake: carrierAdmission,
     memoryHeadroom: options.memoryHeadroom ?? (() => readHostMemoryHeadroom()),
     memoryFloor: () => readWakeMemoryFloor(),
+    ...(options.registrationPending === undefined
+      ? {}
+      : { registrationPending: options.registrationPending }),
+    ...(options.waitForRegistration === undefined ? {} : { waitForRegistration: options.waitForRegistration }),
     schedule: options.schedule ?? unrefSchedule,
     onEvent: (event) => {
       if (ENDED.has(event.outcome.kind)) void reportDrained()

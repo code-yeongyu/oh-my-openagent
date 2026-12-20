@@ -69,6 +69,8 @@ async function setup(
     readonly schedule?: (run: () => void, ms: number) => () => void
     readonly memoryHeadroom?: () => number | undefined
     readonly memoryFloor?: () => number
+    readonly registrationPending?: (durableId: string) => boolean
+    readonly waitForRegistration?: (durableId: string) => Promise<void>
     readonly onError?: (error: unknown) => void
   } = {},
 ): Promise<Setup> {
@@ -103,6 +105,8 @@ async function setup(
     ...(options.admitIntake === undefined ? {} : { admitIntake: options.admitIntake }),
     ...(options.memoryHeadroom === undefined ? {} : { memoryHeadroom: options.memoryHeadroom }),
     ...(options.memoryFloor === undefined ? {} : { memoryFloor: options.memoryFloor }),
+    ...(options.registrationPending === undefined ? {} : { registrationPending: options.registrationPending }),
+    ...(options.waitForRegistration === undefined ? {} : { waitForRegistration: options.waitForRegistration }),
     schedule: options.schedule ?? (() => () => undefined),
     ...(options.onError === undefined ? {} : { onError: options.onError }),
     onEvent: (event) => {
@@ -187,6 +191,35 @@ async function setup(
 const sent = (fake: FakeEngineHost, type: string) => fake.frames.filter((frame) => frame.type === type)
 
 describe("the carrier lifts, reads finished, and hands back", () => {
+  test("#given the foreground session is still registering its control endpoint #when a foreground and neighbor wake race #then the neighbor opens without a redundant foreground host and the foreground opens after registration", async () => {
+    let registering = true
+    let finishRegistration!: () => void
+    const registrationFinished = new Promise<void>((resolve) => {
+      finishRegistration = resolve
+    })
+    const { fake, carrier, path } = await setup({
+      registrationPending: (durableId) => durableId === "foreground" && registering,
+      waitForRegistration: (durableId) => durableId === "foreground" ? registrationFinished : Promise.resolve(),
+    })
+    path("foreground")
+    path("neighbor")
+
+    const foreground = carrier.wake("foreground")
+    const neighbor = carrier.wake("neighbor")
+    await expect(neighbor).resolves.toMatchObject({ kind: "open" })
+    expect(sent(fake, "open_session")).toHaveLength(1)
+    expect(sent(fake, "open_session")[0]).toMatchObject({ sessionPath: expect.stringContaining("neighbor") })
+
+    registering = false
+    finishRegistration()
+    await expect(foreground).resolves.toMatchObject({ kind: "open" })
+    expect(sent(fake, "open_session")).toHaveLength(2)
+    expect(sent(fake, "open_session").map((frame) => frame.sessionPath)).toEqual([
+      expect.stringContaining("neighbor"),
+      expect.stringContaining("foreground"),
+    ])
+  })
+
   test("#given a session that ended cleanly #when it is woken and found finished #then the gate is lifted, the engine's wake is sent, and a quiet release ends the row", async () => {
     const { fake, store, carrier, path } = await setup()
     path("s1")

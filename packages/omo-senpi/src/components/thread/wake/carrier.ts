@@ -85,6 +85,10 @@ export type CarrierOptions = {
   readonly memoryHeadroom?: () => number | undefined
   /** The headroom a wake needs (`readWakeMemoryFloor` in production); `WAKE_MEMORY_FLOOR_BYTES` when absent. */
   readonly memoryFloor?: () => number
+  /** True while this process's foreground session is still publishing its control endpoint. */
+  readonly registrationPending?: (durableId: string) => boolean
+  /** Resolves when a pending foreground registration either succeeds or fails. */
+  readonly waitForRegistration?: (durableId: string) => Promise<void>
   readonly schedule: (run: () => void, ms: number) => () => void
   readonly onEvent?: (event: CarrierEvent) => void
   /** A wake, takeover or look the carrier tends by itself threw; the row stays and the next sweep tries it again. */
@@ -360,6 +364,13 @@ export function createCarrier(options: CarrierOptions): Carrier {
   }
 
   const wakeNow = async (durableId: string): Promise<CarrierWakeOutcome> => {
+    // A session_start can queue its first delivery before senpi has published the endpoint and
+    // recorded the incarnation. Do not open a second host attachment during that narrow window:
+    // wait for registration, then re-evaluate the same durable request under the normal gates.
+    if (options.registrationPending?.(durableId) === true) {
+      await options.waitForRegistration?.(durableId)
+      if (options.registrationPending?.(durableId) === true) return { kind: "busy", code: "registration_pending" }
+    }
     if (carried.has(durableId)) {
       const entry = carried.get(durableId)
       return { kind: "open", session_id: entry?.sessionId ?? "", generation: entry?.generation ?? 0 }

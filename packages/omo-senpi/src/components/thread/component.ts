@@ -255,6 +255,10 @@ function registerControlEndpoint(
   store: GatewayStore,
   agentDir: () => string,
   admitIntake: NonNullable<ControlEndpointRegistrantOptions["admitIntake"]>,
+  registrationRace: {
+    readonly begin: (durableId: string) => void
+    readonly end: (durableId: string) => void
+  },
 ) {
   const control = options.sessionControl === undefined ? sessionControlOf(pi) : (options.sessionControl ?? undefined)
   if (control === undefined) return undefined
@@ -271,6 +275,7 @@ function registerControlEndpoint(
   pi.on("session_start", (_event, eventCtx) => {
     const session = controlSessionOf(eventCtx, hostSocketOf(pi))
     if (session === undefined) return
+    registrationRace.begin(session.durableId)
     void registrant
       .start(session)
       .catch((error: unknown) =>
@@ -278,6 +283,7 @@ function registerControlEndpoint(
           `thread gateway: control endpoint registration failed: ${error instanceof Error ? error.message : String(error)}`,
         ),
       )
+      .finally(() => registrationRace.end(session.durableId))
   })
   // A session thread_create opened runs on a host, so its initial skills ride with the control endpoint.
   registerCreateReceivers(pi, ctx)
@@ -379,7 +385,33 @@ export function createThreadComponent(options: ThreadComponentOptions = {}): Omo
       // borrows this component's: this session's shutdown disposes that one, and every later wake would fail on it.
       // Its worker still retires when idle, since the carrier arms its sweep only while the wake table holds a row
       // (design A3.1.4).
-      const wakeOptions: ThreadWakeOptions = { ...options.wake }
+      const registrationWaiters = new Map<
+        string,
+        { readonly promise: Promise<void>; readonly resolve: () => void }
+      >()
+      const registrationRace = {
+        begin: (durableId: string) => {
+          if (registrationWaiters.has(durableId)) return
+          let resolve!: () => void
+          const promise = new Promise<void>((done) => {
+            resolve = done
+          })
+          registrationWaiters.set(durableId, { promise, resolve })
+        },
+        end: (durableId: string) => {
+          const waiter = registrationWaiters.get(durableId)
+          if (waiter === undefined) return
+          registrationWaiters.delete(durableId)
+          waiter.resolve()
+        },
+      }
+      const wakeOptions: ThreadWakeOptions = {
+        ...options.wake,
+        registrationPending: (durableId) => registrationWaiters.has(durableId),
+        waitForRegistration: async (durableId) => {
+          await registrationWaiters.get(durableId)?.promise
+        },
+      }
       const warn = (line: string) => ctx.logger.warn(line)
       // The wake's runtime (the carrier and its host connection, the delivery consumer and its device-service client)
       // lives in its own sidecar (#omo-wake-runtime -> extensions/omo-wake.js): the main bundle carries only the lazy
@@ -464,7 +496,7 @@ export function createThreadComponent(options: ThreadComponentOptions = {}): Omo
         log: { info: (line) => ctx.logger.info(line), warn: (line) => ctx.logger.warn(line) },
         ...options.operatorAlerts,
       })
-      const registrant = registerControlEndpoint(pi, ctx, options, store, agentDir, wakeAdmission)
+      const registrant = registerControlEndpoint(pi, ctx, options, store, agentDir, wakeAdmission, registrationRace)
       let legacyImportStarted = false
       const importLegacyMailbox = async (): Promise<void> => {
         if (legacyImportStarted || !LEGACY_MAILBOX_FILES.some((file) => existsSync(join(legacyMailbox, file)))) return
