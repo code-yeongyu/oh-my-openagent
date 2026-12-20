@@ -1,5 +1,5 @@
 import { afterEach, describe, expect, test } from "bun:test"
-import { spawnSync } from "node:child_process"
+import { execFileSync, spawnSync } from "node:child_process"
 import { cpSync, mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs"
 import { tmpdir } from "node:os"
 import { join } from "node:path"
@@ -108,6 +108,32 @@ describe("REG-016 atomic Senpi pin bump", () => {
       senpi: "2026.12.20-11",
       buildId: "lockfile-build",
     })
+  })
+
+  test("real Bun boundary: same-version tarballs stay stale without --force and refresh with --force", () => {
+    const root = mkdtempSync(join(tmpdir(), "reg016-bun-boundary-"))
+    scratch.push(root)
+    const builds = ["old-build", "new-build"].map((buildId, index) => {
+      const source = join(root, `senpi-${index}`)
+      mkdirSync(join(source, "dist/bundle"), { recursive: true })
+      writeFileSync(join(source, "package.json"), JSON.stringify({ name: "@code-yeongyu/senpi", version: "2026.12.20-11" }))
+      writeFileSync(join(source, "dist/bundle/runtime-manifest.json"), JSON.stringify({ buildId }))
+      const packed = spawnSync("npm", ["pack", "--silent"], { cwd: source, encoding: "utf8" })
+      expect(packed.status, packed.stderr).toBe(0)
+      return join(source, packed.stdout.trim())
+    })
+    writeFileSync(join(root, "package.json"), JSON.stringify({ dependencies: { "@code-yeongyu/senpi": `file:${builds[1]}` } }))
+    expect(spawnSync("bun", ["install"], { cwd: root, encoding: "utf8" }).status).toBe(0)
+    const installedPackage = join(root, "node_modules/@code-yeongyu/senpi")
+    const target = execFileSync("readlink", ["-f", installedPackage], { encoding: "utf8" }).trim()
+    execFileSync("rm", ["-rf", target])
+    mkdirSync(target, { recursive: true })
+    execFileSync("tar", ["-xzf", builds[0], "--strip-components=1", "-C", target])
+    const installedManifest = join(installedPackage, "dist/bundle/runtime-manifest.json")
+    expect(JSON.parse(readFileSync(installedManifest, "utf8")).buildId).toBe("old-build")
+    const forced = spawnSync("bun", ["install", "--frozen-lockfile", "--force", "--ignore-scripts"], { cwd: root, encoding: "utf8" })
+    expect(forced.status, forced.stderr).toBe(0)
+    expect(JSON.parse(readFileSync(installedManifest, "utf8")).buildId).toBe("new-build")
   })
 
   test("RED -> GREEN: the workflow writer fixes a stale buildId and freshness passes before commit", () => {

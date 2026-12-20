@@ -16,6 +16,7 @@ on:
 
 permissions:
   contents: read
+  pull-requests: write
 
 concurrency:
   group: ${{ github.workflow }}-${{ github.event.pull_request.number }}
@@ -42,6 +43,13 @@ jobs:
           repository: ${{ github.event.pull_request.head.repo.full_name }}
           fetch-depth: 0
           persist-credentials: false
+
+      - name: Hold pin-bump pull request during golden recording
+        env:
+          GH_TOKEN: ${{ github.token }}
+          PR_NUMBER: ${{ github.event.pull_request.number }}
+        run: |
+          gh pr edit "$PR_NUMBER" --draft --add-label hold
 
       - name: Did this pull request change the senpi pin?
         id: pin
@@ -171,6 +179,15 @@ jobs:
           git -c user.name="github-actions[bot]" -c user.email="41898282+github-actions[bot]@users.noreply.github.com" \
             commit -m "test: re-record goldens for the senpi pin bump"
           git push origin "HEAD:${HEAD_REF}"
+
+      - name: Release pin-bump hold after committed freshness pass
+        env:
+          GH_TOKEN: ${{ steps.app-token.outputs.token }}
+          PR_NUMBER: ${{ github.event.pull_request.number }}
+        run: |
+          set -euo pipefail
+          gh pr edit "$PR_NUMBER" --remove-label hold
+          gh pr ready "$PR_NUMBER"
 
       # Inline, not .github/scripts/write-job-summary.sh: this job holds the App token and runs no file from the branch.
       - name: Write job summary
