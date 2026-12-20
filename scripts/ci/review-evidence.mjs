@@ -175,7 +175,7 @@ async function runSingleTlaModelViaNode(specPath, tlaModulePath, opts) {
     'const source = readFileSync(specPath, "utf8");',
     "const compiled = await mod.compile({ source, fileName: specPath });",
     "const checkOpts = { ...compiled, workers };",
-    "if (checkDeadlock) checkOpts.checkDeadlock = true;",
+    "if (checkDeadlock) checkOpts.config = { ...mod.parseConfig(compiled.config), checkDeadlock: true };",
     "const res = await mod.check(checkOpts);",
     "const out = {",
     '  status: String(res.status ?? "error"),',
