@@ -26,13 +26,13 @@ export type DisableOutcome = {
 
 export class StoreSwitchError extends Error {}
 
-const LOGIN_LOCKED =
-  "The login keychain is locked, so the sign-in cannot be moved back and nothing was changed. Sign in at this Mac's screen (or unlock the login keychain) and run omo account store disable again, or run omo logout and then omo account store disable --discard."
-
-// #17315: a user who never logged in at the screen has no login keychain at all, which is not "locked" but leaves the
-// user with the same choices.
-const LOGIN_UNUSABLE =
-  "The login keychain could not take the sign-in back (this user has none, or it cannot be written), so nothing was changed and OmO's own keychain stays in use. Sign in at this Mac's screen once so macOS sets up the login keychain, then run omo account store disable again, or run omo logout and then omo account store disable --discard."
+// A user who never signed in at the screen may have no login keychain at all. Both failures leave OmO's store active.
+function loginCopyFailure(locked: boolean): StoreSwitchError {
+  const problem = locked ? "locked" : "missing or unwritable"
+  return new StoreSwitchError(
+    `The login keychain is ${problem}, so nothing was changed. OmO's own keychain stays active. Sign in at this Mac's screen to set up or unlock the login keychain and retry omo account store disable, or run omo logout then omo account store disable --discard.`,
+  )
+}
 
 function refused(reply: HelperReply, step: string): StoreSwitchError {
   return new StoreSwitchError(
@@ -54,10 +54,10 @@ export function storeSwitch(deps: StoreSwitchDeps) {
   }
   const copy = async (value: string, to: "omo-migrate" | "login", step: string): Promise<void> => {
     const written = await call({ verb: "write", value, store: to })
-    if (written.error === "locked" && to === "login") throw new StoreSwitchError(LOGIN_LOCKED)
-    if (written.ok !== true && to === "login" && dedicatedStoreRefusal(written) === null)
-      throw new StoreSwitchError(LOGIN_UNUSABLE)
-    if (written.ok !== true) throw refused(written, step)
+    if (written.ok !== true) {
+      if (to === "login" && dedicatedStoreRefusal(written) === null) throw loginCopyFailure(written.error === "locked")
+      throw refused(written, step)
+    }
     const back = await call({ verb: "read", store: to })
     if (back.value !== value) throw new StoreSwitchError(`The sign-in did not read back after it was copied (${step}).`)
   }

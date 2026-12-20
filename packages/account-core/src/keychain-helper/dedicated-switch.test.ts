@@ -68,7 +68,7 @@ describe("turning OmO's own keychain off (#13116)", () => {
     const fake = dedicatedFake({ state: "active", loginUnusable: true })
     fake.omo.put(A, "dummy-sign-in", "helper")
     await expect(switcherFor(fake).disable(false)).rejects.toThrow(
-      /nothing was changed[\s\S]*omo account store disable --discard/,
+      /missing or unwritable.*nothing was changed.*omo logout.*omo account store disable --discard/,
     )
     expect(fake.state()).toBe("active")
     expect(fake.omo.items.get(A)?.value).toBe("dummy-sign-in")
@@ -81,7 +81,7 @@ describe("turning OmO's own keychain off (#13116)", () => {
       const fake = dedicatedFake({ state: "active" })
       const switcher = storeSwitch({ access: fake.access, account: A, lease: LEASE, state: () => "unreadable" })
       await expect(verb === "enable" ? switcher.enable() : switcher.disable(false)).rejects.toThrow(
-        /credential-keychain[\s\S]*cannot be read/,
+        /credential-keychain.*cannot be read.*never .*falls back.*chmod 700.*omo account store disable --discard/,
       )
       expect(fake.calls).toEqual([])
     },
