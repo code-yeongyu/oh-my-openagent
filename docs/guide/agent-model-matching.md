@@ -66,7 +66,7 @@ The harness ships a prompt preset per model family. When your session model matc
 | `gpt-5.6` / `gpt-5.5` | GPT-5.6 ids (Sol, Terra) and GPT-5.5 | GPT-native prompt: concise principles, explicit decision criteria. Obsessive · Normal's GPT-5.6 Sol fallback runs on it. |
 | `gpt-5.4`, `gpt-5.3-codex` and older GPT-5 presets | Older GPT-5 ids | Kept for configs that still pin them. |
 | `kimi-k3` | Kimi K3 (`k3` on Kimi Code) and Devin SWE-2 | Instruction-following mirrors Claude closely. The preset is calibrated to stop overthinking and keep work moving, so expect thinking-token cost. |
-| `kimi-k2-8` / `kimi-k2-7` / `kimi-k2-6` | Kimi K2.8 (including `kimi-for-coding`), K2.7 (including `kimi-for-coding-highspeed`, the `explore` and `librarian` head), K2.6 | Older Kimi line. Not a recommended main-agent configuration. |
+| `kimi-k2-8` / `kimi-k2-7` / `kimi-k2-6` | Kimi K2.8 (including `kimi-for-coding`), K2.7 (including `kimi-for-coding-highspeed`, the `explore` head), K2.6 | Older Kimi line. Not a recommended main-agent configuration. |
 | `glm-5.3` / `glm-5.2` | GLM 5.3 and 5.2 | Claude-like, slightly looser on long nested workflows. No builtin lane runs it; name it in `model_profiles` to use it. See the validation note above. |
 | `deepseek-v4-pro` | DeepSeek V4 Pro | Preset exists. Not a recommended main-agent configuration. |
 | `deepseek-v4-1-flash` | DeepSeek V4.1 Flash, including `deepseek-flash` and `deepseek/deepseek-v4-flash` (DeepSeek's own API has served V4.1 under that name since 2026-09-10) | Preset exists. Not a recommended main-agent configuration. |
@@ -95,12 +95,11 @@ A model profile picks the main session model and nothing else. Every delegated c
 
 ### Curated agents
 
-Delegation goes through the `task` tool. Four curated read-only agents have their own fallback chains, hardcoded in [`packages/senpi-task/src/agents/builtin/fallback-chains.ts`](../../packages/senpi-task/src/agents/builtin/fallback-chains.ts). The first rung your connected providers can serve wins.
+Delegation goes through the `task` tool. Three curated read-only agents have their own fallback chains, hardcoded in [`packages/senpi-task/src/agents/builtin/fallback-chains.ts`](../../packages/senpi-task/src/agents/builtin/fallback-chains.ts). The first rung your connected providers can serve wins.
 
 | Agent | Job | Primary | Chain |
 | --- | --- | --- | --- |
-| `explore` | Fast codebase grep and pattern discovery | `kimi-for-coding-highspeed` (off) | `kimi-coding\|kimi-for-coding/kimi-for-coding-highspeed (off)` -> `chatgpt-subscription\|openai/gpt-6-luna-fast (low)` -> `anthropic-subscription\|anthropic\|github-copilot/claude-haiku-5-5 (medium)` -> `deepseek/deepseek-flash (max)` -> `opencode-go\|bailian-coding-plan/qwen3.7-plus` -> `opencode-go/minimax-m2.7` |
-| `librarian` | Documentation and OSS code search | `kimi-for-coding-highspeed` (off) | Same chain as `explore`. |
+| `explore` | Cited research across local code, docs, the web and GitHub | `kimi-for-coding-highspeed` (off) | `kimi-coding\|kimi-for-coding/kimi-for-coding-highspeed (off)` -> `chatgpt-subscription\|openai/gpt-6-luna-fast (low)` -> `anthropic-subscription\|anthropic\|github-copilot/claude-haiku-5-5 (medium)` -> `deepseek/deepseek-flash (max)` -> `opencode-go\|bailian-coding-plan/qwen3.7-plus` -> `opencode-go/minimax-m2.7` |
 | `plan-consultant` | Pre-planning gap analysis for `/ulw-plan` | `claude-fable-5-2` (max) | `anthropic-subscription\|anthropic\|github-copilot\|opencode/claude-fable-5-2 (max)` -> `anthropic-subscription\|anthropic\|github-copilot\|opencode/claude-fable-5-1 (max)` -> `anthropic-subscription\|anthropic\|github-copilot\|opencode/claude-opus-5-5 (max)` -> `opencode-go\|kimi-for-coding\|moonshotai/kimi-k3.1-pro (max)` -> `opencode/kimi-k3 (max)` |
 | `plan-reviewer` | One-shot plan review against clarity, verification, and context criteria | `gpt-6.2-astra` (xhigh) | `chatgpt-subscription\|openai/gpt-6.2-astra (xhigh)` -> `chatgpt-subscription\|openai\|opencode/gpt-6.2-astra (high)` -> `anthropic-subscription\|anthropic\|github-copilot\|opencode/claude-opus-5-5 (max)` -> two lower rungs listed in the source file -> `opencode-go/glm-5.2` |
 
@@ -122,7 +121,7 @@ If one premium model is quota-limited while your other models are effectively un
 
 1. **Match the family to the role.** Claude-family models fit the communicative roles: the main agent and `plan-consultant`. GPT-family models fit `plan-reviewer`, `deep`.
 2. **Prefer a low-frequency, high-leverage role.** `plan-consultant` contributes one gap-analysis pass per plan generation. High-accuracy planning runs one `plan-reviewer` pass per round and repeats after any rejection. Both are far cheaper places for a rare model than the main agent, which runs throughout the workflow.
-3. **Avoid execution-heavy slots.** The category worker, `explore`, and `librarian` are high-volume. They're usually poor homes for the rarest model.
+3. **Avoid execution-heavy slots.** The category worker and `explore` are high-volume. They're usually poor homes for the rarest model.
 
 Claude Fable 5.2 leads, with Fable 5.1 right behind it at the same effort, in `plan-consultant`, and `visual-engineering`; `architect` keeps the same Fable pair at `xhigh`, and Daily · Heavy runs Fable 5.2 at high, then Fable 5.1 at xhigh. With a tight Fable allocation, move the categories off it first, since each runs once per delegated task of its kind, and keep `plan-consultant`, which runs once per plan, at a lower effort. `architect` falls back only to Fable 5.1, so it disappears when both Fable generations are missing unless you configure it yourself.
 
@@ -175,8 +174,7 @@ Override any category or curated agent in `omo.json`. `model` sets one model; `m
   "agents": {
     "plan-consultant": { "model": "anthropic/claude-opus-5-5", "reasoning": "high" },
     "plan-reviewer": { "model": "openai/gpt-6.2-astra", "reasoning": "xhigh" },
-    "explore": { "model": "openai/gpt-6-luna-fast", "reasoning": "low" },
-    "librarian": { "model": "openai/gpt-6-luna-fast", "reasoning": "low" }
+    "explore": { "model": "openai/gpt-6-luna-fast", "reasoning": "low" }
   },
 
   "categories": {
@@ -244,7 +242,7 @@ Because this is your own configuration, `deep` stays on the list even on a machi
 - **Main agent on a model outside the recommended models above.** Maintainers don't test it. Can break at the very next patch. A prompt cannot fix a model.
 - **`deep` on Claude or Kimi.** The built-in chain uses GPT models. Choose a different family only through an explicit override.
 - **`plan-reviewer` on a small or fast model.** Review needs sustained reasoning; small models drift and rubber-stamp.
-- **`explore` / `librarian` on Opus or Fable.** Massive cost waste. Search needs speed, not intelligence.
+- **`explore` on Opus or Fable.** Massive cost waste. Search needs speed, not intelligence.
 - **`visual-engineering` on utility or search models.** Keep it on the Fable 5.2 -> Fable 5.1 -> Opus 5.5 -> Kimi K3 chain.
 
 ---

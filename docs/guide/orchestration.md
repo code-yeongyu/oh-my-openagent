@@ -43,15 +43,15 @@ flowchart TB
 
     subgraph Delegation["task tool"]
         Worker["Category worker<br/>task(category=...)"]
-        Curated["Curated read-only agents<br/>explore / librarian /<br/>plan-consultant / plan-reviewer"]
+        Curated["Curated read-only agents<br/>explore /<br/>plan-consultant / plan-reviewer"]
         Reviewers["ulw-loop reviewers<br/>omo-native-code-reviewer /<br/>omo-native-qa-executor /<br/>omo-native-gate-reviewer"]
     end
 
     Kibitzer["Kibitzer<br/>(memory recall nudges)"]
 
     User -->|"prompt / ulw / /ulw-plan / /ulw-execute"| Main
-    Main -->|"implementation, tests, QA"| Worker
-    Main -->|"research, gap analysis, plan review"| Curated
+    Main -->|"build, test, QA"| Worker
+    Main -->|"research, review"| Curated
     Main -->|"final gates"| Reviewers
     Kibitzer -.->|"recalled memory: #lt;hint#gt;"| Main
     Worker -->|"results + evidence"| Main
@@ -69,7 +69,7 @@ Every spawn provides exactly one of `category` or `subagent_type`:
 
 - `task(category="...")` routes to **the category worker**: a fresh worker session configured by the category's model and skills. This is how implementation, tests, and QA get done. A category-routed task always takes its model from `omo.json` (`categories.<name>.models`); passing `model` alongside `category` is rejected.
 - `task(subagent_type="...")` invokes a named agent directly. The builtin roster is:
-  - Curated read-only agents (in-process, cannot write files): `explore` (codebase grep: "where is X?"), `librarian` (remote repos, official docs, OSS examples), `plan-consultant` (pre-planning gap analysis), `plan-reviewer` (plan review). `plan-consultant` and `plan-reviewer` are **plan-gated**: spawnable only after you explicitly asked for the ulw-plan workflow, a `.omo/plans/*.md` file was touched this session, and `/ulw-execute` hasn't run.
+  - Curated read-only agents (in-process, cannot write files): `explore` (local code plus authoritative docs, web, and GitHub research), `plan-consultant` (pre-planning gap analysis), `plan-reviewer` (plan review). `plan-consultant` and `plan-reviewer` are **plan-gated**: spawnable only after you explicitly asked for the ulw-plan workflow, a `.omo/plans/*.md` file was touched this session, and `/ulw-execute` hasn't run.
   - ulw-loop reviewers (they write report artifacts, so they aren't in the read-only set): `omo-native-code-reviewer` (diff, tests, risk), `omo-native-qa-executor` (runs real scenarios, records surface evidence), `omo-native-gate-reviewer` (approves unless it can cite a failed success criterion). The pre-rename `omo-senpi-*` spellings still resolve.
 
 Useful spawn options: `run_in_background: true` for parallel waves (the default posture), `load_skills` to prepend skills to the child's prompt, `name` for a stable handle, `task_summary` for the one-line footer label. Continue a child with `task_send`, peek with `task_output`, end it with `task_cancel`; `/tasks` lists what this session spawned. `plan-reviewer` is one-shot: `task_send` to it is always refused.
@@ -90,7 +90,7 @@ Plan mode is sticky. "do X", "fix X", "just do it" all mean "plan X".
 
 ### The interview
 
-The planner explores first: parallel read-only research through `explore` and `librarian`, plus the `architect` and `unspecified-high` categories as advisory design lanes when they're available. Only then does it decide how to talk to you:
+The planner starts with parallel read-only research through `explore` and asks `architect` and `unspecified-high` for design advice when available. Only then does it decide how to talk to you:
 
 - **CLEAR intent** (you know the outcome; only preferences remain): it asks the surviving owner-decisions, with the reason for each, and nothing the repo could have answered.
 - **UNCLEAR intent** (the outcome itself is fuzzy): it adopts and announces best-practice defaults instead of interviewing you, and turns high-accuracy review on automatically.

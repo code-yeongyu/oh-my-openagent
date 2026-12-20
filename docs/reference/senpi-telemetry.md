@@ -126,7 +126,7 @@ The curated plan agents were renamed to `plan-consultant` and `plan-reviewer`; `
 | `delegation_started` | `background` | `boolean` | - |
 | `delegation_started` | `batch_size_bucket` | `string` | `1`, `2_4`, `5_plus` |
 | `delegation_started` | `kind` | `string` | `category`, `subagent` |
-| `delegation_started` | `name` | `string` | `visual-engineering`, `deep`, `quick`, `unspecified-low`, `unspecified-high`, `architect`, `artistry`, `deep-low`, `deep-high`, `git`, `ultrabrain`, `writing`, `explore`, `librarian`, `plan-consultant`, `plan-reviewer`, `custom` |
+| `delegation_started` | `name` | `string` | `visual-engineering`, `deep`, `quick`, `unspecified-low`, `unspecified-high`, `architect`, `artistry`, `deep-low`, `deep-high`, `git`, `ultrabrain`, `writing`, `explore`, `plan-consultant`, `plan-reviewer`, `custom` |
 | `feature_used` | `$session_id` | `string` | - |
 | `feature_used` | `feature` | `string` | `goal_tool`, `team_create`, `memory_tool` |
 | `computer_use_activation` | `$session_id` | `string` | - |
@@ -215,7 +215,7 @@ The curated plan agents were renamed to `plan-consultant` and `plan-reviewer`; `
 | `parallelism_summary` | `schema_kind` | `string` | `parallelism_v1`, `parallelism_v2` |
 | `parallelism_summary` | `upper_bound_saved_ms` | `number` | - |
 | `delegation_completed` | `$session_id` | `string` | - |
-| `delegation_completed` | `agent_type` | `string` | `explore`, `librarian`, `plan-consultant`, `plan-reviewer`, `custom`, `none` |
+| `delegation_completed` | `agent_type` | `string` | `explore`, `plan-consultant`, `plan-reviewer`, `custom`, `none` |
 | `delegation_completed` | `background_mode` | `string` | `foreground`, `background`, `promoted`, `unknown` |
 | `delegation_completed` | `cache_read_tokens` | `number` | - |
 | `delegation_completed` | `cache_write_tokens` | `number` | - |

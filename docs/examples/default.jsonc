@@ -6,11 +6,8 @@
   // The main agent runs on your session model; these blocks tune the workers it delegates to.
 
   "agents": {
-    // Fast codebase exploration: the builtin head rung, thinking off
+    // Local code and external research: the builtin head rung, thinking off
     "explore": { "model": "kimi-for-coding/kimi-for-coding-highspeed", "reasoning": "off" },
-
-    // Documentation and remote code search
-    "librarian": { "model": "kimi-for-coding/kimi-for-coding-highspeed", "reasoning": "off" },
 
     // Pre-planning consultant: surfaces ambiguities before /ulw-plan writes the plan
     "plan-consultant": { "model": "anthropic/claude-fable-5-2", "reasoning": "max" },

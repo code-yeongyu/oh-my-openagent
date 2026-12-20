@@ -90,7 +90,7 @@ Fan out read-only research before deciding. Every delegated prompt names TASK / 
 task(subagent_type="explore", description="Map the implementation surface", prompt="TASK: act as an explorer. DELIVERABLE: ... SCOPE: ... VERIFY: ...")
 ```
 
-Roles - the ONLY subagents you may spawn (all read-only, plus `oracle` for the high-accuracy review): `explore` (internal patterns/conventions/tests), `librarian` (external docs/contracts), `metis` (gap analysis), `momus` (high-accuracy plan review). Never dispatch with `category=` - categories spawn implementers - and never instruct a child to edit files. Full delegation/wait/fallback discipline is in `references/full-workflow.md`.
+Spawn only read-only agents: `explore` (cite local code, official docs and upstream contracts), `metis` (gap analysis), `momus` and `oracle` (high-accuracy review). Never dispatch implementers with `category=` or ask children to edit. See `references/full-workflow.md` for delegation, waits and fallback.
 
 ## Stop rules
 
