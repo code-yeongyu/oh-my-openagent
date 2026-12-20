@@ -292,7 +292,9 @@ export const SDK_RUNTIME_CHUNKS = {
   // (+1,607: held_by_device_service code and Session.forgetUncertainLocal shared by account & signIn) + 2 KB margin.
   // 755,795 with #17285, measured (bun 1.4.4): the local-api re-vendor at relayd dbc3ff78 takes the chunks to 753,747
   // (approval-families, validate-hand-link-approvals and vocabulary-listing shared by every runtime file) + 2 KB margin.
-  ceiling: 755_795,
+  // 758,414 with #17316 (#17315), measured (bun 1.4.4): dev a05a5fbfb1's chunks with this change at 756,414 (+619: the
+  // unreadable-store state and its refusal sentence the account and signIn files share) + 2 KB margin.
+  ceiling: 758_414,
   staticSet: "omo-sdk-chunks-static-modules.json",
 }
 
