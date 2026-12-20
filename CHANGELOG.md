@@ -7,6 +7,18 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+## [5.1.166] - 2026-12-20
+
+### Fixed
+
+- Route release-CI `macos-15` parity through the existing InstaBox macOS exception and retry transient GitHub runner-list 5xx responses so hosted macOS starvation cannot cancel a release before the queue is diagnosed. ([#17318](https://github.com/code-yeongyu/oh-my-openagent/pull/17318))
+- Add a temporary, explicit beta-only `skip_omo_ai` release path that fails closed for latest and installer-channel promotion while omitting only the `omo-ai` trusted-publisher, publish, and registry-wait steps. ([#17317](https://github.com/code-yeongyu/oh-my-openagent/pull/17317))
+- Keep the macOS Keychain helper at one private path across upgrades. When the local device service holds a device but the CLI cannot read its sign-in, explain how to recover without silently registering a replacement. ([#17303](https://github.com/code-yeongyu/oh-my-openagent/pull/17303))
+
+### Changed
+
+- Make Senpi pin bumps atomically refresh package pins, runtime build metadata, and generated goldens before they are pushed. ([#17300](https://github.com/code-yeongyu/oh-my-openagent/pull/17300))
+
 ## [5.1.165] - 2026-12-19
 
 ### Changed
