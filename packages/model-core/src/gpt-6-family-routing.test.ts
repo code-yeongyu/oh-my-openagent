@@ -12,8 +12,8 @@ describe("GPT-6 family routing", () => {
     })
   })
 
-  test.each(["explore", "librarian"])("%s carries gpt-6-luna-fast low as its OpenAI rung", (agentName) => {
-    const chain = AGENT_MODEL_REQUIREMENTS[agentName].fallbackChain
+  test("explore carries gpt-6-luna-fast low as its OpenAI rung", () => {
+    const chain = AGENT_MODEL_REQUIREMENTS.explore.fallbackChain
     expect(chain[1]).toEqual({
       providers: ["openai", "chatgpt-subscription"],
       model: "gpt-6-luna-fast",

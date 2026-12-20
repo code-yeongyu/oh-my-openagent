@@ -23,7 +23,6 @@ const EDITION_FILES = ["oh-my-openagent.jsonc", "oh-my-openagent.json", "oh-my-o
 // other name would become a new promptless agent there, not the OpenCode agent the user tuned.
 export const NATIVE_AGENT_NAMES = [
   "explore",
-  "librarian",
   "omo-native-code-reviewer",
   "omo-native-gate-reviewer",
   "omo-native-qa-executor",
