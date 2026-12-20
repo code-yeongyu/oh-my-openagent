@@ -438,7 +438,6 @@ describe("validateTaskTarget category+model exclusivity", () => {
 describe("validateTaskTarget builtin agent+model refusal", () => {
   const builtinNames = [
     "explore",
-    "librarian",
     "plan-consultant",
     "plan-reviewer",
     "omo-native-code-reviewer",

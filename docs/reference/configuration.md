@@ -126,8 +126,7 @@ Here's a practical starting `~/.omo/omo.jsonc`. OpenCode plugin settings live in
 
   "[opencode]": {
     "agents": {
-      // Research agents: cheap fast models are fine
-      "librarian": { "model": "google/gemini-3.6-flash" },
+      // Research: a fast model is enough
       "explore": { "model": "github-copilot/grok-code-fast-1" },
 
       // Plan-gated reviewers: keep the builtin prompt, pin the model
@@ -186,7 +185,7 @@ Here's a practical starting `~/.omo/omo.jsonc`. OpenCode plugin settings live in
 
 ### Agents
 
-Override built-in agent settings. The main agent runs in your session on your session model and has no `agents` entry. Available builtin agents: `explore`, `librarian`, `plan-consultant`, `plan-reviewer`. Any other key under `agents` defines a user-defined agent.
+Override built-in agent settings. The main agent runs in your session on your session model and has no `agents` entry. The curated read-only agents are `explore`, `plan-consultant` and `plan-reviewer`. Use `explore` for both local and external research.
 
 ```json
 {
@@ -312,7 +311,7 @@ Both `prompt` and `prompt_append` support loading content from files via `file:/
 ```jsonc
 {
   "agents": {
-    "librarian": {
+    "explore": {
       "prompt_append": "file:///absolute/path/to/prompt.txt"
     },
     "reviewer": {
@@ -423,12 +422,11 @@ Capability data comes from provider runtime metadata first. OmO also ships bundl
 
 #### Agent Provider Chains
 
-The main agent has no chain of its own: it runs on your session model (Claude Opus 5.5 or GPT 5.6 Sol recommended). The four curated agents resolve through these chains. This is the Senpi (OmO Native) table (`packages/senpi-task/src/agents/builtin/fallback-chains.ts`). The OpenCode edition mirrors it without `anthropic-subscription`, and with `openai` ahead of `chatgpt-subscription`.
+The main agent has no chain of its own: it runs on your session model (Claude Opus 5.5 or GPT 5.6 Sol recommended). The three curated agents resolve through these chains. This is the Senpi (OmO Native) table (`packages/senpi-task/src/agents/builtin/fallback-chains.ts`). The OpenCode edition mirrors it without `anthropic-subscription`, and with `openai` ahead of `chatgpt-subscription`.
 
 | Agent | Default Model | Provider Priority |
 | --- | --- | --- |
 | **explore** | `kimi-for-coding-highspeed` | `kimi-coding\|kimi-for-coding/kimi-for-coding-highspeed (off)` → `chatgpt-subscription\|openai/gpt-6-luna-fast (low)` → `anthropic-subscription\|anthropic\|github-copilot/claude-haiku-5-5 (medium)` → `deepseek/deepseek-flash (max)` → `opencode-go\|bailian-coding-plan/qwen3.7-plus` → `opencode-go/minimax-m2.7` |
-| **librarian** | `kimi-for-coding-highspeed` | `kimi-coding\|kimi-for-coding/kimi-for-coding-highspeed (off)` → `chatgpt-subscription\|openai/gpt-6-luna-fast (low)` → `anthropic-subscription\|anthropic\|github-copilot/claude-haiku-5-5 (medium)` → `deepseek/deepseek-flash (max)` → `opencode-go\|bailian-coding-plan/qwen3.7-plus` → `opencode-go/minimax-m2.7` |
 | **plan-consultant** | `claude-fable-5-2` | `anthropic-subscription\|anthropic\|github-copilot\|opencode/claude-fable-5-2 (max)` → `anthropic-subscription\|anthropic\|github-copilot\|opencode/claude-fable-5-1 (max)` → `anthropic-subscription\|anthropic\|github-copilot\|opencode/claude-opus-5-5 (max)` → `opencode-go\|kimi-for-coding\|moonshotai/kimi-k3.1-pro (max)` → `opencode/kimi-k3 (max)` |
 | **plan-reviewer** | `gpt-6.2-astra` | `chatgpt-subscription\|openai/gpt-6.2-astra (xhigh)` → `chatgpt-subscription\|openai\|opencode/gpt-6.2-astra (high)` → `anthropic-subscription\|anthropic\|github-copilot\|opencode/claude-opus-5-5 (max)` → `google\|google-vertex\|opencode/gemini-4-argon (high)` → `google\|github-copilot\|opencode/gemini-3.1-pro (high)` → `opencode-go/glm-5.2` |
 
@@ -1597,9 +1595,6 @@ Use Antigravity for cheaper or quota-balanced work. Use direct Anthropic for lon
   "agents": {
     // Google Antigravity Claude.
     "explore": {
-      "model": "google/antigravity-claude-sonnet-4-6"
-    },
-    "librarian": {
       "model": "google/antigravity-claude-sonnet-4-6"
     },
 

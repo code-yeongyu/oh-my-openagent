@@ -224,6 +224,12 @@ describe("createTaskChildPlanner", () => {
       "grep",
       "ls",
       "bash",
+      "x_search",
+      "web_search",
+      "webfetch",
+      "web_fetch",
+      "mcp_context7_resolve-library-id",
+      "mcp_context7_query-docs",
       "lsp_diagnostics",
       "lsp_goto_definition",
       "lsp_find_references",
@@ -422,7 +428,6 @@ describe("createTaskChildPlanner", () => {
     expect(result.error.code).toBe("unknown_target")
     expect(result.error.availableAgents).toEqual([
       "explore",
-      "librarian",
       "omo-native-code-reviewer",
       "omo-native-gate-reviewer",
       "omo-native-qa-executor",
@@ -447,7 +452,6 @@ describe("createTaskChildPlanner", () => {
     expect(result.error.code).toBe("unknown_target")
     expect(result.error.availableAgents).toEqual([
       "explore",
-      "librarian",
       "omo-native-code-reviewer",
       "omo-native-gate-reviewer",
       "omo-native-qa-executor",
@@ -479,7 +483,6 @@ describe("createTaskChildPlanner", () => {
     expect(result.error.message).toContain("agents.explore.model")
     expect(result.error.availableAgents).toEqual([
       "explore",
-      "librarian",
       "omo-native-code-reviewer",
       "omo-native-gate-reviewer",
       "omo-native-qa-executor",

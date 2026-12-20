@@ -13,7 +13,6 @@ This skill may include examples copied from the OpenCode harness. In Senpi, do n
 | OpenCode example | Senpi tool to use |
 | --- | --- |
 | `call_omo_agent(subagent_type="explore", ...)` | `task` tool with `subagent_type: "explore"` |
-| `call_omo_agent(subagent_type="librarian", ...)` | `task` tool with `subagent_type: "librarian"` |
 | worker/implementation `task(...)` | `task` tool with `category` from the delegation router (`quick`, `unspecified-low`, `unspecified-high`, `deep`, `visual-engineering`); honor the plan's `Recommended task executor category:` line |
 | final-review / gate-reviewer `task(...)` | fresh `task` with `subagent_type: "omo-native-gate-reviewer"` (the builtin gate reviewer, category-routed `deep` then `unspecified-high`) and the review inputs; `plan-reviewer`/`plan-consultant` are plan-gated curated reviewers, spawnable only while the plan gate is open |
 | `background_output(task_id="...")` | `task_output` tool with the task id |
@@ -133,7 +132,7 @@ Fan out read-only research before deciding. Every delegated prompt names TASK / 
 task(subagent_type="explore", description="Map the implementation surface", prompt="TASK: act as an explorer. DELIVERABLE: ... SCOPE: ... VERIFY: ...")
 ```
 
-Roles - the ONLY subagents you may spawn (all read-only; `plan-reviewer` also runs the high-accuracy review): `explore` (internal patterns/conventions/tests), `librarian` (external docs/contracts), `plan-consultant` (gap analysis), `plan-reviewer` (high-accuracy plan review). Never dispatch with `category=` - categories spawn implementers - and never instruct a child to edit files. Full delegation/wait/fallback discipline is in `references/full-workflow.md`.
+Spawn only read-only agents: `explore` (cite local code and tests, official docs, primary web sources or GitHub permalinks), `plan-consultant` (gap analysis), `plan-reviewer` (high-accuracy plan review). Never dispatch with `category=` or ask a child to edit files. See `references/full-workflow.md` for delegation, waiting and fallback.
 
 ## Stop rules
 

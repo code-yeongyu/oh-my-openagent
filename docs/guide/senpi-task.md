@@ -11,7 +11,7 @@ Use the `task` tool. A single spawn needs `prompt` plus exactly one of `category
 - `run_in_background: false` (default) waits and returns the child's final response inline.
 - `run_in_background: true` returns a task id (prefixed `st_`) immediately so you can keep working and check back later.
 - `name` gives the child a stable, human-friendly handle within the session so you can steer it by name instead of id.
-- `model` is valid only with `subagent_type` naming a custom agent from your omo.json. Category-routed tasks reject it and resolve their model from category config. The builtin agents (`explore`, `librarian`, `plan-consultant`, `plan-reviewer`, `omo-native-code-reviewer`, `omo-native-qa-executor`, `omo-native-gate-reviewer`) also reject it with `agent_with_model`, because a call-site model would replace their designated chain; change one with `agents.<name>.model` or `agents.<name>.models` in omo.json. `load_skills` prepends named SKILL.md content to the child prompt.
+- `model` is valid only with `subagent_type` naming a custom agent from your omo.json. Category-routed tasks reject it and resolve their model from category config. The builtin agents (`explore`, `plan-consultant`, `plan-reviewer`, `omo-native-code-reviewer`, `omo-native-qa-executor`, `omo-native-gate-reviewer`) also reject it with `agent_with_model`, because a call-site model would replace their designated chain; change one with `agents.<name>.model` or `agents.<name>.models` in omo.json. `load_skills` prepends named SKILL.md content to the child prompt.
 - `subagent_type` must name a loaded agent. A name that is unknown or disabled fails with `unknown_target` listing the available agents; it is never resolved as a category of the same name, so `task(subagent_type="architect")` fails instead of quietly returning the `architect` category's model. Pass `category: "architect"` when a category is what you want.
 
 To continue an existing child with full context instead of spawning a new one, use `task_send` with `to` set to the child id or name.
@@ -114,7 +114,7 @@ If a deeper tree is genuinely needed, use the narrowest control that fits. Both 
 - `agents.<name>.max_depth` lets that one agent run deeper than the session limit, whichever agent starts it. The session value stays as it is for every other agent.
 - An agent whose own `allowed_subagents` lists its own name may be started past the depth limit by any parent.
 
-For in-process children (always the case for the curated read-only agents such as `explore` and `librarian`, and for the ulw plan reviewers), the runner adds a fixed cap of one level past `task.max_depth`. So neither setting can take an in-process child deeper than `task.max_depth + 1`; with the default of 1, a child at depth 3 is refused even when the setting admits it.
+For in-process children (always the case for the curated read-only agents such as `explore` and the ulw plan reviewers), the runner adds a fixed cap of one level past `task.max_depth`. So neither setting can take an in-process child deeper than `task.max_depth + 1`; with the default of 1, a child at depth 3 is refused even when the setting admits it.
 
 Raising `task.max_depth` (see the [`task` reference](../reference/omo-json.md#task)) is the last resort. It applies to every agent in the session, so any worker can then start its own children: the tree gets deeper, cost and running work spread across levels the session that started the work no longer sees directly, and a worker can again verify itself.
 

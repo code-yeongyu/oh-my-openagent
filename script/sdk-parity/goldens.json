@@ -726,18 +726,6 @@
               ]
             },
             {
-              "name": "librarian",
-              "source": "builtin",
-              "chain": [
-                "kimi-for-coding-highspeed",
-                "gpt-6-luna-fast",
-                "claude-haiku-5-5",
-                "deepseek-flash",
-                "qwen3.7-plus",
-                "minimax-m2.7"
-              ]
-            },
-            {
               "name": "omo-native-code-reviewer",
               "source": "builtin",
               "chain": []

@@ -47,7 +47,7 @@ describe("generateModelConfig OpenAI-only model catalog", () => {
 
     // #then
     expect(result.agents?.explore).toEqual({ model: "openai/gpt-6-luna-fast", variant: "low" })
-    expect(result.agents?.librarian).toEqual({ model: "openai/gpt-6-luna-fast", variant: "low" })
+    expect(result.agents?.librarian).toBeUndefined()
   })
 
   test("fills remaining OpenAI-only category gaps with OpenAI models", () => {
@@ -72,9 +72,8 @@ describe("generateModelConfig OpenAI-only model catalog", () => {
 
     // #then
     expect(result.agents?.explore).toMatchObject({ model: "openai/gpt-6-luna-fast", variant: "low" })
-    expect(result.agents?.librarian).toMatchObject({ model: "openai/gpt-6-luna-fast", variant: "low" })
+    expect(result.agents?.librarian).toBeUndefined()
     expect(result.agents?.explore).not.toMatchObject({ variant: "medium" })
-    expect(result.agents?.librarian).not.toMatchObject({ variant: "medium" })
     // The builtin quick chain (Luna low, then the OpenCode Go rungs) wins, not the OpenAI-only override,
     // which would be a bare `{ model: "openai/gpt-6-luna-fast" }` with no variant and no fallbacks.
     expect(result.categories?.quick).toMatchObject({

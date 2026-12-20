@@ -5,7 +5,6 @@ const expectedAgents = [
   "sisyphus",
   "hephaestus",
   "oracle",
-  "librarian",
   "explore",
   "multimodal-looker",
   "prometheus",
