@@ -362,7 +362,8 @@ may keep working for minutes. Follow these steps in order:
    `aggregate.live` 0 (the command exits 3 when no endpoint answers).
 4. **Still on this release, run `omo daemon rollback-prepare` and require exit 0.** It
    finds every task store from the agent-dir store index, the sidecars, and each
-   `--store <dir>`, refuses if any recorded endpoint is still live, and rewrites every
+   `--store <dir>`. It exits 3 before writing if any recorded endpoint is still live or
+   its status cannot confirm generation and claim ownership. Otherwise it rewrites every
    retained child's record from its `p-*`/`i-*` socket to `rpc.sock` through the locked
    task-store path (one `host_session_migrated` event each). Task records live in one store per
    project: `<agent dir>/projects/<folder>-<path hash>/senpi-task`, a project's older
