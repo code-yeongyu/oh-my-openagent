@@ -16,9 +16,9 @@
  * - CRLF normalized on read; render emits LF only
  */
 
-import { frontmatterEntries } from "./frontmatter-entries"
+import { contentFrontmatterEntries, frontmatterEntries } from "./frontmatter-entries"
 import { FRONTMATTER_RE, decodeScalarSource, renderRawScalar, renderStringScalar } from "./frontmatter-scalar"
-import { describeHeaderGrammarViolation } from "./frontmatter-validation"
+import { describeDescriptionViolation, describeHeaderGrammarViolation } from "./frontmatter-validation"
 
 export interface MemoryFrontmatter {
   description: string
@@ -155,6 +155,35 @@ function assertStrictRoundTrip(headerText: string, rendered: string, frontmatter
   if (mismatches.length > 0) {
     throw new FrontmatterError(`frontmatter: rendered header does not round-trip (${mismatches.join(", ")})`)
   }
+}
+
+/**
+ * Normalize the content of an added patch file. The last description key is the one
+ * `parseMemoryFile` reads, so it is the one this checks. A missing header, or a header
+ * without a description key, keeps the historical synthesized-description path; an
+ * explicit blank description or a genuine parser error is surfaced through `invalid`
+ * instead of being buried under a synthesized header.
+ */
+export function renderAddedMemoryFile(label: string, rawContent: string, invalid: (message: string) => Error): string {
+  const entries = contentFrontmatterEntries(rawContent)
+  const descriptionEntry = entries?.filter(({ key }) => key === "description").at(-1)
+  if (descriptionEntry !== undefined && decodeScalarSource(descriptionEntry.value).trim() === "") {
+    throw invalid("'description' must not be empty")
+  }
+
+  let parsed: ParsedMemoryFile
+  try {
+    parsed = parseMemoryFile(rawContent)
+  } catch (error) {
+    if (isMissingFrontmatterError(error) || (isMissingDescriptionError(error) && descriptionEntry === undefined)) {
+      return renderMemoryFile({ description: `Memory block ${label}` }, rawContent)
+    }
+    throw invalid(error instanceof Error ? error.message.replace(/^frontmatter: /, "") : String(error))
+  }
+
+  const violation = describeDescriptionViolation(parsed.frontmatter.description)
+  if (violation !== null) throw invalid(violation)
+  return renderMemoryFile(parsed.frontmatter, parsed.body)
 }
 
 function sanitizeFrontmatterValue(value: string): string {

@@ -10,7 +10,12 @@ import { claimReceiptTrailers, type ClaimReceipt } from "../provenance"
 import { hasLegacyUserHeader, provenanceStrippedTrailers, restampContent } from "./claim-frontmatter"
 import type { AppliedPatch } from "./patch-apply"
 import type { MemoryToolCommit, MemoryToolProvenance } from "./memory"
-import { isMissingFrontmatterError, parseMemoryFile, renderMemoryFile } from "../memfs/frontmatter"
+import {
+  isMissingFrontmatterError,
+  parseMemoryFile,
+  renderAddedMemoryFile,
+  renderMemoryFile,
+} from "../memfs/frontmatter"
 import { describeDescriptionViolation } from "../memfs/frontmatter-validation"
 import { MemoryPathError, validateMemoryPath } from "../memfs/paths"
 import type { LockDomain } from "../locks"
@@ -253,14 +258,7 @@ function parseForTool(content: string): ReturnType<typeof parseMemoryFile> {
 }
 
 function normalizeAddedContent(label: string, rawContent: string): string {
-  let parsed: ReturnType<typeof parseMemoryFile>
-  try {
-    parsed = parseMemoryFile(rawContent)
-  } catch {
-    return renderMemoryFile({ description: `Memory block ${label}` }, rawContent)
-  }
-  assertDescriptionAcceptable(parsed.frontmatter.description, label)
-  return renderMemoryFile(parsed.frontmatter, parsed.body)
+  return renderAddedMemoryFile(label, rawContent, (message) => new Error(`memory_apply_patch: ${label}: ${message}`))
 }
 
 function assertDescriptionAcceptable(description: string, path: string): void {
