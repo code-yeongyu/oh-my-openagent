@@ -20,6 +20,7 @@ import { mkdtempSync, readFileSync, readdirSync, rmSync, writeFileSync } from "n
 import { join } from "node:path"
 import { tmpdir } from "node:os"
 import { evaluate } from "../test-support/github-expression"
+import { POSIX_WORKFLOW_ONLY } from "./fixtures/workflow-shell"
 import {
   REPOSITORY,
   type RunnerSwitch,
@@ -773,43 +774,46 @@ describe("macOS and Windows runner switches (#16412, #16742)", () => {
     expect(run).toContain("./script/qa/computer/pool/windows-placement-reader-guard.sh")
   })
 
-  test("#then the placement-reader guard accepts one CRLF pass and rejects zero or wrong tests", () => {
-    const dir = mkdtempSync(join(tmpdir(), "placement-reader-guard-"))
-    try {
-      const log = join(dir, "cargo.log")
-      const passing = [
-        "running 1 test\r\n",
-        "test owned_fixture_current_and_unavailable_are_classified_without_foreground_changes ... ok\r\n",
-        "test result: ok. 1 passed; 0 failed; 0 ignored; 0 measured; 14 filtered out; finished in 0.00s\r\n",
-      ].join("")
-      writeFileSync(log, passing)
-      const guard = "script/qa/computer/pool/windows-placement-reader-guard.sh"
-      const expected = "owned_fixture_current_and_unavailable_are_classified_without_foreground_changes"
-      const accepted = Bun.spawnSync(["bash", guard, log, expected])
-      expect(accepted.exitCode).toBe(0)
+  test.skipIf(POSIX_WORKFLOW_ONLY)(
+    "#then the placement-reader guard accepts one CRLF pass and rejects zero or wrong tests",
+    () => {
+      const dir = mkdtempSync(join(tmpdir(), "placement-reader-guard-"))
+      try {
+        const log = join(dir, "cargo.log")
+        const passing = [
+          "running 1 test\r\n",
+          "test owned_fixture_current_and_unavailable_are_classified_without_foreground_changes ... ok\r\n",
+          "test result: ok. 1 passed; 0 failed; 0 ignored; 0 measured; 14 filtered out; finished in 0.00s\r\n",
+        ].join("")
+        writeFileSync(log, passing)
+        const guard = "script/qa/computer/pool/windows-placement-reader-guard.sh"
+        const expected = "owned_fixture_current_and_unavailable_are_classified_without_foreground_changes"
+        const accepted = Bun.spawnSync(["bash", guard, log, expected])
+        expect(accepted.exitCode).toBe(0)
 
-      const wrong_name = Bun.spawnSync(["bash", guard, log, "wrong_test_name"])
-      expect(wrong_name.exitCode).not.toBe(0)
+        const wrong_name = Bun.spawnSync(["bash", guard, log, "wrong_test_name"])
+        expect(wrong_name.exitCode).not.toBe(0)
 
-      writeFileSync(
-        log,
-        "running 0 tests\n" +
-          "test result: ok. 0 passed; 0 failed; 0 ignored; 0 measured; 1 filtered out; finished in 0.00s\n",
-      )
-      const zero_tests = Bun.spawnSync(["bash", guard, log, expected])
-      expect(zero_tests.exitCode).not.toBe(0)
+        writeFileSync(
+          log,
+          "running 0 tests\n" +
+            "test result: ok. 0 passed; 0 failed; 0 ignored; 0 measured; 1 filtered out; finished in 0.00s\n",
+        )
+        const zero_tests = Bun.spawnSync(["bash", guard, log, expected])
+        expect(zero_tests.exitCode).not.toBe(0)
 
-      writeFileSync(
-        log,
-        "running 1 test\n" +
-          "test another_test ... ok\n" +
-          "test owned_fixture_current_and_unavailable_are_classified_without_foreground_changes ... ok\n" +
-          "test result: ok. 2 passed; 0 failed; 0 ignored; 0 measured; 13 filtered out; finished in 0.00s\n",
-      )
-      const multiple_tests = Bun.spawnSync(["bash", guard, log, expected])
-      expect(multiple_tests.exitCode).not.toBe(0)
-    } finally {
-      rmSync(dir, { recursive: true, force: true })
-    }
-  })
+        writeFileSync(
+          log,
+          "running 1 test\n" +
+            "test another_test ... ok\n" +
+            "test owned_fixture_current_and_unavailable_are_classified_without_foreground_changes ... ok\n" +
+            "test result: ok. 2 passed; 0 failed; 0 ignored; 0 measured; 13 filtered out; finished in 0.00s\n",
+        )
+        const multiple_tests = Bun.spawnSync(["bash", guard, log, expected])
+        expect(multiple_tests.exitCode).not.toBe(0)
+      } finally {
+        rmSync(dir, { recursive: true, force: true })
+      }
+    },
+  )
 })
