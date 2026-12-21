@@ -3,6 +3,7 @@
 import { execFileSync } from "node:child_process"
 import { requiredLegsRan } from "./auto-revert-culprit.ts"
 import type { GitHubPort, GitPort } from "./auto-revert.ts"
+import { RELEASE_VERSION_PATTERN } from "./release-latest-flag.ts"
 
 export function sh(command: string, args: readonly string[], options: { readonly input?: string } = {}): string {
   return execFileSync(command, args, { encoding: "utf8", maxBuffer: 64 * 1024 * 1024, input: options.input })
@@ -38,6 +39,14 @@ export function realGit(base: string): GitPort {
         `--grep=This reverts commit ${sha}`,
         `origin/${base}`,
       ]).trim().length > 0,
+    landedReleaseTags: (sha) => {
+      const firstParent = sh("git", ["rev-list", "--parents", "-n1", sha]).trim().split(" ")[1]
+      if (!firstParent) return []
+      return sh("git", ["tag", "--merged", sha, "--no-merged", firstParent, "--list", "v*"])
+        .split("\n")
+        .map((tag) => tag.trim())
+        .filter((tag) => tag.length > 1 && RELEASE_VERSION_PATTERN.test(tag.slice(1)))
+    },
     createRevert: (sha, branch) => {
       sh("git", ["switch", "--create", branch, `origin/${base}`])
       if (succeeds("git", ["revert", "-m", "1", "--no-edit", sha])) return true
