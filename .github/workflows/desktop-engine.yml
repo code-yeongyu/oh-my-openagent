@@ -56,7 +56,7 @@ jobs:
         # macOS/Windows only on push and dispatch; a pull request runs Linux (#16077).
         include: >-
           ${{ fromJSON(github.event_name == 'pull_request' && '[{"os": "ubuntu-22.04", "rust_target": "x86_64-unknown-linux-gnu"},
-          {"os": "ubuntu-22.04-arm", "rust_target": "aarch64-unknown-linux-gnu"}]' || '[{"os": "macos-14", "rust_target": "aarch64-apple-darwin"},
+          {"os": "ubuntu-22.04-arm", "rust_target": "aarch64-unknown-linux-gnu"}]' || '[{"os": "macos-15", "rust_target": "aarch64-apple-darwin"},
           {"os": "ubuntu-22.04", "rust_target": "x86_64-unknown-linux-gnu"},
           {"os": "ubuntu-22.04-arm", "rust_target": "aarch64-unknown-linux-gnu"},
           {"os": "windows-latest", "rust_target": "x86_64-pc-windows-msvc"},
