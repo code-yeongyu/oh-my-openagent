@@ -96,7 +96,7 @@ raw: bytes = orjson.dumps(
 
 **Critical 2026 fact**: with Pydantic v2, `model.model_dump_json()` is backed by pydantic-core (Rust) and is faster than `orjson + default=` bridge for Pydantic-shaped responses. **Use `model_dump_json()` for Pydantic; orjson for everything else.**
 
-For FastAPI: `app = FastAPI(default_response_class=ORJSONResponse)`. Pydantic-typed responses bypass it (and that's correct — Pydantic's path is faster). Raw `dict`/`list` returns go through orjson.
+For FastAPI: declare a return type or `response_model` on every route. FastAPI 0.168 deprecated `ORJSONResponse` and serializes through Pydantic directly (and that's correct — Pydantic's path is faster).
 
 See `references/python/orjson-stack.md` for the full decision tree, option flag reference, FastAPI integration, Redis/queue/logging patterns, and the `model_dump_json()` vs orjson benchmark.
 
@@ -236,7 +236,7 @@ DuckDB is the SQL engine for analytical workloads. Query CSV/Parquet/JSON files 
 Plain `unittest` is fine for stdlib; everything else uses pytest. Conventions:
 
 - File names `test_*.py`, function names `test_*`.
-- Fixtures via `@pytest.fixture`. Async fixtures are anyio-aware (`@pytest.fixture` on an async function works under `pytest-anyio` which is bundled with anyio).
+- Fixtures via `@pytest.fixture`. Async fixtures are anyio-aware (`@pytest.fixture` on an async function works under anyio's built-in pytest plugin).
 - Parametrise with `@pytest.mark.parametrize`.
 - Mark async tests with `@pytest.mark.anyio` (provided by anyio's pytest plugin).
 
