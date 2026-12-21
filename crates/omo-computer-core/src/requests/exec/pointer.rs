@@ -55,6 +55,7 @@ pub fn read_move(params: MoveParams) -> ExecRequest {
         target,
         x,
         y,
+        delivery,
         frame_id,
         call_id,
         run_generation,
@@ -62,6 +63,10 @@ pub fn read_move(params: MoveParams) -> ExecRequest {
     } = params;
     let common = Common {
         frame_id,
+        policy: SendPolicy {
+            delivery,
+            force: false,
+        },
         ..aimed(Some(target))
     };
     request(
