@@ -62,7 +62,7 @@ function fixture() {
 }
 
 describe("REG-016 atomic Senpi pin bump", () => {
-  test("pin-bump goldens uses hold labels without GraphQL draft toggles", () => {
+  test("pin-bump hold and release target the repository without a checkout", () => {
     const workflow = Bun.YAML.parse(
       readFileSync(new URL("../.github/workflows/pin-bump-goldens.yml", import.meta.url), "utf8"),
     ) as {
@@ -74,6 +74,12 @@ describe("REG-016 atomic Senpi pin bump", () => {
     const release = workflow.jobs.release
     const holdRuns = (hold.steps ?? []).map((step) => String(step.run ?? ""))
     const releaseRuns = (release.steps ?? []).map((step) => String(step.run ?? ""))
+    for (const job of [hold, release]) {
+      const mutations = job.steps?.filter((step) => String(step.run ?? "").includes("gh pr "))
+      for (const step of mutations ?? []) {
+        expect(step.env?.GH_REPO).toBe("${{ github.repository }}")
+      }
+    }
     expect(holdRuns.some((run) => run.includes('gh pr edit "$PR_NUMBER" --add-label hold'))).toBe(true)
     expect(holdRuns.some((run) => run.includes('gh pr ready "$PR_NUMBER" --undo'))).toBe(true)
     expect(releaseRuns.some((run) => run.includes('gh pr edit "$PR_NUMBER" --remove-label hold'))).toBe(true)
