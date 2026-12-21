@@ -89,7 +89,7 @@ describe("local omo launcher", () => {
         expect(source).toContain("OMO_CODING_AGENT_DIR")
         expect(source).toContain("SENPI_CODING_AGENT_DIR")
         expect(source).toContain(
-          'join(process.env.OMO_HOME?.trim() ? resolve(process.env.OMO_HOME.trim()) : join(homedir(), ".omo"), "agent")',
+          'join(process.env.OMO_HOME?.trim() ? resolve(process.env.OMO_HOME.trim()) : join(home, ".omo"), "agent")',
         )
       })
 

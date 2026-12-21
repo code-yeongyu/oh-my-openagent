@@ -156,7 +156,6 @@
     "packages/senpi-task/src/category/chain-diagnostics.ts",
     "packages/senpi-task/src/category/fallback-chains.ts",
     "packages/senpi-task/src/category/google-categories.ts",
-    "packages/senpi-task/src/category/kimi-categories.ts",
     "packages/senpi-task/src/category/openai-categories.ts",
     "packages/senpi-task/src/category/registry-models.ts",
     "packages/senpi-task/src/category/resolver.ts",

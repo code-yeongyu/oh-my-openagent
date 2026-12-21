@@ -54,11 +54,11 @@
 		"@code-yeongyu/lsp-daemon": "file:../../../../lsp-daemon"
 	},
 	"devDependencies": {
-		"@vitest/coverage-v8": "5.0.1",
-		"@biomejs/biome": "2.5.14",
-		"@types/node": "^26.6.2",
-		"typescript": "^7.0.2",
-		"vitest": "5.0.1"
+		"@vitest/coverage-v8": "5.1.2",
+		"@biomejs/biome": "2.6.11",
+		"@types/node": "^26.6.12",
+		"typescript": "^7.1.2",
+		"vitest": "5.1.2"
 	},
 	"engines": {
 		"node": ">=20.0.0"

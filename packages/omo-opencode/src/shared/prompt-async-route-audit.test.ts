@@ -3,7 +3,7 @@ import { existsSync, mkdtempSync } from "node:fs"
 import { readdir, readFile, rm, stat, writeFile } from "node:fs/promises"
 import { tmpdir } from "node:os"
 import path from "node:path"
-import * as ts from "typescript/unstable/ast"
+import * as ts from "typescript/ast"
 import { TypeScriptSourceParser } from "./typescript-native-source-parser"
 
 // This audit parses the whole production source set through the TypeScript native API, which needs
