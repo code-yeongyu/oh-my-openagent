@@ -1,3 +1,11 @@
+## 2026-12-21 - Resume through consecutive Anthropic gateway rejections (#17527)
+
+The pinned engine includes senpi#9299. Payload recovery stays inside the engine. Pin recording jobs target the repository explicitly when running without a checkout.
+
+## 2026-12-20 - Release stopped remote watches (#17412)
+
+Watches share one detach notification per connection. Releasing a watch removes its listener without interrupting watches that still need to reconnect.
+
 ## 2026-12-20 - Use the selected home in the local launcher (#17463)
 
 The generated launcher consumes home flags before dispatch and resolves the first nonblank agent directory override to an absolute path. Regenerate an existing local launcher to pick up the fix.

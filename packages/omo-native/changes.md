@@ -1,3 +1,7 @@
+## 2026-12-20 - Refresh remote conversation clients (#17412)
+
+Regenerated the bundled clients so they release stopped watches on reused connections.
+
 ## 2026-12-20 - Retry invalid flat settings after repair (#17453)
 
 When the destination is missing, adoption checks that settings contain a JSON object before copying them. Other eligible files still transfer on the first launch.
