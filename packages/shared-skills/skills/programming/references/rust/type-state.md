@@ -23,7 +23,7 @@ pub struct UserId(Uuid);
 pub struct ProductId(Uuid);
 
 impl UserId {
-    pub fn generate() -> Self { Self(Uuid::now_v7()) }
+    pub fn new() -> Self { Self(Uuid::now_v7()) }
     pub fn as_uuid(&self) -> &Uuid { &self.0 }
 }
 

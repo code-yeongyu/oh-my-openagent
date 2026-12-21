@@ -13,7 +13,10 @@ let workDir = ""
 function check(name: string, source: string) {
   const file = join(workDir, "src", name)
   writeFileSync(file, source)
-  const result = spawnSync("bash", [script, file], { encoding: "utf8", timeout: 30_000 })
+  const result = spawnSync("bash", [script, file], {
+    encoding: "utf8",
+    timeout: 30_000,
+  })
   return { status: result.status, stderr: result.stderr }
 }
 
@@ -88,8 +91,10 @@ describeUnix("#given the Rust no-excuse checker", () => {
   })
 
   test("#when a 250-pure-LOC file has a first-line SIZE_OK reason #then it passes", () => {
-    const result = check("sized.rs", `// SIZE_OK: generated state table\n${Array.from({ length: 250 }, () => "pub fn item() {}").join("\n")}\n`)
+    const result = check(
+      "sized.rs",
+      `// SIZE_OK: generated state table\n${Array.from({ length: 250 }, () => "pub fn item() {}").join("\n")}\n`,
+    )
     expect(result.status).toBe(0)
   })
-
 })

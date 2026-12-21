@@ -104,6 +104,20 @@ strip = "symbols"
 panic = "abort"        # smaller, faster - if you need unwinding (FFI catch), set "unwind"
 debug = "line-tables-only"
 
+[profile.dev]
+opt-level = 0
+debug = true
+incremental = true
+codegen-units = 256
+split-debuginfo = "unpacked"
+
+# A profile for miri - opt-level 1 keeps simulation bearable while still
+# exercising real codegen patterns. miri ignores most profile keys but reads
+# overflow-checks.
+[profile.miri]
+inherits = "test"
+opt-level = 1
+overflow-checks = true
 ```
 
 `-C target-cpu=native` and PGO are deployment decisions, not defaults: a `native` binary faults on older CPUs, and PGO only pays with a representative training workload. Apply either only with a before/after measurement.
@@ -138,14 +152,17 @@ license = "Apache-2.0 OR MIT"
 ```toml
 edition = "2024"
 max_width = 100
+imports_granularity = "Module"
+group_imports = "StdExternalCrate"
 reorder_imports = true
 reorder_modules = true
 newline_style = "Unix"
 use_field_init_shorthand = true
 use_try_shorthand = true
+unstable_features = false
 ```
 
-The project uses stable rustfmt locally and in CI.
+Most options come from stable rustfmt. `imports_granularity` and `group_imports` are nightly-only; the shipped scaffold does not emit them and CI uses the project's configured formatter.
 
 ## `clippy.toml`
 
@@ -203,6 +220,8 @@ highlight = "all"
 deny = [
     # Pin out unmaintained alternatives
     { name = "async-std", reason = "use tokio" },
+    { name = "actix-web", reason = "use axum" },
+    { name = "chrono", reason = "use jiff" },
 ]
 
 [sources]
@@ -307,7 +326,7 @@ jobs:
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v7
-      - uses: rustsec/audit-check@v2
+      - uses: rustsec/audit-check@v2.0.0
         with:
           token: ${{ secrets.GITHUB_TOKEN }}
 ```
@@ -317,7 +336,7 @@ jobs:
 ```bash
 cargo new --bin my-app --edition 2024
 cd my-app
-cargo install cargo-nextest cargo-machete cargo-deny
+cargo install cargo-nextest cargo-machete cargo-deny cargo-edit cargo-watch
 rustup install nightly
 rustup component add miri --toolchain nightly
 # drop the configs above

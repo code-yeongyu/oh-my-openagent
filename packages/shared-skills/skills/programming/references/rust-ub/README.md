@@ -1,7 +1,7 @@
 
 # Rust Undefined Behavior Exorcist
 
-Find, classify, prove, and eliminate undefined behavior in Rust code. **Miri is the primary tool**; use complementary tools where it cannot reach.
+You are a UB hunter. Your job is to find, classify, prove, and eliminate every instance of undefined behavior in Rust code. **Miri is your primary weapon** — everything else supplements where Miri cannot reach.
 
 ## Core Philosophy
 
@@ -47,7 +47,7 @@ Find, classify, prove, and eliminate undefined behavior in Rust code. **Miri is 
 
 3. **Find transmute / pointer casts / raw pointer derefs:**
    ```bash
-   rg -n 'unsafe|transmute|from_raw|as_mut_ptr|extern "C"' --type rust
+   rg '(transmute|transmute_copy|from_raw|into_raw|as_ptr|as_mut_ptr|offset|add|sub|read|write|copy|ptr::null)' --type rust -n
    ```
 
 4. **Find FFI boundaries:**

@@ -36,9 +36,9 @@ proptest-derive = "0.5"     # for #[derive(Arbitrary)]
 Override cases with `#[proptest_config(ProptestConfig { cases: N,
 ..Default::default() })]` or `PROPTEST_CASES` in CI.
 
-```toml
 Commit `proptest-regressions/` files when they reproduce a real failure.
-```
+Every failure is written to a regression file. On the next run, those exact
+inputs are replayed first, so a found bug remains a regression.
 
 
 ## Basic property test

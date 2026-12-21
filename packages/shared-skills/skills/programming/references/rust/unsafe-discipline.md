@@ -268,7 +268,7 @@ Reject in code review, automatic CI fail:
 - `unsafe { ... }` with no SAFETY comment within 5 lines above.
 - `unsafe { unsafe_op_a(); unsafe_op_b(); }` (multiple unsafe ops in one block - split them, one SAFETY each). Clippy: `multiple_unsafe_ops_per_block`.
 - `unsafe fn` exposed publicly without a documented `# Safety` section in rustdoc.
-- `std::mem::transmute` only between types with a documented identical layout; prefer `bytemuck::cast` or `zerocopy`.
+- `std::mem::transmute` for anything but lifetime extension on the same layout (and that should usually be `core::mem::transmute_copy` or `bytemuck::cast` if the relayout is well-defined).
 - `std::ptr::read_unaligned` / `write_unaligned` without a comment explaining why aligned access is impossible.
 - `from_raw_parts` / `from_raw_parts_mut` without proving the source pointer's provenance covers the entire slice.
 - `Arc::get_mut_unchecked`, `Box::leak` to bypass ownership, `MaybeUninit::assume_init` on partially-initialized data, `mem::uninitialized`, `mem::zeroed` for a type whose all-zero pattern is not valid.
