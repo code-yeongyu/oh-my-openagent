@@ -20,8 +20,9 @@ Is the project FastAPI?
   │     ├─ YES → Use FastAPI's default JSON response (uses Pydantic's
   │     │       Rust-backed serializer; orjson saves nothing in this path).
   │     │       Adopt orjson only for *non-Pydantic* responses below.
-  │     └─ NO  → Use `ORJSONResponse` for endpoints that return dicts,
-  │             lists, or arbitrary structures.
+  │     └─ NO  → Declare a return type or `response_model` (FastAPI 0.168
+  │             deprecated `ORJSONResponse`); call `orjson.dumps` yourself
+  │             only for streams and raw `Response` bodies.
   │
   └─ NOT FastAPI ↓
 
@@ -99,7 +100,9 @@ The flag combination above is a sensible "production default" for application co
 
 ## 5. orjson + FastAPI
 
-### 5.1 The legacy pattern: `ORJSONResponse`
+### 5.1 The deprecated pattern: `ORJSONResponse`
+
+FastAPI 0.168 marks `ORJSONResponse` deprecated: it now serializes directly to JSON bytes through Pydantic when a route declares a return type or `response_model`. Do not add it to new apps; this section describes what existing apps do.
 
 ```python
 from fastapi import FastAPI
@@ -121,18 +124,14 @@ With FastAPI 0.100+ on Pydantic v2:
 - If your response is annotated with a Pydantic model, FastAPI calls `model_dump_json()` directly. **orjson is bypassed** even with `default_response_class=ORJSONResponse`, because the Pydantic serializer is already Rust-backed.
 - If your response is a raw `dict` / `list` / Python object, `ORJSONResponse` does kick in and saves real time.
 
-The benchmark in `tiangolo/fastapi#11728` (Apr 2024) showed `model_dump_json()` is ~10–15% faster than `ORJSONResponse + model_dump()` for Pydantic-shaped responses. The shape of the data matters; on mixed-shape APIs, keep `ORJSONResponse` as the default and trust Pydantic's path for typed responses.
+The benchmark in `tiangolo/fastapi#11728` (Apr 2024) showed `model_dump_json()` is ~10–15% faster than `ORJSONResponse + model_dump()` for Pydantic-shaped responses. The shape of the data matters; declare a return type or `response_model` so every route takes Pydantic's path.
 
 ### 5.3 Recommended setup
 
 ```python
 from fastapi import FastAPI
-from fastapi.responses import ORJSONResponse
 
-app = FastAPI(
-    default_response_class=ORJSONResponse,  # benefits dict/list returns
-    # Pydantic-typed returns automatically use pydantic-core serialization
-)
+app = FastAPI()  # no default_response_class: a route with a return type serializes through pydantic-core
 ```
 
 **Do NOT** wrap Pydantic models manually:
@@ -320,7 +319,7 @@ Set `OPT_PASSTHROUGH_SUBCLASS` and handle the subclass in `default=`. The design
 
 ### `int` overflow
 
-orjson refuses to encode integers larger than 2⁵³ - 1 by default (the IEEE-754 double-precision safe-integer limit — what JavaScript can round-trip). For larger ints, opt in:
+orjson encodes 64-bit integers by default. `OPT_STRICT_INTEGER` makes it refuse integers larger than 2⁵³ - 1 (the IEEE-754 double-precision safe-integer limit — what JavaScript can round-trip):
 
 ```python
 orjson.dumps(huge_int, option=orjson.OPT_STRICT_INTEGER)  # error
@@ -354,7 +353,7 @@ The takeaways:
 - For Pydantic models, **`model_dump_json()` is already faster than orjson+bridge**.
 - For numpy, orjson is the only sane choice.
 
-In production, the actual measured win on a FastAPI app with mixed payloads is typically 5–15% reduction in p99 latency. Worth the one-line `default_response_class=ORJSONResponse` switch.
+In production, the actual measured win on a FastAPI app with mixed payloads is typically 5–15% reduction in p99 latency.
 
 ---
 

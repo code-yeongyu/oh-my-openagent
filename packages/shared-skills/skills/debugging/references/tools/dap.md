@@ -33,7 +33,7 @@ Every execution-control answer prints a single snapshot line beginning with `STO
 
 | Command | Effect |
 |---|---|
-| `launch <adapter> <program> [args...]` | Spawn a stdio adapter (path to executable or `.mjs` adapter) and launch the program under it |
+| `launch <adapter> [adapter-args... --] <program> [args...]` | Spawn a stdio adapter (path to executable or `.mjs` adapter) and launch the program. Without `--`, the first token after the adapter is the program. |
 | `attach <host:port>` | Connect to a listening adapter over TCP and attach |
 | `break <file>:<line>` / `rmbreak <file>:<line>` | Set / remove a source breakpoint |
 | `continue` / `step` / `next` / `stepin` / `stepout` / `pause` | Execution control; each prints a `STOP:` snapshot when the debuggee next stops |
@@ -71,7 +71,7 @@ Translated from oh-my-pi's `builtin_adapters()` (omp2 `crates/docserver/src/dap_
 | C/C++/Swift/Rust/Zig | lldb-dap | ships with Xcode CLT / LLVM | `lldb-dap` (stdio) |
 | C/C++/Rust/Zig | codelldb | VS Code extension binary | stdio |
 | C/C++/Rust | gdb | `brew install gdb` / apt | via gdb's DAP mode where available |
-| JS/TS | js-debug | `npm i -g @vscode/js-debug` | stdio |
+| JS/TS | js-debug | VS Code js-debug release asset | stdio |
 | .NET | netcoredbg | GitHub releases | stdio |
 | Ruby | rdbg | `gem install debug` | stdio |
 | Kotlin | kotlin-debug-adapter | GitHub releases | stdio |
@@ -87,7 +87,7 @@ If an adapter is missing, the install line is the fix — do not fall back to sc
 ## Worked example (Python)
 
 ```
-launch /path/to/python -m debugpy.adapter myscript.py   # or a wrapper script path
+launch python -m debugpy.adapter -- myscript.py
 break myscript.py:12
 continue
 STOP: stopped reason=breakpoint threadId=1 compute at myscript.py:12:1

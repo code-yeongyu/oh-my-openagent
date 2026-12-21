@@ -1,4 +1,5 @@
 // #17451: agent-dir.js, two calls by one writer. No concurrent edits or I/O errors.
+// #17542 re-check: runLauncher still calls reportLegacyFlatAdoption before any route dispatch, so lazy handlers do not reorder adoption.
 // One shared key with different values, one possibly missing key and one other allowlisted file.
 type Profile = "default" | "relocated" | "samePin" | "override" | "noFlat" | "marked" | "emptyAgent"
 type Source = "absent" | "invalid" | "valid"

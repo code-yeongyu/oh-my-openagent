@@ -1,6 +1,6 @@
 import { packageName as protocolPackageName } from "@oh-my-opencode/omo-computer-protocol"
 
-export { createComputerSdk, type FakeEngine } from "./session.ts"
+export { ComputerCellStopped, createComputerSdk, type ActionReply, type CellStop, type FakeEngine } from "./session.ts"
 export { type ComputerStep, invalidArguments } from "./steps.ts"
 
 export const packageName = "@oh-my-opencode/omo-computer-sdk" as const

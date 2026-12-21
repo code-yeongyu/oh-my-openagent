@@ -18,6 +18,69 @@ class Bridge(Protocol[Result_co]):
     ) -> Result_co: ...
 
 
+_NOT_HELD = frozenset({"partial", "suspected_noop", "refused"})
+
+
+def _stops(report: object) -> bool:
+    if not isinstance(report, Mapping):
+        return False
+    effect = report.get("effect")
+    disposition = report.get("disposition")
+    return (isinstance(effect, str) and effect in _NOT_HELD) or (
+        isinstance(disposition, Mapping)
+        and disposition.get("delivery") == "delivery_uncertain"
+    )
+
+
+def _derived_stop(
+    receipt: Mapping[str, object], report: Mapping[str, object]
+) -> dict[str, object]:
+    step = receipt.get("step")
+    if not (isinstance(step, int) and not isinstance(step, bool)):
+        reports = receipt.get("reports")
+        if (
+            isinstance(reports, Sequence)
+            and not isinstance(reports, (str, bytes))
+            and reports
+        ):
+            step = len(reports)
+        else:
+            step = 1
+    return {"step": step, "effect": report.get("effect")}
+
+
+class ComputerCellStopped(Exception):
+    code = "COMPUTER_CELL_STOPPED"
+
+    def __init__(self, receipt: Mapping[str, object]) -> None:
+        super().__init__("Computer cell stopped")
+        report = receipt.get("report")
+        stop = receipt.get("stop")
+        if stop is None and isinstance(report, Mapping) and _stops(report):
+            stop = _derived_stop(receipt, report)
+        self.stop = stop
+        self.step = stop.get("step") if isinstance(stop, Mapping) else None
+        self.report = report
+        snapshot = receipt.get("observation")
+        generation = snapshot.get("generation") if isinstance(snapshot, Mapping) else None
+        self.observation = (
+            {"generation": generation}
+            if type(generation) is int and 0 <= generation < 2**53
+            else None
+        )
+        self.toolCallId = receipt.get("toolCallId")
+        self.reports = receipt.get("reports")
+        self.auditIds = receipt.get("auditIds")
+
+
+def _checked(receipt: Result) -> Result:
+    if isinstance(receipt, Mapping):
+        report = receipt.get("report")
+        if receipt.get("stop") is not None or _stops(report):
+            raise ComputerCellStopped(receipt)
+    return receipt
+
+
 class _Target(Generic[Result]):
     def __init__(self, tool: Bridge[Result], window_id: str | None = None) -> None:
         self._tool: Bridge[Result] = tool
@@ -30,7 +93,7 @@ class _Target(Generic[Result]):
         else:
             chain.append({"method": "window", "args": [self._window_id]})
             chain.append({"method": method, "args": list(args)})
-        return self._tool.computer({"action": "call", "chain": chain})
+        return _checked(self._tool.computer({"action": "call", "chain": chain}))
 
     def screenshot(self) -> Result:
         return self._call("screenshot")
@@ -49,9 +112,10 @@ class _Target(Generic[Result]):
 
     def batch(self, actions: Sequence[Action]) -> Result:
         target = "desktop" if self._window_id is None else self._window_id
-        return self._tool.computer_actions(
+        receipt = self._tool.computer_actions(
             {"action": "batch", "target": target, "actions": actions}
         )
+        return _checked(receipt)
 
 
 class _Accessibility(Generic[Result]):
@@ -59,9 +123,10 @@ class _Accessibility(Generic[Result]):
         self._tool: Bridge[Result] = tool
 
     def _read(self, method: str, ref: str) -> Result:
-        return self._tool.computer(
+        receipt = self._tool.computer(
             {"action": "call", "chain": [{"method": method, "args": [ref]}]}
         )
+        return _checked(receipt)
 
     def node(self, ref: str) -> Result:
         return self._read("ax.node", ref)
@@ -86,11 +151,13 @@ class Computer(_Target[Result]):
         return _Accessibility(self._tool)
 
     def capabilities(self) -> Result:
-        return self._tool.computer(
+        receipt = self._tool.computer(
             {"action": "call", "chain": [{"method": "capabilities"}]}
         )
+        return _checked(receipt)
 
     def displays(self) -> Result:
-        return self._tool.computer(
+        receipt = self._tool.computer(
             {"action": "call", "chain": [{"method": "displays"}]}
         )
+        return _checked(receipt)
