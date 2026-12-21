@@ -89,6 +89,7 @@ test("reveal mode removes every global listener when its block unmounts", async 
 test("quiet DAG ticks do not recreate ResizeObserver or re-arm the camera tween", async ({
   page,
 }) => {
+  await page.clock.install()
   await page.goto("/")
   const dag = page.getByTestId("hero-dag")
   await dag.scrollIntoViewIfNeeded()
