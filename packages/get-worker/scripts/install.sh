@@ -318,6 +318,15 @@ write_receipt() { # write_receipt <channel> <version> <asset> <launcher> <profil
   done
 }
 
+owner_only_omo_home() { # ~/.omo holds keys and session state, and the engine refuses it when others can write it (#16154)
+  local dir="$HOME/.omo"
+  if [ ! -e "$dir" ]; then mkdir -m 700 "$dir"; return 0; fi
+  [ -d "$dir" ] && [ ! -L "$dir" ] || return 0
+  case "$(ls -ld "$dir")" in
+    ?????w* | ????????w*) chmod 700 "$dir"; say "  tightened ${dir} to 0700 (others could write it)" ;;
+  esac
+}
+
 refuse_sudo_install() { # sudo/doas from a user would install into root's home; a root-only shell (proot-distro, containers) is its own user (#14344)
   local invoker="${SUDO_USER:-${DOAS_USER:-root}}"
   [ "$(id -u)" = 0 ] && [ "$invoker" != root ] && [ "${OMO_INSTALL_ALLOW_SUDO:-}" != 1 ] || return 0
@@ -343,6 +352,8 @@ main() {
   base="${base%/}"
   refuse_sudo_install
   [ -n "${HOME:-}" ] || fail "HOME is not set"
+  # Modes must not follow the caller's umask: a umask 002 user would get a group-writable PATH directory and ~/.omo.
+  umask 022
 
   local asset version dir launcher work expected actual profile channel
   asset="$(detect_asset)"
@@ -366,15 +377,16 @@ main() {
     actual="$(sha256_of "$work/omo")"
     [ "$actual" = "$expected" ] || fail "checksum mismatch for ${asset}: expected ${expected}, got ${actual}"
     say "  checksum verified (sha256 ${expected})"
-    chmod +x "$work/omo"
     mkdir -p "$dir"
     cp "$work/omo" "${launcher}.new.$$"
+    chmod 755 "${launcher}.new.$$"
     mv -f "${launcher}.new.$$" "$launcher"
   fi
 
   if [ "${asset#*-musl}" != "$asset" ] && ! ls /usr/lib/libstdc++.so.6 /lib/libstdc++.so.6 >/dev/null 2>&1; then
     say "  musl build needs libstdc++: apk add libstdc++ libgcc"
   fi
+  owner_only_omo_home
   "$launcher" --version >&2 || fail "${launcher} --version failed"
 
   profile="$(ensure_path "$dir")"
