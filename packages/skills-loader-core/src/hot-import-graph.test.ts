@@ -3,15 +3,13 @@ import { expect, test } from "bun:test"
 // Root imports run in every process that resolves a skill, so the heavy optional subgraphs and the
 // bundled SKILL.md reads must stay off the import path until a caller actually asks for them.
 // A cold child imports the real root index so the module registry reflects only this import.
-test(
-  "#given a cold skills loader #when its root index loads #then barrels, optional modules and skill file reads stay off the import path",
-  async () => {
-    const entry = new URL("./index.ts", import.meta.url).href
-    const child = Bun.spawn(
-      [
-        process.execPath,
-        "--eval",
-        `
+test("#given a cold skills loader #when its root index loads #then barrels, optional modules and skill file reads stay off the import path", async () => {
+  const entry = new URL("./index.ts", import.meta.url).href
+  const child = Bun.spawn(
+    [
+      process.execPath,
+      "--eval",
+      `
       import { createRequire } from "node:module"
       const require = createRequire(import.meta.url)
       const fs = require("node:fs")
@@ -38,22 +36,21 @@ test(
         templateLoaded: frontendTemplate.length > 0,
       }))
       `,
-      ],
-      { cwd: import.meta.dir, stdout: "pipe", stderr: "pipe", timeout: 10000 },
-    )
-    const [exitCode, stdout, stderr] = await Promise.all([
-      child.exited,
-      new Response(child.stdout).text(),
-      new Response(child.stderr).text(),
-    ])
-    expect({ exitCode, stderr }).toEqual({ exitCode: 0, stderr: "" })
-    expect(JSON.parse(stdout)).toEqual({
-      utilsBarrel: [],
-      modelCoreBarrel: [],
-      picomatch: [],
-      skillReadsAtImport: 0,
-      skillReadsAfterTemplate: 1,
-      templateLoaded: true,
-    })
-  }
-)
+    ],
+    { cwd: import.meta.dir, stdout: "pipe", stderr: "pipe", timeout: 10000 },
+  )
+  const [exitCode, stdout, stderr] = await Promise.all([
+    child.exited,
+    new Response(child.stdout).text(),
+    new Response(child.stderr).text(),
+  ])
+  expect({ exitCode, stderr }).toEqual({ exitCode: 0, stderr: "" })
+  expect(JSON.parse(stdout)).toEqual({
+    utilsBarrel: [],
+    modelCoreBarrel: [],
+    picomatch: [],
+    skillReadsAtImport: 0,
+    skillReadsAfterTemplate: 1,
+    templateLoaded: true,
+  })
+})
