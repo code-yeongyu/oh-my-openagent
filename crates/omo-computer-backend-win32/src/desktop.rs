@@ -134,7 +134,11 @@ mod tests {
 #[cfg(windows)]
 pub struct WindowsPlacementReader {
     manager: windows::Win32::UI::Shell::IVirtualDesktopManager,
-    com: ComApartment,
+    // The COM apartment must be uninitialized on the same thread that initialized it.
+    _com: ComApartment,
+    // Keep the reader on its creating thread; the native manager is an apartment-bound
+    // dependency even though the policy seam itself is thread-agnostic.
+    _thread_affinity: std::marker::PhantomData<std::rc::Rc<()>>,
 }
 
 #[cfg(windows)]
@@ -155,7 +159,7 @@ impl WindowsPlacementReader {
         use windows::Win32::System::Com::{
             CoCreateInstance, CoInitializeEx, CLSCTX_INPROC_SERVER, COINIT_MULTITHREADED,
         };
-        use windows::Win32::UI::Shell::{IVirtualDesktopManager, VirtualDesktopManager};
+        use windows::Win32::UI::Shell::VirtualDesktopManager;
         // SAFETY: COM initialization and object construction are thread-local system calls.
         unsafe { CoInitializeEx(None, COINIT_MULTITHREADED) }.ok()?;
         let manager =
@@ -163,9 +167,11 @@ impl WindowsPlacementReader {
         match manager {
             Ok(manager) => Ok(Self {
                 manager,
-                com: ComApartment,
+                _com: ComApartment,
+                _thread_affinity: std::marker::PhantomData,
             }),
             Err(error) => {
+                // SAFETY: this balances the successful initialization above on this thread.
                 unsafe { windows::Win32::System::Com::CoUninitialize() };
                 Err(error)
             }
@@ -179,7 +185,7 @@ impl PlacementReader for WindowsPlacementReader {
         use windows::Win32::Foundation::HWND;
         let hwnd = isize::try_from(hwnd).map_err(|_| PlacementReadError::InvalidHandle)?;
         // SAFETY: HWND is an opaque value supplied by the native window enumeration.
-        unsafe { self.manager.IsWindowOnCurrentVirtualDesktop(HWND(hwnd)) }
+        unsafe { self.manager.IsWindowOnCurrentVirtualDesktop(HWND(hwnd as *mut _)) }
             .map(|on_current| on_current.as_bool())
             .map_err(|_| PlacementReadError::NativeFailure)
     }
