@@ -8,7 +8,6 @@ import { normalizeFallbackModels, flattenToFallbackModelStrings } from "../../sh
 import { getDelegatedChildSessionBootstrap } from "../../shared/delegated-child-session-bootstrap"
 import { getAgentConfigKey } from "../../shared/agent-display-names"
 import { allowedFallbackModels, allowedProvidersForSession } from "../../shared/delegation-allowed-providers"
-import { filterAllowedFallbackModelStrings } from "@oh-my-opencode/model-core"
 
 /**
  * Returns fallback model strings for the runtime-fallback system.
@@ -23,7 +22,7 @@ export function getFallbackModelsForSession(
   if (!pluginConfig) return []
 
   const raw = getRawFallbackModelsForSession(sessionID, agent, pluginConfig)
-  return filterAllowedFallbackModelStrings(flattenToFallbackModelStrings(raw) ?? [])
+  return flattenToFallbackModelStrings(raw) ?? []
 }
 
 /**
