@@ -34,7 +34,21 @@ pub(super) fn target_id<'a>(target: &TargetRef<'a>) -> Option<&'a str> {
     }
 }
 
+fn delivery_kind(route: Option<&Route>) -> DeliveryKind {
+    match route {
+        Some(Route::ForegroundHid) => DeliveryKind::Foreground,
+        Some(Route::Ax | Route::BackgroundWindow { .. } | Route::BackgroundPid { .. }) | None => {
+            DeliveryKind::Background
+        }
+    }
+}
+
 impl Record {
+    pub(super) fn resolved_route(&mut self, route: &Route) {
+        self.event.delivery = delivery_kind(Some(route));
+        self.event.route = Some(route.wire().to_owned());
+    }
+
     pub(super) fn new(
         funnel: &Funnel,
         mutation: &Mutation<'_>,
@@ -63,18 +77,8 @@ impl Record {
             scope: funnel.binding.scope.clone(),
             action: action.clone(),
             target: target.clone(),
-            // A refused route is a background call that named no window: background delivery,
-            // no route taken.
-            delivery: match &mutation.route {
-                Ok(Route::ForegroundHid) => DeliveryKind::Foreground,
-                Ok(Route::Ax | Route::BackgroundWindow { .. } | Route::BackgroundPid { .. })
-                | Err(_) => DeliveryKind::Background,
-            },
-            route: mutation
-                .route
-                .as_ref()
-                .ok()
-                .map(|route| route.wire().to_owned()),
+            delivery: delivery_kind(mutation.route.as_ref().ok()),
+            route: None,
             tier: Tier::Exec,
             frame_id: mutation.frame_id.clone(),
             text: text.clone(),

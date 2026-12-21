@@ -10,8 +10,8 @@ use serde::{Deserialize, Serialize};
 
 use crate::intervention::{Pause, TargetLiveness};
 use crate::listing::Surface;
-use crate::session_state::SessionState;
 use crate::observation::ObservationSettle;
+use crate::session_state::SessionState;
 use crate::untrusted::UntrustedText;
 
 use super::disposition::Disposition;
@@ -20,6 +20,14 @@ use super::evidence::Evidence;
 use super::rejection::ReportRejection;
 use super::shape::{check, Shape};
 use super::verb::ReportContext;
+
+/// A background refusal resolved before the first input was sent.
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize, JsonSchema)]
+#[serde(deny_unknown_fields)]
+pub struct Escalation {
+    pub from: Route,
+    pub reason: String,
+}
 
 /// Everything a report says, before validation.
 #[derive(Debug, Clone, PartialEq, Deserialize, JsonSchema)]
@@ -30,6 +38,8 @@ pub struct ReportParts {
     pub delivered: Option<Delivered>,
     pub effect: Effect,
     pub route: Route,
+    #[serde(default)]
+    pub escalation: Option<Escalation>,
     #[serde(default)]
     pub hit: Option<Hit>,
     #[serde(default)]
@@ -63,6 +73,25 @@ pub struct ReportParts {
     pub target: Option<TargetLiveness>,
 }
 
+impl ReportParts {
+    fn check_escalation(&self) -> Result<(), ReportRejection> {
+        if let Some(step) = &self.escalation {
+            use crate::error::{EngineCode, Reason};
+            let reason =
+                Reason::from_wire(&step.reason).ok_or(ReportRejection::InvalidEscalation)?;
+            if self.route != Route::ForegroundHid
+                || step.from != Route::BackgroundWindow
+                || crate::backend::Refusal::new(EngineCode::BackgroundUnavailable, reason)
+                    .row()
+                    .is_err()
+            {
+                return Err(ReportRejection::InvalidEscalation);
+            }
+        }
+        Ok(())
+    }
+}
+
 /// A validated `ActionReport`.
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
 #[serde(try_from = "ReportParts", rename_all = "camelCase")]
@@ -72,6 +101,8 @@ pub struct ActionReport {
     delivered: Option<Delivered>,
     effect: Effect,
     route: Route,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    escalation: Option<Escalation>,
     #[serde(skip_serializing_if = "Option::is_none")]
     hit: Option<Hit>,
     #[serde(skip_serializing_if = "Option::is_none")]
@@ -105,6 +136,7 @@ impl ActionReport {
     /// # Errors
     /// The typed rejection of the first rule the shape breaks.
     pub fn new(context: ReportContext, parts: ReportParts) -> Result<Self, ReportRejection> {
+        parts.check_escalation()?;
         check(&shape_of(&parts), Some(context))?;
         Ok(Self::from_checked(parts))
     }
@@ -186,6 +218,7 @@ impl ActionReport {
             delivered: parts.delivered,
             effect: parts.effect,
             route: parts.route,
+            escalation: parts.escalation,
             hit: parts.hit,
             focus_restoration: parts.focus_restoration,
             opened_surfaces: parts.opened_surfaces,
@@ -217,6 +250,7 @@ impl TryFrom<ReportParts> for ActionReport {
     type Error = ReportRejection;
 
     fn try_from(parts: ReportParts) -> Result<Self, Self::Error> {
+        parts.check_escalation()?;
         check(&shape_of(&parts), None)?;
         Ok(Self::from_checked(parts))
     }

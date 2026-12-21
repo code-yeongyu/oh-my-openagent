@@ -65,7 +65,7 @@ SOCKET_OPTIONS: list[tuple[int, int, int]] = [
 | `Timeout(5.0)` uniform | `5.0` all | Split | Uniform 5s is too tight for reads, too loose for connects |
 | `read` timeout | `5.0` | `30.0` | Slow APIs and streaming need breathing room |
 | `pool` timeout | `5.0` | `10.0` | Explicit — hitting this means `max_connections` needs raising |
-| `TCP_NODELAY` | off | **on** | Eliminates Nagle's 40ms coalescing delay for small payloads |
+| `TCP_NODELAY` | on | on | httpcore2 already disables Nagle's 40ms coalescing delay; the option only makes it explicit |
 | `retries` | `0` | `3` | Retries on `ConnectError`/`ConnectTimeout` only — safe and resilient |
 | `follow_redirects` | `False` | **`True`** | Most APIs redirect; failing on 3xx is wrong default behavior |
 
