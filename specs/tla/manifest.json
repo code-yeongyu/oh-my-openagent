@@ -2,6 +2,16 @@
   "version": 1,
   "models": [
     {
+      "id": "post-mutation-formatter",
+      "spec": "specs/tla/post-mutation-formatter.tla.ts",
+      "watch": [
+        "packages/omo-senpi/src/components/formatter/formatter.ts",
+        "packages/omo-senpi/src/components/post-mutation/post-mutation.ts",
+        "packages/omo-senpi/src/components/formatter/formatter.test.ts"
+      ],
+      "description": "Preserve newer edits after failed formatter rollback and skip no-formatter pre-check I/O"
+    },
+    {
       "id": "config-migration-lock",
       "spec": "specs/tla/config-migration-lock.tla.ts",
       "watch": [
