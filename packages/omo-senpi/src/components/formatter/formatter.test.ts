@@ -1,7 +1,7 @@
 import { afterEach, describe, expect, it, test } from "bun:test"
-import { chmodSync, mkdtempSync, readFileSync, rmSync, watch, writeFileSync } from "node:fs"
+import { chmodSync, mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs"
 import { tmpdir } from "node:os"
-import { join } from "node:path"
+import { delimiter, join } from "node:path"
 
 import {
   bunFormatter,
@@ -12,6 +12,19 @@ import {
 } from "./formatter"
 import { AUTOMOUNT_TRIGGER_CASES, withAutomountTrap } from "../../automount-trap.test-support"
 
+// Windows cannot spawn a shebang script, so a formatter shim gets a .cmd wrapper there;
+// both forms hand the same argv to the same Node script.
+function writeNodeShim(directory: string, name: string, scriptPath: string): string {
+  if (process.platform === "win32") {
+    const shim = join(directory, `${name}.cmd`)
+    writeFileSync(shim, `@"${process.execPath}" "${scriptPath}" %*\r\n`)
+    return shim
+  }
+  const shim = join(directory, name)
+  writeFileSync(shim, `#!/bin/sh\nexec "${process.execPath}" "${scriptPath}" "$@"\n`)
+  chmodSync(shim, 0o755)
+  return shim
+}
 const safetyRoots: string[] = []
 afterEach(() => {
   for (const root of safetyRoots.splice(0)) rmSync(root, { recursive: true, force: true })
@@ -108,12 +121,7 @@ describe("bun format in place of prettier", () => {
         'if (args[0] === "format" && args.includes("--write")) writeFileSync(args[args.length - 1], "const a = 1;\\n");',
       ].join("\n"),
     )
-    const bin = process.platform === "win32" ? join(cwd, "bun.cmd") : join(cwd, "bun")
-    if (process.platform === "win32") writeFileSync(bin, `@"${process.execPath}" "${script}" %*\r\n`)
-    else {
-      writeFileSync(bin, `#!/bin/sh\nexec "${process.execPath}" "${script}" "$@"\n`)
-      chmodSync(bin, 0o755)
-    }
+    const bin = writeNodeShim(cwd, "bun", script)
     let probes = 0
     const step = createFormatterStep({
       config: { mode: "best-effort", timeoutMs: 10_000, languages },
@@ -176,17 +184,27 @@ describe("bun format in place of prettier", () => {
 })
 
 describe("formatter failure and pre-check safety", () => {
-  function waitForFile(path: string): Promise<void> {
+  // The formatter runs with stdio ignored, so the test observes progress through marker files.
+  // Polling their content is deterministic on every platform, unlike fs.watch event delivery.
+  function waitForFileContent(path: string, expected: string, timeoutMs: number): Promise<void> {
     return new Promise((resolve, reject) => {
-      const watcher = watch(path, () => {
-        watcher.close()
-        resolve()
-      })
-      const timeout = setTimeout(() => {
-        watcher.close()
-        reject(new Error(`Timed out waiting for ${path}`))
-      }, 2_000)
-      watcher.once("close", () => clearTimeout(timeout))
+      const deadline = Date.now() + timeoutMs
+      const poll = () => {
+        try {
+          if (readFileSync(path, "utf8") === expected) {
+            resolve()
+            return
+          }
+        } catch {
+          /* the marker is not written yet */
+        }
+        if (Date.now() >= deadline) {
+          reject(new Error(`Timed out waiting for ${path}`))
+          return
+        }
+        setTimeout(poll, 10)
+      }
+      poll()
     })
   }
 
@@ -197,34 +215,28 @@ describe("formatter failure and pre-check safety", () => {
     const startedPath = join(cwd, "started")
     const releasePath = join(cwd, "release")
     writeFileSync(filePath, "const value = 1 // EDIT A\n")
-    writeFileSync(startedPath, "")
-    writeFileSync(releasePath, "")
+    const script = join(cwd, "failing-formatter.mjs")
     writeFileSync(
-      join(cwd, "failing-formatter.mjs"),
+      script,
       [
-        'import { watch, writeFileSync } from "node:fs";',
-        'import { dirname, join } from "node:path";',
+        'import { existsSync, writeFileSync } from "node:fs";',
         "const filePath = process.argv[process.argv.length - 1];",
         'if (typeof filePath !== "string") process.exit(2);',
-        "const workDir = dirname(filePath);",
-        "const cwd = dirname(workDir);",
-        "const watcher = watch(cwd, (_event, name) => {",
-        '  if (name === "release") { watcher.close(); process.exit(1); }',
-        " });",
         'writeFileSync(filePath, "formatter corruption\\n");',
-        'writeFileSync(join(cwd, "started"), "ready");',
+        `writeFileSync(${JSON.stringify(startedPath)}, "ready");`,
+        "const timer = setInterval(() => {",
+        `  if (existsSync(${JSON.stringify(releasePath)})) { clearInterval(timer); process.exit(1); }`,
+        "}, 5);",
       ].join("\n"),
     )
-    const binary = join(cwd, "failing-formatter")
-    writeFileSync(binary, `#!/bin/sh\nexec "${process.execPath}" "${join(cwd, "failing-formatter.mjs")}" "$@"\n`)
-    chmodSync(binary, 0o755)
-    const started = waitForFile(startedPath)
+    const binary = writeNodeShim(cwd, "failing-formatter", script)
+    const started = waitForFileContent(startedPath, "ready", 10_000)
     const step = createFormatterStep({
       markers: () => [".prettierrc"],
       daemonFormat: async () => ({ details: { status: "unavailable" } }),
       resolveBinary: () => binary,
       resolveBunFormat: async () => undefined,
-      config: { timeoutMs: 2_000 },
+      config: { timeoutMs: 10_000 },
     })
 
     const first = step({ toolName: "write", input: { filePath } }, cwd)
@@ -252,9 +264,7 @@ describe("formatter failure and pre-check safety", () => {
         "process.exit(1);",
       ].join("\n"),
     )
-    const binary = join(cwd, "corrupting-formatter")
-    writeFileSync(binary, ["#!/bin/sh", `exec "${process.execPath}" "${script}" "$@"`].join("\n"))
-    chmodSync(binary, 0o755)
+    const binary = writeNodeShim(cwd, "corrupting-formatter", script)
     const step = createFormatterStep({
       markers: () => [".prettierrc"],
       daemonFormat: async () => ({ details: { status: "unavailable" } }),
@@ -266,30 +276,48 @@ describe("formatter failure and pre-check safety", () => {
 
     expect(readFileSync(filePath, "utf8")).toBe(original)
   })
-  it("#given no formatter marker and a FIFO path #when a mutation is formatted #then no git check-ignore or file read runs", async () => {
+
+  it("#given no formatter marker and a directory path #when a mutation is formatted #then no pre-check reads or ignores it", async () => {
     const cwd = mkdtempSync(join(tmpdir(), "omo-formatter-precheck-"))
     safetyRoots.push(cwd)
-    const fifoPath = join(cwd, "notes.md")
-    const fakeBin = join(cwd, "bin")
-    const gitCalls = join(cwd, "git-calls")
-    Bun.spawnSync(["mkfifo", fifoPath])
-    Bun.spawnSync(["mkdir", fakeBin])
-    writeFileSync(join(fakeBin, "git"), `#!/bin/sh\nprintf '%s\n' "$*" >> "${gitCalls}"\nexit 1\n`)
-    chmodSync(join(fakeBin, "git"), 0o755)
-    const previousPath = process.env.PATH
-    process.env.PATH = `${fakeBin}:${previousPath ?? ""}`
-    try {
-      const step = createFormatterStep({ markers: () => [] })
-      const result = await Promise.race([
-        step({ toolName: "write", input: { filePath: fifoPath } }, cwd),
-        new Promise<never>((_, reject) => setTimeout(() => reject(new Error("pre-check performed a FIFO read")), 500)),
-      ])
-      expect(result).toEqual({ content: undefined, error: undefined })
-      expect(() => readFileSync(gitCalls, "utf8")).toThrow()
-    } finally {
-      process.env.PATH = previousPath
-    }
+    const directoryPath = join(cwd, "notes.md")
+    mkdirSync(directoryPath) // readFileSync on a directory throws, so a leaked pre-check read fails the step
+    const step = createFormatterStep({ markers: () => [] })
+
+    const result = await step({ toolName: "write", input: { filePath: directoryPath } }, cwd)
+
+    expect(result).toEqual({ content: undefined, error: undefined })
   })
+
+  it.skipIf(process.platform === "win32")(
+    "#given no formatter marker and a FIFO path #when a mutation is formatted #then no git check-ignore or file read runs",
+    async () => {
+      const cwd = mkdtempSync(join(tmpdir(), "omo-formatter-precheck-"))
+      safetyRoots.push(cwd)
+      const fifoPath = join(cwd, "notes.md")
+      const fakeBin = join(cwd, "bin")
+      const gitCalls = join(cwd, "git-calls")
+      expect(Bun.spawnSync(["mkfifo", fifoPath]).exitCode).toBe(0)
+      mkdirSync(fakeBin)
+      writeFileSync(join(fakeBin, "git"), `#!/bin/sh\nprintf '%s\n' "$*" >> "${gitCalls}"\nexit 1\n`)
+      chmodSync(join(fakeBin, "git"), 0o755)
+      const previousPath = process.env.PATH
+      process.env.PATH = `${fakeBin}${delimiter}${previousPath ?? ""}`
+      try {
+        const step = createFormatterStep({ markers: () => [] })
+        const result = await Promise.race([
+          step({ toolName: "write", input: { filePath: fifoPath } }, cwd),
+          new Promise<never>((_, reject) =>
+            setTimeout(() => reject(new Error("pre-check performed a FIFO read")), 500),
+          ),
+        ])
+        expect(result).toEqual({ content: undefined, error: undefined })
+        expect(() => readFileSync(gitCalls, "utf8")).toThrow()
+      } finally {
+        process.env.PATH = previousPath
+      }
+    },
+  )
 })
 
 describe("format-on-mutation never probes a macOS automount trigger (#11545)", () => {
