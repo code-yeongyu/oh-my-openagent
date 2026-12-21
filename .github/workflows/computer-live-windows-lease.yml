@@ -8,6 +8,11 @@ on:
         type: boolean
         required: true
         default: false
+      run_placement_reader:
+        description: Run the isolated owned-HWND placement reader probe on windows-latest only
+        type: boolean
+        required: true
+        default: false
 
 permissions:
   contents: read
@@ -29,9 +34,25 @@ jobs:
         with:
           dotnet-version: "8.0.x"
       - name: Verify interactive desktop
+        id: preflight
         shell: powershell
-        run: ./script/qa/desktop/windows/interactive-desktop-smoke.ps1
+        run: |
+          try {
+            ./script/qa/desktop/windows/interactive-desktop-smoke.ps1
+          } catch {
+            "UNMEASURED: desktop preflight failed before collection. $_" | Set-Content -Encoding UTF8 "$env:RUNNER_TEMP/preflight.txt"
+            throw
+          }
+      - name: Retain desktop refusal
+        if: always() && steps.preflight.outcome == 'failure'
+        uses: actions/upload-artifact@v7
+        with:
+          name: windows-lease-preflight-${{ matrix.runner }}
+          path: ${{ runner.temp }}/preflight.txt
+          if-no-files-found: error
       - name: Collect two observations per leg, changing desktops last
+        id: collect
+        if: success() && steps.preflight.outcome == 'success'
         shell: powershell
         env:
           LABEL: ${{ matrix.runner }}
@@ -45,7 +66,8 @@ jobs:
             }
           }
       - name: Retain raw observations
-        if: always()
+        id: facts
+        if: always() && steps.preflight.outcome == 'success' && steps.collect.outcome != 'skipped'
         uses: actions/upload-artifact@v7
         with:
           name: windows-lease-facts-${{ matrix.runner }}
@@ -56,7 +78,13 @@ jobs:
         shell: bash
         run: |
           echo '### Windows lease: ${{ matrix.runner }}' >> "$GITHUB_STEP_SUMMARY"
-          echo 'Raw observations: windows-lease-facts-${{ matrix.runner }}. See the ledger job for verdicts.' >> "$GITHUB_STEP_SUMMARY"
+          if [[ '${{ steps.preflight.outcome }}' != success ]]; then
+            echo 'UNMEASURED: preflight did not pass; no lease observations. See preflight logs.' >> "$GITHUB_STEP_SUMMARY"
+          elif [[ '${{ steps.facts.outcome }}' == success ]]; then
+            echo 'Raw observations: windows-lease-facts-${{ matrix.runner }} (collection: ${{ steps.collect.outcome }}).' >> "$GITHUB_STEP_SUMMARY"
+          else
+            echo 'No confirmed facts upload. See collection logs.' >> "$GITHUB_STEP_SUMMARY"
+          fi
 
   ledger:
     needs: lease
@@ -86,11 +114,18 @@ jobs:
           bun "$GRADER" grade "$RUNNER_TEMP/facts" "$RUNNER_TEMP/lease.tsv"
           bun "$GRADER" validate "$RUNNER_TEMP/lease.tsv"
       - name: Retain ledger before checking for drift
+        if: always()
         uses: actions/upload-artifact@v7
         with:
           name: windows-lease-ledger
           path: ${{ runner.temp }}/lease.tsv
           if-no-files-found: error
+      - name: Require both runner jobs after retaining available evidence
+        if: always()
+        shell: bash
+        env:
+          LEASE_RESULT: ${{ needs.lease.result }}
+        run: test "$LEASE_RESULT" = success
       - name: Reject missing measurements and verdict changes
         shell: bash
         run: bun "$GRADER" compare "$BASELINE" "$RUNNER_TEMP/lease.tsv"
@@ -99,4 +134,42 @@ jobs:
         shell: bash
         run: |
           echo '### Windows lease comparison: ${{ job.status }}' >> "$GITHUB_STEP_SUMMARY"
-          echo 'Review the windows-lease-ledger artifact and both raw fact files. A match checks drift only.' >> "$GITHUB_STEP_SUMMARY"
+          echo 'Review runner summaries and available artifacts. A match checks drift only.' >> "$GITHUB_STEP_SUMMARY"
+
+  placement-reader:
+    if: inputs.run_placement_reader
+    runs-on: windows-latest
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          persist-credentials: false
+      - name: Setup Rust
+        shell: bash
+        run: |
+          set -euo pipefail
+          toolchain=$(sed -n 's/^channel *= *"\(.*\)"/\1/p' rust-toolchain.toml)
+          rustup toolchain install "$toolchain" --profile minimal
+          rustup target add x86_64-pc-windows-msvc
+      - name: Owned HWND placement reader probe
+        shell: bash
+        run: |
+          set -euo pipefail
+          log="$RUNNER_TEMP/placement-reader.log"
+          cargo test -p omo-computer-backend-win32 --test placement_reader_live \
+            --target x86_64-pc-windows-msvc --locked -- \
+            --ignored --exact owned_fixture_current_and_unavailable_are_classified_without_foreground_changes \
+            --nocapture 2>&1 | tee "$log"
+          ./script/qa/computer/pool/windows-placement-reader-guard.sh "$log" \
+            owned_fixture_current_and_unavailable_are_classified_without_foreground_changes
+      - name: Write job summary
+        if: always()
+        shell: bash
+        env:
+          JOB_SUMMARY_TITLE: Windows placement-reader probe
+          JOB_SUMMARY_STATUS: ${{ job.status }}
+          JOB_SUMMARY_DETAILS: |
+            - Opt-in disposable Windows probe for the owned-HWND placement reader.
+            - The guard requires exactly one intended native test to pass and rejects zero, wrong, or multiple tests.
+          JOB_SUMMARY_NEXT: Review the native probe and guard output before changing the opt-in workflow.
+        run: GITHUB_STEP_SUMMARY="$GITHUB_STEP_SUMMARY" bash .github/scripts/write-job-summary.sh

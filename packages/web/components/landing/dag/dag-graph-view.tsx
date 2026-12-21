@@ -1,7 +1,7 @@
 "use client"
 
 import { LocateFixed, Maximize } from "lucide-react"
-import { useCallback, useEffect, useMemo, useRef, useState, type JSX } from "react"
+import { useCallback, useEffect, useMemo, useReducer, useRef, useState, type JSX } from "react"
 
 import { Tooltip } from "@/components/ui/tooltip"
 import { cn } from "@/lib/utils"
@@ -51,11 +51,13 @@ export function DagGraphView({
 }: DagGraphViewProps): JSX.Element {
   const layout = useMemo(() => computeDagLayout(run), [run])
   const viewportRef = useRef<HTMLDivElement | null>(null)
-  const camera = useDagCamera(viewportRef, layout)
 
   const [popping, setPopping] = useState<ReadonlySet<string>>(EMPTY)
   const [shaking, setShaking] = useState<ReadonlySet<string>>(EMPTY)
-  const [drawingEdges, setDrawingEdges] = useState<ReadonlySet<string>>(EMPTY)
+  const [drawingEdges, dispatchDrawingEdges] = useReducer(
+    (_current: ReadonlySet<string>, next: ReadonlySet<string>) => next,
+    EMPTY,
+  )
   const [focusedNodeId, setFocusedNodeId] = useState<string | null>(null)
   const prevStatesRef = useRef<ReadonlyMap<string, DagState>>(new Map())
   // Entry cascade: the run's node set is fixed for the life of this mount (the parent remounts
@@ -81,7 +83,16 @@ export function DagGraphView({
   const activeWave = waveUnderlineTarget(run.waves, nodeState)
   const waveActivity = waveActivitySummary(run)
   const waveCount = Math.round((layout.width + COLUMN_GAP) / (NODE_WIDTH + COLUMN_GAP))
-
+  const followWave = useMemo(
+    () =>
+      activeWave === null
+        ? null
+        : {
+            index: activeWave,
+            rows: layout.nodes.filter((n) => n.waveIndex === activeWave).map((n) => n.y),
+          },
+    [activeWave, layout],
+  )
   // State diff → one-shot cues; hydration and entry never pop by construction.
   useEffect(() => {
     const previous = prevStatesRef.current
@@ -98,17 +109,10 @@ export function DagGraphView({
         drawing.add(edgeKey(edge.from, edge.to))
       }
     }
-    if (drawing.size > 0) setDrawingEdges(drawing)
+    if (drawing.size > 0) dispatchDrawingEdges(drawing)
   }, [run.edges, nodeState])
 
-  // Follow the live wave while the graph overflows the viewport (narrow screens) and the
-  // reader has not taken the camera; on wide screens the whole graph is already in view.
-  const { overflowing, centerWave } = camera
-  useEffect(() => {
-    if (!overflowing || activeWave === null) return
-    const rows = layout.nodes.filter((n) => n.waveIndex === activeWave).map((n) => n.y)
-    centerWave(activeWave, rows)
-  }, [overflowing, activeWave, layout, centerWave])
+  const camera = useDagCamera(viewportRef, layout, followWave)
 
   const clearOneShot = useCallback((nodeId: string) => {
     const drop = (previous: ReadonlySet<string>) => {
@@ -126,7 +130,8 @@ export function DagGraphView({
       return next
     })
   }, [])
-  const onDrawn = useCallback(() => setDrawingEdges(EMPTY), [])
+
+  const onDrawn = useCallback(() => dispatchDrawingEdges(EMPTY), [])
 
   const connected = useMemo(
     () => (focusedNodeId === null ? null : connectedNodeIds(run.edges, focusedNodeId)),

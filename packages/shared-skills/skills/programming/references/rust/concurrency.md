@@ -381,7 +381,7 @@ When the compiler complains that "T: Send is not satisfied", the cause is usuall
 
 You should reach for atomics + `UnsafeCell` only when:
 1. The hot path is **measured** to be bottlenecked on lock contention.
-2. There is no existing library (crossbeam, atomic-queue, hazardous) that solves your problem.
+2. There is no existing library (crossbeam, atomic-queue, haphazard) that solves your problem.
 3. You can write loom tests that pass.
 4. You can write miri tests that pass.
 5. You have at least one other engineer who can review the algorithm.

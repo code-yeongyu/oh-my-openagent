@@ -29,6 +29,26 @@
       "types": "./src/home-directory.ts",
       "import": "./src/home-directory.ts"
     },
+    "./frontmatter": {
+      "types": "./src/frontmatter.ts",
+      "import": "./src/frontmatter.ts"
+    },
+    "./deep-merge": {
+      "types": "./src/deep-merge.ts",
+      "import": "./src/deep-merge.ts"
+    },
+    "./contains-path": {
+      "types": "./src/contains-path.ts",
+      "import": "./src/contains-path.ts"
+    },
+    "./jsonc-parser": {
+      "types": "./src/jsonc-parser.ts",
+      "import": "./src/jsonc-parser.ts"
+    },
+    "./shell-command-escape": {
+      "types": "./src/shell-command-escape.ts",
+      "import": "./src/shell-command-escape.ts"
+    },
     "./path-containment": {
       "types": "./src/path-containment.ts",
       "import": "./src/path-containment.ts"
@@ -48,6 +68,10 @@
     "./logger": {
       "types": "./src/logger.ts",
       "import": "./src/logger.ts"
+    },
+    "./logging/product-identity": {
+      "types": "./src/logging/product-identity.ts",
+      "import": "./src/logging/product-identity.ts"
     },
     "./record-type-guard": {
       "types": "./src/record-type-guard.ts",

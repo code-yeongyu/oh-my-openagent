@@ -1,7 +1,9 @@
 //! The capture route ladder: the helper by default, SkyLight only behind its probe and opt-in.
 
 use omo_computer_core::backend::{CaptureOptions, Refusal, Target};
+use omo_computer_core::capabilities::CaptureRoute;
 use omo_computer_core::error::{EngineCode, Reason};
+use omo_computer_core::observation::CursorMode;
 
 use super::kit::{window, FakeOs, FakeSkylight, OWN_PID};
 use crate::capture::helper::{HelperRequest, ShotTarget};
@@ -43,6 +45,7 @@ fn skylight_symbol_missing_falls_back_to_sck() {
         "the default frame carries the pointer: {:?}",
         capturer.os().helper.requests
     );
+    assert_eq!(frame.route, Some(CaptureRoute::SckWindow));
 }
 
 #[test]
@@ -79,6 +82,26 @@ fn skylight_route_is_used_only_when_opted_in() {
         1,
         "no helper still when SkyLight delivered"
     );
+    let frame = capturer.capture(&target(), &NO_POINTER).expect("frame");
+    assert_eq!(frame.route, Some(CaptureRoute::SkyLight));
+}
+
+#[test]
+fn cursor_contract_reports_none_without_pointer_and_os_with_pointer() {
+    let mut capturer = Capturer::new(FakeOs::with_windows(vec![window(7, 70)]), OWN_PID);
+    let background = capturer
+        .capture(&target(), &NO_POINTER)
+        .expect("background");
+    assert_eq!(background.cursor, Some(CursorMode::None));
+    let lease = capturer.capture(&target(), &POINTER).expect("lease");
+    assert_eq!(lease.cursor, Some(CursorMode::Os));
+    assert!(matches!(
+        capturer.os().helper.requests.as_slice(),
+        [
+            HelperRequest::Screenshot { cursor: false, .. },
+            HelperRequest::Screenshot { cursor: true, .. }
+        ]
+    ));
 }
 
 #[test]

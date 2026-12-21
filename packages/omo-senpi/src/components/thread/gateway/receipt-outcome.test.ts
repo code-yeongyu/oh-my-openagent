@@ -86,10 +86,10 @@ test("refusal notice claims are durable, bounded and rate limited per original p
 test("#given a different WAL writer #when a CLI and a device read completed deliveries #then their reads take no write lock and preserve ownership", async () => {
   const h = createGatewayHarness()
   try {
-    const store = h.store({ _test: { busyTimeoutMs: 15, lockWaitMaxMs: 80 } })
+    const setup = h.store()
     const target = h.session("local")
     const now = h.clock.now
-    const sent = await h.engineFor(store).deliver({
+    const sent = await h.engineFor(setup).deliver({
       sender: { kind: "cli", uid: 501, user: "tester" },
       target: target.id,
       text: "one",
@@ -98,7 +98,7 @@ test("#given a different WAL writer #when a CLI and a device read completed deli
     if (sent.kind !== "ok") throw new Error("missing delivery")
     await h.quiesce()
     expect(target.runtime.enqueueCount(sent.delivery_id)).toBe(1)
-    const intake = await store.intake({
+    const intake = await setup.intake({
       now,
       attested_device: "peer",
       target_session_kind: "interactive",
@@ -114,12 +114,14 @@ test("#given a different WAL writer #when a CLI and a device read completed deli
       },
     })
     if (intake.kind !== "queued") throw new Error("missing intake")
-    await store.refuseQueued({ now, delivery_id: intake.row_id, reason: "expired" })
+    await setup.refuseQueued({ now, delivery_id: intake.row_id, reason: "expired" })
     const local = { now, principal: "cli:501", delivery_id: sent.delivery_id, target_durable_id: target.id }
     const peer = { now, principal: "device:peer", delivery_id: "second", target_durable_id: "remote" }
     const applied = { kind: "applied" } as const
     const refused = { kind: "refused", reason: "expired" } as const
     const unknown = { kind: "outcome_unavailable" } as const
+    await h.quiesce()
+    const store = h.store({ _test: { busyTimeoutMs: 15, lockWaitMaxMs: 80 } })
     const before = await store.stats()
     const wakes = h.wakes.length
     const holder = new Database(gatewayDatabasePath(h.agentDir))

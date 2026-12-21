@@ -37,13 +37,18 @@ impl fmt::Display for RouteError {
     }
 }
 
+pub fn validate(vars: &[(String, String)]) -> Result<(), RouteError> {
+    check_launch_env(vars.iter().map(|(name, value)| (name.as_str(), value.as_str())))
+        .map(|_| ())
+        .map_err(RouteError::Seam)
+}
+
 /// The backend the launch environment selects.
 ///
 /// # Errors
 /// A seam is refused, no backend is registered for the value, or the fake cannot be built.
 pub fn backend(vars: &[(String, String)]) -> Result<Box<dyn Backend>, RouteError> {
-    check_launch_env(vars.iter().map(|(name, value)| (name.as_str(), value.as_str())))
-        .map_err(RouteError::Seam)?;
+    validate(vars)?;
     let lookup = |name: &str| {
         vars.iter()
             .find(|(key, _)| key == name)

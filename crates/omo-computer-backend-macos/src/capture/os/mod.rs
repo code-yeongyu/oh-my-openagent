@@ -79,4 +79,21 @@ impl CaptureOs for Os {
     fn helper(&mut self) -> Result<&mut dyn CaptureHelper, CaptureFault> {
         self.helper.pipe()
     }
+
+    fn helper_pids(&mut self) -> Result<std::collections::BTreeSet<u32>, Refusal> {
+        use super::exclusion::UNTRUSTED;
+        let children = process::children().ok_or(UNTRUSTED)?;
+        let capture = self.helper.live_pid().map_err(|_| UNTRUSTED)?;
+        if capture.is_some_and(|pid| !children.contains(&pid)) {
+            return Err(UNTRUSTED);
+        }
+        Ok(children)
+    }
+}
+
+impl super::Capturer<Os> {
+    #[must_use]
+    pub fn open() -> Self {
+        Self::new(Os::open(), std::process::id())
+    }
 }
