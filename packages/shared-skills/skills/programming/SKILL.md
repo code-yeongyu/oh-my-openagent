@@ -9,7 +9,7 @@ description: "Applies strict, modern language practice (typed errors, exhaustive
 
 ## 1. LANGUAGE GATE: READ BEFORE THE FIRST LINE OF CODE
 
-This file holds what every language shares. Each README holds that language's hard rules, canonical libraries, toolchain, CI gate, scaffolder, and the table of references to load per task. Read the README, then the files its table names for the work. Manifests and tool configs follow their language's row. One-off scripts get the same discipline: `uv run` + PEP 723, `rust-script`, `bun run`, and `go run` make it free.
+This file holds what every language shares; each README holds that language's hard rules, libraries, toolchain, CI gate, scaffolder and the references to load per task. Read the README, then the files it names for the work. Manifests and tool configs follow their language's row. Where a codebase does not follow a rule yet, new code does; existing code is not restyled in the same change. One-off scripts get the same discipline (`uv run` + PEP 723, `rust-script`, `bun run`, `go run`).
 
 | Touching | Read |
 |---|---|
@@ -23,8 +23,6 @@ This file holds what every language shares. Each README holds that language's ha
 | a rendered web surface: `.html`, `.css`, `.jsx`, `.tsx`, `.vue`, `.svelte`, `.astro`, or any task that ships a UI | the language row, if any, PLUS the `frontend` skill, before the first line of UI code. With no design direction (no named brand, reference image or site, `DESIGN.md`, or existing styled UI to match), take the look from its references; never improvise one. The UI is done only after the `visual-qa` skill passes on the real rendered surface. |
 
 ## 2. AXIOMS
-
-Every recipe under `references/` derives from these.
 
 0. **The best code is the code never written.** Stop at the first rung that holds: does this need to exist (YAGNI)? Does this codebase already have it? The standard library? A platform feature? An installed dependency? One line? Only then write the minimum that works, with no helper, class, or trait for a single caller. Climb the ladder after tracing the real flow end to end: the smallest diff in the wrong place is a second bug. A ticket names a symptom; grep every caller of the function you touch and fix the shared seam once, because a guard per caller leaves a sibling caller broken.
 1. **Deep modules: every decision has ONE owner.** A module earns its boundary by hiding a decision (a format, a protocol, a storage layout, a policy) behind an interface smaller than what it hides. Knowledge two modules both hold is a leak: changing it must touch one place. Remove pass-through layers and wrappers that only rename. Split along the decision each piece hides, never by size or by execution order.
@@ -67,4 +65,4 @@ Fix each, or carry it with a SPECIFIC stated reason. Rationale, workaround detec
    ```
 
 2. **Re-read your diff against every axiom and smell above**, and state in your reply which you carried and why. A test you added or reshaped must go red when its production owner breaks and match no row of `references/testing/junk-classes.md`.
-3. **Fix every failure before declaring done.** When a smell fired or the review found more than two issues, load the `refactor` skill and run its protocol; never improvise a structural change. When the branch carries AI-authored patterns (broad catch, dead helpers, junk tests, vague comments), load the `remove-ai-slops` skill. Commit with the `git` skill; push, open the PR, wait for CI and merge with the `github` skill.
+3. **Fix every failure before declaring done.** When a smell fired or the review found more than two issues, load the `refactor` skill and run its protocol; never improvise a structural change. When the branch carries AI-authored patterns (broad catch, dead helpers, junk tests, vague comments), load the `remove-ai-slops` skill. When the task includes a commit or a PR: commit with the `git` skill; push, open the PR, wait for CI and merge with the `github` skill.
