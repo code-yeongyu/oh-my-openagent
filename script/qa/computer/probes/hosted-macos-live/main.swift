@@ -100,10 +100,14 @@ case "frontmost":
   let front = NSWorkspace.shared.frontmostApplication
   emit(["frontmost": front?.processIdentifier == pidArgument(2), "frontPid": Int(front?.processIdentifier ?? -1)])
 case "window-owner":
-  let windows = CGWindowListCopyWindowInfo([.optionIncludingWindow], kCGNullWindowID) as? [[String: Any]] ?? []
-  let target = UInt32(argument(2)) ?? 0
-  let owner = windows.first { ($0[kCGWindowNumber as String] as? NSNumber)?.uint32Value == target }
-  emit(["pid": (owner?[kCGWindowOwnerPID as String] as? NSNumber)?.intValue ?? -1])
+  guard let target = UInt32(argument(2)), target > 0 else { fail("window-owner: invalid window") }
+  let windows = CGWindowListCopyWindowInfo([.optionIncludingWindow], CGWindowID(target)) as? [[String: Any]] ?? []
+  guard let owner = windows.first,
+    let ownerPid = (owner[kCGWindowOwnerPID as String] as? NSNumber)?.intValue,
+    ownerPid > 0
+  else { fail("window-owner: no owner") }
+  guard (owner[kCGWindowNumber as String] as? NSNumber)?.uint32Value == target else { fail("window-owner: mismatched window") }
+  emit(["pid": ownerPid])
 case "activate":
   let app = NSRunningApplication(processIdentifier: pidArgument(2))
   emit(["activated": app?.activate(options: [.activateAllWindows]) ?? false])

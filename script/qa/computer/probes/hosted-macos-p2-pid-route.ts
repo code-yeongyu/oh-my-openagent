@@ -37,8 +37,7 @@ async function freshEcho(file: string, before: number, tag: number): Promise<str
 
 function assertWindowOwner(rig: Rig): void {
   const identity = rig.invoke(["window-owner", String(rig.fixture.windowNumber)])
-  if (identity.pid !== rig.fixture.pid)
-    throw new Error(`window owner mismatch: expected ${rig.fixture.pid}, got ${JSON.stringify(identity)}`)
+  if (identity.pid !== rig.fixture.pid) throw new Error("window owner mismatch")
 }
 
 async function cell(rig: Rig, recipe: string, tag: number): Promise<Cell> {
