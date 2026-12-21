@@ -4,7 +4,7 @@
 //! policy decision pure: a successful read is authoritative, while an unavailable or failed
 //! read is deliberately `Unknown` rather than guessed from window geometry or focus.
 
-use omo_computer_core::listing::Placement;
+use omo_computer_core::listing::{Placement, WindowInfo};
 
 /// The narrow read needed to classify one HWND relative to the current virtual desktop.
 pub trait PlacementReader {
@@ -33,10 +33,19 @@ pub fn placement(reader: &mut impl PlacementReader, hwnd: u32) -> Placement {
     }
 }
 
+/// Applies the placement read at the Windows listing boundary.
+///
+/// This is deliberately the only mutation performed by this seam: an unavailable read leaves
+/// the listing record at `Unknown` rather than making the window actionable.
+pub fn annotate_window(window: &mut WindowInfo, reader: &mut impl PlacementReader, hwnd: u32) {
+    window.placement = placement(reader, hwnd);
+}
+
 #[cfg(test)]
 mod tests {
-    use super::{placement, PlacementReadError, PlacementReader};
-    use omo_computer_core::listing::Placement;
+    use super::{annotate_window, placement, PlacementReadError, PlacementReader};
+    use omo_computer_core::listing::{Placement, Rect, WindowIdentity, WindowInfo};
+    use omo_computer_core::untrusted::UntrustedText;
 
     struct Scripted(Result<bool, PlacementReadError>);
 
@@ -71,6 +80,53 @@ mod tests {
             Placement::Unknown
         );
     }
+
+    fn window() -> WindowInfo {
+        WindowInfo {
+            id: "7".to_owned(),
+            identity: WindowIdentity {
+                window_number: None,
+                hwnd: Some(7),
+                xid: None,
+                pid: 1,
+                process_start: 1,
+            },
+            app: "fixture".to_owned(),
+            app_key: "fixture".to_owned(),
+            title: "fixture".to_owned(),
+            bounds: Rect {
+                x: 0.0,
+                y: 0.0,
+                width: 1.0,
+                height: 1.0,
+            },
+            display: "1".to_owned(),
+            focused: false,
+            is_on_screen: true,
+            space: None,
+            placement: Placement::Unknown,
+            in_use: false,
+            minimized: false,
+            elevated: false,
+            z: 0,
+            observation: UntrustedText,
+        }
+    }
+
+    #[test]
+    fn listing_entry_point_writes_only_verified_placement() {
+        let mut current = window();
+        annotate_window(&mut current, &mut Scripted(Ok(true)), 7);
+        assert_eq!(current.placement, Placement::Current);
+
+        let mut failed = window();
+        annotate_window(
+            &mut failed,
+            &mut Scripted(Err(PlacementReadError::NativeFailure)),
+            7,
+        );
+        assert_eq!(failed.placement, Placement::Unknown);
+    }
 }
 
 /// The documented Windows virtual-desktop manager.  Construction and reads are explicit; the
@@ -78,21 +134,42 @@ mod tests {
 #[cfg(windows)]
 pub struct WindowsPlacementReader {
     manager: windows::Win32::UI::Shell::IVirtualDesktopManager,
+    com: ComApartment,
+}
+
+#[cfg(windows)]
+struct ComApartment;
+
+#[cfg(windows)]
+impl Drop for ComApartment {
+    fn drop(&mut self) {
+        // SAFETY: this guard is dropped on the thread that initialized the apartment.
+        unsafe { windows::Win32::System::Com::CoUninitialize() };
+    }
 }
 
 #[cfg(windows)]
 impl WindowsPlacementReader {
-    /// Creates the COM manager in the caller's already-initialized COM apartment.
-    ///
-    /// # Safety
-    /// The caller must have initialized COM for the current thread before calling this method.
-    pub unsafe fn new() -> windows::core::Result<Self> {
-        use windows::Win32::System::Com::{CoCreateInstance, CLSCTX_INPROC_SERVER};
+    /// Creates the manager and owns a balanced MTA COM apartment for the current thread.
+    pub fn new() -> windows::core::Result<Self> {
+        use windows::Win32::System::Com::{
+            CoCreateInstance, CoInitializeEx, CLSCTX_INPROC_SERVER, COINIT_MULTITHREADED,
+        };
         use windows::Win32::UI::Shell::{IVirtualDesktopManager, VirtualDesktopManager};
-        // SAFETY: the caller supplies the COM-apartment precondition documented above.
+        // SAFETY: COM initialization and object construction are thread-local system calls.
+        unsafe { CoInitializeEx(None, COINIT_MULTITHREADED) }.ok()?;
         let manager =
-            unsafe { CoCreateInstance(&VirtualDesktopManager, None, CLSCTX_INPROC_SERVER) }?;
-        Ok(Self { manager })
+            unsafe { CoCreateInstance(&VirtualDesktopManager, None, CLSCTX_INPROC_SERVER) };
+        match manager {
+            Ok(manager) => Ok(Self {
+                manager,
+                com: ComApartment,
+            }),
+            Err(error) => {
+                unsafe { windows::Win32::System::Com::CoUninitialize() };
+                Err(error)
+            }
+        }
     }
 }
 
