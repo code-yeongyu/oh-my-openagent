@@ -44,8 +44,8 @@ secrecy = { version = "0.10", features = ["serde"] }
 
 # OpenAPI (optional but recommended)
 utoipa = { version = "5", features = ["axum_extras", "uuid", "chrono"] }
-utoipa-axum = "0.1"
-utoipa-swagger-ui = { version = "8", features = ["axum"] }
+utoipa-axum = "0.2"
+utoipa-swagger-ui = { version = "9", features = ["axum"] }
 ```
 
 ## Project structure
