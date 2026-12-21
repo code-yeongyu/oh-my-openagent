@@ -16,6 +16,20 @@ const faults = {
       "cPublishesDuringTombstone",
     ],
   ],
+  "computer-lease-origin": [
+    [
+      "  if (!verified) {\n    unverified = true\n    return\n  }",
+      '  if (!verified) {\n    frontExp = "lease"\n    unverified = true\n    return\n  }',
+      "unverifiedKeepsExpected",
+      "visit",
+    ],
+    [
+      '  if (focusAttempt) {\n    focusStatus = restoreOk ? "restored" : "failed"',
+      '  if (focusAttempt) {\n    focusStatus = "user_moved_on"',
+      "restoreIsReported",
+      "release",
+    ],
+  ],
   "team-lock-publish": [
     [
       'if (!p1Pending || visible !== "absent") return',

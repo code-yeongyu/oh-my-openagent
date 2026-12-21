@@ -12,6 +12,7 @@ use omo_computer_core::results::DisplayInfo;
 use crate::backend::FakeBackend;
 
 mod capture;
+mod foreground;
 mod geometry;
 mod input;
 mod listing;
@@ -87,6 +88,12 @@ impl Backend for FakeBackend {
 
     fn epoch_source(&mut self) -> Box<dyn EpochSource> {
         self.scripted_epoch_source()
+    }
+
+    fn foreground(
+        &mut self,
+    ) -> Option<&mut dyn omo_computer_core::backend::foreground::Foreground> {
+        Some(self)
     }
 
     fn presence(&mut self) -> Option<Box<dyn Presence>> {
