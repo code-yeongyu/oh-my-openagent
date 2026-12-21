@@ -639,7 +639,7 @@ export function setupOpenAPI(app: Hono<any, any>, prefix = '/openapi') {
 
 1. **Importing runtime adapters from `hono/bun`, `hono/deno`, `hono/cloudflare-workers`, etc.**
    Removed in Hono v5. Install and import from `@hono/bun`, `@hono/deno`, `@hono/cloudflare-workers`, `@hono/vercel`, etc.
-2. **Peer dependency mismatch between `hono@5` and `hono-openapi@1.6.1`**
+2. **Peer dependency mismatch between `hono@5` and `hono-openapi@1.6.0`**
    `hono-openapi@1.6.1` accepts Hono v5; use that version rather than adding a peer override.
 3. **Treating `c.req.json()` as `any` or calling `c.json(undefined)` in Hono v5**
    `c.req.json()` now returns `Promise<unknown>` (use `validator('json', schema)` + `c.req.valid('json')` or pass an explicit generic), and `c.json(undefined)` throws `TypeError`.
