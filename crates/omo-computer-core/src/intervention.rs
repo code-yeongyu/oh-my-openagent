@@ -184,6 +184,7 @@ mod tests {
             route: crate::report::Route::BackgroundWindow,
             escalation: None,
             hit: None,
+            space_restoration: None,
             focus_restoration: None,
             opened_surfaces: Vec::new(),
             next_call: None,

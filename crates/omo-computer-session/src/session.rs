@@ -37,6 +37,7 @@ pub(crate) struct Opened {
         omo_computer_core::settings::ExactKeyTable<omo_computer_core::settings::ToolkitClass>,
     pub(crate) key_priming: bool,
     pub(crate) cursor: Option<crate::presence::reports::Publisher>,
+    pub(crate) preview_enabled: bool,
     pub(crate) report_mode: ReportMode,
     pub(crate) tag: u64,
     pub(crate) settings: crate::intervention::OpenSettings,
@@ -54,6 +55,16 @@ pub struct Session {
     /// The session-scoped display-awake hold (design row C22).
     pub(crate) display_awake: crate::intervention::SharedHold,
     pub(crate) settle: crate::settle::SettleState,
+    /// Highest trusted eval action sequence consumed in this engine session.
+    pub(crate) eval_click_high_water: u64,
+}
+
+impl Drop for Session {
+    fn drop(&mut self) {
+        if self.funnel.control.presence.is_shown() {
+            self.close_control();
+        }
+    }
 }
 
 impl Session {
@@ -82,7 +93,12 @@ impl Session {
     pub fn open(&mut self, params: SessionOpenParams) -> Result<SessionOpened, Refusal> {
         let request = read_session_open(params);
         let policy = StopPolicy::read(Transport::Local, request.allow_host_relay_only_stop);
+        if self.opened.is_some() {
+            self.close_control();
+        }
         self.opened = None;
+        self.eval_click_high_water = 0;
+        self.reset_cell();
         self.guard.open(policy, HostAdditions::default())?;
         self.opened = Some(Opened {
             toolkit_routes: request
@@ -95,6 +111,7 @@ impl Session {
                 .or_else(|| request.config.as_ref()?.input.macos_key_priming)
                 .unwrap_or(false),
             cursor: None,
+            preview_enabled: request.config.as_ref().and_then(|c| c.capture.preview) == Some(true),
             report_mode: request.report_mode,
             tag: random_u64(),
             settings: crate::intervention::OpenSettings::read(&request),
@@ -149,6 +166,7 @@ impl Session {
     /// `stopPath.heartbeat` from the session's host.
     pub fn stop_path_heartbeat(&mut self) {
         self.guard.heartbeat();
+        self.reconcile_stop();
     }
 
     #[must_use]
@@ -169,6 +187,8 @@ impl Session {
     }
 
     pub fn close(&mut self) {
+        self.eval_click_high_water = 0;
+        self.reset_cell();
         self.close_control();
         if self.opened.take().is_some() {
             self.funnel.sweep(SweepTrigger::IdleExit);
@@ -195,7 +215,9 @@ impl Session {
         else {
             unreachable!("read_click always reads a click");
         };
-        let at = at.ok_or(POINT_REQUIRED)?;
+        let Some(at) = at else {
+            return Err(self.missing_point(request.target.as_deref()));
+        };
         let (key, point, check) = self.frame_for(
             request.target.as_deref(),
             request.frame_id.as_deref(),

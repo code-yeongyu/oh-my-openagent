@@ -59,7 +59,7 @@ impl MarkerStore for FailingClear {
 }
 
 /// A backend that delivers `ok` events and refuses every later one.
-fn refusing_after(run: &Run, ok: u32) -> Probe {
+pub(super) fn refusing_after(run: &Run, ok: u32) -> Probe {
     let sent = Arc::new(AtomicU32::new(0));
     Probe::new(
         run.fake(),

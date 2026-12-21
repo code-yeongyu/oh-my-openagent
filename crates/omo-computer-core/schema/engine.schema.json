@@ -1163,6 +1163,17 @@
           ],
           "default": null
         },
+        "spaceRestoration": {
+          "anyOf": [
+            {
+              "$ref": "#/$defs/FocusRestoration"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null
+        },
         "openedSurfaces": {
           "type": "array",
           "items": {
@@ -2203,6 +2214,11 @@
     "CaptureRoute": {
       "type": "string",
       "enum": [
+        "skylight",
+        "sck_window",
+        "sck_display",
+        "wgc",
+        "print_window",
         "composite",
         "root_crop",
         "screencast",

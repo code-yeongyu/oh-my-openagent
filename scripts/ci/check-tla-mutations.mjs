@@ -16,6 +16,20 @@ const faults = {
       "cPublishesDuringTombstone",
     ],
   ],
+  "computer-lease-origin": [
+    [
+      "  if (!verified) {\n    unverified = true\n    return\n  }",
+      '  if (!verified) {\n    frontExp = "lease"\n    unverified = true\n    return\n  }',
+      "unverifiedKeepsExpected",
+      "visit",
+    ],
+    [
+      '  if (focusAttempt) {\n    focusStatus = restoreOk ? "restored" : "failed"',
+      '  if (focusAttempt) {\n    focusStatus = "user_moved_on"',
+      "restoreIsReported",
+      "release",
+    ],
+  ],
   "team-lock-publish": [
     [
       'if (!p1Pending || visible !== "absent") return',
@@ -23,6 +37,21 @@ const faults = {
       "atMostOneMailboxConsumer",
       "p1PublishRecord",
     ],
+  ],
+  "omo-native-launch-dispatch": [
+    [
+      'if (next === "interactive") loader = "none"',
+      'if (next === "interactive") loader = "thread"',
+      "interactiveHasNoCommandLoader",
+      "dispatch",
+    ],
+    [
+      'else if (next === "engine") loader = "none"',
+      'else if (next === "engine") loader = "self-update"',
+      "selectedRouteLoadsOnlyItsHandler",
+      "dispatch",
+    ],
+    ['else loader = "self-update"', 'else loader = "thread"', "selectedRouteLoadsOnlyItsHandler", "dispatch"],
   ],
   "omo-native-bun-runtime": [
     ['const choice = pinnedNode ? "node" : request', "const choice = request", "noBounce", "enterChild"],
@@ -155,8 +184,13 @@ const faults = {
   "wake-fence": [
     ["if (attempts === 3)", "if (attempts === 4)", "retryBudget", "release"],
     ["phase === 0 || deferred || grants === 4", "phase === 0 || grants === 4", "waitUntilDue", "startOrTakeOver"],
+    ["if (holder !== 0) return", "if (false) return", "noSelfLease", "startOrTakeOver"],
+    ["if (phase === 1 && holder !== 0 && !drainAdmitted) return", "if (false) return", "requestHeldUntilDrain", "end"],
   ],
-  "wake-probe": [["gen !== seen || !expires", "gen !== seen", "neverTakeLive", "commit"]],
+  "wake-probe": [
+    ["gen !== seen || !expires", "gen !== seen", "neverTakeLive", "commit"],
+    ["if (holder !== 0) return endForHolder()", "if (false) return endForHolder()", "noSelfTakeOver", "commit"],
+  ],
   "omo-native-rollback": [
     ["!present && !storeFlag && !allowMissing", "!present && !storeFlag", "coverageGate", "discover"],
     ["!present && !storeFlag && !allowMissing", "false", "coverageGate", "discover"],
@@ -193,6 +227,182 @@ const faults = {
       "!connected || advertised > applied",
       "startupPullAttempted",
       "beginCycle",
+    ],
+  ],
+  "memory-run-wait": [
+    [
+      "  if (ledgerStamp === readStamp) return queued ? -1 : deadlineValue",
+      "  if (ledgerStamp === readStamp && queued) return queued ? -1 : deadlineValue",
+      "noRedundantLedgerRead",
+      "backstop",
+    ],
+    [
+      '  if (outcomeVisible) {\n    finish("present")\n    return\n  }',
+      '  if (now >= 0) {\n    finish("present")\n    return\n  }',
+      "publishedOutcomeIsPresent",
+      "start",
+    ],
+    [
+      '  if (outcomeVisible) {\n    finish("present")\n    return\n  }',
+      '  if (outcomeVisible && !queued) {\n    finish("present")\n    return\n  }',
+      "backstopNeverMissesPublication",
+      "backstop",
+    ],
+    [
+      '  if (due !== -1 && due <= now) {\n    finish("timeout")\n    return\n  }',
+      '  if (now >= 0) {\n    finish("timeout")\n    return\n  }',
+      "timeoutNeedsDeadlineOrAbort",
+      "start",
+    ],
+    [
+      '  if (due !== -1 && due <= now) {\n    finish("timeout")\n    return\n  }',
+      '  if (due !== -1 && due < now) {\n    finish("timeout")\n    return\n  }',
+      "admittedDeadlineSettles",
+      "backstop",
+    ],
+    ['  aborted = true\n  finish("timeout")', "  aborted = true", "cancelSettles", "abort"],
+    ["  backstopArmed = false\n  watcherAlive = false", "  backstopArmed = false", "settledReleasesResources", "abort"],
+    [
+      "function check() {\n  if (settled) return\n  calls += 1",
+      "function check() {\n  calls += 1",
+      "noActivityAfterSettlement",
+      "backstop",
+    ],
+    [
+      "  if (watchAvailable) watcherAlive = true\n  backstopArmed = true",
+      "  if (watchAvailable) watcherAlive = true\n  backstopArmed = false",
+      "neverStranded",
+      "start",
+    ],
+    [
+      "  check()\n  if (!settled) scheduleRecheck()\n}\n\nexport function recheck",
+      "  check()\n}\n\nexport function recheck",
+      "eventFollowUpScheduled",
+      "watchEvent",
+    ],
+    [
+      "  if (settled || recheckArmed || recheckBudget === 0) return",
+      "  if (settled || recheckArmed) return",
+      "recheckBudgetBounded",
+      "recheck",
+    ],
+  ],
+  "team-pending-ack-scan": [
+    [
+      "if (lineAAt > cursor) knownA = true",
+      "if (lineAAt > cursor || partial === 1) knownA = true",
+      "lookupMatchesFile",
+      "lookupA",
+    ],
+    ["if (lines < cursor) resetCursor()", "if (false) resetCursor()", "lookupMatchesFile", "lookupA"],
+    ["if (cursorInode !== inode) resetCursor()", "if (false) resetCursor()", "lookupMatchesFile", "lookupA"],
+    ["  if (pendingB && knownB) {", "  if (false) {", "durablePendingDelivered", "checkAcks"],
+    ["if (lineBAt > cursor) knownB = true", "if (false) knownB = true", "lookupMatchesFile", "lookupB"],
+  ],
+  "computer-windows-lease-verdict": [
+    [
+      'if (p !== "visible" || c !== "ok") verdict = "UNMEASURED"',
+      'if (c !== "ok") verdict = "UNMEASURED"',
+      "unrenderedGradesUnmeasured",
+      "captureVerdict",
+    ],
+    [
+      'else if (baseline === "unmeasured") outcome = "promote"',
+      'else if (baseline === "unmeasured") outcome = "fail"',
+      "completeFirstRunNeverFails",
+      "compareFresh",
+    ],
+  ],
+  "computer-session-lock-gate": [
+    [
+      '} else if (lock !== "unlocked") {',
+      '} else if (lock === "locked") {',
+      "lockRefusesLockedAndUnknownStates",
+      "requestGate",
+    ],
+    [
+      `  } else if (gateStopStatus !== "available") {
+    gateOutcome = gateStopStatus === "accessibility-denied" ? "permission-denied" : "stop-path-unavailable"
+  } else if (lock !== "unlocked") {
+    gateOutcome = "screen-locked"
+  } else if (!grant) {
+    gateOutcome = "permission-denied"`,
+      `  } else if (lock !== "unlocked") {
+    gateOutcome = "screen-locked"
+  } else if (gateStopStatus !== "available") {
+    gateOutcome = gateStopStatus === "accessibility-denied" ? "permission-denied" : "stop-path-unavailable"
+  } else if (!grant) {
+    gateOutcome = "permission-denied"`,
+      "stopPathOutranksLockAndPermission",
+      "requestGate",
+    ],
+    [
+      '  } else if (probeResult === "unknown") {\n    pictureState = "unknown"',
+      '  } else if (probeResult === "unknown") {\n    pictureState = "available"',
+      "pictureOnlyAvailableWhenUnlockedAndUnblocked",
+      "readScreen",
+    ],
+    [
+      `  } else if (secure) {
+    pictureState = "secure-input"
+  } else if (!capture) {
+    pictureState = "permission-missing"`,
+      `  } else if (!capture) {
+    pictureState = "permission-missing"
+  } else if (secure) {
+    pictureState = "secure-input"`,
+      "secureInputOutranksUnreadableLock",
+      "readScreen",
+    ],
+    [
+      'doctorResolved = explicit === (legacy ? "locked" : "unlocked") ? explicit : "unknown"',
+      'doctorResolved = explicit === (legacy ? "locked" : "unlocked") ? explicit : (legacy ? "locked" : "unlocked")',
+      "doctorAndToolAgree",
+      "resolveWire",
+    ],
+    [
+      'capabilitiesScreenLocked = probeResult === "locked"',
+      'capabilitiesScreenLocked = probeResult !== "unlocked"',
+      "capabilitiesLegacyMatchesExplicitLock",
+      "readScreen",
+    ],
+    [
+      `  } else if (activeStopPath === "host_relay" && !allowHostRelayOnly) {
+    if (globalFailure === "accessibility_denied") stopReason = "accessibility-denied"`,
+      `  } else if (activeStopPath === "host_relay" && !allowHostRelayOnly) {
+    if (false) stopReason = "accessibility-denied"`,
+      "globalFailureBeatsStopPathPolicy",
+      "resolveStopPath",
+    ],
+  ],
+  "computer-p2-probe-verdict": [
+    [
+      `  if (cells === 0 || measured !== cells) {
+    verdict = "UNMEASURED"
+    return
+  }
+  if (echoes > 0) {
+    verdict = "CONFIRMS"
+    return
+  }`,
+      `  if (echoes > 0) {
+    verdict = "CONFIRMS"
+    return
+  }
+  if (cells === 0 || measured !== cells) {
+    verdict = "UNMEASURED"
+    return
+  }`,
+      "incompleteMatrixNeverConfirms",
+      "decide",
+    ],
+  ],
+  "computer-eval-admission-replay": [
+    [
+      "  if (seq <= highWater) return",
+      "  if (seq <= highWater) { if (activeLease) { activeLease = false; spuriousLeaseTeardown = true } return }",
+      "rejectedReplayNeverTearsDownValidLease",
+      "admitEval",
     ],
   ],
 }

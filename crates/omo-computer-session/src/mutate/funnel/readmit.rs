@@ -41,7 +41,14 @@ impl Session {
             .guard
             .admit_on_with(self.backend.as_mut(), &mutation.call, plan.stages)
         {
-            Ok(_) => Ok((plan, epoch)),
+            Ok(_) => {
+                // The call is active and passed the gate: work done for it (a plan, a gate
+                // read) must not let the idle window end the foreground lease under it.
+                if plan.foreground {
+                    self.funnel.control.renew(self.backend.as_ref());
+                }
+                Ok((plan, epoch))
+            }
             Err(refused) => Err(Box::new(gate_refused(refused, &plan))),
         }
     }

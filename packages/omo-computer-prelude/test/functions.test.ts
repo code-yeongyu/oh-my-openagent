@@ -1,4 +1,7 @@
 import { execFileSync } from "node:child_process"
+import { mkdtempSync, rmSync } from "node:fs"
+import { tmpdir } from "node:os"
+import { join } from "node:path"
 import { expect, test } from "vitest"
 
 import { ComputerCellStopped, createComputerPrelude } from "../src/index.ts"
@@ -79,6 +82,20 @@ test("the Python bridge exposes the same stop and forwards the next call", () =>
     cwd: new URL("../", import.meta.url),
     input: JSON.stringify(stopped),
   })
+})
+
+test("the Python prelude compiles and rejects bare stopping reports", () => {
+  const root = new URL("../", import.meta.url)
+  const cache = mkdtempSync(join(tmpdir(), "omo-computer-prelude-"))
+  try {
+    execFileSync("python3", ["-m", "py_compile", "src/computer.py"], {
+      cwd: root,
+      env: { ...process.env, PYTHONPYCACHEPREFIX: cache },
+    })
+  } finally {
+    rmSync(cache, { recursive: true, force: true })
+  }
+  execFileSync("python3", ["-B", "test/stop.py"], { cwd: root, input: JSON.stringify(stopped) })
 })
 
 test("a stopped bridge exposes only a safe generation", async () => {

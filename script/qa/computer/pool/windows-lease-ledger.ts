@@ -115,26 +115,56 @@ export function validateLeaseLedger(tsv: string): readonly string[] {
   return errors
 }
 
+const verdictsOf = (tsv: string): ReadonlyMap<string, string> =>
+  new Map(
+    tsv
+      .split(/\r?\n/)
+      .slice(1)
+      .map((line) => line.split("\t"))
+      .map(([, leg = "", runner = "", verdict = ""]) => [keyOf(leg, runner), verdict]),
+  )
+
 // Every leg and runner whose verdict differs between the committed ledger and a fresh one; evidence may change freely.
 export function compareLeaseLedgers(committedTsv: string, freshTsv: string): readonly string[] {
   const errors = [...validateLeaseLedger(committedTsv), ...validateLeaseLedger(freshTsv)]
   if (errors.length) return errors
-  const read = (tsv: string): ReadonlyMap<string, string> =>
-    new Map(
-      tsv
-        .split(/\r?\n/)
-        .slice(1)
-        .map((line) => line.split("\t"))
-        .map(([, leg = "", runner = "", verdict = ""]) => [keyOf(leg, runner), verdict]),
-    )
-  const committed = read(committedTsv)
-  const fresh = read(freshTsv)
+  const committed = verdictsOf(committedTsv)
+  const fresh = verdictsOf(freshTsv)
   return EXPECTED.flatMap((key) => {
     const before = committed.get(key) ?? "absent"
     const after = fresh.get(key) ?? "absent"
     const [leg, runner] = key.split("@")
     return before === after ? [] : [`leg ${leg} on ${runner}: committed ${before}, measured ${after}`]
   })
+}
+
+export type LeaseRunComparison = {
+  readonly errors: readonly string[]
+  readonly promotions: readonly string[]
+}
+
+// Completeness and baseline drift are independent: incomplete fresh rows fail, a first measurement of an UNMEASURED
+// baseline row is a promotion, and a committed measured verdict must not drift.
+export function compareLeaseRun(committedTsv: string, freshTsv: string): LeaseRunComparison {
+  const invalid = [...validateLeaseLedger(committedTsv), ...validateLeaseLedger(freshTsv)]
+  if (invalid.length) return { errors: invalid, promotions: [] }
+  const committed = verdictsOf(committedTsv)
+  const fresh = verdictsOf(freshTsv)
+  const errors: string[] = []
+  const promotions: string[] = []
+  for (const key of EXPECTED) {
+    const [leg, runner] = key.split("@")
+    const before = committed.get(key) ?? "absent"
+    const after = fresh.get(key) ?? "absent"
+    if (after === "UNMEASURED") {
+      errors.push(`incomplete lease measurements: leg ${leg} on ${runner}`)
+    } else if (before === "UNMEASURED") {
+      promotions.push(`promote leg ${leg} on ${runner}: UNMEASURED -> ${after}`)
+    } else if (before !== after) {
+      errors.push(`leg ${leg} on ${runner}: committed ${before}, measured ${after}`)
+    }
+  }
+  return { errors, promotions }
 }
 
 export function gradeLease(files: ReadonlyMap<string, string>): string {
@@ -157,6 +187,7 @@ if (import.meta.main) {
   const [command, path, output] = process.argv.slice(2)
   const read = (file: string) => readFileSync(file, "utf8")
   let errors: readonly string[]
+  let promotions: readonly string[] = []
   if (command === "grade" && path && output && existsSync(path)) {
     const files = new Map<string, string>()
     for (const runner of RUNNERS) {
@@ -169,14 +200,17 @@ if (import.meta.main) {
   } else if (command === "validate" && path) {
     errors = validateLeaseLedger(read(path))
   } else if (command === "compare" && path && output) {
-    const fresh = read(output)
-    errors = compareLeaseLedgers(read(path), fresh)
-    if (fresh.split(/\r?\n/).some((line) => line.split("\t")[3] === "UNMEASURED"))
-      errors = [...errors, "incomplete lease measurements"]
+    const result = compareLeaseRun(read(path), read(output))
+    errors = result.errors
+    promotions = result.promotions
   } else
     throw new Error(
       "expected grade <facts-dir> <output.tsv>, validate <ledger.tsv> or compare <baseline.tsv> <fresh.tsv>",
     )
+  if (promotions.length) {
+    console.log(promotions.join("\n"))
+    console.log("update script/qa/computer/probes/hosted-windows-live/lease.tsv with the fresh measured ledger")
+  }
   if (errors.length) {
     console.error(errors.join("\n"))
     process.exitCode = 1

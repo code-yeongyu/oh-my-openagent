@@ -44,9 +44,23 @@ impl Session {
             })?;
             // Row 21 on #13391's re-admit (R70bg(2)): the stop is reconciled through the funnel,
             // the epoch is read fresh and the gate runs on a fresh plan's stages.
-            if let Err(refused) = self.readmit(&call.mutation, &call.route) {
-                let (stage, out) = *refused;
-                return Err(Box::new((stage, self.stamp(out, object))));
+            let (plan, epoch) = match self.readmit(&call.mutation, &call.route) {
+                Ok(fresh) => fresh,
+                Err(refused) => {
+                    let (stage, out) = *refused;
+                    return Err(Box::new((stage, self.stamp(out, object))));
+                }
+            };
+            // A wait before the visit may have let the idle window end the lease after the
+            // fresh plan was admitted: commit that plan now, never visit without its lease.
+            if plan.foreground && !self.holds_lease() {
+                if let Err(out) = self
+                    .funnel
+                    .control
+                    .commit(self.backend.as_mut(), &plan, epoch)
+                {
+                    return Err(Box::new(("Lease".to_owned(), self.stamp(out, object))));
+                }
             }
             // R70s(5): a foreign input inside the attribution window just before the send holds it.
             if glide.is_some_and(|watch| watch.intervened(self.backend.as_ref()))

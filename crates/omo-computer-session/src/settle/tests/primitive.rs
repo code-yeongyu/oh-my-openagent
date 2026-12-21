@@ -69,3 +69,37 @@ fn wait_is_monotonic_under_wall_clock_step() {
         "the busy wait ends at the cap of monotonic time"
     );
 }
+
+/// A delayed notification wake can overshoot both boundaries.  The cap must not
+/// turn an incomplete quiet window into a successful settle.
+#[test]
+fn deadline_overshoot_is_pending_when_quiet_window_is_incomplete() {
+    struct Overshoot {
+        now: u64,
+    }
+    impl Feed for Overshoot {
+        fn now_ms(&self) -> u64 {
+            self.now
+        }
+        fn wait_event(&mut self, _until_ms: u64) -> BackendResult<Option<AxEvent>> {
+            self.now = 1_100;
+            Ok(None)
+        }
+        fn busy(&mut self, _window: &str) -> BackendResult<Option<BusyIndicator>> {
+            Ok(None)
+        }
+    }
+
+    let mut feed = Overshoot { now: 0 };
+    let settled = quiet_window(
+        &mut feed,
+        "101",
+        Bounds {
+            quiet_ms: 1_000,
+            cap_ms: 500,
+        },
+        Picking::Fixed(SettleRegime::Unchanged),
+    );
+    assert_eq!(settled.outcome, SettleOutcome::Pending);
+    assert_eq!(settled.waited_ms, 1_100);
+}
