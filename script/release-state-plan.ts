@@ -131,9 +131,16 @@ export function planLandings(published: Set<string>, open: OpenLanding[]): Plan 
       continue
     }
     if (!proof.remaining.length && !mirrorAncestor) {
-      const coverage = proof.coverage.map(([path, { tag, id }]) => `- \`${path}\` (\`${id}\`) in ${tag}`).join("\n")
+      const coverage = proof.coverage
+        .map(([path, { tag: coverTag, id }]) => `- \`${path}\` (\`${id}\`) in ${coverTag}`)
+        .join("\n")
       const reason = `Superseded by the published cuts on dev \`${base}\` (${proof.baseVersion}). All fragments of ${tag} (\`${stamp}\`) match the replay byte for byte. The stamp is not an ancestor of master \`${mirror}\`, so no mirror ancestry is owed.\n\n${coverage}`
       if (pr) plan.close.push({ ...candidate, reason })
+      else {
+        console.log(
+          `Retiring superseded published cut ${tag} (${stamp}) on ${base}: all ${proof.coverage.length} fragment(s) already landed via ${proof.intervening.join(", ") || proof.baseVersion}.`,
+        )
+      }
     } else {
       candidates.push(candidate)
     }

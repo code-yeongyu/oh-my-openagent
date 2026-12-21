@@ -76,15 +76,15 @@ const pkg = {
     test: "bun test",
   },
   dependencies: {
-    hono: "^4.12.5",
+    hono: "^5.0.3",
     zod: "^4.0.0",
   },
   devDependencies: {
     "@types/bun": "latest",
-    oxfmt: "0.74.0",
-    oxlint: "1.89.0",
-    "oxlint-tsgolint": "7.0.2005",
-    typescript: "^5.8.0",
+    oxfmt: "0.83.0",
+    oxlint: "1.98.0",
+    "oxlint-tsgolint": "7.1.2000",
+    typescript: "^7.1.2",
   },
 }
 writeFileSync(join(root, "package.json"), JSON.stringify(pkg, null, 2) + "\n")
@@ -95,13 +95,25 @@ cpSync(join(import.meta.dir, "oxc"), root, { recursive: true })
 // ── src/index.ts ──
 const indexTs = `import { Hono } from "hono";
 
-const app = new Hono();
+export const app = new Hono();
 
 app.get("/", (c) => c.json({ status: "ok" }));
 
 export default app;
 `
 writeFileSync(join(root, "src/index.ts"), indexTs)
+
+const indexTestTs = `import { expect, test } from "bun:test";
+import { app } from "./index";
+
+test("GET / returns the health response", async () => {
+  const response = await app.request("/");
+
+  expect(response.status).toBe(200);
+  expect(await response.json()).toEqual({ status: "ok" });
+});
+`
+writeFileSync(join(root, "src/index.test.ts"), indexTestTs)
 
 // ── .gitignore ──
 const gitignore = `node_modules/

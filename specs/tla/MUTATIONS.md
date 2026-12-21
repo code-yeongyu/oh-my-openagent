@@ -4,7 +4,7 @@ Run from the repository root with Node 24 and the checker pinned in `.github/wor
 
 ```sh
 tool=$(mktemp -d)
-npm --prefix "$tool" install --ignore-scripts --no-save tla@0.0.22
+npm --prefix "$tool" install --ignore-scripts --no-save tla@0.0.24
 export TLA_PACKAGE_PATH="$tool/node_modules/tla/dist/index.js"
 node scripts/ci/review-evidence.mjs --all
 node scripts/ci/check-tla-mutations.mjs
@@ -24,6 +24,7 @@ These checks show which faults the finite graphs detect. They do not prove sourc
 | `omo-native-flat-adoption` | Two launches by one writer, one shared key, one missing key and one companion file. No I/O errors. | Ignore a pin or marker, select the wrong home, copy invalid settings, skip backup, overwrite newer state, lose independent work, mark too early or too late, misreport adoption or stall after a parse failure. |
 | `remote-watch-stop` | Two records in one callback turn; stopping ends delivery. | Deliver after synchronous stop. |
 | `remote-watch-shared` | Two holds on one live replacement; excludes pool shutdown. | Omit a reference increment. |
+| `remote-watch-detach` | Two watches and one re-hold sharing a detach promise, including late delivery. | Keep a released listener until settlement. |
 | `remote-watch-backlog` | One watch and up to three overflowing batches. | Queue duplicate forced reads. |
 | `attach-history` | Two snapshot IDs and a three-item history. | Discard the active snapshot. |
 | `remote-watch-boundary` | Sequence 257 can recur across replacements. | Replay the boundary record on the same attach. |

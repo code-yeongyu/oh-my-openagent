@@ -119,7 +119,7 @@ Record in the journal:
 ```markdown
 ## Partial runtime evidence
 ### Question being verified
-<the specific claim, e.g. "Opus 4.7 default effort is 'high'">
+<the specific claim, e.g. "the configured effort is 'high'">
 
 ### Available signals
 - Tier 1: debug log /tmp/trace.log line 47-49 shows `effort: "high"` ✓
@@ -136,7 +136,7 @@ VERIFIED via Tier 1 + Tier 3 agreement. No need to escalate.
 
 If you cannot achieve a complete Tier 2 capture **or** two independent non-Tier-6 signals from the table above, **write an explicit note in the deliverable**:
 
-> ⚠️ Partial-evidence finding. The full outbound payload could not be captured because [reason]. The conclusion rests on:
+> Partial-evidence finding. The full outbound payload could not be captured because [reason]. The conclusion rests on:
 > - [signal A — tier and source]
 > - [signal B — tier and source]
 > A future verification should attempt [the missing tier] when [condition].
@@ -158,9 +158,7 @@ For tasks where the deliverable is an **artifact, not a bug fix** (reverse engin
 ### Pattern
 
 ```
-task(subagent_type="oracle", load_skills=[], run_in_background=false,
-     prompt="""
-SKEPTICAL FINAL VERIFICATION — be critical, look for reasons the task is incomplete or wrong.
+Ask one read-only reviewer for skeptical final verification: be critical and look for reasons the task is incomplete or wrong.
 
 ## Original task
 <verbatim user request>
@@ -180,7 +178,6 @@ SKEPTICAL FINAL VERIFICATION — be critical, look for reasons the task is incom
 3. Identify any unsubstantiated claims, missing pieces, or factual errors.
 4. End with PASS / FAIL / PARTIAL with specific gaps.
 Be skeptical. Don't rubber-stamp.
-""")
 ```
 
 ### Why this differs from the Oracle Triple
@@ -215,14 +212,14 @@ If you're stuck debugging, do the Triple. If you have a deliverable and need it 
 
 ```bash
 # Proxy artifacts
-pkill -f mitmproxy 2>/dev/null
+kill <recorded-pid> 2>/dev/null
 rm -f ~/.mitmproxy/cache_* 2>/dev/null
 
 # Debug log files
-rm -f /tmp/trace.log /tmp/*-debug-trace.log
+rm -f <recorded-trace-path>
 
 # DYLD_INSERT / LD_PRELOAD shim libraries
-rm -f /tmp/*.dylib /tmp/*.so
+rm -f <recorded-library-path>
 
 # Verify env vars set in your shell are not persisted
 unset HTTPS_PROXY APP_DEBUG APP_LOG_LEVEL APP_LOG_FILE 2>/dev/null

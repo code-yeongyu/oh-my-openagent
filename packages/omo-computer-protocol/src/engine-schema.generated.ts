@@ -2,7 +2,7 @@
 // Do not edit by hand; run `bun run --cwd packages/omo-computer-protocol generate`.
 
 /** sha256 of the schema file this module was generated from; the schema-drift test compares it. */
-export const SCHEMA_SHA256 = "e0c392253bdfe6ea13e1ea8d02af4bb885f228451f9e169edce66c154ea15791" as const
+export const SCHEMA_SHA256 = "8f68d0508bdc1bf799bb4912fa29c9dd37bd66f7c3548fdb30ebabf00d3b89ba" as const
 
 /** The wire protocol version `engine.hello` reports. */
 export const PROTOCOL_VERSION = "1" as const
@@ -391,6 +391,7 @@ export type ActionReport = {
 	delivered?: Delivered | null
 	effect: Effect
 	route: Route
+	escalation?: Escalation | null
 	hit?: Hit | null
 	focusRestoration?: FocusRestoration | null
 	openedSurfaces?: Surface[]
@@ -843,6 +844,11 @@ export type EpochChanged = {
 	reason: string
 }
 
+export type Escalation = {
+	from: Route
+	reason: string
+}
+
 export type EventKind = "focus" | "structure" | "property" | "window_opened" | "window_closed"
 
 export type EventPredicate = {
@@ -1125,6 +1131,7 @@ export type MoveParams = {
 	x: number
 	y: number
 	frameId?: string | null
+	delivery?: Delivery | null
 	callId?: string | null
 	runGeneration?: number | null
 	observeAfter?: ObserveOptions | null
