@@ -1,3 +1,4 @@
+// allow: SIZE_OK - one TLA-ts state machine compiles as a single file and these four lock surfaces share one state space.
 // #17375. A macOS session lock probe has three outcomes: locked, unlocked or
 // unreadable. An unreadable probe must never read as unlocked, never authorize a
 // picture, and never admit input. Capabilities keep the legacy boolean separate
