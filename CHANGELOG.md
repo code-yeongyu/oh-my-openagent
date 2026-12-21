@@ -7,6 +7,43 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+## [5.1.172] - 2026-12-21
+
+Bump the bundled `omowright` runtime to 0.5.4 so the browser skill receives the latest runtime and documentation fixes. ([#17534](https://github.com/code-yeongyu/oh-my-openagent/pull/17534))
+
+---
+title: Publish mailbox locks atomically
+--- ([#17518](https://github.com/code-yeongyu/oh-my-openagent/pull/17518))
+
+Mailbox consumer locks now publish complete records atomically and preserve a grace window for malformed records, preventing concurrent consumers from entering the same critical section. ([#17518](https://github.com/code-yeongyu/oh-my-openagent/pull/17518))
+
+### Fixed
+
+- Config migration lock renewal now reports lost ownership when a contender publishes a fresh lock during the atomic replace window, preventing false-positive renewals ([#17536](https://github.com/code-yeongyu/oh-my-openagent/pull/17536), refs [#17502](https://github.com/code-yeongyu/oh-my-openagent/issues/17502))
+- The reminder that follows a `gh` command now names the command that ran, the `github` skill SDK call that replaces it and the import line for the skill's `sdk.ts`, in bold capitals, and it appears after every `gh` call that has an SDK equivalent instead of once per run. `gh` itself still runs unchanged, and a `gh` call made from inside an eval cell returns its output to the cell untouched ([#17531](https://github.com/code-yeongyu/oh-my-openagent/pull/17531))
+- The `github-cli-reminder` no longer fires on `gh` commands the `github` skill leaves to the gh CLI itself (such as `gh auth token`, `gh auth login`, `gh repo set-default` or `gh extension`), so a session that only uses gh to hand a token to the skill is not told to stop using gh; any other `gh` call still draws the reminder ([#16545](https://github.com/code-yeongyu/oh-my-openagent/pull/16545), part of [#16378](https://github.com/code-yeongyu/oh-my-openagent/issues/16378)) ([#17531](https://github.com/code-yeongyu/oh-my-openagent/pull/17531))
+- Resumed Claude sessions now recover when a gateway rejects thinking binding controls and then rejects a block from the previous system prompt. The retry keeps the same model, user messages and tool exchanges. ([#17527](https://github.com/code-yeongyu/oh-my-openagent/pull/17527))
+- Correct stale debugging tool examples and current Frida/DAP usage. ([#17525](https://github.com/code-yeongyu/oh-my-openagent/pull/17525))
+- Scope debugging cleanup examples to journal-recorded processes and paths. ([#17525](https://github.com/code-yeongyu/oh-my-openagent/pull/17525))
+- Corrected the Go programming skill's current tool versions, examples, and strict scaffold configuration. ([#17524](https://github.com/code-yeongyu/oh-my-openagent/pull/17524))
+- Added oversized-file detection to the Go no-excuse checker. ([#17524](https://github.com/code-yeongyu/oh-my-openagent/pull/17524))
+- Corrected stale Rust references and current toolchain examples. ([#17522](https://github.com/code-yeongyu/oh-my-openagent/pull/17522))
+- Added oversized-file coverage to the Rust no-excuse checker. ([#17522](https://github.com/code-yeongyu/oh-my-openagent/pull/17522))
+- Make the LSP daemon startup lock atomic and prevent stale or released handles from deleting another daemon owner. ([#17520](https://github.com/code-yeongyu/oh-my-openagent/pull/17520))
+- Corrected the programming skill's TypeScript references and scaffold pins for current Hono, OXC, TypeScript, Ky, and Zod APIs. ([#17519](https://github.com/code-yeongyu/oh-my-openagent/pull/17519))
+- Added the TypeScript no-excuse checker oversized-file rule and regression coverage. ([#17519](https://github.com/code-yeongyu/oh-my-openagent/pull/17519))
+- Stopping a remote conversation watch now releases its callbacks even when other conversations keep the same connection open. ([#17461](https://github.com/code-yeongyu/oh-my-openagent/pull/17461))
+- MCP servers declared only in a project's `.omo/mcp.json` keep working after a Kibitzer recall. Since senpi 2026.12.9 the recall sidecar resolved the project as untrusted because it was started without the session's trust decision, and its attach retired the main session's project MCP connections, so every later call failed with "MCP session or server configuration was replaced.". The sidecar now carries the session's project trust, as task children already do. ([#17068](https://github.com/code-yeongyu/oh-my-openagent/pull/17068))
+
+### Fixes
+
+- Config migration lock release now requires the mutation guard, uses a per-acquisition lock nonce, and moves candidate files to a unique tombstone before verifying identity so a late release cannot unlink another holder's lock. ([#17516](https://github.com/code-yeongyu/oh-my-openagent/pull/17516))
+
+### Changed
+
+- Window input now respects pinned background delivery. Automatic delivery can switch to the foreground only before sending input and with a human grant. Action reports explain the switch. ([#17356](https://github.com/code-yeongyu/oh-my-openagent/pull/17356))
+- JavaScript and Python computer-use helpers now report where a sequence stopped and include the latest observation when available. ([#17353](https://github.com/code-yeongyu/oh-my-openagent/pull/17353))
+
 ## [5.1.171] - 2026-12-21
 
 ### Fixed
