@@ -6,10 +6,10 @@ import { numberField, reads, repoField } from "./fields.ts";
 import type { GitHub } from "./http.ts";
 import { arr, at, isObj, optStr, str } from "./read.ts";
 
-export const FREEZE_VARIABLE = "MERGE_FREEZE";
-export const GUARD_CONTEXT = "merge-guard";
+const FREEZE_VARIABLE = "MERGE_FREEZE";
+const GUARD_CONTEXT = "merge-guard";
 
-export type Freeze = {
+type Freeze = {
   readonly allow: readonly number[];
   readonly owner: string | null;
   readonly reason: string | null;
@@ -26,7 +26,7 @@ const readVariable = async (gh: GitHub, full: string, name: string) => {
 };
 
 /** An unreadable flag still means frozen: a typo in the JSON must never reopen the repository. */
-export const parseFreeze = (raw: string | undefined, now: number): Freeze | null => {
+const parseFreeze = (raw: string | undefined, now: number): Freeze | null => {
   if (raw === undefined || raw.trim() === "") return null;
   let value: unknown;
   try {
@@ -44,14 +44,14 @@ export const parseFreeze = (raw: string | undefined, now: number): Freeze | null
   return { allow, owner: optStr(value, "owner"), reason: optStr(value, "reason"), expires };
 };
 
-export type Verdict = {
+type Verdict = {
   readonly ok: boolean;
   readonly refusals: readonly string[];
   readonly freeze: Freeze | null;
   readonly fixForward: boolean;
 };
 
-export const evaluateGuard = async (
+const evaluateGuard = async (
   gh: GitHub,
   full: string,
   number: number,
@@ -79,11 +79,11 @@ export const evaluateGuard = async (
   return { ok: refusals.length === 0, refusals, freeze, fixForward };
 };
 
-export const guardHint =
+const guardHint =
   `the repository owner declares the PRs that may merge during a freeze in the ${FREEZE_VARIABLE} variable's "allow". ` +
   "Only when you are authorized to merge anyway, pass overrideGuard with the reason: it is recorded on the PR with your login";
 
-export type GuardRecord = { readonly refusals: readonly string[]; readonly overriddenBy: string | null; readonly reason: string | null };
+type GuardRecord = { readonly refusals: readonly string[]; readonly overriddenBy: string | null; readonly reason: string | null };
 
 /** Refuses the merge, or, with an override reason, records who overrode which refusals on the PR before it merges. */
 export const enforceGuard = async (
