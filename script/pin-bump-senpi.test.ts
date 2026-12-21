@@ -62,6 +62,42 @@ function fixture() {
 }
 
 describe("REG-016 atomic Senpi pin bump", () => {
+  test("pin-bump hold and release target the repository without a checkout", () => {
+    const workflow = Bun.YAML.parse(
+      readFileSync(new URL("../.github/workflows/pin-bump-goldens.yml", import.meta.url), "utf8"),
+    ) as {
+      jobs: Record<string, { needs?: unknown; steps?: Array<{ env?: Record<string, unknown>; run?: unknown }> }>
+    }
+    const hold = workflow.jobs.hold
+    const record = workflow.jobs.record
+    const push = workflow.jobs.push
+    const release = workflow.jobs.release
+    const holdRuns = (hold.steps ?? []).map((step) => String(step.run ?? ""))
+    const releaseRuns = (release.steps ?? []).map((step) => String(step.run ?? ""))
+    for (const job of [hold, release]) {
+      const mutations = job.steps?.filter((step) => String(step.run ?? "").includes("gh pr "))
+      for (const step of mutations ?? []) {
+        expect(step.env?.GH_REPO).toBe("${{ github.repository }}")
+      }
+    }
+    expect(holdRuns.some((run) => run.includes('gh pr edit "$PR_NUMBER" --add-label hold'))).toBe(true)
+    expect(holdRuns.some((run) => run.includes('gh pr ready "$PR_NUMBER" --undo'))).toBe(true)
+    expect(releaseRuns.some((run) => run.includes('gh pr edit "$PR_NUMBER" --remove-label hold'))).toBe(true)
+    expect(releaseRuns.some((run) => run.includes('gh pr ready "$PR_NUMBER"'))).toBe(true)
+    expect(releaseRuns.some((run) => run.includes("|| true"))).toBe(false)
+    expect(hold.steps?.find((step) => String(step.run ?? "").includes("--add-label"))?.env?.GH_TOKEN).toBe(
+      "${{ secrets.GH_PAT }}",
+    )
+    expect(release.steps?.find((step) => String(step.run ?? "").includes("--remove-label"))?.env?.GH_TOKEN).toBe(
+      "${{ secrets.GH_PAT }}",
+    )
+    expect(record.steps?.some((step) => String(step.run ?? "").includes("gh pr "))).toBe(false)
+    expect(push.steps?.some((step) => String(step.run ?? "").includes("gh pr "))).toBe(false)
+    expect(record.needs).toBe("hold")
+    expect(push.needs).toEqual(["hold", "record"])
+    expect(release.needs).toEqual(["hold", "record", "push"])
+  })
+
   test("updates every CalVer Senpi manifest while preserving unrelated ranges", () => {
     const before =
       JSON.stringify(

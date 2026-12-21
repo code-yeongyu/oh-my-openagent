@@ -287,7 +287,7 @@ func (s *UserStore) CreateWithProfile(
 ) error {
     tx, err := pool.Begin(ctx)
     if err != nil { return fmt.Errorf("begin: %w", err) }
-    defer tx.Rollback(ctx)  // no-op if Commit succeeded
+    defer tx.Rollback(ctx) //nolint:errcheck // no-op after Commit
 
     q := s.q.WithTx(tx)  // sqlc.Queries bound to the tx
 
@@ -381,7 +381,7 @@ func newTestDB(t *testing.T) *pgxpool.Pool {
     ctx := context.Background()
 
     pgC, err := postgres.Run(ctx,
-        "postgres:16-alpine",
+        "postgres:18-alpine",
         postgres.WithDatabase("test"),
         postgres.WithUsername("test"),
         postgres.WithPassword("test"),

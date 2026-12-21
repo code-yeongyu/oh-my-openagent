@@ -1,5 +1,5 @@
 //! `capture` / `screenshot`: the display identity read before and after, the backend capture
-//! (the pointer in the frame by default, `cursor:false` for a pointer-free frame, the
+//! (window pointers only during a foreground lease, `cursor:false` for a pointer-free frame, the
 //! `crosshair` falsifier drawn at the received point), the frame record, then the byte ladder
 //! PNG -> JPEG -> artifact.
 
@@ -78,6 +78,11 @@ impl Session {
             .opened
             .as_ref()
             .map_or(ReportMode::Null, |opened| opened.report_mode);
+        let selector = DisplaySelector::parse(target);
+        if selector.is_none() && cursor && self.holds_lease() {
+            self.reconcile_stop();
+        }
+        let cursor = cursor && (selector.is_some() || self.holds_lease());
         let options = CaptureOptions {
             cursor,
             crosshair,
@@ -92,7 +97,7 @@ impl Session {
             )
         );
         let before = self.backend.displays().ok();
-        let (bytes, geometry) = match DisplaySelector::parse(target) {
+        let (bytes, geometry) = match selector {
             Some(selector) => {
                 let plan = self.display_plan(&selector)?;
                 let source = match (&selector, plan.shown.as_slice()) {

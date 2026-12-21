@@ -7,6 +7,139 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+## [5.1.172] - 2026-12-21
+
+Bump the bundled `omowright` runtime to 0.5.4 so the browser skill receives the latest runtime and documentation fixes. ([#17534](https://github.com/code-yeongyu/oh-my-openagent/pull/17534))
+
+---
+title: Publish mailbox locks atomically
+--- ([#17518](https://github.com/code-yeongyu/oh-my-openagent/pull/17518))
+
+Mailbox consumer locks now publish complete records atomically and preserve a grace window for malformed records, preventing concurrent consumers from entering the same critical section. ([#17518](https://github.com/code-yeongyu/oh-my-openagent/pull/17518))
+
+### Fixed
+
+- Config migration lock renewal now reports lost ownership when a contender publishes a fresh lock during the atomic replace window, preventing false-positive renewals ([#17536](https://github.com/code-yeongyu/oh-my-openagent/pull/17536), refs [#17502](https://github.com/code-yeongyu/oh-my-openagent/issues/17502))
+- The reminder that follows a `gh` command now names the command that ran, the `github` skill SDK call that replaces it and the import line for the skill's `sdk.ts`, in bold capitals, and it appears after every `gh` call that has an SDK equivalent instead of once per run. `gh` itself still runs unchanged, and a `gh` call made from inside an eval cell returns its output to the cell untouched ([#17531](https://github.com/code-yeongyu/oh-my-openagent/pull/17531))
+- The `github-cli-reminder` no longer fires on `gh` commands the `github` skill leaves to the gh CLI itself (such as `gh auth token`, `gh auth login`, `gh repo set-default` or `gh extension`), so a session that only uses gh to hand a token to the skill is not told to stop using gh; any other `gh` call still draws the reminder ([#16545](https://github.com/code-yeongyu/oh-my-openagent/pull/16545), part of [#16378](https://github.com/code-yeongyu/oh-my-openagent/issues/16378)) ([#17531](https://github.com/code-yeongyu/oh-my-openagent/pull/17531))
+- Resumed Claude sessions now recover when a gateway rejects thinking binding controls and then rejects a block from the previous system prompt. The retry keeps the same model, user messages and tool exchanges. ([#17527](https://github.com/code-yeongyu/oh-my-openagent/pull/17527))
+- Correct stale debugging tool examples and current Frida/DAP usage. ([#17525](https://github.com/code-yeongyu/oh-my-openagent/pull/17525))
+- Scope debugging cleanup examples to journal-recorded processes and paths. ([#17525](https://github.com/code-yeongyu/oh-my-openagent/pull/17525))
+- Corrected the Go programming skill's current tool versions, examples, and strict scaffold configuration. ([#17524](https://github.com/code-yeongyu/oh-my-openagent/pull/17524))
+- Added oversized-file detection to the Go no-excuse checker. ([#17524](https://github.com/code-yeongyu/oh-my-openagent/pull/17524))
+- Corrected stale Rust references and current toolchain examples. ([#17522](https://github.com/code-yeongyu/oh-my-openagent/pull/17522))
+- Added oversized-file coverage to the Rust no-excuse checker. ([#17522](https://github.com/code-yeongyu/oh-my-openagent/pull/17522))
+- Make the LSP daemon startup lock atomic and prevent stale or released handles from deleting another daemon owner. ([#17520](https://github.com/code-yeongyu/oh-my-openagent/pull/17520))
+- Corrected the programming skill's TypeScript references and scaffold pins for current Hono, OXC, TypeScript, Ky, and Zod APIs. ([#17519](https://github.com/code-yeongyu/oh-my-openagent/pull/17519))
+- Added the TypeScript no-excuse checker oversized-file rule and regression coverage. ([#17519](https://github.com/code-yeongyu/oh-my-openagent/pull/17519))
+- Stopping a remote conversation watch now releases its callbacks even when other conversations keep the same connection open. ([#17461](https://github.com/code-yeongyu/oh-my-openagent/pull/17461))
+- MCP servers declared only in a project's `.omo/mcp.json` keep working after a Kibitzer recall. Since senpi 2026.12.9 the recall sidecar resolved the project as untrusted because it was started without the session's trust decision, and its attach retired the main session's project MCP connections, so every later call failed with "MCP session or server configuration was replaced.". The sidecar now carries the session's project trust, as task children already do. ([#17068](https://github.com/code-yeongyu/oh-my-openagent/pull/17068))
+
+### Fixes
+
+- Config migration lock release now requires the mutation guard, uses a per-acquisition lock nonce, and moves candidate files to a unique tombstone before verifying identity so a late release cannot unlink another holder's lock. ([#17516](https://github.com/code-yeongyu/oh-my-openagent/pull/17516))
+
+### Changed
+
+- Window input now respects pinned background delivery. Automatic delivery can switch to the foreground only before sending input and with a human grant. Action reports explain the switch. ([#17356](https://github.com/code-yeongyu/oh-my-openagent/pull/17356))
+- JavaScript and Python computer-use helpers now report where a sequence stopped and include the latest observation when available. ([#17353](https://github.com/code-yeongyu/oh-my-openagent/pull/17353))
+
+## [5.1.171] - 2026-12-21
+
+### Fixed
+
+- Serialize team task status updates so concurrent deletion cannot be undone by a stale write. ([#17521](https://github.com/code-yeongyu/oh-my-openagent/pull/17521))
+- The programming skill's Python scaffold no longer lets a parameter without a type pass the type checker, and a fresh library scaffold passes its own lint. ([#17517](https://github.com/code-yeongyu/oh-my-openagent/pull/17517))
+- The Python references no longer mandate FastAPI's deprecated `ORJSONResponse`, no longer ban `httpx`, and their anyio, textual, polars and exception examples run on current versions. ([#17517](https://github.com/code-yeongyu/oh-my-openagent/pull/17517))
+- The github skill's example for reading a failed CI run now shows why a job's log is unavailable instead of printing "[object Object]". ([#17515](https://github.com/code-yeongyu/oh-my-openagent/pull/17515))
+
+### Changed
+
+- The github skill now names every operation group, shows how to list operations, and ships a reference of flows that use git and the SDK together in one cell (push to merge, a red check down to the file, conflict preview and more). ([#17510](https://github.com/code-yeongyu/oh-my-openagent/pull/17510))
+
+### Added
+
+- The computer-use benchmark now compares paired trials and keeps synthetic, replay, and live results separate. ([#17352](https://github.com/code-yeongyu/oh-my-openagent/pull/17352))
+
+## [5.1.169] - 2026-12-21
+
+### Fixed
+
+- Pin Senpi `2026.12.20-15` with the live registry integrity hashes so clean installs no longer fail verification. ([#17481](https://github.com/code-yeongyu/oh-my-openagent/pull/17481))
+
+### Tests
+
+- The gateway receipt test now uses the normal lock timeout for setup writes. It still checks that completed receipts can be read while another writer holds the database lock, with an 80 ms lock wait limit on the reader. ([#17438](https://github.com/code-yeongyu/oh-my-openagent/pull/17438))
+
+## [5.1.168] - 2026-12-21
+
+# 17479
+
+- Fix REG-016 lockfile integrity validation and pin-bump hold release.
+- Add real-Bun installCommittedSenpi coverage for same-version stale content. ([#17479](https://github.com/code-yeongyu/oh-my-openagent/pull/17479))
+
+---
+title: Make Senpi pin-bump goldens deterministic
+---
+
+- Force a frozen Senpi install before recording runtime goldens and keep pin-bump pull requests held until freshness passes. ([#17474](https://github.com/code-yeongyu/oh-my-openagent/pull/17474))
+
+---
+title: Make cancel-lane waits event-driven
+---
+
+- Remove the cancel-lane fixture's wall-clock timeout race and wait on the operation's completion event instead. ([#17473](https://github.com/code-yeongyu/oh-my-openagent/pull/17473))
+
+---
+title: Refresh Senpi fused-equivalence goldens
+---
+
+- Re-record the fused-equivalence goldens and runtime build identity for Senpi `2026.12.20-11`. ([#17471](https://github.com/code-yeongyu/oh-my-openagent/pull/17471))
+
+---
+title: Bump the pinned Senpi engine
+---
+
+- Update the pinned `@code-yeongyu/senpi` release to `2026.12.20-11`. ([#17467](https://github.com/code-yeongyu/oh-my-openagent/pull/17467))
+
+### Fixed
+
+- Tasks in the same session now use the same automatic execution mode when host warm-up overlaps task store registration. ([#17465](https://github.com/code-yeongyu/oh-my-openagent/pull/17465))
+- The local OmO launcher now honors `--omo-home` and skips blank agent directory overrides, just like the published launcher. ([#17463](https://github.com/code-yeongyu/oh-my-openagent/pull/17463))
+- Rollback now refuses to overwrite a task socket that changed to an unverified endpoint during migration. It no longer counts tasks that another writer already moved. ([#17454](https://github.com/code-yeongyu/oh-my-openagent/pull/17454))
+- OmO now skips invalid settings in the old flat layout and retries on the next launch, so repairing the original file works. ([#17453](https://github.com/code-yeongyu/oh-my-openagent/pull/17453))
+- `omo daemon rollback-prepare` now refuses to rewrite task records when a socket status check fails or returns incomplete ownership data. ([#17446](https://github.com/code-yeongyu/oh-my-openagent/pull/17446))
+- `install.setup.apply` now reports which stages it completed even when two calls fail with the same error or a decision rejects with a string. ([#17441](https://github.com/code-yeongyu/oh-my-openagent/pull/17441))
+- `omo update` now reports the wrong version instead of a directory rename error when two rejected builds share a timestamp. ([#17437](https://github.com/code-yeongyu/oh-my-openagent/pull/17437))
+- `omo daemon stop --drain --all --wait` now refuses to stop any hosts if the inventory is incomplete or a live host has no usable socket. ([#17434](https://github.com/code-yeongyu/oh-my-openagent/pull/17434))
+- `omo daemon stop --drain --all --wait` no longer reports a drained host when a status poll fails or returns incomplete ownership data. ([#17429](https://github.com/code-yeongyu/oh-my-openagent/pull/17429))
+- If `/bug` cannot send a report, OmO explains what went wrong and shows how to retry the saved report without losing crash details. ([#17399](https://github.com/code-yeongyu/oh-my-openagent/pull/17399))
+- When a task hits a model usage limit, process and hosted sessions now show the reset time supplied by the provider. ([#17389](https://github.com/code-yeongyu/oh-my-openagent/pull/17389))
+- Legacy `ultrabrain` settings, team references and task requests now use `deep`, correcting the mapping in #17343. An explicit `deep` setting still wins. Existing `unspecified-high` settings are unchanged. ([#17350](https://github.com/code-yeongyu/oh-my-openagent/pull/17350))
+- The SDK build checks no longer expect a retired category module in five runtime inventories. The refactor skill now explains why the `deep` verifier runs outside the team. ([#17348](https://github.com/code-yeongyu/oh-my-openagent/pull/17348))
+- `omo remote open` now reports when a device is missing or offline instead of telling you to reinstall OmO. The standalone binary can also open sessions on a connected device. ([#17335](https://github.com/code-yeongyu/oh-my-openagent/pull/17335))
+- On a Mac using OmO's own keychain, a store folder omo cannot read (for example one changed to mode 000) no longer makes you look signed out. `omo account store status` exits 9 with `"state":"unreadable"`, `omo account show` and `omo account token` exit 9 with `"store":"omo"`, and `omo whoami` prints the refusal with the folder and the fix. omo never falls back to the login keychain. ([#17332](https://github.com/code-yeongyu/oh-my-openagent/pull/17332))
+- `omo account store disable` against a login keychain that is missing or cannot be written now says nothing was changed and how to recover, instead of `could not copy back into the login keychain (store)`. ([#17332](https://github.com/code-yeongyu/oh-my-openagent/pull/17332))
+- Standalone releases share code across the CLI and workers so the Linux x64 binary fits the existing download limit without dropping the interpreter used by the LSP daemon. ([#17262](https://github.com/code-yeongyu/oh-my-openagent/pull/17262)) ([#17254](https://github.com/code-yeongyu/oh-my-openagent/pull/17254))
+- Memory recall can show a later passage that covers more query terms instead of clipping the answer at an early generic match. ([#16730](https://github.com/code-yeongyu/oh-my-openagent/pull/16730))
+
+### Changed
+
+- Upgrade the TypeScript compiler to 7.1.2 across the root and TypeScript-consuming workspaces, refresh the Bun and nested npm lockfiles, and align TypeScript-adjacent tooling with the verified latest compatible releases while retaining Knip 6.43.0 because newer Knip releases report existing repository-wide exports as failures in this tree. The TS6 API fixture, web ESLint compiler, and older LSP test compiler remain pinned where their compatibility contracts require them; `@typescript/native-preview` remains on the latest available 7.0 development build because no 7.1 preview exists. Update the native TypeScript parser and audit helpers from removed `typescript/unstable/*` entry points to the stable `typescript/async` and `typescript/ast` exports, and use the public snapshot-creation API introduced by TypeScript 7.1. ([#17425](https://github.com/code-yeongyu/oh-my-openagent/pull/17425), fixes #14554)
+- Update Senpi to `2026.12.20-7`. The engine now keeps separate reset times for model and account limits and reports direct subprocess launches to an attached session. ([#17371](https://github.com/code-yeongyu/oh-my-openagent/pull/17371))
+- Use `explore` (`explorer` in Codex) for both local code searches and research into library documentation or upstream GitHub projects. It cites file locations, official documentation and commit links. Update tasks that request `librarian` to use `explore`. ([#17345](https://github.com/code-yeongyu/oh-my-openagent/pull/17345))
+- Native ignores old `agents.librarian` overrides without changing your file or overriding `agents.explore`. The Codex installer removes unmodified bundled Librarian files and keeps edited copies. ([#17345](https://github.com/code-yeongyu/oh-my-openagent/pull/17345))
+- The browser skill now bundles `omowright` 0.5.3, which installs BrowserSkill CLI 0.7.1 for protocol 2.1 and keeps CLI 0.5.0 for protocol 1.x extensions. ([#17344](https://github.com/code-yeongyu/oh-my-openagent/pull/17344))
+- Delegation no longer offers `artistry`, `git`, `writing` or `ultrabrain`. Saved category settings and team references load as `visual-engineering`, `quick`, `unspecified-low` and `unspecified-high`, respectively. If both names are configured, the current name wins. For Git work, use `quick` with the `git` skill. ([#17343](https://github.com/code-yeongyu/oh-my-openagent/pull/17343))
+- Pin Senpi `2026.12.20-4` so a provider response saying “Service is temporarily busy” is retried instead of ending the turn immediately. ([#17340](https://github.com/code-yeongyu/oh-my-openagent/pull/17340))
+- The built-in `programming` skill routes code where a second caller or event (cancel, retry, timeout, close, reconnect) can land between two steps of one operation to a new language-neutral reference, `references/tla.md`: how to write a small TLA-ts model, run it, make it fail first, reproduce the counterexample as a test on the real path, and keep the model green across a refactor. The trigger now sits in the language gate for Python, Rust, TypeScript and Go, replacing the single row in the TypeScript guide. ([#17337](https://github.com/code-yeongyu/oh-my-openagent/pull/17337))
+- `review-work` states order safety as a standing constraint, `debugging` offers the model checker for order-dependent failures and takes an unknown failing order from a counterexample, `remove-ai-slops` asks for a model before an ordering guard is deleted, and `refactor` models the current behavior of order-sensitive code before the first edit. ([#17337](https://github.com/code-yeongyu/oh-my-openagent/pull/17337))
+- CI, development containers and release builds use Bun 1.5.0. Contributors now run the repository's existing lint rules and formatting checks with Bun, without installing a standalone Oxlint binary. ([#17254](https://github.com/code-yeongyu/oh-my-openagent/pull/17254))
+
+### Added
+
+- An opt-in Windows probe records foreground, input, capture and virtual desktop observations. Its offline grader leaves incomplete measurements unconfirmed. ([#17369](https://github.com/code-yeongyu/oh-my-openagent/pull/17369))
+
 ## [5.1.167] - 2026-12-20
 
 ### Changed

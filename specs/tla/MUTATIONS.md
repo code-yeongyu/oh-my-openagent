@@ -4,7 +4,7 @@ Run from the repository root with Node 24 and the checker pinned in `.github/wor
 
 ```sh
 tool=$(mktemp -d)
-npm --prefix "$tool" install --ignore-scripts --no-save tla@0.0.22
+npm --prefix "$tool" install --ignore-scripts --no-save tla@0.0.24
 export TLA_PACKAGE_PATH="$tool/node_modules/tla/dist/index.js"
 node scripts/ci/review-evidence.mjs --all
 node scripts/ci/check-tla-mutations.mjs
@@ -24,6 +24,7 @@ These checks show which faults the finite graphs detect. They do not prove sourc
 | `omo-native-flat-adoption` | Two launches by one writer, one shared key, one missing key and one companion file. No I/O errors. | Ignore a pin or marker, select the wrong home, copy invalid settings, skip backup, overwrite newer state, lose independent work, mark too early or too late, misreport adoption or stall after a parse failure. |
 | `remote-watch-stop` | Two records in one callback turn; stopping ends delivery. | Deliver after synchronous stop. |
 | `remote-watch-shared` | Two holds on one live replacement; excludes pool shutdown. | Omit a reference increment. |
+| `remote-watch-detach` | Two watches and one re-hold sharing a detach promise, including late delivery. | Keep a released listener until settlement. |
 | `remote-watch-backlog` | One watch and up to three overflowing batches. | Queue duplicate forced reads. |
 | `attach-history` | Two snapshot IDs and a three-item history. | Discard the active snapshot. |
 | `remote-watch-boundary` | Sequence 257 can recur across replacements. | Replay the boundary record on the same attach. |
@@ -31,11 +32,19 @@ These checks show which faults the finite graphs detect. They do not prove sourc
 | `omo-native-setup` | One held plan, two pending stages, decisions and writes settle. | Bypass approval or replan, lose partial progress, count a failed write, prompt on empty work, continue after interruption or stall a write. |
 | `remote-watch-recovery` | One failed read racing a queued end. | Report the same loss twice. |
 | `remote-watch-relocation` | One move, up to two transport ends and a successful reply. | Drop the restart signal. |
-| `wake-fence` | Two row lifetimes, at most four grants and atomic commits. | Delay retirement past retry three or grant a lease before its due time. |
-| `wake-probe` | Two contenders and a paused probe. | Ignore renewal before commit. |
+| `wake-fence` | Two row lifetimes, at most four grants, atomic commits and a resumed foreground holder whose own drain admits its queued rows. | Delay retirement past retry three, grant a lease before its due time, lease a session this same foreground holder owns, or retire its requested row before its drain admits it. |
+| `wake-probe` | Two contenders, a paused probe and the resumed foreground holder of the session. | Ignore renewal before commit or take over the expired opening its own foreground holder's drain receives. |
 | `omo-native-rollback` | Two present stores, one or two distinct sockets, stable records, returning calls. | Ignore a missing index, write before all plans or checks, accept unknown or live ownership, repeat a shared check, write during preview or strand a store. |
 | `thread-handover` | Two requests contend for one child. | Treat a transferred child as still available. |
 | `task-auto-mode` | One spawn, at most one admitted host pre-warm, boolean store admission and returning probes. | Race two probes, discard a warm answer, repeat or bypass admission, misroute refusal, keep a warm failure, lose fallback, disagree with the session or stall after a failed warm. |
 | `task-steering-combined` | One send and one later FIFO arrival. | Erase earlier admitted work. |
 | `task-isolation-combined` | One isolated child and two possible apply callers. | Keep capacity after completion. |
 | `memory-subscription-stream` | Two subscriptions, two remote edits and one possible inbound failure. | Omit the initial pull when already connected. |
+| `omo-native-launch-dispatch` | One launcher dispatch to an interactive or command-specific route; the selected handler settles once. | Eagerly load a command handler on the interactive route, load the wrong handler, or leave dispatch unsettled. |
+| `memory-run-wait` | One queued run wait across its watcher, bounded event rechecks, backstop, ledger changes, publication, deadline and cancellation. | Re-read an unchanged ledger, settle present without an outcome, miss a published outcome, time out while queued, stop at the deadline boundary, drop cancellation, leak a resource after settlement, run callbacks after settlement, strand the wait without a wake source, skip the bounded event follow-up or leave rechecks unbounded. |
+| `team-pending-ack-scan` | One session file, two pending IDs, appends, unterminated tails, truncation and rotation observed before further appends. | Treat an unterminated tail as visible, skip the truncation or inode reset, ignore one ID in the batch scan or skip its delivery. |
+| `computer-windows-lease-verdict` | One capture-exclusion observation set and one fresh ledger measured against a committed baseline. | Drop the pre-affinity visibility guard or treat an UNMEASURED baseline as a drift failure. |
+| `computer-session-lock-gate` | Explicit lock probe, capabilities/doctor compatibility, picture state and one gate decision across every supervisor, permission and frame input. | Treat an unknown lock as unlocked, let lock outrank the stop path, report an unreadable probe as available, let permission-missing hide secure input, let doctor disagree with the tool on contradictory fields, mark an unreadable legacy boolean locked, or let relay policy beat a global failure. |
+| `computer-p2-probe-verdict` | A reaching control, proven off-Space placement and up to three matrix cells composed of unmeasured, measured and echoing cells. | Check echoes before the incomplete matrix guard. |
+| `computer-lease-origin` | One foreground lease over focus and two display Spaces, verified or unverified activation, user moves, idle expiry and restore success or failure. | Advance expected on an unverified activation or report user_moved_on while restoring focus. |
+| `computer-eval-admission-replay` | One active foreground lease, up to three lease generations, replay sequences 1..3, missing targets, and external revocations. | Commit and tear down the lease before checking the replay sequence. |

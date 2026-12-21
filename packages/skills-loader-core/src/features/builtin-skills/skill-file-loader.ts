@@ -1,7 +1,7 @@
 import { readFileSync } from "node:fs"
 import { join } from "node:path"
 import { sharedSkillsRootPath } from "@oh-my-opencode/shared-skills"
-import { parseFrontmatter } from "@oh-my-opencode/utils"
+import { parseFrontmatter } from "@oh-my-opencode/utils/frontmatter"
 
 type SkillFileReader = (path: string, encoding: "utf8") => string
 
@@ -25,7 +25,8 @@ export function createSharedSkillTemplateLoader(
     }
   }
 }
-const loadSharedSkillTemplateFromDisk = createSharedSkillTemplateLoader()
+let loadSharedSkillTemplateFromDisk: ((skillName: string) => string) | undefined
 export function loadSharedSkillTemplate(skillName: string): string {
+  loadSharedSkillTemplateFromDisk ??= createSharedSkillTemplateLoader()
   return loadSharedSkillTemplateFromDisk(skillName)
 }

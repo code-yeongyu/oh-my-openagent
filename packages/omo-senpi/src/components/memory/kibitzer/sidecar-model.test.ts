@@ -240,7 +240,30 @@ describe("buildKibitzerSidecarSpec", () => {
       expect(spec.toolAllowlist).not.toContain(forbidden)
     }
     expect(spec.toolDenylist).toBeUndefined()
+    expect("projectTrusted" in spec).toBe(false)
   })
+
+  test.each([true, false] as const)(
+    "#given projectTrusted %s #when the spec is built #then the ChildSpec carries that trust decision",
+    (projectTrusted) => {
+      const spec = buildKibitzerSidecarSpec({
+        sessionId: "parent-1",
+        generation: 1,
+        cwd: "/workspace",
+        sessionDir: "/state/recall/sidecars/cGFyZW50LTE",
+        agentDir: "/home/agent",
+        projectTrusted,
+        modelRegistry: undefined,
+        model: undefined,
+        chain: { selectedModel: "omo-mock/mock-1" },
+        systemPrompt: "persona",
+        tools: [nudgeTool()],
+        prompt: "<kibitzer-seed/>",
+      })
+
+      expect(spec.projectTrusted).toBe(projectTrusted)
+    },
+  )
 })
 
 describe("kibitzerConfigurationFailure", () => {
@@ -355,7 +378,35 @@ describe("createKibitzerSidecarChildStarter", () => {
       selectedModel: "omo-mock/mock-1",
       completion: "turn",
     })
+    expect("projectTrusted" in (specs[0] ?? {})).toBe(false)
   })
+
+  test.each([true, false] as const)(
+    "#given projectTrusted %s from the starter options #when a child starts #then its ChildSpec carries projectTrusted",
+    async (projectTrusted) => {
+      const specs: ChildSpec[] = []
+      const start = createKibitzerSidecarChildStarter({
+        ...base,
+        projectTrusted: () => projectTrusted,
+        createRunner: () => ({
+          start: async (spec) => {
+            specs.push(spec)
+            return {} as ChildHandle
+          },
+        }),
+      })
+
+      await start({
+        sessionId: "parent-1",
+        generation: 1,
+        prompt: "<kibitzer-seed/>",
+        tools: [nudgeTool()],
+        maxItems: 2,
+      })
+
+      expect(specs[0]?.projectTrusted).toBe(projectTrusted)
+    },
+  )
 
   test("#given an unreadable persona or an unresolvable category #when the starter runs #then it fails typed with the cause and starts nothing", async () => {
     let starts = 0

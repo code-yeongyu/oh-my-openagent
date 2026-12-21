@@ -1,5 +1,5 @@
 #!/usr/bin/env node
-// omo-codex-install:285e07cab8785c9272d4188516314f1d726dd8b3582a384fe8ad0539205847ef:c8db5bf57d053b6b98d1e310fd528038eb387081436c1e5deb3313b417d79e00
+// omo-codex-install:142792ccd1c7cebbae9ea36e53e6621725afc870de213545f32c38480bf43a71:e01754706c52870f1479a0c614180de0e0ae07d1e50028bb6accc38a830326a2
 var __esm = (fn, res, err) => () => {
   if (fn)
     try {
@@ -8894,6 +8894,10 @@ var init_posix_path = () => {};
 // packages/omo-config-core/src/loader/paths.ts
 import { userInfo } from "node:os";
 import { dirname as dirname8, join as join22, posix, resolve as resolve9 } from "node:path";
+function getAccountHomeDir() {
+  accountHomeDir ??= userInfo().homedir;
+  return accountHomeDir;
+}
 function resolveHomeDir(env = process.env) {
   const homeDir = env.HOME ?? env.USERPROFILE ?? process.cwd();
   return homeDir.startsWith("/") ? posix.resolve(homeDir) : toPosixPath2(resolve9(homeDir));
@@ -8975,18 +8979,17 @@ function resolveOmoConfigPaths(options) {
   const fileSystem = options.fileSystem ?? DEFAULT_READ_FILE_SYSTEM;
   const env = options.env ?? process.env;
   const userPath = detectUserOmoJsonPath(env, fileSystem);
-  const projectPaths = findProjectConfigPathsFarthestFirst(options.cwd, resolveHomeDir(env), fileSystem, ACCOUNT_HOME_DIR);
+  const projectPaths = findProjectConfigPathsFarthestFirst(options.cwd, resolveHomeDir(env), fileSystem, getAccountHomeDir());
   return [
     { path: userPath, scope: "user" },
     ...projectPaths.map((path) => ({ path, scope: "project" }))
   ];
 }
-var MAX_PROJECT_CONFIG_DIRECTORY_DEPTH = 256, ACCOUNT_HOME_DIR;
+var MAX_PROJECT_CONFIG_DIRECTORY_DEPTH = 256, accountHomeDir;
 var init_paths = __esm(() => {
   init_posix_path();
   init_agent_dir_only();
   init_types();
-  ACCOUNT_HOME_DIR = userInfo().homedir;
 });
 
 // packages/omo-config-core/src/loader/resolution.ts
@@ -9341,6 +9344,72 @@ var init_writer2 = __esm(() => {
 var init_merge2 = () => {};
 
 // packages/omo-config-core/src/migration/types.ts
+import { linkSync } from "node:fs";
+import { randomUUID } from "node:crypto";
+function createMigrationFileSystem(hooks) {
+  return {
+    ...DEFAULT_WRITE_FILE_SYSTEM,
+    removeIfContentsMatchSync: (path, expected) => {
+      const tombstone = `${path}.removing-${randomUUID()}`;
+      try {
+        DEFAULT_WRITE_FILE_SYSTEM.renameSync(path, tombstone);
+      } catch (error) {
+        if (error instanceof Error && Reflect.get(error, "code") === "ENOENT")
+          return false;
+        throw error;
+      }
+      if (DEFAULT_WRITE_FILE_SYSTEM.readFileSync(tombstone, "utf-8") === expected) {
+        DEFAULT_WRITE_FILE_SYSTEM.unlinkSync(tombstone);
+        return true;
+      }
+      hooks?.beforeRestore?.(path, "remove-mismatch");
+      try {
+        linkSync(tombstone, path);
+      } catch (error) {
+        if (!(error instanceof Error) || Reflect.get(error, "code") !== "EEXIST")
+          throw error;
+      } finally {
+        DEFAULT_WRITE_FILE_SYSTEM.unlinkSync(tombstone);
+      }
+      return false;
+    },
+    replaceIfContentsMatchSync: (path, expected, content) => {
+      const tombstone = `${path}.replacing-${randomUUID()}`;
+      try {
+        DEFAULT_WRITE_FILE_SYSTEM.renameSync(path, tombstone);
+      } catch (error) {
+        if (error instanceof Error && Reflect.get(error, "code") === "ENOENT")
+          return false;
+        throw error;
+      }
+      if (DEFAULT_WRITE_FILE_SYSTEM.readFileSync(tombstone, "utf-8") !== expected) {
+        hooks?.beforeRestore?.(path, "replace-mismatch");
+        try {
+          linkSync(tombstone, path);
+        } catch (error) {
+          if (!(error instanceof Error) || Reflect.get(error, "code") !== "EEXIST")
+            throw error;
+        } finally {
+          DEFAULT_WRITE_FILE_SYSTEM.unlinkSync(tombstone);
+        }
+        return false;
+      }
+      DEFAULT_WRITE_FILE_SYSTEM.writeFileSync(tombstone, content, "utf-8");
+      hooks?.beforeRestore?.(path, "replace-publish");
+      let published = false;
+      try {
+        linkSync(tombstone, path);
+        published = true;
+      } catch (error) {
+        if (!(error instanceof Error) || Reflect.get(error, "code") !== "EEXIST")
+          throw error;
+      } finally {
+        DEFAULT_WRITE_FILE_SYSTEM.unlinkSync(tombstone);
+      }
+      return published;
+    }
+  };
+}
 var DEFAULT_MIGRATION_PROCESS, DEFAULT_MIGRATION_FILE_SYSTEM;
 var init_types3 = __esm(() => {
   init_writer2();
@@ -9357,25 +9426,7 @@ var init_types3 = __esm(() => {
     },
     pid: process.pid
   };
-  DEFAULT_MIGRATION_FILE_SYSTEM = {
-    ...DEFAULT_WRITE_FILE_SYSTEM,
-    removeIfContentsMatchSync: (path, expected) => {
-      if (!DEFAULT_WRITE_FILE_SYSTEM.existsSync(path))
-        return false;
-      if (DEFAULT_WRITE_FILE_SYSTEM.readFileSync(path, "utf-8") !== expected)
-        return false;
-      DEFAULT_WRITE_FILE_SYSTEM.unlinkSync(path);
-      return true;
-    },
-    replaceIfContentsMatchSync: (path, expected, content) => {
-      if (!DEFAULT_WRITE_FILE_SYSTEM.existsSync(path))
-        return false;
-      if (DEFAULT_WRITE_FILE_SYSTEM.readFileSync(path, "utf-8") !== expected)
-        return false;
-      DEFAULT_WRITE_FILE_SYSTEM.writeFileSync(path, content, "utf-8");
-      return true;
-    }
-  };
+  DEFAULT_MIGRATION_FILE_SYSTEM = createMigrationFileSystem();
 });
 
 // packages/omo-config-core/src/migration/journal.ts
@@ -9453,7 +9504,7 @@ import {
   unlinkSync as unlinkSync2,
   writeFileSync as writeFileSync2
 } from "node:fs";
-import { randomUUID } from "node:crypto";
+import { randomUUID as randomUUID2 } from "node:crypto";
 import { dirname as dirname10 } from "node:path";
 function isToleratedFsyncError(error) {
   if (!(error instanceof Error))
@@ -9472,7 +9523,7 @@ function tolerantFsyncSync(fileDescriptor, fsyncImpl) {
 function writeFileAtomically(filePath, content, options = {}) {
   const platform = options.platform ?? process.platform;
   const fsyncImpl = options.fsyncSync ?? fsyncSync;
-  const tempPath = `${filePath}.${process.pid}.${randomUUID()}.tmp`;
+  const tempPath = `${filePath}.${process.pid}.${randomUUID2()}.tmp`;
   try {
     writeFileSync2(tempPath, content, "utf-8");
     const tempFileDescriptor = openSync(tempPath, "r+");
@@ -19668,7 +19719,7 @@ var package_default;
 var init_package = __esm(() => {
   package_default = {
     name: "@oh-my-opencode/omo-codex",
-    version: "5.1.167",
+    version: "5.1.172",
     type: "module",
     private: true,
     description: "Codex harness adapter for oh-my-openagent. Vendored Codex plugin namespace (omo) + TypeScript installer + telemetry.",

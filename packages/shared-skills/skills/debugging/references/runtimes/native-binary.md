@@ -11,7 +11,7 @@ Read those before using them — especially Ghidra, which has a surprising amoun
 
 ---
 
-## ⚠️ STOP — is this actually a stripped C/C++ binary?
+## STOP — is this actually a stripped C/C++ binary?
 
 A growing share of "binaries" are actually **bundled high-level apps** — Bun SEA, Node SEA, Deno compile, pkg, nexe, Electron, Tauri, PyInstaller. Their workflow is completely different: the high-level source is recoverable with the right per-bundler tool (often plaintext, sometimes V8 cache / `.pyc` / eszip needing extra tooling), and Ghidra against the runtime VM wastes hours.
 
@@ -76,7 +76,7 @@ nm ./target 2>/dev/null | head          # empty? stripped. full? not stripped.
 file ./target                           # will say "stripped" or "not stripped"
 ```
 
-### ⚠️ `strings -n N` silently drops short content
+### `strings -n N` silently drops short content
 
 `strings` prints runs of printable characters of length **≥ N**. With `-n 8`, **anything shorter than 8 chars sandwiched between non-printable bytes is dropped silently**. This includes:
 
@@ -477,8 +477,7 @@ If it's a third-party binary and none of the above are feasible, the "fix" is a 
 
 ```bash
 # Kill debugger sessions
-pkill -f 'gdb' || true
-pkill -f 'lldb' || true
+kill <recorded-pid> || true
 
 # Ghidra scratch projects (if made just for this session)
 # Named something like ~/ghidra-projects/debug-<timestamp>:
@@ -496,7 +495,7 @@ rm -f trace.out ltrace.out
 # printf '<original-bytes>' | dd of=./target bs=1 seek=<offset> conv=notrunc
 
 # Trace-output files
-rm -f /tmp/debug-*.bin /tmp/debug-*.strace /tmp/debug-*.ltrace
+rm -f <recorded-debug-artifact-path>
 
 # macOS-specific:
 # Restore proxy settings if you set them (CRITICAL — leaves system traffic mis-routed otherwise)
@@ -509,13 +508,13 @@ rm -f /tmp/debug-*.bin /tmp/debug-*.strace /tmp/debug-*.ltrace
 # Or restore explicitly from the journaled original state — see the proxy section above.
 
 # Stop mitmproxy
-pkill -f 'mitmproxy' 2>/dev/null
+kill <recorded-pid> 2>/dev/null
 
 # Remove DYLD shim libraries you built
-rm -f /tmp/*-shim.dylib
+rm -f <recorded-shim-path>
 
 # Clear extracted strings dumps (these can be huge and may contain secrets)
-rm -f /tmp/*-strings*.txt
+rm -f <recorded-strings-path>
 
 # Verify hostname resolution returns to normal (mitmproxy can leave entries)
 scutil --dns | head -20
