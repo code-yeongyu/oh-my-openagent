@@ -59,6 +59,7 @@ jobs:
       - name: Hold pin-bump pull request during golden recording
         if: steps.pin.outputs.changed == 'true'
         env:
+          GH_REPO: ${{ github.repository }}
           GH_TOKEN: ${{ secrets.GH_PAT }}
           PR_NUMBER: ${{ github.event.pull_request.number }}
         run: |
@@ -245,6 +246,7 @@ jobs:
     steps:
       - name: Release pin-bump hold after committed freshness pass
         env:
+          GH_REPO: ${{ github.repository }}
           GH_TOKEN: ${{ secrets.GH_PAT }}
           PR_NUMBER: ${{ github.event.pull_request.number }}
         run: |
