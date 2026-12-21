@@ -165,8 +165,6 @@
     "packages/web/components/home/home-page.tsx": ["generateHomeMetadata"],
     // pre-existing at origin dev 4686e425b5: unused export(s) ROW_GAP, WAVE_HEADER_HEIGHT
     "packages/web/components/landing/dag/layout.ts": ["ROW_GAP", "WAVE_HEADER_HEIGHT"],
-    // pre-existing at origin dev 4686e425b5: unused export(s) eventIndexAt
-    "packages/web/components/landing/dag/scenario.ts": ["eventIndexAt"],
     // pre-existing at origin dev 4686e425b5: unused export(s) default
     "packages/web/components/landing/graph/graph-hero.tsx": ["default"],
     // pre-existing at origin dev 4686e425b5: unused export(s) KIBITZER_STEP_COUNT
