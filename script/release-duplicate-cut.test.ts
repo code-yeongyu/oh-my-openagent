@@ -175,60 +175,63 @@ describe("REG-007 duplicate cut from the same base (#17328)", () => {
     },
   )
 
-  test("#given v5.1.169 landed on dev after duplicate v5.1.170 was cut from the same base #when planLandings runs #then v5.1.170 is retired without wedging later v5.1.171 and future cuts are admitted", () => {
-    const f = buildDuplicateCutRepo()
+  test.skipIf(POSIX_WORKFLOW_ONLY)(
+    "#given v5.1.169 landed on dev after duplicate v5.1.170 was cut from the same base #when planLandings runs #then v5.1.170 is retired without wedging later v5.1.171 and future cuts are admitted",
+    () => {
+      const f = buildDuplicateCutRepo()
 
-    // Land v5.1.169 onto dev (exactly as #17498 merged onto dev).
-    f.g(f.seed, "switch", "-q", "dev")
-    f.g(f.seed, "merge", "-q", "--no-ff", "-m", "Land release v5.1.169 on dev", f.r169.sha)
-    const frag17521 = "### Fixed\n\n- Serialize team task status updates.\n"
-    put(f.seed, "changes/unreleased/17521.md", frag17521)
-    const devAfter169 = f.commitAll("feat: land 17521 after v5.1.169")
+      // Land v5.1.169 onto dev (exactly as #17498 merged onto dev).
+      f.g(f.seed, "switch", "-q", "dev")
+      f.g(f.seed, "merge", "-q", "--no-ff", "-m", "Land release v5.1.169 on dev", f.r169.sha)
+      const frag17521 = "### Fixed\n\n- Serialize team task status updates.\n"
+      put(f.seed, "changes/unreleased/17521.md", frag17521)
+      const devAfter169 = f.commitAll("feat: land 17521 after v5.1.169")
 
-    // Cut a later valid release v5.1.171 on top of devAfter169 (not yet landed).
-    const r171 = f.cutRelease("cut-171", devAfter169, "5.1.171", [{ pr: 17521, content: frag17521 }], f.r169.stamped)
-    f.g(f.seed, "switch", "-q", "dev")
-    f.g(f.seed, "push", "-q", "origin", "dev", "--tags")
-    f.g(f.work, "fetch", "-q", "origin", "--tags")
+      // Cut a later valid release v5.1.171 on top of devAfter169 (not yet landed).
+      const r171 = f.cutRelease("cut-171", devAfter169, "5.1.171", [{ pr: 17521, content: frag17521 }], f.r169.stamped)
+      f.g(f.seed, "switch", "-q", "dev")
+      f.g(f.seed, "push", "-q", "origin", "dev", "--tags")
+      f.g(f.work, "fetch", "-q", "origin", "--tags")
 
-    // Run real planLandings in f.work so git commands inspect our real fixture repo.
-    const probe = spawnSync(
-      "bun",
-      [
-        "-e",
-        `import { planLandings } from "${planModuleUrl}";
+      // Run real planLandings in f.work so git commands inspect our real fixture repo.
+      const probe = spawnSync(
+        "bun",
+        [
+          "-e",
+          `import { planLandings } from "${planModuleUrl}";
          const plan = planLandings(new Set(["v5.1.168", "v5.1.169", "v5.1.170", "v5.1.171"]), []);
          console.log(JSON.stringify(plan));`,
-      ],
-      { cwd: f.work, env: f.env, encoding: "utf8", timeout: SHELL_TIMEOUT_MS, windowsHide: true },
-    )
-
-    expect(probe.status, probe.stdout + probe.stderr).toBe(0)
-    const plan = JSON.parse(probe.stdout.trim().split("\n").at(-1) ?? "{}")
-    expect(plan.selected?.tag).toBe("v5.1.171")
-    expect(plan.selected?.stamp).toBe(r171.sha)
-
-    // Control: once v5.1.171 is removed, a fresh cut on devAfter169 is NOT blocked by superseded v5.1.170.
-    if (!POSIX_WORKFLOW_ONLY) {
-      f.g(f.work, "tag", "-d", "v5.1.171")
-      const admitted = spawnSync(
-        "bash",
-        ["-euo", "pipefail", "-c", `source "${admissionPath}" && admit_release_source`],
-        {
-          cwd: f.work,
-          encoding: "utf8",
-          timeout: SHELL_TIMEOUT_MS,
-          env: {
-            ...f.env,
-            SOURCE_SHA: devAfter169,
-            RELEASE_CHANNEL: "beta",
-            LAZYCODEX_ONLY: "false",
-            PREPARED_RELEASE_SHA: "",
-            GITHUB_SHA: devAfter169,
-          },
-        },
+        ],
+        { cwd: f.work, env: f.env, encoding: "utf8", timeout: SHELL_TIMEOUT_MS, windowsHide: true },
       )
-      expect(admitted.status, admitted.stdout + admitted.stderr).toBe(0)
-    }
-  })
+
+      expect(probe.status, probe.stdout + probe.stderr).toBe(0)
+      const plan = JSON.parse(probe.stdout.trim().split("\n").at(-1) ?? "{}")
+      expect(plan.selected?.tag).toBe("v5.1.171")
+      expect(plan.selected?.stamp).toBe(r171.sha)
+
+      // Control: once v5.1.171 is removed, a fresh cut on devAfter169 is NOT blocked by superseded v5.1.170.
+      if (!POSIX_WORKFLOW_ONLY) {
+        f.g(f.work, "tag", "-d", "v5.1.171")
+        const admitted = spawnSync(
+          "bash",
+          ["-euo", "pipefail", "-c", `source "${admissionPath}" && admit_release_source`],
+          {
+            cwd: f.work,
+            encoding: "utf8",
+            timeout: SHELL_TIMEOUT_MS,
+            env: {
+              ...f.env,
+              SOURCE_SHA: devAfter169,
+              RELEASE_CHANNEL: "beta",
+              LAZYCODEX_ONLY: "false",
+              PREPARED_RELEASE_SHA: "",
+              GITHUB_SHA: devAfter169,
+            },
+          },
+        )
+        expect(admitted.status, admitted.stdout + admitted.stderr).toBe(0)
+      }
+    },
+  )
 })
