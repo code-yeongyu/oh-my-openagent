@@ -36,6 +36,9 @@ impl MacScreen {
 impl ScreenProbe for MacScreen {
     fn picture_state(&self) -> senpi_desktop_core::protocol_results::PictureState {
         use senpi_desktop_core::protocol_results::PictureState;
+        // Definite blockers outrank an unreadable lock probe; a cleared probe
+        // with no blocker is `Available`, while a failed probe withholds the
+        // picture as `Unknown`.
         match crate::cursor::screen_locked() {
             Ok(true) => PictureState::Locked,
             _ if crate::stop_path::secure_input_enabled() => PictureState::SecureInput,

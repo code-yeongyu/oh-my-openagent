@@ -40,3 +40,4 @@ These checks show which faults the finite graphs detect. They do not prove sourc
 | `task-steering-combined` | One send and one later FIFO arrival. | Erase earlier admitted work. |
 | `task-isolation-combined` | One isolated child and two possible apply callers. | Keep capacity after completion. |
 | `memory-subscription-stream` | Two subscriptions, two remote edits and one possible inbound failure. | Omit the initial pull when already connected. |
+| `computer-session-lock-gate` | Explicit lock probe, capabilities/doctor compatibility, picture state and one gate decision across every supervisor, permission and frame input. | Treat an unknown lock as unlocked, let lock outrank the stop path, report an unreadable probe as available, let permission-missing hide secure input, let doctor disagree with the tool on contradictory fields, mark an unreadable legacy boolean locked, or let relay policy beat a global failure. |

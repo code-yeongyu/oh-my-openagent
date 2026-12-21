@@ -330,6 +330,29 @@
         "packages/team-core/src/team-state-store/locks-exclusion.test.ts"
       ],
       "description": "Atomic lock-record publication and minimum grace before reclaiming malformed records"
+    },
+    {
+      "id": "computer-session-lock-gate",
+      "spec": "specs/tla/computer-session-lock-gate.tla.ts",
+      "watch": [
+        "crates/senpi-desktop-backend-macos/src/cursor.rs",
+        "crates/senpi-desktop-backend-macos/src/screen.rs",
+        "crates/senpi-desktop-backend-macos/src/backend/capabilities.rs",
+        "crates/senpi-desktop-core/src/backend.rs",
+        "crates/senpi-desktop-core/src/types/display.rs",
+        "crates/senpi-desktop-core/src/protocol_results.rs",
+        "crates/senpi-desktop-safety/src/gate.rs",
+        "crates/senpi-desktop-safety/src/gate/tests.rs",
+        "crates/senpi-desktop-session/src/mutate/admission.rs",
+        "crates/senpi-desktop-session/src/screen_notes.rs",
+        "crates/senpi-desktop-session/src/session.rs",
+        "crates/senpi-desktop-session/src/session/tests.rs",
+        "packages/omo-native/bin/lib/computer-use-doctor.js",
+        "packages/omo-native/test/computer-use-doctor.test.ts",
+        "packages/senpi-desktop-tool/src/command.ts",
+        "packages/senpi-desktop-tool/test/command.test.ts"
+      ],
+      "description": "macOS lock probe states, fail-closed admission, capabilities compatibility and picture-state precedence"
     }
   ]
 }
