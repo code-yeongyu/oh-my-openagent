@@ -212,7 +212,6 @@ describe("updateOmoConfig", () => {
           readFileSync,
           readdirSync,
           renameSync: () => undefined,
-          linkSync: () => undefined,
           unlinkSync: () => undefined,
           writeFileExclusiveSync: () => {
             throw new Error("EACCES synthetic")

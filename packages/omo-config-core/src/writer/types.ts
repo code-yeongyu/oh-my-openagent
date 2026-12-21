@@ -2,7 +2,6 @@ import {
   copyFileSync,
   existsSync,
   lstatSync,
-  linkSync,
   mkdirSync,
   readFileSync,
   readdirSync,
@@ -31,7 +30,6 @@ export type OmoConfigWriteFileSystem = {
   readonly readFileSync: (path: string, encoding: "utf-8") => string
   readonly readdirSync: (path: string) => string[]
   readonly renameSync: (oldPath: string, newPath: string) => void
-  readonly linkSync: (existingPath: string, newPath: string) => void
   readonly unlinkSync: (path: string) => void
   readonly writeFileExclusiveSync: (path: string, content: string) => void
   readonly writeFileSync: (path: string, content: string, encoding: "utf-8") => void
@@ -62,7 +60,6 @@ export const DEFAULT_WRITE_FILE_SYSTEM: OmoConfigWriteFileSystem = {
   readFileSync,
   readdirSync,
   renameSync,
-  linkSync,
   unlinkSync,
   writeFileExclusiveSync: (path: string, content: string): void => {
     writeFileSync(path, content, { encoding: "utf-8", flag: "wx" })

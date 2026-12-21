@@ -1,3 +1,4 @@
+import { linkSync } from "node:fs"
 import { randomUUID } from "node:crypto"
 import { DEFAULT_WRITE_FILE_SYSTEM, type OmoConfigEdit, type OmoConfigWriteFileSystem } from "../writer"
 
@@ -171,7 +172,7 @@ export const DEFAULT_MIGRATION_FILE_SYSTEM: MigrationFileSystem = {
       return true
     }
     try {
-      DEFAULT_WRITE_FILE_SYSTEM.linkSync(tombstone, path)
+      linkSync(tombstone, path)
     } catch (error) {
       if (!(error instanceof Error) || Reflect.get(error, "code") !== "EEXIST") throw error
     } finally {
@@ -189,7 +190,7 @@ export const DEFAULT_MIGRATION_FILE_SYSTEM: MigrationFileSystem = {
     }
     if (DEFAULT_WRITE_FILE_SYSTEM.readFileSync(tombstone, "utf-8") !== expected) {
       try {
-        DEFAULT_WRITE_FILE_SYSTEM.linkSync(tombstone, path)
+        linkSync(tombstone, path)
       } catch (error) {
         if (!(error instanceof Error) || Reflect.get(error, "code") !== "EEXIST") throw error
       } finally {
@@ -199,7 +200,7 @@ export const DEFAULT_MIGRATION_FILE_SYSTEM: MigrationFileSystem = {
     }
     DEFAULT_WRITE_FILE_SYSTEM.writeFileSync(tombstone, content, "utf-8")
     try {
-      DEFAULT_WRITE_FILE_SYSTEM.linkSync(tombstone, path)
+      linkSync(tombstone, path)
     } catch (error) {
       if (!(error instanceof Error) || Reflect.get(error, "code") !== "EEXIST") throw error
     } finally {
