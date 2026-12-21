@@ -41,9 +41,10 @@ export interface HandleRecoveryHost {
   continuationFailed(error: unknown): void
   /** A stop (cancel) was asked for while the transport was down: it runs before anything else. */
   stopRequested(): boolean
+  readonly stopSignal: Promise<void>
   endOnHost(client: HostSessionPort): Promise<void>
   /** The child stopped from this side without reaching its host (the bound ran out under a stop). */
-  stopUnreached(): void
+  stopUnreached(reason?: string): void
   /** A recovery ended, by any path; `adopted` says whether it left the child on a recovered port. */
   recoveryEnded(adopted: boolean): void
 }
@@ -110,10 +111,15 @@ export function createHandleRecovery(host: HandleRecoveryHost): HandleRecovery {
     (reattach: HostSessionReattach, bound: RecoveryBound): HostSessionReattach =>
     async (lost) => {
       const attempt = reattach(lost, () => bound.isExpired() || host.detached())
-      const winner = await Promise.race([attempt, bound.expired])
+      const winner = await Promise.race([attempt, bound.expired, host.stopSignal.then(() => "stopped" as const)])
+      if (winner === "stopped") {
+        void attempt.then(endLate, () => undefined)
+        if (!host.detached()) host.stopUnreached("stop before bound")
+        return undefined
+      }
       if (winner === "expired" || bound.isExpired()) {
         void attempt.then(endLate, () => undefined)
-        if (host.stopRequested() && !host.detached()) host.stopUnreached()
+        if (host.stopRequested() && !host.detached()) host.stopUnreached("stop before bound")
         return undefined
       }
       if (host.stopRequested() && winner !== undefined && !("refused" in winner)) {
@@ -143,6 +149,7 @@ export function createHandleRecovery(host: HandleRecoveryHost): HandleRecovery {
         onReattachOutcome: (info) => host.events?.onReattachOutcome?.(info),
         session: () => ({ socket: host.port().socketPath, ...host.identity() }),
         alive: () => host.alive() && !host.stopRequested(),
+        stopped: host.stopSignal,
         turnInFlight: () => !host.turnSettled() && deliveries === 0,
         adopt: (next) => {
           adopted = true

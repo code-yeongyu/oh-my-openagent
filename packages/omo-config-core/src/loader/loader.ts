@@ -47,11 +47,17 @@ function parseJsoncSafe<T>(content: string): JsoncParseResult<T> {
   }
 }
 
-const DEFAULT_RAW_CONFIG: Record<string, unknown> = {
-  agents: {},
-  categories: {},
-  task: resolveOmoTaskSettings({}),
-  teams: {},
+let cachedDefaultRawConfig: Record<string, unknown> | undefined
+function getDefaultRawConfig(): Record<string, unknown> {
+  if (cachedDefaultRawConfig === undefined) {
+    cachedDefaultRawConfig = {
+      agents: {},
+      categories: {},
+      task: resolveOmoTaskSettings({}),
+      teams: {},
+    }
+  }
+  return cachedDefaultRawConfig
 }
 
 function stripResolutionControlKeys(config: OmoConfig): OmoConfig {
@@ -185,7 +191,7 @@ export function loadOmoConfig(options: LoadOmoConfigOptions = {}): LoadOmoConfig
     ...(options.harness === undefined ? {} : { harness: options.harness }),
     ...(requestedProfile === undefined ? {} : { profile: requestedProfile }),
   })
-  const finalInput = mergeOmoConfigRecords(DEFAULT_RAW_CONFIG, resolved.config)
+  const finalInput = mergeOmoConfigRecords(getDefaultRawConfig(), resolved.config)
   const finalConfig = OmoConfigSchema.safeParse(finalInput)
   // The generic merge lets a later array replace an earlier one; the model denylist is a union.
   const excludeModels = collectExcludedModels({
@@ -240,7 +246,7 @@ export function loadOmoConfig(options: LoadOmoConfigOptions = {}): LoadOmoConfig
 
   return {
     config: withExcludedModels(
-      stripResolutionControlKeys(OmoConfigSchema.parse(DEFAULT_RAW_CONFIG)) satisfies OmoConfig,
+      stripResolutionControlKeys(OmoConfigSchema.parse(getDefaultRawConfig())) satisfies OmoConfig,
     ),
     diagnostics: [
       ...diagnostics,
