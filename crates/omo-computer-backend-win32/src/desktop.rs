@@ -180,13 +180,42 @@ impl WindowsPlacementReader {
 }
 
 #[cfg(windows)]
+fn validated_hwnd(hwnd: u32) -> Result<windows::Win32::Foundation::HWND, PlacementReadError> {
+    use std::ffi::c_void;
+    use windows::Win32::Foundation::HWND;
+    use windows::Win32::UI::WindowsAndMessaging::IsWindow;
+
+    let raw = usize::try_from(hwnd).map_err(|_| PlacementReadError::InvalidHandle)?;
+    let native = HWND(std::ptr::with_exposed_provenance_mut::<c_void>(raw));
+    // Fail closed before crossing the COM boundary. This rejects zero, pseudo handles,
+    // stale/recycled handles and values that are not live windows without hardcoding a fixture.
+    if !unsafe { IsWindow(Some(native)) }.as_bool() {
+        return Err(PlacementReadError::InvalidHandle);
+    }
+    Ok(native)
+}
+
+#[cfg(windows)]
 impl PlacementReader for WindowsPlacementReader {
     fn is_on_current_desktop(&mut self, hwnd: u32) -> Result<bool, PlacementReadError> {
-        use windows::Win32::Foundation::HWND;
-        let hwnd = isize::try_from(hwnd).map_err(|_| PlacementReadError::InvalidHandle)?;
-        // SAFETY: HWND is an opaque value supplied by the native window enumeration.
-        unsafe { self.manager.IsWindowOnCurrentVirtualDesktop(HWND(hwnd as *mut _)) }
+        let native = validated_hwnd(hwnd)?;
+        // SAFETY: `native` was validated as a live window immediately above.
+        unsafe { self.manager.IsWindowOnCurrentVirtualDesktop(native) }
             .map(|on_current| on_current.as_bool())
             .map_err(|_| PlacementReadError::NativeFailure)
+    }
+}
+
+#[cfg(all(test, windows))]
+mod windows_handle_tests {
+    use super::{PlacementReadError, validated_hwnd};
+
+    #[test]
+    fn invalid_and_null_hwnds_are_rejected_before_com() {
+        assert_eq!(validated_hwnd(0), Err(PlacementReadError::InvalidHandle));
+        assert_eq!(
+            validated_hwnd(u32::MAX),
+            Err(PlacementReadError::InvalidHandle)
+        );
     }
 }

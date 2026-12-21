@@ -103,6 +103,11 @@ fn owned_fixture_current_and_unavailable_are_classified_without_foreground_chang
     );
 
     fixture.destroy();
+    assert_eq!(
+        omo_computer_backend_win32::desktop::placement(&mut reader, hwnd),
+        Placement::Unknown,
+        "a destroyed/stale HWND must fail closed rather than reach COM as Current"
+    );
     let foreground_after_destroy = foreground_window();
     assert_eq!(
         foreground_after_destroy, foreground_before,
