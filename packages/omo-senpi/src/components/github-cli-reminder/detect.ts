@@ -182,24 +182,10 @@ export function githubSdkGuidanceData(
   const invocation = toolCallGhInvocations(toolName, input)[0]
   if (invocation === undefined) return undefined
   const words = invocation.filter((arg) => !arg.startsWith("-"))
+  const group = words[0] ?? ""
   const key = words.slice(0, 2).join(" ")
-  const operation =
-    GITHUB_SDK_OPERATIONS[key as keyof typeof GITHUB_SDK_OPERATIONS] ??
-    (key.startsWith("api ") ? GITHUB_SDK_OPERATIONS.api : undefined)
-  const replacements =
-    operation === undefined
-      ? GENERAL_SDK_GROUPS.has(words[0] ?? "")
-        ? [GENERAL_GUIDANCE]
-        : []
-      : [formatOperation(operation, invocation)]
-  return replacements.length === 0 ? undefined : { command: words.slice(0, 2).join(" "), replacements }
-}
-function formatOperation(operation: string, args: readonly string[]): string {
-  const words = args.filter((arg) => !arg.startsWith("-"))
-  const repoIndex = args.findIndex((arg) => arg === "--repo")
-  const repo = repoIndex >= 0 ? args[repoIndex + 1] : "owner/name"
-  const number = words.find((word, index) => index > 1 && /^\\d+$/.test(word))
-  return operation
-    .replace("repo", "repo: " + JSON.stringify(repo))
-    .replace("number", "number: " + (number ?? "<number>"))
+  if (key in GITHUB_SDK_OPERATIONS)
+    return { command: key, replacements: [GITHUB_SDK_OPERATIONS[key as keyof typeof GITHUB_SDK_OPERATIONS]] }
+  if (group === "api") return { command: group, replacements: [GITHUB_SDK_OPERATIONS.api] }
+  return GENERAL_SDK_GROUPS.has(group) ? { command: group, replacements: [GENERAL_GUIDANCE] } : undefined
 }

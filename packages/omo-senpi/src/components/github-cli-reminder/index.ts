@@ -10,7 +10,7 @@ import { GENERAL_GUIDANCE, githubSdkGuidanceData } from "./detect"
 
 const TICK = String.fromCharCode(96)
 const CHECKED_TOOLS: ReadonlySet<string> = new Set(["bash", "powershell", "eval"])
-const GH_WORD = /(?:^|[^\\w.-])gh(?:\\.exe)?(?![\\w.-])/
+const GH_WORD = /(?:^|[^\w.-])gh(?:\.exe)?(?![\w.-])/
 
 interface ShellToolResult {
   readonly toolName: string
@@ -57,15 +57,14 @@ export function createGithubCliReminderComponent(options: GithubCliReminderCompo
           const data = githubSdkGuidanceData(result.toolName, result.input)
           const skill = pi.getCommands?.().find((entry) => entry.source === "skill" && entry.name === "skill:github")
           const source = skill?.sourceInfo?.path
-          const reminder =
-            typeof source === "string" && source.startsWith("/") && data === undefined
-              ? undefined
-              : typeof source === "string" && source.startsWith("/") && data !== undefined
-                ? buildReminder(source, data.command, data.replacements)
-                : undefined
-          if (reminder === undefined) return undefined
+          if (data === undefined || typeof source !== "string" || !source.startsWith("/")) return undefined
           ctx.logger.info("omo-senpi github-cli-reminder injected", { sessionId: sessionKey(eventCtx) })
-          return { content: [...result.content, { type: "text", text: reminder }] }
+          return {
+            content: [
+              ...result.content,
+              { type: "text", text: buildReminder(source, data.command, data.replacements) },
+            ],
+          }
         },
       )
     },
@@ -114,7 +113,7 @@ function buildReminder(skillPath: string, command: string, replacements: readonl
     "**IMPORT:** " + TICK + importLine + TICK + " in a js eval cell.",
     "**IF THE SDK LACKS SOMETHING OR BREAKS, REPORT IT TO OMO NOW** (issue on code-yeongyu/oh-my-openagent).",
     "</system-reminder>",
-  ].join("\\n")
+  ].join("\n")
 }
 function sessionKey(eventCtx: unknown): string {
   if (!isRecord(eventCtx) || !isRecord(eventCtx["sessionManager"])) return "anonymous"

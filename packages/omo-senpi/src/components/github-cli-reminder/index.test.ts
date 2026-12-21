@@ -286,6 +286,48 @@ describe("omo-senpi github-cli-reminder component", () => {
     }
   })
 
+  it("#given a reminder #when split into lines #then the wrapper tags stand on their own lines", async () => {
+    const pi = await setup()
+    const transform = await dispatchResult(pi, bashResult("gh pr view 5"))
+    const lines = String(transform?.content.at(-1)?.text).split("\n")
+    expect(lines.at(0)).toBe("<system-reminder>")
+    expect(lines.at(-1)).toBe("</system-reminder>")
+    expect(lines).toContain("**REPLACE IT WITH:** `client.pr.view({ repo, number })`")
+  })
+
+  it("#given words that only contain gh #when their results arrive #then nothing is appended", async () => {
+    const pi = await setup()
+    const ghost = await dispatchResult(pi, bashResult("ghost pr view 1"))
+    const dashed = await dispatchResult(pi, bashResult("gh-foo pr view 1"))
+    expect({ ghost, dashed }).toEqual({ ghost: undefined, dashed: undefined })
+  })
+
+  it("#given gh.exe, a shell keyword prefix and a repo command #when results arrive #then each reminder names the real operation", async () => {
+    const pi = await setup()
+    for (const [command, expected] of [
+      ["gh.exe pr view 1", "RUNNING `gh pr view`"],
+      ["if gh pr view 5; then echo done; fi", "client.pr.view({ repo, number })"],
+      ["gh repo view o/n", "client.repo.view({ repo })"],
+      ["gh api repos/o/n/pulls", "RUNNING `gh api`"],
+      ["gh api repos/o/n/pulls", "client.api.rest({ path })"],
+    ]) {
+      const transform = await dispatchResult(pi, bashResult(command))
+      expect({ command, text: transform?.content.at(-1)?.text }).toEqual({
+        command,
+        text: expect.stringContaining(expected),
+      })
+    }
+  })
+
+  it("#given a gh group without a mapped verb #when its result arrives #then the reminder has no replace line", async () => {
+    const pi = await setup()
+    const transform = await dispatchResult(pi, bashResult("gh pr status"))
+    const text = String(transform?.content.at(-1)?.text)
+    expect(text).toContain("RUNNING `gh pr`")
+    expect(text).not.toContain("REPLACE IT WITH")
+    expect(text).toContain("/tmp/skills/github/scripts/sdk.ts")
+  })
+
   it("#given every emitted reminder #when checked #then it contains only ASCII characters", async () => {
     const pi = await setup()
     for (const command of ["gh pr view 1", "gh pr create", "gh run view 1", "gh issue view 1"]) {
