@@ -27,6 +27,7 @@ import {
   createSwarmCodemodeBatchTool,
   createSwarmExecuteTool,
 } from "../features/swarm/tools/execute-tools"
+import { createWakeTools } from "../features/swarm/tools/wake-tools"
 
 export function createSwarmToolsRecord(args: {
   readonly pluginConfig: OhMyOpenCodeConfig
@@ -53,6 +54,7 @@ export function createSwarmToolsRecord(args: {
     ...createVerifyTools(pluginConfig, ctx),
     swarm_execute: createSwarmExecuteTool(pluginConfig, ctx),
     swarm_codemode_batch: createSwarmCodemodeBatchTool(pluginConfig, ctx),
+    ...createWakeTools(pluginConfig, ctx),
     ...createSwarmCloudTools(pluginConfig),
   }
 }

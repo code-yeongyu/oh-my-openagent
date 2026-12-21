@@ -49,6 +49,9 @@ describe("swarm tool registry gating", () => {
     expect(names).toContain("swarm_execute")
     expect(names).toContain("swarm_verify_prepare")
     expect(names).toContain("swarm_cloud_status")
+    expect(names).toContain("swarm_wake_enqueue")
+    expect(names).toContain("swarm_wake_flush")
+    expect(names).toContain("swarm_compact_read")
   })
 })
 
@@ -134,5 +137,42 @@ describe("swarm end-to-end captain flow", () => {
     })
     expect(w1["version"]).toBe(1)
     expect(w2["replayed"]).toBe(true)
+  })
+
+  test("#given non-urgent then urgent wake events /#when enqueued through the tools /#then non-urgent held, urgent immediate, compact read trims to newest 12", async () => {
+    const record = createSwarmToolsRecord({ pluginConfig: config(true), ctx: fakeCtx() }) as never as Record<
+      string,
+      { execute: (args: never, ctx: never) => Promise<string> }
+    >
+    await runTool(record, "swarm_create", { swarm_id: "flow3", goal: "g", spend_cap_usd: 100 })
+    const held = await runTool(record, "swarm_wake_enqueue", {
+      swarm_id: "flow3",
+      thread_id: "crew-1",
+      kind: "complete",
+      summary: "scan done",
+    })
+    expect(held["verdict"]).toBe("held")
+    expect(held["pending"]).toBe(1)
+    const urgent = await runTool(record, "swarm_wake_enqueue", {
+      swarm_id: "flow3",
+      thread_id: "crew-2",
+      kind: "failure",
+      summary: "build broke",
+    })
+    expect(urgent["verdict"]).toBe("immediate")
+
+    const messages = Array.from({ length: 20 }, (_, i) => ({
+      role: "worker",
+      text: `m${i}`,
+      drive_paths: i === 3 ? ["briefs/old.md"] : [],
+    }))
+    const read = await runTool(record, "swarm_compact_read", {
+      swarm_id: "flow3",
+      title: "crew-1 thread",
+      messages,
+    })
+    expect(read["omittedCount"]).toBe(8)
+    expect((read["messages"] as { text: string }[])[0]?.text).toBe("m8")
+    expect(read["drivePaths"]).toEqual(["briefs/old.md"])
   })
 })
