@@ -29,7 +29,8 @@ afterEach(async () => {
   cleanupProjects()
 })
 
-describe("cancellation while transport recovery reads state", () => {
+// A task host runs only off Windows: there the runner falls back to a per-child process and no transport recovery exists.
+describe.skipIf(process.platform === "win32")("cancellation while transport recovery reads state", () => {
   test("#given a child whose transport recovery waits on a held state read #when the child is cancelled #then the recovery ends without that answer, the session is ended on the host, and nothing reopens it", async () => {
     // given
     const recoveryEnded = Promise.withResolvers<ReattachOutcomeInfo>()
