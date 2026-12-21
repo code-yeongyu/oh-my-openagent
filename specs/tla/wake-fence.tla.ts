@@ -4,6 +4,10 @@
 // reads the same persisted floor. The carrier can retain any one fence.
 // Only the model tracks epochs. Each request, grant or release invalidates
 // all earlier holders. The SQL guard consults only generation and phase.
+// #17475. While the resumed standalone foreground session holds its session file (holder: registering, then
+// registered) its own control-endpoint drain admits the queued rows. The carrier leaves the requested row to that
+// drain: leasing the session again would start a lease the engine refuses as held and gate that same drain (A3.1.5),
+// splitting one recovery across turns. The model never leases a session this same holder owns.
 let phase = 0 // absent, requested, leased
 let generation = 0
 let floor = 0
@@ -21,6 +25,9 @@ let badWrite = false
 let badRequest = false
 let badRetry = false
 let badReuse = false
+let holder = 0 // no foreground holder here, registering, registered standalone holder
+let foregroundStarted = false
+let drainAdmitted = false
 
 /** @fair */
 export function request() {
@@ -31,6 +38,38 @@ export function request() {
   attempts = 0
   phase = 1
   epoch++
+}
+
+// The resumed standalone foreground session starts registering its control endpoint (session_start): it now holds
+// the session and its own drain will receive the queued rows.
+/** @fair */
+export function registerForeground() {
+  if (foregroundStarted || phase !== 1 || holder !== 0) return
+  foregroundStarted = true
+  holder = 1
+}
+
+// The control endpoint registered: the holder still owns the session, its drain is requested on registration.
+/** @fair */
+export function settleRegistration() {
+  if (holder !== 1) return
+  holder = 2
+}
+
+// The foreground session closed: only now is the normal wake path for another carrier open again.
+export function closeForeground() {
+  if (holder === 0) return
+  holder = 0
+}
+
+// The holder's own control-endpoint drain: admits the queued rows in one pass. An opening lease held for the same
+// session gates that drain (A3.1.5, held_draft), so it must never find the row leased here.
+/** @fair */
+export function drainAdmit() {
+  if (holder === 0 || drainAdmitted) return
+  if (phase === 2) return
+  if (phase !== 1) return
+  drainAdmitted = true
 }
 
 export function retain() {
@@ -49,6 +88,8 @@ export function reachDeadline() {
 
 export function startOrTakeOver() {
   if (phase === 0 || deferred || grants === 4) return
+  // The foreground holder's own drain delivers its session; a wake leaves the requested row to it (busy).
+  if (holder !== 0) return
   grants++
   generation++
   phase = 2
@@ -79,6 +120,8 @@ export function release(retry: boolean) {
 /** @fair */
 export function end() {
   if (phase === 0) return
+  // Ending the requested row before the holder's drain admitted it loses the queued deliveries (#17475).
+  if (phase === 1 && holder !== 0 && !drainAdmitted) return
   retire()
   epoch++
 }
@@ -113,5 +156,7 @@ export const floorAfterRetirement = () => floor > retired
 export const waitUntilDue = () => !deferred || phase === 1
 export const retryBudget = () => phase === 0 || attempts < 3
 export const liveRowBeyondRetired = () => phase === 0 || generation > retired
+export const noSelfLease = () => !(holder !== 0 && phase === 2)
+export const requestHeldUntilDrain = () => !(holder !== 0 && phase === 0 && !drainAdmitted)
 /** @eventually */
 export const cleanedUp = () => phase === 0 && requests === 2
