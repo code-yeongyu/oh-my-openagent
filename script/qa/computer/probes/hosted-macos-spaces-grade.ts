@@ -59,6 +59,13 @@ type Bracketed<T> = {
 
 export type FullScreenOutcome = "entered" | "refused" | "timeout" | "unknown"
 
+export function fullScreenOutcome(ready: Readonly<Record<string, unknown>>): FullScreenOutcome {
+  if (ready.outcome === "entered" && ready.fullScreen === true) return "entered"
+  if (ready.outcome === "failed") return "refused"
+  if (ready.outcome === "timeout") return "timeout"
+  return "unknown"
+}
+
 export type Observations = {
   readonly before: {
     readonly spaces: SpacesRead

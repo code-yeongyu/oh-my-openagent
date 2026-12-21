@@ -5,6 +5,7 @@ import { helper, type Json, run, short, until } from "./hosted-macos-live-host.t
 import { formatRow, LEDGER_HEADER } from "./hosted-macos-live-ledger.ts"
 import {
   type FullScreenOutcome,
+  fullScreenOutcome,
   gradeSpaces,
   type Observations,
   onlySpace,
@@ -32,12 +33,6 @@ function currentSpaces(displays: unknown): number[] | null {
     current.push(display.current)
   }
   return ids(current)
-}
-export function fullScreenOutcome(ready: Json): FullScreenOutcome {
-  if (ready.outcome === "entered" && ready.fullScreen === true) return "entered"
-  if (ready.outcome === "failed") return "refused"
-  if (ready.outcome === "timeout") return "timeout"
-  return "unknown"
 }
 const visible = (value: unknown) => (typeof value === "boolean" ? value : null)
 

@@ -1,6 +1,11 @@
 import { describe, expect, test } from "bun:test"
-import { fullScreenOutcome } from "./hosted-macos-spaces-live.ts"
-import { gradeSpaces, type Observations, SPACE_ROWS, type SpaceRow } from "./hosted-macos-spaces-grade.ts"
+import {
+  fullScreenOutcome,
+  gradeSpaces,
+  type Observations,
+  SPACE_ROWS,
+  type SpaceRow,
+} from "./hosted-macos-spaces-grade.ts"
 
 const DESKTOP = 1
 const PERSON_SPACE = 9
@@ -50,12 +55,9 @@ function measured(): Observations {
   }
 }
 
-function verdicts(observations: Observations): Record<SpaceRow, string> {
+function verdicts(observations: Observations): string[] {
   const graded = gradeSpaces(observations)
-  return Object.fromEntries(SPACE_ROWS.map((row) => [row, graded.get(row)?.verdict ?? "missing"])) as Record<
-    SpaceRow,
-    string
-  >
+  return SPACE_ROWS.map((row) => graded.get(row)?.verdict ?? "missing")
 }
 
 const OFF_SPACE_ROWS: readonly SpaceRow[] = [
@@ -70,7 +72,7 @@ const OFF_SPACE_ROWS: readonly SpaceRow[] = [
 
 describe("second Space precondition", () => {
   test("a measured second Space with every leg working confirms every row", () => {
-    expect(Object.values(verdicts(measured()))).toEqual(SPACE_ROWS.map(() => "CONFIRMS"))
+    expect(verdicts(measured())).toEqual(SPACE_ROWS.map(() => "CONFIRMS"))
   })
 
   test("a verified full-screen refusal leaves every off-Space row UNMEASURED{no_second_space}", () => {
