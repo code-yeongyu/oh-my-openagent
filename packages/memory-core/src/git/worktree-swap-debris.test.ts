@@ -133,6 +133,30 @@ describe("recovering what an interrupted worktree swap left behind (#17563)", ()
     await expectNoContentLoss(dir, before)
   })
 
+  // Porcelain C-quotes a name holding `"` or `\` even with core.quotePath=false; Windows cannot hold such a name.
+  test.skipIf(process.platform === "win32")(
+    "#given a dead writer's moved file for a note whose name porcelain quotes #when a write settles #then the moved bytes go back to the target",
+    async () => {
+      const { dir, repo } = await fixture()
+      const quoted = 'notes/say "hi" \\ there.md'
+      const moved = `notes/.say "hi" \\ there.md.omo-moved-${await deadPid()}-${randomUUID()}`
+      await writeFile(join(dir, moved), HEAD_TEXT)
+      const porcelain = await repo.status()
+      expect(porcelain).toContain('?? "notes/.say \\"hi\\" \\\\ there.md.omo-moved-')
+
+      const recovery = await recoverStrandedWorktreeSwaps({
+        dir,
+        git: { result: async () => ({ code: 1, stdout: "", stderr: "" }) },
+        porcelain,
+        processesWorkingIn: async () => [],
+      })
+
+      expect(recovery).toEqual({ restored: [moved], removed: [], kept: [] })
+      expect(await readFile(join(dir, quoted), "utf8")).toBe(HEAD_TEXT)
+      expect(await swapNames(dir)).toEqual([])
+    },
+  )
+
   test("#given two identical moved files and no target #when a write settles #then one is restored and the duplicate removed", async () => {
     const { dir, repo } = await fixture()
     await rm(join(dir, NOTE))

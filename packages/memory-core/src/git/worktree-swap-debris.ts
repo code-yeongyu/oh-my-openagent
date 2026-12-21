@@ -15,7 +15,8 @@ import { findProcessesWorkingIn } from "./repo-in-use"
 // settles them first; like settlePendingRollback, it runs under the memory-write lock.
 // Ownership: only the writer whose pid a name carries ever touches that name, so a pid proven dead
 // proves its names abandoned. The repository-user scan is required on top wherever the host can
-// answer it; where it cannot (Windows), the dead pid alone settles pid-named debris, and a pid-less
+// answer it; where it cannot (Windows, or a Linux host where a same-uid process has an unreadable
+// /proc cwd), the dead pid alone settles pid-named debris, and a pid-less
 // reservation directory with no dead writer's name beside it is kept.
 // Content: the only bytes ever deleted are a copy git already has: a moved or claimed file equal to
 // the HEAD or index blob or to the file now at the target, a temporary (always a copy of a git object,
@@ -109,11 +110,39 @@ function sibling(path: string, name: string): string {
   return parent === "." ? name : `${parent}/${name}`
 }
 
+const C_ESCAPES: Readonly<Record<string, number>> = { a: 7, b: 8, t: 9, n: 10, v: 11, f: 12, r: 13, '"': 34, "\\": 92 }
+
+// Even with core.quotePath=false, porcelain C-quotes a path that holds `"`, `\` or a control
+// character: `"notes/say \"hi\".md"`, with octal escapes for the raw bytes it does not print.
+function unquotePorcelainPath(raw: string): string {
+  if (raw.length < 2 || !raw.startsWith('"') || !raw.endsWith('"')) return raw
+  const body = raw.slice(1, -1)
+  const bytes: number[] = []
+  for (let i = 0; i < body.length;) {
+    if (body[i] !== "\\") {
+      const char = String.fromCodePoint(body.codePointAt(i) ?? 0)
+      bytes.push(...Buffer.from(char))
+      i += char.length
+      continue
+    }
+    const octal = /^[0-7]{1,3}/.exec(body.slice(i + 1))?.[0]
+    if (octal !== undefined) {
+      bytes.push(Number.parseInt(octal, 8))
+      i += octal.length + 1
+      continue
+    }
+    const escaped = body[i + 1] ?? ""
+    bytes.push(C_ESCAPES[escaped] ?? escaped.charCodeAt(0))
+    i += 2
+  }
+  return Buffer.from(bytes).toString("utf8")
+}
+
 function findWorktreeSwapArtifacts(porcelain: string): WorktreeSwapArtifact[] {
   const found = new Map<string, WorktreeSwapArtifact>()
   for (const line of porcelain.split(/\r?\n/)) {
     if (!line.startsWith("?? ")) continue
-    const path = line.slice(3).replace(/^"|"$/g, "")
+    const path = unquotePorcelainPath(line.slice(3))
     const name = posix.basename(path)
     if (name === RESERVATION_MARKER) {
       const holder = posix.dirname(path)
