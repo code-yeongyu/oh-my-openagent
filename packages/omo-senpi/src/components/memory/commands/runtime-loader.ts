@@ -10,7 +10,12 @@ export type MemoryCommandsRuntimeLoader = () => Promise<MemoryCommandsRuntimeMod
 /** The dream selection a fired dream loads from the same sidecar (`dream-trigger-fire.ts`). */
 export type DreamSelectionRuntimeModule = Pick<
   typeof CommandsRuntime,
-  "computeUnreflectedVolumeFast" | "loadConversations" | "selectLoadedConversations"
+  | "computeUnreflectedVolumeFast"
+  | "isIncompleteJournal"
+  | "loadConversations"
+  | "scanUnreflectedHints"
+  | "selectLoadedConversations"
+  | "selectUnreflectedFallbackConversations"
 >
 
 /** The runtime retention pass and host sweep the maintenance pass loads from the same sidecar (`memory-maintenance.ts`). */

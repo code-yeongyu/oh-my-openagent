@@ -15,10 +15,13 @@ import {
   computeUnreflectedVolume,
   packDreamCandidates,
   rankDreamCandidates,
+  scanUnreflectedHints,
   scoreDreamCandidate,
   selectDreamConversations,
   selectRecentDreamConversations,
+  selectUnreflectedFallbackConversations,
   type DreamScoredConversation,
+  type DreamUnreflectedHint,
 } from "./dream-selector"
 
 const NOW = new Date("2026-08-10T12:00:00.000Z")
@@ -321,6 +324,103 @@ describe("dream journal selection", () => {
   })
 })
 
+describe("dream backlog hints", () => {
+  test("#given a stale cursor beyond the transcript size #when the cheap scan runs #then the journal is hinted and its file size counts", async () => {
+    // given
+    const root = realpathSync.native(await mkdtemp(join(tmpdir(), "dream-selector-stale-")))
+    tempDirs.push(root)
+    const transcriptsDir = join(root, "transcripts")
+    await writeJournal(
+      transcriptsDir,
+      "stale",
+      [textEntry("stale", 0, "stale row", "2026-08-10T11:00:00.000Z")],
+      state({ reflected_through_message_id: "missing", reflected_through_byte_offset: 10_000_000 }),
+    )
+
+    // when
+    const scan = await scanUnreflectedHints({
+      transcriptsDir,
+      autoSelectMax: 5,
+      autoSelectMaxBytes: 10_000,
+      now: () => NOW,
+    })
+
+    // then
+    expect(scan.totalBytes).toBe((await readFile(join(transcriptsDir, "stale", "transcript.jsonl"))).byteLength)
+    expect(scan.hints.map((hint) => hint.conversationId)).toEqual(["stale"])
+  })
+
+  test("#given equal fallback candidates and an excluded id #when the bounded fallback selects #then shared tie-breaks and the exclusion hold", async () => {
+    // given
+    const root = realpathSync.native(await mkdtemp(join(tmpdir(), "dream-selector-fallback-")))
+    tempDirs.push(root)
+    const transcriptsDir = join(root, "transcripts")
+    for (const conversationId of ["alpha", "excluded", "zeta"]) {
+      await writeJournal(transcriptsDir, conversationId, [
+        textEntry(conversationId, 0, "same", "2026-08-10T11:00:00.000Z"),
+      ])
+    }
+    const hints: DreamUnreflectedHint[] = [
+      { conversationId: "zeta", unreflectedBytes: 4, transcriptMtimeMs: 3 },
+      { conversationId: "excluded", unreflectedBytes: 4, transcriptMtimeMs: 2 },
+      { conversationId: "alpha", unreflectedBytes: 4, transcriptMtimeMs: 1 },
+    ]
+
+    // when
+    const result = await selectUnreflectedFallbackConversations(
+      {
+        transcriptsDir,
+        autoSelectMax: 5,
+        autoSelectMaxBytes: 10_000,
+        now: () => NOW,
+      },
+      hints,
+      ["excluded"],
+    )
+
+    // then
+    expect(result.conversationIds).toEqual(["alpha", "zeta"])
+  })
+
+  test("#given more hints than the shortlist bound #when the fallback selects #then payloads outside the bound are never read", async () => {
+    // given
+    const root = realpathSync.native(await mkdtemp(join(tmpdir(), "dream-selector-bound-")))
+    tempDirs.push(root)
+    const transcriptsDir = join(root, "transcripts")
+    const hints: DreamUnreflectedHint[] = []
+    for (let index = 0; index < 8; index += 1) {
+      const conversationId = `new-${index}`
+      await writeJournal(transcriptsDir, conversationId, [
+        textEntry(conversationId, 0, "same", "2026-08-10T11:00:00.000Z"),
+      ])
+      hints.push({ conversationId, unreflectedBytes: 4, transcriptMtimeMs: 100 - index })
+    }
+    for (let index = 0; index < 3; index += 1) {
+      const conversationId = `old-${index}`
+      await writeJournal(transcriptsDir, conversationId, [
+        textEntry(conversationId, 0, "same", "2026-08-10T11:00:00.000Z"),
+      ])
+      await rmEfaultTolerant(join(transcriptsDir, conversationId, "state.json"))
+      await mkdir(join(transcriptsDir, conversationId, "state.json"))
+      hints.push({ conversationId, unreflectedBytes: 4, transcriptMtimeMs: index })
+    }
+
+    // when
+    const result = await selectUnreflectedFallbackConversations(
+      {
+        transcriptsDir,
+        autoSelectMax: 1,
+        autoSelectMaxBytes: 10_000,
+        now: () => NOW,
+      },
+      hints,
+    )
+
+    // then
+    expect(result.conversationIds).toEqual(["new-0"])
+  })
+})
+
 describe("dream journal scan contention", () => {
   test("#given a journal whose state.lock is held by a live process #when selection runs #then the scan completes without waiting for the lock", async () => {
     // given
@@ -346,22 +446,23 @@ describe("dream journal scan contention", () => {
     expect(await readFile(lockPath, "utf8")).toBe(`${process.pid}\n`)
   }, 15_000)
 
-  test("#given a torn trailing transcript line #when volume and selection run #then the torn row is skipped and valid rows still count", async () => {
+  test("#given a torn trailing transcript line #when read before and after the split write completes #then only complete rows count", async () => {
     // given
     const root = realpathSync.native(await mkdtemp(join(tmpdir(), "dream-selector-torn-")))
     tempDirs.push(root)
     const transcriptsDir = join(root, "transcripts")
     await writeJournal(transcriptsDir, "torn", [textEntry("torn", 0, "intact row", "2026-08-10T11:00:00.000Z")])
-    await appendFile(join(transcriptsDir, "torn", "transcript.jsonl"), '{"kind":"assistant","text":"torn', "utf8")
+    const transcriptPath = join(transcriptsDir, "torn", "transcript.jsonl")
+    await appendFile(transcriptPath, '{"kind":"assistant","text":"torn', "utf8")
 
     // when
-    const volume = await computeUnreflectedVolume({
+    const beforeVolume = await computeUnreflectedVolume({
       transcriptsDir,
       autoSelectMax: 1,
       autoSelectMaxBytes: 10_000,
       now: () => NOW,
     })
-    const result = await selectDreamConversations({
+    const beforeSelection = await selectDreamConversations({
       transcriptsDir,
       autoSelectMax: 1,
       autoSelectMaxBytes: 10_000,
@@ -369,7 +470,31 @@ describe("dream journal scan contention", () => {
     })
 
     // then
-    expect(volume).toBe(Buffer.byteLength("intact row", "utf8"))
-    expect(result.conversationIds).toEqual(["torn"])
+    // Discovery sees the complete prefix. Only the strict capture must wait for the final append.
+    expect(beforeVolume).toBe(Buffer.byteLength("intact row", "utf8"))
+    expect(beforeSelection.conversationIds).toEqual(["torn"])
+
+    // when
+    await appendFile(
+      transcriptPath,
+      ' tail","captured_at":"2026-08-10T11:30:00.000Z","source_line_id":"torn:line:1","source_message_id":"torn:message:1"}\n',
+      "utf8",
+    )
+    const afterVolume = await computeUnreflectedVolume({
+      transcriptsDir,
+      autoSelectMax: 1,
+      autoSelectMaxBytes: 10_000,
+      now: () => NOW,
+    })
+    const afterSelection = await selectDreamConversations({
+      transcriptsDir,
+      autoSelectMax: 1,
+      autoSelectMaxBytes: 10_000,
+      now: () => NOW,
+    })
+
+    // then
+    expect(afterVolume).toBe(Buffer.byteLength("intact row\ntorn tail", "utf8"))
+    expect(afterSelection.conversationIds).toEqual(["torn"])
   })
 })
