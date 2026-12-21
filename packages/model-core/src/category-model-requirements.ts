@@ -31,8 +31,8 @@ export const CATEGORY_MODEL_REQUIREMENTS: Record<string, ModelRequirement> = {
     requiresAnyModel: true,
     fallbackChain: [
       {
-        providers: ["anthropic", "anthropic-api", "github-copilot", "opencode"],
-        model: LATEST_MODEL_BY_FAMILY.claudeOpus,
+        providers: ["openai", "chatgpt-subscription", "opencode"],
+        model: LATEST_MODEL_BY_FAMILY.gptAstra,
         variant: "medium",
       },
     ],
