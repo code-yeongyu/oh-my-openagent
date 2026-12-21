@@ -2,6 +2,17 @@
   "version": 1,
   "models": [
     {
+      "id": "config-migration-lock",
+      "spec": "specs/tla/config-migration-lock.tla.ts",
+      "watch": [
+        "packages/omo-config-core/src/migration/lock.ts",
+        "packages/omo-config-core/src/migration/types.ts",
+        "packages/omo-config-core/src/migration/lock.test.ts",
+        "packages/omo-config-core/src/migration/lock-release-race.test.ts"
+      ],
+      "description": "Mutation-guarded migration lock acquisition, takeover and late-release safety"
+    },
+    {
       "id": "omo-native-bun-runtime",
       "spec": "specs/tla/omo-native-bun-runtime.tla.ts",
       "watch": [
