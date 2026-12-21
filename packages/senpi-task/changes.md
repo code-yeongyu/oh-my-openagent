@@ -1,3 +1,19 @@
+## 2026-12-20 - Verify the current rollback endpoint (#17454)
+
+Recheck the source socket under the task record lock. Record the previous socket from that read and skip unchanged tasks.
+
+## 2026-12-20 - Keep the reset clock for a single model (#17374)
+
+Match the failed turn to the final assistant message before adding the clock to the model's refusal. Keep account and credit instructions unchanged.
+
+## 2026-12-20 - Check the names exported by the task adapter (#17348)
+
+Check the exported agent names against the built-in roster, not a count that still included Librarian. The independent roster test pins the six names.
+
+## 2026-12-20 - One read-only research agent (#17345)
+
+Explore can use available web, Context7 and social search tools alongside local search and the restricted GitHub and HTTPS broker. A retired override cannot create an unrestricted agent.
+
 ## 2026-12-19 - Fence host-session cancellation and retry stalled closes (#17202, #11793)
 
 A stopped host-session child remains `cancel_pending` while its host is unreachable instead of being recorded cancelled without proof. Individual and parent cancellation share a bounded retry driver, preserve each backoff step, and re-drive after exhaustion. End proofs are scoped to the exact run, route, instance and residency owner; a late close cannot publish success for a successor or release its lane. Reattach and recovery paths use the same ownership fence.
