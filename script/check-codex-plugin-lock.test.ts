@@ -1,6 +1,6 @@
 import { expect, onTestFinished, test } from "bun:test"
 import { spawnSync } from "node:child_process"
-import { mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs"
+import { existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs"
 import { tmpdir } from "node:os"
 import { join } from "node:path"
 import { fileURLToPath } from "node:url"
@@ -49,6 +49,37 @@ function offlineNpm(argv: readonly string[], cwd: string) {
   if (failure) throw new Error(failure)
 }
 
+function isProcessAlive(pid: number): boolean {
+  try {
+    process.kill(pid, 0)
+    return true
+  } catch {
+    return false
+  }
+}
+
+async function stopDetachedDescendant(pidFile: string): Promise<void> {
+  if (!existsSync(pidFile)) return
+  const pid = Number.parseInt(readFileSync(pidFile, "utf8").trim(), 10)
+  if (!Number.isInteger(pid) || pid <= 0 || !isProcessAlive(pid)) return
+
+  if (process.platform === "win32") {
+    spawnSync("taskkill", ["/PID", String(pid), "/T", "/F"], { stdio: "ignore", windowsHide: true })
+  } else {
+    try {
+      process.kill(pid, "SIGKILL")
+    } catch {
+      // The descendant exited between the liveness check and the kill.
+    }
+  }
+
+  const deadline = Date.now() + 5_000
+  while (isProcessAlive(pid) && Date.now() < deadline) {
+    await new Promise((resolve) => setTimeout(resolve, 10))
+  }
+  if (isProcessAlive(pid)) throw new Error(`detached fixture descendant ${pid} did not exit`)
+}
+
 function manifest(dir: string, body: object) {
   mkdirSync(dir, { recursive: true })
   writeFileSync(join(dir, "package.json"), `${JSON.stringify(body, null, 2)}\n`)
@@ -57,7 +88,14 @@ function manifest(dir: string, body: object) {
 // A repo whose plugin lock was written before the linked lsp-core gained dev dependencies (#14664's shape).
 function fixture() {
   const repo = mkdtempSync(join(tmpdir(), "codex-plugin-lock-"))
-  onTestFinished(() => rmSync(repo, { recursive: true, force: true }))
+  const detachedPidFile = join(repo, "detached-descendant.pid")
+  onTestFinished(async () => {
+    try {
+      await stopDetachedDescendant(detachedPidFile)
+    } finally {
+      rmSync(repo, { recursive: true, force: true })
+    }
+  })
   const linked = { name: "@oh-my-opencode/lsp-core", version: "0.1.0" }
   const plugin = {
     name: "omo-codex-plugin",
@@ -125,10 +163,13 @@ test("a descendant holding npm's stderr open does not delay the offline refresh"
   const cli = join(repo, "npm-with-stderr-descendant.cjs")
   writeFileSync(
     cli,
-    `require("node:child_process").spawn(process.execPath, ["-e", "setTimeout(() => {}, 4000)"], {
+    `const fs = require("node:fs")
+const child = require("node:child_process").spawn(process.execPath, ["-e", "setTimeout(() => {}, 4000)"], {
   stdio: ["ignore", "ignore", "inherit"],
   detached: true,
-}).unref()
+})
+fs.writeFileSync("detached-descendant.pid", String(child.pid))
+child.unref()
 `,
   )
 
