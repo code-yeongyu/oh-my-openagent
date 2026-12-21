@@ -18,32 +18,27 @@ function asStringArray(value: unknown): string[] {
   return value
 }
 
-describe("computer-win32-pr-clippy workflow (#17559)", () => {
-  test("triggers on pull requests touching crates/omo-computer-backend-win32/** and runs Windows clippy with -D warnings", () => {
-    const raw = readFileSync(resolve(REPO_ROOT, ".github/workflows/computer-win32-pr-clippy.yml"), "utf8")
+describe("computer-engine win32 PR clippy (#17559)", () => {
+  test("triggers on crates/omo-computer-backend-win32/** PRs and runs cross-target Windows clippy on ubuntu-22.04", () => {
+    const raw = readFileSync(resolve(REPO_ROOT, ".github/workflows/computer-engine.yml"), "utf8")
     const doc = asRecord(Bun.YAML.parse(raw))
 
     const on = asRecord(doc["on"])
     const pr = asRecord(on["pull_request"])
-    expect(asStringArray(pr["branches"])).toEqual(["master", "dev"])
-    const paths = asStringArray(pr["paths"])
-    expect(paths).toContain("crates/omo-computer-backend-win32/**")
-    expect(paths).toContain(".github/workflows/computer-win32-pr-clippy.yml")
+    expect(asStringArray(pr["paths"])).toContain("crates/omo-computer-*/**")
 
     const jobs = asRecord(doc["jobs"])
-    const clippyJob = asRecord(jobs["clippy"])
-    expect(clippyJob["runs-on"]).toBe("windows-latest")
-    expect(typeof clippyJob["timeout-minutes"]).toBe("number")
-    expect(Number(clippyJob["timeout-minutes"])).toBeGreaterThan(0)
-
-    const steps = Array.isArray(clippyJob["steps"]) ? clippyJob["steps"] : []
-    const runCommands = steps
-      .map((step) => {
-        const record = asRecord(step)
-        return typeof record["run"] === "string" ? record["run"] : ""
-      })
-      .join("\n")
-    expect(runCommands).toContain("cargo clippy -p omo-computer-backend-win32 --all-targets --locked -- -D warnings")
-    expect(runCommands).toContain("cargo test -p omo-computer-backend-win32 --locked")
+    const nativeContract = asRecord(jobs["native-contract"])
+    const steps = Array.isArray(nativeContract["steps"]) ? nativeContract["steps"].map(asRecord) : []
+    const winStep = steps.find(
+      (step) =>
+        typeof step["run"] === "string" &&
+        step["run"].includes(
+          "cargo clippy -p omo-computer-backend-win32 --all-targets --target x86_64-pc-windows-msvc --locked -- -D warnings",
+        ),
+    )
+    expect(winStep).toBeDefined()
+    expect(winStep?.["if"]).toBe("matrix.os == 'ubuntu-22.04'")
+    expect(String(winStep?.["run"])).toContain("rustup target add x86_64-pc-windows-msvc")
   })
 })
