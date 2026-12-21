@@ -172,26 +172,35 @@ describe("computer binding with the installed Senpi package", () => {
 
   test("aborts a pending admission and releases a late grant", async () => {
     let resolveAdmission!: (grant: { release(): void }) => void
-    let observedScope: ComputerEvalBindingScope | undefined
+    let admissionEntered!: () => void
+    const entered = new Promise<void>((resolve) => {
+      admissionEntered = resolve
+    })
     let lateReleases = 0
     const runtime = await createRuntime(async (_name, _input, scope) => {
-      observedScope = scope
+      void scope
+      admissionEntered()
       return new Promise((resolve) => {
         resolveAdmission = resolve
       })
     })
     try {
       const call = firstCell(runtime.runtime, "js")
-      while (observedScope === undefined) await new Promise((resolve) => setTimeout(resolve, 0))
+      await entered
       await runtime.runtime.dispose()
+      let lateRelease!: () => void
+      const released = new Promise<void>((resolve) => {
+        lateRelease = resolve
+      })
       resolveAdmission({
         release: () => {
           lateReleases += 1
+          lateRelease()
         },
       })
       const result = await call
       expect(result.details?.isError).toBe(true)
-      await new Promise((resolve) => setTimeout(resolve, 10))
+      await released
       expect(lateReleases).toBe(1)
       expect(runtime.getRuntimeLoads()).toBe(0)
     } finally {

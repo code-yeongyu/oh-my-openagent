@@ -107,24 +107,33 @@ describe("trusted eval admission lifecycle", () => {
       resolveAdmission = resolve
     })
     let releases = 0
+    let admissionEntered!: () => void
+    const entered = new Promise<void>((resolve) => {
+      admissionEntered = resolve
+    })
     registerComputerEvalBinding(
       h,
       runtime(async () => ({ ok: true })),
       () => HOST_CONTEXT,
       () => true,
-      async () => pending,
+      async () => {
+        admissionEntered()
+        return pending
+      },
     )
     const current = scope()
     const call = bindingOf(h).dispatch({}, current.value)
-    await new Promise((resolve) => setTimeout(resolve, 0))
+    await entered
     current.controller.abort(new Error("authority revoked"))
     await expect(call).rejects.toThrow("authority revoked")
-    resolveAdmission({
-      release: () => {
-        releases += 1
-      },
+    await new Promise<void>((resolve) => {
+      resolveAdmission({
+        release: () => {
+          releases += 1
+          resolve()
+        },
+      })
     })
-    await new Promise((resolve) => setTimeout(resolve, 20))
     expect(releases).toBe(1)
   })
 
@@ -132,10 +141,20 @@ describe("trusted eval admission lifecycle", () => {
     const h = host()
     let observed!: AbortSignal
     let releases = 0
+    let observedReady!: () => void
+    const ready = new Promise<void>((resolve) => {
+      observedReady = resolve
+    })
+    let authority!: AbortController
+    let admissionEntered!: () => void
+    const entered = new Promise<void>((resolve) => {
+      admissionEntered = resolve
+    })
     registerComputerEvalBinding(
       h,
       runtime(async (signal) => {
         observed = signal
+        observedReady()
         await new Promise<void>((resolve) => {
           if (signal.aborted) resolve()
           else signal.addEventListener("abort", () => resolve(), { once: true })
@@ -145,8 +164,8 @@ describe("trusted eval admission lifecycle", () => {
       () => HOST_CONTEXT,
       () => true,
       async () => {
-        const authority = new AbortController()
-        setTimeout(() => authority.abort(new Error("stop latch")), 0)
+        authority = new AbortController()
+        admissionEntered()
         return {
           signal: authority.signal,
           release: () => {
@@ -155,7 +174,11 @@ describe("trusted eval admission lifecycle", () => {
         }
       },
     )
-    await expect(bindingOf(h).dispatch({}, scope().value)).rejects.toThrow("stop latch")
+    const pending = bindingOf(h).dispatch({}, scope().value)
+    await entered
+    await ready
+    authority.abort(new Error("stop latch"))
+    await expect(pending).rejects.toThrow("stop latch")
     expect(observed.aborted).toBe(true)
     expect(releases).toBe(1)
   })
@@ -164,11 +187,16 @@ describe("trusted eval admission lifecycle", () => {
     const h = host()
     let observed!: AbortSignal
     let releases = 0
+    let observedReady!: () => void
+    const ready = new Promise<void>((resolve) => {
+      observedReady = resolve
+    })
     const current = scope()
     registerComputerEvalBinding(
       h,
       runtime(async (signal) => {
         observed = signal
+        observedReady()
         await new Promise<void>((resolve) => {
           if (signal.aborted) resolve()
           else signal.addEventListener("abort", () => resolve(), { once: true })
@@ -184,7 +212,7 @@ describe("trusted eval admission lifecycle", () => {
       }),
     )
     const pending = bindingOf(h).dispatch({}, current.value)
-    await new Promise((resolve) => setTimeout(resolve, 0))
+    await ready
     current.lifecycle.context.abort(new Error("context ended"))
     await expect(pending).rejects.toThrow("context ended")
     expect(observed.aborted).toBe(true)

@@ -316,8 +316,13 @@ describe("computer-use component", () => {
   test("consent-gated eval binding rechecks revocation after runtime load", async () => {
     const pi = new EvalBindingHost()
     let resolveLoad!: (module: unknown) => void
+    let loadStarted!: () => void
+    const started = new Promise<void>((resolve) => {
+      loadStarted = resolve
+    })
     const loadRuntime = () =>
       new Promise<unknown>((resolve) => {
+        loadStarted()
         resolveLoad = resolve
       })
     register({ pi, registrationMode: "eval-binding", loadRuntime })
@@ -325,7 +330,7 @@ describe("computer-use component", () => {
     const binding = pi.bindings[0]
     const controller = new AbortController()
     const dispatch = binding.dispatch({ action: "capabilities" }, evalScope({ signal: controller.signal }))
-    while (resolveLoad === undefined) await new Promise((resolve) => setTimeout(resolve, 0))
+    await started
     controller.abort(new Error("revoked while loading"))
     resolveLoad({
       createComputerUseRuntime: () => ({
@@ -341,8 +346,13 @@ describe("computer-use component", () => {
     for (const resource of ["cell", "turn", "kernel", "context", "session"] as const) {
       const pi = new EvalBindingHost()
       let resolveLoad!: (module: unknown) => void
+      let loadStarted!: () => void
+      const started = new Promise<void>((resolve) => {
+        loadStarted = resolve
+      })
       const loadRuntime = () =>
         new Promise<unknown>((resolve) => {
+          loadStarted()
           resolveLoad = resolve
         })
       register({ pi, registrationMode: "eval-binding", loadRuntime })
@@ -355,7 +365,7 @@ describe("computer-use component", () => {
           lifecycle: { ...evalScope().lifecycle, [resource]: controller.signal },
         }),
       )
-      while (resolveLoad === undefined) await new Promise((resolve) => setTimeout(resolve, 0))
+      await started
       controller.abort(new Error(`${resource} revoked while loading`))
       resolveLoad({
         createComputerUseRuntime: () => ({
@@ -371,8 +381,13 @@ describe("computer-use component", () => {
   test("consent-gated eval binding rejects a host context handoff during lazy load", async () => {
     const pi = new EvalBindingHost()
     let resolveLoad!: (module: unknown) => void
+    let loadStarted!: () => void
+    const started = new Promise<void>((resolve) => {
+      loadStarted = resolve
+    })
     const loadRuntime = () =>
       new Promise<unknown>((resolve) => {
+        loadStarted()
         resolveLoad = resolve
       })
     register({ pi, registrationMode: "eval-binding", loadRuntime })
@@ -380,7 +395,7 @@ describe("computer-use component", () => {
     await pi.dispatch("session_start", { type: "session_start", reason: "startup" }, first)
     const binding = pi.bindings[0]
     const pending = binding.dispatch({ action: "capabilities" }, evalScope())
-    await new Promise((resolve) => setTimeout(resolve, 10))
+    await started
     await pi.dispatch("session_start", { type: "session_start", reason: "handoff" }, hostContext())
     resolveLoad({
       createComputerUseRuntime: () => ({
