@@ -36,17 +36,46 @@ describe("a cancel the host crash interrupts", () => {
     const nextPrompt = world.host.waitForCommand("prompt")
     await world.host.restart()
     await bounded(reopened, "crash recovery's reopen")
-    const cancelled = await bounded(cancelling, "task_cancel")
-    await bounded(closed, "the reopened session's close")
     world.host.allowReply("abort")
+    await bounded(closed, "the reopened session's close")
+    const cancelled = await bounded(cancelling, "task_cancel")
 
     // then
     expect(cancelled.details).toMatchObject({ kind: "cancelled", task_id: child.task_id })
     expect(parent.store.load(child.task_id)?.status).toBe("cancelled")
-    expect(hostHolds(world, child)).toBe(false)
     expect(String((await bounded(nextPrompt, "the next child's prompt")).payload.message)).toBe(
       "host child parent-a #1",
     )
+    expect(hostHolds(world, child)).toBe(false)
+    expect(world.host.commands.slice(mark).filter((command) => command.type === "prompt")).toHaveLength(1)
+    expect(recordAt(parent, 1).status).toBe("running")
+    expect(concurrencyOf(parent).getCount(HOST_CHILD_MODEL)).toBe(1)
+  })
+
+  test("#given task_cancel accepted while transport recovery is already in flight #when the host reopens before the stop lands #then the recovered session is closed and the child is cancelled", async () => {
+    const lane = await startCancelLane(worlds, 1)
+    const { world, parent } = lane
+    await parent.startChildren(2)
+    const child = recordAt(parent, 0)
+    const session = world.host
+      .sessions()
+      .find((candidate) => candidate.sessionPath === child.host_session?.session_path)
+    const mark = world.host.commands.length
+    const reopened = world.host.waitForCommand("open_session")
+    const closed = world.host.waitForCommand("close_session")
+    const nextPrompt = world.host.waitForCommand("prompt")
+    world.host.cutConnections()
+    const cancelling = runTaskCancel(parent.manager, { task_id: child.task_id }, parent.sessionId)
+    await bounded(reopened, "crash recovery's reopen")
+    const cancelled = await bounded(cancelling, "task_cancel")
+    await bounded(closed, "the reopened session's close")
+    await bounded(session?.processExit ?? Promise.resolve(), "the cancelled child's process exit")
+    expect(cancelled.details).toMatchObject({ kind: "cancelled", task_id: child.task_id })
+    expect(parent.store.load(child.task_id)?.status).toBe("cancelled")
+    expect(String((await bounded(nextPrompt, "the next child's prompt")).payload.message)).toBe(
+      "host child parent-a #1",
+    )
+    expect(hostHolds(world, child)).toBe(false)
     expect(world.host.commands.slice(mark).filter((command) => command.type === "prompt")).toHaveLength(1)
     expect(recordAt(parent, 1).status).toBe("running")
     expect(concurrencyOf(parent).getCount(HOST_CHILD_MODEL)).toBe(1)
