@@ -1,5 +1,5 @@
 import { fakeRemoteClient } from "../thread-remote-fixture"
-import { describe, expect, test } from "bun:test"
+import { describe, expect, spyOn, test } from "bun:test"
 import {
   LocalApiError,
   type CommandResult,
@@ -30,6 +30,7 @@ function fakeDevice(
     readonly id: string
     readonly emit: (event: AttachEvent) => void
     readonly end: (reason: string) => void
+    readonly detached: Promise<string>
     readonly detachCalled: Promise<void>
     detaches: number
   }> = []
@@ -91,6 +92,7 @@ function fakeDevice(
         let detachCalled!: () => void
         const entry = {
           id: sessionId,
+          detached,
           detaches: 0,
           detachCalled: new Promise<void>((resolve) => {
             detachCalled = resolve
@@ -574,6 +576,35 @@ describe("watch v2 (#12719): a remote session followed across drops, restarts an
     await seen.until(2)
     kept.stop()
     expect([seen.log, device.attaches]).toEqual([["record one", "record two"], ["s1"]])
+  })
+
+  test("#given a reused attach #when watches churn #then no extra detach reactions accumulate and both survivors recover", async () => {
+    const device = fakeDevice({ state: IDLE })
+    const port = portOver(device)
+    const stopped = recorder()
+    const first = await watching(port, stopped.handlers, false)
+    using added = spyOn(device.current().detached, "then")
+    first.stop()
+
+    const left = recorder()
+    const right = recorder()
+    const a = await watching(port, left.handlers, false)
+    const b = await watching(port, right.handlers, false)
+    for (let i = 0; i < 32; i++) {
+      const neighbor = await watching(port, stopped.handlers, false)
+      neighbor.stop()
+    }
+
+    const recovered = Promise.all([left.until(2), right.until(2)])
+    device.current().end("peer_detached")
+    await recovered
+    a.stop()
+    b.stop()
+
+    expect(device.attaches).toEqual(["s1", "s1"])
+    expect(stopped.log).toEqual([])
+    for (const seen of [left, right]) expect(seen.log).toEqual(["lost peer_detached", "resync - -> idle settled=[]"])
+    expect(added.mock.calls.length).toBe(0)
   })
 
   test("#given two watches holding one attach #when one stops it stays, and when both stop #then the attach is detached", async () => {

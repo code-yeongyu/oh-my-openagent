@@ -36,6 +36,43 @@ impl Backend for FakeBackend {
         self.capture_frame(target, options)
     }
 
+    fn quiet_suspect(&self, window: &str) -> bool {
+        self.lock()
+            .scenario
+            .quiet_suspect_windows
+            .iter()
+            .any(|id| id == window)
+    }
+
+    fn window_route_facts(
+        &self,
+        window: &str,
+        points: &[omo_computer_core::params::Point],
+    ) -> omo_computer_core::backend::WindowRouteFacts {
+        let state = self.lock();
+        let role = state
+            .scenario
+            .hit_at
+            .iter()
+            .find(|hit| points.iter().any(|p| p.x == hit.x && p.y == hit.y))
+            .map(|hit| hit.role.as_str());
+        omo_computer_core::backend::WindowRouteFacts {
+            key_window: state
+                .windows
+                .iter()
+                .find(|w| w.id == window)
+                .is_some_and(|target| {
+                    state
+                        .windows
+                        .iter()
+                        .all(|w| w.pid != target.pid || w.id == window)
+                }),
+            raises_window: matches!(role, Some("titlebar" | "toolbar")),
+            opens_surface: matches!(role, Some("menu" | "popup")),
+            ..Default::default()
+        }
+    }
+
     fn post_input(&mut self, input: &TaggedInput, route: Route) -> BackendResult<Delivered> {
         self.record_input(input, &route)
     }

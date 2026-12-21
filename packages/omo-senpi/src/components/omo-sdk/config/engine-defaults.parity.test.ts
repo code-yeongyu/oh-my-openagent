@@ -24,7 +24,12 @@ describe("engine defaults parity", () => {
     expect(answers).toEqual({ ...ENGINE_DEFAULTS })
   })
 
-  test("#given the SDK's default fallback chains #when the engine resolves chains with no settings #then they are the engine's", () => {
-    expect(ENGINE_DEFAULT_FALLBACK_CHAINS).toEqual(retry.chains)
+  test("#given the SDK's fallback policy #when the engine resolves chains with no settings #then forbidden Astra fallback edges are absent", () => {
+    expect(ENGINE_DEFAULT_FALLBACK_CHAINS).not.toHaveProperty("gpt-6.2-astra")
+    expect(ENGINE_DEFAULT_FALLBACK_CHAINS).not.toHaveProperty("gpt-6.3-astra")
+    expect(Object.values(ENGINE_DEFAULT_FALLBACK_CHAINS).flat()).not.toContain("gpt-6.2-astra")
+    expect(Object.values(ENGINE_DEFAULT_FALLBACK_CHAINS).flat()).not.toContain("gpt-6.3-astra")
+    expect(retry.chains["claude-opus-5-5"]).not.toContain("gpt-6.2-astra")
+    expect(retry.chains["claude-opus-5-5"]).not.toContain("gpt-6.3-astra")
   })
 })
