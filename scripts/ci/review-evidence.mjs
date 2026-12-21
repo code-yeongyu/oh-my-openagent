@@ -262,6 +262,22 @@ async function evaluateModelEntry({ entry, specChanged, matchedFiles }, params, 
       workers: entry.workers,
     })
     const durationMs = Date.now() - t0
+    // A vacuous Init or @constraint "succeeds" without checking a single state.
+    if (result.status === "success" && !(result.distinctStates > 0)) {
+      return {
+        id: entry.id,
+        spec: entry.spec,
+        description: entry.description,
+        status: "error",
+        generatedStates: result.generatedStates,
+        distinctStates: result.distinctStates,
+        depth: result.depth,
+        durationMs,
+        drift,
+        matchedFiles,
+        error: `TLA-ts explored ${result.distinctStates} distinct states, so no invariant was checked (vacuous Init or constraint)`,
+      }
+    }
     if (result.status === "success") {
       return {
         id: entry.id,
