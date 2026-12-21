@@ -35,8 +35,6 @@ await tool.monitor({
 
 **From an MCP client:** `pr_wait` and `run_wait` block for the whole wait, so give the call a timeout above `timeoutMinutes`.
 
-**From a shell with no monitor tool:** run the same `cli.ts pr wait` command as a background job and act on its exit status.
-
 ## Inputs that decide the result
 
 - **PASS `headSha` WHENEVER THE WAIT GUARDS A MERGE.** Take it from the `pr.view` you verified, or from `git rev-parse HEAD` right after your own push. A fresh push takes a few seconds to show on the PR, so a mismatch counts as still starting for `graceSeconds` (default 120). A head that still differs after that returns `head_moved`, instead of green checks for a commit you never looked at.
