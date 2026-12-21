@@ -83,7 +83,10 @@ test("safe Spaces ledger rejects incomplete, duplicate and wrong-image data", ()
 test("versioned measured baseline and bun eval receive argv after --eval", async () => {
   for (const image of ["macos-15", "macos-26"]) {
     const baseline = readFileSync(join(import.meta.dir, `hosted-macos-spaces-baseline.${image}.tsv`), "utf8")
-    const rows = parseLedger(baseline.replaceAll("\n", "\r\n"), ids)
+    const normalized = baseline.replaceAll("\r\n", "\n")
+    const rows = parseLedger(normalized, ids)
+    expect(parseLedger(baseline, ids)).toEqual(rows)
+    expect(parseLedger(normalized.replaceAll("\n", "\r\n"), ids)).toEqual(rows)
     expect(rows).toHaveLength(9)
     expect(
       rows.every(
@@ -102,7 +105,7 @@ test("versioned measured baseline and bun eval receive argv after --eval", async
   expect(await proc.exited).toBe(0)
 })
 
-test("shell replay runs the sanitizer with fixture input on Linux", async () => {
+test("portable replay runs the sanitizer with fixture input", async () => {
   const dir = mkdtempSync(join(tmpdir(), "spaces ledger test-"))
   const input = join(dir, "input.tsv")
   const output = join(dir, "output.tsv")
@@ -126,6 +129,13 @@ test("shell replay runs the sanitizer with fixture input on Linux", async () => 
   } finally {
     rmSync(dir, { recursive: true, force: true })
   }
+})
+
+test("ledger parser rejects malformed headers and extra columns", () => {
+  expect(() => parseLedger(`${LEDGER_HEADER}\rX\n`, ids)).toThrow(`ledger header must be "${LEDGER_HEADER}"`)
+  expect(() =>
+    parseLedger(`${LEDGER_HEADER}\r\n${ids[0]}\tmacos-15\tCONFIRMS\tevidence\trerun\textra\r\n`, ids),
+  ).toThrow("expected 5 cells")
 })
 
 test("workflow saves the exact sanitized TSV path before rejecting drift", () => {
