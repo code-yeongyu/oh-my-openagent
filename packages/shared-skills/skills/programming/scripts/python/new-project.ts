@@ -220,7 +220,10 @@ function scaffold({ name, path, lib }: ProjectOptions): void {
   writeFileSync(join(projectDir, ".gitignore"), GITIGNORE)
 
   const srcDir = join(projectDir, "src", name.replaceAll("-", "_"))
-  if (lib && existsSync(srcDir)) appendFileSync(join(srcDir, "py.typed"), "")
+  if (existsSync(srcDir)) {
+    writeFileSync(join(srcDir, "__init__.py"), '"""Project package."""\n')
+    if (lib) appendFileSync(join(srcDir, "py.typed"), "")
+  }
 
   console.log(`✓ Created: ${projectDir}`)
   console.log(`  cd ${name} && uv sync && uv run basedpyright . && uv run ruff check .`)
