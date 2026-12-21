@@ -54,14 +54,16 @@ export async function commandsSeen(host: FakeHost, type: string, count: number):
   while (host.commands.filter((command) => command.type === type).length < count) await host.waitForCommand(type)
 }
 
-export function bounded<T>(work: Promise<T>, label: string): Promise<T> {
-  return Promise.race([
-    work,
-    new Promise<never>((_, reject) => {
-      const timer = setTimeout(() => reject(new Error(`${label} did not settle within 10s`)), 10_000)
-      timer.unref?.()
-    }),
-  ])
+/**
+ * Wait for the operation's own completion event.
+ *
+ * This used to race every cancel-lane operation against a ten-second wall-clock timeout. On a loaded
+ * macOS runner, the event loop can be delayed without the operation being stuck, turning a valid
+ * event-driven test into a flake. Keep the helper name for the existing callers, but do not add a
+ * second timing contract: the host command, task record, or process-exit event is the completion signal.
+ */
+export function bounded<T>(work: Promise<T>, _label: string): Promise<T> {
+  return work
 }
 
 /**

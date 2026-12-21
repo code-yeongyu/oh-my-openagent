@@ -22,7 +22,7 @@ These are deliberate project choices. Violations are always wrong, not "style pr
 | Data | `polars` + `duckdb` + `numpy` | pandas |
 | Web framework | FastAPI + Pydantic v2 | Flask, Django REST |
 | ORM | SQLAlchemy 2.x async | Django ORM, Tortoise |
-| HTTP client | [`httpx2`](https://github.com/pydantic/httpx2) | requests, aiohttp, httpx |
+| HTTP client | [`httpx2`](https://github.com/pydantic/httpx2) | requests, aiohttp |
 | Testing | `pytest` | unittest |
 | CLI | `typer` + `rich` | argparse, click, fire |
 
@@ -47,7 +47,7 @@ The CI gate is one command: `ruff format --check . && ruff check . && basedpyrig
 
 ### Typing and safety
 
-- `basedpyright` in `typeCheckingMode = "all"`. Every function, public or private, annotates every parameter and its return type; the config sets `reportMissingParameterType` and `reportMissingReturnType` to error.
+- `basedpyright` in `typeCheckingMode = "all"`. Every function, public or private, annotates every parameter and its return type; the config sets `reportMissingParameterType` to error, and ruff `ANN` requires the return type.
 - `ruff` with `select = ["ALL"]`. Override specific rules per project in `pyproject.toml`, never globally disable the strict baseline.
 - Every new function must have a `docstring` unless its name + signature makes it completely obvious (e.g. `def full_name(first: str, last: str) -> str:`).
 - Use `X | Y` union syntax (PEP 604), never `Union[X, Y]` or `Optional[X]`.
@@ -278,7 +278,7 @@ Load on demand — not all at once.
 
 ## httpx2 — mandatory for ALL network requests
 
-Every outgoing HTTP call MUST use [`httpx2`](https://github.com/pydantic/httpx2) (`httpx2[http2,brotli,zstd]`). Never `requests`, never `aiohttp`, never the original `httpx`.
+Every outgoing HTTP call MUST use [`httpx2`](https://github.com/pydantic/httpx2) (`httpx2[http2,brotli,zstd]`). Never `requests`, never `aiohttp`.
 
 **ALL optimizations are ON by default — not optional, not progressive, not "nice to have".** A bare `httpx2.AsyncClient()` is a bug — treat it like a lint violation. The correct way is the factory pattern in `httpx2-optimization.md` with: HTTP/2 enabled, tuned connection pool (200/40/30s), split timeouts (5/30/10/10), transport retries (3), TCP_NODELAY, follow_redirects, and event hooks for observability.
 

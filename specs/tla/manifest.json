@@ -288,6 +288,16 @@
         "packages/memory-core/src/sync/engine/adapters/http-transport.ts"
       ],
       "description": "Initial memory pulls on restart and remote edits between the first pull and event subscription"
+    },
+    {
+      "id": "team-tasklist-update",
+      "spec": "specs/tla/team-tasklist-update.tla.ts",
+      "watch": [
+        "packages/team-core/src/team-tasklist/update.ts",
+        "packages/team-core/src/team-tasklist/update.test.ts",
+        "packages/team-core/src/team-tasklist/claim.ts"
+      ],
+      "description": "Serialize task status read-validate-write transitions so deletion cannot be followed by a stale resurrection"
     }
   ]
 }
