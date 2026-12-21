@@ -168,8 +168,13 @@ export function resolveCategory<TModel extends SenpiModelPort>(
   // fallback list opts the category out (its failure stays a plain user-model miss without chain
   // details). There is no last resort: a category never resolves to a model outside its own chain.
   const userHasCanonicalModels = (userConfig?.models?.length ?? 0) > 0
+  const builtinModel = builtinConfig?.model
+  const builtinDefaultAvailable =
+    builtinModel !== undefined &&
+    [...availableModelSet].some((model) => model.endsWith(`/${builtinModel.split("/").pop()}`))
   if (
     deadChain !== undefined &&
+    !builtinDefaultAvailable &&
     !userHasCanonicalModels &&
     userConfig?.model === undefined &&
     userConfig?.fallback_models === undefined
@@ -201,9 +206,9 @@ export function resolveCategory<TModel extends SenpiModelPort>(
   const exactRungs =
     fallbackChain === undefined ? undefined : exactServedRungs(categoryName, fallbackChain, availableModelSet)
   const builtinDefaultModel =
-    exactRungs !== undefined && builtinConfig?.model !== undefined && !availableModelSet.has(builtinConfig.model)
-      ? undefined
-      : builtinConfig?.model
+    exactRungs !== undefined && builtinModel !== undefined && !availableModelSet.has(builtinModel)
+      ? [...availableModelSet].find((model) => model.endsWith(`/${builtinModel.split("/").pop()}`))
+      : builtinModel
   const resolution = resolveModelForDelegateTask(
     {
       userModel,

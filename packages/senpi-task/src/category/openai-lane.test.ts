@@ -72,7 +72,7 @@ describe("openai lane policy", () => {
 
       // then
       expect(result.spec).toMatchObject({ provider: "chatgpt-subscription", modelId: "gpt-6.3-astra" })
-      expect(result.spec.fallback_models?.map((entry) => entry.model_id)).toEqual(["gpt-6.2-astra"])
+      expect(result.spec.fallback_models).toBeUndefined()
     })
   })
 
