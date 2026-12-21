@@ -24,6 +24,15 @@ const faults = {
       "p1PublishRecord",
     ],
   ],
+  "omo-native-launch-dispatch": [
+    [
+      'if (next === "interactive") loader = "none"',
+      'if (next === "interactive") loader = "thread"',
+      "interactiveHasNoCommandLoader",
+      "dispatch",
+    ],
+    ['else loader = "self-update"', 'else loader = "engine"', "selectedRouteLoadsOnlyItsHandler", "dispatch"],
+  ],
   "omo-native-bun-runtime": [
     ['const choice = pinnedNode ? "node" : request', "const choice = request", "noBounce", "enterChild"],
     ['outcome = "run-bun"', 'outcome = "stay"', "compatibleBunTakesOver", "launch"],

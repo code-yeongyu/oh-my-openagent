@@ -330,6 +330,16 @@
         "packages/team-core/src/team-state-store/locks-exclusion.test.ts"
       ],
       "description": "Atomic lock-record publication and minimum grace before reclaiming malformed records"
+    },
+    {
+      "id": "omo-native-launch-dispatch",
+      "spec": "specs/tla/omo-native-launch-dispatch.tla.ts",
+      "watch": [
+        "packages/omo-native/bin/lib/launcher.js",
+        "packages/omo-native/bin/lib/host-status-args.js",
+        "packages/omo-native/test/launcher.test.ts"
+      ],
+      "description": "Native launcher route selection keeps command-only handlers lazy and loads only the selected handler"
     }
   ]
 }
