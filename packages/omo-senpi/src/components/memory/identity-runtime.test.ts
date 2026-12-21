@@ -676,10 +676,18 @@ describe("memory identity runtime agent-dir resolution", () => {
       const root = await mkdtemp(join(tmpdir(), "omo-memory-parent-repo-sandbox-"))
       roots.push(root)
       const paths = buildIdentityPaths(root, "agent-parent-repo")
+      const activeWorktree = join(paths.worktrees, "reflection-run-parent-repo")
+      const sessionDir = join(paths.reflectionSessions, "reflection-run-parent-repo")
       await Promise.all(
-        [paths.repo, paths.transcripts, paths.reflection, paths.reflectionSessions, paths.worktrees].map((path) =>
-          mkdir(path, { recursive: true }),
-        ),
+        [
+          paths.repo,
+          paths.transcripts,
+          paths.reflection,
+          paths.reflectionSessions,
+          paths.worktrees,
+          activeWorktree,
+          sessionDir,
+        ].map((path) => mkdir(path, { recursive: true })),
       )
       const binDir = join(root, "bin")
       await mkdir(binDir)
@@ -715,25 +723,34 @@ describe("memory identity runtime agent-dir resolution", () => {
           model: "fixture/model",
           command: join(binDir, "senpi-fake"),
           args: [],
-          cwd: paths.worktrees,
+          cwd: activeWorktree,
           env: { PATH: "" },
           detached: true,
           paths: {
-            sessionDir: paths.reflectionSessions,
-            worktree: paths.worktrees,
+            sessionDir,
+            worktree: activeWorktree,
             gitCommonDir: paths.repo,
             transcript: join(paths.transcripts, "transcript.json"),
-            persona: join(paths.reflectionSessions, "persona.md"),
-            prompt: join(paths.reflectionSessions, "prompt.md"),
-            commitMessage: join(paths.reflectionSessions, "commit-message.txt"),
+            persona: join(sessionDir, "persona.md"),
+            prompt: join(sessionDir, "prompt.md"),
+            commitMessage: join(sessionDir, "commit-message.txt"),
           },
         })
         const profile = transformed.args[1] ?? ""
 
         // then
-        expect(profile).toContain(`(allow file-write* (subpath ${JSON.stringify(realpathSync(paths.worktrees))}))`)
+        expect(profile).toContain(`(allow file-write* (subpath ${JSON.stringify(realpathSync(activeWorktree))}))`)
+        expect(profile).toContain(`(allow file-write* (subpath ${JSON.stringify(realpathSync(sessionDir))}))`)
         expect(profile).not.toMatch(
           new RegExp(`\\(allow file-write\\*[^\\n]*\\(subpath ${JSON.stringify(realpathSync(paths.repo))}\\)\\)`),
+        )
+        expect(profile).not.toMatch(
+          new RegExp(`\\(allow file-write\\*[^\\n]*\\(subpath ${JSON.stringify(realpathSync(paths.worktrees))}\\)\\)`),
+        )
+        expect(profile).not.toMatch(
+          new RegExp(
+            `\\(allow file-write\\*[^\\n]*\\(subpath ${JSON.stringify(realpathSync(paths.reflectionSessions))}\\)\\)`,
+          ),
         )
       } finally {
         if (previousPath === undefined) delete process.env.PATH

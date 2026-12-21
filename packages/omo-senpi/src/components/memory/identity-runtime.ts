@@ -88,7 +88,7 @@ export function createIdentityRuntime(
     createRunId: createReflectionRunIdFactory({ identityPaths: identity.identityPaths }),
   })
 
-  let sandboxState: { readonly transform: SandboxTransform; readonly agentDir: string } | undefined
+  const agentDir = (deps.resolveAgentDir ?? (() => resolveAgentHome({ env: process.env })))()
   // A deferred bwrap probe can degrade one spawn and not the next, so the state is reported per
   // spawn, but only when it changes: degraded spawns log once per distinct warning (a new probe reason warns
   // again), never once per spawn, and the first usable spawn after them logs the recovery.
@@ -103,30 +103,22 @@ export function createIdentityRuntime(
     }
     reportedSandboxWarning = warning
   }
-  const resolveAgentDir = deps.resolveAgentDir ?? (() => resolveAgentHome({ env: process.env }))
   const lazySandbox = async (spawnArgs: ReflectionSpawnArgs): Promise<ReflectionSpawnArgs> => {
-    if (sandboxState === undefined) {
-      const agentDir = resolveAgentDir()
-      const transform = buildSandboxTransform({
-        policy: reflection.sandbox as SandboxPolicy,
-        worktreeDir: identity.identityPaths.worktrees,
-        payloadPaths: [identity.identityPaths.transcripts],
-        runtimeWrites: [
-          identity.identityPaths.reflectionSessions,
-          identity.identityPaths.reflection,
-          agentDir,
-          ...(process.env.XDG_CONFIG_HOME === undefined ? [] : [process.env.XDG_CONFIG_HOME]),
-        ],
-        command: spawnArgs.command,
-        env: spawnArgs.env,
-      })
-      // The grant and the pin below come from ONE resolution, so the directory the child locks
-      // its credentials in can never drift away from the directory the sandbox granted.
-      sandboxState = { transform, agentDir }
-    }
-    const transformed = await sandboxState.transform(spawnArgs)
-    reportSandboxState(sandboxState.transform, spawnArgs.runId)
-    return { ...transformed, env: { ...transformed.env, ...pinnedAgentDirEnv(sandboxState.agentDir) } }
+    const transform = buildSandboxTransform({
+      policy: reflection.sandbox as SandboxPolicy,
+      worktreeDir: spawnArgs.paths.worktree,
+      payloadPaths: [spawnArgs.paths.transcript],
+      runtimeWrites: [
+        spawnArgs.paths.sessionDir,
+        agentDir,
+        ...(process.env.XDG_CONFIG_HOME === undefined ? [] : [process.env.XDG_CONFIG_HOME]),
+      ],
+      command: spawnArgs.command,
+      env: spawnArgs.env,
+    })
+    const transformed = await transform(spawnArgs)
+    reportSandboxState(transform, spawnArgs.runId)
+    return { ...transformed, env: { ...transformed.env, ...pinnedAgentDirEnv(agentDir) } }
   }
 
   const runner = new SenpiSubprocessRunner({
