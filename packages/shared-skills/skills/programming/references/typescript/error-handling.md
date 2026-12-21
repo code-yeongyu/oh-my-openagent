@@ -149,15 +149,18 @@ app.onError((error, c) => {
 ## Async error patterns
 
 ```typescript
-// Promise.allSettled — when partial failure is OK
-const results = await Promise.allSettled(urls.map(fetch))
-const successes = results
-  .filter((r): r is PromiseFulfilledResult<Response> => r.status === "fulfilled")
-  .map((r) => r.value)
+import ky from "ky"
+
+type ResponseData = { readonly ok: boolean }
+
+// ky applies the HTTP timeout and error policy to each request.
+const responses = await Promise.all(
+  urls.map((url) => ky.get(url, { timeout: ms, signal }).json<ResponseData>()),
+)
 
 // AbortSignal — cancellation
 async function fetchWithTimeout(url: string, ms: number): Promise<Response> {
-  return fetch(url, { signal: AbortSignal.timeout(ms) })
+  return ky.get(url, { timeout: ms }).then((response) => response)
 }
 ```
 

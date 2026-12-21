@@ -3,6 +3,7 @@
   "plugins": ["typescript", "import", "oxc"],
   "jsPlugins": [{ "name": "programming", "specifier": "./lint/oxlint-plugin/index.js" }],
   "categories": { "correctness": "error", "suspicious": "error" },
+  "options": { "typeAware": true },
   "rules": {
     "typescript/no-explicit-any": "error",
     "typescript/no-non-null-assertion": "error",

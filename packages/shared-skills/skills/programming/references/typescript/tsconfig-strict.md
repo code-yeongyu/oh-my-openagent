@@ -20,14 +20,13 @@ The canonical ultra-strict config. Copy-paste, then add your own paths.
     "exactOptionalPropertyTypes": true,         // { x?: string } !== { x: string | undefined }
     "noFallthroughCasesInSwitch": true,         // switch fall-through is an error
     "noPropertyAccessFromIndexSignature": true, // forces bracket notation for index sigs
-    "forceConsistentCasingInFileNames": true,   // prevents case-sensitivity bugs on macOS/Win
 
     // ── Module system ────────────────────────────────────────
     "module": "ESNext",
     "moduleResolution": "bundler",
     "verbatimModuleSyntax": true,               // forces `import type` for type-only imports
     "isolatedModules": true,                    // safe for esbuild / swc / Bun transpilation
-    "esModuleInterop": true,
+    "erasableSyntaxOnly": true,
     "resolveJsonModule": true,
 
     // ── Target ───────────────────────────────────────────────

@@ -1,4 +1,5 @@
 #!/usr/bin/env bun
+// allow: SIZE_OK single AST traversal owns all no-excuse rules.
 /**
  * Check TypeScript files for no-excuse violations.
  *
@@ -15,6 +16,7 @@
  *   no-explicit-any-return  - `(): any` return types (opt out: `// no-excuse-ok: any`)
  *   empty-catch             - `catch { }` or `catch (e) { }` with empty body
  *   catch-without-narrowing - catch block that uses error without instanceof narrowing
+ *   oversized-file          - more than 250 pure LOC without a SIZE_OK marker
  *
  * Usage:
  *   bun run scripts/check-no-excuse-rules.ts <file-or-dir>...
@@ -83,6 +85,7 @@ type RuleId =
   | "no-explicit-any-return"
   | "empty-catch"
   | "catch-without-narrowing"
+  | "oversized-file"
 
 type Violation = {
   readonly ruleId: RuleId
@@ -107,6 +110,49 @@ const IGNORED_DIRECTORIES = new Set([
 
 const OPT_OUT_RE = /\/\/\s*no-excuse-ok:\s*any/
 const CATCH_OK_RE = /\/\/\s*no-excuse-ok:\s*catch/
+const SIZE_OK_RE = /\/\/\s*allow:\s*SIZE_OK\b/
+const PURE_LOC_LIMIT = 250
+
+function pureLoc(source: string): number {
+  let inBlockComment = false
+  let count = 0
+  for (const line of source.split(/\r?\n/)) {
+    let code = ""
+    let offset = 0
+    while (offset < line.length) {
+      if (inBlockComment) {
+        const end = line.indexOf("*/", offset)
+        if (end < 0) break
+        inBlockComment = false
+        offset = end + 2
+        continue
+      }
+      const blockStart = line.indexOf("/*", offset)
+      const lineStart = line.indexOf("//", offset)
+      if (lineStart >= 0 && (blockStart < 0 || lineStart < blockStart)) {
+        code += line.slice(offset, lineStart)
+        break
+      }
+      if (blockStart < 0) {
+        code += line.slice(offset)
+        break
+      }
+      code += line.slice(offset, blockStart)
+      const end = line.indexOf("*/", blockStart + 2)
+      if (end < 0) {
+        inBlockComment = true
+        break
+      }
+      offset = end + 2
+    }
+    if (code.trim()) count++
+  }
+  return count
+}
+
+function hasSizeMarker(source: string): boolean {
+  return source.split(/\r?\n/).slice(0, 10).some((line) => SIZE_OK_RE.test(line))
+}
 
 function isIncludedFile(filePath: string): boolean {
   return INCLUDED_EXTENSIONS.has(path.extname(filePath).toLowerCase())
@@ -176,6 +222,16 @@ async function parseSourceFiles(filePaths: readonly string[]): Promise<ReadonlyM
 function analyzeFile(filePath: string, sourceFile: tsTypes.SourceFile): Violation[] {
   const source = fs.readFileSync(filePath, "utf-8")
   const violations: Violation[] = []
+
+  if (pureLoc(source) > PURE_LOC_LIMIT && !hasSizeMarker(source)) {
+    violations.push({
+      ruleId: "oversized-file",
+      filePath,
+      line: 1,
+      column: 1,
+      message: `file has more than ${PURE_LOC_LIMIT} pure LOC; split by responsibility or add a justified SIZE_OK marker`,
+    })
+  }
 
   function pos(node: tsTypes.Node): { line: number; column: number } {
     const { line, character } = sourceFile.getLineAndCharacterOfPosition(node.getStart(sourceFile))
@@ -272,7 +328,7 @@ function analyzeFile(filePath: string, sourceFile: tsTypes.SourceFile): Violatio
     if (ts.isTypeReferenceNode(node) || node.kind === ts.SyntaxKind.AnyKeyword) {
       if (node.kind === ts.SyntaxKind.AnyKeyword && !lineHasOptOut(node)) {
         const parent = node.parent
-        // Skip `as any` — already caught by no-any-assertion
+        // Skip `as any`; already caught by no-any-assertion.
         if (parent && ts.isAsExpression(parent)) {
           // already handled
         } else if (
@@ -316,7 +372,7 @@ function analyzeFile(filePath: string, sourceFile: tsTypes.SourceFile): Violatio
         const stmts = body.statements
 
         if (stmts.length === 0) {
-          // Empty catch — swallows everything silently
+          // Empty catch swallows everything silently.
           const p = pos(node)
           violations.push({
             ruleId: "empty-catch",
@@ -325,7 +381,7 @@ function analyzeFile(filePath: string, sourceFile: tsTypes.SourceFile): Violatio
             message: "empty `catch` block: handle, re-throw, or remove the try/catch",
           })
         } else if (node.variableDeclaration) {
-          // Has a bound variable — check if it's narrowed with instanceof
+          // Has a bound variable; check if it is narrowed with instanceof.
           const varName = node.variableDeclaration.name.getText(sourceFile)
           const blockText = body.getText(sourceFile)
           const hasInstanceof = blockText.includes(`instanceof`)

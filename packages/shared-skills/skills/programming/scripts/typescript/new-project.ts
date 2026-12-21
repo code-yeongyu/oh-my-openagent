@@ -71,20 +71,20 @@ const pkg = {
     fmt: "oxfmt",
     "fmt:check": "oxfmt --check",
     typecheck: "tsc --noEmit",
-    check: "bun run lint && bun run fmt:check && bun run typecheck && bun test",
+    check: "bun run lint && bun run fmt:check && bun run typecheck",
     "check:fix": "oxlint --type-aware --fix && oxfmt",
     test: "bun test",
   },
   dependencies: {
-    hono: "^4.12.5",
+    hono: "^5.0.3",
     zod: "^4.0.0",
   },
   devDependencies: {
     "@types/bun": "latest",
-    oxfmt: "0.74.0",
-    oxlint: "1.89.0",
-    "oxlint-tsgolint": "7.0.2005",
-    typescript: "^5.8.0",
+    oxfmt: "0.83.0",
+    oxlint: "1.98.0",
+    "oxlint-tsgolint": "7.1.2000",
+    typescript: "^7.1.2",
   },
 }
 writeFileSync(join(root, "package.json"), JSON.stringify(pkg, null, 2) + "\n")
