@@ -8,6 +8,22 @@ import { autoModeMutations } from "./auto-mode-mutations.mjs"
 
 // #17383: Change one transition at a time. Require both the property and the action that exposes the fault.
 const faults = {
+  "lsp-daemon-lock": [
+    [
+      "if (GUARDED_PROTOCOL ? !guard : guard) return",
+      "if (false) return",
+      "atMostOneDaemonOwner",
+      "cPublishesDuringTombstone",
+    ],
+  ],
+  "team-lock-publish": [
+    [
+      'if (!p1Pending || visible !== "absent") return',
+      "if (!p1Pending) return",
+      "atMostOneMailboxConsumer",
+      "p1PublishRecord",
+    ],
+  ],
   "omo-native-bun-runtime": [
     ['const choice = pinnedNode ? "node" : request', "const choice = request", "noBounce", "enterChild"],
     ['outcome = "run-bun"', 'outcome = "stay"', "compatibleBunTakesOver", "launch"],
@@ -102,6 +118,7 @@ const faults = {
     ],
   ],
   "remote-watch-shared": [["refs += 1", "refs += 0", "poolBalances", "continueRecovery"]],
+  "remote-watch-detach": [["listening = { ...listening, a: false }", "", "noReleasedListenerRetained", "releaseA"]],
   "remote-watch-backlog": [["readsAnyway ? [] : [4]", "readsAnyway ? [] : [4, 4]", "onePendingForcedRead", "overflow"]],
   "attach-history": [
     [
@@ -162,6 +179,14 @@ const faults = {
   "task-auto-mode": autoModeMutations,
   "task-steering-combined": [['queue = "ab"', 'queue = "b"', "noLoss", "enqueueLater"]],
   "task-isolation-combined": [["slot = false", "slot = true", "released", "complete"]],
+  "team-tasklist-update": [
+    [
+      'if (lock !== "none" || updatePhase !== "idle") return',
+      'if (updatePhase !== "idle") return',
+      "noResurrection",
+      "writeUpdate",
+    ],
+  ],
   "memory-subscription-stream": [
     [
       "need || !connected || advertised > applied",
