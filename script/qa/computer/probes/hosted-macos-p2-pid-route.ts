@@ -2,7 +2,7 @@ import { existsSync, mkdirSync, mkdtempSync, readFileSync, realpathSync, rmSync,
 import { join } from "node:path"
 import { tmpdir } from "node:os"
 import { startFixture } from "./hosted-macos-live-apps.ts"
-import { run, until } from "./hosted-macos-live-host.ts"
+import { type Json, run, until } from "./hosted-macos-live-host.ts"
 import { type Cell, decidePidRow, echoed } from "./hosted-macos-live-pid-route-rule.ts"
 import { directInvoke, type Fixture } from "./hosted-macos-live-questions.ts"
 import { offSpaceProof, restoredSpaceProof, spaceOrder } from "./hosted-macos-live-pid-route.ts"
@@ -120,6 +120,7 @@ export async function runOffSpaceLifecycle(
   restoredProof: ReturnType<typeof restoredSpaceProof>
 }> {
   let failure: unknown
+  let failed = false
   let off: Json | undefined
   let offProof: ReturnType<typeof offSpaceProof> | undefined
   let cells: readonly Cell[] = []
@@ -130,17 +131,24 @@ export async function runOffSpaceLifecycle(
     if (!offProof.proven) throw new Error(`fixture Space move was not proven: ${offProof.note}`)
     cells = await deps.matrix()
   } catch (error) {
+    failed = true
     failure = error
   } finally {
     try {
       restored = await deps.order(spaceFile, "on")
       const proof = restoredSpaceProof(restored)
-      if (!proof.proven && failure === undefined) failure = new Error(`fixture Space restoration failed: ${proof.note}`)
+      if (!proof.proven && !failed) {
+        failed = true
+        failure = new Error(`fixture Space restoration failed: ${proof.note}`)
+      }
     } catch (error) {
-      if (failure === undefined) failure = error
+      if (!failed) {
+        failed = true
+        failure = error
+      }
     }
   }
-  if (failure !== undefined) throw failure
+  if (failed) throw failure instanceof Error ? failure : new Error("fixture Space lifecycle failed")
   if (off === undefined || offProof === undefined || restored === undefined)
     throw new Error("fixture Space lifecycle incomplete")
   return { off, offProof, cells, restored, restoredProof: restoredSpaceProof(restored) }
