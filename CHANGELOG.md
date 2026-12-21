@@ -7,6 +7,10 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+## [5.1.176] - 2026-12-21
+
+- Fix Windows custody-log recovery pruning when concurrent calls open the log during the owner-only pass while recovery replaces it. ([#17490](https://github.com/code-yeongyu/oh-my-openagent/pull/17490))
+
 ## [5.1.175] - 2026-12-21
 
 Pin Senpi `2026.12.21-11` so OmO ships with the latest Senpi release. ([#17585](https://github.com/code-yeongyu/oh-my-openagent/pull/17585))
