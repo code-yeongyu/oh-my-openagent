@@ -234,4 +234,77 @@ describe("REG-007 duplicate cut from the same base (#17328)", () => {
       }
     },
   )
+
+  test.skipIf(POSIX_WORKFLOW_ONLY)(
+    "#given a shallow checkout (git clone --depth 1 + shallow fetch --tags) where stamp^1 is missing #when admit_release_source runs #then it deepens or fails closed and refuses duplicate cut with exit 1",
+    () => {
+      const f = buildDuplicateCutRepo()
+      // Advance dev by one commit while v5.1.169 is still unlanded (changes/unreleased/17438.md still pending on devHead).
+      f.g(f.seed, "switch", "-q", "dev")
+      put(f.seed, "README.md", "post-cut dev commit\n")
+      const devHead = f.commitAll("chore: unrelated dev commit while v5.1.169 unlanded")
+      f.g(f.seed, "push", "-q", "origin", "dev")
+
+      const shallow = join(f.root, "shallow-work")
+      // Real shallow clone (--no-local prevents git from ignoring --depth 1 on local paths) + shallow tag fetch
+      f.g(f.root, "clone", "-q", "--no-local", "--depth", "1", "--branch", "dev", f.bare, shallow)
+      f.g(shallow, "fetch", "-q", "--depth", "1", "--force", "--tags", "origin", "dev")
+
+      // Verify shallow precondition: checkout is shallow and unlanded stamp parent is absent locally
+      expect(f.g(shallow, "rev-parse", "--is-shallow-repository")).toBe("true")
+      const parentBefore = spawnSync("git", ["cat-file", "-e", `${f.r169.sha}^1^{commit}`], {
+        cwd: shallow,
+        env: f.env,
+        encoding: "utf8",
+      })
+      expect(parentBefore.status).not.toBe(0)
+
+      // Case 1: origin reachable -> admission deepens stamp^1 and refuses the overlapping cut (exit 1)
+      const refusedDeepened = spawnSync(
+        "bash",
+        ["-euo", "pipefail", "-c", `source "${admissionPath}" && admit_release_source`],
+        {
+          cwd: shallow,
+          encoding: "utf8",
+          timeout: SHELL_TIMEOUT_MS,
+          env: {
+            ...f.env,
+            SOURCE_SHA: devHead,
+            RELEASE_CHANNEL: "beta",
+            LAZYCODEX_ONLY: "false",
+            PREPARED_RELEASE_SHA: "",
+            GITHUB_SHA: devHead,
+          },
+        },
+      )
+      expect(refusedDeepened.status, refusedDeepened.stdout + refusedDeepened.stderr).toBe(1)
+      expect(refusedDeepened.stdout + refusedDeepened.stderr).toContain("v5.1.169")
+      expect(refusedDeepened.stdout + refusedDeepened.stderr).toContain("changes/unreleased/17438.md")
+
+      // Case 2: origin unreachable (unprovable stamp^1) -> admission fails closed with exit 1
+      const shallowOffline = join(f.root, "shallow-offline")
+      f.g(f.root, "clone", "-q", "--no-local", "--depth", "1", "--branch", "dev", f.bare, shallowOffline)
+      f.g(shallowOffline, "fetch", "-q", "--depth", "1", "--force", "--tags", "origin", "dev")
+      f.g(shallowOffline, "remote", "set-url", "origin", join(f.root, "missing-origin.git"))
+      const refusedOffline = spawnSync(
+        "bash",
+        ["-euo", "pipefail", "-c", `source "${admissionPath}" && admit_release_source`],
+        {
+          cwd: shallowOffline,
+          encoding: "utf8",
+          timeout: SHELL_TIMEOUT_MS,
+          env: {
+            ...f.env,
+            SOURCE_SHA: devHead,
+            RELEASE_CHANNEL: "beta",
+            LAZYCODEX_ONLY: "false",
+            PREPARED_RELEASE_SHA: "",
+            GITHUB_SHA: devHead,
+          },
+        },
+      )
+      expect(refusedOffline.status, refusedOffline.stdout + refusedOffline.stderr).toBe(1)
+      expect(refusedOffline.stdout + refusedOffline.stderr).toContain("parent commit")
+    },
+  )
 })
