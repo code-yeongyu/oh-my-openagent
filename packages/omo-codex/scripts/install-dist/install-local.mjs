@@ -1,5 +1,5 @@
 #!/usr/bin/env node
-// omo-codex-install:2aff1b960162ba5b13353bea098fcabcf820663bf1972b892185ff3fa73b892f:5a9353c33d57a674dcf1e01f006bab7ae69da029c2e28106f8b7afef68ebd04d
+// omo-codex-install:04b45c0943fb2174d95744ee19e403575871e6977d4ca5cdfd76fa1e8ba660c9:2a45e8894537b7b2f4d3865b745f4fdeb7a8f26d971d0b091386fe6149ea5a24
 var __esm = (fn, res, err) => () => {
   if (fn)
     try {
@@ -8894,6 +8894,10 @@ var init_posix_path = () => {};
 // packages/omo-config-core/src/loader/paths.ts
 import { userInfo } from "node:os";
 import { dirname as dirname8, join as join22, posix, resolve as resolve9 } from "node:path";
+function getAccountHomeDir() {
+  accountHomeDir ??= userInfo().homedir;
+  return accountHomeDir;
+}
 function resolveHomeDir(env = process.env) {
   const homeDir = env.HOME ?? env.USERPROFILE ?? process.cwd();
   return homeDir.startsWith("/") ? posix.resolve(homeDir) : toPosixPath2(resolve9(homeDir));
@@ -8975,18 +8979,17 @@ function resolveOmoConfigPaths(options) {
   const fileSystem = options.fileSystem ?? DEFAULT_READ_FILE_SYSTEM;
   const env = options.env ?? process.env;
   const userPath = detectUserOmoJsonPath(env, fileSystem);
-  const projectPaths = findProjectConfigPathsFarthestFirst(options.cwd, resolveHomeDir(env), fileSystem, ACCOUNT_HOME_DIR);
+  const projectPaths = findProjectConfigPathsFarthestFirst(options.cwd, resolveHomeDir(env), fileSystem, getAccountHomeDir());
   return [
     { path: userPath, scope: "user" },
     ...projectPaths.map((path) => ({ path, scope: "project" }))
   ];
 }
-var MAX_PROJECT_CONFIG_DIRECTORY_DEPTH = 256, ACCOUNT_HOME_DIR;
+var MAX_PROJECT_CONFIG_DIRECTORY_DEPTH = 256, accountHomeDir;
 var init_paths = __esm(() => {
   init_posix_path();
   init_agent_dir_only();
   init_types();
-  ACCOUNT_HOME_DIR = userInfo().homedir;
 });
 
 // packages/omo-config-core/src/loader/resolution.ts
