@@ -101,7 +101,7 @@ export function createHostSessionCancel(deps: HostSessionCancelDeps) {
       let driving = false
       try {
         if (!current()) return deps.cancelPending(record)
-        const end = await firstEnd(port, record, current, handle)
+        const end = await firstEnd(port, record, current, handle, recovering)
         if (!current()) return deps.cancelPending(record)
         if (end.kind !== "ended") {
           if (!ownsPendingStop(record, port.store.load(taskId))) return deps.cancelPending(record)
@@ -154,11 +154,16 @@ async function firstEnd(
   record: TaskRecord,
   current: () => boolean,
   handle?: ManagedChildHandle,
+  recovering = false,
 ): Promise<HostSessionEnd | { readonly kind: "ended"; readonly via: "handle" }> {
   const taskId = record.task_id
   if (handle?.stopWhenReachable !== undefined && handle.hasExited?.() !== true) {
     try {
       await handle.stopWhenReachable()
+      // A stop can settle locally when recovery is still unreachable. Treat that exit as the
+      // proof for cancellation instead of falling through to a host end request that can never
+      // reach a held transport.
+      if (recovering && handle.hasExited?.() === true) return { kind: "ended", via: "handle" }
       // A non-host runner with a deferred stop has no separate daemon session to prove.
       if (!isHostSessionRecord(record)) return { kind: "ended", via: "handle" }
     } catch (error) {
