@@ -23,7 +23,11 @@ type Step = {
   readonly with?: Record<string, unknown>
   readonly env?: Record<string, unknown>
 }
-type Job = { readonly env?: Record<string, unknown>; readonly steps?: readonly Step[] }
+type Job = {
+  readonly env?: Record<string, unknown>
+  readonly permissions?: Record<string, unknown>
+  readonly steps?: readonly Step[]
+}
 
 const TAG_DISPATCH =
   "pushes a release tag only; the publish run it needs is started explicitly with `gh workflow run`, which GITHUB_TOKEN may do"
@@ -107,7 +111,7 @@ describe("credentials of workflow pushes (#16952)", () => {
   })
 
   test("#given pin-bump-goldens #when it pushes the goldens #then its checkout token is the bundle bot App token", () => {
-    const pushes = [...jobs].filter(([id]) => id.startsWith("pin-bump-goldens.yml/"))
+    const pushes = [...jobs].filter(([id]) => id === "pin-bump-goldens.yml/push")
     expect(pushes.length).toBeGreaterThan(0)
     for (const [id, job] of pushes) {
       const steps = job.steps ?? []
@@ -122,6 +126,29 @@ describe("credentials of workflow pushes (#16952)", () => {
         checkouts.map(() => ({ token: `\${{ steps.${appId}.outputs.token }}`, afterApp: true })),
       )
     }
+  })
+
+  test("#given pin-bump-goldens #when it edits the hold label #then both edits use github.token and only the push uses the App token", () => {
+    const workflow = jobsOf("pin-bump-goldens.yml")
+    const record = workflow.record
+    const push = workflow.push
+    expect(record).toBeDefined()
+    expect(push).toBeDefined()
+    const labelEdits = [record, push]
+      .flatMap((job) => job?.steps ?? [])
+      .filter((step) => /gh pr edit .*--(?:add|remove)-label\s+hold/.test(String(step.run ?? "")))
+    expect(labelEdits).toHaveLength(2)
+    expect(labelEdits.map((step) => step.env?.GH_TOKEN)).toEqual(["\${{ github.token }}", "\${{ github.token }}"])
+
+    const recordAppTokens = (record?.steps ?? []).filter((step) => APP_TOKEN_ACTION.test(step.uses ?? ""))
+    expect(recordAppTokens).toHaveLength(0)
+    const pushAppToken = (push?.steps ?? []).filter((step) => APP_TOKEN_ACTION.test(step.uses ?? ""))
+    expect(pushAppToken).toHaveLength(1)
+    expect(pushAppToken[0]?.with).toEqual(
+      expect.objectContaining({ "app-id": APP_ID, "private-key": APP_KEY, "permission-contents": "write" }),
+    )
+    expect(pushAppToken[0]?.with?.["permission-pull-requests"]).toBeUndefined()
+    expect(push?.permissions).toEqual({ contents: "read", issues: "write", "pull-requests": "write" })
   })
 
   test("#given synthetic jobs #when classified #then only GITHUB_TOKEN-only pushes fail to start workflows", () => {
