@@ -62,6 +62,27 @@ function fixture() {
 }
 
 describe("REG-016 atomic Senpi pin bump", () => {
+  test("checkout-less jobs scope every gh invocation to the repository", () => {
+    const workflow = Bun.YAML.parse(
+      readFileSync(new URL("../.github/workflows/pin-bump-goldens.yml", import.meta.url), "utf8"),
+    ) as { jobs: Record<string, { steps?: Array<{ uses?: unknown; run?: unknown }> }> }
+    const checkoutless = Object.entries(workflow.jobs).filter(([, job]) =>
+      !(job.steps ?? []).some((step) => String(step.uses ?? "").startsWith("actions/checkout@")),
+    )
+    const ghInvocations = checkoutless.flatMap(([jobName, job]) =>
+      (job.steps ?? []).flatMap((step) =>
+        String(step.run ?? "")
+          .split("\n")
+          .map((line) => line.trim())
+          .filter((line) => /(^|[;&|])\s*gh\s+/.test(line))
+          .map((line) => ({ jobName, line })),
+      ),
+    )
+    expect(ghInvocations.length).toBeGreaterThan(0)
+    const unscoped = ghInvocations.filter(({ line }) => !/(?:--repo|-R)\s+\"\$GITHUB_REPOSITORY\"/.test(line))
+    expect(unscoped).toEqual([])
+  })
+
   test("pin-bump goldens uses hold labels without GraphQL draft toggles", () => {
     const workflow = Bun.YAML.parse(
       readFileSync(new URL("../.github/workflows/pin-bump-goldens.yml", import.meta.url), "utf8"),
