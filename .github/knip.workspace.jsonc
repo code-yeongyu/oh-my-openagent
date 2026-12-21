@@ -7,6 +7,9 @@
         ".github/scripts/darwin-signature-verify.ts",
         // run by path from publish-platform.yml's instabox-start-watch job (#16569); knip's workflow plugin only defers it
         ".github/scripts/instabox-start-watch.mjs",
+        // Run by computer-p2-pid-route.yml's hosted macOS matrix.
+        "script/qa/computer/probes/hosted-macos-p2-baseline.ts",
+        "script/qa/computer/probes/hosted-macos-p2-pid-route.ts",
       ],
       "ignoreFiles": [
         // pre-existing at origin dev 4686e425b5: a file nothing imports or runs

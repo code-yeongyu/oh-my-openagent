@@ -199,16 +199,21 @@ async function main(): Promise<number> {
     process.stdout.write(text)
     return 0
   } finally {
+    let cleanupError: unknown
     if (offSpaceNeedsRestore && offSpaceFile !== undefined) {
       try {
         await spaceOrder(offSpaceFile, "on")
-      } catch {
-        /* cleanup is best effort */
+      } catch (error) {
+        cleanupError = error
       }
     }
     stopOff?.()
     started?.kill()
     if (scratch !== undefined) rmSync(scratch, { recursive: true, force: true })
+    if (cleanupError !== undefined)
+      throw new Error(
+        `fixture Space restoration failed: ${cleanupError instanceof Error ? cleanupError.message : "unknown error"}`,
+      )
   }
 }
 
