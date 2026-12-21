@@ -1,0 +1,105 @@
+name: Computer P2 PID route (manual, isolated)
+
+on:
+  workflow_dispatch:
+    inputs:
+      consent:
+        description: "Type run-p2 to opt in to the disposable fixture-only PID probe"
+        required: true
+        type: string
+
+permissions:
+  contents: read
+
+concurrency:
+  group: computer-p2-pid-route-${{ github.ref }}
+  cancel-in-progress: false
+
+jobs:
+  probe:
+    if: github.event.inputs.consent == 'run-p2'
+    name: P2 isolated PID route (${{ matrix.os }})
+    strategy:
+      fail-fast: false
+      matrix:
+        os: [macos-15, macos-26]
+    runs-on: ${{ matrix.os }}
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          persist-credentials: false
+      - uses: oven-sh/setup-bun@v2
+        with:
+          bun-version: "1.5.0"
+      - name: Run isolated fixture-only PID route
+        env:
+          PROBE_IMAGE: ${{ matrix.os }}
+          P2_OUT: ${{ runner.temp }}/p2-pid-route
+        run: |
+          set -euo pipefail
+          test "$RUNNER_ENVIRONMENT" = github-hosted
+          mkdir -p "$P2_OUT"
+          bun script/qa/computer/probes/hosted-macos-p2-pid-route.ts > "$RUNNER_TEMP/p2-pid-route.tsv"
+          test "$(wc -l < "$RUNNER_TEMP/p2-pid-route.tsv")" -eq 3
+          cp "$RUNNER_TEMP/p2-pid-route.tsv" "$P2_OUT/p2-pid-route.${{ matrix.os }}.tsv"
+      - name: Upload allowlisted verdict TSV
+        if: always()
+        uses: actions/upload-artifact@v7
+        with:
+          name: p2-pid-route-${{ matrix.os }}
+          path: ${{ runner.temp }}/p2-pid-route/*.tsv
+          if-no-files-found: error
+      - name: Write job summary
+        if: always()
+        shell: bash
+        run: |
+          {
+            echo "### P2 isolated PID route (${{ matrix.os }})"
+            echo "Run: $GITHUB_SERVER_URL/$GITHUB_REPOSITORY/actions/runs/$GITHUB_RUN_ID/attempts/$GITHUB_RUN_ATTEMPT"
+            echo "Only the allowlisted per-image verdict TSV is retained. No generic live runner, permission grant, TCC access, database operation, or raw log is used."
+            if [ -f "$RUNNER_TEMP/p2-pid-route.tsv" ]; then cat "$RUNNER_TEMP/p2-pid-route.tsv"; fi
+          } >> "$GITHUB_STEP_SUMMARY"
+
+  compare:
+    if: always() && github.event.inputs.consent == 'run-p2'
+    needs: [probe]
+    runs-on: ${{ github.repository == 'code-yeongyu/oh-my-openagent' && (github.event_name != 'pull_request' || github.event.pull_request.head.repo.full_name == github.repository) && 'instabox-small' || 'ubuntu-26.04' }}
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          persist-credentials: false
+      - uses: oven-sh/setup-bun@v2
+        with:
+          bun-version: "1.5.0"
+      - uses: actions/download-artifact@v8
+        with:
+          pattern: p2-pid-route-macos-*
+          path: fragments
+      - name: Merge and compare truthful baseline
+        run: |
+          set -euo pipefail
+          test "${{ needs.probe.result }}" = success
+          bun script/qa/computer/probes/hosted-macos-p2-baseline.ts script/qa/computer/probes/hosted-macos-p2-baseline.tsv fragments/*/*.tsv > fresh.tsv
+      - name: Upload merged allowlisted TSV
+        if: always()
+        uses: actions/upload-artifact@v7
+        with:
+          name: p2-pid-route-ledger
+          path: fresh.tsv
+          if-no-files-found: error
+      - name: Write job summary
+        if: always()
+        shell: bash
+        run: |
+          {
+            echo "### P2 PID route comparison"
+            echo "Run: $GITHUB_SERVER_URL/$GITHUB_REPOSITORY/actions/runs/$GITHUB_RUN_ID/attempts/$GITHUB_RUN_ATTEMPT"
+            if [ -s fresh.tsv ]; then
+              echo "The two allowlisted fragments were assembled and compared against the checked-in baseline."
+              cat fresh.tsv
+            else
+              echo "Comparison did not produce a ledger."
+            fi
+          } >> "$GITHUB_STEP_SUMMARY"

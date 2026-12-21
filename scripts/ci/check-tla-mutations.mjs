@@ -375,6 +375,28 @@ const faults = {
       "resolveStopPath",
     ],
   ],
+  "computer-p2-probe-verdict": [
+    [
+      `  if (cells === 0 || measured !== cells) {
+    verdict = "UNMEASURED"
+    return
+  }
+  if (echoes > 0) {
+    verdict = "CONFIRMS"
+    return
+  }`,
+      `  if (echoes > 0) {
+    verdict = "CONFIRMS"
+    return
+  }
+  if (cells === 0 || measured !== cells) {
+    verdict = "UNMEASURED"
+    return
+  }`,
+      "incompleteMatrixNeverConfirms",
+      "decide",
+    ],
+  ],
 }
 
 const { models } = JSON.parse(readFileSync("specs/tla/manifest.json", "utf8"))
