@@ -332,6 +332,17 @@
       "description": "Atomic lock-record publication and minimum grace before reclaiming malformed records"
     },
     {
+      "id": "memory-run-wait",
+      "spec": "specs/tla/memory-run-wait.tla.ts",
+      "watch": [
+        "packages/omo-senpi/src/components/memory/worker/run-sentinel.ts",
+        "packages/omo-senpi/src/components/memory/worker/run-sentinel.test.ts",
+        "packages/omo-senpi/src/components/memory/worker/ledger-deadline-reader.ts",
+        "packages/omo-senpi/src/components/memory/worker/ledger-deadline-reader.test.ts"
+      ],
+      "description": "Queued memory run wait: event-driven outcome publication, bounded recheck, ledger stat short-circuit, dynamic deadline, cancellation and timeout cleanup"
+    },
+    {
       "id": "computer-session-lock-gate",
       "spec": "specs/tla/computer-session-lock-gate.tla.ts",
       "watch": [
