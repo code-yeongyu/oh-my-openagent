@@ -1,195 +1,353 @@
-// #17548 / #17375 / #17354. Computer-use session lock probe + fail-closed input gate + cell stop latch.
-// Models:
-//   - crates/senpi-desktop-safety/src/gate.rs (LockState::{Unlocked, Locked, Unknown}, StopPathReason, gate())
-//   - crates/senpi-desktop-backend-macos/src/screen.rs (screen_lock_state, picture_state)
-//   - crates/senpi-desktop-session/src/session.rs (capabilities().screen_locked vs screen_lock_state)
-//   - crates/omo-computer-session/src/mutate/cell.rs (Cell::Ready / Cell::Stopped latch)
-//
-// Bounds:
-//   lockProbe in {"unlocked", "locked", "unknown"}
-//   stopPath in {"global_fresh", "global_stale", "host_relay_fresh", "none"}
-//   allowHostRelayOnly, suspended, inputGranted, captureGranted, secureInput, coordValid: boolean
-//   cellLatch in {"ready", "stopped_win", "stopped_none"}
+// allow: SIZE_OK - one TLA-ts state machine compiles as a single file and these four lock surfaces share one state space.
+// #17375. A macOS session lock probe has three outcomes: locked, unlocked or
+// unreadable. An unreadable probe must never read as unlocked, never authorize a
+// picture, and never admit input. Capabilities keep the legacy boolean separate
+// from the explicit state; doctor and /computer status resolve both fields and a
+// legacy denied-capture fallback without claiming unlocked. The safety gate runs
+// its checks in one fixed order and the first refusal wins.
+type LockProbe = "locked" | "unlocked" | "unknown"
+type LockState = "unlocked" | "locked" | "unknown"
+type StopPath = "none" | "global" | "host_relay"
+type GlobalFailure = "none" | "accessibility_denied" | "secure_input"
+type StopStatus =
+  | "available"
+  | "accessibility-denied"
+  | "no-global-listener"
+  | "heartbeat-stale"
+  | "host-relay-not-allowed"
+  | "secure-input-active"
+// `skylight-canary-failed` is reported on capabilities.stopReason by the macOS
+// input canary; stop_path_unavailable never returns it.
+type StopPathReason =
+  | "none"
+  | "accessibility-denied"
+  | "no-global-listener"
+  | "heartbeat-stale"
+  | "host-relay-not-allowed"
+  | "skylight-canary-failed"
+  | "secure-input-active"
+type GateOutcome =
+  | "ok"
+  | "suspended"
+  | "stop-path-unavailable"
+  | "permission-denied"
+  | "screen-locked"
+  | "frame-refused"
+  | "invalid-frame"
+  | "identity-changed"
+type FrameIssue = "none" | "refused" | "stale" | "identity-changed"
+type PictureState = "available" | "locked" | "secure-input" | "permission-missing" | "unknown"
+type ExplicitLock = "locked" | "unlocked" | "unknown" | "absent"
+type WireBackend = "quartz" | "unavailable"
+type ResolvedLock = "locked" | "unlocked" | "unknown"
+type Surface = "init" | "screen" | "wire" | "stop" | "gate"
 
-type LockProbe = "unlocked" | "locked" | "unknown"
-type StopPath = "global_fresh" | "global_stale" | "host_relay_fresh" | "none"
-type CellLatch = "ready" | "stopped_win" | "stopped_none"
-type PictureState = "locked" | "secure_input" | "permission_missing" | "unknown" | "available"
-type Decision =
-  | "idle"
-  | "admitted"
-  | "refused_cell_needs_observe"
-  | "refused_suspended"
-  | "refused_stop_path"
-  | "refused_screen_locked"
-  | "refused_permission"
-  | "refused_frame"
+let surface: Surface = "init"
 
-let lockProbe: LockProbe = "unlocked"
-let stopPath: StopPath = "global_fresh"
-let allowHostRelayOnly = false
-let suspended = false
-let inputGranted = true
-let captureGranted = true
+let probe: LockProbe = "unlocked"
 let secureInput = false
-let coordValid = true
-let cellLatch: CellLatch = "ready"
-
-let lastDecision: Decision = "idle"
-let lastAdmittedLock: LockProbe = "unlocked"
-let lastAdmittedStop: StopPath = "global_fresh"
-let lastAdmittedAllowRelay = false
-let lastAdmittedSuspended = false
-let lastAdmittedInputGranted = true
-let lastAdmittedCell: CellLatch = "ready"
-let capScreenLocked = false
-let capLockState: LockProbe = "unlocked"
+let capturePermission = true
+let screenLockState: LockProbe = "unlocked"
+let capabilitiesScreenLocked = false
+let displayCount = 2
+let gateLockFromProbe: LockState = "unlocked"
 let pictureState: PictureState = "available"
-let observedClearedStoppedNone = false
 
-function stopPathAvailable(): boolean {
-  if (stopPath === "none") return false
-  if (stopPath === "global_stale") return false
-  if (stopPath === "host_relay_fresh" && !allowHostRelayOnly) return false
-  return true
+let wireExplicit: ExplicitLock = "unlocked"
+let wireLegacy = false
+let wireBackend: WireBackend = "quartz"
+let wireCapturePermission = true
+let doctorResolved: ResolvedLock = "unlocked"
+let toolResolved: ResolvedLock = "unlocked"
+
+let stopChecked = false
+let stopPath: StopPath = "global"
+let stopHeartbeatFresh = true
+let stopGlobalFailure: GlobalFailure = "none"
+let stopAllowHostRelayOnly = false
+let stopStatus: StopStatus = "available"
+let stopReason: StopPathReason = "none"
+
+let gateStage: 0 | 1 | 2 = 0
+let gateSuspended = false
+let gateStopStatus: StopStatus = "available"
+let gateLock: LockState = "unlocked"
+let gateInputGranted = true
+let gateCoordinate = false
+let gateFrameIssue: FrameIssue = "none"
+let gateOutcome: GateOutcome = "ok"
+
+export function startScreen() {
+  if (surface !== "init") return
+  surface = "screen"
 }
 
-function syncDerived(): void {
-  capLockState = lockProbe
-  capScreenLocked = lockProbe === "locked"
-  if (lockProbe === "locked") {
+// MacScreen::screen_lock_state, session capabilities and picture_state. Capture
+// permission never changes the lock state; it only removes the display count and
+// supplies a definite picture blocker.
+export function readScreen(probeResult: LockProbe, secure: boolean, capture: boolean) {
+  if (surface !== "screen") return
+  probe = probeResult
+  secureInput = secure
+  capturePermission = capture
+  screenLockState = probeResult
+  capabilitiesScreenLocked = probeResult === "locked"
+  displayCount = capture ? 2 : 0
+  gateLockFromProbe = probeResult
+
+  // Locked > SecureInput > PermissionMissing > Unknown > Available.
+  if (probeResult === "locked") {
     pictureState = "locked"
-  } else if (secureInput) {
-    pictureState = "secure_input"
-  } else if (!captureGranted) {
-    pictureState = "permission_missing"
-  } else if (lockProbe === "unknown") {
+  } else if (secure) {
+    pictureState = "secure-input"
+  } else if (!capture) {
+    pictureState = "permission-missing"
+  } else if (probeResult === "unknown") {
     pictureState = "unknown"
   } else {
     pictureState = "available"
   }
 }
 
-export function setLockProbe(next: LockProbe): void {
-  if (lockProbe === next) return
-  lockProbe = next
-  syncDerived()
+export function startWire() {
+  if (surface !== "init") return
+  surface = "wire"
 }
 
-export function setStopPath(next: StopPath): void {
-  if (stopPath === next) return
-  stopPath = next
-}
+// computer-use-doctor.js resolveScreenLock and senpi-desktop-tool describeScreenLock.
+export function resolveWire(explicit: ExplicitLock, legacy: boolean, backend: WireBackend, capture: boolean) {
+  if (surface !== "wire") return
+  wireExplicit = explicit
+  wireLegacy = legacy
+  wireBackend = backend
+  wireCapturePermission = capture
 
-export function toggleHostRelayPolicy(): void {
-  allowHostRelayOnly = !allowHostRelayOnly
-}
-
-export function toggleSuspended(): void {
-  suspended = !suspended
-}
-
-export function toggleInputGranted(): void {
-  inputGranted = !inputGranted
-}
-
-export function toggleCaptureGranted(): void {
-  captureGranted = !captureGranted
-  syncDerived()
-}
-
-export function toggleSecureInput(): void {
-  secureInput = !secureInput
-  syncDerived()
-}
-
-export function toggleCoordValid(): void {
-  coordValid = !coordValid
-}
-
-export function attemptMutate(isCoordinate: boolean, outcomeStops: boolean, hasWindow: boolean): void {
-  if (cellLatch !== "ready") {
-    lastDecision = "refused_cell_needs_observe"
-    return
-  }
-  if (suspended) {
-    lastDecision = "refused_suspended"
-    return
-  }
-  if (!stopPathAvailable()) {
-    lastDecision = "refused_stop_path"
-    return
-  }
-  if (lockProbe === "locked" || lockProbe === "unknown") {
-    lastDecision = "refused_screen_locked"
-    return
-  }
-  if (!inputGranted) {
-    lastDecision = "refused_permission"
-    return
-  }
-  if (isCoordinate && !coordValid) {
-    lastDecision = "refused_frame"
-    return
+  if (explicit !== "absent") {
+    doctorResolved = explicit === (legacy ? "locked" : "unlocked") ? explicit : "unknown"
+  } else if (backend === "unavailable" || (backend === "quartz" && !capture && !legacy)) {
+    doctorResolved = "unknown"
+  } else {
+    doctorResolved = legacy ? "locked" : "unlocked"
   }
 
-  lastDecision = "admitted"
-  lastAdmittedLock = lockProbe
-  lastAdmittedStop = stopPath
-  lastAdmittedAllowRelay = allowHostRelayOnly
-  lastAdmittedSuspended = suspended
-  lastAdmittedInputGranted = inputGranted
-  lastAdmittedCell = cellLatch
-
-  if (outcomeStops) {
-    cellLatch = hasWindow ? "stopped_win" : "stopped_none"
+  if (explicit !== "absent") {
+    if (explicit === (legacy ? "locked" : "unlocked")) {
+      toolResolved = legacy ? "locked" : "unlocked"
+    } else {
+      toolResolved = "unknown"
+    }
+  } else if (backend === "unavailable" || (backend === "quartz" && !capture && !legacy)) {
+    toolResolved = "unknown"
+  } else {
+    toolResolved = legacy ? "locked" : "unlocked"
   }
 }
 
-export function observeTarget(matchesWindow: boolean): void {
-  if (cellLatch === "stopped_win" && matchesWindow) {
-    cellLatch = "ready"
-  } else if (cellLatch === "stopped_none" && matchesWindow) {
-    observedClearedStoppedNone = false
+export function startStopPath() {
+  if (surface !== "init") return
+  surface = "stop"
+}
+
+// SupervisorStatus::stop_path_unavailable
+export function resolveStopPath(
+  activeStopPath: StopPath,
+  heartbeatFresh: boolean,
+  globalFailure: GlobalFailure,
+  allowHostRelayOnly: boolean,
+) {
+  if (surface !== "stop" || stopChecked) return
+  stopPath = activeStopPath
+  stopHeartbeatFresh = heartbeatFresh
+  stopGlobalFailure = globalFailure
+  stopAllowHostRelayOnly = allowHostRelayOnly
+  if (activeStopPath === "none") {
+    if (globalFailure === "accessibility_denied") stopReason = "accessibility-denied"
+    else if (globalFailure === "secure_input") stopReason = "secure-input-active"
+    else stopReason = "no-global-listener"
+  } else if (activeStopPath === "host_relay" && !allowHostRelayOnly) {
+    if (globalFailure === "accessibility_denied") stopReason = "accessibility-denied"
+    else if (globalFailure === "secure_input") stopReason = "secure-input-active"
+    else stopReason = "host-relay-not-allowed"
+  } else if (!heartbeatFresh) {
+    stopReason = "heartbeat-stale"
+  } else {
+    stopReason = "none"
   }
+  stopStatus = stopReason === "none" ? "available" : stopReason
+  stopChecked = true
 }
 
-export function startNewCell(): void {
-  if (cellLatch === "ready") return
-  cellLatch = "ready"
+export function resetStopPath() {
+  if (surface !== "stop" || !stopChecked) return
+  stopPath = "global"
+  stopHeartbeatFresh = true
+  stopGlobalFailure = "none"
+  stopAllowHostRelayOnly = false
+  stopStatus = "available"
+  stopReason = "none"
+  stopChecked = false
 }
 
-export function failClosedOnLockedOrUnknown(): boolean {
-  return lastDecision !== "admitted" || lastAdmittedLock === "unlocked"
+export function startGate() {
+  if (surface !== "init") return
+  surface = "gate"
 }
 
-export function failClosedOnStopPathAndSuspension(): boolean {
-  return (
-    lastDecision !== "admitted" ||
-    (!lastAdmittedSuspended &&
-      (lastAdmittedStop === "global_fresh" || (lastAdmittedStop === "host_relay_fresh" && lastAdmittedAllowRelay)))
-  )
+// gate(): suspension, stop path, lock, input permission, then coordinate frame
+// checks. Unknown lock is fail-closed with Locked.
+export function setGateSupervisor(suspension: boolean, stop: StopStatus) {
+  if (surface !== "gate" || gateStage !== 0) return
+  gateSuspended = suspension
+  gateStopStatus = stop
+  gateStage = 1
 }
 
-export function failClosedOnDeniedInput(): boolean {
-  return lastDecision !== "admitted" || lastAdmittedInputGranted
+export function requestGate(lock: LockState, grant: boolean, coordinate: boolean, frame: FrameIssue) {
+  if (surface !== "gate" || gateStage !== 1) return
+  gateLock = lock
+  gateInputGranted = grant
+  gateCoordinate = coordinate
+  gateFrameIssue = frame
+
+  if (gateSuspended) {
+    gateOutcome = "suspended"
+  } else if (gateStopStatus !== "available") {
+    gateOutcome = gateStopStatus === "accessibility-denied" ? "permission-denied" : "stop-path-unavailable"
+  } else if (lock !== "unlocked") {
+    gateOutcome = "screen-locked"
+  } else if (!grant) {
+    gateOutcome = "permission-denied"
+  } else if (coordinate && frame === "refused") {
+    gateOutcome = "frame-refused"
+  } else if (coordinate && frame === "stale") {
+    gateOutcome = "invalid-frame"
+  } else if (coordinate && frame === "identity-changed") {
+    gateOutcome = "identity-changed"
+  } else {
+    gateOutcome = "ok"
+  }
+  gateStage = 2
 }
 
-export function failClosedOnStoppedCell(): boolean {
-  return lastDecision !== "admitted" || lastAdmittedCell === "ready"
+export function resetGate() {
+  if (surface !== "gate" || gateStage !== 2) return
+  gateSuspended = false
+  gateStopStatus = "available"
+  gateLock = "unlocked"
+  gateInputGranted = true
+  gateCoordinate = false
+  gateFrameIssue = "none"
+  gateOutcome = "ok"
+  gateStage = 0
 }
 
-export function unknownLockDistinguishedFromUnlocked(): boolean {
-  return (
-    !(lockProbe === "unknown" && capLockState === "unlocked") &&
-    (lockProbe === "locked" ? capScreenLocked : !capScreenLocked)
-  )
-}
+export const capabilitiesLegacyMatchesExplicitLock = () => capabilitiesScreenLocked === (screenLockState === "locked")
+export const deniedCaptureKeepsLockState = () =>
+  capturePermission ||
+  (screenLockState === probe && displayCount === 0 && capabilitiesScreenLocked === (probe === "locked"))
+export const admissionLockMirrorsProbe = () =>
+  (gateLockFromProbe === "unknown") === (probe === "unknown") &&
+  (gateLockFromProbe === "locked") === (probe === "locked")
 
-export function pictureAvailableRequiresUnlockedAndCapture(): boolean {
-  return pictureState !== "available" || (lockProbe === "unlocked" && captureGranted && !secureInput)
-}
+export const pictureOnlyAvailableWhenUnlockedAndUnblocked = () =>
+  pictureState !== "available" || (probe === "unlocked" && !secureInput && capturePermission)
+export const lockedProbeReportsLockedPicture = () => probe !== "locked" || pictureState === "locked"
+export const unreadableLockWithNoBlockerIsUnknown = () =>
+  !(probe === "unknown" && !secureInput && capturePermission) || pictureState === "unknown"
+export const secureInputOutranksUnreadableLock = () =>
+  !(probe === "unknown" && secureInput) || pictureState === "secure-input"
+export const permissionMissingOutranksUnreadableLock = () =>
+  !(probe === "unknown" && !secureInput && !capturePermission) || pictureState === "permission-missing"
 
-export function stoppedNoneNeverClearedByObserve(): boolean {
-  return !observedClearedStoppedNone
-}
+export const doctorAndToolAgree = () => doctorResolved === toolResolved
+export const consistentExplicitFieldsResolve = () =>
+  wireExplicit === "absent" ||
+  wireLegacy !== (wireExplicit === "locked") ||
+  (doctorResolved === wireExplicit && toolResolved === wireExplicit)
+export const contradictoryLockFieldsResolveUnknown = () =>
+  wireExplicit === "absent" ||
+  wireLegacy === (wireExplicit === "locked") ||
+  (doctorResolved === "unknown" && toolResolved === "unknown")
+export const legacyQuartzDeniedFalseIsUnknown = () =>
+  !(wireExplicit === "absent" && wireBackend === "quartz" && !wireCapturePermission && !wireLegacy) ||
+  (doctorResolved === "unknown" && toolResolved === "unknown")
+export const unavailableBackendIsUnknown = () =>
+  !(wireExplicit === "absent" && wireBackend === "unavailable") ||
+  (doctorResolved === "unknown" && toolResolved === "unknown")
+export const unlockedStatusNeedsUnlockedEvidence = () =>
+  doctorResolved !== "unlocked" ||
+  (!wireLegacy && (wireExplicit !== "absent" || (wireBackend === "quartz" && wireCapturePermission)))
+export const lockedStatusNeedsLegacyTrue = () => doctorResolved !== "locked" || wireLegacy
+
+export const stopStatusMatchesReason = () => stopStatus === (stopReason === "none" ? "available" : stopReason)
+export const noGlobalListenerReason = () =>
+  !(stopPath === "none" && stopGlobalFailure === "none") || stopReason === "no-global-listener"
+export const globalFailureBeatsStopPathPolicy = () =>
+  stopGlobalFailure === "none" ||
+  !(stopPath === "none" || (stopPath === "host_relay" && !stopAllowHostRelayOnly)) ||
+  stopReason === (stopGlobalFailure === "accessibility_denied" ? "accessibility-denied" : "secure-input-active")
+export const hostRelayNeedsOptIn = () =>
+  !(stopPath === "host_relay" && !stopAllowHostRelayOnly && stopGlobalFailure === "none") ||
+  stopReason === "host-relay-not-allowed"
+export const staleHeartbeatFailsAuthorizingPath = () =>
+  !((stopPath === "global" || (stopPath === "host_relay" && stopAllowHostRelayOnly)) && !stopHeartbeatFresh) ||
+  stopReason === "heartbeat-stale"
+export const freshAuthorizingPathIsAvailable = () =>
+  !((stopPath === "global" || (stopPath === "host_relay" && stopAllowHostRelayOnly)) && stopHeartbeatFresh) ||
+  stopReason === "none"
+
+export const suspendedOutranksEveryOtherCheck = () => gateStage !== 2 || !gateSuspended || gateOutcome === "suspended"
+export const stopPathOutranksLockAndPermission = () =>
+  gateStage !== 2 ||
+  !(!gateSuspended && gateStopStatus !== "available") ||
+  gateOutcome === (gateStopStatus === "accessibility-denied" ? "permission-denied" : "stop-path-unavailable")
+export const stopPathOutcomeMatchesStatus = () =>
+  gateStage !== 2 ||
+  ((gateStopStatus !== "accessibility-denied" || gateSuspended || gateOutcome === "permission-denied") &&
+    (gateStopStatus === "available" ||
+      gateStopStatus === "accessibility-denied" ||
+      gateSuspended ||
+      gateOutcome === "stop-path-unavailable"))
+export const lockRefusesLockedAndUnknownStates = () =>
+  gateStage !== 2 ||
+  !(!gateSuspended && gateStopStatus === "available" && gateLock !== "unlocked") ||
+  gateOutcome === "screen-locked"
+export const permissionPrecedesFrameChecks = () =>
+  gateStage !== 2 ||
+  !(!gateSuspended && gateStopStatus === "available" && gateLock === "unlocked" && !gateInputGranted) ||
+  gateOutcome === "permission-denied"
+export const coordinateFrameChecksRunInOrder = () =>
+  gateStage !== 2 ||
+  !(
+    !gateSuspended &&
+    gateStopStatus === "available" &&
+    gateLock === "unlocked" &&
+    gateInputGranted &&
+    gateCoordinate
+  ) ||
+  gateOutcome ===
+    (gateFrameIssue === "refused"
+      ? "frame-refused"
+      : gateFrameIssue === "stale"
+        ? "invalid-frame"
+        : gateFrameIssue === "identity-changed"
+          ? "identity-changed"
+          : "ok")
+export const nonCoordinateSkipsFrameChecks = () =>
+  gateStage !== 2 ||
+  !(
+    !gateSuspended &&
+    gateStopStatus === "available" &&
+    gateLock === "unlocked" &&
+    gateInputGranted &&
+    !gateCoordinate
+  ) ||
+  gateOutcome === "ok"
+export const gateAllowsOnlyWhenEveryCheckPasses = () =>
+  gateStage !== 2 ||
+  gateOutcome !== "ok" ||
+  (!gateSuspended &&
+    gateStopStatus === "available" &&
+    gateLock === "unlocked" &&
+    gateInputGranted &&
+    (!gateCoordinate || gateFrameIssue === "none"))
