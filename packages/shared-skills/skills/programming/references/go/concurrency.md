@@ -63,7 +63,7 @@ func RequestID(ctx context.Context) string {
 
 ```go
 ctx, cancel := context.WithTimeout(ctx, 5*time.Second)
-defer cancel()  // ← MUST be deferred. fatcontext linter catches misses.
+defer cancel()  // MUST be deferred; govet's lostcancel check catches misses.
 
 if err := slow(ctx); err != nil { ... }
 ```
@@ -310,13 +310,15 @@ type Service struct {
 }
 
 // Tests
-import "github.com/benbjohnson/clock"
-fake := clock.NewMock()
-fake.Set(time.Date(2026, 1, 1, 0, 0, 0, 0, time.UTC))
-svc := &Service{clock: fake}
+type fakeClock struct{ now time.Time }
+func (c fakeClock) Now() time.Time { return c.now }
+
+svc := &Service{clock: fakeClock{now: time.Date(2026, 1, 1, 0, 0, 0, 0, time.UTC)}}
 ```
 
 **Never call `time.Now()` in domain or service code.** The `time` package becomes a hidden dependency — tests become flaky, retries become time-of-day-dependent, expirations cannot be tested.
+
+For timers, tickers and sleeps, run the test inside `synctest.Test` (`testing/synctest`): time is virtual there and `synctest.Wait` settles goroutines.
 
 `time.Sleep` in production code is a code smell. Use:
 - `time.NewTicker` for periodic work (and a `<-ctx.Done()` exit).

@@ -103,6 +103,17 @@
       "description": "Preserve the other watch and balance pooled holds through recovery and stop"
     },
     {
+      "id": "remote-watch-detach",
+      "spec": "specs/tla/remote-watch-detach.tla.ts",
+      "watch": [
+        "packages/omo-senpi/src/components/thread/remote/remote-watch.ts",
+        "packages/omo-senpi/src/components/thread/remote/attach-pool.ts",
+        "packages/omo-senpi/src/components/thread/remote/watch-queue.ts",
+        "packages/device-service-core/src/remote-attach.ts"
+      ],
+      "description": "Release stopped listeners without losing live or late end notifications on a shared detach promise"
+    },
+    {
       "id": "remote-watch-backlog",
       "spec": "specs/tla/remote-watch-backlog.tla.ts",
       "watch": [
@@ -279,16 +290,13 @@
       "description": "Initial memory pulls on restart and remote edits between the first pull and event subscription"
     },
     {
-      "id": "team-lock-publish",
-      "spec": "specs/tla/team-lock-publish.tla.ts",
+      "id": "lsp-daemon-lock",
+      "spec": "specs/tla/lsp-daemon-lock.tla.ts",
       "watch": [
-        "packages/team-core/src/team-state-store/lock-publish.ts",
-        "packages/team-core/src/team-state-store/lock-record.ts",
-        "packages/team-core/src/team-state-store/locks.ts",
-        "packages/team-core/src/team-state-store/locks.test.ts",
-        "packages/team-core/src/team-state-store/locks-exclusion.test.ts"
+        "packages/lsp-daemon/src/lock.ts",
+        "packages/lsp-daemon/test/lock.test.ts"
       ],
-      "description": "Atomic lock-record publication and minimum grace before reclaiming malformed records"
+      "description": "Atomic lock publication, single-owner acquisition and identity-safe release"
     },
     {
       "id": "team-tasklist-update",
@@ -299,6 +307,18 @@
         "packages/team-core/src/team-tasklist/claim.ts"
       ],
       "description": "Serialize task status read-validate-write transitions so deletion cannot be followed by a stale resurrection"
+    },
+    {
+      "id": "team-lock-publish",
+      "spec": "specs/tla/team-lock-publish.tla.ts",
+      "watch": [
+        "packages/team-core/src/team-state-store/lock-publish.ts",
+        "packages/team-core/src/team-state-store/lock-record.ts",
+        "packages/team-core/src/team-state-store/locks.ts",
+        "packages/team-core/src/team-state-store/locks.test.ts",
+        "packages/team-core/src/team-state-store/locks-exclusion.test.ts"
+      ],
+      "description": "Atomic lock-record publication and minimum grace before reclaiming malformed records"
     }
   ]
 }
