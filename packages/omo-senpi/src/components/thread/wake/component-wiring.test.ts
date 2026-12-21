@@ -236,6 +236,7 @@ describe("the process wake and the thread registrations it outlives", () => {
       delivery: { kind: "follow_up", waiting_on: { kind: "wake" } },
     })
     expect(await woken).toMatchObject({ kind: "open" })
+    await next.dispatch("session_shutdown", { type: "session_shutdown", reason: "new" }, { mode: "tui" })
   })
 })
 
