@@ -4,7 +4,9 @@ import type * as YamlNS from "js-yaml"
 let cachedYaml: typeof YamlNS | undefined
 function loadYaml(): typeof YamlNS {
   if (cachedYaml === undefined) {
-    cachedYaml = (typeof require === "function" ? require("js-yaml") : createRequire(import.meta.url)("js-yaml")) as typeof YamlNS
+    cachedYaml = (
+      typeof require === "function" ? require("js-yaml") : createRequire(import.meta.url)("js-yaml")
+    ) as typeof YamlNS
   }
   return cachedYaml
 }

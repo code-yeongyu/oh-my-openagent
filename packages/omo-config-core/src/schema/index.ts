@@ -33,7 +33,9 @@ export { unwrapLazySchema }
 let cachedEager: typeof Eager | undefined
 function loadEager(): typeof Eager {
   if (cachedEager === undefined) {
-    cachedEager = (typeof require === "function" ? require("./eager") : createRequire(import.meta.url)("./eager")) as typeof Eager
+    cachedEager = (
+      typeof require === "function" ? require("./eager") : createRequire(import.meta.url)("./eager")
+    ) as typeof Eager
   }
   return cachedEager
 }
