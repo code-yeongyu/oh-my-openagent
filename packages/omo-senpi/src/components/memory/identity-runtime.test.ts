@@ -669,6 +669,79 @@ describe("memory identity runtime agent-dir resolution", () => {
     30_000,
   )
 
+  test.skipIf(process.platform !== "darwin")(
+    "#given the identity runtime's Darwin sandbox #when the Seatbelt profile is rendered #then the worktree is writable and the parent repo is not writable",
+    async () => {
+      // given
+      const root = await mkdtemp(join(tmpdir(), "omo-memory-parent-repo-sandbox-"))
+      roots.push(root)
+      const paths = buildIdentityPaths(root, "agent-parent-repo")
+      await Promise.all(
+        [paths.repo, paths.transcripts, paths.reflection, paths.reflectionSessions, paths.worktrees].map((path) =>
+          mkdir(path, { recursive: true }),
+        ),
+      )
+      const binDir = join(root, "bin")
+      await mkdir(binDir)
+      for (const name of ["sandbox-exec", "senpi-fake"]) {
+        const exe = join(binDir, name)
+        await writeFile(exe, "#!/bin/sh\nexit 0\n")
+        await chmod(exe, 0o755)
+      }
+      const identity = createMemoryIdentityContext({
+        identity: "agent-parent-repo",
+        identityPaths: paths,
+        binding: { identity: "agent-parent-repo", repoPathHash: "hash", boundAt: 1 },
+      })
+      const previousPath = process.env.PATH
+      process.env.PATH = `${binDir}:${previousPath ?? ""}`
+
+      try {
+        const runtime = createIdentityRuntime(identity, {
+          loadConfig: () => loadedMemoryConfig(memorySettings()),
+          cwd: () => root,
+          resolveModelRegistry: () => undefined,
+          resolveAgentDir: () => join(root, "agent-dir"),
+        })
+        const sandbox = (runtime.runner as unknown as { options: { sandbox: ReflectionSandbox } }).options.sandbox
+
+        // when
+        const transformed = await sandbox({
+          runId: "reflection-run-parent-repo",
+          attempt: 1,
+          hardDeadlineAt: Date.now() + 10_000,
+          category: "quick",
+          conversationIds: ["conversation-a"],
+          model: "fixture/model",
+          command: join(binDir, "senpi-fake"),
+          args: [],
+          cwd: paths.worktrees,
+          env: { PATH: "" },
+          detached: true,
+          paths: {
+            sessionDir: paths.reflectionSessions,
+            worktree: paths.worktrees,
+            gitCommonDir: paths.repo,
+            transcript: join(paths.transcripts, "transcript.json"),
+            persona: join(paths.reflectionSessions, "persona.md"),
+            prompt: join(paths.reflectionSessions, "prompt.md"),
+            commitMessage: join(paths.reflectionSessions, "commit-message.txt"),
+          },
+        })
+        const profile = transformed.args[1] ?? ""
+
+        // then
+        expect(profile).toContain(`(allow file-write* (subpath ${JSON.stringify(realpathSync(paths.worktrees))}))`)
+        expect(profile).not.toMatch(
+          new RegExp(`\\(allow file-write\\*[^\\n]*\\(subpath ${JSON.stringify(realpathSync(paths.repo))}\\)\\)`),
+        )
+      } finally {
+        if (previousPath === undefined) delete process.env.PATH
+        else process.env.PATH = previousPath
+      }
+    },
+  )
+
   test.skipIf(process.platform !== "darwin" && process.platform !== "linux")(
     "#given a rendered reflection sandbox #when only SENPI_CODING_AGENT_DIR is set #then the agent-dir runtimeWrites grant equals the resolved agent dir",
     async () => {

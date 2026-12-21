@@ -110,7 +110,6 @@ export function createIdentityRuntime(
       const transform = buildSandboxTransform({
         policy: reflection.sandbox as SandboxPolicy,
         worktreeDir: identity.identityPaths.worktrees,
-        gitCommonDir: identity.identityPaths.repo,
         payloadPaths: [identity.identityPaths.transcripts],
         runtimeWrites: [
           identity.identityPaths.reflectionSessions,

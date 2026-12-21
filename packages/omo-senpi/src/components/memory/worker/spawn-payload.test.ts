@@ -4,6 +4,7 @@ import { mkdtemp, mkdir, readFile, writeFile } from "node:fs/promises"
 import { tmpdir } from "node:os"
 import { join } from "node:path"
 import { GitMemoryRepo, createReflectionWorktree, discardReflectionWorktree } from "@oh-my-opencode/memory-core"
+import { CHILD_WRITE_GUARD_FILENAME, CHILD_WRITE_GUARD_SOURCE } from "./child-write-guard"
 import { prepareReflectionSpawn } from "./spawn-payload"
 import { rmEfaultTolerant } from "../teardown.test-support"
 
@@ -12,7 +13,7 @@ afterEach(async () => {
   await Promise.all(roots.splice(0).map((root) => rmEfaultTolerant(root, { recursive: true, force: true })))
 })
 
-async function payload(dream: boolean) {
+async function payload(dream: boolean, options: { readonly loadExtensions?: true } = {}) {
   const root = realpathSync.native(await mkdtemp(join(tmpdir(), "memory-audit-payload-")))
   roots.push(root)
   const repo = new GitMemoryRepo({ dir: join(root, "repo"), agentId: "audit-fixture" })
@@ -45,6 +46,7 @@ async function payload(dream: boolean) {
       peoplePolicy: { enabled: false, max_entries: 40, max_entry_chars: 200 },
       systemTokenBudget: 30000,
       systemTokenTarget: 24000,
+      ...options,
     })
     return { prepared, parentRepo: repo.dir }
   } finally {
@@ -71,6 +73,26 @@ test("#given a reflection or dream run #when it starts #then the child gets memo
     const tools = prepared.args[prepared.args.indexOf("--tools") + 1]
     expect(tools?.split(",").sort()).toEqual(["edit", "find", "grep", "ls", "read", "write"])
   }
+})
+
+test("#given a reflection or dream run #when it starts #then the child loads the write guard that keeps its edits inside MEMORY_DIR (#17576)", async () => {
+  for (const dream of [false, true]) {
+    const { prepared } = await payload(dream)
+    const guard = prepared.args[prepared.args.indexOf("-e") + 1]
+    expect(guard).toBe(join(prepared.paths.sessionDir, CHILD_WRITE_GUARD_FILENAME))
+    expect(await readFile(guard ?? "", "utf8")).toBe(CHILD_WRITE_GUARD_SOURCE)
+    expect(prepared.args).toContain("--no-extensions")
+    expect(prepared.env.MEMORY_DIR).toBe(prepared.paths.worktree)
+    expect(prepared.env.COMMIT_MESSAGE_PATH).toBe(prepared.paths.commitMessage)
+  }
+})
+
+test("#given a model only an extension-registered provider serves #when the child starts with extensions #then it still loads the write guard", async () => {
+  const { prepared } = await payload(false, { loadExtensions: true })
+  expect(prepared.args).not.toContain("--no-extensions")
+  expect(prepared.args[prepared.args.indexOf("-e") + 1]).toBe(
+    join(prepared.paths.sessionDir, CHILD_WRITE_GUARD_FILENAME),
+  )
 })
 
 test("#given a reflection run #when it starts #then audit input is absent", async () => {

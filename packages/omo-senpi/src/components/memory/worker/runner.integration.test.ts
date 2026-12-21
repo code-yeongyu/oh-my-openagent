@@ -6,6 +6,7 @@ import { GitMemoryRepo } from "@oh-my-opencode/memory-core"
 
 import { OmoMemorySettingsSchema, type OmoConfig } from "@oh-my-opencode/omo-config-core"
 
+import { CHILD_WRITE_GUARD_FILENAME } from "./child-write-guard"
 import { REFLECTION_COMPLETION_ENTRY_TYPE, REFLECTION_LAUNCHED_ENTRY_TYPE } from "./completion"
 import { harness, assertWorktreesClean, cleanupRunnerHarnesses } from "./runner-integration.test-support"
 import { restoreEnvironment } from "../../../../../../test-support/environment-integrity"
@@ -181,6 +182,8 @@ describe("SenpiSubprocessRunner integration", () => {
       "--tools",
       "read,grep,find,ls,edit,write",
       "--no-extensions",
+      "-e",
+      join(spawn?.paths.sessionDir ?? "", CHILD_WRITE_GUARD_FILENAME),
       "--no-skills",
       "--no-prompt-templates",
       "--no-context-files",

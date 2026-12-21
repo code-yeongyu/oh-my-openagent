@@ -12,6 +12,7 @@ import {
 import { estimateSystemTokens } from "../commands/tokens"
 import type { PrepareReflectionSpawnInput, ReflectionSpawnArgs, ReflectionSpawnPaths } from "./spawn-types"
 import { CHILD_COMMIT_MESSAGE_FILENAME } from "./child-edits-commit"
+import { CHILD_WRITE_GUARD_FILENAME, CHILD_WRITE_GUARD_SOURCE } from "./child-write-guard"
 import { withoutRepositoryCredentials } from "./child-credential-env"
 import { resolveMemoryChildLaunch, withoutForeignPackageDirEnv } from "./senpi-command"
 import { OMO_SENPI_DISABLED_ENV } from "../../../extension/disable-env"
@@ -23,6 +24,7 @@ export async function prepareReflectionSpawn(input: PrepareReflectionSpawnInput)
   const persona = join(sessionDir, "reflection-persona.md")
   const prompt = join(sessionDir, "reflection-task.md")
   const commitMessage = join(sessionDir, CHILD_COMMIT_MESSAGE_FILENAME)
+  const writeGuard = join(sessionDir, CHILD_WRITE_GUARD_FILENAME)
   const isDream = input.run.request.trigger === "dream"
   if (isDream && (input.systemTokenBudget === undefined || input.systemTokenTarget === undefined)) {
     throw new TypeError("dream spawn requires a system token budget and target")
@@ -49,6 +51,7 @@ export async function prepareReflectionSpawn(input: PrepareReflectionSpawnInput)
     transcript,
     persona,
     prompt,
+    writeGuard,
     ...(tokenBudget === undefined ? [] : [tokenBudget.path]),
     ...(dreamPaths === undefined ? [] : Object.values(dreamPaths)),
   ]
@@ -74,6 +77,7 @@ export async function prepareReflectionSpawn(input: PrepareReflectionSpawnInput)
     ),
     writeFile(persona, isDream ? loadDreamPersona().markdown : loadReflectionPersona().markdown, "utf8"),
     writeFile(prompt, buildTaskPrompt(input.run, input.worktree.dir, transcript, commitMessage), "utf8"),
+    writeFile(writeGuard, CHILD_WRITE_GUARD_SOURCE, "utf8"),
     ...(tokenBudget === undefined ? [] : [writeSystemTokenEstimate(input.worktree.dir, tokenBudget.path)]),
     ...(dreamPaths === undefined
       ? []
@@ -158,7 +162,8 @@ export async function prepareReflectionSpawn(input: PrepareReflectionSpawnInput)
   // --session-dir isolates JSONL storage; --model/--thinking select the category result; @file
   // loads the mechanics prompt as the initial non-interactive message. --no-model-fallback pins that
   // model (a named --model alone may still fall back, senpi#8416): the runner walks the category's
-  // candidates itself across attempts and records each attempt's model (#13243).
+  // candidates itself across attempts and records each attempt's model (#13243). -e loads the write guard
+  // (child-write-guard.ts) in both modes: an explicit extension path still loads under --no-extensions.
   const args = [
     "-p",
     "--system-prompt",
@@ -166,6 +171,8 @@ export async function prepareReflectionSpawn(input: PrepareReflectionSpawnInput)
     "--tools",
     REFLECTION_CHILD_TOOLS,
     ...(input.loadExtensions === true ? [] : ["--no-extensions"]),
+    "-e",
+    writeGuard,
     "--no-skills",
     "--no-prompt-templates",
     "--no-context-files",
@@ -208,7 +215,8 @@ export async function prepareReflectionSpawn(input: PrepareReflectionSpawnInput)
 
 // Least privilege (#16172): the personas inspect the transcript and memory tree (read/grep/find/ls) and
 // edit or create notes and skills (edit/write). There is no shell, so the child can run no git, CLI or
-// script; the parent commits its edits (child-edits-commit.ts). The child never forks the parent
+// script; the parent commits its edits (child-edits-commit.ts). edit/write reach only MEMORY_DIR and
+// COMMIT_MESSAGE_PATH (child-write-guard.ts, #17576). The child never forks the parent
 // session: it gets the transcript as a data file, not as a conversation to continue.
 const REFLECTION_CHILD_TOOLS = "read,grep,find,ls,edit,write"
 
