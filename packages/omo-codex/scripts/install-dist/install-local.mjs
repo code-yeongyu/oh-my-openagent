@@ -1,5 +1,5 @@
 #!/usr/bin/env node
-// omo-codex-install:1d8e8451703f1939c2f7fe4ec371a1d73a7df1864f2c49c6fe3da768e1f94e36:3aaf4892d4d9e7580f1b90eed70b36a280bcda9f0743ba534a73d47918aacd46
+// omo-codex-install:2aff1b960162ba5b13353bea098fcabcf820663bf1972b892185ff3fa73b892f:5a9353c33d57a674dcf1e01f006bab7ae69da029c2e28106f8b7afef68ebd04d
 var __esm = (fn, res, err) => () => {
   if (fn)
     try {
@@ -9341,6 +9341,72 @@ var init_writer2 = __esm(() => {
 var init_merge2 = () => {};
 
 // packages/omo-config-core/src/migration/types.ts
+import { linkSync } from "node:fs";
+import { randomUUID } from "node:crypto";
+function createMigrationFileSystem(hooks) {
+  return {
+    ...DEFAULT_WRITE_FILE_SYSTEM,
+    removeIfContentsMatchSync: (path, expected) => {
+      const tombstone = `${path}.removing-${randomUUID()}`;
+      try {
+        DEFAULT_WRITE_FILE_SYSTEM.renameSync(path, tombstone);
+      } catch (error) {
+        if (error instanceof Error && Reflect.get(error, "code") === "ENOENT")
+          return false;
+        throw error;
+      }
+      if (DEFAULT_WRITE_FILE_SYSTEM.readFileSync(tombstone, "utf-8") === expected) {
+        DEFAULT_WRITE_FILE_SYSTEM.unlinkSync(tombstone);
+        return true;
+      }
+      hooks?.beforeRestore?.(path, "remove-mismatch");
+      try {
+        linkSync(tombstone, path);
+      } catch (error) {
+        if (!(error instanceof Error) || Reflect.get(error, "code") !== "EEXIST")
+          throw error;
+      } finally {
+        DEFAULT_WRITE_FILE_SYSTEM.unlinkSync(tombstone);
+      }
+      return false;
+    },
+    replaceIfContentsMatchSync: (path, expected, content) => {
+      const tombstone = `${path}.replacing-${randomUUID()}`;
+      try {
+        DEFAULT_WRITE_FILE_SYSTEM.renameSync(path, tombstone);
+      } catch (error) {
+        if (error instanceof Error && Reflect.get(error, "code") === "ENOENT")
+          return false;
+        throw error;
+      }
+      if (DEFAULT_WRITE_FILE_SYSTEM.readFileSync(tombstone, "utf-8") !== expected) {
+        hooks?.beforeRestore?.(path, "replace-mismatch");
+        try {
+          linkSync(tombstone, path);
+        } catch (error) {
+          if (!(error instanceof Error) || Reflect.get(error, "code") !== "EEXIST")
+            throw error;
+        } finally {
+          DEFAULT_WRITE_FILE_SYSTEM.unlinkSync(tombstone);
+        }
+        return false;
+      }
+      DEFAULT_WRITE_FILE_SYSTEM.writeFileSync(tombstone, content, "utf-8");
+      hooks?.beforeRestore?.(path, "replace-publish");
+      let published = false;
+      try {
+        linkSync(tombstone, path);
+        published = true;
+      } catch (error) {
+        if (!(error instanceof Error) || Reflect.get(error, "code") !== "EEXIST")
+          throw error;
+      } finally {
+        DEFAULT_WRITE_FILE_SYSTEM.unlinkSync(tombstone);
+      }
+      return published;
+    }
+  };
+}
 var DEFAULT_MIGRATION_PROCESS, DEFAULT_MIGRATION_FILE_SYSTEM;
 var init_types3 = __esm(() => {
   init_writer2();
@@ -9357,25 +9423,7 @@ var init_types3 = __esm(() => {
     },
     pid: process.pid
   };
-  DEFAULT_MIGRATION_FILE_SYSTEM = {
-    ...DEFAULT_WRITE_FILE_SYSTEM,
-    removeIfContentsMatchSync: (path, expected) => {
-      if (!DEFAULT_WRITE_FILE_SYSTEM.existsSync(path))
-        return false;
-      if (DEFAULT_WRITE_FILE_SYSTEM.readFileSync(path, "utf-8") !== expected)
-        return false;
-      DEFAULT_WRITE_FILE_SYSTEM.unlinkSync(path);
-      return true;
-    },
-    replaceIfContentsMatchSync: (path, expected, content) => {
-      if (!DEFAULT_WRITE_FILE_SYSTEM.existsSync(path))
-        return false;
-      if (DEFAULT_WRITE_FILE_SYSTEM.readFileSync(path, "utf-8") !== expected)
-        return false;
-      DEFAULT_WRITE_FILE_SYSTEM.writeFileSync(path, content, "utf-8");
-      return true;
-    }
-  };
+  DEFAULT_MIGRATION_FILE_SYSTEM = createMigrationFileSystem();
 });
 
 // packages/omo-config-core/src/migration/journal.ts
@@ -9453,7 +9501,7 @@ import {
   unlinkSync as unlinkSync2,
   writeFileSync as writeFileSync2
 } from "node:fs";
-import { randomUUID } from "node:crypto";
+import { randomUUID as randomUUID2 } from "node:crypto";
 import { dirname as dirname10 } from "node:path";
 function isToleratedFsyncError(error) {
   if (!(error instanceof Error))
@@ -9472,7 +9520,7 @@ function tolerantFsyncSync(fileDescriptor, fsyncImpl) {
 function writeFileAtomically(filePath, content, options = {}) {
   const platform = options.platform ?? process.platform;
   const fsyncImpl = options.fsyncSync ?? fsyncSync;
-  const tempPath = `${filePath}.${process.pid}.${randomUUID()}.tmp`;
+  const tempPath = `${filePath}.${process.pid}.${randomUUID2()}.tmp`;
   try {
     writeFileSync2(tempPath, content, "utf-8");
     const tempFileDescriptor = openSync(tempPath, "r+");
@@ -19668,7 +19716,7 @@ var package_default;
 var init_package = __esm(() => {
   package_default = {
     name: "@oh-my-opencode/omo-codex",
-    version: "5.1.169",
+    version: "5.1.171",
     type: "module",
     private: true,
     description: "Codex harness adapter for oh-my-openagent. Vendored Codex plugin namespace (omo) + TypeScript installer + telemetry.",

@@ -1,6 +1,6 @@
 # Hono Backend Stack Reference (v5, 2026)
 
-> **Canonical stack**: `hono` (`v5.0.3`) + `hono-openapi` (`1.6.0`) + `@scalar/hono-api-reference` (`0.12.33`) + `@hono/swagger-ui` (`0.6.3`)
+> **Canonical stack**: `hono` (`v5.0.3`) + `hono-openapi` (`1.6.1`) + `@scalar/hono-api-reference` (`0.12.34`) + `@hono/swagger-ui` (`0.6.3`)
 > **Runtime**: Bun (TypeScript-first, ESM-only)
 > **Validator**: Zod v4 (Standard Schema compliant, zero extra deps for OpenAPI)
 
@@ -11,14 +11,14 @@
 | Package | Version | `hono` Peer Range | Source |
 |---------|---------|-------------------|--------|
 | `hono` | `^5.0.3` | — | [`honojs/hono@v5.0.3`](https://github.com/honojs/hono/releases/tag/v5.0.3) (`0466006`, Dec 14, 2026) |
-| `hono-openapi` | `^1.6.0` | `^4.11.2` *(see note below)* | [`rhinobase/hono-openapi@1.6.0`](https://github.com/rhinobase/hono-openapi/blob/d3bbbb3cc356ba202d31f3d7abd43239918be869/package.json#L58-L60) (Nov 14, 2026) |
-| `@scalar/hono-api-reference` | `^0.12.33` | `^4.12.5 \|\| ^5.0.0` | [`scalar/scalar` `integrations/hono/package.json`](https://github.com/scalar/scalar/blob/5031386a9c152358f4d974f3d7459274822ebecb/integrations/hono/package.json#L65-L67) |
+| `hono-openapi` | `^1.6.1` | `^4.11.2 \|\| ^5.0.0` | [`rhinobase/hono-openapi@1.6.1`](https://github.com/rhinobase/hono-openapi) (Dec 20, 2026) |
+| `@scalar/hono-api-reference` | `^0.12.34` | `^4.12.5 \|\| ^5.0.0` | [`scalar/scalar` `integrations/hono/package.json`](https://github.com/scalar/scalar/blob/5031386a9c152358f4d974f3d7459274822ebecb/integrations/hono/package.json#L65-L67) |
 | `@hono/swagger-ui` | `^0.6.3` | `>=4.0.0` | [`honojs/middleware` `packages/swagger-ui/package.json`](https://github.com/honojs/middleware/blob/49b931c7f143e24c5879ae9ab8cf8f613999d0fc/packages/swagger-ui/package.json#L42-L44) (Dec 4, 2026) |
 | `zod` | `^4.6.7` | — | [`colinhacks/zod@v4.6.7`](https://github.com/colinhacks/zod/releases/tag/v4.6.7) (Oct 12, 2026) |
 
-> **Hono v5 peer-dependency note for `hono-openapi@1.6.0`**:
-> - `@scalar/hono-api-reference@0.12.33` (`^4.12.5 || ^5.0.0`) and `@hono/swagger-ui@0.6.3` (`>=4.0.0`) explicitly allow Hono v5.
-> - `hono-openapi@1.6.0` was published before Hono v5.0.0 and still declares `"peerDependencies": { "hono": "^4.11.2" }` in [`package.json`](https://github.com/rhinobase/hono-openapi/blob/d3bbbb3cc356ba202d31f3d7abd43239918be869/package.json#L58-L60). Every Hono subpath it imports (`hono`, `hono/types`, `hono/utils/handler`, `hono/utils/http-status`, `hono/utils/types`, `hono/validator`) remains exported in `hono@5.0.3`, so it works at runtime; however, strict package managers (npm/pnpm) may warn or require a peer-dependency override until `hono-openapi` widens its peer range to include `^5`. If your project cannot carry a peer override, stay on `hono@^4.13.x` (security-fixed on the `v4` branch through April 2027).
+> **Hono v5 peer-dependency note for `hono-openapi@1.6.1`**:
+> - `@scalar/hono-api-reference@0.12.34` (`^4.12.5 || ^5.0.0`) and `@hono/swagger-ui@0.6.3` (`>=4.0.0`) explicitly allow Hono v5.
+> - `hono-openapi@1.6.1` accepts both Hono v4 and v5, so no peer override is required.
 
 ### `package.json` dependency block
 
@@ -27,8 +27,8 @@
   "type": "module",
   "dependencies": {
     "hono": "^5.0.3",
-    "hono-openapi": "^1.6.0",
-    "@scalar/hono-api-reference": "^0.12.33",
+    "hono-openapi": "^1.6.1",
+    "@scalar/hono-api-reference": "^0.12.34",
     "@hono/swagger-ui": "^0.6.3",
     "zod": "^4.6.7"
   },
@@ -39,7 +39,7 @@
 }
 ```
 
-> **Direct dependencies bundled by `hono-openapi@1.6.0`** (moved to regular `dependencies` in [`package.json#L50-L57`](https://github.com/rhinobase/hono-openapi/blob/d3bbbb3cc356ba202d31f3d7abd43239918be869/package.json#L50-L57)):
+> **Direct dependencies bundled by `hono-openapi@1.6.1`** (moved to regular `dependencies` in [`package.json#L50-L57`](https://github.com/rhinobase/hono-openapi/blob/d3bbbb3cc356ba202d31f3d7abd43239918be869/package.json#L50-L57)):
 > - `@hono/standard-validator@^0.4.0`
 > - `@standard-community/standard-json@^0.4.1`
 > - `@standard-community/standard-openapi@^0.2.12`
@@ -149,7 +149,7 @@ app.get(
         headers: {
           'X-Request-Id': {
             description: 'Trace identifier',
-            schema: resolver(z.string().uuid()),
+            schema: resolver(z.uuid()),
           },
         },
         content: {
@@ -245,7 +245,7 @@ export default app
 
 ---
 
-## 4. `hono-openapi` (`1.6.0`) API Reference
+## 4. `hono-openapi` (`1.6.1`) API Reference
 
 ### Import paths
 
@@ -341,7 +341,7 @@ validator('form', FormSchema)       // multipart/form-data or x-www-form-urlenco
 
 **Evidence** ([`src/middlewares.ts#L251-L293`](https://github.com/rhinobase/hono-openapi/blob/d3bbbb3cc356ba202d31f3d7abd43239918be869/src/middlewares.ts#L251-L293)).
 
-### `openAPIRouteHandler()` and `GenerateSpecOptions` (`1.6.0`)
+### `openAPIRouteHandler()` and `GenerateSpecOptions` (`1.6.1`)
 
 ```typescript
 app.get(
@@ -351,7 +351,7 @@ app.get(
       info: { title: 'Hono API', version: '1.0.0' },
       servers: [{ url: 'http://localhost:3000' }],
     },
-    // 1.6.0 component & route options:
+    // 1.6.1 component & route options:
     ignoreClosedOutputs: true,        // share request component when output only adds additionalProperties: false
     composeOutputComponents: false,   // emit <Name>Output as allOf: [$ref: <Name>, patch] when output only narrows
     includeHiddenRoutes: false,       // set true for an internal spec that includes `hide: true` routes
@@ -364,13 +364,13 @@ app.get(
 - [`src/handler.ts#L93-L111`](https://github.com/rhinobase/hono-openapi/blob/d3bbbb3cc356ba202d31f3d7abd43239918be869/src/handler.ts#L93-L111) (`openAPIRouteHandler`)
 - [`src/types.ts#L182-L269`](https://github.com/rhinobase/hono-openapi/blob/d3bbbb3cc356ba202d31f3d7abd43239918be869/src/types.ts#L182-L269) (`GenerateSpecOptions`)
 
-> **Closed output component sharing (`1.6.0`)**: Zod v4 emits `additionalProperties: false` on output schemas for stripping objects, causing `hono-openapi` to emit a separate `<Name>Output` component by default. Enable `ignoreClosedOutputs: true` to reuse the input component name when closure is the only difference, or `composeOutputComponents: true` to express narrowed output components as `allOf: [{ $ref }, patch]`.
+> **Closed output component sharing (`1.6.1`)**: Zod v4 emits `additionalProperties: false` on output schemas for stripping objects, causing `hono-openapi` to emit a separate `<Name>Output` component by default. Enable `ignoreClosedOutputs: true` to reuse the input component name when closure is the only difference, or `composeOutputComponents: true` to express narrowed output components as `allOf: [{ $ref }, patch]`.
 
 > **Mount path convention**: `/openapi.json` is the most common. Some projects use `/openapi/spec.json` (e.g. [NamesMT/starter-monorepo](https://github.com/NamesMT/starter-monorepo/blob/main/apps/backend/src/openAPI.ts)).
 
 ---
 
-## 5. `@scalar/hono-api-reference` (`0.12.33`) Setup
+## 5. `@scalar/hono-api-reference` (`0.12.34`) Setup
 
 ### Import path and exports
 
@@ -563,7 +563,7 @@ import { serveStatic } from '@hono/bun'
 
 ## 8. OpenAPI Version (3.1.0 & Conditional 3.2.0)
 
-In `hono-openapi@1.6.0`, `resolveOpenAPIVersion()` automatically selects the OpenAPI version based on the surviving operations:
+In `hono-openapi@1.6.1`, `resolveOpenAPIVersion()` automatically selects the OpenAPI version based on the surviving operations:
 
 - Defaults to **`3.1.0`** when no `QUERY` operations are present.
 - Automatically upgrades to **`3.2.0`** when any HTTP `QUERY` operation exists in `paths`, `webhooks`, `components.pathItems`, or `callbacks`.
@@ -640,7 +640,7 @@ export function setupOpenAPI(app: Hono<any, any>, prefix = '/openapi') {
 1. **Importing runtime adapters from `hono/bun`, `hono/deno`, `hono/cloudflare-workers`, etc.**
    Removed in Hono v5. Install and import from `@hono/bun`, `@hono/deno`, `@hono/cloudflare-workers`, `@hono/vercel`, etc.
 2. **Peer dependency mismatch between `hono@5` and `hono-openapi@1.6.0`**
-   `hono-openapi@1.6.0` still declares `"peerDependencies": { "hono": "^4.11.2" }`. Expect a peer-dep warning (or configure a package-manager peer override) until `hono-openapi` widens its peer range.
+   `hono-openapi@1.6.1` accepts Hono v5; use that version rather than adding a peer override.
 3. **Treating `c.req.json()` as `any` or calling `c.json(undefined)` in Hono v5**
    `c.req.json()` now returns `Promise<unknown>` (use `validator('json', schema)` + `c.req.valid('json')` or pass an explicit generic), and `c.json(undefined)` throws `TypeError`.
 4. **Using `openAPISpecs` instead of `openAPIRouteHandler`**
@@ -662,7 +662,7 @@ mkdir my-api && cd my-api
 bun init -y
 
 # 2. Install dependencies
-bun add hono@^5.0.3 hono-openapi@^1.6.0 @scalar/hono-api-reference@^0.12.33 @hono/swagger-ui@^0.6.3 zod@^4.6.7
+bun add hono@^5.0.3 hono-openapi@^1.6.1 @scalar/hono-api-reference@^0.12.34 @hono/swagger-ui@^0.6.3 zod@^4.6.7
 
 # 3. Add TypeScript (and @hono/bun if you need serveStatic / WebSocket helpers)
 bun add -d typescript @types/bun

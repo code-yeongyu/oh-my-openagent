@@ -55,7 +55,6 @@ reportUnusedCallResult = "warning"       # flag ignored return values
 reportUnnecessaryTypeIgnoreComment = "error"  # stale type: ignore comments must die
 reportUnusedVariable = "error"           # unused variables are errors
 reportMissingParameterType = "error"     # every parameter must have a type
-reportMissingReturnType = "error"        # every function must declare its return type
 reportPrivateUsage = "error"             # respect _private convention
 
 # Optional: gradual adoption baseline

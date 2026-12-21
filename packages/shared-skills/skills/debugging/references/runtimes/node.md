@@ -273,13 +273,11 @@ Phrase as a note, not a request: "I can push through with `debugger;` statements
 
 ```bash
 # Revert source-level debug statements
-git diff | grep -E '(debugger;|console\.log\(.*DEBUG|\[ARBITER-DEBUG|\[DEBUG)'
+git diff | grep -E '(debugger;|console\.log\(.*DEBUG|\[DEBUG)'
 # Revert any matching files:
 git checkout <file>
 
 # Kill inspector-attached processes
-pkill -f 'node --inspect' || true
-pkill -f 'bun --inspect' || true
-pkill -f 'deno.*--inspect' || true
+kill <recorded-pid> || true
 lsof -iTCP:9229 -sTCP:LISTEN -nP 2>/dev/null
 ```

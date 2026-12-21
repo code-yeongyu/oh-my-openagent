@@ -7,6 +7,23 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+## [5.1.171] - 2026-12-21
+
+### Fixed
+
+- Serialize team task status updates so concurrent deletion cannot be undone by a stale write. ([#17521](https://github.com/code-yeongyu/oh-my-openagent/pull/17521))
+- The programming skill's Python scaffold no longer lets a parameter without a type pass the type checker, and a fresh library scaffold passes its own lint. ([#17517](https://github.com/code-yeongyu/oh-my-openagent/pull/17517))
+- The Python references no longer mandate FastAPI's deprecated `ORJSONResponse`, no longer ban `httpx`, and their anyio, textual, polars and exception examples run on current versions. ([#17517](https://github.com/code-yeongyu/oh-my-openagent/pull/17517))
+- The github skill's example for reading a failed CI run now shows why a job's log is unavailable instead of printing "[object Object]". ([#17515](https://github.com/code-yeongyu/oh-my-openagent/pull/17515))
+
+### Changed
+
+- The github skill now names every operation group, shows how to list operations, and ships a reference of flows that use git and the SDK together in one cell (push to merge, a red check down to the file, conflict preview and more). ([#17510](https://github.com/code-yeongyu/oh-my-openagent/pull/17510))
+
+### Added
+
+- The computer-use benchmark now compares paired trials and keeps synthetic, replay, and live results separate. ([#17352](https://github.com/code-yeongyu/oh-my-openagent/pull/17352))
+
 ## [5.1.169] - 2026-12-21
 
 ### Fixed

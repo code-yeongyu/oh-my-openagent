@@ -2,7 +2,7 @@
 
 Every log line has exactly two legitimate readers: the operator reconstructing an incident and the developer reproducing a bug. A line that serves neither is cost — storage, noise, and attention stolen from the lines that matter. Everything below derives from that.
 
-This reference is deliberately stack-agnostic. It never tells you which logging library to use — the ecosystem table in SKILL.md owns stack defaults, and the project's existing practice overrides everything (Rule 0).
+This reference is deliberately stack-agnostic. It never tells you which logging library to use; the language README's library table owns stack defaults, and the project's existing practice overrides everything (Rule 0).
 
 ---
 
