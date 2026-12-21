@@ -41,7 +41,10 @@ export function releaseRepo(initial = "1.0.0") {
   const origin = join(root, "origin.git")
   const seed = join(root, "seed")
   const config = join(root, "gitconfig")
-  writeHermeticGitConfig(config, "[user]\n name = t\n email = t@example.invalid\n")
+  writeHermeticGitConfig(
+    config,
+    "[user]\n name = t\n email = t@example.invalid\n[core]\n fsync = none\n[init]\n templateDir =\n",
+  )
   const put = (path: string, text: string) => {
     mkdirSync(dirname(join(seed, path)), { recursive: true })
     writeFileSync(join(seed, path), text)
@@ -75,14 +78,19 @@ if [ "$1" = pr ]; then printf '%s\\n' "$*" >> "$FIXTURE/calls"; fi
       FIXTURE: root,
       GITHUB_REPOSITORY: "owner/repo",
       GITHUB_OUTPUT: join(root, "output"),
+      BUN_RUNTIME_TRANSPILER_CACHE_PATH: process.env["BUN_RUNTIME_TRANSPILER_CACHE_PATH"] ?? join(root, "bun-cache"),
     },
   })
   function run(cwd: string, cmd: string, args: string[], extra: Record<string, string> = {}) {
+    const budgetMs = Math.floor(remainingTestTime())
+    if (budgetMs < 1) {
+      throw new Error(`test budget exhausted before spawning ${cmd} ${args.join(" ")} (${budgetMs}ms remaining)`)
+    }
     const child = spawnSync(cmd, args, {
       cwd,
       env: { ...env, ...extra },
       encoding: "utf8",
-      timeout: Math.max(1, Math.floor(remainingTestTime())),
+      timeout: budgetMs,
     })
     if (child.error) throw child.error
     if (child.status !== 0) throw new Error(`${cmd} ${args.join(" ")}: ${child.stdout}${child.stderr}`)
@@ -160,9 +168,12 @@ if [ "$1" = pr ]; then printf '%s\\n' "$*" >> "$FIXTURE/calls"; fi
         run(root, "git", ["clone", "-q", origin, dir])
         run(dir, "bash", [script("../.github/scripts/release-state-inventory.sh"), inventory])
       }
-      return run(dir, process.execPath, [script("reconcile-release-state.ts"), op, inventory, output], {
-        GITHUB_SHA: run(dir, "git", ["rev-parse", "HEAD"]),
-      })
+      return run(
+        dir,
+        process.execPath,
+        [script("reconcile-release-state.ts"), op, inventory, output],
+        op === "generate" ? { GITHUB_SHA: run(dir, "git", ["rev-parse", "HEAD"]) } : {},
+      )
     }
     function finish() {
       step("verify")
