@@ -34,3 +34,41 @@ test("#given a cold config core #when its root index loads #then the account hom
   expect({ exitCode, stderr }).toEqual({ exitCode: 0, stderr: "" })
   expect(JSON.parse(stdout)).toEqual({ callsAfterImport: 0, callsAfterResolve: 1 })
 })
+
+test("#given a cold omo-config-core + skills-loader-core import #when neither validates nor parses YAML #then zod and js-yaml stay off the import path", async () => {
+  const probe = `
+    const loaded: string[] = []
+    Bun.plugin({
+      name: "track-hot-imports",
+      setup(build) {
+        build.onLoad({ filter: /.*/ }, (args) => {
+          loaded.push(args.path)
+          return undefined
+        })
+      },
+    })
+    const configMod = await import("./packages/omo-config-core/src/index.ts")
+    await import("./packages/skills-loader-core/src/index.ts")
+    const zodAtImport = loaded.filter((p) => p.includes("/zod/")).length
+    const yamlAtImport = loaded.filter((p) => p.includes("js-yaml")).length
+    const parsed = configMod.OmoConfigSchema.safeParse({})
+    const zodAfterParse = loaded.filter((p) => p.includes("/zod/")).length
+    console.log(JSON.stringify({ zodAtImport, yamlAtImport, parseOk: parsed.success, zodAfterParse }))
+  `
+  const child = Bun.spawn(["bun", "-e", probe], {
+    cwd: process.cwd(),
+    stdout: "pipe",
+    stderr: "pipe",
+  })
+  const [exitCode, stdout, stderr] = await Promise.all([
+    child.exited,
+    new Response(child.stdout).text(),
+    new Response(child.stderr).text(),
+  ])
+  expect({ exitCode, stderr }).toEqual({ exitCode: 0, stderr: "" })
+  const data = JSON.parse(stdout.trim())
+  expect(data.zodAtImport).toBe(0)
+  expect(data.yamlAtImport).toBe(0)
+  expect(data.parseOk).toBe(true)
+  expect(data.zodAfterParse).toBeGreaterThan(0)
+})

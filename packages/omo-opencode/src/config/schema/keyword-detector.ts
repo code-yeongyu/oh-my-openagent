@@ -1,6 +1,8 @@
-// One definition for every harness: OmO Native reads the same omo.jsonc key (#14389).
-export {
-  OmoKeywordDetectorSettingsSchema as KeywordDetectorConfigSchema,
-  type KeywordType,
-  type OmoKeywordDetectorSettings as KeywordDetectorConfig,
+import {
+  OmoKeywordDetectorSettingsSchema,
+  unwrapLazySchema,
+  type OmoKeywordDetectorSettings,
 } from "@oh-my-opencode/omo-config-core"
+
+export const KeywordDetectorConfigSchema = unwrapLazySchema(OmoKeywordDetectorSettingsSchema)
+export type KeywordDetectorConfig = OmoKeywordDetectorSettings
