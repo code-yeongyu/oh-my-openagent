@@ -1,6 +1,6 @@
 import { expect, onTestFinished, test } from "bun:test"
 import { spawnSync } from "node:child_process"
-import { mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs"
+import { existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs"
 import { tmpdir } from "node:os"
 import { join } from "node:path"
 import { fileURLToPath } from "node:url"
@@ -22,20 +22,22 @@ function runOfflineNpm(
   const start = performance.now()
   const result = spawnSync(npm.node, ["--single-threaded", npm.cli, ...args, "--offline"], {
     cwd,
-    encoding: "utf8",
-    env: { ...process.env, npm_config_cache: join(cwd, ".npm-cache"), npm_config_timing: "true" },
+    // Do not pipe npm's stderr here. On Windows npm can finish its work while a descendant still owns the
+    // inherited pipe handle, leaving spawnSync waiting until its timeout even though npm reported completion.
+    // The lock refresh is intentionally silent; the bounded result below is the diagnostic we need.
+    stdio: ["ignore", "ignore", "ignore"],
+    env: { ...process.env, npm_config_cache: join(cwd, ".npm-cache") },
     timeout,
     killSignal: "SIGKILL",
     windowsHide: true,
   })
   const elapsed = Math.round(performance.now() - start)
-  const duration = /npm timing npm Completed in (\d+ms)/.exec(result.stderr ?? "")?.[1] ?? "unknown"
-  const detail = `offline npm refresh wall=${elapsed}ms npm=${duration} status=${result.status} signal=${result.signal}`
+  const detail = `offline npm refresh wall=${elapsed}ms status=${result.status} signal=${result.signal}`
   if (result.error || result.status !== 0) {
     const error: NodeJS.ErrnoException | undefined = result.error
     return {
       pid: result.pid,
-      failure: `${detail} limit=${timeout}ms: ${error?.code ?? error?.message ?? result.stderr}`,
+      failure: `${detail} limit=${timeout}ms: ${error?.code ?? error?.message ?? "npm exited unsuccessfully"}`,
     }
   }
   if (process.env.CI) console.error(`[codex-plugin-lock] ${detail}`)
@@ -47,6 +49,37 @@ function offlineNpm(argv: readonly string[], cwd: string) {
   if (failure) throw new Error(failure)
 }
 
+function isProcessAlive(pid: number): boolean {
+  try {
+    process.kill(pid, 0)
+    return true
+  } catch {
+    return false
+  }
+}
+
+async function stopDetachedDescendant(pidFile: string): Promise<void> {
+  if (!existsSync(pidFile)) return
+  const pid = Number.parseInt(readFileSync(pidFile, "utf8").trim(), 10)
+  if (!Number.isInteger(pid) || pid <= 0 || !isProcessAlive(pid)) return
+
+  if (process.platform === "win32") {
+    spawnSync("taskkill", ["/PID", String(pid), "/T", "/F"], { stdio: "ignore", windowsHide: true })
+  } else {
+    try {
+      process.kill(pid, "SIGKILL")
+    } catch {
+      // The descendant exited between the liveness check and the kill.
+    }
+  }
+
+  const deadline = Date.now() + 5_000
+  while (isProcessAlive(pid) && Date.now() < deadline) {
+    await new Promise((resolve) => setTimeout(resolve, 10))
+  }
+  if (isProcessAlive(pid)) throw new Error(`detached fixture descendant ${pid} did not exit`)
+}
+
 function manifest(dir: string, body: object) {
   mkdirSync(dir, { recursive: true })
   writeFileSync(join(dir, "package.json"), `${JSON.stringify(body, null, 2)}\n`)
@@ -55,7 +88,14 @@ function manifest(dir: string, body: object) {
 // A repo whose plugin lock was written before the linked lsp-core gained dev dependencies (#14664's shape).
 function fixture() {
   const repo = mkdtempSync(join(tmpdir(), "codex-plugin-lock-"))
-  onTestFinished(() => rmSync(repo, { recursive: true, force: true }))
+  const detachedPidFile = join(repo, "detached-descendant.pid")
+  onTestFinished(async () => {
+    try {
+      await stopDetachedDescendant(detachedPidFile)
+    } finally {
+      rmSync(repo, { recursive: true, force: true })
+    }
+  })
   const linked = { name: "@oh-my-opencode/lsp-core", version: "0.1.0" }
   const plugin = {
     name: "omo-codex-plugin",
@@ -116,6 +156,26 @@ test("a stalled offline refresh reports its deadline and has exited before fixtu
   expect(failure).toMatch(/offline npm refresh .*ETIMEDOUT/)
   expect(pid).toBeGreaterThan(0)
   expect(() => process.kill(pid, 0)).toThrow()
+})
+
+test("a descendant holding npm's stderr open does not delay the offline refresh", () => {
+  const { repo } = fixture()
+  const cli = join(repo, "npm-with-stderr-descendant.cjs")
+  writeFileSync(
+    cli,
+    `const fs = require("node:fs")
+const child = require("node:child_process").spawn(process.execPath, ["-e", "setTimeout(() => {}, 4000)"], {
+  stdio: ["ignore", "ignore", "inherit"],
+  detached: true,
+})
+fs.writeFileSync("detached-descendant.pid", String(child.pid))
+child.unref()
+`,
+  )
+
+  const { failure } = runOfflineNpm(CODEX_PLUGIN_LOCK_REFRESH, repo, { node: process.execPath, cli }, 1000)
+
+  expect(failure).toBeNull()
 })
 
 test("the check refreshes the lock with exactly the release stamp's npm command", () => {

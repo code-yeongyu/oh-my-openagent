@@ -100,6 +100,7 @@ fn dispatch(session: &mut Session, name: &str, params: Value) -> Result<Value, F
         }
         Method::Windows => json!(session.windows(parse(params)?).map_err(|r| refused(&r))?),
         Method::Capture => json!(session.capture(parse(params)?).map_err(|r| refused(&r))?),
+        Method::Move => json!(session.move_pointer(parse(params)?).map_err(|r| refused_call(&r))?),
         Method::Click => json!(session.click(parse(params)?).map_err(|r| refused_call(&r))?),
         Method::TypeText => json!(session.type_text(parse(params)?).map_err(|r| refused_call(&r))?),
         Method::Observe => json!(session.observe(parse(params)?).map_err(|u| unresolved(&u))?),

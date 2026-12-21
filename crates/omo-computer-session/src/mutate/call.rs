@@ -15,6 +15,7 @@ pub struct Mutation<'a> {
     /// background call that names no window): the funnel refuses it at stage "Route", after
     /// `NOT_OPEN` and with its audit line, before anything is planned or sent (review M1 of #13788).
     pub route: Result<Route, Refusal>,
+    pub(crate) delivery: Option<omo_computer_core::params::Delivery>,
     pub call_id: Option<String>,
     pub run_generation: Option<u64>,
     pub frame_id: Option<String>,
@@ -43,6 +44,7 @@ impl<'a> Mutation<'a> {
             call,
             events,
             route,
+            delivery: None,
             call_id: authority.call_id.clone(),
             run_generation: authority.run_generation,
             frame_id: None,
@@ -66,6 +68,7 @@ impl<'a> Mutation<'a> {
             call,
             events: vec![InputEvent::Text(text.clone())],
             route,
+            delivery: None,
             call_id: None,
             run_generation: None,
             frame_id: None,

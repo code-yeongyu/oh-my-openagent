@@ -131,13 +131,9 @@ The official replacement being built into cargo. Same idea, slightly different s
 ```rust
 #!/usr/bin/env -S cargo +nightly -Zscript
 ---
-package:
-  name = "fetch"
-  edition = "2024"
-
-dependencies:
-  anyhow = "1"
-  reqwest = { version = "0.12", features = ["blocking"] }
+[dependencies]
+anyhow = "1"
+reqwest = { version = "0.13", features = ["blocking"] }
 ---
 
 use anyhow::Context as _;
@@ -149,7 +145,8 @@ fn main() -> anyhow::Result<()> {
 }
 ```
 
-Stable cargo (1.97) still rejects `-Zscript` and refuses to run a `.rs` file directly. Use `rust-script` now; migrate once `cargo script` reaches the stable channel of every toolchain your scripts run on.
+Cargo `-Zscript` remains nightly-only as of Rust 1.100. Use `rust-script` until
+it reaches the stable channel of every toolchain your scripts run on.
 
 ## Strict mode for scripts
 
