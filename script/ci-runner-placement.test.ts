@@ -16,8 +16,11 @@
 // workflow declares, across both values of ci.yml's matrix-selection outputs.
 
 import { describe, expect, test } from "bun:test"
-import { readdirSync, readFileSync } from "node:fs"
+import { mkdtempSync, readFileSync, readdirSync, rmSync, writeFileSync } from "node:fs"
+import { join } from "node:path"
+import { tmpdir } from "node:os"
 import { evaluate } from "../test-support/github-expression"
+import { POSIX_WORKFLOW_ONLY } from "./fixtures/workflow-shell"
 import {
   REPOSITORY,
   type RunnerSwitch,
@@ -379,6 +382,7 @@ const HOSTED_ALLOWED: Readonly<Record<string, string>> = {
   "computer-live-windows-full.yml/session windows-latest": WINDOWS,
   "computer-live-windows-lease.yml/lease windows-11-arm": WINDOWS,
   "computer-live-windows-lease.yml/lease windows-latest": WINDOWS,
+  "computer-live-windows-lease.yml/placement-reader windows-latest": WINDOWS,
   "computer-uia-settle.yml/uia-settle windows-11-arm": WINDOWS,
   "computer-uia-settle.yml/uia-settle windows-latest": WINDOWS,
   "computer-sentinel-macos.yml/sentinel-selftest macos-15": MACOS,
@@ -746,4 +750,72 @@ describe("macOS and Windows runner switches (#16412, #16742)", () => {
     const strict = { "runs-on": `\${{ ${switchExpression("OMO_MACOS_RUNNER")} || 'macos-latest' }}` }
     expect(resolve(workflow, strict, outsider, true, { OMO_MACOS_RUNNER: "instabox-macos" })).toEqual(["macos-latest"])
   })
+
+  test("#then the opt-in placement-reader workflow requires exactly one passing native test", () => {
+    const workflow = workflows.get("computer-live-windows-lease.yml")
+    if (workflow === undefined) throw new Error("computer-live-windows-lease.yml missing")
+    const dispatch = workflow.on ?? workflow.true
+    const inputs =
+      isRecord(dispatch) && isRecord(dispatch["workflow_dispatch"])
+        ? dispatch["workflow_dispatch"]["inputs"]
+        : undefined
+    if (!isRecord(inputs) || !isRecord(inputs["run_placement_reader"]))
+      throw new Error("run_placement_reader input missing")
+    expect(inputs["run_placement_reader"]["default"]).toBe(false)
+    expect(inputs["run_placement_reader"]["required"]).toBe(true)
+
+    const job = workflow.jobs?.["placement-reader"]
+    if (job === undefined) throw new Error("placement-reader job missing")
+    expect(job["if"]).toBe("inputs.run_placement_reader")
+    expect(job["runs-on"]).toBe("windows-latest")
+    const probe = Array.isArray(job["steps"])
+      ? job["steps"].find((step) => isRecord(step) && step["name"] === "Owned HWND placement reader probe")
+      : undefined
+    if (!isRecord(probe)) throw new Error("placement-reader probe step missing")
+    const run = String(probe["run"] ?? "")
+    expect(run).toContain("./script/qa/computer/pool/windows-placement-reader-guard.sh")
+  })
+
+  test.skipIf(POSIX_WORKFLOW_ONLY)(
+    "#then the placement-reader guard accepts one CRLF pass and rejects zero or wrong tests",
+    () => {
+      const dir = mkdtempSync(join(tmpdir(), "placement-reader-guard-"))
+      try {
+        const log = join(dir, "cargo.log")
+        const passing = [
+          "running 1 test\r\n",
+          "test owned_fixture_current_and_unavailable_are_classified_without_foreground_changes ... ok\r\n",
+          "test result: ok. 1 passed; 0 failed; 0 ignored; 0 measured; 14 filtered out; finished in 0.00s\r\n",
+        ].join("")
+        writeFileSync(log, passing)
+        const guard = "script/qa/computer/pool/windows-placement-reader-guard.sh"
+        const expected = "owned_fixture_current_and_unavailable_are_classified_without_foreground_changes"
+        const accepted = Bun.spawnSync(["bash", guard, log, expected])
+        expect(accepted.exitCode).toBe(0)
+
+        const wrong_name = Bun.spawnSync(["bash", guard, log, "wrong_test_name"])
+        expect(wrong_name.exitCode).not.toBe(0)
+
+        writeFileSync(
+          log,
+          "running 0 tests\n" +
+            "test result: ok. 0 passed; 0 failed; 0 ignored; 0 measured; 1 filtered out; finished in 0.00s\n",
+        )
+        const zero_tests = Bun.spawnSync(["bash", guard, log, expected])
+        expect(zero_tests.exitCode).not.toBe(0)
+
+        writeFileSync(
+          log,
+          "running 1 test\n" +
+            "test another_test ... ok\n" +
+            "test owned_fixture_current_and_unavailable_are_classified_without_foreground_changes ... ok\n" +
+            "test result: ok. 2 passed; 0 failed; 0 ignored; 0 measured; 13 filtered out; finished in 0.00s\n",
+        )
+        const multiple_tests = Bun.spawnSync(["bash", guard, log, expected])
+        expect(multiple_tests.exitCode).not.toBe(0)
+      } finally {
+        rmSync(dir, { recursive: true, force: true })
+      }
+    },
+  )
 })

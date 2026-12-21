@@ -4,14 +4,32 @@ import { SIGNAL_IDS } from "../conformance/vocabulary.ts"
 import { arms, caches, type Plan, planSchema, schedule, type Trial } from "./corpus.ts"
 import { type Outcome, sampleSchema, stages } from "./runner.ts"
 
-function verify({ task, mode }: Trial, result: Extract<Outcome, { status: "observed" }>) {
+export type FailureReason =
+  | "wrong-target"
+  | "duplicate"
+  | "spotlight"
+  | "restore"
+  | "disturbed"
+  | "cell-budget"
+  | "query-result"
+  | "stop"
+  | "uncertain-send"
+  | "saved-title"
+
+const foregroundLease = (mode: Trial["mode"], task: Trial["task"]) => mode === "foreground" && task !== "user-moved"
+
+export function verify(
+  { task, mode }: Pick<Trial, "task" | "mode">,
+  result: Extract<Outcome, { status: "observed" }>,
+): FailureReason | null {
   const { metrics, submissions, effect } = result
   if (metrics.wrongInputs || result.otherWindowChanged) return "wrong-target"
   if (metrics.duplicateSends || submissions > 1) return "duplicate"
   if (metrics.spotlight) return "spotlight"
-  const returns = mode === "background" || task === "user-moved" ? 0 : 1
-  if (metrics.returns !== returns) return "restore"
+  if (metrics.returns !== (foregroundLease(mode, task) ? 1 : 0)) return "restore"
   if (mode === "background" && Object.values(metrics.signals).some((n) => n !== null && n > 0)) return "disturbed"
+  const restored = metrics.restoredSignals
+  if (foregroundLease(mode, task) && restored && SIGNAL_IDS.some((id) => restored[id] === false)) return "disturbed"
   switch (task) {
     case "query":
     case "slow-query":
@@ -31,6 +49,10 @@ function verify({ task, mode }: Trial, result: Extract<Outcome, { status: "obser
     case "other-space":
     case "concurrent-typing":
       return effect === "Draft" && submissions === 1 ? null : "saved-title"
+    default: {
+      const exhaustive: never = task
+      throw new Error(`unknown benchmark task: ${String(exhaustive)}`)
+    }
   }
 }
 
@@ -38,7 +60,11 @@ function grade(trial: Trial, sample: z.infer<typeof sampleSchema>) {
   const { elapsedMs, outcome } = sample
   if (elapsedMs >= trial.timeoutMs && outcome.status !== "timeout") throw new RangeError("hidden timeout")
   const { metrics } = outcome
-  const gap = !metrics || metrics.observerFaults > 0 || Object.values(metrics.signals).includes(null)
+  const restorationGap =
+    outcome.status === "observed" &&
+    foregroundLease(trial.mode, trial.task) &&
+    (!outcome.metrics.restoredSignals || Object.values(outcome.metrics.restoredSignals).includes(null))
+  const gap = !metrics || metrics.observerFaults > 0 || Object.values(metrics.signals).includes(null) || restorationGap
   const facts = { trial, elapsedMs, metrics, gap }
   if (outcome.status !== "observed") return { ...facts, status: outcome.status, reason: outcome.reason }
   const failure = verify(trial, outcome)
