@@ -95,13 +95,25 @@ cpSync(join(import.meta.dir, "oxc"), root, { recursive: true })
 // ── src/index.ts ──
 const indexTs = `import { Hono } from "hono";
 
-const app = new Hono();
+export const app = new Hono();
 
 app.get("/", (c) => c.json({ status: "ok" }));
 
 export default app;
 `
 writeFileSync(join(root, "src/index.ts"), indexTs)
+
+const indexTestTs = `import { expect, test } from "bun:test";
+import { app } from "./index";
+
+test("GET / returns the health response", async () => {
+  const response = await app.request("/");
+
+  expect(response.status).toBe(200);
+  expect(await response.json()).toEqual({ status: "ok" });
+});
+`
+writeFileSync(join(root, "src/index.test.ts"), indexTestTs)
 
 // ── .gitignore ──
 const gitignore = `node_modules/
