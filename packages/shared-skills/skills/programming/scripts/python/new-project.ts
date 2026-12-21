@@ -33,54 +33,78 @@ Options:
 const TOOL_CONFIG = `
 [dependency-groups]
 dev = [
-    "basedpyright>=1.21",
-    "ruff>=0.8",
-    "pytest>=8",
-    "pytest-cov>=5",
+    "basedpyright>=1.40",
+    "ruff>=0.17",
+    "pytest>=9.2",
+    "pytest-cov>=7",
 ]
 
 [tool.basedpyright]
 typeCheckingMode = "all"
-pythonVersion = "3.13"
-reportMissingTypeStubs = false
-reportUnknownMemberType = false
-reportUnknownArgumentType = false
-reportUnknownVariableType = false
-reportUnknownLambdaType = false
-reportUnknownParameterType = false
-reportMissingParameterType = false
-reportUnnecessaryIsInstance = false
-reportUnusedCallResult = false
-reportImplicitOverride = false
+pythonVersion = "3.14"
+pythonPlatform = "All"
+include = ["src", "tests"]
+exclude = ["**/__pycache__", "**/.venv", "**/build", "**/dist"]
+reportUnusedCallResult = "warning"
+reportUnnecessaryTypeIgnoreComment = "error"
+reportUnusedVariable = "error"
+reportMissingParameterType = "error"
+reportPrivateUsage = "error"
 
 [tool.ruff]
-target-version = "py313"
-line-length = 120
+target-version = "py314"
+line-length = 88
+src = ["src", "tests"]
 
 [tool.ruff.lint]
 select = ["ALL"]
 ignore = [
-    "COM812",   # trailing comma (conflicts with formatter)
-    "ISC001",   # single-line string concat (conflicts with formatter)
-    "D1",       # undocumented-public-* (too noisy early on)
-    "ANN101",   # deprecated: self annotation
-    "ANN102",   # deprecated: cls annotation
-    "S101",     # assert used (pytest needs it)
-    "PLR2004",  # magic-value-comparison (test data)
-    "FBT",      # boolean-trap (too strict for CLIs)
-    "TD",       # flake8-todos (noisy)
-    "FIX",      # fixme (noisy)
+    "COM812",
+    "D203",
+    "D213",
+    "CPY001",
+    "FBT001",
+    "FBT002",
+    "TD002",
+    "TD003",
+    "FIX002",
 ]
+fixable = ["ALL"]
+unfixable = []
 
 [tool.ruff.lint.per-file-ignores]
-"tests/**/*.py" = ["S101", "PLR2004", "SLF001", "D", "ARG", "ANN"]
+"tests/**/*.py" = ["S101", "ARG", "PLR2004", "SLF001", "D"]
+"scripts/**/*.py" = ["T201", "INP001"]
 
 [tool.ruff.lint.pydocstyle]
 convention = "google"
 
-[tool.pytest.ini_options]
+[tool.ruff.lint.flake8-bugbear]
+extend-immutable-calls = [
+    "typer.Argument",
+    "typer.Option",
+    "fastapi.Depends",
+    "fastapi.Query",
+    "fastapi.Path",
+    "fastapi.Body",
+    "fastapi.Header",
+    "fastapi.Cookie",
+    "fastapi.File",
+    "fastapi.Form",
+]
+
+[tool.ruff.format]
+quote-style = "double"
+indent-style = "space"
+docstring-code-format = true
+docstring-code-line-length = "dynamic"
+
+[tool.pytest]
+minversion = "9.0"
+strict = true
 testpaths = ["tests"]
-addopts = "-ra --strict-markers --strict-config"
+addopts = ["-ra"]
+filterwarnings = ["error"]
 `
 
 const GITIGNORE = `__pycache__/

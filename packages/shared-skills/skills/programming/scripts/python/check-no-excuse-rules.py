@@ -3,7 +3,7 @@
 # requires-python = ">=3.11"
 # dependencies = []
 # ///
-# noqa: SIZE_OK  — single self-contained checker, splitting adds import ceremony for no readability gain
+# noqa: SIZE_OK - single self-contained checker; splitting adds import ceremony
 """Check Python files for no-excuse violations.
 
 The python-programmer skill enforces these rules. Run after editing.
@@ -204,7 +204,7 @@ def find_import_violations(tree: ast.AST, source_lines: list[str], file: Path) -
         return source_lines[index] if 0 <= index < len(source_lines) else ""
 
     for node in ast.walk(tree):
-        if isinstance(node, ast.Import):  # noqa: IF_VARIANT_OK  — filtering walk, not closed union
+        if isinstance(node, ast.Import):  # noqa: IF_VARIANT_OK - filtering walk
             for alias in node.names:
                 top = alias.name.split(".")[0]
                 if top not in BANNED_IMPORTS:
@@ -304,6 +304,12 @@ def find_dataclass_violations(
         for dec in node.decorator_list:
             is_dc, call_node = _is_dataclass_decorator(dec)
             if not is_dc:
+                continue
+            if any(
+                isinstance(base, ast.Name) and base.id in {"Exception", "BaseException"}
+                or isinstance(base, ast.Attribute) and base.attr in {"Exception", "BaseException"}
+                for base in node.bases
+            ):
                 continue
 
             # Get the line of the decorator for opt-out check
@@ -516,7 +522,7 @@ def find_object_annotation_violations(
                 ))
 
     for node in ast.walk(tree):
-        match node:  # noqa: MATCH_OK  — filtering walk, not discriminating a closed union
+        match node:  # noqa: MATCH_OK - filtering walk, not a closed union
             case ast.FunctionDef() | ast.AsyncFunctionDef():
                 all_args = (
                     node.args.args

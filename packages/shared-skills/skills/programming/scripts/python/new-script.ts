@@ -2,7 +2,7 @@
 /**
  * Generate a PEP 723 Python script with all boilerplate pre-filled: uv shebang,
  * inline metadata (requires-python + dependencies), the mandatory "How to run"
- * block, `from __future__ import annotations`, and a main() guard.
+ * block and a main() guard.
  *
  * ─── How to run ───
  * 1. Install Bun: curl -fsSL https://bun.sh/install | bash
@@ -10,7 +10,7 @@
  *      bun run new-script.ts my_tool
  *      bun run new-script.ts my_tool --output ./scripts/my_tool.py
  *      bun run new-script.ts my_tool --deps 'httpx2[http2,brotli,zstd]' --deps rich --deps polars
- *      bun run new-script.ts my_tool --py 3.13
+ *      bun run new-script.ts my_tool --py 3.14
  * ──────────────────
  *
  * Writes to <os tmpdir>/uv-scripts/<name>.py unless --output is given.
@@ -31,7 +31,7 @@ Arguments:
 Options:
   -o, --output  Output path (default: OS temp directory)
   -d, --deps    Dependency to include (repeat --deps for each)
-  --py          Minimum Python version (default: 3.13)
+  --py          Minimum Python version (default: 3.14)
   -h, --help    Show this help`
 
 type ScriptOptions = {
@@ -53,7 +53,7 @@ function parseCli(): Cli {
       options: {
         output: { type: "string", short: "o" },
         deps: { type: "string", short: "d", multiple: true, default: [] },
-        py: { type: "string", default: "3.13" },
+        py: { type: "string", default: "3.14" },
         help: { type: "boolean", short: "h", default: false },
       },
       allowPositionals: true,
@@ -90,9 +90,6 @@ ${depsBlock}# ]
 # 3. Or make executable and run:
 #      chmod +x ${filename} && ./${filename}
 # ──────────────────
-
-from __future__ import annotations
-
 
 def main() -> None:
     """TODO: implement."""
