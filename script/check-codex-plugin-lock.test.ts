@@ -22,20 +22,22 @@ function runOfflineNpm(
   const start = performance.now()
   const result = spawnSync(npm.node, ["--single-threaded", npm.cli, ...args, "--offline"], {
     cwd,
-    encoding: "utf8",
-    env: { ...process.env, npm_config_cache: join(cwd, ".npm-cache"), npm_config_timing: "true" },
+    // Do not pipe npm's stderr here. On Windows npm can finish its work while a descendant still owns the
+    // inherited pipe handle, leaving spawnSync waiting until its timeout even though npm reported completion.
+    // The lock refresh is intentionally silent; the bounded result below is the diagnostic we need.
+    stdio: ["ignore", "ignore", "ignore"],
+    env: { ...process.env, npm_config_cache: join(cwd, ".npm-cache") },
     timeout,
     killSignal: "SIGKILL",
     windowsHide: true,
   })
   const elapsed = Math.round(performance.now() - start)
-  const duration = /npm timing npm Completed in (\d+ms)/.exec(result.stderr ?? "")?.[1] ?? "unknown"
-  const detail = `offline npm refresh wall=${elapsed}ms npm=${duration} status=${result.status} signal=${result.signal}`
+  const detail = `offline npm refresh wall=${elapsed}ms status=${result.status} signal=${result.signal}`
   if (result.error || result.status !== 0) {
     const error: NodeJS.ErrnoException | undefined = result.error
     return {
       pid: result.pid,
-      failure: `${detail} limit=${timeout}ms: ${error?.code ?? error?.message ?? result.stderr}`,
+      failure: `${detail} limit=${timeout}ms: ${error?.code ?? error?.message ?? "npm exited unsuccessfully"}`,
     }
   }
   if (process.env.CI) console.error(`[codex-plugin-lock] ${detail}`)
@@ -116,6 +118,23 @@ test("a stalled offline refresh reports its deadline and has exited before fixtu
   expect(failure).toMatch(/offline npm refresh .*ETIMEDOUT/)
   expect(pid).toBeGreaterThan(0)
   expect(() => process.kill(pid, 0)).toThrow()
+})
+
+test("a descendant holding npm's stderr open does not delay the offline refresh", () => {
+  const { repo } = fixture()
+  const cli = join(repo, "npm-with-stderr-descendant.cjs")
+  writeFileSync(
+    cli,
+    `require("node:child_process").spawn(process.execPath, ["-e", "setTimeout(() => {}, 4000)"], {
+  stdio: ["ignore", "ignore", "inherit"],
+  detached: true,
+}).unref()
+`,
+  )
+
+  const { failure } = runOfflineNpm(CODEX_PLUGIN_LOCK_REFRESH, repo, { node: process.execPath, cli }, 1000)
+
+  expect(failure).toBeNull()
 })
 
 test("the check refreshes the lock with exactly the release stamp's npm command", () => {
