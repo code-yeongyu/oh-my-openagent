@@ -59,3 +59,22 @@ fn identifier(app: &Path) -> Option<String> {
     // SAFETY: `bundle` is a valid CFBundle; the identifier is not owned (Get rule).
     cf::string(unsafe { cf::CFBundleGetIdentifier(bundle.get()) })
 }
+
+/// The engine owns its capture and presence helpers as direct children. Never
+/// cache a numeric PID across snapshots: a restart can free it for another app.
+pub fn children() -> Option<std::collections::BTreeSet<u32>> {
+    let mut pids = [0_i32; 256];
+    let size = i32::try_from(std::mem::size_of_val(&pids)).ok()?;
+    let parent = i32::try_from(std::process::id()).ok()?;
+    // SAFETY: the buffer holds `size` writable bytes of aligned pid_t values.
+    let count = unsafe { libc::proc_listchildpids(parent, pids.as_mut_ptr().cast(), size) };
+    if count < 0 || pids.last() != Some(&0) {
+        return None;
+    }
+    Some(
+        pids.into_iter()
+            .filter(|pid| *pid > 0)
+            .map(i32::unsigned_abs)
+            .collect(),
+    )
+}

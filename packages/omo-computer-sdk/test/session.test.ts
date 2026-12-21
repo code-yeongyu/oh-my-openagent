@@ -209,6 +209,31 @@ test("a bare partial report cannot resolve as a truncated batch", async () => {
   await expect(sdk.batch("bare", [type, type])).rejects.toMatchObject({ report, observation: null, step: 1 })
 })
 
+const generationCases: readonly (readonly [number, { readonly generation: number } | null])[] = [
+  [7, { generation: 7 }],
+  [0, { generation: 0 }],
+  [-1, null],
+  [Number.NaN, null],
+  [2 ** 53, null],
+]
+
+test.each(generationCases)(
+  "stop observations retain only a nonnegative safe integer generation (%s)",
+  async (generation, expected) => {
+    const snapshot = { ...observation, generation }
+    for (const throws of [false, true]) {
+      const sdk = createComputerSdk({
+        backend: "fake",
+        async request() {
+          if (throws) throw Object.assign(new Error("refused"), { observation: snapshot, code: "InputFailed" })
+          return { report: { ...receipt("b"), effect: "refused" }, observation: snapshot }
+        },
+      })
+      await expect(sdk.chain("stop", [type])).rejects.toHaveProperty("observation", expected)
+    }
+  },
+)
+
 test.each([false, true])(
   "stop observations omit capture content, including on host errors (throw: %s)",
   async (throws) => {

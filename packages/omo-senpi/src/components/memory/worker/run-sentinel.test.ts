@@ -1,20 +1,26 @@
-import { afterEach, describe, expect, test } from "bun:test"
-import { readFileSync } from "node:fs"
-import { mkdtemp, rm } from "node:fs/promises"
+import { afterEach, describe, expect, jest, test } from "bun:test"
+import { existsSync, readFileSync } from "node:fs"
+import { mkdir, mkdtemp, rm, writeFile } from "node:fs/promises"
 import { tmpdir } from "node:os"
 import { join } from "node:path"
 
-import { writeRunJsonAtomic } from "./run-artifacts"
+import { createLedgerDeadlineReader } from "./ledger-deadline-reader"
+import { unlinkRunArtifact, writeRunJsonAtomic } from "./run-artifacts"
 import { waitForRunCompletion, waitForRunSentinel } from "./run-sentinel"
 import { remainingTestTime } from "../../../../../../test-support/test-deadline"
 
 const roots: string[] = []
 afterEach(async () => Promise.all(roots.splice(0).map((root) => rm(root, { recursive: true, force: true }))))
 
+async function tempRoot(prefix: string): Promise<string> {
+  const root = await mkdtemp(join(tmpdir(), prefix))
+  roots.push(root)
+  return root
+}
+
 describe("run completion sentinel", () => {
   test("#given an armed outcome watcher #when its observer cancels #then it releases without a sentinel", async () => {
-    const runDir = await mkdtemp(join(tmpdir(), "run-sentinel-abort-"))
-    roots.push(runDir)
+    const runDir = await tempRoot("run-sentinel-abort-")
     const controller = new AbortController()
     const pending = waitForRunSentinel(join(runDir, "outcome.json"), Date.now() + 60_000, Date.now, controller.signal)
     controller.abort()
@@ -34,8 +40,7 @@ describe("run completion sentinel", () => {
 
   test("#given a stale prior-attempt outcome #when the current attempt publishes #then only the matching attempt completes", async () => {
     // given
-    const runDir = await mkdtemp(join(tmpdir(), "run-completion-sentinel-"))
-    roots.push(runDir)
+    const runDir = await tempRoot("run-completion-sentinel-")
     const outcomePath = join(runDir, "outcome.json")
     const launchPath = join(runDir, "launch.json")
     await writeRunJsonAtomic(outcomePath, { version: 1, runId: "run-1", attempt: 1 })
@@ -52,5 +57,211 @@ describe("run completion sentinel", () => {
 
     // then
     expect(await completion).toBe("present")
+  })
+
+  test("#given a queued run and an unchanged ledger #when the wait idles for ten seconds #then one decode and a bounded backstop cover the wait", async () => {
+    jest.useFakeTimers()
+    try {
+      // given
+      const runDir = await tempRoot("run-sentinel-idle-")
+      const outcomePath = join(runDir, "outcome.json")
+      const launchPath = join(runDir, "launch.json")
+      await writeRunJsonAtomic(join(runDir, "ledger.json"), { queued: true, deadlineAt: 100 })
+      await writeFile(launchPath, "{}")
+      let ledgerReads = 0
+      let deadlineCalls = 0
+      const reader = createLedgerDeadlineReader(runDir, 5_000, (path) => {
+        ledgerReads += 1
+        return readFileSync(path, "utf8")
+      })
+      const controller = new AbortController()
+
+      // when
+      const pending = waitForRunCompletion(
+        outcomePath,
+        launchPath,
+        () => false,
+        () => {
+          deadlineCalls += 1
+          return reader()
+        },
+        Date.now,
+        controller.signal,
+      )
+      jest.advanceTimersByTime(10_000)
+      controller.abort()
+
+      // then
+      expect(await pending).toBe("timeout")
+      expect(ledgerReads).toBe(1)
+      expect(deadlineCalls).toBeLessThanOrEqual(11)
+    } finally {
+      jest.useRealTimers()
+    }
+  })
+
+  test("#given a queued run admitted mid-wait #when the admitted deadline arrives #then the wait times out at that deadline", async () => {
+    jest.useFakeTimers()
+    try {
+      // given
+      const runDir = await tempRoot("run-sentinel-admitted-")
+      const controller = new AbortController()
+      let clock = 10_000
+      let deadline: number | undefined
+      let settled: string | undefined
+      const pending = waitForRunCompletion(
+        join(runDir, "outcome.json"),
+        join(runDir, "launch.json"),
+        () => false,
+        () => deadline,
+        () => clock,
+        controller.signal,
+      ).then((result) => {
+        settled = result
+        return result
+      })
+
+      // when
+      jest.advanceTimersByTime(5_000)
+      expect(settled).toBeUndefined()
+      deadline = 60_000
+      clock = 20_000
+      jest.advanceTimersByTime(1_000)
+      expect(settled).toBeUndefined()
+      jest.advanceTimersByTime(39_999)
+      expect(settled).toBeUndefined()
+      clock = 60_000
+      jest.advanceTimersByTime(1)
+
+      // then
+      expect(await pending).toBe("timeout")
+      expect(jest.getTimerCount()).toBe(0)
+    } finally {
+      jest.useRealTimers()
+    }
+  })
+
+  test("#given a queued wait with an armed deadline #when it is cancelled #then no timer or callback survives settlement", async () => {
+    jest.useFakeTimers()
+    try {
+      // given
+      const runDir = await tempRoot("run-sentinel-cancel-")
+      const controller = new AbortController()
+      const deadline = Date.now() + 60_000
+      let deadlineCalls = 0
+      const pending = waitForRunCompletion(
+        join(runDir, "outcome.json"),
+        join(runDir, "launch.json"),
+        () => false,
+        () => {
+          deadlineCalls += 1
+          return deadline
+        },
+        Date.now,
+        controller.signal,
+      )
+      jest.advanceTimersByTime(1_000)
+      expect(jest.getTimerCount()).toBeGreaterThan(0)
+
+      // when
+      controller.abort()
+
+      // then
+      expect(await pending).toBe("timeout")
+      const callsAtSettlement = deadlineCalls
+      expect(jest.getTimerCount()).toBe(0)
+      jest.advanceTimersByTime(60_000)
+      expect(deadlineCalls).toBe(callsAtSettlement)
+    } finally {
+      jest.useRealTimers()
+    }
+  })
+
+  test("#given a fixed deadline #when it expires #then the wait times out once and releases its timers", async () => {
+    jest.useFakeTimers()
+    try {
+      // given
+      const runDir = await tempRoot("run-sentinel-deadline-")
+      let clock = 0
+      let settled: string | undefined
+      const pending = waitForRunSentinel(join(runDir, "outcome.json"), 10_000, () => clock).then((result) => {
+        settled = result
+        return result
+      })
+      jest.advanceTimersByTime(9_999)
+      await Promise.resolve()
+      expect(settled).toBeUndefined()
+
+      // when
+      clock = 10_000
+      jest.advanceTimersByTime(1)
+
+      // then
+      expect(await pending).toBe("timeout")
+      expect(jest.getTimerCount()).toBe(0)
+    } finally {
+      jest.useRealTimers()
+    }
+  })
+
+  test("#given a queued wait #when the matching outcome publishes and launch cleanup lands #then the wait completes on the publication", async () => {
+    // given
+    const runDir = await tempRoot("run-sentinel-publish-")
+    const outcomePath = join(runDir, "outcome.json")
+    const launchPath = join(runDir, "launch.json")
+    await writeFile(launchPath, "{}")
+    const controller = new AbortController()
+
+    // when
+    const completion = waitForRunCompletion(
+      outcomePath,
+      launchPath,
+      () => existsSync(outcomePath),
+      () => undefined,
+      Date.now,
+      controller.signal,
+    )
+    await writeRunJsonAtomic(outcomePath, { version: 1, runId: "run-1", attempt: 1 })
+    await unlinkRunArtifact(launchPath)
+
+    // then
+    expect(await completion).toBe("present")
+  })
+
+  test("#given the watch directory is absent at start #when the outcome publishes before the backstop #then the bounded backstop completes the wait", async () => {
+    jest.useFakeTimers()
+    try {
+      // given
+      const root = await tempRoot("run-sentinel-missing-dir-")
+      const runDir = join(root, "run")
+      const outcomePath = join(runDir, "outcome.json")
+      const launchPath = join(runDir, "launch.json")
+      const controller = new AbortController()
+      let settled: string | undefined
+      const pending = waitForRunCompletion(
+        outcomePath,
+        launchPath,
+        () => existsSync(outcomePath),
+        () => undefined,
+        Date.now,
+        controller.signal,
+      ).then((result) => {
+        settled = result
+        return result
+      })
+      jest.advanceTimersByTime(500)
+      expect(settled).toBeUndefined()
+
+      // when
+      await mkdir(runDir, { recursive: true })
+      await writeRunJsonAtomic(outcomePath, { version: 1, runId: "run-1", attempt: 1 })
+      jest.advanceTimersByTime(1_000)
+
+      // then
+      expect(await pending).toBe("present")
+      expect(jest.getTimerCount()).toBe(0)
+    } finally {
+      jest.useRealTimers()
+    }
   })
 })
