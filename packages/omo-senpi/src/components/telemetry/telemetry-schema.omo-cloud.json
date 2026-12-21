@@ -3556,6 +3556,7 @@
           "ultrawork",
           "ulw-loop",
           "ulw-plan",
+          "ulw-plan-engineering",
           "ulw-research",
           "visual-qa",
           "visualize",
@@ -4421,5 +4422,5 @@
       }
     }
   },
-  "sha256": "08f1edc8f6d0c8975ac67a16014708fb20bf05075fe9dd735f23ab9af403182d"
+  "sha256": "953ef40c25e50e1f288d5cfff01c56662240ae2e9e3ba2cbfd37f5b66aeeb52b"
 }

@@ -28,6 +28,7 @@ const REQUIRED_SKILL_NAMES = [
   "ulw-execute",
   "ulw-loop",
   "ulw-plan",
+  "ulw-plan-engineering",
   "ulw-research",
   "visual-qa",
 ] as const

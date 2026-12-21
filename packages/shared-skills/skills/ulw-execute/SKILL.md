@@ -179,6 +179,16 @@ Each sub-task message must include:
 7. Required artifact path and cleanup receipt.
 8. Tool-use expectations: batch independent tool calls in parallel; when the harness exposes a code-execution surface (eval), use it for multi-call steps instead of one-by-one calls.
 
+### Engineering contract propagation (plans written by `ulw-plan-engineering`)
+
+A plan produced under the ulw-plan engineering profile carries extra nested lines on its todos: `Slice:`, `Testing strategy:` (opening with `tdd` or `non-unit`), `Requirements:`, `Acceptance:`, `ADRs:`, an `Engineering contract:` block (interface, invariants, and the evidence line the strategy names: `TDD:` with the RED test, its expected failure reason and the RED evidence path, or `Verification:` with the non-unit command and the observable that decides PASS) and `Worker skills (load_skills):`. When a todo carries them, and only then:
+
+- Copy the `Engineering contract:` block verbatim into item 3 of the sub-task message, and the REQ / AC / ADR ids into item 1, so the worker's `DoneClaim.tests` and evidence name the ids they prove.
+- Pass the `Worker skills (load_skills)` names as `load_skills` on the worker-spawn tool (name them in the brief on a harness without that parameter), in addition to any skill the router already adds.
+- Key the evidence on the todo's `Testing strategy:`. `tdd`: require RED before GREEN - the `DoneClaim` includes the RED evidence (the test failing for the stated reason before the change) and the GREEN evidence (the same test passing after); `AdversarialVerify` treats a missing or wrong-reason RED, a test that mirrors the implementation, or a disabled test as `needs-fix`. `non-unit` (docs build and link check, config dump or startup smoke, helm render and policy test, migration rehearsal, contract test): no RED is required, because such a check may legitimately pass before and after the change; the `Verification:` command is the Manual-QA channel of item 5, and the `DoneClaim` carries that command, its output and the observable it names. `AdversarialVerify` treats a missing run, an unmet observable, or a weaker check substituted for the named one as `needs-fix`. Additional verification lines in the contract run on either strategy.
+
+A plan without these lines is executed exactly as before; nothing above applies to it.
+
 The 9 ultraqa classes are trigger-mapped: new input parsing → malformed input; untrusted external text → prompt injection; resumable or long-running flows → cancel/resume; generated or cached artifacts → stale state; uncommitted user files in scope → dirty worktree; long external commands → hung or long commands; new or timing-sensitive tests → flaky tests; log-based success claims → misleading success output; mid-operation interrupts → repeated interruptions. A class applies when its trigger fact holds. Probe each applicable class; record the rest as not-applicable with a one-line reason.
 
 ## Phase 4: Verify and record evidence
