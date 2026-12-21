@@ -60,11 +60,8 @@ describe("CATEGORY_FALLBACK_CHAINS", () => {
         },
       ],
       deep: [
-        {
-          providers: ["anthropic-subscription", "anthropic", "anthropic-api", "github-copilot", "opencode"],
-          model: "claude-opus-5-5",
-          variant: "medium",
-        },
+        { providers: ["chatgpt-subscription", "openai", "opencode"], model: "gpt-6.3-astra", variant: "medium" },
+        { providers: ["chatgpt-subscription", "openai", "opencode"], model: "gpt-6.2-astra", variant: "medium" },
       ],
       quick: [
         { providers: ["chatgpt-subscription", "openai"], model: "gpt-6-luna-fast", variant: "low" },
