@@ -210,7 +210,9 @@
         "packages/omo-senpi/src/components/thread/gateway/store-worker.ts",
         "packages/omo-senpi/src/components/thread/gateway/woken-types.ts",
         "packages/omo-senpi/src/components/thread/gateway/store-woken-facade.ts",
-        "packages/omo-senpi/src/components/thread/wake/carrier.ts"
+        "packages/omo-senpi/src/components/thread/wake/carrier.ts",
+        "packages/omo-senpi/src/components/thread/wake/session-holder.ts",
+        "packages/omo-senpi/src/components/thread/component.ts"
       ],
       "description": "Reject stale writes across wake releases, retry exhaustion and row recreation"
     },
@@ -221,7 +223,9 @@
         "packages/omo-senpi/src/components/thread/gateway/store-worker.ts",
         "packages/omo-senpi/src/components/thread/gateway/woken-types.ts",
         "packages/omo-senpi/src/components/thread/gateway/store-woken-facade.ts",
-        "packages/omo-senpi/src/components/thread/wake/carrier.ts"
+        "packages/omo-senpi/src/components/thread/wake/carrier.ts",
+        "packages/omo-senpi/src/components/thread/wake/session-holder.ts",
+        "packages/omo-senpi/src/components/thread/component.ts"
       ],
       "description": "Recheck the lease phase, generation and expiry when a delayed takeover probe commits"
     },

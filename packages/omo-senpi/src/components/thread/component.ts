@@ -39,6 +39,7 @@ import { lazySameDeviceWake } from "./wake/lazy-same-device-wake"
 import type { ThreadWakeOptions } from "./wake/runtime"
 import type { HostEnsure } from "./wake/host-ensure"
 import { ledgerDevice } from "./delivery-ledger"
+import { isTuiControlSocket } from "./endpoint-registry"
 
 /**
  * The wake's process-level async scope, captured while senpi imports omo.js. The wake sidecar is first imported
@@ -257,7 +258,8 @@ function registerControlEndpoint(
   admitIntake: NonNullable<ControlEndpointRegistrantOptions["admitIntake"]>,
   registrationRace: {
     readonly begin: (durableId: string) => void
-    readonly end: (durableId: string) => void
+    /** `standalone`: the endpoint registered as this terminal's own TUI control endpoint, not a host's. */
+    readonly end: (durableId: string, standalone: boolean) => void
   },
 ) {
   const control = options.sessionControl === undefined ? sessionControlOf(pi) : (options.sessionControl ?? undefined)
@@ -276,14 +278,22 @@ function registerControlEndpoint(
     const session = controlSessionOf(eventCtx, hostSocketOf(pi))
     if (session === undefined) return
     registrationRace.begin(session.durableId)
-    void registrant
-      .start(session)
-      .catch((error: unknown) =>
+    const terminal = hostInstanceOf(pi) === undefined && hostSocketOf(pi) === undefined
+    void registrant.start(session).then(
+      (outcome) =>
+        registrationRace.end(
+          session.durableId,
+          terminal &&
+            (outcome.status === "registered" || outcome.status === "already_registered") &&
+            (outcome.status !== "registered" || isTuiControlSocket(outcome.socket)),
+        ),
+      (error: unknown) => {
         ctx.logger.warn(
           `thread gateway: control endpoint registration failed: ${error instanceof Error ? error.message : String(error)}`,
-        ),
-      )
-      .finally(() => registrationRace.end(session.durableId))
+        )
+        registrationRace.end(session.durableId, false)
+      },
+    )
   })
   // A session thread_create opened runs on a host, so its initial skills ride with the control endpoint.
   registerCreateReceivers(pi, ctx)
@@ -385,29 +395,24 @@ export function createThreadComponent(options: ThreadComponentOptions = {}): Omo
       // borrows this component's: this session's shutdown disposes that one, and every later wake would fail on it.
       // Its worker still retires when idle, since the carrier arms its sweep only while the wake table holds a row
       // (design A3.1.4).
-      const registrationWaiters = new Map<string, { readonly promise: Promise<void>; readonly resolve: () => void }>()
+      // The standalone foreground sessions this process is registering or holds a control endpoint for. Their own
+      // drain receives their queued deliveries, so the process's carrier leaves their wake to that drain instead of
+      // taking an opening lease for a session this process already holds (#17475).
+      const foregroundRegistering = new Set<string>()
+      const foregroundRegistered = new Set<string>()
       const registrationRace = {
         begin: (durableId: string) => {
-          if (registrationWaiters.has(durableId)) return
-          let resolve!: () => void
-          const promise = new Promise<void>((done) => {
-            resolve = done
-          })
-          registrationWaiters.set(durableId, { promise, resolve })
+          foregroundRegistering.add(durableId)
         },
-        end: (durableId: string) => {
-          const waiter = registrationWaiters.get(durableId)
-          if (waiter === undefined) return
-          registrationWaiters.delete(durableId)
-          waiter.resolve()
+        end: (durableId: string, standalone: boolean) => {
+          foregroundRegistering.delete(durableId)
+          if (standalone) foregroundRegistered.add(durableId)
+          else foregroundRegistered.delete(durableId)
         },
       }
       const wakeOptions: ThreadWakeOptions = {
         ...options.wake,
-        registrationPending: (durableId) => registrationWaiters.has(durableId),
-        waitForRegistration: async (durableId) => {
-          await registrationWaiters.get(durableId)?.promise
-        },
+        foregroundHolder: (durableId) => foregroundRegistering.has(durableId) || foregroundRegistered.has(durableId),
       }
       const warn = (line: string) => ctx.logger.warn(line)
       // The wake's runtime (the carrier and its host connection, the delivery consumer and its device-service client)
@@ -579,6 +584,10 @@ export function createThreadComponent(options: ThreadComponentOptions = {}): Omo
       pi.on("session_shutdown", async (event, eventCtx) => {
         const endedId = durableIdOf(eventCtx)
         if (endedId !== undefined) alerts.ended(endedId)
+        if (endedId !== undefined) {
+          foregroundRegistering.delete(endedId)
+          foregroundRegistered.delete(endedId)
+        }
         tools.dispose()
         await registrant
           ?.stop()

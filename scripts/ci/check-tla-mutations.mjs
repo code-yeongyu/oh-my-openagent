@@ -155,8 +155,13 @@ const faults = {
   "wake-fence": [
     ["if (attempts === 3)", "if (attempts === 4)", "retryBudget", "release"],
     ["phase === 0 || deferred || grants === 4", "phase === 0 || grants === 4", "waitUntilDue", "startOrTakeOver"],
+    ["if (holder !== 0) return", "if (false) return", "noSelfLease", "startOrTakeOver"],
+    ["if (phase === 1 && holder !== 0 && !drainAdmitted) return", "if (false) return", "requestHeldUntilDrain", "end"],
   ],
-  "wake-probe": [["gen !== seen || !expires", "gen !== seen", "neverTakeLive", "commit"]],
+  "wake-probe": [
+    ["gen !== seen || !expires", "gen !== seen", "neverTakeLive", "commit"],
+    ["if (holder !== 0) return endForHolder()", "if (false) return endForHolder()", "noSelfTakeOver", "commit"],
+  ],
   "omo-native-rollback": [
     ["!present && !storeFlag && !allowMissing", "!present && !storeFlag", "coverageGate", "discover"],
     ["!present && !storeFlag && !allowMissing", "false", "coverageGate", "discover"],

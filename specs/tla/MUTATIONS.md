@@ -32,8 +32,8 @@ These checks show which faults the finite graphs detect. They do not prove sourc
 | `omo-native-setup` | One held plan, two pending stages, decisions and writes settle. | Bypass approval or replan, lose partial progress, count a failed write, prompt on empty work, continue after interruption or stall a write. |
 | `remote-watch-recovery` | One failed read racing a queued end. | Report the same loss twice. |
 | `remote-watch-relocation` | One move, up to two transport ends and a successful reply. | Drop the restart signal. |
-| `wake-fence` | Two row lifetimes, at most four grants and atomic commits. | Delay retirement past retry three or grant a lease before its due time. |
-| `wake-probe` | Two contenders and a paused probe. | Ignore renewal before commit. |
+| `wake-fence` | Two row lifetimes, at most four grants, atomic commits and a resumed foreground holder whose own drain admits its queued rows. | Delay retirement past retry three, grant a lease before its due time, lease a session this same foreground holder owns, or retire its requested row before its drain admits it. |
+| `wake-probe` | Two contenders, a paused probe and the resumed foreground holder of the session. | Ignore renewal before commit or take over the expired opening its own foreground holder's drain receives. |
 | `omo-native-rollback` | Two present stores, one or two distinct sockets, stable records, returning calls. | Ignore a missing index, write before all plans or checks, accept unknown or live ownership, repeat a shared check, write during preview or strand a store. |
 | `thread-handover` | Two requests contend for one child. | Treat a transferred child as still available. |
 | `task-auto-mode` | One spawn, at most one admitted host pre-warm, boolean store admission and returning probes. | Race two probes, discard a warm answer, repeat or bypass admission, misroute refusal, keep a warm failure, lose fallback, disagree with the session or stall after a failed warm. |
