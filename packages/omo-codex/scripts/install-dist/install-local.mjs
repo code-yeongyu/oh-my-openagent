@@ -1,5 +1,37 @@
 #!/usr/bin/env node
-// omo-codex-install:142792ccd1c7cebbae9ea36e53e6621725afc870de213545f32c38480bf43a71:e01754706c52870f1479a0c614180de0e0ae07d1e50028bb6accc38a830326a2
+// omo-codex-install:4b6a90c5d7a54e6e854b17202cccab2325c3e9e85b395b8551acf1387b53e697:8946b7f5aa6654ba0834c797babfb449f0102274dae98e3f977d930d206028ff
+var __defProp = Object.defineProperty;
+var __getOwnPropNames = Object.getOwnPropertyNames;
+var __getOwnPropDesc = Object.getOwnPropertyDescriptor;
+var __hasOwnProp = Object.prototype.hasOwnProperty;
+function __accessProp(key) {
+  return this[key];
+}
+var __toCommonJS = (from) => {
+  var entry = (__moduleCache ??= new WeakMap).get(from), desc;
+  if (entry)
+    return entry;
+  entry = __defProp({}, "__esModule", { value: true });
+  if (from && typeof from === "object" || typeof from === "function") {
+    for (var key of __getOwnPropNames(from))
+      if (!__hasOwnProp.call(entry, key))
+        __defProp(entry, key, {
+          get: __accessProp.bind(from, key),
+          enumerable: !(desc = __getOwnPropDesc(from, key)) || desc.enumerable
+        });
+  }
+  __moduleCache.set(from, entry);
+  return entry;
+};
+var __moduleCache;
+var __export = (target, all) => {
+  for (var name in all)
+    __defProp(target, name, {
+      get: all[name],
+      enumerable: true,
+      configurable: true
+    });
+};
 var __esm = (fn, res, err) => () => {
   if (fn)
     try {
@@ -110,6 +142,44 @@ function omoHomeDir(env = process.env, home = userHomeDir(env), paths = nodePath
 }
 var OMO_HOME_ENV = "OMO_HOME";
 var init_home_directory = () => {};
+
+// packages/omo-config-core/src/schema/lazy-schema.ts
+function createLazySchema(factory) {
+  let instance;
+  const resolve = () => {
+    if (instance === undefined) {
+      instance = factory();
+    }
+    return instance;
+  };
+  const target = {};
+  return new Proxy(target, {
+    get(_t, prop) {
+      if (prop === LAZY_UNWRAP)
+        return resolve;
+      const real = resolve();
+      const value = Reflect.get(real, prop, real);
+      return typeof value === "function" ? value.bind(real) : value;
+    },
+    has(_t, prop) {
+      return prop === LAZY_UNWRAP || Reflect.has(resolve(), prop);
+    },
+    ownKeys() {
+      return Reflect.ownKeys(resolve());
+    },
+    getOwnPropertyDescriptor(_t, prop) {
+      const desc = Reflect.getOwnPropertyDescriptor(resolve(), prop);
+      return desc ? { ...desc, configurable: true } : undefined;
+    },
+    getPrototypeOf() {
+      return Reflect.getPrototypeOf(resolve());
+    }
+  });
+}
+var LAZY_UNWRAP;
+var init_lazy_schema = __esm(() => {
+  LAZY_UNWRAP = Symbol.for("omo.configCore.unwrapLazySchema");
+});
 
 // node_modules/.bun/zod@4.6.7/node_modules/zod/v4/core/util.js
 function getEnumValues(entries) {
@@ -6314,6 +6384,9 @@ function normalizeLegacyModelFields(entry) {
   }
   return normalized;
 }
+function normalizeLegacyModelEntry(entry) {
+  return OmoModelRefObjectSchema.parse(normalizeLegacyModelFields(entry));
+}
 var OmoThinkingConfigSchema, OmoReasoningEffortSchema, OmoLegacyFallbackModelObjectInputSchema, OmoFallbackModelObjectSchema, OmoFallbackModelsSchema;
 var init_fallback_models = __esm(() => {
   init_zod();
@@ -6433,7 +6506,7 @@ var init_category = __esm(() => {
 });
 
 // packages/omo-config-core/src/schema/computer.ts
-var positiveInteger, nonNegativeInteger, OmoComputerSettingsLayerSchema, OmoComputerSettingsSchema;
+var positiveInteger, nonNegativeInteger, OmoComputerSettingsLayerSchema, OmoComputerSettingsSchema, COMPUTER_HARNESS_SUPPORT;
 var init_computer = __esm(() => {
   init_zod();
   positiveInteger = number2().int().positive();
@@ -6458,10 +6531,32 @@ var init_computer = __esm(() => {
     trace: boolean2().describe("Per-request timing traces (default: false)")
   }).partial().strict().describe("Experimental computer use in OmO Native: screenshots, windows, accessibility trees and native mouse and keyboard input. Every key is optional; defaults depend on the host.");
   OmoComputerSettingsSchema = OmoComputerSettingsLayerSchema;
+  COMPUTER_HARNESS_SUPPORT = {
+    "computer.enabled": ["native"],
+    "computer.display": ["native"],
+    "computer.showCursor": ["native"],
+    "computer.max_width": ["native"],
+    "computer.max_height": ["native"],
+    "computer.screenshot_max_bytes": ["native"],
+    "computer.stop_hotkey": ["native"],
+    "computer.allow_host_relay_only_stop": ["native"],
+    "computer.macos_canary": ["native"],
+    "computer.audit_log": ["native"],
+    "computer.screenshot_gc": ["native"],
+    "computer.engine_path": ["native"],
+    "computer.cua_adapter": ["native"],
+    "computer.run_sandbox": ["native"],
+    "computer.intervention": ["native"],
+    "computer.macos_key_priming": ["native"],
+    "computer.trace": ["native"]
+  };
 });
 
 // packages/omo-config-core/src/schema/git-master.ts
-var GIT_ENV_ASSIGNMENT_PATTERN, GitEnvPrefixSchema, OmoGitMasterSettingsShape, OmoGitMasterSettingsLayerSchema, OmoGitMasterSettingsSchema;
+function resolveOmoGitMasterSettings(config) {
+  return config.git_master ?? OmoGitMasterSettingsSchema.parse({});
+}
+var GIT_ENV_ASSIGNMENT_PATTERN, GitEnvPrefixSchema, OmoGitMasterSettingsShape, OmoGitMasterSettingsLayerSchema, OmoGitMasterSettingsSchema, GIT_MASTER_HARNESS_SUPPORT;
 var init_git_master = __esm(() => {
   init_zod();
   GIT_ENV_ASSIGNMENT_PATTERN = /^(?:[A-Za-z_][A-Za-z0-9_]*=[A-Za-z0-9_-]*)(?: [A-Za-z_][A-Za-z0-9_]*=[A-Za-z0-9_-]*)*$/;
@@ -6479,6 +6574,11 @@ var init_git_master = __esm(() => {
     include_co_authored_by: boolean2().default(true),
     git_env_prefix: GitEnvPrefixSchema.default("GIT_MASTER=1")
   }).strict();
+  GIT_MASTER_HARNESS_SUPPORT = {
+    "git_master.commit_footer": ["native"],
+    "git_master.include_co_authored_by": ["native"],
+    "git_master.git_env_prefix": ["native"]
+  };
 });
 
 // packages/omo-config-core/src/schema/keyword-detector.ts
@@ -6493,6 +6593,9 @@ var init_keyword_detector = __esm(() => {
 });
 
 // packages/omo-config-core/src/schema/github-cli-reminder.ts
+function isGithubCliReminderEnabled(config) {
+  return config.github_cli_reminder?.enabled ?? true;
+}
 var OmoGithubCliReminderSettingsSchema;
 var init_github_cli_reminder = __esm(() => {
   init_zod();
@@ -6502,7 +6605,13 @@ var init_github_cli_reminder = __esm(() => {
 });
 
 // packages/omo-config-core/src/schema/evidence.ts
-var OmoEvidenceSettingsSchema, POLICY_UNRELIABLE_KINDS;
+function resolveEvidenceRetentionDays(loaded) {
+  const failures = loaded.diagnostics.filter((diagnostic) => POLICY_UNRELIABLE_KINDS.has(diagnostic.kind));
+  if (failures.length > 0)
+    throw new Error(failures.map((diagnostic) => diagnostic.message).join("; "));
+  return loaded.config.evidence?.retention_days ?? DEFAULT_EVIDENCE_RETENTION_DAYS;
+}
+var DEFAULT_EVIDENCE_RETENTION_DAYS = 30, OmoEvidenceSettingsSchema, POLICY_UNRELIABLE_KINDS;
 var init_evidence = __esm(() => {
   init_zod();
   OmoEvidenceSettingsSchema = object({
@@ -6870,6 +6979,9 @@ var init_model_profile = __esm(() => {
 });
 
 // packages/omo-config-core/src/schema/side-panel.ts
+function resolveOmoSidePanelSettings(config) {
+  return OmoSidePanelSettingsSchema.parse(config.side_panel ?? {});
+}
 var OmoSidePanelWidthSchema, OmoSidePanelSectionsShape, OmoSidePanelSectionsLayerSchema, OmoSidePanelSectionsSchema, OmoSidePanelSettingsShape, OmoSidePanelSettingsLayerSchema, OmoSidePanelSettingsSchema;
 var init_side_panel = __esm(() => {
   init_zod();
@@ -7117,7 +7229,7 @@ var init_team = __esm(() => {
 function isOmoTelemetryEnabled(config) {
   return config.telemetry?.enabled ?? true;
 }
-var OmoTelemetrySettingsShape, OmoTelemetrySettingsLayerSchema, OmoTelemetrySettingsSchema;
+var OmoTelemetrySettingsShape, OmoTelemetrySettingsLayerSchema, OmoTelemetrySettingsSchema, TELEMETRY_HARNESS_SUPPORT;
 var init_telemetry = __esm(() => {
   init_zod();
   OmoTelemetrySettingsShape = {
@@ -7128,9 +7240,16 @@ var init_telemetry = __esm(() => {
   OmoTelemetrySettingsSchema = OmoTelemetrySettingsLayerSchema.extend({
     enabled: boolean2().default(true)
   }).strict();
+  TELEMETRY_HARNESS_SUPPORT = {
+    "telemetry.enabled": ["native", "opencode", "codex"],
+    "telemetry.rawTurnSampleRate": ["native"]
+  };
 });
 
 // packages/omo-config-core/src/schema/device-service.ts
+function isOmoDeviceServiceEnabled(config) {
+  return config.device_service?.enabled ?? true;
+}
 var OmoDeviceServiceSettingsShape, OmoDeviceServiceSettingsLayerSchema, OmoDeviceServiceSettingsSchema;
 var init_device_service = __esm(() => {
   init_zod();
@@ -7176,6 +7295,12 @@ var init_provenance = __esm(() => {
 });
 
 // packages/omo-config-core/src/schema/session-wake.ts
+function resolveSessionWakeSettings(config) {
+  return {
+    sameDevice: config.session_wake?.same_device ?? true,
+    wakeLimit: config.session_wake?.wake_limit ?? 0
+  };
+}
 var OmoSessionWakeSettingsSchema;
 var init_session_wake = __esm(() => {
   init_zod();
@@ -7186,7 +7311,16 @@ var init_session_wake = __esm(() => {
 });
 
 // packages/omo-config-core/src/schema/operator-alerts.ts
-var OmoOperatorAlertsSettingsSchema;
+function resolveErrorStreakSettings(config) {
+  const streak = config.operator_alerts?.error_streak;
+  return {
+    threshold: streak?.threshold ?? ERROR_STREAK_DEFAULT_THRESHOLD,
+    realertMs: (streak?.realert_minutes ?? ERROR_STREAK_DEFAULT_REALERT_MINUTES) * 60000,
+    threads: [...new Set(streak?.threads ?? [])],
+    webhookUrlEnv: streak?.webhook_url_env
+  };
+}
+var OmoOperatorAlertsSettingsSchema, ERROR_STREAK_DEFAULT_THRESHOLD = 10, ERROR_STREAK_DEFAULT_REALERT_MINUTES = 60;
 var init_operator_alerts = __esm(() => {
   init_zod();
   OmoOperatorAlertsSettingsSchema = object({
@@ -7210,6 +7344,7 @@ var init_config = __esm(() => {
   init_keyword_detector();
   init_github_cli_reminder();
   init_evidence();
+  init_harness();
   init_memory();
   init_model_catalog();
   init_model_pad();
@@ -7407,6 +7542,9 @@ function canonicalizeLegacyCategoryNames(document) {
   const canonicalized = isRecord7(document) ? canonicalizeValue(document, [], renames) : {};
   return { document: canonicalized, renames };
 }
+function hasLegacyCategoryNames(document) {
+  return canonicalizeLegacyCategoryNames(document).renames.length > 0;
+}
 var LEGACY_CATEGORY_NAME_ALIASES;
 var init_legacy_category_names = __esm(() => {
   LEGACY_CATEGORY_NAME_ALIASES = {
@@ -7466,12 +7604,150 @@ function canonicalizeLegacyHarnessBlocks(document) {
   }
   return { document: canonicalized, renames };
 }
+function hasLegacyHarnessBlocks(document) {
+  return canonicalizeLegacyHarnessBlocks(document).renames.length > 0;
+}
 var init_legacy_harness_names = __esm(() => {
   init_harness();
 });
 
-// packages/omo-config-core/src/schema/index.ts
-var init_schema = __esm(() => {
+// packages/omo-config-core/src/schema/eager.ts
+var exports_eager = {};
+__export(exports_eager, {
+  COMPUTER_HARNESS_SUPPORT: () => COMPUTER_HARNESS_SUPPORT,
+  GIT_MASTER_HARNESS_SUPPORT: () => GIT_MASTER_HARNESS_SUPPORT,
+  HARNESS_IDS: () => HARNESS_IDS,
+  IsolationBackendKindSchema: () => IsolationBackendKindSchema,
+  LEGACY_CATEGORY_NAME_ALIASES: () => LEGACY_CATEGORY_NAME_ALIASES,
+  OMO_CONFIG_HARNESS_IDS: () => OMO_CONFIG_HARNESS_IDS,
+  OMO_CONFIG_LEGACY_HARNESS_ALIASES: () => OMO_CONFIG_LEGACY_HARNESS_ALIASES,
+  OMO_CONFIG_LEGACY_HARNESS_IDS: () => OMO_CONFIG_LEGACY_HARNESS_IDS,
+  OMO_MEMORY_AGREEMENTS_DEFAULTS: () => OMO_MEMORY_AGREEMENTS_DEFAULTS,
+  OmoAgentDefSchema: () => OmoAgentDefSchema,
+  OmoAgentModelEntrySchema: () => OmoAgentModelEntrySchema,
+  OmoAgentPermissionSchema: () => OmoAgentPermissionSchema,
+  OmoAgentsConfigSchema: () => OmoAgentsConfigSchema,
+  OmoCategoriesConfigSchema: () => OmoCategoriesConfigSchema,
+  OmoCategoryConfigObjectSchema: () => OmoCategoryConfigObjectSchema,
+  OmoCategoryConfigSchema: () => OmoCategoryConfigSchema,
+  OmoComputerSettingsLayerSchema: () => OmoComputerSettingsLayerSchema,
+  OmoComputerSettingsSchema: () => OmoComputerSettingsSchema,
+  OmoConfigLayerSchema: () => OmoConfigLayerSchema,
+  OmoConfigProfileSchema: () => OmoConfigProfileSchema,
+  OmoConfigSchema: () => OmoConfigSchema,
+  OmoDeviceServiceSettingsLayerSchema: () => OmoDeviceServiceSettingsLayerSchema,
+  OmoDeviceServiceSettingsSchema: () => OmoDeviceServiceSettingsSchema,
+  OmoDisabledSkillsSchema: () => OmoDisabledSkillsSchema,
+  OmoEvidenceSettingsSchema: () => OmoEvidenceSettingsSchema,
+  OmoExcludedModelsSchema: () => OmoExcludedModelsSchema,
+  OmoFallbackModelObjectSchema: () => OmoFallbackModelObjectSchema,
+  OmoFallbackModelsSchema: () => OmoFallbackModelsSchema,
+  OmoFormatOnMutationLayerSchema: () => OmoFormatOnMutationLayerSchema,
+  OmoFormatOnMutationSchema: () => OmoFormatOnMutationSchema,
+  OmoGitMasterSettingsLayerSchema: () => OmoGitMasterSettingsLayerSchema,
+  OmoGitMasterSettingsSchema: () => OmoGitMasterSettingsSchema,
+  OmoGithubCliReminderSettingsSchema: () => OmoGithubCliReminderSettingsSchema,
+  OmoHarnessIdSchema: () => OmoHarnessIdSchema,
+  OmoKeywordDetectorSettingsSchema: () => OmoKeywordDetectorSettingsSchema,
+  OmoMemoryAgentOverridesSchema: () => OmoMemoryAgentOverridesSchema,
+  OmoMemoryAgreementsLayerSchema: () => OmoMemoryAgreementsLayerSchema,
+  OmoMemoryAgreementsSchema: () => OmoMemoryAgreementsSchema,
+  OmoMemoryAutoIdentitySchema: () => OmoMemoryAutoIdentitySchema,
+  OmoMemoryDreamLayerSchema: () => OmoMemoryDreamLayerSchema,
+  OmoMemoryDreamSchema: () => OmoMemoryDreamSchema,
+  OmoMemoryFactsLayerSchema: () => OmoMemoryFactsLayerSchema,
+  OmoMemoryFactsSchema: () => OmoMemoryFactsSchema,
+  OmoMemoryNudgeLayerSchema: () => OmoMemoryNudgeLayerSchema,
+  OmoMemoryNudgeSchema: () => OmoMemoryNudgeSchema,
+  OmoMemoryPeopleLayerSchema: () => OmoMemoryPeopleLayerSchema,
+  OmoMemoryPeopleSchema: () => OmoMemoryPeopleSchema,
+  OmoMemoryProjectScopeLayerSchema: () => OmoMemoryProjectScopeLayerSchema,
+  OmoMemoryProjectScopeSchema: () => OmoMemoryProjectScopeSchema,
+  OmoMemoryProjectionLayerSchema: () => OmoMemoryProjectionLayerSchema,
+  OmoMemoryProjectionSchema: () => OmoMemoryProjectionSchema,
+  OmoMemoryRecallEventCapsLayerSchema: () => OmoMemoryRecallEventCapsLayerSchema,
+  OmoMemoryRecallEventCapsSchema: () => OmoMemoryRecallEventCapsSchema,
+  OmoMemoryRecallLayerSchema: () => OmoMemoryRecallLayerSchema,
+  OmoMemoryRecallSchema: () => OmoMemoryRecallSchema,
+  OmoMemoryReflectionLayerSchema: () => OmoMemoryReflectionLayerSchema,
+  OmoMemoryReflectionSchema: () => OmoMemoryReflectionSchema,
+  OmoMemoryReflectionTriggerLayerSchema: () => OmoMemoryReflectionTriggerLayerSchema,
+  OmoMemoryReflectionTriggerSchema: () => OmoMemoryReflectionTriggerSchema,
+  OmoMemorySearchLayerSchema: () => OmoMemorySearchLayerSchema,
+  OmoMemorySearchSchema: () => OmoMemorySearchSchema,
+  OmoMemorySettingsLayerSchema: () => OmoMemorySettingsLayerSchema,
+  OmoMemorySettingsSchema: () => OmoMemorySettingsSchema,
+  OmoMemorySoulLayerSchema: () => OmoMemorySoulLayerSchema,
+  OmoMemorySoulSchema: () => OmoMemorySoulSchema,
+  OmoMemorySyncLayerSchema: () => OmoMemorySyncLayerSchema,
+  OmoMemorySyncSchema: () => OmoMemorySyncSchema,
+  OmoMemoryWriteNoticeLayerSchema: () => OmoMemoryWriteNoticeLayerSchema,
+  OmoMemoryWriteNoticeSchema: () => OmoMemoryWriteNoticeSchema,
+  OmoModelCatalogEntryLayerSchema: () => OmoModelCatalogEntryLayerSchema,
+  OmoModelCatalogEntrySchema: () => OmoModelCatalogEntrySchema,
+  OmoModelCatalogLayerSchema: () => OmoModelCatalogLayerSchema,
+  OmoModelCatalogSchema: () => OmoModelCatalogSchema,
+  OmoModelPadSchema: () => OmoModelPadSchema,
+  OmoModelProfileLayerSchema: () => OmoModelProfileLayerSchema,
+  OmoModelProfileSchema: () => OmoModelProfileSchema,
+  OmoModelProfilesLayerSchema: () => OmoModelProfilesLayerSchema,
+  OmoModelProfilesSchema: () => OmoModelProfilesSchema,
+  OmoModelRefObjectSchema: () => OmoModelRefObjectSchema,
+  OmoModelRefSchema: () => OmoModelRefSchema,
+  OmoOpenCodeHarnessConfigSchema: () => OmoOpenCodeHarnessConfigSchema,
+  OmoOperatorAlertsSettingsSchema: () => OmoOperatorAlertsSettingsSchema,
+  OmoProvenanceSettingsSchema: () => OmoProvenanceSettingsSchema,
+  OmoReasoningEffortSchema: () => OmoReasoningEffortSchema,
+  OmoReasoningSchema: () => OmoReasoningSchema,
+  OmoSessionWakeSettingsSchema: () => OmoSessionWakeSettingsSchema,
+  OmoSidePanelSectionsLayerSchema: () => OmoSidePanelSectionsLayerSchema,
+  OmoSidePanelSectionsSchema: () => OmoSidePanelSectionsSchema,
+  OmoSidePanelSettingsLayerSchema: () => OmoSidePanelSettingsLayerSchema,
+  OmoSidePanelSettingsSchema: () => OmoSidePanelSettingsSchema,
+  OmoTaskDagSettingsLayerSchema: () => OmoTaskDagSettingsLayerSchema,
+  OmoTaskDagSettingsSchema: () => OmoTaskDagSettingsSchema,
+  OmoTaskIsolationLayerSchema: () => OmoTaskIsolationLayerSchema,
+  OmoTaskIsolationSchema: () => OmoTaskIsolationSchema,
+  OmoTaskSettingsLayerSchema: () => OmoTaskSettingsLayerSchema,
+  OmoTaskSettingsSchema: () => OmoTaskSettingsSchema,
+  OmoTaskTeamSettingsLayerSchema: () => OmoTaskTeamSettingsLayerSchema,
+  OmoTaskTeamSettingsSchema: () => OmoTaskTeamSettingsSchema,
+  OmoTaskWaitLayerSchema: () => OmoTaskWaitLayerSchema,
+  OmoTaskWaitSchema: () => OmoTaskWaitSchema,
+  OmoTaskWarningsLayerSchema: () => OmoTaskWarningsLayerSchema,
+  OmoTaskWarningsSchema: () => OmoTaskWarningsSchema,
+  OmoTeamCategoryMemberSchema: () => OmoTeamCategoryMemberSchema,
+  OmoTeamMemberSchema: () => OmoTeamMemberSchema,
+  OmoTeamSpecLayerSchema: () => OmoTeamSpecLayerSchema,
+  OmoTeamSpecSchema: () => OmoTeamSpecSchema,
+  OmoTeamSubagentMemberSchema: () => OmoTeamSubagentMemberSchema,
+  OmoTeamsConfigLayerSchema: () => OmoTeamsConfigLayerSchema,
+  OmoTeamsConfigSchema: () => OmoTeamsConfigSchema,
+  OmoTelemetrySettingsLayerSchema: () => OmoTelemetrySettingsLayerSchema,
+  OmoTelemetrySettingsSchema: () => OmoTelemetrySettingsSchema,
+  OmoThinkingConfigSchema: () => OmoThinkingConfigSchema,
+  OmoTypedHarnessConfigSchema: () => OmoTypedHarnessConfigSchema,
+  TELEMETRY_HARNESS_SUPPORT: () => TELEMETRY_HARNESS_SUPPORT,
+  canonicalCategoryName: () => canonicalCategoryName,
+  canonicalHarnessName: () => canonicalHarnessName,
+  canonicalizeLegacyCategoryNames: () => canonicalizeLegacyCategoryNames,
+  canonicalizeLegacyHarnessBlocks: () => canonicalizeLegacyHarnessBlocks,
+  harnessBlockKey: () => harnessBlockKey,
+  hasLegacyCategoryNames: () => hasLegacyCategoryNames,
+  hasLegacyHarnessBlocks: () => hasLegacyHarnessBlocks,
+  isGithubCliReminderEnabled: () => isGithubCliReminderEnabled,
+  isOmoDeviceServiceEnabled: () => isOmoDeviceServiceEnabled,
+  isOmoTelemetryEnabled: () => isOmoTelemetryEnabled,
+  normalizeLegacyModelEntry: () => normalizeLegacyModelEntry,
+  normalizeLegacyModelFields: () => normalizeLegacyModelFields,
+  resolveErrorStreakSettings: () => resolveErrorStreakSettings,
+  resolveEvidenceRetentionDays: () => resolveEvidenceRetentionDays,
+  resolveOmoGitMasterSettings: () => resolveOmoGitMasterSettings,
+  resolveOmoSidePanelSettings: () => resolveOmoSidePanelSettings,
+  resolveOmoTaskSettings: () => resolveOmoTaskSettings,
+  resolveSessionWakeSettings: () => resolveSessionWakeSettings
+});
+var init_eager = __esm(() => {
   init_agent();
   init_category();
   init_config();
@@ -7498,6 +7774,45 @@ var init_schema = __esm(() => {
   init_telemetry();
   init_device_service();
   init_computer();
+});
+
+// packages/omo-config-core/src/schema/index.ts
+function loadEager() {
+  if (cachedEager === undefined) {
+    cachedEager = (init_eager(), __toCommonJS(exports_eager));
+  }
+  return cachedEager;
+}
+var cachedEager, HARNESS_IDS2, IsolationBackendKindSchema2, OMO_CONFIG_HARNESS_IDS2, OMO_CONFIG_LEGACY_HARNESS_ALIASES2, OMO_CONFIG_LEGACY_HARNESS_IDS2, OmoAgentDefSchema2, OmoCategoryConfigSchema2, OmoConfigLayerSchema2, OmoConfigProfileSchema2, OmoConfigSchema2, OmoGitMasterSettingsLayerSchema2, OmoGitMasterSettingsSchema2, OmoKeywordDetectorSettingsSchema2, OmoMemoryRecallSchema2, OmoMemorySettingsSchema2, OmoReasoningSchema2, OmoSidePanelSettingsSchema2, OmoTaskSettingsSchema2, OmoTypedHarnessConfigSchema2, canonicalHarnessName2 = (...args) => loadEager().canonicalHarnessName(...args), canonicalizeLegacyCategoryNames2 = (...args) => loadEager().canonicalizeLegacyCategoryNames(...args), canonicalizeLegacyHarnessBlocks2 = (...args) => loadEager().canonicalizeLegacyHarnessBlocks(...args), harnessBlockKey2 = (harness) => `[${harness}]`, isOmoTelemetryEnabled2 = (...args) => loadEager().isOmoTelemetryEnabled(...args), resolveOmoTaskSettings2 = (...args) => loadEager().resolveOmoTaskSettings(...args);
+var init_schema = __esm(() => {
+  init_lazy_schema();
+  HARNESS_IDS2 = ["codex", "opencode", "omo"];
+  IsolationBackendKindSchema2 = createLazySchema(() => loadEager().IsolationBackendKindSchema);
+  OMO_CONFIG_HARNESS_IDS2 = [
+    "opencode",
+    "native",
+    "codex"
+  ];
+  OMO_CONFIG_LEGACY_HARNESS_ALIASES2 = {
+    senpi: "native"
+  };
+  OMO_CONFIG_LEGACY_HARNESS_IDS2 = [
+    "senpi"
+  ];
+  OmoAgentDefSchema2 = createLazySchema(() => loadEager().OmoAgentDefSchema);
+  OmoCategoryConfigSchema2 = createLazySchema(() => loadEager().OmoCategoryConfigSchema);
+  OmoConfigLayerSchema2 = createLazySchema(() => loadEager().OmoConfigLayerSchema);
+  OmoConfigProfileSchema2 = createLazySchema(() => loadEager().OmoConfigProfileSchema);
+  OmoConfigSchema2 = createLazySchema(() => loadEager().OmoConfigSchema);
+  OmoGitMasterSettingsLayerSchema2 = createLazySchema(() => loadEager().OmoGitMasterSettingsLayerSchema);
+  OmoGitMasterSettingsSchema2 = createLazySchema(() => loadEager().OmoGitMasterSettingsSchema);
+  OmoKeywordDetectorSettingsSchema2 = createLazySchema(() => loadEager().OmoKeywordDetectorSettingsSchema);
+  OmoMemoryRecallSchema2 = createLazySchema(() => loadEager().OmoMemoryRecallSchema);
+  OmoMemorySettingsSchema2 = createLazySchema(() => loadEager().OmoMemorySettingsSchema);
+  OmoReasoningSchema2 = createLazySchema(() => loadEager().OmoReasoningSchema);
+  OmoSidePanelSettingsSchema2 = createLazySchema(() => loadEager().OmoSidePanelSettingsSchema);
+  OmoTaskSettingsSchema2 = createLazySchema(() => loadEager().OmoTaskSettingsSchema);
+  OmoTypedHarnessConfigSchema2 = createLazySchema(() => loadEager().OmoTypedHarnessConfigSchema);
 });
 
 // node_modules/.bun/jsonc-parser@3.3.1/node_modules/jsonc-parser/lib/esm/impl/scanner.js
@@ -8479,9 +8794,9 @@ function namesAt(record, key) {
   return value.filter((entry) => typeof entry === "string" && entry.trim() !== "");
 }
 function harnessBlockKeys(harness) {
-  const canonical = canonicalHarnessName(harness);
-  const legacy = Object.entries(OMO_CONFIG_LEGACY_HARNESS_ALIASES).filter(([, target]) => target === canonical).map(([name]) => harnessBlockKey(name));
-  return [harnessBlockKey(canonical), ...legacy];
+  const canonical = canonicalHarnessName2(harness);
+  const legacy = Object.entries(OMO_CONFIG_LEGACY_HARNESS_ALIASES2).filter(([, target]) => target === canonical).map(([name]) => harnessBlockKey2(name));
+  return [harnessBlockKey2(canonical), ...legacy];
 }
 function scopesOf(config, harness) {
   if (harness === undefined)
@@ -8808,7 +9123,7 @@ function validateConfigLayer(path, data) {
       }
     ]
   ];
-  const validation = OmoConfigLayerSchema.safeParse(sanitized.value);
+  const validation = OmoConfigLayerSchema2.safeParse(sanitized.value);
   if (validation.success) {
     if (record !== null)
       return { loaded: true, diagnostics: unsafeDiagnostics, value: record };
@@ -8872,7 +9187,7 @@ function denyMalformedAllowlists(value) {
   return { value: visit(value, []), issuePaths };
 }
 var RETIRED_SECTION_DIGESTS, HARNESS_BLOCKS, validateLayerRecord = (record) => {
-  const parsed = OmoConfigLayerSchema.safeParse(record);
+  const parsed = OmoConfigLayerSchema2.safeParse(record);
   return parsed.success ? { success: true } : { success: false, issues: parsed.error.issues };
 }, isProviderList = (value) => Array.isArray(value) && value.every((entry) => typeof entry === "string" && entry.trim() !== "");
 var init_layer_validation = __esm(() => {
@@ -9021,10 +9336,10 @@ function withoutControlKeys(config) {
 function harnessLayer(config, harness) {
   if (harness === undefined)
     return {};
-  const canonical = canonicalHarnessName(harness);
-  const legacyKeys = Object.entries(OMO_CONFIG_LEGACY_HARNESS_ALIASES).filter(([, target]) => target === canonical).map(([legacy]) => harnessBlockKey(legacy));
+  const canonical = canonicalHarnessName2(harness);
+  const legacyKeys = Object.entries(OMO_CONFIG_LEGACY_HARNESS_ALIASES2).filter(([, target]) => target === canonical).map(([legacy]) => harnessBlockKey2(legacy));
   let layer = {};
-  for (const key of [...legacyKeys, harnessBlockKey(canonical)]) {
+  for (const key of [...legacyKeys, harnessBlockKey2(canonical)]) {
     layer = mergeOmoConfigRecords(layer, toRecord3(config[key]) ?? {});
   }
   return layer;
@@ -9059,7 +9374,7 @@ var HARNESS_KEYS;
 var init_resolution = __esm(() => {
   init_schema();
   init_merge();
-  HARNESS_KEYS = [...new Set([...HARNESS_IDS, ...OMO_CONFIG_HARNESS_IDS, ...OMO_CONFIG_LEGACY_HARNESS_IDS])].map((harness) => harnessBlockKey(harness));
+  HARNESS_KEYS = [...new Set([...HARNESS_IDS2, ...OMO_CONFIG_HARNESS_IDS2, ...OMO_CONFIG_LEGACY_HARNESS_IDS2])].map((harness) => harnessBlockKey2(harness));
 });
 
 // packages/omo-config-core/src/loader/loader.ts
@@ -9076,6 +9391,17 @@ function parseJsoncSafe2(content) {
       offset: error.offset
     }))
   };
+}
+function getDefaultRawConfig() {
+  if (cachedDefaultRawConfig === undefined) {
+    cachedDefaultRawConfig = {
+      agents: {},
+      categories: {},
+      task: resolveOmoTaskSettings2({}),
+      teams: {}
+    };
+  }
+  return cachedDefaultRawConfig;
 }
 function stripResolutionControlKeys(config) {
   const {
@@ -9153,11 +9479,11 @@ function loadOmoConfig(options = {}) {
     sources.push(loaded.source);
     diagnostics.push(...loaded.diagnostics);
     if (loaded.value !== undefined) {
-      const canonicalized = canonicalizeLegacyCategoryNames(loaded.value);
+      const canonicalized = canonicalizeLegacyCategoryNames2(loaded.value);
       if (canonicalized.renames.length > 0) {
         diagnostics.push(legacyCategoryDiagnostic(candidate.path, canonicalized.renames));
       }
-      const harnessCanonicalized = canonicalizeLegacyHarnessBlocks(canonicalized.document);
+      const harnessCanonicalized = canonicalizeLegacyHarnessBlocks2(canonicalized.document);
       if (harnessCanonicalized.renames.length > 0) {
         diagnostics.push(legacyHarnessDiagnostic(candidate.path, harnessCanonicalized.renames));
       }
@@ -9174,8 +9500,8 @@ function loadOmoConfig(options = {}) {
     ...options.harness === undefined ? {} : { harness: options.harness },
     ...requestedProfile === undefined ? {} : { profile: requestedProfile }
   });
-  const finalInput = mergeOmoConfigRecords(DEFAULT_RAW_CONFIG, resolved.config);
-  const finalConfig = OmoConfigSchema.safeParse(finalInput);
+  const finalInput = mergeOmoConfigRecords(getDefaultRawConfig(), resolved.config);
+  const finalConfig = OmoConfigSchema2.safeParse(finalInput);
   const excludeModels = collectExcludedModels({
     layers,
     ...options.harness === undefined ? {} : { harness: options.harness },
@@ -9190,7 +9516,7 @@ function loadOmoConfig(options = {}) {
     const excluded = excludeModels.length === 0 ? config : { ...config, exclude_models: [...excludeModels] };
     return allowedProviders === undefined ? excluded : {
       ...excluded,
-      task: { ...excluded.task ?? resolveOmoTaskSettings({}), allowedProviders: [...allowedProviders] }
+      task: { ...excluded.task ?? resolveOmoTaskSettings2({}), allowedProviders: [...allowedProviders] }
     };
   };
   if (finalConfig.success) {
@@ -9203,12 +9529,12 @@ function loadOmoConfig(options = {}) {
     };
   }
   const pruned = pruneInvalidConfigPaths(finalInput, finalConfig.error.issues, (record) => {
-    const parsed = OmoConfigSchema.safeParse(record);
+    const parsed = OmoConfigSchema2.safeParse(record);
     return parsed.success ? { success: true } : { success: false, issues: parsed.error.issues };
   });
   if (pruned.ok) {
     return {
-      config: withExcludedModels(stripResolutionControlKeys(OmoConfigSchema.parse(pruned.config))),
+      config: withExcludedModels(stripResolutionControlKeys(OmoConfigSchema2.parse(pruned.config))),
       diagnostics: [
         ...diagnostics,
         ...resolved.diagnostics,
@@ -9220,7 +9546,7 @@ function loadOmoConfig(options = {}) {
     };
   }
   return {
-    config: withExcludedModels(stripResolutionControlKeys(OmoConfigSchema.parse(DEFAULT_RAW_CONFIG))),
+    config: withExcludedModels(stripResolutionControlKeys(OmoConfigSchema2.parse(getDefaultRawConfig()))),
     diagnostics: [
       ...diagnostics,
       ...resolved.diagnostics,
@@ -9231,7 +9557,7 @@ function loadOmoConfig(options = {}) {
     sources
   };
 }
-var DEFAULT_RAW_CONFIG;
+var cachedDefaultRawConfig;
 var init_loader = __esm(() => {
   init_main();
   init_schema();
@@ -9241,12 +9567,6 @@ var init_loader = __esm(() => {
   init_paths();
   init_resolution();
   init_types();
-  DEFAULT_RAW_CONFIG = {
-    agents: {},
-    categories: {},
-    task: resolveOmoTaskSettings({}),
-    teams: {}
-  };
 });
 
 // packages/omo-config-core/src/loader/telemetry-switch.ts
@@ -19811,7 +20131,7 @@ function isOmoConfigTelemetryEnabled(env = process.env) {
   if (isTelemetrySwitchedOffInUserConfig(env))
     return false;
   try {
-    return isOmoTelemetryEnabled(loadOmoConfig({ env, harness: "codex" }).config);
+    return isOmoTelemetryEnabled2(loadOmoConfig({ env, harness: "codex" }).config);
   } catch {
     return true;
   }
@@ -23379,7 +23699,7 @@ function readAgentOverrides(result) {
   for (const [name, value] of Object.entries(agents)) {
     if (name === "default")
       continue;
-    const parsed = OmoAgentDefSchema.safeParse(value);
+    const parsed = OmoAgentDefSchema2.safeParse(value);
     if (!parsed.success) {
       warnings.push(`[codex].agents.${name} is invalid and was ignored: ${parsed.error.issues[0]?.message ?? "unknown error"}`);
       continue;
