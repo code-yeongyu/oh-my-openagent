@@ -81,7 +81,16 @@ function capture(f: Facts): Reading {
     return unmeasured("need GDI and native WGC frames")
   if (!record(a) || typeof a.setOk !== "boolean" || typeof a.readback !== "number" || !Number.isInteger(a.readback))
     return unmeasured("missing affinity readback")
-  const evidence = [`affinity set=${a.setOk} readback=${a.readback}`]
+  const pre = f.preAffinity
+  const beforeFlagged = record(pre) ? pre.flagged : undefined
+  const beforeControl = record(pre) ? pre.control : undefined
+  if (!fraction(beforeFlagged) || !fraction(beforeControl)) return unmeasured("missing pre-affinity visibility control")
+  if (beforeFlagged < 0.8 || beforeControl < 0.8)
+    return unmeasured(`window not visible before affinity: flagged=${beforeFlagged} control=${beforeControl}`)
+  const evidence = [
+    `affinity set=${a.setOk} readback=${a.readback}`,
+    `pre-affinity flagged=${beforeFlagged} control=${beforeControl}`,
+  ]
   let excluded = a.setOk && a.readback === 0x11
   for (const r of routes) {
     if ("error" in r || !fraction(r.control) || r.control < 0.8 || !fraction(r.flagged))
