@@ -68,7 +68,7 @@ export function categoryGateServedModels(
   if (gateModels.length === 0) return undefined
   const chainProviders = requirement?.fallbackChain.flatMap((rung) => rung.providers) ?? []
   const primaryModel = DEFAULT_CATEGORIES[categoryName]?.model
-  const separator = primaryModel?.indexOf('/') ?? -1
+  const separator = primaryModel?.indexOf("/") ?? -1
   const primaryProvider = separator > 0 ? primaryModel?.slice(0, separator) : undefined
   const primaryAliases =
     primaryProvider === "openai" || primaryProvider === "chatgpt-subscription"

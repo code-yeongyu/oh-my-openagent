@@ -153,7 +153,9 @@ Available categories: ${allCategoryNames}`)
         ? categoryGateServedModels(categoryName, availableModels)
         : undefined
     const builtinPrimaryModel =
-      builtinOnlyModels !== undefined && categoryResolvedModel !== undefined && !builtinOnlyModels.has(categoryResolvedModel)
+      builtinOnlyModels !== undefined &&
+      categoryResolvedModel !== undefined &&
+      !builtinOnlyModels.has(categoryResolvedModel)
         ? [...builtinOnlyModels][0]
         : categoryResolvedModel
     const resolution = resolveModelForDelegateTask({

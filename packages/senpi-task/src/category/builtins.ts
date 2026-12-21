@@ -60,7 +60,7 @@ function categoryChainProviders(categoryName: string): readonly string[] {
   // Keep the gate aware of that primary provider so removing a forbidden fallback rung does
   // not make an explicitly supported primary lane appear unavailable.
   const primaryModel = DEFAULT_CATEGORIES[categoryName]?.model
-  const separator = primaryModel?.indexOf('/') ?? -1
+  const separator = primaryModel?.indexOf("/") ?? -1
   const primaryProvider = separator > 0 ? primaryModel?.slice(0, separator) : undefined
   const primaryAliases =
     primaryProvider === "openai" || primaryProvider === "chatgpt-subscription"
