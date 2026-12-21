@@ -7,6 +7,15 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+## [5.1.175] - 2026-12-21
+
+Pin Senpi `2026.12.21-11` so OmO ships with the latest Senpi release. ([#17585](https://github.com/code-yeongyu/oh-my-openagent/pull/17585))
+
+### Fixed
+
+- A reflection or dream run can no longer write into the parent memory repository or sibling runs: the OS sandbox narrows writable grants to the active run's own worktree and session directory, and every child loads a write confinement (`write-confinement.mjs`) that confines `write`/`edit` via senpi's filesystem policy (fail-closed without the API) and `apply_patch` via `tool_call` to `MEMORY_DIR` (excluding `.git`) plus `COMMIT_MESSAGE_PATH` on every platform and sandbox policy. Before, an edit by absolute path left the parent dirty and blocked every later memory write ([#17580](https://github.com/code-yeongyu/oh-my-openagent/pull/17580)).
+- A memory write that dies inside the worktree swap (after the target is renamed to `.<name>.omo-moved-<pid>-<uuid>`) no longer blocks every later memory write: each write entry point restores a dead writer's moved file byte for byte, removes only copies git already has, and keeps and explains anything it cannot prove safe; the facts lane's stored recovery resumes, and `/memory adopt` no longer commits the note as deleted ([#17575](https://github.com/code-yeongyu/oh-my-openagent/pull/17575)).
+
 ## [5.1.174] - 2026-12-21
 
 ---
