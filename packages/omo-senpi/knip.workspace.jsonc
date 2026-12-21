@@ -619,8 +619,8 @@
     "packages/omo-senpi/src/components/feedback/index.ts": ["FEEDBACK_UNAVAILABLE"],
     // pre-existing at origin dev 4686e425b5: unused export(s) FEEDBACK_RUNTIME_ARTIFACT, createFeedbackRuntimeLoader
     "packages/omo-senpi/src/components/feedback/runtime-loader.ts": ["FEEDBACK_RUNTIME_ARTIFACT", "createFeedbackRuntimeLoader"],
-    // pre-existing at origin dev 4686e425b5: unused export(s) FEEDBACK_REDACTOR_VERSION, FEEDBACK_IDEMPOTENCY_KEY
-    "packages/omo-senpi/src/components/feedback/submit.ts": ["FEEDBACK_REDACTOR_VERSION", "FEEDBACK_IDEMPOTENCY_KEY"],
+    // pre-existing at origin dev 4686e425b5: unused export(s) FEEDBACK_REDACTOR_VERSION
+    "packages/omo-senpi/src/components/feedback/submit.ts": ["FEEDBACK_REDACTOR_VERSION"],
     // pre-existing at origin dev 4686e425b5: unused export(s) DEFAULT_COMMIT_FOOTER
     "packages/omo-senpi/src/components/git-master/directive.ts": ["DEFAULT_COMMIT_FOOTER"],
     // pre-existing at origin dev 4686e425b5: unused export(s) AdvisorFakeExtensionAPI

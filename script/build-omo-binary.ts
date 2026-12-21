@@ -27,7 +27,7 @@ import { z } from "zod"
 import { engineSidecarSources, resolvePackageDir, senpiPackageDir, type SidecarSource } from "./engine-sidecar-sources"
 import { CLAUDE_CODE_PIN_REL_PATH, claudeCodePinFor } from "./claude-code-pin"
 import nativeFixture from "./release-binary-native-fixture.json"
-import { BYTECODE_COMPILE_ARGS, senpiWorkerCompileArgs } from "./senpi-worker-compile"
+import { RELEASE_COMPILE_ARGS, senpiWorkerCompileArgs } from "./senpi-worker-compile"
 import {
   parseBuildInfo,
   resolveEngineBuildStamp,
@@ -705,7 +705,6 @@ export async function buildReleaseBinary(
       )
     }
 
-    // Flags mirror senpi's own scripts.build:binary (node_modules/@code-yeongyu/senpi/package.json), plus bytecode.
     // A binary that fails post-compile verification must not survive on disk.
     let compileOutput: string
     try {
@@ -715,8 +714,7 @@ export async function buildReleaseBinary(
           "build",
           "--compile",
           `--target=${target.bunTarget}`,
-          "--minify-whitespace",
-          ...BYTECODE_COMPILE_ARGS,
+          ...RELEASE_COMPILE_ARGS,
           "--compile-autoload-package-json",
           "--no-compile-autoload-dotenv",
           "--no-compile-autoload-bunfig",

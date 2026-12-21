@@ -171,8 +171,9 @@ function rankSubstringCandidates(
 
 /**
  * BM25 path, every match after exclusions, best first. The score keeps the RecallCandidate contract
- * (ascending, lower is better) as 1 / (1 + bm25), and the excerpt centers on the first query token the
- * body actually contains, so a bigram hit inside a longer Korean word still anchors the window.
+ * (ascending, lower is better) as 1 / (1 + bm25), and the excerpt anchors on the first query token the
+ * body contains unless a later passage holds more planned tokens, so a bigram hit inside a longer
+ * Korean word still anchors the window.
  */
 function rankBm25(
   documents: readonly RecallDocument[],

@@ -10,7 +10,7 @@ import {
   type PendingWorkEvidence,
   type UnfinishedOutcome,
 } from "../pending-async-work"
-import { agentEndOutcome } from "./turn-outcome"
+import { agentEndOutcome, turnLimitReset, type TurnLimitReset } from "./turn-outcome"
 import { retryDelayMs } from "./retry-delay"
 
 type AgentEndEvent = Extract<AgentSessionEvent, { readonly type: "agent_end" }>
@@ -138,6 +138,7 @@ const isUsageLimit = (outcome: RunnerOutcome): boolean =>
 
 export function createTurnSettlement(input: TurnSettlementInput): TurnSettlement {
   let held: RunnerOutcome | undefined
+  let reset: TurnLimitReset | undefined
   let confirmation: SettlementTimerHandle | undefined
   let unreadableProbes = 0
   // A usage-limit end was already seen since the last non-limit end: a later terminal usage-limit end means a wake,
@@ -167,8 +168,11 @@ export function createTurnSettlement(input: TurnSettlementInput): TurnSettlement
           maxUnreadable: maxUnreadableProbes,
           disposed: input.disposed,
         })
-  const endOutcome = (event: AgentEndEvent): RunnerOutcome =>
-    agentEndOutcome(event, input.baseline(), input.finalText(), input.abortedByUser())
+  const endOutcome = (event: AgentEndEvent): RunnerOutcome => {
+    const hint = reset
+    reset = undefined
+    return agentEndOutcome(event, input.baseline(), input.finalText(), input.abortedByUser(), hint)
+  }
 
   // A terminal error outcome with no live continuation must still end the turn: agent_idle is the
   // preferred edge, but a session that never emits it (and never starts a continuation) would
@@ -271,9 +275,16 @@ export function createTurnSettlement(input: TurnSettlementInput): TurnSettlement
       asyncWork?.activity()
       switch (event.type) {
         case "agent_start":
+          reset = undefined
           clearConfirmation()
           held = undefined
           retryWaitMs = 0
+          return
+        case "turn_start":
+          reset = undefined
+          return
+        case "turn_end":
+          reset = turnLimitReset(event.message)
           return
         case "auto_retry_start":
           if (held !== undefined && isUsageLimit(held)) {
@@ -317,6 +328,7 @@ export function createTurnSettlement(input: TurnSettlementInput): TurnSettlement
           return
         }
         case "agent_idle":
+          reset = undefined
           atIdle()
           return
         default:
