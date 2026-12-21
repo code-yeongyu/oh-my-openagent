@@ -44,7 +44,7 @@ export interface HandleRecoveryHost {
   readonly stopSignal: Promise<void>
   endOnHost(client: HostSessionPort): Promise<void>
   /** The child stopped from this side without reaching its host (the bound ran out under a stop). */
-  stopUnreached(): void
+  stopUnreached(reason?: string): void
   /** A recovery ended, by any path; `adopted` says whether it left the child on a recovered port. */
   recoveryEnded(adopted: boolean): void
 }
@@ -114,11 +114,12 @@ export function createHandleRecovery(host: HandleRecoveryHost): HandleRecovery {
       const winner = await Promise.race([attempt, bound.expired, host.stopSignal.then(() => "stopped" as const)])
       if (winner === "stopped") {
         void attempt.then(endLate, () => undefined)
+        if (!host.detached()) host.stopUnreached("stop before bound")
         return undefined
       }
       if (winner === "expired" || bound.isExpired()) {
         void attempt.then(endLate, () => undefined)
-        if (host.stopRequested() && !host.detached()) host.stopUnreached()
+        if (host.stopRequested() && !host.detached()) host.stopUnreached("stop before bound")
         return undefined
       }
       if (host.stopRequested() && winner !== undefined && !("refused" in winner)) {
