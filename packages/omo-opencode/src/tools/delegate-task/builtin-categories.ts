@@ -67,9 +67,19 @@ export function categoryGateServedModels(
   const gateModels = builtinCategoryGateModels(categoryName, requirement?.requiresModel)
   if (gateModels.length === 0) return undefined
   const chainProviders = requirement?.fallbackChain.flatMap((rung) => rung.providers) ?? []
+  const primaryModel = DEFAULT_CATEGORIES[categoryName]?.model
+  const separator = primaryModel?.indexOf('/') ?? -1
+  const primaryProvider = separator > 0 ? primaryModel?.slice(0, separator) : undefined
+  const primaryAliases =
+    primaryProvider === "openai" || primaryProvider === "chatgpt-subscription"
+      ? ["openai", "chatgpt-subscription"]
+      : primaryProvider === undefined
+        ? []
+        : [primaryProvider]
+  const providers = [...chainProviders, ...primaryAliases]
   return new Set(
     gateModels.flatMap((gateModel) =>
-      chainProviders.flatMap((provider) =>
+      providers.flatMap((provider) =>
         [
           `${provider}/${gateModel}`,
           `${provider}/${transformModelForProvider(provider, gateModel)}`,

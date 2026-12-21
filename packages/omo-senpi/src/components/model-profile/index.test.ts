@@ -390,7 +390,7 @@ describe("createModelProfileComponent", () => {
     expect(appliedContent(pi)).toContain("anthropic/claude-fable-5-1 xhigh")
   })
 
-  test("#given geeky-normal with GPT-6.2 Astra beside the Sol tiers #when the session starts #then gpt-6.2-astra medium is applied", async () => {
+  test("#given geeky-normal with Astra beside the Sol tiers #when the session starts #then Astra is ignored", async () => {
     const { pi, start } = harness({ model_profile: "geeky-normal" }, [
       ASTRA,
       SOL_61,
@@ -401,10 +401,9 @@ describe("createModelProfileComponent", () => {
 
     await start(STARTUP)
 
-    expect(pi.sessionModels).toEqual([ASTRA])
+    expect(pi.sessionModels).toEqual([SOL_61_FAST])
     expect(pi.sessionThinkingLevels).toEqual(["medium"])
-    expect(appliedContent(pi)).toContain("chatgpt-subscription/gpt-6.2-astra medium")
-    expect(appliedContent(pi)).toContain("**NOT RECOMMENDED FOR WRITING OR EVERYDAY WORK.**")
+    expect(appliedContent(pi)).not.toContain("gpt-6.2-astra")
   })
 
   test("#given geeky-normal without GPT-6.2 Astra, with GPT-6.1 Sol Fast and GPT-6.1 Sol connected #when the session starts #then gpt-6.1-sol-fast medium is applied", async () => {
@@ -437,14 +436,13 @@ describe("createModelProfileComponent", () => {
     expect(appliedContent(pi)).toContain("github-copilot/gpt-5.6-sol medium")
   })
 
-  test("#given geeky-heavy #when the session starts #then astra high is applied", async () => {
+  test("#given geeky-heavy with Astra #when the session starts #then no Astra model is applied", async () => {
     const { pi, start } = harness({ model_profile: "geeky-heavy" }, [ASTRA, SOL_FAST])
 
     await start(STARTUP)
 
-    expect(pi.sessionModels).toEqual([ASTRA])
-    expect(pi.sessionThinkingLevels).toEqual(["high"])
-    expect(appliedContent(pi)).toContain("chatgpt-subscription/gpt-6.2-astra high")
+    expect(pi.sessionModels).toEqual([])
+    expect(appliedContent(pi)).not.toContain("gpt-6.2-astra")
   })
 
   test("#given a literal provider/model #when the session starts #then that pin is applied for the session", async () => {
@@ -750,104 +748,14 @@ describe("createModelProfileComponent", () => {
     expect(logs.some((line) => line.includes(PRIVATE_MARKER))).toBe(false)
   })
 
-  // A refresh that failed transiently says nothing about the sign-in: the first turn retries it, so
-  // the subscription lane must keep the rung. Only a refused refresh moves the rung to the next
-  // provider (here the metered OpenAI API lane).
-  test.each([
-    {
-      kind: "a transient refresh failure on the provider probe",
-      custom: { targets: ["chatgpt-subscription"], throws: refreshUnavailable },
-      applied: ASTRA,
-      authFailed: undefined,
-    },
-    {
-      kind: "a transient refresh failure carried on the cause of a wrapping error",
-      custom: {
-        targets: ["chatgpt-subscription"],
-        throws: (provider: string) => new Error("credential operation failed", { cause: refreshUnavailable(provider) }),
-      },
-      applied: ASTRA,
-      authFailed: undefined,
-    },
-    {
-      kind: "a transient refresh failure on the model probe",
-      custom: { targets: ["chatgpt-subscription/gpt-6.2-astra"], throws: refreshUnavailable },
-      applied: ASTRA,
-      authFailed: undefined,
-    },
-    {
-      kind: "a refused refresh",
-      custom: { targets: ["chatgpt-subscription"], throws: refreshRejected },
-      applied: API_ASTRA,
-      authFailed: [{ provider: "chatgpt-subscription", model: "gpt-6.2-astra", reason: "refresh" }],
-    },
-    {
-      // The provider stays eligible, but the model-scope check still runs: a model whose own header
-      // configuration fails would fail the first turn, so only that candidate is skipped.
-      kind: "a transient refresh failure on the provider probe and a failing model header",
-      custom: { targets: ["chatgpt-subscription"], throws: refreshUnavailable },
-      broken: ["chatgpt-subscription/gpt-6.2-astra"],
-      applied: API_ASTRA,
-      authFailed: [{ provider: "chatgpt-subscription", model: "gpt-6.2-astra", reason: "request" }],
-    },
-    {
-      // The model probe re-runs the credential resolution after a transient provider probe; a
-      // credentials-class failure there is provider-scope, not this model's request configuration.
-      kind: "a transient refresh failure on the provider probe and a credentials failure on the model probe",
-      custom: {
-        targets: ["chatgpt-subscription", "chatgpt-subscription/gpt-6.2-astra"],
-        throws: refreshUnavailable,
-        modelThrows: credentialsFailed,
-      },
-      applied: API_ASTRA,
-      authFailed: [{ provider: "chatgpt-subscription", model: "gpt-6.2-astra", reason: "credentials" }],
-    },
-  ])(
-    "#given geeky-normal with the subscription and the OpenAI API lane and $kind #when the session starts #then the expected lane serves GPT-6.2 Astra",
-    async ({ custom, broken, applied, authFailed }) => {
-      const probe = authProbe({ custom, broken })
-      const { pi, start } = harness({ model_profile: "geeky-normal" }, [ASTRA, API_ASTRA], probe.getAuth)
+  test("#given Astra-only GPT lanes #when the session starts #then the forbidden model is never applied", async () => {
+    const { pi, start } = harness({ model_profile: "geeky-normal" }, [ASTRA, API_ASTRA])
 
-      await start(STARTUP)
+    await start(STARTUP)
 
-      expect(pi.sessionModels).toEqual([applied])
-      expect(recordedOutcome(pi)).toMatchObject({ customType: MODEL_PROFILE_APPLIED_TYPE })
-      const details = recordedOutcome(pi)?.["details"] as Record<string, unknown>
-      expect(details["authFailed"]).toEqual(authFailed)
-    },
-  )
-
-  // The line says the first turn retries the refresh, so it is logged only while the refresh is still
-  // unresolved: a model probe that resolves the credential itself means the retry already succeeded.
-  test.each([
-    { probe: "provider probe only (the model probe's refresh succeeds)", targets: ["chatgpt-subscription"], lines: 0 },
-    { probe: "model probe", targets: ["chatgpt-subscription/gpt-6.2-astra"], lines: 1 },
-    {
-      probe: "provider and model probes",
-      targets: ["chatgpt-subscription", "chatgpt-subscription/gpt-6.2-astra"],
-      lines: 1,
-    },
-  ])(
-    "#given a transient refresh failure on the $probe #when the session keeps the subscription #then $lines warn line(s) name the kept candidate with only the error class and code",
-    async ({ targets, lines }) => {
-      const probe = authProbe({ custom: { targets, throws: refreshUnavailable } })
-      const { logs, start } = harness({ model_profile: "geeky-normal" }, [ASTRA, API_ASTRA], probe.getAuth)
-
-      await start(STARTUP)
-
-      // The diagnosable fingerprint is the contract (candidate + error class/code + transport code),
-      // not the sentence around it; the raw message must not leak.
-      const kept = logs.filter(
-        (line) => line.startsWith("warn:") && line.includes("chatgpt-subscription/gpt-6.2-astra"),
-      )
-      expect(kept).toHaveLength(lines)
-      for (const line of kept) {
-        expect(line).toContain("OAuthRefreshUnavailableError/oauth")
-        expect(line).toContain("ECONNREFUSED")
-      }
-      expect(logs.some((line) => line.includes("connect failed"))).toBe(false)
-    },
-  )
+    expect(pi.sessionModels).toEqual([])
+    expect(appliedContent(pi)).not.toContain("gpt-6.2-astra")
+  })
 
   test("#given a credential pool whose flat account is expired but a sibling account resolves #when the session starts #then the provider stays eligible through the healthy slot", async () => {
     const probe = authProbe({ deadSlots: ["anthropic@expired"] })

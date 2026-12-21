@@ -55,7 +55,20 @@ export function categoryGateModels(categoryName: string): readonly string[] | un
 
 function categoryChainProviders(categoryName: string): readonly string[] {
   const chain = Object.hasOwn(CATEGORY_FALLBACK_CHAINS, categoryName) ? CATEGORY_FALLBACK_CHAINS[categoryName] : []
-  return chain.flatMap((rung) => rung.providers)
+  const chainProviders = chain.flatMap((rung) => rung.providers)
+  // A category's primary model may intentionally differ from its automatic fallback chain.
+  // Keep the gate aware of that primary provider so removing a forbidden fallback rung does
+  // not make an explicitly supported primary lane appear unavailable.
+  const primaryModel = DEFAULT_CATEGORIES[categoryName]?.model
+  const separator = primaryModel?.indexOf('/') ?? -1
+  const primaryProvider = separator > 0 ? primaryModel?.slice(0, separator) : undefined
+  const primaryAliases =
+    primaryProvider === "openai" || primaryProvider === "chatgpt-subscription"
+      ? ["openai", "chatgpt-subscription"]
+      : primaryProvider === undefined
+        ? []
+        : [primaryProvider]
+  return [...chainProviders, ...primaryAliases]
 }
 
 // `provider` serves `model` when the registry lists it under that provider, spelled as omo's routing
@@ -138,6 +151,11 @@ export function isCategoryChainViable(
     ? CATEGORY_FALLBACK_CHAINS[categoryName]
     : undefined
   if (chain === undefined || chain.length === 0) return true
+  const primaryModel = DEFAULT_CATEGORIES[categoryName]?.model
+  if (primaryModel !== undefined) {
+    const primaryId = primaryModel.split("/").pop()
+    if (primaryId !== undefined && [...availableModels].some((model) => model.endsWith(`/${primaryId}`))) return true
+  }
   return chain.some((rung) => isCategoryChainRungResolvable(rung, availableModels))
 }
 

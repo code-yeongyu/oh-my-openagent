@@ -152,10 +152,14 @@ Available categories: ${allCategoryNames}`)
       (normalizedConfiguredFallbackModels?.length ?? 0) === 0
         ? categoryGateServedModels(categoryName, availableModels)
         : undefined
+    const builtinPrimaryModel =
+      builtinOnlyModels !== undefined && categoryResolvedModel !== undefined && !builtinOnlyModels.has(categoryResolvedModel)
+        ? [...builtinOnlyModels][0]
+        : categoryResolvedModel
     const resolution = resolveModelForDelegateTask({
       userModel: explicitCategoryModel ?? overrideModel,
       userFallbackModels: flattenToFallbackModelStrings(normalizedConfiguredFallbackModels),
-      categoryDefaultModel: categoryResolvedModel,
+      categoryDefaultModel: builtinPrimaryModel,
       isUserConfiguredCategoryModel: hasCanonicalModels
         ? configuredPrimaryModel !== undefined
         : resolved.isUserConfiguredModel,
