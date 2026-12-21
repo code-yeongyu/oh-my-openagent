@@ -387,7 +387,7 @@ const HOSTED_ALLOWED: Readonly<Record<string, string>> = {
   "computer-uia-settle.yml/uia-settle windows-latest": WINDOWS,
   "computer-sentinel-macos.yml/sentinel-selftest macos-15": MACOS,
   "computer-sentinel-macos.yml/sentinel-selftest macos-26": MACOS,
-  "desktop-engine.yml/native-contract macos-14": RELEASE_LANE,
+  "desktop-engine.yml/native-contract macos-15": RELEASE_LANE,
   "desktop-engine.yml/native-contract ubuntu-22.04": RELEASE_LANE,
   "desktop-engine.yml/native-contract ubuntu-22.04-arm": ARM64,
   "desktop-engine.yml/native-contract windows-11-arm": WINDOWS,
