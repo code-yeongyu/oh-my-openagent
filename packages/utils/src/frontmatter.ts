@@ -1,11 +1,10 @@
 import { createRequire } from "node:module"
 import type * as YamlNS from "js-yaml"
 
-const requireFromHere = createRequire(import.meta.url)
 let cachedYaml: typeof YamlNS | undefined
 function loadYaml(): typeof YamlNS {
   if (cachedYaml === undefined) {
-    cachedYaml = (typeof require === "function" ? require("js-yaml") : requireFromHere("js-yaml")) as typeof YamlNS
+    cachedYaml = (typeof require === "function" ? require("js-yaml") : createRequire(import.meta.url)("js-yaml")) as typeof YamlNS
   }
   return cachedYaml
 }

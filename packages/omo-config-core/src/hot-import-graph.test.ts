@@ -10,8 +10,7 @@ test("#given a cold config core #when its root index loads #then the account hom
       "--eval",
       `
       import { createRequire } from "node:module"
-      const require = createRequire(import.meta.url)
-      const os = require("node:os")
+            const os = require("node:os")
       const userInfo = os.userInfo
       let calls = 0
       os.userInfo = function patchedUserInfo(...args) {

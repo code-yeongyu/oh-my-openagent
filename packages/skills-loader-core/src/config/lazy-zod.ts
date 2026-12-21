@@ -2,12 +2,11 @@ import { createRequire } from "node:module"
 import type * as ZodNS from "zod"
 
 const LAZY_UNWRAP = Symbol.for("omo.configCore.unwrapLazySchema")
-const requireFromHere = createRequire(import.meta.url)
 let cachedZod: typeof ZodNS | undefined
 
 export function loadZod(): typeof ZodNS {
   if (cachedZod === undefined) {
-    cachedZod = (typeof require === "function" ? require("zod") : requireFromHere("zod")) as typeof ZodNS
+    cachedZod = (typeof require === "function" ? require("zod") : createRequire(import.meta.url)("zod")) as typeof ZodNS
   }
   return cachedZod
 }

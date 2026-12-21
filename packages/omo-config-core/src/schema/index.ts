@@ -30,11 +30,10 @@ export type * from "./device-service"
 export type * from "./computer"
 export { unwrapLazySchema }
 
-const requireFromHere = createRequire(import.meta.url)
 let cachedEager: typeof Eager | undefined
 function loadEager(): typeof Eager {
   if (cachedEager === undefined) {
-    cachedEager = (typeof require === "function" ? require("./eager") : requireFromHere("./eager")) as typeof Eager
+    cachedEager = (typeof require === "function" ? require("./eager") : createRequire(import.meta.url)("./eager")) as typeof Eager
   }
   return cachedEager
 }
