@@ -102,6 +102,7 @@ const faults = {
     ],
   ],
   "remote-watch-shared": [["refs += 1", "refs += 0", "poolBalances", "continueRecovery"]],
+  "remote-watch-detach": [["listening = { ...listening, a: false }", "", "noReleasedListenerRetained", "releaseA"]],
   "remote-watch-backlog": [["readsAnyway ? [] : [4]", "readsAnyway ? [] : [4, 4]", "onePendingForcedRead", "overflow"]],
   "attach-history": [
     [
