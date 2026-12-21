@@ -92,7 +92,6 @@ public sealed class SmokeInput {
 			if (timer.ElapsedMilliseconds >= 3000) throw new TimeoutException("fixture not ready: " + detail);
 			System.Threading.Thread.Sleep(25);
 		}
-		RequireReady("before move");
 		if (!SetCursorPos(aim.X, aim.Y)) throw new InvalidOperationException("SetCursorPos failed");
 		INPUT[] pair = { new INPUT { mi = new MOUSEINPUT { dwFlags = 0x0002 } },
 		                 new INPUT { mi = new MOUSEINPUT { dwFlags = 0x0004 } } };

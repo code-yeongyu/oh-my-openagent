@@ -109,6 +109,7 @@ jobs:
           bun "$GRADER" grade "$RUNNER_TEMP/facts" "$RUNNER_TEMP/lease.tsv"
           bun "$GRADER" validate "$RUNNER_TEMP/lease.tsv"
       - name: Retain ledger before checking for drift
+        if: always()
         uses: actions/upload-artifact@v7
         with:
           name: windows-lease-ledger
