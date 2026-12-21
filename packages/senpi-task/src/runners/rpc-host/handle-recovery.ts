@@ -149,6 +149,7 @@ export function createHandleRecovery(host: HandleRecoveryHost): HandleRecovery {
         onReattachOutcome: (info) => host.events?.onReattachOutcome?.(info),
         session: () => ({ socket: host.port().socketPath, ...host.identity() }),
         alive: () => host.alive() && !host.stopRequested(),
+        stopped: host.stopSignal,
         turnInFlight: () => !host.turnSettled() && deliveries === 0,
         adopt: (next) => {
           adopted = true

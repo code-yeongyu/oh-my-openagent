@@ -21,6 +21,7 @@ fn parts(disposition: Disposition, effect: Effect, evidence: Vec<Evidence>) -> R
         delivered: None,
         effect,
         route: Route::BackgroundPid,
+        escalation: None,
         hit: None,
         focus_restoration: Some(FocusRestoration::Untouched),
         opened_surfaces: Vec::new(),
@@ -153,4 +154,21 @@ fn action_report_confirmed_requires_receipt() {
         barrier.is_ok(),
         "a Windows click with its barrier receipt: {barrier:?}"
     );
+}
+
+#[test]
+fn escalation_round_trips_only_for_a_background_refusal_to_foreground() {
+    let mut wire = json!({
+        "disposition": {"delivery":"delivered_unverified","retry":"unsafe"},
+        "effect":"unverifiable", "route":"foreground_hid", "auditIds":[], "evidence":[],
+        "escalation":{"from":"background_window","reason":"pointer_hw"},
+        "observation":{"untrustedText":true}
+    });
+    let report = wire_check(&wire, None).unwrap();
+    assert_eq!(serde_json::to_value(report).unwrap(), wire);
+    wire["route"] = json!("background_window");
+    assert!(wire_check(&wire, None).is_err());
+    wire["route"] = json!("foreground_hid");
+    wire["escalation"]["reason"] = json!("screen_locked");
+    assert!(wire_check(&wire, None).is_err());
 }

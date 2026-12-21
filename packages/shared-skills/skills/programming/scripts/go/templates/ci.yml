@@ -8,18 +8,20 @@ jobs:
   ci:
     runs-on: ubuntu-latest
     steps:
-      - uses: actions/checkout@v4
-      - uses: actions/setup-go@v5
+      - uses: actions/checkout@v7
+      - uses: actions/setup-go@v7
         with:
-          go-version: '1.23'
+          go-version-file: go.mod
           cache: true
 
-      - name: Install tools
+      - uses: golangci/golangci-lint-action@v10.0.0
+        with:
+          version: v2.16
+
+      - name: Install format and nil tools
         run: |
           go install mvdan.cc/gofumpt@latest
-          go install github.com/golangci/golangci-lint/cmd/golangci-lint@v2.0.0
           go install go.uber.org/nilaway/cmd/nilaway@latest
-          go install github.com/go-task/task/v3/cmd/task@latest
 
       - name: Format check
         run: gofumpt -l . | (! grep .)
@@ -28,7 +30,7 @@ jobs:
         run: golangci-lint run --timeout 5m ./...
 
       - name: Nilaway
-        run: nilaway ./... || true
+        run: nilaway -include-pkgs "$(go list -m)/..." ./... || true
 
       - name: Test
         run: go test -race -shuffle=on -count=1 ./...
