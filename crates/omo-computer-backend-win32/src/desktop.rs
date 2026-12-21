@@ -187,8 +187,11 @@ fn validated_hwnd(hwnd: u32) -> Result<windows::Win32::Foundation::HWND, Placeme
 
     let raw = usize::try_from(hwnd).map_err(|_| PlacementReadError::InvalidHandle)?;
     let native = HWND(std::ptr::with_exposed_provenance_mut::<c_void>(raw));
-    // Fail closed before crossing the COM boundary. This rejects zero, pseudo handles,
-    // stale/recycled handles and values that are not live windows without hardcoding a fixture.
+    // Fail closed before crossing the COM boundary. `IsWindow` rejects zero, pseudo handles and
+    // values that are not valid windows at this instant, without hardcoding a fixture. It does
+    // not prove object identity for a recycled numeric HWND and cannot remove the check/use
+    // TOCTOU window. The surrounding UIA owner read records pid/process_start separately, but
+    // that process-generation identity does not make this HWND validation race-free.
     if !unsafe { IsWindow(Some(native)) }.as_bool() {
         return Err(PlacementReadError::InvalidHandle);
     }
@@ -208,7 +211,7 @@ impl PlacementReader for WindowsPlacementReader {
 
 #[cfg(all(test, windows))]
 mod windows_handle_tests {
-    use super::{PlacementReadError, validated_hwnd};
+    use super::{validated_hwnd, PlacementReadError};
 
     #[test]
     fn invalid_and_null_hwnds_are_rejected_before_com() {
