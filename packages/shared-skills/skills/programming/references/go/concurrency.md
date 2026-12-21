@@ -63,7 +63,7 @@ func RequestID(ctx context.Context) string {
 
 ```go
 ctx, cancel := context.WithTimeout(ctx, 5*time.Second)
-defer cancel()  // ← MUST be deferred. fatcontext linter catches misses.
+defer cancel()  // MUST be deferred; govet's lostcancel check catches misses.
 
 if err := slow(ctx); err != nil { ... }
 ```
@@ -298,25 +298,26 @@ atomic.AddInt64(&counter, 1)  // ← rejected
 ## Time — inject a clock for testability
 
 ```go
-type Clock interface {
-    Now() time.Time
+import (
+    "testing"
+    "testing/synctest"
+    "time"
+)
+
+func TestExpiry(t *testing.T) {
+    synctest.Test(t, func(t *testing.T) {
+        done := make(chan struct{})
+        go func() {
+            time.Sleep(time.Second)
+            close(done)
+        }()
+        synctest.Wait()
+        <-done
+    })
 }
-
-type realClock struct{}
-func (realClock) Now() time.Time { return time.Now() }
-
-type Service struct {
-    clock Clock
-}
-
-// Tests
-import "github.com/benbjohnson/clock"
-fake := clock.NewMock()
-fake.Set(time.Date(2026, 1, 1, 0, 0, 0, 0, time.UTC))
-svc := &Service{clock: fake}
 ```
 
-**Never call `time.Now()` in domain or service code.** The `time` package becomes a hidden dependency — tests become flaky, retries become time-of-day-dependent, expirations cannot be tested.
+Time-dependent tests run inside `synctest.Test`; time is virtual, timers advance instantly, and `synctest.Wait` settles goroutines. Inject a `Now func() time.Time` only for wall-clock values in domain logic.
 
 `time.Sleep` in production code is a code smell. Use:
 - `time.NewTicker` for periodic work (and a `<-ctx.Done()` exit).

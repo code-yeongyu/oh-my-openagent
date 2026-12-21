@@ -317,26 +317,7 @@ The `debug.BuildInfo` fallback means a `go install`'d binary also has version in
 
 ## Shell completions
 
-```go
-var completionCmd = &cobra.Command{
-    Use:                   "completion [bash|zsh|fish|powershell]",
-    Short:                 "Generate shell completion",
-    Args:                  cobra.ExactValidArgs(1),
-    ValidArgs:             []string{"bash", "zsh", "fish", "powershell"},
-    DisableFlagsInUseLine: true,
-    RunE: func(c *cobra.Command, args []string) error {
-        switch args[0] {
-        case "bash":       return rootCmd.GenBashCompletionV2(os.Stdout, true)
-        case "zsh":        return rootCmd.GenZshCompletion(os.Stdout)
-        case "fish":       return rootCmd.GenFishCompletion(os.Stdout, true)
-        case "powershell": return rootCmd.GenPowerShellCompletion(os.Stdout)
-        }
-        return nil
-    },
-}
-
-func init() { rootCmd.AddCommand(completionCmd) }
-```
+Cobra adds the `completion` command automatically.
 
 User:
 
