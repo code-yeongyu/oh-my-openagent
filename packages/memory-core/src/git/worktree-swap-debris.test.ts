@@ -224,23 +224,29 @@ describe("recovering what an interrupted worktree swap left behind (#17563)", ()
     expect((await swapNames(dir)).length).toBe(2)
   })
 
-  // The repository-user scan needs the host's process table (/proc or lsof); Windows cannot answer it.
-  test.skipIf(process.platform === "win32")(
-    "#given a dead writer's moved file #when another process works inside the repository #then nothing changes",
-    async () => {
-      const { dir, repo } = await fixture()
-      await rm(join(dir, NOTE))
-      const moved = await artifact(dir, "moved", await deadPid(), STAGED_TEXT)
-      const user = await liveChild(dir)
+  // The scan's answer is injected: a real /proc or lsof scan is indeterminate on any host running a same-uid
+  // process whose cwd it cannot read (ssh-agent, gpg-agent), and that host takes the no-answer path below.
+  test("#given a dead writer's moved file #when another process works inside the repository #then nothing changes", async () => {
+    const { dir } = await fixture()
+    await rm(join(dir, NOTE))
+    const moved = await artifact(dir, "moved", await deadPid(), STAGED_TEXT)
+    const user = await liveChild(dir)
 
-      const failure = await repo.statusAfterSwapRecovery().catch((error: unknown) => error)
+    const recovery = await recoverStrandedWorktreeSwaps({
+      dir,
+      git: { result: async () => ({ code: 1, stdout: "", stderr: "" }) },
+      porcelain: `?? ${moved}\n`,
+      processesWorkingIn: async () => [user],
+    })
 
-      expect((failure as StrandedWorktreeSwapError).kept).toEqual([
-        { path: moved, reason: "repo-in-use", pids: [user] },
-      ])
-      expect(await readFile(join(dir, NOTE), "utf8").catch(() => "missing")).toBe("missing")
-    },
-  )
+    expect(recovery).toEqual({
+      restored: [],
+      removed: [],
+      kept: [{ path: moved, reason: "repo-in-use", pids: [user] }],
+    })
+    expect(await readFile(join(dir, NOTE), "utf8").catch(() => "missing")).toBe("missing")
+    expect(await readFile(join(dir, moved), "utf8")).toBe(STAGED_TEXT)
+  })
 
   test("#given swap debris next to the user's own edit #when the clean check runs #then only the debris is settled and the edit is reported untouched", async () => {
     const { dir, repo } = await fixture()
