@@ -275,3 +275,29 @@ fn frobnicate<'a>(
 ```
 
 **Why this shape:** the caller sees every cost. Allocation scope is the arena's lifetime. Input is borrowed. Output buffer is caller-owned. Error is typed. The compiler enforces all of it.
+
+## Default Cargo.toml Dependencies — Zero-Cost Safety Stack
+
+Every new project starts with these alongside the standard deps from [cargo-strict.md](cargo-strict.md):
+
+```toml
+# Zero-cost safety stack
+bumpalo = { version = "3", features = ["collections"] }
+scopeguard = "1"
+smallvec = { version = "1", features = ["union", "const_generics"] }
+zerocopy = { version = "0.8", features = ["derive"] }
+
+# Add when needed:
+# typed-arena = "2"           # homogeneous arena
+# arrayvec = "0.7"            # fixed-capacity stack vec
+# tinyvec = { version = "1", features = ["alloc"] }
+# bitfield = "0.17"           # bit-packed flags
+# modular-bitfield = "0.11"   # richer bitfield API
+# bytemuck = { version = "1", features = ["derive"] }
+```
+
+## Activation
+
+This skill activates whenever you are writing or modifying any `.rs` file or `Cargo.toml`. One-off scripts get the strict treatment too — `rust-script` + the same lints, the same gates. Details → [one-liners.md](one-liners.md).
+
+**The promise:** production hygiene with throwaway ergonomics. Explicit allocation, compile-time proof, zero hidden cost, and **agent-proof safety at any volume**.
