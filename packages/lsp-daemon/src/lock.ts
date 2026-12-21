@@ -5,7 +5,7 @@ import { dirname } from "node:path";
 const STALE_LOCK_GRACE_MS = 5_000;
 interface FileIdentity { dev: number; ino: number }
 interface LockRecord { pid: number; nonce: string; createdAt: number }
-interface LockSnapshot { identity: FileIdentity; content: string; record: LockRecord | null; mtimeMs: number }
+interface LockSnapshot { identity: FileIdentity; content: string; record: LockRecord | null; pid: number | null; mtimeMs: number }
 interface MutationGuard { release(): void }
 
 export interface LockHandle { release(): void }
@@ -59,7 +59,9 @@ function acquireMutationGuard(lockPath: string, dependencies: LockDependencies):
 		} catch (error) {
 			if (errorCode(error) !== "EEXIST") throw error;
 			const snapshot = readLockSnapshot(guardPath);
-			if (!snapshot || (dependencies.now ?? Date.now)() - snapshot.mtimeMs < STALE_LOCK_GRACE_MS || (snapshot.record && isProcessAlive(snapshot.record.pid))) return null;
+			if (!snapshot) return null;
+			if (snapshot.pid === null && (dependencies.now ?? Date.now)() - snapshot.mtimeMs < STALE_LOCK_GRACE_MS) return null;
+			if (snapshot.pid !== null && isProcessAlive(snapshot.pid)) return null;
 			if (!removePathMatching(guardPath, snapshot, undefined)) return null;
 		}
 	}
@@ -88,8 +90,8 @@ function writeLockFile(lockPath: string, ownerPid: number, dependencies: LockDep
 function reapStaleLock(lockPath: string, dependencies: LockDependencies): boolean {
 	const snapshot = readLockSnapshot(lockPath);
 	if (!snapshot) return true;
-	if ((dependencies.now ?? Date.now)() - snapshot.mtimeMs < STALE_LOCK_GRACE_MS) return false;
-	if (snapshot.record && isProcessAlive(snapshot.record.pid)) return false;
+	if (snapshot.pid === null && (dependencies.now ?? Date.now)() - snapshot.mtimeMs < STALE_LOCK_GRACE_MS) return false;
+	if (snapshot.pid !== null && isProcessAlive(snapshot.pid)) return false;
 	return removePathMatching(lockPath, snapshot, undefined, dependencies.afterReapRename);
 }
 
@@ -127,7 +129,8 @@ function readLockSnapshot(lockPath: string): LockSnapshot | null {
 	try {
 		const stat = statSync(lockPath);
 		const content = readFileSync(lockPath, "utf8");
-		return { identity: { dev: stat.dev, ino: stat.ino }, content, record: parseLockRecord(content), mtimeMs: stat.mtimeMs };
+		const record = parseLockRecord(content);
+		return { identity: { dev: stat.dev, ino: stat.ino }, content, record, pid: record?.pid ?? parseLegacyPid(content), mtimeMs: stat.mtimeMs };
 	} catch { return null }
 }
 
@@ -138,6 +141,11 @@ function parseLockRecord(content: string): LockRecord | null {
 		if (typeof value["pid"] !== "number" || !Number.isInteger(value["pid"]) || typeof value["nonce"] !== "string" || typeof value["createdAt"] !== "number") return null;
 		return { pid: value["pid"], nonce: value["nonce"], createdAt: value["createdAt"] };
 	} catch { return null }
+}
+
+function parseLegacyPid(content: string): number | null {
+	const pid = Number.parseInt(content.trim(), 10);
+	return Number.isInteger(pid) ? pid : null;
 }
 
 function isRecord(value: object): value is Record<string, unknown> { return Object.getPrototypeOf(value) === Object.prototype }

@@ -97,6 +97,24 @@ describe("daemon lock", () => {
 		owner?.release();
 	});
 
+	it("#given an atomic record owned by a dead pid #when tryAcquireLock #then reaps without grace delay", () => {
+		const lockPath = tempLockPath();
+		mkdirSync(join(lockPath, ".."), { recursive: true });
+		writeFileSync(lockPath, JSON.stringify({ pid: DEAD_PID, nonce: "dead-owner", createdAt: Date.now() }));
+		const handle = tryAcquireLock(lockPath);
+		expect(handle).not.toBeNull();
+		handle?.release();
+	});
+
+	it("#given a fresh legacy record owned by a dead pid #when tryAcquireLock #then reaps without grace delay", () => {
+		const lockPath = tempLockPath();
+		mkdirSync(join(lockPath, ".."), { recursive: true });
+		writeFileSync(lockPath, `${DEAD_PID}\n`);
+		const handle = tryAcquireLock(lockPath);
+		expect(handle).not.toBeNull();
+		handle?.release();
+	});
+
 	it("#given a stale lock owned by a dead pid #when tryAcquireLock #then reaps and acquires", () => {
 		const lockPath = tempLockPath();
 		const first = tryAcquireLock(lockPath, process.pid);
