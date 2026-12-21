@@ -7,7 +7,7 @@
 						"type": "command",
 						"command": "node \"${PLUGIN_ROOT}/dist/cli.js\" hook session-start",
 						"timeout": 5,
-						"statusMessage": "(OmO 5.1.171) Recording Session Telemetry"
+						"statusMessage": "(OmO 5.1.172) Recording Session Telemetry"
 					}
 				]
 			}
