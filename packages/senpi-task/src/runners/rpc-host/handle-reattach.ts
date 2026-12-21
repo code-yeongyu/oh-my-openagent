@@ -48,6 +48,8 @@ export interface ReattachSubject extends HostShardEvents {
   readonly taskId: string
   readonly session: () => HostSessionFacts
   readonly alive: () => boolean
+  /** Settles when the child is told to stop; recovery stops waiting on the host the moment it does. */
+  readonly stopped: Promise<void>
   readonly turnInFlight: () => boolean
   readonly adopt: (next: HostSessionReattached) => void
   // A turn in flight at the loss runs again on the new port: re-joined still streaming, or re-prompted.
@@ -104,7 +106,15 @@ export async function recoverLostTransport(subject: ReattachSubject, reattach: H
   })
   const rejoined = next.attached ? "attached" : "resumed"
   if (!turnWasInFlight) return report(rejoined, next.session.instanceId)
-  const reconciled = await subject.reconcile(!next.attached)
+  // Reconciling reads the host's state on the adopted port. A stop that arrives while that read is
+  // unanswered ends the recovery here; the stop then runs on the adopted port, and the read's late
+  // answer changes nothing.
+  const reconciling = subject.reconcile(!next.attached)
+  const reconciled = await Promise.race([reconciling, subject.stopped.then(() => "stopped" as const)])
+  if (reconciled === "stopped") {
+    void reconciling.catch(() => undefined)
+    return report("cancelled", next.session.instanceId)
+  }
   if (reconciled === "streaming") {
     observe(taskId, subject.turnResumed)
     return report(rejoined, next.session.instanceId)
