@@ -97,7 +97,7 @@ test("quiet DAG ticks do not recreate ResizeObserver or re-arm the camera tween"
     "running",
   )
   await page.waitForFunction(() => window.__omo17507.snapshot().resizeObserversCreated > 0)
-  await page.waitForTimeout(400)
+  await page.clock.runFor(400)
   await page.evaluate(() => {
     let mutations = 0
     const canvas = document.querySelector("[data-dag-canvas]")
@@ -109,7 +109,7 @@ test("quiet DAG ticks do not recreate ResizeObserver or re-arm the camera tween"
     window.__omo17507.classMutations = () => mutations
   })
   await page.evaluate(() => window.__omo17507.reset())
-  await page.waitForTimeout(300)
+  await page.clock.runFor(300)
 
   const snapshot = await page.evaluate(() => window.__omo17507.snapshot())
   expect(snapshot.resizeObserversCreated).toBe(0)

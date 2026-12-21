@@ -42,7 +42,10 @@ let revealDriverCleanup: (() => void) | null = null
 function armRevealDriver(): () => void {
   if (revealDriverCleanup !== null) {
     revealDriverUsers += 1
+    let disposed = false
     return () => {
+      if (disposed) return
+      disposed = true
       revealDriverUsers -= 1
       if (revealDriverUsers === 0) {
         revealDriverCleanup?.()
@@ -137,7 +140,10 @@ function armRevealDriver(): () => void {
     window.removeEventListener("resize", schedule)
     document.removeEventListener("scrollend", schedule)
   }
+  let disposed = false
   return () => {
+    if (disposed) return
+    disposed = true
     revealDriverUsers -= 1
     if (revealDriverUsers === 0) {
       revealDriverCleanup?.()
