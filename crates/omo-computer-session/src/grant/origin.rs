@@ -23,6 +23,23 @@ pub(crate) struct Lease {
     backend_report: Option<u64>,
 }
 
+#[cfg(test)]
+impl Lease {
+    pub(super) fn for_test(original: Origin, expected: Origin) -> Self {
+        Self {
+            epoch: 0,
+            original,
+            expected,
+            last_report: 0,
+            backend_report: None,
+        }
+    }
+
+    pub(super) fn expected(&self) -> &Origin {
+        &self.expected
+    }
+}
+
 #[derive(Default)]
 pub(crate) struct Restoration {
     pub focus: Option<Status>,
@@ -125,12 +142,13 @@ impl Control {
         let current = surface.origin()?;
         let verified =
             current.front_window.as_deref() == Some(window) && current.key_pid == Some(visit.pid);
-        if current.front_window.as_deref() == Some(window) {
-            lease.expected.front_window = current.front_window;
+        // A partial activation that does not verify never advances the lease's expected state;
+        // only a verified activation is recorded as owned.
+        if !verified {
+            return Err(UNSUPPORTED);
         }
-        if current.key_pid == Some(visit.pid) {
-            lease.expected.key_pid = current.key_pid;
-        }
+        lease.expected.front_window = current.front_window.clone();
+        lease.expected.key_pid = current.key_pid;
         if let Some((display, space)) = visit.space {
             if current.spaces.get(&display) != Some(&space) {
                 return Err(UNSUPPORTED);
@@ -141,9 +159,6 @@ impl Control {
         }
         if current.pointer != lease.expected.pointer || current.spaces != lease.expected.spaces {
             return Err(Refusal::bare(EngineCode::UserIntervened));
-        }
-        if !verified {
-            return Err(UNSUPPORTED);
         }
         Ok(())
     }
@@ -162,42 +177,55 @@ impl Lease {
         let original = self.original;
         let expected = self.expected;
         let mut focus_moved = false;
+        let mut focus_restore = false;
         if observed.front_window == expected.front_window {
-            desired.front_window = original.front_window;
+            if original.front_window != observed.front_window {
+                desired.front_window = original.front_window;
+                focus_restore = true;
+            }
         } else {
             focus_moved = true;
         }
         if observed.key_pid == expected.key_pid {
-            desired.key_pid = original.key_pid;
+            if original.key_pid != observed.key_pid {
+                desired.key_pid = original.key_pid;
+                focus_restore = true;
+            }
         } else {
             focus_moved = true;
         }
         if observed.pointer == expected.pointer && original.pointer.is_some() {
             desired.pointer = original.pointer;
         }
-        for (display, space) in original.spaces {
-            if observed.spaces.get(&display) == expected.spaces.get(&display) {
-                desired.spaces.insert(display, space);
+        let mut space_moved = false;
+        for (display, space) in &original.spaces {
+            if observed.spaces.get(display) == expected.spaces.get(display) {
+                if Some(space) != observed.spaces.get(display) {
+                    desired.spaces.insert(display.clone(), space.clone());
+                }
             } else {
-                result.space = Some(Status::UserMovedOn);
+                space_moved = true;
             }
         }
+        let space_restore = desired.spaces != observed.spaces;
         let after = if desired == observed {
             Some(observed.clone())
         } else {
             surface.restore(&observed, &desired).ok()
         };
-        if focus_moved {
-            result.focus = Some(Status::UserMovedOn);
-        } else if desired.front_window != observed.front_window
-            || desired.key_pid != observed.key_pid
-        {
+        if focus_restore {
             result.focus = Some(status(after.as_ref().is_some_and(|a| {
                 a.front_window == desired.front_window && a.key_pid == desired.key_pid
             })));
+        } else if focus_moved {
+            result.focus = Some(Status::UserMovedOn);
         }
-        if result.space.is_none() && desired.spaces != observed.spaces {
-            result.space = Some(status(after.is_some_and(|a| a.spaces == desired.spaces)));
+        if space_restore {
+            result.space = Some(status(
+                after.as_ref().is_some_and(|a| a.spaces == desired.spaces),
+            ));
+        } else if space_moved {
+            result.space = Some(Status::UserMovedOn);
         }
         result
     }

@@ -14,6 +14,10 @@ mod preview;
 mod preview_tests;
 pub(crate) use origin::Restoration;
 #[cfg(test)]
+mod origin_lifecycle_tests;
+#[cfg(test)]
+mod origin_restore_tests;
+#[cfg(test)]
 mod origin_tests;
 #[cfg(test)]
 mod presence_tests;

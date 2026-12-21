@@ -330,6 +330,20 @@
         "packages/team-core/src/team-state-store/locks-exclusion.test.ts"
       ],
       "description": "Atomic lock-record publication and minimum grace before reclaiming malformed records"
+    },
+    {
+      "id": "computer-lease-origin",
+      "spec": "specs/tla/computer-lease-origin.tla.ts",
+      "watch": [
+        "crates/omo-computer-session/src/grant/origin.rs",
+        "crates/omo-computer-session/src/grant/origin_tests.rs",
+        "crates/omo-computer-session/src/grant/origin_restore_tests.rs",
+        "crates/omo-computer-session/src/grant/origin_lifecycle_tests.rs",
+        "crates/omo-computer-session/src/mutate/funnel/readmit.rs",
+        "crates/omo-computer-session/src/mutate/funnel/send.rs",
+        "crates/omo-computer-session/src/mutate/funnel/last_pass.rs"
+      ],
+      "description": "Foreground lease origin snapshots, verified activation, restore reporting and idle re-acquisition"
     }
   ]
 }

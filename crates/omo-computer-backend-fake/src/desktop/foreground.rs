@@ -31,17 +31,27 @@ impl Foreground for FakeBackend {
 
     fn enter(&mut self, window: &str) -> BackendResult<Visit> {
         let mut state = self.lock();
-        let target = state
-            .live_window(window)
-            .ok_or(Refusal::bare(EngineCode::WindowNotFound))?;
-        let pid = target.pid;
+        let (pid, space) = {
+            let target = state
+                .live_window(window)
+                .ok_or(Refusal::bare(EngineCode::WindowNotFound))?;
+            let space = super::geometry::display_of(&state, target).and_then(|display| {
+                state
+                    .scenario
+                    .foreground
+                    .window_spaces
+                    .get(window)
+                    .map(|id| (display.id.clone(), id.clone()))
+            });
+            (target.pid, space)
+        };
+        let delay = if state.scenario.foreground.enter_delay_ms.is_empty() {
+            0
+        } else {
+            state.scenario.foreground.enter_delay_ms.remove(0)
+        };
+        self.clock.advance(delay);
         let script = &state.scenario.foreground;
-        let space = super::geometry::display_of(&state, target).and_then(|display| {
-            script
-                .window_spaces
-                .get(window)
-                .map(|id| (display.id.clone(), id.clone()))
-        });
         if !script.spaces.is_empty() && space.is_none() {
             return Err(Refusal::bare(EngineCode::SpaceUnsupported));
         }

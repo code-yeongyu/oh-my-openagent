@@ -40,6 +40,8 @@ pub struct ForegroundScript {
     pub window_spaces: BTreeMap<String, String>,
     pub ignore_space_switch: bool,
     pub user_move: Option<SpaceChange>,
+    /// Fake-clock milliseconds each `enter` costs, in order; missing entries cost 0.
+    pub enter_delay_ms: Vec<u64>,
 }
 
 #[derive(Debug, Clone, PartialEq, Deserialize)]

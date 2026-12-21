@@ -40,3 +40,4 @@ These checks show which faults the finite graphs detect. They do not prove sourc
 | `task-steering-combined` | One send and one later FIFO arrival. | Erase earlier admitted work. |
 | `task-isolation-combined` | One isolated child and two possible apply callers. | Keep capacity after completion. |
 | `memory-subscription-stream` | Two subscriptions, two remote edits and one possible inbound failure. | Omit the initial pull when already connected. |
+| `computer-lease-origin` | One foreground lease over focus and two display Spaces, verified or unverified activation, user moves, idle expiry and restore success or failure. | Advance expected on an unverified activation or report user_moved_on while restoring focus. |

@@ -7,9 +7,7 @@ use serde_json::{json, Value};
 use super::session_tests::{capture, params, reason};
 use crate::Session;
 
-fn setup(name: &str) -> (Session, FakeBackend, RecordingSink) {
-    let script =
-        FakeScenario::load(&fixtures_dir().join(format!("v3-{name}.json"))).expect("fixture");
+fn setup_script(script: FakeScenario) -> (Session, FakeBackend, RecordingSink) {
     let sink = RecordingSink::default();
     let backend = FakeBackend::with_parts(script, FakeClock::default(), sink.clone())
         .with_stop_path(StopPathScript::Live);
@@ -22,7 +20,17 @@ fn setup(name: &str) -> (Session, FakeBackend, RecordingSink) {
     (s, handle, sink)
 }
 
-fn visit(s: &mut Session) -> Result<(), crate::Refused> {
+fn setup(name: &str) -> (Session, FakeBackend, RecordingSink) {
+    let script =
+        FakeScenario::load(&fixtures_dir().join(format!("v3-{name}.json"))).expect("fixture");
+    setup_script(script)
+}
+
+pub(super) fn scripted(extra: Value) -> (Session, FakeBackend, RecordingSink) {
+    setup_script(super::session_tests::scenario(&extra))
+}
+
+pub(super) fn visit(s: &mut Session) -> Result<(), crate::Refused> {
     capture(s, "2");
     s.click(params(
         json!({"target":"2","delivery":"foreground","x":5,"y":5}),

@@ -1,7 +1,7 @@
 //! Observe cleanup through the fake desktop without waking the engine with another request.
 use serde_json::{json, Value};
 use std::io::{BufRead, BufReader, Write};
-use std::path::PathBuf;
+use std::path::{Path, PathBuf};
 use std::process::{Child, ChildStdin, ChildStdout, Command, Stdio};
 use std::time::{Duration, Instant};
 use std::{fs, thread};
@@ -13,6 +13,8 @@ struct Visit {
     output: BufReader<ChildStdout>,
     path: PathBuf,
     slot: PathBuf,
+    /// When the first visit's reply arrived: the lease was renewed just before it.
+    first_report: Instant,
 }
 
 fn rpc(input: &mut ChildStdin, output: &mut BufReader<ChildStdout>, method: &str, params: Value) {
@@ -57,6 +59,7 @@ fn start_visit() -> Visit {
         json!({"reason":"visit", "confirmationId":"test"}),
     );
     visit(&mut call);
+    let first_report = Instant::now();
     Visit {
         _root: root,
         engine,
@@ -64,6 +67,7 @@ fn start_visit() -> Visit {
         output,
         path,
         slot,
+        first_report,
     }
 }
 
@@ -75,6 +79,27 @@ fn visit(call: &mut impl FnMut(&str, Value)) {
     );
 }
 
+fn wait_until(deadline: Instant) {
+    if let Some(left) = deadline.checked_duration_since(Instant::now()) {
+        thread::sleep(left);
+    }
+}
+
+fn slot_released(slot: &Path, deadline: Instant) -> bool {
+    loop {
+        if !slot.try_exists().expect("slot status") {
+            return true;
+        }
+        if Instant::now() >= deadline {
+            return false;
+        }
+        thread::sleep(Duration::from_millis(25));
+    }
+}
+
+// The stdio engine expires the lease on the real 10 s wall-clock deadline; there is no test
+// override by design (the nine OMO_COMPUTER_* seams carry no timing), so these waits are real
+// and only their widths grow: the second visit lands mid-window and every deadline has room.
 #[test]
 fn foreground_report_extends_the_lease_then_silence_restores_once() {
     let Visit {
@@ -84,23 +109,21 @@ fn foreground_report_extends_the_lease_then_silence_restores_once() {
         mut output,
         path,
         slot,
+        first_report,
     } = start_visit();
     let sink = || fs::read_to_string(&path).expect("desktop events");
     let mut call = |method: &str, params: Value| rpc(&mut input, &mut output, method, params);
-    let first = Instant::now();
-    thread::sleep(Duration::from_secs(3));
+    wait_until(first_report + Duration::from_secs(4));
     visit(&mut call);
     let renewed = Instant::now();
-    thread::sleep(Duration::from_secs(11).saturating_sub(first.elapsed()));
+    // Past the first report's deadline: only the second report can still hold the slot.
+    wait_until(first_report + Duration::from_millis(10_500));
     assert!(slot.is_file(), "second report must extend ownership");
     let extended = sink();
     assert_eq!(extended.matches("presence show").count(), 1);
     assert!(!extended.contains("presence hide") && !extended.contains("restore_space"));
-    while slot.exists() && renewed.elapsed() < Duration::from_secs(12) {
-        thread::sleep(Duration::from_millis(25));
-    }
     assert!(
-        !slot.try_exists().expect("slot status"),
+        slot_released(&slot, renewed + Duration::from_secs(15)),
         "idle slot still held"
     );
     let idle = sink();
@@ -135,6 +158,7 @@ fn blocked_reply(queue_release: bool) {
         mut output,
         path,
         slot,
+        first_report,
     } = start_visit();
     // Echo an id larger than the pipe, then leave stdout unread until cleanup.
     let id = "x".repeat(512 * 1024);
@@ -153,18 +177,22 @@ fn blocked_reply(queue_release: bool) {
         .unwrap();
     }
     drop(input);
-    let start = Instant::now();
-    let limit = Duration::from_secs(if queue_release { 12 } else { 2 });
-    while slot.exists() && start.elapsed() < limit {
-        thread::sleep(Duration::from_millis(25));
-    }
-    let elapsed = start.elapsed();
+    let released = if queue_release {
+        // The queued release cannot surface while the reply is blocked, so only the idle
+        // deadline can release; allow a wide margin after the 10 s mark.
+        slot_released(&slot, first_report + Duration::from_secs(16))
+    } else {
+        // EOF closes the session without visiting the idle deadline.
+        slot_released(&slot, Instant::now() + Duration::from_secs(5))
+    };
+    let elapsed = first_report.elapsed();
     let held = slot.try_exists().unwrap();
     let before = fs::read_to_string(&path).unwrap();
     let mut replies = String::new();
     std::io::Read::read_to_string(&mut output, &mut replies).unwrap();
     assert!(engine.wait().unwrap().success());
     assert!(!held, "lease still held before draining after {elapsed:?}");
+    assert!(released);
     if queue_release {
         assert!(
             elapsed >= Duration::from_secs(9),

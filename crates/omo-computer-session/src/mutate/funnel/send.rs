@@ -2,6 +2,8 @@
 
 use omo_computer_core::results::ExecReply;
 
+use omo_computer_safety::gate::verdicts::LeaseRefusal;
+
 use super::super::record::target_id;
 use super::super::recovery::Verdict;
 use super::super::{MARKER_UNAVAILABLE, TRANSACTION_FAILED};
@@ -57,38 +59,65 @@ impl Session {
         };
         if foreground {
             let target = target_id(&call.mutation.call.target);
-            if let Err(error) = self.funnel.control.visit(self.backend.as_mut(), target) {
-                if error.code == omo_computer_core::error::EngineCode::UserIntervened {
-                    self.end_lease(crate::presence::LeaseEnd::Takeover);
-                } else {
-                    self.control_release();
-                }
-                return Err(self.refuse_stamped(
-                    call.record,
-                    Some("Lease".to_owned()),
-                    error.into(),
-                    call.pausing.is_some(),
-                ));
-            }
-            // Activation can wait for a desktop transition. Never send on a stale gate pass.
-            if target.is_some() {
-                if let Err(refused) = self.readmit(&call.mutation, &call.route) {
-                    let (stage, error) = *refused;
-                    if self.holds_lease() {
+            let mut visits: u8 = 0;
+            loop {
+                if let Err(error) = self.funnel.control.visit(self.backend.as_mut(), target) {
+                    if error.code == omo_computer_core::error::EngineCode::UserIntervened {
+                        self.end_lease(crate::presence::LeaseEnd::Takeover);
+                    } else {
                         self.control_release();
                     }
                     return Err(self.refuse_stamped(
                         call.record,
-                        Some(stage),
-                        error,
+                        Some("Lease".to_owned()),
+                        error.into(),
                         call.pausing.is_some(),
                     ));
                 }
-                if !self.holds_lease() {
-                    return Err(self.refuse(
+                if target.is_none() {
+                    break;
+                }
+                // Activation can wait for a desktop transition. Never send on a stale gate pass.
+                let (plan, epoch) = match self.readmit(&call.mutation, &call.route) {
+                    Ok(fresh) => fresh,
+                    Err(refused) => {
+                        let (stage, error) = *refused;
+                        if self.holds_lease() {
+                            self.control_release();
+                        }
+                        return Err(self.refuse_stamped(
+                            call.record,
+                            Some(stage),
+                            error,
+                            call.pausing.is_some(),
+                        ));
+                    }
+                };
+                if self.holds_lease() {
+                    break;
+                }
+                // The idle window ended the lease after activation and its restore unwound
+                // the visit: commit the admitted plan and visit again. A second expiry before
+                // the send refuses cleanly, with nothing sent.
+                visits += 1;
+                if visits > 1 || !plan.foreground {
+                    return Err(self.refuse_stamped(
                         call.record,
                         Some("Lease".to_owned()),
-                        TRANSACTION_FAILED.into(),
+                        LeaseRefusal::LeaseMissing.refusal().into(),
+                        call.pausing.is_some(),
+                    ));
+                }
+                if let Err(out) = self
+                    .funnel
+                    .control
+                    .commit(self.backend.as_mut(), &plan, epoch)
+                {
+                    return Err(self.refuse_stamped(
+                        call.record,
+                        Some("Lease".to_owned()),
+                        out,
+                        call.pausing.is_some(),
                     ));
                 }
             }
