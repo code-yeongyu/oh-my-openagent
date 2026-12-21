@@ -79,11 +79,10 @@ fn owned_fixture_current_and_unavailable_are_classified_without_foreground_chang
     let mut reader = WindowsPlacementReader::new().expect("virtual desktop manager");
     let hwnd = u32::try_from(fixture.hwnd().0 as usize).expect("Windows HWND fits backend handle");
 
-    assert_eq!(
+    assert!(
         reader
             .is_on_current_desktop(hwnd)
             .expect("owned fixture placement read"),
-        true,
         "the owned hidden fixture must be on the current desktop"
     );
     assert_eq!(

@@ -376,6 +376,8 @@ const HOSTED_ALLOWED: Readonly<Record<string, string>> = {
   "computer-fixtures.yml/webview-windows windows-latest": WINDOWS,
   "computer-live-macos-probe.yml/probe macos-15": MACOS,
   "computer-live-macos-probe.yml/probe macos-26": MACOS,
+  "computer-p2-pid-route.yml/probe macos-15": MACOS,
+  "computer-p2-pid-route.yml/probe macos-26": MACOS,
   "computer-live-windows-full.yml/host windows-latest": WINDOWS,
   "computer-live-windows-full.yml/session windows-latest": WINDOWS,
   "computer-live-windows-lease.yml/lease windows-11-arm": WINDOWS,
@@ -586,11 +588,11 @@ describe("key placement (#16412, #16569)", () => {
     })
     expect(onMinimalHostedLinux(job("ubuntu-24.04", "bunx wrangler@4 deploy --no-bundle"))).toBe(true)
     expect(onMinimalHostedLinux(job("instabox-large", "bunx wrangler@4 deploy"))).toBe(false)
-    expect(onMinimalHostedLinux(job("${{ inputs.x && 'ubuntu-24.04' || 'instabox-small' }}", "true"))).toBe(false)
+    expect(onMinimalHostedLinux(job(`\${{ inputs.x && 'ubuntu-24.04' || 'instabox-small' }}`, "true"))).toBe(false)
     expect(onMinimalHostedLinux(job("macos-15", "true"))).toBe(false)
     for (const run of ["bun install --frozen-lockfile", "npm ci", "bun run build", "cargo build --release", "bun test"])
       expect(onMinimalHostedLinux(job("ubuntu-24.04", run))).toBe(false)
-    expect(secretsOf({ env: { A: "${{ secrets.NPM_TOKEN }}", B: "${{ secrets.GITHUB_TOKEN }}" } })).toEqual([
+    expect(secretsOf({ env: { A: `\${{ secrets.NPM_TOKEN }}`, B: `\${{ secrets.GITHUB_TOKEN }}` } })).toEqual([
       "NPM_TOKEN",
     ])
   })
@@ -598,7 +600,7 @@ describe("key placement (#16412, #16569)", () => {
   test("#then the fork check sees a predicate that trusts every pull request", () => {
     const workflow: Workflow = { on: { pull_request: null }, jobs: {} }
     const loose = {
-      "runs-on": "${{ github.repository == 'code-yeongyu/oh-my-openagent' && 'instabox-large' || 'ubuntu-26.04' }}",
+      "runs-on": `\${{ github.repository == 'code-yeongyu/oh-my-openagent' && 'instabox-large' || 'ubuntu-26.04' }}`,
     }
     const strict = { "runs-on": `\${{ ${TRUSTED_EVENT} && 'instabox-large' || 'ubuntu-26.04' }}` }
     const fork = events("pull_request").find((event) => !event.trusted)
