@@ -37,17 +37,27 @@ const clamp01 = (value: number): number => Math.min(1, Math.max(0, value))
  * document-relative, already-revealed text stays lit and the lit frontier is monotonic — there is
  * no per-block observer to go stale once a block scrolls past. Registered once, rAF-batched.
  */
-let revealDriverArmed = false
-function armRevealDriver(): void {
-  if (revealDriverArmed) return
+let revealDriverUsers = 0
+let revealDriverCleanup: (() => void) | null = null
+function armRevealDriver(): () => void {
+  if (revealDriverCleanup !== null) {
+    revealDriverUsers += 1
+    return () => {
+      revealDriverUsers -= 1
+      if (revealDriverUsers === 0) {
+        revealDriverCleanup?.()
+        revealDriverCleanup = null
+      }
+    }
+  }
   // Reduced motion: the page renders fully lit and the reveal never runs.
   if (
     typeof window !== "undefined" &&
     window.matchMedia("(prefers-reduced-motion: reduce)").matches
   ) {
-    return
+    return () => {}
   }
-  revealDriverArmed = true
+  revealDriverUsers = 1
   let frame = 0
   const update = () => {
     frame = 0
@@ -121,6 +131,19 @@ function armRevealDriver(): void {
   window.addEventListener("resize", schedule)
   document.addEventListener("scrollend", schedule)
   update()
+  revealDriverCleanup = () => {
+    cancelAnimationFrame(frame)
+    window.removeEventListener("scroll", schedule)
+    window.removeEventListener("resize", schedule)
+    document.removeEventListener("scrollend", schedule)
+  }
+  return () => {
+    revealDriverUsers -= 1
+    if (revealDriverUsers === 0) {
+      revealDriverCleanup?.()
+      revealDriverCleanup = null
+    }
+  }
 }
 
 /**
@@ -150,8 +173,7 @@ export function useLitProgress(
     if (reveal) {
       // The reveal is driven by the shared document-level per-word driver (monotonic frontier).
       // It flips data-lit-mode to "observer" on every block after its first pass.
-      armRevealDriver()
-      return
+      return armRevealDriver()
     }
     const useTimeline = registerLitProgress() && supportsScrollTimeline()
 
