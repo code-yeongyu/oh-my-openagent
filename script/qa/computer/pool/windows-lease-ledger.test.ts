@@ -172,7 +172,7 @@ describe("#given synthetic Windows lease observations only", () => {
   test("#when comparing the committed baseline #then a complete measured run promotes and incomplete rows fail", () => {
     const baselinePath = fileURLToPath(new URL("../probes/hosted-windows-live/lease.tsv", import.meta.url))
     const baseline = readFileSync(baselinePath, "utf8")
-    expect(gradeLease(new Map())).toBe(baseline)
+    expect(gradeLease(new Map())).toBe(baseline.replace(/\r\n/g, "\n"))
     const fresh = measuredLedger()
     expect(compareLeaseRun(baseline, fresh)).toEqual({
       errors: [],
@@ -187,6 +187,7 @@ describe("#given synthetic Windows lease observations only", () => {
         "promote leg virtual-desktop on windows-11-arm: UNMEASURED -> CONFIRMS",
       ],
     })
+    expect(compareLeaseRun(baseline.replace(/\r?\n/g, "\r\n"), fresh)).toEqual(compareLeaseRun(baseline, fresh))
     const partial = compareLeaseRun(baseline, gradeLease(new Map([[arm, twice(hooks, arm)]])))
     expect(partial.errors).toContain("incomplete lease measurements: leg foreground-acquire on windows-latest")
     expect(partial.errors).toHaveLength(7)
