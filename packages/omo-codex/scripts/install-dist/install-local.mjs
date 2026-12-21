@@ -1,5 +1,5 @@
 #!/usr/bin/env node
-// omo-codex-install:c70f211c80d8fe240da979c0dc40e393410a5981fb444da4dfd8203e53564860:368e50807d49f40f7e5f794bac4ee61ec4513a467085fdf34034c5a8a56cb3a0
+// omo-codex-install:8e555b353f06253c73f73c6f414001c3ba4fdb75ecb80988b52b2a90321a12cf:02780bc3ce623fa80864a10bad41d226f8d5805b1c0c2659237f438d2cecedb5
 var __esm = (fn, res, err) => () => {
   if (fn)
     try {
@@ -9343,23 +9343,8 @@ var init_merge2 = () => {};
 // packages/omo-config-core/src/migration/types.ts
 import { linkSync } from "node:fs";
 import { randomUUID } from "node:crypto";
-var DEFAULT_MIGRATION_PROCESS, DEFAULT_MIGRATION_FILE_SYSTEM;
-var init_types3 = __esm(() => {
-  init_writer2();
-  DEFAULT_MIGRATION_PROCESS = {
-    isAlive: (pid) => {
-      try {
-        process.kill(pid, 0);
-        return true;
-      } catch (error) {
-        if (!(error instanceof Error))
-          throw error;
-        return Reflect.get(error, "code") !== "ESRCH";
-      }
-    },
-    pid: process.pid
-  };
-  DEFAULT_MIGRATION_FILE_SYSTEM = {
+function createMigrationFileSystem(hooks) {
+  return {
     ...DEFAULT_WRITE_FILE_SYSTEM,
     removeIfContentsMatchSync: (path, expected) => {
       const tombstone = `${path}.removing-${randomUUID()}`;
@@ -9374,6 +9359,7 @@ var init_types3 = __esm(() => {
         DEFAULT_WRITE_FILE_SYSTEM.unlinkSync(tombstone);
         return true;
       }
+      hooks?.beforeRestore?.(path, "remove-mismatch");
       try {
         linkSync(tombstone, path);
       } catch (error) {
@@ -9394,6 +9380,7 @@ var init_types3 = __esm(() => {
         throw error;
       }
       if (DEFAULT_WRITE_FILE_SYSTEM.readFileSync(tombstone, "utf-8") !== expected) {
+        hooks?.beforeRestore?.(path, "replace-mismatch");
         try {
           linkSync(tombstone, path);
         } catch (error) {
@@ -9405,17 +9392,38 @@ var init_types3 = __esm(() => {
         return false;
       }
       DEFAULT_WRITE_FILE_SYSTEM.writeFileSync(tombstone, content, "utf-8");
+      hooks?.beforeRestore?.(path, "replace-publish");
+      let published = false;
       try {
         linkSync(tombstone, path);
+        published = true;
       } catch (error) {
         if (!(error instanceof Error) || Reflect.get(error, "code") !== "EEXIST")
           throw error;
       } finally {
         DEFAULT_WRITE_FILE_SYSTEM.unlinkSync(tombstone);
       }
-      return true;
+      return published;
     }
   };
+}
+var DEFAULT_MIGRATION_PROCESS, DEFAULT_MIGRATION_FILE_SYSTEM;
+var init_types3 = __esm(() => {
+  init_writer2();
+  DEFAULT_MIGRATION_PROCESS = {
+    isAlive: (pid) => {
+      try {
+        process.kill(pid, 0);
+        return true;
+      } catch (error) {
+        if (!(error instanceof Error))
+          throw error;
+        return Reflect.get(error, "code") !== "ESRCH";
+      }
+    },
+    pid: process.pid
+  };
+  DEFAULT_MIGRATION_FILE_SYSTEM = createMigrationFileSystem();
 });
 
 // packages/omo-config-core/src/migration/journal.ts
