@@ -304,6 +304,13 @@ import (
     "time"
 )
 
+type Clock interface {
+    Now() time.Time
+}
+
+type realClock struct{}
+func (realClock) Now() time.Time { return time.Now() }
+
 func TestExpiry(t *testing.T) {
     synctest.Test(t, func(t *testing.T) {
         done := make(chan struct{})
@@ -316,6 +323,8 @@ func TestExpiry(t *testing.T) {
     })
 }
 ```
+
+**Never call `time.Now()` in domain or service code.** The `time` package becomes a hidden dependency — tests become flaky, retries become time-of-day-dependent, expirations cannot be tested.
 
 Time-dependent tests run inside `synctest.Test`; time is virtual, timers advance instantly, and `synctest.Wait` settles goroutines. Inject a `Now func() time.Time` only for wall-clock values in domain logic.
 

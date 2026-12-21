@@ -54,6 +54,7 @@ linters:
 
     # ── Exhaustiveness — Go's weakest spot ──────────────────────
     - exhaustive         # enum-like const groups completeness
+    - recvcheck          # consistent receivers
 
     # ── Security ────────────────────────────────────────────────
     - gosec              # CWE-aware security scanner

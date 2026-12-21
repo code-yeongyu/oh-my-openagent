@@ -38,6 +38,7 @@ linters:
     - revive
     - unused
     - exhaustive
+    - recvcheck
     - gosec
     - sloglint
     - perfsprint

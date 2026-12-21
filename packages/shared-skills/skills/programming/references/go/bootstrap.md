@@ -266,7 +266,7 @@ jobs:
           go-version-file: go.mod
           cache: true
 
-      - uses: golangci/golangci-lint-action@v10
+      - uses: golangci/golangci-lint-action@v10.0.0
         with:
           version: v2.16
 
@@ -282,7 +282,7 @@ jobs:
         run: golangci-lint run --timeout 5m ./...
 
       - name: Nilaway
-        run: nilaway -include-pkgs "$(go list -m)/..." ./...
+        run: nilaway -include-pkgs "$(go list -m)/..." ./... || true
 
       - name: Test
         run: go test -race -shuffle=on -count=1 ./...

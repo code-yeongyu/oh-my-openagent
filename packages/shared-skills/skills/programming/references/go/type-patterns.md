@@ -274,7 +274,7 @@ You will see endless debates. The rule that holds up:
 
 - **If a type has a mutex, never copy it.** Use `*T` everywhere.
 - **If a type is large (> 64 bytes) and read-only, pass by value or pointer is a measured choice.** Default to pointer for "large" things.
-- **Receivers must be consistent.** All methods on `T` either take `T` or `*T`. Don't mix. `recvcheck` catches mixed-receiver bugs; enable it in the strict config.
+- **Receivers must be consistent.** All methods on `T` either take `T` or `*T`. Don't mix. `recvcheck` catches mixed-receiver bugs; the strict config enables `recvcheck`.
 - **`nil` pointer = absence. Zero value = "not set yet".** Choose ONE convention per type. Document it.
 
 ---
