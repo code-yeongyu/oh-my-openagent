@@ -182,8 +182,9 @@ fn blocked_reply(queue_release: bool) {
         // deadline can release; allow a wide margin after the 10 s mark.
         slot_released(&slot, first_report + Duration::from_secs(16))
     } else {
-        // EOF closes the session without visiting the idle deadline.
-        slot_released(&slot, Instant::now() + Duration::from_secs(5))
+        // EOF closes the session without visiting the 10 s idle deadline; allow 8 s
+        // headroom on loaded 3-vCPU CI runners while still proving release beat the deadline.
+        slot_released(&slot, Instant::now() + Duration::from_secs(8))
     };
     let elapsed = first_report.elapsed();
     let held = slot.try_exists().unwrap();
@@ -197,6 +198,11 @@ fn blocked_reply(queue_release: bool) {
         assert!(
             elapsed >= Duration::from_secs(9),
             "release ran ahead of flush: {elapsed:?}"
+        );
+    } else {
+        assert!(
+            elapsed < Duration::from_secs(9),
+            "EOF release waited for idle expiry: {elapsed:?}"
         );
     }
     assert_eq!(before.matches("restore_space display=1 space=A").count(), 1);
