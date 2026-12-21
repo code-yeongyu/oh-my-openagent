@@ -13,7 +13,11 @@ on:
       - "package.json"
       - "bun.lock"
       - "script/check-cargo-pinned-deps.mjs"
-      - "script/qa/computer/telemetry/**"
+      - "script/qa/computer/conformance/t3-session-bridge.ts"
+      - "script/qa/computer/conformance/t3-session-bridge.test.ts"
+      - "script/qa/computer/conformance/t3-session-judge.ts"
+      - "script/qa/computer/conformance/t3-session-judge.test.ts"
+      - "script/knip.workspace.jsonc"
   pull_request:
     branches: [master, dev]
     paths:
@@ -26,7 +30,11 @@ on:
       - "package.json"
       - "bun.lock"
       - "script/check-cargo-pinned-deps.mjs"
-      - "script/qa/computer/telemetry/**"
+      - "script/qa/computer/conformance/t3-session-bridge.ts"
+      - "script/qa/computer/conformance/t3-session-bridge.test.ts"
+      - "script/qa/computer/conformance/t3-session-judge.ts"
+      - "script/qa/computer/conformance/t3-session-judge.test.ts"
+      - "script/knip.workspace.jsonc"
   # A dispatch on a branch runs the full OS matrix below, so a fix aimed at a macOS/Windows-only
   # failure can be proved on that platform before it merges (pull requests run Linux, #16077).
   workflow_dispatch:
@@ -123,12 +131,12 @@ jobs:
         shell: bash
         run: bun run test:computer
 
-      - name: T3 computer telemetry QA
-        shell: bash
-        run: >
-          bun --no-install test --config=/dev/null
-          script/qa/computer/telemetry/schema.test.ts
-          script/qa/computer/telemetry/t3-telemetry.test.ts
+      - name: T3 fake-session contract bridge
+        run: |
+          bun --no-install test --config=/dev/null script/qa/computer/conformance/t3-session-judge.test.ts script/qa/computer/conformance/t3-session-bridge.test.ts
+          bun --no-install script/qa/computer/conformance/t3-session-bridge.ts
+          bun --no-install script/qa/computer/conformance/t3-session-bridge.ts --negative=missing-end
+          bun --no-install script/qa/computer/conformance/t3-session-bridge.ts --negative=duplicate-end
 
       - name: Write job summary
         if: always()
