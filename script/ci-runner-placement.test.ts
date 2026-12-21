@@ -375,8 +375,6 @@ const HOSTED_ALLOWED: Readonly<Record<string, string>> = {
   "computer-live-macos-probe.yml/probe macos-26": MACOS,
   "computer-p2-pid-route.yml/probe macos-15": MACOS,
   "computer-p2-pid-route.yml/probe macos-26": MACOS,
-  "computer-p2-pid-route.yml/compare ubuntu-24.04":
-    "P2 comparison uses a pinned hosted Ubuntu image for the fixture-only ledger check",
   "computer-live-windows-full.yml/host windows-latest": WINDOWS,
   "computer-live-windows-full.yml/session windows-latest": WINDOWS,
   "computer-live-windows-lease.yml/lease windows-11-arm": WINDOWS,
