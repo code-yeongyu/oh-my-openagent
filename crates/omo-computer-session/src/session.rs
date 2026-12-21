@@ -83,6 +83,7 @@ impl Session {
         let request = read_session_open(params);
         let policy = StopPolicy::read(Transport::Local, request.allow_host_relay_only_stop);
         self.opened = None;
+        self.reset_cell();
         self.guard.open(policy, HostAdditions::default())?;
         self.opened = Some(Opened {
             toolkit_routes: request
@@ -169,6 +170,7 @@ impl Session {
     }
 
     pub fn close(&mut self) {
+        self.reset_cell();
         self.close_control();
         if self.opened.take().is_some() {
             self.funnel.sweep(SweepTrigger::IdleExit);
@@ -195,7 +197,9 @@ impl Session {
         else {
             unreachable!("read_click always reads a click");
         };
-        let at = at.ok_or(POINT_REQUIRED)?;
+        let Some(at) = at else {
+            return Err(self.missing_point(request.target.as_deref()));
+        };
         let (key, point, check) = self.frame_for(
             request.target.as_deref(),
             request.frame_id.as_deref(),

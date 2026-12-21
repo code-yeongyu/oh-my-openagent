@@ -6,6 +6,7 @@
 
 mod binding;
 mod call;
+mod cell;
 mod diagnostics;
 mod funnel;
 mod memory_markers;
@@ -119,6 +120,7 @@ enum AuditSpec {
 /// The funnel's state in one session.
 pub(crate) struct Funnel {
     binding: Binding,
+    cell: cell::Cell,
     generation: u64,
     session_id: String,
     markers: Box<dyn MarkerStore>,
@@ -169,6 +171,7 @@ impl Funnel {
     ) -> Self {
         Self {
             binding: Binding::default(),
+            cell: cell::Cell::default(),
             generation: 1,
             session_id: String::new(),
             markers,
@@ -248,6 +251,9 @@ impl Session {
 
     #[must_use]
     pub fn with_binding(mut self, binding: Binding) -> Self {
+        if self.funnel.binding != binding {
+            self.funnel.cell = cell::Cell::default();
+        }
         self.funnel.binding = binding;
         self
     }
