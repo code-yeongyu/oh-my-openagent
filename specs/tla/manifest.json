@@ -277,6 +277,18 @@
         "packages/memory-core/src/sync/engine/adapters/http-transport.ts"
       ],
       "description": "Initial memory pulls on restart and remote edits between the first pull and event subscription"
+    },
+    {
+      "id": "team-lock-publish",
+      "spec": "specs/tla/team-lock-publish.tla.ts",
+      "watch": [
+        "packages/team-core/src/team-state-store/lock-publish.ts",
+        "packages/team-core/src/team-state-store/lock-record.ts",
+        "packages/team-core/src/team-state-store/locks.ts",
+        "packages/team-core/src/team-state-store/locks.test.ts",
+        "packages/team-core/src/team-state-store/locks-exclusion.test.ts"
+      ],
+      "description": "Atomic lock-record publication and minimum grace before reclaiming malformed records"
     }
   ]
 }

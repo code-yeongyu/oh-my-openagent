@@ -8,6 +8,14 @@ import { autoModeMutations } from "./auto-mode-mutations.mjs"
 
 // #17383: Change one transition at a time. Require both the property and the action that exposes the fault.
 const faults = {
+  "team-lock-publish": [
+    [
+      'if (!p1Pending || visible !== "absent") return',
+      "if (!p1Pending) return",
+      "atMostOneMailboxConsumer",
+      "p1PublishRecord",
+    ],
+  ],
   "omo-native-bun-runtime": [
     ['const choice = pinnedNode ? "node" : request', "const choice = request", "noBounce", "enterChild"],
     ['outcome = "run-bun"', 'outcome = "stay"', "compatibleBunTakesOver", "launch"],
