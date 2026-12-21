@@ -75,7 +75,7 @@ function measuredLedger() {
 }
 const leaseScript = fileURLToPath(new URL("./windows-lease-ledger.ts", import.meta.url))
 function runCompare(baseline: string, fresh: string) {
-  return spawnSync("bun", [leaseScript, "compare", baseline, fresh], { encoding: "utf8" })
+  return spawnSync(process.execPath, [leaseScript, "compare", baseline, fresh], { encoding: "utf8" })
 }
 
 describe("#given synthetic Windows lease observations only", () => {
