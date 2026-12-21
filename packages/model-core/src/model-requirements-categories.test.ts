@@ -2,11 +2,15 @@ import { describe, expect, test } from "bun:test"
 import { CATEGORY_MODEL_REQUIREMENTS } from "./model-requirements"
 
 describe("CATEGORY_MODEL_REQUIREMENTS", () => {
-  test("deep requires its single Astra rung (#14155)", () => {
+  test("deep requires its single Claude Opus rung", () => {
     const requirement = CATEGORY_MODEL_REQUIREMENTS.deep
 
     expect(requirement.fallbackChain).toEqual([
-      { providers: ["openai", "chatgpt-subscription", "opencode"], model: "gpt-6.3-astra", variant: "medium" },
+      {
+        providers: ["anthropic", "anthropic-api", "github-copilot", "opencode"],
+        model: "claude-opus-5-5",
+        variant: "medium",
+      },
     ])
     expect(requirement.requiresAnyModel).toBe(true)
   })

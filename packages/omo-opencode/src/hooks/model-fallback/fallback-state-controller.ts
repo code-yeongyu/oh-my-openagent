@@ -3,6 +3,7 @@ import { getAgentConfigKey } from "../../shared/agent-display-names"
 import { AGENT_MODEL_REQUIREMENTS } from "../../shared/model-requirements"
 import { log } from "../../shared/logger"
 import { getNextReachableFallback } from "./next-fallback"
+import { filterAllowedFallbackEntries } from "@oh-my-opencode/model-core"
 
 type ModelFallbackStateLike = {
   providerID: string
@@ -50,7 +51,7 @@ export function createModelFallbackStateController(input: {
 
   function setSessionFallbackChain(sessionID: string, fallbackChain: FallbackEntry[] | undefined): void {
     if (!sessionID) return
-    sessionFallbackChains.set(sessionID, fallbackChain?.length ? [...fallbackChain] : [])
+    sessionFallbackChains.set(sessionID, fallbackChain?.length ? filterAllowedFallbackEntries(fallbackChain) : [])
   }
 
   function clearSessionFallbackChain(sessionID: string): void {
@@ -70,7 +71,9 @@ export function createModelFallbackStateController(input: {
   ): boolean {
     const agentKey = getAgentConfigKey(agentName)
     const requirements = AGENT_MODEL_REQUIREMENTS[agentKey]
-    const fallbackChain = sessionFallbackChains.get(sessionID) ?? requirements?.fallbackChain
+    const fallbackChain = filterAllowedFallbackEntries(
+      sessionFallbackChains.get(sessionID) ?? requirements?.fallbackChain ?? [],
+    )
 
     if (!fallbackChain?.length) {
       log(`[model-fallback] No fallback chain for agent: ${agentName} (key: ${agentKey})`)

@@ -135,12 +135,6 @@ export const AGENT_MODEL_REQUIREMENTS: Record<string, ModelRequirement> = {
   },
   momus: {
     fallbackChain: [
-      { providers: ["openai", "chatgpt-subscription"], model: LATEST_MODEL_BY_FAMILY.gptAstra, variant: "xhigh" },
-      {
-        providers: ["openai", "chatgpt-subscription", "opencode"],
-        model: LATEST_MODEL_BY_FAMILY.gptAstra,
-        variant: "high",
-      },
       {
         providers: ["anthropic", "github-copilot", "opencode"],
         model: LATEST_MODEL_BY_FAMILY.claudeOpus,

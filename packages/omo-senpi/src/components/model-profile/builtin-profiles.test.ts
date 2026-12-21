@@ -142,10 +142,8 @@ describe("BUILTIN_MODEL_PROFILES", () => {
     ])
   })
 
-  it("keeps the latest Astra and 6.2 fallback ahead of Sol, with 6.1 Sol and 5.6 Sol on every GPT lane", () => {
+  it("keeps the Sol fallback order on every GPT lane", () => {
     expect(BUILTIN_MODEL_PROFILES["geeky-normal"]?.models).toEqual([
-      { providers: ["chatgpt-subscription", "openai", "opencode"], model: "gpt-6.3-astra", variant: "medium" },
-      { providers: ["chatgpt-subscription", "openai", "opencode"], model: "gpt-6.2-astra", variant: "medium" },
       { providers: ["chatgpt-subscription", "openai"], model: "gpt-6.2-sol-fast", variant: "medium" },
       { providers: ["chatgpt-subscription", "openai"], model: "gpt-6.2-sol", variant: "medium" },
       { providers: ["chatgpt-subscription", "openai"], model: "gpt-6.1-sol-fast", variant: "medium" },
@@ -162,10 +160,9 @@ describe("BUILTIN_MODEL_PROFILES", () => {
     ])
   })
 
-  it("runs geeky-heavy as the latest GPT Astra high, then gpt-6.2-astra high, with the same provider ranking as deep", () => {
+  it("runs geeky-heavy on the GPT Sol high rung", () => {
     expect(BUILTIN_MODEL_PROFILES["geeky-heavy"]?.models).toEqual([
-      { providers: ["chatgpt-subscription", "openai", "opencode"], model: "gpt-6.3-astra", variant: "high" },
-      { providers: ["chatgpt-subscription", "openai", "opencode"], model: "gpt-6.2-astra", variant: "high" },
+      { providers: ["chatgpt-subscription", "openai"], model: "gpt-6.2-sol", variant: "high" },
     ])
   })
 })

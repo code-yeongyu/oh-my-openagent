@@ -168,26 +168,16 @@ describe("AGENT_MODEL_REQUIREMENTS", () => {
     })
   })
 
-  test("momus leads with native gpt-6.3-astra xhigh, then gpt-6.3-astra high, then the Claude Opus rung, with no GPT-6 Astra rung", () => {
+  test("momus leads with the Claude Opus rung and contains no GPT-6 Astra rung", () => {
     // given
     const momus = AGENT_MODEL_REQUIREMENTS["momus"]
 
     // when
-    const [primary, astraHighFallback, opusFallback] = momus.fallbackChain
+    const [primary] = momus.fallbackChain
 
     // then
     expect(momus.fallbackChain.length).toBeGreaterThan(1)
     expect(primary).toEqual({
-      providers: ["openai", "chatgpt-subscription"],
-      model: "gpt-6.3-astra",
-      variant: "xhigh",
-    })
-    expect(astraHighFallback).toEqual({
-      providers: ["openai", "chatgpt-subscription", "opencode"],
-      model: "gpt-6.3-astra",
-      variant: "high",
-    })
-    expect(opusFallback).toEqual({
       providers: ["anthropic", "github-copilot", "opencode"],
       model: "claude-opus-5-5",
       variant: "max",

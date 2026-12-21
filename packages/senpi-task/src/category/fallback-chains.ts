@@ -66,11 +66,10 @@ export const CATEGORY_FALLBACK_CHAINS: Readonly<Record<string, readonly Delegate
   // Exact matching excludes Fast tiers and does not substitute an older Astra for the latest rung.
   deep: [
     {
-      providers: ["chatgpt-subscription", "openai", "opencode"],
-      model: LATEST_MODEL_BY_FAMILY.gptAstra,
+      providers: ["anthropic-subscription", "anthropic", "anthropic-api", "github-copilot", "opencode"],
+      model: LATEST_MODEL_BY_FAMILY.claudeOpus,
       variant: "medium",
     },
-    { providers: ["chatgpt-subscription", "openai", "opencode"], model: "gpt-6.2-astra", variant: "medium" },
   ],
   quick: [
     { providers: ["chatgpt-subscription", "openai"], model: LATEST_MODEL_BY_FAMILY.gptLunaFast, variant: "low" },
