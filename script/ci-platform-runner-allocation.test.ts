@@ -240,7 +240,15 @@ describe("#given the platform jobs that have no ubuntu leg (native binary parity
     ["senpi-tests-windows", "windows_matrix"],
   ])("#then %s is skipped outside heavy validation and its %s flag (#16737)", (name, flag) => {
     const condition = String(job("ci.yml", name)["if"])
-    expect(condition).toBe(`needs.ci-mode.outputs.run_heavy == 'true' && needs.ci-mode.outputs.${flag} == 'true'`)
+    if (name === "native-binary-parity") {
+      expect(condition).toContain("always()")
+      expect(condition).toContain("!cancelled()")
+      expect(condition).toContain("needs.ci-mode.outputs.run_heavy == 'true'")
+      expect(condition).toContain("needs.ci-mode.outputs.full_matrix == 'true'")
+      expect(condition).toContain("needs.macos-combined-3.result != 'cancelled'")
+    } else {
+      expect(condition).toBe(`needs.ci-mode.outputs.run_heavy == 'true' && needs.ci-mode.outputs.${flag} == 'true'`)
+    }
   })
 })
 

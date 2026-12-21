@@ -802,12 +802,14 @@ jobs:
   # 869/897. Native binary parity remains independent. Each job's full install runs prepare and provides the LSP
   # daemon/runtime artifacts its suites need. ci-macos-partition.test.ts proves the jobs run every root test file
   # exactly once; ci-macos-combined.test.ts pins each part to one job and each job budget to its part budgets.
-  # PR macOS slots (#16737): the account has five hosted macOS runners for every repository, and a release's darwin
-  # builds queue behind whatever holds them. Every pull request's macOS legs share three repository-wide concurrency
-  # groups (combined-1 -> slot 1, combined-2 -> slot 2, combined-3 and the darwin parity leg -> slot 3), so pull
-  # requests hold at most three macOS runners (running or queued for one) at any time. `queue: max` keeps up to 100
-  # legs pending per slot in arrival order instead of cancelling the older pending one; a pending leg takes no place
-  # in the runner queue. A superseded run's pending legs go with the run (ci.yml's per-ref cancel-in-progress). Pushes,
+  # PR macOS slots (#16737, #17413): the account has five hosted macOS runners for every repository, and a release's
+  # darwin builds queue behind whatever holds them. Every pull request's macOS legs share three repository-wide
+  # concurrency groups (combined-1 -> slot 1, combined-2 -> slot 2, combined-3 then native-binary-parity darwin ->
+  # slot 3), so pull requests hold at most three macOS runners (running or queued for one) at any time. `queue: max`
+  # keeps up to 100 legs pending per slot in arrival order instead of cancelling the older pending one (removing
+  # `queue: max` reverts to single-pending admission and cancels overlapping PRs before start). A superseded run's
+  # pending legs go with the run (ci.yml's per-ref cancel-in-progress), and pr-ci-cleanup.yml cancels pending/active PR
+  # runs immediately on PR close/merge so closed PRs never saturate `queue: max` or the hosted Windows pool. Pushes,
   # dispatches (release CI) and dev's platform run get a group of their own per job (a literal job name: github.job is
   # empty when a job-level concurrency expression is evaluated), so nothing holds them. The slots ration hosted macOS
   # only: a leg that OMO_MACOS_RUNNER switched to a dedicated runner takes a group of its own (#16742).
@@ -2366,11 +2368,16 @@ jobs:
   # with the npm launcher; Windows has no npm leg here and runs the binary twice (first run provisions,
   # second reuses the runtime), requiring its eval and pty steps to succeed.
   # Both legs run when either OS leg does (full_matrix): the release proof models only a static include matrix, so a leg
-  # cannot be dropped per OS here. On a pull request the darwin leg shares PR macOS slot 3 with macos-combined-3 (see
-  # macos-combined-1).
+  # cannot be dropped per OS here. On a pull request the darwin leg uses PR macOS slot 3, serialized after
+  # macos-combined-3 (#17413) so two jobs from the same run never enter slot 3 simultaneously; it still runs when
+  # macos-combined-3 fails or is skipped (Windows-only PRs) and skips only on cancellation.
   native-binary-parity:
-    needs: [ci-mode]
-    if: needs.ci-mode.outputs.run_heavy == 'true' && needs.ci-mode.outputs.full_matrix == 'true'
+    needs: [ci-mode, macos-combined-3]
+    if: >-
+      ${{ always() && !cancelled() &&
+      needs.ci-mode.outputs.run_heavy == 'true' &&
+      needs.ci-mode.outputs.full_matrix == 'true' &&
+      needs.macos-combined-3.result != 'cancelled' }}
     runs-on: ${{ matrix.os == 'macos-15' && needs.ci-mode.outputs.macos_15_runner || matrix.os == 'windows-latest' && needs.ci-mode.outputs.windows_runner || matrix.os }}
     timeout-minutes: 60
     concurrency:
