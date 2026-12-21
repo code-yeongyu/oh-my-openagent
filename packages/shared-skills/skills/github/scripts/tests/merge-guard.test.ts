@@ -1,18 +1,14 @@
-// The merge guard on pr.merge: a frozen repository or a red default branch refuses before the merge API is called,
-// a PR listed in the freeze's allow (the declared fix-forward) passes, and an override is recorded on the PR.
+// The merge guard on pr.merge: a frozen repository refuses before the merge API is called, a PR listed in the freeze's
+// allow passes, and an override is recorded on the PR.
 import { describe, expect, test } from "bun:test";
 import { createClient } from "../sdk.ts";
-import { fakeDeps, json, MAIN_SHA, on, openGuard, type Route, type Seen } from "./fake.ts";
+import { fakeDeps, json, on, openGuard, type Route, type Seen } from "./fake.ts";
 
 const HEAD = "a".repeat(40);
 const merged = on("PUT", /\/pulls\/5\/merge$/, () => json({ merged: true, sha: "c".repeat(40) }));
 const variable = (name: string, value: string) =>
   on("GET", new RegExp(`/actions/variables/${name}$`), () => json({ name, value }));
 const freeze = (body: unknown) => variable("MERGE_FREEZE", JSON.stringify(body));
-const mainRuns = (...runs: { name: string; status?: string; conclusion: string | null }[]) =>
-  on("GET", new RegExp(`/commits/${MAIN_SHA}/check-runs`), () =>
-    json({ total_count: runs.length, check_runs: runs.map((r) => ({ status: "completed", ...r })) }),
-  );
 const client = (routes: readonly Route[]) => {
   const fake = fakeDeps([...routes, merged, ...openGuard]);
   return { gh: createClient(fake.deps), seen: fake.seen };
@@ -36,45 +32,11 @@ describe("pr.merge guard", () => {
     expect(mergeCalls(seen)).toHaveLength(0);
   });
 
-  test("the PR the freeze allows is the declared fix-forward and merges even onto a red default branch", async () => {
-    const { gh, seen } = client([freeze({ allow: [5] }), mainRuns({ name: "ci", conclusion: "failure" })]);
+  test("the PR the freeze allows merges during the freeze", async () => {
+    const { gh, seen } = client([freeze({ allow: [5] })]);
     const res = await gh.pr.merge({ number: 5, matchHeadSha: HEAD });
     expect(res).toMatchObject({ merged: true, guard: { refusals: [], overriddenBy: null } });
     expect(mergeCalls(seen)).toHaveLength(1);
-  });
-
-  test("a failing check on the default branch head refuses the merge when nothing is frozen", async () => {
-    const { gh, seen } = client([mainRuns({ name: "ci", conclusion: "success" }, { name: "desktop-staging-build", conclusion: "failure" })]);
-    const err = await refusal(gh.pr.merge({ number: 5, matchHeadSha: HEAD }));
-    expect(err.kind).toBe("forbidden");
-    expect(err.message).toContain("desktop-staging-build failed");
-    expect(mergeCalls(seen)).toHaveLength(0);
-  });
-
-  test("a required check that is still running, or never reported, refuses; all required green merges", async () => {
-    const required = variable("MERGE_GUARD_CHECKS", "ci, desktop-staging-build");
-    const pending = client([required, mainRuns({ name: "ci", status: "in_progress", conclusion: null })]);
-    const err = await refusal(pending.gh.pr.merge({ number: 5, matchHeadSha: HEAD }));
-    expect(err.message).toContain("ci is pending");
-    expect(err.message).toContain("desktop-staging-build has not reported");
-
-    const green = client([
-      required,
-      mainRuns({ name: "ci", conclusion: "success" }, { name: "desktop-staging-build", conclusion: "success" }, { name: "lint", conclusion: "failure" }),
-    ]);
-    expect(await green.gh.pr.merge({ number: 5, matchHeadSha: HEAD })).toMatchObject({ merged: true });
-  });
-
-  test("a failed workflow run on the default branch head counts as red", async () => {
-    const { gh } = client([
-      on("GET", /\/actions\/runs/, () =>
-        json({ workflow_runs: [
-          { id: 1, name: "ci", status: "completed", conclusion: "failure" },
-          { id: 2, name: "ci", status: "completed", conclusion: "failure" },
-        ] }),
-      ),
-    ]);
-    expect((await refusal(gh.pr.merge({ number: 5, matchHeadSha: HEAD }))).message).toContain("ci failed");
   });
 
   test("an expired freeze no longer refuses; an unreadable one refuses everything", async () => {
@@ -120,7 +82,7 @@ describe("pr.merge guard", () => {
       on("GET", /\/pulls\/5$/, () => json({ head: { sha: HEAD } })),
     ]);
     const verdict = await gh.pr.guard({ number: 5 });
-    expect(verdict).toMatchObject({ ok: false, fixForward: false, defaultBranch: "main", defaultHead: MAIN_SHA });
+    expect(verdict).toMatchObject({ ok: false, fixForward: false });
     expect(mergeCalls(seen)).toHaveLength(0);
   });
 });

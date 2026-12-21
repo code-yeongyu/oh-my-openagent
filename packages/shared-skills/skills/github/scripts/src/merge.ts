@@ -101,7 +101,7 @@ const enableAuto = async (
 export const mergeOp = (gh: GitHub) =>
   op({
     description:
-      "Merge a PR now, or enable auto-merge. Pass matchHeadSha (the full SHA) so the merge refuses if the head moved since you verified it (kind conflict). Without method, the first method the repository allows (merge, squash, rebase). Before any merge or auto-merge the merge guard runs (see pr.guard): a frozen repository or a red default branch refuses with kind forbidden unless overrideGuard gives a reason, which is posted on the PR with your login. Calls the merge endpoint directly, so the token's own bypass rights apply: this is `gh pr merge --admin` as well as `gh pr merge --match-head-commit`. With auto, a PR that can already merge is merged now; deleteBranch does not apply to auto-merge (the repository's delete-branch-on-merge setting decides). Once merged it never throws: a failed branch delete comes back as branchDeleteError.",
+      "Merge a PR now, or enable auto-merge. Pass matchHeadSha (the full SHA) so the merge refuses if the head moved since you verified it (kind conflict). Without method, the first method the repository allows (merge, squash, rebase). Before any merge or auto-merge the merge guard runs (see pr.guard): a frozen repository (MERGE_FREEZE) refuses with kind forbidden unless overrideGuard gives a reason, which is posted on the PR with your login. Calls the merge endpoint directly, so the token's own bypass rights apply: this is `gh pr merge --admin` as well as `gh pr merge --match-head-commit`. With auto, a PR that can already merge is merged now; deleteBranch does not apply to auto-merge (the repository's delete-branch-on-merge setting decides). Once merged it never throws: a failed branch delete comes back as branchDeleteError.",
     input: s.object({
       repo: repoField,
       number: numberField,
@@ -131,7 +131,7 @@ export const mergeOp = (gh: GitHub) =>
       overrideGuard: s.optional(
         s.string({
           description:
-            "Merge although the merge guard refuses; the reason is recorded on the PR with your login. Only when you are authorized to override a freeze or a red default branch.",
+            "Merge although the merge guard refuses; the reason is recorded on the PR with your login. Only when you are authorized to override a freeze.",
         }),
       ),
     }),
