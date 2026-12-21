@@ -656,8 +656,8 @@
               "name": "deep",
               "source": "builtin",
               "chain": [
-                "gpt-6.3-astra",
-                "gpt-6.2-astra"
+                "chatgpt-subscription/gpt-6.3-astra",
+                "claude-opus-5-5"
               ]
             },
             {
@@ -755,7 +755,6 @@
               "name": "plan-reviewer",
               "source": "builtin",
               "chain": [
-                "gpt-6.3-astra",
                 "claude-opus-5-5",
                 "gemini-4-argon",
                 "gemini-3.1-pro",
@@ -793,13 +792,6 @@
               "claude-opus-5-5": [
                 "claude-fable-5-2:medium",
                 "kimi-k3.1-pro:max"
-              ],
-              "gpt-6.3-astra": [
-                "gpt-6.2-astra",
-                "claude-opus-5-5"
-              ],
-              "gpt-6.2-astra": [
-                "claude-opus-5-5"
               ]
             }
           },

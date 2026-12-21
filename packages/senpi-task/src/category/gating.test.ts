@@ -152,7 +152,7 @@ describe("category activation gating", () => {
       expect(result.availableCategories).not.toContain("deep")
     })
 
-    test("#when the registry offers gpt-6.2-astra alone #then deep resolves at medium", () => {
+    test("#when the registry offers gpt-6.2-astra alone #then deep stays unavailable because Astra is not a fallback rung", () => {
       // given
       const models = registry([model("openai", "gpt-6.2-astra")])
 
@@ -160,12 +160,8 @@ describe("category activation gating", () => {
       const result = resolveCategory("deep", {}, models)
 
       // then
-      expect(result.kind).toBe("resolved")
-      if (result.kind !== "resolved") throw new Error("Expected resolved")
-      expect(result.spec.provider).toBe("openai")
-      expect(result.spec.modelId).toBe("gpt-6.2-astra")
-      expect(result.spec.variant).toBe("medium")
-      expect(result.availableCategories).toContain("deep")
+      expect(result.kind).toBe("model_unavailable")
+      expect(result.availableCategories).not.toContain("deep")
     })
 
     test("#when the registry offers gpt-6.2-sol alone #then deep stays unavailable", () => {

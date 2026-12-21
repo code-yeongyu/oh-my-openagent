@@ -310,19 +310,13 @@ describe("builtin chain routing", () => {
     }
   })
 
-  it("resolves geeky-normal and geeky-heavy to gpt-6.2-astra when the subscription serves it beside GPT-6 Astra", () => {
+  it("does not resolve geeky lanes to Astra even when Astra is available", () => {
     expect(resolveModelProfile({ active: "geeky-normal", availableModels: [ASTRA_62, ASTRA, SOL_61] })).toMatchObject({
       kind: "resolved",
-      provider: "chatgpt-subscription",
-      modelId: "gpt-6.2-astra",
+      modelId: "gpt-6.1-sol",
       reasoning: "medium",
     })
-    expect(resolveModelProfile({ active: "geeky-heavy", availableModels: [ASTRA_62, ASTRA] })).toMatchObject({
-      kind: "resolved",
-      provider: "chatgpt-subscription",
-      modelId: "gpt-6.2-astra",
-      reasoning: "high",
-    })
+    expect(resolveModelProfile({ active: "geeky-heavy", availableModels: [ASTRA_62, ASTRA] }).kind).toBe("unavailable")
   })
 
   it("resolves geeky-normal past GPT-6 Astra to the GPT-6.1 Sol tier when the subscription serves both (#14155)", () => {
@@ -339,7 +333,7 @@ describe("builtin chain routing", () => {
   it("carries the Obsessive caution onto the resolved profile; an overlay inherits it and can replace it", () => {
     const builtin = resolveModelProfile({ active: "geeky-normal", availableModels: [ASTRA_62] })
     expect(builtin).toMatchObject({
-      kind: "resolved",
+      kind: "unavailable",
       profile: { caution: "NOT RECOMMENDED FOR WRITING OR EVERYDAY WORK." },
     })
 
@@ -449,28 +443,19 @@ describe("builtin chain routing", () => {
     expect(result).toMatchObject({ kind: "resolved", provider: "office-gateway", modelId: "gpt-5.6-sol" })
   })
 
-  it("keeps the ChatGPT subscription ahead of the openai API lane for geeky-heavy astra", () => {
+  it("does not use Astra from either GPT provider for geeky-heavy", () => {
     const result = resolveModelProfile({
       active: "geeky-heavy",
       availableModels: ["openai/gpt-6.2-astra", ASTRA_62],
     })
 
-    expect(result).toMatchObject({
-      kind: "resolved",
-      provider: "chatgpt-subscription",
-      modelId: "gpt-6.2-astra",
-      reasoning: "high",
-    })
+    expect(result.kind).toBe("unavailable")
   })
 
-  it("resolves geeky-heavy to GPT-6.2 Astra high", () => {
+  it("does not resolve geeky-heavy to GPT-6.2 Astra", () => {
     const result = resolveModelProfile({ active: "geeky-heavy", availableModels: [ASTRA_62, SOL_FAST] })
 
-    expect(result).toMatchObject({
-      kind: "resolved",
-      modelId: "gpt-6.2-astra",
-      reasoning: "high",
-    })
+    expect(result.kind).toBe("unavailable")
   })
 
   it("never serves geeky-heavy from GPT-6 Astra (#14155)", () => {
