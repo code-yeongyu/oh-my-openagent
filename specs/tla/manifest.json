@@ -290,6 +290,15 @@
       "description": "Initial memory pulls on restart and remote edits between the first pull and event subscription"
     },
     {
+      "id": "lsp-daemon-lock",
+      "spec": "specs/tla/lsp-daemon-lock.tla.ts",
+      "watch": [
+        "packages/lsp-daemon/src/lock.ts",
+        "packages/lsp-daemon/test/lock.test.ts"
+      ],
+      "description": "Atomic lock publication, single-owner acquisition and identity-safe release"
+    },
+    {
       "id": "team-tasklist-update",
       "spec": "specs/tla/team-tasklist-update.tla.ts",
       "watch": [

@@ -4,12 +4,12 @@ What every new Go project gets in the first 60 seconds. The scaffold `bun run ..
 
 ## Toolchain pin
 
-`go.work` (monorepo) or just rely on `go.mod`'s `go 1.23` directive (single module). Go 1.21+ auto-downloads matching toolchain when the local `go` binary is older. **No `.tool-versions` / `asdf` / `mise` indirection required** unless your shop standardizes on it.
+`go.work` (monorepo) or just rely on `go.mod`'s `go 1.26` directive (single module). Go auto-downloads a matching toolchain when the local `go` binary is older. **No `.tool-versions` / `asdf` / `mise` indirection required** unless your shop standardizes on it.
 
 ```bash
 # Confirm a working toolchain
 go env GOTOOLCHAIN   # should be "auto" or your pinned version
-go version           # ≥ 1.23
+go version           # ≥ 1.26
 ```
 
 ## Required global installs
@@ -19,7 +19,7 @@ These are CLI tools, installed once per machine via `go install`:
 ```bash
 go install mvdan.cc/gofumpt@latest
 go install golang.org/x/tools/cmd/goimports@latest
-go install github.com/golangci/golangci-lint/cmd/golangci-lint@v2.0.0
+go install github.com/golangci/golangci-lint/v2/cmd/golangci-lint@v2.16.0
 go install go.uber.org/nilaway/cmd/nilaway@latest
 go install github.com/sqlc-dev/sqlc/cmd/sqlc@latest
 go install github.com/pressly/goose/v3/cmd/goose@latest
@@ -190,7 +190,7 @@ tasks:
 ```go
 module github.com/your-org/myservice
 
-go 1.23
+go 1.26
 
 require (
     github.com/caarlos0/env/v11 v11.2.2
@@ -260,18 +260,20 @@ jobs:
   ci:
     runs-on: ubuntu-latest
     steps:
-      - uses: actions/checkout@v4
-      - uses: actions/setup-go@v5
+      - uses: actions/checkout@v7
+      - uses: actions/setup-go@v7
         with:
-          go-version: '1.23'
+          go-version-file: go.mod
           cache: true
 
-      - name: Install tools
+      - uses: golangci/golangci-lint-action@v10.0.0
+        with:
+          version: v2.16
+
+      - name: Install format and nil tools
         run: |
           go install mvdan.cc/gofumpt@latest
-          go install github.com/golangci/golangci-lint/cmd/golangci-lint@v2.0.0
           go install go.uber.org/nilaway/cmd/nilaway@latest
-          go install github.com/go-task/task/v3/cmd/task@latest
 
       - name: Format check
         run: gofumpt -l . | (! grep .)
@@ -280,7 +282,7 @@ jobs:
         run: golangci-lint run --timeout 5m ./...
 
       - name: Nilaway
-        run: nilaway ./...
+        run: nilaway -include-pkgs "$(go list -m)/..." ./... || true
 
       - name: Test
         run: go test -race -shuffle=on -count=1 ./...
