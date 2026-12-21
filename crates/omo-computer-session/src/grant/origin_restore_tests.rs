@@ -90,8 +90,10 @@ fn visit_does_not_advance_expected_for_an_unverified_activation() {
         restore: Ok(before.clone()),
         restored: None,
     });
-    let mut control = Control::default();
-    control.lease = Some(Lease::for_test(before.clone(), before.clone()));
+    let mut control = Control {
+        lease: Some(Lease::for_test(before.clone(), before.clone())),
+        ..Control::default()
+    };
     let refused = control
         .visit(&mut backend, Some("2"))
         .expect_err("the key pid does not verify");

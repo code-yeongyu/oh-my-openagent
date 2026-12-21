@@ -1,27 +1,21 @@
 //! Recover before the last safety pass and write the marker before sending any input.
 
-use omo_computer_core::results::ExecReply;
-
 use omo_computer_safety::gate::verdicts::LeaseRefusal;
 
 use super::super::record::target_id;
 use super::super::recovery::Verdict;
 use super::super::{MARKER_UNAVAILABLE, TRANSACTION_FAILED};
-use super::{Admitted, Refused};
+use super::{Admitted, Attempted};
 use crate::budget::PermitKind;
 use crate::intervention::MidSend;
 use crate::Session;
 
 impl Session {
-    pub(super) fn send_mutation(
-        &mut self,
-        mut call: Admitted<'_>,
-        foreground: bool,
-    ) -> Result<ExecReply, Refused> {
+    pub(super) fn send_mutation(&mut self, mut call: Admitted<'_>, foreground: bool) -> Attempted {
         // `&mut Session` serialises a session's calls, so no exec permit free means one leaked:
         // refused with nothing sent, never sent without one.
         let Some(_permit) = self.funnel.permits.try_take(PermitKind::Exec) else {
-            return Err(self.refuse(
+            return Attempted::before_send(self.refuse(
                 call.record,
                 Some("Permit".to_owned()),
                 TRANSACTION_FAILED.into(),
@@ -29,7 +23,11 @@ impl Session {
         };
         match self.funnel.recover(&call.call_id) {
             Err(refused) => {
-                return Err(self.refuse(call.record, Some("Marker".to_owned()), refused))
+                return Attempted::before_send(self.refuse(
+                    call.record,
+                    Some("Marker".to_owned()),
+                    refused,
+                ))
             }
             Ok(Verdict::Refuse {
                 refused,
@@ -37,7 +35,7 @@ impl Session {
                 warnings,
             }) => {
                 call.record.event.warnings.extend(warnings);
-                return Err(self.refuse_and_clear(call.record, refused, clear));
+                return Attempted::before_send(self.refuse_and_clear(call.record, refused, clear));
             }
             Ok(Verdict::Proceed) => {}
         }
@@ -54,7 +52,7 @@ impl Session {
             Ok(lock) => lock,
             Err(refused) => {
                 let (stage, out) = *refused;
-                return Err(self.refuse(call.record, Some(stage), out));
+                return Attempted::before_send(self.refuse(call.record, Some(stage), out));
             }
         };
         if foreground {
@@ -67,7 +65,7 @@ impl Session {
                     } else {
                         self.control_release();
                     }
-                    return Err(self.refuse_stamped(
+                    return Attempted::before_send(self.refuse_stamped(
                         call.record,
                         Some("Lease".to_owned()),
                         error.into(),
@@ -85,7 +83,7 @@ impl Session {
                         if self.holds_lease() {
                             self.control_release();
                         }
-                        return Err(self.refuse_stamped(
+                        return Attempted::before_send(self.refuse_stamped(
                             call.record,
                             Some(stage),
                             error,
@@ -101,7 +99,7 @@ impl Session {
                 // the send refuses cleanly, with nothing sent.
                 visits += 1;
                 if visits > 1 || !plan.foreground {
-                    return Err(self.refuse_stamped(
+                    return Attempted::before_send(self.refuse_stamped(
                         call.record,
                         Some("Lease".to_owned()),
                         LeaseRefusal::LeaseMissing.refusal().into(),
@@ -113,7 +111,7 @@ impl Session {
                     .control
                     .commit(self.backend.as_mut(), &plan, epoch)
                 {
-                    return Err(self.refuse_stamped(
+                    return Attempted::before_send(self.refuse_stamped(
                         call.record,
                         Some("Lease".to_owned()),
                         out,
@@ -127,7 +125,7 @@ impl Session {
                 self.control_release();
             }
             self.funnel.warn(format!("marker not written: {error}"));
-            return Err(self.refuse(
+            return Attempted::before_send(self.refuse(
                 call.record,
                 Some("Marker".to_owned()),
                 MARKER_UNAVAILABLE.into(),
@@ -145,6 +143,6 @@ impl Session {
             target_id(&call.mutation.call.target),
         );
         drop(lock);
-        self.finish_mutation(call, outcome)
+        Attempted::after_send(self.finish_mutation(call, outcome))
     }
 }
