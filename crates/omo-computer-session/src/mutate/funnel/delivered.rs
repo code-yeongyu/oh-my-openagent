@@ -23,7 +23,11 @@ impl Session {
             sent.count,
             sent.of,
             Disposition::DELIVERED_UNVERIFIED,
-            "unverifiable",
+            if sent.effect == omo_computer_core::report::Effect::SuspectedNoop {
+                "suspected_noop"
+            } else {
+                "unverifiable"
+            },
             None,
         );
         let appended = self.funnel.audit().append(record.event.clone());
