@@ -102,7 +102,6 @@ export function resolveCategoryConfig(
     availableModels &&
     !hasExplicitUserConfig &&
     modelOverride === undefined &&
-    servedGateModels?.size === 0 &&
     !isAnyFallbackModelAvailable(categoryReq.fallbackChain, availableModels)
   ) {
     log(`[resolveCategoryConfig] Category ${categoryName} has no available model in its fallback chain`)

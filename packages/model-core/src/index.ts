@@ -44,5 +44,3 @@ export * from "./context-limit-resolver"
 export * from "./context-overflow"
 export * from "./model-capabilities-snapshot"
 export * from "./parse-model-suggestion"
-
-export * from "./fallback-policy"
