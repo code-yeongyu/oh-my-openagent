@@ -7,6 +7,111 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+## [5.1.173] - 2026-12-21
+
+---
+type: fix
+--- ([#17571](https://github.com/code-yeongyu/oh-my-openagent/pull/17571))
+
+Fix stdout-order flakiness in `late_reply_quarantine` and give `idle_lease` EOF release CI scheduling headroom while keeping the <9s pre-idle assertion. ([#17571](https://github.com/code-yeongyu/oh-my-openagent/pull/17571))
+
+---
+type: fix
+--- ([#17568](https://github.com/code-yeongyu/oh-my-openagent/pull/17568))
+
+Normalize CRLF line endings when comparing the checked-out Windows lease ledger baseline in `windows-lease-ledger.test.ts`. ([#17568](https://github.com/code-yeongyu/oh-my-openagent/pull/17568))
+
+---
+type: chore
+--- ([#17567](https://github.com/code-yeongyu/oh-my-openagent/pull/17567))
+
+Migrate the `Desktop engine` macOS runner in `.github/workflows/desktop-engine.yml` from retired `macos-14` to `macos-15`. ([#17567](https://github.com/code-yeongyu/oh-my-openagent/pull/17567))
+
+---
+type: fix
+--- ([#17562](https://github.com/code-yeongyu/oh-my-openagent/pull/17562))
+
+Set isolated Windows `LOCALAPPDATA`/`APPDATA`/`USERPROFILE` environment variables in the engine diagnosis integration test. ([#17562](https://github.com/code-yeongyu/oh-my-openagent/pull/17562))
+
+---
+type: feat
+--- ([#17561](https://github.com/code-yeongyu/oh-my-openagent/pull/17561))
+
+Add host-owned eval admission with replay-before-commit lease preservation and TLA-ts model #4. ([#17561](https://github.com/code-yeongyu/oh-my-openagent/pull/17561))
+
+---
+type: ci
+--- ([#17560](https://github.com/code-yeongyu/oh-my-openagent/pull/17560))
+
+Run Windows clippy and tests on pull requests touching `crates/omo-computer-backend-win32/**`. ([#17560](https://github.com/code-yeongyu/oh-my-openagent/pull/17560))
+
+---
+type: fix
+--- ([#17558](https://github.com/code-yeongyu/oh-my-openagent/pull/17558))
+
+Fix `clippy::bool_assert_comparison` in the Windows virtual-desktop placement test. ([#17558](https://github.com/code-yeongyu/oh-my-openagent/pull/17558))
+
+---
+"omo-ai": patch
+--- ([#17557](https://github.com/code-yeongyu/oh-my-openagent/pull/17557))
+
+Keep heavy `@oh-my-opencode/utils` and `@oh-my-opencode/model-core` barrel subgraphs off the hot `skills-loader-core` and `omo-config-core` import path ([#17557](https://github.com/code-yeongyu/oh-my-openagent/pull/17557)).
+
+---
+type: fix
+--- ([#17556](https://github.com/code-yeongyu/oh-my-openagent/pull/17556))
+
+Size hosted macOS live probe checkboxes to fit their clickable AppKit bounds so mid-frame clicks land on the control. ([#17556](https://github.com/code-yeongyu/oh-my-openagent/pull/17556))
+
+---
+type: test
+--- ([#17550](https://github.com/code-yeongyu/oh-my-openagent/pull/17550))
+
+Add TLA-ts formal models for the computer-use session lock input gate and foreground lease origin state machines. ([#17550](https://github.com/code-yeongyu/oh-my-openagent/pull/17550))
+
+- Fix mutation formatting so a failed formatter cannot overwrite a newer edit, and skip formatter pre-check I/O when no formatter applies. ([#17543](https://github.com/code-yeongyu/oh-my-openagent/pull/17543))
+
+---
+"omo-ai": patch
+--- ([#17542](https://github.com/code-yeongyu/oh-my-openagent/pull/17542))
+
+Keep command-only launcher handlers lazy so the ordinary interactive OmO Native launch avoids evaluating thread, daemon, doctor, host-status, update, and host-call modules before the first engine handoff. ([#17542](https://github.com/code-yeongyu/oh-my-openagent/pull/17542))
+
+Pin Senpi `2026.12.21-5` so OmO ships with the latest Senpi release. ([#17541](https://github.com/code-yeongyu/oh-my-openagent/pull/17541))
+
+---
+title: Leave a resumed foreground session's queued deliveries to its own drain
+---
+
+- Keep a standalone foreground session's own carrier from opening a host for a session it verifiably holds, so the session's control-endpoint drain admits its queued deliveries in one turn. ([#17485](https://github.com/code-yeongyu/oh-my-openagent/pull/17485))
+
+### Fixed
+
+- The hosted macOS q3 probe now counts only tagged, window-level `sendEvent` receipts as window delivery, and its pid-routed clicks use the stamped production recipe (fields 51/58, window-local location, hover-and-tap prologue, non-zero tag) ([#17554](https://github.com/code-yeongyu/oh-my-openagent/pull/17554), refs [#17548](https://github.com/code-yeongyu/oh-my-openagent/issues/17548), [#16635](https://github.com/code-yeongyu/oh-my-openagent/pull/16635))
+- The computer benchmark reducer now rejects unknown task keys and grades foreground lease restoration for all eight conformance signals, failing unrestored runs as disturbed and leaving missing restoration observation unmeasured. ([#17553](https://github.com/code-yeongyu/oh-my-openagent/pull/17553))
+- Windows lease grading now separates incomplete measurements from baseline drift, promotes an unmeasured baseline on the first complete run, and requires a pre-affinity visibility capture before capture-exclusion can confirm. ([#17552](https://github.com/code-yeongyu/oh-my-openagent/pull/17552))
+- Python computer-use helpers now stop when a host report is partial, suspected no-op or refused, or when delivery is uncertain, matching the JavaScript SDK and keeping only the observation generation. ([#17551](https://github.com/code-yeongyu/oh-my-openagent/pull/17551))
+- Observation settling now reports a bounded pending result when a delayed notification crosses the deadline before the required quiet window completes. ([#17549](https://github.com/code-yeongyu/oh-my-openagent/pull/17549))
+- Pending team acknowledgements now match all pending message IDs in one incremental session JSONL scan: unchanged history is not re-read, ordinary records are not JSON-decoded, an unterminated trailing line waits for its newline, and the cursor resets only on size shrink or inode change. ([#17391](https://github.com/code-yeongyu/oh-my-openagent/issues/17391)) ([#17547](https://github.com/code-yeongyu/oh-my-openagent/pull/17547))
+- Queued memory runs wait for the supervisor outcome through the run directory watcher with a bounded follow-up recheck and a one-second backstop instead of a 25 ms poll, and the ledger deadline reader skips reading and decoding an unchanged ledger. Ten queued waits over a 10 s idle interval decode the ledger once per wait instead of on every tick and stay within the 50 ms CPU budget. ([#17546](https://github.com/code-yeongyu/oh-my-openagent/pull/17546))
+- Fence ulw-loop auto-continuations with a monotonic session epoch so user input or lifecycle changes during status reads cannot resurrect stale follow-ups ([#17512](https://github.com/code-yeongyu/oh-my-openagent/issues/17512)) ([#17540](https://github.com/code-yeongyu/oh-my-openagent/pull/17540))
+- On macOS, `omo doctor` and `/computer status` now report a locked screen even when Screen Recording is denied. If the session cannot be read, they show `screenLocked=unknown` instead of `false`, and desktop input stays blocked until the lock state can be checked. ([#17375](https://github.com/code-yeongyu/oh-my-openagent/pull/17375))
+- Window captures hide the pointer outside a foreground lease. The capture protocol now names the native window and display routes. ([#17357](https://github.com/code-yeongyu/oh-my-openagent/pull/17357))
+
+### Added
+
+- Senpi computer-use sessions can expose a consent-checked `computer` helper directly inside supported JavaScript and Python evaluation cells. The helper remains disabled by default, loads its engine only when invoked, and refuses stale or revoked cell contexts without exposing a registry tool or search entry. ([#17496](https://github.com/code-yeongyu/oh-my-openagent/pull/17496))
+- Windows virtual-desktop placement seam: a pure placement classifier plus an `IVirtualDesktopManager` reader that confines COM use to its initializing thread and reports `Unknown` on unavailable, failed, or invalid-handle reads. It is not called by a desktop listing yet; listing integration is deferred, and backend activation is unchanged. ([#17488](https://github.com/code-yeongyu/oh-my-openagent/pull/17488))
+- The macOS computer-use engine can now compare Screen Recording permission at launch with its current state and report when a restart may be needed. ([#17364](https://github.com/code-yeongyu/oh-my-openagent/pull/17364))
+
+### Changed
+
+- The macOS input delivery probe now requires a matching control click before grading process-directed clicks. ([#17370](https://github.com/code-yeongyu/oh-my-openagent/pull/17370))
+- The macOS computer-use probe now checks that it returns to the original Space before reporting a successful visit. ([#17362](https://github.com/code-yeongyu/oh-my-openagent/pull/17362))
+- A separate `workflow_dispatch` `spaces-live` choice runs the existing Spaces probe on disposable `macos-15` and `macos-26` runners without uploading captures or enabling pull-request/default execution. ([#17362](https://github.com/code-yeongyu/oh-my-openagent/pull/17362))
+- Computer use now restores the original foreground window and Space only while it still owns the change. Ending control also clears pending previews. ([#17355](https://github.com/code-yeongyu/oh-my-openagent/pull/17355))
+- The computer-use engine now blocks further input after an unsuccessful action until the affected target is observed again in that cell. ([#17354](https://github.com/code-yeongyu/oh-my-openagent/pull/17354))
+
 ## [5.1.172] - 2026-12-21
 
 Bump the bundled `omowright` runtime to 0.5.4 so the browser skill receives the latest runtime and documentation fixes. ([#17534](https://github.com/code-yeongyu/oh-my-openagent/pull/17534))
