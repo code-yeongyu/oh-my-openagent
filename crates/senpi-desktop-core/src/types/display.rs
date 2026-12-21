@@ -121,6 +121,9 @@ pub struct DesktopCapabilities {
     /// Windows mandatory integrity level of the engine process.
     pub integrity_level: Option<String>,
     pub screen_locked: bool,
+    /// Explicit lock probe state; absent on older backends.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub screen_lock_state: Option<ScreenLockState>,
     /// Every display the session can capture is asleep (macOS; read live on
     /// each `capabilities` call). Other backends always report `false`.
     #[serde(default)]
@@ -185,12 +188,22 @@ impl DesktopCapabilities {
             stop_reason: None,
             integrity_level: None,
             screen_locked: false,
+            screen_lock_state: None,
             display_asleep: false,
             legacy_capture: false,
             intervention_watch: None,
             window_input: None,
         }
     }
+}
+
+/// Explicit result of the screen-lock probe, including an unavailable answer.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize, JsonSchema)]
+#[serde(rename_all = "snake_case")]
+pub enum ScreenLockState {
+    Locked,
+    Unlocked,
+    Unknown,
 }
 
 /// Lock and display-sleep state of the user session, read live per call.
