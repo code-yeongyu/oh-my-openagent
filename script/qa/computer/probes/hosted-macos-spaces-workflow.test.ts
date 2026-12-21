@@ -83,7 +83,7 @@ test("safe Spaces ledger rejects incomplete, duplicate and wrong-image data", ()
 test("versioned measured baseline and bun eval receive argv after --eval", async () => {
   for (const image of ["macos-15", "macos-26"]) {
     const baseline = readFileSync(join(import.meta.dir, `hosted-macos-spaces-baseline.${image}.tsv`), "utf8")
-    const rows = parseLedger(baseline, ids)
+    const rows = parseLedger(baseline.replaceAll("\n", "\r\n"), ids)
     expect(rows).toHaveLength(9)
     expect(
       rows.every(
@@ -103,12 +103,12 @@ test("versioned measured baseline and bun eval receive argv after --eval", async
 })
 
 test("shell replay runs the sanitizer with fixture input on Linux", async () => {
-  const dir = mkdtempSync(join(tmpdir(), "spaces-ledger-test-"))
+  const dir = mkdtempSync(join(tmpdir(), "spaces ledger test-"))
   const input = join(dir, "input.tsv")
   const output = join(dir, "output.tsv")
   writeFileSync(input, raw)
   const script = `import { readFileSync, writeFileSync } from "node:fs"; import { sanitizeSpaceLedger } from "./script/qa/computer/probes/hosted-macos-spaces-safe-ledger.ts"; writeFileSync(process.argv[2], sanitizeSpaceLedger(readFileSync(process.argv[1], "utf8"), "macos-15", "${run}"))`
-  const proc = Bun.spawn(["bash", "-lc", `${process.execPath} --eval '${script}' '${input}' '${output}'`], {
+  const proc = Bun.spawn([process.execPath, "--eval", script, input, output], {
     cwd: join(import.meta.dir, "../../../.."),
     stdout: "pipe",
     stderr: "pipe",
