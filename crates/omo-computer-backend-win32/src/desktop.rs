@@ -35,10 +35,18 @@ pub fn placement(reader: &mut impl PlacementReader, hwnd: u32) -> Placement {
 
 /// Applies the placement read at the Windows listing boundary.
 ///
-/// This is deliberately the only mutation performed by this seam: an unavailable read leaves
-/// the listing record at `Unknown` rather than making the window actionable.
-pub fn annotate_window(window: &mut WindowInfo, reader: &mut impl PlacementReader, hwnd: u32) {
-    window.placement = placement(reader, hwnd);
+/// The handle comes from the window's own identity; a window without a representable HWND stays
+/// `Unknown`. This is deliberately the only mutation performed by this seam: an unavailable read
+/// leaves the listing record at `Unknown` rather than making the window actionable.
+pub fn annotate_window(window: &mut WindowInfo, reader: &mut impl PlacementReader) {
+    let hwnd = window
+        .identity
+        .hwnd
+        .and_then(|hwnd| u32::try_from(hwnd).ok());
+    window.placement = match hwnd {
+        Some(hwnd) => placement(reader, hwnd),
+        None => Placement::Unknown,
+    };
 }
 
 #[cfg(test)]
@@ -116,16 +124,25 @@ mod tests {
     #[test]
     fn listing_entry_point_writes_only_verified_placement() {
         let mut current = window();
-        annotate_window(&mut current, &mut Scripted(Ok(true)), 7);
+        annotate_window(&mut current, &mut Scripted(Ok(true)));
         assert_eq!(current.placement, Placement::Current);
 
         let mut failed = window();
         annotate_window(
             &mut failed,
             &mut Scripted(Err(PlacementReadError::NativeFailure)),
-            7,
         );
         assert_eq!(failed.placement, Placement::Unknown);
+
+        let mut no_handle = window();
+        no_handle.identity.hwnd = None;
+        annotate_window(&mut no_handle, &mut Scripted(Ok(true)));
+        assert_eq!(no_handle.placement, Placement::Unknown);
+
+        let mut oversized_handle = window();
+        oversized_handle.identity.hwnd = Some(u64::from(u32::MAX) + 1);
+        annotate_window(&mut oversized_handle, &mut Scripted(Ok(true)));
+        assert_eq!(oversized_handle.placement, Placement::Unknown);
     }
 }
 
