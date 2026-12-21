@@ -35,6 +35,5 @@ test(
     ])
     expect({ exitCode, stderr }).toEqual({ exitCode: 0, stderr: "" })
     expect(JSON.parse(stdout)).toEqual({ callsAfterImport: 0, callsAfterResolve: 1 })
-  },
-  { timeout: 15000 },
+  }
 )

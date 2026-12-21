@@ -55,6 +55,5 @@ test(
       skillReadsAfterTemplate: 1,
       templateLoaded: true,
     })
-  },
-  { timeout: 15000 },
+  }
 )
