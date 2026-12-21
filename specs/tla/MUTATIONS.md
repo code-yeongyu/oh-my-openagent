@@ -40,3 +40,4 @@ These checks show which faults the finite graphs detect. They do not prove sourc
 | `task-steering-combined` | One send and one later FIFO arrival. | Erase earlier admitted work. |
 | `task-isolation-combined` | One isolated child and two possible apply callers. | Keep capacity after completion. |
 | `memory-subscription-stream` | Two subscriptions, two remote edits and one possible inbound failure. | Omit the initial pull when already connected. |
+| `computer-p2-probe-verdict` | A reaching control, proven off-Space placement and up to three matrix cells composed of unmeasured, measured and echoing cells. | Check echoes before the incomplete matrix guard. |

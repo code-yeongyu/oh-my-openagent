@@ -100,6 +100,13 @@ describe("pid-route row verdict", () => {
     )
   })
 
+  test("an incomplete matrix never confirms even when another cell echoes", () => {
+    const dead = { ...cell("stamped-auth", "back-primed", 30, pair(30)), measured: false }
+    const answer = decidePidRow([cell("stamped", "front", 10, pair(10)), dead], control, { offSpace: null })
+    expect(answer.verdict).toBe("UNMEASURED")
+    expect(answer.evidence).toContain("incomplete pid-route matrix")
+  })
+
   test("the off-Space row without proof of another Space is unmeasured even with an echo", () => {
     const answer = decidePidRow([cell("stamped", "back", 10, pair(10))], control, {
       offSpace: { proven: false, note: "window space 1 equals active 1" },

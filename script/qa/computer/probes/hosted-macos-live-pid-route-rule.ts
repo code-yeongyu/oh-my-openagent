@@ -38,6 +38,8 @@ export function decidePidRow(cells: readonly Cell[], control: Control, placement
     return unmeasured(`the window was not proven to sit on another Space (${offSpace.note}); ${matrix}`)
   const where = offSpace === null ? "" : `placement ${offSpace.note}; `
   const measured = cells.filter((cell) => cell.measured)
+  if (!measured.length || measured.length !== cells.length)
+    return unmeasured(`incomplete pid-route matrix; ${where}control: ${control.note}; ${matrix}`)
   const echoes = measured.filter((cell) => echoed(cell.lines, cell.tag))
   if (echoes.length > 0) {
     const names = echoes.map((cell) => `${cell.recipe}/${cell.focus}`).join(", ")
@@ -45,8 +47,6 @@ export function decidePidRow(cells: readonly Cell[], control: Control, placement
       `tagged press and release reached the fixture window for ${names}; ${where}control: ${control.note}; ${matrix}`,
     )
   }
-  if (!measured.length || measured.length !== cells.length)
-    return unmeasured(`incomplete pid-route matrix; ${where}control: ${control.note}; ${matrix}`)
   return contradicts(
     `no cell echoed while a global click reached the same fixture (${control.note}); ${where}${matrix}`,
   )

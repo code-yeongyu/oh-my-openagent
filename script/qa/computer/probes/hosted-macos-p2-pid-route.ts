@@ -2,15 +2,16 @@ import { existsSync, mkdirSync, mkdtempSync, readFileSync, realpathSync, rmSync,
 import { join } from "node:path"
 import { tmpdir } from "node:os"
 import { startFixture } from "./hosted-macos-live-apps.ts"
-import { type Json, run, until } from "./hosted-macos-live-host.ts"
+import { run, until } from "./hosted-macos-live-host.ts"
 import { type Cell, decidePidRow, echoed } from "./hosted-macos-live-pid-route-rule.ts"
 import { directInvoke, type Fixture } from "./hosted-macos-live-questions.ts"
-import { offSpaceProof, restoredSpaceProof, spaceOrder } from "./hosted-macos-live-pid-route.ts"
+import { spaceOrder } from "./hosted-macos-live-pid-route.ts"
+import { decideOffSpaceRow } from "./hosted-macos-p2-offspace.ts"
+import { pidRouteLedger } from "./hosted-macos-p2-ledger.ts"
 
 const IMAGES = ["macos-15", "macos-26"] as const
 const RECIPES = ["legacy-cg", "legacy-sl", "stamped", "stamped-auth", "stamped-dual"] as const
 const ECHO_MS = 2_000
-const ROWS = ["post-to-pid-echo", "post-to-pid-off-space"] as const
 
 type Rig = { invoke: ReturnType<typeof directInvoke>; fixture: Fixture; frame: readonly number[] }
 
@@ -35,17 +36,15 @@ async function freshEcho(file: string, before: number, tag: number): Promise<str
   )
 }
 
-function assertWindowOwner(rig: Rig): void {
+export function assertWindowOwner(rig: Pick<Rig, "invoke" | "fixture">): void {
   const identity = rig.invoke(["window-owner", String(rig.fixture.windowNumber)])
   if (identity.pid !== rig.fixture.pid) throw new Error("window owner mismatch")
 }
 
-async function cell(rig: Rig, recipe: string, tag: number): Promise<Cell> {
+export function pidPostArgs(rig: Pick<Rig, "fixture" | "frame">, recipe: string, tag: number): string[] {
   const { fixture, frame } = rig
-  assertWindowOwner(rig)
-  const before = lines(fixture.eventFile).length
   const [left = 0, top = 0] = frame
-  const posted = rig.invoke([
+  return [
     "pid-post",
     String(fixture.pid),
     String(fixture.windowNumber),
@@ -55,7 +54,14 @@ async function cell(rig: Rig, recipe: string, tag: number): Promise<Cell> {
     String(tag),
     String(left),
     String(top),
-  ])
+  ]
+}
+
+async function cell(rig: Rig, recipe: string, tag: number): Promise<Cell> {
+  const { fixture } = rig
+  assertWindowOwner(rig)
+  const before = lines(fixture.eventFile).length
+  const posted = rig.invoke(pidPostArgs(rig, recipe, tag))
   const fresh = await freshEcho(fixture.eventFile, before, tag)
   const alive = run("/bin/kill", ["-0", String(fixture.pid)]).code === 0
   const authenticated =
@@ -87,71 +93,6 @@ async function matrix(rig: Rig, firstTag: number): Promise<Cell[]> {
   const cells: Cell[] = []
   for (const recipe of RECIPES) cells.push(await cell(rig, recipe, firstTag + cells.length * 10))
   return cells
-}
-
-function row(id: (typeof ROWS)[number], image: string, verdict: string, evidence: string, link: string): string {
-  const major = image.slice("macos-".length)
-  return [
-    id,
-    image,
-    verdict,
-    evidence,
-    `run ${link}`,
-    `bun script/qa/computer/probes/hosted-macos-p2-pid-route.ts (${image})`,
-    major,
-  ]
-    .map((value) => value.replace(/[\t\r\n]+/g, " "))
-    .join("\t")
-}
-
-export type OffSpaceLifecycleDeps = {
-  readonly order: (spaceFile: string, direction: "off" | "on") => Promise<Json>
-  readonly matrix: () => Promise<readonly Cell[]>
-}
-
-export async function runOffSpaceLifecycle(
-  spaceFile: string,
-  deps: OffSpaceLifecycleDeps,
-): Promise<{
-  off: Json
-  offProof: ReturnType<typeof offSpaceProof>
-  cells: readonly Cell[]
-  restored: Json
-  restoredProof: ReturnType<typeof restoredSpaceProof>
-}> {
-  let failure: unknown
-  let failed = false
-  let off: Json | undefined
-  let offProof: ReturnType<typeof offSpaceProof> | undefined
-  let cells: readonly Cell[] = []
-  let restored: Json | undefined
-  try {
-    off = await deps.order(spaceFile, "off")
-    offProof = offSpaceProof(off)
-    if (!offProof.proven) throw new Error(`fixture Space move was not proven: ${offProof.note}`)
-    cells = await deps.matrix()
-  } catch (error) {
-    failed = true
-    failure = error
-  } finally {
-    try {
-      restored = await deps.order(spaceFile, "on")
-      const proof = restoredSpaceProof(restored)
-      if (!proof.proven && !failed) {
-        failed = true
-        failure = new Error(`fixture Space restoration failed: ${proof.note}`)
-      }
-    } catch (error) {
-      if (!failed) {
-        failed = true
-        failure = error
-      }
-    }
-  }
-  if (failed) throw failure instanceof Error ? failure : new Error("fixture Space lifecycle failed")
-  if (off === undefined || offProof === undefined || restored === undefined)
-    throw new Error("fixture Space lifecycle incomplete")
-  return { off, offProof, cells, restored, restoredProof: restoredSpaceProof(restored) }
 }
 
 async function main(): Promise<number> {
@@ -217,26 +158,13 @@ async function main(): Promise<number> {
     const offControl = await control(offRig, 8_400_000)
     let offAnswer = decidePidRow([], offControl, { offSpace: null })
     if (offControl.reached) {
-      const lifecycle = await runOffSpaceLifecycle(spaceFile, {
-        order: spaceOrder,
-        matrix: () => matrix(offRig, 8_410_000),
-      })
-      offAnswer = decidePidRow(lifecycle.cells, offControl, {
-        offSpace: { proven: lifecycle.offProof.proven, note: "fixture-only placement" },
-      })
+      offAnswer = await decideOffSpaceRow(
+        spaceFile,
+        { order: spaceOrder, matrix: () => matrix(offRig, 8_410_000) },
+        offControl,
+      )
     }
-    const text =
-      [
-        "row\timage\tverdict\tevidence\trun\tprobe\timage_major",
-        row("post-to-pid-echo", image, echoAnswer.verdict, "isolated fixture control and PID matrix", link),
-        row(
-          "post-to-pid-off-space",
-          image,
-          offAnswer.verdict,
-          "isolated fixture placement control and PID matrix",
-          link,
-        ),
-      ].join("\n") + "\n"
+    const text = pidRouteLedger(image, link, echoAnswer, offAnswer)
     writeFileSync(join(out, `p2-pid-route.${image}.tsv`), text)
     process.stdout.write(text)
     return 0
