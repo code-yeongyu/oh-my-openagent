@@ -9,6 +9,7 @@ import { parseCommandArgs } from "./args"
 import { projectionLimits } from "../projection-limits"
 import { checkProjection } from "./doctor-projection"
 import { estimateSystemTokens } from "./tokens"
+import { formatNestedFrontmatterCheck, MAX_NESTED_FRONTMATTER_SAMPLES } from "./doctor-nested-frontmatter"
 import {
   checkAbandonedRuns,
   checkFrontmatter,
@@ -117,7 +118,16 @@ export async function runDoctor(deps: MemoryCommandDeps, ctx: MemoryCommandConte
     const settings = deps.loadSettings().settings
     const warnTokens = settings.compile_warn_tokens
     const systemTokens = await estimateSystemTokens(repoDir)
-    audit = await auditMemoryRepo(repoDir, { systemTokens, budgetTokens: warnTokens })
+    const nestedPaths: string[] = []
+    let nestedCount = 0
+    audit = await auditMemoryRepo(repoDir, {
+      systemTokens,
+      budgetTokens: warnTokens,
+      onNestedFrontmatter: (path) => {
+        nestedCount += 1
+        if (nestedPaths.length < MAX_NESTED_FRONTMATTER_SAMPLES) nestedPaths.push(path)
+      },
+    })
     const receiptCheck = await checkReceipts(identity.identityPaths.runtime, deps.now?.() ?? Date.now())
     const quarantine = await checkQuarantinedRuns(identity.identityPaths.reflection)
     receipts = receiptCheck.receipts
@@ -133,7 +143,7 @@ export async function runDoctor(deps: MemoryCommandDeps, ctx: MemoryCommandConte
     })
     runtimeSize = runtime.report
     checks.push(
-      ...(await checkFrontmatter(repoDir, audit)),
+      ...(await checkFrontmatter(repoDir, audit, nestedCount > 0)),
       await checkSoulSeed(repoDir),
       await checkLocks(deps, identity.identityPaths.locks),
       await checkWorktrees(deps, identity),
@@ -154,7 +164,12 @@ export async function runDoctor(deps: MemoryCommandDeps, ctx: MemoryCommandConte
       if (projection !== undefined) checks.push(projection)
     }
     if (audit.issues.length === 0) {
-      checks.push({ name: "audit", level: "ok", detail: "no structural issues" })
+      checks.push({
+        name: "audit",
+        level: "ok",
+        detail:
+          nestedCount === 0 ? "no structural issues" : "no audit-report issues; nested frontmatter advisory below",
+      })
     } else {
       for (const [code, count] of Object.entries(audit.counts)) {
         if (code === "frontmatter_invalid" || count === 0) continue
@@ -166,6 +181,8 @@ export async function runDoctor(deps: MemoryCommandDeps, ctx: MemoryCommandConte
         })
       }
     }
+    const nestedCheck = formatNestedFrontmatterCheck(nestedCount, nestedPaths)
+    if (nestedCheck !== undefined) checks.push(nestedCheck)
 
     const facts = await checkFacts(deps, identity.identityPaths)
     if (facts !== undefined) checks.push(facts)

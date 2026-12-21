@@ -850,6 +850,16 @@ In Senpi, `/doctor` checks the working memory corpus and reports `ok`, `warn`, o
 in the prompt"), and the conditional `facts` advisory. The `skills` lines report
 the existing missing-name frontmatter repair.
 
+`frontmatter:nested` is a conditional advisory, not a structural audit code.
+It flags two consecutive complete, flush-left, description-bearing frontmatter
+headers with only blank lines between them. Its scope is the
+frontmatter-contract homes and notes (including legacy `memory/notes`); root,
+skill-support and orphan paths are outside it. The warning reports the total and
+up to three redacted, control-safe path samples, never body text or
+descriptions. It is report-only and is not repaired by `--fix`. When it fires,
+the `frontmatter` OK line says the content paths have valid outer headers and
+points below; it does not certify the nested file.
+
 `receipts` shows the newest outcome of each kind of memory maintenance, for
 example `dream merged 2d ago (run 1a2b3c4d); reflection failed 1h ago
 (validation_failed); facts never`. It reads `receipts.jsonl` in the identity's
@@ -904,10 +914,21 @@ The structural audit uses these stable codes:
 | `system_pressure` | The system estimate has reached 80% of `compile_warn_tokens`. |
 
 Frontmatter failures retain the existing `frontmatter` check; other findings
-appear as `audit:<code>`. A clean corpus produces one `audit` success line.
-Unreadable files and invalid frontmatter fail; other structural findings warn.
-The audit is read-only. `/doctor` has no `--fix` flag and rejects unknown flags;
-the existing skill-name repair is its only automatic repair.
+appear as `audit:<code>`. If there is no structural issue and no possible nested
+header, `/doctor` emits one `audit` OK line with `no structural issues`. If there
+is no structural issue but a possible nested header exists, that OK line says
+`no audit-report issues` and a `frontmatter:nested` warning follows. Any
+structural failure has no audit OK line. Unreadable files and invalid
+frontmatter fail; other structural findings warn. `frontmatter:nested` is a
+warning, not a structural code, and does not change `audit.issues` or
+`audit.counts`.
+The structural audit is read-only. `/doctor [--json] [--fix [--dry-run]]` accepts
+those flags and rejects unknown flags. `--fix` optionally performs lock recovery:
+the stale reflection-lock reaper and, on non-dry runs, dead-owner lock
+reclamation. It does not modify memory files or repair frontmatter. Normal
+skill-name frontmatter repair is separate and runs whenever `/doctor` reaches a
+readable repository, with or without `--fix`; a valid named `SKILL.md` is left
+byte-identical. The nested header advisory is never repaired by `--fix`.
 
 `/doctor --json` returns `{ identity, level, checks: [{ name, level, detail }],
 audit: { version: 1, generatedAt, issues: [{ code, path, detail, related? }],
@@ -916,12 +937,15 @@ counts: { <code>: <number> } }, skills: { scanned, repaired }, receipts:
 evidence }] }`. Each `receipts` entry is `null` or `{ event, at, trigger, runId |
 batchId, reason?, sha?, detail? }`. `audit` and `receipts` are `null` when the
 repository is missing. Every string value is secret-screened
-before JSON serialization; numeric counts stay intact.
+before JSON serialization; numeric counts stay intact. A possible nested header
+appears as a `frontmatter:nested` entry in `checks`; `audit.issues` and
+`audit.counts` are unchanged.
 
 Dream runs receive the same redacted audit computed over their own worktree at
 `AUDIT_PATH`. They repair moved links, consolidate duplicate bodies with a
 pointer, and move orphaned files into the appropriate home. They leave evidence
 and `system/boundaries.md` untouched and report fixed and unresolved codes.
+Dream keeps its existing audit behavior and does not emit this advisory.
 Reflection runs do not receive this input.
 
 #### People
