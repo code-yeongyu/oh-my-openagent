@@ -90,3 +90,99 @@ test("#given a reflection run #when it starts #then it carries the system token 
   expect(prepared.env.SYSTEM_TOKEN_TARGET).toBe("24000")
   expect(prepared).toMatchObject({ kind: "reflection", systemTokenBudget: 30000, systemTokenTarget: 24000 })
 })
+
+const PROBE = join(import.meta.dir, "__fixtures__/write-confinement-probe.ts")
+const PROBE_BOUND_MS = 15_000
+
+async function probeConfinement(
+  prepared: Awaited<ReturnType<typeof payload>>["prepared"],
+  host: "policy" | "legacy",
+  requests: readonly { operation: string; canonicalPath: string; toolName: string }[],
+) {
+  const extension = prepared.args[prepared.args.indexOf("--extension") + 1]
+  if (extension === undefined || !prepared.args.includes("--extension")) throw new Error("no --extension for the child")
+  const child = Bun.spawn([process.execPath, PROBE, extension, host, JSON.stringify(requests)], {
+    env: {},
+    stdout: "pipe",
+    stderr: "pipe",
+  })
+  let timer: ReturnType<typeof setTimeout> | undefined
+  const bound = new Promise<never>((_resolve, reject) => {
+    timer = setTimeout(() => {
+      child.kill("SIGKILL")
+      reject(new Error(`waited ${PROBE_BOUND_MS}ms for the write confinement probe`))
+    }, PROBE_BOUND_MS)
+  })
+  try {
+    const [stdout, stderr, code] = await Promise.race([
+      Promise.all([new Response(child.stdout).text(), new Response(child.stderr).text(), child.exited]),
+      bound,
+    ])
+    if (code !== 0) throw new Error(`write confinement probe exited ${code}: ${stderr}`)
+    return JSON.parse(stdout) as { policies: number; handlers: number; answers: unknown[] }
+  } finally {
+    clearTimeout(timer)
+  }
+}
+
+test("#given a reflection or dream child #when it writes by absolute path #then only its own worktree and commit message are writable, never the parent repository (#17576)", async () => {
+  for (const dream of [false, true]) {
+    // given
+    const { prepared, parentRepo } = await payload(dream)
+    const worktree = prepared.env.MEMORY_DIR
+    const commitMessage = prepared.env.COMMIT_MESSAGE_PATH
+    if (worktree === undefined || commitMessage === undefined) throw new Error("child env lacks its paths")
+    const write = (canonicalPath: string) => ({ operation: "write", canonicalPath, toolName: "edit" })
+
+    // when
+    const result = await probeConfinement(prepared, "policy", [
+      write(join(worktree, "reference/seed.md")),
+      write(join(worktree, "notes/new/b.md")),
+      write(commitMessage),
+      write(join(parentRepo, "reference/seed.md")),
+      write(join(parentRepo, ".git/config")),
+      write(join(worktree, ".git")),
+      write(`${worktree}-sibling/note.md`),
+      write(prepared.paths.transcript),
+      { operation: "read", canonicalPath: join(parentRepo, "reference/seed.md"), toolName: "read" },
+    ])
+
+    // then
+    expect(prepared.args).toContain("--no-extensions")
+    expect(result.policies).toBe(1)
+    expect(result.handlers).toBe(0)
+    expect(result.answers.map((answer) => (answer as { allow: boolean }).allow)).toEqual([
+      true,
+      true,
+      true,
+      false,
+      false,
+      false,
+      false,
+      false,
+      true,
+    ])
+    expect((result.answers[3] as { reason: string }).reason).toContain(`MEMORY_DIR=${worktree}`)
+  }
+})
+
+test("#given a senpi without the filesystem policy API #when the reflection child edits or writes #then every write is blocked and reads pass", async () => {
+  // given
+  const { prepared } = await payload(false)
+  const worktree = prepared.env.MEMORY_DIR ?? ""
+
+  // when
+  const result = await probeConfinement(prepared, "legacy", [
+    { operation: "write", canonicalPath: join(worktree, "a.md"), toolName: "edit" },
+    { operation: "write", canonicalPath: join(worktree, "a.md"), toolName: "write" },
+    { operation: "read", canonicalPath: join(worktree, "a.md"), toolName: "read" },
+  ])
+
+  // then
+  expect(result.handlers).toBe(1)
+  expect(result.answers.map((answer) => (answer as { block?: boolean } | null)?.block ?? false)).toEqual([
+    true,
+    true,
+    false,
+  ])
+})

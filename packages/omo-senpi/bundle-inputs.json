@@ -1525,6 +1525,7 @@
     "packages/omo-senpi/src/components/memory/worker/child-credential-env.ts",
     "packages/omo-senpi/src/components/memory/worker/child-edits-commit.ts",
     "packages/omo-senpi/src/components/memory/worker/child-log.ts",
+    "packages/omo-senpi/src/components/memory/worker/child-write-confinement.ts",
     "packages/omo-senpi/src/components/memory/worker/completion-contracts.ts",
     "packages/omo-senpi/src/components/memory/worker/completion-delivery.ts",
     "packages/omo-senpi/src/components/memory/worker/completion-records.ts",

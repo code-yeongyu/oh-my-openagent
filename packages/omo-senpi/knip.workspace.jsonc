@@ -65,6 +65,8 @@
         // spawned by path as the signal-observing supervisor in memory-run-supervisor.ic8.test.ts
         "src/components/memory/worker/__fixtures__/supervisor-signal-spy.ts",
         "src/components/memory/worker/__fixtures__/supervisor-cross-deadline-on-status.cjs",
+        // spawned by path in spawn-payload.test.ts to load the reflection child's write confinement (#17576)
+        "src/components/memory/worker/__fixtures__/write-confinement-probe.ts",
         "src/components/onboarding/session-history/runtime.ts",
         "src/components/onboarding/session-history/test-support.ts",
         "src/components/onboarding/test-harness.ts",
