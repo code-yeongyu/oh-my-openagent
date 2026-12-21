@@ -1,0 +1,65 @@
+name: Computer win32 PR clippy
+
+on:
+  pull_request:
+    branches: [master, dev]
+    paths:
+      - "crates/omo-computer-backend-win32/**"
+      - "Cargo.toml"
+      - "Cargo.lock"
+      - "rust-toolchain.toml"
+      - ".github/workflows/computer-win32-pr-clippy.yml"
+
+concurrency:
+  group: ${{ github.workflow }}-${{ github.event.pull_request.number || github.ref }}
+  cancel-in-progress: true
+
+env:
+  GIT_HTTP_LOW_SPEED_LIMIT: "1000"
+  GIT_HTTP_LOW_SPEED_TIME: "60"
+  npm_config_fetch_timeout: "60000"
+  npm_config_fetch_retries: "3"
+
+permissions:
+  contents: read
+
+jobs:
+  clippy:
+    name: computer win32 clippy (windows-latest)
+    runs-on: windows-latest
+    timeout-minutes: 25
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          persist-credentials: false
+
+      - name: Setup Rust
+        shell: bash
+        run: |
+          set -euo pipefail
+          toolchain=$(sed -n 's/^channel *= *"\(.*\)"/\1/p' rust-toolchain.toml)
+          rustup toolchain install "$toolchain" --profile minimal --component clippy
+          rustup default "$toolchain"
+          rustup target add x86_64-pc-windows-msvc
+
+      - uses: Swatinem/rust-cache@v2
+        with:
+          key: computer-win32-pr-x86_64-pc-windows-msvc
+
+      - name: Clippy and tests (omo-computer-backend-win32, warnings are errors)
+        shell: bash
+        run: |
+          set -euo pipefail
+          cargo clippy -p omo-computer-backend-win32 --all-targets --locked -- -D warnings
+          cargo test -p omo-computer-backend-win32 --locked
+
+      - name: Write job summary
+        if: always()
+        shell: bash
+        env:
+          JOB_SUMMARY_TITLE: Computer win32 PR clippy (windows-latest)
+          JOB_SUMMARY_STATUS: ${{ job.status }}
+          JOB_SUMMARY_DETAILS: |
+            - Runs Windows clippy (-D warnings) and crate tests for crates/omo-computer-backend-win32 on PRs touching that crate.
+          JOB_SUMMARY_NEXT: Fix any cfg(windows) clippy warning or test failure before merging into dev.
+        run: GITHUB_STEP_SUMMARY="$GITHUB_STEP_SUMMARY" bash .github/scripts/write-job-summary.sh
