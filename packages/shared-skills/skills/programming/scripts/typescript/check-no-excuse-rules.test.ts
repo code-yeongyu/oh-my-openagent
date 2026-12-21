@@ -17,6 +17,7 @@ let tempRoot = ""
 let cachedScript = ""
 let callerDir = ""
 let callerWithoutTypescriptDir = ""
+let sizeDir = ""
 
 function runNoExcuse(cwd: string, target: string) {
   return spawnSync(process.execPath, ["--no-install", cachedScript, target], {
@@ -45,6 +46,18 @@ describe("#given the no-excuse script is executed from an installed ~/.codex-sty
     callerWithoutTypescriptDir = join(tempRoot, "caller-without-typescript")
     mkdirSync(callerWithoutTypescriptDir, { recursive: true })
     writeFileSync(join(callerWithoutTypescriptDir, "clean.ts"), "export const answer: number = 42\n")
+
+    sizeDir = join(tempRoot, "size-project")
+    mkdirSync(join(sizeDir, "node_modules"), { recursive: true })
+    symlinkSync(typescriptPackageDir, join(sizeDir, "node_modules", "typescript"), "junction")
+    writeFileSync(
+      join(sizeDir, "250.ts"),
+      Array.from({ length: 250 }, (_, index) => `export const line${index} = ${index}`).join("\n") + "\n",
+    )
+    writeFileSync(
+      join(sizeDir, "251.ts"),
+      Array.from({ length: 251 }, (_, index) => `export const line${index} = ${index}`).join("\n") + "\n",
+    )
   })
 
   afterAll(() => {
@@ -84,4 +97,14 @@ describe("#given the no-excuse script is executed from an installed ~/.codex-sty
     expect(result.status).toBe(2)
     expect(result.stderr).toContain('cannot resolve "typescript" from the caller project')
   }, 60_000)
+
+  test("#when pure LOC is at the ceiling #then 250 passes and 251 reports oversized-file", () => {
+    const passing = runNoExcuse(sizeDir, "250.ts")
+    expect(passing.status).toBe(0)
+    expect(passing.stdout).toContain("No violations in 1 file(s).")
+
+    const failing = runNoExcuse(sizeDir, "251.ts")
+    expect(failing.status).toBe(1)
+    expect(failing.stderr).toContain("[oversized-file]")
+  })
 })
