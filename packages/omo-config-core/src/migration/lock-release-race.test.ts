@@ -1,10 +1,9 @@
-import { describe, expect, test } from "bun:test"
-import { acquireMigrationLock, migrationLockPath, type MigrationLock } from "./lock"
-import { MemoryMigrationFileSystem, migrationFixture } from "./migration-test-support"
-import type { MigrationClock } from "./types"
-
-const lockPath = migrationLockPath(migrationFixture.env)
-const guardPath = `${lockPath}.guard`
+import { afterEach, describe, expect, test } from "bun:test"
+import { existsSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs"
+import { tmpdir } from "node:os"
+import { join } from "node:path"
+import { acquireMigrationLock, migrationLockPath } from "./lock"
+import { DEFAULT_MIGRATION_FILE_SYSTEM, type MigrationClock } from "./types"
 
 function virtualClock(start: number): MigrationClock {
   let now = start
@@ -16,36 +15,53 @@ function virtualClock(start: number): MigrationClock {
   }
 }
 
-function acquireAs(fileSystem: MemoryMigrationFileSystem, pid: number, start: number): MigrationLock | null {
-  return acquireMigrationLock({
-    clock: virtualClock(start),
-    env: migrationFixture.env,
-    fileSystem,
-    process: { isAlive: () => true, pid },
-  })
-}
-
 describe("migration lock release race (#17502)", () => {
-  test("#given a busy mutation guard #when the old holder releases while a successor takes over #then the successor's lock survives", () => {
-    // given
-    const fileSystem = new MemoryMigrationFileSystem()
-    const holderA = acquireAs(fileSystem, 1001, 0)
-    if (holderA === null) throw new Error("Expected holder A to acquire")
-    fileSystem.files.set(guardPath, `${JSON.stringify({ leaseExpiresAt: 1_000, pid: 4004 })}\n`)
-    let holderB: MigrationLock | null = null
-    const takeOverAsB = (): void => {
-      fileSystem.files.delete(guardPath)
-      holderB = acquireAs(fileSystem, 2002, 90_001)
-    }
-    // when
-    holderA.release()
-    takeOverAsB()
-    const holderC = acquireAs(fileSystem, 3003, 90_002)
+  const directories: string[] = []
 
-    // then
+  afterEach(() => {
+    while (directories.length > 0) {
+      const directory = directories.pop()
+      if (directory !== undefined) rmSync(directory, { force: true, recursive: true })
+    }
+  })
+
+  test("#given a real filesystem and a busy mutation guard #when the old holder releases before takeover #then the successor lock survives", () => {
+    const home = mkdtempSync(join(tmpdir(), "omo-migration-lock-17502-"))
+    directories.push(home)
+    const env = { HOME: home }
+    const lockPath = migrationLockPath(env)
+    const guardPath = lockPath + ".guard"
+    const holderA = acquireMigrationLock({
+      clock: virtualClock(0),
+      env,
+      fileSystem: DEFAULT_MIGRATION_FILE_SYSTEM,
+      process: { isAlive: () => true, pid: 1001 },
+    })
+    if (holderA === null) throw new Error("Expected holder A to acquire")
+    writeFileSync(guardPath, JSON.stringify({ leaseExpiresAt: 1_000, nonce: "guard-b", pid: 2002 }) + "\n", "utf-8")
+
+    holderA.release()
+    rmSync(guardPath)
+
+    const holderB = acquireMigrationLock({
+      clock: virtualClock(90_001),
+      env,
+      fileSystem: DEFAULT_MIGRATION_FILE_SYSTEM,
+      process: { isAlive: () => true, pid: 2002 },
+    })
+    const holderC = acquireMigrationLock({
+      clock: virtualClock(90_002),
+      env,
+      fileSystem: DEFAULT_MIGRATION_FILE_SYSTEM,
+      process: { isAlive: () => true, pid: 3003 },
+    })
+
     expect(holderB).not.toBeNull()
-    expect(fileSystem.readFileSync(lockPath, "utf-8")).toContain(`"pid":2002`)
     expect(holderC).toBeNull()
-    expect(fileSystem.readFileSync(lockPath, "utf-8")).toContain(`"nonce":`)
+    expect(existsSync(lockPath)).toBe(true)
+    expect(readFileSync(lockPath, "utf-8")).toContain('"pid":2002')
+    expect(readFileSync(lockPath, "utf-8")).toContain('"nonce":')
+    holderB?.release()
+    expect(existsSync(lockPath)).toBe(false)
   })
 })

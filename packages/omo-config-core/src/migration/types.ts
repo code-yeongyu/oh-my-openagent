@@ -171,9 +171,10 @@ export const DEFAULT_MIGRATION_FILE_SYSTEM: MigrationFileSystem = {
       return true
     }
     try {
-      DEFAULT_WRITE_FILE_SYSTEM.renameSync(tombstone, path)
+      DEFAULT_WRITE_FILE_SYSTEM.linkSync(tombstone, path)
     } catch (error) {
       if (!(error instanceof Error) || Reflect.get(error, "code") !== "EEXIST") throw error
+    } finally {
       DEFAULT_WRITE_FILE_SYSTEM.unlinkSync(tombstone)
     }
     return false
@@ -188,15 +189,22 @@ export const DEFAULT_MIGRATION_FILE_SYSTEM: MigrationFileSystem = {
     }
     if (DEFAULT_WRITE_FILE_SYSTEM.readFileSync(tombstone, "utf-8") !== expected) {
       try {
-        DEFAULT_WRITE_FILE_SYSTEM.renameSync(tombstone, path)
+        DEFAULT_WRITE_FILE_SYSTEM.linkSync(tombstone, path)
       } catch (error) {
         if (!(error instanceof Error) || Reflect.get(error, "code") !== "EEXIST") throw error
+      } finally {
         DEFAULT_WRITE_FILE_SYSTEM.unlinkSync(tombstone)
       }
       return false
     }
     DEFAULT_WRITE_FILE_SYSTEM.writeFileSync(tombstone, content, "utf-8")
-    DEFAULT_WRITE_FILE_SYSTEM.renameSync(tombstone, path)
+    try {
+      DEFAULT_WRITE_FILE_SYSTEM.linkSync(tombstone, path)
+    } catch (error) {
+      if (!(error instanceof Error) || Reflect.get(error, "code") !== "EEXIST") throw error
+    } finally {
+      DEFAULT_WRITE_FILE_SYSTEM.unlinkSync(tombstone)
+    }
     return true
   },
 }
