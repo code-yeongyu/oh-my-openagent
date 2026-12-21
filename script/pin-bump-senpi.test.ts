@@ -1,9 +1,16 @@
 import { afterEach, describe, expect, test } from "bun:test"
 import { spawnSync } from "node:child_process"
-import { cpSync, mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs"
+import { cpSync, mkdirSync, mkdtempSync, readFileSync, rmSync, symlinkSync, writeFileSync } from "node:fs"
 import { tmpdir } from "node:os"
 import { join } from "node:path"
-import { updatePinManifestText } from "./pin-bump-senpi.mjs"
+import {
+  assertSenpiLockIntegrity,
+  assertSingleSenpiAiVersion,
+  installCommittedSenpi,
+  isInstalledPathInsideRoot,
+  updatePinManifestText,
+  writeRuntimeBuildGolden,
+} from "./pin-bump-senpi.mjs"
 
 const scratch: string[] = []
 afterEach(() => {
@@ -55,6 +62,36 @@ function fixture() {
 }
 
 describe("REG-016 atomic Senpi pin bump", () => {
+  test("pin-bump goldens uses hold labels without GraphQL draft toggles", () => {
+    const workflow = Bun.YAML.parse(
+      readFileSync(new URL("../.github/workflows/pin-bump-goldens.yml", import.meta.url), "utf8"),
+    ) as {
+      jobs: Record<string, { needs?: unknown; steps?: Array<{ env?: Record<string, unknown>; run?: unknown }> }>
+    }
+    const hold = workflow.jobs.hold
+    const record = workflow.jobs.record
+    const push = workflow.jobs.push
+    const release = workflow.jobs.release
+    const holdRuns = (hold.steps ?? []).map((step) => String(step.run ?? ""))
+    const releaseRuns = (release.steps ?? []).map((step) => String(step.run ?? ""))
+    expect(holdRuns.some((run) => run.includes('gh pr edit "$PR_NUMBER" --add-label hold'))).toBe(true)
+    expect(holdRuns.some((run) => run.includes('gh pr ready "$PR_NUMBER" --undo'))).toBe(true)
+    expect(releaseRuns.some((run) => run.includes('gh pr edit "$PR_NUMBER" --remove-label hold'))).toBe(true)
+    expect(releaseRuns.some((run) => run.includes('gh pr ready "$PR_NUMBER"'))).toBe(true)
+    expect(releaseRuns.some((run) => run.includes("|| true"))).toBe(false)
+    expect(hold.steps?.find((step) => String(step.run ?? "").includes("--add-label"))?.env?.GH_TOKEN).toBe(
+      "${{ secrets.GH_PAT }}",
+    )
+    expect(release.steps?.find((step) => String(step.run ?? "").includes("--remove-label"))?.env?.GH_TOKEN).toBe(
+      "${{ secrets.GH_PAT }}",
+    )
+    expect(record.steps?.some((step) => String(step.run ?? "").includes("gh pr "))).toBe(false)
+    expect(push.steps?.some((step) => String(step.run ?? "").includes("gh pr "))).toBe(false)
+    expect(record.needs).toBe("hold")
+    expect(push.needs).toEqual(["hold", "record"])
+    expect(release.needs).toEqual(["hold", "record", "push"])
+  })
+
   test("updates every CalVer Senpi manifest while preserving unrelated ranges", () => {
     const before =
       JSON.stringify(
@@ -77,6 +114,65 @@ describe("REG-016 atomic Senpi pin bump", () => {
     expect(updatePinManifestText("{}", "2026.12.19-12")).toBeUndefined()
   })
 
+  test("real Bun boundary: force refreshes a same-version tarball after stale content", () => {
+    const root = mkdtempSync(join(tmpdir(), "reg016-bun-boundary-"))
+    scratch.push(root)
+    const builds = ["old-build", "new-build"].map((buildId, index) => {
+      const source = join(root, `senpi-${index}`)
+      mkdirSync(join(source, "dist/bundle"), { recursive: true })
+      writeFileSync(
+        join(source, "package.json"),
+        JSON.stringify({ name: "@code-yeongyu/senpi", version: "2026.12.20-11" }),
+      )
+      writeFileSync(join(source, "dist/bundle/runtime-manifest.json"), JSON.stringify({ buildId }))
+      const packed = spawnSync("npm", ["pack", "--silent"], { cwd: source, encoding: "utf8" })
+      expect(packed.status, packed.stderr).toBe(0)
+      return join(source, packed.stdout.trim())
+    })
+    writeFileSync(
+      join(root, "package.json"),
+      JSON.stringify({ dependencies: { "@code-yeongyu/senpi": `file:${builds[0]}` } }),
+    )
+    expect(spawnSync("bun", ["install"], { cwd: root, encoding: "utf8" }).status).toBe(0)
+    const installedPackage = join(root, "node_modules/@code-yeongyu/senpi")
+    const installedManifest = join(installedPackage, "dist/bundle/runtime-manifest.json")
+    expect(JSON.parse(readFileSync(installedManifest, "utf8")).buildId).toBe("old-build")
+    writeFileSync(
+      join(root, "package.json"),
+      JSON.stringify({ dependencies: { "@code-yeongyu/senpi": `file:${builds[1]}` } }),
+    )
+    expect(spawnSync("bun", ["install", "--lockfile-only"], { cwd: root, encoding: "utf8" }).status).toBe(0)
+    expect(JSON.parse(readFileSync(installedManifest, "utf8")).buildId).toBe("old-build")
+    expect(() => installCommittedSenpi(root, "2026.12.20-11")).not.toThrow()
+    expect(JSON.parse(readFileSync(installedManifest, "utf8")).buildId).toBe("new-build")
+  })
+
+  test("resolves symlinked root aliases before checking installed containment", () => {
+    const physicalRoot = mkdtempSync(join(tmpdir(), "reg016-root-alias-"))
+    scratch.push(physicalRoot)
+    const installed = join(physicalRoot, "node_modules/@code-yeongyu/senpi/package.json")
+    mkdirSync(join(physicalRoot, "node_modules/@code-yeongyu/senpi"), { recursive: true })
+    writeFileSync(installed, "{}")
+    const aliasRoot = join(tmpdir(), `reg016-root-alias-link-${Date.now()}`)
+    symlinkSync(physicalRoot, aliasRoot, "dir")
+    scratch.push(aliasRoot)
+    expect(isInstalledPathInsideRoot(aliasRoot, join(aliasRoot, "node_modules/@code-yeongyu/senpi/package.json"))).toBe(
+      true,
+    )
+  })
+  test("fails closed when the lockfile entry or integrity is missing", () => {
+    const root = mkdtempSync(join(tmpdir(), "reg016-lock-integrity-"))
+    scratch.push(root)
+    writeFileSync(join(root, "bun.lock"), "{}\n")
+    expect(() => assertSenpiLockIntegrity(root, "2026.12.20-11")).toThrow(
+      "bun.lock has no entry for @code-yeongyu/senpi@2026.12.20-11",
+    )
+    writeFileSync(join(root, "bun.lock"), `"@code-yeongyu/senpi": ["@code-yeongyu/senpi@2026.12.20-11", ""]\n`)
+    expect(() => assertSenpiLockIntegrity(root, "2026.12.20-11")).toThrow(
+      "bun.lock has no integrity for @code-yeongyu/senpi@2026.12.20-11",
+    )
+  })
+
   test("RED -> GREEN: the workflow writer fixes a stale buildId and freshness passes before commit", () => {
     const { root, golden } = fixture()
     const red = runFreshness(root)
@@ -94,7 +190,6 @@ describe("REG-016 atomic Senpi pin bump", () => {
     expect(green.status).toBe(0)
     expect(`${green.stdout}${green.stderr}`).toContain("3 pass")
   })
-
   test("the bot can re-record a stale build when the PR already updated every pin", () => {
     const { root, scripts, qa, golden } = fixture()
     const version = "2026.12.19-13"
@@ -151,5 +246,13 @@ describe("REG-016 atomic Senpi pin bump", () => {
       buildId: "installed",
     })
     expect(replay.stderr).toContain("3 pass")
+  })
+  test("fails closed when bun.lock contains multiple senpi-ai versions", () => {
+    const { root } = fixture()
+    writeFileSync(
+      join(root, "bun.lock"),
+      '"@earendil-works/pi-ai": ["@code-yeongyu/senpi-ai@2026.12.20-11"],\n"other": ["@code-yeongyu/senpi-ai@2026.12.20-12"],',
+    )
+    expect(() => assertSingleSenpiAiVersion(root, "2026.12.20-12")).toThrow(/mismatched/)
   })
 })
