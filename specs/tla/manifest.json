@@ -435,6 +435,15 @@
         "crates/omo-computer-session/src/mutate/funnel/last_pass.rs"
       ],
       "description": "Foreground lease origin snapshots, verified activation, restore reporting and idle re-acquisition"
+    },
+    {
+      "id": "computer-eval-admission-replay",
+      "spec": "specs/tla/computer-eval-admission-replay.tla.ts",
+      "watch": [
+        "crates/omo-computer-session/src/consent/admission/mod.rs",
+        "crates/omo-computer-session/src/consent/admission/tests.rs"
+      ],
+      "description": "Host-owned eval admission validates replay sequence and target resolution before committing or releasing a foreground lease"
     }
   ]
 }

@@ -397,6 +397,14 @@ const faults = {
       "decide",
     ],
   ],
+  "computer-eval-admission-replay": [
+    [
+      "  if (seq <= highWater) return",
+      "  if (seq <= highWater) { if (activeLease) { activeLease = false; spuriousLeaseTeardown = true } return }",
+      "rejectedReplayNeverTearsDownValidLease",
+      "admitEval",
+    ],
+  ],
 }
 
 const { models } = JSON.parse(readFileSync("specs/tla/manifest.json", "utf8"))
