@@ -689,6 +689,13 @@ export function createRelayTransport(
     // When that read fails, the probe's state (auto and steer modes) still says whether the receiver was parked.
     const afterState = after.kind === "ok" ? engineStateOf(replyData(after.response)) : probedState
     const pending = after.kind === "ok" ? (afterState?.pending ?? null) : null
+    // #14051: the receipt's own one-based position (senpi#7592) names where this delivery sits among the receiver's
+    // pending peer deliveries; the probe's pending count is the receiver's user messages, not peer admissions, so it
+    // is wrong both ways behind them. Prefer a positive receipt position; a null one (a replayed id no longer
+    // pending) or an engine without the field leaves the position unknown, where the probe's count is the best the
+    // sender has (1 where it counts none: the receipt proves the delivery is held there, first in line).
+    const position = reply["queuePosition"]
+    const receiptPosition = typeof position === "number" && Number.isInteger(position) && position > 0 ? position : null
     if (kind === "held_draft") {
       // The receiver's draft gate answers before its turn check. A default-mode steer it holds would be re-sent against a
       // turn that may have ended by the time the draft goes (turn_conflict, silently lost), and a start it holds starts
@@ -712,7 +719,7 @@ export function createRelayTransport(
     if (cap !== undefined)
       return ok({
         kind: "follow_up",
-        queue_position: pending ?? 1,
+        queue_position: receiptPosition ?? pending ?? 1,
         waiting_on: { kind: "engine_turn_cap", ...cap, device: row.device },
       })
     // #15271: an already_admitted answer is the same delivery waiting where the first answer left it, so it names the
@@ -721,15 +728,23 @@ export function createRelayTransport(
     const waiting = kind === "queued" || deduplicated
     if (kind === "held" || (waiting && afterState?.held === true))
       return ok(
-        { kind: "follow_up", queue_position: pending ?? 1, waiting_on: { kind: "hold", device: row.device } },
+        {
+          kind: "follow_up",
+          queue_position: receiptPosition ?? pending ?? 1,
+          waiting_on: { kind: "hold", device: row.device },
+        },
         deduplicated,
       )
     if (waiting && afterState?.parkedOnApproval === true)
       return ok(
-        { kind: "follow_up", queue_position: pending ?? 1, waiting_on: { kind: "approval", device: row.device } },
+        {
+          kind: "follow_up",
+          queue_position: receiptPosition ?? pending ?? 1,
+          waiting_on: { kind: "approval", device: row.device },
+        },
         deduplicated,
       )
-    return ok({ kind: "follow_up", queue_position: pending ?? 1 }, deduplicated)
+    return ok({ kind: "follow_up", queue_position: receiptPosition ?? pending ?? 1 }, deduplicated)
   }
 
   /**
