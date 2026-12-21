@@ -63,6 +63,12 @@ export type ThreadWakeOptions = {
   readonly memoryHeadroom?: () => number | undefined
   readonly schedule?: (run: () => void, ms: number) => () => void
   readonly onWake?: (durableId: string, outcome: CarrierWakeOutcome) => void
+  /**
+   * True while this process is a standalone terminal whose control endpoint for `durableId` is registering or
+   * registered. The carrier verifies the session's holder records before it leaves such a session's wake to its own
+   * control-endpoint drain (never opening a host for it). Process-local; only this startup race is closed.
+   */
+  readonly foregroundHolder?: (durableId: string) => boolean
 }
 
 export type RunningThreadWake = {
@@ -293,6 +299,7 @@ function startRunning(agentDir: string, env: Env, input: ThreadWakeStart, scope:
     admitIntake: carrierAdmission,
     memoryHeadroom: options.memoryHeadroom ?? (() => readHostMemoryHeadroom()),
     memoryFloor: () => readWakeMemoryFloor(),
+    ...(options.foregroundHolder === undefined ? {} : { foregroundHolder: options.foregroundHolder }),
     schedule: options.schedule ?? unrefSchedule,
     onEvent: (event) => {
       if (ENDED.has(event.outcome.kind)) void reportDrained()
