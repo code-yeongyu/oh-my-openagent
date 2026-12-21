@@ -52,7 +52,7 @@ CI that runs longer than 4 minutes: keep the first four lines, then arm the moni
 const { checks } = await client.pr.checks({ repo, number, only: ["fail"] })
 const runIds = [...new Set(checks.map((c) => c.runId).filter(Boolean))]
 const logs = await Promise.all(runIds.map((runId) => client.run.logs({ repo, runId, grep: "##\\[error\\]|\\(fail\\)|FAILED|Error:", tail: 80 })))
-const lines = logs.flatMap((l) => l.items).flatMap((job) => job.lines ?? [`${job.name}: ${job.error}`])
+const lines = logs.flatMap((l) => l.items).flatMap((job) => job.lines ?? [`${job.name}: ${job.error?.kind}: ${job.error?.message}`])
 const named = [...new Set(lines.join("\n").match(/[\w./-]+\.(?:ts|tsx|js|mjs|py|go|rs)\b/g) ?? [])]
 const here = named.length ? (await git("ls-files", "--", ...named)).split("\n").filter(Boolean) : []
 return { failed: checks.map((c) => c.name), here, lines: lines.slice(-40) }
