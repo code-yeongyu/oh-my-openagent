@@ -126,4 +126,4 @@ Open a real pull request and read those two. A rule counts as working only after
 ## Next to the rules
 
 - **What a rule cannot express lives in CI.** A two-branch repo can close pull requests that target the release branch with a workflow job that comments and fails.
-- **Deployment environments have their own branch policy.** A `production` environment can accept deployments from one branch only. There is no typed operation for environments; use `api.rest` on `repos/<owner>/<name>/environments/<env>` and its `deployment-branch-policies`.
+- **Deployment environments have their own branch policy.** A `production` environment can accept deployments from one branch only. Read environments and their protection rules with `deployment.environments`; to change a branch policy, use `api.rest` on `repos/<owner>/<name>/environments/<env>/deployment-branch-policies`.

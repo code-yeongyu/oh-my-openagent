@@ -4,7 +4,7 @@ Run from the repository root with Node 24 and the checker pinned in `.github/wor
 
 ```sh
 tool=$(mktemp -d)
-npm --prefix "$tool" install --ignore-scripts --no-save tla@0.0.22
+npm --prefix "$tool" install --ignore-scripts --no-save tla@0.0.24
 export TLA_PACKAGE_PATH="$tool/node_modules/tla/dist/index.js"
 node scripts/ci/review-evidence.mjs --all
 node scripts/ci/check-tla-mutations.mjs
