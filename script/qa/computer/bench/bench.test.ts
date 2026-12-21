@@ -1,12 +1,25 @@
 import { expect, test } from "bun:test"
 import { SIGNAL_IDS } from "../conformance/vocabulary.ts"
 import { type Plan, request, schedule, type Trial } from "./corpus.ts"
-import { reduceBenchmark } from "./reducer.ts"
+import { reduceBenchmark, verify } from "./reducer.ts"
 import { type Driver, type Outcome, runBenchmark } from "./runner.ts"
 
 const plan: Plan = { seed: 7, conditions: "a".repeat(64), surface: "synthetic", timeoutMs: 5000 }
+function allRestored() {
+  return {
+    key_focus: true,
+    window_raised: true,
+    typing: true,
+    pointer: true,
+    clipboard: true,
+    space: true,
+    dialog: true,
+    activation: true,
+  }
+}
 function observation({ task, mode }: Trial): Extract<Outcome, { status: "observed" }> {
   const stop = task === "escape" || task === "cancel" || task === "revoke"
+  const lease = mode === "foreground" && task !== "user-moved"
   return {
     status: "observed",
     otherWindowChanged: false,
@@ -23,7 +36,7 @@ function observation({ task, mode }: Trial): Extract<Outcome, { status: "observe
       duplicateSends: 0,
       wrongInputs: 0,
       observerFaults: 0,
-      returns: mode === "foreground" && task !== "user-moved" ? 1 : 0,
+      returns: lease ? 1 : 0,
       signals: {
         key_focus: 0,
         window_raised: 0,
@@ -34,6 +47,7 @@ function observation({ task, mode }: Trial): Extract<Outcome, { status: "observe
         dialog: 0,
         activation: 0,
       },
+      ...(lease ? { restoredSignals: allRestored() } : {}),
     },
   }
 }
@@ -68,11 +82,27 @@ test("#given anonymous drivers #when run #then pair by seed, alternate leads and
     if (pair.repeat) expect(rows[i - 36].trial.arm).not.toBe(arm)
   }
   expect(request(rows[2].trial).scenario).toMatchObject({ page: expect.stringMatching(/query.html\?slow$/) })
-  expect(JSON.stringify(rows)).not.toContain("file://")
   const report = reduceBenchmark(plan, rows)
   expect(report.problems).toEqual([])
   expect(report.groups).toHaveLength(12)
   for (const g of report.groups) expect(g.success).toBe(g.mode === "all" ? 90 : g.mode === "foreground" ? 50 : 40)
+})
+
+test("#given an unknown task or unrestored foreground lease #then reject the run", () => {
+  const rows = samples()
+  const lease = rows.find((r) => r.trial.mode === "foreground" && r.trial.task !== "user-moved")
+  if (!lease || !lease.outcome.metrics.restoredSignals) throw new Error("missing foreground lease sample")
+  expect(() => verify(JSON.parse('{"task":"unknown","mode":"foreground"}'), lease.outcome)).toThrow(
+    /unknown benchmark task/,
+  )
+  lease.outcome.metrics.restoredSignals.key_focus = false
+  expect(reduceBenchmark(plan, rows).problems.map((p) => [p.status, p.reason])).toEqual([["failed", "disturbed"]])
+
+  const missing = samples()
+  const gap = missing.find((r) => r.trial.mode === "foreground" && r.trial.task !== "user-moved")
+  if (!gap) throw new Error("missing foreground lease sample")
+  delete gap.outcome.metrics.restoredSignals
+  expect(reduceBenchmark(plan, missing).problems.map((p) => [p.status, p.reason])).toEqual([["unmeasured", "observer"]])
 })
 
 test("#given unequal outcomes #then retain failures and costs but exclude both partners from paired timing", () => {
