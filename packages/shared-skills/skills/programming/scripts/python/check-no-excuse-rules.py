@@ -298,6 +298,29 @@ def find_dataclass_violations(
 ) -> list[Violation]:
     """Check @dataclass decorators for frozen=True and slots=True."""
     violations: list[Violation] = []
+    exception_classes = {"Exception", "BaseException"}
+    class_bases = {
+        node.name: {
+            base.id
+            for base in node.bases
+            if isinstance(base, ast.Name)
+        } | {
+            base.attr
+            for base in node.bases
+            if isinstance(base, ast.Attribute)
+        }
+        for node in tree.body
+        if isinstance(node, ast.ClassDef)
+    }
+    changed = True
+    while changed:
+        changed = False
+        for name, bases in class_bases.items():
+            if name in exception_classes:
+                continue
+            if bases & exception_classes:
+                exception_classes.add(name)
+                changed = True
     for node in ast.walk(tree):
         if not isinstance(node, ast.ClassDef):
             continue
@@ -305,11 +328,7 @@ def find_dataclass_violations(
             is_dc, call_node = _is_dataclass_decorator(dec)
             if not is_dc:
                 continue
-            if any(
-                isinstance(base, ast.Name) and base.id in {"Exception", "BaseException"}
-                or isinstance(base, ast.Attribute) and base.attr in {"Exception", "BaseException"}
-                for base in node.bases
-            ):
+            if node.name in exception_classes:
                 continue
 
             # Get the line of the decorator for opt-out check
