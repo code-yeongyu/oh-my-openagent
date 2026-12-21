@@ -1163,6 +1163,17 @@
           ],
           "default": null
         },
+        "spaceRestoration": {
+          "anyOf": [
+            {
+              "$ref": "#/$defs/FocusRestoration"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null
+        },
         "openedSurfaces": {
           "type": "array",
           "items": {

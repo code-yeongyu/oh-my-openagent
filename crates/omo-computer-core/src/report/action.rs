@@ -45,6 +45,8 @@ pub struct ReportParts {
     #[serde(default)]
     pub focus_restoration: Option<FocusRestoration>,
     #[serde(default)]
+    pub space_restoration: Option<FocusRestoration>,
+    #[serde(default)]
     pub opened_surfaces: Vec<Surface>,
     #[serde(default)]
     pub next_call: Option<String>,
@@ -107,6 +109,8 @@ pub struct ActionReport {
     hit: Option<Hit>,
     #[serde(skip_serializing_if = "Option::is_none")]
     focus_restoration: Option<FocusRestoration>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    space_restoration: Option<FocusRestoration>,
     #[serde(skip_serializing_if = "Vec::is_empty")]
     opened_surfaces: Vec<Surface>,
     #[serde(skip_serializing_if = "Option::is_none")]
@@ -183,6 +187,11 @@ impl ActionReport {
     }
 
     #[must_use]
+    pub const fn space_restoration(&self) -> Option<FocusRestoration> {
+        self.space_restoration
+    }
+
+    #[must_use]
     pub fn evidence(&self) -> &[Evidence] {
         &self.evidence
     }
@@ -221,6 +230,7 @@ impl ActionReport {
             escalation: parts.escalation,
             hit: parts.hit,
             focus_restoration: parts.focus_restoration,
+            space_restoration: parts.space_restoration,
             opened_surfaces: parts.opened_surfaces,
             next_call: parts.next_call,
             note: parts.note,

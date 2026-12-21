@@ -3,6 +3,7 @@
 //! answers a typed refusal with nothing sent. The session calls `post_input` only from
 //! `mutate()`: it is the one side-effect sink.
 
+pub mod foreground;
 mod refusal;
 mod refusing;
 mod settle_source;
@@ -93,6 +94,10 @@ pub trait Backend: Send {
     /// The epoch source; by default one whose every read refuses.
     fn epoch_source(&mut self) -> Box<dyn EpochSource> {
         Box::new(NoEpochSource)
+    }
+
+    fn foreground(&mut self) -> Option<&mut dyn foreground::Foreground> {
+        None
     }
 
     /// The presence surface; `None` reads `ControlRequired{no_presence_surface}` (`COMPUTER_PRESENCE_UNAVAILABLE`).

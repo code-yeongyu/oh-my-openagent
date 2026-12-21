@@ -34,7 +34,12 @@ impl Session {
         if let Err(error) = &appended {
             self.funnel.warn(format!("audit line not written: {error}"));
         }
-        sent.user_moved_on = self.funnel.control.presence.take_ended().is_some();
+        sent.restoration = std::mem::take(&mut self.funnel.control.restoration);
+        if self.funnel.control.presence.take_ended().is_some() {
+            sent.restoration
+                .focus
+                .get_or_insert(omo_computer_core::report::FocusRestoration::UserMovedOn);
+        }
         // A lost audit line outranks the binding note: one warning slot, integrity first.
         sent.warning = appended
             .is_err()
