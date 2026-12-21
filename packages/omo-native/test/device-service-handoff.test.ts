@@ -16,6 +16,9 @@ import { credentialId, type CredentialStore } from "../../account-core/src/keyst
 import type { Credentials } from "../../account-core/src/protocol"
 import { createSession, type DeviceServiceHandoff } from "../../account-core/src/session"
 import { signedOutMarkerPath, writeSignedOutMarker } from "../../account-core/src/signed-out-marker"
+import { fakeApi, grant, memorySecrets, minted } from "../../account-core/src/test-support"
+import { accountStateNotice, classifyAccountShow } from "../../device-service-core/src/account-state"
+import { readAccountInProcess } from "../account-show"
 import { ACCOUNT_EXIT, runAccountVerb } from "../account-cli"
 import { cliDeviceServiceHandoff } from "../device-service-handoff"
 
@@ -158,6 +161,78 @@ describe("the omo CLI device service hand-off", () => {
     expect(await none.machineDevice?.()).toEqual({ kind: "absent" })
   })
 
+  test.each(["missing", "unreadable"])(
+    "#given a parked socket owner and a %s CLI credential state #then sign-in refuses before enrollment or consent",
+    async (condition) => {
+      const s = await runningService()
+      s.owner.state.status = { ...s.owner.state.status, state: "sign_in_required" }
+      const requests: string[] = []
+      const api = fakeApi((request) => {
+        const path = new URL(request.url).pathname
+        requests.push(path)
+        if (path === "/v1/health") return Response.json({ ok: true })
+        return Response.json(path === "/v1/device/code" ? minted : grant)
+      })
+      const deviceService = cliDeviceServiceHandoff({ api, stateDir: s.stateDir, connect: s.connect, log: () => {} })
+      const secrets = memorySecrets()
+      const store = secrets.store(api)
+      if (condition === "unreadable") {
+        await store.write(signedIn("account"))
+        for (const key of secrets.values.keys()) secrets.values.set(key, "not JSON")
+      }
+      const original = new Map(secrets.values)
+      const home = temp()
+      const lines: string[] = []
+      const run = (args: string[], stdin = "") =>
+        runAccountVerb(
+          {
+            api,
+            store,
+            home,
+            deviceService,
+            pinDir: () => join(home, "pins"),
+            readStdin: async () => stdin,
+            output: (line) => lines.push(line),
+            error: () => {},
+            sleep: async () => {},
+          },
+          args,
+        )
+      for (const input of [{ deviceCode: minted }, { replace: true }, {}]) {
+        lines.length = 0
+        const code = await run(["sign-in", "--stdin"], JSON.stringify(input))
+        expect({ requests, code, events: lines.map((line) => JSON.parse(line)) }).toMatchObject({
+          requests: [],
+          code: ACCOUNT_EXIT.conflict,
+          events: [{ event: "refused", code: "held_by_device_service" }],
+        })
+        expect(lines).toHaveLength(1)
+        const action = JSON.parse(lines[0] ?? "{}").next_action
+        expect(action).toContain("omo account forget")
+        expect(action).toContain("new device")
+        expect(action).not.toContain("omo login")
+      }
+      expect(secrets.values).toEqual(original)
+      expect(s.owner.state.adoptRequests).toHaveLength(0)
+      expect(s.owner.state.status.device?.id).toBe("dev-self")
+      lines.length = 0
+      expect(await run(["show"])).toBe(ACCOUNT_EXIT.ok)
+      const device = { id: "dev-self", name: "This Mac" }
+      expect(JSON.parse(lines.join(""))).toMatchObject({ signedIn: false, heldDevice: device })
+      const remote = classifyAccountShow(
+        await readAccountInProcess(
+          () => {},
+          () => store,
+          deviceService.machineDevice,
+        ),
+      )
+      expect(remote).toEqual({ kind: "held_by_device_service", device })
+      expect(accountStateNotice(remote)).toContain("omo account forget")
+      expect(accountStateNotice(remote)).not.toContain("repair the same device")
+      expect(requests).toEqual([])
+    },
+  )
+
   test("#given an endpoint file nothing answers #when machineDevice reads it #then it is not-responding, not absent", async () => {
     const stateDir = join(temp(), "ds")
     mkdirSync(stateDir, { recursive: true, mode: 0o700 })
@@ -179,6 +254,63 @@ describe("the omo CLI device service hand-off", () => {
     // ("treated as not running") just before it.
     expect(state && state.kind === "unknown" ? state.endpoint : "").toBe(deviceServiceEndpointPath(stateDir))
     expect(lines.filter((line) => line.includes("treated as not running"))).toEqual([])
+  })
+
+  test("#given a service that left its endpoint and does not answer #when a sign-in hands its keys over #then the line names the cause and the step that clears it", async () => {
+    const stateDir = join(temp(), "ds")
+    mkdirSync(stateDir, { recursive: true, mode: 0o700 })
+    await Bun.write(deviceServiceEndpointPath(stateDir), "")
+    const lines: string[] = []
+    const handoff = cliDeviceServiceHandoff({
+      api: "http://127.0.0.1:9",
+      stateDir,
+      fetch: me,
+      log: (line) => lines.push(line),
+      connect: async () => {
+        throw Object.assign(new Error("connect ECONNREFUSED 127.0.0.1:1"), { code: "ECONNREFUSED" })
+      },
+    })
+    await handoff.adopt(signedIn("acct_42"))
+    const line =
+      "OmO device service: this sign-in did not reach it, so remote sessions stay signed out on this device: the device service is not running (dead_endpoint: connect ECONNREFUSED 127.0.0.1:1). Run `omo remote enable`, then start omo once to hand the sign-in over."
+    expect(lines).toEqual([line])
+    // `omo login` reads this to fail instead of reporting success (omo#14471).
+    expect(handoff.notHanded?.()).toBe(line)
+  })
+
+  test("#given the account read fails #when a sign-in hands its keys over #then the hand-off reports it as not handed, with the step that clears it", async () => {
+    const stateDir = join(temp(), "ds")
+    mkdirSync(stateDir, { recursive: true, mode: 0o700 })
+    await Bun.write(deviceServiceEndpointPath(stateDir), "")
+    const lines: string[] = []
+    const handoff = cliDeviceServiceHandoff({
+      api: "http://127.0.0.1:9",
+      stateDir,
+      fetch: Object.assign(async () => new Response("", { status: 500 }), { preconnect: fetch.preconnect }),
+      log: (line) => lines.push(line),
+      connect: async () => {
+        throw new Error("never reached: the account read fails first")
+      },
+    })
+    await handoff.adopt(signedIn())
+    expect(lines).toEqual([
+      "OmO device service: this sign-in did not reach it, so remote sessions stay signed out on this device: the account read failed (500). Run `omo remote enable`, then start omo once to hand the sign-in over.",
+    ])
+    expect(handoff.notHanded?.()).toBe(lines[0])
+  })
+
+  test("#given a running service #when a sign-in hands its keys over #then nothing is reported as not handed", async () => {
+    const s = await runningService()
+    const handoff = cliDeviceServiceHandoff({
+      api: "http://127.0.0.1:9",
+      stateDir: s.stateDir,
+      connect: s.connect,
+      fetch: me,
+      log: () => {},
+    })
+    await handoff.adopt(signedIn("acct_42"))
+    expect(s.owner.state.adoptRequests).toHaveLength(1)
+    expect(handoff.notHanded?.()).toBeUndefined()
   })
 
   test("a failure is reported on the log and never fails the sign-in or sign-out", async () => {

@@ -1,4 +1,5 @@
 import { THREAD_CLIENT_UNAVAILABLE, type ThreadErrorCode, threadToolFailure, type ThreadToolFailure } from "./errors"
+import type { ThreadOperationErrorCode } from "./operation-errors"
 import type { RefusalTexts } from "./refusal-texts-table"
 
 // The one producer of a keyed refusal's sentence (#14951, design lane ruling): each refusal is TEMPLATE DATA with named
@@ -7,31 +8,38 @@ import type { RefusalTexts } from "./refusal-texts-table"
 // own input, byte-equal to the first.
 
 export type RefusalText = {
-  readonly code: ThreadErrorCode
+  readonly code: ThreadOperationErrorCode
   /** `{slot}` fills a value; `{{` and `}}` are literal braces. */
   readonly message: string
   readonly next_action: string
 }
 
-export type RefusalId = Extract<keyof RefusalTexts, string>
+/** A guidance sentence an ok answer carries (a field such as a prompt's `next_action`), rendered like a refusal's. */
+export type GuidanceText = {
+  /** `{slot}` fills a value; `{{` and `}}` are literal braces. */
+  readonly guidance: string
+}
 
+type TextKey = Extract<keyof RefusalTexts, string>
+export type RefusalId = { [K in TextKey]: RefusalTexts[K] extends RefusalText ? K : never }[TextKey]
+export type GuidanceId = { [K in TextKey]: RefusalTexts[K] extends GuidanceText ? K : never }[TextKey]
 // The tables are not bundled here (#15812): the thread client sidecar (`live-surface.ts`) holds them and installs its own
 // copy when it is evaluated; every other bundle awaits loadRefusalTexts() before a call that may render, so refusal() can
 // stay synchronous (a call site composes one rendered sentence into another). Each bundle's copy of this module keeps
 // its own installed table. The sidecar is named by its import-map alias in a non-literal import, as omo-ai/sdk names its
 // config runtime (#15737): each package maps the alias to the file it ships, and no bundle or module graph inlines or walks
 // the sidecar through this module.
-const SIDECAR = "#omo-thread-client-runtime"
+let sidecar = "#omo-thread-client-runtime"
 const importSidecar: (specifier: string) => Promise<Record<string, unknown>> = (specifier) => import(specifier)
 let installed: RefusalTexts | undefined
 let loading: Promise<void> | undefined
 
 /**
- * Loads the thread client sidecar (`#omo-thread-client-runtime`) by its import-map alias so no bundle or module graph
- * inlines or walks the sidecar through its callers. A failed load rejects with THREAD_CLIENT_UNAVAILABLE alone.
+ * Other bundles use their package import map; the compiled launcher supplies its provisioned file URL. Neither
+ * specifier is a literal import that would inline the table. A failed load reveals no module or file name.
  */
-export function loadThreadClientSidecar<T = Record<string, unknown>>(): Promise<T> {
-  return importSidecar(SIDECAR).catch(() => {
+export function loadThreadClientSidecar<T = Record<string, unknown>>(specifier = sidecar): Promise<T> {
+  return importSidecar(specifier).catch(() => {
     throw new Error(THREAD_CLIENT_UNAVAILABLE)
   }) as Promise<T>
 }
@@ -51,11 +59,13 @@ export function installRefusalTexts(texts: RefusalTexts): void {
  * rejects with THREAD_CLIENT_UNAVAILABLE alone: the import error names files, and every surface answers that code with
  * fixed text.
  */
-export function loadRefusalTexts(): Promise<void> {
+export function loadRefusalTexts(specifier = sidecar): Promise<void> {
   if (installed !== undefined) return Promise.resolve()
-  loading ??= loadThreadClientSidecar<{ readonly REFUSAL_TEXTS?: RefusalTexts }>()
+  loading ??= loadThreadClientSidecar<{ readonly REFUSAL_TEXTS?: RefusalTexts }>(specifier)
     .then((runtime) => {
       installRefusalTexts(sidecarTable(runtime))
+      // Later lazy controls (setModelOn) must read the same validated sidecar, including inside a compiled binary.
+      sidecar = specifier
     })
     .catch(() => {
       // A failed import and a sidecar without the table both leave nothing installed, so the next call loads again.
@@ -71,7 +81,7 @@ export function loadRefusalTexts(): Promise<void> {
  */
 export function sidecarTable(runtime: { readonly REFUSAL_TEXTS?: RefusalTexts } | undefined): RefusalTexts {
   const table = runtime?.REFUSAL_TEXTS
-  if (table === undefined || table === null || typeof table !== "object") throw new Error(THREAD_CLIENT_UNAVAILABLE)
+  if (table?.["address.no_device"]?.code !== "not_found") throw new Error(THREAD_CLIENT_UNAVAILABLE)
   return table
 }
 
@@ -92,6 +102,33 @@ function fill(template: string, slots: Readonly<Record<string, string>>): string
     if (value === undefined) throw new Error(`refusal template slot ${name} has no value`)
     return value
   })
+}
+
+/** A guidance sentence, rendered from its template: the one producer of that sentence. */
+export function guidance(id: GuidanceId, slots: Readonly<Record<string, string>>): string {
+  const text: GuidanceText = texts()[id]
+  return fill(text.guidance, slots)
+}
+
+type Guided = { readonly field: string; readonly id: GuidanceId; readonly slots: Readonly<Record<string, string>> }
+// Each object whose `field` guidance() rendered, with the template and slots, out of band like a refusal's provenance.
+const GUIDED = new WeakMap<object, Guided>()
+
+/** `object` with `field` set to the guidance `id` renders, the template and slots kept for a receipt to record. */
+export function withGuidance<T extends object>(
+  object: T,
+  field: string,
+  id: GuidanceId,
+  slots: Readonly<Record<string, string>>,
+): T {
+  const guided = { ...object, [field]: guidance(id, slots) }
+  GUIDED.set(guided, { field, id, slots: { ...slots } })
+  return guided
+}
+
+/** Which field of `object` guidance() rendered, with its template and slots; none for any other object. */
+export function guidanceOf(object: object): Guided | undefined {
+  return GUIDED.get(object)
 }
 
 /** A refusal's first answer: the one producer of its sentence. */
@@ -130,7 +167,7 @@ function withDetails(failure: ThreadToolFailure, details: Readonly<Record<string
 }
 
 /** A repeat of a refusal: its template filled again; a code with no template answers its fixed text. */
-function replayRefusal(
+export function replayRefusal(
   code: ThreadErrorCode,
   id: RefusalId | undefined,
   slots: Readonly<Record<string, string>>,

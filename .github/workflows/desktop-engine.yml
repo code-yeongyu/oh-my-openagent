@@ -68,7 +68,7 @@ jobs:
 
       - uses: oven-sh/setup-bun@v2
         with:
-          bun-version: "1.4.4"
+          bun-version: "1.5.0"
 
       - uses: actions/setup-python@v7
         if: runner.os == 'Windows'
@@ -115,6 +115,7 @@ jobs:
       - name: Desktop package tests
         env:
           OMO_PACKAGE_DIR: ${{ runner.temp }}/omo-desktop-ci-engine
+          OMO_DESKTOP_STAGED_ENGINE_DIR: ${{ runner.temp }}/omo-desktop-ci-engine
           OMO_DESKTOP_PRELUDE_PYTHON_DIAGNOSTICS: ${{ runner.os == 'Windows' && '1' || '0' }}
         run: bun run test:desktop
 

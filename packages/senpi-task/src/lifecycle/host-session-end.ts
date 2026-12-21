@@ -1,6 +1,7 @@
 import { log } from "@oh-my-opencode/utils"
 
 import type { TaskRecord } from "../state"
+import { stopOwnerKey } from "../state/run-fence"
 import type { TaskRecordStore } from "../store"
 import type { LifecycleContext } from "./context"
 import { isHostSessionRecord, type HostSessionEnd, type HostSessionRecord } from "./host-session"
@@ -22,7 +23,12 @@ import { closeHostSession, type HostSessionCloseOutcome } from "./host-session-c
  */
 
 // `owner` names the run and session a pass judged: a confirmed end proves nothing about a later run of the task.
-type FlightEntry = { readonly promise: Promise<HostSessionEnd>; readonly owner: string; done: boolean }
+type FlightEntry = {
+  readonly promise: Promise<HostSessionEnd>
+  readonly owner: string
+  supersedableAt?: number
+  done: boolean
+}
 
 const flights = new WeakMap<TaskRecordStore, Map<string, FlightEntry>>()
 
@@ -34,15 +40,30 @@ function flightsOf(context: LifecycleContext): Map<string, FlightEntry> {
   return created
 }
 
-export function endHostSessionChild(context: LifecycleContext, record: TaskRecord): Promise<HostSessionEnd> {
+export function endHostSessionChild(
+  context: LifecycleContext,
+  record: TaskRecord,
+  active = context.reconcileActive,
+): Promise<HostSessionEnd> {
   if (!isHostSessionRecord(record)) return Promise.resolve({ kind: "not_ended", reason: "not_host_session" })
   const table = flightsOf(context)
-  const owner = ownerOf(record)
+  const owner = stopOwnerKey(record)
   const existing = table.get(record.task_id)
   if (existing !== undefined && existing.owner === owner) return existing.promise
-  if (existing !== undefined && !existing.done)
-    return Promise.resolve({ kind: "not_ended", reason: "earlier_run_in_flight" })
-  const entry: FlightEntry = { promise: runPass(context, record), owner, done: false }
+  if (existing !== undefined && !existing.done) {
+    // A timed-out close may still finish. Give it a grace period before a DIFFERENT run can
+    // retire it, then fence the old transport and its late answer before starting a new pass.
+    if (existing.supersedableAt === undefined || context.now() < existing.supersedableAt)
+      return Promise.resolve({ kind: "not_ended", reason: "earlier_run_in_flight" })
+  }
+  // The first listing yields before a command can be sent. Replacing this entry also revokes
+  // the old writer even if its transport is still waiting for an open or abort response.
+  const current = (): boolean => table.get(record.task_id) === entry && active?.() !== false
+  const entry: FlightEntry = {
+    promise: runPass(context, record, current),
+    owner,
+    done: false,
+  }
   table.set(record.task_id, entry)
   const drop = (): void => {
     if (table.get(record.task_id) === entry) table.delete(record.task_id)
@@ -53,6 +74,7 @@ export function endHostSessionChild(context: LifecycleContext, record: TaskRecor
       return
     }
     if (end.kind === "not_ended") return drop()
+    entry.supersedableAt = context.now() + Math.max(context.hostCloseTimeoutMs, context.hostRetry.defaultRetryAfterMs)
     void end.settled.then((closed) => {
       if (!closed) return drop()
       if (table.get(record.task_id) !== entry) return
@@ -72,7 +94,7 @@ export function inFlightHostSessionEnd(
 ): Promise<HostSessionEnd> | undefined {
   if (!isHostSessionRecord(record)) return undefined
   const entry = flights.get(context.store)?.get(record.task_id)
-  return entry?.owner === ownerOf(record) ? entry.promise : undefined
+  return entry?.owner === stopOwnerKey(record) ? entry.promise : undefined
 }
 
 export function clearHostSessionEnd(context: LifecycleContext, taskId: string): void {
@@ -80,16 +102,28 @@ export function clearHostSessionEnd(context: LifecycleContext, taskId: string): 
   if (table?.get(taskId)?.done === true) table.delete(taskId)
 }
 
-function ownerOf(record: HostSessionRecord): string {
-  const { socket, instance_id, session_path, routing_id } = record.host_session
-  return JSON.stringify([record.notification.run_epoch, socket, instance_id, session_path, routing_id])
-}
-
-async function runPass(context: LifecycleContext, record: HostSessionRecord): Promise<HostSessionEnd> {
+async function runPass(
+  context: LifecycleContext,
+  record: HostSessionRecord,
+  active: () => boolean,
+): Promise<HostSessionEnd> {
   const deadline = context.now() + context.hostCloseTimeoutMs
   const remaining = (): number => deadline - context.now()
-  const close = async (): Promise<HostSessionEnd> =>
-    fromClose(await closeHostSession(context, record.task_id, record.host_session, record.spawn_spec?.cwd, remaining()))
+  const canSend = (): boolean => {
+    if (!active()) return false
+    // TTL holds the same owner in an exclusive tombstone while it closes an expired session.
+    const current = context.store.load(record.task_id) ?? context.store.loadExpunging(record.task_id)
+    return current !== null && stopOwnerKey(current) === stopOwnerKey(record)
+  }
+  const close = async (): Promise<HostSessionEnd> => {
+    if (!canSend()) return { kind: "not_ended", reason: "owner_changed" }
+    return fromClose(
+      await closeHostSession(context, record.task_id, record.host_session, record.spawn_spec?.cwd, remaining(), {
+        active,
+        canSend,
+      }),
+    )
+  }
   const first = await listing(context, record)
   if (first !== "gone") return first === "live" ? close() : { kind: "not_ended", reason: "host_unknown" }
   const view = context.hostGenerationView
@@ -100,6 +134,7 @@ async function runPass(context: LifecycleContext, record: HostSessionRecord): Pr
   const second = await listing(context, record)
   if (second === "live") return close()
   if (second === "unknown") return { kind: "not_ended", reason: "host_unknown" }
+  if (!canSend()) return { kind: "not_ended", reason: "owner_changed" }
   recordGenerationExited(context, record)
   return { kind: "ended", via: "generation_exited" }
 }

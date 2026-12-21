@@ -36,9 +36,9 @@ function resolvedChain(result: ReturnType<typeof resolveCategory>): readonly str
 }
 
 describe("exclude_models in the spawn resolvers", () => {
-  test("#given artistry's Fable head rung excluded #when the category resolves #then the next rung leads and Fable never runs", () => {
+  test("#given visual-engineering's Fable rungs excluded #when the category resolves #then the next rung leads and Fable never runs", () => {
     // when
-    const result = resolveCategory("artistry", NO_FABLE, CLAUDE_AND_KIMI)
+    const result = resolveCategory("visual-engineering", NO_FABLE, CLAUDE_AND_KIMI)
 
     // then
     expect(resolvedChain(result)).toEqual(["anthropic/claude-opus-5-5", "kimi-for-coding/k3.1-pro"])
@@ -48,16 +48,18 @@ describe("exclude_models in the spawn resolvers", () => {
     // given
     const pinOnly: OmoConfig = {
       exclude_models: ["openai/gpt-6.1-sol"],
-      categories: { artistry: { model: "openai/gpt-6.1-sol" } },
+      categories: { "visual-engineering": { model: "openai/gpt-6.1-sol" } },
     }
     const pinWithFallback: OmoConfig = {
       exclude_models: ["openai/gpt-6.1-sol"],
-      categories: { artistry: { model: "openai/gpt-6.1-sol", fallback_models: ["anthropic/claude-opus-5-5"] } },
+      categories: {
+        "visual-engineering": { model: "openai/gpt-6.1-sol", fallback_models: ["anthropic/claude-opus-5-5"] },
+      },
     }
 
     // when
-    const alone = resolveCategory("artistry", pinOnly, CLAUDE_AND_KIMI)
-    const walked = resolvedChain(resolveCategory("artistry", pinWithFallback, CLAUDE_AND_KIMI))
+    const alone = resolveCategory("visual-engineering", pinOnly, CLAUDE_AND_KIMI)
+    const walked = resolvedChain(resolveCategory("visual-engineering", pinWithFallback, CLAUDE_AND_KIMI))
 
     // then
     expect(alone.kind).toBe("model_unavailable")
@@ -72,8 +74,8 @@ describe("exclude_models in the spawn resolvers", () => {
     const names = resolveAvailableCategoryNames(NO_FABLE, fableOnly)
 
     // then
-    expect(names).not.toContain("artistry")
-    expect(resolveAvailableCategoryNames({}, fableOnly)).toContain("artistry")
+    expect(names).not.toContain("visual-engineering")
+    expect(resolveAvailableCategoryNames({}, fableOnly)).toContain("visual-engineering")
   })
 
   test("#given an agent whose configured model is excluded #when the agent resolves #then the model is skipped", () => {

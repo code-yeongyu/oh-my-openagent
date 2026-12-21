@@ -51,9 +51,8 @@ let the user ask for depth on any item. Do not dump the whole list as a wall of 
 
 The baked catalog:
 
-- **Eleven-agent roster**: primary workers, plan specialists, architecture consultation, codebase
-  explorers, research librarians, and focused review agents are routed by the work rather than
-  forced through one general-purpose persona.
+- **Agent roster**: `explore` researches code and external sources with citations.
+  Separate workers handle implementation, planning, architecture, and review.
 - **The Senpi component layer**: startup config and migration, native status, onboarding,
   init-deep advising, anonymous telemetry, ultrawork arming, ulw-execute continuation, ulw-loop
   continuation, todo fan-out reminders, fallback architecture, comment checking, ast-grep, LSP,

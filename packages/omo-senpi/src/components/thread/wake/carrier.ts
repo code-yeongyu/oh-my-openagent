@@ -147,10 +147,11 @@ export function createCarrier(options: CarrierOptions): Carrier {
   const serial = <T>(durableId: string, work: () => Promise<T>): Promise<T> => {
     const previous = chains.get(durableId) ?? Promise.resolve()
     const next = previous.then(work, work)
-    chains.set(
-      durableId,
-      next.catch(() => undefined),
-    )
+    const tail = next.catch(() => undefined)
+    chains.set(durableId, tail)
+    void tail.finally(() => {
+      if (chains.get(durableId) === tail) chains.delete(durableId)
+    })
     return next
   }
 
@@ -369,7 +370,8 @@ export function createCarrier(options: CarrierOptions): Carrier {
     if (target.retired !== undefined) {
       await settleClosedIntake(store, durableId, target.closed_at, target.retired.retired_at)
       const record = (await store.woken.list()).find((row) => row.durable_id === durableId)
-      if (record?.state === "requested") await store.woken.end({ durable_id: durableId, generation: record.generation })
+      if (record?.state === "requested")
+        await store.woken.end({ durable_id: durableId, generation: record.generation, requested: true })
       return { kind: "retired" }
     }
     const wait = await store.sessionWait.read({ durable_id: durableId })
@@ -382,7 +384,7 @@ export function createCarrier(options: CarrierOptions): Carrier {
         const record = (await store.woken.list()).find((row) => row.durable_id === durableId)
         if (record === undefined) return { kind: "nothing_queued" }
         if (record.state !== "requested") return { kind: "busy", code: "wake_in_progress" }
-        const ended = await store.woken.end({ durable_id: durableId, generation: record.generation })
+        const ended = await store.woken.end({ durable_id: durableId, generation: record.generation, requested: true })
         return ended.kind === "ended" ? { kind: "nothing_queued" } : { kind: "busy", code: "wake_in_progress" }
       }
       await store.woken.request({ durable_id: durableId, session_file: target.session_path })
@@ -392,7 +394,7 @@ export function createCarrier(options: CarrierOptions): Carrier {
       // #15290: still waiting for the person; the row stays requested and the sweep looks again at its next re-check.
       const { row } = await store.woken.request({ durable_id: durableId, session_file: target.session_path })
       if (row.state === "requested" && (row.next_attempt_at === null || row.next_attempt_at <= store.now()))
-        await store.woken.waitForPerson({ durable_id: durableId, generation: row.generation })
+        await store.woken.waitForPerson({ durable_id: durableId, generation: row.generation, requested: true })
       return { kind: "waiting" }
     }
     const limit = options.wakeLimit?.() ?? 0
@@ -409,9 +411,18 @@ export function createCarrier(options: CarrierOptions): Carrier {
     const started = await store.woken.start({ durable_id: durableId })
     if (started.kind === "not_yet") return started
     if (started.kind !== "started") return { kind: "busy", code: "wake_in_progress" }
-    const fence = { durable_id: durableId, generation: started.row.generation }
+    return await finishOpening(durableId, started.row.generation, target.session_path, target.cwd)
+  }
 
-    const opened = await open(target.session_path, target.cwd)
+  // Taking over an unfinished open changes its owner, not the gate the receiver is waiting on.
+  const finishOpening = async (
+    durableId: string,
+    generation: number,
+    sessionPath: string,
+    cwd: string,
+  ): Promise<CarrierWakeOutcome> => {
+    const fence = { durable_id: durableId, generation }
+    const opened = await open(sessionPath, cwd)
     if (opened.kind !== "opened") {
       if (opened.kind === "refused" && (HELD_ELSEWHERE.has(opened.code) || DEFINITIVE.has(opened.code))) {
         await store.woken.end(fence)
@@ -422,17 +433,23 @@ export function createCarrier(options: CarrierOptions): Carrier {
       if (retry.kind === "lost_lease") return { kind: "busy", code: "wake_in_progress" }
       return { kind: "deferred", attempts: retry.row.attempts }
     }
-    const entry = carry(durableId, opened.connection, opened.sessionId, started.row.generation)
+    const entry = carry(durableId, opened.connection, opened.sessionId, generation)
+    // The host call can outlast the lease. Check ownership before changing wait state or wake counts.
+    if ((await store.woken.renew(fence)).kind === "lost_lease") {
+      await releaseOwn(entry)
+      forget(entry)
+      return { kind: "busy", code: "wake_in_progress" }
+    }
     if (opened.view.held) {
       if (opened.attached) await releaseOwn(entry)
       else await quietRelease(entry)
-      await recordHeld(durableId, target.session_path, opened.view)
+      await recordHeld(durableId, sessionPath, opened.view)
       await store.woken.end(fence)
       forget(entry)
       return { kind: "held" }
     }
     if (opened.view.waitingForPerson) {
-      await recordPersonWait(durableId, target.session_path, opened.view)
+      await recordPersonWait(durableId, sessionPath, opened.view)
       await releaseOwn(entry)
       // #15290: the row stays requested for a re-check, so the sweep wakes the session once the person's wait clears;
       // nothing else (no sweep over woken rows, no new intake, no restart) would wake it for the rows already queued.
@@ -466,6 +483,10 @@ export function createCarrier(options: CarrierOptions): Carrier {
     const allowance = await openAllowance(durableId, target)
     if (allowance !== "open") {
       await store.woken.end({ durable_id: durableId, generation: taken.row.generation })
+      return
+    }
+    if (taken.row.state === "opening") {
+      await finishOpening(durableId, taken.row.generation, target.session_path, target.cwd)
       return
     }
     const opened = await open(target.session_path, target.cwd)
@@ -617,6 +638,7 @@ export function createCarrier(options: CarrierOptions): Carrier {
       stopped = true
       cancelTimer?.()
       await Promise.allSettled([...chains.values()])
+      cancelTimer?.()
       for (const entry of [...carried.values()]) forget(entry)
     },
   }

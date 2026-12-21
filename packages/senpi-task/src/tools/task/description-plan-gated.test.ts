@@ -2,24 +2,15 @@ import { describe, expect, test } from "bun:test"
 
 import type { OmoConfig } from "@oh-my-opencode/omo-config-core"
 
-import type { AgentDefinition } from "../../agents"
+import { BUILTIN_AGENTS, type AgentDefinition } from "../../agents"
 import { buildTaskToolDescription } from "./description"
 
 const CONFIG: OmoConfig = { categories: {}, agents: {} }
 
-function agentSet(): Readonly<Record<string, AgentDefinition>> {
-  return {
-    explore: { name: "explore", description: "Codebase search" },
-    librarian: { name: "librarian", description: "Docs research" },
-    "plan-consultant": { name: "plan-consultant", description: "Pre-planning consultant" },
-    "plan-reviewer": { name: "plan-reviewer", description: "Plan reviewer" },
-  }
-}
-
 describe("buildTaskToolDescription plan-gated agents", () => {
   test("#given gated and plain agents #when built #then plan-gated agents are classified separately with their invocation condition", () => {
     // given / when
-    const description = buildTaskToolDescription({ omoConfig: CONFIG, agents: agentSet() })
+    const description = buildTaskToolDescription({ omoConfig: CONFIG, agents: BUILTIN_AGENTS })
 
     // then
     expect(description).toContain("Plan-gated agents")
@@ -33,12 +24,12 @@ describe("buildTaskToolDescription plan-gated agents", () => {
 
   test("#given gated and plain agents #when built #then the plain available-agents line excludes the gated names", () => {
     // given / when
-    const description = buildTaskToolDescription({ omoConfig: CONFIG, agents: agentSet() })
+    const description = buildTaskToolDescription({ omoConfig: CONFIG, agents: BUILTIN_AGENTS })
 
     // then
     const availableLine = description.split("\n").find((line) => line.includes("Available agents:")) ?? ""
-    expect(availableLine).toContain("explore")
-    expect(availableLine).toContain("librarian")
+    expect(availableLine).toContain("explore (code, library docs, GitHub)")
+    expect(description).not.toContain("librarian")
     expect(availableLine).not.toContain("plan-consultant")
     expect(availableLine).not.toContain("plan-reviewer")
   })

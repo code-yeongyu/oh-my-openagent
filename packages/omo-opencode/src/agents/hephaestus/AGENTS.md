@@ -8,7 +8,7 @@ the previous prompt intact so an allowed runtime override cannot fail the turn.
 Model content comes only from Senpi through `../native-model-prompt.ts`;
 `gpt.ts` retains the existing OpenCode deep-worker role and context.
 There are no local Native model-core copies. The role delegation table permits
-explore, librarian and oracle, not planning agents.
+explore and oracle, not planning agents.
 
 On a Native preset that is the whole deep-work prompt by itself (`gpt-6.2`,
 `gpt-6.3`; `isStandaloneHephaestusPreset` in `model-support.ts`) no role is

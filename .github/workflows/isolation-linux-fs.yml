@@ -30,13 +30,15 @@ env:
 
 jobs:
   linux-fs:
-    runs-on: ${{ github.repository == 'code-yeongyu/oh-my-openagent' && (github.event_name != 'pull_request' || github.event.pull_request.head.repo.full_name == github.repository) && 'instabox-medium' || 'ubuntu-26.04' }}
+    # GitHub-hosted on purpose: the job loop-mounts btrfs and ext4 images and loads the zfs module, and the InstaBox
+    # VM kernel has no btrfs (`mount: unknown filesystem type 'btrfs'`, #16872).
+    runs-on: ubuntu-26.04
     timeout-minutes: 20
     steps:
       - uses: actions/checkout@v7
       - uses: oven-sh/setup-bun@v2
         with:
-          bun-version: "1.4.4"
+          bun-version: "1.5.0"
       - run: bun install --frozen-lockfile
       - name: Prepare real filesystems
         shell: bash

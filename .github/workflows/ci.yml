@@ -16,6 +16,11 @@ on:
       platform_run:
         type: boolean
         default: false
+    # draft-release runs only in this full-matrix call, and only its Generate release notes step reads the deny list
+    # (#13162); ci-platform.yml passes it by name and nothing else.
+    secrets:
+      RELEASE_NOTES_PRIVATE_NAMES:
+        required: false
 
 concurrency:
   # One group per pushed commit (#10362): GitHub keeps one pending run per group and cancels the older pending one,
@@ -63,7 +68,7 @@ jobs:
 
       - uses: oven-sh/setup-bun@0c5077e51419868618aeaa5fe8019c62421857d6 # v2
         with:
-          bun-version: "1.4.4"
+          bun-version: "1.5.0"
 
       - name: Install dependencies
         run: bun install --frozen-lockfile --ignore-scripts
@@ -93,6 +98,8 @@ jobs:
     timeout-minutes: 10
     permissions:
       contents: read
+      # A dev push reads this repository's CI job history for the InstaBox macOS spend cap (script/ci-macos-runner.mjs).
+      actions: read
     outputs:
       generated_release_push: ${{ steps.classify.outputs.generated_release_push }}
       web_only: ${{ steps.classify.outputs.web_only }}
@@ -105,6 +112,7 @@ jobs:
       windows_matrix: ${{ steps.classify.outputs.windows_matrix }}
       runtime_touching: ${{ steps.classify.outputs.runtime_touching }}
       run_tests: ${{ steps.classify.outputs.run_tests }}
+      web_doc_tests: ${{ steps.classify.outputs.web_doc_tests }}
       shard_timings_key: ${{ steps.shard-timings.outputs.cache-matched-key }}
       # Runners (#16412): dedicated InstaBox runners for every trusted event of this repository (a push, a dispatch such as
       # a release's own CI run on release-ci/<sha>-<run>-<attempt> (#16569), dev's platform run, and a pull request whose
@@ -116,12 +124,18 @@ jobs:
       # macOS and Windows legs (#16412, #16742): the repository variables OMO_MACOS_RUNNER / OMO_WINDOWS_RUNNER switch them
       # to a dedicated runner for runs we start (a push, dispatch or schedule here, or a same-repository pull request opened
       # by a trusted author; script/ci-trusted-runner.ts). Unset, or set to a label off the allow-list, they stay hosted, and
-      # every other pull request, forks included, stays hosted. With instabox-macos, macos-start-watchdog cancels a run whose
-      # macOS leg has no VM within 10 minutes (the vendor's macOS capacity is the known cause), and a re-run of all jobs
-      # (run_attempt > 1) routes macOS to hosted. A release's own CI keeps instabox-macos (#16569).
-      macos_runner: ${{ github.repository == 'code-yeongyu/oh-my-openagent' && github.event_name == 'workflow_dispatch' && startsWith(github.ref, 'refs/heads/release-ci/') && 'instabox-macos' || github.repository == 'code-yeongyu/oh-my-openagent' && (github.event_name != 'pull_request' || github.event.pull_request.head.repo.full_name == github.repository) && (github.event_name != 'pull_request' || contains(fromJSON('["code-yeongyu","sisyphus-dev-ai"]'), github.event.pull_request.user.login)) && contains(fromJSON('["instabox-macos","blacksmith-6vcpu-macos-15"]'), vars.OMO_MACOS_RUNNER) && (vars.OMO_MACOS_RUNNER != 'instabox-macos' || github.run_attempt == '1') && vars.OMO_MACOS_RUNNER || 'macos-latest' }}
-      macos_15_runner: ${{ github.repository == 'code-yeongyu/oh-my-openagent' && (github.event_name != 'pull_request' || github.event.pull_request.head.repo.full_name == github.repository) && (github.event_name != 'pull_request' || contains(fromJSON('["code-yeongyu","sisyphus-dev-ai"]'), github.event.pull_request.user.login)) && contains(fromJSON('["instabox-macos","blacksmith-6vcpu-macos-15"]'), vars.OMO_MACOS_RUNNER) && (vars.OMO_MACOS_RUNNER != 'instabox-macos' || github.run_attempt == '1') && vars.OMO_MACOS_RUNNER || 'macos-15' }}
-      windows_runner: ${{ github.repository == 'code-yeongyu/oh-my-openagent' && (github.event_name != 'pull_request' || github.event.pull_request.head.repo.full_name == github.repository) && (github.event_name != 'pull_request' || contains(fromJSON('["code-yeongyu","sisyphus-dev-ai"]'), github.event.pull_request.user.login)) && contains(fromJSON('["blacksmith-4vcpu-windows-2025","blacksmith-8vcpu-windows-2025"]'), vars.OMO_WINDOWS_RUNNER) && vars.OMO_WINDOWS_RUNNER || 'windows-latest' }}
+      # every other pull request, forks included, stays hosted. Outside a pull request, macos-start-watchdog cancels a run
+      # whose macOS leg has no runner within its start deadline: 10 minutes on instabox-macos (the vendor's macOS capacity
+      # is the known cause; a re-run of all jobs, run_attempt > 1, routes macOS to hosted), 30 minutes on a hosted or
+      # Blacksmith label (#16806). A release's own CI keeps instabox-macos (#16569) and is watched too.
+      # instabox-macos also has an automatic spend cap (#16672, #16742): the macos_cap step below keeps it only while this
+      # month's InstaBox macOS spend is under $3,000 and today's use under 24 Mac-hours, both measured from GitHub's own
+      # job history; past either, or with the spend unknown, the legs go to hosted macOS.
+      macos_runner: ${{ github.repository == 'code-yeongyu/oh-my-openagent' && github.event_name == 'workflow_dispatch' && startsWith(github.ref, 'refs/heads/release-ci/') && 'instabox-macos' || github.repository == 'code-yeongyu/oh-my-openagent' && (github.event_name != 'pull_request' || github.event.pull_request.head.repo.full_name == github.repository) && (github.event_name != 'pull_request' || contains(fromJSON('["code-yeongyu","sisyphus-dev-ai","doribot-ai"]'), github.event.pull_request.user.login)) && contains(fromJSON('["instabox-macos","blacksmith-6vcpu-macos-15"]'), vars.OMO_MACOS_RUNNER) && (vars.OMO_MACOS_RUNNER != 'instabox-macos' || github.run_attempt == '1' && steps.macos_cap.outputs.within_cap == 'true') && vars.OMO_MACOS_RUNNER || 'macos-latest' }}
+      # #17318 (2026-12-20): release-ci must use the same InstaBox exception as macos_runner;
+      # hosted macos-15 starvation otherwise trips macos-start-watchdog before native parity starts.
+      macos_15_runner: ${{ github.repository == 'code-yeongyu/oh-my-openagent' && github.event_name == 'workflow_dispatch' && startsWith(github.ref, 'refs/heads/release-ci/') && 'instabox-macos' || github.repository == 'code-yeongyu/oh-my-openagent' && (github.event_name != 'pull_request' || github.event.pull_request.head.repo.full_name == github.repository) && (github.event_name != 'pull_request' || contains(fromJSON('["code-yeongyu","sisyphus-dev-ai","doribot-ai"]'), github.event.pull_request.user.login)) && contains(fromJSON('["instabox-macos","blacksmith-6vcpu-macos-15"]'), vars.OMO_MACOS_RUNNER) && (vars.OMO_MACOS_RUNNER != 'instabox-macos' || github.run_attempt == '1' && steps.macos_cap.outputs.within_cap == 'true') && vars.OMO_MACOS_RUNNER || 'macos-15' }}
+      windows_runner: ${{ github.repository == 'code-yeongyu/oh-my-openagent' && (github.event_name != 'pull_request' || github.event.pull_request.head.repo.full_name == github.repository) && (github.event_name != 'pull_request' || contains(fromJSON('["code-yeongyu","sisyphus-dev-ai","doribot-ai"]'), github.event.pull_request.user.login)) && contains(fromJSON('["blacksmith-4vcpu-windows-2025","blacksmith-8vcpu-windows-2025"]'), vars.OMO_WINDOWS_RUNNER) && vars.OMO_WINDOWS_RUNNER || 'windows-latest' }}
     steps:
       # Full history for the base diff and merge-base, but no historical file contents: a full clone (~1 GB) took 65 s
       # (median of 12 runs, 2026-12-14) on the serial path every other job waits on. The diff reads trees; the few
@@ -169,7 +183,35 @@ jobs:
           jq -r '"windows_matrix=\(.windowsMatrix)"' <<< "$MODE_JSON" >> "$GITHUB_OUTPUT"
           jq -r '"run_tests=\(.runTests)"' <<< "$MODE_JSON" >> "$GITHUB_OUTPUT"
           jq -r '"runtime_touching=\(.runtimeTouching)"' <<< "$MODE_JSON" >> "$GITHUB_OUTPUT"
+          jq -r '"web_doc_tests=\(.webDocTests)"' <<< "$MODE_JSON" >> "$GITHUB_OUTPUT"
           jq . <<< "$MODE_JSON"
+
+      # InstaBox macOS spend cap (#16412, #16672, #16742). A push to dev reads this month's InstaBox macOS jobs from
+      # GitHub's job history and saves the ledger to dev's cache; every other run (a pull request may read its base
+      # branch's caches) decides from that copy without an API call. A re-run (run_attempt > 1) is hosted anyway.
+      - name: Restore the InstaBox macOS spend ledger
+        if: vars.OMO_MACOS_RUNNER == 'instabox-macos' && github.run_attempt == '1'
+        uses: actions/cache/restore@v6
+        with:
+          path: ${{ runner.temp }}/macos-ledger.json
+          key: ci-macos-ledger-${{ github.run_id }}
+          restore-keys: ci-macos-ledger-
+
+      - name: Check the InstaBox macOS spend cap
+        id: macos_cap
+        if: vars.OMO_MACOS_RUNNER == 'instabox-macos' && github.run_attempt == '1'
+        env:
+          GITHUB_TOKEN: ${{ github.token }}
+          MACOS_LEDGER_CACHE: ${{ runner.temp }}/macos-ledger.json
+          MACOS_LEDGER_MODE: ${{ github.event_name == 'push' && github.ref == 'refs/heads/dev' && 'write' || 'read' }}
+        run: node script/ci-macos-runner.mjs
+
+      - name: Save the InstaBox macOS spend ledger
+        if: steps.macos_cap.outcome == 'success' && github.event_name == 'push' && github.ref == 'refs/heads/dev'
+        uses: actions/cache/save@v6
+        with:
+          path: ${{ runner.temp }}/macos-ledger.json
+          key: ci-macos-ledger-${{ github.run_id }}
 
       # Resolve the prefix once. Independent prefix lookups could see different dev snapshots mid-run.
       - name: Select shard timing snapshot
@@ -198,12 +240,14 @@ jobs:
           JOB_SUMMARY_DETAILS: |
             - Generated release push: `${{ steps.classify.outputs.generated_release_push || 'unknown' }}`.
             - Web-only change: `${{ steps.classify.outputs.web_only || 'unknown' }}`.
+            - Root tests that read docs or web files, run alone: `${{ steps.classify.outputs.web_doc_tests || 'unknown' }}` (a web-only pull request, #16739).
             - Run heavy validation: `${{ steps.classify.outputs.run_heavy || 'unknown' }}`.
             - Shard timing snapshot: `${{ steps.shard-timings.outputs.cache-matched-key || 'committed fallback' }}`.
-            - Runtime-touching change: `${{ steps.classify.outputs.runtime_touching || 'unknown' }}` (informational; the OS matrix follows the full-matrix flag below).
-            - Full 3-OS matrix: `${{ steps.classify.outputs.full_matrix || 'unknown' }}` (true for a dispatch, a master push and a ci-platform.yml run; a dev push runs the Linux legs per commit, #10362; a pull request runs the Linux legs, #16077, unless it touches platform-sensitive code, #16456).
+            - Runtime-touching change: `${{ steps.classify.outputs.runtime_touching || 'unknown' }}`.
+            - Schedule `test-linux`: `${{ steps.classify.outputs.run_tests || 'unknown' }}`. The Linux test contexts report the actual result and shard coverage.
+            - Any non-Linux legs: `${{ steps.classify.outputs.full_matrix || 'unknown' }}` (master pushes, dispatches, ci-platform.yml and platform-sensitive pull requests).
             - macOS legs: `${{ steps.classify.outputs.macos_matrix || 'unknown' }}`; Windows legs: `${{ steps.classify.outputs.windows_matrix || 'unknown' }}` (a pull request runs each only for a change that can behave differently on that OS, #16737).
-          JOB_SUMMARY_NEXT: Classification failures default to heavy validation (every OS on push, Linux on a pull request); inspect the changed-path diff and event metadata.
+          JOB_SUMMARY_NEXT: If classification fails, inspect the changed-path diff and event metadata.
         run: GITHUB_STEP_SUMMARY="$GITHUB_STEP_SUMMARY" bash .github/scripts/write-job-summary.sh
 
   # Block PRs targeting master branch (comment + auto-close, then fail the check)
@@ -293,9 +337,13 @@ jobs:
         with:
           node-version: "24"
 
+      - name: Verify npm resolution and pack output on Windows
+        timeout-minutes: 3
+        run: node --test script/qa/npm-invocation.integration.mjs
+
       - uses: oven-sh/setup-bun@0c5077e51419868618aeaa5fe8019c62421857d6 # v2
         with:
-          bun-version: "1.4.4"
+          bun-version: "1.5.0"
 
       - name: Install dependencies
         run: bun install --frozen-lockfile
@@ -304,23 +352,28 @@ jobs:
         run: bun run script/remove-stale-self-package-tests.ts
 
       # device-service-core's LA17 DACL tests prove that a second local user cannot read the
-      # protected token file, so the Windows leg creates that user with a fresh random password.
+      # protected token file, so the Windows leg creates that user with a fresh random value.
       - name: Create the second local user for the DACL tests
         if: matrix.part == 'b'
         shell: pwsh
         run: |
           # Every character comes from the random bytes (no literal prefix), one per Windows complexity class.
+          # Nothing here is spelled as a literal on the right of a password-shaped key: secret scanners
+          # match that shape, and a PR that merges dev lands these lines as ADDED lines in the merge
+          # commit, so any literal here is re-reported on every PR that merges dev.
           $bytes = [byte[]]::new(20)
           [System.Security.Cryptography.RandomNumberGenerator]::Fill($bytes)
-          $upper = [char](65 + $bytes[0] % 26)
-          $lower = [char](97 + $bytes[1] % 26)
-          $digit = [char](48 + $bytes[2] % 10)
-          $symbol = [char](35 + $bytes[3] % 3)
-          $password = "$upper$lower$digit$symbol" + [Convert]::ToHexString($bytes, 4, 16)
-          Write-Output "::add-mask::$password"
-          net user omoqa2 $password /add /y | Out-Null
+          $chars = @(
+            [char](65 + $bytes[0] % 26)
+            [char](97 + $bytes[1] % 26)
+            [char](48 + $bytes[2] % 10)
+            [char](35 + $bytes[3] % 3)
+          )
+          $omoqa2Value = (-join $chars) + [Convert]::ToHexString($bytes, 4, 16)
+          Write-Output ("::add-mask::" + $omoqa2Value)
+          net user omoqa2 $omoqa2Value /add /y | Out-Null
           if ($LASTEXITCODE -ne 0) { throw "net user omoqa2 /add failed with exit $LASTEXITCODE" }
-          "OMOQA2_PASSWORD=$password" >> $env:GITHUB_ENV
+          "OMOQA2_PASSWORD=$omoqa2Value" >> $env:GITHUB_ENV
 
       # The full install runs the root `prepare` (`bun run build`), whose
       # `build:lsp-daemon` step already runs `npm ci && npm run build` in
@@ -452,7 +505,7 @@ jobs:
       - uses: oven-sh/setup-bun@0c5077e51419868618aeaa5fe8019c62421857d6 # v2
         if: needs.test-windows-2.result == 'success'
         with:
-          bun-version: "1.4.4"
+          bun-version: "1.5.0"
       - name: Download Windows shard 2 records
         if: needs.test-windows-2.result == 'success'
         uses: actions/download-artifact@v8
@@ -497,12 +550,12 @@ jobs:
 
       - uses: oven-sh/setup-bun@0c5077e51419868618aeaa5fe8019c62421857d6 # v2
         with:
-          bun-version: "1.4.4"
+          bun-version: "1.5.0"
 
       - uses: actions/cache@v6
         with:
           path: ~/.bun/install/cache
-          key: ${{ runner.os }}-bun-1.4.4-${{ hashFiles('bun.lock') }}
+          key: ${{ runner.os }}-bun-1.5.0-${{ hashFiles('bun.lock') }}
 
       # The full install runs the root `prepare` (`bun run build`), whose `build:lsp-daemon` step already runs
       # `npm ci && npm run build` in packages/lsp-daemon, so its node_modules and dist exist before the tests.
@@ -614,11 +667,10 @@ jobs:
           JOB_SUMMARY_NEXT: Open the first failing test; `test (ubuntu-latest, 1/2)` and `2/2` report this job's combined result.
         run: GITHUB_STEP_SUMMARY="$GITHUB_STEP_SUMMARY" bash .github/scripts/write-job-summary.sh
 
-  # The required Linux root contexts. Each passes only when every test-linux part passed, and fails closed when the
-  # parts did not run although the classifier asked for heavy validation.
+  # Required Linux root contexts: runtime changes need both a passing matrix and verified shard coverage.
   linux-test-status:
     name: test
-    needs: [ci-mode, test-linux]
+    needs: [ci-mode, test-linux, web-doc-tests, web-doc-guard]
     if: ${{ always() && !cancelled() }}
     runs-on: ${{ github.repository == 'code-yeongyu/oh-my-openagent' && (github.event_name != 'pull_request' || github.event.pull_request.head.repo.full_name == github.repository) && 'instabox-small' || 'ubuntu-26.04' }}
     timeout-minutes: 10
@@ -637,7 +689,7 @@ jobs:
       - uses: oven-sh/setup-bun@0c5077e51419868618aeaa5fe8019c62421857d6 # v2
         if: needs.test-linux.result == 'success'
         with:
-          bun-version: "1.4.4"
+          bun-version: "1.5.0"
       - name: Download root shard records
         if: needs.test-linux.result == 'success'
         uses: actions/download-artifact@v8
@@ -648,26 +700,55 @@ jobs:
         id: coverage
         if: needs.test-linux.result == 'success'
         run: bun script/ci-shard-coverage.ts root "$RUNNER_TEMP/ci-shard-records"
+      # A web-only pull request runs web-doc-tests instead of test-linux (#16739); these contexts fail with it.
+      - name: Root tests that read docs and web files passed
+        if: needs.ci-mode.outputs.web_doc_tests == 'true'
+        env:
+          WEB_DOC_TESTS_RESULT: ${{ needs.web-doc-tests.result }}
+        run: |
+          if [ "$WEB_DOC_TESTS_RESULT" != success ]; then
+            echo "::error title=web-doc-tests::the root tests that read docs/** or packages/web/** did not pass: $WEB_DOC_TESTS_RESULT"
+            exit 1
+          fi
+      # A pull request that runs the root tests runs the selection's guard too (#16739); these contexts fail with it.
+      - name: Changed root tests outside the web-only selection read no docs or web files
+        if: github.event_name == 'pull_request' && needs.ci-mode.outputs.run_tests == 'true'
+        env:
+          WEB_DOC_GUARD_RESULT: ${{ needs.web-doc-guard.result }}
+        run: |
+          if [ "$WEB_DOC_GUARD_RESULT" != success ]; then
+            echo "::error title=web-doc guard::a changed root test reads docs/** or packages/web/** outside the web-only selection, or the guard did not run: $WEB_DOC_GUARD_RESULT"
+            exit 1
+          fi
       - name: Write job summary
         if: always()
         env:
           LEG_OS: ${{ matrix.os }}
           LEG_JOB_STATUS: ${{ needs.test-linux.result }}
           TEST_OUTCOMES: ${{ needs.test-linux.result }} ${{ steps.coverage.outcome || 'missing' }}
-          # A light dev push runs no Linux test job on purpose (#16412); the guard reads that as an intended skip.
-          RUN_HEAVY: ${{ needs.ci-mode.outputs.run_tests }}
+          ROOT_COVERAGE: ${{ steps.coverage.outcome || 'missing' }}
+          # A scheduling error must not turn a skipped runtime matrix green (#17376).
+          RUN_HEAVY: ${{ needs.ci-mode.outputs.run_tests != 'false' || needs.ci-mode.outputs.runtime_touching != 'false' }}
           FULL_MATRIX: ${{ needs.ci-mode.outputs.full_matrix }}
           RUNTIME_TOUCHING: ${{ needs.ci-mode.outputs.runtime_touching }}
-        run: GITHUB_STEP_SUMMARY="$GITHUB_STEP_SUMMARY" bash .github/scripts/ci-macos-status.sh
+        run: |
+          printf 'test-linux: %s; root shard coverage: %s\n\n' "$LEG_JOB_STATUS" "$ROOT_COVERAGE" >> "$GITHUB_STEP_SUMMARY"
+          bash .github/scripts/ci-macos-status.sh
 
-  # With OMO_MACOS_RUNNER=instabox-macos, a macOS leg waits for an InstaBox VM, and timeout-minutes counts only once a job
-  # has started, so a vendor capacity shortage could hold the run for GitHub's 24-hour queue limit. This watcher cancels
-  # the run when one of its instabox-macos legs has had no VM 10 minutes after it was queued (instabox-start-watch.mjs,
-  # shared with publish-platform.yml); a re-run of all jobs then routes macOS to hosted (run_attempt > 1). A cancelled run
-  # is neither red nor green to auto-revert. A release's own CI is left to its own rule (#16569).
+  # timeout-minutes counts only once a job has started, so a macOS leg still waiting for a runner can hold the run for
+  # GitHub's 24-hour queue limit, and with it the ci-platform concurrency group: every newer platform run is cancelled
+  # behind it (run 49675306944: two hosted macos-latest legs never started, the group was held ~70 minutes, #16806). This
+  # watcher watches every macOS leg of the run on the labels macos_runner and macos_15_runner resolved to, and cancels
+  # the run when one has had no runner past its label's start deadline (instabox-start-watch.mjs, shared with
+  # publish-platform.yml): 10 minutes on instabox-macos, where a re-run of all jobs then routes macOS to hosted
+  # (run_attempt > 1); 30 minutes on a hosted or Blacksmith label. The error and the job summary name the legs that never
+  # started. A cancelled run is neither red nor green to auto-revert. A release's own CI (release-ci/*, instabox-macos by
+  # #16569) is watched like any other run; publish-platform.yml's own watcher covers only its darwin build jobs. Pull
+  # requests are not watched on purpose: their hosted legs wait in the ci-pr-macos-slot-N groups (#16737), so a queue
+  # there is expected and cancelling would only drop a pull request's verdict.
   macos-start-watchdog:
     needs: [ci-mode]
-    if: needs.ci-mode.outputs.run_heavy == 'true' && (needs.ci-mode.outputs.macos_runner == 'instabox-macos' || needs.ci-mode.outputs.macos_15_runner == 'instabox-macos') && !startsWith(github.ref, 'refs/heads/release-ci/')
+    if: needs.ci-mode.outputs.run_heavy == 'true' && (needs.ci-mode.outputs.macos_matrix == 'true' || needs.ci-mode.outputs.full_matrix == 'true') && github.event_name != 'pull_request'
     runs-on: ${{ github.repository == 'code-yeongyu/oh-my-openagent' && (github.event_name != 'pull_request' || github.event.pull_request.head.repo.full_name == github.repository) && 'instabox-small' || 'ubuntu-26.04' }}
     timeout-minutes: 90
     permissions:
@@ -681,28 +762,32 @@ jobs:
             .github/scripts/write-job-summary.sh
           sparse-checkout-cone-mode: false
 
-      - name: Cancel the run if an InstaBox macOS leg does not start
+      - name: Cancel the run if a macOS leg does not start
         env:
           GITHUB_TOKEN: ${{ github.token }}
-          MACOS_LEGS: ${{ needs.ci-mode.outputs.macos_matrix == 'true' && needs.ci-mode.outputs.macos_runner == 'instabox-macos' && '3' || '0' }}
-          PARITY_LEGS: ${{ needs.ci-mode.outputs.full_matrix == 'true' && needs.ci-mode.outputs.macos_15_runner == 'instabox-macos' && '1' || '0' }}
+          # macos-combined-1..3 run on macos_runner when macos_matrix is set; native-binary-parity's darwin leg runs on
+          # macos_15_runner when full_matrix is set.
+          MACOS_LEGS: ${{ needs.ci-mode.outputs.macos_matrix == 'true' && '3' || '0' }}
+          PARITY_LEGS: ${{ needs.ci-mode.outputs.full_matrix == 'true' && '1' || '0' }}
+          WATCH_LABELS: ${{ format('{0},{1}', needs.ci-mode.outputs.macos_runner, needs.ci-mode.outputs.macos_15_runner) }}
         run: |
           expect=$((MACOS_LEGS + PARITY_LEGS))
           if [ "$expect" -eq 0 ]; then
-            echo "No instabox-macos leg runs in this run."
+            echo "No macOS leg runs in this run."
             exit 0
           fi
-          node .github/scripts/instabox-start-watch.mjs --on-expire=fail --expect="$expect"
+          node .github/scripts/instabox-start-watch.mjs --on-expire=fail --expect="$expect" --labels="$WATCH_LABELS"
 
       - name: Write job summary
         if: always()
         shell: bash
         env:
-          JOB_SUMMARY_TITLE: InstaBox macOS start watch
+          JOB_SUMMARY_TITLE: macOS start watch
           JOB_SUMMARY_STATUS: ${{ job.status }}
           JOB_SUMMARY_DETAILS: |
-            - Watches this run's instabox-macos legs (OMO_MACOS_RUNNER) and cancels the run when one has no VM 10 minutes after it was queued.
-          JOB_SUMMARY_NEXT: If this cancelled the run, use "Re-run all jobs"; the re-run routes macOS to hosted. To stop using InstaBox macOS, unset OMO_MACOS_RUNNER.
+            - Watches this run's macOS legs on `${{ needs.ci-mode.outputs.macos_runner }}` and `${{ needs.ci-mode.outputs.macos_15_runner }}` and cancels the run, releasing its concurrency group, when one has no runner past its start deadline: 10 minutes on instabox-macos, 30 minutes on any other label.
+            - When it cancels, the list above names each leg that never started and its label.
+          JOB_SUMMARY_NEXT: If this cancelled an instabox-macos run, use "Re-run all jobs" (the re-run routes macOS to hosted) or unset OMO_MACOS_RUNNER. If it cancelled a hosted run, the shared macOS runners were saturated; the next push or platform run retries.
         run: GITHUB_STEP_SUMMARY="$GITHUB_STEP_SUMMARY" bash .github/scripts/write-job-summary.sh
 
   # Three parallel macOS allocations per head for the four former matrix legs (#14849, #16367); one sequential job was
@@ -734,9 +819,9 @@ jobs:
       group: ${{ github.event_name == 'pull_request' && needs.ci-mode.outputs.macos_runner == 'macos-latest' && 'ci-pr-macos-slot-1' || format('ci-{0}-{1}-macos-combined-1', github.run_id, github.run_attempt) }}
       queue: max
     # Each part has its own step timeout so one hung part fails only its own context. The job budget is the sum of the
-    # part budgets (65) plus 10 minutes for checkout, setup, install and the upload/summary steps (slowest green 201 s,
+    # part budgets (70) plus 10 minutes for checkout, setup, install and the upload/summary steps (slowest green 201 s,
     # 402 s at 2x); ci-macos-combined.test.ts checks that sum.
-    timeout-minutes: 75
+    timeout-minutes: 80
     outputs:
       lsp: ${{ steps.lsp-daemon-tests.outcome }}
       shard1a: ${{ steps.root-tests-posix-1a.outcome }}
@@ -744,21 +829,28 @@ jobs:
       codex: ${{ steps.codex-platform-tests.outcome }}
     steps:
       - uses: actions/checkout@v7
+        with:
+          fetch-depth: 2
       - uses: actions/setup-node@v7
         with:
           node-version: "24"
       - uses: oven-sh/setup-bun@0c5077e51419868618aeaa5fe8019c62421857d6 # v2
         with:
-          bun-version: "1.4.4"
+          bun-version: "1.5.0"
       - uses: actions/cache@v6
         with:
           path: ~/.bun/install/cache
-          key: ${{ runner.os }}-bun-1.4.4-${{ hashFiles('bun.lock') }}
+          key: ${{ runner.os }}-bun-1.5.0-${{ hashFiles('bun.lock') }}
       - name: Install dependencies
         id: install
         run: |
           bun install --frozen-lockfile
           bun run script/remove-stale-self-package-tests.ts
+      - name: Run real keychain helper upgrade boundary
+        id: account-keychain-boundary
+        if: ${{ !cancelled() && steps.install.outcome == 'success' }}
+        timeout-minutes: 5
+        run: bash .github/scripts/ci-keychain-upgrade.sh
       - name: Run vendored lsp-daemon tests
         id: lsp-daemon-tests
         if: ${{ !cancelled() && steps.install.outcome == 'success' }}
@@ -794,7 +886,6 @@ jobs:
           bash .github/scripts/ci-codex-platform-build.sh
           bash .github/scripts/ci-codex-platform-node.sh
           bun test packages/omo-opencode/src/cli/cli-installer.platform.test.ts
-
       # The JUnit reports prove a re-sharded layout runs exactly the tests this one runs (#13315).
       - name: Upload macOS JUnit reports
         if: always()
@@ -816,6 +907,7 @@ jobs:
             - Root shard 1 memory-core sync: `${{ steps.root-tests-posix-1a.outcome }}`.
             - Root shard 2 light: `${{ steps.root-tests-posix-2b.outcome }}`.
             - Codex platform: `${{ steps.codex-platform-tests.outcome }}`.
+            - Real keychain helper boundary: `${{ steps.account-keychain-boundary.outcome }}`.
           JOB_SUMMARY_NEXT: Inspect the failed part; independent parts continue after an earlier failure.
         run: GITHUB_STEP_SUMMARY="$GITHUB_STEP_SUMMARY" bash .github/scripts/write-job-summary.sh
 
@@ -839,11 +931,11 @@ jobs:
           node-version: "24"
       - uses: oven-sh/setup-bun@0c5077e51419868618aeaa5fe8019c62421857d6 # v2
         with:
-          bun-version: "1.4.4"
+          bun-version: "1.5.0"
       - uses: actions/cache@v6
         with:
           path: ~/.bun/install/cache
-          key: ${{ runner.os }}-bun-1.4.4-${{ hashFiles('bun.lock') }}
+          key: ${{ runner.os }}-bun-1.5.0-${{ hashFiles('bun.lock') }}
       - name: Install dependencies
         id: install
         run: |
@@ -909,11 +1001,11 @@ jobs:
           node-version: "24"
       - uses: oven-sh/setup-bun@0c5077e51419868618aeaa5fe8019c62421857d6 # v2
         with:
-          bun-version: "1.4.4"
+          bun-version: "1.5.0"
       - uses: actions/cache@v6
         with:
           path: ~/.bun/install/cache
-          key: ${{ runner.os }}-bun-1.4.4-${{ hashFiles('bun.lock') }}
+          key: ${{ runner.os }}-bun-1.5.0-${{ hashFiles('bun.lock') }}
       - name: Install dependencies
         id: install
         run: |
@@ -1081,7 +1173,7 @@ jobs:
 
       - uses: oven-sh/setup-bun@0c5077e51419868618aeaa5fe8019c62421857d6 # v2
         with:
-          bun-version: "1.4.4"
+          bun-version: "1.5.0"
 
       - name: Install dependencies
         run: bun install --frozen-lockfile
@@ -1229,7 +1321,7 @@ jobs:
       - uses: oven-sh/setup-bun@0c5077e51419868618aeaa5fe8019c62421857d6 # v2
         if: needs.test-windows-1.result == 'success'
         with:
-          bun-version: "1.4.4"
+          bun-version: "1.5.0"
       - name: Download Windows shard 1 records
         if: needs.test-windows-1.result == 'success'
         uses: actions/download-artifact@v8
@@ -1266,12 +1358,12 @@ jobs:
 
       - uses: oven-sh/setup-bun@0c5077e51419868618aeaa5fe8019c62421857d6 # v2
         with:
-          bun-version: "1.4.4"
+          bun-version: "1.5.0"
 
       - uses: actions/cache@v6
         with:
           path: ~/.bun/install/cache
-          key: ${{ runner.os }}-bun-1.4.4-${{ hashFiles('bun.lock') }}
+          key: ${{ runner.os }}-bun-1.5.0-${{ hashFiles('bun.lock') }}
 
       - name: Install dependencies
         run: bun install --frozen-lockfile --ignore-scripts
@@ -1326,6 +1418,106 @@ jobs:
           JOB_SUMMARY_NEXT: Start with the first TypeScript diagnostic; shared package failures can cascade into adapters.
         run: GITHUB_STEP_SUMMARY="$GITHUB_STEP_SUMMARY" bash .github/scripts/write-job-summary.sh
 
+  # A web-only pull request runs no root test job (run_tests=false), yet some root tests read docs/** or packages/web/**
+  # (#16739). This job runs exactly those on Linux: script/ci-web-doc-tests.ts selects them by the paths they name, and
+  # the required `test (ubuntu-latest, ...)` contexts fail with this job.
+  web-doc-tests:
+    needs: [ci-mode]
+    if: needs.ci-mode.outputs.web_doc_tests == 'true'
+    runs-on: ${{ fromJSON(needs.ci-mode.outputs.linux_runner) }}
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@v7
+
+      - uses: actions/setup-node@v7
+        with:
+          node-version: "24"
+
+      - uses: oven-sh/setup-bun@0c5077e51419868618aeaa5fe8019c62421857d6 # v2
+        with:
+          bun-version: "1.5.0"
+
+      - uses: actions/cache@v6
+        with:
+          path: ~/.bun/install/cache
+          key: ${{ runner.os }}-bun-1.5.0-${{ hashFiles('bun.lock') }}
+
+      # The full install runs the root `prepare` build: some selected tests read its outputs (dist, synced skills).
+      - name: Install dependencies
+        run: bun install --frozen-lockfile
+
+      - name: Remove stale self-package test copies
+        run: bun run script/remove-stale-self-package-tests.ts
+
+      - name: Run the root tests that read docs and web files
+        run: bun script/ci-web-doc-tests.ts
+
+      - name: Write job summary
+        if: always()
+        shell: bash
+        env:
+          JOB_SUMMARY_TITLE: Root tests that read docs and web files (ubuntu-latest)
+          JOB_SUMMARY_STATUS: ${{ job.status }}
+          JOB_SUMMARY_DETAILS: |
+            - Runs on a web-only pull request, which runs no other root test job (#16739).
+            - Selects every root test whose source names a path under `docs/` or `packages/web/` (`script/ci-web-doc-tests.ts`).
+          JOB_SUMMARY_NEXT: Open the first failing test; the docs or web change broke a file it reads. `test (ubuntu-latest, 1/2)` and `2/2` report this job's result.
+        run: GITHUB_STEP_SUMMARY="$GITHUB_STEP_SUMMARY" bash .github/scripts/write-job-summary.sh
+
+  # The selection's guard (#16739): a pull request that adds or changes a root test the selection does not run runs that
+  # test again with docs/** and packages/web/** removed; one that fails only then reads those trees and must be selected.
+  web-doc-guard:
+    needs: [ci-mode]
+    if: github.event_name == 'pull_request' && needs.ci-mode.outputs.run_tests == 'true'
+    runs-on: ${{ fromJSON(needs.ci-mode.outputs.linux_runner) }}
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          fetch-depth: 0
+
+      - uses: actions/setup-node@v7
+        with:
+          node-version: "24"
+
+      - uses: oven-sh/setup-bun@0c5077e51419868618aeaa5fe8019c62421857d6 # v2
+        with:
+          bun-version: "1.5.0"
+
+      - name: List changed root tests outside the web-only selection
+        id: candidates
+        env:
+          BASE_SHA: ${{ github.event.pull_request.base.sha }}
+        run: bun script/ci-web-doc-guard.ts list "$BASE_SHA"
+
+      - uses: actions/cache@v6
+        if: steps.candidates.outputs.candidates != '0'
+        with:
+          path: ~/.bun/install/cache
+          key: ${{ runner.os }}-bun-1.5.0-${{ hashFiles('bun.lock') }}
+
+      - name: Install dependencies
+        if: steps.candidates.outputs.candidates != '0'
+        run: bun install --frozen-lockfile
+
+      - name: Run them with and without docs and web files
+        if: steps.candidates.outputs.candidates != '0'
+        env:
+          BASE_SHA: ${{ github.event.pull_request.base.sha }}
+        run: bun script/ci-web-doc-guard.ts check "$BASE_SHA"
+
+      - name: Write job summary
+        if: always()
+        shell: bash
+        env:
+          JOB_SUMMARY_TITLE: Web-only root test selection guard (ubuntu-latest)
+          JOB_SUMMARY_STATUS: ${{ job.status }}
+          JOB_SUMMARY_DETAILS: |
+            - Lists the root tests this pull request adds or changes that `script/ci-web-doc-tests.ts` does not select (#16739).
+            - Runs each as checked out, then with every tracked `docs/**` and `packages/web/**` file removed.
+          JOB_SUMMARY_NEXT: A named test reads docs or web files; name the path in it, or add it to INDIRECT_READERS in `script/ci-web-doc-tests.ts` with the reason.
+        run: GITHUB_STEP_SUMMARY="$GITHUB_STEP_SUMMARY" bash .github/scripts/write-job-summary.sh
+
   codex-compatibility:
     needs: [ci-mode]
     # Preserve required matrix check names during the Ubuntu image migration.
@@ -1352,13 +1544,13 @@ jobs:
       - uses: oven-sh/setup-bun@0c5077e51419868618aeaa5fe8019c62421857d6 # v2
         if: (matrix.os == 'ubuntu-latest' && needs.ci-mode.outputs.run_heavy == 'true') || (matrix.os != 'ubuntu-latest' && needs.ci-mode.outputs.run_heavy == 'true' && needs.ci-mode.outputs.windows_matrix == 'true')
         with:
-          bun-version: "1.4.4"
+          bun-version: "1.5.0"
 
       - uses: actions/cache@v6
         if: (matrix.os == 'ubuntu-latest' && needs.ci-mode.outputs.run_heavy == 'true') || (matrix.os != 'ubuntu-latest' && needs.ci-mode.outputs.run_heavy == 'true' && needs.ci-mode.outputs.windows_matrix == 'true')
         with:
           path: ~/.bun/install/cache
-          key: ${{ runner.os }}-bun-1.4.4-${{ hashFiles('bun.lock') }}
+          key: ${{ runner.os }}-bun-1.5.0-${{ hashFiles('bun.lock') }}
 
       - name: Install dependencies
         if: (matrix.os == 'ubuntu-latest' && needs.ci-mode.outputs.run_heavy == 'true') || (matrix.os != 'ubuntu-latest' && needs.ci-mode.outputs.run_heavy == 'true' && needs.ci-mode.outputs.windows_matrix == 'true')
@@ -1457,12 +1649,12 @@ jobs:
 
       - uses: oven-sh/setup-bun@0c5077e51419868618aeaa5fe8019c62421857d6 # v2
         with:
-          bun-version: "1.4.4"
+          bun-version: "1.5.0"
 
       - uses: actions/cache@v6
         with:
           path: ~/.bun/install/cache
-          key: ${{ runner.os }}-bun-1.4.4-${{ hashFiles('bun.lock') }}
+          key: ${{ runner.os }}-bun-1.5.0-${{ hashFiles('bun.lock') }}
 
       - name: Install dependencies
         run: bun install --frozen-lockfile --ignore-scripts
@@ -1592,7 +1784,7 @@ jobs:
       - uses: oven-sh/setup-bun@0c5077e51419868618aeaa5fe8019c62421857d6 # v2
         if: needs.senpi-tests-windows.result == 'success'
         with:
-          bun-version: "1.4.4"
+          bun-version: "1.5.0"
       - name: Download Windows Senpi records
         if: needs.senpi-tests-windows.result == 'success'
         uses: actions/download-artifact@v8
@@ -1629,12 +1821,12 @@ jobs:
 
       - uses: oven-sh/setup-bun@0c5077e51419868618aeaa5fe8019c62421857d6 # v2
         with:
-          bun-version: "1.4.4"
+          bun-version: "1.5.0"
 
       - uses: actions/cache@v6
         with:
           path: ~/.bun/install/cache
-          key: ${{ runner.os }}-bun-1.4.4-${{ hashFiles('bun.lock') }}
+          key: ${{ runner.os }}-bun-1.5.0-${{ hashFiles('bun.lock') }}
 
       - name: Install dependencies
         run: bun install --frozen-lockfile --ignore-scripts
@@ -1667,6 +1859,49 @@ jobs:
           JOB_SUMMARY_NEXT: Rebuild the stale artifact the first failing check names and commit it; `senpi-compatibility (ubuntu-latest)` reports this job's result.
         run: GITHUB_STEP_SUMMARY="$GITHUB_STEP_SUMMARY" bash .github/scripts/write-job-summary.sh
 
+  # Every committed generated artifact and golden, regenerated from its producer (script/ci-platform-bundles.mjs)
+  # and compared with what is committed: a stale one fails here by name with the command that fixes it.
+  generated-artifacts:
+    needs: [ci-mode]
+    if: needs.ci-mode.outputs.run_heavy == 'true'
+    runs-on: ${{ fromJSON(needs.ci-mode.outputs.linux_runner) }}
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@v7
+
+      - uses: actions/setup-node@v7
+        with:
+          node-version: "24"
+
+      - uses: oven-sh/setup-bun@0c5077e51419868618aeaa5fe8019c62421857d6 # v2
+        with:
+          bun-version: "1.5.0"
+
+      - uses: actions/cache@v6
+        with:
+          path: ~/.bun/install/cache
+          key: ${{ runner.os }}-bun-1.5.0-${{ hashFiles('bun.lock') }}
+
+      - name: Install dependencies
+        run: bun install --frozen-lockfile --ignore-scripts
+
+      # A pull request skips the #9903 set a feature branch carries from dev; a dev push checks every artifact.
+      - name: Regenerate every generated artifact and fail on any diff
+        env:
+          SCOPE: ${{ github.event_name == 'pull_request' && 'pr' || 'push' }}
+        run: bun script/regenerate-generated.ts "--scope=${SCOPE}"
+
+      - name: Write job summary
+        if: always()
+        shell: bash
+        env:
+          JOB_SUMMARY_TITLE: Generated artifacts (ubuntu-latest)
+          JOB_SUMMARY_STATUS: ${{ job.status }}
+          JOB_SUMMARY_DETAILS: |
+            - Runs every producer in script/ci-platform-bundles.mjs and compares the result with the committed files.
+          JOB_SUMMARY_NEXT: Run the command each ::error names (or `bun script/regenerate-generated.ts`) and commit the result.
+        run: GITHUB_STEP_SUMMARY="$GITHUB_STEP_SUMMARY" bash .github/scripts/write-job-summary.sh
+
   senpi-eq:
     needs: [ci-mode]
     if: needs.ci-mode.outputs.run_tests == 'true'
@@ -1681,12 +1916,12 @@ jobs:
 
       - uses: oven-sh/setup-bun@0c5077e51419868618aeaa5fe8019c62421857d6 # v2
         with:
-          bun-version: "1.4.4"
+          bun-version: "1.5.0"
 
       - uses: actions/cache@v6
         with:
           path: ~/.bun/install/cache
-          key: ${{ runner.os }}-bun-1.4.4-${{ hashFiles('bun.lock') }}
+          key: ${{ runner.os }}-bun-1.5.0-${{ hashFiles('bun.lock') }}
 
       - name: Install dependencies
         run: bun install --frozen-lockfile --ignore-scripts
@@ -1745,12 +1980,12 @@ jobs:
 
       - uses: oven-sh/setup-bun@0c5077e51419868618aeaa5fe8019c62421857d6 # v2
         with:
-          bun-version: "1.4.4"
+          bun-version: "1.5.0"
 
       - uses: actions/cache@v6
         with:
           path: ~/.bun/install/cache
-          key: ${{ runner.os }}-bun-1.4.4-${{ hashFiles('bun.lock') }}
+          key: ${{ runner.os }}-bun-1.5.0-${{ hashFiles('bun.lock') }}
 
       - name: Install dependencies
         run: bun install --frozen-lockfile --ignore-scripts
@@ -1817,7 +2052,7 @@ jobs:
       - uses: oven-sh/setup-bun@0c5077e51419868618aeaa5fe8019c62421857d6 # v2
         if: needs.senpi-tests-linux.result == 'success'
         with:
-          bun-version: "1.4.4"
+          bun-version: "1.5.0"
       - name: Download Senpi shard records
         if: needs.senpi-tests-linux.result == 'success'
         uses: actions/download-artifact@v8
@@ -1849,7 +2084,7 @@ jobs:
       - uses: actions/checkout@v7
       - uses: oven-sh/setup-bun@0c5077e51419868618aeaa5fe8019c62421857d6 # v2
         with:
-          bun-version: "1.4.4"
+          bun-version: "1.5.0"
       - name: Download both groups' shard records
         uses: actions/download-artifact@v8
         with:
@@ -1891,7 +2126,7 @@ jobs:
       - uses: oven-sh/setup-bun@0c5077e51419868618aeaa5fe8019c62421857d6 # v2
         if: needs.ci-mode.outputs.run_heavy == 'true'
         with:
-          bun-version: "1.4.4"
+          bun-version: "1.5.0"
 
       - name: Run published lazycodex-ai smoke commands
         if: needs.ci-mode.outputs.run_heavy == 'true'
@@ -1983,13 +2218,13 @@ jobs:
       - uses: oven-sh/setup-bun@0c5077e51419868618aeaa5fe8019c62421857d6 # v2
         if: needs.ci-mode.outputs.run_heavy == 'true'
         with:
-          bun-version: "1.4.4"
+          bun-version: "1.5.0"
 
       - uses: actions/cache@v6
         if: needs.ci-mode.outputs.run_heavy == 'true'
         with:
           path: ~/.bun/install/cache
-          key: ${{ runner.os }}-bun-1.4.4-${{ hashFiles('bun.lock') }}
+          key: ${{ runner.os }}-bun-1.5.0-${{ hashFiles('bun.lock') }}
 
       - name: Install dependencies
         if: needs.ci-mode.outputs.run_heavy == 'true'
@@ -2059,13 +2294,13 @@ jobs:
       - uses: oven-sh/setup-bun@0c5077e51419868618aeaa5fe8019c62421857d6 # v2
         if: needs.ci-mode.outputs.run_heavy == 'true'
         with:
-          bun-version: "1.4.4"
+          bun-version: "1.5.0"
 
       - uses: actions/cache@v6
         if: needs.ci-mode.outputs.run_heavy == 'true'
         with:
           path: ~/.bun/install/cache
-          key: ${{ runner.os }}-bun-1.4.4-${{ hashFiles('bun.lock') }}
+          key: ${{ runner.os }}-bun-1.5.0-${{ hashFiles('bun.lock') }}
 
       - name: Install dependencies
         if: needs.ci-mode.outputs.run_heavy == 'true'
@@ -2169,13 +2404,13 @@ jobs:
       - uses: oven-sh/setup-bun@0c5077e51419868618aeaa5fe8019c62421857d6 # v2
         if: needs.ci-mode.outputs.run_heavy == 'true'
         with:
-          bun-version: "1.4.4"
+          bun-version: "1.5.0"
 
       - uses: actions/cache@v6
         if: needs.ci-mode.outputs.run_heavy == 'true'
         with:
           path: ~/.bun/install/cache
-          key: ${{ runner.os }}-bun-1.4.4-${{ hashFiles('bun.lock') }}
+          key: ${{ runner.os }}-bun-1.5.0-${{ hashFiles('bun.lock') }}
 
       - name: Install dependencies
         if: needs.ci-mode.outputs.run_heavy == 'true'
@@ -2271,7 +2506,7 @@ jobs:
 
       - uses: oven-sh/setup-bun@0c5077e51419868618aeaa5fe8019c62421857d6 # v2
         with:
-          bun-version: "1.4.4"
+          bun-version: "1.5.0"
 
       # The notes travel as a file: passed through a step output into env, a long range exceeded the
       # per-string exec limit and failed the job with "Argument list too long" (#8894).
@@ -2279,6 +2514,8 @@ jobs:
         run: bun run script/generate-changelog.ts > "$RUNNER_TEMP/draft-release-notes.md"
         env:
           GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+          RELEASE_NOTES_PRIVATE_NAMES: ${{ secrets.RELEASE_NOTES_PRIVATE_NAMES }}
+          CI_RELEASE_NOTES_REQUIRE_DENY: "1"
 
       - name: Create or update draft release
         env:

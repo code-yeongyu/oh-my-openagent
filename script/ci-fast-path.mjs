@@ -55,13 +55,19 @@ function readWorkingTreeFile(path) {
   }
 }
 
-// The changed hunks of one file between the pull request's base and the checked-out merge commit, or undefined when
-// the step names no range (the probe then reads the whole file).
-function diffReader(baseSha, headSha) {
+// Hosted CI, the scope canary and the whole-run planner must probe the same literal file as raw text.
+// An unavailable or empty per-file diff tells the classifier to inspect the whole file instead.
+export function diffReader(baseSha, headSha, cwd = process.cwd()) {
   if (!baseSha || !headSha) return () => undefined
+  const args = ["--literal-pathspecs", "diff", "--no-color", "--text", "--no-textconv", "--no-ext-diff", "-U3"]
   return (path) => {
     try {
-      return execFileSync("git", ["diff", "--no-color", "-U3", baseSha, headSha, "--", path], { encoding: "utf8" })
+      const diff = execFileSync("git", [...args, baseSha, headSha, "--", path], {
+        cwd,
+        encoding: "utf8",
+        maxBuffer: 64 * 1024 * 1024,
+      })
+      return diff === "" ? undefined : diff
     } catch {
       return undefined
     }
@@ -95,20 +101,14 @@ function isProsePath(path) {
   return proseBasename.test(path.slice(path.lastIndexOf("/") + 1))
 }
 
-// A runtime-touching path can change what a test observes. It is reported in
-// the CI summary; it never selects the OS matrix.
+// Runtime changes require Linux tests on dev without selecting additional platforms.
 export function isRuntimePath(path) {
   if (isWebPath(path) || isProsePath(path)) return false
   return !repositoryMetadata.some((pattern) => pattern.test(path))
 }
 
-// One rule for every event (#16077): a pull request runs the Linux legs; a push (dev, master) and a dispatched run
-// (publish.yml pins the release source that way, #15094) run Linux, macOS and Windows. The one exception (#16456): a
-// pull request runs the macOS legs, the Windows legs or both when its diff touches code that can behave differently
-// there (script/ci-platform-rules.mjs, #16737), and both when its diff is unavailable.
-// No label or branch name changes the matrix. A red push run on dev is answered by auto-revert.yml.
-// A push to dev runs the Linux legs on every commit (#10362); ci-platform.yml calls this workflow as a platform run on
-// the newest dev commit, which runs all three platforms and covers every commit since the last one it judged.
+// ci-platform.yml runs every OS on the newest dev commit, as do master pushes and release dispatches.
+// Pull requests select macOS and Windows independently, running both if the diff is unavailable.
 export function classifyCiMode({
   eventName,
   ref = "",
@@ -130,9 +130,10 @@ export function classifyCiMode({
   const webOnly = diffAvailable && changedPaths.length > 0 && changedPaths.every(isWebPath)
   const runtimeTouching = !diffAvailable || changedPaths.some(isRuntimePath)
 
-  const runHeavy = classificationEvent === "push" || !webOnly
   const everyOs = platformRun || (classificationEvent === "push" && !(eventName === "push" && ref === "refs/heads/dev"))
-  const eventReason = everyOs ? `every OS on ${platformRun ? "dev's platform run" : eventName}` : "a light dev push"
+  const eventReason = everyOs
+    ? `every OS on ${platformRun ? "dev's platform run" : eventName}`
+    : "a per-commit dev push"
   const platforms =
     classificationEvent === "push"
       ? { macos: everyOs, windows: everyOs, reasons: { macos: eventReason, windows: eventReason } }
@@ -150,11 +151,15 @@ export function classifyCiMode({
     macos: platforms.reasons.macos ?? "no changed path needs macOS",
     windows: platforms.reasons.windows ?? "no changed path needs Windows",
   }
-  // Any non-Linux leg: a dev push's light set and a pull request's Linux-only run are the two false cases.
+  // Any non-Linux leg: a plain dev push and a pull request's Linux-only run are the two false cases.
   const fullMatrix = macosMatrix || windowsMatrix
-  // A dev push runs the light set (lint, typecheck, build, bundle and payload checks) on every commit; the Linux test
-  // jobs run with the platform matrix on the newest commit, in ci-platform.yml (#16412). Every other heavy run tests.
-  const runTests = runHeavy && (classificationEvent !== "push" || fullMatrix)
+  // A web dependency change can still require platform jobs (#16781). Their guards
+  // require actual test results, so the web fast path cannot suppress those jobs.
+  const runHeavy = classificationEvent === "push" || !webOnly || fullMatrix
+  // The newest platform run can supersede earlier commits. Test each runtime revision on Linux (#17376).
+  const runTests = runHeavy && (classificationEvent !== "push" || fullMatrix || runtimeTouching)
+  // Only a light web pull request needs the separate root reader suite (#16739).
+  const webDocTests = !runHeavy
 
   return {
     generatedReleasePush,
@@ -166,6 +171,7 @@ export function classifyCiMode({
     windowsMatrix,
     osReasons,
     runtimeTouching,
+    webDocTests,
   }
 }
 

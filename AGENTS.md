@@ -98,7 +98,7 @@ oh-my-opencode/                      # workspace root (no root src/ — it moved
 │   ├── utils/ model-core/ prompts-core/ rules-engine/ agents-md-core/ comment-checker-core/ hashline-core/ boulder-state/ memory-core/ telemetry-core/ lsp-core/ mcp-stdio-core/ tmux-core/ claude-code-compat-core/ skills-loader-core/ mcp-client-core/ openclaw-core/ team-core/ delegate-core/ omo-config-core/   # 20 Core (pure-TS) pkgs
 │   ├── lsp-tools-mcp/ git-bash-mcp/ lsp-daemon/ ast-grep-mcp/   # 4 MCP-layer pkgs (stdio); LSP packages consume lsp-core + mcp-stdio-core
 │   ├── shared-skills/               # Cross-harness SKILL.md bundle shared by OpenCode + Codex
-│   ├── web/                         # Marketing site (Next.js 15 + Cloudflare Workers); own bun.lock; only @/* alias zone in the repo
+│   ├── web/                         # Marketing site (Next.js 16 on Cloudflare Workers); own bun.lock; only @/* alias zone in the repo
 │   └── oh-my-opencode-<os>-<arch>[-variant]/   # 12 platform launcher packages (bin/ + package.json only; generated, never hand-edited)
 ├── bin/                             # Platform-detection JS shim; 5 public aliases. See bin/AGENTS.md
 ├── script/                          # Bun/TS build/publish automation (singular). See script/AGENTS.md
@@ -200,7 +200,7 @@ Teams live as directories under `~/.omo/teams/{name}/config.json` (user) or `<pr
 **Member eligibility** (from [`AGENT_ELIGIBILITY_REGISTRY`](packages/omo-opencode/src/features/team-mode/types.ts)):
 - `eligible`: sisyphus, atlas, sisyphus-junior
 - `conditional`: hephaestus (lacks `teammate: "allow"` permission by default — apply D-36 in `tool-config-handler.ts` or use `subagent_type: "sisyphus"` instead)
-- `hard-reject`: oracle, librarian, explore, multimodal-looker, metis, momus, prometheus (rejected at parse — use `task`/delegate-task)
+- `hard-reject`: oracle, explore, multimodal-looker, metis, momus, prometheus (rejected at parse; use `task`/delegate-task)
 
 **Storage layout** (`~/.omo/teams/{name}/`): `config.json` (spec), `state.json` (runtime), `mailbox/` (messages), `tasklist.jsonl` (tasks), `worktrees/` (per-member git worktrees).
 
@@ -314,10 +314,10 @@ Digest-verified centrality (refs unmeasured unless noted):
 
 ## CONVENTIONS
 
-- **Runtime:** Bun only (1.4.4, pinned identically in CI and `.devcontainer/Dockerfile`). Never npm/yarn/pnpm. (Exceptions: `packages/lsp-tools-mcp` + `packages/lsp-daemon` are Node-targeted, vendored, and built with `npm` + vitest/biome.)
+- **Workspace runtime:** Bun 1.5.0 is the repository toolchain, pinned identically in CI and `.devcontainer/Dockerfile`; use it for installs, scripts, tests, and Bun-targeted packages. Never npm/yarn/pnpm for workspace work. The repository has explicit runtime boundaries: `packages/omo-native` ships a Node >=24 launcher that may re-exec under a compatible Bun, while `packages/lsp-tools-mcp` and `packages/lsp-daemon` are Node-targeted vendored packages built with `npm` plus vitest/biome. Review tooling under `scripts/ci/` is Node ESM and must be run with the documented `node` commands.
 - **TypeScript:** strict mode, ESNext, bundler moduleResolution. The root and Bun-targeted package tsconfigs list `bun-types` in `types`; Node-targeted packages (`lsp-daemon`, `lsp-tools-mcp`, most `omo-codex` plugin components) and `omo-senpi` also list `node`. `@types/node` is pinned at the root in both `devDependencies` and `overrides` (same version, bump them together) so the repo's own copy wins type resolution over a parent directory's `node_modules` (#10646).
 - **Tests:** Bun test (`bun:test`), co-located `*.test.ts`, given/when/then style — nested `describe` with `#given`/`#when`/`#then` prefixes, or inline `// given` / `// when` / `// then` comments. Never Arrange-Act-Assert comments.
-- **CI tests:** every root-test leg runs the shared serial quarantine (`script/root-test-serial-quarantine.ts`) in one process, then parallelizes the remainder — Linux/macOS via `bunfig.win2.parallel.toml`, Windows shard 2 via `bunfig.win2.parallel.windows.toml` after running `packages/senpi-task/src/runners/rpc-host` in its own invocation through `script/bun-panic-retry.ts` (one retry on a Bun crash only, oven-sh/bun#44390). `script/ci-fast-path.mjs` (`classifyCiMode`) runs the full OS matrix on every push and dispatch and Linux only on a pull request, so the post-merge dev push proves macOS/Windows (#16077); a pull request touching a platform-sensitive path runs the full matrix too (#16456). Outside the full matrix the macOS/Windows legs report their required contexts from an ubuntu runner and `native-binary-parity` is skipped. Every OS leg ends with `script/ci-leg-tests-guard.mjs`, which fails a leg that skipped tests the change needed (`tests not run`) and marks an intended skip as `tests intentionally not run`. `bun run test:fast` partitions locally (opencode-memory → senpi → root-rest via `bunfig.win2.toml`).
+- **CI tests:** every root-test leg runs the shared serial quarantine (`script/root-test-serial-quarantine.ts`) in one process, then parallelizes the remainder — Linux/macOS via `bunfig.win2.parallel.toml`, Windows shard 2 via `bunfig.win2.parallel.windows.toml` after running `packages/senpi-task/src/runners/rpc-host` in its own invocation through `script/bun-panic-retry.ts` (one retry on a Bun crash only, oven-sh/bun#44390). `script/ci-fast-path.mjs` (`classifyCiMode`) selects Linux tests and platform jobs separately (see CI/CD below). Every OS leg ends with `script/ci-leg-tests-guard.mjs`, which fails a leg that skipped tests the change needed (`tests not run`) and marks an intended skip as `tests intentionally not run`. `bun run test:fast` partitions locally (opencode-memory → senpi → root-rest via `bunfig.win2.toml`).
 - **Test setup:** `test-setup.ts` preloaded via `bunfig.toml` resets session/cache state between tests.
 - **Test authoring gate:** before adding or changing a test, answer the four questions in `.omo/rules/test-discipline.md` `## AUTHORING GATE`; extend the contract's owner test instead of adding a near-duplicate.
 - **Factory pattern:** `createXXX()` for all tools, hooks, agents.
@@ -387,7 +387,7 @@ Cross-harness, one-command dev setup. The **single source of truth** is [`script
 
 | Harness | Committed wiring | Runs |
 |---------|------------------|------|
-| GitHub Codespaces / VS Code Dev Containers | [`.devcontainer/devcontainer.json`](.devcontainer/devcontainer.json) + [`.devcontainer/Dockerfile`](.devcontainer/Dockerfile) (Node 24 + Bun 1.4.4 + tmux, matching CI) | `postCreateCommand` runs `setup.sh` on container create |
+| GitHub Codespaces / VS Code Dev Containers | [`.devcontainer/devcontainer.json`](.devcontainer/devcontainer.json) + [`.devcontainer/Dockerfile`](.devcontainer/Dockerfile) (Node 24 + Bun 1.5.0 + tmux, matching CI) | `postCreateCommand` runs `setup.sh` on container create |
 | Plain Docker | [`script/agent/docker-dev.sh`](script/agent/docker-dev.sh) | builds the same Dockerfile, opens a shell |
 | Cursor cloud agents | [`.cursor/environment.json`](.cursor/environment.json) | `install` runs `setup.sh` on environment creation |
 | Claude Code | [`.claude/settings.json`](.claude/settings.json) | `SessionStart` runs `setup.sh`, `SessionEnd` launches `cleanup-hook.sh` |
@@ -401,17 +401,15 @@ Cross-harness, one-command dev setup. The **single source of truth** is [`script
 
 ## CI/CD
 
-One CI rule (#16077): a pull request runs the light Linux checks (lint ratchet, typecheck, build, the Linux root test parts, Linux Codex and Senpi compatibility) and merges once they are green. Every push to `dev` and `master`, and the release's own dispatched run, runs the full matrix (Linux, macOS, Windows). No label, PR body line or branch name changes the matrix.
-
-The one exception (#16456): a pull request runs the full matrix before merge when its diff is unavailable or touches platform-sensitive code. That means a path in `isPlatformSensitivePath` (`script/ci-fast-path.mjs` lists each glob with its reason: MemFS and the memory git/fs boundary, lock helpers, `*.windows.*`/`*.posix.*`/`*.platform.*` tests, shell/PowerShell/cmd scripts, Codex hook manifests, the shared spawn and shell/hook command executors, the senpi-task RPC runner, the memory worker supervisor), or any other hand-written source file that imports `child_process`, calls `Bun.spawn`/`Bun.$`, branches on `process.platform`, or calls `rename`/`rm`/`unlink`/`symlink`/`link`/`chmod` from `node:fs`. Test files and generated bundles are not content-probed. Why: #16435 changed the MemFS hook scripts, passed the Linux-only pull request run, and turned `dev` red on Windows (MSYS `grep.exe` brace-expanded the secret pattern), so a security fix had to be reverted (#16455) and re-landed. Every other pull request keeps the Linux fast path.
-
-Why plain fs writes and test files are not a signal (measured over the last 200 `dev` merges): the path list alone sends 12.5% of pull requests to the full Windows+macOS matrix; the shipped rule (path list plus the content probe for `child_process`, `Bun.spawn`/`Bun.spawnSync`/`Bun.$`, `process.platform` and the destructive `node:fs` calls `rename`/`rm`/`rmdir`/`unlink`/`symlink`/`link`/`chmod`) sends 42%; counting every fs write or every test file would send 61-75%, because almost every test writes temp files, and that would undo #16077's fast path. Plain reads and writes behave the same on every platform. #16435's diff still selects `fullMatrix: true` under the shipped rule.
+- Every `dev` push runs the light checks. Runtime changes and unavailable diffs also require the Linux root and Senpi tests on that commit (#17376). Both Linux root contexts check the matrix result and shard coverage. A non-runtime push may skip these tests; its green status is not release proof.
+- `ci-platform.yml` runs the full matrix on the newest `dev` commit. `master` pushes and release dispatches also run every OS. Release proof requires the full run at the pinned SHA.
+- Pull requests normally run Linux tests. `script/ci-platform-rules.mjs` selects macOS and Windows independently (#16737), both for an unavailable diff. Web/docs-only changes that need neither platform run `web-doc-tests` instead of the Linux root matrix.
 
 When the `dev` push run of `ci.yml` ends red, `auto-revert.yml` opens a revert PR for the merge that turned it red (`script/auto-revert-culprit.ts`: the first red head after the last green head; the newest merge when several share the range), enables auto-merge on it and comments on the culprit PR; it never reverts a revert.
 
 | Workflow | Trigger | Purpose |
 |----------|---------|---------|
-| `ci.yml` | push/PR to master/dev | `block-master-pr` guard, root `bun test` (fast-path matrix via `script/ci-fast-path.mjs`; full OS matrix on every push and dispatch, Linux only on a pull request unless it touches platform-sensitive code (#16456); a leg that skipped its tests never reports a plain pass), typecheck, codex-compatibility (full `bun run test:codex` plus per-component `npm run check` on ubuntu; platform smoke on macos/windows), senpi-compatibility (bundle `--check` + `bun test packages/omo-senpi`), lazycodex-published-smoke, build, omo-ai-payload-check (npm dry-run payload), draft "next" release on dev push |
+| `ci.yml` | push/PR to master/dev | `block-master-pr` guard, root `bun test` (fast-path matrix via `script/ci-fast-path.mjs`; see matrix rules above), typecheck, codex-compatibility (full `bun run test:codex` plus per-component `npm run check` on ubuntu; platform smoke on macos/windows), senpi-compatibility (bundle `--check` + `bun test packages/omo-senpi`), lazycodex-published-smoke, build, omo-ai-payload-check (npm dry-run payload), draft "next" release on dev push |
 | `publish.yml` | manual dispatch | Test, typecheck, preflight-trust (OIDC verify workspace packages), dual npm publish (`oh-my-opencode` + `oh-my-openagent`) + `lazycodex-ai` npm alias (`publish_lazycodex`, default on) + automatic Codex marketplace sync to `code-yeongyu/lazycodex` on every **stable** release (no toggle; gated on empty `dist_tag`, needs `LAZYCODEX_SYNC_TOKEN`), 12 platform launcher packages, GitHub release, merge to master |
 | `publish-platform.yml` | called by publish.yml | 12 generated Node launcher packages for darwin/linux/windows |
 | `auto-revert.yml` | workflow_run: CI completed on a `dev` push | On a red run, opens `auto-revert/<sha>` reverting the culprit merge, enables auto-merge, comments on the culprit PR (#16077) |
@@ -420,9 +418,8 @@ When the `dev` push run of `ci.yml` ends red, `auto-revert.yml` opens a revert P
 | `pr-automation-signal.yml` | PR events (read-only, no secrets) | Signal that wakes the privileged PR consumer; one run per PR (newer event cancels the older) |
 | `pr-automation.yml` | workflow_run on PR Automation Signal / dispatch (`pr_number`) | ONE job per PR event: CLA check (`cla`), package labels; each part posts its own check and the job fails if any part failed |
 | `lint-workflows.yml` | push/PR touching `.github/workflows/**` | actionlint only (`shellcheck=""` disables shellcheck) |
-| `web-ci.yml` | push/PR to master/dev touching `packages/web/**`, `docs/**`, or the workflow file itself | format-check, lint, type-check, next build, opennextjs-cloudflare build |
-| `web-deploy.yml` | push to master/dev touching `packages/web/**`, `docs/**`, or the workflow file itself, OR manual dispatch | OpenNext build on InstaBox (no key), then a hosted `deploy` job runs `wrangler deploy` from the build's archive after a sha256 check (`.github/scripts/cloudflare-worker-bundle.sh`; `omo-production` environment, `CLOUDFLARE_API_TOKEN` scoped to Workers scripts + omo.dev zone routes); dispatch `dry_run` proves that path without the token (#16412) |
-| `package-labels.yml` | issues opened/edited | Auto-applies package labels to issues (PR labels: `pr-automation.yml`) |
+| `web-ci.yml` | pushes and PRs to master/dev touching `packages/web/**`, `docs/**` or the workflow itself | Generate docs, check format, lint, type-check, run Bun unit tests and build with OpenNext. A parallel Playwright job tests the flag-off build before the main suite. |
+| `web-deploy.yml` | pushes to master/dev touching `packages/web/**`, `docs/**`, the workflow or `.github/scripts/cloudflare-worker-bundle.sh`; manual dispatch | Production deploys from `dev`. Build and deploy jobs skip `master`. OpenNext builds the Worker without deploy credentials. The hosted job verifies the archive digest before deploying with Wrangler. Dispatch with `dry_run` to check the same path without uploading. |
 | `stats.yml` | weekly cron (Sun) / dispatch | Runs `script/stats.ts` (npm + GitHub-release download counts) |
 
 ## CHANGELOG FRAGMENTS

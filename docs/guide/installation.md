@@ -138,6 +138,7 @@ A detached worker finishes the install in the background (the `sg` download is t
 |---|---|---|
 | `omo-agent-toolkit` absent | The top-level `omo-agent-toolkit` command was not linked because the installed payload is old or incomplete and lacks the root CLI runtime. Current marketplace payloads ship `dist/cli/index.js` plus `dist/cli-node/index.js`, so this should not appear on a fresh marketplace install. Component CLIs still link normally. | Upgrade or reinstall the marketplace plugin, then start a new Codex session so bootstrap relinks bins. Verify with `npx lazycodex-ai doctor`; use `npx lazycodex-ai <command>` only as a temporary workaround. |
 | `sg` pending / offline | The ast-grep provisioning entry appears in the degraded list and the `ast-grep` skill cannot find `sg` yet — the first download is still running, or it failed while offline. | Start another session (bootstrap retries automatically), or install ast-grep yourself and/or set `OMO_AST_GREP_SG_PATH=/path/to/sg`. Verify with `npx lazycodex-ai doctor`. |
+| `comment-checker` unavailable | `codex plugin add` does not install npm dependencies. An npm install can also leave the optional checker binary unavailable when npm blocks its postinstall script. The first affected edit in each session proceeds with a notice. | Check the LazyCodex install output for blocked install scripts or a checker installation failure. |
 | Proxy limitation | Binary downloads fail behind an HTTP(S) proxy. The logged error says it plainly: the bootstrap downloader "does not tunnel through HTTP(S) proxies in v1; the download was attempted directly." | Run one session on a direct connection, or provide `sg` via `OMO_AST_GREP_SG_PATH`/`PATH`. Verify with `npx lazycodex-ai doctor`. |
 | OpenCode Windows proxy preinstall | OpenCode starts before OMO loads, shows only default agents, or logs `fetch() proxy.url must be a non-empty string` while trying to install `oh-my-openagent@latest`. | Set `HTTP_PROXY`/`HTTPS_PROXY` for the shell that launches OpenCode, then preinstall into OpenCode's Windows config prefix: `npm install oh-my-openagent@latest --prefix "%APPDATA%\\opencode"`. Restart OpenCode and run `bunx oh-my-openagent doctor --json`. |
 
@@ -182,7 +183,9 @@ is adopted once into `~/.omo/agent` (marker `.adopted-from-omo-flat`; sessions, 
 are not copied). If neither branded layout exists, the engine falls back to `~/.senpi/agent`
 without copying it, so an older standalone install keeps working. Set `OMO_CODING_AGENT_DIR` to
 override the location; the legacy `SENPI_*` and `PI_*` variables are still read when the `OMO_*`
-one is unset.
+one is unset. To move everything omo keeps under `~/.omo` (runtime, agent dir, config, account and
+device-service state, caches), for example in an app that bundles its own omo, set `OMO_HOME=<dir>` or
+pass `--omo-home <dir>`; see [the omo home](../reference/omo-home.md).
 
 **Older machines: the global `omo` name is already taken.** oh-my-openagent/oh-my-opencode 4.19.4 and earlier ship their own global `omo` command. A raw `npm i -g omo-ai` on such a machine fails with EEXIST, and a raw `bun add -g --trust omo-ai` succeeds while the old command keeps winning on PATH, so `omo --version` still prints `4.19.4`. `bunx oh-my-openagent install --platform=native` (`npx` without bun) handles it: it removes that one stale `omo` entry (the old package and its other commands stay), installs `omo-ai`, and then verifies `omo --version`. If another `omo` still shadows it, the installer prints the exact `export PATH=...` line to fix the order. When you later remove the old package: `bun remove -g oh-my-openagent` leaves omo-ai's `omo` alone, but `npm uninstall -g oh-my-openagent` deletes every bin name the old package declared, including the `omo` that npm-installed omo-ai now owns, so run `npm i -g omo-ai` again right after it.
 
@@ -200,7 +203,7 @@ one is unset.
      MCP servers   3 will be imported (context7, filesystem, disabled-one); 1 refused (shelly: uses $(...) or a leading !)
      skills        2 will be imported (db-migrate, release-notes); 1 skipped (broken-no-skillmd: no SKILL.md)
      providers     acme -> https://api.acme.example/v1, 2 models (acme-large, acme-small), key from opencode config apiKey - will be imported
-     model choices default kimi-coding/k3; categories deep, quick; agents librarian - will be written
+     model choices default kimi-coding/k3; categories deep, quick; agents explore - will be written
    ...
    OmO sends anonymous usage telemetry (no prompts, code, file paths, or account data) to improve the product.
    The data goes to PostHog in the United States.
@@ -216,7 +219,7 @@ one is unset.
 
    **Custom providers** (`provider.<id>` blocks in those same config files) are next. Each one is written into `~/.omo/agent/models.json` with its base URL, its models and their context/output limits, and its API key goes into `~/.omo/agent/auth.json`, so the first session can select `acme/acme-large`. The `npm` package decides the protocol: `@ai-sdk/openai-compatible` (also what opencode assumes when `npm` is missing) becomes OpenAI-compatible completions, `@ai-sdk/anthropic` becomes Anthropic messages, and `@ai-sdk/openai` becomes OpenAI responses. The key is taken in opencode's own order: `options.apiKey`, else the provider's entry in opencode's `auth.json`, else the single variable its `env` names. `{env:NAME}` becomes the engine's `${NAME}`. A provider that uses any other package, an id omo already serves, a baseURL that is not a fixed URL, or no usable model is reported by name and skipped. A provider id already in `models.json` or a key already in `auth.json` is kept as-is, and both files get a timestamped backup before they are rewritten.
 
-   **Model choices** are written last: opencode's default `model`, its `agent.<name>.model` overrides, and the OpenCode edition's `categories` and `agents` routing (from `oh-my-openagent.json[c]` / `oh-my-opencode.json[c]` in the opencode config dir, the `[opencode]` block of `~/.omo/omo.jsonc`, or the `~/.omo/migration-backup-*-opencode-config/` copy the config migration moved those files to). Provider ids are translated the way the credential import translates them (`kimi-for-coding/k3` becomes `kimi-coding/k3`, `zai-coding-plan/glm-5.2` becomes `zai/glm-5.2`; a model on a provider opencode is signed in to with OAuth goes to the provider setup tells you to `/login` to, so `openai/gpt-5.5` on a ChatGPT login becomes `chatgpt-subscription/gpt-5.5`), and every provider/model is checked against the models the engine serves, including a custom provider this same run carries over. The default model goes into `~/.omo/agent/settings.json` (`defaultProvider` / `defaultModel`, which interactive sessions start on) and into `[native].model_profile` of `~/.omo/omo.jsonc` as a pin, which is what headless and desktop sessions start on instead of the Recommended profile. Categories and agents go into `[native].categories` / `[native].agents` of that file, with `fallback_models` folded into `models`. What cannot be carried is listed in the notes with its reason: an unknown provider or model id, `small_model` (omo has no small-model setting), and an agent name omo has no agent for (omo's agents are `explore`, `librarian`, `plan-consultant`, `plan-reviewer` and the three `omo-native-*` reviewers; opencode's `build` / `plan` and OpenCode-edition agents such as `oracle` are reported, not turned into new agents). A key either file already has, in `[native]` or at the top level, is kept; `omo.jsonc` is edited in place so its comments survive, and gets a timestamped backup first. A second run reports everything as already carried and writes nothing.
+   **Model choices** are written last: opencode's default `model`, its `agent.<name>.model` overrides, and the OpenCode edition's `categories` and `agents` routing (from `oh-my-openagent.json[c]` / `oh-my-opencode.json[c]` in the opencode config dir, the `[opencode]` block of `~/.omo/omo.jsonc`, or the `~/.omo/migration-backup-*-opencode-config/` copy the config migration moved those files to). Provider ids are translated the way the credential import translates them (`kimi-for-coding/k3` becomes `kimi-coding/k3`, `zai-coding-plan/glm-5.2` becomes `zai/glm-5.2`; a model on a provider opencode is signed in to with OAuth goes to the provider setup tells you to `/login` to, so `openai/gpt-5.5` on a ChatGPT login becomes `chatgpt-subscription/gpt-5.5`), and every provider/model is checked against the models the engine serves, including a custom provider this same run carries over. The default model goes into `~/.omo/agent/settings.json` (`defaultProvider` / `defaultModel`, which interactive sessions start on) and into `[native].model_profile` of `~/.omo/omo.jsonc` as a pin, which is what headless and desktop sessions start on instead of the Recommended profile. Categories and agents go into `[native].categories` / `[native].agents` of that file, with `fallback_models` folded into `models`. What cannot be carried is listed in the notes with its reason: an unknown provider or model id, `small_model` (omo has no small-model setting), and an agent name omo has no agent for (omo's agents are `explore`, `plan-consultant`, `plan-reviewer` and the three `omo-native-*` reviewers; opencode's `build` / `plan` and OpenCode-edition agents such as `oracle` are reported, not turned into new agents). A key either file already has, in `[native]` or at the top level, is kept; `omo.jsonc` is edited in place so its comments survive, and gets a timestamped backup first. A second run reports everything as already carried and writes nothing.
    The summary always points at the [agent-model matching guide](./agent-model-matching.md); only when setup found nothing it can import does it also print a ready-to-paste config snippet for a custom endpoint. Apart from the carried-over custom providers and model choices, setup never writes model config for you. After the import, one block of counters (`imported: N`, `mcp-imported: N`, `providers-imported: ...`, `model-choices-carried: ...`) reports what was written.
 
 ## For LLM Agents
@@ -269,7 +272,7 @@ Map their answer to:
    - **no** → `--claude=no`
 
 2. **Do you have an OpenAI/ChatGPT Plus Subscription?**
-   - **yes** → `--openai=yes` (enables OpenAI routes; the `ultrabrain` (max) and `deep` (medium) categories run GPT-6.3 Astra, the `quick` category starts on GPT-6 Luna Fast (low), and the Plan Reviewer starts on GPT-6.3 Astra (xhigh))
+   - **yes** → `--openai=yes` (enables OpenAI routes; the `deep` (medium) category runs GPT-6.3 Astra, the `quick` category starts on GPT-6 Luna Fast (low), and the Plan Reviewer starts on GPT-6.3 Astra (xhigh))
    - **no** → `--openai=no` (default)
 
 3. **Will you integrate Gemini models?**
@@ -407,7 +410,7 @@ bunx oh-my-openagent install \
   ```bash
   bunx oh-my-openagent install --no-tui --platform=both --claude=yes --gemini=no --copilot=no --codex-autonomous
   ```
-- OpenCode + Z.ai for Librarian:
+- OpenCode + Z.ai:
   ```bash
   bunx oh-my-openagent install --no-tui --platform=opencode --claude=yes --gemini=no --copilot=no --zai-coding-plan=yes
   ```
@@ -576,7 +579,6 @@ GitHub Copilot is supported as a **fallback provider** when native providers are
 | **plan-consultant**   | `github-copilot/claude-opus-5-5` (max)     |
 | **plan-reviewer**     | `github-copilot/claude-opus-5-5` (max)   |
 | **explore**           | `github-copilot/claude-haiku-5-5` (medium) |
-| **librarian**         | `github-copilot/claude-haiku-5-5` (medium) |
 
 Copilot acts as a proxy provider, routing requests to underlying models based on your subscription. The main agent keeps running on whatever session model you picked; Copilot-only installs commonly use `github-copilot/claude-opus-5-5` there.
 
@@ -633,12 +635,12 @@ Not all models behave the same way. Understanding "similar" families helps you m
 
 | Model             | Provider(s)                      | Notes                                                                                                       |
 | ----------------- | -------------------------------- | ----------------------------------------------------------------------------------------------------------- |
-| **GPT-6.3 Astra** | openai, chatgpt-subscription, opencode | Default for the Plan Reviewer (xhigh), `ultrabrain` (max), `deep` (medium) and both Obsessive profiles. Native also accepts GPT-6.2 Astra for those categories and profiles. |
+| **GPT-6.3 Astra** | openai, chatgpt-subscription, opencode | Default for the Plan Reviewer (xhigh), `deep` (medium) and both Obsessive profiles. Native also accepts GPT-6.2 Astra for those categories and profiles. |
 | **GPT-6 Astra**   | openai, chatgpt-subscription, github-copilot, opencode | The previous flagship. No builtin chain or profile runs it anymore, so you get it only by naming it in `omo.json`. GitHub Copilot doesn't serve 6.2, so Copilot-only setups reach the plan reviewer through its Claude rung instead. `gpt-6-astra-fast` is the Fast-mode variant. |
 | **GPT-6 Sol**     | openai, chatgpt-subscription, github-copilot, opencode | The GPT-6 workhorse tier and the default for Hephaestus (medium), with GPT-5.6 Sol kept as its fallback rung. Accepts reasoning effort `none` through `max`, no temperature, 1.05M context. `gpt-6-sol-fast` is the Fast-mode variant. |
 | **GPT-6.2 Sol**   | openai, chatgpt-subscription | The `unspecified-low` GPT rung (medium). Its Fast tier is the first Sol rung on the Obsessive · Normal model profile, with plain GPT-6.2 Sol right behind it. Accepts reasoning effort `low` through `max` (no `none` or `minimal`), no temperature. |
 | **GPT-6.1 Sol**   | openai, chatgpt-subscription | The previous Sol: kept right behind the GPT-6.2 Sol rungs in `unspecified-low` and Obsessive · Normal, with GPT-5.6 Sol behind it. Accepts reasoning effort `low` through `max` (no `none` or `minimal`), no temperature, 400K context. |
-| **GPT-6 Luna**    | openai, chatgpt-subscription             | The GPT-6 light tier. `gpt-6-luna-fast` (low) is the OpenAI rung for `explore`, `librarian` and the `quick` category. Same effort ladder and limits as GPT-6 Sol. |
+| **GPT-6 Luna**    | openai, chatgpt-subscription             | The GPT-6 light tier. `gpt-6-luna-fast` (low) is the OpenAI rung for `explore` and the `quick` category. Same effort ladder and limits as GPT-6 Sol. |
 | **GPT-5.6 Sol**   | openai, chatgpt-subscription, github-copilot, opencode | The fallback rung under GPT-6 Sol for Hephaestus. |
 | **GPT-5.6 Terra** | openai, chatgpt-subscription, github-copilot | GPT-5.6 mid-tier. No longer a default for any agent; an optional balanced override.                    |
 | **GPT-5.6 Luna**  | openai, chatgpt-subscription             | GPT-5.6 light tier. Not the `unspecified-low` default: that category starts at `claude-sonnet-5-5 (medium)`, then `xiaomi\|opencode-go/mimo-v2.6-pro (max)`, then `grok-4.7 (xhigh)`, then `glm-5.3 (high)`, then `gpt-6.2-sol` and `gpt-6.1-sol (medium)` on the OpenAI lanes, then `gpt-5.6-sol (medium)`. |
@@ -654,8 +656,8 @@ Not all models behave the same way. Understanding "similar" families helps you m
 | **Gemini 3.6 Flash**       | google, github-copilot, opencode | Fast, good for doc search and light tasks.                  |
 | **MiniMax M3**             | opencode-go                      | Latest MiniMax flagship. Primary utility fallback, ahead of M2.7.   |
 | **MiniMax M2.7**           | opencode-go                      | Fast and smart. Utility fallback for various chains.        |
-| **MiniMax M2.7 Highspeed** | opencode (manual choice)         | Faster utility variant. No longer a built-in Explore or Librarian rung.|
-| **Qwen 3.7 Plus**          | opencode-go                      | 1M context, high-speed reasoning. OpenCode Go utility fallback for Explore and Librarian after GPT-6 Luna Fast and DeepSeek V4.1 Flash. |
+| **MiniMax M2.7 Highspeed** | opencode (manual choice)         | Faster utility variant. No longer a built-in Explore rung.|
+| **Qwen 3.7 Plus**          | opencode-go                      | 1M context, high-speed reasoning. OpenCode Go utility fallback for Explore after GPT-6 Luna Fast and DeepSeek V4.1 Flash. |
 
 **Speed-Focused Models**:
 
@@ -676,12 +678,11 @@ Not all models behave the same way. Understanding "similar" families helps you m
 | ------------------- | ------------------------------------------ | ---------------------------------------------------------------------- |
 | **plan-consultant** | Pre-planning gap analysis for `/ulw-plan`  | anthropic\|github-copilot\|opencode/claude-fable-5-2 (max) → anthropic\|github-copilot\|opencode/claude-fable-5-1 (max) → anthropic\|github-copilot\|opencode/claude-opus-5-5 (max) → opencode-go\|kimi-for-coding\|moonshotai/kimi-k3.1-pro (max) → opencode/kimi-k3 (max) |
 | **plan-reviewer**   | High-accuracy plan review gate             | openai\|chatgpt-subscription/gpt-6.2-astra (xhigh) → openai\|chatgpt-subscription\|opencode/gpt-6.2-astra (high) → anthropic\|github-copilot\|opencode/claude-opus-5-5 (max) → … (full chain in source) |
-| **explore**         | Fast codebase grep                         | kimi-coding\|kimi-for-coding/kimi-for-coding-highspeed (off) → openai\|chatgpt-subscription/gpt-6-luna-fast (low) → anthropic\|github-copilot/claude-haiku-5-5 (medium) → deepseek/deepseek-flash (max) → opencode-go\|bailian-coding-plan/qwen3.7-plus → opencode-go/minimax-m2.7 |
-| **librarian**       | Docs/code search                           | (same chain as `explore`)                                              |
+| **explore**         | Code, docs, web and GitHub research        | kimi-coding\|kimi-for-coding/kimi-for-coding-highspeed (off) → openai\|chatgpt-subscription/gpt-6-luna-fast (low) → anthropic\|github-copilot/claude-haiku-5-5 (medium) → deepseek/deepseek-flash (max) → opencode-go\|bailian-coding-plan/qwen3.7-plus → opencode-go/minimax-m2.7 |
 
-`explore` and `librarian` trade intelligence for speed. Don't "upgrade" them to Opus; it wastes money without improving results.
+`explore` favors speed. Keep it on a fast model for frequent searches.
 
-**Categories** route execution work to the category worker, a fresh worker session configured by the category's model and skills. `task(category: "architect")` is the architect consult lane for architecture and debugging questions; `deep`, `ultrabrain`, `quick`, `unspecified-low`, `unspecified-high`, `visual-engineering`, `artistry`, and `writing` cover the rest. Their chains live in `packages/senpi-task/src/category/fallback-chains.ts` and are summarized in [Agent Model Matching](./agent-model-matching.md).
+**Categories** route execution work to the category worker, a fresh worker session configured by the category's model and skills. `task(category: "architect")` is the architect consult lane for architecture and debugging questions; `deep`, `quick`, `unspecified-low`, `unspecified-high`, `visual-engineering`, and `unspecified-low` cover the rest. Their chains live in `packages/senpi-task/src/category/fallback-chains.ts` and are summarized in [Agent Model Matching](./agent-model-matching.md).
 
 #### Why different models need different prompts
 
@@ -710,7 +711,7 @@ If the user wants to override which model a curated agent or category uses, edit
 
 **GLM 5.2 as the session model:** GLM 5.2 gets the GLM-calibrated prompt preset because its model ID is recognized as GLM. It still has less maintainer validation than Claude or Kimi.
 
-**Dangerous overrides** (no prompt support): main agent → GPT models without a preset (presets cover the GPT-6 family and the GPT-5 line through 5.6); `explore` → Opus (massive cost waste); `librarian` → Opus (same).
+**Dangerous overrides** (no prompt support): main agent → GPT models without a preset (presets cover the GPT-6 family and the GPT-5 line through 5.6); `explore` → Opus (high cost).
 
 #### Optional: community model-management tools
 
@@ -767,8 +768,7 @@ The Light edition does not ship this agent roster; it ships separate Codex-nativ
 - **The Ultrawork Planner** (`/ulw-plan`): interviews you and writes a decision-complete work plan before code is written.
 - **`/ulw-execute`**: the main agent executes the approved work plan in the same session.
 - **The category worker**: a fresh worker session configured by the category's model and skills; `task(category: "architect")` is the architect consult lane for architecture and debugging questions.
-- **`explore`**: fast codebase grep.
-- **`librarian`**: external docs/code search.
+- **`explore`** (`explorer` in Codex): read-only research with local file references, official documentation URLs and commit-pinned GitHub links.
 - **`plan-consultant`**: pre-planning consultant; analyzes the request for hidden intent and gaps before the plan is written.
 - **`plan-reviewer`**: high-accuracy plan reviewer.
 
@@ -807,7 +807,7 @@ Skip this section if `--platform=opencode`. Otherwise, the user installed the **
 - **Plugin cache:** `~/.codex/plugins/cache/sisyphuslabs/omo/<version>/`
 - **Codex marketplace snapshot:** `~/.codex/.tmp/marketplaces/sisyphuslabs/` (local marketplace metadata and bundled source snapshot)
 - **User-linked component binaries:** `lazycodex-executor-verify`, `omo-comment-checker`, `omo-git-bash-hook`, `omo-lsp`, `omo-rules`, `omo-ulw-execute-continuation`, `omo-telemetry`, `omo-ulw-loop`, `omo-ultrawork`, `ulw`, and `ulw-loop` in `~/.local/bin` (or under `$CODEX_LOCAL_BIN_DIR` if set). `teammode` runs through skill, hook, and script surfaces rather than a user-linked executable. The top-level `omo-agent-toolkit` command belongs to the shared oh-my-openagent launcher, not a Codex component.
-- **Codex agent roles:** `~/.codex/agents/{lazycodex-clone-fidelity-reviewer,lazycodex-code-reviewer,lazycodex-gate-reviewer,lazycodex-qa-executor,lazycodex-worker-low,lazycodex-worker-medium,lazycodex-worker-high,explorer,librarian,metis,momus,plan}.toml` (there is no `lazycodex-executor` agent TOML; executor completion is handled by the `lazycodex-executor-verify` hook/bin), copied from the bundled plugin snapshot, so they keep resolving when Codex prunes old plugin-cache versions or temporary marketplace state <!-- retired-name-allowed -->
+- **Codex agent roles:** `~/.codex/agents/{lazycodex-clone-fidelity-reviewer,lazycodex-code-reviewer,lazycodex-gate-reviewer,lazycodex-qa-executor,lazycodex-worker-low,lazycodex-worker-medium,lazycodex-worker-high,explorer,metis,momus,plan}.toml` (there is no `lazycodex-executor` agent TOML; executor completion is handled by the `lazycodex-executor-verify` hook/bin), copied from the bundled plugin snapshot, so they keep resolving when Codex prunes old plugin-cache versions or temporary marketplace state <!-- retired-name-allowed -->
 - **Codex agent roles:** `~/.codex/agents/*.toml` copied from the bundled plugin snapshot (there is no `lazycodex-executor` agent TOML; executor completion is handled by the `lazycodex-executor-verify` hook/bin), so they keep resolving when Codex prunes old plugin-cache versions or temporary marketplace state
 - **Codex config edits:** `~/.codex/config.toml` gained `[features] plugins = true`, `[features] plugin_hooks = true`, `[features.multi_agent_v2] max_concurrent_threads_per_session = 16` (and, when MultiAgentV2 is not preferred, `[agents] max_threads = 1000`), `[marketplaces.sisyphuslabs]` pointing at `~/.codex/plugins/cache/sisyphuslabs`, `[plugins."omo@sisyphuslabs"]`, plugin MCP policy blocks, SHA256-pinned `[hooks.state."omo@sisyphuslabs:..."]` entries, and optionally autonomous permission settings if accepted.
 
@@ -878,7 +878,7 @@ Member eligibility:
 
 - **The lead is the current session.** Don't declare a lead member.
 - **Members** are either `category` members (a resolvable category; `prompt` required) or `subagent_type` members naming a user-defined agent.
-- **Rejected at parse**: the curated read-only agents (`explore`, `librarian`, `plan-consultant`, `plan-reviewer`) and the ulw-loop reviewer trio (`omo-native-code-reviewer`, `omo-native-qa-executor`, `omo-native-gate-reviewer`); the pre-rename `omo-senpi-code-reviewer`, `omo-senpi-qa-executor` and `omo-senpi-gate-reviewer` spellings still resolve. Delegate to them through the `task` tool instead.
+- **Rejected at parse**: the curated read-only agents (`explore`, `plan-consultant`, `plan-reviewer`) and the ulw-loop reviewer trio (`omo-native-code-reviewer`, `omo-native-qa-executor`, `omo-native-gate-reviewer`); the pre-rename `omo-senpi-code-reviewer`, `omo-senpi-qa-executor` and `omo-senpi-gate-reviewer` spellings still resolve. Delegate to them through the `task` tool instead.
 
 Two skills already ride on top of Team Mode:
 
@@ -920,7 +920,7 @@ Every agent, hook, skill, MCP, command, and tool is configurable via `disabled_*
 
 ```jsonc
 {
-  "disabled_agents": ["librarian"],
+  "disabled_agents": ["explore"],
   "disabled_hooks": ["goal", "keyword-detector"],
   "disabled_skills": ["playwright"],
   "disabled_mcps": ["grep_app"],

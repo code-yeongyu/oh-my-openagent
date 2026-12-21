@@ -28,23 +28,31 @@ gh workflow run publish.yml --ref dev -f source_sha=<full-40-hex-sha> -f bump=pa
 
 The pin must be an ancestor of `origin/dev`, contain `origin/master`, and have green CI at that exact SHA. Before writing anything, the parent also runs the pin's own admission helper as the tagged child will; a pin older than #16566 (whose child requires the stamp on `dev`) is refused there with nothing written. The workflow stamps the version on the pin, reproduces the stamp's bytes, publishes the stamp as `release/v<version>` (create-only), tags it, and dispatches the tagged child that publishes. The child admits the stamp because its first parent is the pin; the stamp never has to reach `dev`. A merge to `dev` during the run therefore cannot change or stop it.
 
-After the release, `land-release-state` rebuilds the stamp on the current `dev` tip and opens the `release/v<version>-source-state` pull request with auto-merge armed. Nothing in this release waits on it, but the next pinned release does: `release` fast-forwards `master` to the tag, and admission refuses a pin that does not contain `master`, so the next release can be cut only from a `dev` commit at or after the landing's merge. When `land-release-state` fails, times out or is cancelled, `landing-alert` files one issue; land it as below.
+After publication, `land-release-state` wakes `refresh-release-state.yml` on `dev`. A push to `dev` and a promotion to stable wake the same workflow. Publication does not wait for the landing. The next **stable** pin must contain the tag mirrored to `master`; a beta can proceed while that ancestry is missing.
 
 `dry_run=true` stops before any branch, tag, CI dispatch or pull request, after reproducing the stamp and rebuilding its `dev` landing. `pin-ci` reuses a finished green release-ci run or leaves the gate to the pin's own `dev` push run. A tagged child (`prepared_release_sha`) refuses `dry_run`.
 
 The publish gate reuses the pin's CI only if `release-state-paths.mjs --check-stamp` verifies the delta; otherwise it requires successful CI at the stamp SHA.
 
-### Landing a release by hand
+### Recovering a stalled landing
 
-When the release-state pull request did not open or did not merge:
+If a landing did not open or stopped moving, inspect **Refresh release-state landing**. Fix the reported cause, then request a fresh reconciliation:
 
-1. Rerun the failed `land-release-state` job of the tagged child run; it rebuilds the stamp on the current `dev` tip and reopens the pull request.
-2. If that cannot succeed, merge the tag into `dev` on a branch, rebuild the stamp's regenerated paths there (`bash .github/scripts/release-state-stamp.sh` via `apply_release_stamp`), and open it as `release: v<version>`.
-3. Once it has merged, the next pinned release can use any `dev` commit at or after that merge.
+```bash
+gh workflow run refresh-release-state.yml --ref dev
+```
+
+Do not merge the tag or edit `CHANGELOG.md` or package logs by hand. The workflow reads published releases and the current Git graph on every run. It can recover a missing PR, so the order of wake-ups does not matter. It prioritizes the missing `master` ancestor and arms only one `release/v<version>-source-state` PR at a time. A moved branch lease causes a new plan, not an unconditional force push.
+
+The landing has two parents: `dev` and the published stamp. It replays intervening cuts in their landing order and compares the original fragment bytes and rendered logs. Only unconsumed fragments from this cut are added. A newer release rebuilds versioned artifacts on `dev` but keeps its published schemas. An older release never rolls back versions, bundles, locks or schemas. If every fragment is already accounted for, it lands the missing mirror ancestry with exactly the `dev` tree, or closes a superseded non-mirror PR with the per-fragment proof.
+
+If the workflow warns that it left an older PR untouched, inspect that PR separately. Its tag is not in the history of `master` and none of its cut fragments are pending, but the workflow could not prove it was safe to close. The warning does not block an independent mirror landing. An unexplained change to a required stamp or a pending fragment still stops the workflow.
 
 ## Beta channel and promotion
 
-Every `ci.yml` push run on `dev` that ends green starts `publish.yml` with `channel=beta` and `source_sha` set to that commit (job `beta-from-green-dev`). A beta is an ordinary pinned release whose version is the next unused `X.Y.Z` (the highest stable version ever published, plus one), published on the `beta` dist-tag of every package. It stands on the green push run that triggered it and dispatches no CI of its own. It takes no Latest badge and does not move `master`. Every publish run shares one concurrency group (#13149): one runs, and only the newest pending run waits behind it, so a burst of green commits collapses to the newest. A stable dispatch made while a beta is pending can be superseded by a later beta; promote a beta instead. A red beta opens one `Beta publish is red` issue, and the next green beta closes it.
+A green `ci.yml` push run on `dev` wakes the beta selector. The selector and the 15-minute sweep share one pending slot, separate from the release queue. Both select the **current** `dev` head if its own push CI is green, even when an older run finished last. They skip a commit that already has a `beta-release` status, is included in the latest stable release, or has no changelog fragments. If any release is in flight, including a pending stable release, the next sweep checks again. If the head moves or its CI stops being green before dispatch, the new head must pass all checks itself.
+
+The selector dispatches `publish.yml` with `channel=beta` and the checked `source_sha`. Stable and beta builds still share the release lock on the same ref. A beta runs its own pinned CI and publishes the next unused `X.Y.Z` on each package’s `beta` dist-tag. It takes no Latest badge and does not move `master`. Check the `beta-release` status on the selected commit for the result, not the trigger’s green check. A red beta opens one `Beta publish is red` issue, and the next green beta closes it.
 
 Promote a beta to stable with one dispatch; nothing is rebuilt:
 
@@ -80,7 +88,7 @@ What the run does:
 1. `gate-reuse` admits it: the actor and triggering actor hold admin or maintain, the reason and incident are set, the base tag (default: npm `latest` of `omo-ai`) is published, and every PR is merged into `dev` with its merge commit on `dev`. It refuses `source_sha`, `lazycodex_only` and operator darwin artifacts alongside. `pin-ci` and the CI wait do not run.
 2. `prepare-release-state` builds the source on `hotfix/v<version>`: the base tag, each merge commit cherry-picked in merge order (`-m 1`), and the release tooling (`publish.yml`, `publish-platform.yml`, `installer-mirror.yml`, `.github/scripts/`, `script/release-*`) from the dispatch commit, all through `script/release-emergency.mjs`. A conflict only in files the stamp regenerates (committed bundles, lockfiles) takes the pick's side; the stamp rebuilds them. The workflow's own stamp procedure stamps it, gitleaks scans `base..HEAD`, and the stamp is pushed. No release-state PR is opened and nothing waits for `dev` before the publish.
 3. The tagged child repeats the admission and proves its tree is exactly the base, the picks, the release tooling and a release stamp (`release-emergency.mjs check-delta`). Then `publish-platform` (builds, per-platform smoke, signing and notarization), `publish-main`, `publish-wrapper`, the GitHub release, `registry-wait`, `post-publish-verify` and the installer mirror run as for every release.
-4. After the release, without gating it: `land-release-state` lands the stamp on `dev` as the release-state PR (the same landing a pinned release uses) and arms auto-merge, and `emergency-verify` runs the full `ci.yml` matrix on `hotfix/v<version>`. Either one files an issue when it fails.
+4. After the release, without gating it: `land-release-state` wakes the same reconciler as a pinned release (it checks the original picks on `dev`), and `emergency-verify` runs the full `ci.yml` matrix on `hotfix/v<version>`. Either one files an issue when it fails.
 
 A pick that does not apply stops the run before anything is pushed. Then add the merged PRs the fix builds on to `emergency_prs`, or release a green `dev` commit through `source_sha` (above). A fix that needs a new senpi version ships by picking its merged pin PR along with it.
 

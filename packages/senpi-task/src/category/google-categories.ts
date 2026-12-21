@@ -95,34 +95,11 @@ Visual state is not text: after each change, render or screenshot the affected s
 </OBSERVE_EACH_CHANGE>
 </Category_Context>`
 
-const ARTISTRY_CATEGORY_PROMPT_APPEND = `<Category_Context>
-You are working on HIGHLY CREATIVE / ARTISTIC tasks.
-
-Artistic genius mindset:
-- Push far beyond conventional boundaries
-- Explore radical, unconventional directions
-- Surprise and delight: unexpected twists, novel combinations
-- Rich detail and vivid expression
-- Break patterns deliberately when it serves the creative vision
-
-Approach:
-- Generate diverse, bold options first
-- Embrace ambiguity and wild experimentation
-- Balance novelty with coherence
-- This is for tasks requiring exceptional creativity
-</Category_Context>`
-
 export const GOOGLE_CATEGORIES = [
   {
     name: "visual-engineering",
-    config: { model: `google/${LATEST_MODEL_BY_FAMILY.geminiPro}`, variant: "low" },
+    config: { model: `anthropic-subscription/${LATEST_MODEL_BY_FAMILY.claudeFable}`, variant: "max" },
     description: "Visual design, UI/UX, frontend, styling, animation, and design systems",
     promptAppend: VISUAL_CATEGORY_PROMPT_APPEND,
-  },
-  {
-    name: "artistry",
-    config: { model: `anthropic/${LATEST_MODEL_BY_FAMILY.claudeFable}`, variant: "max" },
-    description: "Complex problem-solving with unconventional, creative approaches - beyond standard patterns",
-    promptAppend: ARTISTRY_CATEGORY_PROMPT_APPEND,
   },
 ] satisfies readonly BuiltinCategoryDefinition[]

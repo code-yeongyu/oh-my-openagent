@@ -2,6 +2,13 @@ name: Computer live macOS probe
 
 on:
   workflow_dispatch:
+    inputs:
+      probe:
+        description: "spaces: synthetic placement replay only; live: existing live probe suite"
+        type: choice
+        options: [live, spaces]
+        default: live
+        required: true
   pull_request:
     branches: [master, dev]
     paths:
@@ -31,21 +38,37 @@ jobs:
 
       - uses: oven-sh/setup-bun@v2
         with:
-          bun-version: "1.4.4"
+          bun-version: "1.5.0"
+
+      - name: Replay synthetic placement fixtures only
+        if: inputs.probe == 'spaces'
+        shell: bash
+        env:
+          PROBE_IMAGE: ${{ matrix.os }}
+        run: |
+          set -euo pipefail
+          test "$RUNNER_ENVIRONMENT" = github-hosted
+          scratch=$(mktemp -d "$RUNNER_TEMP/p1.XXXXXX")
+          trap 'rm -rf "$scratch"' EXIT
+          cp script/qa/computer/probes/hosted-macos-{spaces,spaces-grade,spaces-grade.test,live-ledger,live-ledger.test}.ts "$scratch/"
+          cd "$scratch"
+          bun test ./hosted-macos-spaces-grade.test.ts ./hosted-macos-live-ledger.test.ts
+          bun ./hosted-macos-spaces.ts | tee -a "$GITHUB_STEP_SUMMARY"
 
       - name: Probe live accessibility, input and capture
+        if: inputs.probe == 'live'
         env:
           PROBE_IMAGE: ${{ matrix.os }}
         run: bun script/qa/computer/probes/hosted-macos-live.ts --out "$RUNNER_TEMP/hosted-macos-live"
 
       - name: Probe pid-routed delivery (P2 matrix)
-        if: always()
+        if: always() && inputs.probe == 'live'
         env:
           PROBE_IMAGE: ${{ matrix.os }}
         run: bun script/qa/computer/probes/hosted-macos-live.ts --pid-route --out "$RUNNER_TEMP/hosted-macos-live-pid-route"
 
       - name: Upload pid-route matrix
-        if: always()
+        if: always() && inputs.probe == 'live'
         uses: actions/upload-artifact@v7
         with:
           name: hosted-macos-pid-route-${{ matrix.os }}
@@ -53,7 +76,7 @@ jobs:
           if-no-files-found: error
 
       - name: Upload ledger fragment
-        if: always()
+        if: always() && inputs.probe == 'live'
         uses: actions/upload-artifact@v7
         with:
           name: hosted-macos-live-${{ matrix.os }}
@@ -61,7 +84,7 @@ jobs:
           if-no-files-found: error
 
       - name: Write job summary
-        if: always()
+        if: always() && inputs.probe == 'live'
         shell: bash
         env:
           JOB_SUMMARY_TITLE: Hosted macOS live probe (${{ matrix.os }})
@@ -75,7 +98,7 @@ jobs:
   ledger:
     name: hosted macos live ledger
     needs: [probe]
-    if: always() && github.event_name != 'pull_request'
+    if: always() && github.event_name != 'pull_request' && inputs.probe == 'live'
     runs-on: ${{ github.repository == 'code-yeongyu/oh-my-openagent' && (github.event_name != 'pull_request' || github.event.pull_request.head.repo.full_name == github.repository) && 'instabox-small' || 'ubuntu-26.04' }}
     timeout-minutes: 10
     steps:
@@ -83,7 +106,7 @@ jobs:
 
       - uses: oven-sh/setup-bun@v2
         with:
-          bun-version: "1.4.4"
+          bun-version: "1.5.0"
 
       - uses: actions/download-artifact@v8
         with:

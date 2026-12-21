@@ -6,11 +6,8 @@
   // The main agent runs on your session model; these blocks tune the workers it delegates to.
 
   "agents": {
-    // Rapid codebase navigation
+    // Fast codebase navigation and docs lookup
     "explore": { "model": "openai/gpt-6-luna-fast", "reasoning": "low" },
-
-    // Fast docs lookup
-    "librarian": { "model": "openai/gpt-6-luna-fast", "reasoning": "low" },
 
     // Pre-planning consultant: minimal overhead for coding plans
     "plan-consultant": { "model": "anthropic/claude-sonnet-5" },
@@ -43,6 +40,5 @@
     "deep": { "model": "openai/gpt-6.3-astra", "reasoning": "medium" },
 
     // Hard reasoning problems
-    "ultrabrain": { "model": "openai/gpt-6.3-astra", "reasoning": "max" },
   },
 }

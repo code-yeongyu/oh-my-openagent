@@ -74,6 +74,10 @@ While OmO accounts are not open to everyone, these are the only forms of `omo lo
 
 A Linux machine with no Secret Service keyring, or with a locked one, cannot store the sign-in: omo reports the store as unavailable or locked and saves nothing. A Mac whose login keychain stays locked can use OmO's own keychain; see [`omo account store`](#omo-account-store-macos-opt-in) below.
 
+**Upgrading from a legacy sign-in.** An older build saved credentials in `~/.omo/credentials.json`. When omo finds and removes that file, an interactive session asks you once to review your devices and run `omo login` again. Commands, scripts and redirected sessions remove the file silently. There is no reminder on a later launch.
+
+Deleting the file does not sign the old device out on the service. Review the devices on your account and revoke any affected device. If you are already signed in on this computer, follow the `omo logout` instructions above before signing in again.
+
 If the credential store fails while `omo logout` reads it (a locked or stalled keyring), the command stops after that one store call: nothing is cleared, the message says the store could not be read, and the exit code is 9 (native storage failure), the same code `omo account` uses for a storage failure. Nothing else about the stored sign-in changes; run `omo logout` again once the keyring answers.
 
 Before it prints a code, `omo login` checks that the OmO service answers, so an unreachable service fails at once.
@@ -99,6 +103,9 @@ diagnostics go to stderr.
 | 7 | Keychain locked: `{"keychain":"locked"}` |
 | 8 | Keychain unavailable: `{"keychain":"unavailable"}` |
 | 9 | Native storage failure or timeout: `{"error":"store-unavailable"}` |
+| 10 | Signed out by an explicit `omo logout` on this machine |
+| 11 | The unlocked store refused to delete the sign-in: `{"keychain":"delete-refused","osStatus":<code>}` (`osStatus` when the store reported one); remove the `omo-cli` item by hand (Keychain Access on macOS) |
+| 12 | The account has not accepted the current Terms: `{"terms":"not_accepted"}`. The sign-in is kept; accept the Terms on your OmO account page, then retry |
 
 `omo account show` prints one JSON object and does not refresh the sign-in. A signed-in object includes `refreshState`:
 
@@ -112,9 +119,10 @@ diagnostics go to stderr.
 
 - `enable` creates `~/Library/Application Support/OmO/credential-keychain/`: a `0700` folder holding the keychain and its random key (`0600`), excluded from Time Machine. If the login keychain holds a sign-in omo can read without a dialog, it is copied, read back, the store is activated, and only then is the login copy removed. If the login keychain is locked, the store starts empty and `omo login` signs in to it.
 - `disable` copies the sign-in back to the login keychain, reads it back, deactivates the store and erases it. It refuses and changes nothing while the login keychain is locked. `--discard` erases the store without moving anything back, and only when signed out (`omo logout` first). A damaged store (one omo refuses) is turned off by `--discard` and its folder is left for you to delete.
-- `status` prints `{"store":"omo"|"login","state":"absent"|"inactive"|"active","path":...}`.
+- `status` prints `{"store":"omo"|"login","state":"absent"|"inactive"|"active","path":...}`. A store folder this user cannot read (for example one whose mode was changed to `000`) is `{"store":"omo","state":"unreadable","path":...,"error":"store-unreadable"}` with exit 9 and the fix on stderr; it is never reported as the login keychain.
+- `disable` against a login keychain that is missing or cannot be written (a user who never logged in at the screen has none) refuses the same way as a locked one: nothing is changed and the store stays in use.
 
-While the store is active, the CLI, the desktop runtime and the device service use it for every read, write and refresh, with no keychain dialog. the sign-in never touches the login keychain, and omo never changes the keychain search list or the default keychain. A damaged store (wrong owner or mode, a symlink, a bad key) is refused by name and never falls back to the login keychain. `omo doctor` prints a `credential store` line when the store exists.
+While the store is active, the CLI, the desktop runtime and the device service use it for every read, write and refresh, with no keychain dialog. the sign-in never touches the login keychain, and omo never changes the keychain search list or the default keychain. A damaged store (wrong owner or mode, a symlink, a bad key) is refused by name and never falls back to the login keychain. That includes a store folder this user cannot read: every account read and write refuses with the folder's path (`omo account show` and `omo account token` exit 9 with `{"error":"store-unavailable","store":"omo"}`, `omo whoami` prints the refusal), and the user never appears signed out. `omo doctor` prints a `credential store` line when the store exists.
 
 Trade-off: the key sits beside the keychain with owner-only permissions. Other macOS users cannot read it. Anything running as you can, and a backup or disk image taken without FileVault exposes the sign-in; other backup tools copy the key and the keychain together. A restored Mac needs `omo login` again. An OmO desktop app older than this protocol keeps using the login keychain, so update it too.
 
@@ -195,7 +203,7 @@ Subscription flags (`--claude`, `--openai`, etc.) only apply when `--platform` i
 
 ### Telemetry and opt-out
 
-Anonymous telemetry uses PostHog with a SHA-256 hash of a random install id created on the computer. Two streams exist:
+Anonymous telemetry uses PostHog. The once-a-day activity events are keyed by a SHA-256 hash of the identifier the operating system assigns to the computer (macOS hardware UUID, Linux `/etc/machine-id`, Windows `MachineGuid`, behind a fixed OmO prefix), and also carry `install_hash`, the SHA-256 hash of a random install id created on the computer, with `id_scheme` naming which one is the distinct id. Without a readable system identifier, or with `OMO_TELEMETRY_DEVICE_ID=off`, the install hash is the distinct id. Two streams exist:
 
 - `omo_daily_active`: fired by the main plugin when it loads (`reason: "plugin_loaded"`) and by `oh-my-openagent run` (`reason: "run_started"`).
 - `omo_codex_daily_active`: fired by `omo-agent-toolkit install --platform=codex` or `--platform=both` (`reason: "install_completed"`) and by the Codex plugin's `SessionStart` hook on every Codex session (`reason: "session_start"`). Both sources share the same UTC-day deduplication, so daily/weekly/monthly active counts reflect real Codex usage, not just install events.
@@ -307,7 +315,7 @@ bunx oh-my-openagent run <message>
 2. `OPENCODE_DEFAULT_AGENT`
 3. `default_run_agent` in plugin config
 
-`--agent` accepts config keys (`sisyphus`, `prometheus`) and remapped display names (`Sisyphus - ultraworker`). Builtin categories (`quick`, `deep`, `ultrabrain`, `unspecified-high`, and the others used by `task(category=...)`) are not CLI agents; `oh-my-openagent run --agent quick` errors with the runnable names.
+`--agent` accepts config keys (`sisyphus`, `prometheus`) and remapped display names (`Sisyphus - ultraworker`). Builtin categories (`quick`, `deep`, `unspecified-high`, and the others used by `task(category=...)`) are not CLI agents; `oh-my-openagent run --agent quick` errors with the runnable names.
 
 `opencode run --agent` does exact-key lookup in the host. Prefer `oh-my-openagent run --agent`, or pass the remapped display name. Unknown host `--agent` values should fail closed (see the OpenCode CLI).
 

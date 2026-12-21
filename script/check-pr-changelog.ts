@@ -11,7 +11,8 @@ import {
   judgeReleaseStateLanding,
   parseLandedPr,
 } from "./release-state-landing.ts"
-import { matchesOverlappingRelease } from "./overlapping-release.ts"
+import { projectRelease, verifyProjection } from "./overlapping-release.ts"
+import { olderLandingRefusals } from "./release-state-paths.mjs"
 import { checkReleaseWrittenSchemas } from "./release-written-schemas.ts"
 
 function run(): number {
@@ -21,9 +22,9 @@ function run(): number {
   const actor = process.env["CHANGELOG_GATE_ACTOR"] ?? ""
   const prRaw = process.env["CHANGELOG_GATE_PR"] ?? ""
   const labels: readonly string[] = JSON.parse(process.env["CHANGELOG_GATE_LABELS"] ?? "[]")
-  // The release-state PR is what only publish.yml produces: a release branch pushed to this repository
-  // (CHANGELOG_GATE_RELEASE) carrying publish.yml's own title/body/branch marker (#10709). Its author is NOT part of it:
-  // publish.yml reuses whatever open PR sits on its fixed branch, so whoever opened that PR first decides nothing (#11704).
+  // The release-state PR is what only the release-state reconciler produces: a release branch pushed to this repository
+  // (CHANGELOG_GATE_RELEASE) carrying the release title/body/branch marker (#10709). Its author is NOT part of it:
+  // An existing PR can be refreshed on its fixed branch. Its original author decides nothing (#11704).
   const releaseTag =
     process.env["CHANGELOG_GATE_RELEASE"] === "1" && GATE_CONFIG.releaseBranchPattern.test(branch)
       ? releaseStateTag({
@@ -35,7 +36,13 @@ function run(): number {
   if (!base) throw new Error("missing CHANGELOG_GATE_BASE")
   if (prRaw && !/^\d+$/.test(prRaw)) throw new Error("CHANGELOG_GATE_PR must be a PR number")
   const prNumber = prRaw ? Number(prRaw) : 0
-  const git = (...args: string[]) => execFileSync("git", args, { encoding: "utf-8", maxBuffer: 32 * 1024 * 1024 })
+  const git = (...args: string[]) =>
+    execFileSync("git", args, {
+      encoding: "utf-8",
+      maxBuffer: 32 * 1024 * 1024,
+      stdio: ["ignore", "pipe", "pipe"],
+      windowsHide: true,
+    })
   fetchBaseIfMissing((args) => git(...args), base)
   const resolveBaseBranch = (): string | null => {
     if (!baseRef) return null
@@ -102,7 +109,7 @@ function run(): number {
   const isReleaseWorkflow = releaseTag !== null || landing?.landing === true
   // CI checks out refs/pull/<n>/merge: the PR merged into the base tip. There the release owes the fragments at its
   // cut (the PR side's merge base), and fragments the base gained after the cut belong to the next release (#11554).
-  // publish.yml also opens the landing itself as the release PR. Once dev merges into that branch its
+  // The reconciler opens the landing itself as the release PR. Once dev merges into that branch its
   // merge base moves, but the published tag still identifies the original cut (#16661).
   let cut = mergeBase
   let postCutBase: string | undefined
@@ -112,19 +119,48 @@ function run(): number {
       !pin ||
       otherParent ||
       (prHead && prHead !== head && prHead !== prSide) ||
-      !isAncestor(pin, mergeBase) ||
       !isAncestor(publishedStamp, prHead || head) ||
       isAncestor(publishedStamp, mergeBase)
     ) {
       console.log(`changelog-gate: FAIL - ${releaseTag} is not a published stamp from this base in the PR history`)
       return 1
     }
+    const baseVersion = JSON.parse(git("show", `${mergeBase}:package.json`)).version
     if (
-      landingGit.changelogDiff(pin, publishedStamp) !== landingGit.changelogDiff(mergeBase, head) &&
-      !(releaseTag && matchesOverlappingRelease(git, pin, publishedStamp, mergeBase, head, releaseTag))
+      releaseTag &&
+      (!isAncestor(pin, mergeBase) ||
+        (typeof baseVersion === "string" && Bun.semver.order(releaseTag.slice(1), baseVersion) < 0) ||
+        landingGit.changelogDiff(pin, publishedStamp) !== landingGit.changelogDiff(mergeBase, head))
     ) {
-      console.log(`changelog-gate: FAIL - release notes differ from the published stamp ${releaseTag}`)
-      return 1
+      try {
+        const proof = projectRelease(git, publishedStamp, mergeBase, releaseTag)
+        verifyProjection(git, mergeBase, head, proof.expected)
+        if (proof.older) {
+          const errors = olderLandingRefusals(mergeBase, head, proof)
+          if (errors.length) throw new Error(errors.join(", "))
+          if (!proof.remaining.length) {
+            const parents = landingGit.parents(prHead || head)
+            if (
+              parents.length !== 2 ||
+              parents[0] !== mergeBase ||
+              parents[1] !== publishedStamp ||
+              !isAncestor(publishedStamp, "refs/remotes/origin/master") ||
+              olderLandingRefusals(mergeBase, prHead || head, proof).length
+            ) {
+              throw new Error("not an ancestry-only mirror landing")
+            }
+            console.log(
+              `changelog-gate: PASS - ${releaseTag} mirror ancestry, ${proof.coverage.length} proven fragments, unchanged base tree`,
+            )
+            console.log("changelog-gate: package logs PASS - unchanged base tree")
+            return 0
+          }
+        }
+      } catch (error) {
+        console.log(`changelog-gate: FAIL - release notes differ from the published stamp ${releaseTag}`)
+        console.error(error instanceof Error ? error.message : error)
+        return 1
+      }
     }
     cut = pin
     postCutBase = mergeBase
@@ -143,17 +179,23 @@ function run(): number {
     postCutBase = baseSide
   }
   // A rejected stamp needs no file inventory or manifest reads. Keep those Git processes off its failure path.
-  const list = (filter: string) =>
-    git("diff", "--no-renames", "--name-only", "--diff-filter=" + filter, "-z", mergeBase, head)
-      .split("\0")
-      .filter(Boolean)
+  // Collect added/modified/deleted paths in one diff and reuse the head/merge-base trees for fragments and existence
+  // checks so Windows does not pay redundant git.exe spawns per invocation (#17219).
+  const [addedFiles, modifiedFiles, deletedFiles]: [string[], string[], string[]] = [[], [], []]
+  const byCode: Record<string, string[]> = { A: addedFiles, M: modifiedFiles, D: deletedFiles }
+  const diffTokens = git("diff", "--no-renames", "--name-status", "-z", mergeBase, head).split("\0")
+  for (let i = 0; i + 1 < diffTokens.length; i += 2) {
+    const filePath = diffTokens[i + 1]
+    if (filePath) byCode[diffTokens[i] ?? ""]?.push(filePath)
+  }
+  const treeFiles = (rev: string) => git("ls-tree", "-r", "--name-only", "-z", rev).split("\0").filter(Boolean)
+  const headTree = treeFiles(head)
+  const baseTree = mergeBase === head ? headTree : treeFiles(mergeBase)
+  const [headSet, baseSet] = [new Set(headTree), mergeBase === head ? undefined : new Set(baseTree)]
   // User-facing means shipped, at either end of the diff (#10841): the manifests' files/bin, build generators and binary
   // crates decide, so a test helper or a CI script needs no fragment while a removed shipped file still does.
-  const policyAt = (rev: string) =>
-    shippingPolicy(git("ls-tree", "-r", "--name-only", "-z", rev).split("\0").filter(Boolean), (path) =>
-      git("show", `${rev}:${path}`),
-    )
-  const shipped = [policyAt(head), policyAt(mergeBase)]
+  const policyAt = (rev: string, files: string[]) => shippingPolicy(files, (path) => git("show", `${rev}:${path}`))
+  const shipped = [policyAt(head, headTree), policyAt(mergeBase, baseTree)]
   // The vendored rules also match the PR author against releaseActors. Here the marker is the release identity, so the
   // author of a marked release PR is its release actor, and no account list exists for anyone to grow.
   const policy = {
@@ -161,20 +203,11 @@ function run(): number {
     releaseActors: isReleaseWorkflow ? [actor] : [],
     isUserFacing: (path: string) => shipped.some((at) => isShippedPath(path, at)),
   }
-  const addedFiles = list("A")
-  const modifiedFiles = list("M")
-  const deletedFiles = list("D")
-  const dirNames = (rev: string) => {
-    try {
-      return git("ls-tree", "-r", "--name-only", rev, "--", FRAGMENT_DIR)
-        .split("\n")
-        .map((p) => p.trim())
-        .filter((p) => p.length > FRAGMENT_DIR.length + 1)
-        .map((p) => p.slice(FRAGMENT_DIR.length + 1))
-    } catch {
-      return []
-    }
-  }
+  const prefix = `${FRAGMENT_DIR}/`
+  const dirNames = (rev: string) =>
+    (rev === head ? headTree : rev === mergeBase ? baseTree : treeFiles(rev))
+      .filter((p) => p.startsWith(prefix) && p.length > prefix.length)
+      .map((p) => p.slice(prefix.length))
   const baseFragments = dirNames(cut)
   const postCut = postCutBase === undefined ? [] : dirNames(postCutBase).filter((name) => !baseFragments.includes(name))
   const headFragments = dirNames(head).filter((name) => !postCut.includes(name))
@@ -183,8 +216,10 @@ function run(): number {
   // The module's bootstrap inputs: the base BRANCH head (never the merge base) decides whether a
   // changelog already exists, and an added changelog is read from the head blob with its mode.
   const existsAt = (rev: string, path: string): boolean => {
+    if (rev === head) return headSet.has(path)
+    if (rev === mergeBase) return (baseSet ?? headSet).has(path)
     try {
-      execFileSync("git", ["cat-file", "-e", `${rev}:${path}`], { stdio: "ignore" })
+      execFileSync("git", ["cat-file", "-e", `${rev}:${path}`], { stdio: "ignore", windowsHide: true })
       return true
     } catch {
       return false
@@ -249,7 +284,9 @@ function exactRevertOf(
   const patchId = (diff: string) =>
     diff.length === 0
       ? ""
-      : (execFileSync("git", ["patch-id", "--stable"], { input: diff, encoding: "utf-8" }).split(" ")[0] ?? "")
+      : (execFileSync("git", ["patch-id", "--stable"], { input: diff, encoding: "utf-8", windowsHide: true }).split(
+          " ",
+        )[0] ?? "")
   try {
     const inverse = patchId(git("diff", "--no-renames", "--full-index", "--binary", reverted, `${reverted}^1`))
     const own = patchId(git("diff", "--no-renames", "--full-index", "--binary", mergeBase, head))
@@ -261,7 +298,7 @@ function exactRevertOf(
 
 function isAncestor(ancestor: string, descendant: string): boolean {
   try {
-    execFileSync("git", ["merge-base", "--is-ancestor", ancestor, descendant], { stdio: "ignore" })
+    execFileSync("git", ["merge-base", "--is-ancestor", ancestor, descendant], { stdio: "ignore", windowsHide: true })
     return true
   } catch {
     return false

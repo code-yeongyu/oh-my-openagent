@@ -178,7 +178,6 @@
         "script/stamp-release-changelog.ts",
         "script/stats.ts",
         "script/sync-lazycodex-marketplace.ts",
-        "script/takeover-trace-summary.ts",
         "script/test-fast.ts",
         "test-env.ts",
         "test-hermetic-home.ts",
@@ -2056,7 +2055,7 @@
         "src/components/feedback/index.ts": ["exports"],
         // pre-existing at origin dev 4686e425b5: unused export(s) FEEDBACK_RUNTIME_ARTIFACT, createFeedbackRuntimeLoader
         "src/components/feedback/runtime-loader.ts": ["exports"],
-        // pre-existing at origin dev 4686e425b5: unused export(s) FEEDBACK_REDACTOR_VERSION, FEEDBACK_IDEMPOTENCY_KEY
+        // pre-existing at origin dev 4686e425b5: unused export(s) FEEDBACK_REDACTOR_VERSION
         "src/components/feedback/submit.ts": ["exports"],
         // pre-existing at origin dev 4686e425b5: unused export(s) DEFAULT_COMMIT_FOOTER
         "src/components/git-master/directive.ts": ["exports"],
@@ -2536,8 +2535,6 @@
         "src/runners/rpc/model-admission.ts": ["exports"],
         // pre-existing at origin dev 4686e425b5: unused export(s) PROBE_TIMEOUT_MS
         "src/runners/rpc/model-catalog-probe.ts": ["exports"],
-        // pre-existing at origin dev 4686e425b5: unused export(s) buildModelCatalogArgs
-        "src/runners/rpc/spawn.ts": ["exports"],
         // pre-existing at origin dev 4686e425b5: unused export(s) AWAITING_INPUT_REASONS, createTaskId, TRANSPORT_LOST_REASON, MODEL_START_FAILURE_REASONS, HOST_START_FAILURE_REASONS
         "src/state/index.ts": ["exports"],
         // pre-existing at origin dev 4686e425b5: unused export(s) MODEL_START_FAILURE_REASONS

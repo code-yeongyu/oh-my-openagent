@@ -27,7 +27,6 @@ export async function salvageCrashedIsolation(ports: SalvagePorts, record: TaskR
     stateDir: ports.stateDir,
     taskId: record.task_id,
     isolation,
-    merge: false,
     reason: "host_crashed",
   })
   ports.mutate(record.task_id, (fresh) =>

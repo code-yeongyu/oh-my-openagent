@@ -24,8 +24,9 @@ Colocated at `src/` root. These are executable package-contract tests, not docum
 - `plugin-manifest.test.ts` - packaged plugin manifest.
 - `runtime-dependency-resolution.test.ts` - a symlinked plugin without host hoisting still resolves runtime deps from the real path.
 - `runtime-package.test.ts` - LSP daemon runtime staging: manifest pins sorted outputs; tampered output rejected.
-- `extension-node-runtime-audit.test.ts` - extension loads under plain Node/jiti: no Bun-only module properties (`import.meta.dir` / `import.meta.file`) at module scope (v5.0.0-beta.1 regression).
-- `senpi-main-runtime-import-audit.test.ts`, `omo-native-capture-path.audit.test.ts` - import/capture-path surface audits.
+- `extension-node-runtime-audit.test.ts` - scans extension sources for Bun-only `import.meta.dir` / `import.meta.file` to keep the bundle loadable under plain Node/jiti (v5.0.0-beta.1 regression).
+- `omo-native-capture-path.audit.test.ts` - checks that native telemetry reaches the transport only through the validated forwarding path.
+- `omo-sdk-reachability.audit.test.ts` - checks which modules import the OmO SDK or read `OMO_SDK_ROOT`.
 - `skills-sync.test.ts` - synced skills carry no foreign harness tokens (`codex`, `multi_agent`, `spawn_agent`, case-insensitive).
 - `windows-console-hide.test.ts` - every production `node:child_process` call in the package passes `windowsHide: true`, so no spawn opens a console window that steals the user's focus on win32. It resolves the entry points each file imports (the whole `spawn`/`exec`/`fork` family, aliases included) and walks the source tree, because the hand-listed `spawn(`-only predecessor missed the `execFile` probes behind #8501. A foreground process that must keep the user's console opts out with a `windowsHide-exempt:` comment stating why, at the call site.
 

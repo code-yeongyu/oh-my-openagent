@@ -67,7 +67,8 @@ export async function reconcileRemoteReceipt(
   key: string,
   first: RelayDeliverySuccess,
 ) {
-  if (first.delivery_id === undefined) return { ...first, outcome: { kind: "outcome_unavailable" as const } }
+  if (first.delivery_id === undefined)
+    return { ...first, deduplicated: true, outcome: { kind: "outcome_unavailable" as const } }
   // A retained terminal fact survives a disconnect: a peer that cannot be reached (`peer_not_found`, `request_timeout`,
   // ...) answers nothing, so the retained outcome stands (#14623 review M2). Revocation denials still win over it.
   const answer = await remote?.sessions

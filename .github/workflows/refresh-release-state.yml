@@ -1,0 +1,131 @@
+name: Refresh release-state landing
+
+# Wakes are interchangeable. Each run discovers all published cuts, including a release that never opened a PR.
+on:
+  push:
+    branches: [dev]
+  workflow_dispatch:
+
+concurrency:
+  group: release-state-dev
+  cancel-in-progress: false
+
+permissions:
+  contents: read
+  pull-requests: read
+
+jobs:
+  generate:
+    if: github.repository == 'code-yeongyu/oh-my-openagent' && github.ref == 'refs/heads/dev'
+    runs-on: ${{ github.repository == 'code-yeongyu/oh-my-openagent' && (github.event_name != 'pull_request' || github.event.pull_request.head.repo.full_name == github.repository) && 'instabox-large' || 'ubuntu-26.04' }}
+    timeout-minutes: 45
+    outputs:
+      work: ${{ steps.generate.outputs.work }}
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          ref: dev
+          fetch-depth: 0
+          persist-credentials: false
+      - uses: oven-sh/setup-bun@0c5077e51419868618aeaa5fe8019c62421857d6 # v2.2.0
+        with:
+          bun-version: "1.5.0"
+      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
+        with:
+          node-version: "24"
+      - name: Read published cuts and open landings
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: bash .github/scripts/release-state-inventory.sh "$RUNNER_TEMP/inventory"
+      - name: Project the next landing on the checked-out dev, not the event SHA
+        id: generate
+        run: |
+          mkdir "$RUNNER_TEMP/landing"
+          GITHUB_SHA="$(git rev-parse HEAD)" bun script/reconcile-release-state.ts generate "$RUNNER_TEMP/inventory" "$RUNNER_TEMP/landing"
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        if: steps.generate.outputs.work == 'true'
+        with:
+          name: release-landing
+          path: ${{ runner.temp }}/landing/
+          if-no-files-found: error
+          retention-days: 1
+          overwrite: true
+      - name: Write job summary
+        if: always()
+        env:
+          WORK: ${{ steps.generate.outputs.work }}
+          STATUS: ${{ job.status }}
+        run: echo "## Release-state projection — $STATUS (pending work=${WORK:-none})" >> "$GITHUB_STEP_SUMMARY"
+
+  writer:
+    needs: generate
+    if: needs.generate.outputs.work == 'true'
+    runs-on: ubuntu-24.04
+    timeout-minutes: 15
+    permissions:
+      actions: write
+      contents: read
+      pull-requests: read
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          ref: dev
+          fetch-depth: 0
+          persist-credentials: false
+      - uses: oven-sh/setup-bun@0c5077e51419868618aeaa5fe8019c62421857d6 # v2.2.0
+        with:
+          bun-version: "1.5.0"
+      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        with:
+          name: release-landing
+          path: ${{ runner.temp }}/landing
+      - name: Re-read published cuts and open landings
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: bash .github/scripts/release-state-inventory.sh "$RUNNER_TEMP/inventory"
+      - name: Recompute the plan and verify the bundled commit
+        id: verify
+        run: bun script/reconcile-release-state.ts verify "$RUNNER_TEMP/inventory" "$RUNNER_TEMP/landing"
+      # Only this step may write a landing branch. GH_PAT starts PR CI; no installs, builds or artifact code here.
+      - name: Recheck leases and reconcile one landing
+        if: steps.verify.outputs.stale != 'true'
+        id: write
+        env:
+          GH_TOKEN: ${{ secrets.GH_PAT }}
+          GIT_CONFIG_COUNT: "1"
+          GIT_CONFIG_KEY_0: credential.https://github.com.helper
+          GIT_CONFIG_VALUE_0: '!gh auth git-credential'
+        run: bun script/reconcile-release-state.ts write "$RUNNER_TEMP/inventory"
+      - name: Request a fresh plan if the lease moved
+        if: steps.verify.outputs.stale == 'true' || steps.write.outputs.stale == 'true'
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: gh workflow run refresh-release-state.yml --repo "$GITHUB_REPOSITORY" --ref dev
+      - name: Write job summary
+        if: always()
+        env:
+          STATUS: ${{ job.status }}
+          STALE: ${{ steps.verify.outputs.stale || steps.write.outputs.stale }}
+        run: echo "## Release-state write — $STATUS (recompute requested=${STALE:-false})" >> "$GITHUB_STEP_SUMMARY"
+
+  alert:
+    needs: [generate, writer]
+    if: failure() && github.repository == 'code-yeongyu/oh-my-openagent' && github.ref == 'refs/heads/dev'
+    runs-on: ${{ github.repository == 'code-yeongyu/oh-my-openagent' && (github.event_name != 'pull_request' || github.event.pull_request.head.repo.full_name == github.repository) && 'instabox-small' || 'ubuntu-26.04' }}
+    timeout-minutes: 10 # Allow 8 minutes for runner startup and 2 to find or file the issue (#16412).
+    permissions:
+      issues: write
+    steps:
+      - name: Report the first failed reconciliation
+        env:
+          GH_TOKEN: ${{ github.token }}
+          GH_REPO: ${{ github.repository }}
+        run: |
+          title='Release-state reconciliation on dev failed'
+          open="$(gh issue list --state open --search "in:title \"$title\"" --json number,title --jq ".[] | select(.title == \"$title\") | .number")"
+          if [ -z "$open" ]; then
+            gh issue create --title "$title" --body "Check the first failure at $GITHUB_SERVER_URL/$GITHUB_REPOSITORY/actions/runs/$GITHUB_RUN_ID. Fix the cause and wake refresh-release-state.yml on dev. Do not hand-merge assembled logs. A missing master ancestor blocks stable admission."
+          fi
+      - name: Write job summary
+        if: always()
+        run: echo '## Check the release-state proof above before retrying.' >> "$GITHUB_STEP_SUMMARY"

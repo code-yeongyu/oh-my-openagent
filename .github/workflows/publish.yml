@@ -1,12 +1,15 @@
 name: publish
-run-name: "${{ github.event_name == 'workflow_run' && format('beta trigger {0}', github.event.workflow_run.head_sha) || inputs.promote_version && format('promote {0}', inputs.promote_version) || format('release {0}{1}{2}{3}', inputs.version || inputs.bump, inputs.channel == 'beta' && ' beta' || '', inputs.emergency_prs && ' emergency' || '', inputs.dry_run && ' dry run' || '') }}"
+run-name: "${{ github.event_name == 'workflow_run' && format('beta trigger {0}', github.event.workflow_run.head_sha) || github.event_name == 'schedule' && 'beta sweep' || inputs.promote_version && format('promote {0}', inputs.promote_version) || format('release {0}{1}{2}{3}{4}', inputs.version || inputs.bump, inputs.channel == 'beta' && ' beta' || '', inputs.skip_omo_ai && ' skip_omo_ai' || '', inputs.emergency_prs && ' emergency' || '', inputs.dry_run && ' dry run' || '') }}"
 
 on:
-  # #16562: every dev commit whose CI is green becomes a beta (job beta-from-green-dev).
+  # #16562: green dev push CI wakes the beta selector (job beta-from-green-dev).
   workflow_run:
     workflows: [ci]
     types: [completed]
     branches: [dev]
+  # #17025: a beta trigger skipped while a release was in flight is carried by this sweep once the release ends.
+  schedule:
+    - cron: "7,22,37,52 * * * *"
   workflow_dispatch:
     inputs:
       channel:
@@ -45,6 +48,12 @@ on:
         default: false
       skip_platform:
         description: "Skip platform binary packages"
+        required: false
+        type: boolean
+        default: false
+      # TEMPORARY (#17310): remove once npm restores trusted publishing; target 2026-12-27.
+      skip_omo_ai:
+        description: "TEMPORARY: skip omo-ai trusted-publisher, publish, and registry waits. Only beta is allowed; never promotes latest or moves get.omo.dev."
         required: false
         type: boolean
         default: false
@@ -109,9 +118,9 @@ on:
         type: string
         default: ""
 
-# One group for every run (#13149): builds, betas included, compute the next unused version from the registry, so two
-# must never run at once. The newest pending run replaces an older pending one; a running release is never cancelled.
-concurrency: ${{ github.workflow }}-${{ github.ref }}
+# Stable and beta builds still serialize on their ref (#13149). Only the trigger and sweep select a pin.
+# Give selectors one pending slot of their own: replacing a waiting release happens BEFORE any job can skip (#16694).
+concurrency: ${{ github.workflow }}-${{ github.event_name == 'workflow_dispatch' && github.ref || 'beta-select' }}
 
 permissions:
   contents: write
@@ -126,28 +135,168 @@ env:
   GIT_HTTP_LOW_SPEED_TIME: "60"
 
 jobs:
-  # #16562: a ci.yml push run on dev that ended green starts a beta of exactly its commit. The beta is an ordinary pinned
-  # release (#14818), so a later merge cannot fail it; pin-ci dispatches its own full CI run at the commit (#16412), since
-  # only the newest dev commit keeps a full push run.
-  beta-from-green-dev:
+  # #16694: green push runs can finish out of order. Both the trigger and the 15-minute sweep (#17025)
+  # pick the current green dev head, not the SHA of the run that happened to finish last.
+  # #16984: dispatch is not publication. The pinned release runs its own CI and replaces the pending
+  # beta-release status with its outcome. Nothing here waits for the tagged child.
+  beta-pick:
     if: >-
+      github.repository == 'code-yeongyu/oh-my-openagent' && (
+      github.event_name == 'schedule' || (
       github.event_name == 'workflow_run' &&
-      github.repository == 'code-yeongyu/oh-my-openagent' &&
       github.event.workflow_run.event == 'push' &&
-      github.event.workflow_run.conclusion == 'success'
+      github.event.workflow_run.conclusion == 'success'))
+    runs-on: ubuntu-24.04
+    timeout-minutes: 5
+    permissions:
+      actions: read
+      contents: read
+      statuses: read
+    outputs:
+      head_sha: ${{ steps.pick.outputs.head_sha }}
+    steps:
+      # A fast filter. The dispatcher checks again under the selected commit's lock.
+      - name: Pick the commit to release
+        id: pick
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+          GH_REPO: ${{ github.repository }}
+        run: |
+          set -euo pipefail
+          head="$(gh api "repos/${GH_REPO}/commits/dev" --jq .sha)"
+          if ! [[ "$head" =~ ^[0-9a-f]{40}$ ]]; then
+            echo "::error::Cannot identify the dev head; no beta is dispatched."
+            exit 1
+          fi
+          ci="$(gh api "repos/${GH_REPO}/actions/workflows/ci.yml/runs?event=push&head_sha=${head}&branch=dev&per_page=1" \
+            --jq '.workflow_runs[0] | (.status // "none") + "/" + (.conclusion // "none")')"
+          if [ "$ci" != completed/success ]; then
+            echo "::notice::dev head ${head}: ci push run is ${ci:-missing}; its own trigger or a later sweep releases it."
+            exit 0
+          fi
+          state="$(gh api "repos/${GH_REPO}/commits/${head}/statuses?per_page=100" \
+            --jq '[.[] | select(.context == "beta-release")][0].state // empty')"
+          if [ -n "$state" ]; then
+            echo "::notice::${head} already has a beta-release status (${state}); no second beta."
+            exit 0
+          fi
+          echo "head_sha=${head}" >> "$GITHUB_OUTPUT"
+
+      - name: Write job summary
+        if: always()
+        env:
+          PICK_RESULT: ${{ steps.pick.outcome }}
+          HEAD_SHA: ${{ steps.pick.outputs.head_sha }}
+        run: |
+          printf '### Beta selection: %s\n\nSelected commit: `%s`\n' "$PICK_RESULT" "${HEAD_SHA:-none}" >> "$GITHUB_STEP_SUMMARY"
+
+  beta-from-green-dev:
+    needs: [beta-pick]
+    if: needs.beta-pick.outputs.head_sha != ''
+    # Keep the per-commit lock and status check (#17025), including for a sweep queued before the group changed.
+    concurrency:
+      group: publish-beta-${{ needs.beta-pick.outputs.head_sha }}
+      cancel-in-progress: false
     runs-on: ubuntu-24.04
     timeout-minutes: 5
     permissions:
       actions: write
+      contents: read
+      statuses: write
     steps:
-      - uses: actions/checkout@v7
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
 
-      - name: Dispatch the beta release
-        id: dispatch
+      - name: Re-check for a beta of this commit
+        id: recheck
         env:
           GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
           GH_REPO: ${{ github.repository }}
-          HEAD_SHA: ${{ github.event.workflow_run.head_sha }}
+          HEAD_SHA: ${{ needs.beta-pick.outputs.head_sha }}
+        run: |
+          set -euo pipefail
+          state="$(gh api "repos/${GH_REPO}/commits/${HEAD_SHA}/statuses?per_page=100" \
+            --jq '[.[] | select(.context == "beta-release")][0].state // empty')"
+          if [ -n "$state" ]; then
+            echo "::notice::${HEAD_SHA} got a beta-release status (${state}) while this run waited; no second beta."
+            exit 0
+          fi
+          echo "fresh=true" >> "$GITHUB_OUTPUT"
+
+      # #16694: a beta of a commit the latest stable release already contains (equal, or an ancestor of its tag) would
+      # publish nothing new and take the publish lock from the next stable. GitHub's compare of the latest release's tag
+      # with the commit says which: `ahead` or `diverged` means the commit has work that release lacks.
+      - name: Skip a commit the latest stable release already contains
+        id: newer
+        if: steps.recheck.outputs.fresh == 'true'
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+          GH_REPO: ${{ github.repository }}
+          HEAD_SHA: ${{ needs.beta-pick.outputs.head_sha }}
+        run: |
+          set -euo pipefail
+          latest="$(gh api "repos/${GH_REPO}/releases/latest" --jq .tag_name)" || {
+            echo "::error::Could not read the latest stable release; no beta is dispatched without knowing it."
+            exit 1
+          }
+          if [ -z "$latest" ] || [ "$latest" = "null" ]; then
+            echo "::error::The latest stable release has no tag name ('${latest}'); no beta is dispatched without knowing it."
+            exit 1
+          fi
+          status="$(gh api "repos/${GH_REPO}/compare/${latest}...${HEAD_SHA}" --jq .status)" || {
+            echo "::error::Could not compare ${HEAD_SHA} with ${latest}; no beta is dispatched without knowing it is newer."
+            exit 1
+          }
+          case "$status" in
+            ahead | diverged) echo "newer=true" >> "$GITHUB_OUTPUT" ;;
+            identical | behind)
+              message="No beta for ${HEAD_SHA}: the latest stable release ${latest} already contains it (compare: ${status})."
+              echo "::notice::${message}"
+              printf '### Beta skipped\n\n%s\n\n' "$message" >> "$GITHUB_STEP_SUMMARY"
+              ;;
+            *)
+              echo "::error::Compare of ${latest}...${HEAD_SHA} answered an unexpected status ('${status}'); no beta is dispatched without knowing it is newer."
+              exit 1
+              ;;
+          esac
+
+      # #16953 case 5: no beta starts while another release of this repository is in flight (queued, in_progress,
+      # waiting, pending or requested; any channel, pinned or not). The run is skipped with the blocking run named, never
+      # queued behind it, and the in-flight release is left alone. The selector lock cannot see an actual build
+      # or a tagged child running on a different ref. See script/release-in-flight.mjs.
+      - name: Skip while another release is in flight
+        id: in-flight
+        if: steps.newer.outputs.newer == 'true'
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+          GH_REPO: ${{ github.repository }}
+          HEAD_SHA: ${{ needs.beta-pick.outputs.head_sha }}
+        run: |
+          set -euo pipefail
+          runs='[]'
+          for status in queued in_progress waiting pending requested; do
+            page="$(gh api "repos/${GH_REPO}/actions/workflows/publish.yml/runs?status=${status}&per_page=100" \
+              --jq '[.workflow_runs[] | {id, status, conclusion, event, display_title, html_url}]')" || {
+              echo "::error::Could not list ${status} publish.yml runs; no beta is dispatched while a release may be in flight."
+              exit 1
+            }
+            runs="$(jq -c --argjson page "$page" '. + $page' <<< "$runs")"
+          done
+          decision="$(node script/release-in-flight.mjs "$GITHUB_RUN_ID" <<< "$runs")"
+          printf '%s\n' "$decision" >> "$GITHUB_OUTPUT"
+          if [ "$(head -n 1 <<< "$decision")" = blocked=true ]; then
+            reason="$(sed -n 's/^reason=//p' <<< "$decision")"
+            message="No beta for ${HEAD_SHA}: ${reason}. The beta sweep releases the dev head once that run ends."
+            echo "::notice::${message}"
+            printf '### Beta skipped\n\n%s\n\n' "$message" >> "$GITHUB_STEP_SUMMARY"
+          fi
+
+      - name: Dispatch the beta release
+        id: dispatch
+        if: steps.in-flight.outputs.blocked == 'false'
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+          GH_REPO: ${{ github.repository }}
+          HEAD_SHA: ${{ needs.beta-pick.outputs.head_sha }}
         run: |
           set -euo pipefail
           # A commit that adds nothing to release (a release-state landing after the previous beta consumed every
@@ -167,8 +316,38 @@ jobs:
             echo "::notice::${HEAD_SHA} has no changelog fragment to release (a release-state landing); no beta."
             exit 0
           fi
-          gh workflow run publish.yml --ref dev -f channel=beta -f bump=patch -f "source_sha=${HEAD_SHA}"
+          # Never substitute a new SHA here: only the selected pin passed the status, stable and fragment guards.
+          # Recheck its own push CI and read dev last. A new head gets its own pass through all the guards.
+          ci="$(gh api "repos/${GH_REPO}/actions/workflows/ci.yml/runs?event=push&head_sha=${HEAD_SHA}&branch=dev&per_page=1" \
+            --jq '.workflow_runs[0] | (.status // "none") + "/" + (.conclusion // "none")')"
+          head="$(gh api "repos/${GH_REPO}/commits/dev" --jq .sha)"
+          if [ "$head" != "$HEAD_SHA" ] || [ "$ci" != completed/success ]; then
+            echo "::notice::Skipping ${HEAD_SHA}: dev is now ${head}, selected push CI is ${ci:-missing}."
+            exit 0
+          fi
+          # The dispatch API returns the run it created with return_run_details
+          # (https://docs.github.com/en/rest/actions/workflows#create-a-workflow-dispatch-event), so the run is known by id.
+          run_id="$(gh api --method POST "repos/${GH_REPO}/actions/workflows/publish.yml/dispatches" -f ref=dev \
+            -f 'inputs[channel]=beta' -f 'inputs[bump]=patch' -f "inputs[source_sha]=${HEAD_SHA}" \
+            -f 'inputs[skip_omo_ai]=true' \
+            -F return_run_details=true --jq '.workflow_run_id // empty')"
           echo "Beta release dispatched for ${HEAD_SHA}."
+          if ! [[ "$run_id" =~ ^[0-9]+$ ]]; then
+            echo "::warning::The dispatch returned no run id ('${run_id}'); the release reports its outcome as the beta-release status on ${HEAD_SHA}."
+            exit 0
+          fi
+          release_url="${GITHUB_SERVER_URL}/${GH_REPO}/actions/runs/${run_id}"
+          # A commit status (https://docs.github.com/en/rest/commits/statuses#create-a-commit-status); beta-alert in the
+          # release replaces it with success, failure or error.
+          gh api --method POST "repos/${GH_REPO}/statuses/${HEAD_SHA}" -f state=pending -f context=beta-release \
+            -f "target_url=${release_url}" -f "description=Beta release dispatched; not published yet" > /dev/null ||
+            echo "::warning::Could not mark ${HEAD_SHA} pending; the release still reports its outcome there."
+          {
+            printf '### Beta release dispatched\n\n'
+            printf 'Release run: %s\n\n' "$release_url"
+            printf 'This run is green once the dispatch succeeds. Whether the beta published shows as the `beta-release` status on %s\n\n' \
+              "${GITHUB_SERVER_URL}/${GH_REPO}/commit/${HEAD_SHA}"
+          } >> "$GITHUB_STEP_SUMMARY"
 
       - name: Write job summary
         if: always()
@@ -177,8 +356,9 @@ jobs:
           JOB_SUMMARY_TITLE: Beta trigger
           JOB_SUMMARY_STATUS: ${{ job.status }}
           JOB_SUMMARY_DETAILS: |
-            - Dispatches a pinned beta release (channel=beta) of the green dev commit.
-          JOB_SUMMARY_NEXT: If the dispatch failed, dispatch publish.yml with channel=beta and this source_sha by hand.
+            - Dispatches a pinned beta release (channel=beta) of the current green dev head, unless another publish.yml release run is in flight or the commit already has a beta-release status.
+            - Marks the commit's beta-release status pending; the release sets it to its outcome when it ends.
+          JOB_SUMMARY_NEXT: Read the commit's beta-release status for the outcome. If the dispatch failed, dispatch publish.yml with channel=beta and this source_sha by hand. A skipped beta is carried by the next beta sweep (every 15 minutes) once the blocking release ends.
         run: GITHUB_STEP_SUMMARY="$GITHUB_STEP_SUMMARY" bash .github/scripts/write-job-summary.sh
 
   # A pinned release owns the CI run its gate waits on (#15094). ci.yml keeps only the newest pending dev push run, so
@@ -201,7 +381,7 @@ jobs:
       dispatch_attempted: ${{ steps.pin.outputs.dispatch_attempted }}
       source_sha: ${{ steps.pin.outputs.source_sha }}
     steps:
-      - uses: actions/checkout@v7
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           fetch-depth: 0
           persist-credentials: false
@@ -299,7 +479,7 @@ jobs:
       actions: read
       contents: read
     steps:
-      - uses: actions/checkout@v7
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           fetch-depth: ${{ (inputs.source_sha || inputs.prepared_release_sha || inputs.emergency_prs) && '0' || '1' }}
 
@@ -309,7 +489,8 @@ jobs:
       # its tree is exactly the base, the picks, the release tooling and a release stamp (check-delta).
       - name: Admit the emergency release
         id: emergency
-        if: inputs.emergency_prs != '' || inputs.emergency_base_tag != '' || inputs.emergency_reason != '' || inputs.emergency_incident != ''
+        # Emergency admission can probe the native npm tag independently of release-metadata.
+        if: inputs.skip_omo_ai != true && (inputs.emergency_prs != '' || inputs.emergency_base_tag != '' || inputs.emergency_reason != '' || inputs.emergency_incident != '')
         shell: bash
         env:
           GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
@@ -497,7 +678,7 @@ jobs:
             fi
             ci_workflow="$(retry_gh "Read the ci.yml workflow" gh api "repos/${REPOSITORY}/actions/workflows/ci.yml" --jq .id)" || return 1
             run="$(retry_gh "Read the release's own CI run" gh api "repos/${REPOSITORY}/actions/runs/${owned}" \
-              --jq '[.id, .workflow_id, .head_sha, .event, .head_branch, .triggering_actor.login, .created_at] | @tsv')" || return 1
+              --jq '[.id, .workflow_id, .head_sha, .event, .head_branch, .actor.login, .created_at] | @tsv')" || return 1
             IFS=$'\t' read -r run_id run_workflow run_sha run_event run_branch run_actor run_created <<< "$run"
             if ! [[ "$ci_workflow" =~ ^[0-9]+$ ]] || [ "$run_id" != "$owned" ] || [ "$run_workflow" != "$ci_workflow" ] || [ "$run_sha" != "$sha" ] ||
               [ "$run_event" != workflow_dispatch ] || [ "$run_actor" != "github-actions[bot]" ]; then
@@ -861,7 +1042,7 @@ jobs:
             exit 1
           fi
 
-      - uses: actions/checkout@v7
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
 
       - name: Verify trusted publisher for release packages
         env:
@@ -869,12 +1050,18 @@ jobs:
           WORKFLOW_FILE: publish.yml
           PUBLISH_LAZYCODEX: ${{ inputs.publish_lazycodex }}
           LAZYCODEX_ONLY: ${{ inputs.lazycodex_only }}
+          SKIP_OMO_AI: ${{ inputs.skip_omo_ai }}
         run: |
           PLATFORMS=(darwin-arm64 darwin-x64 darwin-x64-baseline linux-x64 linux-x64-baseline linux-arm64 linux-x64-musl linux-x64-musl-baseline linux-arm64-musl windows-x64 windows-x64-baseline windows-arm64)
           if [ "${LAZYCODEX_ONLY}" = "true" ]; then
             ALL_PACKAGES=(lazycodex-ai)
           else
-            ALL_PACKAGES=(oh-my-opencode oh-my-openagent omo-ai)
+            ALL_PACKAGES=(oh-my-opencode oh-my-openagent)
+            if [ "${SKIP_OMO_AI}" != "true" ]; then
+              ALL_PACKAGES+=(omo-ai)
+            else
+              echo 'skipped: omo-ai (skip_omo_ai=true, #17310)' >> "$GITHUB_STEP_SUMMARY"
+            fi
             if [ "${PUBLISH_LAZYCODEX}" = "true" ]; then
               ALL_PACKAGES+=(lazycodex-ai)
             fi
@@ -922,7 +1109,26 @@ jobs:
       already_published: ${{ steps.omo-ai.outputs.already_published }}
       previous_lazycodex_version: ${{ steps.version.outputs.previous_lazycodex_version }}
     steps:
-      - uses: actions/checkout@v7
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+
+      - name: Refuse unsafe omo-ai skip modes
+        env:
+          SKIP_OMO_AI: ${{ inputs.skip_omo_ai }}
+          CHANNEL: ${{ inputs.channel }}
+          PROMOTE_VERSION: ${{ inputs.promote_version }}
+          LAZYCODEX_ONLY: ${{ inputs.lazycodex_only }}
+          EMERGENCY_PRS: ${{ inputs.emergency_prs || inputs.emergency_base_tag || inputs.emergency_reason || inputs.emergency_incident }}
+        run: |
+          set -euo pipefail
+          if [ "${SKIP_OMO_AI}" = "true" ]; then
+            if [ -n "$EMERGENCY_PRS" ] || [ "$LAZYCODEX_ONLY" = true ]; then
+              echo "::error::skip_omo_ai=true is only available for a normal beta, not emergency or LazyCodex-only releases."
+              exit 1
+            fi
+            [ -z "${PROMOTE_VERSION}" ] || { echo "::error::skip_omo_ai=true cannot promote a beta to latest."; exit 1; }
+            [ "${CHANNEL:-stable}" = "beta" ] || { echo "::error::skip_omo_ai=true is allowed only for channel=beta; it must not publish latest or move get.omo.dev."; exit 1; }
+            echo "::warning::skip_omo_ai=true: omo-ai publish and all get.omo.dev channel moves are disabled (#17310; remove by 2026-12-27)."
+          fi
 
       - name: Assert omo bin ownership
         run: |
@@ -943,6 +1149,25 @@ jobs:
             echo "::error::dry_run cannot be combined with prepared_release_sha: a tagged child tags and publishes. Dry-run the parent (source_sha) instead."
             exit 1
           fi
+
+      # #16932: name the Senpi pin this release ships at the top of the run, and refuse one older than the version the
+      # last merged "pin Senpi" PR named (#16931 merged empty and dev kept the old pin).
+      - uses: oven-sh/setup-bun@0c5077e51419868618aeaa5fe8019c62421857d6 # v2
+        with:
+          bun-version: "1.5.0"
+
+      - name: Log and guard the shipped Senpi pin
+        env:
+          GH_TOKEN: ${{ github.token }}
+          REPO: ${{ github.repository }}
+          PIN_GUARD_SOURCE_SHA: ${{ inputs.prepared_release_sha || inputs.source_sha || github.sha }}
+        run: |
+          git fetch --no-tags --depth 1 origin "$PIN_GUARD_SOURCE_SHA"
+          last="$(gh pr list --repo "$REPO" --base dev --state merged --search 'pin Senpi in:title' --limit 20 \
+            --json title,headRefName,mergedAt --jq 'map(select(.title | test("pin senpi"; "i"))) | sort_by(.mergedAt) | last // {}')"
+          export PIN_GUARD_LAST_PIN_TITLE="$(jq -r '.title // ""' <<< "$last")"
+          export PIN_GUARD_LAST_PIN_BRANCH="$(jq -r '.headRefName // ""' <<< "$last")"
+          bun script/senpi-pin-guard.ts release
 
       - name: Calculate version
         id: version
@@ -987,6 +1212,10 @@ jobs:
             esac
           fi
 
+          if [ "$VERSION" = 5.1.165 ] && [ "${CHANNEL:-stable}" != beta ]; then
+            echo "::error::5.1.165 is an incomplete beta (#17310); it cannot be published as stable."
+            exit 1
+          fi
           # Reject cross-line namespace use before drafting release state or probing npm.
           METADATA=$(node script/release-version.mjs "$VERSION")
           printf '%s\n' "$METADATA" >> "$GITHUB_OUTPUT"
@@ -1005,6 +1234,7 @@ jobs:
       - name: Calculate omo-ai metadata
         id: omo-ai
         env:
+          SKIP_OMO_AI: ${{ inputs.skip_omo_ai }}
           VERSION: ${{ steps.version.outputs.version }}
           CHANNEL: ${{ inputs.channel }}
         run: |
@@ -1025,6 +1255,11 @@ jobs:
           echo "omo_ai_version=$OMO_AI_VERSION" >> "$GITHUB_OUTPUT"
           echo "omo_ai_dist_tag=$OMO_AI_DIST_TAG" >> "$GITHUB_OUTPUT"
 
+          # The standalone binary still needs its version stamp; the npm package is not probed.
+          if [ "$SKIP_OMO_AI" = true ]; then
+            echo "already_published=skipped" >> "$GITHUB_OUTPUT"
+            exit 0
+          fi
           STATUS=$(curl -s -o /dev/null -w "%{http_code}" "https://registry.npmjs.org/omo-ai/${OMO_AI_VERSION}")
           if [ "$STATUS" = "200" ]; then
             echo "already_published=true" >> "$GITHUB_OUTPUT"
@@ -1085,7 +1320,7 @@ jobs:
     steps:
       # No release credential reaches this job (#16569); the checkout uses the job's read-only token and keeps it out of
       # git config, so the repo-controlled generation below has nothing to read.
-      - uses: actions/checkout@v7
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           fetch-depth: 0
           ref: ${{ !inputs.prepared_release_sha && inputs.source_sha || '' }}
@@ -1093,14 +1328,14 @@ jobs:
 
       - run: git fetch --force --tags
 
-      - uses: oven-sh/setup-bun@v2
+      - uses: oven-sh/setup-bun@0c5077e51419868618aeaa5fe8019c62421857d6 # v2.2.0
         with:
-          bun-version: "1.4.4"
+          bun-version: "1.5.0"
 
       # build-extension.mjs derives its --external list from the runner's builtinModules;
       # the senpi-compatibility freshness check runs it on node 24, so this job must too, or
       # the stamped bundle is byte-divergent and rejected as stale (#8329).
-      - uses: actions/setup-node@v7
+      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
         with:
           node-version: "24"
 
@@ -1155,7 +1390,13 @@ jobs:
           BASE_REF="${RELEASE_REF:-dev}"
           RELEASE_BRANCH="release/v${VERSION}-source-state"
 
-          git fetch origin "${BASE_REF}" --tags
+          # Every remote git call below is bounded and retried: a TLS stall to github.com failed a release twice.
+          git_retry="$(mktemp "$RUNNER_TEMP/release-git-retry.XXXXXXXXXX")"
+          git show "${GITHUB_SHA}:.github/scripts/release-git-retry.sh" > "$git_retry"
+          # shellcheck source=/dev/null
+          source "$git_retry"
+
+          retry_git "Fetch ${BASE_REF} and tags" git fetch origin "${BASE_REF}" --tags
 
           BASE_HEAD="$(git rev-parse "origin/${BASE_REF}")"
 
@@ -1221,9 +1462,9 @@ jobs:
             reuse_or_refuse "$(git rev-list --max-count=1 "refs/tags/v${VERSION}")" "Release tag v${VERSION}"
           fi
           for branch in release hotfix; do
-            published="$(git ls-remote origin "refs/heads/${branch}/v${VERSION}" | cut -f1)"
+            published="$(retry_git "List ${branch}/v${VERSION}" git ls-remote origin "refs/heads/${branch}/v${VERSION}" | cut -f1)"
             if [ -n "$published" ]; then
-              git fetch -q origin "$published"
+              retry_git "Fetch ${branch}/v${VERSION}" git fetch -q origin "$published"
               reuse_or_refuse "$published" "${branch}/v${VERSION}"
             fi
           done
@@ -1247,7 +1488,7 @@ jobs:
           git add CHANGELOG.md changes changes.md packages/*/changes.md
 
           # Versions, lockfiles and every committed bundle that embeds a version: the dispatch commit's stamp procedure,
-          # which the pinned landing step below repeats on the base branch (#15513).
+          # which the release-state reconciler repeats on the base branch (#15513).
           stamp_procedure="$(mktemp "$RUNNER_TEMP/release-state-stamp.XXXXXXXXXX")"
           git show "${GITHUB_SHA}:.github/scripts/release-state-stamp.sh" > "$stamp_procedure"
           # shellcheck source=/dev/null
@@ -1443,7 +1684,7 @@ jobs:
 
       - name: Upload the stamp bundle
         if: steps.prepare.outputs.needs_push == 'true'
-        uses: actions/upload-artifact@v6
+        uses: actions/upload-artifact@b7c566a772e6b6bfb58ed0dc250532a479d7789f # v6.0.0
         with:
           name: release-stamp-bundle
           path: ${{ runner.temp }}/release-stamp/release-stamp.bundle
@@ -1451,8 +1692,7 @@ jobs:
           retention-days: 7
           overwrite: true
 
-      # A dry run proves the stamp still reaches the dev that moved past its pin: the landing land-release-state runs after a
-      # real release, generated here on the current dev tip and never pushed.
+      # Exercise the same landing generator as the single writer. Never push or wake it on a dry run.
       - name: Dry run - land the stamp on the current dev (generation)
         if: inputs.dry_run == true && steps.prepare.outputs.needs_push == 'true'
         env:
@@ -1461,12 +1701,13 @@ jobs:
           OMO_AI_VERSION: ${{ needs.release-metadata.outputs.omo_ai_version }}
         run: |
           set -euo pipefail
-          landing="$(mktemp "$RUNNER_TEMP/landing.XXXXXXXXXX")"
-          git show "${GITHUB_SHA}:.github/workflows/publish.yml" |
-            yq '.jobs["land-release-state"].steps[] | select(.id == "landing") | .run' > "$landing"
-          [ -s "$landing" ] || { echo "::error::The dispatch commit's publish.yml declares no landing step."; exit 1; }
-          RELEASE_REF=dev bash "$landing"
-          echo "Dry run: stamp ${STAMP_SHA} of v${VERSION} reproduces and lands on dev $(git rev-parse HEAD^1); nothing was pushed." >> "$GITHUB_STEP_SUMMARY"
+          work="$(mktemp -d "$RUNNER_TEMP/landing.XXXXXXXXXX")"
+          trap 'rm -rf "$work"' EXIT
+          git archive "$GITHUB_SHA" script | tar -x -C "$work"
+          git fetch -q origin dev --tags
+          git checkout -q --force --detach origin/dev
+          bun "$work/script/release-state-generation.ts"
+          echo "Dry run: stamp ${STAMP_SHA} of v${VERSION} reproduces and lands on dev $(git rev-parse HEAD); nothing was pushed." >> "$GITHUB_STEP_SUMMARY"
 
       - name: Write job summary
         if: always()
@@ -1500,7 +1741,7 @@ jobs:
     steps:
       # Blobless full history: the bundle's prerequisites are commits the remote already has, and the push sends only the
       # bundle's objects, so no file contents are fetched.
-      - uses: actions/checkout@v7
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           fetch-depth: 0
           filter: blob:none
@@ -1508,7 +1749,7 @@ jobs:
 
       - name: Download the stamp bundle
         if: needs.generate-release-state.outputs.needs_push == 'true'
-        uses: actions/download-artifact@v8
+        uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
         with:
           name: release-stamp-bundle
           path: ${{ runner.temp }}/release-stamp
@@ -1591,17 +1832,17 @@ jobs:
     outputs:
       independent_ci_required: ${{ steps.verify.outputs.independent_ci_required }}
     steps:
-      - uses: actions/checkout@v7
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           ref: ${{ needs.prepare-release-state.outputs.release_sha }}
           fetch-depth: 0
           persist-credentials: false
-      - uses: actions/setup-node@v7
+      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
         with:
           node-version: "24"
-      - uses: oven-sh/setup-bun@v2
+      - uses: oven-sh/setup-bun@0c5077e51419868618aeaa5fe8019c62421857d6 # v2.2.0
         with:
-          bun-version: "1.4.4"
+          bun-version: "1.5.0"
       - name: Reproduce release bytes on the exact stamp
         id: verify
         env:
@@ -1657,7 +1898,7 @@ jobs:
       actions: write
       contents: write
     steps:
-      - uses: actions/checkout@v7
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           fetch-depth: 0
           ref: ${{ needs.prepare-release-state.outputs.release_sha }}
@@ -1671,7 +1912,7 @@ jobs:
 
       - name: Upload the release's own CI receipt
         if: needs.pin-ci.outputs.ci_run_id != ''
-        uses: actions/upload-artifact@v6
+        uses: actions/upload-artifact@b7c566a772e6b6bfb58ed0dc250532a479d7789f # v6.0.0
         with:
           name: release-ci-receipt-${{ needs.pin-ci.outputs.source_sha }}-${{ needs.prepare-release-state.outputs.release_sha }}-${{ needs.pin-ci.outputs.ci_run_id }}
           path: ${{ runner.temp }}/release-ci-receipt.txt
@@ -1694,7 +1935,7 @@ jobs:
 
       - name: Upload emergency child authority
         if: inputs.emergency_prs != ''
-        uses: actions/upload-artifact@v6
+        uses: actions/upload-artifact@b7c566a772e6b6bfb58ed0dc250532a479d7789f # v6.0.0
         with:
           name: ${{ steps.emergency_authority.outputs.name }}
           path: ${{ runner.temp }}/emergency-authority.txt
@@ -1711,6 +1952,7 @@ jobs:
           RELEASE_SHA: ${{ needs.prepare-release-state.outputs.release_sha }}
           BUMP: ${{ inputs.bump }}
           SKIP_PLATFORM: ${{ inputs.skip_platform }}
+          SKIP_OMO_AI: ${{ inputs.skip_omo_ai }}
           PUBLISH_LAZYCODEX: ${{ inputs.publish_lazycodex }}
           LAZYCODEX_ONLY: ${{ inputs.lazycodex_only }}
           EMERGENCY_PRS: ${{ inputs.emergency_prs }}
@@ -1794,6 +2036,14 @@ jobs:
             if [ -n "${SOURCE_CI_RUN:-}" ] && [ "$accepts_run" = true ]; then
               source_args+=(-f "source_ci_run=${SOURCE_CI_RUN}")
             fi
+            accepts_skip_omo_ai="$(git show "${RELEASE_SHA}:.github/workflows/publish.yml" |
+              yq '.on.workflow_dispatch.inputs | has("skip_omo_ai")' -)"
+            if [ "$accepts_skip_omo_ai" = true ]; then
+              source_args+=(-f "skip_omo_ai=${SKIP_OMO_AI:-false}")
+            elif [ "${SKIP_OMO_AI:-false}" = true ]; then
+              echo "::error::The stamp's publish.yml cannot carry skip_omo_ai=true to its child."
+              exit 1
+            fi
           fi
 
           # LazyCodex-only releases tag the source under their own namespace so the omo release
@@ -1856,7 +2106,7 @@ jobs:
     permissions:
       contents: write
     steps:
-      - uses: actions/checkout@v7
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           fetch-depth: 0
           ref: ${{ needs.prepare-release-state.outputs.release_sha }}
@@ -1931,7 +2181,7 @@ jobs:
       needs.tag-prepared-source.result == 'success' &&
       (inputs.skip_platform == true || inputs.lazycodex_only == true || needs.publish-platform.result == 'success')
     steps:
-      - uses: actions/checkout@v7
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           fetch-depth: 0
           # Publish the prepared release commit, not the workflow-dispatch SHA.
@@ -1939,11 +2189,11 @@ jobs:
 
       - run: git fetch --force --tags
 
-      - uses: oven-sh/setup-bun@v2
+      - uses: oven-sh/setup-bun@0c5077e51419868618aeaa5fe8019c62421857d6 # v2.2.0
         with:
-          bun-version: "1.4.4"
+          bun-version: "1.5.0"
 
-      - uses: actions/setup-node@v7
+      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
         with:
           node-version: "24"
           registry-url: "https://registry.npmjs.org"
@@ -1994,9 +2244,12 @@ jobs:
         env:
           VERSION: ${{ needs.release-metadata.outputs.version }}
           OMO_AI_VERSION: ${{ needs.release-metadata.outputs.omo_ai_version }}
+          SKIP_OMO_AI: ${{ inputs.skip_omo_ai }}
         run: |
           jq --arg v "$VERSION" '.version = $v' package.json > tmp.json && mv tmp.json package.json
-          jq --arg v "$OMO_AI_VERSION" '.version = $v' packages/omo-native/package.json > tmp.json && mv tmp.json packages/omo-native/package.json
+          if [ "$SKIP_OMO_AI" != true ]; then
+            jq --arg v "$OMO_AI_VERSION" '.version = $v' packages/omo-native/package.json > tmp.json && mv tmp.json packages/omo-native/package.json
+          fi
 
           for platform in darwin-arm64 darwin-x64 darwin-x64-baseline linux-x64 linux-x64-baseline linux-arm64 linux-x64-musl linux-x64-musl-baseline linux-arm64-musl windows-x64 windows-x64-baseline windows-arm64; do
             package_dir="packages/oh-my-opencode-${platform}"
@@ -2048,21 +2301,21 @@ jobs:
         run: node script/verify-npm-payload.mjs
 
       - name: Build omo-ai payload
-        if: needs.release-metadata.outputs.already_published != 'true' && inputs.lazycodex_only != true
+        if: needs.release-metadata.outputs.already_published != 'true' && inputs.lazycodex_only != true && inputs.skip_omo_ai != true
         run: bun run build:omo-native
 
       # omo-ai ships the signed keychain helper (#11262) as bin/darwin/omo-keychain. A normal run takes
       # it from this run's keychain-helper job (the tarball keeps its mode); a skip_platform run has no
       # such job and restores the same asset from the existing release by digest instead.
       - name: Download keychain helper
-        if: inputs.skip_platform != true && inputs.lazycodex_only != true && needs.release-metadata.outputs.already_published != 'true'
-        uses: actions/download-artifact@v8
+        if: inputs.skip_platform != true && inputs.lazycodex_only != true && inputs.skip_omo_ai != true && needs.release-metadata.outputs.already_published != 'true'
+        uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
         with:
           name: keychain-helper
           path: .omo/keychain-helper
 
       - name: Stage keychain helper into the omo-ai payload
-        if: inputs.skip_platform != true && inputs.lazycodex_only != true && needs.release-metadata.outputs.already_published != 'true'
+        if: inputs.skip_platform != true && inputs.lazycodex_only != true && inputs.skip_omo_ai != true && needs.release-metadata.outputs.already_published != 'true'
         run: |
           set -euo pipefail
           mkdir -p packages/omo-native/bin/darwin
@@ -2072,7 +2325,7 @@ jobs:
       # Digest-verified, not requirement-verified: this job runs on ubuntu, and the requirement gate ran
       # in the keychain-helper job that produced the asset. A release without the asset fails here.
       - name: Restore keychain helper from the existing release
-        if: inputs.skip_platform == true && inputs.lazycodex_only != true && needs.release-metadata.outputs.already_published != 'true'
+        if: inputs.skip_platform == true && inputs.lazycodex_only != true && inputs.skip_omo_ai != true && needs.release-metadata.outputs.already_published != 'true'
         env:
           VERSION: ${{ needs.release-metadata.outputs.version }}
           GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
@@ -2087,7 +2340,7 @@ jobs:
           install -m 0755 "$dir/omo-keychain-darwin-universal" packages/omo-native/bin/darwin/omo-keychain
 
       - name: Verify omo-ai payload
-        if: needs.release-metadata.outputs.already_published != 'true' && inputs.lazycodex_only != true
+        if: needs.release-metadata.outputs.already_published != 'true' && inputs.lazycodex_only != true && inputs.skip_omo_ai != true
         run: node script/verify-omo-ai-payload.mjs --release
 
       # Runs after the build steps (they do not need it) and before every npm publish, so the ~4-min registry poll
@@ -2195,7 +2448,7 @@ jobs:
           release_npm_publish --ignore-scripts --access public --provenance --tag "${DIST_TAG:-latest}" --loglevel verbose
 
       - name: Strip token auth before omo-ai publish
-        if: needs.release-metadata.outputs.already_published != 'true' && inputs.lazycodex_only != true
+        if: needs.release-metadata.outputs.already_published != 'true' && inputs.lazycodex_only != true && inputs.skip_omo_ai != true
         run: |
           for f in .npmrc "$HOME/.npmrc"; do
             if [ -f "$f" ]; then
@@ -2206,7 +2459,7 @@ jobs:
           done
 
       - name: Publish omo-ai
-        if: needs.release-metadata.outputs.already_published != 'true' && inputs.lazycodex_only != true
+        if: needs.release-metadata.outputs.already_published != 'true' && inputs.lazycodex_only != true && inputs.skip_omo_ai != true
         working-directory: packages/omo-native
         env:
           OMO_AI_DIST_TAG: ${{ needs.release-metadata.outputs.omo_ai_dist_tag }}
@@ -2229,7 +2482,7 @@ jobs:
             - Verifies platform packages exist before wrapper publish.
             - Publishes `oh-my-opencode` and optionally `lazycodex-ai`; the `oh-my-openagent` wrapper follows in publish-wrapper.
             - omo-ai mapped version: `${{ needs.release-metadata.outputs.omo_ai_version }}` (already published before this run: `${{ needs.release-metadata.outputs.already_published }}`).
-            - omo-ai beta publish, registry readiness, dist-tag guard, and live-install gates: `${{ job.status }}`.
+            - omo-ai beta publish, registry readiness, dist-tag guard, and live-install gates: `${{ inputs.skip_omo_ai == true && 'disabled by skip_omo_ai' || job.status }}`.
             - Smoke-tests the published LazyCodex package when it was published.
           JOB_SUMMARY_NEXT: Check package existence probes first, then npm publish logs and the LazyCodex smoke section.
         run: GITHUB_STEP_SUMMARY="$GITHUB_STEP_SUMMARY" bash .github/scripts/write-job-summary.sh
@@ -2240,8 +2493,8 @@ jobs:
     # oh-my-openagent is a thin wrapper that pins oh-my-opencode exactly, so it is uninstallable until npm serves that
     # payload, which took up to ~55 minutes (#15400). The wait runs here, beside the release job, so it never holds
     # publish-main or the GitHub release, installer channel and omo-ai checks that follow it. One 90-minute deadline
-    # inside the job timeout, as in registry-wait.
-    timeout-minutes: 105
+    # inside the job timeout, as in registry-wait, plus the 10-minute payload tarball budget of the stage step.
+    timeout-minutes: 115
     needs: [release-metadata, prepare-release-state, publish-main]
     if: >-
       always() &&
@@ -2251,11 +2504,11 @@ jobs:
       needs.release-metadata.result == 'success' &&
       needs.publish-main.result == 'success'
     steps:
-      - uses: actions/checkout@v7
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           ref: ${{ needs.prepare-release-state.outputs.release_sha }}
 
-      - uses: actions/setup-node@v7
+      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
         with:
           node-version: "24"
           registry-url: "https://registry.npmjs.org"
@@ -2284,16 +2537,20 @@ jobs:
         run: node script/wait-registry-versions.mjs "oh-my-opencode@$VERSION"
 
       # The wrapper cannot export a file of its payload, so it ships a copy of the payload's schema, taken from the
-      # published tarball the wrapper pins.
+      # published tarball the wrapper pins. That tarball is read from the version document the wait above saw, retried
+      # until npm serves it whole: `npm pack` resolved through a packument still stale seconds after the wait and failed
+      # silently on 5.1.99, 5.1.108 and 5.1.111 (#16224).
       - name: Stage the wrapper
         if: steps.check.outputs.skip != 'true'
         env:
           VERSION: ${{ needs.release-metadata.outputs.version }}
+          REGISTRY_TARBALL_BUDGET_SECONDS: "600"
         run: |
           set -euo pipefail
           jq --arg v "$VERSION" '.version = $v | .dependencies["oh-my-opencode"] = $v' packages/oh-my-openagent-wrapper/package.json > tmp.json && mv tmp.json packages/oh-my-openagent-wrapper/package.json
           payload="$(mktemp -d)"
-          (cd "$payload" && npm pack "oh-my-opencode@$VERSION" --silent && tar -xzf ./*.tgz package/dist/oh-my-opencode.schema.json)
+          node script/fetch-registry-tarball.mjs "oh-my-opencode@$VERSION" "$payload/payload.tgz"
+          tar -xzf "$payload/payload.tgz" -C "$payload" package/dist/oh-my-opencode.schema.json
           cp "$payload/package/dist/oh-my-opencode.schema.json" packages/oh-my-openagent-wrapper/
           rm -rf "$payload"
           node script/verify-openagent-wrapper.mjs
@@ -2347,17 +2604,19 @@ jobs:
       needs.release-metadata.result == 'success' &&
       needs.prepare-release-state.result == 'success'
     steps:
-      - uses: actions/checkout@v7
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           ref: ${{ needs.prepare-release-state.outputs.release_sha }}
-      - uses: oven-sh/setup-bun@v2
+      - uses: oven-sh/setup-bun@0c5077e51419868618aeaa5fe8019c62421857d6 # v2.2.0
         with:
-          bun-version: "1.4.4"
+          bun-version: "1.5.0"
       # Fail before the platform builds rather than after them: the release body is extracted
       # from this commit's CHANGELOG section, so a source prepared without one can never publish.
       - name: Verify the release notes exist on the prepared source
         env:
           VERSION: ${{ needs.release-metadata.outputs.version }}
+          RELEASE_NOTES_PRIVATE_NAMES: ${{ secrets.RELEASE_NOTES_PRIVATE_NAMES }}
+          CI_RELEASE_NOTES_REQUIRE_DENY: "1"
         run: bun run script/print-release-notes.ts "$VERSION" > /dev/null
 
       - name: Write job summary
@@ -2371,6 +2630,73 @@ jobs:
             - Fails closed when the section is absent, empty, or duplicated.
             - Runs before the platform builds so a source without notes cannot burn a tag.
           JOB_SUMMARY_NEXT: Add changes/unreleased fragments and prepare a fresh release state.
+        run: GITHUB_STEP_SUMMARY="$GITHUB_STEP_SUMMARY" bash .github/scripts/write-job-summary.sh
+
+  # Renders the release body with the private-names deny list (#13162) and installs and builds nothing: only its render
+  # step sees the list, and release-build, which installs and builds, stays keyless (#16569) and takes the notes as an
+  # artifact. The release scripts it runs are dependency-free.
+  release-notes:
+    # Pin until this release/deploy path is proven on Ubuntu 26.04: #9939.
+    runs-on: ubuntu-24.04
+    timeout-minutes: 10
+    needs: [release-metadata, prepare-release-state]
+    permissions:
+      contents: read
+    if: >-
+      always() &&
+      inputs.prepared_release_sha != '' &&
+      inputs.lazycodex_only != true &&
+      needs.release-metadata.result == 'success' &&
+      needs.prepare-release-state.result == 'success'
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          fetch-depth: 0
+          ref: ${{ needs.prepare-release-state.outputs.release_sha }}
+          persist-credentials: false
+
+      - run: git fetch --force --tags
+
+      - uses: oven-sh/setup-bun@0c5077e51419868618aeaa5fe8019c62421857d6 # v2.2.0
+        with:
+          bun-version: "1.5.0"
+
+      - name: Render the release notes
+        env:
+          SKIP_OMO_AI: ${{ inputs.skip_omo_ai }}
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+          VERSION: ${{ needs.release-metadata.outputs.version }}
+          RELEASE_NOTES_PRIVATE_NAMES: ${{ secrets.RELEASE_NOTES_PRIVATE_NAMES }}
+          CI_RELEASE_NOTES_REQUIRE_DENY: "1"
+        run: |
+          # The release body comes from the CHANGELOG section stamped into the released commit,
+          # so the notes are reviewed in the release PR rather than written after publication.
+          # Fail-closed: a missing or empty section aborts before the release is created.
+          set -euo pipefail
+          bun run script/generate-changelog.ts > /tmp/contributors.md || true
+          mkdir -p "$RUNNER_TEMP/release-notes"
+          bun run script/print-release-notes.ts "$VERSION" /tmp/contributors.md > "$RUNNER_TEMP/release-notes/changelog.md"
+          cat "$RUNNER_TEMP/release-notes/changelog.md"
+
+      - name: Upload the release notes
+        uses: actions/upload-artifact@b7c566a772e6b6bfb58ed0dc250532a479d7789f # v6.0.0
+        with:
+          name: release-notes
+          path: ${{ runner.temp }}/release-notes
+          if-no-files-found: error
+          retention-days: 7
+          overwrite: true
+
+      - name: Write job summary
+        if: always()
+        shell: bash
+        env:
+          JOB_SUMMARY_TITLE: Release notes
+          JOB_SUMMARY_STATUS: ${{ job.status }}
+          JOB_SUMMARY_DETAILS: |
+            - Renders this version's release body from the released commit's CHANGELOG section, redacted against the private-names deny list.
+            - The only release job that reads the deny list; it installs and builds nothing and hands the notes to release-build.
+          JOB_SUMMARY_NEXT: Read the render step; a deny-list match or a missing section fails it closed.
         run: GITHUB_STEP_SUMMARY="$GITHUB_STEP_SUMMARY" bash .github/scripts/write-job-summary.sh
 
   publish-platform:
@@ -2402,71 +2728,76 @@ jobs:
       APPLE_API_KEY_ID: ${{ secrets.APPLE_API_KEY_ID }}
       APPLE_API_ISSUER: ${{ secrets.APPLE_API_ISSUER }}
 
-  release:
+  # The keyless half of release (#16569): it installs dependencies, renders the release notes and builds the LazyCodex
+  # marketplace commit with no release credential, and hands both to release as one artifact whose SHA256SUMS digest
+  # release re-checks. release holds the marketplace key and GH_PAT and installs, builds and generates nothing.
+  release-build:
     # Pin until this release/deploy path is proven on Ubuntu 26.04: #9939.
     runs-on: ubuntu-24.04
     timeout-minutes: 30
-    needs: [release-metadata, prepare-release-state, publish-main, publish-platform, gate-reuse]
+    needs: [release-metadata, prepare-release-state, publish-main, publish-platform, gate-reuse, release-notes]
+    permissions:
+      contents: read
     outputs:
-      created: ${{ steps.github-release.outputs.created }}
+      marketplace_changed: ${{ steps.marketplace.outputs.changed }}
+      marketplace_head: ${{ steps.marketplace.outputs.head }}
+      lazycodex_changed: ${{ steps.lazycodex-release-state.outputs.lazycodex_changed }}
+      previous_lazycodex_version: ${{ steps.lazycodex-release-state.outputs.previous_lazycodex_version }}
+      handoff_sha256: ${{ steps.handoff.outputs.sha256 }}
     if: >-
       always() &&
       inputs.prepared_release_sha != '' &&
       needs.release-metadata.result == 'success' &&
       needs.prepare-release-state.result == 'success' &&
       needs.publish-main.result == 'success' &&
-      (inputs.skip_platform == true || inputs.lazycodex_only == true || needs.publish-platform.result == 'success')
+      (inputs.skip_platform == true || inputs.lazycodex_only == true || needs.publish-platform.result == 'success') &&
+      (inputs.lazycodex_only == true || needs.release-notes.result == 'success')
     steps:
-      - uses: actions/checkout@v7
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           fetch-depth: 0
           ref: ${{ needs.prepare-release-state.outputs.release_sha }}
-          # GH_PAT (sisyphus-dev-ai, workflow scope) can mirror source that
-          # includes workflow changes; the default token cannot.
-          token: ${{ secrets.GH_PAT }}
+          persist-credentials: false
 
       - run: git fetch --force --tags
 
-      - uses: oven-sh/setup-bun@v2
+      - uses: oven-sh/setup-bun@0c5077e51419868618aeaa5fe8019c62421857d6 # v2.2.0
         with:
-          bun-version: "1.4.4"
+          bun-version: "1.5.0"
 
       - name: Install dependencies
         run: bun install --frozen-lockfile --ignore-scripts
 
-      - name: Generate changelog
+      # release-notes rendered the body with the deny list, which this installing job never sees (#13162).
+      - name: Take the release notes
         if: inputs.lazycodex_only != true
-        env:
-          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
-          VERSION: ${{ needs.release-metadata.outputs.version }}
-        run: |
-          # The release body comes from the CHANGELOG section stamped into the released commit,
-          # so the notes are reviewed in the release PR rather than written after publication.
-          # Fail-closed: a missing or empty section aborts before the release is created.
-          set -euo pipefail
-          bun run script/generate-changelog.ts > /tmp/contributors.md || true
-          bun run script/print-release-notes.ts "$VERSION" /tmp/contributors.md > /tmp/changelog.md
-          cat /tmp/changelog.md
+        uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        with:
+          name: release-notes
+          path: ${{ runner.temp }}/release-handoff
 
 
-      # The marketplace mirror and the LazyCodex GitHub release follow every channel that publishes
-      # lazycodex-ai: the 5.0.0 line ships as 5.0.0-beta.N only, and a stable-only gate left Codex
-      # marketplace users on the last 4.x for months.
+
+      # The marketplace repository is public: this read-only checkout keeps no credential, and release pushes the commit
+      # built here with the marketplace key.
       - name: Checkout LazyCodex marketplace
         if: inputs.publish_lazycodex == true
-        uses: actions/checkout@v7
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           repository: code-yeongyu/lazycodex
           path: lazycodex-marketplace
-          token: ${{ secrets.LAZYCODEX_SYNC_TOKEN }}
           fetch-depth: 0
+          persist-credentials: false
 
-      - name: Sync LazyCodex Codex marketplace
+      - name: Build the LazyCodex Codex marketplace commit
+        id: marketplace
         if: inputs.publish_lazycodex == true
         env:
           VERSION: ${{ needs.release-metadata.outputs.version }}
           LAZYCODEX_RELEASE_VERSION: ${{ needs.release-metadata.outputs.version }}
         run: |
+          set -euo pipefail
+          mkdir -p "$RUNNER_TEMP/release-handoff"
           jq --arg v "$VERSION" '.version = $v' packages/omo-codex/plugin/.codex-plugin/plugin.json > tmp.json
           mv tmp.json packages/omo-codex/plugin/.codex-plugin/plugin.json
           jq --arg v "$VERSION" '.version = $v' packages/omo-codex/plugin/package.json > tmp.json
@@ -2487,10 +2818,16 @@ jobs:
           git add .agents/plugins/marketplace.json .github/workflows/pr-source-guidance.yml plugins/omo
           if git diff --cached --quiet; then
             echo "LazyCodex marketplace already up to date"
+            echo "changed=false" >> "$GITHUB_OUTPUT"
           else
             git commit -m "chore: sync Codex marketplace v${VERSION}"
-            git push origin HEAD:main
+            # release pushes this commit with the marketplace key; it leaves this job as a bundle (#16569).
+            git update-ref refs/release/marketplace HEAD
+            git bundle create "$RUNNER_TEMP/release-handoff/marketplace.bundle" refs/release/marketplace --not --remotes=origin
+            echo "changed=true" >> "$GITHUB_OUTPUT"
+            echo "head=$(git rev-parse HEAD)" >> "$GITHUB_OUTPUT"
           fi
+
 
       - name: Resolve LazyCodex release payload
         id: lazycodex-release-state
@@ -2528,13 +2865,131 @@ jobs:
           fi
           echo "previous_lazycodex_version=${PREVIOUS_LAZYCODEX_VERSION}" >> "$GITHUB_OUTPUT"
 
+
+      - name: Hand the release notes and marketplace commit to release
+        id: handoff
+        run: |
+          set -euo pipefail
+          dir="$RUNNER_TEMP/release-handoff"
+          mkdir -p "$dir"
+          sums="$(mktemp)"
+          (cd "$dir" && find . -maxdepth 1 -type f -printf '%f\0' | sort -z | xargs -0 -r sha256sum) > "$sums"
+          mv "$sums" "$dir/SHA256SUMS"
+          cat "$dir/SHA256SUMS"
+          echo "sha256=$(sha256sum "$dir/SHA256SUMS" | cut -d' ' -f1)" >> "$GITHUB_OUTPUT"
+
+      - name: Upload the release hand-off
+        uses: actions/upload-artifact@b7c566a772e6b6bfb58ed0dc250532a479d7789f # v6.0.0
+        with:
+          name: release-handoff
+          path: ${{ runner.temp }}/release-handoff
+          if-no-files-found: error
+          retention-days: 7
+          overwrite: true
+
+      - name: Write job summary
+        if: always()
+        shell: bash
+        env:
+          JOB_SUMMARY_TITLE: Release build
+          JOB_SUMMARY_STATUS: ${{ job.status }}
+          JOB_SUMMARY_DETAILS: |
+            - Takes the release notes from release-notes and builds the LazyCodex marketplace commit, with no release credential.
+            - Hands both to release as one artifact named by its SHA256SUMS digest.
+          JOB_SUMMARY_NEXT: Inspect the first failing changelog, marketplace build or payload step.
+        run: GITHUB_STEP_SUMMARY="$GITHUB_STEP_SUMMARY" bash .github/scripts/write-job-summary.sh
+
+  # Holds GITHUB_TOKEN write, LAZYCODEX_SYNC_TOKEN and GH_PAT and installs, builds and generates nothing (#16569): it
+  # re-checks release-build's hand-off, pushes its marketplace commit, creates the releases, uploads the assets the
+  # platform jobs built, and mirrors master. bun runs only this repository's dependency-free release scripts.
+  release:
+    # Pin until this release/deploy path is proven on Ubuntu 26.04: #9939.
+    runs-on: ubuntu-24.04
+    timeout-minutes: 30
+    needs: [release-metadata, prepare-release-state, publish-main, publish-platform, gate-reuse, release-build]
+    outputs:
+      created: ${{ steps.github-release.outputs.created }}
+    if: >-
+      always() &&
+      inputs.prepared_release_sha != '' &&
+      needs.release-metadata.result == 'success' &&
+      needs.prepare-release-state.result == 'success' &&
+      needs.publish-main.result == 'success' &&
+      (inputs.skip_platform == true || inputs.lazycodex_only == true || needs.publish-platform.result == 'success')
+      && needs.release-build.result == 'success'
+    steps:
+      # Blobless: the steps below read tags and the release scripts, and push only commits the remote already has.
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          fetch-depth: 0
+          filter: blob:none
+          ref: ${{ needs.prepare-release-state.outputs.release_sha }}
+          persist-credentials: false
+
+      - run: git fetch --force --tags
+
+      - uses: oven-sh/setup-bun@0c5077e51419868618aeaa5fe8019c62421857d6 # v2.2.0
+        with:
+          bun-version: "1.5.0"
+
+      - name: Download the release hand-off
+        uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        with:
+          name: release-handoff
+          path: ${{ runner.temp }}/release-handoff
+
+      - name: Check the release hand-off
+        env:
+          HANDOFF_SHA256: ${{ needs.release-build.outputs.handoff_sha256 }}
+        run: |
+          set -euo pipefail
+          dir="$RUNNER_TEMP/release-handoff"
+          [[ "$HANDOFF_SHA256" =~ ^[0-9a-f]{64}$ ]] || { echo "::error::release-build handed over no digest."; exit 1; }
+          echo "${HANDOFF_SHA256}  ${dir}/SHA256SUMS" | sha256sum -c --strict -
+          (cd "$dir" && sha256sum -c --strict SHA256SUMS)
+          listed="$(awk '{print $2}' "$dir/SHA256SUMS" | sort)"
+          present="$(cd "$dir" && find . -maxdepth 1 -type f ! -name SHA256SUMS -printf '%f\n' | sort)"
+          [ "$listed" = "$present" ] || { echo "::error::The hand-off holds files its SHA256SUMS does not list."; exit 1; }
+          # The release notes go where Create GitHub release reads them; a LazyCodex-only release renders none.
+          if [ -f "$dir/changelog.md" ]; then cp "$dir/changelog.md" /tmp/changelog.md; fi
+
+      - name: Checkout LazyCodex marketplace
+        if: inputs.publish_lazycodex == true && needs.release-build.outputs.marketplace_changed == 'true'
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          repository: code-yeongyu/lazycodex
+          path: lazycodex-marketplace
+          fetch-depth: 0
+          persist-credentials: false
+
+      # The marketplace mirror follows every channel that publishes lazycodex-ai: the 5.0.0 line ships as 5.0.0-beta.N
+      # only, and a stable-only gate left Codex marketplace users on the last 4.x for months.
+      - name: Push the LazyCodex Codex marketplace commit
+        if: inputs.publish_lazycodex == true && needs.release-build.outputs.marketplace_changed == 'true'
+        working-directory: lazycodex-marketplace
+        env:
+          MARKETPLACE_HEAD: ${{ needs.release-build.outputs.marketplace_head }}
+          GH_TOKEN: ${{ secrets.LAZYCODEX_SYNC_TOKEN }}
+        run: |
+          set -euo pipefail
+          bundle="$RUNNER_TEMP/release-handoff/marketplace.bundle"
+          git bundle verify -q "$bundle"
+          git fetch -q --no-tags "$bundle" refs/release/marketplace
+          if [ "$(git rev-parse FETCH_HEAD)" != "$MARKETPLACE_HEAD" ]; then
+            echo "::error::The marketplace bundle's head $(git rev-parse FETCH_HEAD) is not ${MARKETPLACE_HEAD}."
+            exit 1
+          fi
+          git remote set-url origin "https://x-access-token:${GH_TOKEN}@github.com/code-yeongyu/lazycodex.git"
+          trap 'git remote set-url origin "https://github.com/code-yeongyu/lazycodex.git"' EXIT
+          git push origin "${MARKETPLACE_HEAD}:refs/heads/main"
+
       - name: Create LazyCodex GitHub release
-        if: inputs.publish_lazycodex == true && steps.lazycodex-release-state.outputs.lazycodex_changed == 'true'
+        if: inputs.publish_lazycodex == true && needs.release-build.outputs.lazycodex_changed == 'true'
         env:
           VERSION: ${{ needs.release-metadata.outputs.version }}
           RELEASE_SHA: ${{ needs.prepare-release-state.outputs.release_sha }}
           LAZYCODEX_ONLY: ${{ inputs.lazycodex_only }}
-          PREVIOUS_LAZYCODEX_VERSION: ${{ steps.lazycodex-release-state.outputs.previous_lazycodex_version }}
+          PREVIOUS_LAZYCODEX_VERSION: ${{ needs.release-build.outputs.previous_lazycodex_version }}
           GH_TOKEN: ${{ secrets.LAZYCODEX_SYNC_TOKEN }}
         run: |
           # pipefail matters: an empty tag list is indistinguishable from "no releases
@@ -2558,6 +3013,7 @@ jobs:
           LATEST_FLAG="$(gh release list --repo code-yeongyu/lazycodex --exclude-drafts --limit 1000 --json tagName --jq '.[].tagName' | bun script/release-latest-flag.ts "$VERSION")"
           gh release view "v${VERSION}" --repo code-yeongyu/lazycodex >/dev/null 2>&1 || \
             gh release create "v${VERSION}" "$LATEST_FLAG" --repo code-yeongyu/lazycodex --target main --title "v${VERSION}" --notes-file /tmp/lazycodex-release-notes.md
+
 
       - name: Create GitHub release
         id: github-release
@@ -2609,21 +3065,24 @@ jobs:
             echo "created=true" >> "$GITHUB_OUTPUT"
           fi
 
+
       - name: Download release-binary artifacts
         if: inputs.skip_platform != true && inputs.lazycodex_only != true
-        uses: actions/download-artifact@v8
+        uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
         with:
           pattern: release-binary-*
           path: .omo/release-binaries
           merge-multiple: true
 
+
       - name: Download desktop-engine artifacts
         if: inputs.skip_platform != true && inputs.lazycodex_only != true
-        uses: actions/download-artifact@v8
+        uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
         with:
           pattern: desktop-engine-*
           path: .omo/release-binaries
           merge-multiple: true
+
 
       - name: Upload release assets
         # Runs for both stable and dist-tagged releases: the compiled binaries
@@ -2671,6 +3130,7 @@ jobs:
             .omo/release-binaries/senpi-desktop-engine-linux-* \
             .omo/release-binaries/senpi-desktop-engine-win32-* \
             .omo/release-binaries/senpi-desktop-engine-checksums.txt --clobber
+
 
       - name: Verify uploaded assets
         # Intentionally ungated: release assets are part of the release
@@ -2721,17 +3181,19 @@ jobs:
           )
           echo "Verified $(grep -c . <<<"$RELEASED") release assets for v${VERSION}"
 
+
       - name: Delete draft release
         if: inputs.lazycodex_only != true
         run: gh release delete next --yes 2>/dev/null || true
         env:
           GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
 
+
       - name: Mirror release to master
         # Non-blocking: npm is already published by this point, so a mirror
         # failure must never fail the release. With no error swallow, a genuine
         # failure still surfaces as a red step for visibility.
-        # Auth: uses the GH_PAT persisted by checkout (workflow scope) so the
+        # Auth: GH_PAT (workflow scope), set on the remote for this push only, so the
         # push can carry the release's .github/workflows/* diff — the default
         # GITHUB_TOKEN cannot, which is why this silently failed the whole v4.x line.
         # Fast-forward only: master always trails the new tag (releases move
@@ -2741,8 +3203,13 @@ jobs:
         continue-on-error: true
         env:
           VERSION: ${{ needs.release-metadata.outputs.version }}
+          GH_TOKEN: ${{ secrets.GH_PAT }}
         run: |
+          set -euo pipefail
+          git remote set-url origin "https://x-access-token:${GH_TOKEN}@github.com/${GITHUB_REPOSITORY}.git"
+          trap 'git remote set-url origin "https://github.com/${GITHUB_REPOSITORY}.git"' EXIT
           git push origin "v${VERSION}^{commit}:refs/heads/master"
+
 
       - name: Write job summary
         if: always()
@@ -2751,11 +3218,11 @@ jobs:
           JOB_SUMMARY_TITLE: Release finalization
           JOB_SUMMARY_STATUS: ${{ job.status }}
           JOB_SUMMARY_DETAILS: |
-            - Applies and commits release state when needed.
-            - Creates or reuses the release tag.
-            - Syncs LazyCodex marketplace payload and creates GitHub releases.
+            - Re-checks release-build's hand-off, then pushes its LazyCodex marketplace commit and creates the GitHub releases.
+            - Uploads and verifies the release assets the platform jobs built.
             - Attempts the protected `master` mirror update after release.
-          JOB_SUMMARY_NEXT: Inspect the first failing release-state, marketplace sync, or GitHub release step.
+            - Holds the release keys and installs, builds and generates nothing.
+          JOB_SUMMARY_NEXT: Inspect the first failing hand-off, marketplace push, or GitHub release step.
         run: GITHUB_STEP_SUMMARY="$GITHUB_STEP_SUMMARY" bash .github/scripts/write-job-summary.sh
 
   release-announce:
@@ -2832,6 +3299,7 @@ jobs:
     if: >-
       always() &&
       inputs.prepared_release_sha != '' &&
+      inputs.skip_omo_ai != true &&
       inputs.lazycodex_only != true &&
       inputs.skip_platform != true &&
       needs.release.result == 'success' &&
@@ -2857,6 +3325,7 @@ jobs:
     if: >-
       always() &&
       inputs.prepared_release_sha != '' &&
+      inputs.skip_omo_ai != true &&
       inputs.lazycodex_only != true &&
       inputs.skip_platform != true &&
       needs.installer-mirror-assets.result == 'success' &&
@@ -2890,11 +3359,11 @@ jobs:
       needs.publish-main.result == 'success' &&
       (inputs.lazycodex_only == true || needs.publish-wrapper.result == 'success')
     steps:
-      - uses: actions/checkout@v7
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           ref: ${{ needs.prepare-release-state.outputs.release_sha }}
 
-      - uses: actions/setup-node@v7
+      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
         with:
           node-version: "24"
           registry-url: "https://registry.npmjs.org"
@@ -2905,6 +3374,7 @@ jobs:
           OMO_AI_VERSION: ${{ needs.release-metadata.outputs.omo_ai_version }}
           PUBLISH_LAZYCODEX: ${{ inputs.publish_lazycodex }}
           LAZYCODEX_ONLY: ${{ inputs.lazycodex_only }}
+          SKIP_OMO_AI: ${{ inputs.skip_omo_ai }}
           # A 90-minute budget PER PACKAGE, probe time included (each probe is capped at 15 s), each on its own
           # polling loop: a sibling whose probes hang cannot starve another package, and each package that runs
           # out gets its own error naming it (#9778). The loops run concurrently, so the step stays inside the
@@ -2923,7 +3393,10 @@ jobs:
             node script/wait-registry-versions.mjs "lazycodex-ai@$VERSION"
           else
             # omo-ai carries its own version (a prerelease spells it differently from the wrappers).
-            SPECS=("oh-my-opencode@$VERSION" "oh-my-openagent@$VERSION" "omo-ai@$OMO_AI_VERSION")
+            SPECS=("oh-my-opencode@$VERSION" "oh-my-openagent@$VERSION")
+            if [ "${SKIP_OMO_AI}" != "true" ]; then
+              SPECS+=("omo-ai@$OMO_AI_VERSION")
+            fi
             if [ "${PUBLISH_LAZYCODEX}" = "true" ]; then
               SPECS+=("lazycodex-ai@$VERSION")
             fi
@@ -2942,33 +3415,34 @@ jobs:
           JOB_SUMMARY_NEXT: Check the named package on npm; the publish already succeeded, so this is registry propagation.
         run: GITHUB_STEP_SUMMARY="$GITHUB_STEP_SUMMARY" bash .github/scripts/write-job-summary.sh
 
-  post-publish-verify:
+  # Holds NODE_AUTH_TOKEN and installs nothing (#16569): it waits until the registry serves omo-ai and moves the beta
+  # dist-tag up to a stable release with the npm CLI and this repository's dependency-free beta-follows-latest.mjs.
+  # post-publish-verify, which installs the published packages, runs after it with no key.
+  move-omo-ai-beta:
     # Pin until this release/deploy path is proven on Ubuntu 26.04: #9940.
     runs-on: ubuntu-24.04
-    # The readiness loop below is 240 x (15 s sleep + two npm views + a curl HEAD); bound the job so a stuck
+    # The readiness loop below is 360 x (15 s sleep + two npm views + a curl HEAD); bound the job so a stuck
     # probe can't hold a runner for GitHub's 6 h default (#9492).
     timeout-minutes: 150
-    # It does not need registry-wait: it waits for omo-ai itself (the readiness loop below), and the LazyCodex smoke
-    # polls for lazycodex-ai itself, so the installer channel that follows it no longer waits on the two wrapper
-    # packages, which alone hit npm's ~55-minute processing step (#15400).
     needs: [release-metadata, prepare-release-state, publish-main, release]
-    # Post-publish verification runs AFTER the release exists. These probes assert registry state that is
-    # already public by this point, so blocking the release job on them could only produce the worst
-    # outcome: packages on npm with no GitHub release and no marketplace sync. A failure here is still a
-    # red job that must be investigated - it just cannot strand a published release.
     if: >-
       always() &&
       inputs.prepared_release_sha != '' &&
+      inputs.skip_omo_ai != true &&
       needs.release-metadata.result == 'success' &&
       needs.publish-main.result == 'success' &&
       needs.release.result == 'success'
     steps:
-      - uses: actions/checkout@v7
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
-          fetch-depth: 0
           ref: ${{ needs.prepare-release-state.outputs.release_sha }}
+          persist-credentials: false
+          sparse-checkout: |
+            script/beta-follows-latest.mjs
+            .github/scripts/write-job-summary.sh
+          sparse-checkout-cone-mode: false
 
-      - uses: actions/setup-node@v7
+      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
         with:
           node-version: "24"
           registry-url: "https://registry.npmjs.org"
@@ -3103,8 +3577,53 @@ jobs:
           esac
           echo "::warning::Could not re-read the omo-ai dist-tags after the move to $OMO_AI_VERSION; the dist-tag guard re-reads it"
 
+      - name: Write job summary
+        if: always()
+        shell: bash
+        env:
+          JOB_SUMMARY_TITLE: omo-ai beta dist-tag
+          JOB_SUMMARY_STATUS: ${{ job.status }}
+          JOB_SUMMARY_DETAILS: |
+            - Waits until the registry serves omo-ai@${{ needs.release-metadata.outputs.omo_ai_version }} and its tarball.
+            - On a stable release, moves omo-ai beta up to it unless beta holds a newer prerelease.
+            - Holds the npm token and installs nothing.
+          JOB_SUMMARY_NEXT: Inspect the readiness or dist-tag step; post-publish-verify re-reads the dist-tags.
+        run: GITHUB_STEP_SUMMARY="$GITHUB_STEP_SUMMARY" bash .github/scripts/write-job-summary.sh
+
+  post-publish-verify:
+    # Pin until this release/deploy path is proven on Ubuntu 26.04: #9940.
+    runs-on: ubuntu-24.04
+    # The LazyCodex smoke below polls for lazycodex-ai itself; bound the job so a stuck probe can't hold a runner for
+    # GitHub's 6 h default (#9492). It holds no key: move-omo-ai-beta, which it needs, waits for omo-ai and writes beta.
+    timeout-minutes: 150
+    # It does not need registry-wait: move-omo-ai-beta waits for omo-ai itself, and the LazyCodex smoke
+    # polls for lazycodex-ai itself, so the installer channel that follows it no longer waits on the two wrapper
+    # packages, which alone hit npm's ~55-minute processing step (#15400).
+    needs: [release-metadata, prepare-release-state, publish-main, release, move-omo-ai-beta]
+    # Post-publish verification runs AFTER the release exists. These probes assert registry state that is
+    # already public by this point, so blocking the release job on them could only produce the worst
+    # outcome: packages on npm with no GitHub release and no marketplace sync. A failure here is still a
+    # red job that must be investigated - it just cannot strand a published release.
+    if: >-
+      always() &&
+      inputs.prepared_release_sha != '' &&
+      needs.release-metadata.result == 'success' &&
+      needs.publish-main.result == 'success' &&
+      needs.release.result == 'success'
+      && (inputs.skip_omo_ai == true || needs.move-omo-ai-beta.result == 'success')
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          fetch-depth: 0
+          ref: ${{ needs.prepare-release-state.outputs.release_sha }}
+
+      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
+        with:
+          node-version: "24"
+          registry-url: "https://registry.npmjs.org"
+
       - name: Guard omo-ai dist-tags
-        if: inputs.lazycodex_only != true
+        if: inputs.lazycodex_only != true && inputs.skip_omo_ai != true
         env:
           OMO_AI_VERSION: ${{ needs.release-metadata.outputs.omo_ai_version }}
           OMO_AI_DIST_TAG: ${{ needs.release-metadata.outputs.omo_ai_dist_tag }}
@@ -3149,7 +3668,7 @@ jobs:
           fi
 
       - name: Verify omo-ai live install
-        if: inputs.lazycodex_only != true
+        if: inputs.lazycodex_only != true && inputs.skip_omo_ai != true
         env:
           OMO_AI_VERSION: ${{ needs.release-metadata.outputs.omo_ai_version }}
           OMO_AI_DIST_TAG: ${{ needs.release-metadata.outputs.omo_ai_dist_tag }}
@@ -3374,12 +3893,7 @@ jobs:
           JOB_SUMMARY_NEXT: Investigate the failing registry probe; the release itself already exists.
         run: GITHUB_STEP_SUMMARY="$GITHUB_STEP_SUMMARY" bash .github/scripts/write-job-summary.sh
 
-  # The stamp returns to dev after the release (#14818), as an ordinary pull request nothing waits on: a merge whose first
-  # parent is the current dev tip and whose second parent is the published stamp. The stamp's regenerated paths are rebuilt
-  # on dev by the same stamp procedure (never resolved by hand) and only its release notes are merged; a release-notes
-  # conflict refuses. dev thus gains exactly a release stamp (`--check-stamp dev landing`) while the published tree never
-  # contains dev commits the pin's CI did not test. It runs after the release, for the pinned and the emergency route
-  # alike, and never blocks or fails what was published; a failure files an issue so the landing is finished by hand.
+  # A release only wakes the reconciler. Never race another cut or a dev push for a landing branch (#17304).
   land-release-state:
     needs: [release-metadata, release]
     if: >-
@@ -3389,151 +3903,38 @@ jobs:
       inputs.lazycodex_only != true &&
       needs.release.result == 'success'
     runs-on: ubuntu-24.04
-    timeout-minutes: 60
-    # The checkout and the push use GH_PAT; this job's GITHUB_TOKEN writes nothing (landing-alert files the issue).
+    timeout-minutes: 5
     permissions:
-      contents: read
-    env:
-      RELEASE_REF: dev
+      actions: write
     steps:
-      - uses: actions/checkout@v7
-        with:
-          fetch-depth: 0
-          token: ${{ secrets.GH_PAT }}
-          persist-credentials: false
-
-      - uses: oven-sh/setup-bun@v2
-        with:
-          bun-version: "1.4.4"
-
-      - uses: actions/setup-node@v7
-        with:
-          node-version: "24"
-
-      # Generation only, no credential. The tooling is the published stamp's own (this run's GITHUB_SHA).
-      - name: Land the published stamp on the current dev (generation)
-        id: landing
+      - name: Wake the release-state reconciler
+        id: wake
         env:
-          STAMP_SHA: ${{ inputs.prepared_release_sha }}
-          VERSION: ${{ needs.release-metadata.outputs.version }}
-          OMO_AI_VERSION: ${{ needs.release-metadata.outputs.omo_ai_version }}
-        run: |
-          set -euo pipefail
-          git config --global user.email "code.yeon.gyu@gmail.com"
-          git config --global user.name "YeonGyu-Kim"
-
-          BASE_REF="${RELEASE_REF:-dev}"
-          stamp="$(git rev-parse --verify "${STAMP_SHA}^{commit}")"
-          pin="$(git rev-parse "${stamp}^1")"
-          git fetch -q origin "$BASE_REF"
-          base="$(git rev-parse "origin/${BASE_REF}")"
-          work="$(mktemp -d "$RUNNER_TEMP/release-landing.XXXXXXXXXX")"
-          trap 'rm -rf "$work"' EXIT
-          # Node's canonical module path, so the checker's CLI entry point runs. Both files come from the dispatch commit.
-          work="$(cd "$work" && pwd -P)"
-          git show "${GITHUB_SHA}:script/release-state-paths.mjs" > "$work/release-state-paths.mjs"
-          git show "${GITHUB_SHA}:.github/scripts/release-state-stamp.sh" > "$work/release-state-stamp.sh"
-
-          git checkout -q --force --detach "$base"
-          # A conflicted merge exits non-zero but stays in progress; only a merge that never started is an error here.
-          # Exact renames only (#16495): omo-sdk chunks are named for their content, so the base and the stamp each
-          # rename the pin's chunk. Paired as a rename/rename conflict, the base's new chunk would sit outside the stamp's
-          # paths below; as plain deletes and adds, every path merges and the stamp procedure rebuilds the chunks.
-          # Not -X no-renames: the ort strategy of git 2.43 (ubuntu-24.04) ignores it and still pairs similar files.
-          git merge --no-ff --no-commit -X find-renames=100% "$stamp" > "$work/merge.log" 2>&1 || true
-          if ! git rev-parse -q --verify MERGE_HEAD > /dev/null; then
-            cat "$work/merge.log"
-            echo "::error::Could not merge stamp ${stamp} into ${BASE_REF} ${base}; refusing to push a landing."
-            exit 1
-          fi
-          # Every regenerated path the stamp wrote goes back to the base's bytes, conflicted or not, and is rebuilt below.
-          git diff --no-renames --name-only -z "$pin" "$stamp" |
-            node "$work/release-state-paths.mjs" --select-regenerated > "$work/regenerated"
-          while IFS= read -r -d '' path; do
-            if git cat-file -e "${base}:${path}" 2> /dev/null; then
-              git checkout -q "$base" -- "$path"
-            else
-              git rm -q --force --ignore-unmatch -- "$path"
-            fi
-          done < "$work/regenerated"
-          unmerged="$(git diff --name-only --diff-filter=U)"
-          if [ -n "$unmerged" ]; then
-            echo "::error::Stamp ${stamp} conflicts with ${BASE_REF} ${base} in release notes it assembled: $(tr '\n' ' ' <<< "$unmerged"). They are never resolved by hand; land the stamp manually (#14818) or re-dispatch."
-            exit 1
-          fi
-
-          # shellcheck source=/dev/null
-          source "$work/release-state-stamp.sh"
-          install_release_dependencies
-          apply_release_stamp
-          # The public schemas describe the release that published (the stamp), not the newer base the runtime bundles were
-          # rebuilt on: keep the stamp's bytes (#13256). verify-release-written-schemas.ts checks a landing against the stamp.
-          for schema in assets/omo.schema.json assets/oh-my-opencode.schema.json; do
-            if git cat-file -e "${stamp}:${schema}" 2> /dev/null; then git checkout -q "$stamp" -- "$schema"; fi
-          done
-          git commit -q --no-verify -m "Land release v${VERSION} on ${BASE_REF}" \
-            -m "First parent: ${BASE_REF} ${base}. Second parent: the published release stamp ${stamp} (pinned source ${pin})."
-
-          landing="$(git rev-parse HEAD)"
-          if [ "$(git rev-parse "${landing}^1")" != "$base" ] || [ "$(git rev-parse "${landing}^2")" != "$stamp" ] ||
-            ! node "$work/release-state-paths.mjs" --check-stamp "$base" "$landing" ||
-            ! node "$work/release-state-paths.mjs" --check-versions "$base" "$landing" "$VERSION" "$OMO_AI_VERSION"; then
-            echo "::error::Landing ${landing} is not exactly a release stamp over ${BASE_REF} ${base}; refusing to push it."
-            exit 1
-          fi
-          echo "landing_sha=${landing}" >> "$GITHUB_OUTPUT"
-          echo "landing_base=${base}" >> "$GITHUB_OUTPUT"
-          echo "Landed stamp ${stamp} on ${BASE_REF} ${base} as ${landing}."
-
-      # The release-state PR keeps the shape ci.yml recognises (script/release-pr-marker.ts): branch
-      # release/v<version>-source-state, title `release: v<version>`, body opening `Automated release-state PR for v<version>.`
-      - name: Open the release-state pull request
-        id: open_landing
-        env:
-          GH_TOKEN: ${{ secrets.GH_PAT }}
-          VERSION: ${{ needs.release-metadata.outputs.version }}
-          LANDING_SHA: ${{ steps.landing.outputs.landing_sha }}
-        run: |
-          set -euo pipefail
-          branch="release/v${VERSION}-source-state"
-          git remote set-url origin "https://x-access-token:${GH_TOKEN}@github.com/${GITHUB_REPOSITORY}.git"
-          trap 'git remote set-url origin "https://github.com/${GITHUB_REPOSITORY}.git"' EXIT
-          git push --force origin "${LANDING_SHA}:refs/heads/${branch}"
-          number="$(gh pr list --head "$branch" --base dev --state open --json number --jq '.[0].number // empty')"
-          if [ -z "$number" ]; then
-            gh pr create --base dev --head "$branch" --title "release: v${VERSION}" \
-              --body "Automated release-state PR for v${VERSION}. v${VERSION} is already published from tag v${VERSION}; this lands its stamp on dev, regenerated on the current dev tip. Nothing waits on it."
-            number="$(gh pr list --head "$branch" --base dev --state open --json number --jq '.[0].number')"
-          fi
-          gh pr merge "$number" --merge --auto --delete-branch=false
-          echo "Release-state PR #${number} lands v${VERSION} on dev with auto-merge armed." >> "$GITHUB_STEP_SUMMARY"
-
+          GH_TOKEN: ${{ github.token }}
+        run: gh workflow run refresh-release-state.yml --repo "$GITHUB_REPOSITORY" --ref dev
       - name: Write job summary
         if: always()
-        shell: bash
         env:
-          JOB_SUMMARY_TITLE: Release-state landing on dev
-          JOB_SUMMARY_STATUS: ${{ job.status }}
-          JOB_SUMMARY_DETAILS: |
-            - Rebuilds the published stamp on the current dev tip and opens the release-state PR with auto-merge armed; never gates the published release.
-          JOB_SUMMARY_NEXT: "If this failed, the issue it filed names the run; land the stamp by hand (#14818)."
-        run: GITHUB_STEP_SUMMARY="$GITHUB_STEP_SUMMARY" bash .github/scripts/write-job-summary.sh
+          STATUS: ${{ job.status }}
+        run: echo "## Release-state reconciliation requested on dev — $STATUS" >> "$GITHUB_STEP_SUMMARY"
 
-  # #15779: the full matrix an emergency release skipped runs here, on the published source (hotfix/v<version>), after the
-  # publish. A red run files an issue naming it; the published release is judged there, never blocked.
-  # Every end of land-release-state other than success (a failed step, a timeout, a cancelled run) files one issue
-  # (#16566 security read, N3/N4): until the stamp lands, dev does not contain master, so the next pinned release is
-  # refused at admission. Nothing waits on this job; it only reports.
+  # Cancellation marks even an unstarted landing cancelled. The parent dispatches the child with the version
+  # after pushing the tag, so the child can still report it if release-metadata was cancelled (#16720).
   landing-alert:
-    needs: [release-metadata, land-release-state]
-    if: always() && (needs.land-release-state.result == 'failure' || needs.land-release-state.result == 'cancelled')
+    needs: [release-metadata, release, land-release-state]
+    if: >-
+      always() &&
+      inputs.lazycodex_only != true &&
+      (inputs.prepared_release_sha != '' || needs.release.result == 'success') &&
+      (needs.release-metadata.outputs.version != '' || inputs.version != '') &&
+      (needs.land-release-state.result == 'failure' || needs.land-release-state.result == 'cancelled')
     runs-on: ubuntu-24.04
     timeout-minutes: 5
     permissions:
       issues: write
     steps:
       - name: Check out the release helper scripts
-        uses: actions/checkout@v7
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           ref: ${{ inputs.prepared_release_sha || github.sha }}
           persist-credentials: false
@@ -3544,13 +3945,13 @@ jobs:
         env:
           GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
           GH_REPO: ${{ github.repository }}
-          VERSION: ${{ needs.release-metadata.outputs.version }}
+          VERSION: ${{ needs.release-metadata.outputs.version || inputs.version }}
           RESULT: ${{ needs.land-release-state.result }}
           RUN_URL: ${{ github.server_url }}/${{ github.repository }}/actions/runs/${{ github.run_id }}
         run: |
-          gh issue create --title "v${VERSION}: release-state landing on dev did not open" --body "v${VERSION} is published (tag v${VERSION}), but its stamp did not reach dev (land-release-state: ${RESULT}): ${RUN_URL}
+          gh issue create --title "v${VERSION}: release-state landing on dev did not open" --body "The stamp for tag v${VERSION} did not reach dev (land-release-state: ${RESULT}): ${RUN_URL}
 
-          Until it lands, dev does not contain master (the v${VERSION} tag), so every later pinned release is refused at admission. Land it by hand (docs/reference/release-process.md, 'Landing a release by hand'): rerun land-release-state, or merge the tag into dev with the stamp's regenerated paths rebuilt on dev (#14818)."
+          Wake refresh-release-state.yml on dev. It discovers every outstanding published stamp. A missing master ancestor blocks the next stable release. Do not merge assembled logs by hand (#17304)."
 
       - name: Write job summary
         if: always()
@@ -3559,8 +3960,8 @@ jobs:
           JOB_SUMMARY_TITLE: Release-state landing alert
           JOB_SUMMARY_STATUS: ${{ job.status }}
           JOB_SUMMARY_DETAILS: |
-            - Files one issue when land-release-state ends without success (failed, timed out or cancelled), because the next pinned release is refused until the stamp lands on dev.
-          JOB_SUMMARY_NEXT: Land the stamp by hand as the issue says, then dispatch the next release.
+            - Files one issue when land-release-state ends without success (failed, timed out or cancelled), so the reconciler can be woken again.
+          JOB_SUMMARY_NEXT: Wake refresh-release-state.yml on dev. Check stable admission after the landing merges.
         run: GITHUB_STEP_SUMMARY="$GITHUB_STEP_SUMMARY" bash .github/scripts/write-job-summary.sh
 
   emergency-verify:
@@ -3581,7 +3982,7 @@ jobs:
       # Only the helper this job runs (non-cone, so no root files), pinned to the release commit; this runner has nothing else from the
       # repository (#16572 review). Runs first so it cannot clean a downloaded artifact.
       - name: Check out the release helper scripts
-        uses: actions/checkout@v7
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           ref: ${{ inputs.prepared_release_sha || github.sha }}
           persist-credentials: false
@@ -3639,11 +4040,11 @@ jobs:
     permissions:
       contents: read
     steps:
-      - uses: actions/checkout@v7
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           fetch-depth: 0
 
-      - uses: actions/setup-node@v7
+      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
         with:
           node-version: "24"
           registry-url: "https://registry.npmjs.org"
@@ -3652,8 +4053,18 @@ jobs:
         id: refuse-dry-run
         env:
           DRY_RUN: ${{ inputs.dry_run }}
+          SKIP_OMO_AI: ${{ inputs.skip_omo_ai }}
+          VERSION: ${{ inputs.promote_version }}
         run: |
           # A promotion has no read-only rehearsal: every later step writes npm, the installer, the badge or master.
+          if [ "$VERSION" = 5.1.165 ]; then
+            echo "::error::5.1.165 is an incomplete beta (#17310); nothing was moved."
+            exit 1
+          fi
+          if [ "$SKIP_OMO_AI" = true ]; then
+            echo "::error::skip_omo_ai=true cannot promote to latest or move a get.omo.dev channel."
+            exit 1
+          fi
           if [ "$DRY_RUN" = true ]; then
             echo "::error::promote_version cannot run with dry_run=true; nothing was moved."
             exit 1
@@ -3729,7 +4140,7 @@ jobs:
       contents: write
       actions: write
     steps:
-      - uses: actions/checkout@v7
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           fetch-depth: 0
           token: ${{ secrets.GH_PAT }}
@@ -3743,6 +4154,7 @@ jobs:
           gh release edit "v${VERSION}" --latest
           git fetch --force --tags
           git push origin "v${VERSION}^{commit}:refs/heads/master"
+          gh workflow run refresh-release-state.yml --repo "$GITHUB_REPOSITORY" --ref dev
           gh workflow run release-announce.yml -f "tag=v${VERSION}" -f dry_run=false
 
       - name: Write job summary
@@ -3757,43 +4169,97 @@ jobs:
         run: GITHUB_STEP_SUMMARY="$GITHUB_STEP_SUMMARY" bash .github/scripts/write-job-summary.sh
 
   # #16562: a red beta alerts once; the next green beta closes the alert. Parent and child runs both report.
+  # #16984: a parent reports only when it failed or was cancelled before dispatch-provenance-safe-publish handed off to
+  # its child; once that job succeeded, the child owns the outcome.
   beta-alert:
-    needs: [release-metadata, prepare-release-state, release, publish-wrapper, post-publish-verify, installer-mirror-assets, installer-mirror, installer-mirror-beta]
-    if: always() && github.event_name == 'workflow_dispatch' && inputs.channel == 'beta' && (inputs.prepared_release_sha != '' || failure())
+    needs: [release-metadata, prepare-release-state, dispatch-provenance-safe-publish, release, publish-wrapper, post-publish-verify, installer-mirror-assets, installer-mirror, installer-mirror-beta]
+    if: >-
+      always() && github.event_name == 'workflow_dispatch' && inputs.channel == 'beta' &&
+      (inputs.prepared_release_sha != '' || ((failure() || cancelled()) && needs.dispatch-provenance-safe-publish.result != 'success'))
     runs-on: ubuntu-24.04
     timeout-minutes: 5
     permissions:
       issues: write
+      statuses: write
     steps:
-      - uses: actions/checkout@v7
+      # In a cancelled run every step without a status function is skipped, which would leave the pending
+      # beta-release status behind; the job's 5-minute timeout bounds these always() steps.
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        if: always()
 
-      - name: Open or close the beta alert
-        id: alert
+      # Status functions only work in if:, so the cancellation reaches the decision through this output.
+      - name: Note a cancelled run
+        id: cancel
+        if: cancelled()
+        run: echo "cancelled=true" >> "$GITHUB_OUTPUT"
+
+      # Green only once the whole beta landed: the release, the wrapper packages and the live-install check succeeded,
+      # and the installer jobs either succeeded or were skipped by their own conditions (skip_platform, a beta channel).
+      # One decision feeds both the alert and the dev commit's beta-release status (#16984).
+      - name: Decide the beta outcome
+        id: decide
+        if: always()
         env:
-          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
-          GH_REPO: ${{ github.repository }}
+          CHILD: ${{ inputs.prepared_release_sha != '' }}
+          CANCELLED: ${{ steps.cancel.outputs.cancelled == 'true' }}
+          VERSION: ${{ needs.release-metadata.outputs.version }}
           RELEASE_RESULT: ${{ needs.release.result }}
           WRAPPER_RESULT: ${{ needs.publish-wrapper.result }}
           VERIFY_RESULT: ${{ needs.post-publish-verify.result }}
           ASSETS_RESULT: ${{ needs.installer-mirror-assets.result }}
           INSTALLER_RESULT: ${{ needs.installer-mirror.result }}
           CHANNEL_RESULT: ${{ needs.installer-mirror-beta.result }}
+        run: node script/beta-release-status.mjs >> "$GITHUB_OUTPUT"
+
+      - name: Open or close the beta alert
+        id: alert
+        if: always() && steps.decide.outputs.outcome != ''
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+          GH_REPO: ${{ github.repository }}
+          OUTCOME: ${{ steps.decide.outputs.outcome }}
           RUN_URL: ${{ github.server_url }}/${{ github.repository }}/actions/runs/${{ github.run_id }}
           SHA: ${{ inputs.source_sha }}
         run: |
           set -euo pipefail
-          # Green only once the whole beta landed: the release, the wrapper packages and the live-install check succeeded,
-          # and the installer jobs either succeeded or were skipped by their own conditions (skip_platform, a beta channel).
-          OUTCOME=success
-          for result in "$RELEASE_RESULT" "$WRAPPER_RESULT" "$VERIFY_RESULT"; do [ "$result" = success ] || OUTCOME=failure; done
-          for result in "$ASSETS_RESULT" "$INSTALLER_RESULT" "$CHANNEL_RESULT"; do case "$result" in success|skipped) ;; *) OUTCOME=failure ;; esac; done
           title="Beta publish is red"
           open="$(gh issue list --state open --search "in:title \"${title}\"" --json number --jq '.[0].number // empty')"
           if [ "$OUTCOME" = success ]; then
+            # #17310 also tracks removal of the temporary input; only close it after reinstatement and removal.
+            [ "$open" != 17310 ] || exit 0
             [ -z "$open" ] || gh issue close "$open" --comment "Green again: ${RUN_URL} published a beta of ${SHA}."
           elif [ -z "$open" ]; then
             gh issue create --title "$title" --body "The beta publish of ${SHA} failed: ${RUN_URL}. The next green dev commit retries; this issue closes when one publishes."
           fi
+
+      # #16984: the outcome lands on the dev commit the trigger marked pending, even when the alert step failed.
+      - name: Report the outcome on the dev commit
+        id: status
+        if: always() && inputs.source_sha != '' && steps.decide.outputs.state != ''
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+          GH_REPO: ${{ github.repository }}
+          CHILD: ${{ inputs.prepared_release_sha != '' }}
+          SHA: ${{ inputs.source_sha }}
+          STATE: ${{ steps.decide.outputs.state }}
+          DESCRIPTION: ${{ steps.decide.outputs.description }}
+          RUN_URL: ${{ github.server_url }}/${{ github.repository }}/actions/runs/${{ github.run_id }}
+        run: |
+          set -euo pipefail
+          if [ "$CHILD" != true ]; then
+            # A parent cancelled mid-handoff may already have a child; a child never writes pending, so the parent replaces
+            # only the trigger's pending mark (or no status), never a child's outcome. Statuses list newest first
+            # (https://docs.github.com/en/rest/commits/statuses#list-commit-statuses-for-a-reference).
+            current="$(gh api "repos/${GH_REPO}/commits/${SHA}/statuses?per_page=100" \
+              --jq '[.[] | select(.context == "beta-release")][0].state // empty')"
+            if [ -n "$current" ] && [ "$current" != pending ]; then
+              echo "::notice::beta-release on ${SHA} is already ${current}, set by the child; the parent leaves it."
+              exit 0
+            fi
+          fi
+          gh api --method POST "repos/${GH_REPO}/statuses/${SHA}" -f "state=${STATE}" -f context=beta-release \
+            -f "target_url=${RUN_URL}" -f "description=${DESCRIPTION}" > /dev/null
+          printf '### Beta release outcome\n\n`beta-release` on %s: **%s** (%s)\n\n' "$SHA" "$STATE" "$DESCRIPTION" >> "$GITHUB_STEP_SUMMARY"
       - name: Write job summary
         if: always()
         shell: bash
@@ -3802,5 +4268,6 @@ jobs:
           JOB_SUMMARY_STATUS: ${{ job.status }}
           JOB_SUMMARY_DETAILS: |
             - Opens one alert issue for a red beta, closes it on the next green one.
+            - Sets the dev commit's beta-release status to this beta's outcome.
           JOB_SUMMARY_NEXT: Read the run linked in the alert issue.
         run: GITHUB_STEP_SUMMARY="$GITHUB_STEP_SUMMARY" bash .github/scripts/write-job-summary.sh

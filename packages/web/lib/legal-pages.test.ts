@@ -14,19 +14,19 @@ function visibleText(html: string): string {
 }
 
 describe("omo.dev legal pages (/terms and /privacy)", () => {
-  test("terms render the final December 12, 2026 text through its last section", () => {
+  test("terms render the final December 19, 2026 text through its last section", () => {
     const text = visibleText(renderLegalHtml(TERMS_DOCUMENT.markdown))
-    expect(text).toContain("Sisyphus Labs, Inc. · Effective December 12, 2026")
-    expect(text).toContain(
-      "22.3 At your first sign-in after the effective date of changed Terms, you must accept the updated Terms before you can keep using the Services.",
-    )
-    expect(text).toContain("24. Contact")
+    expect(text).toContain("Sisyphus Labs, Inc. · Effective December 19, 2026")
+    expect(text).toContain("2261 Market Street, STE 81175, San Francisco, CA 94114, United States")
+    expect(text).toContain("14. Copyright and contact")
   })
 
-  test("privacy policy renders the final December 12, 2026 text through its last section", () => {
+  test("privacy policy renders the final December 19, 2026 text through its last section", () => {
     const text = visibleText(renderLegalHtml(PRIVACY_DOCUMENT.markdown))
-    expect(text).toContain("Sisyphus Labs, Inc. · Effective December 12, 2026")
-    expect(text).toContain("Problem reports are kept for 90 days.")
+    expect(text).toContain("Sisyphus Labs, Inc. · Effective December 19, 2026")
+    expect(text).toContain(
+      "Stripe, Inc. handles checkout, payments, subscriptions and the billing portal.",
+    )
     expect(text).toContain("9. Contact")
   })
 

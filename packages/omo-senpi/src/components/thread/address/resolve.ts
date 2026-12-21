@@ -10,12 +10,12 @@ import { threadToolFailure } from "../errors"
 import { relayAddressEntry } from "../remote/address-book"
 import type { RemoteDevice, RemoteThreadSurface } from "../remote/ports"
 import { remoteReady } from "../remote/remote-ops"
-import { accountDevices, readAccount, readRoster, rosterAccount, type Account, type Ready } from "./account"
-import { deviceNameOf, holdersRefusal, resolveBare, type AccountAttempt } from "./bare"
+import { accountDevices, readAccount, readRoster, type Account, type Ready } from "./account"
+import { holdersRefusal, resolveBare, type AccountAttempt } from "./bare"
 import { deviceRows, resolveAccountDevice } from "./device"
 import { resolveOnDevice } from "./on-device"
 import { pinned } from "./probe"
-import { asRefusal, toolRefusal, withAddresses, type ThreadRefusal } from "./refusals"
+import { asRefusal, listingFailure, localRelayCause, toolRefusal, withAddresses, type ThreadRefusal } from "./refusals"
 import type { Found, ResolveContext, ResolveOptions, Resolved } from "./types"
 
 const failed = (error: unknown): AccountAttempt => ({ kind: "failed", error })
@@ -67,12 +67,7 @@ async function rosterFor(remote: RemoteThreadSurface, account: Account | undefin
     return (await accountDevices(remote.client)).devices
   } catch (error) {
     return asRefusal(
-      threadToolFailure(
-        "host_unavailable",
-        "This device's device service could not list the account's devices.",
-        "Retry when the device service is reachable.",
-        { device, reason: error instanceof Error ? error.message : String(error) },
-      ),
+      listingFailure(error, "This device's device service could not list the account's devices.", device),
     )
   }
 }
@@ -163,12 +158,7 @@ async function otherHolder(
   if (attempt.kind === "unavailable") return asRefusal(attempt.error)
   if (attempt.kind === "failed")
     return asRefusal(
-      threadToolFailure(
-        "host_unavailable",
-        "The account's session listing could not be read to confirm the session's device.",
-        "Retry when the device service is reachable.",
-        { reason: attempt.error instanceof Error ? attempt.error.message : String(attempt.error) },
-      ),
+      listingFailure(attempt.error, "The account's session listing could not be read to confirm the session's device."),
     )
   const account = attempt.account
   const thread = hit.entry.thread_id
@@ -198,11 +188,30 @@ export async function resolveAddress(
   text: string,
   opts: ResolveOptions = {},
 ): Promise<Resolved | ThreadRefusal> {
-  if (opts.pin !== undefined) return await finish(ctx, await pinned(ctx.remote, opts.pin), undefined, opts)
-  const parsed = parseAddress(text)
   const remote = ctx.remote
   let status: Promise<Ready> | undefined
   const ready = (): Promise<Ready> => (status ??= remote === undefined ? Promise.reject() : remoteReady(remote))
+  const result = await resolveWith(ctx, text, opts, ready)
+  // #15128: devices that did not answer while this device holds their answers name this device as the cause.
+  const read = status === undefined ? undefined : await status.catch(() => undefined)
+  return localRelayCause(result, read === undefined || "kind" in read ? undefined : read)
+}
+
+async function resolveWith(
+  ctx: ResolveContext,
+  text: string,
+  opts: ResolveOptions,
+  ready: () => Promise<Ready>,
+): Promise<Resolved | ThreadRefusal> {
+  const remote = ctx.remote
+  if (opts.pin !== undefined)
+    return await finish(
+      ctx,
+      await pinned(remote, opts.pin, remote === undefined ? undefined : ready()),
+      undefined,
+      opts,
+    )
+  const parsed = parseAddress(text)
   const read = remote === undefined ? async (): Promise<AccountAttempt> => ({ kind: "none" }) : once(remote, ready)
   const bare = async (address: string, book = ctx) => {
     const resolved = await resolveBare(book, address, opts, read)
@@ -232,16 +241,7 @@ export async function resolveAddress(
     ? roster.account
     : await readAccount(remote, { ready: ready(), roster: roster.account.roster, device: device.device.id })
         .then((read) => (read.kind === "account" ? read.account : read))
-        .catch((error: unknown) =>
-          asRefusal(
-            threadToolFailure(
-              "host_unavailable",
-              "The account's session listing could not be reached.",
-              "Retry when the device service is reachable.",
-              { reason: error instanceof Error ? error.message : String(error) },
-            ),
-          ),
-        )
+        .catch((error: unknown) => asRefusal(listingFailure(error)))
   if ("kind" in one) return one.kind === "none" ? await bare(text) : "error" in one ? asRefusal(one.error) : one
   const ref = { ...device.device, listing: one.listingOf(device.device.id) }
   const onDevice = await resolveOnDevice(ctx, remote, one, ref, parsed.thread, opts, ready())

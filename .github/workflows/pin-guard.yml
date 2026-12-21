@@ -1,0 +1,73 @@
+name: PR pin guard
+
+on:
+  pull_request:
+    branches: [dev]
+    # edited: the title names the pin, so a retitle re-runs the check.
+    types: [opened, synchronize, reopened, edited]
+
+permissions:
+  contents: read
+
+env:
+  GIT_HTTP_LOW_SPEED_LIMIT: "1000"
+  GIT_HTTP_LOW_SPEED_TIME: "60"
+  npm_config_fetch_timeout: "60000"
+  npm_config_fetch_retries: "3"
+
+jobs:
+  pin-guard:
+    name: Pin guard
+    concurrency:
+      group: pr-pin-guard-${{ github.event.pull_request.number }}
+      cancel-in-progress: true
+    runs-on: ${{ github.repository == 'code-yeongyu/oh-my-openagent' && (github.event_name != 'pull_request' || github.event.pull_request.head.repo.full_name == github.repository) && 'instabox-small' || 'ubuntu-26.04' }}
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          ref: ${{ github.event.pull_request.head.sha }}
+          # Only a possible ancestry-only landing needs the full commit graph and tags (#17322).
+          fetch-depth: ${{ github.event.pull_request.changed_files == 0 && github.event.pull_request.head.repo.full_name == github.repository && startsWith(github.head_ref, 'release/v') && '0' || '1' }}
+          persist-credentials: false
+
+      - uses: oven-sh/setup-bun@0c5077e51419868618aeaa5fe8019c62421857d6 # v2.2.0
+        with:
+          bun-version: "1.5.0"
+
+      # #16932: reject empty PRs and false pin claims. Only the base branch's guard and release
+      # verifier judge a possible mirror repair; never load the PR's copy of either.
+      - name: Check the PR diff and any Senpi pin it names
+        env:
+          PIN_GUARD_HEAD_SHA: ${{ github.event.pull_request.head.sha }}
+          PIN_GUARD_CHANGED_FILES: ${{ github.event.pull_request.changed_files }}
+          PIN_GUARD_TITLE: ${{ github.event.pull_request.title }}
+          PIN_GUARD_BODY: ${{ github.event.pull_request.body }}
+          PIN_GUARD_SAME_REPO: ${{ github.event.pull_request.head.repo.full_name == github.repository }}
+          PIN_GUARD_BRANCH: ${{ github.head_ref }}
+          BASE_REF: ${{ github.event.pull_request.base.ref }}
+        run: |
+          gate="$RUNNER_TEMP/pin-guard-base"
+          mkdir -p "$gate"
+          if [[ "$(git rev-parse --is-shallow-repository)" == true ]]; then
+            git fetch --no-tags --depth 1 origin "+refs/heads/$BASE_REF:refs/remotes/origin/$BASE_REF"
+          fi
+          git archive "refs/remotes/origin/$BASE_REF" script | tar -x -C "$gate"
+          bun "$gate/script/senpi-pin-guard.ts" pr
+
+      # REG-016: keep the runtime identity check in this fast (~40s) guard so a stale buildId is red before merge,
+      # instead of waiting for the long senpi-eq leg after the branch has already landed.
+      - name: Check the installed Senpi runtime build golden
+        run: |
+          bun install --frozen-lockfile --ignore-scripts
+          bun test packages/omo-senpi/scripts/qa/fused-equivalence-golden-freshness.test.mjs
+
+      - name: Write job summary
+        if: always()
+        env:
+          JOB_STATUS: ${{ job.status }}
+        run: |
+          {
+            echo "## Pin guard"
+            echo "- Status: $JOB_STATUS"
+          } >> "$GITHUB_STEP_SUMMARY"

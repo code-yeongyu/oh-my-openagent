@@ -26,6 +26,8 @@ const ERRORS = {
     type: "invalid_request_error",
   },
   auth: { status: 401, message: "Unauthorized - invalid api key", type: "authentication_error" },
+  missing: { status: 401, message: "model_not_found: the model is not served", type: "model_not_found" },
+  missingUnavailable: { status: 503, message: "model_not_found: the model is not served", type: "model_not_found" },
   unknownProvider: { status: 400, message: "unknown provider for model gpt-5.6-sol", type: "invalid_request_error" },
 } as const
 
@@ -77,6 +79,11 @@ function toolResults(body: unknown): number {
 }
 
 function respond(model: string, step: Step): Response {
+  if (typeof step !== "string" && "quotaMessage" in step)
+    return Response.json(
+      { error: { message: step.quotaMessage, type: ERRORS.quota.type } },
+      { status: ERRORS.quota.status },
+    )
   if (typeof step !== "string" && "partialTool" in step)
     throw new Error(`${model}: an engine world scripts no partial tool steps`)
   if (step === "weekly" || step === "silent") throw new Error(`${model}: an engine world scripts no ${step} steps`)

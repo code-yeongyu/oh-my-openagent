@@ -2,28 +2,24 @@
 
 ## Agents
 
-The main agent runs in your session and delegates through the `task` tool: categories route to the category worker, and four curated read-only agents cover research and plan review. Each has its own prompt, model chain, and tool policy.
+The main agent runs in your session and delegates through the `task` tool: categories route to the category worker, and three curated read-only agents cover research and plan review. Each has its own prompt, model chain, and tool policy.
 
 ### Current Agent Model Chains
 
-The chains below are the Senpi (OmO Native) ones; the OpenCode edition's are in the [configuration reference](./configuration.md#category-provider-chains). Senpi uses `kimi-coding` for Kimi rungs. The OpenCode edition uses `kimi-for-coding` for the same Kimi chain positions. Senpi lists both OpenAI lanes on every GPT rung: `chatgpt-subscription` (the ChatGPT subscription lane) first, then `openai` (the API-key lane, or an OpenAI-compatible proxy configured under that id). For `ultrabrain` and `deep`, Native checks every listed provider for GPT-6.3 Astra before trying GPT-6.2 Astra at the same effort. Neither Fast tier qualifies. The OpenCode edition lists `openai` first, its single OpenAI provider id. The same resolved chain is used at spawn time and again if runtime retry fallback needs to recover.
+The chains below are the Senpi (OmO Native) ones; the OpenCode edition's are in the [configuration reference](./configuration.md#category-provider-chains). Senpi uses `kimi-coding` for Kimi rungs. The OpenCode edition uses `kimi-for-coding` for the same Kimi chain positions. Senpi lists both OpenAI lanes on every GPT rung: `chatgpt-subscription` (the ChatGPT subscription lane) first, then `openai` (the API-key lane, or an OpenAI-compatible proxy configured under that id). For `deep`, Native checks every listed provider for GPT-6.3 Astra before trying GPT-6.2 Astra at the same effort. Neither Fast tier qualifies. The OpenCode edition lists `openai` first, its single OpenAI provider id. The same resolved chain is used at spawn time and again if runtime retry fallback needs to recover.
 
 | Role | Primary | Full fallback chain |
 | --- | --- | --- |
 | **main agent** | your session model | No chain of its own. Claude Opus 5.5 or GPT 5.6 Sol recommended; mid-session fallback follows the harness retry chains. |
 | **explore** | `kimi-for-coding-highspeed` | `kimi-coding\|kimi-for-coding/kimi-for-coding-highspeed (off)` → `chatgpt-subscription\|openai/gpt-6-luna-fast (low)` → `anthropic-subscription\|anthropic\|github-copilot/claude-haiku-5-5 (medium)` → `deepseek/deepseek-flash (max)` → `opencode-go\|bailian-coding-plan/qwen3.7-plus` → `opencode-go/minimax-m2.7` |
-| **librarian** | `kimi-for-coding-highspeed` | `kimi-coding\|kimi-for-coding/kimi-for-coding-highspeed (off)` → `chatgpt-subscription\|openai/gpt-6-luna-fast (low)` → `anthropic-subscription\|anthropic\|github-copilot/claude-haiku-5-5 (medium)` → `deepseek/deepseek-flash (max)` → `opencode-go\|bailian-coding-plan/qwen3.7-plus` → `opencode-go/minimax-m2.7` |
 | **plan-consultant** | `claude-fable-5-2` | `anthropic-subscription\|anthropic\|github-copilot\|opencode/claude-fable-5-2 (max)` → `anthropic-subscription\|anthropic\|github-copilot\|opencode/claude-fable-5-1 (max)` → `anthropic-subscription\|anthropic\|github-copilot\|opencode/claude-opus-5-5 (max)` → `opencode-go\|kimi-for-coding\|moonshotai/kimi-k3.1-pro (max)` → `opencode/kimi-k3 (max)` |
 | **plan-reviewer** | `gpt-6.2-astra` | `chatgpt-subscription\|openai/gpt-6.2-astra (xhigh)` → `chatgpt-subscription\|openai\|opencode/gpt-6.2-astra (high)` → `anthropic-subscription\|anthropic\|github-copilot\|opencode/claude-opus-5-5 (max)` → `google\|google-vertex\|opencode/gemini-4-argon (high)` → `google\|github-copilot\|opencode/gemini-3.1-pro (high)` → `opencode-go/glm-5.2` |
-| **category: visual-engineering** | `gemini-4-argon` | `google\|google-vertex\|opencode/gemini-4-argon (low)` → `anthropic-subscription\|anthropic\|anthropic-api\|github-copilot\|opencode/claude-fable-5-2 (max)` → `anthropic-subscription\|anthropic\|anthropic-api\|github-copilot\|opencode/claude-fable-5-1 (max)` → `anthropic-subscription\|anthropic\|anthropic-api\|github-copilot\|opencode/claude-opus-5-5 (max)` → `kimi-coding\|kimi-for-coding\|moonshotai\|opencode-go/kimi-k3.1-pro (max)` |
+| **category: visual-engineering** | `claude-fable-5-2` | `anthropic-subscription\|anthropic\|anthropic-api\|github-copilot\|opencode/claude-fable-5-2 (max)` → `anthropic-subscription\|anthropic\|anthropic-api\|github-copilot\|opencode/claude-fable-5-1 (max)` → `anthropic-subscription\|anthropic\|anthropic-api\|github-copilot\|opencode/claude-opus-5-5 (max)` → `kimi-coding\|kimi-for-coding\|moonshotai\|opencode-go/kimi-k3.1-pro (max)` |
 | **category: architect** | `claude-fable-5-2` | `anthropic-subscription\|anthropic\|anthropic-api\|github-copilot\|opencode/claude-fable-5-2 (xhigh)` → `anthropic-subscription\|anthropic\|anthropic-api\|github-copilot\|opencode/claude-fable-5-1 (xhigh)` |
-| **category: ultrabrain** | `gpt-6.3-astra` | `chatgpt-subscription\|openai\|opencode/gpt-6.3-astra (max)` → `chatgpt-subscription\|openai\|opencode/gpt-6.2-astra (max)` |
 | **category: deep** | `gpt-6.3-astra` | `chatgpt-subscription\|openai\|opencode/gpt-6.3-astra (medium)` → `chatgpt-subscription\|openai\|opencode/gpt-6.2-astra (medium)` |
-| **category: artistry** | `claude-fable-5-2` | `anthropic-subscription\|anthropic\|anthropic-api\|github-copilot\|opencode/claude-fable-5-2 (max)` → `anthropic-subscription\|anthropic\|anthropic-api\|github-copilot\|opencode/claude-fable-5-1 (max)` → `anthropic-subscription\|anthropic\|anthropic-api\|github-copilot\|opencode/claude-opus-5-5 (max)` → `kimi-coding\|kimi-for-coding\|moonshotai\|opencode-go/kimi-k3.1-pro (max)` |
 | **category: quick** | `gpt-6-luna-fast` | `chatgpt-subscription\|openai/gpt-6-luna-fast (low)` → `anthropic-subscription\|anthropic\|anthropic-api\|github-copilot/claude-haiku-5-5 (medium)` → `deepseek/deepseek-flash (off)` → `qwen-token-plan\|alibaba-token-plan\|bailian-coding-plan/qwen3.6-flash (low)` → `opencode-go/minimax-m3` → `opencode-go/minimax-m2.7` → `xai/grok-4.20-0309-non-reasoning` → `zai\|zai-coding-cn/glm-5.3-flash (low)` → `xiaomi/mimo-v2.6-flash (low)` |
 | **category: unspecified-low** | `claude-sonnet-5-5` | `anthropic-subscription\|anthropic\|anthropic-api\|github-copilot\|opencode/claude-sonnet-5-5 (medium)` → `xiaomi\|opencode-go/mimo-v2.6-pro (high)` → `xai\|github-copilot\|opencode-go/grok-4.7 (xhigh)` → `zai\|zai-coding-cn\|opencode-go/glm-5.3 (high)` → `chatgpt-subscription\|openai/gpt-6.2-sol (medium)` → `chatgpt-subscription\|openai/gpt-6.1-sol (medium)` → `chatgpt-subscription\|openai\|github-copilot\|opencode/gpt-5.6-sol (medium)` → `anthropic-subscription\|anthropic\|anthropic-api\|github-copilot\|opencode/claude-sonnet-5 (low)` → `qwen-token-plan\|qwen-token-plan-cn/qwen3.8-max (xhigh)` → `alibaba-token-plan\|alibaba-token-plan-cn/qwen3.8-max (high)` → `deepseek\|opencode-go/deepseek-v4-pro (max)` → `xiaomi\|opencode-go/mimo-v2.5-pro (high)` |
 | **category: unspecified-high** | `claude-opus-5-5` | `anthropic-subscription\|anthropic\|anthropic-api\|github-copilot\|opencode/claude-opus-5-5 (medium)` → `zai\|zai-coding-cn\|opencode-go/glm-5.3 (max)` → `kimi-coding\|kimi-for-coding\|moonshotai\|opencode-go/kimi-k3.1-pro (max)` |
-| **category: writing** | `gemini-4-argon` | `google\|google-vertex\|opencode/gemini-4-argon (low)` → `anthropic-subscription\|anthropic\|anthropic-api\|github-copilot\|opencode/claude-opus-5-5 (low)` → `anthropic-subscription\|anthropic\|anthropic-api\|github-copilot\|opencode/claude-opus-4-6 (max)` |
 
 ### Invoking Agents
 
@@ -31,7 +27,7 @@ The main agent spawns these through the `task` tool, and you can ask for them by
 
 ```
 Use task(category: "architect") to review this design and propose an architecture
-Ask @librarian how this is implemented - why does the behavior keep changing?
+Ask @explore to compare our implementation with the official docs and cite the upstream GitHub source.
 Ask @explore for the policy on this feature
 ```
 
@@ -40,7 +36,6 @@ Ask @explore for the policy on this feature
 | Agent             | Restrictions                                                                            |
 | ----------------- | --------------------------------------------------------------------------------------- |
 | explore           | Read-only allowlist: `read`, `find`, `grep`, `ls`, curated `bash`, read-only LSP tools; cannot write, edit, or delegate |
-| librarian         | Same read-only allowlist; cannot write, edit, or delegate                               |
 | plan-consultant   | Same read-only allowlist; plan-gated                                                     |
 | plan-reviewer     | Same read-only allowlist; plan-gated and one-shot (`task_send` is refused)              |
 
@@ -164,14 +159,11 @@ The default model ids in this table are the OpenCode edition's. Senpi (OmO Nativ
 
 | Category             | Default Model                   | Use Cases                                                                                                                   |
 | -------------------- | ------------------------------- | --------------------------------------------------------------------------------------------------------------------------- |
-| `visual-engineering` | `google/gemini-4-argon` (low) → `anthropic/claude-fable-5-2` (max) → `anthropic/claude-fable-5-1` (max) → `anthropic/claude-opus-5-5` (max) → `kimi-for-coding/kimi-k3.1-pro` (max) | Frontend, UI/UX, design, styling, animation                                                                                |
-| `ultrabrain`         | `openai/gpt-6.3-astra` (max)    | Deep logical reasoning, complex architecture decisions requiring extensive analysis. No fallback model: unavailable without `gpt-6.3-astra`. |
+| `visual-engineering` | `anthropic/claude-fable-5-2` (max) → `anthropic/claude-fable-5-1` (max) → `anthropic/claude-opus-5-5` (max) → `kimi-for-coding/kimi-k3.1-pro` (max) | Frontend, UI/UX, design, styling, animation                                                                                |
 | `deep`               | `openai/gpt-6.3-astra` (medium) | One goal and one deliverable whose mechanism must be traced before it changes. ONE goal + ONE deliverable per call; fan out several goals as parallel calls. `deep-low` and `deep-high` load as `deep`. |
-| `artistry`           | `anthropic/claude-fable-5-2` (max) → `anthropic/claude-fable-5-1` (max) → `anthropic/claude-opus-5-5` (max) → `kimi-for-coding/kimi-k3.1-pro` (max) | Highly creative/artistic tasks, novel ideas                                                                                 |
 | `quick`              | `openai/gpt-6-luna-fast` (low) | Trivial tasks - single file changes, typo fixes, simple modifications                                                  |
 | `unspecified-low`    | `anthropic/claude-sonnet-5-5` (medium) | Tasks that don't fit other categories, low effort required                                                                  |
 | `unspecified-high`   | `anthropic/claude-opus-5-5` (medium) | Tasks that don't fit other categories, high effort required. Falls back to GLM 5.3, then Kimi K3.1 Pro.          |
-| `writing`            | `google/gemini-4-argon` (low) | Documentation, prose, technical writing. Runs only on its own rungs (`gemini-4-argon`, `claude-opus-5-5`, `claude-opus-4-6`); unavailable when none of them is connected, and it never falls back to another model. |
 
 ### Usage
 
@@ -291,7 +283,7 @@ Load agent system prompts from external files using `file://` URLs in the `promp
 ```jsonc
 {
   "agents": {
-    "librarian": {
+    "explore": {
       "prompt": "file:///path/to/custom-prompt.md"
     },
     "plan-reviewer": {
@@ -470,7 +462,7 @@ Selected built-in skills include `debugging`, `dev-browser`, `frontend`, `git`, 
 | **dev-browser**        | Stateful browser scripting                              | Browser automation with persistent page state for iterative workflows and authenticated sessions.                                                                                                                                                                                                                                             |
 | **frontend**           | UI/UX tasks, styling                                    | Designer-turned-developer persona. Crafts strong UI/UX even without design mockups. Emphasizes bold aesthetic direction, distinctive typography, cohesive color palettes.                                                                                                                                                                     |
 | **review-work**        | "review work", "review my work", "QA my work"          | Post-implementation gate review. The orchestrator runs manual QA on the real surface, then one gate reviewer audits goal, code quality, security, missed context, and the QA evidence. Passes only on a clean QA matrix plus APPROVE.                                                                                                                     |
-| **ulw-research**       | `ulw-research`, deep research requests | Maximum-saturation research. Runs parallel explore/librarian swarms across code, docs, web, and OSS repos; recursively follows `EXPAND` leads until convergence; proves contested claims by running code; and returns cited synthesis. Epistemic instrumentation covers intent-vs-reality diffing, claim graph, observation manifest, independent-observation convergence, temporal evidence, verification economics, and cause-disappearance records. |
+| **ulw-research**       | `ulw-research`, deep research requests | Runs parallel `explore` tasks across code, docs, web, and OSS repos; recursively follows `EXPAND` leads until convergence; proves contested claims by running code; and returns cited synthesis. Epistemic instrumentation covers intent-vs-reality diffing, claim graph, observation manifest, independent-observation convergence, temporal evidence, verification economics, and cause-disappearance records. |
 | **remove-ai-slops** | "remove AI slop", "de-AI", "humanize"                 | Removes AI-generated code smells from files while preserving functionality. Invoke as `skill(name="remove-ai-slops")`. Identifies and eliminates verbose comments, redundant error handling, over-engineered patterns, and generic AI phrasing.                                                                                                                                           |
 
 `ulw-research` is intentionally explicit. Ordinary questions and normal implementation context-gathering will not trigger a saturation swarm. Use `ulw-research` when the research itself is the deliverable and every claim needs a citation, a proof artifact, or an execution-backed verdict.
@@ -597,9 +589,9 @@ You can create powerful specialized agents by combining Categories and Skills.
 
 #### The Architect (Design Review)
 
-- **Category**: `ultrabrain`
+- **Category**: `unspecified-high`
 - **load_skills**: `[]` (pure reasoning)
-- **Effect**: Uses GPT-6.3 Astra at max effort through OpenAI, ChatGPT Subscription or OpenCode. There's no fallback model: without GPT-6.3 Astra the category is unavailable unless you set `categories.ultrabrain` yourself.
+- **Effect**: Uses the high-effort general category for cross-module decisions.
 
 #### The Maintainer (Quick Fixes)
 
@@ -674,15 +666,15 @@ AST-aware search and rewrite now lives in the `ast-grep` skill. Load it with the
 
 | Tool                  | Description                                                                                                                                                                                                                             |
 | --------------------- | --------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| **call_omo_agent**    | Spawn explore/librarian agents. Supports `run_in_background`.                                                                                                                                                                           |
-| **task**              | Category-based task delegation. Supports built-in categories like `visual-engineering`, `ultrabrain`, `deep`, `artistry`, `quick`, `unspecified-low`, `unspecified-high`, and `writing`, or direct agent targeting via `subagent_type`. |
+| **call_omo_agent**    | Spawn `explore` for read-only research. Supports `run_in_background`. |
+| **task**              | Category-based task delegation. Supports built-in categories like `visual-engineering`, `deep`, `quick`, `unspecified-low`, `unspecified-high`, or direct agent targeting via `subagent_type`. |
 | **background_output** | Retrieve background task results                                                                                                                                                                                                        |
 | **background_cancel** | Cancel running background tasks                                                                                                                                                                                                         |
 
 `task` is the broader delegation path for category routing, direct
 `subagent_type` calls, skills, and sync/background execution.
-`call_omo_agent` is the narrow compatibility path for the small
-explore/librarian-style agent allowlist. Keep the split in mind when
+`call_omo_agent` is the narrow compatibility path for `explore`.
+Keep the split in mind when
 configuring permissions: the category worker blocks `task` to avoid nested
 delegation loops, but can still use `call_omo_agent` where that narrower
 path is explicitly allowed.

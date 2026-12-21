@@ -1,0 +1,102 @@
+name: Computer live Windows lease
+
+on:
+  workflow_dispatch:
+    inputs:
+      run_lease:
+        description: Run foreground, input, capture and desktop probes on disposable Windows runners
+        type: boolean
+        required: true
+        default: false
+
+permissions:
+  contents: read
+
+jobs:
+  lease:
+    if: inputs.run_lease
+    strategy:
+      fail-fast: false
+      matrix:
+        runner: [windows-latest, windows-11-arm]
+    runs-on: ${{ matrix.runner }}
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          persist-credentials: false
+      - uses: actions/setup-dotnet@v5
+        with:
+          dotnet-version: "8.0.x"
+      - name: Verify interactive desktop
+        shell: powershell
+        run: ./script/qa/desktop/windows/interactive-desktop-smoke.ps1
+      - name: Collect two observations per leg, changing desktops last
+        shell: powershell
+        env:
+          LABEL: ${{ matrix.runner }}
+        run: |
+          $probe = Join-Path $env:GITHUB_WORKSPACE 'script\qa\computer\probes\hosted-windows-live.ps1'
+          $out = Join-Path $env:RUNNER_TEMP "$env:LABEL.jsonl"
+          foreach ($leg in 'foreground-acquire', 'll-hooks', 'capture-exclusion', 'virtual-desktop') {
+            foreach ($run in 1, 2) {
+              & "$PSHOME\powershell.exe" -NoProfile -ExecutionPolicy Bypass -File $probe -Leg $leg -Run $run -Runner $env:LABEL -Out $out
+              if ($LASTEXITCODE -ne 0) { throw "failed to collect $leg run $run (exit $LASTEXITCODE)" }
+            }
+          }
+      - name: Retain raw observations
+        if: always()
+        uses: actions/upload-artifact@v7
+        with:
+          name: windows-lease-facts-${{ matrix.runner }}
+          path: ${{ runner.temp }}/${{ matrix.runner }}.jsonl
+          if-no-files-found: error
+      - name: Write job summary
+        if: always()
+        shell: bash
+        run: |
+          echo '### Windows lease: ${{ matrix.runner }}' >> "$GITHUB_STEP_SUMMARY"
+          echo 'Raw observations: windows-lease-facts-${{ matrix.runner }}. See the ledger job for verdicts.' >> "$GITHUB_STEP_SUMMARY"
+
+  ledger:
+    needs: lease
+    if: always() && inputs.run_lease && !cancelled()
+    runs-on: ${{ github.repository == 'code-yeongyu/oh-my-openagent' && (github.event_name != 'pull_request' || github.event.pull_request.head.repo.full_name == github.repository) && 'instabox-small' || 'ubuntu-26.04' }}
+    timeout-minutes: 10
+    env:
+      GRADER: script/qa/computer/pool/windows-lease-ledger.ts
+      BASELINE: script/qa/computer/probes/hosted-windows-live/lease.tsv
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          persist-credentials: false
+      - uses: oven-sh/setup-bun@v2
+        with:
+          bun-version: "1.4.4"
+      - uses: actions/download-artifact@v7
+        with:
+          pattern: windows-lease-facts-*
+          path: ${{ runner.temp }}/facts
+          merge-multiple: true
+      - name: Grade available facts and validate the ledger
+        shell: bash
+        run: |
+          set -euo pipefail
+          mkdir -p "$RUNNER_TEMP/facts"
+          bun "$GRADER" grade "$RUNNER_TEMP/facts" "$RUNNER_TEMP/lease.tsv"
+          bun "$GRADER" validate "$RUNNER_TEMP/lease.tsv"
+      - name: Retain ledger before checking for drift
+        uses: actions/upload-artifact@v7
+        with:
+          name: windows-lease-ledger
+          path: ${{ runner.temp }}/lease.tsv
+          if-no-files-found: error
+      - name: Reject missing measurements and verdict changes
+        shell: bash
+        run: bun "$GRADER" compare "$BASELINE" "$RUNNER_TEMP/lease.tsv"
+      - name: Write job summary
+        if: always()
+        shell: bash
+        run: |
+          echo '### Windows lease comparison: ${{ job.status }}' >> "$GITHUB_STEP_SUMMARY"
+          echo 'Review the windows-lease-ledger artifact and both raw fact files. A match checks drift only.' >> "$GITHUB_STEP_SUMMARY"

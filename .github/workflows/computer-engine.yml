@@ -25,6 +25,9 @@ on:
       - "package.json"
       - "bun.lock"
       - "script/check-cargo-pinned-deps.mjs"
+  # A dispatch on a branch runs the full OS matrix below, so a fix aimed at a macOS/Windows-only
+  # failure can be proved on that platform before it merges (pull requests run Linux, #16077).
+  workflow_dispatch:
 
 concurrency:
   group: ${{ github.workflow }}-${{ github.event.pull_request.number || github.ref }}
@@ -61,7 +64,7 @@ jobs:
 
       - uses: oven-sh/setup-bun@v2
         with:
-          bun-version: "1.4.4"
+          bun-version: "1.5.0"
 
       - name: Setup Rust
         shell: bash

@@ -1,8 +1,17 @@
-import { dirname, posix, relative, resolve } from "node:path"
+import { dirname, join, posix, relative, resolve } from "node:path"
+
+import { omoHomeDir } from "@oh-my-opencode/utils/home-directory"
 
 export interface WalkDirectory {
   readonly directory: string
   readonly distance: number
+}
+
+/** A user rule dir under the home; `.omo/rules` lives in the omo home, which OMO_HOME relocates (#17049). */
+export function userHomeRuleDirectory(homeDirectory: string, ruleSubdir: string): string {
+  return ruleSubdir === ".omo/rules"
+    ? join(omoHomeDir(process.env, homeDirectory), "rules")
+    : join(homeDirectory, ruleSubdir)
 }
 
 export function getWalkDirectories(projectRoot: string, targetFile: string | null): WalkDirectory[] {

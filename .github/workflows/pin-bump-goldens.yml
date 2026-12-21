@@ -1,0 +1,265 @@
+name: Senpi pin-bump goldens
+
+# A senpi pin bump changes what the pinned engine answers (fallback chains, reminder text, the runtime build id), so
+# every golden recorded against the engine goes stale with it (N-Whys issue: stale generated artifacts and goldens).
+# On a pull request that changes the pin, this re-records the linux-x64 EQ.omo goldens (E21-E24) and the sdk-parity
+# goldens in CI's environment and commits them to the pull request branch. A fork branch cannot be written, so there
+# the job fails with the exact commands instead.
+#
+# The push uses the bundle bot GitHub App's installation token, because a push made with GITHUB_TOKEN starts no workflow
+# and left the pull request head without CI (#16952). The App key lives only in the push job, which runs no code from
+# the pull request: record runs the branch's code without a write credential and hands over the goldens as a patch.
+on:
+  pull_request:
+    branches: [dev]
+    paths: [package.json]
+
+permissions:
+  contents: read
+  pull-requests: write
+
+concurrency:
+  group: ${{ github.workflow }}-${{ github.event.pull_request.number }}
+  cancel-in-progress: true
+
+env:
+  GIT_HTTP_LOW_SPEED_LIMIT: "1000"
+  GIT_HTTP_LOW_SPEED_TIME: "60"
+  npm_config_fetch_timeout: "60000"
+  npm_config_fetch_retries: "3"
+
+jobs:
+  hold:
+    name: hold pin-bump pull request
+    runs-on: ubuntu-24.04
+    timeout-minutes: 5
+    permissions:
+      contents: read
+      issues: write
+      pull-requests: write
+    outputs:
+      changed: ${{ steps.pin.outputs.changed }}
+      version: ${{ steps.pin.outputs.version }}
+    steps:
+
+      - name: Did this pull request change the senpi pin?
+        id: pin
+        env:
+          GH_TOKEN: ${{ secrets.GH_PAT }}
+          PR_NUMBER: ${{ github.event.pull_request.number }}
+          BASE_SHA: ${{ github.event.pull_request.base.sha }}
+          HEAD_SHA: ${{ github.event.pull_request.head.sha }}
+        run: |
+          set -euo pipefail
+          base=$(gh api "repos/${{ github.repository }}/contents/package.json?ref=$BASE_SHA" --jq .content | base64 -d | jq -r '.devDependencies["@code-yeongyu/senpi"] // ""')
+          head=$(gh api "repos/${{ github.repository }}/contents/package.json?ref=$HEAD_SHA" --jq .content | base64 -d | jq -r '.devDependencies["@code-yeongyu/senpi"] // ""')
+          echo "version=$head" >> "$GITHUB_OUTPUT"
+          echo "changed=$([ "$base" != "$head" ] && echo true || echo false)" >> "$GITHUB_OUTPUT"
+
+      - name: Hold pin-bump pull request during golden recording
+        if: steps.pin.outputs.changed == 'true'
+        env:
+          GH_TOKEN: ${{ secrets.GH_PAT }}
+          PR_NUMBER: ${{ github.event.pull_request.number }}
+        run: |
+          set -euo pipefail
+          gh pr ready "$PR_NUMBER" --undo
+          gh pr edit "$PR_NUMBER" --add-label hold
+
+      # Inline, not .github/scripts/write-job-summary.sh: this guard job does not check out the branch.
+      - name: Write job summary
+        if: always()
+        env:
+          JOB_STATUS: ${{ job.status }}
+          SENPI_CHANGED: ${{ steps.pin.outputs.changed }}
+        run: |
+          {
+            echo "### Senpi pin-bump hold: ${JOB_STATUS}"
+            echo "- Senpi pin changed: \`${SENPI_CHANGED:-unknown}\`."
+            echo "- Protects the pull request with draft and hold-label state before golden recording."
+          } >> "$GITHUB_STEP_SUMMARY"
+
+  record:
+    name: re-record goldens for a senpi pin bump
+    needs: hold
+    if: needs.hold.outputs.changed == 'true'
+    # The runner of ci.yml senpi-eq (ci-mode's linux_runner), which compares these goldens.
+    runs-on: ${{ github.repository == 'code-yeongyu/oh-my-openagent' && (github.event_name != 'pull_request' || github.event.pull_request.head.repo.full_name == github.repository) && 'instabox-large' || 'ubuntu-26.04' }}
+    timeout-minutes: 40
+    outputs:
+      stale: ${{ steps.goldens.outputs.stale }}
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          ref: ${{ github.event.pull_request.head.sha }}
+          repository: ${{ github.event.pull_request.head.repo.full_name }}
+          fetch-depth: 0
+          persist-credentials: false
+
+      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
+        if: needs.hold.outputs.changed == 'true'
+        with:
+          node-version: "24.22.0"
+
+      - uses: oven-sh/setup-bun@0c5077e51419868618aeaa5fe8019c62421857d6 # v2
+        if: needs.hold.outputs.changed == 'true'
+        with:
+          bun-version: "1.5.0"
+
+      - name: Prepare the EQ harness and language server
+        if: needs.hold.outputs.changed == 'true'
+        env:
+          SENPI_EQ_HARNESS_SHA: 9bc2e9f5ce0122ffedaa1d502e2e6c30020af97f
+        run: |
+          set -euo pipefail
+          cargo build --release -p senpi-desktop-engine --locked
+          git init -q "$RUNNER_TEMP/senpi-eq"
+          git -C "$RUNNER_TEMP/senpi-eq" fetch -q --depth 1 https://github.com/code-yeongyu/senpi.git "$SENPI_EQ_HARNESS_SHA"
+          git -C "$RUNNER_TEMP/senpi-eq" -c advice.detachedHead=false checkout -q FETCH_HEAD
+          npm install --prefix "$RUNNER_TEMP/eq-lsp" --no-save --no-audit --no-fund typescript-language-server@5.3.0 typescript@5.9.3
+          npm --prefix packages/omo-codex/plugin ci --ignore-scripts --no-audit --no-fund
+
+      # REG-016: the bot uses the same atomic transaction as a human pin bump. It owns pins, lockfile, runtime id,
+      # recordings and the freshness gate before the push job can collect a patch.
+      - name: Run the atomic Senpi pin-bump transaction
+        if: needs.hold.outputs.changed == 'true'
+        env:
+          SENPI_VERSION: ${{ needs.hold.outputs.version }}
+          SENPI_EQ_REPO: ${{ runner.temp }}/senpi-eq
+          SENPI_EQ_LSP_DIR: ${{ runner.temp }}/eq-lsp/node_modules/.bin
+          SENPI_EQ_EVIDENCE_DIR: ${{ runner.temp }}/eq-omo
+        run: bun run pin-bump:senpi "$SENPI_VERSION"
+
+      - name: Collect the re-recorded goldens
+        id: goldens
+        if: needs.hold.outputs.changed == 'true'
+        env:
+          SAME_REPO: ${{ github.event.pull_request.head.repo.full_name == github.repository }}
+          SENPI_VERSION: ${{ needs.hold.outputs.version }}
+        run: |
+          set -euo pipefail
+          paths=(packages/omo-senpi/scripts/qa/fused-equivalence-golden/linux-x64 packages/omo-senpi/scripts/qa/fused-equivalence-golden/runtime-build.json script/sdk-parity/goldens.json)
+          if git diff --quiet -- "${paths[@]}"; then
+            echo "goldens already match the pinned engine"
+            echo "stale=false" >> "$GITHUB_OUTPUT"
+            exit 0
+          fi
+          if [ "$SAME_REPO" != "true" ]; then
+            echo "::error::the senpi pin changed and the goldens are stale; after preparing the EQ harness as above, run bun run pin-bump:senpi $SENPI_VERSION on this branch and commit ${paths[*]}"
+            exit 1
+          fi
+          mkdir -p "$RUNNER_TEMP/goldens"
+          git diff --binary -- "${paths[@]}" > "$RUNNER_TEMP/goldens/goldens.patch"
+          echo "stale=true" >> "$GITHUB_OUTPUT"
+
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7
+        if: steps.goldens.outputs.stale == 'true'
+        with:
+          name: pin-bump-goldens
+          path: ${{ runner.temp }}/goldens/goldens.patch
+          retention-days: 1
+          if-no-files-found: error
+
+      - name: Write job summary
+        if: always()
+        shell: bash
+        env:
+          JOB_SUMMARY_TITLE: Senpi pin-bump goldens
+          JOB_SUMMARY_STATUS: ${{ job.status }}
+          JOB_SUMMARY_DETAILS: |
+            - Senpi pin changed: `${{ needs.hold.outputs.changed }}`.
+            - Re-records the linux-x64 EQ.omo goldens and the sdk-parity goldens with the pinned engine, and commits them to a same-repo branch.
+          JOB_SUMMARY_NEXT: On a fork, prepare the EQ harness, run `bun run pin-bump:senpi <version>` and commit the goldens it names.
+        run: GITHUB_STEP_SUMMARY="$GITHUB_STEP_SUMMARY" bash .github/scripts/write-job-summary.sh
+
+  push:
+    name: commit the re-recorded goldens to the pull request branch
+    needs: [hold, record]
+    if: needs.hold.outputs.changed == 'true' && github.event.pull_request.head.repo.full_name == github.repository
+    runs-on: ubuntu-24.04
+    timeout-minutes: 10
+    permissions:
+      contents: read
+      issues: write
+      pull-requests: write
+    steps:
+      # Contents write only; the token is revoked when the job ends.
+      - id: app-token
+        uses: actions/create-github-app-token@f418cff399f7aef4c2f0ad47e25ca7a6abbdd6fc # v3.4.0
+        with:
+          app-id: ${{ secrets.OMO_BUNDLE_BOT_APP_ID }}
+          private-key: ${{ secrets.OMO_BUNDLE_BOT_PRIVATE_KEY }}
+          permission-contents: write
+
+      # The exact head record judged: if the branch moved since, the push below is refused as a non-fast-forward.
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          ref: ${{ github.event.pull_request.head.sha }}
+          token: ${{ steps.app-token.outputs.token }}
+
+      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8
+        if: needs.record.outputs.stale == 'true'
+        with:
+          name: pin-bump-goldens
+          path: ${{ runner.temp }}/goldens
+
+      - name: Commit the re-recorded goldens to the pull request branch
+        if: needs.record.outputs.stale == 'true'
+        env:
+          HEAD_REF: ${{ github.event.pull_request.head.ref }}
+        run: |
+          set -euo pipefail
+          git apply --index "$RUNNER_TEMP/goldens/goldens.patch"
+          # The patch comes from a job that ran the branch's code: commit nothing outside the golden paths.
+          outside="$(git diff --cached --name-only | grep -vE '^(packages/omo-senpi/scripts/qa/fused-equivalence-golden/(linux-x64/|runtime-build\.json$)|script/sdk-parity/goldens\.json$)' || true)"
+          if [ -n "$outside" ]; then
+            echo "::error::the goldens patch touches paths outside the goldens: ${outside}"
+            exit 1
+          fi
+          git -c user.name="github-actions[bot]" -c user.email="41898282+github-actions[bot]@users.noreply.github.com" \
+            commit -m "test: re-record goldens for the senpi pin bump"
+          git push origin "HEAD:${HEAD_REF}"
+
+      # Inline, not .github/scripts/write-job-summary.sh: this job holds the App token and runs no file from the branch.
+      - name: Write job summary
+        if: always()
+        env:
+          JOB_STATUS: ${{ job.status }}
+          HEAD_REF: ${{ github.event.pull_request.head.ref }}
+        run: |
+          {
+            echo "### Senpi pin-bump goldens push: ${JOB_STATUS}"
+            echo "- Commits the re-recorded goldens to \`${HEAD_REF}\` with the bundle bot App token, so CI runs on the new head."
+            echo "- On a refused push (the branch moved), re-run the workflow on the new head."
+          } >> "$GITHUB_STEP_SUMMARY"
+  release:
+    name: release pin-bump pull request
+    needs: [hold, record, push]
+    if: needs.hold.outputs.changed == 'true' && always() && needs.push.result == 'success'
+    runs-on: ubuntu-24.04
+    timeout-minutes: 5
+    permissions:
+      contents: read
+      issues: write
+      pull-requests: write
+    steps:
+      - name: Release pin-bump hold after committed freshness pass
+        env:
+          GH_TOKEN: ${{ secrets.GH_PAT }}
+          PR_NUMBER: ${{ github.event.pull_request.number }}
+        run: |
+          set -euo pipefail
+          gh pr edit "$PR_NUMBER" --remove-label hold
+          gh pr ready "$PR_NUMBER"
+
+      # Inline, not .github/scripts/write-job-summary.sh: this guard job does not check out the branch.
+      - name: Write job summary
+        if: always()
+        env:
+          JOB_STATUS: ${{ job.status }}
+        run: |
+          {
+            echo "### Senpi pin-bump release: ${JOB_STATUS}"
+            echo "- Removes the hold label and marks the pull request ready after the freshness pass."
+          } >> "$GITHUB_STEP_SUMMARY"
+

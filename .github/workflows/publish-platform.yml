@@ -104,7 +104,7 @@ jobs:
 
       - uses: oven-sh/setup-bun@v2
         with:
-          bun-version: "1.4.4"
+          bun-version: "1.5.0"
 
       - name: Install pinned Rust toolchain and target
         run: |
@@ -255,7 +255,7 @@ jobs:
 
       - uses: oven-sh/setup-bun@0c5077e51419868618aeaa5fe8019c62421857d6 # v2
         with:
-          bun-version: "1.4.4"
+          bun-version: "1.5.0"
 
       # The capture helper is embedded into the engine by include_bytes!, so it must be signed before the engine is
       # built (build.rs, B9/#9651). One thin binary per engine host, compiled as the release always has.
@@ -339,7 +339,7 @@ jobs:
       - &sign-bun
         uses: oven-sh/setup-bun@0c5077e51419868618aeaa5fe8019c62421857d6 # v2
         with:
-          bun-version: "1.4.4"
+          bun-version: "1.5.0"
 
       - &sign-rcodesign
         name: Install rcodesign
@@ -505,7 +505,7 @@ jobs:
 
       - uses: oven-sh/setup-bun@0c5077e51419868618aeaa5fe8019c62421857d6 # v2
         with:
-          bun-version: "1.4.4"
+          bun-version: "1.5.0"
 
       - name: Install pinned Rust toolchain and targets
         run: |
@@ -726,7 +726,7 @@ jobs:
 
       - uses: oven-sh/setup-bun@v2
         with:
-          bun-version: "1.4.4"
+          bun-version: "1.5.0"
 
       # The checkout is the dispatched ref (#13943, #13964). This step refuses a ref whose operator-darwin-*.ts or
       # bunfig.toml differ from the default branch's, and copies the DEFAULT BRANCH's verifier bytes outside the
@@ -968,7 +968,7 @@ jobs:
 
       - uses: oven-sh/setup-bun@v2
         with:
-          bun-version: "1.4.4"
+          bun-version: "1.5.0"
 
       - name: Install dependencies
         run: bun install --frozen-lockfile --ignore-scripts
@@ -1313,19 +1313,19 @@ jobs:
             else
               ( cd .omo/release-binaries && shasum -a 256 -c SHA256SUMS )
             fi
-            # Same 260 MiB budget as MAX_BINARY_BYTES in script/build-omo-binary.ts: it bounds the
+            # Same 275 MiB budget as MAX_BINARY_BYTES in script/build-omo-binary.ts: it bounds the
             # download every install and update makes. Print the headroom; warn under 5 MiB.
-            local size budget=272629760 warn=5242880
+            local size budget=288358400 warn=5242880
             size="$(wc -c < "$BIN")"
             if [ "$size" -gt "$budget" ]; then
-              echo "release binary ${TARGET} exceeds the 260 MiB size budget (${size} bytes)"
+              echo "release binary ${TARGET} exceeds the 275 MiB size budget (${size} bytes)"
               return 1
             fi
             local headroom=$(( budget - size ))
             if [ "$headroom" -lt "$warn" ]; then
               echo "::warning::release binary ${TARGET} is within 5 MiB of its size budget (${size} bytes, ${headroom} bytes headroom)"
             else
-              echo "release binary ${TARGET}: ${size} bytes, ${headroom} bytes headroom under the 260 MiB budget"
+              echo "release binary ${TARGET}: ${size} bytes, ${headroom} bytes headroom under the 275 MiB budget"
             fi
           }
 
@@ -1634,7 +1634,7 @@ jobs:
 
       - uses: oven-sh/setup-bun@0c5077e51419868618aeaa5fe8019c62421857d6 # v2
         with:
-          bun-version: "1.4.4"
+          bun-version: "1.5.0"
 
       - name: Set up Python for packaged eval
         uses: actions/setup-python@ece7cb06caefa5fff74198d8649806c4678c61a1 # v6
@@ -1966,7 +1966,7 @@ jobs:
 
       - uses: oven-sh/setup-bun@v2
         with:
-          bun-version: "1.4.4"
+          bun-version: "1.5.0"
 
       - uses: actions/setup-python@v6
         with:

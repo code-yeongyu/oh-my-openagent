@@ -14,6 +14,7 @@
         "test-env.ts",
         "test-hermetic-home.ts",
         "test-setup.ts",
+        "test-temp-leak-history.ts",
         "test-temp-leak-match.ts",
         "test-temp-root.ts",
         "{index,cli,main}.{js,cjs,mjs,jsx,ts,cts,mts,tsx}",
@@ -99,8 +100,6 @@
         "@opencode-ai/sdk",
         // pre-existing at origin dev 4686e425b5: a declared devDependency nothing imports
         "@opencode/plugin",
-        // pre-existing at origin dev 4686e425b5: a declared devDependency nothing imports
-        "@types/js-yaml",
         // pre-existing at origin dev 4686e425b5: a declared devDependency nothing imports
         "@xterm/addon-unicode11",
         // pre-existing at origin dev 4686e425b5: a declared devDependency nothing imports

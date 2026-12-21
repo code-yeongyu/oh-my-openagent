@@ -78,7 +78,7 @@ describe("buildTaskExecute spawn", () => {
     // when
     const result = await execute(
       "call-resolved-bg",
-      { prompt: "sensitive prompt", category: "ultrabrain", run_in_background: true },
+      { prompt: "sensitive prompt", category: "unspecified-low", run_in_background: true },
       undefined,
       undefined,
       CTX,
@@ -185,7 +185,7 @@ describe("buildTaskExecute spawn", () => {
         makeRecord({
           task_id: "st_00000014",
           status: "completed",
-          category: "ultrabrain",
+          category: "unspecified-low",
           model: "openai/gpt-5.6-sol",
           resolved_model: resolvedModel,
           final_response: "done",
@@ -196,7 +196,7 @@ describe("buildTaskExecute spawn", () => {
     // when
     const result = await execute(
       "call-resolved-fg",
-      { prompt: "finish", category: "ultrabrain" },
+      { prompt: "finish", category: "unspecified-low" },
       undefined,
       undefined,
       CTX,

@@ -55,10 +55,10 @@ describe("resolveCategory", () => {
 
     // when
     const result = resolveCategory(
-      "ultrabrain",
+      "deep",
       {
         categories: {
-          ultrabrain: {
+          deep: {
             model: "anthropic/claude-opus-4-7",
             variant: "max",
             prompt_append: "fixture-overlay",
@@ -82,13 +82,13 @@ describe("resolveCategory", () => {
     const models = registry([model("openai", "gpt-5.5")])
 
     // when
-    const result = resolveCategory("ultrabrain", { categories: { ultrabrain: { disable: true } } }, models)
+    const result = resolveCategory("deep", { categories: { deep: { disable: true } } }, models)
 
     // then
     expect(result.kind).toBe("disabled")
     if (result.kind !== "disabled") throw new Error("Expected disabled result")
     expect(result.reason).toContain("disabled")
-    expect(result.availableCategories).toContain("ultrabrain")
+    expect(result.availableCategories).toContain("deep")
   })
 
   test("#given primary model is unavailable and omo fallback exists #when resolved #then delegate-core fallback reaches the registry model", () => {
@@ -97,8 +97,8 @@ describe("resolveCategory", () => {
 
     // when
     const result = resolveCategory(
-      "ultrabrain",
-      { categories: { ultrabrain: { fallback_models: ["google/gemini-3.1-pro high"] } } },
+      "deep",
+      { categories: { deep: { fallback_models: ["google/gemini-3.1-pro high"] } } },
       models,
     )
 
@@ -240,42 +240,42 @@ describe("resolveCategory", () => {
     })
   })
 
-  test("#given writing's Opus 5.5 default is unavailable and Opus 4.6 is available #when resolved #then the Opus 4.6 rung is selected at max", () => {
+  test("#given no Fable model #when visual-engineering resolves #then Opus 5.5 wins over an older Opus at max", () => {
     // given
-    const models = registry([model("anthropic", "claude-fable-5-1"), model("anthropic", "claude-opus-4-6")])
+    const models = registry([model("anthropic", "claude-opus-4-6"), model("anthropic", "claude-opus-5-5")])
 
     // when
-    const result = resolveCategory("writing", {}, models)
+    const result = resolveCategory("visual-engineering", {}, models)
 
     // then
     const resolved = expectResolved(result)
     expect(resolved.spec.provider).toBe("anthropic")
-    expect(resolved.spec.modelId).toBe("claude-opus-4-6")
+    expect(resolved.spec.modelId).toBe("claude-opus-5-5")
     expect(resolved.spec.variant).toBe("max")
     expect(resolved.modelSelection.matchedFallback).toBe(true)
     expect(resolved.modelSelection.fallbackEntry).toEqual({
       providers: ["anthropic-subscription", "anthropic", "anthropic-api", "github-copilot", "opencode"],
-      model: "claude-opus-4-6",
+      model: "claude-opus-5-5",
       variant: "max",
     })
   })
 
-  test("#given only writing's last rung is available #when resolved #then Opus 4.6 is selected at max", () => {
+  test("#given only unspecified-high's last rung is available #when resolved #then Kimi is selected at max", () => {
     // given
-    const models = registry([model("anthropic", "claude-opus-4-6")])
+    const models = registry([model("kimi-coding", "k3.1-pro")])
 
     // when
-    const result = resolveCategory("writing", {}, models)
+    const result = resolveCategory("unspecified-high", {}, models)
 
     // then
     const resolved = expectResolved(result)
-    expect(resolved.spec.provider).toBe("anthropic")
-    expect(resolved.spec.modelId).toBe("claude-opus-4-6")
+    expect(resolved.spec.provider).toBe("kimi-coding")
+    expect(resolved.spec.modelId).toBe("k3.1-pro")
     expect(resolved.spec.variant).toBe("max")
     expect(resolved.modelSelection.matchedFallback).toBe(true)
     expect(resolved.modelSelection.fallbackEntry).toEqual({
-      providers: ["anthropic-subscription", "anthropic", "anthropic-api", "github-copilot", "opencode"],
-      model: "claude-opus-4-6",
+      providers: ["kimi-coding", "kimi-for-coding", "moonshotai", "opencode-go"],
+      model: "kimi-k3.1-pro",
       variant: "max",
     })
   })
@@ -416,7 +416,6 @@ describe("resolveCategory", () => {
 describe("builtin category defaults", () => {
   test.each([
     ["architect", "xhigh"],
-    ["artistry", "max"],
     ["visual-engineering", "max"],
   ])("%s prefers 5.2 and falls back to 5.1 at the same effort", (name: string, variant: string) => {
     // given / when / then
@@ -433,28 +432,21 @@ describe("builtin category defaults", () => {
 
     // then: declared order plus each category's primary provider, model, and variant
     expect(defaults.map(({ config, name }) => [name, config.model, config.variant])).toEqual([
-      ["visual-engineering", "google/gemini-4-argon", "low"],
-      ["artistry", "anthropic/claude-fable-5-2", "max"],
-      ["ultrabrain", "chatgpt-subscription/gpt-6.3-astra", "max"],
+      ["visual-engineering", "anthropic-subscription/claude-fable-5-2", "max"],
       ["deep", "chatgpt-subscription/gpt-6.3-astra", "medium"],
       ["quick", "chatgpt-subscription/gpt-6-luna-fast", "low"],
       ["unspecified-low", "anthropic/claude-sonnet-5-5", "medium"],
       ["unspecified-high", "anthropic/claude-opus-5-5", "medium"],
       ["architect", "anthropic/claude-fable-5-2", "xhigh"],
-      ["writing", "google/gemini-4-argon", "low"],
     ])
 
     // then: availability gating applies only to the model-gated builtins; any listed id opens the gate
     expect(BUILTIN_CATEGORY_REQUIRES_MODEL).toEqual({
       architect: ["claude-fable-5-2", "claude-fable-5-1"],
-      ultrabrain: ["gpt-6.3-astra", "gpt-6.2-astra"],
       deep: ["gpt-6.3-astra", "gpt-6.2-astra"],
     })
 
-    // then: only the two GPT lanes resolve on exact ids; architect keeps its chain matching
-    expect(defaults.filter((definition) => definition.exactModels === true).map(({ name }) => name)).toEqual([
-      "ultrabrain",
-      "deep",
-    ])
+    // then: only deep resolves on exact ids; architect keeps its chain matching
+    expect(defaults.filter((definition) => definition.exactModels === true).map(({ name }) => name)).toEqual(["deep"])
   })
 })

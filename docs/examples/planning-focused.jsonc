@@ -6,11 +6,8 @@
   // The main agent runs on your session model; these blocks tune the workers it delegates to.
 
   "agents": {
-    // Exploration for the research phase
+    // Research across local code, docs and upstream repositories
     "explore": { "model": "openai/gpt-6-luna-fast", "reasoning": "low" },
-
-    // Research and documentation
-    "librarian": { "model": "deepseek/deepseek-flash", "reasoning": "max" },
 
     // Pre-planning consultant: heavily used, maximum depth
     "plan-consultant": {
@@ -36,7 +33,6 @@
     "unspecified-high": { "model": "anthropic/claude-opus-5-5", "reasoning": "medium" },
 
     // Documentation from plans
-    "writing": { "model": "anthropic/claude-opus-5-5", "reasoning": "low" },
 
     // Visual architecture
     "visual-engineering": { "model": "anthropic/claude-fable-5-2", "reasoning": "max" },
@@ -48,9 +44,7 @@
     "deep": { "model": "openai/gpt-6.3-astra", "reasoning": "medium" },
 
     // Strategic reasoning
-    "ultrabrain": { "model": "openai/gpt-6.3-astra", "reasoning": "max" },
 
     // Creative approaches to problems
-    "artistry": { "model": "anthropic/claude-fable-5-2", "reasoning": "max" },
   },
 }

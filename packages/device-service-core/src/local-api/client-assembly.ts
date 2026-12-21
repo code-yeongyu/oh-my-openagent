@@ -1,4 +1,4 @@
-// Vendored from sisyphuslabs/omo-relay-daemon@88e58154bb592d781446a62a3d8d912769675079 packages/local-api/src/client-assembly.ts
+// Vendored from sisyphuslabs/omo-relay-daemon@dbc3ff7841c93b901476842f242d4bc9fb711604 packages/local-api/src/client-assembly.ts
 import { LocalBlobAssembler } from "./chunking.ts";
 import {
   ListingTracker,
@@ -68,6 +68,16 @@ export class EventAssembler {
 
   watchRead(query_id: string, attach: string, settle: Settle<ReadPage>): void {
     this.#reads.set(query_id, { ...settle, attach, result: undefined, filled: new Map() });
+  }
+
+  // #1643: the caller ended a read or listing early; its watch goes and a later event for its query id is ignored.
+  drop(query_id: string): void {
+    this.#reads.delete(query_id);
+    this.#listings.drop(query_id);
+  }
+
+  openQueries(): { readonly reads: number; readonly listings: number } {
+    return { reads: this.#reads.size, listings: this.#listings.size };
   }
 
   failAll(error: LocalApiError): void {

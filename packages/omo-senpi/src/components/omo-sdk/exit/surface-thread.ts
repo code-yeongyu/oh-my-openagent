@@ -42,6 +42,7 @@ export const THREAD_SURFACE_EXITS: SurfaceExits = {
       "grant_provider",
       "grant_revoked",
       "grant_unknown",
+      "held_by_device_service",
       "host_error",
       "host_not_answering",
       "idempotency_conflict",
@@ -109,7 +110,7 @@ export const THREAD_SURFACE_EXITS: SurfaceExits = {
     ],
   },
   rules: [
-    { code: "host_unavailable", exit: 3 },
+    { code: "device_unavailable", exit: 3 },
     { code: "device_service_unavailable", exit: 3 },
     { code: "signed_out", exit: 3 },
     { code: "internal_error", exit: 5 },

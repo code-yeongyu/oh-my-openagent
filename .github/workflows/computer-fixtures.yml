@@ -45,7 +45,7 @@ jobs:
 
       - uses: oven-sh/setup-bun@v2
         with:
-          bun-version: "1.4.4"
+          bun-version: "1.5.0"
 
       - name: Install dependencies
         run: bun install --frozen-lockfile
@@ -116,7 +116,7 @@ jobs:
 
       - uses: oven-sh/setup-bun@v2
         with:
-          bun-version: "1.4.4"
+          bun-version: "1.5.0"
 
       - name: Install dependencies
         run: bun install --frozen-lockfile
@@ -160,7 +160,7 @@ jobs:
 
       - uses: oven-sh/setup-bun@v2
         with:
-          bun-version: "1.4.4"
+          bun-version: "1.5.0"
 
       - name: Install dependencies
         run: bun install --frozen-lockfile
@@ -269,7 +269,7 @@ jobs:
 
       - uses: oven-sh/setup-bun@v2
         with:
-          bun-version: "1.4.4"
+          bun-version: "1.5.0"
 
       - name: Install dependencies
         run: bun install --frozen-lockfile
@@ -340,7 +340,7 @@ jobs:
 
       - uses: oven-sh/setup-bun@v2
         with:
-          bun-version: "1.4.4"
+          bun-version: "1.5.0"
 
       - name: Install dependencies
         run: bun install --frozen-lockfile
@@ -421,7 +421,7 @@ jobs:
 
       - uses: oven-sh/setup-bun@v2
         with:
-          bun-version: "1.4.4"
+          bun-version: "1.5.0"
 
       - name: Install dependencies
         run: bun install --frozen-lockfile
@@ -466,7 +466,7 @@ jobs:
 
       - uses: oven-sh/setup-bun@v2
         with:
-          bun-version: "1.4.4"
+          bun-version: "1.5.0"
 
       - name: Install dependencies
         run: bun install --frozen-lockfile
@@ -565,7 +565,7 @@ jobs:
 
       - uses: oven-sh/setup-bun@v2
         with:
-          bun-version: "1.4.4"
+          bun-version: "1.5.0"
 
       - name: Install dependencies
         run: bun install --frozen-lockfile
@@ -573,6 +573,16 @@ jobs:
       - name: Build with the image's swiftc
         id: build
         run: echo "binary=$(bash script/qa/computer/conformance/fixtures/webview-macos/build.sh "$RUNNER_TEMP" | tail -n 1)" >> "$GITHUB_OUTPUT"
+
+      # The temp-folder cleanup must fail closed (delete nothing) when it cannot tell its own WebKit helpers apart;
+      # checked against a scratch TMPDIR only.
+      - name: Temp cleanup fails closed without the fixture's start time
+        shell: bash
+        run: |
+          here=script/qa/computer/conformance/fixtures/webview-macos
+          swiftc -swift-version 5 -O -warnings-as-errors -o "$RUNNER_TEMP/cleanup-check" "$here/cleanup-check/main.swift" "$here/webkit-temp-cleanup.swift"
+          scratch=$(mktemp -d "$RUNNER_TEMP/cleanup-check.XXXXXX")
+          "$RUNNER_TEMP/cleanup-check" "$scratch"
 
       # The a11y leg reads the AX tree of another process, which needs accessibility trust: build the
       # probe, ad-hoc sign it and grant it in TCC. A runner that refuses the grant makes the probe exit 3
@@ -637,7 +647,7 @@ jobs:
 
       - uses: oven-sh/setup-bun@v2
         with:
-          bun-version: "1.4.4"
+          bun-version: "1.5.0"
 
       - name: Install dependencies
         run: bun install --frozen-lockfile
@@ -651,7 +661,8 @@ jobs:
           for attempt in 1 2 3; do
             if curl -fsSL -o "$RUNNER_TEMP/webview2.zip" "$url" \
               && echo "90778deb1b77e36292828b4b5833c9255c27533f40e0ddd55891ae718944edc4  $RUNNER_TEMP/webview2.zip" | sha256sum -c -; then
-              unzip -q -o "$RUNNER_TEMP/webview2.zip" -d "$RUNNER_TEMP/webview2"
+              pwsh -NoProfile -NonInteractive -Command \
+                'Expand-Archive -LiteralPath "$env:RUNNER_TEMP/webview2.zip" -DestinationPath "$env:RUNNER_TEMP/webview2" -Force -ErrorAction Stop'
               echo "result=WebView2 SDK 1.0.4314.35 fetched and verified on attempt $attempt" >> "$GITHUB_OUTPUT"
               exit 0
             fi

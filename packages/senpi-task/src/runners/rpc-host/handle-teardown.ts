@@ -8,6 +8,7 @@ import type { HostSessionPort } from "./handle-port"
 const ABORT_GRACE_MS = 2_000
 
 export interface HostTeardownInput {
+  readonly confirmClose?: boolean
   readonly taskId: string
   readonly closeGraceMs: number
   port(): HostSessionPort
@@ -131,7 +132,11 @@ export async function endSessionOnHost(input: HostTeardownInput, next: "closed" 
   let answered = false
   await settleWithin(
     bestEffort(async () => {
-      answered = await input.port().close()
+      const port = input.port()
+      if (input.confirmClose && port.closeConfirmed !== undefined) {
+        await port.closeConfirmed()
+        answered = true
+      } else answered = await port.close()
     }, "close_session"),
     input.closeGraceMs,
   )

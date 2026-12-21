@@ -1,6 +1,10 @@
 import { EXPLORE_TASK_SENTINEL } from "./curated-agents-e2e-analysis.mjs"
 
 export const CURATED_AGENT_OMO_CONFIG = {
+  agents: {
+    explore: { model: "omo-mock-fallback/gpt-6-luna-fast" },
+    librarian: { model: "legacy/unused" },
+  },
   categories: {
     mockcat: {
       description: "Local category used to prove unknown-target roster output.",
@@ -56,8 +60,8 @@ export const CURATED_AGENT_SCRIPT = {
       type: "tool_call",
       name: "task",
       arguments: {
-        subagent_type: "nonexistent",
-        prompt: "prove the unknown target error",
+        subagent_type: "librarian",
+        prompt: "prove a legacy override cannot revive the retired agent",
         run_in_background: true,
         name: "curated-missing",
       },
