@@ -7,7 +7,7 @@ import { pathToFileURL } from "node:url"
 import { CHILD_WRITE_GUARD_FILENAME, CHILD_WRITE_GUARD_SOURCE } from "./child-write-guard"
 import { rmEfaultTolerant } from "../teardown.test-support"
 
-type ToolCallEvent = { toolName: string; input: Record<string, unknown> }
+type ToolCallEvent = { toolName: string; input: Record<string, unknown> | string }
 type Blocked = { block: true; reason: string } | undefined
 type Handler = (event: ToolCallEvent, ctx: { cwd: string }) => Blocked
 type Registration = { event: string; handler: Handler; options: unknown }
@@ -61,12 +61,18 @@ async function guardFor(setup: ReturnType<typeof fixture>) {
   )
   if (registration === undefined) throw new Error("the guard registered no handler")
   return (toolName: string, path: unknown) => {
-    const event: ToolCallEvent = { toolName, input: { path, content: "x" } }
+    const input =
+      toolName === "apply_patch" && typeof path === "string"
+        ? path
+        : toolName === "apply_patch" && path !== null && typeof path === "object"
+          ? Object.assign({} as Record<string, unknown>, path)
+          : { path, content: "x" }
+    const event: ToolCallEvent = { toolName, input }
     return { result: registration.handler(event, { cwd: setup.worktree }), event }
   }
 }
 
-test("#given the child write guard #when the extension loads #then it registers one tool_call handler for edit and write", async () => {
+test("#given the child write guard #when the extension loads #then it registers one tool_call handler for edit write and apply_patch", async () => {
   // given
   const setup = fixture()
 
@@ -78,7 +84,7 @@ test("#given the child write guard #when the extension loads #then it registers 
 
   // then
   expect(registrations.map((registration) => [registration.event, registration.options])).toEqual([
-    ["tool_call", { tools: ["edit", "write"] }],
+    ["tool_call", { tools: ["edit", "write", "apply_patch"] }],
   ])
 })
 
@@ -144,11 +150,126 @@ test("#given writes inside MEMORY_DIR and to COMMIT_MESSAGE_PATH #when the guard
   // when
   const checked = allowed.map(([path]) => {
     const { result, event } = call("edit", path)
-    return [result, event.input.path]
+    return [result, typeof event.input === "string" ? event.input : event.input.path]
   })
 
   // then
   expect(checked).toEqual(allowed.map(([, absolute]) => [undefined, absolute]))
+})
+
+test("#given an apply_patch call with every supported file header inside MEMORY_DIR #when the guard checks it #then it is allowed for string and object inputs", async () => {
+  // given
+  const setup = fixture()
+  const call = await guardFor(setup)
+  const patch = [
+    "cat <<'EOF'",
+    "*** Begin Patch",
+    `*** Add File: ${join("notes", "added.md")}`,
+    "+added",
+    `*** Update File: ${join("notes", "a.md")}`,
+    "*** Move to: notes/moved.md",
+    "@@",
+    "-worktree copy",
+    "+moved",
+    `*** Delete File: ${join("notes", "a.md")}`,
+    "*** End Patch",
+    "EOF",
+  ].join("\r\n")
+  const commitPatch = `*** Begin Patch\n*** Update File: ${setup.commitMessage}\n@@\n+old\n+new\n*** End Patch`
+
+  // when
+  const stringResult = call("apply_patch", patch).result
+  const objectResult = call("apply_patch", { input: patch }).result
+  const commitResult = call("apply_patch", { input: commitPatch }).result
+
+  // then
+  expect(stringResult).toBeUndefined()
+  expect(objectResult).toBeUndefined()
+  expect(commitResult).toBeUndefined()
+})
+
+test("#given patch context contains header-like text #when the guard checks it #then only real headers are validated", async () => {
+  // given
+  const setup = fixture()
+  const call = await guardFor(setup)
+  const patch = [
+    "*** Begin Patch",
+    "*** Update File: notes/a.md",
+    "@@",
+    " *** Add File: /outside/context.md",
+    " *** Move to: /outside/move.md",
+    "+content",
+    "*** End Patch",
+  ].join("\n")
+
+  // when
+  const result = call("apply_patch", { input: patch }).result
+
+  // then
+  expect(result).toBeUndefined()
+})
+
+test("#given an apply_patch call with a path outside MEMORY_DIR in any file header #when the guard checks it #then it is refused and names MEMORY_DIR", async () => {
+  // given
+  const setup = fixture()
+  const call = await guardFor(setup)
+  const outside = join(setup.repo, "notes", "outside.md")
+  const patches = [
+    `*** Begin Patch\n*** Add File: ${outside}\n+outside\n*** End Patch`,
+    `*** Begin Patch\n*** Update File: notes/a.md\n*** Move to: ${outside}\n@@\n-worktree copy\n+outside\n*** End Patch`,
+    `*** Begin Patch\n*** Delete File: ${outside}\n*** End Patch`,
+  ]
+
+  // when
+  const results = patches.map((input) => call("apply_patch", { input }).result)
+
+  // then
+  expect(results.every((result) => result?.block === true)).toBe(true)
+  expect(results.every((result) => result?.reason.includes("MEMORY_DIR"))).toBe(true)
+})
+
+test("#given an apply_patch delete for COMMIT_MESSAGE_PATH #when the guard checks it #then it is refused", async () => {
+  // given
+  const setup = fixture()
+  const call = await guardFor(setup)
+  const patch = `*** Begin Patch\n*** Delete File: ${setup.commitMessage}\n*** End Patch`
+
+  // when
+  const result = call("apply_patch", { input: patch }).result
+
+  // then
+  expect(result?.block).toBe(true)
+  expect(result?.reason).toContain("MEMORY_DIR")
+  expect(result?.reason).toContain("COMMIT_MESSAGE_PATH")
+})
+
+test("#given an apply_patch call with no parseable file paths #when the guard checks it #then it is refused fail closed", async () => {
+  // given
+  const setup = fixture()
+  const call = await guardFor(setup)
+
+  // when
+  const result = call("apply_patch", { input: "*** Begin Patch\n*** End Patch" }).result
+
+  // then
+  expect(result?.block).toBe(true)
+  expect(result?.reason).toContain("MEMORY_DIR")
+})
+
+test("#given COMMIT_MESSAGE_PATH is an empty string #when the child targets the process cwd #then the guard refuses it", async () => {
+  // given
+  const setup = fixture()
+  const [registration] = await loadGuard({ MEMORY_DIR: process.cwd(), COMMIT_MESSAGE_PATH: "" }, setup.root)
+  if (registration === undefined) throw new Error("the guard registered no handler")
+
+  // when
+  const result = registration.handler(
+    { toolName: "write", input: { path: process.cwd(), content: "x" } },
+    { cwd: setup.worktree },
+  )
+
+  // then
+  expect(result?.block).toBe(true)
 })
 
 test("#given a child without MEMORY_DIR #when it writes anywhere #then the guard refuses (fail closed)", async () => {
