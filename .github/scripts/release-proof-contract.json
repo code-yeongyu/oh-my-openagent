@@ -1,5 +1,5 @@
 {
-  "workflowSha256": "7c05d1930dcb2d7263e5b7aa19dece0661e92803c7ceb835ce272545fea99b04",
+  "workflowSha256": "456a8817163ae9e961958f1950ba7f85e1c60ca000242661a539d22b6228eefe",
   "jobs": {
     "Lint ratchet": [
       "Run actions/checkout@v7",

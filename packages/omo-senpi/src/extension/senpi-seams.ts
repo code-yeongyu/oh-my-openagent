@@ -25,6 +25,7 @@ export const SENPI_SEAMS = {
   "lifecycle.markRunCompleted": "function",
   on: "function",
   provideEvalHandleHost: "function",
+  registerFilesystemPolicy: "function",
   registerMcpServer: "function",
   registerMemoryReporter: "function",
   registerMessageRenderer: "function",
