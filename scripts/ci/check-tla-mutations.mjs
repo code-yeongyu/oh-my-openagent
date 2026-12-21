@@ -38,6 +38,21 @@ const faults = {
       "p1PublishRecord",
     ],
   ],
+  "omo-native-launch-dispatch": [
+    [
+      'if (next === "interactive") loader = "none"',
+      'if (next === "interactive") loader = "thread"',
+      "interactiveHasNoCommandLoader",
+      "dispatch",
+    ],
+    [
+      'else if (next === "engine") loader = "none"',
+      'else if (next === "engine") loader = "self-update"',
+      "selectedRouteLoadsOnlyItsHandler",
+      "dispatch",
+    ],
+    ['else loader = "self-update"', 'else loader = "thread"', "selectedRouteLoadsOnlyItsHandler", "dispatch"],
+  ],
   "omo-native-bun-runtime": [
     ['const choice = pinnedNode ? "node" : request', "const choice = request", "noBounce", "enterChild"],
     ['outcome = "run-bun"', 'outcome = "stay"', "compatibleBunTakesOver", "launch"],
@@ -169,8 +184,13 @@ const faults = {
   "wake-fence": [
     ["if (attempts === 3)", "if (attempts === 4)", "retryBudget", "release"],
     ["phase === 0 || deferred || grants === 4", "phase === 0 || grants === 4", "waitUntilDue", "startOrTakeOver"],
+    ["if (holder !== 0) return", "if (false) return", "noSelfLease", "startOrTakeOver"],
+    ["if (phase === 1 && holder !== 0 && !drainAdmitted) return", "if (false) return", "requestHeldUntilDrain", "end"],
   ],
-  "wake-probe": [["gen !== seen || !expires", "gen !== seen", "neverTakeLive", "commit"]],
+  "wake-probe": [
+    ["gen !== seen || !expires", "gen !== seen", "neverTakeLive", "commit"],
+    ["if (holder !== 0) return endForHolder()", "if (false) return endForHolder()", "noSelfTakeOver", "commit"],
+  ],
   "omo-native-rollback": [
     ["!present && !storeFlag && !allowMissing", "!present && !storeFlag", "coverageGate", "discover"],
     ["!present && !storeFlag && !allowMissing", "false", "coverageGate", "discover"],
@@ -278,6 +298,20 @@ const faults = {
     ["if (cursorInode !== inode) resetCursor()", "if (false) resetCursor()", "lookupMatchesFile", "lookupA"],
     ["  if (pendingB && knownB) {", "  if (false) {", "durablePendingDelivered", "checkAcks"],
     ["if (lineBAt > cursor) knownB = true", "if (false) knownB = true", "lookupMatchesFile", "lookupB"],
+  ],
+  "computer-windows-lease-verdict": [
+    [
+      'if (p !== "visible" || c !== "ok") verdict = "UNMEASURED"',
+      'if (c !== "ok") verdict = "UNMEASURED"',
+      "unrenderedGradesUnmeasured",
+      "captureVerdict",
+    ],
+    [
+      'else if (baseline === "unmeasured") outcome = "promote"',
+      'else if (baseline === "unmeasured") outcome = "fail"',
+      "completeFirstRunNeverFails",
+      "compareFresh",
+    ],
   ],
 }
 
