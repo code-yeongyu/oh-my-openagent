@@ -7,15 +7,15 @@
 // it alongside the wrapper's recursively enumerated descendants. Every recorded PID must be gone before
 // the lead exits, preventing session-shutdown teardown from masking whether deletion owned cleanup.
 
-import { execFileSync, spawnSync } from "node:child_process"
-import { existsSync, mkdirSync, readFileSync, readdirSync, rmSync, writeFileSync } from "node:fs"
+import { spawnSync } from "node:child_process"
+import { existsSync, mkdirSync, readFileSync, readdirSync, writeFileSync } from "node:fs"
 import { tmpdir } from "node:os"
 import { dirname, join } from "node:path"
 import { fileURLToPath } from "node:url"
 
-import { createSandbox, seedSandbox } from "./drive.mjs"
+import { cleanupSandbox, createSandbox } from "./drive.mjs"
 import { startSenpiRun } from "./team-e2e-runtime.mjs"
-import { parseEvents, runtimeRootDir, taskStateDir } from "./team-e2e-support.mjs"
+import { parseEvents, runtimeRootDir, seedTeamProject, taskStateDir } from "./team-e2e-support.mjs"
 import { withTelemetryOptOut } from "./telemetry-opt-out-env.mjs"
 
 const scriptDir = dirname(fileURLToPath(import.meta.url))
@@ -30,6 +30,8 @@ const scrubbedEnv = withTelemetryOptOut(
 )
 
 const QA_OMO_CONFIG = {
+  // Issue 6413 verifies per-child RPC wrapper PID + detached grandchild teardown on team_delete.
+  task: { process_runner: "child-process" },
   categories: {
     quick: { models: ["omo-mock/mock-1"] },
   },
@@ -151,17 +153,35 @@ function buildScript() {
           },
         },
       },
-      { type: "tool_call", name: "bash", arguments: { command: "node wait-member.mjs" } },
+      {
+        type: "tool_call",
+        name: "eval",
+        arguments: {
+          language: "js",
+          summary: "wait for alpha member completion and record pids",
+          code: 'const res = await tool.bash({ command: "node wait-member.mjs" }); if (res.hasError) throw new Error(res.text); return res.text',
+        },
+      },
       { type: "tool_call", name: "team_delete", arguments: { team_run_id: "__TEAM_RUN_ID__" } },
-      { type: "tool_call", name: "bash", arguments: { command: "node verify-dead.mjs" } },
+      {
+        type: "tool_call",
+        name: "eval",
+        arguments: {
+          language: "js",
+          summary: "verify deleted member pids exited",
+          code: 'const res = await tool.bash({ command: "node verify-dead.mjs" }); if (res.hasError) throw new Error(res.text); return res.text',
+        },
+      },
       { type: "text", text: "issue6413 deleted and verified" },
     ],
     quick: [
       {
         type: "tool_call",
-        name: "bash",
+        name: "eval",
         arguments: {
-          command: "nohup sh -c 'sleep 300' </dev/null >/dev/null 2>&1 & echo $! > detached-member.pid",
+          language: "js",
+          summary: "spawn detached grandchild process and record its pid",
+          code: "const res = await tool.bash({ command: \"nohup sh -c 'sleep 300' </dev/null >/dev/null 2>&1 & echo $! > detached-member.pid\" }); if (res.hasError) throw new Error(res.text); return res.text",
         },
       },
       { type: "text", text: "alpha acknowledged" },
@@ -197,9 +217,7 @@ async function main() {
   let run
   let recordedPids = []
   try {
-    seedSandbox(sandbox)
-    mkdirSync(join(sandbox.cwd, ".omo"), { recursive: true })
-    writeFileSync(join(sandbox.cwd, ".omo", "omo.json"), `${JSON.stringify(QA_OMO_CONFIG, null, 2)}\n`)
+    seedTeamProject(sandbox, QA_OMO_CONFIG)
     writeFileSync(join(sandbox.cwd, "wait-member.mjs"), waitMemberSource(join(taskStateDir(sandbox), "tasks")))
     writeFileSync(join(sandbox.cwd, "verify-dead.mjs"), VERIFY_DEAD_SOURCE)
 
@@ -245,7 +263,7 @@ async function main() {
   } finally {
     if (run !== undefined) await run.kill()
     for (const pid of [...recordedPids].reverse()) killRecordedPid(pid)
-    rmSync(sandbox.root, { recursive: true, force: true })
+    cleanupSandbox(sandbox)
   }
 }
 

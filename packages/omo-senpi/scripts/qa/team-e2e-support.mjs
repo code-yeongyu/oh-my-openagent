@@ -5,11 +5,24 @@
 // the logic-file LOC ceiling. NEVER edits the shared scripts/qa files.
 import { createHash, randomUUID } from "node:crypto"
 import { existsSync, readdirSync, readFileSync, mkdirSync, utimesSync, writeFileSync } from "node:fs"
-import { join } from "node:path"
+import { dirname, join } from "node:path"
+import { fileURLToPath } from "node:url"
 
+import { seedDaemonMockProvider, seedSandbox } from "./drive.mjs"
 import { sandboxStateDir } from "./sandbox-child-env.mjs"
 
 const RESERVED_PREFIX = ".delivering-"
+const teamMockProviderEntry = join(dirname(fileURLToPath(import.meta.url)), "team-e2e-mock-provider.ts")
+
+// Team members run as process children of the sandbox task host, which loads extensions only from
+// its launch spec. Every team QA lane therefore seeds both the sandbox and its daemon mock provider.
+export function seedTeamProject(sandbox, omoConfig) {
+  seedSandbox(sandbox)
+  seedDaemonMockProvider(sandbox, teamMockProviderEntry, "omo-qa-team-e2e-mock-provider.ts")
+  const omoDir = join(sandbox.cwd, ".omo")
+  mkdirSync(omoDir, { recursive: true })
+  writeFileSync(join(omoDir, "omo.json"), `${JSON.stringify(omoConfig, null, 2)}\n`)
+}
 
 // The plan-consultant #7/#8 credential-isolation guarantee: these four files in the real ~/.senpi/agent must be
 // byte-unchanged across a QA run. The whole-dir digest is informational only (a live dev machine writes
@@ -193,7 +206,11 @@ function sessionStringValues(sandbox, taskId) {
     for (const line of readFileSync(join(sessionDir, entry), "utf8").split(/\r?\n/)) {
       if (line.trim().length === 0) continue
       try {
-        collectStrings(JSON.parse(line), values)
+        const parsed = JSON.parse(line)
+        // Skip non-message bookkeeping entries (such as work-custody queue snapshots) so envelope
+        // counts measure real transcript messages delivered to the model.
+        if (parsed?.type !== "message" && parsed?.type !== "custom_message") continue
+        collectStrings(parsed, values)
       } catch (error) {
         if (!(error instanceof SyntaxError)) throw error
       }

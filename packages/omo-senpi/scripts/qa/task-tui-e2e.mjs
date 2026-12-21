@@ -4,7 +4,7 @@ import { existsSync, mkdirSync, rmSync, writeFileSync } from "node:fs"
 import { homedir } from "node:os"
 import { delimiter, dirname, join, resolve } from "node:path"
 import { fileURLToPath, pathToFileURL } from "node:url"
-import { createSandbox, digestDirectory, seedSandbox } from "./drive.mjs"
+import { createSandbox, digestDirectory, seedDaemonMockProvider, seedSandbox } from "./drive.mjs"
 import { changedRealPaths, snapshotDir } from "./task-e2e-analysis.mjs"
 import { OMO_CONFIG, SCENARIOS, scenarioUsage } from "./task-tui-scenarios.mjs"
 import { isolatedChildEnv } from "./sandbox-child-env.mjs"
@@ -40,6 +40,7 @@ function findOnPath(bin) {
 function prepareScenario(name) {
   const sandbox = createSandbox()
   seedSandbox(sandbox)
+  seedDaemonMockProvider(sandbox, mockProviderEntry, "omo-qa-task-e2e-mock-provider.ts")
   const sessionDir = join(sandbox.root, "sessions")
   mkdirSync(sessionDir, { recursive: true })
   mkdirSync(join(sandbox.cwd, ".omo"), { recursive: true })
