@@ -10,6 +10,7 @@ use super::verb::{Platform, VerbClass};
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum ReportRejection {
+    InvalidEscalation,
     /// An entry's tagged class differs from the class its kind and values derive.
     ClassMismatch {
         kind: EvidenceKind,

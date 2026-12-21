@@ -40,12 +40,14 @@ impl<T> InitPtr<T> {
     /// Wrap a raw pointer after checking alignment and non-null. The
     /// initialization invariant is not statically checkable here; callers must
     /// only feed pointers to memory that was written before this call.
-    pub fn new(ptr: *mut T) -> Option<Self> {
+    /// # Safety
+    ///
+    /// `ptr` must be non-null, aligned, initialized, and remain valid without
+    /// aliases for the lifetime of the returned wrapper.
+    pub unsafe fn new(ptr: *mut T) -> Option<Self> {
         if !ptr.is_aligned() {
             return None;
         }
-        // SAFETY: alignment checked above; `NonNull::new` filters null. The
-        // caller is documented to provide an initialized location.
         NonNull::new(ptr).map(|inner| Self { inner, _marker: PhantomData })
     }
 

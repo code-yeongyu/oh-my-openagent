@@ -8,7 +8,7 @@ Production Go in 2026. **Boring on purpose, strict by tooling, illegal states un
 Go gives you fewer type-system tools than Python, TypeScript, or Rust:
 
 - No sum types — only `interface{}` with type-switch.
-- No exhaustiveness check from the compiler — only the `exhaustive` linter.
+- No exhaustiveness check from the compiler; use sealed interfaces with the configured `exhaustive` checks.
 - No `Option<T>` — only `nil` and the eternal trap of "is this nil interface or nil concrete?".
 - No `Result<T, E>` — only `(T, error)`, no compiler enforcement of unwrapping.
 - No newtype that prevents primitive coercion — `type UserID string` is still implicitly convertible from a literal when used carelessly.

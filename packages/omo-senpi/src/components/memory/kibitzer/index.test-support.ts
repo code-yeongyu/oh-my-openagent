@@ -45,8 +45,18 @@ interface Harness {
   holdNextCollection(): () => void
   nextChild(): Promise<FakeChild>
   /** A host event context that throws on every read once `disposed` is set, like senpi's `assertActive`. */
-  eventCtx(sessionId: string, branchLength: number): { readonly ctx: Record<string, unknown>; dispose(): void }
-  dispatch(event: string, payload: unknown, sessionId: string, branchLength: number): Promise<unknown[]>
+  eventCtx(
+    sessionId: string,
+    branchLength: number,
+    options?: { readonly projectTrusted?: boolean },
+  ): { readonly ctx: Record<string, unknown>; dispose(): void }
+  dispatch(
+    event: string,
+    payload: unknown,
+    sessionId: string,
+    branchLength: number,
+    options?: { readonly projectTrusted?: boolean },
+  ): Promise<unknown[]>
 }
 
 export async function harness(overrides: Partial<OmoMemorySettings> = {}): Promise<Harness> {
@@ -149,6 +159,7 @@ export async function harness(overrides: Partial<OmoMemorySettings> = {}): Promi
   function eventCtx(
     sessionId: string,
     branchLength: number,
+    ctxOptions?: { readonly projectTrusted?: boolean },
   ): { readonly ctx: Record<string, unknown>; dispose(): void } {
     let disposed = false
     const guard = <T>(value: T): T => {
@@ -171,6 +182,7 @@ export async function harness(overrides: Partial<OmoMemorySettings> = {}): Promi
       },
       hasPendingMessages: () => guard(false),
       isIdle: () => guard(false),
+      ...(ctxOptions?.projectTrusted === undefined ? {} : { isProjectTrusted: () => guard(ctxOptions.projectTrusted) }),
     }
     return {
       ctx,
@@ -207,8 +219,8 @@ export async function harness(overrides: Partial<OmoMemorySettings> = {}): Promi
       withinMs(new Promise<FakeChild>((resolve) => childWaiters.push(resolve)), "the next resident child"),
     nextFollowUp: () => withinMs(new Promise<void>((resolve) => followUpWaiters.push(resolve)), "the next followUp"),
     eventCtx,
-    async dispatch(event, payload, sessionId, branchLength) {
-      const host = eventCtx(sessionId, branchLength)
+    async dispatch(event, payload, sessionId, branchLength, ctxOptions) {
+      const host = eventCtx(sessionId, branchLength, ctxOptions)
       const results = await pi.dispatch(event, payload, host.ctx)
       host.dispose()
       return results

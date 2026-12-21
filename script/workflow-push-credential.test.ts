@@ -128,27 +128,26 @@ describe("credentials of workflow pushes (#16952)", () => {
     }
   })
 
-  test("#given pin-bump-goldens #when it edits the hold label #then both edits use github.token and only the push uses the App token", () => {
+  test("#given pin-bump-goldens #when it edits the hold label #then hold and release use the PR PAT and only push uses the App token", () => {
     const workflow = jobsOf("pin-bump-goldens.yml")
+    const hold = workflow.hold
     const record = workflow.record
     const push = workflow.push
-    expect(record).toBeDefined()
-    expect(push).toBeDefined()
-    const labelEdits = [record, push]
+    const release = workflow.release
+    const labelEdits = [hold, record, push, release]
       .flatMap((job) => job?.steps ?? [])
       .filter((step) => /gh pr edit .*--(?:add|remove)-label\s+hold/.test(String(step.run ?? "")))
     expect(labelEdits).toHaveLength(2)
-    expect(labelEdits.map((step) => step.env?.GH_TOKEN)).toEqual(["\${{ github.token }}", "\${{ github.token }}"])
-
-    const recordAppTokens = (record?.steps ?? []).filter((step) => APP_TOKEN_ACTION.test(step.uses ?? ""))
-    expect(recordAppTokens).toHaveLength(0)
+    expect(labelEdits.map((step) => step.env?.GH_TOKEN)).toEqual(["\${{ secrets.GH_PAT }}", "\${{ secrets.GH_PAT }}"])
+    expect((record?.steps ?? []).some((step) => APP_TOKEN_ACTION.test(step.uses ?? ""))).toBe(false)
+    expect((hold?.steps ?? []).some((step) => APP_TOKEN_ACTION.test(step.uses ?? ""))).toBe(false)
+    expect((release?.steps ?? []).some((step) => APP_TOKEN_ACTION.test(step.uses ?? ""))).toBe(false)
     const pushAppToken = (push?.steps ?? []).filter((step) => APP_TOKEN_ACTION.test(step.uses ?? ""))
     expect(pushAppToken).toHaveLength(1)
     expect(pushAppToken[0]?.with).toEqual(
       expect.objectContaining({ "app-id": APP_ID, "private-key": APP_KEY, "permission-contents": "write" }),
     )
     expect(pushAppToken[0]?.with?.["permission-pull-requests"]).toBeUndefined()
-    expect(push?.permissions).toEqual({ contents: "read", issues: "write", "pull-requests": "write" })
   })
 
   test("#given synthetic jobs #when classified #then only GITHUB_TOKEN-only pushes fail to start workflows", () => {

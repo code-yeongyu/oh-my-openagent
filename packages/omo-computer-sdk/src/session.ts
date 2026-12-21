@@ -1,4 +1,4 @@
-import type { ActionReport, MethodResults } from "@oh-my-opencode/omo-computer-protocol"
+import type { ActionReport, MethodResults, Observation } from "@oh-my-opencode/omo-computer-protocol"
 
 import { type ComputerStep, invalidArguments, prepare } from "./steps.ts"
 
@@ -7,12 +7,18 @@ type StepValue<S extends ComputerStep> = NonNullable<MethodResults[S["method"]]>
 type Last<S extends readonly ComputerStep[]> = S extends readonly [...ComputerStep[], infer T extends ComputerStep]
   ? T
   : S[number]
-type Result<V> = ReturnType<typeof evidence> & { readonly value: V; readonly stop: CellStop | null }
+type Result<V> = ReturnType<typeof evidence> & { readonly value: V; readonly stop: null }
+
+/** The report's own observation field marks untrusted text, not a snapshot. */
+export interface ActionReply {
+  readonly report: ActionReport
+  readonly observation: Pick<Observation, "generation"> | null
+}
 
 /** A host-owned fake session opened with reportMode: "object". No discovery or launcher. */
 export interface FakeEngine {
   readonly backend: "fake"
-  request(step: ComputerStep): Promise<Value>
+  request(step: ComputerStep): Promise<Value | ActionReply>
 }
 
 interface SessionOptions {
@@ -38,6 +44,36 @@ function evidence(toolCallId: string, reports: readonly ActionReport[]) {
   }
 }
 
+/** Error receipts carry freshness, not screen contents. Read explicitly for the full observation. */
+function stopObservation(value: unknown): { readonly generation: number } | null {
+  if (!value || typeof value !== "object" || !("generation" in value)) return null
+  const { generation } = value
+  return typeof generation === "number" && Number.isSafeInteger(generation) && generation >= 0 ? { generation } : null
+}
+
+export class ComputerCellStopped extends Error {
+  readonly code = "COMPUTER_CELL_STOPPED"
+  readonly stop: CellStop
+  readonly step: number
+  readonly report: ActionReport
+  readonly observation: Pick<Observation, "generation"> | null
+  readonly toolCallId: string
+  readonly reports: readonly ActionReport[]
+  readonly auditIds: string[]
+
+  constructor(step: number, reply: ActionReply, receipt: ReturnType<typeof evidence>) {
+    super(`Computer cell stopped at step ${step}`)
+    this.name = "ComputerCellStopped"
+    this.step = step
+    this.stop = { step, effect: reply.report.effect }
+    this.report = reply.report
+    this.observation = stopObservation(reply.observation)
+    this.toolCallId = receipt.toolCallId
+    this.reports = receipt.reports
+    this.auditIds = receipt.auditIds
+  }
+}
+
 export function createComputerSdk(engine: FakeEngine, { callBudget = 20_000, readOnly = false }: SessionOptions = {}) {
   if (engine.backend !== "fake") invalidArguments("A fake engine is required")
   if (!Number.isSafeInteger(callBudget) || callBudget < 0) invalidArguments("Invalid call budget")
@@ -57,28 +93,35 @@ export function createComputerSdk(engine: FakeEngine, { callBudget = 20_000, rea
     const reports: ActionReport[] = []
     const values: Value[] = []
     let sent = 0
-    let stop: CellStop | null = null
     try {
       for (const step of plan) {
         sent++
-        const value = await engine.request(step)
-        values.push(value)
-        if (step.method === "click" || step.method === "typeText") {
-          if (!value || !("disposition" in value)) throw new TypeError("Missing action report")
-          reports.push(value)
-          if (NOT_HELD.has(value.effect)) {
-            stop = { step: sent, effect: value.effect }
-            break
-          }
+        const reply = await engine.request(step)
+        if (step.method !== "click" && step.method !== "typeText") {
+          if (reply && "report" in reply) throw new TypeError("Unexpected action reply")
+          values.push(reply)
+          continue
         }
+        const { report, observation } = reply && "report" in reply ? reply : { report: reply, observation: null }
+        if (!report || !("disposition" in report)) throw new TypeError("Missing action report")
+        reports.push(report)
+        if (NOT_HELD.has(report.effect) || report.disposition.delivery === "delivery_uncertain") {
+          throw new ComputerCellStopped(sent, { report, observation }, evidence(toolCallId, reports))
+        }
+        values.push(report)
       }
-      return { values, stop, ...evidence(toolCallId, reports) }
+      return { values, stop: null, ...evidence(toolCallId, reports) }
     } catch (cause) {
-      const reason = cause instanceof Error ? cause.name : "Engine refusal"
-      throw Object.assign(new Error(`${reason} at step ${sent}`, { cause }), {
-        code: "COMPUTER_STEP_FAILED",
-        step: sent,
+      if (cause instanceof ComputerCellStopped) throw cause
+      const host = cause && typeof cause === "object" ? cause : null
+      const name = cause instanceof Error ? cause.name : "Engine refusal"
+      throw Object.assign(new Error(`${name} at step ${sent}`, host && "observation" in host ? undefined : { cause }), {
         ...evidence(toolCallId, reports),
+        code: host && "code" in host ? host.code : "COMPUTER_STEP_FAILED",
+        reason: host && "reason" in host ? host.reason : undefined,
+        report: host && "report" in host ? host.report : null,
+        observation: host && "observation" in host ? stopObservation(host.observation) : null,
+        step: sent,
       })
     } finally {
       remaining += plan.length - sent
