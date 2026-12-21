@@ -104,6 +104,48 @@ function row(id: (typeof ROWS)[number], image: string, verdict: string, evidence
     .join("\t")
 }
 
+export type OffSpaceLifecycleDeps = {
+  readonly order: (spaceFile: string, direction: "off" | "on") => Promise<Json>
+  readonly matrix: () => Promise<readonly Cell[]>
+}
+
+export async function runOffSpaceLifecycle(
+  spaceFile: string,
+  deps: OffSpaceLifecycleDeps,
+): Promise<{
+  off: Json
+  offProof: ReturnType<typeof offSpaceProof>
+  cells: readonly Cell[]
+  restored: Json
+  restoredProof: ReturnType<typeof restoredSpaceProof>
+}> {
+  let failure: unknown
+  let off: Json | undefined
+  let offProof: ReturnType<typeof offSpaceProof> | undefined
+  let cells: readonly Cell[] = []
+  let restored: Json | undefined
+  try {
+    off = await deps.order(spaceFile, "off")
+    offProof = offSpaceProof(off)
+    if (!offProof.proven) throw new Error(`fixture Space move was not proven: ${offProof.note}`)
+    cells = await deps.matrix()
+  } catch (error) {
+    failure = error
+  } finally {
+    try {
+      restored = await deps.order(spaceFile, "on")
+      const proof = restoredSpaceProof(restored)
+      if (!proof.proven && failure === undefined) failure = new Error(`fixture Space restoration failed: ${proof.note}`)
+    } catch (error) {
+      if (failure === undefined) failure = error
+    }
+  }
+  if (failure !== undefined) throw failure
+  if (off === undefined || offProof === undefined || restored === undefined)
+    throw new Error("fixture Space lifecycle incomplete")
+  return { off, offProof, cells, restored, restoredProof: restoredSpaceProof(restored) }
+}
+
 async function main(): Promise<number> {
   const image = process.env.PROBE_IMAGE
   if (
@@ -121,8 +163,6 @@ async function main(): Promise<number> {
   let scratch: string | undefined
   let started: Awaited<ReturnType<typeof startFixture>> | undefined
   let stopOff: (() => void) | undefined
-  let offSpaceFile: string | undefined
-  let offSpaceNeedsRestore = false
   try {
     scratch = realpathSync(mkdtempSync(join(process.env.RUNNER_TEMP ?? tmpdir(), "omo-p2-pid-route-")))
     const binary = join(scratch, "omo-p2-fixture")
@@ -162,7 +202,6 @@ async function main(): Promise<number> {
     const echoCells = echoControl.reached ? await matrix(rig, 8_310_000) : []
     const echoAnswer = decidePidRow(echoCells, echoControl, { offSpace: null })
     const spaceFile = join(scratch, "space.order")
-    offSpaceFile = spaceFile
     const off = await startFixture(binary, scratch, ["640", spaceFile], "offspace")
     stopOff = off.kill
     safeFixture(off.fixture, off.frame)
@@ -170,17 +209,13 @@ async function main(): Promise<number> {
     const offControl = await control(offRig, 8_400_000)
     let offAnswer = decidePidRow([], offControl, { offSpace: null })
     if (offControl.reached) {
-      const moved = await spaceOrder(spaceFile, "off")
-      offSpaceNeedsRestore = true
-      const proof = offSpaceProof(moved)
-      const cells = proof.proven ? await matrix(offRig, 8_410_000) : []
-      offAnswer = decidePidRow(cells, offControl, {
-        offSpace: { proven: proof.proven, note: "fixture-only placement" },
+      const lifecycle = await runOffSpaceLifecycle(spaceFile, {
+        order: spaceOrder,
+        matrix: () => matrix(offRig, 8_410_000),
       })
-      const restored = await spaceOrder(spaceFile, "on")
-      offSpaceNeedsRestore = false
-      const restoredProof = restoredSpaceProof(restored)
-      if (!restoredProof.proven) throw new Error(`fixture failed to restore its own Space: ${restoredProof.note}`)
+      offAnswer = decidePidRow(lifecycle.cells, offControl, {
+        offSpace: { proven: lifecycle.offProof.proven, note: "fixture-only placement" },
+      })
     }
     const text =
       [
@@ -198,26 +233,10 @@ async function main(): Promise<number> {
     process.stdout.write(text)
     return 0
   } finally {
-    let cleanupError: unknown
-    if (offSpaceNeedsRestore && offSpaceFile !== undefined) {
-      try {
-        const restored = await spaceOrder(offSpaceFile, "on")
-        const proof = restoredSpaceProof(restored)
-        if (!proof.proven) cleanupError = new Error(`fixture Space restoration failed: ${proof.note}`)
-      } catch (error) {
-        cleanupError = error
-      }
-    }
     stopOff?.()
     started?.kill()
     if (scratch !== undefined) rmSync(scratch, { recursive: true, force: true })
-    if (cleanupError !== undefined) {
-      console.error(
-        `fixture Space restoration failed: ${cleanupError instanceof Error ? cleanupError.message : "unknown error"}`,
-      )
-      process.exitCode = 1
-    }
   }
 }
 
-process.exitCode = await main()
+if (import.meta.main) process.exitCode = await main()

@@ -2,6 +2,7 @@ import { expect, test } from "bun:test"
 import { readFileSync } from "node:fs"
 import { join } from "node:path"
 import { offSpaceProof, restoredSpaceProof } from "./hosted-macos-live-pid-route.ts"
+import { runOffSpaceLifecycle } from "./hosted-macos-p2-pid-route.ts"
 
 test("off-space proof rejects a missing placement receipt", () => {
   expect(offSpaceProof({ moved: true, activeSpace: 1, createdSpace: 2, onScreen: false }).proven).toBe(false)
@@ -30,7 +31,7 @@ test("workflow never fabricates an on-restore receipt and retains only TSV artif
   const source = readFileSync(join(import.meta.dir, "../../../../.github/workflows/computer-p2-pid-route.yml"), "utf8")
   const probe = readFileSync(join(import.meta.dir, "hosted-macos-p2-pid-route.ts"), "utf8")
   expect(probe).not.toContain("done.on")
-  expect(probe).toContain('spaceOrder(spaceFile, "on")')
+  expect(probe).toContain("order: spaceOrder")
   expect(source).toContain("p2-pid-route/*.tsv")
   expect(source).not.toContain("*.json")
 })
@@ -76,4 +77,84 @@ test("PID route command arguments remain ordered and failure text is sanitized",
   expect(ts).toContain("String(rig.fixture.pid)")
   expect(ts).toContain("String(rig.fixture.windowNumber)")
   expect(ts).not.toContain("JSON.stringify(identity)")
+})
+
+test("off parse failure still sends exactly one valid restore request", async () => {
+  const calls: string[] = []
+  await expect(
+    runOffSpaceLifecycle("fixture-space", {
+      order: async (_file, direction) => {
+        calls.push(direction)
+        if (direction === "off") throw new Error("malformed receipt")
+        return { moved: true, activeSpace: 1, createdSpace: 2, onScreen: true, windowSpaces: [1] }
+      },
+      matrix: async () => [],
+    }),
+  ).rejects.toThrow("malformed receipt")
+  expect(calls).toEqual(["off", "on"])
+})
+
+test("matrix failure restores once and does not repeat input", async () => {
+  const calls: string[] = []
+  await expect(
+    runOffSpaceLifecycle("fixture-space", {
+      order: async (_file, direction) => {
+        calls.push(direction)
+        return direction === "off"
+          ? { moved: true, activeSpace: 1, createdSpace: 2, onScreen: false, windowSpaces: [2] }
+          : { moved: true, activeSpace: 1, createdSpace: 2, onScreen: true, windowSpaces: [1] }
+      },
+      matrix: async () => {
+        throw new Error("matrix failed")
+      },
+    }),
+  ).rejects.toThrow("matrix failed")
+  expect(calls).toEqual(["off", "on"])
+})
+
+test("invalid on receipt fails after exactly one restore request", async () => {
+  const calls: string[] = []
+  await expect(
+    runOffSpaceLifecycle("fixture-space", {
+      order: async (_file, direction) => {
+        calls.push(direction)
+        return direction === "off"
+          ? { moved: true, activeSpace: 1, createdSpace: 2, onScreen: false, windowSpaces: [2] }
+          : { moved: false, why: "timeout", activeSpace: 1, createdSpace: 2, onScreen: true, windowSpaces: [1] }
+      },
+      matrix: async () => [],
+    }),
+  ).rejects.toThrow("restoration failed")
+  expect(calls).toEqual(["off", "on"])
+})
+
+test("valid lifecycle restores once and returns measured cells", async () => {
+  const calls: string[] = []
+  const result = await runOffSpaceLifecycle("fixture-space", {
+    order: async (_file, direction) => {
+      calls.push(direction)
+      return direction === "off"
+        ? { moved: true, activeSpace: 1, createdSpace: 2, onScreen: false, windowSpaces: [2] }
+        : { moved: true, activeSpace: 1, createdSpace: 2, onScreen: true, windowSpaces: [1] }
+    },
+    matrix: async () => [{ measured: true, recipe: "x", focus: "y", tag: 1, lines: [], note: "" }],
+  })
+  expect(calls).toEqual(["off", "on"])
+  expect(result.cells).toHaveLength(1)
+})
+
+test("invalid off proof restores once without sending duplicate input", async () => {
+  const calls: string[] = []
+  await expect(
+    runOffSpaceLifecycle("fixture-space", {
+      order: async (_file, direction) => {
+        calls.push(direction)
+        return direction === "off"
+          ? ({ malformed: true } as never)
+          : { moved: true, activeSpace: 1, createdSpace: 2, onScreen: true, windowSpaces: [1] }
+      },
+      matrix: async () => [],
+    }),
+  ).rejects.toThrow("move was not proven")
+  expect(calls).toEqual(["off", "on"])
 })
