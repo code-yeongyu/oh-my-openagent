@@ -330,6 +330,18 @@
         "packages/team-core/src/team-state-store/locks-exclusion.test.ts"
       ],
       "description": "Atomic lock-record publication and minimum grace before reclaiming malformed records"
+    },
+    {
+      "id": "team-pending-ack-scan",
+      "spec": "specs/tla/team-pending-ack-scan.tla.ts",
+      "watch": [
+        "packages/senpi-task/src/team/member-extension/session-scan.ts",
+        "packages/senpi-task/src/team/member-extension/self-poller.ts",
+        "packages/senpi-task/src/team/member-extension/session-scan.test.ts",
+        "packages/senpi-task/src/team/member-extension/session-scan-cursor.test.ts",
+        "packages/senpi-task/src/team/member-extension/self-poller-ack-scan.test.ts"
+      ],
+      "description": "Pending team acknowledgement scan: incremental cursor, partial-line boundary, reset on truncation or rotation and multi-ID delivery"
     }
   ]
 }
