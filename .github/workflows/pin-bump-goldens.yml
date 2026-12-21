@@ -51,8 +51,8 @@ jobs:
           HEAD_SHA: ${{ github.event.pull_request.head.sha }}
         run: |
           set -euo pipefail
-          base=$(gh api "repos/${{ github.repository }}/contents/package.json?ref=$BASE_SHA" --jq .content | base64 -d | jq -r '.devDependencies["@code-yeongyu/senpi"] // ""')
-          head=$(gh api "repos/${{ github.repository }}/contents/package.json?ref=$HEAD_SHA" --jq .content | base64 -d | jq -r '.devDependencies["@code-yeongyu/senpi"] // ""')
+          base=$(gh api --repo "$GITHUB_REPOSITORY" "repos/${{ github.repository }}/contents/package.json?ref=$BASE_SHA" --jq .content | base64 -d | jq -r '.devDependencies["@code-yeongyu/senpi"] // ""')
+          head=$(gh api --repo "$GITHUB_REPOSITORY" "repos/${{ github.repository }}/contents/package.json?ref=$HEAD_SHA" --jq .content | base64 -d | jq -r '.devDependencies["@code-yeongyu/senpi"] // ""')
           echo "version=$head" >> "$GITHUB_OUTPUT"
           echo "changed=$([ "$base" != "$head" ] && echo true || echo false)" >> "$GITHUB_OUTPUT"
 
@@ -63,8 +63,8 @@ jobs:
           PR_NUMBER: ${{ github.event.pull_request.number }}
         run: |
           set -euo pipefail
-          gh pr ready "$PR_NUMBER" --undo
-          gh pr edit "$PR_NUMBER" --add-label hold
+          gh pr ready "$PR_NUMBER" --undo --repo "$GITHUB_REPOSITORY"
+          gh pr edit "$PR_NUMBER" --add-label hold --repo "$GITHUB_REPOSITORY"
 
       # Inline, not .github/scripts/write-job-summary.sh: this guard job does not check out the branch.
       - name: Write job summary
@@ -249,8 +249,8 @@ jobs:
           PR_NUMBER: ${{ github.event.pull_request.number }}
         run: |
           set -euo pipefail
-          gh pr edit "$PR_NUMBER" --remove-label hold
-          gh pr ready "$PR_NUMBER"
+          gh pr edit "$PR_NUMBER" --remove-label hold --repo "$GITHUB_REPOSITORY"
+          gh pr ready "$PR_NUMBER" --repo "$GITHUB_REPOSITORY"
 
       # Inline, not .github/scripts/write-job-summary.sh: this guard job does not check out the branch.
       - name: Write job summary
