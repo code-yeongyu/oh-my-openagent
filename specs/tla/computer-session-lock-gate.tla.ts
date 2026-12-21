@@ -241,13 +241,10 @@ export function resetGate() {
   gateStage = 0
 }
 
-export const capabilitiesLegacyMatchesExplicitLock = () =>
-  capabilitiesScreenLocked === (screenLockState === "locked")
+export const capabilitiesLegacyMatchesExplicitLock = () => capabilitiesScreenLocked === (screenLockState === "locked")
 export const deniedCaptureKeepsLockState = () =>
   capturePermission ||
-  (screenLockState === probe &&
-    displayCount === 0 &&
-    capabilitiesScreenLocked === (probe === "locked"))
+  (screenLockState === probe && displayCount === 0 && capabilitiesScreenLocked === (probe === "locked"))
 export const admissionLockMirrorsProbe = () =>
   (gateLockFromProbe === "unknown") === (probe === "unknown") &&
   (gateLockFromProbe === "locked") === (probe === "locked")
@@ -321,7 +318,13 @@ export const permissionPrecedesFrameChecks = () =>
   gateOutcome === "permission-denied"
 export const coordinateFrameChecksRunInOrder = () =>
   gateStage !== 2 ||
-  !(!gateSuspended && gateStopStatus === "available" && gateLock === "unlocked" && gateInputGranted && gateCoordinate) ||
+  !(
+    !gateSuspended &&
+    gateStopStatus === "available" &&
+    gateLock === "unlocked" &&
+    gateInputGranted &&
+    gateCoordinate
+  ) ||
   gateOutcome ===
     (gateFrameIssue === "refused"
       ? "frame-refused"
@@ -332,7 +335,13 @@ export const coordinateFrameChecksRunInOrder = () =>
           : "ok")
 export const nonCoordinateSkipsFrameChecks = () =>
   gateStage !== 2 ||
-  !(!gateSuspended && gateStopStatus === "available" && gateLock === "unlocked" && gateInputGranted && !gateCoordinate) ||
+  !(
+    !gateSuspended &&
+    gateStopStatus === "available" &&
+    gateLock === "unlocked" &&
+    gateInputGranted &&
+    !gateCoordinate
+  ) ||
   gateOutcome === "ok"
 export const gateAllowsOnlyWhenEveryCheckPasses = () =>
   gateStage !== 2 ||

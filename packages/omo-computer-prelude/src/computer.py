@@ -18,14 +18,49 @@ class Bridge(Protocol[Result_co]):
     ) -> Result_co: ...
 
 
+_NOT_HELD = frozenset({"partial", "suspected_noop", "refused"})
+
+
+def _stops(report: object) -> bool:
+    if not isinstance(report, Mapping):
+        return False
+    effect = report.get("effect")
+    disposition = report.get("disposition")
+    return (isinstance(effect, str) and effect in _NOT_HELD) or (
+        isinstance(disposition, Mapping)
+        and disposition.get("delivery") == "delivery_uncertain"
+    )
+
+
+def _derived_stop(
+    receipt: Mapping[str, object], report: Mapping[str, object]
+) -> dict[str, object]:
+    step = receipt.get("step")
+    if not (isinstance(step, int) and not isinstance(step, bool)):
+        reports = receipt.get("reports")
+        if (
+            isinstance(reports, Sequence)
+            and not isinstance(reports, (str, bytes))
+            and reports
+        ):
+            step = len(reports)
+        else:
+            step = 1
+    return {"step": step, "effect": report.get("effect")}
+
+
 class ComputerCellStopped(Exception):
     code = "COMPUTER_CELL_STOPPED"
 
     def __init__(self, receipt: Mapping[str, object]) -> None:
         super().__init__("Computer cell stopped")
-        self.stop = receipt["stop"]
-        self.step = self.stop.get("step") if isinstance(self.stop, Mapping) else None
-        self.report = receipt.get("report")
+        report = receipt.get("report")
+        stop = receipt.get("stop")
+        if stop is None and isinstance(report, Mapping) and _stops(report):
+            stop = _derived_stop(receipt, report)
+        self.stop = stop
+        self.step = stop.get("step") if isinstance(stop, Mapping) else None
+        self.report = report
         snapshot = receipt.get("observation")
         generation = snapshot.get("generation") if isinstance(snapshot, Mapping) else None
         self.observation = (
@@ -39,8 +74,10 @@ class ComputerCellStopped(Exception):
 
 
 def _checked(receipt: Result) -> Result:
-    if isinstance(receipt, Mapping) and receipt.get("stop") is not None:
-        raise ComputerCellStopped(receipt)
+    if isinstance(receipt, Mapping):
+        report = receipt.get("report")
+        if receipt.get("stop") is not None or _stops(report):
+            raise ComputerCellStopped(receipt)
     return receipt
 
 

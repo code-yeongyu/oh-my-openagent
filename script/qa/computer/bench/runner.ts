@@ -16,6 +16,7 @@ const metrics = z.strictObject({
   duplicateSends: count,
   wrongInputs: count,
   signals: z.record(z.enum(SIGNAL_IDS), count.nullable()),
+  restoredSignals: z.record(z.enum(SIGNAL_IDS), z.boolean().nullable()).optional(),
   observerFaults: count,
   returns: count,
 })
