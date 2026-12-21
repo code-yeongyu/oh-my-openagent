@@ -202,7 +202,9 @@ async function main(): Promise<number> {
     let cleanupError: unknown
     if (offSpaceNeedsRestore && offSpaceFile !== undefined) {
       try {
-        await spaceOrder(offSpaceFile, "on")
+        const restored = await spaceOrder(offSpaceFile, "on")
+        const proof = restoredSpaceProof(restored)
+        if (!proof.proven) cleanupError = new Error(`fixture Space restoration failed: ${proof.note}`)
       } catch (error) {
         cleanupError = error
       }
@@ -210,10 +212,12 @@ async function main(): Promise<number> {
     stopOff?.()
     started?.kill()
     if (scratch !== undefined) rmSync(scratch, { recursive: true, force: true })
-    if (cleanupError !== undefined)
-      throw new Error(
+    if (cleanupError !== undefined) {
+      console.error(
         `fixture Space restoration failed: ${cleanupError instanceof Error ? cleanupError.message : "unknown error"}`,
       )
+      process.exitCode = 1
+    }
   }
 }
 

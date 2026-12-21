@@ -34,3 +34,25 @@ test("workflow never fabricates an on-restore receipt and retains only TSV artif
   expect(source).toContain("p2-pid-route/*.tsv")
   expect(source).not.toContain("*.json")
 })
+
+test("restoration proof rejects moved false timeout receipts", () => {
+  expect(
+    restoredSpaceProof({
+      moved: false,
+      why: "timeout",
+      activeSpace: 1,
+      createdSpace: 2,
+      onScreen: true,
+      windowSpaces: [1],
+    }).proven,
+  ).toBe(false)
+})
+
+test("restoration proof accepts only a complete moved receipt", () => {
+  expect(
+    restoredSpaceProof({ moved: true, activeSpace: 7, createdSpace: 8, onScreen: true, windowSpaces: [7] }).proven,
+  ).toBe(true)
+  expect(
+    restoredSpaceProof({ moved: false, activeSpace: 7, createdSpace: 8, onScreen: true, windowSpaces: [7] }).proven,
+  ).toBe(false)
+})
