@@ -1,5 +1,5 @@
 import { afterEach, expect, test } from "bun:test"
-import { existsSync, realpathSync } from "node:fs"
+import { existsSync, realpathSync, symlinkSync } from "node:fs"
 import { mkdtemp, mkdir, readFile, writeFile } from "node:fs/promises"
 import { tmpdir } from "node:os"
 import { join } from "node:path"
@@ -12,7 +12,7 @@ afterEach(async () => {
   await Promise.all(roots.splice(0).map((root) => rmEfaultTolerant(root, { recursive: true, force: true })))
 })
 
-async function payload(dream: boolean) {
+async function payload(dream: boolean, options: { readonly loadExtensions?: true; readonly keepWorktree?: true } = {}) {
   const root = realpathSync.native(await mkdtemp(join(tmpdir(), "memory-audit-payload-")))
   roots.push(root)
   const repo = new GitMemoryRepo({ dir: join(root, "repo"), agentId: "audit-fixture" })
@@ -45,10 +45,13 @@ async function payload(dream: boolean) {
       peoplePolicy: { enabled: false, max_entries: 40, max_entry_chars: 200 },
       systemTokenBudget: 30000,
       systemTokenTarget: 24000,
+      ...(options.loadExtensions === true ? { loadExtensions: true } : {}),
     })
     return { prepared, parentRepo: repo.dir }
   } finally {
-    await discardReflectionWorktree(repo, worktree.dir, worktree.branch)
+    if (options.keepWorktree !== true) {
+      await discardReflectionWorktree(repo, worktree.dir, worktree.branch)
+    }
   }
 }
 
@@ -91,17 +94,48 @@ test("#given a reflection run #when it starts #then it carries the system token 
   expect(prepared).toMatchObject({ kind: "reflection", systemTokenBudget: 30000, systemTokenTarget: 24000 })
 })
 
-const PROBE = join(import.meta.dir, "__fixtures__/write-confinement-probe.ts")
 const PROBE_BOUND_MS = 15_000
+const PROBE_SCRIPT = `
+const [extensionPath, host, requestsJson] = process.argv.slice(1)
+const requests = JSON.parse(requestsJson)
+const policies = []
+const handlers = []
+const pi = {
+  on(event, handler) {
+    if (event === "tool_call") handlers.push(handler)
+  },
+  ...(host === "policy"
+    ? {
+        registerFilesystemPolicy(policy) {
+          policies.push(policy)
+          return { applied: true, entryPruning: true }
+        },
+      }
+    : {}),
+}
+const confine = (await import(extensionPath)).default
+confine(pi)
+const answers = []
+for (const request of requests) {
+  if (request.mode === "tool_call") {
+    answers.push(handlers[0]?.({ toolName: request.toolName, input: request.input }, { cwd: request.cwd }) ?? null)
+  } else if (host === "policy") {
+    answers.push(await policies[0]?.check(request))
+  } else {
+    answers.push(handlers[0]?.({ toolName: request.toolName, input: { path: request.canonicalPath } }, { cwd: request.cwd }) ?? null)
+  }
+}
+process.stdout.write(JSON.stringify({ policies: policies.length, handlers: handlers.length, answers }) + "\\n")
+`
 
 async function probeConfinement(
   prepared: Awaited<ReturnType<typeof payload>>["prepared"],
   host: "policy" | "legacy",
-  requests: readonly { operation: string; canonicalPath: string; toolName: string }[],
+  requests: readonly Record<string, unknown>[],
 ) {
   const extension = prepared.args[prepared.args.indexOf("--extension") + 1]
   if (extension === undefined || !prepared.args.includes("--extension")) throw new Error("no --extension for the child")
-  const child = Bun.spawn([process.execPath, PROBE, extension, host, JSON.stringify(requests)], {
+  const child = Bun.spawn([process.execPath, "-e", PROBE_SCRIPT, extension, host, JSON.stringify(requests)], {
     env: {},
     stdout: "pipe",
     stderr: "pipe",
@@ -150,7 +184,7 @@ test("#given a reflection or dream child #when it writes by absolute path #then 
     // then
     expect(prepared.args).toContain("--no-extensions")
     expect(result.policies).toBe(1)
-    expect(result.handlers).toBe(0)
+    expect(result.handlers).toBe(1)
     expect(result.answers.map((answer) => (answer as { allow: boolean }).allow)).toEqual([
       true,
       true,
@@ -184,5 +218,78 @@ test("#given a senpi without the filesystem policy API #when the reflection chil
     true,
     true,
     false,
+  ])
+})
+
+test("#given loadExtensions enabled #when the child runs apply_patch #then valid worktree patches pass and parser-differential escapes are refused (#17576)", async () => {
+  // given
+  const { prepared, parentRepo } = await payload(false, { loadExtensions: true, keepWorktree: true })
+  const worktree = prepared.env.MEMORY_DIR
+  const commitMessage = prepared.env.COMMIT_MESSAGE_PATH
+  if (worktree === undefined || commitMessage === undefined) throw new Error("child env lacks its paths")
+  symlinkSync(join(parentRepo, "system", "persona.md"), join(worktree, "escape-link.md"))
+  const outside = join(parentRepo, "system", "persona.md")
+  const callPatch = (input: unknown) => ({ mode: "tool_call", toolName: "apply_patch", input, cwd: worktree })
+
+  const validHeredoc = [
+    "cat <<'EOF'",
+    "*** Begin Patch",
+    "*** Add File: notes/added.md",
+    "+added",
+    "*** Update File: reference/only-worktree.md",
+    "*** Move to: reference/moved.md",
+    "@@",
+    " *** Add File: /outside/context-only.md",
+    "-old",
+    "+new",
+    "*** Delete File: reference/moved.md",
+    "*** End Patch",
+    "EOF",
+  ].join("\r\n")
+  const validCommitUpdate = `*** Begin Patch\n*** Update File: ${commitMessage}\n@@\n-old\n+new\n*** End Patch`
+  const indentedHeaderBypass = [
+    "*** Begin Patch",
+    "*** Add File: notes/ok.md",
+    "+ok",
+    `   *** Add File: ${outside}`,
+    "+pwned",
+    "*** End Patch",
+  ].join("\n")
+  const trailingSpaceGit = "*** Begin Patch\n*** Update File: .git \n@@\n-a\n+b\n*** End Patch"
+  const trailingSpaceMoveGit =
+    "*** Begin Patch\n*** Update File: notes/a.md\n*** Move to: .git \n@@\n-a\n+b\n*** End Patch"
+  const trailingSpaceSymlink = "*** Begin Patch\n*** Update File: escape-link.md \n@@\n-a\n+b\n*** End Patch"
+  const deleteCommit = `*** Begin Patch\n*** Delete File: ${commitMessage}\n*** End Patch`
+  const moveCommit = `*** Begin Patch\n*** Update File: ${commitMessage}\n*** Move to: notes/moved-commit.md\n@@\n-a\n+b\n*** End Patch`
+  const emptyPatch = "*** Begin Patch\n*** End Patch"
+
+  // when
+  const result = await probeConfinement(prepared, "policy", [
+    callPatch(validHeredoc),
+    callPatch({ input: validHeredoc }),
+    callPatch({ input: validCommitUpdate }),
+    callPatch({ input: indentedHeaderBypass }),
+    callPatch({ input: trailingSpaceGit }),
+    callPatch({ input: trailingSpaceMoveGit }),
+    callPatch({ input: trailingSpaceSymlink }),
+    callPatch({ input: deleteCommit }),
+    callPatch({ input: moveCommit }),
+    callPatch({ input: emptyPatch }),
+  ])
+
+  // then
+  expect(prepared.args).not.toContain("--no-extensions")
+  expect(prepared.args).toContain("--extension")
+  expect(result.answers.map((answer) => (answer as { block?: boolean } | null)?.block ?? false)).toEqual([
+    false,
+    false,
+    false,
+    true,
+    true,
+    true,
+    true,
+    true,
+    true,
+    true,
   ])
 })
