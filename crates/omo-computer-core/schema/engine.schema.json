@@ -1130,6 +1130,17 @@
         "route": {
           "$ref": "#/$defs/Route"
         },
+        "escalation": {
+          "anyOf": [
+            {
+              "$ref": "#/$defs/Escalation"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null
+        },
         "hit": {
           "anyOf": [
             {
@@ -3384,6 +3395,23 @@
       ],
       "description": "`epoch.changed`: the frames and refs of an older epoch are stale."
     },
+    "Escalation": {
+      "type": "object",
+      "additionalProperties": false,
+      "properties": {
+        "from": {
+          "$ref": "#/$defs/Route"
+        },
+        "reason": {
+          "type": "string"
+        }
+      },
+      "required": [
+        "from",
+        "reason"
+      ],
+      "description": "A background refusal resolved before the first input was sent."
+    },
     "EventKind": {
       "type": "string",
       "enum": [
@@ -4735,6 +4763,16 @@
           "type": [
             "string",
             "null"
+          ]
+        },
+        "delivery": {
+          "anyOf": [
+            {
+              "$ref": "#/$defs/Delivery"
+            },
+            {
+              "type": "null"
+            }
           ]
         },
         "callId": {

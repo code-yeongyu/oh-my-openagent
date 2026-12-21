@@ -81,3 +81,29 @@ for (const models of [undefined, []]) {
     assert.match(card, /TLA-ts Formal Check \| FAIL/)
   })
 }
+
+// #17500: a vacuous constraint compiles, checks "successfully" and explores nothing.
+test(
+  "a model that explores zero distinct states fails while a reachable model passes",
+  { skip: !process.env.TLA_PACKAGE_PATH && "needs the real checker via TLA_PACKAGE_PATH" },
+  (t) => {
+    const dir = mkdtempSync(join(tmpdir(), "review-zero-states-"))
+    t.after(() => rmSync(dir, { recursive: true, force: true }))
+    const reachable =
+      "let flips = 0\nexport const flip = () => {\n  flips = (flips + 1) % 2\n}\nexport const bounded = () => flips < 2\n"
+    writeFileSync(join(dir, "reachable.tla.ts"), reachable)
+    writeFileSync(join(dir, "vacuous.tla.ts"), `${reachable}/** @constraint */\nexport const never = () => false\n`)
+    const models = ["vacuous", "reachable"].map((id) => ({ id, spec: join(dir, `${id}.tla.ts`), watch: [] }))
+    const { status, report, card } = review(models, "--all")
+    const [vacuous, ok] = report.tla.models
+    assert.equal(vacuous.status, "error")
+    assert.equal(vacuous.distinctStates, 0)
+    assert.match(vacuous.error, /explored 0 distinct states/)
+    assert.equal(ok.status, "pass", ok.error)
+    assert.ok(ok.distinctStates > 0)
+    assert.equal(report.tla.errors, 1)
+    assert.equal(report.overallStatus, "fail")
+    assert.match(card, /TLA-ts error in `vacuous`: TLA-ts explored 0 distinct states/)
+    assert.equal(status, 1)
+  },
+)

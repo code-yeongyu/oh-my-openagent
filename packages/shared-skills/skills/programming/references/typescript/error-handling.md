@@ -150,14 +150,14 @@ app.onError((error, c) => {
 
 ```typescript
 // Promise.allSettled — when partial failure is OK
-const results = await Promise.allSettled(urls.map(fetch))
+const results = await Promise.allSettled(urls.map((url) => ky.get(url)))
 const successes = results
   .filter((r): r is PromiseFulfilledResult<Response> => r.status === "fulfilled")
   .map((r) => r.value)
 
 // AbortSignal — cancellation
 async function fetchWithTimeout(url: string, ms: number): Promise<Response> {
-  return fetch(url, { signal: AbortSignal.timeout(ms) })
+  return ky.get(url, { timeout: ms })
 }
 ```
 

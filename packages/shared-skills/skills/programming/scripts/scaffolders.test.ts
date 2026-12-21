@@ -73,7 +73,7 @@ describe("#given the Bun scaffolders run offline", () => {
     ])
 
     expect(result.code).toBe(0)
-    expect(readFileSync(join(project, "go.mod"), "utf8")).toBe("module example.com/acme/svc\n\ngo 1.23\n")
+    expect(readFileSync(join(project, "go.mod"), "utf8")).toBe("module example.com/acme/svc\n\ngo 1.26\n")
     expect(readFileSync(join(project, "cmd", "server", "main.go"), "utf8")).toContain(
       '"example.com/acme/svc/internal/cmd"',
     )
