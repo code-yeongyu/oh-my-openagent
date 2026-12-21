@@ -71,7 +71,7 @@ describe("P2 ledger assembly", () => {
       expect(new TextDecoder().decode(success.stdout)).toMatch(
         /^row\timage\tverdict\tevidence\trun\tprobe\timage_major\n/,
       )
-      const crlfBaseline = root + "/C:\\p2\\baseline.tsv"
+      const crlfBaseline = join(root, "baseline-crlf.tsv")
       writeFileSync(
         crlfBaseline,
         [
@@ -88,6 +88,7 @@ describe("P2 ledger assembly", () => {
         env: { ...process.env, ...runEnv },
       })
       expect(portable.exitCode).toBe(0)
+      expect(new TextDecoder().decode(portable.stdout)).toContain("post-to-pid-off-space\tmacos-26\tCONFIRMS")
       writeFileSync(root + "/f26.tsv", valid("macos-26", "CONTRADICTS"))
       const mismatch = Bun.spawnSync(
         [process.execPath, script, measuredBaseline, root + "/f15.tsv", root + "/f26.tsv"],
