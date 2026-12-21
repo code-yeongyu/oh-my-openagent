@@ -10,7 +10,8 @@ import {
   acknowledgedResidentContinuation,
   generationAcrossContinuations,
 } from "../../packages/senpi-task/src/lifecycle/__fixtures__/resident-continuation"
-import { OmoTaskSettingsSchema, OmoTaskSettingsLayerSchema } from "@oh-my-opencode/omo-config-core"
+import { OmoTaskSettingsSchema } from "@oh-my-opencode/omo-config-core"
+import { OmoTaskSettingsLayerSchema } from "../../packages/omo-config-core/src/schema/task"
 
 const args = process.argv.slice(2)
 const scenario = args[args.indexOf("--case") + 1]
