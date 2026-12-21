@@ -1,5 +1,4 @@
 import { isGithubCliReminderEnabled } from "@oh-my-opencode/omo-config-core"
-
 import type { ComponentContext, OmoSenpiComponent, SenpiExtensionAPI } from "../../extension/types"
 import {
   claimReceiptRuntimeLoadFailure,
@@ -7,42 +6,21 @@ import {
   loadClaimReceiptRuntime,
 } from "../claim-receipt/runtime-loader"
 import { loadSenpiOmoConfig } from "../config-resolution"
-import { GENERAL_GUIDANCE, githubSdkReplacements } from "./detect"
+import { GENERAL_GUIDANCE, githubSdkGuidanceData } from "./detect"
 
 const TICK = String.fromCharCode(96)
-export const GITHUB_CLI_REMINDER =
-  "<system-reminder>\n**STOP. SWITCH TO THE " +
-  TICK +
-  "github" +
-  TICK +
-  " SKILL SDK RIGHT NOW. RUNNING " +
-  TICK +
-  "gh <subcommand>" +
-  TICK +
-  " WAS A SERIOUS VIOLATION.**\n**REPLACE IT WITH:** " +
-  TICK +
-  "<typed operation for that subcommand>" +
-  TICK +
-  "\n**IMPORT:** " +
-  TICK +
-  "<the real import line with the resolved absolute path to the skill script>" +
-  TICK +
-  " in a js eval cell.\n**IF THE SDK LACKS SOMETHING OR BREAKS, REPORT IT TO OMO NOW** (issue on code-yeongyu/oh-my-openagent).\n</system-reminder>"
-
 const CHECKED_TOOLS: ReadonlySet<string> = new Set(["bash", "powershell", "eval"])
-const GH_WORD = /(?:^|[^\w.-])gh(?:\.exe)?(?![\w.-])/
+const GH_WORD = /(?:^|[^\\w.-])gh(?:\\.exe)?(?![\\w.-])/
 
 interface ShellToolResult {
   readonly toolName: string
   readonly input: Readonly<Record<string, unknown>>
   readonly content: ReadonlyArray<Record<string, unknown>>
 }
-
 export interface GithubCliReminderComponentOptions {
   readonly loadEnabled?: (cwd: string) => boolean
   readonly loadRuntime?: ClaimReceiptRuntimeLoader
 }
-
 function defaultLoadEnabled(cwd: string): boolean {
   return isGithubCliReminderEnabled(loadSenpiOmoConfig({ cwd }).config)
 }
@@ -76,16 +54,23 @@ export function createGithubCliReminderComponent(options: GithubCliReminderCompo
             return undefined
           }
           if (!runsGh) return undefined
-          const replacements = githubSdkReplacements(result.toolName, result.input)
-          if (replacements.length === 0) return undefined
+          const data = githubSdkGuidanceData(result.toolName, result.input)
+          const skill = pi.getCommands?.().find((entry) => entry.source === "skill" && entry.name === "skill:github")
+          const source = skill?.sourceInfo?.path
+          const reminder =
+            typeof source === "string" && source.startsWith("/") && data === undefined
+              ? undefined
+              : typeof source === "string" && source.startsWith("/") && data !== undefined
+                ? buildReminder(source, data.command, data.replacements)
+                : undefined
+          if (reminder === undefined) return undefined
           ctx.logger.info("omo-senpi github-cli-reminder injected", { sessionId: sessionKey(eventCtx) })
-          return { content: [...result.content, { type: "text", text: githubSdkGuidance(pi, replacements) }] }
+          return { content: [...result.content, { type: "text", text: reminder }] }
         },
       )
     },
   }
 }
-
 function asShellToolResult(payload: unknown): ShellToolResult | undefined {
   if (!isRecord(payload) || payload["type"] !== "tool_result") return undefined
   const toolName = payload["toolName"]
@@ -96,7 +81,6 @@ function asShellToolResult(payload: unknown): ShellToolResult | undefined {
   const content = Array.isArray(payload["content"]) ? payload["content"].filter(isRecord) : []
   return { toolName, input, content }
 }
-
 function sessionListsGithubSkill(pi: SenpiExtensionAPI): boolean {
   return (
     pi
@@ -110,13 +94,9 @@ function sessionListsGithubSkill(pi: SenpiExtensionAPI): boolean {
       ) ?? false
   )
 }
-
-function githubSdkGuidance(pi: SenpiExtensionAPI, replacements: readonly string[]): string {
-  const skill = pi.getCommands?.().find((entry) => entry.source === "skill" && entry.name === "skill:github")
-  const source = skill?.sourceInfo?.path
-  if (typeof source !== "string" || !source.startsWith("/")) return ""
-  const root = source.replace(/[\\/]skills[\\/]github[\\/]SKILL\.md$/, "")
-  const importLine = 'import { client, surface } from "' + root + '/scripts/sdk.ts"'
+function buildReminder(skillPath: string, command: string, replacements: readonly string[]): string {
+  const skillDir = skillPath.replace(/SKILL\.md$/, "").replace(/[\\/]$/, "")
+  const importLine = 'const { client, surface } = await import("' + skillDir + '/scripts/sdk.ts")'
   const replacement = replacements[0] === GENERAL_GUIDANCE ? undefined : replacements.join("; ")
   return [
     "<system-reminder>",
@@ -126,16 +106,16 @@ function githubSdkGuidance(pi: SenpiExtensionAPI, replacements: readonly string[
       TICK +
       " SKILL SDK RIGHT NOW. RUNNING " +
       TICK +
-      "gh <subcommand>" +
+      "gh " +
+      command +
       TICK +
       " WAS A SERIOUS VIOLATION.**",
     ...(replacement === undefined ? [] : ["**REPLACE IT WITH:** " + TICK + replacement + TICK]),
     "**IMPORT:** " + TICK + importLine + TICK + " in a js eval cell.",
     "**IF THE SDK LACKS SOMETHING OR BREAKS, REPORT IT TO OMO NOW** (issue on code-yeongyu/oh-my-openagent).",
     "</system-reminder>",
-  ].join("\n")
+  ].join("\\n")
 }
-
 function sessionKey(eventCtx: unknown): string {
   if (!isRecord(eventCtx) || !isRecord(eventCtx["sessionManager"])) return "anonymous"
   const getSessionId = eventCtx["sessionManager"]["getSessionId"]
@@ -143,7 +123,6 @@ function sessionKey(eventCtx: unknown): string {
   const id: unknown = getSessionId.call(eventCtx["sessionManager"])
   return typeof id === "string" && id.length > 0 ? id : "anonymous"
 }
-
 function isRecord(value: unknown): value is Record<string, unknown> {
   return typeof value === "object" && value !== null && !Array.isArray(value)
 }

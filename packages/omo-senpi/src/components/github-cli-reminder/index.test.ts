@@ -71,6 +71,7 @@ describe("lineRunsGh", () => {
       "gh auth token --user B && gh repo fork o/n",
       "gh codespace list",
       "gh release view v1",
+      "if gh pr view 5; then echo done; fi",
     ])
       expect({ line, runs: lineRunsGh(line) }).toEqual({ line, runs: true })
   })
@@ -107,6 +108,13 @@ describe("lineRunsGh", () => {
       "bun ~/.omo/plugin/skills/github/scripts/cli.ts pr view 12 || gh pr view 12",
     ])
       expect({ line, runs: lineRunsGh(line) }).toEqual({ line, runs: false })
+  })
+  it("#given the real skill path #when a reminder is emitted #then the import points beside SKILL.md", async () => {
+    const pi = await setup()
+    const transform = await dispatchResult(pi, bashResult("gh pr view 5"))
+    expect(transform?.content.at(-1)?.text).toContain("/tmp/skills/github/scripts/sdk.ts")
+    expect(transform?.content.at(-1)?.text).toContain("RUNNING `gh pr view`")
+    expect(transform?.content.at(-1)?.text).not.toContain("<subcommand>")
   })
 })
 
@@ -171,11 +179,12 @@ describe("omo-senpi github-cli-reminder component", () => {
     expect(transform?.content.at(-1)?.text).toContain("client.")
   })
 
-  it("#given repeated typed gh calls #when results arrive #then reminders repeat up to five times", async () => {
+  it("#given repeated typed gh calls #when results arrive #then reminders repeat on every call", async () => {
     const pi = await setup()
-    const results = []
-    for (let i = 0; i < 6; i++) results.push(await dispatchResult(pi, bashResult("gh pr view 1")))
-    expect(results.filter((result) => result !== undefined)).toHaveLength(6)
+    for (let i = 0; i < 6; i++) {
+      const result = await dispatchResult(pi, bashResult("gh pr view 1"))
+      expect(result?.content.at(-1)?.text).toContain("RUNNING `gh pr view`")
+    }
   })
 
   it("#given one session already reminded #when another session runs gh #then that session gets its own reminder", async () => {
