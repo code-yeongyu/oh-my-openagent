@@ -40,3 +40,4 @@ These checks show which faults the finite graphs detect. They do not prove sourc
 | `task-steering-combined` | One send and one later FIFO arrival. | Erase earlier admitted work. |
 | `task-isolation-combined` | One isolated child and two possible apply callers. | Keep capacity after completion. |
 | `memory-subscription-stream` | Two subscriptions, two remote edits and one possible inbound failure. | Omit the initial pull when already connected. |
+| `memory-run-wait` | One queued run wait across its watcher, bounded event rechecks, backstop, ledger changes, publication, deadline and cancellation. | Re-read an unchanged ledger, settle present without an outcome, miss a published outcome, time out while queued, stop at the deadline boundary, drop cancellation, leak a resource after settlement, run callbacks after settlement, strand the wait without a wake source, skip the bounded event follow-up or leave rechecks unbounded. |
