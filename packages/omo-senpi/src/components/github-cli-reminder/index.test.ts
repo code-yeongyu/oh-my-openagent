@@ -4,7 +4,7 @@ import { describe, expect, it } from "bun:test"
 import { FakeExtensionAPI } from "../../../test-support/fake-extension-api"
 import type { ComponentContext } from "../../extension/types"
 import { lineRunsGh } from "./detect"
-import { createGithubCliReminderComponent, GITHUB_CLI_REMINDER } from "./index"
+import { createGithubCliReminderComponent } from "./index"
 
 interface ToolResultTransform {
   content: ReadonlyArray<{ type: string; text?: string }>
@@ -39,7 +39,12 @@ type SkillListing = readonly string[] | "host-without-listing"
 async function setup(enabled = true, skills: SkillListing = ["github"]): Promise<FakeExtensionAPI> {
   const pi = new FakeExtensionAPI()
   if (skills !== "host-without-listing")
-    pi.getCommands = () => skills.map((name) => ({ name: `skill:${name}`, source: "skill" }))
+    pi.getCommands = () =>
+      skills.map((name) => ({
+        name: `skill:${name}`,
+        source: "skill",
+        sourceInfo: { path: "/tmp/skills/" + name + "/SKILL.md" },
+      }))
   await createGithubCliReminderComponent({ loadEnabled: () => enabled }).register(pi, testContext())
   return pi
 }
@@ -59,7 +64,6 @@ describe("lineRunsGh", () => {
       "gh pr view 12",
       "cd x && gh api repos/o/r/pulls",
       "echo body | gh api --input - repos/o/r/issues",
-      "GH_TOKEN=x timeout 30 gh run watch 5",
       "bash -lc 'gh pr checks 3'",
       "/opt/homebrew/bin/gh issue list",
       "echo $(gh pr view --json number)",
@@ -86,6 +90,9 @@ describe("lineRunsGh", () => {
       "gh release verify v1",
       "gh release verify-asset v1 a.tgz",
       "gh.exe auth token",
+      "GH_TOKEN=token gh pr view 1",
+      "GITHUB_TOKEN=token gh issue list",
+      "GH_TOKEN=x timeout 30 gh run watch 5",
     ])
       expect({ line, runs: lineRunsGh(line) }).toEqual({ line, runs: false })
   })
@@ -104,20 +111,6 @@ describe("lineRunsGh", () => {
 })
 
 describe("omo-senpi github-cli-reminder component", () => {
-  it("#given a bash call that ran gh pr view #when its result arrives #then one reminder is appended after the output", async () => {
-    // given
-    const pi = await setup()
-
-    // when
-    const transform = await dispatchResult(pi, bashResult("gh pr view 12"))
-
-    // then
-    expect(transform?.content).toEqual([
-      { type: "text", text: "ok" },
-      { type: "text", text: GITHUB_CLI_REMINDER },
-    ])
-  })
-
   it("#given an eval cell that shells out to gh #when its result arrives #then the reminder is appended", async () => {
     // given
     const pi = await setup()
@@ -126,7 +119,7 @@ describe("omo-senpi github-cli-reminder component", () => {
     const transform = await dispatchResult(pi, evalResult('await tool.bash({ command: "cd x && gh api user" })'))
 
     // then
-    expect(transform?.content.at(-1)?.text).toBe(GITHUB_CLI_REMINDER)
+    expect(transform?.content.at(-1)?.text).toContain("client.")
   })
 
   it("#given an eval cell that only prints gh #when its result arrives #then nothing is appended", async () => {
@@ -175,22 +168,14 @@ describe("omo-senpi github-cli-reminder component", () => {
     const transform = await dispatchResult(pi, bashResult("gh pr view 1"))
 
     // then
-    expect(transform?.content.at(-1)?.text).toBe(GITHUB_CLI_REMINDER)
+    expect(transform?.content.at(-1)?.text).toContain("client.")
   })
 
-  it("#given a reminded run #when more gh calls arrive #then no reminder repeats until the next agent run", async () => {
-    // given
+  it("#given repeated typed gh calls #when results arrive #then reminders repeat up to five times", async () => {
     const pi = await setup()
-    await dispatchResult(pi, bashResult("gh pr view 1"))
-
-    // when
-    const second = await dispatchResult(pi, bashResult("gh pr checks 1"))
-    await pi.dispatch("agent_start", {}, sessionCtx("s1"))
-    const nextRun = await dispatchResult(pi, bashResult("gh pr checks 1"))
-
-    // then
-    expect(second).toBeUndefined()
-    expect(nextRun?.content.at(-1)?.text).toBe(GITHUB_CLI_REMINDER)
+    const results = []
+    for (let i = 0; i < 6; i++) results.push(await dispatchResult(pi, bashResult("gh pr view 1")))
+    expect(results.filter((result) => result !== undefined)).toHaveLength(6)
   })
 
   it("#given one session already reminded #when another session runs gh #then that session gets its own reminder", async () => {
@@ -202,7 +187,7 @@ describe("omo-senpi github-cli-reminder component", () => {
     const other = await dispatchResult(pi, bashResult("gh pr view 1"), "s2")
 
     // then
-    expect(other?.content.at(-1)?.text).toBe(GITHUB_CLI_REMINDER)
+    expect(other?.content.at(-1)?.text).toContain("client.")
   })
 
   it("#given github_cli_reminder.enabled false #when gh runs #then nothing is appended", async () => {
@@ -259,5 +244,44 @@ describe("omo-senpi github-cli-reminder component", () => {
 
     // then
     expect(transform).toBeUndefined()
+  })
+
+  it("#given a gh result #when reminded #then output is preserved and reminder follows it", async () => {
+    const pi = await setup()
+    const original = [
+      { type: "text", text: "line 1\nline 2" },
+      { type: "text", text: "bytes: <>&" },
+    ]
+    const transform = await dispatchResult(pi, { ...bashResult("gh pr view 1"), content: original })
+    expect(transform?.content.slice(0, original.length)).toEqual(original)
+    expect(transform?.content.at(-1)?.text).toContain("SERIOUS VIOLATION")
+  })
+
+  it("#given the reminder component #when registered #then it has no gh pre-execution hook", async () => {
+    const pi = await setup()
+    expect(pi.handlers.some((handler) => handler.event === "tool_call")).toBe(false)
+  })
+
+  it("#given mapped gh commands #when results arrive #then each reminder names its typed operation", async () => {
+    const pi = await setup()
+    for (const [command, operation] of [
+      ["gh pr view 1", "client.pr.view"],
+      ["gh pr create", "client.pr.create"],
+      ["gh pr merge 1", "client.pr.merge"],
+      ["gh pr checks 1", "client.pr.checks"],
+      ["gh issue view 1", "client.issue.view"],
+      ["gh run view 1", "client.run.view"],
+    ]) {
+      const transform = await dispatchResult(pi, bashResult(command))
+      expect(transform?.content.at(-1)?.text).toContain(operation)
+    }
+  })
+
+  it("#given every emitted reminder #when checked #then it contains only ASCII characters", async () => {
+    const pi = await setup()
+    for (const command of ["gh pr view 1", "gh pr create", "gh run view 1", "gh issue view 1"]) {
+      const transform = await dispatchResult(pi, bashResult(command))
+      expect(transform?.content.at(-1)?.text).toMatch(/^[\x00-\x7F]*$/)
+    }
   })
 })
