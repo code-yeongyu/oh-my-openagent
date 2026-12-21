@@ -402,6 +402,15 @@
         "packages/senpi-desktop-tool/test/command.test.ts"
       ],
       "description": "macOS lock probe states, fail-closed admission, capabilities compatibility and picture-state precedence"
+    },
+    {
+      "id": "computer-p2-probe-verdict",
+      "spec": "specs/tla/computer-p2-probe-verdict.tla.ts",
+      "watch": [
+        "script/qa/computer/probes/hosted-macos-live-pid-route-rule.ts",
+        "script/qa/computer/probes/hosted-macos-live-pid-route-rule.test.ts"
+      ],
+      "description": "P2 pid-route verdict: a reaching control, proven off-Space placement and a complete measured matrix gate CONFIRMS; incomplete matrices stay UNMEASURED"
     }
   ]
 }
