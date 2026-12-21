@@ -151,7 +151,10 @@ function pureLoc(source: string): number {
 }
 
 function hasSizeMarker(source: string): boolean {
-  return source.split(/\r?\n/).slice(0, 10).some((line) => SIZE_OK_RE.test(line))
+  return source
+    .split(/\r?\n/)
+    .slice(0, 10)
+    .some((line) => SIZE_OK_RE.test(line))
 }
 
 function isIncludedFile(filePath: string): boolean {

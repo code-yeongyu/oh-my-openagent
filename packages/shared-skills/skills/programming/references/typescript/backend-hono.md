@@ -39,7 +39,7 @@
 }
 ```
 
-> **Direct dependencies bundled by `hono-openapi@1.6.0`** (moved to regular `dependencies` in [`package.json#L50-L57`](https://github.com/rhinobase/hono-openapi/blob/d3bbbb3cc356ba202d31f3d7abd43239918be869/package.json#L50-L57)):
+> **Direct dependencies bundled by `hono-openapi@1.6.1`** (moved to regular `dependencies` in [`package.json#L50-L57`](https://github.com/rhinobase/hono-openapi/blob/d3bbbb3cc356ba202d31f3d7abd43239918be869/package.json#L50-L57)):
 > - `@hono/standard-validator@^0.4.0`
 > - `@standard-community/standard-json@^0.4.1`
 > - `@standard-community/standard-openapi@^0.2.12`
@@ -370,7 +370,7 @@ app.get(
 
 ---
 
-## 5. `@scalar/hono-api-reference` (`0.12.33`) Setup
+## 5. `@scalar/hono-api-reference` (`0.12.34`) Setup
 
 ### Import path and exports
 
@@ -639,7 +639,7 @@ export function setupOpenAPI(app: Hono<any, any>, prefix = '/openapi') {
 
 1. **Importing runtime adapters from `hono/bun`, `hono/deno`, `hono/cloudflare-workers`, etc.**
    Removed in Hono v5. Install and import from `@hono/bun`, `@hono/deno`, `@hono/cloudflare-workers`, `@hono/vercel`, etc.
-2. **Peer dependency mismatch between `hono@5` and `hono-openapi@1.6.0`**
+2. **Peer dependency mismatch between `hono@5` and `hono-openapi@1.6.1`**
    `hono-openapi@1.6.1` accepts Hono v5; use that version rather than adding a peer override.
 3. **Treating `c.req.json()` as `any` or calling `c.json(undefined)` in Hono v5**
    `c.req.json()` now returns `Promise<unknown>` (use `validator('json', schema)` + `c.req.valid('json')` or pass an explicit generic), and `c.json(undefined)` throws `TypeError`.

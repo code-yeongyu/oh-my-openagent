@@ -106,5 +106,5 @@ describe("#given the no-excuse script is executed from an installed ~/.codex-sty
     const failing = runNoExcuse(sizeDir, "251.ts")
     expect(failing.status).toBe(1)
     expect(failing.stderr).toContain("[oversized-file]")
-  }, 60_000)
+  })
 })
