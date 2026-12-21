@@ -26,10 +26,22 @@ function base(report) {
 
 const note = (message, details) => finding("computer-use", "notice", message, details)
 
+function resolveScreenLock({ screenLockState, screenLocked, backend, capturePermission }) {
+  const legacy = screenLocked === true ? "locked" : screenLocked === false ? "unlocked" : "unknown"
+  if (screenLockState !== undefined) return screenLockState === legacy ? legacy : "unknown"
+  // Older Quartz engines defaulted to false even when session state could not be read.
+  if (backend === "unavailable" || (backend === "quartz" && capturePermission === "denied" && !screenLocked)) {
+    return "unknown"
+  }
+  return legacy
+}
+
 function readyFindings(report) {
   const capabilities = report.capabilities
   const displayServer = capabilities.displayServer ? ` (${capabilities.displayServer})` : ""
   const displayAsleep = capabilities.displayAsleep === true
+  const screenLockState = resolveScreenLock(capabilities)
+  const screenLocked = screenLockState === "unknown" ? undefined : screenLockState === "locked"
   const stopReason = capabilities.stopReason ? ` reason=${capabilities.stopReason}` : ""
   // The engine arms the stop chord only when a session starts input (`stopPath.start`), so a pre-session
   // probe always sees `none` / `no-global-listener`; that is the normal idle state, not a failure.
@@ -77,9 +89,14 @@ function readyFindings(report) {
     ),
     finding(
       "computer-use",
-      level(capabilities.displayCount > 0 && !capabilities.screenLocked && !displayAsleep),
-      `computer use display: count=${capabilities.displayCount} screenLocked=${capabilities.screenLocked} displayAsleep=${displayAsleep}`,
-      { count: capabilities.displayCount, screen_locked: capabilities.screenLocked, display_asleep: displayAsleep },
+      level(capabilities.displayCount > 0 && screenLockState === "unlocked" && !displayAsleep),
+      `computer use display: count=${capabilities.displayCount} screenLocked=${screenLocked ?? "unknown"} displayAsleep=${displayAsleep}`,
+      {
+        count: capabilities.displayCount,
+        ...(screenLocked === undefined ? {} : { screen_locked: screenLocked }),
+        screen_lock_state: screenLockState,
+        display_asleep: displayAsleep,
+      },
     ),
     stop,
     note(

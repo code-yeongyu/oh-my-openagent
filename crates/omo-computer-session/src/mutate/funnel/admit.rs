@@ -32,6 +32,15 @@ impl Session {
         let target = target_id(&mutation.call.target);
         let secure = self.funnel.secure.secure(self.backend.as_ref(), target);
         let mut record = Record::new(&self.funnel, &mutation, &call_id, secure);
+        if let Some(blocked) = self.funnel.cell.blocked() {
+            let mut out = Refused::from(blocked);
+            out.detail = self
+                .funnel
+                .cell
+                .snapshot()
+                .map(|packet| Box::new(serde_json::json!({ "observation": packet })));
+            return Err(self.refuse_stamped(record, Some("Cell".to_owned()), out, object));
+        }
         // Review M1 of #13788: a route refused at the call site (a background call that names no
         // window) is refused here, after NOT_OPEN and with its audit line and session stamp,
         // before a plan is made for a route that does not exist.
