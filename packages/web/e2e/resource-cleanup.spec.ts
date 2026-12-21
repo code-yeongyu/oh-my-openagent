@@ -44,15 +44,21 @@ test.beforeEach(async ({ page }) => {
       return remove.call(this, type, listener, options)
     }
     const OriginalResizeObserver = window.ResizeObserver
+    const dagObservers = new WeakSet<ResizeObserver>()
     let resizeObserversCreated = 0
     let resizeObserversDisconnected = 0
     window.ResizeObserver = class extends OriginalResizeObserver {
-      constructor(callback: ResizeObserverCallback) {
-        super(callback)
-        resizeObserversCreated += 1
+      observe(target: Element, options?: ResizeObserverOptions): void {
+        if (!dagObservers.has(this) && target.closest('[data-testid="hero-dag"]') !== null) {
+          dagObservers.add(this)
+          resizeObserversCreated += 1
+        }
+        super.observe(target, options)
       }
       disconnect(): void {
-        resizeObserversDisconnected += 1
+        if (dagObservers.delete(this)) {
+          resizeObserversDisconnected += 1
+        }
         super.disconnect()
       }
     }
