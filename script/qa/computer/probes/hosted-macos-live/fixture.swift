@@ -23,7 +23,7 @@ final class RecordingWindow: NSWindow {
       let tag = event.cgEvent?.getIntegerValueField(.eventSourceUserData) ?? 0
       appendLine(
         eventFile,
-        "\(event.type.rawValue) \(Int(onScreen.x)) \(Int(flipped)) active=\(NSApp.isActive) key=\(isKeyWindow) tag=\(tag)")
+        "\(event.type.rawValue) \(Int(onScreen.x)) \(Int(flipped)) active=\(NSApp.isActive) key=\(isKeyWindow) wn=\(self.windowNumber) tag=\(tag)")
     }
     super.sendEvent(event)
   }
