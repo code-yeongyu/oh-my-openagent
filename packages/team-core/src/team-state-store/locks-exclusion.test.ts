@@ -101,8 +101,11 @@ test("#given a torn lock #when detectStaleLock runs #then only a torn file older
 })
 
 test("#given a newly created torn record #when staleAfterMs is zero #then the minimum grace window preserves it", async () => {
-  const { isLockRecordStale } = await import("./lock-record")
-  const record = { content: "", modifiedAtEpochMs: Date.now() - 1 }
+  const { detectStaleLock } = await import("./locks")
+  const rootDirectory = await createTempDirectory("locks-torn-grace-")
+  const lockPath = join(rootDirectory, "lock")
+  await writeFile(lockPath, "")
 
-  expect(await isLockRecordStale(record, 0)).toBe(false)
+  expect(await detectStaleLock(lockPath, 0)).toBe(false)
+  await rm(rootDirectory, { recursive: true, force: true })
 })
