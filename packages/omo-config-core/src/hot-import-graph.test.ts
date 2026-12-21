@@ -10,7 +10,7 @@ test("#given a cold config core #when its root index loads #then the account hom
       "--eval",
       `
       import { createRequire } from "node:module"
-            const os = require("node:os")
+      const os = createRequire(import.meta.url)("node:os")
       const userInfo = os.userInfo
       let calls = 0
       os.userInfo = function patchedUserInfo(...args) {
@@ -35,27 +35,29 @@ test("#given a cold config core #when its root index loads #then the account hom
 })
 
 test("#given a cold omo-config-core + skills-loader-core import #when neither validates nor parses YAML #then zod and js-yaml stay off the import path", async () => {
+  const configEntry = new URL("./index.ts", import.meta.url).href
+  const skillsEntry = new URL("../../skills-loader-core/src/index.ts", import.meta.url).href
   const probe = `
     const loaded: string[] = []
     Bun.plugin({
       name: "track-hot-imports",
       setup(build) {
         build.onLoad({ filter: /.*/ }, (args) => {
-          loaded.push(args.path)
+          loaded.push(args.path.replaceAll("\\\\", "/"))
           return undefined
         })
       },
     })
-    const configMod = await import("./packages/omo-config-core/src/index.ts")
-    await import("./packages/skills-loader-core/src/index.ts")
+    const configMod = await import(${JSON.stringify(configEntry)})
+    await import(${JSON.stringify(skillsEntry)})
     const zodAtImport = loaded.filter((p) => p.includes("/zod/")).length
     const yamlAtImport = loaded.filter((p) => p.includes("js-yaml")).length
     const parsed = configMod.OmoConfigSchema.safeParse({})
     const zodAfterParse = loaded.filter((p) => p.includes("/zod/")).length
     console.log(JSON.stringify({ zodAtImport, yamlAtImport, parseOk: parsed.success, zodAfterParse }))
   `
-  const child = Bun.spawn(["bun", "-e", probe], {
-    cwd: process.cwd(),
+  const child = Bun.spawn([process.execPath, "-e", probe], {
+    cwd: import.meta.dir,
     stdout: "pipe",
     stderr: "pipe",
   })
