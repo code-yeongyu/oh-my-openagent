@@ -280,10 +280,10 @@ describe("computer-use component", () => {
     await pi.dispatch("session_start", { type: "session_start", reason: "startup" }, hostContext())
     const binding = pi.bindings[0]
     const controller = new AbortController()
-    controller.abort()
+    controller.abort(new Error("cell revoked"))
     await expect(
       binding.dispatch({ action: "capabilities" }, evalScope({ signal: controller.signal })),
-    ).rejects.toThrow()
+    ).rejects.toThrow("cell revoked")
     await runCommand(pi, "off")
     await expect(binding.dispatch({ action: "capabilities" }, evalScope())).rejects.toThrow("Computer use is off")
   })
@@ -309,6 +309,18 @@ describe("computer-use component", () => {
     ).rejects.toThrow("another session")
     await expect(
       binding.dispatch({ action: "capabilities" }, { ...evalScope(), lifecycle: undefined }),
+    ).rejects.toThrow("scope is stale")
+    await expect(binding.dispatch({ action: "capabilities" }, { ...evalScope(), signal: undefined })).rejects.toThrow(
+      "scope is stale",
+    )
+    await expect(
+      binding.dispatch(
+        { action: "capabilities" },
+        {
+          ...evalScope(),
+          lifecycle: { ...evalScope().lifecycle, kernel: undefined },
+        },
+      ),
     ).rejects.toThrow("scope is stale")
     expect(loads).toBe(0)
   })
@@ -374,7 +386,7 @@ describe("computer-use component", () => {
           handle: { onActivationChange() {} },
         }),
       })
-      await expect(pending).rejects.toThrow()
+      await expect(pending).rejects.toThrow(`${resource} revoked while loading`)
     }
   })
 
@@ -433,7 +445,7 @@ describe("computer-use component", () => {
     const pending = binding.dispatch({ action: "capabilities" }, scope)
     controller.abort(new Error("kernel revoked during execution"))
     release({ details: { value: "stale" } })
-    await expect(pending).rejects.toThrow(/kernel revoked during execution|scope revoked/)
+    await expect(pending).rejects.toThrow("kernel revoked during execution")
   })
 
   test("consent-gated eval binding fails closed when host admission is unavailable", async () => {

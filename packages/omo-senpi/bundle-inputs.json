@@ -1153,6 +1153,7 @@
     "packages/omo-senpi/src/components/computer-use/engine-probe.ts",
     "packages/omo-senpi/src/components/computer-use/engine-source.ts",
     "packages/omo-senpi/src/components/computer-use/engine-status.ts",
+    "packages/omo-senpi/src/components/computer-use/eval-binding-scope.ts",
     "packages/omo-senpi/src/components/computer-use/eval-binding.ts",
     "packages/omo-senpi/src/components/computer-use/full-access.ts",
     "packages/omo-senpi/src/components/computer-use/index.ts",

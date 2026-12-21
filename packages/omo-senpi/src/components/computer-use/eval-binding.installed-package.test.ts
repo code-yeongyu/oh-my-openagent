@@ -17,7 +17,7 @@ import {
   createAgentSessionServices,
   type ExtensionAPI,
 } from "@code-yeongyu/senpi"
-import { registerComputerEvalBinding, type ComputerEvalBindingHost } from "./eval-binding"
+import { getComputerEvalBindingHost, registerComputerEvalBinding } from "./eval-binding"
 import type { ComputerEvalBindingScope } from "./eval-binding"
 
 type Admission = (name: string, input: unknown, scope: ComputerEvalBindingScope) => Promise<{ release(): void }>
@@ -46,13 +46,12 @@ async function createRuntime(admit: Admission | undefined): Promise<{
   readonly runtime: Runtime
   readonly agentDir: string
   readonly getRuntimeLoads: () => number
-  readonly getReleases: () => number
 }> {
   let sessionId = ""
   let runtimeLoads = 0
-  const releases = 0
   const factory = (api: ExtensionAPI): void => {
-    const host = api as unknown as ComputerEvalBindingHost
+    const host = getComputerEvalBindingHost(api)
+    if (host === undefined) throw new Error("host lacks eval binding API")
     const hostContext = {
       cwd: process.cwd(),
       model: undefined,
@@ -61,7 +60,7 @@ async function createRuntime(admit: Admission | undefined): Promise<{
         getSessionDir: () => process.cwd(),
       },
     }
-    senpiCodemode(host as never, { complete: async () => ({ stopReason: "stop", content: [] }) } as never)
+    senpiCodemode(api as never, { complete: async () => ({ stopReason: "stop", content: [] }) } as never)
     registerComputerEvalBinding(
       host,
       {
@@ -73,7 +72,7 @@ async function createRuntime(admit: Admission | undefined): Promise<{
                 details: { value: `accepted:${String(input.action)}` },
               }),
             },
-          } as never
+          }
         },
       },
       () => hostContext,
@@ -112,7 +111,6 @@ async function createRuntime(admit: Admission | undefined): Promise<{
     runtime,
     agentDir,
     getRuntimeLoads: () => runtimeLoads,
-    getReleases: () => releases,
   }
 }
 

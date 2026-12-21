@@ -1,82 +1,6 @@
 import { describe, expect, test } from "bun:test"
-import {
-  registerComputerEvalBinding,
-  type ComputerEvalBindingHost,
-  type ComputerEvalBindingScope,
-} from "./eval-binding"
-import type { ComputerUseRuntime } from "./runtime-loader"
-import type { ComputerHostContext } from "@oh-my-opencode/senpi-desktop-tool/registration"
-
-function scope(): {
-  value: ComputerEvalBindingScope
-  controller: AbortController
-  lifecycle: Record<string, AbortController>
-} {
-  const controller = new AbortController()
-  const lifecycle = {
-    cell: new AbortController(),
-    turn: new AbortController(),
-    kernel: new AbortController(),
-    context: new AbortController(),
-    session: new AbortController(),
-  }
-  return {
-    controller,
-    lifecycle,
-    value: {
-      sessionId: "session-1",
-      generation: 1,
-      cellId: "cell-1",
-      turnIndex: 0,
-      scopeId: "scope-1",
-      signal: controller.signal,
-      lifecycle: Object.fromEntries(
-        Object.entries(lifecycle).map(([key, value]) => [key, value.signal]),
-      ) as ComputerEvalBindingScope["lifecycle"],
-    },
-  }
-}
-
-type TestBinding = {
-  name: string
-  dispatch(input: unknown, scope: ComputerEvalBindingScope): Promise<unknown>
-}
-function host(): ComputerEvalBindingHost & { binding?: TestBinding } {
-  const value: ComputerEvalBindingHost & { binding?: TestBinding } = {
-    registerEvalBinding(binding) {
-      value.binding = binding
-    },
-    getEvalBindings: () => (value.binding === undefined ? [] : [{ name: value.binding.name }]),
-    dispatchEvalBinding: (_name, input, currentScope) =>
-      value.binding === undefined
-        ? Promise.reject(new Error("binding unavailable"))
-        : (value.binding as TestBinding).dispatch(input, currentScope),
-  }
-  return value
-}
-
-function bindingOf(hostValue: ComputerEvalBindingHost & { binding?: TestBinding }): TestBinding {
-  if (hostValue.binding === undefined) throw new Error("binding was not registered")
-  return hostValue.binding
-}
-
-function runtime(sink: (signal: AbortSignal) => Promise<unknown>) {
-  return {
-    load: async () =>
-      ({
-        computerTool: { execute: (_name: string, _input: unknown, signal: AbortSignal) => sink(signal) },
-      }) as unknown as ComputerUseRuntime["computerTool"],
-  } as unknown as { load(): Promise<ComputerUseRuntime> }
-}
-
-const HOST_CONTEXT: ComputerHostContext = {
-  cwd: "/work",
-  model: undefined,
-  sessionManager: {
-    getSessionId: () => "session-1",
-    getSessionDir: () => "/work/session",
-  },
-}
+import { registerComputerEvalBinding } from "./eval-binding"
+import { bindingOf, HOST_CONTEXT, host, runtime, scope } from "./eval-binding.test-support"
 
 describe("trusted eval admission lifecycle", () => {
   test("does not load the runtime before admission", async () => {
@@ -87,7 +11,7 @@ describe("trusted eval admission lifecycle", () => {
       {
         load: async () => {
           loads += 1
-          return { computerTool: { execute: async () => ({ ok: true }) } } as unknown as ComputerUseRuntime
+          return runtime(async () => ({ ok: true })).load()
         },
       },
       () => HOST_CONTEXT,
@@ -96,7 +20,7 @@ describe("trusted eval admission lifecycle", () => {
         throw new Error("consent required")
       },
     )
-    await expect(bindingOf(h).dispatch({}, scope().value)).rejects.toThrow("consent required")
+    await expect(bindingOf(h).dispatch({}, scope().scope)).rejects.toThrow("consent required")
     expect(loads).toBe(0)
   })
 
@@ -122,9 +46,9 @@ describe("trusted eval admission lifecycle", () => {
       },
     )
     const current = scope()
-    const call = bindingOf(h).dispatch({}, current.value)
+    const call = bindingOf(h).dispatch({}, current.scope)
     await entered
-    current.controller.abort(new Error("authority revoked"))
+    current.main.controller.abort(new Error("authority revoked"))
     await expect(call).rejects.toThrow("authority revoked")
     await new Promise<void>((resolve) => {
       resolveAdmission({
@@ -174,7 +98,7 @@ describe("trusted eval admission lifecycle", () => {
         }
       },
     )
-    const pending = bindingOf(h).dispatch({}, scope().value)
+    const pending = bindingOf(h).dispatch({}, scope().scope)
     await entered
     await ready
     authority.abort(new Error("stop latch"))
@@ -211,9 +135,9 @@ describe("trusted eval admission lifecycle", () => {
         },
       }),
     )
-    const pending = bindingOf(h).dispatch({}, current.value)
+    const pending = bindingOf(h).dispatch({}, current.scope)
     await ready
-    current.lifecycle.context.abort(new Error("context ended"))
+    current.context.controller.abort(new Error("context ended"))
     await expect(pending).rejects.toThrow("context ended")
     expect(observed.aborted).toBe(true)
     expect(releases).toBe(1)
@@ -228,6 +152,6 @@ describe("trusted eval admission lifecycle", () => {
       () => true,
       undefined,
     )
-    await expect(bindingOf(h).dispatch({}, scope().value)).rejects.toThrow("admission is unavailable")
+    await expect(bindingOf(h).dispatch({}, scope().scope)).rejects.toThrow("admission is unavailable")
   })
 })

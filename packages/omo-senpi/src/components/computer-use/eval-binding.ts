@@ -1,27 +1,14 @@
 import type { ComputerHostContext } from "@oh-my-opencode/senpi-desktop-tool/registration"
-import type { ComputerUseRuntime } from "./runtime-loader"
+import {
+  abortError,
+  composedSignal,
+  scopeAborted,
+  validScope,
+  type ComputerEvalAdmission,
+  type ComputerEvalBindingScope,
+} from "./eval-binding-scope"
 
-export interface ComputerEvalBindingScope {
-  readonly sessionId: string
-  readonly generation: number
-  readonly cellId: string
-  readonly turnIndex: number
-  readonly scopeId: string
-  readonly signal: AbortSignal
-  readonly lifecycle: {
-    readonly cell: AbortSignal
-    readonly turn: AbortSignal
-    readonly kernel: AbortSignal
-    readonly context: AbortSignal
-    readonly session: AbortSignal
-  }
-}
-
-export interface ComputerEvalAdmission {
-  readonly release: () => void | Promise<void>
-  /** Host authority cancellation. This is never supplied by kernel input. */
-  readonly signal?: AbortSignal
-}
+export type { ComputerEvalAdmission, ComputerEvalBindingScope } from "./eval-binding-scope"
 
 export interface ComputerEvalBindingHost {
   registerEvalBinding(binding: {
@@ -36,6 +23,7 @@ export interface ComputerEvalBindingHost {
 }
 
 export function getComputerEvalBindingHost(pi: unknown): ComputerEvalBindingHost | undefined {
+  if (typeof pi !== "object" || pi === null) return undefined
   const candidate = pi as Partial<ComputerEvalBindingHost>
   return typeof candidate.registerEvalBinding === "function" &&
     typeof candidate.getEvalBindings === "function" &&
@@ -51,57 +39,29 @@ export type ComputerEvalAdmissionProvider = (
   scope: ComputerEvalBindingScope,
 ) => Promise<unknown>
 
-function composedSignal(scope: ComputerEvalBindingScope, admission?: ComputerEvalAdmission): AbortSignal {
-  const controller = new AbortController()
-  const signals = [
-    scope.signal,
-    scope.lifecycle.cell,
-    scope.lifecycle.turn,
-    scope.lifecycle.kernel,
-    scope.lifecycle.context,
-    scope.lifecycle.session,
-    admission?.signal,
-  ].filter((signal): signal is AbortSignal => signal !== undefined)
-  const abort = (signal: AbortSignal) => {
-    if (!controller.signal.aborted) controller.abort(signal.reason)
-  }
-  for (const signal of signals) {
-    if (signal.aborted) abort(signal)
-    else signal.addEventListener("abort", () => abort(signal), { once: true })
-  }
-  return controller.signal
-}
-
-function abortError(scope: ComputerEvalBindingScope): unknown {
-  return (
-    scope.signal.reason ??
-    scope.lifecycle.cell.reason ??
-    scope.lifecycle.turn.reason ??
-    scope.lifecycle.kernel.reason ??
-    scope.lifecycle.context.reason ??
-    scope.lifecycle.session.reason ??
-    new Error("Computer binding scope revoked")
-  )
+export interface ComputerEvalRuntime {
+  load(): Promise<{
+    readonly computerTool: {
+      execute(
+        toolCallId: string,
+        input: Readonly<Record<string, unknown>>,
+        signal: AbortSignal | undefined,
+        onUpdate: unknown,
+        context: ComputerHostContext,
+      ): Promise<{ readonly details: { readonly value?: unknown } }>
+    }
+  }>
 }
 
 export function registerComputerEvalBinding(
   host: ComputerEvalBindingHost,
-  runtime: { load(): Promise<ComputerUseRuntime> },
+  runtime: ComputerEvalRuntime,
   context: () => ComputerHostContext | undefined,
   enabled: () => boolean,
   admissionProvider: ComputerEvalAdmissionProvider | undefined,
 ): void {
   const assertLiveScope = (scope: ComputerEvalBindingScope): void => {
-    if (
-      scope.signal.aborted ||
-      scope.lifecycle.cell.aborted ||
-      scope.lifecycle.turn.aborted ||
-      scope.lifecycle.kernel.aborted ||
-      scope.lifecycle.context.aborted ||
-      scope.lifecycle.session.aborted
-    ) {
-      throw scope.signal.reason ?? new Error("Computer binding scope revoked")
-    }
+    if (scopeAborted(scope)) throw abortError(scope)
   }
   const assertHostContext = (
     scope: ComputerEvalBindingScope,
@@ -123,18 +83,7 @@ export function registerComputerEvalBinding(
     python: 'def computer(input): return tool["__eval_binding__"](name="computer", input=input)',
     dispatch: async (input, scope) => {
       if (!enabled()) throw new Error("Computer use is off")
-      if (
-        !scope.sessionId ||
-        !Number.isSafeInteger(scope.generation) ||
-        scope.generation < 1 ||
-        !scope.cellId ||
-        !Number.isSafeInteger(scope.turnIndex) ||
-        scope.turnIndex < 0 ||
-        !scope.scopeId ||
-        scope.lifecycle === undefined
-      ) {
-        throw new Error("Computer binding scope is stale")
-      }
+      if (!validScope(scope)) throw new Error("Computer binding scope is stale")
       assertLiveScope(scope)
       const currentContext = assertHostContext(scope, undefined)
       if (typeof admissionProvider !== "function") throw new Error("Computer binding host admission is unavailable")
@@ -149,33 +98,32 @@ export function registerComputerEvalBinding(
         }
       }
       const admissionPromise = admissionProvider("computer", input, scope)
-      const cancellation = new Promise<never>((_, reject) => {
-        const signal = composedSignal(scope)
-        if (signal.aborted) {
-          reject(signal.reason ?? new Error("Computer binding scope revoked"))
+      const cancellation = composedSignal(scope)
+      const cancellationPromise = new Promise<never>((_, reject) => {
+        if (cancellation.signal.aborted) {
+          reject(cancellation.signal.reason ?? new Error("Computer binding scope revoked"))
           return
         }
-        signal.addEventListener("abort", () => reject(signal.reason ?? new Error("Computer binding scope revoked")), {
-          once: true,
-        })
+        cancellation.signal.addEventListener(
+          "abort",
+          () => reject(cancellation.signal.reason ?? new Error("Computer binding scope revoked")),
+          { once: true },
+        )
       })
-      const admission = await Promise.race([admissionPromise, cancellation]).catch(async (error: unknown) => {
+      let admission: unknown
+      try {
+        admission = await Promise.race([admissionPromise, cancellationPromise])
+      } catch (error: unknown) {
         cancelled = true
         void admissionPromise.then(
-          (value) => releaseAdmission(value),
+          (value) => releaseAdmission(value).catch(() => undefined),
           () => undefined,
         )
         throw error
-      })
-      if (
-        cancelled ||
-        scope.signal.aborted ||
-        scope.lifecycle.cell.aborted ||
-        scope.lifecycle.turn.aborted ||
-        scope.lifecycle.kernel.aborted ||
-        scope.lifecycle.context.aborted ||
-        scope.lifecycle.session.aborted
-      ) {
+      } finally {
+        cancellation.dispose()
+      }
+      if (cancelled || scopeAborted(scope)) {
         await releaseAdmission(admission)
         throw abortError(scope)
       }
@@ -193,19 +141,25 @@ export function registerComputerEvalBinding(
         if (!enabled()) throw new Error("Computer use is off")
         assertLiveScope(scope)
         const freshContext = assertHostContext(scope, currentContext)
-        const signal = composedSignal(scope, admission as ComputerEvalAdmission)
-        if (signal.aborted) throw signal.reason ?? new Error("Computer binding scope revoked")
-        const result = await loaded.computerTool.execute(
-          "eval-binding",
-          input as Readonly<Record<string, unknown>>,
-          signal,
-          undefined,
-          freshContext,
-        )
-        if (!enabled()) throw new Error("Computer use is off")
-        assertLiveScope(scope)
-        assertHostContext(scope, freshContext)
-        return result.details.value ?? result
+        const execution = composedSignal(scope, admission as ComputerEvalAdmission)
+        try {
+          if (execution.signal.aborted) {
+            throw execution.signal.reason ?? new Error("Computer binding scope revoked")
+          }
+          const result = await loaded.computerTool.execute(
+            "eval-binding",
+            input as Readonly<Record<string, unknown>>,
+            execution.signal,
+            undefined,
+            freshContext,
+          )
+          if (!enabled()) throw new Error("Computer use is off")
+          assertLiveScope(scope)
+          assertHostContext(scope, freshContext)
+          return result.details.value ?? result
+        } finally {
+          execution.dispose()
+        }
       } finally {
         await releaseAdmission(admission)
       }
