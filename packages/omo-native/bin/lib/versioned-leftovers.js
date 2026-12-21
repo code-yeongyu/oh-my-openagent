@@ -11,6 +11,18 @@ function trailingNumber(name) {
   return match === null ? undefined : Number(match[1])
 }
 
+// Both the existing and freshly installed target can fail in one clock tick.
+// Start after the newest retained rejection: pruning may have freed the original stamp.
+export function nextFailedPath(versionsDir, target, now) {
+  let stamp = now
+  for (const name of readdirSync(versionsDir)) {
+    if (!name.startsWith(".failed-")) continue
+    const previous = trailingNumber(name)
+    if (Number.isSafeInteger(previous) && previous >= stamp) stamp = previous + 1
+  }
+  return join(versionsDir, `.failed-${target}-${stamp}`)
+}
+
 function pidAlive(pid) {
   try {
     process.kill(pid, 0)

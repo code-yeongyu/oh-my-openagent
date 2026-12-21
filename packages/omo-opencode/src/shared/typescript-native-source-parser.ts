@@ -1,6 +1,6 @@
 import { ChildProcess } from "node:child_process"
-import { API } from "typescript/unstable/async"
-import type { SourceFile } from "typescript/unstable/ast"
+import { API } from "typescript/async"
+import type { SourceFile } from "typescript/ast"
 
 // The connection to the native API process is gone: vscode-jsonrpc's ConnectionErrors.Closed (1) or .Disposed (2), or a
 // request whose write failed, which vscode-jsonrpc rejects as ResponseError MessageWriteError (-32099). The TypeScript
@@ -88,7 +88,7 @@ export class TypeScriptSourceParser {
   }
 
   async #parseWith(api: API, filePaths: readonly string[]): Promise<ReadonlyMap<string, SourceFile>> {
-    const snapshot = await api.updateSnapshot({ openFiles: [...filePaths] })
+    const snapshot = await api.createSnapshot({ openFiles: [...filePaths] })
     try {
       const sourceFiles = await Promise.all(
         filePaths.map(async (filePath) => {

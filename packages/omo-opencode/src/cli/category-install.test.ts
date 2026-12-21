@@ -30,7 +30,12 @@ function createConfig(overrides: Partial<InstallConfig> = {}): InstallConfig {
 
 describe("installer category defaults", () => {
   test.each([
-    ["Claude Max", { hasClaude: true, isMax20: true }, "unspecified-high", { model: "anthropic/claude-opus-5-5", variant: "medium" }],
+    [
+      "Claude Max",
+      { hasClaude: true, isMax20: true },
+      "unspecified-high",
+      { model: "anthropic/claude-opus-5-5", variant: "medium" },
+    ],
     ["Kimi", { hasKimiForCoding: true }, "quick", { model: "opencode/gpt-6-luna" }],
     ["OpenAI", { hasOpenAI: true }, "quick", { model: "openai/gpt-6-luna-fast" }],
     ["no provider", {}, "quick", { model: "opencode/gpt-6-luna" }],

@@ -16,7 +16,10 @@ const librarianDigests = new Set([
   "2fbbe21fedee671a590e648019d967b4a189ba94eb41abdac2721c26ad055c29",
 ])
 
-export async function planLibrarianRetirement(config: string, codexHome: string): Promise<{
+export async function planLibrarianRetirement(
+  config: string,
+  codexHome: string,
+): Promise<{
   readonly config: string
   readonly removeAfterWrite?: string
 }> {

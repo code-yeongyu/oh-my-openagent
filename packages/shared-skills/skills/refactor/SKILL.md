@@ -752,5 +752,5 @@ Append to the 6.6 summary a "Dispatch path" line and, when team path was used, t
 - Do not inline the Intent Card or verify-spec into task descriptions: rely on the broadcasts.
 - Do not recreate the team mid-session.
 - Do not run tests from Lead: the external verifier owns that lane.
-- Use \`task()\` outside the team for \`oracle\` and \`explore\` (team-ineligible) or a deep lane (category routing downcasts it to the category worker).
+- Use \`task()\` outside the team for \`oracle\` and \`explore\` (team-ineligible) or a deep lane. Inside a team, the category worker would handle deep work instead.
 `
