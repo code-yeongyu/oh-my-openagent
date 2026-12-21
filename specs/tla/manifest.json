@@ -339,7 +339,7 @@
         "packages/omo-native/bin/lib/host-status-args.js",
         "packages/omo-native/test/launcher.test.ts"
       ],
-      "description": "Native launcher route selection keeps command-only handlers lazy and loads only the selected handler"
+      "description": "Native launcher route selection keeps command-only handlers lazy: interactive and one-shot engine routes load none, other routes load only their handler"
     }
   ]
 }

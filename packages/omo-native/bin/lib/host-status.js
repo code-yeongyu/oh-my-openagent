@@ -10,7 +10,9 @@ import { pathToFileURL } from "node:url"
  * field, row and the exit code are the engine's.
  */
 
-export { HOST_STATUS_RAW_ENV, isHostStatusAll } from "./host-status-args.js"
+import { HOST_STATUS_RAW_ENV, isHostStatusAll } from "./host-status-args.js"
+
+export { HOST_STATUS_RAW_ENV, isHostStatusAll }
 
 export async function sessionActivityReader(pluginRoot) {
   let module

@@ -31,7 +31,13 @@ const faults = {
       "interactiveHasNoCommandLoader",
       "dispatch",
     ],
-    ['else loader = "self-update"', 'else loader = "engine"', "selectedRouteLoadsOnlyItsHandler", "dispatch"],
+    [
+      'else if (next === "engine") loader = "none"',
+      'else if (next === "engine") loader = "self-update"',
+      "selectedRouteLoadsOnlyItsHandler",
+      "dispatch",
+    ],
+    ['else loader = "self-update"', 'else loader = "thread"', "selectedRouteLoadsOnlyItsHandler", "dispatch"],
   ],
   "omo-native-bun-runtime": [
     ['const choice = pinnedNode ? "node" : request', "const choice = request", "noBounce", "enterChild"],

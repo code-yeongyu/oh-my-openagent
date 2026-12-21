@@ -235,7 +235,6 @@ export async function runLauncher(args = process.argv.slice(2)) {
   }
   // One-shot engine commands go over unchanged: the engine dispatches them on argv[0] (#9572).
   if (isEngineCommand(args)) {
-    const { engineHostCall } = await import("./engine-host-call.js")
     const pluginRoot = join(packageRoot, "plugin")
     const launch = withProductLaunchSpec(args, pluginRoot)
     const agentDir = canonicalAgentDir()

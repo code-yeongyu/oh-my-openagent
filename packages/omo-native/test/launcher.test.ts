@@ -392,6 +392,20 @@ await runLauncher(["say", "hi"])
         expect(existsSync(evaluationFile) ? readFileSync(evaluationFile, "utf8") : "").toBe("")
       })
 
+      test("#then a one-shot engine command does not evaluate command-only modules", () => {
+        // given: command modules record evaluation without changing their exports
+        const fixture = createFixture()
+        const evaluationFile = join(fixture.root, "evaluated.log")
+        instrumentCommandOnlyModules(fixture, evaluationFile)
+
+        // when: a one-shot engine command goes straight to the engine
+        const result = run(fixture, ["list"], { EVAL_FILE: evaluationFile })
+
+        // then: dispatch loads no command-only handler module on the engine path
+        expect(result.status).toBe(0)
+        expect(existsSync(evaluationFile) ? readFileSync(evaluationFile, "utf8") : "").toBe("")
+      })
+
       test("#then the packaged extension precedes user extension arguments", () => {
         const fixture = createFixture()
         const result = run(fixture, ["say", "hi", "-e", "/user/plugin"])

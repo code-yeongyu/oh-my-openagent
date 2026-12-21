@@ -1,5 +1,4 @@
 import { spawnSync } from "node:child_process"
-import { join } from "node:path"
 import { senpiEnvironment } from "./engine-environment.js"
 import { preparedSenpi } from "./prepared-senpi.js"
 
