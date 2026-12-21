@@ -3,6 +3,7 @@
 mod addressed;
 mod batch;
 mod cell;
+mod cell_recovery;
 mod cursor_presence;
 mod landing;
 mod lockless;

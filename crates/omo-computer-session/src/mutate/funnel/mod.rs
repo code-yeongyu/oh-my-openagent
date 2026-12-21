@@ -39,6 +39,26 @@ struct Admitted<'a> {
     escalation: Option<omo_computer_core::report::Escalation>,
 }
 
+/// One call's result and whether it reached the backend send stage.
+struct Attempted {
+    result: Result<ExecReply, Refused>,
+    /// `false` for a refusal produced before the send: nothing was sent.
+    sent: bool,
+}
+
+impl Attempted {
+    fn before_send(refused: Refused) -> Self {
+        Self {
+            result: Err(refused),
+            sent: false,
+        }
+    }
+
+    fn after_send(result: Result<ExecReply, Refused>) -> Self {
+        Self { result, sent: true }
+    }
+}
+
 impl Session {
     /// Runs one mutating call through the funnel.
     ///
@@ -47,12 +67,15 @@ impl Session {
     /// produced before the send.
     pub(crate) fn mutate(&mut self, mutation: Mutation<'_>) -> Result<ExecReply, Refused> {
         let target = super::record::target_id(&mutation.call.target);
-        let result = self.admit_mutation(mutation).and_then(|(plan, call)| {
-            let result = self.send_mutation(call);
-            // Even a refusal after commit must report the reservation.
-            self.funnel.control.reported(&plan);
-            result
-        });
-        self.cell_result(target, result)
+        let attempted = match self.admit_mutation(mutation) {
+            Ok((plan, call)) => {
+                let attempted = self.send_mutation(call);
+                // Even a refusal after commit must report the reservation.
+                self.funnel.control.reported(&plan);
+                attempted
+            }
+            Err(refused) => Attempted::before_send(refused),
+        };
+        self.cell_result(target, attempted.result, attempted.sent)
     }
 }

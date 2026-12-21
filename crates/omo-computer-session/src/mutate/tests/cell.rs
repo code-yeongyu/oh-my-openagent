@@ -6,7 +6,7 @@ use omo_computer_core::backend::Backend;
 use omo_computer_core::report::Effect;
 use serde_json::{json, Value};
 
-fn object(backend: Box<dyn Backend>) -> Session {
+pub(super) fn object(backend: Box<dyn Backend>) -> Session {
     let mut session = Session::new(backend);
     session
         .open(params(json!({"reportMode":"object"})))
