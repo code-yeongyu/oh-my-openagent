@@ -54,7 +54,9 @@ test("Spaces live probe is a manual-only macOS 15/26 opt-in with sanitized runne
   const upload = step(SPACES_UPLOAD)
   expect(stepIndex(SPACES_STEP)).toBeLessThan(stepIndex(SPACES_UPLOAD))
   expect(text(upload.if)).toBe("always() && github.event_name == 'workflow_dispatch' && inputs.probe == 'spaces-live'")
-  expect(text(object(upload.with).path)).toBe("${{ runner.temp }}/p1-spaces-live-ledger-*/spaces.${{ matrix.os }}.tsv")
+  expect(text(object(upload.with).path)).toBe(
+    `\${{ runner.temp }}/p1-spaces-live-ledger-*/spaces.\${{ matrix.os }}.tsv`,
+  )
 })
 
 test("the existing generic live route remains separate", () => {

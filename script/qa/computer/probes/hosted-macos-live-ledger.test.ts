@@ -12,7 +12,7 @@ import {
   unsupportedHostReason,
   type Verdict,
 } from "./hosted-macos-live-ledger.ts"
-import { compareLedgers, SPACE_ROWS, type SpaceRow } from "./hosted-macos-spaces-grade.ts"
+import { compareLedgers, type SpaceRow } from "./hosted-macos-spaces-grade.ts"
 
 function fullLedger(verdictFor: (question: string, image: string) => Verdict): LedgerRow[] {
   return IMAGES.flatMap((image) =>
