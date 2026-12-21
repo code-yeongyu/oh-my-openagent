@@ -14,8 +14,13 @@ const fail = (message: string): never => {
   throw new Error(message)
 }
 
+function linesOf(text: string): string[] {
+  if (text.includes("\r") && !text.includes("\r\n")) fail("invalid carriage return")
+  return text.replaceAll("\r\n", "\n").trimEnd().split("\n")
+}
+
 function parseBaseline(text: string): Map<string, Verdict> {
-  const lines = text.trimEnd().split("\n")
+  const lines = linesOf(text)
   if (lines.shift() !== "row\timage\tverdict") fail("invalid baseline header")
   const result = new Map<string, Verdict>()
   for (const line of lines) {
@@ -33,7 +38,7 @@ function parseBaseline(text: string): Map<string, Verdict> {
 }
 
 function parseLedger(text: string, expectedRun: string | undefined, singleImage: boolean): Record[] {
-  const lines = text.trimEnd().split("\n")
+  const lines = linesOf(text)
   if (lines.shift() !== header || lines.some((line) => line === header || line === "row\timage\tverdict"))
     fail("invalid or duplicate fragment header")
   const result: Record[] = []
@@ -93,7 +98,10 @@ function compare(baselineText: string, freshText: string, expectedRun?: string):
   const before = parseBaseline(baselineText)
   const after = parseLedger(freshText, expectedRun, false)
   if (after.length !== rows.length * images.length) fail("incomplete fresh row set")
+  const seen = new Set<string>()
   for (const record of after) {
+    if (seen.has(record.cell)) fail("duplicate fresh cell")
+    seen.add(record.cell)
     const expected = before.get(record.cell)
     if (expected === undefined || record.verdict !== expected || record.verdict === "UNMEASURED") fail("baseline drift")
   }
