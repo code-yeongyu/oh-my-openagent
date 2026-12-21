@@ -170,6 +170,14 @@ const faults = {
   "task-auto-mode": autoModeMutations,
   "task-steering-combined": [['queue = "ab"', 'queue = "b"', "noLoss", "enqueueLater"]],
   "task-isolation-combined": [["slot = false", "slot = true", "released", "complete"]],
+  "team-tasklist-update": [
+    [
+      'if (lock !== "none" || updatePhase !== "idle") return',
+      'if (updatePhase !== "idle") return',
+      "noResurrection",
+      "writeUpdate",
+    ],
+  ],
   "memory-subscription-stream": [
     [
       "need || !connected || advertised > applied",
