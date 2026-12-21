@@ -336,6 +336,16 @@
       "description": "Atomic lock-record publication and minimum grace before reclaiming malformed records"
     },
     {
+      "id": "omo-native-launch-dispatch",
+      "spec": "specs/tla/omo-native-launch-dispatch.tla.ts",
+      "watch": [
+        "packages/omo-native/bin/lib/launcher.js",
+        "packages/omo-native/bin/lib/host-status-args.js",
+        "packages/omo-native/test/launcher.test.ts"
+      ],
+      "description": "Native launcher route selection keeps command-only handlers lazy: interactive and one-shot engine routes load none, other routes load only their handler"
+    },
+    {
       "id": "memory-run-wait",
       "spec": "specs/tla/memory-run-wait.tla.ts",
       "watch": [
