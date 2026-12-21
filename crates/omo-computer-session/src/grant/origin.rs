@@ -75,6 +75,7 @@ impl Control {
                 return Err(error.into());
             }
         };
+        self.lease_generation = self.lease_generation.wrapping_add(1);
         self.lease = Some(Lease {
             epoch,
             expected: original.clone(),

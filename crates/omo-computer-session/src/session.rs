@@ -55,6 +55,8 @@ pub struct Session {
     /// The session-scoped display-awake hold (design row C22).
     pub(crate) display_awake: crate::intervention::SharedHold,
     pub(crate) settle: crate::settle::SettleState,
+    /// Highest trusted eval action sequence consumed in this engine session.
+    pub(crate) eval_click_high_water: u64,
 }
 
 impl Drop for Session {
@@ -95,6 +97,7 @@ impl Session {
             self.close_control();
         }
         self.opened = None;
+        self.eval_click_high_water = 0;
         self.reset_cell();
         self.guard.open(policy, HostAdditions::default())?;
         self.opened = Some(Opened {
@@ -184,6 +187,7 @@ impl Session {
     }
 
     pub fn close(&mut self) {
+        self.eval_click_high_water = 0;
         self.reset_cell();
         self.close_control();
         if self.opened.take().is_some() {
