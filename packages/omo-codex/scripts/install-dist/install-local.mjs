@@ -1,5 +1,5 @@
 #!/usr/bin/env node
-// omo-codex-install:1d8e8451703f1939c2f7fe4ec371a1d73a7df1864f2c49c6fe3da768e1f94e36:3aaf4892d4d9e7580f1b90eed70b36a280bcda9f0743ba534a73d47918aacd46
+// omo-codex-install:c70f211c80d8fe240da979c0dc40e393410a5981fb444da4dfd8203e53564860:368e50807d49f40f7e5f794bac4ee61ec4513a467085fdf34034c5a8a56cb3a0
 var __esm = (fn, res, err) => () => {
   if (fn)
     try {
@@ -9341,6 +9341,8 @@ var init_writer2 = __esm(() => {
 var init_merge2 = () => {};
 
 // packages/omo-config-core/src/migration/types.ts
+import { linkSync } from "node:fs";
+import { randomUUID } from "node:crypto";
 var DEFAULT_MIGRATION_PROCESS, DEFAULT_MIGRATION_FILE_SYSTEM;
 var init_types3 = __esm(() => {
   init_writer2();
@@ -9360,19 +9362,57 @@ var init_types3 = __esm(() => {
   DEFAULT_MIGRATION_FILE_SYSTEM = {
     ...DEFAULT_WRITE_FILE_SYSTEM,
     removeIfContentsMatchSync: (path, expected) => {
-      if (!DEFAULT_WRITE_FILE_SYSTEM.existsSync(path))
-        return false;
-      if (DEFAULT_WRITE_FILE_SYSTEM.readFileSync(path, "utf-8") !== expected)
-        return false;
-      DEFAULT_WRITE_FILE_SYSTEM.unlinkSync(path);
-      return true;
+      const tombstone = `${path}.removing-${randomUUID()}`;
+      try {
+        DEFAULT_WRITE_FILE_SYSTEM.renameSync(path, tombstone);
+      } catch (error) {
+        if (error instanceof Error && Reflect.get(error, "code") === "ENOENT")
+          return false;
+        throw error;
+      }
+      if (DEFAULT_WRITE_FILE_SYSTEM.readFileSync(tombstone, "utf-8") === expected) {
+        DEFAULT_WRITE_FILE_SYSTEM.unlinkSync(tombstone);
+        return true;
+      }
+      try {
+        linkSync(tombstone, path);
+      } catch (error) {
+        if (!(error instanceof Error) || Reflect.get(error, "code") !== "EEXIST")
+          throw error;
+      } finally {
+        DEFAULT_WRITE_FILE_SYSTEM.unlinkSync(tombstone);
+      }
+      return false;
     },
     replaceIfContentsMatchSync: (path, expected, content) => {
-      if (!DEFAULT_WRITE_FILE_SYSTEM.existsSync(path))
+      const tombstone = `${path}.replacing-${randomUUID()}`;
+      try {
+        DEFAULT_WRITE_FILE_SYSTEM.renameSync(path, tombstone);
+      } catch (error) {
+        if (error instanceof Error && Reflect.get(error, "code") === "ENOENT")
+          return false;
+        throw error;
+      }
+      if (DEFAULT_WRITE_FILE_SYSTEM.readFileSync(tombstone, "utf-8") !== expected) {
+        try {
+          linkSync(tombstone, path);
+        } catch (error) {
+          if (!(error instanceof Error) || Reflect.get(error, "code") !== "EEXIST")
+            throw error;
+        } finally {
+          DEFAULT_WRITE_FILE_SYSTEM.unlinkSync(tombstone);
+        }
         return false;
-      if (DEFAULT_WRITE_FILE_SYSTEM.readFileSync(path, "utf-8") !== expected)
-        return false;
-      DEFAULT_WRITE_FILE_SYSTEM.writeFileSync(path, content, "utf-8");
+      }
+      DEFAULT_WRITE_FILE_SYSTEM.writeFileSync(tombstone, content, "utf-8");
+      try {
+        linkSync(tombstone, path);
+      } catch (error) {
+        if (!(error instanceof Error) || Reflect.get(error, "code") !== "EEXIST")
+          throw error;
+      } finally {
+        DEFAULT_WRITE_FILE_SYSTEM.unlinkSync(tombstone);
+      }
       return true;
     }
   };
@@ -9453,7 +9493,7 @@ import {
   unlinkSync as unlinkSync2,
   writeFileSync as writeFileSync2
 } from "node:fs";
-import { randomUUID } from "node:crypto";
+import { randomUUID as randomUUID2 } from "node:crypto";
 import { dirname as dirname10 } from "node:path";
 function isToleratedFsyncError(error) {
   if (!(error instanceof Error))
@@ -9472,7 +9512,7 @@ function tolerantFsyncSync(fileDescriptor, fsyncImpl) {
 function writeFileAtomically(filePath, content, options = {}) {
   const platform = options.platform ?? process.platform;
   const fsyncImpl = options.fsyncSync ?? fsyncSync;
-  const tempPath = `${filePath}.${process.pid}.${randomUUID()}.tmp`;
+  const tempPath = `${filePath}.${process.pid}.${randomUUID2()}.tmp`;
   try {
     writeFileSync2(tempPath, content, "utf-8");
     const tempFileDescriptor = openSync(tempPath, "r+");
