@@ -16,6 +16,7 @@ type FieldKind = "string" | "boolean" | "number"
 export type FieldSpec = Readonly<Record<string, FieldKind | `${FieldKind}?`>>
 
 const STOP_PATH_KINDS: ReadonlySet<string> = new Set(["global", "host-relay", "none"])
+const SCREEN_LOCK_STATES: ReadonlySet<string> = new Set(["locked", "unlocked", "unknown"])
 const METHOD_REJECTIONS = ["unknown", "hostOnly", "testOnly"] as const satisfies readonly MethodRejection[]
 
 const STOP_PATH_STATUS: FieldSpec = {
@@ -97,6 +98,7 @@ export function isDesktopCapabilities(value: unknown): value is ShapedCapabiliti
   return (
     matches(value, CAPABILITIES) &&
     isStringArray(value.deliveryModes) &&
+    (value.screenLockState === undefined || isMember(value.screenLockState, SCREEN_LOCK_STATES)) &&
     (value.cursorOverlay === undefined || typeof value.cursorOverlay === "boolean")
   )
 }

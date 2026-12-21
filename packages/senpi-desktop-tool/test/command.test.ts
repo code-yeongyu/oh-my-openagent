@@ -1,4 +1,4 @@
-import { afterEach, describe, expect, it } from "vitest"
+import { afterEach, describe, expect, it, vi } from "vitest"
 import { ComputerDisabledError } from "../src/activation"
 import { COMPUTER_COMMAND_USAGE, runComputerCommand } from "../src/command"
 import { closeDesktops, desktopFixture, hostContext, methodsOf } from "./fixtures"
@@ -20,6 +20,19 @@ describe("/computer command", HANG_GUARD, () => {
     // Then
     expect(text).toMatch(/stopPath=global .*focusGuard=true .*capturePermission=granted/)
     expect(text).toContain("cursorOverlay=false")
+  })
+
+  it("does not describe an unreadable lock state as unlocked", async () => {
+    const { handle, service } = desktopFixture()
+    await runComputerCommand("on", handle, hostContext())
+    const capabilities = await service.capabilities()
+    vi.spyOn(service, "capabilities").mockResolvedValue({
+      ...capabilities,
+      screenLocked: false,
+      screenLockState: "unknown",
+    })
+
+    expect(await runComputerCommand("status", handle, hostContext())).toContain("screenLocked=unknown")
   })
 
   it("reports status without starting an engine", async () => {
