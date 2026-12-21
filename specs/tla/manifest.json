@@ -444,6 +444,15 @@
         "crates/omo-computer-session/src/consent/admission/tests.rs"
       ],
       "description": "Host-owned eval admission validates replay sequence and target resolution before committing or releasing a foreground lease"
+    },
+    {
+      "id": "ulw-loop-continuation-steer",
+      "spec": "specs/tla/ulw-loop-continuation-steer.tla.ts",
+      "watch": [
+        "packages/omo-senpi/src/components/ulw-loop/index.ts",
+        "packages/omo-senpi/src/components/ulw-loop/index.test.ts"
+      ],
+      "description": "Epoch-fenced ulw-loop continuation status reads discard stale user-steer candidates"
     }
   ]
 }
