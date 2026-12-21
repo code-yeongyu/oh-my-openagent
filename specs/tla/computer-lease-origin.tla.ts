@@ -139,13 +139,9 @@ export function release(restoreOk: boolean) {
 }
 
 function finish(restoreOk: boolean) {
-  const focusAttempt =
-    (frontObs === frontExp && frontOrig !== frontObs) ||
-    (keyObs === keyExp && keyOrig !== keyObs)
+  const focusAttempt = (frontObs === frontExp && frontOrig !== frontObs) || (keyObs === keyExp && keyOrig !== keyObs)
   const focusMoved = frontObs !== frontExp || keyObs !== keyExp
-  const spaceAttempt =
-    (d1Obs === d1Exp && d1Orig !== d1Obs) ||
-    (d2Obs === d2Exp && d2Orig !== d2Obs)
+  const spaceAttempt = (d1Obs === d1Exp && d1Orig !== d1Obs) || (d2Obs === d2Exp && d2Orig !== d2Obs)
   const spaceMoved = d1Obs !== d1Exp || d2Obs !== d2Exp
   focusAttempted = focusAttempt
   focusSucceeded = focusAttempt && restoreOk
@@ -172,8 +168,7 @@ function finish(restoreOk: boolean) {
 }
 
 export const unverifiedKeepsExpected = () =>
-  !unverified ||
-  (frontExp === frontOrig && keyExp === keyOrig && d1Exp === d1Orig && d2Exp === d2Orig)
+  !unverified || (frontExp === frontOrig && keyExp === keyOrig && d1Exp === d1Orig && d2Exp === d2Orig)
 
 export const restoreIsReported = () =>
   (!focusAttempted || focusStatus !== "user_moved_on") &&
@@ -184,13 +179,11 @@ export const restoreIsReported = () =>
 export const restoreLeavesOwnedOrigin = () =>
   (!focusAttempted ||
     !focusSucceeded ||
-    ((frontObs !== frontExp || frontObs === frontOrig) &&
-      (keyObs !== keyExp || keyObs === keyOrig))) &&
+    ((frontObs !== frontExp || frontObs === frontOrig) && (keyObs !== keyExp || keyObs === keyOrig))) &&
   (!spaceAttempted ||
     !spaceSucceeded ||
     ((d1Obs !== d1Exp || d1Obs === d1Orig) && (d2Obs !== d2Exp || d2Obs === d2Orig)))
 
-export const userMovesArePreserved = () =>
-  (!userFront || frontObs === "user") && (!userSpace || d1Obs === "user")
+export const userMovesArePreserved = () => (!userFront || frontObs === "user") && (!userSpace || d1Obs === "user")
 
 export const sendRequiresVisit = () => !sent || visitedInLease

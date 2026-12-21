@@ -49,6 +49,7 @@ pub struct FakeHelper {
     pub requests: Vec<HelperRequest>,
     /// Display stills echo no exclusions (the helper could not remove them).
     pub drop_exclusions: bool,
+    pub omit_exclusion: Option<u32>,
     /// Stills come back marked as stream frames.
     pub stills_from_stream: bool,
     pub frame: Option<(u32, u32)>,
@@ -105,7 +106,11 @@ impl CaptureHelper for FakeHelper {
                 });
                 let mut frame = Self::reply(*id, source, filter, png(w, h, 255));
                 if !self.drop_exclusions {
-                    frame.reply.excluded.clone_from(exclude);
+                    frame.reply.excluded = exclude
+                        .iter()
+                        .copied()
+                        .filter(|number| Some(*number) != self.omit_exclusion)
+                        .collect();
                 }
                 frame
             }
@@ -148,6 +153,8 @@ pub struct FakeOs {
     pub displays: Vec<DisplayRecord>,
     pub skylight: Option<FakeSkylight>,
     pub helper: FakeHelper,
+    pub children: Vec<u32>,
+    pub replacement: Option<Vec<u32>>,
 }
 
 impl FakeOs {
@@ -205,6 +212,15 @@ impl CaptureOs for FakeOs {
         self.skylight
             .as_mut()
             .map(|s| s as &mut dyn SkylightCapture)
+    }
+
+    fn helper_pids(&mut self) -> Result<std::collections::BTreeSet<u32>, Refusal> {
+        if self.helper.requests.len() == 1 {
+            if let Some(children) = self.replacement.take() {
+                self.children = children;
+            }
+        }
+        Ok(self.children.iter().copied().collect())
     }
 
     fn helper(&mut self) -> Result<&mut dyn CaptureHelper, CaptureFault> {
