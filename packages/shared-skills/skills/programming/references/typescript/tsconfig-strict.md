@@ -26,7 +26,7 @@ The canonical ultra-strict config. Copy-paste, then add your own paths.
     "moduleResolution": "bundler",
     "verbatimModuleSyntax": true,               // forces `import type` for type-only imports
     "isolatedModules": true,                    // safe for esbuild / swc / Bun transpilation
-    "erasableSyntaxOnly": true,
+    "esModuleInterop": true,
     "resolveJsonModule": true,
 
     // ── Target ───────────────────────────────────────────────

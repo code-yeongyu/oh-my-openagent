@@ -58,7 +58,7 @@ describe("#given a newly scaffolded TypeScript project", () => {
     expect(config.overrides[0].rules["programming/no-em-dash-copy"]).toBe("error")
     const tsconfig = await Bun.file(join(project, "tsconfig.json")).json()
     expect(tsconfig.include).toEqual(["src/**/*.ts", "src/**/*.tsx"])
-    expect(tsconfig.compilerOptions.erasableSyntaxOnly).toBe(true)
+    expect(tsconfig.compilerOptions.jsx).toBe("react-jsx")
   })
 
   test("#when visiting copy offline #then the generated plugin reports em dashes", async () => {

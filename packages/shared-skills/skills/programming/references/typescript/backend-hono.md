@@ -17,7 +17,7 @@
 | `zod` | `^4.6.7` | — | [`colinhacks/zod@v4.6.7`](https://github.com/colinhacks/zod/releases/tag/v4.6.7) (Oct 12, 2026) |
 
 > **Hono v5 peer-dependency note for `hono-openapi@1.6.1`**:
-> - `@scalar/hono-api-reference@0.12.33` (`^4.12.5 || ^5.0.0`) and `@hono/swagger-ui@0.6.3` (`>=4.0.0`) explicitly allow Hono v5.
+> - `@scalar/hono-api-reference@0.12.34` (`^4.12.5 || ^5.0.0`) and `@hono/swagger-ui@0.6.3` (`>=4.0.0`) explicitly allow Hono v5.
 > - `hono-openapi@1.6.1` accepts both Hono v4 and v5, so no peer override is required.
 
 ### `package.json` dependency block
@@ -28,7 +28,7 @@
   "dependencies": {
     "hono": "^5.0.3",
     "hono-openapi": "^1.6.1",
-    "@scalar/hono-api-reference": "^0.12.33",
+    "@scalar/hono-api-reference": "^0.12.34",
     "@hono/swagger-ui": "^0.6.3",
     "zod": "^4.6.7"
   },

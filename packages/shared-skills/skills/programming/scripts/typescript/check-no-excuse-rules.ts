@@ -328,7 +328,7 @@ function analyzeFile(filePath: string, sourceFile: tsTypes.SourceFile): Violatio
     if (ts.isTypeReferenceNode(node) || node.kind === ts.SyntaxKind.AnyKeyword) {
       if (node.kind === ts.SyntaxKind.AnyKeyword && !lineHasOptOut(node)) {
         const parent = node.parent
-        // Skip `as any`; already caught by no-any-assertion.
+        // Skip `as any` — already caught by no-any-assertion
         if (parent && ts.isAsExpression(parent)) {
           // already handled
         } else if (
@@ -372,7 +372,7 @@ function analyzeFile(filePath: string, sourceFile: tsTypes.SourceFile): Violatio
         const stmts = body.statements
 
         if (stmts.length === 0) {
-          // Empty catch swallows everything silently.
+          // Empty catch — swallows everything silently
           const p = pos(node)
           violations.push({
             ruleId: "empty-catch",
@@ -381,7 +381,7 @@ function analyzeFile(filePath: string, sourceFile: tsTypes.SourceFile): Violatio
             message: "empty `catch` block: handle, re-throw, or remove the try/catch",
           })
         } else if (node.variableDeclaration) {
-          // Has a bound variable; check if it is narrowed with instanceof.
+          // Has a bound variable — check if it's narrowed with instanceof
           const varName = node.variableDeclaration.name.getText(sourceFile)
           const blockText = body.getText(sourceFile)
           const hasInstanceof = blockText.includes(`instanceof`)
