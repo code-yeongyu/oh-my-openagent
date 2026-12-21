@@ -8,6 +8,7 @@ import { resolveAgentHome } from "@oh-my-opencode/senpi-task/agent-home"
 import { parseJsoncSafe } from "@oh-my-opencode/utils"
 
 import { ENGINE_DEFAULT_FALLBACK_CHAINS } from "./engine-fallback-chains"
+import { filterAllowedFallbackModelStrings } from "@oh-my-opencode/model-core"
 import type { ConfigFiles, EngineView, FallbackRevertPolicy } from "./types"
 
 /**
@@ -178,7 +179,14 @@ export const isChain = (value: unknown): value is readonly string[] =>
 export function resolvedChains(global: Doc, project: Doc): Readonly<Record<string, readonly string[]>> {
   const configured = valueAt(project, ["retry", "fallbackChains"]) ?? valueAt(global, ["retry", "fallbackChains"])
   if (!isRecord(configured) || !Object.values(configured).every(isChain)) return { ...ENGINE_DEFAULT_FALLBACK_CHAINS }
-  return { ...ENGINE_DEFAULT_FALLBACK_CHAINS, ...(configured as Record<string, readonly string[]>) }
+  const sanitized = Object.fromEntries(
+    Object.entries(configured as Record<string, readonly string[]>).flatMap(([model, chain]) => {
+      const allowedModel = filterAllowedFallbackModelStrings([model])[0]
+      if (allowedModel === undefined) return []
+      return [[allowedModel, filterAllowedFallbackModelStrings(chain)] as const]
+    }),
+  )
+  return { ...ENGINE_DEFAULT_FALLBACK_CHAINS, ...sanitized }
 }
 
 /** The effective engine settings: per key, project over global over the default, a mistyped value as the default. */

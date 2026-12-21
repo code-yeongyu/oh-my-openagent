@@ -50,12 +50,6 @@ export const AGENT_FALLBACK_CHAINS: Readonly<Record<string, readonly DelegateFal
     { providers: ["opencode"], model: LATEST_MODEL_BY_FAMILY.kimiK3, variant: "max" },
   ],
   "plan-reviewer": [
-    { providers: ["chatgpt-subscription", "openai"], model: LATEST_MODEL_BY_FAMILY.gptAstra, variant: "xhigh" },
-    {
-      providers: ["chatgpt-subscription", "openai", "opencode"],
-      model: LATEST_MODEL_BY_FAMILY.gptAstra,
-      variant: "high",
-    },
     {
       providers: ["anthropic-subscription", "anthropic", "github-copilot", "opencode"],
       model: LATEST_MODEL_BY_FAMILY.claudeOpus,
