@@ -27,10 +27,10 @@ func GetUser(id UserID) User { /* ... */ }
 uid := UserID("u-123")
 oid := OrderID("o-456")
 
-GetUser(uid)              // OK
-GetUser(oid)              // cannot use oid (type OrderID) as UserID
-GetUser("u-123")          // untyped string constant is assignable to UserID
-GetUser(UserID("u-123"))  // explicit conversion
+GetUser(uid)              // ✅ OK
+GetUser(oid)              // ❌ cannot use oid (type OrderID) as UserID
+GetUser("u-123")          // compiles: an untyped string constant is assignable to UserID
+GetUser(UserID("u-123"))  // ✅ explicit conversion — accept it
 ```
 
 **Use when**: IDs, opaque tokens, foreign keys, units that share a base primitive.

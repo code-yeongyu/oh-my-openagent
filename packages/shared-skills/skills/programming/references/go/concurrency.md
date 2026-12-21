@@ -298,12 +298,6 @@ atomic.AddInt64(&counter, 1)  // ← rejected
 ## Time — inject a clock for testability
 
 ```go
-import (
-    "testing"
-    "testing/synctest"
-    "time"
-)
-
 type Clock interface {
     Now() time.Time
 }
@@ -311,22 +305,20 @@ type Clock interface {
 type realClock struct{}
 func (realClock) Now() time.Time { return time.Now() }
 
-func TestExpiry(t *testing.T) {
-    synctest.Test(t, func(t *testing.T) {
-        done := make(chan struct{})
-        go func() {
-            time.Sleep(time.Second)
-            close(done)
-        }()
-        synctest.Wait()
-        <-done
-    })
+type Service struct {
+    clock Clock
 }
+
+// Tests
+type fakeClock struct{ now time.Time }
+func (c fakeClock) Now() time.Time { return c.now }
+
+svc := &Service{clock: fakeClock{now: time.Date(2026, 1, 1, 0, 0, 0, 0, time.UTC)}}
 ```
 
 **Never call `time.Now()` in domain or service code.** The `time` package becomes a hidden dependency — tests become flaky, retries become time-of-day-dependent, expirations cannot be tested.
 
-Time-dependent tests run inside `synctest.Test`; time is virtual, timers advance instantly, and `synctest.Wait` settles goroutines. Inject a `Now func() time.Time` only for wall-clock values in domain logic.
+For timers, tickers and sleeps, run the test inside `synctest.Test` (`testing/synctest`): time is virtual there and `synctest.Wait` settles goroutines.
 
 `time.Sleep` in production code is a code smell. Use:
 - `time.NewTicker` for periodic work (and a `<-ctx.Done()` exit).
