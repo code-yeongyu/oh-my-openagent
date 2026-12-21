@@ -37,6 +37,11 @@ pub trait CaptureOs: Send {
     /// # Errors
     /// [`CaptureFault::HelperGone`] when it cannot be started.
     fn helper(&mut self) -> Result<&mut dyn CaptureHelper, CaptureFault>;
+    /// A fresh snapshot of helper owners, including presence surfaces.
+    ///
+    /// # Errors
+    /// Refuses an unavailable or truncated snapshot.
+    fn helper_pids(&mut self) -> Result<std::collections::BTreeSet<u32>, Refusal>;
 }
 
 /// The SkyLight hardware window capture, one window's own pixels, never the pointer.

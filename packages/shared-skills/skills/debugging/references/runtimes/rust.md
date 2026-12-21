@@ -266,9 +266,9 @@ git checkout <file>
 unset RUST_LOG RUST_BACKTRACE
 
 # Kill any rust-gdb/lldb sessions
-pkill -f 'rust-gdb' || true
-pkill -f 'rust-lldb' || true
-pkill -f '^lldb ' || true
+kill <recorded-pid> || true
+kill <recorded-pid> || true
+kill <recorded-pid> || true
 
 # tokio-console binds 6669 by default
 lsof -iTCP:6669 -sTCP:LISTEN -nP 2>/dev/null

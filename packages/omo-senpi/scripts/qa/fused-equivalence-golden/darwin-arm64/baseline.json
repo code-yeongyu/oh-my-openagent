@@ -4,8 +4,8 @@
  },
  "platform": "darwin-arm64",
  "runtimes": {
-  "harness": "node@24.23.0",
-  "child": "bun@1.4.4 @code-yeongyu/senpi@2026.12.17-7 (pinned)"
+  "harness": "node@24.24.0",
+  "child": "bun@1.5.0 @code-yeongyu/senpi@2026.12.21-7 (pinned)"
  },
  "hashes": {
   "driver": "sha256:0678e7e2db72f4ef3bbd1f8c96fc79534306837c14fa33ea7e21fe9159137ee4",

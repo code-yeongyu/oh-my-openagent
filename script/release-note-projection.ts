@@ -92,9 +92,14 @@ export function projectNotes(
       }
       for (const [path, text] of release.writes) expected.set(path, blob(text))
     }
-    // A normal dev commit can introduce new fragments, not edit or resurrect a cut fragment.
-    for (const [path, id] of after) {
-      if (!before.has(path) && !consumed.has(path) && numericFragment.test(path)) expected.set(path, id)
+    // A normal dev commit can add a fragment, and edit or delete (revert) one no cut has claimed. Consumed
+    // fragments and the target cut's own fragments stay fixed, and assembled logs are never touched here.
+    for (const path of new Set([...before.keys(), ...after.keys()])) {
+      if (!numericFragment.test(path) || consumed.has(path)) continue
+      if (before.has(path) && target.source.has(path)) continue
+      const id = after.get(path)
+      if (id) expected.set(path, id)
+      else expected.delete(path)
     }
     requireNotes(expected, after)
     before = after

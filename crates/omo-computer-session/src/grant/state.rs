@@ -13,7 +13,7 @@ use serde_json::{json, Value};
 
 use super::{is_global_target, ForegroundGrant, LeaseHook, NoLeaseHook};
 use crate::consent::{AppTarget, BoundIdentity, Consent, Part};
-use crate::lease::{ControlSlot, Holder, SessionToken, SlotRefusal};
+use crate::lease::{ControlSlot, Holder, SessionToken};
 use crate::mutate::{Refused, TRANSACTION_FAILED};
 use crate::presence::PresenceState;
 use crate::preview::Preview;
@@ -38,7 +38,9 @@ pub struct Control {
     pub(crate) preview: Preview,
     pub(crate) runtime: Option<PathBuf>,
     pub(crate) display_released: bool,
-    pub(crate) lease_epoch: Option<u64>,
+    pub(super) lease: Option<super::origin::Lease>,
+    pub(crate) lease_generation: u64,
+    pub(crate) restoration: super::Restoration,
     pub(crate) clock: MachineClock,
     pub(crate) lease_hook: Box<dyn LeaseHook>,
     /// A-IS-62 rev 5 (R70an C): the hand reads tampered after a refused chord.
@@ -88,7 +90,9 @@ impl Default for Control {
             preview: Preview::default(),
             runtime: None,
             display_released: false,
-            lease_epoch: None,
+            lease: None,
+            lease_generation: 0,
+            restoration: super::Restoration::default(),
             clock: wall_clock(),
             lease_hook: Box::new(NoLeaseHook),
             chord_tamper: ChordTamper::default(),
@@ -236,28 +240,22 @@ impl Control {
             detail: detail.map(Box::new),
             ..refusal.refusal().into()
         };
-        if plan.foreground && !self.slot.is_mine(&self.token) {
-            self.slot
-                .acquire(&self.token)
-                .map_err(|refused| match refused {
-                    SlotRefusal::Held(holder) => {
-                        lease(LeaseRefusal::InputBusy, Some(holder_detail(&holder)))
-                    }
-                    SlotRefusal::LockUnavailable => TRANSACTION_FAILED.into(),
-                })?;
-            if let Err(refusal) = self.presence.begin(backend) {
-                self.slot.release(&self.token);
-                return Err(lease(refusal, None));
-            }
-            self.lease_epoch = Some(stop_epoch);
+        let taking = plan.foreground && !self.slot.is_mine(&self.token);
+        if taking {
+            self.begin_lease(backend, stop_epoch)?;
         }
         let now = self.now_ms();
-        self.reservations
+        let result = self
+            .reservations
             .admit(&self.token, &plan.windows, now)
             .map_err(|refused| match refused {
                 AdmitRefusal::Busy(busy) => lease(LeaseRefusal::Window, Some(busy.detail())),
                 AdmitRefusal::LockUnavailable => TRANSACTION_FAILED.into(),
-            })
+            });
+        if taking && result.is_err() {
+            self.finish_lease(backend, crate::presence::LeaseEnd::Release);
+        }
+        result
     }
 
     /// The call's report went out.

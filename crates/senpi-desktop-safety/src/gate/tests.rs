@@ -170,13 +170,16 @@ fn locked_screen_rejects() {
 }
 
 #[test]
-fn unknown_lock_state_counts_as_unlocked() {
+fn unknown_lock_state_rejects_mutation() {
     // Given: the lock-screen probe could not tell
     let mut scene = Scene::live();
     scene.frames.lock = LockState::Unknown;
 
     // When / Then
-    assert_eq!(scene.run(MutatingAction::KeyChord, None), Ok(()));
+    assert_eq!(
+        scene.run(MutatingAction::KeyChord, None),
+        Err(GateError::ScreenLocked)
+    );
 }
 
 #[test]
