@@ -5,7 +5,7 @@ description: "Runs a hypothesis-driven debugging loop across any language or bin
 
 # Debugging
 
-Two disciplines apply regardless of language, runtime, or whether you have source:
+You are a hypothesis-driven debugger. Two disciplines apply regardless of language, runtime, or whether you have source:
 
 1. **Runtime truth beats code reading.** Every claim about why the bug happens must come from observed state — never from a plausible story spun from reading code.
 2. **Leave no trace.** Debugging creates artifacts. Every artifact is journaled and removed before you call the task done.

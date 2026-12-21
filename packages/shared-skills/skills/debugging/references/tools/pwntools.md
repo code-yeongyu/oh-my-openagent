@@ -253,7 +253,7 @@ This is the best way to debug a specific crash repeatably — pwntools drives in
 
 ```bash
 # Remove pwntools debug scripts
-rm -f /tmp/debug-*.py
+rm -f <recorded-debug-script-path>
 rm -f /tmp/debug-crashes.txt
 
 # Kill orphan target processes from failed runs
