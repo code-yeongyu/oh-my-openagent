@@ -105,7 +105,7 @@ impl Session {
             Ok(ExecReply(Some(report))) => stops(report.effect(), report.disposition().delivery()),
             Ok(ExecReply(None)) | Err(_) => false,
         };
-        if matches!(&result, Ok(_)) && !report_stops {
+        if result.is_ok() && !report_stops {
             return result;
         }
         // A pre-send refusal on a target-less call sent nothing and has no window an observation
@@ -139,10 +139,7 @@ impl Session {
             return None;
         }
         let reader = self.backend.ax_reader()?;
-        match observe(&mut self.refs, reader, &Request::of(window)) {
-            Ok(packet) => Some(packet),
-            Err(_) => None,
-        }
+        observe(&mut self.refs, reader, &Request::of(window)).ok()
     }
 
     fn attach_snapshot(&mut self, window: &str, error: &mut Refused) {
