@@ -16,6 +16,7 @@ on:
 
 permissions:
   contents: read
+  pull-requests: write
 
 concurrency:
   group: ${{ github.workflow }}-${{ github.event.pull_request.number }}
@@ -33,8 +34,13 @@ jobs:
     # The runner of ci.yml senpi-eq (ci-mode's linux_runner), which compares these goldens.
     runs-on: ${{ github.repository == 'code-yeongyu/oh-my-openagent' && (github.event_name != 'pull_request' || github.event.pull_request.head.repo.full_name == github.repository) && 'instabox-large' || 'ubuntu-26.04' }}
     timeout-minutes: 40
+    permissions:
+      contents: read
+      issues: write
+      pull-requests: write
     outputs:
       stale: ${{ steps.goldens.outputs.stale }}
+      changed: ${{ steps.pin.outputs.changed }}
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
@@ -53,6 +59,16 @@ jobs:
           echo "senpi pin: $base -> $head"
           echo "version=$head" >> "$GITHUB_OUTPUT"
           echo "changed=$([ "$base" != "$head" ] && echo true || echo false)" >> "$GITHUB_OUTPUT"
+
+      - name: Hold pin-bump pull request during golden recording
+        if: steps.pin.outputs.changed == 'true'
+        env:
+          GH_TOKEN: ${{ github.token }}
+          PR_NUMBER: ${{ github.event.pull_request.number }}
+        run: |
+          set -euo pipefail
+          gh pr ready "$PR_NUMBER" --undo
+          gh pr edit "$PR_NUMBER" --add-label hold
 
       - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
         if: steps.pin.outputs.changed == 'true'
@@ -133,9 +149,13 @@ jobs:
   push:
     name: commit the re-recorded goldens to the pull request branch
     needs: record
-    if: needs.record.outputs.stale == 'true' && github.event.pull_request.head.repo.full_name == github.repository
+    if: needs.record.outputs.changed == 'true' && github.event.pull_request.head.repo.full_name == github.repository
     runs-on: ubuntu-24.04
     timeout-minutes: 10
+    permissions:
+      contents: read
+      issues: write
+      pull-requests: write
     steps:
       # Contents write only; the token is revoked when the job ends.
       - id: app-token
@@ -152,11 +172,13 @@ jobs:
           token: ${{ steps.app-token.outputs.token }}
 
       - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8
+        if: needs.record.outputs.stale == 'true'
         with:
           name: pin-bump-goldens
           path: ${{ runner.temp }}/goldens
 
       - name: Commit the re-recorded goldens to the pull request branch
+        if: needs.record.outputs.stale == 'true'
         env:
           HEAD_REF: ${{ github.event.pull_request.head.ref }}
         run: |
@@ -171,6 +193,16 @@ jobs:
           git -c user.name="github-actions[bot]" -c user.email="41898282+github-actions[bot]@users.noreply.github.com" \
             commit -m "test: re-record goldens for the senpi pin bump"
           git push origin "HEAD:${HEAD_REF}"
+
+      - name: Release pin-bump hold after committed freshness pass
+        if: needs.record.outputs.changed == 'true'
+        env:
+          GH_TOKEN: ${{ github.token }}
+          PR_NUMBER: ${{ github.event.pull_request.number }}
+        run: |
+          set -euo pipefail
+          gh pr edit "$PR_NUMBER" --remove-label hold
+          gh pr ready "$PR_NUMBER"
 
       # Inline, not .github/scripts/write-job-summary.sh: this job holds the App token and runs no file from the branch.
       - name: Write job summary
