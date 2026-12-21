@@ -39,4 +39,25 @@ admit_release_source() {
     echo "::error::The prepared source must be a stamp whose first parent is ${SOURCE_SHA}."
     exit 1
   fi
+  # #17328 (REG-007): refuse to start a new cut while an earlier published release tag that has not
+  # landed on origin/dev yet already consumed any pending changelog fragment on SOURCE_SHA.
+  if [ -z "${PREPARED_RELEASE_SHA:-}" ] && [ "${LAZYCODEX_ONLY:-}" != true ]; then
+    local pending_fragments tag stamp deleted overlap
+    pending_fragments="$(git ls-tree -r --name-only "$SOURCE_SHA" -- changes/unreleased | grep -E '^changes/unreleased/[0-9]+\.md$' | sort || true)"
+    if [ -n "$pending_fragments" ]; then
+      while IFS= read -r tag; do
+        [ -n "$tag" ] || continue
+        [[ "$tag" =~ ^v[0-9]+\.[0-9]+\.[0-9]+(-[0-9A-Za-z.-]+)?$ ]] || continue
+        stamp="$(git rev-parse --verify "refs/tags/${tag}^{commit}" 2>/dev/null || true)"
+        [ -n "$stamp" ] || continue
+        deleted="$(git diff-tree -r --no-renames --diff-filter=D --name-only --no-commit-id "$stamp" -- changes/unreleased | grep -E '^changes/unreleased/[0-9]+\.md$' | sort || true)"
+        [ -n "$deleted" ] || continue
+        overlap="$(comm -12 <(printf '%s\n' "$pending_fragments") <(printf '%s\n' "$deleted") || true)"
+        if [ -n "$overlap" ]; then
+          echo "::error::Refusing release cut on ${SOURCE_SHA}: unlanded release tag ${tag} (${stamp}) already consumed pending changelog fragment(s): $(printf '%s' "$overlap" | tr '\n' ' ')."
+          exit 1
+        fi
+      done < <(git tag --no-merged origin/dev --list 'v*')
+    fi
+  fi
 }
