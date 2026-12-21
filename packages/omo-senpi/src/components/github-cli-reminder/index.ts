@@ -10,6 +10,7 @@ import { GENERAL_GUIDANCE, githubSdkGuidanceData } from "./detect"
 
 const TICK = String.fromCharCode(96)
 const CHECKED_TOOLS: ReadonlySet<string> = new Set(["bash", "powershell", "eval"])
+const CELL_CALL_PREFIX = "codemode-"
 const GH_WORD = /(?:^|[^\w.-])gh(?:\.exe)?(?![\w.-])/
 
 interface ShellToolResult {
@@ -75,10 +76,14 @@ function asShellToolResult(payload: unknown): ShellToolResult | undefined {
   const toolName = payload["toolName"]
   const input = payload["input"]
   if (typeof toolName !== "string" || !CHECKED_TOOLS.has(toolName) || !isRecord(input)) return undefined
+  if (runsInsideCell(payload["toolCallId"])) return undefined
   const text = input[toolName === "eval" ? "code" : "command"]
   if (typeof text !== "string" || !GH_WORD.test(text)) return undefined
   const content = Array.isArray(payload["content"]) ? payload["content"].filter(isRecord) : []
   return { toolName, input, content }
+}
+function runsInsideCell(toolCallId: unknown): boolean {
+  return typeof toolCallId === "string" && toolCallId.startsWith(CELL_CALL_PREFIX)
 }
 function sessionListsGithubSkill(pi: SenpiExtensionAPI): boolean {
   return (

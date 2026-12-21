@@ -328,6 +328,17 @@ describe("omo-senpi github-cli-reminder component", () => {
     expect(text).toContain("/tmp/skills/github/scripts/sdk.ts")
   })
 
+  it("#given a gh call made from inside an eval cell #when the inner result arrives #then the cell's own output stays untouched", async () => {
+    const pi = await setup()
+    const inner = await dispatchResult(pi, { ...bashResult("gh pr view 5"), toolCallId: "codemode-1f0c" })
+    const outer = await dispatchResult(
+      pi,
+      evalResult('const r = await tool.bash({ command: "gh pr view 5" }); print(r.text)'),
+    )
+    expect(inner).toBeUndefined()
+    expect(outer?.content.at(-1)?.text).toContain("RUNNING `gh pr view`")
+  })
+
   it("#given every emitted reminder #when checked #then it contains only ASCII characters", async () => {
     const pi = await setup()
     for (const command of ["gh pr view 1", "gh pr create", "gh run view 1", "gh issue view 1"]) {
