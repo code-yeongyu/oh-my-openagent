@@ -752,9 +752,10 @@ describe("macOS and Windows runner switches (#16412, #16742)", () => {
     const workflow = workflows.get("computer-live-windows-lease.yml")
     if (workflow === undefined) throw new Error("computer-live-windows-lease.yml missing")
     const dispatch = workflow.on ?? workflow.true
-    const inputs = isRecord(dispatch) && isRecord(dispatch["workflow_dispatch"])
-      ? dispatch["workflow_dispatch"]["inputs"]
-      : undefined
+    const inputs =
+      isRecord(dispatch) && isRecord(dispatch["workflow_dispatch"])
+        ? dispatch["workflow_dispatch"]["inputs"]
+        : undefined
     if (!isRecord(inputs) || !isRecord(inputs["run_placement_reader"]))
       throw new Error("run_placement_reader input missing")
     expect(inputs["run_placement_reader"]["default"]).toBe(false)
