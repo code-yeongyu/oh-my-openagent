@@ -118,9 +118,11 @@ async function runControlledExitOne(
   return await withTimeout(outcome, name)
 }
 
-afterEach(() => {
+function releaseFixtures(): void {
   for (const directory of directories.splice(0)) rmSync(directory, { recursive: true, force: true })
-})
+}
+
+afterEach(releaseFixtures)
 
 describe("bounded sg NDJSON runner", () => {
   it("#given complete chunked NDJSON #when sg exits #then every record is parsed", async () => {
@@ -354,6 +356,30 @@ describe("bounded sg NDJSON runner", () => {
     },
     4_000,
   )
+
+  it("#given a hung child still running #when the fixtures are released #then the child ends before its directory is removed", async () => {
+    const { directory, executable, fixture } = fixtureRunner()
+    const marker = join(directory, "teardown-child")
+    const ready = waitForFile(directory, "teardown-child.ready")
+    const running = spawnSgRunner({
+      sgPath: executable,
+      args: [fixture, "hang", marker],
+      workdir: directory,
+      timeoutMs: 5_000,
+    })
+    const settled = running.then(
+      () => undefined,
+      (error: unknown) => error,
+    )
+    await ready
+    const pid = Number(readFileSync(`${marker}.pid`, "utf8"))
+
+    await releaseFixtures()
+
+    expect(existsSync(directory)).toBe(false)
+    expect(() => process.kill(pid, 0)).toThrow()
+    await withTimeout(settled, "released child settlement")
+  }, 4_000)
 
   it.skipIf(process.platform === "win32")(
     "#given a hung child #when the whole-call budget expires #then timeout termination is bounded",
