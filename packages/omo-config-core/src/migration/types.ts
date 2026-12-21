@@ -157,38 +157,26 @@ export const DEFAULT_MIGRATION_PROCESS: MigrationProcess = {
   pid: process.pid,
 }
 
-export const DEFAULT_MIGRATION_FILE_SYSTEM: MigrationFileSystem = {
-  ...DEFAULT_WRITE_FILE_SYSTEM,
-  removeIfContentsMatchSync: (path: string, expected: string): boolean => {
-    const tombstone = `${path}.removing-${randomUUID()}`
-    try {
-      DEFAULT_WRITE_FILE_SYSTEM.renameSync(path, tombstone)
-    } catch (error) {
-      if (error instanceof Error && Reflect.get(error, "code") === "ENOENT") return false
-      throw error
-    }
-    if (DEFAULT_WRITE_FILE_SYSTEM.readFileSync(tombstone, "utf-8") === expected) {
-      DEFAULT_WRITE_FILE_SYSTEM.unlinkSync(tombstone)
-      return true
-    }
-    try {
-      linkSync(tombstone, path)
-    } catch (error) {
-      if (!(error instanceof Error) || Reflect.get(error, "code") !== "EEXIST") throw error
-    } finally {
-      DEFAULT_WRITE_FILE_SYSTEM.unlinkSync(tombstone)
-    }
-    return false
-  },
-  replaceIfContentsMatchSync: (path: string, expected: string, content: string): boolean => {
-    const tombstone = `${path}.replacing-${randomUUID()}`
-    try {
-      DEFAULT_WRITE_FILE_SYSTEM.renameSync(path, tombstone)
-    } catch (error) {
-      if (error instanceof Error && Reflect.get(error, "code") === "ENOENT") return false
-      throw error
-    }
-    if (DEFAULT_WRITE_FILE_SYSTEM.readFileSync(tombstone, "utf-8") !== expected) {
+export type MigrationFileSystemHooks = {
+  readonly beforeRestore?: (path: string, operation: "remove-mismatch" | "replace-mismatch" | "replace-publish") => void
+}
+
+export function createMigrationFileSystem(hooks?: MigrationFileSystemHooks): MigrationFileSystem {
+  return {
+    ...DEFAULT_WRITE_FILE_SYSTEM,
+    removeIfContentsMatchSync: (path: string, expected: string): boolean => {
+      const tombstone = `${path}.removing-${randomUUID()}`
+      try {
+        DEFAULT_WRITE_FILE_SYSTEM.renameSync(path, tombstone)
+      } catch (error) {
+        if (error instanceof Error && Reflect.get(error, "code") === "ENOENT") return false
+        throw error
+      }
+      if (DEFAULT_WRITE_FILE_SYSTEM.readFileSync(tombstone, "utf-8") === expected) {
+        DEFAULT_WRITE_FILE_SYSTEM.unlinkSync(tombstone)
+        return true
+      }
+      hooks?.beforeRestore?.(path, "remove-mismatch")
       try {
         linkSync(tombstone, path)
       } catch (error) {
@@ -197,15 +185,40 @@ export const DEFAULT_MIGRATION_FILE_SYSTEM: MigrationFileSystem = {
         DEFAULT_WRITE_FILE_SYSTEM.unlinkSync(tombstone)
       }
       return false
-    }
-    DEFAULT_WRITE_FILE_SYSTEM.writeFileSync(tombstone, content, "utf-8")
-    try {
-      linkSync(tombstone, path)
-    } catch (error) {
-      if (!(error instanceof Error) || Reflect.get(error, "code") !== "EEXIST") throw error
-    } finally {
-      DEFAULT_WRITE_FILE_SYSTEM.unlinkSync(tombstone)
-    }
-    return true
-  },
+    },
+    replaceIfContentsMatchSync: (path: string, expected: string, content: string): boolean => {
+      const tombstone = `${path}.replacing-${randomUUID()}`
+      try {
+        DEFAULT_WRITE_FILE_SYSTEM.renameSync(path, tombstone)
+      } catch (error) {
+        if (error instanceof Error && Reflect.get(error, "code") === "ENOENT") return false
+        throw error
+      }
+      if (DEFAULT_WRITE_FILE_SYSTEM.readFileSync(tombstone, "utf-8") !== expected) {
+        hooks?.beforeRestore?.(path, "replace-mismatch")
+        try {
+          linkSync(tombstone, path)
+        } catch (error) {
+          if (!(error instanceof Error) || Reflect.get(error, "code") !== "EEXIST") throw error
+        } finally {
+          DEFAULT_WRITE_FILE_SYSTEM.unlinkSync(tombstone)
+        }
+        return false
+      }
+      DEFAULT_WRITE_FILE_SYSTEM.writeFileSync(tombstone, content, "utf-8")
+      hooks?.beforeRestore?.(path, "replace-publish")
+      let published = false
+      try {
+        linkSync(tombstone, path)
+        published = true
+      } catch (error) {
+        if (!(error instanceof Error) || Reflect.get(error, "code") !== "EEXIST") throw error
+      } finally {
+        DEFAULT_WRITE_FILE_SYSTEM.unlinkSync(tombstone)
+      }
+      return published
+    },
+  }
 }
+
+export const DEFAULT_MIGRATION_FILE_SYSTEM: MigrationFileSystem = createMigrationFileSystem()

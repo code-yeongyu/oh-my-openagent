@@ -1,5 +1,5 @@
 #!/usr/bin/env node
-// omo-codex-install:c70f211c80d8fe240da979c0dc40e393410a5981fb444da4dfd8203e53564860:368e50807d49f40f7e5f794bac4ee61ec4513a467085fdf34034c5a8a56cb3a0
+// omo-codex-install:2aff1b960162ba5b13353bea098fcabcf820663bf1972b892185ff3fa73b892f:5a9353c33d57a674dcf1e01f006bab7ae69da029c2e28106f8b7afef68ebd04d
 var __esm = (fn, res, err) => () => {
   if (fn)
     try {
@@ -9343,23 +9343,8 @@ var init_merge2 = () => {};
 // packages/omo-config-core/src/migration/types.ts
 import { linkSync } from "node:fs";
 import { randomUUID } from "node:crypto";
-var DEFAULT_MIGRATION_PROCESS, DEFAULT_MIGRATION_FILE_SYSTEM;
-var init_types3 = __esm(() => {
-  init_writer2();
-  DEFAULT_MIGRATION_PROCESS = {
-    isAlive: (pid) => {
-      try {
-        process.kill(pid, 0);
-        return true;
-      } catch (error) {
-        if (!(error instanceof Error))
-          throw error;
-        return Reflect.get(error, "code") !== "ESRCH";
-      }
-    },
-    pid: process.pid
-  };
-  DEFAULT_MIGRATION_FILE_SYSTEM = {
+function createMigrationFileSystem(hooks) {
+  return {
     ...DEFAULT_WRITE_FILE_SYSTEM,
     removeIfContentsMatchSync: (path, expected) => {
       const tombstone = `${path}.removing-${randomUUID()}`;
@@ -9374,6 +9359,7 @@ var init_types3 = __esm(() => {
         DEFAULT_WRITE_FILE_SYSTEM.unlinkSync(tombstone);
         return true;
       }
+      hooks?.beforeRestore?.(path, "remove-mismatch");
       try {
         linkSync(tombstone, path);
       } catch (error) {
@@ -9394,6 +9380,7 @@ var init_types3 = __esm(() => {
         throw error;
       }
       if (DEFAULT_WRITE_FILE_SYSTEM.readFileSync(tombstone, "utf-8") !== expected) {
+        hooks?.beforeRestore?.(path, "replace-mismatch");
         try {
           linkSync(tombstone, path);
         } catch (error) {
@@ -9405,17 +9392,38 @@ var init_types3 = __esm(() => {
         return false;
       }
       DEFAULT_WRITE_FILE_SYSTEM.writeFileSync(tombstone, content, "utf-8");
+      hooks?.beforeRestore?.(path, "replace-publish");
+      let published = false;
       try {
         linkSync(tombstone, path);
+        published = true;
       } catch (error) {
         if (!(error instanceof Error) || Reflect.get(error, "code") !== "EEXIST")
           throw error;
       } finally {
         DEFAULT_WRITE_FILE_SYSTEM.unlinkSync(tombstone);
       }
-      return true;
+      return published;
     }
   };
+}
+var DEFAULT_MIGRATION_PROCESS, DEFAULT_MIGRATION_FILE_SYSTEM;
+var init_types3 = __esm(() => {
+  init_writer2();
+  DEFAULT_MIGRATION_PROCESS = {
+    isAlive: (pid) => {
+      try {
+        process.kill(pid, 0);
+        return true;
+      } catch (error) {
+        if (!(error instanceof Error))
+          throw error;
+        return Reflect.get(error, "code") !== "ESRCH";
+      }
+    },
+    pid: process.pid
+  };
+  DEFAULT_MIGRATION_FILE_SYSTEM = createMigrationFileSystem();
 });
 
 // packages/omo-config-core/src/migration/journal.ts
@@ -19708,7 +19716,7 @@ var package_default;
 var init_package = __esm(() => {
   package_default = {
     name: "@oh-my-opencode/omo-codex",
-    version: "5.1.169",
+    version: "5.1.171",
     type: "module",
     private: true,
     description: "Codex harness adapter for oh-my-openagent. Vendored Codex plugin namespace (omo) + TypeScript installer + telemetry.",
