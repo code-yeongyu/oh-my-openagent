@@ -3,6 +3,7 @@
 //! table, the code-identity binding of every per-app entry, denial memory and the per-app stop.
 //! The foreground grant and its lease are `crate::grant` and `crate::lease`.
 
+mod admission;
 mod denied;
 mod identity;
 mod memory;
@@ -13,6 +14,7 @@ mod view;
 #[cfg(test)]
 mod tests;
 
+pub use admission::{EvalAdmission, EvalOperation, EvalRequest};
 pub use denied::{denied_app_seeds, is_denied_app};
 pub use identity::{Binding, BoundIdentity, IdentityChanged, IDENTITY_UNAVAILABLE};
 pub use memory::{Memory, Part};

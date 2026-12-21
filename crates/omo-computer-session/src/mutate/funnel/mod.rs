@@ -69,13 +69,27 @@ impl Session {
         let target = super::record::target_id(&mutation.call.target);
         let attempted = match self.admit_mutation(mutation) {
             Ok((plan, call)) => {
-                let attempted = self.send_mutation(call);
+                let attempted = self.send_mutation(call, plan.foreground);
+                if plan.foreground && attempted.result.is_ok() {
+                    self.funnel.control.renew(self.backend.as_ref());
+                }
                 // Even a refusal after commit must report the reservation.
                 self.funnel.control.reported(&plan);
                 attempted
             }
             Err(refused) => Attempted::before_send(refused),
         };
+        if let Err(error) = &attempted.result {
+            use crate::presence::LeaseEnd;
+            use omo_computer_core::error::EngineCode;
+            if self.funnel.control.presence.is_shown() {
+                match error.refusal.code {
+                    EngineCode::Suspended => self.end_lease(LeaseEnd::Stop),
+                    EngineCode::UserIntervened => self.end_lease(LeaseEnd::Takeover),
+                    _ => {}
+                }
+            }
+        }
         self.cell_result(target, attempted.result, attempted.sent)
     }
 }

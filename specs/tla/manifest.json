@@ -2,6 +2,16 @@
   "version": 1,
   "models": [
     {
+      "id": "post-mutation-formatter",
+      "spec": "specs/tla/post-mutation-formatter.tla.ts",
+      "watch": [
+        "packages/omo-senpi/src/components/formatter/formatter.ts",
+        "packages/omo-senpi/src/components/post-mutation/post-mutation.ts",
+        "packages/omo-senpi/src/components/formatter/formatter.test.ts"
+      ],
+      "description": "Preserve newer edits after failed formatter rollback and skip no-formatter pre-check I/O"
+    },
+    {
       "id": "config-migration-lock",
       "spec": "specs/tla/config-migration-lock.tla.ts",
       "watch": [
@@ -411,6 +421,29 @@
         "script/qa/computer/probes/hosted-macos-live-pid-route-rule.test.ts"
       ],
       "description": "P2 pid-route verdict: a reaching control, proven off-Space placement and a complete measured matrix gate CONFIRMS; incomplete matrices stay UNMEASURED"
+    },
+    {
+      "id": "computer-lease-origin",
+      "spec": "specs/tla/computer-lease-origin.tla.ts",
+      "watch": [
+        "crates/omo-computer-session/src/grant/origin.rs",
+        "crates/omo-computer-session/src/grant/origin_tests.rs",
+        "crates/omo-computer-session/src/grant/origin_restore_tests.rs",
+        "crates/omo-computer-session/src/grant/origin_lifecycle_tests.rs",
+        "crates/omo-computer-session/src/mutate/funnel/readmit.rs",
+        "crates/omo-computer-session/src/mutate/funnel/send.rs",
+        "crates/omo-computer-session/src/mutate/funnel/last_pass.rs"
+      ],
+      "description": "Foreground lease origin snapshots, verified activation, restore reporting and idle re-acquisition"
+    },
+    {
+      "id": "computer-eval-admission-replay",
+      "spec": "specs/tla/computer-eval-admission-replay.tla.ts",
+      "watch": [
+        "crates/omo-computer-session/src/consent/admission/mod.rs",
+        "crates/omo-computer-session/src/consent/admission/tests.rs"
+      ],
+      "description": "Host-owned eval admission validates replay sequence and target resolution before committing or releasing a foreground lease"
     }
   ]
 }

@@ -1,111 +1,189 @@
-// #17548 / #17355. Computer-use foreground lease origin, Space visit, restore, 10s idle expiry, and preview cancel.
-// Models:
-//   - crates/omo-computer-session/src/grant/origin.rs (Control::begin_lease, visit, finish_lease, Lease::restore)
-//   - crates/omo-computer-session/src/grant/preview.rs (pending preview discard on lease end)
-//
-// Bounds:
-//   space in {"S1", "S2", "S3"}
-//   frontWin in {"W_user", "W_target", "W_other"}
-//   idleTicks in 0..2 (2 represents the 10_000 ms AFTER_REPORT_MS expiry)
+// A foreground lease snapshots the desktop origin (focus and two display Spaces).
+// Only a verified activation advances `expected`; a restore that still writes a component
+// reports restored/failed, never user_moved_on; idle expiry during the call unwinds the lease,
+// and the call must re-acquire and visit again before it can send.
+type Val = "base" | "lease" | "user"
+type Phase = "start" | "held" | "visited" | "unwound" | "sent" | "refused" | "done"
+type Status = "none" | "restored" | "failed" | "user_moved_on"
 
-type Space = "S1" | "S2" | "S3"
-type Win = "W_user" | "W_target" | "W_other"
-type RestoreStatus = "none" | "restored" | "user_moved_on" | "failed"
+let phase: Phase = "start"
+let frontOrig: Val = "base"
+let frontExp: Val = "base"
+let frontObs: Val = "base"
+let keyOrig: Val = "base"
+let keyExp: Val = "base"
+let keyObs: Val = "base"
+let d1Orig: Val = "base"
+let d1Exp: Val = "base"
+let d1Obs: Val = "base"
+let d2Orig: Val = "base"
+let d2Exp: Val = "base"
+let d2Obs: Val = "base"
+let idle = false
+let visitAttempted = false
+let unverified = false
+let visitedInLease = false
+let reacquired = false
+let sent = false
+let focusAttempted = false
+let focusSucceeded = false
+let focusStatus: Status = "none"
+let spaceAttempted = false
+let spaceSucceeded = false
+let spaceStatus: Status = "none"
+let userFront = false
+let userSpace = false
 
-let currentSpace: Space = "S1"
-let frontWin: Win = "W_user"
-let leaseActive = false
-let originSpace: Space = "S1"
-let originWin: Win = "W_user"
-let visitVerified = false
-let idleTicks: 0 | 1 | 2 = 0
-let userMovedSpace = false
-let userMovedFront = false
-let previewActive = false
-let lastSpaceRestore: RestoreStatus = "none"
-let lastFocusRestore: RestoreStatus = "none"
-let overwroteUserMove = false
+function snapshot() {
+  frontOrig = frontObs
+  frontExp = frontObs
+  keyOrig = keyObs
+  keyExp = keyObs
+  d1Orig = d1Obs
+  d1Exp = d1Obs
+  d2Orig = d2Obs
+  d2Exp = d2Obs
+  idle = false
+  visitAttempted = false
+  unverified = false
+  visitedInLease = false
+  sent = false
+  focusAttempted = false
+  focusSucceeded = false
+  focusStatus = "none"
+  spaceAttempted = false
+  spaceSucceeded = false
+  spaceStatus = "none"
+  userFront = false
+  userSpace = false
+}
 
-function endLeaseInternal(): void {
-  leaseActive = false
-  previewActive = false
-  idleTicks = 0
-  if (userMovedSpace) {
-    lastSpaceRestore = "user_moved_on"
+/** @fair */
+export function acquire() {
+  if (phase !== "start") return
+  snapshot()
+  reacquired = false
+  phase = "held"
+}
+
+export function visit(verified: boolean, spaceLanded: boolean) {
+  if (phase !== "held" || visitAttempted) return
+  visitAttempted = true
+  frontObs = "lease"
+  keyObs = "lease"
+  if (spaceLanded) {
+    d1Obs = "lease"
+    d2Obs = "lease"
+  }
+  if (!verified) {
+    unverified = true
+    return
+  }
+  unverified = false
+  frontExp = "lease"
+  keyExp = "lease"
+  if (spaceLanded) {
+    d1Exp = "lease"
+    d2Exp = "lease"
+    visitedInLease = true
+    phase = "visited"
+  }
+}
+
+export function moveFront() {
+  if (phase !== "visited" || sent) return
+  frontObs = "user"
+  userFront = true
+}
+
+export function moveSpace() {
+  if (phase !== "visited" || sent) return
+  d1Obs = "user"
+  userSpace = true
+}
+
+export function idlePasses() {
+  if (phase !== "held" && phase !== "visited" && phase !== "sent") return
+  idle = true
+}
+
+// A readmit during the call reconciles the idle window and ends the lease.
+export function readmit(restoreOk: boolean) {
+  if (!idle || (phase !== "held" && phase !== "visited")) return
+  finish(restoreOk)
+  phase = "unwound"
+}
+
+export function reacquire() {
+  if (phase !== "unwound" || reacquired) return
+  snapshot()
+  reacquired = true
+  phase = "held"
+}
+
+export function refuse() {
+  if (phase !== "unwound" || !reacquired) return
+  phase = "refused"
+}
+
+export function send() {
+  if (phase !== "visited" || idle || sent) return
+  sent = true
+  phase = "sent"
+}
+
+export function release(restoreOk: boolean) {
+  if (phase !== "held" && phase !== "visited" && phase !== "sent") return
+  finish(restoreOk)
+  phase = "done"
+}
+
+function finish(restoreOk: boolean) {
+  const focusAttempt = (frontObs === frontExp && frontOrig !== frontObs) || (keyObs === keyExp && keyOrig !== keyObs)
+  const focusMoved = frontObs !== frontExp || keyObs !== keyExp
+  const spaceAttempt = (d1Obs === d1Exp && d1Orig !== d1Obs) || (d2Obs === d2Exp && d2Orig !== d2Obs)
+  const spaceMoved = d1Obs !== d1Exp || d2Obs !== d2Exp
+  focusAttempted = focusAttempt
+  focusSucceeded = focusAttempt && restoreOk
+  if (focusAttempt) {
+    focusStatus = restoreOk ? "restored" : "failed"
+    if (restoreOk && frontObs === frontExp && frontOrig !== frontObs) frontObs = frontOrig
+    if (restoreOk && keyObs === keyExp && keyOrig !== keyObs) keyObs = keyOrig
+  } else if (focusMoved) {
+    focusStatus = "user_moved_on"
   } else {
-    currentSpace = originSpace
-    lastSpaceRestore = "restored"
+    focusStatus = "none"
   }
-  if (userMovedFront) {
-    lastFocusRestore = "user_moved_on"
+  spaceAttempted = spaceAttempt
+  spaceSucceeded = spaceAttempt && restoreOk
+  if (spaceAttempt) {
+    spaceStatus = restoreOk ? "restored" : "failed"
+    if (restoreOk && d1Obs === d1Exp && d1Orig !== d1Obs) d1Obs = d1Orig
+    if (restoreOk && d2Obs === d2Exp && d2Orig !== d2Obs) d2Obs = d2Orig
+  } else if (spaceMoved) {
+    spaceStatus = "user_moved_on"
   } else {
-    frontWin = originWin
-    lastFocusRestore = "restored"
-  }
-  if ((userMovedSpace && lastSpaceRestore === "restored") || (userMovedFront && lastFocusRestore === "restored")) {
-    overwroteUserMove = true
+    spaceStatus = "none"
   }
 }
 
-export function acquireLeaseAndVisit(targetSpace: Space, osSwitchesSpace: boolean): void {
-  if (leaseActive) return
-  originSpace = currentSpace
-  originWin = frontWin
-  userMovedSpace = false
-  userMovedFront = false
-  idleTicks = 0
-  if (targetSpace !== currentSpace) {
-    if (!osSwitchesSpace) {
-      visitVerified = false
-      return
-    }
-    currentSpace = targetSpace
-  }
-  frontWin = "W_target"
-  leaseActive = true
-  visitVerified = true
-  previewActive = true
-}
+export const unverifiedKeepsExpected = () =>
+  !unverified || (frontExp === frontOrig && keyExp === keyOrig && d1Exp === d1Orig && d2Exp === d2Orig)
 
-export function userChangesSpaceDuringLease(nextSpace: Space): void {
-  if (!leaseActive || nextSpace === currentSpace) return
-  currentSpace = nextSpace
-  userMovedSpace = true
-}
+export const restoreIsReported = () =>
+  (!focusAttempted || focusStatus !== "user_moved_on") &&
+  (!spaceAttempted || spaceStatus !== "user_moved_on") &&
+  (!focusAttempted || focusStatus === (focusSucceeded ? "restored" : "failed")) &&
+  (!spaceAttempted || spaceStatus === (spaceSucceeded ? "restored" : "failed"))
 
-export function userChangesFrontDuringLease(nextWin: Win): void {
-  if (!leaseActive || nextWin === frontWin) return
-  frontWin = nextWin
-  userMovedFront = true
-}
+export const restoreLeavesOwnedOrigin = () =>
+  (!focusAttempted ||
+    !focusSucceeded ||
+    ((frontObs !== frontExp || frontObs === frontOrig) && (keyObs !== keyExp || keyObs === keyOrig))) &&
+  (!spaceAttempted ||
+    !spaceSucceeded ||
+    ((d1Obs !== d1Exp || d1Obs === d1Orig) && (d2Obs !== d2Exp || d2Obs === d2Orig)))
 
-export function tickIdle(): void {
-  if (!leaseActive) return
-  if (idleTicks < 2) {
-    idleTicks = (idleTicks + 1) as 0 | 1 | 2
-  }
-  if (idleTicks === 2) {
-    endLeaseInternal()
-  }
-}
+export const userMovesArePreserved = () => (!userFront || frontObs === "user") && (!userSpace || d1Obs === "user")
 
-export function endLeaseExplicit(): void {
-  if (!leaseActive) return
-  endLeaseInternal()
-}
-
-export function neverOverwriteUserMove(): boolean {
-  return !overwroteUserMove
-}
-
-export function noPreviewLeakWhenLeaseInactive(): boolean {
-  return leaseActive || !previewActive
-}
-
-export function leaseAlwaysHasVerifiedVisit(): boolean {
-  return !leaseActive || visitVerified
-}
-
-export function idleNeverExceedsCapWhileActive(): boolean {
-  return !leaseActive || idleTicks < 2
-}
+export const sendRequiresVisit = () => !sent || visitedInLease
