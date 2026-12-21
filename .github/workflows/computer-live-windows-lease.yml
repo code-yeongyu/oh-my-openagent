@@ -91,7 +91,7 @@ jobs:
           name: windows-lease-ledger
           path: ${{ runner.temp }}/lease.tsv
           if-no-files-found: error
-      - name: Reject missing measurements and verdict changes
+      - name: Reject incomplete measurements and baseline verdict drift
         shell: bash
         run: bun "$GRADER" compare "$BASELINE" "$RUNNER_TEMP/lease.tsv"
       - name: Write job summary
@@ -99,4 +99,4 @@ jobs:
         shell: bash
         run: |
           echo '### Windows lease comparison: ${{ job.status }}' >> "$GITHUB_STEP_SUMMARY"
-          echo 'Review the windows-lease-ledger artifact and both raw fact files. A match checks drift only.' >> "$GITHUB_STEP_SUMMARY"
+          echo 'Review the windows-lease-ledger artifact and both raw fact files. An UNMEASURED baseline row promotes to the fresh measured verdict; a committed measured verdict must match.' >> "$GITHUB_STEP_SUMMARY"

@@ -40,3 +40,4 @@ These checks show which faults the finite graphs detect. They do not prove sourc
 | `task-steering-combined` | One send and one later FIFO arrival. | Erase earlier admitted work. |
 | `task-isolation-combined` | One isolated child and two possible apply callers. | Keep capacity after completion. |
 | `memory-subscription-stream` | Two subscriptions, two remote edits and one possible inbound failure. | Omit the initial pull when already connected. |
+| `computer-windows-lease-verdict` | One capture-exclusion observation set and one fresh ledger measured against a committed baseline. | Drop the pre-affinity visibility guard or treat an UNMEASURED baseline as a drift failure. |

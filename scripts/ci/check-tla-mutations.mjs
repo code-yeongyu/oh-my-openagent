@@ -195,6 +195,20 @@ const faults = {
       "beginCycle",
     ],
   ],
+  "computer-windows-lease-verdict": [
+    [
+      'if (p !== "visible" || c !== "ok") verdict = "UNMEASURED"',
+      'if (c !== "ok") verdict = "UNMEASURED"',
+      "unrenderedGradesUnmeasured",
+      "captureVerdict",
+    ],
+    [
+      'else if (baseline === "unmeasured") outcome = "promote"',
+      'else if (baseline === "unmeasured") outcome = "fail"',
+      "completeFirstRunNeverFails",
+      "compareFresh",
+    ],
+  ],
 }
 
 const { models } = JSON.parse(readFileSync("specs/tla/manifest.json", "utf8"))
