@@ -56,11 +56,19 @@ fn session_locked(session: Option<&CFDictionary<CFType, CFType>>) -> CoreResult<
     if let Some(locked) = value.downcast_ref::<CFBoolean>() {
         return Ok(locked.as_bool());
     }
-    match value.downcast_ref::<CFNumber>().and_then(CFNumber::as_i64) {
-        Some(1) => Ok(true),
-        Some(0) => Ok(false),
-        _ => Err(DesktopError::internal("macOS session lock marker is invalid")),
+    if let Some(number) = value.downcast_ref::<CFNumber>() {
+        // `CFNumberGetValue` truncates floats, so 0.5 would read as 0 (unlocked);
+        // a float marker is never a valid binary lock value.
+        if number.is_float_type() {
+            return Err(DesktopError::internal("macOS session lock marker is invalid"));
+        }
+        return match number.as_i64() {
+            Some(1) => Ok(true),
+            Some(0) => Ok(false),
+            _ => Err(DesktopError::internal("macOS session lock marker is invalid")),
+        };
     }
+    Err(DesktopError::internal("macOS session lock marker is invalid"))
 }
 
 fn finite(value: f64, name: &str) -> CoreResult<i32> {
@@ -95,7 +103,9 @@ mod tests {
         assert!(matches!(read(&CFNumber::new_i32(1)), Ok(true)));
         assert!(matches!(read(&CFNumber::new_i32(0)), Ok(false)));
         assert!(read(&CFNumber::new_i32(2)).is_err());
+        assert!(read(&CFNumber::new_f64(1.0)).is_err());
         assert!(read(&CFNumber::new_f64(0.5)).is_err());
+        assert!(read(&CFNumber::new_f64(0.0)).is_err());
         assert!(read(&CFString::from_str("false")).is_err());
     }
 }
