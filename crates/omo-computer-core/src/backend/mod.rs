@@ -217,6 +217,31 @@ pub trait Backend: Send {
     fn settle_source(&mut self) -> Option<Box<dyn SettleSource>> {
         None
     }
+
+    fn window_route_facts(
+        &self,
+        _window: &str,
+        _points: &[crate::params::Point],
+    ) -> WindowRouteFacts {
+        WindowRouteFacts::default()
+    }
+
+    /// The last input hit a childless suspect viewport with no redraw or other change.
+    fn quiet_suspect(&self, _window: &str) -> bool {
+        false
+    }
+}
+
+/// Additional facts a backend can prove for this window and the requested points.
+#[derive(Debug, Clone, Copy, Default)]
+pub struct WindowRouteFacts {
+    pub raises_window: bool,
+    pub opens_surface: bool,
+    pub cross_window: bool,
+    /// The backend can establish the exact key window as part of background delivery.
+    pub key_primeable: bool,
+    /// Confirmed within the app, even if another app is frontmost.
+    pub key_window: bool,
 }
 
 /// The accessibility half of a backend.

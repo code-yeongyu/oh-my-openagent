@@ -329,6 +329,7 @@ jobs:
           # (https://docs.github.com/en/rest/actions/workflows#create-a-workflow-dispatch-event), so the run is known by id.
           run_id="$(gh api --method POST "repos/${GH_REPO}/actions/workflows/publish.yml/dispatches" -f ref=dev \
             -f 'inputs[channel]=beta' -f 'inputs[bump]=patch' -f "inputs[source_sha]=${HEAD_SHA}" \
+            -f 'inputs[skip_omo_ai]=true' \
             -F return_run_details=true --jq '.workflow_run_id // empty')"
           echo "Beta release dispatched for ${HEAD_SHA}."
           if ! [[ "$run_id" =~ ^[0-9]+$ ]]; then

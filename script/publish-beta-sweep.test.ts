@@ -320,3 +320,19 @@ describe.skipIf(POSIX_WORKFLOW_ONLY)(
     )
   },
 )
+
+describe("automated beta omo-ai skip guard (#17457)", () => {
+  test("dispatches automated beta with skip_omo_ai=true", () => {
+    const run = step("beta-from-green-dev", "dispatch").run
+    expect(run).toContain("-f 'inputs[channel]=beta'")
+    expect(run).toContain("-f 'inputs[skip_omo_ai]=true'")
+  })
+
+  test("keeps manual workflow_dispatch skip_omo_ai default false and stable guard", () => {
+    expect(workflow.on.workflow_dispatch.inputs.skip_omo_ai.default).toBe(false)
+    const guard =
+      job("release-metadata").steps.find((candidate) => candidate.name === "Refuse unsafe omo-ai skip modes")?.run ?? ""
+    expect(guard).toContain('[ "${CHANNEL:-stable}" = "beta" ]')
+    expect(guard).toContain("must not publish latest or move get.omo.dev")
+  })
+})

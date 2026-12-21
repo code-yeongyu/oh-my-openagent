@@ -1,0 +1,2 @@
+// omo:5H30FnKn_nmRkfQGXBntDu7Sl9N3aX0PjGTR37joQag:EROh2sletoBx31T_yqOXUxfI_2I2x27zg3k713iWqqY
+import{homedir as o}from"node:os";import*as r from"node:path";function e(r=process.env,e=process.platform){return("win32"===e?r.USERPROFILE:r.HOME)||o()}var n="OMO_HOME";function t(o=process.env,t=e(o),s=r){let p=o[n]?.trim();return p?s.resolve(p):s.join(t,".omo")}export{e as D,t as J,n as Ss};

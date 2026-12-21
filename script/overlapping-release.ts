@@ -132,7 +132,11 @@ export function projectRelease(git: Git, stamp: string, base: string, tag: strin
   const projection = projectNotes(target.cut, tree(start), history, blobs)
   const baseVersion = version(git, base)
   const older = Bun.semver.order(tag.slice(1), baseVersion) < 0
-  if (projection.remaining.length === 0 && !older) throw new Error(`no remaining notes for ${tag} on ${baseVersion}`)
+  // Fail closed when no fragment coverage exists. A duplicate cut whose fragments are all proven covered
+  // by an already-landed release on base (#17328) is returned for planLandings to retire instead of wedging.
+  if (projection.remaining.length === 0 && !older && projection.coverage.length === 0) {
+    throw new Error(`no remaining notes for ${tag} on ${baseVersion}`)
+  }
   return { ...projection, older, baseVersion }
 }
 

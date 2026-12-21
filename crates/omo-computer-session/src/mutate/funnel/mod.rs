@@ -36,6 +36,7 @@ struct Admitted<'a> {
     /// Object mode's pause ceiling, also used for the last takeover check.
     pausing: Option<u64>,
     route: Route,
+    escalation: Option<omo_computer_core::report::Escalation>,
 }
 
 impl Session {
