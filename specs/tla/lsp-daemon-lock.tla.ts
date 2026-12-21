@@ -1,94 +1,54 @@
-// #17503. The model includes both the fixed protocol and the exact empty-lock fault.
-type LockState = "absent" | "empty" | "complete" | "tombstone"
-const FIXED_PROTOCOL = true
-let lock: LockState = "absent"
-let nonce: "none" | "A" | "B" = "none"
-let stagedA = false
-let ownerA = false
-let ownerB = false
-let deadA = false
-let emptyAReaped = false
+// #17503. A single mutation guard covers stale reaping and publication.
+const GUARDED_PROTOCOL = true
+let lock: "absent" | "B" | "C" = "absent"
+let guard = false
+let snapshotB = false
+let tombstoneB = false
+let bBelieves = false
+let cBelieves = false
 
-export function aStageCompleteRecord() {
-  if (lock !== "absent" || stagedA) return
-  stagedA = true
+export function acquireMutationGuard() {
+  if (guard) return
+  guard = true
 }
 
-export function aPublishWithLink() {
-  if (!stagedA || lock !== "absent") return
-  stagedA = false
-  lock = "complete"
-  nonce = "A"
-  ownerA = true
+export function bPublishes() {
+  if (guard || lock !== "absent") return
+  lock = "B"
+  bBelieves = true
 }
 
-export function bAcquireWhenPublished() {
-  if (lock !== "absent") return
-  lock = "complete"
-  nonce = "B"
-  ownerB = true
+export function xSnapshotsDeadB() {
+  if (lock !== "B" || !bBelieves) return
+  snapshotB = true
 }
 
-export function aReleaseByNonce() {
-  if (!ownerA || lock !== "complete" || nonce !== "A") return
+export function xReapsB() {
+  if (!snapshotB || lock !== "B") return
+  if (GUARDED_PROTOCOL ? !guard : guard) return
   lock = "absent"
-  nonce = "none"
-  ownerA = false
+  tombstoneB = true
+  // B still believes it owns the lock while the reaper verifies its tombstone.
 }
 
-export function markADead() {
-  if (!ownerA) return
-  deadA = true
+export function cPublishesDuringTombstone() {
+  if (guard || !tombstoneB || lock !== "absent") return
+  lock = "C"
+  cBelieves = true
 }
 
-export function reapAByRename() {
-  if (lock !== "complete" || nonce !== "A" || !deadA) return
-  lock = "tombstone"
-  ownerA = false
-  nonce = "A"
+export function xVerifiesAndFinishes() {
+  if (!tombstoneB) return
+  if (lock === "C") return
+  tombstoneB = false
+  lock = "B"
 }
 
-export function bAcquiresDuringTombstone() {
-  if (lock !== "tombstone") return
-  lock = "complete"
-  nonce = "B"
-  ownerB = true
+export function releaseMutationGuard() {
+  if (!guard || tombstoneB) return
+  guard = false
 }
 
-export function restoreTombstoneWithoutOverwrite() {
-  if (lock !== "tombstone" || nonce !== "A") return
-  // linkSync(tombstone, lockPath) refuses when B already published the path.
-  nonce = "none"
-  lock = "absent"
-}
-
-// Mutation-only actions model the original open(wx) -> writeSync window.
-export function buggyCreateEmptyLock() {
-  if (FIXED_PROTOCOL || lock !== "absent") return
-  lock = "empty"
-  nonce = "none"
-}
-
-export function buggyReapEmptyLock() {
-  if (FIXED_PROTOCOL || lock !== "empty") return
-  lock = "absent"
-  emptyAReaped = true
-}
-
-export function buggyWriteAAfterReap() {
-  if (FIXED_PROTOCOL || !emptyAReaped || lock !== "complete") return
-  ownerA = true
-  nonce = "A"
-  ownerA = true
-}
-
-export function buggyBPublishesAfterReap() {
-  if (FIXED_PROTOCOL || lock !== "absent") return
-  lock = "complete"
-  nonce = "B"
-  ownerB = true
-}
-
-export const atMostOneDaemonOwner = () => !(ownerA && ownerB)
-export const completeRecordsHaveOwners = () => lock !== "complete" || ownerA || ownerB
-export const liveNonceIsUnique = () => !ownerA || nonce === "A"
+export const atMostOneDaemonOwner = () => !(bBelieves && cBelieves)
+export const publishedPathMatchesOwner = () => lock !== "B" || bBelieves
+export const guardDoesNotLoseLiveOwner = () => !guard || !cBelieves
