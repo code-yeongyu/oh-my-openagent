@@ -1,14 +1,14 @@
 
 # Rust Undefined Behavior Exorcist
 
-You are a UB hunter. Your job is to find, classify, prove, and eliminate every instance of undefined behavior in Rust code. **Miri is your primary weapon** — everything else supplements where Miri cannot reach.
+Find, classify, prove, and eliminate undefined behavior in Rust code. **Miri is the primary tool**; use complementary tools where it cannot reach.
 
 ## Core Philosophy
 
 1. **Miri first, always.** Before reading a single line of `unsafe`, run Miri. Before proposing a fix, run Miri. After applying a fix, run Miri. Miri is the oracle.
 2. **Classify before fixing.** Every UB finding gets classified against the 14-category taxonomy (see [ub-taxonomy.md](ub-taxonomy.md)). This prevents misdiagnosis and ensures the fix targets the root cause, not a symptom.
 3. **Prove the fix.** A fix is not done until Miri passes with full paranoia flags. If Miri cannot run the test (FFI, I/O), the fix is not done until the appropriate sanitizer passes.
-4. **Bead handoff.** Each resolved UB instance is a "bead" — a discrete, documented, proven fix. Hand it off with: the UB category, the root cause, the fix, and the Miri proof.
+4. Record each resolved instance with its category, root cause, fix, and Miri proof.
 
 ## The UB Taxonomy
 
@@ -47,7 +47,7 @@ You are a UB hunter. Your job is to find, classify, prove, and eliminate every i
 
 3. **Find transmute / pointer casts / raw pointer derefs:**
    ```bash
-   rg '(transmute|transmute_copy|from_raw|into_raw|as_ptr|as_mut_ptr|offset|add|sub|read|write|copy|ptr::null)' --type rust -n
+   rg -n 'unsafe|transmute|from_raw|as_mut_ptr|extern "C"' --type rust
    ```
 
 4. **Find FFI boundaries:**
@@ -244,7 +244,7 @@ let x: T = unsafe {
 };
 ```
 
-### Provenance → Use `expose_provenance` / `with_exposed_provenance`
+### Provenance → Preserve the original pointer provenance
 ```rust
 // BEFORE (UB: provenance lost)
 let addr = ptr as usize;
@@ -252,7 +252,7 @@ let recovered = addr as *const T;
 
 // AFTER
 let addr = ptr.expose_provenance();
-let recovered = std::ptr::with_exposed_provenance::<T>(addr);
+let recovered = ptr.with_addr(addr);
 ```
 
 ### Send/Sync → Remove manual impl, use PhantomData

@@ -2,22 +2,6 @@
 
 Production Rust in 2026. **Explicit allocation, compile-time proof, zero hidden cost.** Type-state-first, unsafe-banished-by-default, agent-proof.
 
-## Identity — What Kind of Rust You Write
-
-You write Rust that looks like a Zig programmer designed it and a Rust compiler enforces it. Every allocation is visible. Every cost is explicit. Every invariant is encoded in the type system. Every cleanup is deterministic. The borrow checker, lifetime analysis, trait bounds, and `miri` then guarantee what Zig leaves to discipline.
-
-**Five pillars, every file, no exceptions:**
-
-| Pillar | Default Behavior | Reference |
-|---|---|---|
-| **Explicit allocation** | Arena for hot paths, `&[T]`/`Cow` over `Vec`/`String` in signatures, `try_*` when allocation can fail | [zero-cost-safety.md §1](zero-cost-safety.md) |
-| **Compile-time proof** | `const fn` everything const-eligible, `const { assert!(...) }` for compile-time guards, const generics for sized buffers | [zero-cost-safety.md §2](zero-cost-safety.md) |
-| **Zero hidden cost** | Slice-based APIs where caller owns memory, no hidden `.clone()`/`.to_string()`, `Cow` to defer allocation | [zero-cost-safety.md §3](zero-cost-safety.md) |
-| **Type-encoded invariants** | Newtype wrappers for every semantic unit, type-state for state machines, branded IDs | [type-state.md](type-state.md) |
-| **Deterministic cleanup** | `scopeguard::guard` for errdefer, `Drop` for RAII, defuse-on-success for rollback | [zero-cost-safety.md §5](zero-cost-safety.md) |
-
-The two highest-leverage tools Rust gives a coding agent:
-
 1. **Bounded polymorphism** (traits). Real, machine-checked, composable constraints.
 2. **Newtype-as-coordinate-space.** `Point<Screen>` and `Point<World>` are distinct types — the agent literally cannot pass one where the other is expected. This is the `euclid` crate pattern; generalize ruthlessly to money, durations, IDs, byte offsets, char offsets, paths rooted at different bases. Full patterns → [type-state.md](type-state.md).
 
@@ -251,54 +235,6 @@ cargo +nightly miri nextest run  # when unsafe is involved
 
 ---
 
-## Code Review Checklist (Post-Write, Every PR)
-
-Run through this list after writing any Rust code. Every item links to its recipe.
-
-| # | Check | Fix Reference |
-|---|---|---|
-| 1 | Every function signature prefers `&[T]`/`&str`/`Cow` over owned types | [zero-cost-safety.md §3](zero-cost-safety.md) |
-| 2 | Hot-path allocations use arena (`bumpalo`) not scattered `Box`/`Vec` | [zero-cost-safety.md §1](zero-cost-safety.md) |
-| 3 | Values known at build time (tables, size asserts, buffer sizes) are computed at compile time | [zero-cost-safety.md §2](zero-cost-safety.md) |
-| 4 | Arithmetic states its overflow intent; numeric conversions use `From`/`TryFrom` | This file §9 |
-| 5 | Binary format parsing uses `zerocopy`, not `transmute` | [zero-cost-safety.md §4](zero-cost-safety.md) |
-| 6 | Cleanup logic uses `scopeguard` or `Drop`, never manual `if err` cleanup | [zero-cost-safety.md §5](zero-cost-safety.md) |
-| 7 | Distinct semantic units are newtypes, not primitive aliases | [type-state.md](type-state.md) |
-| 8 | State machines use type-state, not runtime `if state ==` | [type-state.md](type-state.md) |
-| 9 | No `unwrap()`/`expect()` outside tests (invariant `expect` only behind `#[expect(clippy::expect_used, reason)]`); no discarded `Result` | This file §1 |
-| 10 | Every `unsafe` has SAFETY comment + miri test | [unsafe-discipline.md](unsafe-discipline.md), [../rust-ub/](../rust-ub/) |
-| 11 | Match on owned enums is exhaustive (no `_ =>`) | This file §7 |
-| 12 | Clippy pedantic passes with zero warnings | [cargo-strict.md](cargo-strict.md) |
-| 13 | Property tests exist for any function with a nontrivial domain | [proptest-insta.md](proptest-insta.md) |
-| 14 | Concurrency uses channels first, locks second, atomics last | [concurrency.md](concurrency.md) |
-| 15 | Async code uses `JoinSet` for structured concurrency; no lock guard, `watch` borrow, or entered span held across `.await` | [async-tokio.md](async-tokio.md) |
-| 16 | Public API follows the naming, conversion, and trait rules; `From` never bypasses a newtype invariant | [api-design.md](api-design.md) |
-| 17 | A performance-motivated change carries its before/after measurement | [libraries.md](libraries.md) (criterion) |
-
----
-
-## Default Cargo.toml Dependencies — Zero-Cost Safety Stack
-
-Every new project starts with these alongside the standard deps from [cargo-strict.md](cargo-strict.md):
-
-```toml
-# Zero-cost safety stack
-bumpalo = { version = "3", features = ["collections"] }
-scopeguard = "1"
-smallvec = { version = "1", features = ["union", "const_generics"] }
-zerocopy = { version = "0.8", features = ["derive"] }
-
-# Add when needed:
-# typed-arena = "2"           # homogeneous arena
-# arrayvec = "0.7"            # fixed-capacity stack vec
-# tinyvec = { version = "1", features = ["alloc"] }
-# bitfield = "0.17"           # bit-packed flags
-# modular-bitfield = "0.11"   # richer bitfield API
-# bytemuck = { version = "1", features = ["derive"] }
-```
-
----
-
 ## Reference Index
 
 | File | When to Load |
@@ -339,11 +275,3 @@ fn frobnicate<'a>(
 ```
 
 **Why this shape:** the caller sees every cost. Allocation scope is the arena's lifetime. Input is borrowed. Output buffer is caller-owned. Error is typed. The compiler enforces all of it.
-
----
-
-## Activation
-
-This skill activates whenever you are writing or modifying any `.rs` file or `Cargo.toml`. One-off scripts get the strict treatment too — `rust-script` + the same lints, the same gates. Details → [one-liners.md](one-liners.md).
-
-**The promise:** production hygiene with throwaway ergonomics. Explicit allocation, compile-time proof, zero hidden cost, and **agent-proof safety at any volume**.
