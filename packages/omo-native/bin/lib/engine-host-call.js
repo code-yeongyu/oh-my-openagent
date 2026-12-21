@@ -1,11 +1,10 @@
 import { spawnSync } from "node:child_process"
-import { join } from "node:path"
 import { senpiEnvironment } from "./engine-environment.js"
 import { ensureEnginePrepared, preparePluginLaunchSpec } from "./engine-prepare.js"
-import { packageManifest, packageRoot, resolveSenpi, updateTarget } from "./package-paths.js"
+import { nativePluginRoot, packageManifest, resolveSenpi, updateTarget } from "./package-paths.js"
 
 export function preparedSenpi() {
-  preparePluginLaunchSpec({ pluginRoot: join(packageRoot, "plugin") })
+  preparePluginLaunchSpec({ pluginRoot: nativePluginRoot() })
   const senpi = resolveSenpi()
   ensureEnginePrepared({
     senpiRoot: senpi.packageRoot,

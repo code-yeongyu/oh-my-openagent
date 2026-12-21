@@ -11,10 +11,10 @@
 
 import { mkdtempSync, rmSync, writeFileSync } from "node:fs"
 import { tmpdir } from "node:os"
-import { join, resolve } from "node:path"
+import { join, relative, resolve } from "node:path"
 import { pathToFileURL } from "node:url"
-import { packageRoot } from "./package-paths.js"
 import { finding } from "./diagnostics-findings.js"
+import { nativePluginRoot } from "./package-paths.js"
 
 export const COVERAGE_RUNTIME = join("plugin", "runtime", "category-coverage", "index.js")
 
@@ -49,8 +49,8 @@ function extensionProviders(register, cwd) {
   return providers
 }
 
-async function loadRuntime() {
-  return import(pathToFileURL(join(packageRoot, COVERAGE_RUNTIME)).href)
+export async function loadCoverageRuntime(pluginRoot) {
+  return import(pathToFileURL(join(pluginRoot, relative("plugin", COVERAGE_RUNTIME))).href)
 }
 
 /**
@@ -111,7 +111,7 @@ export async function engineAvailableModels(input) {
  * @returns {Promise<CategoryCoverage>}
  */
 export async function categoryCoverage(input) {
-  const runtime = await (input.loadRuntime ?? loadRuntime)()
+  const runtime = await (input.loadRuntime?.() ?? loadCoverageRuntime(nativePluginRoot(input.env)))
   return runtime.categoryCoverage({
     models: input.models,
     cwd: input.cwd,
@@ -195,6 +195,7 @@ export function coverageSummaryItems(coverage) {
  *   agentDir: string,
  *   cwd?: string,
  *   env?: Record<string, string | undefined>,
+ *   pluginRoot?: string,
  *   loadEngine?: () => Promise<any>,
  *   loadRuntime?: () => Promise<any>,
  * }} DoctorCoverageOptions
@@ -204,7 +205,8 @@ export function coverageSummaryItems(coverage) {
 export async function doctorCoverageFindings(options) {
   try {
     // The runtime first: a payload without it fails fast, before the engine import.
-    const runtime = await (options.loadRuntime ?? loadRuntime)()
+    const runtime = await (options.loadRuntime?.() ??
+      loadCoverageRuntime(options.pluginRoot ?? nativePluginRoot(options.env)))
     const cwd = options.cwd ?? process.cwd()
     const models = await engineAvailableModels({ agentDir: options.agentDir, cwd, loadEngine: options.loadEngine })
     const coverage = await categoryCoverage({
@@ -240,7 +242,7 @@ export async function setupCoverage(input) {
   try {
     const { credentials, providers, modelChoices } = input.plans
     if (credentials.malformed || providers.models.malformed) return undefined
-    const runtime = await (input.loadRuntime ?? loadRuntime)()
+    const runtime = await (input.loadRuntime?.() ?? loadCoverageRuntime(nativePluginRoot(input.env, input.home)))
     const authEntries = { ...credentials.current.entries }
     for (const item of [...credentials.result.additions, ...providers.result.keys])
       authEntries[item.provider] ??= { type: "api_key", key: item.key }

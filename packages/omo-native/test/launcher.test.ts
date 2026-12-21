@@ -1,7 +1,9 @@
 import { afterEach, describe, expect, test } from "bun:test"
 import {
+  chmodSync,
   cpSync,
   existsSync,
+  lstatSync,
   mkdirSync,
   mkdtempSync,
   readFileSync,
@@ -495,6 +497,67 @@ await runLauncher(["say", "hi"])
         expect(argv[0]).toBe("--extension")
         expect(JSON.parse(env.SENPI_BRAND ?? "{}").extensions).toEqual([argv[1]])
       })
+
+      test.skipIf(process.platform === "win32")(
+        "#given a secure root-owned install #when host ensure runs #then the engine receives a private spec (#9620)",
+        () => {
+          const fixture = createFixture({ installLayout: "npm" })
+          const installedPlugin = join(fixture.packageRoot, "plugin")
+          const installedSpec = join(installedPlugin, "daemon-launch-spec.json")
+          const agentDir = join(fixture.root, "agent")
+          const cache = join(agentDir, "native-plugin")
+          const manifest =
+            '{"spec_version":1,"core":{"session_runtime":"in-process","multi_session":true,"extensions":["."]},"tunables":{"idleExitMs":900000,"coldStart":"transient"},"env":{}}\n'
+          writeFile(installedSpec, manifest)
+          chmodSync(installedSpec, 0o644)
+          const preload = join(fixture.root, "ownership.mjs")
+          // Root ownership is the only simulated property. The launcher reads and copies the real payload.
+          writeFile(
+            preload,
+            `
+import fs from "node:fs"
+import { syncBuiltinESMExports } from "node:module"
+import { sep } from "node:path"
+const installed = ${JSON.stringify(installedPlugin)}
+const cache = ${JSON.stringify(cache)}
+const uid = process.getuid() || 1001
+process.getuid = () => uid
+const lstat = fs.lstatSync
+fs.lstatSync = (path, ...args) => {
+  const entry = lstat(path, ...args)
+  if (path === installed || path.startsWith(installed + sep)) entry.uid = 0
+  if (path === cache || path.startsWith(cache + sep)) entry.uid = uid
+  return entry
+}
+syncBuiltinESMExports()
+`,
+          )
+          const result = spawnSync(
+            "node",
+            ["--import", preload, fixture.launcher, "host", "ensure", "--socket", join(fixture.root, "other.sock")],
+            {
+              cwd: fixture.root,
+              encoding: "utf8",
+              env: {
+                PATH: process.env.PATH,
+                HOME: fixture.root,
+                OMO_CODING_AGENT_DIR: agentDir,
+                CAPTURE_FILE: fixture.captureFile,
+                OMO_RUNTIME: "node",
+              },
+            },
+          )
+
+          expect(result.status, result.stderr).toBe(0)
+          const { argv, env } = capture(fixture)
+          const selectedSpec = argv[argv.indexOf("--launch-spec") + 1]
+          expect(selectedSpec).toStartWith(`${cache}/`)
+          expect(readFileSync(selectedSpec, "utf8")).toBe(manifest)
+          expect(lstatSync(selectedSpec).mode & 0o777).toBe(0o600)
+          expect(lstatSync(installedSpec).mode & 0o777).toBe(0o644)
+          expect(JSON.parse(env.SENPI_BRAND ?? "{}").extensions).toEqual([dirname(selectedSpec)])
+        },
+      )
 
       // The launcher may re-exec itself under bun; whichever runtime wins, the engine must be told
       // about it so it never flips back and spawns a second interpreter of its own. Both spellings

@@ -1,13 +1,8 @@
-import { join } from "node:path"
-import { pathToFileURL } from "node:url"
+import { COVERAGE_RUNTIME, loadCoverageRuntime } from "./category-coverage.js"
 import { finding } from "./diagnostics-findings.js"
-import { packageManifest, packageRoot } from "./package-paths.js"
+import { nativePluginRoot, packageManifest, packageRoot } from "./package-paths.js"
 
-export const COMPUTER_USE_RUNTIME = join("plugin", "runtime", "category-coverage", "index.js")
-
-async function loadRuntime() {
-  return import(pathToFileURL(join(packageRoot, COMPUTER_USE_RUNTIME)).href)
-}
+export const COMPUTER_USE_RUNTIME = COVERAGE_RUNTIME
 
 const level = (ok) => (ok ? "ok" : "warn")
 
@@ -149,7 +144,8 @@ export function computerUseFindings(report) {
 
 export async function doctorComputerUseFindings(options = {}) {
   try {
-    const runtime = await (options.loadRuntime ?? loadRuntime)()
+    const runtime = await (options.loadRuntime?.() ??
+      loadCoverageRuntime(options.pluginRoot ?? nativePluginRoot(options.env)))
     const report = await runtime.computerUseDoctorReport({
       cwd: options.cwd ?? process.cwd(),
       env: options.env ?? process.env,

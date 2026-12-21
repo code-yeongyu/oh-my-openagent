@@ -2,8 +2,26 @@ import { existsSync, readFileSync } from "node:fs"
 import { userHomeDir } from "./agent-dir.js"
 import { basename, dirname, join, parse } from "node:path"
 import { fileURLToPath } from "node:url"
+import { canonicalAgentDir } from "./agent-dir.js"
+import { createPluginRootSelection } from "./plugin-root-selection.js"
 
 export const packageRoot = fileURLToPath(new URL("../..", import.meta.url))
+
+const pluginSelections = new Map()
+
+export function nativePluginSelection(env = process.env, home) {
+  const cacheRoot = join(canonicalAgentDir(env, home), "native-plugin")
+  let select = pluginSelections.get(cacheRoot)
+  if (select === undefined) {
+    select = createPluginRootSelection(join(packageRoot, "plugin"), cacheRoot)
+    pluginSelections.set(cacheRoot, select)
+  }
+  return select()
+}
+
+export function nativePluginRoot(env = process.env, home) {
+  return nativePluginSelection(env, home).root
+}
 
 export function readJson(path) {
   return JSON.parse(readFileSync(path, "utf8"))

@@ -22,7 +22,7 @@ import { withHerdrAgentHint } from "./herdr-agent-hint.js"
 import { version } from "./install-calls.js"
 import { withPinnedColdStart } from "./pinned-session-host.js"
 import { isEngineProtocolMode } from "./mode-flags.js"
-import { packageRoot, releaseBanner, updateTarget } from "./package-paths.js"
+import { nativePluginRoot, packageRoot, releaseBanner, updateTarget } from "./package-paths.js"
 import { runSelfUpdate } from "./self-update.js"
 import { isSelfUpdate } from "./update-args.js"
 import { readSetupSuggestionCache, spawnSetupSuggestionRefresh } from "./setup-detect-cache.js"
@@ -30,12 +30,11 @@ import { refuseRetiredCommand } from "./retired-command.js"
 
 // A memory-sync launch reaches the engine through this entry, which claims before senpi's CLI loads (#11997).
 const ENGINE_BOOT_ENTRY = join(packageRoot, "bin", "lib", "engine-boot.js")
-const DEVICE_ACCOUNT_SIDECAR = join(packageRoot, "plugin", "extensions", "omo-device-account.js")
 
 /** Whether a launch that hands down a private-descriptor table claims memory sync at boot (the sidecar's gate). */
-async function bootsWithMemorySyncClaim(args, env) {
+async function bootsWithMemorySyncClaim(sidecarPath, args, env) {
   try {
-    const { claimsMemorySyncAtBoot } = await import(pathToFileURL(DEVICE_ACCOUNT_SIDECAR).href)
+    const { claimsMemorySyncAtBoot } = await import(pathToFileURL(sidecarPath).href)
     // spawnNode starts the engine entry on this runtime without exec arguments; engine-boot.js checks again in-process.
     return launchClaimsMemorySyncAtBoot(args, env, claimsMemorySyncAtBoot, { execArgv: [], versions: process.versions })
   } catch (error) {
@@ -48,8 +47,9 @@ async function bootsWithMemorySyncClaim(args, env) {
 }
 
 async function spawnSenpi(args, withExtension, captureStdout = false, operatorAgentDir = undefined) {
+  const pluginRoot = nativePluginRoot()
   const senpi = preparedSenpi()
-  const finalArgs = withExtension ? ["--extension", join(packageRoot, "plugin"), ...args] : args
+  const finalArgs = withExtension ? ["--extension", pluginRoot, ...args] : args
   const engineEnv = senpiEnvironment(senpi.packageRoot)
   const env = operatorAgentDir === undefined ? engineEnv : withPinnedColdStart(engineEnv, operatorAgentDir)
   if (withExtension) withHerdrAgentHint(env, args)
@@ -62,9 +62,10 @@ async function spawnSenpi(args, withExtension, captureStdout = false, operatorAg
       // A failed replacement still uses the signal-aware child path below.
     }
   }
+  const sidecarPath = join(pluginRoot, "extensions", "omo-device-account.js")
   const childArgs =
-    handoff !== undefined && (await bootsWithMemorySyncClaim(finalArgs, handoff.env))
-      ? [ENGINE_BOOT_ENTRY, senpi.cliPath, ...finalArgs]
+    handoff !== undefined && (await bootsWithMemorySyncClaim(sidecarPath, finalArgs, handoff.env))
+      ? [ENGINE_BOOT_ENTRY, sidecarPath, senpi.cliPath, ...finalArgs]
       : [senpi.cliPath, ...finalArgs]
   if (captureStdout) {
     // The descriptors are the private-fd contract's (capturedStdoutHandoff); only reading stdout needs this child.
@@ -124,7 +125,7 @@ function setupSuggestionForLaunch() {
 }
 
 export function rollbackMigrateCall(request) {
-  const runtime = join(packageRoot, "plugin", "runtime", "rollback-migrate.js")
+  const runtime = join(nativePluginRoot(), "runtime", "rollback-migrate.js")
   const result = spawnSync(process.execPath, [runtime], {
     encoding: "utf8",
     input: JSON.stringify(request),
@@ -155,7 +156,7 @@ export async function runLauncher(args = process.argv.slice(2)) {
     process.exitCode = await runThreadCommand(args.slice(1), {
       engine: { run: engineHostCall },
       reinstall: `Reinstall omo with: ${updateTarget().command}, then retry.`,
-      pluginRoot: join(packageRoot, "plugin"),
+      pluginRoot: nativePluginRoot(),
       agentDir: canonicalAgentDir(),
       env: process.env,
       cwd: process.cwd(),
@@ -172,7 +173,7 @@ export async function runLauncher(args = process.argv.slice(2)) {
       engine: { run: engineHostCall },
       observe: observeProductHost,
       migration: { run: rollbackMigrateCall },
-      pluginRoot: join(packageRoot, "plugin"),
+      pluginRoot: nativePluginRoot(),
       agentDir: canonicalAgentDir(),
       env: process.env,
       stdout: process.stdout,
@@ -190,7 +191,7 @@ export async function runLauncher(args = process.argv.slice(2)) {
   }
   if (command === "doctor") {
     // Doctor is a launch too: it reports only what the launch-time preparation could not fix.
-    preparePluginLaunchSpec({ pluginRoot: join(packageRoot, "plugin") })
+    preparePluginLaunchSpec({ pluginRoot: nativePluginRoot() })
     if (args[1] === "--models") {
       process.exitCode = await runDoctorModels(args.slice(2), { agentDir: canonicalAgentDir() })
       return
@@ -220,13 +221,13 @@ export async function runLauncher(args = process.argv.slice(2)) {
       env: process.env,
       stdout: process.stdout,
       stderr: process.stderr,
-      readActivity: await sessionActivityReader(join(packageRoot, "plugin")),
+      readActivity: await sessionActivityReader(nativePluginRoot()),
     })
     return
   }
   // One-shot engine commands go over unchanged: the engine dispatches them on argv[0] (#9572).
   if (isEngineCommand(args)) {
-    const pluginRoot = join(packageRoot, "plugin")
+    const pluginRoot = nativePluginRoot()
     const launch = withProductLaunchSpec(args, pluginRoot)
     const agentDir = canonicalAgentDir()
     if (operatorHostLaunch(args, agentDir)) {

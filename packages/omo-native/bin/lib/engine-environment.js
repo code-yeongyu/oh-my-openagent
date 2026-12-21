@@ -4,6 +4,7 @@ import { canonicalAgentDir, ensureAgentDir } from "./agent-dir.js"
 import { OMO_BRAND_LOGO } from "./brand-logo.generated.js"
 import { HERDR_AGENT_MARKER } from "./herdr-agent-hint.js"
 import {
+  nativePluginRoot,
   nearestNodeBin,
   packageManifest,
   packageRoot,
@@ -16,9 +17,8 @@ import {
 // environment prefix is read first, what goes on the wire, and which channel to check for
 // updates. The engine consumes this once and scrubs it, so nested engine processes are
 // unaffected.
-function pluginChangelogSource() {
+function pluginChangelogSource(pluginRoot) {
   try {
-    const pluginRoot = join(packageRoot, "plugin")
     const changelogPath = join(pluginRoot, "CHANGELOG.md")
     if (!existsSync(changelogPath)) return undefined
     const version = readJson(join(pluginRoot, "package.json")).version
@@ -30,9 +30,10 @@ function pluginChangelogSource() {
 
 function brandProfile() {
   const update = updateTarget()
+  const pluginRoot = nativePluginRoot()
   // The changelog source is advisory: a missing plugin manifest or file must disable
   // startup notes, never fail the launch.
-  const changelog = pluginChangelogSource()
+  const changelog = pluginChangelogSource(pluginRoot)
   return {
     name: "OmO",
     logo: OMO_BRAND_LOGO,
@@ -48,7 +49,7 @@ function brandProfile() {
     ...(changelog ? { changelog } : {}),
     // The plugin spawnSenpi prepends with --extension: the engine's own, never a user flag an attaching start
     // could not apply to a host-held session (#14465).
-    extensions: [join(packageRoot, "plugin")],
+    extensions: [pluginRoot],
     update: {
       packageName: "omo-ai",
       distTag: releaseChannel(),
