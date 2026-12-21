@@ -33,6 +33,9 @@ pub const NOT_OPEN: Refusal = Refusal::bare(EngineCode::Closed);
 pub const POINT_REQUIRED: Refusal = Refusal::bare(EngineCode::InvalidTarget);
 
 pub(crate) struct Opened {
+    pub(crate) toolkit_routes:
+        omo_computer_core::settings::ExactKeyTable<omo_computer_core::settings::ToolkitClass>,
+    pub(crate) key_priming: bool,
     pub(crate) cursor: Option<crate::presence::reports::Publisher>,
     pub(crate) report_mode: ReportMode,
     pub(crate) tag: u64,
@@ -82,6 +85,15 @@ impl Session {
         self.opened = None;
         self.guard.open(policy, HostAdditions::default())?;
         self.opened = Some(Opened {
+            toolkit_routes: request
+                .config
+                .as_ref()
+                .and_then(|c| c.consent.toolkit_routes.clone())
+                .unwrap_or_default(),
+            key_priming: request
+                .key_priming
+                .or_else(|| request.config.as_ref()?.input.macos_key_priming)
+                .unwrap_or(false),
             cursor: None,
             report_mode: request.report_mode,
             tag: random_u64(),
@@ -211,10 +223,44 @@ impl Session {
             });
         }
         events.extend(modifiers.iter().rev().map(|key| key_event(key, false)));
-        let mutation = Mutation::exec(Method::Click, call, events, route, &request.authority)
+        let mut mutation = Mutation::exec(Method::Click, call, events, route, &request.authority)
             .with_frame(request.frame_id.clone())
             .with_frame_check(check.0, check.1)
             .with_keys(modifiers);
+        mutation.delivery = request.policy.delivery;
+        self.traced(dispatched, &key, mutation)
+    }
+
+    /// # Errors
+    /// A hover requires a valid frame and foreground admission.
+    pub fn move_pointer(
+        &mut self,
+        params: omo_computer_core::params::MoveParams,
+    ) -> Result<ExecReply, Refused> {
+        let dispatched = serde_json::to_value(&params).unwrap_or_default();
+        let request = omo_computer_core::requests::read_move(params);
+        let Verb::Move { at } = request.verb else {
+            unreachable!("read_move always reads a move")
+        };
+        let target = request.target.as_deref();
+        let (key, point, check) = self.frame_for(target, request.frame_id.as_deref(), at, false);
+        let call = Call {
+            verb: VerbKind::Pointer,
+            target: TargetRef::read(target),
+            points: vec![point],
+            chord: None,
+            force: false,
+        };
+        let mut mutation = Mutation::exec(
+            Method::Move,
+            call,
+            vec![InputEvent::PointerMove(point)],
+            route_for(target, request.policy.delivery),
+            &request.authority,
+        )
+        .with_frame(request.frame_id)
+        .with_frame_check(check.0, check.1);
+        mutation.delivery = request.policy.delivery;
         self.traced(dispatched, &key, mutation)
     }
 

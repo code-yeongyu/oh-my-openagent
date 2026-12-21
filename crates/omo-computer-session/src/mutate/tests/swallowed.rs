@@ -98,10 +98,13 @@ fn audit_append_failure_on_a_refusal_answers_write_failed() {
 fn audit_append_failure_on_a_partial_send_answers_write_failed() {
     let run = Run::new();
     let mut session = run.session(Box::new(refusing_after(&run, 1)));
+    session.control_grant(super::params(serde_json::json!({"reason":"approved"})));
     session.funnel.audit = Some(Box::new(FailingAppend));
     let refused = session
         .click(click("c-partial"))
         .expect_err("refused mid-send");
+    assert_eq!(run.sink.len(), 1);
+    assert!(!session.holds_lease());
     assert_eq!(refused.interrupted, Some(Disposition::UNCERTAIN_UNSAFE));
     assert_eq!(refused.warning.as_deref(), Some("write_failed"));
 }

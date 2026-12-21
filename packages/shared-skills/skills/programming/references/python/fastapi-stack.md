@@ -33,7 +33,7 @@ uv add fastapi 'sqlalchemy[asyncio]>=2.0' asyncpg 'pydantic[email]>=2' pydantic-
 uv add --dev httpx pytest alembic
 ```
 
-`orjson` is mandatory: set `default_response_class=ORJSONResponse` on the FastAPI app. Pydantic-typed responses bypass it (Pydantic v2's `model_dump_json` is already Rust-backed); raw `dict` / `list` returns are accelerated. For SSE / NDJSON streams, call `orjson.dumps(...)` per chunk inside `StreamingResponse`. See `orjson-stack.md` for the decision tree, flag reference, and benchmarks.
+Do not set `default_response_class=ORJSONResponse`: FastAPI 0.168 deprecated it and serializes directly to JSON bytes through Pydantic when a route declares a return type or `response_model`, so declare one on every route. For SSE / NDJSON streams, call `orjson.dumps(...)` per chunk inside `StreamingResponse`. See `orjson-stack.md` for the decision tree, flag reference, and benchmarks.
 
 ## Configuration (`config.py`)
 
@@ -112,7 +112,7 @@ SessionDep = Annotated[AsyncSession, Depends(get_session)]
 ## Models (`models.py`)
 
 ```python
-from datetime import datetime, UTC
+from datetime import datetime
 from sqlalchemy import DateTime, String, func
 from sqlalchemy.orm import (
     DeclarativeBase,
