@@ -253,6 +253,18 @@ const faults = {
       "recheck",
     ],
   ],
+  "team-pending-ack-scan": [
+    [
+      "if (lineAAt > cursor) knownA = true",
+      "if (lineAAt > cursor || partial === 1) knownA = true",
+      "lookupMatchesFile",
+      "lookupA",
+    ],
+    ["if (lines < cursor) resetCursor()", "if (false) resetCursor()", "lookupMatchesFile", "lookupA"],
+    ["if (cursorInode !== inode) resetCursor()", "if (false) resetCursor()", "lookupMatchesFile", "lookupA"],
+    ["  if (pendingB && knownB) {", "  if (false) {", "durablePendingDelivered", "checkAcks"],
+    ["if (lineBAt > cursor) knownB = true", "if (false) knownB = true", "lookupMatchesFile", "lookupB"],
+  ],
   "computer-windows-lease-verdict": [
     [
       'if (p !== "visible" || c !== "ok") verdict = "UNMEASURED"',
