@@ -33,7 +33,9 @@ impl MacosPermissions {
         }
     }
 
-    /// Only the capture grant is measured, never overall readiness.
+    /// Only the capture grant is measured, never overall readiness. `Diagnosis::ok`
+    /// stays `false` because this route opens no session; read `permissions["capture"]`
+    /// for the measured grant and `relaunch_required` for the launch comparison.
     #[must_use]
     pub fn diagnose(&self) -> Diagnosis {
         let capabilities = self.capabilities();
