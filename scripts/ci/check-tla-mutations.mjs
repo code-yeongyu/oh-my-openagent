@@ -195,6 +195,64 @@ const faults = {
       "beginCycle",
     ],
   ],
+  "memory-run-wait": [
+    [
+      "  if (ledgerStamp === readStamp) return queued ? -1 : deadlineValue",
+      "  if (ledgerStamp === readStamp && queued) return queued ? -1 : deadlineValue",
+      "noRedundantLedgerRead",
+      "backstop",
+    ],
+    [
+      '  if (outcomeVisible) {\n    finish("present")\n    return\n  }',
+      '  if (now >= 0) {\n    finish("present")\n    return\n  }',
+      "publishedOutcomeIsPresent",
+      "start",
+    ],
+    [
+      '  if (outcomeVisible) {\n    finish("present")\n    return\n  }',
+      '  if (outcomeVisible && !queued) {\n    finish("present")\n    return\n  }',
+      "backstopNeverMissesPublication",
+      "backstop",
+    ],
+    [
+      '  if (due !== -1 && due <= now) {\n    finish("timeout")\n    return\n  }',
+      '  if (now >= 0) {\n    finish("timeout")\n    return\n  }',
+      "timeoutNeedsDeadlineOrAbort",
+      "start",
+    ],
+    [
+      '  if (due !== -1 && due <= now) {\n    finish("timeout")\n    return\n  }',
+      '  if (due !== -1 && due < now) {\n    finish("timeout")\n    return\n  }',
+      "admittedDeadlineSettles",
+      "backstop",
+    ],
+    ['  aborted = true\n  finish("timeout")', "  aborted = true", "cancelSettles", "abort"],
+    ["  backstopArmed = false\n  watcherAlive = false", "  backstopArmed = false", "settledReleasesResources", "abort"],
+    [
+      "function check() {\n  if (settled) return\n  calls += 1",
+      "function check() {\n  calls += 1",
+      "noActivityAfterSettlement",
+      "backstop",
+    ],
+    [
+      "  if (watchAvailable) watcherAlive = true\n  backstopArmed = true",
+      "  if (watchAvailable) watcherAlive = true\n  backstopArmed = false",
+      "neverStranded",
+      "start",
+    ],
+    [
+      "  check()\n  if (!settled) scheduleRecheck()\n}\n\nexport function recheck",
+      "  check()\n}\n\nexport function recheck",
+      "eventFollowUpScheduled",
+      "watchEvent",
+    ],
+    [
+      "  if (settled || recheckArmed || recheckBudget === 0) return",
+      "  if (settled || recheckArmed) return",
+      "recheckBudgetBounded",
+      "recheck",
+    ],
+  ],
   "computer-windows-lease-verdict": [
     [
       'if (p !== "visible" || c !== "ok") verdict = "UNMEASURED"',
