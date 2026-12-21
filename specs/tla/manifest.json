@@ -210,7 +210,9 @@
         "packages/omo-senpi/src/components/thread/gateway/store-worker.ts",
         "packages/omo-senpi/src/components/thread/gateway/woken-types.ts",
         "packages/omo-senpi/src/components/thread/gateway/store-woken-facade.ts",
-        "packages/omo-senpi/src/components/thread/wake/carrier.ts"
+        "packages/omo-senpi/src/components/thread/wake/carrier.ts",
+        "packages/omo-senpi/src/components/thread/wake/session-holder.ts",
+        "packages/omo-senpi/src/components/thread/component.ts"
       ],
       "description": "Reject stale writes across wake releases, retry exhaustion and row recreation"
     },
@@ -221,7 +223,9 @@
         "packages/omo-senpi/src/components/thread/gateway/store-worker.ts",
         "packages/omo-senpi/src/components/thread/gateway/woken-types.ts",
         "packages/omo-senpi/src/components/thread/gateway/store-woken-facade.ts",
-        "packages/omo-senpi/src/components/thread/wake/carrier.ts"
+        "packages/omo-senpi/src/components/thread/wake/carrier.ts",
+        "packages/omo-senpi/src/components/thread/wake/session-holder.ts",
+        "packages/omo-senpi/src/components/thread/component.ts"
       ],
       "description": "Recheck the lease phase, generation and expiry when a delayed takeover probe commits"
     },
@@ -332,6 +336,16 @@
       "description": "Atomic lock-record publication and minimum grace before reclaiming malformed records"
     },
     {
+      "id": "omo-native-launch-dispatch",
+      "spec": "specs/tla/omo-native-launch-dispatch.tla.ts",
+      "watch": [
+        "packages/omo-native/bin/lib/launcher.js",
+        "packages/omo-native/bin/lib/host-status-args.js",
+        "packages/omo-native/test/launcher.test.ts"
+      ],
+      "description": "Native launcher route selection keeps command-only handlers lazy: interactive and one-shot engine routes load none, other routes load only their handler"
+    },
+    {
       "id": "memory-run-wait",
       "spec": "specs/tla/memory-run-wait.tla.ts",
       "watch": [
@@ -353,6 +367,18 @@
         "packages/senpi-task/src/team/member-extension/self-poller-ack-scan.test.ts"
       ],
       "description": "Pending team acknowledgement scan: incremental cursor, partial-line boundary, reset on truncation or rotation and multi-ID delivery"
+    },
+    {
+      "id": "computer-windows-lease-verdict",
+      "spec": "specs/tla/computer-windows-lease-verdict.tla.ts",
+      "watch": [
+        "script/qa/computer/pool/windows-lease-verdicts.ts",
+        "script/qa/computer/pool/windows-lease-ledger.ts",
+        "script/qa/computer/pool/windows-lease-ledger.test.ts",
+        "script/qa/computer/probes/hosted-windows-live/lease.tsv",
+        "script/qa/computer/probes/hosted-windows-live/legs-lease.ps1"
+      ],
+      "description": "Capture-exclusion pre-affinity visibility control and lease compare completeness, promotion and drift"
     },
     {
       "id": "computer-p2-probe-verdict",
