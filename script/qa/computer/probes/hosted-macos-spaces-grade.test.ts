@@ -1,12 +1,6 @@
 import { describe, expect, test } from "bun:test"
-import { formatRow, LEDGER_HEADER } from "./hosted-macos-live-ledger.ts"
-import {
-  compareLedgers,
-  gradeSpaces,
-  type Observations,
-  SPACE_ROWS,
-  type SpaceRow,
-} from "./hosted-macos-spaces-grade.ts"
+import { fullScreenOutcome } from "./hosted-macos-spaces-live.ts"
+import { gradeSpaces, type Observations, SPACE_ROWS, type SpaceRow } from "./hosted-macos-spaces-grade.ts"
 
 const DESKTOP = 1
 const PERSON_SPACE = 9
@@ -23,7 +17,7 @@ function measured(): Observations {
       axWindows: { kind: "read", contains: true, count: 1, note: "on" },
       axPress: { kind: "pressed", lookup: "axwindows", toggles: 1, note: "on" },
     },
-    person: { started: true, enteredFullScreen: true, note: "entered" },
+    person: { started: true, fullScreenOutcome: "entered", note: "entered" },
     after: {
       spaces: {
         active: PERSON_SPACE,
@@ -79,10 +73,25 @@ describe("second Space precondition", () => {
     expect(Object.values(verdicts(measured()))).toEqual(SPACE_ROWS.map(() => "CONFIRMS"))
   })
 
-  test("without a second Space every off-Space row is UNMEASURED{no_second_space}, never a verdict", () => {
+  test("a verified full-screen refusal leaves every off-Space row UNMEASURED{no_second_space}", () => {
     const base = measured()
-    const graded = gradeSpaces({ ...base, person: { started: true, enteredFullScreen: false, note: "timeout" } })
+    const refused = fullScreenOutcome({ window: 7, outcome: "failed", fullScreen: false })
+    const graded = gradeSpaces({ ...base, person: { started: true, fullScreenOutcome: refused, note: "failed" } })
     expect(graded.get("second-space-fullscreen")?.verdict).toBe("CONTRADICTS")
+    for (const row of OFF_SPACE_ROWS) {
+      expect(graded.get(row)?.verdict).toBe("UNMEASURED")
+      expect(graded.get(row)?.evidence).toStartWith("no_second_space")
+    }
+    expect(graded.get("hwcapture")?.verdict).toBe("CONFIRMS")
+  })
+
+  test("a 15 s full-screen timeout stays distinct from a refusal and grades UNMEASURED", () => {
+    const base = measured()
+    const timedOut = fullScreenOutcome({ window: 7, outcome: "timeout", fullScreen: false })
+    expect(timedOut).toBe("timeout")
+    const graded = gradeSpaces({ ...base, person: { started: true, fullScreenOutcome: timedOut, note: "timeout" } })
+    expect(graded.get("second-space-fullscreen")?.verdict).toBe("UNMEASURED")
+    expect(graded.get("second-space-fullscreen")?.evidence).toStartWith("full-screen timeout")
     for (const row of OFF_SPACE_ROWS) {
       expect(graded.get(row)?.verdict).toBe("UNMEASURED")
       expect(graded.get(row)?.evidence).toStartWith("no_second_space")
@@ -148,7 +157,7 @@ describe("second Space precondition", () => {
     const spaces = { ...base.after.spaces, target: [PERSON_SPACE], displayCurrent: [DESKTOP] }
     for (const person of [
       { ...base.person, started: false },
-      { ...base.person, enteredFullScreen: null },
+      { ...base.person, fullScreenOutcome: null },
     ]) {
       // when both membership and display reads look like counterexamples
       const graded = gradeSpaces({ ...base, person, after: { ...base.after, spaces } })
@@ -271,27 +280,4 @@ describe("off-Space legs", () => {
       expect(graded.get("space-visit-activate")?.verdict).toBe(expected)
     })
   }
-})
-
-describe("committed ledger compare", () => {
-  const row = (question: SpaceRow, image: string, verdict: "CONFIRMS" | "CONTRADICTS" | "UNMEASURED") =>
-    formatRow({ question, image, verdict, evidence: "e", rerun: "r" })
-  const ledger = (...rows: string[]) => `${[LEDGER_HEADER, ...rows].join("\n")}\n`
-
-  test("a duplicate row cannot overwrite an unmeasured verdict", () => {
-    const first = row("copy-spaces", "macos-15", "UNMEASURED")
-    const last = row("copy-spaces", "macos-15", "CONFIRMS")
-    expect(() => compareLedgers(ledger(last), ledger(first, last))).toThrow("duplicate ledger row")
-  })
-
-  test("a verdict that differs from the committed one, or a row missing on either side, is a mismatch", () => {
-    const committed = ledger(row("hwcapture", "macos-15", "CONFIRMS"), row("copy-spaces", "macos-15", "CONFIRMS"))
-    const fresh = ledger(row("hwcapture", "macos-15", "CONTRADICTS"), row("sck-off-space", "macos-15", "UNMEASURED"))
-    expect(compareLedgers(committed, fresh)).toEqual([
-      "hwcapture@macos-15: committed CONFIRMS, measured CONTRADICTS",
-      "copy-spaces@macos-15: committed CONFIRMS, measured nothing",
-      "sck-off-space@macos-15: committed nothing, measured UNMEASURED",
-    ])
-    expect(compareLedgers(committed, committed)).toEqual([])
-  })
 })

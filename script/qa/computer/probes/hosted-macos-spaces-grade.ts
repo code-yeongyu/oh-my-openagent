@@ -57,6 +57,8 @@ type Bracketed<T> = {
   readonly around: { readonly before: Placement; readonly after: Placement }
 }
 
+export type FullScreenOutcome = "entered" | "refused" | "timeout" | "unknown"
+
 export type Observations = {
   readonly before: {
     readonly spaces: SpacesRead
@@ -66,7 +68,11 @@ export type Observations = {
     readonly axWindows: AxWindows
     readonly axPress: Press
   }
-  readonly person: { readonly started: boolean; readonly enteredFullScreen: boolean | null; readonly note: string }
+  readonly person: {
+    readonly started: boolean
+    readonly fullScreenOutcome: FullScreenOutcome | null
+    readonly note: string
+  }
   readonly after: {
     readonly spaces: SpacesRead
     readonly targetOnScreen: boolean | null
@@ -106,8 +112,22 @@ export function placement(
   })
   if (!o.person.started || !o.before.targetOnScreen || !onlySpace(before.target, before.active))
     return unmeasured(`missing control: ${evidence}`)
-  if (o.person.enteredFullScreen === null) return unmeasured(`unknown full-screen outcome: ${evidence}`)
-  if (o.person.enteredFullScreen === false || o.after.targetOnScreen === true) return contradicts(evidence)
+  switch (o.person.fullScreenOutcome) {
+    case "entered":
+      break
+    case "refused":
+      return contradicts(evidence)
+    case "timeout":
+      return unmeasured(`full-screen timeout: ${evidence}`)
+    case "unknown":
+    case null:
+      return unmeasured(`unknown full-screen outcome: ${evidence}`)
+    default: {
+      const unhandled: never = o.person.fullScreenOutcome
+      throw new Error(`unhandled full-screen outcome: ${String(unhandled)}`)
+    }
+  }
+  if (o.after.targetOnScreen === true) return contradicts(evidence)
   if (
     o.after.targetOnScreen !== false ||
     o.after.personOnScreen !== true ||
@@ -160,7 +180,7 @@ export function gradeSpaces(o: Observations): Map<SpaceRow, Answer> {
   const proof = second.verdict === "CONFIRMS" ? second : missing
   const switched =
     o.person.started &&
-    o.person.enteredFullScreen === true &&
+    o.person.fullScreenOutcome === "entered" &&
     before.targetOnScreen &&
     after.targetOnScreen === false &&
     after.personOnScreen === true &&

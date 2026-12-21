@@ -3,13 +3,42 @@ import { tmpdir } from "node:os"
 import { join } from "node:path"
 import { helper, type Json, run, short, until } from "./hosted-macos-live-host.ts"
 import { formatRow, LEDGER_HEADER } from "./hosted-macos-live-ledger.ts"
-import { gradeSpaces, type Observations, onlySpace, placement, spaceRows } from "./hosted-macos-spaces-grade.ts"
+import {
+  type FullScreenOutcome,
+  gradeSpaces,
+  type Observations,
+  onlySpace,
+  placement,
+  spaceRows,
+} from "./hosted-macos-spaces-grade.ts"
 
 type Before = Observations["before"]
-type Window = { window: number; child: Bun.Subprocess; count: string; entered: boolean; note: string }
+type Window = { window: number; child: Bun.Subprocess; count: string; outcome: FullScreenOutcome; note: string }
 const unavailable = (note: string) => ({ kind: "error", note }) as const
-const ids = (value: unknown): number[] | null =>
-  Array.isArray(value) && value.every(Number.isSafeInteger) ? value : null
+function ids(value: unknown): number[] | null {
+  if (!Array.isArray(value)) return null
+  const numbers: number[] = []
+  for (const item of value) {
+    if (typeof item !== "number" || !Number.isSafeInteger(item)) return null
+    numbers.push(item)
+  }
+  return numbers
+}
+function currentSpaces(displays: unknown): number[] | null {
+  if (!Array.isArray(displays)) return null
+  const current: unknown[] = []
+  for (const display of displays) {
+    if (typeof display !== "object" || display === null || !("current" in display)) return null
+    current.push(display.current)
+  }
+  return ids(current)
+}
+export function fullScreenOutcome(ready: Json): FullScreenOutcome {
+  if (ready.outcome === "entered" && ready.fullScreen === true) return "entered"
+  if (ready.outcome === "failed") return "refused"
+  if (ready.outcome === "timeout") return "timeout"
+  return "unknown"
+}
 const visible = (value: unknown) => (typeof value === "boolean" ? value : null)
 
 function sample(read: Json, target: Window, person: Window | null) {
@@ -18,7 +47,7 @@ function sample(read: Json, target: Window, person: Window | null) {
     active: typeof read.active === "number" ? read.active : null,
     target: ids(windows[target.window]),
     person: person && ids(windows[person.window]),
-    displayCurrent: Array.isArray(read.displays) ? ids(read.displays.map((display) => display.current)) : null,
+    displayCurrent: currentSpaces(read.displays),
     note: short(read),
   }
   return {
@@ -66,9 +95,8 @@ async function observe(binary: string, start: (role: string) => Promise<Window |
     const result = call("press")
     if (result.found === false) return { kind: "not-found", note: short(result) }
     if (result.axError !== 0) return unavailable(short(result))
-    await until(count, (value) => value > initial, 3000)
-    await Bun.sleep(500)
-    const toggles = count() - initial
+    const observed = await until(count, (value) => value > initial, 3000)
+    const toggles = observed - initial
     return { kind: "pressed", lookup: "axwindows", toggles, note: `toggles=${toggles}` }
   }
   const original = read(null)
@@ -93,13 +121,13 @@ async function observe(binary: string, start: (role: string) => Promise<Window |
   const full = await start("fullscreen")
   const person = {
     started: full !== null,
-    enteredFullScreen: full?.entered ?? null,
+    fullScreenOutcome: full?.outcome ?? null,
     note: full?.note ?? "no ready window",
   }
   const current = () => read(full)
   const verified = (after: ReturnType<typeof read>) =>
     placement({ before: control, person, after }).verdict === "CONFIRMS"
-  const initial = await until(current, (now) => !full?.entered || verified(now), 5000)
+  const initial = await until(current, (now) => full?.outcome !== "entered" || verified(now), 5000)
   const transitioned = verified(initial)
   const valid = (after: ReturnType<typeof read>) => transitioned && after.active === initial.active && verified(after)
   async function bracket<T>(leg: () => T | Promise<T>) {
@@ -166,7 +194,7 @@ export async function probe(image: string, out: string) {
       child,
       count: file + ".count",
       note: short(ready),
-      entered: ready.outcome === "entered" && ready.fullScreen === true,
+      outcome: fullScreenOutcome(ready),
     }
   }
   try {

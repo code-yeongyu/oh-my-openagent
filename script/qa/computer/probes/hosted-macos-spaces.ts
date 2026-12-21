@@ -19,7 +19,7 @@ function snapshot(fullScreen: number): Observations {
       axWindows: notRun,
       axPress: notRun,
     },
-    person: { started: true, enteredFullScreen: true, note: "synthetic full-screen window" },
+    person: { started: true, fullScreenOutcome: "entered", note: "synthetic full-screen window" },
     after: {
       spaces: {
         active: fullScreen,
