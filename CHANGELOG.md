@@ -7,16 +7,6 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
-## [5.1.169] - 2026-12-21
-
-### Fixed
-
-- Pin Senpi `2026.12.20-15` with the live registry integrity hashes so clean installs no longer fail verification. ([#17481](https://github.com/code-yeongyu/oh-my-openagent/pull/17481))
-
-### Tests
-
-- The gateway receipt test now uses the normal lock timeout for setup writes. It still checks that completed receipts can be read while another writer holds the database lock, with an 80 ms lock wait limit on the reader. ([#17438](https://github.com/code-yeongyu/oh-my-openagent/pull/17438))
-
 ## [5.1.168] - 2026-12-21
 
 # 17479
