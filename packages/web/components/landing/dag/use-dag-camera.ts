@@ -26,6 +26,11 @@ interface DragOrigin {
   panning: boolean
 }
 
+export interface DagWaveFollow {
+  readonly index: number
+  readonly rows: readonly number[]
+}
+
 export interface DagCameraControls {
   readonly camera: DagCamera
   readonly tweening: boolean
@@ -46,6 +51,7 @@ export interface DagCameraControls {
 export function useDagCamera(
   viewportRef: RefObject<HTMLDivElement | null>,
   layout: DagLayout,
+  followWave: DagWaveFollow | null,
 ): DagCameraControls {
   const [camera, setCamera] = useState<DagCamera>({ x: 0, y: 0, scale: 1 })
   const [tweening, setTweening] = useState(false)
@@ -109,6 +115,19 @@ export function useDagCamera(
     },
     [],
   )
+
+  useEffect(() => {
+    if (!overflowing || followWave === null) return
+    const centerX = followWave.index * (NODE_WIDTH + COLUMN_GAP) + NODE_WIDTH / 2
+    const centerY = (Math.min(...followWave.rows) + Math.max(...followWave.rows) + NODE_HEIGHT) / 2
+    takenRef.current = true
+    setCamera((previous) => ({
+      scale: previous.scale,
+      x: (viewportRef.current?.clientWidth ?? 0) / 2 - centerX * previous.scale,
+      y: (viewportRef.current?.clientHeight ?? 0) / 2 - centerY * previous.scale,
+    }))
+    armTween()
+  }, [overflowing, followWave, viewportRef, armTween])
 
   const fit = useCallback(() => {
     takenRef.current = false

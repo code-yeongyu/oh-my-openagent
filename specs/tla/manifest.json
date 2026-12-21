@@ -2,6 +2,17 @@
   "version": 1,
   "models": [
     {
+      "id": "config-migration-lock",
+      "spec": "specs/tla/config-migration-lock.tla.ts",
+      "watch": [
+        "packages/omo-config-core/src/migration/lock.ts",
+        "packages/omo-config-core/src/migration/types.ts",
+        "packages/omo-config-core/src/migration/lock.test.ts",
+        "packages/omo-config-core/src/migration/lock-release-race.test.ts"
+      ],
+      "description": "Mutation-guarded migration lock acquisition, takeover and late-release safety"
+    },
+    {
       "id": "omo-native-bun-runtime",
       "spec": "specs/tla/omo-native-bun-runtime.tla.ts",
       "watch": [
@@ -307,6 +318,18 @@
         "packages/team-core/src/team-tasklist/claim.ts"
       ],
       "description": "Serialize task status read-validate-write transitions so deletion cannot be followed by a stale resurrection"
+    },
+    {
+      "id": "team-lock-publish",
+      "spec": "specs/tla/team-lock-publish.tla.ts",
+      "watch": [
+        "packages/team-core/src/team-state-store/lock-publish.ts",
+        "packages/team-core/src/team-state-store/lock-record.ts",
+        "packages/team-core/src/team-state-store/locks.ts",
+        "packages/team-core/src/team-state-store/locks.test.ts",
+        "packages/team-core/src/team-state-store/locks-exclusion.test.ts"
+      ],
+      "description": "Atomic lock-record publication and minimum grace before reclaiming malformed records"
     }
   ]
 }
