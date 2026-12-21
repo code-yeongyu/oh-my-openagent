@@ -62,7 +62,7 @@ const GENERAL_SDK_GROUPS: ReadonlySet<string> = new Set([
 ])
 export const GENERAL_GUIDANCE = "__github_sdk_general__"
 
-export const GITHUB_SDK_OPERATIONS = {
+const GITHUB_SDK_OPERATIONS = {
   "pr view": "client.pr.view({ repo, number })",
   "pr checks": "client.pr.checks({ repo, number })",
   "pr list": "client.pr.list({ repo })",
@@ -158,7 +158,7 @@ function toolCallLines(toolName: string, input: Readonly<Record<string, unknown>
     return cellCommandLines(input["code"]).flatMap(({ lines }) => lines)
   return []
 }
-export function toolCallGhInvocations(
+function toolCallGhInvocations(
   toolName: string,
   input: Readonly<Record<string, unknown>>,
 ): readonly (readonly string[])[] {
