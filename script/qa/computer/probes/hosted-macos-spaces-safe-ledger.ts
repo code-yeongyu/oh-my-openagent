@@ -1,8 +1,8 @@
 import { formatRow, LEDGER_HEADER, parseLedger, type LedgerRow, IMAGES } from "./hosted-macos-live-ledger.ts"
 import { SPACE_ROWS, type SpaceRow } from "./hosted-macos-spaces-grade.ts"
 
-export const SAFE_LEDGER_HEADER = LEDGER_HEADER
-export const SAFE_REASON_CODES = [
+const SAFE_LEDGER_HEADER = LEDGER_HEADER
+const SAFE_REASON_CODES = [
   "MEASURED_CONFIRM",
   "MEASURED_CONTRADICT",
   "UNMEASURED_PRECONDITION",
@@ -52,27 +52,4 @@ export function sanitizeSpaceLedger(text: string, image: string, link: string): 
     rerun: link,
   }))
   return `${[SAFE_LEDGER_HEADER, ...safe.map(formatRow)].join("\n")}\n`
-}
-
-export function unmeasuredBaseline(image: string, link: string): string {
-  if (!(IMAGES as readonly string[]).includes(image)) throw new Error(`unsupported image ${image}`)
-  if (!runLink(link)) throw new Error("invalid public run link")
-  const rows: SafeSpaceRow[] = SPACE_ROWS.map((question) => ({
-    question,
-    image,
-    verdict: "UNMEASURED",
-    evidence: "UNMEASURED_PRECONDITION",
-    rerun: link,
-  }))
-  return `${[SAFE_LEDGER_HEADER, ...rows.map(formatRow)].join("\n")}\n`
-}
-
-export function safeRows(text: string): SafeSpaceRow[] {
-  const rows = parseLedger(text, SPACE_ROWS)
-  for (const row of rows) {
-    if (!(SAFE_REASON_CODES as readonly string[]).includes(row.evidence))
-      throw new Error(`unsafe reason code ${row.evidence}`)
-    if (!runLink(row.rerun)) throw new Error("invalid public run link")
-  }
-  return rows
 }
