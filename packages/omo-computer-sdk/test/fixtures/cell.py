@@ -1,12 +1,14 @@
 """The cells of cells.ts for the Python kernel. stdio carries the source it installs and its calls."""
 
+import contextlib
+import io
 import json
 import re
 import sys
 
 
 def binding(name, input):
-    print(json.dumps({"input": input}), flush=True)
+    print(json.dumps({"input": input}), file=sys.__stdout__, flush=True)
     return json.loads(sys.stdin.readline())
 
 
@@ -126,6 +128,13 @@ def lost():
     window.observe()
     window.type("after a look")
     return outcome
+
+
+def source():
+    printed = io.StringIO()
+    with contextlib.redirect_stdout(printed):
+        exec(sys.argv[2], {"computer": computer})
+    return printed.getvalue()
 
 
 def cancelledInput():
