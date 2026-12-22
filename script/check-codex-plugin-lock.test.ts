@@ -1,9 +1,11 @@
 import { expect, onTestFinished, test } from "bun:test"
+import type { SpawnSyncOptionsWithStringEncoding } from "node:child_process"
 import { mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs"
 import { tmpdir } from "node:os"
 import { join, posix } from "node:path"
 import { fileURLToPath } from "node:url"
-import { CODEX_PLUGIN_LOCK_REFRESH, codexPluginLockDrift } from "./check-codex-plugin-lock.ts"
+import { CODEX_PLUGIN_LOCK_REFRESH, codexPluginLockDrift, runNpm } from "./check-codex-plugin-lock.ts"
+import { npmSpawnOptions } from "./npm-invocation.mjs"
 
 const root = fileURLToPath(new URL("../", import.meta.url))
 const PLUGIN_DIR = "packages/omo-codex/plugin"
@@ -197,6 +199,52 @@ test("a refresh failure still restores the committed lock bytes", () => {
   // when / then
   expect(() => codexPluginLockDrift(repo, failingRun)).toThrow("simulated npm failure")
   expect(readFileSync(lock, "utf8")).toBe(committed)
+})
+
+test("runNpm forwards npmSpawnOptions and disables Node compile cache", () => {
+  // given
+  const calls: Array<{
+    readonly command: string
+    readonly args: readonly string[]
+    readonly options: SpawnSyncOptionsWithStringEncoding
+  }> = []
+
+  // when
+  runNpm(CODEX_PLUGIN_LOCK_REFRESH, root, (command, args, options) => {
+    calls.push({ command, args, options })
+    return { status: 0, stderr: "", error: undefined }
+  })
+
+  // then
+  expect(calls).toHaveLength(1)
+  const [call] = calls
+  expect(call?.command).toBe(CODEX_PLUGIN_LOCK_REFRESH[0])
+  expect(call?.args).toEqual(CODEX_PLUGIN_LOCK_REFRESH.slice(1))
+  expect(call?.options.cwd).toBe(root)
+  expect(call?.options.env?.NODE_DISABLE_COMPILE_CACHE).toBe("1")
+  expect(call?.options.shell).toBe(npmSpawnOptions().shell)
+})
+
+test("runNpm surfaces spawn errors when status is null", () => {
+  // when / then
+  expect(() =>
+    runNpm(CODEX_PLUGIN_LOCK_REFRESH, root, () => ({
+      status: null,
+      stderr: "",
+      error: new Error("spawnSync npm ENOENT"),
+    })),
+  ).toThrow(/failed to start: spawnSync npm ENOENT/)
+})
+
+test("runNpm reports stderr when npm exits non-zero", () => {
+  // when / then
+  expect(() =>
+    runNpm(CODEX_PLUGIN_LOCK_REFRESH, root, () => ({
+      status: 1,
+      stderr: "npm error lockfile drift",
+      error: undefined,
+    })),
+  ).toThrow(/npm error lockfile drift/)
 })
 
 test("the check refreshes the lock with exactly the release stamp's npm command", () => {

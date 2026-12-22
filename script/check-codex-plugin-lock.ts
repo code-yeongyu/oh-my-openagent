@@ -1,4 +1,5 @@
 import { spawnSync } from "node:child_process"
+import type { SpawnSyncOptionsWithStringEncoding, SpawnSyncReturns } from "node:child_process"
 import { readFileSync, writeFileSync } from "node:fs"
 import { join } from "node:path"
 import { fileURLToPath } from "node:url"
@@ -21,10 +22,16 @@ export const CODEX_PLUGIN_LOCK_REFRESH: readonly string[] = [
 
 type NpmRunner = (argv: readonly string[], cwd: string) => void
 
+type NpmSpawn = (
+  command: string,
+  args: readonly string[],
+  options: SpawnSyncOptionsWithStringEncoding,
+) => Pick<SpawnSyncReturns<string>, "status" | "stderr" | "error">
+
 type Lockfile = { readonly packages?: Readonly<Record<string, unknown>> } & Readonly<Record<string, unknown>>
 
-const runNpm: NpmRunner = ([command = "npm", ...args], cwd) => {
-  const result = spawnSync(command, args, {
+export function runNpm([command = "npm", ...args]: readonly string[], cwd: string, spawn: NpmSpawn = spawnSync): void {
+  const result = spawn(command, args, {
     cwd,
     encoding: "utf8",
     stdio: ["ignore", "ignore", "pipe"],

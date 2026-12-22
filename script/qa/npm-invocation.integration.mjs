@@ -5,6 +5,7 @@ import { mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from "nod
 import { tmpdir } from "node:os"
 import { join } from "node:path"
 import { test } from "node:test"
+import { codexPluginLockDrift } from "../check-codex-plugin-lock.ts"
 import { npmSpawnOptions } from "../npm-invocation.mjs"
 import { parseNpmPackPaths } from "../npm-pack-paths.mjs"
 
@@ -36,7 +37,7 @@ test("npm pack --dry-run --json reports the fixture package and its manifest", (
   assert.match(stdout, /omo-pack-probe/)
 })
 
-test("npm install --package-lock-only --offline rewrites a linked package entry when its devDependencies change (#14664, #16558)", (t) => {
+test("codexPluginLockDrift detects linked workspace devDependencies drift via real offline npm (#14664, #16558)", (t) => {
   // given
   const repo = mkdtempSync(join(tmpdir(), "omo-codex-lock-contract-"))
   t.after(() => rmSync(repo, { recursive: true, force: true }))
@@ -67,24 +68,14 @@ test("npm install --package-lock-only --offline rewrites a linked package entry 
       [`node_modules/${linked.name}`]: { resolved: "../../lsp-core", link: true },
     },
   }
+  const committedText = `${JSON.stringify(committed, null, 2)}\n`
   const lockPath = join(pluginDir, "package-lock.json")
-  writeFileSync(lockPath, `${JSON.stringify(committed, null, 2)}\n`)
+  writeFileSync(lockPath, committedText)
 
   // when
-  execFileSync(
-    "npm",
-    [
-      "--prefix",
-      "packages/omo-codex/plugin",
-      "install",
-      "--package-lock-only",
-      "--ignore-scripts",
-      "--no-audit",
-      "--fund=false",
-      "--offline",
-    ],
-    {
-      cwd: repo,
+  const drift = codexPluginLockDrift(repo, ([command = "npm", ...args], cwd) => {
+    execFileSync(command, [...args, "--offline"], {
+      cwd,
       encoding: "utf8",
       env: {
         ...process.env,
@@ -93,16 +84,10 @@ test("npm install --package-lock-only --offline rewrites a linked package entry 
         npm_config_update_notifier: "false",
       },
       ...npmSpawnOptions(),
-    },
-  )
+    })
+  })
 
   // then
-  const refreshed = JSON.parse(readFileSync(lockPath, "utf8"))
-  assert.deepEqual(refreshed.packages["../../lsp-core"], {
-    ...linked,
-    dev: true,
-    devDependencies: { "typescript-language-server": "6.1.0" },
-  })
-  assert.deepEqual(refreshed.packages[""], committed.packages[""])
-  assert.deepEqual(refreshed.packages[`node_modules/${linked.name}`], committed.packages[`node_modules/${linked.name}`])
+  assert.deepEqual(drift, ["packages[../../lsp-core]"])
+  assert.equal(readFileSync(lockPath, "utf8"), committedText)
 })
