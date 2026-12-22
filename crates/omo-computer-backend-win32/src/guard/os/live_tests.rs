@@ -20,7 +20,7 @@ use windows::Win32::System::Threading::{
 };
 use windows::Win32::UI::WindowsAndMessaging::{GetCursorPos, PostThreadMessageW, WM_QUIT};
 
-use super::{start, DesktopHooks, HookThread, Kind, LOST_AFTER};
+use super::{start, DesktopHooks, HookThread, Kind};
 use crate::guard::judge::Judge;
 use crate::guard::seam::HookServer;
 use crate::guard::Win32InputGuard;
@@ -156,8 +156,8 @@ struct KeyboardOnly;
 impl HookServer for KeyboardOnly {
     type Hooks = HookThread;
 
-    fn lost_after(&self) -> Duration {
-        LOST_AFTER
+    fn lost_after(&self) -> Option<Duration> {
+        DesktopHooks.lost_after()
     }
 
     fn install(&mut self, judge: Judge, beats: Sender<Instant>) -> Option<HookThread> {

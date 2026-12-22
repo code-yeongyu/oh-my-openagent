@@ -50,6 +50,10 @@ impl Win32Foreground {
 }
 
 impl Foreground for Win32Foreground {
+    fn release_held(&mut self) {
+        self.lease.release(&mut LiveDesk::new());
+    }
+
     fn origin(&mut self) -> BackendResult<Origin> {
         self.lease.origin(&mut LiveDesk::new())
     }
@@ -98,30 +102,61 @@ impl Drop for PhysicalPixels {
     }
 }
 
-fn handle(window: Window) -> HWND {
+pub(crate) fn handle(window: Window) -> HWND {
     HWND(std::ptr::without_provenance_mut::<c_void>(
         usize::try_from(window.0).unwrap_or_default(),
     ))
 }
 
-fn window(handle: HWND) -> Option<Window> {
+pub(crate) fn window(handle: HWND) -> Option<Window> {
     u32::try_from(handle.0.addr())
         .ok()
         .filter(|raw| *raw != 0)
         .map(Window)
 }
 
+pub(crate) fn front() -> Option<Window> {
+    // SAFETY: reads one handle.
+    window(unsafe { GetForegroundWindow() })
+}
+
+pub(crate) fn owner(window: Window) -> Option<u32> {
+    let mut pid = 0;
+    // SAFETY: `pid` is a live local; Win32 validates the handle.
+    unsafe { GetWindowThreadProcessId(handle(window), Some(&raw mut pid)) };
+    (pid != 0).then_some(pid)
+}
+
+/// The visible top-level windows, topmost first.
+pub(crate) fn visible_windows() -> Vec<Window> {
+    unsafe extern "system" fn add(found: HWND, all: LPARAM) -> BOOL {
+        // SAFETY: `all` is the vector below, which outlives the enumeration and is only
+        // touched here meanwhile.
+        let all = unsafe {
+            &mut *std::ptr::with_exposed_provenance_mut::<Vec<Window>>(all.0.cast_unsigned())
+        };
+        // SAFETY: Win32 validates the handle.
+        if unsafe { IsWindowVisible(found) }.as_bool() {
+            all.extend(window(found));
+        }
+        TRUE
+    }
+    let mut all: Vec<Window> = Vec::new();
+    let target = LPARAM((&raw mut all).expose_provenance().cast_signed());
+    // SAFETY: `add` runs on this thread before the call returns.
+    let walked = unsafe { EnumWindows(Some(add), target) };
+    // A walk cut short still found real windows; a missing one only leaves a desktop unnamed.
+    drop(walked);
+    all
+}
+
 impl Desk for LiveDesk {
     fn front(&mut self) -> Option<Window> {
-        // SAFETY: reads one handle.
-        window(unsafe { GetForegroundWindow() })
+        front()
     }
 
     fn owner(&mut self, window: Window) -> Option<u32> {
-        let mut pid = 0;
-        // SAFETY: `pid` is a live local; Win32 validates the handle.
-        unsafe { GetWindowThreadProcessId(handle(window), Some(&raw mut pid)) };
-        (pid != 0).then_some(pid)
+        owner(window)
     }
 
     fn minimized(&mut self, window: Window) -> bool {
@@ -146,25 +181,7 @@ impl Desk for LiveDesk {
     }
 
     fn windows(&mut self) -> Vec<Window> {
-        unsafe extern "system" fn add(found: HWND, all: LPARAM) -> BOOL {
-            // SAFETY: `all` is the vector below, which outlives the enumeration and is only
-            // touched here meanwhile.
-            let all = unsafe {
-                &mut *std::ptr::with_exposed_provenance_mut::<Vec<Window>>(all.0.cast_unsigned())
-            };
-            // SAFETY: Win32 validates the handle.
-            if unsafe { IsWindowVisible(found) }.as_bool() {
-                all.extend(window(found));
-            }
-            TRUE
-        }
-        let mut all: Vec<Window> = Vec::new();
-        let target = LPARAM((&raw mut all).expose_provenance().cast_signed());
-        // SAFETY: `add` runs on this thread before the call returns.
-        let walked = unsafe { EnumWindows(Some(add), target) };
-        // A walk cut short still found real windows; a missing one only leaves a desktop unnamed.
-        drop(walked);
-        all
+        visible_windows()
     }
 
     fn activate(&mut self, window: Window) -> bool {

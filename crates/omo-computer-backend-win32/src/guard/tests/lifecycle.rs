@@ -59,13 +59,13 @@ impl Hooks for FakeHooks {
 struct FakeServer {
     threads: Sender<HookThread>,
     refuses: bool,
-    lost_after: Duration,
+    lost_after: Option<Duration>,
 }
 
 impl HookServer for FakeServer {
     type Hooks = FakeHooks;
 
-    fn lost_after(&self) -> Duration {
+    fn lost_after(&self) -> Option<Duration> {
         self.lost_after
     }
 
@@ -90,7 +90,7 @@ fn guard(lost_after: Duration) -> (Win32InputGuard<FakeServer>, Receiver<HookThr
     let server = FakeServer {
         threads,
         refuses: false,
-        lost_after,
+        lost_after: Some(lost_after),
     };
     (Win32InputGuard::new(server), started)
 }
@@ -102,14 +102,18 @@ const HOLD: GuardPolicy = GuardPolicy {
 
 #[test]
 fn a_lease_without_hooks_is_refused() {
-    let mut guard = Win32InputGuard::new(FakeServer {
-        threads: channel().0,
-        refuses: true,
-        lost_after: NEVER,
-    });
-    let refused = guard.arm(HOLD).expect_err("no hooks");
-    assert_eq!(refused.reason, Some(Reason::NoListener));
-    assert!(guard.poll().is_err(), "nothing guards");
+    for (refuses, lost_after) in [(true, Some(NEVER)), (false, None)] {
+        let (threads, started) = channel();
+        let mut guard = Win32InputGuard::new(FakeServer {
+            threads,
+            refuses,
+            lost_after,
+        });
+        let refused = guard.arm(HOLD).expect_err("no hooks");
+        assert_eq!(refused.reason, Some(Reason::NoListener));
+        assert!(guard.poll().is_err(), "nothing guards");
+        assert!(started.try_recv().is_err(), "nothing was installed");
+    }
 }
 
 #[test]
