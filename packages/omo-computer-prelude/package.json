@@ -14,6 +14,7 @@
 	"types": "./src/index.ts",
 	"scripts": {
 		"generate": "bun scripts/generate-kernel-source.ts",
+		"generate:skill": "bun scripts/generate-skill.ts",
 		"typecheck": "bun check --no-script --all -p tsconfig.json",
 		"test": "vitest --run test"
 	},

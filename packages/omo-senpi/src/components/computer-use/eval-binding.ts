@@ -46,7 +46,7 @@ export interface ComputerEvalLoader {
   }>
 }
 
-const DOCUMENTATION = `computer: use apps on this desktop. Each call passes the user's consent and safety checks.
+const DOCUMENTATION = `computer: use apps on this desktop. Each call passes the user's consent and safety checks. Read the computer-use skill before the first cell that uses it: this is the short list, and the skill says what each result allows.
 - await computer.getApp(name, { window }?) finds an app by exact name or app key, opens it in the background when it has no window, and returns { id, window, observation, tips } with the helpers below. It lasts for this turn. When several windows fit, the error's candidates list them; pass one id as window.
 - computer.window(id) and an app have observe({ since, query, settle }?), screenshot(), click(x, y), doubleClick(x, y), type(text), pressKey(chord), batch(actions).
 - computer.ax.node(ref), computer.ax.children(ref), computer.ax.drill(ref), computer.ax.performAction(ref, name), computer.ax.setValue(ref, value); computer.displays(); computer.capabilities()
