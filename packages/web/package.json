@@ -52,7 +52,7 @@
   "overrides": {
     "@humanfs/node": "0.16.8",
     "brace-expansion": "5.0.12",
-    "fast-xml-parser": "5.12.1",
+    "fast-xml-parser": "5.7.3",
     "flatted": "3.4.2",
     "form-data": "4.0.6",
     "minimatch": "10.2.4",
@@ -60,8 +60,7 @@
     "path-to-regexp": "8.4.2",
     "picomatch": "4.0.4",
     "postcss": "8.5.28",
-    "qs": "6.17.2",
-    "terser": "5.51.4",
+    "qs": "6.16.0",
     "yaml": "2.9.0"
   },
   "devDependencies": {
@@ -82,7 +81,7 @@
     "eslint-config-prettier": "10.1.8",
     "eslint-plugin-prettier": "5.5.6",
     "globals": "^17.12.0",
-    "mermaid": "11.17.2",
+    "mermaid": "11.12.3",
     "postcss": "^8.5.28",
     "prettier": "3.10.3",
     "prettier-plugin-tailwindcss": "^0.8.1",
