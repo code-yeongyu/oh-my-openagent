@@ -8,7 +8,6 @@ import { createTrustDefaults, writeTrustGeneration } from "../../../../omo-nativ
 import { usePrivateTmpdir } from "../../../../omo-native/test/trust-private-tmpdir"
 import { probeBwrapUsability } from "./sandbox-bwrap-probe"
 import { rmSyncEfaultTolerant } from "./teardown.test-support"
-import { useTestTimeout } from "../../../../../test-support/test-deadline"
 import { spawnTimeout } from "../../../test-support/spawn-timeout"
 
 usePrivateTmpdir()
@@ -222,7 +221,6 @@ const sandboxRuns = process.platform === "darwin" || bwrapUsable
 test.skipIf(!sandboxRuns)(
   "#given a parent that adopted engine trust #when a reflection child runs in the real OS sandbox #then it adopts that generation and cannot write the trust directory (#17681)",
   async () => {
-    useTestTimeout(60_000)
     // given / when
     const { trustDir, parentMarker, outcome } = await runParentToReflectionChild()
 
@@ -243,5 +241,4 @@ test.skipIf(!sandboxRuns)(
     })
     expect(readdirSync(trustDir).filter((name) => name.endsWith(".pem"))).toEqual([`${parentMarker.sha256}.pem`])
   },
-  60_000,
 )
