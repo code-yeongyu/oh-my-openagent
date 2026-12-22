@@ -39,7 +39,8 @@ host, not a Bun-callable clone operation.
   merging. `apply: false` retains artifacts without mutating the parent. Callers
   own teardown; on artifact-write failure keep the handle and call
   `retainIsolation(handle, reason)` rather than cleaning it up.
-- Patch apply is atomic per repository and never automatically uses `--3way`.
+- Patch-mode apply is atomic per repository and never automatically uses `--3way`.
+  Only branch replay may, inside a disposable index that cannot touch user files.
   Root failure leaves nested repositories untouched; nested failure after root
   success is reported as partial. Nested changes are committed separately.
 - Branch replay preserves child commits on clean baselines and filters inherited
@@ -65,9 +66,11 @@ record dataset/snapshot identity, and overlay markers retain the lower path.
 The Linux filesystem workflow creates real loopback btrfs and (when the kernel
 module loads) ZFS, and exercises publication, COW and teardown. Required check:
 `Isolation Linux filesystems / linux-fs` for isolation-core and isolated-child PRs.
-Branch protection is not managed by this package; the PR must request that check.
+The workflow starts by itself only for changes under `packages/isolation-core/`;
+dispatch it by hand for an isolated-child PR. Branch protection is not managed by
+this package; the PR must request that check.
 Missing filesystem environment variables produce explicit skip reasons locally.
-The workflow also mutation-tests EOPNOTSUPP rejection on the runner's ext4 /tmp.
+The workflow also mutation-tests EOPNOTSUPP rejection on a loopback ext4 volume.
 Reflink's Node-hosted fallback uses argv-only `cp -a --reflink=always`, never a
 silent plain copy. FFI walks and rcopy plain copies account bytes during traversal,
 reserve 10% headroom, and default to a 2 GiB ceiling (no separate prewalk).
