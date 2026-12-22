@@ -32,6 +32,8 @@ pub struct FakeAx {
     pub windows: BTreeMap<u32, (WindowOwner, Element)>,
     pub apps: BTreeMap<u32, Element>,
     pub menu_bars: BTreeMap<u32, Element>,
+    /// Command characters of menu items.
+    pub commands: BTreeMap<Element, char>,
     pub bundles: BTreeMap<String, u32>,
     pub electron: Vec<u32>,
     pub gone: Vec<Element>,

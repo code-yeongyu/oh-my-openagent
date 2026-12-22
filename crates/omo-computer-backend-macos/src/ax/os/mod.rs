@@ -2,9 +2,10 @@
 //! interned in a table (one id per element), the observer thread, and the private remote-token
 //! pair behind its probe.
 
+pub(crate) mod app;
 mod ffi;
 mod observer;
-mod process_query;
+pub(crate) mod process_query;
 mod server;
 #[cfg(test)]
 mod tests;

@@ -1,7 +1,7 @@
 //! Row 43 AX tests on the scripted AX server.
 
 mod actions;
-mod kit;
+pub(crate) mod kit;
 mod reads;
 mod refs;
 mod registration;

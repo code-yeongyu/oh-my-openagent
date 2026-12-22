@@ -1,10 +1,10 @@
 //! Per-process reads: the start time from `proc_pidinfo` and the bundle id of the
 //! application containing the executable.
 
-use std::ffi::c_void;
+use std::ffi::{c_void, CStr};
 use std::path::{Path, PathBuf};
 
-use super::cf::{self, Owned};
+use super::cf::{self, CfRef, Owned};
 
 /// The process start in microseconds since the epoch; `None` when the process is gone.
 pub fn start(pid: u32) -> Option<u64> {
@@ -48,16 +48,47 @@ pub fn bundle_id(pid: u32) -> Option<String> {
 }
 
 fn identifier(app: &Path) -> Option<String> {
-    let bytes = app.as_os_str().as_encoded_bytes();
-    let length = isize::try_from(bytes.len()).ok()?;
-    // SAFETY: `bytes` is a path of `length` bytes; the default allocator.
-    let url = Owned::new(unsafe {
-        cf::CFURLCreateFromFileSystemRepresentation(std::ptr::null(), bytes.as_ptr(), length, true)
-    })?;
-    // SAFETY: `url` is a valid CFURL.
-    let bundle = Owned::new(unsafe { cf::CFBundleCreate(std::ptr::null(), url.get()) })?;
+    identifier_of(&open(app)?)
+}
+
+fn identifier_of(bundle: &Owned) -> Option<String> {
     // SAFETY: `bundle` is a valid CFBundle; the identifier is not owned (Get rule).
     cf::string(unsafe { cf::CFBundleGetIdentifier(bundle.get()) })
+}
+
+fn open(app: &Path) -> Option<Owned> {
+    let url = path_url(app)?;
+    // SAFETY: `url` is a valid CFURL.
+    Owned::new(unsafe { cf::CFBundleCreate(std::ptr::null(), url.get()) })
+}
+
+/// The bundle id of the application at `app` and its main executable.
+pub fn application(app: &Path) -> Option<(String, PathBuf)> {
+    let bundle = open(app)?;
+    // SAFETY: `bundle` is a valid CFBundle; the result is a +1 CFURL or null.
+    let executable = Owned::new(unsafe { cf::CFBundleCopyExecutableURL(bundle.get()) })?;
+    Some((identifier_of(&bundle)?, url_path(executable.get())?))
+}
+
+/// The CFURL of a directory.
+pub fn path_url(path: &Path) -> Option<Owned> {
+    let bytes = path.as_os_str().as_encoded_bytes();
+    let length = isize::try_from(bytes.len()).ok()?;
+    // SAFETY: `bytes` is a path of `length` bytes; the default allocator.
+    Owned::new(unsafe {
+        cf::CFURLCreateFromFileSystemRepresentation(std::ptr::null(), bytes.as_ptr(), length, true)
+    })
+}
+
+/// The absolute path a live CFURL names.
+pub fn url_path(url: CfRef) -> Option<PathBuf> {
+    let mut buffer = [0u8; libc::PATH_MAX as usize];
+    let size = isize::try_from(buffer.len()).ok()?;
+    // SAFETY: `url` is a live CFURL and the buffer holds `size` bytes.
+    let is_written =
+        unsafe { cf::CFURLGetFileSystemRepresentation(url, true, buffer.as_mut_ptr(), size) };
+    let path = CStr::from_bytes_until_nul(&buffer).ok()?.to_str().ok()?;
+    is_written.then(|| PathBuf::from(path))
 }
 
 /// The engine owns its capture and presence helpers as direct children. Never

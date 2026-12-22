@@ -67,7 +67,7 @@ impl Server {
         self.elements.get(element).map(Owned::get)
     }
 
-    fn copy(&self, element: CfRef, name: &CStr) -> Option<Owned> {
+    pub(super) fn copy(&self, element: CfRef, name: &CStr) -> Option<Owned> {
         let key = cf_string(name)?;
         let mut out: CfRef = std::ptr::null();
         // SAFETY: valid element and key; a success returns a +1 value.
@@ -79,7 +79,7 @@ impl Server {
         }
     }
 
-    fn app_element(pid: u32) -> Option<Owned> {
+    pub(super) fn app_element(pid: u32) -> Option<Owned> {
         // SAFETY: plain call; +1 element.
         Owned::new(unsafe { ffi::AXUIElementCreateApplication(i32::try_from(pid).ok()?) })
     }
