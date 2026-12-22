@@ -58,7 +58,14 @@ describe("installing the device service", () => {
     expect(await installDeviceService(options)).toEqual({ ok: true })
     const releaseDir = join(stateDir, "bin", PIN_VERSION)
     expect(runs).toEqual([
-      [join(releaseDir, deviceServiceAssetName(HOST)), "install-service", "--from", releaseDir, "--state-dir", stateDir],
+      [
+        join(releaseDir, deviceServiceAssetName(HOST)),
+        "install-service",
+        "--from",
+        releaseDir,
+        "--state-dir",
+        stateDir,
+      ],
     ])
   })
 
