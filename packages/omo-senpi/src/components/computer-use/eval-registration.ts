@@ -96,7 +96,6 @@ export function registerComputerEval(options: {
     return runtime
   }
 
-  pi.registerFlag(PERMISSION_FLAG, { description: "Set permission rules (tool=action)", type: "string" })
   registerComputerEvalBinding(
     options.host,
     { load },
@@ -106,6 +105,9 @@ export function registerComputerEval(options: {
   )
 
   pi.on("session_start", (_event, eventContext) => {
+    // Senpi's own flag, registered here as well because an extension reads no other. At load it would show twice in
+    // --help; by now the command line is parsed, and both read the one value.
+    pi.registerFlag(PERMISSION_FLAG, { type: "string" })
     on = true
     context = eventContext as ComputerHostContext
     ui = context.ui

@@ -14,10 +14,12 @@
 //   engine-killed  the same with an engine that hangs: it is killed, and the user's screen says once what that may mean
 //   approval     input is asked for once per run and the screen on its own, by the name of the app in front; the next run
 //                asks again, and a no sends nothing
+//   flag         --permission still reaches Senpi's own rules and this component, and --help lists it once, whichever of
+//                the two loads first
 //   run-end      the desktop stays in use from cell to cell and goes back once when the run ends
 //
 // Usage: SENPI_BIN=<senpi or its cli.js> node computer-eval-e2e.mjs --engine <path> [--evidence-dir <dir>] [--only a,b]
-import { spawn } from "node:child_process"
+import { execFileSync, spawn } from "node:child_process"
 import { chmodSync, existsSync, mkdirSync, readdirSync, readFileSync, rmSync, writeFileSync } from "node:fs"
 import { watch } from "node:fs/promises"
 import { homedir } from "node:os"
@@ -54,14 +56,26 @@ const protectedFiles = [join(homedir(), ".senpi", "agent", "auth.json"), join(ho
 const hasEnded = (pid) => pid !== undefined && !isProcessAlive(pid)
 
 /** One senpi session over rpc. Every wait ends on an event of that session, with a deadline. */
-function openSession({ desktop, extra = {}, holds, permission = "computer=allow", answers = () => true }) {
+function openSession(options) {
+  const {
+    desktop,
+    extra = {},
+    holds,
+    permission = "computer=allow",
+    answers = () => true,
+    loadsFirst = false,
+  } = options
   const sandbox = createSandbox()
   seedSandbox(sandbox)
   // The component under test comes from the extension, not from the built plugin. The rest is a default session that
   // keeps almost nothing when it compacts.
   writeFileSync(
     join(sandbox.agentDir, "settings.json"),
-    JSON.stringify({ defaultProjectTrust: "ask", packages: [], compaction: { enabled: true, keepRecentTokens: 1 } }),
+    JSON.stringify({
+      ...{ defaultProjectTrust: "ask", packages: [], compaction: { enabled: true, keepRecentTokens: 1 } },
+      // A built-in that is named on the command line loads in its order there.
+      ...(loadsFirst ? { disabledBuiltinExtensions: ["permission-system"] } : {}),
+    }),
   )
   const runtime = join(sandbox.root, "computer")
   mkdirSync(runtime)
@@ -75,12 +89,14 @@ function openSession({ desktop, extra = {}, holds, permission = "computer=allow"
   }
   const inherited = Object.entries(process.env).filter(([key]) => !/^(OMO|SENPI|PI)_/.test(key))
   const args = [
-    ...["-e", join(scriptDir, "computer-eval-extension.ts"), "--mode", "rpc"],
+    ...["-e", join(scriptDir, "computer-eval-extension.ts")],
+    ...(loadsFirst ? ["-e", "builtin:permission-system"] : []),
+    ...["--mode", "rpc"],
     ...["--provider", "cell-mock", "--model", "cells", "--permission-preset", "full-access"],
     ...["--permission", permission],
   ]
   const script = /\.(?:c|m)?js$/.test(senpiBin)
-  const child = spawn(script ? "bun" : senpiBin, script ? [senpiBin, ...args] : args, {
+  const spawned = {
     cwd: sandbox.cwd,
     env: {
       ...isolatedChildEnv(Object.fromEntries(inherited), sandbox.agentDir),
@@ -100,6 +116,9 @@ function openSession({ desktop, extra = {}, holds, permission = "computer=allow"
       OMO_COMPUTER_FAKE_SCENARIO: scenario,
       OMO_COMPUTER_RUNTIME_DIR: runtime,
     },
+  }
+  const child = spawn(script ? "bun" : senpiBin, script ? [senpiBin, ...args] : args, {
+    ...spawned,
     stdio: ["pipe", "pipe", "pipe"],
     detached: true,
   })
@@ -151,6 +170,13 @@ function openSession({ desktop, extra = {}, holds, permission = "computer=allow"
   return {
     runtime,
     send,
+    /** What the same command line prints with --help. */
+    help: () =>
+      execFileSync(script ? "bun" : senpiBin, [...(script ? [senpiBin] : []), ...args, "--help"], {
+        ...spawned,
+        encoding: "utf8",
+        timeout: STEP_TIMEOUT_MS,
+      }),
     events,
     /** Runs one cell in a new turn and returns its printed text and whether it failed. */
     async cell(language, code) {
@@ -290,7 +316,48 @@ async function foreground(language) {
 const asked = ({ events }) =>
   events.filter(({ type, method }) => type === "extension_ui_request" && method === "confirm").map(({ title }) => title)
 
+async function flagIn(loadsFirst) {
+  const options = { desktop: "v3-space-visit-restored.json", loadsFirst }
+  const allowed = openSession(options)
+  const denied = openSession({ ...options, permission: "computer=allow,eval=deny" })
+  try {
+    const code = 'await computer.window("1").type("one")'
+    const typed = await allowed.cell("js", code)
+    const refused = await denied.cell("js", code)
+    const help = allowed.help()
+    const flags = [...help.matchAll(/^ {2}--(permission|qa-load-order)\b(?!-)/gm)].map(([, name]) => name)
+    const [first, second] = [await allowed.close(), await denied.close()]
+    const order = loadsFirst ? "after it" : "before it"
+    return {
+      detail: { flags, typed, refused },
+      checks: [
+        [
+          `Senpi's permission system loads ${order}, and --help lists the flag once`,
+          flags.join() === (loadsFirst ? "qa-load-order,permission" : "permission,qa-load-order"),
+        ],
+        [
+          `loaded ${order}: the rule for computer use counts`,
+          !typed.failed && asked(allowed).length === 0 && allowed.effects().length > 0,
+        ],
+        [`loaded ${order}: Senpi's own rule for eval counts`, refused.failed && denied.effects().length === 0],
+        [
+          `loaded ${order}: nothing complains about a flag`,
+          !/flag|conflict/i.test(first.stderr + second.stderr + help.slice(0, help.indexOf("Usage"))),
+        ],
+      ],
+    }
+  } finally {
+    await Promise.all([allowed.close(), denied.close()])
+    allowed.remove()
+    denied.remove()
+  }
+}
+
 const scenarios = {
+  async flag() {
+    const orders = [await flagIn(false), await flagIn(true)]
+    return { detail: orders.map(({ detail }) => detail), checks: orders.flatMap(({ checks }) => checks) }
+  },
   async approval() {
     const options = { desktop: "v3-space-visit-restored.json", permission: "computer:read=allow" }
     const window = 'const note = computer.window("1")\nawait note.type("one")\nawait note.type("two")'

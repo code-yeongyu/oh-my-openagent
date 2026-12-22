@@ -67,6 +67,23 @@ describe("computer eval registration", () => {
     expect(seen).toEqual(["dispatch cell-1"])
   })
 
+  // Senpi's --help prints the flags of every extension that has loaded, and this one is Senpi's own.
+  test("the flag of Senpi's permission system is taken up only when a session starts", async () => {
+    const pi = new FakeExtensionAPI()
+    registerComputerEval({
+      pi,
+      host: host(),
+      settings: resolveComputerSettings({}),
+      admission: undefined,
+      lifecycle: hostLifecycleSource(pi),
+      log: { warn: () => {} },
+      loadRuntime: () => import("./runtime"),
+    })
+    expect(pi.flags).toEqual([])
+    await pi.dispatch("session_start", { type: "session_start" }, HOST_CONTEXT)
+    expect(pi.flags.map(({ name }) => name)).toEqual(["permission"])
+  })
+
   test("off and stop end the engine; only resume undoes a stop", async () => {
     const { pi, seen, command, call } = await registered()
     await call()
