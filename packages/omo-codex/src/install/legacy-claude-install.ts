@@ -89,9 +89,9 @@ export async function cleanLegacyClaudeInstall(input: {
     const cleaned = await removeLegacyClaudeHooks(claudeHome)
     if (cleaned === undefined) return
     input.log(
-      `Removed ${cleaned.removed} hooks of an old lazycodex install from Claude Code (backup: ${cleaned.backupPath}). Its files stay in ${join(claudeHome, "omo")}`,
+      `Warning: removed ${cleaned.removed} hooks of an old lazycodex install from Claude Code (backup: ${cleaned.backupPath}). Its files stay in ${join(claudeHome, "omo")}`,
     )
   } catch (error) {
-    input.log(`Could not clean the hooks of an old lazycodex install in ${claudeHome}: ${String(error)}`)
+    input.log(`Warning: could not clean the hooks of an old lazycodex install in ${claudeHome}: ${String(error)}`)
   }
 }
