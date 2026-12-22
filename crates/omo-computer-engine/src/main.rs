@@ -6,6 +6,8 @@ mod rpc;
 mod schema;
 mod selftest;
 mod stdio;
+#[cfg(any(windows, test))]
+mod win32;
 
 use std::io::{self, BufRead, Write};
 use std::process::ExitCode;
