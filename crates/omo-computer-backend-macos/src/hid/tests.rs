@@ -16,6 +16,8 @@ const THERE: Point = Point { x: 30.0, y: 40.0 };
 pub struct Recorded {
     pub posted: Vec<HidEvent>,
     pub is_broken: bool,
+    /// The events that cannot be built.
+    pub refused: Option<fn(&HidEvent) -> bool>,
 }
 
 impl HidOs for Recorded {
@@ -23,11 +25,15 @@ impl HidOs for Recorded {
         Some(HERE)
     }
 
-    fn post(&mut self, event: &HidEvent) -> bool {
-        if !self.is_broken {
-            self.posted.push(event.clone());
+    fn post(&mut self, events: &[HidEvent]) -> bool {
+        let is_refused = self
+            .refused
+            .is_some_and(|refused| events.iter().any(refused));
+        let is_built = !self.is_broken && !is_refused;
+        if is_built {
+            self.posted.extend_from_slice(events);
         }
-        !self.is_broken
+        is_built
     }
 }
 
@@ -158,6 +164,47 @@ fn a_release_lifts_everything_once_and_a_failed_one_stays_owed() {
     input.os.posted.clear();
     assert!(input.release());
     assert!(input.os.posted.is_empty(), "released once");
+}
+
+/// What cannot be lifted keeps nothing else down, and is the only thing the next release owes.
+#[test]
+fn one_stuck_button_or_key_leaves_nothing_else_down() {
+    let left = |event: &HidEvent| matches!(event, HidEvent::Pointer { kind, .. } if *kind == Kind::Up(Button::Left));
+    let a = |event: &HidEvent| matches!(event, HidEvent::Key(key) if key.code == 0 && !key.down);
+    let right = InputEvent::Button {
+        button: Button::Right,
+        down: true,
+    };
+    let stuck: [fn(&HidEvent) -> bool; 2] = [left, a];
+    for refused in stuck {
+        let mut input = ForegroundInput::new(Recorded::default());
+        for event in [
+            key("cmd", true),
+            key("a", true),
+            right.clone(),
+            button(true),
+        ] {
+            post(&mut input, event).expect("sent");
+        }
+        input.os.posted.clear();
+        input.os.refused = Some(refused);
+        assert!(!input.release());
+        assert_eq!(input.os.posted.len(), 3, "the other three are up");
+        input.os.posted.clear();
+        input.os.refused = None;
+        assert!(input.release());
+        assert_eq!(input.os.posted.len(), 1);
+        assert!(refused(&input.os.posted[0]), "the stuck one alone");
+    }
+}
+
+#[test]
+fn a_character_whose_release_cannot_be_built_is_not_pressed() {
+    let mut input = ForegroundInput::new(Recorded::default());
+    input.os.refused = Some(|event| matches!(event, HidEvent::Key(key) if !key.down));
+    let refused = input.character('a', TAG).expect_err("no release");
+    assert_eq!(refused.code, EngineCode::InputFailed);
+    assert!(input.os.posted.is_empty());
 }
 
 #[test]

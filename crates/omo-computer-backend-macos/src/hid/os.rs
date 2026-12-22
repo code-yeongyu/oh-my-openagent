@@ -113,12 +113,16 @@ impl HidOs for Stream {
         pointer()
     }
 
-    fn post(&mut self, event: &HidEvent) -> bool {
-        self.build(event).is_some_and(|event| {
+    fn post(&mut self, events: &[HidEvent]) -> bool {
+        let built: Option<Vec<_>> = events.iter().map(|event| self.build(event)).collect();
+        let Some(built) = built else {
+            return false;
+        };
+        for event in built {
             // SAFETY: a live event that outlives the synchronous call.
             unsafe { CGEventPost(HID_TAP, event.get()) };
-            true
-        })
+        }
+        true
     }
 }
 

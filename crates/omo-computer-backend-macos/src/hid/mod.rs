@@ -41,8 +41,8 @@ pub enum HidEvent {
 
 pub trait HidOs: Send {
     fn pointer(&mut self) -> Option<Point>;
-    /// `false` when the event could not be built; then nothing was posted.
-    fn post(&mut self, event: &HidEvent) -> bool;
+    /// Posts `events` in order, all or none; `false` when one could not be built.
+    fn post(&mut self, events: &[HidEvent]) -> bool;
 }
 
 /// The foreground input of one session.
@@ -83,12 +83,12 @@ impl<O: HidOs> ForegroundInput<O> {
                 down: false,
             } => self.lift(*button).map(|()| true),
             InputEvent::Scroll { dx, dy } => self
-                .send(&HidEvent::Wheel {
+                .send(&[HidEvent::Wheel {
                     down: pixels(*dy),
                     right: pixels(*dx),
                     flags: self.flags(),
                     tag,
-                })
+                }])
                 .map(|()| true),
             InputEvent::Key { key, down } => {
                 let key = keymap::key(key).ok_or(keymap::UNKNOWN_KEY)?;
@@ -114,27 +114,26 @@ impl<O: HidOs> ForegroundInput<O> {
     /// # Errors
     /// `InputFailed`.
     pub fn character(&mut self, character: char, tag: u64) -> BackendResult<()> {
-        KeyEvent::typed(character, tag)
-            .into_iter()
-            .try_for_each(|event| self.send(&HidEvent::Key(event)))
+        // Together: a press whose release cannot be built must not go out.
+        self.send(&KeyEvent::typed(character, tag).map(HidEvent::Key))
     }
 
     /// Releases everything that is down, the last press first. `false` when something could not be
-    /// released; it stays owed.
+    /// released: it stays owed, and the rest is released all the same.
     pub fn release(&mut self) -> bool {
-        while let Some((button, _)) = self.buttons.last().copied() {
-            if self.lift(button).is_err() {
-                return false;
-            }
+        // A failed `lift` or `pull` keeps what it could not release.
+        for (button, _) in self.buttons.clone().into_iter().rev() {
+            let _ = self.lift(button);
         }
-        while let Some((key, _)) = self.keys.last().copied() {
-            if self.pull(key).is_err() {
-                return false;
-            }
+        for (key, _) in self.keys.clone().into_iter().rev() {
+            let _ = self.pull(key);
         }
-        self.at = None;
-        self.clicks = 0;
-        true
+        let is_released = self.buttons.is_empty() && self.keys.is_empty();
+        if is_released {
+            self.at = None;
+            self.clicks = 0;
+        }
+        is_released
     }
 
     /// The modifiers that are held.
@@ -142,19 +141,19 @@ impl<O: HidOs> ForegroundInput<O> {
         self.keys.iter().fold(0, |flags, (key, _)| flags | key.flag)
     }
 
-    fn send(&mut self, event: &HidEvent) -> BackendResult<()> {
-        self.os.post(event).then_some(()).ok_or(NOT_POSTED)
+    fn send(&mut self, events: &[HidEvent]) -> BackendResult<()> {
+        self.os.post(events).then_some(()).ok_or(NOT_POSTED)
     }
 
     fn button(&mut self, kind: Kind, at: Point, tag: u64) -> BackendResult<()> {
         let (clicks, flags) = (self.clicks, self.flags());
-        self.send(&HidEvent::Pointer {
+        self.send(&[HidEvent::Pointer {
             kind,
             at,
             clicks,
             flags,
             tag,
-        })
+        }])
     }
 
     fn glide(&mut self, at: Point, tag: u64) -> BackendResult<()> {
@@ -191,7 +190,7 @@ impl<O: HidOs> ForegroundInput<O> {
 
     fn push(&mut self, key: Key, tag: u64) -> BackendResult<()> {
         let event = KeyEvent::moved(key, true, self.flags(), tag);
-        self.send(&HidEvent::Key(event))?;
+        self.send(&[HidEvent::Key(event)])?;
         if !self.keys.iter().any(|(held, _)| *held == key) {
             self.keys.push((key, tag));
         }
@@ -205,7 +204,7 @@ impl<O: HidOs> ForegroundInput<O> {
         };
         let (_, tag) = self.keys.remove(index);
         let event = KeyEvent::moved(key, false, self.flags(), tag);
-        if let Err(refusal) = self.send(&HidEvent::Key(event)) {
+        if let Err(refusal) = self.send(&[HidEvent::Key(event)]) {
             self.keys.insert(index, (key, tag));
             return Err(refusal);
         }
