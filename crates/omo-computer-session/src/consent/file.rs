@@ -39,6 +39,13 @@ pub trait ConsentSource: Send {
     fn read(&mut self) -> Result<Value, ConsentFault>;
 }
 
+/// An engine that can be handed nothing.
+impl ConsentSource for ConsentFault {
+    fn read(&mut self) -> Result<Value, ConsentFault> {
+        Err(*self)
+    }
+}
+
 /// The file at the path the launch environment names.
 pub struct ConsentFile {
     path: PathBuf,

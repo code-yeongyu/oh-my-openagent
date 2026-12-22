@@ -66,6 +66,15 @@ describe("#given a host that launches an engine", () => {
     expect((await written(env)).view.grants).toEqual(["computer:read"])
   })
 
+  test("#when the user confirms and the confirmation is over #then input is allowed for exactly that time", async () => {
+    const ask = { ...allowed, permissions: { read: "allow", exec: "ask" } } as const
+    const consent = await handOverConsent(ask, await runtimeDir())
+    await consent.update(allowed)
+    expect((await written(consent.env)).view.grants).toEqual(["computer:read", "computer:exec"])
+    await consent.update(ask)
+    expect((await written(consent.env)).view.grants).toEqual(["computer:read"])
+  })
+
   test("#when the decision changes twice at once #then the last one stands under a higher revision", async () => {
     const consent = await handOverConsent(allowed, await runtimeDir())
     await Promise.all([consent.update(allowed), consent.update(readOnly)])
@@ -85,5 +94,15 @@ describe("#given a host that launches an engine", () => {
     const consent = await handOverConsent(allowed, root)
     await Promise.all([consent.update(readOnly), consent.remove(), consent.update(allowed)])
     expect(await readdir(root)).toEqual([])
+  })
+
+  test("#when the user has no runtime directory #then the engine can still be started and is told nothing", async () => {
+    const missing = join(await runtimeDir(), "missing")
+    const consent = await handOverConsent(allowed, missing)
+    expect(consent.env).toEqual({})
+    expect(consent.failure).toMatchObject({ code: "ENOENT" })
+    await consent.update(allowed)
+    await consent.remove()
+    expect(await readdir(dirname(missing))).toEqual([])
   })
 })

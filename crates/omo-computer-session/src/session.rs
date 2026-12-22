@@ -2,6 +2,8 @@
 //! the thinnest `click` and `typeText`. Both verbs reach the backend only through the mutate
 //! funnel (`crate::mutate`); consent, receipts and settle policy are added there by later rows.
 
+use std::path::Path;
+
 use omo_computer_core::backend::{Backend, InputEvent, PermissionProbe, Refusal};
 use omo_computer_core::capabilities::{Capabilities, InputMode, LegacyCapabilities};
 use omo_computer_core::error::EngineCode;
@@ -13,7 +15,7 @@ use omo_computer_core::params::{StopPathStartParams, StopPathStopParams};
 use omo_computer_core::paths::Roots;
 use omo_computer_core::requests::{read_click, read_session_open, read_type_text, V1Request, Verb};
 use omo_computer_core::results::{
-    CapabilitiesReply, ExecReply, PermissionState, SessionOpened, StopPathStatus,
+    CapabilitiesReply, ConsentFault, ExecReply, PermissionState, SessionOpened, StopPathStatus,
 };
 use omo_computer_core::session_state::Tristate;
 use omo_computer_safety::{Call, Guard, HostAdditions, StopPolicy, TargetRef, Transport, VerbKind};
@@ -82,6 +84,14 @@ impl Session {
     #[must_use]
     pub fn for_roots(backend: Box<dyn Backend>, roots: &Roots) -> Self {
         Self::build(backend, Guard::for_roots(roots), Funnel::for_roots(roots))
+    }
+
+    /// An engine that can take no lock and reads only, and says `why`.
+    #[must_use]
+    pub fn read_only(backend: Box<dyn Backend>, state: &Path, why: ConsentFault) -> Self {
+        let mut session = Self::with_guard(backend, Guard::for_state(state));
+        session.set_consent_source(Box::new(why));
+        session
     }
 
     #[must_use]

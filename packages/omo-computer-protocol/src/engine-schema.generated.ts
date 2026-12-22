@@ -2,7 +2,7 @@
 // Do not edit by hand; run `bun run --cwd packages/omo-computer-protocol generate`.
 
 /** sha256 of the schema file this module was generated from; the schema-drift test compares it. */
-export const SCHEMA_SHA256 = "28bca99c148063e9bb958ec98902ea5a535c98c08768ebec637ddeccf051d05d" as const
+export const SCHEMA_SHA256 = "5a56854b2964cfc10537c15d94a6ba742c3866e7cb935b69cf66e06290660d74" as const
 
 /** The wire protocol version `engine.hello` reports. */
 export const PROTOCOL_VERSION = "1" as const
@@ -677,7 +677,7 @@ export type ConcealedReason = "concealed"
 
 export type ConsentAuthority = "host" | "file_only"
 
-export type ConsentFault = "missing" | "unreadable" | "not_a_file" | "foreign_owner" | "too_large" | "malformed" | "not_handed_over" | "linked" | "open_to_others" | "tampered" | "unsupported"
+export type ConsentFault = "missing" | "unreadable" | "not_a_file" | "foreign_owner" | "too_large" | "malformed" | "not_handed_over" | "no_runtime_directory" | "linked" | "open_to_others" | "tampered" | "unsupported"
 
 export type ControlGrantParams = {
 	reason: string

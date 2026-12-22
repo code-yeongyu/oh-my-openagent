@@ -234,3 +234,73 @@ fn a_real_backend_without_a_file_says_that_none_was_handed_over() {
     let reply: Value = serde_json::from_slice(&output.stdout).expect("reply");
     assert_eq!(reply["result"]["consentFault"], "not_handed_over");
 }
+
+/// The replies of an engine whose user has no runtime directory, as in a container or an SSH session. The
+/// host cannot write a file there, and it still has to be able to start the engine and to ask it why.
+#[cfg(target_os = "linux")]
+fn without_a_runtime_directory(home: &Path) -> Vec<Value> {
+    let consent = home.join("consent.json");
+    hand_over(&consent, &file("allowed"));
+    let mut child = Command::new(env!("CARGO_BIN_EXE_omo-computer-engine"))
+        .arg("--stdio")
+        .env_clear()
+        .env("HOME", home)
+        .env("XDG_STATE_HOME", home)
+        .env("XDG_RUNTIME_DIR", home.join("missing"))
+        .env("OMO_COMPUTER_BACKEND", "fake")
+        .env("OMO_COMPUTER_FAKE_STOP_PATH", "live")
+        .env("OMO_COMPUTER_CONSENT_FILE", &consent)
+        .env(
+            "OMO_COMPUTER_CONSENT_KEY",
+            handed()["key"].as_str().expect("key"),
+        )
+        .stdin(Stdio::piped())
+        .stdout(Stdio::piped())
+        .spawn()
+        .expect("engine");
+    let mut input = child.stdin.take().expect("stdin");
+    for (method, params) in [
+        ("engine.hello", json!({})),
+        ("session.open", json!({"reportMode": "object"})),
+        ("displays", json!({})),
+        ("click", json!({"x": 1, "y": 1})),
+        ("diagnose", json!({})),
+    ] {
+        let request = json!({"jsonrpc": "2.0", "id": method, "method": method, "params": params});
+        writeln!(input, "{request}").expect("request");
+    }
+    drop(input);
+    let output = child.wait_with_output().expect("exits");
+    assert!(output.status.success(), "{output:?}");
+    assert!(!home.join("missing").exists());
+    let replies = String::from_utf8(output.stdout).expect("UTF-8");
+    replies
+        .lines()
+        .map(|line| serde_json::from_str(line).expect("reply"))
+        .collect()
+}
+
+#[cfg(target_os = "linux")]
+#[test]
+fn an_engine_without_a_runtime_directory_reads_and_says_why_it_takes_no_input() {
+    let home = tempfile::tempdir().expect("home");
+    let replies = without_a_runtime_directory(home.path());
+    let answered: Vec<bool> = replies.iter().map(|r| r["error"].is_null()).collect();
+    assert_eq!(answered, [true, true, true, false, true], "{replies:#?}");
+    let fault = &replies[4]["result"]["consentFault"];
+    assert_eq!(fault, "no_runtime_directory");
+}
+
+#[cfg(target_os = "linux")]
+#[test]
+fn the_users_stop_holds_without_a_runtime_directory() {
+    let home = tempfile::tempdir().expect("home");
+    let state = home.path().join("omo/computer-control");
+    fs::create_dir_all(&state).expect("state");
+    fs::write(state.join("global-stop"), "omo-global-stop-v1\n").expect("stopped");
+    let replies = without_a_runtime_directory(home.path());
+    assert_eq!(
+        replies[1]["error"]["data"]["code"], "Suspended",
+        "{replies:#?}"
+    );
+}

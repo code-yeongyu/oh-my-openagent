@@ -2600,6 +2600,11 @@
         },
         {
           "type": "string",
+          "const": "no_runtime_directory",
+          "description": "The user has none, so there is nowhere to hand a file over or to take a lock."
+        },
+        {
+          "type": "string",
           "const": "linked",
           "description": "A symbolic link stands in its place."
         },

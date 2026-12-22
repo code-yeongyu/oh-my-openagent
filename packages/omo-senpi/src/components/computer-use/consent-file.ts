@@ -21,6 +21,8 @@ export interface ConsentDecisions {
 export interface ConsentHandover {
   /** For the engine's launch environment and nothing else: it holds the key of the seal. */
   readonly env: Readonly<Record<string, string>>
+  /** Why nothing could be handed over, for the host's log. The engine then starts read-only and says so itself. */
+  readonly failure?: unknown
   /** Replaces the file. When that fails the file is removed, which the engine reads as read-only, and this rejects. */
   readonly update: (decisions: ConsentDecisions) => Promise<void>
   /** For when the engine has ended. A later `update` writes nothing. */
@@ -58,14 +60,28 @@ function userRuntimeDir(uid: number): string {
   return named !== undefined && isAbsolute(named) ? named : `/run/user/${uid}`
 }
 
+/** The engine is launched without a file and reads only. */
+const nothing = (failure?: unknown): ConsentHandover => ({
+  env: {},
+  failure,
+  update: async () => {},
+  remove: async () => {},
+})
+
 /**
- * Writes the user's decisions for one engine, completely before it is launched. Windows has no check of the file's owner
- * and access list in the engine yet, so nothing is written there and the engine stays read-only.
+ * Writes the user's decisions for one engine, completely before it is launched. It never stands in the way of the launch:
+ * a container or an SSH session may have no runtime directory, and an engine without a file still reads. Windows has no
+ * check of the file's owner and access list in the engine yet, so nothing is written there.
  */
 export async function handOverConsent(decisions: ConsentDecisions, runtimeDir?: string): Promise<ConsentHandover> {
   const uid = process.getuid?.()
-  if (uid === undefined) return { env: {}, update: async () => {}, remove: async () => {} }
-  const directory = await mkdtemp(join(runtimeDir ?? userRuntimeDir(uid), "omo-computer-consent-"))
+  if (uid === undefined) return nothing()
+  let directory: string
+  try {
+    directory = await mkdtemp(join(runtimeDir ?? userRuntimeDir(uid), "omo-computer-consent-"))
+  } catch (error) {
+    return nothing(error)
+  }
   const key = randomBytes(32)
   let revision = 0
   let removed = false
@@ -98,7 +114,7 @@ export async function handOverConsent(decisions: ConsentDecisions, runtimeDir?: 
     await update(decisions)
   } catch (error) {
     await remove()
-    throw error
+    return nothing(error)
   }
   return {
     env: { OMO_COMPUTER_CONSENT_FILE: join(directory, FILE), OMO_COMPUTER_CONSENT_KEY: key.toString("hex") },

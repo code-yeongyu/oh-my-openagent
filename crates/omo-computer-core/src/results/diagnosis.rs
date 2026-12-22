@@ -91,6 +91,8 @@ pub enum ConsentAuthority {
 pub enum ConsentFault {
     /// The host launched the engine without a file.
     NotHandedOver,
+    /// The user has none, so there is nowhere to hand a file over or to take a lock.
+    NoRuntimeDirectory,
     Missing,
     Unreadable,
     /// A symbolic link stands in its place.

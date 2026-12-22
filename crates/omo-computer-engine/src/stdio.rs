@@ -7,7 +7,8 @@ use std::sync::mpsc::{sync_channel, Receiver, RecvTimeoutError, SyncSender};
 use std::thread;
 
 use omo_computer_core::hello::Limits;
-use omo_computer_core::paths;
+use omo_computer_core::paths::{self, RootsUnavailable};
+use omo_computer_core::results::ConsentFault;
 use omo_computer_session::consent::ConsentFile;
 use omo_computer_session::Session;
 
@@ -31,6 +32,10 @@ pub fn run(launch: &Launch) -> ExitCode {
                 session.set_consent_source(Box::new(file));
             }
             session
+        }
+        // Nothing can be locked there, so no input goes out. The host still has to be able to ask why.
+        Err(RootsUnavailable::NoRuntimeDir { state }) => {
+            Session::read_only(registered.backend, &state, ConsentFault::NoRuntimeDirectory)
         }
         Err(error) => {
             eprintln!("omo-computer-engine: state directory unavailable: {error}");
