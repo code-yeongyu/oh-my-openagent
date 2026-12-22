@@ -43,6 +43,14 @@ export function gradeClick(id: string, read: ClickRead): Leg {
   return { id, verdict, evidence }
 }
 
+/** The effect on a control: a click acts once. A lost release leaves 0 toggles, a second click 2. */
+export function gradeToggle(read: ClickRead, toggles: number): Leg {
+  const evidence = `checkbox toggles=${toggles}; ${evidenceOf(read)}`
+  const measured = read.otherFrontBefore
+  const once = toggles === 1 && read.answer.accepted === 3 && read.otherFrontAfter
+  return { id: "bg-click-acts-once", verdict: measured ? (once ? "PASS" : "FAIL") : "UNMEASURED", evidence }
+}
+
 /** The title bar refusal: a typed answer and a window that logged nothing. */
 export function gradeTitleBar(read: ClickRead): Leg {
   const { refused } = read.answer

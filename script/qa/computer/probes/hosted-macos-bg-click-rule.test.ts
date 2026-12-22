@@ -4,6 +4,7 @@ import {
   gradeClick,
   gradeDualControl,
   gradeTitleBar,
+  gradeToggle,
   offSpaceGate,
   summary,
 } from "./hosted-macos-bg-click-rule.ts"
@@ -42,6 +43,13 @@ describe("gradeClick", () => {
   test("#given no other app in front #then nothing about the background was measured", () => {
     expect(gradeClick("x", read({ otherFrontBefore: false })).verdict).toBe("UNMEASURED")
   })
+})
+
+test("a control must act exactly once, whatever the window logged", () => {
+  const swallowed = read({ lines: [down] })
+  expect([0, 1, 2].map((toggles) => gradeToggle(swallowed, toggles).verdict)).toEqual(["FAIL", "PASS", "FAIL"])
+  expect(gradeToggle(read({ otherFrontAfter: false }), 1).verdict).toBe("FAIL")
+  expect(gradeToggle(read({ otherFrontBefore: false }), 1).verdict).toBe("UNMEASURED")
 })
 
 test("a title bar click passes only as a typed refusal with an empty window log", () => {

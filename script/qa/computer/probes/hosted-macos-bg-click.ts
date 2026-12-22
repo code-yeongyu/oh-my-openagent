@@ -5,6 +5,7 @@ import {
   gradeClick,
   gradeDualControl,
   gradeTitleBar,
+  gradeToggle,
   type Leg,
   offSpaceGate,
   summary,
@@ -30,6 +31,12 @@ async function otherFront(invoke: Invoke, pid: number): Promise<boolean> {
     5_000,
   )
   return read.frontmost === true
+}
+
+/** Window content with no control: a control can take the release in its own tracking loop, unseen by the window. */
+function blank(target: Started): ClickRead["aim"] {
+  const [left = 0, top = 0, width = 0, height = 0] = target.frame
+  return { x: left + width - 60, y: top + height / 2 }
 }
 
 async function observe(
@@ -61,8 +68,9 @@ async function offSpace(invoke: Invoke, target: Started, other: number, order: s
   await runOffSpaceLifecycle(order, {
     order: spaceOrder,
     matrix: async () => {
-      read = await observe(invoke, target, other, fixture, tag, () =>
-        helper(click, [String(fixture.windowNumber), String(fixture.x), String(fixture.y), "other", String(tag)]),
+      const aim = blank(target)
+      read = await observe(invoke, target, other, aim, tag, () =>
+        helper(click, [String(fixture.windowNumber), String(aim.x), String(aim.y), "other", String(tag)]),
       )
       return []
     },
@@ -101,17 +109,16 @@ async function main(): Promise<number> {
       helper(click, [String(fixture.windowNumber), String(aim.x), String(aim.y), "current", String(tag)])
 
     const legs: Leg[] = []
-    const toggles = lines(fixture.stateFile).length
-    const same = gradeClick(
-      "bg-click-same-space",
-      await observe(invoke, near, other, fixture, 8_510_000, send(fixture, 8_510_000)),
-    )
-    const toggled = lines(fixture.stateFile).length - toggles
-    legs.push({ ...same, evidence: `${same.evidence}; checkbox toggles=${toggled}` })
+    const empty = blank(near)
+    const same = await observe(invoke, near, other, empty, 8_510_000, send(empty, 8_510_000))
+    legs.push(gradeClick("bg-click-same-space", same))
+    const before = lines(fixture.stateFile).length
+    const onControl = await observe(invoke, near, other, fixture, 8_550_000, send(fixture, 8_550_000))
+    legs.push(gradeToggle(onControl, lines(fixture.stateFile).length - before))
     const bar = { x: left + width / 2, y: top + 12 }
     legs.push(gradeTitleBar(await observe(invoke, near, other, bar, 8_520_000, send(bar, 8_520_000))))
-    const dual = pidPostArgs({ fixture, frame }, "stamped-dual", 8_530_000)
-    legs.push(gradeDualControl(await observe(invoke, near, other, fixture, 8_530_000, () => invoke(dual))))
+    const dual = pidPostArgs({ fixture: { ...fixture, ...empty }, frame }, "stamped-dual", 8_530_000)
+    legs.push(gradeDualControl(await observe(invoke, near, other, empty, 8_530_000, () => invoke(dual))))
 
     const gate = offSpaceGate(readFileSync(ledger, "utf8"), image)
     if (gate.open) {
