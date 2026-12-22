@@ -45,7 +45,7 @@ function expectResolvedAgent(
   return result
 }
 
-const CLAUDE_IDS = ["claude-fable-5-1", "claude-opus-5-5", "claude-sonnet-4-6"] as const
+const CLAUDE_IDS = ["claude-fable-5-1", "claude-opus-5-6", "claude-sonnet-4-6"] as const
 
 // The metered lane is listed FIRST so registry order cannot be what picks the subscription lane.
 function subscriptionAndMeteredRegistry(): FakeRegistry {
@@ -70,7 +70,7 @@ describe("builtin Claude rungs under the senpi harness", () => {
 
     // then
     expect(resolved.spec.provider).toBe("anthropic-subscription")
-    expect(resolved.spec.modelId).toBe("claude-opus-5-5")
+    expect(resolved.spec.modelId).toBe("claude-opus-5-6")
     expect(resolved.spec.variant).toBe("medium")
   })
 
@@ -94,7 +94,7 @@ describe("builtin Claude rungs under the senpi harness", () => {
       model("opencode", "claude-sonnet-4-6"),
       model("anthropic", "claude-sonnet-4-6"),
     ])
-    const meteredOnlyRegistry = registry([model("opencode", "claude-fable-5-1"), model("opencode", "claude-opus-5-5")])
+    const meteredOnlyRegistry = registry([model("opencode", "claude-fable-5-1"), model("opencode", "claude-opus-5-6")])
 
     // when
     const architect = expectResolvedCategory(resolveCategory("architect", {}, apiKeyRegistry))
@@ -126,10 +126,10 @@ describe("builtin Claude rungs under the senpi harness", () => {
     })
     expect([meteredHigh.spec.provider, meteredHigh.spec.modelId, meteredHigh.spec.variant]).toEqual([
       "opencode",
-      "claude-opus-5-5",
+      "claude-opus-5-6",
       "medium",
     ])
-    expect(meteredHigh.spec.requested_model?.display).toBe("anthropic/claude-opus-5-5")
+    expect(meteredHigh.spec.requested_model?.display).toBe("anthropic/claude-opus-5-6")
     expect(planConsultant.model).toBe("anthropic/claude-fable-5-1")
     expect(planConsultant.resolved_model?.display).toBe("anthropic/claude-fable-5-1")
     expect(planConsultant.fallback_models).toBeUndefined()

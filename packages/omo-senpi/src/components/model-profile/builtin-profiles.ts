@@ -31,7 +31,7 @@ import { LATEST_MODEL_BY_FAMILY } from "@oh-my-opencode/model-core/latest-models
  * that resolves (#10029). Daily is OmO's recommendation, so every builtin is a lane and there
  * is no separate "Recommended" profile: the retired `recommended` id (`RETIRED_MODEL_PROFILE_IDS`)
  * starts the same default. Every builtin rung is served ONLY by its listed providers: a gateway
- * aggregator's vendor-prefixed copy (`opengateway/anthropic/claude-opus-5-5`) never becomes the
+ * aggregator's vendor-prefixed copy (`opengateway/anthropic/claude-opus-5-6`) never becomes the
  * session model (#9146).
  */
 export type ModelProfileFamily = "daily" | "geeky"
@@ -85,7 +85,7 @@ export const BUILTIN_MODEL_PROFILES: Readonly<Record<string, BuiltinModelProfile
     tier: "normal",
     displayName: "Daily · Normal",
     description: "Gets any task done without fuss.",
-    // Matches senpi's shipped Opus 5.5 fallback chain (senpi#6699), so the start walk and a
+    // Matches senpi's shipped Opus fallback chain (senpi#6699), so the start walk and a
     // mid-session fallback land on the same models: Fable 5.2 medium, then Kimi K3.1 Pro max (#13547).
     models: [
       { providers: [...CLAUDE_PROVIDERS], model: LATEST_MODEL_BY_FAMILY.claudeOpus, variant: "medium" },

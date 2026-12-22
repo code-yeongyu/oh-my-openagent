@@ -36,7 +36,7 @@ const scenarios = {
   ]),
   visualApiFallback: resolved("visual-engineering", [model("anthropic", "claude-fable-5-2")]),
   visualFable51Fallback: resolved("visual-engineering", [model("anthropic", "claude-fable-5-1")]),
-  visualOpusFallback: resolved("visual-engineering", [model("anthropic", "claude-opus-5-5")]),
+  visualOpusFallback: resolved("visual-engineering", [model("anthropic", "claude-opus-5-6")]),
   visualKimiFallback: resolved("visual-engineering", [model("kimi-coding", "kimi-k3.1-pro")]),
   unspecifiedLowPrimary: resolved("unspecified-low", [model("anthropic", "claude-sonnet-5-5")]),
   unspecifiedLowSolFallback: resolved("unspecified-low", [model("openai", "gpt-6.2-sol")]),
@@ -44,7 +44,7 @@ const scenarios = {
   quickPrimary: resolved("quick", [model("chatgpt-subscription", "gpt-6-luna-fast")]),
   quickDeepseekFallback: resolved("quick", [model("deepseek", "deepseek-flash")]),
   quickGrokFallback: resolved("quick", [model("xai", "grok-4.20-0309-non-reasoning")]),
-  unspecifiedHighPrimary: resolved("unspecified-high", [model("anthropic", "claude-opus-5-5")]),
+  unspecifiedHighPrimary: resolved("unspecified-high", [model("anthropic", "claude-opus-5-6")]),
   unspecifiedHighKimiFallback: resolved("unspecified-high", [model("kimi-coding", "kimi-k3.1-pro")]),
 }
 

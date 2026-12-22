@@ -316,7 +316,7 @@ function runScenario(name, scenario, args, senpiBin) {
     if (name === "daily-normal-kimi") {
       const applied = profileNotices[0]
       checks.notice_lists_skipped =
-        applied?.content.includes("skipped: anthropic-subscription/claude-opus-5-5") === true
+        applied?.content.includes("skipped: anthropic-subscription/claude-opus-5-6") === true
       checks.notice_mentions_retry_chains = applied?.content.includes("retry chains") === true
     }
     if (name === "unset" || name === "unset-skips-gateway") {

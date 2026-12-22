@@ -7,6 +7,7 @@ import { describeModelChains, type ModelChainEntry } from "./index"
 const SELECTORS = [
   "anthropic/claude-fable-5-2",
   "anthropic/claude-fable-5-1",
+  "anthropic/claude-opus-5-6",
   "anthropic/claude-opus-5-5",
   "kimi-for-coding/k3.1-pro",
   "kimi-for-coding/kimi-for-coding-highspeed",
@@ -40,12 +41,14 @@ describe("describeModelChains", () => {
       runtime: [
         "anthropic/claude-fable-5-2",
         "anthropic/claude-fable-5-1",
+        "anthropic/claude-opus-5-6",
         "anthropic/claude-opus-5-5",
         "kimi-for-coding/k3.1-pro",
       ],
       rungs: [
         { model: "anthropic/claude-fable-5-2", source: "built-in", state: "primary" },
         { model: "anthropic/claude-fable-5-1", source: "built-in", state: "fallback" },
+        { model: "anthropic/claude-opus-5-6", source: "built-in", state: "fallback" },
         { model: "anthropic/claude-opus-5-5", source: "built-in", state: "fallback" },
         { model: "kimi-for-coding/k3.1-pro", source: "built-in", state: "fallback" },
       ],
@@ -54,17 +57,22 @@ describe("describeModelChains", () => {
 
   test("#given an omo.json override on a later rung #when described #then the earlier builtin rung is not reached and the later one is appended", () => {
     // given
-    const config: OmoConfig = { categories: { "visual-engineering": { model: "anthropic/claude-opus-5-5" } } }
+    const config: OmoConfig = { categories: { "visual-engineering": { model: "anthropic/claude-opus-5-6" } } }
 
     // when
     const visual = entry(config, "categories", "visual-engineering")
 
     // then
-    expect(visual.runtime).toEqual(["anthropic/claude-opus-5-5", "kimi-for-coding/k3.1-pro"])
+    expect(visual.runtime).toEqual([
+      "anthropic/claude-opus-5-6",
+      "anthropic/claude-opus-5-5",
+      "kimi-for-coding/k3.1-pro",
+    ])
     expect(visual.rungs).toEqual([
-      { model: "anthropic/claude-opus-5-5", source: "omo.json", state: "primary" },
+      { model: "anthropic/claude-opus-5-6", source: "omo.json", state: "primary" },
       { model: "anthropic/claude-fable-5-2", source: "built-in", state: "not-reached" },
       { model: "anthropic/claude-fable-5-1", source: "built-in", state: "not-reached" },
+      { model: "anthropic/claude-opus-5-5", source: "built-in", state: "fallback" },
       { model: "kimi-for-coding/k3.1-pro", source: "built-in", state: "fallback" },
     ])
   })
@@ -79,7 +87,7 @@ describe("describeModelChains", () => {
 
     // then
     expect(report.excludeModels).toEqual(["claude-fable-*"])
-    expect(visual.primary).toBe("anthropic/claude-opus-5-5")
+    expect(visual.primary).toBe("anthropic/claude-opus-5-6")
     expect(visual.rungs[0]).toEqual({
       model: "anthropic/claude-fable-5-2",
       source: "built-in",
@@ -115,7 +123,7 @@ describe("describeModelChains", () => {
   test("#given an omo.json agent and a disabled category #when described #then the agent's own rung is tagged omo.json and the category says disabled", () => {
     // given
     const config: OmoConfig = {
-      agents: { scout: { models: ["anthropic/claude-opus-5-5"] } },
+      agents: { scout: { models: ["anthropic/claude-opus-5-6"] } },
       categories: { "visual-engineering": { disable: true } },
     }
 
@@ -124,7 +132,7 @@ describe("describeModelChains", () => {
     const visual = entry(config, "categories", "visual-engineering")
 
     // then
-    expect(scout.rungs).toEqual([{ model: "anthropic/claude-opus-5-5", source: "omo.json", state: "primary" }])
+    expect(scout.rungs).toEqual([{ model: "anthropic/claude-opus-5-6", source: "omo.json", state: "primary" }])
     expect(visual.status).toBe("disabled")
     expect(visual.runtime).toEqual([])
   })
