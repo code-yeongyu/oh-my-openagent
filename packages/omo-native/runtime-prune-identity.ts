@@ -99,7 +99,8 @@ export function createProcessSnapshot(
   platform: NodeJS.Platform,
   targetHints?: readonly string[],
 ): ProcessSnapshot {
-  const canProbeFs = platform === process.platform
+  // The paths are this host's own whatever policy `platform` selects; only a Windows spelling is foreign to a POSIX host.
+  const canProbeFs = (platform === "win32") === (process.platform === "win32")
   const pathCache = new Map<string, string>()
   const statCache = new Map<string, FolderIdentity | null>()
   const seenPaths = new Set<string>()
@@ -121,7 +122,7 @@ export function createProcessSnapshot(
     const command = typeof item === "string" ? item : item.command
     const exe = typeof item === "string" ? undefined : item.exe
     const hasExe = typeof exe === "string" && exe.trim().length > 0
-    if (hasExe) addPath(exe.trim(), platform === "linux")
+    if (hasExe) addPath(exe.trim(), process.platform === "linux")
     for (const extracted of extractCommandPaths(command, platform, hasExe, foldedHints)) addPath(extracted, false)
   }
   return { candidates }
