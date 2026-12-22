@@ -1,0 +1,107 @@
+// #17368. provisionEmbeddedRuntime unpacks the main payload, then the optional bundled shell, into one runtime
+// directory. Processes share that directory, so every filesystem call below is its own step.
+type Proc = "p1" | "p2"
+type Build = "old" | "new"
+
+let build: Build = "old" // the build the live processes run
+let embedded: "intact" | "corrupt" = "intact" // the stored bash.exe bytes inside that build
+let mainMarker: "none" | Build = "none"
+let shellMarker: "none" | Build = "none"
+let bash: "none" | "damaged" | "corrupt" | Build = "none"
+let rest: "none" | Build = "none" // sh.exe, tools/timeout.exe and the notices
+let phase: Record<
+  Proc,
+  "idle" | "main" | "check" | "clear" | "load" | "temp" | "rename" | "rest" | "mark" | "running" | "refused" | "halted"
+> = { p1: "idle", p2: "idle" }
+let temp = { p1: false, p2: false }
+let attempted = { p1: false, p2: false }
+
+// An earlier interrupted writer or a disk fault left a wrong bash.exe where no marker vouches for it.
+export function damageUnmarkedFile() {
+  if (bash !== "none" || shellMarker !== "none") return
+  bash = "damaged"
+}
+
+// A different build of the same version starts in the same directory once nothing runs from it.
+export function replaceBuild(next: Build, bytes: "intact" | "corrupt") {
+  if (phase.p1 !== "idle" || phase.p2 !== "idle") return
+  build = next
+  embedded = bytes
+}
+
+export function start(id: Proc) {
+  if (phase[id] !== "idle") return
+  attempted[id] = false
+  phase[id] = mainMarker === build ? "check" : "main"
+}
+
+export function unpackMain(id: Proc, ok: boolean) {
+  if (phase[id] !== "main") return
+  if (ok) mainMarker = build
+  phase[id] = ok ? "check" : "halted"
+}
+
+export function checkShellMarker(id: Proc) {
+  if (phase[id] !== "check") return
+  phase[id] = shellMarker === build ? "running" : "clear"
+}
+
+// Another build's marker stops vouching before the first file changes.
+export function clearShellMarker(id: Proc, ok: boolean) {
+  if (phase[id] !== "clear") return
+  attempted[id] = true
+  if (ok) shellMarker = "none"
+  phase[id] = ok ? "load" : "running"
+}
+
+export function loadBash(id: Proc) {
+  if (phase[id] !== "load") return
+  phase[id] = embedded === "intact" ? "temp" : "refused"
+}
+
+export function writeTemp(id: Proc, ok: boolean) {
+  if (phase[id] !== "temp") return
+  if (ok) {
+    temp[id] = true
+    phase[id] = "rename"
+  } else phase[id] = bash === build ? "rest" : "running"
+}
+
+export function renameBash(id: Proc, ok: boolean) {
+  if (phase[id] !== "rename") return
+  temp[id] = false
+  if (ok) bash = embedded === "intact" ? build : "corrupt"
+  phase[id] = bash === build ? "rest" : "running"
+}
+
+export function placeRest(id: Proc, ok: boolean) {
+  if (phase[id] !== "rest") return
+  if (ok) rest = build
+  phase[id] = rest === build ? "mark" : "running"
+}
+
+export function markShell(id: Proc, ok: boolean) {
+  if (phase[id] !== "mark") return
+  if (ok) shellMarker = build
+  phase[id] = "running"
+}
+
+// A normal exit, or a kill at any point; a killed writer leaves only its own uniquely named temporary file.
+export function exit(id: Proc) {
+  if (phase[id] === "idle") return
+  temp[id] = false
+  phase[id] = "idle"
+}
+
+const startsWithIntactMain = (id: Proc) => phase[id] !== "refused" || (mainMarker === build && embedded === "corrupt")
+export const intactPayloadAlwaysStarts = () => startsWithIntactMain("p1") && startsWithIntactMain("p2")
+
+export const shellMarkerMeansEveryFile = () => shellMarker === "none" || (bash === shellMarker && rest === shellMarker)
+
+const retried = (id: Proc) => phase[id] !== "running" || (bash === build && rest === build) || attempted[id]
+export const incompleteShellIsRetried = () => retried("p1") && retried("p2")
+
+export const corruptBytesNeverInstalled = () => bash !== "corrupt"
+
+const settledClean = (id: Proc) => (phase[id] !== "running" && phase[id] !== "refused") || !temp[id]
+export const settledPassLeavesNoTemp = () => settledClean("p1") && settledClean("p2")

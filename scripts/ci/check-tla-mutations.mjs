@@ -8,6 +8,35 @@ import { autoModeMutations } from "./auto-mode-mutations.mjs"
 
 // #17383: Change one transition at a time. Require both the property and the action that exposes the fault.
 const faults = {
+  "omo-native-bundled-shell": [
+    [
+      '  } else phase[id] = bash === build ? "rest" : "running"',
+      '  } else phase[id] = bash === build ? "rest" : "refused"',
+      "intactPayloadAlwaysStarts",
+      "writeTemp",
+    ],
+    ['if (ok) shellMarker = "none"', "if (ok) shellMarker = build", "shellMarkerMeansEveryFile", "clearShellMarker"],
+    ['if (ok) shellMarker = "none"', "", "shellMarkerMeansEveryFile", "renameBash"],
+    [
+      '  if (ok) bash = embedded === "intact" ? build : "corrupt"\n  phase[id] = bash === build ?',
+      '  if (ok) bash = embedded === "intact" ? build : "corrupt"\n  phase[id] = bash !== "none" ?',
+      "shellMarkerMeansEveryFile",
+      "markShell",
+    ],
+    [
+      'phase[id] = mainMarker === build ? "check" : "main"',
+      'phase[id] = mainMarker === build ? "running" : "main"',
+      "incompleteShellIsRetried",
+      "start",
+    ],
+    ['embedded === "intact" ? "temp" : "refused"', '"temp"', "corruptBytesNeverInstalled", "renameBash"],
+    [
+      "temp[id] = false\n  if (ok) bash",
+      "if (ok) temp[id] = false\n  if (ok) bash",
+      "settledPassLeavesNoTemp",
+      "renameBash",
+    ],
+  ],
   "lsp-daemon-lock": [
     [
       "if (GUARDED_PROTOCOL ? !guard : guard) return",
