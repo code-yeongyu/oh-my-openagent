@@ -7,6 +7,12 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+## [5.1.178] - 2026-12-22
+
+### Fixed
+
+- Seed the isolated sandbox daemon with the self-contained team mock provider across team QA lanes, enforce `0700` permissions and daemon teardown on QA sandboxes, convert top-level `bash` steps in `eval`-only QA drivers to `eval` cells, and acknowledge `member-liveness` delivery epochs on coordinator flush and `producerDetails` wakes ([#17593](https://github.com/code-yeongyu/oh-my-openagent/pull/17593)).
+
 ## [5.1.177] - 2026-12-22
 
 - Protect published release-state landings from `auto-revert`, teach `projectRelease` to cancel byte-exact revert/restore pairs while restoring `v5.1.175` (#17586), and eliminate the macOS `spawnSync bun ETIMEDOUT` flake in `script/fixtures/release-reconciler.ts` (#17589). ([#17594](https://github.com/code-yeongyu/oh-my-openagent/pull/17594))
