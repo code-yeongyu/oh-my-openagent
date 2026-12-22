@@ -7,6 +7,14 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+## [5.1.181] - 2026-12-22
+
+Decouple `script/check-codex-plugin-lock.test.ts` from parallel Windows `npm` spawns and move the real offline `npm install --package-lock-only` linked-workspace contract test into serial `script/qa/npm-invocation.integration.mjs` (#16558). ([#17619](https://github.com/code-yeongyu/oh-my-openagent/pull/17619))
+
+### Fixed
+
+- Ensure task cancellation during in-flight host transport recovery closes the recovered host session and confirms host release before settling the task as cancelled, eliminating unreleased host holds and duplicate reopens ([#17617](https://github.com/code-yeongyu/oh-my-openagent/pull/17617)).
+
 ## [5.1.180] - 2026-12-22
 
 Pin Senpi `2026.12.22-2` (carrying `senpi#9299`, `senpi#9387`/`#9386`, `senpi#9388`, and `senpi#9389`) so OmO ships with the latest Senpi release. ([#17612](https://github.com/code-yeongyu/oh-my-openagent/pull/17612))
