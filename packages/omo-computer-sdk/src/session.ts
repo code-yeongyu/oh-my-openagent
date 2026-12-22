@@ -171,6 +171,7 @@ export function createComputerSdk(
         reason: host && "reason" in host ? host.reason : undefined,
         report: host && "report" in host ? host.report : null,
         disposition: host && "disposition" in host ? host.disposition : null,
+        delivered: host && "delivered" in host ? host.delivered : null,
         observation: host && "observation" in host ? stopObservation(host.observation) : null,
         candidates: host && "candidates" in host ? host.candidates : undefined,
         step: sent,

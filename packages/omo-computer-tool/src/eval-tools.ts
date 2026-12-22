@@ -55,6 +55,7 @@ export function failedReceipt(error: unknown) {
       message: error.message,
       reason: field("reason"),
       disposition: field("disposition"),
+      delivered: field("delivered"),
       candidates: field("candidates"),
     },
   }

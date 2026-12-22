@@ -12,11 +12,13 @@ import {
 } from "@oh-my-opencode/omo-computer-protocol"
 
 import type { ActionReply } from "./cell-stop.ts"
-import { type EngineProcess, spawnEngine } from "./child-process.ts"
+import { type EngineExit, type EngineProcess, spawnEngine } from "./child-process.ts"
+import { DesktopHold, RELEASE } from "./desktop-hold.ts"
 import { cancelled, EngineTransportError, type EngineTransportCode, NOT_SENT, UNCERTAIN } from "./errors.ts"
-import { acceptHello, isStepResult, refusal } from "./replies.ts"
+import { cancelledWithReply, outcome } from "./outcomes.ts"
+import { acceptHello, isStepResult } from "./replies.ts"
 import type { StepResult } from "./session.ts"
-import { type EngineStep, isInput } from "./steps.ts"
+import type { EngineStep } from "./steps.ts"
 
 /** What the host decides about its engine. None of it can come from a step. */
 export interface LaunchOptions {
@@ -29,12 +31,17 @@ export interface LaunchOptions {
   /** Arms the user's stop path. Without it the engine refuses input and still serves reads. */
   readonly stopPath?: StopPathStartParams
   readonly startTimeoutMs?: number
-  /** How long a cancelled call may take to answer before the engine is killed. */
+  /**
+   * How long the engine may take to answer a cancel, or to give the desktop back, before it is killed. A kill leaves
+   * the desktop as it is, so this is well above the half second the engine needs, also with a key that sticks.
+   */
   readonly cancelGraceMs?: number
   /** How long the engine may take to exit after its stdin ends before it is killed. */
   readonly closeGraceMs?: number
   /** Gives up the start: the process is killed and nothing was sent to the desktop. */
   readonly signal?: AbortSignal
+  /** The user may not have their desktop back. The text is for them; no call is left that could answer it. */
+  readonly onDesktopLeft?: (message: string) => void
 }
 
 export interface ChildEngine {
@@ -43,6 +50,12 @@ export interface ChildEngine {
   /** Resolves when the process is gone, whoever ended it. */
   readonly exited: Promise<void>
   request(step: EngineStep, signal?: AbortSignal): Promise<StepResult | ActionReply>
+  /**
+   * The end of a piece of work: the approval for the foreground is over and the user gets the desktop back. Ends that
+   * come together share one release, and nothing is sent when no input can have taken the desktop. It never rejects;
+   * `onDesktopLeft` says when it failed.
+   */
+  releaseDesktop(): Promise<void>
   /** Resolves once the process is gone. A call already sent still gets its reply when it comes in time. */
   close(): Promise<void>
 }
@@ -54,7 +67,7 @@ interface Call {
   readonly signal: AbortSignal | undefined
   readonly onAbort: () => void
   readonly settle: (outcome: { readonly value: unknown } | { readonly error: Error }) => void
-  /** Set when the caller gave up on a call the engine already has. */
+  /** Set when the engine has to answer soon: the caller gave up on the call, or it is the release. */
   grace: ReturnType<typeof setTimeout> | undefined
 }
 
@@ -100,6 +113,7 @@ export async function launchEngine({ signal, ...options }: LaunchOptions): Promi
       connection.fail("COMPUTER_PROTOCOL_ERROR", `The engine answered ${method} with another shape`)
       throw new EngineTransportError("COMPUTER_PROTOCOL_ERROR", `The engine answered ${method} badly`, UNCERTAIN)
     },
+    releaseDesktop: () => connection.releaseDesktop(),
     close: () => connection.close(),
   }
 }
@@ -113,15 +127,18 @@ class Connection {
   readonly #process: EngineProcess
   readonly #cancelGraceMs: number
   readonly #closeGraceMs: number
+  readonly #desktop: DesktopHold
   readonly #queue: Call[] = []
   #active: Call | undefined
   /** IDs are never reused, so a reply can only ever match the call that caused it. */
   #nextId = 1
   /** Why no further call is taken. The first reason wins. */
   #ended: { readonly code: EngineTransportCode; readonly message: string } | undefined
+  #releasing: Promise<void> | undefined
 
   constructor(options: LaunchOptions) {
-    this.#cancelGraceMs = options.cancelGraceMs ?? 750
+    this.#desktop = new DesktopHold(options.onDesktopLeft ?? (() => {}))
+    this.#cancelGraceMs = options.cancelGraceMs ?? 2_500
     this.#closeGraceMs = options.closeGraceMs ?? 3_000
     this.#process = spawnEngine(
       { ...options, args: options.args ?? ["--stdio"] },
@@ -129,7 +146,7 @@ class Connection {
         maxLineBytes: () => this.limits.maxResponseBytes,
         onLine: (line) => this.#receive(line),
         onOversizedLine: () => this.fail("COMPUTER_RESPONSE_TOO_LARGE", "The engine exceeded its response limit"),
-        onExit: (reason) => this.#exited(reason),
+        onExit: (exit) => this.#exited(exit),
       },
     )
   }
@@ -178,9 +195,24 @@ class Connection {
     return this.#process.exited
   }
 
+  releaseDesktop(): Promise<void> {
+    this.#releasing ??= this.#release().finally(() => {
+      this.#releasing = undefined
+    })
+    return this.#releasing
+  }
+
+  async #release(): Promise<void> {
+    if (!this.#desktop.mayHold || this.#ended) return
+    // A release that failed, or an engine that went away with it, was told to the user when it was seen.
+    await this.call(RELEASE, {}).catch(() => undefined)
+  }
+
+  /** Whoever closes has no use for more input, so a call that still runs is cancelled. */
   async close(): Promise<void> {
     this.#ended ??= { code: "COMPUTER_ENGINE_CLOSED", message: "The engine was closed" }
     this.#rejectQueue(this.#ended)
+    if (this.#active) this.#process.write(encodeCancel(this.#active.id))
     this.#process.end()
     const timer = setTimeout(() => this.#process.kill(), this.#closeGraceMs)
     await this.#process.exited
@@ -200,8 +232,14 @@ class Connection {
 
   #sendNext(): void {
     if (this.#active || this.#ended) return
-    this.#active = this.#queue.shift()
-    if (this.#active) this.#process.write(this.#active.line)
+    const call = (this.#active = this.#queue.shift())
+    if (!call) return
+    if (call.method === RELEASE) this.#limit(call, "The engine was killed because it did not give the desktop back")
+    this.#process.write(call.line)
+  }
+
+  #limit(call: Call, message: string): void {
+    call.grace = setTimeout(() => this.fail("COMPUTER_ENGINE_CLOSED", message), this.#cancelGraceMs)
   }
 
   #cancel(call: Call): void {
@@ -211,10 +249,7 @@ class Connection {
       return
     }
     // The call may already be typing. Its reply says how far it got, so wait for it, but not for long.
-    call.grace = setTimeout(
-      () => this.fail("COMPUTER_ENGINE_CLOSED", "The engine was killed after it ignored a cancel"),
-      this.#cancelGraceMs,
-    )
+    this.#limit(call, "The engine was killed after it ignored a cancel")
     this.#process.write(encodeCancel(call.id))
   }
 
@@ -234,12 +269,13 @@ class Connection {
       return
     }
     this.#active = undefined
-    call.settle(call.signal?.aborted ? { error: cancelledWithReply(call, line) } : outcome(line))
+    this.#desktop.replied(call.method, line)
+    call.settle(call.signal?.aborted ? { error: cancelledWithReply(call.method, line, call.signal) } : outcome(line))
     this.#sendNext()
   }
 
-  #exited(reason: string): void {
-    const ended = (this.#ended ??= { code: "COMPUTER_ENGINE_EXITED", message: reason })
+  #exited(exit: EngineExit): void {
+    const ended = (this.#ended ??= { code: "COMPUTER_ENGINE_EXITED", message: exit.reason })
     const call = this.#active
     this.#active = undefined
     if (call) {
@@ -247,6 +283,7 @@ class Connection {
       call.settle({ error: call.signal?.aborted ? cancelled(call.signal, UNCERTAIN) : closed })
     }
     this.#rejectQueue(ended)
+    this.#desktop.exited(exit, call?.method)
   }
 
   #rejectQueue({ code, message }: { readonly code: EngineTransportCode; readonly message: string }): void {
@@ -254,30 +291,4 @@ class Connection {
   }
 }
 
-type Reply = Exclude<EngineLine, { kind: "notification" }>
-
-function outcome(line: Reply) {
-  return line.kind === "result" ? { value: line.result } : { error: refusal(line) }
-}
-
 const cancelledBeforeSend = (signal: AbortSignal | undefined) => cancelled(signal, NOT_SENT)
-
-/** A late reply never completes a cancelled call. It only says what the call did before it stopped. */
-function cancelledWithReply(call: Call, line: Reply): EngineTransportError {
-  if (line.kind === "refusal") {
-    const { disposition, report } = refusal(line)
-    return cancelled(call.signal, report?.disposition ?? disposition ?? UNCERTAIN, report)
-  }
-  if (isInput(call.method)) {
-    const report = isStepResult(call.method, line.result) ? line.result : null
-    return report && "disposition" in report
-      ? cancelled(call.signal, report.disposition, report)
-      : cancelled(call.signal, UNCERTAIN)
-  }
-  if (call.method !== "apps.get") return cancelled(call.signal, NOT_SENT)
-  if (!isStepResult(call.method, line.result) || !line.result || !("launch" in line.result)) {
-    return cancelled(call.signal, isStepResult(call.method, line.result) ? NOT_SENT : UNCERTAIN)
-  }
-  const { launch } = line.result
-  return cancelled(call.signal, launch?.disposition ?? NOT_SENT, launch)
-}

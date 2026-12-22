@@ -81,6 +81,8 @@ class ComputerError extends Error {
   readonly reports: unknown
   readonly auditIds: unknown
   readonly disposition: unknown
+  /** How far an input got before it was stopped, as { count, of }. */
+  readonly delivered: unknown
   readonly observation: ReturnType<typeof stopObservation>
   /** The windows or apps an ambiguous name fits. Name one of them. */
   readonly candidates: unknown
@@ -99,6 +101,7 @@ class ComputerError extends Error {
     this.reports = fields.reports ?? null
     this.auditIds = fields.auditIds ?? null
     this.disposition = fields.disposition ?? null
+    this.delivered = fields.delivered ?? null
     this.observation = stopObservation(fields.observation)
     this.candidates = fields.candidates ?? null
     this.unreleased = fields.unreleased ?? null

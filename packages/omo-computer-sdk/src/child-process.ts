@@ -11,13 +11,19 @@ interface EngineCommand {
   readonly env?: NodeJS.ProcessEnv
 }
 
+export interface EngineExit {
+  readonly reason: string
+  /** It ended by itself and without a fault, so it had closed its session. */
+  readonly isClean: boolean
+}
+
 interface ProcessEvents {
   /** The most bytes one line may hold, read for every chunk because the handshake raises it. */
   readonly maxLineBytes: () => number
   readonly onLine: (line: Uint8Array) => void
   readonly onOversizedLine: () => void
   /** Called once, after every line the process wrote. */
-  readonly onExit: (reason: string) => void
+  readonly onExit: (exit: EngineExit) => void
 }
 
 export interface EngineProcess {
@@ -75,20 +81,20 @@ export function spawnEngine({ command, args = [], cwd, env }: EngineCommand, eve
 
   const exited = new Promise<void>((resolve) => {
     let done = false
-    const finish = (reason: string) => {
+    const finish = (reason: string, isClean: boolean) => {
       if (done) return
       done = true
-      events.onExit(reason)
+      events.onExit({ reason, isClean })
       resolve()
     }
     child.on("error", (error) => {
       failure ||= error.message
       // A command that never started has no exit to wait for.
-      if (child.pid === undefined) finish(`The engine did not start: ${error.message}`)
+      if (child.pid === undefined) finish(`The engine did not start: ${error.message}`, false)
     })
     child.on("close", (code, signal) => {
       const detail = [failure, stderr.toString("utf8").trim()].filter(Boolean).join("; ")
-      finish(`The engine exited (${signal ?? `code ${code}`})${detail && `: ${detail}`}`)
+      finish(`The engine exited (${signal ?? `code ${code}`})${detail && `: ${detail}`}`, code === 0)
     })
   })
 

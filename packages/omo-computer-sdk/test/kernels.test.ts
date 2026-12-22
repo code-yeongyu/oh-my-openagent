@@ -110,7 +110,7 @@ test.each(
     backend: "child",
     request(step, signal) {
       const reply = subject.engine.request(step, signal)
-      // The request is on its way and the engine cannot have answered it.
+      // The request is on its way and its answer is held back until this.
       if (JSON.stringify(step).includes(held)) controller.abort()
       return reply
     },

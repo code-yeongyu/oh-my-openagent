@@ -18,7 +18,10 @@ const hello = {
 
 if (mode === "ignores-eof") setInterval(() => {}, 1 << 30)
 
+let revokes = 0
 const text = {
+  background: (id) => send({ id, result: { ...report, route: "background_window" } }),
+  revokes: (id) => send({ id, result: { ...report, route: "background_window", note: String(revokes) } }),
   hang() {},
   exit() {
     process.stderr.write("rogue gave up", () => process.exit(3))
@@ -49,6 +52,11 @@ createInterface({ input: process.stdin }).on("line", (line) => {
   if (method === "engine.hello") return send({ id, result: hello })
   if (method === "observe" || method.startsWith("ax.")) {
     return send({ id, result: JSON.parse(params.target ?? params.ref) })
+  }
+  if (method === "control.revoke") {
+    revokes += 1
+    if (mode === "keeps-desktop") return
+    if (mode === "loses-desktop") return send({ id, error: { code: -32000, message: "FocusRestoreFailed", data: {} } })
   }
   if (method !== "typeText") return id === undefined || send({ id, result: null })
   const act = text[params.text]

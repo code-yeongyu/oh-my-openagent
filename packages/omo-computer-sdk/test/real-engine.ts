@@ -1,4 +1,5 @@
 import { execFileSync } from "node:child_process"
+import { once } from "node:events"
 import { watch } from "node:fs"
 import { mkdtemp, readdir, readFile, rm, writeFile } from "node:fs/promises"
 import { tmpdir } from "node:os"
@@ -18,7 +19,7 @@ interface Desktop {
   readonly extra?: object
   /** The runtime directory of an earlier engine, whose reservations this one must respect. */
   readonly sharedWith?: string
-  /** The request with this text reaches the engine only after it was cancelled. */
+  /** The reply to the request with this text reaches the host only after it was cancelled. */
   readonly heldUntilCancel?: string
   /** The desktop gets the request with this text and its reply never arrives, because it is swallowed or the engine dies. */
   readonly loses?: { readonly text: string; readonly fault: "mute" | "die" }
@@ -78,16 +79,29 @@ export async function realEngine(
     ...options,
   })
   const pid = args === undefined ? engine.pid : Number(await readFile(join(root, "engine.pid"), "utf8"))
+  const sinkName = `fake-sink-${pid}.log`
+  const effects = async () => (await readFile(join(root, sinkName), "utf8")).split("\n").filter(Boolean)
   return {
     engine,
     pid,
     root,
+    /** Everything the scripted desktop saw, one line per effect. */
+    effects,
+    /** Resolves once the desktop saw this line. */
+    async seen(line: string): Promise<void> {
+      const changes = watch(root)
+      try {
+        const written = () => once(changes, "change")
+        for (let next = written(); !(await effects()).includes(line); next = written()) await next
+      } finally {
+        changes.close()
+      }
+    },
     /** Resolves once the desktop has the input whose reply is lost, or the engine is gone. */
     lost: Promise.race([lost.promise, engine.exited]).finally(() => watcher.close()),
     /** The input the scripted desktop received, in the corpus's own words. */
     async delivered(): Promise<string[]> {
-      const sink = await readFile(join(root, `fake-sink-${pid}.log`), "utf8")
-      return sink.split("\n").flatMap((line) => {
+      return (await effects()).flatMap((line) => {
         if (line.endsWith("button left down=true")) return ["click"]
         if (line.startsWith("open_app ") || line.startsWith("ax_")) return [line]
         const key = / key (".*") down=true$/.exec(line)?.[1]

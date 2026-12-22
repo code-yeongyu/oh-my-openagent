@@ -8,7 +8,7 @@ import {
   type MethodResults,
 } from "@oh-my-opencode/omo-computer-protocol"
 
-import { EngineRefusal } from "./errors.ts"
+import { type Delivered, EngineRefusal } from "./errors.ts"
 import type { EngineStep } from "./steps.ts"
 
 const EFFECTS: ReadonlySet<unknown> = new Set<ActionReport["effect"]>([
@@ -52,6 +52,10 @@ function isActionReport(value: unknown): value is ActionReport {
   )
 }
 
+function isDelivered(value: unknown): value is Delivered {
+  return isFields(value) && Number.isSafeInteger(value.count) && Number.isSafeInteger(value.of)
+}
+
 function isRefHolder(value: unknown): boolean {
   return isFields(value) && typeof value.ref === "string"
 }
@@ -85,6 +89,9 @@ function isAppHandle(value: unknown): boolean {
     isObservation(value.observation)
   )
 }
+
+/** What the engine answers a request with. */
+export type Reply = Exclude<EngineLine, { kind: "notification" }>
 
 type StepMethod = EngineStep["method"]
 
@@ -126,6 +133,7 @@ export function refusal({ rpcCode, data }: Extract<EngineLine, { kind: "refusal"
     ...(data.observation === undefined ? {} : { observation: data.observation }),
     ...(Array.isArray(data.candidates) ? { candidates: data.candidates } : {}),
     ...(isActionReport(data.report) ? { report: data.report } : {}),
+    ...(isDelivered(data.delivered) ? { delivered: data.delivered } : {}),
   })
 }
 

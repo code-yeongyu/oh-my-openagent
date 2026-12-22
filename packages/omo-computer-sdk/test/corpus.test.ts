@@ -97,7 +97,7 @@ test("requests that wait together are sent in the order they were made", async (
 })
 
 test("cancelling keeps the sent call's receipt and never sends the queued one", async () => {
-  const subject = await realEngine(binary)
+  const subject = await realEngine(binary, { heldUntilCancel: '"running"', cancelGraceMs: 30_000 })
   try {
     const type = (text: string) => [{ method: "typeText", params: { target: "101", text } }] as const
     const sdk = createComputerSdk(subject.engine)

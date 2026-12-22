@@ -85,6 +85,8 @@ class ComputerError(Exception):
         self.reports = fields.get("reports")
         self.auditIds = fields.get("auditIds")
         self.disposition = fields.get("disposition")
+        # How far an input got before it was stopped, as {"count", "of"}.
+        self.delivered = fields.get("delivered")
         self.observation = _freshness(fields.get("observation"))
         # The windows or apps an ambiguous name fits. Name one of them.
         self.candidates = fields.get("candidates")
