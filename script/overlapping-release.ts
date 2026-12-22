@@ -8,6 +8,7 @@ import {
   releaseHeading,
   requireNotes,
 } from "./release-note-projection.ts"
+import { proveRevertedFragments } from "./release-revert-proof.ts"
 import { RELEASE_VERSION_PATTERN } from "./release-latest-flag.ts"
 
 type Git = (...args: string[]) => string
@@ -192,7 +193,12 @@ export function projectRelease(git: Git, stamp: string, base: string, tag: strin
         cut = prior.cut
         earlier = git("merge-base", earlier, prior.start).trim()
       }
-      interval.push({ after, cut })
+      const revertedFragments = cut ? undefined : proveRevertedFragments(git, rev, previous, after)
+      interval.push({
+        after,
+        cut,
+        ...(revertedFragments && revertedFragments.size > 0 ? { revertedFragments } : {}),
+      })
       previous = after
       clean = after
     }
@@ -209,8 +215,14 @@ export function projectRelease(git: Git, stamp: string, base: string, tag: strin
   const baseVersion = version(git, base)
   const older = Bun.semver.order(tag.slice(1), baseVersion) < 0
   // Fail closed when no fragment coverage exists. A duplicate cut whose fragments are all proven covered
-  // by an already-landed release on base (#17328) is returned for planLandings to retire instead of wedging.
-  if (projection.remaining.length === 0 && !older && projection.coverage.length === 0) {
+  // by an already-landed release on base (#17328) or proven reverted on dev (#17615) is returned for
+  // planLandings to retire instead of wedging.
+  if (
+    projection.remaining.length === 0 &&
+    !older &&
+    projection.coverage.length === 0 &&
+    projection.reverted.length === 0
+  ) {
     throw new Error(`no remaining notes for ${tag} on ${baseVersion}`)
   }
   return { ...projection, older, baseVersion }
