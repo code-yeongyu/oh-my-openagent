@@ -177,11 +177,12 @@ describe.skipIf(process.platform === "win32")(
 
     test("#given a host started with a runtime flag, whose real worker is stuck #when torn down #then teardown names the worker and nothing is left once it exits (#17676)", async () => {
       // given
-      const scratch = mkdtempSync(join(tmpdir(), "sup-17676-"))
+      // Short names: the host's socket sits two levels down, and macOS allows a socket path of 103 bytes.
+      const scratch = mkdtempSync(join(tmpdir(), "s-"))
       cleanups.push(() => removeTree(scratch))
       const flags = [...process.execArgv]
       if (flags.length === 0) process.execArgv.push("--smol")
-      const host = await startSupervisedHost("sup-17632-pred-", scratch, false).finally(() => {
+      const host = await startSupervisedHost("h-", scratch, false).finally(() => {
         process.execArgv.splice(0, process.execArgv.length, ...flags)
       })
       const processes = processTree([host.ensuredPid])
