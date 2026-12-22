@@ -16,14 +16,14 @@ function resolveSisyphus(available: string[], connectedProviders: string[] | nul
 
 describe("runtime family matchers", () => {
   test("#given a registry listing a newer GA Opus #when resolving Sisyphus #then the newest Opus is chosen with no code change", () => {
-    const result = resolveSisyphus([`anthropic/${LATEST_MODEL_BY_FAMILY.claudeOpus}`, "anthropic/claude-opus-5-6"])
+    const result = resolveSisyphus([`anthropic/${LATEST_MODEL_BY_FAMILY.claudeOpus}`, "anthropic/claude-opus-5-7"])
 
-    expect(result?.model).toBe("anthropic/claude-opus-5-6")
+    expect(result?.model).toBe("anthropic/claude-opus-5-7")
     expect(result?.variant).toBe("max")
   })
 
   test("#given a registry listing only a newer Opus #when resolving Sisyphus #then the family matcher still finds it", () => {
-    expect(resolveSisyphus(["anthropic/claude-opus-5-6"])?.model).toBe("anthropic/claude-opus-5-6")
+    expect(resolveSisyphus(["anthropic/claude-opus-5-7"])?.model).toBe("anthropic/claude-opus-5-7")
   })
 
   test("#given an empty registry #when resolving Sisyphus #then the literal fallback id is used", () => {
@@ -44,7 +44,7 @@ describe("runtime family matchers", () => {
   test("#given a user model override #when a newer family model is available #then the override still wins", () => {
     const result = resolveModelPipeline({
       intent: { userModel: "anthropic/claude-opus-4-6" },
-      constraints: { availableModels: new Set(["anthropic/claude-opus-5-6"]) },
+      constraints: { availableModels: new Set(["anthropic/claude-opus-5-7"]) },
       policy: { fallbackChain: sisyphusChain },
     })
 

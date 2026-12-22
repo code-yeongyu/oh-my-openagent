@@ -33,6 +33,11 @@ describe("AGENT_FALLBACK_CHAINS", () => {
         },
         {
           providers: ["anthropic-subscription", "anthropic", "github-copilot", "opencode"],
+          model: "claude-opus-5-6",
+          variant: "max",
+        },
+        {
+          providers: ["anthropic-subscription", "anthropic", "github-copilot", "opencode"],
           model: "claude-opus-5-5",
           variant: "max",
         },
@@ -42,6 +47,11 @@ describe("AGENT_FALLBACK_CHAINS", () => {
       "plan-reviewer": [
         { providers: ["chatgpt-subscription", "openai"], model: "gpt-6.3-astra", variant: "xhigh" },
         { providers: ["chatgpt-subscription", "openai", "opencode"], model: "gpt-6.3-astra", variant: "high" },
+        {
+          providers: ["anthropic-subscription", "anthropic", "github-copilot", "opencode"],
+          model: "claude-opus-5-6",
+          variant: "max",
+        },
         {
           providers: ["anthropic-subscription", "anthropic", "github-copilot", "opencode"],
           model: "claude-opus-5-5",

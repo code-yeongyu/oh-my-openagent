@@ -19,7 +19,7 @@
   "categories": {
     "quick": { "model": "openai/gpt-6-luna-fast", "reasoning": "low" },
     "unspecified-low": { "model": "anthropic/claude-sonnet-5-5", "reasoning": "medium" },
-    "unspecified-high": { "model": "anthropic/claude-opus-5-5", "reasoning": "medium" },
+    "unspecified-high": { "model": "anthropic/claude-opus-5-6", "reasoning": "medium" },
     "visual-engineering": { "model": "anthropic/claude-fable-5-2", "reasoning": "max" },
     "architect": { "model": "anthropic/claude-fable-5-2", "reasoning": "xhigh" },
     "deep": { "model": "openai/gpt-6.3-astra", "reasoning": "medium" },
