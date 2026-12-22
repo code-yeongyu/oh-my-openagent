@@ -14,33 +14,41 @@ type Answer = Result<Value, ConsentFault>;
 
 /// What the host has written, and what it writes once the session has looked `after` more times.
 #[derive(Clone)]
-struct Host(Arc<Mutex<(Answer, Option<(u32, Answer)>)>>);
+struct Host(Arc<Mutex<Written>>);
+
+struct Written {
+    now: Answer,
+    later: Option<(u32, Answer)>,
+}
 
 impl Host {
     fn new(view: Value) -> Self {
-        Self(Arc::new(Mutex::new((Ok(view), None))))
+        Self(Arc::new(Mutex::new(Written {
+            now: Ok(view),
+            later: None,
+        })))
     }
 
     fn write(&self, answer: Answer) {
-        self.0.lock().expect("host").0 = answer;
+        self.0.lock().expect("host").now = answer;
     }
 
     fn write_after(&self, looks: u32, answer: Answer) {
-        self.0.lock().expect("host").1 = Some((looks, answer));
+        self.0.lock().expect("host").later = Some((looks, answer));
     }
 }
 
 impl ConsentSource for Host {
     fn read(&mut self) -> Answer {
         let mut state = self.0.lock().expect("host");
-        if let Some((looks, next)) = state.1.take() {
+        if let Some((looks, next)) = state.later.take() {
             if looks == 0 {
-                state.0 = next;
+                state.now = next;
             } else {
-                state.1 = Some((looks - 1, next));
+                state.later = Some((looks - 1, next));
             }
         }
-        state.0.clone()
+        state.now.clone()
     }
 }
 

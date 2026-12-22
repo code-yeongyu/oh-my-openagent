@@ -161,7 +161,7 @@ fn a_file_that_cannot_be_trusted_is_read_only_and_the_diagnosis_says_why() {
         }),
         ("unreadable", |path| {
             hand_over(path, &file("allowed"));
-            fs::set_permissions(path, fs::Permissions::from_mode(0)).expect("mode");
+            fs::set_permissions(path, fs::Permissions::from_mode(0o000)).expect("mode");
         }),
     ];
     for (fault, prepare) in rows {
