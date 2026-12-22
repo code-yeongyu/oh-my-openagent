@@ -1,0 +1,182 @@
+use omo_computer_core::backend::foreground::Foreground;
+use omo_computer_core::error::EngineCode;
+
+use super::kit::{FakeDesk, User};
+use super::stage::{
+    lease, managed, D1, D2, DESKTOP, FULL_SCREEN, HOME, OTHER, OTHER_PID, SIBLING, SIDE,
+    SIDE_HIDDEN, TARGET, TARGET_PID, THIRD,
+};
+use crate::foreground::seam::Desk;
+use crate::foreground::ACTIVATION_DEADLINE_MS;
+
+fn space(display: &str, id: u64) -> Option<(String, String)> {
+    Some((display.to_owned(), id.to_string()))
+}
+
+#[test]
+fn entering_a_window_on_another_space_shows_that_space() {
+    let mut lease = lease(FakeDesk::new());
+    let visit = lease.enter("10").expect("entered");
+    assert_eq!((visit.pid, visit.space), (TARGET_PID, space(D1, DESKTOP)));
+    let now = lease.origin().expect("origin");
+    assert_eq!(now.front_window.as_deref(), Some("10"));
+    assert_eq!(now.key_pid, Some(TARGET_PID));
+    assert_eq!(now.spaces[D1], "1");
+    assert_eq!(lease.desk.key[&TARGET_PID], TARGET, "not the sibling");
+    assert_eq!(lease.desk.activations, [(TARGET_PID, Some(TARGET))]);
+    assert!(
+        !lease.desk.sliding(D1),
+        "input would land on a moving desktop"
+    );
+}
+
+#[test]
+fn a_window_already_in_front_is_not_activated_again() {
+    let mut lease = lease(FakeDesk::new());
+    let visit = lease.enter("90").expect("entered");
+    assert_eq!(visit.space, space(D1, FULL_SCREEN));
+    assert_eq!(lease.desk.activations, []);
+}
+
+#[test]
+fn a_window_that_is_only_in_sight_is_still_brought_forward() {
+    type Row = (&'static str, u32, fn(&mut FakeDesk));
+    let rows: [Row; 2] = [
+        ("another application is in front", OTHER, |d| {
+            d.key.insert(OTHER_PID, OTHER);
+        }),
+        ("the application's other window covers it", TARGET, |d| {
+            d.key.insert(TARGET_PID, TARGET);
+        }),
+    ];
+    for (case, number, arrange) in rows {
+        let mut desk = FakeDesk::new();
+        desk.act(User::Swipes(D1, DESKTOP));
+        desk.act(User::Clicks(SIBLING));
+        arrange(&mut desk);
+        let mut lease = lease(desk);
+        lease.enter(&number.to_string()).expect(case);
+        assert_eq!(lease.desk.activations.len(), 1, "{case}");
+    }
+}
+
+#[test]
+fn a_refused_activation_is_not_waited_for() {
+    let mut desk = FakeDesk::new();
+    desk.refuses_activation = true;
+    let mut lease = lease(desk);
+    lease.enter("10").err().expect("refused");
+    assert_eq!(lease.desk.now_ms(), 0);
+}
+
+#[test]
+fn accessibility_that_lists_the_window_late_is_asked_again() {
+    let mut desk = FakeDesk::new();
+    desk.ax_lists_from_ms = 1_500;
+    let mut lease = lease(desk);
+    lease.enter("10").expect("entered");
+    assert_eq!(lease.desk.key[&TARGET_PID], TARGET);
+}
+
+#[test]
+fn an_entry_that_is_not_proven_in_time_is_refused_and_taken_back() {
+    type Row = (&'static str, fn(&mut FakeDesk));
+    let rows: [Row; 4] = [
+        ("the Space never follows", |d| d.stays_put = true),
+        ("the activation is refused", |d| d.refuses_activation = true),
+        ("the window never becomes key", |d| {
+            d.ax_lists_from_ms = u64::MAX;
+        }),
+        ("the Space never stops sliding", |d| d.never_settles = true),
+    ];
+    for (case, arrange) in rows {
+        let mut desk = FakeDesk::new();
+        arrange(&mut desk);
+        let mut lease = lease(desk);
+        let before = lease.origin().expect("origin");
+        let refused = lease.enter("10").err().expect(case);
+        assert_eq!(refused.code, EngineCode::SpaceUnsupported, "{case}");
+        // The return has a deadline of its own.
+        let spent = lease.desk.now_ms();
+        assert!(spent <= 2 * ACTIVATION_DEADLINE_MS, "{case}: {spent} ms");
+        assert_eq!(lease.origin().expect("origin"), before, "{case}");
+    }
+}
+
+#[test]
+fn a_refused_entry_leaves_what_the_user_chose_meanwhile() {
+    let mut desk = FakeDesk::new();
+    desk.script = vec![(900, User::Clicks(OTHER))];
+    desk.ax_lists_from_ms = u64::MAX;
+    let mut lease = lease(desk);
+    let refused = lease.enter("10").err().expect("the user left");
+    assert_eq!(refused.code, EngineCode::SpaceUnsupported);
+    let now = lease.origin().expect("origin");
+    assert_eq!(now.key_pid, Some(OTHER_PID));
+    assert_eq!(now.spaces[D1], "1", "the user works on this Space now");
+    assert_eq!(lease.desk.activations.len(), 1);
+}
+
+#[test]
+fn a_window_without_one_known_space_is_refused_before_anything_moves() {
+    type Row = (&'static str, fn(&mut FakeDesk));
+    let rows: [Row; 4] = [
+        ("membership unread", |d| {
+            d.window_membership(TARGET, None);
+        }),
+        ("on no Space", |d| d.window_membership(TARGET, Some(&[]))),
+        ("on several hidden Spaces", |d| {
+            d.window_membership(TARGET, Some(&[DESKTOP, THIRD]));
+        }),
+        ("two displays claim the Space", |d| {
+            let displays = d.displays.as_mut().expect("displays");
+            displays.push(managed(D2, SIDE, &[SIDE, DESKTOP]));
+        }),
+    ];
+    for (case, arrange) in rows {
+        let mut desk = FakeDesk::new();
+        arrange(&mut desk);
+        let mut lease = lease(desk);
+        let refused = lease.enter("10").err().expect(case);
+        assert_eq!(refused.code, EngineCode::SpaceUnsupported, "{case}");
+        assert_eq!(lease.desk.activations, [], "{case}");
+    }
+}
+
+#[test]
+fn a_window_on_every_space_is_entered_where_the_user_is() {
+    let mut desk = FakeDesk::new();
+    desk.window_membership(TARGET, Some(&[DESKTOP, THIRD, FULL_SCREEN]));
+    let mut lease = lease(desk);
+    let visit = lease.enter("10").expect("entered");
+    assert_eq!(visit.space, space(D1, FULL_SCREEN));
+    assert_eq!(lease.desk.shown, [FULL_SCREEN]);
+}
+
+#[test]
+fn a_visit_changes_only_the_display_that_holds_the_window() {
+    let mut desk = FakeDesk::new();
+    let displays = desk.displays.as_mut().expect("displays");
+    displays.push(managed(D2, SIDE, &[SIDE, SIDE_HIDDEN]));
+    desk.window_membership(TARGET, Some(&[SIDE_HIDDEN]));
+    let mut lease = lease(desk);
+    let visit = lease.enter("10").expect("entered");
+    assert_eq!(visit.space, space(D2, SIDE_HIDDEN));
+    assert_eq!(lease.origin().expect("origin").spaces[D1], "9");
+}
+
+#[test]
+fn an_id_that_is_no_window_is_not_found() {
+    for id in ["77", "", "-10", "window"] {
+        let mut lease = lease(FakeDesk::new());
+        let refused = lease.enter(id).err().expect(id);
+        assert_eq!(refused.code, EngineCode::WindowNotFound, "{id}");
+        assert_eq!(lease.desk.activations, []);
+    }
+    // The fixture's other windows do exist.
+    for number in [HOME, SIBLING] {
+        lease(FakeDesk::new())
+            .enter(&number.to_string())
+            .expect("listed");
+    }
+}

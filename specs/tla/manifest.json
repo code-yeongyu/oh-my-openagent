@@ -446,6 +446,18 @@
       "description": "Host-owned eval admission validates replay sequence and target resolution before committing or releasing a foreground lease"
     },
     {
+      "id": "computer-macos-space-visit",
+      "spec": "specs/tla/computer-macos-space-visit.tla.ts",
+      "watch": [
+        "crates/omo-computer-backend-macos/src/foreground/enter.rs",
+        "crates/omo-computer-backend-macos/src/foreground/restore.rs",
+        "crates/omo-computer-backend-macos/src/foreground/tests/components.rs",
+        "crates/omo-computer-backend-macos/src/foreground/tests/enter.rs",
+        "crates/omo-computer-backend-macos/src/foreground/tests/restore.rs"
+      ],
+      "description": "macOS foreground entry: input waits for a proven window on a shown Space, a failed visit is taken back, and a restore never moves an application or Space the user chose"
+    },
+    {
       "id": "ulw-loop-continuation-steer",
       "spec": "specs/tla/ulw-loop-continuation-steer.tla.ts",
       "watch": [

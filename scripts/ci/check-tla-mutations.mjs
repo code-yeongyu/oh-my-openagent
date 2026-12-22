@@ -30,6 +30,13 @@ const faults = {
       "release",
     ],
   ],
+  "computer-macos-space-visit": [
+    ['  if (shown !== "target") return\n', "", "inputReachesOnlyAProvenWindow", "input"],
+    ['if (front !== "target" || shown === "user") {', 'if (front !== "target") {', "theUsersSpaceStays", "release"],
+    ['  if (front === "anchor" && shown === "home") front', "  front", "theUsersApplicationStays", "giveBackFocus"],
+    ['  if (front === "target" && shown !== "user") {', "  if (false) {", "nothingOfTheVisitStays", "deadline"],
+    ['  shown = "home"\n  front = direct', "  front = direct", "nothingOfTheVisitStays", "release"],
+  ],
   "team-lock-publish": [
     [
       'if (!p1Pending || visible !== "absent") return',
