@@ -501,6 +501,35 @@ const faults = {
       "resolveAmbiguous",
     ],
   ],
+  "computer-verified-cell": [
+    ["  engineLatch = true\n  hostLatch = false\n", "", "nothingIsSentAfterAnUnprovenStep", "sendStep"],
+    [
+      "  unproven = true\n  engineLatch = true\n  advance()\n",
+      "  unproven = true\n  advance()\n",
+      "nothingIsSentAfterAnUnprovenStep",
+      "sendStep",
+    ],
+    ["  hostLatch = true\n  advance()\n", "  advance()\n", "nothingIsSentAfterAnUnprovenStep", "sendStep"],
+    ["  if (engineLatch) hostLatch = true\n", "", "nothingIsSentAfterAnUnprovenStep", "sendStep"],
+    [
+      "next === 5 || engineLatch || hostLatch",
+      "next === 5 || engineLatch",
+      "nothingIsSentAfterAnUnprovenStep",
+      "sendStep",
+    ],
+    [
+      "  hostLatch = true\n  advance()\n",
+      "  hostLatch = true\n  copies = 2\n",
+      "anUnknownStepIsNeverSentTwice",
+      "answerLost",
+    ],
+    [
+      "  unproven = true\n  engineLatch = true\n  advance()\n",
+      "  unproven = true\n  engineLatch = true\n  sent = false\n",
+      "anUnknownStepIsNeverSentTwice",
+      "sendStep",
+    ],
+  ],
 }
 
 const { models } = JSON.parse(readFileSync("specs/tla/manifest.json", "utf8"))
