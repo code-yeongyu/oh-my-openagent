@@ -1,5 +1,5 @@
 import { describe, expect, test } from "bun:test"
-import type { ChildEngine, LaunchOptions } from "@oh-my-opencode/omo-computer-sdk"
+import { type ChildEngine, EngineTransportError, type LaunchOptions } from "@oh-my-opencode/omo-computer-sdk"
 import { resolveComputerSettings } from "@oh-my-opencode/senpi-desktop-tool"
 
 import { createComputerEvalRuntime } from "./eval-engine"
@@ -115,5 +115,42 @@ describe("computer eval engine", () => {
     await fake.ends[0]?.()
     await runtime.dispatch("second", displays, never)
     expect(runtime.enginePid()).toBe(2)
+  })
+
+  test("an engine replaced after a lost answer gets no input before a read", async () => {
+    const sent: string[] = []
+    const launch = async (): Promise<ChildEngine> => {
+      const exited = Promise.withResolvers<undefined>()
+      const first = sent.length === 0
+      return {
+        backend: "child",
+        pid: 1,
+        exited: exited.promise,
+        close: async () => exited.resolve(undefined),
+        async request({ method }) {
+          if (method === "observe") return JSON.parse('{"generation":1,"cuts":[]}')
+          sent.push(method)
+          if (first) {
+            exited.resolve(undefined)
+            throw new EngineTransportError("COMPUTER_ENGINE_EXITED", "gone", {
+              delivery: "delivery_uncertain",
+              retry: "unsafe",
+            })
+          }
+          return JSON.parse(
+            '{"effect":"unverifiable","disposition":{"delivery":"delivered_unverified","retry":"unsafe"},"auditIds":[]}',
+          )
+        },
+      }
+    }
+    const runtime = createComputerEvalRuntime(settings, launch)
+    const type = { action: "call", chain: [{ method: "type", args: ["101", "a"] }] }
+    const observe = { action: "call", chain: [{ method: "observe", args: ["101"] }] }
+    expect(await runtime.dispatch("lost", type, never)).toMatchObject({ failure: { code: "COMPUTER_ENGINE_EXITED" } })
+    expect(await runtime.dispatch("caught", type, never)).toMatchObject({ failure: { reason: "needs_observe" } })
+    expect(sent).toEqual(["typeText"])
+    await runtime.dispatch("read", observe, never)
+    expect(await runtime.dispatch("after", type, never)).toMatchObject({ stop: null })
+    expect(sent).toEqual(["typeText", "typeText"])
   })
 })

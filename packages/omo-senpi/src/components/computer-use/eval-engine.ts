@@ -1,4 +1,4 @@
-import { type ChildEngine, launchEngine, type LaunchOptions } from "@oh-my-opencode/omo-computer-sdk"
+import { type ChildEngine, InputLatch, launchEngine, type LaunchOptions } from "@oh-my-opencode/omo-computer-sdk"
 import { createComputerTools, failedReceipt } from "@oh-my-opencode/omo-computer-tool"
 import type { ComputerSettings } from "@oh-my-opencode/senpi-desktop-tool/registration"
 
@@ -44,10 +44,15 @@ export function createComputerEvalRuntime(settings: ComputerSettings, launch: ty
   let current: EvalSession | undefined
   let starting: Promise<EvalSession> | undefined
   let closing = new AbortController()
+  // An engine that died with its answer is replaced; what has to be observed first is not.
+  const latch = new InputLatch()
 
   async function start(signal: AbortSignal): Promise<EvalSession> {
     const engine = await launch(launchOptions(settings, signal))
-    const session = { engine, tools: createComputerTools(engine, { maxResultBytes: MAX_RESULT_BYTES }) }
+    const session = {
+      engine,
+      tools: createComputerTools(engine, { maxResultBytes: MAX_RESULT_BYTES, latch }),
+    }
     current = session
     void engine.exited.then(() => {
       if (current === session) current = undefined
