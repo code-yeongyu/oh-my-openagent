@@ -43,6 +43,34 @@ test("a report with an unknown effect is refused instead of read as held", async
   await engine.close()
 })
 
+test.each([
+  { cuts: [] },
+  { generation: 1.5, cuts: [] },
+  { generation: 1 },
+  { generation: 1, cuts: [{ childCount: 2 }] },
+  { generation: 1, cuts: [], diff: 7 },
+  { generation: 1, cuts: [], tree: ["- window"] },
+  { generation: 1, cuts: [], focused: { role: "button" } },
+])("an observation a later ref or diff could not be judged on ends the engine: %j", async (observation) => {
+  const engine = await rogue()
+  const observe = (value: object) =>
+    engine.request({ method: "observe", params: { target: JSON.stringify(value) } } as const)
+  await expect(observe({ generation: 1, cuts: [], diff: null })).resolves.toMatchObject({ generation: 1 })
+  await expect(observe(observation)).rejects.toMatchObject({ code: "COMPUTER_PROTOCOL_ERROR" })
+  await engine.close()
+})
+
+test.each([
+  ["ax.node", { ref: "s1:e1" }, { role: "button" }],
+  ["ax.children", [{ ref: "s1:e1" }], [{ ref: "s1:e1" }, { role: "button" }]],
+] as const)("%s without a ref ends the engine", async (method, good, bad) => {
+  const engine = await rogue()
+  const read = (value: object) => engine.request({ method, params: { ref: JSON.stringify(value) } })
+  await expect(read(good)).resolves.toEqual(good)
+  await expect(read(bad)).rejects.toMatchObject({ code: "COMPUTER_PROTOCOL_ERROR" })
+  await engine.close()
+})
+
 test("a second reply to one request ends the engine before it can answer another", async () => {
   const engine = await rogue()
   await expect(engine.request(type("twice"))).resolves.toMatchObject({ auditIds: ["rogue"] })

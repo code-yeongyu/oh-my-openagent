@@ -1,11 +1,19 @@
 import { execFileSync } from "node:child_process"
-import { mkdtemp, readFile, rm } from "node:fs/promises"
+import { mkdtemp, readFile, rm, writeFile } from "node:fs/promises"
 import { tmpdir } from "node:os"
 import { join } from "node:path"
 
 import { launchEngine, type LaunchOptions } from "../src/index.ts"
 
 const repo = join(import.meta.dirname, "../../..")
+const fixtures = join(repo, "crates/omo-computer-backend-fake/fixtures")
+
+interface Desktop {
+  /** The scripted desktop, a file of the fake backend's fixtures. */
+  readonly scenario?: string
+  /** Scenario keys to add to that file. */
+  readonly extra?: object
+}
 
 /** The engine binary of this checkout. Cargo only rebuilds what changed. */
 export function buildEngine(): string {
@@ -24,8 +32,16 @@ export function buildEngine(): string {
 }
 
 /** The engine process on its scripted desktop, with every file it writes under one directory. */
-export async function realEngine(command: string, options: Partial<LaunchOptions> = {}) {
+export async function realEngine(
+  command: string,
+  { scenario = "two-displays-one-window.json", extra = {}, ...options }: Partial<LaunchOptions> & Desktop = {},
+) {
   const root = await mkdtemp(join(tmpdir(), "omo-computer-sdk-"))
+  const desktop = join(root, "scenario.json")
+  await writeFile(
+    desktop,
+    JSON.stringify({ ...JSON.parse(await readFile(join(fixtures, scenario), "utf8")), ...extra }),
+  )
   const inherited = Object.entries(process.env).filter(([name]) => !name.startsWith("OMO_COMPUTER_"))
   const engine = await launchEngine({
     command,
@@ -33,7 +49,7 @@ export async function realEngine(command: string, options: Partial<LaunchOptions
       ...Object.fromEntries(inherited),
       OMO_COMPUTER_BACKEND: "fake",
       OMO_COMPUTER_FAKE_STOP_PATH: "live",
-      OMO_COMPUTER_FAKE_SCENARIO: join(repo, "crates/omo-computer-backend-fake/fixtures/two-displays-one-window.json"),
+      OMO_COMPUTER_FAKE_SCENARIO: desktop,
       OMO_COMPUTER_RUNTIME_DIR: root,
     },
     stopPath: {},

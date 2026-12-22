@@ -442,6 +442,19 @@ const faults = {
     ["  active = 0\n  rejectQueue()", "  active = 0", "exitSettlesEveryCall", "exit"],
     ["if (!closeRequested || running) return", "if (!closeRequested) return", "closeLeavesNoOrphan", "closeResolves"],
   ],
+  "computer-observation-context": [
+    ["  ref1 = false\n  ref2 = false\n  ref3 = false\n", "", "noStaleRefIsSent", "useFirstRef"],
+    ["  if (!ref1) return\n", "", "noStaleRefIsSent", "useFirstRef"],
+    ["  base1 = false\n  base2 = false\n  base3 = false\n", "", "theSdkNeverClaimsMoreThanTheCallerHas", "compact"],
+    ["  if (against === 1 && !base1) against = 0\n", "", "everyDiffHasItsBaseline", "returnRead"],
+    [
+      "export function dropRead(): void {\n  if (reading === 0) return\n",
+      "export function dropRead(): void {\n  if (reading === 0) return\n  base1 = true\n",
+      "theSdkNeverClaimsMoreThanTheCallerHas",
+      "dropRead",
+    ],
+    ["against = since > orderedAfter ? since : 0", "against = since", "noDiffSpansAReorder", "observeSinceFirst"],
+  ],
 }
 
 const { models } = JSON.parse(readFileSync("specs/tla/manifest.json", "utf8"))
