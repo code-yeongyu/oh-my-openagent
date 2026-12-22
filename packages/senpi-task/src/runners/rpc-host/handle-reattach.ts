@@ -50,6 +50,8 @@ export interface ReattachSubject extends HostShardEvents {
   readonly alive: () => boolean
   /** Settles when the child is told to stop; recovery stops waiting on the host the moment it does. */
   readonly stopped: Promise<void>
+  /** Clean up a reattached port when the child stopped before adoption. Defaults to detaching the port. */
+  readonly discard?: (next: HostSessionReattached) => Promise<void>
   readonly turnInFlight: () => boolean
   readonly adopt: (next: HostSessionReattached) => void
   // A turn in flight at the loss runs again on the new port: re-joined still streaming, or re-prompted.
@@ -89,7 +91,10 @@ export async function recoverLostTransport(subject: ReattachSubject, reattach: H
     log("senpi-task host session reattach failed", { taskId, error: String(error) })
   }
   if (!subject.alive()) {
-    if (next !== undefined && !("refused" in next)) await discard(next.client, taskId)
+    if (next !== undefined && !("refused" in next)) {
+      if (subject.discard !== undefined) await subject.discard(next)
+      else await discard(next.client, taskId)
+    }
     return report("cancelled")
   }
   if (next === undefined || "refused" in next) {
@@ -122,11 +127,20 @@ export async function recoverLostTransport(subject: ReattachSubject, reattach: H
   if (reconciled !== "continued") return report(rejoined, next.session.instanceId)
   // A reopened session is not a resumed turn until the continuation actually lands. Reporting
   // before this await counted refused/timed-out deliveries as successful recoveries (omo#9403).
+  const continuing = subject.continueTurn(reattachContinuationPrompt())
+  let continued: "done" | "stopped"
   try {
-    await subject.continueTurn(reattachContinuationPrompt())
+    continued = await Promise.race([
+      continuing.then(() => "done" as const),
+      subject.stopped.then(() => "stopped" as const),
+    ])
   } catch (error) {
     report(subject.alive() ? "lost" : "cancelled", next.session.instanceId)
     throw error
+  }
+  if (continued === "stopped") {
+    void continuing.catch(() => undefined)
+    return report("cancelled", next.session.instanceId)
   }
   if (!subject.alive()) return report("cancelled", next.session.instanceId)
   observe(taskId, subject.turnResumed)

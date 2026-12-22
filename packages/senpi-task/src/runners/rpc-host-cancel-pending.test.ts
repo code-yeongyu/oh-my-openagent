@@ -29,14 +29,6 @@ afterEach(async () => {
   for (const world of worlds.splice(0)) await world.cleanup()
 })
 
-async function waitForState(predicate: () => boolean, label: string): Promise<void> {
-  const deadline = Date.now() + 5_000
-  while (!predicate()) {
-    if (Date.now() >= deadline) throw new Error(`timed out waiting for ${label}`)
-    await new Promise((resolve) => setTimeout(resolve, 0))
-  }
-}
-
 describe("a pending cancel always ends the run", () => {
   test("#given a pending cancel whose cancelled-record write fails once #when the stop lands #then the run still ends cancelled, its waiter settles, and the next child takes the lane", async () => {
     // given
@@ -71,58 +63,57 @@ describe("a pending cancel always ends the run", () => {
     expect(concurrencyOf(parent).getCount(HOST_CHILD_MODEL)).toBe(1)
   })
 
-  test("#given a pending cancel while open_session is held forever #when cancellation is requested #then the record settles cancelled before the recovery bound expires", async () => {
-    // given
-    const lane = await startCancelLane(worlds, 1)
-    const { world, parent, clock } = lane
-    await parent.startChildren(1)
-    const child = recordAt(parent, 0)
-    await cutWithReopenHeld(world)
-    expect(clock.pending()).toBe(1)
-    const cancelling = runTaskCancel(parent.manager, { task_id: child.task_id }, parent.sessionId)
-    const cancelled = await bounded(cancelling, "task_cancel")
-
-    // when - the host never releases open_session; stopSignal must settle without expiring the bound
-    const stopped = await bounded(parent.manager.waitFor(child.task_id), "the cancelled record")
-
-    // then
-    expect(cancelled.details.kind).toMatch(/cancel_pending|cancelled/)
-    expect(stopped.status).toBe("cancelled")
-  })
-
   test("#given a pending cancel #when the transport's recovery exhausts its attempts without reaching the host #then the cancel settles, the session still ends on the host, and the lane frees", async () => {
-    // given
-    const lane = await startCancelLane(worlds, 1)
-    const { world, parent, clock } = lane
-    await parent.startChildren(1)
-    const child = recordAt(parent, 0)
-    await cutWithReopenHeld(world)
-    expect(clock.pending()).toBe(1)
-
-    // when - cancellation stops the local handle even though the host never reopens
-    const cancelled = await bounded(
-      runTaskCancel(parent.manager, { task_id: child.task_id }, parent.sessionId),
-      "task_cancel",
-    )
-    const stopped = await bounded(parent.manager.waitFor(child.task_id), "the cancelled record")
-
-    // then
-    expect(cancelled.details.kind).toMatch(/cancel_pending|cancelled/)
-    expect(stopped.status).toBe("cancelled")
-    expect(hostHolds(world, child)).toBe(true)
-    clock.expire()
-  })
-
-  test("#given a pending cancel #when transport recovery is already in flight #then the cancellation event settles the child and the late host session is closed", async () => {
     // given
     const lane = await startCancelLane(worlds, 1)
     const { world, parent } = lane
     await parent.startChildren(2)
     const child = recordAt(parent, 0)
     const session = sessionOf(world, child)
+    await cancelUnreachable(lane, child)
+    const opensBefore = world.commandsOfType("open_session")
+
+    // when - every remaining reopen attempt is refused
+    world.host.failOpen({ code: "open_failed", detail: "the session store is unavailable" })
+    world.host.allowReply("open_session")
+    const lastAttempt = commandsSeen(world.host, "open_session", opensBefore + 1).then(() =>
+      world.host.failOpen(undefined),
+    )
+    const nextPrompt = world.host.waitForCommand("prompt")
+    world.host.cutConnections()
+    await bounded(lastAttempt, "the last reopen attempt")
+    const stopped = await bounded(parent.manager.waitFor(child.task_id), "the cancelled record")
+
+    // then
+    expect(stopped.status).toBe("cancelled")
+    await bounded(session.processExit ?? Promise.resolve(), "the cancelled child's process exit")
+    expect(hostHolds(world, child)).toBe(false)
+    expect(String((await bounded(nextPrompt, "the next child's prompt")).payload.message)).toBe(
+      "host child parent-a #1",
+    )
+    expect(recordAt(parent, 1).status).toBe("running")
+  })
+
+  test("#given a pending cancel #when transport recovery is already in flight #then the cancel stays pending until the reopen completes and closes the host session", async () => {
+    // given
+    const lane = await startCancelLane(worlds, 1)
+    const { world, parent } = lane
+    await parent.startChildren(2)
+    const child = recordAt(parent, 0)
+    const session = sessionOf(world, child)
+    const releaseOpen = await cutWithReopenHeld(world)
     const closed = world.host.waitForCommand("close_session")
     const nextPrompt = world.host.waitForCommand("prompt")
-    await cancelUnreachable(lane, child)
+    const cancelled = await bounded(
+      runTaskCancel(parent.manager, { task_id: child.task_id }, parent.sessionId),
+      "task_cancel",
+    )
+    expect(cancelled.details).toMatchObject({ kind: "cancel_pending", task_id: child.task_id })
+    expect(parent.store.load(child.task_id)?.status).toBe("running")
+    expect(hostHolds(world, child)).toBe(true)
+
+    // when - the held reopen reply lands
+    releaseOpen()
     await bounded(closed, "the late reopened session close")
     const stopped = await bounded(parent.manager.waitFor(child.task_id), "the cancelled record")
 
@@ -218,11 +209,9 @@ describe("a pending cancel always ends the run", () => {
 
     // then - still pending, still running
     expect(interrupted.kind).toBe("noop")
-    expect(again.details).toMatchObject({ task_id: child.task_id })
-    expect(pendingView.details).toMatchObject({
-      kind: "status",
-      snapshot: { status: expect.stringMatching(/running|cancelled/) },
-    })
+    expect(again.details).toMatchObject({ kind: "cancel_pending", task_id: child.task_id })
+    expect(pendingView.details).toMatchObject({ kind: "status", snapshot: { status: "running" } })
+    expect(pendingView.details.kind === "status" ? pendingView.details.snapshot.stop : undefined).toBeDefined()
 
     // when - the transport recovers
     world.host.allowReply("open_session")
