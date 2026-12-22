@@ -35,6 +35,17 @@ export class EngineTransportError extends Error {
   }
 }
 
+/** A ref the caller was not shown since its context was last compacted. It never reaches the engine. */
+export class StaleRefError extends Error {
+  readonly code = "COMPUTER_STALE_REF"
+  readonly disposition = NOT_SENT
+
+  constructor(ref: string) {
+    super(`${ref} is not in the current context; observe the window again`)
+    this.name = "StaleRefError"
+  }
+}
+
 /** The engine's own refusal of a call. */
 export class EngineRefusal extends Error {
   readonly code: string

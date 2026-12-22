@@ -1,7 +1,7 @@
 import { packageName as protocolPackageName } from "@oh-my-opencode/omo-computer-protocol"
 
 export { type ChildEngine, type LaunchOptions, launchEngine } from "./engine.ts"
-export { EngineRefusal, type EngineTransportCode, type EngineTransportError } from "./errors.ts"
+export { EngineRefusal, type EngineTransportCode, type EngineTransportError, type StaleRefError } from "./errors.ts"
 export {
   ComputerCellStopped,
   createComputerSdk,
