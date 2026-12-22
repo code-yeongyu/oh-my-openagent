@@ -136,6 +136,22 @@ fn an_entry_that_only_half_lands_gives_the_front_back() {
 }
 
 #[test]
+fn an_entry_that_leaves_nothing_in_front_gives_the_front_back() {
+    let mut desk = Fake::new();
+    desk.stalls = true;
+    assert_eq!(refused(&mut desk), DENIED);
+    assert_eq!(desk.front, Some(HOME));
+}
+
+#[test]
+fn a_moment_with_nothing_in_front_is_not_the_user_stepping_in() {
+    let mut desk = Fake::new();
+    desk.on_claim = Some(|desk| desk.front = None);
+    lease().enter(&mut desk, &TARGET.id()).expect("enters");
+    assert_eq!(desk.front, Some(TARGET));
+}
+
+#[test]
 fn a_window_the_user_brings_up_during_the_entry_keeps_the_front() {
     let mut desk = Fake::new();
     desk.on_claim = Some(|desk| desk.front = Some(OTHER));
@@ -144,6 +160,18 @@ fn a_window_the_user_brings_up_during_the_entry_keeps_the_front() {
         Refusal::bare(EngineCode::UserIntervened)
     );
     assert_eq!((desk.front, desk.activations), (Some(OTHER), vec![]));
+}
+
+#[test]
+fn a_user_whose_window_closed_again_still_stepped_in() {
+    let mut desk = Fake::new();
+    desk.on_claim = Some(|desk| desk.front = Some(OTHER));
+    desk.vanishes = Some(OTHER);
+    assert_eq!(
+        refused(&mut desk),
+        Refusal::bare(EngineCode::UserIntervened)
+    );
+    assert_eq!(desk.activations, vec![]);
 }
 
 #[test]

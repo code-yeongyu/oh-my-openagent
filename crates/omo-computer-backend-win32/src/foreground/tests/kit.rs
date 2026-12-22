@@ -49,6 +49,10 @@ pub struct Fake {
     pub locked: bool,
     /// What comes to the front when the target is asked to.
     pub raises: Window,
+    /// Activating the target takes the front from its window and gives it to none.
+    pub stalls: bool,
+    /// A window that closes as soon as it was seen in front, and leaves nothing there.
+    pub vanishes: Option<Window>,
     /// Milliseconds between an activation and its desktop becoming current.
     pub switch_ms: u64,
     switching: Option<(u64, &'static str)>,
@@ -84,6 +88,8 @@ impl Fake {
             swapped: false,
             locked: true,
             raises: TARGET,
+            stalls: false,
+            vanishes: None,
             switch_ms: 40,
             switching: None,
             takes: VecDeque::new(),
@@ -117,7 +123,11 @@ impl Fake {
 
 impl Desk for Fake {
     fn front(&mut self) -> Option<Window> {
-        self.front
+        let seen = self.front;
+        if seen.is_some() && seen == self.vanishes {
+            self.front = None;
+        }
+        seen
     }
 
     fn owner(&mut self, window: Window) -> Option<u32> {
@@ -147,6 +157,10 @@ impl Desk for Fake {
         self.activations.push(window);
         if self.locked && self.sent.last().is_none_or(|(_, tag)| *tag != TAG) {
             return false;
+        }
+        if self.stalls && window == TARGET {
+            self.front = None;
+            return true;
         }
         let raised = if window == TARGET {
             self.raises
