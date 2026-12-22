@@ -73,11 +73,6 @@
         "script/qa/computer/conformance/run.ts",
         // run by path as the computer-use v3 Linux QA driver (row 47)
         "script/qa/computer/linux.ts",
-        "script/qa/computer/telemetry/engine-rpc.ts",
-        "script/qa/computer/telemetry/schema.test.ts",
-        "script/qa/computer/telemetry/schema.ts",
-        "script/qa/computer/telemetry/t3-telemetry.test.ts",
-        "script/qa/computer/telemetry/t3-telemetry.ts",
         "script/qa/computer/pool/macos-vm.ts",
         "script/qa/computer/pool/windows-full.ts",
         "script/qa/computer/pool/xorg-uinput-probe.ts",
@@ -90,6 +85,10 @@
         // run by path as the computer-use v3 corpus replay driver
         "script/qa/computer/replay.ts",
         "script/qa/computer/sentinel/sentinel.ts",
+        // T3 telemetry QA: test helpers knip reaches from the tests and the driver spawned by path from t3-telemetry.test.ts
+        "script/qa/computer/telemetry/engine-rpc.ts",
+        "script/qa/computer/telemetry/schema.ts",
+        "script/qa/computer/telemetry/t3-telemetry.ts",
         // run by path as the dependency-audit CLIs (script/qa/dependency-audit/README.md)
         "script/qa/dependency-audit-capture.ts",
         "script/qa/dependency-audit-compare.ts",
