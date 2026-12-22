@@ -1,6 +1,6 @@
 import { describe, expect, test } from "bun:test"
 
-import { admitWindow, p99 } from "./latency.ts"
+import { admitWindow, p99, unmeasured } from "./latency.ts"
 import {
   judgeAxSheetTrial,
   judgeSelfTest,
@@ -127,6 +127,12 @@ describe("latency-pinned negative windows", () => {
       ok: false,
       reason: "no recorded latency on qa: calibrate before judging negatives",
     })
+  })
+
+  test("an action whose plants were all missed is named, so its negatives are never trusted", () => {
+    const record = { host: "qa", os: "macos", trials: 5, p99Ms: { raise: 36, alert: 0 } }
+    expect(unmeasured(record, ["raise", "Space switch", "alert"])).toEqual(["Space switch"])
+    expect(unmeasured(record, ["raise", "alert"])).toEqual([])
   })
 })
 
