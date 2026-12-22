@@ -7,6 +7,12 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+## [5.1.179] - 2026-12-22
+
+### Fixed
+
+- Schedule OpenCode auto-update checks at plugin startup instead of waiting for a root `session.created` event, log and retry failed registry lookups with bounded backoff plus periodic re-checks, stage OpenCode-managed plugin sandbox updates into side-by-side versioned directories with atomic symlink switching so overlapping sessions no longer block updates indefinitely, and print safe sandbox refresh guidance in `doctor` ([#17608](https://github.com/code-yeongyu/oh-my-openagent/pull/17608)).
+
 ## [5.1.178] - 2026-12-22
 
 ### Fixed
