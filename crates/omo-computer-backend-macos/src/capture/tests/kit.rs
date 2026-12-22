@@ -10,6 +10,7 @@ use omo_computer_core::listing::Rect;
 use crate::capture::helper::{
     FilterKind, FrameSource, HelperFrame, HelperReply, HelperRequest, ShotTarget,
 };
+use crate::capture::placement::{ManagedDisplay, SpaceFault, SpaceReader};
 use crate::capture::seam::{CaptureHelper, CaptureOs, SkylightCapture};
 use crate::capture::types::{AxWindowFacts, CaptureFault, CgWindow, DisplayRecord, RawFrame};
 
@@ -149,7 +150,11 @@ pub struct FakeOs {
     pub start_reads: BTreeMap<u32, u32>,
     pub ax: BTreeMap<u32, AxWindowFacts>,
     pub frontmost: Option<u32>,
-    pub spaces: BTreeMap<u32, String>,
+    /// Unscripted windows and displays read as a missing SkyLight symbol.
+    pub spaces: BTreeMap<u32, Vec<u64>>,
+    pub managed: Option<Vec<ManagedDisplay>>,
+    /// What the displays read after the next window's memberships: the person changes Space.
+    pub switch: Option<Vec<ManagedDisplay>>,
     pub displays: Vec<DisplayRecord>,
     pub skylight: Option<FakeSkylight>,
     pub helper: FakeHelper,
@@ -178,6 +183,20 @@ impl FakeOs {
     }
 }
 
+impl SpaceReader for FakeOs {
+    fn window_spaces(&mut self, number: u32) -> Result<Vec<u64>, SpaceFault> {
+        if let Some(displays) = self.switch.take() {
+            self.managed = Some(displays);
+        }
+        let ids = self.spaces.get(&number).cloned();
+        ids.ok_or(SpaceFault::SymbolMissing)
+    }
+
+    fn managed_displays(&mut self) -> Result<Vec<ManagedDisplay>, SpaceFault> {
+        self.managed.clone().ok_or(SpaceFault::SymbolMissing)
+    }
+}
+
 impl CaptureOs for FakeOs {
     fn window_list(&mut self) -> Result<Vec<CgWindow>, Refusal> {
         Ok(self.windows.clone())
@@ -198,10 +217,6 @@ impl CaptureOs for FakeOs {
 
     fn ax_window(&mut self, window: &CgWindow) -> Option<AxWindowFacts> {
         self.ax.get(&window.number).cloned()
-    }
-
-    fn space_of(&mut self, number: u32) -> Option<String> {
-        self.spaces.get(&number).cloned()
     }
 
     fn displays(&mut self) -> Result<Vec<DisplayRecord>, Refusal> {

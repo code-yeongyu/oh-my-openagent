@@ -1,88 +1,36 @@
-# src/hooks/todo-continuation-enforcer/ (Boulder Continuation Mechanism)
+# Todo continuation enforcer
 
-**Generated:** 2026-07-17 (7d664b96b)
+Continuation tier hook that prompts a session to keep working while its todo list has open items. On `session.idle` it shows a 2 s countdown toast and then injects `CONTINUATION_PROMPT`. It is not limited to the main session.
 
-## OVERVIEW
+## What stops a continuation
 
-~35 files (~6.7k LOC incl. tests). The "boulder" Continuation Tier hook: forces Sisyphus to keep rolling when incomplete todos remain. Fires on `session.idle`, injects a continuation prompt after a 2s countdown toast.
+`idle-event.ts` is the decision gate, and `continuation-injection.ts` repeats the important checks after the countdown. A continuation is skipped when:
 
-## HOW IT WORKS
+- the session was cancelled, is recovering, was aborted within 3 s, or is a sync subagent already handed back to its parent;
+- a token-limit or non-retryable request error was seen, because sending the same request again would fail again;
+- background tasks are running or a parent wake is pending;
+- the transcript guards in `../shared/idle-continuation-guards.ts` match (aborted reply, unanswered question, open assistant turn);
+- no todo is open. `completed`, `cancelled`, `blocked` and `deleted` items do not count as open;
+- 5 consecutive injections failed. The count resets 5 minutes after the last attempt;
+- the cooldown is active: 5 s, doubled per consecutive failure up to 32 times;
+- the agent is in `DEFAULT_SKIP_AGENTS` (`prometheus`, `compaction`, `plan`) or lacks write permission;
+- the latest message is a compaction marker, or the compaction guard is still armed;
+- `/stop-continuation` is active;
+- the turn-boundary pause below is set, or 3 continuations made no todo progress.
 
-```
-session.idle
-  → Is main session (not prometheus/compaction/plan)? (DEFAULT_SKIP_AGENTS)
-  → No abort detected recently? (ABORT_WINDOW_MS = 3s)
-  → Todos still incomplete? (todo.ts)
-  → No background tasks running?
-  → Cooldown passed? (CONTINUATION_COOLDOWN_MS = 5s, exponential backoff)
-  → Failure count < max? (MAX_CONSECUTIVE_FAILURES = 5)
-  → Not paused at turn boundary? (continuationBlockReason)
-  → Start 2s countdown toast → inject CONTINUATION_PROMPT
-```
+Any new message or tool activity cancels a running countdown. User messages in the first 500 ms are ignored.
 
-## TURN-BOUNDARY PAUSE
+## Turn-boundary pause
 
-After injecting `CONTINUATION_PROMPT` the hook watches the next turn before
-rearming. `awaitingPostInjectionProgressCheck` is set on injection; assistant
-activity (`message.updated` / `message.part.updated` / `message.part.delta` with
-role=assistant, or `tool.execute.before/after`) marks `continuationResponseObserved`.
+After an injection the hook watches the next turn (`non-idle-events.ts`, `session-state.ts`) and may set `continuationBlockReason`:
 
-On the next `session.idle`, `trackContinuationProgress` resolves the pause:
+- `directive-response`: the assistant answered but no todo changed status.
+- `user-interruption`: a real user message arrived during the continuation. Synthetic and internal messages do not count. If `message.updated` has no parts, classification waits for `message.part.updated` through `pendingUserMessageID`.
 
-- No progress + `continuationResponseObserved` set: `continuationBlockReason = "directive-response"`. The assistant answered without advancing todos, so rearming stops.
-- Genuine user message inside the accepted-continuation window: `continuationBlockReason = "user-interruption"`. Synthetic/internal split messages (continuation echo, system directives) are filtered out. When the user `message.updated` event lacks parts, classification is deferred to `message.part.updated` by stashing `pendingUserMessageID`.
+Real todo progress, an abort or a new injection clears the pause. Progress means a todo changed status; edits to its text or priority do not count (#4013).
 
-While `continuationBlockReason` is set, `handleSessionIdle` and `continuation-injection.ts` skip. It is cleared on real todo progress, abort, or a fresh injection.
+## Working here
 
-## KEY FILES
-
-| File | Purpose |
-|------|---------|
-| `handler.ts` | `createTodoContinuationHandler()`: event router. Handles `session.error` (abort + token-limit detection) and `session.compacted`; delegates `session.idle` and the message lifecycle to idle/non-idle handlers |
-| `idle-event.ts` | `handleSessionIdle()`: main decision gate for `session.idle` |
-| `non-idle-events.ts` | `handleNonIdleEvent()`: `message.updated` / `message.part.updated` / `message.part.delta` and `tool.execute` handlers; classifies user interruptions vs assistant turns for the turn-boundary pause |
-| `session-state.ts` | `SessionStateStore`: per-session failure/abort/cooldown/progress state |
-| `todo.ts` | Check todo completion status via session store |
-| `countdown.ts` | 2s countdown toast before injection |
-| `abort-detection.ts` | Detect MessageAbortedError / AbortError |
-| `continuation-injection.ts` | Build + inject CONTINUATION_PROMPT into session |
-| `message-directory.ts` | Temp dir for message injection exchange |
-| `constants.ts` | Timing constants, CONTINUATION_PROMPT, skip agents |
-| `types.ts` | `SessionState`, handler argument types |
-
-## CONSTANTS
-
-```typescript
-DEFAULT_SKIP_AGENTS = ["prometheus", "compaction", "plan"]
-CONTINUATION_COOLDOWN_MS = 5_000      // 5s base, exponential backoff per failure
-MAX_CONSECUTIVE_FAILURES = 5          // Then 5min pause (exponential backoff)
-FAILURE_RESET_WINDOW_MS = 5 * 60_000  // 5min window for failure reset
-COUNTDOWN_SECONDS = 2
-ABORT_WINDOW_MS = 3000                // Grace after abort signal
-```
-
-## STATE PER SESSION
-
-```typescript
-interface SessionState {
-  stagnationCount: number                       // Turns without todo progress
-  consecutiveFailures: number                   // Resets after FAILURE_RESET_WINDOW_MS
-  lastInjectedAt?: number                       // Cooldown base (exponential backoff)
-  abortDetectedAt?: number                      // Cleared after ABORT_WINDOW_MS
-  wasCancelled?: boolean                        // Abort/cancel flag
-  tokenLimitDetected?: boolean                  // Skip retry on context overflow
-  awaitingPostInjectionProgressCheck?: boolean  // Injected, awaiting next turn
-  continuationResponseObserved?: boolean       // Assistant replied to injection
-  continuationBlockReason?: "directive-response" | "user-interruption"
-  pendingUserMessageID?: string                // Deferred user msg pending part classification
-  countdownStartedAt?: number
-  inFlight?: boolean                           // Injection in progress
-  allTodosCompletedAt?: number
-}
-```
-
-## RELATIONSHIP TO ATLAS
-
-`todoContinuationEnforcer` handles **main Sisyphus sessions** only.
-`atlasHook` handles **boulder/ralph/subagent sessions** with a different decision gate.
-Both fire on `session.idle` but check session type first.
+- An injection that fails ambiguously after dispatch counts as sent.
+- `CONTINUATION_PROMPT` tells the agent that a denied permission is final. Keep that line.
+- `../atlas/` continues sessions that belong to a boulder plan. The two hooks do not check for each other. Both send through the internal prompt gate, which deduplicates repeated prompts for 5 s.
