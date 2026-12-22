@@ -74,6 +74,7 @@ export async function ensureClosed(
   if (obs.kind === "stale") return { kind: "stale" }
   if (obs.pr.state !== "OPEN") return { kind: "ok" }
   if (obs.pr.armed) {
+    if (!ctx.matchesLease()) return { kind: "stale" }
     const disarmed = await ensureDisarmed(ctx)
     if (disarmed.kind === "stale") return { kind: "stale" }
   }
