@@ -60,6 +60,12 @@ fn sent(reply: ExecReply) -> Value {
     serde_json::to_value(reply).expect("a report")
 }
 
+/// The actions of the audit file, below its head.
+fn audited(run: &Run) -> Vec<Value> {
+    let lines = run.audit_lines().into_iter().skip(1);
+    lines.map(|line| line["action"].clone()).collect()
+}
+
 #[test]
 fn a_scroll_turns_the_wheel_over_the_mapped_point_and_is_audited_once() {
     for (distance, wheel) in [
@@ -82,9 +88,7 @@ fn a_scroll_turns_the_wheel_over_the_mapped_point_and_is_audited_once() {
         assert_eq!(report["effect"], "unverifiable");
         assert_eq!(report["route"], "background_window");
         assert!(report["settle"].is_object(), "{report}");
-        let lines = run.audit_lines();
-        assert_eq!(lines.len(), 1, "{lines:?}");
-        assert_eq!(lines[0]["action"], "scroll");
+        assert_eq!(audited(&run), ["scroll"]);
     }
 }
 
@@ -162,7 +166,7 @@ fn a_drag_is_one_press_through_its_path_with_its_modifiers_around_it() {
     );
     let report = sent(report.expect("sent"));
     assert_eq!(report["delivered"], json!({"count": 7, "of": 7}));
-    assert_eq!(run.audit_lines()[0]["action"], "drag");
+    assert_eq!(audited(&run), ["drag"]);
 }
 
 #[test]
