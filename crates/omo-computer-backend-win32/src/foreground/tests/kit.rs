@@ -1,0 +1,220 @@
+//! A scripted desktop: windows on virtual desktops, one front window, a pointer, and a user who
+//! can act at any read.
+
+use std::collections::{BTreeMap, VecDeque};
+
+use omo_computer_core::backend::{InputEvent, TaggedInput};
+use omo_computer_core::params::Point;
+
+use crate::foreground::desk::{Desk, Pixel, Place, Screen, Window};
+use crate::foreground::input::Packet;
+
+pub const TAG: u64 = 0x4F4D_4F31;
+pub const HOME: Window = Window(100);
+pub const TARGET: Window = Window(200);
+/// A window of a third app, which only the user brings to the front.
+pub const OTHER: Window = Window(300);
+/// A dialog of the target's process.
+pub const DIALOG: Window = Window(201);
+pub const HOME_PID: u32 = 10;
+pub const TARGET_PID: u32 = 20;
+pub const SCREEN: Screen = Screen {
+    left: -1920,
+    top: 0,
+    width: 4480,
+    height: 1440,
+};
+
+pub struct App {
+    pub pid: u32,
+    /// `None` for a window that belongs to no desktop.
+    pub desktop: Option<&'static str>,
+    pub minimized: bool,
+}
+
+/// What the user does, or how a test sets the desktop up.
+pub type Act = fn(&mut Fake);
+
+pub struct Fake {
+    pub apps: BTreeMap<u32, App>,
+    pub front: Option<Window>,
+    pub desktop: &'static str,
+    /// Placement reads fail.
+    pub blind: bool,
+    pub pointer: Option<Pixel>,
+    /// The pointer cannot leave its place.
+    pub clipped: bool,
+    pub swapped: bool,
+    /// Windows denies the foreground until the engine's own input was the last one.
+    pub locked: bool,
+    /// What comes to the front when the target is asked to.
+    pub raises: Window,
+    /// Milliseconds between an activation and its desktop becoming current.
+    pub switch_ms: u64,
+    switching: Option<(u64, &'static str)>,
+    /// How many packets of the next sends Windows takes; all of them when empty.
+    pub takes: VecDeque<usize>,
+    pub sent: Vec<(Packet, u64)>,
+    pub activations: Vec<Window>,
+    /// The user acts right after the engine's next claim, or its next pointer move.
+    pub on_claim: Option<Act>,
+    pub on_move: Option<Act>,
+    clock: u64,
+}
+
+impl Fake {
+    pub fn new() -> Self {
+        let app = |pid| App {
+            pid,
+            desktop: Some("one"),
+            minimized: false,
+        };
+        Self {
+            apps: BTreeMap::from([
+                (HOME.0, app(HOME_PID)),
+                (TARGET.0, app(TARGET_PID)),
+                (DIALOG.0, app(TARGET_PID)),
+                (OTHER.0, app(30)),
+            ]),
+            front: Some(HOME),
+            desktop: "one",
+            blind: false,
+            pointer: Some(Pixel { x: 640, y: 400 }),
+            clipped: false,
+            swapped: false,
+            locked: true,
+            raises: TARGET,
+            switch_ms: 40,
+            switching: None,
+            takes: VecDeque::new(),
+            sent: Vec::new(),
+            activations: Vec::new(),
+            on_claim: None,
+            on_move: None,
+            clock: 0,
+        }
+    }
+
+    pub fn app(&mut self, window: Window) -> &mut App {
+        self.apps.get_mut(&window.0).expect("a scripted window")
+    }
+
+    pub fn packets(&self) -> Vec<Packet> {
+        self.sent.iter().map(|(packet, _)| *packet).collect()
+    }
+
+    /// The pixel Windows puts an absolute move on.
+    fn landing(x: i32, y: i32) -> Pixel {
+        let on = |at: i32, start: i32, size: i32| {
+            start + i32::try_from(i64::from(at) * i64::from(size) / 65_536).expect("on screen")
+        };
+        Pixel {
+            x: on(x, SCREEN.left, SCREEN.width),
+            y: on(y, SCREEN.top, SCREEN.height),
+        }
+    }
+}
+
+impl Desk for Fake {
+    fn front(&mut self) -> Option<Window> {
+        self.front
+    }
+
+    fn owner(&mut self, window: Window) -> Option<u32> {
+        self.apps.get(&window.0).map(|app| app.pid)
+    }
+
+    fn minimized(&mut self, window: Window) -> bool {
+        self.app(window).minimized
+    }
+
+    fn place(&mut self, window: Window) -> Place {
+        match self.apps.get(&window.0) {
+            _ if self.blind => Place::Unknown,
+            None => Place::Unknown,
+            Some(app) => match app.desktop {
+                Some(id) if id != self.desktop => Place::Elsewhere(id.to_owned()),
+                bound => Place::Here(bound.map(str::to_owned)),
+            },
+        }
+    }
+
+    fn windows(&mut self) -> Vec<Window> {
+        self.apps.keys().copied().map(Window).collect()
+    }
+
+    fn activate(&mut self, window: Window) -> bool {
+        self.activations.push(window);
+        if self.locked && self.sent.last().is_none_or(|(_, tag)| *tag != TAG) {
+            return false;
+        }
+        let raised = if window == TARGET {
+            self.raises
+        } else {
+            window
+        };
+        self.front = Some(raised);
+        if let Some(desktop) = self.app(raised).desktop.filter(|id| *id != self.desktop) {
+            self.switching = Some((self.clock + self.switch_ms, desktop));
+        }
+        true
+    }
+
+    fn pointer(&mut self) -> Option<Pixel> {
+        self.pointer
+    }
+
+    fn screen(&mut self) -> Screen {
+        SCREEN
+    }
+
+    /// The left monitor is 1080 high beside a 1440 one, so there is a gap below it.
+    fn shows(&mut self, pixel: Pixel) -> bool {
+        let bottom = if pixel.x < 0 { 1080 } else { 1440 };
+        (-1920..2560).contains(&pixel.x) && (0..bottom).contains(&pixel.y)
+    }
+
+    fn swapped(&mut self) -> bool {
+        self.swapped
+    }
+
+    fn send(&mut self, packets: &[Packet], tag: u64) -> usize {
+        let taken = self.takes.pop_front().unwrap_or(packets.len());
+        for packet in &packets[..taken] {
+            self.sent.push((*packet, tag));
+            let act = match packet {
+                Packet::Move { x, y } => {
+                    if !self.clipped {
+                        self.pointer = Some(Self::landing(*x, *y));
+                    }
+                    self.on_move.take()
+                }
+                Packet::Blank => self.on_claim.take(),
+                _ => None,
+            };
+            if let Some(act) = act {
+                act(self);
+            }
+        }
+        taken
+    }
+
+    fn now_ms(&mut self) -> u64 {
+        self.clock
+    }
+
+    fn pause(&mut self) {
+        self.clock += 10;
+        if let Some((_, desktop)) = self.switching.take_if(|(at, _)| *at <= self.clock) {
+            self.desktop = desktop;
+        }
+    }
+}
+
+pub fn tagged(event: InputEvent) -> TaggedInput {
+    TaggedInput { event, tag: TAG }
+}
+
+pub fn point(x: f64, y: f64) -> Point {
+    Point { x, y }
+}

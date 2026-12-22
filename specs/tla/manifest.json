@@ -553,6 +553,47 @@
         "crates/omo-computer-backend-win32/src/presence/surface.rs"
       ],
       "description": "Windows presence marks follow monitor changes, are gone once lowered, and are never kept for a caller that stopped waiting"
+    },
+    {
+      "id": "computer-win32-input-guard",
+      "spec": "specs/tla/computer-win32-input-guard.tla.ts",
+      "watch": [
+        "crates/omo-computer-backend-win32/src/guard/beat.rs",
+        "crates/omo-computer-backend-win32/src/guard/judge.rs",
+        "crates/omo-computer-backend-win32/src/guard/mod.rs",
+        "crates/omo-computer-backend-win32/src/guard/os.rs"
+      ],
+      "description": "The Windows lease hooks give the input back after an Escape, a stalled or ended hook thread and the lease end, with no help from the session"
+    },
+    {
+      "id": "computer-windows-capture-lifecycle",
+      "spec": "specs/tla/computer-windows-capture-lifecycle.tla.ts",
+      "watch": [
+        "crates/omo-computer-backend-win32/src/capture/device.rs",
+        "crates/omo-computer-backend-win32/src/capture/tests/device.rs",
+        "crates/omo-computer-backend-win32/src/capture/os/mod.rs",
+        "crates/omo-computer-backend-win32/src/capture/os/wgc.rs"
+      ],
+      "description": "Windows capture replaces a faulted Direct3D device and closes every capture session it opens"
+    },
+    {
+      "id": "computer-win32-foreground-lease",
+      "spec": "specs/tla/computer-win32-foreground-lease.tla.ts",
+      "watch": [
+        "crates/omo-computer-backend-win32/src/foreground/lease.rs",
+        "crates/omo-computer-backend-win32/src/foreground/input.rs"
+      ],
+      "description": "A Windows foreground lease gives back the window, desktop, pointer and held input, and never takes them from the user"
+    },
+    {
+      "id": "computer-win32-lease-assembly",
+      "spec": "specs/tla/computer-win32-lease-assembly.tla.ts",
+      "watch": [
+        "crates/omo-computer-backend-win32/src/backend/lease.rs",
+        "crates/omo-computer-session/src/grant/input_guard.rs",
+        "crates/omo-computer-session/src/grant/origin.rs"
+      ],
+      "description": "A leased Windows call sends only input its guard knows, ends when the presence surface is lost, and leaves nothing pressed"
     }
   ]
 }

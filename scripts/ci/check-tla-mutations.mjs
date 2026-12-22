@@ -529,6 +529,85 @@ const faults = {
       "lowered",
     ],
   ],
+  "computer-win32-input-guard": [
+    ['    phase = "stopped"\n', "", "escapeGivesTheInputBack", "userInput"],
+    ['  if (phase !== "guarding") return\n', "", "theEngineStopsWithTheLease", "enginePress"],
+    [
+      '  if (closed || thread === "answers") return\n  closed = true\n  hooked = false',
+      '  if (closed || thread === "answers") return\n  closed = true',
+      "aClosedGuardKeepsNothing",
+      "watcherSeesTheLoss",
+    ],
+    ["  if (closed) {\n    disarm()\n    return\n  }\n", "", "aLostGuardIsNeverHealthy", "poll"],
+    [
+      '  if (closed || thread === "answers") return',
+      '  if (closed || thread !== "back") return',
+      "awayThreadLosesItsHooks",
+      "threadStalls",
+      "liveness-violation",
+    ],
+    [
+      '  if (phase !== "yielded") return',
+      '  if (phase !== "yielded" || armed) return',
+      "aBusySessionCannotKeepTheInput",
+      "userInput",
+      "liveness-violation",
+    ],
+  ],
+  "computer-windows-capture-lifecycle": [
+    [
+      '  slot = "none"\n  held = "none"\n  sessionOpen = false\n  lastFaulted = true',
+      '  slot = held\n  held = "none"\n  sessionOpen = false\n  lastFaulted = true',
+      "aFaultedDeviceIsNeverReused",
+      "start",
+    ],
+    ["  sessionOpen = false\n  lastFaulted = true", "  lastFaulted = true", "noSessionOutlivesItsCapture", "fault"],
+  ],
+  "computer-win32-foreground-lease": [
+    [
+      '  if (front === "origin") {\n    front = "target"\n    phase = "switching"\n  } else {\n    phase = "refused"\n  }',
+      '  front = "target"\n  phase = "switching"',
+      "theUsersWindowStaysInFront",
+      "activate",
+    ],
+    [
+      '  if (front === "target") front = "origin"\n  phase = "refused"',
+      '  phase = "refused"',
+      "aRefusedEntryLeavesNothingBehind",
+      "giveBack",
+    ],
+    [
+      '  if (phase !== "releasing") return\n  down = false',
+      '  if (phase !== "releasing") return',
+      "nothingIsDraggedBack",
+      "pointerBack",
+    ],
+    [
+      '  if (front === "target") {\n    front = "origin"\n    desktop = "home"\n  }',
+      '  front = "origin"\n  desktop = "home"',
+      "theUsersWindowStaysInFront",
+      "takeBack",
+    ],
+  ],
+  "computer-win32-lease-assembly": [
+    ["  leaseTag = armedTag\n", "  if (leaseTag === 0) leaseTag = armedTag\n", "theGuardKnowsTheLeasesInput", "press"],
+    ["  if (escaped || !up) return\n  sentTag", "  if (escaped) return\n  sentTag", "nothingIsSentUnseen", "press"],
+    ["  pressed = false\n  held = false", "  held = false", "nothingStaysPressed", "finishCall"],
+    [
+      '  finish(escaped ? "escape" : "lost")',
+      '  finish(up ? "escape" : "lost")',
+      "anEscapeIsNeverReportedAsALoss",
+      "poll",
+    ],
+    ["  if (interrupted) return\n", "", "aCallNeverTakesTheLeaseBack", "acquire"],
+    [
+      "  if (!held || (!escaped && up)) return",
+      "  if (!held || !escaped) return",
+      "aLostSurfaceEndsTheLease",
+      "surfaceGoes",
+      "liveness-violation",
+    ],
+  ],
 }
 
 const { models } = JSON.parse(readFileSync("specs/tla/manifest.json", "utf8"))
