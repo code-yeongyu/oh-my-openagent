@@ -75,6 +75,7 @@
         "script/qa/computer/linux.ts",
         // counts the hosted macOS live legs of computer-live-macos-legs.yml
         "script/qa/computer/macos.ts",
+        "script/qa/computer/macos-legs.ts",
         "script/qa/computer/pool/macos-vm.ts",
         "script/qa/computer/pool/windows-full.ts",
         "script/qa/computer/pool/xorg-uinput-probe.ts",
@@ -82,6 +83,8 @@
         "script/qa/computer/probes/hosted-macos-ax-press.ts",
         // run by path from computer-p2-pid-route.yml after the P2 row it is gated on
         "script/qa/computer/probes/hosted-macos-bg-click.ts",
+        // started by path from macos-legs.ts, one leg per process
+        "script/qa/computer/probes/hosted-macos-engine-legs.ts",
         "script/qa/computer/probes/hosted-macos-live-ledger.ts",
         "script/qa/computer/probes/hosted-macos-live.ts",
         "script/qa/computer/probes/hosted-macos-p2-baseline.ts",

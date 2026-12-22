@@ -374,6 +374,8 @@ const HOSTED_ALLOWED: Readonly<Record<string, string>> = {
   "computer-fixtures.yml/native-windows windows-latest": WINDOWS,
   "computer-fixtures.yml/webview-macos macos-15": MACOS,
   "computer-fixtures.yml/webview-windows windows-latest": WINDOWS,
+  "computer-live-macos-legs.yml/legs macos-15": MACOS,
+  "computer-live-macos-legs.yml/legs macos-26": MACOS,
   "computer-live-macos-probe.yml/probe macos-15": MACOS,
   "computer-live-macos-probe.yml/probe macos-26": MACOS,
   "computer-p2-pid-route.yml/probe macos-15": MACOS,
