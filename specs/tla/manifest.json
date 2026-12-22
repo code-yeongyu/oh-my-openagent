@@ -467,6 +467,16 @@
         "packages/omo-senpi/src/components/ulw-loop/index.test.ts"
       ],
       "description": "Epoch-fenced ulw-loop continuation status reads discard stale user-steer candidates"
+    },
+    {
+      "id": "computer-macos-input-guard",
+      "spec": "specs/tla/computer-macos-input-guard.tla.ts",
+      "watch": [
+        "crates/omo-computer-backend-macos/src/guard/mod.rs",
+        "crates/omo-computer-backend-macos/src/guard/watch.rs",
+        "crates/omo-computer-backend-macos/src/guard/os/tap.rs"
+      ],
+      "description": "macOS input guard tap: withheld, repeated and released keys, Escape, a busy session, engine input after the end and a tap the system turned off"
     }
   ]
 }
