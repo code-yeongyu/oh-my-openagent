@@ -56,15 +56,18 @@ fn frame_matches(element: CfRef, window: &CgWindow) -> bool {
         && (size.height - window.bounds.height).abs() < 1.0
 }
 
+fn window_number(element: CfRef) -> Option<u32> {
+    let get = symbols::lookup::<GetWindow>(c"_AXUIElementGetWindow")?;
+    let mut number = 0u32;
+    // SAFETY: the resolved symbol has this signature (macos-spi.tsv names it).
+    (unsafe { get(element, &raw mut number) } == AX_SUCCESS).then_some(number)
+}
+
 fn same_window(element: CfRef, window: &CgWindow) -> bool {
-    if let Some(get) = symbols::lookup::<GetWindow>(c"_AXUIElementGetWindow") {
-        let mut number = 0u32;
-        // SAFETY: the resolved symbol has this signature (macos-spi.tsv names it).
-        if unsafe { get(element, &raw mut number) } == AX_SUCCESS {
-            return number == window.number;
-        }
-    }
-    frame_matches(element, window)
+    window_number(element).map_or_else(
+        || frame_matches(element, window),
+        |number| number == window.number,
+    )
 }
 
 /// The pid of the frontmost application; `None` without the Accessibility grant or when no
@@ -111,25 +114,23 @@ fn bounded(element: CfRef) -> CfRef {
     element
 }
 
-fn application(window: &CgWindow) -> Option<Owned> {
-    let pid = i32::try_from(window.pid).ok()?;
+fn application(pid: u32) -> Option<Owned> {
+    let pid = i32::try_from(pid).ok()?;
     // SAFETY: plain call; the result is a +1 AXUIElement.
     let app = Owned::new(unsafe { AXUIElementCreateApplication(pid) })?;
     bounded(app.get());
     Some(app)
 }
 
-/// Whether `window` is its application's focused window; `false` when the application does not say.
-pub fn is_key(window: &CgWindow) -> bool {
-    application(window)
-        .and_then(|app| attribute(app.get(), c"AXFocusedWindow"))
-        .is_some_and(|focused| same_window(bounded(focused.get()), window))
+/// The number of `pid`'s focused window; `None` when it has none or does not say.
+pub fn key_window(pid: u32) -> Option<u32> {
+    window_number(attribute(application(pid)?.get(), c"AXFocusedWindow")?.get())
 }
 
 /// Raises `window` and makes it its application's main window; `false` when it is not listed or
 /// refuses.
 pub fn make_key(window: &CgWindow) -> bool {
-    let Some(windows) = application(window).and_then(|app| attribute(app.get(), c"AXWindows"))
+    let Some(windows) = application(window.pid).and_then(|app| attribute(app.get(), c"AXWindows"))
     else {
         return false;
     };

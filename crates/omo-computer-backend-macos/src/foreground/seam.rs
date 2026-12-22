@@ -23,10 +23,10 @@ pub trait Desk {
     fn window_spaces(&mut self, number: u32) -> Option<Vec<u64>>;
     /// Whether the display is still sliding between two Spaces.
     fn sliding(&mut self, display: &str) -> bool;
-    /// Whether the window is its application's focused window.
-    fn is_key(&mut self, window: &CgWindow) -> bool;
-    /// Brings the process forward with `window`, which makes macOS show that window's Space, or
-    /// with none of its windows. `false` when refused.
+    /// The process's focused window; `None` when it has none or accessibility does not say.
+    fn key_window(&mut self, pid: u32) -> Option<u32>;
+    /// Brings the process forward with `window`, or with none of its windows. macOS shows the Space
+    /// of a window its application orders in. `false` when refused.
     fn activate(&mut self, pid: u32, window: Option<u32>) -> bool;
     /// Raises the window inside its application and makes it the key window. `false` when refused
     /// or when accessibility does not list the window (yet).

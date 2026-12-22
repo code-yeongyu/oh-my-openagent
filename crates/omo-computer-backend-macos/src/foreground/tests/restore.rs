@@ -5,7 +5,7 @@ use omo_computer_core::backend::foreground::{Foreground, Origin};
 use super::kit::{FakeDesk, User};
 use super::stage::{
     managed, visiting, D1, D2, DESKTOP, FULL_SCREEN, HOME, HOME_PID, SIBLING, SIDE, SIDE_HIDDEN,
-    TARGET_PID, THIRD,
+    TARGET_PID, THIRD, TITLE_BAR,
 };
 use crate::foreground::MacForeground;
 
@@ -139,6 +139,7 @@ fn a_front_window_that_closed_meanwhile_still_gives_its_space_back() {
     desk.windows[0].layer = 3;
     let (mut lease, origin) = visiting(desk);
     lease.desk.close(HOME);
+    lease.desk.close(TITLE_BAR);
     let observed = lease.origin().expect("observed");
     let after = lease.restore(&observed, &origin).expect("read back");
     assert_eq!(after.spaces, origin.spaces);

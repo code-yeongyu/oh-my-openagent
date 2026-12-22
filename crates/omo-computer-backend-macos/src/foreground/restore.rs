@@ -120,9 +120,14 @@ fn give_back<D: Desk + ?Sized>(
     }
 }
 
-/// The front-most application window whose only Space is `space`.
+/// A window whose only Space is `space`: the first that has its application's keyboard, or else the
+/// front-most.
 fn window_on<D: Desk + ?Sized>(desk: &mut D, space: Location) -> Option<Place> {
-    let windows = desk.windows()?.into_iter().filter(|w| w.layer == 0);
-    let mut windows = windows.filter(|w| origin::locate(desk, w.number).as_ref() == Some(&space));
-    windows.next().map(|window| Place { window, at: space })
+    let mut windows = desk.windows()?;
+    windows.retain(|w| w.layer == 0 && origin::locate(desk, w.number).as_ref() == Some(&space));
+    let key = windows
+        .iter()
+        .position(|w| desk.key_window(w.pid) == Some(w.number));
+    let window = windows.into_iter().nth(key.unwrap_or(0))?;
+    Some(Place { window, at: space })
 }

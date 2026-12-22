@@ -23,14 +23,24 @@ pub const ACTIVATION_DEADLINE_MS: u64 = 3_000;
 
 const UNSUPPORTED: Refusal = Refusal::bare(EngineCode::SpaceUnsupported);
 
+/// Whether a lease may ask macOS to show another Space. `Allowed` belongs only to systems where the
+/// hosted `lease-space-visit` leg measured a visit and its return.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum SpaceVisits {
+    Allowed,
+    /// A window on another Space is refused before anything moves.
+    Refused,
+}
+
 /// [`Foreground`] over one desk.
 pub struct MacForeground<D> {
     desk: D,
+    visits: SpaceVisits,
 }
 
 impl<D: Desk> MacForeground<D> {
-    pub const fn new(desk: D) -> Self {
-        Self { desk }
+    pub const fn new(desk: D, visits: SpaceVisits) -> Self {
+        Self { desk, visits }
     }
 }
 
@@ -40,7 +50,7 @@ impl<D: Desk> Foreground for MacForeground<D> {
     }
 
     fn enter(&mut self, window: &str) -> BackendResult<Visit> {
-        enter::enter(&mut self.desk, window)
+        enter::enter(&mut self.desk, self.visits, window)
     }
 
     fn restore(&mut self, observed: &Origin, desired: &Origin) -> BackendResult<Origin> {

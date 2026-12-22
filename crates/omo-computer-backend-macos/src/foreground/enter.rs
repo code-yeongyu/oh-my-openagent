@@ -7,7 +7,7 @@ use omo_computer_core::error::EngineCode;
 use super::origin::{self, Location};
 use super::restore::restore;
 use super::seam::Desk;
-use super::{ACTIVATION_DEADLINE_MS, UNSUPPORTED};
+use super::{SpaceVisits, ACTIVATION_DEADLINE_MS, UNSUPPORTED};
 use crate::capture::types::CgWindow;
 
 /// A window and the Space it has to be seen on.
@@ -20,8 +20,13 @@ pub struct Place {
 /// deadline is taken back.
 ///
 /// # Errors
-/// `WindowNotFound`; `SpaceUnsupported` when the window's Space is unknown or did not come up.
-pub fn enter<D: Desk + ?Sized>(desk: &mut D, window: &str) -> BackendResult<Visit> {
+/// `WindowNotFound`; `SpaceUnsupported` when the window's Space is unknown, may not be
+/// visited, or did not come up.
+pub fn enter<D: Desk + ?Sized>(
+    desk: &mut D,
+    visits: SpaceVisits,
+    window: &str,
+) -> BackendResult<Visit> {
     let number: Option<u32> = window.parse().ok();
     let window = desk
         .windows()
@@ -31,6 +36,11 @@ pub fn enter<D: Desk + ?Sized>(desk: &mut D, window: &str) -> BackendResult<Visi
         .ok_or(Refusal::bare(EngineCode::WindowNotFound))?;
     let at = origin::locate(desk, window.number).ok_or(UNSUPPORTED)?;
     let before = origin::read(desk)?;
+    let hidden = before.spaces.get(&at.0) != Some(&at.1);
+    match visits {
+        SpaceVisits::Refused if hidden => return Err(UNSUPPORTED),
+        SpaceVisits::Refused | SpaceVisits::Allowed => {}
+    }
     let place = Place { window, at };
     if !proven(desk, &place) && !bring_forward(desk, &place) {
         take_back(desk, &place, &before)?;
@@ -80,14 +90,9 @@ fn in_reach<D: Desk + ?Sized>(desk: &mut D, place: &Place) -> bool {
     desk.front_pid() == Some(place.window.pid) && shows(desk, &place.at)
 }
 
-/// The window in reach is also the front and the key one of its application.
+/// The window in reach also has the keyboard of its application.
 fn proven<D: Desk + ?Sized>(desk: &mut D, place: &Place) -> bool {
-    in_reach(desk, place)
-        && desk.windows().is_some_and(|windows| {
-            origin::top_window(&windows, place.window.pid)
-                .is_some_and(|top| top.number == place.window.number)
-        })
-        && desk.is_key(&place.window)
+    in_reach(desk, place) && desk.key_window(place.window.pid) == Some(place.window.number)
 }
 
 /// The display shows the Space and is not still sliding to it.

@@ -169,8 +169,8 @@ impl Desk for FakeDesk {
         self.slide.as_ref().is_some_and(|s| s.display == display)
     }
 
-    fn is_key(&mut self, window: &CgWindow) -> bool {
-        self.visible(window.number) && self.key.get(&window.pid) == Some(&window.number)
+    fn key_window(&mut self, pid: u32) -> Option<u32> {
+        self.key.get(&pid).copied()
     }
 
     fn activate(&mut self, pid: u32, window: Option<u32>) -> bool {

@@ -9,7 +9,7 @@ use omo_computer_core::params::Point;
 use super::kit::FakeDesk;
 use crate::capture::placement::ManagedDisplay;
 use crate::capture::types::CgWindow;
-use crate::foreground::MacForeground;
+use crate::foreground::{MacForeground, SpaceVisits};
 
 pub const D1: &str = "display-1";
 pub const D2: &str = "display-2";
@@ -26,6 +26,8 @@ pub const SIDE_HIDDEN: u64 = 8;
 /// The user's window on the full-screen Space.
 pub const HOME: u32 = 90;
 pub const HOME_PID: u32 = 900;
+/// The title bar macOS gives a full-screen window: a window of its own, in front of it.
+pub const TITLE_BAR: u32 = 91;
 pub const TARGET: u32 = 10;
 pub const TARGET_PID: u32 = 100;
 /// The target application's other window, in front of the target and key.
@@ -71,6 +73,7 @@ impl FakeDesk {
             activations: Vec::new(),
             shown: vec![FULL_SCREEN],
         };
+        desk.add(TITLE_BAR, HOME_PID, &[FULL_SCREEN]);
         desk.add(HOME, HOME_PID, &[FULL_SCREEN]);
         desk.add(SIBLING, TARGET_PID, &[DESKTOP]);
         desk.add(OTHER, OTHER_PID, &[DESKTOP]);
@@ -111,7 +114,7 @@ impl FakeDesk {
 }
 
 pub fn lease(desk: FakeDesk) -> MacForeground<FakeDesk> {
-    MacForeground::new(desk)
+    MacForeground::new(desk, SpaceVisits::Allowed)
 }
 
 /// A lease that entered the target from `desk` and clicked in it, with the origin it noted.

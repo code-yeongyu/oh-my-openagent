@@ -21,7 +21,7 @@ pub fn read<D: Desk + ?Sized>(desk: &mut D) -> BackendResult<Origin> {
         .ok_or(UNSUPPORTED)?;
     let windows = desk.windows().ok_or(UNSUPPORTED)?;
     let key_pid = desk.front_pid();
-    let front = key_pid.and_then(|pid| top_window(&windows, pid));
+    let front = key_pid.and_then(|pid| front_window(desk, &windows, pid));
     Ok(Origin {
         front_window: front.map(|w| w.number.to_string()),
         key_pid,
@@ -30,11 +30,23 @@ pub fn read<D: Desk + ?Sized>(desk: &mut D) -> BackendResult<Origin> {
     })
 }
 
-/// The front-most window `pid` shows.
-pub fn top_window(windows: &[CgWindow], pid: u32) -> Option<&CgWindow> {
-    windows
-        .iter()
-        .find(|w| w.pid == pid && w.layer == 0 && w.on_screen)
+/// The window `pid` works in: its key window, or the front-most one when accessibility names none in
+/// sight. The front-most alone will not do: a full-screen window has its title bar in front of it
+/// as a window of its own.
+fn front_window<'a, D: Desk + ?Sized>(
+    desk: &mut D,
+    windows: &'a [CgWindow],
+    pid: u32,
+) -> Option<&'a CgWindow> {
+    let key = desk.key_window(pid);
+    let shown = || {
+        windows
+            .iter()
+            .filter(|w| w.pid == pid && w.layer == 0 && w.on_screen)
+    };
+    shown()
+        .find(|w| Some(w.number) == key)
+        .or_else(|| shown().next())
 }
 
 /// A Space and the display it belongs to, as an [`Origin`] names them.

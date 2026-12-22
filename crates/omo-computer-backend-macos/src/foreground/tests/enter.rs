@@ -7,7 +7,7 @@ use super::stage::{
     SIDE_HIDDEN, TARGET, TARGET_PID, THIRD,
 };
 use crate::foreground::seam::Desk;
-use crate::foreground::ACTIVATION_DEADLINE_MS;
+use crate::foreground::{MacForeground, SpaceVisits, ACTIVATION_DEADLINE_MS};
 
 fn space(display: &str, id: u64) -> Option<(String, String)> {
     Some((display.to_owned(), id.to_string()))
@@ -39,25 +39,26 @@ fn a_window_already_in_front_is_not_activated_again() {
 }
 
 #[test]
-fn a_window_that_is_only_in_sight_is_still_brought_forward() {
-    type Row = (&'static str, u32, fn(&mut FakeDesk));
-    let rows: [Row; 2] = [
-        ("another application is in front", OTHER, |d| {
-            d.key.insert(OTHER_PID, OTHER);
-        }),
-        ("the application's other window covers it", TARGET, |d| {
-            d.key.insert(TARGET_PID, TARGET);
-        }),
-    ];
-    for (case, number, arrange) in rows {
-        let mut desk = FakeDesk::new();
-        desk.act(User::Swipes(D1, DESKTOP));
-        desk.act(User::Clicks(SIBLING));
-        arrange(&mut desk);
-        let mut lease = lease(desk);
-        lease.enter(&number.to_string()).expect(case);
-        assert_eq!(lease.desk.activations.len(), 1, "{case}");
-    }
+fn a_window_in_sight_of_another_application_is_still_brought_forward() {
+    let mut desk = FakeDesk::new();
+    desk.act(User::Swipes(D1, DESKTOP));
+    desk.act(User::Clicks(OTHER));
+    desk.act(User::Clicks(SIBLING));
+    let mut lease = lease(desk);
+    lease.enter("20").expect("entered");
+    assert_eq!(lease.desk.activations, [(OTHER_PID, Some(OTHER))]);
+}
+
+#[test]
+fn a_mac_that_may_not_visit_refuses_another_space_before_anything_moves() {
+    let mut lease = MacForeground::new(FakeDesk::new(), SpaceVisits::Refused);
+    let refused = lease.enter("10").err().expect("another Space");
+    assert_eq!(refused.code, EngineCode::SpaceUnsupported);
+    assert_eq!(lease.desk.activations, []);
+    // A window on the shown Space needs no visit.
+    lease.desk.act(User::Swipes(D1, DESKTOP));
+    lease.enter("10").expect("entered");
+    assert_eq!(lease.desk.key[&TARGET_PID], TARGET);
 }
 
 #[test]
