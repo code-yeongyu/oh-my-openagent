@@ -1,3 +1,137 @@
+## 2026-12-21 - Resume through consecutive Anthropic gateway rejections (#17527)
+
+The pinned engine includes senpi#9299. Payload recovery stays inside the engine. Pin recording jobs target the repository explicitly when running without a checkout.
+
+## 2026-12-20 - Release stopped remote watches (#17412)
+
+Watches share one detach notification per connection. Releasing a watch removes its listener without interrupting watches that still need to reconnect.
+
+## 2026-12-20 - Use the selected home in the local launcher (#17463)
+
+The generated launcher consumes home flags before dispatch and resolves the first nonblank agent directory override to an absolute path. Regenerate an existing local launcher to pick up the fix.
+
+## 2026-12-20 - Refresh the rollback helper (#17454)
+
+Regenerate the migration runtime with the same locked socket check as the compiled launcher.
+
+## 2026-12-20 - Retry saved bug and crash reports (#17387)
+
+The terminal saves the redacted request privately on temporary failures. `/bug retry <key>` asks for confirmation and reuses the original body and request key.
+
+## 2026-12-20 - Refresh the task extension for Senpi 2026.12.20-7
+
+The bundled RPC runners retain the reset clock without copying the provider's diagnostic. The RPC reference now lists all 145 methods in the pinned engine (#17373).
+
+## 2026-12-20 - Align the adapter and task engine with Senpi 2026.12.20-7 (#17371)
+
+The adapter and task package select one engine version. The SDK, runtime build ID and Linux equivalence fixtures were regenerated from that install.
+
+## 2026-12-20 - Route legacy ultrabrain requests to deep (#17350)
+
+Native setup and task routing now use the same `deep` replacement as the shared configuration loader.
+
+## 2026-12-20 - Match SDK inventories to the remaining categories (#17348)
+
+Regenerated the root, shared chunk, account, config and enroll inventories after the category cleanup. Each drops the same deleted source file. The packaged outputs are unchanged.
+
+## 2026-12-20 - Route documentation searches to Explore (#17345)
+
+Planning and research skills now use Explore for local and external evidence. The SDK and telemetry use the same built-in roster.
+
+## 2026-12-20 - Retire four delegation category names (#17343)
+
+The task catalog now offers six built-in categories before provider availability checks. New category snapshots omit the retired names, while older snapshots still validate.
+
+## 2026-12-20 - Align the Senpi adapter with 2026.12.20-4 (#17340)
+
+The adapter and task package now use the same engine and aliases. The SDK and Linux equivalence fixtures were regenerated from that install.
+
+## 2026-12-20 - Load thread refusal templates before address lookup (#17335)
+
+After checking relay availability, the remote client loads the refusal templates before looking up a device or thread. A broken sidecar returns a fixed error without exposing its path or sending a command.
+
+## 2026-12-14 - Improve recall excerpts (#16730)
+
+The recall judge can see a more relevant passage within the same excerpt budget. Candidate ranking is unchanged.
+
+## 2026-12-20 - Align the Senpi adapter with 2026.12.20-3 (#17334)
+
+The adapter and task package use the same pinned engine and aliases. The SDK and Linux equivalence fixtures were regenerated from that install.
+
+## 2026-12-18 - Stop retaining retired feedback generations and emitted prompt ids (#17330)
+
+`components/feedback/index.ts` keeps one module-level SIGHUP/SIGTERM listener pair. Each interactive generation points it at its own crash marker's `markStopped()`, and the pair is added again only after a signal consumed it. Before, every TUI registration added a `process.once` pair that was never removed and kept that generation's `register()` scope alive. A signal still stops the marker and is raised again once no listener is left.
+
+`components/telemetry/omo-native-prompt.ts` drops the `completed` Set. Senpi mints a fresh `inputId` for every input event, so the Set never matched again and grew by one id per input; `pending` still dedupes a repeated disposition.
+
+## 2026-12-19 - Keep Senpi pin metadata and goldens in sync (#17300)
+
+Run the shared Senpi pin-bump command from the fast guard and the golden-refresh workflow so stale runtime build IDs fail before merge and are repaired automatically.
+
+## 2026-12-19 - Pin Senpi 2026.12.19-12 (#17297)
+
+Regenerate the Senpi plugin bundles, lockfile, and generated artifacts with Bun 1.4.4 so OmO includes the latest merged Senpi fixes.
+
+## 2026-12-19 - Pin Senpi 2026.12.19-11 (#17296)
+
+Regenerate the Senpi plugin bundles, lockfile, and generated artifacts with Bun 1.4.4 so OmO includes the latest merged Senpi fixes.
+
+## 2026-12-19 - Pin Senpi 2026.12.19-10 (#17292)
+
+Regenerate the Senpi plugin bundles, lockfile, and generated artifacts with Bun 1.4.4 so OmO includes the merged Senpi fixes from #9048, #9049, #9050, and #9052.
+
+## 2026-12-19 - Re-vendor the local API client at the desktop's revision (#17090)
+
+The local API client now matches the desktop's pinned revision file for file. It recognizes the hosted session list and the hand link approval requests, which omo does not send.
+
+## 2026-12-19 - Keep the memory deadline across clock changes (#16423)
+
+The supervisor and bootstrap record the first deadline crossing in the run directory before signalling. Each attempt has its own record. A normal termination signal is not a timeout. If the supervisor dies after sending a deadline signal, the bootstrap still enforces the grace period.
+
+## 2026-12-19 - Retire released wake leases (#17221)
+
+The gateway distinguishes a queued request from a live lease and preserves the generation floor across deletion and restart.
+
+## 2026-12-19 - Recover once when a watch read races a detach (#17201)
+
+The watch lets a queued end handle recovery and keeps the retry delay for transient failures. A session that has moved is located directly by its durable ID.
+
+## 2026-12-18 - Preserve status order across a queued snapshot (#17199)
+
+Queue compaction keeps the latest status on the same side of a snapshot as it appeared on the wire. Repeated sequences in that attachment are ignored.
+
+## 2026-12-18 - Coalesce pending watch recovery reads (#17197)
+
+When another burst arrives during a recovery read, the watch still schedules one follow-up for the newer records.
+
+## 2026-12-18 - Stop a remote watch during delivery or recovery (#17196)
+
+The session watch checks for cancellation after each listener and after a replacement attach succeeds or fails. Other watches sharing that attach can still recover.
+
+## 2026-12-18 - Defer retention marker unlinks and sweep schedule until commit (#17153)
+
+`sweepRetentionIfDue` now returns a post-commit callback that `enqueue` and `toolReceiptBegin` execute only after `COMMIT` (or register on `ctx.afterCommit` for joined extension transactions), keeping wake markers and sweep scheduling consistent across rollbacks.
+
+## 2026-12-18 - Avoid correlated receipt scans during gateway delivery retention (#17148)
+
+`sweepRetention` now filters live receipt references with `d.delivery_id NOT IN (SELECT r.delivery_id FROM receipts r WHERE r.delivery_id IS NOT NULL)` so SQLite materializes non-null delivery references once per sweep instead of scanning the full `receipts` table for each candidate delivery under `BEGIN IMMEDIATE`.
+
+## 2026-12-18 - Mark successful remote send replays without a delivery ID (#17146)
+
+`reconcileRemoteReceipt` now sets `deduplicated: true` when returning a saved remote delivery success that has no usable `delivery_id`, matching the documented idempotency contract across CLI, SDK, and plugin bundles.
+
+## 2026-12-18 - Read settled CLI and peer delivery outcomes without the write lock (#17162)
+
+`receiptOutcome` now returns already applied and refused delivery outcomes directly from the schema-checked read snapshot for non-session principals, and `receiptOutcomes` re-enters a checked read snapshot if an earlier item in the batch opened a write transaction. Session receipt writeback and pending delivery reconciliation continue to use write transactions.
+
+## 2026-12-18 - Align the device client with desktop (#17090)
+
+The local API client preserves optional roster fields, validates listing options and recognizes the service's typed offline refusal. Existing default requests stay the same.
+
+## 2026-12-18 - Check control endpoint support before writing a session header (#9728)
+
+The thread gateway skips registration for print, JSON and RPC sessions without a public host socket. Interactive terminals and socket hosts still persist the header before they accept deliveries.
+
 ## 2026-12-18 - Harden ulw-research verification gates and injection defense (#17127)
 
 Adopted `insane-research` `v2.10.0..v2.14.0` patterns in `ulw-research`: web-collection lanes preserve `untrusted_content: true` and masked `content_origin` while reporting suspected prompt injections to `injection_report.json`; high-risk non-code claims require verbatim quotes and `EV-###` line-range locators with verified-evidence-ratio grade ceilings (`A >= 90%`, `B >= 75%`, `C >= 60%`, `D >= 40%`, `F < 40%`); and wave collection targets `8-10` concurrent lanes (`12` max) with automatic 429 backoff.

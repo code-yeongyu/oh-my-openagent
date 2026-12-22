@@ -1,14 +1,11 @@
-declare const require: (name: string) => any
-const { describe, test, expect } = require("bun:test")
+import { describe, test, expect } from "bun:test"
 
 import {
   DEEP_CATEGORY_PROMPT_APPEND,
   DEEP_CATEGORY_PROMPT_APPEND_GPT,
   OPENAI_CATEGORIES,
-  ULTRABRAIN_CATEGORY_PROMPT_APPEND_GPT_6_ASTRA,
   UNSPECIFIED_HIGH_CATEGORY_PROMPT_APPEND_GPT_6_ASTRA,
   resolveDeepCategoryPromptAppend,
-  resolveUltrabrainCategoryPromptAppend,
   resolveUnspecifiedHighCategoryPromptAppend,
 } from "./openai-categories"
 
@@ -43,19 +40,8 @@ describe("OPENAI_CATEGORIES deep", () => {
     expect(deep?.requiresModel).toEqual(["gpt-6.3-astra"])
     expect(deep?.resolvePromptAppend).toBe(resolveDeepCategoryPromptAppend)
     expect(OPENAI_CATEGORIES.some((c) => c.name === "deep-low" || c.name === "deep-high")).toBe(false)
-    expect(highCat?.config).toEqual({ model: "anthropic/claude-opus-5-5", variant: "medium" })
+    expect(highCat?.config).toEqual({ model: "anthropic/claude-opus-5-6", variant: "medium" })
     expect(highCat?.resolvePromptAppend).toBe(resolveUnspecifiedHighCategoryPromptAppend)
-  })
-
-  test("ultrabrain category exposes the Astra-aware resolvePromptAppend hook", () => {
-    //#given
-    const ultraCat = OPENAI_CATEGORIES.find((c) => c.name === "ultrabrain")
-
-    //#then
-    expect(ultraCat).toBeDefined()
-    expect(ultraCat?.resolvePromptAppend).toBe(resolveUltrabrainCategoryPromptAppend)
-    expect(ultraCat?.config).toEqual({ model: "openai/gpt-6.3-astra", variant: "max" })
-    expect(ultraCat?.requiresModel).toEqual(["gpt-6.3-astra"])
   })
 
   test("quick category does not expose a resolvePromptAppend hook", () => {
@@ -69,19 +55,11 @@ describe("OPENAI_CATEGORIES deep", () => {
 })
 
 describe("GPT-6 Astra category prompt appends", () => {
-  test("ultrabrain resolves the Astra append for GPT-6 ids and the generic one otherwise", () => {
-    const generic = OPENAI_CATEGORIES.find((c) => c.name === "ultrabrain")?.promptAppend
-    for (const id of ASTRA_IDS)
-      expect(resolveUltrabrainCategoryPromptAppend(id)).toBe(ULTRABRAIN_CATEGORY_PROMPT_APPEND_GPT_6_ASTRA)
-    for (const id of ["openai/gpt-5.6-sol", "openai/gpt-5.5", "anthropic/claude-opus-5-5", undefined])
-      expect(resolveUltrabrainCategoryPromptAppend(id)).toBe(generic)
-  })
-
   test("unspecified-high resolves the Astra append for GPT-6 ids and the generic one otherwise", () => {
     const generic = OPENAI_CATEGORIES.find((c) => c.name === "unspecified-high")?.promptAppend
     for (const id of ASTRA_IDS)
       expect(resolveUnspecifiedHighCategoryPromptAppend(id)).toBe(UNSPECIFIED_HIGH_CATEGORY_PROMPT_APPEND_GPT_6_ASTRA)
-    for (const id of ["openai/gpt-5.6-sol", "anthropic/claude-opus-5-5", "zai-coding-plan/glm-5.3", undefined])
+    for (const id of [...GPT_5_IDS, "anthropic/claude-opus-5-6", "zai-coding-plan/glm-5.3", undefined])
       expect(resolveUnspecifiedHighCategoryPromptAppend(id)).toBe(generic)
   })
 })

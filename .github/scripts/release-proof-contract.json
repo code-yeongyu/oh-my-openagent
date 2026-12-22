@@ -1,5 +1,5 @@
 {
-  "workflowSha256": "5cb282c0dd6ac00d8d8fb0001e2a97d9d0f3624a825c0619a258cd4fd0df7b31",
+  "workflowSha256": "456a8817163ae9e961958f1950ba7f85e1c60ca000242661a539d22b6228eefe",
   "jobs": {
     "Lint ratchet": [
       "Run actions/checkout@v7",
@@ -173,6 +173,7 @@
       "Run oven-sh/setup-bun@0c5077e51419868618aeaa5fe8019c62421857d6",
       "Run actions/cache@v6",
       "Install dependencies",
+      "Run real keychain helper upgrade boundary",
       "Run vendored lsp-daemon tests",
       "Run root test shard 1 memory-core sync",
       "Run root test shard 2 light",

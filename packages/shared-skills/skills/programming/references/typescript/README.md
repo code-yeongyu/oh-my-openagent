@@ -17,14 +17,14 @@ These are deliberate project choices. Violations are always wrong, not "style pr
 |---|---|---|
 | Runtime | Bun (native TS, single binary) | ts-node, tsx |
 | Package manager | Bun (`bun install`); `pnpm` only when Node is forced | npm, yarn (unless workspace requires it) |
-| Linter + formatter | **Bun lint + Bun fmt**, with both local copy rules | New ESLint, Prettier, or Biome setups; retain them only in repositories already using them |
+| Linter + formatter | **oxlint + oxfmt**, with both local copy rules | New ESLint, Prettier, or Biome setups; retain them only in repositories already using them |
 | Type checker | `tsc --noEmit` with strict config | skip type checking |
 | Web framework | Hono | Express |
 | Validation | Zod | joi, yup, class-validator |
 | Testing | `bun test` or vitest | jest |
 | ORM | Drizzle | TypeORM, Prisma (unless already in project) |
 
-The CI gate is one command: `bun lint --no-script --type-aware --deny-warnings && bun fmt --no-script --check && bunx tsc --noEmit && bun test`.
+The CI gate is one command: `bunx oxlint --type-aware --deny-warnings && bunx oxfmt --check && bunx tsc --noEmit && bun test`.
 
 ### The iron list
 
@@ -112,7 +112,7 @@ async function main(): Promise<void> {
 | HTTP framework | Hono | Lightweight, multi-runtime, middleware, OpenAPI |
 | Validation | Zod | Runtime validation + type inference |
 | ORM | Drizzle | Type-safe SQL, no codegen |
-| HTTP client | `ky` | Thin fetch wrapper (5KB); auto-throw on non-2xx, retry, timeout, hooks, prefixUrl. Browser + Node + Bun + Deno |
+| HTTP client | `ky` | Thin fetch wrapper (5KB); auto-throw on non-2xx, retry, timeout, hooks, `baseUrl` and `prefix`. Browser + Node + Bun + Deno |
 | HTTP client (perf) | `undici` (direct API) | When a Node backend needs connection pooling, HTTP/2, or pipelining |
 | Testing | `bun test` / vitest | Fast, ESM-native |
 | Logging | `pino` | Structured JSON, fast |
@@ -131,9 +131,9 @@ bun run ../../scripts/typescript/new-project.ts my-api
 bun run ../../scripts/typescript/new-project.ts my-api --path ./projects
 ```
 
-Creates: `package.json` (Hono + Zod + Bun lint + Bun fmt), strict `tsconfig.json`, `.oxlintrc.json`, `.oxfmtrc.json`, `lint/oxlint-plugin/` including its MIT license, `src/index.ts`, and `.gitignore`. Works on macOS, Linux, Windows.
+Creates: `package.json` (Hono + Zod + oxlint + oxfmt + oxlint-tsgolint), strict `tsconfig.json`, `.oxlintrc.json`, `.oxfmtrc.json`, `lint/oxlint-plugin/` including its MIT license, `src/index.ts`, and `.gitignore`. Works on macOS, Linux, Windows.
 
-**Use Bun lint + Bun fmt with `no-em-dash-copy` and `require-suppression-reason` by default for TS and JS.** Load [oxc-lint.md](oxc-lint.md) for the complete setup. Use `--type-aware` with Bun 1.5 where supported; keep `tsc --noEmit` as the type gate. Rewrite paired em dashes as parenthetical or comma-delimited asides, not colon chains.
+**Use oxlint + oxfmt with `no-em-dash-copy` and `require-suppression-reason` by default for TS and JS.** Load [oxc-lint.md](oxc-lint.md) for the complete setup. Use `--type-aware` with its installed companion where supported; keep `tsc --noEmit` as the type gate. Rewrite paired em dashes as parenthetical or comma-delimited asides, not colon chains.
 
 For manual setup: `bunx tsc --init`, then load `tsconfig-strict.md` for the full strict config.
 
@@ -154,13 +154,12 @@ Load on demand — not all at once.
 | Need | Load |
 |---|---|
 | Strict tsconfig | `tsconfig-strict.md` |
-| Default Bun lint + Bun fmt configs, rule mappings, and local JS plugin | `oxc-lint.md` |
+| Default oxlint + oxfmt configs, rule mappings, and local JS plugin | `oxc-lint.md` |
 | Type patterns (branded, as const, satisfies, narrowing, assertNever) | `type-patterns.md` |
 | Data modeling (type vs interface vs Zod, readonly, parse-don't-validate) | `data-modeling.md` |
 | Error handling (Result, typed errors, union vs throw) | `error-handling.md` |
 | Bootstrapping a new project (Bun, pnpm, Hono, Vite) | `bootstrap.md` |
 | Hono backend stack (hono-openapi, Scalar, Swagger) | `backend-hono.md` |
-| Stateful concurrency (shared state across awaits, queues, retries, locks, ordering, state machines) | Model or extend `specs/tla/*.tla.ts` and run `npx tla <model>.tla.ts` on Node 24+ (see TLA-ts upstream at `aidenybai/tla-ts`) |
 
 ## No-excuse audit
 

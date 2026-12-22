@@ -33,15 +33,15 @@
     "@react-three/fiber": "^9.8.2",
     "class-variance-authority": "^0.7.1",
     "clsx": "^2.1.1",
-    "lucide-react": "1.94.0",
-    "marked": "^18.4.2",
+    "lucide-react": "1.95.0",
+    "marked": "^18.4.4",
     "next": "16.5.3",
     "next-intl": "^4.17.4",
     "react": "^19.3.1",
     "react-dom": "^19.3.1",
     "tailwind-merge": "^3.7.3",
     "tailwindcss-animate": "^1.0.7",
-    "three": "0.187.0"
+    "three": "0.188.0"
   },
   "browserslist": [
     "chrome >= 111",
@@ -72,12 +72,12 @@
     "@types/node": "^26.6.12",
     "@types/react": "^19.3.4",
     "@types/react-dom": "^19.3.0",
-    "@types/three": "0.187.0",
+    "@types/three": "0.188.0",
     "mermaid": "11.12.3",
     "postcss": "^8.5.35",
     "tailwindcss": "4.3.5",
     "typescript": "7.1.2",
-    "wrangler": "^4.176.0",
+    "wrangler": "^4.176.2",
     "@typescript/typescript6": "6.0.2"
   }
 }

@@ -6,6 +6,7 @@ import { createHash } from "node:crypto"
 import { mkdirSync, mkdtempSync, readdirSync, readFileSync, rmSync, writeFileSync } from "node:fs"
 import { tmpdir } from "node:os"
 import { dirname, join } from "node:path"
+import { fileURLToPath } from "node:url"
 import { removeTreeSync } from "../test-support/remove-tree"
 import {
   hermeticGitEnv,
@@ -17,20 +18,14 @@ import {
 /**
  * Release contract (#15513, #14818): a pinned release stamps the pin, but its release-state PR merges into a `dev` that
  * kept moving. When a bundle input lands on `dev` before that PR is opened, a PR headed by the pin-based stamp conflicts
- * with `dev` or merges stale bundles. publish.yml therefore heads the PR with a landing merge of the stamp into the
- * current base whose release files are regenerated there, after the release (land-release-state). This executes that
- * shipped generation step against a real git history, with the
- * repo-specific stamp procedure replaced by a fixture that regenerates one bundle from one input.
+ * with `dev` or merges stale bundles. The reconciler therefore heads the PR with a landing merge of the stamp into the
+ * current base and regenerates the release files there. Run the shipped generator against real Git history,
+ * replacing only the repo-specific stamp procedure with a fixture that rebuilds one bundle from one input.
  */
 
 const SHELL_TIMEOUT_MS = process.platform === "win32" ? 25_000 : 15_000
 
-const workflow = Bun.YAML.parse(
-  readFileSync(new URL("../.github/workflows/publish.yml", import.meta.url), "utf8").replace(/\r\n/g, "\n"),
-) as { jobs: Record<string, { steps: Array<{ id?: string; name?: string; run?: string }> }> }
-const landingRun = workflow.jobs["land-release-state"]?.steps.find((step) => step.id === "landing")?.run
-if (!landingRun) throw new Error("land-release-state has no landing step")
-const landingRuns = [landingRun]
+const generator = fileURLToPath(new URL("./release-state-generation.ts", import.meta.url))
 
 const MANIFESTS = [
   "package.json",
@@ -150,8 +145,8 @@ function createFixture(): Fixture {
     fastImportFile(INPUT, "input-a") +
     fastImportFile(BUNDLE, bundle("input-a", "1.0.0")) +
     fastImportFile(chunkPath("input-a", "1.0.0"), chunkBody("input-a", "1.0.0")) +
-    fastImportFile("CHANGELOG.md", "# Changelog\n") +
-    fastImportFile("changes/unreleased/1.md", "- a fix\n")
+    fastImportFile("CHANGELOG.md", "# Changelog\n\n## [Unreleased]\n") +
+    fastImportFile("changes/unreleased/1.md", "A fix. (#1)\n")
   const dispatchFiles =
     fastImportFile(".github/scripts/release-state-stamp.sh", FIXTURE_STAMP_SH) +
     fastImportFile(
@@ -163,7 +158,10 @@ function createFixture(): Fixture {
     fastImportFile(BUNDLE, bundle("input-a", "1.1.0")) +
     `D ${chunkPath("input-a", "1.0.0")}\n` +
     fastImportFile(chunkPath("input-a", "1.1.0"), chunkBody("input-a", "1.1.0")) +
-    fastImportFile("CHANGELOG.md", "# Changelog\n\n## [1.1.0]\n- a fix\n") +
+    fastImportFile(
+      "CHANGELOG.md",
+      "# Changelog\n\n## [Unreleased]\n\n## [1.1.0] - 2026-12-19\n\nA fix. (#1) ([#1](https://github.com/code-yeongyu/oh-my-openagent/pull/1))\n\n",
+    ) +
     "D changes/unreleased/1.md\n"
   const stream =
     fastImportCommit("refs/heads/dev", 1, "pin", pinFiles) +
@@ -216,25 +214,24 @@ async function runLanding(
 ): Promise<{ status: number; output: string; outputs: Record<string, string> }> {
   const outputFile = join(fixture.root, "github-output")
   writeFileSync(outputFile, "")
-  let last = { status: 0, output: "" }
-  for (const run of landingRuns) {
-    last = await runShell(fixture.root, fixture.work, run, fixture.gitConfig, fixture.tmp, {
-      STAMP_SHA: fixture.stamp,
-      SOURCE_SHA: fixture.pin,
-      RELEASE_REF: "dev",
-      VERSION: "1.1.0",
-      OMO_AI_VERSION: "1.1.0",
-      GITHUB_SHA: fixture.dispatch,
-      GITHUB_OUTPUT: outputFile,
-    })
-    if (last.status !== 0) break
-  }
+  const g = (...args: string[]) => git(fixture.work, fixture.gitConfig, fixture.tmp, args)
+  g("fetch", "-q", "origin", "dev", "--tags")
+  g("checkout", "--force", "-q", "--detach", "origin/dev")
+  const last = await runShell(fixture.root, fixture.work, 'bun "$GENERATOR"', fixture.gitConfig, fixture.tmp, {
+    GENERATOR: generator,
+    STAMP_SHA: fixture.stamp,
+    VERSION: JSON.parse(g("show", `${fixture.stamp}:package.json`)).version,
+    OMO_AI_VERSION: JSON.parse(g("show", `${fixture.stamp}:${NATIVE}`)).version,
+    GITHUB_SHA: fixture.dispatch,
+    GITHUB_OUTPUT: outputFile,
+  })
   const outputs = Object.fromEntries(
     readFileSync(outputFile, "utf8")
       .split("\n")
       .filter((line) => line.includes("="))
       .map((line) => [line.slice(0, line.indexOf("=")), line.slice(line.indexOf("=") + 1)]),
   )
+  if (last.status === 0) g("checkout", "-q", "--force", "--detach", outputs.landing_sha)
   return { ...last, outputs }
 }
 
@@ -317,3 +314,70 @@ describe.skipIf(POSIX_WORKFLOW_ONLY)("publish.yml pinned release-state landing (
     expect(landing.outputs.landing_sha).toBeUndefined()
   })
 })
+
+test.skipIf(POSIX_WORKFLOW_ONLY)(
+  "#given two cuts sharing a fragment #when the first lands before the second #then every note lands once and post-cut work stays pending (#17304)",
+  async () => {
+    const { renderReleaseLogs } = await import("./stamp-release-changelog.ts")
+    const f = createFixture()
+    const g = (...args: string[]) => git(f.seed, f.gitConfig, f.tmp, args)
+    const commit = (message: string) => commitAll(f.seed, f.gitConfig, f.tmp, message)
+    const log = "packages/omo-senpi/changes.md"
+    const fragment = (pr: number) => `changes/unreleased/${pr}.md`
+    const entry = (pr: number) => ({
+      pr,
+      content: `Fix ${pr}.\n\n<!-- changes-log: ${log} -->\n## 2026-12-19 - Fix ${pr}`,
+    })
+    const a = entry(1),
+      b = entry(2),
+      c = entry(3)
+    const root = "# Changelog\n\n## [Unreleased]\n\n## [1.0.0] - 2026-12-18\n\nEarlier.\n"
+    const pkg = "# Package notes\n"
+    const first = renderReleaseLogs([a], root, "1.0.1", "2026-12-19", () => pkg)
+    const second = renderReleaseLogs([b, a], root, "1.1.0", "2026-12-19", () => pkg)
+    function packageLog(notes: typeof first): string {
+      const text = notes.logs.get(log)
+      if (!text) throw new Error(`missing ${log}`)
+      return text
+    }
+    const expected = renderReleaseLogs([b], first.stamped, "1.1.0", "2026-12-19", () => packageLog(first))
+    async function cut(version: string, notes: typeof first, ids: number[]) {
+      const result = await runShell(f.root, f.seed, `${FIXTURE_STAMP_SH}\napply_release_stamp`, f.gitConfig, f.tmp, {
+        VERSION: version,
+        OMO_AI_VERSION: version,
+      })
+      expect(result.status, result.output).toBe(0)
+      put(f.seed, "CHANGELOG.md", notes.stamped)
+      put(f.seed, log, packageLog(notes))
+      g("rm", "--", ...ids.map(fragment))
+      const sha = commit(`release: v${version}`)
+      g("tag", `v${version}`, sha)
+      return sha
+    }
+    put(f.seed, "CHANGELOG.md", root)
+    put(f.seed, log, pkg)
+    put(f.seed, fragment(1), a.content)
+    commit("A")
+    g("switch", "-c", "earlier")
+    await cut("1.0.1", first, [1])
+    g("switch", "dev")
+    put(f.seed, fragment(2), b.content)
+    const pin = commit("B")
+    g("switch", "-c", "later")
+    const stamp = await cut("1.1.0", second, [1, 2])
+    g("switch", "dev")
+    g("merge", "--no-ff", "-m", "land 1.0.1", "earlier")
+    put(f.seed, fragment(3), c.content)
+    const base = commit("C after both cuts")
+    g("push", "-q", "origin", "dev", "--tags")
+    git(f.work, f.gitConfig, f.tmp, ["fetch", "-q", "origin", "--tags"])
+    const landing = await runLanding({ ...f, pin, stamp })
+    expect(landing.status, landing.output).toBe(0)
+    expect(git(f.work, f.gitConfig, f.tmp, ["show", "-s", "--format=%P", "HEAD"])).toBe(`${base} ${stamp}`)
+    expect(mergeReleasePr(f).conflicted).toBe(false)
+    expect(readFileSync(join(f.seed, "CHANGELOG.md"), "utf8")).toBe(expected.stamped)
+    expect(readFileSync(join(f.seed, log), "utf8")).toBe(packageLog(expected))
+    expect(g("ls-files", "changes/unreleased")).toBe(fragment(3))
+    expect(g("show", `HEAD:${fragment(3)}`)).toBe(c.content)
+  },
+)

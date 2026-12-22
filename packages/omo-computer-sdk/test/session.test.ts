@@ -1,7 +1,7 @@
-import type { ActionReport } from "@oh-my-opencode/omo-computer-protocol"
+import type { ActionReport, Observation } from "@oh-my-opencode/omo-computer-protocol"
 import { expect, test } from "vitest"
 
-import { createComputerSdk, type FakeEngine } from "../src/index.ts"
+import { ComputerCellStopped, createComputerSdk, type FakeEngine } from "../src/index.ts"
 
 const type = { method: "typeText", params: { target: "101", text: "hello" } } as const
 
@@ -48,6 +48,8 @@ test("a failed step preserves earlier evidence and never sends the tail", async 
   })
   await expect(sdk.chain("partial", [type, type, type])).rejects.toMatchObject({
     cause: new RangeError("fixture refusal"),
+    report: null,
+    observation: null,
     step: 2,
     toolCallId: "partial",
     auditIds: ["a"],
@@ -56,26 +58,85 @@ test("a failed step preserves earlier evidence and never sends the tail", async 
   expect(sent).toBe(2)
 })
 
-test("the cell stops at the first step whose effect did not hold and refunds the unsent tail", async () => {
-  let sent = 0
-  const noop: ActionReport = { ...receipt("b"), effect: "suspected_noop" }
-  const sdk = createComputerSdk(
-    {
-      backend: "fake",
-      async request() {
-        return ++sent === 2 ? noop : receipt(String(sent))
+const observation: Observation = {
+  generation: 7,
+  complete: true,
+  nodesObserved: 1,
+  cuts: [],
+  observation: { untrustedText: true },
+  session: {
+    screenLocked: false,
+    displayAsleep: false,
+    userActive: { active: false },
+    secureInputActive: false,
+    sessionActive: true,
+    screensaverActive: false,
+    pauseReasons: [],
+    sampledAt: 10,
+  },
+}
+
+test.each(["suspected_noop", "partial", "refused"] as const)(
+  "%s rejects the batch and refunds the unsent tail",
+  async (effect) => {
+    const sent: string[] = []
+    const sink: string[] = []
+    const report: ActionReport = {
+      ...receipt("b"),
+      effect,
+      disposition: effect === "refused" ? { delivery: "not_delivered", retry: "safe" } : receipt("b").disposition,
+    }
+    const sdk = createComputerSdk(
+      {
+        backend: "fake",
+        async request(step) {
+          sent.push(step.method)
+          if (sent.length === 2) return { report, observation }
+          if (sent.length > 2)
+            throw Object.assign(new Error("observe first"), { code: "ControlRequired", reason: "needs_observe" })
+          sink.push(step.method)
+          return receipt("a")
+        },
       },
+      { callBudget: 4 },
+    )
+    await expect(sdk.batch("stop", [type, type, type, type])).rejects.toMatchObject({
+      code: "COMPUTER_CELL_STOPPED",
+      step: 2,
+      stop: { step: 2, effect },
+      toolCallId: "stop",
+      report,
+      observation: { generation: observation.generation },
+      reports: [receipt("a"), report],
+      auditIds: ["a", "b"],
+    })
+    expect(sent).toEqual(["typeText", "typeText"])
+    await expect(sdk.chain("tail", [type, type])).rejects.toMatchObject({
+      code: "ControlRequired",
+      reason: "needs_observe",
+    })
+    expect(sent).toEqual(["typeText", "typeText", "typeText"])
+    expect(sink).toEqual(["typeText"])
+  },
+)
+
+test("an ordinary unverifiable click continues but uncertain delivery stops without inventing a snapshot", async () => {
+  const click = { method: "click", params: { target: "101", x: 1, y: 2 } } as const
+  const uncertain: ActionReport = { ...receipt("b"), disposition: { delivery: "delivery_uncertain", retry: "unsafe" } }
+  let sent = 0
+  const sdk = createComputerSdk({
+    backend: "fake",
+    async request() {
+      return ++sent === 1 ? receipt("a") : uncertain
     },
-    { callBudget: 4 },
-  )
-  await expect(sdk.batch("stop", [type, type, type])).resolves.toMatchObject({
-    stop: { step: 2, effect: "suspected_noop" },
-    value: [receipt("1"), noop],
-    report: noop,
-    auditIds: ["1", "b"],
+  })
+  await expect(sdk.chain("clicks", [click, click, type])).rejects.toMatchObject({
+    step: 2,
+    report: uncertain,
+    observation: null,
+    reports: [receipt("a"), uncertain],
   })
   expect(sent).toBe(2)
-  await expect(sdk.chain("tail", [type, type])).resolves.toMatchObject({ stop: null })
 })
 
 test("the session budget refuses a whole oversized chain without spending it", async () => {
@@ -136,3 +197,57 @@ test("read-only sessions classify the whole chain before the first read", async 
   })
   expect(sent).toBe(0)
 })
+
+test("a bare partial report cannot resolve as a truncated batch", async () => {
+  const report: ActionReport = { ...receipt("p"), effect: "partial" }
+  const sdk = createComputerSdk({
+    backend: "fake",
+    async request() {
+      return report
+    },
+  })
+  await expect(sdk.batch("bare", [type, type])).rejects.toMatchObject({ report, observation: null, step: 1 })
+})
+
+const generationCases: readonly (readonly [number, { readonly generation: number } | null])[] = [
+  [7, { generation: 7 }],
+  [0, { generation: 0 }],
+  [-1, null],
+  [Number.NaN, null],
+  [2 ** 53, null],
+]
+
+test.each(generationCases)(
+  "stop observations retain only a nonnegative safe integer generation (%s)",
+  async (generation, expected) => {
+    const snapshot = { ...observation, generation }
+    for (const throws of [false, true]) {
+      const sdk = createComputerSdk({
+        backend: "fake",
+        async request() {
+          if (throws) throw Object.assign(new Error("refused"), { observation: snapshot, code: "InputFailed" })
+          return { report: { ...receipt("b"), effect: "refused" }, observation: snapshot }
+        },
+      })
+      await expect(sdk.chain("stop", [type])).rejects.toHaveProperty("observation", expected)
+    }
+  },
+)
+
+test.each([false, true])(
+  "stop observations omit capture content, including on host errors (throw: %s)",
+  async (throws) => {
+    const snapshot = { ...observation, selectedText: "private selection", tree: "x".repeat(100_000) }
+    const sdk = createComputerSdk({
+      backend: "fake",
+      async request() {
+        if (throws) throw Object.assign(new Error("refused"), { observation: snapshot, code: "InputFailed" })
+        return { report: { ...receipt("b"), effect: "refused" }, observation: snapshot }
+      },
+    })
+    const failure = sdk.batch("bounded", [type])
+    if (!throws) await expect(failure).rejects.toBeInstanceOf(ComputerCellStopped)
+    await expect(failure).rejects.toHaveProperty("observation", { generation: 7 })
+    if (throws) await expect(failure).rejects.not.toHaveProperty("cause.observation")
+  },
+)

@@ -1,7 +1,6 @@
 import * as fs from "node:fs/promises"
 import { userHomeDir } from "@oh-my-opencode/utils/home-directory"
 import { dirname, extname, isAbsolute, join, relative } from "path"
-import picomatch from "picomatch"
 import type { SkillsConfig } from "../../types"
 import { normalizeSkillsConfig } from "./merger/skills-config-normalizer"
 import { deduplicateSkillsByName } from "./skill-deduplication"
@@ -54,8 +53,13 @@ export function normalizePathForGlob(path: string): string {
   return path.split("\\").join("/")
 }
 
-function filterByGlob(skills: LoadedSkill[], sourceBaseDir: string, globPattern?: string): LoadedSkill[] {
+async function filterByGlob(
+  skills: LoadedSkill[],
+  sourceBaseDir: string,
+  globPattern?: string,
+): Promise<LoadedSkill[]> {
   if (!globPattern) return skills
+  const { default: picomatch } = await import("picomatch")
 
   return skills.filter((skill) => {
     if (!skill.path) return false
@@ -104,7 +108,7 @@ async function loadSourcePath(options: {
       onDiagnostic: options.onDiagnostic,
     })
     if (!loaded) return []
-    return filterByGlob([loaded], dirname(realSourcePath), options.globPattern)
+    return await filterByGlob([loaded], dirname(realSourcePath), options.globPattern)
   }
 
   if (!stat.isDirectory()) return []
@@ -116,7 +120,7 @@ async function loadSourcePath(options: {
     provenance,
     onDiagnostic: options.onDiagnostic,
   })
-  return filterByGlob(directorySkills, realSourcePath, options.globPattern)
+  return await filterByGlob(directorySkills, realSourcePath, options.globPattern)
 }
 
 export async function discoverConfigSourceSkills(options: {

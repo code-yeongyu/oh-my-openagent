@@ -181,19 +181,17 @@ async function createPrivateDirectory(path: string): Promise<void> {
 
 export async function temporaryTrustDirectory(platform: NodeJS.Platform): Promise<string> {
   const directory = await fs.mkdtemp(join(await fs.realpath(tmpdir()), "omo-engine-trust-"))
-  await fs.chmod(directory, 0o700)
   try {
+    await fs.chmod(directory, 0o700)
     await privateDirectory(directory)
+    if (directory.includes(platform === "win32" ? ";" : ":")) throw new TrustStorageError("trust-path-unrepresentable")
+    return directory
   } catch (error) {
-    // #13503: the fallback has nowhere else to go, so an unsafe ancestor of TMPDIR is a refusal the user can act on.
-    if (error instanceof UnsafeTrustAncestor) {
-      await fs.rmdir(directory).catch(() => {})
-      throw new TrustStorageError("trust-tmpdir-unsafe", error)
-    }
+    // Until the caller takes ownership, a rejected fallback should still be empty.
+    await fs.rmdir(directory).catch(() => {})
+    if (error instanceof UnsafeTrustAncestor) throw new TrustStorageError("trust-tmpdir-unsafe", error)
     throw error
   }
-  if (directory.includes(platform === "win32" ? ";" : ":")) throw new TrustStorageError("trust-path-unrepresentable")
-  return directory
 }
 
 export async function prepareTrustDirectory(requested: string, platform: NodeJS.Platform) {
@@ -289,6 +287,9 @@ export async function recoverUserExtras(
   loaded: () => readonly string[],
   knownGeneration = false,
 ) {
+  // Only the empty generation is addressed without a native extra path. If its loaded set
+  // mismatched, those unexpected roots are not user input for the next generation.
+  if (incoming === undefined && knownGeneration) return { certificates: [], recognized: true }
   if (incoming === undefined) return { certificates: [...loaded()], recognized: false }
   let prefix: string
   try {

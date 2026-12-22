@@ -41,6 +41,7 @@ jobs:
         with:
           ref: dev
           fetch-depth: 0
+          fetch-tags: true
           token: ${{ secrets.GH_PAT }}
 
       - uses: oven-sh/setup-bun@0c5077e51419868618aeaa5fe8019c62421857d6 # v2
@@ -85,6 +86,6 @@ jobs:
             - Trigger CI run (${{ github.event.workflow_run.conclusion }}): ${{ github.event.workflow_run.html_url }} at `${{ github.event.workflow_run.head_sha }}`.
             - Picks the merge that turned dev red (first red head after the last green head; the newest when several merges share the range), opens `auto-revert/<sha>` with auto-merge and comments on the culprit PR.
             - Defers while a run inside the red range has not finished; a green run re-judges the nearest red head after it.
-            - Skips when the culprit is a revert, already has a revert branch or PR, or is already reverted on dev.
+            - Skips when the culprit is a revert, a published release-state landing, already has a revert branch or PR, or is already reverted on dev.
           JOB_SUMMARY_NEXT: On a conflict, fix forward or revert by hand; the culprit PR has a comment with the red run.
         run: GITHUB_STEP_SUMMARY="$GITHUB_STEP_SUMMARY" bash .github/scripts/write-job-summary.sh

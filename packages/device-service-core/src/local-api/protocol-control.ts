@@ -1,4 +1,5 @@
-// Vendored from sisyphuslabs/omo-relay-daemon@eada9b6f55ec7743bf000c6e18d1e844c4b364cb packages/local-api/src/protocol-control.ts
+// Vendored from sisyphuslabs/omo-relay-daemon@dbc3ff7841c93b901476842f242d4bc9fb711604 packages/local-api/src/protocol-control.ts
+import type { HandLinkFamily, HandLinkMode } from "./approval-families.ts";
 import type { StatusUpdatePhase } from "./vocabulary.ts";
 
 // #184 D1: the host's attach setting. Local only: served on this device's own local API, never over the relay.
@@ -41,6 +42,27 @@ export type ControlHandLinkSet = {
 };
 /** allowed is false when never set; changedAt is the RFC 3339 UTC time of the last set, or "" when never set. */
 export type ControlHandLinkState = { readonly allowed: boolean; readonly changedAt: string };
+// #1295: the owner's approval mode per side-effecting family of a hosted agent's calls on this device. Local only,
+// owner clients only, like the hand_link consent. A set names one or more families; the others keep their mode.
+export type HandLinkModes = { readonly [F in HandLinkFamily]: HandLinkMode };
+export type ControlHandLinkApprovalsGet = {
+  readonly id: string;
+  readonly type: "control.hand_link.approvals.get";
+};
+export type ControlHandLinkApprovalsSet = {
+  readonly id: string;
+  readonly type: "control.hand_link.approvals.set";
+  readonly modes: Partial<HandLinkModes>;
+};
+/**
+ * modes: the stored mode of every family (deny when never set); effective: what the device applies (eval, agents and
+ * threads never looser than shell and write); changedAt: RFC 3339 UTC time of the latest set, or "" when never set.
+ */
+export type ControlHandLinkApprovalsState = {
+  readonly modes: HandLinkModes;
+  readonly effective: HandLinkModes;
+  readonly changedAt: string;
+};
 // #774: the optional session.attach fields. `seqs: true` keeps `seqs` on this attach's session.records whatever the
 // client's version; `resume` (implies seqs) names the last record the client applied, so a replay of that attach_id
 // sends only the records after it.
@@ -92,9 +114,32 @@ export type HostedAttachment = {
   readonly type: "hosted.attachment";
   readonly session: string;
   readonly attached: boolean;
+  /**
+   * #1022 (decision 0027 s4, LEAD ruling 2026-12-18): the families the owner consented to on the link screen, written
+   * `allow` (source user) once the account service confirms the attach. Only with `attached: true`; absent, an attach
+   * seeds `prompt` as before.
+   */
+  readonly allow?: readonly HandLinkFamily[];
 };
 /** attached is what the account service confirmed; any other outcome is an error and a detach stays denied locally. */
 export type HostedAttachmentState = { readonly attached: boolean };
+/**
+ * #1022: the hosted sessions this device is the hand of, as the account service lists them (GET
+ * /v1/hosted/sessions?hand=self), so the owner can consent to one on its own device. Local only, owner clients only.
+ */
+export type HostedSessions = {
+  readonly id: string;
+  readonly type: "hosted.sessions";
+};
+export type HostedSessionRow = {
+  readonly session: string;
+  readonly created_ms: number;
+  /** The account service's state: not detached. */
+  readonly attached: boolean;
+  /** This device holds the session's hand_link grant (an attach confirmed here, hosted.attachment); else its calls are refused. */
+  readonly linked: boolean;
+};
+export type HostedSessionsState = { readonly sessions: readonly HostedSessionRow[] };
 export type UpdateCommitted = {
   readonly id: string;
   readonly type: "owner.update_committed";
@@ -107,9 +152,12 @@ export type ControlRequest =
   | ControlRemoteCommandsSet
   | ControlSessionWakeGet
   | ControlSessionWakeSet
+  | HostedAttachment
+  | HostedSessions
   | ControlHandLinkGet
   | ControlHandLinkSet
-  | HostedAttachment
+  | ControlHandLinkApprovalsGet
+  | ControlHandLinkApprovalsSet
   | UpdateCommitted;
 export type ControlResponseData = {
   readonly "control.attach.get": ControlAttachState;
@@ -118,8 +166,11 @@ export type ControlResponseData = {
   readonly "control.remote_commands.set": ControlRemoteCommandsState;
   readonly "control.session_wake.get": ControlSessionWakeState;
   readonly "control.session_wake.set": ControlSessionWakeState;
+  readonly "hosted.attachment": HostedAttachmentState;
+  readonly "hosted.sessions": HostedSessionsState;
   readonly "control.hand_link.get": ControlHandLinkState;
   readonly "control.hand_link.set": ControlHandLinkState;
-  readonly "hosted.attachment": HostedAttachmentState;
+  readonly "control.hand_link.approvals.get": ControlHandLinkApprovalsState;
+  readonly "control.hand_link.approvals.set": ControlHandLinkApprovalsState;
   readonly "owner.update_committed": { readonly [key: string]: never };
 };

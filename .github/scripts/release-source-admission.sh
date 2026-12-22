@@ -39,4 +39,62 @@ admit_release_source() {
     echo "::error::The prepared source must be a stamp whose first parent is ${SOURCE_SHA}."
     exit 1
   fi
+  if [ -z "${PREPARED_RELEASE_SHA:-}" ] && [ "${LAZYCODEX_ONLY:-}" != true ]; then
+    local pending_fragments tag stamp deleted overlap published_tags filter_published
+    pending_fragments="$(git ls-tree -r --name-only "$SOURCE_SHA" -- changes/unreleased | grep -E '^changes/unreleased/[0-9]+\.md$' | sort || true)"
+    if [ -n "$pending_fragments" ]; then
+      if [ "$(git rev-parse --is-shallow-repository 2>/dev/null || true)" = true ]; then
+        git fetch -q --unshallow origin >/dev/null 2>&1 || true
+      fi
+      published_tags=""
+      filter_published=0
+      if [ -n "${PUBLISHED_RELEASE_TAGS_FILE:-}" ] && [ -f "${PUBLISHED_RELEASE_TAGS_FILE}" ]; then
+        published_tags="$(cat "${PUBLISHED_RELEASE_TAGS_FILE}")"
+        filter_published=1
+      elif [ "${PUBLISHED_RELEASE_TAGS+set}" = "set" ]; then
+        published_tags="${PUBLISHED_RELEASE_TAGS}"
+        filter_published=1
+      elif [ "${RELEASE_ADMISSION_SKIP_PUBLISHED_FILTER:-}" != "1" ] && [ -n "${GH_TOKEN:-}" ] && [ -n "${GITHUB_REPOSITORY:-}" ] && command -v gh >/dev/null 2>&1; then
+        if published_tags="$(gh api graphql --paginate -F owner="${GITHUB_REPOSITORY%/*}" -F name="${GITHUB_REPOSITORY#*/}" -f query='
+          query($owner:String!, $name:String!, $endCursor:String) {
+            repository(owner:$owner, name:$name) {
+              releases(first:100, after:$endCursor) {
+                nodes { tagName isDraft publishedAt }
+                pageInfo { hasNextPage endCursor }
+              }
+            }
+          }' | jq -r '.data.repository.releases.nodes[] | select(.isDraft == false and .publishedAt != null) | .tagName')"; then
+          filter_published=1
+        fi
+      fi
+      while IFS= read -r tag; do
+        [ -n "$tag" ] || continue
+        [[ "$tag" =~ ^v[0-9]+\.[0-9]+\.[0-9]+(-[0-9A-Za-z.-]+)?$ ]] || continue
+        if [ -n "${EXCLUDE_RELEASE_TAG:-}" ] && [ "$tag" = "${EXCLUDE_RELEASE_TAG}" ]; then
+          continue
+        fi
+        if [ "$filter_published" = 1 ] && ! printf '%s\n' "$published_tags" | grep -Fxq "$tag"; then
+          echo "::notice::Ignoring unpublished unmerged tag ${tag} during release source admission."
+          continue
+        fi
+        stamp="$(git rev-parse --verify "refs/tags/${tag}^{commit}" 2>/dev/null || true)"
+        [ -n "$stamp" ] || continue
+        if ! git cat-file -e "${stamp}^1^{commit}" 2>/dev/null; then
+          if [ "$(git rev-parse --is-shallow-repository 2>/dev/null || true)" != true ] &&
+            [ "$(git rev-list --parents -n 1 "$stamp" | wc -w)" -le 1 ]; then
+            continue
+          fi
+          echo "::error::Refusing release cut on ${SOURCE_SHA}: cannot verify whether unlanded release tag ${tag} (${stamp}) consumed pending changelog fragments because its parent commit (${stamp}^1) is missing in this checkout."
+          exit 1
+        fi
+        deleted="$(git diff-tree -r --no-renames --diff-filter=D --name-only "${stamp}^1" "$stamp" -- changes/unreleased | grep -E '^changes/unreleased/[0-9]+\.md$' | sort || true)"
+        [ -n "$deleted" ] || continue
+        overlap="$(comm -12 <(printf '%s\n' "$pending_fragments") <(printf '%s\n' "$deleted") || true)"
+        if [ -n "$overlap" ]; then
+          echo "::error::Refusing release cut on ${SOURCE_SHA}: unlanded release tag ${tag} (${stamp}) already consumed pending changelog fragment(s): $(printf '%s' "$overlap" | tr '\n' ' ')."
+          exit 1
+        fi
+      done < <(git tag --no-merged origin/dev --list 'v*')
+    fi
+  fi
 }

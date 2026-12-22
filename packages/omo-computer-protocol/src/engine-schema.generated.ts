@@ -2,7 +2,7 @@
 // Do not edit by hand; run `bun run --cwd packages/omo-computer-protocol generate`.
 
 /** sha256 of the schema file this module was generated from; the schema-drift test compares it. */
-export const SCHEMA_SHA256 = "09d59a444dc928ed76a517431a30ee0755f38625ed2e967b379239b174c0ba17" as const
+export const SCHEMA_SHA256 = "4380e2b878b7c7dfcc65e64fb9941df1d3caaaeaf1bbc776d07bc4cdd6ec1858" as const
 
 /** The wire protocol version `engine.hello` reports. */
 export const PROTOCOL_VERSION = "1" as const
@@ -391,8 +391,10 @@ export type ActionReport = {
 	delivered?: Delivered | null
 	effect: Effect
 	route: Route
+	escalation?: Escalation | null
 	hit?: Hit | null
 	focusRestoration?: FocusRestoration | null
+	spaceRestoration?: FocusRestoration | null
 	openedSurfaces?: Surface[]
 	nextCall?: string | null
 	note?: string | null
@@ -609,7 +611,7 @@ export type CapturePolicyRow = {
 
 export type CaptureReply = LegacyFrame | Frame
 
-export type CaptureRoute = "composite" | "root_crop" | "screencast" | "screencast_crop" | "screenshot_portal"
+export type CaptureRoute = "skylight" | "sck_window" | "sck_display" | "wgc" | "print_window" | "composite" | "root_crop" | "screencast" | "screencast_crop" | "screenshot_portal"
 
 export type ChainLink = {
 	role: ChainRole
@@ -840,6 +842,11 @@ export type ElementState = "enabled" | "visible" | "gone"
 export type EmptyParams = Record<string, unknown>
 
 export type EpochChanged = {
+	reason: string
+}
+
+export type Escalation = {
+	from: Route
 	reason: string
 }
 
@@ -1125,6 +1132,7 @@ export type MoveParams = {
 	x: number
 	y: number
 	frameId?: string | null
+	delivery?: Delivery | null
 	callId?: string | null
 	runGeneration?: number | null
 	observeAfter?: ObserveOptions | null

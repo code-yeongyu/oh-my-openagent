@@ -12,7 +12,7 @@ How current GitHub Actions files are written, the action versions they pin, and 
 
 ## Current pins
 
-Each row is the action's latest release on 2026-11-26 and the SHA the newest files use.
+Each row is the action's latest release, checked on 2026-12-21, and the SHA the newest files use.
 
 | Action | Pin |
 |---|---|

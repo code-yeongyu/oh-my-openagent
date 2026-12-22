@@ -110,6 +110,11 @@ fn capability_spellings_are_single() {
     assert_eq!(
         schema["$defs"]["CaptureRoute"]["enum"],
         json!([
+            "skylight",
+            "sck_window",
+            "sck_display",
+            "wgc",
+            "print_window",
             "composite",
             "root_crop",
             "screencast",

@@ -105,4 +105,17 @@ describe("keychain helper location (#11262 design 1, addendum rows 9-10)", () =>
       ...machineCandidates("/h"),
     ])
   })
+
+  test("an installed omo binary searches for the helper beside that binary", () => {
+    const moduleUrl = pathToFileURL(join(tmpdir(), "omo-runtime", "plugin", "omo.js")).href
+    const adjacent = join("/Users/someone/.doribot/omo", "omo-keychain")
+    const candidates = storeCandidates({
+      registered: [],
+      moduleUrl,
+      execPath: "/Users/someone/.doribot/omo/omo",
+      home: "/Users/someone",
+    })
+    expect(candidates).toContain(adjacent)
+    expect(candidates.indexOf(adjacent)).toBeLessThan(candidates.indexOf(machineCandidates("/Users/someone")[0] ?? ""))
+  })
 })

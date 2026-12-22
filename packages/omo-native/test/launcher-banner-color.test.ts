@@ -1,5 +1,5 @@
 import { afterEach, describe, expect, test } from "bun:test"
-import { cpSync, mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs"
+import { cpSync, existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs"
 import { tmpdir } from "node:os"
 import { dirname, join, resolve } from "node:path"
 import { spawnSync } from "node:child_process"
@@ -120,3 +120,44 @@ describe("interactive launch banner styling (#8442)", () => {
     },
   )
 })
+
+test.skipIf(process.platform === "win32")(
+  "#given a legacy sign-in #when the npm launcher runs twice on a terminal #then only the removal launch suggests login",
+  () => {
+    const fixture = createFixture()
+    const env = {
+      ...fixture.env,
+      PATH: process.env.PATH,
+      OMO_RUNTIME: "bun",
+      CAPTURE_FILE: fixture.captureFile,
+    }
+    const cache = seedFreshSetupCache(fixture.cachePath, env, fixture.home)
+    const selected = join(fixture.home, "selected")
+    const path = join(selected, "credentials.json")
+    const original = join(fixture.home, ".omo", "credentials.json")
+    const legacy = JSON.stringify({ signingPrivateKey: "synthetic-signing", sealingPrivateKey: "synthetic-sealing" })
+    write(original, legacy)
+    write(path, legacy)
+    const run = () => {
+      const result = spawnSync(
+        "python3",
+        [TTY_DRIVER, "", "", process.execPath, fixture.launcher, "--omo-home", selected],
+        { encoding: "utf8", env },
+      )
+      expect(result.status).toBe(0)
+      expect(result.stdout).not.toContain("synthetic-")
+      return result.stdout
+    }
+
+    const first = run()
+    expect(existsSync(path)).toBe(false)
+    expect(first.match(/omo login/g) ?? []).toHaveLength(1)
+    expect(run()).not.toContain("omo login")
+    write(path, JSON.stringify({ signingPrivateKey: "synthetic-only" }))
+    expect(run()).not.toContain("omo login")
+    expect(existsSync(path)).toBe(true)
+    expect(readFileSync(original, "utf8")).toBe(legacy)
+    expect(readFileSync(fixture.captureFile, "utf8")).toBe("spawned")
+    expect(readFileSync(fixture.cachePath, "utf8")).toBe(cache)
+  },
+)

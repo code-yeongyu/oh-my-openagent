@@ -1,6 +1,8 @@
 import type { DelegateFallbackEntry } from "@oh-my-opencode/delegate-core"
 import { LATEST_MODEL_BY_FAMILY } from "@oh-my-opencode/model-core/latest-models"
 
+const CLAUDE_PROVIDERS = ["anthropic-subscription", "anthropic", "anthropic-api", "github-copilot", "opencode"]
+
 // Source of truth mirrored from packages/model-core/src/category-model-requirements.ts.
 // senpi-only differences (model-core/omo-opencode carry neither; the OpenCode and Codex editions have
 // no such providers):
@@ -31,18 +33,23 @@ import { LATEST_MODEL_BY_FAMILY } from "@oh-my-opencode/model-core/latest-models
 export const CATEGORY_FALLBACK_CHAINS: Readonly<Record<string, readonly DelegateFallbackEntry[]>> = {
   "visual-engineering": [
     {
-      providers: ["anthropic-subscription", "anthropic", "anthropic-api", "github-copilot", "opencode"],
+      providers: CLAUDE_PROVIDERS,
       model: LATEST_MODEL_BY_FAMILY.claudeFable,
       variant: "max",
     },
     {
-      providers: ["anthropic-subscription", "anthropic", "anthropic-api", "github-copilot", "opencode"],
+      providers: CLAUDE_PROVIDERS,
       model: "claude-fable-5-1",
       variant: "max",
     },
     {
-      providers: ["anthropic-subscription", "anthropic", "anthropic-api", "github-copilot", "opencode"],
+      providers: CLAUDE_PROVIDERS,
       model: LATEST_MODEL_BY_FAMILY.claudeOpus,
+      variant: "max",
+    },
+    {
+      providers: CLAUDE_PROVIDERS,
+      model: "claude-opus-5-5",
       variant: "max",
     },
     {
@@ -53,25 +60,17 @@ export const CATEGORY_FALLBACK_CHAINS: Readonly<Record<string, readonly Delegate
   ],
   architect: [
     {
-      providers: ["anthropic-subscription", "anthropic", "anthropic-api", "github-copilot", "opencode"],
+      providers: CLAUDE_PROVIDERS,
       model: LATEST_MODEL_BY_FAMILY.claudeFable,
       variant: "xhigh",
     },
     {
-      providers: ["anthropic-subscription", "anthropic", "anthropic-api", "github-copilot", "opencode"],
+      providers: CLAUDE_PROVIDERS,
       model: "claude-fable-5-1",
       variant: "xhigh",
     },
   ],
   // Exact matching excludes Fast tiers and does not substitute an older Astra for the latest rung.
-  ultrabrain: [
-    {
-      providers: ["chatgpt-subscription", "openai", "opencode"],
-      model: LATEST_MODEL_BY_FAMILY.gptAstra,
-      variant: "max",
-    },
-    { providers: ["chatgpt-subscription", "openai", "opencode"], model: "gpt-6.2-astra", variant: "max" },
-  ],
   deep: [
     {
       providers: ["chatgpt-subscription", "openai", "opencode"],
@@ -79,28 +78,6 @@ export const CATEGORY_FALLBACK_CHAINS: Readonly<Record<string, readonly Delegate
       variant: "medium",
     },
     { providers: ["chatgpt-subscription", "openai", "opencode"], model: "gpt-6.2-astra", variant: "medium" },
-  ],
-  artistry: [
-    {
-      providers: ["anthropic-subscription", "anthropic", "anthropic-api", "github-copilot", "opencode"],
-      model: LATEST_MODEL_BY_FAMILY.claudeFable,
-      variant: "max",
-    },
-    {
-      providers: ["anthropic-subscription", "anthropic", "anthropic-api", "github-copilot", "opencode"],
-      model: "claude-fable-5-1",
-      variant: "max",
-    },
-    {
-      providers: ["anthropic-subscription", "anthropic", "anthropic-api", "github-copilot", "opencode"],
-      model: LATEST_MODEL_BY_FAMILY.claudeOpus,
-      variant: "max",
-    },
-    {
-      providers: ["kimi-coding", "kimi-for-coding", "moonshotai", "opencode-go"],
-      model: LATEST_MODEL_BY_FAMILY.kimi,
-      variant: "max",
-    },
   ],
   quick: [
     { providers: ["chatgpt-subscription", "openai"], model: LATEST_MODEL_BY_FAMILY.gptLunaFast, variant: "low" },
@@ -127,7 +104,7 @@ export const CATEGORY_FALLBACK_CHAINS: Readonly<Record<string, readonly Delegate
   ],
   "unspecified-low": [
     {
-      providers: ["anthropic-subscription", "anthropic", "anthropic-api", "github-copilot", "opencode"],
+      providers: CLAUDE_PROVIDERS,
       model: LATEST_MODEL_BY_FAMILY.claudeSonnet,
       variant: "medium",
     },
@@ -145,7 +122,7 @@ export const CATEGORY_FALLBACK_CHAINS: Readonly<Record<string, readonly Delegate
       variant: "medium",
     },
     {
-      providers: ["anthropic-subscription", "anthropic", "anthropic-api", "github-copilot", "opencode"],
+      providers: CLAUDE_PROVIDERS,
       model: "claude-sonnet-5",
       variant: "low",
     },
@@ -156,31 +133,19 @@ export const CATEGORY_FALLBACK_CHAINS: Readonly<Record<string, readonly Delegate
   ],
   "unspecified-high": [
     {
-      providers: ["anthropic-subscription", "anthropic", "anthropic-api", "github-copilot", "opencode"],
+      providers: CLAUDE_PROVIDERS,
       model: LATEST_MODEL_BY_FAMILY.claudeOpus,
+      variant: "medium",
+    },
+    {
+      providers: CLAUDE_PROVIDERS,
+      model: "claude-opus-5-5",
       variant: "medium",
     },
     { providers: ["zai", "zai-coding-cn", "opencode-go"], model: LATEST_MODEL_BY_FAMILY.glm, variant: "max" },
     {
       providers: ["kimi-coding", "kimi-for-coding", "moonshotai", "opencode-go"],
       model: LATEST_MODEL_BY_FAMILY.kimi,
-      variant: "max",
-    },
-  ],
-  writing: [
-    // Argon at its lowest accepted thinking level leads (#10187, owner decision 2026-10-15):
-    // the catalog maps off/minimal to null for this model, so `low` is the floor. Copilot waits for
-    // code-yeongyu/senpi#3379 (its row exposes no thinking control). A pinned engine whose catalog
-    // has no Argon row leaves this rung unresolvable, so the chain behaves as before until adoption.
-    { providers: ["google", "google-vertex", "opencode"], model: LATEST_MODEL_BY_FAMILY.geminiPro, variant: "low" },
-    {
-      providers: ["anthropic-subscription", "anthropic", "anthropic-api", "github-copilot", "opencode"],
-      model: LATEST_MODEL_BY_FAMILY.claudeOpus,
-      variant: "low",
-    },
-    {
-      providers: ["anthropic-subscription", "anthropic", "anthropic-api", "github-copilot", "opencode"],
-      model: "claude-opus-4-6",
       variant: "max",
     },
   ],

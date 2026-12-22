@@ -1,3 +1,4 @@
+// Package main starts the server.
 package main
 
 import (
@@ -10,13 +11,15 @@ import (
 	"$module/internal/cmd"
 )
 
+const errorKey = "error"
+
 func main() {
 	ctx, stop := signal.NotifyContext(context.Background(),
 		syscall.SIGINT, syscall.SIGTERM)
 	defer stop()
 
 	if err := cmd.Execute(ctx); err != nil {
-		slog.Error("fatal", slog.Any("err", err))
+		slog.New(slog.NewJSONHandler(os.Stderr, nil)).Error("fatal", slog.Any(errorKey, err))
 		os.Exit(1)
 	}
 }

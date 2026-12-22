@@ -1,4 +1,5 @@
 {
+  "$schema": "./node_modules/oxlint/configuration_schema.json",
   "plugins": ["typescript", "import", "oxc"],
   "jsPlugins": [{ "name": "programming", "specifier": "./lint/oxlint-plugin/index.js" }],
   "categories": { "correctness": "error", "suspicious": "error" },

@@ -8,7 +8,7 @@ const OLD_KEY_TO_PREVIOUS = "model-version:anthropic/claude-opus-4-4->anthropic/
 describe("migrateModelVersions applied-migration skip", () => {
   test("#given a migration to any earlier target already recorded #when the source model appears again #then the user's reverted value is never overridden", () => {
     // A user who was auto-migrated claude-opus-4-4 -> claude-opus-4-8 under the old key, then deliberately put
-    // claude-opus-4-4 back. The new claude-opus-4-4 -> claude-opus-5-5 key is not in their sidecar, so a target-keyed skip
+    // claude-opus-4-4 back. The new claude-opus-4-4 -> claude-opus-5-6 key is not in their sidecar, so a target-keyed skip
     // would rewrite their choice. A source-keyed skip must not.
     const configs = { oracle: { model: "anthropic/claude-opus-4-4" } }
     const applied = new Set([OLD_KEY_TO_PREVIOUS])
@@ -26,6 +26,6 @@ describe("migrateModelVersions applied-migration skip", () => {
     const result = migrateModelVersions(configs, new Set())
 
     expect(result.changed).toBe(true)
-    expect(result.migrated.oracle).toEqual({ model: "anthropic/claude-opus-5-5" })
+    expect(result.migrated.oracle).toEqual({ model: "anthropic/claude-opus-5-6" })
   })
 })

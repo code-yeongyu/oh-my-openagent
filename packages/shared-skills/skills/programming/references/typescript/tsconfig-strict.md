@@ -20,7 +20,6 @@ The canonical ultra-strict config. Copy-paste, then add your own paths.
     "exactOptionalPropertyTypes": true,         // { x?: string } !== { x: string | undefined }
     "noFallthroughCasesInSwitch": true,         // switch fall-through is an error
     "noPropertyAccessFromIndexSignature": true, // forces bracket notation for index sigs
-    "forceConsistentCasingInFileNames": true,   // prevents case-sensitivity bugs on macOS/Win
 
     // ── Module system ────────────────────────────────────────
     "module": "ESNext",
@@ -72,7 +71,7 @@ For Bun projects, add to `compilerOptions`:
 
 ---
 
-## Bun lint + Bun fmt
+## oxlint + oxfmt
 
 Use [oxc-lint.md](oxc-lint.md) for the complete `.oxlintrc.json`, `.oxfmtrc.json`, and local JS plugin. It maps the strictness intent to verified oxlint rules, adds the two t3code copy rules, and documents type-aware support. Retain ESLint, Prettier, or Biome only in repositories already using them.
 
@@ -81,8 +80,8 @@ Use [oxc-lint.md](oxc-lint.md) for the complete `.oxlintrc.json`, `.oxfmtrc.json
 ## CI gate
 
 ```bash
-bun lint --no-script --type-aware --deny-warnings
-bun fmt --no-script --check
+bunx oxlint --type-aware --deny-warnings
+bunx oxfmt --check
 bunx tsc --noEmit
 bun test
 ```

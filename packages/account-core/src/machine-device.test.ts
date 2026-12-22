@@ -69,7 +69,7 @@ describe("omo login reuses this machine's device instead of registering another"
       session,
       service({ kind: "held", device: { id: "dev-desktop", name: "OmO Desktop on Studio" } }),
     )
-    await expect(refused).rejects.toBeInstanceOf(MachineAlreadySignedIn)
+    await expect(refused).rejects.toBeInstanceOf(MachineHeldByDeviceService)
     await expect(refused).rejects.toThrow("OmO Desktop on Studio")
   })
 
@@ -169,8 +169,9 @@ describe("omo login reuses this machine's device instead of registering another"
         service({ kind: "held", device: { id: "dev-desktop", name: "OmO Desktop on Studio" } }),
       ),
     ).rejects.toMatchObject({
-      constructor: MachineCredentialUnreadable,
-      message: `omo could not read this computer's stored OmO sign-in, so it did not register another device. ${steps} This computer's OmO device service holds that device, OmO Desktop on Studio, so these steps also sign out the device service, and the OmO desktop app if it is installed, on this computer.`,
+      constructor: MachineHeldByDeviceService,
+      message:
+        "The device service holds OmO Desktop on Studio, but omo has no usable sign-in. Restore access to the existing sign-in or share it from the signed-in OmO desktop app. To start over instead, remove this device on the Devices page, run omo account forget, then sign in again. This signs out the local service and desktop app and creates a new device; its relay address may change.",
     })
     const unknownRefusal = refuseSecondMachineDevice(session, service({ kind: "unknown", reason: "timed_out" }))
     await expect(unknownRefusal).rejects.toBeInstanceOf(MachineAlreadySignedIn)

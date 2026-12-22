@@ -1,24 +1,25 @@
 # Default TypeScript / JavaScript lint and format setup
 
-**Use Bun lint + Bun fmt with `no-em-dash-copy` and `require-suppression-reason` by default.** Strongly prefer this built-in Bun toolchain for new projects. Retain ESLint, Prettier, or Biome only when the repository already uses them; do not migrate an existing toolchain as incidental cleanup.
+**Use oxlint + oxfmt with `no-em-dash-copy` and `require-suppression-reason` by default.** Strongly prefer this OXC toolchain for new projects. Retain ESLint, Prettier, or Biome only when the repository already uses them; do not migrate an existing toolchain as incidental cleanup.
 
 ## Install and run
 
 ```bash
-bun add --dev typescript@7.1.2 @types/bun@1.5.0
-bun lint --no-script --type-aware --deny-warnings
-bun fmt --no-script --check
+bun add --dev oxlint@1.98.0 oxfmt@0.83.0 oxlint-tsgolint@7.1.2000
+bunx oxlint --type-aware --deny-warnings
+bunx oxfmt --check
 bunx tsc --noEmit
 ```
 
 The scaffold at `../../scripts/typescript/new-project.ts` copies the configs and plugin below. For manual setup, copy `.oxlintrc.json`, `.oxfmtrc.json`, and `lint/oxlint-plugin/` (including `LICENSE`) from `../../scripts/typescript/oxc/` into the project root. Merge the `tsconfig.json` flags into an existing project's config; copy that file only for a new project. The plugin is plain ESM JavaScript; use `"type": "module"` in `package.json`.
 
-`--type-aware` requires Bun 1.5 or newer and a TypeScript project. Use it wherever supported. For syntax-only JS or an unsupported target, use `bun lint --no-script --deny-warnings`; retain the compiler gate for TS/checked JS and report that type-aware rules did not run. Type-aware lint does not replace `tsc --noEmit`. JS plugins are experimental, so keep these tested versions pinned and re-verify upgrades.
+`--type-aware` requires the installed `oxlint-tsgolint` companion and a supported runtime/platform and TS project. Use it wherever supported. For syntax-only JS or an unsupported target, use `oxlint --deny-warnings`; retain the compiler gate for TS/checked JS and report that type-aware rules did not run. Type-aware lint does not replace `tsc --noEmit`. JS plugins are experimental, so keep these tested versions pinned and re-verify upgrades.
 
 ## Complete .oxlintrc.json
 
 ```json
 {
+  "$schema": "./node_modules/oxlint/configuration_schema.json",
   "plugins": ["typescript", "import", "oxc"],
   "jsPlugins": [
     { "name": "programming", "specifier": "./lint/oxlint-plugin/index.js" }
@@ -73,6 +74,7 @@ The final override is for Hono's required entrypoint export and the plugin API's
 
 ```json
 {
+  "$schema": "./node_modules/oxfmt/configuration_schema.json",
   "printWidth": 100,
   "tabWidth": 2,
   "useTabs": false,
@@ -82,7 +84,7 @@ The final override is for Hono's required entrypoint export and the plugin API's
 }
 ```
 
-Use `bun fmt` to write formatting and `bun fmt --no-script --check` in CI. Keep lint/type suppression directives on their own lines; put a reason on the directive or a separate comment above, never join the directive to the code it covers.
+Use `oxfmt` to write formatting and `oxfmt --check` in CI. Keep lint/type suppression directives on their own lines; put a reason on the directive or a separate comment above, never join the directive to the code it covers.
 
 ## Local JavaScript plugin
 
@@ -101,7 +103,7 @@ A reason is necessary, not permission to suppress an error. The strict TS config
 
 ## Strictness mapping
 
-Check `bun lint --no-script --rules` before adding a rule; do not guess ESLint/Biome translations.
+Built-in names below were checked against oxlint **1.89.0**'s installed `configuration_schema.json` and by running the generated config. Re-check the installed schema or `oxlint --rules` before adding a rule; do not guess ESLint/Biome translations.
 
 | Intent | Enforcement |
 |---|---|

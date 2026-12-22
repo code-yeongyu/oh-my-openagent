@@ -1,0 +1,81 @@
+name: PR CI cleanup
+
+# Cancel queued, pending, or in-progress pull_request CI runs as soon as a PR is closed or merged (#17413).
+# Without this, closed/merged PRs stay pending in ci-pr-macos-slot-{1,2,3} for hours, pushing `queue: max` past its
+# 100-job admission cap (zero-second failures) and keeping stale Windows matrices queued in the hosted runner pool.
+# Runs from the base branch via pull_request_target so fork PRs are cleaned up too; never checks out or executes PR code.
+on:
+  pull_request_target:
+    types: [closed]
+
+permissions:
+  actions: write
+
+concurrency:
+  group: ${{ github.workflow }}-${{ github.event.pull_request.number }}
+  cancel-in-progress: false
+
+jobs:
+  cancel:
+    name: Cancel stale PR CI runs on close
+    runs-on: ubuntu-26.04
+    # A few API calls; the 10-minute floor covers runner start.
+    timeout-minutes: 10
+    steps:
+      - name: Cancel pending and in-progress PR CI runs
+        env:
+          GH_TOKEN: ${{ github.token }}
+          REPO: ${{ github.repository }}
+          NUMBER: ${{ github.event.pull_request.number }}
+          HEAD_SHA: ${{ github.event.pull_request.head.sha }}
+          HEAD_REF: ${{ github.event.pull_request.head.ref }}
+          HEAD_REPO: ${{ github.event.pull_request.head.repo.full_name }}
+        run: |
+          set -euo pipefail
+          runs_json="$(gh api "repos/${REPO}/actions/workflows/ci.yml/runs?event=pull_request&head_sha=${HEAD_SHA}&per_page=100")"
+          run_ids="$(printf '%s' "$runs_json" | jq -r \
+            --argjson number "$NUMBER" \
+            --arg head_ref "$HEAD_REF" \
+            --arg head_repo "$HEAD_REPO" \
+            '.workflow_runs[]
+            | select(
+                .status != "completed"
+                and .event == "pull_request"
+                and (
+                  ((.pull_requests // []) | any(.number == $number))
+                  or (.head_branch == $head_ref and ($head_repo == "" or (.head_repository.full_name // "") == $head_repo))
+                )
+              )
+            | .id')"
+
+          cancelled=0
+          if [ -n "$run_ids" ]; then
+            while IFS= read -r run_id; do
+              [ -n "$run_id" ] || continue
+              if gh api --method POST "repos/${REPO}/actions/runs/${run_id}/cancel" 2>err.txt; then
+                echo "cancelled CI run ${run_id} for closed PR #${NUMBER}"
+                cancelled=$((cancelled + 1))
+              elif grep -q -E 'HTTP 409' err.txt; then
+                echo "CI run ${run_id} already completed"
+              else
+                cat err.txt >&2
+                exit 1
+              fi
+            done <<< "$run_ids"
+          else
+            echo "no active pull_request CI runs for closed PR #${NUMBER} (${HEAD_SHA})"
+          fi
+          if [ -n "${GITHUB_OUTPUT:-}" ]; then
+            echo "cancelled=${cancelled}" >> "$GITHUB_OUTPUT"
+          fi
+
+      - name: Write job summary
+        if: always()
+        env:
+          NUMBER: ${{ github.event.pull_request.number }}
+          STATUS: ${{ job.status }}
+        run: |
+          {
+            echo "## PR CI cleanup: ${STATUS}"
+            echo "- PR #${NUMBER} closed; pending/in-progress pull_request CI runs for its head commit were cancelled."
+          } >> "$GITHUB_STEP_SUMMARY"

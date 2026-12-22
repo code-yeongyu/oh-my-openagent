@@ -42,7 +42,6 @@ export const AGENT_NAME_MAP: Record<string, string> = {
   // Already lowercase - passthrough
   build: "build",
   oracle: "oracle",
-  librarian: "librarian",
   explore: "explore",
   "multimodal-looker": "multimodal-looker",
 }
@@ -50,7 +49,6 @@ export const AGENT_NAME_MAP: Record<string, string> = {
 export const BUILTIN_AGENT_NAMES = new Set([
   "sisyphus", // was "Sisyphus"
   "oracle",
-  "librarian",
   "explore",
   "multimodal-looker",
   "metis", // was "Metis - Plan Consultant"

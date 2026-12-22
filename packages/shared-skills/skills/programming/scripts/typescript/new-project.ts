@@ -11,7 +11,7 @@
  *
  * Creates:
  *   <name>/
- *     package.json          (Bun + Hono + Zod + Bun lint + Bun fmt)
+ *     package.json          (Bun + Hono + Zod + oxlint + oxfmt)
  *     tsconfig.json         (static ultra-strict config copied from oxc/)
  *     .oxlintrc.json         (strict rules and local copy plugin)
  *     .oxfmtrc.json          (format defaults)
@@ -67,23 +67,25 @@ const pkg = {
   scripts: {
     dev: "bun --hot src/index.ts",
     start: "bun src/index.ts",
-    lint: "bun lint --no-script --type-aware --deny-warnings",
-    fmt: "bun fmt --no-script",
-    "fmt:check": "bun fmt --no-script --check",
+    lint: "oxlint --type-aware --deny-warnings",
+    fmt: "oxfmt",
+    "fmt:check": "oxfmt --check",
     typecheck: "tsc --noEmit",
     check: "bun run lint && bun run fmt:check && bun run typecheck && bun test",
-    "check:fix": "bun lint --no-script --type-aware --fix && bun fmt --no-script",
+    "check:fix": "oxlint --type-aware --fix && oxfmt",
     test: "bun test",
   },
   dependencies: {
     hono: "^5.0.3",
-    zod: "^4.6.7",
+    zod: "^4.0.0",
   },
   devDependencies: {
-    "@types/bun": "1.5.0",
+    "@types/bun": "latest",
+    oxfmt: "0.83.0",
+    oxlint: "1.98.0",
+    "oxlint-tsgolint": "7.1.2000",
     typescript: "^7.1.2",
   },
-  packageManager: "bun@1.5.0",
 }
 writeFileSync(join(root, "package.json"), JSON.stringify(pkg, null, 2) + "\n")
 
@@ -93,13 +95,25 @@ cpSync(join(import.meta.dir, "oxc"), root, { recursive: true })
 // ── src/index.ts ──
 const indexTs = `import { Hono } from "hono";
 
-const app = new Hono();
+export const app = new Hono();
 
 app.get("/", (c) => c.json({ status: "ok" }));
 
 export default app;
 `
 writeFileSync(join(root, "src/index.ts"), indexTs)
+
+const indexTestTs = `import { expect, test } from "bun:test";
+import { app } from "./index";
+
+test("GET / returns the health response", async () => {
+  const response = await app.request("/");
+
+  expect(response.status).toBe(200);
+  expect(await response.json()).toEqual({ status: "ok" });
+});
+`
+writeFileSync(join(root, "src/index.test.ts"), indexTestTs)
 
 // ── .gitignore ──
 const gitignore = `node_modules/

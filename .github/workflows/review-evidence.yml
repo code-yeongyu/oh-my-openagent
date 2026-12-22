@@ -36,14 +36,14 @@ jobs:
         uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
         with:
           path: ${{ runner.temp }}/tla-tool
-          key: tla-tool-${{ runner.os }}-0.0.22
+          key: tla-tool-${{ runner.os }}-0.0.24
       - name: Install TLA-ts into temp tool dir
         shell: bash
         run: |
           set -euo pipefail
           if [ ! -f "$RUNNER_TEMP/tla-tool/node_modules/tla/dist/index.js" ]; then
             mkdir -p "$RUNNER_TEMP/tla-tool"
-            npm --prefix "$RUNNER_TEMP/tla-tool" install --no-save --silent tla@0.0.22
+            npm --prefix "$RUNNER_TEMP/tla-tool" install --no-save --silent tla@0.0.24
           fi
       - name: Run review evidence checks
         shell: bash
@@ -63,6 +63,10 @@ jobs:
             --event "$EVENT_NAME" \
             --out-md "$RUNNER_TEMP/review-evidence.md" \
             --out-json "$RUNNER_TEMP/review-evidence.json"
+      - name: Check deadlock opt-in through the review CLI
+        env:
+          TLA_PACKAGE_PATH: ${{ runner.temp }}/tla-tool/node_modules/tla/dist/index.js
+        run: node --test scripts/ci/review-evidence.test.mjs scripts/ci/check-tla-deadlock.mjs
       - name: Write job summary
         if: always()
         shell: bash

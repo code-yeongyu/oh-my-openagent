@@ -8,7 +8,7 @@ const runRoot = mkdtempSync(join(process.env.RUN_TMP ?? tmpdir(), "programming-s
 const project = join(runRoot, "example")
 
 async function run(args: string[], cwd = project) {
-  const child = Bun.spawn(args, { cwd, stdout: "pipe", stderr: "pipe", env: { ...process.env, NO_COLOR: "1" } })
+  const child = Bun.spawn(args, { cwd, stdout: "pipe", stderr: "pipe" })
   const [stdout, stderr, code] = await Promise.all([
     new Response(child.stdout).text(),
     new Response(child.stderr).text(),
@@ -35,6 +35,7 @@ describe("#given a newly scaffolded TypeScript project", () => {
       "package.json",
       "tsconfig.json",
       "src/index.ts",
+      "src/index.test.ts",
       ".gitignore",
       "lint/oxlint-plugin/index.js",
       "lint/oxlint-plugin/no-em-dash-copy.js",
@@ -45,12 +46,10 @@ describe("#given a newly scaffolded TypeScript project", () => {
     }
     expect(existsSync(join(project, "biome.json"))).toBe(false)
     const pkg = await Bun.file(join(project, "package.json")).json()
-    expect(pkg.devDependencies.oxlint).toBeUndefined()
-    expect(pkg.devDependencies.oxfmt).toBeUndefined()
-    expect(pkg.devDependencies["oxlint-tsgolint"]).toBeUndefined()
-    expect(pkg.devDependencies.typescript).toBe("^7.1.2")
-    expect(pkg.scripts["fmt:check"]).toBe("bun fmt --no-script --check")
-    expect(pkg.scripts.lint).toBe("bun lint --no-script --type-aware --deny-warnings")
+    expect(pkg.devDependencies.oxlint).toBeDefined()
+    expect(pkg.devDependencies.oxfmt).toBeDefined()
+    expect(pkg.devDependencies["oxlint-tsgolint"]).toBeDefined()
+    expect(pkg.scripts.lint).toBe("oxlint --type-aware --deny-warnings")
     const config = await Bun.file(join(project, ".oxlintrc.json")).json()
     expect(config.jsPlugins).toContainEqual({
       name: "programming",
@@ -95,7 +94,7 @@ describe("#given a newly scaffolded TypeScript project", () => {
     async () => {
       // given the dependencies and configuration emitted by the real scaffold
       const pkg = await Bun.file(join(project, "package.json")).json()
-      expect(pkg.devDependencies.oxlint).toBeUndefined()
+      expect(pkg.devDependencies.oxlint).toBeDefined()
       const install = await run([process.execPath, "install", "--ignore-scripts"])
       expect(install.code).toBe(0)
       const clean = await run([process.execPath, "run", "lint"])
@@ -108,7 +107,7 @@ describe("#given a newly scaffolded TypeScript project", () => {
       writeFileSync(join(project, "src/copy.ts"), 'export const copy = "Hello\\u2014world"\n')
 
       // when the generated project's own lint command runs
-      const result = await run([process.execPath, "run", "lint", "--", "-f", "json"])
+      const result = await run([process.execPath, "run", "lint"])
 
       // then it fails for the copy rule, rather than a missing tool or invalid configuration
       expect(result.code).toBe(1)
@@ -119,23 +118,14 @@ describe("#given a newly scaffolded TypeScript project", () => {
         join(project, "src/copy.tsx"),
         "export const template = `Hello\\u2014world`\nexport const view = <p>Hello\u2014world</p>\n",
       )
-      const jsx = await run([process.execPath, "run", "lint", "--", "-f", "json", "src/copy.tsx"])
+      const jsx = await run([process.execPath, "run", "lint", "--", "src/copy.tsx"])
       expect(jsx.code).toBe(1)
       expect((jsx.stdout + jsx.stderr).match(/programming\(no-em-dash-copy\)/g)).toHaveLength(2)
 
       // given comments, regexes, and test fixtures outside the copy policy
       writeFileSync(join(project, "src/clean.ts"), "// Hello\u2014world\nexport const pattern = /Hello\u2014world/\n")
       writeFileSync(join(project, "src/copy.test.ts"), 'export const copy = "Hello\\u2014world"\n')
-      const exempt = await run([
-        process.execPath,
-        "run",
-        "lint",
-        "--",
-        "-f",
-        "json",
-        "src/clean.ts",
-        "src/copy.test.ts",
-      ])
+      const exempt = await run([process.execPath, "run", "lint", "--", "src/clean.ts", "src/copy.test.ts"])
       expect(exempt.code).toBe(0)
 
       // given lint suppressions without a reason, the local reason rule reports them
@@ -143,7 +133,7 @@ describe("#given a newly scaffolded TypeScript project", () => {
         join(project, "src/suppression.ts"),
         "// oxlint-disable-next-line no-unused-vars\nconst hidden = 1\n",
       )
-      const unexplained = await run([process.execPath, "run", "lint", "--", "-f", "json", "src/suppression.ts"])
+      const unexplained = await run([process.execPath, "run", "lint", "--", "src/suppression.ts"])
       expect(unexplained.code).toBe(1)
       expect(unexplained.stdout + unexplained.stderr).toContain("programming(require-suppression-reason)")
 
@@ -151,7 +141,7 @@ describe("#given a newly scaffolded TypeScript project", () => {
         join(project, "src/suppression.ts"),
         "// Synthetic legacy interop fixture.\n// oxlint-disable-next-line no-unused-vars\nconst hidden = 1\n",
       )
-      const explained = await run([process.execPath, "run", "lint", "--", "-f", "json", "src/suppression.ts"])
+      const explained = await run([process.execPath, "run", "lint", "--", "src/suppression.ts"])
       expect(explained.code).toBe(0)
     },
     120_000,

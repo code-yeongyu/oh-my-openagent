@@ -215,7 +215,7 @@ describe("executeSync", () => {
     const toolContext = createToolContext()
     const recorder = createPromptAsyncRecorder()
     const args = {
-      subagent_type: "librarian",
+      subagent_type: "explore",
       description: "search docs",
       prompt: "find docs",
       run_in_background: false,
@@ -451,7 +451,7 @@ describe("executeSync", () => {
       throw new Error("network exploded")
     })
     const args = {
-      subagent_type: "librarian",
+      subagent_type: "explore",
       description: "generic failure",
       prompt: "find docs",
       run_in_background: false,
@@ -480,7 +480,7 @@ describe("executeSync", () => {
       throw new Error("JSON Parse error: Unexpected EOF")
     })
     const args = {
-      subagent_type: "librarian",
+      subagent_type: "explore",
       description: "ambiguous prompt",
       prompt: "find docs",
       run_in_background: false,

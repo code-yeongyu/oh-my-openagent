@@ -22,10 +22,12 @@ async function runSupervisor(runDir: string): Promise<void> {
     taskkillTree,
   } = await import("./supervisor-process-identity")
   const { publishRunOutcome } = await import("./run-outcome-publication")
+  const { supervisorDeadline } = await import("./supervisor-deadline")
   const { admitSupervisor } = await import("./supervisor-admission")
   const launchPath = join(runDir, "launch.json")
   const ledgerPath = join(runDir, "ledger.json")
   const { manifest, lease } = await admitSupervisor(runDir)
+  const deadline = supervisorDeadline(runDir, manifest)
   const platform = getSupervisorRuntimePlatform()
   let childPid: number | undefined
   let requestGroupSignal: ((signal: NodeJS.Signals) => void) | undefined
@@ -128,6 +130,7 @@ async function runSupervisor(runDir: string): Promise<void> {
         finishHardKill(undefined)
       }, manifest.terminationGraceMs)
       cancelKill = () => clearTimeout(graceKill)
+      deadline.record()
       if (platform === "win32") recordSupervisorGracefulDeadline(bootstrapPid)
       else requestGroupSignal?.("SIGTERM")
     })
@@ -143,12 +146,10 @@ async function runSupervisor(runDir: string): Promise<void> {
   closeSync(stderrFd)
   maybeKillAt("after-child-exit")
 
-  // Record the timeout from whether the deadline instant was actually reached, not from which
-  // process's deadline callback happened to run first: the bootstrap's own enforcement can end
-  // the child before the supervisor's callback fires, and the cancels above would otherwise
-  // erase a deadline that was in fact exceeded.
+  // The bootstrap can enforce the deadline and exit before our own timer ever runs.
   const clockNow = readSupervisorClockNow()
-  const deadlineReached = timedOut || (Number.isFinite(clockNow) && clockNow >= manifest.hardDeadlineAt)
+  const deadlineReached =
+    timedOut || (Number.isFinite(clockNow) && clockNow >= manifest.hardDeadlineAt) || deadline.fired()
   // If the pipe was lost after the atomic write, keep the model's status, not the
   // bootstrap's exit code or the signal that ended the group.
   const recordedExit =
