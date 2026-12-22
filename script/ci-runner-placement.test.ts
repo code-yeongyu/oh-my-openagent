@@ -381,6 +381,7 @@ const HOSTED_ALLOWED: Readonly<Record<string, string>> = {
   "computer-live-windows-full.yml/host windows-latest": WINDOWS,
   "computer-live-windows-full.yml/session windows-latest": WINDOWS,
   "computer-live-windows-lease.yml/input-guard windows-latest": WINDOWS,
+  "computer-live-windows-lease.yml/foreground windows-latest": WINDOWS,
   "computer-live-windows-lease.yml/lease windows-11-arm": WINDOWS,
   "computer-live-windows-lease.yml/lease windows-latest": WINDOWS,
   "computer-live-windows-lease.yml/placement-reader windows-latest": WINDOWS,

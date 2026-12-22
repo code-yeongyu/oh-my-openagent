@@ -1,7 +1,7 @@
 import { log } from "@oh-my-opencode/utils"
 
 import { socketAcceptsConnection } from "./busy-host"
-import { askHost, isRecord, type HostReply } from "./host-request"
+import { askHostWithIdentity, isRecord, type HostReply } from "./host-request"
 import { probeWithEngine } from "./session-transport"
 import { resolveRpcSocketTransport } from "./socket-client"
 
@@ -50,25 +50,51 @@ async function endpointAcceptsConnection(socket: string): Promise<boolean> {
  * `list_sessions` and drops `include_workers`, so every task child would read as gone - and a live
  * child that reads as gone is claimed by the next omo session that reconciles the store (#8932).
  */
-export async function liveSessionPaths(socket: string, keyRoot: string | undefined): Promise<readonly string[]> {
+export type LiveSessionListing = {
+  readonly paths: readonly string[]
+  readonly instanceId?: string
+}
+
+/**
+ * Queries `list_sessions { include_workers: true }` together with the serving daemon's `instanceId`
+ * on the SAME authenticated socket connection (#17632), so callers cannot observe a generation swap
+ * between checking who answered and reading the live session table.
+ */
+export async function liveSessionListing(socket: string, keyRoot: string | undefined): Promise<LiveSessionListing> {
   // With no key root named the host cannot be proven: the listing fails, which the lifecycle reads as "could not ask".
   if (keyRoot === undefined)
     throw new Error(`no key root is named for the host on ${socket}; its sessions are not listed`)
-  const reply = await askDaemon(socket, { id: LIST_REQUEST_ID, type: "list_sessions", include_workers: true }, keyRoot)
-  if (reply === undefined) {
+  const answered = await askDaemonWithIdentity(
+    socket,
+    { id: LIST_REQUEST_ID, type: "list_sessions", include_workers: true },
+    keyRoot,
+  )
+  if (answered === undefined) {
     log("senpi-task daemon session list failed", { socket })
     throw new Error(`list_sessions failed on ${socket}`)
   }
-  const sessions = reply.sessions
+  const sessions = answered.data.sessions
   if (!Array.isArray(sessions)) throw new Error(`list_sessions on ${socket} answered without a session list`)
-  return sessions.flatMap((row: unknown) =>
+  const paths = sessions.flatMap((row: unknown) =>
     isRecord(row) && typeof row.sessionPath === "string" ? [row.sessionPath] : [],
   )
+  return { paths, ...(answered.instanceId === undefined ? {} : { instanceId: answered.instanceId }) }
+}
+
+export async function liveSessionPaths(socket: string, keyRoot: string | undefined): Promise<readonly string[]> {
+  return (await liveSessionListing(socket, keyRoot)).paths
 }
 
 // A refusal answers undefined, exactly like no answer: both mean "holds nothing we can see".
-async function askDaemon(socket: string, request: HostReply, keyRoot: string): Promise<HostReply | undefined> {
-  const reply = await askHost(socket, request, LIST_TIMEOUT_MS, { keyRoot })
-  if (reply?.success !== true) return undefined
-  return isRecord(reply.data) ? reply.data : {}
+async function askDaemonWithIdentity(
+  socket: string,
+  request: HostReply,
+  keyRoot: string,
+): Promise<{ readonly data: HostReply; readonly instanceId?: string } | undefined> {
+  const answered = await askHostWithIdentity(socket, request, LIST_TIMEOUT_MS, { keyRoot })
+  if (answered?.reply.success !== true) return undefined
+  return {
+    data: isRecord(answered.reply.data) ? answered.reply.data : {},
+    ...(answered.instanceId === undefined ? {} : { instanceId: answered.instanceId }),
+  }
 }

@@ -452,6 +452,32 @@ const faults = {
       "admitEval",
     ],
   ],
+  "computer-win32-foreground-lease": [
+    [
+      '  if (front === "origin") {\n    front = "target"\n    phase = "switching"\n  } else {\n    phase = "refused"\n  }',
+      '  front = "target"\n  phase = "switching"',
+      "theUsersWindowStaysInFront",
+      "activate",
+    ],
+    [
+      '  if (front === "target") front = "origin"\n  phase = "refused"',
+      '  phase = "refused"',
+      "aRefusedEntryLeavesNothingBehind",
+      "giveBack",
+    ],
+    [
+      '  if (phase !== "releasing") return\n  down = false',
+      '  if (phase !== "releasing") return',
+      "nothingIsDraggedBack",
+      "pointerBack",
+    ],
+    [
+      '  if (front === "target") {\n    front = "origin"\n    desktop = "home"\n  }',
+      '  front = "origin"\n  desktop = "home"',
+      "theUsersWindowStaysInFront",
+      "takeBack",
+    ],
+  ],
 }
 
 const { models } = JSON.parse(readFileSync("specs/tla/manifest.json", "utf8"))

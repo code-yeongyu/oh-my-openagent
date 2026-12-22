@@ -482,6 +482,15 @@
       "description": "Windows capture replaces a faulted Direct3D device and closes every capture session it opens"
     },
     {
+      "id": "computer-win32-foreground-lease",
+      "spec": "specs/tla/computer-win32-foreground-lease.tla.ts",
+      "watch": [
+        "crates/omo-computer-backend-win32/src/foreground/lease.rs",
+        "crates/omo-computer-backend-win32/src/foreground/input.rs"
+      ],
+      "description": "A Windows foreground lease gives back the window, desktop, pointer and held input, and never takes them from the user"
+    },
+    {
       "id": "ulw-loop-continuation-steer",
       "spec": "specs/tla/ulw-loop-continuation-steer.tla.ts",
       "watch": [
