@@ -6,6 +6,7 @@ Native Senpi skills, written directly against the Senpi tool surface. `plugin/sc
 
 | Skill | Role |
 |-------|------|
+| `computer-use/` | The `computer` eval global. Generated from `packages/omo-computer-prelude/skill/SKILL.md` by that package's `generate:skill`; do not edit it here. Not registered yet: `native-skill-sources.mjs` gets its entry when the eval binding ships. |
 | `give-me-tips/` | Explains a Senpi or OmO tip after checking it against the product's own tip list. |
 | `hyperplan/` | Adversarial cross-critique planning. |
 | `init-deep/` | Generates the AGENTS.md hierarchy with a workflow of `quick` scanners and `unspecified-high` writers. Overrides the shared-pool skill. |

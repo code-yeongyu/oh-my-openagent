@@ -113,6 +113,13 @@ const BUNDLES = [
     regenerate: ["bun", "run", "--cwd", "packages/omo-computer-prelude", "generate"],
   },
   {
+    bundle: /^packages\/omo-senpi\/skills\/computer-use\/SKILL\.md$/,
+    producer: "packages/omo-computer-prelude/scripts/generate-skill.ts",
+    sources: [/^packages\/omo-computer-prelude\//],
+    check: "packages/omo-computer-prelude/test/skill.test.ts",
+    regenerate: ["bun", "run", "--cwd", "packages/omo-computer-prelude", "generate:skill"],
+  },
+  {
     bundle: /^packages\/senpi-desktop-prelude\/src\/assets\.generated\.json$/,
     producer: "packages/senpi-desktop-prelude/scripts/generate-assets.ts",
     sources: [/^packages\/senpi-desktop-prelude\//],
