@@ -134,6 +134,69 @@ fn opened(extra: &str, open: &str) -> Session {
     session
 }
 
+#[test]
+fn an_app_handle_is_a_target_until_it_is_released() {
+    let mut session = opened(
+        r#","ax":{"101":{"role":"window","title":"t"}}"#,
+        r#"{"reportMode":"object"}"#,
+    );
+    let mut ask = |method: &str, params: Value| {
+        call(
+            &mut session,
+            &json!({ "jsonrpc": "2.0", "id": 3, "method": method, "params": params }).to_string(),
+        )
+    };
+    let app = ask("apps.get", json!({ "name": "Notes", "callId": "k" }));
+    let id = app["result"]["id"].clone();
+    let typed = ask("typeText", json!({ "target": id, "text": "a" }));
+    assert_eq!(typed["result"]["delivered"], json!({ "count": 1, "of": 1 }));
+    let waited = ask(
+        "waitFor",
+        json!({ "target": id, "predicate": { "settle": { "quietMs": 0 } } }),
+    );
+    assert_eq!(waited["result"]["outcome"], json!("pending"));
+    assert_eq!(
+        ask("apps.release", json!({ "callId": "k" }))["result"],
+        Value::Null
+    );
+    let gone = ask("observe", json!({ "target": id }));
+    assert_eq!(gone["error"]["data"]["code"], json!("InvalidTarget"));
+    let window = ask("observe", json!({ "target": "101" }));
+    assert!(window["result"]["tree"].is_string(), "{window}");
+}
+
+#[test]
+fn an_ambiguous_app_name_answers_its_candidates_on_the_wire() {
+    let twins = r#"{"windows":[
+        {"id":"1","title":"a","app":"Safari","pid":7,"x":0,"y":0,"width":8,"height":6,"focused":true,"elevated":null},
+        {"id":"2","title":"b","app":"Safari","pid":7,"x":0,"y":0,"width":8,"height":6,"focused":false,"elevated":null}]}"#;
+    let sink = RecordingSink::default();
+    let scenario = FakeScenario::from_json(twins).expect("scenario");
+    let backend = FakeBackend::with_parts(scenario, FakeClock::default(), sink.clone())
+        .with_stop_path(omo_computer_backend_fake::StopPathScript::Live);
+    let mut session = Session::new(Box::new(backend));
+    for line in [
+        r#"{"jsonrpc":"2.0","id":1,"method":"session.open","params":{"reportMode":"object"}}"#,
+        r#"{"jsonrpc":"2.0","id":2,"method":"stopPath.start","params":{}}"#,
+    ] {
+        call(&mut session, line);
+    }
+    let reply = call(
+        &mut session,
+        r#"{"jsonrpc":"2.0","id":3,"method":"apps.get","params":{"name":"Safari"}}"#,
+    );
+    let data = &reply["error"]["data"];
+    assert_eq!(data["reason"], json!("ambiguous"));
+    let ids: Vec<&Value> = data["candidates"]
+        .as_array()
+        .expect("a list")
+        .iter()
+        .map(|row| &row["id"])
+        .collect();
+    assert_eq!(ids, ["1", "2"]);
+    assert!(sink.is_empty(), "{:?}", sink.lines());
+}
+
 const LOCKED: &str = r#","session_timeline":[{"t_ms":0,"screen_locked":true}]"#;
 const INTERRUPTED: &str =
     r#","typing_unit_ms":10,"user_input_timeline":[{"t_ms":25,"pid":4242,"kind":"key"}]"#;

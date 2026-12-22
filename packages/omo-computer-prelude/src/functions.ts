@@ -10,17 +10,21 @@ type Action =
       readonly include_screenshot?: boolean
     }
 
-interface Bridge<Call, Batch> {
-  computer(input: {
-    readonly action: "call"
-    readonly chain: readonly { readonly method: string; readonly args: readonly (string | number)[] }[]
-  }): Promise<Call>
-  computer_actions(input: {
-    readonly action: "batch"
-    readonly target: string
-    readonly actions: readonly Action[]
-  }): Promise<Batch>
+interface ObserveOptions {
+  /** The generation of an observation you still have: the answer is a diff when one is shorter and lossless. */
+  readonly since?: number
+  /** Only the elements that match, each with its ancestors. */
+  readonly query?: string
+  /** How long the window must be quiet first, and how long to wait for that. */
+  readonly settle?: { readonly quietMs?: number; readonly timeoutMs?: number }
 }
+type Argument = string | number | ObserveOptions | { readonly window: string }
+type Request =
+  | {
+      readonly action: "call"
+      readonly chain: readonly { readonly method: string; readonly args: readonly Argument[] }[]
+    }
+  | { readonly action: "batch"; readonly target: string; readonly actions: readonly Action[] }
 
 /** Error receipts carry freshness, not screen contents. Read explicitly for the full observation. */
 function stopObservation(value: unknown): { readonly generation: number } | null {
@@ -38,6 +42,8 @@ export class ComputerCellStopped extends Error {
   readonly toolCallId: unknown
   readonly reports: unknown
   readonly auditIds: unknown
+  /** The apps the engine did not take back: their windows stay reserved for a few seconds. */
+  readonly unreleased: unknown
 
   constructor(stop: unknown, receipt: object) {
     super("Computer cell stopped")
@@ -49,42 +55,97 @@ export class ComputerCellStopped extends Error {
     this.toolCallId = "toolCallId" in receipt ? receipt.toolCallId : null
     this.reports = "reports" in receipt ? receipt.reports : null
     this.auditIds = "auditIds" in receipt ? receipt.auditIds : null
+    this.unreleased = "unreleased" in receipt ? receipt.unreleased : null
+  }
+}
+
+/** A call that did not do what it was asked, with the receipt of what it did before it ended. */
+class ComputerError extends Error {
+  readonly code: unknown
+  readonly reason: unknown
+  readonly step: unknown
+  readonly report: unknown
+  readonly reports: unknown
+  readonly auditIds: unknown
+  readonly disposition: unknown
+  readonly observation: ReturnType<typeof stopObservation>
+  /** The windows or apps an ambiguous name fits. Name one of them. */
+  readonly candidates: unknown
+  /** The apps the engine did not take back: their windows stay reserved for a few seconds. */
+  readonly unreleased: unknown
+  readonly toolCallId: unknown
+
+  constructor(failure: object, receipt: object) {
+    const fields: Readonly<Record<string, unknown>> = { ...receipt, ...failure }
+    super(String(fields.message ?? fields.code))
+    this.name = "ComputerError"
+    this.code = fields.code
+    this.reason = fields.reason ?? null
+    this.step = fields.step ?? null
+    this.report = fields.report ?? null
+    this.reports = fields.reports ?? null
+    this.auditIds = fields.auditIds ?? null
+    this.disposition = fields.disposition ?? null
+    this.observation = stopObservation(fields.observation)
+    this.candidates = fields.candidates ?? null
+    this.unreleased = fields.unreleased ?? null
+    this.toolCallId = fields.toolCallId ?? null
   }
 }
 
 function checked<T>(receipt: T): T {
-  if (receipt && typeof receipt === "object" && "stop" in receipt && receipt.stop != null) {
-    throw new ComputerCellStopped(receipt.stop, receipt)
+  if (!receipt || typeof receipt !== "object") return receipt
+  if ("stop" in receipt && receipt.stop != null) throw new ComputerCellStopped(receipt.stop, receipt)
+  if ("failure" in receipt && receipt.failure && typeof receipt.failure === "object") {
+    throw new ComputerError(receipt.failure, receipt)
   }
   return receipt
 }
 
-/** Bind functions in the existing kernel. The bridge owns the tool call and its receipt. */
-export function createComputerPrelude<Call, Batch>(tool: Bridge<Call, Batch>) {
-  function call(method: string, args: (string | number)[], id?: string) {
+function appOf(receipt: unknown): { readonly id: string } {
+  const app = receipt && typeof receipt === "object" && "value" in receipt ? receipt.value : null
+  if (!app || typeof app !== "object" || !("id" in app) || typeof app.id !== "string") {
+    throw new TypeError("getApp returned no app")
+  }
+  return { ...app, id: app.id }
+}
+
+/** Bind functions in the existing kernel. `send` is the host's one entry; it owns the call ID and the receipt. */
+export function createComputerPrelude<Receipt>(send: (request: Request) => Promise<Receipt>) {
+  function call(method: string, args: Argument[], id?: string) {
     const prefix = id === undefined ? [] : [{ method: "window", args: [id] }]
-    return tool.computer({ action: "call", chain: [...prefix, { method, args }] }).then(checked)
+    return send({ action: "call", chain: [...prefix, { method, args }] }).then(checked)
   }
 
   function helpers(id?: string) {
-    function targeted(method: string, ...args: (string | number)[]) {
+    function targeted(method: string, ...args: Argument[]) {
       return call(method, id === undefined ? ["desktop", ...args] : args, id)
     }
     return {
       screenshot: () => targeted("screenshot"),
-      observe: () => targeted("observe"),
+      observe: (options?: ObserveOptions) => targeted("observe", ...(options === undefined ? [] : [options])),
       click: (x: number, y: number, button: Button = "left") => targeted("click", x, y, button),
       doubleClick: (x: number, y: number, button: Button = "left") => targeted("doubleClick", x, y, button),
       type: (text: string) => targeted("type", text),
-      batch: (actions: readonly Action[]) =>
-        tool.computer_actions({ action: "batch", target: id ?? "desktop", actions }).then(checked),
+      batch: (actions: readonly Action[]) => send({ action: "batch", target: id ?? "desktop", actions }).then(checked),
     }
   }
 
   return {
     ...helpers(),
+    ComputerCellStopped,
+    ComputerError,
     capabilities: () => call("capabilities", []),
     displays: () => call("displays", []),
+    /**
+     * The app with this exact name or app key: its handle, first `observation` and `tips`, with the window helpers.
+     * It is opened in the background when it has no window. The handle lasts for this turn.
+     */
+    async getApp(name: string, options?: { readonly window: string }) {
+      const receipt = await call("getApp", [name, ...(options === undefined ? [] : [options])])
+      const app = appOf(receipt)
+      return { ...app, receipt, ...helpers(app.id) }
+    },
     window(id: string) {
       if (typeof id !== "string" || !id.trim()) throw new TypeError("Expected window ID")
       return helpers(id)
