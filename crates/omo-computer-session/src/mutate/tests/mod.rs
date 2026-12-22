@@ -229,6 +229,12 @@ impl Backend for Probe {
         self.inner.stop_listener()
     }
 
+    fn foreground(
+        &mut self,
+    ) -> Option<&mut dyn omo_computer_core::backend::foreground::Foreground> {
+        self.inner.foreground()
+    }
+
     fn probe_permissions(&self) -> PermissionProbe {
         self.inner.probe_permissions()
     }
