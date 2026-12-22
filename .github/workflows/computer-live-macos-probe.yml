@@ -4,9 +4,9 @@ on:
   workflow_dispatch:
     inputs:
       probe:
-        description: "spaces: synthetic placement replay only; spaces-live: manual Spaces probe with sanitized TSV artifact only; live: existing live probe suite"
+        description: "spaces: synthetic placement replay only; spaces-live: manual Spaces probe with sanitized TSV artifact only; space-placement: the macOS backend's Space placement on the Spaces fixture; live: existing live probe suite"
         type: choice
-        options: [live, spaces, spaces-live]
+        options: [live, spaces, spaces-live, space-placement]
         default: live
         required: true
   pull_request:
@@ -129,6 +129,29 @@ jobs:
           name: hosted-macos-spaces-ledger-${{ matrix.os }}
           path: ${{ runner.temp }}/p1-spaces-live-ledger-*/spaces.${{ matrix.os }}.tsv
           if-no-files-found: error
+
+      - name: Accept the backend's Space placement (manual opt-in)
+        if: github.event_name == 'workflow_dispatch' && inputs.probe == 'space-placement'
+        shell: bash
+        env:
+          PROBE_IMAGE: ${{ matrix.os }}
+        run: |
+          set -euo pipefail
+          test "$RUNNER_ENVIRONMENT" = github-hosted
+          toolchain=$(sed -n 's/^channel *= *"\(.*\)"/\1/p' rust-toolchain.toml)
+          rustup toolchain install "$toolchain" --profile minimal --component clippy
+          rustup default "$toolchain"
+          cargo clippy -p omo-computer-backend-macos --all-targets --locked -- -D warnings
+          cargo test -p omo-computer-backend-macos --locked
+          OMO_SPACES_SCRATCH=$(mktemp -d "$RUNNER_TEMP/space-placement.XXXXXX")
+          trap 'rm -rf "$OMO_SPACES_SCRATCH"' EXIT
+          export OMO_SPACES_SCRATCH OMO_SPACES_FIXTURE="$OMO_SPACES_SCRATCH/fixture"
+          probes=script/qa/computer/probes
+          xcrun swiftc -j 2 -o "$OMO_SPACES_FIXTURE" "$probes"/hosted-macos-live/{accessibility,capture,output,symbols}.swift "$probes"/hosted-macos-spaces-{fixture,read}.swift
+          cargo test -p omo-computer-backend-macos --locked --test space_placement_live -- --ignored --exact --nocapture a_window_behind_a_full_screen_space_is_on_another_space 2>&1 | tee "$OMO_SPACES_SCRATCH/log"
+          rows=$(grep -o 'ROW.*' "$OMO_SPACES_SCRATCH/log")
+          printf '### Space placement (%s)\n\n```text\n%s\n```\n' "$PROBE_IMAGE" "$rows" >>"$GITHUB_STEP_SUMMARY"
+          test "$(wc -l <<<"$rows")" -eq 3
 
       - name: Probe live accessibility, input and capture
         if: inputs.probe == 'live'
