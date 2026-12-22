@@ -1,6 +1,6 @@
 import type { Subprocess } from "bun"
 
-export class EngineRefusal extends Error {
+class EngineRefusal extends Error {
   readonly code: string
   constructor(code: string, message: string) {
     super(message)

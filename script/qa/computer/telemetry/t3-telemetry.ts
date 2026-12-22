@@ -184,9 +184,9 @@ const closeDir = join(dir, "close")
 const eofDir = join(dir, "eof")
 const scenarioPath = join(dir, "scenario.json")
 writeFileSync(scenarioPath, JSON.stringify(SCENARIO))
-const binary = values.engine ?? process.env.OMO_COMPUTER_ENGINE_BIN ?? engineBinary(undefined)
 
-try {
+async function check(): Promise<void> {
+  const binary = values.engine ?? process.env.OMO_COMPUTER_ENGINE_BIN ?? engineBinary(undefined)
   const main = await runOnce(binary, scenarioPath, mainDir, driveMain)
   if (values.negative === "window-title") {
     const rejected = `${main.rotated}${main.active}${JSON.stringify({ kind: "lease_end", reason: "released", title: "Untitled - Notes" })}\n`
@@ -198,7 +198,7 @@ try {
     }
     if (message === "") throw new Error("negative control window-title unexpectedly passed the schema")
     console.log(`NEGATIVE_CONTROL=window-title rejected: ${message}`)
-    process.exit(0)
+    return
   }
   if (values.negative !== undefined) throw new Error(`unknown negative control ${values.negative}`)
 
@@ -234,6 +234,10 @@ try {
   console.log(
     `T3_TELEMETRY_PASS lease_ends=4 bounded=true close=1 eof=1 active_bytes=${activeBytes} rotated_bytes=${rotatedBytes} observations=${observations.length}`,
   )
+}
+
+try {
+  await check()
 } finally {
   rmSync(dir, { recursive: true, force: true })
 }
