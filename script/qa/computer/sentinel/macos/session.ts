@@ -38,6 +38,12 @@ const numberField = (line: ControlLine, field: string): number => {
   return value
 }
 
+export function receiptsOf(error: unknown): string[] {
+  return error instanceof Error && "receipts" in error && Array.isArray(error.receipts)
+    ? error.receipts.map(String)
+    : []
+}
+
 export class MacSession {
   readonly events: SentinelEvent[] = []
   private readonly protocolFaults: string[] = []
@@ -89,8 +95,7 @@ export class MacSession {
       await session.untilConsoleLost(session.launch(options))
       return session
     } catch (error) {
-      await session.close()
-      throw error
+      throw await session.closeAfter(error)
     }
   }
 
@@ -121,7 +126,7 @@ export class MacSession {
   }
 
   nextEvent(match: (event: SentinelEvent) => boolean, timeoutMs: number, what: string): Promise<SentinelEvent> {
-    return new Promise((resolve, reject) => {
+    const awaited = new Promise<SentinelEvent>((resolve, reject) => {
       const timer = setTimeout(() => {
         this.eventWaiters.delete(waiter)
         reject(new Error(`waited ${timeoutMs} ms for ${what}, never came`))
@@ -134,6 +139,9 @@ export class MacSession {
       }
       this.eventWaiters.add(waiter)
     })
+    // As in Helper.next: a run that ended first leaves this wait unawaited.
+    awaited.catch(() => undefined)
+    return awaited
   }
 
   private need(helper: Helper | undefined, role: string): Helper {
@@ -206,9 +214,30 @@ export class MacSession {
     }
   }
 
+  private async stopHelpers(): Promise<{ failures: string[]; procs: string }> {
+    const failures: string[] = []
+    const stop = async (helper: Helper): Promise<void> => {
+      try {
+        await helper.stop()
+      } catch (error) {
+        failures.push(`${helper.role}: ${error instanceof Error ? error.message : String(error)}`)
+      }
+    }
+    await Promise.all(this.helpers.map(stop))
+    const alive = this.helpers.filter((helper) => helper.alive()).map((helper) => helper.role)
+    return { failures, procs: `procs ${alive.length}${alive.length === 0 ? "" : ` (${alive.join(",")})`}` }
+  }
+
   async close(): Promise<string[]> {
-    await Promise.all(this.helpers.map((helper) => helper.stop()))
-    const alive = this.helpers.filter((helper) => helper.alive())
-    return [`procs ${alive.length}${alive.length === 0 ? "" : ` (${alive.map((helper) => helper.role).join(",")})`}`]
+    const { failures, procs } = await this.stopHelpers()
+    if (failures.length > 0) throw new Error(`cleanup failed: ${failures.join("; ")}`)
+    return [procs]
+  }
+
+  /** Closes a run that `cause` already ended and returns that cause; a cleanup that fails only adds to its receipts. */
+  async closeAfter(cause: unknown): Promise<Error & { receipts: string[] }> {
+    const { failures, procs } = await this.stopHelpers()
+    const receipts = [...failures.map((failure) => `cleanup FAILED: ${failure}`), procs]
+    return Object.assign(cause instanceof Error ? cause : new Error(String(cause)), { receipts })
   }
 }

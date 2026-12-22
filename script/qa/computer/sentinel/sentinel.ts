@@ -11,6 +11,7 @@ import { join } from "node:path"
 
 import { buildHelpers } from "./macos/build.ts"
 import { runSelfTest } from "./macos/selftest.ts"
+import { receiptsOf } from "./macos/session.ts"
 import { ensureSecondSpace } from "./macos/spaces.ts"
 import { SIGNALS, type Signal } from "./summary.ts"
 
@@ -80,6 +81,7 @@ async function main(argv: readonly string[]): Promise<number> {
   }
   const runDir = mkdtempSync(join(tmpdir(), "omo-sentinel-"))
   let receipts: readonly string[] = []
+  let exitCode = 1
   try {
     const helpers = await buildHelpers(runDir)
     const outcome = await runSelfTest({
@@ -91,17 +93,20 @@ async function main(argv: readonly string[]): Promise<number> {
       ...(cli.drop === undefined ? {} : { drop: cli.drop }),
     })
     receipts = outcome.receipts
-    return outcome.exitCode
+    exitCode = outcome.exitCode
   } catch (error) {
-    if (error instanceof Error && "receipts" in error && Array.isArray(error.receipts))
-      receipts = error.receipts.map(String)
+    receipts = receiptsOf(error)
     console.error(`sentinel: ${error instanceof Error ? error.message : String(error)}`)
-    return 1
-  } finally {
-    rmSync(runDir, { recursive: true, force: true })
-    for (const receipt of receipts) console.log(receipt)
-    console.log(`dir REMOVED ${runDir}`)
   }
+  for (const receipt of receipts) console.log(receipt)
+  try {
+    rmSync(runDir, { recursive: true, force: true })
+    console.log(`dir REMOVED ${runDir}`)
+  } catch (error) {
+    console.log(`dir NOT REMOVED ${runDir}: ${error instanceof Error ? error.message : String(error)}`)
+    if (exitCode === 0) exitCode = 1
+  }
+  return exitCode
 }
 
 if (import.meta.main) process.exit(await main(process.argv.slice(2)))

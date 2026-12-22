@@ -15,7 +15,7 @@ import {
 import { dialogHits, SIGNALS, type Signal } from "../summary.ts"
 import { withSentinel } from "../with-sentinel.ts"
 import { plant } from "./plants.ts"
-import { type HelperPaths, MacSession } from "./session.ts"
+import { type HelperPaths, MacSession, receiptsOf } from "./session.ts"
 
 type SelfTestOptions = {
   readonly helpers: HelperPaths
@@ -136,12 +136,12 @@ export async function runSelfTest(options: SelfTestOptions): Promise<{ exitCode:
       },
     })
     return { exitCode: await judge(session, options), receipts: await session.close() }
-  } catch (error) {
-    const receipts = (await session?.close()) ?? []
+  } catch (caught) {
+    const error = session === undefined ? caught : await session.closeAfter(caught)
     if (error instanceof OffConsoleError || error instanceof ConsoleLostError) {
       console.log(`sentinel: ${error.message}`)
-      return { exitCode: 2, receipts }
+      return { exitCode: 2, receipts: receiptsOf(error) }
     }
-    throw Object.assign(error instanceof Error ? error : new Error(String(error)), { receipts })
+    throw error
   }
 }

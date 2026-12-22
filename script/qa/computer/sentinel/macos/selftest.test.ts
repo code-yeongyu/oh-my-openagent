@@ -41,15 +41,20 @@ beforeAll(() => {
 })
 afterAll(() => rmSync(dir, { recursive: true, force: true }))
 
-async function selfTest(held: "held" | "lost", setUpSpaces: (session: MacSession) => Promise<string>) {
+const REFUSAL = "sentinel: refusing to start: its login session does not hold the console; nothing was posted"
+
+// The native check's answer from a session off the console, by a process that closed its input and has not exited yet.
+const DEAF = `exec 0<&-
+echo '{"ctl":"console","console":{"readable":true,"onConsole":false,"loginDone":true,"screenLocked":false}}'
+exec sleep 60`
+
+async function selfTest(held: "held" | "lost" | "deaf", setUpSpaces: (session: MacSession) => Promise<string>) {
   const journal = join(dir, `${crypto.randomUUID()}.log`)
   appendFileSync(journal, "")
   const fake = (role: string): string => {
     const path = join(dir, role)
-    writeFileSync(
-      path,
-      `#!/bin/sh\nexec '${process.execPath}' '${join(dir, "fake.mjs")}' ${role} '${journal}' ${held} "$@"\n`,
-    )
+    const run = `exec '${process.execPath}' '${join(dir, "fake.mjs")}' ${role} '${journal}' ${held} "$@"`
+    writeFileSync(path, `#!/bin/sh\n${held === "deaf" ? DEAF : run}\n`)
     chmodSync(path, 0o755)
     return path
   }
@@ -86,11 +91,40 @@ describe.skipIf(process.platform === "win32")("the self-test and the console", (
       return "2"
     })
     expect(outcome.exitCode).toBe(2)
-    expect(lines).toEqual([
-      "sentinel: refusing to start: its login session does not hold the console; nothing was posted",
-    ])
+    expect(lines).toEqual([REFUSAL])
     expect(setUp).toBe(false)
     expect(journal).toEqual(["typist --console"])
+  })
+
+  test("the refusal survives a check that closed its input before its exit is seen", async () => {
+    const stop = Helper.prototype.stop
+    const stopping = spyOn(Helper.prototype, "stop").mockImplementation(function (this: Helper) {
+      const stopped = stop.call(this)
+      process.kill(this.pid)
+      return stopped
+    })
+    try {
+      const { outcome, lines } = await selfTest("deaf", async () => "2")
+      expect(lines).toEqual([REFUSAL])
+      expect(outcome).toEqual({ exitCode: 2, receipts: ["procs 0"] })
+    } finally {
+      stopping.mockRestore()
+    }
+  })
+
+  test("a cleanup that fails is reported next to the refusal, never instead of it", async () => {
+    const stop = Helper.prototype.stop
+    const stopping = spyOn(Helper.prototype, "stop").mockImplementation(async function (this: Helper) {
+      await stop.call(this)
+      throw new Error("stop broke")
+    })
+    try {
+      const { outcome, lines } = await selfTest("lost", async () => "2")
+      expect(lines).toEqual([REFUSAL])
+      expect(outcome).toEqual({ exitCode: 2, receipts: ["cleanup FAILED: console check: stop broke", "procs 0"] })
+    } finally {
+      stopping.mockRestore()
+    }
   })
 
   test("a console lost during a trial stops the run at once with one line naming the cause", async () => {
