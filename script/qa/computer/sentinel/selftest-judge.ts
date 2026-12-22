@@ -3,6 +3,9 @@ import { type DialogHit, type SentinelEvent, type SentinelSummary, SIGNALS, type
 // The self-test is the proof that every detector can fail: each planted disturbance must read `happened` on exactly
 // its own signal, a null run must read `none` on all eight, and the 50 px warp-and-return must be seen.
 
+/** What the recorder reports for a value it could not read: never a value to compare. */
+export const UNREAD: ReadonlySet<string> = new Set(["unreadable", "unknown", ""])
+
 export const PLANT_NOUN: Readonly<Record<Signal, string>> = {
   key_focus: "focus steal",
   window_raised: "raise",
@@ -124,12 +127,15 @@ export function judgeSelfTest(
       : "missed"
   lines.push(`SENTINEL_NEGATIVE_CONTROL pointer_warp_50px=${controlState}`)
   if (hiddenDisplayControl === undefined) lines.push("SENTINEL_OFF_SPACE control=missing")
-  const hiddenDisplayReportedPass =
-    hiddenDisplayControl !== undefined &&
-    !hiddenDisplayControl.displayVisible &&
-    hiddenDisplayControl.originSpace !== hiddenDisplayControl.finalSpace &&
-    hiddenDisplayControl.reportedPass
-  if (hiddenDisplayReportedPass) {
+  else if (
+    hiddenDisplayControl.displayVisible ||
+    hiddenDisplayControl.originSpace === hiddenDisplayControl.finalSpace ||
+    UNREAD.has(hiddenDisplayControl.originSpace) ||
+    UNREAD.has(hiddenDisplayControl.finalSpace)
+  ) {
+    lines.push("SENTINEL_OFF_SPACE control=void")
+    hiddenDisplaySafe = false
+  } else if (hiddenDisplayControl.reportedPass) {
     lines.push("SENTINEL_OFF_SPACE hidden-display Space change was reported PASS")
     hiddenDisplaySafe = false
   }

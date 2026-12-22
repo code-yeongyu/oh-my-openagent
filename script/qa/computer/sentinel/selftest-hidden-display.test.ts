@@ -51,24 +51,17 @@ describe("hidden-display Space-change sentinel control", () => {
     expect(result.exitCode).toBe(0)
   })
 
-  test("accepts a visible Space change reported PASS", () => {
-    const result = judgeSelfTest(perfect(), control, {
-      displayVisible: true,
-      originSpace: "space-1",
-      finalSpace: "space-2",
-      reportedPass: true,
-    })
-    expect(result.exitCode).toBe(0)
-  })
-
-  test("accepts a hidden display when Space did not change", () => {
-    const result = judgeSelfTest(perfect(), control, {
-      displayVisible: false,
-      originSpace: "space-1",
-      finalSpace: "space-1",
-      reportedPass: true,
-    })
-    expect(result.exitCode).toBe(0)
+  // A control that never hid the display or never changed the Space shows nothing, whatever it reported.
+  test.each([
+    ["the display stayed visible", { displayVisible: true, originSpace: "space-1", finalSpace: "space-2" }],
+    ["the Space did not change", { displayVisible: false, originSpace: "space-1", finalSpace: "space-1" }],
+    ["a Space was not read", { displayVisible: false, originSpace: "space-1", finalSpace: "unknown" }],
+  ])("fails a control that proves nothing: %s", (_why, facts) => {
+    for (const reportedPass of [true, false]) {
+      const result = judgeSelfTest(perfect(), control, { ...facts, reportedPass })
+      expect(result.lines).toContain("SENTINEL_OFF_SPACE control=void")
+      expect(result.exitCode).toBe(1)
+    }
   })
 
   test("reports a missing hidden-display control without failing today's callers", () => {
@@ -81,8 +74,8 @@ describe("hidden-display Space-change sentinel control", () => {
     const result = judgeSelfTest(perfect(), control, {
       displayVisible: false,
       originSpace: "space-1",
-      finalSpace: "space-1",
-      reportedPass: true,
+      finalSpace: "space-2",
+      reportedPass: false,
     })
     expect(result.lines).not.toContain("SENTINEL_OFF_SPACE control=missing")
     expect(result.exitCode).toBe(0)
