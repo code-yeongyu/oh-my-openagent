@@ -14,6 +14,7 @@ mod recovery;
 mod returned;
 mod secure;
 mod standalone;
+mod strokes;
 mod swallowed;
 mod valued;
 

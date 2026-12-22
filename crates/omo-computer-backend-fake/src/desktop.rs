@@ -71,6 +71,7 @@ impl Backend for FakeBackend {
                 }),
             raises_window: matches!(role, Some("titlebar" | "toolbar")),
             opens_surface: matches!(role, Some("menu" | "popup")),
+            wheel: !state.scenario.background_wheel_refused,
             ..Default::default()
         }
     }

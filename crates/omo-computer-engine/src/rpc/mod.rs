@@ -164,6 +164,10 @@ fn dispatch(session: &mut Session, name: &str, mut params: Value) -> Result<Valu
         Method::Click => json!(session
             .click(parse(params)?)
             .map_err(|r| refused_call(&r))?),
+        Method::Scroll => json!(session
+            .scroll(parse(params)?)
+            .map_err(|r| refused_call(&r))?),
+        Method::Drag => json!(session.drag(parse(params)?).map_err(|r| refused_call(&r))?),
         Method::TypeText => json!(session
             .type_text(parse(params)?)
             .map_err(|r| refused_call(&r))?),

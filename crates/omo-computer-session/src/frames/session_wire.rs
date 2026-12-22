@@ -45,11 +45,11 @@ impl Session {
         consume: bool,
     ) -> (String, Point, FrameCheck) {
         let key = frame_key(target);
-        let (point, check) = match self.admit_frame(&key, frame_id, at.x, at.y) {
-            Ok(admitted) => (
-                admitted.point,
-                (None, consume.then(|| (key.clone(), admitted.frame_id))),
-            ),
+        let mapped = self
+            .admit_frame(&key, frame_id)
+            .and_then(|frame| Ok((frame.map(at)?, frame.frame_id)));
+        let (point, check) = match mapped {
+            Ok((point, frame_id)) => (point, (None, consume.then(|| (key.clone(), frame_id)))),
             Err(refusal) => (Point { x: at.x, y: at.y }, (Some(refusal), None)),
         };
         (key, point, check)

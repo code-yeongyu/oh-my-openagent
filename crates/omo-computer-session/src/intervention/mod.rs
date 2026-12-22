@@ -7,6 +7,7 @@
 mod admit;
 mod display_awake;
 mod lease_hook;
+mod pressed;
 mod send;
 mod settings;
 

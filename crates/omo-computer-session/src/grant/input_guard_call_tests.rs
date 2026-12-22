@@ -115,6 +115,32 @@ fn escape_while_a_background_click_glides_sends_none_of_it() {
     assert_eq!(rig.count("post_input"), 0);
 }
 
+/// A button let go after the lease ended would drop what it drags on the user's own desktop.
+#[test]
+fn a_drag_the_user_interrupts_lets_go_before_the_lease_ends() {
+    for (kind, refused) in [("key", Some(("UserIntervened", None))), ("escape", STOPPED)] {
+        let mut rig = Rig::scripted(json!({
+            "delay_ms": {"click": 1000},
+            "input_tap_timeline": [{"t_ms": 900, "kind": kind}]
+        }));
+        rig.s.control_acquire().expect("lease");
+        capture(&mut rig.s, "desktop");
+        let dragged = rig.s.drag(params(json!({
+            "target": "desktop", "from": {"x": 5, "y": 5}, "to": {"x": 9, "y": 9}
+        })));
+        assert_eq!(reason(&dragged), refused, "{kind}");
+        assert!(!rig.s.holds_lease());
+        let lines = rig.sink.lines();
+        let at = |end: &str| lines.iter().position(|line| line.ends_with(end));
+        let up = at("button left down=false").expect("the button went up");
+        assert!(at("button left down=true").expect("pressed") < up);
+        assert!(
+            up < at("presence hide").expect("the lease ended"),
+            "{lines:?}"
+        );
+    }
+}
+
 #[test]
 fn escape_during_typing_stops_the_rest_of_the_text() {
     let mut rig = Rig::scripted(json!({

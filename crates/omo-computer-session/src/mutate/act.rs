@@ -51,6 +51,7 @@ impl Session {
             count: u32::from(done.is_ok()),
             of: 1,
             stop: done.err().map(Stop::Refused),
+            still_down: false,
         }
     }
 }
