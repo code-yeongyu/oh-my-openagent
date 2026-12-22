@@ -17,9 +17,11 @@ use crate::ax::seam::{
 use crate::ax::table::ElementTable;
 use crate::capture::os::cf::{self, cf_string, CfRef, Owned};
 use crate::capture::os::{listing, process};
+use crate::guard::GuardView;
 
 /// The live AX server of one session.
 pub struct Server {
+    guard: GuardView,
     start: Instant,
     elements: ElementTable<Owned>,
     observer: Option<ObserverThread>,
@@ -43,8 +45,9 @@ pub(super) const fn status(code: i32) -> AxStatus {
 
 impl Server {
     #[must_use]
-    pub fn open() -> Self {
+    pub fn open(guard: GuardView) -> Self {
         Self {
+            guard,
             start: Instant::now(),
             elements: ElementTable::default(),
             observer: ObserverThread::start(),
@@ -100,6 +103,10 @@ pub(super) fn seconds(ms: u64) -> f32 {
 impl AxServer for Server {
     fn now_ms(&self) -> u64 {
         u64::try_from(self.start.elapsed().as_millis()).unwrap_or(u64::MAX)
+    }
+
+    fn is_interrupted(&self) -> bool {
+        self.guard.has_ended()
     }
 
     fn window_owner(&mut self, number: u32) -> Option<WindowOwner> {

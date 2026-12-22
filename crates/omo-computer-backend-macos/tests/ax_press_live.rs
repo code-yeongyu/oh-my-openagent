@@ -13,6 +13,7 @@ use omo_computer_backend_macos::ax::MacAx;
 use omo_computer_backend_macos::capture::os::Os;
 use omo_computer_backend_macos::capture::placement::SpaceReader;
 use omo_computer_backend_macos::capture::Capturer;
+use omo_computer_backend_macos::guard::GuardView;
 use omo_computer_core::ax::{walk, AxReader, Limits, Slice, SLICE_MS};
 use omo_computer_core::backend::{BackendResult, Delivered, Refusal, Semantic, WindowFilter};
 use omo_computer_core::error::{EngineCode, Reason};
@@ -24,6 +25,9 @@ struct NoTokens(Server);
 impl AxServer for NoTokens {
     fn now_ms(&self) -> u64 {
         self.0.now_ms()
+    }
+    fn is_interrupted(&self) -> bool {
+        self.0.is_interrupted()
     }
     fn window_owner(&mut self, number: u32) -> Option<WindowOwner> {
         self.0.window_owner(number)
@@ -118,7 +122,7 @@ fn measure<S: AxServer>(case: &str, mut server: S) -> BackendResult<Delivered> {
     let pid = std::env::var("OMO_FIXTURE_PID").expect("OMO_FIXTURE_PID");
     let pid = pid.parse().expect("fixture pid");
     let image = std::env::var("PROBE_IMAGE").expect("PROBE_IMAGE");
-    let mut capturer = Capturer::<Os>::open();
+    let mut capturer = Capturer::<Os>::open(GuardView::default());
     let before = off_space(&mut capturer, pid);
     let listed = server.window(pid, before.0, SLICE_MS);
     let mut ax = MacAx::new(server);
@@ -139,7 +143,7 @@ fn measure<S: AxServer>(case: &str, mut server: S) -> BackendResult<Delivered> {
 #[ignore = "needs a hosted macOS desktop with the fixture on another Space"]
 fn a_press_reaches_a_window_on_another_space() {
     assert_eq!(
-        measure("ax-press-off-space", Server::open()),
+        measure("ax-press-off-space", Server::open(GuardView::default())),
         Ok(Delivered { count: 1, of: 1 })
     );
 }
@@ -148,7 +152,10 @@ fn a_press_reaches_a_window_on_another_space() {
 #[ignore = "needs a hosted macOS desktop with the fixture on another Space"]
 fn without_the_token_step_the_window_is_not_reached() {
     assert_eq!(
-        measure("ax-press-off-space-no-token", NoTokens(Server::open())),
+        measure(
+            "ax-press-off-space-no-token",
+            NoTokens(Server::open(GuardView::default()))
+        ),
         Err(Refusal::new(
             EngineCode::AxUnsupported,
             Reason::SnapshotUnsupported

@@ -63,7 +63,8 @@ impl<S: AxServer> MacAx<S> {
         mut attributes: Attributes,
         slice_ms: u64,
     ) -> Attributes {
-        if attributes.actions.is_empty() && may_be_wrapper(&attributes) {
+        let is_open = attributes.actions.is_empty() && !self.server.is_interrupted();
+        if is_open && may_be_wrapper(&attributes) {
             if let Slice::Read(actions) = self.server.actions(element, slice_ms) {
                 attributes.actions = actions;
             }
@@ -149,6 +150,9 @@ impl<S: AxServer> AxReader for MacAx<S> {
         let Some(retained) = self.handles.get(parent).cloned() else {
             return Slice::Read(Vec::new());
         };
+        if self.server.is_interrupted() {
+            return Slice::Hung;
+        }
         let start = self.server.now_ms();
         let elements = match self
             .server
@@ -161,7 +165,7 @@ impl<S: AxServer> AxReader for MacAx<S> {
         let mut out = Vec::with_capacity(elements.len());
         for element in elements {
             let left = slice_ms.saturating_sub(self.server.now_ms().saturating_sub(start));
-            if left == 0 {
+            if left == 0 || self.server.is_interrupted() {
                 break;
             }
             match self.read_node(element, retained.window, owner, left) {

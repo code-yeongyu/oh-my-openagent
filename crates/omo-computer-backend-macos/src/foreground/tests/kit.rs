@@ -3,12 +3,14 @@
 //! accessibility.
 
 use std::collections::BTreeMap;
+use std::time::Duration;
 
 use omo_computer_core::params::Point;
 
 use crate::capture::placement::ManagedDisplay;
 use crate::capture::types::CgWindow;
 use crate::foreground::seam::Desk;
+use crate::guard::RETURN_WITHIN;
 
 use super::stage::{point, D1};
 
@@ -48,6 +50,10 @@ pub struct FakeDesk {
     /// Accessibility does not list a window of the shown Space before this time.
     pub ax_lists_from_ms: u64,
     pub never_settles: bool,
+    /// When the user ends the lease.
+    pub ends_at: Option<u64>,
+    /// The application that answers no accessibility question.
+    pub hung: Option<u32>,
     pub script: Vec<(u64, User)>,
     pub activations: Vec<(u32, bool)>,
     /// Every Space display 1 showed, in order.
@@ -141,6 +147,11 @@ impl Desk for FakeDesk {
         }
     }
 
+    fn over_by(&self) -> Option<u64> {
+        let ended = self.ends_at.filter(|at| *at <= self.now)?;
+        Some(ended + u64::try_from(RETURN_WITHIN.as_millis()).expect("ms"))
+    }
+
     fn windows(&mut self) -> Option<Vec<CgWindow>> {
         let mut windows = self.windows.clone();
         for window in &mut windows {
@@ -169,7 +180,11 @@ impl Desk for FakeDesk {
         self.slide.as_ref().is_some_and(|s| s.display == display)
     }
 
-    fn key_window(&mut self, pid: u32) -> Option<u32> {
+    fn key_window(&mut self, pid: u32, limit: Duration) -> Option<u32> {
+        if self.hung == Some(pid) {
+            self.now += u64::try_from(limit.as_millis()).expect("ms");
+            return None;
+        }
         self.key.get(&pid).copied()
     }
 
@@ -191,7 +206,11 @@ impl Desk for FakeDesk {
         true
     }
 
-    fn make_key(&mut self, window: &CgWindow) -> bool {
+    fn make_key(&mut self, window: &CgWindow, limit: Duration) -> bool {
+        if self.hung == Some(window.pid) {
+            self.now += u64::try_from(limit.as_millis()).expect("ms");
+            return false;
+        }
         if !self.visible(window.number) || self.now < self.ax_lists_from_ms {
             return false;
         }

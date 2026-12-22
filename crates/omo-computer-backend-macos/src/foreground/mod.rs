@@ -1,7 +1,7 @@
 //! The foreground lease on macOS: the origin it notes, the entry that brings a window and its Space
 //! to the user, and the return. macOS offers a client no way to change the shown Space other than
 //! activating a window, so both ways go through an activation that is proven by reading back.
-//! Nothing here moves a window to another Space or posts input. Not registered with the engine yet.
+//! Nothing here moves a window to another Space or posts input.
 
 mod enter;
 mod origin;
@@ -23,8 +23,7 @@ pub const ACTIVATION_DEADLINE_MS: u64 = 3_000;
 
 const UNSUPPORTED: Refusal = Refusal::bare(EngineCode::SpaceUnsupported);
 
-/// Whether a lease may ask macOS to show another Space. `Allowed` belongs only to systems where the
-/// hosted `lease-space-visit` leg measured a visit and its return.
+/// Whether a lease may ask macOS to show another Space.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum SpaceVisits {
     Allowed,

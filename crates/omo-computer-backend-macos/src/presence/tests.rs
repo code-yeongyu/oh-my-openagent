@@ -2,7 +2,11 @@
 //! does not expect, so an acknowledgement is never derived from what the renderer sent.
 
 use super::*;
+use omo_computer_core::backend::input_guard::{GuardPolicy, InputGuard};
 use omo_computer_core::backend::PRESENCE_UNAVAILABLE;
+use std::time::Instant;
+
+use crate::guard::tests::kit::{key, Desk, ESCAPE, KEY_DOWN};
 use serde_json::{json, Value};
 
 const COLOUR: &str = "#7f22fe";
@@ -15,6 +19,7 @@ const HIDE: &str = r#"'"op":"lease","active":false'"#;
 const PATIENT: Limits = Limits {
     start: Duration::from_secs(60),
     update: Duration::from_secs(60),
+    hide: Duration::from_secs(60),
 };
 
 fn panel(display: u32, window: u32) -> Value {
@@ -44,7 +49,13 @@ fn peer(script: &[(&str, Value)], tail: &str) -> Command {
 }
 
 fn start(script: &[(&str, Value)]) -> Result<Renderer, PresenceFault> {
-    Renderer::start(&mut peer(script, "exit 1"), COLOUR, CHORD, PATIENT)
+    Renderer::start(
+        &mut peer(script, "exit 1"),
+        COLOUR,
+        CHORD,
+        PATIENT,
+        GuardView::default(),
+    )
 }
 
 fn assert_reaped(pid: u32) {
@@ -124,7 +135,8 @@ fn a_panel_without_every_window_property_is_refused_on_any_display() {
 #[test]
 fn a_colour_outside_the_shipped_palette_starts_nothing() {
     let mut command = Command::new("/nonexistent/omo-computer-presence-helper");
-    let mut open = |colour| Renderer::start(&mut command, colour, CHORD, PATIENT).err();
+    let mut open =
+        |colour| Renderer::start(&mut command, colour, CHORD, PATIENT, GuardView::default()).err();
     assert_eq!(open("#123456"), Some(PresenceFault::UnknownColour));
     assert_eq!(open(COLOUR), Some(PresenceFault::NotStarted));
 }
@@ -195,10 +207,76 @@ fn a_lost_or_stalled_helper_refuses_the_lease_and_is_reaped() {
         ("read -r forever", stalled, PresenceFault::Timeout),
     ] {
         let mut command = peer(&[(START, ack(1, false, None))], tail);
-        let mut renderer = Renderer::start(&mut command, COLOUR, CHORD, limits).expect("start");
+        let mut renderer =
+            Renderer::start(&mut command, COLOUR, CHORD, limits, GuardView::default())
+                .expect("start");
         let pid = renderer.helper_pid().expect("child");
         assert_eq!(renderer.lease(true), Err(fault), "{tail}");
         assert_eq!(renderer.show(), Err(PRESENCE_UNAVAILABLE));
         assert_reaped(pid);
+    }
+}
+
+/// A helper that took the request and stopped answering, on the production limits.
+#[test]
+fn escape_does_not_wait_for_a_helper_that_stopped_answering() {
+    let desk = Desk::new();
+    let mut guard = desk.guard();
+    let mut command = peer(&[(START, ack(1, false, None))], "read -r forever");
+    let mut renderer =
+        Renderer::start(&mut command, COLOUR, CHORD, PATIENT, guard.view()).expect("start");
+    let pid = renderer.helper_pid().expect("child");
+    guard.arm(GuardPolicy::default()).expect("armed");
+    let user = std::thread::spawn(move || {
+        assert!(!desk.press_now(key(KEY_DOWN, ESCAPE)), "withheld");
+        Instant::now()
+    });
+    assert_eq!(renderer.lease(true), Err(PresenceFault::Interrupted));
+    let pressed = user.join().expect("the user");
+    assert!(pressed.elapsed() < Duration::from_millis(500));
+    assert_reaped(pid);
+}
+
+#[test]
+fn hiding_the_border_never_waits_long_for_a_helper() {
+    assert!(LIMITS.hide <= Duration::from_millis(100));
+    let mut command = peer(
+        &[(START, ack(1, false, None)), (SHOW, ack(2, true, None))],
+        "read -r forever",
+    );
+    let limits = Limits {
+        hide: Duration::from_millis(50),
+        ..PATIENT
+    };
+    let mut renderer =
+        Renderer::start(&mut command, COLOUR, CHORD, limits, GuardView::default()).expect("start");
+    let pid = renderer.helper_pid().expect("child");
+    renderer.show().expect("shown");
+    let asked = Instant::now();
+    assert_eq!(renderer.hide(), Err(PRESENCE_UNAVAILABLE));
+    assert!(asked.elapsed() < PATIENT.update, "not the limit of a draw");
+    assert_reaped(pid);
+}
+
+#[test]
+fn a_helper_that_died_unasked_is_no_longer_up() {
+    let mut renderer =
+        start(&[(START, ack(1, false, None)), (SHOW, ack(2, true, None))]).expect("start");
+    renderer.show().expect("shown");
+    assert!(renderer.is_up());
+    let pid = renderer.helper_pid().expect("child");
+    let killed = Command::new("/bin/sh")
+        .args(["-c", &format!("kill -9 {pid}")])
+        .status()
+        .expect("kill");
+    assert!(killed.success());
+    // The kill is delivered before the process can be seen gone.
+    let gives_up = Instant::now() + Duration::from_secs(60);
+    while renderer.is_up() {
+        assert!(
+            Instant::now() < gives_up,
+            "a dead helper still counts as up"
+        );
+        std::thread::yield_now();
     }
 }

@@ -3,6 +3,7 @@
 //! `_AXUIElementGetWindow` when it resolves, else by frame.
 
 use std::ffi::{c_void, CStr};
+use std::time::Duration;
 
 use super::cf::{self, cf_string, CfRef, CgPoint, CgSize, Owned};
 use super::symbols;
@@ -11,8 +12,6 @@ use crate::capture::types::{AxWindowFacts, CgWindow};
 const AX_SUCCESS: i32 = 0;
 const VALUE_CGPOINT: u32 = 1;
 const VALUE_CGSIZE: u32 = 2;
-/// How long one call of a foreground entry waits for the application.
-const ENTRY_TIMEOUT_S: f32 = 0.25;
 
 #[link(name = "ApplicationServices", kind = "framework")]
 unsafe extern "C" {
@@ -108,29 +107,30 @@ pub fn facts(window: &CgWindow) -> Option<AxWindowFacts> {
 }
 
 /// The element with a short timeout of its own: a child does not inherit its application's.
-fn bounded(element: CfRef) -> CfRef {
+fn bounded(element: CfRef, limit: Duration) -> CfRef {
     // SAFETY: a live AXUIElement.
-    unsafe { AXUIElementSetMessagingTimeout(element, ENTRY_TIMEOUT_S) };
+    unsafe { AXUIElementSetMessagingTimeout(element, limit.as_secs_f32()) };
     element
 }
 
-fn application(pid: u32) -> Option<Owned> {
+fn application(pid: u32, limit: Duration) -> Option<Owned> {
     let pid = i32::try_from(pid).ok()?;
     // SAFETY: plain call; the result is a +1 AXUIElement.
     let app = Owned::new(unsafe { AXUIElementCreateApplication(pid) })?;
-    bounded(app.get());
+    bounded(app.get(), limit);
     Some(app)
 }
 
 /// The number of `pid`'s focused window; `None` when it has none or does not say.
-pub fn key_window(pid: u32) -> Option<u32> {
-    window_number(attribute(application(pid)?.get(), c"AXFocusedWindow")?.get())
+pub fn key_window(pid: u32, limit: Duration) -> Option<u32> {
+    window_number(attribute(application(pid, limit)?.get(), c"AXFocusedWindow")?.get())
 }
 
 /// Raises `window` and makes it its application's main window; `false` when it is not listed or
 /// refuses.
-pub fn make_key(window: &CgWindow) -> bool {
-    let Some(windows) = application(window.pid).and_then(|app| attribute(app.get(), c"AXWindows"))
+pub fn make_key(window: &CgWindow, limit: Duration) -> bool {
+    let Some(windows) =
+        application(window.pid, limit).and_then(|app| attribute(app.get(), c"AXWindows"))
     else {
         return false;
     };
@@ -141,7 +141,12 @@ pub fn make_key(window: &CgWindow) -> bool {
     let count = unsafe { cf::CFArrayGetCount(windows.get()) };
     (0..count)
         // SAFETY: `index` is in bounds; the element is owned by the array.
-        .map(|index| bounded(unsafe { cf::CFArrayGetValueAtIndex(windows.get(), index) }))
+        .map(|index| {
+            bounded(
+                unsafe { cf::CFArrayGetValueAtIndex(windows.get(), index) },
+                limit,
+            )
+        })
         .find(|element| same_window(*element, window))
         // SAFETY: a live element, attribute and action name; the CFBoolean lives for the process.
         .is_some_and(|element| unsafe {

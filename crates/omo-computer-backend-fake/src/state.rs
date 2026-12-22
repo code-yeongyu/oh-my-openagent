@@ -50,6 +50,7 @@ pub struct FakeState {
     pub tapped_posts: VecDeque<crate::input_tap::TappedInput>,
     /// When the shown presence surface goes away, from the scenario's start.
     pub presence_lost_at: Option<u64>,
+    pub presence_hangs_ms: Option<u64>,
     pub presence_colour: Option<Colour>,
     pub stop_pressed: bool,
     /// How many `stop_timeline` presses have fired.
@@ -109,6 +110,7 @@ impl FakeState {
             tap_open: false,
             tapped_posts: VecDeque::new(),
             presence_lost_at: None,
+            presence_hangs_ms: None,
             presence_colour: None,
             stop_pressed: false,
             stop_press_pos: 0,

@@ -17,6 +17,7 @@ use omo_computer_backend_macos::capture::placement::SpaceReader;
 use omo_computer_backend_macos::capture::Capturer;
 use omo_computer_backend_macos::foreground::os::MacDesk;
 use omo_computer_backend_macos::foreground::{MacForeground, SpaceVisits};
+use omo_computer_backend_macos::guard::GuardView;
 use omo_computer_core::backend::foreground::{Foreground, Origin};
 use omo_computer_core::error::EngineCode;
 use omo_computer_core::listing::{Placement, Rect};
@@ -123,7 +124,10 @@ fn row(case: &str, facts: &str) {
 }
 
 fn live_lease(visits: SpaceVisits) -> MacForeground<MacDesk> {
-    MacForeground::new(MacDesk::open().expect("SkyLight symbols"), visits)
+    MacForeground::new(
+        MacDesk::open(GuardView::default()).expect("SkyLight symbols"),
+        visits,
+    )
 }
 
 /// The user's settings that decide whether macOS follows a window to its Space; `unset` follows.
@@ -155,7 +159,7 @@ fn a_lease_visits_another_space_and_returns() {
     let binary = PathBuf::from(std::env::var_os("OMO_SPACES_FIXTURE").expect("OMO_SPACES_FIXTURE"));
     let scratch =
         PathBuf::from(std::env::var_os("OMO_SPACES_SCRATCH").expect("OMO_SPACES_SCRATCH"));
-    let mut capturer = Capturer::<Os>::open();
+    let mut capturer = Capturer::<Os>::open(GuardView::default());
     let target = Fixture::start(&binary, "target", &scratch);
     let user = Fixture::start(&binary, "fullscreen", &scratch);
     let behind = "target-behind-full-screen";

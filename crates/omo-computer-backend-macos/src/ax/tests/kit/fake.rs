@@ -27,6 +27,8 @@ pub struct OnPoke {
 #[derive(Default)]
 pub struct FakeAx {
     pub now: u64,
+    /// When the user ends the lease the reads run under.
+    pub ended_at: Option<u64>,
     pub read_cost_ms: u64,
     pub nodes: BTreeMap<Element, (Attributes, Vec<Element>)>,
     pub windows: BTreeMap<u32, (WindowOwner, Element)>,

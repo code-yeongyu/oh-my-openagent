@@ -16,6 +16,7 @@ pub use helper_process::{HELPER_ENV, HELPER_NAME};
 
 use crate::capture::seam::{CaptureHelper, CaptureOs, SkylightCapture};
 use crate::capture::types::{AxWindowFacts, CaptureFault, CgWindow, DisplayRecord};
+use crate::guard::GuardView;
 
 /// The live macOS capture seam.
 #[derive(Default)]
@@ -27,10 +28,10 @@ pub struct Os {
 impl Os {
     /// Probes the SkyLight capture symbols once, at session open.
     #[must_use]
-    pub fn open() -> Self {
+    pub fn open(guard: GuardView) -> Self {
         Self {
             skylight: skylight::Skylight::probe(),
-            helper: helper_process::HelperProcess::default(),
+            helper: helper_process::HelperProcess::new(guard),
         }
     }
 }
@@ -89,7 +90,7 @@ impl CaptureOs for Os {
 
 impl super::Capturer<Os> {
     #[must_use]
-    pub fn open() -> Self {
-        Self::new(Os::open(), std::process::id())
+    pub fn open(guard: GuardView) -> Self {
+        Self::new(Os::open(guard), std::process::id())
     }
 }

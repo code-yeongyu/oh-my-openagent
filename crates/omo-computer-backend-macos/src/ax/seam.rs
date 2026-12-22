@@ -101,6 +101,9 @@ pub enum AxStatus {
 pub trait AxServer: Send {
     /// Monotonic milliseconds.
     fn now_ms(&self) -> u64;
+    /// The user ended the lease this read runs under. The read ends with what it has: the lease
+    /// can only be given back once it returns.
+    fn is_interrupted(&self) -> bool;
     fn window_owner(&mut self, number: u32) -> Option<WindowOwner>;
     /// Window `number` in `pid`'s `AXWindows`.
     fn window(&mut self, pid: u32, number: u32, slice_ms: u64) -> Listed;

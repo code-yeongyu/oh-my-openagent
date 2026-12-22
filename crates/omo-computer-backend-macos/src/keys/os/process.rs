@@ -6,7 +6,7 @@ use crate::keys::records::RECORD_LENGTH;
 /// A `ProcessSerialNumber`.
 #[repr(C)]
 #[derive(Clone, Copy, Default)]
-struct Serial {
+pub struct Serial {
     high: u32,
     low: u32,
 }
@@ -46,16 +46,18 @@ impl Processes {
         u32::try_from(pid).ok().filter(|pid| read && *pid > 0)
     }
 
-    /// Posts `records` in order to `pid`; `false` when it has no serial number or one is refused.
-    pub fn post(&self, pid: u32, records: &[[u8; RECORD_LENGTH]]) -> bool {
-        let Ok(pid) = i32::try_from(pid) else {
-            return false;
-        };
+    pub fn serial(&self, pid: u32) -> Option<Serial> {
+        let pid = i32::try_from(pid).ok()?;
         let mut serial = Serial::default();
         // SAFETY: the resolved symbol's signature; `serial` is writable.
-        if unsafe { (self.serial_of)(pid, &raw mut serial) } != 0 {
+        (unsafe { (self.serial_of)(pid, &raw mut serial) } == 0).then_some(serial)
+    }
+
+    /// Posts `records` in order to `pid`; `false` when it has no serial number or one is refused.
+    pub fn post(&self, pid: u32, records: &[[u8; RECORD_LENGTH]]) -> bool {
+        let Some(serial) = self.serial(pid) else {
             return false;
-        }
+        };
         records.iter().all(|record| {
             // SAFETY: the serial and the whole record outlive the synchronous call.
             unsafe { (self.post_record)(&raw const serial, record.as_ptr()) == 0 }

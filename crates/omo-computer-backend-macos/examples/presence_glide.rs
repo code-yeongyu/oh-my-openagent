@@ -20,6 +20,7 @@ mod live {
     use omo_computer_backend_macos::capture::pixels::decode_png;
     use omo_computer_backend_macos::capture::seam::CaptureOs;
     use omo_computer_backend_macos::capture::Capturer;
+    use omo_computer_backend_macos::guard::GuardView;
     use omo_computer_backend_macos::presence::Renderer;
     use omo_computer_core::backend::{CaptureOptions, Target};
     use omo_computer_core::results::{CursorTraceAction, CursorTraceFrame, DisplayInfo};
@@ -201,7 +202,7 @@ mod live {
     }
 
     fn open(hex: &str) -> Outcome<Renderer> {
-        Renderer::open(hex, "ctrl+alt+shift+escape")
+        Renderer::open(hex, "ctrl+alt+shift+escape", GuardView::default())
             .map_err(|fault| format!("open: {fault:?}").into())
     }
 
@@ -216,7 +217,7 @@ mod live {
         let [mode, hex, ..] = args.as_slice() else {
             return Err("usage: presence_glide <scan|keep|hide> <#rrggbb>...".into());
         };
-        let mut capturer = Capturer::open();
+        let mut capturer = Capturer::open(GuardView::default());
         let displays = capturer
             .displays()
             .map_err(|refusal| format!("displays: {refusal:?}"))?;

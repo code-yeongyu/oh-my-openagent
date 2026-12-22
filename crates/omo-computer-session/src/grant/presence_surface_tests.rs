@@ -3,7 +3,7 @@ use omo_computer_core::backend::foreground::{Foreground, Origin, Visit};
 use omo_computer_core::backend::{Backend, BackendResult, Colour};
 use serde_json::json;
 
-use super::input_guard_rig::Rig;
+use super::input_guard_rig::{Rig, STOPPED};
 use super::origin::Lease;
 use super::origin_tests::visit;
 use super::session_tests::reason;
@@ -102,4 +102,27 @@ fn a_lease_that_restores_nothing_still_releases_what_is_held() {
     let restoration = Lease::for_test(Origin::default(), Origin::default()).restore(&mut desktop);
     assert!(restoration.focus.is_none() && restoration.space.is_none());
     assert_eq!(desktop.0, ["release", "origin"]);
+}
+
+/// The user's input while the surface is still coming up ends the lease before it began.
+#[test]
+fn input_while_a_surface_hangs_is_not_forgotten_with_the_lease() {
+    for (kind, refused, may_retake) in [
+        ("escape", STOPPED, false),
+        ("key", Some(("UserIntervened", None)), true),
+    ] {
+        let mut rig = Rig::scripted(json!({"input_tap_timeline":[{"t_ms":50,"kind":kind}]}));
+        rig.fake.hang_presence(100);
+        assert_eq!(reason(&rig.s.control_acquire()), refused, "{kind}");
+        assert!(!rig.s.holds_lease());
+        assert_eq!(rig.s.control_acquire().is_ok(), may_retake, "{kind}");
+    }
+    // The call that wanted the lease stops with the same answer, and only its app is stopped.
+    let mut rig = Rig::scripted(json!({"input_tap_timeline":[{"t_ms":700,"kind":"escape"}]}));
+    rig.fake.hang_presence(1_000);
+    assert_eq!(reason(&visit(&mut rig.s)), STOPPED);
+    assert_eq!(rig.count("post_input"), 0);
+    let mut rig = rig.next_cell("after");
+    assert_eq!(reason(&visit(&mut rig.s)), STOPPED);
+    assert!(!rig.s.consent().is_foreground_stopped(), "one app only");
 }

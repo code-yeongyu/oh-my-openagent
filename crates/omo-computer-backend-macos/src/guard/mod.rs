@@ -9,12 +9,13 @@ mod event;
 #[cfg(any(target_os = "macos", test))]
 mod pulse;
 mod seam;
+mod view;
 mod watch;
 
 #[cfg(target_os = "macos")]
 pub mod os;
 #[cfg(test)]
-mod tests;
+pub(crate) mod tests;
 
 use std::sync::Arc;
 
@@ -23,6 +24,7 @@ use omo_computer_core::backend::{BackendResult, Refusal};
 use omo_computer_core::error::{EngineCode, Reason};
 
 use seam::{Tap, TapServer};
+pub use view::{GuardView, RETURN_WITHIN};
 use watch::{Report, Watch};
 
 /// macOS gave no tap.
@@ -34,20 +36,28 @@ const DEAF: Refusal = Refusal::new(EngineCode::StopPathUnavailable, Reason::Deaf
 pub struct MacInputGuard<S: TapServer> {
     server: S,
     armed: Option<(S::Tap, Arc<Report>)>,
+    view: GuardView,
 }
 
 impl<S: TapServer> MacInputGuard<S> {
-    pub const fn new(server: S) -> Self {
+    pub fn new(server: S) -> Self {
         Self {
             server,
             armed: None,
+            view: GuardView::default(),
         }
+    }
+
+    /// What the waits of a lease look at while the session cannot poll.
+    #[must_use]
+    pub fn view(&self) -> GuardView {
+        self.view.clone()
     }
 }
 
 impl<S: TapServer> InputGuard for MacInputGuard<S> {
     fn arm(&mut self, policy: GuardPolicy) -> BackendResult<()> {
-        self.armed = None;
+        self.disarm();
         // Asked first: creating a tap without the grant can raise a prompt.
         if !self.server.is_trusted() {
             return Err(Refusal::bare(EngineCode::PermissionDenied));
@@ -60,6 +70,7 @@ impl<S: TapServer> InputGuard for MacInputGuard<S> {
             .server
             .install(Watch::new(policy, Arc::clone(&report)))
             .ok_or(NO_TAP)?;
+        self.view.show(Some(Arc::clone(&report)));
         self.armed = Some((tap, report));
         Ok(())
     }
@@ -77,5 +88,6 @@ impl<S: TapServer> InputGuard for MacInputGuard<S> {
 
     fn disarm(&mut self) {
         self.armed = None;
+        self.view.show(None);
     }
 }

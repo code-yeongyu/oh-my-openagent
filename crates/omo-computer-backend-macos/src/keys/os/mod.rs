@@ -3,7 +3,7 @@
 
 mod event;
 mod focus;
-mod process;
+pub(crate) mod process;
 #[cfg(test)]
 mod tests;
 

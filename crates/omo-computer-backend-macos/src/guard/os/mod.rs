@@ -33,7 +33,7 @@ impl TapServer for WindowServer {
 impl MacInputGuard<WindowServer> {
     /// The guard of this login session's desktop; nothing is tapped until it is armed.
     #[must_use]
-    pub const fn open() -> Self {
+    pub fn open() -> Self {
         Self::new(WindowServer)
     }
 }

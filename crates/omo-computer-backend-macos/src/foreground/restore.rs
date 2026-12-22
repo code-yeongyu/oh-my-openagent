@@ -4,9 +4,9 @@
 use omo_computer_core::backend::foreground::Origin;
 use omo_computer_core::backend::BackendResult;
 
-use super::enter::{bring_forward, wait, Place};
+use super::enter::{bring_forward, wait, Look, Place};
 use super::origin::{self, Location};
-use super::seam::Desk;
+use super::seam::{patience, Desk};
 
 /// Writes the components of `desired` that differ from `observed` and that nobody changed since,
 /// then reads the desktop back.
@@ -98,7 +98,7 @@ fn give_back<D: Desk + ?Sized>(
         if desk.front_pid() != holder {
             return;
         }
-        bring_forward(desk, &place);
+        bring_forward(desk, &place, |_| false);
         let front = desk.front_pid();
         if front == Some(place.window.pid) {
             holder = front;
@@ -109,11 +109,17 @@ fn give_back<D: Desk + ?Sized>(
     }
     match home {
         Home::Window(place) => {
-            bring_forward(desk, &place);
+            bring_forward(desk, &place, |_| false);
         }
         Home::Windowless(pid) => {
             if desk.activate(pid, false) {
-                wait(desk, |desk| desk.front_pid() == Some(pid));
+                wait(desk, |desk| {
+                    if desk.front_pid() == Some(pid) {
+                        Look::Arrived
+                    } else {
+                        Look::NotYet
+                    }
+                });
             }
         }
         Home::Closed => {}
@@ -127,7 +133,7 @@ fn window_on<D: Desk + ?Sized>(desk: &mut D, space: Location) -> Option<Place> {
     windows.retain(|w| w.layer == 0 && origin::locate(desk, w.number).as_ref() == Some(&space));
     let key = windows
         .iter()
-        .position(|w| desk.key_window(w.pid) == Some(w.number));
+        .position(|w| desk.key_window(w.pid, patience(desk)) == Some(w.number));
     let window = windows.into_iter().nth(key.unwrap_or(0))?;
     Some(Place { window, at: space })
 }

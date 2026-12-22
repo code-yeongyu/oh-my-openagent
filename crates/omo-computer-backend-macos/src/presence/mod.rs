@@ -12,11 +12,13 @@
 
 mod client;
 mod fault;
+mod overlay;
 #[cfg(all(test, unix))]
 mod tests;
 mod wire;
 
 pub use fault::PresenceFault;
+pub use overlay::{Helper, Overlay, OverlaySource};
 
 use std::collections::BTreeMap;
 use std::process::Command;
@@ -25,6 +27,7 @@ use std::time::Duration;
 use omo_computer_core::backend::{BackendResult, Presence};
 use omo_computer_core::results::{CursorTraceAction, CursorTraceFrame};
 
+use crate::guard::GuardView;
 use client::Client;
 use wire::{Panel, Reply, Request, Update};
 
@@ -38,11 +41,14 @@ const LOOK: &str = include_str!("../../../omo-computer-session/src/presence/curs
 struct Limits {
     start: Duration,
     update: Duration,
+    /// The end of a lease waits for nobody: a helper this late is killed, and its border with it.
+    hide: Duration,
 }
 
 const LIMITS: Limits = Limits {
     start: Duration::from_secs(10),
     update: Duration::from_secs(2),
+    hide: Duration::from_millis(100),
 };
 
 /// The mark's hotspot in backing pixels of its display.
@@ -55,6 +61,7 @@ struct Mark {
 
 pub struct Renderer {
     client: Option<Client>,
+    guard: GuardView,
     limits: Limits,
     colour: String,
     panels: BTreeMap<u32, Panel>,
@@ -70,10 +77,10 @@ impl Renderer {
     ///
     /// # Errors
     /// A [`PresenceFault`] when the helper does not start or a panel is not a passive overlay.
-    pub fn open(colour: &str, stop_chord: &str) -> Result<Self, PresenceFault> {
+    pub fn open(colour: &str, stop_chord: &str, guard: GuardView) -> Result<Self, PresenceFault> {
         let engine = std::env::current_exe().map_err(|_| PresenceFault::NotStarted)?;
         let mut command = Command::new(engine.with_file_name(HELPER_NAME));
-        Self::start(&mut command, colour, stop_chord, LIMITS)
+        Self::start(&mut command, colour, stop_chord, LIMITS, guard)
     }
 
     fn start(
@@ -81,6 +88,7 @@ impl Renderer {
         colour: &str,
         stop_chord: &str,
         limits: Limits,
+        guard: GuardView,
     ) -> Result<Self, PresenceFault> {
         let look: serde_json::Value =
             serde_json::from_str(LOOK).map_err(|_| PresenceFault::Protocol)?;
@@ -90,6 +98,7 @@ impl Renderer {
         }
         let mut renderer = Self {
             client: Some(Client::spawn(command)?),
+            guard,
             limits,
             colour: colour.to_owned(),
             panels: BTreeMap::new(),
@@ -173,13 +182,13 @@ impl Renderer {
     fn exchange(&mut self, update: Update<'_>) -> Result<(), PresenceFault> {
         let client = self.client.as_ref().ok_or(PresenceFault::HelperGone)?;
         let starting = matches!(update, Update::Start { .. });
-        let limit = if starting {
-            self.limits.start
-        } else {
-            self.limits.update
+        let limit = match update {
+            Update::Start { .. } => self.limits.start,
+            Update::Draw { .. } | Update::Lease { active: true } => self.limits.update,
+            Update::Lease { active: false } => self.limits.hide,
         };
         let seq = self.seq + 1;
-        let reply = client.call(&Request { seq, update }, limit)?;
+        let reply = client.call(&Request { seq, update }, limit, &self.guard)?;
         if reply.pid != client.pid()
             || reply.seq != seq
             || reply.time_ms < self.time_ms
@@ -217,6 +226,10 @@ impl Renderer {
 
 /// The lease shows and hides its border and stop hint. The mark stays until the renderer drops.
 impl Presence for Renderer {
+    fn is_up(&mut self) -> bool {
+        self.client.as_mut().is_some_and(Client::is_running)
+    }
+
     fn show(&mut self) -> BackendResult<()> {
         Ok(self.lease(true)?)
     }

@@ -40,7 +40,7 @@ fn scan<S: AxServer>(server: &mut S, pid: u32, number: u32) -> BackendResult<Ele
     let until = server.now_ms().saturating_add(SCAN_BUDGET_MS);
     for id in 0..TOKEN_IDS {
         let left = until.saturating_sub(server.now_ms());
-        if left == 0 {
+        if left == 0 || server.is_interrupted() {
             break;
         }
         let tokens = server.remote_token().ok_or(NO_ROUTE)?;
@@ -51,7 +51,13 @@ fn scan<S: AxServer>(server: &mut S, pid: u32, number: u32) -> BackendResult<Ele
             }
         }
     }
-    Err(Refusal::bare(EngineCode::WindowNotFound))
+    // A scan the end of a lease cut short does not say the window is gone.
+    let code = if server.is_interrupted() {
+        EngineCode::AxFailed
+    } else {
+        EngineCode::WindowNotFound
+    };
+    Err(Refusal::bare(code))
 }
 
 /// Every element inside a window reports that window's number, so the role decides.

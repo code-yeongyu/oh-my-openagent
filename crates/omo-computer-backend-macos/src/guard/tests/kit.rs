@@ -98,8 +98,15 @@ impl Desk {
 
     /// Sends `raw` at `ms` on the desk's clock; whether an app got it.
     pub fn send(&self, ms: u64, raw: RawEvent) -> bool {
+        self.send_at(self.start + Duration::from_millis(ms), raw)
+    }
+
+    pub fn press_now(&self, raw: RawEvent) -> bool {
+        self.send_at(Instant::now(), raw)
+    }
+
+    fn send_at(&self, now: Instant, raw: RawEvent) -> bool {
         let mut screen = self.screen.lock().expect("screen");
-        let now = self.start + Duration::from_millis(ms);
         let passes = screen
             .watch
             .as_mut()

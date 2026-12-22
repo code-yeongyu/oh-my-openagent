@@ -3,7 +3,7 @@
 use omo_computer_core::backend::foreground::Origin;
 use omo_computer_core::backend::BackendResult;
 
-use super::seam::Desk;
+use super::seam::{patience, Desk};
 use super::UNSUPPORTED;
 use crate::capture::types::CgWindow;
 
@@ -38,7 +38,7 @@ fn front_window<'a, D: Desk + ?Sized>(
     windows: &'a [CgWindow],
     pid: u32,
 ) -> Option<&'a CgWindow> {
-    let key = desk.key_window(pid);
+    let key = desk.key_window(pid, patience(desk));
     let shown = || {
         windows
             .iter()

@@ -9,6 +9,7 @@ use omo_computer_safety::gate::verdicts::LeaseRefusal;
 
 use super::state::holder_detail;
 use super::Control;
+use crate::consent::AppTarget;
 use crate::lease::SlotRefusal;
 use crate::mutate::{Refused, TRANSACTION_FAILED};
 use crate::reservation::AFTER_REPORT_MS;
@@ -18,7 +19,7 @@ const UNSUPPORTED: Refusal = Refusal::bare(EngineCode::SpaceUnsupported);
 pub(crate) struct Lease {
     pub epoch: u64,
     /// The app of the last call under the lease: what Escape stops.
-    pub app: Option<crate::consent::AppTarget>,
+    pub app: Option<AppTarget>,
     pub guard_end: Option<crate::presence::LeaseEnd>,
     original: Origin,
     expected: Origin,
@@ -56,6 +57,7 @@ impl Control {
         &mut self,
         backend: &mut dyn Backend,
         epoch: u64,
+        app: Option<&AppTarget>,
     ) -> Result<(), Refused> {
         self.slot
             .acquire(&self.token)
@@ -80,15 +82,16 @@ impl Control {
         }) {
             Ok(origin) => origin,
             Err(error) => {
+                let ended = self.ended_before_it_began(app);
                 self.disarm_guard();
                 self.slot.release(&self.token);
-                return Err(error.into());
+                return Err(ended.unwrap_or(error).into());
             }
         };
         self.lease_generation = self.lease_generation.wrapping_add(1);
         self.lease = Some(Lease {
             epoch,
-            app: None,
+            app: app.cloned(),
             guard_end: None,
             expected: original.clone(),
             original,

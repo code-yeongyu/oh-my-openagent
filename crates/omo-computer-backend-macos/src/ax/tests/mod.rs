@@ -1,6 +1,7 @@
 //! Row 43 AX tests on the scripted AX server.
 
 mod actions;
+mod interrupted;
 mod kit;
 mod reads;
 mod refs;

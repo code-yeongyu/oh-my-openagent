@@ -14,6 +14,7 @@ use omo_computer_core::env::FAKE_BACKEND;
 use omo_computer_core::error::{EngineCode, Reason};
 
 use super::Control;
+use crate::consent::AppTarget;
 use crate::presence::LeaseEnd;
 use crate::Session;
 
@@ -64,23 +65,18 @@ impl Control {
         let (Some(lease), Some(guard)) = (self.lease.as_mut(), self.input_guard.as_mut()) else {
             return;
         };
-        if lease.guard_end == Some(LeaseEnd::Escape) {
-            return;
+        lease.guard_end = read(guard.as_mut(), lease.guard_end);
+    }
+
+    /// The user's input while the lease was still being set up: it ends the lease all the same, so
+    /// it is read before the guard is disarmed. Answers the refusal of the lease.
+    pub(super) fn ended_before_it_began(&mut self, app: Option<&AppTarget>) -> Option<Refusal> {
+        let end = read(self.input_guard.as_mut()?.as_mut(), None)?;
+        if end == LeaseEnd::Escape {
+            self.consent.stop_foreground(app);
         }
-        loop {
-            match guard.poll() {
-                Ok(None) => return,
-                Ok(Some(GuardSignal::Escape)) => {
-                    lease.guard_end = Some(LeaseEnd::Escape);
-                    return;
-                }
-                Ok(Some(GuardSignal::Human)) => lease.guard_end = Some(LeaseEnd::Takeover),
-                Err(_) => {
-                    lease.guard_end.get_or_insert(LeaseEnd::GuardBlind);
-                    return;
-                }
-            }
-        }
+        self.interrupted = Some(end);
+        self.guard_refusal(true)
     }
 
     /// Polls the guard and ends the lease it no longer allows.
@@ -117,6 +113,19 @@ impl Control {
     }
 }
 
+/// What the guard saw since the last read, on top of `end`. Escape is never replaced.
+fn read(guard: &mut dyn InputGuard, mut end: Option<LeaseEnd>) -> Option<LeaseEnd> {
+    while end != Some(LeaseEnd::Escape) {
+        match guard.poll() {
+            Ok(None) => return end,
+            Ok(Some(GuardSignal::Escape)) => end = Some(LeaseEnd::Escape),
+            Ok(Some(GuardSignal::Human)) => end = Some(LeaseEnd::Takeover),
+            Err(_) => return end.or(Some(LeaseEnd::GuardBlind)),
+        }
+    }
+    end
+}
+
 impl Session {
     /// Installs the host's input guard. A lease under the previous one ends first.
     pub fn set_input_guard(&mut self, guard: Box<dyn InputGuard>) {
@@ -128,15 +137,17 @@ impl Session {
         self.funnel.control.poll_guard(self.backend.as_mut());
     }
 
-    /// Releases every key and button the backend still holds down. A stop, an interrupted send
-    /// and a session close call it before their own restore.
+    /// Releases every key and button the backend still holds down: an interrupted send, the end of
+    /// a cell and the end of the session leave none.
     pub(crate) fn release_holds(&mut self) {
         let mut holds = self.backend.holds();
         let (done, up) = std::sync::mpsc::channel();
         holds.release(done);
-        let _ = up.recv_timeout(Duration::from_millis(
-            omo_computer_safety::timing::STOP_RELEASE_BUDGET_MS,
-        ));
+        let budget = Duration::from_millis(omo_computer_safety::timing::STOP_RELEASE_BUDGET_MS);
+        if up.recv_timeout(budget).is_err() {
+            self.funnel
+                .warn("a held key or button could not be released".to_owned());
+        }
     }
 
     /// The next wake a lease needs: its idle end, or the guard's poll when that is sooner.

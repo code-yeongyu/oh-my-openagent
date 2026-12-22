@@ -253,6 +253,7 @@ impl Session {
     pub fn with_binding(mut self, binding: Binding) -> Self {
         if self.funnel.binding != binding {
             self.funnel.cell = cell::Cell::default();
+            self.release_holds();
         }
         self.funnel.binding = binding;
         self

@@ -5,7 +5,7 @@ use std::sync::{Arc, Mutex, MutexGuard, PoisonError};
 
 use omo_computer_core::backend::{
     AxEvent, AxEventSource, BackendResult, Colour, EpochChange, EpochSource, Presence, Refusal,
-    StopListener,
+    StopListener, PRESENCE_UNAVAILABLE,
 };
 
 use omo_computer_core::error::{EngineCode, Reason};
@@ -69,6 +69,11 @@ impl Presence for FakePresence {
 
     fn show(&mut self) -> BackendResult<()> {
         let mut state = lock(&self.shared);
+        if let Some(ms) = state.presence_hangs_ms.take() {
+            drop(state);
+            self.clock.advance(ms);
+            return Err(PRESENCE_UNAVAILABLE);
+        }
         state.presence_colour = self.colour;
         state.presence_lost_at = state
             .presence_lost_at
@@ -88,6 +93,11 @@ impl FakeBackend {
     /// The shown surface goes away by itself once the scenario ran `t_ms`; a later show brings it back.
     pub fn lose_presence_at(&self, t_ms: u64) {
         lock(&self.shared).presence_lost_at = Some(t_ms);
+    }
+
+    /// The next show waits `ms` for a surface that does not answer, and then gives up.
+    pub fn hang_presence(&self, ms: u64) {
+        lock(&self.shared).presence_hangs_ms = Some(ms);
     }
 
     /// The colour the surface had when it was last shown.

@@ -4,6 +4,8 @@ mod displays;
 mod enumerate;
 mod exclusion;
 mod kit;
+#[cfg(unix)]
+mod output;
 mod placement;
 mod preview;
 mod route;

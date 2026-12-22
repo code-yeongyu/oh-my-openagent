@@ -187,3 +187,18 @@ fn closing_the_session_releases_the_backends_holds() {
     session.close();
     assert_eq!(releases.load(Ordering::SeqCst), before + 1);
 }
+
+#[test]
+fn the_end_of_a_cell_releases_the_backends_holds() {
+    let (backend, releases) = held(false);
+    let mut session = object_session(backend);
+    let before = releases.load(Ordering::SeqCst);
+    let binding = |scope: &str| crate::Binding {
+        scope: scope.to_owned(),
+        ..crate::Binding::default()
+    };
+    session = session.with_binding(binding("next"));
+    assert_eq!(releases.load(Ordering::SeqCst), before + 1);
+    let _session = session.with_binding(binding("next"));
+    assert_eq!(releases.load(Ordering::SeqCst), before + 1, "the same cell");
+}

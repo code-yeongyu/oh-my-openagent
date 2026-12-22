@@ -6,7 +6,7 @@ use omo_computer_core::error::EngineCode;
 
 use super::origin::{self, Location};
 use super::restore::restore;
-use super::seam::Desk;
+use super::seam::{patience, Desk};
 use super::{SpaceVisits, ACTIVATION_DEADLINE_MS, UNSUPPORTED};
 use crate::capture::types::CgWindow;
 
@@ -21,7 +21,7 @@ pub struct Place {
 ///
 /// # Errors
 /// `WindowNotFound`; `SpaceUnsupported` when the window's Space is unknown, may not be
-/// visited, or did not come up.
+/// visited, or did not come up before the user ended the lease.
 pub fn enter<D: Desk + ?Sized>(
     desk: &mut D,
     visits: SpaceVisits,
@@ -42,7 +42,8 @@ pub fn enter<D: Desk + ?Sized>(
         SpaceVisits::Refused | SpaceVisits::Allowed => {}
     }
     let place = Place { window, at };
-    if !proven(desk, &place) && !bring_forward(desk, &place) {
+    let hopeless = |desk: &mut D| desk.over_by().is_some() || is_astray(desk, &place, &before);
+    if !proven(desk, &place) && !bring_forward(desk, &place, hopeless) {
         take_back(desk, &place, &before)?;
         return Err(UNSUPPORTED);
     }
@@ -52,9 +53,14 @@ pub fn enter<D: Desk + ?Sized>(
     })
 }
 
-/// Activates the window and waits until it is proven to have arrived. `false` after the deadline.
-pub fn bring_forward<D: Desk + ?Sized>(desk: &mut D, place: &Place) -> bool {
-    if !desk.activate(place.window.pid, true) {
+/// Activates the window and waits until it is proven to have arrived. `false` after the deadline
+/// and as soon as the wait is `hopeless`.
+pub fn bring_forward<D: Desk + ?Sized>(
+    desk: &mut D,
+    place: &Place,
+    hopeless: impl Fn(&mut D) -> bool,
+) -> bool {
+    if hopeless(desk) || !desk.activate(place.window.pid, true) {
         return false;
     }
     // An activated application keeps its own choice of key window, and accessibility lists the
@@ -62,22 +68,36 @@ pub fn bring_forward<D: Desk + ?Sized>(desk: &mut D, place: &Place) -> bool {
     let mut keyed = false;
     wait(desk, |desk| {
         if proven(desk, place) {
-            return true;
+            return Look::Arrived;
+        }
+        if hopeless(desk) {
+            return Look::Hopeless;
         }
         if !keyed && in_reach(desk, place) {
-            keyed = desk.make_key(&place.window);
+            keyed = desk.make_key(&place.window, patience(desk));
         }
-        false
+        Look::NotYet
     })
 }
 
-/// Re-reads the desktop until `done` or the activation deadline.
-pub fn wait<D: Desk + ?Sized>(desk: &mut D, mut done: impl FnMut(&mut D) -> bool) -> bool {
+/// What one look at the desktop says of a wait.
+pub enum Look {
+    Arrived,
+    NotYet,
+    Hopeless,
+}
+
+/// Re-reads the desktop until the wait is decided, the activation deadline passes, or the lease the
+/// user ended has to be over.
+pub fn wait<D: Desk + ?Sized>(desk: &mut D, mut look: impl FnMut(&mut D) -> Look) -> bool {
     let until = desk.now_ms().saturating_add(ACTIVATION_DEADLINE_MS);
     loop {
-        if done(desk) {
-            return true;
+        match look(desk) {
+            Look::Arrived => return true,
+            Look::Hopeless => return false,
+            Look::NotYet => {}
         }
+        let until = desk.over_by().map_or(until, |over| over.min(until));
         if desk.now_ms() >= until {
             return false;
         }
@@ -92,7 +112,8 @@ fn in_reach<D: Desk + ?Sized>(desk: &mut D, place: &Place) -> bool {
 
 /// The window in reach also has the keyboard of its application.
 fn proven<D: Desk + ?Sized>(desk: &mut D, place: &Place) -> bool {
-    in_reach(desk, place) && desk.key_window(place.window.pid) == Some(place.window.number)
+    let limit = patience(desk);
+    in_reach(desk, place) && desk.key_window(place.window.pid, limit) == Some(place.window.number)
 }
 
 /// The display shows the Space and is not still sliding to it.
@@ -103,6 +124,19 @@ fn shows<D: Desk + ?Sized>(desk: &mut D, (display, space): &Location) -> bool {
                 .iter()
                 .any(|(id, d)| id == display && d.current.is_some_and(|c| c.to_string() == *space))
         })
+}
+
+/// A display came to rest on a Space that is neither the target's nor the one it showed before: macOS
+/// followed another window of the application, and waiting on only keeps the user there.
+fn is_astray<D: Desk + ?Sized>(desk: &mut D, place: &Place, before: &Origin) -> bool {
+    let shown = desk.displays().unwrap_or_default();
+    shown.into_iter().any(|(id, display)| {
+        let Some(space) = display.current.map(|space| space.to_string()) else {
+            return false;
+        };
+        let is_expected = before.spaces.get(&id) == Some(&space) || place.at == (id.clone(), space);
+        !is_expected && !desk.sliding(&id)
+    })
 }
 
 /// Undoes what a failed entry changed: the target's application in front and a Space of its windows

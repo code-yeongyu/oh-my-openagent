@@ -12,6 +12,10 @@ impl AxServer for FakeAx {
         self.now
     }
 
+    fn is_interrupted(&self) -> bool {
+        self.ended_at.is_some_and(|at| at <= self.now)
+    }
+
     fn window_owner(&mut self, number: u32) -> Option<WindowOwner> {
         self.windows.get(&number).map(|(o, _)| o.clone())
     }

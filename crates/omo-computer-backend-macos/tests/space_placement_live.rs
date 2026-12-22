@@ -14,6 +14,7 @@ use std::time::{Duration, Instant};
 use omo_computer_backend_macos::capture::os::Os;
 use omo_computer_backend_macos::capture::placement::SpaceReader;
 use omo_computer_backend_macos::capture::Capturer;
+use omo_computer_backend_macos::guard::GuardView;
 use omo_computer_core::backend::{CaptureOptions, Refusal, Target, WindowFilter};
 use omo_computer_core::capabilities::CaptureRoute;
 use omo_computer_core::error::{EngineCode, Reason};
@@ -162,7 +163,7 @@ fn a_window_behind_a_full_screen_space_is_on_another_space() {
     let binary = PathBuf::from(std::env::var_os("OMO_SPACES_FIXTURE").expect("OMO_SPACES_FIXTURE"));
     let scratch =
         PathBuf::from(std::env::var_os("OMO_SPACES_SCRATCH").expect("OMO_SPACES_SCRATCH"));
-    let mut capturer = Capturer::<Os>::open();
+    let mut capturer = Capturer::<Os>::open(GuardView::default());
 
     let target = Fixture::start(&binary, "target", &scratch);
     measure(
@@ -240,7 +241,7 @@ fn a_window_on_another_space_is_captured_through_skylight() {
     let binary = PathBuf::from(std::env::var_os("OMO_SPACES_FIXTURE").expect("OMO_SPACES_FIXTURE"));
     let scratch =
         PathBuf::from(std::env::var_os("OMO_SPACES_SCRATCH").expect("OMO_SPACES_SCRATCH"));
-    let mut capturer = Capturer::<Os>::open();
+    let mut capturer = Capturer::<Os>::open(GuardView::default());
 
     let target = Fixture::start(&binary, "target", &scratch);
     capture(

@@ -3,7 +3,7 @@
 
 use std::collections::BTreeSet;
 use std::sync::atomic::{AtomicBool, Ordering};
-use std::sync::Arc;
+use std::sync::{Arc, OnceLock};
 use std::time::{Duration, Instant};
 
 use omo_computer_core::backend::input_guard::{GuardPolicy, GuardSignal, GuardVerdict};
@@ -21,15 +21,28 @@ pub struct Report {
     escape: AtomicBool,
     human: AtomicBool,
     lost: AtomicBool,
+    /// The first input, or loss, that ends the lease.
+    ended: OnceLock<Instant>,
 }
 
 impl Report {
-    fn put(&self, signal: GuardSignal) {
+    fn end(&self, signal: GuardSignal, now: Instant) {
         match signal {
             GuardSignal::Escape => &self.escape,
             GuardSignal::Human => &self.human,
         }
         .store(true, Ordering::SeqCst);
+        self.ended.get_or_init(|| now);
+    }
+
+    fn lose(&self, now: Instant) {
+        self.lost.store(true, Ordering::SeqCst);
+        self.ended.get_or_init(|| now);
+    }
+
+    /// Stays set after the session took the signal: the return is still under way then.
+    pub fn ended_at(&self) -> Option<Instant> {
+        self.ended.get().copied()
     }
 
     /// An Escape is answered before a key that came earlier.
@@ -84,7 +97,7 @@ impl Watch {
         let (act, input) = match read(raw) {
             Tapped::Input { act, input } => (act, input),
             Tapped::Disabled => {
-                self.report.lost.store(true, Ordering::SeqCst);
+                self.report.lose(now);
                 return Fate::Pass;
             }
         };
@@ -103,7 +116,7 @@ impl Watch {
             };
         }
         if let GuardVerdict::End(signal) = verdict {
-            self.report.put(signal);
+            self.report.end(signal, now);
             self.ended.get_or_insert(now);
         }
         let fate = match source {
