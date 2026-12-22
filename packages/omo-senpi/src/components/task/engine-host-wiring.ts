@@ -1,8 +1,8 @@
 import type { ToolDefinition } from "@code-yeongyu/senpi"
 import type { OmoConfig, OmoTaskSettings } from "@oh-my-opencode/omo-config-core"
 import {
-  createHostGenerationView,
-  createTaskLifecycle,
+  composeHostTaskLifecycle,
+  type DestructionPort,
   type LifecycleDeps,
   type TaskLifecycle,
   type TaskRecordStore,
@@ -36,6 +36,7 @@ export interface EngineHostWiringInput {
 export interface EngineHostWiring {
   readonly host: EngineHostRuntime
   readonly lifecycle: TaskLifecycle
+  readonly destruction: DestructionPort
   readonly resolveInheritedExtensions: () => Promise<readonly string[]>
   readonly runnerContext: RunnerBuildContext
 }
@@ -49,14 +50,11 @@ export interface EngineHostWiring {
 export function composeEngineHostWiring(input: EngineHostWiringInput): EngineHostWiring {
   const { pi, getOmoConfig, settings, runtime, baseStore, generations } = input
   const host = input.host ?? createEngineHostRuntime(settings, runtime, pi, { storeDir: baseStore.stateDir })
-  const lifecycle = createTaskLifecycle({
+  const { lifecycle, destruction } = composeHostTaskLifecycle({
     ...input.lifecycle,
     config: settings,
     hostEndpoint: host.hostEndpoint,
-    // Every task host this session reaches is launched in its agent dir, where the host writes its launch key record.
-    ...(host.agentDir === undefined ? {} : { hostKeyRoot: host.agentDir }),
-    // A cancel reads the daemon state of the generation a record names (omo#11765).
-    ...(host.agentDir === undefined ? {} : { hostGenerationView: createHostGenerationView(host.agentDir) }),
+    ...(host.agentDir === undefined ? {} : { agentDir: host.agentDir }),
     revivePolicy: {
       currentGeneration: () => {
         const modelRegistry = runtime.modelRegistry()
@@ -99,6 +97,7 @@ export function composeEngineHostWiring(input: EngineHostWiringInput): EngineHos
   return {
     host,
     lifecycle,
+    destruction,
     resolveInheritedExtensions,
     runnerContext: { ...baseRunnerContext, resolveInheritedExtensions },
   }

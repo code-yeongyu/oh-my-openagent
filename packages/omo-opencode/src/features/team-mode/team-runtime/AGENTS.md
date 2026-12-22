@@ -1,35 +1,24 @@
-# team-runtime — Team Lifecycle Engine
+# team-runtime/ - Team Lifecycle
 
-**Generated:** 2026-08-24
-
-**Score:** 12 (22 files, 3.3k LOC, distinct domain; one line in `team-mode/AGENTS.md`)
-
-## OVERVIEW
-
-Lifecycle engine behind `team_create` / `team_status` / `team_shutdown_request`(+approve/reject) / `team_delete`. Tool layer lives in `../tools/`; this directory owns spawning, state transitions, member resolution, layout activation, and rollback.
-
-## WHERE TO LOOK
+This directory implements what the lifecycle tools in `../tools/` call: spawning members, state transitions, shutdown and cleanup.
 
 | Task | Location |
 |------|----------|
-| Create a team run | `create.ts` (`createTeamRun`) — spawns members via BackgroundManager, inits mailbox/tasklist/worktrees, activates optional tmux layout |
+| Create a run | `create.ts` (`createTeamRun`) |
+| Roll back a failed create | `cleanup-team-run-resources.ts` |
 | Status | `status.ts` |
-| Shutdown handshake | `shutdown.ts` + `shutdown-helpers.ts`, `shutdown-test-fixtures.ts` |
-| Delete + background cancel | `delete-team.ts`, `delete-team-bg-cancel.ts` |
-| Resource cleanup / rollback | `cleanup-team-run-resources.ts` |
-| Member resolution | `resolve-member.ts`, `resolve-member-dependencies.ts`, `unresolved-team-members.ts` (`assertNoUnresolvedTeamMembers`) |
-| Layout activation | `activate-team-layout.ts` (delegates to `../team-layout-tmux/`) |
-| Session-scoped cleanup registry | `session-team-run-registry.ts` (`registerTeamRunForSessionCleanup`), `session-cleanup.ts` |
-| Barrel | `index.ts` (exports only `resolve-member` + `shutdown`; create/delete/status consumed directly by `../tools/`) |
+| Shutdown request, approval, rejection | `shutdown.ts`, `shutdown-helpers.ts` |
+| Delete, including `force` | `delete-team.ts` |
+| Delete this process's teams on plugin shutdown | `session-cleanup.ts`, `session-team-run-registry.ts` |
+| Resolve a member to an agent and model | `resolve-member.ts` |
+| Start the tmux layout | `activate-team-layout.ts` |
 
-## CONVENTIONS
+## Rules
 
-- Partial-failure rollback: `create.ts` throws `TeamRunCreateError` carrying a `cleanupReport` (`cancelledTaskIds`, `removedLayout`, `removedWorktrees`, `errors`) — every resource acquired mid-create must appear in that report on failure.
-- Session IDs are polled (`SESSION_ID_POLL_MS = 25`) until known, then `registerTeamSession()` is called synchronously (spawn-race rule from parent `AGENTS.md`).
-- Caller-lead reuse decided by `shouldReuseCallerLeadSession` (`../resolve-caller-team-lead.ts`).
-
-## ANTI-PATTERNS
-
-- NEVER spawn members without registering the session in `../team-session-registry.ts` first.
-- NEVER leave a failed `create` partially provisioned — rollback path must run even when individual cleanup steps error.
-- Do not add direct state writes here; durable state goes through `../team-state-store/` (atomic locks).
+- A failed create must clean up everything it acquired. Record each new kind of resource so that `cleanupTeamRunResources` can release it and list it in the `cleanupReport` of `TeamRunCreateError`. A cleanup step that fails must not stop the steps after it.
+- Register each member's session in `../team-session-registry.ts` as soon as its id is known. `create.ts` does this both in `onSessionCreated` and after waiting for the id.
+- Pass `teamRunId` and `suppressTmuxSpawn` to the background manager when launching a member. Without `teamRunId`, an idle member is completed automatically. `suppressTmuxSpawn` leaves the member's pane to the team layout.
+- Members launch in parallel up to `max_parallel_members`, and creation fails after `max_wall_clock_minutes`.
+- A run becomes `active` only after every member has a session (`assertNoUnresolvedTeamMembers`).
+- Write durable state through `../team-state-store/`, never directly.
+- Without `force`, delete refuses while members or their background tasks are active.
