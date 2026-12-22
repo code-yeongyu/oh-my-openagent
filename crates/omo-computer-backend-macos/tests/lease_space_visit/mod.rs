@@ -2,6 +2,8 @@
 //! the desktop behind, a real click reaches it, and the lease returns. The `lease-space-visit`
 //! option of `computer-live-macos-probe.yml` runs this.
 
+mod console;
+
 use std::ffi::c_void;
 use std::fs;
 use std::path::{Path, PathBuf};
@@ -84,6 +86,7 @@ impl Trace {
 /// One left click at the pointer's new place, through the global event stream as a lease sends it.
 fn click(at: CgPoint) {
     for kind in [LEFT_DOWN, LEFT_UP] {
+        console::assert_held();
         // SAFETY: a +1 event, posted and released here.
         unsafe {
             let event = CGEventCreateMouseEvent(std::ptr::null(), kind, at, LEFT_BUTTON);
@@ -171,6 +174,7 @@ fn a_lease_visits_another_space_and_returns() {
     let mut lease = live_lease(SpaceVisits::Allowed);
     let trace = Trace::start();
     let started = Instant::now();
+    console::assert_held();
     let entered = lease.enter(&target.window.to_string());
     let took = started.elapsed().as_millis();
     let inside = lease.origin().expect("origin inside");
@@ -189,6 +193,7 @@ fn a_lease_visits_another_space_and_returns() {
     });
     let observed = lease.origin().expect("observed");
     let started = Instant::now();
+    console::assert_held();
     let after = lease.restore(&observed, &origin).expect("read back");
     let took = started.elapsed().as_millis();
     let shown = trace.finish();
