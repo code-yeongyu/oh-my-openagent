@@ -3,6 +3,7 @@
 use std::sync::atomic::{AtomicU64, Ordering};
 use std::sync::Arc;
 
+use omo_computer_core::backend::Backend;
 use omo_computer_core::error::Reason;
 use omo_computer_core::listing::Placement;
 use omo_computer_core::paths::Roots;
@@ -66,6 +67,13 @@ fn without_the_hosts_consent_nothing_is_admitted() {
     let (mut session, mac, _home) = session(None);
     session.control_grant(params(json!({"reason": "test"})));
     session.control_acquire().expect_err("read-only");
+    assert!(mac.marks().is_empty());
+}
+
+#[test]
+fn an_overlay_nobody_started_is_not_up() {
+    let (mut backend, _guard, mac) = assembled(Placement::Current);
+    assert!(!backend.presence().expect("an overlay").is_up());
     assert!(mac.marks().is_empty());
 }
 
