@@ -279,3 +279,24 @@ test.each([
   else await expect(after).rejects.toMatchObject({ reason: "needs_observe" })
   expect(next.sent).toHaveLength(opens ? 1 : 0)
 })
+
+const NOT_SENT = { delivery: "not_delivered", retry: "safe" } as const
+test.each([
+  { name: "never left the queue", disposition: NOT_SENT, report: null, blocks: false },
+  { name: "was sent and reported", disposition: plain.disposition, report: plain, blocks: false },
+  {
+    name: "stopped its cell",
+    disposition: plain.disposition,
+    report: { ...plain, cellStop: { generation: 7 } },
+    blocks: true,
+  },
+])("a cancelled input that $name blocks the next engine's input: $blocks", async ({ disposition, report, blocks }) => {
+  const latch = new InputLatch()
+  const cancelled = answering(() => {
+    throw new EngineTransportError("COMPUTER_CANCELLED", "cancelled", disposition, { report })
+  }, latch)
+  await expect(cancelled.sdk.chain("k", [press("101")])).rejects.toMatchObject({ code: "COMPUTER_CANCELLED" })
+  const next = answering(() => plain, latch).sdk.chain("next", [press("101")])
+  if (blocks) await expect(next).rejects.toMatchObject({ reason: "needs_observe" })
+  else await next
+})
