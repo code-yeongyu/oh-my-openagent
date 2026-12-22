@@ -4,9 +4,9 @@ on:
   workflow_dispatch:
     inputs:
       probe:
-        description: "spaces: synthetic placement replay only; spaces-live: manual Spaces probe with sanitized TSV artifact only; space-placement: the macOS backend's Space placement on the Spaces fixture; off-space-capture: the macOS backend's capture of a window on another Space; ax-press-off-space: its accessibility press on another desktop, under the disturbance sentinel; live: existing live probe suite"
+        description: "spaces: synthetic placement replay only; spaces-live: manual Spaces probe with sanitized TSV artifact only; space-placement: the macOS backend's Space placement on the Spaces fixture; off-space-capture: the macOS backend's capture of a window on another Space; ax-press-off-space: its accessibility press on another desktop, under the disturbance sentinel; app-open-background: opening TextEdit and its window behind the front application, with an activating control; live: existing live probe suite"
         type: choice
-        options: [live, spaces, spaces-live, space-placement, off-space-capture, ax-press-off-space]
+        options: [live, spaces, spaces-live, space-placement, off-space-capture, ax-press-off-space, app-open-background]
         default: live
         required: true
   pull_request:
@@ -184,6 +184,32 @@ jobs:
             printf '```\n'
           } >>"$GITHUB_STEP_SUMMARY"
           test "$(grep -oE 'ROW[[:space:]].*' "$out/log" | wc -l)" -eq 2 || status=1
+          exit "$status"
+
+      - name: Accept opening an application in the background (manual opt-in)
+        if: github.event_name == 'workflow_dispatch' && inputs.probe == 'app-open-background'
+        shell: bash
+        env:
+          PROBE_IMAGE: ${{ matrix.os }}
+        run: |
+          set -euo pipefail
+          test "$RUNNER_ENVIRONMENT" = github-hosted
+          toolchain=$(sed -n 's/^channel *= *"\(.*\)"/\1/p' rust-toolchain.toml)
+          rustup toolchain install "$toolchain" --profile minimal --component clippy
+          rustup default "$toolchain"
+          cargo clippy -p omo-computer-backend-macos --all-targets --locked -- -D warnings
+          cargo test -p omo-computer-backend-macos --locked
+          cargo build -p omo-computer-backend-macos --locked --example open_app
+          log=$(mktemp "$RUNNER_TEMP/app-open.XXXXXX")
+          trap 'rm -f "$log"' EXIT
+          status=0
+          bun script/qa/computer/probes/hosted-macos-app-open.ts target/debug/examples/open_app 2>&1 | tee "$log" || status=$?
+          {
+            printf '### Opening an application in the background (%s)\n\n```text\n' "$PROBE_IMAGE"
+            grep '^LEG ' "$log" || echo "no measured leg"
+            printf '```\n'
+          } >>"$GITHUB_STEP_SUMMARY"
+          test "$(grep -c '^LEG ' "$log")" -eq 4 || status=1
           exit "$status"
 
       - name: Probe live accessibility, input and capture
