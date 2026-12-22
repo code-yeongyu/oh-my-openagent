@@ -489,6 +489,16 @@
         "packages/omo-senpi/src/components/ulw-loop/index.test.ts"
       ],
       "description": "Epoch-fenced ulw-loop continuation status reads discard stale user-steer candidates"
+    },
+    {
+      "id": "computer-macos-background-pointer",
+      "spec": "specs/tla/computer-macos-background-pointer.tla.ts",
+      "watch": [
+        "crates/omo-computer-backend-macos/src/pointer/route.rs",
+        "crates/omo-computer-backend-macos/src/pointer/tests/admission.rs",
+        "crates/omo-computer-backend-macos/src/pointer/tests/holds.rs"
+      ],
+      "description": "macOS background pointer: a press needs a live aim on an unchanged window on the current Space and owes exactly one release, which a stop pays"
     }
   ]
 }
