@@ -2,7 +2,7 @@ import { describe, expect, test } from "bun:test"
 import type { ChildEngine } from "@oh-my-opencode/omo-computer-sdk"
 import { resolveComputerSettings } from "@oh-my-opencode/senpi-desktop-tool"
 
-import type { CellLifetimes } from "./desktop-users"
+import { type CellLifetimes, DesktopUsers } from "./desktop-users"
 import { createComputerEvalRuntime } from "./eval-engine"
 
 const never = new AbortController().signal
@@ -91,6 +91,22 @@ describe("the desktop goes back", () => {
     expect(releases()).toBe(1)
   })
 
+  test("not while another kernel's call still runs, and then as that call turns out", () => {
+    for (const usedForeground of [false, true]) {
+      let releases = 0
+      const users = new DesktopUsers(() => (releases += 1))
+      const [js, py] = [cellOf(), cellOf()]
+      users.begin(js.lifetimes)(true)
+      const ended = users.begin(py.lifetimes)
+      js.kernel.abort("reset")
+      expect(releases).toBe(0)
+      ended(usedForeground)
+      expect(releases).toBe(usedForeground ? 0 : 1)
+      py.kernel.abort("reset")
+      expect(releases).toBe(1)
+    }
+  })
+
   test("at the end of the run although the kernels live on, and their later end takes nothing", async () => {
     const cell = cellOf()
     const { runtime, releases } = await using([cell])
@@ -101,9 +117,15 @@ describe("the desktop goes back", () => {
     expect(releases()).toBe(1)
   })
 
-  test("when a call ends after its cell was interrupted", async () => {
+  test("when its cell is interrupted during a call, behind that call and only once", () => {
+    let releases = 0
+    const users = new DesktopUsers(() => (releases += 1))
     const cell = cellOf()
+    const ended = users.begin(cell.lifetimes)
     cell.cell.abort("interrupt")
-    expect((await using([cell])).releases()).toBe(1)
+    expect(releases).toBe(1)
+    ended(true)
+    cell.kernel.abort("reset")
+    expect(releases).toBe(1)
   })
 })

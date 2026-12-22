@@ -13,6 +13,8 @@ mod handed;
 #[cfg(test)]
 pub(crate) mod handed_tests;
 pub(crate) use handed::WITHDRAWN;
+#[cfg(test)]
+mod cancel_wait_tests;
 mod host;
 mod input_guard;
 #[cfg(test)]

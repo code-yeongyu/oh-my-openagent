@@ -25,7 +25,7 @@ import {
 import { cancelledWithReply, outcome } from "./outcomes.ts"
 import { acceptHello, isStepResult } from "./replies.ts"
 import type { StepResult } from "./session.ts"
-import type { EngineStep } from "./steps.ts"
+import { type EngineStep, isInput } from "./steps.ts"
 
 /** What the host decides about its engine. None of it can come from a step. */
 export interface LaunchOptions {
@@ -214,15 +214,25 @@ class Connection {
     return this.#process.exited
   }
 
+  /**
+   * The release waits in the queue behind the call that runs. Whoever needs it soon cancels that call first; then both
+   * have the bound of a cancel.
+   */
   releaseDesktop(): Promise<void> {
-    this.#releasing ??= this.#release().finally(() => {
-      this.#releasing = undefined
+    // One that is still to be answered covers this one too, unless an input will follow it.
+    const last = this.#queue.findLastIndex(({ method }) => method === RELEASE)
+    if (this.#releasing && !this.#queue.slice(last + 1).some(({ method }) => isInput(method))) return this.#releasing
+    const releasing = this.#release().finally(() => {
+      if (this.#releasing === releasing) this.#releasing = undefined
     })
-    return this.#releasing
+    this.#releasing = releasing
+    return releasing
   }
 
   async #release(): Promise<void> {
-    if (!this.#desktop.mayHold || this.#ended) return
+    // An input without an answer may be taking the foreground right now.
+    const isUnderWay = [this.#active, ...this.#queue].some((call) => call !== undefined && isInput(call.method))
+    if ((!this.#desktop.mayHold && !isUnderWay) || this.#ended) return
     // A release that failed, or an engine that went away with it, was told to the user when it was seen.
     await this.call(RELEASE, {}).catch(() => undefined)
   }

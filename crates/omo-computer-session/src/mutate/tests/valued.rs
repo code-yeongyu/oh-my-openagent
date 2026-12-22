@@ -75,6 +75,18 @@ fn a_value_the_control_shows_is_confirmed_and_the_cell_goes_on() {
     assert!(!blocked(&mut session));
 }
 
+/// A field that had a value and has none now was emptied: that is what an empty value asks for.
+#[test]
+fn a_field_that_drops_its_value_reads_as_empty() {
+    for (value, effect) in [("", Effect::Confirmed), ("12", Effect::Observed)] {
+        let run = Run::new();
+        let (mut session, amount) = observed(&run, &form(json!({ "on_set": "drops" })), "Amount");
+        let report = set(&mut session, &amount, value);
+        assert_eq!(report.effect(), effect, "{value:?}");
+        assert_eq!(report.evidence()[0].value(), Some(""), "{value:?}");
+    }
+}
+
 /// (what the control does, the effect, the disposition, the value the report shows)
 #[test]
 fn a_value_the_control_does_not_show_stops_the_cell_with_a_fresh_read() {
@@ -214,6 +226,30 @@ fn an_unanswered_action_is_uncertain_and_keeps_its_receipt() {
     assert_eq!(run.sink.len(), 1);
     assert!(blocked(&mut session));
     assert_eq!(run.sink.len(), 1);
+}
+
+#[test]
+fn a_ref_that_fits_two_elements_now_is_refused_with_both() {
+    let run = Run::new();
+    let mut scenario: Value = serde_json::from_str(&form(json!({}))).expect("scenario");
+    let mut twins = scenario["ax"]["101"].clone();
+    let children = twins["children"].as_array_mut().expect("children");
+    let amount = children.pop().expect("the field");
+    for x in [5, 9] {
+        let mut twin = amount.clone();
+        twin["bounds"] = json!({ "x": x, "y": 0, "width": 1, "height": 1 });
+        children.push(twin);
+    }
+    scenario["ax_versions"] = json!({ "101": [twins] });
+    let (mut session, amount) = observed(&run, &scenario.to_string(), "Amount");
+    seen(&mut session, "Save");
+    let refused = session
+        .set_value(params(json!({ "ref": amount, "value": "2" })))
+        .expect_err("two fit");
+    assert_eq!(wire(&refused).0, "AmbiguousTarget");
+    let detail = refused.detail.expect("the choice");
+    assert_eq!(detail["candidates"].as_array().map(Vec::len), Some(2));
+    assert!(run.sink.is_empty());
 }
 
 #[test]

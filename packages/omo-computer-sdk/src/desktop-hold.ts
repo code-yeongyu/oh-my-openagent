@@ -16,10 +16,18 @@ function isBackground(report: unknown): boolean {
   return isFields(report) && typeof report.route === "string" && report.route !== "foreground_hid"
 }
 
-function saysNotGivenBack(reply: Reply): boolean {
+/** What the answer says was left behind: a desktop that did not come back, a key or button that is still down. */
+function leftBy(method: string, reply: Reply): { readonly desktop: boolean; readonly key: boolean } {
+  if (method === RELEASE) {
+    const key = reply.kind === "refusal" && reply.data.code === "InputFailed"
+    return { desktop: reply.kind === "refusal" && !key, key }
+  }
   const said = reply.kind === "refusal" ? reply.data : reply.result
-  if (!isFields(said)) return false
-  return said.inputStillDown === true || said.focusRestoration === "failed" || said.spaceRestoration === "failed"
+  if (!isFields(said)) return { desktop: false, key: false }
+  return {
+    desktop: said.focusRestoration === "failed" || said.spaceRestoration === "failed",
+    key: said.inputStillDown === true,
+  }
 }
 
 /**
@@ -28,6 +36,8 @@ function saysNotGivenBack(reply: Reply): boolean {
  */
 export class DesktopHold {
   #mayHold = false
+  /** The engine repeats a key that stays down in every answer until it is up. The user hears of it once. */
+  #isKeyDown = false
   readonly #onLeft: (message: string) => void
 
   constructor(onLeft: (message: string) => void) {
@@ -39,13 +49,11 @@ export class DesktopHold {
   }
 
   replied(method: string, reply: Reply): void {
-    if (method === RELEASE) {
-      this.#mayHold = false
-      if (reply.kind === "refusal") this.#onLeft(NOT_GIVEN_BACK)
-      return
-    }
-    if (isInput(method)) this.#mayHold ||= reply.kind === "refusal" || !isBackground(reply.result)
-    if (saysNotGivenBack(reply)) this.#onLeft(NOT_GIVEN_BACK)
+    if (method !== RELEASE && !isInput(method)) return
+    this.#mayHold = method !== RELEASE && (this.#mayHold || reply.kind === "refusal" || !isBackground(reply.result))
+    const left = leftBy(method, reply)
+    if (left.desktop || (left.key && !this.#isKeyDown)) this.#onLeft(NOT_GIVEN_BACK)
+    this.#isKeyDown = left.key
   }
 
   /** An engine that ended by itself gave everything back first. One that was killed or crashed did not. */

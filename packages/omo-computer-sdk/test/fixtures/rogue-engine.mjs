@@ -59,6 +59,7 @@ createInterface({ input: process.stdin }).on("line", (line) => {
   if (method === "control.revoke") {
     revokes += 1
     if (mode === "keeps-desktop") return
+    if (mode === "holds-key") return refuse(id, { code: "InputFailed" })
     if (mode === "loses-desktop") return send({ id, error: { code: -32000, message: "FocusRestoreFailed", data: {} } })
   }
   if (method !== "typeText") return id === undefined || send({ id, result: null })

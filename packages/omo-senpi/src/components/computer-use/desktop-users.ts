@@ -9,42 +9,62 @@ export type CellLifetimes = ComputerEvalBindingScope["lifecycle"]
  */
 const GOES_ON: ReadonlySet<unknown> = new Set(["cell_end", "turn_end"])
 
+interface Use {
+  /** Ends the listeners on the signals of the kernel's latest cell. */
+  listening: AbortController
+  running: number
+  foreground: boolean
+}
+
 /**
- * The kernels whose calls may have used the foreground, each until its cell is cut short, it is reset or its session
- * ends. The desktop goes back when the last of them ends, so the end of one kernel takes nothing from another.
+ * The kernels whose calls may be using the foreground, each until its cell is cut short, it is reset or its session
+ * ends. The desktop goes back when the last of them ends, so the end of one kernel takes nothing from another, nor from
+ * a call of another that still runs.
  */
 export class DesktopUsers {
-  readonly #listening = new Map<AbortSignal, AbortController>()
+  readonly #uses = new Map<AbortSignal, Use>()
+  /** A kernel that may have used the foreground has ended, and the desktop has not gone back since. */
+  #isOwed = false
   readonly #release: () => void
 
   constructor(release: () => void) {
     this.#release = release
   }
 
-  /** A call of this cell may have the foreground now. Its signals may have ended during the call. */
-  add({ cell, turn, kernel, session }: CellLifetimes): void {
-    this.#listening.get(kernel)?.abort()
+  /** A call of this cell starts. The answer is called once at its end, with whether it may have the foreground. */
+  begin({ cell, turn, kernel, session }: CellLifetimes): (usedForeground: boolean) => void {
+    const use = this.#uses.get(kernel) ?? { listening: new AbortController(), running: 0, foreground: false }
+    use.listening.abort()
     const listening = new AbortController()
-    this.#listening.set(kernel, listening)
+    use.listening = listening
+    use.running += 1
+    this.#uses.set(kernel, use)
     for (const signal of [cell, turn, kernel, session]) {
       const ended = () => {
-        if (!GOES_ON.has(signal.reason)) this.#end(kernel, listening)
+        if (!GOES_ON.has(signal.reason)) this.#end(kernel, use)
       }
       if (signal.aborted) ended()
       else signal.addEventListener("abort", ended, { once: true, signal: listening.signal })
     }
+    return (usedForeground) => {
+      use.running -= 1
+      use.foreground ||= usedForeground
+      if (use.running === 0 && !use.foreground) this.#end(kernel, use)
+    }
   }
 
-  #end(kernel: AbortSignal, listening: AbortController): void {
-    if (this.#listening.get(kernel) !== listening) return
-    listening.abort()
-    this.#listening.delete(kernel)
-    if (this.#listening.size === 0) this.#release()
+  #end(kernel: AbortSignal, use: Use): void {
+    if (this.#uses.get(kernel) !== use) return
+    use.listening.abort()
+    this.#uses.delete(kernel)
+    this.#isOwed ||= use.foreground || use.running > 0
+    if (this.#uses.size === 0 && this.#isOwed) this.#release()
   }
 
-  /** The whole piece of work is over, whoever took part in it. */
+  /** The desktop goes back now, whoever took part in the work. */
   clear(): void {
-    for (const listening of this.#listening.values()) listening.abort()
-    this.#listening.clear()
+    for (const { listening } of this.#uses.values()) listening.abort()
+    this.#uses.clear()
+    this.#isOwed = false
   }
 }
