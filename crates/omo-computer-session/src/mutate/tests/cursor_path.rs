@@ -60,6 +60,7 @@ impl CursorSurface for Overlay {
 
     fn offer(&mut self, sample: &CursorSample) {
         let mut seen = self.screen.seen();
+        assert!(seen.offered.len() < 1_000, "the path does not end");
         seen.offered.push((self.desktop.now_ms(), sample.clone()));
         seen.waiting = Some(sample.clone());
         if let Some((at, cancel)) = &seen.cancel_at {

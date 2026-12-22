@@ -187,7 +187,10 @@ impl Presence for Mark {
 impl Surface for Mark {
     fn offer(&mut self, sample: &CursorSample) {
         let CursorSample { display, x, y, .. } = sample;
-        self.0.marks().push(format!("draw {display} {x} {y}"));
+        let mut marks = self.0.marks();
+        assert!(marks.len() < 1_000, "the path does not end");
+        marks.push(format!("draw {display} {x} {y}"));
+        drop(marks);
         self.1 = Some(sample.clone());
     }
 
