@@ -478,6 +478,25 @@ const faults = {
       "takeBack",
     ],
   ],
+  "computer-win32-lease-assembly": [
+    ["  leaseTag = armedTag\n", "  if (leaseTag === 0) leaseTag = armedTag\n", "theGuardKnowsTheLeasesInput", "press"],
+    ["  if (escaped || !up) return\n  sentTag", "  if (escaped) return\n  sentTag", "nothingIsSentUnseen", "press"],
+    ["  pressed = false\n  held = false", "  held = false", "nothingStaysPressed", "finishCall"],
+    [
+      '  finish(escaped ? "escape" : "lost")',
+      '  finish(up ? "escape" : "lost")',
+      "anEscapeIsNeverReportedAsALoss",
+      "poll",
+    ],
+    ["  if (interrupted) return\n", "", "aCallNeverTakesTheLeaseBack", "acquire"],
+    [
+      "  if (!held || (!escaped && up)) return",
+      "  if (!held || !escaped) return",
+      "aLostSurfaceEndsTheLease",
+      "surfaceGoes",
+      "liveness-violation",
+    ],
+  ],
   "computer-win32-presence": [
     ["  if (monitors === placedFor) {", "  if (true) {", "followedMarksMatchTheMonitors", "answer"],
     [
