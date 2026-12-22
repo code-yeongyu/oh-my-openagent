@@ -526,6 +526,17 @@
         "crates/omo-computer-backend-macos/native/omo-computer-presence-helper.m"
       ],
       "description": "macOS overlay lifecycle: helper retirement, acknowledged trace samples, lease border and display stills that never hide or hold the mark"
+    },
+    {
+      "id": "computer-macos-input-guard",
+      "spec": "specs/tla/computer-macos-input-guard.tla.ts",
+      "watch": [
+        "crates/omo-computer-backend-macos/src/guard/mod.rs",
+        "crates/omo-computer-backend-macos/src/guard/pulse.rs",
+        "crates/omo-computer-backend-macos/src/guard/watch.rs",
+        "crates/omo-computer-backend-macos/src/guard/os/tap.rs"
+      ],
+      "description": "macOS input guard tap: withheld, repeated and released keys, Escape, a busy session, engine input after the end and a tap the system turned off"
     }
   ]
 }

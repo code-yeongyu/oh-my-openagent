@@ -493,6 +493,19 @@ const faults = {
     ],
     ['  renderer = "retired"\n  helperAlive = false', '  renderer = "retired"', "retiredHelperIsReaped", "draw"],
   ],
+  "computer-macos-input-guard": [
+    ["  if (!repeat) withheld = true\n", "  withheld = true\n", "noUserKeyStaysDown", "release"],
+    ["    appDown = true\n    withheld = false\n", "    appDown = true\n", "noUserKeyStaysDown", "release"],
+    [
+      '  if (phase === "ended" && tapOn) {\n    engineWithheld = true\n    return\n  }\n',
+      "",
+      "theEngineStopsAtTheEnd",
+      "enginePress",
+    ],
+    ['  signal = "escape"\n', '  if (signal === "none") signal = "escape"\n', "escapeOutranksAKey", "escape"],
+    ["  if (!hold) {\n", "  {\n", "holdEndsOnlyOnEscape", "press"],
+    ["/** @fair */\n", "", "anEndGivesTheInputBack", "enginePress", "liveness-violation"],
+  ],
 }
 
 const { models } = JSON.parse(readFileSync("specs/tla/manifest.json", "utf8"))

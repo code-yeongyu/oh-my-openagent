@@ -1995,6 +1995,7 @@ version = "0.0.0"
 dependencies = [
  "image",
  "libc",
+ "omo-computer-backend-fake",
  "omo-computer-core",
  "omo-computer-safety",
  "omo-computer-session",
