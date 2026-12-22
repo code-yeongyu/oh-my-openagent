@@ -129,6 +129,7 @@ export function toGraphQlPrNode(pr: StoredPr, headOid: string, mergeable: "MERGE
   return {
     number: pr.number,
     state: pr.state,
+    baseRefName: "dev",
     headRefName: pr.branch,
     headRefOid: headOid,
     headRepository: { nameWithOwner: pr.repo },
