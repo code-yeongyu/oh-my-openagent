@@ -437,6 +437,18 @@
       "description": "Foreground lease origin snapshots, verified activation, restore reporting and idle re-acquisition"
     },
     {
+      "id": "computer-lease-input-guard",
+      "spec": "specs/tla/computer-lease-input-guard.tla.ts",
+      "watch": [
+        "crates/omo-computer-session/src/grant/input_guard.rs",
+        "crates/omo-computer-session/src/grant/input_guard_tests.rs",
+        "crates/omo-computer-session/src/grant/input_guard_call_tests.rs",
+        "crates/omo-computer-session/src/grant/origin.rs",
+        "crates/omo-computer-session/src/grant/state.rs"
+      ],
+      "description": "Foreground lease input guard: Escape, untagged and engine-tagged input, yield and hold, guard loss, lease end and single restore"
+    },
+    {
       "id": "computer-eval-admission-replay",
       "spec": "specs/tla/computer-eval-admission-replay.tla.ts",
       "watch": [
