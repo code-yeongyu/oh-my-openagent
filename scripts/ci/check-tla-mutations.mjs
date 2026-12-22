@@ -418,6 +418,30 @@ const faults = {
       "admitEval",
     ],
   ],
+  "computer-engine-transport": [
+    ['first = cancelledFirst ? "cancelled" : "result"', 'first = "result"', "cancelledCallNeverCompletes", "reply"],
+    [
+      '  if (first === "queued") send(1)\n  else if (second === "queued") send(2)',
+      '  if (second === "queued") send(2)\n  else if (first === "queued") send(1)',
+      "requestsKeepTheirOrder",
+      "earlierCallReplies",
+    ],
+    [
+      "if (earlier || active !== 0 || ended) return",
+      "if (earlier || ended) return",
+      "requestsKeepTheirOrder",
+      "submitSecond",
+    ],
+    [
+      '  if (second === "queued") second = "unsent"\n}\n\nexport function reply',
+      "}\n\nexport function reply",
+      "cancelledQueuedCallIsNeverSent",
+      "reply",
+    ],
+    ["auditSecond = id", "auditSecond = 1", "resultCarriesItsOwnAuditId", "reply"],
+    ["  active = 0\n  rejectQueue()", "  active = 0", "exitSettlesEveryCall", "exit"],
+    ["if (!closeRequested || running) return", "if (!closeRequested) return", "closeLeavesNoOrphan", "closeResolves"],
+  ],
 }
 
 const { models } = JSON.parse(readFileSync("specs/tla/manifest.json", "utf8"))

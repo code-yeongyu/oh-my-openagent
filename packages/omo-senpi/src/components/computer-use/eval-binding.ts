@@ -53,6 +53,15 @@ export interface ComputerEvalRuntime {
   }>
 }
 
+/** A step is data. The nested VM behind `run` must not be reachable from a kernel that already runs code. */
+function assertStepData(input: unknown): void {
+  if (typeof input !== "object" || input === null) return
+  if (!("code" in input) && !("action" in input && input.action === "run")) return
+  throw Object.assign(new TypeError("Computer binding takes typed steps, not code"), {
+    code: "COMPUTER_INVALID_ARGUMENTS",
+  })
+}
+
 export function registerComputerEvalBinding(
   host: ComputerEvalBindingHost,
   runtime: ComputerEvalRuntime,
@@ -86,6 +95,7 @@ export function registerComputerEvalBinding(
       if (!validScope(scope)) throw new Error("Computer binding scope is stale")
       assertLiveScope(scope)
       const currentContext = assertHostContext(scope, undefined)
+      assertStepData(input)
       if (typeof admissionProvider !== "function") throw new Error("Computer binding host admission is unavailable")
       let cancelled = false
       let released = false

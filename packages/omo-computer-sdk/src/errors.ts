@@ -1,0 +1,60 @@
+import type { ActionReport, Disposition } from "@oh-my-opencode/omo-computer-protocol"
+
+export type EngineTransportCode =
+  | "COMPUTER_CANCELLED"
+  | "COMPUTER_ENGINE_CLOSED"
+  | "COMPUTER_ENGINE_EXITED"
+  | "COMPUTER_ENGINE_INCOMPATIBLE"
+  | "COMPUTER_ENGINE_START_TIMEOUT"
+  | "COMPUTER_PROTOCOL_ERROR"
+  | "COMPUTER_REQUEST_TOO_LARGE"
+  | "COMPUTER_RESPONSE_TOO_LARGE"
+
+export const NOT_SENT: Disposition = { delivery: "not_delivered", retry: "safe" }
+/** The request left this process and no usable reply came back, so a resend could act twice. */
+export const UNCERTAIN: Disposition = { delivery: "delivery_uncertain", retry: "unsafe" }
+
+/** The transport ended a call; the engine did not refuse it. */
+export class EngineTransportError extends Error {
+  readonly code: EngineTransportCode
+  readonly disposition: Disposition
+  /** What a cancelled call had already done, when the engine still said so. */
+  readonly report: ActionReport | null
+
+  constructor(
+    code: EngineTransportCode,
+    message: string,
+    disposition: Disposition,
+    options: { readonly cause?: unknown; readonly report?: ActionReport | null } = {},
+  ) {
+    super(message, "cause" in options ? { cause: options.cause } : undefined)
+    this.name = "EngineTransportError"
+    this.code = code
+    this.disposition = disposition
+    this.report = options.report ?? null
+  }
+}
+
+/** The engine's own refusal of a call. */
+export class EngineRefusal extends Error {
+  readonly code: string
+  readonly reason: string | null
+  /** Null when the engine named none; the caller must not read that as safe to resend. */
+  readonly disposition: Disposition | null
+  /** Present only when the engine attached a fresh read; the SDK keeps its generation, not its contents. */
+  declare readonly observation?: unknown
+
+  constructor(refusal: {
+    readonly code: string
+    readonly reason: string | null
+    readonly disposition: Disposition | null
+    readonly observation?: unknown
+  }) {
+    super(refusal.reason === null ? refusal.code : `${refusal.code}: ${refusal.reason}`)
+    this.name = "EngineRefusal"
+    this.code = refusal.code
+    this.reason = refusal.reason
+    this.disposition = refusal.disposition
+    if (refusal.observation !== undefined) this.observation = refusal.observation
+  }
+}
