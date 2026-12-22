@@ -58,6 +58,7 @@ pub struct Session {
     pub(crate) settle: crate::settle::SettleState,
     /// Highest trusted eval action sequence consumed in this engine session.
     pub(crate) eval_click_high_water: u64,
+    pub(crate) down: crate::intervention::Down,
 }
 
 impl Drop for Session {
@@ -65,6 +66,8 @@ impl Drop for Session {
         if self.funnel.control.presence.is_shown() {
             self.close_control();
         }
+        // Nobody is left to answer to; the failure is logged.
+        let _ = self.release_holds();
     }
 }
 
@@ -97,6 +100,7 @@ impl Session {
         if self.opened.is_some() {
             self.close_control();
         }
+        self.release_holds()?;
         self.opened = None;
         self.handles = crate::apps::Handles::default();
         self.eval_click_high_water = 0;
@@ -164,10 +168,14 @@ impl Session {
     ) -> Result<StopPathStatus, Refusal> {
         let StopPathStartParams { chord } = params;
         // R70as(3): an unreadable configured chord arms NOTHING and refuses.
-        self.refuse_unreadable_chord()?;
-        let status = self.arm_configured_chord();
+        let armed = self
+            .refuse_unreadable_chord()
+            .map(|()| self.arm_configured_chord());
+        // A press the replaced listener had heard latched the stop: its lease ends here.
+        self.reconcile_stop();
+        armed?;
         self.refuse_carried_chord(chord.as_deref(), "stopPath.start")?;
-        Ok(status)
+        Ok(self.stop_path_status())
     }
 
     /// `stopPath.stop{source}`: latches and commits the stop.
@@ -198,15 +206,21 @@ impl Session {
         }
     }
 
-    pub fn close(&mut self) {
+    /// Closes the session whatever becomes of its held input.
+    ///
+    /// # Errors
+    /// `InputFailed` when a key or button may still be down.
+    pub fn close(&mut self) -> Result<(), Refusal> {
         self.handles = crate::apps::Handles::default();
         self.eval_click_high_water = 0;
         self.reset_cell();
         self.close_control();
+        let released = self.release_holds();
         if self.opened.take().is_some() {
             self.funnel.sweep(SweepTrigger::IdleExit);
             self.close_trace();
         }
+        released
     }
 
     /// The point is in the coordinate space of the frame the call names (or the target's
@@ -418,7 +432,7 @@ mod tests {
             .expect("open");
         assert!(matches!(opened.capabilities, CapabilitiesReply::Object(_)));
         assert_eq!(opened.resume_token.len(), 32);
-        session.close();
+        session.close().expect("nothing is down");
         assert!(matches!(
             session.capabilities(),
             CapabilitiesReply::Legacy(_)

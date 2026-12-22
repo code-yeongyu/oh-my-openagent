@@ -22,7 +22,7 @@ use crate::protected::{Os, ProtectedTable};
 use crate::resolve::{resolve, TargetRef};
 use crate::self_set::{watch_key, HostAdditions, SelfSet, SelfSetInputs};
 use crate::stop_path::{StopPolicy, Transport};
-use crate::supervisor::{Holds, NoHolds, StopOutcome, Supervisor};
+use crate::supervisor::{Holds, StopOutcome, Supervisor};
 
 /// One exec call as the gate sees it.
 #[derive(Debug, Clone, PartialEq)]
@@ -177,9 +177,10 @@ impl Guard {
         &mut self,
         listener: BackendResult<Box<dyn StopListener>>,
         deaf_reason: Option<DeafReason>,
+        holds: &mut dyn Holds,
     ) -> StopPathStatus {
         let now = self.now_ms();
-        self.supervisor.arm(listener, deaf_reason, now);
+        self.supervisor.arm(listener, deaf_reason, now, holds);
         self.supervisor.status(now)
     }
 
@@ -227,11 +228,18 @@ impl Guard {
         self.supervisor.observe(now, rearm, holds);
     }
 
+    /// Before the stop path is armed again: see [`Supervisor::hear`].
+    pub fn hear(&mut self, holds: &mut dyn Holds) {
+        self.supervisor.hear(holds);
+    }
+
     /// `stopPath.start` on `backend`'s listener, polled once so a deaf listener reads deaf.
     pub fn start_on(&mut self, backend: &mut dyn Backend) -> StopPathStatus {
         let deaf_reason = backend.capabilities().stop_path.deaf_reason;
-        self.start(backend.stop_listener(), deaf_reason);
-        self.observe(&mut || backend.stop_listener(), &mut NoHolds);
+        let mut holds = backend.holds();
+        self.hear(holds.as_mut());
+        self.start(backend.stop_listener(), deaf_reason, holds.as_mut());
+        self.observe(&mut || backend.stop_listener(), holds.as_mut());
         self.status()
     }
 
@@ -245,7 +253,8 @@ impl Guard {
         backend: &mut dyn Backend,
         call: &Call<'_>,
     ) -> Result<Admitted, GateRefusal> {
-        self.observe(&mut || backend.stop_listener(), &mut NoHolds);
+        let mut holds = backend.holds();
+        self.observe(&mut || backend.stop_listener(), holds.as_mut());
         let observed = Observed {
             screen_locked: backend.capabilities().session.screen_locked,
             permission: backend.probe_permissions().input,
@@ -291,5 +300,7 @@ impl Guard {
     }
 }
 
+#[cfg(test)]
+mod rearm_tests;
 #[cfg(test)]
 mod tests;

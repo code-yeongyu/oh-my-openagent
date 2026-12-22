@@ -4,6 +4,7 @@
 //! `mutate()`: it is the one side-effect sink.
 
 pub mod foreground;
+pub mod holds;
 pub mod input_guard;
 pub mod launcher;
 mod refusal;
@@ -12,11 +13,12 @@ mod settle_source;
 mod sources;
 mod types;
 
+pub use holds::{Holds, NoHolds};
 pub use refusal::{BackendResult, Refusal};
 pub use refusing::{refusing_capabilities, unknown_session_state};
 pub use settle_source::{NotificationFingerprint, SettleSource, NO_NOTIFICATION_SURFACE};
 pub use sources::{
-    AxEventSource, BackendClock, EpochSource, NoAxEvents, NoEpochSource, Presence, StopListener,
+    AxEventSource, BackendClock, Colour, EpochSource, NoAxEvents, NoEpochSource, Presence, StopListener,
 };
 pub use types::{
     AxEvent, AxSnapshot, CaptureOptions, Delivered, EpochChange, FrameBytes, InputEvent,
@@ -26,7 +28,7 @@ pub use types::{
 
 use crate::capabilities::Capabilities;
 use crate::error::{EngineCode, Reason};
-use crate::results::{DisplayInfo, PermissionState};
+use crate::results::{Diagnosis, DisplayInfo, PermissionState};
 
 /// The desktop backend of one OS (or the fake).
 pub trait Backend: Send {
@@ -110,6 +112,12 @@ pub trait Backend: Send {
     /// The presence surface; `None` reads `ControlRequired{no_presence_surface}` (`COMPUTER_PRESENCE_UNAVAILABLE`).
     fn presence(&mut self) -> Option<Box<dyn Presence>> {
         None
+    }
+
+    /// The input still held down (keys, buttons) that a stop has to release first. The default
+    /// holds nothing.
+    fn holds(&mut self) -> Box<dyn Holds> {
+        Box::new(NoHolds)
     }
 
     /// The reads the takeover gate, the mid-send watch and target liveness take; `None` (the
@@ -237,6 +245,12 @@ pub trait Backend: Send {
         _points: &[crate::params::Point],
     ) -> WindowRouteFacts {
         WindowRouteFacts::default()
+    }
+
+    /// What the user has to grant before this backend can work, read without prompting. `None`: the
+    /// backend has nothing to say of its host.
+    fn diagnose(&self) -> Option<Diagnosis> {
+        None
     }
 
     /// The last input hit a childless suspect viewport with no redraw or other change.

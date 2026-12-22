@@ -3,7 +3,9 @@
 mod displays;
 mod enumerate;
 mod exclusion;
-mod kit;
+pub(crate) mod kit;
+#[cfg(unix)]
+mod output;
 mod placement;
 mod preview;
 mod route;

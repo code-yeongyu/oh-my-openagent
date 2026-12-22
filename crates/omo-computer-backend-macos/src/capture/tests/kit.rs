@@ -5,6 +5,7 @@ use std::collections::BTreeMap;
 
 use image::{ImageBuffer, ImageFormat, Rgba};
 use omo_computer_core::backend::Refusal;
+use omo_computer_core::error::{EngineCode, Reason};
 use omo_computer_core::listing::Rect;
 
 use crate::capture::helper::{
@@ -126,18 +127,28 @@ impl CaptureHelper for FakeHelper {
     }
 }
 
+/// The SkyLight fake: one pixel repeated, or a fault.
 pub struct FakeSkylight {
     pub calls: u32,
-    pub alpha: u8,
+    pub answer: Result<[u8; 4], CaptureFault>,
+}
+
+impl FakeSkylight {
+    pub const OPAQUE: Self = Self::answering(Ok([10, 20, 30, 255]));
+    pub const TRANSPARENT: Self = Self::answering(Ok([0, 0, 0, 0]));
+
+    pub const fn answering(answer: Result<[u8; 4], CaptureFault>) -> Self {
+        Self { calls: 0, answer }
+    }
 }
 
 impl SkylightCapture for FakeSkylight {
     fn capture_window(&mut self, _number: u32) -> Result<RawFrame, CaptureFault> {
         self.calls += 1;
-        Ok(RawFrame {
+        self.answer.map(|pixel| RawFrame {
             width: 4,
             height: 2,
-            rgba: [10, 20, 30, self.alpha].repeat(8),
+            rgba: pixel.repeat(8),
         })
     }
 }
@@ -145,6 +156,9 @@ impl SkylightCapture for FakeSkylight {
 /// The OS fake.
 #[derive(Default)]
 pub struct FakeOs {
+    /// The window server answers no list.
+    pub is_unlisted: bool,
+    pub list_reads: usize,
     pub windows: Vec<CgWindow>,
     pub starts: BTreeMap<u32, u64>,
     pub start_reads: BTreeMap<u32, u32>,
@@ -199,6 +213,13 @@ impl SpaceReader for FakeOs {
 
 impl CaptureOs for FakeOs {
     fn window_list(&mut self) -> Result<Vec<CgWindow>, Refusal> {
+        if self.is_unlisted {
+            return Err(Refusal::new(
+                EngineCode::Internal,
+                Reason::WindowsUnsupported,
+            ));
+        }
+        self.list_reads += 1;
         Ok(self.windows.clone())
     }
 

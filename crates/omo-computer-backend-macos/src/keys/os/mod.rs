@@ -1,0 +1,153 @@
+//! [`KeyDesk`] on macOS: focus read and written through accessibility, the focus records and the
+//! keys posted through SkyLight to one process. Nothing here posts to the global event stream.
+
+pub(crate) mod event;
+mod focus;
+pub(crate) mod process;
+#[cfg(test)]
+mod tests;
+
+use std::collections::BTreeSet;
+use std::time::{Duration, Instant};
+
+use super::records;
+use super::seam::{FocusRead, KeyDesk, KeyEvent, KeyTarget};
+use crate::ax::os::observer::ObserverThread;
+use crate::capture::os::cf::Owned;
+use crate::capture::os::listing;
+use crate::capture::types::CgWindow;
+use crate::guard::GuardView;
+
+/// `kCGEventSourceStateHIDSystemState`: hardware input only.
+const HID_SYSTEM_STATE: i32 = 1;
+/// `kCGAnyInputEventType`.
+const ANY_INPUT: u32 = u32::MAX;
+
+#[link(name = "CoreGraphics", kind = "framework")]
+unsafe extern "C" {
+    fn CGEventSourceSecondsSinceLastEventType(state: i32, event_type: u32) -> f64;
+}
+
+/// The live desktop of one session.
+pub struct Desk {
+    guard: GuardView,
+    start: Instant,
+    poster: event::Poster,
+    processes: process::Processes,
+    observer: ObserverThread,
+    observed: BTreeSet<u32>,
+}
+
+impl Desk {
+    /// `None` when a private symbol does not resolve or the observer thread does not start: the
+    /// background key route is then unavailable.
+    #[must_use]
+    pub fn open(guard: GuardView) -> Option<Self> {
+        Some(Self {
+            guard,
+            start: Instant::now(),
+            poster: event::Poster::probe()?,
+            processes: process::Processes::probe()?,
+            observer: ObserverThread::start()?,
+            observed: BTreeSet::new(),
+        })
+    }
+
+    /// Subscribes to `pid`'s focus changes before the move that should cause one.
+    fn observe(&mut self, pid: u32) {
+        while let Ok(stale) = self.observer.events.try_recv() {
+            drop(Owned::new(stale.element.0));
+        }
+        if !self.observed.contains(&pid) && self.observer.observe(pid) {
+            self.observed.insert(pid);
+        }
+    }
+}
+
+// SAFETY: the event source and the observer's channel are used by one thread at a time (`&mut self`),
+// and CoreFoundation reference counting is thread-safe.
+unsafe impl Send for Desk {}
+
+/// Milliseconds since the last hardware input of any kind.
+pub(crate) fn user_idle_ms() -> u64 {
+    // SAFETY: a plain read of the hardware event state.
+    let idle = unsafe { CGEventSourceSecondsSinceLastEventType(HID_SYSTEM_STATE, ANY_INPUT) };
+    // An answer that is no duration must not read as an idle user.
+    Duration::try_from_secs_f64(idle).map_or(0, |idle| {
+        u64::try_from(idle.as_millis()).unwrap_or(u64::MAX)
+    })
+}
+
+fn first_window(wanted: impl Fn(&CgWindow) -> bool) -> Option<Option<u32>> {
+    let windows = listing::windows()?;
+    Some(windows.iter().find(|w| wanted(w)).map(|w| w.number))
+}
+
+impl KeyDesk for Desk {
+    fn now_ms(&self) -> u64 {
+        u64::try_from(self.start.elapsed().as_millis()).unwrap_or(u64::MAX)
+    }
+
+    fn is_interrupted(&self) -> bool {
+        self.guard.has_ended()
+    }
+
+    fn window_exists(&mut self, target: KeyTarget) -> bool {
+        // An unreadable list does not say the window is gone; the focus read still has to name it.
+        first_window(|w| w.number == target.window && w.pid == target.pid)
+            .is_none_or(|found| found.is_some())
+    }
+
+    fn focus(&mut self, pid: u32) -> FocusRead {
+        focus::read(pid).map_or(FocusRead::Unreadable, FocusRead::Focus)
+    }
+
+    fn front_pid(&mut self) -> Option<u32> {
+        self.processes.front()
+    }
+
+    fn top_window(&mut self, pid: u32) -> Option<u32> {
+        first_window(|w| w.pid == pid && w.layer == 0 && w.on_screen).flatten()
+    }
+
+    fn user_idle_ms(&mut self) -> u64 {
+        user_idle_ms()
+    }
+
+    fn wait_focus_change(&mut self, pid: u32, until_ms: u64) {
+        loop {
+            let left = Duration::from_millis(until_ms.saturating_sub(self.now_ms()));
+            let Ok(seen) = self.observer.events.recv_timeout(left) else {
+                return;
+            };
+            drop(Owned::new(seen.element.0));
+            let focus = matches!(
+                seen.notification.as_str(),
+                "AXFocusedWindowChanged" | "AXFocusedUIElementChanged"
+            );
+            if focus && seen.pid == pid {
+                return;
+            }
+        }
+    }
+
+    fn focus_record(&mut self, target: KeyTarget) -> bool {
+        self.observe(target.pid);
+        self.processes
+            .post(target.pid, &[records::focus(target.window)])
+    }
+
+    fn key_window_records(&mut self, target: KeyTarget) -> bool {
+        self.processes
+            .post(target.pid, &records::key_window(target.window))
+    }
+
+    fn focus_window(&mut self, target: KeyTarget) -> bool {
+        self.observe(target.pid);
+        focus::make_key(target)
+    }
+
+    fn post(&mut self, pid: u32, events: &[KeyEvent]) -> bool {
+        self.poster.post(pid, events)
+    }
+}

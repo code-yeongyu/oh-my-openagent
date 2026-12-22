@@ -7,13 +7,14 @@ use omo_computer_core::ax::{
     AxHandle, AxReader, NodeRead, RootRead, Slice, WindowKey, DEADLINE_MS,
 };
 use omo_computer_core::backend::{BackendResult, Refusal};
-use omo_computer_core::error::{EngineCode, Reason};
+use omo_computer_core::error::EngineCode;
 
 use super::attributes::{may_be_wrapper, node};
 use super::chromium;
 use super::handles::{Handles, Retained};
 use super::notifications::Surface;
 use super::seam::{Attributes, AxServer, Element, WindowOwner};
+use super::windows;
 
 /// Children one children IPC asks for.
 pub const CHILD_BATCH: u32 = 64;
@@ -62,7 +63,8 @@ impl<S: AxServer> MacAx<S> {
         mut attributes: Attributes,
         slice_ms: u64,
     ) -> Attributes {
-        if attributes.actions.is_empty() && may_be_wrapper(&attributes) {
+        let is_open = attributes.actions.is_empty() && !self.server.is_interrupted();
+        if is_open && may_be_wrapper(&attributes) {
             if let Slice::Read(actions) = self.server.actions(element, slice_ms) {
                 attributes.actions = actions;
             }
@@ -75,10 +77,7 @@ impl<S: AxServer> MacAx<S> {
         let not_found = Refusal::bare(EngineCode::WindowNotFound);
         let number: u32 = id.parse().map_err(|_| not_found.clone())?;
         let owner = self.server.window_owner(number).ok_or(not_found)?;
-        let element = self.server.window(owner.pid, number).ok_or(Refusal::new(
-            EngineCode::AxUnsupported,
-            Reason::SnapshotUnsupported,
-        ))?;
+        let element = windows::resolve(&mut self.server, owner.pid, number)?;
         Ok((number, owner, element))
     }
 
@@ -151,6 +150,9 @@ impl<S: AxServer> AxReader for MacAx<S> {
         let Some(retained) = self.handles.get(parent).cloned() else {
             return Slice::Read(Vec::new());
         };
+        if self.server.is_interrupted() {
+            return Slice::Hung;
+        }
         let start = self.server.now_ms();
         let elements = match self
             .server
@@ -163,7 +165,7 @@ impl<S: AxServer> AxReader for MacAx<S> {
         let mut out = Vec::with_capacity(elements.len());
         for element in elements {
             let left = slice_ms.saturating_sub(self.server.now_ms().saturating_sub(start));
-            if left == 0 {
+            if left == 0 || self.server.is_interrupted() {
                 break;
             }
             match self.read_node(element, retained.window, owner, left) {

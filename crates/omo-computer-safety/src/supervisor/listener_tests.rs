@@ -59,7 +59,7 @@ fn the_heartbeat_window_is_2000_ms_and_a_physical_stop_latches() {
         Err(StopPathFailure::NoListener),
         "armed by stopPath.start, never by open"
     );
-    supervisor.arm(listener(vec![Ok(false), Ok(true)]), None, 0);
+    supervisor.arm(listener(vec![Ok(false), Ok(true)]), None, 0, &mut NoHolds);
     supervisor.observe(0, &mut never_rearms, &mut NoHolds);
     assert_eq!(supervisor.view(2_000).admit(), Ok(StopPathKind::Global));
     assert_eq!(
@@ -102,7 +102,7 @@ fn stop_path_parked_listener_reads_deaf_and_rearms_on_start() {
     supervisor.set_policy(StopPolicy {
         allow_host_relay_only: true,
     });
-    supervisor.arm(listener(vec![Err(gone())]), None, 0);
+    supervisor.arm(listener(vec![Err(gone())]), None, 0, &mut NoHolds);
     supervisor.observe(100, &mut never_rearms, &mut NoHolds);
     assert_eq!(
         supervisor.view(100).global,
@@ -161,7 +161,7 @@ fn stop_path_parked_listener_reads_deaf_and_rearms_on_start() {
         RE_ARM_LADDER_MS.len(),
         "a parked listener is not re-armed by polling"
     );
-    supervisor.arm(listener(Vec::new()), None, at + 60_000);
+    supervisor.arm(listener(Vec::new()), None, at + 60_000, &mut NoHolds);
     assert_eq!(
         supervisor.view(at + 60_000).admit(),
         Ok(StopPathKind::Global),
@@ -176,6 +176,7 @@ fn a_deaf_listener_refuses_under_any_policy_and_recovers_when_it_hears() {
         listener(vec![Err(deaf()), Err(deaf())]),
         Some(DeafReason::SecureInputActive),
         0,
+        &mut NoHolds,
     );
     supervisor.observe(0, &mut never_rearms, &mut NoHolds);
     supervisor.heartbeat(0);
@@ -218,7 +219,7 @@ fn a_parked_listener_reads_deaf_in_capabilities_stop_path() {
     let mut reported = backend.clone();
     supervisor.describe(0, &mut reported);
     assert_eq!(reported, backend, "unarmed: the backend's report stands");
-    supervisor.arm(listener(vec![Err(gone())]), None, 0);
+    supervisor.arm(listener(vec![Err(gone())]), None, 0, &mut NoHolds);
     supervisor.observe(0, &mut never_rearms, &mut NoHolds);
     let mut at = 0;
     for delay in RE_ARM_LADDER_MS {
@@ -236,11 +237,23 @@ fn a_parked_listener_reads_deaf_in_capabilities_stop_path() {
             Some(DeafReason::ListenerParked)
         )
     );
-    supervisor.arm(listener(Vec::new()), None, at);
+    supervisor.arm(listener(Vec::new()), None, at, &mut NoHolds);
     let mut rearmed = parked;
     supervisor.describe(at, &mut rearmed);
     assert_eq!(
         (rearmed.kind, rearmed.deaf, rearmed.deaf_reason),
         (CapabilityKind::Global, false, None)
     );
+}
+
+/// Whatever replaces a listener that heard a press, the press is still a stop.
+#[test]
+fn arming_again_commits_a_press_the_replaced_listener_had_heard() {
+    for next in [listener(Vec::new()), Err(gone()), Err(deaf())] {
+        let mut supervisor = local();
+        supervisor.arm(listener(vec![Ok(true)]), None, 0, &mut NoHolds);
+        supervisor.arm(next, None, 10, &mut NoHolds);
+        assert_eq!(supervisor.latch(), Some(SuspendReason::Hotkey));
+        assert_eq!(supervisor.stop_epoch(), 1);
+    }
 }

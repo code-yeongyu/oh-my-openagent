@@ -121,7 +121,7 @@ fn a_second_visit_after_a_user_switch_yields_without_posting_or_switching_back()
 #[test]
 fn stop_close_and_drop_return_once_before_hiding() {
     for end in [
-        Session::close as fn(&mut Session),
+        (|s: &mut Session| s.close().expect("nothing is down")) as fn(&mut Session),
         |s| {
             s.stop_path_stop(params(json!({})));
         },

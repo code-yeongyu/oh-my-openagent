@@ -121,7 +121,7 @@ impl Session {
         }
         self.funnel
             .control
-            .begin_lease(self.backend.as_mut(), epoch)?;
+            .begin_lease(self.backend.as_mut(), epoch, None)?;
         Ok(ControlState {
             active: true,
             reason: None,
@@ -140,10 +140,9 @@ impl Session {
         // Review L5: the armed listener is polled FIRST, so a press queued in it is never dropped
         // when a changed chord replaces it; the re-arm follows.
         let backend = &mut self.backend;
-        self.guard.observe(
-            &mut || backend.stop_listener(),
-            &mut omo_computer_safety::NoHolds,
-        );
+        let mut holds = backend.holds();
+        self.guard
+            .observe(&mut || backend.stop_listener(), holds.as_mut());
         self.rearm_on_changed_chord();
         let epoch = self.guard.supervisor().stop_epoch();
         self.funnel.control.grant.reconcile(epoch);
@@ -283,6 +282,8 @@ impl Session {
     /// Arms the configured chord (R70av), or a deaf listener when it cannot be read or parsed: the
     /// stop path then reads deaf at once, never live or stale.
     pub(crate) fn arm_configured_chord(&mut self) -> omo_computer_core::results::StopPathStatus {
+        // Setting the chord may already clear a press.
+        self.guard.hear(self.backend.holds().as_mut());
         if let Some(chord) = self.configured_chord() {
             // R70av: the one chord seam; a chord the backend cannot arm reads deaf at once.
             if self.backend.set_stop_chord(Some(&chord)).is_ok() {
@@ -291,12 +292,14 @@ impl Session {
             }
         }
         self.funnel.control.armed_chord = Some(String::new());
+        let mut holds = self.backend.holds();
         self.guard.start(
             Err(Refusal::new(
                 omo_computer_core::error::EngineCode::StopPathUnavailable,
                 omo_computer_core::error::Reason::Deaf,
             )),
             None,
+            holds.as_mut(),
         )
     }
 
@@ -371,7 +374,8 @@ impl Session {
 
     /// `stopPath.stop`: the grant is revoked and the lease ends (`user_moved_on`, nothing more).
     pub(crate) fn stop_control(&mut self, source: Option<&str>) -> StopPathStatus {
-        let status = self.guard.stop(source, &mut omo_computer_safety::NoHolds).1;
+        let mut holds = self.backend.holds();
+        let status = self.guard.stop(source, holds.as_mut()).1;
         self.funnel.control.grant.revoke();
         self.end_lease(LeaseEnd::Stop);
         status

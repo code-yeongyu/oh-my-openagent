@@ -27,6 +27,8 @@ mod origin_restore_tests;
 #[cfg(test)]
 mod origin_tests;
 #[cfg(test)]
+mod presence_surface_tests;
+#[cfg(test)]
 mod presence_tests;
 #[cfg(test)]
 mod session_tests;

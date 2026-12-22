@@ -121,7 +121,7 @@ mod tests {
         );
         assert!(read(&mut session, json!({"session":"other"})).is_err());
         assert!(read(&mut session, json!({"session":id,"since":-1})).is_err());
-        session.close();
+        session.close().expect("nothing is down");
         assert!(read(&mut session, request.clone()).is_err());
         let next = open(&mut session);
         reports.record_drawn(frame(2001));

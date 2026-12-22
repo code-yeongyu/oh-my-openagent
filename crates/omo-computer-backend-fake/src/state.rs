@@ -2,7 +2,7 @@
 
 use std::collections::{BTreeMap, BTreeSet, VecDeque};
 
-use omo_computer_core::backend::{EpochChange, Refusal};
+use omo_computer_core::backend::{Colour, EpochChange, Refusal};
 use omo_computer_core::error::{EngineCode, Reason};
 use omo_computer_core::params::Point;
 
@@ -50,6 +50,10 @@ pub struct FakeState {
     /// Foreground posts an open input tap has not read yet.
     pub tap_open: bool,
     pub tapped_posts: VecDeque<crate::input_tap::TappedInput>,
+    /// When the shown presence surface goes away, from the scenario's start.
+    pub presence_lost_at: Option<u64>,
+    pub presence_hangs_ms: Option<u64>,
+    pub presence_colour: Option<Colour>,
     pub stop_pressed: bool,
     /// How many `stop_timeline` presses have fired.
     pub stop_press_pos: usize,
@@ -108,6 +112,9 @@ impl FakeState {
             page_loads: Vec::new(),
             tap_open: false,
             tapped_posts: VecDeque::new(),
+            presence_lost_at: None,
+            presence_hangs_ms: None,
+            presence_colour: None,
             stop_pressed: false,
             stop_press_pos: 0,
             stop_polls: 0,

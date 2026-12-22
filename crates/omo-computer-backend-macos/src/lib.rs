@@ -2,9 +2,18 @@
 //!
 //! Row 41: the window enumerator, capture through the persistent capture helper (the SkyLight
 //! window route behind its symbol probe), exclusion of the engine's own windows, `displays()`
-//! and the preview lane. Row 43: accessibility (`ax`).
+//! and the preview lane. Row 43: accessibility (`ax`). `pointer`: clicks into one window of a
+//! background app.
 
 pub mod ax;
+pub mod backend;
 pub mod capture;
 pub mod displays;
+pub mod foreground;
+pub mod guard;
+pub mod hid;
+pub mod keys;
 pub mod permissions;
+pub mod pointer;
+pub mod presence;
+mod wait;

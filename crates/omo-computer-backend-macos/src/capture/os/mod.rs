@@ -1,36 +1,40 @@
 //! The macOS implementation of [`CaptureOs`].
 
-mod ax;
+pub(crate) mod ax;
 pub(crate) mod cf;
 mod helper_process;
 pub(crate) mod listing;
 pub(crate) mod process;
 mod skylight;
-mod spaces;
+pub(crate) mod spaces;
 pub(crate) mod symbols;
 
 use omo_computer_core::backend::Refusal;
 use omo_computer_core::error::{EngineCode, Reason};
 
+pub(crate) use helper_process::path as helper_path;
 pub use helper_process::{HELPER_ENV, HELPER_NAME};
 
 use crate::capture::seam::{CaptureHelper, CaptureOs, SkylightCapture};
 use crate::capture::types::{AxWindowFacts, CaptureFault, CgWindow, DisplayRecord};
+use crate::guard::GuardView;
 
 /// The live macOS capture seam.
 #[derive(Default)]
 pub struct Os {
     skylight: Option<skylight::Skylight>,
     helper: helper_process::HelperProcess,
+    guard: GuardView,
 }
 
 impl Os {
     /// Probes the SkyLight capture symbols once, at session open.
     #[must_use]
-    pub fn open() -> Self {
+    pub fn open(guard: GuardView) -> Self {
         Self {
             skylight: skylight::Skylight::probe(),
-            helper: helper_process::HelperProcess::default(),
+            helper: helper_process::HelperProcess::new(guard.clone()),
+            guard,
         }
     }
 }
@@ -56,6 +60,10 @@ impl CaptureOs for Os {
     }
 
     fn ax_window(&mut self, window: &CgWindow) -> Option<AxWindowFacts> {
+        // An application that hangs costs its limit per window; the end of a lease waits for none.
+        if self.guard.has_ended() {
+            return None;
+        }
         ax::facts(window)
     }
 
@@ -89,7 +97,7 @@ impl CaptureOs for Os {
 
 impl super::Capturer<Os> {
     #[must_use]
-    pub fn open() -> Self {
-        Self::new(Os::open(), std::process::id())
+    pub fn open(guard: GuardView) -> Self {
+        Self::new(Os::open(guard), std::process::id())
     }
 }

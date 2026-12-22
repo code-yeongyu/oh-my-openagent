@@ -42,7 +42,7 @@ impl<S: AxServer> SettleSource for MacAx<S> {
         let mut queue = VecDeque::from([root]);
         let mut read = 0;
         while let Some(element) = queue.pop_front() {
-            if read >= BUSY_NODE_BUDGET {
+            if read >= BUSY_NODE_BUDGET || self.server.is_interrupted() {
                 break;
             }
             read += 1;
@@ -52,7 +52,7 @@ impl<S: AxServer> SettleSource for MacAx<S> {
             if let Some(found) = indicator(&attributes) {
                 return Ok(Some(found));
             }
-            if attributes.child_count > 0 {
+            if attributes.child_count > 0 && !self.server.is_interrupted() {
                 if let Slice::Read(children) =
                     self.server.children(element, 0, CHILD_BATCH, SLICE_MS)
                 {

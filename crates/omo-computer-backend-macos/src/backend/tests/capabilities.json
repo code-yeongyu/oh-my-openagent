@@ -1,0 +1,74 @@
+{
+  "backend": "macos",
+  "displayCount": 1,
+  "deliveryModes": [
+    "background",
+    "foreground"
+  ],
+  "capture": {
+    "available": true,
+    "route": "sck_display"
+  },
+  "windowCapture": {
+    "available": true
+  },
+  "windowInput": {
+    "available": true
+  },
+  "observe": true,
+  "settle": true,
+  "ocr": false,
+  "background_window_input": true,
+  "background_window_input_basis": "route_available",
+  "inputModes": [
+    "pointer",
+    "keyboard"
+  ],
+  "backgroundReach": "full",
+  "toolkitRoutes": {
+    "seeded": [],
+    "learned": []
+  },
+  "session": {
+    "screenLocked": "unknown",
+    "displayAsleep": "unknown",
+    "userActive": {
+      "active": "unknown",
+      "lastInputAgeMs": null
+    },
+    "secureInputActive": "unknown",
+    "sessionActive": "unknown",
+    "screensaverActive": "unknown",
+    "pauseReasons": [],
+    "sampledAt": 100000
+  },
+  "sessionProbes": {
+    "screenLocked": "cg-session",
+    "displayAsleep": "cg-display",
+    "userActive": "cg-event-source",
+    "secureInputActive": "secure-event-input",
+    "sessionActive": "cg-session",
+    "screensaverActive": "none",
+    "sessionActiveDeliveryVerified": false
+  },
+  "displayAwake": {
+    "state": "idle",
+    "graceMs": 0,
+    "capMs": 0,
+    "heldSinceMs": null,
+    "mechanism": "unavailable"
+  },
+  "surfaces": [],
+  "routeLadder": [],
+  "sendOnEnter": {
+    "keys": 0
+  },
+  "stopPath": {
+    "kind": "none",
+    "hostRelayLive": false,
+    "allowHostRelayOnly": false,
+    "listener": "none",
+    "deaf": false,
+    "stale": false
+  }
+}

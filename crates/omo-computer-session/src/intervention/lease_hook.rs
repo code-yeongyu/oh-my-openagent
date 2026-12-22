@@ -62,6 +62,7 @@ impl crate::Session {
             trace: crate::trace::Trace::default(),
             settle: crate::settle::SettleState::default(),
             eval_click_high_water: 0,
+            down: crate::intervention::Down::default(),
             display_awake: crate::intervention::SharedHold::default(),
         })
     }

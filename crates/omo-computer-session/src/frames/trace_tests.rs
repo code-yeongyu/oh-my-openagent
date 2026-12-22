@@ -39,7 +39,7 @@ fn run(trace: Value) -> tempfile::TempDir {
     session
         .click(params(json!({"target": "101", "x": 10, "y": 10})))
         .expect("delivered");
-    session.close();
+    session.close().expect("nothing is down");
     dir
 }
 

@@ -222,7 +222,7 @@ fn preview_subscription_and_frames_do_not_follow_a_reopened_session() {
     s.control_grant(params(json!({"reason":"first"})));
     s.control_acquire().expect("first lease");
     s.offer_preview(jpeg(32, 16, 64)).expect("first session");
-    s.close();
+    s.close().expect("nothing is down");
     s.open(params(json!({"settings":{"preview":true}})))
         .expect("new session");
     s.control_grant(params(json!({"reason":"second"})));

@@ -1995,11 +1995,14 @@ version = "0.0.0"
 dependencies = [
  "image",
  "libc",
+ "omo-computer-backend-fake",
  "omo-computer-core",
  "omo-computer-safety",
+ "omo-computer-session",
  "serde",
  "serde_json",
  "sha2",
+ "tempfile",
 ]
 
 [[package]]
@@ -2015,8 +2018,12 @@ dependencies = [
 name = "omo-computer-backend-win32"
 version = "0.0.0"
 dependencies = [
+ "image",
+ "omo-computer-backend-fake",
  "omo-computer-core",
  "omo-computer-safety",
+ "omo-computer-session",
+ "serde_json",
  "uiautomation",
  "windows 0.62.2",
 ]

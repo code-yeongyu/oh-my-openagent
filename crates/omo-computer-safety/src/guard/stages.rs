@@ -7,7 +7,6 @@ use super::{Call, Guard};
 use crate::gate::verdicts::{ConsentRefusal, LeaseRefusal};
 use crate::gate::{gate, Admitted, GateFacts, GateRefusal, Tables, Tier};
 use crate::resolve::resolve;
-use crate::supervisor::NoHolds;
 
 /// The verdicts of the stages the session owns, handed to the gate so the fixed gate order
 /// still decides which refusal wins.
@@ -33,7 +32,8 @@ impl Guard {
         call: &Call<'_>,
         stages: StageVerdicts,
     ) -> Result<Admitted, GateRefusal> {
-        self.observe(&mut || backend.stop_listener(), &mut NoHolds);
+        let mut holds = backend.holds();
+        self.observe(&mut || backend.stop_listener(), holds.as_mut());
         self.refresh();
         let now = self.now_ms();
         let mut facts = GateFacts::clear(Tier::Exec, call.verb, self.supervisor.view(now));

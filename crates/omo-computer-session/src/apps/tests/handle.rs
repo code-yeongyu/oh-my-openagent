@@ -262,7 +262,7 @@ fn a_repeat_that_is_not_delivered_leaves_the_first_reservation_as_it_was() {
         let detail = busy.detail.expect("who holds it");
         assert_eq!(detail["retryAfterMs"], left, "{name}");
         first.type_on(&app.id).expect("the first caller's handle");
-        first.session.close();
+        first.session.close().expect("nothing is down");
     }
 }
 
