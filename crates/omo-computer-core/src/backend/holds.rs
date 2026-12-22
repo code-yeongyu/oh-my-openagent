@@ -18,3 +18,20 @@ impl Holds for NoHolds {
         let _ = done.send(());
     }
 }
+
+#[cfg(test)]
+mod tests {
+    use crate::backend::Backend;
+
+    struct Defaults;
+
+    impl Backend for Defaults {}
+
+    /// Every poll of the stop listener asks for the holds. A box of a type without a size
+    /// allocates nothing.
+    #[test]
+    fn a_backend_without_holds_hands_them_out_for_free() {
+        let holds = Defaults.holds();
+        assert_eq!(std::mem::size_of_val(holds.as_ref()), 0);
+    }
+}

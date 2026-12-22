@@ -34,6 +34,13 @@ impl Session {
             ..
         } = call;
         let object = report_mode == ReportMode::Object;
+        let marked = |refused: Refused| {
+            if outcome.still_down {
+                refused.with_input_still_down()
+            } else {
+                refused
+            }
+        };
         let target = target_id(&mutation.call.target);
         let (count, of) = (outcome.count, outcome.of);
         if count > 0 {
@@ -65,7 +72,7 @@ impl Session {
                         .warn(format!("marker not cleared after a refused send: {error}"));
                 }
                 let refused = Refused::from(refusal).with_paused(paused);
-                Err(self.refuse_stamped(record, None, refused, object))
+                Err(marked(self.refuse_stamped(record, None, refused, object)))
             }
             Some(stop) => {
                 let ended = Ended::of(stop, count);
@@ -81,7 +88,7 @@ impl Session {
                 let stored = json!({ "error": { "code": code, "reason": reason } });
                 self.store_receipt(&mut record, stored);
                 let warning = self.append_or_warn(record.event);
-                Err(Refused {
+                Err(marked(Refused {
                     call_id: Some(call_id),
                     interrupted: ended.interrupted,
                     stamps: Box::new(Stamps {
@@ -92,7 +99,7 @@ impl Session {
                     }),
                     warning,
                     ..Refused::from(ended.refusal)
-                })
+                }))
             }
             None => {
                 let sent = Sent {

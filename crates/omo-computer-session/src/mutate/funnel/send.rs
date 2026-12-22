@@ -4,7 +4,7 @@ use omo_computer_safety::gate::verdicts::LeaseRefusal;
 
 use super::super::record::target_id;
 use super::super::recovery::Verdict;
-use super::super::{MARKER_UNAVAILABLE, TRANSACTION_FAILED};
+use super::super::{Refused, MARKER_UNAVAILABLE, TRANSACTION_FAILED};
 use super::{Admitted, Attempted};
 use crate::budget::PermitKind;
 use crate::intervention::MidSend;
@@ -21,6 +21,14 @@ impl Session {
                 TRANSACTION_FAILED.into(),
             ));
         };
+        if let Err(still_down) = self.admit_beside_holds() {
+            let refused = Refused::from(still_down).with_input_still_down();
+            return Attempted::before_send(self.refuse(
+                call.record,
+                Some("Holds".to_owned()),
+                refused,
+            ));
+        }
         match self.funnel.recover(&call.call_id) {
             Err(refused) => {
                 return Attempted::before_send(self.refuse(

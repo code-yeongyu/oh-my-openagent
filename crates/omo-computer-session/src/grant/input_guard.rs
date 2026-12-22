@@ -137,19 +137,6 @@ impl Session {
         self.funnel.control.poll_guard(self.backend.as_mut());
     }
 
-    /// Releases every key and button the backend still holds down: an interrupted send, the end of
-    /// a cell and the end of the session leave none.
-    pub(crate) fn release_holds(&mut self) {
-        let mut holds = self.backend.holds();
-        let (done, up) = std::sync::mpsc::channel();
-        holds.release(done);
-        let budget = Duration::from_millis(omo_computer_safety::timing::STOP_RELEASE_BUDGET_MS);
-        if up.recv_timeout(budget).is_err() {
-            self.funnel
-                .warn("a held key or button could not be released".to_owned());
-        }
-    }
-
     /// The next wake a lease needs: its idle end, or the guard's poll when that is sooner.
     pub(super) fn lease_wake(&self, idle: Duration) -> Duration {
         if self.funnel.control.is_guarded() {

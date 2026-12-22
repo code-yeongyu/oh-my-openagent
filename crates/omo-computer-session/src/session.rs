@@ -57,6 +57,7 @@ pub struct Session {
     pub(crate) settle: crate::settle::SettleState,
     /// Highest trusted eval action sequence consumed in this engine session.
     pub(crate) eval_click_high_water: u64,
+    pub(crate) down: crate::intervention::Down,
 }
 
 impl Drop for Session {
@@ -64,7 +65,8 @@ impl Drop for Session {
         if self.funnel.control.presence.is_shown() {
             self.close_control();
         }
-        self.release_holds();
+        // Nobody is left to answer to; the failure is logged.
+        let _ = self.release_holds();
     }
 }
 
@@ -97,7 +99,7 @@ impl Session {
         if self.opened.is_some() {
             self.close_control();
         }
-        self.release_holds();
+        self.release_holds()?;
         self.opened = None;
         self.eval_click_high_water = 0;
         self.reset_cell();
@@ -202,15 +204,20 @@ impl Session {
         }
     }
 
-    pub fn close(&mut self) {
+    /// Closes the session whatever becomes of its held input.
+    ///
+    /// # Errors
+    /// `InputFailed` when a key or button may still be down.
+    pub fn close(&mut self) -> Result<(), Refusal> {
         self.eval_click_high_water = 0;
         self.reset_cell();
         self.close_control();
-        self.release_holds();
+        let released = self.release_holds();
         if self.opened.take().is_some() {
             self.funnel.sweep(SweepTrigger::IdleExit);
             self.close_trace();
         }
+        released
     }
 
     /// The point is in the coordinate space of the frame the call names (or the target's
@@ -422,7 +429,7 @@ mod tests {
             .expect("open");
         assert!(matches!(opened.capabilities, CapabilitiesReply::Object(_)));
         assert_eq!(opened.resume_token.len(), 32);
-        session.close();
+        session.close().expect("nothing is down");
         assert!(matches!(
             session.capabilities(),
             CapabilitiesReply::Legacy(_)

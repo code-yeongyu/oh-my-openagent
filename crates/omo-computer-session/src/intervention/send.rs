@@ -8,7 +8,7 @@ use omo_computer_core::error::EngineCode;
 use omo_computer_core::intervention::{scalars, TargetLiveness};
 use omo_computer_core::report::Disposition;
 
-use super::MidSend;
+use super::{Down, MidSend};
 use crate::liveness::{exited, WINDOW_NOT_FOUND};
 use crate::Session;
 
@@ -26,6 +26,8 @@ pub struct Outcome {
     pub count: u32,
     pub of: u32,
     pub stop: Option<Stop>,
+    /// The send stopped and what it had pressed may still be down.
+    pub still_down: bool,
 }
 
 /// The units of `delivered{count, of}`: one per event, the scalars of a text.
@@ -134,12 +136,7 @@ impl Session {
                     .latched(foreground)
                     .or_else(|| boundary_stop(self.backend.as_ref(), watch, window))
                 {
-                    self.release_holds();
-                    return Outcome {
-                        count,
-                        of,
-                        stop: Some(stop),
-                    };
+                    return self.stopped((count, of), stop);
                 }
             }
             if let InputEvent::Text(text) = event {
@@ -159,25 +156,16 @@ impl Session {
                     .backend
                     .post_text(&text, route.clone(), tag, &mut interrupt);
                 count = count.saturating_add(delivery.sent);
+                self.down = Down::Possibly;
                 if let Some(refusal) = delivery.refusal {
-                    self.release_holds();
-                    return Outcome {
-                        count,
-                        of,
-                        stop: Some(Stop::Refused(refusal)),
-                    };
+                    return self.stopped((count, of), Stop::Refused(refusal));
                 }
                 if delivery.interrupted {
                     let stop = self
                         .latched(foreground)
                         .or_else(|| boundary_stop(self.backend.as_ref(), watch, window))
                         .unwrap_or(Stop::Intervened);
-                    self.release_holds();
-                    return Outcome {
-                        count,
-                        of,
-                        stop: Some(stop),
-                    };
+                    return self.stopped((count, of), stop);
                 }
                 continue;
             }
@@ -185,6 +173,7 @@ impl Session {
             match self.backend.post_input(&input, route.clone()) {
                 Ok(delivered) => {
                     count = count.saturating_add(delivered.count);
+                    self.down = Down::Possibly;
                     if let (Route::ForegroundHid, InputEvent::PointerMove(point)) =
                         (&route, &input.event)
                     {
@@ -192,12 +181,7 @@ impl Session {
                     }
                 }
                 Err(refusal) => {
-                    self.release_holds();
-                    return Outcome {
-                        count,
-                        of,
-                        stop: Some(Stop::Refused(refusal)),
-                    };
+                    return self.stopped((count, of), Stop::Refused(refusal));
                 }
             }
         }
@@ -205,6 +189,18 @@ impl Session {
             count,
             of,
             stop: None,
+            still_down: false,
+        }
+    }
+
+    /// A send that ends early leaves nothing down, its caller's earlier holds included: the rest of
+    /// the stroke that would have released them is not coming.
+    fn stopped(&mut self, (count, of): (u32, u32), stop: Stop) -> Outcome {
+        Outcome {
+            count,
+            of,
+            stop: Some(stop),
+            still_down: self.release_holds().is_err(),
         }
     }
 }

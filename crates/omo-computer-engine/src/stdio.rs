@@ -139,7 +139,8 @@ fn drive(
                 writing = false;
             }
             Event::InputClosed(result) => {
-                session.close();
+                // The failure is logged, and no request is left to answer.
+                let _ = session.close();
                 if writing {
                     let Ok(Event::Flushed(flushed)) = inbox.recv() else {
                         return Err(worker_stopped());

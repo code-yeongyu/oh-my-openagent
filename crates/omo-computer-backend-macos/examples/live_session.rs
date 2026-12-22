@@ -73,7 +73,7 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
         }
         _ => return Err("observe, type or lease".into()),
     }
-    session.close();
+    session.close().map_err(|refusal| format!("{refusal:?}"))?;
     Ok(())
 }
 

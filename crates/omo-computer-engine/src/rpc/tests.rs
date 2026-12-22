@@ -185,3 +185,25 @@ fn a_reasoned_refusal_carries_its_reason() {
         Some(json!({ "code": "InvalidTarget", "hint": null, "reason": "drag_destination" }))
     );
 }
+
+/// A backend that cannot release a key it holds: the sender goes unsent.
+struct StuckKey;
+
+impl omo_computer_core::backend::Holds for StuckKey {
+    fn release(&mut self, _done: std::sync::mpsc::Sender<()>) {}
+}
+
+impl omo_computer_core::backend::Backend for StuckKey {
+    fn holds(&mut self) -> Box<dyn omo_computer_core::backend::Holds> {
+        Box::new(Self)
+    }
+}
+
+#[test]
+fn a_close_that_leaves_a_key_down_is_answered_as_a_failure() {
+    let mut session = Session::new(Box::new(StuckKey));
+    let line = br#"{"jsonrpc":"2.0","id":1,"method":"session.close"}"#;
+    let reply = super::handle_line(&mut session, line).expect("a reply");
+    let reply: Value = serde_json::from_str(&reply).expect("JSON");
+    assert_eq!(reply["error"]["data"]["code"], "InputFailed", "{reply}");
+}

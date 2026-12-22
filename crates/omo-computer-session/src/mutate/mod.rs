@@ -32,7 +32,7 @@ use omo_computer_core::intervention::{Pause, TargetLiveness};
 use omo_computer_core::paths::Roots;
 use omo_computer_core::report::Disposition;
 use omo_computer_core::session_state::SessionState;
-use serde_json::Value;
+use serde_json::{json, Value};
 
 use crate::audit::gc::{ArtifactStore, GcLimits};
 use crate::audit::{AuditLimits, AuditSink, AuditWriter, MemoryAudit, UnavailableAudit, WriterId};
@@ -105,6 +105,16 @@ impl From<Refusal> for Refused {
 }
 
 impl Refused {
+    /// `inputStillDown`: a key or button this session pressed may still be down.
+    #[must_use]
+    pub(crate) fn with_input_still_down(mut self) -> Self {
+        let detail = self.detail.get_or_insert_with(|| Box::new(json!({})));
+        if let Some(fields) = detail.as_object_mut() {
+            fields.insert("inputStillDown".to_owned(), json!(true));
+        }
+        self
+    }
+
     #[must_use]
     pub fn with_paused(mut self, paused: Vec<Pause>) -> Self {
         self.stamps.paused = paused;
@@ -253,7 +263,7 @@ impl Session {
     pub fn with_binding(mut self, binding: Binding) -> Self {
         if self.funnel.binding != binding {
             self.funnel.cell = cell::Cell::default();
-            self.release_holds();
+            self.release_after_cell();
         }
         self.funnel.binding = binding;
         self

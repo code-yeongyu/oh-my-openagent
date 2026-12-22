@@ -156,7 +156,7 @@ fn foreground_lease_single_holder() {
     );
     capture(&mut a, "desktop");
     assert!(desktop_click(&mut a).is_ok(), "the holder clicks");
-    a.close();
+    a.close().expect("nothing is down");
     assert!(
         b.control_acquire().is_ok(),
         "a closed session frees the slot"
@@ -233,7 +233,7 @@ fn window_held_by_other_session_is_input_busy() {
     )
     .with_clock(clock);
     assert_eq!(reason(&typed(&mut c)), Some(("InputBusy", Some("window"))));
-    b.close();
+    b.close().expect("nothing is down");
     assert!(typed(&mut c).is_ok(), "closing the owner frees the window");
 }
 
@@ -650,7 +650,7 @@ fn a_is_62_a_refused_chord_leaves_the_hand_tampered() {
         .click(params(json!({ "target": "1", "x": 5, "y": 5 })))
         .expect_err("exec refused");
     assert_eq!(refused.refusal.reason, Some(Reason::Tampered));
-    s.close();
+    s.close().expect("nothing is down");
     open(&mut s, None).expect("re-open after close");
     assert!(
         s.funnel.control.consent.view().tampered,

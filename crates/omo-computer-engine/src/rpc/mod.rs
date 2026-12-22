@@ -139,7 +139,7 @@ fn dispatch(session: &mut Session, name: &str, params: Value) -> Result<Value, F
         }
         Method::SessionClose => {
             parse::<omo_computer_core::params::EmptyParams>(params)?;
-            session.close();
+            session.close().map_err(|r| refused(&r))?;
             Value::Null
         }
         Method::Capabilities => {

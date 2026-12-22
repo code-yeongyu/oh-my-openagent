@@ -47,7 +47,7 @@ fn session_open_and_close_clear_a_stopped_cell() {
         wire(&session.click(click("blocked")).expect_err("stopped")).1,
         Some("needs_observe")
     );
-    session.close();
+    session.close().expect("nothing is down");
     session
         .open(params(json!({"reportMode":"object"})))
         .expect("reopen");
