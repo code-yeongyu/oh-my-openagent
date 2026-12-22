@@ -6,13 +6,10 @@ import { tmpdir } from "node:os"
 import { join } from "node:path"
 
 import { type ComputerEngineHost, computerEngineFiles } from "../packages/omo-computer-engine/src/index"
+import { stageComputerEngine } from "../packages/omo-computer-engine/scripts/stage"
 import { executableHeader } from "../packages/omo-computer-engine/test/executable-header"
-import {
-  buildComputerEngine,
-  computerEngineTarget,
-  stageCompiledComputerEngine,
-  stageComputerEngine,
-} from "./computer-engine-release"
+import { buildComputerEngine } from "./computer-engine-build"
+import { stageCompiledComputerEngine } from "./computer-engine-release"
 import { RELEASE_BINARY_TARGETS, resolveExpectedSidecarRelPaths, stageSidecarPayload } from "./build-omo-binary"
 import { desktopEngineTarget, engineTrustHelperTarget } from "./release-desktop-engine-target"
 import { KEYCHAIN_HELPER_SOURCE } from "./release-keychain-helper-target"
@@ -88,15 +85,6 @@ describe("staging one build", () => {
     expect(() => stageComputerEngine("darwin-arm64", from, join(root, "to"))).toThrow(
       new RegExp(`${file} .*darwin-x64.*darwin-arm64`),
     )
-  })
-
-  test("the assets of a release travel in a directory of their host", () => {
-    expect(computerEngineTarget("darwin-x64-baseline")).toEqual({
-      host: "darwin-x64",
-      assetDir: "computer-engine-darwin-x64",
-      sourceDir: join("target", "x86_64-apple-darwin", "release"),
-    })
-    expect(computerEngineTarget("windows-x64")).toBeNull()
   })
 })
 

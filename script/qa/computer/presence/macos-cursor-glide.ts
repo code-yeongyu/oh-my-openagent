@@ -12,7 +12,7 @@ import type { Subprocess } from "bun"
 import { mkdirSync, writeFileSync } from "node:fs"
 import { join } from "node:path"
 import look from "../../../../crates/omo-computer-session/src/presence/cursor-look.json"
-import { clangArgs, MACOS_BACKEND_CRATE, MACOS_HELPERS } from "../../../computer-engine-release.ts"
+import { clangArgs, MACOS_BACKEND_CRATE, MACOS_HELPERS } from "../../../computer-engine-build.ts"
 import { run } from "../probes/hosted-macos-live-host.ts"
 import { formatRow, LEDGER_HEADER, unsupportedHostReason } from "../probes/hosted-macos-live-ledger.ts"
 import {
@@ -50,7 +50,7 @@ function binary(source: string, dir = BIN): string {
 /** Compiles the engine's two helpers and this leg's observer into `dir`: an engine looks for its helpers beside itself. */
 export function buildNative(dir: string): void {
   for (const { source, frameworks } of [...MACOS_HELPERS, OBSERVER]) {
-    must("/usr/bin/xcrun", clangArgs(join(CRATE, source), frameworks, binary(source, dir)))
+    must("/usr/bin/xcrun", ["clang", ...clangArgs(join(CRATE, source), frameworks, binary(source, dir))])
   }
 }
 
