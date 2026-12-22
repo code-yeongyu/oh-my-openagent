@@ -10,10 +10,12 @@ export type {
   DestructionPort,
   InterruptOptions,
   InterruptOutcome,
+  ObserveSendTarget,
   RedispatchOutcome,
   SendDelivery,
   SendInput,
   SendOutcome,
+  SendTargetIdentity,
   SteeringEngine,
   SteeringPort,
 } from "./types"

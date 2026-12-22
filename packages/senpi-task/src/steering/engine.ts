@@ -59,7 +59,9 @@ export function createSteeringEngine(port: SteeringPort): SteeringEngine {
   }
 
   async function sendToTask(input: SendInput, reservation?: ReviveReservation): Promise<SendOutcome> {
-    const record = resolveSendTarget(lookup, input.idOrName, input)
+    const record = resolveSendTarget(lookup, input.idOrName, input.expectedRunEpoch === undefined
+      ? input
+      : { ...input, canonicalOnly: true })
     if (record === undefined) return sendNotFound(input.idOrName)
     // A fenced send acts on exactly this record's run: every revive below re-checks that run_epoch
     // inside its own record mutation, so a run that moves after this check is never revived twice.

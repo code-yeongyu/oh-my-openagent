@@ -1,5 +1,5 @@
 #!/usr/bin/env node
-// omo-codex-install:2961a15cab03432425a1239c58285be467248a684a7e0da8ec94b9e78e81f5fe:e8d5254c07a0900aee34eec709fd9d4f1cd43904cbef27f3d5046cfd9fac0d5f
+// omo-codex-install:9033af67aa381a47be117bc3821e64127ab8778534ee309a00706b1cb72c9da8:b8476a4143af58920ba5068eb70d9a7571ae6858302d2cd0933de58823e90305
 var __defProp = Object.defineProperty;
 var __getOwnPropNames = Object.getOwnPropertyNames;
 var __getOwnPropDesc = Object.getOwnPropertyDescriptor;
@@ -7045,9 +7045,33 @@ function resolveOmoTaskSettings(input, resolveParallelism = availableParallelism
     global_concurrency: record2["global_concurrency"] ?? Math.max(8, resolveParallelism() * 2)
   });
 }
-var DEFAULT_RESIDENCY_MAX_CHILDREN = "unlimited", ResidencyMaxChildrenInputSchema, OmoTaskWaitSchema, OmoTaskTeamSettingsSchema, OmoTaskWarningsSchema, IsolationBackendKindSchema, OmoTaskIsolationSchema, isolationDefaults, OmoTaskIsolationLayerSchema, OmoTaskDagSettingsSchema, OmoTaskSettingsSchema, OmoTaskDagSettingsLayerSchema, OmoTaskWaitLayerSchema, OmoTaskTeamSettingsLayerSchema, OmoTaskWarningsLayerSchema, OmoTaskSettingsLayerSchema;
+var DEFAULT_RESIDENCY_MAX_CHILDREN = "unlimited", NicknameSetId, NicknameSetMap, Nickname, TaskNicknamesLayerSchema, TaskNicknamesSchema, ResidencyMaxChildrenInputSchema, OmoTaskWaitSchema, OmoTaskTeamSettingsSchema, OmoTaskWarningsSchema, IsolationBackendKindSchema, OmoTaskIsolationSchema, isolationDefaults, OmoTaskIsolationLayerSchema, OmoTaskDagSettingsSchema, OmoTaskSettingsSchema, OmoTaskDagSettingsLayerSchema, OmoTaskWaitLayerSchema, OmoTaskTeamSettingsLayerSchema, OmoTaskWarningsLayerSchema, OmoTaskSettingsLayerSchema;
 var init_task = __esm(() => {
   init_zod();
+  NicknameSetId = string2().min(1);
+  NicknameSetMap = record(string2(), NicknameSetId);
+  Nickname = string2().trim().min(1).max(32).regex(/^[^\p{Cc}\p{Cf}\p{Zl}\p{Zp}]+$/u);
+  TaskNicknamesLayerSchema = object({
+    sets: record(NicknameSetId, array(Nickname).min(1)).optional(),
+    models: NicknameSetMap.optional(),
+    agents: NicknameSetMap.optional(),
+    categories: NicknameSetMap.optional(),
+    default: NicknameSetId.optional(),
+    occurrence_style: _enum(["#", "roman", "full", "arabic"]).optional()
+  }).strict();
+  TaskNicknamesSchema = TaskNicknamesLayerSchema.superRefine((config, ctx) => {
+    const check = (key, path) => {
+      if (config.sets !== undefined && Object.hasOwn(config.sets, key))
+        return;
+      ctx.addIssue({ code: "custom", path, message: `Unknown task nickname set "${key}"` });
+    };
+    for (const group of ["models", "agents", "categories"]) {
+      for (const [key, set] of Object.entries(config[group] ?? {}))
+        check(set, [group, key]);
+    }
+    if (config.default !== undefined)
+      check(config.default, ["default"]);
+  });
   ResidencyMaxChildrenInputSchema = union([number2().int().nonnegative(), literal("unlimited")]);
   OmoTaskWaitSchema = object({
     min_ms: number2().int().positive().default(5000),
@@ -7108,6 +7132,7 @@ var init_task = __esm(() => {
     global_concurrency: number2().int().nonnegative().default(8),
     provider_concurrency: record(string2(), number2().int().nonnegative()).optional(),
     model_concurrency: record(string2(), number2().int().nonnegative()).optional(),
+    nicknames: TaskNicknamesSchema.optional(),
     max_depth: number2().int().nonnegative().default(1),
     allowedProviders: array(string2().trim().min(1)).optional(),
     residency_max_children: ResidencyMaxChildrenInputSchema.default(DEFAULT_RESIDENCY_MAX_CHILDREN),
@@ -7159,6 +7184,7 @@ var init_task = __esm(() => {
     global_concurrency: number2().int().nonnegative().optional(),
     provider_concurrency: record(string2(), number2().int().nonnegative()).optional(),
     model_concurrency: record(string2(), number2().int().nonnegative()).optional(),
+    nicknames: TaskNicknamesLayerSchema.optional(),
     max_depth: number2().int().nonnegative().optional(),
     allowedProviders: array(string2().trim().min(1)).optional(),
     residency_max_children: ResidencyMaxChildrenInputSchema.optional(),

@@ -17,8 +17,11 @@ export function explicitSendChecks(
   stops: RefusedStops,
   input: SendInput,
 ): { readonly taskId: string; readonly answer?: SendOutcome | Promise<SendOutcome | undefined> } {
-  const record = steering.resolveSendTarget(input.idOrName, input)
+  const record = steering.resolveSendTarget(input.idOrName, input.expectedRunEpoch === undefined
+    ? input
+    : { ...input, canonicalOnly: true })
   if (record === undefined) return { taskId: input.idOrName }
+  input.onResolvedTarget?.(record)
   const denied = ownerSendRefusal(fence, record)
   if (denied !== undefined) return { taskId: record.task_id, answer: denied }
   const waiting = sendBehindRefusedStop(stops, record.task_id)

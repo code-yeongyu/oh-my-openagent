@@ -43,10 +43,12 @@ function compose(cwd: string) {
     ),
   )
   const state: { pause: EnginePauseState } = { pause: { pauseSeq: 6, holds: [] } }
-  const config = loadOmoConfig({ cwd }).config
+  const env = { HOME: cwd, USERPROFILE: cwd, OMO_CODING_AGENT_DIR: cwd }
+  const config = loadOmoConfig({ cwd, env }).config
   const engine = composeTaskEngine({
     pi,
     cwd,
+    env,
     omoConfig: { ...config, task: OmoTaskSettingsSchema.parse({ ...config.task, default_concurrency: 3 }) },
     sharedParentTools: () => [],
     coordinator,

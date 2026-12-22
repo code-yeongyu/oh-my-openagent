@@ -7,6 +7,7 @@ import type {
   CancelOutcome,
   InterruptOptions,
   InterruptOutcome,
+  ObserveSendTarget,
   RedispatchOutcome,
   SendInput,
   SendOutcome,
@@ -45,7 +46,12 @@ export type TaskManager = {
   // senpi#3266: one-step re-dispatch of a flagged "resumed, waiting for input" task onto a fresh
   // live session, replaying its persisted prompt under the same task identity and a new run epoch.
   // Optional: minimal manager fakes (and the DAG test doubles) never serve a redispatch.
-  redispatchTask?(idOrName: string, callerSessionId?: string, allScope?: boolean): Promise<RedispatchOutcome>
+  redispatchTask?(
+    idOrName: string,
+    callerSessionId?: string,
+    allScope?: boolean,
+    onResolvedTarget?: ObserveSendTarget,
+  ): Promise<RedispatchOutcome>
   get(taskId: string): TaskRecord | undefined
   hasPendingSends?(taskId: string): boolean
   hasInFlightSends?(taskId: string): boolean

@@ -1,10 +1,13 @@
-import { describe, expect, test } from "bun:test"
+import { afterEach, describe, expect, test } from "bun:test"
 
 import type { SendOutcome } from "../../steering"
 import { bounded } from "../../lifecycle/__fixtures__/live-parent-clock"
+import { baseSpec, cleanupProjects, makeManager } from "../../manager/__fixtures__/manager-fakes"
 import { runTaskSend } from "./send"
 import type { LateSendDelivery } from "./send"
 import type { SendManager, SendToolResult } from "./types"
+
+afterEach(cleanupProjects)
 
 function busyManager(): { manager: SendManager; settle: (outcome: SendOutcome) => void; calls: () => number } {
   const pending = Promise.withResolvers<SendOutcome>()
@@ -35,21 +38,31 @@ function lateOutcomes(): {
 describe("task_send against a busy task host (#10042)", () => {
   test("#given a send the host does not answer #when task_send runs #then it returns delivering and the outcome arrives later", async () => {
     // given
-    const busy = busyManager()
+    const { manager, store, inProcess } = makeManager()
+    const worker = await manager.start(baseSpec({ parent_session_id: "parent-1", name: "worker" }))
+    if (worker.kind !== "started") throw new Error("expected worker to start")
+    store.mutate(worker.task_id, (record) => ({ ...record, nickname: "Naiad" }))
+    const child = inProcess.handles.get(worker.task_id)
+    if (child === undefined) throw new Error("expected active worker handle")
+    const receipt = Promise.withResolvers<void>()
+    child.handle.steer = () => receipt.promise
     const late = lateOutcomes()
 
     // when
     const result = await bounded(
-      runTaskSend(busy.manager, { to: "st_00000001", message: "hi" }, "parent-1", undefined, {
+      runTaskSend(manager, { to: "Naiad", message: "hi" }, "parent-1", undefined, {
         deliverLateOutcome: late.deliver,
       }),
     )
-    busy.settle({ kind: "revived", task_id: "st_00000001", run_epoch: 2 })
+    receipt.resolve()
 
     // then
-    expect(result.details).toMatchObject({ kind: "delivering", to: "st_00000001", reason: "host_slow" })
+    expect(result.details).toMatchObject({
+      kind: "delivering", to: "Naiad", task_id: worker.task_id, nickname: "Naiad", reason: "host_slow",
+    })
+    expect(result.content[0]).toMatchObject({ text: expect.stringContaining(`Naiad (${worker.task_id})`) })
     const arrived = await bounded(late.next)
-    expect(arrived.result.details).toEqual({ kind: "revived", task_id: "st_00000001", run_epoch: 2 })
+    expect(arrived.result.details).toMatchObject({ kind: "steered", task_id: worker.task_id, nickname: "Naiad" })
     expect(arrived.delivery).toEqual({ cause: "host_slow", callerSessionId: "parent-1" })
   })
 

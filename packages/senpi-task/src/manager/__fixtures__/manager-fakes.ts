@@ -188,6 +188,7 @@ export function makeManager(
     process?: ManagedRunner
     admit?: AdmitResident
     executionModeGate?: ExecutionModeGate
+    onNicknameConflict?: NonNullable<TaskManagerOptions["onNicknameConflict"]>
     destruction?: DestructionPort
     resolveRouteGateway?: ResolveRouteGateway
   } = {},
@@ -201,7 +202,9 @@ export function makeManager(
     runners: { "in-process": inProcess, process: processRunner },
     planner: options.planner ?? categoryPlanner(),
     config: options.config ?? settings({ default_concurrency: 5, max_depth: 1 }),
+    nicknameAgentHome: project,
     cwd: project,
+    ...(options.onNicknameConflict !== undefined && { onNicknameConflict: options.onNicknameConflict }),
     ...(options.admit !== undefined && { admit: options.admit }),
     ...(options.modelCatalog !== undefined && { modelCatalog: options.modelCatalog }),
     ...(options.executionModeGate !== undefined && { executionModeGate: options.executionModeGate }),

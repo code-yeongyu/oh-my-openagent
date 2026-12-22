@@ -89,6 +89,7 @@ import {
   recordSpawnedPid,
   recordSpawnedRunner,
   nextRungManagedSpec,
+  reserveTaskNickname,
 } from "./manager-helpers"
 import { createIsolationWiring, type IsolationWiring } from "./isolation-wiring"
 import type { IsolationPreparation } from "../isolation"
@@ -126,6 +127,8 @@ import { namesForStore, type NameRegistry } from "./names"
 import { newestSessionPath } from "../lifecycle/session-path"
 import { withDroppedSteeringNotice } from "../state/queued-steering"
 import { TaskSequence } from "./task-sequence"
+import { createNicknameAllocator } from "./nickname-allocation"
+import { resolveAgentHome } from "../agent-home"
 import { createRunStatsTracker, type RunStatsTracker } from "../run-stats"
 import { subscribeChildFacts } from "./child-facts"
 import { stampSpawnEffectiveModel } from "./observed-model"
@@ -183,7 +186,7 @@ type ReattachingTaskManager = TaskManager &
       credential?: ResumeCredential,
       options?: { readonly paused?: boolean },
     ): Promise<RespawnResult>
-    redispatchTask(idOrName: string, callerSessionId?: string, allScope?: boolean): Promise<RedispatchOutcome>
+    redispatchTask: NonNullable<TaskManager["redispatchTask"]>
     reattach(
       record: TaskRecord,
       handle: ManagedChildHandle,
@@ -219,6 +222,8 @@ class TaskManagerImpl implements TaskManager {
   readonly #rpcRespawnRunner: RpcRespawnRunner
   readonly #names: NameRegistry
   readonly #taskSequence = new TaskSequence()
+  readonly #allocateNickname: ReturnType<typeof createNicknameAllocator>
+  readonly #warnedNicknameConflicts = new Set<string>()
   readonly #live = new Map<string, LiveTask>()
   readonly #continuedRuns = new ContinuedRuns()
   // Children whose teardown rejected and that have no pid or daemon session for the orphan path. They
@@ -264,6 +269,9 @@ class TaskManagerImpl implements TaskManager {
     const options = { ...inputOptions, admissionBarrier: inputOptions.admissionBarrier ?? new AdmissionBarrier() }
     this.#options = options
     this.#names = namesForStore(options.store)
+    this.#allocateNickname = createNicknameAllocator(
+      options.nicknameAgentHome ?? resolveAgentHome({ env: process.env }),
+    )
     this.#limits = options.usageLimits ?? createUsageLimitMemory(() => this.#now())
     this.#barrier = options.admissionBarrier
     this.#startAdmissions = createStartAdmissions(
@@ -702,17 +710,38 @@ class TaskManagerImpl implements TaskManager {
       isolation = prepared
     }
     try {
-      const renamedRecord: TaskRecord =
-        registration.name === claimed.name ? claimed : { ...claimed, name: registration.name }
-      const effectiveRecord: TaskRecord = {
-        ...renamedRecord,
+      const nicknames = this.#options.config.nicknames
+      const configuredModelIds = nicknames?.models === undefined ? undefined : this.#options.nicknameModelIds?.()
+      const reservation = reserveTaskNickname(spec, effectivePlan, nicknames, this.#allocateNickname, {
+        ...(configuredModelIds === undefined ? {} : { configuredModelIds }),
+        onConflict: (conflict) => {
+          const key = JSON.stringify([conflict.modelId.toLowerCase(), conflict.rules])
+          if (this.#warnedNicknameConflicts.has(key)) return
+          this.#warnedNicknameConflicts.add(key)
+          try {
+            this.#options.onNicknameConflict?.(conflict)
+          } catch (error) {
+            log("senpi-task nickname conflict warning failed", { error: String(error) })
+          }
+        },
+      })
+      const nickname =
+        reservation === undefined
+          ? undefined
+          : await reservation.catch((error: unknown) => {
+              this.#options.onNicknameAllocationError?.(error)
+              return undefined
+            })
+      const launchFields = {
+        name: registration.name,
         model: effectivePlan.model,
         ...(effectivePlan.resolved_model === undefined ? {} : { resolved_model: effectivePlan.resolved_model }),
         ...(effectivePlan.fallback_models === undefined ? {} : { fallback_models: effectivePlan.fallback_models }),
         ...(isolation === undefined ? {} : { isolation: isolation.spec }),
+        ...(nickname === undefined ? {} : { nickname }),
       }
       managedSpec = buildManagedSpec({
-        record: effectiveRecord,
+        record: { ...claimed, ...launchFields },
         spec,
         plan: effectivePlan,
         cwd: isolation === undefined ? this.#options.cwd : isolation.handle.mergedDir,
@@ -724,11 +753,41 @@ class TaskManagerImpl implements TaskManager {
       // launch facts (effective prompt, instructions, tool names, cwd) - never executable tools,
       // extensions, or member env.
       const spawnSpec = buildSpawnSpecV1(managedSpec)
-      finalRecord = {
-        ...effectiveRecord,
+      const persist = {
+        ...launchFields,
         spawn_spec: isolation === undefined ? spawnSpec : { ...spawnSpec, isolation: isolation.spec },
       }
-      this.#options.store.replace(finalRecord)
+      finalRecord = { ...claimed, ...persist }
+      if (reservation === undefined) {
+        this.#options.store.replace(finalRecord)
+      } else {
+        // Waiting for the nickname lock gives steering and cancellation time to update the claim.
+        const stored = this.#options.store.mutate(claimed.task_id, (fresh) =>
+          fresh.status === "pending" &&
+          fresh.host_pid === claimed.host_pid &&
+          fresh.notification.run_epoch === claimed.notification.run_epoch
+            ? { ...fresh, ...persist }
+            : fresh,
+        )
+        if (
+          stored === null ||
+          stored.status !== "pending" ||
+          stored.host_pid !== claimed.host_pid ||
+          stored.notification.run_epoch !== claimed.notification.run_epoch
+        ) {
+          if (isolation !== undefined) await this.#isolation.discard(claimed.task_id)
+          return this.#failSpawn({
+            claimed: finalRecord,
+            registration,
+            spec,
+            executionMode,
+            lease,
+            error_message: "task stopped before launch",
+            claimLost: true,
+          })
+        }
+        finalRecord = stored
+      }
       if (isolation !== undefined) this.#isolation.bind(finalRecord.task_id, isolation.handle, isolation.baseline)
       if (spec.run_in_background === true) this.#background.add(finalRecord.task_id)
     } catch (cause) {
@@ -749,6 +808,7 @@ class TaskManagerImpl implements TaskManager {
     spec.admission?.transfer()
     const startParts = {
       run_epoch: finalRecord.notification.run_epoch,
+      ...(finalRecord.nickname === undefined ? {} : { nickname: finalRecord.nickname }),
       ...(isolation === undefined
         ? {}
         : { isolation: { backend: isolation.spec.backend, merged_dir: isolation.spec.merged_dir } }),
@@ -894,7 +954,12 @@ class TaskManagerImpl implements TaskManager {
   // flagged task's dead session is abandoned and a FRESH child launches from the persisted prompt,
   // under the same task identity and a new run epoch. Only a non-terminal flagged task may take it.
   // A caller resolves only its own tasks unless allScope; no caller resolves across sessions.
-  async redispatchTask(idOrName: string, callerSessionId?: string, allScope?: boolean): Promise<RedispatchOutcome> {
+  async redispatchTask(
+    idOrName: string,
+    callerSessionId?: string,
+    allScope?: boolean,
+    onResolvedTarget?: Parameters<NonNullable<TaskManager["redispatchTask"]>>[3],
+  ): Promise<RedispatchOutcome> {
     const listed = this.list({ scope: "all" }).map((entry) => entry.record)
     const record = resolveSendTarget(
       { load: (taskId) => listed.find((entry) => entry.task_id === taskId), list: () => listed },
@@ -902,6 +967,7 @@ class TaskManagerImpl implements TaskManager {
       { ...(callerSessionId === undefined ? {} : { callerSessionId }), ...(allScope === true ? { allScope } : {}) },
     )
     if (record === undefined) return redispatchNotFound(idOrName)
+    onResolvedTarget?.(record)
     // One re-dispatch per task at a time, across processes too: a second caller waits, then re-reads
     // the record and finds the flag already cleared instead of spawning a second child.
     return withTaskRecordLockAsync(
@@ -1675,20 +1741,23 @@ class TaskManagerImpl implements TaskManager {
     readonly error_message: string
     readonly cause?: unknown
     readonly failure_kind?: Extract<StartResult, { kind: "start_failed" }>["failure_kind"]
+    readonly claimLost?: true
   }): StartResult {
     const { claimed, registration, spec, executionMode, lease } = input
     lease?.release()
     if (registration.name !== claimed.name) this.#names.release(spec.parent_session_id, registration.name)
     this.#background.delete(claimed.task_id)
-    const timestamp = nowIso(this.#now)
-    const errorMessage = persistSpawnRefusal(this.#options.store, claimed, {
-      timestamp,
-      message: input.error_message,
-      ...(input.failure_kind === "usage_limit" ? { failureKind: input.failure_kind } : {}),
-      ...(input.cause === undefined ? {} : { cause: input.cause }),
-    })
+    let errorMessage = input.error_message
+    if (!input.claimLost) {
+      errorMessage = persistSpawnRefusal(this.#options.store, claimed, {
+        timestamp: nowIso(this.#now),
+        message: input.error_message,
+        ...(input.failure_kind === "usage_limit" ? { failureKind: input.failure_kind } : {}),
+        ...(input.cause === undefined ? {} : { cause: input.cause }),
+      })
+    }
     const terminal = this.#tryLoad(claimed.task_id)
-    if (terminal !== null && isTerminalRecord(terminal)) this.#names.release(spec.parent_session_id, registration.name)
+    if (terminal !== null && isTerminalRecord(terminal)) this.#names.releaseTask(terminal)
     return {
       kind: "start_failed",
       task_id: claimed.task_id,
