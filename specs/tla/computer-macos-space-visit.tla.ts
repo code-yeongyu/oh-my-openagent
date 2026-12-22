@@ -1,10 +1,10 @@
 // One foreground lease of the macOS backend on one display. macOS changes the shown Space only by
-// activating a window, and the activation lands in pieces: the application comes to the front, its
-// Space slides in, its window becomes key, in any order the system likes or never. The user may
+// activating an application, and the activation lands in pieces: the application comes to the front,
+// the Space of a window macOS picks slides in, a window becomes key, in any order the system likes or never. The user may
 // switch applications or Spaces between any two steps. Reading the desktop and acting on that read
 // is one step here: the system offers nothing closer.
 type Phase = "free" | "entering" | "held" | "returning" | "refused" | "done"
-type Place = "home" | "target" | "user"
+type Place = "home" | "target" | "sibling" | "user"
 type Front = "home" | "target" | "anchor" | "user"
 
 let phase: Phase = "free"
@@ -46,6 +46,12 @@ export function applicationComesForward() {
 export function spaceSlidesIn() {
   if (phase !== "entering" || front !== "target" || shown !== "home") return
   shown = "target"
+}
+
+// The application has another window elsewhere, and macOS follows that one.
+export function siblingSpaceSlidesIn() {
+  if (phase !== "entering" || front !== "target" || shown !== "home") return
+  shown = "sibling"
 }
 
 export function windowBecomesKey() {

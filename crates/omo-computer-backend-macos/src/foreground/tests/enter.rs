@@ -23,7 +23,7 @@ fn entering_a_window_on_another_space_shows_that_space() {
     assert_eq!(now.key_pid, Some(TARGET_PID));
     assert_eq!(now.spaces[D1], "1");
     assert_eq!(lease.desk.key[&TARGET_PID], TARGET, "not the sibling");
-    assert_eq!(lease.desk.activations, [(TARGET_PID, Some(TARGET))]);
+    assert_eq!(lease.desk.activations, [(TARGET_PID, true)]);
     assert!(
         !lease.desk.sliding(D1),
         "input would land on a moving desktop"
@@ -46,7 +46,7 @@ fn a_window_in_sight_of_another_application_is_still_brought_forward() {
     desk.act(User::Clicks(SIBLING));
     let mut lease = lease(desk);
     lease.enter("20").expect("entered");
-    assert_eq!(lease.desk.activations, [(OTHER_PID, Some(OTHER))]);
+    assert_eq!(lease.desk.activations, [(OTHER_PID, true)]);
 }
 
 #[test]
@@ -105,6 +105,20 @@ fn an_entry_that_is_not_proven_in_time_is_refused_and_taken_back() {
 }
 
 #[test]
+fn an_application_that_brings_another_of_its_spaces_is_refused_and_taken_back() {
+    let mut desk = FakeDesk::new();
+    // The front-most window of the application is the sibling, on a Space of its own.
+    desk.window_membership(SIBLING, Some(&[THIRD]));
+    desk.windows.sort_by_key(|w| w.number != SIBLING);
+    let mut lease = lease(desk);
+    let before = lease.origin().expect("origin");
+    let refused = lease.enter("10").err().expect("the wrong Space");
+    assert_eq!(refused.code, EngineCode::SpaceUnsupported);
+    assert_eq!(lease.desk.shown, [FULL_SCREEN, THIRD, FULL_SCREEN]);
+    assert_eq!(lease.origin().expect("origin"), before);
+}
+
+#[test]
 fn a_refused_entry_leaves_what_the_user_chose_meanwhile() {
     let mut desk = FakeDesk::new();
     desk.script = vec![(900, User::Clicks(OTHER))];
@@ -160,6 +174,7 @@ fn a_visit_changes_only_the_display_that_holds_the_window() {
     let displays = desk.displays.as_mut().expect("displays");
     displays.push(managed(D2, SIDE, &[SIDE, SIDE_HIDDEN]));
     desk.window_membership(TARGET, Some(&[SIDE_HIDDEN]));
+    desk.windows.sort_by_key(|w| w.number != TARGET);
     let mut lease = lease(desk);
     let visit = lease.enter("10").expect("entered");
     assert_eq!(visit.space, space(D2, SIDE_HIDDEN));

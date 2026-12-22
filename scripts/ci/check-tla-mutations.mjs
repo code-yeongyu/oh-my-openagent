@@ -35,6 +35,12 @@ const faults = {
     ['if (front !== "target" || shown === "user") {', 'if (front !== "target") {', "theUsersSpaceStays", "release"],
     ['  if (front === "anchor" && shown === "home") front', "  front", "theUsersApplicationStays", "giveBackFocus"],
     ['  if (front === "target" && shown !== "user") {', "  if (false) {", "nothingOfTheVisitStays", "deadline"],
+    [
+      '  if (front === "target" && shown !== "user") {',
+      '  if (front === "target" && shown !== "user" && shown !== "sibling") {',
+      "nothingOfTheVisitStays",
+      "deadline",
+    ],
     ['  shown = "home"\n  front = direct', "  front = direct", "nothingOfTheVisitStays", "release"],
   ],
   "team-lock-publish": [

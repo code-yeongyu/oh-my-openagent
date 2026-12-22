@@ -1,5 +1,5 @@
 //! The macOS calls a foreground lease makes. Tests run every rule above the seam against a fake
-//! window server that changes Space only as macOS does, by activating a window.
+//! window server that changes Space only as macOS does, by activating an application.
 
 use omo_computer_core::params::Point;
 
@@ -25,9 +25,9 @@ pub trait Desk {
     fn sliding(&mut self, display: &str) -> bool;
     /// The process's focused window; `None` when it has none or accessibility does not say.
     fn key_window(&mut self, pid: u32) -> Option<u32>;
-    /// Brings the process forward with `window`, or with none of its windows. macOS shows the Space
-    /// of a window its application orders in. `false` when refused.
-    fn activate(&mut self, pid: u32, window: Option<u32>) -> bool;
+    /// Brings the process forward, with its windows or without them. With them macOS shows the Space
+    /// of one it picks itself, unless one is in sight already. `false` when refused.
+    fn activate(&mut self, pid: u32, with_windows: bool) -> bool;
     /// Raises the window inside its application and makes it the key window. `false` when refused
     /// or when accessibility does not list the window (yet).
     fn make_key(&mut self, window: &CgWindow) -> bool;

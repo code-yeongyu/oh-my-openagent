@@ -1,5 +1,5 @@
-//! A fake window server that behaves as macOS does: a Space is shown only by activating a window on
-//! it, slides in over time, and a window off the shown Space is neither on screen nor in reach of
+//! A fake window server that behaves as macOS does: a Space is shown only by activating an application with
+//! a window on it, slides in over time, and a window off the shown Space is neither on screen nor in reach of
 //! accessibility.
 
 use std::collections::BTreeMap;
@@ -49,7 +49,7 @@ pub struct FakeDesk {
     pub ax_lists_from_ms: u64,
     pub never_settles: bool,
     pub script: Vec<(u64, User)>,
-    pub activations: Vec<(u32, Option<u32>)>,
+    pub activations: Vec<(u32, bool)>,
     /// Every Space display 1 showed, in order.
     pub shown: Vec<u64>,
 }
@@ -173,16 +173,20 @@ impl Desk for FakeDesk {
         self.key.get(&pid).copied()
     }
 
-    fn activate(&mut self, pid: u32, window: Option<u32>) -> bool {
-        self.activations.push((pid, window));
+    fn activate(&mut self, pid: u32, with_windows: bool) -> bool {
+        self.activations.push((pid, with_windows));
         if self.refuses_activation {
             return false;
         }
         self.front = Some(pid);
-        if let Some(number) = window {
-            assert_eq!(self.pid_of(number), pid, "the window's own process");
-            self.raise(number);
-            self.follow(number);
+        // macOS picks the window it follows, the front-most of the application, and stays where it
+        // is when one of them is in sight.
+        let own = self.windows.iter().filter(|w| w.pid == pid);
+        let own: Vec<u32> = own.map(|w| w.number).collect();
+        if with_windows && !own.iter().any(|number| self.visible(*number)) {
+            if let Some(number) = own.first() {
+                self.follow(*number);
+            }
         }
         true
     }
