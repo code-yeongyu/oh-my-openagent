@@ -10,4 +10,5 @@ pub mod desktop;
 pub mod displays;
 pub mod foreground;
 pub mod guard;
+pub mod presence;
 pub mod uia;
