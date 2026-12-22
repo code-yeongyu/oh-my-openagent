@@ -132,11 +132,9 @@ export const theUsersWindowStaysInFront = () => !userChose || front === "user"
 
 export const theUsersPointerStays = () => !userPointed || pointer === "user"
 
-export const aRefusedEntryLeavesNothingBehind = () =>
-  phase !== "refused" || (front !== "target" && desktop === "home")
+export const aRefusedEntryLeavesNothingBehind = () => phase !== "refused" || (front !== "target" && desktop === "home")
 
 export const anEndedLeaseGivesEverythingBack = () =>
-  phase !== "done" ||
-  (!down && pointer !== "target" && front !== "target" && (userChose || desktop === "home"))
+  phase !== "done" || (!down && pointer !== "target" && front !== "target" && (userChose || desktop === "home"))
 
 export const nothingIsDraggedBack = () => !draggedAway
