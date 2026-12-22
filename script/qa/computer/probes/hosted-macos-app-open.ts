@@ -77,7 +77,9 @@ class Check {
 
   async #pid(target: string): Promise<number> {
     const { pid } = await this.ask("pid", target)
-    if (typeof pid !== "number") throw new Error(`no process id of ${target}`)
+    // stop() signals these: 0 or a negative number would end a whole process group.
+    if (typeof pid !== "number" || !Number.isInteger(pid) || pid <= 1)
+      throw new Error(`no process id of ${target}: ${pid}`)
     this.#started.add(pid)
     return pid
   }
