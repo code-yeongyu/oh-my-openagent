@@ -18,19 +18,29 @@ fn params<T: DeserializeOwned>(value: Value) -> T {
 }
 
 fn opened(consent: Value) -> (Session, Mac, TempDir) {
+    let home = tempfile::tempdir().expect("home");
+    let (session, mac) = engine(consent, &home);
+    (session, mac, home)
+}
+
+/// What one engine process has: its session, its guard and its listener, over the user's state.
+fn engine(consent: Value, home: &TempDir) -> (Session, Mac) {
     let (backend, guard, mac) = assembled(Placement::Current);
     mac.tick.store(1, Ordering::SeqCst);
-    let home = tempfile::tempdir().expect("home");
-    let roots = Roots {
+    let mut session =
+        Session::for_roots(Box::new(backend.with_host_consent(consent)), &roots(home));
+    session.set_input_guard(Box::new(guard));
+    // Refused while the user's stop stands.
+    let opened = session.open(params(json!({"reportMode": "object"})));
+    assert_eq!(opened.is_err(), roots(home).stop_marker().exists());
+    (session, mac)
+}
+
+fn roots(home: &TempDir) -> Roots {
+    Roots {
         state: home.path().join("state"),
         runtime: home.path().join("runtime"),
-    };
-    let mut session = Session::for_roots(Box::new(backend.with_host_consent(consent)), &roots);
-    session.set_input_guard(Box::new(guard));
-    session
-        .open(params(json!({"reportMode": "object"})))
-        .expect("open");
-    (session, mac, home)
+    }
 }
 
 fn armed(consent: Value) -> (Session, Mac, TempDir) {
@@ -100,4 +110,25 @@ fn a_deaf_listener_refuses_input_and_names_what_is_wrong_now() {
     let diagnosed = session.diagnose().expect("diagnosis").stop_path;
     assert!(diagnosed.deaf);
     assert_eq!(diagnosed.deaf_reason, Some(DeafReason::HookInstallFailed));
+}
+
+/// The user resumes by lifting the stop, and the host starts another engine.
+#[test]
+fn a_press_under_a_lease_stops_once_and_not_again_after_the_user_resumed() {
+    let consent = json!({"stopHotkey": null});
+    let (mut session, mac, home) = armed(consent.clone());
+    session.control_grant(params(json!({"reason": "test"})));
+    session.control_acquire().expect("lease");
+    assert_eq!(mac.user.taps(), 2, "the guard's and the listener's");
+    assert!(!mac.user.send(0, escape_with(CHORD_FLAGS)), "withheld");
+    assert!(!session.holds_lease());
+    assert_eq!(click(&mut session), Err("Suspended".to_owned()));
+    drop(session);
+    let (_stopped, _) = engine(consent.clone(), &home);
+    std::fs::remove_file(roots(&home).stop_marker()).expect("the user resumes");
+    let (mut resumed, _mac) = engine(consent, &home);
+    resumed.stop_path_start(params(json!({})));
+    for _ in 0..2 {
+        click(&mut resumed).expect("no second stop");
+    }
 }

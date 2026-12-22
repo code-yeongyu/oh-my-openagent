@@ -245,3 +245,21 @@ fn the_tap_ends_with_its_listener_and_no_press_is_left_for_plain_escape() {
     drop(armed);
     assert_eq!(desk.taps(), 0);
 }
+
+/// A guard whose lease is over lets the user's keys through, so both taps see the same press.
+#[test]
+fn one_press_seen_by_the_guard_and_the_listener_stops_once() {
+    let mut armed = Armed::on(Desk::new());
+    armed.guard.arm(policy(false)).expect("armed");
+    assert!(!armed.desk.send(0, key(KEY_DOWN, K)), "ends the lease");
+    let press = |at| RawEvent {
+        at,
+        ..escape_with(CHORD_FLAGS)
+    };
+    assert!(armed.desk.show(0, 600, press(77)), "let through");
+    assert_eq!(armed.poll(), Ok(true));
+    assert!(armed.desk.show(1, 600, press(77)));
+    assert_eq!(armed.poll(), Ok(false), "the same press");
+    assert!(armed.desk.show(1, 900, press(78)));
+    assert_eq!(armed.poll(), Ok(true), "the user pressed again");
+}

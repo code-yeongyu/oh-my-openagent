@@ -8,8 +8,8 @@ mod reads;
 mod v1;
 
 pub use diagnosis::{
-    AttachVia, ChainLink, ChainRole, ConsentAuthority, ConsentFault, Diagnosis, IdentityMatch, IdentityReport,
-    PermissionReport, PermissionState, SpawnPath,
+    AttachVia, ChainLink, ChainRole, ConsentAuthority, ConsentFault, Diagnosis, IdentityMatch,
+    IdentityReport, PermissionReport, PermissionState, SpawnPath,
 };
 pub use exec::ExecReply;
 pub use cursor_trace::{CursorTrace, CursorTraceAction, CursorTraceFrame};

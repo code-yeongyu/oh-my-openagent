@@ -28,6 +28,7 @@ struct Screen {
     /// Front first: a new tap goes in front of the ones there are.
     taps: Vec<(u64, Duty)>,
     installed: u64,
+    sent: u64,
     down: BTreeSet<i64>,
 }
 
@@ -116,6 +117,11 @@ impl Desk {
 
     fn send_at(&self, now: Instant, raw: RawEvent) -> bool {
         let mut screen = self.screen.lock().expect("screen");
+        screen.sent += 1;
+        let raw = RawEvent {
+            at: screen.sent,
+            ..raw
+        };
         // Secure input shows key presses to no tap. A tap behind one that withholds sees nothing.
         let is_hidden = self.secure.load(Ordering::SeqCst) && raw.kind == KEY_DOWN;
         let passes = is_hidden
@@ -132,6 +138,14 @@ impl Desk {
             }
         }
         passes
+    }
+
+    /// Shows `raw` to one tap alone, the front one being 0: each has a thread of its own, and the
+    /// session may run between them. Whether that tap lets it pass.
+    pub fn show(&self, tap: usize, ms: u64, raw: RawEvent) -> bool {
+        let now = self.start + Duration::from_millis(ms);
+        let mut screen = self.screen.lock().expect("screen");
+        screen.taps[tap].1.on_event(raw, now) == Fate::Pass
     }
 
     /// How many taps there are.

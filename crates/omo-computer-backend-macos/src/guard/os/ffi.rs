@@ -46,6 +46,7 @@ unsafe extern "C" {
     pub fn CGEventTapIsEnabled(port: CfRef) -> bool;
     pub fn CGEventGetIntegerValueField(event: CfRef, field: u32) -> i64;
     pub fn CGEventGetFlags(event: CfRef) -> u64;
+    pub fn CGEventGetTimestamp(event: CfRef) -> u64;
 }
 
 #[link(name = "CoreFoundation", kind = "framework")]

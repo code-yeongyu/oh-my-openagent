@@ -2,7 +2,7 @@
 //! and without, and every way the listener goes deaf. Rows are printed as the guard's cases print them.
 
 use super::app::App;
-use super::cases::{ensure, received, row, run_all, settle, Case};
+use super::cases::{ensure, input_is_back, received, row, run_all, settle, Case};
 use super::guard_process::GuardProcess;
 use super::lease::ms;
 use super::post::{self, now_ns};
@@ -61,6 +61,26 @@ fn under_a_lease(app: &App) -> Result<String, String> {
     ensure(
         lease == "Ok(())" && poll == HEARD && ended == "Ok(Some(Escape))" && got.is_empty(),
         format!("poll={poll} lease_ended={ended} fixture_got={got:?}"),
+    )
+}
+
+/// The guard of a lease that is over lets the second chord through, so both taps see it. The engine
+/// reads the latch as fast as it can, which is when one press could count twice.
+fn seen_by_both(app: &App) -> Result<String, String> {
+    let mut engine = listen()?;
+    engine.ask("lease")?;
+    let ended = post::key_with(ESCAPE, 0, CHORD_FLAGS)?;
+    let first = engine.ended_by()?;
+    input_is_back(app, ended)?;
+    settle(app)?;
+    post::key_with(ESCAPE, 0, CHORD_FLAGS)?;
+    let second = engine.ended_by()?;
+    let got = received(app, 0)?;
+    let again = engine.ask("poll")?;
+    engine.ask("disarm")?;
+    ensure(
+        first == HEARD && second == HEARD && again == QUIET && got == [GOT_CHORD],
+        format!("first={first} second={second} again={again} fixture_got={got:?}"),
     )
 }
 
@@ -125,10 +145,11 @@ fn hidden(_app: &App) -> Result<String, String> {
 }
 
 pub fn run(fixture: &str) -> Result<(), String> {
-    let window: [(&str, Case); 7] = [
+    let window: [(&str, Case); 8] = [
         ("stop-chord-front-app", heard),
         ("stop-chord-engines-own", engines_own),
         ("stop-chord-under-lease", under_a_lease),
+        ("stop-chord-seen-by-both", seen_by_both),
         ("stop-chord-over-restart", over_a_new_start),
         ("stop-listener-frozen", frozen),
         ("stop-listener-stopped", stopped),

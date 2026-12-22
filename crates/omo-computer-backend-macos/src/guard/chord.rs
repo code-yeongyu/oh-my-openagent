@@ -49,6 +49,9 @@ impl StopKeys {
 pub struct StopLatch {
     keys: AtomicU64,
     pressed: AtomicBool,
+    /// The press latched last. A lease's guard that lets it through leaves it to the listener as well,
+    /// and the session may have read it in between.
+    latched: AtomicU64,
     /// What the session tags its input with, known from its first lease on; 0 until then.
     engine_tag: AtomicU64,
     /// The listener is armed and macOS gave it no tap, or took it away.
@@ -61,6 +64,7 @@ impl Default for StopLatch {
         Self {
             keys: AtomicU64::new(keys),
             pressed: AtomicBool::new(false),
+            latched: AtomicU64::new(0),
             engine_tag: AtomicU64::new(0),
             tapless: AtomicBool::new(false),
         }
@@ -97,8 +101,11 @@ impl StopLatch {
         self.engine_tag.store(tag.unwrap_or(0), Ordering::SeqCst);
     }
 
-    pub fn press(&self) {
-        self.pressed.store(true, Ordering::SeqCst);
+    /// Latches the press posted `at`, once however many taps saw it.
+    pub fn press(&self, at: u64) {
+        if at == 0 || self.latched.swap(at, Ordering::SeqCst) != at {
+            self.pressed.store(true, Ordering::SeqCst);
+        }
     }
 
     pub fn take(&self) -> bool {

@@ -213,6 +213,7 @@ extern "C" fn on_event(
             raw.repeats = ffi::CGEventGetIntegerValueField(event, ffi::KEY_REPEATS) != 0;
             raw.user_data = ffi::CGEventGetIntegerValueField(event, ffi::SOURCE_USER_DATA);
             raw.flags = ffi::CGEventGetFlags(event);
+            raw.at = ffi::CGEventGetTimestamp(event);
             raw.is_own = ffi::CGEventGetIntegerValueField(event, ffi::SOURCE_PID)
                 == i64::from(std::process::id());
         }

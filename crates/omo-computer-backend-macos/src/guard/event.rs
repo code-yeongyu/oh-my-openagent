@@ -57,6 +57,8 @@ pub struct RawEvent {
     pub user_data: i64,
     /// This process posted it.
     pub is_own: bool,
+    /// When it was posted: every tap that sees one event reads the same. 0 when it is not known.
+    pub at: u64,
 }
 
 /// A key or button that can be held.

@@ -125,7 +125,7 @@ impl Watch {
         }
         if let GuardVerdict::End(signal) = verdict {
             if is_chord {
-                self.stop.press();
+                self.stop.press(raw.at);
             }
             self.report.end(signal, now);
             self.ended.get_or_insert(now);

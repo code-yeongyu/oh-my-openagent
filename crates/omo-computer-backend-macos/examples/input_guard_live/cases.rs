@@ -98,7 +98,7 @@ fn holding(app: &App) -> Result<GuardProcess, String> {
 }
 
 /// Posts the user's key until the app gets one: how long after `since`, and how many it took.
-fn input_is_back(app: &App, since: u64) -> Result<(f64, usize), String> {
+pub fn input_is_back(app: &App, since: u64) -> Result<(f64, usize), String> {
     let give_up = Instant::now() + GIVES_UP;
     for posts in 1.. {
         post::key(A, 0)?;

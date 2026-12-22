@@ -40,7 +40,7 @@ impl Ear {
     fn on_event(&self, raw: RawEvent, now: Instant) {
         match read(raw) {
             Tapped::Disabled => self.report.lose(now),
-            Tapped::Input { .. } if self.latch.is_chord(&raw) => self.latch.press(),
+            Tapped::Input { .. } if self.latch.is_chord(&raw) => self.latch.press(raw.at),
             Tapped::Input { .. } => {}
         }
     }
