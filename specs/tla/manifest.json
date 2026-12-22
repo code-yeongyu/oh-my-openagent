@@ -446,6 +446,22 @@
       "description": "Host-owned eval admission validates replay sequence and target resolution before committing or releasing a foreground lease"
     },
     {
+      "id": "computer-lease-telemetry",
+      "spec": "specs/tla/computer-lease-telemetry.tla.ts",
+      "watch": [
+        "crates/omo-computer-session/src/telemetry/mod.rs",
+        "crates/omo-computer-session/src/telemetry/tests/mod.rs",
+        "crates/omo-computer-session/src/telemetry/tests/schema.rs",
+        "crates/omo-computer-session/schema/telemetry.schema.json",
+        "crates/omo-computer-session/src/presence.rs",
+        "crates/omo-computer-session/src/intervention/lease_hook.rs",
+        "crates/omo-computer-session/src/mutate/funnel/finish.rs",
+        "script/qa/computer/telemetry/schema.ts",
+        "script/qa/computer/telemetry/t3-telemetry.ts"
+      ],
+      "description": "Exactly one content-free lease_end observation per ended foreground lease, none for an end with no lease and no second one after expiry"
+    },
+    {
       "id": "ulw-loop-continuation-steer",
       "spec": "specs/tla/ulw-loop-continuation-steer.tla.ts",
       "watch": [

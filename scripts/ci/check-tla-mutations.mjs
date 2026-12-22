@@ -405,6 +405,26 @@ const faults = {
       "admitEval",
     ],
   ],
+  "computer-lease-telemetry": [
+    [
+      'export function stop() {\n  if (phase !== "held") return\n  phase = "stopped"\n  ended = ended + 1\n  emit()\n}',
+      'export function stop() {\n  if (phase === "idle" || phase === "released") return\n  if (phase === "held") ended = ended + 1\n  phase = "stopped"\n  emit()\n}',
+      "exactlyOneObservationPerEndedLease",
+      "stop",
+    ],
+    [
+      'export function expire() {\n  if (phase !== "held") return\n  phase = "expired"\n  ended = ended + 1\n  emit()\n}',
+      'export function expire() {\n  if (phase !== "held") return\n  phase = "expired"\n  ended = ended + 1\n}',
+      "exactlyOneObservationPerEndedLease",
+      "expire",
+    ],
+    [
+      'export function release() {\n  if (phase !== "held") return\n  phase = "released"\n  ended = ended + 1\n  emit()\n}',
+      'export function release() {\n  if (phase === "held") ended = ended + 1\n  phase = "released"\n  emit()\n}',
+      "exactlyOneObservationPerEndedLease",
+      "release",
+    ],
+  ],
 }
 
 const { models } = JSON.parse(readFileSync("specs/tla/manifest.json", "utf8"))
