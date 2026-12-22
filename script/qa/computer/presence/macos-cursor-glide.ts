@@ -9,13 +9,22 @@ import { join } from "node:path"
 import look from "../../../../crates/omo-computer-session/src/presence/cursor-look.json"
 import { run } from "../probes/hosted-macos-live-host.ts"
 import { formatRow, LEDGER_HEADER, unsupportedHostReason } from "../probes/hosted-macos-live-ledger.ts"
-import { type Drawn, type Glide, judge, type Sample, type Still } from "./cursor-glide-judge.ts"
+import {
+  type Drawn,
+  type Glide,
+  judge,
+  type Palette,
+  pickColour,
+  type Sample,
+  type Still,
+} from "./cursor-glide-judge.ts"
 
 const ROOT = join(import.meta.dir, "../../../..")
 const CRATE = join(ROOT, "crates/omo-computer-backend-macos")
 // The renderer and the capturer look for their helpers beside the engine, here the example binary.
 const BIN = join(ROOT, "target/debug/examples")
-const COLOUR = "#e60076"
+// Preferred first: the palette ends with the colours a desktop is least likely to show.
+const COLOURS = look.sessionColours.toReversed()
 const SELF = "bun script/qa/computer/presence/macos-cursor-glide.ts"
 
 const CAPTURE = ["Foundation", "CoreGraphics", "CoreMedia", "CoreVideo", "ScreenCaptureKit"]
@@ -25,7 +34,7 @@ const NATIVE = [
     source: "native/omo-computer-capture-helper.m",
     frameworks: [...CAPTURE, "CoreImage", "ImageIO", "UniformTypeIdentifiers", "AVFoundation"],
   },
-  { source: "probes/presence-observer.m", frameworks: CAPTURE },
+  { source: "probes/presence-observer.m", frameworks: ["AppKit", ...CAPTURE] },
 ]
 
 function must(command: string, args: readonly string[]): void {
@@ -48,24 +57,31 @@ function build(): void {
 }
 
 /** The helper's own reply to a start, read without the renderer that would refuse a bad one. */
-async function readPanels(): Promise<Glide["panels"]> {
+async function readPanels(colour: string): Promise<Glide["panels"]> {
   const helper = Bun.spawn([binary("omo-computer-presence-helper.m")], {
     stdin: "pipe",
     stdout: "pipe",
     stderr: "inherit",
     timeout: 60_000,
   })
-  helper.stdin.write(`${JSON.stringify({ seq: 1, op: "start", colour: COLOUR, stop: "esc", look })}\n`)
+  helper.stdin.write(`${JSON.stringify({ seq: 1, op: "start", colour, stop: "esc", look })}\n`)
   await helper.stdin.end()
   const reply: { panels: Glide["panels"] } = JSON.parse(await new Response(helper.stdout).text())
   return reply.panels
 }
 
+type Baseline = {
+  readonly t_ms: number
+  readonly refresh_hz: number
+  readonly width: number
+  readonly palette: Palette
+}
+
 class Observer {
   readonly samples: Sample[] = []
-  readonly #ready = Promise.withResolvers<Sample>()
+  readonly #first = Promise.withResolvers<Baseline>()
   readonly #ended: Promise<void>
-  readonly #process = Bun.spawn([binary("presence-observer.m"), COLOUR], {
+  readonly #process = Bun.spawn([binary("presence-observer.m"), ...COLOURS], {
     stdin: "pipe",
     stdout: "pipe",
     stderr: "inherit",
@@ -76,24 +92,32 @@ class Observer {
     this.#ended = this.#read()
   }
 
-  /** Resolves with the first full frame; rejects when the observer ends without one. */
-  get ready(): Promise<Sample> {
-    return this.#ready.promise
+  /** The first display frame; rejects when the observer ends without one. */
+  get baseline(): Promise<Baseline> {
+    return this.#first.promise
+  }
+
+  /** Every later frame is sampled for `colour`, after its pixels in the first frame. */
+  async follow(first: Baseline, colour: string): Promise<void> {
+    this.samples.push({ t_ms: first.t_ms, fresh: true, ink: first.palette[colour] ?? [] })
+    this.#process.stdin.write(`${COLOURS.indexOf(colour)}\n`)
+    await this.#process.stdin.flush()
   }
 
   async #read(): Promise<void> {
     const decoder = new TextDecoder()
     let rest = ""
+    let began = false
     for await (const chunk of this.#process.stdout) {
       const lines = (rest + decoder.decode(chunk, { stream: true })).split("\n")
       rest = lines.pop() ?? ""
       for (const line of lines) {
-        const sample: Sample = JSON.parse(line)
-        this.samples.push(sample)
-        if (sample.fresh) this.#ready.resolve(sample)
+        if (began) this.samples.push(JSON.parse(line))
+        else this.#first.resolve(JSON.parse(line))
+        began = true
       }
     }
-    this.#ready.reject(new Error("the observer ended before its first frame"))
+    this.#first.reject(new Error("the observer ended before its first frame"))
   }
 
   async stop(): Promise<void> {
@@ -103,15 +127,15 @@ class Observer {
   }
 }
 
-type Engine = {
-  readonly scale: number
-  readonly trace: readonly Drawn[]
-  readonly stills: readonly Still[]
-  readonly unexcluded_ink: number
-}
+type Scan = { readonly width: number; readonly palette: Palette }
+type Hidden = { readonly scale: number; readonly trace: readonly Drawn[] }
+type Kept = Hidden & { readonly stills: readonly Still[]; readonly unexcluded: readonly number[] }
 
-async function engine(mode: "keep" | "hide"): Promise<Engine> {
-  const child = Bun.spawn([join(BIN, "presence_glide"), mode, COLOUR], {
+async function engine(mode: "scan", colours: readonly string[]): Promise<Scan>
+async function engine(mode: "keep", colours: readonly string[]): Promise<Kept>
+async function engine(mode: "hide", colours: readonly string[]): Promise<Hidden>
+async function engine(mode: "scan" | "keep" | "hide", colours: readonly string[]): Promise<Scan | Kept | Hidden> {
+  const child = Bun.spawn([join(BIN, "presence_glide"), mode, ...colours], {
     stdin: "ignore",
     stdout: "pipe",
     stderr: "inherit",
@@ -123,24 +147,32 @@ async function engine(mode: "keep" | "hide"): Promise<Engine> {
 }
 
 async function measure(): Promise<Glide> {
-  const panels = await readPanels()
-  console.log(`panels ${JSON.stringify(panels)}`)
   const observer = new Observer()
   try {
-    await observer.ready
-    const kept = await engine("keep")
-    const hidden = await engine("hide")
-    const began = kept.trace[0]?.t_ms ?? 0
+    const display = await observer.baseline
+    const still = await engine("scan", COLOURS)
+    if (still.width !== display.width)
+      throw new Error(`the still is ${still.width} px wide, the display ${display.width}`)
+    const colour = pickColour(display.palette, still.palette)
+    await observer.follow(display, colour)
+    const panels = await readPanels(colour)
+    console.log(`panels ${JSON.stringify(panels)}`)
+    const kept = await engine("keep", [colour])
+    const hidden = await engine("hide", [colour])
+    const after = await engine("scan", [colour])
     return {
       panels,
-      // The first sample can be drawn before its reply is stamped.
-      baseline: observer.samples.filter((at) => at.t_ms < began - 100),
+      colour,
+      refreshHz: display.refresh_hz,
+      width: display.width,
       scale: kept.scale,
+      before: { display: display.palette[colour] ?? [], still: still.palette[colour] ?? [] },
       trace: kept.trace,
       samples: observer.samples,
       stills: kept.stills,
-      unexcludedInk: kept.unexcluded_ink,
-      hidden: { trace: hidden.trace, samples: observer.samples },
+      unexcluded: kept.unexcluded,
+      hiddenTrace: hidden.trace,
+      after: after.palette[colour] ?? [],
     }
   } finally {
     await observer.stop()

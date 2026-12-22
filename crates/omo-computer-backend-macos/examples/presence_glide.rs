@@ -2,6 +2,7 @@
 //! the production renderer glides while the production capturer takes display stills, and the
 //! trace and the stills' session-colour pixels are printed as one JSON line.
 //!
+//! scan: one still with no overlay, and where it holds each of the given colours.
 //! keep: the overlay stays up during ten stills, then one still without exclusions is taken.
 //! hide: the negative control, which takes the overlay down around every still.
 
@@ -38,26 +39,12 @@ mod live {
     /// Per channel, the same as probes/presence-observer.m.
     const TOLERANCE: u8 = 40;
 
-    /// Counts session-colour pixels, leaving out those the desktop had before the overlay opened.
-    struct Ink {
-        colour: [u8; 3],
-        desktop: RgbaImage,
-    }
-
-    impl Ink {
-        fn matches(&self, pixel: &image::Rgba<u8>) -> bool {
-            let near = |(seen, ink): (&u8, &u8)| seen.abs_diff(*ink) <= TOLERANCE;
-            pixel.0.iter().zip(&self.colour).all(near)
-        }
-
-        fn count(&self, image: &RgbaImage) -> Outcome<usize> {
-            if image.dimensions() != self.desktop.dimensions() {
-                return Err("the still's size changed".into());
-            }
-            let pixels = image.pixels().zip(self.desktop.pixels());
-            let new = pixels.filter(|(now, before)| self.matches(now) && !self.matches(before));
-            Ok(new.count())
-        }
+    /// The pixels in `colour`, each `y * width + x`.
+    fn ink(image: &RgbaImage, colour: [u8; 3]) -> Vec<usize> {
+        let near = |(seen, ink): (&u8, &u8)| seen.abs_diff(*ink) <= TOLERANCE;
+        let pixels = image.pixels().enumerate();
+        let inked = pixels.filter(|(_, pixel)| pixel.0.iter().zip(&colour).all(near));
+        inked.map(|(position, _)| position).collect()
     }
 
     /// A continuous glide over [STOPS], sampled from the shipped motion plan on this clock.
@@ -161,24 +148,21 @@ mod live {
     }
 
     fn keep(mut capturer: Capturer<Os>, info: &DisplayInfo, hex: &str) -> Outcome<Value> {
-        let ink = Ink {
-            colour: parse(hex)?,
-            desktop: still(&mut capturer, &info.id)?,
-        };
+        let colour = parse(hex)?;
         let mut renderer = open(hex)?;
         let mut glide = Glide::new(info)?;
         let drawn = Arc::new(AtomicU64::new(glide.step(&mut renderer)?));
         let clock = Arc::clone(&drawn);
         let (id, number) = (info.id.clone(), glide.id);
-        let stills = thread::spawn(move || -> Outcome<(Vec<Value>, usize)> {
+        let stills = thread::spawn(move || -> Outcome<(Vec<Value>, Vec<usize>)> {
             let mut stills = Vec::new();
             for _ in 0..STILLS {
                 let from_ms = clock.load(Ordering::SeqCst);
-                let seen = ink.count(&still(&mut capturer, &id)?)?;
+                let seen = ink(&still(&mut capturer, &id)?, colour);
                 let to_ms = clock.load(Ordering::SeqCst);
                 stills.push(json!({"from_ms": from_ms, "to_ms": to_ms, "ink": seen}));
             }
-            let control = ink.count(&unexcluded(&mut capturer, number)?)?;
+            let control = ink(&unexcluded(&mut capturer, number)?, colour);
             Ok((stills, control))
         });
         while !stills.is_finished() {
@@ -187,8 +171,18 @@ mod live {
         let (stills, unexcluded) = stills.join().map_err(|_| "the still thread panicked")??;
         Ok(
             json!({"scale": info.scale, "trace": glide.trace, "stills": stills,
-            "unexcluded_ink": unexcluded}),
+            "unexcluded": unexcluded}),
         )
+    }
+
+    /// One still, and where it holds each palette colour.
+    fn scan(mut capturer: Capturer<Os>, info: &DisplayInfo, palette: &[String]) -> Outcome<Value> {
+        let image = still(&mut capturer, &info.id)?;
+        let mut found = serde_json::Map::new();
+        for hex in palette {
+            found.insert(hex.clone(), json!(ink(&image, parse(hex)?)));
+        }
+        Ok(json!({"width": image.width(), "palette": found}))
     }
 
     fn hide(mut capturer: Capturer<Os>, info: &DisplayInfo, hex: &str) -> Outcome<Value> {
@@ -219,8 +213,8 @@ mod live {
 
     pub fn run() -> Outcome<()> {
         let args: Vec<String> = std::env::args().skip(1).collect();
-        let [mode, hex] = args.as_slice() else {
-            return Err("usage: presence_glide <keep|hide> <#rrggbb>".into());
+        let [mode, hex, ..] = args.as_slice() else {
+            return Err("usage: presence_glide <scan|keep|hide> <#rrggbb>...".into());
         };
         let mut capturer = Capturer::open();
         let displays = capturer
@@ -231,6 +225,7 @@ mod live {
             .find(|d| d.primary)
             .ok_or("no main display")?;
         let result = match mode.as_str() {
+            "scan" => scan(capturer, main, &args[1..])?,
             "keep" => keep(capturer, main, hex)?,
             "hide" => hide(capturer, main, hex)?,
             other => return Err(format!("unknown mode {other}").into()),

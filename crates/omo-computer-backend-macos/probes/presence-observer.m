@@ -1,23 +1,47 @@
 // The test process of the cursor-glide leg: streams every refresh of the main display with NO window
-// filtered out and prints one JSON line per sample with the session-colour pixels it saw. Pixels that
-// already had the colour in the first frame, before the overlay starts, belong to the desktop.
-//   presence-observer <#rrggbb>   (EOF on stdin ends it)
+// filtered out and prints one JSON line per sample. It keeps no opinion: the judge gets positions.
+//   presence-observer <#rrggbb>...
+// The first frame prints the display's refresh rate and the pixels (y * width + x) of every colour.
+// A colour number on stdin then selects the colour of all later samples; EOF ends the process.
 // "fresh" is false when the display had not changed since the previous sample.
 //
 // Build: clang -fobjc-arc -O2 -mmacosx-version-min=14.0 -framework Foundation -framework CoreGraphics
-//   -framework CoreMedia -framework CoreVideo -framework ScreenCaptureKit presence-observer.m
+//   -framework AppKit -framework CoreMedia -framework CoreVideo -framework ScreenCaptureKit
+//   presence-observer.m
 
+#import <AppKit/AppKit.h>
 #import <CoreMedia/CoreMedia.h>
 #import <CoreVideo/CoreVideo.h>
-#import <Foundation/Foundation.h>
 #import <ScreenCaptureKit/ScreenCaptureKit.h>
+#import <stdatomic.h>
 
 static const int kTolerance = 40;  // Per channel, the same as examples/presence_glide.rs.
-static unsigned gInk[3];
-static uint8_t *gDesktop;  // One byte per pixel of the first frame: it already had the colour.
-static size_t gWidth, gHeight;
+enum { kMaxColours = 8 };
+static unsigned gColours[kMaxColours][3];
+static char **gNames;
+static int gCount;
+static double gRefresh;
+static atomic_int gChosen = -1;
+
+static void PrintInk(const uint8_t *base, size_t stride, size_t width, size_t height, const unsigned *ink) {
+  const char *comma = "";
+  putchar('[');
+  for (size_t y = 0; y < height; y++) {
+    const uint8_t *row = base + y * stride;
+    for (size_t x = 0; x < width; x++) {
+      const uint8_t *p = row + 4 * x;  // BGRA
+      if (abs(p[2] - (int)ink[0]) > kTolerance || abs(p[1] - (int)ink[1]) > kTolerance ||
+          abs(p[0] - (int)ink[2]) > kTolerance)
+        continue;
+      printf("%s%zu", comma, y * width + x);
+      comma = ",";
+    }
+  }
+  putchar(']');
+}
 
 @interface Observer : NSObject <SCStreamOutput, SCStreamDelegate>
+@property(nonatomic) BOOL began;
 @end
 @implementation Observer
 - (void)stream:(SCStream *)stream didStopWithError:(NSError *)error {
@@ -29,10 +53,13 @@ static size_t gWidth, gHeight;
   if (type != SCStreamOutputTypeScreen || !CMSampleBufferIsValid(buffer)) return;
   CMTime stamp = CMSampleBufferGetPresentationTimeStamp(buffer);
   if (!CMTIME_IS_NUMERIC(stamp)) return;
+  int chosen = atomic_load(&gChosen);
+  if (self.began && chosen < 0) return;
   uint64_t at = (uint64_t)(CMTimeGetSeconds(stamp) * 1000);
   CVImageBufferRef image = CMSampleBufferGetImageBuffer(buffer);
   if (image == NULL) {
-    printf("{\"t_ms\":%llu,\"fresh\":false}\n", at);
+    if (!self.began) return;
+    printf("{\"t_ms\":%llu,\"fresh\":false}\n", (unsigned long long)at);
     fflush(stdout);
     return;
   }
@@ -40,36 +67,31 @@ static size_t gWidth, gHeight;
   const uint8_t *base = CVPixelBufferGetBaseAddress(image);
   size_t stride = CVPixelBufferGetBytesPerRow(image);
   size_t width = CVPixelBufferGetWidth(image), height = CVPixelBufferGetHeight(image);
-  BOOL first = gDesktop == NULL;
-  if (first) {
-    gWidth = width;
-    gHeight = height;
-    gDesktop = calloc(width * height, 1);
-  }
-  if (gDesktop == NULL || width != gWidth || height != gHeight) {
-    fprintf(stderr, "presence-observer: the frame size changed\n");
-    exit(1);
-  }
-  size_t ink = 0, left = width, top = height;
-  for (size_t y = 0; y < height; y++) {
-    const uint8_t *row = base + y * stride;
-    for (size_t x = 0; x < width; x++) {
-      const uint8_t *p = row + 4 * x;  // BGRA
-      if (abs(p[2] - (int)gInk[0]) > kTolerance || abs(p[1] - (int)gInk[1]) > kTolerance ||
-          abs(p[0] - (int)gInk[2]) > kTolerance)
-        continue;
-      if (first) gDesktop[y * width + x] = 1;
-      if (gDesktop[y * width + x]) continue;
-      ink++;
-      left = MIN(left, x);
-      top = MIN(top, y);
+  if (self.began) {
+    printf("{\"t_ms\":%llu,\"fresh\":true,\"ink\":", (unsigned long long)at);
+    PrintInk(base, stride, width, height, gColours[chosen]);
+  } else {
+    printf("{\"t_ms\":%llu,\"refresh_hz\":%.2f,\"width\":%zu,\"palette\":{", (unsigned long long)at, gRefresh, width);
+    for (int i = 0; i < gCount; i++) {
+      printf("%s\"%s\":", i == 0 ? "" : ",", gNames[i]);
+      PrintInk(base, stride, width, height, gColours[i]);
     }
+    putchar('}');
+    self.began = YES;
   }
   CVPixelBufferUnlockBaseAddress(image, kCVPixelBufferLock_ReadOnly);
-  printf("{\"t_ms\":%llu,\"fresh\":true,\"ink\":%zu,\"x\":%zu,\"y\":%zu}\n", at, ink, left, top);
+  printf("}\n");
   fflush(stdout);
 }
 @end
+
+// The mode's own rate, which built-in panels leave at 0; the screen object then knows it.
+static double RefreshRate(void) {
+  CGDisplayModeRef mode = CGDisplayCopyDisplayMode(CGMainDisplayID());
+  double rate = mode == NULL ? 0 : CGDisplayModeGetRefreshRate(mode);
+  if (mode != NULL) CGDisplayModeRelease(mode);
+  return rate > 0 ? rate : (double)NSScreen.screens.firstObject.maximumFramesPerSecond;
+}
 
 // Held for the process lifetime: the stream does not own its delegate.
 static Observer *gObserver;
@@ -77,8 +99,12 @@ static SCStream *gStream;
 
 int main(int argc, char **argv) {
   @autoreleasepool {
-    if (argc != 2 || sscanf(argv[1], "#%2x%2x%2x", &gInk[0], &gInk[1], &gInk[2]) != 3)
-      return 2;
+    gNames = argv + 1;
+    gCount = argc - 1;
+    if (gCount < 1 || gCount > kMaxColours) return 2;
+    for (int i = 0; i < gCount; i++)
+      if (sscanf(gNames[i], "#%2x%2x%2x", &gColours[i][0], &gColours[i][1], &gColours[i][2]) != 3) return 2;
+    gRefresh = RefreshRate();
     gObserver = [Observer new];
     [SCShareableContent getShareableContentWithCompletionHandler:^(SCShareableContent *content, NSError *error) {
       SCDisplay *display = nil;
@@ -109,7 +135,10 @@ int main(int argc, char **argv) {
         exit(1);
       }];
     }];
-    while (getchar() != EOF) {
+    int chosen = 0;
+    while (scanf("%d", &chosen) == 1) {
+      if (chosen < 0 || chosen >= gCount) return 2;
+      atomic_store(&gChosen, chosen);
     }
   }
   return 0;
