@@ -347,6 +347,8 @@ const DEPLOY_DRY_RUN =
  * Removing the need removes the entry; an entry that no longer matches a hosted placement fails the stale check.
  */
 const HOSTED_ALLOWED: Readonly<Record<string, string>> = {
+  "ci.yml/macos-start-watchdog ubuntu-26.04":
+    "waits for macOS runners for up to 165 minutes and computes nothing; hosted minutes are free here (#17721)",
   "computer-live-linux.yml/xorg-uinput ubuntu-26.04": MUTATES_HOST,
   "isolation-linux-fs.yml/linux-fs ubuntu-26.04": REAL_FILESYSTEMS,
   "get-worker-deploy.yml/deploy-dry-run ubuntu-24.04": DEPLOY_DRY_RUN,

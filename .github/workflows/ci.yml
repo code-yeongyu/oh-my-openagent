@@ -749,7 +749,8 @@ jobs:
   macos-start-watchdog:
     needs: [ci-mode]
     if: needs.ci-mode.outputs.run_heavy == 'true' && (needs.ci-mode.outputs.macos_matrix == 'true' || needs.ci-mode.outputs.full_matrix == 'true') && github.event_name != 'pull_request'
-    runs-on: ${{ github.repository == 'code-yeongyu/oh-my-openagent' && (github.event_name != 'pull_request' || github.event.pull_request.head.repo.full_name == github.repository) && 'instabox-small' || 'ubuntu-26.04' }}
+    # GitHub-hosted on purpose: the job only waits, up to 165 minutes, which a paid runner should not do (#17721).
+    runs-on: ubuntu-26.04
     # Two hosted start deadlines (60 each) around macos-combined-3's own 42 minutes: native-binary-parity is queued only
     # after that job (#17721). ci-macos-start-watchdog.test.ts checks the sum.
     timeout-minutes: 165
