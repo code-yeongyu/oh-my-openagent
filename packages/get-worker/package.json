@@ -14,6 +14,6 @@
   "devDependencies": {
     "@cloudflare/workers-types": "5.20260929.1",
     "@types/bun": "1.5.0",
-    "wrangler": "4.143.0"
+    "wrangler": "4.173.1"
   }
 }
