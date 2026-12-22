@@ -97,6 +97,8 @@ test("close does not wait for a grandchild that holds the engine's output open",
   const engine = await rogue("ignores-eof", { closeGraceMs: 1 })
   const reply = await engine.request(type("grandchild"))
   const grandchild = reply && "note" in reply ? Number(reply.note) : Number.NaN
+  // Signalling 0 or a negative number would end this test's own process group.
+  if (!(grandchild > 1)) throw new Error(`the engine named no grandchild: ${JSON.stringify(reply)}`)
   try {
     await engine.close()
     expect(isRunning(engine.pid)).toBe(false)
