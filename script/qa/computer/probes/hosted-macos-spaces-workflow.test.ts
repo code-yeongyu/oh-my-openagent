@@ -48,6 +48,7 @@ test("Spaces live probe is a manual-only macOS 15/26 opt-in with sanitized runne
     "spaces",
     "spaces-live",
     "space-placement",
+    "off-space-capture",
     "ax-press-off-space",
   ])
   expect(object(object(probeJob.strategy).matrix).os).toEqual(["macos-15", "macos-26"])
@@ -65,10 +66,12 @@ test("Spaces live probe is a manual-only macOS 15/26 opt-in with sanitized runne
   )
 })
 
-test("the backend's Space placement leg is manual-only", () => {
-  const accept = step("Accept the backend's Space placement (manual opt-in)")
-  expect(text(accept.if)).toBe("github.event_name == 'workflow_dispatch' && inputs.probe == 'space-placement'")
-  expect(object(accept.env).PROBE_IMAGE).toBe("$" + "{{ matrix.os }}")
+test("the backend's Spaces fixture legs are manual-only", () => {
+  const accept = step("Accept the backend on the Spaces fixture (manual opt-in)")
+  expect(text(accept.if)).toBe(
+    "github.event_name == 'workflow_dispatch' && (inputs.probe == 'space-placement' || inputs.probe == 'off-space-capture')",
+  )
+  expect(object(accept.env)).toEqual({ PROBE: "$" + "{{ inputs.probe }}", PROBE_IMAGE: "$" + "{{ matrix.os }}" })
 })
 
 test("the backend's off-Space press leg is manual-only", () => {
