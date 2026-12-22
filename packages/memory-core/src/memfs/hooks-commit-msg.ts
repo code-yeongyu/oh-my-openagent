@@ -17,7 +17,15 @@ export interface MemoryHookChecker {
 export const COMMIT_MSG_HOOK_SCRIPT = String.raw`#!/bin/sh
 # Refuse a hand-written claim receipt header in memory notes. Installed by omo memory-core; regenerated on startup.
 grep -q '^Omo-Writer: memory-tool$' "$1" && exit 0
-if git diff --cached -U0 --no-color --no-ext-diff | grep -q -i -E '^\+[[:space:]]*["'"'"']?provenance["'"'"']?[[:space:]]*:'; then
+if ! git rev-parse --git-dir >/dev/null 2>&1; then
+  printf 'memory commit-msg: cannot scan staged changes (not inside a git repository); refusing commit\n' >&2
+  exit 1
+fi
+staged_diff=$(git diff --cached -U0 --no-color --no-ext-diff 2>/dev/null) || {
+  printf 'memory commit-msg: cannot read staged changes for claim receipt validation; refusing commit\n' >&2
+  exit 1
+}
+if [ -n "$staged_diff" ] && printf '%s\n' "$staged_diff" | grep -q -i -E '^\+[[:space:]]*["'"'"']?provenance["'"'"']?[[:space:]]*:'; then
   echo "Claim receipt validation failed:"
   echo "  the provenance header is a claim receipt only the memory tool writes; remove that line (or save the note with the memory tool)"
   exit 1
