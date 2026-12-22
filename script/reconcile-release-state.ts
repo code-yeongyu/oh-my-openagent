@@ -207,12 +207,15 @@ export async function write(dir: string, options: WriteOptions = {}): Promise<vo
       throw error
     }
   }
-  if (!checkLease(item, landing)) return leaseMovedStale()
 
   const prNumber =
     item.number !== undefined
       ? item.number
       : await (async () => {
+          if (!checkLease(item, landing)) {
+            leaseMovedStale()
+            return undefined
+          }
           const prRes = await ensurePrExists({ ...opCtx(item, landing), branch, tag })
           if (prRes.kind === "stale") {
             leaseMovedStale()
