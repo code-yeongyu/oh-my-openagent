@@ -1,4 +1,4 @@
-import { taskIdentityLabel } from "@oh-my-opencode/senpi-task"
+import { cancelPresentation, taskIdentityLabel } from "@oh-my-opencode/senpi-task"
 import type { CancelOutcome, ListScope, ListedTask, TaskRecord, TaskStatus } from "@oh-my-opencode/senpi-task"
 
 import type { SenpiExtensionAPI } from "../../extension/types"
@@ -85,8 +85,20 @@ async function runTaskKillCommand(manager: CommandManager, ctx: CommandContext):
   const taskId = selected.task_id
   const confirmed = await ui.confirm("Cancel task", `Cancel ${taskId}?`)
   if (!confirmed) return
-  await manager.cancelTask(taskId, KILL_REASON)
-  ui.notify(`Cancelled ${taskId}.`, "info")
+  const outcome = await manager.cancelTask(taskId, KILL_REASON)
+  if (outcome.kind === "cancel_pending") {
+    ui.notify(`Cancel requested for ${taskId} (waiting for host confirmation; task may still be running).`, "warning")
+    return
+  }
+  if (outcome.kind === "cancelled") {
+    ui.notify(`Cancelled ${taskId}.`, "info")
+    return
+  }
+  if (outcome.kind === "released") {
+    ui.notify(`Released ${taskId}.`, "info")
+    return
+  }
+  ui.notify(outcome.reason, "warning")
 }
 
 function killOption(record: TaskRecord): string {
@@ -97,5 +109,6 @@ function killOption(record: TaskRecord): string {
     taskSummary: record.task_summary,
   })
   const idSuffix = identity === record.task_id ? "" : ` (${record.task_id})`
-  return `${identity}${idSuffix} ${record.status}`
+  const status = cancelPresentation(record)?.label ?? record.status
+  return `${identity}${idSuffix} ${status}`
 }

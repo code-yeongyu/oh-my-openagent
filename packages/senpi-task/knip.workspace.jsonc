@@ -115,8 +115,8 @@
     "packages/senpi-task/src/lifecycle/admission-lease.ts": ["resolveAdmissionLeaseTiming"],
     // pre-existing at origin dev 4686e425b5: unused export(s) defaultIdleReclaimerScheduler
     "packages/senpi-task/src/lifecycle/context.ts": ["defaultIdleReclaimerScheduler"],
-    // pre-existing at origin dev 4686e425b5: unused export(s) AgentLimitReached, DEFAULT_HOST_SESSION_RETRY_POLICY, isHostSessionRecord, getLifecycleDetachedRevivalRollback, getLifecycleReattachPorts, registerLifecycleDetachedRevivalRollback, registerLifecycleReattachPorts
-    "packages/senpi-task/src/lifecycle/index.ts": ["AgentLimitReached", "DEFAULT_HOST_SESSION_RETRY_POLICY", "isHostSessionRecord", "getLifecycleDetachedRevivalRollback", "getLifecycleReattachPorts", "registerLifecycleDetachedRevivalRollback", "registerLifecycleReattachPorts"],
+    // pre-existing at origin dev 4686e425b5: unused export(s) AgentLimitReached, isHostSessionRecord, getLifecycleDetachedRevivalRollback, getLifecycleReattachPorts, registerLifecycleDetachedRevivalRollback, registerLifecycleReattachPorts
+    "packages/senpi-task/src/lifecycle/index.ts": ["AgentLimitReached", "isHostSessionRecord", "getLifecycleDetachedRevivalRollback", "getLifecycleReattachPorts", "registerLifecycleDetachedRevivalRollback", "registerLifecycleReattachPorts"],
     // pre-existing at origin dev 4686e425b5: unused export(s) REVIVABLE_STATUSES
     "packages/senpi-task/src/lifecycle/reconcile-reclamation.ts": ["REVIVABLE_STATUSES"],
     // pre-existing at origin dev 4686e425b5: unused export(s) ACTIVE_REVIVE_DRIFT_POLICY

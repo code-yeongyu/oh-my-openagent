@@ -358,6 +358,16 @@ class TaskManagerImpl implements TaskManager {
       runStatsSnapshot: (taskId) => this.#runStats.get(taskId)?.snapshot(this.#now()),
       stopRequested: (taskId) => this.#stopsPending.request(taskId),
       releaseTaskLeases: (taskId) => this.#concurrency.releaseTask(taskId),
+      releaseUnconfirmedStop: (taskId) => {
+        this.#releaseSlotForTask(taskId)
+        this.#concurrency.releaseTask(taskId)
+        const live = this.#live.get(taskId)
+        if (live?.handle.hasExited?.() === true) {
+          live.unsubscribe()
+          this.#live.delete(taskId)
+          this.#outcome.release(taskId)
+        }
+      },
       stopSettled: (taskId, confirmedOwner) => {
         const ended = confirmedOwner === undefined ? null : this.#tryLoad(taskId)
         if (ended?.status === "cancelled" && stopOwnerKey(ended) === confirmedOwner) {
@@ -1367,13 +1377,23 @@ class TaskManagerImpl implements TaskManager {
   #parkUnadmittedLaunch(taskId: string, run?: LaunchRun): boolean {
     let parked = false
     this.#options.store.mutate(taskId, (fresh) => {
-      if (fresh.status !== "running" || fresh.host_pid !== this.#hostPid) return fresh
+      if (
+        (fresh.status !== "running" && !(fresh.status === "pending" && fresh.launch_state === "waiting_for_host")) ||
+        fresh.host_pid !== this.#hostPid
+      )
+        return fresh
       if (run !== undefined && !ownsRun(run, fresh)) return fresh
       if (fresh.killed === true || fresh.cancel_requested !== undefined) return fresh
       if (fresh.child_session_id !== undefined || fresh.host_session !== undefined || fresh.pid !== undefined)
         return fresh
       parked = true
-      const { host_pid: _hostPid, host_claim: _hostClaim, started_at: _startedAt, ...rest } = fresh
+      const {
+        host_pid: _hostPid,
+        host_claim: _hostClaim,
+        started_at: _startedAt,
+        launch_state: _launchState,
+        ...rest
+      } = fresh
       return { ...rest, residency_state: "persisted_only", updated_at: nowIso(this.#now) }
     })
     if (parked) {

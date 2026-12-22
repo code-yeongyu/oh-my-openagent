@@ -60,6 +60,8 @@ export type SteeringPort = {
   stopSettled?(taskId: string, confirmedOwner: string | undefined): void
   // A reopened child handed back parked runs nowhere: no epoch of it keeps a lane slot.
   releaseTaskLeases?(taskId: string): void
+  // Stop retries exhausted without host confirmation: free the concurrency slot once and drop any exited handle (#17620).
+  releaseUnconfirmedStop?(taskId: string): void
   // How long a running child's abort may hold a cancel or interrupt before it moves on (omo#9791).
   readonly abortDeadline?: TeardownStepDeadline
   now(): number

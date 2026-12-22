@@ -17,7 +17,11 @@ function isSameRun(run: LaunchRun, fresh: TaskRecord): boolean {
 }
 
 export function ownsRun(run: LaunchRun, fresh: TaskRecord | null | undefined): fresh is TaskRecord {
-  return fresh != null && fresh.status === "running" && isSameRun(run, fresh)
+  return (
+    fresh != null &&
+    (fresh.status === "running" || (fresh.status === "pending" && fresh.launch_state === "waiting_for_host")) &&
+    isSameRun(run, fresh)
+  )
 }
 
 /**

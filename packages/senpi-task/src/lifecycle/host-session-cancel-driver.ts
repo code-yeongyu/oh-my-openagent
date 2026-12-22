@@ -3,32 +3,93 @@ import { log } from "@oh-my-opencode/utils"
 import type { TaskRecord } from "../state"
 import type { LifecycleContext } from "./context"
 import { retriesDisposed } from "./deferred-revival"
-import { ownsPendingStop, type HostSessionCancelSink, type HostSessionEnd } from "./host-session"
+import {
+  CANCEL_UNCONFIRMED_BOUND_MS,
+  ownsPendingStop,
+  type HostSessionCancelDriver,
+  type HostSessionCancelSink,
+  type HostSessionEnd,
+} from "./host-session"
 import { endHostSessionChild, inFlightHostSessionEnd } from "./host-session-end"
 
-/**
- * Re-drive an unconfirmed stop, including a stop whose attachment could not end the session.
- * A late success can finish the cancel early; a refusal still observes the whole backoff (#11793).
- * The durable obligation survives exhaustion. A driver never publishes after its owner shuts down.
- */
+const NOT_STARTED: HostSessionEnd = { kind: "not_ended", reason: "driver_start" }
+const LATE_ENDED: HostSessionEnd = { kind: "ended", via: "close_session" }
+
 export function driveHostSessionCancel(
   context: LifecycleContext,
   record: TaskRecord,
   sink: HostSessionCancelSink,
-): void {
-  void runDriver(context, record, sink).catch((error: unknown) => {
+): HostSessionCancelDriver {
+  let finished = false
+  let currentPass: Promise<HostSessionEnd> | undefined
+  let wakeSleep: (() => void) | undefined
+  let queuedRetry: PromiseWithResolvers<HostSessionEnd> | undefined
+  let lastEnd: HostSessionEnd = NOT_STARTED
+
+  const stillOurs = (): boolean => sink.active() && ownsPendingStop(record, context.store.load(record.task_id))
+
+  const retryNow = (): Promise<HostSessionEnd> => {
+    if (finished) return Promise.resolve(lastEnd)
+    if (currentPass !== undefined) return currentPass
+    if (queuedRetry !== undefined) return queuedRetry.promise
+    queuedRetry = Promise.withResolvers<HostSessionEnd>()
+    const waiter = queuedRetry.promise
+    wakeSleep?.()
+    return waiter
+  }
+
+  void runDriver(context, record, sink, {
+    stillOurs,
+    setPass: (pass) => {
+      currentPass = pass
+    },
+    setWake: (wake) => {
+      wakeSleep = wake
+    },
+    takeRetryWaiter: () => {
+      const waiter = queuedRetry
+      queuedRetry = undefined
+      return waiter
+    },
+    hasPendingRetry: () => queuedRetry !== undefined,
+    recordEnd: (end) => {
+      lastEnd = end
+    },
+    markFinished: () => {
+      finished = true
+      const waiter = queuedRetry
+      queuedRetry = undefined
+      waiter?.resolve(lastEnd)
+    },
+  }).catch((error: unknown) => {
     log("senpi-task host session cancel driver failed", { taskId: record.task_id, error: String(error) })
   })
+
+  return { retryNow }
 }
 
-async function runDriver(context: LifecycleContext, record: TaskRecord, sink: HostSessionCancelSink): Promise<void> {
-  const stillOurs = () => sink.active() && ownsPendingStop(record, context.store.load(record.task_id))
-  // Monotonic confirmation latch across the whole driver (#17468): tracks any in-flight handle
-  // close AND every pending close returned by retry passes so a late confirmation arriving after
-  // retry #1 starts is never overwritten or lost.
+type DriverHooks = {
+  readonly stillOurs: () => boolean
+  readonly setPass: (pass: Promise<HostSessionEnd> | undefined) => void
+  readonly setWake: (wake: (() => void) | undefined) => void
+  readonly takeRetryWaiter: () => PromiseWithResolvers<HostSessionEnd> | undefined
+  readonly hasPendingRetry: () => boolean
+  readonly recordEnd: (end: HostSessionEnd) => void
+  readonly markFinished: () => void
+}
+
+async function runDriver(
+  context: LifecycleContext,
+  record: TaskRecord,
+  sink: HostSessionCancelSink,
+  hooks: DriverHooks,
+): Promise<void> {
+  const unconfirmedAtMs = context.now() + Math.max(0, sink.remainingUnconfirmedMs ?? CANCEL_UNCONFIRMED_BOUND_MS)
+  let unconfirmedNotified = record.cancel_requested?.unconfirmed_at !== undefined
   const lateConfirmed = Promise.withResolvers<boolean>()
   let hasPending = false
   let confirmedLate = false
+
   const watchPending = (settled: Promise<boolean>): void => {
     hasPending = true
     void settled.then(
@@ -41,38 +102,98 @@ async function runDriver(context: LifecycleContext, record: TaskRecord, sink: Ho
     )
   }
   if (sink.pendingConfirm !== undefined) watchPending(sink.pendingConfirm)
+
+  const notifyUnconfirmed = (end: HostSessionEnd): void => {
+    if (unconfirmedNotified || !hooks.stillOurs()) return
+    unconfirmedNotified = true
+    sink.onUnconfirmed?.(
+      end.kind === "pending" ? "close_pending" : end.kind === "not_ended" ? end.reason : "unconfirmed",
+    )
+  }
+
+  const sleepCancellable = async (ms: number): Promise<"elapsed" | "woken" | "settled"> => {
+    if (confirmedLate) return "settled"
+    if (hooks.hasPendingRetry()) return "woken"
+    const wake = Promise.withResolvers<"woken">()
+    hooks.setWake(() => wake.resolve("woken"))
+    const wait = context.hostRetry.wait(ms).then(() => "elapsed" as const)
+    const races: Array<Promise<"elapsed" | "woken" | "settled">> = [wait, wake.promise]
+    if (hasPending) {
+      races.push(lateConfirmed.promise.then(() => "settled" as const))
+    }
+    try {
+      return await Promise.race(races)
+    } finally {
+      hooks.setWake(undefined)
+    }
+  }
+
   try {
-    // The caller just ran a pass: start by waiting, joining only a close it left in flight.
     const existing = inFlightHostSessionEnd(context, record)
+    if (existing !== undefined) hooks.setPass(existing)
     let end: HostSessionEnd =
       existing === undefined
         ? NOT_STARTED
         : await Promise.race([existing.catch(() => NOT_STARTED), lateConfirmed.promise.then(() => LATE_ENDED)])
+    hooks.setPass(undefined)
+    hooks.recordEnd(end)
     if (end.kind === "pending") watchPending(end.settled)
+
+    if (!confirmedLate && end.kind !== "ended" && context.now() >= unconfirmedAtMs) notifyUnconfirmed(end)
+
     for (const backoffMs of context.hostRetry.deferredRetryBackoffMs) {
-      if (!stillOurs()) return
+      if (!hooks.stillOurs()) return
       if (confirmedLate || end.kind === "ended") return await sink.ended()
-      const wait = context.hostRetry.wait(backoffMs)
-      if (hasPending && (await settledFirst(lateConfirmed.promise, wait))) {
-        if (stillOurs()) await sink.ended()
+
+      const now = context.now()
+      const crossesBound = !unconfirmedNotified && now < unconfirmedAtMs && now + backoffMs >= unconfirmedAtMs
+      if (crossesBound) {
+        const toBoundMs = Math.max(0, unconfirmedAtMs - now)
+        const firstStep = await sleepCancellable(toBoundMs)
+        if (!hooks.stillOurs()) return
+        if (firstStep === "settled") return await sink.ended()
+        if (firstStep === "elapsed") {
+          notifyUnconfirmed(end)
+          const remainingMs = Math.max(0, backoffMs - toBoundMs)
+          if (remainingMs > 0) {
+            const restStep = await sleepCancellable(remainingMs)
+            if (!hooks.stillOurs()) return
+            if (restStep === "settled") return await sink.ended()
+          }
+        }
+      } else {
+        const step = await sleepCancellable(backoffMs)
+        if (!hooks.stillOurs()) return
+        if (step === "settled") return await sink.ended()
+      }
+
+      if (!hooks.stillOurs()) return
+      if (confirmedLate) return await sink.ended()
+      const waiter = hooks.takeRetryWaiter()
+      const pass = Promise.race([endOnce(context, record, sink.active), lateConfirmed.promise.then(() => LATE_ENDED)])
+      hooks.setPass(pass)
+      end = await pass
+      hooks.setPass(undefined)
+      hooks.recordEnd(end)
+      if (end.kind === "pending") watchPending(end.settled)
+      if (confirmedLate || end.kind === "ended") {
+        if (hooks.stillOurs()) await sink.ended()
+        waiter?.resolve(end.kind === "ended" ? end : LATE_ENDED)
         return
       }
-      await wait
-      if (!stillOurs()) return
-      if (confirmedLate) return await sink.ended()
-      end = await Promise.race([endOnce(context, record, sink.active), lateConfirmed.promise.then(() => LATE_ENDED)])
-      if (end.kind === "pending") watchPending(end.settled)
+      if (context.now() >= unconfirmedAtMs) notifyUnconfirmed(end)
+      waiter?.resolve(end)
     }
-    if (!stillOurs()) return
+
+    if (!hooks.stillOurs()) return
     if (confirmedLate || end.kind === "ended") return await sink.ended()
-    if (hasPending) finishOnLateClose(record, lateConfirmed.promise, sink, stillOurs)
+    if (hasPending) finishOnLateClose(record, lateConfirmed.promise, sink, hooks.stillOurs)
+    if (context.now() >= unconfirmedAtMs) notifyUnconfirmed(end)
   } finally {
+    hooks.markFinished()
     if (!retriesDisposed(context)) sink.settle()
   }
 }
-
-const NOT_STARTED: HostSessionEnd = { kind: "not_ended", reason: "driver_start" }
-const LATE_ENDED: HostSessionEnd = { kind: "ended", via: "close_session" }
 
 async function endOnce(context: LifecycleContext, record: TaskRecord, active: () => boolean): Promise<HostSessionEnd> {
   try {
@@ -81,10 +202,6 @@ async function endOnce(context: LifecycleContext, record: TaskRecord, active: ()
     log("senpi-task host session end pass failed", { taskId: record.task_id, error: String(error) })
     return { kind: "not_ended", reason: "end_failed" }
   }
-}
-
-function settledFirst(settled: Promise<boolean>, waited: Promise<void>): Promise<boolean> {
-  return Promise.race([settled.catch(() => false), waited.then(() => false)])
 }
 
 function finishOnLateClose(

@@ -190,20 +190,31 @@ export function ownsPendingStop(record: TaskRecord, fresh: TaskRecord | null): b
   return fresh !== null && acceptsStopProof(fresh, stopOwnerKey(record))
 }
 
-/** What a cancel driver reports back to its steering owner: the confirmed end, and the one settlement of its stop. */
+export const CANCEL_UNCONFIRMED_BOUND_MS = 180_000
+
+/** What a cancel driver reports back to its steering owner: confirmed end, 180s unconfirmed transition, and stop settlement. */
 export type HostSessionCancelSink = {
   active(): boolean
   ended(): Promise<void>
+  readonly remainingUnconfirmedMs?: number
+  onUnconfirmed?(reason: string): void
   settle(): void
   /** Optional in-flight handle close confirmation raced alongside every retry wait and pass (#17468). */
   readonly pendingConfirm?: Promise<boolean>
+}
+
+/** Control handle for an active background cancel retry driver (#17620). */
+export type HostSessionCancelDriver = {
+  retryNow(): Promise<HostSessionEnd>
 }
 
 export type HostSessionCancelPort = {
   /** Capture the parent generation once, before either an attached stop or an end pass can await. */
   capture(parentSessionId: string): () => boolean
   end(record: TaskRecord, active?: () => boolean): Promise<HostSessionEnd>
-  drive(record: TaskRecord, sink: HostSessionCancelSink): void
+  drive(record: TaskRecord, sink: HostSessionCancelSink): HostSessionCancelDriver
+  /** Arm an independent 180s unconfirmed deadline timer from cancel-request time (#17620). */
+  armUnconfirmedBound?(ms: number, onExpire: () => void): () => void
 }
 
 /**
@@ -218,6 +229,8 @@ export type HostSessionRetryPolicy = {
   /** Background retries of a reconcile that deferred a daemon-hosted child; spans a handoff drain. */
   readonly deferredRetryBackoffMs: readonly number[]
   readonly wait: (ms: number) => Promise<void>
+  /** Optional injectable timer for the independent 180s cancel-unconfirmed deadline (#17620). */
+  readonly scheduleUnconfirmedBound?: (ms: number, onExpire: () => void) => () => void
 }
 
 export const DEFAULT_HOST_SESSION_RETRY_POLICY: HostSessionRetryPolicy = {

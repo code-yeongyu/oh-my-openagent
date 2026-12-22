@@ -1,7 +1,11 @@
 import {
+  cancelPresentation,
   formatTaskModel,
+  launchPresentation,
   recoveryPresentation,
+  type CancelRequest,
   type EffectiveModelRecord,
+  type LaunchState,
   type ResolvedModelRecord,
 } from "@oh-my-opencode/senpi-task"
 import type { PanelChildStatus, PanelChildUpdate } from "../store"
@@ -37,6 +41,8 @@ export interface PanelTaskRecord {
   /** "host-session" is a session of the shared daemon; "child-process" is the rpc-process runner. */
   readonly runner_kind?: string
   readonly execution_mode?: string
+  readonly launch_state?: LaunchState
+  readonly cancel_requested?: CancelRequest
   readonly run_stats?: PanelTaskRunStats
 }
 
@@ -69,7 +75,23 @@ const STATUS: Record<string, PanelChildStatus> = {
 function childStatus(record: PanelTaskRecord): PanelChildStatus {
   const mapped = STATUS[record.status] ?? "queued"
   if (mapped !== "running" && mapped !== "queued") return mapped
+  const cancel = cancelPresentation(record)
+  if (cancel !== undefined) return cancel.state
+  const launch = launchPresentation(record)
+  if (launch !== undefined) return launch.state
   return recoveryPresentation(record)?.state ?? mapped
+}
+
+function childHoldReason(record: PanelTaskRecord): string | undefined {
+  const cancel = cancelPresentation(record)
+  if (cancel !== undefined) {
+    return cancel.warning ?? "waiting for host stop confirmation"
+  }
+  const launch = launchPresentation(record)
+  if (launch !== undefined) {
+    return "waiting for task host to accept session"
+  }
+  return recoveryPresentation(record)?.cause
 }
 
 /**
@@ -93,13 +115,14 @@ export function panelChildFromRecord(record: PanelTaskRecord): PanelChildUpdate 
     resolvedModel: record.resolved_model,
     model: record.model,
   })
+  const holdReason = childHoldReason(record)
   return {
     id: record.task_id,
     name: label(record),
     ...(record.category === undefined ? {} : { category: record.category }),
     ...(model === undefined ? {} : { model }),
     status: childStatus(record),
-    ...(recoveryPresentation(record) !== undefined ? { parkedReason: recoveryPresentation(record)?.cause } : {}),
+    ...(holdReason === undefined ? {} : { parkedReason: holdReason }),
     ...(childHost(record) === undefined ? {} : { host: childHost(record) }),
     startedAt: timestamp(record.started_at) ?? timestamp(record.created_at) ?? 0,
     ...(timestamp(record.terminal_at) === undefined ? {} : { finishedAt: timestamp(record.terminal_at) }),

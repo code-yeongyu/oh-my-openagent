@@ -33,6 +33,7 @@ export type RpcPersona = {
 
 export type RpcRunnerSpec = RpcPersona & {
   readonly probeProviderRequest?: boolean
+  readonly onHostSessionAccepted?: () => void
   readonly taskStoreDir?: string
   readonly task_id: string
   readonly cwd: string

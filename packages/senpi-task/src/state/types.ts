@@ -173,6 +173,7 @@ export type {
   SpawnSpecV1,
   StartQueued,
   TaskNotification,
+  LaunchState,
   CancelRequest,
   TaskRecord,
   TaskRecordInput,

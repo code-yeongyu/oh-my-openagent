@@ -56,7 +56,7 @@ describe("shutdown teardown failure containment", () => {
         // then: neither a synchronous throw nor an asynchronous rejection may skip parking.
         expect(await Promise.race([outcome, watchdog.promise])).toBe("resolved")
         const parked = store.load(taskId)
-        expect(parked?.status).toBe("running")
+        expect(parked?.status).toBe("pending")
         expect(parked?.residency_state).toBe("persisted_only")
         expect(parked?.host_pid).toBeUndefined()
         expect(parked?.started_at).toBeUndefined()

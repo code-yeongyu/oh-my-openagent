@@ -69,6 +69,7 @@ export interface RunnerBuildContext {
   // Where children ask: the parent's UI, and the parent's approval mode they open with and follow (#6189).
   readonly dialogForwarder?: ChildDialogForwarder
   readonly parentPermission?: ParentPermissionMode
+  readonly onHostReachable?: (socket: string) => void
 }
 
 export interface TaskRunnerFactories {
@@ -277,5 +278,6 @@ export function buildProcessChildRunner(build: RunnerBuildContext): RpcHostRunne
     shardEvents: routing.shardEvents,
     liveChildren: routing.liveChildren,
     probeHost: routing.probeHost,
+    ...(build.onHostReachable === undefined ? {} : { onHostReachable: build.onHostReachable }),
   })
 }

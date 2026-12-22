@@ -203,6 +203,7 @@ export type TaskRecord = TaskRecordInput &
     // later one. Absent when no rollback ever undid a run.
     readonly burnt_epoch?: number
     readonly start_queued?: StartQueued
+    readonly launch_state?: LaunchState
     readonly suspension_reason?: SuspensionReason
     // With `suspension_reason: "revival_deferred"`: the reconcile outcome's reason (capacity, lock_contended, ...).
     readonly revival_deferred_reason?: string
@@ -228,7 +229,12 @@ export type TaskRecord = TaskRecordInput &
     readonly cancel_requested?: CancelRequest
   }
 
+export type LaunchState = "waiting_for_host"
+
 export type CancelRequest = {
   readonly requested_at: string
   readonly reason?: string
+  /** Set once the recovery bound and bounded stop retries exhaust without host confirmation (#17620). */
+  readonly unconfirmed_at?: string
+  readonly unconfirmed_reason?: string
 }

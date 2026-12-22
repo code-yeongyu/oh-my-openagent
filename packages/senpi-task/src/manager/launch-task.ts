@@ -82,41 +82,85 @@ async function launchAdmitted(initial: LaunchContext, ports: LaunchPorts): Promi
     ports.release(initial)
     return { ok: false, error: "the session is shutting down" }
   }
+  const waitForHost = initial.record.execution_mode === "process"
   const timestamp = new Date(ports.now()).toISOString()
-  let start: ReturnType<TaskRecordStore["transition"]>
-  try {
-    start = ports.store.transition(initial.record.task_id, {
-      type: "start",
-      timestamp,
-    })
-  } catch (cause) {
-    // The runner has not been called. A sidecar commits the failure even while the Windows
-    // target refuses both replacement and deletion.
-    const failed = recordSpawnFailure(ports.store, initial.record, cause)
-    ports.release(initial)
-    const error = spawnFailureMessage(cause)
-    if (failed !== null && isTerminalRecord(failed)) ports.settleWaiters(initial.record.task_id, failed)
-    return { ok: false, error }
-  }
-  if (!start.applied) {
-    ports.release(initial)
-    if (start.record.status === "cancelled") ports.dropPending(initial.record.task_id)
-    ports.settleWaiters(initial.record.task_id)
-    return { ok: false, error: "task was cancelled before launch" }
+  if (waitForHost) {
+    let entered = false
+    let currentStatus: TaskRecord["status"] | undefined
+    try {
+      const updated = ports.store.mutate(initial.record.task_id, (fresh) => {
+        currentStatus = fresh.status
+        if (fresh.status !== "pending") return fresh
+        entered = true
+        return { ...fresh, launch_state: "waiting_for_host", updated_at: timestamp }
+      })
+      if (updated === null) currentStatus = undefined
+    } catch (cause) {
+      const failed = recordSpawnFailure(ports.store, initial.record, cause)
+      ports.release(initial)
+      const error = spawnFailureMessage(cause)
+      if (failed !== null && isTerminalRecord(failed)) ports.settleWaiters(initial.record.task_id, failed)
+      return { ok: false, error }
+    }
+    if (!entered) {
+      ports.release(initial)
+      if (currentStatus === "cancelled") ports.dropPending(initial.record.task_id)
+      ports.settleWaiters(initial.record.task_id)
+      return { ok: false, error: "task was cancelled before launch" }
+    }
+  } else {
+    let start: ReturnType<TaskRecordStore["transition"]>
+    try {
+      start = ports.store.transition(initial.record.task_id, {
+        type: "start",
+        timestamp,
+      })
+    } catch (cause) {
+      // The runner has not been called. A sidecar commits the failure even while the Windows
+      // target refuses both replacement and deletion.
+      const failed = recordSpawnFailure(ports.store, initial.record, cause)
+      ports.release(initial)
+      const error = spawnFailureMessage(cause)
+      if (failed !== null && isTerminalRecord(failed)) ports.settleWaiters(initial.record.task_id, failed)
+      return { ok: false, error }
+    }
+    if (!start.applied) {
+      ports.release(initial)
+      if (start.record.status === "cancelled") ports.dropPending(initial.record.task_id)
+      ports.settleWaiters(initial.record.task_id)
+      return { ok: false, error: "task was cancelled before launch" }
+    }
   }
   let context = initial
   let handle: ManagedChildHandle
   let guarded: GuardedChild | undefined
+  const markHostStarted = (activeContext: LaunchContext): boolean => {
+    const fresh = ports.load(activeContext.record.task_id)
+    if (fresh == null || !ports.owns(activeContext, fresh)) return false
+    if (fresh.status === "running") return true
+    return ports.store.transition(activeContext.record.task_id, {
+      type: "start",
+      timestamp: new Date(ports.now()).toISOString(),
+    }).applied
+  }
   for (;;) {
     const { record, managedSpec, runner } = context
+    const startSpec = waitForHost
+      ? {
+          ...managedSpec,
+          onHostSessionAccepted: () => {
+            markHostStarted(context)
+          },
+        }
+      : managedSpec
     try {
       managedSpec.admission?.assertOpen()
       managedSpec.admission?.creating()
       guarded =
         ports.creation === undefined || managedSpec.admission === undefined
           ? undefined
-          : await ports.creation.startPaused(managedSpec, runner, managedSpec.admission)
-      handle = guarded?.child ?? (await runner.start(managedSpec))
+          : await ports.creation.startPaused(startSpec, runner, managedSpec.admission)
+      handle = guarded?.child ?? (await runner.start(startSpec))
       break
     } catch (error) {
       if (isAdmissionHeld(error)) throw error
@@ -151,6 +195,16 @@ async function launchAdmitted(initial: LaunchContext, ports: LaunchPorts): Promi
     return {
       ok: false,
       error: current?.status === "cancelled" ? "task was cancelled during launch" : "task stopped during launch",
+    }
+  }
+  if (waitForHost && current !== null && current !== undefined && current.status === "pending") {
+    if (!markHostStarted(context)) {
+      const latest = ports.load(record.task_id)
+      await ports.discard(context, handle)
+      return {
+        ok: false,
+        error: latest?.status === "cancelled" ? "task was cancelled during launch" : "task stopped during launch",
+      }
     }
   }
   ports.install(context, handle)

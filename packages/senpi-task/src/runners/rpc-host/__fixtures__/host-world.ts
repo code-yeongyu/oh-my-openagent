@@ -63,6 +63,11 @@ export interface ParentOptions {
   readonly shardEvents?: HostShardEvents
   /** Plan children with this planner instead of the suite's single-model one (e.g. a fallback chain). */
   readonly planner?: ChildPlanner
+  readonly deferredRetryBackoffMs?: readonly number[]
+  readonly hostRetryWait?: (ms: number) => Promise<void>
+  readonly cancelBoundClock?: ManualRecoveryClock
+  readonly failListSessions?: () => boolean
+  readonly holdListSessions?: () => Promise<void> | undefined
 }
 
 export interface ParentSession {
@@ -176,7 +181,16 @@ function connectParent(input: ConnectParentInput): ParentSession {
     ownHostSocket: () => undefined,
     insideHost: () => false,
     onNotice: () => undefined,
-    shardEvents: input.options.shardEvents ?? {},
+    shardEvents: {
+      ...(input.options.shardEvents ?? {}),
+      onReattachOutcome: (info) => {
+        input.options.shardEvents?.onReattachOutcome?.(info)
+        if (info.outcome !== "lost") void lifecycle.notifyHostReachable?.(info.socket)
+      },
+    },
+    onHostReachable: (socket) => {
+      void lifecycle.notifyHostReachable?.(socket)
+    },
     probeHost: () => probeFakeHost(socketPath),
     env: {},
     ensureDaemon: () =>
@@ -226,6 +240,7 @@ function connectParent(input: ConnectParentInput): ParentSession {
     },
     ...(input.options.hostPid === undefined ? {} : { hostPid: input.options.hostPid }),
   })
+  const cancelBoundClock = input.options.cancelBoundClock
   const lifecycle = createTaskLifecycle({
     ...(input.options.hostCloseTimeoutMs === undefined ? {} : { hostCloseTimeoutMs: input.options.hostCloseTimeoutMs }),
     ...(recovery === undefined ? {} : { hostCloseScheduler: recovery.hostCloseScheduler }),
@@ -244,7 +259,12 @@ function connectParent(input: ConnectParentInput): ParentSession {
         ? defaultHostSessionProbe(keyRoot)
         : createHostSessionProbe({
             daemonReachable: async (socket) => (await probeFakeHost(socket)) !== undefined,
-            liveSessionPaths: (socket) => listFakeHostSessions(socket, { includeWorkers: true }),
+            liveSessionPaths: async (socket) => {
+              const hold = input.options.holdListSessions?.()
+              if (hold !== undefined) await hold
+              if (input.options.failListSessions?.() === true) throw new Error("host listing unresponsive")
+              return listFakeHostSessions(socket, { includeWorkers: true })
+            },
           }),
     hostSessionClose: async (request) => {
       const result = await closeHostSession(request, { createChannel: (socket) => fakeCloseChannel(socket, keyRoot) })
@@ -254,11 +274,16 @@ function connectParent(input: ConnectParentInput): ParentSession {
       maxDrainAttempts: input.options.maxDrainAttempts ?? 3,
       defaultRetryAfterMs: 2_000,
       daemonLossBackoffMs: [1_000, 4_000, 16_000],
-      deferredRetryBackoffMs: [],
+      deferredRetryBackoffMs: input.options.deferredRetryBackoffMs ?? [],
       wait: (ms) => {
         waits.push(ms)
-        return Promise.resolve()
+        return input.options.hostRetryWait?.(ms) ?? Promise.resolve()
       },
+      ...(cancelBoundClock === undefined
+        ? {}
+        : {
+            scheduleUnconfirmedBound: (ms: number, onExpire: () => void) => cancelBoundClock.schedule(ms, onExpire),
+          }),
     },
     // A suite drives every sweep itself; an unref'd interval would fire inside another test.
     idleReclaimerScheduler: recovery?.idleReclaimerScheduler ?? {
