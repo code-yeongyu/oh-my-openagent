@@ -248,19 +248,17 @@ export function createComputerUseComponent(options: ComputerUseComponentOptions 
         },
       })
 
-      if (available !== undefined) {
-        pi.on("resources_discover", (payload: unknown) => {
-          state.skill = resolveContributedSkill({
-            pi,
-            name: COMPUTER_SKILL_NAME,
-            path: () => materializeComputerSkill(),
-            cwd: readDiscoverCwd(payload) ?? pi.cwd ?? process.cwd(),
-            env: options.env ?? process.env,
-          })
-          return state.skill.kind === "contributed" ? { skillPaths: [state.skill.path] } : undefined
-        })
-      }
       if (available === undefined || runtime === undefined) return
+      pi.on("resources_discover", (payload: unknown) => {
+        state.skill = resolveContributedSkill({
+          pi,
+          name: COMPUTER_SKILL_NAME,
+          path: () => materializeComputerSkill(),
+          cwd: readDiscoverCwd(payload) ?? pi.cwd ?? process.cwd(),
+          env: options.env ?? process.env,
+        })
+        return state.skill.kind === "contributed" ? { skillPaths: [state.skill.path] } : undefined
+      })
       pi.registerTool({
         ...computerToolDefinition,
         async execute(...args: Parameters<ComputerExecute>): ReturnType<ComputerExecute> {
