@@ -27,8 +27,7 @@ const TITLE_BAR: Refusal = Refusal::new(
     Reason::ProviderSelfActivates,
 );
 const COVERED: Refusal = Refusal::new(EngineCode::BackgroundUnavailable, Reason::MultiWindow);
-/// Delivery to another Space is UNMEASURED (`probes/macos-spi.tsv:post-to-pid-off-space`), so it is
-/// refused; the row's next call is a foreground click.
+/// The row's next call is a foreground click, so the caller can pick another route.
 const OTHER_SPACE: Refusal = Refusal::new(EngineCode::BackgroundUnavailable, Reason::PointerHw);
 /// No measured wheel recipe: `probes/macos-spi.tsv:wheel-textedit` and its siblings.
 const WHEEL: Refusal = Refusal::new(EngineCode::BackgroundUnavailable, Reason::PointerHw);
@@ -104,6 +103,15 @@ impl<O: PointerOs> BackgroundPointer<O> {
     /// What the route ladder asks before it picks this route.
     #[must_use]
     pub fn route_facts(&self, to: &Address<'_>, points: &[Point]) -> WindowRouteFacts {
+        if gate(to.placement).is_err() {
+            // The ladder has no fact for a closed gate: these are the ones it refuses a click and
+            // a drag on.
+            return WindowRouteFacts {
+                raises_window: true,
+                cross_window: true,
+                ..WindowRouteFacts::default()
+            };
+        }
         let raises_window = self.os.windows().is_ok_and(|windows| {
             find(&windows, to.window)
                 .is_ok_and(|window| points.iter().any(|point| self.in_title_bar(window, *point)))
@@ -161,10 +169,10 @@ impl<O: PointerOs> BackgroundPointer<O> {
         };
         let sent = if !names(to.window, held.last.window) {
             Err(NO_REGION)
-        } else if contains(&held.bounds, at.x, at.y) {
-            self.os.post(std::slice::from_ref(&step))
-        } else {
+        } else if !contains(&held.bounds, at.x, at.y) {
             Err(OUTSIDE)
+        } else {
+            gate(to.placement).and_then(|()| self.os.post(std::slice::from_ref(&step)))
         };
         if sent.is_ok() {
             held.last = step.event;
@@ -200,11 +208,9 @@ impl<O: PointerOs> BackgroundPointer<O> {
 
     /// The live target behind `to`, when a click at `at` may reach it in the background.
     fn admit(&self, to: &Address<'_>, at: Point) -> BackendResult<Target> {
+        gate(to.placement)?;
         let windows = self.os.windows()?;
         let window = find(&windows, to.window)?;
-        if !on_this_space(to.placement, window) {
-            return Err(OTHER_SPACE);
-        }
         let target = Target {
             number: window.number,
             pid: window.pid,
@@ -250,12 +256,14 @@ impl<O: PointerOs> Holds for BackgroundPointer<O> {
     }
 }
 
-/// Without a known placement, only a window the server shows is on the current Space.
-const fn on_this_space(placement: Placement, window: &CgWindow) -> bool {
+/// The one gate on where the route delivers: a window proven on the current Space. An unknown
+/// placement is refused too, because nobody may be able to see that window. It opens to other
+/// Spaces only once `probes/macos-spi.tsv:post-to-pid-off-space` reads CONFIRMS on macOS 15 and
+/// 26; the occlusion rule behind it already covers them.
+const fn gate(placement: Placement) -> BackendResult<()> {
     match placement {
-        Placement::Current => true,
-        Placement::Other => false,
-        Placement::Unknown => window.on_screen,
+        Placement::Current => Ok(()),
+        Placement::Other | Placement::Unknown => Err(OTHER_SPACE),
     }
 }
 

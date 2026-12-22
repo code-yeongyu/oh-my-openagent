@@ -453,7 +453,7 @@
         "crates/omo-computer-backend-macos/src/pointer/tests/admission.rs",
         "crates/omo-computer-backend-macos/src/pointer/tests/holds.rs"
       ],
-      "description": "macOS background pointer: a press needs a live aim on an unchanged window and owes exactly one release, which a stop pays"
+      "description": "macOS background pointer: a press needs a live aim on an unchanged window on the current Space and owes exactly one release, which a stop pays"
     },
     {
       "id": "ulw-loop-continuation-steer",

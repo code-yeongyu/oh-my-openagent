@@ -70,12 +70,19 @@ fn a_release_goes_out_even_when_the_window_moved_or_was_covered() {
 }
 
 #[test]
-fn a_release_goes_out_after_the_user_leaves_the_space() {
-    let mut pointer = pressed();
-    pointer
-        .post(&at(Placement::Other), &button(false))
-        .expect("the app already has the press");
-    assert_eq!(releases(&pointer), 1);
+fn a_space_switch_stops_a_drag_but_not_the_owed_release() {
+    let other_space = Refusal::new(EngineCode::BackgroundUnavailable, Reason::PointerHw);
+    for placement in [Placement::Other, Placement::Unknown] {
+        let mut pointer = pressed();
+        let to = at(placement);
+        let step = hover(Point { x: 250.0, y: 350.0 });
+        assert_eq!(pointer.post(&to, &step), Err(other_space.clone()));
+        pointer
+            .post(&to, &button(false))
+            .expect("the app already has the press");
+        assert_eq!(received(&pointer).last(), Some(&(UP, BODY)));
+        assert_eq!(received(&pointer).len(), 3, "hover, press, release");
+    }
 }
 
 #[test]

@@ -20,20 +20,16 @@ fn point(y: f64) -> Point {
 fn a_title_bar_point_is_refused_with_nothing_sent() {
     // The close button is centred at y 214, so the band is 28 points: 200 up to 228.
     for (y, refused) in [(200.0, true), (227.9, true), (228.0, false)] {
-        for placement in [Placement::Current, Placement::Unknown] {
-            let mut pointer = route();
-            let sent = click(&mut pointer, &at(placement), point(y));
-            assert_eq!(sent.is_err(), refused, "y {y} {placement:?}");
-            if refused {
-                assert_eq!(sent, Err(TITLE_BAR));
-                assert!(pointer.os().delivered.is_empty(), "y {y} {placement:?}");
-            }
-            let facts = pointer.route_facts(&at(placement), &[point(y)]);
-            assert_eq!(
-                facts.raises_window, refused,
-                "the ladder reads the same band"
-            );
-        }
+        let mut pointer = route();
+        let to = at(Placement::Current);
+        let facts = pointer.route_facts(&to, &[point(y)]);
+        assert_eq!(
+            facts.raises_window, refused,
+            "the ladder reads the same band"
+        );
+        let sent = click(&mut pointer, &to, point(y));
+        assert_eq!(sent, if refused { Err(TITLE_BAR) } else { Ok(()) }, "y {y}");
+        assert_eq!(pointer.os().delivered.is_empty(), refused, "y {y}");
     }
 }
 
@@ -151,38 +147,45 @@ fn keys_text_and_the_unmeasured_wheel_are_refused() {
 }
 
 #[test]
-fn a_window_not_shown_on_the_current_space_is_refused_with_nothing_sent() {
+fn only_a_window_proven_on_the_current_space_is_admitted() {
     let other_space = Refusal::new(EngineCode::BackgroundUnavailable, Reason::PointerHw);
     assert!(other_space.row().is_ok(), "the refusal has a wire row");
-    // An unknown placement counts as this Space only while the window is on screen.
-    for (placement, on_screen, refused) in [
-        (Placement::Current, true, false),
-        (Placement::Unknown, true, false),
-        (Placement::Unknown, false, true),
-        (Placement::Other, true, true),
-        (Placement::Other, false, true),
+    for (placement, refused) in [
+        (Placement::Current, false),
+        (Placement::Other, true),
+        (Placement::Unknown, true),
     ] {
-        let mut pointer = route();
-        pointer.os_mut().windows[0].on_screen = on_screen;
-        let sent = click(&mut pointer, &at(placement), BODY);
-        let case = format!("{placement:?} on_screen={on_screen}");
-        if refused {
-            assert_eq!(sent, Err(other_space.clone()), "{case}");
-            assert!(pointer.os().delivered.is_empty(), "{case}");
-        } else {
-            assert_eq!(sent, Ok(()), "{case}");
+        for on_screen in [true, false] {
+            let mut pointer = route();
+            pointer.os_mut().windows[0].on_screen = on_screen;
+            let facts = pointer.route_facts(&at(placement), &[BODY]);
+            assert_eq!(
+                (facts.raises_window, facts.cross_window),
+                (refused, refused),
+                "the ladder refuses a click on the first and a drag on the second: {placement:?}"
+            );
+            let sent = click(&mut pointer, &at(placement), BODY);
+            let case = format!("{placement:?} on_screen={on_screen}");
+            if refused {
+                assert_eq!(sent, Err(other_space.clone()), "{case}");
+                assert!(pointer.os().delivered.is_empty(), "{case}");
+            } else {
+                assert_eq!(sent, Ok(()), "{case}");
+            }
         }
     }
 }
 
 #[test]
 fn a_space_switch_after_the_hover_stops_the_press() {
-    let mut pointer = route();
-    pointer
-        .post(&at(Placement::Current), &hover(BODY))
-        .expect("aimed");
-    let sent = pointer.post(&at(Placement::Other), &button(true));
     let other_space = Refusal::new(EngineCode::BackgroundUnavailable, Reason::PointerHw);
-    assert_eq!(sent, Err(other_space));
-    assert_eq!(pointer.os().delivered.len(), 1, "only the hover went out");
+    for placement in [Placement::Other, Placement::Unknown] {
+        let mut pointer = route();
+        pointer
+            .post(&at(Placement::Current), &hover(BODY))
+            .expect("aimed");
+        let sent = pointer.post(&at(placement), &button(true));
+        assert_eq!(sent, Err(other_space.clone()), "{placement:?}");
+        assert_eq!(pointer.os().delivered.len(), 1, "only the hover went out");
+    }
 }
