@@ -397,6 +397,19 @@ const faults = {
       "decide",
     ],
   ],
+  "computer-lease-input-guard": [
+    ["  if (tagged) return\n", "", "onlyTheUserEndsByInput", "poll"],
+    ["  if (hold) return\n", "", "holdSurvivesInput", "poll"],
+    ["  if (calling && interrupted) return\n", "", "callNeverTakesBackALease", "acquire"],
+    ["  if (!held || (signal", "  if (leases === 0 || (signal", "restoresExactlyOnce", "poll"],
+    [
+      '    signal = "escape"\n    return',
+      '    if (signal === "none") signal = "escape"\n    return',
+      "escapeOutranksInput",
+      "input",
+    ],
+    ['  if (pending === "escape") return\n', "", "observedEscapeIsFinal", "observe"],
+  ],
   "computer-eval-admission-replay": [
     [
       "  if (seq <= highWater) return",
