@@ -115,7 +115,7 @@ fn space_move_never_switches_user_space() {
     let mut off = window(5, 60);
     off.on_screen = false;
     let mut os = FakeOs::with_windows(vec![off]);
-    os.spaces.insert(5, "3".into());
+    os.spaces.insert(5, vec![3]);
     let mut capturer = Capturer::new(os, OWN_PID);
     let list = capturer.windows(&WindowFilter::default()).expect("listing");
     assert_eq!(list.windows[0].space.as_deref(), Some("3"));
