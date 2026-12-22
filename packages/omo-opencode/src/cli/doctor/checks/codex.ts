@@ -5,6 +5,7 @@ import { userHomeDir } from "@oh-my-opencode/utils/home-directory"
 import { basename, join, resolve } from "node:path"
 import { detectCodexInstallation, type CodexInstallationDetection } from "../../install-codex"
 import { resolveCodexInstallerBinDir } from "../../install-codex/install-codex"
+import { countLegacyClaudeHooks, resolveClaudeHome } from "../../install-codex/legacy-claude-install"
 import { parseHookStateHeaderKey, splitTomlSections } from "../../install-codex/codex-config-toml-sections"
 import { CHECK_IDS, CHECK_NAMES } from "../framework/constants"
 import type { CheckResult, CodexConfigSummary, CodexDoctorSummary, DoctorIssue } from "../framework/types"
@@ -14,6 +15,7 @@ type DetectCodexInstallation = () => Promise<CodexInstallationDetection>
 
 export interface CodexDoctorDeps {
   readonly codexHome?: string
+  readonly claudeHome?: string
   readonly binDir?: string
   readonly detectCodexInstallation?: DetectCodexInstallation
   readonly installerVersion?: string
@@ -71,6 +73,16 @@ export async function gatherCodexSummary(deps: CodexDoctorDeps = {}): Promise<Co
 export async function checkCodex(deps: CodexDoctorDeps = {}): Promise<CheckResult> {
   const summary = await gatherCodexSummary(deps)
   const issues = buildCodexIssues(summary)
+  const claudeHome = deps.claudeHome ?? resolveClaudeHome()
+  const legacyHooks = await countLegacyClaudeHooks(claudeHome)
+  if (legacyHooks > 0)
+    issues.push({
+      title: "An old lazycodex install still runs hooks in Claude Code",
+      description: `${legacyHooks} hooks in ${join(claudeHome, "settings.json")} run from ${join(claudeHome, "omo")}, which nothing updates any more.`,
+      fix: "Run: npx lazycodex-ai install",
+      severity: "warning",
+      affects: ["claude-code hooks"],
+    })
   const status = issues.some((issue) => issue.severity === "error") ? "fail" : issues.length > 0 ? "warn" : "pass"
   return {
     name: CHECK_NAMES[CHECK_IDS.CODEX],
