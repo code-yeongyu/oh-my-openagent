@@ -1,0 +1,136 @@
+//! User input while a call is running under a guarded lease.
+use std::sync::atomic::Ordering;
+
+use omo_computer_core::backend::foreground::Foreground;
+use serde_json::json;
+
+use super::input_guard_rig::{Rig, STOPPED};
+use super::origin_tests::visit;
+use super::session_tests::{capture, params, reason, scenario};
+use crate::presence::LeaseEnd;
+
+#[test]
+fn input_during_a_call_ends_the_lease_and_the_call_does_not_take_it_back() {
+    for (kind, refused, end) in [
+        (
+            "pointer",
+            Some(("UserIntervened", None)),
+            LeaseEnd::Takeover,
+        ),
+        ("escape", STOPPED, LeaseEnd::Escape),
+    ] {
+        // Pressed while the call waits for its cursor to land.
+        let mut rig = Rig::scripted(json!({"input_tap_timeline":[{"t_ms":50,"kind":kind}]}));
+        let original = rig.fake.origin().expect("origin");
+        rig.s.control_acquire().expect("lease");
+        assert_eq!(reason(&visit(&mut rig.s)), refused, "{kind}");
+        assert!(!rig.s.holds_lease());
+        assert_eq!(rig.ended(), Some(end));
+        assert_eq!(rig.count("post_input"), 0);
+        assert_eq!(rig.count("presence show"), 1, "not taken back");
+        assert_eq!(rig.fake.origin().expect("after"), original);
+    }
+}
+
+#[test]
+fn input_during_a_busy_wait_or_a_slow_activation_refuses_the_call() {
+    for extra in [
+        json!({"busy_timeline":[
+            {"t_ms":0,"window":"2","busy":true,"indicator":"spinner"},
+            {"t_ms":300,"window":"2","busy":false}
+        ]}),
+        json!({"foreground":{"enter_delay_ms":[300]}}),
+    ] {
+        let mut extra = extra;
+        extra["input_tap_timeline"] = json!([{"t_ms":250,"kind":"key"}]);
+        extra["foreground"]["spaces"] = json!({"1":"A"});
+        extra["foreground"]["window_spaces"] = json!({"1":"A","2":"B"});
+        let mut rig = Rig::new(scenario(&extra), json!({"reportMode":"object"}));
+        rig.s.control_acquire().expect("lease");
+        assert_eq!(
+            reason(&visit(&mut rig.s)),
+            Some(("UserIntervened", None)),
+            "{extra}"
+        );
+        assert!(!rig.s.holds_lease());
+        assert_eq!(rig.count("post_input"), 0);
+        assert_eq!(rig.count("presence show"), 1);
+    }
+}
+
+#[test]
+fn input_during_a_long_read_wait_ends_the_lease_within_500_ms() {
+    let mut rig = Rig::scripted(json!({
+        "notification_timeline": [],
+        "ax": {"1": {"role": "window", "title": "t"}},
+        "input_tap_timeline": [{"t_ms":1050,"kind":"pointer"}]
+    }));
+    rig.s.control_acquire().expect("lease");
+    rig.s
+        .wait_for(params(
+            json!({"target":"1","predicate":{"notification":{"app":"Mail"}},"timeout":4000}),
+        ))
+        .expect("the read answers");
+    assert_eq!(
+        rig.fake.clock().now_ms(),
+        4000,
+        "the read keeps its deadline"
+    );
+    let at = rig.disarmed_ms.load(Ordering::SeqCst);
+    assert!((1050..=1550).contains(&at), "ended at {at}");
+    assert_eq!(rig.ended(), Some(LeaseEnd::Takeover));
+}
+
+#[test]
+fn during_a_background_call_escape_stops_it_and_a_key_only_ends_the_lease() {
+    for (kind, refused, sent) in [("escape", STOPPED, 0), ("key", None, 3)] {
+        let mut rig = Rig::scripted(json!({
+            "busy_timeline": [
+                {"t_ms":0,"window":"1","busy":true,"indicator":"spinner"},
+                {"t_ms":300,"window":"1","busy":false}
+            ],
+            "input_tap_timeline": [{"t_ms":50,"kind":kind}]
+        }));
+        rig.s.control_acquire().expect("lease");
+        capture(&mut rig.s, "1");
+        let reply = rig.s.click(params(json!({"target":"1","x":5,"y":5})));
+        assert_eq!(reply.is_ok(), refused.is_none(), "{kind}: {reply:?}");
+        if refused.is_some() {
+            assert_eq!(reason(&reply), refused);
+        }
+        assert!(!rig.s.holds_lease());
+        assert_eq!(rig.count("post_input"), sent, "{kind}");
+    }
+}
+
+#[test]
+fn escape_while_a_background_click_glides_sends_none_of_it() {
+    let mut script = scenario(&json!({"input_tap_timeline":[{"t_ms":50,"kind":"escape"}]}));
+    script.windows[0].placement = omo_computer_core::listing::Placement::Current;
+    let mut rig = Rig::new(script, json!({"reportMode":"object"}));
+    rig.s.control_acquire().expect("lease");
+    capture(&mut rig.s, "1");
+    let reply = rig.s.click(params(json!({"target":"1","x":5,"y":5})));
+    assert_eq!(reason(&reply), STOPPED);
+    assert_eq!(rig.count("post_input"), 0);
+}
+
+#[test]
+fn escape_during_typing_stops_the_rest_of_the_text() {
+    let mut rig = Rig::scripted(json!({
+        "typing_unit_ms": 100,
+        "input_tap_timeline": [{"t_ms":250,"kind":"escape"}]
+    }));
+    rig.s.control_acquire().expect("lease");
+    let typed = rig
+        .s
+        .type_text(params(json!({"target":"desktop","text":"abcdefgh"})));
+    assert_eq!(reason(&typed), STOPPED);
+    assert!(!rig.s.holds_lease());
+    let lines = rig.sink.lines();
+    let text = lines
+        .iter()
+        .find(|line| line.contains(" text "))
+        .expect("the typed prefix");
+    assert!(text.ends_with("\"abc\""), "{text}");
+}

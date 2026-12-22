@@ -7,6 +7,13 @@
 //! restores.
 
 mod host;
+mod input_guard;
+#[cfg(test)]
+mod input_guard_call_tests;
+#[cfg(test)]
+mod input_guard_rig;
+#[cfg(test)]
+mod input_guard_tests;
 mod lease_hook;
 mod origin;
 mod preview;
@@ -28,6 +35,9 @@ mod state;
 mod tests;
 mod wire;
 
+pub use input_guard::{
+    GuardInput, GuardPolicy, GuardSignal, GuardVerdict, InputGuard, InputKind, GUARD_POLL_MS,
+};
 pub use lease_hook::{LeaseHook, NoLeaseHook};
 pub use state::{wall_clock, ChordTamper, Control, MachineClock, Plan};
 pub use wire::HostCallError;
