@@ -1,4 +1,9 @@
 type Button = "left" | "middle" | "right"
+/** A pixel of the window's latest screenshot. */
+interface Point {
+  readonly x: number
+  readonly y: number
+}
 type Action =
   | { readonly action: "screenshot" }
   | { readonly action: "type"; readonly text: string; readonly include_screenshot?: boolean }
@@ -22,6 +27,21 @@ type Action =
       readonly button?: Button
       readonly include_screenshot?: boolean
     }
+  | {
+      readonly action: "scroll"
+      readonly x: number
+      readonly y: number
+      readonly dx: number
+      readonly dy: number
+      readonly include_screenshot?: boolean
+    }
+  | {
+      readonly action: "drag"
+      readonly from: Point
+      readonly to: Point
+      readonly button?: Button
+      readonly include_screenshot?: boolean
+    }
 
 interface ObserveOptions {
   /** The generation of an observation you still have: the answer is a diff when one is shorter and lossless. */
@@ -31,7 +51,7 @@ interface ObserveOptions {
   /** How long the window must be quiet first, and how long to wait for that. */
   readonly settle?: { readonly quietMs?: number; readonly timeoutMs?: number }
 }
-type Argument = string | number | ObserveOptions | { readonly window: string }
+type Argument = string | number | Point | ObserveOptions | { readonly window: string }
 type Request =
   | {
       readonly action: "call"
@@ -139,6 +159,10 @@ export function createComputerPrelude<Receipt>(send: (request: Request) => Promi
       observe: (options?: ObserveOptions) => targeted("observe", ...(options === undefined ? [] : [options])),
       click: (x: number, y: number, button: Button = "left") => targeted("click", x, y, button),
       doubleClick: (x: number, y: number, button: Button = "left") => targeted("doubleClick", x, y, button),
+      /** Pixels, positive right and down, over a point of the window. A wheel notch is 40. */
+      scroll: (x: number, y: number, dx: number, dy: number) => targeted("scroll", x, y, dx, dy),
+      /** One press from `from` to `to`. The engine releases the button however the call ends. */
+      drag: (from: Point, to: Point, button: Button = "left") => targeted("drag", from, to, button),
       type: (text: string) => targeted("type", text),
       /** Keys like "Return" or "cmd+l", to the window's focus. Return in an address field waits for its page. */
       pressKey: (chord: string) => targeted("pressKey", chord),

@@ -5,7 +5,9 @@ from typing import Any, Generic, Literal, TypeVar
 
 Result = TypeVar("Result")
 Button = Literal["left", "middle", "right"]
-Action = Mapping[str, str | float | bool]
+# A pixel of the window's latest screenshot: {"x": 10, "y": 20}.
+Point = Mapping[str, float]
+Action = Mapping[str, str | float | bool | Point]
 Argument = str | float | Mapping[str, object]
 Step = Mapping[str, str | Sequence[Argument]]
 Request = Mapping[str, str | Sequence[Step] | Sequence[Action]]
@@ -138,6 +140,14 @@ class _Target(Generic[Result]):
 
     def double_click(self, x: float, y: float, button: Button = "left") -> Result:
         return self._call("doubleClick", x, y, button)
+
+    def scroll(self, x: float, y: float, dx: float, dy: float) -> Result:
+        """Pixels, positive right and down, over a point of the window. A wheel notch is 40."""
+        return self._call("scroll", x, y, dx, dy)
+
+    def drag(self, start: Point, end: Point, button: Button = "left") -> Result:
+        """One press from `start` to `end`. The engine releases the button however the call ends."""
+        return self._call("drag", start, end, button)
 
     def type(self, text: str) -> Result:
         return self._call("type", text)

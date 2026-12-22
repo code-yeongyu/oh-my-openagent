@@ -33,6 +33,12 @@ type Inputs = {
     count?: 1 | 2
     button?: NonNullable<MethodParams["click"]["button"]>
   }
+  /** Pixels, positive right and down. A wheel notch is 40. */
+  scroll: Pick<MethodParams["scroll"], "target" | "x" | "y"> & { dx: number; dy: number }
+  /** One press from start to end: the engine releases the button however the call ends. */
+  drag: Pick<MethodParams["drag"], "target" | "from" | "to"> & {
+    button?: NonNullable<MethodParams["drag"]["button"]>
+  }
   /** Keys to the focus of a window. It never stands in for an element's action. */
   press: { target: string; chord: string }
   /** An element's own action over accessibility. It never falls back to a key or the pointer. */
@@ -50,7 +56,7 @@ export type EngineStep =
   | { readonly method: "apps.get"; readonly params: AppsGetParams }
   | { readonly method: "apps.release"; readonly params: AppsReleaseParams }
 
-const INPUTS = ["click", "typeText", "press", "ax.perform", "ax.setValue"] as const
+const INPUTS = ["click", "scroll", "drag", "typeText", "press", "ax.perform", "ax.setValue"] as const
 export type InputMethod = (typeof INPUTS)[number]
 
 /** Whether the engine answers `method` with the report of an input it sent. */
@@ -72,6 +78,14 @@ function identifier(value: unknown): boolean {
 
 function count(value: unknown): boolean {
   return value === undefined || (Number.isSafeInteger(value) && Number(value) >= 0)
+}
+
+function point(value: unknown): boolean {
+  return isFields(value) && keys(value, "x", "y") && Number.isFinite(value.x) && Number.isFinite(value.y)
+}
+
+function button(value: unknown): boolean {
+  return value === undefined || value === "left" || value === "middle" || value === "right"
 }
 
 function settle(value: unknown): boolean {
@@ -122,7 +136,22 @@ function valid(step: ComputerStep): boolean {
         Number.isFinite(params.x) &&
         Number.isFinite(params.y) &&
         (params.count === undefined || params.count === 1 || params.count === 2) &&
-        (params.button === undefined || ["left", "middle", "right"].includes(params.button))
+        button(params.button)
+      )
+    case "scroll":
+      return (
+        keys(params, "target", "x", "y", "dx", "dy") &&
+        identifier(params.target) &&
+        [params.x, params.y, params.dx, params.dy].every(Number.isFinite) &&
+        (params.dx !== 0 || params.dy !== 0)
+      )
+    case "drag":
+      return (
+        keys(params, "target", "from", "to", "button") &&
+        identifier(params.target) &&
+        point(params.from) &&
+        point(params.to) &&
+        button(params.button)
       )
     default:
       return false

@@ -130,6 +130,46 @@ def lost():
     return outcome
 
 
+def strokes():
+    window = computer.window("101")
+    window.screenshot()
+    start, end = {"x": 10, "y": 10}, {"x": 50, "y": 60}
+    receipts = [
+        window.scroll(10, 20, 0, 80),
+        window.drag(start, end, button="right"),
+        window.batch(
+            [
+                {"action": "scroll", "x": 10, "y": 20, "dx": -40, "dy": 0},
+                {"action": "drag", "from": start, "to": end},
+            ]
+        ),
+    ]
+    return [receipt["reports"] for receipt in receipts]
+
+
+def unaimed():
+    window = computer.window("101")
+    return [
+        failed(lambda: window.scroll(10, 20, 0, 80)),
+        failed(lambda: window.drag({"x": 10, "y": 10}, {"x": 50, "y": 60})),
+    ]
+
+
+def scrolled():
+    window = computer.window("101")
+    window.screenshot()
+    return failed(lambda: window.scroll(10, 20, 0, 80))
+
+
+def dragged():
+    window = computer.window("101")
+    window.screenshot()
+    return [
+        failed(lambda: window.drag({"x": 10, "y": 10}, {"x": 50, "y": 60})),
+        failed(lambda: window.type("next")),
+    ]
+
+
 def source():
     printed = io.StringIO()
     with contextlib.redirect_stdout(printed):

@@ -122,6 +122,38 @@ const cells = {
     await window.type("after a look")
     return outcome
   },
+  /** A scroll and a drag, as calls and as one batch. */
+  async strokes(computer: Computer) {
+    const window = computer.window("101")
+    await window.screenshot()
+    const from = { x: 10, y: 10 }
+    const to = { x: 50, y: 60 }
+    const receipts = [
+      await window.scroll(10, 20, 0, 80),
+      await window.drag(from, to, "right"),
+      await window.batch([
+        { action: "scroll", x: 10, y: 20, dx: -40, dy: 0 },
+        { action: "drag", from, to },
+      ]),
+    ]
+    return receipts.map((receipt) => JSON.parse(JSON.stringify(receipt)).reports)
+  },
+  /** A scroll with no frame, and a drag after it. */
+  async unaimed(computer: Computer) {
+    const window = computer.window("101")
+    return [await failed(window.scroll(10, 20, 0, 80)), await failed(window.drag({ x: 10, y: 10 }, { x: 50, y: 60 }))]
+  },
+  async scrolled(computer: Computer) {
+    const window = computer.window("101")
+    await window.screenshot()
+    return failed(window.scroll(10, 20, 0, 80))
+  },
+  /** A drag that does not end well, and input after it. */
+  async dragged(computer: Computer) {
+    const window = computer.window("101")
+    await window.screenshot()
+    return [await failed(window.drag({ x: 10, y: 10 }, { x: 50, y: 60 })), await failed(window.type("next"))]
+  },
   /** A cell given as its source, as the eval tool runs it. */
   source: async (computer: Computer, source: string): Promise<unknown> =>
     new Function("computer", `return (async () => {${source}\n})()`)(computer),

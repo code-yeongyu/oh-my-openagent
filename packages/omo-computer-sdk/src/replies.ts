@@ -92,6 +92,8 @@ type StepMethod = EngineStep["method"]
 export function isStepResult(method: StepMethod, result: unknown): result is MethodResults[StepMethod] {
   switch (method) {
     case "click":
+    case "scroll":
+    case "drag":
     case "typeText":
     case "press":
     case "ax.perform":

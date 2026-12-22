@@ -65,8 +65,11 @@ except computer.ComputerCellStopped as error:
 
 - `computer.ax.setValue(ref, value)` and `computer.ax.performAction(ref, name)` need no coordinates and no focus. Prefer them. The names are in the element's `actions`.
 - `app.click(x, y, button?)` and `app.doubleClick(x, y, button?)` take pixels of the latest `app.screenshot()` of the same window. Without one they are refused with `frame_required`.
+- `app.scroll(x, y, dx, dy)` turns the wheel over a pixel of that screenshot. `dx` and `dy` are pixels, positive right and down; a wheel notch is 40. Not every system can do it in the background: `BackgroundUnavailable` with `pointer_hw` means nothing was sent. An element may have its own scroll action.
+- `app.drag({ x, y }, { x, y }, button?)` presses at the first pixel and releases at the second. A call that fails releases the button too.
+- Nothing hovers. For a menu that opens under the pointer, look for an element's own action or click it.
 - `app.type(text)` and `app.pressKey(chord)`, for example `"Return"` or `"cmd+l"`, go to the focus inside that window. Return in an address field waits up to 2 seconds for the page.
-- `app.batch(actions)` runs a list in order and ends at the first step that stops the cell. The actions are `{ action: "click" | "double_click", x, y }`, `{ action: "type", text }`, `{ action: "press_key", chord }`, `{ action: "perform_action", ref, name }`, `{ action: "set_value", ref, value }` and `{ action: "screenshot" }`.
+- `app.batch(actions)` runs a list in order and ends at the first step that stops the cell. The actions are `{ action: "click" | "double_click", x, y }`, `{ action: "type", text }`, `{ action: "press_key", chord }`, `{ action: "perform_action", ref, name }`, `{ action: "set_value", ref, value }`, `{ action: "scroll", x, y, dx, dy }`, `{ action: "drag", from: { x, y }, to: { x, y } }` and `{ action: "screenshot" }`.
 
 ## Placement
 

@@ -20,6 +20,17 @@ function target(value: unknown): string {
   return value
 }
 
+function isButton(value: unknown): value is "left" | "middle" | "right" {
+  return value === "left" || value === "right" || value === "middle"
+}
+
+function point(value: unknown): { readonly x: number; readonly y: number } {
+  if (!isRecord(value)) invalidArguments("Expected a point")
+  only(value, "x", "y")
+  if (typeof value.x !== "number" || typeof value.y !== "number") invalidArguments("Expected a point")
+  return { x: value.x, y: value.y }
+}
+
 /** The options a helper takes. The SDK checks their values. */
 function options(value: unknown, ...allowed: string[]): Fields {
   if (value === undefined) return {}
@@ -74,12 +85,7 @@ function step(method: unknown, args: readonly unknown[]): ComputerStep {
       break
     case "click":
     case "doubleClick":
-      if (
-        args.length <= 4 &&
-        typeof first === "number" &&
-        typeof second === "number" &&
-        (button === "left" || button === "right" || button === "middle")
-      ) {
+      if (args.length <= 4 && typeof first === "number" && typeof second === "number" && isButton(button)) {
         return {
           method: "click",
           params: {
@@ -90,6 +96,24 @@ function step(method: unknown, args: readonly unknown[]): ComputerStep {
             count: method === "click" ? 1 : 2,
           },
         }
+      }
+      break
+    case "scroll": {
+      const [, , , dx, dy] = args
+      if (
+        args.length === 5 &&
+        typeof first === "number" &&
+        typeof second === "number" &&
+        typeof dx === "number" &&
+        typeof dy === "number"
+      ) {
+        return { method, params: { target: target(id), x: first, y: second, dx, dy } }
+      }
+      break
+    }
+    case "drag":
+      if (args.length <= 4 && isButton(button)) {
+        return { method, params: { target: target(id), from: point(first), to: point(second), button } }
       }
       break
   }
@@ -155,6 +179,14 @@ function action(item: unknown, id: string): ComputerStep[] {
     case "double_click":
       only(item, ...fields, "x", "y", "button")
       steps.push(step(item.action === "click" ? "click" : "doubleClick", [id, item.x, item.y, item.button]))
+      break
+    case "scroll":
+      only(item, ...fields, "x", "y", "dx", "dy")
+      steps.push(step("scroll", [id, item.x, item.y, item.dx, item.dy]))
+      break
+    case "drag":
+      only(item, ...fields, "from", "to", "button")
+      steps.push(step("drag", [id, item.from, item.to, item.button]))
       break
     default:
       invalidArguments("Unsupported batch action")
