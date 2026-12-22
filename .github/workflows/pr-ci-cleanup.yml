@@ -29,7 +29,7 @@ jobs:
       github.repository == 'code-yeongyu/oh-my-openagent' &&
       (github.event_name != 'pull_request' ||
       (github.event.pull_request.head.repo.full_name == github.repository && github.actor != 'dependabot[bot]'))
-    runs-on: ${{ github.repository == 'code-yeongyu/oh-my-openagent' && (github.event_name != 'pull_request' || github.event.pull_request.head.repo.full_name == github.repository) && 'instabox-small' || 'ubuntu-26.04' }}
+    runs-on: ubuntu-26.04
     # A few API calls; the 10-minute floor covers runner start.
     timeout-minutes: 10
     steps:

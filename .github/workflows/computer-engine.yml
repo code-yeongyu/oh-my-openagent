@@ -125,10 +125,12 @@ jobs:
 
       - name: T3 computer telemetry QA
         shell: bash
-        run: >
-          bun --no-install test --config=/dev/null
-          script/qa/computer/telemetry/schema.test.ts
-          script/qa/computer/telemetry/t3-telemetry.test.ts
+        run: |
+          set -euo pipefail
+          bun --no-install test --config=/dev/null script/qa/computer/telemetry/schema.test.ts
+          # Waits out the lease's real 10 s idle limit, so these are programs and not timed tests.
+          bun --no-install script/qa/computer/telemetry/t3-telemetry.ts
+          bun --no-install script/qa/computer/telemetry/t3-telemetry.ts --negative=window-title
 
       - name: Write job summary
         if: always()
