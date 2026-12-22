@@ -2,9 +2,11 @@ name: Computer live Linux
 
 # The per-pull-request Linux live tier of the computer-use engine, part 1: the hosted runner is probed for real Xorg
 # with the dummy video driver, libinput and a writable /dev/uinput carrying XI2 raw events (a graded ledger over three
-# runs). The live driver's scenario step and the GNOME, KDE and sway session jobs join this workflow with the driver and
-# the session containers. Every job ends with teardown receipts.
+# runs). Part 2 runs the live driver's scenarios against its own Xvnc desktop: background clicks while the user types,
+# the stop chord, accessibility and pixel coordinates. The GNOME, KDE and sway session jobs join this workflow with the
+# session containers. Every job ends with teardown receipts.
 on:
+  workflow_dispatch:
   pull_request:
     paths:
       - ".github/workflows/computer-live-linux.yml"
@@ -19,7 +21,7 @@ permissions:
   contents: read
 
 concurrency:
-  group: ${{ github.workflow }}-${{ github.event.pull_request.number }}
+  group: ${{ github.workflow }}-${{ github.event.pull_request.number || github.run_id }}
   cancel-in-progress: true
 
 env:
@@ -86,4 +88,77 @@ jobs:
             - Graded ledger: every row must read CONFIRMS on every run.
             - Teardown: the probe's Xorg processes, uinput devices, X sockets and X lock files (displays :90-:99), its workdirs in the runner temp dir, and the uinput ACL grant removed.
           JOB_SUMMARY_NEXT: Open the computer-live-linux-xorg-uinput artifact for the ledger TSV and the probe log.
+        run: GITHUB_STEP_SUMMARY="$GITHUB_STEP_SUMMARY" bash .github/scripts/write-job-summary.sh
+
+  xvnc-scenarios:
+    name: computer live (xvnc-scenarios)
+    runs-on: ubuntu-26.04
+    timeout-minutes: 45
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          persist-credentials: false
+
+      - uses: oven-sh/setup-bun@v2
+        with:
+          bun-version: "1.5.0"
+
+      - name: Install dependencies
+        run: bun install --frozen-lockfile --ignore-scripts
+
+      - name: Setup Rust
+        shell: bash
+        run: |
+          toolchain=$(sed -n 's/^channel *= *"\(.*\)"/\1/p' rust-toolchain.toml)
+          rustup toolchain install "$toolchain" --profile minimal
+          rustup default "$toolchain"
+
+      - uses: Swatinem/rust-cache@v2
+        with:
+          key: computer-live-linux
+
+      - name: Install the desktop (Xvnc, xfwm4, AT-SPI) and the fixtures' toolkits (Tk, GTK 3, Athena)
+        run: |
+          sudo env DEBIAN_FRONTEND=noninteractive NEEDRESTART_MODE=a apt-get update
+          sudo env DEBIAN_FRONTEND=noninteractive NEEDRESTART_MODE=a apt-get install -y --no-install-recommends \
+            tigervnc-standalone-server xfwm4 dbus at-spi2-core xdotool x11-utils x11-apps x11-xserver-utils \
+            python3-tk libgtk-3-0t64
+
+      - name: Run every scenario on the driver's own Xvnc desktop
+        shell: bash
+        run: |
+          set -euo pipefail
+          qa="${RUNNER_TEMP}/computer-live-linux"
+          mkdir -p "$qa"
+          env -u DISPLAY -u WAYLAND_DISPLAY bun script/qa/computer/linux.ts --session xvnc --all --json \
+            | tee "$qa/xvnc-scenarios.log"
+
+      - name: Teardown receipts
+        if: always()
+        shell: bash
+        run: |
+          set -euo pipefail
+          if pgrep -a -x 'Xvnc|Xtigervnc|xfwm4'; then exit 1; fi
+          test ! -e /tmp/.X11-unix/X138
+          echo "no Xvnc, no xfwm4, no display socket"
+
+      - name: Upload evidence
+        if: always()
+        uses: actions/upload-artifact@v7
+        with:
+          name: computer-live-linux-xvnc-scenarios
+          path: ${{ runner.temp }}/computer-live-linux
+          if-no-files-found: warn
+
+      - name: Write job summary
+        if: always()
+        shell: bash
+        env:
+          JOB_SUMMARY_TITLE: Computer live Linux (xvnc-scenarios)
+          JOB_SUMMARY_STATUS: ${{ job.status }}
+          JOB_SUMMARY_DETAILS: |
+            - Typing in one window from a second X client and from the session's own keyboard while the engine clicks another.
+            - The stop chord during a call, pixel clicks at two scales, a click on a covered window, refusals, accessibility and the agent's cursor.
+            - Scenarios of other sessions count as blocked and are listed with their reason.
+          JOB_SUMMARY_NEXT: Open the computer-live-linux-xvnc-scenarios artifact for one JSON line per scenario.
         run: GITHUB_STEP_SUMMARY="$GITHUB_STEP_SUMMARY" bash .github/scripts/write-job-summary.sh
