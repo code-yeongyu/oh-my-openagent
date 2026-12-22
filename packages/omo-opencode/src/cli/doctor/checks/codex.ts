@@ -96,7 +96,7 @@ export async function checkCodex(deps: CodexDoctorDeps = {}): Promise<CheckResul
 }
 
 async function legacyClaudeIssues(claudeHome: string): Promise<DoctorIssue[]> {
-  const affected = { severity: "warning", affects: ["claude-code hooks"] } as const
+  const affected: Pick<DoctorIssue, "severity" | "affects"> = { severity: "warning", affects: ["claude-code hooks"] }
   const settingsPath = join(claudeHome, "settings.json")
   try {
     const hooks = await countLegacyClaudeHooks(claudeHome)
