@@ -386,7 +386,10 @@ const HOSTED_ALLOWED: Readonly<Record<string, string>> = {
   "computer-live-windows-lease.yml/foreground windows-latest": WINDOWS,
   "computer-live-windows-lease.yml/lease windows-11-arm": WINDOWS,
   "computer-live-windows-lease.yml/lease windows-latest": WINDOWS,
+  "computer-live-windows-lease.yml/placement-reader windows-11-arm": WINDOWS,
   "computer-live-windows-lease.yml/placement-reader windows-latest": WINDOWS,
+  "computer-live-windows-lease.yml/boundary windows-11-arm": WINDOWS,
+  "computer-live-windows-lease.yml/boundary windows-latest": WINDOWS,
   "computer-live-windows-lease.yml/capture windows-11-arm": WINDOWS,
   "computer-live-windows-lease.yml/capture windows-latest": WINDOWS,
   "computer-live-windows-lease.yml/engine-selftest windows-11-arm": WINDOWS,
@@ -776,14 +779,14 @@ describe("macOS and Windows runner switches (#16412, #16742)", () => {
 
     const job = workflow.jobs?.["placement-reader"]
     if (job === undefined) throw new Error("placement-reader job missing")
-    expect(job["if"]).toBe("inputs.run_placement_reader")
-    expect(job["runs-on"]).toBe("windows-latest")
+    expect(job["if"]).toBe("inputs.run_placement_reader || inputs.run_live_set")
+    expect(job["runs-on"]).toBe("${{ matrix.runner }}")
     const probe = Array.isArray(job["steps"])
       ? job["steps"].find((step) => isRecord(step) && step["name"] === "Owned HWND placement reader probe")
       : undefined
     if (!isRecord(probe)) throw new Error("placement-reader probe step missing")
     const run = String(probe["run"] ?? "")
-    expect(run).toContain("./script/qa/computer/pool/windows-placement-reader-guard.sh")
+    expect(run).toContain("./script/qa/computer/pool/windows-live-leg.sh virtual-desktop owned_fixture_")
   })
 
   test("#then the opt-in capture legs are graded by the one shared single-test guard", () => {
@@ -793,13 +796,13 @@ describe("macOS and Windows runner switches (#16412, #16742)", () => {
     expect(inputs["inputs"]).toMatchObject({ run_capture: { type: "boolean", required: true, default: false } })
 
     const job = workflow?.jobs?.["capture"]
-    expect(job).toMatchObject({
-      if: "inputs.run_capture",
-      env: { GUARD: "./script/qa/computer/pool/windows-placement-reader-guard.sh" },
-    })
+    expect(job).toMatchObject({ if: "inputs.run_capture || inputs.run_live_set" })
     const steps = Array.isArray(job?.["steps"]) ? job["steps"].filter(isRecord) : []
-    const graded = steps.flatMap((step) => String(step["run"] ?? "").match(/^"\$GUARD" "\$log" \S+$/gm) ?? [])
-    expect(graded).toEqual(['"$GUARD" "$log" capture_marker_pixels', '"$GUARD" "$log" capture_session0_refused'])
+    const graded = steps.flatMap((step) => String(step["run"] ?? "").match(/windows-live-leg\.sh \S+ \S+/g) ?? [])
+    expect(graded).toEqual([
+      "windows-live-leg.sh capture-marker-pixels capture_marker_pixels",
+      "windows-live-leg.sh capture-session0-refused capture_session0_refused",
+    ])
   })
 
   test.skipIf(POSIX_WORKFLOW_ONLY)(

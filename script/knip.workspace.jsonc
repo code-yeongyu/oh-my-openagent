@@ -90,6 +90,7 @@
         "script/qa/computer/telemetry/engine-rpc.ts",
         "script/qa/computer/telemetry/schema.ts",
         "script/qa/computer/telemetry/t3-telemetry.ts",
+        "script/qa/computer/windows.ts",
         // run by path as the dependency-audit CLIs (script/qa/dependency-audit/README.md)
         "script/qa/dependency-audit-capture.ts",
         "script/qa/dependency-audit-compare.ts",
