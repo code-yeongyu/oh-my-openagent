@@ -93,6 +93,17 @@ impl Generation {
         self.index.get(&n).copied()
     }
 
+    /// The one entry that is the element `other` read: by its number, or by its evidence when a
+    /// backend without native objects numbered it again.
+    #[must_use]
+    pub fn same_as(&self, other: &RefEntry) -> Option<usize> {
+        self.position(other.n).or_else(|| {
+            let mut alike = (0..self.entries.len())
+                .filter(|index| self.entries[*index].identity.may_match(&other.identity));
+            alike.next().filter(|_| alike.next().is_none())
+        })
+    }
+
     #[must_use]
     pub fn token(&self, index: usize) -> String {
         RefToken::Qualified {

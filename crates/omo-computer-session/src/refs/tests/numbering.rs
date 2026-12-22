@@ -4,7 +4,7 @@
 use std::collections::{BTreeMap, BTreeSet};
 
 use super::super::testkit::{el, Tree};
-use super::super::{Expiry, RefRegistry};
+use super::super::{Expiry, RefRegistry, Resolved};
 use super::{n_of, numbers, snap};
 
 #[test]
@@ -143,4 +143,45 @@ fn role_and_native_id_keeps_its_number_when_object_recreated() {
         let n = n_of(&refs, "w", g2, fresh);
         assert!(!before.contains(&n), "{fresh}: an ambiguous match (two new `go` buttons), another role, or no native id gets a new number");
     }
+}
+
+/// An element without a native object gets a new number at every read. Its newest token is found
+/// by evidence, and two elements with the same evidence are never picked between.
+#[test]
+fn the_newest_token_follows_one_element_and_never_a_twin() {
+    let toolbar = |titles: &[&str]| {
+        el("window", "W")
+            .obj(1)
+            .kids(titles.iter().map(|title| el("button", title)).collect())
+    };
+    let mut tree = Tree::default().window(
+        "w",
+        1,
+        vec![
+            toolbar(&["Send"]),
+            toolbar(&["New", "Send"]),
+            toolbar(&["Send", "Send"]),
+        ],
+    );
+    let mut refs = RefRegistry::default();
+    let first = snap(&mut tree, &mut refs, "w");
+    let send = refs
+        .generation("w", first)
+        .and_then(|g| g.position(n_of(&refs, "w", first, "Send")))
+        .expect("Send");
+    let found = Resolved {
+        window: "w".to_owned(),
+        generation: first,
+        index: send,
+        live: refs.generation("w", first).expect("generation").entries[send]
+            .read
+            .clone(),
+    };
+    tree.show("w", 1);
+    let moved = snap(&mut tree, &mut refs, "w");
+    let n = n_of(&refs, "w", moved, "Send");
+    assert_eq!(refs.newest_token(&found), Some(format!("s{moved}:e{n}")));
+    tree.show("w", 2);
+    snap(&mut tree, &mut refs, "w");
+    assert_eq!(refs.newest_token(&found), None);
 }
