@@ -8,6 +8,8 @@
 
 #[cfg(test)]
 mod cancel_tests;
+#[cfg(test)]
+mod cancel_wait_tests;
 mod host;
 mod input_guard;
 #[cfg(test)]

@@ -22,6 +22,8 @@ use crate::Session;
 pub(super) const STOPPED: Option<(&str, Option<&str>)> =
     Some(("ControlRequired", Some("user_stopped")));
 
+pub(super) const CANCELLED: Option<(&str, Option<&str>)> = Some(("Cancelled", None));
+
 /// The approval is gone, and only a new one lets a foreground call through.
 pub(super) const NEEDS_GRANT: Option<(&str, Option<&str>)> = Some(("ControlRequired", None));
 
@@ -197,4 +199,12 @@ impl Rig {
         });
         self
     }
+}
+
+/// Two windows on two Spaces, the user on the first.
+pub(super) fn spaces(mut extra: Value) -> Value {
+    extra["cursor"] = json!({"x":10,"y":10});
+    extra["foreground"]["spaces"] = json!({"1":"A"});
+    extra["foreground"]["window_spaces"] = json!({"1":"A","2":"B"});
+    extra
 }
