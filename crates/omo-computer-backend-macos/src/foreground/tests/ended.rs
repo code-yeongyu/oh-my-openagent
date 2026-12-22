@@ -4,7 +4,7 @@ use omo_computer_core::backend::foreground::Foreground;
 
 use super::kit::{FakeDesk, User};
 use super::stage::{lease, visiting, DESKTOP, FULL_SCREEN, HOME_PID, SIBLING, TARGET_PID, THIRD};
-use crate::foreground::ACTIVATION_DEADLINE_MS;
+use crate::foreground::{SpaceVisits, ACTIVATION_DEADLINE_MS};
 
 /// Success criterion 3: Escape ends the lease within 500 ms, whatever is under way.
 const OVER_WITHIN_MS: u64 = 500;
@@ -102,4 +102,17 @@ fn another_display_may_slide_while_a_lease_enters() {
     desk.act(User::Swipes(super::stage::D1, DESKTOP));
     let mut lease = lease(desk);
     lease.enter("10").expect("entered");
+}
+
+#[test]
+fn only_a_macos_that_was_measured_may_visit_another_space() {
+    for (major, visits) in [
+        (None, SpaceVisits::Refused),
+        (Some(15), SpaceVisits::Refused),
+        (Some(26), SpaceVisits::Refused),
+        (Some(27), SpaceVisits::Allowed),
+        (Some(28), SpaceVisits::Allowed),
+    ] {
+        assert_eq!(SpaceVisits::on(major), visits, "macOS {major:?}");
+    }
 }

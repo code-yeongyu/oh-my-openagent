@@ -23,12 +23,26 @@ pub const ACTIVATION_DEADLINE_MS: u64 = 3_000;
 
 const UNSUPPORTED: Refusal = Refusal::bare(EngineCode::SpaceUnsupported);
 
+/// The first macOS on which a visit to another Space and its return were measured.
+const VISITS_MEASURED_FROM: u32 = 27;
+
 /// Whether a lease may ask macOS to show another Space.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum SpaceVisits {
     Allowed,
     /// A window on another Space is refused before anything moves.
     Refused,
+}
+
+impl SpaceVisits {
+    /// What this major version of macOS may do. An older or an unread one was not measured.
+    #[must_use]
+    pub const fn on(major: Option<u32>) -> Self {
+        match major {
+            Some(major) if major >= VISITS_MEASURED_FROM => Self::Allowed,
+            Some(_) | None => Self::Refused,
+        }
+    }
 }
 
 /// [`Foreground`] over one desk.
