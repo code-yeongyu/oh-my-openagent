@@ -1,4 +1,4 @@
-// The test process of the cursor-glide leg: streams the main display at 60 Hz with NO window
+// The test process of the cursor-glide leg: streams every refresh of the main display with NO window
 // filtered out and prints one JSON line per sample with the session-colour pixels it saw.
 //   presence-observer <#rrggbb>   (EOF on stdin ends it)
 // "fresh" is false when the display had not changed since the previous sample.
@@ -77,7 +77,8 @@ int main(int argc, char **argv) {
       SCStreamConfiguration *config = [SCStreamConfiguration new];
       config.width = (size_t)round(filter.contentRect.size.width * filter.pointPixelScale);
       config.height = (size_t)round(filter.contentRect.size.height * filter.pointPixelScale);
-      config.minimumFrameInterval = CMTimeMake(1, 60);
+      // Half a 60 Hz refresh: an interval of exactly one refresh drops frames that arrive early.
+      config.minimumFrameInterval = CMTimeMake(1, 120);
       config.queueDepth = 8;
       config.pixelFormat = kCVPixelFormatType_32BGRA;
       config.colorSpaceName = kCGColorSpaceSRGB;

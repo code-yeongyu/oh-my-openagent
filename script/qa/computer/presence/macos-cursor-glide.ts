@@ -124,12 +124,12 @@ async function engine(mode: "keep" | "hide"): Promise<Engine> {
 
 async function measure(): Promise<Glide> {
   const panels = await readPanels()
+  console.log(`panels ${JSON.stringify(panels)}`)
   const observer = new Observer()
   try {
     await observer.ready
     const kept = await engine("keep")
     const hidden = await engine("hide")
-    await observer.stop()
     const began = kept.trace[0]?.t_ms ?? 0
     return {
       panels,

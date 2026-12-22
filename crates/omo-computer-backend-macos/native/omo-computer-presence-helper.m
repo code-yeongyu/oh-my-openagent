@@ -243,7 +243,7 @@ static void CheckLayout(void) {
   }
 }
 
-static void Handle(NSDictionary *request) {
+static void Answer(NSDictionary *request) {
   NSString *op = request[@"op"];
   [CATransaction begin];
   [CATransaction setDisableActions:YES];
@@ -270,7 +270,7 @@ int main(void) {
           NSDictionary *request = [NSJSONSerialization JSONObjectWithData:data options:0 error:nil];
           if (![request isKindOfClass:[NSDictionary class]]) Refuse("not a request");
           dispatch_sync(dispatch_get_main_queue(), ^{
-            Handle(request);
+            Answer(request);
           });
         }
       }

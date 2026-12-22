@@ -32,7 +32,8 @@ pub const HELPER_NAME: &str = "omo-computer-presence-helper";
 
 const LOOK: &str = include_str!("../../../omo-computer-session/src/presence/cursor-look.json");
 
-/// How long the helper may take to answer.
+/// How long the helper may take to answer before it counts as hung. A late answer is only a late
+/// frame, so the limit is far above one refresh.
 #[derive(Clone, Copy)]
 struct Limits {
     start: Duration,
@@ -41,7 +42,7 @@ struct Limits {
 
 const LIMITS: Limits = Limits {
     start: Duration::from_secs(10),
-    update: Duration::from_millis(500),
+    update: Duration::from_secs(2),
 };
 
 /// The mark's hotspot in backing pixels of its display.
