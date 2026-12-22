@@ -5,16 +5,14 @@ use omo_computer_core::error::{EngineCode, Reason};
 use omo_computer_core::listing::Placement;
 
 use super::kit::{at, click, route, window, BODY, PID, TARGET};
+use crate::pointer::occlusion::covered;
+use crate::pointer::seam::Target;
 
 const SHEET: u32 = 102;
 const FOREIGN: u32 = 900;
 
 #[test]
 fn another_space_uses_only_the_apps_own_opinion() {
-    let covered = Err(Refusal::new(
-        EngineCode::BackgroundUnavailable,
-        Reason::MultiWindow,
-    ));
     let sibling = window(SHEET, PID);
     let foreign = window(FOREIGN, PID + 1);
     use Placement::{Current, Other, Unknown};
@@ -33,22 +31,35 @@ fn another_space_uses_only_the_apps_own_opinion() {
         (Unknown, None, Some(&sibling), false),
         (Unknown, None, None, false),
     ];
-    for (placement, app, above, refused) in table {
-        let mut pointer = route();
-        let os = pointer.os_mut();
-        os.app_window = app;
-        os.windows[0].on_screen = placement == Current;
-        os.windows.splice(0..0, above.cloned());
-        let sent = click(&mut pointer, &at(placement), BODY);
+    let target = Target {
+        number: TARGET,
+        pid: PID,
+        process_start: 7,
+        bounds: window(TARGET, PID).bounds,
+    };
+    for (placement, app, above, expected) in table {
+        let mut windows = vec![window(TARGET, PID)];
+        windows.splice(0..0, above.cloned());
         let case = format!(
             "{placement:?} app={app:?} above={:?}",
             above.map(|w| w.number)
         );
-        if refused {
-            assert_eq!(sent, covered, "{case}");
-            assert!(pointer.os().delivered.is_empty(), "{case}");
-        } else {
-            assert_eq!(sent, Ok(()), "{case}");
-        }
+        assert_eq!(
+            covered(placement, app, &windows, &target, BODY),
+            expected,
+            "{case}"
+        );
     }
+}
+
+#[test]
+fn a_covered_point_is_refused_with_nothing_sent() {
+    let mut pointer = route();
+    pointer.os_mut().app_window = Some(SHEET);
+    let refusal = Refusal::new(EngineCode::BackgroundUnavailable, Reason::MultiWindow);
+    assert_eq!(
+        click(&mut pointer, &at(Placement::Current), BODY),
+        Err(refusal)
+    );
+    assert!(pointer.os().delivered.is_empty());
 }

@@ -20,7 +20,7 @@ fn point(y: f64) -> Point {
 fn a_title_bar_point_is_refused_with_nothing_sent() {
     // The close button is centred at y 214, so the band is 28 points: 200 up to 228.
     for (y, refused) in [(200.0, true), (227.9, true), (228.0, false)] {
-        for placement in [Placement::Current, Placement::Other, Placement::Unknown] {
+        for placement in [Placement::Current, Placement::Unknown] {
             let mut pointer = route();
             let sent = click(&mut pointer, &at(placement), point(y));
             assert_eq!(sent.is_err(), refused, "y {y} {placement:?}");
@@ -49,7 +49,7 @@ fn an_unreadable_or_misplaced_close_button_reserves_the_tallest_title_bar() {
         for (y, refused) in [(251.9, true), (252.0, false)] {
             let mut pointer = route();
             pointer.os_mut().close_button = button;
-            let sent = click(&mut pointer, &at(Placement::Other), point(y));
+            let sent = click(&mut pointer, &at(Placement::Current), point(y));
             assert_eq!(
                 sent,
                 if refused { Err(TITLE_BAR) } else { Ok(()) },
@@ -148,4 +148,41 @@ fn keys_text_and_the_unmeasured_wheel_are_refused() {
         assert!(refusal.row().is_ok(), "the refusal has a wire row");
         assert!(pointer.os().delivered.is_empty());
     }
+}
+
+#[test]
+fn a_window_not_shown_on_the_current_space_is_refused_with_nothing_sent() {
+    let other_space = Refusal::new(EngineCode::BackgroundUnavailable, Reason::PointerHw);
+    assert!(other_space.row().is_ok(), "the refusal has a wire row");
+    // An unknown placement counts as this Space only while the window is on screen.
+    for (placement, on_screen, refused) in [
+        (Placement::Current, true, false),
+        (Placement::Unknown, true, false),
+        (Placement::Unknown, false, true),
+        (Placement::Other, true, true),
+        (Placement::Other, false, true),
+    ] {
+        let mut pointer = route();
+        pointer.os_mut().windows[0].on_screen = on_screen;
+        let sent = click(&mut pointer, &at(placement), BODY);
+        let case = format!("{placement:?} on_screen={on_screen}");
+        if refused {
+            assert_eq!(sent, Err(other_space.clone()), "{case}");
+            assert!(pointer.os().delivered.is_empty(), "{case}");
+        } else {
+            assert_eq!(sent, Ok(()), "{case}");
+        }
+    }
+}
+
+#[test]
+fn a_space_switch_after_the_hover_stops_the_press() {
+    let mut pointer = route();
+    pointer
+        .post(&at(Placement::Current), &hover(BODY))
+        .expect("aimed");
+    let sent = pointer.post(&at(Placement::Other), &button(true));
+    let other_space = Refusal::new(EngineCode::BackgroundUnavailable, Reason::PointerHw);
+    assert_eq!(sent, Err(other_space));
+    assert_eq!(pointer.os().delivered.len(), 1, "only the hover went out");
 }

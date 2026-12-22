@@ -70,6 +70,15 @@ fn a_release_goes_out_even_when_the_window_moved_or_was_covered() {
 }
 
 #[test]
+fn a_release_goes_out_after_the_user_leaves_the_space() {
+    let mut pointer = pressed();
+    pointer
+        .post(&at(Placement::Other), &button(false))
+        .expect("the app already has the press");
+    assert_eq!(releases(&pointer), 1);
+}
+
+#[test]
 fn a_move_with_the_button_down_drags_and_the_release_lands_there() {
     let mut pointer = pressed();
     let end = Point { x: 250.0, y: 350.0 };

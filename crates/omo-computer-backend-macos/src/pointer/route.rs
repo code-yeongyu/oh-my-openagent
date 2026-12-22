@@ -27,6 +27,9 @@ const TITLE_BAR: Refusal = Refusal::new(
     Reason::ProviderSelfActivates,
 );
 const COVERED: Refusal = Refusal::new(EngineCode::BackgroundUnavailable, Reason::MultiWindow);
+/// Delivery to another Space is UNMEASURED (`probes/macos-spi.tsv:post-to-pid-off-space`), so it is
+/// refused; the row's next call is a foreground click.
+const OTHER_SPACE: Refusal = Refusal::new(EngineCode::BackgroundUnavailable, Reason::PointerHw);
 /// No measured wheel recipe: `probes/macos-spi.tsv:wheel-textedit` and its siblings.
 const WHEEL: Refusal = Refusal::new(EngineCode::BackgroundUnavailable, Reason::PointerHw);
 const NOT_POINTER: Refusal = Refusal::new(EngineCode::Internal, Reason::InputUnsupported);
@@ -199,6 +202,9 @@ impl<O: PointerOs> BackgroundPointer<O> {
     fn admit(&self, to: &Address<'_>, at: Point) -> BackendResult<Target> {
         let windows = self.os.windows()?;
         let window = find(&windows, to.window)?;
+        if !on_this_space(to.placement, window) {
+            return Err(OTHER_SPACE);
+        }
         let target = Target {
             number: window.number,
             pid: window.pid,
@@ -241,6 +247,15 @@ impl<O: PointerOs> Holds for BackgroundPointer<O> {
             // A receiver that stopped listening has already given up on this stop.
             let _ = done.send(());
         }
+    }
+}
+
+/// Without a known placement, only a window the server shows is on the current Space.
+const fn on_this_space(placement: Placement, window: &CgWindow) -> bool {
+    match placement {
+        Placement::Current => true,
+        Placement::Other => false,
+        Placement::Unknown => window.on_screen,
     }
 }
 

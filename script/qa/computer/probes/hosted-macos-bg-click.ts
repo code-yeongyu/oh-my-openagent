@@ -120,6 +120,8 @@ async function main(): Promise<number> {
     const dual = pidPostArgs({ fixture: { ...fixture, ...empty }, frame }, "stamped-dual", 8_530_000)
     legs.push(gradeDualControl(await observe(invoke, near, other, empty, 8_530_000, () => invoke(dual))))
 
+    // The route refuses another Space while P2 has not confirmed it. Once P2 confirms, this leg fails on that
+    // refusal until it is lifted.
     const gate = offSpaceGate(readFileSync(ledger, "utf8"), image)
     if (gate.open) {
       const order = join(scratch, "space.order")
