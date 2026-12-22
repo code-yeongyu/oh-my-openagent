@@ -471,6 +471,17 @@
       "description": "Host-owned eval admission validates replay sequence and target resolution before committing or releasing a foreground lease"
     },
     {
+      "id": "computer-windows-capture-lifecycle",
+      "spec": "specs/tla/computer-windows-capture-lifecycle.tla.ts",
+      "watch": [
+        "crates/omo-computer-backend-win32/src/capture/device.rs",
+        "crates/omo-computer-backend-win32/src/capture/tests/device.rs",
+        "crates/omo-computer-backend-win32/src/capture/os/mod.rs",
+        "crates/omo-computer-backend-win32/src/capture/os/wgc.rs"
+      ],
+      "description": "Windows capture replaces a faulted Direct3D device and closes every capture session it opens"
+    },
+    {
       "id": "ulw-loop-continuation-steer",
       "spec": "specs/tla/ulw-loop-continuation-steer.tla.ts",
       "watch": [

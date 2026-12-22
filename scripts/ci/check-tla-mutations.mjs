@@ -435,6 +435,15 @@ const faults = {
       "liveness-violation",
     ],
   ],
+  "computer-windows-capture-lifecycle": [
+    [
+      '  slot = "none"\n  held = "none"\n  sessionOpen = false\n  lastFaulted = true',
+      '  slot = held\n  held = "none"\n  sessionOpen = false\n  lastFaulted = true',
+      "aFaultedDeviceIsNeverReused",
+      "start",
+    ],
+    ["  sessionOpen = false\n  lastFaulted = true", "  lastFaulted = true", "noSessionOutlivesItsCapture", "fault"],
+  ],
   "computer-eval-admission-replay": [
     [
       "  if (seq <= highWater) return",

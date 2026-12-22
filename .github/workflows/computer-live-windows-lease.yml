@@ -18,6 +18,11 @@ on:
         type: boolean
         required: true
         default: false
+      run_capture:
+        description: Run the capture-marker-pixels and capture-session0-refused legs on windows-latest only
+        type: boolean
+        required: true
+        default: false
 
 permissions:
   contents: read
@@ -227,3 +232,81 @@ jobs:
             cat "$RUNNER_TEMP"/input-guard-*.log 2>/dev/null | grep -E '^LEG |UNMEASURED' | sed 's/^/- /' \
               || echo 'UNMEASURED: the legs printed no row.'
           } >> "$GITHUB_STEP_SUMMARY"
+
+  capture:
+    if: inputs.run_capture
+    runs-on: windows-latest
+    timeout-minutes: 20
+    env:
+      GUARD: ./script/qa/computer/pool/windows-placement-reader-guard.sh
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          persist-credentials: false
+      - name: Setup Rust
+        shell: bash
+        run: |
+          set -euo pipefail
+          toolchain=$(sed -n 's/^channel *= *"\(.*\)"/\1/p' rust-toolchain.toml)
+          rustup toolchain install "$toolchain" --profile minimal
+          rustup target add x86_64-pc-windows-msvc
+      - name: Build the capture legs
+        id: build
+        shell: bash
+        run: |
+          set -euo pipefail
+          cargo test -p omo-computer-backend-win32 --test capture_live \
+            --target x86_64-pc-windows-msvc --locked --no-run --message-format=json >"$RUNNER_TEMP/build.jsonl"
+          legs=$(jq -r 'select(.target.name? == "capture_live") | .executable // empty' "$RUNNER_TEMP/build.jsonl")
+          cp "$legs" "$RUNNER_TEMP/capture-live.exe"
+      # A single test prints its name after its rows only when libtest runs more than one thread.
+      - name: capture-marker-pixels
+        shell: bash
+        run: |
+          set -euo pipefail
+          log="$RUNNER_TEMP/capture-marker-pixels.log"
+          "$RUNNER_TEMP/capture-live.exe" --ignored --exact capture_marker_pixels \
+            --nocapture --test-threads=2 2>&1 | tee "$log"
+          "$GUARD" "$log" capture_marker_pixels
+      # A scheduled task of the SYSTEM account runs in Session 0.
+      - name: Run capture-session0-refused as SYSTEM
+        if: ${{ !cancelled() && steps.build.outcome == 'success' }}
+        shell: powershell
+        run: |
+          $ErrorActionPreference = 'Stop'
+          $log = Join-Path $env:RUNNER_TEMP 'capture-session0-refused.log'
+          $script = Join-Path $env:RUNNER_TEMP 'session0.cmd'
+          Set-Content -Encoding ascii $script @(
+            '@echo off'
+            "`"$env:RUNNER_TEMP\capture-live.exe`" --ignored --exact capture_session0_refused --nocapture --test-threads=2 > `"$log`" 2>&1"
+            "echo done > `"$env:RUNNER_TEMP\session0.done`""
+          )
+          $watcher = New-Object IO.FileSystemWatcher $env:RUNNER_TEMP, 'session0.done'
+          Register-ObjectEvent $watcher Created -SourceIdentifier session0
+          $watcher.EnableRaisingEvents = $true
+          $action = New-ScheduledTaskAction -Execute 'cmd.exe' -Argument "/c `"$script`""
+          Register-ScheduledTask -TaskName omo-capture-session0 -Action $action -User 'NT AUTHORITY\SYSTEM' | Out-Null
+          try {
+            Start-ScheduledTask -TaskName omo-capture-session0
+            if ($null -eq (Wait-Event -SourceIdentifier session0 -Timeout 300)) { throw 'the Session 0 task did not finish' }
+          } finally {
+            Unregister-ScheduledTask -TaskName omo-capture-session0 -Confirm:$false
+          }
+      - name: capture-session0-refused
+        if: ${{ !cancelled() && steps.build.outcome == 'success' }}
+        shell: bash
+        run: |
+          set -euo pipefail
+          log="$RUNNER_TEMP/capture-session0-refused.log"
+          cat "$log"
+          "$GUARD" "$log" capture_session0_refused
+      - name: Write job summary
+        if: always()
+        shell: bash
+        run: |
+          {
+            echo "### Windows capture legs at $GITHUB_SHA: ${{ job.status }}"
+            for leg in capture-marker-pixels capture-session0-refused; do
+              grep -h "^LEG $leg " "$RUNNER_TEMP/$leg.log" | sed 's/^/- /' || echo "- UNMEASURED: $leg printed no row"
+            done
+          } >>"$GITHUB_STEP_SUMMARY"
