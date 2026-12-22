@@ -185,23 +185,21 @@ describe("resolveActualContextLimit", () => {
     "claude-opus-5-fast",
     "claude-opus-5-5",
     "claude-opus-5.5",
-    "claude-opus-5-6",
-    "claude-opus-5.6",
     "anthropic/claude-opus-5",
     "anthropic/claude-opus-5-fast",
-    "anthropic/claude-opus-5.6",
+    "anthropic/claude-opus-5.5",
     "claude-opus-5@default",
-    "claude-opus-5-6@default",
+    "claude-opus-5-5@default",
     "anthropic.claude-opus-5",
     "us.anthropic.claude-opus-5",
-    "eu.anthropic.claude-opus-5-6",
-    "global.anthropic.claude-opus-5-6",
+    "eu.anthropic.claude-opus-5-5",
+    "global.anthropic.claude-opus-5-5",
     "jp.anthropic.claude-opus-5",
-    "au.anthropic.claude-opus-5-6",
+    "au.anthropic.claude-opus-5-5",
     "claude-opus-5-20261001",
     "claude-opus-5-fast-20261001",
-    "claude-opus-5-6-20261001",
-    "anthropic/claude-opus-5-6-20261001",
+    "claude-opus-5-5-20261001",
+    "anthropic/claude-opus-5-5-20261001",
   ] as const
 
   for (const providerID of ["anthropic", "google-vertex-anthropic", "aws-bedrock-anthropic"]) {
@@ -234,7 +232,7 @@ describe("resolveActualContextLimit", () => {
     }
   }
 
-  for (const modelID of ["claude-opus-5-7", "claude-opus-5-fastest", "claude-opus-5-5-202610"]) {
+  for (const modelID of ["claude-opus-5-6", "claude-opus-5-fastest", "claude-opus-5-5-202610"]) {
     it(`keeps the default for unsupported Opus ID ${modelID}`, () => {
       delete process.env[ANTHROPIC_CONTEXT_ENV_KEY]
       delete process.env[VERTEX_CONTEXT_ENV_KEY]

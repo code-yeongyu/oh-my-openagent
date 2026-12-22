@@ -61,7 +61,7 @@ describe("model fallback hook", () => {
 
     expect(output.message["model"]).toEqual({
       providerID: "anthropic",
-      modelID: "claude-opus-5-6",
+      modelID: "claude-opus-5-5",
     })
   })
 
@@ -96,7 +96,7 @@ describe("model fallback hook", () => {
 
     expect(firstOutput.message["model"]).toEqual({
       providerID: "anthropic",
-      modelID: "claude-opus-5-6",
+      modelID: "claude-opus-5-5",
     })
 
     expect(
@@ -112,10 +112,10 @@ describe("model fallback hook", () => {
     await hook["chat.message"]?.({ sessionID }, secondOutput)
 
     expect(secondOutput.message["model"]).toEqual({
-      providerID: "anthropic",
-      modelID: "claude-opus-5-5",
+      providerID: "opencode-go",
+      modelID: "kimi-k3.1-pro",
     })
-    expect(secondOutput.message["variant"]).toBe("max")
+    expect(secondOutput.message["variant"]).toBeUndefined()
   })
 
   test("does not re-arm fallback when one is already pending", () => {

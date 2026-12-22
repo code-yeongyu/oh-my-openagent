@@ -35,16 +35,10 @@ export const SCENARIOS = {
   },
   "daily-normal-opus": {
     omoConfig: { model_profile: "daily-normal" },
-    mockModels: ["mock-1", "claude-opus-5-6"],
+    mockModels: ["mock-1", "claude-opus-5-5"],
     cliModel: undefined,
     registerProviders: ["anthropic"],
-    expect: { model: "claude-opus-5-6", provider: "anthropic", notice: APPLIED_TYPE, thinking: "medium" },
-  },
-  "daily-heavy-opus": {
-    omoConfig: { model_profile: "daily-heavy" },
-    mockModels: ["mock-1", "claude-opus-5-6", "claude-fable-5-2"],
-    registerProviders: ["anthropic"],
-    expect: { model: "claude-opus-5-6", provider: "anthropic", notice: APPLIED_TYPE, thinking: "xhigh" },
+    expect: { model: "claude-opus-5-5", provider: "anthropic", notice: APPLIED_TYPE, thinking: "medium" },
   },
   "daily-heavy-fable": {
     omoConfig: { model_profile: "daily-heavy" },
@@ -138,7 +132,7 @@ export const SCENARIOS = {
   },
   "unset-skips-gateway": {
     omoConfig: {},
-    mockModels: ["mock-1", "anthropic/claude-opus-5-6", "kimi-k3.1-pro"],
+    mockModels: ["mock-1", "anthropic/claude-opus-5-5", "kimi-k3.1-pro"],
     cliModel: undefined,
     registerProviders: ["opengateway", "kimi-coding"],
     expect: { model: "kimi-k3.1-pro", provider: "kimi-coding", notice: APPLIED_TYPE, thinking: "max" },
@@ -252,7 +246,7 @@ export const SCENARIOS = {
   },
   "resume-keeps-session-model": {
     omoConfig: { model_profile: "daily-normal" },
-    mockModels: ["mock-1", "claude-opus-5-6"],
+    mockModels: ["mock-1", "claude-opus-5-5"],
     cliModel: "mock-1",
     resumeRun: true,
     expect: { model: "mock-1", notice: null },
@@ -275,7 +269,7 @@ export const SCENARIOS = {
         },
       },
     },
-    mockModels: ["mock-1", "claude-opus-5-6", "kimi-k3"],
+    mockModels: ["mock-1", "claude-opus-5-5", "kimi-k3"],
     registerProviders: ["anthropic-subscription", "kimi-coding"],
     expect: {
       model: "kimi-k3",
@@ -287,14 +281,14 @@ export const SCENARIOS = {
   },
   "cli-model-wins": {
     omoConfig: { model_profile: "daily-normal" },
-    mockModels: ["mock-1", "claude-opus-5-6"],
+    mockModels: ["mock-1", "claude-opus-5-5"],
     cliModel: "mock-1",
     cliThinking: "low",
     expect: { model: "mock-1", notice: null, thinking: "low" },
   },
   // senpi's recommended-models builtin switches only away from an implicit start that is off its
   // ladder, so no listed provider may serve its engine provider default (anthropic's is
-  // claude-opus-5-6): the session starts first-available on mock-1, the builtin switches to its
+  // claude-opus-5-5): the session starts first-available on mock-1, the builtin switches to its
   // claude-fable-5-2 xhigh rung, and Daily · Normal then wins with claude-fable-5-2 medium (#9238, #13547).
   "lane-beats-recommended-models": {
     omoConfig: { model_profile: "daily-normal" },
@@ -318,7 +312,7 @@ export const SCENARIOS = {
   // sandbox's stored credential, expired so the engine has to refresh it.
   "unset-rejected-login-falls-back": {
     omoConfig: {},
-    mockModels: ["mock-1", "claude-opus-5-6", "kimi-k3.1-pro"],
+    mockModels: ["mock-1", "claude-opus-5-5", "kimi-k3.1-pro"],
     registerProviders: ["anthropic", "kimi-coding"],
     oauthProviders: ["anthropic"],
     authJson: { anthropic: { type: "oauth", access: "stale-access", refresh: REJECTED_REFRESH_TOKEN, expires: 0 } },
@@ -327,7 +321,7 @@ export const SCENARIOS = {
       provider: "kimi-coding",
       notice: APPLIED_TYPE,
       thinking: "max",
-      authFailed: [{ provider: "anthropic", model: "claude-opus-5-6", reason: "refresh" }],
+      authFailed: [{ provider: "anthropic", model: "claude-opus-5-5", reason: "refresh" }],
     },
   },
   // A ChatGPT subscription login whose refresh fails transiently at session start (the fixture
@@ -355,7 +349,7 @@ export const SCENARIOS = {
   // rejection reads as a credential-scoped failure to senpi's pool classifier, like a revoked key).
   "unset-pooled-login-sibling-account": {
     omoConfig: {},
-    mockModels: ["mock-1", "claude-opus-5-6", "kimi-k3.1-pro"],
+    mockModels: ["mock-1", "claude-opus-5-5", "kimi-k3.1-pro"],
     registerProviders: ["anthropic", "kimi-coding"],
     oauthProviders: ["anthropic"],
     authJson: {
@@ -371,7 +365,7 @@ export const SCENARIOS = {
       },
     },
     expect: {
-      model: "claude-opus-5-6",
+      model: "claude-opus-5-5",
       provider: "anthropic",
       notice: APPLIED_TYPE,
       thinking: "medium",

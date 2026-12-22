@@ -70,13 +70,9 @@ describe("generateModelConfig", () => {
       )
       expect(unsupportedEntries).toEqual([])
       expect(result.agents?.momus).toEqual({
-        model: "github-copilot/claude-opus-5.6",
+        model: "github-copilot/claude-opus-5.5",
         variant: "max",
         fallback_models: [
-          {
-            model: "github-copilot/claude-opus-5.5",
-            variant: "max",
-          },
           {
             model: "github-copilot/gemini-3.1-pro-preview",
             variant: "high",
@@ -223,7 +219,7 @@ describe("generateModelConfig", () => {
       const result = generateModelConfig(config)
 
       // #then
-      expect(result.agents?.sisyphus?.model).toBe("anthropic/claude-opus-5-6")
+      expect(result.agents?.sisyphus?.model).toBe("anthropic/claude-opus-5-5")
     })
 
     test("Sisyphus is created when multiple fallback providers are available", () => {
@@ -240,7 +236,7 @@ describe("generateModelConfig", () => {
       const result = generateModelConfig(config)
 
       // #then
-      expect(result.agents?.sisyphus?.model).toBe("anthropic/claude-opus-5-6")
+      expect(result.agents?.sisyphus?.model).toBe("anthropic/claude-opus-5-5")
     })
 
     test("Sisyphus resolves to gpt-5.6-sol medium when only OpenAI is available", () => {

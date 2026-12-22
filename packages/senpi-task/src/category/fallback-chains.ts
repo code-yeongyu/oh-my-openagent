@@ -1,8 +1,6 @@
 import type { DelegateFallbackEntry } from "@oh-my-opencode/delegate-core"
 import { LATEST_MODEL_BY_FAMILY } from "@oh-my-opencode/model-core/latest-models"
 
-const CLAUDE_PROVIDERS = ["anthropic-subscription", "anthropic", "anthropic-api", "github-copilot", "opencode"]
-
 // Source of truth mirrored from packages/model-core/src/category-model-requirements.ts.
 // senpi-only differences (model-core/omo-opencode carry neither; the OpenCode and Codex editions have
 // no such providers):
@@ -33,23 +31,18 @@ const CLAUDE_PROVIDERS = ["anthropic-subscription", "anthropic", "anthropic-api"
 export const CATEGORY_FALLBACK_CHAINS: Readonly<Record<string, readonly DelegateFallbackEntry[]>> = {
   "visual-engineering": [
     {
-      providers: CLAUDE_PROVIDERS,
+      providers: ["anthropic-subscription", "anthropic", "anthropic-api", "github-copilot", "opencode"],
       model: LATEST_MODEL_BY_FAMILY.claudeFable,
       variant: "max",
     },
     {
-      providers: CLAUDE_PROVIDERS,
+      providers: ["anthropic-subscription", "anthropic", "anthropic-api", "github-copilot", "opencode"],
       model: "claude-fable-5-1",
       variant: "max",
     },
     {
-      providers: CLAUDE_PROVIDERS,
+      providers: ["anthropic-subscription", "anthropic", "anthropic-api", "github-copilot", "opencode"],
       model: LATEST_MODEL_BY_FAMILY.claudeOpus,
-      variant: "max",
-    },
-    {
-      providers: CLAUDE_PROVIDERS,
-      model: "claude-opus-5-5",
       variant: "max",
     },
     {
@@ -60,12 +53,12 @@ export const CATEGORY_FALLBACK_CHAINS: Readonly<Record<string, readonly Delegate
   ],
   architect: [
     {
-      providers: CLAUDE_PROVIDERS,
+      providers: ["anthropic-subscription", "anthropic", "anthropic-api", "github-copilot", "opencode"],
       model: LATEST_MODEL_BY_FAMILY.claudeFable,
       variant: "xhigh",
     },
     {
-      providers: CLAUDE_PROVIDERS,
+      providers: ["anthropic-subscription", "anthropic", "anthropic-api", "github-copilot", "opencode"],
       model: "claude-fable-5-1",
       variant: "xhigh",
     },
@@ -104,7 +97,7 @@ export const CATEGORY_FALLBACK_CHAINS: Readonly<Record<string, readonly Delegate
   ],
   "unspecified-low": [
     {
-      providers: CLAUDE_PROVIDERS,
+      providers: ["anthropic-subscription", "anthropic", "anthropic-api", "github-copilot", "opencode"],
       model: LATEST_MODEL_BY_FAMILY.claudeSonnet,
       variant: "medium",
     },
@@ -122,7 +115,7 @@ export const CATEGORY_FALLBACK_CHAINS: Readonly<Record<string, readonly Delegate
       variant: "medium",
     },
     {
-      providers: CLAUDE_PROVIDERS,
+      providers: ["anthropic-subscription", "anthropic", "anthropic-api", "github-copilot", "opencode"],
       model: "claude-sonnet-5",
       variant: "low",
     },
@@ -133,13 +126,8 @@ export const CATEGORY_FALLBACK_CHAINS: Readonly<Record<string, readonly Delegate
   ],
   "unspecified-high": [
     {
-      providers: CLAUDE_PROVIDERS,
+      providers: ["anthropic-subscription", "anthropic", "anthropic-api", "github-copilot", "opencode"],
       model: LATEST_MODEL_BY_FAMILY.claudeOpus,
-      variant: "medium",
-    },
-    {
-      providers: CLAUDE_PROVIDERS,
-      model: "claude-opus-5-5",
       variant: "medium",
     },
     { providers: ["zai", "zai-coding-cn", "opencode-go"], model: LATEST_MODEL_BY_FAMILY.glm, variant: "max" },
