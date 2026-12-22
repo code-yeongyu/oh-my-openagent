@@ -48,6 +48,7 @@ async function subject({ failsToStart = false, runtimeDir = "" } = {}) {
         seen.push(await grants())
         return []
       },
+      appInFront: async () => undefined,
       grantForeground: async () => {},
       userMessage: async () => {},
       releaseDesktop: async () => {},

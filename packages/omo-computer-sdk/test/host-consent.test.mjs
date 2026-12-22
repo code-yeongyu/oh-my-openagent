@@ -63,7 +63,7 @@ async function session(rules) {
     look: () =>
       runtime.dispatch("k", { action: "call", chain: [{ method: "observe", args: ["1"] }] }, never, lifetimes),
     /** Input past the host, to see what the engine itself says. */
-    past: (text) => desktop.engine.request({ method: "typeText", params: { target: "1", text } }),
+    past: (text, target = "1") => desktop.engine.request({ method: "typeText", params: { target, text } }),
     delivered: () => desktop.delivered(),
     left: () => readdir(directory),
   }
@@ -93,6 +93,19 @@ test("one answer lets input through for one run, and then the engine refuses it"
   await expect(past("late")).rejects.toMatchObject({ code: "ControlRequired" })
   await look()
   await type("three")
+  expect(asked).toHaveLength(2)
+  expect(await delivered()).toEqual(["text one", "text two", "text three"])
+})
+
+test("the screen is taken with an answer of its own that names the app in front, for one run", async () => {
+  const { runtime, asked, look, type, past, delivered } = await session({ computer: "allow" })
+  await type("one", "desktop")
+  await type("two", "desktop")
+  expect(asked).toEqual([expect.stringContaining("Notes")])
+  await runtime.endWork()
+  await expect(past("late", "desktop")).rejects.toMatchObject({ code: "ControlRequired" })
+  await look()
+  await type("three", "desktop")
   expect(asked).toHaveLength(2)
   expect(await delivered()).toEqual(["text one", "text two", "text three"])
 })

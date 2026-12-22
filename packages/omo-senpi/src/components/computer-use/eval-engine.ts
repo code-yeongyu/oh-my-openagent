@@ -9,7 +9,7 @@ import {
   type LaunchOptions,
   NOT_SENT,
 } from "@oh-my-opencode/omo-computer-sdk"
-import { callTier, createComputerTools, failedReceipt } from "@oh-my-opencode/omo-computer-tool"
+import { callNeeds, createComputerTools, failedReceipt } from "@oh-my-opencode/omo-computer-tool"
 import { type ComputerModel, usesCoordinateSafeImageSizing } from "@oh-my-opencode/senpi-desktop-tool"
 import type { ComputerHostContext, ComputerSettings } from "@oh-my-opencode/senpi-desktop-tool/registration"
 
@@ -19,8 +19,10 @@ import { type ConsentDecisions, handOverConsent } from "./consent-file"
 import { CONTROL_CONFIRM_TIMEOUT_MS } from "./control-confirm"
 import { type CellLifetimes, DesktopUsers } from "./desktop-users"
 import { EngineConsent } from "./engine-consent"
+import { ForegroundApproval } from "./foreground-approval"
 import { computerRules, type PermissionSource } from "./permission-rules"
 import { RunApprovals } from "./run-approvals"
+import { type CallReceipt, RefusalNotices, tookScreenBack, userStopped } from "./user-stop"
 
 /** What one binding call may return, less the bridge's own envelope: it refuses more, and the receipt with it. */
 const MAX_RESULT_BYTES = 1024 * 1024 - 4096
@@ -91,15 +93,10 @@ function launchOptions(
 }
 
 /** Whether the call may have left a lease behind: it says so, or it failed and cannot rule it out. */
-function mayUseForeground(receipt: Awaited<ReturnType<EvalSession["tools"]["dispatch"]>>): boolean {
+function mayUseForeground(receipt: CallReceipt): boolean {
   if ("failure" in receipt) return true
   // A picture is a read, and carries no reports.
   return "reports" in receipt && receipt.reports.some(({ route }) => route === "foreground_hid")
-}
-
-/** Whether the user stopped the agent, with Escape or for an app, while or before this call ran. */
-function userStopped(receipt: Awaited<ReturnType<EvalSession["tools"]["dispatch"]>>): boolean {
-  return "failure" in receipt && receipt.failure.reason === "user_stopped"
 }
 
 /** What the computer needs of its Senpi session. */
@@ -141,6 +138,7 @@ export function createComputerEvalRuntime(
   /** The one way the foreground is given up. The engine makes one release of all that come together. */
   async function release(): Promise<void> {
     users.clear()
+    screen.end()
     await current?.engine.releaseDesktop()
   }
 
@@ -154,8 +152,16 @@ export function createComputerEvalRuntime(
   const approvals = new RunApprovals(
     () => computerRules(permissions),
     ask,
-    () => void tellEngine(),
+    () => {
+      void tellEngine()
+      const wasGiven = screen.isGiven
+      screen.end()
+      // The kernels that used the screen still count: what they left goes back as well when they end.
+      if (wasGiven) void current?.engine.releaseDesktop()
+    },
   )
+  const screen = new ForegroundApproval(ask)
+  const notices = new RefusalNotices(warnUser)
 
   function decisions(): ConsentDecisions {
     const { enabled, stopHotkey } = settings
@@ -213,13 +219,18 @@ export function createComputerEvalRuntime(
       try {
         // A rule the user took back also ends what an earlier call left, whatever becomes of this one.
         await tellEngine()
-        await approvals.admit(callTier(input), signal, lifetimes)
-        usedForeground = true
-        const { consent, tools } = await session(signal)
+        const needs = callNeeds(input)
+        await approvals.admit(needs.tier, signal, lifetimes)
+        const { consent, engine, tools } = await session(signal)
         await consent.follow(decisions())
+        if (needs.foreground) await screen.take(engine, signal)
+        usedForeground = true
         const receipt = await tools.dispatch(toolCallId, input, signal)
         usedForeground = mayUseForeground(receipt)
-        if (userStopped(receipt)) {
+        notices.see(receipt)
+        const isStopped = userStopped(receipt)
+        if (isStopped || (needs.foreground && tookScreenBack(receipt))) screen.stop()
+        if (isStopped) {
           approvals.stop()
           await tellEngine()
         }
@@ -234,6 +245,7 @@ export function createComputerEvalRuntime(
     /** The user wrote: what they stopped earlier may be asked for again. An engine that starts later knows no stop. */
     async userMessage(): Promise<void> {
       approvals.reopen()
+      screen.reopen()
       await current?.engine.userMessage().catch((error: unknown) => {
         log.warn("Computer use could not pass on the user's message. An earlier stop stays in force.", error)
       })
@@ -246,15 +258,16 @@ export function createComputerEvalRuntime(
     async endWork(): Promise<void> {
       cancelRunning("The run is over")
       approvals.end()
-      await tellEngine()
+      notices.runEnded()
       current?.tools.dropApps()
-      await release()
+      await Promise.all([tellEngine(), release()])
     },
     enginePid: () => current?.engine.pid,
     /** Cancels what runs, then ends the engine. The next call starts another. */
     async close(): Promise<void> {
       cancelRunning("Computer use was turned off")
       approvals.end()
+      screen.end()
       await starting?.catch(() => undefined)
       users.clear()
       // The engine gives the desktop back before it exits, and its exit says when it could not.

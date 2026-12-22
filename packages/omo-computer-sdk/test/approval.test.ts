@@ -60,6 +60,13 @@ test("an approval whose run ended before it was sent is not given", async () => 
   await expect(engine.request(type("late"))).rejects.toMatchObject({ code: "ControlRequired" })
 })
 
+test("the app in front is the one whose window has the keyboard", async () => {
+  expect(await (await desktop()).engine.appInFront()).toBe("Notes")
+  const bare = await realEngine(binary, { extra: { windows: [], ax: {} } })
+  cleanups.push(bare.dispose)
+  expect(await bare.engine.appInFront()).toBeUndefined()
+})
+
 test("the user's message approves nothing by itself", async () => {
   const { engine, delivered } = await desktop()
   await engine.userMessage()

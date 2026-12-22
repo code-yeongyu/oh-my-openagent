@@ -1,7 +1,7 @@
 import { EngineRefusal, type FakeEngine } from "@oh-my-opencode/omo-computer-sdk"
 import { expect, test } from "vitest"
 
-import { callTier, createComputerTools } from "../src/index.ts"
+import { callNeeds, createComputerTools } from "../src/index.ts"
 
 function fixture() {
   const sent: string[] = []
@@ -41,7 +41,17 @@ test.each([
   ["a batch that looks", { action: "batch", target: "101", actions: [{ action: "screenshot" }] }, "read"],
   ["a batch that types", { action: "batch", target: "101", actions: [{ action: "type", text: "a" }] }, "exec"],
 ])("the permission of %s", (_name, call, tier) => {
-  expect(callTier(call)).toBe(tier)
+  expect(callNeeds(call)).toEqual({ tier, foreground: false })
+})
+
+test.each([
+  ["input to the desktop", { action: "call", chain: [{ method: "type", args: ["Desktop", "a"] }] }, true],
+  ["input to a display", { action: "call", chain: [{ method: "click", args: ["display:1", 1, 1] }] }, true],
+  ["a batch without a target", { action: "batch", actions: [{ action: "press_key", chord: "a" }] }, true],
+  ["a look at the desktop", { action: "call", chain: [{ method: "screenshot" }] }, false],
+  ["input through an element", { action: "call", chain: [{ method: "ax.perform", args: ["s1:e1", "press"] }] }, false],
+])("whether %s takes the user's screen", (_name, call, foreground) => {
+  expect(callNeeds(call).foreground).toBe(foreground)
 })
 
 test("a malformed call has no permission to ask for", () => {
@@ -50,7 +60,7 @@ test("a malformed call has no permission to ask for", () => {
     { action: "batch", actions: [] },
     { action: "run", code: "1" },
   ]) {
-    expect(() => callTier(call)).toThrow(TypeError)
+    expect(() => callNeeds(call)).toThrow(TypeError)
   }
 })
 const text = `literal \${x} ' \` ; return 7`

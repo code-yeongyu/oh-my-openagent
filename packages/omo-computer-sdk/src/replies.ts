@@ -90,6 +90,14 @@ function isAppHandle(value: unknown): boolean {
   )
 }
 
+/** What the question for the foreground reads of a window. */
+export function isWindowList(value: unknown): value is readonly { readonly app: string; readonly focused: boolean }[] {
+  return (
+    Array.isArray(value) &&
+    value.every((window) => isFields(window) && typeof window.app === "string" && typeof window.focused === "boolean")
+  )
+}
+
 /** What the engine answers a request with. */
 export type Reply = Exclude<EngineLine, { kind: "notification" }>
 

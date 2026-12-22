@@ -1,6 +1,7 @@
 // The user's answer to one question of computer use ("until this task ends"), over two runs and two calls that may wait
 // for it together.
-// Models packages/omo-senpi/src/components/computer-use/run-question.ts and the ends in run-approvals.ts.
+// Models packages/omo-senpi/src/components/computer-use/run-question.ts and the ends in run-approvals.ts. For the
+// foreground the yes also goes to the engine (foreground-approval.ts), which holds it until the release.
 //
 // `yes` is the truth: the user allowed it in this run and has not stopped the agent since. `answer` is what the host
 // believes. A question taken off the screen can still be answered, because the click may already be on its way: `late`.
@@ -13,11 +14,14 @@ let isAsked = false
 let first = false
 let second = false
 let late = false
+/** The yes for the foreground: with the host, on its way to the engine, or held there. */
+let grant: "none" | "sending" | "held" = "none"
 
 let yes = false
 let isSilenced = false
 
 let sentWithoutAYes = false
+let usedScreenWithoutAYes = false
 let askedAfterAStop = false
 
 function ask(): void {
@@ -36,6 +40,7 @@ function forget(): void {
   withdraw()
   first = false
   second = false
+  grant = "none"
   answer = "none"
   yes = false
 }
@@ -92,6 +97,22 @@ export function sendInput(): void {
   if (!yes) sentWithoutAYes = true
 }
 
+export function sendGrant(): void {
+  if (answer !== "approved" || grant !== "none") return
+  grant = "sending"
+}
+
+export function engineTakesGrant(): void {
+  if (grant !== "sending") return
+  grant = "held"
+}
+
+/** The engine lets input into the foreground by what it holds, whatever the host believes. */
+export function useScreen(): void {
+  if (grant !== "held") return
+  if (!yes) usedScreenWithoutAYes = true
+}
+
 /** The run's end, an interrupt, a changed rule and the end of the session. */
 export function runEnds(): void {
   if (run === 2) return
@@ -113,6 +134,8 @@ export function userWrites(): void {
 }
 
 export const noInputWithoutAYesInThisRun = () => !sentWithoutAYes
+
+export const theScreenIsNotUsedWithoutAYesInThisRun = () => !usedScreenWithoutAYes
 
 export const nothingIsAskedAfterAStop = () => !askedAfterAStop
 

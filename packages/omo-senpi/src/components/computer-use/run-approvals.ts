@@ -49,18 +49,18 @@ export class RunApprovals {
   readonly #questions: Readonly<Record<Tier, RunQuestion>>
   readonly #watched = new WeakSet<AbortSignal>()
   /** The rules the answers were given under. */
-  #under = ""
+  #under: string | undefined
 
-  readonly #onInterrupt: () => void
+  readonly #onEnd: () => void
 
-  /** `onInterrupt` hears of the one end that no call of the owner causes. */
+  /** `onEnd` hears of the ends that the owner does not cause: an interrupt and a changed rule. */
   constructor(
     rules: () => ComputerRules,
     ask: (question: UserQuestion, signal: AbortSignal) => Promise<boolean>,
-    onInterrupt: () => void,
+    onEnd: () => void,
   ) {
     this.#rules = rules
-    this.#onInterrupt = onInterrupt
+    this.#onEnd = onEnd
     this.#questions = {
       read: new RunQuestion((signal) => ask(QUESTIONS.read, signal)),
       exec: new RunQuestion((signal) => ask(QUESTIONS.exec, signal)),
@@ -71,8 +71,12 @@ export class RunApprovals {
   permissions(): ComputerRules {
     const rules = this.#rules()
     const under = JSON.stringify(rules)
-    if (under !== this.#under) this.end()
+    const isChanged = this.#under !== undefined && under !== this.#under
     this.#under = under
+    if (isChanged) {
+      this.end()
+      this.#onEnd()
+    }
     const decide = (tier: Tier) => (rules[tier] === "ask" && this.#questions[tier].isApproved ? "allow" : rules[tier])
     return { read: decide("read"), exec: decide("exec") }
   }
@@ -102,7 +106,7 @@ export class RunApprovals {
     const ended = () => {
       if (TASK_GOES_ON.has(lifetime.reason)) return
       this.end()
-      this.#onInterrupt()
+      this.#onEnd()
     }
     lifetime.addEventListener("abort", ended, { once: true })
   }

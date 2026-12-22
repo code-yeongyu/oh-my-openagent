@@ -1,0 +1,284 @@
+import { describe, expect, test } from "bun:test"
+import { cancelled, type ChildEngine, NOT_SENT } from "@oh-my-opencode/omo-computer-sdk"
+import { resolveComputerSettings } from "@oh-my-opencode/senpi-desktop-tool"
+
+import { HOST_CONTEXT, noConsentFile } from "./eval-binding.test-support"
+import { createComputerEvalRuntime } from "./eval-engine"
+
+const never = new AbortController().signal
+const type = (target: string, text = "a") => ({ action: "call", chain: [{ method: "type", args: [target, text] }] })
+const desktop = type("desktop")
+const look = { action: "call", chain: [{ method: "observe", args: ["desktop"] }] }
+
+function cellOf() {
+  const cell = new AbortController()
+  const kernel = new AbortController()
+  return {
+    cell,
+    kernel,
+    lifetimes: { cell: cell.signal, turn: never, kernel: kernel.signal, context: never, session: never },
+  }
+}
+
+interface Script {
+  readonly app?: string | undefined
+  readonly rule?: string
+  readonly hasUI?: boolean
+}
+
+/** A user who may use input without a question, and an engine that notes every word about the foreground. */
+function subject({ app = "Notes", rule = "allow", hasUI = true }: Script = {}) {
+  const rules: { computer?: unknown } = { computer: rule }
+  const asked: { title: string; body: string; answer: (yes: boolean) => void; signal: AbortSignal }[] = []
+  const log: string[] = []
+  const told: string[] = []
+  const approvals: { reason: string; confirmationId?: string | null }[] = []
+  let onAsked = () => {}
+  let refusal: object | undefined
+  let exit = () => {}
+  let onGrant = async () => {}
+  let onNaming = async (): Promise<string | undefined> => app
+  const runtime = createComputerEvalRuntime(
+    resolveComputerSettings({ enginePath: "/engine" }),
+    {
+      model: () => undefined,
+      warnUser: (message) => void told.push(message),
+      log: { warn: () => {} },
+      permissions: {
+        getSettings: () => ({ permission: rules }),
+        getPermissionPreset: () => "full-access",
+        getFlag: () => undefined,
+      },
+      context: () => ({
+        ...HOST_CONTEXT,
+        hasUI,
+        ui: {
+          confirm: (title: string, body: string, options?: { signal?: AbortSignal }) =>
+            new Promise<boolean>((answer) => {
+              asked.push({ title, body, answer, signal: options?.signal ?? never })
+              onAsked()
+            }),
+        },
+      }),
+    },
+    async (): Promise<ChildEngine> => {
+      const exited = Promise.withResolvers<void>()
+      exit = exited.resolve
+      return {
+        backend: "child",
+        pid: 1,
+        exited: exited.promise,
+        appInFront: () => onNaming(),
+        async request(step) {
+          if (step.method !== "typeText") return JSON.parse('{"generation":1,"cuts":[]}')
+          log.push(`type ${step.params.target}`)
+          if (refusal !== undefined) throw Object.assign(new Error("refused"), refusal)
+          const route = step.params.target === "desktop" ? "foreground_hid" : "background_window"
+          const disposition = { delivery: "delivered_unverified", retry: "unsafe" }
+          return JSON.parse(JSON.stringify({ auditIds: ["a"], disposition, effect: "unverifiable", route }))
+        },
+        async grantForeground(approval, signal) {
+          await onGrant()
+          if (signal?.aborted) throw cancelled(signal, NOT_SENT)
+          approvals.push(approval)
+          log.push("grant")
+        },
+        userMessage: async () => {},
+        releaseDesktop: async () => void log.push("release"),
+        close: async () => exit(),
+      }
+    },
+    noConsentFile,
+  )
+  const call = (input: object = desktop, cell = cellOf()) => runtime.dispatch("k", input, never, cell.lifetimes)
+  const question = () => new Promise<void>((resolve) => (onAsked = resolve))
+  return {
+    runtime,
+    rules,
+    asked,
+    log,
+    told,
+    approvals,
+    call,
+    question,
+    exit: () => exit(),
+    refuses: (with_: object | undefined) => (refusal = with_),
+    naming: (step: typeof onNaming) => (onNaming = step),
+    granting: (step: () => Promise<void>) => (onGrant = step),
+    async answered(yes: boolean, cell = cellOf()) {
+      const shown = question()
+      const running = call(desktop, cell)
+      // A call that ends without a question must fail its test, not hang it.
+      await Promise.race([shown, running])
+      asked.at(-1)?.answer(yes)
+      return running
+    },
+  }
+}
+
+describe("input that takes the user's screen", () => {
+  test("asks with the name of the app in front, and the engine gets the approval before the input", async () => {
+    const user = subject()
+    await user.answered(true)
+    expect(user.asked[0]?.title).toContain("Notes")
+    expect(user.asked[0]?.body).toContain("Notes")
+    expect(user.log).toEqual(["grant", "type desktop"])
+    expect(user.approvals).toEqual([{ reason: expect.any(String), confirmationId: expect.any(String) }])
+  })
+
+  test("asks once in a run, and again in the next with an approval of its own", async () => {
+    const user = subject()
+    await user.answered(true)
+    await user.call()
+    expect(user.asked).toHaveLength(1)
+    await user.runtime.endWork()
+    await user.answered(true)
+    expect(user.log).toEqual(["grant", "type desktop", "type desktop", "release", "grant", "type desktop"])
+    expect(new Set(user.approvals.map(({ confirmationId }) => confirmationId)).size).toBe(2)
+  })
+
+  test("a no sends nothing and is not asked again in the run", async () => {
+    const user = subject()
+    expect(await user.answered(false)).toMatchObject({ failure: { code: "COMPUTER_NOT_ALLOWED", reason: "declined" } })
+    await user.call()
+    expect([user.asked.length, user.log]).toEqual([1, []])
+  })
+
+  test("without a screen to ask on it is a no, in full access too", async () => {
+    const user = subject({ hasUI: false })
+    expect(await user.call()).toMatchObject({ failure: { code: "COMPUTER_NOT_ALLOWED" } })
+    expect(user.log).toEqual([])
+  })
+
+  test("work in a window and looks at the desktop ask nothing", async () => {
+    const user = subject()
+    await user.call(type("1"))
+    await user.call(look)
+    expect(user.asked).toHaveLength(0)
+  })
+
+  test.each([
+    ["a display", type("display:1")],
+    ["a batch without a target", { action: "batch", actions: [{ action: "type", text: "a" }] }],
+  ])("%s is the user's screen as well", async (_name, input) => {
+    const user = subject({ hasUI: false })
+    expect(await user.call(input)).toMatchObject({ failure: { code: "COMPUTER_NOT_ALLOWED" } })
+  })
+
+  test("the permission for input is no approval of the screen: both are asked for", async () => {
+    const user = subject({ rule: "ask" })
+    const first = user.question()
+    const call = user.call()
+    await first
+    const second = user.question()
+    user.asked[0]?.answer(true)
+    await second
+    user.asked[1]?.answer(true)
+    await call
+    expect(user.log).toEqual(["grant", "type desktop"])
+    expect(user.asked[0]?.title).not.toBe(user.asked[1]?.title)
+  })
+
+  test("a grant the engine could not take is sent again without another question", async () => {
+    const user = subject()
+    user.granting(async () => {
+      throw Object.assign(new Error("lost"), { code: "COMPUTER_PROTOCOL_ERROR" })
+    })
+    expect(await user.answered(true)).toMatchObject({ failure: { code: "COMPUTER_PROTOCOL_ERROR" } })
+    user.granting(async () => {})
+    await user.call()
+    expect([user.asked.length, user.log]).toEqual([1, ["grant", "type desktop"]])
+  })
+
+  test("a question that never reached the user sends nothing and is asked by the next call", async () => {
+    const user = subject()
+    user.naming(async () => {
+      throw Object.assign(new Error("no list"), { code: "TransactionFailed" })
+    })
+    expect(await user.call()).toMatchObject({ failure: { code: "TransactionFailed" } })
+    user.naming(async () => "Notes")
+    await user.answered(true)
+    expect([user.asked.length, user.log]).toEqual([1, ["grant", "type desktop"]])
+  })
+
+  test("with nothing in front it still says that it takes the screen", async () => {
+    const user = subject({ app: undefined })
+    await user.answered(true)
+    expect(user.log).toEqual(["grant", "type desktop"])
+  })
+})
+
+describe("the approval of the screen ends", () => {
+  test("with the run, also between the yes and the engine", async () => {
+    const user = subject()
+    user.granting(() => user.runtime.endWork())
+    expect(await user.answered(true)).toMatchObject({ failure: { code: "COMPUTER_CANCELLED" } })
+    expect(user.log).toEqual(["release"])
+  })
+
+  test("with a cell that failed after it used the screen", async () => {
+    const user = subject()
+    const cell = cellOf()
+    await user.answered(true, cell)
+    cell.cell.abort("cell_error")
+    await user.answered(true)
+    expect(user.log).toEqual(["grant", "type desktop", "release", "grant", "type desktop"])
+  })
+
+  test("with an interrupt, also when no input has used it", async () => {
+    const user = subject()
+    const cell = cellOf()
+    user.refuses({ code: "TransactionFailed", reason: null })
+    await user.answered(true, cell)
+    user.refuses(undefined)
+    cell.cell.abort("interrupt")
+    await user.answered(true)
+    expect(user.asked).toHaveLength(2)
+  })
+
+  test("with its engine", async () => {
+    const user = subject()
+    await user.answered(true)
+    user.exit()
+    await user.answered(true)
+    expect(user.asked).toHaveLength(2)
+  })
+
+  test("with a changed rule", async () => {
+    const user = subject()
+    await user.answered(true)
+    user.rules.computer = { read: "deny", exec: "allow" }
+    await user.answered(true)
+    expect(user.log.filter((line) => line !== "type desktop")).toEqual(["grant", "release", "grant"])
+  })
+
+  test.each([
+    ["Escape", { code: "ControlRequired", reason: "user_stopped" }],
+    ["a key or the pointer", { code: "UserIntervened", reason: null }],
+    ["a stop the engine saw between two calls", { code: "ControlRequired", reason: null }],
+  ])("with %s, and nothing asks before the user writes", async (_name, refusal) => {
+    const user = subject()
+    await user.answered(true)
+    user.refuses(refusal)
+    await user.call()
+    user.refuses(undefined)
+    expect(await user.call()).toMatchObject({ failure: { code: "COMPUTER_NOT_ALLOWED", reason: "user_stopped" } })
+    expect([user.asked.length, user.log.filter((line) => line === "grant")]).toEqual([1, ["grant"]])
+    await user.runtime.userMessage()
+    await user.answered(true)
+    expect(user.asked).toHaveLength(2)
+  })
+})
+
+test("the user reads a stop and an app whose code changed as two different things, each once in a run", async () => {
+  const user = subject()
+  for (const reason of ["user_stopped", "identity_changed", "user_stopped", "identity_changed"]) {
+    user.refuses({ code: "ControlRequired", reason })
+    await user.call(type("1"))
+  }
+  expect(user.told).toHaveLength(2)
+  expect(new Set(user.told).size).toBe(2)
+  await user.runtime.endWork()
+  await user.call(type("1"))
+  expect(user.told).toHaveLength(3)
+})

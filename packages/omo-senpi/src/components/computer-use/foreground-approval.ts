@@ -1,0 +1,81 @@
+import { randomUUID } from "node:crypto"
+import type { ChildEngine } from "@oh-my-opencode/omo-computer-sdk"
+
+import type { UserQuestion } from "./confirm-question"
+import { ComputerNotAllowed } from "./run-approvals"
+import { RunQuestion } from "./run-question"
+
+type Engine = Pick<ChildEngine, "appInFront" | "grantForeground">
+
+/** What the user reads. An approval covers the screen and not one app, so the app in front is named as what it is. */
+function question(app: string | undefined): UserQuestion {
+  return {
+    title:
+      app === undefined ? "Let the agent take over your screen?" : `Let the agent take over your screen and ${app}?`,
+    body: [
+      app === undefined ? "No app is in front right now." : `${app} is in front right now.`,
+      "The agent takes the screen, the pointer and the keyboard, and may switch to other apps.",
+      "This holds until this task ends. Press Escape, a key or a mouse button to take your screen back.",
+    ].join(" "),
+  }
+}
+
+/**
+ * The user's approval of the foreground. It has its own question: neither full access nor the permission for input is
+ * one. The engine holds it from the yes to the next release, and every end of it here goes with a release there.
+ */
+export class ForegroundApproval {
+  readonly #question: RunQuestion
+  /** The engine that is asked for or has the approval. Another one knows nothing of it. */
+  #engine: Engine | undefined
+  #granting: Promise<void> | undefined
+  #run = new AbortController()
+
+  constructor(ask: (question: UserQuestion, signal: AbortSignal) => Promise<boolean>) {
+    this.#question = new RunQuestion(async (signal) => ask(question(await this.#engine?.appInFront(signal)), signal))
+  }
+
+  /** Whether the engine has the approval, or is about to. */
+  get isGiven(): boolean {
+    return this.#granting !== undefined
+  }
+
+  /** Resolves when the engine has the user's approval. */
+  async take(engine: Engine, signal: AbortSignal): Promise<void> {
+    if (this.#engine !== engine) this.end()
+    this.#engine = engine
+    const { signal: run } = this.#run
+    const answer = await this.#question.answer(signal)
+    if (answer !== "approved") throw new ComputerNotAllowed(answer)
+    // When the run has ended since the yes, its signal keeps the grant from being sent.
+    const granting = (this.#granting ??= engine.grantForeground(
+      { reason: "The user approved it for this task", confirmationId: randomUUID() },
+      run,
+    ))
+    try {
+      await granting
+    } catch (error) {
+      // The user's yes still counts, so the next call may send it again.
+      if (this.#granting === granting) this.#granting = undefined
+      throw error
+    }
+  }
+
+  /** The approval ends with the release that the caller asks the engine for. */
+  end(): void {
+    this.#question.end()
+    this.#run.abort(new Error("The use of the screen is over"))
+    this.#run = new AbortController()
+    this.#granting = undefined
+  }
+
+  /** The user took the screen back. The engine keeps its own stop; nothing asks before the run ends or they write. */
+  stop(): void {
+    this.end()
+    this.#question.stop()
+  }
+
+  reopen(): void {
+    this.#question.reopen()
+  }
+}

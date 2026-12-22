@@ -1,5 +1,10 @@
-import { classifyCallChain } from "@oh-my-opencode/omo-computer-protocol"
-import { type ComputerEngine, createComputerSdk, invalidArguments } from "@oh-my-opencode/omo-computer-sdk"
+import { classifyCallChain, METHODS } from "@oh-my-opencode/omo-computer-protocol"
+import {
+  type ComputerEngine,
+  type ComputerStep,
+  createComputerSdk,
+  invalidArguments,
+} from "@oh-my-opencode/omo-computer-sdk"
 
 import { type Fields, isRecord, only, parseActions, parseCall } from "./arguments.ts"
 import { Pictures } from "./pictures.ts"
@@ -69,15 +74,24 @@ function stepsOf(input: unknown) {
 
 const isPicture = (input: unknown): input is Fields => isRecord(input) && input.action === "picture"
 
+/** Input to the whole desktop or to a display goes where the user's own pointer and keys go. */
+function takesTheScreen({ method, params }: ComputerStep): boolean {
+  if (!("target" in params) || typeof params.target !== "string") return false
+  if (METHODS.find(({ name }) => name === method)?.effect !== "exec") return false
+  return params.target.toLowerCase() === "desktop" || params.target.startsWith("display:")
+}
+
 /**
- * The permission a call of the eval binding needs, for the host that has to ask for it. A malformed call throws what
- * its dispatch would answer with.
+ * What a call of the eval binding needs from the user, for the host that has to ask for it. A malformed call throws
+ * what its dispatch would answer with.
  */
-export function callTier(input: unknown): "read" | "exec" {
-  if (isPicture(input)) return "read"
+export function callNeeds(input: unknown): { readonly tier: "read" | "exec"; readonly foreground: boolean } {
+  if (isPicture(input)) return { tier: "read", foreground: false }
   checkInput(input)
-  const verdict = classifyCallChain(stepsOf(input))
-  return verdict.kind === "tier" ? verdict.tier : invalidArguments(verdict.reason)
+  const steps = stepsOf(input)
+  const verdict = classifyCallChain(steps)
+  if (verdict.kind === "refused") invalidArguments(verdict.reason)
+  return { tier: verdict.tier, foreground: steps.some(takesTheScreen) }
 }
 
 /** Host bindings for the existing eval kernel. The host supplies IDs and the signal, never the caller. */

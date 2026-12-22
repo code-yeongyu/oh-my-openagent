@@ -51,6 +51,8 @@ export class RunQuestion {
       this.#asked = undefined
       return (this.#answer = isYes ? "approved" : "declined")
     })
+    // It can fail after everybody who waited has given up.
+    answer.catch(() => undefined)
     const asked: Asked = { answer, withdraw, waiting: 0 }
     return asked
   }

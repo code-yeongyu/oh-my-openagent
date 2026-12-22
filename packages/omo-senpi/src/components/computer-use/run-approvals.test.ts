@@ -71,6 +71,7 @@ function subject(rule: string | object | undefined = undefined, preset = "full-a
           if (refusal !== undefined) throw Object.assign(new Error("refused"), refusal)
           return JSON.parse(JSON.stringify(report))
         },
+        appInFront: async () => undefined,
         grantForeground: async () => {},
         userMessage: async () => {},
         releaseDesktop: async () => {},
@@ -99,7 +100,8 @@ function subject(rule: string | object | undefined = undefined, preset = "full-a
     async answered(yes: boolean, cell = cellOf()) {
       const shown = this.question()
       const call = runtime.dispatch("k", type, never, cell.lifetimes)
-      await shown
+      // A call that ends without a question must fail its test, not hang it.
+      await Promise.race([shown, call])
       asked.at(-1)?.answer(yes)
       return call
     },

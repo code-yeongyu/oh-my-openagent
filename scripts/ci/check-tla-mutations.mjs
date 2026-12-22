@@ -41,7 +41,19 @@ const faults = {
     ],
   ],
   "computer-run-approval": [
-    ['  second = false\n  answer = "none"\n', "  second = false\n", "noInputWithoutAYesInThisRun", "sendInput"],
+    ['  grant = "none"\n  answer = "none"\n', '  grant = "none"\n', "noInputWithoutAYesInThisRun", "sendInput"],
+    [
+      '  grant = "none"\n  answer = "none"\n',
+      '  answer = "none"\n',
+      "theScreenIsNotUsedWithoutAYesInThisRun",
+      "useScreen",
+    ],
+    [
+      '  grant = "none"\n  answer = "none"\n',
+      '  if (grant === "held") grant = "none"\n  answer = "none"\n',
+      "theScreenIsNotUsedWithoutAYesInThisRun",
+      "useScreen",
+    ],
     [
       "  if (!late) return\n  late = false\n",
       '  if (!late) return\n  late = false\n  answer = "approved"\n',

@@ -24,7 +24,7 @@ import {
   UNCERTAIN,
 } from "./errors.ts"
 import { cancelledWithReply, outcome } from "./outcomes.ts"
-import { acceptHello, isStepResult } from "./replies.ts"
+import { acceptHello, isStepResult, isWindowList } from "./replies.ts"
 import type { StepResult } from "./session.ts"
 import type { EngineStep } from "./steps.ts"
 
@@ -58,6 +58,8 @@ export interface ChildEngine {
   /** Resolves when the process is gone, whoever ended it. */
   readonly exited: Promise<void>
   request(step: EngineStep, signal?: AbortSignal): Promise<StepResult | ActionReply>
+  /** The app whose window has the user's keyboard now, or `undefined` when no window has it. */
+  appInFront(signal?: AbortSignal): Promise<string | undefined>
   /**
    * The user approved the use of the foreground, after a question shown to them. It counts until the next release or
    * the user's stop. A signal that is aborted before it is sent withholds it.
@@ -130,6 +132,12 @@ export async function launchEngine({ signal, ...options }: LaunchOptions): Promi
       if (isStepResult(method, result)) return result
       connection.fail("COMPUTER_PROTOCOL_ERROR", `The engine answered ${method} with another shape`)
       throw new EngineTransportError("COMPUTER_PROTOCOL_ERROR", `The engine answered ${method} badly`, UNCERTAIN)
+    },
+    async appInFront(signal) {
+      const windows = await connection.call("windows", {}, signal)
+      if (isWindowList(windows)) return windows.find(({ focused }) => focused)?.app
+      connection.fail("COMPUTER_PROTOCOL_ERROR", "The engine answered windows with another shape")
+      throw new EngineTransportError("COMPUTER_PROTOCOL_ERROR", "The engine answered windows badly", NOT_SENT)
     },
     async grantForeground(approval, signal) {
       await connection.call(GRANT, approval, signal)

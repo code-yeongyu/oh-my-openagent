@@ -12,6 +12,8 @@
 //   foreground-js, foreground-py  the run is aborted in the middle of a text in the foreground: the text stops there and
 //                the desktop goes back once, without ending the engine
 //   engine-killed  the same with an engine that hangs: it is killed, and the user's screen says once what that may mean
+//   approval     input is asked for once per run and the screen on its own, by the name of the app in front; the next run
+//                asks again, and a no sends nothing
 //   run-end      the desktop stays in use from cell to cell and goes back once when the run ends
 //
 // Usage: SENPI_BIN=<senpi or its cli.js> node computer-eval-e2e.mjs --engine <path> [--evidence-dir <dir>] [--only a,b]
@@ -52,7 +54,7 @@ const protectedFiles = [join(homedir(), ".senpi", "agent", "auth.json"), join(ho
 const hasEnded = (pid) => pid !== undefined && !isProcessAlive(pid)
 
 /** One senpi session over rpc. Every wait ends on an event of that session, with a deadline. */
-function openSession({ desktop, extra = {}, holds }) {
+function openSession({ desktop, extra = {}, holds, permission = "computer=allow", answers = () => true }) {
   const sandbox = createSandbox()
   seedSandbox(sandbox)
   // The component under test comes from the extension, not from the built plugin. The rest is a default session that
@@ -75,7 +77,7 @@ function openSession({ desktop, extra = {}, holds }) {
   const args = [
     ...["-e", join(scriptDir, "computer-eval-extension.ts"), "--mode", "rpc"],
     ...["--provider", "cell-mock", "--model", "cells", "--permission-preset", "full-access"],
-    ...["--permission", "computer=allow"],
+    ...["--permission", permission],
   ]
   const script = /\.(?:c|m)?js$/.test(senpiBin)
   const child = spawn(script ? "bun" : senpiBin, script ? [senpiBin, ...args] : args, {
@@ -108,7 +110,12 @@ function openSession({ desktop, extra = {}, holds }) {
   const exited = new Promise((done) => child.once("exit", done))
   createInterface({ input: child.stdout }).on("line", (line) => {
     if (!line.startsWith("{")) return
-    events.push(JSON.parse(line))
+    const event = JSON.parse(line)
+    events.push(event)
+    if (event.type === "extension_ui_request" && event.method === "confirm") {
+      const confirmed = answers(event.title)
+      child.stdin.write(`${JSON.stringify({ type: "extension_ui_response", id: event.id, confirmed })}\n`)
+    }
     for (const waiter of [...waiters]) waiter()
   })
   const from = (index, matches, what) =>
@@ -221,8 +228,6 @@ async function cancelled(language) {
   }
 }
 
-/** Full access lets a call that names no window take the foreground. */
-const FOREGROUND = { consent: { fullAccess: true, stopHotkey: null } }
 const TYPE = {
   js: 'await computer.type("abcdefgh")\nprint("OUT " + JSON.stringify({ returned: true }))',
   py: 'computer.type("abcdefgh")\nprint(\'OUT {"returned": true}\')',
@@ -237,7 +242,7 @@ const toldOnScreen = ({ events }) =>
 
 /** Aborts the run once a text in the foreground stalls after its third character. */
 async function abortedInTheForeground(language, stall = {}) {
-  const extra = { ...FOREGROUND, input_stall: { after: 3, ...stall } }
+  const extra = { input_stall: { after: 3, ...stall } }
   const session = openSession({ desktop: "v3-space-visit-restored.json", extra })
   const message = `RUN-CELL ${JSON.stringify({ language, code: TYPE[language], summary: "foreground QA" })}`
   const watching = new AbortController()
@@ -282,9 +287,43 @@ async function foreground(language) {
   }
 }
 
+const asked = ({ events }) =>
+  events.filter(({ type, method }) => type === "extension_ui_request" && method === "confirm").map(({ title }) => title)
+
 const scenarios = {
+  async approval() {
+    const options = { desktop: "v3-space-visit-restored.json", permission: "computer:read=allow" }
+    const window = 'const note = computer.window("1")\nawait note.type("one")\nawait note.type("two")'
+    const yes = openSession(options)
+    const no = openSession({ ...options, answers: () => false })
+    try {
+      const first = await yes.cell("js", `${window}\nawait computer.type("three")\nawait computer.type("four")`)
+      const inFirstRun = asked(yes)
+      const second = await yes.cell("js", 'await computer.window("1").type("five")')
+      const refused = await no.cell("js", window)
+      const texts = yes.effects().filter((line) => line.includes(" text "))
+      return {
+        detail: { asked: asked(yes), texts, first, second, refused },
+        checks: [
+          ["one run asks once for input and once for the screen", !first.failed && inFirstRun.length === 2],
+          ["the question for the screen names the app in front", inFirstRun[1]?.includes("Notes") === true],
+          ["the next run asks again", !second.failed && asked(yes).length === 3 && texts.length === 5],
+          [
+            "the desktop went back with the run",
+            times(yes, "presence show") === 1 && times(yes, "presence hide") === 1,
+          ],
+          ["a no is told to the cell", refused.failed && refused.text.includes("did not allow")],
+          ["asks once and starts no engine", asked(no).length === 1 && no.enginePid() === undefined],
+        ],
+      }
+    } finally {
+      await Promise.all([yes.close(), no.close()])
+      yes.remove()
+      no.remove()
+    }
+  },
   async "run-end"() {
-    const session = openSession({ desktop: "v3-space-visit-restored.json", extra: FOREGROUND })
+    const session = openSession({ desktop: "v3-space-visit-restored.json" })
     try {
       const code = `${TYPE.js}\nawait computer.type("ij")`
       const { failed } = await session.cell("js", code)
