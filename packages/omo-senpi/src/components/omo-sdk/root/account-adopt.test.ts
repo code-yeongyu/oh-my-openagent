@@ -39,6 +39,7 @@ function adoptRoot(options: { readonly current?: Credentials; readonly custody?:
               change(options.current ?? null),
             discard: async (_current, reason) => void events.push("discard " + reason),
             clearSignedOutMarker: async () => void events.push("clear marker"),
+            accessSnapshot: async () => null,
           },
           store: { write: async (value) => void events.push("write " + value.device.id) },
           deviceService: { adopt: async (value) => void events.push("device service " + value.device.id) },
