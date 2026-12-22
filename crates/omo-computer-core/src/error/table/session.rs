@@ -63,6 +63,7 @@ pub(super) static ROWS: &[ErrorRow] = &[
     e!(CaptureUnavailable, OffscreenUnsupported => CaptureUnavailable, NDS, Yes, INSPECT, "win.observe()"),
     e!(CaptureUnavailable, CaptureUnsupported => CaptureUnavailable, NDS, Yes, INSPECT, "win.observe()"),
     e!(CaptureUnavailable, OtherDesktop => CaptureUnavailable, NDAU, Yes, ASK, "the user switches to the window's virtual desktop"),
+    e!(CaptureUnavailable, ElevatedTarget => CaptureUnavailable, NDAU, Yes, ASK, none),
     e!(CaptureUnavailable, Unmapped => CaptureUnavailable, NDS, Yes, INSPECT, "win.observe()"),
     e!(UserIntervened, _ => UserIntervened, PREFIX, Depends, ASK, "win.observe()"),
     e!(AxUnconfirmed, _ => AxUnconfirmed, DUU, No, None, "win.observe()"),
