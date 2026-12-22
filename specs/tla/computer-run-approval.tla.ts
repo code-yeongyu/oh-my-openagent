@@ -5,6 +5,10 @@
 //
 // `yes` is the truth: the user allowed it in this run and has not stopped the agent since. `answer` is what the host
 // believes. A question taken off the screen can still be answered, because the click may already be on its way: `late`.
+//
+// The engine keeps a stop until it gets a message (`control.userMessage`). The host passes one on only between calls: it
+// cannot tell whether a stop in the running call came before the message or after it. So a message can be lost, and then
+// the next refusal has to tell the user (user-stop.ts). `knows` is the truth, `isNoticed` what the host remembers.
 
 type Answer = "none" | "approved" | "declined" | "stopped"
 
@@ -17,12 +21,22 @@ let late = false
 /** The yes for the foreground: with the host, on its way to the engine, or held there. */
 let grant: "none" | "sending" | "held" = "none"
 
+let isCalling = false
+let isStopped = false
+let isNoticed = false
+/** The user has read since their last message that the stop holds until a new one. */
+let knows = false
+let wroteDuringCall = false
+let isStopLast = false
+
 let yes = false
 let isSilenced = false
 
 let sentWithoutAYes = false
 let usedScreenWithoutAYes = false
 let askedAfterAStop = false
+let refusedInSilence = false
+let liftedByAnEarlierMessage = false
 
 function ask(): void {
   if (isAsked) return
@@ -92,6 +106,29 @@ export function lateAnswerArrives(): void {
   late = false
 }
 
+function lift(): void {
+  if (isStopLast) liftedByAnEarlierMessage = true
+  isStopped = false
+}
+
+export function callStarts(): void {
+  if (isCalling) return
+  isCalling = true
+  wroteDuringCall = false
+}
+
+/** A stopped engine answers with a refusal. */
+export function callEnds(): void {
+  if (!isCalling) return
+  isCalling = false
+  if (!isStopped) return
+  if (!isNoticed) knows = true
+  isNoticed = true
+  if (!knows) refusedInSilence = true
+  forget()
+  answer = "stopped"
+}
+
 export function sendInput(): void {
   if (answer !== "approved") return
   if (!yes) sentWithoutAYes = true
@@ -119,6 +156,7 @@ export function runEnds(): void {
   run = 2
   forget()
   isSilenced = false
+  isNoticed = false
 }
 
 /** Escape, or the stop of one app. */
@@ -126,11 +164,18 @@ export function userStops(): void {
   forget()
   answer = "stopped"
   isSilenced = true
+  isStopped = true
+  isStopLast = true
 }
 
 export function userWrites(): void {
   if (answer !== "approved") answer = "none"
   isSilenced = false
+  isNoticed = false
+  knows = false
+  isStopLast = false
+  if (isCalling) wroteDuringCall = true
+  else lift()
 }
 
 export const noInputWithoutAYesInThisRun = () => !sentWithoutAYes
@@ -138,6 +183,10 @@ export const noInputWithoutAYesInThisRun = () => !sentWithoutAYes
 export const theScreenIsNotUsedWithoutAYesInThisRun = () => !usedScreenWithoutAYes
 
 export const nothingIsAskedAfterAStop = () => !askedAfterAStop
+
+export const everyRefusalAfterAStopIsExplained = () => !refusedInSilence
+
+export const aStopOutlivesAnEarlierMessage = () => !liftedByAnEarlierMessage
 
 export const aQuestionHasACaller = () => !isAsked || first || second
 

@@ -60,7 +60,14 @@ const faults = {
       "noInputWithoutAYesInThisRun",
       "sendInput",
     ],
-    ['  answer = "stopped"\n', "", "nothingIsAskedAfterAStop", "firstCalls"],
+    ["  isNoticed = false\n  knows = false\n", "  knows = false\n", "everyRefusalAfterAStopIsExplained", "callEnds"],
+    [
+      "  isCalling = false\n",
+      "  isCalling = false\n  if (wroteDuringCall) lift()\n",
+      "aStopOutlivesAnEarlierMessage",
+      "callEnds",
+    ],
+    ['  answer = "stopped"\n  isSilenced', "  isSilenced", "nothingIsAskedAfterAStop", "firstCalls"],
     [
       "  if (!first) return\n  first = false\n  if (!first && !second) withdraw()\n",
       "  if (!first) return\n  first = false\n  withdraw()\n",

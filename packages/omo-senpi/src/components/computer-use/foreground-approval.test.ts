@@ -37,6 +37,7 @@ function subject({ app = "Notes", rule = "allow", hasUI = true }: Script = {}) {
   let refusal: object | undefined
   let exit = () => {}
   let onGrant = async () => {}
+  let onInput = async () => {}
   let onNaming = async (): Promise<string | undefined> => app
   const runtime = createComputerEvalRuntime(
     resolveComputerSettings({ enginePath: "/engine" }),
@@ -72,6 +73,7 @@ function subject({ app = "Notes", rule = "allow", hasUI = true }: Script = {}) {
         async request(step) {
           if (step.method !== "typeText") return JSON.parse('{"generation":1,"cuts":[]}')
           log.push(`type ${step.params.target}`)
+          await onInput()
           if (refusal !== undefined) throw Object.assign(new Error("refused"), refusal)
           const route = step.params.target === "desktop" ? "foreground_hid" : "background_window"
           const disposition = { delivery: "delivered_unverified", retry: "unsafe" }
@@ -103,6 +105,8 @@ function subject({ app = "Notes", rule = "allow", hasUI = true }: Script = {}) {
     question,
     exit: () => exit(),
     refuses: (with_: object | undefined) => (refusal = with_),
+    /** What happens while the engine still works on an input. */
+    during: (step: () => Promise<void>) => (onInput = step),
     naming: (step: typeof onNaming) => (onNaming = step),
     granting: (step: () => Promise<void>) => (onGrant = step),
     async answered(yes: boolean, cell = cellOf()) {
@@ -281,4 +285,51 @@ test("the user reads a stop and an app whose code changed as two different thing
   await user.runtime.endWork()
   await user.call(type("1"))
   expect(user.told).toHaveLength(3)
+})
+
+describe("a message the user writes while the call they stopped is still ending", () => {
+  const stopped = { code: "ControlRequired", reason: "user_stopped" }
+  const code = "COMPUTER_NOT_ALLOWED"
+
+  test("does not count, and both the user and the agent are told what does", async () => {
+    const user = subject({ rule: "ask" })
+    const first = user.question()
+    const call = user.call(type("1"))
+    await first
+    user.refuses(stopped)
+    // The host cannot tell this message from one that came before the stop.
+    user.during(() => user.runtime.userMessage())
+    user.asked[0]?.answer(true)
+    const ended = await call
+    expect(user.told).toHaveLength(1)
+    const next = await user.call(type("1"))
+    expect(next).toMatchObject({ failure: { code, reason: "user_stopped" } })
+    expect(user.asked).toHaveLength(1)
+    // The agent reads the same explanation, whether the engine or the host refused.
+    expect(Reflect.get(Object(next), "failure").message).toBe(Reflect.get(Object(ended), "failure").message)
+  })
+
+  test("is told again after a second stop in the same run", async () => {
+    const user = subject()
+    user.refuses(stopped)
+    await user.call(type("1"))
+    await user.runtime.userMessage()
+    user.during(() => user.runtime.userMessage())
+    await user.call(type("1"))
+    expect(user.told).toHaveLength(2)
+  })
+
+  test("is told as well when the user took the screen back without Escape", async () => {
+    const user = subject()
+    user.refuses({ code: "UserIntervened", reason: null })
+    user.during(() => user.runtime.userMessage())
+    await user.answered(true)
+    user.during(async () => {})
+    user.refuses(undefined)
+    expect(await user.call()).toMatchObject({ failure: { code, reason: "user_stopped" } })
+    expect(user.told).toHaveLength(1)
+    await user.runtime.userMessage()
+    await user.answered(true)
+    expect(user.log.at(-1)).toBe("type desktop")
+  })
 })

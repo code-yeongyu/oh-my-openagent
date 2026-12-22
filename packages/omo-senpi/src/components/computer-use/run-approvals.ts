@@ -4,6 +4,7 @@ import type { UserQuestion } from "./confirm-question"
 import type { CellLifetimes } from "./desktop-users"
 import type { ComputerRules } from "./permission-rules"
 import { type Refusal, RunQuestion } from "./run-question"
+import { STOPPED_BY_USER } from "./user-stop"
 
 type Tier = keyof ComputerRules
 
@@ -21,7 +22,7 @@ const QUESTIONS: Readonly<Record<Tier, UserQuestion>> = {
 const REFUSED: Readonly<Record<Refusal | "denied_by_rule", string>> = {
   denied_by_rule: "The user's permission rules do not allow this. Nothing was sent. Do not try again.",
   declined: "The user did not allow this for the current task. Nothing was sent. Say what is left to do.",
-  user_stopped: "The user stopped computer use. Nothing was sent. Say what is left to do, and wait for their message.",
+  user_stopped: STOPPED_BY_USER,
 }
 
 /** The user's rules or answer keep a call from the engine. */

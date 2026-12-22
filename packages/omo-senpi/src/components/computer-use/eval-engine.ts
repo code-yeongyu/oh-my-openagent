@@ -22,7 +22,7 @@ import { EngineConsent } from "./engine-consent"
 import { ForegroundApproval } from "./foreground-approval"
 import { computerRules, type PermissionSource } from "./permission-rules"
 import { RunApprovals } from "./run-approvals"
-import { type CallReceipt, RefusalNotices, tookScreenBack, userStopped } from "./user-stop"
+import { type CallReceipt, explained, RefusalNotices, tookScreenBack, userStopped } from "./user-stop"
 
 /** What one binding call may return, less the bridge's own envelope: it refuses more, and the receipt with it. */
 const MAX_RESULT_BYTES = 1024 * 1024 - 4096
@@ -163,6 +163,12 @@ export function createComputerEvalRuntime(
   const screen = new ForegroundApproval(ask)
   const notices = new RefusalNotices(warnUser)
 
+  /** The answer to a call, once the user knows what only they can change about it. */
+  function answered(receipt: CallReceipt): CallReceipt {
+    notices.see(receipt)
+    return explained(receipt)
+  }
+
   function decisions(): ConsentDecisions {
     const { enabled, stopHotkey } = settings
     return { settings: { enabled, stopHotkey }, permissions: approvals.permissions() }
@@ -227,16 +233,15 @@ export function createComputerEvalRuntime(
         usedForeground = true
         const receipt = await tools.dispatch(toolCallId, input, signal)
         usedForeground = mayUseForeground(receipt)
-        notices.see(receipt)
         const isStopped = userStopped(receipt)
         if (isStopped || (needs.foreground && tookScreenBack(receipt))) screen.stop()
         if (isStopped) {
           approvals.stop()
           await tellEngine()
         }
-        return receipt
+        return answered(receipt)
       } catch (error) {
-        return failedReceipt(error)
+        return answered(failedReceipt(error))
       } finally {
         ended(usedForeground)
       }
@@ -246,6 +251,7 @@ export function createComputerEvalRuntime(
     async userMessage(): Promise<void> {
       approvals.reopen()
       screen.reopen()
+      notices.userWrote()
       await current?.engine.userMessage().catch((error: unknown) => {
         log.warn("Computer use could not pass on the user's message. An earlier stop stays in force.", error)
       })
