@@ -7,7 +7,7 @@ use omo_computer_core::ax::Slice;
 use omo_computer_core::listing::Rect;
 
 use crate::apps::menu::Item;
-use crate::apps::seam::{AppWindows, AxWindow, Bundle, Desk};
+use crate::apps::seam::{AppWindows, AxWindow, Bundle, Desk, Shown};
 use crate::apps::{open, Failure, Opened, Request};
 use crate::ax::seam::{AxStatus, Element};
 use crate::capture::types::CgWindow;
@@ -19,13 +19,15 @@ pub const APP: u32 = 300;
 pub const EDITOR: &str = "com.example.editor";
 pub const NEW: Element = 7;
 
-pub type Event = Box<dyn FnOnce(&mut Mac)>;
+pub type Event = Box<dyn FnOnce(&mut Mac) + Send>;
 
 pub struct Mac {
     pub now: u64,
     pub trusted: bool,
     pub front: Option<u32>,
     pub installed: Vec<Bundle>,
+    /// What the folders with the applications hold; `None` when they cannot be read.
+    pub shown: Option<Vec<Shown>>,
     pub running: Vec<(u32, String)>,
     pub windows: Option<Vec<CgWindow>>,
     pub listed: BTreeMap<u32, AppWindows>,
@@ -54,6 +56,13 @@ pub fn bundle(id: &str, path: &str) -> Bundle {
     }
 }
 
+pub fn shown(name: &str, path: &str) -> Shown {
+    Shown {
+        name: name.to_owned(),
+        path: path.to_owned(),
+    }
+}
+
 pub fn item(element: Element, menu: usize, identifier: &str, command: Option<char>) -> Item {
     Item {
         element,
@@ -73,6 +82,7 @@ impl Mac {
             trusted: true,
             front: Some(USER),
             running: vec![(USER, "user".into()), (OTHER, "other".into())],
+            shown: Some(vec![shown("Editor", &editor.path)]),
             installed: vec![editor],
             windows: Some(Vec::new()),
             listed: BTreeMap::new(),
@@ -157,7 +167,7 @@ impl Mac {
             .retain(|w| w.number != number);
     }
 
-    pub fn after(mut self, ms: u64, event: impl FnOnce(&mut Self) + 'static) -> Self {
+    pub fn after(mut self, ms: u64, event: impl FnOnce(&mut Self) + Send + 'static) -> Self {
         self.then.push_back((ms, Box::new(event)));
         self
     }
@@ -209,6 +219,10 @@ impl Desk for Mac {
 
     fn bundle_at(&mut self, path: &str) -> Option<Bundle> {
         self.installed.iter().find(|b| b.path == path).cloned()
+    }
+
+    fn shown(&mut self) -> Option<Vec<Shown>> {
+        self.shown.clone()
     }
 
     fn processes(&mut self, bundle: &Bundle) -> Vec<u32> {

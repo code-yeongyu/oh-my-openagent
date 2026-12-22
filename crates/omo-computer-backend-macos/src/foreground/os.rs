@@ -12,15 +12,12 @@ use crate::capture::os::{ax, listing, spaces, symbols, Os};
 use crate::capture::placement::{ManagedDisplay, SpaceReader};
 use crate::capture::types::CgWindow;
 use crate::guard::{GuardView, RETURN_WITHIN};
-use crate::keys::os::process::{Processes, Serial};
+use crate::keys::os::process::{Activator, NO_WINDOWS};
 
 const REREAD: Duration = Duration::from_millis(20);
 /// `kCPSUserGenerated`: the activation counts as the user's own, so macOS follows the window.
 const USER_GENERATED: u32 = 0x200;
-/// `kCPSNoWindows`: the application comes forward and its windows stay where they are.
-const NO_WINDOWS: u32 = 0x400;
 
-type SetFrontProcess = unsafe extern "C" fn(*const Serial, u32, u32) -> i32;
 type IsAnimating = unsafe extern "C" fn(i32, CfRef) -> bool;
 
 #[link(name = "CoreGraphics", kind = "framework")]
@@ -34,8 +31,7 @@ pub struct MacDesk {
     guard: GuardView,
     start: Instant,
     os: Os,
-    processes: Processes,
-    set_front: SetFrontProcess,
+    processes: Activator,
     is_animating: IsAnimating,
 }
 
@@ -47,8 +43,7 @@ impl MacDesk {
             guard,
             start: Instant::now(),
             os: Os::default(),
-            processes: Processes::probe()?,
-            set_front: symbols::lookup(c"_SLPSSetFrontProcessWithOptions")?,
+            processes: Activator::probe()?,
             is_animating: symbols::lookup(c"SLSManagedDisplayIsAnimating")?,
         })
     }
@@ -112,10 +107,7 @@ impl Desk for MacDesk {
         } else {
             NO_WINDOWS
         };
-        self.processes.serial(pid).is_some_and(|serial| {
-            // SAFETY: the resolved symbol's signature; the serial outlives the synchronous call.
-            unsafe { (self.set_front)(&raw const serial, 0, options) == 0 }
-        })
+        self.processes.bring_forward(pid, options)
     }
 
     fn make_key(&mut self, window: &CgWindow, limit: Duration) -> bool {

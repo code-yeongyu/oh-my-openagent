@@ -61,6 +61,12 @@ impl Session {
             &outcome.stop,
             Some(Stop::Refused(refusal)) if refusal.code == EngineCode::AxUnconfirmed
         );
+        // The backend also refuses an app that it asked and that then took the front from the user.
+        let was_asked = matches!(
+            (&mutation.act, &outcome.stop),
+            (Some(Act::Open(_)), Some(Stop::Refused(refusal)))
+                if matches!(refusal.code, EngineCode::InputFailed | EngineCode::FocusRestoreFailed)
+        );
         let read_back = object && unanswered && matches!(mutation.act, Some(Act::SetValue { .. }));
         let delivered = outcome.stop.is_none() && count > 0;
         // The page is watched from the key on; a settle before it would hide when a load began.
@@ -84,7 +90,7 @@ impl Session {
         let paused = if object { admission.paused } else { Vec::new() };
         let session = object.then(|| sample(self.backend.as_ref()));
         match outcome.stop {
-            Some(Stop::Refused(refusal)) if count == 0 && !unanswered => {
+            Some(Stop::Refused(refusal)) if count == 0 && !unanswered && !was_asked => {
                 let issuer = record.marker.binding.issuer.clone();
                 let scope = record.marker.binding.scope.clone();
                 if let Err(error) = self.funnel.markers.clear(&issuer, &scope) {

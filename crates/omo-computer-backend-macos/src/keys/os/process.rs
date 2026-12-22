@@ -15,6 +15,10 @@ type PostRecord = unsafe extern "C" fn(*const Serial, *const u8) -> i32;
 type FrontProcess = unsafe extern "C" fn(*mut Serial) -> i32;
 type SerialOfPid = unsafe extern "C" fn(i32, *mut Serial) -> i32;
 type PidOfSerial = unsafe extern "C" fn(*const Serial, *mut i32) -> i32;
+type SetFrontProcess = unsafe extern "C" fn(*const Serial, u32, u32) -> i32;
+
+/// `kCPSNoWindows`: the application comes forward and its windows stay where they are.
+pub const NO_WINDOWS: u32 = 0x400;
 
 pub struct Processes {
     post_record: PostRecord,
@@ -61,6 +65,33 @@ impl Processes {
         records.iter().all(|record| {
             // SAFETY: the serial and the whole record outlive the synchronous call.
             unsafe { (self.post_record)(&raw const serial, record.as_ptr()) == 0 }
+        })
+    }
+}
+
+/// Brings a process to the front.
+pub struct Activator {
+    processes: Processes,
+    set_front: SetFrontProcess,
+}
+
+impl Activator {
+    pub fn probe() -> Option<Self> {
+        Some(Self {
+            processes: Processes::probe()?,
+            set_front: symbols::lookup(c"_SLPSSetFrontProcessWithOptions")?,
+        })
+    }
+
+    pub fn front(&self) -> Option<u32> {
+        self.processes.front()
+    }
+
+    /// Names no window. `false` when `pid` has no serial number or macOS refuses.
+    pub fn bring_forward(&self, pid: u32, options: u32) -> bool {
+        self.processes.serial(pid).is_some_and(|serial| {
+            // SAFETY: the resolved symbol's signature; the serial outlives the synchronous call.
+            unsafe { (self.set_front)(&raw const serial, 0, options) == 0 }
         })
     }
 }

@@ -10,6 +10,7 @@ use omo_computer_core::session_state::{SessionState, Tristate, UserActive};
 
 use super::host::Host;
 use super::{Desktop, MacBackend, Pieces};
+use crate::apps::seam::Desk;
 use crate::capture::os::cf::{self, cf_string, CfRef, Owned};
 use crate::capture::os::{self as capture, process};
 use crate::capture::Capturer;
@@ -49,6 +50,10 @@ impl Desktop for Live {
     type Overlay = Helper;
     type Host = Mac;
     type Taps = WindowServer;
+
+    fn on_apps<T>(ax: &mut Self::Ax, work: impl FnOnce(&mut dyn Desk) -> T) -> Option<T> {
+        crate::apps::os::MacDesk::over(ax).map(|mut desk| work(&mut desk))
+    }
 }
 
 /// The backend, and the guard to install in the session that serves it. Call at engine startup: the

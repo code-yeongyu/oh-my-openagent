@@ -9,6 +9,7 @@ mod capabilities;
 mod desktop;
 pub mod host;
 mod inputs;
+mod launcher;
 mod lease;
 mod typing;
 
@@ -25,6 +26,7 @@ use std::sync::Arc;
 use omo_computer_core::ax::{AxActor, AxReader};
 use omo_computer_core::backend::cancel::Cancel;
 use omo_computer_core::backend::foreground::Foreground;
+use omo_computer_core::backend::launcher::AppLauncher;
 use omo_computer_core::backend::{
     Backend, BackendClock, BackendResult, CaptureOptions, Delivered, FrameBytes, Holds, InputEvent,
     PermissionProbe, Presence, Route, SettleSource, StopListener, TaggedInput, Target,
@@ -32,11 +34,13 @@ use omo_computer_core::backend::{
 };
 use omo_computer_core::capabilities::Capabilities;
 use omo_computer_core::intervention::{InterventionSource, TextDelivery};
+use omo_computer_core::listing::AppInfo;
 use omo_computer_core::params::Point;
 use omo_computer_core::report::Platform;
 use omo_computer_core::results::{Diagnosis, DisplayInfo};
 use serde_json::Value;
 
+use crate::apps::seam::Bundle;
 use crate::capture::Capturer;
 use crate::foreground::MacForeground;
 use crate::guard::{GuardView, MacInputGuard, StopPath, STOP_CHORD};
@@ -68,6 +72,8 @@ pub struct MacBackend<D: Desktop> {
     host: Arc<D::Host>,
     /// The process of every window listed so far: what a window that is gone belonged to.
     owners: BTreeMap<String, (u32, u64)>,
+    /// The applications the last search answered: only one of them can be opened.
+    found: Vec<(AppInfo, Bundle)>,
     /// When the lease's own input last went into the global stream.
     sent_ms: Cell<Option<u64>>,
     consent: Option<Value>,
@@ -94,6 +100,7 @@ impl<D: Desktop> MacBackend<D> {
             stop: guard.stop_path(),
             host,
             owners: BTreeMap::new(),
+            found: Vec::new(),
             sent_ms: Cell::new(None),
             consent: None,
         }
@@ -175,6 +182,10 @@ impl<D: Desktop> Backend for MacBackend<D> {
         self.lease
             .as_mut()
             .map(|lease| lease as &mut dyn Foreground)
+    }
+
+    fn launcher(&mut self) -> Option<&mut dyn AppLauncher> {
+        Some(self)
     }
 
     fn presence(&mut self) -> Option<Box<dyn Presence>> {

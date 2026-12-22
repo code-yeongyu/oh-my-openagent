@@ -4,6 +4,7 @@
 use std::collections::{BTreeMap, VecDeque};
 
 use super::popup::FakePopup;
+use crate::apps::tests::kit::Mac;
 use crate::ax::seam::{Attributes, AxStatus, AxValue, Element, Listed, Notified, WindowOwner};
 
 /// The private token route: `calls` counts every use of it.
@@ -68,6 +69,8 @@ pub struct FakeAx {
     pub failing: Vec<Element>,
     /// Elements whose app takes an action or a write and never answers it.
     pub unanswered: Vec<Element>,
+    /// The same desktop as opening an application sees it.
+    pub launching: Option<Box<Mac>>,
 }
 
 pub fn node(role: &str) -> Attributes {

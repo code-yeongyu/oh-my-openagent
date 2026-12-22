@@ -48,6 +48,12 @@ impl<S: TapServer + Clone> StopPath<S> {
         listener
     }
 
+    /// Whether the user pressed the chord and the session has not read it yet.
+    #[must_use]
+    pub fn is_pressed(&self) -> bool {
+        self.latch.is_pressed()
+    }
+
     /// Why an armed listener cannot hear now.
     #[must_use]
     pub fn deaf_reason(&self) -> Option<DeafReason> {

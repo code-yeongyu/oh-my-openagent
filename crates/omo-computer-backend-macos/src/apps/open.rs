@@ -1,19 +1,19 @@
 //! What is decided before an application is asked for a window, and the asking.
 
 use omo_computer_core::ax::Slice;
+use omo_computer_core::backend::launcher::LAUNCH_NEEDS_USER;
 use omo_computer_core::backend::{BackendResult, Refusal};
 use omo_computer_core::error::{EngineCode, Reason};
 
 use super::seam::{AppWindows, Bundle, Desk};
 use super::watch::{open_windows, Watch};
 use super::{
-    menu, Failure, Opened, Request, LAUNCH_DEADLINE_MS, MENU_DEADLINE_MS, NEEDS_USER,
-    REOPEN_DEADLINE_MS,
+    menu, Failure, Opened, Request, LAUNCH_DEADLINE_MS, MENU_DEADLINE_MS, REOPEN_DEADLINE_MS,
+    UNREADABLE,
 };
 use crate::ax::seam::{AxStatus, Element};
 
 const AMBIGUOUS: Refusal = Refusal::new(EngineCode::InvalidTarget, Reason::Ambiguous);
-const UNREADABLE: Refusal = Refusal::new(EngineCode::Internal, Reason::WindowsUnsupported);
 const NO_ANSWER: Refusal = Refusal::bare(EngineCode::AxFailed);
 
 /// Gives the application a window without bringing it forward.
@@ -103,7 +103,9 @@ fn reopen<D: Desk + ?Sized>(desk: &mut D, pid: u32) -> BackendResult<Reopen> {
     let Slice::Read(items) = desk.menu(pid, until_ms) else {
         return Err(NO_ANSWER);
     };
-    menu::opener(&items).map(Reopen::Press).ok_or(NEEDS_USER)
+    menu::opener(&items)
+        .map(Reopen::Press)
+        .ok_or(LAUNCH_NEEDS_USER)
 }
 
 /// A login session can reach a state in which accessibility answers the application itself for each
@@ -121,12 +123,12 @@ fn trustworthy(windows: &AppWindows) -> BackendResult<()> {
 fn ask<D: Desk + ?Sized>(desk: &mut D, bundle: &Bundle, step: Step) -> BackendResult<u64> {
     match step {
         Step::Launch if desk.launch(bundle) => Ok(LAUNCH_DEADLINE_MS),
-        Step::Launch => Err(NEEDS_USER),
+        Step::Launch => Err(LAUNCH_NEEDS_USER),
         Step::Press(item) => match desk.press(item) {
             // An application that opens a window inside the press may answer too late: the window
             // decides.
             AxStatus::Done | AxStatus::Unanswered | AxStatus::Failed => Ok(REOPEN_DEADLINE_MS),
-            AxStatus::Unsupported | AxStatus::Gone => Err(NEEDS_USER),
+            AxStatus::Unsupported | AxStatus::Gone => Err(LAUNCH_NEEDS_USER),
         },
     }
 }

@@ -29,6 +29,18 @@ pub(super) enum Act<'a> {
 }
 
 impl Session {
+    /// A backend that only saw that the call is over leaves it to the session to say why: the user's
+    /// stop outranks the host's cancel.
+    fn stopped_act(&mut self, refusal: Refusal) -> Stop {
+        let latched = (refusal.code == EngineCode::Cancelled).then(|| self.latched(false));
+        match latched.flatten() {
+            Some(stop @ Stop::Refused(_)) => stop,
+            Some(Stop::Intervened | Stop::Cancelled | Stop::Exited(_)) | None => {
+                Stop::Refused(refusal)
+            }
+        }
+    }
+
     pub(super) fn act(&mut self, act: &Act<'_>) -> Outcome {
         let done = match act {
             Act::Open(app) => self
@@ -50,7 +62,7 @@ impl Session {
         Outcome {
             count: u32::from(done.is_ok()),
             of: 1,
-            stop: done.err().map(Stop::Refused),
+            stop: done.err().map(|refusal| self.stopped_act(refusal)),
             // None of these holds a key or a button.
             still_down: false,
         }

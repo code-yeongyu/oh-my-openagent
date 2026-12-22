@@ -2,9 +2,9 @@
 //! Launch Services calls.
 
 use std::ffi::{c_void, CString};
-use std::path::Path;
+use std::path::{Path, PathBuf};
 
-use crate::apps::seam::Bundle;
+use crate::apps::seam::{Bundle, Shown};
 use crate::capture::os::cf::{self, cf_string, CfRef, Owned};
 use crate::capture::os::process;
 
@@ -54,9 +54,45 @@ pub fn installed(id: &str) -> Vec<Bundle> {
     bundles
 }
 
+/// Where macOS keeps applications for every user. Each user may have `~/Applications` as well.
+const FOLDERS: [&str; 2] = ["/Applications", "/System/Applications"];
+/// The one application among the system's own services that has windows.
+const FINDER: &str = "/System/Library/CoreServices/Finder.app";
+
+fn is_app(path: &Path) -> bool {
+    path.extension().is_some_and(|extension| extension == "app")
+}
+
+fn entries(folder: &Path) -> Option<Vec<PathBuf>> {
+    let listed = std::fs::read_dir(folder).ok()?;
+    Some(listed.flatten().map(|entry| entry.path()).collect())
+}
+
+/// The applications in those folders and in the folders directly below them.
+pub fn shown() -> Option<Vec<Shown>> {
+    let mut paths = vec![PathBuf::from(FINDER)];
+    for folder in FOLDERS {
+        paths.extend(entries(folder.as_ref())?);
+    }
+    if let Some(home) = std::env::var_os("HOME") {
+        paths.extend(entries(&Path::new(&home).join("Applications")).unwrap_or_default());
+    }
+    let (mut apps, folders): (Vec<_>, Vec<_>) = paths.into_iter().partition(|path| is_app(path));
+    let below = folders.iter().filter_map(|folder| entries(folder));
+    apps.extend(below.flatten().filter(|path| is_app(path)));
+    let shown = apps.iter().filter_map(|app| {
+        let path = app.canonicalize().ok()?;
+        Some(Shown {
+            name: process::shown_name(app)?,
+            path: path.to_str()?.to_owned(),
+        })
+    });
+    Some(shown.collect())
+}
+
 pub fn bundle_at(path: &Path) -> Option<Bundle> {
     let path = path.canonicalize().ok()?;
-    if path.extension().is_none_or(|extension| extension != "app") {
+    if !is_app(&path) {
         return None;
     }
     let (id, executable) = process::application(&path)?;
@@ -84,7 +120,7 @@ pub fn launch(bundle: &Bundle) -> bool {
 
 #[cfg(test)]
 mod tests {
-    use super::{bundle_at, installed};
+    use super::{bundle_at, installed, shown};
 
     #[test]
     fn an_installed_application_is_found_by_id_and_by_path() {
@@ -95,5 +131,7 @@ mod tests {
         assert_eq!(bundle_at(editor.path.as_ref()).as_ref(), Some(editor));
         assert_eq!(installed("com.example.no-such-application"), []);
         assert_eq!(bundle_at("/Applications".as_ref()), None);
+        let listed = shown().expect("the application folders");
+        assert!(listed.iter().any(|app| app.path == editor.path));
     }
 }

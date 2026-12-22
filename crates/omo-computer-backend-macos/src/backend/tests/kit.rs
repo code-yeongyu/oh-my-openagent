@@ -12,6 +12,7 @@ use omo_computer_core::listing::Placement;
 use omo_computer_core::results::{Diagnosis, PermissionState};
 use omo_computer_core::session_state::SessionState;
 
+use crate::apps::seam::Desk as AppsDesk;
 use crate::ax::tests::kit::{node, FakeAx};
 use crate::backend::host::Host;
 use crate::backend::{Desktop, MacBackend, Pieces};
@@ -52,6 +53,10 @@ impl Desktop for Fake {
     type Overlay = Marks;
     type Host = FakeHost;
     type Taps = Desk;
+
+    fn on_apps<T>(ax: &mut FakeAx, work: impl FnOnce(&mut dyn AppsDesk) -> T) -> Option<T> {
+        ax.launching.as_deref_mut().map(|apps| work(apps))
+    }
 }
 
 /// The host's side of the desktop, which the test keeps a handle on.

@@ -4,20 +4,22 @@
 //! open one that has no window brings it forward, whatever the caller asks for. So an application
 //! that is not running is launched without activation, and a running one opens a window through its
 //! own menu (`menu`). The front application is watched all the while (`watch`): an application that
-//! comes forward anyway is a failure, reported as one. Not registered with the engine yet.
+//! comes forward anyway is a failure, reported as one.
 
+mod find;
 pub mod menu;
 mod open;
 #[cfg(target_os = "macos")]
 pub mod os;
 pub mod seam;
 #[cfg(test)]
-mod tests;
+pub(crate) mod tests;
 mod watch;
 
 use omo_computer_core::backend::{BackendResult, Refusal};
 use omo_computer_core::error::{EngineCode, Reason};
 
+pub use find::{find, Found};
 pub use open::open;
 use seam::Bundle;
 
@@ -101,4 +103,4 @@ impl Failure {
     }
 }
 
-const NEEDS_USER: Refusal = Refusal::new(EngineCode::Internal, Reason::LaunchNeedsUser);
+const UNREADABLE: Refusal = Refusal::new(EngineCode::Internal, Reason::WindowsUnsupported);

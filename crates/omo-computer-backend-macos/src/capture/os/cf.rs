@@ -62,6 +62,13 @@ unsafe extern "C" {
         buffer: *mut u8,
         size: isize,
     ) -> bool;
+    pub static kCFURLLocalizedNameKey: CfRef;
+    pub fn CFURLCopyResourcePropertyForKey(
+        url: CfRef,
+        key: CfRef,
+        value: *mut CfRef,
+        error: *mut CfRef,
+    ) -> bool;
     pub fn CFBundleGetIdentifier(bundle: CfRef) -> CfRef;
     pub fn CFBundleCopyExecutableURL(bundle: CfRef) -> CfRef;
 }

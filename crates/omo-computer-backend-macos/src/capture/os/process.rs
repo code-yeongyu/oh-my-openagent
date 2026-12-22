@@ -80,6 +80,25 @@ pub fn path_url(path: &Path) -> Option<Owned> {
     })
 }
 
+/// The name the user sees for the application at `path`, in their language.
+pub fn shown_name(path: &Path) -> Option<String> {
+    let url = path_url(path)?;
+    let mut name: CfRef = std::ptr::null();
+    // SAFETY: a live CFURL and a constant key; a success writes a +1 value, and no error is asked for.
+    let is_read = unsafe {
+        cf::CFURLCopyResourcePropertyForKey(
+            url.get(),
+            cf::kCFURLLocalizedNameKey,
+            &raw mut name,
+            std::ptr::null_mut(),
+        )
+    };
+    let name = Owned::new(name).filter(|_| is_read)?;
+    let name = cf::string(name.get())?;
+    // Finder shows the extension when the user asked it to.
+    Some(name.strip_suffix(".app").unwrap_or(&name).to_owned())
+}
+
 /// The absolute path a live CFURL names.
 pub fn url_path(url: CfRef) -> Option<PathBuf> {
     let mut buffer = [0u8; libc::PATH_MAX as usize];

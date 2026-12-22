@@ -1,7 +1,7 @@
 //! [`Desk`] on macOS.
 
-mod front;
 mod launch_services;
+mod running;
 
 use std::time::Duration;
 
@@ -9,7 +9,7 @@ use omo_computer_core::ax::{Slice, SLICE_MS};
 use omo_computer_core::listing::Placement;
 
 use super::menu::{self, Item};
-use super::seam::{AppWindows, Bundle, Desk};
+use super::seam::{AppWindows, Bundle, Desk, Shown};
 use crate::ax::os::Server;
 use crate::ax::seam::{AxServer, AxStatus, Element};
 use crate::ax::windows;
@@ -18,6 +18,7 @@ use crate::capture::placement;
 use crate::capture::types::CgWindow;
 use crate::guard::os::WindowServer;
 use crate::guard::seam::TapServer;
+use crate::keys::os::process::{Activator, NO_WINDOWS};
 
 const REREAD: Duration = Duration::from_millis(20);
 
@@ -25,7 +26,7 @@ const REREAD: Duration = Duration::from_millis(20);
 pub struct MacDesk<'a> {
     ax: &'a mut Server,
     spaces: Os,
-    processes: front::Processes,
+    processes: Activator,
 }
 
 impl<'a> MacDesk<'a> {
@@ -36,7 +37,7 @@ impl<'a> MacDesk<'a> {
         Some(Self {
             ax,
             spaces: Os::default(),
-            processes: front::Processes::probe()?,
+            processes: Activator::probe()?,
         })
     }
 }
@@ -63,8 +64,12 @@ impl Desk for MacDesk<'_> {
         launch_services::bundle_at(path.as_ref())
     }
 
+    fn shown(&mut self) -> Option<Vec<Shown>> {
+        launch_services::shown()
+    }
+
     fn processes(&mut self, bundle: &Bundle) -> Vec<u32> {
-        front::running(bundle)
+        running::running(bundle)
     }
 
     fn front_pid(&mut self) -> Option<u32> {
@@ -102,6 +107,6 @@ impl Desk for MacDesk<'_> {
     }
 
     fn bring_forward(&mut self, pid: u32) -> bool {
-        self.processes.bring_forward(pid)
+        self.processes.bring_forward(pid, NO_WINDOWS)
     }
 }

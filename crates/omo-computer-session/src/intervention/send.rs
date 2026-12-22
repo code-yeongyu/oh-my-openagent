@@ -118,7 +118,7 @@ impl Session {
     /// A stop is never held (R53): the listener is polled between units, and a set latch ends
     /// the stroke there with the latch's own `Suspended{reason}`. A lease the input guard ended
     /// ends the stroke too: the rest would land in the restored desktop.
-    fn latched(&mut self, foreground: bool) -> Option<Stop> {
+    pub(crate) fn latched(&mut self, foreground: bool) -> Option<Stop> {
         let backend = &mut self.backend;
         let mut holds = backend.holds();
         self.guard

@@ -1,5 +1,6 @@
 //! What a Mac is to the backend: the types of its parts, and the parts it has.
 
+use crate::apps;
 use crate::ax::seam::AxServer;
 use crate::capture::seam::CaptureOs;
 use crate::capture::Capturer;
@@ -28,6 +29,13 @@ pub trait Desktop: 'static {
     type Overlay: OverlaySource + 'static;
     type Host: Host;
     type Taps: TapServer<Tap: 'static> + Clone + 'static;
+
+    /// Runs `work` on the desktop as opening an application sees it, over the session's
+    /// accessibility server. `None` when this Mac cannot tell which application is in front.
+    fn on_apps<T>(
+        ax: &mut Self::Ax,
+        work: impl FnOnce(&mut dyn apps::seam::Desk) -> T,
+    ) -> Option<T>;
 }
 
 /// The parts one Mac has. A route whose private symbols did not resolve is `None`, and what it would

@@ -17,6 +17,13 @@ pub struct Bundle {
     pub executable: String,
 }
 
+/// An application in one of the folders macOS keeps them in, by the name the user sees there.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct Shown {
+    pub name: String,
+    pub path: String,
+}
+
 /// One entry of an application's `AXWindows`.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct AxWindow {
@@ -46,6 +53,8 @@ pub trait Desk {
     fn installed(&mut self, id: &str) -> Vec<Bundle>;
     /// The application at this path; `None` when it is no launchable application.
     fn bundle_at(&mut self, path: &str) -> Option<Bundle>;
+    /// Every application in the folders macOS keeps them in; `None` when those cannot be read.
+    fn shown(&mut self) -> Option<Vec<Shown>>;
     /// The processes running the bundle's main executable.
     fn processes(&mut self, bundle: &Bundle) -> Vec<u32>;
     /// The process the window server has in front; `None` when it cannot be read.

@@ -108,6 +108,11 @@ impl StopLatch {
         }
     }
 
+    /// Whether a press waits to be read. It stays for the session.
+    pub fn is_pressed(&self) -> bool {
+        self.pressed.load(Ordering::SeqCst)
+    }
+
     pub fn take(&self) -> bool {
         self.pressed.swap(false, Ordering::SeqCst)
     }

@@ -2,6 +2,7 @@
 //! route and the helper, each recording what it was asked.
 
 use std::collections::BTreeMap;
+use std::sync::{Arc, Mutex};
 
 use image::{ImageBuffer, ImageFormat, Rgba};
 use omo_computer_core::backend::Refusal;
@@ -160,6 +161,8 @@ pub struct FakeOs {
     pub is_unlisted: bool,
     pub list_reads: usize,
     pub windows: Vec<CgWindow>,
+    /// Windows that another part of the desktop opens meanwhile.
+    pub opened: Arc<Mutex<Vec<CgWindow>>>,
     pub starts: BTreeMap<u32, u64>,
     pub start_reads: BTreeMap<u32, u32>,
     pub ax: BTreeMap<u32, AxWindowFacts>,
@@ -220,7 +223,8 @@ impl CaptureOs for FakeOs {
             ));
         }
         self.list_reads += 1;
-        Ok(self.windows.clone())
+        let opened = self.opened.lock().expect("opened");
+        Ok(self.windows.iter().chain(opened.iter()).cloned().collect())
     }
 
     fn process_start(&mut self, pid: u32) -> Option<u64> {
