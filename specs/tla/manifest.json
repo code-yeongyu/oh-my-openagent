@@ -508,6 +508,17 @@
       "description": "macOS foreground entry: input waits for a proven window on a shown Space, a failed visit is taken back, and a restore never moves an application or Space the user chose"
     },
     {
+      "id": "computer-engine-transport",
+      "spec": "specs/tla/computer-engine-transport.tla.ts",
+      "watch": [
+        "packages/omo-computer-sdk/src/engine.ts",
+        "packages/omo-computer-sdk/src/child-process.ts",
+        "packages/omo-computer-sdk/test/engine.test.ts",
+        "packages/omo-computer-sdk/test/corpus.test.ts"
+      ],
+      "description": "Engine transport request order, audit ID ownership, cancel, late replies, child exit and close without orphans"
+    },
+    {
       "id": "ulw-loop-continuation-steer",
       "spec": "specs/tla/ulw-loop-continuation-steer.tla.ts",
       "watch": [

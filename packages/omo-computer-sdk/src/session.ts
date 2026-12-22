@@ -1,8 +1,9 @@
 import type { ActionReport, MethodResults, Observation } from "@oh-my-opencode/omo-computer-protocol"
 
+import { EngineTransportError } from "./errors.ts"
 import { type ComputerStep, invalidArguments, prepare } from "./steps.ts"
 
-type Value = MethodResults[ComputerStep["method"]]
+export type StepResult = MethodResults[ComputerStep["method"]]
 type StepValue<S extends ComputerStep> = NonNullable<MethodResults[S["method"]]>
 type Last<S extends readonly ComputerStep[]> = S extends readonly [...ComputerStep[], infer T extends ComputerStep]
   ? T
@@ -15,10 +16,11 @@ export interface ActionReply {
   readonly observation: Pick<Observation, "generation"> | null
 }
 
-/** A host-owned fake session opened with reportMode: "object". No discovery or launcher. */
-export interface FakeEngine {
-  readonly backend: "fake"
-  request(step: ComputerStep): Promise<Value | ActionReply>
+/** A host-owned session opened with reportMode: "object": an engine process, or a fake in its place. */
+export interface ComputerEngine {
+  readonly backend: "child" | "fake"
+  /** An aborted signal rejects the call. A result never follows. */
+  request(step: ComputerStep, signal?: AbortSignal): Promise<StepResult | ActionReply>
 }
 
 interface SessionOptions {
@@ -74,12 +76,15 @@ export class ComputerCellStopped extends Error {
   }
 }
 
-export function createComputerSdk(engine: FakeEngine, { callBudget = 20_000, readOnly = false }: SessionOptions = {}) {
-  if (engine.backend !== "fake") invalidArguments("A fake engine is required")
+export function createComputerSdk(
+  engine: ComputerEngine,
+  { callBudget = 20_000, readOnly = false }: SessionOptions = {},
+) {
+  if (engine.backend !== "fake" && engine.backend !== "child") invalidArguments("A child or fake engine is required")
   if (!Number.isSafeInteger(callBudget) || callBudget < 0) invalidArguments("Invalid call budget")
   let remaining = callBudget
 
-  async function execute(toolCallId: string, steps: readonly ComputerStep[]) {
+  async function execute(toolCallId: string, steps: readonly ComputerStep[], signal?: AbortSignal) {
     if (typeof toolCallId !== "string" || !toolCallId.trim()) invalidArguments("Missing tool call ID")
     const plan = prepare(steps, readOnly)
     if (plan.length > remaining) {
@@ -91,12 +96,12 @@ export function createComputerSdk(engine: FakeEngine, { callBudget = 20_000, rea
     // Reserve before yielding so concurrent calls cannot both spend the same slot.
     remaining -= plan.length
     const reports: ActionReport[] = []
-    const values: Value[] = []
+    const values: StepResult[] = []
     let sent = 0
     try {
       for (const step of plan) {
         sent++
-        const reply = await engine.request(step)
+        const reply = await engine.request(step, signal)
         if (step.method !== "click" && step.method !== "typeText") {
           if (reply && "report" in reply) throw new TypeError("Unexpected action reply")
           values.push(reply)
@@ -114,12 +119,15 @@ export function createComputerSdk(engine: FakeEngine, { callBudget = 20_000, rea
     } catch (cause) {
       if (cause instanceof ComputerCellStopped) throw cause
       const host = cause && typeof cause === "object" ? cause : null
+      // A cancelled input that still answered was sent. Its report belongs with the others.
+      if (cause instanceof EngineTransportError && cause.report) reports.push(cause.report)
       const name = cause instanceof Error ? cause.name : "Engine refusal"
       throw Object.assign(new Error(`${name} at step ${sent}`, host && "observation" in host ? undefined : { cause }), {
         ...evidence(toolCallId, reports),
         code: host && "code" in host ? host.code : "COMPUTER_STEP_FAILED",
         reason: host && "reason" in host ? host.reason : undefined,
         report: host && "report" in host ? host.report : null,
+        disposition: host && "disposition" in host ? host.disposition : null,
         observation: host && "observation" in host ? stopObservation(host.observation) : null,
         step: sent,
       })
@@ -131,22 +139,24 @@ export function createComputerSdk(engine: FakeEngine, { callBudget = 20_000, rea
   function chain<const S extends readonly ComputerStep[]>(
     toolCallId: string,
     steps: S,
+    signal?: AbortSignal,
   ): Promise<Result<StepValue<Last<S>>>>
-  async function chain(toolCallId: string, steps: readonly ComputerStep[]) {
-    const { values, ...receipt } = await execute(toolCallId, steps)
+  async function chain(toolCallId: string, steps: readonly ComputerStep[], signal?: AbortSignal) {
+    const { values, ...receipt } = await execute(toolCallId, steps, signal)
     return { value: values.at(-1), ...receipt }
   }
 
   function batch<const S extends readonly ComputerStep[]>(
     toolCallId: string,
     steps: S,
+    signal?: AbortSignal,
   ): Promise<
     Result<{
       readonly [I in keyof S]: StepValue<S[I]>
     }>
   >
-  async function batch(toolCallId: string, steps: readonly ComputerStep[]) {
-    const { values, ...receipt } = await execute(toolCallId, steps)
+  async function batch(toolCallId: string, steps: readonly ComputerStep[], signal?: AbortSignal) {
+    const { values, ...receipt } = await execute(toolCallId, steps, signal)
     return { value: values, ...receipt }
   }
 
