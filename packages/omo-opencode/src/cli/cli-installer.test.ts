@@ -218,6 +218,7 @@ describe("runCliInstaller", () => {
       codexHome: "/tmp/codex-home",
       marketplaceName: "sisyphuslabs",
       gitBashPath: null,
+      legacyClaudeNotices: [],
       projectCleanup: {
         projectRoot: null,
         configPath: null,

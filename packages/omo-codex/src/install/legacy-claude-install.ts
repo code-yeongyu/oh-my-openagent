@@ -1,35 +1,49 @@
-import { chmod, copyFile, readFile, stat } from "node:fs/promises"
+import { readFile, stat, writeFile } from "node:fs/promises"
 import { join, resolve } from "node:path"
 import { isPlainRecord } from "@oh-my-opencode/utils"
 import { userHomeDir } from "@oh-my-opencode/utils/home-directory"
 
 import { writeFileAtomic } from "./codex-config-atomic-write"
 
-const hasCode = (error: unknown, code: string): boolean =>
-  error instanceof Error && "code" in error && error.code === code
+type Env = { readonly [key: string]: string | undefined }
 
-async function readJsonFile(path: string): Promise<unknown> {
+const LEGACY_HOOK =
+  /^\s*(?:"[^"]*[\\/]node(?:\.exe)?"|(?:[^\s"']*[\\/])?node(?:\.exe)?)\s+(?:"([^"]+)"|'([^']+)'|("?\$(?:HOME|\{HOME\})"?[^\s"']+|[^\s"']+))(?:\s+[\w./:=-]+)*\s*$/i
+
+async function readIfPresent(path: string): Promise<string | undefined> {
   try {
-    return JSON.parse(await readFile(path, "utf8"))
+    return await readFile(path, "utf8")
   } catch (error) {
-    if (hasCode(error, "ENOENT")) return undefined
+    if (error instanceof Error && "code" in error && error.code === "ENOENT") return undefined
     throw error
   }
 }
 
-export const resolveClaudeHome = (env: NodeJS.ProcessEnv = process.env): string =>
-  env.CLAUDE_CONFIG_DIR?.trim() || join(userHomeDir(env), ".claude")
+export const resolveClaudeHome = (env: Env = process.env): string =>
+  resolve(env["CLAUDE_CONFIG_DIR"]?.trim() || join(userHomeDir(env), ".claude"))
 
-const slashed = (value: string): string => value.replaceAll("\\", "/")
+export const isDefaultCodexHome = (codexHome: string, env: Env = process.env): boolean =>
+  resolve(codexHome) === resolve(userHomeDir(env), ".codex")
 
-/** Drops the hook commands that run a file below the legacy tree, then the groups and events left empty by that. */
-function withoutLegacyHooks(hooks: Record<string, unknown>, claudeHome: string) {
-  const roots = [`${slashed(claudeHome)}/omo/`, ...["~", "$HOME", "${HOME}"].map((home) => `${home}/.claude/omo/`)]
-  const isLegacy = (hook: unknown): boolean => {
-    if (!isPlainRecord(hook) || typeof hook["command"] !== "string") return false
-    const command = slashed(hook["command"])
-    return roots.some((root) => command.includes(root))
-  }
+const comparable = (path: string): string => {
+  const slashed = path.replaceAll("\\", "/")
+  return process.platform === "win32" ? slashed.toLowerCase() : slashed
+}
+
+/** True only for one plain `node <script>` call whose script lies in the legacy tree: anything else may be the user's. */
+function runsLegacyScript(command: string, claudeHome: string, env: Env): boolean {
+  const match = LEGACY_HOOK.exec(command)
+  const script = match?.[1] ?? match?.[2] ?? match?.[3]
+  if (script === undefined) return false
+  const home = userHomeDir(env)
+  const path = script.replaceAll('"', "").replace(/^(?:~|\$HOME|\$\{HOME\})(?=[\\/])/, () => home)
+  return comparable(resolve(path)).startsWith(`${comparable(join(claudeHome, "omo"))}/`)
+}
+
+/** Drops the legacy hook commands, then the groups and events left empty by that. */
+function withoutLegacyHooks(hooks: Record<string, unknown>, claudeHome: string, env: Env) {
+  const isLegacy = (hook: unknown): boolean =>
+    isPlainRecord(hook) && typeof hook["command"] === "string" && runsLegacyScript(hook["command"], claudeHome, env)
   let removed = 0
   const kept = Object.entries(hooks).flatMap(([event, groups]): [string, unknown][] => {
     if (!Array.isArray(groups)) return [[event, groups]]
@@ -48,50 +62,55 @@ function withoutLegacyHooks(hooks: Record<string, unknown>, claudeHome: string) 
   return { hooks: Object.fromEntries(kept), removed }
 }
 
-async function readLegacyHooks(claudeHome: string) {
-  const stamp = await readJsonFile(join(claudeHome, "omo", "lazycodex-install.json"))
+async function readLegacyHooks(claudeHome: string, env: Env) {
+  const stampText = await readIfPresent(join(claudeHome, "omo", "lazycodex-install.json"))
+  if (stampText === undefined) return undefined
+  const stamp: unknown = JSON.parse(stampText)
   if (!isPlainRecord(stamp) || stamp["packageName"] !== "lazycodex-ai") return undefined
   const settingsPath = join(claudeHome, "settings.json")
-  const settings = await readJsonFile(settingsPath)
+  const text = await readIfPresent(settingsPath)
+  if (text === undefined) return undefined
+  const settings: unknown = JSON.parse(text)
   if (!isPlainRecord(settings) || !isPlainRecord(settings["hooks"])) return undefined
-  const { hooks, removed } = withoutLegacyHooks(settings["hooks"], claudeHome)
-  return removed === 0 ? undefined : { settingsPath, settings: { ...settings, hooks }, removed }
+  const { hooks, removed } = withoutLegacyHooks(settings["hooks"], claudeHome, env)
+  return removed === 0 ? undefined : { settingsPath, text, settings: { ...settings, hooks }, removed }
 }
 
 /** How many Claude Code hooks still run from a lazycodex-ai 4.x install, which nothing updates any more (#16690). */
-export const countLegacyClaudeHooks = async (claudeHome: string): Promise<number> =>
-  (await readLegacyHooks(claudeHome))?.removed ?? 0
+export const countLegacyClaudeHooks = async (claudeHome: string, env: Env = process.env): Promise<number> =>
+  (await readLegacyHooks(claudeHome, env))?.removed ?? 0
 
 /** Removes those hooks from Claude Code's settings after a backup. The old tree and every other hook stay. */
 export async function removeLegacyClaudeHooks(
   claudeHome: string,
+  env: Env = process.env,
 ): Promise<{ readonly removed: number; readonly backupPath: string } | undefined> {
-  const legacy = await readLegacyHooks(claudeHome)
+  const legacy = await readLegacyHooks(claudeHome, env)
   if (legacy === undefined) return undefined
-  const { settingsPath } = legacy
+  const { settingsPath, text } = legacy
+  const mode = (await stat(settingsPath)).mode & 0o777
   const backupPath = `${settingsPath}.backup-${new Date().toISOString().replaceAll(/[:.]/g, "-")}`
-  await copyFile(settingsPath, backupPath)
-  const { mode } = await stat(settingsPath)
-  await writeFileAtomic(settingsPath, `${JSON.stringify(legacy.settings, null, 2)}\n`)
-  await chmod(settingsPath, mode)
+  await writeFile(backupPath, text, { mode, flag: "wx" })
+  if ((await readIfPresent(settingsPath)) !== text)
+    throw new Error(`${settingsPath} changed while it was being cleaned; run the command again`)
+  await writeFileAtomic(settingsPath, `${JSON.stringify(legacy.settings, null, 2)}\n`, mode)
   return { removed: legacy.removed, backupPath }
 }
 
-/** The installer's step. Only an install into the user's own `~/.codex` may change their Claude Code settings. */
-export async function cleanLegacyClaudeInstall(input: {
-  readonly codexHome: string
-  readonly env: NodeJS.ProcessEnv
-  readonly log: (line: string) => void
-}): Promise<void> {
-  if (resolve(input.codexHome) !== resolve(userHomeDir(input.env), ".codex")) return
-  const claudeHome = resolveClaudeHome(input.env)
+/**
+ * The install and uninstall step; its caller shows the returned notices. Only a run on the user's own `~/.codex` may
+ * change their Claude Code settings, and a failure here never fails that run.
+ */
+export async function cleanLegacyClaudeInstall(codexHome: string, env: Env): Promise<readonly string[]> {
+  if (!isDefaultCodexHome(codexHome, env)) return []
+  const claudeHome = resolveClaudeHome(env)
   try {
-    const cleaned = await removeLegacyClaudeHooks(claudeHome)
-    if (cleaned === undefined) return
-    input.log(
-      `Warning: removed ${cleaned.removed} hooks of an old lazycodex install from Claude Code (backup: ${cleaned.backupPath}). Its files stay in ${join(claudeHome, "omo")}`,
-    )
+    const cleaned = await removeLegacyClaudeHooks(claudeHome, env)
+    if (cleaned === undefined) return []
+    return [
+      `Removed ${cleaned.removed} hook(s) of an old lazycodex install from Claude Code (backup: ${cleaned.backupPath}). Its files stay in ${join(claudeHome, "omo")}`,
+    ]
   } catch (error) {
-    input.log(`Warning: could not clean the hooks of an old lazycodex install in ${claudeHome}: ${String(error)}`)
+    return [`Could not clean the hooks of an old lazycodex install in ${claudeHome}: ${String(error)}`]
   }
 }

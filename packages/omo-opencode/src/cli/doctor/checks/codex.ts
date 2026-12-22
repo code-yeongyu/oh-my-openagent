@@ -5,7 +5,11 @@ import { userHomeDir } from "@oh-my-opencode/utils/home-directory"
 import { basename, join, resolve } from "node:path"
 import { detectCodexInstallation, type CodexInstallationDetection } from "../../install-codex"
 import { resolveCodexInstallerBinDir } from "../../install-codex/install-codex"
-import { countLegacyClaudeHooks, resolveClaudeHome } from "../../install-codex/legacy-claude-install"
+import {
+  countLegacyClaudeHooks,
+  isDefaultCodexHome,
+  resolveClaudeHome,
+} from "../../install-codex/legacy-claude-install"
 import { parseHookStateHeaderKey, splitTomlSections } from "../../install-codex/codex-config-toml-sections"
 import { CHECK_IDS, CHECK_NAMES } from "../framework/constants"
 import type { CheckResult, CodexConfigSummary, CodexDoctorSummary, DoctorIssue } from "../framework/types"
@@ -73,7 +77,7 @@ export async function gatherCodexSummary(deps: CodexDoctorDeps = {}): Promise<Co
 export async function checkCodex(deps: CodexDoctorDeps = {}): Promise<CheckResult> {
   const summary = await gatherCodexSummary(deps)
   const issues = buildCodexIssues(summary)
-  issues.push(...(await legacyClaudeIssues(deps.claudeHome ?? resolveClaudeHome())))
+  issues.push(...(await legacyClaudeIssues(deps.claudeHome ?? resolveClaudeHome(), join(summary.configPath, ".."))))
   const status = issues.some((issue) => issue.severity === "error") ? "fail" : issues.length > 0 ? "warn" : "pass"
   return {
     name: CHECK_NAMES[CHECK_IDS.CODEX],
@@ -95,7 +99,7 @@ export async function checkCodex(deps: CodexDoctorDeps = {}): Promise<CheckResul
   }
 }
 
-async function legacyClaudeIssues(claudeHome: string): Promise<DoctorIssue[]> {
+async function legacyClaudeIssues(claudeHome: string, codexHome: string): Promise<DoctorIssue[]> {
   const affected: Pick<DoctorIssue, "severity" | "affects"> = { severity: "warning", affects: ["claude-code hooks"] }
   const settingsPath = join(claudeHome, "settings.json")
   try {
@@ -105,7 +109,9 @@ async function legacyClaudeIssues(claudeHome: string): Promise<DoctorIssue[]> {
       {
         title: "An old lazycodex install still runs hooks in Claude Code",
         description: `${hooks} hook(s) in ${settingsPath} run from ${join(claudeHome, "omo")}, which nothing updates any more.`,
-        fix: "Run: npx lazycodex-ai install",
+        fix: isDefaultCodexHome(codexHome)
+          ? "Run: npx lazycodex-ai install"
+          : "Run with CODEX_HOME unset: npx lazycodex-ai install",
         ...affected,
       },
     ]

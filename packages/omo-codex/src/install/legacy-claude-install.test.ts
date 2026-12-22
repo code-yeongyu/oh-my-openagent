@@ -1,5 +1,6 @@
 import { afterEach, describe, expect, test } from "bun:test"
-import { mkdir, mkdtemp, readdir, readFile, rm, writeFile } from "node:fs/promises"
+import { statSync } from "node:fs"
+import { chmod, lstat, mkdir, mkdtemp, readdir, readFile, rename, rm, symlink, writeFile } from "node:fs/promises"
 import { tmpdir } from "node:os"
 import { join } from "node:path"
 
@@ -27,7 +28,7 @@ async function claudeHome(stamped = true) {
     hooks: {
       SessionStart: [
         { hooks: [command(`node "${home}/omo/scripts/auto-update.mjs"`), mine] },
-        { hooks: [command("node ~/.claude/omo/components/codegraph/dist/cli.js hook session-start")] },
+        { hooks: [command(`/usr/local/bin/node ${home}/omo/components/codegraph/dist/cli.js hook session-start`)] },
       ],
       Stop: [{ hooks: [command(`node "${home}/omo/stop.js"`)] }],
     },
@@ -51,17 +52,67 @@ describe("a lazycodex-ai 4.x install left in Claude Code (#16690)", () => {
     expect((await readdir(claude.home)).filter((name) => name.includes(".backup-"))).toHaveLength(1)
   })
 
-  test("#given an install into another Codex home #then the user's Claude Code settings are not touched", async () => {
+  test.each([
+    ["a command that only mentions the folder", (home: string) => `my-notify; test -d ${home}/omo/ && echo old`],
+    ["a script chained after the old one", (home: string) => `node ${home}/omo/stop.js && my-notify`],
+    ["a workaround that stops the old one", (home: string) => `pkill -f ${home}/omo/scripts/auto-update.mjs`],
+    ["a folder whose name only starts the same", (home: string) => `node ${home}/omo-mine/hook.js`],
+    ["a path that leaves the folder", (home: string) => `node ${home}/omo/../mine.js`],
+  ])("#given %s #then the user's hook is kept", async (_name, own) => {
     const claude = await claudeHome()
-    const env = { HOME: claude.home, USERPROFILE: claude.home, CLAUDE_CONFIG_DIR: claude.home }
-    const lines: string[] = []
-    const log = (line: string) => void lines.push(line)
-    await cleanLegacyClaudeInstall({ codexHome: join(claude.home, "sandbox"), env, log })
-    expect([await claude.read(), lines]).toEqual([claude.text, []])
-    await cleanLegacyClaudeInstall({ codexHome: join(claude.home, ".codex"), env, log })
-    expect(await countLegacyClaudeHooks(claude.home)).toBe(0)
-    expect(lines).toHaveLength(1)
+    const text = JSON.stringify({ hooks: { Stop: [{ hooks: [command(own(claude.home))] }] } })
+    await writeFile(join(claude.home, "settings.json"), text)
+    expect(await removeLegacyClaudeHooks(claude.home)).toBeUndefined()
+    expect(await claude.read()).toBe(text)
   })
+
+  test("#given an install into another Codex home #then the user's settings are not touched and nothing is reported", async () => {
+    const claude = await claudeHome()
+    const env = { HOME: claude.home, USERPROFILE: claude.home, CLAUDE_CONFIG_DIR: `${claude.home}/` }
+    expect(await cleanLegacyClaudeInstall(join(claude.home, "sandbox"), env)).toEqual([])
+    expect(await claude.read()).toBe(claude.text)
+    const notices = await cleanLegacyClaudeInstall(join(claude.home, ".codex"), env)
+    expect(notices).toHaveLength(1)
+    expect(await countLegacyClaudeHooks(claude.home)).toBe(0)
+  })
+
+  test.each(["~/.claude", "$HOME/.claude", '"$HOME"/.claude', '"${HOME}/.claude'])(
+    "#given an old hook written with %s #then it is recognised",
+    async (prefix) => {
+      const root = await mkdtemp(join(tmpdir(), "legacy-claude-"))
+      homes.push(root)
+      const home = join(root, ".claude")
+      await mkdir(join(home, "omo"), { recursive: true })
+      await writeFile(join(home, "omo", "lazycodex-install.json"), JSON.stringify({ packageName: "lazycodex-ai" }))
+      const end = prefix === '"${HOME}/.claude' ? '"' : ""
+      const hooks = { Stop: [{ hooks: [command(`node ${prefix}/omo/dist/cli.js${end} hook stop`)] }] }
+      await writeFile(join(home, "settings.json"), JSON.stringify({ hooks }))
+      expect(await countLegacyClaudeHooks(home, { HOME: root, USERPROFILE: root })).toBe(1)
+    },
+  )
+
+  test("#given settings that do not parse #then they stay as they are and the run reports it instead of failing", async () => {
+    const claude = await claudeHome()
+    await writeFile(join(claude.home, "settings.json"), "{ // mine")
+    const env = { HOME: claude.home, USERPROFILE: claude.home, CLAUDE_CONFIG_DIR: claude.home }
+    expect(await cleanLegacyClaudeInstall(join(claude.home, ".codex"), env)).toHaveLength(1)
+    expect(await claude.read()).toBe("{ // mine")
+  })
+
+  test.skipIf(process.platform === "win32")(
+    "#given private, symlinked settings #then the link and the file mode stay",
+    async () => {
+      const claude = await claudeHome()
+      const link = join(claude.home, "settings.json")
+      const target = join(claude.home, "dotfiles.json")
+      await rename(link, target)
+      await symlink(target, link)
+      await chmod(target, 0o600)
+      const cleaned = await removeLegacyClaudeHooks(claude.home)
+      expect((await lstat(link)).isSymbolicLink()).toBe(true)
+      expect([target, cleaned?.backupPath ?? ""].map((path) => statSync(path).mode & 0o777)).toEqual([0o600, 0o600])
+    },
+  )
 
   test("#given an omo folder lazycodex-ai did not stamp #then nothing is touched", async () => {
     const claude = await claudeHome(false)

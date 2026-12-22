@@ -218,7 +218,7 @@ export async function runCodexInstaller(options: CodexInstallOptions = {}): Prom
     log(`Found project-local legacy artifact ${artifact.path}; left in place`)
   }
 
-  await cleanLegacyClaudeInstall({ codexHome, env, log })
+  const legacyClaudeNotices = await cleanLegacyClaudeInstall(codexHome, env)
 
   await trackCodexInstallTelemetry(env)
 
@@ -229,6 +229,7 @@ export async function runCodexInstaller(options: CodexInstallOptions = {}): Prom
     codexHome,
     gitBashPath: gitBashResolution.path,
     projectCleanup,
+    legacyClaudeNotices,
   }
 }
 
