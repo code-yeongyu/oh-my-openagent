@@ -117,6 +117,6 @@
     "@types/proper-lockfile": "4.1.4",
     "bun-types": "1.5.0",
     "rolldown": "1.1.5",
-    "terser": "5.51.2"
+    "terser": "5.51.4"
   }
 }
