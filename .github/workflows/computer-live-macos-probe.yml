@@ -4,9 +4,9 @@ on:
   workflow_dispatch:
     inputs:
       probe:
-        description: "spaces: synthetic placement replay only; spaces-live: manual Spaces probe with sanitized TSV artifact only; space-placement: the macOS backend's Space placement on the Spaces fixture; off-space-capture: the macOS backend's capture of a window on another Space; ax-press-off-space: its accessibility press on another desktop, under the disturbance sentinel; lease-space-visit: the Spaces probe, then the macOS backend's visit to another Space and back; live: existing live probe suite"
+        description: "spaces: synthetic placement replay only; spaces-live: manual Spaces probe with sanitized TSV artifact only; space-placement: the macOS backend's Space placement on the Spaces fixture; off-space-capture: the macOS backend's capture of a window on another Space; ax-press-off-space: its accessibility press on another desktop, under the disturbance sentinel; lease-space-visit: the Spaces probe, then the macOS backend's visit to another Space and back; input-guard: real keys and clicks against the lease input guard; live: existing live probe suite"
         type: choice
-        options: [live, spaces, spaces-live, space-placement, off-space-capture, ax-press-off-space, lease-space-visit]
+        options: [live, spaces, spaces-live, space-placement, off-space-capture, ax-press-off-space, lease-space-visit, input-guard]
         default: live
         required: true
   pull_request:
@@ -130,6 +130,34 @@ jobs:
           name: hosted-macos-spaces-ledger-${{ matrix.os }}
           path: ${{ runner.temp }}/p1-spaces-live-ledger-*/spaces.${{ matrix.os }}.tsv
           if-no-files-found: error
+
+      - name: Withhold real input under the lease input guard
+        if: github.event_name == 'workflow_dispatch' && inputs.probe == 'input-guard'
+        shell: bash
+        env:
+          PROBE_IMAGE: ${{ matrix.os }}
+        run: |
+          set -euo pipefail
+          test "$RUNNER_ENVIRONMENT" = github-hosted
+          toolchain=$(sed -n 's/^channel *= *"\(.*\)"/\1/p' rust-toolchain.toml)
+          rustup toolchain install "$toolchain" --profile minimal --component clippy
+          rustup default "$toolchain"
+          cargo clippy -p omo-computer-backend-macos --all-targets --locked -- -D warnings
+          cargo test -p omo-computer-backend-macos --locked guard::
+          scratch=$(mktemp -d "$RUNNER_TEMP/input-guard.XXXXXX")
+          trap 'rm -rf "$scratch"' EXIT
+          xcrun swiftc -parse-as-library -o "$scratch/fixture" script/qa/computer/probes/hosted-macos-guard-fixture.swift
+          status=0
+          cargo run -p omo-computer-backend-macos --locked --example input_guard_live -- run "$scratch/fixture" 2>&1 | tee "$scratch/log" || status=1
+          # The same tap, made to listen only, has to let the key through.
+          options=crates/omo-computer-backend-macos/src/guard/os/ffi.rs
+          sed -i '' 's/WITHHOLDING: u32 = 0;/WITHHOLDING: u32 = 1;/' "$options"
+          grep -q 'WITHHOLDING: u32 = 1;' "$options"
+          cargo run -p omo-computer-backend-macos --locked --example input_guard_live -- listen-only-control "$scratch/fixture" 2>&1 | tee -a "$scratch/log" || status=1
+          rows=$(grep '^ROW' "$scratch/log")
+          printf '### Lease input guard (%s)\n\n```text\n%s\n```\n' "$PROBE_IMAGE" "$rows" >>"$GITHUB_STEP_SUMMARY"
+          test "$(wc -l <<<"$rows")" -eq 13
+          exit "$status"
 
       # A ledger that drifted does not keep the backend from being measured.
       - name: Accept the backend on the Spaces fixture (manual opt-in)
