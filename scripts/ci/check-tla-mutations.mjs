@@ -509,12 +509,22 @@ const faults = {
     ["/** @fair */\n", "", "anEndGivesTheInputBack", "enginePress", "liveness-violation"],
   ],
   "computer-macos-lease-waits": [
-    ['  if (end && overdue > 0) return\n', "", "noWaitOutlivesTheLease", "waitOn"],
-    ['  signal = "none"\n  isDown = false\n', '  signal = "none"\n  end = false\n  isDown = false\n', "noWaitOutlivesTheLease", "waitOn"],
+    ["  if (end && overdue > 0) return\n", "", "noWaitOutlivesTheLease", "waitOn"],
+    [
+      '  signal = "none"\n  isDown = false\n',
+      '  signal = "none"\n  end = false\n  isDown = false\n',
+      "noWaitOutlivesTheLease",
+      "waitOn",
+    ],
     ['  signal = "none"\n  end = false\n', '  signal = "none"\n', "noLeaseEndsForAnEarlierOne", "takeLease"],
-    ['  if (!userEnded) gaveUpForNothing = true\n  if (signal === "escape") stopped = true\n', '  if (!userEnded) gaveUpForNothing = true\n', "escapeIsRemembered", "overlayGivesUp"],
+    [
+      '  if (!userEnded) gaveUpForNothing = true\n  if (signal === "escape") stopped = true\n',
+      "  if (!userEnded) gaveUpForNothing = true\n",
+      "escapeIsRemembered",
+      "overlayGivesUp",
+    ],
     ['  signal = "none"\n  isDown = false\n', '  signal = "none"\n', "nothingStaysDown", "returned"],
-    ['  if (pressed) latched = true\n  dropped', "  dropped", "noStopPressIsDropped", "replaceListener"],
+    ["  if (pressed) latched = true\n  dropped", "  dropped", "noStopPressIsDropped", "replaceListener"],
   ],
   "computer-presence-renderer": [
     ['  still = "taking"', '  still = "taking"\n  markShown = false', "leaseEndKeepsTheMark", "beginStill"],
