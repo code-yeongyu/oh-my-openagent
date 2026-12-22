@@ -4,7 +4,7 @@ import { chmod, lstat, mkdir, mkdtemp, readdir, readFile, rename, rm, symlink, w
 import { tmpdir } from "node:os"
 import { join } from "node:path"
 
-import { cleanLegacyClaudeInstall, countLegacyClaudeHooks, removeLegacyClaudeHooks } from "./legacy-claude-install"
+import { cleanLegacyClaudeInstall, findLegacyClaudeHooks, removeLegacyClaudeHooks } from "./legacy-claude-install"
 
 const homes: string[] = []
 afterEach(async () => {
@@ -41,7 +41,7 @@ async function claudeHome(stamped = true) {
 describe("a lazycodex-ai 4.x install left in Claude Code (#16690)", () => {
   test("#given its hooks beside the user's own #when it is cleaned twice #then only its hooks go, once, after a backup", async () => {
     const claude = await claudeHome()
-    expect(await countLegacyClaudeHooks(claude.home)).toBe(3)
+    expect((await findLegacyClaudeHooks(claude.home)).removable).toBe(3)
     const cleaned = await removeLegacyClaudeHooks(claude.home)
     expect(cleaned?.removed).toBe(3)
     expect(await readFile(cleaned?.backupPath ?? "", "utf8")).toBe(claude.text)
@@ -54,7 +54,13 @@ describe("a lazycodex-ai 4.x install left in Claude Code (#16690)", () => {
 
   test.each([
     ["a command that only mentions the folder", (home: string) => `my-notify; test -d ${home}/omo/ && echo old`],
-    ["a script chained after the old one", (home: string) => `node ${home}/omo/stop.js && my-notify`],
+    ["a script chained with &&", (home: string) => `node ${home}/omo/stop.js && my-notify`],
+    ["a script chained without spaces", (home: string) => `node ${home}/omo/stop.js&&my-notify`],
+    ["a script chained with ;", (home: string) => `node ${home}/omo/stop.js; my-notify`],
+    ["a script piped on", (home: string) => `node ${home}/omo/stop.js|my-notify`],
+    ["a second line", (home: string) => `node "${home}/omo/stop.js"\nmy-notify`],
+    ["a command before the old one", (home: string) => `my-notify;/usr/bin/node ${home}/omo/stop.js`],
+    ["a nested command", (home: string) => `node "${home}/omo/$(my-notify)"`],
     ["a workaround that stops the old one", (home: string) => `pkill -f ${home}/omo/scripts/auto-update.mjs`],
     ["a folder whose name only starts the same", (home: string) => `node ${home}/omo-mine/hook.js`],
     ["a path that leaves the folder", (home: string) => `node ${home}/omo/../mine.js`],
@@ -66,6 +72,15 @@ describe("a lazycodex-ai 4.x install left in Claude Code (#16690)", () => {
     expect(await claude.read()).toBe(text)
   })
 
+  test("#given an old hook in a form the cleanup does not know #then it is kept and reported", async () => {
+    const claude = await claudeHome()
+    const hooks = { Stop: [{ hooks: [command(`node --no-warnings ${claude.home}/omo/stop.js`)] }] }
+    await writeFile(join(claude.home, "settings.json"), JSON.stringify({ hooks }))
+    const env = { HOME: claude.home, USERPROFILE: claude.home, CLAUDE_CONFIG_DIR: claude.home }
+    expect(await findLegacyClaudeHooks(claude.home, env)).toEqual({ removable: 0, unclear: 1 })
+    expect(await cleanLegacyClaudeInstall(join(claude.home, ".codex"), env)).toHaveLength(1)
+  })
+
   test("#given an install into another Codex home #then the user's settings are not touched and nothing is reported", async () => {
     const claude = await claudeHome()
     const env = { HOME: claude.home, USERPROFILE: claude.home, CLAUDE_CONFIG_DIR: `${claude.home}/` }
@@ -73,7 +88,7 @@ describe("a lazycodex-ai 4.x install left in Claude Code (#16690)", () => {
     expect(await claude.read()).toBe(claude.text)
     const notices = await cleanLegacyClaudeInstall(join(claude.home, ".codex"), env)
     expect(notices).toHaveLength(1)
-    expect(await countLegacyClaudeHooks(claude.home)).toBe(0)
+    expect((await findLegacyClaudeHooks(claude.home)).removable).toBe(0)
   })
 
   test.each(["~/.claude", "$HOME/.claude", '"$HOME"/.claude', '"${HOME}/.claude'])(
@@ -87,7 +102,7 @@ describe("a lazycodex-ai 4.x install left in Claude Code (#16690)", () => {
       const end = prefix === '"${HOME}/.claude' ? '"' : ""
       const hooks = { Stop: [{ hooks: [command(`node ${prefix}/omo/dist/cli.js${end} hook stop`)] }] }
       await writeFile(join(home, "settings.json"), JSON.stringify({ hooks }))
-      expect(await countLegacyClaudeHooks(home, { HOME: root, USERPROFILE: root })).toBe(1)
+      expect((await findLegacyClaudeHooks(home, { HOME: root, USERPROFILE: root })).removable).toBe(1)
     },
   )
 
