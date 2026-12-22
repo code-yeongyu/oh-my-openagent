@@ -2,6 +2,7 @@ import { spawnSync } from "node:child_process"
 import { readFileSync, writeFileSync } from "node:fs"
 import { join } from "node:path"
 import { fileURLToPath } from "node:url"
+import { npmSpawnOptions } from "./npm-invocation.mjs"
 
 const PLUGIN_DIR = "packages/omo-codex/plugin"
 
@@ -27,8 +28,10 @@ const runNpm: NpmRunner = ([command = "npm", ...args], cwd) => {
     cwd,
     encoding: "utf8",
     stdio: ["ignore", "ignore", "pipe"],
-    shell: process.platform === "win32",
+    env: { ...process.env, NODE_DISABLE_COMPILE_CACHE: "1" },
+    ...npmSpawnOptions(),
   })
+  if (result.error) throw new Error(`${[command, ...args].join(" ")} failed to start: ${result.error.message}`)
   if (result.status !== 0) throw new Error(`${[command, ...args].join(" ")} failed:\n${result.stderr}`)
 }
 
