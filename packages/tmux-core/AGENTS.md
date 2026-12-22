@@ -1,38 +1,22 @@
-# tmux-core — Tmux Primitives (Core)
+# tmux-core - Tmux Primitives (Core)
 
-**Generated:** 2026-06-16
+Runs tmux commands and manages panes, windows, sessions and layouts for the OpenCode adapter, `team-core` and `openclaw-core`. Adapters inject what this package must not decide: `getTmuxPath()`, `log` and the server-health check. The default `getTmuxPath` returns `null`, so a caller that forgets to inject it gets no pane.
 
-## OVERVIEW
+| Area | Files in `src/` |
+|------|-----------------|
+| Command runner (retry, timeout, cmux redirect) | `runner.ts`, `cmux-detect.ts` |
+| Pane lifecycle | `tmux-utils/pane-*.ts` |
+| Sessions and windows | `tmux-utils/session-spawn.ts`, `session-kill.ts`, `window-spawn.ts`, `stale-session-sweep.ts` |
+| Layout and environment | `tmux-utils/layout.ts`, `environment.ts`, `server-health.ts` |
+| Server password hand-off | `pane-auth.ts` |
 
-Harness-neutral tmux primitives consumed by the OpenCode adapter (`omo-opencode`), team-mode visualization (`team-core`), OpenClaw injection (`openclaw-core`), and the `interactive_bash` tool. Every function is dependency-injected so adapters supply `getTmuxPath()`, `log`, and server-health checks. Package: `@oh-my-opencode/tmux-core`.
+The OpenCode wiring is in `packages/omo-opencode/src/shared/tmux/tmux-utils/adapter-deps.ts`.
 
-## CATEGORY MAP
+## Rules
 
-| Area | Key Files | Key Exports |
-|------|-----------|-------------|
-| **Runner** | `src/runner.ts` | `runTmuxCommand()`, `TmuxCommandResult` — retry, timeout, cmux compat |
-| **Types / Config** | `src/types.ts`, `src/constants.ts` | `TmuxConfig`, `TmuxLayout`, `TmuxIsolation`, `SpawnPaneResult`, polling constants |
-| **Pane Lifecycle** | `src/tmux-utils/pane-spawn.ts`, `pane-close.ts`, `pane-replace.ts`, `pane-activate.ts`, `pane-command.ts` | `spawnTmuxPane()`, `closeTmuxPane()`, `replaceTmuxPane()`, `activateTmuxPane()`, `buildTmuxAttachCommand()`, `buildTmuxPlaceholderCommand()` |
-| **Session Lifecycle** | `src/tmux-utils/session-spawn.ts`, `session-kill.ts`, `stale-session-sweep.ts` | `spawnTmuxSession()`, `killTmuxSessionIfExists()`, `sweepStaleOmoAgentSessions()` |
-| **Window / Layout** | `src/tmux-utils/window-spawn.ts`, `layout.ts`, `pane-dimensions.ts` | `spawnTmuxWindow()`, `applyLayout()`, `enforceMainPaneWidth()`, `getPaneDimensions()` |
-| **Environment / Health** | `src/tmux-utils/environment.ts`, `server-health.ts`, `src/cmux-detect.ts` | `isInsideTmux()`, `getCurrentPaneId()`, `isServerRunning()`, `isCmuxCompatEnvironment()` |
-
-## FLOW
-
-```
-spawnTmuxPane / spawnTmuxSession / spawnTmuxWindow
-  ├─ guard: config.enabled
-  ├─ guard: isInsideTmux()
-  ├─ guard: isServerRunning(serverUrl)
-  ├─ resolve tmux binary (or cmux compat shim)
-  └─ tmux split-window / new-session / new-window + placeholder command
-```
-
-## NOTES
-
-- **Cmux compatibility:** `cmux-detect.ts` redirects tmux commands to `cmux __tmux-compat` when `CMUX_SOCKET_PATH` or `cmuxterm` is detected.
-- **Isolation levels:** `TmuxIsolation` (`inline`, `window`, `session`) controls whether subagent panes split inline, spawn a named window (`omo-agents`), or an isolated session (`omo-agents-<pid>`).
-- **Adapter shim pattern:** `omo-opencode/src/shared/tmux/` re-exports `runTmuxCommand` and wires `getTmuxPath` from `interactive-bash/tmux-path-resolver` into DI deps (`adapter-deps.ts`). `team-core` consumes the same primitives directly for team-mode tmux layouts.
-- **Stale session sweep:** `stale-session-sweep.ts` matches `omo-agents-<pid>` sessions, skips the current PID, and kills sessions whose owner process is dead.
-
-Parent: [packages/AGENTS.md](../AGENTS.md)
+- Never put `OPENCODE_SERVER_PASSWORD` in a tmux argument or command line. `pane-auth.ts` writes it to a 0600 file in a private directory and passes only the path; the pane shell reads the file once, deletes it, and fails closed if either step fails.
+- Quote every value that reaches a pane command with the helpers in `pane-command.ts`, and escape titles with `escapeTmuxFormat`.
+- Every spawn returns early unless tmux is enabled in config, the process is inside tmux or cmux, and the OpenCode server answers.
+- In a cmux environment (`TMUX` contains `cmuxterm`, or `CMUX_SOCKET_PATH` is set without `TMUX`), commands go to `cmux __tmux-compat`.
+- `TmuxIsolation` is `inline` (split the current window), `window` (`omo-agents`) or `session` (`omo-agents-<pid>`).
+- `sweepStaleOmoAgentSessions()` kills only `omo-agents-<pid>` sessions whose owner process is dead, never the current process's own.
