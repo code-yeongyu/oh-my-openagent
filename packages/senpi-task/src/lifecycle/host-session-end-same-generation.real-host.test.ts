@@ -37,7 +37,7 @@ async function waitForPidExit(pid: number, timeoutMs = 5_000): Promise<void> {
   while (Date.now() < deadline) {
     try {
       process.kill(pid, 0)
-      await Bun.sleep(25)
+      await new Promise<void>((resolve) => setTimeout(resolve, 25))
     } catch {
       return
     }
@@ -79,8 +79,8 @@ async function startSupervisedHost(prefix: string) {
   })
 
   const probed = await probeWithEngine(socket, agentDir)
-  expect(probed?.instanceId).toBeDefined()
-  return { root, agentDir, workDir, socket, instanceId: probed!.instanceId }
+  if (probed?.instanceId === undefined) throw new Error("expected supervised host probe to report instanceId")
+  return { root, agentDir, workDir, socket, instanceId: probed.instanceId }
 }
 
 describe.skipIf(process.platform === "win32")("endHostSessionChild against a real supervised task host (#17632)", () => {
@@ -117,7 +117,8 @@ describe.skipIf(process.platform === "win32")("endHostSessionChild against a rea
       status: "running",
       residency_state: "resident",
     })
-    const record = store.load(taskId)!
+    const record = store.load(taskId)
+    if (record === null) throw new Error(`missing seeded record ${taskId}`)
 
     const context = resolveContext({
       store,
@@ -153,7 +154,8 @@ describe.skipIf(process.platform === "win32")("endHostSessionChild against a rea
       status: "running",
       residency_state: "resident",
     })
-    const record = store.load(taskId)!
+    const record = store.load(taskId)
+    if (record === null) throw new Error(`missing seeded record ${taskId}`)
 
     const context = resolveContext({
       store,

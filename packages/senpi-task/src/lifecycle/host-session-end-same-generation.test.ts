@@ -31,7 +31,9 @@ describe("endHostSessionChild same-connection generation identity (#17632)", () 
     })
 
     // when
-    const result = await endHostSessionChild(ctx, store.load(taskId)!)
+    const record = store.load(taskId)
+    if (record === null) throw new Error(`missing seeded record ${taskId}`)
+    const result = await endHostSessionChild(ctx, record)
 
     // then
     expect(result).toEqual({ kind: "ended", via: "not_listed" })
@@ -59,7 +61,9 @@ describe("endHostSessionChild same-connection generation identity (#17632)", () 
     })
 
     // when
-    const result = await endHostSessionChild(ctx, store.load(taskId)!)
+    const record = store.load(taskId)
+    if (record === null) throw new Error(`missing seeded record ${taskId}`)
+    const result = await endHostSessionChild(ctx, record)
 
     // then
     expect(result).toEqual({ kind: "not_ended", reason: "generation_cannot_cancel" })
@@ -86,7 +90,9 @@ describe("endHostSessionChild same-connection generation identity (#17632)", () 
     })
 
     // when
-    const result = await endHostSessionChild(ctx, store.load(taskId)!)
+    const record = store.load(taskId)
+    if (record === null) throw new Error(`missing seeded record ${taskId}`)
+    const result = await endHostSessionChild(ctx, record)
 
     // then
     expect(result).toEqual({ kind: "not_ended", reason: "generation_cannot_cancel" })
