@@ -1,6 +1,6 @@
 # init-deep-advisor component
 
-First-prompt advisor that reads `.omo/init-deep.json` and proposes rerunning the `init-deep` skill when the repo has drifted since the snapshot (or was never initialized). It arms only on the first real prompt of an interactive session (the onboarding entry rule from the #2197 fix), so background RPC sessions that open and close without a prompt never trigger it. UI-only: no UI, no proposal. Decision state (declines, cooldowns, last-proposed HEAD) lives under `<omo-state>/init-deep-advisor-state/`, keyed by a sha256 of the repo's realpathed git common dir, so worktrees of one repo share state.
+First-prompt advisor that reads `.omo/init-deep.json` and proposes rerunning the `init-deep` skill when the repo has drifted since the snapshot (or was never initialized). It arms only on the first real prompt of an interactive session (the onboarding entry rule from the #2197 fix), so background RPC sessions that open and close without a prompt never trigger it. UI-only: no UI, no proposal. Decision state (declines, cooldowns, last-proposed HEAD) lives in `init-deep-advisor-state/` under the omo-native state directory (`getOmoNativeStateDir`), keyed by a sha256 of the repo's realpathed git common dir, so worktrees of one repo share state.
 
 ## Anatomy
 
@@ -14,7 +14,7 @@ First-prompt advisor that reads `.omo/init-deep.json` and proposes rerunning the
 | `state.ts` | Snapshot reader/validator, repo hash, atomic (tmp + rename, 0600) writers for global/project declines, cooldowns, last-proposed HEAD. |
 | `proposed-data.ts` | `EligibilityResult` / `OmoInitDeepProposedData` shapes for the `:proposed` journal entry (`trigger`, `coverage` xor `drift`, `suggestedMode`). |
 | `git-helpers.ts` | NUL-separated git plumbing: head, commit count, touched files, churn LOC, tracked totals; drift excludes `AGENTS.md`, `**/AGENTS.md`, `.omo/init-deep.json` themselves. |
-| `git-exclude.ts` | Appends paths to `.git/info/exclude` (idempotent) for local-mode output. |
+| `git-exclude.ts` | Appends paths to `.git/info/exclude` (idempotent). Only its test imports it; the advisor itself never writes the exclude file. |
 | `constants.ts` | Every threshold below, plus source extensions and excluded dir names. |
 | `qa-*.sh` / `qa-rpc-*.mjs` | Manual QA harness for sandboxed end-to-end runs. |
 
@@ -41,7 +41,7 @@ Suppression, in order: global decline, project decline, 7-day cooldown (`COOLDOW
 
 ## Lifecycle
 
-before_agent_start(first real prompt, interactive session) -> preflight (UI, session kind, flag, git repo, onboarding marker older than process start) -> gates (declines, cooldown) -> eligibility -> record proposed HEAD -> `ui.select` -> on "Run now", followUp message telling the agent to read `<builtin-skills>/init-deep/SKILL.md`, plus the `:proposed` entry with a `suggestedMode` derived from whether `AGENTS.md` is git-tracked.
+before_agent_start(first real prompt, interactive session) -> preflight (UI, session kind, flag, git repo, onboarding marker older than process start), deferred past first paint -> gates (declines, cooldown) -> eligibility -> record proposed HEAD -> `ui.select` -> on "Run now", followUp message telling the agent to read `<builtin-skills>/init-deep/SKILL.md`, plus the `:proposed` entry with a `suggestedMode` derived from whether `AGENTS.md` is git-tracked.
 
 ## Anti-patterns
 
