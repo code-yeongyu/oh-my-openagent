@@ -43,6 +43,14 @@ jobs:
           bun script/qa/computer/probes/hosted-macos-p2-pid-route.ts > "$RUNNER_TEMP/p2-pid-route.tsv"
           test "$(wc -l < "$RUNNER_TEMP/p2-pid-route.tsv")" -eq 3
           cp "$RUNNER_TEMP/p2-pid-route.tsv" "$P2_OUT/p2-pid-route.${{ matrix.os }}.tsv"
+      - name: Click through the background pointer route
+        env:
+          PROBE_IMAGE: ${{ matrix.os }}
+        run: |
+          set -euo pipefail
+          cargo test -p omo-computer-backend-macos --lib --locked pointer::
+          cargo build -p omo-computer-backend-macos --example bg_click --locked
+          bun script/qa/computer/probes/hosted-macos-bg-click.ts target/debug/examples/bg_click "$RUNNER_TEMP/p2-pid-route.tsv" | tee -a "$GITHUB_STEP_SUMMARY"
       - name: Upload allowlisted verdict TSV
         if: always()
         uses: actions/upload-artifact@v7

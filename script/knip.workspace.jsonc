@@ -80,6 +80,8 @@
         "script/qa/computer/probes/hosted-macos-live.ts",
         "script/qa/computer/probes/hosted-macos-p2-baseline.ts",
         "script/qa/computer/probes/hosted-macos-p2-pid-route.ts",
+        // run by path from computer-p2-pid-route.yml after the P2 row it is gated on
+        "script/qa/computer/probes/hosted-macos-bg-click.ts",
         "script/qa/computer/probes/hosted-macos-spaces-safe-ledger.ts",
         "script/qa/computer/probes/hosted-macos-spaces.ts",
         // run by path as the computer-use v3 corpus replay driver
