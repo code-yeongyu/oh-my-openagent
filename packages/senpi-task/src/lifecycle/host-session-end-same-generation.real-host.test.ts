@@ -85,7 +85,8 @@ async function startSupervisedHost(prefix: string) {
             if (typeof parsed === "object" && parsed !== null) {
               for (const key of ["pid", "supervisorPid", "supervisor_pid", "hostPid", "host_pid"]) {
                 const value = Reflect.get(parsed, key)
-                if (typeof value === "number" && Number.isInteger(value) && value > 1) pids.add(value)
+                if (typeof value === "number" && Number.isInteger(value) && value > 1 && value !== process.pid)
+                  pids.add(value)
               }
             }
           } catch {
