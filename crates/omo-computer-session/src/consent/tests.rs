@@ -87,12 +87,6 @@ fn per_app_stop_narrows_scope_only() {
     assert!(consent
         .admit_exec(Some(&app("com.apple.Mail", "bb")))
         .is_ok());
-    assert!(
-        consent
-            .admit_exec(Some(&app("com.apple.Notes", "other-copy")))
-            .is_ok(),
-        "keyed on identity"
-    );
     consent.user_message();
     assert!(consent.admit_exec(Some(&notes)).is_ok());
 }
@@ -298,34 +292,104 @@ fn r70ab_a_path_bound_entry_needs_a_read_equal_path() {
     );
 }
 
-/// An app that was stopped and then quit has no process whose signature could be read.
 #[test]
-fn a_stop_and_a_denial_cover_the_app_while_its_identity_cannot_be_read() {
-    let at = |path: &str, cdhash: Option<&str>| AppTarget {
+fn a_denial_that_names_no_app_is_not_one_of_every_app() {
+    let mut consent = consent(json!({ "scope": ["com.apple.TextEdit"] }));
+    consent.record_denial(Part::AppScope, None);
+    assert_eq!(
+        refusal(consent.admit_exec(Some(&app("com.apple.Notes", "aa")))),
+        Some(ConsentRefusal::AppScope)
+    );
+}
+
+/// An app that updated itself has another hash, and one that quit has no process to read. Neither may
+/// undo what the user said; only a path or a signer that was read and differs is another app.
+#[test]
+fn a_stop_and_a_denial_hold_until_the_app_is_known_to_be_another() {
+    let at = |path: Option<&str>, code: Option<(Option<&str>, &str)>| AppTarget {
         app_key: "com.example.app".to_owned(),
         bound: BoundIdentity::new(
-            Some(path.to_owned()),
-            cdhash.and_then(|cdhash| app("", cdhash).bound.identity),
+            path.map(str::to_owned),
+            code.map(|(team, cdhash)| CodeIdentity {
+                team_id: team.map(str::to_owned),
+                cdhash: Some(cdhash.to_owned()),
+                signer: None,
+                hash: None,
+            }),
         ),
     };
-    let (read, unread) = (at("/app", Some("aa")), at("/app", None));
-    for (known, asked) in [(&read, &unread), (&unread, &read), (&read, &read)] {
-        let mut consent = consent(json!({ "scope": ["com.apple.TextEdit"] }));
-        consent.record_denial(Part::AppScope, Some(known));
+    let known = at(Some("/app"), Some((Some("TEAM"), "aa")));
+    let teamless = at(Some("/app"), Some((None, "aa")));
+    let unread = at(Some("/app"), None);
+    let rows = [
+        ("the same", &known, known.clone(), true),
+        (
+            "updated",
+            &known,
+            at(Some("/app"), Some((Some("TEAM"), "bb"))),
+            true,
+        ),
+        (
+            "updated, no team",
+            &teamless,
+            at(Some("/app"), Some((None, "bb"))),
+            true,
+        ),
+        ("signature unread", &known, unread.clone(), true),
+        ("signature read later", &unread, known.clone(), true),
+        (
+            "path unread",
+            &known,
+            at(None, Some((Some("TEAM"), "aa"))),
+            true,
+        ),
+        ("nothing read", &known, at(None, None), true),
+        (
+            "another copy",
+            &known,
+            at(Some("/copy"), Some((Some("TEAM"), "aa"))),
+            false,
+        ),
+        (
+            "another copy, unread",
+            &known,
+            at(Some("/copy"), None),
+            false,
+        ),
+        (
+            "another team",
+            &known,
+            at(Some("/app"), Some((Some("OTHER"), "aa"))),
+            false,
+        ),
+    ];
+    for (name, known, asked, is_covered) in rows {
+        let mut denied = consent(json!({ "scope": ["com.apple.TextEdit"] }));
+        denied.record_denial(Part::AppScope, Some(known));
         assert_eq!(
-            refusal(consent.admit_exec(Some(asked))),
-            Some(ConsentRefusal::DeniedThisTurn)
+            refusal(denied.admit_exec(Some(&asked))),
+            Some(if is_covered {
+                ConsentRefusal::DeniedThisTurn
+            } else {
+                ConsentRefusal::AppScope
+            }),
+            "{name}"
         );
-        consent.stop_app(known);
+        let mut stopped = consent(json!({}));
+        stopped.stop_app(known);
+        let expected = is_covered.then_some(ConsentRefusal::UserStopped);
         assert_eq!(
-            refusal(consent.admit_exec(Some(asked))),
-            Some(ConsentRefusal::UserStopped)
+            refusal(stopped.admit_exec(Some(&asked))),
+            expected,
+            "{name}"
         );
-    }
-    let mut consent = consent(json!({}));
-    consent.stop_app(&read);
-    for other in [at("/app", Some("bb")), at("/copy", None)] {
-        assert_eq!(refusal(consent.admit_exec(Some(&other))), None);
+        assert_eq!(
+            stopped.foreground_stopped(Some(&asked)),
+            is_covered,
+            "{name}"
+        );
+        stopped.user_message();
+        assert_eq!(refusal(stopped.admit_exec(Some(&asked))), None, "{name}");
     }
 }
 

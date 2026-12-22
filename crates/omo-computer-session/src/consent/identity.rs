@@ -69,25 +69,6 @@ impl BoundIdentity {
             observed: observed.clone(),
         })
     }
-
-    /// The key the per-app stop and the denial memory use: the same app key under another
-    /// identity is another key (a stop recorded for one cdhash does not cover another copy). Its last
-    /// part, the code, is empty when nobody could read the identity.
-    #[must_use]
-    pub fn memory_key(&self, app_key: &str) -> String {
-        let code = self.identity.as_ref().map_or_else(String::new, |id| {
-            [&id.team_id, &id.cdhash, &id.signer, &id.hash]
-                .iter()
-                .map(|part| part.as_deref().unwrap_or(""))
-                .collect::<Vec<_>>()
-                .join(":")
-        });
-        format!(
-            "{}|{}|{code}",
-            app_key.to_ascii_lowercase(),
-            self.path.as_deref().unwrap_or("")
-        )
-    }
 }
 
 /// How an admitted entry was bound.

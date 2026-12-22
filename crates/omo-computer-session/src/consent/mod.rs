@@ -59,10 +59,6 @@ impl AppTarget {
             bound: BoundIdentity::new(backend.executable_path(pid), backend.code_identity(pid)),
         }
     }
-
-    fn key(&self) -> String {
-        self.bound.memory_key(&self.app_key)
-    }
 }
 
 /// A consent refusal and the members it carries on the wire (`app`, `identity`).
@@ -153,20 +149,18 @@ impl Consent {
     /// The host's prompt for `part` was denied (on `app`, for the app-scope and per-app parts).
     pub fn record_denial(&mut self, part: Part, app: Option<&AppTarget>) {
         self.revision += 1;
-        self.memory
-            .deny(part, &app.map(AppTarget::key).unwrap_or_default());
+        self.memory.deny(part, app);
     }
 
     #[must_use]
     pub fn is_denied(&self, part: Part, app: Option<&AppTarget>) -> bool {
-        self.memory
-            .is_denied(part, &app.map(AppTarget::key).unwrap_or_default())
+        self.memory.is_denied(part, app)
     }
 
     /// The presence surface's "Stop computer use in <app>".
     pub fn stop_app(&mut self, app: &AppTarget) {
         self.revision += 1;
-        self.memory.stop_app(&app.key());
+        self.memory.stop_app(app);
     }
 
     /// Escape during a foreground lease: `app` is stopped, or every foreground call when the
@@ -191,7 +185,7 @@ impl Consent {
         self.is_foreground_stopped()
             || app.map_or_else(
                 || self.memory.has_stopped_app(),
-                |app| self.memory.is_stopped(&app.key()),
+                |app| self.memory.is_stopped(app),
             )
     }
 
@@ -264,7 +258,7 @@ impl Consent {
         {
             return Err(Denial::on(ConsentRefusal::DeniedApp, app));
         }
-        if self.memory.is_stopped(&app.key()) {
+        if self.memory.is_stopped(app) {
             return Err(Denial::on(ConsentRefusal::UserStopped, app));
         }
         let binding = self.check_identity(app)?;

@@ -6,6 +6,7 @@ use omo_computer_core::backend::Backend;
 use omo_computer_core::error::Reason;
 use omo_computer_core::listing::Placement;
 use omo_computer_core::report::{ActionReport, Disposition, Effect};
+use omo_computer_session::consent::{AppTarget, BoundIdentity};
 use omo_computer_session::{Refused, Session};
 use serde_json::{json, Value};
 use tempfile::TempDir;
@@ -160,6 +161,20 @@ const fn signed(byte: u8) -> Signature {
     }
 }
 
+fn runs(mac: &Mac, signature: &Signature) {
+    let mut signatures = mac.signatures.lock().expect("signatures");
+    signatures.insert(PID, signature.clone());
+}
+
+/// The user's approval of the app while it ran the code of [`SIGNED`].
+fn approved() -> Value {
+    json!({
+        "appKey": format!("com.example.app{PID}"),
+        "path": format!("/Applications/App{PID}"),
+        "identity": SIGNED.identity(),
+    })
+}
+
 #[test]
 fn a_code_identity_is_the_running_processs_own_and_only_while_it_holds() {
     let (backend, _guard, mac) = assembled(Placement::Current);
@@ -169,19 +184,14 @@ fn a_code_identity_is_the_running_processs_own_and_only_while_it_holds() {
         (Signature::Broken, false),
         (Signature::Unreadable, false),
     ] {
-        let mut signatures = mac.signatures.lock().expect("signatures");
-        signatures.insert(PID, signature.clone());
-        drop(signatures);
+        runs(&mac, &signature);
         assert_eq!(
             backend.code_identity(PID).is_some(),
             is_known,
             "{signature:?}"
         );
     }
-    mac.signatures
-        .lock()
-        .expect("signatures")
-        .insert(PID, SIGNED);
+    runs(&mac, &SIGNED);
     mac.starts.lock().expect("starts").clear();
     assert_eq!(backend.code_identity(PID), None, "the process is gone");
 }
@@ -189,13 +199,7 @@ fn a_code_identity_is_the_running_processs_own_and_only_while_it_holds() {
 /// Consent that was given to signed code admits that code, not another one at the same path.
 #[test]
 fn consent_for_signed_code_does_not_admit_changed_unsigned_or_unreadable_code() {
-    let identity = serde_json::to_value(SIGNED.identity()).expect("json");
-    let approved = json!({
-        "appKey": format!("com.example.app{PID}"),
-        "path": format!("/Applications/App{PID}"),
-        "identity": identity,
-    });
-    let consent = json!({ "stopHotkey": null, "apps": { "allow": [approved] } });
+    let consent = json!({ "stopHotkey": null, "apps": { "allow": [approved()] } });
     for (signature, is_admitted) in [
         (SIGNED, true),
         (signed(8), false),
@@ -204,8 +208,7 @@ fn consent_for_signed_code_does_not_admit_changed_unsigned_or_unreadable_code() 
     ] {
         let (mut session, _mac, _home) = consenting(consent.clone(), |mac, parts| {
             form(&mut parts.ax);
-            let mut signatures = mac.signatures.lock().expect("signatures");
-            signatures.insert(PID, signature.clone());
+            runs(mac, &signature);
         });
         match press(&mut session, "Save") {
             Ok(_) => assert!(is_admitted, "{signature:?}"),
@@ -216,4 +219,73 @@ fn consent_for_signed_code_does_not_admit_changed_unsigned_or_unreadable_code() 
             }
         }
     }
+}
+
+fn handle(session: &mut Session) -> Result<String, Refused> {
+    let named = json!({ "name": format!("com.example.app{PID}") });
+    session.get_app(params(named)).map(|app| app.id)
+}
+
+fn press_through(session: &mut Session, handle: &str) -> Result<ActionReport, Refused> {
+    session.bind_target(Some(&mut handle.to_owned()))?;
+    press(session, "Save")
+}
+
+/// Code that a running app adds to itself ends its signature, and the kernel may once not answer.
+const LATER: [Signature; 3] = [
+    Signature::Broken,
+    Signature::Unreadable,
+    Signature::Unsigned,
+];
+
+#[test]
+fn a_signature_that_changes_between_two_calls_ends_what_was_allowed_to_the_code_and_says_so() {
+    for (apps, is_bound) in [(json!({ "allow": [approved()] }), true), (json!({}), false)] {
+        let consent = json!({ "stopHotkey": null, "apps": apps });
+        let (mut session, mac, _home) = consenting(consent, |mac, parts| {
+            form(&mut parts.ax);
+            runs(mac, &SIGNED);
+        });
+        let app = handle(&mut session).expect("a handle");
+        press_through(&mut session, &app).expect("the code the user allowed");
+        for signature in &LATER {
+            runs(&mac, signature);
+            let answer = press_through(&mut session, &app).map_err(|refused| why(&refused));
+            let changed = ("ControlRequired", Some(Reason::IdentityChanged));
+            if is_bound {
+                assert_eq!(answer.expect_err("changed"), changed, "{signature:?}");
+            } else {
+                answer.expect("nothing was bound to the code");
+            }
+        }
+        runs(&mac, &SIGNED);
+        press_through(&mut session, &app).expect("one failed read ends no handle");
+    }
+}
+
+#[test]
+fn a_stop_holds_while_the_signature_changes_and_through_an_update() {
+    let (mut session, mac, _home) = consenting(json!({ "stopHotkey": null }), |mac, parts| {
+        form(&mut parts.ax);
+        runs(mac, &SIGNED);
+    });
+    let app = handle(&mut session).expect("a handle");
+    session.stop_app(&AppTarget {
+        app_key: format!("com.example.app{PID}"),
+        bound: BoundIdentity::new(Some(format!("/Applications/App{PID}")), SIGNED.identity()),
+    });
+    let stopped = ("ControlRequired", Some(Reason::UserStopped));
+    for signature in LATER.iter().chain([&SIGNED, &signed(8)]) {
+        runs(&mac, signature);
+        let refused = press(&mut session, "Save").expect_err("stopped");
+        assert_eq!(why(&refused), stopped, "{signature:?}");
+        assert_eq!(why(&handle(&mut session).expect_err("stopped")), stopped);
+    }
+    session.user_message();
+    let ended = press_through(&mut session, &app).expect_err("of before the stop");
+    assert_eq!(
+        why(&ended),
+        ("ControlRequired", Some(Reason::AuthorityChanged))
+    );
+    press(&mut session, "Save").expect("the user wrote again");
 }
