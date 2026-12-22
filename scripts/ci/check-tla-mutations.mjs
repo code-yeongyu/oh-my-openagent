@@ -22,12 +22,7 @@ const faults = {
     ["  if (held) {\n", "  {\n", "everyLeaseIsRestoredOnceOrReported", "engineEnds"],
     ["  if (held) told = true\n", "", "everyLeaseIsRestoredOnceOrReported", "kill"],
     ["  if (!approved) return\n", "", "noLeaseWithoutALiveApproval", "takeLease"],
-    [
-      "  if (cancelled || userEnded || released) approved = false\n",
-      "",
-      "noLeaseWithoutALiveApproval",
-      "takeLease",
-    ],
+    ["  if (cancelled || userEnded || released) approved = false\n", "", "noLeaseWithoutALiveApproval", "takeLease"],
     ["  if (over || calling ||", "  if (calling ||", "noRequestOfEndedWorkIsServed", "sendCall"],
     ["  isDown = false\n  if (cancelled", "  if (cancelled", "noKeyStaysDownInALivingEngine", "engineEnds"],
     [
