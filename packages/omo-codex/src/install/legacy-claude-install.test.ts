@@ -53,23 +53,27 @@ describe("a lazycodex-ai 4.x install left in Claude Code (#16690)", () => {
   })
 
   test.each([
-    ["a command that only mentions the folder", (home: string) => `my-notify; test -d ${home}/omo/ && echo old`],
-    ["a script chained with &&", (home: string) => `node ${home}/omo/stop.js && my-notify`],
-    ["a script chained without spaces", (home: string) => `node ${home}/omo/stop.js&&my-notify`],
-    ["a script chained with ;", (home: string) => `node ${home}/omo/stop.js; my-notify`],
-    ["a script piped on", (home: string) => `node ${home}/omo/stop.js|my-notify`],
-    ["a second line", (home: string) => `node "${home}/omo/stop.js"\nmy-notify`],
-    ["a command before the old one", (home: string) => `my-notify;/usr/bin/node ${home}/omo/stop.js`],
-    ["a nested command", (home: string) => `node "${home}/omo/$(my-notify)"`],
-    ["a workaround that stops the old one", (home: string) => `pkill -f ${home}/omo/scripts/auto-update.mjs`],
-    ["a folder whose name only starts the same", (home: string) => `node ${home}/omo-mine/hook.js`],
-    ["a path that leaves the folder", (home: string) => `node ${home}/omo/../mine.js`],
-  ])("#given %s #then the user's hook is kept", async (_name, own) => {
+    ["a command that only mentions the folder", (home: string) => `my-notify; test -d ${home}/omo/ && echo old`, 1],
+    ["a script chained with &&", (home: string) => `node ${home}/omo/stop.js && my-notify`, 1],
+    ["a script chained without spaces", (home: string) => `node ${home}/omo/stop.js&&my-notify`, 1],
+    ["a script chained with ;", (home: string) => `node ${home}/omo/stop.js; my-notify`, 1],
+    ["a script piped on", (home: string) => `node ${home}/omo/stop.js|my-notify`, 1],
+    ["a second line", (home: string) => `node "${home}/omo/stop.js"\nmy-notify`, 1],
+    ["a command before the old one", (home: string) => `my-notify;/usr/bin/node ${home}/omo/stop.js`, 1],
+    ["a nested command", (home: string) => `node "${home}/omo/$(my-notify)"`, 1],
+    ["a workaround that stops the old one", (home: string) => `pkill -f ${home}/omo/scripts/auto-update.mjs`, 1],
+    ["a folder whose name only starts the same", (home: string) => `node ${home}/omo-mine/hook.js`, 0],
+    ["a path that leaves the folder", (home: string) => `node ${home}/omo/../mine.js`, 1],
+    ["a folder passed as a variable", () => 'PLUGIN_ROOT=~/.claude/omo node "$PLUGIN_ROOT/dist/cli.js" hook stop', 1],
+    ["a change into the folder", (home: string) => `cd ${home}/omo && node dist/cli.js`, 1],
+    ["a default for the Claude folder", () => 'node "${CLAUDE_CONFIG_DIR:-$HOME/.claude}/omo/x.js"', 1],
+  ])("#given %s #then the user's hook is kept, and reported when it uses the folder", async (_name, own, unclear) => {
     const claude = await claudeHome()
     const text = JSON.stringify({ hooks: { Stop: [{ hooks: [command(own(claude.home))] }] } })
     await writeFile(join(claude.home, "settings.json"), text)
     expect(await removeLegacyClaudeHooks(claude.home)).toBeUndefined()
     expect(await claude.read()).toBe(text)
+    expect(await findLegacyClaudeHooks(claude.home)).toEqual({ removable: 0, unclear })
   })
 
   test("#given an old hook in a form the cleanup does not know #then it is kept and reported", async () => {

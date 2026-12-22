@@ -1,4 +1,4 @@
-import { readFile, stat, unlink, writeFile } from "node:fs/promises"
+import { readFile, realpath, stat, unlink, writeFile } from "node:fs/promises"
 import { isAbsolute, join, resolve } from "node:path"
 import { isPlainRecord } from "@oh-my-opencode/utils"
 import { userHomeDir } from "@oh-my-opencode/utils/home-directory"
@@ -10,7 +10,7 @@ type Env = { readonly [key: string]: string | undefined }
 // One line, one command: an unquoted word holds no shell operator, so a command chained to an old hook never matches.
 const LEGACY_HOOK =
   /^[ \t]*(?:"[^"`$\r\n]*[\\/]node(?:\.exe)?"|(?:[^\s"'`$;&|<>()]*[\\/])?node(?:\.exe)?)[ \t]+(?:"((?:\$HOME|\$\{HOME\})?[^"`$\r\n]+)"|'([^'\r\n]+)'|((?:"?\$(?:HOME|\{HOME\})"?)?[^\s"'`$;&|<>()]+))(?:[ \t]+[\w./:=-]+)*[ \t]*$/i
-const LEGACY_FOLDER = /(?:\.claude|CLAUDE_CONFIG_DIR[}%]?)["']?\/+omo\//i
+const LEGACY_FOLDER = /(?:\.claude|CLAUDE_CONFIG_DIR)[}%]?\/+omo(?![\w.-])/i
 
 async function readIfPresent(path: string): Promise<string | undefined> {
   try {
@@ -42,18 +42,29 @@ function runsLegacyScript(command: string, claudeHome: string, env: Env): boolea
   return isAbsolute(path) && comparable(resolve(path)).startsWith(`${comparable(join(claudeHome, "omo"))}/`)
 }
 
-const mentionsLegacyFolder = (command: string, claudeHome: string): boolean =>
-  comparable(command).includes(`${comparable(join(claudeHome, "omo"))}/`) ||
-  LEGACY_FOLDER.test(command.replaceAll("\\", "/"))
+/** Whether a command names the legacy folder in any spelling. This only decides what is reported, never what is removed. */
+function mentionsLegacyFolder(command: string, claudeHomes: readonly string[], env: Env): boolean {
+  const home = userHomeDir(env)
+  const plain = command
+    .replaceAll(/["']/g, "")
+    .replaceAll(/(?:~|\$HOME|\$\{HOME\}|%USERPROFILE%)(?=[\\/])/g, () => home)
+  if (LEGACY_FOLDER.test(plain.replaceAll("\\", "/"))) return true
+  return claudeHomes.some((claudeHome) =>
+    comparable(plain)
+      .split(comparable(join(claudeHome, "omo")))
+      .slice(1)
+      .some((rest) => !/^[\w.-]/.test(rest)),
+  )
+}
 
 /** Drops the legacy hook commands, then the groups and events left empty by that. */
-function withoutLegacyHooks(hooks: Record<string, unknown>, claudeHome: string, env: Env) {
+function withoutLegacyHooks(hooks: Record<string, unknown>, claudeHome: string, realClaudeHome: string, env: Env) {
   let removed = 0
   let unclear = 0
   const isLegacy = (hook: unknown): boolean => {
     if (!isPlainRecord(hook) || typeof hook["command"] !== "string") return false
     if (runsLegacyScript(hook["command"], claudeHome, env)) return true
-    if (mentionsLegacyFolder(hook["command"], claudeHome)) unclear += 1
+    if (mentionsLegacyFolder(hook["command"], [claudeHome, realClaudeHome], env)) unclear += 1
     return false
   }
   const kept = Object.entries(hooks).flatMap(([event, groups]): [string, unknown][] => {
@@ -83,7 +94,7 @@ async function readLegacyHooks(claudeHome: string, env: Env) {
   if (text === undefined) return undefined
   const settings: unknown = JSON.parse(text)
   if (!isPlainRecord(settings) || !isPlainRecord(settings["hooks"])) return undefined
-  const { hooks, removed, unclear } = withoutLegacyHooks(settings["hooks"], claudeHome, env)
+  const { hooks, removed, unclear } = withoutLegacyHooks(settings["hooks"], claudeHome, await realpath(claudeHome), env)
   return { settingsPath, text, settings: { ...settings, hooks }, removed, unclear }
 }
 
@@ -126,8 +137,8 @@ export async function cleanLegacyClaudeInstall(codexHome: string, env: Env): Pro
   if (!isDefaultCodexHome(codexHome, env)) return []
   const claudeHome = resolveClaudeHome(env)
   try {
-    const cleaned = await removeLegacyClaudeHooks(claudeHome, env)
     const { unclear } = await findLegacyClaudeHooks(claudeHome, env)
+    const cleaned = await removeLegacyClaudeHooks(claudeHome, env)
     const folder = join(claudeHome, "omo")
     return [
       ...(cleaned === undefined
