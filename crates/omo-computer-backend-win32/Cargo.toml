@@ -43,5 +43,9 @@ windows = { version = "=0.62.2", features = [
 windows = { version = "=0.62.2", features = [
     "Win32_Graphics_Dwm",
     "Win32_System_LibraryLoader",
+    "Win32_System_RemoteDesktop",
     "Win32_UI_Input_KeyboardAndMouse",
 ] }
+omo-computer-backend-fake = { path = "../omo-computer-backend-fake" }
+omo-computer-session = { path = "../omo-computer-session" }
+serde_json.workspace = true
