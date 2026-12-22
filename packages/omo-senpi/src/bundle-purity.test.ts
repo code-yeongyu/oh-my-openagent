@@ -42,6 +42,7 @@ const EXPECTED_SENPI_LOADER_ALIASES = [
   "@earendil-works/pi-ai/compat",
   "@earendil-works/pi-ai/oauth",
   "@code-yeongyu/senpi",
+  "@code-yeongyu/senpi/engine-trust",
   "@code-yeongyu/senpi/session-worker-data",
   "@mariozechner/pi-coding-agent",
   "@mariozechner/pi-agent-core",
@@ -113,7 +114,7 @@ describe("omo-senpi bundle purity", () => {
     BUILD_HOOK_OUTER_BOUND_MS,
   )
 
-  it("#given the senpi loader aliases #when tested #then the shared build constant pins all 19 peers", () => {
+  it("#given the senpi loader aliases #when tested #then the shared build constant pins every peer", () => {
     expect(SENPI_LOADER_ALIASES).toEqual([...EXPECTED_SENPI_LOADER_ALIASES])
   })
 

@@ -204,9 +204,11 @@ export async function prepareTrustDirectory(requested: string, platform: NodeJS.
     directory = await temporaryTrustDirectory(platform)
     codes.push({ code: "trust-dir-unsafe" })
   }
-  if (directory === requested && platform === "linux") {
+  if (directory === requested && (platform === "linux" || platform === "darwin")) {
     try {
-      await fs.access(requested, constants.W_OK)
+      // A Seatbelt profile refuses the create, not reliably the access check, so macOS tries one (#17681).
+      if (platform === "darwin") await fs.rmdir(await fs.mkdtemp(join(requested, ".write-probe-")))
+      else await fs.access(requested, constants.W_OK)
     } catch {
       directory = await temporaryTrustDirectory(platform)
       codes.push({ code: "trust-dir-readonly" })
