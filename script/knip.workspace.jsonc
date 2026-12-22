@@ -73,6 +73,11 @@
         "script/qa/computer/conformance/run.ts",
         // run by path as the computer-use v3 Linux QA driver (row 47)
         "script/qa/computer/linux.ts",
+        "script/qa/computer/telemetry/engine-rpc.ts",
+        "script/qa/computer/telemetry/schema.test.ts",
+        "script/qa/computer/telemetry/schema.ts",
+        "script/qa/computer/telemetry/t3-telemetry.test.ts",
+        "script/qa/computer/telemetry/t3-telemetry.ts",
         "script/qa/computer/pool/macos-vm.ts",
         "script/qa/computer/pool/windows-full.ts",
         "script/qa/computer/pool/xorg-uinput-probe.ts",
