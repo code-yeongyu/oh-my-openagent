@@ -155,6 +155,7 @@ extension Recorder {
     emit([
       "ctl": "snapshot", "frontmostPid": Int(front), "focused": focusIdentity(of: front) ?? "unreadable",
       "order": listWindows()?.filter { $0.layer == 0 }.map(\.id) ?? [], "pointer": ["x": point.x, "y": point.y],
+      "displayVisible": !displayIsAsleep(),
     ])
   }
 }

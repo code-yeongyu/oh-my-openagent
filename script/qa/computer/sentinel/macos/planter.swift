@@ -19,7 +19,8 @@ final class Planter: NSObject {
   }
 
   func planted(_ plant: String, at: Double = uptimeMs(), _ facts: [String: Any] = [:]) {
-    emit(["ctl": "planted", "plant": plant, "t": at].merging(facts) { own, _ in own })
+    let own: [String: Any] = ["ctl": "planted", "plant": plant, "t": at]
+    emit(own.merging(facts) { own, _ in own })
   }
   func restored(_ plant: String) { emit(["ctl": "restored", "plant": plant]) }
   func failed(_ plant: String, _ detail: String) { emit(["ctl": "plant_failed", "plant": plant, "detail": detail]) }
@@ -169,6 +170,12 @@ final class Planter: NSObject {
       after(0.3) {
         _ = self.setFocus(pid: typist, identifier: "sentinel.field")
         self.restored("key_focus")
+      }
+    case "move-space":
+      guard let before = activeSpaceId(), let arrow = numbers.first else { return emit(["ctl": "space_moved", "switched": false]) }
+      guard postControlChord(CGKeyCode(arrow)) else { return }
+      waitForSpaceChange(from: before, deadline: uptimeMs() + 3_000) { switched in
+        emit(["ctl": "space_moved", "switched": switched])
       }
     case "spaces":
       emit(["ctl": "spaces", "count": managedSpaceCount() ?? -1])

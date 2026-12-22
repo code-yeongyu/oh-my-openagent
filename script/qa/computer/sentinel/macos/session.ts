@@ -1,4 +1,4 @@
-import { ConsoleLostError, isConsoleFacts, OffConsoleError, offConsoleCause } from "../console.ts"
+import { type ConsoleFacts, ConsoleLostError, isConsoleFacts, OffConsoleError, offConsoleCause } from "../console.ts"
 import type { DesktopSnapshot } from "../observation.ts"
 import { isFailedFinalRead, LANDING_MS, parseEvents, type SentinelEvent } from "../summary.ts"
 import { type ControlLine, Helper } from "./helper.ts"
@@ -21,6 +21,11 @@ type SessionOptions = {
   readonly withPlanter: boolean
   readonly beforeTypist?: (session: MacSession) => Promise<void>
 }
+
+/** Whether the synthetic user types through a segment. A foreground lease ends at the user's first key. */
+type User = "typing" | "idle"
+
+type MacSnapshot = DesktopSnapshot & { readonly displayVisible: boolean }
 
 const HELLO_MS = 15_000
 const MARKER_MS = 3_000
@@ -59,7 +64,7 @@ export class MacSession {
   typistWindow = 0
   idlePid = 0
 
-  private constructor() {
+  private constructor(private readonly typistPath: string) {
     // A loss may be reported while nothing is waiting; the next wait still rejects with it.
     this.consoleLoss.promise.catch(() => undefined)
   }
@@ -90,7 +95,7 @@ export class MacSession {
   }
 
   static async open(options: SessionOptions): Promise<MacSession> {
-    const session = new MacSession()
+    const session = new MacSession(options.helpers.typist)
     try {
       await session.untilConsoleLost(session.launch(options))
       return session
@@ -100,7 +105,8 @@ export class MacSession {
   }
 
   private async launch(options: SessionOptions): Promise<void> {
-    await this.requireConsole(options.helpers.typist)
+    const cause = offConsoleCause(await this.consoleFacts())
+    if (cause !== undefined) throw new OffConsoleError(cause)
     if (options.withPlanter) {
       const [planter] = await this.start("planter", [options.helpers.planter])
       this.planter = planter
@@ -119,10 +125,19 @@ export class MacSession {
     this.recorder = recorder
   }
 
-  private async requireConsole(typist: string): Promise<void> {
-    const [, line] = await this.start("console check", [typist, "--console"], "console")
-    const cause = offConsoleCause(isConsoleFacts(line.console) ? line.console : undefined)
-    if (cause !== undefined) throw new OffConsoleError(cause)
+  private async consoleFacts(): Promise<ConsoleFacts | undefined> {
+    const [, line] = await this.start("console check", [this.typistPath, "--console"], "console")
+    return isConsoleFacts(line.console) ? line.console : undefined
+  }
+
+  /** Asked right before a process other than a helper posts `input`. A miss ends the session like a helper's own. */
+  async holdConsole(input: string): Promise<void> {
+    const facts = await this.consoleFacts()
+    if (offConsoleCause(facts) === undefined) return
+    const unread = { readable: false, onConsole: false, loginDone: false, screenLocked: false }
+    this.lost ??= new ConsoleLostError({ input, console: facts ?? unread })
+    this.consoleLoss.reject(this.lost)
+    throw this.lost
   }
 
   nextEvent(match: (event: SentinelEvent) => boolean, timeoutMs: number, what: string): Promise<SentinelEvent> {
@@ -150,23 +165,25 @@ export class MacSession {
   }
 
   /** Rejects as soon as a helper reports that the console was lost, whatever the segment is waiting for. */
-  segment(act: () => Promise<void>, windowMs: number): Promise<SentinelEvent[]> {
-    return this.untilConsoleLost(this.recordSegment(act, windowMs))
+  segment(act: () => Promise<void>, windowMs: number, user: User = "typing"): Promise<SentinelEvent[]> {
+    return this.untilConsoleLost(this.recordSegment(act, windowMs, user))
   }
 
-  private async recordSegment(act: () => Promise<void>, windowMs: number): Promise<SentinelEvent[]> {
+  private async recordSegment(act: () => Promise<void>, windowMs: number, user: User): Promise<SentinelEvent[]> {
     const recorder = this.need(this.recorder, "recorder")
     const typist = this.need(this.typist, "typist")
     const reset = typist.next((line) => line.ctl === "reset", MARKER_MS, "typist reset")
     typist.send("reset")
     await reset
-    const firstKey = this.nextEvent(
-      (event) => event.kind === "typed" && event.index === 0,
-      KEYSTROKE_MS,
-      "first keystroke",
-    )
-    typist.send("type")
-    await firstKey
+    if (user === "typing") {
+      const firstKey = this.nextEvent(
+        (event) => event.kind === "typed" && event.index === 0,
+        KEYSTROKE_MS,
+        "first keystroke",
+      )
+      typist.send("type")
+      await firstKey
+    }
     await Bun.sleep(LANDING_MS)
 
     const started = this.nextEvent((event) => event.kind === "start", MARKER_MS, "recorder start marker")
@@ -175,7 +192,8 @@ export class MacSession {
     await act()
     await Bun.sleep(windowMs)
 
-    await this.nextEvent((event) => event.kind === "typed", KEYSTROKE_MS, "a keystroke after the window")
+    if (user === "typing")
+      await this.nextEvent((event) => event.kind === "typed", KEYSTROKE_MS, "a keystroke after the window")
     await Bun.sleep(LANDING_MS)
     const stopWait = RECORDER_DRAIN_MS + MARKER_MS
     const stopped = this.nextEvent((event) => event.kind === "stop", stopWait, "recorder stop marker")
@@ -193,13 +211,15 @@ export class MacSession {
     const ours = new Set<SentinelEvent>([start, stop, final])
     return this.events.filter((event) => {
       if (event.t > final.t) return false
+      // Keys of an earlier segment went with the reset; an idle user types none that would say so.
+      if (user === "idle" && event.kind === "typed") return false
       if (event.kind === "start" || event.kind === "stop") return ours.has(event)
       if (event.kind === "field" && event.final) return ours.has(event)
       return true
     })
   }
 
-  async snapshot(): Promise<DesktopSnapshot> {
+  async snapshot(): Promise<MacSnapshot> {
     const recorder = this.need(this.recorder, "recorder")
     const reply = recorder.next((line) => line.ctl === "snapshot", MARKER_MS, "desktop snapshot")
     recorder.send("snapshot")
@@ -215,6 +235,7 @@ export class MacSession {
       focused: line.focused,
       order: order.map(String),
       pointer: { x: Number(pointer.x), y: Number(pointer.y) },
+      displayVisible: line.displayVisible === true,
     }
   }
 

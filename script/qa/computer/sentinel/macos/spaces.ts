@@ -126,3 +126,20 @@ export async function ensureSecondSpace(session: MacSession): Promise<string> {
   const added = clicked.code === 0 ? `add_desktop_clicked=${clicked.text}` : `add_desktop_failed:${clicked.text}`
   return `${added} ${hotkeys}`
 }
+
+const ARROW = { left: 123, right: 124 } as const
+
+/** Moves one Space with Control-Arrow, posted by the planter behind its console check. */
+export async function moveSpace(session: MacSession, direction: keyof typeof ARROW): Promise<void> {
+  const { planter } = session
+  if (planter === undefined) throw new Error("no planter to move Spaces with")
+  const moved = planter.next((line) => line.ctl === "space_moved", 5_000, `the Space to the ${direction}`)
+  planter.send(`move-space ${ARROW[direction]}`)
+  if ((await moved).switched !== true) throw new Error(`no Space to the ${direction} was shown`)
+}
+
+/** Leaves the windows that are open now on the first desktop and shows the second one. */
+export async function secondDesktop(session: MacSession): Promise<void> {
+  console.log(`SETUP spaces=${await ensureSecondSpace(session)}`)
+  await moveSpace(session, "right")
+}
