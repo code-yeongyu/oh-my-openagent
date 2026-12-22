@@ -1,6 +1,6 @@
 import { releaseStateTag } from "./release-pr-marker.ts"
 import { RELEASE_VERSION_PATTERN } from "./release-latest-flag.ts"
-import { git, inspectStamp, resolve, verifyLanding } from "./release-state-generation.ts"
+import { git, projectStamp, readStamp, resolve, type Stamp, verifyLanding } from "./release-state-generation.ts"
 import type { InventorySnapshot } from "./release-state-inventory.ts"
 import { detectViewSkew, retirementReason, type ViewSkewStale } from "./release-state-view-skew.ts"
 
@@ -40,7 +40,9 @@ export type Plan = {
   isolated?: IsolatedBeta[]
 }
 
-export type PlanResult = { readonly kind: "plan"; readonly plan: Plan } | ViewSkewStale
+// `input` is the selected cut as this plan proved it on its base. Callers land and verify that proof instead of
+// repeating it: each repeat cost some sixteen git processes (#17697).
+export type PlanResult = { readonly kind: "plan"; readonly plan: Plan; readonly input?: Stamp } | ViewSkewStale
 
 function ancestor(older: string, newer: string): boolean {
   return git("merge-base", older, newer).trim() === older
@@ -83,23 +85,24 @@ function isDomainError(error: unknown): error is Error {
 function proveCandidate(base: string, item: Candidate, pr: OpenLanding | undefined, published: ReadonlySet<string>) {
   const { tag, branch, stamp, head } = item
   if (pr && (releaseStateTag(pr) !== tag || pr.head !== head)) throw new Error(`unverified PR for ${branch}`)
-  const { proof } = inspectStamp(base, stamp, tag)
-  for (const prior of proof.intervening) {
+  const cut = readStamp(stamp, tag)
+  const input = projectStamp(cut, base)
+  for (const prior of input.proof.intervening) {
     if (!published.has(prior)) throw new Error(`unpublished intervening cut ${prior}`)
   }
   if (head) {
     const parent = resolve(`${head}^1`)
     if (!ancestor(parent, base)) throw new Error(`unrelated landing head for ${branch}`)
-    verifyLanding(inspectStamp(parent, stamp, tag), head)
+    verifyLanding(parent === base ? input : projectStamp(cut, parent), head)
   }
-  return proof
+  return input
 }
 
 function retirementProof(base: string, item: Candidate, pr: OpenLanding, published: ReadonlySet<string>) {
   if (!item.head || item.head === item.stamp) return
   try {
-    const proof = proveCandidate(base, item, pr, published)
-    if (!proof.remaining.length) return proof
+    const input = proveCandidate(base, item, pr, published)
+    if (!input.proof.remaining.length) return input
   } catch (error) {
     if (!isDomainError(error)) throw error
     return
@@ -131,7 +134,7 @@ export function planLandingsFromSnapshot(snapshot: InventorySnapshot): PlanResul
     ? [...resolvedTags.filter((t) => t.stamp === mirror), ...resolvedTags.filter((t) => t.stamp !== mirror)]
     : resolvedTags
 
-  const candidates: Candidate[] = []
+  const candidates: { readonly item: Candidate; readonly input: Stamp }[] = []
   const isolated: IsolatedBeta[] = []
   const isolatedArmed: Candidate[] = []
   let firstIsolatedError: Error | undefined
@@ -147,20 +150,20 @@ export function planLandingsFromSnapshot(snapshot: InventorySnapshot): PlanResul
     const candidate: Candidate = { tag, stamp, branch, head, number: pr?.number, armed: pr?.armed ?? false }
     const mirrorAncestor = ancestor(stamp, mirror)
 
-    let proof: ReturnType<typeof proveCandidate> | undefined
+    let input: Stamp | undefined
     if (historical && pr && !mirrorAncestor) {
-      proof = retirementProof(base, candidate, pr, snapshot.published)
-      if (!proof) {
+      input = retirementProof(base, candidate, pr, snapshot.published)
+      if (!input) {
         console.log(
           `::warning::Leaving #${candidate.number} (${tag}) untouched: could not prove supersession. Review manually.`,
         )
         continue
       }
     } else if (isMirror) {
-      proof = proveCandidate(base, candidate, pr, snapshot.published)
+      input = proveCandidate(base, candidate, pr, snapshot.published)
     } else {
       try {
-        proof = proveCandidate(base, candidate, pr, snapshot.published)
+        input = proveCandidate(base, candidate, pr, snapshot.published)
       } catch (error) {
         if (!isDomainError(error)) throw error
         firstIsolatedError ??= error
@@ -171,6 +174,7 @@ export function planLandingsFromSnapshot(snapshot: InventorySnapshot): PlanResul
       }
     }
 
+    const { proof } = input
     if (!proof.remaining.length && !mirrorAncestor) {
       const reason = retirementReason({
         tag,
@@ -188,17 +192,21 @@ export function planLandingsFromSnapshot(snapshot: InventorySnapshot): PlanResul
         )
       }
     } else {
-      candidates.push(candidate)
+      candidates.push({ item: candidate, input })
     }
   }
 
-  const selected = owed ? candidates.find((item) => item.stamp === mirror) : candidates[0]
+  const chosen = owed ? candidates.find(({ item }) => item.stamp === mirror) : candidates[0]
+  const selected = chosen?.item
   if (owed && !selected) throw new Error(`no published cut found for outstanding mirror ${mirror}`)
   if (!owed && !selected && plan.close.length === 0 && firstIsolatedError) throw firstIsolatedError
   plan.selected = selected
-  plan.pause = [...candidates.filter((item) => item.armed && item !== selected), ...(selected ? isolatedArmed : [])]
+  plan.pause = [
+    ...candidates.map(({ item }) => item).filter((item) => item.armed && item !== selected),
+    ...(selected ? isolatedArmed : []),
+  ]
   if (isolated.length > 0) plan.isolated = isolated
-  return { kind: "plan", plan }
+  return { kind: "plan", plan, input: chosen?.input }
 }
 
 export function planLandings(published: ReadonlySet<string>, open: readonly OpenLanding[]): Plan {

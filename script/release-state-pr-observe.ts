@@ -153,6 +153,8 @@ function splitRepo(repo: string): { readonly owner: string; readonly name: strin
   return { owner: repo.slice(0, slash), name: repo.slice(slash + 1) }
 }
 
+// Both reads below expect the caller to have checked the lease just before; they check it again only after a failed
+// attempt. A second check back to back proves nothing and cost a remote round trip each time (#17697).
 export async function observePr(params: {
   readonly repo: string
   readonly prNumber: number
@@ -164,7 +166,7 @@ export async function observePr(params: {
   const { owner, name } = splitRepo(params.repo)
   const maxAttempts = params.delaysMs.length + 1
   for (let attempt = 1; attempt <= maxAttempts; attempt++) {
-    if (!params.matchesLease()) return { kind: "stale" }
+    if (attempt > 1 && !params.matchesLease()) return { kind: "stale" }
     try {
       const raw = params.runGh(
         "api",
@@ -203,7 +205,7 @@ export async function findOpenPrForBranch(params: {
   const { owner, name } = splitRepo(params.repo)
   const maxAttempts = params.delaysMs.length + 1
   for (let attempt = 1; attempt <= maxAttempts; attempt++) {
-    if (!params.matchesLease()) return { kind: "stale" }
+    if (attempt > 1 && !params.matchesLease()) return { kind: "stale" }
     try {
       const raw = params.runGh(
         "api",
