@@ -56,6 +56,11 @@ fn a_missing_grant_or_part_takes_away_what_needs_it_and_says_why() {
     let caps = backend.capabilities();
     assert_eq!(caps.background_reach, BackgroundReach::PointerOnly);
     assert_eq!(caps.delivery_modes, [DeliveryMode::Background]);
+    assert_eq!(
+        caps.input_modes,
+        [InputMode::Pointer, InputMode::Keyboard],
+        "a lease's own keys are still there"
+    );
     assert!(!caps.input_modes.contains(&InputMode::Ax), "no such route");
     assert!(
         backend.foreground().is_none(),
