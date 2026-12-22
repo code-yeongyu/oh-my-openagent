@@ -1,7 +1,9 @@
 /// <reference types="bun-types" />
 
+import { Glob } from "bun"
 import { describe, expect, test } from "bun:test"
 import { readFileSync } from "node:fs"
+import { fileURLToPath } from "node:url"
 
 const packageManifestPath = new URL("../package.json", import.meta.url)
 
@@ -51,5 +53,27 @@ describe("Codex compatibility test script", () => {
       buildsGitBashBeforeInstallerTests,
       "test:codex must build git-bash-mcp before installer tests assert packaged runtime files",
     ).toBe(true)
+  })
+
+  // #17658: the root `bun test` skips this directory, so a suite the script does not reach runs nowhere.
+  test("runs every installer suite in packages/omo-codex/scripts", () => {
+    // #given
+    const testCodexScript: string = JSON.parse(readFileSync(packageManifestPath, "utf8")).scripts?.["test:codex"] ?? ""
+    const matching = (pattern: string) => [
+      ...new Glob(pattern).scanSync({ cwd: fileURLToPath(new URL("..", import.meta.url)) }),
+    ]
+
+    // #when each `node --test` operand is expanded the way the shell expands it
+    const operands = testCodexScript
+      .split("&&")
+      .map((command) => command.trim().split(/\s+/))
+      .filter(([runtime, flag]) => runtime === "node" && flag === "--test")
+      .flatMap(([, , ...rest]) => rest)
+    const reached = new Set(operands.flatMap(matching))
+
+    // #then
+    const suites = matching("packages/omo-codex/scripts/*.test.mjs")
+    expect(suites).not.toEqual([])
+    expect(suites.filter((suite) => !reached.has(suite)).toSorted()).toEqual([])
   })
 })
