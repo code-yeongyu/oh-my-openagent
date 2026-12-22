@@ -260,7 +260,9 @@ static void Answer(NSDictionary *request) {
 int main(void) {
   @autoreleasepool {
     [NSApplication sharedApplication];
-    [NSApp setActivationPolicy:NSApplicationActivationPolicyAccessory];
+    // Prohibited, not Accessory: macOS 27 brings a starting accessory application to the front when
+    // its parent is the user's front application, and that takes the keyboard from the user.
+    [NSApp setActivationPolicy:NSApplicationActivationPolicyProhibited];
     dispatch_async(dispatch_get_global_queue(QOS_CLASS_USER_INTERACTIVE, 0), ^{
       char *line = NULL;
       size_t capacity = 0;
