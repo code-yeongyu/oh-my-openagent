@@ -103,6 +103,8 @@ fn every_fault_ends_what_was_allowed_and_a_new_file_admits_the_next_call() {
         session.control_acquire().expect("lease");
         host.write(Err(fault));
         assert!(!session.holds_lease(), "{fault:?}");
+        let is_tampered = session.consent().view().tampered;
+        assert_eq!(is_tampered, fault == ConsentFault::Tampered);
         // Such a view names no stop chord either, so nobody could stop the input.
         let deaf = ("StopPathUnavailable".to_owned(), Some("deaf".to_owned()));
         assert_eq!(type_text(&mut session, "b"), Err(deaf));
