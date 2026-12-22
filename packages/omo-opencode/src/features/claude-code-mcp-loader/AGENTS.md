@@ -1,76 +1,24 @@
-# src/features/claude-code-mcp-loader/ — Tier 2 MCP Loader (.mcp.json)
+# src/features/claude-code-mcp-loader/ - `.mcp.json` Loader Re-exports
 
-**Generated:** 2026-05-15
+Every file here re-exports `packages/claude-code-compat-core/src/features/claude-code-mcp-loader/`. Change behavior there. This is the second of three MCP tiers: built-in servers come from [`src/mcp/`](../../mcp/AGENTS.md), and skill-embedded servers from [`skill-mcp-manager`](../skill-mcp-manager/AGENTS.md).
 
-## OVERVIEW
+[`mcp-config-handler.ts`](../../plugin-handlers/mcp-config-handler.ts) calls `loadMcpConfigs()` unless `claude_code.mcp` is `false`.
 
-This module loads `.mcp.json` files from project/user scopes and expands `${VAR}` env vars. It feeds Tier 2 of the 3-tier MCP system into `mcp-config-handler.ts` during Phase 5 of config loading. Shared parsing, env expansion, and transform primitives are extracted to [`packages/claude-code-compat-core/`](../../../../../packages/claude-code-compat-core); this directory keeps the OpenCode adapter path stable.
+## Loading
 
-## WHY IT EXISTS
+Files load in this order, and a later file replaces a server with the same name:
 
-Claude Code ecosystem ships MCPs via `.mcp.json` files with `${VAR}` env var placeholders. OmO consumes these unchanged so existing Claude Code MCP configs work.
+1. `~/.claude.json`
+2. `.mcp.json` in the Claude config directory
+3. `<cwd>/.mcp.json`
+4. `<cwd>/.claude/.mcp.json`
 
-## LOAD PIPELINE
+- `disabled: true` in a later file removes a server that an earlier file added.
+- A server with `scope: "local"` loads only when the working directory is inside its `projectPath`.
+- `type` defaults to `stdio`. `http` and `sse` both become an OpenCode `remote` server.
 
-```
-loadMcpConfigs(ctx)
-  → scope-filter.ts: discover .mcp.json at project + user scopes
-  → loader.ts: parse JSON
-  → transformer.ts: map Claude Code format → OpenCode McpLocal / McpRemote shape
-  → return LoadedMcpServer[]
-```
+## Security
 
-## MCP FORMAT
-
-```jsonc
-// .mcp.json
-{
-  "mcpServers": {
-    "my-stdio": {
-      "type": "stdio",
-      "command": "node",
-      "args": ["server.js"],
-      "env": {
-        "API_KEY": "${MY_API_KEY}"
-      }
-    },
-    "my-http": {
-      "type": "http",       // "sse" legacy → mapped to http
-      "url": "https://example.com/mcp",
-      "headers": {
-        "Authorization": "Bearer ${MY_TOKEN}"
-      }
-    }
-  }
-}
-```
-
-## KEY FILES
-
-| File | Purpose |
-|------|---------|
-| `index.ts` | Barrel: `loadMcpConfigs`, types |
-| `loader.ts` | `loadMcpConfigs()` main entry |
-| `types.ts` | `ClaudeCodeMcpServer`, `LoadedMcpServer`, `McpScope` |
-| `transformer.ts` | Claude Code format → OpenCode `Mcp` shape |
-| `scope-filter.ts` | Project vs user scope precedence |
-
-## THREE-TIER MCP CONTEXT
-
-| Tier | Loader | Scope |
-|------|--------|-------|
-| 1. Built-in | `src/mcp/` `createBuiltinMcps()` | Global, 3 remote HTTP MCPs + 1 local stdio MCP (`lsp`) |
-| 2. **Claude Code** | **This module** | **From `.mcp.json`, project + user** |
-| 3. Skill-embedded | `src/features/skill-mcp-manager/` | Per-session, from SKILL.md YAML |
-
-## SECURITY
-
-- **Env var allowlist**: `mcp_env_allowlist` config restricts which env vars can be expanded
-- **No shell execution**: `${VAR}` is string replacement only, not shell `$()`
-- **Secrets redaction**: `env-cleaner.ts` (in skill-mcp-manager) filters known secret patterns from logs
-
-## RELATED
-
-- Phase 5 integration: `src/plugin-handlers/mcp-config-handler.ts`
-- Skill-embedded MCPs (Tier 3): `src/features/skill-mcp-manager/`
-- Built-in MCPs (Tier 1): `src/mcp/`
+- `${VAR}` expands only for a small built-in list of environment variables plus `mcp_env_allowlist`. Any other variable becomes its `:-default` or an empty string, and the block is logged by name.
+- `mcp_env_allowlist` comes only from user config, so a cloned project cannot read secrets from the environment. Keep it that way.
+- Expansion is plain string replacement. Never evaluate the value in a shell.
