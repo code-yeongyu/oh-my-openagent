@@ -105,6 +105,33 @@ fn visit_does_not_advance_expected_for_an_unverified_activation() {
     );
 }
 
+/// Moving only the pointer, or only another display's Space, is the user at work all the same.
+#[test]
+fn anything_the_user_moved_during_a_verified_activation_yields() {
+    let before = origin(Some("1"), Some(4242), &[("1", "A"), ("2", "X")]);
+    let arrived = origin(Some("2"), Some(43), &[("1", "B"), ("2", "X")]);
+    let mut pointed = arrived.clone();
+    pointed.pointer = Some(omo_computer_core::params::Point { x: 5.0, y: 5.0 });
+    let mut switched = arrived.clone();
+    switched.spaces.insert("2".to_owned(), "Y".to_owned());
+    for (after_enter, is_moved) in [(arrived, false), (pointed, true), (switched, true)] {
+        let mut scripted = backend(before.clone(), Ok(before.clone()));
+        scripted.0.after_enter = Some(after_enter.clone());
+        scripted.0.visit = Visit {
+            pid: 43,
+            space: Some(("1".to_owned(), "B".to_owned())),
+        };
+        let mut control = Control {
+            lease: Some(Lease::for_test(before.clone(), before.clone())),
+            ..Control::default()
+        };
+        let visited = control.visit(&mut scripted, Some("2"));
+        let refused = visited.err().map(|refusal| refusal.code);
+        let expected = is_moved.then_some(EngineCode::UserIntervened);
+        assert_eq!(refused, expected, "{after_enter:?}");
+    }
+}
+
 #[test]
 fn a_focus_restore_reports_the_restore_it_makes() {
     let original = origin(Some("1"), Some(4242), &[]);
