@@ -14,7 +14,7 @@ use omo_computer_safety::gate::verdicts::{ConsentRefusal, LeaseRefusal};
 use super::state::{holder_detail, MachineClock};
 use omo_computer_safety::protected::Os;
 
-use crate::consent::{bind_scope, AppTarget, Consent, ConsentView, Part};
+use crate::consent::{AppTarget, Consent, ConsentView, Part};
 use crate::lease::{Holder, SessionToken};
 use crate::mutate::Refused;
 use crate::mutate::LOCAL_HAND;
@@ -143,6 +143,7 @@ impl Session {
         let mut holds = backend.holds();
         self.guard
             .observe(&mut || backend.stop_listener(), holds.as_mut());
+        self.follow_consent();
         self.rearm_on_changed_chord();
         let epoch = self.guard.supervisor().stop_epoch();
         self.funnel.control.grant.reconcile(epoch);
@@ -225,20 +226,8 @@ impl Session {
     /// `session.open`: the host's consent view (narrowed only), its scope bound to app keys, the
     /// allowed denied apps handed to the gate. A scope name that binds to nothing refuses.
     pub(crate) fn open_consent(&mut self) -> Result<(), Refusal> {
-        let raw = self.backend.host_consent();
-        let mut view = view_of(raw.clone());
-        // A-IS-62 rev 5 (R70an C): a refused chord left the hand tampered under this consent.
-        if self.funnel.control.chord_tamper.holds(raw.as_ref()) {
-            view.tampered = true;
-        }
-        if let Some(names) = &view.scope {
-            let known: Vec<String> = self
-                .backend
-                .windows(&omo_computer_core::backend::WindowFilter::default())
-                .map(|list| list.windows.into_iter().map(|w| w.app_key).collect())
-                .unwrap_or_default();
-            view.scope = Some(bind_scope(names, &known)?);
-        }
+        let handed = self.read_consent();
+        let view = self.bind_view(&handed)?;
         self.guard.set_allowed_apps(view.allowed_keys());
         self.close_control();
         self.funnel.control.grant.revoke();
@@ -364,8 +353,11 @@ impl Session {
                 ..crate::audit::AuditEvent::default()
             });
             // The hand now reads tampered until the consent is re-saved (A-IS-62 rev 5, R70an C).
-            let raw = self.backend.host_consent();
-            self.funnel.control.chord_tamper.refused(raw.as_ref());
+            let handed = self.read_consent();
+            self.funnel
+                .control
+                .chord_tamper
+                .refused(handed.raw.as_ref());
             self.open_consent()?;
             return Err(refusal);
         }

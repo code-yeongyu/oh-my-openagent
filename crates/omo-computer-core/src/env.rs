@@ -1,6 +1,6 @@
 //! The enumerated environment seam list (design row C17, amendment A9).
 //!
-//! Exactly nine `OMO_COMPUTER_*` variables exist. Every behaviour switch that is not a
+//! Exactly eleven `OMO_COMPUTER_*` variables exist. Every behaviour switch that is not a
 //! seam lives in the `computer.*` settings table passed in `session.open`.
 
 use serde::Serialize;
@@ -52,6 +52,18 @@ pub const ENV_SEAMS: &[EnvSeam] = &[
         SeamPhase::Launch,
         false,
         "selects the backend; `fake` admits the fake-only seams",
+    ),
+    seam(
+        "OMO_COMPUTER_CONSENT_FILE",
+        SeamPhase::Launch,
+        false,
+        "names the file the host wrote the user's consent to; read by the session at launch and before every call",
+    ),
+    seam(
+        "OMO_COMPUTER_CONSENT_KEY",
+        SeamPhase::Launch,
+        false,
+        "the key of this launch that seals the consent file, 64 hex digits; read by the session",
     ),
     seam(
         "OMO_COMPUTER_FAKE_CLOCK",

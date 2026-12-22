@@ -40,9 +40,9 @@ impl Control {
         }
     }
 
-    /// Whether a wait has to be cut into guard polls.
+    /// Whether a wait has to be cut into polls: the guard, or a consent that may be withdrawn.
     pub(crate) const fn is_guarded(&self) -> bool {
-        self.lease.is_some() && self.input_guard.is_some()
+        self.lease.is_some() && (self.input_guard.is_some() || self.consent_source.is_some())
     }
 
     /// Records why the lease has to end: what the guard saw, else a presence surface that is gone.
@@ -134,6 +134,9 @@ impl Session {
     }
 
     pub(crate) fn poll_guard(&mut self) {
+        if self.funnel.control.lease.is_some() {
+            self.follow_consent();
+        }
         self.funnel.control.poll_guard(self.backend.as_mut());
     }
 

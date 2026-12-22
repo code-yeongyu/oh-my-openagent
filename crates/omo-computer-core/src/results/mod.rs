@@ -8,7 +8,7 @@ mod reads;
 mod v1;
 
 pub use diagnosis::{
-    AttachVia, ChainLink, ChainRole, ConsentAuthority, Diagnosis, IdentityMatch, IdentityReport,
+    AttachVia, ChainLink, ChainRole, ConsentAuthority, ConsentFault, Diagnosis, IdentityMatch, IdentityReport,
     PermissionReport, PermissionState, SpawnPath,
 };
 pub use exec::ExecReply;

@@ -5,9 +5,11 @@
 
 mod admission;
 mod denied;
+mod file;
 mod identity;
 mod memory;
 mod scope;
+mod seal;
 mod tier;
 mod view;
 
@@ -16,6 +18,7 @@ mod tests;
 
 pub use admission::{EvalAdmission, EvalOperation, EvalRequest};
 pub use denied::{denied_app_seeds, is_denied_app};
+pub use file::{ConsentFile, ConsentSource};
 pub use identity::{Binding, BoundIdentity, IdentityChanged, IDENTITY_UNAVAILABLE};
 pub use memory::{Memory, Part};
 pub use scope::bind_scope;
@@ -101,6 +104,15 @@ impl Consent {
     #[must_use]
     pub const fn view(&self) -> &ConsentView {
         &self.view
+    }
+
+    /// The user decided anew. What was approved or denied in this session stays, except an approval
+    /// the user may have taken back.
+    pub(crate) fn change_view(&mut self, view: ConsentView, is_narrower: bool) {
+        if is_narrower {
+            self.approvals.clear();
+        }
+        self.view = view;
     }
 
     #[must_use]

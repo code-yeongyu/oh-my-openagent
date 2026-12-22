@@ -1,0 +1,190 @@
+//! The user changes their mind while a session runs.
+
+use std::sync::{Arc, Mutex};
+
+use omo_computer_backend_fake::RecordingSink;
+use omo_computer_core::results::ConsentFault;
+use serde_json::{json, Value};
+
+use super::session_tests::{params, session};
+use crate::consent::{ConsentSource, ConsentView};
+use crate::Session;
+
+type Answer = Result<Value, ConsentFault>;
+
+/// What the host has written, and what it writes once the session has looked `after` more times.
+#[derive(Clone)]
+struct Host(Arc<Mutex<(Answer, Option<(u32, Answer)>)>>);
+
+impl Host {
+    fn new(view: Value) -> Self {
+        Self(Arc::new(Mutex::new((Ok(view), None))))
+    }
+
+    fn write(&self, answer: Answer) {
+        self.0.lock().expect("host").0 = answer;
+    }
+
+    fn write_after(&self, looks: u32, answer: Answer) {
+        self.0.lock().expect("host").1 = Some((looks, answer));
+    }
+}
+
+impl ConsentSource for Host {
+    fn read(&mut self) -> Answer {
+        let mut state = self.0.lock().expect("host");
+        if let Some((looks, next)) = state.1.take() {
+            if looks == 0 {
+                state.0 = next;
+            } else {
+                state.1 = Some((looks - 1, next));
+            }
+        }
+        state.0.clone()
+    }
+}
+
+fn view(changes: &Value) -> Value {
+    let mut view = json!({"stopHotkey": null, "grants": ["computer:read", "computer:exec"]});
+    view.as_object_mut()
+        .expect("view")
+        .extend(changes.as_object().expect("changes").clone());
+    view
+}
+
+fn started() -> (Session, Host, RecordingSink) {
+    let sink = RecordingSink::default();
+    let mut session = session(
+        &json!({"object": true, "ax": {"1": {"role": "window", "title": "t"}}}),
+        &sink,
+        None,
+    );
+    let host = Host::new(view(&json!({})));
+    session.set_consent_source(Box::new(host.clone()));
+    session
+        .open(params(json!({"reportMode": "object"})))
+        .expect("open");
+    session.stop_path_start(params(json!({})));
+    (session, host, sink)
+}
+
+fn type_text(session: &mut Session, text: &str) -> Result<(), (String, Option<String>)> {
+    let call = params(json!({"target": "1", "text": text}));
+    session.type_text(call).map(drop).map_err(|refused| {
+        let reason = refused
+            .refusal
+            .reason
+            .map(|reason| reason.wire().to_owned());
+        (refused.refusal.code.wire().to_owned(), reason)
+    })
+}
+
+fn refused(reason: &str) -> Result<(), (String, Option<String>)> {
+    Err(("ControlRequired".to_owned(), Some(reason.to_owned())))
+}
+
+#[test]
+fn a_withdrawal_stops_a_text_between_two_characters() {
+    let (mut session, host, sink) = started();
+    let text = "abcdefghijklmnopqrstuvwxyz".repeat(8);
+    host.write_after(40, Ok(view(&json!({"grants": ["computer:read"]}))));
+    assert_eq!(type_text(&mut session, &text), refused("authority_changed"));
+    let typed = sink.lines().join("\n");
+    assert!(typed.contains("abc"), "it had begun: {typed}");
+    assert!(!typed.contains(&text), "the rest was not sent: {typed}");
+}
+
+#[test]
+fn every_fault_ends_what_was_allowed_and_a_new_file_admits_the_next_call() {
+    for fault in [ConsentFault::Tampered, ConsentFault::Missing] {
+        let (mut session, host, _sink) = started();
+        type_text(&mut session, "a").expect("allowed");
+        session.control_grant(params(json!({"reason": "test"})));
+        session.control_acquire().expect("lease");
+        host.write(Err(fault));
+        assert!(!session.holds_lease(), "{fault:?}");
+        // Such a view names no stop chord either, so nobody could stop the input.
+        let deaf = ("StopPathUnavailable".to_owned(), Some("deaf".to_owned()));
+        assert_eq!(type_text(&mut session, "b"), Err(deaf));
+        host.write(Ok(view(&json!({}))));
+        assert!(!session.holds_lease());
+        session
+            .control_acquire()
+            .expect_err("the grant is gone too");
+        session
+            .observe(params(json!({"target": "1"})))
+            .expect("read");
+        type_text(&mut session, "c").expect("allowed again");
+    }
+}
+
+#[test]
+fn a_wider_view_leaves_a_running_lease_alone() {
+    let (mut session, host, sink) = started();
+    host.write(Ok(view(&json!({"scope": ["Notes"]}))));
+    session.control_grant(params(json!({"reason": "test"})));
+    session
+        .control_acquire()
+        .expect_err("narrower: the grant went");
+    session.control_grant(params(json!({"reason": "test"})));
+    session.control_acquire().expect("lease");
+    host.write(Ok(view(&json!({}))));
+    assert!(session.holds_lease());
+    assert!(!sink.lines().iter().any(|line| line == "presence hide"));
+}
+
+#[test]
+fn a_withdrawal_gives_the_windows_back_and_a_new_chord_is_armed() {
+    let (mut session, host, _sink) = started();
+    type_text(&mut session, "a").expect("allowed");
+    let window = ["1".to_owned()];
+    let is_reserved = |session: &Session| {
+        let control = &session.funnel.control;
+        control.reservations.mine(&control.token, &window[0])
+    };
+    assert!(is_reserved(&session));
+    host.write(Ok(view(&json!({"stopHotkey": "ctrl+alt+k"}))));
+    session.stop_path_heartbeat();
+    assert_eq!(
+        session.funnel.control.armed_chord.as_deref(),
+        Some("ctrl+alt+k")
+    );
+    assert!(is_reserved(&session), "another chord withdraws nothing");
+    host.write(Ok(view(&json!({"computerUse": false}))));
+    session.stop_path_heartbeat();
+    assert!(!is_reserved(&session));
+}
+
+#[test]
+fn a_view_is_narrower_when_anything_it_allowed_is_gone() {
+    let of = |changes: Value| ConsentView::from_host(view(&changes));
+    let notes = json!({"appKey": "Notes", "path": "/notes"});
+    for (what, wide, narrow) in [
+        ("computer use", json!({}), json!({"computerUse": false})),
+        ("a tier", json!({}), json!({"grants": ["computer:read"]})),
+        ("full access", json!({"fullAccess": true}), json!({})),
+        ("foreground", json!({}), json!({"foreground": "never"})),
+        ("tampered", json!({}), json!({"tampered": true})),
+        ("a first scope", json!({}), json!({"scope": ["Notes"]})),
+        (
+            "an app of the scope",
+            json!({"scope": ["Notes", "Mail"]}),
+            json!({"scope": ["Mail"]}),
+        ),
+        (
+            "an allowed app",
+            json!({"apps": {"allow": [notes]}}),
+            json!({"apps": {"allow": []}}),
+        ),
+        (
+            "a denied app",
+            json!({}),
+            json!({"apps": {"deny": ["Notes"]}}),
+        ),
+    ] {
+        let (wide, narrow) = (of(wide), of(narrow));
+        assert!(narrow.is_narrower_than(&wide), "{what}");
+        assert!(!wide.is_narrower_than(&narrow), "{what}: the other way");
+        assert!(!wide.is_narrower_than(&wide), "{what}: the same");
+    }
+}

@@ -2,7 +2,7 @@
 // Do not edit by hand; run `bun run --cwd packages/omo-computer-protocol generate`.
 
 /** sha256 of the schema file this module was generated from; the schema-drift test compares it. */
-export const SCHEMA_SHA256 = "4380e2b878b7c7dfcc65e64fb9941df1d3caaaeaf1bbc776d07bc4cdd6ec1858" as const
+export const SCHEMA_SHA256 = "28bca99c148063e9bb958ec98902ea5a535c98c08768ebec637ddeccf051d05d" as const
 
 /** The wire protocol version `engine.hello` reports. */
 export const PROTOCOL_VERSION = "1" as const
@@ -92,7 +92,7 @@ export const NOTIFICATIONS = ["audit","stopPath.changed","epoch.changed","contro
 export const ONESHOT = {"prefix":"desktop.","aliases":{"desktop.stop":"stopPath.stop"}} as const
 
 /** The environment seams; no other OMO_COMPUTER_* variable is read. */
-export const ENV_SEAMS = ["OMO_COMPUTER_BACKEND","OMO_COMPUTER_FAKE_CLOCK","OMO_COMPUTER_FAKE_STOP_PATH","OMO_COMPUTER_FAKE_SCENARIO","OMO_COMPUTER_RUNTIME_DIR","OMO_COMPUTER_DISABLE_SKYLIGHT","OMO_COMPUTER_UPDATE_SCHEMA","OMO_COMPUTER_CONFORMANCE_DIR","OMO_COMPUTER_BUILD_SHA"] as const
+export const ENV_SEAMS = ["OMO_COMPUTER_BACKEND","OMO_COMPUTER_CONSENT_FILE","OMO_COMPUTER_CONSENT_KEY","OMO_COMPUTER_FAKE_CLOCK","OMO_COMPUTER_FAKE_STOP_PATH","OMO_COMPUTER_FAKE_SCENARIO","OMO_COMPUTER_RUNTIME_DIR","OMO_COMPUTER_DISABLE_SKYLIGHT","OMO_COMPUTER_UPDATE_SCHEMA","OMO_COMPUTER_CONFORMANCE_DIR","OMO_COMPUTER_BUILD_SHA"] as const
 
 /** The computer.* settings table: key, reader and whether it is a fingerprinted admission key. */
 export const SETTINGS_TABLE = [
@@ -677,6 +677,8 @@ export type ConcealedReason = "concealed"
 
 export type ConsentAuthority = "host" | "file_only"
 
+export type ConsentFault = "missing" | "unreadable" | "not_a_file" | "foreign_owner" | "too_large" | "malformed" | "not_handed_over" | "linked" | "open_to_others" | "tampered" | "unsupported"
+
 export type ControlGrantParams = {
 	reason: string
 	confirmationId?: string | null
@@ -740,6 +742,7 @@ export type Diagnosis = {
 	permissions: Record<string, PermissionReport>
 	identity: IdentityReport
 	consentAuthority: ConsentAuthority
+	consentFault?: ConsentFault | null
 	session: SessionState
 	lockPolicy: string
 	stopPath: StopPathCapability

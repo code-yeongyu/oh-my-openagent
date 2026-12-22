@@ -6,6 +6,7 @@
 use omo_computer_core::backend::{Backend, Refusal, Route};
 use omo_computer_core::error::{EngineCode, Reason};
 use omo_computer_core::intervention::PauseReason;
+use omo_computer_core::results::Diagnosis;
 use omo_computer_core::session_state::{SessionPauseReason, SessionState, Tristate};
 
 /// The session state the backend's probes read now (over its capability vector's), stamped
@@ -68,11 +69,22 @@ pub fn ceiling_refusal(reason: PauseReason) -> Refusal {
 }
 
 impl crate::Session {
-    /// What the user has to grant first, with the stop path as it is now; `None` when the backend has
+    /// What the user has to grant first, with the stop path and the consent as they are now; `None` when the backend has
     /// nothing to say of its host.
     #[must_use]
-    pub fn diagnose(&self) -> Option<omo_computer_core::results::Diagnosis> {
-        let mut diagnosis = self.backend.diagnose()?;
+    pub fn diagnose(&mut self) -> Option<Diagnosis> {
+        if self.opened.is_some() {
+            self.follow_consent();
+        } else {
+            self.read_consent();
+        }
+        let fault = self.funnel.control.handed.fault;
+        // Every desktop can say why it is read-only, also one that measures nothing else.
+        let mut diagnosis = self.backend.diagnose().or_else(|| {
+            let stop_path = self.backend.capabilities().stop_path;
+            fault.map(|_| Diagnosis::unmeasured(sample(self.backend.as_ref()), stop_path))
+        })?;
+        diagnosis.consent_fault = fault;
         self.guard.describe(&mut diagnosis.stop_path);
         Some(diagnosis)
     }

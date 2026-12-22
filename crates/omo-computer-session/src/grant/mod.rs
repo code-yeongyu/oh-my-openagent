@@ -6,6 +6,10 @@
 //! and revoked the moment the session leaves full access. Any stop revokes; resume never
 //! restores.
 
+mod handed;
+#[cfg(test)]
+mod handed_tests;
+pub(crate) use handed::WITHDRAWN;
 mod host;
 mod input_guard;
 #[cfg(test)]

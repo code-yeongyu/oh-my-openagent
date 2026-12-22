@@ -7,6 +7,7 @@ use std::sync::mpsc::{sync_channel, Receiver, RecvTimeoutError, SyncSender};
 use std::thread;
 
 use omo_computer_core::{hello::Limits, paths};
+use omo_computer_session::consent::ConsentFile;
 use omo_computer_session::Session;
 
 use crate::{route, rpc};
@@ -35,6 +36,10 @@ pub fn run() -> ExitCode {
     let mut session = Session::for_roots(registered.backend, &roots);
     if let Some(guard) = registered.guard {
         session.set_input_guard(guard);
+    }
+    if let Some(path) = lookup(route::CONSENT_FILE_SEAM) {
+        let key = lookup(route::CONSENT_KEY_SEAM);
+        session.set_consent_source(Box::new(ConsentFile::new(path.into(), key.as_deref())));
     }
     match serve(
         &mut session,

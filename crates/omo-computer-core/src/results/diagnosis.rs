@@ -85,6 +85,28 @@ pub enum ConsentAuthority {
     FileOnly,
 }
 
+/// Why the engine has no consent it can trust. Input is refused until the host writes the file again.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize, JsonSchema)]
+#[serde(rename_all = "snake_case")]
+pub enum ConsentFault {
+    /// The host launched the engine without a file.
+    NotHandedOver,
+    Missing,
+    Unreadable,
+    /// A symbolic link stands in its place.
+    Linked,
+    NotAFile,
+    ForeignOwner,
+    /// Its group or others have a permission on it.
+    OpenToOthers,
+    TooLarge,
+    Malformed,
+    /// It is not what the host wrote last.
+    Tampered,
+    /// This system has no check of the file yet.
+    Unsupported,
+}
+
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, JsonSchema)]
 #[serde(rename_all = "camelCase", deny_unknown_fields)]
 pub struct Diagnosis {
@@ -97,10 +119,37 @@ pub struct Diagnosis {
     pub permissions: BTreeMap<String, PermissionReport>,
     pub identity: IdentityReport,
     pub consent_authority: ConsentAuthority,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub consent_fault: Option<ConsentFault>,
     pub session: SessionState,
     pub lock_policy: String,
     pub stop_path: StopPathCapability,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub release_helper: Option<ReleaseHelper>,
     pub observation: UntrustedText,
+}
+
+impl Diagnosis {
+    /// What an engine can say that measured nothing of its host.
+    #[must_use]
+    pub fn unmeasured(session: SessionState, stop_path: StopPathCapability) -> Self {
+        Self {
+            ok: false,
+            chain: Vec::new(),
+            responsible_process: String::new(),
+            attach_via: None,
+            permissions: BTreeMap::new(),
+            identity: IdentityReport {
+                matches: IdentityMatch::Unknown,
+                path: None,
+            },
+            consent_authority: ConsentAuthority::FileOnly,
+            consent_fault: None,
+            session,
+            lock_policy: "unknown".to_owned(),
+            stop_path,
+            release_helper: None,
+            observation: UntrustedText,
+        }
+    }
 }
