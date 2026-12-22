@@ -7,6 +7,10 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+## [5.1.180] - 2026-12-22
+
+Pin Senpi `2026.12.22-2` (carrying `senpi#9299`, `senpi#9387`/`#9386`, `senpi#9388`, and `senpi#9389`) so OmO ships with the latest Senpi release. ([#17612](https://github.com/code-yeongyu/oh-my-openagent/pull/17612))
+
 ## [5.1.179] - 2026-12-22
 
 ### Fixed
