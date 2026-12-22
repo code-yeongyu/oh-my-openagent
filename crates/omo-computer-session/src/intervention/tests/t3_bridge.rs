@@ -205,8 +205,10 @@ fn evidence(state: &Arc<Mutex<ObservationState>>) -> serde_json::Value {
 
 #[test]
 fn t3_observation_buffer_overflow_fails_explicitly() {
-    let mut state = ObservationState::default();
-    state.max_events = 1;
+    let mut state = ObservationState {
+        max_events: 1,
+        ..ObservationState::default()
+    };
     let event = ObservedEvent::Route {
         source: "rust-fake-session",
         route: "background",
@@ -233,8 +235,10 @@ fn t3_observation_buffer_overflow_fails_explicitly() {
 
 #[test]
 fn t3_lifetime_boundary_is_inclusive_and_overrun_is_rejected_before_append() {
-    let mut state = ObservationState::default();
-    state.bounded_lifetime_ms = 120_000;
+    let mut state = ObservationState {
+        bounded_lifetime_ms: 120_000,
+        ..ObservationState::default()
+    };
     let at_boundary = ObservedEvent::Route {
         source: "rust-fake-session",
         route: "background",
