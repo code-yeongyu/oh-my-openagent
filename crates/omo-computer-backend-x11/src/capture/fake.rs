@@ -262,9 +262,10 @@ impl XServer for FakeX {
                 xid: w.xid,
                 title: format!("window {}", w.xid),
                 class: "Fake".to_owned(),
-                pid: None,
+                pid: Some(std::process::id()),
                 focused: false,
                 desktop: None,
+                on_current_desktop: Some(true),
                 placement: WindowPlacement {
                     rect: w.rect,
                     border: 0,

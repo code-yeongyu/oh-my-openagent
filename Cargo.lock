@@ -2033,6 +2033,9 @@ dependencies = [
  "omo-computer-backend-atspi",
  "omo-computer-core",
  "omo-computer-safety",
+ "omo-computer-session",
+ "serde",
+ "serde_json",
  "x11rb",
 ]
 

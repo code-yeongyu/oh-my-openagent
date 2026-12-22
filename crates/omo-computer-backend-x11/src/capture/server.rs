@@ -102,6 +102,8 @@ pub struct ClientWindow {
     pub pid: Option<u32>,
     pub focused: bool,
     pub desktop: Option<u32>,
+    /// `None` when the window manager has no desktops or does not say.
+    pub on_current_desktop: Option<bool>,
     pub placement: WindowPlacement,
 }
 

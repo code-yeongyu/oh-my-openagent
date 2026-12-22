@@ -5,7 +5,9 @@
 mod connection;
 pub(crate) mod damage_wait;
 mod ewmh;
+mod live;
 mod pixels;
+mod pixmap;
 pub mod server;
 mod window;
 mod windows;
@@ -28,7 +30,8 @@ pub use self::connection::X11Connection;
 pub use self::pixels::png;
 use self::pixels::{blend_cursor, crosshair, decode};
 use self::server::{XError, XServer};
-pub use self::windows::{list_windows, process_facts, ProcessFacts};
+pub(crate) use self::window::parse_xid;
+pub use self::windows::list_windows;
 use crate::displays::{display_id, display_infos};
 use crate::monitors::{self, MonitorReading};
 
