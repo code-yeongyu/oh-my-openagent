@@ -1,31 +1,21 @@
-# git-bash — Codex plugin component: Windows git_bash MCP reminder hook
+# git-bash: Windows git_bash MCP reminder hook
 
-**Generated:** 2026-07-03
+A hook that steers Windows Codex sessions toward the `git_bash` MCP. `PreToolUse` on `^Bash$` injects one reminder per session, and `PostCompact` clears the marker so the reminder returns after compaction.
 
-## OVERVIEW
+This component is not the MCP server. The server is declared in [`plugin/.mcp.json`](../../.mcp.json) and implemented in [`packages/git-bash-mcp`](../../../../git-bash-mcp/AGENTS.md).
 
-Component wrapper (`@sisyphuslabs/codex-git-bash-hook`, private, bin `omo-git-bash-hook`) that steers Windows Codex sessions toward the OMO `git_bash` MCP: a `PreToolUse` hook on `^Bash$` injects one `additionalContext` reminder per session to prefer `git_bash` over built-in `exec_command`; a `PostCompact` hook clears the once-per-session marker so the reminder re-fires after compaction. This component is NOT the MCP — the `git_bash` stdio server is declared plugin-wide in [`.mcp.json`](../../.mcp.json) (`node ../../git-bash-mcp/dist/cli.js mcp`) and implemented by [`packages/git-bash-mcp`](../../../../git-bash-mcp/AGENTS.md). Emits nothing on non-Windows hosts.
+All logic is in `src/codex-hook.ts`; `src/cli.ts` dispatches `hook pre-tool-use` and `hook post-compact`.
 
-## KEY FILES
+## Notes
 
-| File | Role |
-|------|------|
-| `src/codex-hook.ts` | All logic: payload parsing + type guards, Windows detection, reminder marker lifecycle, hook JSON output |
-| `src/cli.ts` | Bin entry; subcommands `hook pre-tool-use` / `hook post-compact` (stdin JSON in, hook JSON on stdout) |
-| `src/index.ts` | Barrel export of the `codex-hook` API |
-| `hooks/hooks.json` | Codex wiring: `PreToolUse` matcher `^Bash$` + `PostCompact`, both `node "${PLUGIN_ROOT}/dist/cli.js"`, 5s timeout |
-| `test/codex-hook.test.ts` | 7 `bun:test` cases (given/when/then): once-per-session reminder, non-Bash / non-Windows skip, PostCompact reset, CLI stream round-trip |
+- The hook must never block the user's Bash call. Both hook paths swallow parse and filesystem errors, print nothing and exit 0.
+- `isWindowsHost` accepts `win32` or any of `OS=Windows_NT`, `ComSpec` and `SystemRoot`, so bash-hosted shells on Windows count.
+- The marker is `<PLUGIN_DATA>/git-bash-reminder/<session_id>.seen`, falling back to `~/.codex/omo-git-bash/`. The session id is sanitized because it becomes a file name.
+- `npm run build` uses `tsc`; `npm test` runs `bun test`, not vitest.
 
-## WHERE TO LOOK
+## Install-time handling (`packages/omo-codex/src/install/`)
 
-- MCP internals (tools `run` / `which_bash` / `diagnose`, `bash.exe` resolution, timeout env chain) → [`packages/git-bash-mcp/AGENTS.md`](../../../../git-bash-mcp/AGENTS.md). Do not document them here.
-- Install-time handling → `packages/omo-codex/src/install/`: `codex-cache-bundled-mcps.ts` copies the MCP dist into the plugin cache and rewrites the `.mcp.json` arg to `./components/git-bash-mcp/dist/cli.js`; `codex-config-plugins.ts` sets `[plugins."omo@sisyphuslabs".mcp_servers.git_bash]` `enabled = true` only on win32 with Git Bash resolved (`enabled = false` elsewhere); `codex-git-bash-mcp-env.ts` `stampGitBashMcpEnv()` stamps `OMO_CODEX_GIT_BASH_PATH` into the server `env` on win32 when the override env var is set.
-- Component roster + skills sync pipeline → [`packages/omo-codex/AGENTS.md`](../../../AGENTS.md).
-
-## NOTES
-
-- **Windows detection is env-tolerant** (`isWindowsHost`): `platform === "win32"` OR any of `OS=Windows_NT` / `ComSpec` / `SystemRoot` present, so bash-hosted shells on Windows still count.
-- **Marker path:** `${PLUGIN_DATA:-~/.codex/omo-git-bash}/git-bash-reminder/<session_id>.seen`; session id sanitized to `[A-Za-z0-9._-]`. `PostCompact` removes it with `rmSync(force)`.
-- **Hook must never block the user's Bash call:** the CLI swallows parse/fs errors and exits 0 on both hook paths; malformed or empty stdin yields empty output.
-- **Runtime dep-free Node >=20 ESM.** Build `tsc -p tsconfig.build.json`; tests run via `bun test test/*.test.ts` (unlike the vitest-based `lsp` component).
-- **Windows absolute MCP targets are valid:** `isPluginRuntimePathArg` in `packages/omo-opencode/src/cli/doctor/checks/codex-components.ts` and `script/lazycodex-marketplace-validation.ts` gained `isAbsolute(arg)` so a rewritten `C:\...` git_bash/lsp entrypoint passes validation (commit 3b1681ae8).
+- `codex-git-bash-hooks.ts` removes this component's two aggregate hooks from installs off Windows. It lists them by file name, so rename them in both places.
+- `codex-cache-bundled-mcps.ts` copies the MCP dist into the plugin cache and rewrites the `.mcp.json` argument to its absolute path there. `packages/omo-opencode/src/cli/doctor/checks/codex-components.ts` and `script/lazycodex-marketplace-validation.ts` must therefore keep accepting absolute paths.
+- `codex-config-plugins.ts` enables the server only on Windows with Git Bash resolved.
+- `codex-git-bash-mcp-env.ts` stamps `OMO_CODEX_GIT_BASH_PATH` into the server `env` on Windows when that variable is set.
