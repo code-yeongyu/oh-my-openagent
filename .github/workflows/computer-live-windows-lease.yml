@@ -125,7 +125,7 @@ jobs:
   ledger:
     needs: lease
     if: always() && inputs.run_lease && !cancelled()
-    runs-on: ${{ github.repository == 'code-yeongyu/oh-my-openagent' && (github.event_name != 'pull_request' || github.event.pull_request.head.repo.full_name == github.repository) && 'instabox-small' || 'ubuntu-26.04' }}
+    runs-on: ubuntu-26.04
     timeout-minutes: 10
     env:
       GRADER: script/qa/computer/pool/windows-lease-ledger.ts
@@ -554,7 +554,7 @@ jobs:
   live-set:
     needs: [foreground, input-guard, presence, capture, placement-reader, boundary]
     if: always() && inputs.run_live_set && !cancelled()
-    runs-on: ${{ github.repository == 'code-yeongyu/oh-my-openagent' && (github.event_name != 'pull_request' || github.event.pull_request.head.repo.full_name == github.repository) && 'instabox-small' || 'ubuntu-26.04' }}
+    runs-on: ubuntu-26.04
     timeout-minutes: 10
     steps:
       - uses: actions/checkout@v7
