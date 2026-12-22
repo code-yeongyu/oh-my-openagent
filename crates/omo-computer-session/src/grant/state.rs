@@ -4,6 +4,7 @@
 use std::path::PathBuf;
 use std::sync::Arc;
 
+use omo_computer_core::backend::input_guard::{GuardPolicy, InputGuard};
 use omo_computer_core::backend::{Backend, Route};
 use omo_computer_core::methods::Method;
 use omo_computer_safety::gate::verdicts::{ConsentRefusal, LeaseRefusal};
@@ -40,8 +41,8 @@ pub struct Control {
     pub(crate) display_released: bool,
     pub(super) lease: Option<super::origin::Lease>,
     pub(crate) lease_generation: u64,
-    pub(super) input_guard: Option<Box<dyn super::InputGuard>>,
-    pub(crate) guard_policy: super::GuardPolicy,
+    pub(super) input_guard: Option<Box<dyn InputGuard>>,
+    pub(crate) guard_policy: GuardPolicy,
     /// How the guard ended a lease during the running call; cleared when a call starts.
     pub(crate) interrupted: Option<crate::presence::LeaseEnd>,
     pub(crate) restoration: super::Restoration,
@@ -97,7 +98,7 @@ impl Default for Control {
             lease: None,
             lease_generation: 0,
             input_guard: None,
-            guard_policy: super::GuardPolicy::default(),
+            guard_policy: GuardPolicy::default(),
             interrupted: None,
             restoration: super::Restoration::default(),
             clock: wall_clock(),

@@ -440,6 +440,7 @@
       "id": "computer-lease-input-guard",
       "spec": "specs/tla/computer-lease-input-guard.tla.ts",
       "watch": [
+        "crates/omo-computer-core/src/backend/input_guard.rs",
         "crates/omo-computer-session/src/grant/input_guard.rs",
         "crates/omo-computer-session/src/grant/input_guard_tests.rs",
         "crates/omo-computer-session/src/grant/input_guard_call_tests.rs",

@@ -35,9 +35,7 @@ mod state;
 mod tests;
 mod wire;
 
-pub use input_guard::{
-    GuardInput, GuardPolicy, GuardSignal, GuardVerdict, InputGuard, InputKind, GUARD_POLL_MS,
-};
+pub(crate) use input_guard::GUARD_POLL_MS;
 pub use lease_hook::{LeaseHook, NoLeaseHook};
 pub use state::{wall_clock, ChordTamper, Control, MachineClock, Plan};
 pub use wire::HostCallError;

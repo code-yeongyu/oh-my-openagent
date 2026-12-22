@@ -7,12 +7,14 @@ use omo_computer_backend_fake::{
     fixtures_dir, FakeBackend, FakeClock, FakeInputTap, FakeScenario, RecordingSink,
     StopPathScript, TapKind,
 };
+use omo_computer_core::backend::input_guard::{
+    GuardInput, GuardPolicy, GuardSignal, GuardVerdict, InputGuard, InputKind,
+};
 use omo_computer_core::backend::{BackendResult, Refusal};
 use omo_computer_core::error::{EngineCode, Reason};
 use serde_json::{json, Value};
 
 use super::session_tests::{params, scenario};
-use super::{GuardInput, GuardPolicy, GuardSignal, GuardVerdict, InputGuard, InputKind};
 use crate::presence::LeaseEnd;
 use crate::Session;
 
