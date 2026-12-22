@@ -134,7 +134,7 @@ function run(): number {
     ) {
       try {
         const proof = projectRelease(git, publishedStamp, mergeBase, releaseTag)
-        if (!proof.older && !proof.remaining.length) {
+        if (!proof.older && !proof.remaining.length && !proof.reverted.length) {
           throw new Error(`no remaining notes for ${releaseTag} on ${proof.baseVersion}`)
         }
         verifyProjection(git, mergeBase, head, proof.expected)
