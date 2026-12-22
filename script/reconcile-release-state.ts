@@ -7,6 +7,7 @@ import {
   clearLeaseState,
   LEASE_STATE_FILENAME,
   readInventory,
+  readLeaseState,
   recordSameLeaseNonConvergence,
 } from "./release-state-inventory.ts"
 import { type Candidate, type Plan, planLandingsFromSnapshot } from "./release-state-plan.ts"
@@ -241,5 +242,7 @@ if (import.meta.main) {
   if (operation === "generate") generate(dir, output)
   else if (operation === "verify") verify(dir, output)
   else if (operation === "write") await write(dir)
-  else throw new Error("expected generate, verify or write")
+  else if (operation === "validate-lease") {
+    if (!dir || readLeaseState(dir) === null) throw new Error(`missing lease state file: ${dir ?? "<unset>"}`)
+  } else throw new Error("expected generate, verify, write or validate-lease")
 }

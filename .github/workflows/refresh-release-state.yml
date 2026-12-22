@@ -71,7 +71,7 @@ jobs:
             exit 1
           fi
           cp "$restore_dir/lease-state.json" "$RUNNER_TEMP/lease-state.json"
-          bun script/release-state-inventory.ts validate-lease "$RUNNER_TEMP/lease-state.json"
+          bun script/reconcile-release-state.ts validate-lease "$RUNNER_TEMP/lease-state.json"
       - name: Read published cuts and open landings
         env:
           GH_TOKEN: ${{ github.token }}

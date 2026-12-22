@@ -92,7 +92,7 @@ function isNotFoundError(error: unknown): boolean {
   return error instanceof Error && "code" in error && error.code === "ENOENT"
 }
 
-function readLeaseState(statePath: string): LeaseState | null {
+export function readLeaseState(statePath: string): LeaseState | null {
   let raw: string
   try {
     raw = readFileSync(statePath, "utf8")
@@ -150,13 +150,4 @@ export function recordSameLeaseNonConvergence(params: {
     }
   }
   return { kind: "requeue", state: next }
-}
-
-if (import.meta.main) {
-  const [command, statePath] = process.argv.slice(2)
-  if (command !== "validate-lease" || !statePath) {
-    throw new Error("usage: release-state-inventory.ts validate-lease <lease-state.json>")
-  }
-  const state = readLeaseState(statePath)
-  if (state === null) throw new Error(`missing lease state file: ${statePath}`)
 }
