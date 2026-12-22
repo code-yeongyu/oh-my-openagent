@@ -84,10 +84,10 @@ impl Session {
     }
 
     /// What a refused call says of the desktop it left. A cancelled call is the last word on its
-    /// lease; after any other refusal the next report says it too.
+    /// lease, and a failed return is said once; anything else the next report says too.
     pub(crate) fn restoration_of(&mut self, code: EngineCode) -> Restoration {
         let restoration = &mut self.funnel.control.restoration;
-        if code == EngineCode::Cancelled {
+        if code == EngineCode::Cancelled || restoration.has_failed() {
             std::mem::take(restoration)
         } else {
             restoration.clone()
