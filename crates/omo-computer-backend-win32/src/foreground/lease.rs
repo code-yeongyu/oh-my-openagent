@@ -1,0 +1,221 @@
+//! When a lease may take the foreground and what it gives back.
+//!
+//! The front window is only ever taken from the window the lease last saw there. Once the user
+//! brings up another one, the lease leaves it alone.
+
+use omo_computer_core::backend::foreground::{Origin, Visit};
+use omo_computer_core::backend::{BackendResult, Refusal};
+use omo_computer_core::error::{EngineCode, Reason};
+use omo_computer_core::params::Point;
+
+use super::desk::{Desk, Pixel, Place, Window};
+use super::input::Packet;
+
+/// A Windows virtual desktop spans every monitor, so an [`Origin`] has this one entry.
+pub const ALL_DISPLAYS: &str = "all";
+
+/// How long an activation Windows accepted may take to reach the front.
+const FRONT_MS: u64 = 250;
+/// How long the desktop of an activated window may take to become the current one.
+const SWITCH_MS: u64 = 1_000;
+
+const NO_WINDOW: Refusal = Refusal::bare(EngineCode::WindowNotFound);
+const DENIED: Refusal = Refusal::new(EngineCode::InputFailed, Reason::ActivationRefused);
+const NO_DESKTOP: Refusal = Refusal::bare(EngineCode::SpaceUnsupported);
+const NO_SESSION: Refusal = Refusal::new(EngineCode::SessionInactive, Reason::SessionDeactivated);
+
+/// How one attempt to bring a window to the front ended.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+enum Take {
+    Landed,
+    Denied,
+    /// A window that was not in front when the attempt began is there now.
+    Overtaken,
+}
+
+/// The engine's side of the lease.
+#[derive(Debug, Default)]
+pub struct Lease {
+    pub(super) tag: Option<u64>,
+    /// The last point sent, and the pixel it landed on.
+    pub(super) aimed: Option<(Point, Pixel)>,
+    /// The keys and buttons that are down, as their releases, in press order.
+    pub(super) held: Vec<Packet>,
+}
+
+impl Lease {
+    /// The tag of the input the lease needs for itself. Every posted input sets it as well; a
+    /// host with an input guard sets it before the first entry, or the guard sees a stranger.
+    pub const fn set_tag(&mut self, tag: u64) {
+        self.tag = Some(tag);
+    }
+
+    /// # Errors
+    /// `SessionInactive` while the input belongs to another desktop.
+    pub fn origin(&self, desk: &mut impl Desk) -> BackendResult<Origin> {
+        let pointer = desk.pointer().ok_or(NO_SESSION)?;
+        let front = desk.front();
+        Ok(Origin {
+            front_window: front.map(Window::id),
+            key_pid: front.and_then(|window| desk.owner(window)),
+            pointer: Some(self.point_of(pointer)),
+            spaces: current_desktop(desk).map(space).into_iter().collect(),
+        })
+    }
+
+    /// Brings `window` to the front. An entry that fails gives the front back.
+    ///
+    /// # Errors
+    /// `WindowNotFound`; `InputFailed{activation_refused}` for a minimized window or a denied
+    /// activation; `SpaceUnsupported` when its desktop is unknown, never became current or has
+    /// no window leading back; `UserIntervened` when the user brought up another window.
+    pub fn enter(&self, desk: &mut impl Desk, window: &str) -> BackendResult<Visit> {
+        let window = Window::parse(window).ok_or(NO_WINDOW)?;
+        let pid = desk.owner(window).ok_or(NO_WINDOW)?;
+        if desk.minimized(window) {
+            return Err(DENIED);
+        }
+        let before = desk.front();
+        let desktop = match desk.place(window) {
+            Place::Here(_) => current_desktop(desk),
+            Place::Elsewhere(id) => {
+                let back = before.map(|front| desk.place(front));
+                if !matches!(back, Some(Place::Here(Some(_)))) {
+                    return Err(NO_DESKTOP);
+                }
+                Some(id)
+            }
+            Place::Unknown => return Err(NO_DESKTOP),
+        };
+        let took = self.take(desk, window, before);
+        if took == Take::Landed && arrived(desk, desktop.as_deref()) {
+            return Ok(Visit {
+                pid,
+                space: desktop.map(space),
+            });
+        }
+        let front = desk.front();
+        let ours = front.is_some_and(|front| desk.owner(front) == Some(pid));
+        // With nothing in front the activation stopped half-way, and the user has no keyboard.
+        let stalled = front.is_none() && took != Take::Overtaken;
+        if let Some(before) = before.filter(|_| ours || stalled) {
+            self.take(desk, before, front);
+        }
+        Err(match took {
+            Take::Landed => NO_DESKTOP,
+            Take::Overtaken if !ours => Refusal::bare(EngineCode::UserIntervened),
+            Take::Overtaken | Take::Denied => DENIED,
+        })
+    }
+
+    /// Gives back what differs between the two snapshots and is still as `observed`, after
+    /// releasing what the engine holds down. The read-back says what came back.
+    ///
+    /// # Errors
+    /// `SessionInactive` while the input belongs to another desktop.
+    pub fn restore(
+        &mut self,
+        desk: &mut impl Desk,
+        observed: &Origin,
+        desired: &Origin,
+    ) -> BackendResult<Origin> {
+        self.release(desk);
+        // The pointer first: with focus-follows-pointer a later move would take the front again.
+        if let (Some(tag), Some(to)) = (self.tag, desired.pointer) {
+            let now = desk.pointer().map(|pixel| self.point_of(pixel));
+            if desired.pointer != observed.pointer && now == observed.pointer {
+                // A pointer that could not go back shows in the read-back.
+                let _ = self.move_to(desk, to, tag);
+            }
+        }
+        let front = desk.front();
+        if desired.front_window != observed.front_window
+            && front.map(Window::id) == observed.front_window
+        {
+            if let Some(window) = way_back(desk, desired) {
+                if self.take(desk, window, front) == Take::Landed {
+                    arrived(desk, desired.spaces.get(ALL_DISPLAYS).map(String::as_str));
+                }
+            }
+        }
+        self.origin(desk)
+    }
+
+    /// Brings `to` to the front while `from`, or nothing, is there. Windows grants that to the
+    /// process that made the last input, so an input that does nothing goes first.
+    fn take(&self, desk: &mut impl Desk, to: Window, from: Option<Window>) -> Take {
+        if desk.front() == Some(to) {
+            return Take::Landed;
+        }
+        if let Some(tag) = self.tag {
+            desk.send(&[Packet::Blank], tag);
+        }
+        if overtaken(desk, to, from) {
+            return Take::Overtaken;
+        }
+        if desk.activate(to) && desk.wait_until(FRONT_MS, |desk| desk.front() == Some(to)) {
+            return Take::Landed;
+        }
+        if overtaken(desk, to, from) {
+            Take::Overtaken
+        } else {
+            Take::Denied
+        }
+    }
+
+    /// The session compares the pointer with the point it sent, which need not be a whole pixel.
+    fn point_of(&self, pixel: Pixel) -> Point {
+        match self.aimed {
+            Some((point, landed)) if landed == pixel => point,
+            _ => Point {
+                x: f64::from(pixel.x),
+                y: f64::from(pixel.y),
+            },
+        }
+    }
+}
+
+fn overtaken(desk: &mut impl Desk, to: Window, from: Option<Window>) -> bool {
+    desk.front()
+        .is_some_and(|front| front != to && Some(front) != from)
+}
+
+/// The window that brings the desired state back: still the same process's, and on a desktop
+/// the user did not leave.
+fn way_back(desk: &mut impl Desk, desired: &Origin) -> Option<Window> {
+    let window = Window::parse(desired.front_window.as_deref()?)?;
+    if desk.owner(window) != desired.key_pid {
+        return None;
+    }
+    match desk.place(window) {
+        Place::Here(_) => Some(window),
+        Place::Elsewhere(id) => (desired.spaces.get(ALL_DISPLAYS) == Some(&id)).then_some(window),
+        Place::Unknown => None,
+    }
+}
+
+/// Windows tells the desktop of a window, not the current desktop, so any window that is on the
+/// current one names it. `None` when none does.
+fn current_desktop(desk: &mut impl Desk) -> Option<String> {
+    let front = desk.front();
+    let named = |desk: &mut _, window| match Desk::place(desk, window) {
+        Place::Here(id) => id,
+        Place::Elsewhere(_) | Place::Unknown => None,
+    };
+    front.and_then(|window| named(desk, window)).or_else(|| {
+        desk.windows()
+            .into_iter()
+            .find_map(|window| named(desk, window))
+    })
+}
+
+fn arrived(desk: &mut impl Desk, desktop: Option<&str>) -> bool {
+    desktop.is_none()
+        || desk.wait_until(SWITCH_MS, |desk| {
+            current_desktop(desk).as_deref() == desktop
+        })
+}
+
+fn space(desktop: String) -> (String, String) {
+    (ALL_DISPLAYS.to_owned(), desktop)
+}

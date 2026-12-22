@@ -23,7 +23,11 @@ on:
         type: boolean
         required: true
         default: false
-
+      run_foreground:
+        description: Run the leased press and desktop visit probes on windows-latest only
+        type: boolean
+        required: true
+        default: false
 permissions:
   contents: read
 
@@ -341,3 +345,46 @@ jobs:
               grep -h "^LEG $leg " "$RUNNER_TEMP/$leg.log" | sed 's/^/- /' || echo "- UNMEASURED: $leg printed no row"
             done
           } >>"$GITHUB_STEP_SUMMARY"
+
+  foreground:
+    if: inputs.run_foreground
+    runs-on: windows-latest
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          persist-credentials: false
+      - name: Setup Rust
+        shell: bash
+        run: |
+          set -euo pipefail
+          toolchain=$(sed -n 's/^channel *= *"\(.*\)"/\1/p' rust-toolchain.toml)
+          rustup toolchain install "$toolchain" --profile minimal
+          rustup target add x86_64-pc-windows-msvc
+      - name: Pure lease tests on Windows
+        shell: bash
+        run: cargo test -p omo-computer-backend-win32 --lib --target x86_64-pc-windows-msvc --locked foreground
+      - name: Leased press and desktop visit
+        id: probe
+        shell: bash
+        run: |
+          set +e -uo pipefail
+          failed=0
+          for test in a_leased_press_lands_and_the_desktop_comes_back a_lease_visits_another_desktop_and_comes_back; do
+            log="$RUNNER_TEMP/$test.log"
+            cargo test -p omo-computer-backend-win32 --test lease_live --target x86_64-pc-windows-msvc --locked -- \
+              --ignored --exact "$test" --nocapture 2>&1 | tee "$log"
+            ./script/qa/computer/pool/windows-placement-reader-guard.sh "$log" "$test" || failed=1
+          done
+          exit "$failed"
+      - name: Write job summary
+        if: always()
+        shell: bash
+        env:
+          RESULT: ${{ steps.probe.outcome }}
+        run: |
+          {
+            echo "### Windows foreground lease ($RESULT)"
+            cat "$RUNNER_TEMP"/a_lease*.log 2>/dev/null | grep -E '^LEG |UNMEASURED' | sed 's/^/- /' \
+              || echo 'UNMEASURED: the probe printed no row.'
+          } >> "$GITHUB_STEP_SUMMARY"
