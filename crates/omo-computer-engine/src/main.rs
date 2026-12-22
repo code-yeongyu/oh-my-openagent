@@ -4,6 +4,8 @@ mod cli;
 #[cfg(any(windows, target_os = "macos", test))]
 mod desktop;
 mod hello;
+#[cfg(all(test, target_os = "macos"))]
+mod live;
 #[cfg(target_os = "macos")]
 mod macos;
 mod route;

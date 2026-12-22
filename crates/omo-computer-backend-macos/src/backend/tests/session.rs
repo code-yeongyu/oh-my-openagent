@@ -24,7 +24,11 @@ fn params<T: DeserializeOwned>(value: Value) -> T {
 
 /// A session whose host relays the stop key, as a host without a listener of its own needs.
 fn session(consent: Option<Value>) -> (Session, Mac, TempDir) {
-    let (backend, guard, mac) = assembled(Placement::Current);
+    session_on(Placement::Current, consent)
+}
+
+fn session_on(placement: Placement, consent: Option<Value>) -> (Session, Mac, TempDir) {
+    let (backend, guard, mac) = assembled(placement);
     mac.tick.store(1, Ordering::SeqCst);
     let backend = match consent {
         Some(view) => backend.with_host_consent(view),
@@ -73,6 +77,26 @@ fn without_the_hosts_consent_nothing_is_admitted() {
     let input = session.click(params(click)).expect_err("read-only");
     assert_eq!(input.refusal.code.wire(), "StopPathUnavailable");
     assert!(mac.marks().is_empty());
+}
+
+/// The hosted live set waits for these two codes before macOS 27.
+#[test]
+fn a_window_on_another_space_refuses_a_click_on_both_routes() {
+    for (delivery, code) in [
+        ("background", "BackgroundUnavailable"),
+        ("foreground", "SpaceUnsupported"),
+    ] {
+        let consent = Some(json!({"stopHotkey": null}));
+        let (mut session, _mac, _home) = session_on(Placement::Other, consent);
+        session.control_grant(params(json!({"reason": "test"})));
+        let target = WINDOW.to_string();
+        let frame = session.capture_frame(&target, true, None).expect("frame");
+        let click = json!({
+            "target": target, "x": 1, "y": 1, "frameId": frame.frame_id, "delivery": delivery
+        });
+        let refused = session.click(params(click)).expect_err(delivery);
+        assert_eq!(refused.refusal.code.wire(), code, "{delivery}");
+    }
 }
 
 #[test]
