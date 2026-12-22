@@ -20,12 +20,14 @@ export function fakes(options: {
   readonly existingPr?: boolean
   readonly existingBranch?: boolean
   readonly alreadyReverted?: boolean
+  readonly landedReleaseTags?: Readonly<Record<string, readonly string[]>>
   readonly revertApplies?: boolean
 }): { git: GitPort; github: GitHubPort; calls: Calls } {
   const calls: Calls = { comments: [], opened: [], autoMerged: [], pushed: [], reverted: [] }
   const git: GitPort = {
     firstParentHistory: () => options.history,
     alreadyReverted: () => options.alreadyReverted ?? false,
+    landedReleaseTags: (target) => options.landedReleaseTags?.[target] ?? [],
     createRevert: (target, branch) => {
       calls.reverted.push(`${target}->${branch}`)
       return options.revertApplies ?? true

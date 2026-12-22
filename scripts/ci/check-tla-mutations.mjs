@@ -16,6 +16,20 @@ const faults = {
       "cPublishesDuringTombstone",
     ],
   ],
+  "computer-lease-origin": [
+    [
+      "  if (!verified) {\n    unverified = true\n    return\n  }",
+      '  if (!verified) {\n    frontExp = "lease"\n    unverified = true\n    return\n  }',
+      "unverifiedKeepsExpected",
+      "visit",
+    ],
+    [
+      '  if (focusAttempt) {\n    focusStatus = restoreOk ? "restored" : "failed"',
+      '  if (focusAttempt) {\n    focusStatus = "user_moved_on"',
+      "restoreIsReported",
+      "release",
+    ],
+  ],
   "team-lock-publish": [
     [
       'if (!p1Pending || visible !== "absent") return',
@@ -297,6 +311,98 @@ const faults = {
       'else if (baseline === "unmeasured") outcome = "fail"',
       "completeFirstRunNeverFails",
       "compareFresh",
+    ],
+  ],
+  "computer-session-lock-gate": [
+    [
+      '} else if (lock !== "unlocked") {',
+      '} else if (lock === "locked") {',
+      "lockRefusesLockedAndUnknownStates",
+      "requestGate",
+    ],
+    [
+      `  } else if (gateStopStatus !== "available") {
+    gateOutcome = gateStopStatus === "accessibility-denied" ? "permission-denied" : "stop-path-unavailable"
+  } else if (lock !== "unlocked") {
+    gateOutcome = "screen-locked"
+  } else if (!grant) {
+    gateOutcome = "permission-denied"`,
+      `  } else if (lock !== "unlocked") {
+    gateOutcome = "screen-locked"
+  } else if (gateStopStatus !== "available") {
+    gateOutcome = gateStopStatus === "accessibility-denied" ? "permission-denied" : "stop-path-unavailable"
+  } else if (!grant) {
+    gateOutcome = "permission-denied"`,
+      "stopPathOutranksLockAndPermission",
+      "requestGate",
+    ],
+    [
+      '  } else if (probeResult === "unknown") {\n    pictureState = "unknown"',
+      '  } else if (probeResult === "unknown") {\n    pictureState = "available"',
+      "pictureOnlyAvailableWhenUnlockedAndUnblocked",
+      "readScreen",
+    ],
+    [
+      `  } else if (secure) {
+    pictureState = "secure-input"
+  } else if (!capture) {
+    pictureState = "permission-missing"`,
+      `  } else if (!capture) {
+    pictureState = "permission-missing"
+  } else if (secure) {
+    pictureState = "secure-input"`,
+      "secureInputOutranksUnreadableLock",
+      "readScreen",
+    ],
+    [
+      'doctorResolved = explicit === (legacy ? "locked" : "unlocked") ? explicit : "unknown"',
+      'doctorResolved = explicit === (legacy ? "locked" : "unlocked") ? explicit : (legacy ? "locked" : "unlocked")',
+      "doctorAndToolAgree",
+      "resolveWire",
+    ],
+    [
+      'capabilitiesScreenLocked = probeResult === "locked"',
+      'capabilitiesScreenLocked = probeResult !== "unlocked"',
+      "capabilitiesLegacyMatchesExplicitLock",
+      "readScreen",
+    ],
+    [
+      `  } else if (activeStopPath === "host_relay" && !allowHostRelayOnly) {
+    if (globalFailure === "accessibility_denied") stopReason = "accessibility-denied"`,
+      `  } else if (activeStopPath === "host_relay" && !allowHostRelayOnly) {
+    if (false) stopReason = "accessibility-denied"`,
+      "globalFailureBeatsStopPathPolicy",
+      "resolveStopPath",
+    ],
+  ],
+  "computer-p2-probe-verdict": [
+    [
+      `  if (cells === 0 || measured !== cells) {
+    verdict = "UNMEASURED"
+    return
+  }
+  if (echoes > 0) {
+    verdict = "CONFIRMS"
+    return
+  }`,
+      `  if (echoes > 0) {
+    verdict = "CONFIRMS"
+    return
+  }
+  if (cells === 0 || measured !== cells) {
+    verdict = "UNMEASURED"
+    return
+  }`,
+      "incompleteMatrixNeverConfirms",
+      "decide",
+    ],
+  ],
+  "computer-eval-admission-replay": [
+    [
+      "  if (seq <= highWater) return",
+      "  if (seq <= highWater) { if (activeLease) { activeLease = false; spuriousLeaseTeardown = true } return }",
+      "rejectedReplayNeverTearsDownValidLease",
+      "admitEval",
     ],
   ],
 }

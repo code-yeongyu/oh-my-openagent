@@ -23,9 +23,10 @@ export interface HandleStopHost {
 
 export interface HandleStop {
   requested(): boolean
+  readonly stopped: Promise<void>
   markStopping(): void
   endOnHost(client: HostSessionPort): Promise<void>
-  stopUnreached(): void
+  stopUnreached(reason?: string): void
   recoveryEnded(adopted: boolean): void
   stopWhenReachable(): Promise<void>
 }
@@ -39,6 +40,7 @@ export interface HandleStop {
  */
 export function createHandleStop(host: HandleStopHost): HandleStop {
   let requested = false
+  const stopped = Promise.withResolvers<void>()
   let adoptedStop: Promise<void> | undefined
 
   // A cancel or terminate ends the session as terminated; a plain close() that a recovery overlapped
@@ -59,15 +61,18 @@ export function createHandleStop(host: HandleStopHost): HandleStop {
     if (kind === "closed") host.settleClosed()
     else host.settleExit({ kind: "killed", facts: sessionExitFacts("terminated") })
   }
-  const stopUnreached = (): void =>
-    host.settleExit({ kind: "killed", facts: sessionExitFacts(STOPPED_UNREACHED_REASON) })
+  const stopUnreached = (reason = STOPPED_UNREACHED_REASON): void =>
+    host.settleExit({ kind: "killed", facts: sessionExitFacts(reason) })
   const markStopping = (): void => {
+    if (requested) return
     host.markAborted()
     requested = true
+    stopped.resolve()
   }
 
   return {
     requested: () => requested,
+    stopped: stopped.promise,
     markStopping,
     endOnHost,
     stopUnreached,

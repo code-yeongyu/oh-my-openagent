@@ -256,6 +256,7 @@ export function createHostSessionHandle(options: HostSessionHandleOptions): Host
     reattach,
     events: shardEvents,
     bound: transportRecovery,
+    stopSignal: stop.stopped,
     // A child being closed or terminated is stopping too: a session a late reattach reopens is ended.
     stopRequested: () => stop.requested() || intent !== "running",
     endOnHost: stop.endOnHost,

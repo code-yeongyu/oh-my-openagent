@@ -44,13 +44,13 @@ pub enum LockState {
 }
 
 impl LockState {
-    /// Only a positive probe counts as locked; `Unknown` is reported and gated
-    /// as unlocked (`screenLocked: false`).
+    /// Unknown is fail-closed for mutation admission. Reporting still keeps
+    /// the distinction between an observed unlocked session and no answer.
     #[must_use]
     pub const fn is_locked(self) -> bool {
         match self {
-            Self::Locked => true,
-            Self::Unlocked | Self::Unknown => false,
+            Self::Locked | Self::Unknown => true,
+            Self::Unlocked => false,
         }
     }
 }

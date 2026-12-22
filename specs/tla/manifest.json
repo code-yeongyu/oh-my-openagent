@@ -2,6 +2,16 @@
   "version": 1,
   "models": [
     {
+      "id": "post-mutation-formatter",
+      "spec": "specs/tla/post-mutation-formatter.tla.ts",
+      "watch": [
+        "packages/omo-senpi/src/components/formatter/formatter.ts",
+        "packages/omo-senpi/src/components/post-mutation/post-mutation.ts",
+        "packages/omo-senpi/src/components/formatter/formatter.test.ts"
+      ],
+      "description": "Preserve newer edits after failed formatter rollback and skip no-formatter pre-check I/O"
+    },
+    {
       "id": "config-migration-lock",
       "spec": "specs/tla/config-migration-lock.tla.ts",
       "watch": [
@@ -379,6 +389,70 @@
         "script/qa/computer/probes/hosted-windows-live/legs-lease.ps1"
       ],
       "description": "Capture-exclusion pre-affinity visibility control and lease compare completeness, promotion and drift"
+    },
+    {
+      "id": "computer-session-lock-gate",
+      "spec": "specs/tla/computer-session-lock-gate.tla.ts",
+      "watch": [
+        "crates/senpi-desktop-backend-macos/src/cursor.rs",
+        "crates/senpi-desktop-backend-macos/src/screen.rs",
+        "crates/senpi-desktop-backend-macos/src/backend/capabilities.rs",
+        "crates/senpi-desktop-core/src/backend.rs",
+        "crates/senpi-desktop-core/src/types/display.rs",
+        "crates/senpi-desktop-core/src/protocol_results.rs",
+        "crates/senpi-desktop-safety/src/gate.rs",
+        "crates/senpi-desktop-safety/src/gate/tests.rs",
+        "crates/senpi-desktop-session/src/mutate/admission.rs",
+        "crates/senpi-desktop-session/src/screen_notes.rs",
+        "crates/senpi-desktop-session/src/session.rs",
+        "crates/senpi-desktop-session/src/session/tests.rs",
+        "packages/omo-native/bin/lib/computer-use-doctor.js",
+        "packages/omo-native/test/computer-use-doctor.test.ts",
+        "packages/senpi-desktop-tool/src/command.ts",
+        "packages/senpi-desktop-tool/test/command.test.ts"
+      ],
+      "description": "macOS lock probe states, fail-closed admission, capabilities compatibility and picture-state precedence"
+    },
+    {
+      "id": "computer-p2-probe-verdict",
+      "spec": "specs/tla/computer-p2-probe-verdict.tla.ts",
+      "watch": [
+        "script/qa/computer/probes/hosted-macos-live-pid-route-rule.ts",
+        "script/qa/computer/probes/hosted-macos-live-pid-route-rule.test.ts"
+      ],
+      "description": "P2 pid-route verdict: a reaching control, proven off-Space placement and a complete measured matrix gate CONFIRMS; incomplete matrices stay UNMEASURED"
+    },
+    {
+      "id": "computer-lease-origin",
+      "spec": "specs/tla/computer-lease-origin.tla.ts",
+      "watch": [
+        "crates/omo-computer-session/src/grant/origin.rs",
+        "crates/omo-computer-session/src/grant/origin_tests.rs",
+        "crates/omo-computer-session/src/grant/origin_restore_tests.rs",
+        "crates/omo-computer-session/src/grant/origin_lifecycle_tests.rs",
+        "crates/omo-computer-session/src/mutate/funnel/readmit.rs",
+        "crates/omo-computer-session/src/mutate/funnel/send.rs",
+        "crates/omo-computer-session/src/mutate/funnel/last_pass.rs"
+      ],
+      "description": "Foreground lease origin snapshots, verified activation, restore reporting and idle re-acquisition"
+    },
+    {
+      "id": "computer-eval-admission-replay",
+      "spec": "specs/tla/computer-eval-admission-replay.tla.ts",
+      "watch": [
+        "crates/omo-computer-session/src/consent/admission/mod.rs",
+        "crates/omo-computer-session/src/consent/admission/tests.rs"
+      ],
+      "description": "Host-owned eval admission validates replay sequence and target resolution before committing or releasing a foreground lease"
+    },
+    {
+      "id": "ulw-loop-continuation-steer",
+      "spec": "specs/tla/ulw-loop-continuation-steer.tla.ts",
+      "watch": [
+        "packages/omo-senpi/src/components/ulw-loop/index.ts",
+        "packages/omo-senpi/src/components/ulw-loop/index.test.ts"
+      ],
+      "description": "Epoch-fenced ulw-loop continuation status reads discard stale user-steer candidates"
     }
   ]
 }

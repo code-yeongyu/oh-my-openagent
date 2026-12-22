@@ -1,3 +1,7 @@
+## 2026-12-20 - Verify capture exclusions and pointer policy (#17357)
+
+The macOS capture adapter refreshes helper ownership for each still and rejects display pixels when a helper changes during capture or an exclusion goes unacknowledged.
+
 ## 2026-12-19 - Rebase fragment links during release assembly (#17290)
 
 Release assembly translates local Markdown destinations from changes/unreleased/ into the output file directory and rejects repository-escaping targets. The PR package-log gate calls the same renderer so unsupported destinations cannot reach a future release.

@@ -1,5 +1,5 @@
 import { z } from "zod"
-import { OmoConfigSchema } from "../packages/omo-config-core/src/schema"
+import { OmoConfigSchema, unwrapLazySchema } from "../packages/omo-config-core/src/schema"
 import { createOhMyOpenCodeJsonSchema } from "./build-schema-document"
 import { optionalizeDefaultedProperties } from "./json-schema-defaulted-optional"
 
@@ -18,7 +18,7 @@ function requiredRecord(value: unknown, path: string): Record<string, unknown> {
 }
 
 export function createOmoJsonSchema(): Record<string, unknown> {
-  const jsonSchema = z.toJSONSchema(OmoConfigSchema, {
+  const jsonSchema = z.toJSONSchema(unwrapLazySchema(OmoConfigSchema), {
     target: "draft-7",
     unrepresentable: "any",
   })

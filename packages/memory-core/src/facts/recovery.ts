@@ -3,7 +3,7 @@ import { join } from "node:path"
 
 import { agreementItemsOf, readAgreementsAt, readAgreementsWorktree } from "../agreements/ledger-file"
 import { AGREEMENTS_PATH } from "../agreements/types"
-import type { GitCommitAuthor, GitMemoryRepo, MemoryCommit } from "../git"
+import { StrandedWorktreeSwapError, type GitCommitAuthor, type GitMemoryRepo, type MemoryCommit } from "../git"
 import { PROVENANCE_STRIPPED_TRAILER, strippedLegacyUserHeader } from "../tools/claim-frontmatter"
 import type { FactsApplyRecovery } from "./mutation-plan"
 import { FactsMutationTransaction, FactsOwnershipLostError } from "./recovery-mutation"
@@ -25,7 +25,13 @@ export async function applyFactsRecovery(
   author: GitCommitAuthor,
   agreementInput?: AgreementRecoveryInput,
 ): Promise<FactsRecoveryResult> {
-  const observed = await captureOwnedFactsState(repo, recovery)
+  let observed
+  try {
+    observed = await captureOwnedFactsState(repo, recovery)
+  } catch (error) {
+    if (error instanceof StrandedWorktreeSwapError) return { outcome: "parent_dirty", detail: error.message }
+    throw error
+  }
   if (observed === undefined) return { outcome: "parent_dirty" }
   const boundary = await captureOwnedFactsState(repo, recovery)
   if (boundary === undefined || !sameFactsOwnedState(observed, boundary)) return { outcome: "parent_dirty" }

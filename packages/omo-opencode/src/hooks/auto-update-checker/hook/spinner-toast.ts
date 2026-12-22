@@ -7,6 +7,8 @@ import {
 import { ignoreToastError } from "./ignore-toast-error"
 
 export async function showSpinnerToast(ctx: PluginInput, version: string, message: string): Promise<void> {
+  if (typeof ctx.client?.tui?.showToast !== "function") return
+
   let elapsedClock = performance.now()
   const deadline = elapsedClock + 5_000
 
