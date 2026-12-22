@@ -95,27 +95,38 @@ describe("a waiting node at the lifecycle's recovery deadline (#15150 review 1)"
 
   test("#given a restart after the deadline with a free slot #when workflow recovery reads while the session-start attempt is in flight #then the node waits and follows the revived child", async () => {
     // given - the deadline passes while no process runs; the slot is free by then
+    const t0 = performance.now()
+    const mark = (phase: string) => console.error(`[17708] ${phase} +${Math.round(performance.now() - t0)}ms`)
     const f = overCapacity()
     const { hang, side, store } = await reopenOverCapacity(f)
+    mark("reopenOverCapacity")
     await (await recoverRun(f, store)).scheduler.suspend()
+    mark("recoverRun+suspend")
     await freeSlot(f, side)
+    mark("freeSlot")
     f.advance(BUDGET_MS, false)
     const gate = f.holdRevival()
     const lifecycle = f.restart()
     await lifecycle.reconcileOnSessionStart(PARENT)
+    mark("reconcileOnSessionStart")
     await gate.started
+    mark("gate.started")
 
     // when - workflow recovery reads the answer while the lifecycle's once-only attempt is in flight
     const run = await recoverRun(f, store)
+    mark("recoverRun#2")
     expect(nodeStates(store)).toEqual(WAITING)
     const revived = f.wait("live_parent_recovery_attempt")
     gate.resolve()
     await revived
+    mark("revived")
 
     // then
     expect(f.manager.getResidentHandle(hang)).toBeDefined()
     await finishRun(f, store, hang)
+    mark("finishRun")
     expect((await run.settled).record?.status).toBe("completed")
+    mark("settled")
     expect(nodeStates(store)).toEqual(["k-hang:completed", "k-after:completed"])
   })
 
