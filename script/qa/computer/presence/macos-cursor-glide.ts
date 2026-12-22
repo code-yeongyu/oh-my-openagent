@@ -1,6 +1,10 @@
 // Live leg: the macOS overlay glides while the engine captures the display ten times.
 //
-//   bun script/qa/computer/presence/macos-cursor-glide.ts --out <dir>   (GitHub-hosted macOS only)
+//   bun script/qa/computer/presence/macos-cursor-glide.ts --out <dir>
+//
+// It runs on a GitHub-hosted macOS runner, or in a disposable QA desktop session that says so with
+// OMO_COMPUTER_QA_SESSION=1 and names its Mac in PROBE_IMAGE. It posts no input and changes no permission: on a QA Mac
+// the terminal needs Screen Recording from System Settings first.
 //
 // It exits 1 unless every row reads CONFIRMS; the ledger is written either way.
 
@@ -181,15 +185,18 @@ async function measure(): Promise<Glide> {
 
 async function main(args: readonly string[]): Promise<number> {
   const image = process.env.PROBE_IMAGE
-  const reason = unsupportedHostReason({
+  const isQaSession = process.platform === "darwin" && process.env.OMO_COMPUTER_QA_SESSION === "1"
+  const hosted = unsupportedHostReason({
     platform: process.platform,
     githubActions: process.env.GITHUB_ACTIONS,
     runnerEnvironment: process.env.RUNNER_ENVIRONMENT,
     image,
   })
+  const reason = isQaSession ? null : hosted
+  const host = isQaSession ? `QA session ${image}` : `GitHub-hosted ${image}`
   const out = args[args.indexOf("--out") + 1]
   if (reason !== null || image === undefined || out === undefined) {
-    console.error(`macos-cursor-glide: cannot run here (${reason ?? "no --out"}); no row was written`)
+    console.error(`macos-cursor-glide: cannot run here (${reason ?? "no --out or PROBE_IMAGE"}); no row was written`)
     return 2
   }
   mkdirSync(out, { recursive: true })
@@ -197,10 +204,7 @@ async function main(args: readonly string[]): Promise<number> {
   const glide = await measure()
   writeFileSync(join(out, `cursor-glide.${image}.json`), JSON.stringify(glide))
   const rows = judge(glide)
-  const ledger = [
-    LEDGER_HEADER,
-    ...rows.map((row) => formatRow({ ...row, image, rerun: `${SELF} (GitHub-hosted ${image})` })),
-  ]
+  const ledger = [LEDGER_HEADER, ...rows.map((row) => formatRow({ ...row, image, rerun: `${SELF} (${host})` }))]
   writeFileSync(join(out, `cursor-glide.${image}.tsv`), `${ledger.join("\n")}\n`)
   console.log(ledger.join("\n"))
   return rows.every((row) => row.verdict === "CONFIRMS") ? 0 : 1
