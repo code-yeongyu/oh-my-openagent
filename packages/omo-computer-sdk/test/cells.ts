@@ -172,6 +172,13 @@ const cells = {
     const { reports, pictureFailure } = Object(await window.batch([{ ...type("typed"), include_screenshot: true }]))
     return [code, reports.length, pictureFailure.code]
   },
+  /** The old fixed wait: until the window has been quiet for a while, or time is up. */
+  async waited(computer: Computer) {
+    const window = computer.window("101")
+    await window.type("search")
+    const { value } = JSON.parse(JSON.stringify(await window.observe({ settle: { quietMs: 300, timeoutMs: 5000 } })))
+    return [value.settle, value.generation]
+  },
   /** A cell given as its source, as the eval tool runs it. */
   source: async (computer: Computer, source: string): Promise<unknown> =>
     new Function("computer", `return (async () => {${source}\n})()`)(computer),

@@ -60,6 +60,7 @@ except computer.ComputerCellStopped as error:
 - After a compaction the old refs and generations are gone. `COMPUTER_STALE_REF` means: observe again.
 - `app.screenshot()` shows you the window as an image and returns the frame's size and id. Use it when the outline does not say what you need. Large windows are scaled down; click in the pixels you were shown. One call shows one image, and a cell shows at most 8.
 - No image comes with `imageWithheld` (`secure_input`, `screen_locked`) or with a `path` to a file, for a frame too large to send. The frame still counts for clicks.
+- To wait, read with `settle`: `app.observe({ settle: { quietMs: 300, timeoutMs: 5000 } })` returns once the window has been quiet for 300 ms, or after 5 seconds.
 - `computer.displays()` lists the screens. `computer.capabilities()` says what this system can do.
 
 ## Act

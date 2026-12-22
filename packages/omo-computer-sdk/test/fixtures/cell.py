@@ -192,6 +192,13 @@ def unshown():
     return [code, len(receipt["reports"]), receipt["pictureFailure"]["code"]]
 
 
+def waited():
+    window = computer.window("101")
+    window.type("search")
+    value = window.observe(settle={"quietMs": 300, "timeoutMs": 5000})["value"]
+    return [value["settle"], value["generation"]]
+
+
 def source():
     printed = io.StringIO()
     with contextlib.redirect_stdout(printed):
