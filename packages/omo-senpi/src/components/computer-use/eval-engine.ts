@@ -1,5 +1,6 @@
 import { once } from "node:events"
 
+import { locateComputerEngine } from "@oh-my-opencode/omo-computer-engine"
 import {
   cancelled,
   type ChildEngine,
@@ -40,10 +41,17 @@ interface EvalSession {
 class ComputerEngineUnavailable extends Error {
   readonly code = "COMPUTER_ENGINE_UNAVAILABLE"
 
-  constructor() {
-    super("No omo-computer-engine is configured. Set computer.engine_path in omo.json.")
+  constructor(message: string) {
+    super(message)
     this.name = "ComputerEngineUnavailable"
   }
+}
+
+/** Refused by name when the installed package lacks a file: an engine without its helpers must not start half blind. */
+function installedEngine(): string {
+  const located = locateComputerEngine()
+  if ("refusal" in located) throw new ComputerEngineUnavailable(located.refusal.message)
+  return located.path
 }
 
 /**
@@ -127,9 +135,9 @@ export function createComputerEvalRuntime(
 
   async function start(signal: AbortSignal): Promise<EvalSession> {
     const { enginePath } = settings
-    if (enginePath === undefined) throw new ComputerEngineUnavailable()
-    const engine = await launch(launchOptions(settings, enginePath, signal, warnUser)).catch((error: unknown) => {
-      throw namingTheSetting(error, enginePath)
+    const command = enginePath ?? installedEngine()
+    const engine = await launch(launchOptions(settings, command, signal, warnUser)).catch((error: unknown) => {
+      throw enginePath === undefined ? error : namingTheSetting(error, enginePath)
     })
     const tools = createComputerTools(engine, {
       maxResultBytes: MAX_RESULT_BYTES,

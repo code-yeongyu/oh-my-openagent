@@ -20,7 +20,7 @@ Passing `registerEval: registerComputerEval` registers no tool. The composer pas
 - The run's end also ends the app handles. An accepted `session_compact` drops the snapshots and refs the model lost; a rejected one reports the same event and changes nothing.
 - The kernels' source is generated in `packages/omo-computer-prelude`. So is the reference of the helpers, `skills/computer-use/SKILL.md`, which the binding's `documentation` points to; no release registers it yet. An error loses all but its message and code on the bridge, so a failed call is answered with a receipt and thrown by the prelude.
 - Senpi carries an image only as the whole answer of a binding call. So the receipt of a screenshot names its frame, and the prelude fetches that frame's picture with a second call (`action: "picture"`, a read) and hands it to the kernel's `display`. `eval-engine.ts` sets the size: the `computer.*` caps, and 1280x896 for a model that aims in scaled pixels.
-- The engine comes from `computer.engine_path` only, until a release ships the binary. The `computer` tool reads the same key for the desktop engine; the binding refuses that one by its handshake (`COMPUTER_ENGINE_INCOMPATIBLE`).
+- The engine comes from `computer.engine_path`, else from the installed package: `packages/omo-computer-engine` finds it with its helpers beside it and refuses a missing or wrong-architecture one by name. Only the darwin binaries ship it. The `computer` tool reads the same key for the desktop engine; the binding refuses that one by its handshake (`COMPUTER_ENGINE_INCOMPATIBLE`).
 
 ## Lazy loading
 

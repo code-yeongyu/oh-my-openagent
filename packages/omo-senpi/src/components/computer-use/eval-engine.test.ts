@@ -1,5 +1,13 @@
-import { describe, expect, test } from "bun:test"
-import { join } from "node:path"
+import { afterEach, describe, expect, test } from "bun:test"
+import { chmodSync, mkdirSync, mkdtempSync, rmSync, writeFileSync } from "node:fs"
+import { tmpdir } from "node:os"
+import { dirname, join } from "node:path"
+import {
+  COMPUTER_ENGINE,
+  computerEngineFiles,
+  computerEnginePayloadDir,
+  isComputerEngineHost,
+} from "@oh-my-opencode/omo-computer-engine"
 import {
   type ChildEngine,
   EngineTransportError,
@@ -8,6 +16,7 @@ import {
 } from "@oh-my-opencode/omo-computer-sdk"
 import { resolveComputerSettings } from "@oh-my-opencode/senpi-desktop-tool"
 
+import { executableHeader } from "../../../../omo-computer-engine/test/executable-header"
 import { createComputerEvalRuntime } from "./eval-engine"
 
 const displays = { action: "call", chain: [{ method: "displays" }] }
@@ -59,6 +68,29 @@ function engines() {
     launch,
     held: () => new Promise<void>((resolve) => (onHeld = resolve)),
   }
+}
+
+const thisHost = `${process.platform}-${process.arch}`
+const { OMO_PACKAGE_DIR: outerPackageDir } = process.env
+let packageDir: string | undefined
+afterEach(() => {
+  if (outerPackageDir === undefined) delete process.env.OMO_PACKAGE_DIR
+  else process.env.OMO_PACKAGE_DIR = outerPackageDir
+  if (packageDir !== undefined) rmSync(packageDir, { recursive: true, force: true })
+  packageDir = undefined
+})
+
+/** A package as the launcher names it to this process, and the path of its engine. */
+function installPackage(): string {
+  if (!isComputerEngineHost(thisHost)) throw new Error(`no engine for ${thisHost}`)
+  packageDir = mkdtempSync(join(tmpdir(), "omo-eval-engine-"))
+  const dir = join(packageDir, computerEnginePayloadDir(thisHost))
+  mkdirSync(dir, { recursive: true })
+  for (const file of computerEngineFiles(thisHost)) {
+    writeFileSync(join(dir, file), executableHeader(thisHost), { mode: 0o755 })
+  }
+  process.env.OMO_PACKAGE_DIR = packageDir
+  return join(dir, COMPUTER_ENGINE)
 }
 
 const settings = resolveComputerSettings({ enginePath: "/engine", showCursor: false, intervention: "pause" })
@@ -128,6 +160,23 @@ describe("computer eval engine", () => {
       failure: { code: "COMPUTER_ENGINE_UNAVAILABLE" },
     })
   })
+
+  test.skipIf(process.platform === "win32")(
+    "without engine_path the installed package's engine starts, and a broken package is named",
+    async () => {
+      const fake = engines()
+      const installed = installPackage()
+      const start = () => createComputerEvalRuntime(resolveComputerSettings({}), host, fake.launch)
+
+      expect(await start().dispatch("k", displays, never, idle)).toMatchObject({ value: [] })
+      chmodSync(installed, 0o644)
+      expect(await start().dispatch("k", displays, never, idle)).toMatchObject({
+        failure: { code: "COMPUTER_ENGINE_UNAVAILABLE", message: expect.stringContaining(dirname(installed)) },
+      })
+
+      expect(fake.starts.map(({ command }) => command)).toEqual([installed])
+    },
+  )
 
   test("closing cancels the running call, ends the engine, and the next call starts another", async () => {
     const fake = engines()
