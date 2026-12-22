@@ -8,9 +8,10 @@ use std::time::{Duration, Instant};
 
 use omo_computer_core::backend::input_guard::{GuardPolicy, InputGuard};
 
+use crate::guard::duty::Duty;
 use crate::guard::event::RawEvent;
 use crate::guard::seam::{Tap, TapServer};
-use crate::guard::watch::{Fate, Watch};
+use crate::guard::watch::Fate;
 use crate::guard::MacInputGuard;
 
 pub const TAG: u64 = 0xD00D_FEED_0000_0001;
@@ -24,7 +25,9 @@ pub const SHIFT_DOWN: u64 = 0x2_0002;
 
 #[derive(Default)]
 struct Screen {
-    watch: Option<Watch>,
+    /// Front first: a new tap goes in front of the ones there are.
+    taps: Vec<(u64, Duty)>,
+    installed: u64,
     down: BTreeSet<i64>,
 }
 
@@ -38,11 +41,12 @@ pub struct Desk {
     pub stalled: Arc<AtomicBool>,
 }
 
-pub struct FakeTap(Desk);
+pub struct FakeTap(Desk, u64);
 
 impl Drop for FakeTap {
     fn drop(&mut self) {
-        self.0.screen.lock().expect("screen").watch = None;
+        let mut screen = self.0.screen.lock().expect("screen");
+        screen.taps.retain(|(id, _)| *id != self.1);
     }
 }
 
@@ -63,13 +67,16 @@ impl TapServer for Desk {
         self.secure.load(Ordering::SeqCst)
     }
 
-    fn install(&mut self, watch: Watch) -> Option<FakeTap> {
+    fn install(&mut self, duty: Duty) -> Option<FakeTap> {
         assert!(self.is_trusted(), "macOS would prompt");
         if self.refuses.load(Ordering::SeqCst) {
             return None;
         }
-        self.screen.lock().expect("screen").watch = Some(watch);
-        Some(FakeTap(self.clone()))
+        let mut screen = self.screen.lock().expect("screen");
+        screen.installed += 1;
+        let id = screen.installed;
+        screen.taps.insert(0, (id, duty));
+        Some(FakeTap(self.clone(), id))
     }
 }
 
@@ -109,10 +116,13 @@ impl Desk {
 
     fn send_at(&self, now: Instant, raw: RawEvent) -> bool {
         let mut screen = self.screen.lock().expect("screen");
-        let passes = screen
-            .watch
-            .as_mut()
-            .is_none_or(|watch| watch.on_event(raw, now) == Fate::Pass);
+        // Secure input shows key presses to no tap. A tap behind one that withholds sees nothing.
+        let is_hidden = self.secure.load(Ordering::SeqCst) && raw.kind == KEY_DOWN;
+        let passes = is_hidden
+            || screen
+                .taps
+                .iter_mut()
+                .all(|(_, duty)| duty.on_event(raw, now) == Fate::Pass);
         if passes {
             let is_down = raw.kind == KEY_DOWN || raw.kind == FLAGS_CHANGED && raw.flags != 0;
             if is_down {
@@ -122,6 +132,11 @@ impl Desk {
             }
         }
         passes
+    }
+
+    /// How many taps there are.
+    pub fn taps(&self) -> usize {
+        self.screen.lock().expect("screen").taps.len()
     }
 
     /// The keys the apps believe are down.
@@ -157,5 +172,24 @@ pub fn by_engine(raw: RawEvent) -> RawEvent {
     RawEvent {
         user_data: TAG.cast_signed(),
         ..raw
+    }
+}
+
+/// Escape with `flags` down, as the default stop chord is pressed.
+pub fn escape_with(flags: u64) -> RawEvent {
+    RawEvent {
+        flags,
+        ..key(KEY_DOWN, ESCAPE)
+    }
+}
+
+/// Control, Option and Command.
+pub const CHORD_FLAGS: u64 = 0x1C_0000;
+
+/// K with Control and Option down: a chord without Escape in it.
+pub fn chord_k() -> RawEvent {
+    RawEvent {
+        flags: 0xC_0000,
+        ..key(KEY_DOWN, 40)
     }
 }

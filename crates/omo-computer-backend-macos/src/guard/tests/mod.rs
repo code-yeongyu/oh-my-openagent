@@ -4,4 +4,5 @@ mod lease;
 mod losing;
 mod policy;
 mod pulse;
+mod stop;
 mod view;

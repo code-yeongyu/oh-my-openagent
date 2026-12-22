@@ -143,7 +143,11 @@ impl Supervisor {
         };
         capability.stale = matches!(view.global, GlobalListener::Stale { .. });
         (capability.deaf, capability.deaf_reason) = match view.global {
-            GlobalListener::Deaf { reason } => (true, reason.or(capability.deaf_reason)),
+            GlobalListener::Deaf {
+                reason: Some(DeafReason::ListenerParked),
+            } => (true, Some(DeafReason::ListenerParked)),
+            // What the backend reads now comes before what it read when the listener was armed.
+            GlobalListener::Deaf { reason } => (true, capability.deaf_reason.or(reason)),
             _ => (false, None),
         };
     }

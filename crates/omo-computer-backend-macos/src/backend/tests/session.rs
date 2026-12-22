@@ -16,7 +16,7 @@ fn params<T: DeserializeOwned>(value: Value) -> T {
     serde_json::from_value(value).expect("params")
 }
 
-/// A session whose host relays the stop key, as a host without a listener of its own needs.
+/// A session whose host relays the stop key.
 fn session(consent: Option<Value>) -> (Session, Mac, TempDir) {
     let (backend, guard, mac) = assembled(Placement::Current);
     mac.tick.store(1, Ordering::SeqCst);

@@ -51,6 +51,7 @@ impl Desktop for Fake {
     type Desk = FakeDesk;
     type Overlay = Marks;
     type Host = FakeHost;
+    type Taps = Desk;
 }
 
 /// The host's side of the desktop, which the test keeps a handle on.
@@ -228,7 +229,7 @@ pub fn mac() -> Mac {
 
 pub fn assemble(mac: &Mac, pieces: Pieces<Fake>) -> (MacBackend<Fake>, MacInputGuard<Desk>) {
     let guard = mac.user.guard();
-    (MacBackend::assemble(pieces, guard.view()), guard)
+    (MacBackend::assemble(pieces, &guard), guard)
 }
 
 pub fn assembled(placement: Placement) -> (MacBackend<Fake>, MacInputGuard<Desk>, Mac) {

@@ -68,10 +68,13 @@ pub fn ceiling_refusal(reason: PauseReason) -> Refusal {
 }
 
 impl crate::Session {
-    /// What the user has to grant first; `None` when the backend has nothing to say of its host.
+    /// What the user has to grant first, with the stop path as it is now; `None` when the backend has
+    /// nothing to say of its host.
     #[must_use]
     pub fn diagnose(&self) -> Option<omo_computer_core::results::Diagnosis> {
-        self.backend.diagnose()
+        let mut diagnosis = self.backend.diagnose()?;
+        self.guard.describe(&mut diagnosis.stop_path);
+        Some(diagnosis)
     }
 
     /// The backend's capabilities with the session state its probes read now and the stop path.
