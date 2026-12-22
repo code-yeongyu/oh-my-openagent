@@ -105,6 +105,8 @@ pub enum OnSet {
     Shows(String),
     /// It keeps what it showed.
     Keeps,
+    /// It has no value any more, as an emptied field on some systems.
+    Drops,
     /// Its value can no longer be read.
     Hides,
 }
