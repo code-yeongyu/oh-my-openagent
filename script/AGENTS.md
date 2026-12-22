@@ -1,79 +1,72 @@
-# script/ -- Build/Publish Automation
+# script/ - Build, Release and CI Automation
 
-**Generated:** 2026-08-24
+Bun/TypeScript automation, run mostly through root `package.json` scripts. Plural `scripts/` is a different directory for plain Node helpers. Most files carry a header comment with their usage; this guide lists the entry points and the rules that are easy to break.
 
-## OVERVIEW
+## Build and generate
 
-Build, publish, QA, and repo-invariant automation. Run via `bun run <script>` from root package.json. Singular directory name (not "scripts/" -- the root `scripts/` dir holds node helpers like `check-third-party-notices.mjs`).
+| Entry | Notes |
+|-------|-------|
+| `build.ts`, `build-cli-node.ts` | `bun run build`; the Node-runtime CLI bundle in `dist/cli-node` |
+| `build-binaries.ts` | Writes the identical Node launcher into every `packages/oh-my-opencode-*` package |
+| `build-omo-binary.ts` | Compiled omo release binaries with embedded sidecars. `release-desktop-engine-fixture.json` declares which targets ship `senpi-desktop-engine`; a missing promised engine fails the build. |
+| `build-omob.ts` | `bun run omob`, the maintainer dev binary. It rebuilds the desktop engine only when `crates/`, `Cargo.*` or `rust-toolchain.toml` change. |
+| `build-omo-native.ts` | Stages the `omo-ai` payload |
+| `build-codex-install.ts` | Bundles the Codex installer into `packages/omo-codex/scripts/install-dist/` with a source digest marker. Commit the output; `codex-install-bundle-freshness.test.ts` compares the git index copy with its sources. |
+| `build-schema.ts`, `build-omo-schema.ts`, `build-help-schemas.ts` | See `assets/AGENTS.md`. Only the release runs `build-schema.ts assets` (#13256). |
+| `build-model-capabilities.ts` | Refreshes `packages/omo-opencode/src/generated/model-capabilities.generated.json` from models.dev. It cannot be reproduced from the repository, so a shape test guards it, not a regenerate-and-compare (#16749). |
+| `regenerate-generated.ts` | Runs every producer mapped in `ci-platform-bundles.mjs` and fails when a committed output differs. CI runs it on `dev` pushes and on PRs that are not web or docs only, so commit regenerated artifacts with their source. |
+| `update-frontend-upstreams.mjs` | Bumps the shared-skills submodules and rewrites the ATTRIBUTION pins; `--check` verifies them |
+| `install-codex-dev.ts` | `bun run install:codex-dev` replaces the Codex Light install in the real `~/.codex` with this checkout. It is for dogfooding, not QA; QA uses the isolated `CODEX_HOME` flow. |
 
-## SCRIPTS (top-level)
+## Release
 
-| File | Purpose |
-|------|---------|
-| `build-binaries.ts` | Writes 12 generated Node launcher packages for darwin/linux/windows (AVX2 + baseline) |
-| `build-omo-binary.ts` + `release-desktop-engine-fixture.json` | Embed release sidecars, including `native/prebuilds/<host>/senpi-desktop-engine[.exe]` on declared-available targets; preserve executable mode, fail on a missing promised engine, and explicitly omit unsupported hosts |
-| `build-omob.ts` + `omob-desktop-engine.ts` | Maintainer dev binary (`bun run omob`); before `build-omo-binary.ts` it builds the cache clone's `senpi-desktop-engine` with the release cargo flags, keyed on a `crates/` + `Cargo.*` + `rust-toolchain.toml` tree fingerprint stamped beside the binary, so an unchanged engine skips cargo |
-| `build-cli-node.ts` | Node-runtime CLI bundle (`dist/cli-node`) for environments without Bun |
-| `build.ts` | Main build entry (`bun run build`) |
-| `build-codex-install.ts` | Bundle the Codex installer entrypoints into `packages/omo-codex/scripts/install-dist/`. Also embeds a source-freshness marker (`// omo-codex-install:<sourceDigest>:<bodyDigest>`) as line 2 of the generated bundle and exports `buildCodexInstaller()` / `digestCodexInstallerSources()` / `parseCodexInstallerArtifact()` for non-destructive freshness checks; guarded by `import.meta.main` |
-| `build-omo-schema.ts` + `build-omo-schema-document.ts` | Generate the unified OMO config schema + companion document |
-| `build-omo-native.ts` | Build the native omo runtime artifacts |
-| `ensure-vendored-lsp-daemon.ts` | Build/watch the vendored LSP daemon (daemon bin + lock-dir watch) |
-| `verify-omo-ai-payload.mjs` | omo-ai npm payload gate: required artifact list, 18-skill minimum, 31 MiB unpacked cap, no nested `node_modules`/source paths |
-| `test-fast.ts` | `bun run test:fast` partitioned suite: `opencode-memory` -> `senpi` -> root-rest via `bunfig.win2.toml`. Groups run detached (own process groups) and are killed with the parent on SIGINT/SIGTERM; a spawned group inherits `OMO_TEST_FAST_ACTIVE=1` and re-entry refuses to recurse |
-| `ci-fast-path.mjs` | `classifyCiMode` runs Linux root and Senpi tests on runtime-touching `dev` pushes (`isRuntimePath`) or an unavailable diff (#17376). Plain non-runtime `dev` pushes keep the light checks. `ci-platform.yml` runs all platforms on the newest `dev` commit, as do `master` pushes and dispatches. Pull requests select macOS and Windows independently; `fullMatrix` means either. Only a web/docs-only PR selecting neither skips heavy work and runs `web-doc-tests` instead. Regenerate the release proof contract after editing `ci.yml` (see below). |
-| `ci-platform-rules.mjs` | Per-OS selection for pull requests (#16456, #16737) with the deciding path and rule per OS (`osReasons`, printed in ci-mode's summary). Fail open: global inputs (`package.json`, lockfiles, bunfig, tsconfig, Cargo, `.github/**`, `script/ci-*`, root `test-*.ts`, `test-support/`), the test preload's import closure, platform paths, orphan or unmapped generated files and any unmapped path run both. macOS is at least as wide as the former single full-matrix rule; Windows is never narrowed; the one narrowing is a changed platform branch naming only win32 (Windows only) |
-| `ci-platform-signals.mjs` / `ci-platform-bundles.mjs` | The path categories and content tokens the rules read; the generated-bundle map (`BUNDLES`: bundle, producer, sources, every-PR freshness check), where a bundle selects no OS only when a mapped source changed with it |
-| `ci-scope-canary.ts` | auto-revert.yml step on a red `CI platform` run: re-classifies every merge in auto-revert's red range and comments on each PR (and #16737) whose PR CI skipped the OS that failed. Shares auto-revert's real ports (`auto-revert-ports.ts`) |
-| `ci-whole-run-plan.ts` | From a trusted base checkout, replay a commit's `ci.yml` Linux legs as sandbox shards (`--ref <sha>` prints arguments; `--runner <whole-run.ts>` runs them). Each Linux leg must appear in `SHARDS` or have a reason in `NOT_REPLAYED`. The `codex-full` shard runs `codex-compatibility (ubuntu-latest, full)` (#16760). Each step uses a separate `bash -eo pipefail`. `ci-workflow-expressions.ts` evaluates `if:` with `@actions/expressions` and an allowlist, never as JavaScript. `ci-whole-run-mode.ts` runs `classifyCiMode` over `--base-ref`...head (default `origin/<base>`; for a merged PR pass its merge commit's first parent). The planner refuses if either OS is selected (`fullMatrix`): the relevant Windows or macOS legs must pass on that platform. |
-| `ci-leg-tests-guard.mjs` | Last step of every OS test leg (`judgeLeg`): fails a leg whose required tests were all skipped; passes an intended skip with a notice and job-summary line |
-| `auto-revert.ts` / `auto-revert-culprit.ts` | `auto-revert.yml`'s driver: picks the merge that turned a red `dev` push run red (first red head after the last green head; the newest of several), opens `auto-revert/<sha>` with auto-merge and comments on the culprit PR; idempotent, never reverts a revert. Git and GitHub sit behind ports (`auto-revert.test.ts`) |
-| `telemetry-schema-block.mjs` | Generate the telemetry schema doc block (`generateTelemetrySchemaBlock`) |
-| `remove-stale-self-package-tests.ts` | Prune self-package tests that reference deleted sources |
-| `agent-command-string-scan.ts` | Scan tracked sources for unsafe agent command strings; allowlisted exceptions live in `agent-command-string-audit.allowlist.json` |
-| `verify-npm-payload.mjs` | npm payload verification |
-| `build-help-schemas.ts` | Generate CLI help schemas |
-| `build-schema.ts` + `build-schema-document.ts` | Zod schemas to both config JSON Schemas under `dist/`; `bun script/build-schema.ts assets` (the release stamp only, #13256) writes the committed `assets/omo.schema.json` and `assets/oh-my-opencode.schema.json` |
-| `release-written-schemas.ts` | The changelog gate's rule that only the release-state PR (or a judged landing) may change those two files |
-| `json-schema-defaulted-optional.ts` | Drops Zod-defaulted fields from generated `required` so both config schemas accept configs that omit them (#6445) |
-| `build-model-capabilities.ts` | Refresh the model-capabilities data snapshot consumed by `packages/model-core/` from models.dev. Not reproducible from the repository, so its check is the shape test `packages/model-core/src/model-capabilities-snapshot-schema.test.ts`, not a regenerate-and-compare (#16749) |
-| `patch-node-require-shim.ts` | Patches `dist/index.js` for Node/Electron require compatibility |
-| `publish.ts` | Local multi-package publish alternative (platform packages + npm) |
-| `generate-changelog.ts` | Release notes from git log, filters bot commits (imports `RELEASE_VERSION_PATTERN` from `release-latest-flag.ts`) |
-| `update-release-proof-contract.ts` | Rewrites `.github/scripts/release-proof-contract.json` (job/step names + `workflowSha256`) from `ci.yml` with the proof helper's own functions; run it after any `ci.yml` change. Hand-written `allowedSkips` stay; one naming a removed job or step fails the update |
-| `release-latest-flag.ts` | Owns the GitHub **Latest** badge rule for every release-creation path (`publish.yml` omo + LazyCodex steps, `publish.ts`): `resolveLatestFlag(version, publishedTags)` -> `--latest` unless an already published tag has a higher semver, then `--latest=false`. CLI reads tags on stdin: `gh release list --exclude-drafts --limit 1000 --json tagName --jq '.[].tagName' \| bun script/release-latest-flag.ts <version>`. The pipeline never passes `--prerelease` |
-| `stats.ts` | npm + GitHub-release download counts (`gh api --paginate --slurp`; weekly `stats.yml`) |
-| `sync-lazycodex-marketplace.ts` | Copy plugin + marketplace payload into the `code-yeongyu/lazycodex` repo (publish.yml stable releases) |
-| `lazycodex-marketplace-validation.ts` | Validate the synced marketplace payload (runtime path args incl. Windows/absolute/`components/*/dist/*.js`) |
-| `lazycodex-runtime-dists.ts` | Enumerate component runtime dists bundled into the published payload |
-| `update-frontend-upstreams.mjs` | Bump shared-skills submodules + rewrite ATTRIBUTION pins (`--check` verifies) |
-| `install-codex-dev.ts` | Dev dogfood installer: uninstall current Codex Light, then install this repo's local build into the REAL `~/.codex` stamped as version `dev` (`.../omo/dev/`, `(OmO dev)` hook prefix). Sets `LAZYCODEX_DEV_VERSION`. Run via `bun run install:codex-dev`. Flags: `--version=<x>`, `--no-uninstall`. NOT for QA — use the isolated `CODEX_HOME` flow for that. |
+| Entry | Notes |
+|-------|-------|
+| `pin-bump-senpi.mjs` | `bun run pin-bump:senpi`: the one transaction that moves the senpi pin, lockfile, runtime id and goldens. Never split those into separate PRs (REG-016). |
+| `emergency.ts` | The senpi, omo and desktop emergency chain; see `docs/reference/emergency-chain.md` |
+| `release-latest-flag.ts` | Owns the GitHub Latest badge rule for every release path: `--latest` unless a published tag has a higher semver. The pipeline never passes `--prerelease`. |
+| `verify-npm-payload.mjs`, `verify-omo-ai-payload.mjs`, `verify-openagent-wrapper.mjs` | Payload gates. The `omo-ai` gate caps the unpacked size at 30 MiB and requires a listed set of artifacts and at least 18 skills. |
+| `sync-lazycodex-marketplace.ts`, `lazycodex-marketplace-validation.ts`, `lazycodex-runtime-dists.ts` | Copy the plugin into the `code-yeongyu/lazycodex` repository on every channel that publishes `lazycodex-ai`, stable or beta, then validate every runtime path |
+| `changelog-fragments-cli.ts`, `check-pr-changelog.ts` | Fragment migration and the changelog gate; see `docs/reference/changelog-fragments.md` |
+| `publish.ts`, `generate-changelog.ts`, `stats.ts` | Local multi-package publish alternative, release notes, download counts |
 
-## SUBDIRS
+## CI selection
 
-- `qa/` -- QA drivers: `codex-marketplace-e2e.sh`, `web-terminal-visual-qa.mjs` (renders TUI evidence through real xterm.js + node-pty in a browser, true color; NEVER tmux capture-pane), `xterm-live-terminal.mjs` (live capture core), `strip-ansi.mjs`, `web-terminal-redaction.mjs`, `omo-native-telemetry-qa.mjs` (end-to-end telemetry privacy QA; `--evidence-dir <dir> --senpi-bin <path>`). Its adjacent `omo-native-telemetry-{provider,drive,capture,assertions,evidence}.mjs` modules own the scripted provider, isolated RPC lifecycle, capture server, privacy checks, and evidence output. Prompt progression waits for `agent_settled`; failure termination reserves a one-second grace inside the 120-second total drive budget, then escalates to SIGKILL without losing the original error. Evidence includes each session JSONL, redacted payloads, opt-out checks, and cleanup receipts.
-- `fixtures/` -- shared script test fixtures (vendored LSP build owner).
-- `agent/` -- dev-env contract: `setup.sh`, `cleanup.sh`, `cleanup-hook.sh`, `docker-dev.sh`, `qa-sandbox.sh`, `qa-docker.sh` (see root AGENTS.md DEVELOPMENT ENVIRONMENT).
+- `ci-fast-path.mjs` (`classifyCiMode`) decides which jobs run. A `dev` push runs the Linux root and Senpi tests when it touches a runtime path or its diff is unavailable (#17376). `ci-platform.yml`, `master` pushes and dispatches run every OS.
+- `ci-platform-rules.mjs` selects macOS and Windows independently for a PR (#16456, #16737) and prints the deciding path in the job summary. It fails open: global inputs, the test preload's import closure and unmapped paths run both. `ci-platform-signals.mjs` holds the path and token lists. Windows is never narrowed.
+- `ci-scope-canary.ts` comments on each merged PR whose CI skipped the OS that later failed on `dev`.
+- `ci-leg-tests-guard.mjs` is the last step of every OS test leg. It fails a leg whose required tests were all skipped.
+- `ci-whole-run-plan.ts` replays a commit's Linux legs as sandbox shards; run it from a trusted base checkout. A new Linux leg needs a row in `SHARDS` or a reason in `NOT_REPLAYED`. It refuses a change that selects macOS or Windows, whose legs must pass on that platform. For a merged PR, pass the merge commit's first parent as `--base-ref`.
+- `ci-workflow-expressions.ts` evaluates workflow `if:` conditions with `@actions/expressions` and an allowlist. Never evaluate them as JavaScript.
+- `auto-revert.ts` opens a revert PR for the merge that turned `dev` red and never reverts a revert.
+- After any `ci.yml` edit, run `bun script/update-release-proof-contract.ts`. It rewrites `.github/scripts/release-proof-contract.json`; `allowedSkips` stay hand-written, and one that names a removed job or step fails the update.
 
-## TESTS (61 `*.test.ts`)
+## Tests
 
-Co-located per script (`build-binaries.test.ts`, `stats.test.ts`, `sync-lazycodex-marketplace.test.ts`, `package-layout.test.ts`, `lazycodex-marketplace-validation.pin.test.ts`, `web-terminal-visual-qa.test.ts`, ...). Repo-wide meta-audits also live here and run in root `bun test`:
+- `bun run test:fast` (`test-fast.ts`) runs the serial quarantine first, then `opencode-memory`, `root-rest` and `senpi` in parallel. A nested run refuses to start (`OMO_TEST_FAST_ACTIVE`), and `HEAVY_RUN_WORKERS` caps how many groups run at once.
+- `root-test-serial-quarantine.ts` is the only list of tests that must run serially, each with its reason. `ci-root-test-partition.test.ts` pins it into the parallel bunfigs and the CI commands. Remove an entry only when its isolation problem is fixed, never to make a leg faster.
+- CI runs each root test group as one `bun test` process without `--isolate`. Linux splits the remainder and `packages/omo-senpi` with `--shard`, balanced by `.github/ci-test-timings.json`. Never file-shard `packages/omo-opencode`: its global `zauc-*` mocks depend on load order.
 
-| File | Invariant |
+Repository-wide audits that fail on changes made elsewhere:
+
+| Test | Invariant |
 |------|-----------|
-| `package-registration-audit.test.ts` | Workspaces registered, devDeps aligned, ROADMAP reverse-dependency edges stay zero, shim inventory complete |
-| `shared-core-extraction-guard.test.ts` | `packages/*-core` stay harness-neutral (no harness-adapter imports/deps) |
-| `agent-env.test.ts` / `agent-harness-wiring.test.ts` / `agents-md-dev-env.test.ts` | Dev-env scripts and harness wiring files stay in sync; CLAUDE.md exists beside AGENTS.md |
-| `codex-install-bundle-freshness.test.ts` | The COMMITTED Codex installer bundle matches its sources: reads the bundle from the git index (`git show :packages/omo-codex/scripts/install-dist/install-local.mjs`), checks the build marker is present and self-consistent, and asserts the current source digest matches it |
-| `agent-command-string-audit.test.ts` (+ `agent-command-string-scan.test.ts`) | Bare/unsafe agent command strings in tracked sources must be allowlisted (`agent-command-string-audit.allowlist.json`, categorized) |
-| `ci-root-test-partition.test.ts` / `root-test-config.test.ts` | `ci.yml` root test job and the `bunfig.*.toml` partition stay in sync |
-| `root-test-serial-quarantine.ts` | Single source of truth for the test files every parallel CI leg runs serially first, with the documented reason per entry; pinned into both parallel bunfigs and both leg commands by `ci-root-test-partition.test.ts` |
-| `test-environment-isolation.test.ts` | The test preload strips `OPENCODE_SERVER_PASSWORD` so credentials never reach tests |
+| `package-registration-audit.test.ts` | Workspaces are classified, typechecked and in root devDependencies; no reverse edges between ROADMAP layers; `docs/reference/re-export-shim-inventory.md` is complete. Register a new core package in `core-package-paths.ts`. |
+| `shared-core-extraction-guard.test.ts` | Core packages never import or depend on a harness adapter |
+| `remote-import-guard*.test.ts` | Who may import the device service, relay and account layers |
+| `home-directory-guard.test.ts`, `omo-home-guard.test.ts` | Production code resolves home paths through `userHomeDir()` and `omoHomeDir()` |
+| `latest-model-ids-audit.test.ts` | The current model of a family is spelled only in `packages/model-core/src/latest-models.ts` |
+| `tracked-evidence-paths-audit.test.ts` | No QA evidence is tracked |
+| `agent-command-string-audit.test.ts` | Unsafe agent command strings need a categorized entry in `agent-command-string-audit.allowlist.json` |
+| `agent-env.test.ts`, `agent-harness-wiring.test.ts` | The dev-environment scripts and harness wiring files agree |
+| `test-environment-isolation.test.ts` | The test preload strips host credentials and restores the environment between files |
 
-## TSCONFIG
+Other required checks: `bun run lint:ratchet`, `bun run check:tls-client`, `bun run knip:check`, and `bun run check:copy` (no em dashes in product copy).
 
-`tsconfig.json` is script-specific (separate from package `src/`). It includes all top-level `script/*.ts` files so build and release automation stay in the Bun-typed TypeScript project instead of falling back to inferred LSP projects. Typechecked via `bun run typecheck:script`.
+## Subdirectories
 
-## NOTE
+- `agent/`: the dev-environment contract (`setup.sh`, `cleanup.sh`, `qa-sandbox.sh` and others). Follow the maintenance rule in the root `AGENTS.md` when you change it.
+- `qa/`: QA drivers. `web-terminal-visual-qa.mjs` renders terminal evidence through a real xterm.js; never use `tmux capture-pane` for that. `omo-native-telemetry-qa.mjs [--evidence-dir <dir>] [--senpi-bin <path>]` is the end-to-end telemetry privacy check.
+- `installer/`: mirrors release assets to R2. `sdk-parity/`: SDK, CLI and tool parity checks. `oxlint/`: lint plugin code. `fixtures/`: shared test fixtures.
 
-CI runs each root test group as one serial `bun test` process with no isolation runner. On Linux the remainder and `packages/omo-senpi` are split across jobs with `bun test --shard` balanced by `.github/ci-test-timings.json`; omo-opencode is never file-sharded (global zauc mocks).
+`tsconfig.json` covers top-level `*.ts`, `installer/`, `qa/` and `sdk-parity/`; check it with `bun run typecheck:script`.

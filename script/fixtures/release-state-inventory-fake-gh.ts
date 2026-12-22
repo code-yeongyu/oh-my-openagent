@@ -3,6 +3,7 @@ import { chmodSync, existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, wr
 import { tmpdir } from "node:os"
 import { join } from "node:path"
 import { fileURLToPath } from "node:url"
+import { recordCommand } from "./command-recorder"
 
 const INVENTORY_SCRIPT = fileURLToPath(new URL("../../.github/scripts/release-state-inventory.sh", import.meta.url))
 
@@ -55,6 +56,7 @@ export function makeFakeGhHarness(scenario: FakeGhScenario) {
   const ghShim = join(binDir, "gh")
   writeFileSync(ghShim, `#!/usr/bin/env bash\nexec "${process.execPath}" "${FAKE_GH_DRIVER}" "$@"\n`)
   chmodSync(ghShim, 0o755)
+  const jqCalls = recordCommand(binDir, "jq")
 
   const run = () => {
     const child = spawnSync("bash", [INVENTORY_SCRIPT, outDir], {
@@ -76,7 +78,7 @@ export function makeFakeGhHarness(scenario: FakeGhScenario) {
           .filter(Boolean)
           .map((line) => JSON.parse(line) as RecordedGhCall)
       : []
-    return { status: child.status ?? -1, stdout: child.stdout, stderr: child.stderr, calls, outDir }
+    return { status: child.status ?? -1, stdout: child.stdout, stderr: child.stderr, calls, jqCalls: jqCalls(), outDir }
   }
 
   return { run, outDir, cleanup: () => rmSync(root, { recursive: true, force: true }) }

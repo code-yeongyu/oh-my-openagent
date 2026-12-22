@@ -1,52 +1,15 @@
-# src/features/mcp-oauth/ — OAuth 2.0 + PKCE + DCR for MCP Servers
+# src/features/mcp-oauth/ - MCP OAuth Re-exports
 
-**Generated:** 2026-05-15
+Every non-test file here re-exports `packages/mcp-client-core/src/mcp-oauth/`. Change behavior there. [`packages/mcp-client-core/AGENTS.md`](../../../../mcp-client-core/AGENTS.md) documents discovery, client registration, PKCE, refresh and step-up.
 
-## OVERVIEW
-
-Full OAuth 2.0 authorization flow for MCP servers requiring authentication. Implements PKCE (RFC 7636) and Dynamic Client Registration (DCR, RFC 7591). Used by `bunx oh-my-opencode mcp-oauth login`.
-
-## AUTHORIZATION FLOW
-
-```
-1. discovery.ts → protected resource metadata (challenge URL, path-inserted, root), then authorization server metadata (RFC 8414, then OIDC); refuse without PKCE S256
-2. dcr.ts → configured client id, else Client ID Metadata Document, else Dynamic Client Registration
-3. oauth-authorization-flow.ts → generate PKCE verifier/challenge
-4. callback-server.ts → local HTTP server on random port for redirect
-5. Open browser → authorization URL
-6. callback-server.ts → receive code + state
-7. provider.ts → exchange code for token (with PKCE verifier)
-8. storage.ts → persist token to ~/.config/opencode/mcp-oauth/
-9. step-up.ts → handle step-up auth if initial token insufficient
-```
-
-## KEY FILES
-
-| File | Purpose |
-|------|---------|
-| `oauth-authorization-flow.ts` | PKCE helpers: `generateCodeVerifier()`, `generateCodeChallenge()`, `buildAuthorizationUrl()` |
-| `callback-server.ts` | Local HTTP redirect server — listens for OAuth callback |
-| `provider.ts` | `OAuthProvider` — token exchange, refresh, revoke |
-| `discovery.ts` | Fetch + parse OAuth server metadata from well-known endpoint |
-| `dcr.ts` | Dynamic Client Registration — register this app with OAuth server |
-| `step-up.ts` | Handle step-up authentication challenges |
-| `storage.ts` | Persist tokens to `~/.config/opencode/mcp-oauth/{server-hash}.json` |
-
-## PKCE IMPLEMENTATION
-
-- Code verifier: 32 random bytes → base64url (no padding)
-- Code challenge: SHA-256(verifier) → base64url
-- Method: `S256`
-
-## TOKEN STORAGE
-
-Location: `~/.config/opencode/mcp-oauth/` — one JSON file per MCP server (keyed by server URL hash).
-Fields: `access_token`, `refresh_token`, `expires_at`, `client_id`.
-
-## CLI COMMANDS
+The CLI commands are in `src/cli/mcp-oauth/`:
 
 ```bash
-bunx oh-my-opencode mcp-oauth login <server-url>   # Full PKCE flow
-bunx oh-my-opencode mcp-oauth logout <server-url>  # Revoke + delete token
-bunx oh-my-opencode mcp-oauth status               # List stored tokens
+bunx oh-my-opencode mcp oauth login <server-name> --server-url <url>
+bunx oh-my-opencode mcp oauth logout <server-name> --server-url <url>
+bunx oh-my-opencode mcp oauth status [server-name]
 ```
+
+- Tokens are stored per server URL, one JSON file each, in `mcp-oauth/` in the OpenCode config directory. `logout` therefore needs `--server-url`.
+- `logout` deletes the local token only. It does not revoke the token at the server.
+- Login refuses an authorization server that does not advertise PKCE S256. Do not add a fallback.

@@ -16,7 +16,7 @@
 *.svelte
 *.astro
 *.graphql
-# packages/web keeps its own Prettier setup (packages/web/.prettierrc, tailwind plugin).
+# packages/web keeps its own Bun format settings and Tailwind sorting.
 packages/web/
 # Vendored, fixture, golden and generated code is compared byte for byte or owned upstream.
 **/vendor/**

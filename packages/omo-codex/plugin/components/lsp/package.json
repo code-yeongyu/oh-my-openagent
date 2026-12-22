@@ -1,6 +1,6 @@
 {
 	"name": "@code-yeongyu/codex-lsp",
-	"version": "5.1.181",
+	"version": "5.1.183",
 	"description": "Codex plugin that exposes Language Server Protocol tools and post-edit diagnostics.",
 	"type": "module",
 	"packageManager": "npm@11.12.1",
@@ -44,10 +44,10 @@
 		"test:watch": "vitest",
 		"pretypecheck": "node scripts/build-lsp-tools.mjs && node scripts/build-lsp-daemon.mjs",
 		"typecheck": "tsc --noEmit",
-		"lint": "biome format src test",
-		"lint:fix": "biome format --write src test",
+		"lint": "bun fmt --check \"src/**/*.ts\" \"test/**/*.ts\"",
+		"lint:fix": "bun fmt \"src/**/*.ts\" \"test/**/*.ts\"",
 		"precheck": "node scripts/build-lsp-tools.mjs && node scripts/build-lsp-daemon.mjs",
-		"check": "tsc --noEmit && biome format src test && tsc -p tsconfig.build.json"
+		"check": "tsc --noEmit && bun fmt --check \"src/**/*.ts\" \"test/**/*.ts\" && tsc -p tsconfig.build.json"
 	},
 	"dependencies": {
 		"@oh-my-opencode/lsp-core": "file:../../../../lsp-core",
@@ -55,7 +55,6 @@
 	},
 	"devDependencies": {
 		"@vitest/coverage-v8": "5.1.2",
-		"@biomejs/biome": "2.6.11",
 		"@types/node": "^26.6.12",
 		"typescript": "^7.1.2",
 		"vitest": "5.1.2"

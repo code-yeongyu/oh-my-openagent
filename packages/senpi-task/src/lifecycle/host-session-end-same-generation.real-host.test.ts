@@ -1,8 +1,9 @@
 import { afterEach, describe, expect, setDefaultTimeout, test } from "bun:test"
-import { existsSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, rmSync } from "node:fs"
+import { existsSync, mkdirSync, mkdtempSync, readdirSync, rmSync } from "node:fs"
 import { tmpdir } from "node:os"
 import { join } from "node:path"
 
+import { processTree } from "../../../../test-support/live-process-tree"
 import { removeTree } from "../../../../test-support/remove-tree"
 import { loadSenpiBarrel, senpiEnsureHost } from "../lazy/senpi-barrel"
 import { createHostGenerationView } from "../runners/rpc-host/generation-view"
@@ -15,9 +16,14 @@ import { endHostSessionChild } from "./host-session-end"
 import { hostSessionRecordInput } from "./__fixtures__/host-session-fakes"
 import { settings } from "../manager/__fixtures__/manager-fakes"
 import { cleanupProjects, seedRecord, tempStore } from "./__fixtures__/lifecycle-fakes"
+import { isProcessAlive, teardownSupervisedHost, waitForExit } from "./__fixtures__/supervised-host-teardown"
 
 const BUDGET_MS = 45_000
 setDefaultTimeout(BUDGET_MS)
+
+// macOS refuses a socket path over 103 bytes, and its runners' temp dir for a test run (/var/folders/.../T/omo-test-run-*)
+// takes 68 of them. Checked on every platform, so that Linux catches a path only macOS would refuse.
+const MAX_SOCKET_BYTES_BELOW_TMPDIR = 103 - 68
 
 const cleanups: Array<() => Promise<void> | void> = []
 
@@ -32,26 +38,17 @@ afterEach(async () => {
   cleanupProjects()
 })
 
-async function waitForPidExit(pid: number, timeoutMs = 5_000): Promise<void> {
-  const deadline = Date.now() + timeoutMs
-  while (Date.now() < deadline) {
-    try {
-      process.kill(pid, 0)
-      await new Promise<void>((resolve) => setTimeout(resolve, 25))
-    } catch {
-      return
-    }
-  }
-}
-
-async function startSupervisedHost(prefix: string) {
+async function startSupervisedHost(prefix: string, baseDir: string = tmpdir(), registerCleanup = true) {
   const barrel = await loadSenpiBarrel()
-  const root = mkdtempSync(join(tmpdir(), prefix))
+  const root = mkdtempSync(join(baseDir, prefix))
   const home = join(root, "home")
   const agentDir = join(root, "agent")
   const workDir = join(root, "work")
   const hostTmp = join(root, "tmp")
   const socket = join(root, "rpc.sock")
+  const belowTmpdir = Buffer.byteLength(socket) - Buffer.byteLength(tmpdir())
+  if (belowTmpdir > MAX_SOCKET_BYTES_BELOW_TMPDIR)
+    throw new Error(`${socket} would be too long for macOS: ${belowTmpdir} bytes below the temp dir`)
   mkdirSync(home, { recursive: true })
   mkdirSync(agentDir, { recursive: true, mode: 0o700 })
   mkdirSync(workDir, { recursive: true })
@@ -66,50 +63,31 @@ async function startSupervisedHost(prefix: string) {
       PATH: process.env["PATH"] ?? "",
       HOME: home,
       TMPDIR: hostTmp,
+      TEMP: hostTmp,
+      TMP: hostTmp,
       SENPI_CODING_AGENT_DIR: agentDir,
       BUN_RUNTIME_TRANSPILER_CACHE_PATH: "0",
     },
   })
 
-  const collectPids = (): number[] => {
-    const pids = new Set<number>([ensured.pid])
-    const daemonDir = hostDaemonDir(agentDir, socket)
-    const walk = (dir: string): void => {
-      if (!existsSync(dir)) return
-      for (const entry of readdirSync(dir, { withFileTypes: true })) {
-        const full = join(dir, entry.name)
-        if (entry.isDirectory()) walk(full)
-        else if (entry.name.endsWith(".json")) {
-          try {
-            const parsed: unknown = JSON.parse(readFileSync(full, "utf8"))
-            if (typeof parsed === "object" && parsed !== null) {
-              for (const key of ["pid", "supervisorPid", "supervisor_pid", "hostPid", "host_pid"]) {
-                const value = Reflect.get(parsed, key)
-                if (typeof value === "number" && Number.isInteger(value) && value > 1 && value !== process.pid)
-                  pids.add(value)
-              }
-            }
-          } catch {
-            // ignore partially written json during teardown
-          }
-        }
-      }
-    }
-    walk(daemonDir)
-    return [...pids]
+  const teardown = async (stuck?: { readonly stopMs: number; readonly exitMs: number }): Promise<void> => {
+    await teardownSupervisedHost({
+      root,
+      agentDir,
+      socket,
+      ensuredPid: ensured.pid,
+      release: ensured.release,
+      stopHost: (options) =>
+        barrel.stopHost({ ...options, ...(stuck === undefined ? {} : { timeoutMs: stuck.stopMs }) }),
+      ...(stuck === undefined ? {} : { timeoutMs: stuck.exitMs }),
+    })
   }
 
-  cleanups.push(async () => {
-    const pids = collectPids()
-    ensured.release?.()
-    await barrel.stopHost({ socket, agentDir, force: true, immediate: true }).catch(() => undefined)
-    await Promise.all(pids.map((pid) => waitForPidExit(pid)))
-    await removeTree(root)
-  })
+  if (registerCleanup) cleanups.push(() => teardown())
 
   const probed = await probeWithEngine(socket, agentDir)
   if (probed?.instanceId === undefined) throw new Error("expected supervised host probe to report instanceId")
-  return { root, agentDir, workDir, socket, instanceId: probed.instanceId }
+  return { root, agentDir, workDir, socket, instanceId: probed.instanceId, ensuredPid: ensured.pid, teardown }
 }
 
 describe.skipIf(process.platform === "win32")(
@@ -202,6 +180,41 @@ describe.skipIf(process.platform === "win32")(
 
       // then
       expect(result).toEqual({ kind: "not_ended", reason: "generation_cannot_cancel" })
+    })
+
+    test("#given a host started with a runtime flag, whose real worker is stuck #when torn down #then teardown names the worker and nothing is left once it exits (#17676)", async () => {
+      // given
+      // Short names: the host's socket sits two levels down, and macOS allows a socket path of 103 bytes.
+      const scratch = mkdtempSync(join(tmpdir(), "s-"))
+      cleanups.push(() => removeTree(scratch))
+      const flags = [...process.execArgv]
+      if (flags.length === 0) process.execArgv.push("--smol")
+      const host = await startSupervisedHost("h-", scratch, false).finally(() => {
+        process.execArgv.splice(0, process.execArgv.length, ...flags)
+      })
+      const processes = processTree([host.ensuredPid])
+      const engines = processes.filter((entry) => entry.command.includes("--multi-session"))
+      const worker = engines.find((entry) => !engines.some((other) => other.ppid === entry.pid))
+      if (worker === undefined) throw new Error("the host has no worker process")
+      cleanups.push(async () => {
+        for (const entry of processes) if (isProcessAlive(entry.pid)) process.kill(entry.pid, "SIGKILL")
+        await waitForExit(processes)
+      })
+      expect(engines).toHaveLength(2)
+      process.kill(worker.pid, "SIGSTOP")
+
+      // when
+      const outcome = await host.teardown({ stopMs: 2_000, exitMs: 500 }).then(
+        () => "removed the root",
+        (error: unknown) => String(error),
+      )
+      process.kill(worker.pid, "SIGCONT")
+      await waitForExit([worker])
+      if (existsSync(host.root) && outcome !== "removed the root") await host.teardown()
+
+      // then
+      expect(readdirSync(scratch, { recursive: true })).toEqual([])
+      expect(outcome).toContain(`pid=${worker.pid} cmd=${worker.command}`)
     })
   },
 )

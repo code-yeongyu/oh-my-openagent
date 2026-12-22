@@ -7,6 +7,42 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+## [5.1.183] - 2026-12-22
+
+Pin Senpi `2026.12.22-7` (carrying `senpi#9394`, `senpi#9395`, `senpi#9400`, `senpi#9401` and `senpi#9413`): on Windows a timed command leaves no process running past its deadline and every shell call picks its shell in the same order; quitting after the terminal has closed no longer raises an error; a long `eval` call no longer holds the turn. ([#17689](https://github.com/code-yeongyu/oh-my-openagent/pull/17689))
+
+Memory reflection no longer fails on macOS with `EPERM` on `~/.omo/engine-trust`: the reflection child now uses the certificates omo already loaded instead of writing its own. If automatic reflection was paused by this, it retries by itself at the next automatic trigger once six hours have passed since the pause or the last retry; run `/reflect` to retry at once. Conversations not yet reflected are kept by default. ([#17684](https://github.com/code-yeongyu/oh-my-openagent/pull/17684))
+
+### Security
+
+- Dependencies with published advisories move to fixed releases: `fast-uri` 3.1.9, `hono` 4.13.27, `@hono/node-server` 2.1.13, `qs` 6.17.2, `ip-address` 10.7.7, `protobufjs` 7.6.6, `semver` 7.8.6 and `terser` 5.51.4 in the workspace, `mermaid` 11.17.2 for the docs diagrams, and `wrangler` 4.173.1 for the install worker (#17683). ([#17691](https://github.com/code-yeongyu/oh-my-openagent/pull/17691))
+
+### Added
+
+- The macOS computer-use backend reports whether a window is on its own display's current Space, on another Space, or unknown when macOS does not answer. The backend is not registered yet, so no command uses this. ([#17649](https://github.com/code-yeongyu/oh-my-openagent/pull/17649))
+
+### Fixed
+
+- Preserve in-flight host-session cancel confirmations across `closeGraceMs` while racing fresh-connection retries behind an owner-fenced single-winner gate, and share the product lifecycle composition builder with the real-host recovery test world ([#17643](https://github.com/code-yeongyu/oh-my-openagent/pull/17643)).
+- Made memory `pre-commit` and `commit-msg` git hooks fail closed with an honest refusal message whenever `git diff --cached` cannot inspect the repository or index, instead of printing raw `git diff --no-index` usage or passing silently (#17638, #17641). ([#17641](https://github.com/code-yeongyu/oh-my-openagent/pull/17641))
+- Confirm host-session cancellation when the serving supervised daemon generation itself proves session absence on the same authenticated socket connection, preventing `endHostSessionChild` from looping `generation_cannot_cancel` on already-closed sessions ([#17639](https://github.com/code-yeongyu/oh-my-openagent/pull/17639)).
+
+## [5.1.182] - 2026-12-22
+
+Pin Senpi `2026.12.22-5` (carrying `senpi#9396`): Claude Opus 5.6 gets its own system prompt, a default fallback chain and a slow-command reminder. ([#17646](https://github.com/code-yeongyu/oh-my-openagent/pull/17646))
+
+### Fixed
+
+- Publish `ast-grep-mcp` test child `{ pid, creationTime }` markers atomically via temp file + rename and verify Windows process liveness by creation time, exit time, and `GetExitCodeProcess` instead of `Number("") === 0` / bare `process.kill(pid, 0)` ([#17635](https://github.com/code-yeongyu/oh-my-openagent/pull/17635)).
+- Preserve `plan-consultant` and `plan-reviewer` plan-gate state across session compaction and reopen by reading `getFullBranch()` instead of the post-compaction `getBranch()` window and replaying `eval` `details.writtenFiles` touches for `.omo/plans/*.md` ([#17628](https://github.com/code-yeongyu/oh-my-openagent/pull/17628)).
+- Unified release-state reconciliation into a level-triggered Observe-Diff-Act state machine with a single cursor-based GraphQL inventory, idempotent PR lifecycle operations, same-lease non-convergence wedge detection, master-mirror prioritization, pre-pin fragment revert handling, cut-to-tag serialization, and a 13-occurrence real git-repo REG-007 replay corpus in CI (#17615, #17621). ([#17621](https://github.com/code-yeongyu/oh-my-openagent/pull/17621))
+- The side panel's USAGE section shows the Claude block again for Claude accounts signed in through the claude CLI, named after the account that is serving (`account my (failover from work)`), instead of dropping it and leaving only the ChatGPT block. A pin that names no stored account stays on that slot's record, then the env record, so a newer stored account's quota is not drawn over it. ([#12252](https://github.com/code-yeongyu/oh-my-openagent/pull/12252))
+
+### Changed
+
+- Claude Opus 5.6 is the current Opus: `unspecified-high`, the Opus rung of `visual-engineering`, the agent chains and Daily · Normal now lead with it. Category and agent chains keep Opus 5.5 right behind it for providers that do not serve 5.6 yet ([#17626](https://github.com/code-yeongyu/oh-my-openagent/pull/17626)).
+- Daily · Heavy starts on Claude Opus 5.6 at xhigh, with Fable 5.2 at high and Fable 5.1 at xhigh behind it ([#17626](https://github.com/code-yeongyu/oh-my-openagent/pull/17626)).
+
 ## [5.1.181] - 2026-12-22
 
 Decouple `script/check-codex-plugin-lock.test.ts` from parallel Windows `npm` spawns and move the real offline `npm install --package-lock-only` linked-workspace contract test into serial `script/qa/npm-invocation.integration.mjs` (#16558). ([#17619](https://github.com/code-yeongyu/oh-my-openagent/pull/17619))
