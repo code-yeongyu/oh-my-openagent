@@ -444,7 +444,7 @@
            "description": "Run budget in seconds for this cell's own execution (default 300s); time parked in host tool calls such as agent() or tool.* is not charged. When it runs out the cell is killed, and a js cell that cannot settle (a pending timer or Bun.$ command, a synchronous call) restarts its kernel and loses every global. Raise it only for a declared long run; a value above 1800s also raises the wall-clock hard limit. It does not move the detach point."
           },
           "on_timeout": {
-           "description": "'detach' (interactive default): the call returns after 30s of the cell's own work (a host tool call in flight can hold it up to the 60s foreground window) while the cell keeps running; completion arrives as a notification. 'error' (print/json default): the call blocks until the cell settles or a deadline kills it.",
+           "description": "'detach' (interactive default): the call returns after 30s of the cell's own work (a host tool call in flight can hold it up to the 60s foreground window) while the cell keeps running; completion arrives as a notification. 'error' (print/json default): the call blocks until the cell settles or a deadline kills it, but an interactive call still detaches at the 60s window. A queued message detaches an interactive call at once.",
            "type": "string",
            "enum": [
             "detach",
@@ -1363,7 +1363,7 @@
            "description": "Run budget in seconds for this cell's own execution (default 300s); time parked in host tool calls such as agent() or tool.* is not charged. When it runs out the cell is killed, and a js cell that cannot settle (a pending timer or Bun.$ command, a synchronous call) restarts its kernel and loses every global. Raise it only for a declared long run; a value above 1800s also raises the wall-clock hard limit. It does not move the detach point."
           },
           "on_timeout": {
-           "description": "'detach' (interactive default): the call returns after 30s of the cell's own work (a host tool call in flight can hold it up to the 60s foreground window) while the cell keeps running; completion arrives as a notification. 'error' (print/json default): the call blocks until the cell settles or a deadline kills it.",
+           "description": "'detach' (interactive default): the call returns after 30s of the cell's own work (a host tool call in flight can hold it up to the 60s foreground window) while the cell keeps running; completion arrives as a notification. 'error' (print/json default): the call blocks until the cell settles or a deadline kills it, but an interactive call still detaches at the 60s window. A queued message detaches an interactive call at once.",
            "type": "string",
            "enum": [
             "detach",
@@ -2230,7 +2230,7 @@
            "description": "Run budget in seconds for this cell's own execution (default 300s); time parked in host tool calls such as agent() or tool.* is not charged. When it runs out the cell is killed, and a js cell that cannot settle (a pending timer or Bun.$ command, a synchronous call) restarts its kernel and loses every global. Raise it only for a declared long run; a value above 1800s also raises the wall-clock hard limit. It does not move the detach point."
           },
           "on_timeout": {
-           "description": "'detach' (interactive default): the call returns after 30s of the cell's own work (a host tool call in flight can hold it up to the 60s foreground window) while the cell keeps running; completion arrives as a notification. 'error' (print/json default): the call blocks until the cell settles or a deadline kills it.",
+           "description": "'detach' (interactive default): the call returns after 30s of the cell's own work (a host tool call in flight can hold it up to the 60s foreground window) while the cell keeps running; completion arrives as a notification. 'error' (print/json default): the call blocks until the cell settles or a deadline kills it, but an interactive call still detaches at the 60s window. A queued message detaches an interactive call at once.",
            "type": "string",
            "enum": [
             "detach",
@@ -3132,7 +3132,7 @@
          "description": "Run budget in seconds for this cell's own execution (default 300s); time parked in host tool calls such as agent() or tool.* is not charged. When it runs out the cell is killed, and a js cell that cannot settle (a pending timer or Bun.$ command, a synchronous call) restarts its kernel and loses every global. Raise it only for a declared long run; a value above 1800s also raises the wall-clock hard limit. It does not move the detach point."
         },
         "on_timeout": {
-         "description": "'detach' (interactive default): the call returns after 30s of the cell's own work (a host tool call in flight can hold it up to the 60s foreground window) while the cell keeps running; completion arrives as a notification. 'error' (print/json default): the call blocks until the cell settles or a deadline kills it.",
+         "description": "'detach' (interactive default): the call returns after 30s of the cell's own work (a host tool call in flight can hold it up to the 60s foreground window) while the cell keeps running; completion arrives as a notification. 'error' (print/json default): the call blocks until the cell settles or a deadline kills it, but an interactive call still detaches at the 60s window. A queued message detaches an interactive call at once.",
          "type": "string",
          "enum": [
           "detach",
@@ -4013,7 +4013,7 @@
          "description": "Run budget in seconds for this cell's own execution (default 300s); time parked in host tool calls such as agent() or tool.* is not charged. When it runs out the cell is killed, and a js cell that cannot settle (a pending timer or Bun.$ command, a synchronous call) restarts its kernel and loses every global. Raise it only for a declared long run; a value above 1800s also raises the wall-clock hard limit. It does not move the detach point."
         },
         "on_timeout": {
-         "description": "'detach' (interactive default): the call returns after 30s of the cell's own work (a host tool call in flight can hold it up to the 60s foreground window) while the cell keeps running; completion arrives as a notification. 'error' (print/json default): the call blocks until the cell settles or a deadline kills it.",
+         "description": "'detach' (interactive default): the call returns after 30s of the cell's own work (a host tool call in flight can hold it up to the 60s foreground window) while the cell keeps running; completion arrives as a notification. 'error' (print/json default): the call blocks until the cell settles or a deadline kills it, but an interactive call still detaches at the 60s window. A queued message detaches an interactive call at once.",
          "type": "string",
          "enum": [
           "detach",
@@ -4817,7 +4817,7 @@
          "description": "Run budget in seconds for this cell's own execution (default 300s); time parked in host tool calls such as agent() or tool.* is not charged. When it runs out the cell is killed, and a js cell that cannot settle (a pending timer or Bun.$ command, a synchronous call) restarts its kernel and loses every global. Raise it only for a declared long run; a value above 1800s also raises the wall-clock hard limit. It does not move the detach point."
         },
         "on_timeout": {
-         "description": "'detach' (interactive default): the call returns after 30s of the cell's own work (a host tool call in flight can hold it up to the 60s foreground window) while the cell keeps running; completion arrives as a notification. 'error' (print/json default): the call blocks until the cell settles or a deadline kills it.",
+         "description": "'detach' (interactive default): the call returns after 30s of the cell's own work (a host tool call in flight can hold it up to the 60s foreground window) while the cell keeps running; completion arrives as a notification. 'error' (print/json default): the call blocks until the cell settles or a deadline kills it, but an interactive call still detaches at the 60s window. A queued message detaches an interactive call at once.",
          "type": "string",
          "enum": [
           "detach",
@@ -8101,7 +8101,7 @@
     {
      "type": "session",
      "version": 3,
-     "engineVersion": "2026.12.22-5",
+     "engineVersion": "2026.12.22-7",
      "id": "<uuid:1>",
      "timestamp": "<ts:entries.timestamp:1>",
      "cwd": "<sandbox>/work"
