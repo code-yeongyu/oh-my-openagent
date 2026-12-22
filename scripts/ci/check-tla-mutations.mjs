@@ -457,10 +457,22 @@ const faults = {
   ],
   "computer-app-handle": [
     [
-      "  reserved = false\n  if (!reusing) handle = 0\n",
+      "  reserved = before\n  if (!reusing) handle = 0\n",
       "  if (!reusing) handle = 0\n",
       "onlyADeliveredCallKeepsAReservation",
       "releaseCancelled",
+    ],
+    [
+      "  reserved = before\n  if (!reusing) handle = 0\n",
+      "  reserved = false\n  if (!reusing) handle = 0\n",
+      "anUndeliveredCallEndsNoEarlierReservation",
+      "releaseCancelled",
+    ],
+    [
+      "  reserved = before\n  finish()\n",
+      "  reserved = false\n  finish()\n",
+      "anUndeliveredCallEndsNoEarlierReservation",
+      "observeFails",
     ],
     ["  if (!reusing) handle = 0\n", "", "onlyADeliveredCallKeepsAHandle", "releaseCancelled"],
     [

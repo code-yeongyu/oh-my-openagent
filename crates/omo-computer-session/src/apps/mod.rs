@@ -58,11 +58,14 @@ impl Session {
     }
 
     /// Gives back what the `apps.get` call `call_id` took: the handle it created, and the
-    /// reservation it made. A handle an earlier call created stays with that caller.
+    /// reservation it made. A handle an earlier call created stays with that caller, and so does
+    /// the reservation that call made.
     pub fn release_app(&mut self, call_id: &str) {
-        for window in self.handles.release(call_id) {
+        for (window, before) in self.handles.release(call_id) {
             let control = &mut self.funnel.control;
-            control.reservations.release(&control.token, &window);
+            control
+                .reservations
+                .restore(&control.token, &window, before);
         }
     }
 

@@ -4,7 +4,8 @@
 // packages/omo-computer-sdk/src/session.ts.
 //
 // `changed` is the truth: something the handle was given for is no longer so. The four flags beside it are what the
-// engine can read when the handle is used. `delivered` says the caller got the handle, so it may keep it.
+// engine can read when the handle is used. `delivered` says the caller got the handle, so it may keep it. `owed` says
+// that a delivered call reserved the window and its grace still runs: a later call that fails must not end that.
 
 /** 0 no call, 1 name resolved, 2 window reserved, 3 observed: the reply is on its way. */
 type Step = 0 | 1 | 2 | 3
@@ -21,6 +22,8 @@ let cancelled = false
 let handle: Handle = 0
 let delivered = false
 let reserved = false
+let before = false
+let owed = false
 
 let changed = false
 let replaced = false
@@ -95,6 +98,7 @@ export function openApp(): void {
 
 export function reserve(): void {
   if (step !== 1 || missing || !approved) return
+  before = reserved
   reserved = true
   step = 2
 }
@@ -114,7 +118,7 @@ export function observe(): void {
 
 export function observeFails(): void {
   if (step !== 2) return
-  reserved = false
+  reserved = before
   finish()
 }
 
@@ -126,13 +130,14 @@ export function cancel(): void {
 export function deliver(): void {
   if (step !== 3 || cancelled) return
   delivered = true
+  owed = true
   finish()
 }
 
 /** The reply of a cancelled call never reaches the caller. What the call took is given back. */
 export function releaseCancelled(): void {
   if (step !== 3 || !cancelled) return
-  reserved = false
+  reserved = before
   if (!reusing) handle = 0
   finish()
 }
@@ -141,6 +146,7 @@ export function releaseCancelled(): void {
 export function killEngine(): void {
   if (step === 0 || !cancelled) return
   reserved = false
+  owed = false
   handle = 0
   delivered = false
   finish()
@@ -150,6 +156,7 @@ export function killEngine(): void {
 export function reservationEnds(): void {
   if (step !== 0 || !reserved) return
   reserved = false
+  owed = false
 }
 
 export function appReplaced(): void {
@@ -199,7 +206,11 @@ export function noInputIsAcceptedOnAnInvalidHandle(): boolean {
 
 /** Holds for a cancelled, a denied and an ambiguous call alike. */
 export function onlyADeliveredCallKeepsAReservation(): boolean {
-  return step !== 0 || !reserved || delivered
+  return step !== 0 || !reserved || owed
+}
+
+export function anUndeliveredCallEndsNoEarlierReservation(): boolean {
+  return step !== 0 || reserved || !owed
 }
 
 export function onlyADeliveredCallKeepsAHandle(): boolean {

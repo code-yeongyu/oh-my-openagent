@@ -14,12 +14,13 @@ use omo_computer_core::results::{AppHandle, ExecReply};
 use omo_computer_safety::{Call, TargetRef, VerbKind};
 use serde_json::{json, Value};
 
-use super::handle::names;
+use super::handle::{names, Taken};
 use crate::consent::{AppTarget, UNBOUND_SCOPE};
 use crate::grant::Plan;
 use crate::liveness::WINDOW_NOT_FOUND;
 use crate::mutate::{gate_refused, Mutation, Refused};
 use crate::observe::{Request, NO_CAPTURE};
+use crate::reservation::Record;
 use crate::{Session, NOT_OPEN};
 
 /// Several windows or apps answer to the name; the candidates ride beside it.
@@ -60,7 +61,7 @@ impl Session {
         let request = read_apps_get(params);
         self.reconcile_stop();
         self.handles.enter_turn(request.authority.run_generation);
-        if let Some(id) = self.held_handle(&request) {
+        if let Some(id) = self.held_handle(&request)? {
             return self.read_again(id, &request);
         }
         let mut fitting = self.fitting(&request, &request.name)?;
@@ -81,36 +82,49 @@ impl Session {
                 launch = Some(report);
             }
         }
-        self.take(&request, fitting)
-            .map(|(id, window, observation)| AppHandle {
-                id,
-                window,
-                reused: false,
-                launch: launch.clone(),
-                observation,
-            })
-            .map_err(|error| match &launch {
+        match self.take(&request, fitting) {
+            Ok(app) => Ok(AppHandle { launch, ..app }),
+            Err(error) => Err(match &launch {
                 Some(report) => with(error, "report", json!(report)),
                 None => error,
-            })
+            }),
+        }
     }
 
-    fn held_handle(&mut self, request: &AppRequest) -> Option<String> {
-        let held = self
+    /// The turn's one usable handle that fits. Two fit no better than two windows do.
+    fn held_handle(&mut self, request: &AppRequest) -> Result<Option<String>, Refused> {
+        let ids = self
             .handles
-            .of_app(&request.name, request.window.as_deref())?;
-        let id = held.id.clone();
-        self.check_handle(&id).is_ok().then_some(id)
+            .of_app(&request.name, request.window.as_deref());
+        let mut usable = self.usable(ids)?;
+        Ok(usable.pop().filter(|_| usable.is_empty()))
+    }
+
+    /// The handles among `ids` that a use would accept now.
+    fn usable(&mut self, mut ids: Vec<String>) -> Result<Vec<String>, Refused> {
+        let mut unread = None;
+        ids.retain(|id| match self.check_handle(id) {
+            Ok(_) => true,
+            Err(refused) => {
+                let ended = self.handles.entry(id).is_none_or(|e| e.refused.is_some());
+                if !ended {
+                    unread = Some(refused);
+                }
+                false
+            }
+        });
+        unread.map_or(Ok(ids), Err)
     }
 
     fn read_again(&mut self, id: String, request: &AppRequest) -> Result<AppHandle, Refused> {
         let window = self.check_handle(&id)?;
-        let observation = self.reserve_and_read(&window)?;
-        self.handles
-            .reserved(&id, request.authority.call_id.as_deref());
+        let window = self.window_named(&window)?;
+        let (observation, before) = self.reserve_and_read(&window.id)?;
+        let call_id = request.authority.call_id.clone();
+        self.handles.repeated(&id, Taken { call_id, before });
         Ok(AppHandle {
             id,
-            window: self.window_named(&window)?,
+            window,
             reused: true,
             launch: None,
             observation,
@@ -162,7 +176,7 @@ impl Session {
         &mut self,
         request: &AppRequest,
         mut fitting: Vec<WindowInfo>,
-    ) -> Result<(String, WindowInfo, Observation), Refused> {
+    ) -> Result<AppHandle, Refused> {
         if fitting.len() > 1 {
             // The titles are the app's own. A user who keeps the app out keeps them out too.
             for row in &fitting {
@@ -179,26 +193,41 @@ impl Session {
             return Err(with(AMBIGUOUS.into(), "candidates", json!(fitting)));
         }
         let window = fitting.pop().ok_or(WINDOW_NOT_FOUND)?;
-        let observation = self.reserve_and_read(&window.id)?;
+        // The app may have been asked for by another of its names. A window has one handle.
+        let held = self.handles.of_window(&window.id);
+        if let Some(id) = self.usable(held)?.pop() {
+            return self.read_again(id, request);
+        }
+        let (observation, before) = self.reserve_and_read(&window.id)?;
         let permissions = self.permissions();
-        let call_id = request.authority.call_id.as_deref();
+        let call_id = request.authority.call_id.clone();
+        let taken = Taken { call_id, before };
         let id = self
             .handles
-            .create(&request.name, &window, permissions, call_id);
-        Ok((id, window, observation))
+            .create(&request.name, &window, permissions, taken);
+        Ok(AppHandle {
+            id,
+            window,
+            reused: false,
+            launch: None,
+            observation,
+        })
     }
 
-    fn reserve_and_read(&mut self, window: &str) -> Result<Observation, Refused> {
+    /// The window's state, and what this session held of the window before. A read that fails
+    /// leaves that as it was.
+    fn reserve_and_read(&mut self, window: &str) -> Result<(Observation, Option<Record>), Refused> {
+        let control = &self.funnel.control;
+        let before = control.reservations.held(&control.token, window);
         let plan = self.admit_handle(window)?;
-        let read = self.observe_request(&Request::of(window));
-        match read {
+        match self.observe_request(&Request::of(window)) {
             Ok(observation) => {
                 self.funnel.control.reported(&plan);
-                Ok(observation)
+                Ok((observation, before))
             }
             Err(unresolved) => {
                 let control = &mut self.funnel.control;
-                control.reservations.release(&control.token, window);
+                control.reservations.restore(&control.token, window, before);
                 Err(unresolved.refusal.into())
             }
         }

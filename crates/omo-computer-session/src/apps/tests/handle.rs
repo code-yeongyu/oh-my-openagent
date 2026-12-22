@@ -1,6 +1,9 @@
 //! What ends a handle, and what giving one back frees.
 
+use omo_computer_backend_fake::Fault;
+
 use super::*;
+use crate::reservation::AFTER_REPORT_MS;
 
 /// Each change ends the handle for good, and nothing sent through it reaches the desktop.
 #[test]
@@ -16,7 +19,7 @@ fn a_changed_app_window_or_permission_ends_the_handle() {
             .map(drop)
             .unwrap_or_default();
     };
-    let cases: [(&str, Value, Change, EngineCode, Option<Reason>); 6] = [
+    let cases: [(&str, Value, Change, EngineCode, Option<Reason>); 7] = [
         (
             "replaced",
             replaced,
@@ -39,6 +42,18 @@ fn a_changed_app_window_or_permission_ends_the_handle() {
             json!({}),
             |session| {
                 session.stop_app(&crate::consent::AppTarget {
+                    app_key: "Mail".to_owned(),
+                    bound: crate::consent::BoundIdentity::new(None, None),
+                });
+            },
+            EngineCode::ControlRequired,
+            Some(Reason::AuthorityChanged),
+        ),
+        (
+            "another app approved",
+            json!({}),
+            |session| {
+                session.approve_app(&crate::consent::AppTarget {
                     app_key: "Mail".to_owned(),
                     bound: crate::consent::BoundIdentity::new(None, None),
                 });
@@ -191,6 +206,77 @@ fn releasing_a_repeated_call_keeps_the_handle_its_first_caller_has() {
     desk.get(json!({ "name": "Notes", "callId": "b" }))
         .expect("the same handle");
     desk.session.release_app("b");
-    assert_eq!(desk.reserved(), Vec::<String>::new());
+    assert_eq!(desk.reserved(), ["101"], "the first caller's");
     desk.type_on(&app.id).expect("still the first caller's");
+    desk.session.release_app("a");
+    assert_eq!(desk.reserved(), Vec::<String>::new());
+}
+
+/// A repeat that fails or is given back leaves the window reserved for the first caller, for as
+/// long as the first call reserved it and no longer.
+#[test]
+fn a_repeat_that_is_not_delivered_leaves_the_first_reservation_as_it_was() {
+    let root = tempfile::tempdir().expect("root");
+    for name in ["failed", "given back"] {
+        let mut first = desk(&json!({}), Some(root.path()));
+        let mut second = desk(&json!({}), Some(root.path()));
+        let app = first
+            .get(json!({ "name": "Notes", "callId": "a" }))
+            .expect(name);
+        let reported = first.clock.now_ms();
+        if name == "failed" {
+            first
+                .fake
+                .inject(FakeMethod::AxSnapshot, Fault::fail(EngineCode::AxFailed))
+                .expect("a fault");
+        }
+        first.clock.advance(4_000);
+        let repeat = first.get(json!({ "name": "Notes", "callId": "b" }));
+        assert_eq!(repeat.is_err(), name == "failed", "{name}");
+        first.session.release_app("b");
+
+        second.catch_up_with(&first);
+        let busy = second.get(json!({ "name": "Notes" })).expect_err(name);
+        assert_eq!(why(&busy), (EngineCode::InputBusy, Some(Reason::Window)));
+        let left = reported + AFTER_REPORT_MS - first.clock.now_ms();
+        let detail = busy.detail.expect("who holds it");
+        assert_eq!(detail["retryAfterMs"], left, "{name}");
+        first.type_on(&app.id).expect("the first caller's handle");
+        first.session.close();
+    }
+}
+
+/// An app is asked for while the session still holds its window for an earlier input.
+#[test]
+fn a_first_call_that_fails_keeps_what_the_session_had_reserved_before() {
+    let mut desk = desk(&json!({ "ax": {} }), None);
+    desk.type_on("101").expect("input");
+    assert_eq!(desk.reserved(), ["101"]);
+    desk.get(json!({ "name": "Notes" })).expect_err("no read");
+    assert_eq!(desk.reserved(), ["101"]);
+}
+
+/// The turn's end sends nothing to the engine. The reservation's own grace frees the window.
+#[test]
+fn a_window_of_an_ended_turn_is_free_once_the_grace_of_its_last_report_is_over() {
+    let root = tempfile::tempdir().expect("root");
+    let mut first = desk(&two_apps(), Some(root.path()));
+    let mut second = desk(&two_apps(), Some(root.path()));
+    first
+        .get(json!({ "name": "Notes", "runGeneration": 1 }))
+        .expect("handle");
+    let reported = first.clock.now_ms();
+    first.clock.advance(1_000);
+    // The next turn works on another app and never touches the first window again.
+    first
+        .get(json!({ "name": "Mail", "runGeneration": 2 }))
+        .expect("handle");
+    second.catch_up_with(&first);
+    let busy = second.get(json!({ "name": "Notes" })).expect_err("grace");
+    let wait = reported + AFTER_REPORT_MS - first.clock.now_ms();
+    assert_eq!(busy.detail.expect("how long")["retryAfterMs"], wait);
+    second.clock.advance(wait);
+    second.get(json!({ "name": "Notes" })).expect("free");
+    let busy = second.get(json!({ "name": "Mail" })).expect_err("in use");
+    assert_eq!(why(&busy), (EngineCode::InputBusy, Some(Reason::Window)));
 }

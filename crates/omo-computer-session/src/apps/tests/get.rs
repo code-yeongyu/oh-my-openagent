@@ -194,3 +194,57 @@ fn a_window_that_cannot_be_read_is_not_left_reserved() {
     desk.get(json!({ "name": "Notes" })).expect_err("no read");
     assert_eq!(desk.reserved(), Vec::<String>::new());
 }
+
+/// With a handle for each of two windows the name alone does not say which one is meant.
+#[test]
+fn two_held_windows_ask_for_a_choice_until_only_one_handle_fits() {
+    let mut extra = two_safari_windows();
+    // A third window nobody asked for: it is a candidate, and no reason to ask when one handle fits.
+    let third = window("103", "Safari", 7, false);
+    extra["windows"].as_array_mut().expect("a list").push(third);
+    extra["target_exit"] = json!([{ "after_call": "click", "nth": 1, "window": "101" }]);
+    let mut desk = desk(&extra, None);
+    let [one, two] = ["101", "102"].map(|id| {
+        desk.get(json!({ "name": "Safari", "window": id }))
+            .expect("handle")
+    });
+    let refused = desk.get(json!({ "name": "Safari" })).expect_err("refused");
+    assert_eq!(
+        why(&refused),
+        (EngineCode::InvalidTarget, Some(Reason::Ambiguous))
+    );
+    let candidates = refused.detail.expect("candidates")["candidates"].clone();
+    assert_eq!(candidates.as_array().map(Vec::len), Some(3));
+    for held in [&one, &two] {
+        let again = desk
+            .get(json!({ "name": "Safari", "window": held.window.id }))
+            .expect("the choice");
+        assert_eq!((&again.id, again.reused), (&held.id, true));
+    }
+
+    desk.session
+        .capture_frame("101", true, None)
+        .expect("a frame");
+    desk.session
+        .click(params(json!({ "target": "101", "x": 3, "y": 4 })))
+        .map(drop)
+        .unwrap_or_default();
+    let left = desk.get(json!({ "name": "Safari" })).expect("one is left");
+    assert_eq!((left.id, left.reused), (two.id, true));
+}
+
+/// One window has one handle in a turn, whichever of the app's names it was asked for by.
+#[test]
+fn another_name_of_a_held_app_answers_the_same_handle() {
+    let mut desk = desk(
+        &json!({ "windows": [window("101", "com.apple.Safari", 7, true)] }),
+        None,
+    );
+    let key = desk
+        .get(json!({ "name": "com.apple.Safari" }))
+        .expect("handle");
+    for name in ["Safari", "com.apple.Safari"] {
+        let again = desk.get(json!({ "name": name })).expect("handle");
+        assert_eq!((again.id, again.reused), (key.id.clone(), true), "{name}");
+    }
+}

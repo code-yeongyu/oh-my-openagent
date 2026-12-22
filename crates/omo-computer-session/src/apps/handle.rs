@@ -4,6 +4,7 @@ use omo_computer_core::backend::Refusal;
 use omo_computer_core::listing::{WindowIdentity, WindowInfo};
 
 use crate::frames::random_u64;
+use crate::reservation::Record;
 
 /// Starts every handle, so no window id can be one.
 pub(super) const PREFIX: &str = "app:";
@@ -14,6 +15,19 @@ pub(super) struct Permissions {
     pub(super) consent: u64,
     pub(super) grant: u64,
     pub(super) stop_epoch: u64,
+}
+
+/// What one call took: the window's reservation, over what this session held of it `before`.
+#[derive(Debug)]
+pub(super) struct Taken {
+    pub(super) call_id: Option<String>,
+    pub(super) before: Option<Record>,
+}
+
+impl Taken {
+    fn is_by(&self, call_id: &str) -> bool {
+        self.call_id.as_deref() == Some(call_id)
+    }
 }
 
 #[derive(Debug)]
@@ -27,8 +41,9 @@ pub(super) struct Entry {
     pub(super) app_key: String,
     pub(super) permissions: Permissions,
     pub(super) refused: Option<Refusal>,
-    created_by: Option<String>,
-    reserved_by: Option<String>,
+    created: Taken,
+    /// The latest call that answered this handle again.
+    repeated: Option<Taken>,
 }
 
 #[derive(Debug)]
@@ -66,14 +81,25 @@ impl Handles {
         self.entries.iter_mut().find(|entry| entry.id == id)
     }
 
-    /// The turn's usable handle for `name`, on `window` when the caller chose one.
-    pub(super) fn of_app(&self, name: &str, window: Option<&str>) -> Option<&Entry> {
-        self.entries.iter().find(|entry| {
-            entry.refused.is_none()
-                && (entry.asked.eq_ignore_ascii_case(name)
-                    || names(name, &entry.app, &entry.app_key))
+    /// The turn's handles for `name` that no use refused, on `window` when the caller chose one.
+    pub(super) fn of_app(&self, name: &str, window: Option<&str>) -> Vec<String> {
+        self.standing(|entry| {
+            (entry.asked.eq_ignore_ascii_case(name) || names(name, &entry.app, &entry.app_key))
                 && window.is_none_or(|id| id == entry.window)
         })
+    }
+
+    /// The same for a window, whatever name its app was asked for by.
+    pub(super) fn of_window(&self, window: &str) -> Vec<String> {
+        self.standing(|entry| entry.window == window)
+    }
+
+    fn standing(&self, fits: impl Fn(&Entry) -> bool) -> Vec<String> {
+        self.entries
+            .iter()
+            .filter(|entry| entry.refused.is_none() && fits(entry))
+            .map(|entry| entry.id.clone())
+            .collect()
     }
 
     pub(super) fn create(
@@ -81,7 +107,7 @@ impl Handles {
         asked: &str,
         window: &WindowInfo,
         permissions: Permissions,
-        call_id: Option<&str>,
+        created: Taken,
     ) -> String {
         let id = format!("{PREFIX}{:016x}.{}", self.session, self.next);
         self.next += 1;
@@ -94,29 +120,32 @@ impl Handles {
             app_key: window.app_key.clone(),
             permissions,
             refused: None,
-            created_by: call_id.map(str::to_owned),
-            reserved_by: call_id.map(str::to_owned),
+            created,
+            repeated: None,
         });
         id
     }
 
-    pub(super) fn reserved(&mut self, id: &str, call_id: Option<&str>) {
+    pub(super) fn repeated(&mut self, id: &str, taken: Taken) {
         if let Some(entry) = self.entry(id) {
-            entry.reserved_by = call_id.map(str::to_owned);
+            entry.repeated = Some(taken);
         }
     }
 
-    /// Drops the handle `call_id` created and names the windows it reserved.
-    pub(super) fn release(&mut self, call_id: &str) -> Vec<String> {
-        let by = |call: &Option<String>| call.as_deref() == Some(call_id);
-        let windows = self
+    /// Drops the handle `call_id` created and names the windows it reserved, each with what this
+    /// session held of it before.
+    pub(super) fn release(&mut self, call_id: &str) -> Vec<(String, Option<Record>)> {
+        let mut undone: Vec<_> = self
             .entries
-            .iter()
-            .filter(|entry| by(&entry.reserved_by))
-            .map(|entry| entry.window.clone())
+            .extract_if(.., |entry| entry.created.is_by(call_id))
+            .map(|entry| (entry.window, entry.created.before))
             .collect();
-        self.entries.retain(|entry| !by(&entry.created_by));
-        windows
+        for entry in &mut self.entries {
+            if let Some(taken) = entry.repeated.take_if(|taken| taken.is_by(call_id)) {
+                undone.push((entry.window.clone(), taken.before));
+            }
+        }
+        undone
     }
 }
 

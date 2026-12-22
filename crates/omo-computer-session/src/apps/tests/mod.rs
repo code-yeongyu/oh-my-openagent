@@ -24,6 +24,7 @@ struct Desk {
     session: Session,
     fake: FakeBackend,
     sink: RecordingSink,
+    clock: FakeClock,
 }
 
 fn params<T: serde::de::DeserializeOwned>(value: Value) -> T {
@@ -60,7 +61,8 @@ fn desk_under(guard: Guard, extra: &Value, root: Option<&Path>) -> Desk {
         ),
         None => Session::with_guard(Box::new(backend), guard),
     };
-    let mut session = session.with_clock(Arc::new(move || clock.now_ms()));
+    let reads = clock.clone();
+    let mut session = session.with_clock(Arc::new(move || reads.now_ms()));
     session
         .open(params(json!({ "reportMode": "object" })))
         .expect("open");
@@ -69,10 +71,17 @@ fn desk_under(guard: Guard, extra: &Value, root: Option<&Path>) -> Desk {
         session,
         fake,
         sink,
+        clock,
     }
 }
 
 impl Desk {
+    /// Sessions of one machine read one clock. Reads cost time, so the other one catches up.
+    fn catch_up_with(&self, other: &Self) {
+        let behind = other.clock.now_ms() - self.clock.now_ms();
+        self.clock.advance(behind);
+    }
+
     fn get(&mut self, request: Value) -> Result<AppHandle, Refused> {
         self.session.bind_target(None).expect("no target");
         self.session.get_app(params(request))
@@ -121,6 +130,15 @@ fn two_safari_windows() -> Value {
     json!({
         "windows": [window("101", "Safari", 7, true), window("102", "Safari", 7, false)],
         "ax": { "101": tree("one"), "102": tree("two") },
+        "apps": [],
+    })
+}
+
+fn two_apps() -> Value {
+    let tree = |title: &str| json!({ "role": "window", "title": title });
+    json!({
+        "windows": [window("101", "Notes", 7, true), window("201", "Mail", 8, false)],
+        "ax": { "101": tree("one"), "201": tree("two") },
         "apps": [],
     })
 }
