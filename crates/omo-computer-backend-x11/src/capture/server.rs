@@ -173,11 +173,8 @@ pub trait XServer: Send {
     ///
     /// # Errors
     /// The request failed.
-    fn window_pixmap(
-        &self,
-        window: u32,
-        placement: &WindowPlacement,
-    ) -> Result<PixmapRead, XError>;
+    fn window_pixmap(&self, window: u32, placement: &WindowPlacement)
+        -> Result<PixmapRead, XError>;
 
     /// `_NET_CLIENT_LIST_STACKING` (else `_NET_CLIENT_LIST`), topmost first; a client that
     /// vanished during the walk is left out.

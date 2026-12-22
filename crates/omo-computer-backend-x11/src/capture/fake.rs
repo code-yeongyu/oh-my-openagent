@@ -6,8 +6,8 @@ use std::cell::Cell;
 use image::{Rgba, RgbaImage};
 
 use super::server::{
-    ChannelMasks, ClientWindow, CursorImage, Monitor, PixelRect, PixmapRead, Screen, WindowPlacement, XError,
-    XServer, ZImage,
+    ChannelMasks, ClientWindow, CursorImage, Monitor, PixelRect, PixmapRead, Screen,
+    WindowPlacement, XError, XServer, ZImage,
 };
 
 pub const MAGENTA: Rgba<u8> = Rgba([255, 0, 255, 255]);
@@ -106,8 +106,28 @@ impl FakeX {
     pub fn two_screens() -> Self {
         let mut server = Self::single(2304, 800);
         server.monitors = vec![
-            monitor(10, "DP-1", true, PixelRect { x: 0, y: 0, width: 1280, height: 800 }),
-            monitor(11, "HDMI-1", false, PixelRect { x: 1280, y: 0, width: 1024, height: 768 }),
+            monitor(
+                10,
+                "DP-1",
+                true,
+                PixelRect {
+                    x: 0,
+                    y: 0,
+                    width: 1280,
+                    height: 800,
+                },
+            ),
+            monitor(
+                11,
+                "HDMI-1",
+                false,
+                PixelRect {
+                    x: 1280,
+                    y: 0,
+                    width: 1024,
+                    height: 768,
+                },
+            ),
         ];
         server
     }
@@ -158,7 +178,10 @@ impl FakeX {
 
 pub fn paint(image: &mut RgbaImage, rect: PixelRect, colour: Rgba<u8>) {
     for (x, y, pixel) in image.enumerate_pixels_mut() {
-        let (x, y) = (i32::try_from(x).unwrap_or(i32::MAX), i32::try_from(y).unwrap_or(i32::MAX));
+        let (x, y) = (
+            i32::try_from(x).unwrap_or(i32::MAX),
+            i32::try_from(y).unwrap_or(i32::MAX),
+        );
         if rect.contains(x, y) {
             *pixel = colour;
         }
@@ -193,13 +216,17 @@ impl XServer for FakeX {
     }
 
     fn window_placement(&self, window: u32) -> Result<Option<WindowPlacement>, XError> {
-        Ok(self.windows.iter().find(|w| w.xid == window).map(|w| WindowPlacement {
-            rect: w.rect,
-            border: 0,
-            viewable: w.viewable,
-            minimized: w.minimized,
-            visual: 33,
-        }))
+        Ok(self
+            .windows
+            .iter()
+            .find(|w| w.xid == window)
+            .map(|w| WindowPlacement {
+                rect: w.rect,
+                border: 0,
+                viewable: w.viewable,
+                minimized: w.minimized,
+                visual: 33,
+            }))
     }
 
     fn compositor_present(&self) -> Result<bool, XError> {

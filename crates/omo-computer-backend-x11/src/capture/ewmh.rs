@@ -9,7 +9,9 @@ use super::server::{ClientWindow, XError, XServer};
 /// `WM_CLASS` is `instance\0class\0`; the class names the application.
 #[must_use]
 pub fn wm_class(value: &[u8]) -> String {
-    let mut parts = value.split(|&byte| byte == 0).filter(|part| !part.is_empty());
+    let mut parts = value
+        .split(|&byte| byte == 0)
+        .filter(|part| !part.is_empty());
     let instance = parts.next();
     parts
         .next()
@@ -20,22 +22,37 @@ pub fn wm_class(value: &[u8]) -> String {
 
 impl X11Connection {
     fn words(&self, window: u32, property: u32, kind: u32) -> Result<Option<Vec<u32>>, XError> {
-        let reply = self.conn.get_property(false, window, property, kind, 0, 4096)?.reply()?;
-        Ok(reply.value32().map(Iterator::collect).filter(|words: &Vec<u32>| !words.is_empty()))
+        let reply = self
+            .conn
+            .get_property(false, window, property, kind, 0, 4096)?
+            .reply()?;
+        Ok(reply
+            .value32()
+            .map(Iterator::collect)
+            .filter(|words: &Vec<u32>| !words.is_empty()))
     }
 
     fn bytes(&self, window: u32, property: u32, kind: u32) -> Result<Option<Vec<u8>>, XError> {
-        let reply = self.conn.get_property(false, window, property, kind, 0, 4096)?.reply()?;
+        let reply = self
+            .conn
+            .get_property(false, window, property, kind, 0, 4096)?
+            .reply()?;
         Ok((!reply.value.is_empty()).then_some(reply.value))
     }
 
     fn title(&self, window: u32) -> Result<String, XError> {
-        let name = self.bytes(window, self.atom("_NET_WM_NAME")?, self.atom("UTF8_STRING")?)?;
+        let name = self.bytes(
+            window,
+            self.atom("_NET_WM_NAME")?,
+            self.atom("UTF8_STRING")?,
+        )?;
         let name = match name {
             Some(name) => Some(name),
             None => self.bytes(window, AtomEnum::WM_NAME.into(), AtomEnum::ANY.into())?,
         };
-        Ok(name.map(|value| String::from_utf8_lossy(&value).into_owned()).unwrap_or_default())
+        Ok(name
+            .map(|value| String::from_utf8_lossy(&value).into_owned())
+            .unwrap_or_default())
     }
 
     fn client(&self, xid: u32, active: Option<u32>) -> Result<Option<ClientWindow>, XError> {
@@ -64,7 +81,9 @@ impl X11Connection {
         let window = AtomEnum::WINDOW.into();
         let mut ids = match self.words(root, self.atom("_NET_CLIENT_LIST_STACKING")?, window)? {
             Some(ids) => ids,
-            None => self.words(root, self.atom("_NET_CLIENT_LIST")?, window)?.unwrap_or_default(),
+            None => self
+                .words(root, self.atom("_NET_CLIENT_LIST")?, window)?
+                .unwrap_or_default(),
         };
         ids.reverse();
         let active = self

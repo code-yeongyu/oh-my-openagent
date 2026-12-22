@@ -6,8 +6,10 @@ use omo_computer_core::backend::{
     refusing_capabilities, Backend, BackendResult, CaptureOptions, FrameBytes, Refusal, Target,
     WindowFilter, WindowList,
 };
-use omo_computer_core::capabilities::{Availability, Capabilities, CaptureCapability, CaptureRoute};
 use omo_computer_core::backend::{Delivered, Route, TaggedInput};
+use omo_computer_core::capabilities::{
+    Availability, Capabilities, CaptureCapability, CaptureRoute,
+};
 use omo_computer_core::error::{EngineCode, Reason};
 use omo_computer_core::observation::ImageMime;
 use omo_computer_core::results::DisplayInfo;
@@ -74,9 +76,9 @@ impl<S: XServer> Backend for X11Backend<S> {
         } else {
             CaptureRoute::RootCrop
         };
-        capabilities.display_count = capture
-            .displays()
-            .map_or(0, |displays| u32::try_from(displays.len()).unwrap_or(u32::MAX));
+        capabilities.display_count = capture.displays().map_or(0, |displays| {
+            u32::try_from(displays.len()).unwrap_or(u32::MAX)
+        });
         capabilities.capture = CaptureCapability {
             available: true,
             reason: None,
@@ -91,8 +93,16 @@ impl<S: XServer> Backend for X11Backend<S> {
 
     fn windows(&mut self, filter: &WindowFilter) -> BackendResult<WindowList> {
         let capture = self.capture.as_ref().ok_or_else(no_display)?;
-        let clients = capture.server().client_windows().map_err(|error| failed(&error))?;
-        Ok(list_windows(&clients, &capture.readings()?, filter, &process_facts))
+        let clients = capture
+            .server()
+            .client_windows()
+            .map_err(|error| failed(&error))?;
+        Ok(list_windows(
+            &clients,
+            &capture.readings()?,
+            filter,
+            &process_facts,
+        ))
     }
 
     fn displays(&mut self) -> BackendResult<Vec<DisplayInfo>> {
@@ -106,7 +116,11 @@ impl<S: XServer> Backend for X11Backend<S> {
     }
 
     fn capture(&mut self, target: &Target, options: &CaptureOptions) -> BackendResult<FrameBytes> {
-        let frame = self.capture.as_ref().ok_or_else(no_display)?.capture_frame(target, options)?;
+        let frame = self
+            .capture
+            .as_ref()
+            .ok_or_else(no_display)?
+            .capture_frame(target, options)?;
         let bytes = png(&frame.image).map_err(|error| failed(&error))?;
         Ok(FrameBytes {
             width: frame.image.width(),
@@ -141,17 +155,31 @@ mod tests {
         let mut backend = X11Backend::from_env(None, None);
         assert_eq!(backend.display_server(), "none");
         let ruled = Refusal::new(EngineCode::Internal, Reason::NoDisplayServer);
-        assert_eq!(backend.capture(&Target::Desktop, &options()).unwrap_err(), ruled);
+        assert_eq!(
+            backend.capture(&Target::Desktop, &options()).unwrap_err(),
+            ruled
+        );
         assert_eq!(backend.displays().unwrap_err(), ruled);
-        assert_eq!(backend.windows(&WindowFilter::default()).unwrap_err(), ruled);
+        assert_eq!(
+            backend.windows(&WindowFilter::default()).unwrap_err(),
+            ruled
+        );
         let input = TaggedInput {
             event: omo_computer_core::backend::InputEvent::Text("x".into()),
             tag: 1,
         };
-        assert_eq!(backend.post_input(&input, Route::ForegroundHid).unwrap_err(), ruled);
+        assert_eq!(
+            backend
+                .post_input(&input, Route::ForegroundHid)
+                .unwrap_err(),
+            ruled
+        );
         let mut empty = X11Backend::from_env(Some(""), None);
         assert_eq!(empty.display_server(), "none");
-        assert_eq!(empty.capture(&Target::Desktop, &options()).unwrap_err(), ruled);
+        assert_eq!(
+            empty.capture(&Target::Desktop, &options()).unwrap_err(),
+            ruled
+        );
     }
 
     #[test]
@@ -181,7 +209,9 @@ mod tests {
             GREEN,
         );
         let mut backend = X11Backend::with_capture(Some(X11Capture::new(server, None)));
-        let frame = backend.capture(&Target::Window("9".into()), &options()).expect("frame");
+        let frame = backend
+            .capture(&Target::Window("9".into()), &options())
+            .expect("frame");
         assert_eq!((frame.width, frame.height), (50, 40));
         assert_eq!(frame.mime, ImageMime::Png);
         assert!(frame.bytes.starts_with(b"\x89PNG"));

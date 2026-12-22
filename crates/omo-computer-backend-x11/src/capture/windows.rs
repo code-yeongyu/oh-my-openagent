@@ -51,10 +51,16 @@ fn matches(filter: &WindowFilter, client: &ClientWindow) -> bool {
     app && title && pid
 }
 
-fn monitor_of<'a>(readings: &'a [MonitorReading], client: &ClientWindow) -> Option<&'a MonitorReading> {
+fn monitor_of<'a>(
+    readings: &'a [MonitorReading],
+    client: &ClientWindow,
+) -> Option<&'a MonitorReading> {
     let rect = client.placement.rect;
     let half = |extent: u32| i32::try_from(extent / 2).unwrap_or(i32::MAX);
-    let (x, y) = (rect.x.saturating_add(half(rect.width)), rect.y.saturating_add(half(rect.height)));
+    let (x, y) = (
+        rect.x.saturating_add(half(rect.width)),
+        rect.y.saturating_add(half(rect.height)),
+    );
     readings
         .iter()
         .find(|reading| reading.monitor.rect.contains(x, y))
@@ -92,7 +98,9 @@ fn info(
             width: f64::from(rect.width) / scale,
             height: f64::from(rect.height) / scale,
         },
-        display: monitor.map(|reading| display_id(&reading.monitor)).unwrap_or_default(),
+        display: monitor
+            .map(|reading| display_id(&reading.monitor))
+            .unwrap_or_default(),
         focused: client.focused,
         is_on_screen: client.placement.viewable && !client.placement.minimized && on_screen,
         space: client.desktop.map(|desktop| desktop.to_string()),
@@ -108,7 +116,10 @@ fn info(
 fn overlaps(a: super::server::PixelRect, b: super::server::PixelRect) -> bool {
     let right = |r: super::server::PixelRect| i64::from(r.x) + i64::from(r.width);
     let bottom = |r: super::server::PixelRect| i64::from(r.y) + i64::from(r.height);
-    i64::from(a.x) < right(b) && i64::from(b.x) < right(a) && i64::from(a.y) < bottom(b) && i64::from(b.y) < bottom(a)
+    i64::from(a.x) < right(b)
+        && i64::from(b.x) < right(a)
+        && i64::from(a.y) < bottom(b)
+        && i64::from(b.y) < bottom(a)
 }
 
 /// The filtered listing; `z` counts every client, so it is the stacking index.
@@ -163,10 +174,22 @@ mod tests {
 
     #[test]
     fn windows_carry_identity_scale_and_list_minimized() {
-        let server = FakeX::two_screens().with_window(5, PixelRect { x: 0, y: 0, width: 10, height: 10 }, GREEN);
+        let server = FakeX::two_screens().with_window(
+            5,
+            PixelRect {
+                x: 0,
+                y: 0,
+                width: 10,
+                height: 10,
+            },
+            GREEN,
+        );
         let readings = monitors::read(&server, None).expect("monitors");
         let clients = [client(2, "top", false), client(3, "hidden", true)];
-        let facts = |_| ProcessFacts { start: 777, elevated: false };
+        let facts = |_| ProcessFacts {
+            start: 777,
+            elevated: false,
+        };
         let list = list_windows(&clients, &readings, &WindowFilter::default(), &facts);
         assert_eq!(list.windows.len(), 2);
         let top = &list.windows[0];

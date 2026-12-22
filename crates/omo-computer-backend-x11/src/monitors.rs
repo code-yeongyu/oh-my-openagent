@@ -64,7 +64,11 @@ fn physical_scale(monitor: &Monitor) -> Option<f64> {
 
 /// The scale of `monitor` and its source.
 #[must_use]
-pub fn scale_of(monitor: &Monitor, resources: Option<&str>, gdk: Option<&str>) -> (f64, ScaleSource) {
+pub fn scale_of(
+    monitor: &Monitor,
+    resources: Option<&str>,
+    gdk: Option<&str>,
+) -> (f64, ScaleSource) {
     if let Some(dpi) = resources.and_then(xft_dpi) {
         return (dpi / BASE_DPI, ScaleSource::XftDpi);
     }

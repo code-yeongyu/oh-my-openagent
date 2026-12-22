@@ -78,7 +78,10 @@ mod tests {
         let server = FakeX::single(400, 200).with_resources("Xft.dpi: 192\n");
         let readings = monitors::read(&server, None).expect("monitors");
         let display = display_info(&readings[0]);
-        assert_eq!((display.bounds.width, display.bounds.height), (200.0, 100.0));
+        assert_eq!(
+            (display.bounds.width, display.bounds.height),
+            (200.0, 100.0)
+        );
         assert!((display.scale - 2.0).abs() < f64::EPSILON);
     }
 

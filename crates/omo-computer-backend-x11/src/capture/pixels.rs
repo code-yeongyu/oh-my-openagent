@@ -38,7 +38,9 @@ fn pixel_value(bytes: &[u8], msb_first: bool) -> u32 {
 pub fn decode(image: &ZImage) -> Result<RgbaImage, XError> {
     let bits = usize::from(image.bits_per_pixel);
     if !matches!(bits, 16 | 24 | 32) {
-        return Err(XError(format!("unsupported ZPixmap of {bits} bits per pixel")));
+        return Err(XError(format!(
+            "unsupported ZPixmap of {bits} bits per pixel"
+        )));
     }
     let pad = usize::from(image.scanline_pad.max(8));
     let width = usize::try_from(image.width).map_err(|_| XError("image too wide".into()))?;
@@ -56,7 +58,12 @@ pub fn decode(image: &ZImage) -> Result<RgbaImage, XError> {
     Ok(RgbaImage::from_fn(image.width, image.height, |x, y| {
         let start = y as usize * stride + x as usize * step;
         let value = pixel_value(&image.data[start..start + step], image.msb_first);
-        Rgba([channel(value, red), channel(value, green), channel(value, blue), u8::MAX])
+        Rgba([
+            channel(value, red),
+            channel(value, green),
+            channel(value, blue),
+            u8::MAX,
+        ])
     }))
 }
 

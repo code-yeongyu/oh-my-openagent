@@ -15,8 +15,8 @@ use x11rb::rust_connection::RustConnection;
 
 use super::damage_wait::{DamageWait, DamageWatch};
 use super::server::{
-    ChannelMasks, ClientWindow, CursorImage, Monitor, PixelRect, PixmapRead, Screen, WindowPlacement, XError,
-    XServer, ZImage,
+    ChannelMasks, ClientWindow, CursorImage, Monitor, PixelRect, PixmapRead, Screen,
+    WindowPlacement, XError, XServer, ZImage,
 };
 
 const DAMAGE_WAIT: Duration = Duration::from_millis(100);
@@ -63,15 +63,28 @@ impl X11Connection {
     /// The display cannot be reached.
     pub fn connect(display: &str) -> Result<Self, XError> {
         let (conn, screen_index) = x11rb::connect(Some(display))?;
-        let present = |name: &'static str| conn.extension_information(name).ok().flatten().is_some();
+        let present =
+            |name: &'static str| conn.extension_information(name).ok().flatten().is_some();
         let composite = present(composite::X11_EXTENSION_NAME)
-            && conn.composite_query_version(0, 4).map(|c| c.reply().is_ok()).unwrap_or(false);
+            && conn
+                .composite_query_version(0, 4)
+                .map(|c| c.reply().is_ok())
+                .unwrap_or(false);
         let xfixes = present(xfixes::X11_EXTENSION_NAME)
-            && conn.xfixes_query_version(4, 0).map(|c| c.reply().is_ok()).unwrap_or(false);
+            && conn
+                .xfixes_query_version(4, 0)
+                .map(|c| c.reply().is_ok())
+                .unwrap_or(false);
         let damage = present(damage::X11_EXTENSION_NAME)
-            && conn.damage_query_version(1, 1).map(|c| c.reply().is_ok()).unwrap_or(false);
+            && conn
+                .damage_query_version(1, 1)
+                .map(|c| c.reply().is_ok())
+                .unwrap_or(false);
         let randr = present(randr::X11_EXTENSION_NAME)
-            && conn.randr_query_version(1, 5).map(|c| c.reply().is_ok()).unwrap_or(false);
+            && conn
+                .randr_query_version(1, 5)
+                .map(|c| c.reply().is_ok())
+                .unwrap_or(false);
         Ok(Self {
             conn,
             screen_index,
@@ -108,7 +121,14 @@ impl X11Connection {
             )
     }
 
-    fn zimage(&self, depth: u8, visual: u32, width: u32, height: u32, data: Vec<u8>) -> Result<ZImage, XError> {
+    fn zimage(
+        &self,
+        depth: u8,
+        visual: u32,
+        width: u32,
+        height: u32,
+        data: Vec<u8>,
+    ) -> Result<ZImage, XError> {
         let setup = self.conn.setup();
         let format = setup
             .pixmap_formats
@@ -132,14 +152,22 @@ impl X11Connection {
 
     fn iconic(&self, window: u32) -> Result<bool, XError> {
         let wm_state = self.atom("WM_STATE")?;
-        let state = self.conn.get_property(false, window, wm_state, wm_state, 0, 2)?.reply()?;
+        let state = self
+            .conn
+            .get_property(false, window, wm_state, wm_state, 0, 2)?
+            .reply()?;
         if state.value32().and_then(|mut values| values.next()) == Some(ICONIC_STATE) {
             return Ok(true);
         }
         let net_state = self.atom("_NET_WM_STATE")?;
         let hidden = self.atom("_NET_WM_STATE_HIDDEN")?;
-        let states = self.conn.get_property(false, window, net_state, AtomEnum::ATOM, 0, 64)?.reply()?;
-        Ok(states.value32().is_some_and(|mut values| values.any(|atom| atom == hidden)))
+        let states = self
+            .conn
+            .get_property(false, window, net_state, AtomEnum::ATOM, 0, 64)?
+            .reply()?;
+        Ok(states
+            .value32()
+            .is_some_and(|mut values| values.any(|atom| atom == hidden)))
     }
 
     /// Whether the client repainted before the deadline: only a notify after the `ClearArea`'s
@@ -162,16 +190,22 @@ impl X11Connection {
     fn read_pixmap(&self, window: u32, placement: &WindowPlacement) -> Result<PixmapRead, XError> {
         let damage_id = if self.damage {
             let id = self.conn.generate_id()?;
-            self.conn.damage_create(id, window, damage::ReportLevel::RAW_RECTANGLES)?.check()?;
+            self.conn
+                .damage_create(id, window, damage::ReportLevel::RAW_RECTANGLES)?
+                .check()?;
             Some(id)
         } else {
             None
         };
-        let clear = self.conn.clear_area(true, window, 0, 0, 0, 0)?.sequence_number();
+        let clear = self
+            .conn
+            .clear_area(true, window, 0, 0, 0, 0)?
+            .sequence_number();
         // The round trip right behind the ClearArea: every event generated after it carries a
         // later sequence number than the ClearArea's own.
         self.conn.get_input_focus()?.reply()?;
-        let watch = DamageWatch::new(u16::try_from(clear & u64::from(u16::MAX)).unwrap_or_default());
+        let watch =
+            DamageWatch::new(u16::try_from(clear & u64::from(u16::MAX)).unwrap_or_default());
         let repainted = match damage_id {
             Some(id) => self.wait_damage(id, watch)?,
             None => false,
@@ -183,7 +217,10 @@ impl X11Connection {
             return Ok(PixmapRead::NotRepainted);
         }
         let pixmap = self.conn.generate_id()?;
-        let named = self.conn.composite_name_window_pixmap(window, pixmap)?.check();
+        let named = self
+            .conn
+            .composite_name_window_pixmap(window, pixmap)?
+            .check();
         let pixmap_named = named.is_ok();
         let read = match named {
             Err(error) if is_x11_error(&error) => Ok(PixmapRead::Unmapped),
@@ -201,10 +238,21 @@ impl X11Connection {
 
     fn pixmap_image(&self, pixmap: u32, placement: &WindowPlacement) -> Result<PixmapRead, XError> {
         let border = coordinate(i32::try_from(placement.border).unwrap_or(i32::MAX))?;
-        let (width, height) = (extent(placement.rect.width)?, extent(placement.rect.height)?);
+        let (width, height) = (
+            extent(placement.rect.width)?,
+            extent(placement.rect.height)?,
+        );
         let reply = self
             .conn
-            .get_image(ImageFormat::Z_PIXMAP, pixmap, border, border, width, height, u32::MAX)?
+            .get_image(
+                ImageFormat::Z_PIXMAP,
+                pixmap,
+                border,
+                border,
+                width,
+                height,
+                u32::MAX,
+            )?
             .reply();
         match reply {
             Ok(image) => Ok(PixmapRead::Image(self.zimage(
@@ -266,7 +314,14 @@ impl XServer for X11Connection {
     fn resource_manager(&self) -> Result<Option<String>, XError> {
         let reply = self
             .conn
-            .get_property(false, self.root(), AtomEnum::RESOURCE_MANAGER, AtomEnum::STRING, 0, 1 << 20)?
+            .get_property(
+                false,
+                self.root(),
+                AtomEnum::RESOURCE_MANAGER,
+                AtomEnum::STRING,
+                0,
+                1 << 20,
+            )?
             .reply()?;
         Ok((!reply.value.is_empty()).then(|| String::from_utf8_lossy(&reply.value).into_owned()))
     }
@@ -276,7 +331,15 @@ impl XServer for X11Connection {
         let (width, height) = (extent(rect.width)?, extent(rect.height)?);
         let reply = self
             .conn
-            .get_image(ImageFormat::Z_PIXMAP, self.root(), x, y, width, height, u32::MAX)?
+            .get_image(
+                ImageFormat::Z_PIXMAP,
+                self.root(),
+                x,
+                y,
+                width,
+                height,
+                u32::MAX,
+            )?
             .reply()?;
         let visual = self.conn.setup().roots[self.screen_index].root_visual;
         self.zimage(reply.depth, visual, rect.width, rect.height, reply.data)
@@ -289,7 +352,10 @@ impl XServer for X11Connection {
             Err(error) => return Err(error.into()),
         };
         let geometry = self.conn.get_geometry(window)?.reply()?;
-        let origin = self.conn.translate_coordinates(window, self.root(), 0, 0)?.reply()?;
+        let origin = self
+            .conn
+            .translate_coordinates(window, self.root(), 0, 0)?
+            .reply()?;
         Ok(Some(WindowPlacement {
             rect: PixelRect {
                 x: i32::from(origin.dst_x),
@@ -309,17 +375,27 @@ impl XServer for X11Connection {
         Ok(self.conn.get_selection_owner(selection)?.reply()?.owner != x11rb::NONE)
     }
 
-    fn window_pixmap(&self, window: u32, placement: &WindowPlacement) -> Result<PixmapRead, XError> {
+    fn window_pixmap(
+        &self,
+        window: u32,
+        placement: &WindowPlacement,
+    ) -> Result<PixmapRead, XError> {
         if !self.composite {
             return Ok(PixmapRead::RedirectRefused);
         }
-        match self.conn.composite_redirect_window(window, composite::Redirect::AUTOMATIC)?.check() {
+        match self
+            .conn
+            .composite_redirect_window(window, composite::Redirect::AUTOMATIC)?
+            .check()
+        {
             Ok(()) => {}
             Err(error) if is_x11_error(&error) => return Ok(PixmapRead::RedirectRefused),
             Err(error) => return Err(error.into()),
         }
         let read = self.read_pixmap(window, placement);
-        self.conn.composite_unredirect_window(window, composite::Redirect::AUTOMATIC)?.check()?;
+        self.conn
+            .composite_unredirect_window(window, composite::Redirect::AUTOMATIC)?
+            .check()?;
         read
     }
 
