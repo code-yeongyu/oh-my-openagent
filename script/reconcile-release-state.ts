@@ -3,9 +3,22 @@ import { appendFileSync, readFileSync, writeFileSync } from "node:fs"
 import { join } from "node:path"
 import { generateLanding, git, inspectStamp, resolve, verifyLanding } from "./release-state-generation.ts"
 import { type Candidate, type OpenLanding, type Plan, planLandings } from "./release-state-plan.ts"
+import { armAutoMerge, DEFAULT_HEAD_SYNC_DELAYS_MS } from "./release-state-pr-head-sync.ts"
 
-function outputFlag(name: "stale" | "work") {
-  const path = process.env.GITHUB_OUTPUT
+export type WriteOptions = {
+  readonly repo?: string
+  readonly cwd?: string
+  readonly env?: NodeJS.ProcessEnv
+  readonly sleep?: (ms: number) => Promise<void>
+  readonly headSyncDelaysMs?: readonly number[]
+}
+
+function defaultSleep(ms: number): Promise<void> {
+  return new Promise((resolve) => setTimeout(resolve, ms))
+}
+
+function outputFlag(name: "stale" | "work", env: NodeJS.ProcessEnv = process.env) {
+  const path = env.GITHUB_OUTPUT
   if (!path) throw new Error("missing GITHUB_OUTPUT")
   appendFileSync(path, `${name}=true\n`)
 }
@@ -61,15 +74,15 @@ function verify(dir: string, output: string) {
   writeFileSync(join(dir, "verified.json"), JSON.stringify({ plan, landing }))
 }
 
-function stale() {
+function stale(env: NodeJS.ProcessEnv = process.env) {
   console.log("Release-state lease moved. Recompute on the latest dev before writing.")
-  outputFlag("stale")
+  outputFlag("stale", env)
 }
 
-function matchesLease(plan: Plan, item: Candidate, expected = item.head) {
+function matchesLease(plan: Plan, item: Candidate, expected = item.head, runGit: (...args: string[]) => string = git) {
   const ref = `refs/heads/${item.branch}`
   const tag = `refs/tags/${item.tag}`
-  const rows = git("ls-remote", "origin", "refs/heads/dev", "refs/heads/master", ref, tag, `${tag}^{}`)
+  const rows = runGit("ls-remote", "origin", "refs/heads/dev", "refs/heads/master", ref, tag, `${tag}^{}`)
     .trim()
     .split("\n")
   const refs = new Map(
@@ -86,39 +99,46 @@ function matchesLease(plan: Plan, item: Candidate, expected = item.head) {
   )
 }
 
-function write(dir: string) {
+export async function write(dir: string, options: WriteOptions = {}): Promise<void> {
   const { plan, landing }: { plan: Plan; landing?: string } = JSON.parse(
     readFileSync(join(dir, "verified.json"), "utf8"),
   )
-  const repo = process.env.GITHUB_REPOSITORY
+  const env = options.env ?? process.env
+  const repo = options.repo ?? env.GITHUB_REPOSITORY
   if (!repo) throw new Error("missing GITHUB_REPOSITORY")
-  const gh = (...args: string[]) => execFileSync("gh", ["pr", ...args, "--repo", repo], { encoding: "utf8" }).trim()
+  const runGit = (...args: string[]) =>
+    execFileSync("git", args, { cwd: options.cwd, env, encoding: "utf8", maxBuffer: 64 * 1024 * 1024 })
+  const gh = (...args: string[]) =>
+    execFileSync("gh", ["pr", ...args, "--repo", repo], { cwd: options.cwd, env, encoding: "utf8" }).trim()
+  const onStale = () => stale(env)
+  const checkLease = (candidate: Candidate, expected = candidate.head) =>
+    matchesLease(plan, candidate, expected, runGit)
   for (const item of [...plan.pause, ...plan.close]) {
-    if (!matchesLease(plan, item)) return stale()
+    if (!checkLease(item)) return onStale()
     if (item.armed) gh("merge", String(item.number), "--disable-auto")
     if ("reason" in item && typeof item.reason === "string") {
-      if (!matchesLease(plan, item)) return stale()
+      if (!checkLease(item)) return onStale()
       gh("close", String(item.number), "--comment", item.reason)
     }
   }
   const item = plan.selected
   if (!item || !landing) return
-  if (!matchesLease(plan, item)) return stale()
+  if (!checkLease(item)) return onStale()
   const { branch, head, tag } = item
   if (landing !== head) {
     if (item.armed) {
       gh("merge", String(item.number), "--disable-auto")
-      if (!matchesLease(plan, item)) return stale()
+      if (!checkLease(item)) return onStale()
     }
     const ref = `refs/heads/${branch}`
     try {
-      git("push", `--force-with-lease=${ref}:${head}`, "origin", `${landing}:${ref}`)
+      runGit("push", `--force-with-lease=${ref}:${head}`, "origin", `${landing}:${ref}`)
     } catch (error) {
-      if (!matchesLease(plan, item)) return stale()
+      if (!checkLease(item)) return onStale()
       throw error
     }
   }
-  if (!matchesLease(plan, item, landing)) return stale()
+  if (!checkLease(item, landing)) return onStale()
   const number =
     item.number ??
     Number(
@@ -138,14 +158,24 @@ function write(dir: string) {
     )
   if (!Number.isSafeInteger(number) || number < 1) throw new Error(`missing PR number for ${branch}`)
   if (!item.armed || head !== landing) {
-    if (!matchesLease(plan, item, landing)) return stale()
-    gh("merge", String(number), "--merge", "--auto", "--match-head-commit", landing, "--delete-branch=false")
+    const armed = await armAutoMerge({
+      prNumber: number,
+      landing,
+      gh,
+      matchesLease: () => checkLease(item, landing),
+      onStale,
+      sleep: options.sleep ?? defaultSleep,
+      delaysMs: options.headSyncDelaysMs ?? DEFAULT_HEAD_SYNC_DELAYS_MS,
+    })
+    if (!armed) return
   }
   console.log(`Release-state PR #${number}: ${tag} on ${plan.base} at ${landing}.`)
 }
 
-const [operation, dir, output] = process.argv.slice(2)
-if (operation === "generate") generate(dir, output)
-else if (operation === "verify") verify(dir, output)
-else if (operation === "write") write(dir)
-else throw new Error("expected generate, verify or write")
+if (import.meta.main) {
+  const [operation, dir, output] = process.argv.slice(2)
+  if (operation === "generate") generate(dir, output)
+  else if (operation === "verify") verify(dir, output)
+  else if (operation === "write") await write(dir)
+  else throw new Error("expected generate, verify or write")
+}

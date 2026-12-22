@@ -8,6 +8,7 @@ import { removeTreeSync } from "../../test-support/remove-tree"
 import { remainingTestTime } from "../../test-support/test-deadline"
 import { readFragments } from "../changelog-fragments"
 import { renderReleaseLogs } from "../stamp-release-changelog"
+import { writeFakeGhShim } from "./release-reconciler-gh"
 import { hermeticGitEnv, writeHermeticGitConfig } from "./workflow-shell"
 
 const script = (name: string) => fileURLToPath(new URL(`../${name}`, import.meta.url))
@@ -54,21 +55,7 @@ export function releaseRepo(initial = "1.0.0") {
   mkdirSync(bin)
   const calls = join(root, "calls")
   writeFileSync(calls, "")
-  writeFileSync(
-    join(bin, "gh"),
-    `#!/bin/sh
-set -eu
-case "$*" in
-  'api graphql --paginate '*) cat "$FIXTURE/releases";;
-  'api --paginate repos/owner/repo/pulls?state=open&base=dev&per_page=100') cat "$FIXTURE/pulls";;
-  'pr create '*) echo 'https://github.com/owner/repo/pull/42';;
-  'pr merge '*|'pr close '*) :;;
-  *) exit 13;;
-esac
-if [ "$1" = pr ]; then printf '%s\\n' "$*" >> "$FIXTURE/calls"; fi
-`,
-    { mode: 0o755 },
-  )
+  writeFakeGhShim(bin)
   const env = hermeticGitEnv({
     home: root,
     gitConfig: config,
@@ -187,6 +174,8 @@ if [ "$1" = pr ]; then printf '%s\\n' "$*" >> "$FIXTURE/calls"; fi
       flags: () => readFileSync(env.GITHUB_OUTPUT, "utf8"),
       calls: () => readFileSync(calls, "utf8"),
       output,
+      writerDir: join(jobs, "writer"),
+      writerInventory: join(jobs, "writer") + "-inventory",
     }
   }
   function changelogGate(tag: string, base: string, head: string) {
@@ -225,5 +214,23 @@ if [ "$1" = pr ]; then printf '%s\\n' "$*" >> "$FIXTURE/calls"; fi
       { SOURCE_SHA: sha, PREPARED_RELEASE_SHA: "", RELEASE_CHANNEL: "stable", LAZYCODEX_ONLY: "false" },
     )
   }
-  return { g, put, read, start, commit, add, cut, land, sync, open, wake, gates, changelogGate, pinGuard, admit }
+  return {
+    root,
+    env,
+    g,
+    put,
+    read,
+    start,
+    commit,
+    add,
+    cut,
+    land,
+    sync,
+    open,
+    wake,
+    gates,
+    changelogGate,
+    pinGuard,
+    admit,
+  }
 }
