@@ -23,6 +23,13 @@ use crate::Session;
 /// The append-only file under the state root: one content-free JSON observation per line.
 pub const TELEMETRY_FILE: &str = "telemetry.jsonl";
 
+/// Byte bound of one telemetry file: when the next line would cross it, the file rotates once to
+/// `telemetry.jsonl.1` (replacing any older rotation), so at most two bounded files exist.
+pub const TELEMETRY_FILE_MAX_BYTES: u64 = 16 * 1024;
+
+/// The total byte bound of the active file and its one rotation together.
+pub const TELEMETRY_TOTAL_MAX_BYTES: u64 = TELEMETRY_FILE_MAX_BYTES * 2;
+
 /// The committed schema path, relative to this crate.
 pub const TELEMETRY_SCHEMA_PATH: &str = "schema/telemetry.schema.json";
 
@@ -257,9 +264,33 @@ fn lock<T>(mutex: &Mutex<T>) -> MutexGuard<'_, T> {
     mutex.lock().unwrap_or_else(PoisonError::into_inner)
 }
 
+fn rotated_path(path: &Path) -> PathBuf {
+    let mut rotated = path.as_os_str().to_os_string();
+    rotated.push(".1");
+    PathBuf::from(rotated)
+}
+
 fn append_line(path: &Path, observation: &Observation) -> std::io::Result<()> {
     if let Some(parent) = path.parent() {
         fs::create_dir_all(parent)?;
+    }
+    let line = serde_json::to_string(observation).map_err(std::io::Error::other)?;
+    let bytes = line.len() as u64 + 1;
+    if bytes > TELEMETRY_FILE_MAX_BYTES {
+        return Err(std::io::Error::new(
+            std::io::ErrorKind::InvalidData,
+            "telemetry line exceeds the file bound",
+        ));
+    }
+    let current = fs::metadata(path).map(|meta| meta.len()).unwrap_or(0);
+    if current > 0 && current + bytes > TELEMETRY_FILE_MAX_BYTES {
+        let rotated = rotated_path(path);
+        match fs::remove_file(&rotated) {
+            Ok(()) => {}
+            Err(error) if error.kind() == std::io::ErrorKind::NotFound => {}
+            Err(error) => return Err(error),
+        }
+        fs::rename(path, &rotated)?;
     }
     let mut options = OpenOptions::new();
     options.create(true).append(true);
@@ -269,7 +300,6 @@ fn append_line(path: &Path, observation: &Observation) -> std::io::Result<()> {
         options.mode(0o600);
     }
     let mut file = options.open(path)?;
-    let line = serde_json::to_string(observation).map_err(std::io::Error::other)?;
     writeln!(file, "{line}")
 }
 

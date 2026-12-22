@@ -177,7 +177,40 @@ fn routes_and_escalations_are_observed_once_per_routed_call() {
     assert_eq!(rig.telemetry_text().lines().count(), 3);
 }
 
+mod file;
 mod schema;
+
+#[test]
+fn closing_a_session_emits_one_lease_end_for_a_held_lease() {
+    let rig = Rig::new();
+    let mut s = rig.open();
+    s.control_grant(params(json!({"reason": "qa"})));
+    s.control_acquire().expect("lease");
+    s.close();
+    assert_eq!(
+        s.drain_telemetry(),
+        [Observation::LeaseEnd {
+            reason: LeaseEndReason::Released
+        }]
+    );
+    assert_eq!(
+        rig.telemetry_text().lines().collect::<Vec<_>>(),
+        [r#"{"kind":"lease_end","reason":"released"}"#]
+    );
+}
+
+#[test]
+fn dropping_a_session_emits_one_lease_end_for_a_held_lease() {
+    let rig = Rig::new();
+    let mut s = rig.open();
+    s.control_grant(params(json!({"reason": "qa"})));
+    s.control_acquire().expect("lease");
+    drop(s);
+    assert_eq!(
+        rig.telemetry_text().lines().collect::<Vec<_>>(),
+        [r#"{"kind":"lease_end","reason":"released"}"#]
+    );
+}
 
 #[test]
 fn the_buffer_is_bounded_and_keeps_the_newest_observations() {

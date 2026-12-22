@@ -80,7 +80,7 @@ impl PresenceState {
     }
 
     /// The lease ended by the session's own release: the surface goes, nothing to report.
-    pub fn release(&mut self) {
+    fn release(&mut self) {
         if let Some(mut surface) = self.shown.take() {
             let _ = surface.hide();
         }
