@@ -1,5 +1,5 @@
 {
-  "workflowSha256": "611435fb5a986bc3874a9f6f67071d89d21c3e535b7cea2f673e11c31992b2de",
+  "workflowSha256": "325b1cbc0576f5f1614c3a2fbb31025c3825635607c0af2fb2e14f88595d5d93",
   "jobs": {
     "Lint ratchet": [
       "Run actions/checkout@v7",
@@ -34,6 +34,7 @@
       "Create the second local user for the DACL tests",
       "Run vendored lsp-daemon tests",
       "Prepare the Python kernel for the in-process child tests",
+      "Build the Rust targets the script tests use",
       "Run root test shard 2a with Windows telemetry",
       "Run root test shard 2b with Windows telemetry",
       "Upload Windows post-test telemetry",
@@ -51,6 +52,7 @@
       "Create the second local user for the DACL tests",
       "Run vendored lsp-daemon tests",
       "Prepare the Python kernel for the in-process child tests",
+      "Build the Rust targets the script tests use",
       "Run root test shard 2a with Windows telemetry",
       "Run root test shard 2b with Windows telemetry",
       "Upload Windows post-test telemetry",
