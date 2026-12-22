@@ -533,6 +533,17 @@
         "crates/omo-computer-backend-macos/src/guard/os/tap.rs"
       ],
       "description": "macOS input guard tap: withheld, repeated and released keys, Escape, a busy session, engine input after the end and a tap the system turned off"
+    },
+    {
+      "id": "computer-presence-renderer",
+      "spec": "specs/tla/computer-presence-renderer.tla.ts",
+      "watch": [
+        "crates/omo-computer-backend-macos/src/presence/mod.rs",
+        "crates/omo-computer-backend-macos/src/presence/client.rs",
+        "crates/omo-computer-backend-macos/src/presence/tests.rs",
+        "crates/omo-computer-backend-macos/native/omo-computer-presence-helper.m"
+      ],
+      "description": "macOS overlay lifecycle: helper retirement, acknowledged trace samples, lease border and display stills that never hide or hold the mark"
     }
   ]
 }

@@ -4,9 +4,9 @@ on:
   workflow_dispatch:
     inputs:
       probe:
-        description: "spaces: synthetic placement replay only; spaces-live: manual Spaces probe with sanitized TSV artifact only; space-placement: the macOS backend's Space placement on the Spaces fixture; off-space-capture: the macOS backend's capture of a window on another Space; ax-press-off-space: its accessibility press on another desktop, under the disturbance sentinel; lease-space-visit: the Spaces probe, then the macOS backend's visit to another Space and back; input-guard: real keys and clicks against the lease input guard; live: existing live probe suite"
+        description: "spaces: synthetic placement replay only; spaces-live: manual Spaces probe with sanitized TSV artifact only; space-placement: the macOS backend's Space placement on the Spaces fixture; off-space-capture: the macOS backend's capture of a window on another Space; ax-press-off-space: its accessibility press on another desktop, under the disturbance sentinel; lease-space-visit: the Spaces probe, then the macOS backend's visit to another Space and back; input-guard: real keys and clicks against the lease input guard; presence: the overlay's cursor glide; live: existing live probe suite"
         type: choice
-        options: [live, spaces, spaces-live, space-placement, off-space-capture, ax-press-off-space, lease-space-visit, input-guard]
+        options: [live, spaces, spaces-live, space-placement, off-space-capture, ax-press-off-space, lease-space-visit, input-guard, presence]
         default: live
         required: true
   pull_request:
@@ -216,6 +216,20 @@ jobs:
           } >>"$GITHUB_STEP_SUMMARY"
           test "$(grep -oE 'ROW[[:space:]].*' "$out/log" | wc -l)" -eq 2 || status=1
           exit "$status"
+
+      - name: Glide the overlay under live capture
+        if: inputs.probe == 'presence'
+        env:
+          PROBE_IMAGE: ${{ matrix.os }}
+        run: bun script/qa/computer/presence/macos-cursor-glide.ts --out "$RUNNER_TEMP/cursor-glide"
+
+      - name: Upload cursor-glide rows and samples
+        if: always() && inputs.probe == 'presence'
+        uses: actions/upload-artifact@v7
+        with:
+          name: cursor-glide-${{ matrix.os }}
+          path: ${{ runner.temp }}/cursor-glide
+          if-no-files-found: error
 
       - name: Probe live accessibility, input and capture
         if: inputs.probe == 'live'

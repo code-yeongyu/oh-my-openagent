@@ -12,4 +12,5 @@ pub mod foreground;
 pub mod guard;
 pub mod keys;
 pub mod permissions;
+pub mod presence;
 pub mod pointer;
