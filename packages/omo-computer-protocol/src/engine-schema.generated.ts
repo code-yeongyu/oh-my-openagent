@@ -2,7 +2,7 @@
 // Do not edit by hand; run `bun run --cwd packages/omo-computer-protocol generate`.
 
 /** sha256 of the schema file this module was generated from; the schema-drift test compares it. */
-export const SCHEMA_SHA256 = "4380e2b878b7c7dfcc65e64fb9941df1d3caaaeaf1bbc776d07bc4cdd6ec1858" as const
+export const SCHEMA_SHA256 = "7989ae5b9619dd61213cfa2da99bc388b1deea2e83e709e4358c621ff4626642" as const
 
 /** The wire protocol version `engine.hello` reports. */
 export const PROTOCOL_VERSION = "1" as const
@@ -58,6 +58,8 @@ export const METHODS = [
 	{ name: "menu.select", effect: "exec", exposure: "public" },
 	{ name: "apps.open", effect: "exec", exposure: "public" },
 	{ name: "apps.quit", effect: "exec", exposure: "public" },
+	{ name: "apps.get", effect: "exec", exposure: "public" },
+	{ name: "apps.release", effect: "read", exposure: "hostOnly(session)" },
 	{ name: "window.raise", effect: "exec", exposure: "public" },
 	{ name: "window.activate", effect: "exec", exposure: "public" },
 	{ name: "window.setFrame", effect: "exec", exposure: "public" },
@@ -413,6 +415,14 @@ export type AdvanceClockParams = {
 	ms: number
 }
 
+export type AppHandle = {
+	id: string
+	window: WindowInfo
+	reused: boolean
+	launch?: ActionReport | null
+	observation: Observation
+}
+
 export type AppInfo = {
 	appKey: string
 	name: string
@@ -434,6 +444,13 @@ export type AppScopeMode = "list" | "off"
 
 export type AppSource = "running" | "xdg_entry" | "app_paths" | "start_menu" | "apps_folder" | "launch_services"
 
+export type AppsGetParams = {
+	name: string
+	window?: string | null
+	callId?: string | null
+	runGeneration?: number | null
+}
+
 export type AppsOpenParams = {
 	target: string
 	activate?: boolean | null
@@ -450,6 +467,10 @@ export type AppsQuitParams = {
 	callId?: string | null
 	runGeneration?: number | null
 	observeAfter?: ObserveOptions | null
+}
+
+export type AppsReleaseParams = {
+	callId: string
 }
 
 export type AttachVia = "direct" | "launcher_proxy"
@@ -1758,6 +1779,8 @@ export type MethodParams = {
 	"menu.select": MenuSelectParams
 	"apps.open": AppsOpenParams
 	"apps.quit": AppsQuitParams
+	"apps.get": AppsGetParams
+	"apps.release": AppsReleaseParams
 	"window.raise": WindowParams
 	"window.activate": WindowParams
 	"window.setFrame": WindowFrameParams
@@ -1831,6 +1854,8 @@ export type MethodResults = {
 	"menu.select": ExecReply
 	"apps.open": ExecReply
 	"apps.quit": ExecReply
+	"apps.get": AppHandle
+	"apps.release": null
 	"window.raise": ExecReply
 	"window.activate": ExecReply
 	"window.setFrame": ExecReply

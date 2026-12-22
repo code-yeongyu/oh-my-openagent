@@ -172,7 +172,7 @@ impl Reservations {
         })
     }
 
-    fn mine(&self, token: &SessionToken, window: &str) -> bool {
+    pub(crate) fn mine(&self, token: &SessionToken, window: &str) -> bool {
         self.record(token, window)
             .is_some_and(|r| r.holder == *token.holder())
     }

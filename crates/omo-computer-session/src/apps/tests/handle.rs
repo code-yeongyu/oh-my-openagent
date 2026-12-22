@@ -1,0 +1,196 @@
+//! What ends a handle, and what giving one back frees.
+
+use super::*;
+
+/// Each change ends the handle for good, and nothing sent through it reaches the desktop.
+#[test]
+fn a_changed_app_window_or_permission_ends_the_handle() {
+    type Change = fn(&mut Session);
+    let replaced = json!({ "identity_changes": [{ "after_call": "click", "nth": 1,
+        "window": "101", "new_pid": 9999, "new_processStart": 5 }] });
+    let closed = json!({ "target_exit": [{ "after_call": "click", "nth": 1, "window": "101" }] });
+    let press: Change = |session| {
+        session.capture_frame("101", true, None).expect("a frame");
+        session
+            .click(params(json!({ "target": "101", "x": 3, "y": 4 })))
+            .map(drop)
+            .unwrap_or_default();
+    };
+    let cases: [(&str, Value, Change, EngineCode, Option<Reason>); 6] = [
+        (
+            "replaced",
+            replaced,
+            press,
+            EngineCode::WindowNotFound,
+            Some(Reason::IdentityChanged),
+        ),
+        ("closed", closed, press, EngineCode::WindowNotFound, None),
+        (
+            "granted",
+            json!({}),
+            |session| {
+                session.control_grant(params(json!({ "reason": "test" })));
+            },
+            EngineCode::ControlRequired,
+            Some(Reason::AuthorityChanged),
+        ),
+        (
+            "another app stopped",
+            json!({}),
+            |session| {
+                session.stop_app(&crate::consent::AppTarget {
+                    app_key: "Mail".to_owned(),
+                    bound: crate::consent::BoundIdentity::new(None, None),
+                });
+            },
+            EngineCode::ControlRequired,
+            Some(Reason::AuthorityChanged),
+        ),
+        (
+            "new user message",
+            json!({}),
+            Session::user_message,
+            EngineCode::ControlRequired,
+            Some(Reason::AuthorityChanged),
+        ),
+        (
+            "stopped",
+            json!({}),
+            |session| {
+                session.stop_path_stop(params(json!({ "source": "user" })));
+            },
+            EngineCode::ControlRequired,
+            Some(Reason::AuthorityChanged),
+        ),
+    ];
+    for (name, extra, change, code, reason) in cases {
+        let mut desk = desk(&extra, None);
+        let app = desk.get(json!({ "name": "Notes" })).expect(name);
+        change(&mut desk.session);
+        let before = desk.effects();
+        for _ in 0..2 {
+            let refused = desk.type_on(&app.id).expect_err(name);
+            assert_eq!(why(&refused), (code, reason), "{name}");
+        }
+        assert_eq!(desk.effects(), before, "{name}");
+    }
+}
+
+#[test]
+fn a_refused_handle_stays_refused_when_its_window_comes_back() {
+    let swap = |nth: u32, pid: u32, start: u64| {
+        json!({ "after_call": "windows", "nth": nth,
+        "window": "101", "new_pid": pid, "new_processStart": start })
+    };
+    // The listings around the swap are counted first, so the changes land between two uses.
+    let mut count = desk(&json!({}), None);
+    count.get(json!({ "name": "Notes" })).expect("handle");
+    let listings = count.fake.calls(FakeMethod::Windows);
+    let mut desk = desk(
+        &json!({ "identity_changes": [swap(listings, 9999, 5), swap(listings + 1, 4242, 0)] }),
+        None,
+    );
+    let app = desk.get(json!({ "name": "Notes" })).expect("handle");
+    for _ in 0..2 {
+        let refused = desk.type_on(&app.id).expect_err("refused");
+        assert_eq!(why(&refused).1, Some(Reason::IdentityChanged));
+    }
+    desk.type_on("101").expect("the window itself is back");
+}
+
+#[test]
+fn a_reopened_session_knows_no_earlier_handle() {
+    let mut desk = desk(&json!({}), None);
+    let app = desk.get(json!({ "name": "Notes" })).expect("handle");
+    desk.session
+        .open(params(json!({ "reportMode": "object" })))
+        .expect("open again");
+    let refused = desk.type_on(&app.id).expect_err("refused");
+    assert_eq!(why(&refused), (EngineCode::InvalidTarget, None));
+}
+
+#[test]
+fn a_revoked_grant_ends_a_handle_that_was_given_out_under_it() {
+    let mut desk = desk(&json!({}), None);
+    desk.session
+        .control_grant(params(json!({ "reason": "test" })));
+    let app = desk.get(json!({ "name": "Notes" })).expect("handle");
+    desk.session.control_revoke();
+    let refused = desk.type_on(&app.id).expect_err("refused");
+    assert_eq!(why(&refused).1, Some(Reason::AuthorityChanged));
+    assert_eq!(desk.effects(), Vec::<String>::new());
+}
+
+/// The app is replaced right after the request bound its handle, while the funnel admits it.
+#[test]
+fn an_app_replaced_during_the_call_receives_nothing() {
+    let mut count = desk(&json!({}), None);
+    count.get(json!({ "name": "Notes" })).expect("handle");
+    let bind = count.fake.calls(FakeMethod::Windows) + 1;
+    let mut desk = desk(
+        &json!({ "identity_changes": [{ "after_call": "windows", "nth": bind,
+            "window": "101", "new_pid": 9999, "new_processStart": 5 }] }),
+        None,
+    );
+    let app = desk.get(json!({ "name": "Notes" })).expect("handle");
+    let refused = desk.type_on(&app.id).expect_err("refused");
+    assert_eq!(
+        why(&refused),
+        (EngineCode::WindowNotFound, Some(Reason::IdentityChanged))
+    );
+    assert_eq!(desk.effects(), Vec::<String>::new());
+}
+
+#[test]
+fn a_handle_ends_with_its_turn_and_is_never_a_window_of_another_session() {
+    let mut first = desk(&json!({}), None);
+    let app = first
+        .get(json!({ "name": "Notes", "runGeneration": 1 }))
+        .expect("handle");
+    let next = first
+        .get(json!({ "name": "Notes", "runGeneration": 2 }))
+        .expect("handle");
+    assert_ne!(app.id, next.id);
+    assert!(!next.reused);
+    let mut second = desk(&json!({}), None);
+    for refused in [first.type_on(&app.id), second.type_on(&next.id)] {
+        assert_eq!(
+            why(&refused.expect_err("refused")),
+            (EngineCode::InvalidTarget, None)
+        );
+    }
+}
+
+#[test]
+fn a_released_call_leaves_no_handle_and_frees_the_window_for_another_session() {
+    let root = tempfile::tempdir().expect("root");
+    let mut first = desk(&json!({}), Some(root.path()));
+    let mut second = desk(&json!({}), Some(root.path()));
+    let app = first
+        .get(json!({ "name": "Notes", "callId": "a" }))
+        .expect("handle");
+    let busy = second
+        .get(json!({ "name": "Notes" }))
+        .expect_err("reserved");
+    assert_eq!(why(&busy), (EngineCode::InputBusy, Some(Reason::Window)));
+
+    first.session.release_app("a");
+    assert_eq!(
+        why(&first.type_on(&app.id).expect_err("gone")).0,
+        EngineCode::InvalidTarget
+    );
+    second.get(json!({ "name": "Notes" })).expect("free again");
+}
+
+#[test]
+fn releasing_a_repeated_call_keeps_the_handle_its_first_caller_has() {
+    let mut desk = desk(&json!({}), None);
+    let app = desk
+        .get(json!({ "name": "Notes", "callId": "a" }))
+        .expect("handle");
+    desk.get(json!({ "name": "Notes", "callId": "b" }))
+        .expect("the same handle");
+    desk.session.release_app("b");
+    assert_eq!(desk.reserved(), Vec::<String>::new());
+    desk.type_on(&app.id).expect("still the first caller's");
+}
