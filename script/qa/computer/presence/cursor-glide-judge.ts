@@ -76,7 +76,9 @@ export function judge(glide: Glide): Row[] {
   const moving = during.length === STILLS && during.every((count) => count > 0)
   const passive =
     glide.panels.length > 0 && glide.panels.every((panel) => PROPERTIES.every((key) => panel[key] === true))
-  const desktop = clean ? "clean desktop before" : "session colour or no sample before the overlay"
+  const desktop = clean
+    ? "no new session colour before the overlay"
+    : "new session colour or no sample before the overlay"
   return [
     {
       question: "panel-properties",

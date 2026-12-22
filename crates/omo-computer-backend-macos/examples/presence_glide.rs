@@ -38,12 +38,26 @@ mod live {
     /// Per channel, the same as probes/presence-observer.m.
     const TOLERANCE: u8 = 40;
 
-    fn ink(image: &RgbaImage, colour: [u8; 3]) -> usize {
-        let is_ink = |pixel: &&image::Rgba<u8>| {
+    /// Counts session-colour pixels, leaving out those the desktop had before the overlay opened.
+    struct Ink {
+        colour: [u8; 3],
+        desktop: RgbaImage,
+    }
+
+    impl Ink {
+        fn matches(&self, pixel: &image::Rgba<u8>) -> bool {
             let near = |(seen, ink): (&u8, &u8)| seen.abs_diff(*ink) <= TOLERANCE;
-            pixel.0.iter().zip(&colour).all(near)
-        };
-        image.pixels().filter(is_ink).count()
+            pixel.0.iter().zip(&self.colour).all(near)
+        }
+
+        fn count(&self, image: &RgbaImage) -> Outcome<usize> {
+            if image.dimensions() != self.desktop.dimensions() {
+                return Err("the still's size changed".into());
+            }
+            let pixels = image.pixels().zip(self.desktop.pixels());
+            let new = pixels.filter(|(now, before)| self.matches(now) && !self.matches(before));
+            Ok(new.count())
+        }
     }
 
     /// A continuous glide over [STOPS], sampled from the shipped motion plan on this clock.
@@ -119,7 +133,7 @@ mod live {
         }
     }
 
-    fn still(capturer: &mut Capturer<Os>, display: &str, colour: [u8; 3]) -> Outcome<usize> {
+    fn still(capturer: &mut Capturer<Os>, display: &str) -> Outcome<RgbaImage> {
         let options = CaptureOptions {
             cursor: false,
             crosshair: None,
@@ -128,28 +142,29 @@ mod live {
         let frame = capturer
             .capture(&Target::Display(display.to_owned()), &options)
             .map_err(|refusal| format!("still: {refusal:?}"))?;
-        let image = decode_png(&frame.bytes).map_err(|fault| format!("still: {fault:?}"))?;
-        Ok(ink(&image, colour))
+        decode_png(&frame.bytes).map_err(|fault| format!("still: {fault:?}").into())
     }
 
-    fn unexcluded(capturer: &mut Capturer<Os>, display: u32, colour: [u8; 3]) -> Outcome<usize> {
+    fn unexcluded(capturer: &mut Capturer<Os>, display: u32) -> Outcome<RgbaImage> {
         let request = HelperRequest::Screenshot {
             id: u64::MAX,
             target: ShotTarget::Display { display },
             cursor: false,
             exclude: Vec::new(),
         };
-        let frame = capturer
+        capturer
             .os_mut()
             .helper()
             .and_then(|helper| helper.call(&request))
             .and_then(|frame| decode_png(&frame.png))
-            .map_err(|fault| format!("unexcluded still: {fault:?}"))?;
-        Ok(ink(&frame, colour))
+            .map_err(|fault| format!("unexcluded still: {fault:?}").into())
     }
 
     fn keep(mut capturer: Capturer<Os>, info: &DisplayInfo, hex: &str) -> Outcome<Value> {
-        let colour = parse(hex)?;
+        let ink = Ink {
+            colour: parse(hex)?,
+            desktop: still(&mut capturer, &info.id)?,
+        };
         let mut renderer = open(hex)?;
         let mut glide = Glide::new(info)?;
         let drawn = Arc::new(AtomicU64::new(glide.step(&mut renderer)?));
@@ -159,11 +174,12 @@ mod live {
             let mut stills = Vec::new();
             for _ in 0..STILLS {
                 let from_ms = clock.load(Ordering::SeqCst);
-                let ink = still(&mut capturer, &id, colour)?;
+                let seen = ink.count(&still(&mut capturer, &id)?)?;
                 let to_ms = clock.load(Ordering::SeqCst);
-                stills.push(json!({"from_ms": from_ms, "to_ms": to_ms, "ink": ink}));
+                stills.push(json!({"from_ms": from_ms, "to_ms": to_ms, "ink": seen}));
             }
-            Ok((stills, unexcluded(&mut capturer, number, colour)?))
+            let control = ink.count(&unexcluded(&mut capturer, number)?)?;
+            Ok((stills, control))
         });
         while !stills.is_finished() {
             drawn.store(glide.step(&mut renderer)?, Ordering::SeqCst);
@@ -176,7 +192,6 @@ mod live {
     }
 
     fn hide(mut capturer: Capturer<Os>, info: &DisplayInfo, hex: &str) -> Outcome<Value> {
-        let colour = parse(hex)?;
         let mut glide = Glide::new(info)?;
         for turn in 0..=HIDDEN_STILLS {
             let mut renderer = open(hex)?;
@@ -185,7 +200,7 @@ mod live {
             }
             drop(renderer);
             if turn < HIDDEN_STILLS {
-                still(&mut capturer, &info.id, colour)?;
+                still(&mut capturer, &info.id)?;
             }
         }
         Ok(json!({"scale": info.scale, "trace": glide.trace}))

@@ -1,5 +1,6 @@
 // The test process of the cursor-glide leg: streams every refresh of the main display with NO window
-// filtered out and prints one JSON line per sample with the session-colour pixels it saw.
+// filtered out and prints one JSON line per sample with the session-colour pixels it saw. Pixels that
+// already had the colour in the first frame, before the overlay starts, belong to the desktop.
 //   presence-observer <#rrggbb>   (EOF on stdin ends it)
 // "fresh" is false when the display had not changed since the previous sample.
 //
@@ -13,6 +14,8 @@
 
 static const int kTolerance = 40;  // Per channel, the same as examples/presence_glide.rs.
 static unsigned gInk[3];
+static uint8_t *gDesktop;  // One byte per pixel of the first frame: it already had the colour.
+static size_t gWidth, gHeight;
 
 @interface Observer : NSObject <SCStreamOutput, SCStreamDelegate>
 @end
@@ -37,6 +40,16 @@ static unsigned gInk[3];
   const uint8_t *base = CVPixelBufferGetBaseAddress(image);
   size_t stride = CVPixelBufferGetBytesPerRow(image);
   size_t width = CVPixelBufferGetWidth(image), height = CVPixelBufferGetHeight(image);
+  BOOL first = gDesktop == NULL;
+  if (first) {
+    gWidth = width;
+    gHeight = height;
+    gDesktop = calloc(width * height, 1);
+  }
+  if (gDesktop == NULL || width != gWidth || height != gHeight) {
+    fprintf(stderr, "presence-observer: the frame size changed\n");
+    exit(1);
+  }
   size_t ink = 0, left = width, top = height;
   for (size_t y = 0; y < height; y++) {
     const uint8_t *row = base + y * stride;
@@ -45,6 +58,8 @@ static unsigned gInk[3];
       if (abs(p[2] - (int)gInk[0]) > kTolerance || abs(p[1] - (int)gInk[1]) > kTolerance ||
           abs(p[0] - (int)gInk[2]) > kTolerance)
         continue;
+      if (first) gDesktop[y * width + x] = 1;
+      if (gDesktop[y * width + x]) continue;
       ink++;
       left = MIN(left, x);
       top = MIN(top, y);
