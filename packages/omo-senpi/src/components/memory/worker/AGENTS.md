@@ -1,48 +1,71 @@
 # memory worker
 
-Detached `senpi -p` reflection/dream/facts child execution and the durable run lifecycle for the memory component: supervision, finalization claims, crash reconciliation, model resolution, health, and completion delivery. Children never touch git; the parent applies writes. Score ~28 (103 files, own barrel, high export/reference density).
+Runs reflection and dream children as detached `senpi -p` processes and owns their durable run lifecycle: supervision, finalization, crash reconciliation, model choice, health and completion delivery. Facts and Kibitzer children run in-process and are not supervised here.
 
-## Anatomy
+## Where to look
 
 | Path | Purpose |
 |------|---------|
-| `index.ts` | Barrel: completion, health, health-alert, remediation, resolve-model, runner, run-reconciliation, spawn. |
-| `memory-run-supervisor.ts` | Child lifecycle: launch manifest + gated bootstrap handshake, durable run ledger, absolute hard deadline (SIGTERM->SIGKILL process group; win32 spawns non-detached with null process identity, `taskkill /T /F` tree kill, abrupt-death reconciliation resolves through the non-destructive UNKNOWN path to `abandoned.json`), `outcome.json`/`final.json` sentinels. Either enforcer records `deadline-<attempt>-<hardDeadlineAt>.reached` in the run directory before signalling. This empty, owner-only marker lets both exit records retain a timeout across a clock rollback. A plain TERM is not deadline evidence. `*.ic8.test.ts` + `memory-run-supervisor-ic8-*.ts` pin process-group/resource behavior. |
-| `runner*.ts` | Reflection run execution: preflight, spawn, supervision, publication, settlement. `ReflectionRunner` / `SenpiSubprocessRunnerOptions` / `ExecutionResult` ports are injectable for tests. |
-| `spawn.ts` / `spawn-supervisor.ts` / `spawn-payload.ts` / `reflection-spawn-input.ts` | Reflection/dream spawn contracts, payload materialization, supervision, and cleanup. `spawn.ts` is a thin re-export surface consumed by memory wiring and tests. Facts and the kibitzer judge run in-process via senpi-task's InProcessRunner. |
-| `create-run-worktree.ts` | Isolated git worktree per reflection run. |
-| `run-artifacts.ts` | Atomic JSON/text/ledger writes: temp+rename, mode 0600, with temporary cleanup on failed publication. `writeRunJsonAtomic` / `readRunJson` / `updateRunLedger` are the most-imported symbols here. |
-| `run-finalization*.ts` | Terminal-state machine: claim (`-claim.ts`), gate/settlement (`-settlement.ts`), git decision (`-git.ts`), types. Matching published outcomes win races; abandoned runs are never published; inactive runs must not complete. `cleanupAndRecord` runs after the decision is durable: a worktree or branch it cannot remove records `cleanupIncomplete: true` on the ledger instead of throwing, so a landed reflection still settles. |
-| `run-reconciliation.ts` | Startup scan: run directories, process liveness, sentinel waiting, state repair. Retired directories with ledger/terminal timestamps older than the active reservation do not hide a confirmed-dead launcher; historical artifacts stay intact while pending work promotes. Terminal timestamps come from `final.json.finishedAt` or `abandoned.json.abandonedAt`. A run that already has `final.json` or `abandoned.json` is never quarantined: under a dead launcher its reservation is released as `failed` and the dir is untouched (its timestamps cannot attribute that terminal artifact to this reservation, so its outcome is not trusted). Unfinished runs are quarantined (`run-reconciliation-prelaunch.ts`: `quarantined.json` + `reservation.quarantined.json`, a `quarantined` receipt, reservation released, evidence untouched) in three cases: under a launcher proven dead on this host, an unreadable ledger (also requiring its recorded supervisor and child dead or absent) or a run dir past the launch window with no prelaunch file; and an unrecoverable terminal claim (`terminal_claim_unrecoverable`, `run-reconciliation-ledger.ts` `reconcileRunOrQuarantine`), which is quarantined when the claim fails, with no launcher check of its own. A launch interrupted before its ledger keeps its run dir and gets a pre-ledger `abandoned.json` (`launch_interrupted`) before release. A dead supervisor's child tip is recovered (`recoverUnpublishedWorktreeTip`, `recovered` then `merged`) only when the bootstrap's `child-exit.json` records this run id and attempt exiting 0, unsignalled, not timed out, between `ledger.startedAt` and the hard deadline; anything else fails closed. A retired-generation dir is skipped by the run-dir loop for the rest of the pass so it never settles the live reservation sharing its id. |
-| `run-reconciliation-ledger.ts` / `run-reconciliation-dead-supervisor.ts` | The per-run decision for a run dir with a readable ledger (recorded outcome, live supervisor wait, abandon, or quarantine on an unrecoverable terminal claim), and the escalation once its supervisor is dead (fail with tip recovery, wait to the hard deadline, SIGTERM then SIGKILL the child). `run-reconciliation.ts` keeps the pass itself: run-dir discovery, terminal backfill, and ledgerless stranded runs. |
-| `run-reconciliation-stale-queue.ts` | First step of every reconcile pass (#15917): before anything promotes, `pending.json` is moved aside as `pending.json.stale-<time>` (bytes unchanged, never deleted; run id kept minted; an `abandoned` receipt with reason `queue_stale`) when the active reservation's launcher is proven dead on this host and its lease (`reservedAt` + 60 s, extended to the ledger's `hardDeadlineAt`) ended over 24 h ago, or when no reservation is active, no run dir holds an unfinished run and `pending.json` is over 24 h old. Live, unprovable and other-host launchers, and any unfinished run, keep the queue. To replay a set-aside run on purpose, while no reflection is active (no `active.lock`) copy it back with `cp pending.json.stale-<time> pending.json` in `runtime/reflection/`: the copy gets a fresh mtime, so the 24 h rule does not set it aside again, and the next session promotes and launches it. |
-| `run-ghost-active.ts` | Classifies the two wedge shapes the retired-generation rule cannot see: a reservation without launcher identity (legacy record; probed for liveness when a pid survives, reclaimed outright otherwise) and a ledger older than the reservation with no terminal artifact. Classification only; the reclaim is the shared complete-as-failed + promote path and touches no artifacts. |
-| `run-temporaries.ts` | Startup cleanup of run/completion JSON temporaries older than 24 hours, including terminal directories. Only complete `.json.tmp-<uuid>` or `.json.tmp-<pid>-<uuid>` suffixes match; durable `.json` records remain intact even when their run ids contain `.json.tmp-`. The PID comes from that same suffix and requires confirmed owner death; fresh files, directories, and live/unknown owners are preserved. |
-| `run-reconciliation-sweep.ts` | Orphan sweep at the end of a reconciliation pass: reservation active/pending ids plus every non-terminal run dir are live, and `sweepReflectionOrphans` discards registered worktrees, stray `<epoch>-<runId>` dirs, and `memory/reflection-*` / legacy `reflection/run-*` branches older than the 15-minute grace. Deferred passes never sweep; failures warn through the injected logger and never fail the pass. |
-| `run-liveness.ts` / `run-sentinel.ts` | Liveness probes and sentinel waits; the sentinel basename never fires on the relevant watcher path, so waiting degrades to a bounded timeout. |
-| `resolve-model.ts` / `model-miss.ts` / `model-preflight.ts` / `model-cost.ts` / `registry-fallback.ts` / `memory-launch-preflight.ts` | Model ladder: ordered candidates with cost-aware model choice, session/thinking inheritance, preflight caching, retry classification (`classifyRetryableModelMiss`). |
-| `child-credential-env.ts` / `child-edits-commit.ts` / `child-write-confinement.ts` | Least privilege (#16172). A reflection or dream child gets `read,grep,find,ls,edit,write` only (no shell, never `--fork` of the parent session), runs in its memory worktree, and its env loses repository credentials (`GH_TOKEN`, `GITHUB_TOKEN`, `GITLAB_TOKEN`, `SSH_AUTH_SOCK`, every `GIT_*`). It cannot run git, so finalization (and tip recovery) stages and commits its edits first: an emptied file is a deletion, the message comes from `COMMIT_MESSAGE_PATH` (`commit-message.txt` in the run dir), and the parent adds `Agent-ID`. Its writes stay in its own worktree (#17576): the spawn writes `write-confinement.mjs` into the run dir and loads it with `--extension` (explicit, so it loads under `--no-extensions` too); it registers a senpi filesystem policy for `write`/`edit` (refusing writes outside the canonical `MEMORY_DIR`, its `.git` included, except `COMMIT_MESSAGE_PATH`, and failing closed on a senpi without that API) plus a `tool_call` guard for `apply_patch` under `loadExtensions: true`. The OS sandbox grants only the active run's worktree and session dir, never the parent repository or shared parent directories. |
-| `completion*.ts` | Durable completion records (`runtime/reflection/completions/`): record, deliver, render; `REFLECTION_*_ENTRY_TYPE` constants and renderer registration. |
-| `health.ts` / `health-alert.ts` | READ-ONLY derived health over completion records (failure streak, fingerprint, last outcome; `senpi-memory.health` entries). A trailing streak whose newest failure is older than `REFLECTION_HEALTH_STALE_MS` (7 days) reports streak 0 so dormant identities stop alerting; historical fields stay intact. |
-| `remediation.ts` | Failure-reason -> user-facing hint mapping. |
-| `failure-policy.ts` / `park-alert.ts` | Park policy inputs and surface: `classifyReflectionFailure` turns a finalization decision into memory-core's `{ fingerprint, retryable }` signal (fed to `reservation.complete()` by settlement and the runner), and `emitReflectionParkAlert` announces a parked identity once per session per park episode from the durable `park.json`. |
-| `entry-renderers.ts` | Notice-box renderer contract: fields joined with `" · "` (`FIELD_SEPARATOR`), normalized/truncated text, outcome glyph/color/label helpers. |
+| `runner*.ts` | One run end to end: preflight, spawn, settlement, publication. |
+| `spawn*.ts` / `reflection-spawn-input.ts` | Spawn contract, payload, child arguments and supervisor launch. |
+| `memory-run-supervisor.ts` / `supervisor-*.ts` | The supervisor process: bootstrap handshake, hard deadline, containment. |
+| `child-credential-env.ts` / `child-edits-commit.ts` / `child-write-confinement.ts` | Least privilege for the child. |
+| `run-artifacts.ts` | Atomic run-directory writes and the run ledger. |
+| `run-finalization*.ts` / `run-integration-hold.ts` | Terminal state machine and the git decision. |
+| `run-reconciliation*.ts` / `run-ghost-active.ts` / `run-temporaries.ts` | Crash recovery and cleanup at startup. |
+| `resolve-model.ts` / `model-*.ts` / `registry-fallback.ts` | Model candidates, cost, preflight and retry classification. |
+| `completion*.ts` / `entry-renderers.ts` | Durable completion records, delivery and rendering. |
+| `health.ts` / `health-alert.ts` / `failure-policy.ts` / `park-alert.ts` / `remediation.ts` | Derived health, park signal and user-facing hints. |
 
-## Conventions
+## Least privilege (#16172, #17576)
 
-- Durable state transitions are separated from side effects: claim -> gate -> settle -> reconcile, each behind injectable seams (`now`, process checks, writer locks, reservation ports, subprocess runners).
-- Atomic writes everywhere (temp + rename, 0600); tests use `tmpdir()` fixtures with explicit cleanup, real subprocess/filesystem/git seams, and `setDefaultTimeout` for integration cases.
-- Races, crash windows, and terminal precedence are pinned by dedicated tests (`run-finalization-race`, `run-finalization-crash`, `run-terminal-precedence*`, `run-reconciliation-handoff`).
+- The child gets `read,grep,find,ls,edit,write` only: no shell, and never a `--fork` of the parent session.
+- Its environment loses repository credentials: the names in `child-credential-env.ts` and every `GIT_*`. Model provider keys stay.
+- The child never runs git. The parent stages and commits its edits, treats an emptied file as a deletion, takes the message from `commit-message.txt` in the run directory, and adds `Agent-ID`.
+- The parent runs no git command against a worktree whose git administration files the child changed.
+- Writes stay inside the child's own worktree, outside its `.git`, plus the commit message file. `write-confinement.mjs` enforces this and is loaded with an explicit `--extension`, so it holds under `--no-extensions`, with the sandbox off, and on Windows.
+- That extension fails closed for `edit` and `write` on a senpi without the filesystem policy API, and it guards `apply_patch` separately because that tool bypasses the policy.
+- Inside the memory area the OS sandbox grants only the active run's worktree and session directory, never the parent repository or a shared parent directory. Outside it, the child also gets the engine's agent directory.
 
-## Anti-patterns
+## Supervision
 
-- `health.ts` must never write - no transcript entries, no notifications, no nagging from a frozen burst.
-- Never hide a pre-spawn resolution cause behind `child-stderr.log`; no child ran in that path.
-- Never publish failed-child output into the memory repository; keep the cursor retryable.
-- Abandoned runs must never be published; matching published outcomes win races.
-- Non-retryable model failures must not consume the model chain. Provider names are assumed `/`-free; model ids may contain `/` (`model-preflight.ts`).
+- The supervisor and the child bootstrap are detached on every platform. POSIX ends the process group with SIGTERM, then SIGKILL after the grace. Windows has no graceful signal, so `taskkill /T /F` ends the tree at the end of the grace.
+- The child stays idle behind a pipe gate until its lease ownership and ledger are durable.
+- Whichever enforcer reaches the deadline first writes `deadline-<attempt>-<hardDeadlineAt>.reached` before it signals. That marker keeps a timeout provable across a clock rollback; a plain TERM is not deadline evidence.
+- Every process start identity goes through memory-core's reader, on both the supervisor and the parent side. A second scheme makes live runs look reused (#8304).
+- Waiting for an outcome uses a file watcher with a slow recheck, because the watcher can miss the atomic rename. A wait that ends by abort is not proof of a timeout.
 
-## Commands
+## Finalization and reconciliation
+
+- A run moves through claim, gate, settle and reconcile. Matching published outcomes win races, an abandoned run is never published, and an inactive run must not complete.
+- A dirty parent repository holds the validated run and retries only the integration, never the model run. After the orphan grace it settles as `parent_dirty` (#15414).
+- A worktree or branch that cannot be removed after the decision is durable records `cleanupIncomplete: true` instead of throwing, so a landed reflection still settles.
+- A run that already has `final.json` or `abandoned.json` is never quarantined. Under a dead launcher its reservation is released as `failed` and the directory stays untouched.
+- Quarantine leaves the evidence untouched and releases the reservation. It covers an unreadable ledger or a run past the launch window with no prelaunch file, both only under a launcher proven dead on this machine, and a terminal claim that cannot be recovered.
+- Recover a dead supervisor's child tip only when `child-exit.json` records this run and attempt exiting 0, unsignalled, not timed out, and before the hard deadline. Anything else fails closed.
+- A run directory that shares its id with the live reservation but predates it is skipped for the rest of the pass, so it never settles the live reservation. It must not hide a launcher proven dead either: that reservation is still released as `failed`, and the old directory stays untouched.
+- The orphan sweep treats the active and pending reservations and every non-terminal run directory as live, and leaves anything younger than `REFLECTION_ORPHAN_GRACE_MS` alone. A pass that defers on a busy scheduler lock never sweeps, and a sweep failure warns without failing the pass.
+- Only complete `.json.tmp-<uuid>` and `.json.tmp-<pid>-<uuid>` files older than 24 h are removed, and a recorded pid must be proven dead.
+- The per-turn pass uses `waitPolicy: "none"` and never waits on another run's deadline.
+
+### Replaying a set-aside queue (#15917)
+
+Reconciliation first moves a stale `pending.json` to `pending.json.stale-<time>` and never deletes it. A queue is stale 24 h after its dead local holder's lease ended, or 24 h after it was written when no reservation is active and no run is unfinished. Live, unprovable and other-machine launchers keep the queue.
+
+To replay a run on purpose, make sure `runtime/reflection/` has no `active.lock`, then run `cp pending.json.stale-<time> pending.json` there. The copy gets a fresh mtime, so the next session promotes and launches it.
+
+## Rules
+
+- `health.ts` is read-only: no writes, no transcript entries, no notifications. A failure streak whose newest failure is older than `REFLECTION_HEALTH_STALE_MS` reports 0.
+- Write run state through `run-artifacts.ts` (temporary file, rename, mode 0600).
+- Never hide a cause found before the spawn behind `child-stderr.log`; no child ran in that path.
+- Never publish a failed child's output into the memory repository; keep the cursor retryable.
+- A model failure that cannot be retried must not consume the model chain.
+- Provider names contain no `/`; model ids may (`model-preflight.ts`).
+
+## Tests
+
+Tests use real subprocess, filesystem and git seams in `tmpdir()` fixtures. Races and crash windows have dedicated files: `run-finalization-race`, `run-finalization-crash`, `run-terminal-precedence*`, `run-reconciliation-handoff`, and `*.ic8.test.ts` for process groups.
 
 ```bash
 bun test packages/omo-senpi/src/components/memory/worker

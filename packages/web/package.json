@@ -52,7 +52,7 @@
   "overrides": {
     "@humanfs/node": "0.16.8",
     "brace-expansion": "5.0.12",
-    "fast-xml-parser": "5.7.3",
+    "fast-xml-parser": "5.12.1",
     "flatted": "3.4.2",
     "form-data": "4.0.6",
     "minimatch": "10.2.4",
@@ -60,7 +60,8 @@
     "path-to-regexp": "8.4.2",
     "picomatch": "4.0.4",
     "postcss": "8.5.35",
-    "qs": "6.16.0",
+    "qs": "6.17.2",
+    "terser": "5.51.4",
     "yaml": "2.9.0"
   },
   "devDependencies": {
@@ -73,7 +74,7 @@
     "@types/react": "^19.3.4",
     "@types/react-dom": "^19.3.0",
     "@types/three": "0.188.0",
-    "mermaid": "11.12.3",
+    "mermaid": "11.17.2",
     "postcss": "^8.5.35",
     "tailwindcss": "4.3.5",
     "typescript": "7.1.2",

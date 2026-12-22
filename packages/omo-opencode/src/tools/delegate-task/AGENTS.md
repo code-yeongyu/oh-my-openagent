@@ -1,58 +1,35 @@
-# src/tools/delegate-task/ — Task Delegation Engine
+# `task` delegation tool
 
-**Generated:** 2026-05-15
+`tools.ts` is the entry point. It prepares the arguments, loads skill content, resolves the agent and model, then runs one of the executors re-exported by `executor.ts`. Harness-neutral model selection and retry guidance live in `packages/delegate-core/`.
 
-## OVERVIEW
+## Execution paths
 
-The `task` tool implementation delegates work to subagents via background or sync sessions. It resolves categories, models, skills, and manages both async and synchronous execution flows. Harness-neutral task selection and retry primitives are extracted to [`packages/delegate-core/`](../../../../../packages/delegate-core); this directory keeps OpenCode session/tool execution wiring. Built-in categories are defined alongside user category overrides.
+| Path | When | Files |
+|------|------|-------|
+| Background | `run_in_background=true` | `background-task.ts` |
+| Sync | `run_in_background` is false or omitted | `sync-task.ts`, `sync-task-runner.ts` and the `sync-session-*`, `sync-prompt-sender.ts`, `sync-result-fetcher.ts` steps |
+| Continuation | `task_id` is a session ID (`ses_...`) | `background-continuation.ts`, `sync-continuation.ts` |
+| Unstable agent | explicit sync call to a category marked unstable | `unstable-agent-task.ts` |
 
-## TWO EXECUTION MODES
+The unstable path runs the work in the background and monitors it from the sync call. A category is unstable when `is_unstable_agent` is set; without that setting, the model name decides (`category-resolver.ts`).
 
-| Mode | Flow | Use Case |
-|------|------|----------|
-| **Background** (`run_in_background=true`) | Launch → BackgroundManager → poll → notify parent | The standard spawn for every target (explore, categories); the parent keeps working or ends its response and the completion notification wakes it |
-| **Sync** (`run_in_background=false`) | Create session → send prompt → poll until idle → return result | A short child whose result gates the parent's very next call |
+## Argument rules (`tool-argument-preparation.ts`)
 
-## KEY FILES
+- `category` always runs `sisyphus-junior`, even if `subagent_type` is also given.
+- Omitted `load_skills` means `[]`, but an explicit `null` is an error.
+- A `task_id` that is not a session ID is ignored and the call becomes a new delegation (#4119).
+- Coordinator agents cannot be targets, and plan-family agents cannot delegate to each other (`subagent-request-preflight.ts`).
 
-| File | Purpose |
-|------|---------|
-| `tools.ts` | `createDelegateTask()` factory — main entry point |
-| `executor.ts` | Route to background or sync execution |
-| `types.ts` | `DelegateTaskArgs`, `DelegateTaskToolOptions`, `ToolContextWithMetadata` |
-| `category-resolver.ts` | Map category name → model + config |
-| `subagent-resolver.ts` | Map subagent_type → agent + model |
-| `model-selection.ts` | Model availability checking + fallback |
-| `skill-resolver.ts` | Resolve `load_skills[]` → skill content for injection |
-| `prompt-builder.ts` | Build system/user prompt with skill content, categories |
+## Model resolution
 
-## SYNC EXECUTION CHAIN
+1. User categories override and extend the built-in ones. Retired category names resolve through `canonicalCategoryName`, unless the user defines a category with that name.
+2. For categories the model comes from the category's own model, then the `sisyphus-junior` model, then the built-in default and its fallback chain.
+3. `deep` is gated: without a user model or fallback list it accepts only the current GPT Astra model or a newer member of that family, and otherwise returns an error (#14155). Do not add a broader fallback.
+4. `gateDelegatedRoute` applies `task.allowedProviders` to every new route, including fallbacks. Any new route must pass through it (#10378).
+5. Agents, categories and allowed providers are read from config again on each call.
 
-```
-sync-task.ts → sync-session-creator.ts → sync-prompt-sender.ts → sync-session-poller.ts → sync-result-fetcher.ts
-```
+## Sync session cleanup
 
-Each file handles one step. `sync-continuation.ts` handles session continuation (resume with task_id).
+After a sync task, `sync-task.ts` adds the child to `handedBackSyncSessions`, aborts it and schedules its deletion. `todo-continuation-enforcer` relies on that set. Without it, a finished child with open todos would resume while the parent has already moved on.
 
-## BACKGROUND EXECUTION
-
-```
-background-task.ts → BackgroundManager.launch() → (async polling) → background-continuation.ts
-```
-
-`background-continuation.ts` handles `task_id` resume for existing background tasks.
-
-## CATEGORY RESOLUTION
-
-1. Check user-defined categories (`pluginConfig.categories`)
-2. Fall back to built-in 8 categories
-3. Resolve model from category config
-4. Check model availability → fallback if unavailable
-
-## MODEL STRING PARSER
-
-`model-string-parser.ts` handles `"model variant"` format (e.g., `"gpt-5.5 medium"` → model=`gpt-5.5`, variant=`medium`).
-
-## UNSTABLE AGENT TRACKING
-
-`unstable-agent-task.ts` marks tasks from categories/agents known to be unstable (e.g., free models). Enables `unstableAgentBabysitter` hook monitoring.
+Tests shorten the waits in `timing.ts` with `__setTimingConfig` and must call `__resetTimingConfig` afterwards.

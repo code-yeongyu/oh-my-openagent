@@ -1,8 +1,4 @@
-# monitor — Managed Watcher Backend
-
-**Generated:** 2026-08-17
-
-## OVERVIEW
+# monitor - Managed Watcher Backend
 
 Backend for the `monitor_*` tools: spawn long-running watcher processes, decode their stdout/stderr into lines, filter by regex, keep a per-monitor ring buffer, and inject batched output into the parent session as internal prompts. **OFF by default** — gated on `monitor.enabled` (schema in [`src/config/schema/monitor.ts`](../../config/schema/monitor.ts)). Tool wrappers live in [`src/tools/monitor/`](../../tools/monitor); this directory owns the manager, pipeline, and delivery logic.
 

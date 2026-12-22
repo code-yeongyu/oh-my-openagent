@@ -1,64 +1,34 @@
-# src/hooks/atlas/ — Master Boulder Orchestrator
+# Atlas hook - boulder continuation
 
-**Generated:** 2026-05-15
+Continuation tier hook. It keeps a session working while its boulder plan has open tasks, and it reminds orchestrator sessions to delegate and verify. A session counts only if it is registered in the boulder state (`resolve-active-boulder-session.ts`); paused and abandoned works are ignored.
 
-## OVERVIEW
+## Idle decision gate
 
-~60 files (~14k LOC incl. tests; 34 production modules). The `atlasHook` — Continuation Tier hook that monitors session.idle events and forces continuation when boulder sessions (ralph-loop, task-spawned agents) have incomplete work. Also enforces write/edit policies for subagent sessions and runs a first-prompt watchdog (90s default) for sessions that never produce output.
+`idle-event.ts` checks these in order. A failed check skips the continuation.
 
-## WHAT ATLAS DOES
+1. The session belongs to an active boulder work.
+2. It is not waiting for final-wave approval.
+3. The plan has open tasks and the work is not `completed`. A completed work is terminal, even if the plan file shows open tasks again (#4744). A finished plan gets a completion nudge instead.
+4. A tracked descendant session runs the agent the work requires (`idle-session-eligibility.ts`).
+5. The continuation is not stalled. Three continuations in a row without a successful `bash`, `edit` or `write` call stall it (`tool-progress.ts`); a successful call or a plan change resets the count.
+6. The idle does not directly follow an abort or a runtime-error retry.
+7. Fewer than 10 consecutive prompt failures, or 5 minutes have passed since the last one.
+8. No background tasks are running, and `/stop-continuation` is not active.
+9. The 5 s cooldown has passed and the session is still idle after the settle check.
 
-Atlas is the "keeper of sessions" — it tracks every session and decides:
-1. Should this session be forced to continue? (if boulder session with incomplete todos)
-2. Should write/edit be blocked? (policy enforcement for certain session types)
-3. Should a verification reminder be injected? (after tool execution)
+Running background tasks and an active cooldown schedule a retry; the other skips wait for the next event. Constants are in `idle-constants.ts`. A non-abort `session.error` runs the same gate.
 
-## DECISION GATE (session.idle)
+## Tool handlers
 
-```
-session.idle event
-  → Is this a boulder/ralph/atlas session? (session-last-agent.ts)
-  → Is there an abort signal? (is-abort-error.ts)
-  → Failure count < max? (state.promptFailureCount)
-  → No running background tasks?
-  → Agent matches expected? (recent-model-resolver.ts)
-  → Plan complete? (todo status)
-  → Cooldown passed? (5s between injections)
-  → Inject continuation prompt (boulder-continuation-injector.ts)
-```
+These apply only when the caller is an orchestrator session. The exception is tool progress for the stall check, which `tool-execute-after.ts` records for every session.
 
-## KEY FILES
+- `tool-execute-before.ts` warns on `write` or `edit` outside `.omo/`. The policy is warn-only by design, so urgent direct fixes stay possible.
+- For `task` calls it prepends the single-task directive and records which plan task the call belongs to. If two pending calls claim the same task, session persistence for the later one is skipped as ambiguous.
+- `tool-execute-after.ts` adds verification reminders and updates task timers.
+- `final-wave-approval-gate.ts` pauses continuation until the user replies, once every pending final-wave task has returned `VERDICT: APPROVE`.
 
-| File | Purpose |
-|------|---------|
-| `atlas-hook.ts` | `createAtlasHook()` — composes event + tool handlers, maintains session state |
-| `event-handler.ts` | `createAtlasEventHandler()` — decision gate for session.idle events |
-| `boulder-continuation-injector.ts` | Build + inject continuation prompt into session |
-| `system-reminder-templates.ts` | Templates for continuation reminder messages |
-| `tool-execute-before.ts` | Block write/edit based on session policy |
-| `tool-execute-after.ts` | Inject verification reminders post-tool |
-| `write-edit-tool-policy.ts` | Policy: which sessions can write/edit? |
-| `verification-reminders.ts` | Reminder content for verifying work |
-| `session-last-agent.ts` | Determine which agent owns the session |
-| `recent-model-resolver.ts` | Resolve model used in recent messages |
-| `subagent-session-id.ts` | Detect if session is a subagent session |
-| `omo-path.ts` | Resolve `.omo/` directory path |
-| `is-abort-error.ts` | Detect abort signals in session output |
-| `types.ts` | `SessionState`, `AtlasHookOptions`, `AtlasContext` |
+## Working here
 
-## STATE PER SESSION
-
-```typescript
-interface SessionState {
-  promptFailureCount: number  // Increments on failed continuations
-  // Resets on successful continuation
-}
-```
-
-Max consecutive failures before backoff pause: 10 (`MAX_CONSECUTIVE_PROMPT_FAILURES` in `idle-constants.ts`), then `FAILURE_BACKOFF_MS` = 5 min.
-
-## RELATIONSHIP TO OTHER HOOKS
-
-- **atlasHook** (Continuation Tier): Master orchestrator, handles boulder sessions
-- **todoContinuationEnforcer** (Continuation Tier): "Boulder" mechanism for main Sisyphus sessions
-- Both inject into session.idle but serve different session types
+- `atlas-lifecycle-store.ts` owns per-session state and pending-call maps. Route new state through it so session cleanup and `dispose` cover it.
+- A prompt dispatch that fails ambiguously after it was sent counts as injected. Retrying it would send the continuation twice.
+- `todo-continuation-enforcer/` is the sibling hook driven by the todo list instead of the boulder plan.
