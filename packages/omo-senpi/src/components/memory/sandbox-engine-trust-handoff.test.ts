@@ -85,7 +85,7 @@ const trustDir = process.env.OMO_TEST_TRUST_DIR ?? ""
 const agentDir = process.env.OMO_TEST_AGENT_DIR ?? ""
 const childProbe = process.env.OMO_TEST_CHILD_PROBE ?? ""
 const repoRootDir = process.env.OMO_TEST_REPO_ROOT ?? ""
-const parentTrust = await runTrustStage({
+const parentTrust = process.env.OMO_TEST_PARENT_ADOPTS === "0" ? { action: "none" } : await runTrustStage({
   args: ["-p", "parent"],
   env: process.env,
   platform: process.platform,
@@ -147,7 +147,13 @@ try {
   await discardReflectionWorktree(repo, worktree.dir, worktree.branch)
 }`
 
-async function runParentToReflectionChild() {
+function launchEnvironment(env: NodeJS.ProcessEnv, marker: EngineTrustMarker | undefined): NodeJS.ProcessEnv {
+  return marker === undefined
+    ? env
+    : buildTrustLaunchEnvironment(env, { marker, hop: false, platform: process.platform })
+}
+
+async function runParentToReflectionChild(parentAdopts: boolean) {
   const root = realpathSync(mkdtempSync(join(tmpdir(), "omo-17681-trust-")))
   roots.push(root)
   const scratchHome = join(root, "home")
@@ -181,7 +187,7 @@ async function runParentToReflectionChild() {
   const parentDriver = join(root, "parent-driver.ts")
   writeFileSync(childProbe, childProbeSource)
   writeFileSync(parentDriver, parentDriverSource)
-  const parentEnv = buildTrustLaunchEnvironment(
+  const parentEnv = launchEnvironment(
     {
       PATH: process.env.PATH,
       HOME: scratchHome,
@@ -193,8 +199,9 @@ async function runParentToReflectionChild() {
       OMO_TEST_AGENT_DIR: agentDir,
       OMO_TEST_CHILD_PROBE: childProbe,
       OMO_TEST_REPO_ROOT: repoRoot,
+      OMO_TEST_PARENT_ADOPTS: parentAdopts ? "1" : "0",
     },
-    { marker: parentMarker, hop: false, platform: process.platform },
+    parentAdopts ? parentMarker : undefined,
   )
   const parent = Bun.spawn([process.execPath, parentDriver], {
     cwd: repoRoot,
@@ -222,7 +229,7 @@ test.skipIf(!sandboxRuns)(
   "#given a parent that adopted engine trust #when a reflection child runs in the real OS sandbox #then it adopts that generation and cannot write the trust directory (#17681)",
   async () => {
     // given / when
-    const { trustDir, parentMarker, outcome } = await runParentToReflectionChild()
+    const { trustDir, parentMarker, outcome } = await runParentToReflectionChild(true)
 
     // then
     expect(outcome).toEqual({
@@ -238,6 +245,24 @@ test.skipIf(!sandboxRuns)(
         execCalled: false,
         writeProbeCode: process.platform === "darwin" ? "EPERM" : "EROFS",
       },
+    })
+    expect(readdirSync(trustDir).filter((name) => name.endsWith(".pem"))).toEqual([`${parentMarker.sha256}.pem`])
+  },
+)
+
+test.skipIf(!sandboxRuns)(
+  "#given a parent with no engine trust to hand over #when a reflection child runs in the real OS sandbox #then it imports into its private temp directory instead of dying on the refused write (#17681)",
+  async () => {
+    // given / when
+    const { trustDir, parentMarker, outcome } = await runParentToReflectionChild(false)
+
+    // then
+    expect(outcome.childOutcome).toEqual({
+      ok: true,
+      action: "import-exec",
+      adoptedSha256: null,
+      execCalled: true,
+      writeProbeCode: process.platform === "darwin" ? "EPERM" : "EROFS",
     })
     expect(readdirSync(trustDir).filter((name) => name.endsWith(".pem"))).toEqual([`${parentMarker.sha256}.pem`])
   },
