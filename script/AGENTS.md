@@ -26,7 +26,7 @@ Bun/TypeScript automation, run mostly through root `package.json` scripts. Plura
 | `emergency.ts` | The senpi, omo and desktop emergency chain; see `docs/reference/emergency-chain.md` |
 | `release-latest-flag.ts` | Owns the GitHub Latest badge rule for every release path: `--latest` unless a published tag has a higher semver. The pipeline never passes `--prerelease`. |
 | `verify-npm-payload.mjs`, `verify-omo-ai-payload.mjs`, `verify-openagent-wrapper.mjs` | Payload gates. The `omo-ai` gate caps the unpacked size at 30 MiB and requires a listed set of artifacts and at least 18 skills. |
-| `sync-lazycodex-marketplace.ts`, `lazycodex-marketplace-validation.ts`, `lazycodex-runtime-dists.ts` | Copy the plugin into the `code-yeongyu/lazycodex` repository on stable releases, then validate every runtime path |
+| `sync-lazycodex-marketplace.ts`, `lazycodex-marketplace-validation.ts`, `lazycodex-runtime-dists.ts` | Copy the plugin into the `code-yeongyu/lazycodex` repository on every channel that publishes `lazycodex-ai`, stable or beta, then validate every runtime path |
 | `changelog-fragments-cli.ts`, `check-pr-changelog.ts` | Fragment migration and the changelog gate; see `docs/reference/changelog-fragments.md` |
 | `publish.ts`, `generate-changelog.ts`, `stats.ts` | Local multi-package publish alternative, release notes, download counts |
 
