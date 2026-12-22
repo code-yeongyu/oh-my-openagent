@@ -1,95 +1,33 @@
-# src/config/ - Zod v4 Schema System
+# src/config/ - Plugin Config Schema and Validation
 
-**Generated:** 2026-07-17 (7d664b96b)
+`schema/oh-my-opencode-config.ts` composes `OhMyOpenCodeConfigSchema` (Zod v4) from one file per section. `validate.ts` loads, validates, merges and migrates the config. File discovery and layering come from [`packages/omo-config-core`](../../../omo-config-core/AGENTS.md).
 
-## OVERVIEW
+## How a config is loaded
 
-36 non-test schema files composing `OhMyOpenCodeConfigSchema` (plus `schema/internal/permission.ts` for shared internal helpers). Zod v4 validation with `safeParse()`. All fields optional; omitted fields use defaults from the schema. `bun run build:schema` emits it to `dist/oh-my-opencode.schema.json`; the committed `assets/oh-my-opencode.schema.json` is written only by the release (#13256).
+`validatePluginConfig(directory)` merges views from `src/plugin-config/omo-config-chain.ts` in this order, later views winning:
 
-## SCHEMA TREE
+1. The shared base of every layer (user, then project from farthest to nearest).
+2. The `[opencode]` block of every layer.
+3. The selected profile's base, then the profile's `[opencode]` block.
+4. Resolved model references, then `task.allowedProviders`.
 
-```
-config/schema/
-├── oh-my-opencode-config.ts    # ROOT: composes all sub-schemas
-├── agent-names.ts              # BuiltinAgentNameSchema enum (10 names: sisyphus, hephaestus, prometheus, oracle, explore, multimodal-looker, metis, momus, atlas, sisyphus-junior)
-├── agent-overrides.ts          # AgentOverrideConfigSchema (21 fields per agent)
-├── agent-definitions.ts        # custom agent definition schema
-├── categories.ts               # 8 built-in + custom categories
-├── hooks.ts                    # HookNameSchema (56 enum values; `team-tool-gating` is the only team-* one in schema; others are wired by direct config gates)
-├── skills.ts                   # SkillsConfigSchema (sources, paths, recursive)
-├── commands.ts                 # BuiltinCommandNameSchema (goal, refactor, ulw-execute, stop-continuation, remove-ai-slops, hyperplan)
-├── experimental.ts             # Feature flags incl plugin_load_timeout_ms (min 1000), task_system, max_tools
-├── sisyphus.ts                 # SisyphusConfigSchema (task system)
-├── sisyphus-agent.ts           # SisyphusAgentConfigSchema
-├── goal.ts                     # GoalConfigSchema (enabled, auto_start, default_max_iterations) - replaces ralph_loop
-├── ralph-loop.ts               # RalphLoopConfigSchema (DEPRECATED: parsed loose at root, migrated to goal in validate.ts)
-├── tmux.ts                     # TmuxConfigSchema + TmuxLayoutSchema
-├── websearch.ts                # provider: "exa" | "tavily"
-├── claude-code.ts              # CC compatibility settings (plugins, plugins_override)
-├── comment-checker.ts          # AI comment detection config
-├── notification.ts             # OS notification settings
-├── git-master.ts               # commit_footer: boolean | string
-├── git-env-prefix.ts           # Git environment prefix config
-├── browser-automation.ts       # playwright/dev-browser/playwright-cli enum; rejects retired providers with migration guidance; playwright_mcp_args (user-config only)
-├── background-task.ts          # Concurrency limits per model/provider, syncPollTimeoutMs
-├── fallback-models.ts          # FallbackModelsConfigSchema
-├── runtime-fallback.ts         # RuntimeFallbackConfigSchema (reactive provider fallback)
-├── babysitting.ts              # Unstable agent monitoring
-├── dynamic-context-pruning.ts  # Context pruning settings
-├── ulw-execute.ts               # UlwExecuteConfigSchema (auto_commit)
-├── openclaw.ts                 # OpenClaw integration settings
-├── model-capabilities.ts       # Model capabilities config
-├── keyword-detector.ts         # disabled_keywords (ultrawork|search|analyze|team)
-├── default-mode.ts             # DefaultModeConfigSchema (auto-inject ultrawork / auto-create goal on session start)
-├── i18n.ts                     # I18nConfigSchema (locale override; falls back to LANG env var)
-├── monitor.ts                  # MonitorConfigSchema (live_mode_enabled, allowed_commands, batch/ring limits, flush_interval_ms)
-├── tui.ts                      # TuiConfigSchema + TuiSidebarConfigSchema (sidebar.enabled)
-└── team-mode.ts                # TeamModeConfigSchema (enabled, max_parallel_members, max_members, tmux_visualization)
-```
+So a user-level `[opencode]` value beats a project-level shared value. Keys that exist only in this plugin's schema must be written inside `[opencode]`: the shared schema in `omo-config-core` is strict and strips top-level keys it does not know.
 
-## ROOT SCHEMA FIELDS
+- `agents`, `categories`, `team_mode` and `claude_code` deep-merge. `disabled_*` lists and `agent_definitions` are unions. Every other key is replaced (`src/plugin-config/config-merger.ts`).
+- Each top-level key is parsed on its own, so an invalid section is dropped without losing the rest of the file.
+- `mcp_env_allowlist` and `browser_automation_engine.playwright_mcp_args` are honored only from the user file's `[opencode]` block, including a profile's. This is a security boundary: a project must not widen env access or set process arguments (`protectUserFields`).
+- `task.allowedProviders` can only narrow across layers.
 
-`$schema`, `new_task_system_enabled`, `default_run_agent`, `agent_order`, `agent_definitions`, `disabled_mcps`, `disabled_agents`, `disabled_skills`, `disabled_hooks`, `disabled_commands`, `disabled_tools`, `disabled_providers`, `mcp_env_allowlist`, `hashline_edit`, `telemetry`, `model_fallback`, `agents`, `categories`, `claude_code`, `sisyphus_agent`, `comment_checker`, `experimental`, `auto_update`, `skills`, **`goal`** (new; replaces `ralph_loop`), `ralph_loop` (deprecated; migrated to `goal` in `validate.ts`), `runtime_fallback`, `background_task`, `notification`, `model_capabilities`, `openclaw`, `i18n`, `monitor`, **`team_mode`**, `keyword_detector`, `babysitting`, `git_master`, `browser_automation_engine`, `websearch`, `tmux`, `tui`, `sisyphus`, `ulw_execute`, `default_mode`, `_migrations`.
+## Deprecated keys still parsed
 
-## RALPH_LOOP -> GOAL MIGRATION
+- `ralph_loop` maps to `goal`, and explicit `goal` values win. `RalphLoopConfigSchema` is not part of the root schema.
+- `start_work` maps to `ulw_execute` unless `ulw_execute` is set.
 
-`goal` replaces the deprecated `ralph_loop` subsystem. `validate.ts` `migrateRalphLoopConfig()` maps legacy `ralph_loop.{enabled, default_max_iterations}` to `goal.{enabled, auto_start, default_max_iterations}` (`auto_start` defaults `false`, `default_max_iterations` defaults `100`); explicit `goal` config wins over migrated values. The root `ralph_loop` key is parsed loose (`z.record`) only for migration and logs a deprecation warning; `RalphLoopConfigSchema` still ships but is no longer composed into the root. `default_mode.ralph_loop` became `default_mode.goal` (auto-create a goal from the first main-session message). The `ralph-loop` hook and the `ralph-loop` / `ulw-loop` / `cancel-ralph` commands were removed; the `goal` hook and `goal` command replace them.
+## Adding a field
 
-## TEAM_MODE SCHEMA (11 fields)
+1. Add the Zod schema in `schema/{name}.ts` and the field in `oh-my-opencode-config.ts`. Use snake_case.
+2. If the field belongs to agents, categories or another section that `omo-config-core` also defines, change both sides. `schema/core-schema-parity.test.ts` and `tests/omo-config-category-drift.test.ts` fail on drift.
+3. For a new hook, add its name to `HookNameSchema` in `schema/hooks.ts` so that `disabled_hooks` can name it. For a new command, use `BuiltinCommandNameSchema` in `schema/commands.ts`.
+4. Do not commit `assets/oh-my-opencode.schema.json`. Only the release regenerates it (#13256). `bun run build:schema` writes a local copy to `dist/`.
 
-```jsonc
-{
-  "team_mode": {
-    "enabled": false,                       // gate for 12 team_* tools and conditional hooks
-    "tmux_visualization": false,            // render tmux pane layout for the team
-    "max_parallel_members": 4,              // 1..8 concurrent active members
-    "max_members": 8,                       // 1..8 hard cap on team size
-    "max_messages_per_run": 10000,          // ≥1
-    "max_wall_clock_minutes": 120,          // ≥1
-    "max_member_turns": 500,                // ≥1
-    "base_dir": null,                       // override of ~/.omo/teams or <project>/.omo/teams
-    "message_payload_max_bytes": 32768,     // ≥1024
-    "recipient_unread_max_bytes": 262144,   // ≥1024
-    "mailbox_poll_interval_ms": 3000        // ≥500
-  }
-}
-```
-
-When `enabled: true`:
-- 12 `team_*` tools register (`tool-registry.ts` `teamModeToolsRecord`)
-- 3 team-mode hooks register conditionally: `team-mode-status-injector` + `team-mailbox-injector` (Transform tier) and `team-tool-gating` (Tool Guard tier)
-- 4 team-session-event handlers register in `src/plugin/event.ts`: `team-idle-wake-hint`, `team-lead-orphan-handler`, `team-member-error-handler`, `team-member-status-handler`
-- `team-mode` built-in skill loads
-- Doctor check `cli/doctor/checks/team-mode.ts` runs
-
-## AGENT OVERRIDE FIELDS (per-agent)
-
-`model`, `variant`, `category`, `skills`, `temperature`, `top_p`, `prompt`, `prompt_append`, `tools`, `disable`, `description`, `mode`, `color`, `permission`, `maxTokens`, `thinking`, `reasoningEffort`, `textVerbosity`, `providerOptions`, `fallback_models`, `ultrawork`.
-
-## HOW TO ADD A CONFIG FIELD
-
-1. Create `src/config/schema/{name}.ts` with Zod schema
-2. Add field to `oh-my-opencode-config.ts` root schema
-3. Reference via `z.infer<typeof YourSchema>` for the TypeScript type
-4. Access in handlers via `pluginConfig.{field_name}` (snake_case JSON, snake_case TS field)
-5. Do not commit `assets/oh-my-opencode.schema.json`: the next release regenerates it (#13256)
+Removed browser providers are rejected with a migration message that does not echo the input, because a misplaced value can be a credential (#10975).

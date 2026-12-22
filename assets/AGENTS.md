@@ -1,49 +1,25 @@
-# assets/ - Generated Schemas
+# assets/ - Generated JSON Schemas
 
-## OVERVIEW
+Everything here is generator output that editors, CLIs and published packages read. Change the source and regenerate; never hand-edit the JSON.
 
-Checked-in JSON artifacts consumed by editors, CLIs, installers, and published packages. This directory is output, not the source of configuration or help contracts.
+| Artifact | Source | Who writes it |
+|----------|--------|---------------|
+| `oh-my-opencode.schema.json` | `script/build-schema.ts` over the Zod schemas in `packages/omo-opencode/src/config/schema/` | Only the release |
+| `omo.schema.json` | `script/build-omo-schema-document.ts` over `packages/omo-config-core/` | Only the release |
+| `help/*.schema.json` | `script/build-help-schemas.ts` over `packages/omo-opencode/src/help/schema/` | The PR that changes the source |
 
-`oh-my-opencode.schema.json` and `omo.schema.json` are written only by the release (#13256): the release stamp runs `bun script/build-schema.ts assets` and commits them in the release-state PR, so the documented raw URL describes the last release, not the tip of `dev`. The changelog gate refuses either file in any other PR.
+## Rules
 
-## STRUCTURE
+- Never commit `oh-my-opencode.schema.json` or `omo.schema.json` in a normal PR (#13256). The release stamp runs `bun script/build-schema.ts assets` and commits both in the release-state PR, and the changelog gate refuses them anywhere else. The documented raw URL therefore describes the last release, not the tip of `dev`.
+- For a config change, edit the Zod source only.
+- For a help schema change, regenerate and commit the output in the same PR. Review the diff for dropped fields and changed defaults.
+- Never fix a schema test by weakening or deleting its assertion.
 
-```
-assets/
-├── oh-my-opencode.schema.json   # OpenCode edition config schema
-├── omo.schema.json              # Harness-neutral omo.json schema
-└── help/                        # Machine-readable CLI help schemas
-    ├── acp.schema.json
-    ├── doctor.schema.json
-    ├── sandbox.schema.json
-    └── status.schema.json
-```
-
-## SOURCE OF TRUTH
-
-| Artifact | Generator / source |
-|----------|--------------------|
-| `oh-my-opencode.schema.json` | `script/build-schema.ts` + OpenCode Zod schemas under `packages/omo-opencode/src/config/schema/` |
-| `omo.schema.json` | `script/build-omo-schema.ts` + `packages/omo-config-core/` |
-| `help/*.schema.json` | `script/build-help-schemas.ts` + CLI help definitions |
-
-## COMMANDS
+## Commands
 
 ```bash
-bun run build:schema                 # writes dist/omo.schema.json + dist/oh-my-opencode.schema.json, never assets/
-bun run build:omo-schema             # writes dist/omo.schema.json
-bun run script/build-help-schemas.ts
-bun test tests/omo-schema-freshness.test.ts
+bun run build:schema                      # both config schemas, into dist/ (never assets/)
+bun run build:omo-schema                  # dist/omo.schema.json only
+bun run script/build-help-schemas.ts      # rewrites assets/help/
+bun test tests/omo-schema-freshness.test.ts   # example configs validate against the generated omo schema
 ```
-
-## CONVENTIONS
-
-- Help schemas: regenerate after changing a help definition and commit the output with that change.
-- Config schemas: never commit them in a PR. Change the Zod source only; the next release regenerates both files.
-- Review diffs for accidental field removal, default changes, or stale descriptions.
-
-## ANTI-PATTERNS
-
-- Never hand-edit generated JSON.
-- Never fix a freshness test by weakening or deleting the assertion.
-- Never update only one schema copy when a shared source feeds multiple artifacts.

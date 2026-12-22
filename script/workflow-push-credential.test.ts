@@ -119,7 +119,7 @@ describe("credentials of workflow pushes (#16952)", () => {
       const checkouts = steps.map((step, index) => ({ step, index })).filter(({ step }) => isCheckout(step))
       expect({ id, app: app >= 0 ? steps[app]?.with : undefined }).toEqual({
         id,
-        app: expect.objectContaining({ "app-id": APP_ID, "private-key": APP_KEY }),
+        app: expect.objectContaining({ "client-id": APP_ID, "private-key": APP_KEY }),
       })
       const appId = steps[app]?.id ?? ""
       expect(checkouts.map(({ step, index }) => ({ token: step.with?.["token"], afterApp: index > app }))).toEqual(
@@ -145,7 +145,7 @@ describe("credentials of workflow pushes (#16952)", () => {
     const pushAppToken = (push?.steps ?? []).filter((step) => APP_TOKEN_ACTION.test(step.uses ?? ""))
     expect(pushAppToken).toHaveLength(1)
     expect(pushAppToken[0]?.with).toEqual(
-      expect.objectContaining({ "app-id": APP_ID, "private-key": APP_KEY, "permission-contents": "write" }),
+      expect.objectContaining({ "client-id": APP_ID, "private-key": APP_KEY, "permission-contents": "write" }),
     )
     expect(pushAppToken[0]?.with?.["permission-pull-requests"]).toBeUndefined()
   })
