@@ -3,7 +3,7 @@
 //! `delivered{count, of}`; with no stop, every send keeps its counts and events.
 
 use std::sync::atomic::{AtomicBool, Ordering};
-use std::sync::Arc;
+use std::sync::{Arc, Mutex};
 
 use omo_computer_backend_fake::FakeBackend;
 use omo_computer_core::backend::{
@@ -14,6 +14,8 @@ use omo_computer_core::capabilities::Capabilities;
 use omo_computer_core::error::Reason;
 use omo_computer_core::intervention::{BackendClock, InterventionSource};
 use serde_json::json;
+
+use crate::Session;
 
 use super::tests::{fake, object_session, params, FramedClick};
 
@@ -239,6 +241,7 @@ fn a_press_not_polled_yet_survives_a_second_stop_path_start() {
 struct ClearsOnArm {
     is_pressed: Arc<AtomicBool>,
     by_chord: bool,
+    chord: Arc<Mutex<&'static str>>,
 }
 
 struct SharedPress(Arc<AtomicBool>);
@@ -263,21 +266,38 @@ impl Backend for ClearsOnArm {
         Ok(())
     }
     fn host_consent(&self) -> Option<serde_json::Value> {
-        Some(json!({"stopHotkey": null}))
+        Some(json!({"stopHotkey": *self.chord.lock().expect("chord")}))
     }
 }
 
 #[test]
 fn a_press_is_read_before_anything_that_arms_again_can_clear_it() {
-    for by_chord in [false, true] {
-        let is_pressed = Arc::new(AtomicBool::new(false));
-        let mut session = object_session(Box::new(ClearsOnArm {
-            is_pressed: Arc::clone(&is_pressed),
-            by_chord,
-        }));
-        is_pressed.store(true, Ordering::SeqCst);
-        let status = session.stop_path_start(params(json!({})));
-        assert!(status.suspended, "by chord: {by_chord}");
-        assert_eq!(status.reason.as_deref(), Some("hotkey"));
+    let start = |session: &mut Session| drop(session.stop_path_start(params(json!({}))));
+    // Every call that may send input compares the chord first.
+    let call = |session: &mut Session| drop(session.control_acquire());
+    type Again = fn(&mut Session);
+    let rows: [(&str, Again, &str); 2] = [
+        ("started again", start, "ctrl+alt+escape"),
+        ("changed chord", call, "ctrl+alt+f12"),
+    ];
+    for (name, again, chord_then) in rows {
+        for by_chord in [false, true] {
+            let is_pressed = Arc::new(AtomicBool::new(false));
+            let chord = Arc::new(Mutex::new("ctrl+alt+escape"));
+            let mut session = object_session(Box::new(ClearsOnArm {
+                is_pressed: Arc::clone(&is_pressed),
+                by_chord,
+                chord: Arc::clone(&chord),
+            }));
+            *chord.lock().expect("chord") = chord_then;
+            is_pressed.store(true, Ordering::SeqCst);
+            again(&mut session);
+            let refused = session.control_acquire().expect_err("stopped").refusal;
+            assert_eq!(
+                (refused.code.wire(), refused.reason),
+                ("Suspended", Some(Reason::Hotkey)),
+                "{name}, by chord: {by_chord}"
+            );
+        }
     }
 }

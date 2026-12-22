@@ -237,6 +237,7 @@ impl Guard {
     pub fn start_on(&mut self, backend: &mut dyn Backend) -> StopPathStatus {
         let deaf_reason = backend.capabilities().stop_path.deaf_reason;
         let mut holds = backend.holds();
+        self.hear(holds.as_mut());
         self.start(backend.stop_listener(), deaf_reason, holds.as_mut());
         self.observe(&mut || backend.stop_listener(), holds.as_mut());
         self.status()
@@ -299,5 +300,7 @@ impl Guard {
     }
 }
 
+#[cfg(test)]
+mod rearm_tests;
 #[cfg(test)]
 mod tests;
