@@ -8,7 +8,7 @@ import { removeTreeSync } from "../../test-support/remove-tree"
 import { remainingTestTime } from "../../test-support/test-deadline"
 import { readFragments } from "../changelog-fragments"
 import { renderReleaseLogs } from "../stamp-release-changelog"
-import { resetFakeGhState, writeFakeGhShim } from "./release-reconciler-gh"
+import { writeFakeGhShim } from "./release-reconciler-gh"
 import { hermeticGitEnv, writeHermeticGitConfig } from "./workflow-shell"
 
 const script = (name: string) => fileURLToPath(new URL(`../${name}`, import.meta.url))
@@ -65,7 +65,6 @@ export function releaseRepo(initial = "1.0.0") {
       FIXTURE: root,
       GITHUB_REPOSITORY: "owner/repo",
       GITHUB_OUTPUT: join(root, "output"),
-      RELEASE_LEASE_STATE_PATH: join(root, "lease-state.json"),
       BUN_RUNTIME_TRANSPILER_CACHE_PATH: process.env["BUN_RUNTIME_TRANSPILER_CACHE_PATH"] ?? join(root, "bun-cache"),
     },
   })
@@ -146,7 +145,6 @@ export function releaseRepo(initial = "1.0.0") {
     mkdirSync(output)
     writeFileSync(calls, "")
     writeFileSync(env.GITHUB_OUTPUT, "")
-    resetFakeGhState(root)
     const releases = tags.map((tagName) => ({ tagName, isDraft: false, publishedAt: "2026-12-19" }))
     writeFileSync(join(root, "releases"), JSON.stringify({ data: { repository: { releases: { nodes: releases } } } }))
     writeFileSync(join(root, "pulls"), JSON.stringify(prs))

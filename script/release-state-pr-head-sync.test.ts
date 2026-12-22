@@ -5,8 +5,11 @@ import { bundle, releaseRepo } from "./fixtures/release-reconciler"
 import { installStaleHeadHook } from "./fixtures/release-reconciler-gh"
 import { POSIX_WORKFLOW_ONLY } from "./fixtures/workflow-shell"
 import { write } from "./reconcile-release-state"
-import { ReconcileWedgeError } from "./release-state-inventory"
-import { DEFAULT_HEAD_SYNC_DELAYS_MS, PrNotMergeableError } from "./release-state-pr-head-sync"
+import {
+  DEFAULT_HEAD_SYNC_DELAYS_MS,
+  PrAutoMergeHeadMismatchError,
+  PrHeadConvergenceError,
+} from "./release-state-pr-head-sync"
 
 function prepareForcePushRefresh() {
   const f = releaseRepo()
@@ -31,7 +34,7 @@ function prepareForcePushRefresh() {
   return { f, pr, refresh, tag: tags[0] }
 }
 
-describe.skipIf(POSIX_WORKFLOW_ONLY)("release-state PR head convergence and idempotent arming (#17615)", () => {
+describe.skipIf(POSIX_WORKFLOW_ONLY)("release-state PR head convergence before arming auto-merge (#17615)", () => {
   test("#given PR headRefOid lags for 2 polls after force-push #when write runs #then it waits with bounded delays until convergence and arms auto-merge", async () => {
     const { f, pr, refresh, tag } = prepareForcePushRefresh()
     installStaleHeadHook(f.root, { staleHeadSha: pr.head.sha, staleHeadPolls: 2 })
@@ -50,12 +53,13 @@ describe.skipIf(POSIX_WORKFLOW_ONLY)("release-state PR head convergence and idem
     const calls = refresh.calls()
     expect(head).not.toBe(pr.head.sha)
     expect(sleeps).toEqual([...DEFAULT_HEAD_SYNC_DELAYS_MS.slice(0, 2)])
+    expect(calls.match(/pr view 42 --json headRefOid --jq \.headRefOid/g)).toHaveLength(3)
     expect(calls).toContain("pr merge 42 --disable-auto")
     expect(calls).toContain(`pr merge 42 --merge --auto --match-head-commit ${head}`)
     expect(refresh.flags()).not.toContain("stale=true")
   })
 
-  test("#given GraphQL observe converged but enablePullRequestAutoMerge transiently reports head mismatch twice #when write runs #then it retries cleanly and arms on attempt 3", async () => {
+  test("#given pr view already converged but enablePullRequestAutoMerge transiently reports head mismatch twice #when write runs #then it retries cleanly and arms on attempt 3", async () => {
     const { f, pr, refresh, tag } = prepareForcePushRefresh()
     installStaleHeadHook(f.root, { staleHeadSha: pr.head.sha, mergeHeadMismatchCount: 2 })
     const sleeps: number[] = []
@@ -77,44 +81,9 @@ describe.skipIf(POSIX_WORKFLOW_ONLY)("release-state PR head convergence and idem
     expect(refresh.flags()).not.toContain("stale=true")
   })
 
-  test("#given PR headRefOid never converges on the same lease #when run 1 and run 2 both exhaust retries #then run 1 requeues stale=true and run 2 fails RED with ReconcileWedgeError", async () => {
+  test("#given PR headRefOid never converges after force-push #when retry ceiling is exceeded #then write fails loudly without silently skipping or arming", async () => {
     const { f, pr, refresh } = prepareForcePushRefresh()
     installStaleHeadHook(f.root, { staleHeadSha: pr.head.sha, staleHeadPolls: "forever" })
-    const sleeps: number[] = []
-
-    await write(refresh.writerInventory, {
-      cwd: refresh.writerDir,
-      env: f.env,
-      sleep: async (ms) => {
-        sleeps.push(ms)
-      },
-    })
-
-    expect(sleeps).toEqual([...DEFAULT_HEAD_SYNC_DELAYS_MS])
-    expect(refresh.calls()).not.toContain("pr merge 42 --merge --auto")
-    expect(refresh.flags()).toContain("stale=true")
-
-    f.g("fetch", "-q", "origin")
-    const secondPr = f.open("v1.1.0")
-    const second = f.wake(["v1.1.0"], [secondPr])
-    second.step("generate")
-    second.step("verify")
-    installStaleHeadHook(f.root, { staleHeadSha: pr.head.sha, staleHeadPolls: "forever" })
-
-    await expect(
-      write(second.writerInventory, {
-        cwd: second.writerDir,
-        env: f.env,
-        sleep: async () => {},
-      }),
-    ).rejects.toThrow(ReconcileWedgeError)
-
-    expect(second.flags()).not.toContain("stale=true")
-  })
-
-  test("#given PR mergeable is CONFLICTING #when write runs #then it fails immediately with PrNotMergeableError without retrying", async () => {
-    const { f, pr, refresh } = prepareForcePushRefresh()
-    installStaleHeadHook(f.root, { staleHeadSha: pr.head.sha, mergeableSequence: ["CONFLICTING"] })
     const sleeps: number[] = []
 
     await expect(
@@ -125,13 +94,41 @@ describe.skipIf(POSIX_WORKFLOW_ONLY)("release-state PR head convergence and idem
           sleeps.push(ms)
         },
       }),
-    ).rejects.toThrow(PrNotMergeableError)
+    ).rejects.toThrow(PrHeadConvergenceError)
 
-    expect(sleeps).toEqual([])
+    const calls = refresh.calls()
+    expect(sleeps).toEqual([...DEFAULT_HEAD_SYNC_DELAYS_MS])
+    expect(calls.match(/pr view 42 --json headRefOid --jq \.headRefOid/g)).toHaveLength(
+      DEFAULT_HEAD_SYNC_DELAYS_MS.length + 1,
+    )
+    expect(calls).not.toContain("pr merge 42 --merge --auto")
     expect(refresh.flags()).not.toContain("stale=true")
   })
 
-  test("#given enablePullRequestAutoMerge fails with a non-retryable GraphQL error #when write runs #then it fails immediately without retrying", async () => {
+  test("#given enablePullRequestAutoMerge keeps returning head mismatch past retry ceiling #when write runs #then it fails loudly with PrAutoMergeHeadMismatchError", async () => {
+    const { f, pr, refresh } = prepareForcePushRefresh()
+    installStaleHeadHook(f.root, { staleHeadSha: pr.head.sha, mergeHeadMismatchCount: "forever" })
+    const sleeps: number[] = []
+
+    await expect(
+      write(refresh.writerInventory, {
+        cwd: refresh.writerDir,
+        env: f.env,
+        sleep: async (ms) => {
+          sleeps.push(ms)
+        },
+      }),
+    ).rejects.toThrow(PrAutoMergeHeadMismatchError)
+
+    const calls = refresh.calls()
+    expect(sleeps).toEqual([...DEFAULT_HEAD_SYNC_DELAYS_MS])
+    expect(calls.match(/pr merge 42 --merge --auto --match-head-commit /g)).toHaveLength(
+      DEFAULT_HEAD_SYNC_DELAYS_MS.length + 1,
+    )
+    expect(refresh.flags()).not.toContain("stale=true")
+  })
+
+  test("#given enablePullRequestAutoMerge fails with a non-head-mismatch GraphQL error #when write runs #then it fails immediately without retrying", async () => {
     const { f, pr, refresh } = prepareForcePushRefresh()
     installStaleHeadHook(f.root, {
       staleHeadSha: pr.head.sha,

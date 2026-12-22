@@ -1727,9 +1727,6 @@ jobs:
   prepare-release-state:
     # Pin until this release/deploy path is proven on Ubuntu 26.04: #9935.
     runs-on: ubuntu-24.04
-    concurrency:
-      group: publish-cut-to-tag
-      cancel-in-progress: false
     needs: [generate-release-state, release-metadata]
     if: >-
       always() &&
@@ -1885,9 +1882,6 @@ jobs:
   dispatch-provenance-safe-publish:
     # Pin until this release/deploy path is proven on Ubuntu 26.04: #9936.
     runs-on: ubuntu-24.04
-    concurrency:
-      group: publish-cut-to-tag
-      cancel-in-progress: false
     timeout-minutes: 15
     needs: [pin-ci, gate-reuse, release-metadata, prepare-release-state, verify-exact-pinned-stamp]
     if: >-
@@ -2067,25 +2061,6 @@ jobs:
               exit 1
             fi
           else
-            if [ -n "${SOURCE_SHA:-}" ] && [ "${LAZYCODEX_ONLY:-}" != "true" ] && [ -z "${EMERGENCY_PRS:-}" ]; then
-              git fetch --no-tags origin dev 2>/dev/null || true
-              git fetch --no-tags origin master 2>/dev/null || true
-              if git cat-file -e "${GITHUB_SHA}:.github/scripts/release-source-admission.sh" 2>/dev/null &&
-                git rev-parse -q --verify refs/remotes/origin/dev >/dev/null &&
-                { [ "${CHANNEL:-stable}" = beta ] || git rev-parse -q --verify refs/remotes/origin/master >/dev/null; }; then
-                admit_script="$(mktemp "$RUNNER_TEMP/release-source-admission.XXXXXXXXXX.sh")"
-                git show "${GITHUB_SHA}:.github/scripts/release-source-admission.sh" > "$admit_script"
-                (
-                  source "$admit_script"
-                  PREPARED_RELEASE_SHA="" \
-                  RELEASE_CHANNEL="${CHANNEL:-stable}" \
-                  EXCLUDE_RELEASE_TAG="${RELEASE_TAG}" \
-                  RELEASE_ADMISSION_SKIP_PUBLISHED_FILTER=1 \
-                  admit_release_source
-                )
-                rm -f "$admit_script"
-              fi
-            fi
             git tag "${RELEASE_TAG}" "$RELEASE_SHA"
             git push origin "${RELEASE_TAG}"
           fi

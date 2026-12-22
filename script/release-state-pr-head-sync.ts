@@ -1,14 +1,6 @@
-import { DEFAULT_OP_DELAYS_MS, type PrOpContext } from "./release-state-pr-lifecycle.ts"
-import {
-  formatErrorDetail,
-  isAlreadyArmedError,
-  isRetryableAutoMergeError,
-  observePr,
-} from "./release-state-pr-observe.ts"
+export const DEFAULT_HEAD_SYNC_DELAYS_MS = [1_000, 2_000, 3_000, 5_000, 5_000, 10_000, 10_000, 10_000] as const
 
-export const DEFAULT_HEAD_SYNC_DELAYS_MS = DEFAULT_OP_DELAYS_MS
-
-class PrHeadConvergenceError extends Error {
+export class PrHeadConvergenceError extends Error {
   readonly prNumber: number
   readonly expectedHead: string
   readonly lastObservedHead: string
@@ -31,7 +23,7 @@ class PrHeadConvergenceError extends Error {
   }
 }
 
-class PrAutoMergeHeadMismatchError extends Error {
+export class PrAutoMergeHeadMismatchError extends Error {
   readonly prNumber: number
   readonly expectedHead: string
   readonly attempts: number
@@ -53,22 +45,29 @@ class PrAutoMergeHeadMismatchError extends Error {
   }
 }
 
-export class PrNotMergeableError extends Error {
-  readonly prNumber: number
-  readonly mergeable: string
-
-  constructor(params: { readonly prNumber: number; readonly mergeable: string }) {
-    super(`PR #${params.prNumber} is not mergeable (mergeable=${params.mergeable})`)
-    this.name = "PrNotMergeableError"
-    this.prNumber = params.prNumber
-    this.mergeable = params.mergeable
-  }
+function readErrorStderr(error: Error): string | undefined {
+  if (!("stderr" in error)) return undefined
+  const stderr = error.stderr
+  if (typeof stderr === "string") return stderr
+  if (Buffer.isBuffer(stderr)) return stderr.toString("utf8")
+  return undefined
 }
 
-export type EnsureArmedResult =
-  | { readonly kind: "armed" }
-  | { readonly kind: "stale"; readonly leaseMoved: true }
-  | { readonly kind: "timeout"; readonly reason: string; readonly error: Error }
+function formatErrorDetail(error: unknown): string {
+  if (error instanceof Error) {
+    const stderr = readErrorStderr(error)?.trim()
+    if (stderr) return stderr
+    return error.message
+  }
+  return String(error)
+}
+
+function isPrHeadMismatchError(error: unknown): boolean {
+  if (!(error instanceof Error)) return false
+  const stderr = readErrorStderr(error)
+  const combined = stderr ? `${error.message}\n${stderr}` : error.message
+  return /expected head oid does not match/i.test(combined)
+}
 
 function assertNever(value: never): never {
   throw new Error(`Unexpected failure variant: ${String(value)}`)
@@ -76,104 +75,92 @@ function assertNever(value: never): never {
 
 type LastAttemptFailure =
   | { readonly kind: "head_not_converged"; readonly observed: string }
-  | { readonly kind: "mergeable_unknown" }
-  | { readonly kind: "merge_transient"; readonly error: unknown }
+  | { readonly kind: "merge_head_mismatch"; readonly error: unknown }
 
-export async function ensureAutoMergeArmed(
-  ctx: PrOpContext & { readonly prNumber: number; readonly landing: string },
-): Promise<EnsureArmedResult> {
-  const delaysMs = ctx.delaysMs ?? DEFAULT_HEAD_SYNC_DELAYS_MS
+export type ArmAutoMergeInput = {
+  readonly prNumber: number
+  readonly landing: string
+  readonly gh: (...args: string[]) => string
+  readonly matchesLease: () => boolean
+  readonly onStale: () => void
+  readonly sleep: (ms: number) => Promise<void>
+  readonly delaysMs?: readonly number[]
+}
+
+export async function armAutoMerge(input: ArmAutoMergeInput): Promise<boolean> {
+  const delaysMs = input.delaysMs ?? DEFAULT_HEAD_SYNC_DELAYS_MS
   const maxAttempts = delaysMs.length + 1
   let lastFailure: LastAttemptFailure = { kind: "head_not_converged", observed: "" }
 
   for (let attempt = 1; attempt <= maxAttempts; attempt++) {
-    if (!ctx.matchesLease()) return { kind: "stale", leaseMoved: true }
-    const obs = await observePr({
-      repo: ctx.repo,
-      prNumber: ctx.prNumber,
-      runGh: ctx.runGh,
-      matchesLease: ctx.matchesLease,
-      sleep: ctx.sleep,
-      delaysMs,
-    })
-    if (obs.kind === "stale") return { kind: "stale", leaseMoved: true }
-    const { pr } = obs
-    if (pr.state === "MERGED") return { kind: "stale", leaseMoved: true }
-    if (pr.state === "CLOSED") throw new Error(`PR #${ctx.prNumber} is closed and cannot be armed`)
-    if (pr.headRefOid === ctx.landing && pr.armed) return { kind: "armed" }
-
-    if (pr.headRefOid !== ctx.landing) {
-      lastFailure = { kind: "head_not_converged", observed: pr.headRefOid }
-    } else if (pr.mergeable === "CONFLICTING") {
-      throw new PrNotMergeableError({ prNumber: ctx.prNumber, mergeable: pr.mergeable })
-    } else if (pr.mergeable === "UNKNOWN") {
-      lastFailure = { kind: "mergeable_unknown" }
-    } else {
-      if (!ctx.matchesLease()) return { kind: "stale", leaseMoved: true }
+    if (!input.matchesLease()) {
+      input.onStale()
+      return false
+    }
+    const observedHead = input.gh("view", String(input.prNumber), "--json", "headRefOid", "--jq", ".headRefOid")
+    if (observedHead === input.landing) {
+      if (!input.matchesLease()) {
+        input.onStale()
+        return false
+      }
       try {
-        ctx.ghPr(
+        input.gh(
           "merge",
-          String(ctx.prNumber),
+          String(input.prNumber),
           "--merge",
           "--auto",
           "--match-head-commit",
-          ctx.landing,
+          input.landing,
           "--delete-branch=false",
         )
-        return { kind: "armed" }
+        return true
       } catch (error) {
-        if (!ctx.matchesLease()) return { kind: "stale", leaseMoved: true }
-        if (isAlreadyArmedError(error)) {
-          const recheck = await observePr({
-            repo: ctx.repo,
-            prNumber: ctx.prNumber,
-            runGh: ctx.runGh,
-            matchesLease: ctx.matchesLease,
-            sleep: ctx.sleep,
-            delaysMs,
-          })
-          if (recheck.kind === "stale") return { kind: "stale", leaseMoved: true }
-          if (recheck.pr.headRefOid === ctx.landing && recheck.pr.armed) return { kind: "armed" }
+        if (!input.matchesLease()) {
+          input.onStale()
+          return false
         }
-        if (!isRetryableAutoMergeError(error)) throw error
-        lastFailure = { kind: "merge_transient", error }
+        if (!isPrHeadMismatchError(error)) throw error
+        lastFailure = { kind: "merge_head_mismatch", error }
+        if (attempt < maxAttempts) {
+          const delayMs = delaysMs[attempt - 1]
+          if (delayMs !== undefined) {
+            console.log(
+              `PR #${input.prNumber} auto-merge saw stale head for ${input.landing} (attempt ${attempt}/${maxAttempts}); retrying in ${delayMs}ms.`,
+            )
+            await input.sleep(delayMs)
+          }
+          continue
+        }
+        break
       }
     }
-
+    lastFailure = { kind: "head_not_converged", observed: observedHead }
     if (attempt < maxAttempts) {
       const delayMs = delaysMs[attempt - 1]
-      if (delayMs !== undefined) await ctx.sleep(delayMs)
+      if (delayMs !== undefined) {
+        console.log(
+          `Waiting for PR #${input.prNumber} headRefOid to converge to ${input.landing} (observed ${observedHead || "<empty>"}, attempt ${attempt}/${maxAttempts}); retrying in ${delayMs}ms.`,
+        )
+        await input.sleep(delayMs)
+      }
     }
   }
 
   switch (lastFailure.kind) {
-    case "head_not_converged": {
-      const error = new PrHeadConvergenceError({
-        prNumber: ctx.prNumber,
-        expectedHead: ctx.landing,
+    case "head_not_converged":
+      throw new PrHeadConvergenceError({
+        prNumber: input.prNumber,
+        expectedHead: input.landing,
         lastObservedHead: lastFailure.observed,
         attempts: maxAttempts,
       })
-      return { kind: "timeout", reason: error.message, error }
-    }
-    case "mergeable_unknown": {
-      const error = new PrAutoMergeHeadMismatchError({
-        prNumber: ctx.prNumber,
-        expectedHead: ctx.landing,
-        attempts: maxAttempts,
-        cause: new Error(`PR #${ctx.prNumber} mergeable remained UNKNOWN`),
-      })
-      return { kind: "timeout", reason: error.message, error }
-    }
-    case "merge_transient": {
-      const error = new PrAutoMergeHeadMismatchError({
-        prNumber: ctx.prNumber,
-        expectedHead: ctx.landing,
+    case "merge_head_mismatch":
+      throw new PrAutoMergeHeadMismatchError({
+        prNumber: input.prNumber,
+        expectedHead: input.landing,
         attempts: maxAttempts,
         cause: lastFailure.error,
       })
-      return { kind: "timeout", reason: error.message, error }
-    }
     default:
       return assertNever(lastFailure)
   }
