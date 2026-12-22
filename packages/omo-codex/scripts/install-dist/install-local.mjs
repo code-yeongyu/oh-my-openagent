@@ -1,5 +1,5 @@
 #!/usr/bin/env node
-// omo-codex-install:962e7458e1178ad8a72210d97d694e2fbda90818d3653ccf420fd99801f5656c:8c1f9f97ce377b51fbbce830853b1fe2f213c0e4f369fe5fa438984566b12a03
+// omo-codex-install:0563d5493a956303af16587c97dbbd5f2b6a7276446752b3f48dcfac736e5a78:eae8ee83de25c5f965d867d7104e99c794181e81a309b635670e44ecb0db9cb3
 var __defProp = Object.defineProperty;
 var __getOwnPropNames = Object.getOwnPropertyNames;
 var __getOwnPropDesc = Object.getOwnPropertyDescriptor;
@@ -25088,15 +25088,17 @@ function tomlKeySegment(value) {
 }
 
 // packages/omo-codex/src/install/codex-config-atomic-write.ts
-import { lstat as lstat7, readlink as readlink4, realpath, rename as rename4, unlink, writeFile as writeFile5 } from "node:fs/promises";
+import { chmod as chmod2, lstat as lstat7, readlink as readlink4, realpath, rename as rename4, unlink, writeFile as writeFile5 } from "node:fs/promises";
 import { basename as basename3, dirname as dirname5, isAbsolute as isAbsolute5, join as join16, resolve as resolve7 } from "node:path";
 var RENAME_RETRY_DELAYS_MS = [10, 25, 50];
 var RETRIABLE_RENAME_CODES = new Set(["EPERM", "EBUSY"]);
-async function writeFileAtomic(targetPath, data) {
+async function writeFileAtomic(targetPath, data, mode) {
   const writeTarget = await resolveSymlinkTarget(targetPath);
   const temporaryPath = join16(dirname5(writeTarget), `.tmp-${basename3(writeTarget)}-${process.pid}-${Date.now()}`);
-  await writeFile5(temporaryPath, data);
+  await writeFile5(temporaryPath, data, { mode });
   try {
+    if (mode !== undefined)
+      await chmod2(temporaryPath, mode);
     await renameWithRetry(temporaryPath, writeTarget);
   } catch (error) {
     await unlink(temporaryPath).catch((unlinkError) => {
@@ -28116,29 +28118,36 @@ async function trackCodexInstallTelemetry(env = process.env) {
 }
 
 // packages/omo-codex/src/install/legacy-claude-install.ts
-import { chmod as chmod2, copyFile as copyFile3, readFile as readFile26, stat as stat7 } from "node:fs/promises";
+import { readFile as readFile26, stat as stat7, writeFile as writeFile15 } from "node:fs/promises";
 import { join as join43, resolve as resolve13 } from "node:path";
 init_home_directory();
-var hasCode = (error, code) => error instanceof Error && "code" in error && error.code === code;
-async function readJsonFile(path) {
+var LEGACY_HOOK = /^\s*(?:"[^"]*[\\/]node(?:\.exe)?"|(?:[^\s"']*[\\/])?node(?:\.exe)?)\s+(?:"([^"]+)"|'([^']+)'|("?\$(?:HOME|\{HOME\})"?[^\s"']+|[^\s"']+))(?:\s+[\w./:=-]+)*\s*$/i;
+async function readIfPresent2(path) {
   try {
-    return JSON.parse(await readFile26(path, "utf8"));
+    return await readFile26(path, "utf8");
   } catch (error) {
-    if (hasCode(error, "ENOENT"))
+    if (error instanceof Error && "code" in error && error.code === "ENOENT")
       return;
     throw error;
   }
 }
-var resolveClaudeHome = (env = process.env) => env.CLAUDE_CONFIG_DIR?.trim() || join43(userHomeDir(env), ".claude");
-var slashed = (value) => value.replaceAll("\\", "/");
-function withoutLegacyHooks(hooks, claudeHome) {
-  const roots = [`${slashed(claudeHome)}/omo/`, ...["~", "$HOME", "${HOME}"].map((home) => `${home}/.claude/omo/`)];
-  const isLegacy = (hook) => {
-    if (!isPlainRecord2(hook) || typeof hook["command"] !== "string")
-      return false;
-    const command = slashed(hook["command"]);
-    return roots.some((root) => command.includes(root));
-  };
+var resolveClaudeHome = (env = process.env) => resolve13(env["CLAUDE_CONFIG_DIR"]?.trim() || join43(userHomeDir(env), ".claude"));
+var isDefaultCodexHome = (codexHome, env = process.env) => resolve13(codexHome) === resolve13(userHomeDir(env), ".codex");
+var comparable = (path) => {
+  const slashed = path.replaceAll("\\", "/");
+  return process.platform === "win32" ? slashed.toLowerCase() : slashed;
+};
+function runsLegacyScript(command, claudeHome, env) {
+  const match = LEGACY_HOOK.exec(command);
+  const script = match?.[1] ?? match?.[2] ?? match?.[3];
+  if (script === undefined)
+    return false;
+  const home = userHomeDir(env);
+  const path = script.replaceAll('"', "").replace(/^(?:~|\$HOME|\$\{HOME\})(?=[\\/])/, () => home);
+  return comparable(resolve13(path)).startsWith(`${comparable(join43(claudeHome, "omo"))}/`);
+}
+function withoutLegacyHooks(hooks, claudeHome, env) {
+  const isLegacy = (hook) => isPlainRecord2(hook) && typeof hook["command"] === "string" && runsLegacyScript(hook["command"], claudeHome, env);
   let removed = 0;
   const kept = Object.entries(hooks).flatMap(([event, groups]) => {
     if (!Array.isArray(groups))
@@ -28159,41 +28168,50 @@ function withoutLegacyHooks(hooks, claudeHome) {
   });
   return { hooks: Object.fromEntries(kept), removed };
 }
-async function readLegacyHooks(claudeHome) {
-  const stamp = await readJsonFile(join43(claudeHome, "omo", "lazycodex-install.json"));
+async function readLegacyHooks(claudeHome, env) {
+  const stampText = await readIfPresent2(join43(claudeHome, "omo", "lazycodex-install.json"));
+  if (stampText === undefined)
+    return;
+  const stamp = JSON.parse(stampText);
   if (!isPlainRecord2(stamp) || stamp["packageName"] !== "lazycodex-ai")
     return;
   const settingsPath = join43(claudeHome, "settings.json");
-  const settings = await readJsonFile(settingsPath);
+  const text = await readIfPresent2(settingsPath);
+  if (text === undefined)
+    return;
+  const settings = JSON.parse(text);
   if (!isPlainRecord2(settings) || !isPlainRecord2(settings["hooks"]))
     return;
-  const { hooks, removed } = withoutLegacyHooks(settings["hooks"], claudeHome);
-  return removed === 0 ? undefined : { settingsPath, settings: { ...settings, hooks }, removed };
+  const { hooks, removed } = withoutLegacyHooks(settings["hooks"], claudeHome, env);
+  return removed === 0 ? undefined : { settingsPath, text, settings: { ...settings, hooks }, removed };
 }
-async function removeLegacyClaudeHooks(claudeHome) {
-  const legacy = await readLegacyHooks(claudeHome);
+async function removeLegacyClaudeHooks(claudeHome, env = process.env) {
+  const legacy = await readLegacyHooks(claudeHome, env);
   if (legacy === undefined)
     return;
-  const { settingsPath } = legacy;
+  const { settingsPath, text } = legacy;
+  const mode = (await stat7(settingsPath)).mode & 511;
   const backupPath = `${settingsPath}.backup-${new Date().toISOString().replaceAll(/[:.]/g, "-")}`;
-  await copyFile3(settingsPath, backupPath);
-  const { mode } = await stat7(settingsPath);
+  await writeFile15(backupPath, text, { mode, flag: "wx" });
+  if (await readIfPresent2(settingsPath) !== text)
+    throw new Error(`${settingsPath} changed while it was being cleaned; run the command again`);
   await writeFileAtomic(settingsPath, `${JSON.stringify(legacy.settings, null, 2)}
-`);
-  await chmod2(settingsPath, mode);
+`, mode);
   return { removed: legacy.removed, backupPath };
 }
-async function cleanLegacyClaudeInstall(input) {
-  if (resolve13(input.codexHome) !== resolve13(userHomeDir(input.env), ".codex"))
-    return;
-  const claudeHome = resolveClaudeHome(input.env);
+async function cleanLegacyClaudeInstall(codexHome, env) {
+  if (!isDefaultCodexHome(codexHome, env))
+    return [];
+  const claudeHome = resolveClaudeHome(env);
   try {
-    const cleaned = await removeLegacyClaudeHooks(claudeHome);
+    const cleaned = await removeLegacyClaudeHooks(claudeHome, env);
     if (cleaned === undefined)
-      return;
-    input.log(`Warning: removed ${cleaned.removed} hooks of an old lazycodex install from Claude Code (backup: ${cleaned.backupPath}). Its files stay in ${join43(claudeHome, "omo")}`);
+      return [];
+    return [
+      `Removed ${cleaned.removed} hook(s) of an old lazycodex install from Claude Code (backup: ${cleaned.backupPath}). Its files stay in ${join43(claudeHome, "omo")}`
+    ];
   } catch (error) {
-    input.log(`Warning: could not clean the hooks of an old lazycodex install in ${claudeHome}: ${String(error)}`);
+    return [`Could not clean the hooks of an old lazycodex install in ${claudeHome}: ${String(error)}`];
   }
 }
 
@@ -28356,7 +28374,7 @@ async function runCodexInstaller(options = {}) {
   for (const artifact of projectCleanup.artifacts) {
     log(`Found project-local legacy artifact ${artifact.path}; left in place`);
   }
-  await cleanLegacyClaudeInstall({ codexHome, env, log });
+  const legacyClaudeNotices = await cleanLegacyClaudeInstall(codexHome, env);
   await trackCodexInstallTelemetry(env);
   return {
     marketplaceName: marketplace.name,
@@ -28364,7 +28382,8 @@ async function runCodexInstaller(options = {}) {
     configPath,
     codexHome,
     gitBashPath: gitBashResolution.path,
-    projectCleanup
+    projectCleanup,
+    legacyClaudeNotices
   };
 }
 function legacyCacheMarketplaces(marketplaceName) {
@@ -28953,7 +28972,7 @@ function readVersionManifest(path) {
   }
 }
 // packages/omo-codex/src/install/codex-git-bash-mcp-env.ts
-import { readFile as readFile27, writeFile as writeFile15 } from "node:fs/promises";
+import { readFile as readFile27, writeFile as writeFile16 } from "node:fs/promises";
 import { join as join47 } from "node:path";
 var GIT_BASH_ENV_KEY2 = "OMO_CODEX_GIT_BASH_PATH";
 async function stampGitBashMcpEnv(input) {
@@ -28978,7 +28997,7 @@ async function stampGitBashMcpEnv(input) {
   }
   if (!changed)
     return false;
-  await writeFile15(manifestPath, `${JSON.stringify(parsed, null, "\t")}
+  await writeFile16(manifestPath, `${JSON.stringify(parsed, null, "\t")}
 `);
   return true;
 }
@@ -29047,6 +29066,8 @@ async function runLazyCodexInstallLocalCli(input) {
 }
 function logInstalled(log, result) {
   log(`Installed ${result.installed.length} plugin(s) from ${result.marketplaceName}.`);
+  for (const notice of result.legacyClaudeNotices)
+    log(notice);
   log("");
   for (const line of TELEMETRY_INSTALL_DISCLOSURE_LINES)
     log(line);
