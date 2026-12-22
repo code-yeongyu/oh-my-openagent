@@ -15,7 +15,8 @@ use windows::Win32::UI::Input::KeyboardAndMouse::{
     MOUSE_EVENT_FLAGS,
 };
 use windows::Win32::UI::WindowsAndMessaging::{
-    FindWindowExW, GetCursorPos, GetSystemMetrics, SetCursorPos, SM_CXSCREEN, SM_CYSCREEN,
+    FindWindowExW, GetClassNameW, GetCursorPos, GetSystemMetrics, SetCursorPos, WindowFromPoint,
+    SM_CXSCREEN, SM_CYSCREEN,
 };
 
 pub type Rgb = [u8; 3];
@@ -162,6 +163,14 @@ pub fn marks() -> Vec<HWND> {
         found.push(next);
     }
     found
+}
+
+/// The class of the window a press at this point would reach.
+pub fn window_at((x, y): (i32, i32)) -> String {
+    let mut name = [0_u16; 128];
+    // SAFETY: a hit test, and a read into a live local.
+    let length = unsafe { GetClassNameW(WindowFromPoint(POINT { x, y }), &mut name) };
+    String::from_utf16_lossy(&name[..usize::try_from(length).expect("class name length")])
 }
 
 pub fn click(x: i32, y: i32) {

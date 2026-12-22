@@ -13,14 +13,15 @@ use std::time::{Duration, Instant};
 
 use omo_computer_backend_win32::presence::{lease_border, Colour};
 use omo_computer_core::backend::Presence;
-use screen::{click, composed, gdi, marks, wgc, Area, Frame, Rgb};
+use screen::{click, composed, gdi, marks, wgc, window_at, Area, Frame, Rgb};
 use windows::Win32::Foundation::HWND;
 use windows::Win32::UI::HiDpi::{
     SetThreadDpiAwarenessContext, DPI_AWARENESS_CONTEXT_PER_MONITOR_AWARE_V2,
 };
 use windows::Win32::UI::WindowsAndMessaging::{
     GetForegroundWindow, GetWindowLongPtrW, SetWindowDisplayAffinity, SetWindowLongPtrW,
-    GWL_EXSTYLE, WDA_EXCLUDEFROMCAPTURE, WDA_NONE, WINDOW_DISPLAY_AFFINITY, WS_EX_TRANSPARENT,
+    SetWindowPos, GWL_EXSTYLE, HWND_TOPMOST, SWP_FRAMECHANGED, SWP_NOACTIVATE, SWP_NOMOVE,
+    SWP_NOSIZE, WDA_EXCLUDEFROMCAPTURE, WDA_NONE, WINDOW_DISPLAY_AFFINITY, WS_EX_TRANSPARENT,
 };
 
 const BORDER: Rgb = [0x15, 0x5d, 0xfc];
@@ -125,6 +126,10 @@ fn settle(strip: Rgb) {
         }
         if Instant::now() >= deadline {
             report("unsettled", &frame);
+            println!(
+                "LEG presence unsettled over_border={}",
+                window_at(ON_BORDER)
+            );
             panic!("the left strip never read {strip:?} beside the control form");
         }
         composed();
@@ -149,6 +154,20 @@ fn set_click_through(windows: &[HWND], on: bool) {
             assert_eq!(GetWindowLongPtrW(*window, GWL_EXSTYLE), style);
         }
     }
+}
+
+/// Lifts the border above the fixture, which a press activates and raises, and proves it by
+/// capturing the border there without its flag.
+fn lift(windows: &[HWND]) {
+    let flags = SWP_NOMOVE | SWP_NOSIZE | SWP_NOACTIVATE | SWP_FRAMECHANGED;
+    for window in windows {
+        // SAFETY: a window of this process.
+        unsafe { SetWindowPos(*window, Some(HWND_TOPMOST), 0, 0, 0, 0, flags) }.expect("lifted");
+    }
+    set_affinity(windows, WDA_NONE);
+    settle(BORDER);
+    set_affinity(windows, WDA_EXCLUDEFROMCAPTURE);
+    settle(GREEN);
 }
 
 fn foreground() -> HWND {
@@ -216,12 +235,16 @@ fn the_lease_border_is_left_out_of_monitor_frames_and_lets_clicks_through() {
     println!("LEG presence click-through presses=1");
 
     set_click_through(&windows, false);
+    lift(&windows);
+    let over = window_at(ON_BORDER);
+    println!("LEG presence click-through-removed over_border={over}");
     click(ON_BORDER.0, ON_BORDER.1);
     // Presses arrive in order, so the second one arriving first means the first never did.
     click(INSIDE.0, INSIDE.1);
     fixture.pressed_at(INSIDE);
     println!("LEG presence click-through-removed presses=0");
     set_click_through(&windows, true);
+    lift(&windows);
     click(ON_BORDER.0, ON_BORDER.1);
     fixture.pressed_at(ON_BORDER);
     println!("LEG presence click-through-restored presses=1");
