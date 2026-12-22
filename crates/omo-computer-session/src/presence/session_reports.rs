@@ -15,6 +15,7 @@ impl Session {
     }
 
     pub(crate) fn register_cursor(&mut self) {
+        self.clear_cursor();
         let Some(opened) = &mut self.opened else {
             return;
         };

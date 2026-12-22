@@ -39,6 +39,8 @@ pub(crate) struct Opened {
         omo_computer_core::settings::ExactKeyTable<omo_computer_core::settings::ToolkitClass>,
     pub(crate) key_priming: bool,
     pub(crate) cursor: Option<crate::presence::reports::Publisher>,
+    /// `showCursor`: the user sees where the agent acts unless they turned it off.
+    pub(crate) show_cursor: bool,
     pub(crate) preview_enabled: bool,
     pub(crate) report_mode: ReportMode,
     pub(crate) tag: u64,
@@ -127,6 +129,7 @@ impl Session {
                 .or_else(|| request.config.as_ref()?.input.macos_key_priming)
                 .unwrap_or(false),
             cursor: None,
+            show_cursor: request.show_cursor != Some(false),
             preview_enabled: request.config.as_ref().and_then(|c| c.capture.preview) == Some(true),
             report_mode: request.report_mode,
             tag: random_u64(),
@@ -225,6 +228,7 @@ impl Session {
         self.eval_click_high_water = 0;
         self.reset_cell();
         self.close_control();
+        self.clear_cursor();
         let released = self.release_holds();
         if self.opened.take().is_some() {
             self.funnel.sweep(SweepTrigger::IdleExit);

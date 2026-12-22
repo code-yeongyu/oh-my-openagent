@@ -83,6 +83,8 @@ impl Session {
             }
             Err(refused) => Attempted::before_send(refused),
         };
+        // An overlay that was still starting when the path ended shows its last point now.
+        self.draw_cursor(None);
         if let Err(error) = &mut attempted.result {
             let held = self.funnel.control.presence.is_shown();
             match error.refusal.code {

@@ -25,6 +25,7 @@ use std::sync::Arc;
 
 use omo_computer_core::ax::{AxActor, AxReader};
 use omo_computer_core::backend::cancel::Cancel;
+use omo_computer_core::backend::cursor::CursorSurface;
 use omo_computer_core::backend::foreground::Foreground;
 use omo_computer_core::backend::launcher::AppLauncher;
 use omo_computer_core::backend::{
@@ -190,6 +191,10 @@ impl<D: Desktop> Backend for MacBackend<D> {
 
     fn presence(&mut self) -> Option<Box<dyn Presence>> {
         Some(Box::new(self.overlay.clone()))
+    }
+
+    fn cursor(&mut self) -> Option<&mut dyn CursorSurface> {
+        Some(&mut self.overlay)
     }
 
     fn holds(&mut self) -> Box<dyn Holds> {

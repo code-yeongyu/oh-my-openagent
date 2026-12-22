@@ -4,6 +4,7 @@
 //! `mutate()`: it is the one side-effect sink.
 
 pub mod cancel;
+pub mod cursor;
 pub mod foreground;
 pub mod holds;
 pub mod input_guard;
@@ -112,6 +113,11 @@ pub trait Backend: Send {
 
     /// The presence surface; `None` reads `ControlRequired{no_presence_surface}` (`COMPUTER_PRESENCE_UNAVAILABLE`).
     fn presence(&mut self) -> Option<Box<dyn Presence>> {
+        None
+    }
+
+    /// The overlay the agent's cursor is drawn on; `None` (the default) when there is none.
+    fn cursor(&mut self) -> Option<&mut dyn cursor::CursorSurface> {
         None
     }
 

@@ -73,7 +73,10 @@ impl Session {
             }
         }
         match self.take(&request, fitting) {
-            Ok(app) => Ok(AppHandle { launch, ..app }),
+            Ok(app) => {
+                self.prepare_cursor();
+                Ok(AppHandle { launch, ..app })
+            }
             Err(error) => Err(match &launch {
                 Some(report) => with(error, "report", json!(report)),
                 None => error,

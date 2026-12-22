@@ -149,7 +149,7 @@ fn drive(
     let mut pending = None;
     let mut writing = false;
     loop {
-        let event = match session.expire_idle_lease() {
+        let event = match session.expire_idle() {
             Some(wait) => match inbox.recv_timeout(wait) {
                 Ok(event) => event,
                 Err(RecvTimeoutError::Timeout) => continue,

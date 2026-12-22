@@ -9,14 +9,15 @@ use std::time::Instant;
 use crate::guard::tests::kit::{key, Desk, ESCAPE, KEY_DOWN};
 use serde_json::{json, Value};
 
-const COLOUR: &str = "#7f22fe";
-const CHORD: &str = "ctrl+alt+shift+escape";
-const START: &str = r##"'"op":"start","colour":"#7f22fe","stop":"ctrl+alt+shift+escape"'"##;
-const DRAW: &str = r#"'"op":"draw","display":2,"x":60.0,"y":24.0,"action":"click"'"#;
-const SHOW: &str = r#"'"op":"lease","active":true'"#;
+pub(super) const COLOUR: &str = "#7f22fe";
+pub(super) const CHORD: &str = "ctrl+alt+shift+escape";
+pub(super) const START: &str =
+    r##"'"op":"start","colour":"#7f22fe","stop":"ctrl+alt+shift+escape"'"##;
+pub(super) const DRAW: &str = r#"'"op":"draw","display":2,"x":60.0,"y":24.0,"action":"click"'"#;
+pub(super) const SHOW: &str = r#"'"op":"lease","active":true'"#;
 const HIDE: &str = r#"'"op":"lease","active":false'"#;
 /// Long enough that a loaded host never decides a test that is not about the limit.
-const PATIENT: Limits = Limits {
+pub(super) const PATIENT: Limits = Limits {
     start: Duration::from_secs(60),
     update: Duration::from_secs(60),
     hide: Duration::from_secs(60),
@@ -27,13 +28,13 @@ fn panel(display: u32, window: u32) -> Value {
         "nonactivating":true,"ignores_mouse":true,"transient":true,"all_spaces":true})
 }
 
-fn ack(seq: u64, lease: bool, mark: Option<(u32, f64, f64)>) -> Value {
+pub(super) fn ack(seq: u64, lease: bool, mark: Option<(u32, f64, f64)>) -> Value {
     let mark = mark.map(|(display, x, y)| json!({"display":display,"x":x,"y":y,"colour":COLOUR}));
     json!({"seq":seq,"pid":"child","lease":lease,"mark":mark,"time_ms":1000+seq*16,
         "panels":[panel(1,901),panel(2,902)]})
 }
 
-fn peer(script: &[(&str, Value)], tail: &str) -> Command {
+pub(super) fn peer(script: &[(&str, Value)], tail: &str) -> Command {
     let mut body = String::from("set -eu\n");
     for (request, reply) in script {
         let reply = reply.to_string().replace("\"child\"", "'\"$$\"'");
@@ -49,16 +50,19 @@ fn peer(script: &[(&str, Value)], tail: &str) -> Command {
 }
 
 fn start(script: &[(&str, Value)]) -> Result<Renderer, PresenceFault> {
-    Renderer::start(
-        &mut peer(script, "exit 1"),
-        COLOUR,
-        CHORD,
-        PATIENT,
-        GuardView::default(),
-    )
+    let mut command = peer(script, "exit 1");
+    started(&mut command, PATIENT, GuardView::default())
 }
 
-fn assert_reaped(pid: u32) {
+pub(super) fn started(
+    command: &mut Command,
+    limits: Limits,
+    guard: GuardView,
+) -> Result<Renderer, PresenceFault> {
+    Renderer::begin(command, COLOUR, CHORD, limits, guard)?.started()
+}
+
+pub(super) fn assert_reaped(pid: u32) {
     let probe = Command::new("/bin/sh")
         .args(["-c", &format!("kill -0 {pid} 2>/dev/null")])
         .status()
@@ -136,7 +140,7 @@ fn a_panel_without_every_window_property_is_refused_on_any_display() {
 fn a_colour_outside_the_shipped_palette_starts_nothing() {
     let mut command = Command::new("/nonexistent/omo-computer-presence-helper");
     let mut open =
-        |colour| Renderer::start(&mut command, colour, CHORD, PATIENT, GuardView::default()).err();
+        |colour| Renderer::begin(&mut command, colour, CHORD, PATIENT, GuardView::default()).err();
     assert_eq!(open("#123456"), Some(PresenceFault::UnknownColour));
     assert_eq!(open(COLOUR), Some(PresenceFault::NotStarted));
 }
@@ -207,9 +211,7 @@ fn a_lost_or_stalled_helper_refuses_the_lease_and_is_reaped() {
         ("read -r forever", stalled, PresenceFault::Timeout),
     ] {
         let mut command = peer(&[(START, ack(1, false, None))], tail);
-        let mut renderer =
-            Renderer::start(&mut command, COLOUR, CHORD, limits, GuardView::default())
-                .expect("start");
+        let mut renderer = started(&mut command, limits, GuardView::default()).expect("start");
         let pid = renderer.helper_pid().expect("child");
         assert_eq!(renderer.lease(true), Err(fault), "{tail}");
         assert!(!renderer.is_up(), "{tail}");
@@ -224,8 +226,7 @@ fn escape_does_not_wait_for_a_helper_that_stopped_answering() {
     let desk = Desk::new();
     let mut guard = desk.guard();
     let mut command = peer(&[(START, ack(1, false, None))], "read -r forever");
-    let mut renderer =
-        Renderer::start(&mut command, COLOUR, CHORD, PATIENT, guard.view()).expect("start");
+    let mut renderer = started(&mut command, PATIENT, guard.view()).expect("start");
     let pid = renderer.helper_pid().expect("child");
     guard.arm(GuardPolicy::default()).expect("armed");
     let user = std::thread::spawn(move || {
@@ -249,8 +250,7 @@ fn hiding_the_border_never_waits_long_for_a_helper() {
         hide: Duration::from_millis(50),
         ..PATIENT
     };
-    let mut renderer =
-        Renderer::start(&mut command, COLOUR, CHORD, limits, GuardView::default()).expect("start");
+    let mut renderer = started(&mut command, limits, GuardView::default()).expect("start");
     let pid = renderer.helper_pid().expect("child");
     renderer.show().expect("shown");
     let asked = Instant::now();

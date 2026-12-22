@@ -3,7 +3,7 @@
 
 use std::io::{BufRead, BufReader, Read, Write};
 use std::process::{Child, Command, Stdio};
-use std::sync::mpsc::{channel, Receiver, Sender};
+use std::sync::mpsc::{channel, Receiver, Sender, TryRecvError};
 use std::thread::{self, JoinHandle};
 use std::time::Duration;
 
@@ -67,21 +67,30 @@ impl Client {
         matches!(self.child.try_wait(), Ok(None))
     }
 
-    pub fn call(
-        &self,
-        request: &Request<'_>,
-        limit: Duration,
-        guard: &GuardView,
-    ) -> Result<Reply, PresenceFault> {
+    /// Never waits: the pipe has a thread of its own.
+    pub fn send(&self, request: &Request<'_>) -> Result<(), PresenceFault> {
         let mut line = serde_json::to_vec(request).map_err(|_| PresenceFault::Protocol)?;
         line.push(b'\n');
         let requests = self.requests.as_ref().ok_or(PresenceFault::HelperGone)?;
-        requests.send(line).map_err(|_| PresenceFault::HelperGone)?;
+        requests.send(line).map_err(|_| PresenceFault::HelperGone)
+    }
+
+    /// The next reply, waited for.
+    pub fn reply(&self, limit: Duration, guard: &GuardView) -> Result<Reply, PresenceFault> {
         wait::reply(&self.replies, limit, guard).map_err(|none| match none {
             NoReply::Timeout => PresenceFault::Timeout,
             NoReply::Interrupted => PresenceFault::Interrupted,
             NoReply::Gone => PresenceFault::HelperGone,
         })?
+    }
+
+    /// The next reply when it is there.
+    pub fn try_reply(&self) -> Option<Result<Reply, PresenceFault>> {
+        match self.replies.try_recv() {
+            Ok(reply) => Some(reply),
+            Err(TryRecvError::Empty) => None,
+            Err(TryRecvError::Disconnected) => Some(Err(PresenceFault::HelperGone)),
+        }
     }
 }
 

@@ -62,10 +62,11 @@ impl Control {
 }
 
 impl Session {
-    /// `control.revoke`: the grant and any lease end now. [`Self::desktop_returned`] says how it went.
+    /// `control.revoke`: the grant and any lease end now, and the agent's cursor goes. [`Self::desktop_returned`] says how it went.
     pub fn control_revoke(&mut self) {
         self.funnel.control.grant.revoke();
         self.control_release();
+        self.clear_cursor();
     }
 
     /// Whether the user has the desktop back, asked at the end of a piece of work. Whatever its calls

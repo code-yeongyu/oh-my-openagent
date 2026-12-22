@@ -4,6 +4,7 @@ mod addressed;
 mod batch;
 mod cell;
 mod cell_recovery;
+mod cursor_path;
 mod cursor_presence;
 mod landing;
 mod lockless;
@@ -26,6 +27,7 @@ use std::sync::Arc;
 use omo_computer_backend_fake::{
     FakeBackend, FakeClock, FakeScenario, Persona, RecordingSink, StopPathScript,
 };
+use omo_computer_core::backend::cursor::CursorSurface;
 use omo_computer_core::backend::{
     Backend, BackendClock, BackendResult, CaptureOptions, Delivered, EpochSource, FrameBytes,
     PermissionProbe, Presence, Route, StopListener, TaggedInput, Target, WindowFilter, WindowList,
@@ -160,6 +162,7 @@ type OnInput =
 pub(super) struct Probe {
     pub(super) inner: FakeBackend,
     clock: Option<Box<dyn BackendClock + Send>>,
+    cursor: Option<Box<dyn CursorSurface + Send>>,
     on_input: OnInput,
     pub(super) captures: Arc<AtomicU32>,
 }
@@ -169,6 +172,7 @@ impl Probe {
         Self {
             inner,
             clock: None,
+            cursor: None,
             on_input,
             captures: Arc::default(),
         }
@@ -180,6 +184,12 @@ impl Backend for Probe {
         self.clock
             .as_deref()
             .map(|clock| clock as &dyn BackendClock)
+    }
+
+    fn cursor(&mut self) -> Option<&mut dyn CursorSurface> {
+        self.cursor
+            .as_deref_mut()
+            .map(|surface| surface as &mut dyn CursorSurface)
     }
 
     fn reduced_motion(&self) -> bool {

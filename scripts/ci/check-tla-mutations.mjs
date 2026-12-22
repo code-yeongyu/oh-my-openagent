@@ -22,12 +22,7 @@ const faults = {
     ["  if (held) {\n", "  {\n", "everyLeaseIsRestoredOnceOrReported", "engineEnds"],
     ["  if (held) told = true\n", "", "everyLeaseIsRestoredOnceOrReported", "kill"],
     ["  if (!approved) return\n", "", "noLeaseWithoutALiveApproval", "takeLease"],
-    [
-      "  if (cancelled || userEnded || released) approved = false\n",
-      "",
-      "noLeaseWithoutALiveApproval",
-      "takeLease",
-    ],
+    ["  if (cancelled || userEnded || released) approved = false\n", "", "noLeaseWithoutALiveApproval", "takeLease"],
     ["  if (over || calling ||", "  if (calling ||", "noRequestOfEndedWorkIsServed", "sendCall"],
     ["  isDown = false\n  if (cancelled", "  if (cancelled", "noKeyStaysDownInALivingEngine", "engineEnds"],
     [
@@ -673,6 +668,25 @@ const faults = {
     ['    tap = "gone"\n    due = false\n', '    tap = "gone"\n    due = true\n', "noInputWhileDeaf", "send"],
     ["const isOwn = true", "const isOwn = false", "onlyTheUserStops", "engineSendsTheChord"],
     ["const isWithheld = leased", "const isWithheld = true", "theUserKeepsTheKeyOutsideALease", "userPressesTheChord"],
+  ],
+  "computer-macos-cursor-path": [
+    ["  if (leaseHeld) return\n  if (helper", "  if (helper", "aLostBorderIsNeverHidden", "beginPath"],
+    ["  leaseHeld = false\n  borderShown = false", "  leaseHeld = false", "theBorderGoesWithItsLease", "endLease"],
+    ["  if (owed > 0) return\n", "", "theHelperOwesOneAnswerAtMost", "offerSample"],
+    [
+      '  if (path !== "running") return\n  path = "idle"',
+      '  if (path !== "running" || helper !== "up") return\n  path = "idle"',
+      "theInputGoesOutWhateverTheHelperDoes",
+      "helperDies",
+      "liveness-violation",
+    ],
+    [
+      "  if (!leaseHeld) return\n  if (owed > 0) helper",
+      "  if (!leaseHeld || owed > 0) return\n  if (owed > 0) helper",
+      "anUnansweredSampleDoesNotKeepTheLease",
+      "sendInput",
+      "liveness-violation",
+    ],
   ],
   "computer-presence-renderer": [
     ['  still = "taking"', '  still = "taking"\n  markShown = false', "leaseEndKeepsTheMark", "beginStill"],

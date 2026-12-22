@@ -504,6 +504,7 @@
         "crates/omo-computer-session/src/apps/mod.rs",
         "crates/omo-computer-session/src/apps/get.rs",
         "crates/omo-computer-session/src/apps/handle.rs",
+        "crates/omo-computer-session/src/consent/mod.rs",
         "packages/omo-computer-sdk/src/session.ts",
         "packages/omo-computer-sdk/src/apps.ts"
       ],
@@ -528,6 +529,7 @@
       "watch": [
         "crates/omo-computer-backend-macos/src/apps/open.rs",
         "crates/omo-computer-backend-macos/src/apps/watch.rs",
+        "crates/omo-computer-backend-macos/src/backend/launcher.rs",
         "crates/omo-computer-backend-macos/src/apps/tests/front.rs",
         "crates/omo-computer-backend-macos/src/apps/tests/window.rs"
       ],
@@ -619,11 +621,24 @@
       "description": "macOS stop chord: a press heard by the listening tap or by a lease's guard is latched until read, also over a re-arm, and nothing is sent while the listener cannot hear"
     },
     {
+      "id": "computer-macos-cursor-path",
+      "spec": "specs/tla/computer-macos-cursor-path.tla.ts",
+      "watch": [
+        "crates/omo-computer-backend-macos/src/presence/exchange.rs",
+        "crates/omo-computer-backend-macos/src/presence/overlay.rs",
+        "crates/omo-computer-backend-macos/src/presence/sample_tests.rs",
+        "crates/omo-computer-session/src/mutate/funnel/landing.rs",
+        "crates/omo-computer-session/src/presence/glide.rs"
+      ],
+      "description": "macOS agent cursor: the input goes out when its path ends whatever the overlay does, and a path never hides that a lease lost its border"
+    },
+    {
       "id": "computer-presence-renderer",
       "spec": "specs/tla/computer-presence-renderer.tla.ts",
       "watch": [
         "crates/omo-computer-backend-macos/src/presence/mod.rs",
         "crates/omo-computer-backend-macos/src/presence/client.rs",
+        "crates/omo-computer-backend-macos/src/presence/exchange.rs",
         "crates/omo-computer-backend-macos/src/presence/tests.rs",
         "crates/omo-computer-backend-macos/native/omo-computer-presence-helper.m"
       ],

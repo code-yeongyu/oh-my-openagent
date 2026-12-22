@@ -3,6 +3,7 @@
 use std::sync::Arc;
 
 use arc_swap::ArcSwapOption;
+use omo_computer_core::backend::cursor::CursorSample;
 use omo_computer_core::params::Point;
 
 use super::look::Action;
@@ -44,6 +45,10 @@ pub(crate) struct Publisher {
     reader: CursorReports,
     colour: &'static str,
     point: Option<Point>,
+    /// The sample offered to the overlay last.
+    pub(super) mark: Option<CursorSample>,
+    /// When the overlay was last asked to show the cursor; `None` when there is nothing to end.
+    pub(super) used_ms: Option<u64>,
 }
 
 impl Publisher {
@@ -57,6 +62,8 @@ impl Publisher {
             drawn,
             colour,
             point: None,
+            mark: None,
+            used_ms: None,
         }
     }
 

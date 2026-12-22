@@ -155,6 +155,14 @@ impl Session {
         }
     }
 
+    /// Ends what the session keeps up only for so long, a lease and the agent's cursor, and returns the
+    /// maximum wait until the next check, if any.
+    pub fn expire_idle(&mut self) -> Option<Duration> {
+        let lease = self.expire_idle_lease();
+        let cursor = self.expire_cursor();
+        lease.into_iter().chain(cursor).min()
+    }
+
     /// End a due lease, or one its input guard ended, and return the maximum wait until the next
     /// check, if any.
     pub fn expire_idle_lease(&mut self) -> Option<Duration> {

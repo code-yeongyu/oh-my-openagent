@@ -4,12 +4,13 @@ use std::collections::BTreeMap;
 use std::sync::atomic::{AtomicBool, AtomicU64, Ordering};
 use std::sync::{Arc, Mutex, MutexGuard};
 
+use omo_computer_core::backend::cursor::CursorSample;
 use omo_computer_core::backend::{
     unknown_session_state, BackendClock, BackendResult, Colour, PermissionProbe, Presence,
     PRESENCE_UNAVAILABLE,
 };
 use omo_computer_core::listing::Placement;
-use omo_computer_core::results::{Diagnosis, PermissionState};
+use omo_computer_core::results::{CursorTraceFrame, Diagnosis, PermissionState};
 use omo_computer_core::session_state::SessionState;
 
 use crate::apps::seam::Desk as AppsDesk;
@@ -31,7 +32,7 @@ use crate::keys::KeyRoute;
 use crate::permissions::MacosPermissions;
 use crate::pointer::tests::kit as pointer;
 use crate::pointer::BackgroundPointer;
-use crate::presence::{Look, OverlaySource};
+use crate::presence::{Look, OverlaySource, Surface};
 use crate::signature::Signature;
 
 /// The window every part knows, and its process.
@@ -145,7 +146,7 @@ impl Host for FakeHost {
 /// An overlay that notes what it is asked.
 pub struct Marks(Mac);
 
-pub struct Mark(Mac);
+pub struct Mark(Mac, Option<CursorSample>);
 
 impl OverlaySource for Marks {
     type Surface = Mark;
@@ -154,7 +155,7 @@ impl OverlaySource for Marks {
         let Look { colour, stop_chord } = look;
         self.0.marks().push(format!("start {colour} {stop_chord}"));
         self.0.overlay_is_up.store(true, Ordering::SeqCst);
-        Some(Mark(self.0.clone()))
+        Some(Mark(self.0.clone(), None))
     }
 }
 
@@ -179,6 +180,31 @@ impl Presence for Mark {
     fn hide(&mut self) -> BackendResult<()> {
         self.0.marks().push("hide".to_owned());
         Ok(())
+    }
+}
+
+/// It shows every sample at once.
+impl Surface for Mark {
+    fn offer(&mut self, sample: &CursorSample) {
+        let CursorSample { display, x, y, .. } = sample;
+        self.0.marks().push(format!("draw {display} {x} {y}"));
+        self.1 = Some(sample.clone());
+    }
+
+    fn drawn(&mut self) -> Option<CursorTraceFrame> {
+        let CursorSample {
+            display,
+            x,
+            y,
+            action,
+        } = self.1.take().filter(|_| self.is_up())?;
+        Some(CursorTraceFrame {
+            t_ms: self.0.now.load(Ordering::SeqCst),
+            x,
+            y,
+            display,
+            action,
+        })
     }
 }
 
