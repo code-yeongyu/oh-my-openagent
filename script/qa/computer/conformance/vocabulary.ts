@@ -99,6 +99,15 @@ const observed = z.discriminatedUnion("kind", [
   z.object({ kind: z.literal("not_run"), reason: z.string() }),
 ])
 
+/** The lease a cell held: the mode it ran in, whether the display was visible, and signal values before and after. */
+const leaseObservationSchema = z.object({
+  mode: z.enum(["foreground", "background"]),
+  displayVisible: z.boolean(),
+  origin: z.record(z.enum(SIGNAL_IDS), z.string()),
+  afterLease: z.record(z.enum(SIGNAL_IDS), z.string()),
+})
+export type LeaseObservation = z.infer<typeof leaseObservationSchema>
+
 const cellResultSchema = z.object({
   id: z.string(),
   observed,
@@ -106,6 +115,8 @@ const cellResultSchema = z.object({
   durationMs: z.number().nonnegative(),
   /** Why no observer read this cell's signals (they read `not_observed`), e.g. no recorder for this OS yet. */
   observerUnavailable: z.string().optional(),
+  /** Lease evidence for a lease cell; absent on cells that held no lease. */
+  lease: leaseObservationSchema.optional(),
   journal: z.object({
     key_focus: signalSummary,
     window_raised: signalSummary,

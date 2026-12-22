@@ -16,6 +16,7 @@ import {
 } from "node:fs"
 import { tmpdir } from "node:os"
 import { dirname, join } from "node:path"
+import { CONSOLE_SWIFT } from "../sentinel/console.ts"
 import { askGrantRoute } from "./hosted-macos-live-grant.ts"
 import { countProbeRows, deleteProbeRows, grantedRows, run, SYSTEM_TCC_DB } from "./hosted-macos-live-host.ts"
 import {
@@ -48,6 +49,7 @@ const SWIFT_DIR = join(import.meta.dir, "hosted-macos-live")
 const SOURCES = readdirSync(SWIFT_DIR)
   .filter((name) => name.endsWith(".swift"))
   .map((name) => join(SWIFT_DIR, name))
+  .concat(CONSOLE_SWIFT)
 const FRAMEWORKS = ["AppKit", "ApplicationServices", "ScreenCaptureKit"].flatMap((name) => ["-framework", name])
 
 function argValue(args: readonly string[], flag: string): string | undefined {

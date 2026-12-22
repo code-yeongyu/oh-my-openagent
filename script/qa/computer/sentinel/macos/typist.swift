@@ -82,6 +82,10 @@ final class Typist: NSObject {
   }
 
   func typeNext() {
+    guard ConsoleInput.allowed("key") else {
+      timer?.invalidate()
+      return
+    }
     let char = String(alphabet[index % alphabet.count])
     emit(["kind": "typed", "index": index, "char": char])
     index += 1
@@ -95,7 +99,7 @@ final class Typist: NSObject {
     for down in [true, false] {
       let event = CGEvent(keyboardEventSource: source, virtualKey: 0, keyDown: down)
       event?.keyboardSetUnicodeString(stringLength: units.count, unicodeString: &units)
-      event?.post(tap: .cghidEventTap)
+      ConsoleInput.post(event, "key")
     }
   }
 
@@ -149,6 +153,9 @@ final class Typist: NSObject {
 @main
 enum TypistMain {
   static func main() {
+    if CommandLine.arguments.contains("--console") {
+      return emit(["ctl": "console", "console": ConsoleState.current().fields])
+    }
     let app = NSApplication.shared
     app.setActivationPolicy(.regular)
     let typist = Typist(frame: NSRect(x: 200, y: 400, width: 480, height: 180))

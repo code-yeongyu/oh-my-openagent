@@ -1,0 +1,138 @@
+name: Computer live macOS legs
+
+# Every live leg of the macOS computer-use backend on hosted macos-15 and macos-26, counted in one SET line per image
+# (script/qa/computer/macos.ts). The legs post real input, so they run on a manual dispatch only. A pull request runs the
+# judge's own tests on Linux (#16077), with the read-only token a fork gets and no secret.
+
+on:
+  workflow_dispatch:
+  pull_request:
+    branches: [master, dev]
+    paths:
+      - ".github/workflows/computer-live-macos-legs.yml"
+      - "crates/omo-computer-engine/src/live.rs"
+      - "script/qa/computer/macos.ts"
+      - "script/qa/computer/macos-legs*.ts"
+      - "script/qa/computer/pool/macos-live-*.ts"
+      - "script/qa/computer/probes/hosted-macos-engine-*.ts"
+      - "script/qa/computer/sentinel/lease-evidence*.ts"
+
+permissions:
+  contents: read
+
+concurrency:
+  group: ${{ github.workflow }}-${{ github.event.pull_request.number || github.ref }}
+  cancel-in-progress: ${{ github.event_name == 'pull_request' }}
+
+env:
+  # A stalled download fails within a minute (#16412, script/ci-job-timeouts.test.ts).
+  GIT_HTTP_LOW_SPEED_LIMIT: "1000"
+  GIT_HTTP_LOW_SPEED_TIME: "60"
+  npm_config_fetch_timeout: "60000"
+  npm_config_fetch_retries: "3"
+
+jobs:
+  judge-tests:
+    runs-on: ${{ github.repository == 'code-yeongyu/oh-my-openagent' && (github.event_name != 'pull_request' || github.event.pull_request.head.repo.full_name == github.repository) && 'instabox-small' || 'ubuntu-26.04' }}
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: oven-sh/setup-bun@0c5077e51419868618aeaa5fe8019c62421857d6 # v2
+        with:
+          bun-version: "1.5.0"
+      - name: Install the judge's dependencies
+        run: bun install --frozen-lockfile --ignore-scripts
+      - name: Test the runner and the judge
+        shell: bash
+        run: >-
+          bun test --timeout 20000 ./script/qa/computer/macos-legs.test.ts ./script/qa/computer/pool/macos-live-
+          ./script/qa/computer/probes/hosted-macos-engine- ./script/qa/computer/sentinel/
+      - name: Write job summary
+        if: always()
+        shell: bash
+        run: echo "### macOS live judge tests (${{ job.status }}). No live leg ran in this job." >>"$GITHUB_STEP_SUMMARY"
+
+  legs:
+    name: live legs (${{ matrix.os }})
+    if: github.event_name == 'workflow_dispatch'
+    strategy:
+      fail-fast: false
+      matrix:
+        os: [macos-15, macos-26]
+    runs-on: ${{ matrix.os }}
+    # Each command has its own limit in pool/macos-live-set.ts; together they stay under 75 minutes. The rest is the build.
+    timeout-minutes: 120
+    env:
+      OMO_COMPUTER_QA_SESSION: "1"
+      PROBE_IMAGE: ${{ matrix.os }}
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: oven-sh/setup-bun@0c5077e51419868618aeaa5fe8019c62421857d6 # v2
+        with:
+          bun-version: "1.5.0"
+      - name: Install the drivers' dependencies
+        run: bun install --frozen-lockfile --ignore-scripts
+      - name: Set up Rust
+        shell: bash
+        run: |
+          set -euo pipefail
+          test "$RUNNER_ENVIRONMENT" = github-hosted
+          toolchain=$(sed -n 's/^channel *= *"\(.*\)"/\1/p' rust-toolchain.toml)
+          rustup toolchain install "$toolchain" --profile minimal
+          rustup default "$toolchain"
+      # A leg that fails does not fail this step: only a run that stopped early does. The next job counts.
+      - name: Run every leg behind the sentinel's self-test
+        run: bun script/qa/computer/macos-legs.ts --out "$RUNNER_TEMP/macos-live"
+      - name: Upload the records and transcripts
+        if: always()
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: macos-live-${{ matrix.os }}
+          path: ${{ runner.temp }}/macos-live
+          if-no-files-found: error
+      - name: Write job summary
+        if: always()
+        shell: bash
+        run: |
+          {
+            echo "### macOS live legs on ${{ matrix.os }} (${{ job.status }})"
+            sw_vers | sed 's/^/- /'
+            echo "- $(find "$RUNNER_TEMP/macos-live" -name '*.record.json' | wc -l | tr -d ' ') commands recorded; the SET line is in the live-set job"
+          } >>"$GITHUB_STEP_SUMMARY"
+
+  live-set:
+    needs: [legs]
+    if: always() && github.event_name == 'workflow_dispatch' && !cancelled()
+    runs-on: ${{ github.repository == 'code-yeongyu/oh-my-openagent' && (github.event_name != 'pull_request' || github.event.pull_request.head.repo.full_name == github.repository) && 'instabox-small' || 'ubuntu-26.04' }}
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: oven-sh/setup-bun@0c5077e51419868618aeaa5fe8019c62421857d6 # v2
+        with:
+          bun-version: "1.5.0"
+      - name: Install the judge's dependencies
+        run: bun install --frozen-lockfile --ignore-scripts
+      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        with:
+          pattern: macos-live-*
+          path: ${{ runner.temp }}/legs
+      - name: Count the legs of both images
+        shell: bash
+        run: |
+          set -euo pipefail
+          mkdir -p "$RUNNER_TEMP/legs"
+          bun script/qa/computer/macos.ts --legs "$RUNNER_TEMP/legs" --sha "$GITHUB_SHA" | tee "$RUNNER_TEMP/set.txt"
+      - name: Write job summary
+        if: always()
+        shell: bash
+        run: |
+          {
+            echo "### macOS live set (${{ job.status }})"
+            sed 's/^/- /' "$RUNNER_TEMP/set.txt" || echo 'UNMEASURED: nothing was counted.'
+          } >>"$GITHUB_STEP_SUMMARY"

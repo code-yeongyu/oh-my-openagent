@@ -5,6 +5,8 @@ mod cli;
 mod desktop;
 mod hello;
 mod launch;
+#[cfg(all(test, target_os = "macos"))]
+mod live;
 #[cfg(target_os = "macos")]
 mod macos;
 mod route;

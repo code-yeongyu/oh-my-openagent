@@ -87,3 +87,20 @@ pid-routed click does not reach its target on hosted macOS 15 or 26 (`HOSTED_MAC
 owned Mac or macOS guest exists to run the tier on. Those jobs, and the live scenario set they run, land in
 part 2 once a machine exists and the cu-v3 driver rows land. The row stays open until every acceptance
 line passes.
+
+## Hosted macOS live legs
+
+`gh workflow run computer-live-macos-legs.yml --ref <branch>` runs every macOS leg on `macos-15` and `macos-26`.
+`macos-legs.ts` builds the engines and fixtures, then runs the commands of `macos-live-set.ts` one at a time. The
+sentinel's self-test is first. The run stops at a failed self-test, at the first moment the login session does not hold
+the console, and at a command that is still running at its limit. Only that command is cut, not what it started. Its record holds
+the command line, the `SET` line ends in `cut=<command>`, and every leg after it says that the cut kept it from running. The `live-set` job counts the records with
+`script/qa/computer/macos.ts --legs <records> --sha <commit>` and prints one `SET` line per image.
+
+- **Owed legs.** A leg this commit or the runner cannot carry is `OWED` with its reason. Where the engine must refuse it,
+  the leg fails unless exactly that refusal was seen and nothing reached the fixture. Counting it as a pass refuses the
+  set. When a leg becomes possible its refusal is no longer seen, so the leg fails until it gets a real judge.
+- **Two engines.** The shipped binary reads no consent and admits no input. Legs that send input use the same engine
+  built as a test that is handed a consent view (`crates/omo-computer-engine/src/live.rs`).
+- **Leases** end at the user's first key, so their legs are recorded with an idle user. The front application, the times
+  and the lease evidence come from the sentinel's recorder, not from the engine.

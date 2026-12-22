@@ -1,6 +1,7 @@
 import { existsSync, mkdirSync, mkdtempSync, readFileSync, realpathSync, rmSync, writeFileSync } from "node:fs"
 import { join } from "node:path"
 import { tmpdir } from "node:os"
+import { CONSOLE_SWIFT } from "../sentinel/console.ts"
 import { startFixture } from "./hosted-macos-live-apps.ts"
 import { run, until } from "./hosted-macos-live-host.ts"
 import { type Cell, decidePidRow, echoed } from "./hosted-macos-live-pid-route-rule.ts"
@@ -116,6 +117,7 @@ export function buildFixture(scratch: string): string {
     "-o",
     binary,
     ...sources,
+    CONSOLE_SWIFT,
     "-framework",
     "AppKit",
     "-framework",

@@ -162,4 +162,6 @@ func listWindows() -> [ListedWindow]? {
   }
 }
 
+func displayIsAsleep() -> Bool { CGDisplayIsAsleep(CGMainDisplayID()) != 0 }
+
 func pointerLocation() -> CGPoint? { CGEvent(source: nil)?.location }

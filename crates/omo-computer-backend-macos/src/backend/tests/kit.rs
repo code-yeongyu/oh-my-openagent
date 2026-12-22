@@ -16,7 +16,7 @@ use crate::ax::tests::kit::{node, FakeAx};
 use crate::backend::host::Host;
 use crate::backend::{Desktop, MacBackend, Pieces};
 use crate::capture::placement::ManagedDisplay;
-use crate::capture::tests::kit::FakeOs;
+use crate::capture::tests::kit::{FakeOs, FakeSkylight};
 use crate::capture::Capturer;
 use crate::foreground::tests::kit::FakeDesk;
 use crate::foreground::SpaceVisits;
@@ -177,11 +177,14 @@ pub fn pieces(mac: &Mac, placement: Placement) -> Pieces<Fake> {
         current: Some(SHOWN),
         spaces: vec![HIDDEN, SHOWN],
     }]);
-    match placement {
-        Placement::Current => drop(os.spaces.insert(WINDOW, vec![SHOWN])),
-        Placement::Other => drop(os.spaces.insert(WINDOW, vec![HIDDEN])),
-        Placement::Unknown => {}
-    }
+    let space = match placement {
+        Placement::Current => Some(SHOWN),
+        Placement::Other => Some(HIDDEN),
+        Placement::Unknown => None,
+    };
+    os.spaces.extend(space.map(|space| (WINDOW, vec![space])));
+    // Only SkyLight has a frame of a window on another Space.
+    os.skylight = (placement == Placement::Other).then_some(FakeSkylight::OPAQUE);
     let mut ax = FakeAx::default();
     ax.window(WINDOW, PID, 1, 100);
     ax.add(100, node("AXWindow"), vec![101]);
@@ -193,7 +196,7 @@ pub fn pieces(mac: &Mac, placement: Placement) -> Pieces<Fake> {
     };
     typed.focus.insert(PID, own);
     let mut desk = FakeDesk::new();
-    desk.add(WINDOW, PID, &[SHOWN]);
+    desk.add(WINDOW, PID, &[space.unwrap_or(SHOWN)]);
     Pieces {
         capture: Capturer::new(os, 1),
         ax,

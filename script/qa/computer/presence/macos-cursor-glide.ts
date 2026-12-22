@@ -8,6 +8,7 @@
 //
 // It exits 1 unless every row reads CONFIRMS; the ledger is written either way.
 
+import type { Subprocess } from "bun"
 import { mkdirSync, writeFileSync } from "node:fs"
 import { join } from "node:path"
 import look from "../../../../crates/omo-computer-session/src/presence/cursor-look.json"
@@ -46,18 +47,33 @@ function must(command: string, args: readonly string[]): void {
   if (ran.code !== 0) throw new Error(`${command} ${args.join(" ")} exited ${ran.code}\n${ran.stderr}`)
 }
 
-function binary(source: string): string {
-  return join(BIN, source.replace(/^.*\/|\.m$/g, ""))
+function binary(source: string, dir = BIN): string {
+  return join(dir, source.replace(/^.*\/|\.m$/g, ""))
+}
+
+/** Compiles the engine's two helpers and this leg's observer into `dir`: an engine looks for its helpers beside itself. */
+export function buildNative(dir: string): void {
+  for (const { source, frameworks } of NATIVE) {
+    const link = frameworks.flatMap((name) => ["-framework", name])
+    const flags = ["-fobjc-arc", "-O2", "-Wall", "-mmacosx-version-min=14.0"]
+    must("/usr/bin/xcrun", ["clang", ...flags, ...link, join(CRATE, source), "-o", binary(source, dir)])
+  }
+}
+
+/** Every session colour's pixels on the unfiltered display now. */
+export async function displayPalette(dir: string): Promise<Palette> {
+  const observer = new Observer(dir)
+  try {
+    return (await observer.baseline).palette
+  } finally {
+    await observer.stop()
+  }
 }
 
 function build(): void {
   const manifest = ["--manifest-path", join(ROOT, "Cargo.toml"), "--target-dir", join(ROOT, "target")]
   must("cargo", ["build", "--locked", ...manifest, "-p", "omo-computer-backend-macos", "--example", "presence_glide"])
-  for (const { source, frameworks } of NATIVE) {
-    const link = frameworks.flatMap((name) => ["-framework", name])
-    const flags = ["-fobjc-arc", "-O2", "-Wall", "-mmacosx-version-min=14.0"]
-    must("/usr/bin/xcrun", ["clang", ...flags, ...link, join(CRATE, source), "-o", binary(source)])
-  }
+  buildNative(BIN)
 }
 
 /** The helper's own reply to a start, read without the renderer that would refuse a bad one. */
@@ -85,14 +101,15 @@ class Observer {
   readonly samples: Sample[] = []
   readonly #first = Promise.withResolvers<Baseline>()
   readonly #ended: Promise<void>
-  readonly #process = Bun.spawn([binary("presence-observer.m"), ...COLOURS], {
-    stdin: "pipe",
-    stdout: "pipe",
-    stderr: "inherit",
-    timeout: 300_000,
-  })
+  readonly #process: Subprocess<"pipe", "pipe", "inherit">
 
-  constructor() {
+  constructor(dir = BIN) {
+    this.#process = Bun.spawn([binary("presence-observer.m", dir), ...COLOURS], {
+      stdin: "pipe",
+      stdout: "pipe",
+      stderr: "inherit",
+      timeout: 300_000,
+    })
     this.#ended = this.#read()
   }
 
@@ -210,4 +227,4 @@ async function main(args: readonly string[]): Promise<number> {
   return rows.every((row) => row.verdict === "CONFIRMS") ? 0 : 1
 }
 
-process.exitCode = await main(process.argv.slice(2))
+if (import.meta.main) process.exitCode = await main(process.argv.slice(2))
