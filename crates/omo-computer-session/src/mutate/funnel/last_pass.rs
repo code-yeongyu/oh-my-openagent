@@ -51,6 +51,10 @@ impl Session {
                     return Err(Box::new((stage, self.stamp(out, object))));
                 }
             };
+            if let Some(refusal) = self.funnel.control.guard_refusal(plan.foreground) {
+                let out = self.stamp(refusal.into(), object);
+                return Err(Box::new(("Lease".to_owned(), out)));
+            }
             // A wait before the visit may have let the idle window end the lease after the
             // fresh plan was admitted: commit that plan now, never visit without its lease.
             if plan.foreground && !self.holds_lease() {
