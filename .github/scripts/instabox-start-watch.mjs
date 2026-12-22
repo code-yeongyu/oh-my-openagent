@@ -16,10 +16,11 @@ import { pathToFileURL } from "node:url"
 export const INSTABOX_START_TIMEOUT_MINUTES = 10
 // Any other macOS label (GitHub-hosted macos-latest / macos-15, or a dedicated Blacksmith label) waits in a shared
 // pool: the account has five hosted macOS runners for every repository (#16737), so a few minutes in the queue is
-// normal. 30 minutes is about one macOS leg's own step budget, so past it the wait already costs more than the leg;
-// and a ci.yml run holds the ci-platform concurrency group meanwhile, so every newer platform run is cancelled behind
-// it (run 49675306944 held it ~70 minutes with two legs never started). Cancelling releases the group.
-const HOSTED_MACOS_START_TIMEOUT_MINUTES = 30
+// normal. On dev's 40 platform runs up to 2026-12-22 the legs that got a runner waited up to 28 minutes, and a 30-minute
+// deadline cancelled 7 runs with their Windows verdicts (#17721), so the deadline is about twice the longest wait seen.
+// It stays bounded because a ci.yml run holds the ci-platform concurrency group meanwhile, and every newer platform run
+// is cancelled behind it (run 49675306944 held it ~70 minutes with two legs never started). Cancelling releases it.
+export const HOSTED_MACOS_START_TIMEOUT_MINUTES = 60
 export const INSTABOX_MACOS_LABEL = "instabox-macos"
 const POLL_MS = 30_000
 
