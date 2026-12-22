@@ -89,7 +89,9 @@ impl CursorPanel {
 
     pub fn render(&self, frame: Option<Frame>, mtm: MainThreadMarker) -> io::Result<()> {
         let Some(frame) = frame.filter(|frame| frame.alpha > 0.0) else {
-            self.orderOut(None);
+            if self.isVisible() {
+                self.orderOut(None);
+            }
             return Ok(());
         };
         let screens = NSScreen::screens(mtm);
