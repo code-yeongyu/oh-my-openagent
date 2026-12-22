@@ -54,6 +54,7 @@ test("Spaces live probe is a manual-only macOS 15/26 opt-in with sanitized runne
     "lease-space-visit",
     "input-guard",
     "presence",
+    "app-open-background",
   ])
   expect(object(object(probeJob.strategy).matrix).os).toEqual(["macos-15", "macos-26"])
   const probe = step(SPACES_STEP)
@@ -87,6 +88,12 @@ test("the backend's off-Space press leg is manual-only", () => {
 test("the input guard's real input is posted on a manual dispatch only", () => {
   const guard = step("Withhold real input under the lease input guard")
   expect(text(guard.if)).toBe("github.event_name == 'workflow_dispatch' && inputs.probe == 'input-guard'")
+})
+
+test("the background-open leg is manual-only", () => {
+  const accept = step("Accept opening an application in the background (manual opt-in)")
+  expect(text(accept.if)).toBe("github.event_name == 'workflow_dispatch' && inputs.probe == 'app-open-background'")
+  expect(object(accept.env)).toEqual({ PROBE_IMAGE: "$" + "{{ matrix.os }}" })
 })
 
 test("the existing generic live route remains separate", () => {

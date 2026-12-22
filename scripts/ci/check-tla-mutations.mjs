@@ -99,6 +99,30 @@ const faults = {
     ],
     ['  shown = "home"\n  front = direct', "  front = direct", "nothingOfTheVisitStays", "release"],
   ],
+  "computer-macos-app-open": [
+    [
+      '  if (front === "app") {\n    cameForward()\n    return\n  }\n  sawUserElsewhere',
+      "  sawUserElsewhere",
+      "successLeavesTheApplicationBehind",
+      "read",
+    ],
+    ["  if (windowReads < 2) return\n", "", "theFrontIsWatchedAfterTheWindow", "read"],
+    ["  if (!hasWindow) return\n  windowReads", "  windowReads", "successNeedsAWindow", "read"],
+    [
+      '  if (sawUserElsewhere) {\n    phase = "done"\n    return\n  }\n',
+      "",
+      "aUserWhoMovedOnIsLeftAlone",
+      "activationLands",
+    ],
+    ['  phase = "returning"', '  phase = "watching"', "theFrontGoesBackAtMostOnce", "read"],
+    [
+      '  outcome = "noWindow"\n  phase = "done"',
+      '  outcome = "noWindow"',
+      "everyCallEnds",
+      "read",
+      "liveness-violation",
+    ],
+  ],
   "team-lock-publish": [
     [
       'if (!p1Pending || visible !== "absent") return',

@@ -523,6 +523,17 @@
       "description": "A cell sends nothing after a step whose effect is not proven until the window is read, also when the engine is replaced, and never sends a step with an unknown result twice"
     },
     {
+      "id": "computer-macos-app-open",
+      "spec": "specs/tla/computer-macos-app-open.tla.ts",
+      "watch": [
+        "crates/omo-computer-backend-macos/src/apps/open.rs",
+        "crates/omo-computer-backend-macos/src/apps/watch.rs",
+        "crates/omo-computer-backend-macos/src/apps/tests/front.rs",
+        "crates/omo-computer-backend-macos/src/apps/tests/window.rs"
+      ],
+      "description": "Opening a macOS application in the background: success needs a window that stayed while the application stayed behind, and a taken front goes back once, never away from an application the user chose"
+    },
+    {
       "id": "ulw-loop-continuation-steer",
       "spec": "specs/tla/ulw-loop-continuation-steer.tla.ts",
       "watch": [

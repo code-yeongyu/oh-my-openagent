@@ -31,6 +31,7 @@ pub type ObserverCallback = unsafe extern "C" fn(CfRef, CfRef, CfRef, *mut c_voi
 #[link(name = "ApplicationServices", kind = "framework")]
 unsafe extern "C" {
     pub fn AXUIElementCreateApplication(pid: i32) -> CfRef;
+    pub fn AXIsProcessTrusted() -> bool;
     pub fn AXUIElementGetTypeID() -> usize;
     pub fn AXUIElementCopyAttributeValue(
         element: CfRef,
