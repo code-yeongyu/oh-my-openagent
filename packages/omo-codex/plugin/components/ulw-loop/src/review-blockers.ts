@@ -15,7 +15,13 @@ import { readUlwLoopPlan, withUlwLoopMutationLock } from "./plan-io.js";
 import type { UlwLoopItem, UlwLoopLedgerEntry, UlwLoopPlan } from "./types.js";
 import { iso, UlwLoopError } from "./types.js";
 
-export interface RecordFinalReviewBlockersArgs { readonly goalId: string; readonly title: string; readonly objective: string; readonly evidence: string; readonly codexGoalJson: string }
+export interface RecordFinalReviewBlockersArgs {
+	readonly goalId: string;
+	readonly title: string;
+	readonly objective: string;
+	readonly evidence: string;
+	readonly codexGoalJson: string;
+}
 export interface RecordFinalReviewBlockersResult {
 	readonly plan: UlwLoopPlan;
 	readonly blockedGoal: UlwLoopItem;
@@ -25,7 +31,10 @@ export interface RecordFinalReviewBlockersResult {
 	readonly warnings: readonly string[];
 }
 
-const BLOCKER_FIELDS = "blockedReason blockerSignature blockerOccurrenceCount requiredExternalDecision nonRetriable failedAt failureReason completedAt blocker blockerEvidence blockerOccurrences blockedAt".split(" ");
+const BLOCKER_FIELDS =
+	"blockedReason blockerSignature blockerOccurrenceCount requiredExternalDecision nonRetriable failedAt failureReason completedAt blocker blockerEvidence blockerOccurrences blockedAt".split(
+		" ",
+	);
 
 function ulwLoopError(message: string, code: string): never {
 	throw new UlwLoopError(message, code);
@@ -66,7 +75,8 @@ export async function recordFinalReviewBlockers(
 		const goal = plan.goals.find((candidate) => candidate.id === args.goalId);
 		if (goal === undefined) ulwLoopError(`Unknown ulw-loop id: ${args.goalId}`, "ulw_loop_goal_not_found");
 		if (goal.status !== "in_progress") ulwLoopError(`${goal.id} is ${goal.status}.`, "ulw_loop_goal_not_in_progress");
-		if (!isFinalRunCompletionCandidate(plan, goal)) ulwLoopError(`${goal.id} is not final.`, "ulw_loop_not_final_story");
+		if (!isFinalRunCompletionCandidate(plan, goal))
+			ulwLoopError(`${goal.id} is not final.`, "ulw_loop_not_final_story");
 
 		const snapshot = await readCodexGoalSnapshotInput(args.codexGoalJson, repoRoot);
 		const reconciliation = reconcileCodexGoalSnapshot(snapshot, {
@@ -88,9 +98,31 @@ export async function recordFinalReviewBlockers(
 		plan.updatedAt = now;
 
 		const codexGoal = snapshot?.raw;
-		const blockedEntry: UlwLoopLedgerEntry = { at: now, kind: "goal_review_blocked", goalId: goal.id, status: goal.status, evidence: args.evidence, codexGoal };
-		const addedEntry: UlwLoopLedgerEntry = { at: now, kind: "goal_added", goalId: newGoal.id, status: newGoal.status, evidence: args.evidence, message: newGoal.title };
-		const summaryEntry: UlwLoopLedgerEntry = { at: now, kind: "goal_review_blocked", goalId: goal.id, status: goal.status, evidence: args.evidence, codexGoal, message: `Review blockers recorded; appended ${newGoal.id}.` };
+		const blockedEntry: UlwLoopLedgerEntry = {
+			at: now,
+			kind: "goal_review_blocked",
+			goalId: goal.id,
+			status: goal.status,
+			evidence: args.evidence,
+			codexGoal,
+		};
+		const addedEntry: UlwLoopLedgerEntry = {
+			at: now,
+			kind: "goal_added",
+			goalId: newGoal.id,
+			status: newGoal.status,
+			evidence: args.evidence,
+			message: newGoal.title,
+		};
+		const summaryEntry: UlwLoopLedgerEntry = {
+			at: now,
+			kind: "goal_review_blocked",
+			goalId: goal.id,
+			status: goal.status,
+			evidence: args.evidence,
+			codexGoal,
+			message: `Review blockers recorded; appended ${newGoal.id}.`,
+		};
 		Reflect.set(summaryEntry, "kind", "blocker_recorded");
 		const ledgerEntries = [blockedEntry, addedEntry, summaryEntry];
 		await commit(repoRoot, scope, { plan, entries: ledgerEntries });
