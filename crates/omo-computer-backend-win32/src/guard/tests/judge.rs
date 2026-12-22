@@ -1,0 +1,236 @@
+//! Which events reach the apps, over raw hook fields.
+
+use std::sync::Arc;
+use std::time::{Duration, Instant};
+
+use omo_computer_core::backend::input_guard::{GuardPolicy, GuardSignal};
+
+use crate::guard::event::{Held, RawEvent};
+use crate::guard::judge::{Fate, Judge, Report, RESTORE_WITHIN};
+use Fate::{Pass, Withhold};
+
+const TAG: u64 = 0x9E37_79B9_7F4A_7C15;
+const USER: u64 = 0;
+const ESCAPE: u32 = 0x1B;
+const SHIFT: u32 = 0xA0;
+const KEY: u32 = 0x50;
+const BOTH: [bool; 2] = [false, true];
+
+struct Rig {
+    judge: Judge,
+    report: Arc<Report>,
+    now: Instant,
+}
+
+impl Rig {
+    fn new(hold: bool) -> Self {
+        let report = Arc::new(Report::default());
+        let policy = GuardPolicy {
+            engine_tag: Some(TAG),
+            hold,
+        };
+        Self {
+            judge: Judge::new(policy, Arc::clone(&report)),
+            report,
+            now: Instant::now(),
+        }
+    }
+
+    fn sees(&mut self, raw: RawEvent) -> Fate {
+        self.judge.on_event(raw, self.now)
+    }
+
+    fn signals(&self) -> [Option<GuardSignal>; 2] {
+        [self.report.take(), self.report.take()]
+    }
+}
+
+const fn down(code: u32, tag: u64) -> RawEvent {
+    RawEvent::Key {
+        code,
+        up: false,
+        tag,
+    }
+}
+
+const fn up(code: u32, tag: u64) -> RawEvent {
+    RawEvent::Key {
+        code,
+        up: true,
+        tag,
+    }
+}
+
+const fn mouse(message: u32, data: u32, tag: u64) -> RawEvent {
+    RawEvent::Mouse { message, data, tag }
+}
+
+const fn moved(tag: u64) -> RawEvent {
+    mouse(0x200, 0, tag)
+}
+
+#[test]
+fn any_press_scroll_or_move_by_the_user_is_withheld_and_ends_a_yielding_lease() {
+    let events = [
+        down(KEY, USER),
+        // Another process's tag is not the engine's.
+        down(KEY, TAG ^ 1),
+        moved(USER),
+        mouse(0x201, 0, USER),
+        mouse(0x204, 0, USER),
+        mouse(0x207, 0, USER),
+        mouse(0x20B, 1 << 16, USER),
+        mouse(0x20A, 120 << 16, USER),
+        mouse(0x20E, 120 << 16, USER),
+    ];
+    for event in events {
+        let mut rig = Rig::new(false);
+        assert_eq!(rig.sees(event), Withhold, "{event:?}");
+        assert_eq!(rig.signals(), [Some(GuardSignal::Human), None], "{event:?}");
+        let mut held = Rig::new(true);
+        assert_eq!(held.sees(event), Withhold, "{event:?}");
+        assert_eq!(held.signals(), [None, None], "hold: {event:?}");
+    }
+}
+
+#[test]
+fn the_engines_own_input_passes_and_ends_nothing() {
+    for hold in BOTH {
+        let mut rig = Rig::new(hold);
+        for event in [
+            down(ESCAPE, TAG),
+            up(ESCAPE, TAG),
+            moved(TAG),
+            mouse(0x201, 0, TAG),
+            mouse(0x202, 0, TAG),
+            mouse(0x20A, 120 << 16, TAG),
+        ] {
+            assert_eq!(rig.sees(event), Pass, "{event:?}");
+        }
+        assert_eq!(rig.signals(), [None, None]);
+    }
+}
+
+#[test]
+fn an_escape_gives_the_desktop_back_before_the_session_asks() {
+    for hold in BOTH {
+        let mut rig = Rig::new(hold);
+        assert_eq!(rig.sees(down(ESCAPE, USER)), Withhold);
+        assert_eq!(
+            rig.sees(up(ESCAPE, USER)),
+            Withhold,
+            "its press was not seen"
+        );
+        for event in [
+            down(KEY, USER),
+            up(KEY, USER),
+            moved(USER),
+            down(ESCAPE, USER),
+        ] {
+            assert_eq!(rig.sees(event), Pass, "{event:?}");
+        }
+        assert_eq!(rig.signals(), [Some(GuardSignal::Escape), None]);
+    }
+}
+
+#[test]
+fn an_escape_after_a_key_is_answered_first() {
+    let mut rig = Rig::new(false);
+    assert_eq!(rig.sees(down(KEY, USER)), Withhold);
+    assert_eq!(rig.sees(down(ESCAPE, USER)), Withhold);
+    let both = [Some(GuardSignal::Escape), Some(GuardSignal::Human)];
+    assert_eq!(rig.signals(), both);
+    assert_eq!(rig.sees(moved(USER)), Pass);
+}
+
+#[test]
+fn a_yielded_lease_withholds_until_the_restore_is_overdue() {
+    let mut rig = Rig::new(false);
+    let start = rig.now;
+    assert_eq!(rig.sees(down(KEY, USER)), Withhold);
+    rig.now = start + RESTORE_WITHIN - Duration::from_millis(1);
+    assert_eq!(rig.sees(down(SHIFT, USER)), Withhold);
+    rig.now = start + RESTORE_WITHIN;
+    assert_eq!(rig.sees(moved(USER)), Pass);
+    assert_eq!(rig.sees(down(KEY, USER)), Pass);
+    assert_eq!(rig.sees(up(KEY, USER)), Pass, "its last press was seen");
+}
+
+#[test]
+fn after_the_end_the_engine_can_let_go_and_go_back_but_not_act() {
+    for last in [ESCAPE, KEY] {
+        let mut rig = Rig::new(false);
+        assert_eq!(rig.sees(down(SHIFT, TAG)), Pass);
+        assert_eq!(rig.sees(down(last, USER)), Withhold);
+        for event in [
+            down(KEY, TAG),
+            up(KEY, TAG),
+            mouse(0x201, 0, TAG),
+            mouse(0x202, 0, TAG),
+            mouse(0x20A, 120 << 16, TAG),
+        ] {
+            assert_eq!(rig.sees(event), Withhold, "{event:?}");
+        }
+        assert_eq!(rig.sees(up(SHIFT, TAG)), Pass, "the app saw it go down");
+        assert_eq!(rig.sees(moved(TAG)), Pass, "the restore moves the pointer");
+    }
+}
+
+#[test]
+fn a_release_follows_its_press() {
+    let pairs = [
+        (down(KEY, USER), up(KEY, USER)),
+        (mouse(0x201, 0, USER), mouse(0x202, 0, USER)),
+        (mouse(0x204, 0, USER), mouse(0x205, 0, USER)),
+        (mouse(0x207, 0, USER), mouse(0x208, 0, USER)),
+        (mouse(0x20B, 2 << 16, USER), mouse(0x20C, 2 << 16, USER)),
+    ];
+    for (press, release) in pairs {
+        let mut rig = Rig::new(true);
+        assert_eq!(
+            rig.sees(release),
+            Pass,
+            "pressed before the lease: {release:?}"
+        );
+        assert_eq!(rig.sees(press), Withhold, "{press:?}");
+        assert_eq!(rig.sees(release), Withhold, "{release:?}");
+        assert_eq!(rig.sees(release), Pass, "only once: {release:?}");
+        assert_eq!(rig.signals(), [None, None], "a release ends nothing");
+    }
+}
+
+#[test]
+fn a_key_held_since_before_the_lease_comes_up_even_after_repeating() {
+    let mut rig = Rig::new(true);
+    rig.judge.hold([Held::Key(KEY)]);
+    assert_eq!(rig.sees(down(KEY, USER)), Withhold, "a repeat");
+    assert_eq!(rig.sees(up(KEY, USER)), Pass);
+    assert_eq!(rig.sees(down(KEY, USER)), Withhold, "a new press");
+    assert_eq!(rig.sees(up(KEY, USER)), Withhold);
+}
+
+#[test]
+fn the_users_release_is_not_the_engines() {
+    let mut rig = Rig::new(true);
+    assert_eq!(rig.sees(down(SHIFT, TAG)), Pass);
+    assert_eq!(rig.sees(down(SHIFT, USER)), Withhold);
+    assert_eq!(rig.sees(up(SHIFT, TAG)), Pass);
+    assert_eq!(rig.sees(up(SHIFT, USER)), Withhold);
+}
+
+#[test]
+fn a_closed_guard_withholds_nothing() {
+    for hold in BOTH {
+        let mut rig = Rig::new(hold);
+        assert_eq!(rig.sees(down(KEY, USER)), Withhold);
+        rig.report.close();
+        for event in [
+            up(KEY, USER),
+            down(KEY, USER),
+            down(KEY, TAG),
+            down(ESCAPE, USER),
+        ] {
+            assert_eq!(rig.sees(event), Pass, "{event:?}");
+        }
+    }
+}

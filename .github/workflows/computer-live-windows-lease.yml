@@ -23,6 +23,11 @@ on:
         type: boolean
         required: true
         default: false
+      run_input_guard:
+        description: Run the lease input guard against a second process on windows-latest only
+        type: boolean
+        required: true
+        default: false
 
 permissions:
   contents: read
@@ -303,4 +308,53 @@ jobs:
             echo "### Windows foreground lease ($RESULT)"
             cat "$RUNNER_TEMP"/a_lease*.log 2>/dev/null | grep -E '^LEG |UNMEASURED' | sed 's/^/- /' \
               || echo 'UNMEASURED: the probe printed no row.'
+          } >> "$GITHUB_STEP_SUMMARY"
+
+  input-guard:
+    if: inputs.run_input_guard
+    runs-on: windows-latest
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          persist-credentials: false
+      - name: Setup Rust
+        shell: bash
+        run: |
+          set -euo pipefail
+          toolchain=$(sed -n 's/^channel *= *"\(.*\)"/\1/p' rust-toolchain.toml)
+          rustup toolchain install "$toolchain" --profile minimal
+          rustup target add x86_64-pc-windows-msvc
+      - name: Pure guard tests on Windows
+        shell: bash
+        run: cargo test -p omo-computer-backend-win32 --lib --target x86_64-pc-windows-msvc --locked guard::tests
+      - name: Input guard against a second process
+        id: probe
+        shell: bash
+        run: |
+          set +e -uo pipefail
+          failed=0
+          for leg in \
+            a_second_process_key_is_dropped_and_ends_the_lease \
+            a_second_process_pointer_move_yields_only_with_the_mouse_hook \
+            an_escape_gives_the_desktop_back_while_the_session_is_busy \
+            a_dead_or_suspended_hook_thread_gives_the_input_back_and_ends_the_lease \
+            a_killed_or_suspended_guard_process_gives_the_input_back; do
+            log="$RUNNER_TEMP/input-guard-$leg.log"
+            test="guard::os::live_tests::$leg"
+            cargo test -p omo-computer-backend-win32 --lib --target x86_64-pc-windows-msvc --locked -- \
+              --ignored --exact "$test" --nocapture 2>&1 | tee "$log"
+            ./script/qa/computer/pool/windows-placement-reader-guard.sh "$log" "$test" || failed=1
+          done
+          exit "$failed"
+      - name: Write job summary
+        if: always()
+        shell: bash
+        env:
+          RESULT: ${{ steps.probe.outcome }}
+        run: |
+          {
+            echo "### Windows lease input guard ($RESULT)"
+            cat "$RUNNER_TEMP"/input-guard-*.log 2>/dev/null | grep -E '^LEG |UNMEASURED' | sed 's/^/- /' \
+              || echo 'UNMEASURED: the legs printed no row.'
           } >> "$GITHUB_STEP_SUMMARY"

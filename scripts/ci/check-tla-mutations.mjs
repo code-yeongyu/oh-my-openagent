@@ -419,6 +419,31 @@ const faults = {
     ],
     ["  sessionOpen = false\n  lastFaulted = true", "  lastFaulted = true", "noSessionOutlivesItsCapture", "fault"],
   ],
+  "computer-win32-input-guard": [
+    ['    phase = "stopped"\n', "", "escapeGivesTheInputBack", "userInput"],
+    ['  if (phase !== "guarding") return\n', "", "theEngineStopsWithTheLease", "enginePress"],
+    [
+      '  if (closed || thread === "answers") return\n  closed = true\n  hooked = false',
+      '  if (closed || thread === "answers") return\n  closed = true',
+      "aClosedGuardKeepsNothing",
+      "watcherSeesTheLoss",
+    ],
+    ["  if (closed) {\n    disarm()\n    return\n  }\n", "", "aLostGuardIsNeverHealthy", "poll"],
+    [
+      '  if (closed || thread === "answers") return',
+      '  if (closed || thread !== "back") return',
+      "awayThreadLosesItsHooks",
+      "threadStalls",
+      "liveness-violation",
+    ],
+    [
+      '  if (phase !== "yielded") return',
+      '  if (phase !== "yielded" || armed) return',
+      "aBusySessionCannotKeepTheInput",
+      "userInput",
+      "liveness-violation",
+    ],
+  ],
   "computer-eval-admission-replay": [
     [
       "  if (seq <= highWater) return",
