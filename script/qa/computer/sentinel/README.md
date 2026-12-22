@@ -5,9 +5,14 @@ the background: eight signals (`key_focus`, `window_raised`, `typing`, `pointer`
 `activation`), judged "happened at any moment", never "restored". QA instrument only; nothing here ships in the
 engine binary, and it refuses to run outside a disposable QA desktop session (`OMO_COMPUTER_QA_SESSION=1`).
 
+On macOS it also needs that session to hold the console. Input posted at the HID level may reach whichever login
+session holds it, so `macos/console.swift` checks before every post and is the only file that posts such input. Off the
+console the self-test exits 2 without posting; when the console is lost midway the run stops at once, also with 2.
+
 - `sentinel.ts`: the driver (`--self-test --os <os> [--sabotage drop-detector=<signal>]`) and `recordsOn(os)`.
 - `with-sentinel.ts`: `withSentinel(scenario, fn, { session, windowMs })` for scenario sets.
 - `observe-cell.ts`: the per-cell desktop observer the conformance catalog attaches to every background cell.
+- `console.ts`: names why a login session may not post input.
 - `summary.ts` / `events.ts`: the pure reducer and the recorder's JSONL wire format.
 
 ## Adding a recorder for another OS

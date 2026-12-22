@@ -59,6 +59,8 @@ async function activation(session: MacSession, helpers: HelperPaths): Promise<Pl
     PLANT_MS + RESTORE_MS,
     "idle yield back",
   )
+  // A run stopped by a lost console leaves these waits behind; their timeouts must not replace its cause.
+  planted.catch(() => undefined)
   restoring.catch(() => undefined)
   await openApp(helpers.idleApp)
   let line: ControlLine
@@ -95,6 +97,7 @@ export async function plant(session: MacSession, helpers: HelperPaths, which: Pl
     PLANT_MS + RESTORE_MS,
     `${which} restore`,
   )
+  outcome.catch(() => undefined)
   restored.catch(() => undefined)
   if (which !== "typing")
     await session.nextEvent((event) => event.kind === "typed", 2_500, "a keystroke to plant after")

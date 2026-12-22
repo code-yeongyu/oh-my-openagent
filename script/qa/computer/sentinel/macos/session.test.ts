@@ -11,6 +11,10 @@ import { MacSession } from "./session.ts"
 const FAKE = `
 const role = process.argv[2]
 const emit = (value) => process.stdout.write(JSON.stringify(value) + "\\n")
+if (process.argv.includes("--console")) {
+  emit({ ctl: "console", console: { readable: true, onConsole: true, loginDone: true, screenLocked: false } })
+  process.exit(0)
+}
 let index = 0
 let stopping = false
 let finalPending = false
@@ -41,7 +45,7 @@ const fake = (role: string): string => {
   const script = join(dir, "fake.mjs")
   writeFileSync(script, FAKE)
   const path = join(dir, role)
-  writeFileSync(path, `#!/bin/sh\nexec '${process.execPath}' '${script}' ${role}\n`)
+  writeFileSync(path, `#!/bin/sh\nexec '${process.execPath}' '${script}' ${role} "$@"\n`)
   chmodSync(path, 0o755)
   return path
 }

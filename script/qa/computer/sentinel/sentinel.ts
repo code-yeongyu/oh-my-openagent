@@ -2,7 +2,8 @@
 //   bun script/qa/computer/sentinel/sentinel.ts --self-test --os macos [--sabotage drop-detector=<signal>]
 //       [--window-ms <n>] [--calibration-trials <n>] [--latency-file <path>]
 // Scenarios run under the sentinel through `withSentinel` (with-sentinel.ts). The driver only runs in a disposable QA
-// desktop session (OMO_COMPUTER_QA_SESSION=1), never in a person's session.
+// desktop session (OMO_COMPUTER_QA_SESSION=1), never in a person's session, and only while that session holds the
+// console: off it the self-test exits 2 without posting, and a console lost midway ends the run at once, also with 2.
 
 import { mkdtempSync, rmSync } from "node:fs"
 import { tmpdir } from "node:os"
@@ -10,6 +11,7 @@ import { join } from "node:path"
 
 import { buildHelpers } from "./macos/build.ts"
 import { runSelfTest } from "./macos/selftest.ts"
+import { ensureSecondSpace } from "./macos/spaces.ts"
 import { SIGNALS, type Signal } from "./summary.ts"
 
 const USAGE =
@@ -84,6 +86,7 @@ async function main(argv: readonly string[]): Promise<number> {
       helpers,
       windowMs: cli.windowMs,
       calibrationTrials: cli.calibrationTrials,
+      setUpSpaces: ensureSecondSpace,
       latencyFile: cli.latencyFile ?? join(runDir, "latency-macos.json"),
       ...(cli.drop === undefined ? {} : { drop: cli.drop }),
     })

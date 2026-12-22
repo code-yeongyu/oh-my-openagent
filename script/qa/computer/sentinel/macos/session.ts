@@ -1,3 +1,4 @@
+import { ConsoleLostError, isConsoleFacts, OffConsoleError, offConsoleCause } from "../console.ts"
 import type { DesktopSnapshot } from "../observation.ts"
 import { LANDING_MS, parseEvents, type SentinelEvent } from "../summary.ts"
 import { type ControlLine, Helper } from "./helper.ts"
@@ -42,6 +43,8 @@ export class MacSession {
   private readonly protocolFaults: string[] = []
   private readonly eventWaiters = new Set<(event: SentinelEvent) => void>()
   private readonly helpers: Helper[] = []
+  private readonly consoleLoss = Promise.withResolvers<never>()
+  private lost: ConsoleLostError | undefined
   recorder: Helper | undefined
   typist: Helper | undefined
   planter: Helper | undefined
@@ -50,16 +53,30 @@ export class MacSession {
   typistWindow = 0
   idlePid = 0
 
+  private constructor() {
+    // A loss may be reported while nothing is waiting; the next wait still rejects with it.
+    this.consoleLoss.promise.catch(() => undefined)
+  }
+
+  private untilConsoleLost<T>(work: Promise<T>): Promise<T> {
+    return Promise.race([this.consoleLoss.promise, work])
+  }
+
   private record = (line: string): void => {
     const parsed = parseEvents(line)
     this.protocolFaults.push(...parsed.faults)
     for (const event of parsed.events) {
       this.events.push(event)
+      if (event.kind === "console_lost" && this.lost === undefined) {
+        this.lost = new ConsoleLostError(event)
+        this.consoleLoss.reject(this.lost)
+      }
       for (const waiter of [...this.eventWaiters]) waiter(event)
     }
   }
 
   private async start(role: string, command: readonly string[], ready = "hello"): Promise<[Helper, ControlLine]> {
+    if (this.lost !== undefined) throw this.lost
     const helper = Helper.spawn(role, command, this.record)
     const hello = helper.next((line) => line.ctl === ready, HELLO_MS, `its ${ready} line`)
     this.helpers.push(helper)
@@ -69,27 +86,38 @@ export class MacSession {
   static async open(options: SessionOptions): Promise<MacSession> {
     const session = new MacSession()
     try {
-      if (options.withPlanter) {
-        const [planter] = await session.start("planter", [options.helpers.planter])
-        session.planter = planter
-        const [idle, idleHello] = await session.start("idle", [options.helpers.idle, "--idle"])
-        session.idle = idle
-        session.idlePid = numberField(idleHello, "pid")
-      }
-      await options.beforeTypist?.(session)
-      const [typist, hello] = await session.start("typist", [options.helpers.typist])
-      if (hello.frontmost !== true) throw new Error("typist could not become the frontmost app; no synthetic user")
-      session.typist = typist
-      session.typistPid = numberField(hello, "pid")
-      session.typistWindow = numberField(hello, "window")
-      const args = ["--user-pid", String(session.typistPid), "--target-pid", options.targetPids.join(",")]
-      const [recorder] = await session.start("recorder", [options.helpers.recorder, ...args], "ready")
-      session.recorder = recorder
+      await session.untilConsoleLost(session.launch(options))
       return session
     } catch (error) {
       await session.close()
       throw error
     }
+  }
+
+  private async launch(options: SessionOptions): Promise<void> {
+    await this.requireConsole(options.helpers.typist)
+    if (options.withPlanter) {
+      const [planter] = await this.start("planter", [options.helpers.planter])
+      this.planter = planter
+      const [idle, idleHello] = await this.start("idle", [options.helpers.idle, "--idle"])
+      this.idle = idle
+      this.idlePid = numberField(idleHello, "pid")
+    }
+    await options.beforeTypist?.(this)
+    const [typist, hello] = await this.start("typist", [options.helpers.typist])
+    if (hello.frontmost !== true) throw new Error("typist could not become the frontmost app; no synthetic user")
+    this.typist = typist
+    this.typistPid = numberField(hello, "pid")
+    this.typistWindow = numberField(hello, "window")
+    const args = ["--user-pid", String(this.typistPid), "--target-pid", options.targetPids.join(",")]
+    const [recorder] = await this.start("recorder", [options.helpers.recorder, ...args], "ready")
+    this.recorder = recorder
+  }
+
+  private async requireConsole(typist: string): Promise<void> {
+    const [, line] = await this.start("console check", [typist, "--console"], "console")
+    const cause = offConsoleCause(isConsoleFacts(line.console) ? line.console : undefined)
+    if (cause !== undefined) throw new OffConsoleError(cause)
   }
 
   nextEvent(match: (event: SentinelEvent) => boolean, timeoutMs: number, what: string): Promise<SentinelEvent> {
@@ -113,7 +141,12 @@ export class MacSession {
     return helper
   }
 
-  async segment(act: () => Promise<void>, windowMs: number): Promise<SentinelEvent[]> {
+  /** Rejects as soon as a helper reports that the console was lost, whatever the segment is waiting for. */
+  segment(act: () => Promise<void>, windowMs: number): Promise<SentinelEvent[]> {
+    return this.untilConsoleLost(this.recordSegment(act, windowMs))
+  }
+
+  private async recordSegment(act: () => Promise<void>, windowMs: number): Promise<SentinelEvent[]> {
     const recorder = this.need(this.recorder, "recorder")
     const typist = this.need(this.typist, "typist")
     const reset = typist.next((line) => line.ctl === "reset", MARKER_MS, "typist reset")

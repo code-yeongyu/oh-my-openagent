@@ -3,6 +3,7 @@
 // "happened at any moment between start and stop", never "restored by stop". A read that failed, a detector that
 // never armed or a sampler that stalled is a fault that makes the run invalid; it is never read as "none".
 
+import { describeLoss } from "./console.ts"
 import { type SentinelEvent, SIGNALS, type Signal } from "./events.ts"
 import { observerGapFaults } from "./observer-gaps.ts"
 import { samplerGapFault } from "./sampler-gap.ts"
@@ -197,6 +198,9 @@ export function summarize(events: readonly SentinelEvent[], options: { readonly 
         break
       case "leak":
         if (inWindow(event.t)) mark(event.what === "key" ? "typing" : "pointer", event.t)
+        break
+      case "console_lost":
+        faults.push(`console: ${describeLoss(event)}`)
         break
     }
   }
