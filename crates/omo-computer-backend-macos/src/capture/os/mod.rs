@@ -24,6 +24,7 @@ use crate::guard::GuardView;
 pub struct Os {
     skylight: Option<skylight::Skylight>,
     helper: helper_process::HelperProcess,
+    guard: GuardView,
 }
 
 impl Os {
@@ -32,7 +33,8 @@ impl Os {
     pub fn open(guard: GuardView) -> Self {
         Self {
             skylight: skylight::Skylight::probe(),
-            helper: helper_process::HelperProcess::new(guard),
+            helper: helper_process::HelperProcess::new(guard.clone()),
+            guard,
         }
     }
 }
@@ -58,6 +60,10 @@ impl CaptureOs for Os {
     }
 
     fn ax_window(&mut self, window: &CgWindow) -> Option<AxWindowFacts> {
+        // An application that hangs costs its limit per window; the end of a lease waits for none.
+        if self.guard.has_ended() {
+            return None;
+        }
         ax::facts(window)
     }
 

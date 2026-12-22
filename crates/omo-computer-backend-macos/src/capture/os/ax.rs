@@ -12,6 +12,8 @@ use crate::capture::types::{AxWindowFacts, CgWindow};
 const AX_SUCCESS: i32 = 0;
 const VALUE_CGPOINT: u32 = 1;
 const VALUE_CGSIZE: u32 = 2;
+/// How long one question of the window listing waits for an application.
+const LISTING_LIMIT: Duration = Duration::from_millis(250);
 
 #[link(name = "ApplicationServices", kind = "framework")]
 unsafe extern "C" {
@@ -85,9 +87,7 @@ pub fn frontmost_pid() -> Option<u32> {
 
 /// The facts of `window`; `None` without the Accessibility grant or without a match.
 pub fn facts(window: &CgWindow) -> Option<AxWindowFacts> {
-    let pid = i32::try_from(window.pid).ok()?;
-    // SAFETY: plain call; the result is a +1 AXUIElement.
-    let app = Owned::new(unsafe { AXUIElementCreateApplication(pid) })?;
+    let app = application(window.pid, LISTING_LIMIT)?;
     let windows = attribute(app.get(), c"AXWindows")?;
     let focused = attribute(app.get(), c"AXFocusedWindow");
     // SAFETY: `windows` is a CFArray of AXUIElements.
@@ -95,7 +95,7 @@ pub fn facts(window: &CgWindow) -> Option<AxWindowFacts> {
     (0..count).find_map(|index| {
         // SAFETY: `index` is in bounds; the element is owned by the array.
         let element = unsafe { cf::CFArrayGetValueAtIndex(windows.get(), index) };
-        same_window(element, window).then(|| AxWindowFacts {
+        same_window(bounded(element, LISTING_LIMIT), window).then(|| AxWindowFacts {
             minimized: attribute(element, c"AXMinimized").is_some_and(|v| cf::boolean(v.get())),
             // SAFETY: both are AXUIElements; AX hands out distinct references to one window.
             focused_in_app: focused
