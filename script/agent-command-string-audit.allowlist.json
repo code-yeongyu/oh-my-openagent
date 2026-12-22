@@ -56,6 +56,8 @@
     "docs/reference/omo-daemon.md: omo doctor x4",
     "docs/reference/omo-json.md: omo doctor x2",
     "packages/get-worker/scripts/install.sh: omo install x3",
+    "packages/mobius-loop/README.md: omo install x3",
+    "packages/mobius-loop/docs/releasing.md: omo install",
     "packages/omo-codex/README.md: omo get-local-version",
     "packages/omo-native/AGENTS.md: /bin/omo x3",
     "packages/omo-native/bin/lib/agent-dir.js: omo doctor",
