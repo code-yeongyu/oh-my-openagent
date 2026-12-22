@@ -451,6 +451,17 @@
       "description": "Foreground lease input guard: Escape, untagged and engine-tagged input, yield and hold, guard loss, lease end and single restore"
     },
     {
+      "id": "computer-win32-input-guard",
+      "spec": "specs/tla/computer-win32-input-guard.tla.ts",
+      "watch": [
+        "crates/omo-computer-backend-win32/src/guard/beat.rs",
+        "crates/omo-computer-backend-win32/src/guard/judge.rs",
+        "crates/omo-computer-backend-win32/src/guard/mod.rs",
+        "crates/omo-computer-backend-win32/src/guard/os.rs"
+      ],
+      "description": "The Windows lease hooks give the input back after an Escape, a stalled or ended hook thread and the lease end, with no help from the session"
+    },
+    {
       "id": "computer-eval-admission-replay",
       "spec": "specs/tla/computer-eval-admission-replay.tla.ts",
       "watch": [
