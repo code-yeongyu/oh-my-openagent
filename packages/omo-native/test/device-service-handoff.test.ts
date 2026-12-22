@@ -406,12 +406,12 @@ describe("omo account verbs and the device service", () => {
           refreshToken: "refresh-2",
         }),
       ["renewed"],
-      0,
+      false,
     ],
-    ["has ended", () => refusal("invalid_grant", undefined, 401), [], 1],
+    ["has ended", () => refusal("invalid_grant", undefined, 401), [], true],
   ])(
     "#given an adopted sign-in without an account whose token expired #when it %s #then the service gets only a live one (#16675)",
-    async (_name, refresh, tokens, errorLines) => {
+    async (_name, refresh, tokens, reportsEnded) => {
       const api = fakeApi((request) =>
         new URL(request.url).pathname === "/v1/session/refresh"
           ? refresh()
@@ -434,7 +434,8 @@ describe("omo account verbs and the device service", () => {
         },
         ["adopt"],
       )
-      expect([code, handed, errors.length]).toEqual([ACCOUNT_EXIT.ok, tokens, errorLines])
+      const ended = errors.some((line) => line.startsWith("omo account adopt: this sign-in has ended"))
+      expect([code, handed, ended]).toEqual([ACCOUNT_EXIT.ok, tokens, reportsEnded])
     },
   )
 

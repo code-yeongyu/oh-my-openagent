@@ -513,6 +513,7 @@
     "packages/account-core/src/calls/whoami.ts",
     "packages/account-core/src/credential-lock.ts",
     "packages/account-core/src/credential-owner.ts",
+    "packages/account-core/src/credential-to-hand-over.ts",
     "packages/account-core/src/device-flow.ts",
     "packages/account-core/src/device-invite-mint.ts",
     "packages/account-core/src/device-invite-redeem.ts",
