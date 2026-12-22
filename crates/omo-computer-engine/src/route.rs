@@ -5,6 +5,7 @@ use std::fmt;
 use std::path::Path;
 
 use omo_computer_backend_fake::{FakeBackend, RecordingSink, SeamError};
+use omo_computer_core::backend::input_guard::InputGuard;
 use omo_computer_core::backend::Backend;
 use omo_computer_core::env::{check_launch_env, SeamRefusal, FAKE_BACKEND};
 
@@ -51,11 +52,26 @@ pub fn validate(vars: &[(String, String)]) -> Result<(), RouteError> {
     .map_err(RouteError::Seam)
 }
 
+/// A registered backend, with the input guard its session needs for a foreground lease.
+pub struct Registered {
+    pub backend: Box<dyn Backend>,
+    pub guard: Option<Box<dyn InputGuard>>,
+}
+
+impl Registered {
+    fn unguarded(backend: impl Backend + 'static) -> Self {
+        Self {
+            backend: Box::new(backend),
+            guard: None,
+        }
+    }
+}
+
 /// The backend the launch environment selects.
 ///
 /// # Errors
 /// A seam is refused, no backend is registered for the value, or the fake cannot be built.
-pub fn backend(vars: &[(String, String)]) -> Result<Box<dyn Backend>, RouteError> {
+pub fn backend(vars: &[(String, String)]) -> Result<Registered, RouteError> {
     validate(vars)?;
     let lookup = |name: &str| {
         vars.iter()
@@ -72,15 +88,25 @@ pub fn backend(vars: &[(String, String)]) -> Result<Box<dyn Backend>, RouteError
                 None => RecordingSink::default(),
             };
             let fake = FakeBackend::from_seams(lookup, sink).map_err(RouteError::Fake)?;
-            Ok(Box::new(fake))
+            Ok(Registered::unguarded(fake))
         }
         // Row 47: the X11 backend on Linux, over the display `DISPLAY` names.
         #[cfg(target_os = "linux")]
         Some(value) if value == omo_computer_backend_x11::X11_BACKEND => {
-            Ok(Box::new(omo_computer_backend_x11::X11Backend::from_env(
-                lookup("DISPLAY").as_deref(),
-                lookup("GDK_SCALE").as_deref(),
-            )))
+            Ok(Registered::unguarded(
+                omo_computer_backend_x11::X11Backend::from_env(
+                    lookup("DISPLAY").as_deref(),
+                    lookup("GDK_SCALE").as_deref(),
+                ),
+            ))
+        }
+        #[cfg(target_os = "macos")]
+        Some(value) if value == omo_computer_backend_macos::backend::MACOS_BACKEND => {
+            let (backend, guard) = omo_computer_backend_macos::backend::open();
+            Ok(Registered {
+                backend: Box::new(backend),
+                guard: Some(Box::new(guard)),
+            })
         }
         other => Err(RouteError::NoBackend(other)),
     }
@@ -126,10 +152,25 @@ mod tests {
         ));
     }
 
+    /// Only a Mac offers it, and there its session always gets the guard.
+    #[test]
+    fn macos_is_registered_with_its_guard_on_a_mac_and_nowhere_else() {
+        let macos = omo_computer_backend_macos::backend::MACOS_BACKEND;
+        let route = backend(&vars(&[(BACKEND_SEAM, macos)]));
+        if cfg!(target_os = "macos") {
+            let route = route.expect("registered");
+            assert!(route.guard.is_some());
+            assert_eq!(route.backend.capabilities().backend, macos);
+        } else {
+            assert!(matches!(route, Err(RouteError::NoBackend(Some(value))) if value == macos));
+        }
+    }
+
     #[cfg(target_os = "linux")]
     #[test]
     fn x11_is_selected_on_linux_and_unset_stays_no_backend() {
-        let mut x11 = backend(&vars(&[(BACKEND_SEAM, "x11")])).expect("x11 backend");
+        let mut x11 = backend(&vars(&[(BACKEND_SEAM, "x11")])).expect("x11 backend")
+            .backend;
         assert_eq!(
             x11.displays().unwrap_err(),
             omo_computer_core::backend::Refusal::new(

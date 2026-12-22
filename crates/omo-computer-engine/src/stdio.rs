@@ -13,8 +13,8 @@ use crate::{route, rpc};
 
 pub fn run() -> ExitCode {
     let vars: Vec<(String, String)> = std::env::vars().collect();
-    let backend = match route::backend(&vars) {
-        Ok(backend) => backend,
+    let registered = match route::backend(&vars) {
+        Ok(registered) => registered,
         Err(error) => {
             eprintln!("omo-computer-engine: {error}");
             return ExitCode::from(2);
@@ -32,8 +32,12 @@ pub fn run() -> ExitCode {
             return ExitCode::from(2);
         }
     };
+    let mut session = Session::for_roots(registered.backend, &roots);
+    if let Some(guard) = registered.guard {
+        session.set_input_guard(guard);
+    }
     match serve(
-        &mut Session::for_roots(backend, &roots),
+        &mut session,
         io::BufReader::new(io::stdin()),
         &mut io::stdout(),
     ) {

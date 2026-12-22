@@ -1,14 +1,16 @@
 //! The engine's Windows route: a session over the assembled Windows backend, with its input guard.
 //! Only `--selftest` takes it. `OMO_COMPUTER_BACKEND` does not name it yet, so no host can.
 //!
-//! The checks read the desktop and send nothing.
+//! The checks read the desktop and send nothing (`desktop`).
 
 use omo_computer_backend_win32::arch::Architecture;
 use omo_computer_backend_win32::backend::WIN32_BACKEND;
+#[cfg(windows)]
 use omo_computer_session::Session;
-use serde_json::{json, Value};
 
-use crate::rpc;
+#[cfg(windows)]
+use crate::desktop;
+use crate::desktop::Checked;
 
 /// The checks of this machine.
 #[cfg(windows)]
@@ -17,7 +19,7 @@ pub fn checks() -> Vec<(String, bool)> {
     let mut session = Session::new(Box::new(backend));
     session.set_input_guard(Box::new(guard));
     let mut results = vec![architecture(&omo_computer_backend_win32::arch::read())];
-    results.extend(desktop(&mut session));
+    results.extend(desktop::read(&mut session, &DESKTOP));
     results
 }
 
@@ -28,45 +30,14 @@ fn architecture(found: &Architecture) -> (String, bool) {
     (name, found.is_native())
 }
 
-fn call(session: &mut Session, method: &str, params: &Value) -> Value {
-    let request = json!({ "jsonrpc": "2.0", "id": 1, "method": method, "params": params });
-    rpc::handle_line(session, request.to_string().as_bytes())
-        .and_then(|reply| serde_json::from_str(&reply).ok())
-        .unwrap_or(Value::Null)
-}
-
-/// Opens the session and reads the desktop. A service has no desktop to read: there, the typed
-/// refusal is what is checked, under a name of its own.
-fn desktop(session: &mut Session) -> Vec<(String, bool)> {
-    let opened = call(session, "session.open", &json!({ "reportMode": "object" }));
-    let capabilities = &opened["result"]["capabilities"];
-    let is_win32 = capabilities["backend"] == WIN32_BACKEND;
-    let is_interactive = capabilities["capture"]["available"] == true;
-    let mut results = vec![("win32 session.open".to_owned(), is_win32)];
-    let frame = call(session, "capture", &json!({ "target": "desktop" }));
-    if is_interactive {
-        let displays = call(session, "displays", &json!({}));
-        let windows = call(session, "windows", &json!({}));
-        let has_display = displays["result"]
-            .as_array()
-            .is_some_and(|all| !all.is_empty());
-        results.push(("win32 displays".to_owned(), has_display));
-        results.push(("win32 windows".to_owned(), windows["result"].is_array()));
-        results.push(("win32 capture".to_owned(), frame.get("result").is_some()));
-    } else {
-        let is_refused = frame["error"]["data"]["reason"] == "not_interactive";
-        results.push((
-            "win32 capture refused without a desktop".to_owned(),
-            is_refused,
-        ));
-    }
-    let closed = call(session, "session.close", &json!({}));
-    results.push((
-        "win32 session.close".to_owned(),
-        closed.get("result").is_some(),
-    ));
-    results
-}
+/// A service has no desktop to read: there, the typed refusal is what is checked, under a name of its
+/// own.
+const DESKTOP: Checked = Checked {
+    backend: WIN32_BACKEND,
+    refusal_check: "capture refused without a desktop",
+    is_refusal: |error| error["reason"] == "not_interactive",
+    lists_without_capture: false,
+};
 
 #[cfg(test)]
 mod tests {
@@ -79,9 +50,12 @@ mod tests {
     use omo_computer_core::error::{EngineCode, Reason};
     use omo_computer_core::results::DisplayInfo;
 
-    use super::*;
+    use omo_computer_session::Session;
 
-    const DESKTOP: &str = r#"{"displays":[{"id":"1","name":"Display","x":0,"y":0,"width":64,"height":48,"scale":1.0,"pixelX":0,"pixelY":0,"pixelWidth":64,"pixelHeight":48,"isPrimary":true}]}"#;
+    use super::*;
+    use crate::desktop::read;
+
+    const SCENARIO: &str = r#"{"displays":[{"id":"1","name":"Display","x":0,"y":0,"width":64,"height":48,"scale":1.0,"pixelX":0,"pixelY":0,"pixelWidth":64,"pixelHeight":48,"isPrimary":true}]}"#;
 
     /// The fake under the Windows backend's name, with or without a desktop.
     struct Named {
@@ -134,7 +108,10 @@ mod tests {
             omo_computer_backend_fake::FakeClock::default(),
             omo_computer_backend_fake::RecordingSink::default(),
         );
-        desktop(&mut Session::new(Box::new(Named { fake, is_service })))
+        read(
+            &mut Session::new(Box::new(Named { fake, is_service })),
+            &DESKTOP,
+        )
     }
 
     fn failed(results: &[(String, bool)]) -> Vec<&str> {
@@ -144,7 +121,7 @@ mod tests {
 
     #[test]
     fn a_desktop_is_read_whole_and_a_missing_display_fails() {
-        let read = results(DESKTOP, false);
+        let read = results(SCENARIO, false);
         assert_eq!(failed(&read), [""; 0], "{read:?}");
         assert!(read.iter().any(|(name, _)| name == "win32 capture"));
         let blind = results("{}", false);
@@ -153,15 +130,15 @@ mod tests {
 
     #[test]
     fn a_service_passes_by_its_refusal_and_never_as_a_capture() {
-        let read = results(DESKTOP, true);
+        let read = results(SCENARIO, true);
         assert_eq!(failed(&read), [""; 0], "{read:?}");
         assert!(read.iter().all(|(name, _)| name != "win32 capture"));
     }
 
     #[test]
     fn another_backend_does_not_pass_for_the_windows_one() {
-        let fake = FakeBackend::from_json(DESKTOP).expect("scenario");
-        let read = desktop(&mut Session::new(Box::new(fake)));
+        let fake = FakeBackend::from_json(SCENARIO).expect("scenario");
+        let read = read(&mut Session::new(Box::new(fake)), &DESKTOP);
         assert_eq!(failed(&read), ["win32 session.open"]);
     }
 

@@ -1,5 +1,5 @@
 //! `--selftest`: drives a fake-backend session through the RPC layer and reports each check, and
-//! on Windows the checks of `win32`; exits 1 when one fails. It also prints where this engine takes the interaction lock, from
+//! on Windows and macOS the checks of the desktop it runs on; exits 1 when one fails. It also prints where this engine takes the interaction lock, from
 //! the one RUNTIME-root resolver (A-IS-65 L3), or why no lock path resolves.
 
 use std::process::ExitCode;
@@ -96,7 +96,9 @@ fn interaction_lock() -> Result<String, String> {
 fn machine_checks() -> Vec<(String, bool)> {
     #[cfg(windows)]
     let checks = crate::win32::checks();
-    #[cfg(not(windows))]
+    #[cfg(target_os = "macos")]
+    let checks = crate::macos::checks();
+    #[cfg(not(any(windows, target_os = "macos")))]
     let checks = Vec::new();
     checks
 }

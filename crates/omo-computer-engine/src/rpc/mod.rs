@@ -39,6 +39,7 @@ pub fn handle_line(session: &mut Session, line: &[u8]) -> Option<String> {
     handle_request(line, |method, params| dispatch(session, method, params))
 }
 
+#[cfg(not(target_os = "macos"))]
 pub fn handle_diagnosis(
     permissions: &omo_computer_backend_macos::permissions::MacosPermissions,
     line: &[u8],
@@ -144,6 +145,10 @@ fn dispatch(session: &mut Session, name: &str, params: Value) -> Result<Value, F
         Method::Capabilities => {
             parse::<omo_computer_core::params::EmptyParams>(params)?;
             json!(session.capabilities())
+        }
+        Method::Diagnose => {
+            parse::<omo_computer_core::params::EmptyParams>(params)?;
+            json!(session.diagnose().ok_or_else(not_found)?)
         }
         Method::Displays => {
             parse::<omo_computer_core::params::EmptyParams>(params)?;
