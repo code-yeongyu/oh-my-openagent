@@ -20,9 +20,9 @@ const NO_WINDOWS: u32 = 0x400;
 
 const RECORD_LENGTH: usize = 0xf8;
 
-/// The two window server records, in posting order, after which the process makes `window` its key
-/// window and orders it in. The Dock shows another Space only for a window its application orders
-/// in there; bringing the process forward alone does not (measured on macOS 26).
+/// The two window server records, in posting order, that ask the process to make `window` its key
+/// window, which orders it in. Bringing the process forward without them left the Space unchanged on
+/// hosted macOS 26: the system follows a window its application orders in, not the application.
 fn key_window_records(window: u32) -> [[u8; RECORD_LENGTH]; 2] {
     [0x01, 0x02].map(|kind| {
         let mut record = [0; RECORD_LENGTH];
