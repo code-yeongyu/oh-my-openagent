@@ -7,4 +7,5 @@
 pub mod ax;
 pub mod capture;
 pub mod displays;
+pub mod guard;
 pub mod permissions;
