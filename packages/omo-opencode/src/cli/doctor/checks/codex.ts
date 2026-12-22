@@ -73,16 +73,7 @@ export async function gatherCodexSummary(deps: CodexDoctorDeps = {}): Promise<Co
 export async function checkCodex(deps: CodexDoctorDeps = {}): Promise<CheckResult> {
   const summary = await gatherCodexSummary(deps)
   const issues = buildCodexIssues(summary)
-  const claudeHome = deps.claudeHome ?? resolveClaudeHome()
-  const legacyHooks = await countLegacyClaudeHooks(claudeHome)
-  if (legacyHooks > 0)
-    issues.push({
-      title: "An old lazycodex install still runs hooks in Claude Code",
-      description: `${legacyHooks} hooks in ${join(claudeHome, "settings.json")} run from ${join(claudeHome, "omo")}, which nothing updates any more.`,
-      fix: "Run: npx lazycodex-ai install",
-      severity: "warning",
-      affects: ["claude-code hooks"],
-    })
+  issues.push(...(await legacyClaudeIssues(deps.claudeHome ?? resolveClaudeHome())))
   const status = issues.some((issue) => issue.severity === "error") ? "fail" : issues.length > 0 ? "warn" : "pass"
   return {
     name: CHECK_NAMES[CHECK_IDS.CODEX],
@@ -101,6 +92,32 @@ export async function checkCodex(deps: CodexDoctorDeps = {}): Promise<CheckResul
       `Agents: ${summary.agents.length > 0 ? summary.agents.join(", ") : "none"}`,
     ],
     issues,
+  }
+}
+
+async function legacyClaudeIssues(claudeHome: string): Promise<DoctorIssue[]> {
+  const affected = { severity: "warning", affects: ["claude-code hooks"] } as const
+  const settingsPath = join(claudeHome, "settings.json")
+  try {
+    const hooks = await countLegacyClaudeHooks(claudeHome)
+    if (hooks === 0) return []
+    return [
+      {
+        title: "An old lazycodex install still runs hooks in Claude Code",
+        description: `${hooks} hook(s) in ${settingsPath} run from ${join(claudeHome, "omo")}, which nothing updates any more.`,
+        fix: "Run: npx lazycodex-ai install",
+        ...affected,
+      },
+    ]
+  } catch (error) {
+    return [
+      {
+        title: "Claude Code settings could not be checked for old lazycodex hooks",
+        description: `${settingsPath}: ${error instanceof Error ? error.message : String(error)}`,
+        fix: `Repair ${settingsPath}, then rerun the doctor.`,
+        ...affected,
+      },
+    ]
   }
 }
 
