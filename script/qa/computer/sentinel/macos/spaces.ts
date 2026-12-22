@@ -7,7 +7,8 @@ import type { MacSession } from "./session.ts"
 // event (not a warp) opens it, so Mission Control is opened first and the planter then moves the pointer there. The
 // result is reported, never assumed: the Space plant itself checks the count again. Mission Control takes a
 // machine-dependent time to show (a loaded guest took about 3 s), so the setup waits for the Dock to report its
-// group, under a deadline, instead of a fixed pause.
+// group, under a deadline, instead of a fixed pause. macOS 27 shows Mission Control without that group, so a host
+// there needs its second Space beforehand; a host that already has one is left as it is.
 
 const MISSION_CONTROL_DEADLINE_MS = 10_000
 const MISSION_CONTROL_SHOWN = `tell application "System Events" to tell process "Dock" to exists group "Mission Control"`
@@ -104,6 +105,10 @@ export async function ensureSecondSpace(session: MacSession): Promise<string> {
   const { planter } = session
   if (planter === undefined) return "no_planter"
   const hotkeys = await enableSpaceHotkeys()
+  const counted = planter.next((line) => line.ctl === "spaces", 3_000, "the number of Spaces")
+  planter.send("spaces")
+  const { count } = await counted
+  if (typeof count === "number" && count >= 2) return `already_${count} ${hotkeys}`
   const opened = await output(["/usr/bin/open", "-a", "Mission Control"])
   if (opened.code !== 0) return `mission_control_failed:${opened.text}`
   if (!(await missionControlShown(MISSION_CONTROL_DEADLINE_MS))) {
