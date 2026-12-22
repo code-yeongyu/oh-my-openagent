@@ -9,7 +9,7 @@
 use std::time::Duration;
 
 use omo_computer_core::backend::input_guard::{GuardSignal, InputGuard};
-use omo_computer_core::backend::{Backend, Refusal};
+use omo_computer_core::backend::{Backend, Refusal, PRESENCE_UNAVAILABLE};
 use omo_computer_core::env::FAKE_BACKEND;
 use omo_computer_core::error::{EngineCode, Reason};
 
@@ -44,9 +44,23 @@ impl Control {
         self.lease.is_some() && self.input_guard.is_some()
     }
 
+    /// Records why the lease has to end: what the guard saw, else a presence surface that is gone.
+    pub(crate) fn observe_guard(&mut self) {
+        self.observe_input();
+        if let Some(lease) = self
+            .lease
+            .as_mut()
+            .filter(|lease| lease.guard_end.is_none())
+        {
+            if self.presence.is_lost() {
+                lease.guard_end = Some(LeaseEnd::PresenceLost);
+            }
+        }
+    }
+
     /// Records why the guard wants the lease ended. Once that is Escape nothing replaces it: a
     /// call can observe more than once before the lease ends.
-    pub(crate) fn observe_guard(&mut self) {
+    fn observe_input(&mut self) {
         let (Some(lease), Some(guard)) = (self.lease.as_mut(), self.input_guard.as_mut()) else {
             return;
         };
@@ -97,6 +111,7 @@ impl Control {
                 Reason::UserStopped,
             )),
             LeaseEnd::GuardBlind => foreground.then_some(NO_GUARD),
+            LeaseEnd::PresenceLost => foreground.then_some(PRESENCE_UNAVAILABLE),
             _ => foreground.then_some(Refusal::bare(EngineCode::UserIntervened)),
         }
     }
