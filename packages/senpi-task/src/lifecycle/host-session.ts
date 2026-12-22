@@ -70,7 +70,9 @@ export type HostSessionProbePorts = {
   /** `list_sessions { include_workers: true }`, answered once per pass and matched by session path. */
   readonly liveSessionPaths: (socket: string) => Promise<readonly string[]>
   /** Optional same-connection listing carrying the answering daemon's instanceId (#17632). */
-  readonly liveSessionListing?: (socket: string) => Promise<{ readonly paths: readonly string[]; readonly instanceId?: string }>
+  readonly liveSessionListing?: (
+    socket: string,
+  ) => Promise<{ readonly paths: readonly string[]; readonly instanceId?: string }>
 }
 
 type HostSnapshot = {

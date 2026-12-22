@@ -83,93 +83,96 @@ async function startSupervisedHost(prefix: string) {
   return { root, agentDir, workDir, socket, instanceId: probed.instanceId }
 }
 
-describe.skipIf(process.platform === "win32")("endHostSessionChild against a real supervised task host (#17632)", () => {
-  test("#given a real supervised host with generations/<instanceId> on disk #when a child session already closed on that same serving generation #then endHostSessionChild confirms ended via same-connection identity + list_sessions", async () => {
-    // given
-    const { root, agentDir, workDir, socket, instanceId } = await startSupervisedHost("sup-17632-")
-    const sessionPath = join(root, "sessions", "child.jsonl")
+describe.skipIf(process.platform === "win32")(
+  "endHostSessionChild against a real supervised task host (#17632)",
+  () => {
+    test("#given a real supervised host with generations/<instanceId> on disk #when a child session already closed on that same serving generation #then endHostSessionChild confirms ended via same-connection identity + list_sessions", async () => {
+      // given
+      const { root, agentDir, workDir, socket, instanceId } = await startSupervisedHost("sup-17632-")
+      const sessionPath = join(root, "sessions", "child.jsonl")
 
-    // Prove this is a real supervised host: <daemonDir>/generations/<instanceId> MUST exist on disk.
-    const genDir = join(hostDaemonDir(agentDir, socket), "generations", instanceId)
-    expect(existsSync(genDir)).toBe(true)
+      // Prove this is a real supervised host: <daemonDir>/generations/<instanceId> MUST exist on disk.
+      const genDir = join(hostDaemonDir(agentDir, socket), "generations", instanceId)
+      expect(existsSync(genDir)).toBe(true)
 
-    const client = new HostSessionClient({ socketPath: socket, keyRoot: agentDir })
-    const opened = await client.open({
-      sessionPath,
-      cwd: workDir,
-      kind: "worker",
-      context: {},
-      retainOnDisconnect: true,
-      autoTitle: false,
-    })
-    expect(opened.instanceId).toBe(instanceId)
-    await client.closeConfirmed()
+      const client = new HostSessionClient({ socketPath: socket, keyRoot: agentDir })
+      const opened = await client.open({
+        sessionPath,
+        cwd: workDir,
+        kind: "worker",
+        context: {},
+        retainOnDisconnect: true,
+        autoTitle: false,
+      })
+      expect(opened.instanceId).toBe(instanceId)
+      await client.closeConfirmed()
 
-    const store = tempStore()
-    const taskId = "st_17632a01"
-    seedRecord(store, {
-      ...hostSessionRecordInput(taskId, {
-        socket,
-        instance_id: instanceId,
-        routing_id: opened.sessionId,
-        session_path: sessionPath,
-      }),
-      status: "running",
-      residency_state: "resident",
-    })
-    const record = store.load(taskId)
-    if (record === null) throw new Error(`missing seeded record ${taskId}`)
+      const store = tempStore()
+      const taskId = "st_17632a01"
+      seedRecord(store, {
+        ...hostSessionRecordInput(taskId, {
+          socket,
+          instance_id: instanceId,
+          routing_id: opened.sessionId,
+          session_path: sessionPath,
+        }),
+        status: "running",
+        residency_state: "resident",
+      })
+      const record = store.load(taskId)
+      if (record === null) throw new Error(`missing seeded record ${taskId}`)
 
-    const context = resolveContext({
-      store,
-      registry: { get: () => undefined, entries: () => [], forget: () => undefined, hasPendingSends: () => false },
-      config: settings({ default_concurrency: 2, max_depth: 1 }),
-      hostEndpoint: NO_HOST_ENDPOINT,
-      hostKeyRoot: agentDir,
-      hostGenerationView: createHostGenerationView(agentDir),
-    })
+      const context = resolveContext({
+        store,
+        registry: { get: () => undefined, entries: () => [], forget: () => undefined, hasPendingSends: () => false },
+        config: settings({ default_concurrency: 2, max_depth: 1 }),
+        hostEndpoint: NO_HOST_ENDPOINT,
+        hostKeyRoot: agentDir,
+        hostGenerationView: createHostGenerationView(agentDir),
+      })
 
-    // when
-    const result = await endHostSessionChild(context, record)
+      // when
+      const result = await endHostSessionChild(context, record)
 
-    // then
-    expect(result).toEqual({ kind: "ended", via: "not_listed" })
-  })
-
-  test("#given a real supervised host serving a newer generation while a predecessor generation directory still exists #when endHostSessionChild runs for the predecessor record #then it stays conservative (generation_cannot_cancel)", async () => {
-    // given
-    const { root, agentDir, socket } = await startSupervisedHost("sup-17632-pred-")
-    const predecessorId = "predecessor-gen-still-draining"
-    mkdirSync(join(hostDaemonDir(agentDir, socket), "generations", predecessorId), { recursive: true })
-
-    const store = tempStore()
-    const taskId = "st_17632a02"
-    seedRecord(store, {
-      ...hostSessionRecordInput(taskId, {
-        socket,
-        instance_id: predecessorId,
-        routing_id: "route-old",
-        session_path: join(root, "sessions", "old-child.jsonl"),
-      }),
-      status: "running",
-      residency_state: "resident",
-    })
-    const record = store.load(taskId)
-    if (record === null) throw new Error(`missing seeded record ${taskId}`)
-
-    const context = resolveContext({
-      store,
-      registry: { get: () => undefined, entries: () => [], forget: () => undefined, hasPendingSends: () => false },
-      config: settings({ default_concurrency: 2, max_depth: 1 }),
-      hostEndpoint: NO_HOST_ENDPOINT,
-      hostKeyRoot: agentDir,
-      hostGenerationView: createHostGenerationView(agentDir),
+      // then
+      expect(result).toEqual({ kind: "ended", via: "not_listed" })
     })
 
-    // when
-    const result = await endHostSessionChild(context, record)
+    test("#given a real supervised host serving a newer generation while a predecessor generation directory still exists #when endHostSessionChild runs for the predecessor record #then it stays conservative (generation_cannot_cancel)", async () => {
+      // given
+      const { root, agentDir, socket } = await startSupervisedHost("sup-17632-pred-")
+      const predecessorId = "predecessor-gen-still-draining"
+      mkdirSync(join(hostDaemonDir(agentDir, socket), "generations", predecessorId), { recursive: true })
 
-    // then
-    expect(result).toEqual({ kind: "not_ended", reason: "generation_cannot_cancel" })
-  })
-})
+      const store = tempStore()
+      const taskId = "st_17632a02"
+      seedRecord(store, {
+        ...hostSessionRecordInput(taskId, {
+          socket,
+          instance_id: predecessorId,
+          routing_id: "route-old",
+          session_path: join(root, "sessions", "old-child.jsonl"),
+        }),
+        status: "running",
+        residency_state: "resident",
+      })
+      const record = store.load(taskId)
+      if (record === null) throw new Error(`missing seeded record ${taskId}`)
+
+      const context = resolveContext({
+        store,
+        registry: { get: () => undefined, entries: () => [], forget: () => undefined, hasPendingSends: () => false },
+        config: settings({ default_concurrency: 2, max_depth: 1 }),
+        hostEndpoint: NO_HOST_ENDPOINT,
+        hostKeyRoot: agentDir,
+        hostGenerationView: createHostGenerationView(agentDir),
+      })
+
+      // when
+      const result = await endHostSessionChild(context, record)
+
+      // then
+      expect(result).toEqual({ kind: "not_ended", reason: "generation_cannot_cancel" })
+    })
+  },
+)
