@@ -26,7 +26,7 @@ pub struct CgRect {
     pub size: CgSize,
 }
 
-pub const NUMBER_SINT64: i32 = 4;
+pub const NUMBER_SINT64: isize = 4;
 pub const STRING_UTF8: u32 = 0x0800_0100;
 
 #[link(name = "CoreFoundation", kind = "framework")]
@@ -36,7 +36,7 @@ unsafe extern "C" {
     pub fn CFArrayGetCount(array: CfRef) -> isize;
     pub fn CFArrayGetValueAtIndex(array: CfRef, index: isize) -> CfRef;
     pub fn CFDictionaryGetValue(dictionary: CfRef, key: CfRef) -> CfRef;
-    pub fn CFNumberGetValue(number: CfRef, kind: i32, out: *mut c_void) -> bool;
+    pub fn CFNumberGetValue(number: CfRef, kind: isize, out: *mut c_void) -> bool;
     pub fn CFBooleanGetValue(boolean: CfRef) -> bool;
     pub fn CFGetTypeID(value: CfRef) -> usize;
     pub fn CFStringGetTypeID() -> usize;
@@ -70,7 +70,8 @@ pub struct Owned(CfRef);
 impl Owned {
     /// Takes ownership of a reference from a Copy/Create call; `None` for null.
     pub fn new(value: CfRef) -> Option<Self> {
-        (!value.is_null()).then_some(Self(value))
+        // Built only for a real reference: a null `Self` would release null when it drops.
+        (!value.is_null()).then(|| Self(value))
     }
 
     pub const fn get(&self) -> CfRef {

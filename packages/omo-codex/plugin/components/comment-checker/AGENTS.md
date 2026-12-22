@@ -1,44 +1,22 @@
-# Repository Conventions
+# comment-checker: PostToolUse comment check
 
-Conventions for human contributors and AI agents working on this repository.
-
-## Style
-
-- Terse technical prose. No emojis in commits, issues, PR comments, or code.
-- TypeScript strict mode. No `any`, no `unknown` casts where avoidable, no `@ts-ignore`, no `@ts-expect-error`, no enums.
-- ESM modules with `.js` suffix in runtime import paths.
-- Tabs for indentation. Double quotes for strings.
-- Tests use vitest with `#given .. #when .. #then` descriptions or plain `// given / // when / // then` body comments.
+Runs the comment-checker binary after file edits and returns its findings as Codex hook JSON. Component conventions are in `plugin/AGENTS.md`.
 
 ## Layout
 
-- `src/core.ts`: parse API — `parseApplyPatchRequests`, `extractCommentCheckRequests`, `toHookInput`, `isToolFailureOutput`, `isRecord`.
-- `src/apply-patch.ts`: `apply_patch` extraction supporting Codex `tool_input.command`, raw patch text, and OMO-compatible metadata.
-- `src/request-extractor.ts` / `src/hook-input.ts` / `src/core-values.ts`: request/input shaping and constants.
-- `src/runner.ts`: spawns the checker binary — `runCommentChecker`, `resolveCommentCheckerBinary`, `spawnProcess`.
-- `src/codex-hook.ts`: `PostToolUse` hook + CLI (`extractCodexCommentCheckRequests`, `runCommentCheckerPostToolUse`, `runCodexHookCli`).
-- `hooks/hooks.json`: registration. Heaviest suite: `test/codex-hook.test.ts` (513 LOC).
+- `src/codex-hook.ts`: the `PostToolUse` hook and its stdin/stdout CLI.
+- `src/request-extractor.ts`, `src/apply-patch.ts`, `src/hook-input.ts`: turn tool payloads into check requests. `src/core.ts` re-exports them.
+- `src/runner.ts`: finds and spawns the checker binary.
 
-## Commands
-
-- `npm install` - install dependencies.
-- `npm test` - run vitest once.
-- `npm run typecheck` - strict TypeScript check.
-- `npm run check` - type check, biome, and build.
-- `npm pack --dry-run` - release package smoke test.
-- `node dist/cli.js hook post-tool-use < fixture.json` - smoke-test the Codex hook.
+The shared patch parser and binary lookup live in `packages/comment-checker-core`; fix parsing bugs there.
 
 ## Constraints
 
-- No Bun APIs. Runtime is Node only because Codex launches plugin hooks with Node.
-- Keep Codex `PostToolUse` hook behavior covered by tests.
-- Keep `apply_patch` extraction covered by tests.
-- `apply_patch` must support Codex `tool_input.command`, raw patch text, and OMO-compatible metadata.
-- Hook output must use the stable Codex hook JSON contract.
-- Do not expose an MCP server or MCP tool from this plugin.
+- `apply_patch` extraction must support Codex `tool_input.command`, raw patch text and OMO-compatible metadata. Keep all three covered by tests, along with the `PostToolUse` hook behavior.
+- Do not expose an MCP server or MCP tool from this component.
 
-## Don'ts
+## Commands
 
-- No `git add -A` or `git add .`. Stage only the files you changed.
-- No `git commit --no-verify`. No force pushes. No history rewriting on shared branches.
-- Do not couple this package back to pi, omo, or senpi internal source paths.
+- `npm test` (builds, then runs vitest), `npm run check`
+- `npm pack --dry-run`: package smoke test
+- `node dist/cli.js hook post-tool-use < test/fixtures/post-tool-use.json`: smoke-test the hook
