@@ -8,6 +8,9 @@
 //! It prints what the whole text took, focus proofs included.
 //! `live_session lease <window> <text>` brings the window forward under a lease and types there,
 //! keeps the lease until it ends, and prints how long after the user's input that was.
+//! `live_session end <window> <escape|key|cancel|turn-end>` types a long text under a lease until that
+//! ends it: press the key yourself for the first two. It prints how long the end took and the desktop
+//! before and after. `turn-end` types nothing.
 
 #[cfg(target_os = "macos")]
 fn main() -> Result<(), Box<dyn std::error::Error>> {
@@ -21,7 +24,9 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
 
     let args: Vec<String> = std::env::args().skip(1).collect();
     let [what, window, rest] = args.as_slice() else {
-        return Err("usage: live_session observe|cost|type|lease <window> <times|text>".into());
+        return Err(
+            "usage: live_session observe|cost|type|lease|end <window> <times|text|end>".into(),
+        );
     };
     let (mut backend, guard) = open();
     if what == "cost" {
@@ -65,9 +70,9 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
     let backend = backend.with_host_consent(json!({ "stopHotkey": null }));
     let mut session = Session::for_roots(Box::new(backend), &roots);
     session.set_input_guard(Box::new(guard));
-    let open = json!({ "allowHostRelayOnlyStop": true, "reportMode": "object" });
+    let settings = json!({ "allowHostRelayOnlyStop": true, "reportMode": "object" });
     session
-        .open(from_value(open)?)
+        .open(from_value(settings)?)
         .map_err(|refusal| format!("{refusal:?}"))?;
     session.stop_path_start(from_value(json!({}))?);
     session.stop_path_heartbeat();
@@ -114,7 +119,59 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
             let ms = ended.map(|ended| ended.elapsed().as_millis());
             println!("{}", json!({ "overAfterMs": ms }));
         }
-        _ => return Err("observe, cost, type or lease".into()),
+        "end" => {
+            // Reads the desktop only: its own guard is never armed.
+            let (mut reader, _) = open();
+            let mut desktop = || {
+                let surface = reader.foreground().ok_or("no foreground surface")?;
+                surface.origin().map_err(|refusal| format!("{refusal:?}"))
+            };
+            session.control_grant(from_value(json!({ "reason": "live check" }))?);
+            let frame = session
+                .capture_frame(window, true, None)
+                .map_err(|refusal| format!("{refusal:?}"))?;
+            let before = desktop()?;
+            let to = json!({
+                "target": window, "x": 20, "y": 60, "frameId": frame.frame_id,
+                "delivery": "foreground"
+            });
+            println!("{:?}", session.move_pointer(from_value(to)?));
+            let ended = if rest == "turn-end" {
+                let ended = Instant::now();
+                session.control_revoke();
+                ended
+            } else {
+                let watcher = std::thread::spawn(move || loop {
+                    if let Some(ended) = view.ended_at() {
+                        return ended;
+                    }
+                    std::thread::sleep(Duration::from_millis(1));
+                });
+                if rest == "cancel" {
+                    let cancel = session.cancel_handle();
+                    std::thread::spawn(move || {
+                        std::thread::sleep(Duration::from_secs(1));
+                        cancel.request();
+                    });
+                }
+                let call = json!({ "target": "desktop", "text": "a".repeat(20_000) });
+                println!("{:?}", session.type_text(from_value(call)?).err());
+                session.call_over();
+                if session.holds_lease() {
+                    return Err("the text ended before anything ended the lease".into());
+                }
+                watcher.join().map_err(|_| "the watcher failed")?
+            };
+            let ms = ended.elapsed().as_millis();
+            let after = desktop()?;
+            let returned = session.desktop_returned();
+            println!("before {before:?}\nafter  {after:?}\nreturned {returned:?}");
+            println!(
+                "{}",
+                json!({ "end": rest, "ms": ms, "isBack": before == after })
+            );
+        }
+        _ => return Err("observe, cost, type, lease or end".into()),
     }
     session.close().map_err(|refusal| format!("{refusal:?}"))?;
     Ok(())
