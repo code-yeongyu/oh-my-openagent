@@ -50,6 +50,7 @@ export async function realEngine(
     sharedWith,
     heldUntilCancel,
     loses,
+    env,
     ...options
   }: Partial<LaunchOptions> & Desktop = {},
 ) {
@@ -74,6 +75,7 @@ export async function realEngine(
       OMO_COMPUTER_FAKE_STOP_PATH: "live",
       OMO_COMPUTER_FAKE_SCENARIO: desktop,
       OMO_COMPUTER_RUNTIME_DIR: sharedWith ?? root,
+      ...env,
     },
     stopPath: {},
     ...options,

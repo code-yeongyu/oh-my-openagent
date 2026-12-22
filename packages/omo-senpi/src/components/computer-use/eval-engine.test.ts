@@ -7,14 +7,24 @@ import {
   type LaunchOptions,
 } from "@oh-my-opencode/omo-computer-sdk"
 import { resolveComputerSettings } from "@oh-my-opencode/senpi-desktop-tool"
+import type { ComputerSettings } from "@oh-my-opencode/senpi-desktop-tool/registration"
 
-import { createComputerEvalRuntime } from "./eval-engine"
+import { noConsentFile } from "./eval-binding.test-support"
+import { createComputerEvalRuntime, type EvalHost } from "./eval-engine"
 
 const displays = { action: "call", chain: [{ method: "displays" }] }
 const never = new AbortController().signal
 
 const idle = { cell: never, turn: never, kernel: never, context: never, session: never }
-const host = { model: () => undefined, warnUser: () => {}, log: { warn: () => {} } }
+const host = {
+  model: () => undefined,
+  warnUser: () => {},
+  log: { warn: () => {} },
+  permissions: { getFlag: () => undefined },
+}
+
+const runtimeOver = (options: ComputerSettings, session: EvalHost, launch?: typeof launchEngine) =>
+  createComputerEvalRuntime(options, session, launch, noConsentFile)
 
 /** Engines that answer every read. `hold` keeps the next starts or requests open until their signal aborts. */
 function engines() {
@@ -68,7 +78,7 @@ const settings = resolveComputerSettings({ enginePath: "/engine", showCursor: fa
 describe("computer eval engine", () => {
   test("nothing starts before the first call, and calls share one engine", async () => {
     const fake = engines()
-    const runtime = createComputerEvalRuntime(settings, host, fake.launch)
+    const runtime = runtimeOver(settings, host, fake.launch)
     expect(runtime.enginePid()).toBeUndefined()
     expect(fake.starts).toHaveLength(0)
     const answers = await Promise.all([1, 2].map((id) => runtime.dispatch(String(id), displays, never, idle)))
@@ -82,7 +92,7 @@ describe("computer eval engine", () => {
     const fake = engines()
     const asked: unknown[] = []
     let model: { id: string; provider: string; api: string } | undefined
-    const runtime = createComputerEvalRuntime(
+    const runtime = runtimeOver(
       resolveComputerSettings({ enginePath: "/engine", maxWidth: 1000, screenshotMaxBytes: 7 }),
       { ...host, model: () => model },
       async (options) => {
@@ -109,7 +119,7 @@ describe("computer eval engine", () => {
   test("the kernel gets the picture of a screenshot with a second call", async () => {
     const fake = engines()
     const frame = '{"frameId":"f","width":1,"height":1,"image":{"mime":"image/png","data":"cGl4ZWxz"}}'
-    const runtime = createComputerEvalRuntime(settings, host, async (options) => ({
+    const runtime = runtimeOver(settings, host, async (options) => ({
       ...(await fake.launch(options)),
       request: async () => JSON.parse(frame),
     }))
@@ -123,7 +133,7 @@ describe("computer eval engine", () => {
   })
 
   test("a missing engine is an answer the kernel can read", async () => {
-    const runtime = createComputerEvalRuntime(resolveComputerSettings({}), host)
+    const runtime = runtimeOver(resolveComputerSettings({}), host)
     expect(await runtime.dispatch("k", displays, never, idle)).toMatchObject({
       value: null,
       auditIds: [],
@@ -133,7 +143,7 @@ describe("computer eval engine", () => {
 
   test("closing cancels the running call, ends the engine, and the next call starts another", async () => {
     const fake = engines()
-    const runtime = createComputerEvalRuntime(settings, host, fake.launch)
+    const runtime = runtimeOver(settings, host, fake.launch)
     await runtime.dispatch("first", displays, never, idle)
     fake.hold.request = true
     const held = fake.held()
@@ -149,7 +159,7 @@ describe("computer eval engine", () => {
 
   test("a call cancelled while it starts the engine leaves none, and one that waited starts its own", async () => {
     const fake = engines()
-    const runtime = createComputerEvalRuntime(settings, host, fake.launch)
+    const runtime = runtimeOver(settings, host, fake.launch)
     fake.hold.start = true
     const cell = new AbortController()
     const held = fake.held()
@@ -166,7 +176,7 @@ describe("computer eval engine", () => {
 
   test("a call cancelled while it waits for another call's engine start ends at once", async () => {
     const fake = engines()
-    const runtime = createComputerEvalRuntime(settings, host, fake.launch)
+    const runtime = runtimeOver(settings, host, fake.launch)
     fake.hold.start = true
     const [starter, waiter] = [new AbortController(), new AbortController()]
     const held = fake.held()
@@ -189,7 +199,7 @@ describe("computer eval engine", () => {
   test("an engine of another protocol at engine_path is an answer that names the setting", async () => {
     const rogue = join(import.meta.dir, "../../../../omo-computer-sdk/test/fixtures/rogue-engine.mjs")
     const commands: string[] = []
-    const runtime = createComputerEvalRuntime(settings, host, ({ command, ...options }) => {
+    const runtime = runtimeOver(settings, host, ({ command, ...options }) => {
       commands.push(command)
       return launchEngine({ ...options, command: process.execPath, args: [rogue, "old-abi"] })
     })
@@ -210,7 +220,7 @@ describe("computer eval engine", () => {
 
   test("an engine that exited is replaced", async () => {
     const fake = engines()
-    const runtime = createComputerEvalRuntime(settings, host, fake.launch)
+    const runtime = runtimeOver(settings, host, fake.launch)
     await runtime.dispatch("first", displays, never, idle)
     await fake.ends[0]?.()
     await runtime.dispatch("second", displays, never, idle)
@@ -246,7 +256,7 @@ describe("computer eval engine", () => {
         },
       }
     }
-    const runtime = createComputerEvalRuntime(settings, host, launch)
+    const runtime = runtimeOver(settings, host, launch)
     const type = { action: "call", chain: [{ method: "type", args: ["101", "a"] }] }
     const observe = { action: "call", chain: [{ method: "observe", args: ["101"] }] }
     expect(await runtime.dispatch("lost", type, never, idle)).toMatchObject({
@@ -262,11 +272,7 @@ describe("computer eval engine", () => {
   test("what the engine says of the desktop reaches the user", async () => {
     const fake = engines()
     const told: string[] = []
-    const runtime = createComputerEvalRuntime(
-      settings,
-      { ...host, warnUser: (message) => void told.push(message) },
-      fake.launch,
-    )
+    const runtime = runtimeOver(settings, { ...host, warnUser: (message) => void told.push(message) }, fake.launch)
     await runtime.dispatch("first", displays, never, idle)
     fake.starts[0]?.onDesktopLeft?.("left")
     expect(told).toEqual(["left"])

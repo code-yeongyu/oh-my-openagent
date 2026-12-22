@@ -5,7 +5,7 @@ import { resolveComputerSettings } from "@oh-my-opencode/senpi-desktop-tool"
 import type { ComputerSettings } from "@oh-my-opencode/senpi-desktop-tool/registration"
 
 import { FakeExtensionAPI } from "../../../test-support/fake-extension-api"
-import { bindingOf, HOST_CONTEXT, host, scope } from "./eval-binding.test-support"
+import { bindingOf, HOST_CONTEXT, host, noConsentFile, scope } from "./eval-binding.test-support"
 import type { EvalHost } from "./eval-engine"
 import { registerComputerEval } from "./eval-registration"
 import { hostLifecycleSource } from "./registration-support"
@@ -45,7 +45,7 @@ async function session(mode = "") {
       return {
         ...actual,
         createComputerEvalRuntime: (options: ComputerSettings, session: EvalHost) =>
-          actual.createComputerEvalRuntime(options, session, launch),
+          actual.createComputerEvalRuntime(options, session, launch, noConsentFile),
       }
     },
   })

@@ -12,6 +12,7 @@ import {
   registerComputerEvalBinding,
 } from "./eval-binding"
 import type { ComputerEvalRuntime } from "./eval-engine"
+import { PERMISSION_FLAG } from "./permission-rules"
 import type { ComputerLifecycleSource } from "./registration-support"
 import type { ComputerUseRuntimeModule } from "./runtime-loader"
 
@@ -89,10 +90,12 @@ export function registerComputerEval(options: {
       model: () => context?.model,
       warnUser,
       log: options.log,
+      permissions: pi,
     })
     return runtime
   }
 
+  pi.registerFlag(PERMISSION_FLAG, { description: "Set permission rules (tool=action)", type: "string" })
   registerComputerEvalBinding(
     options.host,
     { load },

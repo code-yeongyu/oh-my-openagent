@@ -14,7 +14,10 @@ import { type ComputerModel, usesCoordinateSafeImageSizing } from "@oh-my-openco
 import type { ComputerSettings } from "@oh-my-opencode/senpi-desktop-tool/registration"
 
 import type { ComponentLogger } from "../../extension/types"
+import { type ConsentDecisions, handOverConsent } from "./consent-file"
 import { type CellLifetimes, DesktopUsers } from "./desktop-users"
+import { EngineConsent } from "./engine-consent"
+import { computerRules, type PermissionSource } from "./permission-rules"
 
 /** What one binding call may return, less the bridge's own envelope: it refuses more, and the receipt with it. */
 const MAX_RESULT_BYTES = 1024 * 1024 - 4096
@@ -35,6 +38,7 @@ function captureCaps(settings: ComputerSettings, model: ComputerModel | undefine
 
 interface EvalSession {
   readonly engine: ChildEngine
+  readonly consent: EngineConsent
   readonly tools: ReturnType<typeof createComputerTools>
 }
 
@@ -97,6 +101,8 @@ export interface EvalHost {
   /** Gets what the user has to know when no call is left to answer. */
   readonly warnUser: (message: string) => void
   readonly log: Pick<ComponentLogger, "warn">
+  /** The user's permission rules. They are read again before every call. */
+  readonly permissions: PermissionSource
 }
 
 /**
@@ -105,8 +111,9 @@ export interface EvalHost {
  */
 export function createComputerEvalRuntime(
   settings: ComputerSettings,
-  { model, warnUser, log }: EvalHost,
+  { model, warnUser, log, permissions }: EvalHost,
   launch: typeof launchEngine = launchEngine,
+  handOver: typeof handOverConsent = handOverConsent,
 ) {
   let current: EvalSession | undefined
   let starting: Promise<EvalSession> | undefined
@@ -127,10 +134,18 @@ export function createComputerEvalRuntime(
     await current?.engine.releaseDesktop()
   }
 
+  function decisions(): ConsentDecisions {
+    const { enabled, stopHotkey } = settings
+    return { settings: { enabled, stopHotkey }, permissions: computerRules(permissions) }
+  }
+
   async function start(signal: AbortSignal): Promise<EvalSession> {
     const { enginePath } = settings
     if (enginePath === undefined) throw new ComputerEngineUnavailable()
-    const engine = await launch(launchOptions(settings, enginePath, signal, warnUser)).catch((error: unknown) => {
+    const consent = await EngineConsent.handOver(decisions(), handOver, log)
+    const options = { ...launchOptions(settings, enginePath, signal, warnUser), env: consent.env }
+    const engine = await launch(options).catch(async (error: unknown) => {
+      await consent.remove()
       throw namingTheSetting(error, enginePath)
     })
     const tools = createComputerTools(engine, {
@@ -138,10 +153,11 @@ export function createComputerEvalRuntime(
       latch,
       captureCaps: () => captureCaps(settings, model()),
     })
-    const session = { engine, tools }
+    const session = { engine, consent, tools }
     current = session
     void engine.exited.then(() => {
       if (current === session) current = undefined
+      return consent.remove()
     })
     return session
   }
@@ -168,7 +184,9 @@ export function createComputerEvalRuntime(
       const ended = users.begin(lifetimes)
       let usedForeground = true
       try {
-        const receipt = await (await session(signal)).tools.dispatch(toolCallId, input, signal)
+        const { consent, tools } = await session(signal)
+        await consent.follow(decisions())
+        const receipt = await tools.dispatch(toolCallId, input, signal)
         usedForeground = mayUseForeground(receipt)
         return receipt
       } catch (error) {
@@ -201,7 +219,9 @@ export function createComputerEvalRuntime(
       await starting?.catch(() => undefined)
       users.clear()
       // The engine gives the desktop back before it exits, and its exit says when it could not.
-      await current?.engine.close()
+      const last = current
+      await last?.engine.close()
+      await last?.consent.remove()
     },
   }
 }

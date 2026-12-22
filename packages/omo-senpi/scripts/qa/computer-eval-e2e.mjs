@@ -75,6 +75,7 @@ function openSession({ desktop, extra = {}, holds }) {
   const args = [
     ...["-e", join(scriptDir, "computer-eval-extension.ts"), "--mode", "rpc"],
     ...["--provider", "cell-mock", "--model", "cells", "--permission-preset", "full-access"],
+    ...["--permission", "computer=allow"],
   ]
   const script = /\.(?:c|m)?js$/.test(senpiBin)
   const child = spawn(script ? "bun" : senpiBin, script ? [senpiBin, ...args] : args, {

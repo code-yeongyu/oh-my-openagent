@@ -136,6 +136,8 @@ export interface SenpiExtensionAPI {
   getSessionName?(): string | undefined
   /** The permission preset senpi enforces for this session (senpi #3301); undefined without the permission system. */
   getPermissionPreset?(): string | undefined
+  /** A copy of the effective settings: the user's and those of a trusted project, merged. */
+  getSettings?(): { readonly permission?: unknown }
   /** Dialogs every client attached to the session may answer (senpi#6204); absent on older engines. */
   readonly sessionDialog?: DialogUi
   sendMessage(message: Record<string, unknown>, options?: Record<string, unknown>): void | Promise<void>
