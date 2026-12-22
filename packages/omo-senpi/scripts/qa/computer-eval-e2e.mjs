@@ -17,9 +17,11 @@ import { dirname, join, resolve } from "node:path"
 import { createInterface } from "node:readline"
 import { fileURLToPath } from "node:url"
 
+import { enginePid } from "./computer-eval-engine-pid.mjs"
 import { createSandbox, seedSandbox } from "./drive.mjs"
 import { fileFingerprint } from "./isolation-state.mjs"
 import { isolatedChildEnv } from "./sandbox-child-env.mjs"
+import { isProcessAlive, killProcessGroup } from "./team-e2e-process.mjs"
 
 const scriptDir = dirname(fileURLToPath(import.meta.url))
 const repoRoot = resolve(scriptDir, "..", "..", "..", "..")
@@ -40,18 +42,7 @@ const only = argValue("--only")?.split(",")
 const protectedFiles = [join(homedir(), ".senpi", "agent", "auth.json"), join(homedir(), ".omo", "agent", "auth.json")]
 
 /** An engine that never started has not ended. */
-const hasEnded = (pid) => pid !== undefined && !isRunning(pid)
-
-function isRunning(pid) {
-  if (pid === undefined) return false
-  try {
-    process.kill(pid, 0)
-    return true
-  } catch (error) {
-    if (error.code === "ESRCH") return false
-    throw error
-  }
-}
+const hasEnded = (pid) => pid !== undefined && !isProcessAlive(pid)
 
 /** One senpi session over rpc. Every wait ends on an event of that session, with a deadline. */
 function openSession({ desktop, holds }) {
@@ -145,12 +136,7 @@ function openSession({ desktop, holds }) {
       const { events: turn } = await send({ type: "prompt", message }, "agent_end")
       return outputOf(turn)
     },
-    enginePid() {
-      const held = join(runtime, "engine.pid")
-      if (existsSync(held)) return Number(readFileSync(held, "utf8"))
-      const log = readdirSync(runtime).find((name) => /^fake-sink-\d+\.log$/.test(name))
-      return log === undefined ? undefined : Number(/\d+/.exec(log)[0])
-    },
+    enginePid: () => enginePid(runtime),
     effects() {
       const log = readdirSync(runtime).find((name) => name.startsWith("fake-sink-"))
       if (log === undefined) return []
@@ -161,7 +147,7 @@ function openSession({ desktop, holds }) {
       [...stderr.matchAll(/^declared-tools (.*)$/gm)].flatMap(([, names]) => JSON.parse(names) ?? []),
     async close() {
       child.stdin.end()
-      const timer = setTimeout(() => process.kill(-child.pid, "SIGKILL"), 20_000)
+      const timer = setTimeout(() => void killProcessGroup(child.pid), 20_000)
       await exited
       clearTimeout(timer)
       return { events, stderr }
@@ -233,7 +219,7 @@ async function cancelled(language) {
     // The engine still finishes the one request it got. The session's end waits for that.
     await session.close()
     return [
-      ["the engine had one request in flight", Number.isInteger(pid)],
+      ["the engine had one request in flight", pid !== undefined],
       ["the cell failed and printed nothing", failed && !text.includes("OUT ")],
       ["the queued step was never sent", !session.effects().some((line) => line.includes("never"))],
       ["at most the request in flight had an effect", session.effects().length <= 1],
@@ -308,7 +294,7 @@ const scenarios = {
       await session.send({ type: "prompt", message: "/computer on" })
       const on = printed(await session.cell("js", READ))
       const pid = session.enginePid()
-      const ran = isRunning(pid)
+      const ran = pid !== undefined && isProcessAlive(pid)
       await session.send({ type: "prompt", message: "/computer off" })
       const gone = hasEnded(pid)
       const after = await session.cell("js", READ)
