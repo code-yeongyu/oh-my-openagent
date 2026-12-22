@@ -386,6 +386,8 @@ const HOSTED_ALLOWED: Readonly<Record<string, string>> = {
   "computer-live-windows-lease.yml/lease windows-latest": WINDOWS,
   "computer-live-windows-lease.yml/placement-reader windows-latest": WINDOWS,
   "computer-live-windows-lease.yml/capture windows-latest": WINDOWS,
+  "computer-live-windows-lease.yml/presence windows-11-arm": WINDOWS,
+  "computer-live-windows-lease.yml/presence windows-latest": WINDOWS,
   "computer-uia-settle.yml/uia-settle windows-11-arm": WINDOWS,
   "computer-uia-settle.yml/uia-settle windows-latest": WINDOWS,
   "computer-sentinel-macos.yml/sentinel-selftest macos-15": MACOS,
