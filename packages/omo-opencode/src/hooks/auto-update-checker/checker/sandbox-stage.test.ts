@@ -93,7 +93,9 @@ describe("stagePluginSandboxUpdate", () => {
     const packagesDir = getPluginSandboxRoot(cacheDir)
     const retiredDirs = readdirSync(packagesDir).filter((name) => name.startsWith(`.${spec}.retired-`))
     expect(retiredDirs).toHaveLength(1)
-    const retiredDir = join(packagesDir, retiredDirs[0]!)
+    const retiredDirName = retiredDirs[0]
+    if (!retiredDirName) throw new Error("expected retired sandbox directory")
+    const retiredDir = join(packagesDir, retiredDirName)
     expect(readPluginSandboxVersion(retiredDir)).toBe("5.1.120")
 
     // when - p1 exits while p2 is still alive
