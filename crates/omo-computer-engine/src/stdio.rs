@@ -6,40 +6,39 @@ use std::process::ExitCode;
 use std::sync::mpsc::{sync_channel, Receiver, RecvTimeoutError, SyncSender};
 use std::thread;
 
-use omo_computer_core::{hello::Limits, paths};
+use omo_computer_core::hello::Limits;
+use omo_computer_core::paths;
 use omo_computer_session::consent::ConsentFile;
 use omo_computer_session::Session;
 
+use crate::launch::Launch;
 use crate::{route, rpc};
 
-pub fn run() -> ExitCode {
-    let vars: Vec<(String, String)> = std::env::vars().collect();
-    let registered = match route::backend(&vars) {
+pub fn run(launch: &Launch) -> ExitCode {
+    let registered = match route::backend(launch.vars()) {
         Ok(registered) => registered,
         Err(error) => {
             eprintln!("omo-computer-engine: {error}");
             return ExitCode::from(2);
         }
     };
-    let lookup = |name: &str| {
-        vars.iter()
-            .find(|(key, _)| key == name)
-            .map(|(_, value)| value.clone())
-    };
-    let roots = match paths::resolve(lookup) {
-        Ok(roots) => roots,
+    let mut session = match paths::resolve(|name| launch.get(name)) {
+        Ok(roots) => {
+            let mut session = Session::for_roots(registered.backend, &roots);
+            if let Some(path) = launch.get(route::CONSENT_FILE_SEAM) {
+                let key = launch.get(route::CONSENT_KEY_SEAM);
+                let file = ConsentFile::new(path.into(), key.as_deref());
+                session.set_consent_source(Box::new(file));
+            }
+            session
+        }
         Err(error) => {
             eprintln!("omo-computer-engine: state directory unavailable: {error}");
             return ExitCode::from(2);
         }
     };
-    let mut session = Session::for_roots(registered.backend, &roots);
     if let Some(guard) = registered.guard {
         session.set_input_guard(guard);
-    }
-    if let Some(path) = lookup(route::CONSENT_FILE_SEAM) {
-        let key = lookup(route::CONSENT_KEY_SEAM);
-        session.set_consent_source(Box::new(ConsentFile::new(path.into(), key.as_deref())));
     }
     match serve(
         &mut session,
