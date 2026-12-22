@@ -5,5 +5,6 @@ mod device;
 mod display;
 mod kit;
 mod parity;
+mod pixels;
 mod session;
 mod window;
