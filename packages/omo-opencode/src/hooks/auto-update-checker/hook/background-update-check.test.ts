@@ -338,4 +338,76 @@ describe("createBackgroundUpdateCheckRunner — sandbox refresh + strictly-newer
     expect(message).not.toBe(restartToApply)
     expect(message(true, "5.0.0-beta.89")).toContain(sandboxDir)
   })
+
+  test("#given registry lookup returns null #when the background check runs #then it reports fetch-failed so the hook can retry (#17606)", async () => {
+    // given
+    const { deps } = createSandboxDeps({ cachedVersion: "5.1.120", latestVersion: "5.1.164" })
+    deps.getLatestVersion = mock(async () => null as unknown as string)
+    const runner = createBackgroundUpdateCheckRunner(deps as Parameters<typeof createBackgroundUpdateCheckRunner>[0])
+
+    // when
+    const result = await runner(createCtx(), true, (_isUpdate, latest) => `v${latest} available.`)
+
+    // then
+    expect(result).toEqual({ status: "fetch-failed" })
+  })
+
+  test("#given an OpenCode-managed sandbox where side-by-side staging succeeds #when the background check runs #then the update is applied for the next start without deferring to exit (#17606)", async () => {
+    // given
+    const { deps, sandboxDir } = createSandboxDeps({ cachedVersion: "5.1.120", latestVersion: "5.1.164" })
+    const stageSandboxUpdate = mock(async () => ({
+      status: "staged" as const,
+      installedVersion: "5.1.164",
+      sandboxDir: "/cache/packages/.oh-my-openagent@beta.gen-5.1.164",
+    }))
+    const runner = createBackgroundUpdateCheckRunner({
+      ...deps,
+      stageSandboxUpdate,
+    } as Parameters<typeof createBackgroundUpdateCheckRunner>[0])
+
+    // when
+    const result = await runner(createCtx(), true, (_isUpdate, latest) => `v${latest} available.`)
+
+    // then
+    expect(stageSandboxUpdate).toHaveBeenCalledTimes(1)
+    expect(stageSandboxUpdate).toHaveBeenCalledWith(
+      expect.objectContaining({
+        sandboxDir,
+        currentVersion: "5.1.120",
+        targetVersion: "5.1.164",
+      }),
+    )
+    expect(deps.scheduleSandboxRefresh).not.toHaveBeenCalled()
+    expect(deps.showAutoUpdatedToast).toHaveBeenCalledWith(expect.anything(), "5.1.120", "5.1.164")
+    expect(result).toEqual(expect.objectContaining({ status: "updated", latestVersion: "5.1.164" }))
+  })
+
+  test("#given another process already staged the update #when shouldNotify suppresses duplicates #then toast fires once per version (#17606)", async () => {
+    // given
+    const { deps } = createSandboxDeps({ cachedVersion: "5.1.120", latestVersion: "5.1.164" })
+    const stageSandboxUpdate = mock(async () => ({
+      status: "already-staged" as const,
+      installedVersion: "5.1.164",
+    }))
+    const runner = createBackgroundUpdateCheckRunner({
+      ...deps,
+      stageSandboxUpdate,
+    } as Parameters<typeof createBackgroundUpdateCheckRunner>[0])
+    const seen = new Set<string>()
+    const shouldNotify = (key: string) => {
+      if (seen.has(key)) return false
+      seen.add(key)
+      return true
+    }
+
+    // when
+    const first = await runner(createCtx(), true, (_isUpdate, latest) => `v${latest} available.`, { shouldNotify })
+    const second = await runner(createCtx(), true, (_isUpdate, latest) => `v${latest} available.`, { shouldNotify })
+
+    // then
+    expect(first.status).toBe("updated")
+    expect(second.status).toBe("updated")
+    expect(deps.showAutoUpdatedToast).toHaveBeenCalledTimes(1)
+    expect(deps.scheduleSandboxRefresh).not.toHaveBeenCalled()
+  })
 })

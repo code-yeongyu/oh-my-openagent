@@ -154,7 +154,7 @@ describe("auto-update-checker hook", () => {
     expect(latestVersionCallCount).toBe(1)
   })
 
-  test("does not schedule deferred check on session.created with parentID", async () => {
+  test("does not schedule a duplicate check on session.created with parentID", async () => {
     // given
     resetDeferredState()
     const { hook, mocks } = await createHook()
@@ -162,13 +162,13 @@ describe("auto-update-checker hook", () => {
     // when
     triggerSessionCreated(hook, { info: { parentID: "parent-123" } })
 
-    // then
-    expect(scheduleDeferredStartupCheckCallCount).toBe(0)
+    // then - only the single startup check is scheduled
+    expect(scheduleDeferredStartupCheckCallCount).toBe(1)
     expect(mocks.showVersionToast).not.toHaveBeenCalled()
     expect(mocks.runBackgroundUpdateCheck).not.toHaveBeenCalled()
   })
 
-  test("does not schedule deferred check on session.idle without session.created", async () => {
+  test("does not schedule a duplicate check on session.idle", async () => {
     // given
     resetDeferredState()
     const { hook, mocks } = await createHook()
@@ -176,8 +176,8 @@ describe("auto-update-checker hook", () => {
     // when
     triggerSessionIdle(hook)
 
-    // then
-    expect(scheduleDeferredStartupCheckCallCount).toBe(0)
+    // then - only the single startup check is scheduled
+    expect(scheduleDeferredStartupCheckCallCount).toBe(1)
     expect(mocks.showVersionToast).not.toHaveBeenCalled()
     expect(mocks.runBackgroundUpdateCheck).not.toHaveBeenCalled()
   })
@@ -458,5 +458,162 @@ describe("auto-update-checker hook", () => {
     // then: the cached-version banner still renders instead of crashing the deferred check
     expect(mocks.showVersionToast).toHaveBeenCalledTimes(1)
     expect(mocks.showVersionToast).toHaveBeenCalledWith(expect.anything(), "3.9.9", expect.any(String))
+  })
+
+  test("#given a resumed session that never emits session.created #when the hook is created #then it still schedules and runs the startup and update check", async () => {
+    // given - opencode --session <id> resumes without emitting session.created (#17606)
+    resetDeferredState()
+    const { mocks } = await createHook()
+
+    // then - scheduled immediately at plugin start without waiting for session.created
+    expect(scheduleDeferredStartupCheckCallCount).toBe(1)
+
+    // when
+    await runScheduledCheck()
+
+    // then
+    expect(mocks.showVersionToast).toHaveBeenCalledTimes(1)
+    expect(mocks.runBackgroundUpdateCheck).toHaveBeenCalledTimes(1)
+  })
+
+  test("#given registry lookup fails on startup #when retrying #then it backs off and retries only the background check until recovery", async () => {
+    // given
+    resetDeferredState()
+    const scheduledTimers: Array<{ delayMs: number; callback: () => void; cancelled: boolean }> = []
+    const scheduleTimer = (callback: () => void, delayMs: number): (() => void) => {
+      const entry = { delayMs, callback, cancelled: false }
+      scheduledTimers.push(entry)
+      return () => {
+        entry.cancelled = true
+      }
+    }
+    let attempt = 0
+    const runBackgroundUpdateCheck = mock(async () => {
+      attempt += 1
+      if (attempt <= 2) {
+        return { status: "fetch-failed" as const }
+      }
+      return { status: "up-to-date" as const }
+    })
+
+    const { hook, mocks } = await createHook({}, {
+      runBackgroundUpdateCheck: runBackgroundUpdateCheck as unknown as HookDeps["runBackgroundUpdateCheck"],
+      scheduleTimer,
+      retryDelaysMs: [1_000, 5_000],
+      periodicCheckIntervalMs: 60_000,
+    } as Partial<HookDeps>)
+
+    // when - startup fires and first registry lookup fails
+    await runScheduledCheck()
+
+    // then - first retry scheduled at 1_000 ms
+    expect(mocks.showVersionToast).toHaveBeenCalledTimes(1)
+    expect(runBackgroundUpdateCheck).toHaveBeenCalledTimes(1)
+    expect(scheduledTimers.map((t) => t.delayMs)).toEqual([1_000])
+
+    // when - first retry fails too
+    scheduledTimers[0]?.callback()
+    await flushMicrotasks(8)
+
+    // then - backed off to 5_000 ms without repeating startup toasts
+    expect(mocks.showVersionToast).toHaveBeenCalledTimes(1)
+    expect(runBackgroundUpdateCheck).toHaveBeenCalledTimes(2)
+    expect(scheduledTimers.map((t) => t.delayMs)).toEqual([1_000, 5_000])
+
+    // when - second retry succeeds
+    scheduledTimers[1]?.callback()
+    await flushMicrotasks(8)
+
+    // then - switches to periodic 60_000 ms interval
+    expect(runBackgroundUpdateCheck).toHaveBeenCalledTimes(3)
+    expect(scheduledTimers.map((t) => t.delayMs)).toEqual([1_000, 5_000, 60_000])
+
+    // when - disposed
+    hook.dispose()
+
+    // then - active periodic timer is cancelled
+    expect(scheduledTimers[2]?.cancelled).toBe(true)
+  })
+
+  test("#given a long-lived process #when periodic re-checks run #then duplicate notices are suppressed and newer versions notify", async () => {
+    // given
+    resetDeferredState()
+    const scheduledTimers: Array<{ delayMs: number; callback: () => void; cancelled: boolean }> = []
+    const scheduleTimer = (callback: () => void, delayMs: number): (() => void) => {
+      const entry = { delayMs, callback, cancelled: false }
+      scheduledTimers.push(entry)
+      return () => {
+        entry.cancelled = true
+      }
+    }
+    const notifiedKeys: string[] = []
+    const versions = ["5.1.164", "5.1.164", "5.1.178"]
+    let checkIndex = 0
+    const runBackgroundUpdateCheck = mock(
+      async (
+        _ctx: PluginInput,
+        _autoUpdate: boolean,
+        _getToastMessage: (isUpdate: boolean, latestVersion?: string) => string,
+        options?: { shouldNotify?: (noticeKey: string) => boolean },
+      ) => {
+        const version = versions[checkIndex++] ?? "5.1.178"
+        const key = `sandbox-staged:${version}`
+        if (options?.shouldNotify?.(key) ?? true) {
+          notifiedKeys.push(key)
+        }
+        return { status: "updated" as const, latestVersion: version, noticeKey: key }
+      },
+    )
+
+    const { hook } = await createHook(
+      {},
+      {
+        runBackgroundUpdateCheck,
+        scheduleTimer,
+        periodicCheckIntervalMs: 60_000,
+      },
+    )
+
+    // when - startup check discovers 5.1.164
+    await runScheduledCheck()
+    // when - first periodic check still sees 5.1.164
+    scheduledTimers[0]?.callback()
+    await flushMicrotasks(8)
+    // when - second periodic check discovers 5.1.178
+    scheduledTimers[1]?.callback()
+    await flushMicrotasks(8)
+
+    // then - 5.1.164 notified once, duplicate suppressed, 5.1.178 notified
+    expect(notifiedKeys).toEqual(["sandbox-staged:5.1.164", "sandbox-staged:5.1.178"])
+    hook.dispose()
+  })
+
+  test("#given dispose is called before startup check fires #when the deferred callback runs #then no startup or update checks execute", async () => {
+    // given
+    resetDeferredState()
+    const { hook, mocks } = await createHook()
+
+    // when
+    hook.dispose()
+    await runScheduledCheck()
+
+    // then
+    expect(mocks.showVersionToast).not.toHaveBeenCalled()
+    expect(mocks.runBackgroundUpdateCheck).not.toHaveBeenCalled()
+  })
+
+  test("#given ctx.client has no tui surface #when the real startup toast runs #then it exits cleanly without throwing and still runs update checks", async () => {
+    // given
+    resetDeferredState()
+    const headlessCtx = createPluginInput()
+    headlessCtx.client = {} as PluginInput["client"]
+    const { hook, mocks } = await createHook({}, { showVersionToast }, headlessCtx)
+
+    // when
+    await runScheduledCheck()
+
+    // then
+    expect(mocks.runBackgroundUpdateCheck).toHaveBeenCalledTimes(1)
+    hook.dispose()
   })
 })
