@@ -18,7 +18,7 @@ Passing `registerEval: registerComputerEval` registers no tool. The composer pas
 - `eval-binding.ts` is the host boundary: scope, `/computer` state and the admission are checked before the engine is reached. A refused or revoked admission also ends the app handles of `getApp`.
 - The run's end (`agent_end`) ends the app handles. An accepted `session_compact` drops the snapshots and refs the model lost; a rejected one reports the same event and changes nothing.
 - The kernels' source is generated in `packages/omo-computer-prelude`. An error loses all but its message and code on the bridge, so a failed call is answered with a receipt and thrown by the prelude.
-- The engine comes from `computer.engine_path` only, until a release ships the binary.
+- The engine comes from `computer.engine_path` only, until a release ships the binary. The `computer` tool reads the same key for the desktop engine; the binding refuses that one by its handshake (`COMPUTER_ENGINE_INCOMPATIBLE`).
 
 ## Lazy loading
 

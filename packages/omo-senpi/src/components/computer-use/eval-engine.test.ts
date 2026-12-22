@@ -1,5 +1,11 @@
 import { describe, expect, test } from "bun:test"
-import { type ChildEngine, EngineTransportError, type LaunchOptions } from "@oh-my-opencode/omo-computer-sdk"
+import { join } from "node:path"
+import {
+  type ChildEngine,
+  EngineTransportError,
+  launchEngine,
+  type LaunchOptions,
+} from "@oh-my-opencode/omo-computer-sdk"
 import { resolveComputerSettings } from "@oh-my-opencode/senpi-desktop-tool"
 
 import { createComputerEvalRuntime } from "./eval-engine"
@@ -106,6 +112,50 @@ describe("computer eval engine", () => {
     expect(await waiting).toMatchObject({ value: [] })
     expect(fake.starts).toHaveLength(2)
     expect(fake.running).toEqual(new Set([2]))
+  })
+
+  test("a call cancelled while it waits for another call's engine start ends at once", async () => {
+    const fake = engines()
+    const runtime = createComputerEvalRuntime(settings, fake.launch)
+    fake.hold.start = true
+    const [starter, waiter] = [new AbortController(), new AbortController()]
+    const held = fake.held()
+    const owner = runtime.dispatch("owner", displays, starter.signal)
+    await held
+    const waiting = runtime.dispatch("waiting", displays, waiter.signal)
+    const late = runtime.dispatch("late", displays, AbortSignal.abort())
+    waiter.abort()
+    // The start is still held, so only the callers' own signals can end these two.
+    for (const answer of [await waiting, await late]) {
+      expect(answer).toMatchObject({
+        failure: { code: "COMPUTER_CANCELLED", disposition: { delivery: "not_delivered", retry: "safe" } },
+      })
+    }
+    expect(fake.starts).toHaveLength(1)
+    starter.abort()
+    await owner
+  })
+
+  test("an engine of another protocol at engine_path is an answer that names the setting", async () => {
+    const rogue = join(import.meta.dir, "../../../../omo-computer-sdk/test/fixtures/rogue-engine.mjs")
+    const commands: string[] = []
+    const runtime = createComputerEvalRuntime(settings, ({ command, ...options }) => {
+      commands.push(command)
+      return launchEngine({ ...options, command: process.execPath, args: [rogue, "old-abi"] })
+    })
+    for (const id of ["first", "second"]) {
+      expect(await runtime.dispatch(id, displays, never)).toMatchObject({
+        value: null,
+        auditIds: [],
+        failure: {
+          code: "COMPUTER_ENGINE_INCOMPATIBLE",
+          message: expect.stringContaining("computer.engine_path"),
+          disposition: { delivery: "not_delivered", retry: "safe" },
+        },
+      })
+      expect(runtime.enginePid()).toBeUndefined()
+    }
+    expect(commands).toEqual(["/engine", "/engine"])
   })
 
   test("an engine that exited is replaced", async () => {
