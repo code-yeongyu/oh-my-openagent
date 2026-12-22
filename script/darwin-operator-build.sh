@@ -173,7 +173,7 @@ for platform in darwin-arm64 darwin-x64 darwin-x64-baseline; do
     mkdir -p "$(dirname "$source")"; cp ".omo/desktop-engine-assets/$asset" "$source"; chmod +x "$source"
     log "staged $asset -> $source for $platform"
   done
-  step "computer engine for ${platform}" -- bun script/computer-engine-release.ts "$platform" .omo/desktop-engine-assets
+  step "computer engine for ${platform}" -- bun script/computer-engine-release.ts adopt "$platform" .omo/desktop-engine-assets
   step "omo binary ${platform}" -- bun run script/build-omo-binary.ts --target "$platform" --omo-version "$VERSION" --omo-ai-version "$VERSION"
 done
 step "sign+notarize omo binaries" -- sign --identifier ai.sisyphuslabs.omo --entitlements .github/scripts/omo-bun-executable.entitlements \

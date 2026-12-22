@@ -1,27 +1,47 @@
 import {
+  COMPUTER_ENGINE,
   type ComputerEngineLocatorOptions,
+  isComputerEngineHost,
   locateComputerEngine,
   refuseSystem,
 } from "@oh-my-opencode/omo-computer-engine"
+import { cancelled, NOT_SENT } from "@oh-my-opencode/omo-computer-sdk"
+
+import { downloadedEngine, type EngineDownloadOptions } from "./engine-download"
 
 class ComputerEngineUnavailable extends Error {
   readonly code = "COMPUTER_ENGINE_UNAVAILABLE"
 
-  constructor(message: string) {
-    super(message)
+  constructor(message: string, options?: ErrorOptions) {
+    super(message, options)
     this.name = "ComputerEngineUnavailable"
   }
 }
 
 /**
- * The engine to start: the one the user named in `computer.engine_path`, else the installed package's. What could only
- * fail later is refused here by name: a macOS too old for the helpers, or a package that lacks one of them.
+ * The engine to start: the one the user named in `computer.engine_path`, else the installed package's, else, for an npm
+ * install, the one of its release. What could only fail later is refused here by name: a macOS too old for the helpers,
+ * or a package that lacks one of them. Such a package is broken, and no download hides that.
  */
-export function engineCommand(enginePath: string | undefined, options: ComputerEngineLocatorOptions = {}): string {
+export async function engineCommand(
+  enginePath: string | undefined,
+  options: ComputerEngineLocatorOptions & EngineDownloadOptions = {},
+): Promise<string> {
   const tooOld = refuseSystem(options)
   if (tooOld !== undefined) throw new ComputerEngineUnavailable(tooOld.message)
   if (enginePath !== undefined) return enginePath
   const located = locateComputerEngine(options)
-  if ("refusal" in located) throw new ComputerEngineUnavailable(located.refusal.message)
-  return located.path
+  if ("path" in located) return located.path
+  const { refusal } = located
+  const { platform = process.platform, arch = process.arch, signal } = options
+  const host = `${platform}-${arch}`
+  if (refusal.code === "missing" && refusal.file === COMPUTER_ENGINE && isComputerEngineHost(host)) {
+    const downloaded = await downloadedEngine(host, options).catch((error: unknown) => {
+      if (signal?.aborted) throw cancelled(signal, NOT_SENT)
+      const message = error instanceof Error ? error.message : String(error)
+      throw new ComputerEngineUnavailable(`${COMPUTER_ENGINE} could not be installed. ${message}`, { cause: error })
+    })
+    if (downloaded !== undefined) return downloaded
+  }
+  throw new ComputerEngineUnavailable(refusal.message)
 }

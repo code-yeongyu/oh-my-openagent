@@ -709,9 +709,14 @@ jobs:
             mkdir -p ".omo/out/desktop-engine-${host}/computer-engine-${host}"
             install -m 0755 ".omo/desktop-engine-assets/computer-engine-${host}"/omo-computer-* \
               ".omo/out/desktop-engine-${host}/computer-engine-${host}/"
+            # An npm install downloads these three on first use. publish.yml puts the archive's sha256 into omo-ai and
+            # uploads the same archive, so it is packed here, once.
+            tar -czf ".omo/out/desktop-engine-${host}/omo-computer-engine-${host}.tar.gz" \
+              -C ".omo/out/desktop-engine-${host}/computer-engine-${host}" \
+              omo-computer-engine omo-computer-capture-helper omo-computer-presence-helper
           done
           (cd .omo/out && sha256sum desktop-engine-*/senpi-desktop-engine-* desktop-engine-*/engine-trust-helper-*/omo-engine-trust-helper \
-            desktop-engine-*/computer-engine-*/omo-computer-*)
+            desktop-engine-*/computer-engine-*/omo-computer-* desktop-engine-*/omo-computer-engine-*.tar.gz)
 
       - name: Upload desktop-engine-darwin-arm64
         uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7
@@ -893,6 +898,9 @@ jobs:
             for FILE in omo-computer-engine omo-computer-capture-helper omo-computer-presence-helper; do
               install -m 0755 "$D/${FILE}-${HOST}" ".omo/operator-darwin/desktop-engine-${HOST}/computer-engine-${HOST}/${FILE}"
             done
+            tar -czf ".omo/operator-darwin/desktop-engine-${HOST}/omo-computer-engine-${HOST}.tar.gz" \
+              -C ".omo/operator-darwin/desktop-engine-${HOST}/computer-engine-${HOST}" \
+              omo-computer-engine omo-computer-capture-helper omo-computer-presence-helper
           done
           for PLATFORM in darwin-arm64 darwin-x64 darwin-x64-baseline; do
             mkdir -p ".omo/operator-darwin/release-binary-${PLATFORM}"
@@ -1234,7 +1242,7 @@ jobs:
           PLATFORM: ${{ matrix.platform }}
         run: |
           set -euo pipefail
-          bun script/computer-engine-release.ts "$PLATFORM" .omo/desktop-engine-assets
+          bun script/computer-engine-release.ts adopt "$PLATFORM" .omo/desktop-engine-assets
 
       - name: Download keychain helper
         if: startsWith(matrix.platform, 'darwin-') && (steps.release-assets.outputs.binary_exists != 'true' || steps.check.outputs.skip != 'true')

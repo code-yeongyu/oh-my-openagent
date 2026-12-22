@@ -18,6 +18,15 @@ export {
   isComputerEngineHost,
 } from "./layout.ts"
 export {
+  COMPUTER_ENGINE_PINS,
+  type ComputerEnginePin,
+  type ComputerEnginePins,
+  computerEngineArchive,
+  holdsPinnedEngine,
+  parseComputerEnginePins,
+  unpackComputerEngine,
+} from "./release-archive.ts"
+export {
   type ComputerEngineLocation,
   type ComputerEngineLocatorOptions,
   type ComputerEngineRefusal,

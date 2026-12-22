@@ -71,11 +71,12 @@ function engines() {
 }
 
 const thisHost = `${process.platform}-${process.arch}`
-const { OMO_PACKAGE_DIR: outerPackageDir } = process.env
+const { OMO_PACKAGE_DIR: outerPackageDir, OMO_BIN: outerBin } = process.env
 let packageDir: string | undefined
 afterEach(() => {
   if (outerPackageDir === undefined) delete process.env.OMO_PACKAGE_DIR
   else process.env.OMO_PACKAGE_DIR = outerPackageDir
+  if (outerBin !== undefined) process.env.OMO_BIN = outerBin
   if (packageDir !== undefined) rmSync(packageDir, { recursive: true, force: true })
   packageDir = undefined
 })
@@ -153,6 +154,7 @@ describe("computer eval engine", () => {
   })
 
   test("a missing engine is an answer the kernel can read", async () => {
+    delete process.env.OMO_BIN
     const runtime = createComputerEvalRuntime(resolveComputerSettings({}), host)
     expect(await runtime.dispatch("k", displays, never, idle)).toMatchObject({
       value: null,

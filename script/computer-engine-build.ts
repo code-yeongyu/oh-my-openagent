@@ -55,6 +55,11 @@ const HOSTS = {
 /** The hosts whose release binaries ship the engine. */
 export type ComputerEngineReleaseHost = keyof typeof HOSTS
 
+export const COMPUTER_ENGINE_RELEASE_HOSTS = [
+  "darwin-arm64",
+  "darwin-x64",
+] as const satisfies readonly ComputerEngineReleaseHost[]
+
 export function isReleaseHost(host: string | null | undefined): host is ComputerEngineReleaseHost {
   return typeof host === "string" && Object.hasOwn(HOSTS, host)
 }

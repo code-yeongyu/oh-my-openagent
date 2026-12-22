@@ -47,7 +47,7 @@ describe("omo-ai keychain helper in publish-main (#11262)", () => {
       build.index + 1,
       build.index + 2,
       build.index + 3,
-      build.index + 4,
+      build.index + 7,
     ])
     expect(download.value.if).toBe(
       `inputs.skip_platform != true && inputs.lazycodex_only != true && inputs.skip_omo_ai != true && ${notPublished}`,
@@ -85,7 +85,7 @@ describe("omo-ai keychain helper in publish-main (#11262)", () => {
     const script = runBlock(
       publishWorkflow,
       "      - name: Restore keychain helper from the existing release\n",
-      "      - name: Verify omo-ai payload\n",
+      "      - name: Download computer engine archives\n",
     )
     const restore = (assets: Readonly<Record<string, string>>, sums: string) => {
       const root = mkdtempSync(join(tmpdir(), "omo-keychain-restore-"))

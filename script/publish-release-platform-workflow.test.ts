@@ -310,7 +310,7 @@ describe("release binary asset lane in the platform publish workflow", () => {
   )
 
   test.skipIf(POSIX_WORKFLOW_ONLY)(
-    "verifies precisely twelve launchers, the keychain helper, the capability file and six engines on reruns without publishing",
+    "verifies precisely twelve launchers, the keychain helper, the capability file, two computer engine archives and six engines on reruns without publishing",
     () => {
       // Given a synthetic release with canonical names and independently computed hashes.
       const root = mkdtempSync(join(tmpdir(), "omo-engine-assets-"))
@@ -320,6 +320,8 @@ describe("release binary asset lane in the platform publish workflow", () => {
         const binaries = [
           ...PLATFORMS.map(({ platform }) => `omo-${platform}${platform.startsWith("windows-") ? ".exe" : ""}`),
           "omo-keychain-darwin-universal",
+          "omo-computer-engine-darwin-arm64.tar.gz",
+          "omo-computer-engine-darwin-x64.tar.gz",
         ]
         const engines = DESKTOP_ENGINE_RELEASE_HOSTS.map((host) => desktopEngineReleaseAssetName(host))
         if (engines.some((asset) => asset === null)) throw new Error("release host without asset name")
@@ -375,7 +377,7 @@ describe("release binary asset lane in the platform publish workflow", () => {
         // When every release asset exists, the actual workflow verification passes.
         const complete = execute()
         expect(complete.status, complete.stderr).toBe(0)
-        expect(complete.stdout).toContain("Verified 22 release assets")
+        expect(complete.stdout).toContain("Verified 24 release assets")
 
         // When the keychain helper asset is absent, the release cannot go green either.
         unlinkSync(join(assets, "omo-keychain-darwin-universal"))

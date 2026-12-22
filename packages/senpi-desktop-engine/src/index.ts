@@ -37,6 +37,17 @@ export {
   type AcquiredDesktopEngine,
 } from "./acquire"
 export {
+  type CachedGeneration,
+  cachedGenerations,
+  checkSha256,
+  fetchReleaseAsset,
+  placeGeneration,
+  type ReleaseAssetRequest,
+  releaseCacheDir,
+  ReleaseDownloadError,
+  type ReleaseDownloadFault,
+} from "./release-download"
+export {
   DESKTOP_ENGINE_CHECKSUMS_ASSET,
   DESKTOP_ENGINE_RELEASE_HOSTS,
   desktopEngineReleaseAssetName,

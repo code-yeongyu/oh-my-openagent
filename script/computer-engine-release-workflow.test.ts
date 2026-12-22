@@ -6,11 +6,13 @@
 
 import { afterEach, beforeEach, expect, test } from "bun:test"
 import { spawnSync } from "node:child_process"
+import { createHash } from "node:crypto"
 import { chmodSync, copyFileSync, existsSync, mkdirSync, mkdtempSync, readFileSync, writeFileSync } from "node:fs"
 import { tmpdir } from "node:os"
 import { join } from "node:path"
 
 import { computerEngineFiles } from "../packages/omo-computer-engine/src/layout"
+import { computerEngineArchive, parseComputerEnginePins } from "../packages/omo-computer-engine/src/release-archive"
 import { executableHeader } from "../packages/omo-computer-engine/test/executable-header"
 import { POSIX_WORKFLOW_ONLY } from "./fixtures/workflow-shell"
 import { runBlock, sliceWorkflowSection } from "./release-workflow-test-steps"
@@ -18,6 +20,7 @@ import { removeTempRoot } from "./remove-temp-root"
 
 const repo = join(import.meta.dir, "..")
 const workflow = readFileSync(join(repo, ".github/workflows/publish-platform.yml"), "utf8").replace(/\r\n/g, "\n")
+const publish = readFileSync(join(repo, ".github/workflows/publish.yml"), "utf8").replace(/\r\n/g, "\n")
 const signJob = sliceWorkflowSection(workflow, "  sign-desktop-engine-darwin:\n", "  operator-darwin:\n")
 const buildJob = sliceWorkflowSection(workflow, "  desktop-engine-darwin:\n", "  sign-desktop-engine-darwin:\n")
 const binaryJob = sliceWorkflowSection(workflow, "  build:\n", "  publish:\n")
@@ -32,6 +35,9 @@ const PER_HOST = step("Stage per-host artifacts")
 const UPLOAD = step("Upload desktop-engine-darwin-arm64")
 const ADOPT = step("Stage computer engine for compiled payload")
 const AFTER_ADOPT = step("Download keychain helper")
+
+const PIN = step("Name the computer engine archives in the omo-ai payload")
+const VERIFY_PAYLOAD = step("Verify omo-ai payload")
 
 const MATERIAL = ["CSC_LINK", "CSC_KEY_PASSWORD", "APPLE_API_KEY", "APPLE_API_KEY_ID", "APPLE_API_ISSUER"] as const
 const HOSTS = ["darwin-arm64", "darwin-x64"] as const
@@ -130,7 +136,7 @@ test.skipIf(POSIX_WORKFLOW_ONLY)(
   "the signed bytes travel from the Mac's tarball to where each darwin binary embeds them",
   () => {
     const assets = unsignedAssets()
-    stub("shasum", 'exec sha256sum "${@: -1}"')
+    stub("shasum", 'shift 2; exec sha256sum "$@"')
     const packed = shell(runBlock(buildJob, PACK, UPLOAD_UNSIGNED))
     expect(packed.status, packed.stderr).toBe(0)
     const listed = spawnSync("tar", ["-tf", join(root, "desktop-engine-darwin-unsigned.tar")], { encoding: "utf8" })
@@ -143,6 +149,35 @@ test.skipIf(POSIX_WORKFLOW_ONLY)(
 
     const staged = shell(runBlock(signJob, PER_HOST, UPLOAD))
     expect(staged.status, staged.stderr).toBe(0)
+
+    // publish.yml merges the artifacts, names the archives in the npm package and uploads these same files.
+    const npm = join(root, "npm")
+    mkdirSync(join(npm, ".omo/computer-engine"), { recursive: true })
+    mkdirSync(join(npm, "packages/omo-native/bin"), { recursive: true })
+    spawnSync("ln", ["-s", join(repo, "script"), join(npm, "script")])
+    for (const host of HOSTS) {
+      copyFileSync(
+        join(root, `.omo/out/desktop-engine-${host}`, computerEngineArchive(host)),
+        join(npm, ".omo/computer-engine", computerEngineArchive(host)),
+      )
+    }
+    const pinned = spawnSync("bash", ["-e", "-c", runBlock(publish, PIN, VERIFY_PAYLOAD)], {
+      cwd: npm,
+      env: { ...env, VERSION: "5.0.0" },
+      encoding: "utf8",
+    })
+    expect(pinned.status, pinned.stderr).toBe(0)
+    const pins = parseComputerEnginePins(
+      readFileSync(join(npm, "packages/omo-native/bin/computer-engine.json"), "utf8"),
+    )
+    expect(pins.release).toBe("5.0.0")
+    for (const host of HOSTS) {
+      const digest = (path: string) => createHash("sha256").update(readFileSync(path)).digest("hex")
+      expect(pins.hosts[host]?.sha256).toBe(digest(join(npm, ".omo/computer-engine", computerEngineArchive(host))))
+      for (const file of computerEngineFiles(host)) {
+        expect(pins.hosts[host]?.files[file]).toBe(digest(join(assets, `computer-engine-${host}`, file)))
+      }
+    }
 
     const { status, stderr } = spawnSync("bash", ["-e", "-c", runBlock(binaryJob, ADOPT, AFTER_ADOPT)], {
       cwd: (() => {

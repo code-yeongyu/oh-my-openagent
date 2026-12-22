@@ -53,6 +53,8 @@ const restoreStep = uploadStep.slice(0, uploadStep.indexOf("ls -la .omo/release-
 const LAUNCHERS = [
   ...PLATFORMS.map(({ platform }) => `omo-${platform}${platform.startsWith("windows-") ? ".exe" : ""}`),
   KEYCHAIN_HELPER_RELEASE_ASSET,
+  "omo-computer-engine-darwin-arm64.tar.gz",
+  "omo-computer-engine-darwin-x64.tar.gz",
 ]
 const ENGINES = DESKTOP_ENGINE_RELEASE_HOSTS.map((host) => desktopEngineReleaseAssetName(host) ?? "")
 
@@ -239,6 +241,18 @@ describe.skipIf(POSIX_WORKFLOW_ONLY)(
       },
       TEST_TIMEOUT_MS,
     )
+
+    test("a release without an archive its npm package names is refused, however consistent its checksums", () => {
+      const files = withCapabilities()
+      delete files["omo-computer-engine-darwin-x64.tar.gz"]
+      files.SHA256SUMS = checksums(
+        files,
+        Object.keys(files).filter((name) => name.startsWith("omo-")),
+      )
+      const run = runStep(verifyStep, files, null)
+      expect(run.status).not.toBe(0)
+      expect(run.stdout).toContain("omo-computer-engine-darwin-x64.tar.gz")
+    })
 
     test.skipIf(!existsSync(REAL_CAPABILITIES_MODULE))(
       "the file build-omo-binary really writes is required once built",

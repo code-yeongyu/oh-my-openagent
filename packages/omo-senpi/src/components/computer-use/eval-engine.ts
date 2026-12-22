@@ -119,7 +119,7 @@ export function createComputerEvalRuntime(
 
   async function start(signal: AbortSignal): Promise<EvalSession> {
     const { enginePath } = settings
-    const command = engineCommand(enginePath)
+    const command = await engineCommand(enginePath, { signal })
     const engine = await launch(launchOptions(settings, command, signal, warnUser)).catch((error: unknown) => {
       throw enginePath === undefined ? error : namingTheSetting(error, enginePath)
     })
