@@ -36,6 +36,30 @@ class HostApi extends FakeExtensionAPI {
   }
 }
 
+type TestBinding = {
+  name: string
+  dispatch(input: unknown, scope: unknown): Promise<unknown>
+  javascript?: unknown
+  python?: unknown
+}
+class EvalBindingHost extends HostApi {
+  readonly bindings: TestBinding[] = []
+  admission: { error?: string; releases: number; calls: Array<{ name: string; input: unknown; scope: unknown }> } = {
+    releases: 0,
+    calls: [],
+  }
+  registerEvalBinding(binding: TestBinding): void {
+    this.bindings.push(binding)
+  }
+  getEvalBindings(): readonly { name: string }[] {
+    return this.bindings.map((binding) => ({ name: binding.name }))
+  }
+  dispatchEvalBinding(name: string, input: unknown, scope: unknown): Promise<unknown> {
+    const binding = this.bindings.find((entry) => entry.name === name)
+    return binding?.dispatch(input, scope) ?? Promise.reject(new Error(`unknown binding ${name}`))
+  }
+}
+
 interface EngineLog {
   readonly factory: ChildFactory
   readonly methods: string[]
@@ -104,7 +128,14 @@ function fakeEngine(): EngineLog {
           () => reject(new Error(`waited out the test budget for ${method} #${n}`)),
           remainingTestTime(),
         )
-        waiters.push({ method, n, resolve: () => (clearTimeout(timer), resolve()) })
+        waiters.push({
+          method,
+          n,
+          resolve: () => {
+            clearTimeout(timer)
+            resolve()
+          },
+        })
       }),
   }
 }
@@ -124,16 +155,37 @@ function register(options: {
   readonly engineChild?: ChildFactory
   readonly pi?: FakeExtensionAPI
   readonly omoConfig?: Record<string, unknown>
+  readonly registrationMode?: "tool" | "eval-binding"
+  readonly loadRuntime?: () => Promise<unknown>
+  readonly evalAdmission?: ((name: string, input: unknown, scope: unknown) => Promise<unknown>) | null
 }) {
   const pi = options.pi ?? new HostApi()
   const log = logger()
   const engine = fakeEngine()
+  const defaultAdmission =
+    pi instanceof EvalBindingHost
+      ? async (name: string, input: unknown, scope: unknown) => {
+          pi.admission.calls.push({ name, input, scope })
+          if (pi.admission.error !== undefined) throw new Error(pi.admission.error)
+          return {
+            release: () => {
+              pi.admission.releases += 1
+            },
+          }
+        }
+      : undefined
+  const evalAdmission = Object.hasOwn(options, "evalAdmission")
+    ? (options.evalAdmission ?? undefined)
+    : defaultAdmission
   const component = createComputerUseComponent({
     platform: options.platform ?? "linux",
     env: { HOME: homeWith(options.omoConfig) },
     engineChild: () => options.engineChild ?? engine.factory,
-    loadSettings: (_cwd, platform) => resolveComputerSettings(options.block, platform),
-  })
+    loadSettings: (_cwd: string, platform: string) => resolveComputerSettings(options.block, platform),
+    ...(options.loadRuntime === undefined ? {} : { loadRuntime: options.loadRuntime }),
+    ...(evalAdmission === undefined ? {} : { evalAdmission }),
+    registrationMode: options.registrationMode,
+  } as never)
   component.register(pi, componentContext(log))
   return { pi, log, engine }
 }
@@ -143,6 +195,27 @@ function hostContext() {
     cwd: "/work",
     model: undefined,
     sessionManager: { getSessionId: () => "session-1", getSessionDir: () => "/tmp/omo-computer-use-test" },
+  }
+}
+
+function evalScope(overrides: Record<string, unknown> = {}) {
+  const signal = new AbortController().signal
+  const lifecycle = {
+    cell: new AbortController().signal,
+    turn: new AbortController().signal,
+    kernel: new AbortController().signal,
+    context: new AbortController().signal,
+    session: new AbortController().signal,
+  }
+  return {
+    sessionId: "session-1",
+    generation: 1,
+    cellId: "cell-1",
+    turnIndex: 0,
+    scopeId: "scope-1",
+    signal,
+    lifecycle,
+    ...overrides,
   }
 }
 
@@ -166,6 +239,325 @@ function tool(pi: FakeExtensionAPI, name: string): Record<string, unknown> | und
 type Parser = (input: Record<string, unknown>, cwd: string) => Array<{ patterns: readonly string[] }>
 
 describe("computer-use component", () => {
+  test("consent-gated eval binding is standalone, lazy, and dispatches without tools", async () => {
+    const pi = new EvalBindingHost()
+    const { engine } = register({
+      pi,
+      registrationMode: "eval-binding",
+      evalAdmission: async (name, input, scope) => {
+        pi.admission.calls.push({ name, input, scope })
+        return {
+          release: () => {
+            pi.admission.releases += 1
+          },
+        }
+      },
+    })
+    expect(pi.tools).toEqual([])
+    expect(pi.getEvalBindings()).toEqual([{ name: "computer" }])
+    expect(pi.bindings[0].javascript).not.toContain("tool.computer")
+    expect(pi.bindings[0].python).not.toContain("computer_actions")
+    expect(engine.methods).toEqual([])
+  })
+
+  test("consent-gated eval binding fails closed without required host capabilities", () => {
+    const pi = new HostApi()
+    const { log } = register({ pi, registrationMode: "eval-binding" })
+    expect(pi.tools).toEqual([])
+    expect(log.warnings.some((message) => message.includes("computer-use skipped"))).toBe(true)
+  })
+
+  test("consent-gated eval binding is absent on unsupported hosts", () => {
+    const pi = new EvalBindingHost()
+    register({ pi, platform: "freebsd", registrationMode: "eval-binding" })
+    expect(pi.getEvalBindings()).toEqual([])
+    expect(pi.tools).toEqual([])
+  })
+
+  test("consent-gated eval binding honors off and revoked cell signals before dispatch", async () => {
+    const pi = new EvalBindingHost()
+    register({ pi, registrationMode: "eval-binding" })
+    await pi.dispatch("session_start", { type: "session_start", reason: "startup" }, hostContext())
+    const binding = pi.bindings[0]
+    const controller = new AbortController()
+    controller.abort(new Error("cell revoked"))
+    await expect(
+      binding.dispatch({ action: "capabilities" }, evalScope({ signal: controller.signal })),
+    ).rejects.toThrow("cell revoked")
+    await runCommand(pi, "off")
+    await expect(binding.dispatch({ action: "capabilities" }, evalScope())).rejects.toThrow("Computer use is off")
+  })
+
+  test("consent-gated eval binding rejects missing host context, wrong session, and missing lifecycle before loading", async () => {
+    const pi = new EvalBindingHost()
+    let loads = 0
+    register({
+      pi,
+      registrationMode: "eval-binding",
+      loadRuntime: async () => {
+        loads += 1
+        return import("#omo-computer-use-runtime")
+      },
+    })
+    const binding = pi.bindings[0]
+    await expect(binding.dispatch({ action: "capabilities" }, evalScope())).rejects.toThrow(
+      "host context is unavailable",
+    )
+    await pi.dispatch("session_start", { type: "session_start", reason: "startup" }, hostContext())
+    await expect(
+      binding.dispatch({ action: "capabilities" }, evalScope({ sessionId: "other-session" })),
+    ).rejects.toThrow("another session")
+    await expect(
+      binding.dispatch({ action: "capabilities" }, { ...evalScope(), lifecycle: undefined }),
+    ).rejects.toThrow("scope is stale")
+    await expect(binding.dispatch({ action: "capabilities" }, { ...evalScope(), signal: undefined })).rejects.toThrow(
+      "scope is stale",
+    )
+    await expect(
+      binding.dispatch(
+        { action: "capabilities" },
+        {
+          ...evalScope(),
+          lifecycle: { ...evalScope().lifecycle, kernel: undefined },
+        },
+      ),
+    ).rejects.toThrow("scope is stale")
+    expect(loads).toBe(0)
+  })
+
+  test("consent-gated eval binding rechecks revocation after runtime load", async () => {
+    const pi = new EvalBindingHost()
+    let resolveLoad!: (module: unknown) => void
+    let loadStarted!: () => void
+    const started = new Promise<void>((resolve) => {
+      loadStarted = resolve
+    })
+    const loadRuntime = () =>
+      new Promise<unknown>((resolve) => {
+        loadStarted()
+        resolveLoad = resolve
+      })
+    register({ pi, registrationMode: "eval-binding", loadRuntime })
+    await pi.dispatch("session_start", { type: "session_start", reason: "startup" }, hostContext())
+    const binding = pi.bindings[0]
+    const controller = new AbortController()
+    const dispatch = binding.dispatch({ action: "capabilities" }, evalScope({ signal: controller.signal }))
+    await started
+    controller.abort(new Error("revoked while loading"))
+    resolveLoad({
+      createComputerUseRuntime: () => ({
+        computerTool: { execute: async () => ({ details: { value: "unexpected" } }) },
+        computerActionsTool: { execute: async () => ({ details: { value: "unexpected" } }) },
+        handle: { onActivationChange() {} },
+      }),
+    })
+    await expect(dispatch).rejects.toThrow("revoked while loading")
+  })
+
+  test("consent-gated eval binding fails closed for every lifecycle signal during load", async () => {
+    for (const resource of ["cell", "turn", "kernel", "context", "session"] as const) {
+      const pi = new EvalBindingHost()
+      let resolveLoad!: (module: unknown) => void
+      let loadStarted!: () => void
+      const started = new Promise<void>((resolve) => {
+        loadStarted = resolve
+      })
+      const loadRuntime = () =>
+        new Promise<unknown>((resolve) => {
+          loadStarted()
+          resolveLoad = resolve
+        })
+      register({ pi, registrationMode: "eval-binding", loadRuntime })
+      await pi.dispatch("session_start", { type: "session_start", reason: "startup" }, hostContext())
+      const binding = pi.bindings[0]
+      const controller = new AbortController()
+      const pending = binding.dispatch(
+        { action: "capabilities" },
+        evalScope({
+          lifecycle: { ...evalScope().lifecycle, [resource]: controller.signal },
+        }),
+      )
+      await started
+      controller.abort(new Error(`${resource} revoked while loading`))
+      resolveLoad({
+        createComputerUseRuntime: () => ({
+          computerTool: { execute: async () => ({ details: { value: "unexpected" } }) },
+          computerActionsTool: { execute: async () => ({ details: { value: "unexpected" } }) },
+          handle: { onActivationChange() {} },
+        }),
+      })
+      await expect(pending).rejects.toThrow(`${resource} revoked while loading`)
+    }
+  })
+
+  test("consent-gated eval binding rejects a host context handoff during lazy load", async () => {
+    const pi = new EvalBindingHost()
+    let resolveLoad!: (module: unknown) => void
+    let loadStarted!: () => void
+    const started = new Promise<void>((resolve) => {
+      loadStarted = resolve
+    })
+    const loadRuntime = () =>
+      new Promise<unknown>((resolve) => {
+        loadStarted()
+        resolveLoad = resolve
+      })
+    register({ pi, registrationMode: "eval-binding", loadRuntime })
+    const first = hostContext()
+    await pi.dispatch("session_start", { type: "session_start", reason: "startup" }, first)
+    const binding = pi.bindings[0]
+    const pending = binding.dispatch({ action: "capabilities" }, evalScope())
+    await started
+    await pi.dispatch("session_start", { type: "session_start", reason: "handoff" }, hostContext())
+    resolveLoad({
+      createComputerUseRuntime: () => ({
+        computerTool: { execute: async () => ({ details: { value: "unexpected" } }) },
+        computerActionsTool: { execute: async () => ({ details: { value: "unexpected" } }) },
+        handle: { onActivationChange() {} },
+      }),
+    })
+    await expect(pending).rejects.toThrow("host context changed")
+  })
+
+  test("consent-gated eval binding rejects lifecycle revocation after execute returns", async () => {
+    const pi = new EvalBindingHost()
+    let release!: (value: unknown) => void
+    const action = new Promise<unknown>((resolve) => {
+      release = resolve
+    })
+    register({
+      pi,
+      registrationMode: "eval-binding",
+      loadRuntime: async () => ({
+        createComputerUseRuntime: () => ({
+          computerTool: {
+            execute: async () => action,
+          },
+          computerActionsTool: { execute: async () => ({ details: { value: "unexpected" } }) },
+          handle: { onActivationChange() {} },
+        }),
+      }),
+    })
+    await pi.dispatch("session_start", { type: "session_start", reason: "startup" }, hostContext())
+    const binding = pi.bindings[0]
+    const controller = new AbortController()
+    const scope = evalScope({ lifecycle: { ...evalScope().lifecycle, kernel: controller.signal } })
+    const pending = binding.dispatch({ action: "capabilities" }, scope)
+    controller.abort(new Error("kernel revoked during execution"))
+    release({ details: { value: "stale" } })
+    await expect(pending).rejects.toThrow("kernel revoked during execution")
+  })
+
+  test("consent-gated eval binding fails closed when host admission is unavailable", async () => {
+    const pi = new EvalBindingHost()
+    register({ pi, registrationMode: "eval-binding", evalAdmission: null })
+    await pi.dispatch("session_start", { type: "session_start", reason: "startup" }, hostContext())
+    await expect(pi.bindings[0].dispatch({ action: "mutate" }, evalScope())).rejects.toThrow(
+      "Computer binding host admission is unavailable",
+    )
+    expect(pi.admission.calls).toHaveLength(0)
+  })
+
+  test("consent-gated eval binding keeps the sink untouched for denied, stale, read-only, replacement, and stop races", async () => {
+    for (const error of [
+      "consent_required",
+      "consent_expired",
+      "session_stale",
+      "read_only_mutation",
+      "window_changed",
+      "stop_active",
+      "lease_held",
+    ]) {
+      const pi = new EvalBindingHost()
+      pi.admission.error = error
+      let executions = 0
+      register({
+        pi,
+        registrationMode: "eval-binding",
+        evalAdmission: async (name, input, scope) => {
+          pi.admission.calls.push({ name, input, scope })
+          if (pi.admission.error !== undefined) throw new Error(pi.admission.error)
+          return {
+            release: () => {
+              pi.admission.releases += 1
+            },
+          }
+        },
+        loadRuntime: async () => ({
+          createComputerUseRuntime: () => ({
+            computerTool: {
+              execute: async () => {
+                executions += 1
+                return { details: { value: "sent" } }
+              },
+            },
+            computerActionsTool: { execute: async () => ({ details: { value: "unused" } }) },
+            handle: { onActivationChange() {} },
+          }),
+        }),
+      })
+      await pi.dispatch("session_start", { type: "session_start", reason: "startup" }, hostContext())
+      await expect(pi.bindings[0].dispatch({ action: "mutate" }, evalScope())).rejects.toThrow(error)
+      expect(executions).toBe(0)
+      expect(pi.admission.releases).toBe(0)
+    }
+  })
+
+  test("consent-gated eval binding relinquishes exactly once after execution and on execution failure", async () => {
+    for (const outcome of ["ok", "fail"] as const) {
+      const pi = new EvalBindingHost()
+      register({
+        pi,
+        registrationMode: "eval-binding",
+        evalAdmission: async (name, input, scope) => {
+          pi.admission.calls.push({ name, input, scope })
+          return {
+            release: () => {
+              pi.admission.releases += 1
+            },
+          }
+        },
+        loadRuntime: async () => ({
+          createComputerUseRuntime: () => ({
+            computerTool: {
+              execute: async () =>
+                outcome === "ok" ? { details: { value: "sent" } } : Promise.reject(new Error("sink failed")),
+            },
+            computerActionsTool: { execute: async () => ({ details: { value: "unused" } }) },
+            handle: { onActivationChange() {} },
+          }),
+        }),
+      })
+      await pi.dispatch("session_start", { type: "session_start", reason: "startup" }, hostContext())
+      const pending = pi.bindings[0].dispatch({ action: "mutate" }, evalScope())
+      if (outcome === "ok") await expect(pending).resolves.toBe("sent")
+      else await expect(pending).rejects.toThrow("sink failed")
+      expect(pi.admission.calls).toHaveLength(1)
+      expect(pi.admission.releases).toBe(1)
+    }
+  })
+
+  test("session_start resets eval binding off state for the next host session", async () => {
+    const pi = new EvalBindingHost()
+    register({
+      pi,
+      registrationMode: "eval-binding",
+      loadRuntime: async () => ({
+        createComputerUseRuntime: () => ({
+          computerTool: { execute: async () => ({ details: { value: { ok: true } } }) },
+          computerActionsTool: { execute: async () => ({ details: { value: {} } }) },
+          handle: { onActivationChange() {} },
+        }),
+      }),
+    })
+    const first = hostContext()
+    await pi.dispatch("session_start", { type: "session_start", reason: "startup" }, first)
+    await runCommand(pi, "off")
+    await expect(pi.bindings[0].dispatch({}, evalScope())).rejects.toThrow("Computer use is off")
+    await pi.dispatch("session_start", { type: "session_start", reason: "next" }, hostContext())
+    await expect(pi.bindings[0].dispatch({}, evalScope())).resolves.toBeDefined()
+  })
+
   test("#given a supported host #when registered #then a search-exposed computer tool with its prelude and tiers exists and no engine starts", async () => {
     // given / when
     const { pi, engine } = register({})

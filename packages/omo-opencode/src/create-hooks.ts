@@ -16,6 +16,7 @@ export type CreatedHooks = ReturnType<typeof createHooks>
 type DisposableHook = { dispose?: () => void } | null | undefined
 
 export type DisposableCreatedHooks = {
+  autoUpdateChecker?: DisposableHook
   claudeCodeHooks?: DisposableHook
   commentChecker?: DisposableHook
   runtimeFallback?: DisposableHook
@@ -26,6 +27,7 @@ export type DisposableCreatedHooks = {
 }
 
 export function disposeCreatedHooks(hooks: DisposableCreatedHooks): void {
+  hooks.autoUpdateChecker?.dispose?.()
   hooks.claudeCodeHooks?.dispose?.()
   hooks.commentChecker?.dispose?.()
   hooks.runtimeFallback?.dispose?.()

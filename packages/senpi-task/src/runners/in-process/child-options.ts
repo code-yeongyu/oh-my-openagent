@@ -1,8 +1,10 @@
 import type { CreateAgentSessionOptions, SessionManager, ToolDefinition } from "@code-yeongyu/senpi"
 
 import { BUILTIN_AGENTS, CURATED_READONLY_AGENT_NAMES } from "../../agents/builtin"
+import { childModelScope } from "../../child-model-scope"
 import type { KernelToolBindingRegistry } from "../../kernel-tools/bindings"
 import { senpiBarrel } from "../../lazy/senpi-barrel"
+import type { EngineRefusalProbe } from "../../provider-request-gate"
 import { isWorkpoolYieldTool } from "../../workpool/worker-tool-identity"
 import type { ChildSpec } from "../in-process"
 import { createChildResourceLoader } from "./child-loader"
@@ -25,6 +27,9 @@ export type BuildChildSessionOptionsInput = {
   readonly sessionManager: SessionManager
   readonly sharedParentTools: readonly ToolDefinition[]
   readonly uiOnlyToolNames: readonly string[]
+  readonly allowedProviders?: () => readonly string[] | undefined
+  readonly engineRefusesProviderRequests?: EngineRefusalProbe
+  readonly stopCompaction?: () => void
 }
 
 /**
@@ -32,6 +37,20 @@ export type BuildChildSessionOptionsInput = {
  * to senpi's default (~/.senpi) location or an in-memory session - either would strand the
  * transcript outside stateDir/children/<taskId>/ where reconcile discovery looks.
  */
+type SessionManagerFactory = Pick<typeof SessionManager, "create" | "inMemory">
+type NewChildSessionOptions = Parameters<typeof SessionManager.create>[2]
+
+/** A start's session: persisted under the child's own dir, or in memory for an ephemeral child (senpi#8850). */
+export function createChildSessionManager(
+  factory: SessionManagerFactory,
+  spec: ChildSpec,
+  options: NewChildSessionOptions,
+): SessionManager {
+  return spec.ephemeralSession === true
+    ? factory.inMemory(spec.cwd, options)
+    : factory.create(spec.cwd, requireChildSessionDir(spec), options)
+}
+
 export function requireChildSessionDir(spec: ChildSpec): string {
   if (typeof spec.sessionDir !== "string" || spec.sessionDir.length === 0) {
     throw new RunnerError({
@@ -137,11 +156,17 @@ export function buildChildSessionOptions(input: BuildChildSessionOptionsInput): 
     projectTrusted: spec.projectTrusted ?? false,
   }
   const settingsManager = createRuntimeFallbackSettings(caller, spec.selectedModel, spec.fallbackModels, spec.retry)
+  const scopedModels = childModelScope(spec.modelRegistry, input.allowedProviders?.())
   return {
     cwd: spec.cwd,
     sessionManager,
     resourceLoader: createChildResourceLoader({
       ...(spec.onProviderRequest === undefined ? {} : { onProviderRequest: spec.onProviderRequest }),
+      ...(input.allowedProviders === undefined ? {} : { allowedProviders: input.allowedProviders }),
+      ...(input.engineRefusesProviderRequests === undefined
+        ? {}
+        : { engineRefusesProviderRequests: input.engineRefusesProviderRequests }),
+      ...(input.stopCompaction === undefined ? {} : { stopCompaction: input.stopCompaction }),
       cwd: spec.cwd,
       settingsManager,
       ...(spec.agentDir === undefined ? {} : { agentDir: spec.agentDir }),
@@ -159,6 +184,7 @@ export function buildChildSessionOptions(input: BuildChildSessionOptionsInput): 
     // pinned child on exactly what it was given (#9722).
     ...(spec.model !== undefined && { initialModelProvenance: "cli" }),
     ...(spec.thinkingLevel !== undefined && { thinkingLevel: spec.thinkingLevel }),
+    ...(scopedModels !== undefined && { scopedModels: [...scopedModels] }),
     settingsManager,
     ...(toolAllowlist !== undefined && {
       tools: [

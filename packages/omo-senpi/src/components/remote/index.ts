@@ -12,6 +12,9 @@ export {
 } from "./factories"
 // Seam 1 (the only thread-address parser) and seam 2 (the only thread-naming helper): surfaces parse and name threads here.
 export { canonicalizeThreadHandle, type CanonicalThread, describeThread, handleOf } from "./seams"
+// The SDK uses the same engine state projection and send correlation as sessions.get and sessions.wait.
+export { sessionDetail } from "./session-detail"
+export { SendTurn } from "./follow"
 // Seam 3 (the only device resolver for a typed device): thread_create's resolveDevice over the account's devices.
 export { resolveTypedDevice } from "../thread/address"
 // Seam 4 (the only resolver for a typed thread address, #14305): every `omo remote` verb resolves what a person typed here.
@@ -33,7 +36,6 @@ export {
   deviceServiceStateDir,
   LocalApiError,
   SESSION_ROW_STATES,
-  type SessionFilter,
   type SessionRowState,
 } from "@oh-my-opencode/device-service-core/device-service"
 export { connectLocalService } from "./local-service"
@@ -48,3 +50,5 @@ export type {
 } from "@oh-my-opencode/device-service-core"
 // The thread client sidecar's port and client (#omo-thread-client-runtime, live-surface.ts).
 export { remoteClient, remoteSessionsPort } from "./port/thread-runtime"
+// Zero-dependency thread contract constants shared by `omo remote` argument parsing (G2).
+export { DEFAULT_THREAD_DELIVERY, REMOTE_GRACEFUL_MAX_WAIT_MS, THINKING_LEVELS } from "../thread/contracts/constants"

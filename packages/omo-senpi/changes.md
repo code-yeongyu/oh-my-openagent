@@ -1,3 +1,298 @@
+## 2026-12-21 - Resume through consecutive Anthropic gateway rejections (#17527)
+
+The pinned engine includes senpi#9299. Payload recovery stays inside the engine. Pin recording jobs target the repository explicitly when running without a checkout.
+
+## 2026-12-20 - Release stopped remote watches (#17412)
+
+Watches share one detach notification per connection. Releasing a watch removes its listener without interrupting watches that still need to reconnect.
+
+## 2026-12-20 - Use the selected home in the local launcher (#17463)
+
+The generated launcher consumes home flags before dispatch and resolves the first nonblank agent directory override to an absolute path. Regenerate an existing local launcher to pick up the fix.
+
+## 2026-12-20 - Refresh the rollback helper (#17454)
+
+Regenerate the migration runtime with the same locked socket check as the compiled launcher.
+
+## 2026-12-20 - Retry saved bug and crash reports (#17387)
+
+The terminal saves the redacted request privately on temporary failures. `/bug retry <key>` asks for confirmation and reuses the original body and request key.
+
+## 2026-12-20 - Refresh the task extension for Senpi 2026.12.20-7
+
+The bundled RPC runners retain the reset clock without copying the provider's diagnostic. The RPC reference now lists all 145 methods in the pinned engine (#17373).
+
+## 2026-12-20 - Align the adapter and task engine with Senpi 2026.12.20-7 (#17371)
+
+The adapter and task package select one engine version. The SDK, runtime build ID and Linux equivalence fixtures were regenerated from that install.
+
+## 2026-12-20 - Route legacy ultrabrain requests to deep (#17350)
+
+Native setup and task routing now use the same `deep` replacement as the shared configuration loader.
+
+## 2026-12-20 - Match SDK inventories to the remaining categories (#17348)
+
+Regenerated the root, shared chunk, account, config and enroll inventories after the category cleanup. Each drops the same deleted source file. The packaged outputs are unchanged.
+
+## 2026-12-20 - Route documentation searches to Explore (#17345)
+
+Planning and research skills now use Explore for local and external evidence. The SDK and telemetry use the same built-in roster.
+
+## 2026-12-20 - Retire four delegation category names (#17343)
+
+The task catalog now offers six built-in categories before provider availability checks. New category snapshots omit the retired names, while older snapshots still validate.
+
+## 2026-12-20 - Align the Senpi adapter with 2026.12.20-4 (#17340)
+
+The adapter and task package now use the same engine and aliases. The SDK and Linux equivalence fixtures were regenerated from that install.
+
+## 2026-12-20 - Load thread refusal templates before address lookup (#17335)
+
+After checking relay availability, the remote client loads the refusal templates before looking up a device or thread. A broken sidecar returns a fixed error without exposing its path or sending a command.
+
+## 2026-12-14 - Improve recall excerpts (#16730)
+
+The recall judge can see a more relevant passage within the same excerpt budget. Candidate ranking is unchanged.
+
+## 2026-12-20 - Align the Senpi adapter with 2026.12.20-3 (#17334)
+
+The adapter and task package use the same pinned engine and aliases. The SDK and Linux equivalence fixtures were regenerated from that install.
+
+## 2026-12-18 - Stop retaining retired feedback generations and emitted prompt ids (#17330)
+
+`components/feedback/index.ts` keeps one module-level SIGHUP/SIGTERM listener pair. Each interactive generation points it at its own crash marker's `markStopped()`, and the pair is added again only after a signal consumed it. Before, every TUI registration added a `process.once` pair that was never removed and kept that generation's `register()` scope alive. A signal still stops the marker and is raised again once no listener is left.
+
+`components/telemetry/omo-native-prompt.ts` drops the `completed` Set. Senpi mints a fresh `inputId` for every input event, so the Set never matched again and grew by one id per input; `pending` still dedupes a repeated disposition.
+
+## 2026-12-19 - Keep Senpi pin metadata and goldens in sync (#17300)
+
+Run the shared Senpi pin-bump command from the fast guard and the golden-refresh workflow so stale runtime build IDs fail before merge and are repaired automatically.
+
+## 2026-12-19 - Pin Senpi 2026.12.19-12 (#17297)
+
+Regenerate the Senpi plugin bundles, lockfile, and generated artifacts with Bun 1.4.4 so OmO includes the latest merged Senpi fixes.
+
+## 2026-12-19 - Pin Senpi 2026.12.19-11 (#17296)
+
+Regenerate the Senpi plugin bundles, lockfile, and generated artifacts with Bun 1.4.4 so OmO includes the latest merged Senpi fixes.
+
+## 2026-12-19 - Pin Senpi 2026.12.19-10 (#17292)
+
+Regenerate the Senpi plugin bundles, lockfile, and generated artifacts with Bun 1.4.4 so OmO includes the merged Senpi fixes from #9048, #9049, #9050, and #9052.
+
+## 2026-12-19 - Re-vendor the local API client at the desktop's revision (#17090)
+
+The local API client now matches the desktop's pinned revision file for file. It recognizes the hosted session list and the hand link approval requests, which omo does not send.
+
+## 2026-12-19 - Keep the memory deadline across clock changes (#16423)
+
+The supervisor and bootstrap record the first deadline crossing in the run directory before signalling. Each attempt has its own record. A normal termination signal is not a timeout. If the supervisor dies after sending a deadline signal, the bootstrap still enforces the grace period.
+
+## 2026-12-19 - Retire released wake leases (#17221)
+
+The gateway distinguishes a queued request from a live lease and preserves the generation floor across deletion and restart.
+
+## 2026-12-19 - Recover once when a watch read races a detach (#17201)
+
+The watch lets a queued end handle recovery and keeps the retry delay for transient failures. A session that has moved is located directly by its durable ID.
+
+## 2026-12-18 - Preserve status order across a queued snapshot (#17199)
+
+Queue compaction keeps the latest status on the same side of a snapshot as it appeared on the wire. Repeated sequences in that attachment are ignored.
+
+## 2026-12-18 - Coalesce pending watch recovery reads (#17197)
+
+When another burst arrives during a recovery read, the watch still schedules one follow-up for the newer records.
+
+## 2026-12-18 - Stop a remote watch during delivery or recovery (#17196)
+
+The session watch checks for cancellation after each listener and after a replacement attach succeeds or fails. Other watches sharing that attach can still recover.
+
+## 2026-12-18 - Defer retention marker unlinks and sweep schedule until commit (#17153)
+
+`sweepRetentionIfDue` now returns a post-commit callback that `enqueue` and `toolReceiptBegin` execute only after `COMMIT` (or register on `ctx.afterCommit` for joined extension transactions), keeping wake markers and sweep scheduling consistent across rollbacks.
+
+## 2026-12-18 - Avoid correlated receipt scans during gateway delivery retention (#17148)
+
+`sweepRetention` now filters live receipt references with `d.delivery_id NOT IN (SELECT r.delivery_id FROM receipts r WHERE r.delivery_id IS NOT NULL)` so SQLite materializes non-null delivery references once per sweep instead of scanning the full `receipts` table for each candidate delivery under `BEGIN IMMEDIATE`.
+
+## 2026-12-18 - Mark successful remote send replays without a delivery ID (#17146)
+
+`reconcileRemoteReceipt` now sets `deduplicated: true` when returning a saved remote delivery success that has no usable `delivery_id`, matching the documented idempotency contract across CLI, SDK, and plugin bundles.
+
+## 2026-12-18 - Read settled CLI and peer delivery outcomes without the write lock (#17162)
+
+`receiptOutcome` now returns already applied and refused delivery outcomes directly from the schema-checked read snapshot for non-session principals, and `receiptOutcomes` re-enters a checked read snapshot if an earlier item in the batch opened a write transaction. Session receipt writeback and pending delivery reconciliation continue to use write transactions.
+
+## 2026-12-18 - Align the device client with desktop (#17090)
+
+The local API client preserves optional roster fields, validates listing options and recognizes the service's typed offline refusal. Existing default requests stay the same.
+
+## 2026-12-18 - Check control endpoint support before writing a session header (#9728)
+
+The thread gateway skips registration for print, JSON and RPC sessions without a public host socket. Interactive terminals and socket hosts still persist the header before they accept deliveries.
+
+## 2026-12-18 - Harden ulw-research verification gates and injection defense (#17127)
+
+Adopted `insane-research` `v2.10.0..v2.14.0` patterns in `ulw-research`: web-collection lanes preserve `untrusted_content: true` and masked `content_origin` while reporting suspected prompt injections to `injection_report.json`; high-risk non-code claims require verbatim quotes and `EV-###` line-range locators with verified-evidence-ratio grade ceilings (`A >= 90%`, `B >= 75%`, `C >= 60%`, `D >= 40%`, `F < 40%`); and wave collection targets `8-10` concurrent lanes (`12` max) with automatic 429 backoff.
+
+## 2026-12-17 - Keep parked-time lookups complete and bounded (#17034)
+
+The four lookup readers now take endpoints that device enumeration adds after they start. Each listing read runs on its own cancellable connection, which closes at the deadline, on caller cancellation, or once every wanted session is found. Shared attachments stay open. A failed read keeps the existing summary, and mutations are never replayed.
+
+## 2026-12-16 - Complete thread SDK reads and host unload (#17041)
+
+The SDK shares thread resolution, turn watches and control receipts with the tools. A repeated unload key does not dispatch another unload.
+
+## 2026-12-17 - claude-code acquires Claude Code on provider_login_start (#17040)
+
+The `claude-code` component handles senpi's awaited `provider_login_start` (senpi#4436) for `anthropic-subscription`. Through the existing single-flight `ensure()` it acquires the pinned executable before `claude auth login` resolves it, and maps the download notice and percent lines onto `event.progress`. It resolves early when `event.signal` aborts, while the shared download keeps running for the next caller. Pin, integrity, PATH preference and the turn hooks are unchanged. Before this, only the `input` and `before_agent_start` turn hooks downloaded the executable, so a sign-in with no prior turn failed on a fresh machine (#12143).
+
+## 2026-12-16 - ultrawork notepad path survives compaction (#16972)
+
+The ultrawork component's existing `session_compact` handler (`components/ultrawork/notepad-recovery.ts`) reads the session's full persisted branch (`getFullBranch`; `getBranch` answers only the latest compaction window) for the newest tool result that printed a `ulw-YYYYMMDD-HHMMSS.*.md` path (GNU, BSD/macOS and Windows shapes). It then sends a hidden `omo-ultrawork:notepad-notice` with that path, or a stale-path notice when the file no longer exists. Rejected compactions and sessions without a notepad send nothing. No hook is added, and nothing extra is persisted.
+
+## 2026-12-14 - Skip dead terminal registrations (#16772)
+
+The registry reader excludes a missing POSIX terminal socket only when its matching generation's process no longer exists. It leaves the session record intact for offline recovery.
+
+## 2026-12-14 - Retire stale thread attachments (#16767)
+
+The remote session pool invalidates only the handle that was refused. A read can attach again once within its original budget. A mutation is never replayed on `not_attached`.
+
+Parked files are resumable locally. For remote parked sessions whose IDs do not encode a creation time, the listing asks the owning engine for the file times within a shared deadline.
+
+## 2026-12-14 - Delegated tasks start scoped to task.allowedProviders (#16712)
+
+Every delegated child (in-process, its own process, or a task-host session) now starts with its model scope set to the parent's available models whose provider is in `task.allowedProviders`. senpi narrows a session's model selectors and the eval `completion()` `smol`/`slow` tiers to that scope. Before, children started with no scope, which senpi reads as every model.
+
+An empty scope would mean every model, so a list that matches no available model refuses the child with `ChildModelScopeEmptyError` before anything starts. A process or task-host child whose engine does not report the scope back after it is sent refuses its start with `ChildModelScopeNotAppliedError`. Unset `task.allowedProviders` keeps today's behavior.
+
+## 2026-12-10 - device_unavailable replaces the device-facing host_unavailable code (#16510)
+
+`THREAD_ERROR_CODES` (and through it `REMOTE_CODES` and the omo SDK's `OMO_CODE_REGISTRY`, `CODE_NAMESPACES` and `BOUNDARY_CODES`) lists `device_unavailable` where it listed `host_unavailable`. Every emitter follows: the thread address refusals (`thread-address-core` `refusals.ts`, `thread/address/*`), the remote wire mapping (`remote/codes.ts`, `device-connection.ts`, `bunshin-ts-errors.ts`), the thread core's session and transport failures, and the internal `device_unavailable:<socket>` message the live surface throws for the tools to classify. `omo-native`'s `omo thread` and `omo daemon adopt` exit 3 on it, and `omo remote` / `omo remote topic` treat it as unreachable. The senpi-task start-failure kind `host_unavailable` (a `TaskStartFailureKind` read back from persisted task records by the r0 rollback contract) is not this code and is unchanged. `omo-sdk/contract/device-unavailable-code.test.ts` fails if a public code table or a thread, remote or SDK emitter names the retired code.
+
+## 2026-12-15 - Keep incomplete assistant blocks out of provider replay (#16912)
+
+The Senpi adapter filters incomplete blocks before image scanning and provider conversion. It preserves valid text, signatures, thinking blocks and tool calls, and omits a turn only if filtering leaves it empty.
+
+## 2026-12-15 - Memory reflection children run with memory-scoped tools only (#16910)
+
+Reflection and dream children launch with `read,grep,find,ls,edit,write`, never fork the parent session, run in their memory worktree, and lose repository credentials from their environment. Finalization and tip recovery commit the child's edits (emptied files are deletions, `COMMIT_MESSAGE_PATH` carries the message, the parent adds `Agent-ID`) before the completion gate.
+
+## 2026-12-15 - devices.revoke writes its custody records (#16909)
+
+`src/components/omo-sdk/root/devices-revoke.ts` serves the root's `devices.revoke` (moved out of `shipped.ts`): one refused record under a desktop launch, otherwise a started record before the credential store is read and a terminal record whose outcome comes from the answer (`still_live` is `partial`). `devices.revoke` is a `CustodyCapability` (account-core) and a root `CUSTODY_CALLS` entry, so boundary and agent-gate refusals record once. `Revoked` gains the optional `audit_unavailable`.
+
+## 2026-12-15 - Release the session before parking a Windows RPC task (#16858)
+
+A parked RPC child can still be writing its transcript after acknowledging an abort. The parent now closes the child's input and waits for it to exit within the existing shutdown budget. Unresponsive children still face forced termination. Cancellation and active writers are unchanged.
+
+## 2026-12-15 - Recheck input holds before claiming deliveries (#16855)
+
+The receiver checks the current input gate before and after device approval. It checks registration ownership and live openings when claiming a delivery, so a blocked message keeps its place in the queue.
+
+## 2026-12-15 - Recover reflection requests after a failed attempt (#16844)
+
+Recovery distinguishes an earlier run's final record, whatever its outcome, from a later attempt with the same run ID. Doctor keeps queued work for the next session. A live or unverified owner keeps its reservation.
+
+## 2026-12-15 - Coalesce redundant resumption-channel refreshes (#16852)
+
+The children wake source now keeps at most one queued refresh in its serialized chain instead of rebuilding a full task snapshot for every store mutation. A mutation arriving during an in-flight snapshot schedules exactly one trailing refresh, and session-start and shutdown publication keep their previous order.
+
+## 2026-12-15 - Reuse task records during background subscription synchronization (#16851)
+
+Subscription synchronization now classifies a record from its persisted `notify_on_terminal` flag when that flag is set, instead of reloading the record it just listed. Records without the flag still go through `wasBackground()`, so promotion and cross-process changes are preserved, and render-frame freshness is unchanged.
+
+## 2026-12-15 - Ship the direct task_output lookup in the Senpi bundle (#16850)
+
+The regenerated Senpi plugin bundle carries the direct exact-ID `task_output` lookup, so Senpi sessions read completed and running children without enumerating unrelated retained tasks.
+
+## 2026-12-15 - Coalesce task widget record refreshes (#16849)
+
+The Senpi task status widget now coalesces child-activity record refreshes into the existing repaint schedule instead of rescanning the entire task store on every activity event. Store mutations still establish child subscriptions synchronously, and synchronous event replay no longer re-enters subscription setup.
+
+## 2026-12-05 - A crash marker offers one report on the next launch (#10645, #16258)
+
+`components/feedback/crash-marker.ts` writes `<stateDir>/feedback/running/<pid>.json` at start and removes it on quit, SIGHUP and SIGTERM. A marker left by a dead process means the last run ended abnormally, and the next interactive TUI launch asks once (after first paint) whether to send a report through the same `/bug` flow, with a `crash` section passed through `prepare`'s input. Account, permission and limit errors are excluded; consent and the preview are required; a `dontAsk` preference turns it off. Do not send anything automatically from this path. Revives #10722.
+
+## 2026-11-22 - "not" and "instead of" prohibit a keyword (#9746)
+
+`packages/omo-senpi/src/components/skill-pointers/strip-quoted-regions.ts`: the prohibition mask accepts "not" and "instead of" as negators and an article between the negator and the keyword. It still masks only the keyword list the negation names.
+
+## 2026-12-15 - Preserve session messages and release idle RPC workers (#16832)
+
+Senpi 2026.12.14-5 preserves session messages during concurrent saves and lets an RPC shard exit after its owner leaves, even if a former client is still observing it. Set `SENPI_DELIVERY_TIMING=1` to see where incoming messages wait without logging their contents.
+
+## 2026-12-14 - Finish an expired opening on takeover (#16797)
+
+The wake carrier now settles an inherited opening just like a first open. It signals the existing receiver on refusal, schedules transient retries and activates a successful open before requesting a drain. A stale opener releases only its own attachment.
+
+## 2026-12-14 - Update the Senpi runtime for RPC close and handoff (#16792)
+
+Senpi 2026.12.14-2 keeps the final status update when it closes a session, reports `restoring` during handoff and stops shared MCP servers when the host exits.
+
+## 2026-12-13 - Senpi 2026.12.13 (#16679)
+
+The macOS daemon checks ownership without spawning `ps` under Seatbelt. Compaction now reserves space for the summary and runs without tools.
+
+## 2026-12-12 - Limit delegated tasks to listed providers (#10378)
+
+Set `task.allowedProviders` to the provider ids you allow, for example `["opencodex"]`. Every category, subagent and model override is held to the list, fallbacks included, and a project config can only narrow a user's list, never widen it. Unset keeps today's behavior; an empty or malformed list allows nothing.
+
+The limit is fail-closed. A senpi engine without code-yeongyu/senpi#8465 cannot refuse a provider request once it is about to be sent, so while `task.allowedProviders` is set, every delegated task on such an engine is refused at start with `DelegationRefusedEngineCannotEnforce`. Upgrade to a senpi release that includes #8465 to delegate again, or remove `task.allowedProviders`.
+
+One case is not covered: a config file that cannot be read when the session starts is not loaded at all, so a list it holds is not enforced in either edition until the file is readable and the session restarts. A list saved malformed during a session applies at once and allows nothing. Process children are held to the list at launch too: a launch whose model is unlisted is refused, and a DAG node that would run as its own process without the omo extension is refused while the list is set (run it on the task host instead).
+
+## 2026-12-12 - Age-based retention for `.omo/evidence/` (#10799)
+
+New `evidence-retention` component: on `session_start` (deferred past first paint) it reads `evidence.retention_days` (omo-config-core `resolveEvidenceRetentionDays`, default 30, `0` = off) for the session cwd and runs ulw-loop's `sweepExpiredEvidence`. That sweep ages each top-level `.omo/evidence/` folder (and each `ulw/<session>` folder) by its newest entry's lstat mtime. It refuses a symlinked `.omo` or `.omo/evidence`, never follows links inside the tree, and refuses a cwd that is the home directory or contains it (compared as given and as real paths). `resolveEvidenceRetentionDays` takes the whole load result and throws when it carries a `read`, `parse`, `validation`, `invalid-value` or `profile` diagnostic, so a broken config skips the sweep with a warning instead of falling back to the default; the component reads the plain `loadOmoConfig` view so model-reference diagnostics do not block it. Removals are logged through the component logger. The Codex edition runs the same sweep from a new `ulw-execute-continuation` SessionStart hook.
+
+## 2026-12-05 - The local launcher warns on a plugin build older than the checkout (#PRNUM)
+
+`plugin/scripts/build-stamp.mjs` owns the stamp. `build:senpi-plugin:stage` and the local installer's build (`ensurePluginArtifacts`) run it right after `build-extension.mjs`, as its own step because `build-extension.mjs` is part of every committed bundle's source digest; with `OMO_SENPI_PLUGIN_OUTPUT` set it writes none, and an unreadable HEAD removes an older stamp. The rendered launcher imports `staleBuildWarning` from the checkout inside a guard, because the launcher outlives the checkout's version. A hit is any changed path on `bundle-inputs.json` (files, or below its directories) or a change to the map itself, unless `git ls-files` shows the plugin bundles tracked and none modified (the checkout carries HEAD's committed build, which CI keeps current). Must not break: the stamp stays out of every package (`verify-omo-ai-payload.mjs` forbids `plugin/.build-stamp`), an unresolvable HEAD stays silent rather than guessed, and the launcher starts whatever the check does.
+
+## 2026-12-12 - GPT-6.3 Astra profiles (#16625)
+
+The Obsessive profiles lead with GPT-6.3 Astra and keep GPT-6.2 Astra right behind it at the same effort, so a provider list without 6.3 still runs the lane. Telemetry exports the GPT-6.3 Astra ids.
+
+## 2026-10-28 - Feedback identifiers follow consent at send time (#11658)
+
+Submit re-runs the feedback identity-hash gate (fresh env and omo config for the draft's cwd) and drops the install and session hashes, and their identity lines, when consent is gone; the report itself is still sent. `hashSessionId` takes the caller's env (default `process.env`) and creates the salt next to its own path, so an injected env no longer reads or writes the process default's salt. Fixes #11638.
+
+## 2026-11-22 - Report partial Resume failures (#10864)
+
+Each Resume warning includes the number of participants it could not restore and safe reason codes. If you switch sessions, pending warnings appear in order when you return to the original session. Retrying the same Resume does not repeat its warning.
+
+## 2026-12-10 - A device updating its device service is a wait, not a denied grant (#16539, fixes #16538)
+
+`thread/remote/outcome.ts` `outcomeFailure` reads the cause a device service names beside a grant refusal: `draining` (the service is installing or still verifying its own update and takes no new command) answers `overloaded` with `details { reason: "draining", state: "updating", effect: "none", retry_after_ms }` and the busy-device next action; a grant refusal that names no cause, or another one, still answers `scope_denied`. The refusals given before any engine took a send (`route_unlisted`, `host_not_answering`, and now `draining`) move out of `thread/remote/relay-transport.ts` into `thread/remote/undispatched.ts`; a send refused this way has its receipt released, so a retry under the same `idempotency_key` is a fresh send.
+
+## 2026-12-10 - Send receipts use FAP's delivery kinds (#16509)
+
+A `thread_send`, `thread_handoff` and `thread_create` prompt receipt (`ThreadDelivery`, the gateway's `GatewayDeliveryDelivery`) names its delivery `new_turn`, `steer` or `follow_up` instead of `started`, `steered` or `queued`; `queued_offline` is unchanged. The store's `admission_kind`, the engine's admission answers and the cross-device wake envelope keep their own words: `gateway/result.ts` `turnDeliveryKind` maps a turn admission at each receipt the gateway and the relay build. `omo remote send`'s `lane` is a separate field and is unchanged.
+
+## 2026-11-12 - Read and set a folder's model_profile over RPC (#13193, fixes #13188)
+
+`model-profile/project-model-profile-rpc.ts` registers `omo.project.model_profile.get` / `.set` through `pi.rpc.handle`; a client reaches them as `extension_request`, which the engine classes `device_admin`. The model-profile component records the session's cwd and its `isProjectTrusted()` inside its existing `session_start` handler (the component keeps exactly one `session_start` handler). A set writes only `model_profile` through omo-config-core's `updateOmoConfig` (atomic, comment-preserving, refuses symlinks) and answers the file as read back; `null` removes the key. It refuses, writing nothing: an untrusted folder (`project_not_trusted`), a file that does not parse (`project_config_parse_error`), a value that is not a builtin or configured profile id or a literal `provider/model` pin (`invalid_model_profile`), and a call with no bound session (`no_session`). Must not break: no other omo.jsonc key is ever written by these verbs, and `settings.json` `defaultProvider`/`defaultModel` stay "last used" (`index.ts`), not a pin.
+
+## 2026-11-25 - set_model outcomes: applied, after compaction, not applied (#14997)
+
+`control/operations.ts` `setModelOn` decides the outcome from the holder's `get_state` read after `set_model` settles (`settleModelSwitch`): the selected model in effect is `applied` (a thinking suffix is then applied and confirmed in a second read); `pendingModelSwitch` naming the selected model is `after_compaction`, and no level is sent while the old model runs (the engine's held switch carries none, senpi#7468); a state naming neither is `not_applied` with a closed `details.reason`: `unchanged` or `changed_elsewhere` with a suffix, whose state is read before the switch for the rollback, `not_compared` for a plain switch, which reads none (new code in `THREAD_ERROR_CODES`, `REMOTE_CODES` and the omo SDK code registry); an unreadable state is `idempotency_uncertain` with the new optional `uncertain: true` on `ThreadToolFailure`. `partial_commit` comes only from a refused level after the model was read in effect, with `details.partial`. `SessionModelState` gains `pendingModel`. Every switch carries an effect id derived from the caller and key (`modelSwitchEffectId`), which the engine's effect ledger replays; `thread_set_model` joins `thread_create` in `RETRIES_UNCERTAIN`, so an uncertain answer under a key runs again instead of replaying.
+
+## 2026-12-05 - thread_archive answers a not-live thread like every control (#16338)
+
+`thread_archive` for a thread no engine holds now returns the shared not-live
+refusal, so the answer no longer depends on which device holds the thread.
+
+## 2026-10-25 - Observe terminal task record failures (#11274)
+
+The task adapter forwards atomic spawn-failure persistence through its completion and mutation-observation layers, delivering one terminal edge and preserving notification bookkeeping away from the held target.
+
+## 2026-10-21 - Cancelled facts extraction releases its queue claim (#10813)
+
+The cancellation branch in `components/memory/facts-runner.ts` now releases the run's own batch claim after abandonment, just as normal finalization does. A newly bound session can retry the retained input on its first eligible settle instead of waiting for stale-claim expiry. The queued input and failure ledger remain untouched by cancellation; crash recovery still requires expiry before taking another owner's claim.
+
 ## 2026-12-05 - Independent application-topic replay (#16229)
 
 Stopping a subscriber closes only its own watcher. No registration file is created or taken over; the existing principal checks and service proof remain in force.

@@ -1,3 +1,138 @@
+## 2026-12-20 - Refresh remote conversation clients (#17412)
+
+Regenerated the bundled clients so they release stopped watches on reused connections.
+
+## 2026-12-20 - Retry invalid flat settings after repair (#17453)
+
+When the destination is missing, adoption checks that settings contain a JSON object before copying them. Other eligible files still transfer on the first launch.
+
+## 2026-12-20 - Check socket ownership before rollback (#17446)
+
+Rollback exits 3 before writes unless each planned socket reports no live generations or claims. An unreachable endpoint can still confirm that it has no owners.
+
+## 2026-12-20 - Keep setup progress local to each call (#17441)
+
+The SDK tracks each apply independently and preserves the original error for `omo setup`. A failed plan no longer inherits progress from an earlier apply.
+
+## 2026-12-20 - Keep distinct rejected builds on versioned updates (#17437)
+
+The versioned installer assigns each rejected build a numeric suffix later than the last retained failure. Cleanup keeps the two newest rejections even when the clock repeats.
+
+## 2026-12-20 - Check all hosts before a waited stop (#17434)
+
+The launcher checks ownership and reachability before sending a stop. If the inventory check fails, the command exits 3 instead of stopping only one daemon or silently skipping a live host.
+
+## 2026-12-20 - Wait for explicit host drain evidence (#17429)
+
+The launcher retries unreadable status polls until it sees no live generations or claims. If the last poll cannot establish ownership by the deadline, the command reports `TIMEOUT: status unknown` and exits 3.
+
+## 2026-12-20 - Pin Senpi 2026.12.20-7 (#17371)
+
+The native package uses the engine with separate model and account reset windows. Service auth was rebuilt against that version.
+
+## 2026-12-20 - Pin Senpi 2026.12.20-4 (#17340)
+
+The native package installs the release that retries temporary provider errors. The service auth bundle was rebuilt against the same engine.
+
+## 2026-12-20 - Resolve remote targets in a cold launcher (#17335)
+
+Remote session commands and attach now pass the standalone launcher's provisioned runtime directory to the thread client. The npm launcher continues to use its package import map. Cold-launch tests exercise both distributions against an isolated device service.
+
+## 2026-12-20 - Pin Senpi 2026.12.20-3 (#17334)
+
+The native package now installs the release with the model-scoped failover persistence fix. The service auth bundle was rebuilt against the same engine.
+
+## 2026-12-20 - Bump the Senpi runtime to 2026.12.20-2 (#17331)
+
+OmO now pins the published Senpi 2026.12.20-2 release across its native, OpenCode, Senpi adapter, and task packages, with regenerated plugin/SDK artifacts and EQ goldens.
+
+## 2026-12-20 - Keep release-CI macOS parity off the hosted queue (#17318)
+
+Release-CI's native macOS parity now uses the same InstaBox exception as the combined legs, and the start watchdog retries transient GitHub API 5xx responses before cancelling a run.
+
+## 2026-12-20 - Make the temporary omo-ai publish bypass explicit (#17310)
+
+The release workflow can bypass a transient `omo-ai` trusted-publisher outage only when an operator names `skip_omo_ai=true` for a beta. Wrapper and platform publication remains fail-closed, and latest or `get.omo.dev` channel movement is refused.
+
+## 2026-12-20 - Keep the macOS Keychain helper at one path (#17303)
+
+Find the signed helper beside the launcher and pin it outside temporary directories. Account and remote commands now distinguish a device held by the local service from a usable CLI sign-in.
+
+## 2026-12-19 - Suggest signing in after removing legacy credentials (#10768)
+
+Both launchers clean up the selected home before handling help or handing off to a runtime. Only the launch that successfully removes the file can print the reminder on stderr. Protocol modes, non-interactive runs and later launches do not print it. The compiled kill check still leaves the home alone.
+
+## 2026-12-19 - Allow slow Windows trust imports without treating a header as a CA bundle (#17264)
+
+`trust-stage.ts` gives long-lived Windows sessions the same 20-second cap as network commands. `trust-acquisition.ts` shares the cap with the deadline clamp. A fresh launch reads the current OS selection instead of reusing roots that may have been distrusted. Short non-network launches and other platforms keep their budgets.
+
+The pinned engine now hands off a zero-certificate generation without a native extra path. `trust-generation.ts` does not recover unexpected loaded roots as user input if that handoff fails verification. `trust-stage.ts` refuses conflicting Windows path spellings. A fallback directory that cannot be represented in a directory list is removed on refusal. Compiled child tests cover empty imports, timeouts, explicit user and server certificates, and verified re-adoption.
+
+## 2026-12-18 - Preserve offline command refusals (#17090)
+
+The CLI and native SDK now recognize the local service's offline reply. The CLI exits with status 3 for this refusal.
+
+## 2026-12-18 - Defer local unit checks until the service returns status (#17143)
+
+A successful status still includes the session host and device service units. A refusal no longer spawns the nested daemon status command or queries the service manager for those fields.
+
+## 2026-12-18 - Sign-in can poll a caller-minted device code (#17088)
+
+The account service lets a device-flow token approve a device code only when the code's recorded starter is a live device of the same account and person, and it records the starter from the token on the `/v1/device/code` request. When the Dori desktop app started `omo account sign-in` for a local Dori, omo minted the code anonymously, so the owner's app page could not approve it and the owner was asked for a second approval (sisyphuslabs/dori-web#3868). The owner's token must not reach the omo child, so the app now mints the code itself. omo only finishes the sign-in:
+- `packages/omo-native/account-sign-in.ts` accepts `deviceCode` (the service's `deviceCodeSchema`) in the `--stdin` JSON line; combining it with `replace` is refused.
+- `SignInRequest.minted` and `DeviceLoginOptions.minted` carry it, and `authorizeDevice` skips the mint and polls that code with this machine's freshly generated keys.
+- A `machine_exists` answer goes back to the caller rather than being answered with a new anonymous code.
+
+Tests in `packages/omo-native/test/account-sign-in.test.ts` check that a caller-minted code mints nothing, polls exactly that code, sends no authorization, and keeps the device code out of stdout. They also check that `machine_exists` mints nothing new, and that `replace` together with a code, or a malformed code, is refused before any request.
+
+## 2026-12-17 - keychain helper creates missing store ancestors (#17062)
+
+`ensure_parent()` in the keychain helper still makes the store's parent with one `mkdir` first. When that fails with ENOENT, it walks from the password-database home with `mkdirat` and `openat(O_DIRECTORY | O_NOFOLLOW)`, making each missing folder (`~/Library` 0700, `Application Support` 0755, `OmO` 0700) and refusing an existing ancestor that is a symlink (`symlink`) or belongs to someone else (`parent`). `dedicated_check_parent` is unchanged. Before this, a user without `~/Library/Application Support` (no login at the screen yet) got `store-refused / mkdir` (#17060).
+
+## 2026-11-05 - Launcher protocol modes: --hand and --headless (#12458)
+
+New `bin/lib/mode-flags.js`: `ENGINE_PROTOCOL_MODE_FLAGS` (`--hand`, `--headless`, senpi#5840) and `isEngineProtocolMode(args)`, which reads flags before `--` only. The launcher's interactive gate (`isInteractiveDefault`) skips the banner and the setup-suggestion read for them, and `herdr-agent-hint.js` treats them as non-interactive, so a hand or headless host started in a herdr pane is never named as an agent. Engine argv is unchanged: `--extension <plugin>` plus the user's flags.
+
+## 2026-12-10 - omo thread, omo remote and omo daemon adopt read device_unavailable (#16510)
+
+`bin/lib/thread.js` and `bin/lib/daemon-adopt.js` exit 3 (unavailable / not running) on `device_unavailable`; `remote-local.ts` keeps its `service_not_installed` and connect-phase guidance on that code, and `remote-topic.ts` counts it as unreachable. The generated `remote-sdk`, `omo-sdk` and `service-auth` bundles and their declarations are rebuilt from the renamed source.
+
+## 2026-12-14 - Show the device service database size (#16241)
+
+The launcher reads the file size from the configured device service directory without opening SQLite or contacting the service. The count excludes the write-ahead log.
+
+## 2026-10-05 - `omo doctor` reports an unresolvable agent prompt_append value (#9560)
+
+`configDoctorLines` (`config-doctor-runtime.ts`) read only `omo-config-core`'s loader view, which never runs the
+omo-senpi `agents.<name>.prompt_append` resolution, so a `file://` value that cannot be read stayed invisible:
+the loader accepted it, the extension dropped the append and reported a diagnostic, and `omo doctor` printed
+nothing. Doctor now emits those diagnostics as
+`WARN config: <file>: agents.<name>.prompt_append could not be resolved (<reason>): <value>` through the same
+`loadSenpiOmoConfig` resolution the extension runs (exposed as the `@oh-my-opencode/omo-senpi/config-resolution`
+subpath), and a resolvable value adds no line.
+
+## 2026-10-01 - `omo update` on npm 11+ explains the allowScripts notice and never passes `--allow-scripts` (#9281)
+
+npm 11+ ends a global install with a notice that some packages have install scripts not covered by `allowScripts` (npm 12
+blocks them, npm 11 runs them), and its suggested command fails because it has no package name. The update argv stays
+`npm i -g <spec>` on every npm version and never passes `--allow-scripts`. npm keeps the inherited terminal (colour and
+progress); `omo update` points `npm_config_logs_dir` at a fresh temp directory and reads npm's own debug log there on
+every path (success, failure, signal), because npm writes the same `install-scripts` warning lines to it. The directory is
+removed afterwards, except when npm exits non-zero and wrote a log there: its error output points at that log, so a
+failed install keeps it. A signal or timeout leaves no pointer, so that path removes it too, including the path where `runChild`
+re-raises the signal on `omo` itself (`onBeforeSignalExit`). If the temp directory cannot be created, npm runs exactly as
+before with no guidance, and a cleanup failure never changes the exit code. The package names come from those lines:
+`omo-ai` (its own postinstall; the launcher prepares the engine on first launch), `esbuild`, `@google/genai` and
+`protobufjs` are described as not needed by omo ("blocked, omo works without them" on npm 12, "ran, informational" on npm
+11), any other package gets a neutral line saying omo has not reviewed it, and the reinstall hint with the package spec
+is unchanged. No notice, no message. The bun path is untouched. On Windows the same logs directory is used across the
+held-file retries (#10090). The npm path lives in `bin/lib/install-global.js` (the global package-manager half of
+`install.update`) and the notice reaches `omo update` as an `install_scripts` progress event.
+
+## 2026-11-25 - omo remote model says when a switch waits for compaction (#14997)
+
+`omo remote model` prints that the session switches at its next compaction, names the model it stays on until then, and says when an asked thinking level was not sent. The `--json` answer carries `model_switch`, `in_effect` and `pending`; a held switch exits 0, `not_applied` and `idempotency_uncertain` exit 1.
+
 ## 2026-12-04 - `omo remote topic` (#16192)
 
 `remote-topic.ts` parses `send` and `watch`, reads a `-` body from stdin, and reaches the topic core through the remote module's `admin` entry. Both launchers route `omo remote topic` before the general `remote` handler, so the code shared with the sign-in runtime carries no topic code.

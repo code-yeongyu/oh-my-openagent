@@ -1,13 +1,15 @@
 import { afterEach, describe, expect, test } from "bun:test"
 import { randomUUID } from "node:crypto"
-import { appendFileSync, readdirSync, rmSync, statSync, writeFileSync } from "node:fs"
-import { join } from "node:path"
+import { appendFileSync, mkdirSync, readdirSync, rmSync, statSync, writeFileSync } from "node:fs"
+import { dirname, join } from "node:path"
 
 import { WAKE_LEASE_MS } from "../gateway/constants"
+import { createInboxDrain } from "../gateway/drain"
 import type { IntakeAdmission } from "../gateway/intake-admission"
 import { processStartTime } from "../gateway/process-identity"
 import type { GatewayStore } from "../gateway/store"
 import { createGatewayHarness, type GatewayHarness } from "../gateway/testing/harness"
+import { FakeSessionRuntime } from "../gateway/testing/fake-runtime"
 import type { ProcessIdentity } from "../gateway/types"
 import { createCarrier, type Carrier, type CarrierEvent } from "./carrier"
 import { connectCarrierHost } from "./carrier-connection"
@@ -69,6 +71,7 @@ async function setup(
     readonly schedule?: (run: () => void, ms: number) => () => void
     readonly memoryHeadroom?: () => number | undefined
     readonly memoryFloor?: () => number
+    readonly foregroundHolder?: (durableId: string) => boolean
     readonly onError?: (error: unknown) => void
   } = {},
 ): Promise<Setup> {
@@ -103,6 +106,7 @@ async function setup(
     ...(options.admitIntake === undefined ? {} : { admitIntake: options.admitIntake }),
     ...(options.memoryHeadroom === undefined ? {} : { memoryHeadroom: options.memoryHeadroom }),
     ...(options.memoryFloor === undefined ? {} : { memoryFloor: options.memoryFloor }),
+    ...(options.foregroundHolder === undefined ? {} : { foregroundHolder: options.foregroundHolder }),
     schedule: options.schedule ?? (() => () => undefined),
     ...(options.onError === undefined ? {} : { onError: options.onError }),
     onEvent: (event) => {
@@ -186,7 +190,78 @@ async function setup(
 
 const sent = (fake: FakeEngineHost, type: string) => fake.frames.filter((frame) => frame.type === type)
 
+/** senpi's published holder record of this process for the session file, as a standalone terminal. */
+function writeHolderRecord(
+  sessionFile: string,
+  durableId: string,
+  options: { readonly pid?: number; readonly cwd?: string; readonly hostInstance?: string } = {},
+): string {
+  const directory = join(dirname(sessionFile), "session-holders", encodeURIComponent(durableId))
+  mkdirSync(directory, { recursive: true })
+  const path = join(directory, `${options.pid ?? process.pid}.json`)
+  writeFileSync(
+    path,
+    JSON.stringify({
+      pid: options.pid ?? process.pid,
+      bootAtMs: 0,
+      processStartedAtMs: Math.floor(Date.now() - process.uptime() * 1_000),
+      cwd: options.cwd ?? "/work/project",
+      ...(options.hostInstance === undefined ? {} : { host_instance: options.hostInstance }),
+    }),
+  )
+  return path
+}
+
 describe("the carrier lifts, reads finished, and hands back", () => {
+  test("#given this process is the session's own standalone foreground holder #when its queued row is woken #then nothing opens, the request stays, and the wake after the session's own drain admitted the row ends it", async () => {
+    const { fake, store, carrier, path } = await setup({ foregroundHolder: (durableId) => durableId === "foreground" })
+    const file = path("foreground")
+    writeHolderRecord(file, "foreground")
+    // The offline sender's same-device wake asked for the session: the request this process's carrier must leave alone.
+    expect((await store.woken.request({ durable_id: "foreground", session_file: file })).kind).toBe("requested")
+
+    expect(await carrier.wake("foreground")).toEqual({ kind: "busy", code: "foreground_holder" })
+    expect(sent(fake, "open_session")).toEqual([])
+    expect(sent(fake, "wake")).toEqual([])
+    expect(await store.woken.list()).toMatchObject([{ durable_id: "foreground", state: "requested" }])
+    const [queued] = await store.list({ target_durable_id: "foreground" })
+    if (queued === undefined) throw new Error("no row was queued for the foreground session")
+
+    // The session's own control-endpoint drain receives the queued row; the wake after it finds nothing queued.
+    const runtime = new FakeSessionRuntime(file, "foreground", "/work/project", { reopen: true })
+    const drain = createInboxDrain({
+      store,
+      runtime,
+      durableId: "foreground",
+      sessionPath: () => file,
+      wakeGated: () => store.woken.gated({ durable_id: "foreground" }),
+    })
+    try {
+      await drain.drain({ reason: "inbox" })
+    } finally {
+      drain.stop()
+    }
+    expect(runtime.enqueueCount(queued.delivery_id)).toBe(1)
+    expect(await carrier.wake("foreground")).toEqual({ kind: "nothing_queued" })
+    expect(sent(fake, "open_session")).toEqual([])
+    expect(await store.woken.list()).toEqual([])
+  })
+
+  test.each([
+    ["no holder record exists", (file: string) => file],
+    ["another process holds the session", (file: string) => writeHolderRecord(file, "s1", { pid: process.pid + 1 })],
+    ["a host holds the session", (file: string) => writeHolderRecord(file, "s1", { hostInstance: "generation-1" })],
+  ])(
+    "#given this process claims the foreground session but %s #when it is woken #then the normal open proceeds",
+    async (_label, write) => {
+      const { fake, carrier, path } = await setup({ foregroundHolder: (durableId) => durableId === "s1" })
+      const file = path("s1")
+      write(file)
+      expect(await carrier.wake("s1")).toMatchObject({ kind: "open" })
+      expect(sent(fake, "open_session")).toHaveLength(1)
+    },
+  )
+
   test("#given a session that ended cleanly #when it is woken and found finished #then the gate is lifted, the engine's wake is sent, and a quiet release ends the row", async () => {
     const { fake, store, carrier, path } = await setup()
     path("s1")

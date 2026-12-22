@@ -1050,6 +1050,17 @@
         "screenLocked": {
           "type": "boolean"
         },
+        "screenLockState": {
+          "anyOf": [
+            {
+              "$ref": "#/definitions/ScreenLockState"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "description": "Explicit lock probe state; absent on older backends."
+        },
         "displayAsleep": {
           "type": "boolean",
           "description": "Every display the session can capture is asleep (macOS; read live on\neach `capabilities` call). Other backends always report `false`.",
@@ -1100,6 +1111,15 @@
       ],
       "description": "Runtime truth about what this host's backend can do right now.\n\nSchema-backed field set; additions update Rust, generated schema and TS together.",
       "additionalProperties": false
+    },
+    "ScreenLockState": {
+      "type": "string",
+      "enum": [
+        "locked",
+        "unlocked",
+        "unknown"
+      ],
+      "description": "Explicit result of the screen-lock probe, including an unavailable answer."
     },
     "InterventionWatch": {
       "oneOf": [

@@ -7,22 +7,17 @@ import { observedLaunch, operatorHostLaunch, withProductLaunchSpec } from "./hos
 import { propagateResult, runChild, spawnNode } from "./child-process.js"
 import { capturedStdoutHandoff, privateFdHandoff } from "./private-fds.js"
 import { launchClaimsMemorySyncAtBoot } from "./memory-sync-boot.js"
-import { runDoctorModels } from "./model-chains.js"
-import { runDaemonCommand } from "./daemon.js"
-import { runThreadCommand } from "./thread.js"
-import { isHostStatusAll, runHostStatusAll, sessionActivityReader } from "./host-status.js"
-import { printDoctorFix, printDoctorReap, printDoctorReport } from "./doctor.js"
-import { engineHostCall, preparedSenpi } from "./engine-host-call.js"
-import { preparePluginLaunchSpec } from "./engine-prepare.js"
+import { isHostStatusAll } from "./host-status-args.js"
+import { preparedSenpi } from "./prepared-senpi.js"
 import { migrateLegacyBunGlobalManifest } from "./legacy-bun-global-migration.js"
-import { removeLegacyServiceCredentials } from "./legacy-service-credentials.js"
+import { cleanupLegacyServiceCredentials } from "./legacy-service-credentials.js"
 import { adoptLegacyFlatState, canonicalAgentDir } from "./agent-dir.js"
 import { senpiEnvironment } from "./engine-environment.js"
 import { withHerdrAgentHint } from "./herdr-agent-hint.js"
 import { version } from "./install-calls.js"
 import { withPinnedColdStart } from "./pinned-session-host.js"
+import { isEngineProtocolMode } from "./mode-flags.js"
 import { packageRoot, releaseBanner, updateTarget } from "./package-paths.js"
-import { runSelfUpdate } from "./self-update.js"
 import { isSelfUpdate } from "./update-args.js"
 import { readSetupSuggestionCache, spawnSetupSuggestionRefresh } from "./setup-detect-cache.js"
 import { refuseRetiredCommand } from "./retired-command.js"
@@ -88,7 +83,9 @@ function notice(line) {
 }
 
 function isInteractiveDefault(args) {
-  return process.stderr.isTTY === true && !args.includes("-p") && !args.includes("--print")
+  return (
+    process.stderr.isTTY === true && !args.includes("-p") && !args.includes("--print") && !isEngineProtocolMode(args)
+  )
 }
 
 /**
@@ -136,7 +133,7 @@ export function rollbackMigrateCall(request) {
 
 export async function runLauncher(args = process.argv.slice(2)) {
   migrateLegacyBunGlobalManifest()
-  removeLegacyServiceCredentials()
+  cleanupLegacyServiceCredentials(args)
   reportLegacyFlatAdoption()
   const command = args[0]
   // The toolkit CLI is no longer part of the Native payload; the loop is driven in-process by the
@@ -149,6 +146,10 @@ export async function runLauncher(args = process.argv.slice(2)) {
     return
   }
   if (command === "thread") {
+    const [{ runThreadCommand }, { engineHostCall }] = await Promise.all([
+      import("./thread.js"),
+      import("./engine-host-call.js"),
+    ])
     process.exitCode = await runThreadCommand(args.slice(1), {
       engine: { run: engineHostCall },
       reinstall: `Reinstall omo with: ${updateTarget().command}, then retry.`,
@@ -165,6 +166,10 @@ export async function runLauncher(args = process.argv.slice(2)) {
   // The daemon is the engine's to run; omo only supplies the launch spec, the task settings from
   // the omo config (daemon-config.js), and an exit code the caller can branch on.
   if (command === "daemon") {
+    const [{ runDaemonCommand }, { engineHostCall }] = await Promise.all([
+      import("./daemon.js"),
+      import("./engine-host-call.js"),
+    ])
     const outcome = await runDaemonCommand(args.slice(1), {
       engine: { run: engineHostCall },
       observe: observeProductHost,
@@ -187,6 +192,8 @@ export async function runLauncher(args = process.argv.slice(2)) {
   }
   if (command === "doctor") {
     // Doctor is a launch too: it reports only what the launch-time preparation could not fix.
+    const [{ runDoctorModels }, { printDoctorFix, printDoctorReap, printDoctorReport }, { preparePluginLaunchSpec }] =
+      await Promise.all([import("./model-chains.js"), import("./doctor.js"), import("./engine-prepare.js")])
     preparePluginLaunchSpec({ pluginRoot: join(packageRoot, "plugin") })
     if (args[1] === "--models") {
       process.exitCode = await runDoctorModels(args.slice(2), { agentDir: canonicalAgentDir() })
@@ -206,12 +213,17 @@ export async function runLauncher(args = process.argv.slice(2)) {
   // The engine is pinned by this package, so a self-update would break the pairing; every
   // self-update spelling runs the product command instead of asking senpi to move the pin.
   if (isSelfUpdate(args)) {
+    const { runSelfUpdate } = await import("./self-update.js")
     process.exitCode = await runSelfUpdate(args)
     return
   }
   if (refuseRetiredCommand(args)) return
   // `host status --all` stays the engine's answer; omo only adds each terminal row's last activity.
   if (isHostStatusAll(args, process.env)) {
+    const [{ runHostStatusAll, sessionActivityReader }, { engineHostCall }] = await Promise.all([
+      import("./host-status.js"),
+      import("./engine-host-call.js"),
+    ])
     process.exitCode = await runHostStatusAll(args, {
       engine: { run: engineHostCall },
       env: process.env,

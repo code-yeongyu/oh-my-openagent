@@ -18,6 +18,8 @@ export type BootstrapStopState =
   | "not_published"
   | "account_unavailable"
   | "update_required"
+  /** A newer verified release is already installed; the install refused to replace it with this omo's older pin (omo#13114). */
+  | "newer_installed"
 
 export type BootstrapOutcome =
   | { readonly kind: "connected"; readonly status: Status; readonly service: DeviceService }
@@ -52,6 +54,8 @@ export type BootstrapDependencies = {
 
 const ACCOUNT_STOP: Readonly<Record<Exclude<AccountState["kind"], "signed_in">, BootstrapStopState>> = {
   signed_out: "signed_out",
+  held_by_device_service: "signed_out",
+  device_service_unavailable: "service_degraded",
   keychain_locked: "keychain_locked",
   // No credential store means no proof of a sign-in either: its own state, so a caller can tell it from a broken service.
   store_unavailable: "store_unavailable",

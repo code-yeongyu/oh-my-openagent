@@ -1,7 +1,8 @@
 import {
+  deviceServiceUnitNames,
   queryWindowsRelayTask,
   readPendingDeviceServiceUpdate,
-  WINDOWS_RELAY_TASK_ENABLE_COMMAND,
+  windowsRelayTaskEnableCommand,
 } from "../omo-senpi/src/components/remote/admin"
 import { handleOf, relayUnavailable, resolveTypedAddress } from "../omo-senpi/src/components/remote/index"
 import { serveRemoteAttach } from "./remote-attach"
@@ -101,15 +102,16 @@ export async function runRemoteVerb(dependencies: RemoteVerbDependencies, args: 
       recordFailure = error instanceof Error ? error.message : String(error)
     }
   }
-  const localUnits = parsed.command === "status" ? await dependencies.coldWake.status() : undefined
+  // The task of the device service instance this command talks to (omo#16914).
+  const task = deviceServiceUnitNames(dependencies.stateDir).windowsRelayTask
   const code = await runLocalRemoteVerb(
     {
       ...dependencies,
       localSessions: dependencies.localSessions ?? thisDeviceSessions,
-      ...(localUnits === undefined ? {} : { localUnits }),
+      readLocalUnits: () => dependencies.coldWake.status(),
       // Asked only when status fails to reach the service (a PowerShell call of up to 3 s), never on success.
-      windowsTaskState: dependencies.windowsTaskState ?? (() => queryWindowsRelayTask()),
-      windowsTaskEnableCommand: WINDOWS_RELAY_TASK_ENABLE_COMMAND,
+      windowsTaskState: dependencies.windowsTaskState ?? (() => queryWindowsRelayTask({ task })),
+      windowsTaskEnableCommand: windowsRelayTaskEnableCommand(task),
       readPendingUpdate: dependencies.readPendingUpdate ?? readPendingDeviceServiceUpdate,
     },
     parsed,
@@ -179,7 +181,7 @@ export async function prepareRemoteAttach(
     // The relay first, then the one address resolver (#14305): a durable id, a name, an alias, an id prefix, or
     // `<device>/<thread>` with the device by id, name, prefix or `here`; the device must be online, because attaching
     // opens it now.
-    const unavailable = await relayUnavailable(remote.surface)
+    const unavailable = await relayUnavailable(remote.surface, dependencies.packageRoot)
     if (unavailable !== undefined) return await failed(unavailable.error)
     const resolved = await resolveTypedAddress(remote.surface, target, { need: "online" })
     if (resolved.kind === "error") return await failed(resolved.error)

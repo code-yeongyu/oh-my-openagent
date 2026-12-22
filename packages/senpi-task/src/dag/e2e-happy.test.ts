@@ -469,10 +469,10 @@ describe("DAG happy-path end to end", () => {
       categoryNode("intake", [], "quick"),
       agentNode("research", [], "explore"),
       categoryNode("design", ["intake"], "visual-engineering"),
-      agentNode("evidence", ["research"], "librarian"),
+      agentNode("evidence", ["research"], "scribe"),
       categoryNode("budget", ["intake"], "deep"),
-      agentNode("build", ["design", "evidence"], "librarian"),
-      categoryNode("docs", ["evidence", "budget"], "writing"),
+      agentNode("build", ["design", "evidence"], "scribe"),
+      categoryNode("docs", ["evidence", "budget"], "unspecified-low"),
       agentNode("review", ["build", "docs"], "plan-reviewer"),
     ])
     const waves = [["intake", "research"], ["design", "evidence", "budget"], ["build", "docs"], ["review"]]
@@ -488,10 +488,10 @@ describe("DAG happy-path end to end", () => {
       { id: "intake", route: { kind: "category", category: "quick" } },
       { id: "research", route: { kind: "agent", agent: "explore" } },
       { id: "design", route: { kind: "category", category: "visual-engineering" } },
-      { id: "evidence", route: { kind: "agent", agent: "librarian" } },
+      { id: "evidence", route: { kind: "agent", agent: "scribe" } },
       { id: "budget", route: { kind: "category", category: "deep" } },
-      { id: "build", route: { kind: "agent", agent: "librarian" } },
-      { id: "docs", route: { kind: "category", category: "writing" } },
+      { id: "build", route: { kind: "agent", agent: "scribe" } },
+      { id: "docs", route: { kind: "category", category: "unspecified-low" } },
       { id: "review", route: { kind: "agent", agent: "plan-reviewer" } },
     ])
     // Launch order follows the frontier, not declaration: budget starts as soon as intake
@@ -503,9 +503,9 @@ describe("DAG happy-path end to end", () => {
       ["research", "scripted/explore", "explore"],
       ["design", "scripted/visual-engineering", undefined],
       ["budget", "scripted/deep", undefined],
-      ["evidence", "scripted/librarian", "librarian"],
-      ["build", "scripted/librarian", "librarian"],
-      ["docs", "scripted/writing", undefined],
+      ["evidence", "scripted/scribe", "scribe"],
+      ["build", "scripted/scribe", "scribe"],
+      ["docs", "scripted/unspecified-low", undefined],
       ["review", "scripted/plan-reviewer", "plan-reviewer"],
     ])
     expect(

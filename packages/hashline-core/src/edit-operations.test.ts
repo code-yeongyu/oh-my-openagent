@@ -111,6 +111,22 @@ describe("hashline edit operations", () => {
     expect(result).toEqual("line 1\nbefore line 2\nmodified line 2\nline 3")
   })
 
+  it("places append after the whole multi-line replacement when both target same line", () => {
+    //#given
+    const content = "line 1\nline 2\nline 3"
+    const lines = content.split("\n")
+    const edits: HashlineEdit[] = [
+      { op: "replace", pos: anchorFor(lines, 2), lines: ["new 2a", "new 2b"] },
+      { op: "append", pos: anchorFor(lines, 2), lines: "after line 2" },
+    ]
+
+    //#when
+    const result = applyHashlineEdits(content, edits)
+
+    //#then
+    expect(result).toEqual("line 1\nnew 2a\nnew 2b\nafter line 2\nline 3")
+  })
+
   it("deduplicates identical insert edits in one pass", () => {
     //#given
     const content = "line 1\nline 2"

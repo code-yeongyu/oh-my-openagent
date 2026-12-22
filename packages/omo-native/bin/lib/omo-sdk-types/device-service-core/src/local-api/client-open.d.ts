@@ -10,11 +10,21 @@ export type OpenOptions = {
     readonly readToken: () => Uint8Array;
     readonly handshakeTimer?: HandshakeTimer;
     readonly requestTimer?: DeadlineTimer;
+    readonly requestTimeoutMs?: number;
+    readonly expiredIdHoldMs?: number;
 };
 export type HandshakeTimer = DeadlineTimer;
+/** `signal` (#1643) ends the read early: it rejects `aborted` and a later event for it is dropped. */
 export type ReadOptions = {
     readonly before_entry_id?: string;
     readonly tail?: number;
+    readonly signal?: AbortSignal;
+};
+/** #1643: what the client still holds for unfinished requests, reads and listings on this connection. */
+export type OpenWork = {
+    readonly requests: number;
+    readonly reads: number;
+    readonly listings: number;
 };
 /**
  * The delegated route (decision 0018) a target takes, as the owner validates it (validate-command.ts): an attach may be
@@ -50,9 +60,14 @@ export type LocalApiClient = {
      * retry wait and `rows: 7` for those and its engine version (#1447; a service at 0.1.45 or older refuses either); a
      * service before either answers invalid_request.
      */
-    rows?: 2 | 3 | 4 | 5 | 6 | 7) => Promise<ListingResult>;
+    rows?: 2 | 3 | 4 | 5 | 6 | 7, 
+    /** #1602: the round names each device's unlisted count (a service at 0.1.57 or older refuses it). */
+    unlisted?: true, 
+    /** #1643: ends the listing early: it rejects `aborted` and a later event for it is dropped. */
+    signal?: AbortSignal) => Promise<ListingResult>;
     readonly read: (attach: string, options?: ReadOptions) => Promise<ReadPage>;
     readonly oversizedLines: () => number;
+    readonly openWork: () => OpenWork;
     readonly close: () => void;
     readonly closed: Promise<void>;
 };

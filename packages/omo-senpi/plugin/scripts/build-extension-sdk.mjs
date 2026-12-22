@@ -201,8 +201,7 @@ async function buildSplitRuntimeFiles(outputs, buildDefines, table, stamp, minif
       ...externals.flatMap((specifier) => ["--external", specifier]),
     ])
     const meta = JSON.parse(await readFile(metafile, "utf8"))
-    const repoInputs = (inputs) =>
-      Object.keys(inputs ?? {}).filter((input) => !resolve(repoRoot, input).startsWith(entries))
+    const repoInputs = (inputs) => Object.keys(inputs ?? {}).filter((input) => !isSplitWrapperInput(input, work))
     const files = new Map(
       Object.entries(meta.outputs).map(([key, output]) => [
         basename(key),
@@ -275,6 +274,20 @@ async function buildSplitRuntimeFiles(outputs, buildDefines, table, stamp, minif
   } finally {
     await rm(work, { recursive: true, force: true })
   }
+}
+
+/**
+ * Whether a metafile input is one of the build's own one-line entry wrappers (written under `<work>/entries/` and deleted
+ * when the build ends) rather than a repo source. The bundler names a wrapper in whatever form the platform hands back:
+ * a realpath (`/private/var/...` for macOS's `/var/...` tmpdir), a path relative to the repo, or an absolute path on
+ * another Windows drive. The work directory's own name is unique per build, so the wrapper is matched by that name and
+ * `entries/`, with separators normalised, never by a resolved-path prefix (#16421).
+ */
+export const isSplitWrapperInput = (input, work) => {
+  const segments = (path) => path.replaceAll("\\", "/").split("/")
+  const workName = segments(work).at(-1)
+  const parts = segments(input)
+  return parts.some((part, index) => part === workName && parts[index + 1] === "entries")
 }
 
 /**

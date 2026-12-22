@@ -82,11 +82,15 @@ function issueUser(item: Sandbox): void {
     // opencode's own defaults
     "model": "kimi-for-coding/k3",
     "small_model": "opencode-go/glm-5.2",
-    "agent": { "build": { "model": "opencode-go/kimi-k3" }, "explore": { "model": "zai-coding-plan/glm-5.2" } },
+    "agent": { "build": { "model": "opencode-go/kimi-k3" }, "explore": { "model": "zai-coding-plan/glm-5.4" } },
   }`,
   )
   write(join(item.opencodeDir, "oh-my-openagent.json"), {
-    agents: { oracle: { model: "opencode-go/kimi-k3" }, librarian: { model: "zai-coding-plan/glm-5.2" } },
+    agents: {
+      oracle: { model: "opencode-go/kimi-k3" },
+      librarian: { model: "opencode-go/kimi-k3" },
+      metis: { model: "zai-coding-plan/glm-5.4" },
+    },
     categories: {
       quick: { model: "opencode-go/glm-5.2" },
       "deep-low": {
@@ -113,20 +117,21 @@ describe("omo setup model choices", () => {
       expect(loaded.diagnostics).toEqual([])
       expect(loaded.config.model_profile).toBe("kimi-coding/k3")
       expect(loaded.config.categories?.quick).toEqual({ model: "opencode-go/glm-5.2" })
-      expect(loaded.config.categories?.["deep-low"]).toEqual({
+      expect(loaded.config.categories?.deep).toEqual({
         models: ["kimi-coding/k3", "opencode-go/kimi-k3"],
         reasoning: "max",
       })
-      expect(loaded.config.agents?.librarian?.model).toBe("zai/glm-5.2")
-      expect(loaded.config.agents?.explore?.model).toBe("zai/glm-5.2")
+      expect(loaded.config.agents?.librarian).toBeUndefined()
+      expect(loaded.config.agents?.["plan-consultant"]?.model).toBe("zai/glm-5.4")
+      expect(loaded.config.agents?.explore?.model).toBe("zai/glm-5.4")
       expect(loaded.config.agents?.oracle).toBeUndefined()
       // In the [native] block, not the shared base: the OpenCode plugin's own view is unchanged.
       expect(nativeView(item, "opencode").config.categories?.quick).toBeUndefined()
       expect(readJson(item.settings)).toEqual({ defaultProvider: "kimi-coding", defaultModel: "k3" })
       expect(stdout).toContain(
-        "model-choices-carried: default model, model_profile, category deep-low, category quick, agent explore, agent librarian",
+        "model-choices-carried: default model, model_profile, category deep, category quick, agent explore, agent plan-consultant",
       )
-      expect(stdout).toContain("model-choices-not-carried: 4")
+      expect(stdout).toContain("model-choices-not-carried: 5")
     })
   })
 
@@ -161,7 +166,7 @@ describe("omo setup model choices", () => {
       expect(existsSync(item.omoConfig)).toBe(false)
       expect(existsSync(item.settings)).toBe(false)
       expect(stdout).toContain(
-        "planned-model-choices: default model, model_profile, category deep-low, category quick, agent explore, agent librarian",
+        "planned-model-choices: default model, model_profile, category deep, category quick, agent explore, agent plan-consultant",
       )
     })
   })
@@ -187,7 +192,7 @@ describe("omo setup model choices", () => {
       // then
       expect(readFileSync(item.omoConfig, "utf8")).toContain("// keep me")
       expect(loaded.config.categories?.quick?.model).toBe("anthropic/claude-haiku-4-5")
-      expect(loaded.config.categories?.["deep-low"]?.models?.[0]).toBe("kimi-coding/k3")
+      expect(loaded.config.categories?.deep?.models?.[0]).toBe("kimi-coding/k3")
       expect(loaded.config.telemetry?.enabled).toBe(false)
       expect(readJson(item.settings)).toEqual({ defaultProvider: "anthropic", defaultModel: "claude-opus-5-5" })
       expect(readdirSync(join(item.home, ".omo")).filter((name) => name.startsWith("omo.jsonc.bak-"))).toHaveLength(1)
@@ -304,7 +309,7 @@ describe("omo setup model choices", () => {
           "oh-my-openagent.json",
         ),
         {
-          categories: { quick: { model: "zai-coding-plan/glm-5.2" }, writing: { model: "kimi-for-coding/k3" } },
+          categories: { quick: { model: "zai-coding-plan/glm-5.4" }, writing: { model: "kimi-for-coding/k3" } },
         },
       )
 
@@ -314,7 +319,11 @@ describe("omo setup model choices", () => {
 
       // then
       expect(loaded.config.categories?.quick?.model).toBe("opencode-go/glm-5.2")
-      expect(loaded.config.categories?.writing?.model).toBe("kimi-coding/k3")
+      expect(loaded.config.categories?.["unspecified-low"]?.model).toBe("kimi-coding/k3")
+      expect(loaded.config.categories?.writing).toBeUndefined()
+      expect(readJson(item.omoConfig)["[native]"]).toMatchObject({
+        categories: { "unspecified-low": { model: "kimi-coding/k3" } },
+      })
     })
   })
 
@@ -324,7 +333,7 @@ describe("omo setup model choices", () => {
       const item = sandbox()
       write(join(item.opencodeDir, "oh-my-openagent.json"), {
         agents: {
-          metis: { model: "zai-coding-plan/glm-5.2" },
+          metis: { model: "zai-coding-plan/glm-5.4" },
           momus: { model: "kimi-for-coding/k3", variant: "high" },
         },
       })
@@ -335,7 +344,7 @@ describe("omo setup model choices", () => {
 
       // then
       expect(loaded.diagnostics).toEqual([])
-      expect(loaded.config.agents?.["plan-consultant"]).toEqual({ model: "zai/glm-5.2" })
+      expect(loaded.config.agents?.["plan-consultant"]).toEqual({ model: "zai/glm-5.4" })
       expect(loaded.config.agents?.["plan-reviewer"]).toEqual({ model: "kimi-coding/k3", reasoning: "high" })
       expect(loaded.config.agents?.metis).toBeUndefined()
       expect(loaded.config.agents?.momus).toBeUndefined()
@@ -346,7 +355,7 @@ describe("omo setup model choices", () => {
       // given
       const item = sandbox()
       write(join(item.opencodeDir, "oh-my-openagent.json"), {
-        agents: { metis: { model: "zai-coding-plan/glm-5.2" }, "plan-consultant": { model: "opencode-go/glm-5.2" } },
+        agents: { metis: { model: "zai-coding-plan/glm-5.4" }, "plan-consultant": { model: "opencode-go/glm-5.2" } },
       })
 
       // when

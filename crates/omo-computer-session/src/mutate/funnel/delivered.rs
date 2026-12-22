@@ -23,18 +23,30 @@ impl Session {
             sent.count,
             sent.of,
             Disposition::DELIVERED_UNVERIFIED,
-            "unverifiable",
+            if sent.effect == omo_computer_core::report::Effect::SuspectedNoop {
+                "suspected_noop"
+            } else {
+                "unverifiable"
+            },
             None,
         );
         let appended = self.funnel.audit().append(record.event.clone());
         if let Err(error) = &appended {
             self.funnel.warn(format!("audit line not written: {error}"));
         }
-        sent.user_moved_on = self.funnel.control.presence.take_ended().is_some();
+        sent.restoration = std::mem::take(&mut self.funnel.control.restoration);
+        if self.funnel.control.presence.take_ended().is_some() {
+            sent.restoration
+                .focus
+                .get_or_insert(omo_computer_core::report::FocusRestoration::UserMovedOn);
+        }
         // A lost audit line outranks the binding note: one warning slot, integrity first.
-        sent.warning = appended.is_err().then(|| "write_failed".to_owned()).or_else(|| {
-            identity_unavailable.then(|| crate::consent::IDENTITY_UNAVAILABLE.to_owned())
-        });
+        sent.warning = appended
+            .is_err()
+            .then(|| "write_failed".to_owned())
+            .or_else(|| {
+                identity_unavailable.then(|| crate::consent::IDENTITY_UNAVAILABLE.to_owned())
+            });
         sent.audit_id = appended.ok();
         let reply = report::reply(report_mode, method, sent).unwrap_or_else(|rejection| {
             eprintln!("omo-computer-engine: action report rejected: {rejection:?}");

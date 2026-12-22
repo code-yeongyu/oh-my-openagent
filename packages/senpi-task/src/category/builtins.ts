@@ -4,7 +4,6 @@ import type { OmoCategoryConfig } from "@oh-my-opencode/omo-config-core"
 
 import { ANTHROPIC_CATEGORIES } from "./anthropic-categories"
 import { GOOGLE_CATEGORIES } from "./google-categories"
-import { KIMI_CATEGORIES } from "./kimi-categories"
 import { OPENAI_CATEGORIES } from "./openai-categories"
 import { CATEGORY_FALLBACK_CHAINS } from "./fallback-chains"
 import type { BuiltinCategoryDefinition } from "./types"
@@ -14,7 +13,6 @@ export const BUILTIN_CATEGORY_DEFAULTS: readonly BuiltinCategoryDefinition[] = [
   ...GOOGLE_CATEGORIES,
   ...OPENAI_CATEGORIES,
   ...ANTHROPIC_CATEGORIES,
-  ...KIMI_CATEGORIES,
 ] as const
 
 export const DEFAULT_CATEGORIES: Readonly<Record<string, OmoCategoryConfig>> = Object.fromEntries(
@@ -39,9 +37,9 @@ function hasRequiresModel(
   return definition.requiresModel !== undefined
 }
 
-// A gate lists every model id that opens the category; one present id is enough. ultrabrain and
-// deep-high gate on gpt-6.2-astra alone and deep-low on gpt-6.2-sol alone (#14155), so a registry
-// without a lane's exact model never falls through to an older, Fast or cross-family model.
+// A gate lists every model id that opens the category; one present id is enough. deep
+// gates on the latest Astra alone (#14155), so a registry without a lane's exact model never falls
+// through to an older, Fast or cross-family model.
 export const BUILTIN_CATEGORY_REQUIRES_MODEL: Readonly<Record<string, readonly string[]>> = Object.fromEntries(
   BUILTIN_CATEGORY_DEFAULTS.filter(hasRequiresModel).map((definition) => [
     definition.name,

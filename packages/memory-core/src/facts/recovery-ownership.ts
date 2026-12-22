@@ -10,7 +10,7 @@ export async function captureOwnedFactsState(
 ): Promise<FactsOwnedState | undefined> {
   if ((await repo.head()) !== recovery.headBeforeApply) return undefined
   const allowed = new Set(recovery.paths.map((entry) => entry.path))
-  const dirty = (await repo.status()).split(/\r?\n/).filter(Boolean)
+  const dirty = (await repo.statusAfterSwapRecovery()).split(/\r?\n/).filter(Boolean)
   if (
     dirty.some((line) => {
       const path = parsePorcelainPath(line)

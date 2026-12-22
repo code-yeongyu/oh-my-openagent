@@ -64,7 +64,7 @@ for (const api of ["sdk", "tool"] as const)
       async (primary) => {
         const w = scenario(api, primary, ["disk-only", "owner"])
         for (let call = 0; call < 2; call++)
-          expect(await w.send()).toMatchObject({ kind: "ok", thread: "dur-on-b", delivery: { kind: "started" } })
+          expect(await w.send()).toMatchObject({ kind: "ok", thread: "dur-on-b", delivery: { kind: "new_turn" } })
         expect(w.lookups).toStrictEqual(["primary", "disk-only", "owner"])
         expect(w.accepted).toEqual([
           expect.objectContaining(
@@ -98,7 +98,7 @@ for (const api of ["sdk", "tool"] as const)
       describe(liveListing ? "on the listed key" : "after recovery", () => {
         test.each([
           ["refused", "capability_missing", "scope_denied"],
-          ["refused", "request_timeout", "host_unavailable"],
+          ["refused", "request_timeout", "device_unavailable"],
           ["uncertain", "delivered_unconfirmed", "delivered_unconfirmed"],
         ] as const)("a write ending %s/%s is never repeated", async (kind, reason, code) => {
           const w = scenario(api, "route_unlisted", ["owner"], { kind, reason }, liveListing)

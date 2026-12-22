@@ -1,0 +1,3 @@
+[test]
+# Initialize AsyncLocalStorage before any test imports Next server modules.
+preload = ["next/dist/server/node-environment-baseline"]

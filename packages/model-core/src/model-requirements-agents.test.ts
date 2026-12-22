@@ -29,12 +29,17 @@ describe("AGENT_MODEL_REQUIREMENTS", () => {
     const sisyphus = AGENT_MODEL_REQUIREMENTS["sisyphus"]
 
     // when
-    const [primary, second, kimiK3Fallback, solFallback, fourth, last] = sisyphus.fallbackChain
+    const [primary, opus55Fallback, second, kimiK3Fallback, solFallback, fourth, last] = sisyphus.fallbackChain
 
     // then
-    expect(sisyphus.fallbackChain).toHaveLength(6)
+    expect(sisyphus.fallbackChain).toHaveLength(7)
     expect(sisyphus.requiresAnyModel).toBe(true)
     expect(primary).toEqual({
+      providers: ["anthropic", "github-copilot", "opencode"],
+      model: "claude-opus-5-6",
+      variant: "max",
+    })
+    expect(opus55Fallback).toEqual({
       providers: ["anthropic", "github-copilot", "opencode"],
       model: "claude-opus-5-5",
       variant: "max",
@@ -58,22 +63,16 @@ describe("AGENT_MODEL_REQUIREMENTS", () => {
     expect(last?.model).toBe("big-pickle")
   })
 
-  for (const agent of ["librarian", "explore"] as const) {
-    test(`${agent} runs no-thinking Kimi HighSpeed, Luna Fast, Haiku 5.5 medium, DeepSeek V4.1 Flash, Qwen 3.7 Plus, then M2.7`, () => {
-      // given
-      const requirement = AGENT_MODEL_REQUIREMENTS[agent]
-
-      // then
-      expect(requirement.fallbackChain).toEqual([
-        { providers: ["kimi-for-coding"], model: "kimi-for-coding-highspeed", variant: "off" },
-        { providers: ["openai", "chatgpt-subscription"], model: "gpt-6-luna-fast", variant: "low" },
-        { providers: ["anthropic", "github-copilot"], model: "claude-haiku-5-5", variant: "medium" },
-        { providers: ["deepseek"], model: "deepseek-flash", variant: "max" },
-        { providers: ["opencode-go", "bailian-coding-plan"], model: "qwen3.7-plus" },
-        { providers: ["opencode-go"], model: "minimax-m2.7" },
-      ])
-    })
-  }
+  test("explore keeps the six research fallbacks in order", () => {
+    expect(AGENT_MODEL_REQUIREMENTS.explore.fallbackChain).toEqual([
+      { providers: ["kimi-for-coding"], model: "kimi-for-coding-highspeed", variant: "off" },
+      { providers: ["openai", "chatgpt-subscription"], model: "gpt-6-luna-fast", variant: "low" },
+      { providers: ["anthropic", "github-copilot"], model: "claude-haiku-5-5", variant: "medium" },
+      { providers: ["deepseek"], model: "deepseek-flash", variant: "max" },
+      { providers: ["opencode-go", "bailian-coding-plan"], model: "qwen3.7-plus" },
+      { providers: ["opencode-go"], model: "minimax-m2.7" },
+    ])
+  })
 
   test("multimodal-looker keeps vision-capable fallback order", () => {
     // given
@@ -96,11 +95,11 @@ describe("AGENT_MODEL_REQUIREMENTS", () => {
     expect(tertiary?.model).toBe("glm-4.6v")
     expect(last).toEqual({
       providers: ["openai", "chatgpt-subscription", "github-copilot", "opencode"],
-      model: "gpt-5-nano",
+      model: "gpt-6-luna",
     })
   })
 
-  test("prometheus uses Fable 5.2 xhigh, then Fable 5.1 xhigh, then Opus 5.5 max, before Kimi K3.1 Pro max and Kimi K3 max", () => {
+  test("prometheus uses Fable 5.2 xhigh, then Fable 5.1 xhigh, then Opus 5.6 max, before Kimi K3.1 Pro max and Kimi K3 max", () => {
     // given
     const prometheus = AGENT_MODEL_REQUIREMENTS["prometheus"]
 
@@ -108,8 +107,8 @@ describe("AGENT_MODEL_REQUIREMENTS", () => {
     const chain = prometheus.fallbackChain
 
     // then
-    const [fableLead, fableFallback, opusFallback, kimiFallback, kimiK3Fallback] = chain
-    expect(chain).toHaveLength(5)
+    const [fableLead, fableFallback, opusFallback, opus55Fallback, kimiFallback, kimiK3Fallback] = chain
+    expect(chain).toHaveLength(6)
     expect(fableLead).toEqual({
       providers: ["anthropic", "github-copilot", "opencode"],
       model: "claude-fable-5-2",
@@ -121,6 +120,11 @@ describe("AGENT_MODEL_REQUIREMENTS", () => {
       variant: "xhigh",
     })
     expect(opusFallback).toEqual({
+      providers: ["anthropic", "github-copilot", "opencode"],
+      model: "claude-opus-5-6",
+      variant: "max",
+    })
+    expect(opus55Fallback).toEqual({
       providers: ["anthropic", "github-copilot", "opencode"],
       model: "claude-opus-5-5",
       variant: "max",
@@ -137,7 +141,7 @@ describe("AGENT_MODEL_REQUIREMENTS", () => {
     })
   })
 
-  test("metis uses Fable 5.2 max, then Fable 5.1 max, then Opus 5.5 max, then Kimi K3.1 Pro max and Kimi K3 max", () => {
+  test("metis uses Fable 5.2 max, then Fable 5.1 max, then Opus 5.6 max, then Kimi K3.1 Pro max and Kimi K3 max", () => {
     // given
     const metis = AGENT_MODEL_REQUIREMENTS["metis"]
 
@@ -145,8 +149,8 @@ describe("AGENT_MODEL_REQUIREMENTS", () => {
     const chain = metis.fallbackChain
 
     // then
-    const [fableLead, fableFallback, opusFallback, kimiFallback, kimiK3Fallback] = chain
-    expect(chain).toHaveLength(5)
+    const [fableLead, fableFallback, opusFallback, opus55Fallback, kimiFallback, kimiK3Fallback] = chain
+    expect(chain).toHaveLength(6)
     expect(fableLead).toEqual({
       providers: ["anthropic", "github-copilot", "opencode"],
       model: "claude-fable-5-2",
@@ -158,6 +162,11 @@ describe("AGENT_MODEL_REQUIREMENTS", () => {
       variant: "max",
     })
     expect(opusFallback).toEqual({
+      providers: ["anthropic", "github-copilot", "opencode"],
+      model: "claude-opus-5-6",
+      variant: "max",
+    })
+    expect(opus55Fallback).toEqual({
       providers: ["anthropic", "github-copilot", "opencode"],
       model: "claude-opus-5-5",
       variant: "max",
@@ -174,46 +183,32 @@ describe("AGENT_MODEL_REQUIREMENTS", () => {
     })
   })
 
-  test("momus leads with native gpt-6.2-astra xhigh, then gpt-6-astra xhigh, before the Copilot and opencode Astra rungs", () => {
+  test("momus leads with native gpt-6.3-astra xhigh, then gpt-6.3-astra high, then the Claude Opus rung, with no GPT-6 Astra rung", () => {
     // given
     const momus = AGENT_MODEL_REQUIREMENTS["momus"]
 
     // when
-    const [primary, previousAstra, copilot, astraHighFallback, previousAstraHigh, opusFallback] = momus.fallbackChain
+    const [primary, astraHighFallback, opusFallback] = momus.fallbackChain
 
     // then
     expect(momus.fallbackChain.length).toBeGreaterThan(1)
     expect(primary).toEqual({
       providers: ["openai", "chatgpt-subscription"],
-      model: "gpt-6.2-astra",
+      model: "gpt-6.3-astra",
       variant: "xhigh",
-    })
-    expect(previousAstra).toEqual({
-      providers: ["openai", "chatgpt-subscription"],
-      model: "gpt-6-astra",
-      variant: "xhigh",
-    })
-    expect(copilot).toEqual({
-      providers: ["github-copilot"],
-      model: "gpt-6-astra",
-      variant: "high",
     })
     expect(astraHighFallback).toEqual({
       providers: ["openai", "chatgpt-subscription", "opencode"],
-      model: "gpt-6.2-astra",
-      variant: "high",
-    })
-    expect(previousAstraHigh).toEqual({
-      providers: ["openai", "chatgpt-subscription", "opencode"],
-      model: "gpt-6-astra",
+      model: "gpt-6.3-astra",
       variant: "high",
     })
     expect(opusFallback).toEqual({
       providers: ["anthropic", "github-copilot", "opencode"],
-      model: "claude-opus-5-5",
+      model: "claude-opus-5-6",
       variant: "max",
     })
     expect(momus.fallbackChain.some((entry) => entry.model.startsWith("gpt-5.6-"))).toBe(false)
+    expect(momus.fallbackChain.some((entry) => entry.model === "gpt-6-astra")).toBe(false)
   })
 
   test("atlas keeps sonnet, kimi, gpt-5.6-sol, and minimax fallback order", () => {

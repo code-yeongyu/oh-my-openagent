@@ -16,6 +16,8 @@ export interface StopPathStatus {
 
 export type LogLevel = "error" | "warn" | "info" | "debug"
 
+export type ScreenLockState = "locked" | "unlocked" | "unknown"
+
 /** The `engine.log` notification payload. */
 export interface EngineLog {
   readonly level: LogLevel
@@ -79,10 +81,15 @@ export interface DesktopCapabilities {
   /** Windows mandatory integrity level of the engine process. */
   readonly integrityLevel?: string | null
   readonly screenLocked: boolean
+  /** Explicit lock probe result; absent on older engines. */
+  readonly screenLockState?: ScreenLockState
   /** Captures run through the legacy `screencapture` path, not the ScreenCaptureKit worker (B9). */
   readonly legacyCapture?: boolean
-  /** The watch of the user's own key presses and clicks behind `UserIntervened`; absent on backends without one and on older engines. */
-  readonly interventionWatch?: "on" | "off" | "not_started" | null
+  /**
+   * The watch of the user's own key presses and clicks behind `UserIntervened`; absent on backends without one and on
+   * older engines. `"unknown"` is the host's reading of a state a newer engine sends that this host does not know.
+   */
+  readonly interventionWatch?: "on" | "off" | "not_started" | UnknownAuditValue | null
   /** macOS: the display is asleep, so capture and input may fail; absent on older engines. */
   readonly displayAsleep?: boolean | null
 }

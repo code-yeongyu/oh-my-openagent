@@ -3,7 +3,6 @@ import { getSessionAgent } from "../../features/claude-code-session-state"
 const AGENT_NAMES = [
   "sisyphus",
   "oracle",
-  "librarian",
   "explore",
   "prometheus",
   "atlas",

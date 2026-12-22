@@ -92,7 +92,7 @@ describe("TaskManager spawn spill admission", () => {
     expect(store.load(result.task_id)).toMatchObject({ model: primary.display, resolved_model: primary })
   })
 
-  test("#given a nickname reservation is waiting #when its claimed task is cancelled #then it never launches", async () => {
+  test("#given a nickname reservation is waiting #when its claimed task is cancelled #then it never launches and releases its name", async () => {
     const project = tempProject()
     const store = createTaskRecordStore(ownedTaskState(project))
     const { promise: claimed, resolve: claim } = Promise.withResolvers<string>()
@@ -121,7 +121,7 @@ describe("TaskManager spawn spill admission", () => {
     const [result, taskId] = await (async () => {
       try {
         await awaitWithinTestBudget(Promise.race([held, lock]), "nickname lock acquisition")
-        const starting = manager.start(baseSpec())
+        const starting = manager.start(baseSpec({ name: "worker" }))
         const taskId = await awaitWithinTestBudget(claimed, "task claim before nickname assignment")
         expect(await manager.cancelTask(taskId)).toMatchObject({ kind: "cancelled", task_id: taskId })
         release(undefined)
@@ -135,7 +135,11 @@ describe("TaskManager spawn spill admission", () => {
     expect(result).toMatchObject({ kind: "start_failed", task_id: taskId })
     expect(store.load(taskId)?.status).toBe("cancelled")
     expect(inProcess.startedSpecs).toHaveLength(0)
-    expect(await manager.start(baseSpec())).toMatchObject({ kind: "started", status: "running" })
+    expect(await manager.start(baseSpec({ name: "worker" }))).toMatchObject({
+      kind: "started",
+      status: "running",
+      name: "worker",
+    })
   })
 
   test("#given provider-collapsed candidates #when the provider lane is full #then the fallback cannot bypass it", async () => {

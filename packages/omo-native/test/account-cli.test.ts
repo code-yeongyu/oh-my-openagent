@@ -11,6 +11,7 @@ import { createWorld, removeWorldStateDirs } from "../../memory-core/src/sync/re
 import {
   createCredentialStore,
   type CredentialStore,
+  DedicatedStoreError,
   KeychainLockedError,
   type SecretApi,
 } from "../../account-core/src/keystore"
@@ -209,6 +210,21 @@ describe("omo account", () => {
       calls: ["get"],
     })
   })
+
+  test.each(["show", "token"])(
+    "#given OmO's own keychain refuses the read #when %s runs #then exit 9 names OmO's keychain, never signed out (#17315)",
+    async (verb) => {
+      const refused = async (): Promise<never> => {
+        throw new DedicatedStoreError("OmO's own keychain cannot be read.")
+      }
+      const store: CredentialStore = { read: refused, readAuthoritative: refused, write: refused, clear: refused }
+      const result = await run(store, [verb])
+      expect({ code: result.code, out: result.out }).toEqual({
+        code: ACCOUNT_EXIT.storeUnavailable,
+        out: [{ error: "store-unavailable", store: "omo" }],
+      })
+    },
+  )
 
   test.each(["dev_a", "dev_b"])(
     "#given readable %s #when forgetting dev_a #then compare and delete targets only that device",
@@ -500,6 +516,32 @@ describe("omo account storage failures do not trigger another store call", () =>
       calls: ["get", "delete"],
     })
   })
+
+  test.each([{ args: ["forget"] }, { args: ["forget", "--device", "dev_a"] }])(
+    "#given an unlocked keychain that refuses the delete #when running %j #then it exits keychainDeleteRefused with the OSStatus, never store-unavailable",
+    async ({ args }) => {
+      const stored = JSON.stringify(credential("dev_a", 60_000))
+      const store = createCredentialStore("http://127.0.0.1:1", {
+        platform: "darwin",
+        secrets: {
+          get: async () => stored,
+          set: async () => {},
+          delete: async () => {
+            throw Object.assign(new Error("The user name or passphrase you entered is not correct. (code: -25293)"), {
+              code: "ERR_SECRETS_AUTH_FAILED",
+            })
+          },
+        },
+      })
+      const result = await run(store, [...args])
+      expect({ code: result.code, out: result.out }).toEqual({
+        code: ACCOUNT_EXIT.keychainDeleteRefused,
+        out: [{ keychain: "delete-refused", osStatus: -25293 }],
+      })
+      expect(result.err.join("\n")).toContain("-25293")
+      expect(result.err.join("\n")).not.toContain("Unlock or enable")
+    },
+  )
 
   test.each(["show", "adopt", "token", "export"])(
     "%s awaits a native get failure and reports it after exactly one store call",

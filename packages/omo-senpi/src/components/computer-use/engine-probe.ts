@@ -63,6 +63,7 @@ const CapabilitiesSchema = z.object({
   stopReason: z.string().nullable().optional(),
   integrityLevel: z.string().nullable().optional(),
   screenLocked: z.boolean(),
+  screenLockState: z.enum(["locked", "unlocked", "unknown"]).optional(),
   displayAsleep: z.boolean().default(false),
 })
 const RpcResponseSchema = z.object({

@@ -1,11 +1,11 @@
 #!/usr/bin/env node
 import { spawnSync } from "node:child_process"
-import { existsSync, mkdirSync, readFileSync, readdirSync, rmSync, writeFileSync } from "node:fs"
+import { existsSync, mkdirSync, readFileSync, readdirSync, writeFileSync } from "node:fs"
 import { homedir } from "node:os"
 import { delimiter, dirname, isAbsolute, join, resolve } from "node:path"
 import { fileURLToPath } from "node:url"
 
-import { createSandbox, credentialDigest, seedSandbox } from "./drive.mjs"
+import { cleanupSandbox, createSandbox, credentialDigest, seedDaemonMockProvider, seedSandbox } from "./drive.mjs"
 import { changedRealPaths, classifyRealSenpiChanges, snapshotDir } from "./task-e2e-analysis.mjs"
 import { isAlive, killTree } from "./task-e2e-process.mjs"
 import { isolatedChildEnv, sandboxStateDir } from "./sandbox-child-env.mjs"
@@ -48,16 +48,26 @@ function parseArgs(argv) {
 }
 
 function scenarioScript(tasksDir) {
-  const waitForTaskTerminal = `node -e '${[
-    'const fs=require("node:fs")',
-    `const dir=${JSON.stringify(tasksDir)}`,
-    "fs.mkdirSync(dir,{recursive:true})",
-    'const terminal=new Set(["completed","error","cancelled","interrupted","lost"])',
-    'const done=()=>fs.readdirSync(dir).filter(f=>f.endsWith(".json")).some(f=>{const r=JSON.parse(fs.readFileSync(dir+"/"+f,"utf8"));return terminal.has(r.status)&&r.notification?.notified_epoch>=r.notification?.run_epoch})',
-    "if(done())process.exit(0)",
-    "const watcher=fs.watch(dir,()=>{if(done()){watcher.close();process.exit(0)}})",
-    "setTimeout(()=>{watcher.close();process.exit(2)},30000)",
-  ].join(";")}'`
+  const waitForTaskTerminalCode = [
+    'const fs = await import("node:fs"), path = await import("node:path")',
+    `const dir = ${JSON.stringify(tasksDir)}`,
+    "fs.mkdirSync(dir, { recursive: true })",
+    'const terminal = new Set(["completed", "error", "cancelled", "interrupted", "lost"])',
+    "const done = () => fs.readdirSync(dir).filter((f) => f.endsWith('.json')).some((f) => {",
+    "  try {",
+    '    const r = JSON.parse(fs.readFileSync(path.join(dir, f), "utf8"))',
+    "    return terminal.has(r.status) && r.notification?.notified_epoch >= r.notification?.run_epoch",
+    "  } catch {",
+    "    return false",
+    "  }",
+    "})",
+    "const until = Date.now() + 30_000",
+    "while (!done()) {",
+    '  if (Date.now() > until) throw new Error("timed out waiting for terminal task record")',
+    "  await new Promise((resolve) => setTimeout(resolve, 50))",
+    "}",
+    'return "terminal"',
+  ].join("\n")
   return {
     models: ["mock-parent", "mock-primary", "mock-fallback"],
     failChildModels: ["mock-primary"],
@@ -74,13 +84,21 @@ function scenarioScript(tasksDir) {
       },
       {
         type: "tool_call",
-        name: "bash",
-        arguments: { command: waitForTaskTerminal },
+        name: "eval",
+        arguments: {
+          language: "js",
+          summary: "wait for fallback worker terminal notification",
+          code: waitForTaskTerminalCode,
+        },
       },
       {
         type: "tool_call",
-        name: "bash",
-        arguments: { command: "printf fallback-notification-boundary" },
+        name: "eval",
+        arguments: {
+          language: "js",
+          summary: "cross tool boundary after terminal fallback notification",
+          code: 'return "fallback-notification-boundary"',
+        },
       },
       { type: "text", text: "parent observed terminal fallback completion" },
     ],
@@ -91,6 +109,7 @@ function scenarioScript(tasksDir) {
 function seedScenario() {
   const sandbox = createSandbox()
   seedSandbox(sandbox)
+  seedDaemonMockProvider(sandbox, mockProviderEntry, "omo-qa-task-e2e-mock-provider.ts")
   const sessionDir = join(sandbox.root, "sessions")
   mkdirSync(sessionDir, { recursive: true })
   const omoDir = join(sandbox.cwd, ".omo")
@@ -151,7 +170,20 @@ function readSessionTranscript(sessionDir) {
     }
   }
   walk(sessionDir)
-  return files.map((path) => readFileSync(path, "utf8")).join("\n")
+  // Keep only transcript message entries so work-custody queue snapshots do not double-count one wake.
+  const lines = []
+  for (const path of files) {
+    for (const line of readFileSync(path, "utf8").split(/\r?\n/)) {
+      if (line.trim().length === 0) continue
+      try {
+        const parsed = JSON.parse(line)
+        if (parsed?.type === "message" || parsed?.type === "custom_message") lines.push(line)
+      } catch {
+        lines.push(line)
+      }
+    }
+  }
+  return lines.join("\n")
 }
 
 function count(text, needle) {
@@ -188,7 +220,10 @@ function assertScenario(run, artifacts, sessionTranscript) {
     actual_model_recorded: artifacts.record.resolved_model?.display === FALLBACK_MODEL,
     configured_chain_consumed:
       Array.isArray(artifacts.record.fallback_models) && artifacts.record.fallback_models.length === 0,
-    fallback_event_once: count(artifacts.eventsText, '"type":"task_model_fallback"') === 1,
+    fallback_event_once:
+      count(artifacts.eventsText, '"type":"task_model_fallback"') +
+        count(artifacts.eventsText, '"type":"retry_fallback_applied"') ===
+      1,
   }
   return {
     result: Object.values(checks).every(Boolean) ? "PASS" : "FAIL",
@@ -232,7 +267,10 @@ function selfTest() {
   if (script.failChildModels[0] !== "mock-primary") {
     throw new Error("primary failure model mismatch")
   }
-  if (!script.parentSteps[1].arguments.command.includes(JSON.stringify("/sandbox/state/tasks"))) {
+  if (script.parentSteps[1].name !== "eval" || script.parentSteps[2].name !== "eval") {
+    throw new Error("parent wait steps must run as eval cells")
+  }
+  if (!script.parentSteps[1].arguments.code.includes(JSON.stringify("/sandbox/state/tasks"))) {
     throw new Error("the terminal wait must watch the resolved task-record dir")
   }
   console.log("SELF-TEST OK")
@@ -280,6 +318,7 @@ function main() {
           SENPI_CODING_AGENT_DIR: scenario.sandbox.agentDir,
           SENPI_CODING_AGENT_SESSION_DIR: scenario.sessionDir,
           XDG_CONFIG_HOME: scenario.sandbox.xdgConfigHome,
+          MOCK_SCRIPT_PATH: join(scenario.sandbox.cwd, "mock-script.json"),
           OMO_SENPI_QA: "1",
         },
         encoding: "utf8",
@@ -314,7 +353,7 @@ function main() {
     }
     report = { result, artifacts, isolation, childAlive }
   } finally {
-    rmSync(scenario.sandbox.root, { recursive: true, force: true })
+    cleanupSandbox(scenario.sandbox)
   }
   const sandboxRemoved = !existsSync(scenario.sandbox.root)
   const cleanup = `child_alive_before_cleanup=${report.childAlive}; sandbox_removed=${sandboxRemoved}`

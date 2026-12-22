@@ -82,7 +82,8 @@ export function createUlwLoopComponent(options: UlwLoopComponentOptions = {}): O
         previousStatusRaw: undefined as string | undefined,
         // This run's agent_end payload plus the status snapshot taken for it. The continuation
         // decision runs on agent_settled, so nothing is recorded across a user turn.
-        pendingRun: undefined as { payload: unknown; status: ActiveStatus } | undefined,
+        pendingRun: undefined as { payload: unknown; status: ActiveStatus; epoch: number } | undefined,
+        epoch: 0,
       }
 
       pi.registerRemovedToolHint?.(
@@ -100,6 +101,7 @@ export function createUlwLoopComponent(options: UlwLoopComponentOptions = {}): O
         if (!isInputEvent(payload)) return { action: "continue" }
         if (!isUserSourcedInput(payload)) return { action: "continue" }
 
+        state.epoch += 1
         state.consecutiveContinuations = 0
         state.previousStatusRaw = undefined
         state.pendingRun = undefined
@@ -121,7 +123,9 @@ export function createUlwLoopComponent(options: UlwLoopComponentOptions = {}): O
       // this very payload into a user abort, and because a turn the host is holding for required
       // auto-compaction still reports `willRetry: false` here.
       pi.on("agent_end", async (payload, eventCtx) => {
+        if (isAbortedAgentEnd(payload)) state.epoch += 1
         state.pendingRun = undefined
+        const epoch = state.epoch
         if (state.consecutiveContinuations >= CONTINUATION_LIMIT) {
           ctx.logger.info("omo-senpi ulw-loop continuation skipped", {
             reason: "continuation-cap-reached",
@@ -142,7 +146,11 @@ export function createUlwLoopComponent(options: UlwLoopComponentOptions = {}): O
         if (status === null) {
           return
         }
-        state.pendingRun = { payload, status }
+        if (state.epoch !== epoch) {
+          ctx.logger.info("omo-senpi ulw-loop continuation skipped", { reason: "stale-epoch" })
+          return
+        }
+        state.pendingRun = { payload, status, epoch }
       })
 
       // The host emits agent_settled only once no automatic retry, compaction or queued continuation
@@ -154,6 +162,10 @@ export function createUlwLoopComponent(options: UlwLoopComponentOptions = {}): O
         const run = state.pendingRun
         state.pendingRun = undefined
         if (run === undefined) return
+        if (state.epoch !== run.epoch) {
+          ctx.logger.info("omo-senpi ulw-loop continuation skipped", { reason: "stale-epoch" })
+          return
+        }
 
         const outcome = readAgentEndOutcome(run.payload)
         if (outcome.blockedBy !== null) {
@@ -191,8 +203,16 @@ export function createUlwLoopComponent(options: UlwLoopComponentOptions = {}): O
         footerStatus.sync(eventCtx, status?.active ?? false)
       })
 
-      pi.on("session_before_switch", () => footerStatus.dispose())
-      pi.on("session_shutdown", () => footerStatus.dispose())
+      pi.on("session_before_switch", () => {
+        state.epoch += 1
+        state.pendingRun = undefined
+        footerStatus.dispose()
+      })
+      pi.on("session_shutdown", () => {
+        state.epoch += 1
+        state.pendingRun = undefined
+        footerStatus.dispose()
+      })
     },
   }
 }
@@ -319,6 +339,10 @@ function isIncompleteGoal(value: unknown): boolean {
   const criteria = value["successCriteria"]
   if (!Array.isArray(criteria) || criteria.length === 0) return true
   return criteria.some((criterion) => !isRecord(criterion) || criterion["status"] !== "pass")
+}
+
+function isAbortedAgentEnd(value: unknown): boolean {
+  return isRecord(value) && value["aborted"] === true
 }
 
 function isInputEvent(value: unknown): value is InputEventLike {

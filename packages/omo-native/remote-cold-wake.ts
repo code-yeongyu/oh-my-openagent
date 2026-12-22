@@ -1,13 +1,20 @@
 import { homedir } from "node:os"
 
 import {
+  type ColdWakeHost,
   type ColdWakeOutcome,
   ColdWakeUnitError,
+  deviceServiceStateDir,
+  deviceServiceUnitNames,
   installColdWake,
-  installedSessionHostRuntimeVersion,
+  installedSessionHostRuntimeVersions,
+  LEGACY_PRIMARY_HOST_LABEL,
+  type LegacyAgentOutcome,
   readColdWake,
   refreshColdWake,
+  retireLegacyPrimaryHost,
   runCommand,
+  SERVICE_API_URL_ENV,
   SessionHostLaunch,
   uninstallColdWake,
   type UnitState,
@@ -21,6 +28,8 @@ export type ColdWake = {
   readonly uninstall: () => Promise<ColdWakeOutcome>
   /** What this device's service manager reports about both units; undefined where there is no session host unit. */
   readonly status: () => Promise<LocalStatus | undefined>
+  /** Unloads and removes the legacy `ai.omo.primary-host` KeepAlive agent an older omo installed (macOS, omo#13114). */
+  readonly retireLegacyAgent: () => Promise<LegacyAgentOutcome>
 }
 
 /** The `local` part of `omo remote status --json`. */
@@ -40,31 +49,55 @@ const UNSUPPORTED: ColdWakeOutcome = { kind: "unsupported" }
 
 const pause = (milliseconds: number): Promise<void> => new Promise((resolve) => setTimeout(resolve, milliseconds))
 
+type Env = Readonly<Record<string, string | undefined>>
+
 type ColdWakeOptions = {
   readonly binaryPath: string
   readonly agentDir: string
   readonly platform?: NodeJS.Platform
-  readonly env?: Readonly<Record<string, string | undefined>>
+  readonly env?: Env
+  readonly home?: string
 }
 
-/** This user's service manager; undefined off Linux and macOS. */
-function coldWakeHost(platform: NodeJS.Platform, home = homedir()) {
+/**
+ * This user's service manager, for the units of the device service instance `env` names (its state dir, omo#16914):
+ * the default instance's fixed names, or another instance's own. Undefined off Linux and macOS.
+ */
+function coldWakeHost(platform: NodeJS.Platform, env: Env, home?: string): ColdWakeHost | undefined {
   const uid = typeof process.getuid === "function" ? process.getuid() : undefined
   if ((platform !== "linux" && platform !== "darwin") || uid === undefined) return undefined
-  return { platform, home, uid, run: runCommand, pause }
+  const units = deviceServiceUnitNames(instanceStateDir(platform, env, home), {
+    platform,
+    env,
+    ...(home === undefined ? {} : { home }),
+  })
+  return { platform, home: home ?? homedir(), uid, run: runCommand, pause, units }
 }
+
+// The state dir every `omo remote` path talks to (remote-entry's deviceServiceStateDir()), unless a test names a home.
+const instanceStateDir = (platform: NodeJS.Platform, env: Env, home: string | undefined): string =>
+  home === undefined ? deviceServiceStateDir(platform, env) : deviceServiceStateDir(platform, env, home)
 
 /** This device's service manager and the session host start for `binaryPath`; undefined off Linux and macOS. */
 function deviceColdWake(options: ColdWakeOptions) {
-  const host = coldWakeHost(options.platform ?? process.platform)
+  const env = options.env ?? process.env
+  const host = coldWakeHost(options.platform ?? process.platform, env, options.home)
   if (host === undefined) return undefined
+  // A non-default instance's session host names its state dir and account service, so the host it starts registers
+  // with that instance; the default's unit keeps today's text.
+  const instance =
+    host.units.instanceId === undefined
+      ? {}
+      : { stateDir: instanceStateDir(host.platform, env, options.home), serviceApiUrl: env[SERVICE_API_URL_ENV] }
   const launchOf = (): SessionHostLaunch | ColdWakeOutcome => {
     try {
       return SessionHostLaunch.from({
         omoBin: options.binaryPath,
         execPath: process.execPath,
         agentDir: options.agentDir,
-        path: (options.env ?? process.env).PATH,
+        path: env.PATH,
+        preferredRuntime: env.SENPI_RUNTIME,
+        ...instance,
       })
     } catch (error) {
       if (error instanceof ColdWakeUnitError) return { kind: "failed", step: "unit", detail: error.message }
@@ -78,13 +111,19 @@ function deviceColdWake(options: ColdWakeOptions) {
 export function coldWakeSetup(options: ColdWakeOptions): ColdWake {
   const device = deviceColdWake(options)
   if (device === undefined)
-    return { install: async () => UNSUPPORTED, uninstall: async () => UNSUPPORTED, status: async () => undefined }
+    return {
+      install: async () => UNSUPPORTED,
+      uninstall: async () => UNSUPPORTED,
+      status: async () => undefined,
+      retireLegacyAgent: async () => ({ kind: "unsupported" }),
+    }
   const { host, launchOf } = device
   const withLaunch = async (apply: (launch: SessionHostLaunch) => Promise<ColdWakeOutcome>) => {
     const launch = launchOf()
     return launch instanceof SessionHostLaunch ? apply(launch) : launch
   }
   return {
+    retireLegacyAgent: () => retireLegacyPrimaryHost(host),
     install: () => withLaunch((launch) => installColdWake(host, launch)),
     uninstall: () => withLaunch((launch) => uninstallColdWake(host, launch)),
     status: async () => {
@@ -112,6 +151,8 @@ function coldWakeNotice(outcome: ColdWakeOutcome): string | undefined {
       return "Cold wake is not set up: the OmO device service is not installed as a user service on this device."
     case "table_invalid":
       return `Cold wake is not set up: the device service's OMO_RELAYD_SERVICES table cannot be read (${outcome.reason}). Fix or remove it, then run omo remote bootstrap.`
+    case "service_replaced":
+      return "Cold wake is not in the state omo set: OmO Desktop reinstalled the device service while omo restarted it, and the reinstalled service's OMO_RELAYD_SERVICES table does not carry omo's change to the cold-wake entry. omo's own session host part is done. Quit or update OmO Desktop so it stops reinstalling the device service, then run omo remote bootstrap again."
     case "failed":
       return `Cold wake could not be set up (${outcome.step}: ${outcome.detail}). Messages to this device's sessions need a running omo until it is.`
   }
@@ -130,10 +171,11 @@ export async function refreshColdWakeAtLaunch(
     readonly agentDir: string
     readonly platform?: NodeJS.Platform
     readonly home?: string
+    readonly env?: Env
   },
   error: (line: string) => void,
 ): Promise<void> {
-  const host = coldWakeHost(options.platform ?? process.platform, options.home)
+  const host = coldWakeHost(options.platform ?? process.platform, options.env ?? process.env, options.home)
   if (host === undefined) return
   try {
     const outcome = await refreshColdWake(host, {
@@ -149,15 +191,34 @@ export async function refreshColdWakeAtLaunch(
 }
 
 /**
- * The runtime version this device's installed session host unit names, whatever agent dir it serves; undefined off
- * Linux and macOS or with no unit. A launch's runtime prune keeps it (#15264 review M1). A unit that exists but cannot
- * be read throws, so the caller skips the prune rather than delete a runtime the unit may name.
+ * The runtime versions this device's installed session host units name, of every device service instance and whatever
+ * agent dir each serves (omo#16914); empty off Linux and macOS or with no unit. A launch's runtime prune keeps them
+ * (#15264 review M1). A unit that exists but cannot be read throws, so the caller skips the prune rather than delete a
+ * runtime the unit may name.
  */
-export function sessionHostRuntimeVersion(
+export function sessionHostRuntimeVersions(
   options: { readonly platform?: NodeJS.Platform; readonly home?: string } = {},
-): string | undefined {
-  const host = coldWakeHost(options.platform ?? process.platform, options.home)
-  return host === undefined ? undefined : installedSessionHostRuntimeVersion(host)
+): readonly string[] {
+  const host = coldWakeHost(options.platform ?? process.platform, process.env, options.home)
+  return host === undefined ? [] : installedSessionHostRuntimeVersions(host)
+}
+
+/**
+ * Retires the legacy `ai.omo.primary-host` agent (omo#13114); a failure is one line on `error` and never stops the
+ * bootstrap that runs it.
+ */
+export async function retireLegacyAgent(coldWake: ColdWake, error: (line: string) => void): Promise<void> {
+  try {
+    const outcome = await coldWake.retireLegacyAgent()
+    if (outcome.kind === "failed")
+      error(
+        `The legacy ${LEGACY_PRIMARY_HOST_LABEL} agent could not be removed (${outcome.step}: ${outcome.detail}). Remove it with launchctl bootout, then delete its plist in ~/Library/LaunchAgents.`,
+      )
+  } catch (cause) {
+    error(
+      `The legacy ${LEGACY_PRIMARY_HOST_LABEL} agent could not be removed (${cause instanceof Error ? cause.message : String(cause)}).`,
+    )
+  }
 }
 
 export async function applyColdWake(

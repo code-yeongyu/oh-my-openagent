@@ -227,13 +227,13 @@ test.each([86_399_999, 86_400_000, 86_400_001])(
       setSystemTime(x.h.clock.now)
       const args = { thread: "dur-on-b", message: "one", idempotency_key: "k" }
       const first = await x.sender.run("thread_send", args)
-      expect(first).toMatchObject({ kind: "ok", delivery: { kind: "queued" } })
+      expect(first).toMatchObject({ kind: "ok", delivery: { kind: "follow_up" } })
       x.h.clock.now += elapsed
       setSystemTime(x.h.clock.now)
       const replay = await x.sender.run("thread_send", args)
       expect(replay).toMatchObject({
         kind: "ok",
-        delivery: { kind: "queued" },
+        delivery: { kind: "follow_up" },
         outcome: elapsed < 86_400_000 ? { kind: "pending" } : { kind: "refused", reason: "expired" },
       })
       const rows = await x.store.list({ target_durable_id: "dur-on-b" })
@@ -274,7 +274,7 @@ test("application evidence wins after the deadline; admission alone is not appli
     // No drain after emission: the lookup itself must find durable proof.
     expect(await x.sender.run("thread_send", args)).toMatchObject({
       kind: "ok",
-      delivery: { kind: "queued" },
+      delivery: { kind: "follow_up" },
       outcome: { kind: "applied" },
     })
     expect(await x.sender.run("thread_read", { thread: "dur-on-b", delivery_id: first.delivery_id })).toMatchObject({
@@ -473,7 +473,7 @@ test.each([86_399_999, 86_400_000])(
       const first = await x.sender.run("thread_send", { thread: "dur-on-b", message: "one", idempotency_key: "k" })
       if (first.kind !== "ok" || !("delivery_id" in first) || typeof first.delivery_id !== "string")
         throw new Error("send did not return a delivery id")
-      expect(first).toMatchObject({ delivery: { kind: "queued", waiting_on: { kind: "wake" } } })
+      expect(first).toMatchObject({ delivery: { kind: "follow_up", waiting_on: { kind: "wake" } } })
       x.h.clock.now += elapsed
       setSystemTime(x.h.clock.now)
       await x.consumer.reportDrained()

@@ -1,4 +1,3 @@
-import { createServer } from "node:http"
 import type { RuntimeSkillSourceEntry } from "./runtime-skill-config"
 
 export type RuntimeSkillSourceServer = {
@@ -77,6 +76,7 @@ export async function createRuntimeSkillSourceServer(
 
   const bun = runtimeEnv.Bun
   if (!bun) {
+    const { createServer } = await import("node:http")
     const server = createServer(async (request, response) => {
       try {
         const sourceUrl = new URL(request.url ?? "/", "http://127.0.0.1")

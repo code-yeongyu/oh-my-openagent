@@ -157,19 +157,26 @@ export async function loadConversations(
     .filter((entry) => entry.isDirectory())
     .map((entry) => entry.name)
     .sort(compareConversationIds)
+  // The recent window holds only journals the volume gate could count: a cursor at or past the
+  // transcript's end proves a journal exhausted, so it never takes a slot from older pending work.
   const rankedNames =
     candidateLimit === undefined
       ? names
       : (
           await Promise.all(
-            names.map(async (conversationId) => ({
-              conversationId,
-              mtimeMs: await stat(join(transcriptsDir, conversationId, "transcript.jsonl"))
-                .then((value) => value.mtimeMs)
-                .catch(() => 0),
-            })),
+            names.map(async (conversationId) => {
+              const journalDir = join(transcriptsDir, conversationId)
+              const transcript = await stat(join(journalDir, "transcript.jsonl"))
+                .then((value) => ({ size: value.size, mtimeMs: value.mtimeMs }))
+                .catch(() => ({ size: 0, mtimeMs: 0 }))
+              const offset = (await readReflectionState(join(journalDir, "state.json"), []))
+                .reflected_through_byte_offset
+              const exhausted = transcript.size === 0 || (offset !== undefined && transcript.size <= offset)
+              return { conversationId, mtimeMs: transcript.mtimeMs, exhausted }
+            }),
           )
         )
+          .filter((entry) => !entry.exhausted)
           .sort(
             (left, right) =>
               right.mtimeMs - left.mtimeMs || compareConversationIds(left.conversationId, right.conversationId),

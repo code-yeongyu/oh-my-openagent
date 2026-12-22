@@ -5,7 +5,9 @@ import { createConnection, createServer, type Server, type Socket } from "node:n
 import { join } from "node:path"
 import { fakeHostTransport } from "../../../../senpi-task/src/runners/rpc-host/__fixtures__/fake-host-transport"
 import type { ThreadToolName, ThreadToolResult } from "./contracts"
-import { createLiveThreadSurface, HOST_ENDPOINTS_CACHE_TTL_MS, parseHostStatusAll, type HostEndpointReport } from "./live-surface"
+import { createLiveThreadSurface } from "./live-surface"
+import { HOST_ENDPOINTS_CACHE_TTL_MS } from "./live-surface-enumeration"
+import { parseHostStatusAll, type HostEndpointReport } from "./live-surface-host-status"
 import { createGatewayStore } from "./gateway/store"
 import { createThreadTools } from "./tools"
 import { testBudgetSignal } from "../../../../../test-support/test-deadline"
@@ -87,6 +89,7 @@ function writeSessionJsonl(path: string, durableId: string, text: string): void 
 type World = {
   readonly legacy: string
   readonly shard: string
+  readonly diagnostics: string[]
   readonly dialed: string[]
   readonly statusCalls: { count: number }
   readonly run: (name: ThreadToolName, args: unknown) => Promise<ThreadToolResult>
@@ -106,9 +109,11 @@ function world(options: { readonly reports: () => readonly HostEndpointReport[] 
   // closed before its directory is removed: win32 cannot delete the open database
   const store = createGatewayStore({ agentDir: stateDirectory })
   cleanups.push(() => store.dispose())
-  const tools = createThreadTools({ host: surface, store, stateDirectory, callerSessionId: () => "caller", callerWorkspaceRoot: () => options.callerWorkspaceRoot ?? process.cwd() })
+  const diagnostics: string[] = []
+  const tools = createThreadTools({ host: surface, onReadFailure: (line) => diagnostics.push(line), store, stateDirectory, callerSessionId: () => "caller", callerWorkspaceRoot: () => options.callerWorkspaceRoot ?? process.cwd() })
   let calls = 0
   return {
+    diagnostics,
     legacy: options.legacy,
     shard: options.shard,
     dialed,
@@ -382,7 +387,7 @@ describe("thread tools across host endpoints", () => {
     expect(shardHost.frames.filter((frame) => frame.type === "wake").every((frame) => frame.sessionId === "rpc-2")).toBe(true)
   })
 
-  test("#given an engine that cannot enumerate and no legacy socket #when any tool runs #then it answers host_unavailable as data, except a send, for which nothing live is the offline case and an unknown target is not_found", async () => {
+  test("#given an engine that cannot enumerate and no legacy socket #when any tool runs #then it answers device_unavailable as data, except a send, for which nothing live is the offline case and an unknown target is not_found", async () => {
     // given
     const dir = tempDir("thr-ep-")
     const legacy = join(dir, "rpc.sock")
@@ -397,7 +402,7 @@ describe("thread tools across host endpoints", () => {
     const sent = await w.run("thread_send", { thread: "anything", message: "x" })
 
     // then
-    for (const result of results) expect(result).toMatchObject({ kind: "error", error: { code: "host_unavailable" } })
+    for (const result of results) expect(result).toMatchObject({ kind: "error", error: { code: "device_unavailable" } })
     expect(sent).toMatchObject({ kind: "error", error: { code: "not_found" } })
     expect(w.dialed).toEqual([])
   })
@@ -459,4 +464,55 @@ describe("host status --all parsing", () => {
     expect(parseHostStatusAll(undefined)).toBeUndefined()
     expect(parseHostStatusAll(`${JSON.stringify({ action: "error", reason: "host_error" })}\n`)).toBeUndefined()
   })
+})
+
+describe("bounded local thread reads (#16630)", () => {
+  for (const scenario of ["tail", "response_too_large", "host_busy", "internal_error"] as const) {
+    test(`#given a large live session #when reading one message (#16630 ${scenario}) #then no whole transcript crosses the socket`, async () => {
+      const dir = tempDir("thr-page-")
+      const legacy = join(dir, "rpc.sock")
+      const base = hostWith("dur-large", "large", join(dir, "session.jsonl"))
+      const { frames } = await endpoint(legacy, (frame) => {
+        if (frame.type === "get_messages") return { success: false, error: "private diagnostic" }
+        if (frame.type !== "get_entries") return base(frame)
+        if (scenario !== "tail") return { success: false, errorCode: scenario, error: "private diagnostic" }
+        return { data: {
+          entries: [{ type: "message", id: "last", parentId: "older", message: { role: "user", content: "latest", timestamp: 1 } }],
+          leafId: "last", hasMore: true,
+        } }
+      })
+      const w = world({ legacy, shard: legacy, reports: () => [report(legacy, true)] })
+      const result = await w.run("thread_read", { thread: "dur-large", limit: 1 })
+      if (scenario === "tail") {
+        expect(result).toMatchObject({ kind: "ok", source: "live_host", items: [{ content: JSON.stringify("latest") }] })
+      } else {
+        const reason = scenario === "response_too_large" ? "transcript_too_large" : scenario === "host_busy" ? "host_busy" : "host_read_failed"
+        expect(result).toMatchObject({ kind: "error", error: { details: { reason } } })
+        expect(w.diagnostics).toHaveLength(1)
+        expect(w.diagnostics[0]).toContain("thread=dur-large")
+        expect(w.diagnostics[0]).toContain("reason=" + reason)
+        expect(JSON.stringify([result, w.diagnostics])).not.toContain("private diagnostic")
+      }
+      expect(frames.filter((frame) => frame.type === "get_entries")).toMatchObject([{ sessionId: "rpc-1", tail: 256, maxBytes: 524288 }])
+      expect(frames.some((frame) => frame.type === "get_messages")).toBe(false)
+    })
+  }
+})
+
+test("a legacy host cannot fall back to get_messages for a large transcript (#16630)", async () => {
+  const dir = tempDir("thr-large-")
+  const legacy = join(dir, "rpc.sock")
+  const path = join(dir, "large.jsonl")
+  writeFileSync(path, "x".repeat(5 * 1024 * 1024))
+  const base = hostWith("dur-large", "large", path)
+  const { frames } = await endpoint(legacy, (frame) =>
+    frame.type === "get_entries" ? { success: false, error: "unsupported" } : base(frame),
+  )
+  const w = world({ legacy, shard: legacy, reports: () => [report(legacy, true)] })
+  for (const request of [{ limit: 1 }, { from_start: true }]) {
+    expect(await w.run("thread_read", { thread: "dur-large", ...request })).toMatchObject({
+      kind: "error", error: { code: "message_too_large", details: { reason: "transcript_too_large" } },
+    })
+  }
+  expect(frames.some((frame) => frame.type === "get_messages")).toBe(false)
 })

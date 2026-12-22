@@ -41,7 +41,9 @@ case "ax-press":
   guard let box = firstElement(app, role: kAXCheckBoxRole) else { emit(["found": false]) }
   emit(["found": true, "axError": Int(AXUIElementPerformAction(box, kAXPressAction as CFString).rawValue)])
 case "fixture":
-  let delegate = Fixture(stateFile: argument(2), readyFile: argument(3), eventFile: argument(4))
+  let delegate = Fixture(
+    stateFile: argument(2), readyFile: argument(3), eventFile: argument(4),
+    originX: arguments.count > 5 ? Double(argument(5)) ?? 240 : 240, spaceFile: arguments.count > 6 ? argument(6) : nil)
   let app = NSApplication.shared
   app.setActivationPolicy(.regular)
   app.delegate = delegate
@@ -97,6 +99,15 @@ case "ax-hit":
 case "frontmost":
   let front = NSWorkspace.shared.frontmostApplication
   emit(["frontmost": front?.processIdentifier == pidArgument(2), "frontPid": Int(front?.processIdentifier ?? -1)])
+case "window-owner":
+  guard let target = UInt32(argument(2)), target > 0 else { fail("window-owner: invalid window") }
+  let windows = CGWindowListCopyWindowInfo([.optionIncludingWindow], CGWindowID(target)) as? [[String: Any]] ?? []
+  guard let owner = windows.first,
+    let ownerPid = (owner[kCGWindowOwnerPID as String] as? NSNumber)?.intValue,
+    ownerPid > 0
+  else { fail("window-owner: no owner") }
+  guard (owner[kCGWindowNumber as String] as? NSNumber)?.uint32Value == target else { fail("window-owner: mismatched window") }
+  emit(["pid": ownerPid])
 case "activate":
   let app = NSRunningApplication(processIdentifier: pidArgument(2))
   emit(["activated": app?.activate(options: [.activateAllWindows]) ?? false])
@@ -105,5 +116,5 @@ case "symbols":
 case "disclaim":
   spawnDisclaimed(argument(2), Array(arguments.dropFirst(3)))
 default:
-  fail("unknown command \(command)")
+  if !pidRouteCommand(command) { fail("unknown command \(command)") }
 }

@@ -19,7 +19,7 @@ const CONTROL_CALLS = [
 ] as const
 
 // omo#15357: with only the refused host registered (no terminal, nothing serving the legacy socket), the refusal is still
-// the answer; the legacy socket's absence never stands in for it as host_unavailable.
+// the answer; the legacy socket's absence never stands in for it as device_unavailable.
 const BESIDE = [
   [
     "beside one that answers",
@@ -85,7 +85,7 @@ describe.skipIf(process.platform === "win32")("a thread on an endpoint refused f
             const listed = await run("thread_list", { all_scope: true })
             rendered.push(listed.rendered)
             // Beside a host that answers, the refused host's thread is a row with its note; alone, nothing answered, and the
-            // listing is refused as a sole refused host's is (rpc-host-dial-refusal.test.ts), never as host_unavailable.
+            // listing is refused as a sole refused host's is (rpc-host-dial-refusal.test.ts), never as device_unavailable.
             if (answeringSocket === undefined)
               expect(listed.result).toMatchObject({
                 kind: "error",
@@ -109,7 +109,7 @@ describe.skipIf(process.platform === "win32")("a thread on an endpoint refused f
             rendered.push(sent.rendered)
             expect(sent.result).toMatchObject({
               kind: "ok",
-              delivery: { kind: "queued", waiting_on: { kind: "host_identity_unproven" } },
+              delivery: { kind: "follow_up", waiting_on: { kind: "host_identity_unproven" } },
             })
 
             await store.registerIncarnation({
@@ -121,7 +121,7 @@ describe.skipIf(process.platform === "win32")("a thread on an endpoint refused f
             rendered.push(published.rendered)
             expect(published.result).toMatchObject({
               kind: "ok",
-              delivery: { kind: "queued", waiting_on: { kind: "host_identity_unproven" } },
+              delivery: { kind: "follow_up", waiting_on: { kind: "host_identity_unproven" } },
             })
 
             for (const text of rendered) {

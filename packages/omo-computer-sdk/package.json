@@ -3,7 +3,7 @@
 	"version": "0.1.0",
 	"type": "module",
 	"private": true,
-	"description": "Typed facade, transports, fleet controller, run cell and error mapper of computer-use v3",
+	"description": "Typed computer-use v3 calls and action reports for the fake engine",
 	"exports": {
 		".": {
 			"types": "./src/index.ts",
@@ -19,7 +19,7 @@
 		"@oh-my-opencode/omo-computer-protocol": "workspace:*"
 	},
 	"devDependencies": {
-		"@types/node": "26.6.2",
-		"vitest": "5.0.1"
+		"@types/node": "26.6.12",
+		"vitest": "5.1.2"
 	}
 }

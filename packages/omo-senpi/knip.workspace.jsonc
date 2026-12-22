@@ -32,6 +32,9 @@
         "**/*.{test,spec}.{js,cjs,mjs,jsx,ts,cts,mts,tsx}",
         "**/*.test-d.ts",
         "scripts/qa/fused-equivalence-e2e.mjs",
+        // run by path as live QA drivers whose scenario modules are unit-tested by team-e2e-isolation.test.ts
+        "scripts/qa/isolation-e2e.mjs",
+        "scripts/qa/task-tui-e2e.mjs",
         // run by path as the bunshin-ts eval SDK's live QA driver (scripts/qa/AGENTS.md)
         "scripts/qa/bunshin-ts-eval-sdk-qa.mjs",
         // run by path as computer-use v2 row 9's live macOS capture-consent and SkyLight measurement
@@ -62,6 +65,9 @@
         "src/components/memory/sync-runtime.ts",
         // spawned by path as the supervisor in spawn-supervisor-exit.test.ts
         "src/components/memory/worker/__fixtures__/supervisor-exits-unpublished.ts",
+        // spawned by path as the signal-observing supervisor in memory-run-supervisor.ic8.test.ts
+        "src/components/memory/worker/__fixtures__/supervisor-signal-spy.ts",
+        "src/components/memory/worker/__fixtures__/supervisor-cross-deadline-on-status.cjs",
         "src/components/onboarding/session-history/runtime.ts",
         "src/components/onboarding/session-history/test-support.ts",
         "src/components/onboarding/test-harness.ts",
@@ -143,10 +149,6 @@
         "scripts/qa/gateway-acceptance-trace.mjs",
         // pre-existing at origin dev 4686e425b5: a file nothing imports or runs
         "scripts/qa/git-master-attribution-e2e.mjs",
-        // pre-existing at origin dev 4686e425b5: a file nothing imports or runs
-        "scripts/qa/isolation-e2e-scenarios.mjs",
-        // pre-existing at origin dev 4686e425b5: a file nothing imports or runs
-        "scripts/qa/isolation-e2e.mjs",
         // pre-existing at origin dev 4686e425b5: a file nothing imports or runs
         "scripts/qa/kernel-tools-python-e2e.mjs",
         // pre-existing at origin dev 4686e425b5: a file nothing imports or runs
@@ -352,10 +354,6 @@
         // pre-existing at origin dev 4686e425b5: a file nothing imports or runs
         "scripts/qa/task-terminal-provider-error-qa.mjs",
         // pre-existing at origin dev 4686e425b5: a file nothing imports or runs
-        "scripts/qa/task-tui-e2e.mjs",
-        // pre-existing at origin dev 4686e425b5: a file nothing imports or runs
-        "scripts/qa/task-tui-scenarios.mjs",
-        // pre-existing at origin dev 4686e425b5: a file nothing imports or runs
         "scripts/qa/team-delete-6413-qa.mjs",
         // pre-existing at origin dev 4686e425b5: a file nothing imports or runs
         "scripts/qa/team-e2e-mock-provider.ts",
@@ -552,8 +550,8 @@
     "packages/omo-senpi/scripts/qa/task-host-e2e-shards-handoff-successors-alt.mjs": ["runAltRootSuccessorScenario"],
     // pre-existing at origin dev 4686e425b5: unused export(s) MOCK_ENTRY, scenarioConfig, requestView, batchTaskStep, heldTaskStep, writeParentScript, handoff, sessionRow, privateHostSocket, supervisorCount and 2 more
     "packages/omo-senpi/scripts/qa/task-host-e2e-shards-handoff-successors-support.mjs": ["MOCK_ENTRY", "scenarioConfig", "requestView", "batchTaskStep", "heldTaskStep", "writeParentScript", "handoff", "sessionRow", "privateHostSocket", "supervisorCount", "nextSockets", "sessionFile"],
-    // pre-existing at origin dev 4686e425b5: unused export(s) taskScript, writeScript, writeHttpModels, captureAtomicWriteFailure, observeRegistrationBeforeEndpoint, crossEndpointHazardPassed, idleGcIndexResumePassed, finishRow
-    "packages/omo-senpi/scripts/qa/task-host-e2e-shards-index-live-support.mjs": ["taskScript", "writeScript", "writeHttpModels", "captureAtomicWriteFailure", "observeRegistrationBeforeEndpoint", "crossEndpointHazardPassed", "idleGcIndexResumePassed", "finishRow"],
+    // pre-existing at origin dev 4686e425b5: unused export(s) taskScript, writeScript, writeHttpModels, captureAtomicWriteFailure, observeRegistrationBeforeEndpoint, idleGcIndexResumePassed, finishRow
+    "packages/omo-senpi/scripts/qa/task-host-e2e-shards-index-live-support.mjs": ["taskScript", "writeScript", "writeHttpModels", "captureAtomicWriteFailure", "observeRegistrationBeforeEndpoint", "idleGcIndexResumePassed", "finishRow"],
     // pre-existing at origin dev 4686e425b5: unused export(s) REATTACH_TAG, requestCount, fail
     "packages/omo-senpi/scripts/qa/task-host-e2e-shards-support.mjs": ["REATTACH_TAG", "requestCount", "fail"],
     // pre-existing at origin dev 4686e425b5: unused export(s) CHILD_PROMPT, hostConfig, spawnScript, holdParent, CHILD_BUSY, CHILD_DONE, TERMINAL_STATUSES, childrenSettled, toolDetails, transcriptSizes and 3 more
@@ -568,8 +566,8 @@
     "packages/omo-senpi/scripts/qa/task-rpc-e2e-helpers.mjs": ["CREDENTIAL_FILES", "digestCredentialFiles", "childSessionJsonlExists", "analyzeRpcRouting", "analyzeSpawn", "eventsMentionSteerAck", "statusSnapshots", "recordRpcChildPids"],
     // pre-existing at origin dev 4686e425b5: unused export(s) runOne
     "packages/omo-senpi/scripts/qa/task-rpc-reconcile-batch.mjs": ["runOne"],
-    // pre-existing at origin dev 4686e425b5: unused export(s) toolResults, runtimeRootDir, taskEventText, buildMessage
-    "packages/omo-senpi/scripts/qa/team-e2e-support.mjs": ["toolResults", "runtimeRootDir", "taskEventText", "buildMessage"],
+    // pre-existing at origin dev 4686e425b5: unused export(s) toolResults, taskEventText, buildMessage
+    "packages/omo-senpi/scripts/qa/team-e2e-support.mjs": ["toolResults", "taskEventText", "buildMessage"],
     // pre-existing at origin dev 4686e425b5: unused export(s) TELEMETRY_OPT_OUT_ENV
     "packages/omo-senpi/scripts/qa/telemetry-opt-out-env.mjs": ["TELEMETRY_OPT_OUT_ENV"],
     // pre-existing at origin dev 4686e425b5: unused export(s) RUNTIME, RUNTIME_ENTRY
@@ -586,8 +584,6 @@
     "packages/omo-senpi/src/components/claim-receipt/classify.ts": ["maskQuotedProse", "splitSentences"],
     // pre-existing at origin dev 4686e425b5: unused export(s) CLAIM_RECEIPT_RUNTIME_ARTIFACT
     "packages/omo-senpi/src/components/claim-receipt/runtime-loader.ts": ["CLAIM_RECEIPT_RUNTIME_ARTIFACT"],
-    // pre-existing at origin dev 4686e425b5: unused export(s) executableName, offlineMessage
-    "packages/omo-senpi/src/components/claude-code/acquire.ts": ["executableName", "offlineMessage"],
     // pre-existing at origin dev 4686e425b5: unused export(s) CLAUDE_CODE_PROVIDER, claudeCodeRuntimeDir, claudeCodeProgressLine
     "packages/omo-senpi/src/components/claude-code/index.ts": ["CLAUDE_CODE_PROVIDER", "claudeCodeRuntimeDir", "claudeCodeProgressLine"],
     // pre-existing at origin dev 4686e425b5: unused export(s) commentCheckerFailureNotice
@@ -608,8 +604,8 @@
     "packages/omo-senpi/src/components/fallback-architect/detection.ts": ["FABLE_FIVE_ID_PREFIX", "isDemotedEmptyToolUse"],
     // pre-existing at origin dev 4686e425b5: unused export(s) TRANSCRIPT_MESSAGE_LIMIT, LOG_WINDOW_MS
     "packages/omo-senpi/src/components/feedback/collect.ts": ["TRANSCRIPT_MESSAGE_LIMIT", "LOG_WINDOW_MS"],
-    // pre-existing at origin dev 4686e425b5: unused export(s) REPORT_RETENTION_DAYS, byteLength
-    "packages/omo-senpi/src/components/feedback/draft.ts": ["REPORT_RETENTION_DAYS", "byteLength"],
+    // pre-existing at origin dev 4686e425b5: unused export(s) REPORT_RETENTION_DAYS
+    "packages/omo-senpi/src/components/feedback/draft.ts": ["REPORT_RETENTION_DAYS"],
     // pre-existing at origin dev 4686e425b5: unused export(s) REPORT_SECTION_IDS, REPORT_KINDS, REPORT_MAX_BYTES, ANONYMOUS_REPORT_MAX_BYTES, REPORT_IDEMPOTENCY_HEADER, REPORT_IDEMPOTENCY_KEY, REPORT_DELETE_TOKEN_HEADER, readCreateReportRequest, createReportResponseSchema, reportListSchema and 1 more
     "packages/omo-senpi/src/components/feedback/fixtures/service-contract/reports.ts": ["REPORT_SECTION_IDS", "REPORT_KINDS", "REPORT_MAX_BYTES", "ANONYMOUS_REPORT_MAX_BYTES", "REPORT_IDEMPOTENCY_HEADER", "REPORT_IDEMPOTENCY_KEY", "REPORT_DELETE_TOKEN_HEADER", "readCreateReportRequest", "createReportResponseSchema", "reportListSchema", "compareReportVersions"],
     // pre-existing at origin dev 4686e425b5: unused export(s) ContractError, isRecord, readBoolean, readTrue, readNullable, HTTP_URL, HOSTNAME, ENVIRONMENT_NAME
@@ -618,8 +614,8 @@
     "packages/omo-senpi/src/components/feedback/index.ts": ["FEEDBACK_UNAVAILABLE"],
     // pre-existing at origin dev 4686e425b5: unused export(s) FEEDBACK_RUNTIME_ARTIFACT, createFeedbackRuntimeLoader
     "packages/omo-senpi/src/components/feedback/runtime-loader.ts": ["FEEDBACK_RUNTIME_ARTIFACT", "createFeedbackRuntimeLoader"],
-    // pre-existing at origin dev 4686e425b5: unused export(s) FEEDBACK_REDACTOR_VERSION, FEEDBACK_IDEMPOTENCY_KEY
-    "packages/omo-senpi/src/components/feedback/submit.ts": ["FEEDBACK_REDACTOR_VERSION", "FEEDBACK_IDEMPOTENCY_KEY"],
+    // pre-existing at origin dev 4686e425b5: unused export(s) FEEDBACK_REDACTOR_VERSION
+    "packages/omo-senpi/src/components/feedback/submit.ts": ["FEEDBACK_REDACTOR_VERSION"],
     // pre-existing at origin dev 4686e425b5: unused export(s) DEFAULT_COMMIT_FOOTER
     "packages/omo-senpi/src/components/git-master/directive.ts": ["DEFAULT_COMMIT_FOOTER"],
     // pre-existing at origin dev 4686e425b5: unused export(s) AdvisorFakeExtensionAPI
@@ -772,8 +768,8 @@
     "packages/omo-senpi/src/components/task/category-unavailable-warning.ts": ["categoryUnavailableText"],
     // pre-existing at origin dev 4686e425b5: unused export(s) admitAdapter
     "packages/omo-senpi/src/components/task/engine.ts": ["admitAdapter"],
-    // pre-existing at origin dev 4686e425b5: unused export(s) livenessDeliveryKeys, livenessDeliveryKeysFromSessionText, livenessContent
-    "packages/omo-senpi/src/components/task/member-liveness.ts": ["livenessDeliveryKeys", "livenessDeliveryKeysFromSessionText", "livenessContent"],
+    // pre-existing at origin dev 4686e425b5: unused export(s) livenessDeliveryKeys, livenessContent
+    "packages/omo-senpi/src/components/task/member-liveness.ts": ["livenessDeliveryKeys", "livenessContent"],
     // pre-existing at origin dev 4686e425b5: unused export(s) INHERITED_SHARD_OWNER, sessionShardIdentity
     "packages/omo-senpi/src/components/task/shard-routing.ts": ["INHERITED_SHARD_OWNER", "sessionShardIdentity"],
     // pre-existing at origin dev 4686e425b5: unused export(s) buildWidgetRows

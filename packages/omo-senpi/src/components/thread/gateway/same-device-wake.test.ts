@@ -72,7 +72,7 @@ describe("the same-device switch", () => {
     const { sender, transport, carried } = setup({ enabled: true, carrier: true })
     const result = await transport.deliver(delivery("t"))
     expect(result.kind === "ok" && result.delivery).toEqual({
-      kind: "queued",
+      kind: "follow_up",
       queue_position: 1,
       waiting_on: { kind: "wake" },
     })
@@ -103,7 +103,7 @@ describe("the same-device switch", () => {
     })
     const result = await transport.deliver(delivery("t"))
     expect(result.kind === "ok" && result.delivery).toEqual({
-      kind: "queued",
+      kind: "follow_up",
       queue_position: 1,
       // The hold carries its own advice (#15457); the delivery itself carries no reopen action, since it is not offline.
       waiting_on: { kind: "hold", next_action: expect.any(String) },
@@ -129,7 +129,7 @@ describe("the same-device switch", () => {
       if (grown) appendFileSync(sessionFile, "{}\n")
       expect(await transport.deliver(delivery("t"))).toMatchObject({
         kind: "ok",
-        delivery: { kind: "queued", waiting_on: { kind: "wake" } },
+        delivery: { kind: "follow_up", waiting_on: { kind: "wake" } },
       })
       expect(await sender.store.woken.list()).toMatchObject([{ durable_id: "t", state: "requested" }])
       expect(carried).toEqual(["t"])
@@ -173,9 +173,9 @@ describe("what a queued row answers", () => {
     if (row === undefined) throw new Error("no row")
     const started = { ...row, state: "admitted" as const, admission_kind: "started", turn_epoch: 1 }
     expect(resultFromRow(started, 1, null, false, false, { kind: "hold", device: "dev-here" })).toMatchObject({
-      delivery: { kind: "queued", waiting_on: { kind: "hold", device: "dev-here" } },
+      delivery: { kind: "follow_up", waiting_on: { kind: "hold", device: "dev-here" } },
     })
-    expect(resultFromRow(started, 1, null, false, false)).toMatchObject({ delivery: { kind: "started" } })
+    expect(resultFromRow(started, 1, null, false, false)).toMatchObject({ delivery: { kind: "new_turn" } })
   })
 
   test("#given a row the engine answered held (a Stop or an interrupted run a peer cannot release, senpi#7014) #when it is answered #then it is queued waiting on a hold, never started", async () => {
@@ -188,7 +188,7 @@ describe("what a queued row answers", () => {
     if (row === undefined) throw new Error("no row")
     const held = { ...row, state: "admitted" as const, admission_kind: "held", turn_epoch: 0 }
     expect(resultFromRow(held, 1, null, false, false)).toMatchObject({
-      delivery: { kind: "queued", queue_position: 1, waiting_on: { kind: "hold" } },
+      delivery: { kind: "follow_up", queue_position: 1, waiting_on: { kind: "hold" } },
     })
   })
 })

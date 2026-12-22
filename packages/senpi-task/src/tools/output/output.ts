@@ -5,6 +5,7 @@ import type { Static } from "typebox"
 
 import { shouldNotifyStatus } from "../../completion/routing"
 import type { ListScope, ListedTask } from "../../manager"
+import { inSession } from "../../manager/manager-helpers"
 import { resolveTaskTarget, taskReferenceLabel } from "../../manager/task-target"
 import type { TaskRecord } from "../../state"
 import { hostLivenessText } from "../../state/host-liveness"
@@ -60,8 +61,12 @@ export function runTaskOutput(
   if (idOrName === undefined)
     return Promise.resolve(invalidArguments("Provide task_id or name to identify the child task."))
 
-  const candidates = scopedCandidates(deps.manager.list.bind(deps.manager), callerSessionId)
-  const record = resolveTaskTarget(candidates, idOrName, callerSessionId)
+  // An exact-id hit on a record this session owns needs no store enumeration: resolve it directly
+  // and only enumerate for name resolution, misses, and foreign ids (whose not-found reply lists
+  // the session's known tasks). The direct record carries the same live projection list() builds.
+  const direct = exactRecord(deps.manager, params.task_id, callerSessionId)
+  const candidates = direct === undefined ? scopedCandidates(deps.manager.list.bind(deps.manager), callerSessionId) : []
+  const record = direct ?? resolveTaskTarget(candidates, idOrName, callerSessionId)
   if (record === undefined) return Promise.resolve(notFound(candidates, idOrName))
 
   const mode = params.mode ?? "status"
@@ -156,6 +161,19 @@ function scopedCandidates(
 ): readonly TaskRecord[] {
   if (callerSessionId === undefined) return []
   return list({ scope: "parent-session", session_id: callerSessionId }).map((entry) => entry.record)
+}
+
+// The exact-id fast path: the record the store returns for this id, only when it really is that id
+// and this caller owns it (parent or root session, the same scope list() filters by). Anything else
+// (foreign, missing, or no caller) returns undefined so the enumerating path decides visibility.
+function exactRecord(
+  manager: TaskOutputDeps["manager"],
+  taskId: string | undefined,
+  callerSessionId: string | undefined,
+): TaskRecord | undefined {
+  if (taskId === undefined || callerSessionId === undefined) return undefined
+  const record = manager.get(taskId)
+  return record !== undefined && record.task_id === taskId && inSession(record, callerSessionId) ? record : undefined
 }
 
 // Session-level runner notices ride the status view: one line each, after the record facts, so a

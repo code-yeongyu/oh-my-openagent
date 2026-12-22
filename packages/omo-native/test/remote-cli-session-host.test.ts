@@ -21,6 +21,20 @@ import {
 
 useRemoteCliCleanup()
 
+function observeUnits(local?: LocalStatus) {
+  let reads = 0
+  const coldWake: ColdWake = {
+    install: async () => ({ kind: "installed", serviceRestarted: false }),
+    uninstall: async () => ({ kind: "removed", serviceRestarted: false }),
+    status: async () => {
+      reads++
+      return local
+    },
+    retireLegacyAgent: async () => ({ kind: "absent" as const }),
+  }
+  return { coldWake, reads: () => reads }
+}
+
 // omo#13594: the cold-wake unit follows the device's remote-sessions switch. It is installed or removed only after the
 // verb succeeded and its connection is closed, and a cold wake that fails is a notice, never the verb's outcome.
 describe("omo remote and the cold-wake unit", () => {
@@ -52,6 +66,7 @@ describe("omo remote and the cold-wake unit", () => {
       install: async () => ({ kind: "failed", step: "service_restart", detail: "Failed to restart" }),
       uninstall: async () => ({ kind: "removed", serviceRestarted: false }),
       status: async () => undefined,
+      retireLegacyAgent: async () => ({ kind: "absent" as const }),
     }
     const { code, out, err } = await run(["enable", "--json"], undefined, SIGNED_IN, testBootstrap(), {
       coldWake: failing,
@@ -98,6 +113,37 @@ describe("omo remote enable: the one command after sign-in", () => {
     expect([code, installs, coldWake]).toEqual([REMOTE_EXIT.unavailable, 0, []])
   })
 
+  // #17143: only an accepted status result can display local service-manager information.
+  for (const flags of [[], ["--json"]]) {
+    test(`status ${flags[0] ?? "in human mode"} avoids unit reads on account and service refusals`, async () => {
+      const units = observeUnits()
+      const stateDir = privateDir()
+      for (const account of [
+        { exitCode: 0, stdout: '{"signedIn":false}' },
+        { exitCode: 7, stdout: '{"keychain":"locked"}' },
+        { exitCode: 9, stdout: '{"error":"store-unavailable"}' },
+        SIGNED_IN,
+      ]) {
+        const result = await run(["status", ...flags], stateDir, account, testBootstrap(), { coldWake: units.coldWake })
+        expect(result.code).toBe(REMOTE_EXIT.unavailable)
+        expect(units.reads()).toBe(0)
+      }
+    })
+  }
+
+  test("concurrent status and device reads ask for units only on the successful status", async () => {
+    const units = observeUnits()
+    const owner = await startFakeOwner({ stateDir: privateDir(), world: defaultWorld() })
+    owners.push(owner)
+    const results = await Promise.all(
+      ["devices", "status"].map((verb) =>
+        run([verb, "--json"], owner.stateDir, SIGNED_IN, testBootstrap(), { coldWake: units.coldWake }),
+      ),
+    )
+    expect(results.map(({ code }) => code)).toEqual([REMOTE_EXIT.ok, REMOTE_EXIT.ok])
+    expect(units.reads()).toBe(1)
+  })
+
   test("status --json carries the local units the service manager reports, beside the service's own status", async () => {
     const local: LocalStatus = {
       session_host: { unit: "omo-session-host.service", state: "running", enabled: true, pinned: true },
@@ -105,14 +151,12 @@ describe("omo remote enable: the one command after sign-in", () => {
       cold_wake_entry: true,
       agent_dir: AGENT_DIR,
     }
-    const coldWake: ColdWake = {
-      install: async () => ({ kind: "installed", serviceRestarted: false }),
-      uninstall: async () => ({ kind: "removed", serviceRestarted: false }),
-      status: async () => local,
-    }
+    const { coldWake, reads } = observeUnits(local)
     const json = await run(["status", "--json"], undefined, SIGNED_IN, testBootstrap(), { coldWake })
+    expect(reads()).toBe(1)
     expect(JSON.parse(json.out.join(""))).toEqual({ ...defaultWorld().status, service_version: "1.4.0", local })
     const human = await run(["status"], undefined, SIGNED_IN, testBootstrap(), { coldWake })
+    expect(reads()).toBe(2)
     expect(human.out.some((line) => line.startsWith("Session host") && line.includes("pinned"))).toBe(true)
   })
 })

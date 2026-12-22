@@ -23,10 +23,7 @@ export type LedgerAnswer =
       readonly limit?: number
     }
 
-type LedgerStore = Pick<
-  ExtensionFacade,
-  "threadOpener" | "recordThreadCreation" | "handOverThread" | "setThreadMetadata"
->
+type LedgerStore = Pick<ExtensionFacade, "handOverThread" | "setThreadMetadata">
 
 const text = (value: unknown): string | undefined => (typeof value === "string" && value.length > 0 ? value : undefined)
 
@@ -68,17 +65,8 @@ export async function applyLedgerChange(store: LedgerStore, change: LedgerChange
       ? { ...set, message: `metadata is ${set.bytes} bytes; the limit is ${set.limit}.` }
       : set
   }
-  const opener = await store.threadOpener(change.created)
-  if (opener?.creator_durable_id === change.to) return { kind: "ok" }
-  if (opener === undefined) {
-    await store.recordThreadCreation({
-      creator_durable_id: change.to,
-      created_durable_id: change.created,
-      ...(change.to_device === undefined ? {} : { creator_device: change.to_device }),
-    })
-    return { kind: "ok" }
-  }
   return await store.handOverThread({
+    replica: true,
     created_durable_id: change.created,
     from_durable_id: change.from,
     to_durable_id: change.to,

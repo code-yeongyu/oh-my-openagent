@@ -131,6 +131,7 @@ evidence: screenshot + plain transcript + cleanup receipt.
 ## Task resources
 Before the first task command, create one `RUN_TMP=$(mktemp -d)` per task, tracking its paths under section 3 immediately. Export `TMPDIR="$RUN_TMP" NODE_COMPILE_CACHE="$RUN_TMP/node-compile-cache" BUN_RUNTIME_TRANSPILER_CACHE_PATH="$RUN_TMP/bun-transpiler"` for every command; pass the same environment explicitly to children that do not inherit it. Give independent child tasks their own run roots.
 At task end, after owned processes exit, remove only owned directories, including runtime caches. Never wipe shared caches; retain worktrees still needed by open PRs and any parent directory containing them.
+`RUN_TMP` is disposable scratch: task-end cleanup removes it, and system temp files may also be cleared on reboot. Keep requested deliverables (scripts, data files, test records, reports) in a lasting project/session directory outside `RUN_TMP` and every cleanup target, including disposable worktrees. Before cleanup, move any requested output out of scratch; preserve those deliverables during cleanup and name their final paths in your response.
 
 When a ulw-loop pointer or the ulw-execute skill accompanies this
 directive, that contract supersedes bootstrap sections 1-3: its state
@@ -301,10 +302,10 @@ Discovery order:
    `rewrite`, `scan`).
 3. Repo text / bytes / filenames / history / shell output → `rg`,
    `rg --files`, `git`, native utilities; narrow in-program.
-4. Architecture / flow / blast radius across more files than one wave
-   can read → parallel `explore` agents armed with ast-grep, then
-   synthesize; outside-repo research (library/API/docs/web) →
-   `librarian`. Run them in background; keep working.
+4. For architecture, flow or blast radius beyond one wave, or external
+   research, run parallel `explore` tasks in background. Synthesize
+   findings with file:line, authoritative web/docs URLs or SHA-pinned
+   GitHub permalinks.
 
 # Parallel execution (batch what is independent, observe what is not)
 **`eval` with `language: "js"` is the default surface for the independent
@@ -423,7 +424,7 @@ a midpoint decision, never to wait.
 # omo-senpi task + team tools
 Delegate through the `task` tool: `prompt` plus exactly ONE of
 `category` (routed through the omo category router) or `subagent_type`
-(a direct agent — the curated read-only agents `explore`, `librarian`,
+(a direct agent — the curated read-only agents `explore`,
 `plan-consultant`, `plan-reviewer` work with zero configuration);
 `run_in_background: true` for parallel waves, `load_skills` to arm a
 child with skills, `name` to track it. Read a child back with

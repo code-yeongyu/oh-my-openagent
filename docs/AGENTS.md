@@ -33,6 +33,7 @@
 | Feature-by-feature reference | [docs/reference/features.md](reference/features.md) |
 | CLI command reference | [docs/reference/cli.md](reference/cli.md) |
 | Install contract for programs that ship omo: the receipt, installer inputs, `omo update` outcomes | [docs/reference/omo-install-contract.md](reference/omo-install-contract.md) |
+| The omo home: `OMO_HOME` / `--omo-home` relocate everything under `~/.omo` (apps that bundle omo) | [docs/reference/omo-home.md](reference/omo-home.md) |
 | Engine hosts per session, `omo daemon`, migration and rollback | [docs/reference/omo-daemon.md](reference/omo-daemon.md) |
 | `omo thread` CLI and thread SDK for scripts and connectors (JSON shapes, exit codes) | [docs/reference/omo-thread.md](reference/omo-thread.md) |
 | `omo remote`: sessions on your other devices (verbs, states, command outcomes, device service install) | [docs/reference/remote-sessions.md](reference/remote-sessions.md) |
@@ -84,7 +85,7 @@ docs/
 
 ## CONVENTIONS
 
-- **CI matrix:** pull requests run the Linux checks only; every push to `dev` runs macOS and Windows too, and a red `dev` run is reverted automatically (`auto-revert.yml`).
+- **CI matrix:** pull requests run the Linux checks only, unless they touch platform-sensitive code (#16456); every push to `dev` runs macOS and Windows too, and a red `dev` run is reverted automatically (`auto-revert.yml`).
 - **User-facing language only in `guide/` and `reference/`.** No `OmO` internal jargon without explanation.
 - **Path links** use the `file://` scheme so OpenCode renders them in TUI. Use absolute paths.
 - **No HTML.** Markdown only. No `<details>` / `<summary>` (causes rendering issues in some terminals).
@@ -96,4 +97,4 @@ docs/
 
 - Never add a doc to `guide/` or `reference/` without a `WHERE TO LOOK` entry above.
 - Never paste agent-facing system prompts here. Those live in [`packages/omo-opencode/src/agents/`](../packages/omo-opencode/src/agents/) or [`packages/skills-loader-core/src/features/builtin-skills/`](../packages/skills-loader-core/src/features/builtin-skills/).
-- Never document changing config keys without also updating [`packages/omo-opencode/src/config/schema/`](../packages/omo-opencode/src/config/schema/) and re-running `bun run build:schema`.
+- Never document changing config keys without also updating [`packages/omo-opencode/src/config/schema/`](../packages/omo-opencode/src/config/schema/) and checking the generated schema with `bun run build:schema` (it writes `dist/`; never commit `assets/*.schema.json`, only the release writes them, #13256).

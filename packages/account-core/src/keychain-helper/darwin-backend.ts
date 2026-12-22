@@ -6,8 +6,9 @@ import { type HelperAccess, resolveHelperAccess } from "./access"
 import { type ApprovalCache, processApprovalCache } from "./approval-cache"
 import { ACL_DENIAL_MESSAGE, HelperReadError, readThroughHelper, type Row8bChoice } from "./darwin-read"
 import { lockedDarwinStore, type LockedDarwinStore } from "./darwin-store"
+import { type DedicatedStoreState, dedicatedStoreUnreadable } from "./dedicated-store"
 import type { HelperLease } from "./client"
-import { bundleCandidates, machineCandidates } from "./location"
+import { storeCandidates } from "./location"
 import { type MarkerProbe, probeOwnerMarker } from "./owner-marker"
 import { keychainProcessState } from "./process-state"
 import { promptLockAt } from "./prompt-lock"
@@ -41,7 +42,12 @@ export const helperAccess = (port: string): Promise<HelperAccess> =>
   sharedHelperAccess(() => {
     const { entryCandidates } = keychainProcessState()
     return resolveHelperAccess(
-      [...entryCandidates, ...bundleCandidates(import.meta.url), ...machineCandidates(userHomeDir())],
+      storeCandidates({
+        registered: entryCandidates,
+        moduleUrl: import.meta.url,
+        execPath: process.execPath,
+        home: userHomeDir(),
+      }),
       { port },
     )
   })
@@ -85,8 +91,8 @@ export type KeychainHelperOptions = {
   readonly cache?: ApprovalCache
   readonly handOff?: () => Promise<boolean>
   readonly noDialog?: boolean
-  /** Whether OmO's own keychain is active (#13116); defaults to the marker under this user's home. */
-  readonly dedicatedStore?: () => boolean
+  /** Where OmO's own keychain stands (#13116); defaults to the folder and marker under this user's home. */
+  readonly dedicatedStore?: () => DedicatedStoreState
 }
 
 export type DarwinBackend = {
@@ -148,6 +154,10 @@ export function createDarwinBackend(options: {
 }
 
 const NO_LOGIN_KEYCHAIN = "OmO's own keychain is active; omo does not touch the login keychain."
+
+/** #17315: an active store this user cannot read is refused before any helper call, never read as signed out. */
+export const dedicatedStoreUnreadableError = (): DedicatedStoreError =>
+  new DedicatedStoreError(dedicatedStoreUnreadable())
 
 /** r2 finding 1: with OmO's own keychain active there is no helper-less path, so a missing helper is a hard error. */
 export const dedicatedHelperMissing = (): DedicatedStoreError =>

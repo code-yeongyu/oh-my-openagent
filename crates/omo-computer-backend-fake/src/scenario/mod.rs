@@ -23,15 +23,34 @@ pub use additions::{
 };
 pub use events::{DisplaysChange, EpochEvent, EpochReason, IdentityChange};
 pub use invalid::{field_names, InvalidKind, ScenarioInvalid};
-pub use session_timeline::{state_at, SessionMark};
 pub use records::{
     DelayMs, FakeAxNode, FakeDisplay, FakeMenuNode, FakeWindow, FocusRead, FocusRecordKind,
     FocusRecordOutcome, RemoteForwarding, ScriptedFailure, ScriptedHit, TimedUserInput,
     UserInputKind, UserPress, WindowIdentityScript,
 };
+pub use session_timeline::{state_at, SessionMark};
 
 use crate::method::FakeMethod;
 use crate::persona::Persona;
+
+#[derive(Debug, Clone, Default, PartialEq, Deserialize)]
+#[serde(default, deny_unknown_fields)]
+pub struct ForegroundScript {
+    pub spaces: BTreeMap<String, String>,
+    pub window_spaces: BTreeMap<String, String>,
+    pub ignore_space_switch: bool,
+    pub user_move: Option<SpaceChange>,
+    /// Fake-clock milliseconds each `enter` costs, in order; missing entries cost 0.
+    pub enter_delay_ms: Vec<u64>,
+}
+
+#[derive(Debug, Clone, PartialEq, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct SpaceChange {
+    pub t_ms: u64,
+    pub display: String,
+    pub space: String,
+}
 
 /// One parsed scenario: the imported fields first, then the fields the v3 rows add.
 #[derive(Debug, Clone, Default, PartialEq, Deserialize)]
@@ -51,6 +70,7 @@ pub struct FakeScenario {
     /// last one after that.
     pub ax_versions: BTreeMap<String, Vec<FakeAxNode>>,
     pub cursor: Option<Point>,
+    pub reduced_motion: bool,
     /// Fake-clock milliseconds a call costs before it runs.
     pub delay_ms: DelayMs,
     pub displays_change: Option<DisplaysChange>,
@@ -59,6 +79,7 @@ pub struct FakeScenario {
     pub fail_next: Vec<ScriptedFailure>,
     pub focus_reads: Vec<FocusRead>,
     pub focus_record_effects: BTreeMap<FocusRecordKind, Vec<FocusRecordOutcome>>,
+    pub foreground: ForegroundScript,
     pub frontmost_pid: Option<u32>,
     pub hit_at: Vec<ScriptedHit>,
     pub identity: BTreeMap<String, WindowIdentityScript>,
@@ -85,12 +106,15 @@ pub struct FakeScenario {
     /// `false` scripts a host without a presence surface; absent has one.
     pub presence_surface: Option<bool>,
     pub preview_subscribed: bool,
-    /// Pids of the engine's own chain (terminal, host, engine).
+    /// Pids of the engine's own chain in the fake's world, in order (terminal, host, engine):
+    /// the guard's self set over the fake. Empty: no scripted window is the engine's own.
     pub self_set: Vec<u32>,
     /// Frame-verb results per window: kept axes and immovable windows.
     pub window_frame_policy: BTreeMap<String, FramePolicy>,
     /// Keys the user holds physically at start.
     pub held_keys: Vec<String>,
+    /// Window ids with a childless viewport and no ambient or input-driven redraw.
+    pub quiet_suspect_windows: Vec<String>,
     pub full_access_preset: bool,
     pub target_exit: Vec<TargetExit>,
     /// Window id -> the session or hand that holds its reservation.

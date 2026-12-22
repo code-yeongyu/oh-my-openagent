@@ -55,7 +55,7 @@ export type SteeringPort = {
   // A cancel that must wait for the child's lost connection: until `stopSettled`, only the cancel ends
   // that run, so no failure the stop itself causes is written over it.
   stopRequested?(taskId: string): void
-  stopSettled?(taskId: string): void
+  stopSettled?(taskId: string, confirmedOwner: string | undefined): void
   // A reopened child handed back parked runs nowhere: no epoch of it keeps a lane slot.
   releaseTaskLeases?(taskId: string): void
   // How long a running child's abort may hold a cancel or interrupt before it moves on (omo#9791).

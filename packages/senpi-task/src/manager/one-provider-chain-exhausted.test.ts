@@ -27,7 +27,7 @@ describe("a one-provider category chain whose every rung is usage-limited (omo#9
     async (step) => {
       // given / when
       const { record, world: settled } = await runCategoryChild({
-        category: "ultrabrain",
+        category: "deep",
         chain: RUNGS,
         scripts: limited(step),
       })

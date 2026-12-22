@@ -115,37 +115,37 @@ describe("dead-chain category disabling", () => {
     })
   })
 
-  describe("#given a registry without any of writing's Claude models", () => {
-    test("#when writing resolves #then it is unavailable and unlisted instead of borrowing another family", () => {
+  describe("#given unspecified-high and a restricted registry", () => {
+    test("#when only Sol is available #then the category is unavailable and unlisted", () => {
       // given
       const models = registry([model("chatgpt-subscription", "gpt-6-sol"), model("openai", "gpt-5.6-sol")])
 
       // when
-      const result = resolveCategory("writing", {}, models)
+      const result = resolveCategory("unspecified-high", {}, models)
 
       // then
       expect(result.kind).toBe("model_unavailable")
-      expect(result.availableCategories).not.toContain("writing")
+      expect(result.availableCategories).not.toContain("unspecified-high")
     })
 
-    test("#when only Claude Fable 5.1 is connected #then writing is unavailable because Fable is no longer a writing rung", () => {
+    test("#when only Claude Fable 5.1 is connected #then unspecified-high cannot borrow it", () => {
       // given
       const models = registry([model("anthropic", "claude-fable-5-1"), model("github-copilot", "claude-fable-5.1")])
 
       // when
-      const result = resolveCategory("writing", {}, models)
+      const result = resolveCategory("unspecified-high", {}, models)
 
       // then
       expect(result.kind).toBe("model_unavailable")
-      expect(result.availableCategories).not.toContain("writing")
+      expect(result.availableCategories).not.toContain("unspecified-high")
     })
 
-    test("#when Copilot serves its dotted Opus 5.5 id #then writing resolves on it", () => {
+    test("#when Copilot serves its dotted Opus 5.5 id #then unspecified-high resolves on it", () => {
       // given
       const models = registry([model("github-copilot", "claude-opus-5.5")])
 
       // when
-      const result = resolveCategory("writing", {}, models)
+      const result = resolveCategory("unspecified-high", {}, models)
 
       // then
       expect(result.kind).toBe("resolved")
@@ -155,14 +155,14 @@ describe("dead-chain category disabling", () => {
   describe("#given a gateway-prefixed registry id", () => {
     test("#when the gateway is not a rung provider #then its copy keeps the chain dead", () => {
       // given
-      const models = registry([model("vercel", "openai/gpt-5.6-sol")])
+      const models = registry([model("vercel", "openai/gpt-6.2-astra")])
 
       // when
-      const result = resolveCategory("deep-low", {}, models)
+      const result = resolveCategory("deep", {}, models)
 
       // then
       expect(result.kind).toBe("model_unavailable")
-      expect(result.availableCategories).not.toContain("deep-low")
+      expect(result.availableCategories).not.toContain("deep")
     })
   })
 
@@ -203,8 +203,7 @@ describe("dead-chain category disabling", () => {
       expect(result.kind).toBe("disabled")
       expect(result.availableCategories).toContain("quick")
       expect(result.availableCategories).toContain("visual-engineering")
-      expect(result.availableCategories).not.toContain("deep-low")
-      expect(result.availableCategories).not.toContain("deep-high")
+      expect(result.availableCategories).not.toContain("deep")
     })
 
     test("#when the category is unknown #then the result still returns the gated list", () => {
@@ -215,8 +214,7 @@ describe("dead-chain category disabling", () => {
       expect(result.kind).toBe("not_found")
       expect(result.availableCategories).toContain("visual-engineering")
       expect(result.availableCategories).not.toContain("quick")
-      expect(result.availableCategories).not.toContain("deep-low")
-      expect(result.availableCategories).not.toContain("deep-high")
+      expect(result.availableCategories).not.toContain("deep")
     })
   })
 })

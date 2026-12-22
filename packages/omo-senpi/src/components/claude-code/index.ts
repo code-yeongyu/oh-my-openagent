@@ -1,7 +1,8 @@
 import { existsSync, readFileSync, statSync } from "node:fs"
 import { dirname, join } from "node:path"
 import type { ComponentContext, OmoSenpiComponent, SenpiExtensionAPI } from "../../extension/types"
-import { acquireClaudeCode, cachedExecutablePath, type ClaudeCodeDownloadProgress, type ClaudeCodePin } from "./acquire"
+import type { ClaudeCodeAcquired, ClaudeCodeDownloadProgress } from "./acquire"
+import { cachedExecutablePath, type ClaudeCodePin } from "./executable-path"
 import { findOnPath } from "./find-on-path"
 
 export const CLAUDE_CODE_PROVIDER = "anthropic-subscription"
@@ -22,6 +23,8 @@ export type ClaudeCodeComponentOptions = {
   readonly fetch?: typeof globalThis.fetch
   readonly platform?: NodeJS.Platform
   readonly which?: (command: string) => string | null
+  /** Loads the download path; the #omo-claude-code-runtime sidecar by default. Test seam. */
+  readonly loadAcquire?: () => Promise<Pick<typeof import("./acquire"), "acquireClaudeCode">>
 }
 
 // A standalone binary carries the pin beside its provisioned runtime; an npm install has none and
@@ -66,6 +69,36 @@ export function claudeCodeProgressLine(pin: ClaudeCodePin, progress: ClaudeCodeD
   return `Downloading Claude Code ${pin.claudeCodeVersion ?? pin.version}: ${amount}`
 }
 
+// senpi's awaited `provider_login_start` (senpi#4436), fired before a registered provider's OAuth login runs.
+type ProviderLoginStart = {
+  readonly provider?: unknown
+  readonly signal?: AbortSignal
+  readonly progress?: (message: string) => void
+}
+
+// The login UI has one progress line, so the download notice, the percent lines and a failure all go there.
+function loginTurn(event: ProviderLoginStart): TurnContext {
+  return {
+    ui: {
+      notify: (message) => event.progress?.(message),
+      setStatus: (_key, text) => {
+        if (text !== undefined) event.progress?.(text)
+      },
+    },
+  }
+}
+
+// Stops waiting when the login is cancelled; the single-flight download keeps running for the next caller.
+function untilAborted(work: Promise<void>, signal: AbortSignal | undefined): Promise<void> {
+  if (signal === undefined) return work
+  if (signal.aborted) return Promise.resolve()
+  return new Promise<void>((resolve, reject) => {
+    const onAbort = () => resolve()
+    signal.addEventListener("abort", onAbort, { once: true })
+    work.then(resolve, reject).finally(() => signal.removeEventListener("abort", onAbort))
+  })
+}
+
 function isPreview(payload: unknown): boolean {
   return typeof payload === "object" && payload !== null && Reflect.get(payload, "preview") === true
 }
@@ -86,31 +119,41 @@ export function createClaudeCodeComponent(options: ClaudeCodeComponentOptions = 
         )
           return Promise.resolve()
         let shownStep = -1
-        settled ??= acquireClaudeCode({
-          pin,
-          cacheRoot: join(runtimeDir, "claude-code"),
-          platform: options.platform,
-          fetch: options.fetch,
-          onDownloadStart: (message) => turn?.ui?.notify?.(message, "info"),
-          onProgress: (progress) => {
-            const step =
-              progress.totalBytes === undefined
-                ? Math.floor(progress.receivedBytes / 10_485_760)
-                : Math.floor((progress.receivedBytes / progress.totalBytes) * 10)
-            if (step === shownStep) return
-            shownStep = step
-            turn?.ui?.setStatus?.(CLAUDE_CODE_STATUS_KEY, claudeCodeProgressLine(pin, progress))
-          },
-        }).then((acquired) => {
-          turn?.ui?.setStatus?.(CLAUDE_CODE_STATUS_KEY, undefined)
-          if (acquired.path === null) {
-            settled = undefined
-            turn?.ui?.notify?.(acquired.error, "error")
-            ctx.logger.warn(acquired.error)
-            return
-          }
-          env.CLAUDE_CODE_EXECUTABLE = acquired.path
-        })
+        const loadAcquire = options.loadAcquire ?? (() => import("#omo-claude-code-runtime"))
+        settled ??= loadAcquire()
+          .then(({ acquireClaudeCode }) =>
+            acquireClaudeCode({
+              pin,
+              cacheRoot: join(runtimeDir, "claude-code"),
+              platform: options.platform,
+              fetch: options.fetch,
+              onDownloadStart: (message) => turn?.ui?.notify?.(message, "info"),
+              onProgress: (progress) => {
+                const step =
+                  progress.totalBytes === undefined
+                    ? Math.floor(progress.receivedBytes / 10_485_760)
+                    : Math.floor((progress.receivedBytes / progress.totalBytes) * 10)
+                if (step === shownStep) return
+                shownStep = step
+                turn?.ui?.setStatus?.(CLAUDE_CODE_STATUS_KEY, claudeCodeProgressLine(pin, progress))
+              },
+            }),
+          )
+          // A sidecar that fails to load reports like a failed download, so the next turn retries.
+          .catch((error: unknown): ClaudeCodeAcquired => ({
+            path: null,
+            error: `Could not load the Claude Code download runtime: ${error instanceof Error ? error.message : String(error)}`,
+          }))
+          .then((acquired) => {
+            turn?.ui?.setStatus?.(CLAUDE_CODE_STATUS_KEY, undefined)
+            if (acquired.path === null) {
+              settled = undefined
+              turn?.ui?.notify?.(acquired.error, "error")
+              ctx.logger.warn(acquired.error)
+              return
+            }
+            env.CLAUDE_CODE_EXECUTABLE = acquired.path
+          })
         return settled
       }
       const onTurn = async (payload: unknown, eventCtx: unknown): Promise<undefined> => {
@@ -124,6 +167,14 @@ export function createClaudeCodeComponent(options: ClaudeCodeComponentOptions = 
       // A turn an extension starts (sendMessage triggerTurn) skips `input` and reaches before_agent_start.
       pi.on("input", onTurn)
       pi.on("before_agent_start", onTurn, { previewSafe: true })
+      // A Claude sign-in runs `claude auth login` with no turn before it, so a machine without claude needs the
+      // executable before the login resolves it (oh-my-openagent#12143, dori-web#3945).
+      pi.on("provider_login_start", async (payload: unknown): Promise<undefined> => {
+        const event = payload as ProviderLoginStart
+        if (event.provider !== CLAUDE_CODE_PROVIDER || event.signal?.aborted) return undefined
+        await untilAborted(ensure(loginTurn(event)), event.signal)
+        return undefined
+      })
     },
   }
 }

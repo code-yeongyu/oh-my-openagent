@@ -327,7 +327,7 @@ export const REVIEWED_WRITERS: readonly ReviewedWriter[] = [
   {
     file: "omo-native-prompt.ts",
     fn: "createOmoNativePromptComponent>register>emit",
-    guard: "unless(prompt === undefined || completed.has(inputId))",
+    guard: "unless(prompt === undefined)",
     route: VIA_FAN_IN,
     call: 'options.client.captureEvent("prompt_submitted")',
     reason: THROUGH_FAN_IN,
@@ -432,7 +432,7 @@ export const REVIEWED_WRITERS: readonly ReviewedWriter[] = [
     file: "product-identity.ts",
     fn: "readOrCreateSalt",
     guard: "unless(persisted !== undefined)",
-    call: "mkdirSync(getOmoNativeStateDir())",
+    call: "mkdirSync(dirname(path))",
     reason: IDENTITY_FILES,
   },
   {

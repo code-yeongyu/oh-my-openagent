@@ -1,0 +1,458 @@
+{
+  "version": 1,
+  "models": [
+    {
+      "id": "post-mutation-formatter",
+      "spec": "specs/tla/post-mutation-formatter.tla.ts",
+      "watch": [
+        "packages/omo-senpi/src/components/formatter/formatter.ts",
+        "packages/omo-senpi/src/components/post-mutation/post-mutation.ts",
+        "packages/omo-senpi/src/components/formatter/formatter.test.ts"
+      ],
+      "description": "Preserve newer edits after failed formatter rollback and skip no-formatter pre-check I/O"
+    },
+    {
+      "id": "config-migration-lock",
+      "spec": "specs/tla/config-migration-lock.tla.ts",
+      "watch": [
+        "packages/omo-config-core/src/migration/lock.ts",
+        "packages/omo-config-core/src/migration/types.ts",
+        "packages/omo-config-core/src/migration/lock.test.ts",
+        "packages/omo-config-core/src/migration/lock-release-race.test.ts"
+      ],
+      "description": "Mutation-guarded migration lock acquisition, takeover and late-release safety"
+    },
+    {
+      "id": "omo-native-bun-runtime",
+      "spec": "specs/tla/omo-native-bun-runtime.tla.ts",
+      "watch": [
+        "packages/omo-native/bin/lib/bun-runtime.js",
+        "packages/omo-native/test/bun-runtime-decision.test.ts"
+      ],
+      "description": "Native Bun version selection, explicit overrides, old-Bun refusal and one-way Node fallback"
+    },
+    {
+      "id": "omo-native-child",
+      "spec": "specs/tla/omo-native-child.tla.ts",
+      "watch": [
+        "packages/omo-native/bin/lib/child-process.js",
+        "packages/omo-native/bin/lib/launcher.js",
+        "packages/omo-native/bin/lib/bun-runtime.js",
+        "packages/omo-native/test/child-process-signal.test.ts",
+        "packages/omo-native/test/child-process-before-signal-exit.test.ts"
+      ],
+      "description": "Async child signal forwarding, grace ownership and single settlement across pipe drain"
+    },
+    {
+      "id": "omo-native-drain",
+      "spec": "specs/tla/omo-native-drain.tla.ts",
+      "watch": [
+        "packages/omo-native/bin/lib/daemon.js",
+        "packages/omo-native/bin/lib/daemon-args.js",
+        "packages/omo-native/bin/lib/daemon-operations.js",
+        "packages/omo-native/bin/lib/daemon-status.js",
+        "packages/omo-native/bin/lib/daemon-stop-budget.js",
+        "packages/omo-native/test/daemon-drain-inventory.test.ts",
+        "packages/omo-native/test/daemon-drain-wait.test.ts",
+        "packages/omo-native/test/daemon-operations.test.ts",
+        "packages/omo-native/test/daemon-stop-budget.test.mjs"
+      ],
+      "description": "Stop-all wait target selection, refusal, ownership evidence and bounded polling"
+    },
+    {
+      "id": "workpool-ack-reconcile",
+      "spec": "specs/tla/workpool-ack-reconcile.tla.ts",
+      "watch": [
+        "packages/delegate-core/**/*.ts",
+        "packages/boulder-state/**/*.ts",
+        "packages/senpi-task/src/manager/workpool-admission.ts",
+        "packages/senpi-task/src/workpool/engine.ts",
+        "packages/senpi-task/src/workpool/aggregate.ts",
+        "packages/senpi-task/src/workpool/dispatcher.ts",
+        "packages/senpi-task/src/workpool/reconcile.ts",
+        "packages/senpi-task/src/workpool/worker-turn.ts",
+        "packages/senpi-task/src/workpool/yield.ts"
+      ],
+      "description": "Final workpool offers after refused admission, lost worker acknowledgments and late yields"
+    },
+    {
+      "id": "omo-native-versioned-install",
+      "spec": "specs/tla/omo-native-versioned-install.tla.ts",
+      "watch": [
+        "packages/omo-native/bin/lib/versioned-install.js",
+        "packages/omo-native/bin/lib/versioned-leftovers.js",
+        "packages/omo-native/bin/lib/bun-runtime.js",
+        "packages/omo-native/bin/lib/path-omo.js",
+        "packages/omo-native/bin/lib/install-calls.js",
+        "packages/omo-native/test/self-update-versioned-install.test.ts",
+        "packages/omo-native/test/install-cancellation-publish.test.ts"
+      ],
+      "description": "Single-writer Bun version staging, verified adoption, cancellation, rollback retention and final launcher check"
+    },
+    {
+      "id": "omo-native-flat-adoption",
+      "spec": "specs/tla/omo-native-flat-adoption.tla.ts",
+      "watch": [
+        "packages/omo-native/bin/lib/agent-dir.js",
+        "packages/omo-native/bin/lib/launcher.js",
+        "packages/omo-native/compile-entry.ts",
+        "packages/omo-native/test/agent-dir.test.ts",
+        "packages/omo-native/test/launcher.test.ts",
+        "packages/omo-native/test/compile-entry.test.ts"
+      ],
+      "description": "Two Native launches, one-time flat settings adoption, backup, repair and marker ordering"
+    },
+    {
+      "id": "remote-watch-stop",
+      "spec": "specs/tla/remote-watch-stop.tla.ts",
+      "watch": [
+        "packages/omo-senpi/src/components/thread/remote/remote-watch.ts",
+        "packages/omo-senpi/src/components/thread/remote/session-state.ts",
+        "packages/omo-senpi/src/components/thread/remote/watch-queue.ts"
+      ],
+      "description": "Suppress callbacks, reads and late replacement errors after a watch stops"
+    },
+    {
+      "id": "remote-watch-shared",
+      "spec": "specs/tla/remote-watch-shared.tla.ts",
+      "watch": [
+        "packages/omo-senpi/src/components/thread/remote/remote-watch.ts",
+        "packages/omo-senpi/src/components/thread/remote/session-state.ts",
+        "packages/omo-senpi/src/components/thread/remote/attach-pool.ts",
+        "packages/omo-senpi/src/components/remote/port/device-service.ts"
+      ],
+      "description": "Preserve the other watch and balance pooled holds through recovery and stop"
+    },
+    {
+      "id": "remote-watch-detach",
+      "spec": "specs/tla/remote-watch-detach.tla.ts",
+      "watch": [
+        "packages/omo-senpi/src/components/thread/remote/remote-watch.ts",
+        "packages/omo-senpi/src/components/thread/remote/attach-pool.ts",
+        "packages/omo-senpi/src/components/thread/remote/watch-queue.ts",
+        "packages/device-service-core/src/remote-attach.ts"
+      ],
+      "description": "Release stopped listeners without losing live or late end notifications on a shared detach promise"
+    },
+    {
+      "id": "remote-watch-backlog",
+      "spec": "specs/tla/remote-watch-backlog.tla.ts",
+      "watch": [
+        "packages/omo-senpi/src/components/thread/remote/watch-queue.ts",
+        "packages/omo-senpi/src/components/thread/remote/remote-watch.ts",
+        "packages/omo-senpi/src/components/thread/remote/session-state.ts"
+      ],
+      "description": "Coalesce forced reads across three overflow batches while retaining a queued end or snapshot"
+    },
+    {
+      "id": "attach-history",
+      "spec": "specs/tla/attach-history.tla.ts",
+      "watch": [
+        "packages/device-service-core/src/remote-attach.ts",
+        "packages/omo-senpi/src/components/thread/remote/remote-watch.ts",
+        "packages/omo-senpi/src/components/thread/remote/session-state.ts"
+      ],
+      "description": "Keep the snapshot at the front of bounded history so a late watch can position its sequence cursor"
+    },
+    {
+      "id": "remote-watch-boundary",
+      "spec": "specs/tla/remote-watch-boundary.tla.ts",
+      "watch": [
+        "packages/omo-senpi/src/components/thread/remote/watch-queue.ts",
+        "packages/omo-senpi/src/components/thread/remote/remote-watch.ts",
+        "packages/omo-senpi/src/components/thread/remote/session-state.ts"
+      ],
+      "description": "Apply each replacement snapshot before its status even when sequence numbers repeat"
+    },
+    {
+      "id": "remote-watch-compaction",
+      "spec": "specs/tla/remote-watch-compaction.tla.ts",
+      "watch": [
+        "packages/omo-senpi/src/components/thread/remote/watch-queue.ts",
+        "packages/omo-senpi/src/components/thread/remote/remote-watch.ts",
+        "packages/omo-senpi/src/components/thread/remote/session-state.ts"
+      ],
+      "description": "Preserve snapshot order and cover every loss when status and control items compete across overflows"
+    },
+    {
+      "id": "omo-native-setup",
+      "spec": "specs/tla/omo-native-setup.tla.ts",
+      "watch": [
+        "packages/omo-native/bin/lib/setup-stream.js",
+        "packages/omo-native/bin/lib/install-setup-calls.js",
+        "packages/omo-native/bin/lib/install-abort.js",
+        "packages/omo-native/bin/lib/setup-providers-import.js",
+        "packages/omo-native/bin/lib/setup-model-choices-import.js",
+        "packages/omo-native/test/install-setup-progress.test.ts",
+        "packages/omo-native/test/install-calls.test.ts",
+        "packages/omo-native/test/install-cancellation.test.ts",
+        "packages/omo-native/test/install-cancellation-publish.test.ts",
+        "packages/omo-native/test/setup-stream.test.ts",
+        "packages/omo-native/test/setup-model-choices.test.ts",
+        "packages/omo-native/test/setup-opencode-providers.test.ts"
+      ],
+      "description": "Provider consent, dependent choice replanning and per-call setup progress"
+    },
+    {
+      "id": "remote-watch-recovery",
+      "spec": "specs/tla/remote-watch-recovery.tla.ts",
+      "watch": [
+        "packages/omo-senpi/src/components/thread/remote/remote-watch.ts",
+        "packages/omo-senpi/src/components/thread/remote/session-state.ts",
+        "packages/omo-senpi/src/components/thread/remote/watch-queue.ts",
+        "packages/omo-senpi/src/components/thread/remote/attach-pool.ts"
+      ],
+      "description": "Let a queued detach own recovery when a state read fails on the same attach"
+    },
+    {
+      "id": "remote-watch-relocation",
+      "spec": "specs/tla/remote-watch-relocation.tla.ts",
+      "watch": [
+        "packages/omo-senpi/src/components/thread/remote/remote-watch.ts",
+        "packages/omo-senpi/src/components/thread/remote/session-state.ts"
+      ],
+      "description": "Carry the departure reason through retries and mark only the first successful resync as restarted"
+    },
+    {
+      "id": "wake-fence",
+      "spec": "specs/tla/wake-fence.tla.ts",
+      "watch": [
+        "packages/omo-senpi/src/components/thread/gateway/store-worker.ts",
+        "packages/omo-senpi/src/components/thread/gateway/woken-types.ts",
+        "packages/omo-senpi/src/components/thread/gateway/store-woken-facade.ts",
+        "packages/omo-senpi/src/components/thread/wake/carrier.ts",
+        "packages/omo-senpi/src/components/thread/wake/session-holder.ts",
+        "packages/omo-senpi/src/components/thread/component.ts"
+      ],
+      "description": "Reject stale writes across wake releases, retry exhaustion and row recreation"
+    },
+    {
+      "id": "wake-probe",
+      "spec": "specs/tla/wake-probe.tla.ts",
+      "watch": [
+        "packages/omo-senpi/src/components/thread/gateway/store-worker.ts",
+        "packages/omo-senpi/src/components/thread/gateway/woken-types.ts",
+        "packages/omo-senpi/src/components/thread/gateway/store-woken-facade.ts",
+        "packages/omo-senpi/src/components/thread/wake/carrier.ts",
+        "packages/omo-senpi/src/components/thread/wake/session-holder.ts",
+        "packages/omo-senpi/src/components/thread/component.ts"
+      ],
+      "description": "Recheck the lease phase, generation and expiry when a delayed takeover probe commits"
+    },
+    {
+      "id": "omo-native-rollback",
+      "spec": "specs/tla/omo-native-rollback.tla.ts",
+      "watch": [
+        "packages/omo-native/bin/lib/daemon.js",
+        "packages/omo-native/bin/lib/daemon-args.js",
+        "packages/omo-native/bin/lib/daemon-operations.js",
+        "packages/omo-native/bin/lib/daemon-rollback.js",
+        "packages/omo-native/compiled-rollback.ts",
+        "packages/omo-native/test/daemon-rollback.test.ts",
+        "packages/omo-native/test/daemon-rollback-options.test.ts",
+        "packages/omo-senpi/src/extension/rollback-migrate-runtime.ts",
+        "packages/senpi-task/src/store/rollback-migrate.ts",
+        "packages/senpi-task/src/store/rollback-migrate.test.ts"
+      ],
+      "description": "Rollback coverage, cross-store socket preflight and dry-run migration"
+    },
+    {
+      "id": "thread-handover",
+      "spec": "specs/tla/thread-handover.tla.ts",
+      "watch": [
+        "packages/omo-senpi/src/components/thread/ledger-change.ts",
+        "packages/omo-senpi/src/components/thread/gateway/store-ledger-ops.ts"
+      ],
+      "description": "Serialize competing replica handovers and accept replay of the committed target"
+    },
+    {
+      "id": "task-auto-mode",
+      "spec": "specs/tla/task-auto-mode.tla.ts",
+      "watch": [
+        "packages/senpi-task/src/manager/execution-mode.ts",
+        "packages/senpi-task/src/manager/manager.ts",
+        "packages/omo-senpi/src/components/task/host-execution-mode.ts",
+        "packages/omo-senpi/src/components/task/host-prewarm.ts",
+        "packages/omo-senpi/src/components/task/store-admission.ts"
+      ],
+      "description": "Join an overlapping host pre-warm before committing the session's automatic execution mode"
+    },
+    {
+      "id": "task-steering-combined",
+      "spec": "specs/tla/task-steering-combined.tla.ts",
+      "watch": [
+        "packages/senpi-task/src/steering/engine.ts",
+        "packages/senpi-task/src/steering/pending-steering.ts",
+        "packages/senpi-task/src/steering/stale-run.ts",
+        "packages/senpi-task/src/state/run-fence.ts",
+        "packages/senpi-task/src/steering/revive*.ts"
+      ],
+      "description": "Steering admission, host detachment and FIFO delivery across reattachment and task revival"
+    },
+    {
+      "id": "task-isolation-combined",
+      "spec": "specs/tla/task-isolation-combined.tla.ts",
+      "watch": [
+        "packages/senpi-task/src/manager/manager.ts",
+        "packages/senpi-task/src/manager/manager-outcome.ts",
+        "packages/senpi-task/src/manager/isolation-wiring.ts",
+        "packages/senpi-task/src/manager/launch-fence.ts",
+        "packages/senpi-task/src/isolation/settle.ts",
+        "packages/senpi-task/src/isolation/salvage.ts",
+        "packages/senpi-task/src/steering/cancel*.ts"
+      ],
+      "description": "Cancellation, merge handoff, workspace disposal and terminal receipts for an isolated task"
+    },
+    {
+      "id": "memory-subscription-stream",
+      "spec": "specs/tla/memory-subscription-stream.tla.ts",
+      "watch": [
+        "packages/memory-core/src/sync/engine/engine.ts",
+        "packages/memory-core/src/sync/engine/stream-state.ts",
+        "packages/memory-core/src/sync/engine/engine-timers.ts",
+        "packages/memory-core/src/sync/engine/adapters/http-transport.ts"
+      ],
+      "description": "Initial memory pulls on restart and remote edits between the first pull and event subscription"
+    },
+    {
+      "id": "lsp-daemon-lock",
+      "spec": "specs/tla/lsp-daemon-lock.tla.ts",
+      "watch": [
+        "packages/lsp-daemon/src/lock.ts",
+        "packages/lsp-daemon/test/lock.test.ts"
+      ],
+      "description": "Atomic lock publication, single-owner acquisition and identity-safe release"
+    },
+    {
+      "id": "team-tasklist-update",
+      "spec": "specs/tla/team-tasklist-update.tla.ts",
+      "watch": [
+        "packages/team-core/src/team-tasklist/update.ts",
+        "packages/team-core/src/team-tasklist/update.test.ts",
+        "packages/team-core/src/team-tasklist/claim.ts"
+      ],
+      "description": "Serialize task status read-validate-write transitions so deletion cannot be followed by a stale resurrection"
+    },
+    {
+      "id": "team-lock-publish",
+      "spec": "specs/tla/team-lock-publish.tla.ts",
+      "watch": [
+        "packages/team-core/src/team-state-store/lock-publish.ts",
+        "packages/team-core/src/team-state-store/lock-record.ts",
+        "packages/team-core/src/team-state-store/locks.ts",
+        "packages/team-core/src/team-state-store/locks.test.ts",
+        "packages/team-core/src/team-state-store/locks-exclusion.test.ts"
+      ],
+      "description": "Atomic lock-record publication and minimum grace before reclaiming malformed records"
+    },
+    {
+      "id": "omo-native-launch-dispatch",
+      "spec": "specs/tla/omo-native-launch-dispatch.tla.ts",
+      "watch": [
+        "packages/omo-native/bin/lib/launcher.js",
+        "packages/omo-native/bin/lib/host-status-args.js",
+        "packages/omo-native/test/launcher.test.ts"
+      ],
+      "description": "Native launcher route selection keeps command-only handlers lazy: interactive and one-shot engine routes load none, other routes load only their handler"
+    },
+    {
+      "id": "memory-run-wait",
+      "spec": "specs/tla/memory-run-wait.tla.ts",
+      "watch": [
+        "packages/omo-senpi/src/components/memory/worker/run-sentinel.ts",
+        "packages/omo-senpi/src/components/memory/worker/run-sentinel.test.ts",
+        "packages/omo-senpi/src/components/memory/worker/ledger-deadline-reader.ts",
+        "packages/omo-senpi/src/components/memory/worker/ledger-deadline-reader.test.ts"
+      ],
+      "description": "Queued memory run wait: event-driven outcome publication, bounded recheck, ledger stat short-circuit, dynamic deadline, cancellation and timeout cleanup"
+    },
+    {
+      "id": "team-pending-ack-scan",
+      "spec": "specs/tla/team-pending-ack-scan.tla.ts",
+      "watch": [
+        "packages/senpi-task/src/team/member-extension/session-scan.ts",
+        "packages/senpi-task/src/team/member-extension/self-poller.ts",
+        "packages/senpi-task/src/team/member-extension/session-scan.test.ts",
+        "packages/senpi-task/src/team/member-extension/session-scan-cursor.test.ts",
+        "packages/senpi-task/src/team/member-extension/self-poller-ack-scan.test.ts"
+      ],
+      "description": "Pending team acknowledgement scan: incremental cursor, partial-line boundary, reset on truncation or rotation and multi-ID delivery"
+    },
+    {
+      "id": "computer-windows-lease-verdict",
+      "spec": "specs/tla/computer-windows-lease-verdict.tla.ts",
+      "watch": [
+        "script/qa/computer/pool/windows-lease-verdicts.ts",
+        "script/qa/computer/pool/windows-lease-ledger.ts",
+        "script/qa/computer/pool/windows-lease-ledger.test.ts",
+        "script/qa/computer/probes/hosted-windows-live/lease.tsv",
+        "script/qa/computer/probes/hosted-windows-live/legs-lease.ps1"
+      ],
+      "description": "Capture-exclusion pre-affinity visibility control and lease compare completeness, promotion and drift"
+    },
+    {
+      "id": "computer-session-lock-gate",
+      "spec": "specs/tla/computer-session-lock-gate.tla.ts",
+      "watch": [
+        "crates/senpi-desktop-backend-macos/src/cursor.rs",
+        "crates/senpi-desktop-backend-macos/src/screen.rs",
+        "crates/senpi-desktop-backend-macos/src/backend/capabilities.rs",
+        "crates/senpi-desktop-core/src/backend.rs",
+        "crates/senpi-desktop-core/src/types/display.rs",
+        "crates/senpi-desktop-core/src/protocol_results.rs",
+        "crates/senpi-desktop-safety/src/gate.rs",
+        "crates/senpi-desktop-safety/src/gate/tests.rs",
+        "crates/senpi-desktop-session/src/mutate/admission.rs",
+        "crates/senpi-desktop-session/src/screen_notes.rs",
+        "crates/senpi-desktop-session/src/session.rs",
+        "crates/senpi-desktop-session/src/session/tests.rs",
+        "packages/omo-native/bin/lib/computer-use-doctor.js",
+        "packages/omo-native/test/computer-use-doctor.test.ts",
+        "packages/senpi-desktop-tool/src/command.ts",
+        "packages/senpi-desktop-tool/test/command.test.ts"
+      ],
+      "description": "macOS lock probe states, fail-closed admission, capabilities compatibility and picture-state precedence"
+    },
+    {
+      "id": "computer-p2-probe-verdict",
+      "spec": "specs/tla/computer-p2-probe-verdict.tla.ts",
+      "watch": [
+        "script/qa/computer/probes/hosted-macos-live-pid-route-rule.ts",
+        "script/qa/computer/probes/hosted-macos-live-pid-route-rule.test.ts"
+      ],
+      "description": "P2 pid-route verdict: a reaching control, proven off-Space placement and a complete measured matrix gate CONFIRMS; incomplete matrices stay UNMEASURED"
+    },
+    {
+      "id": "computer-lease-origin",
+      "spec": "specs/tla/computer-lease-origin.tla.ts",
+      "watch": [
+        "crates/omo-computer-session/src/grant/origin.rs",
+        "crates/omo-computer-session/src/grant/origin_tests.rs",
+        "crates/omo-computer-session/src/grant/origin_restore_tests.rs",
+        "crates/omo-computer-session/src/grant/origin_lifecycle_tests.rs",
+        "crates/omo-computer-session/src/mutate/funnel/readmit.rs",
+        "crates/omo-computer-session/src/mutate/funnel/send.rs",
+        "crates/omo-computer-session/src/mutate/funnel/last_pass.rs"
+      ],
+      "description": "Foreground lease origin snapshots, verified activation, restore reporting and idle re-acquisition"
+    },
+    {
+      "id": "computer-eval-admission-replay",
+      "spec": "specs/tla/computer-eval-admission-replay.tla.ts",
+      "watch": [
+        "crates/omo-computer-session/src/consent/admission/mod.rs",
+        "crates/omo-computer-session/src/consent/admission/tests.rs"
+      ],
+      "description": "Host-owned eval admission validates replay sequence and target resolution before committing or releasing a foreground lease"
+    },
+    {
+      "id": "ulw-loop-continuation-steer",
+      "spec": "specs/tla/ulw-loop-continuation-steer.tla.ts",
+      "watch": [
+        "packages/omo-senpi/src/components/ulw-loop/index.ts",
+        "packages/omo-senpi/src/components/ulw-loop/index.test.ts"
+      ],
+      "description": "Epoch-fenced ulw-loop continuation status reads discard stale user-steer candidates"
+    }
+  ]
+}

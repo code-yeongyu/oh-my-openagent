@@ -41,6 +41,7 @@ def fetch(
     max_attempts: int = 12,
     enable_playwright: bool = True,   # hook left for executor module
     allow_surrogate_proxy: bool = False,  # opt-in: kind=proxy registry entries
+    fields: dict[str, str] | None = None,
 ) -> FetchResult:
     """Fetch `url` using the generic grid.
 
@@ -65,7 +66,42 @@ def fetch(
     enable_playwright
         Placeholder — Playwright fallback invocation is delegated to
         `engine/executor.py` (separate module, capability-matched).
+    fields
+        Optional mapping of ``{name: selector}`` (``og:*``, ``meta:<name>``, or
+        ``jsonld.<path>``) extracted from the raw HTML before any downstream
+        conversion. When omitted, default fetch behavior is unchanged.
     """
+    result = _fetch(
+        url,
+        success_selectors=success_selectors,
+        device_class=device_class,
+        user_hint=user_hint,
+        timeout=timeout,
+        max_attempts=max_attempts,
+        enable_playwright=enable_playwright,
+        allow_surrogate_proxy=allow_surrogate_proxy,
+    )
+    if fields:
+        from .field_extract import extract_fields
+
+        projection = extract_fields(result.content, fields)
+        result.fields = projection["fields"]
+        result.field_errors = projection["missing"]
+        result.field_evidence = projection["evidence"]
+    return result
+
+
+def _fetch(
+    url: str,
+    *,
+    success_selectors: list[str] | None = None,
+    device_class: str = "auto",
+    user_hint: dict | None = None,
+    timeout: int = 25,
+    max_attempts: int = 12,
+    enable_playwright: bool = True,
+    allow_surrogate_proxy: bool = False,
+) -> FetchResult:
     user_hint = user_hint or {}
     profiles = _load_profiles()
     trace: list[Attempt] = []

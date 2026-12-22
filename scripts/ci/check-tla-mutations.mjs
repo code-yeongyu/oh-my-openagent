@@ -1,0 +1,447 @@
+#!/usr/bin/env node
+import assert from "node:assert/strict"
+import { readFileSync } from "node:fs"
+import { isAbsolute } from "node:path"
+import { flatAdoptionMutations } from "./flat-adoption-mutations.mjs"
+import { pathToFileURL } from "node:url"
+import { autoModeMutations } from "./auto-mode-mutations.mjs"
+
+// #17383: Change one transition at a time. Require both the property and the action that exposes the fault.
+const faults = {
+  "lsp-daemon-lock": [
+    [
+      "if (GUARDED_PROTOCOL ? !guard : guard) return",
+      "if (false) return",
+      "atMostOneDaemonOwner",
+      "cPublishesDuringTombstone",
+    ],
+  ],
+  "computer-lease-origin": [
+    [
+      "  if (!verified) {\n    unverified = true\n    return\n  }",
+      '  if (!verified) {\n    frontExp = "lease"\n    unverified = true\n    return\n  }',
+      "unverifiedKeepsExpected",
+      "visit",
+    ],
+    [
+      '  if (focusAttempt) {\n    focusStatus = restoreOk ? "restored" : "failed"',
+      '  if (focusAttempt) {\n    focusStatus = "user_moved_on"',
+      "restoreIsReported",
+      "release",
+    ],
+  ],
+  "team-lock-publish": [
+    [
+      'if (!p1Pending || visible !== "absent") return',
+      "if (!p1Pending) return",
+      "atMostOneMailboxConsumer",
+      "p1PublishRecord",
+    ],
+  ],
+  "omo-native-launch-dispatch": [
+    [
+      'if (next === "interactive") loader = "none"',
+      'if (next === "interactive") loader = "thread"',
+      "interactiveHasNoCommandLoader",
+      "dispatch",
+    ],
+    [
+      'else if (next === "engine") loader = "none"',
+      'else if (next === "engine") loader = "self-update"',
+      "selectedRouteLoadsOnlyItsHandler",
+      "dispatch",
+    ],
+    ['else loader = "self-update"', 'else loader = "thread"', "selectedRouteLoadsOnlyItsHandler", "dispatch"],
+  ],
+  "omo-native-bun-runtime": [
+    ['const choice = pinnedNode ? "node" : request', "const choice = request", "noBounce", "enterChild"],
+    ['outcome = "run-bun"', 'outcome = "stay"', "compatibleBunTakesOver", "launch"],
+    [
+      "  child = true",
+      '  if (outcome === "run-node") return\n  child = true',
+      "launchSettles",
+      "launch",
+      "liveness-violation",
+    ],
+  ],
+  "omo-native-child": [
+    ['if (signal !== "interrupt") forward(signal)', "forward(signal)", "interruptNotRepeated", "notify"],
+    ['if (timer === "none") timer = signal', "timer = signal", "firstShutdownOwnsGrace", "notify"],
+    ["listeners = false\n  timer", "listeners = true\n  timer", "cleanupOnSettlement", "spawn"],
+    ['if (result !== "waiting") return', "", "oneCompletion", "finish"],
+    ["settle(pipeExit)", "settle(outcome)", "retainsExitDuringDrain", "finish"],
+    ["listeners = !win32", "listeners = true", "windowsOnlyWaits", "spawn"],
+    ["    forward(signal)\n    return", "    return", "relayAndShutdownForwarded", "notify"],
+    ["reported = timer", 'reported = "term"', "expiryReportsOriginal", "expire"],
+    ["if (!started) return", "if (!started || windows) return", "completes", "exitWithOpenPipe", "liveness-violation"],
+  ],
+  "omo-native-drain": [
+    ["if (!complete || (!tui", "if ((!tui", "inventoryBeforeDispatch", "list"],
+    ["!socket && (online || generation || claims)", "!socket && online", "inventoryBeforeDispatch", "list"],
+    ["if (valid && !generation && !claims)", "if (!generation && !claims)", "requiresEvidence", "poll"],
+    ["if (valid && !generation && !claims)", "if (valid && !claims)", "requiresEvidence", "poll"],
+    ["if (valid && !generation && !claims)", "if (valid && !generation)", "requiresEvidence", "poll"],
+    [
+      "if (valid && !generation && !claims)",
+      'if (valid && status === "ok" && !generation && !claims)',
+      "emptyReportEndsWait",
+      "poll",
+    ],
+    ["else if (tui || (", "else if ((", "targetOnlyOwnedOrReachable", "list"],
+    ['if (result === "other_failure")', 'if (result !== "other_failure")', "hardRefusalStops", "request"],
+    ["if (expired) {", "if (polls === 2) {", "deadlineStopsPolling", "poll"],
+    [
+      'if (phase !== "wait") return',
+      'if (phase !== "wait" || polls === 1) return',
+      "settles",
+      "poll",
+      "liveness-violation",
+    ],
+    ["else if (!owned)", "else if (!reachable)", "alreadyNeedsEmptyListing", "request"],
+  ],
+  "workpool-ack-reconcile": [["offerCount++", "offerCount += 2", "oneOfferPerGeneration", "cancel"]],
+  "omo-native-versioned-install": [
+    ['else if (busy) finish("busy")', "", "refusedWithoutStaging", "prepare"],
+    [
+      'if (!bun) finish("no_bun")',
+      'if (!bun) { marked = false; finish("no_bun") }',
+      "refusedWithoutStaging",
+      "prepare",
+    ],
+    ["      marked = false", "", "stageLifetime", "prepare"],
+    ["if (reusable) {", 'if (existing === "passesMarked") {', "adoptWithoutInstall", "prepare"],
+    ["  staging = false", "  staging = true", "stageLifetime", "install"],
+    ['aborted ? "stopped_install" : "install_failed"', '"install_failed"', "installFailureClassified", "install"],
+    [
+      '    versions = versions.filter((dir) => dir !== "target")\n    finish("wrong_version")',
+      '    finish("wrong_version")',
+      "rejectedTargetSetAside",
+      "probe",
+    ],
+    ['  phase = "probe"', '  switched = true\n  phase = "probe"', "switchRequiresProof", "install"],
+    ["  if (aborted) {", "  if (false) {", "stopKeepsTarget", "publish"],
+    ["  switched = true", '  switched = true\n  versions = ["target"]', "keepsRollback", "publish"],
+    ['  phase = "confirm"', '  finish("updated")', "finalVersionDecides", "publish"],
+    [
+      "  launcher = matches",
+      '  if (aborted) { finish("stopped_before_switch"); return }\n  launcher = matches',
+      "publishedAnswer",
+      "confirm",
+    ],
+    ['finish(matches ? "updated" : "not_on_path")', 'finish("updated")', "finalVersionDecides", "confirm"],
+    [
+      'if (phase !== "confirm") return',
+      'if (phase !== "confirm" || aborted) return',
+      "settles",
+      "cancel",
+      "liveness-violation",
+    ],
+  ],
+  "omo-native-flat-adoption": flatAdoptionMutations,
+  "remote-watch-stop": [
+    [
+      "if (stopAt === 1) release()\n  if (done) return",
+      "if (stopAt === 1) release()",
+      "noCallbacksAfterStop",
+      "records",
+    ],
+  ],
+  "remote-watch-shared": [["refs += 1", "refs += 0", "poolBalances", "continueRecovery"]],
+  "remote-watch-detach": [["listening = { ...listening, a: false }", "", "noReleasedListenerRetained", "releaseA"]],
+  "remote-watch-backlog": [["readsAnyway ? [] : [4]", "readsAnyway ? [] : [4, 4]", "onePendingForcedRead", "overflow"]],
+  "attach-history": [
+    [
+      "history[0] < 0 ? [history[0], ...history.slice(2)] : history.slice(1)",
+      "history.slice(1)",
+      "snapshotIsFirst",
+      "record",
+    ],
+  ],
+  "remote-watch-boundary": [["if (seq >= 257)", "if (seq > 257)", "atMostOncePerAttach", "replay"]],
+  "remote-watch-compaction": [["if (seq <= high)", "if (seq < high)", "noDuplicateStatus", "replay"]],
+  "omo-native-setup": [
+    ['phase = "replan"', 'phase = "consent"', "choicesUseCurrentProviders", "consent"],
+    ['if (all || answer === "apply")', 'if (all || answer !== "error")', "needsApproval", "consent"],
+    ['if (all || answer === "apply")', 'if (answer === "apply")', "blanketNeverSkips", "consent"],
+    ["if (failed) {", "if (failed) {\n    applied++", "countsOnlyCompleted", "write"],
+    ["reported = applied", "reported = 0", "preservesProgress", "interrupt"],
+    ['fault("stopped")', 'phase = "failed"', "stopEndsApply", "interrupt"],
+    ['phase = empty ? "ok" : "consent"', 'phase = "consent"', "noEmptyPrompt", "replan"],
+    ["skipped++", "skipped += 0", "accountsForBothStages", "replan"],
+    [
+      'if (phase !== "write") return',
+      'if (phase !== "write" || stage === "model-choices") return',
+      "finishes",
+      "consent",
+      "liveness-violation",
+    ],
+    ["providerDone = true", "providerDone = false", "choicesUseCurrentProviders", "write"],
+  ],
+  "remote-watch-recovery": [["if (!loss) losses++", "losses++", "oneLoss", "handleFailure"]],
+  "remote-watch-relocation": [
+    ["const restarted = reason === 1", "const restarted = false", "restartOnFirstSuccess", "reply"],
+  ],
+  "wake-fence": [
+    ["if (attempts === 3)", "if (attempts === 4)", "retryBudget", "release"],
+    ["phase === 0 || deferred || grants === 4", "phase === 0 || grants === 4", "waitUntilDue", "startOrTakeOver"],
+    ["if (holder !== 0) return", "if (false) return", "noSelfLease", "startOrTakeOver"],
+    ["if (phase === 1 && holder !== 0 && !drainAdmitted) return", "if (false) return", "requestHeldUntilDrain", "end"],
+  ],
+  "wake-probe": [
+    ["gen !== seen || !expires", "gen !== seen", "neverTakeLive", "commit"],
+    ["if (holder !== 0) return endForHolder()", "if (false) return endForHolder()", "noSelfTakeOver", "commit"],
+  ],
+  "omo-native-rollback": [
+    ["!present && !storeFlag && !allowMissing", "!present && !storeFlag", "coverageGate", "discover"],
+    ["!present && !storeFlag && !allowMissing", "false", "coverageGate", "discover"],
+    ["if (plans === 2)", "if (plans === 1)", "planAllFirst", "plan"],
+    ["if (checked === distinct)", "if (checked === 1)", "preflightAll", "status"],
+    ["if (checked === distinct)", "if (checked === 2)", "checkOnce", "status"],
+    ['if (result !== "dead")', 'if (result === "generation" || result === "claim")', "refuseUnverified", "status"],
+    ['if (result !== "dead")', 'if (result === "unknown")', "refuseUnverified", "status"],
+    ["if (!preview) writes++", "writes++", "dryRunNeverWrites", "migrate"],
+    ["if (calls === 2)", "if (calls === 1)", "visitBoth", "migrate"],
+    [
+      'if (phase !== "migrate") return',
+      'if (phase !== "migrate" || calls === 1) return',
+      "settles",
+      "migrate",
+      "liveness-violation",
+    ],
+  ],
+  "thread-handover": [["owner === 0 || owner === 1", "owner >= 0", "onlyCommittedTargetSucceeds", "apply"]],
+  "task-auto-mode": autoModeMutations,
+  "task-steering-combined": [['queue = "ab"', 'queue = "b"', "noLoss", "enqueueLater"]],
+  "task-isolation-combined": [["slot = false", "slot = true", "released", "complete"]],
+  "team-tasklist-update": [
+    [
+      'if (lock !== "none" || updatePhase !== "idle") return',
+      'if (updatePhase !== "idle") return',
+      "noResurrection",
+      "writeUpdate",
+    ],
+  ],
+  "memory-subscription-stream": [
+    [
+      "need || !connected || advertised > applied",
+      "!connected || advertised > applied",
+      "startupPullAttempted",
+      "beginCycle",
+    ],
+  ],
+  "memory-run-wait": [
+    [
+      "  if (ledgerStamp === readStamp) return queued ? -1 : deadlineValue",
+      "  if (ledgerStamp === readStamp && queued) return queued ? -1 : deadlineValue",
+      "noRedundantLedgerRead",
+      "backstop",
+    ],
+    [
+      '  if (outcomeVisible) {\n    finish("present")\n    return\n  }',
+      '  if (now >= 0) {\n    finish("present")\n    return\n  }',
+      "publishedOutcomeIsPresent",
+      "start",
+    ],
+    [
+      '  if (outcomeVisible) {\n    finish("present")\n    return\n  }',
+      '  if (outcomeVisible && !queued) {\n    finish("present")\n    return\n  }',
+      "backstopNeverMissesPublication",
+      "backstop",
+    ],
+    [
+      '  if (due !== -1 && due <= now) {\n    finish("timeout")\n    return\n  }',
+      '  if (now >= 0) {\n    finish("timeout")\n    return\n  }',
+      "timeoutNeedsDeadlineOrAbort",
+      "start",
+    ],
+    [
+      '  if (due !== -1 && due <= now) {\n    finish("timeout")\n    return\n  }',
+      '  if (due !== -1 && due < now) {\n    finish("timeout")\n    return\n  }',
+      "admittedDeadlineSettles",
+      "backstop",
+    ],
+    ['  aborted = true\n  finish("timeout")', "  aborted = true", "cancelSettles", "abort"],
+    ["  backstopArmed = false\n  watcherAlive = false", "  backstopArmed = false", "settledReleasesResources", "abort"],
+    [
+      "function check() {\n  if (settled) return\n  calls += 1",
+      "function check() {\n  calls += 1",
+      "noActivityAfterSettlement",
+      "backstop",
+    ],
+    [
+      "  if (watchAvailable) watcherAlive = true\n  backstopArmed = true",
+      "  if (watchAvailable) watcherAlive = true\n  backstopArmed = false",
+      "neverStranded",
+      "start",
+    ],
+    [
+      "  check()\n  if (!settled) scheduleRecheck()\n}\n\nexport function recheck",
+      "  check()\n}\n\nexport function recheck",
+      "eventFollowUpScheduled",
+      "watchEvent",
+    ],
+    [
+      "  if (settled || recheckArmed || recheckBudget === 0) return",
+      "  if (settled || recheckArmed) return",
+      "recheckBudgetBounded",
+      "recheck",
+    ],
+  ],
+  "team-pending-ack-scan": [
+    [
+      "if (lineAAt > cursor) knownA = true",
+      "if (lineAAt > cursor || partial === 1) knownA = true",
+      "lookupMatchesFile",
+      "lookupA",
+    ],
+    ["if (lines < cursor) resetCursor()", "if (false) resetCursor()", "lookupMatchesFile", "lookupA"],
+    ["if (cursorInode !== inode) resetCursor()", "if (false) resetCursor()", "lookupMatchesFile", "lookupA"],
+    ["  if (pendingB && knownB) {", "  if (false) {", "durablePendingDelivered", "checkAcks"],
+    ["if (lineBAt > cursor) knownB = true", "if (false) knownB = true", "lookupMatchesFile", "lookupB"],
+  ],
+  "computer-windows-lease-verdict": [
+    [
+      'if (p !== "visible" || c !== "ok") verdict = "UNMEASURED"',
+      'if (c !== "ok") verdict = "UNMEASURED"',
+      "unrenderedGradesUnmeasured",
+      "captureVerdict",
+    ],
+    [
+      'else if (baseline === "unmeasured") outcome = "promote"',
+      'else if (baseline === "unmeasured") outcome = "fail"',
+      "completeFirstRunNeverFails",
+      "compareFresh",
+    ],
+  ],
+  "computer-session-lock-gate": [
+    [
+      '} else if (lock !== "unlocked") {',
+      '} else if (lock === "locked") {',
+      "lockRefusesLockedAndUnknownStates",
+      "requestGate",
+    ],
+    [
+      `  } else if (gateStopStatus !== "available") {
+    gateOutcome = gateStopStatus === "accessibility-denied" ? "permission-denied" : "stop-path-unavailable"
+  } else if (lock !== "unlocked") {
+    gateOutcome = "screen-locked"
+  } else if (!grant) {
+    gateOutcome = "permission-denied"`,
+      `  } else if (lock !== "unlocked") {
+    gateOutcome = "screen-locked"
+  } else if (gateStopStatus !== "available") {
+    gateOutcome = gateStopStatus === "accessibility-denied" ? "permission-denied" : "stop-path-unavailable"
+  } else if (!grant) {
+    gateOutcome = "permission-denied"`,
+      "stopPathOutranksLockAndPermission",
+      "requestGate",
+    ],
+    [
+      '  } else if (probeResult === "unknown") {\n    pictureState = "unknown"',
+      '  } else if (probeResult === "unknown") {\n    pictureState = "available"',
+      "pictureOnlyAvailableWhenUnlockedAndUnblocked",
+      "readScreen",
+    ],
+    [
+      `  } else if (secure) {
+    pictureState = "secure-input"
+  } else if (!capture) {
+    pictureState = "permission-missing"`,
+      `  } else if (!capture) {
+    pictureState = "permission-missing"
+  } else if (secure) {
+    pictureState = "secure-input"`,
+      "secureInputOutranksUnreadableLock",
+      "readScreen",
+    ],
+    [
+      'doctorResolved = explicit === (legacy ? "locked" : "unlocked") ? explicit : "unknown"',
+      'doctorResolved = explicit === (legacy ? "locked" : "unlocked") ? explicit : (legacy ? "locked" : "unlocked")',
+      "doctorAndToolAgree",
+      "resolveWire",
+    ],
+    [
+      'capabilitiesScreenLocked = probeResult === "locked"',
+      'capabilitiesScreenLocked = probeResult !== "unlocked"',
+      "capabilitiesLegacyMatchesExplicitLock",
+      "readScreen",
+    ],
+    [
+      `  } else if (activeStopPath === "host_relay" && !allowHostRelayOnly) {
+    if (globalFailure === "accessibility_denied") stopReason = "accessibility-denied"`,
+      `  } else if (activeStopPath === "host_relay" && !allowHostRelayOnly) {
+    if (false) stopReason = "accessibility-denied"`,
+      "globalFailureBeatsStopPathPolicy",
+      "resolveStopPath",
+    ],
+  ],
+  "computer-p2-probe-verdict": [
+    [
+      `  if (cells === 0 || measured !== cells) {
+    verdict = "UNMEASURED"
+    return
+  }
+  if (echoes > 0) {
+    verdict = "CONFIRMS"
+    return
+  }`,
+      `  if (echoes > 0) {
+    verdict = "CONFIRMS"
+    return
+  }
+  if (cells === 0 || measured !== cells) {
+    verdict = "UNMEASURED"
+    return
+  }`,
+      "incompleteMatrixNeverConfirms",
+      "decide",
+    ],
+  ],
+  "computer-eval-admission-replay": [
+    [
+      "  if (seq <= highWater) return",
+      "  if (seq <= highWater) { if (activeLease) { activeLease = false; spuriousLeaseTeardown = true } return }",
+      "rejectedReplayNeverTearsDownValidLease",
+      "admitEval",
+    ],
+  ],
+}
+
+const { models } = JSON.parse(readFileSync("specs/tla/manifest.json", "utf8"))
+assert.ok(models.length > 0, "No models registered")
+assert.deepEqual(
+  models.map(({ id }) => id).sort(),
+  Object.keys(faults).sort(),
+  "Expected controls for every registered model and no extras",
+)
+
+const modulePath = process.env.TLA_PACKAGE_PATH ?? "tla"
+const tla = await import(isAbsolute(modulePath) ? pathToFileURL(modulePath).href : modulePath)
+
+async function check(source, fileName, checkDeadlock) {
+  const compiled = await tla.compile({ source, fileName })
+  const options = { ...compiled, workers: 1 }
+  if (checkDeadlock === true) {
+    options.config = { ...tla.parseConfig(compiled.config), checkDeadlock: true }
+  }
+  return tla.check(options)
+}
+
+for (const { id, spec, checkDeadlock } of models) {
+  assert.ok(faults[id].length > 0, `${id}: no mutations`)
+  const source = readFileSync(spec, "utf8")
+  const baseline = await check(source, spec, checkDeadlock)
+  assert.equal(baseline.status, "success", `${id}: baseline failed: ${baseline.failure?.message ?? baseline.status}`)
+  for (const [before, after, property, action, kind = "invariant-violation"] of faults[id]) {
+    const label = `${id}: ${before} -> ${after}`
+    const parts = source.split(before)
+    assert.equal(parts.length, 2, `${label}: expected exactly one mutation target`)
+    const result = await check(parts.join(after), spec, checkDeadlock)
+    assert.equal(result.status, kind, `${label}: expected ${property}, got ${result.status}`)
+    const { name, trace } = result.violation
+    assert.equal(name, property, `${label}: unexpected property`)
+    const actions = trace.slice(1).map((step) => step.action)
+    assert.equal(actions.at(-1), action, `${label}: unexpected counterexample`)
+    console.log(`${id}: ${kind} ${name} via ${actions.join(" -> ")}`)
+  }
+}

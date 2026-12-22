@@ -270,15 +270,17 @@ describe("omo-ai packed install", () => {
     // The stamp is the precondition: a hardlinked Bun cache can already carry rewritten engine files.
     expect(existsSync(stamp)).toBe(false)
 
+    const env: NodeJS.ProcessEnv = {
+      ...process.env,
+      HOME: home,
+      USERPROFILE: home,
+      OMO_RUNTIME: "node",
+      OMO_CODING_AGENT_DIR: join(home, ".omo", "agent"),
+    }
+    delete env.SENPI_RPC_INTERNAL_KEY_STDIN
     const launch = await step(["node", join(installedPackageRoot, "bin", "omo.js"), "--help"], {
       cwd: consumer,
-      env: {
-        ...process.env,
-        HOME: home,
-        USERPROFILE: home,
-        OMO_RUNTIME: "node",
-        OMO_CODING_AGENT_DIR: join(home, ".omo", "agent"),
-      },
+      env,
       progress: runRootProgress(root),
     })
     expect(launch.stderr).not.toContain("could not prepare the installed engine")

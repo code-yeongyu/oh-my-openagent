@@ -8,8 +8,9 @@ import { sendThread, viewForSend } from "../sdk-send"
 import { hostView } from "../tools/internals"
 import { sentThreadLink } from "../tools/send-link"
 import type { ThreadCoreContext } from "./context"
-import { type Failure, fail, guarded } from "./failures"
+import { type Failure, fail } from "./failures"
 import { unknownKeys } from "../contracts"
+import { checkThreadMessageSize } from "../contracts/aliases"
 
 export type CoreSendRequest = {
   readonly thread: string
@@ -52,9 +53,11 @@ export function operatorSendArgs({ message, delivery, ...rest }: CoreSendRequest
 export function createSend(context: ThreadCoreContext) {
   const { options, surface, pipeline, controls } = context
   return (request: CoreSendRequest): Promise<CoreSendResult> =>
-    guarded(async () => {
+    context.guard(async () => {
       const refused = unknownKeys(request, SEND_KEYS)
       if (refused !== undefined) return refused
+      const oversized = checkThreadMessageSize("thread_send", request)
+      if (oversized !== undefined) return { kind: "error", error: oversized }
       // The agent's send operation (sdk-send.ts): one locate, the stale-route recovery and the sender a principal takes. A
       // script sends as cli here and as the person's prompt to another device, because the engine admits a command-line
       // delivery only from its own machine (#14616); the process runs as that same user, so it reaches nothing more.
@@ -75,6 +78,7 @@ export function createSend(context: ThreadCoreContext) {
           all_scope: request.all_scope,
           expected_turn_id: request.expected_turn_id === undefined ? undefined : String(request.expected_turn_id),
           collapse_key: request.collapse_key,
+          idempotency_key: request.idempotency_key,
         },
         request.idempotency_key ?? `auto:${randomUUID()}`,
         { kind: "operator", uid: options.uid, user: options.user },

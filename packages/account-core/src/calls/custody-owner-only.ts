@@ -1,4 +1,4 @@
-import { lstat, readFile, realpath, rm, writeFile } from "node:fs/promises"
+import { lstat, open, readFile, realpath, rm, writeFile } from "node:fs/promises"
 import { userInfo } from "node:os"
 import { basename, dirname, join } from "node:path"
 import type { OwnerOnlyEntry, OwnerOnlyPass } from "@oh-my-opencode/device-service-core/owner-only"
@@ -71,6 +71,16 @@ const readMarker = async (dir: string, name: string = OWNER_ONLY_MARKER): Promis
 const windowsAccount = (): string => `${process.env["USERDOMAIN"] ?? ""}\\${userInfo().username}`
 
 const warned = new Set<string>()
+const inFlight = new Map<string, Promise<void>>()
+
+const ensureFileExists = async (path: string): Promise<void> => {
+  try {
+    const handle = await open(path, "wx", 0o600)
+    await handle.close()
+  } catch {
+    // EEXIST or unwritable dir: never open an existing log file outside the custody lock.
+  }
+}
 
 export function custodyOwnerOnly(options: {
   readonly pass: OwnerOnlyPass
@@ -111,34 +121,45 @@ export function custodyOwnerOnly(options: {
       age < OWNER_ONLY_MARKER_MAX_AGE_MS
     )
   }
+  const runEnsure = async (dir: string, file: string): Promise<void> => {
+    if (await current(dir)) return
+    if (await fresh(dir, OWNER_ONLY_FAILED, OWNER_ONLY_FAILED_MAX_AGE_MS)) return warnOnce(dir)
+    if ((await identityOf(file)) === undefined) await ensureFileExists(file)
+    const entries: OwnerOnlyEntry[] = [{ path: dir, kind: "dir" }]
+    if ((await identityOf(file)) !== undefined) entries.push({ path: file, kind: "file" })
+    try {
+      const verified = await options.pass(entries)
+      const id = await identityOf(dir)
+      if (id === undefined) return
+      const marker: Marker = {
+        dir: id,
+        sid: verified.sid,
+        account: verified.account,
+        at: new Date(now()).toISOString(),
+      }
+      await writeFile(join(dir, OWNER_ONLY_MARKER), `${JSON.stringify(marker)}\n`, { mode: 0o600 })
+      await rm(join(dir, OWNER_ONLY_FAILED), { force: true }).catch(() => undefined)
+    } catch {
+      const id = await identityOf(dir)
+      if (id !== undefined) {
+        const failure = { dir: id, sid: "", account: account(), at: new Date(now()).toISOString() }
+        await writeFile(join(dir, OWNER_ONLY_FAILED), `${JSON.stringify(failure)}\n`, { mode: 0o600 }).catch(
+          () => undefined,
+        )
+      }
+      warnOnce(dir)
+    }
+  }
   return {
     async ensure(dir, file) {
-      if (await current(dir)) return
-      if (await fresh(dir, OWNER_ONLY_FAILED, OWNER_ONLY_FAILED_MAX_AGE_MS)) return warnOnce(dir)
-      const entries: OwnerOnlyEntry[] = [{ path: dir, kind: "dir" }]
-      if ((await identityOf(file)) !== undefined) entries.push({ path: file, kind: "file" })
-      try {
-        const verified = await options.pass(entries)
-        const id = await identityOf(dir)
-        if (id === undefined) return
-        const marker: Marker = {
-          dir: id,
-          sid: verified.sid,
-          account: verified.account,
-          at: new Date(now()).toISOString(),
-        }
-        await writeFile(join(dir, OWNER_ONLY_MARKER), `${JSON.stringify(marker)}\n`, { mode: 0o600 })
-        await rm(join(dir, OWNER_ONLY_FAILED), { force: true }).catch(() => undefined)
-      } catch {
-        const id = await identityOf(dir)
-        if (id !== undefined) {
-          const failure = { dir: id, sid: "", account: account(), at: new Date(now()).toISOString() }
-          await writeFile(join(dir, OWNER_ONLY_FAILED), `${JSON.stringify(failure)}\n`, { mode: 0o600 }).catch(
-            () => undefined,
-          )
-        }
-        warnOnce(dir)
-      }
+      const key = `${process.platform === "win32" ? dir.toLowerCase() : dir}\0${account().toLowerCase()}`
+      const existing = inFlight.get(key)
+      if (existing !== undefined) return existing
+      const pending = runEnsure(dir, file).finally(() => {
+        if (inFlight.get(key) === pending) inFlight.delete(key)
+      })
+      inFlight.set(key, pending)
+      return pending
     },
     async forget(dir) {
       await rm(join(dir, OWNER_ONLY_MARKER), { force: true }).catch(() => undefined)

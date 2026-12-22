@@ -9,6 +9,8 @@ use serde::de::DeserializeOwned;
 use serde_json::{json, Map, Value};
 
 mod refusals;
+#[cfg(test)]
+mod listing_tests;
 use refusals::{host_failure, refused, refused_call, unresolved};
 
 pub const PARSE_ERROR: i64 = -32_700;
@@ -33,6 +35,26 @@ fn failure(code: i64, message: &str, data: Option<Value>) -> Failure {
 /// The reply line to `line` (raw bytes: a line that is not UTF-8 JSON is a parse error),
 /// or `None` for a notification.
 pub fn handle_line(session: &mut Session, line: &[u8]) -> Option<String> {
+    handle_request(line, |method, params| dispatch(session, method, params))
+}
+
+pub fn handle_diagnosis(
+    permissions: &omo_computer_backend_macos::permissions::MacosPermissions,
+    line: &[u8],
+) -> Option<String> {
+    handle_request(line, |name, params| {
+        if Method::from_name(name) != Some(Method::Diagnose) {
+            return Err(method_not_found(name));
+        }
+        parse::<omo_computer_core::params::EmptyParams>(params)?;
+        Ok(json!(permissions.diagnose()))
+    })
+}
+
+fn handle_request(
+    line: &[u8],
+    dispatch: impl FnOnce(&str, Value) -> Result<Value, Failure>,
+) -> Option<String> {
     let Ok(message) = serde_json::from_slice::<Value>(line) else {
         return Some(reply(&Value::Null, Err(failure(PARSE_ERROR, "Parse error", None))));
     };
@@ -45,7 +67,7 @@ pub fn handle_line(session: &mut Session, line: &[u8]) -> Option<String> {
         Err(invalid) => return Some(reply(&id.unwrap_or(Value::Null), Err(invalid))),
     };
     let id = id?;
-    Some(reply(&id, dispatch(session, method, params)))
+    Some(reply(&id, dispatch(method, params)))
 }
 
 fn invalid_request() -> Failure {
@@ -67,8 +89,12 @@ fn parse<T: DeserializeOwned>(params: Value) -> Result<T, Failure> {
     })
 }
 
+fn method_not_found(name: &str) -> Failure {
+    failure(METHOD_NOT_FOUND, "Method not found", Some(json!({ "method": name })))
+}
+
 fn dispatch(session: &mut Session, name: &str, params: Value) -> Result<Value, Failure> {
-    let not_found = || failure(METHOD_NOT_FOUND, "Method not found", Some(json!({ "method": name })));
+    let not_found = || method_not_found(name);
     let method = Method::from_name(name).ok_or_else(not_found)?;
     let value = match method {
         Method::SessionOpen => json!(session.open(parse(params)?).map_err(|r| refused(&r))?),
@@ -96,7 +122,9 @@ fn dispatch(session: &mut Session, name: &str, params: Value) -> Result<Value, F
             parse::<omo_computer_core::params::EmptyParams>(params)?;
             json!(session.displays().map_err(|r| refused(&r))?)
         }
+        Method::Windows => json!(session.windows(parse(params)?).map_err(|r| refused(&r))?),
         Method::Capture => json!(session.capture(parse(params)?).map_err(|r| refused(&r))?),
+        Method::Move => json!(session.move_pointer(parse(params)?).map_err(|r| refused_call(&r))?),
         Method::Click => json!(session.click(parse(params)?).map_err(|r| refused_call(&r))?),
         Method::TypeText => json!(session.type_text(parse(params)?).map_err(|r| refused_call(&r))?),
         Method::Observe => json!(session.observe(parse(params)?).map_err(|u| unresolved(&u))?),

@@ -11,13 +11,21 @@ import {
   writeFileSync,
 } from "node:fs"
 import { join } from "node:path"
-import { ACCOUNT, createHarness, type Harness, isDarwin, userSearchList } from "./keychain-helper.test-support"
+import {
+  ACCOUNT,
+  HARNESS_SETUP_TIMEOUT_MS,
+  type Harness,
+  harnessLifecycle,
+  isDarwin,
+  userSearchList,
+} from "./keychain-helper.test-support"
 
 const request = (verb: string, extra: Record<string, string> = {}) => ({ v: 1, verb, account: ACCOUNT, ...extra })
 const omo = (verb: string, extra: Record<string, string> = {}) => request(verb, { ...extra, store: "omo" })
 const migrate = (verb: string, extra: Record<string, string> = {}) => request(verb, { ...extra, store: "omo-migrate" })
 
 describe.skipIf(!isDarwin)("omo-keychain helper: OmO's own keychain (#13116 design r2)", () => {
+  const lifecycle = harnessLifecycle()
   let harness: Harness
   let searchListBefore = ""
   let parent = ""
@@ -33,10 +41,10 @@ describe.skipIf(!isDarwin)("omo-keychain helper: OmO's own keychain (#13116 desi
 
   beforeAll(async () => {
     searchListBefore = await userSearchList()
-    harness = await createHarness()
+    harness = await lifecycle.setup()
     parent = join(harness.dir, "OmO")
     root = join(parent, "credential-keychain")
-  })
+  }, HARNESS_SETUP_TIMEOUT_MS)
 
   beforeEach(async () => {
     if (existsSync(dedicatedKeychain())) await harness.fixtureAt("destroy", dedicatedKeychain())
@@ -45,8 +53,9 @@ describe.skipIf(!isDarwin)("omo-keychain helper: OmO's own keychain (#13116 desi
   })
 
   afterAll(async () => {
-    if (existsSync(dedicatedKeychain())) await harness.fixtureAt("destroy", dedicatedKeychain())
-    await harness.dispose()
+    await lifecycle.dispose(async (made) => {
+      if (existsSync(dedicatedKeychain())) await made.fixtureAt("destroy", dedicatedKeychain())
+    })
     expect(await userSearchList()).toBe(searchListBefore)
   })
 
@@ -111,6 +120,35 @@ describe.skipIf(!isDarwin)("omo-keychain helper: OmO's own keychain (#13116 desi
     expect(existsSync(root)).toBe(false)
   })
 
+  test("store-create makes the folders a user who never logged in at the screen lacks, and never through a symlink (#17060)", async () => {
+    // No --store-root: a test build takes HOME as the password-database home, so the store sits where a release puts it.
+    const home = join(harness.dir, "home")
+    const support = join(home, "Library", "Application Support")
+    const store = join(support, "OmO", "credential-keychain")
+    const runAt = (body: object) =>
+      harness.run(body, { args: ["--keychain", harness.keychain, "--no-ui"], env: { HOME: home } })
+    mkdirSync(join(home, "Library"), { recursive: true, mode: 0o700 })
+    try {
+      expect((await runAt(omo("store-create"))).reply).toEqual({ ok: true, created: true })
+      expect(lstatSync(support).mode & 0o777).toBe(0o755)
+      expect(lstatSync(join(support, "OmO")).mode & 0o777).toBe(0o700)
+      expect(lstatSync(store).mode & 0o777).toBe(0o700)
+      expect((await runAt(omo("store-activate"))).reply).toEqual({ ok: true })
+      await harness.fixtureAt("destroy", join(store, "omo-credentials.keychain-db"))
+      rmSync(join(support, "OmO"), { recursive: true })
+      mkdirSync(join(support, "OmO"), { mode: 0o700 })
+      chmodSync(join(support, "OmO"), 0o770)
+      expect((await runAt(omo("store-create"))).reply).toMatchObject({ error: "store-refused", reason: "parent" })
+      rmSync(join(home, "Library"), { recursive: true })
+      mkdirSync(join(home, "elsewhere"), { mode: 0o700 })
+      symlinkSync(join(home, "elsewhere"), join(home, "Library"))
+      expect((await runAt(omo("store-create"))).reply).toMatchObject({ error: "store-refused", reason: "symlink" })
+      expect(existsSync(join(home, "elsewhere", "Application Support"))).toBe(false)
+    } finally {
+      rmSync(home, { recursive: true, force: true })
+    }
+  })
+
   test("store-create removes a partial store a crashed create left behind", async () => {
     const partial = `${root}.partial-999999`
     mkdirSync(partial, { mode: 0o700 })
@@ -126,6 +164,22 @@ describe.skipIf(!isDarwin)("omo-keychain helper: OmO's own keychain (#13116 desi
     expect((await run(omo("store-deactivate"))).reply).toEqual({ ok: true })
     expect((await run(request("read"))).reply).toMatchObject({ missing: true })
     chmodSync(join(root, "unlock-key"), 0o600)
+  })
+
+  test("an active store whose folder this user cannot read is refused by name, and a request naming no store never reaches the login keychain (#17315)", async () => {
+    await activeStore()
+    chmodSync(root, 0o000)
+    try {
+      expect((await run(request("write", { value: "dummy-fallback" }))).reply).toEqual({
+        error: "store-refused",
+        reason: "store-required",
+      })
+      expect((await run(request("read"))).reply).toEqual({ error: "store-refused", reason: "store-required" })
+      expect((await run(omo("read"))).reply).toMatchObject({ error: "store-refused", reason: "mode" })
+    } finally {
+      chmodSync(root, 0o700)
+    }
+    expect((await run(request("read", { store: "login" }))).reply).toMatchObject({ missing: true })
   })
 
   test("a symlinked store folder is refused even when it points at a valid store", async () => {

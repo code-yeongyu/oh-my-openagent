@@ -2,6 +2,7 @@ import type { CommandResult } from "../../remote/index"
 import { escapeForDisplay } from "@oh-my-opencode/utils/escape-for-display"
 import { threadToolFailure, type ThreadToolFailure } from "../errors"
 import { REFUSAL_CODES } from "../gateway/result"
+import { refusal } from "../refusal-texts"
 import type { RemoteCommandOutcome } from "./ports"
 
 /**
@@ -60,6 +61,37 @@ export function outcomeOf(result: CommandResult): RemoteCommandOutcome {
   return result.located === undefined ? { kind: "ok", response } : { kind: "ok", response, located: result.located.key }
 }
 
+// The refusals that mean the other side runs a build without the record (senpi#6240): the device service refuses a record
+// the engine's method classes do not name before it leaves the device (`method_unclassified`), senpi's delegated
+// connection refuses an unclassified type (`delegation_unclassified`), and an older engine refuses an unknown command.
+const ENGINE_LACKS_RECORD: ReadonlySet<string> = new Set([
+  "method_unclassified",
+  "delegation_unclassified",
+  "unknown_command",
+  "engine_capability_missing",
+  "unsupported_command",
+  "method_unknown",
+])
+
+/** Whether `reason` says the other device's engine has no such record, as an older build answers. */
+export const engineLacksRecord = (reason: string): boolean =>
+  ENGINE_LACKS_RECORD.has(reason) || reason.startsWith("Unknown command")
+
+// #15887: the device service's own answers for a record or a type it does not take. With the reasons above, the only
+// refusals an omo update can change; every other reason the device sent is answered as its own refusal.
+const SERVICE_LACKS_RECORD: ReadonlySet<string> = new Set(["unsupported", "unknown_type"])
+
+/** Whether a locate refusal names a device service that lacks `session.locate` (an older build, #14181). */
+export const serviceLacksLocate = (reason: string): boolean =>
+  SERVICE_LACKS_RECORD.has(reason) ||
+  reason === "unknown_method" ||
+  reason === "not_supported" ||
+  engineLacksRecord(reason)
+
+// #15887: the engine's typed refusals of a prompt whose session's provider cannot authenticate on that device (a missing
+// key or an expired login it could not refresh, as senpi-task's start-failure-cause.ts reads them). Nothing ran there.
+const NO_CREDENTIALS: ReadonlySet<string> = new Set(["provider_credentials_missing", "provider_credentials_expired"])
+
 type UncertainReason = Extract<CommandResult["outcome"], { readonly state: "uncertain" }>["reason"]
 
 // How each reason a read-only record can end uncertain with is answered once device-service.ts has refused it (nothing
@@ -99,12 +131,20 @@ const UNANSWERED: ReadonlySet<string> = new Set([
 /**
  * #14938: a device attached to the relay whose host did not answer within the service's bound (`host_not_answering`; a
  * detached device is `host_detached`), or did not route a session its engine still runs (`route_unlisted` with no
- * sign it stopped, #15004), is alive and busy. It answers `overloaded` with these details, never `host_unavailable`,
+ * sign it stopped, #15004), is alive and busy. It answers `overloaded` with these details, never `device_unavailable`,
  * which stays the answer for a device that cannot be reached at all. Nothing was dispatched there.
  */
 export const BUSY_DEVICE = { state: "busy", effect: "none", retry_after_ms: 30_000 } as const
 const BUSY_DEVICE_NEXT_ACTION =
   "Retry after details.retry_after_ms under the same idempotency_key, or give up on that device for now: nothing was sent, so a retry delivers once."
+
+/**
+ * The reason a device service names beside a grant refusal while it installs or still verifies its own update: it takes
+ * no new command until the update settles, then serves again with no grant changed. The device answered and nothing was
+ * dispatched there, so it is a wait with a delay like a busy device's (#14938), never a grant to audit.
+ */
+export const DEVICE_UPDATING = "draining"
+const UPDATING_DEVICE = { state: "updating", effect: "none", retry_after_ms: BUSY_DEVICE.retry_after_ms } as const
 
 /**
  * #15093: the reasons that say a record's answer was lost after it left this device (the device service's uncertain
@@ -129,7 +169,7 @@ const NOT_SIGNED_IN: ReadonlySet<string> = new Set(["sign_in_required", "signed_
 export function notSignedInFailure(reason: string, device: string): Failure | undefined {
   if (!NOT_SIGNED_IN.has(reason)) return undefined
   return fail(
-    "host_unavailable",
+    "device_unavailable",
     `This device is not attached to the relay (${reason}), so device ${device} cannot be reached; nothing was sent.`,
     "Retry when this device is signed in: sign in to omo here, then retry.",
     { device, reason },
@@ -197,6 +237,13 @@ export function outcomeFailure(
     )
   const notSignedIn = notSignedInFailure(outcome.reason, device)
   if (notSignedIn !== undefined) return notSignedIn
+  if (outcome.reason === "capability_missing" && outcome.detail === DEVICE_UPDATING)
+    return fail(
+      "overloaded",
+      `Device ${device} is updating its device service and takes no new command until the update settles (${DEVICE_UPDATING}). This call changed nothing there.`,
+      BUSY_DEVICE_NEXT_ACTION,
+      { device, reason: DEVICE_UPDATING, ...UPDATING_DEVICE },
+    )
   if (outcome.reason === "capability_missing")
     return fail(
       "scope_denied",
@@ -206,14 +253,14 @@ export function outcomeFailure(
     )
   if (outcome.reason === "host_detached")
     return fail(
-      "host_unavailable",
+      "device_unavailable",
       `Device ${device} is not attached to the relay.`,
       "Retry when that device is signed in and online.",
       { device, reason },
     )
   if (outcome.reason === "no_primary_endpoint")
     return fail(
-      "host_unavailable",
+      "device_unavailable",
       `Device ${device} does not list its own engine, so nothing was opened (no_primary_endpoint).`,
       "On that device run `omo host ensure`; if it answers primary_without_product_plugin, run `omo host handoff` once that host's sessions are idle; if it refuses, save its output and `omo host status --json`, stop only the primary host (`omo host stop`; never `--force`, which ends its live sessions) and ensure again; with no `omo host` command (omob), restart that omo; if it still names no engine, update the device service on both devices. Then retry.",
       { device, reason: outcome.reason, remedy: "host_ensure_restart_or_update_device_service" },
@@ -227,14 +274,14 @@ export function outcomeFailure(
     )
   if (UNANSWERED.has(outcome.reason))
     return fail(
-      "host_unavailable",
+      "device_unavailable",
       `Device ${device} did not answer (${reason}); this call changed nothing there.`,
       "Retry; nothing needs to be checked first.",
       { device, reason, effect: "none" },
     )
   if (LOST_ANSWER.has(outcome.reason))
     return fail(
-      "host_unavailable",
+      "device_unavailable",
       `Device ${device}'s answer was lost on the way back (${reason}), so whether that command ran there is unknown.`,
       "Retry the read. Before sending a message to that device again, read the thread (tool.thread_read({ thread }) in an eval cell): an answer lost like this one does not show whether an earlier send arrived.",
       { device, reason, effect: "unknown" },
@@ -256,7 +303,7 @@ export function outcomeFailure(
   const notReady = engineNotReady(outcome)
   if (notReady !== undefined)
     return fail(
-      "host_unavailable",
+      "device_unavailable",
       `Device ${device} did not take the command now (${notReady}); nothing ran there.`,
       notReady === "daemon_unavailable" ? "Start omo on that device, then retry." : "Retry in a few seconds.",
       { device, reason: outcome.reason, cause: notReady },
@@ -277,12 +324,15 @@ export function outcomeFailure(
       "Read it on that device, or ask that thread for a summary with thread_send (tool.thread_send() in an eval cell).",
       { device, reason },
     )
-  return fail(
-    "unsupported",
-    `Device ${device} refused the command (${reason}).`,
-    "Update omo on that device, or address a thread on this device.",
-    { device, reason },
-  )
+  const slots = { device, reason }
+  if (NO_CREDENTIALS.has(outcome.reason))
+    return {
+      kind: "error",
+      error: refusal("relay.engine_no_credentials", slots, { device, reason, remedy: "provider_sign_in" }),
+    }
+  if (engineLacksRecord(outcome.reason) || SERVICE_LACKS_RECORD.has(outcome.reason))
+    return { kind: "error", error: refusal("relay.engine_outdated", slots, { device, reason, remedy: "update_omo" }) }
+  return { kind: "error", error: refusal("relay.engine_refused", slots, { device, reason }) }
 }
 
 /**
@@ -296,7 +346,7 @@ export function endpointOutcomeFailure(
 ): Failure {
   if (outcome.kind === "refused" && outcome.reason === "route_unlisted")
     return fail(
-      "host_unavailable",
+      "device_unavailable",
       `Device ${device} no longer lists the engine it named (route_unlisted); nothing was sent there.`,
       "Retry; if it repeats, restart omo on that device.",
       { device, reason: "route_unlisted" },

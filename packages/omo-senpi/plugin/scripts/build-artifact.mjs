@@ -49,8 +49,12 @@ export async function minifiedText(text, modernSdk, label, { inline = true, hois
 }
 
 async function minifyBundleInProcess(output, destination = output, modernSdk = false, compactConfig = false) {
-  const source = modernSdk ? await linkSdkImports(output) : await readFile(output, "utf8")
+  const source = await minifierSource(output, modernSdk)
   await writeFile(destination, await minifiedText(source, modernSdk, output, { hoistFunctions: compactConfig }))
+}
+
+function minifierSource(output, modernSdk) {
+  return modernSdk ? linkSdkImports(output) : readFile(output, "utf8")
 }
 
 // Bun leaves each source module's imports in the flat SDK. Link those duplicate bindings before Terser mangles them.
@@ -159,6 +163,10 @@ export function closeNodeMinifier(minifier = nodeMinifier) {
   minifier.child.stdin.end()
 }
 
+// #16471: pool workers run terser only. The SDK link step loads rolldown's napi-rs binding, and a native addon loaded
+// inside a worker thread that is then terminated crashes the process on Windows (0xC0000005 at teardown, reported by
+// bun as "exited with code 5"). The calling thread reads and links every bundle, so the binding lives on the main
+// thread for the whole process and each worker receives finished source text.
 export function createMinifyPool(size) {
   if (process.versions.bun !== undefined || !Number.isInteger(size) || size <= 1) {
     return { minify: minifyBundle, close: async () => {} }
@@ -214,6 +222,7 @@ export function createMinifyPool(size) {
       slot.worker.postMessage({
         id: task.id,
         output: task.output,
+        source: task.source,
         modernSdk: task.modernSdk,
         compactConfig: task.compactConfig,
       })
@@ -221,10 +230,12 @@ export function createMinifyPool(size) {
   }
 
   return {
-    minify(output, modernSdk = false, compactConfig = false) {
-      if (closed) return Promise.reject(new Error("Minify pool is closed"))
+    async minify(output, modernSdk = false, compactConfig = false) {
+      if (closed) throw new Error("Minify pool is closed")
+      const source = await minifierSource(output, modernSdk)
+      if (closed) throw new Error("Minify pool is closed")
       return new Promise((resolvePromise, reject) => {
-        queue.push({ id: ++nextId, output, modernSdk, compactConfig, resolve: resolvePromise, reject })
+        queue.push({ id: ++nextId, output, source, modernSdk, compactConfig, resolve: resolvePromise, reject })
         dispatch()
       })
     },
@@ -324,7 +335,10 @@ async function holdReplyForTest() {
 if (!isMainThread && workerData?.minifyWorker === true && parentPort !== null) {
   parentPort.on("message", async (request) => {
     try {
-      await minifyBundleInProcess(request.output, request.output, request.modernSdk, request.compactConfig)
+      const code = await minifiedText(request.source, request.modernSdk, request.output, {
+        hoistFunctions: request.compactConfig,
+      })
+      await writeFile(request.output, code)
       parentPort.postMessage({ id: request.id })
     } catch (error) {
       parentPort.postMessage({ id: request.id, error: error instanceof Error ? error.message : String(error) })

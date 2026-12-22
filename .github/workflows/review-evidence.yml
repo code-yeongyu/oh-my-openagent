@@ -1,0 +1,107 @@
+name: Review Evidence
+
+# Single-runner PR review evidence: TLA-ts formal checks + Model Drift + optional perf diff + sticky verification card.
+on:
+  pull_request:
+    types: [opened, synchronize, reopened, ready_for_review]
+  push:
+    branches: [dev]
+  workflow_call:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: review-evidence-${{ github.event.pull_request.number || github.sha }}
+  cancel-in-progress: ${{ github.event_name == 'pull_request' }}
+
+jobs:
+  review-evidence:
+    name: Review Evidence
+    runs-on: ${{ github.repository == 'code-yeongyu/oh-my-openagent' && (github.event_name != 'pull_request' || github.event.pull_request.head.repo.full_name == github.repository) && 'instabox-small' || 'ubuntu-26.04' }}
+    # Allow 8 minutes for InstaBox startup and 4 for checkout, tool setup and model checks.
+    timeout-minutes: 12
+    permissions:
+      contents: read
+      pull-requests: write
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          fetch-depth: 0
+          persist-credentials: false
+      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
+        with:
+          node-version: "24"
+      - name: Cache TLA-ts runner
+        uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+        with:
+          path: ${{ runner.temp }}/tla-tool
+          key: tla-tool-${{ runner.os }}-0.0.24
+      - name: Install TLA-ts into temp tool dir
+        shell: bash
+        run: |
+          set -euo pipefail
+          if [ ! -f "$RUNNER_TEMP/tla-tool/node_modules/tla/dist/index.js" ]; then
+            mkdir -p "$RUNNER_TEMP/tla-tool"
+            npm --prefix "$RUNNER_TEMP/tla-tool" install --no-save --silent tla@0.0.24
+          fi
+      - name: Run review evidence checks
+        shell: bash
+        env:
+          TLA_PACKAGE_PATH: ${{ runner.temp }}/tla-tool/node_modules/tla/dist/index.js
+          BASE_SHA: ${{ github.event.pull_request.base.sha || github.event.before || 'HEAD~1' }}
+          HEAD_SHA: ${{ github.event.pull_request.head.sha || github.sha }}
+          EVENT_NAME: ${{ github.event_name }}
+          REPO_NAME: ${{ github.repository }}
+        run: |
+          set -euo pipefail
+          # The summary step publishes the card once, including on failure.
+          GITHUB_STEP_SUMMARY='' node scripts/ci/review-evidence.mjs \
+            --repo "$REPO_NAME" \
+            --base "$BASE_SHA" \
+            --head "$HEAD_SHA" \
+            --event "$EVENT_NAME" \
+            --out-md "$RUNNER_TEMP/review-evidence.md" \
+            --out-json "$RUNNER_TEMP/review-evidence.json"
+      - name: Check deadlock opt-in through the review CLI
+        env:
+          TLA_PACKAGE_PATH: ${{ runner.temp }}/tla-tool/node_modules/tla/dist/index.js
+        run: node --test scripts/ci/review-evidence.test.mjs scripts/ci/check-tla-deadlock.mjs
+      - name: Write job summary
+        if: always()
+        shell: bash
+        env:
+          JOB_STATUS: ${{ job.status }}
+        run: |
+          set -euo pipefail
+          if [[ -s "$RUNNER_TEMP/review-evidence.md" ]]; then
+            cat "$RUNNER_TEMP/review-evidence.md" >> "$GITHUB_STEP_SUMMARY"
+          else
+            printf '## Review Evidence\n\nJob status is %s. No verification card was produced.\n' "$JOB_STATUS" >> "$GITHUB_STEP_SUMMARY"
+          fi
+      - name: Upsert sticky PR verification card
+        if: always() && github.event_name == 'pull_request' && github.event.pull_request.head.repo.full_name == github.repository
+        uses: actions/github-script@3a2844b7e9c422d3c10d287c895573f7108da1b3 # v9.0.0
+        env:
+          CARD_PATH: ${{ runner.temp }}/review-evidence.md
+        with:
+          script: |
+            const fs = require("node:fs");
+            const cardPath = process.env.CARD_PATH;
+            if (!cardPath || !fs.existsSync(cardPath)) return;
+            const body = fs.readFileSync(cardPath, "utf8");
+            const marker = "<!-- sisyphus-verify-card -->";
+            const { owner, repo } = context.repo;
+            const issue_number = context.issue.number;
+            const comments = await github.paginate(github.rest.issues.listComments, {
+              owner,
+              repo,
+              issue_number,
+              per_page: 100,
+            });
+            const existing = comments.find((c) => typeof c.body === "string" && c.body.includes(marker));
+            if (existing) {
+              await github.rest.issues.updateComment({ owner, repo, comment_id: existing.id, body });
+            } else {
+              await github.rest.issues.createComment({ owner, repo, issue_number, body });
+            }

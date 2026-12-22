@@ -2,12 +2,13 @@ import { expect, onTestFinished, test } from "bun:test"
 import { spawnSync } from "node:child_process"
 import { existsSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, realpathSync, writeFileSync } from "node:fs"
 import { tmpdir } from "node:os"
-import { dirname, join } from "node:path"
+import { dirname, join, relative } from "node:path"
 import { removeTreeSync } from "../test-support/remove-tree"
 import { runReleaseBash } from "./fixtures/publish-gate-reuse-origin"
 import {
   hermeticBashEnv,
   hermeticGitEnv,
+  runWorkflowBash,
   runWorkflowBashAsync,
   writeHermeticGitConfig,
 } from "./fixtures/workflow-shell"
@@ -70,8 +71,10 @@ test("#given the hermetic workflow-shell env #when bash runs or times out #then 
   const env = hermeticGitEnv({ home: root, gitConfig, tempDir: caseTmp })
   expect(existsSync(caseTmp)).toBe(true)
   expect(env.TEMP).toBe(caseTmp)
-  expect(env.TMP).toBe(caseTmp)
   expect(env.TMPDIR).toBe(caseTmp)
+  // TMP seeds MSYS2's session-wide /tmp mount, so it names a directory no case removes (#16448).
+  expect(existsSync(env.TMP ?? "")).toBe(true)
+  expect(relative(root, env.TMP ?? "").startsWith("..")).toBe(true)
 
   const gitGet = (key: string) => {
     const result = spawnSync("git", ["config", "--get", key], {
@@ -117,6 +120,31 @@ test("#given the hermetic workflow-shell env #when bash runs or times out #then 
   removeTreeSync(heldDir, { maxRetries: 10, retryDelay: 200 })
   expect(existsSync(heldDir)).toBe(false)
   expect(readdirSync(root).filter((entry) => entry.startsWith("runner-temp-"))).toEqual([])
+})
+
+test("#given MSYS2 mounting /tmp from the TMP of the session's first bash #when every workflow-shell run's case dirs are removed #then each TMP handed to bash still exists for the bash that runs next (#16448)", async () => {
+  const root = mkdtempSync(join(tmpdir(), "workflow-shell-tmp-seed-"))
+  onTestFinished(() => removeTreeSync(root, { maxRetries: 10, retryDelay: 200 }))
+  const caseTmp = join(root, "tmp")
+  const env = hermeticBashEnv(caseTmp, { HOME: root })
+  // MSYS bash sees TMP in POSIX form; print it as the Windows path the mount was built from.
+  const printTmp = 'if command -v cygpath >/dev/null; then cygpath -w "$TMP"; else printf "%s\\n" "$TMP"; fi'
+  const script = join(root, "print-tmp.sh")
+  writeFileSync(script, printTmp)
+
+  const asyncRun = await runWorkflowBashAsync(root, root, printTmp, env)
+  const syncRun = runWorkflowBash(root, script, { cwd: root, env, encoding: "utf8" })
+  expect(asyncRun.status, asyncRun.output).toBe(0)
+  expect(syncRun.status, syncRun.stderr).toBe(0)
+  const seeds = [env.TMP ?? "", asyncRun.output.trim(), syncRun.stdout.trim()]
+
+  // Each run has removed its runner temp; the case now removes its own temp dir, as its teardown would. Another
+  // worker's bash started meanwhile keeps the session's mount table, with /tmp still at the TMP its first bash got.
+  removeTreeSync(caseTmp, { maxRetries: 10, retryDelay: 200 })
+  for (const seed of seeds) {
+    expect(seed.length).toBeGreaterThan(0)
+    expect(existsSync(seed), `TMP handed to bash was removed: ${seed}`).toBe(true)
+  }
 })
 
 test("#given a step whose descendant escapes the tree kill and holds the pipes #when the step times out #then the run settles at its deadline instead of waiting for that descendant (#16320)", async () => {
