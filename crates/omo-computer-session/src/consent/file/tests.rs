@@ -79,3 +79,31 @@ fn a_perfect_file_is_refused_when_the_key_is_missing_or_unreadable() {
         assert_eq!(read(Some(&key)), Err(ConsentFault::Tampered), "{what}");
     }
 }
+
+/// A view fills in what a file leaves out, exec included, so a misspelt member must not pass for the
+/// right one.
+#[test]
+fn a_member_under_another_name_is_not_exact() {
+    let handed: serde_json::Value = serde_json::from_str(HANDED).expect("fixture");
+    let sealed = handed["files"]["allowed"].as_str().expect("file");
+    let sealed: serde_json::Value = serde_json::from_str(sealed).expect("sealed");
+    let body = sealed["body"].as_str().expect("body");
+    let body: serde_json::Value = serde_json::from_str(body).expect("body");
+    let exact = &body["view"];
+    assert!(super::is_exact(exact));
+    let renamed = |pointer: &str, from: &str, to: &str| {
+        let mut view = exact.clone();
+        let object = view.pointer_mut(pointer).and_then(|v| v.as_object_mut());
+        let object = object.expect("an object");
+        let value = object.remove(from).expect("the member");
+        object.insert(to.to_owned(), value);
+        view
+    };
+    assert!(!super::is_exact(&renamed("", "grants", "grant")));
+    assert!(!super::is_exact(&renamed("/apps", "deny", "denied")));
+    let mut named = exact.clone();
+    named["apps"]["allow"] = serde_json::json!([{ "appKey": "notes", "path": "/n" }]);
+    assert!(super::is_exact(&named));
+    named["apps"]["allow"][0]["sha"] = serde_json::json!("0");
+    assert!(!super::is_exact(&named), "an app entry says nothing else");
+}
