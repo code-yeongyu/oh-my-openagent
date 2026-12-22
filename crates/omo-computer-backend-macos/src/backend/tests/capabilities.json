@@ -22,7 +22,8 @@
   "background_window_input_basis": "route_available",
   "inputModes": [
     "pointer",
-    "keyboard"
+    "keyboard",
+    "ax"
   ],
   "backgroundReach": "full",
   "toolkitRoutes": {

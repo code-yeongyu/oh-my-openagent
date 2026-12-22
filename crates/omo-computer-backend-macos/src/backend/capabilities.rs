@@ -93,6 +93,9 @@ impl<D: Desktop> MacBackend<D> {
                 capabilities.input_modes.push(InputMode::Keyboard);
             }
         }
+        if can_read {
+            capabilities.input_modes.push(InputMode::Ax);
+        }
         capabilities
     }
 }

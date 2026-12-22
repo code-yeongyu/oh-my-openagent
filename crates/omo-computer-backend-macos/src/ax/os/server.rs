@@ -39,6 +39,7 @@ pub(super) const fn status(code: i32) -> AxStatus {
         ffi::AX_SUCCESS => AxStatus::Done,
         ffi::AX_ACTION_UNSUPPORTED | ffi::AX_ATTRIBUTE_UNSUPPORTED => AxStatus::Unsupported,
         ffi::AX_INVALID_ELEMENT => AxStatus::Gone,
+        ffi::AX_CANNOT_COMPLETE => AxStatus::Unanswered,
         _ => AxStatus::Failed,
     }
 }

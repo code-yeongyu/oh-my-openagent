@@ -125,7 +125,7 @@ fn ask<D: Desk + ?Sized>(desk: &mut D, bundle: &Bundle, step: Step) -> BackendRe
         Step::Press(item) => match desk.press(item) {
             // An application that opens a window inside the press may answer too late: the window
             // decides.
-            AxStatus::Done | AxStatus::Failed => Ok(REOPEN_DEADLINE_MS),
+            AxStatus::Done | AxStatus::Unanswered | AxStatus::Failed => Ok(REOPEN_DEADLINE_MS),
             AxStatus::Unsupported | AxStatus::Gone => Err(NEEDS_USER),
         },
     }

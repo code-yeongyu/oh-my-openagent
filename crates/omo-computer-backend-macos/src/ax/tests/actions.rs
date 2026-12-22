@@ -40,9 +40,15 @@ fn press_falls_back_through_the_ax_ladder() {
 }
 
 #[test]
-fn set_value_and_select_text_write_the_attribute_and_read_back() {
+fn set_value_and_select_text_write_the_attribute() {
     let (mut ax, handle) = field();
+    let reads = ax.server().reads[&101];
     assert_eq!(ax.set_value(handle, "hello"), Ok(ONE));
+    assert_eq!(
+        ax.server().reads[&101],
+        reads + 1,
+        "its role; the session reads the value"
+    );
     assert_eq!(ax.select_text(handle, 1, 3), Ok(ONE));
     let writes: Vec<_> = ax
         .server()
@@ -64,6 +70,18 @@ fn set_value_and_select_text_write_the_attribute_and_read_back() {
             ),
         ]
     );
+}
+
+/// The app may have acted, so neither the same rung nor the next one is tried.
+#[test]
+fn an_act_the_app_did_not_answer_is_unconfirmed_and_sent_once() {
+    let unconfirmed = Err(Refusal::bare(EngineCode::AxUnconfirmed));
+    let (mut ax, handle) = field();
+    ax.server_mut().unanswered.push(101);
+    assert_eq!(ax.perform(handle, &Semantic("press".into())), unconfirmed);
+    assert_eq!(ax.server().performed, vec![(101, "AXPress".to_owned())]);
+    assert_eq!(ax.set_value(handle, "hello"), unconfirmed);
+    assert_eq!(ax.server().writes.len(), 1);
 }
 
 #[test]

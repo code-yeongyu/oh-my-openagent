@@ -22,7 +22,7 @@ use std::cell::{Cell, RefCell};
 use std::collections::BTreeMap;
 use std::sync::Arc;
 
-use omo_computer_core::ax::AxReader;
+use omo_computer_core::ax::{AxActor, AxReader};
 use omo_computer_core::backend::cancel::Cancel;
 use omo_computer_core::backend::foreground::Foreground;
 use omo_computer_core::backend::{
@@ -190,6 +190,10 @@ impl<D: Desktop> Backend for MacBackend<D> {
     }
 
     fn ax_reader(&mut self) -> Option<&mut dyn AxReader> {
+        Some(&mut self.ax)
+    }
+
+    fn ax_actor(&mut self) -> Option<&mut dyn AxActor> {
         Some(&mut self.ax)
     }
 

@@ -127,7 +127,7 @@ impl AxServer for FakeAx {
         if self.failing.contains(&element) {
             return AxStatus::Failed;
         }
-        AxStatus::Done
+        self.answer(element)
     }
 
     fn set(&mut self, element: Element, attribute: &str, value: AxValue) -> AxStatus {
@@ -143,7 +143,7 @@ impl AxServer for FakeAx {
             }
         }
         self.writes.push((element, attribute.to_owned(), value));
-        AxStatus::Done
+        self.answer(element)
     }
 
     fn process_of_bundle(&mut self, bundle: &str) -> Option<u32> {

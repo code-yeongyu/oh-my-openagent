@@ -13,10 +13,11 @@ use serde::de::DeserializeOwned;
 use serde_json::{json, Value};
 use tempfile::TempDir;
 
-use super::kit::{assemble, mac, pieces, Mac, PID, WINDOW};
+use super::kit::{assemble, mac, pieces, Fake, Mac, PID, WINDOW};
+use crate::backend::Pieces;
 use crate::guard::tests::kit::{chord_k, escape_with, CHORD_FLAGS};
 
-fn params<T: DeserializeOwned>(value: Value) -> T {
+pub(super) fn params<T: DeserializeOwned>(value: Value) -> T {
     serde_json::from_value(value).expect("params")
 }
 
@@ -26,10 +27,20 @@ fn opened(consent: Value) -> (Session, Mac, TempDir) {
     (session, mac, home)
 }
 
-/// What one engine process has: its session, its guard and its listener, over the user's state.
 fn engine(consent: Value, home: &TempDir) -> (Session, Mac) {
+    engine_on(consent, home, |_, _| {})
+}
+
+/// What one engine process has: its session, its guard and its listener, over the user's state and the
+/// Mac as `change` leaves it.
+pub(super) fn engine_on(
+    consent: Value,
+    home: &TempDir,
+    change: impl FnOnce(&Mac, &mut Pieces<Fake>),
+) -> (Session, Mac) {
     let mac = mac();
     let mut parts = pieces(&mac, Placement::Current);
+    change(&mac, &mut parts);
     // Its window has the keyboard: typing on the desktop asks for that.
     let os = parts.capture.os_mut();
     os.frontmost = Some(PID);

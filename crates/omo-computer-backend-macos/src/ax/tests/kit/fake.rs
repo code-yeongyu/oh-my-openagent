@@ -4,7 +4,7 @@
 use std::collections::{BTreeMap, VecDeque};
 
 use super::popup::FakePopup;
-use crate::ax::seam::{Attributes, AxValue, Element, Listed, Notified, WindowOwner};
+use crate::ax::seam::{Attributes, AxStatus, AxValue, Element, Listed, Notified, WindowOwner};
 
 /// The private token route: `calls` counts every use of it.
 #[derive(Default)]
@@ -66,6 +66,8 @@ pub struct FakeAx {
     pub hung: Vec<Element>,
     /// Elements whose actions fail although the app may have run them.
     pub failing: Vec<Element>,
+    /// Elements whose app takes an action or a write and never answers it.
+    pub unanswered: Vec<Element>,
 }
 
 pub fn node(role: &str) -> Attributes {
@@ -122,6 +124,14 @@ impl FakeAx {
                 next += 1;
                 made += 1;
             }
+        }
+    }
+
+    pub(super) fn answer(&self, element: Element) -> AxStatus {
+        if self.unanswered.contains(&element) {
+            AxStatus::Unanswered
+        } else {
+            AxStatus::Done
         }
     }
 

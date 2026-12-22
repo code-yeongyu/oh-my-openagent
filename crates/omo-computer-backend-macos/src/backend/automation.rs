@@ -1,11 +1,12 @@
-//! One accessibility client behind the two handles the session holds at once: the reader of the
-//! backend and the settle source it took from it.
+//! One accessibility client behind the handles the session holds at once: the reader and the actor of
+//! the backend, and the settle source it took from it.
 
 use std::sync::{Arc, Mutex, MutexGuard, PoisonError};
 
-use omo_computer_core::ax::{AxHandle, AxReader, NodeRead, RootRead, Slice};
+use omo_computer_core::ax::{AxActor, AxHandle, AxReader, NodeRead, RootRead, Slice};
 use omo_computer_core::backend::{
-    AxEvent, BackendClock, BackendResult, NotificationFingerprint, SettleSource,
+    AxEvent, BackendClock, BackendResult, Delivered, NotificationFingerprint, Semantic,
+    SettleSource,
 };
 use omo_computer_core::observation::BusyIndicator;
 
@@ -34,7 +35,7 @@ impl<S: AxServer, H> Automation<S, H> {
         }
     }
 
-    fn lock(&self) -> MutexGuard<'_, MacAx<S>> {
+    pub(super) fn lock(&self) -> MutexGuard<'_, MacAx<S>> {
         self.ax.lock().unwrap_or_else(PoisonError::into_inner)
     }
 }
@@ -54,6 +55,16 @@ impl<S: AxServer, H> AxReader for Automation<S, H> {
 
     fn node(&mut self, handle: AxHandle, slice_ms: u64) -> Slice<Option<NodeRead>> {
         self.lock().node(handle, slice_ms)
+    }
+}
+
+impl<S: AxServer, H> AxActor for Automation<S, H> {
+    fn perform(&mut self, handle: AxHandle, action: &Semantic) -> BackendResult<Delivered> {
+        self.lock().perform(handle, action)
+    }
+
+    fn set_value(&mut self, handle: AxHandle, value: &str) -> BackendResult<Delivered> {
+        self.lock().set_value(handle, value)
     }
 }
 

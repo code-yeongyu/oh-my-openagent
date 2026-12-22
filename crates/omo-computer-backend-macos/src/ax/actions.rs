@@ -1,6 +1,6 @@
 //! AX actions on refs and the value-verb ladder: `press` falls back AXPress -> AXConfirm ->
-//! AXPick; `setValue` writes `AXValue` and reads it back; `selectText` writes the selected
-//! range. Every act first re-checks the ref's window identity, so a ref from before a relaunch
+//! AXPick; `setValue` writes `AXValue`, which the session reads back; `selectText` writes the
+//! selected range. An act the app did not answer may have happened and is never sent again. Every act first re-checks the ref's window identity, so a ref from before a relaunch
 //! answers `StaleRef{identity_changed}` with nothing sent.
 
 use omo_computer_core::ax::{AxHandle, Slice, SLICE_MS};
@@ -37,6 +37,7 @@ fn status(status: AxStatus) -> BackendResult<Delivered> {
         AxStatus::Done => Ok(ONE),
         AxStatus::Unsupported => Err(unsupported()),
         AxStatus::Gone => Err(Refusal::bare(EngineCode::StaleRef)),
+        AxStatus::Unanswered => Err(Refusal::bare(EngineCode::AxUnconfirmed)),
         AxStatus::Failed => Err(Refusal::bare(EngineCode::AxFailed)),
     }
 }
@@ -63,7 +64,8 @@ impl<S: AxServer> MacAx<S> {
     ///
     /// # Errors
     /// `StaleRef` for a dead or re-identified ref, `AxUnsupported{perform_unsupported}` when no
-    /// rung of the ladder is supported, `AxFailed` when the app refused.
+    /// rung of the ladder is supported, `AxFailed` when the app refused, `AxUnconfirmed` when it did
+    /// not answer.
     pub fn perform(&mut self, handle: AxHandle, action: &Semantic) -> BackendResult<Delivered> {
         let element = self.acting(handle)?;
         if action.0 == "focus" {
@@ -93,11 +95,11 @@ impl<S: AxServer> MacAx<S> {
     }
 
     /// `setValue`: chooses a popup button's option by title; on any other control writes
-    /// `AXValue` and confirms it by reading it back.
+    /// `AXValue`. What the control shows afterwards is the session's to read.
     ///
     /// # Errors
-    /// As [`Self::perform`]; `AxUnconfirmed` when the read-back differs; `AmbiguousTarget` or
-    /// `InvalidTarget` when the text does not name one enabled option of a popup button.
+    /// As [`Self::perform`]; for a popup button `AxUnconfirmed` when it does not report the option,
+    /// `AmbiguousTarget` or `InvalidTarget` when the text does not name one enabled option.
     pub fn set_value(&mut self, handle: AxHandle, text: &str) -> BackendResult<Delivered> {
         let element = self.acting(handle)?;
         match self.server.read(element, SLICE_MS) {
@@ -111,12 +113,7 @@ impl<S: AxServer> MacAx<S> {
         status(
             self.server
                 .set(element, "AXValue", AxValue::Text(text.to_owned())),
-        )?;
-        if self.shows(element, text) {
-            Ok(ONE)
-        } else {
-            Err(Refusal::bare(EngineCode::AxUnconfirmed))
-        }
+        )
     }
 
     /// `selectText`: writes `AXSelectedTextRange`.

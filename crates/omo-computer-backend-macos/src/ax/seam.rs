@@ -94,6 +94,8 @@ pub enum AxStatus {
     Unsupported,
     /// `kAXErrorInvalidUIElement`: the element is gone.
     Gone,
+    /// `kAXErrorCannotComplete`: it went out, and the app did not answer in time. It may have acted.
+    Unanswered,
     Failed,
 }
 
