@@ -1,41 +1,53 @@
-// A foreground lease ends once, by release, idle expiry or stop, and emits exactly one
-// content-free lease_end observation. A second end call after the lease already ended, or an
-// end call with no lease held, emits nothing.
-type Phase = "idle" | "held" | "released" | "expired" | "stopped"
-
-let phase: Phase = "idle"
+// Leases are acquired and ended one at a time, up to two leases per trace. Ending the active
+// lease emits exactly one lease_end observation; an end call with no held lease and a late end
+// signal for an already-ended lease arriving after a new acquire emit nothing.
+let used = 0
+let active = 0
 let ended = 0
 let observations = 0
+let lastEnd = "none"
+let lateUsed = false
 
 function emit() {
   observations = observations + 1
 }
 
 export function acquire() {
-  if (phase !== "idle") return
-  phase = "held"
+  if (active !== 0 || used === 2) return
+  used = used + 1
+  active = used
+  lateUsed = false
 }
 
 export function release() {
-  if (phase !== "held") return
-  phase = "released"
+  if (active === 0) return
+  active = 0
+  lastEnd = "released"
   ended = ended + 1
   emit()
 }
 
 export function expire() {
-  if (phase !== "held") return
-  phase = "expired"
+  if (active === 0) return
+  active = 0
+  lastEnd = "expired"
   ended = ended + 1
   emit()
 }
 
 export function stop() {
-  if (phase !== "held") return
-  phase = "stopped"
+  if (active === 0) return
+  active = 0
+  lastEnd = "stopped"
   ended = ended + 1
   emit()
 }
 
-// Exactly one observation per lease that actually ended, and never one for an end that ended nothing.
+// A late end signal for an earlier lease arrives while a new lease is held: it is ignored.
+export function lateEnd() {
+  if (active === 0 || ended === 0 || lateUsed) return
+  lateUsed = true
+}
+
+// Exactly one observation per lease that actually ended, and never one for a late or lease-less end.
 export const exactlyOneObservationPerEndedLease = () => observations === ended

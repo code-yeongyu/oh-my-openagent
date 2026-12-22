@@ -407,22 +407,28 @@ const faults = {
   ],
   "computer-lease-telemetry": [
     [
-      'export function stop() {\n  if (phase !== "held") return\n  phase = "stopped"\n  ended = ended + 1\n  emit()\n}',
-      'export function stop() {\n  if (phase === "idle" || phase === "released") return\n  if (phase === "held") ended = ended + 1\n  phase = "stopped"\n  emit()\n}',
+      'export function stop() {\n  if (active === 0) return\n  active = 0\n  lastEnd = "stopped"\n  ended = ended + 1\n  emit()\n}',
+      'export function stop() {\n  if (active === 0 && lastEnd === "expired") {\n    emit()\n    return\n  }\n  if (active === 0) return\n  active = 0\n  lastEnd = "stopped"\n  ended = ended + 1\n  emit()\n}',
       "exactlyOneObservationPerEndedLease",
       "stop",
     ],
     [
-      'export function expire() {\n  if (phase !== "held") return\n  phase = "expired"\n  ended = ended + 1\n  emit()\n}',
-      'export function expire() {\n  if (phase !== "held") return\n  phase = "expired"\n  ended = ended + 1\n}',
+      'export function expire() {\n  if (active === 0) return\n  active = 0\n  lastEnd = "expired"\n  ended = ended + 1\n  emit()\n}',
+      'export function expire() {\n  if (active === 0) return\n  active = 0\n  lastEnd = "expired"\n  ended = ended + 1\n}',
       "exactlyOneObservationPerEndedLease",
       "expire",
     ],
     [
-      'export function release() {\n  if (phase !== "held") return\n  phase = "released"\n  ended = ended + 1\n  emit()\n}',
-      'export function release() {\n  if (phase === "held") ended = ended + 1\n  phase = "released"\n  emit()\n}',
+      'export function release() {\n  if (active === 0) return\n  active = 0\n  lastEnd = "released"\n  ended = ended + 1\n  emit()\n}',
+      'export function release() {\n  if (active === 0) {\n    emit()\n    return\n  }\n  active = 0\n  lastEnd = "released"\n  ended = ended + 1\n  emit()\n}',
       "exactlyOneObservationPerEndedLease",
       "release",
+    ],
+    [
+      "export function lateEnd() {\n  if (active === 0 || ended === 0 || lateUsed) return\n  lateUsed = true\n}",
+      "export function lateEnd() {\n  if (active === 0 || ended === 0 || lateUsed) return\n  lateUsed = true\n  emit()\n}",
+      "exactlyOneObservationPerEndedLease",
+      "lateEnd",
     ],
   ],
 }
