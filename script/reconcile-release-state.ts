@@ -72,15 +72,15 @@ function generate(dir: string, output: string): void {
       env: process.env,
     })
   }
-  const { plan } = result
-  const { selected, base } = plan
-  if (!selected && !plan.close.length) {
+  const { plan, input } = result
+  const { base } = plan
+  if (!input && !plan.close.length) {
     clearLeaseState(statePath, buildPlanLeaseKey(plan))
     return console.log(`No outstanding release state on ${base}.`)
   }
-  if (selected) {
-    const { tag, stamp } = selected
-    const landing = generateLanding(inspectStamp(base, stamp, tag))
+  if (input) {
+    const { tag, stamp } = input
+    const landing = generateLanding(input)
     git("update-ref", "refs/heads/generated-landing", landing)
     git("bundle", "create", join(output, "landing.bundle"), "refs/heads/generated-landing", `^${base}`, `^${stamp}`)
     console.log(`Generated ${tag} landing ${landing} on ${base}.`)
@@ -100,7 +100,7 @@ function verify(dir: string, output: string): void {
       env: process.env,
     })
   }
-  const { plan } = result
+  const { plan, input } = result
   const generatedPlan: Plan = JSON.parse(readFileSync(join(output, "plan.json"), "utf8"))
   if (structuralPlanKey(plan) !== structuralPlanKey(generatedPlan)) {
     clearLeaseState(statePath, buildPlanLeaseKey(plan))
@@ -108,12 +108,12 @@ function verify(dir: string, output: string): void {
   }
   const { base, selected } = plan
   let landing: string | undefined
-  if (selected) {
+  if (selected && input) {
     git("fetch", "--quiet", "--no-tags", join(output, "landing.bundle"), "refs/heads/generated-landing")
     const bundledLanding = resolve("FETCH_HEAD")
     const { tag, stamp, head } = selected
     if (generatedPlan.base === base) {
-      verifyLanding(inspectStamp(base, stamp, tag), bundledLanding)
+      verifyLanding(input, bundledLanding)
       landing = bundledLanding
     } else {
       verifyLanding(inspectStamp(generatedPlan.base, stamp, tag), bundledLanding)
@@ -123,7 +123,6 @@ function verify(dir: string, output: string): void {
         return stale()
       }
     }
-    const input = inspectStamp(base, stamp, tag)
     if (head && (input.proof.remaining.length || resolve(`${head}^1`) === base)) {
       try {
         if (

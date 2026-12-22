@@ -15,16 +15,24 @@ function refuse(errors: string[]): void {
   if (errors.length) throw new Error(errors.join("; "))
 }
 
-export function inspectStamp(base: string, stamp: string, tag: string) {
+// What the published cut says about itself. No base is involved, so one cut proven against two bases is read once.
+export function readStamp(stamp: string, tag: string) {
   const version = tag.slice(1)
   const native: string = JSON.parse(git("show", `${stamp}:packages/omo-native/package.json`)).version
   const pin = `${stamp}^1`
   refuse([...stampRefusals(pin, stamp), ...versionRefusals(pin, stamp, version, native)])
-  const proof = projectRelease(git, stamp, base, tag)
-  return { base, stamp, tag, version, native, proof }
+  return { stamp, tag, version, native }
 }
 
-type Stamp = ReturnType<typeof inspectStamp>
+export function projectStamp(cut: ReturnType<typeof readStamp>, base: string) {
+  return { ...cut, base, proof: projectRelease(git, cut.stamp, base, cut.tag) }
+}
+
+export type Stamp = ReturnType<typeof projectStamp>
+
+export function inspectStamp(base: string, stamp: string, tag: string): Stamp {
+  return projectStamp(readStamp(stamp, tag), base)
+}
 
 export function verifyLanding({ base, stamp, proof, version, native }: Stamp, landing: string): void {
   if (git("show", "-s", "--format=%P", landing).trim() !== `${base} ${stamp}`) throw new Error("wrong landing parents")
