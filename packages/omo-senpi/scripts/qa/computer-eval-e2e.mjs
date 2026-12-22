@@ -7,7 +7,10 @@
 //   no-compaction  the control: without it the same observe is a diff and the same ref still works
 //   stopped-cell  14 steps in one cell, every error caught: the second is refused and the 12 after it send nothing
 //   off          /computer off ends the engine, and the next cell reaches none
-//   cancel-js, cancel-py  the run is aborted while the engine holds a request: nothing after it is sent, no engine stays
+//   cancel-js, cancel-py  the run is aborted before a reply arrives: nothing after it is sent, no engine stays
+//   foreground-js, foreground-py  the run is aborted in the middle of a text in the foreground: the text stops there and
+//                the desktop goes back once, without ending the engine
+//   run-end      the desktop stays in use from cell to cell and goes back once when the run ends
 //
 // Usage: SENPI_BIN=<senpi or its cli.js> node computer-eval-e2e.mjs --engine <path> [--evidence-dir <dir>] [--only a,b]
 import { spawn } from "node:child_process"
@@ -46,7 +49,7 @@ const protectedFiles = [join(homedir(), ".senpi", "agent", "auth.json"), join(ho
 const hasEnded = (pid) => pid !== undefined && !isProcessAlive(pid)
 
 /** One senpi session over rpc. Every wait ends on an event of that session, with a deadline. */
-function openSession({ desktop, holds }) {
+function openSession({ desktop, extra = {}, holds }) {
   const sandbox = createSandbox()
   seedSandbox(sandbox)
   // The component under test comes from the extension, not from the built plugin. The rest is a default session that
@@ -57,6 +60,8 @@ function openSession({ desktop, holds }) {
   )
   const runtime = join(sandbox.root, "computer")
   mkdirSync(runtime)
+  const scenario = join(runtime, "scenario.json")
+  writeFileSync(scenario, JSON.stringify({ ...JSON.parse(readFileSync(join(fixtures, desktop), "utf8")), ...extra }))
   let engine = resolve(enginePath)
   if (holds !== undefined) {
     engine = join(sandbox.root, "held-engine")
@@ -86,7 +91,7 @@ function openSession({ desktop, holds }) {
       QA_COMPUTER_ENGINE: engine,
       OMO_COMPUTER_BACKEND: "fake",
       OMO_COMPUTER_FAKE_STOP_PATH: "live",
-      OMO_COMPUTER_FAKE_SCENARIO: join(fixtures, desktop),
+      OMO_COMPUTER_FAKE_SCENARIO: scenario,
       OMO_COMPUTER_RUNTIME_DIR: runtime,
     },
     stdio: ["pipe", "pipe", "pipe"],
@@ -127,6 +132,11 @@ function openSession({ desktop, holds }) {
     if (until !== undefined) await from(index, (event) => event.type === until, until)
     return { response, events: events.slice(index) }
   }
+  /** Everything the scripted desktop saw, one line per effect. */
+  function seen() {
+    const log = readdirSync(runtime).find((name) => name.startsWith("fake-sink-"))
+    return log === undefined ? [] : readFileSync(join(runtime, log), "utf8").split("\n").filter(Boolean)
+  }
   return {
     runtime,
     send,
@@ -138,12 +148,8 @@ function openSession({ desktop, holds }) {
       return outputOf(turn)
     },
     enginePid: () => enginePid(runtime),
-    effects() {
-      const log = readdirSync(runtime).find((name) => name.startsWith("fake-sink-"))
-      if (log === undefined) return []
-      const lines = readFileSync(join(runtime, log), "utf8").split("\n")
-      return lines.filter((line) => line !== "" && !line.startsWith("presence "))
-    },
+    seen,
+    effects: () => seen().filter((line) => !line.startsWith("presence ")),
     declaredTools: () =>
       [...stderr.matchAll(/^declared-tools (.*)$/gm)].flatMap(([, names]) => JSON.parse(names) ?? []),
     async close() {
@@ -235,13 +241,12 @@ async function cancelled(language) {
     const changes = watch(session.runtime, { signal: AbortSignal.timeout(STEP_TIMEOUT_MS) })[Symbol.asyncIterator]()
     const firstChange = changes.next()
     const turn = session.send({ type: "prompt", message }, "agent_end")
-    // The engine does not have the held request yet.
+    // The desktop has the input and Senpi does not have its reply.
     for (let change = await firstChange; change.value.filename !== "held"; change = await changes.next());
     await changes.return()
     await session.send({ type: "abort" })
     const { text, failed } = outputOf((await turn).events)
     const pid = session.enginePid()
-    // The engine still finishes the one request it got. The session's end waits for that.
     await session.close()
     return [
       ["the engine had one request in flight", pid !== undefined],
@@ -256,7 +261,73 @@ async function cancelled(language) {
   }
 }
 
+/** Full access lets a call that names no window take the foreground. */
+const FOREGROUND = { consent: { fullAccess: true, stopHotkey: null } }
+const TYPE = {
+  js: 'await computer.type("abcdefgh")\nprint("OUT " + JSON.stringify({ returned: true }))',
+  py: 'computer.type("abcdefgh")\nprint(\'OUT {"returned": true}\')',
+}
+const times = (session, line) => session.seen().filter((entry) => entry === line).length
+
+async function foreground(language) {
+  const extra = { ...FOREGROUND, input_stall: { after: 3 } }
+  const session = openSession({ desktop: "v3-space-visit-restored.json", extra })
+  try {
+    const message = `RUN-CELL ${JSON.stringify({ language, code: TYPE[language], summary: "foreground QA" })}`
+    const changes = watch(session.runtime, { signal: AbortSignal.timeout(STEP_TIMEOUT_MS) })[Symbol.asyncIterator]()
+    let change = changes.next()
+    const turn = session.send({ type: "prompt", message }, "agent_end")
+    while (times(session, "input stalled") === 0) {
+      await change
+      change = changes.next()
+    }
+    await changes.return()
+    await session.send({ type: "abort" })
+    const { text, failed } = outputOf((await turn).events)
+    const pid = session.enginePid()
+    const checks = [
+      ["the cell failed and printed nothing", failed && !text.includes("OUT ")],
+      ["the text stopped where the cancel met it", session.effects().some((line) => line.endsWith(' text "abc"'))],
+      ["the desktop went back once", times(session, "presence show") === 1 && times(session, "presence hide") === 1],
+      ["the engine was not killed for it", pid !== undefined && isProcessAlive(pid)],
+    ]
+    await session.close()
+    return [
+      ...checks,
+      ["the session's end does not touch the desktop again", times(session, "presence hide") === 1],
+      ["no engine is left", hasEnded(pid)],
+    ]
+  } finally {
+    await session.close()
+    session.remove()
+  }
+}
+
 const scenarios = {
+  async "run-end"() {
+    const session = openSession({ desktop: "v3-space-visit-restored.json", extra: FOREGROUND })
+    try {
+      const code = `${TYPE.js}\nawait computer.type("ij")`
+      const { failed } = await session.cell("js", code)
+      const shown = [times(session, "presence show"), times(session, "presence hide")]
+      const pid = session.enginePid()
+      const alive = pid !== undefined && isProcessAlive(pid)
+      return {
+        detail: session.seen(),
+        checks: [
+          [
+            "both texts were typed",
+            !failed && session.effects().filter((line) => line.includes(" text ")).length === 2,
+          ],
+          ["the desktop was taken once and went back once with the run", shown.join() === "1,1"],
+          ["the engine lives on for the next run", alive],
+        ],
+      }
+    } finally {
+      await session.close()
+      session.remove()
+    }
+  },
   async "first-cell"() {
     const outcomes = {}
     const tools = []
@@ -366,6 +437,8 @@ const scenarios = {
   },
   "cancel-js": async () => ({ checks: await cancelled("js") }),
   "cancel-py": async () => ({ checks: await cancelled("py") }),
+  "foreground-js": async () => ({ checks: await foreground("js") }),
+  "foreground-py": async () => ({ checks: await foreground("py") }),
 }
 
 if (!senpiBin || enginePath === undefined || !existsSync(enginePath)) {

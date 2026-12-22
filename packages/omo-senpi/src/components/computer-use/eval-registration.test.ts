@@ -1,5 +1,6 @@
 import { describe, expect, test } from "bun:test"
 import { resolveComputerSettings } from "@oh-my-opencode/senpi-desktop-tool"
+import type { ComputerHostContext } from "@oh-my-opencode/senpi-desktop-tool/registration"
 
 import { FakeExtensionAPI } from "../../../test-support/fake-extension-api"
 import type { ComputerEvalAdmission } from "./eval-binding"
@@ -9,7 +10,8 @@ import { hostLifecycleSource } from "./registration-support"
 
 async function registered(
   admit: () => Promise<ComputerEvalAdmission> = async () => ({ release() {} }),
-  whileRunning = () => {},
+  whileRunning: (warnUser: (message: string) => void) => void = () => {},
+  context: ComputerHostContext = HOST_CONTEXT,
 ) {
   const pi = new FakeExtensionAPI()
   const binding = host()
@@ -27,20 +29,20 @@ async function registered(
       const actual = await import("./runtime")
       return {
         ...actual,
-        createComputerEvalRuntime: () => ({
+        createComputerEvalRuntime: (_settings: unknown, warnUser: (message: string) => void) => ({
           async dispatch(id: string) {
             seen.push(`dispatch ${id}`)
-            whileRunning()
+            whileRunning(warnUser)
           },
           contextCompacted: note("compacted"),
-          dropApps: note("apps dropped"),
+          endWork: async () => void seen.push("work ended"),
           enginePid: () => undefined,
           close: async () => void seen.push("closed"),
         }),
       }
     },
   })
-  await pi.dispatch("session_start", { type: "session_start" }, HOST_CONTEXT)
+  await pi.dispatch("session_start", { type: "session_start" }, context)
   return {
     pi,
     seen,
@@ -86,16 +88,16 @@ describe("computer eval registration", () => {
     expect(seen).toEqual(["dispatch cell-1", "compacted"])
   })
 
-  test("the end of the run ends the app handles, and the end of the session the engine", async () => {
+  test("the end of the run ends the work, and the end of the session the engine", async () => {
     const { pi, seen, call } = await registered()
     await call()
     await pi.dispatch("agent_end", { type: "agent_end" }, HOST_CONTEXT)
     await pi.dispatch("session_shutdown", { type: "session_shutdown" }, HOST_CONTEXT)
-    expect(seen).toEqual(["dispatch cell-1", "apps dropped", "closed"])
+    expect(seen).toEqual(["dispatch cell-1", "work ended", "closed"])
     await expect(call()).rejects.toThrow("host context is unavailable")
   })
 
-  test("a refused admission ends the app handles", async () => {
+  test("a refused admission ends the work", async () => {
     let refuse = false
     const { seen, call } = await registered(async () => {
       if (refuse) throw new Error("consent expired")
@@ -104,18 +106,31 @@ describe("computer eval registration", () => {
     await call()
     refuse = true
     await expect(call()).rejects.toThrow("consent expired")
-    expect(seen).toEqual(["dispatch cell-1", "apps dropped"])
+    expect(seen).toEqual(["dispatch cell-1", "work ended"])
   })
 
-  test("an admission taken back during a call, or before it, ends the app handles", async () => {
+  test("an admission taken back during a call, or before it, ends the work", async () => {
     const authority = new AbortController()
     const { seen, call } = await registered(
       async () => ({ signal: authority.signal, release() {} }),
       () => authority.abort(new Error("revoked")),
     )
     await call()
-    expect(seen).toEqual(["dispatch cell-1", "apps dropped"])
+    expect(seen).toEqual(["dispatch cell-1", "work ended"])
     await expect(call()).rejects.toThrow("revoked")
-    expect(seen).toEqual(["dispatch cell-1", "apps dropped", "apps dropped"])
+    expect(seen).toEqual(["dispatch cell-1", "work ended", "work ended"])
+  })
+
+  test("the user is told what no call can answer, also after the session's end", async () => {
+    const told: string[] = []
+    let warn = (_message: string) => {}
+    const { pi, call } = await registered(undefined, (warnUser) => (warn = warnUser), {
+      ...HOST_CONTEXT,
+      ui: { notify: (message, level) => void told.push(`${level}: ${message}`) },
+    })
+    await call()
+    await pi.dispatch("session_shutdown", { type: "session_shutdown" }, HOST_CONTEXT)
+    warn("left")
+    expect(told).toEqual(["warning: left"])
   })
 })

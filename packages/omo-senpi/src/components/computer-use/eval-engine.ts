@@ -12,6 +12,8 @@ import {
 import { createComputerTools, failedReceipt } from "@oh-my-opencode/omo-computer-tool"
 import type { ComputerSettings } from "@oh-my-opencode/senpi-desktop-tool/registration"
 
+import { type CellLifetimes, DesktopUsers } from "./desktop-users"
+
 /** What one binding call may return, less the bridge's own envelope: it refuses more, and the receipt with it. */
 const MAX_RESULT_BYTES = 1024 * 1024 - 4096
 
@@ -44,7 +46,12 @@ function namingTheSetting(error: unknown, enginePath: string): unknown {
 }
 
 /** The safety choices of the user's settings. The stop chord comes from the engine's own consent file. */
-function launchOptions(settings: ComputerSettings, command: string, signal: AbortSignal): LaunchOptions {
+function launchOptions(
+  settings: ComputerSettings,
+  command: string,
+  signal: AbortSignal,
+  onDesktopLeft: (message: string) => void,
+): LaunchOptions {
   return {
     command,
     session: {
@@ -56,24 +63,42 @@ function launchOptions(settings: ComputerSettings, command: string, signal: Abor
     },
     stopPath: {},
     signal,
+    onDesktopLeft,
   }
+}
+
+/** Whether the call may have left a lease behind: it says so, or it failed and cannot rule it out. */
+function mayUseForeground(receipt: Awaited<ReturnType<EvalSession["tools"]["dispatch"]>>): boolean {
+  return "failure" in receipt || receipt.reports.some(({ route }) => route === "foreground_hid")
 }
 
 /**
  * The computer of one Senpi session: at most one engine process, started by the first call that needs it. A call that
- * is cancelled while it starts the engine takes the process with it.
+ * is cancelled while it starts the engine takes the process with it. `warnUser` gets what the user has to know when no
+ * call is left to answer.
  */
-export function createComputerEvalRuntime(settings: ComputerSettings, launch: typeof launchEngine = launchEngine) {
+export function createComputerEvalRuntime(
+  settings: ComputerSettings,
+  warnUser: (message: string) => void,
+  launch: typeof launchEngine = launchEngine,
+) {
   let current: EvalSession | undefined
   let starting: Promise<EvalSession> | undefined
   let closing = new AbortController()
   // An engine that died with its answer is replaced; what has to be observed first is not.
   const latch = new InputLatch()
+  const users = new DesktopUsers(() => void release())
+
+  /** The one way the foreground is given up. The engine makes one release of all that come together. */
+  async function release(): Promise<void> {
+    users.clear()
+    await current?.engine.releaseDesktop()
+  }
 
   async function start(signal: AbortSignal): Promise<EvalSession> {
     const { enginePath } = settings
     if (enginePath === undefined) throw new ComputerEngineUnavailable()
-    const engine = await launch(launchOptions(settings, enginePath, signal)).catch((error: unknown) => {
+    const engine = await launch(launchOptions(settings, enginePath, signal, warnUser)).catch((error: unknown) => {
       throw namingTheSetting(error, enginePath)
     })
     const session = { engine, tools: createComputerTools(engine, { maxResultBytes: MAX_RESULT_BYTES, latch }) }
@@ -101,22 +126,33 @@ export function createComputerEvalRuntime(settings: ComputerSettings, launch: ty
 
   return {
     /** Always answers with a receipt; what a kernel error would lose is in it. */
-    async dispatch(toolCallId: string, input: unknown, cell: AbortSignal): Promise<unknown> {
+    async dispatch(toolCallId: string, input: unknown, cell: AbortSignal, lifetimes: CellLifetimes): Promise<unknown> {
       const signal = AbortSignal.any([cell, closing.signal])
       try {
-        return await (await session(signal)).tools.dispatch(toolCallId, input, signal)
+        const receipt = await (await session(signal)).tools.dispatch(toolCallId, input, signal)
+        if (mayUseForeground(receipt)) users.add(lifetimes)
+        return receipt
       } catch (error) {
         return failedReceipt(error)
       }
     },
     contextCompacted: () => current?.tools.contextCompacted(),
-    dropApps: () => current?.tools.dropApps(),
+    /**
+     * The run is over, or the user changed what it may do: its app handles are refused from now on, and the user gets
+     * the desktop back.
+     */
+    async endWork(): Promise<void> {
+      current?.tools.dropApps()
+      await release()
+    },
     enginePid: () => current?.engine.pid,
     /** Cancels what runs, then ends the engine. The next call starts another. */
     async close(): Promise<void> {
       closing.abort(new Error("Computer use was turned off"))
       closing = new AbortController()
       await starting?.catch(() => undefined)
+      users.clear()
+      // The engine gives the desktop back before it exits, and its exit says when it could not.
       await current?.engine.close()
     },
   }

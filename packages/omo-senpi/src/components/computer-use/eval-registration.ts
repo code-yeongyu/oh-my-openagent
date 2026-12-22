@@ -25,24 +25,24 @@ function isAcceptedCompaction(event: unknown): boolean {
   return typeof event === "object" && event !== null && "accepted" in event && event.accepted === true
 }
 
-/** An admission the user refuses, or takes back while it is in use, also ends the app handles given out before. */
-function endingApps(admit: ComputerEvalAdmissionProvider, dropApps: () => void): ComputerEvalAdmissionProvider {
+/** An admission the user refuses, or takes back while it is in use, also ends the work done under earlier ones. */
+function endingWork(admit: ComputerEvalAdmissionProvider, endWork: () => void): ComputerEvalAdmissionProvider {
   return async (name, input, scope) => {
     try {
       const admission = (await admit(name, input, scope)) as ComputerEvalAdmission | undefined
       const signal = admission?.signal
       if (admission === undefined || signal === undefined) return admission
-      if (signal.aborted) dropApps()
-      signal.addEventListener("abort", dropApps, { once: true })
+      if (signal.aborted) endWork()
+      signal.addEventListener("abort", endWork, { once: true })
       return {
         signal,
         release() {
-          signal.removeEventListener("abort", dropApps)
+          signal.removeEventListener("abort", endWork)
           return admission.release()
         },
       }
     } catch (error) {
-      dropApps()
+      endWork()
       throw error
     }
   }
@@ -66,9 +66,16 @@ export function registerComputerEval(options: {
   let stopped = false
   let runtime: ComputerEvalRuntime | undefined
 
+  /** The session's end clears its context, and its last engine may still have something to say. */
+  let ui: ComputerHostContext["ui"]
+  function warnUser(message: string): void {
+    if (ui?.notify) ui.notify(message, "warning")
+    else process.stderr.write(`${message}\n`)
+  }
+
   const load = async (): Promise<ComputerEvalRuntime> => {
     const module = await options.loadRuntime()
-    runtime ??= module.createComputerEvalRuntime(settings)
+    runtime ??= module.createComputerEvalRuntime(settings, warnUser)
     return runtime
   }
 
@@ -77,17 +84,18 @@ export function registerComputerEval(options: {
     { load },
     () => context,
     () => on && !stopped,
-    options.admission && endingApps(options.admission, () => runtime?.dropApps()),
+    options.admission && endingWork(options.admission, () => void runtime?.endWork()),
   )
 
   pi.on("session_start", (_event, eventContext) => {
     on = true
     context = eventContext as ComputerHostContext
+    ui = context.ui
   })
   pi.on("session_compact", (event) => {
     if (isAcceptedCompaction(event)) runtime?.contextCompacted()
   })
-  options.lifecycle.onRunEnd(async () => runtime?.dropApps())
+  options.lifecycle.onRunEnd(async () => runtime?.endWork())
   options.lifecycle.onClose(async () => {
     context = undefined
     await runtime?.close()

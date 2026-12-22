@@ -42,7 +42,13 @@ export type ComputerEvalAdmissionProvider = (
 
 export interface ComputerEvalLoader {
   load(): Promise<{
-    dispatch(toolCallId: string, input: unknown, signal: AbortSignal): Promise<unknown>
+    /** `lifetimes` outlive the call: what it took for its cell, kernel or turn is given back when they end. */
+    dispatch(
+      toolCallId: string,
+      input: unknown,
+      signal: AbortSignal,
+      lifetimes: ComputerEvalBindingScope["lifecycle"],
+    ): Promise<unknown>
   }>
 }
 
@@ -157,7 +163,7 @@ export function registerComputerEvalBinding(
           if (execution.signal.aborted) {
             throw execution.signal.reason ?? new Error("Computer binding scope revoked")
           }
-          const result = await loaded.dispatch(scope.cellId, input, execution.signal)
+          const result = await loaded.dispatch(scope.cellId, input, execution.signal, scope.lifecycle)
           if (!enabled()) throw new Error("Computer use is off")
           assertLiveScope(scope)
           assertHostContext(scope, freshContext)
