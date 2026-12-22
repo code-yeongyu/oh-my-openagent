@@ -23,7 +23,7 @@ unsafe extern "C" {
 
 type GetWindow = unsafe extern "C" fn(CfRef, *mut u32) -> i32;
 
-fn attribute(element: CfRef, name: &CStr) -> Option<Owned> {
+pub(crate) fn attribute(element: CfRef, name: &CStr) -> Option<Owned> {
     let key = cf_string(name)?;
     let mut value: CfRef = std::ptr::null();
     // SAFETY: `element` is an AXUIElement, `key` a CFString; a success returns a +1 value.

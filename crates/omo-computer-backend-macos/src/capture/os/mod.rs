@@ -1,6 +1,6 @@
 //! The macOS implementation of [`CaptureOs`].
 
-mod ax;
+pub(crate) mod ax;
 pub(crate) mod cf;
 mod helper_process;
 pub(crate) mod listing;
