@@ -85,7 +85,8 @@ export class Helper {
 
   async stop(): Promise<void> {
     if (this.process.exitCode !== null) return
-    this.send("quit")
+    // End of input is "quit" to every helper, and unlike a write it is safe when the helper already stopped reading.
+    await this.process.stdin.end()
     const quit = await Promise.race([this.process.exited.then(() => true), Bun.sleep(3_000).then(() => false)])
     if (!quit) {
       this.process.kill(9)

@@ -22,7 +22,6 @@ const key = () => emit({ t: Date.now(), kind: "typed", index: index++, char: "a"
 emit(role === "typist" ? { ctl: "hello", pid: process.pid, window: 1, frontmost: true } : { ctl: "ready", role })
 for await (const line of console) {
   const [command] = line.trim().split(" ")
-  if (command === "quit") process.exit(0)
   if (command === "reset") emit({ ctl: "reset" })
   if (command === "type" || command === "key") key()
   if (command === "start") emit({ t: Date.now(), kind: "start" })

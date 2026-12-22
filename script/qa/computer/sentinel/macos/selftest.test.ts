@@ -23,7 +23,6 @@ emit({ ctl: role === "recorder" ? "ready" : "hello", pid: process.pid, window: 1
 for await (const line of console) {
   const [command] = line.trim().split(" ")
   appendFileSync(journal, role + " < " + command + "\\n")
-  if (command === "quit") process.exit(0)
   if (command === "reset") emit({ ctl: "reset" })
   if (command === "type") emit({ kind: "typed", index: 0, char: "a" })
   if (command === "start") {
