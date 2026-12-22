@@ -13,6 +13,11 @@ on:
         type: boolean
         required: true
         default: false
+      run_presence:
+        description: Run the lease border capture and click-through probe on disposable Windows runners
+        type: boolean
+        required: true
+        default: false
 
 permissions:
   contents: read
@@ -173,3 +178,63 @@ jobs:
             - The guard requires exactly one intended native test to pass and rejects zero, wrong, or multiple tests.
           JOB_SUMMARY_NEXT: Review the native probe and guard output before changing the opt-in workflow.
         run: GITHUB_STEP_SUMMARY="$GITHUB_STEP_SUMMARY" bash .github/scripts/write-job-summary.sh
+
+  presence:
+    if: inputs.run_presence
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - runner: windows-latest
+            target: x86_64-pc-windows-msvc
+          - runner: windows-11-arm
+            target: aarch64-pc-windows-msvc
+    runs-on: ${{ matrix.runner }}
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          persist-credentials: false
+      - uses: actions/setup-dotnet@v5
+        with:
+          dotnet-version: "8.0.x"
+      - name: Setup Rust
+        shell: bash
+        env:
+          TARGET: ${{ matrix.target }}
+        run: |
+          set -euo pipefail
+          toolchain=$(sed -n 's/^channel *= *"\(.*\)"/\1/p' rust-toolchain.toml)
+          rustup toolchain install "$toolchain" --profile minimal
+          rustup target add "$TARGET"
+      - name: Build the monitor capture tool
+        shell: bash
+        run: dotnet build script/qa/computer/probes/hosted-windows-live/wgc/omo-hwl-wgc.csproj -c Release -o "$RUNNER_TEMP/wgc" --nologo -v q
+      - name: Lease border presence probe
+        id: probe
+        shell: bash
+        env:
+          TARGET: ${{ matrix.target }}
+          TEST: the_lease_border_is_left_out_of_monitor_frames_and_lets_clicks_through
+        run: |
+          set -euo pipefail
+          export OMO_WGC_TOOL="$RUNNER_TEMP/wgc/omo-hwl-wgc.exe"
+          log="$RUNNER_TEMP/presence.log"
+          cargo test -p omo-computer-backend-win32 --test presence_live --target "$TARGET" --locked -- \
+            --ignored --exact "$TEST" --nocapture 2>&1 | tee "$log"
+          ./script/qa/computer/pool/windows-placement-reader-guard.sh "$log" "$TEST"
+      - name: Write job summary
+        if: always()
+        shell: bash
+        env:
+          LABEL: ${{ matrix.runner }}
+          RESULT: ${{ steps.probe.outcome }}
+        run: |
+          {
+            echo "### Windows presence: $LABEL ($RESULT)"
+            if [[ -f "$RUNNER_TEMP/presence.log" ]]; then
+              awk '/^(LEG|UNMEASURED) presence/ { print "- " $0 }' "$RUNNER_TEMP/presence.log"
+            else
+              echo 'UNMEASURED: the probe did not run.'
+            fi
+          } >> "$GITHUB_STEP_SUMMARY"
