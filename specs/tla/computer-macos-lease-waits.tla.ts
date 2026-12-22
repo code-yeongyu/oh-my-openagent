@@ -16,6 +16,9 @@ let escaped = false
 let overdue = 0
 let stopped = false
 let isDown = false
+// The desktop shows the target, and the lease knows that this was its own doing.
+let visited = false
+let recorded = false
 let gaveUpForNothing = false
 let pressed = false
 let latched = false
@@ -70,7 +73,11 @@ export function enter() {
 }
 
 export function arrives() {
-  if (phase !== "entering" || end) return
+  if (phase !== "entering") return
+  // Recorded even when the user has ended the lease meanwhile.
+  visited = true
+  recorded = true
+  if (end) return
   phase = "held"
 }
 
@@ -104,6 +111,9 @@ export function letGo() {
 /** @fair */
 export function returned() {
   if (phase !== "returning") return
+  // What the lease does not know as its own is the user's and stays.
+  if (recorded) visited = false
+  recorded = false
   if (signal === "escape") stopped = true
   finish()
 }
@@ -136,6 +146,8 @@ export const noWaitOutlivesTheLease = () => overdue < 2
 export const noLeaseEndsForAnEarlierOne = () => !gaveUpForNothing && !(end && !userEnded)
 
 export const escapeIsRemembered = () => !(phase === "free" && escaped && !stopped)
+
+export const theDesktopComesBack = () => !(phase === "free" && visited)
 
 export const nothingStaysDown = () => phase !== "free" || !isDown
 

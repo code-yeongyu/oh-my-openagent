@@ -171,3 +171,50 @@ fn a_guard_lost_after_an_observed_escape_still_ends_as_escape() {
     assert_eq!(rig.ended(), Some(LeaseEnd::Escape));
     assert!(rig.s.consent().is_foreground_stopped());
 }
+
+/// The activation succeeded and the user's input came while it was still under way: the visit is the
+/// lease's own, so its end takes the desktop back, and only once.
+#[test]
+fn input_during_an_activation_that_succeeds_brings_the_desktop_back_once() {
+    for (kind, refused, end) in [
+        ("key", Some(("UserIntervened", None)), LeaseEnd::Takeover),
+        ("escape", STOPPED, LeaseEnd::Escape),
+    ] {
+        let mut rig = Rig::new(
+            scenario(&json!({
+                "foreground": {
+                    "spaces": {"1":"A"}, "window_spaces": {"1":"A","2":"B"},
+                    "enter_delay_ms": [300]
+                },
+                "input_tap_timeline": [{"t_ms":250,"kind":kind}]
+            })),
+            json!({"reportMode":"object"}),
+        );
+        let original = rig.fake.origin().expect("origin");
+        rig.s.control_acquire().expect("lease");
+        assert_eq!(reason(&visit(&mut rig.s)), refused, "{kind}");
+        assert_eq!(rig.ended(), Some(end));
+        assert_eq!(rig.fake.origin().expect("after"), original, "{kind}");
+        rig.s.control_release();
+        assert_eq!(rig.count("restore_space"), 1, "{kind}");
+        assert_eq!(rig.count("post_input"), 0);
+    }
+}
+
+/// The activation failed as well: the user's input is still the answer.
+#[test]
+fn input_during_an_activation_that_fails_is_what_the_call_answers() {
+    let mut rig = Rig::new(
+        scenario(&json!({
+            "foreground": {
+                "spaces": {"1":"A"}, "window_spaces": {"1":"A","2":"B"},
+                "ignore_space_switch": true, "enter_delay_ms": [300]
+            },
+            "input_tap_timeline": [{"t_ms":250,"kind":"escape"}]
+        })),
+        json!({"reportMode":"object"}),
+    );
+    rig.s.control_acquire().expect("lease");
+    assert_eq!(reason(&visit(&mut rig.s)), STOPPED);
+    assert_eq!(rig.ended(), Some(LeaseEnd::Escape));
+}

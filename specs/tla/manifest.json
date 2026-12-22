@@ -548,6 +548,7 @@
         "crates/omo-computer-backend-macos/src/wait.rs",
         "crates/omo-computer-session/src/grant/input_guard.rs",
         "crates/omo-computer-session/src/grant/origin.rs",
+        "crates/omo-computer-session/src/intervention/down.rs",
         "crates/omo-computer-safety/src/supervisor/mod.rs"
       ],
       "description": "Registered macOS lease: overlay, entry and return waits that end with the lease, an end that belongs to one lease, a remembered Escape, released input and a stop press kept when the listener is replaced"

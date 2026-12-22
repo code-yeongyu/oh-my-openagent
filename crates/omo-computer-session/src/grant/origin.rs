@@ -1,7 +1,7 @@
 //! One snapshot per lease. Only successful engine writes advance the expected state.
 use std::time::Duration;
 
-use omo_computer_core::backend::foreground::Origin;
+use omo_computer_core::backend::foreground::{Foreground, Origin, Visit};
 use omo_computer_core::backend::{Backend, Refusal};
 use omo_computer_core::error::EngineCode;
 use omo_computer_core::report::FocusRestoration as Status;
@@ -155,16 +155,25 @@ impl Control {
         let Some(window) = target.filter(|id| !super::is_global_target(Some(id))) else {
             return Ok(());
         };
-        let entered = surface.enter(window);
-        // A guard end seen while the backend waited ends the lease here, before the failed
-        // entry is reported as a plain refusal.
+        // Recorded before the guard is asked: an end of the lease takes back only what the lease
+        // knows to be its own.
+        let entered = surface
+            .enter(window)
+            .and_then(|visit| lease.record(surface, window, visit));
+        // The user's input during the activation outranks what became of it.
         self.poll_guard(backend);
-        if let Some(refusal) = self.guard_refusal(true) {
-            return Err(refusal);
-        }
-        let visit = entered?;
-        let lease = self.lease.as_mut().ok_or(TRANSACTION_FAILED)?;
-        let surface = backend.foreground().ok_or(UNSUPPORTED)?;
+        self.guard_refusal(true).map_or(entered, Err)
+    }
+}
+
+impl Lease {
+    /// Checks the activation by reading the desktop, and makes it the state the lease expects.
+    fn record(
+        &mut self,
+        surface: &mut dyn Foreground,
+        window: &str,
+        visit: Visit,
+    ) -> Result<(), Refusal> {
         let current = surface.origin()?;
         let verified =
             current.front_window.as_deref() == Some(window) && current.key_pid == Some(visit.pid);
@@ -173,24 +182,22 @@ impl Control {
         if !verified {
             return Err(UNSUPPORTED);
         }
-        lease.expected.front_window = current.front_window.clone();
-        lease.expected.key_pid = current.key_pid;
+        self.expected.front_window = current.front_window.clone();
+        self.expected.key_pid = current.key_pid;
         if let Some((display, space)) = visit.space {
             if current.spaces.get(&display) != Some(&space) {
                 return Err(UNSUPPORTED);
             }
-            lease.expected.spaces.insert(display, space);
+            self.expected.spaces.insert(display, space);
         } else if !current.spaces.is_empty() {
             return Err(UNSUPPORTED);
         }
-        if current.pointer != lease.expected.pointer || current.spaces != lease.expected.spaces {
+        if current.pointer != self.expected.pointer || current.spaces != self.expected.spaces {
             return Err(Refusal::bare(EngineCode::UserIntervened));
         }
         Ok(())
     }
-}
 
-impl Lease {
     pub fn restore(self, backend: &mut dyn Backend) -> Restoration {
         let mut result = Restoration::default();
         let Some(surface) = backend.foreground() else {

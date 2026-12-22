@@ -509,6 +509,7 @@ const faults = {
     ["/** @fair */\n", "", "anEndGivesTheInputBack", "enginePress", "liveness-violation"],
   ],
   "computer-macos-lease-waits": [
+    ["  recorded = true\n", "  recorded = !end\n", "theDesktopComesBack", "returned"],
     ["  if (end && overdue > 0) return\n", "", "noWaitOutlivesTheLease", "waitOn"],
     [
       '  signal = "none"\n  isDown = false\n',
