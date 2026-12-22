@@ -5,7 +5,7 @@ import { tmpdir } from "node:os"
 import { join } from "node:path"
 
 import { ROOT_LIFETIME_MS } from "./constants"
-import type { GatewayDeliverRequest } from "./engine"
+import { createGatewayEngine, resolveFromEntries, type GatewayDeliverRequest } from "./engine"
 import { gatewayInboxDirectory } from "./paths"
 import { createRemoteThreadFixture, fakeRemoteClient } from "../thread-remote-fixture"
 import type { RemoteThreadSurface } from "../remote/ports"
@@ -283,6 +283,61 @@ describe("wake_reached_no_drain", () => {
     target.runtime.editorHold = "draft"
     expect(summary(await send(h, "A", "T", "first"))).toBe("follow_up")
     expect(summary(await send(h, "A", "T", "second"))).toBe("follow_up")
+  })
+
+  test("#given a live TUI claims a delivery into admitting before its wake RPC times out #when A delivers with an idempotency key #then it never stores or replays a queued_offline receipt", async () => {
+    const h = open()
+    const a = h.session("A")
+    const target = h.session("T")
+    let claimOnWake = true
+    const engine = createGatewayEngine({
+      store: a.store,
+      now: () => h.clock.now,
+      resolve: resolveFromEntries(h.entries, () => h.agentDir),
+      endpoints: {
+        wake: async (_endpoint, deliveryIds) => {
+          if (claimOnWake) {
+            await target.store.claim({
+              now: h.clock.now,
+              delivery_id: deliveryIds[0] ?? "",
+              lane: "steer",
+              self: {
+                pid: process.pid,
+                process_start_time: "test",
+                instance_id: "tui-1",
+                runtime_instance: null,
+              },
+            })
+          }
+          throw new Error("thread RPC request timed out")
+        },
+      },
+    })
+    const first = await engine.deliver({
+      sender: { kind: "session", durable_id: "A" },
+      target: "T",
+      text: "slow wake already admitting",
+      idempotency_key: "k-admitting-timeout",
+    })
+    expect(summary(first)).toBe("follow_up")
+    expect(first.kind === "ok" && "next_action" in first.delivery).toBe(false)
+    const replay = await engine.deliver({
+      sender: { kind: "session", durable_id: "A" },
+      target: "T",
+      text: "slow wake already admitting",
+      idempotency_key: "k-admitting-timeout",
+    })
+    expect(summary(replay)).toBe("follow_up")
+    expect(replay.kind === "ok" && replay.deduplicated).toBe(true)
+
+    claimOnWake = false
+    const unclaimed = await engine.deliver({
+      sender: { kind: "session", durable_id: "A" },
+      target: "T",
+      text: "unclaimed timeout",
+      idempotency_key: "k-queued-timeout",
+    })
+    expect(summary(unclaimed)).toBe("queued_offline")
   })
 })
 
