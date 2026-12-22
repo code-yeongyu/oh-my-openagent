@@ -28,9 +28,9 @@ export class TurnHandles {
     this.#held.set(id, window.id)
   }
 
-  /** The window `target` stands for: a handle's own, or the one it names. */
-  windowOf(target: string): string {
-    return this.#held.get(target) ?? target
+  /** The window `target` stands for: a handle's own, or the one it names. Null for a handle that is not held. */
+  windowOf(target: string): string | null {
+    return target.startsWith(HANDLE) ? (this.#held.get(target) ?? null) : target
   }
 
   assertUsable(target: string): void {

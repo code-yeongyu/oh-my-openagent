@@ -14,6 +14,7 @@ export interface CellStop {
   readonly effect: ActionReport["effect"]
 }
 
+const NEEDS_OBSERVE = "needs_observe"
 const NOT_HELD: ReadonlySet<ActionReport["effect"]> = new Set(["partial", "suspected_noop", "refused"])
 const NOT_KNOWN: ReadonlySet<ActionReport["disposition"]["delivery"]> = new Set(["delivery_uncertain", "unknown"])
 
@@ -67,9 +68,11 @@ export class ComputerCellStopped extends Error {
 /** Who refuses input until a read: the engine that stopped the cell, or, when no engine knows of it, only this side. */
 type Holder<E> = E | null
 
-/** Undefined when `cause` leaves the desktop as well known as it was. */
+/** Undefined when `cause` says nothing new about the desktop. */
 function holderOf<E>(cause: unknown, engine: E): Holder<E> | undefined {
   if (cause instanceof StaleRefError || cause instanceof StaleHandleError) return null
+  // The engine refuses for an earlier stop, which already names the window to read.
+  if (cause instanceof EngineRefusal && cause.reason === NEEDS_OBSERVE) return undefined
   if (!(cause instanceof EngineTransportError)) return engine
   if (cause.report && stopsCell(cause.report)) return engine
   return NOT_KNOWN.has(cause.disposition.delivery) ? null : undefined
@@ -82,22 +85,26 @@ function holderOf<E>(cause: unknown, engine: E): Holder<E> | undefined {
  * replaces its engine passes the same latch on.
  */
 export class InputLatch {
-  /** `window` is null when any read will do, because the failed input named none. */
-  #closed: { readonly window: string | null; readonly holder: Holder<object> } | undefined
+  /**
+   * The windows to read. Null stands for no window: input to the whole desktop, or input that named a handle or a ref
+   * this side does not know and so was never sent. Any read answers that one.
+   */
+  readonly #unread = new Map<string | null, Holder<object>>()
 
   assertOpen(engine: object): void {
-    if (this.#closed === undefined || this.#closed.holder === engine) return
-    throw new EngineRefusal({ code: "ControlRequired", reason: "needs_observe", disposition: NOT_SENT })
+    if ([...this.#unread.values()].every((holder) => holder === engine)) return
+    throw new EngineRefusal({ code: "ControlRequired", reason: NEEDS_OBSERVE, disposition: NOT_SENT })
   }
 
-  /** What an engine refuses after its first stop changes nothing; the window to read stays the first one. */
   close(window: string | null, cause: unknown, engine: object): void {
     const holder = holderOf(cause, engine)
-    if (holder === undefined || (holder !== null && this.#closed !== undefined)) return
-    this.#closed = { window, holder }
+    // What only this side knows stays so, whatever an engine says about the window later.
+    if (holder === undefined || this.#unread.get(window) === null) return
+    this.#unread.set(window, holder)
   }
 
-  observed(window: string): void {
-    if (this.#closed?.window === null || this.#closed?.window === window) this.#closed = undefined
+  observed(window: string | null): void {
+    this.#unread.delete(window)
+    this.#unread.delete(null)
   }
 }

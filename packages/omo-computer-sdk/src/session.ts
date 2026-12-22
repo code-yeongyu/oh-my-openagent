@@ -30,6 +30,15 @@ interface SessionOptions {
   readonly latch?: InputLatch
 }
 
+/** The engine's own notion of a target that is no window. */
+function isGlobal(target: string): boolean {
+  return target.toLowerCase() === "desktop" || target.startsWith("display:")
+}
+
+function isWindowGone(cause: unknown): boolean {
+  return cause instanceof EngineRefusal && cause.code === "WindowNotFound"
+}
+
 export function createComputerSdk(
   engine: ComputerEngine,
   { callBudget = 20_000, readOnly = false, latch = new InputLatch() }: SessionOptions = {},
@@ -40,11 +49,11 @@ export function createComputerSdk(
   const context = new VisibleContext()
   const handles = new TurnHandles()
 
-  /** The window an input was aimed at; null for the whole desktop, and for a ref this side never showed. */
+  /** The window `step` names itself or by a handle or a ref. Null for the desktop, and for what this side does not know. */
   function windowOf(step: ComputerStep): string | null {
     const ref = refOf(step)
     const target = ref === undefined && "target" in step.params ? step.params.target : context.windowOf(ref)
-    return typeof target !== "string" || target === "desktop" ? null : handles.windowOf(target)
+    return typeof target !== "string" || isGlobal(target) ? null : handles.windowOf(target)
   }
 
   /** Sends a step with nothing in it that the caller's context has lost or its turn has ended. */
@@ -115,14 +124,17 @@ export function createComputerSdk(
     const values: StepResult[] = []
     const appCalls: (AppCall & { readonly index: number })[] = []
     let sent = 0
+    let window: string | null = null
     try {
       for (const step of plan) {
         const index = sent++
+        // Taken before the call: a compaction or the turn's end during it forgets refs and handles.
+        window = windowOf(step)
         const reply = await request(step, signal, (call) => appCalls.push({ ...call, index }))
         if (!isInput(step.method)) {
           if (reply && "report" in reply) throw new TypeError("Unexpected action reply")
           values.push(reply)
-          if (step.method === "observe") latch.observed(handles.windowOf(step.params.target))
+          if (step.method === "observe") latch.observed(window)
           if (isAppHandle(reply)) latch.observed(reply.window.id)
           if (isAppHandle(reply) && reply.launch) reports.push(reply.launch)
           continue
@@ -141,7 +153,9 @@ export function createComputerSdk(
       return { values, stop: null, ...evidence(toolCallId, reports), ...(await giveBack(engine, lost)) }
     } catch (cause) {
       const failed = plan[sent - 1]
-      if (failed && isInput(failed.method)) latch.close(windowOf(failed), cause, engine)
+      if (failed && isInput(failed.method)) latch.close(window, cause, engine)
+      // The caller looked, and there is nothing left to send the input to again.
+      if (failed?.method === "observe" && isWindowGone(cause)) latch.observed(window)
       const released = await giveBack(engine, appCalls)
       if (cause instanceof ComputerCellStopped) throw Object.assign(cause, released)
       const host = cause && typeof cause === "object" ? cause : null
