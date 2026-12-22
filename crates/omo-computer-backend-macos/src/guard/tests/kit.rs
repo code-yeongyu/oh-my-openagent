@@ -101,6 +101,8 @@ impl Desk {
         self.send_at(self.start + Duration::from_millis(ms), raw)
     }
 
+    /// For the tests that wait on a real child process.
+    #[cfg(unix)]
     pub fn press_now(&self, raw: RawEvent) -> bool {
         self.send_at(Instant::now(), raw)
     }
