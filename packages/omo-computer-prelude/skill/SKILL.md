@@ -58,7 +58,8 @@ except computer.ComputerCellStopped as error:
 - `query`: only the elements that match, with their ancestors.
 - `settle: { quietMs, timeoutMs }`: how long the window must be quiet first, and how long to wait for that. Every read waits a little; `quietMs: 0` does not. `value.settle.outcome` says how the wait ended.
 - After a compaction the old refs and generations are gone. `COMPUTER_STALE_REF` means: observe again.
-- `app.screenshot()` returns the size of the frame, not the picture. Only a frame too large to send has a `path` to a file.
+- `app.screenshot()` shows you the window as an image and returns the frame's size and id. Use it when the outline does not say what you need. Large windows are scaled down; click in the pixels you were shown. One call shows one image, and a cell shows at most 8.
+- No image comes with `imageWithheld` (`secure_input`, `screen_locked`) or with a `path` to a file, for a frame too large to send. The frame still counts for clicks.
 - `computer.displays()` lists the screens. `computer.capabilities()` says what this system can do.
 
 ## Act
@@ -69,7 +70,7 @@ except computer.ComputerCellStopped as error:
 - `app.drag({ x, y }, { x, y }, button?)` presses at the first pixel and releases at the second. A call that fails releases the button too.
 - Nothing hovers. For a menu that opens under the pointer, look for an element's own action or click it.
 - `app.type(text)` and `app.pressKey(chord)`, for example `"Return"` or `"cmd+l"`, go to the focus inside that window. Return in an address field waits up to 2 seconds for the page.
-- `app.batch(actions)` runs a list in order and ends at the first step that stops the cell. The actions are `{ action: "click" | "double_click", x, y }`, `{ action: "type", text }`, `{ action: "press_key", chord }`, `{ action: "perform_action", ref, name }`, `{ action: "set_value", ref, value }`, `{ action: "scroll", x, y, dx, dy }`, `{ action: "drag", from: { x, y }, to: { x, y } }` and `{ action: "screenshot" }`.
+- `app.batch(actions)` runs a list in order and ends at the first step that stops the cell. The actions are `{ action: "click" | "double_click", x, y }`, `{ action: "type", text }`, `{ action: "press_key", chord }`, `{ action: "perform_action", ref, name }`, `{ action: "set_value", ref, value }`, `{ action: "scroll", x, y, dx, dy }`, `{ action: "drag", from: { x, y }, to: { x, y } }` and `{ action: "screenshot" }`. It shows you its last screenshot. A `pictureFailure` in its receipt says that image was lost; the input was sent.
 
 ## Placement
 

@@ -11,7 +11,7 @@ export function isRecord(data: unknown): data is Fields {
   )
 }
 
-function only(data: Fields, ...fields: string[]) {
+export function only(data: Fields, ...fields: string[]) {
   if (Object.keys(data).some((key) => !fields.includes(key))) invalidArguments("Unexpected field")
 }
 

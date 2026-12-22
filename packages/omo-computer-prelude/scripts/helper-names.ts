@@ -18,7 +18,7 @@ const APP = { value: { id: "app:1" } }
 const PYTHON = `
 import json, runpy, sys
 Computer = runpy.run_path(sys.argv[1])["Computer"]
-computer = Computer(lambda request: ${JSON.stringify(APP)})
+computer = Computer(lambda request: ${JSON.stringify(APP)}, print)
 found = {"computer": computer, "window": computer.window("1"), "app": computer.get_app("App"), "ax": computer.ax}
 names = lambda value: [name for name in dir(value) if name[0] != "_" and callable(getattr(value, name))]
 print(json.dumps({surface: names(value) for surface, value in found.items()}))
@@ -29,7 +29,10 @@ function functionNames(value: object): string[] {
 }
 
 export async function kernelHelpers(): Promise<Kernels> {
-  const computer = createComputerPrelude(async () => APP)
+  const computer = createComputerPrelude(
+    async () => APP,
+    () => {},
+  )
   const source = join(import.meta.dirname, "../src/computer.py")
   return {
     javascript: {

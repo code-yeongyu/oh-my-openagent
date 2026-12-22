@@ -58,6 +58,7 @@ type Request =
       readonly chain: readonly { readonly method: string; readonly args: readonly Argument[] }[]
     }
   | { readonly action: "batch"; readonly target: string; readonly actions: readonly Action[] }
+  | { readonly action: "picture"; readonly frameId: string }
 
 /** Error receipts carry freshness, not screen contents. Read explicitly for the full observation. */
 function stopObservation(value: unknown): { readonly generation: number } | null {
@@ -135,6 +136,13 @@ function checked<T>(receipt: T): T {
   return receipt
 }
 
+/** The frame whose pixels the host keeps for this receipt. */
+function pictureOf(receipt: unknown): string | undefined {
+  const picture = receipt && typeof receipt === "object" && "picture" in receipt ? receipt.picture : null
+  if (!picture || typeof picture !== "object" || !("frameId" in picture)) return undefined
+  return typeof picture.frameId === "string" ? picture.frameId : undefined
+}
+
 function appOf(receipt: unknown): { readonly id: string } {
   const app = receipt && typeof receipt === "object" && "value" in receipt ? receipt.value : null
   if (!app || typeof app !== "object" || !("id" in app) || typeof app.id !== "string") {
@@ -143,11 +151,32 @@ function appOf(receipt: unknown): { readonly id: string } {
   return { ...app, id: app.id }
 }
 
-/** Bind functions in the existing kernel. `send` is the host's one entry; it owns the call ID and the receipt. */
-export function createComputerPrelude<Receipt>(send: (request: Request) => Promise<Receipt>) {
+/**
+ * Bind functions in the existing kernel. `send` is the host's one entry; it owns the call ID and the receipt.
+ * `show` is the kernel's display, which puts an image in front of the model.
+ */
+export function createComputerPrelude<Receipt>(
+  send: (request: Request) => Promise<Receipt>,
+  show: (image: Receipt) => void,
+) {
   function call(method: string, args: Argument[], id?: string) {
     const prefix = id === undefined ? [] : [{ method: "window", args: [id] }]
     return send({ action: "call", chain: [...prefix, { method, args }] }).then(checked)
+  }
+
+  /** An answer is an image or data, never both, so the picture is a call of its own. */
+  async function shown(receipt: Receipt): Promise<Receipt> {
+    const frameId = pictureOf(receipt)
+    if (frameId !== undefined) show(checked(await send({ action: "picture", frameId })))
+    return receipt
+  }
+
+  /** The batch has sent its input. A picture that fails must not cost the caller the receipt of it. */
+  function shownAfterInput(receipt: Receipt): Promise<Receipt> {
+    return shown(receipt).catch((error: unknown) => {
+      const { code, message } = Object(error)
+      return Object.assign(Object(receipt), { pictureFailure: { code, message } })
+    })
   }
 
   function helpers(id?: string) {
@@ -155,7 +184,8 @@ export function createComputerPrelude<Receipt>(send: (request: Request) => Promi
       return call(method, id === undefined ? ["desktop", ...args] : args, id)
     }
     return {
-      screenshot: () => targeted("screenshot"),
+      /** Shows you the frame. The receipt has its size and id; clicks take its pixels. */
+      screenshot: () => targeted("screenshot").then(shown),
       observe: (options?: ObserveOptions) => targeted("observe", ...(options === undefined ? [] : [options])),
       click: (x: number, y: number, button: Button = "left") => targeted("click", x, y, button),
       doubleClick: (x: number, y: number, button: Button = "left") => targeted("doubleClick", x, y, button),
@@ -166,7 +196,11 @@ export function createComputerPrelude<Receipt>(send: (request: Request) => Promi
       type: (text: string) => targeted("type", text),
       /** Keys like "Return" or "cmd+l", to the window's focus. Return in an address field waits for its page. */
       pressKey: (chord: string) => targeted("pressKey", chord),
-      batch: (actions: readonly Action[]) => send({ action: "batch", target: id ?? "desktop", actions }).then(checked),
+      /** Shows you its last frame, when it takes any. */
+      batch: (actions: readonly Action[]) =>
+        send({ action: "batch", target: id ?? "desktop", actions })
+          .then(checked)
+          .then(shownAfterInput),
     }
   }
 

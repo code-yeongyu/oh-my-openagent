@@ -11,6 +11,7 @@ export {
   NOT_SENT,
   type StaleRefError,
 } from "./errors.ts"
+export type { Picture } from "./picture.ts"
 export {
   createComputerSdk,
   type ComputerEngine,

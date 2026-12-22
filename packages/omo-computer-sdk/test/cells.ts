@@ -154,6 +154,24 @@ const cells = {
     await window.screenshot()
     return [await failed(window.drag({ x: 10, y: 10 }, { x: 50, y: 60 })), await failed(window.type("next"))]
   },
+  /** A frame to click in, then a batch that takes two. */
+  async pictured(computer: Computer) {
+    const window = computer.window("101")
+    const shot = await window.screenshot()
+    await window.click(200, 150)
+    const batch = await window.batch([{ action: "screenshot" }, { ...type("typed"), include_screenshot: true }])
+    return JSON.parse(JSON.stringify([shot, batch]))
+  },
+  async secondDisplay(computer: Computer) {
+    return JSON.parse(JSON.stringify(await computer.window("display:2").screenshot())).value
+  },
+  /** Pictures the host no longer has. */
+  async unshown(computer: Computer) {
+    const window = computer.window("101")
+    const { code } = Object(await failed(window.screenshot()))
+    const { reports, pictureFailure } = Object(await window.batch([{ ...type("typed"), include_screenshot: true }]))
+    return [code, reports.length, pictureFailure.code]
+  },
   /** A cell given as its source, as the eval tool runs it. */
   source: async (computer: Computer, source: string): Promise<unknown> =>
     new Function("computer", `return (async () => {${source}\n})()`)(computer),
@@ -162,15 +180,19 @@ const cells = {
 }
 export type CellName = keyof typeof cells
 
-async function inJavaScript(name: CellName, dispatch: Dispatch, argument = ""): Promise<unknown> {
-  const scope: { computer?: Computer } = {}
+/** What a cell puts in front of the model. */
+type Show = (image: unknown) => void
+const nothing: Show = () => {}
+
+async function inJavaScript(name: CellName, dispatch: Dispatch, argument = "", show = nothing): Promise<unknown> {
+  const scope: { computer?: Computer; readonly display: Show } = { display: show }
   const tool = { __eval_binding__: ({ input }: { input: unknown }) => dispatch(input) }
   new Function("tool", "globalThis", KERNEL_SOURCE.javascript)(tool, scope)
   if (!scope.computer) throw new Error("The kernel source installed no computer")
   return cells[name](scope.computer, argument)
 }
 
-async function inPython(name: CellName, dispatch: Dispatch, argument = ""): Promise<unknown> {
+async function inPython(name: CellName, dispatch: Dispatch, argument = "", show = nothing): Promise<unknown> {
   const child = spawn("python3", ["-B", join(import.meta.dirname, "fixtures/cell.py"), name, argument], {
     stdio: ["pipe", "pipe", "inherit"],
   })
@@ -178,6 +200,10 @@ async function inPython(name: CellName, dispatch: Dispatch, argument = ""): Prom
   for await (const line of createInterface({ input: child.stdout })) {
     const message = JSON.parse(line)
     if ("outcome" in message) return message.outcome
+    if ("shown" in message) {
+      show(message.shown)
+      continue
+    }
     child.stdin.write(`${JSON.stringify(await dispatch(message.input))}\n`)
   }
   throw new Error("The Python cell ended without an outcome")

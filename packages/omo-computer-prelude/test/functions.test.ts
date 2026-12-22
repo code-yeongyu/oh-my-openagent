@@ -6,12 +6,15 @@ import { expect, test } from "vitest"
 
 import { ComputerCellStopped, createComputerPrelude } from "../src/index.ts"
 
+/** For receipts that name no picture. */
+const noPicture = (image: unknown) => expect.unreachable(`shown: ${JSON.stringify(image)}`)
+
 test("a window helper calls the eval bridge once and carries its receipt", async () => {
   const calls: unknown[] = []
   const computer = createComputerPrelude(async (data) => {
     calls.push(data)
     return { value: null, toolCallId: "k", auditIds: ["42"] }
-  })
+  }, noPicture)
   const result = await computer.window("101").type("`literal`")
   expect(calls).toEqual([
     {
@@ -27,7 +30,7 @@ test("a window helper calls the eval bridge once and carries its receipt", async
 })
 
 test("a batch passes its target and ordered actions in one bridge request", async () => {
-  const computer = createComputerPrelude(async (data) => data)
+  const computer = createComputerPrelude(async (data) => data, noPicture)
   const actions = [{ action: "type", text: "hi" }, { action: "screenshot" }] as const
   expect(await computer.window("101").batch(actions)).toEqual({ action: "batch", target: "101", actions })
   expect(() => computer.window("")).toThrow(TypeError)
@@ -49,12 +52,12 @@ test("both JS bridge paths reject a stopped receipt and leave subsequent refusal
       calls.push(`batch:${data.actions.length}`)
       return stopped
     }
-    const last = data.chain.at(-1)
+    const last = data.action === "call" ? data.chain.at(-1) : undefined
     if (!last) throw new TypeError("Expected a bridge action")
     calls.push(last.method)
     if (calls.length === 2) throw refusal
     return { stop: { step: 1, effect: "partial" } }
-  })
+  }, noPicture)
   const action = { action: "type", text: "hi" } as const
   const failure = computer.batch([action, action, action, action])
   await expect(failure).rejects.toBeInstanceOf(ComputerCellStopped)
@@ -65,10 +68,10 @@ test("both JS bridge paths reject a stopped receipt and leave subsequent refusal
 })
 
 test("a failed call names the apps the engine did not take back", async () => {
-  const computer = createComputerPrelude(async () => ({
-    failure: { code: "InvalidTarget" },
-    unreleased: stopped.unreleased,
-  }))
+  const computer = createComputerPrelude(
+    async () => ({ failure: { code: "InvalidTarget" }, unreleased: stopped.unreleased }),
+    noPicture,
+  )
   await expect(computer.type("next")).rejects.toMatchObject({ code: "InvalidTarget", unreleased: stopped.unreleased })
 })
 
@@ -95,7 +98,7 @@ test("the Python prelude compiles and rejects bare stopping reports", () => {
 
 test("a stopped bridge exposes only a safe generation", async () => {
   const reply = async () => ({ ...stopped, observation: { generation: 7, selectedText: "private selection" } })
-  const computer = createComputerPrelude(reply)
+  const computer = createComputerPrelude(reply, noPicture)
   await expect(computer.type("text")).rejects.toHaveProperty("observation", { generation: 7 })
   await expect(computer.batch([{ action: "screenshot" }])).rejects.toHaveProperty("observation", { generation: 7 })
 })

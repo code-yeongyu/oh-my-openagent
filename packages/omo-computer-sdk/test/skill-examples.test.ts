@@ -39,7 +39,11 @@ test.each(
       "source",
       async (input) => {
         const receipt = await dispatch("cell", input)
-        calls.push([Object(input).chain.at(-1).method, Object(receipt.report).effect, receipt.value === null])
+        calls.push([
+          Object(input).chain.at(-1).method,
+          Object(Object(receipt).report).effect,
+          Object(receipt).value === null,
+        ])
         return receipt
       },
       examples[0]?.[1],

@@ -10,10 +10,25 @@ import {
   NOT_SENT,
 } from "@oh-my-opencode/omo-computer-sdk"
 import { createComputerTools, failedReceipt } from "@oh-my-opencode/omo-computer-tool"
+import { type ComputerModel, usesCoordinateSafeImageSizing } from "@oh-my-opencode/senpi-desktop-tool"
 import type { ComputerSettings } from "@oh-my-opencode/senpi-desktop-tool/registration"
 
 /** What one binding call may return, less the bridge's own envelope: it refuses more, and the receipt with it. */
 const MAX_RESULT_BYTES = 1024 * 1024 - 4096
+
+/** The largest frame in whose pixels a model still aims well when a provider scales what it is shown. */
+const COORDINATE_SAFE = { maxWidth: 1280, maxHeight: 896 } as const
+
+/** How large a frame the model may be shown: the user's caps, and tighter ones for a model that needs them. */
+function captureCaps(settings: ComputerSettings, model: ComputerModel | undefined) {
+  const { maxWidth, maxHeight, screenshotMaxBytes: maxBytes } = settings
+  if (!usesCoordinateSafeImageSizing(model)) return { maxWidth, maxHeight, maxBytes }
+  return {
+    maxWidth: Math.min(maxWidth, COORDINATE_SAFE.maxWidth),
+    maxHeight: Math.min(maxHeight, COORDINATE_SAFE.maxHeight),
+    maxBytes,
+  }
+}
 
 interface EvalSession {
   readonly engine: ChildEngine
@@ -63,7 +78,12 @@ function launchOptions(settings: ComputerSettings, command: string, signal: Abor
  * The computer of one Senpi session: at most one engine process, started by the first call that needs it. A call that
  * is cancelled while it starts the engine takes the process with it.
  */
-export function createComputerEvalRuntime(settings: ComputerSettings, launch: typeof launchEngine = launchEngine) {
+export function createComputerEvalRuntime(
+  settings: ComputerSettings,
+  /** The model of the session now. The user can change it between two calls. */
+  model: () => ComputerModel | undefined,
+  launch: typeof launchEngine = launchEngine,
+) {
   let current: EvalSession | undefined
   let starting: Promise<EvalSession> | undefined
   let closing = new AbortController()
@@ -76,7 +96,12 @@ export function createComputerEvalRuntime(settings: ComputerSettings, launch: ty
     const engine = await launch(launchOptions(settings, enginePath, signal)).catch((error: unknown) => {
       throw namingTheSetting(error, enginePath)
     })
-    const session = { engine, tools: createComputerTools(engine, { maxResultBytes: MAX_RESULT_BYTES, latch }) }
+    const tools = createComputerTools(engine, {
+      maxResultBytes: MAX_RESULT_BYTES,
+      latch,
+      captureCaps: () => captureCaps(settings, model()),
+    })
+    const session = { engine, tools }
     current = session
     void engine.exited.then(() => {
       if (current === session) current = undefined

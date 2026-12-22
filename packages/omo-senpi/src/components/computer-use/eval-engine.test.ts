@@ -12,6 +12,7 @@ import { createComputerEvalRuntime } from "./eval-engine"
 
 const displays = { action: "call", chain: [{ method: "displays" }] }
 const never = new AbortController().signal
+const noModel = () => undefined
 
 /** Engines that answer every read. `hold` keeps the next starts or requests open until their signal aborts. */
 function engines() {
@@ -62,7 +63,7 @@ const settings = resolveComputerSettings({ enginePath: "/engine", showCursor: fa
 describe("computer eval engine", () => {
   test("nothing starts before the first call, and calls share one engine", async () => {
     const fake = engines()
-    const runtime = createComputerEvalRuntime(settings, fake.launch)
+    const runtime = createComputerEvalRuntime(settings, noModel, fake.launch)
     expect(runtime.enginePid()).toBeUndefined()
     expect(fake.starts).toHaveLength(0)
     const answers = await Promise.all([1, 2].map((id) => runtime.dispatch(String(id), displays, never)))
@@ -72,8 +73,36 @@ describe("computer eval engine", () => {
     ])
   })
 
+  test("each frame is asked for in the size the model of that moment can aim in", async () => {
+    const fake = engines()
+    const asked: unknown[] = []
+    let model: { id: string; provider: string; api: string } | undefined
+    const runtime = createComputerEvalRuntime(
+      resolveComputerSettings({ enginePath: "/engine", maxWidth: 1000, screenshotMaxBytes: 7 }),
+      () => model,
+      async (options) => {
+        const engine = await fake.launch(options)
+        return {
+          ...engine,
+          request: async (step) => {
+            asked.push(step.params)
+            return JSON.parse('{"frameId":"f","width":1,"height":1}')
+          },
+        }
+      },
+    )
+    const screenshot = { action: "call", chain: [{ method: "screenshot", args: ["101"] }] }
+    await runtime.dispatch("k", screenshot, never)
+    model = { id: "claude-opus-5-5", provider: "anthropic", api: "anthropic-messages" }
+    await runtime.dispatch("k", screenshot, never)
+    expect(asked).toEqual([
+      { target: "101", caps: { maxWidth: 1000, maxHeight: 2400, maxBytes: 7 } },
+      { target: "101", caps: { maxWidth: 1000, maxHeight: 896, maxBytes: 7 } },
+    ])
+  })
+
   test("a missing engine is an answer the kernel can read", async () => {
-    const runtime = createComputerEvalRuntime(resolveComputerSettings({}))
+    const runtime = createComputerEvalRuntime(resolveComputerSettings({}), noModel)
     expect(await runtime.dispatch("k", displays, never)).toMatchObject({
       value: null,
       auditIds: [],
@@ -83,7 +112,7 @@ describe("computer eval engine", () => {
 
   test("closing cancels the running call, ends the engine, and the next call starts another", async () => {
     const fake = engines()
-    const runtime = createComputerEvalRuntime(settings, fake.launch)
+    const runtime = createComputerEvalRuntime(settings, noModel, fake.launch)
     await runtime.dispatch("first", displays, never)
     fake.hold.request = true
     const held = fake.held()
@@ -99,7 +128,7 @@ describe("computer eval engine", () => {
 
   test("a call cancelled while it starts the engine leaves none, and one that waited starts its own", async () => {
     const fake = engines()
-    const runtime = createComputerEvalRuntime(settings, fake.launch)
+    const runtime = createComputerEvalRuntime(settings, noModel, fake.launch)
     fake.hold.start = true
     const cell = new AbortController()
     const held = fake.held()
@@ -116,7 +145,7 @@ describe("computer eval engine", () => {
 
   test("a call cancelled while it waits for another call's engine start ends at once", async () => {
     const fake = engines()
-    const runtime = createComputerEvalRuntime(settings, fake.launch)
+    const runtime = createComputerEvalRuntime(settings, noModel, fake.launch)
     fake.hold.start = true
     const [starter, waiter] = [new AbortController(), new AbortController()]
     const held = fake.held()
@@ -139,7 +168,7 @@ describe("computer eval engine", () => {
   test("an engine of another protocol at engine_path is an answer that names the setting", async () => {
     const rogue = join(import.meta.dir, "../../../../omo-computer-sdk/test/fixtures/rogue-engine.mjs")
     const commands: string[] = []
-    const runtime = createComputerEvalRuntime(settings, ({ command, ...options }) => {
+    const runtime = createComputerEvalRuntime(settings, noModel, ({ command, ...options }) => {
       commands.push(command)
       return launchEngine({ ...options, command: process.execPath, args: [rogue, "old-abi"] })
     })
@@ -160,7 +189,7 @@ describe("computer eval engine", () => {
 
   test("an engine that exited is replaced", async () => {
     const fake = engines()
-    const runtime = createComputerEvalRuntime(settings, fake.launch)
+    const runtime = createComputerEvalRuntime(settings, noModel, fake.launch)
     await runtime.dispatch("first", displays, never)
     await fake.ends[0]?.()
     await runtime.dispatch("second", displays, never)
@@ -193,7 +222,7 @@ describe("computer eval engine", () => {
         },
       }
     }
-    const runtime = createComputerEvalRuntime(settings, launch)
+    const runtime = createComputerEvalRuntime(settings, noModel, launch)
     const type = { action: "call", chain: [{ method: "type", args: ["101", "a"] }] }
     const observe = { action: "call", chain: [{ method: "observe", args: ["101"] }] }
     expect(await runtime.dispatch("lost", type, never)).toMatchObject({ failure: { code: "COMPUTER_ENGINE_EXITED" } })

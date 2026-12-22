@@ -68,7 +68,7 @@ export function registerComputerEval(options: {
 
   const load = async (): Promise<ComputerEvalRuntime> => {
     const module = await options.loadRuntime()
-    runtime ??= module.createComputerEvalRuntime(settings)
+    runtime ??= module.createComputerEvalRuntime(settings, () => context?.model)
     return runtime
   }
 

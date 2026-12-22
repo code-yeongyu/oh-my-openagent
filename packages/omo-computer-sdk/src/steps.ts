@@ -1,6 +1,7 @@
 import {
   type AppsGetParams,
   type AppsReleaseParams,
+  type CaptureCaps,
   classifyCallChain,
   isFields,
   type MethodParams,
@@ -53,6 +54,7 @@ export type ComputerStep = {
 /** What the SDK sends: the caller's steps with the call's own facts, and the release of an app nobody received. */
 export type EngineStep =
   | Exclude<ComputerStep, { method: "apps.get" }>
+  | { readonly method: "capture"; readonly params: { readonly target: string; readonly caps: CaptureCaps } }
   | { readonly method: "apps.get"; readonly params: AppsGetParams }
   | { readonly method: "apps.release"; readonly params: AppsReleaseParams }
 

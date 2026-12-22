@@ -1,6 +1,7 @@
 import { type ComputerEngine, createComputerSdk, invalidArguments } from "@oh-my-opencode/omo-computer-sdk"
 
-import { type Fields, isRecord, parseActions, parseCall } from "./arguments.ts"
+import { type Fields, isRecord, only, parseActions, parseCall } from "./arguments.ts"
+import { Pictures } from "./pictures.ts"
 
 const MiB = 1024 * 1024
 
@@ -66,27 +67,35 @@ export function createComputerTools(
   { maxResultBytes = 8 * MiB, ...options }: ToolOptions = {},
 ) {
   const sdk = createComputerSdk(engine, options)
+  const pictures = new Pictures()
   const tools = {
     async computer(toolCallId: string, input: unknown, signal?: AbortSignal) {
       checkInput(input)
-      return checkResult(await sdk.chain(toolCallId, parseCall(input), signal), maxResultBytes)
+      return checkResult(pictures.keep(await sdk.chain(toolCallId, parseCall(input), signal)), maxResultBytes)
     },
     async computer_actions(toolCallId: string, input: unknown, signal?: AbortSignal) {
       checkInput(input)
       const steps = parseActions(input)
-      return checkResult(await sdk.batch(toolCallId, steps, signal), maxResultBytes)
+      return checkResult(pictures.keep(await sdk.batch(toolCallId, steps, signal)), maxResultBytes)
+    },
+    /** The pixels behind the `picture` of an earlier receipt, once. */
+    async computer_picture(input: Fields) {
+      only(input, "action", "frameId")
+      return pictures.take(input.frameId)
     },
   }
   return {
     ...tools,
     /** The one entry of the eval binding: what the preludes send, answered with a receipt either way. */
-    dispatch: (toolCallId: string, input: unknown, signal?: AbortSignal) =>
-      (isRecord(input) && input.action === "batch" ? tools.computer_actions : tools.computer)(
-        toolCallId,
-        input,
-        signal,
-      ).catch(failedReceipt),
+    dispatch(toolCallId: string, input: unknown, signal?: AbortSignal) {
+      if (isRecord(input) && input.action === "picture") return tools.computer_picture(input).catch(failedReceipt)
+      const call = isRecord(input) && input.action === "batch" ? tools.computer_actions : tools.computer
+      return call(toolCallId, input, signal).catch(failedReceipt)
+    },
     contextCompacted: sdk.contextCompacted,
-    dropApps: sdk.dropApps,
+    dropApps() {
+      sdk.dropApps()
+      pictures.clear()
+    },
   }
 }

@@ -12,7 +12,11 @@ def binding(name, input):
     return json.loads(sys.stdin.readline())
 
 
-scope = {"tool": {"__eval_binding__": binding}}
+def display(image):
+    print(json.dumps({"shown": image}), file=sys.__stdout__, flush=True)
+
+
+scope = {"tool": {"__eval_binding__": binding}, "display": display}
 exec(json.loads(sys.stdin.readline()), scope)
 computer = scope["computer"]
 
@@ -168,6 +172,24 @@ def dragged():
         failed(lambda: window.drag({"x": 10, "y": 10}, {"x": 50, "y": 60})),
         failed(lambda: window.type("next")),
     ]
+
+
+def pictured():
+    window = computer.window("101")
+    shot = window.screenshot()
+    window.click(200, 150)
+    return [shot, window.batch([{"action": "screenshot"}, {**typed("typed"), "include_screenshot": True}])]
+
+
+def secondDisplay():
+    return computer.window("display:2").screenshot()["value"]
+
+
+def unshown():
+    window = computer.window("101")
+    code = failed(lambda: window.screenshot())["code"]
+    receipt = window.batch([{**typed("typed"), "include_screenshot": True}])
+    return [code, len(receipt["reports"]), receipt["pictureFailure"]["code"]]
 
 
 def source():
