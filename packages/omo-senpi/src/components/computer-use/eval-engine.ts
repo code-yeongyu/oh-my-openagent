@@ -1,4 +1,13 @@
-import { type ChildEngine, launchEngine, type LaunchOptions } from "@oh-my-opencode/omo-computer-sdk"
+import { once } from "node:events"
+
+import {
+  cancelled,
+  type ChildEngine,
+  EngineTransportError,
+  launchEngine,
+  type LaunchOptions,
+  NOT_SENT,
+} from "@oh-my-opencode/omo-computer-sdk"
 import { createComputerTools, failedReceipt } from "@oh-my-opencode/omo-computer-tool"
 import type { ComputerSettings } from "@oh-my-opencode/senpi-desktop-tool/registration"
 
@@ -19,11 +28,24 @@ class ComputerEngineUnavailable extends Error {
   }
 }
 
+/**
+ * The desktop engine of the `computer` tool reads the same `computer.engine_path`, so the setting may name that one.
+ * It is told by its handshake, before anything else is sent.
+ */
+function namingTheSetting(error: unknown, enginePath: string): unknown {
+  if (!(error instanceof EngineTransportError) || error.code !== "COMPUTER_ENGINE_INCOMPATIBLE") return error
+  return new EngineTransportError(
+    error.code,
+    `computer.engine_path in omo.json names ${enginePath}, which is no omo-computer-engine of this release. Name one that is.`,
+    error.disposition,
+    { cause: error },
+  )
+}
+
 /** The safety choices of the user's settings. The stop chord comes from the engine's own consent file. */
-function launchOptions(settings: ComputerSettings, signal: AbortSignal): LaunchOptions {
-  if (settings.enginePath === undefined) throw new ComputerEngineUnavailable()
+function launchOptions(settings: ComputerSettings, command: string, signal: AbortSignal): LaunchOptions {
   return {
-    command: settings.enginePath,
+    command,
     session: {
       showCursor: settings.showCursor,
       allowHostRelayOnlyStop: settings.allowHostRelayOnlyStop,
@@ -46,7 +68,11 @@ export function createComputerEvalRuntime(settings: ComputerSettings, launch: ty
   let closing = new AbortController()
 
   async function start(signal: AbortSignal): Promise<EvalSession> {
-    const engine = await launch(launchOptions(settings, signal))
+    const { enginePath } = settings
+    if (enginePath === undefined) throw new ComputerEngineUnavailable()
+    const engine = await launch(launchOptions(settings, enginePath, signal)).catch((error: unknown) => {
+      throw namingTheSetting(error, enginePath)
+    })
     const session = { engine, tools: createComputerTools(engine, { maxResultBytes: MAX_RESULT_BYTES }) }
     current = session
     void engine.exited.then(() => {
@@ -57,14 +83,15 @@ export function createComputerEvalRuntime(settings: ComputerSettings, launch: ty
 
   async function session(signal: AbortSignal): Promise<EvalSession> {
     while (current === undefined) {
+      if (signal.aborted) throw cancelled(signal, NOT_SENT)
       if (starting === undefined) {
         starting = start(signal).finally(() => {
           starting = undefined
         })
         return starting
       }
-      // Another call owns this start. When it is given up, this one starts its own.
-      await starting.catch(() => undefined)
+      // Another call owns this start. When it is given up, this one starts its own, unless it was given up as well.
+      await Promise.race([starting.catch(() => undefined), once(signal, "abort")])
     }
     return current
   }

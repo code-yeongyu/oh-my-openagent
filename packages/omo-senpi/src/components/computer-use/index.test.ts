@@ -547,6 +547,27 @@ describe("computer-use component", () => {
     expect(engine.methods).toEqual([])
   })
 
+  test("#given a host with eval bindings #when registered without registerEval #then it gets the tool alone, and engine_path names the desktop engine", async () => {
+    const pi = new EvalBindingHost()
+    const engine = fakeEngine()
+    const paths: (string | undefined)[] = []
+    createComputerUseComponent({
+      platform: "linux",
+      env: { HOME: homeWith() },
+      loadSettings: (_cwd, platform) => resolveComputerSettings({ enginePath: "/desktop-engine" }, platform),
+      engineChild: (path) => {
+        paths.push(path)
+        return engine.factory
+      },
+    }).register(pi, componentContext(logger()))
+    expect(pi.tools.map(({ name }) => name)).toEqual(["computer"])
+    expect(pi.getEvalBindings()).toEqual([])
+    const opened = engine.nth("session.open", 1)
+    await pi.dispatch("tool_activated", { type: "tool_activated", toolNames: ["computer"] }, hostContext())
+    await opened
+    expect(paths).toEqual(["/desktop-engine"])
+  })
+
   test("#given an unsupported host #when registered #then no tool exists and /computer names the unsupported system", async () => {
     // given / when
     const { pi } = register({ platform: "freebsd" })

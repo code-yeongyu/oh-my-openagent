@@ -2,7 +2,14 @@ import { packageName as protocolPackageName } from "@oh-my-opencode/omo-computer
 
 export type { AppState } from "./apps.ts"
 export { type ChildEngine, type LaunchOptions, launchEngine } from "./engine.ts"
-export { EngineRefusal, type EngineTransportCode, type EngineTransportError, type StaleRefError } from "./errors.ts"
+export {
+  cancelled,
+  EngineRefusal,
+  type EngineTransportCode,
+  EngineTransportError,
+  NOT_SENT,
+  type StaleRefError,
+} from "./errors.ts"
 export {
   ComputerCellStopped,
   createComputerSdk,
