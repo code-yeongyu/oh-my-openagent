@@ -28,7 +28,7 @@
     "unspecified-low": { "model": "anthropic/claude-sonnet-5-5", "reasoning": "medium" },
 
     // Complex refactors: best quality
-    "unspecified-high": { "model": "anthropic/claude-opus-5-5", "reasoning": "medium" },
+    "unspecified-high": { "model": "anthropic/claude-opus-5-6", "reasoning": "medium" },
 
     // Visual work
     "visual-engineering": { "model": "anthropic/claude-fable-5-2", "reasoning": "max" },

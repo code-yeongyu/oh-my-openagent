@@ -48,7 +48,7 @@ function stageNotes({ remaining, writes }: Stamp["proof"]): void {
 // generated chunks. On an older cut there is nothing to install or rebuild, even when it still has notes to add.
 export function generateLanding(input: Stamp): string {
   const { base, stamp, tag, version, native, proof } = input
-  if (!proof.older && !proof.remaining.length) {
+  if (!proof.older && !proof.remaining.length && !proof.reverted.length) {
     throw new Error(`cannot land superseded cut ${tag} with no remaining notes on ${proof.baseVersion}`)
   }
   if (resolve("HEAD") !== base) throw new Error("generation checkout is not the planned base")

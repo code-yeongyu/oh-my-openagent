@@ -111,15 +111,10 @@ export function createHandleRecovery(host: HandleRecoveryHost): HandleRecovery {
     (reattach: HostSessionReattach, bound: RecoveryBound): HostSessionReattach =>
     async (lost) => {
       const attempt = reattach(lost, () => bound.isExpired() || host.detached())
-      const winner = await Promise.race([attempt, bound.expired, host.stopSignal.then(() => "stopped" as const)])
-      if (winner === "stopped") {
-        void attempt.then(endLate, () => undefined)
-        if (!host.detached()) host.stopUnreached("stop before bound")
-        return undefined
-      }
+      const winner = await Promise.race([attempt, bound.expired])
       if (winner === "expired" || bound.isExpired()) {
         void attempt.then(endLate, () => undefined)
-        if (host.stopRequested() && !host.detached()) host.stopUnreached("stop before bound")
+        if (host.stopRequested() && !host.detached()) host.stopUnreached()
         return undefined
       }
       if (host.stopRequested() && winner !== undefined && !("refused" in winner)) {
@@ -150,6 +145,7 @@ export function createHandleRecovery(host: HandleRecoveryHost): HandleRecovery {
         session: () => ({ socket: host.port().socketPath, ...host.identity() }),
         alive: () => host.alive() && !host.stopRequested(),
         stopped: host.stopSignal,
+        discard: endLate,
         turnInFlight: () => !host.turnSettled() && deliveries === 0,
         adopt: (next) => {
           adopted = true

@@ -59,7 +59,7 @@ Tools registered via [`createToolRegistry()`](../plugin/tool-registry.ts) in `sr
 | `deep` | openai/gpt-6.2-astra (variant: medium) | openai-categories.ts | One autonomous goal whose mechanism must be traced before it changes; single exact rung, gated on the latest Astra. `deep-low` / `deep-high` are legacy names that load as `deep` |
 | `quick` | openai/gpt-6-luna-fast (variant: low) | openai-categories.ts | Trivial single-file changes |
 | `unspecified-low` | anthropic/claude-sonnet-5-5 (variant: medium) | openai-categories.ts | Moderate effort fallback |
-| `unspecified-high` | anthropic/claude-opus-5-5 (variant: medium) | openai-categories.ts | High effort fallback; keeps the GPT-6 Astra-specific prompt append for a user override onto a GPT-6 model |
+| `unspecified-high` | anthropic/claude-opus-5-6 (variant: medium) | openai-categories.ts | High effort fallback; keeps the GPT-6 Astra-specific prompt append for a user override onto a GPT-6 model |
 
 User-defined categories declared in `categories: { ... }` config override and extend this set.
 

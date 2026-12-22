@@ -379,7 +379,7 @@ describe("root test CI partition", () => {
     )
     expect(uploadStep).toContain("if: always()")
     expect(uploadStep).toContain("continue-on-error: true")
-    expect(uploadStep).toContain("uses: actions/upload-artifact@v6")
+    expect(uploadStep).toMatch(/uses: actions\/upload-artifact@[0-9a-f]{40} # v7\./)
   })
 
   test("#given Windows telemetry files #when a matrix leg finishes #then immutable artifacts always upload without gating", () => {
@@ -391,7 +391,7 @@ describe("root test CI partition", () => {
 
     expect(uploadStep).toContain("if: always()\n")
     expect(uploadStep).toContain("continue-on-error: true")
-    expect(uploadStep).toContain("uses: actions/upload-artifact@v6")
+    expect(uploadStep).toMatch(/uses: actions\/upload-artifact@[0-9a-f]{40} # v7\./)
     expect(uploadStep).toContain("${{ github.run_id }}-${{ github.run_attempt }}")
     expect(uploadStep).toContain("if-no-files-found: warn")
     expect(uploadStep).toContain("overwrite: false")

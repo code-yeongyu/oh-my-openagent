@@ -29,16 +29,23 @@ describe("builtin categories follow the newest family member (#16240)", () => {
     const result = resolveCategory(
       "unspecified-high",
       {},
-      registry(["anthropic/claude-opus-5-5", "anthropic/claude-opus-5-6"]),
+      registry(["anthropic/claude-opus-5-6", "anthropic/claude-opus-5-7"]),
     )
 
-    expect(resolvedModel(result)).toBe("anthropic/claude-opus-5-6")
+    expect(resolvedModel(result)).toBe("anthropic/claude-opus-5-7")
   })
 
   test("#given only a newer GA Opus #when unspecified-high resolves #then it resolves to that Opus", () => {
-    const result = resolveCategory("unspecified-high", {}, registry(["anthropic/claude-opus-5-6"]))
+    const result = resolveCategory("unspecified-high", {}, registry(["anthropic/claude-opus-5-7"]))
 
-    expect(resolvedModel(result)).toBe("anthropic/claude-opus-5-6")
+    expect(resolvedModel(result)).toBe("anthropic/claude-opus-5-7")
+  })
+
+  // A family rung is never served by an older member (#16242); Copilot listed only 5.5 when 5.6 became the default (#17622).
+  test("#given a provider that serves Opus 5.5 but not 5.6 #when unspecified-high resolves #then the 5.5 rung serves it", () => {
+    const result = resolveCategory("unspecified-high", {}, registry(["github-copilot/claude-opus-5.5"]))
+
+    expect(resolvedModel(result)).toBe("github-copilot/claude-opus-5.5")
   })
 
   test("#given only a newer GA Astra #when the gated deep lane resolves #then the gate opens on it", () => {
@@ -56,10 +63,10 @@ describe("builtin categories follow the newest family member (#16240)", () => {
   test("#given a user category model naming the shipped Opus #when a newer Opus is listed #then the user's model stays", () => {
     const result = resolveCategory(
       "unspecified-high",
-      { categories: { "unspecified-high": { model: "anthropic/claude-opus-5-5" } } },
-      registry(["anthropic/claude-opus-5-5", "anthropic/claude-opus-5-6"]),
+      { categories: { "unspecified-high": { model: "anthropic/claude-opus-5-6" } } },
+      registry(["anthropic/claude-opus-5-6", "anthropic/claude-opus-5-7"]),
     )
 
-    expect(resolvedModel(result)).toBe("anthropic/claude-opus-5-5")
+    expect(resolvedModel(result)).toBe("anthropic/claude-opus-5-6")
   })
 })

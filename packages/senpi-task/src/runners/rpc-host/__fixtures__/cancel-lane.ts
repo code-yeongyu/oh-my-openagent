@@ -78,18 +78,15 @@ export async function cutWithReopenHeld(world: HostWorld): Promise<() => void> {
   return releaseOpen
 }
 
-export async function cancelUnreachable(
-  lane: CancelLane,
-  record: TaskRecord,
-  beforeRelease?: () => void,
-): Promise<void> {
-  const releaseOpen = await cutWithReopenHeld(lane.world)
+export async function cancelUnreachable(lane: CancelLane, record: TaskRecord): Promise<void> {
+  lane.world.host.withholdReply("open_session")
+  const reopenAsked = lane.world.host.waitForCommand("open_session")
+  lane.world.host.cutConnections()
+  await reopenAsked
   const cancelled = await bounded(
     runTaskCancel(lane.parent.manager, { task_id: record.task_id }, lane.parent.sessionId),
     "task_cancel",
   )
-  beforeRelease?.()
-  releaseOpen()
   if (cancelled.details.kind !== "cancel_pending")
     throw new Error(`expected cancel_pending, got ${cancelled.details.kind}`)
 }

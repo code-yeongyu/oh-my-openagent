@@ -679,6 +679,7 @@
               "name": "unspecified-high",
               "source": "builtin",
               "chain": [
+                "claude-opus-5-6",
                 "claude-opus-5-5",
                 "glm-5.3",
                 "kimi-k3.1-pro"
@@ -707,6 +708,7 @@
               "chain": [
                 "claude-fable-5-2",
                 "claude-fable-5-1",
+                "claude-opus-5-6",
                 "claude-opus-5-5",
                 "kimi-k3.1-pro"
               ]
@@ -746,6 +748,7 @@
               "chain": [
                 "claude-fable-5-2",
                 "claude-fable-5-1",
+                "claude-opus-5-6",
                 "claude-opus-5-5",
                 "kimi-k3.1-pro",
                 "kimi-k3"
@@ -756,6 +759,7 @@
               "source": "builtin",
               "chain": [
                 "gpt-6.3-astra",
+                "claude-opus-5-6",
                 "claude-opus-5-5",
                 "gemini-4-argon",
                 "gemini-3.1-pro",
@@ -779,16 +783,23 @@
             "fallbackRevertPolicy": "turn",
             "fallbackChains": {
               "claude-fable-5-2": [
+                "claude-opus-5-6",
                 "claude-opus-5-5",
                 "claude-opus-5"
               ],
               "claude-fable-5-1": [
+                "claude-opus-5-6",
                 "claude-opus-5-5",
                 "claude-opus-5"
               ],
               "claude-fable-5": [
+                "claude-opus-5-6",
                 "claude-opus-5-5",
                 "claude-opus-5"
+              ],
+              "claude-opus-5-6": [
+                "claude-fable-5-2:medium",
+                "kimi-k3.1-pro:max"
               ],
               "claude-opus-5-5": [
                 "claude-fable-5-2:medium",
@@ -796,9 +807,11 @@
               ],
               "gpt-6.3-astra": [
                 "gpt-6.2-astra",
+                "claude-opus-5-6",
                 "claude-opus-5-5"
               ],
               "gpt-6.2-astra": [
+                "claude-opus-5-6",
                 "claude-opus-5-5"
               ]
             }

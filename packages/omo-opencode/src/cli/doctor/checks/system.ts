@@ -6,6 +6,7 @@ import { findOpenCodeBinary, getOpenCodeVersion, compareVersions } from "./syste
 import { getPluginInfo } from "./system-plugin"
 import { getLatestPluginVersion, getLoadedPluginVersion, getSuggestedInstallTag } from "./system-loaded-version"
 import { parseJsonc } from "../../../shared/jsonc-parser"
+import { isOpenCodeManagedSandboxPath } from "../../../shared/opencode-plugin-sandbox"
 import {
   ACCEPTED_PACKAGE_NAMES,
   PUBLISHED_PACKAGE_NAME,
@@ -77,6 +78,13 @@ function getLoadedPackageName(installedPackagePath: string): string {
   return packageName !== undefined && ACCEPTED_PACKAGE_NAMES.some((acceptedName) => acceptedName === packageName)
     ? packageName
     : PUBLISHED_PACKAGE_NAME
+}
+
+function buildManagedSandboxFix(cacheDir: string, loadedPackageName: string, installTag: string): string {
+  return (
+    `Refresh OpenCode plugin sandbox safely: run \`bunx ${loadedPackageName}@${installTag} install\`\n` +
+    `Or close every OpenCode window, remove "${cacheDir}", and restart OpenCode.`
+  )
 }
 
 export async function gatherSystemInfo(deps: SystemCheckDeps = defaultDeps): Promise<SystemInfo> {
@@ -156,10 +164,13 @@ export async function checkSystem(deps: SystemCheckDeps = defaultDeps): Promise<
     loadedInfo.loadedVersion &&
     loadedInfo.expectedVersion !== loadedInfo.loadedVersion
   ) {
+    const loadedPackageName = getLoadedPackageName(loadedInfo.installedPackagePath)
     issues.push({
       title: "Loaded plugin version mismatch",
       description: `Cache expects ${loadedInfo.expectedVersion} but loaded ${loadedInfo.loadedVersion}.`,
-      fix: `Reinstall: cd "${loadedInfo.cacheDir}" && bun install`,
+      fix: isOpenCodeManagedSandboxPath(loadedInfo.cacheDir)
+        ? buildManagedSandboxFix(loadedInfo.cacheDir, loadedPackageName, installTag)
+        : `Reinstall: cd "${loadedInfo.cacheDir}" && bun install`,
       severity: "warning",
       affects: ["plugin loading"],
     })
@@ -170,10 +181,11 @@ export async function checkSystem(deps: SystemCheckDeps = defaultDeps): Promise<
     issues.push({
       title: "Loaded plugin is outdated",
       description: `Loaded ${systemInfo.loadedVersion}, latest ${latestVersion}.`,
-      fix:
-        `Update: cd "${loadedInfo.cacheDir}" && bun add ${loadedPackageName}@${installTag}\n` +
-        `If Bun reports blocked postinstalls, inspect them: cd "${loadedInfo.cacheDir}" && bun pm untrusted\n` +
-        `Then trust only OMO-related packages from that list: cd "${loadedInfo.cacheDir}" && bun pm trust ${loadedPackageName}`,
+      fix: isOpenCodeManagedSandboxPath(loadedInfo.cacheDir)
+        ? buildManagedSandboxFix(loadedInfo.cacheDir, loadedPackageName, installTag)
+        : `Update: cd "${loadedInfo.cacheDir}" && bun add ${loadedPackageName}@${installTag}\n` +
+          `If Bun reports blocked postinstalls, inspect them: cd "${loadedInfo.cacheDir}" && bun pm untrusted\n` +
+          `Then trust only OMO-related packages from that list: cd "${loadedInfo.cacheDir}" && bun pm trust ${loadedPackageName}`,
       severity: "warning",
       affects: ["plugin features"],
     })

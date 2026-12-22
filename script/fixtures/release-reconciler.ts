@@ -8,6 +8,7 @@ import { removeTreeSync } from "../../test-support/remove-tree"
 import { remainingTestTime } from "../../test-support/test-deadline"
 import { readFragments } from "../changelog-fragments"
 import { renderReleaseLogs } from "../stamp-release-changelog"
+import { resetFakeGhState, writeFakeGhShim } from "./release-reconciler-gh"
 import { hermeticGitEnv, writeHermeticGitConfig } from "./workflow-shell"
 
 const script = (name: string) => fileURLToPath(new URL(`../${name}`, import.meta.url))
@@ -54,21 +55,7 @@ export function releaseRepo(initial = "1.0.0") {
   mkdirSync(bin)
   const calls = join(root, "calls")
   writeFileSync(calls, "")
-  writeFileSync(
-    join(bin, "gh"),
-    `#!/bin/sh
-set -eu
-case "$*" in
-  'api graphql --paginate '*) cat "$FIXTURE/releases";;
-  'api --paginate repos/owner/repo/pulls?state=open&base=dev&per_page=100') cat "$FIXTURE/pulls";;
-  'pr create '*) echo 'https://github.com/owner/repo/pull/42';;
-  'pr merge '*|'pr close '*) :;;
-  *) exit 13;;
-esac
-if [ "$1" = pr ]; then printf '%s\\n' "$*" >> "$FIXTURE/calls"; fi
-`,
-    { mode: 0o755 },
-  )
+  writeFakeGhShim(bin)
   const env = hermeticGitEnv({
     home: root,
     gitConfig: config,
@@ -78,6 +65,7 @@ if [ "$1" = pr ]; then printf '%s\\n' "$*" >> "$FIXTURE/calls"; fi
       FIXTURE: root,
       GITHUB_REPOSITORY: "owner/repo",
       GITHUB_OUTPUT: join(root, "output"),
+      RELEASE_LEASE_STATE_PATH: join(root, "lease-state.json"),
       BUN_RUNTIME_TRANSPILER_CACHE_PATH: process.env["BUN_RUNTIME_TRANSPILER_CACHE_PATH"] ?? join(root, "bun-cache"),
     },
   })
@@ -158,6 +146,7 @@ if [ "$1" = pr ]; then printf '%s\\n' "$*" >> "$FIXTURE/calls"; fi
     mkdirSync(output)
     writeFileSync(calls, "")
     writeFileSync(env.GITHUB_OUTPUT, "")
+    resetFakeGhState(root)
     const releases = tags.map((tagName) => ({ tagName, isDraft: false, publishedAt: "2026-12-19" }))
     writeFileSync(join(root, "releases"), JSON.stringify({ data: { repository: { releases: { nodes: releases } } } }))
     writeFileSync(join(root, "pulls"), JSON.stringify(prs))
@@ -187,6 +176,8 @@ if [ "$1" = pr ]; then printf '%s\\n' "$*" >> "$FIXTURE/calls"; fi
       flags: () => readFileSync(env.GITHUB_OUTPUT, "utf8"),
       calls: () => readFileSync(calls, "utf8"),
       output,
+      writerDir: join(jobs, "writer"),
+      writerInventory: join(jobs, "writer") + "-inventory",
     }
   }
   function changelogGate(tag: string, base: string, head: string) {
@@ -225,5 +216,23 @@ if [ "$1" = pr ]; then printf '%s\\n' "$*" >> "$FIXTURE/calls"; fi
       { SOURCE_SHA: sha, PREPARED_RELEASE_SHA: "", RELEASE_CHANNEL: "stable", LAZYCODEX_ONLY: "false" },
     )
   }
-  return { g, put, read, start, commit, add, cut, land, sync, open, wake, gates, changelogGate, pinGuard, admit }
+  return {
+    root,
+    env,
+    g,
+    put,
+    read,
+    start,
+    commit,
+    add,
+    cut,
+    land,
+    sync,
+    open,
+    wake,
+    gates,
+    changelogGate,
+    pinGuard,
+    admit,
+  }
 }
