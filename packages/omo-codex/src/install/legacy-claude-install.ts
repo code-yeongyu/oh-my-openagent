@@ -1,5 +1,5 @@
 import { chmod, copyFile, readFile, stat } from "node:fs/promises"
-import { join } from "node:path"
+import { join, resolve } from "node:path"
 import { isPlainRecord } from "@oh-my-opencode/utils"
 import { userHomeDir } from "@oh-my-opencode/utils/home-directory"
 
@@ -18,7 +18,7 @@ async function readJsonFile(path: string): Promise<unknown> {
 }
 
 export const resolveClaudeHome = (env: NodeJS.ProcessEnv = process.env): string =>
-  env.CLAUDE_CONFIG_DIR?.trim() || join(userHomeDir(), ".claude")
+  env.CLAUDE_CONFIG_DIR?.trim() || join(userHomeDir(env), ".claude")
 
 const slashed = (value: string): string => value.replaceAll("\\", "/")
 
@@ -75,4 +75,23 @@ export async function removeLegacyClaudeHooks(
   await writeFileAtomic(settingsPath, `${JSON.stringify(legacy.settings, null, 2)}\n`)
   await chmod(settingsPath, mode)
   return { removed: legacy.removed, backupPath }
+}
+
+/** The installer's step. Only an install into the user's own `~/.codex` may change their Claude Code settings. */
+export async function cleanLegacyClaudeInstall(input: {
+  readonly codexHome: string
+  readonly env: NodeJS.ProcessEnv
+  readonly log: (line: string) => void
+}): Promise<void> {
+  if (resolve(input.codexHome) !== resolve(userHomeDir(input.env), ".codex")) return
+  const claudeHome = resolveClaudeHome(input.env)
+  try {
+    const cleaned = await removeLegacyClaudeHooks(claudeHome)
+    if (cleaned === undefined) return
+    input.log(
+      `Removed ${cleaned.removed} hooks of an old lazycodex install from Claude Code (backup: ${cleaned.backupPath}). Its files stay in ${join(claudeHome, "omo")}`,
+    )
+  } catch (error) {
+    input.log(`Could not clean the hooks of an old lazycodex install in ${claudeHome}: ${String(error)}`)
+  }
 }

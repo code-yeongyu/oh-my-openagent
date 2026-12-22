@@ -31,7 +31,7 @@ import { removeGitBashHooksOffWindows } from "./codex-git-bash-hooks"
 import { pinWindowsPowerShellInHooks } from "./codex-windows-powershell"
 import { installAstGrepForCodex } from "./install-ast-grep-sg"
 import { trackCodexInstallTelemetry } from "./codex-install-telemetry"
-import { removeLegacyClaudeHooks, resolveClaudeHome } from "./legacy-claude-install"
+import { cleanLegacyClaudeInstall } from "./legacy-claude-install"
 import type { CodexInstallOptions, CodexInstallResult, CodexMarketplaceSource, InstalledPlugin } from "./types"
 
 const SISYPHUS_LEGACY_CACHE_MARKETPLACES = ["lazycodex", "code-yeongyu-codex-plugins"] as const
@@ -218,15 +218,7 @@ export async function runCodexInstaller(options: CodexInstallOptions = {}): Prom
     log(`Found project-local legacy artifact ${artifact.path}; left in place`)
   }
 
-  const claudeHome = resolveClaudeHome(env)
-  const legacyClaude = await removeLegacyClaudeHooks(claudeHome).catch((error: unknown) => {
-    log(`Could not check ${claudeHome} for hooks of an old lazycodex install: ${String(error)}`)
-    return undefined
-  })
-  if (legacyClaude !== undefined)
-    log(
-      `Removed ${legacyClaude.removed} hooks of an old lazycodex install from Claude Code (backup: ${legacyClaude.backupPath}). Its files stay in ${join(claudeHome, "omo")}`,
-    )
+  await cleanLegacyClaudeInstall({ codexHome, env, log })
 
   await trackCodexInstallTelemetry(env)
 

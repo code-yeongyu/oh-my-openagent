@@ -3,7 +3,7 @@ import { mkdir, mkdtemp, readdir, readFile, rm, writeFile } from "node:fs/promis
 import { tmpdir } from "node:os"
 import { join } from "node:path"
 
-import { countLegacyClaudeHooks, removeLegacyClaudeHooks } from "./legacy-claude-install"
+import { cleanLegacyClaudeInstall, countLegacyClaudeHooks, removeLegacyClaudeHooks } from "./legacy-claude-install"
 
 const homes: string[] = []
 afterEach(async () => {
@@ -49,6 +49,18 @@ describe("a lazycodex-ai 4.x install left in Claude Code (#16690)", () => {
     expect(await removeLegacyClaudeHooks(claude.home)).toBeUndefined()
     expect(await claude.read()).toBe(after)
     expect((await readdir(claude.home)).filter((name) => name.includes(".backup-"))).toHaveLength(1)
+  })
+
+  test("#given an install into another Codex home #then the user's Claude Code settings are not touched", async () => {
+    const claude = await claudeHome()
+    const env = { HOME: claude.home, USERPROFILE: claude.home, CLAUDE_CONFIG_DIR: claude.home }
+    const lines: string[] = []
+    const log = (line: string) => void lines.push(line)
+    await cleanLegacyClaudeInstall({ codexHome: join(claude.home, "sandbox"), env, log })
+    expect([await claude.read(), lines]).toEqual([claude.text, []])
+    await cleanLegacyClaudeInstall({ codexHome: join(claude.home, ".codex"), env, log })
+    expect(await countLegacyClaudeHooks(claude.home)).toBe(0)
+    expect(lines).toHaveLength(1)
   })
 
   test("#given an omo folder lazycodex-ai did not stamp #then nothing is touched", async () => {
