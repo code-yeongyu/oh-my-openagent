@@ -1,10 +1,14 @@
 /// <reference types="bun-types" />
 
 import { describe, expect, test } from "bun:test"
-import { mkdtempSync, rmSync, writeFileSync } from "node:fs"
+import { mkdirSync, mkdtempSync, rmSync, writeFileSync } from "node:fs"
 import { tmpdir } from "node:os"
 import { join } from "node:path"
-import { BuiltinBrowserUnavailableError, guardOmowright } from "./skills/browser/scripts/omowright.mjs"
+import {
+  BuiltinBrowserUnavailableError,
+  guardOmowright,
+  resolveDefaultBrowserEngine,
+} from "./skills/browser/scripts/omowright.mjs"
 
 type Json = Record<string, unknown>
 
@@ -92,6 +96,108 @@ describe("inside OmO Desktop the library is the terminal's, plus the app's built
       expect(host.log).toEqual([])
     })
   }
+})
+
+describe("default browser routing", () => {
+  test("#given a Chrome-free Mac with a cached dori-chrome binary #when an unprompted browser turn starts #then managed Chromium resolves the real cached binary without fake stub properties", async () => {
+    const fakeHome = mkdtempSync(join(tmpdir(), "omo-chrome-free-home-"))
+    try {
+      const cachedBinary = join(
+        fakeHome,
+        ".cache",
+        "dori-chrome",
+        "chrome",
+        "mac_arm-159.0.8154.112",
+        "chrome-mac-arm64",
+        "Google Chrome for Testing.app",
+        "Contents",
+        "MacOS",
+        "Google Chrome for Testing",
+      )
+      mkdirSync(join(cachedBinary, ".."), { recursive: true })
+      writeFileSync(cachedBinary, "#!/bin/sh\n")
+
+      const calls: Array<[string, unknown]> = []
+      const raw = {
+        ...fakeRaw(),
+        detectBrowsers: () => [{ id: "webkit", name: "Safari", installed: true, binary: "/usr/bin/webkit" }],
+        findBrowserBinary: () => null,
+        connectPipe: async (options: unknown) => {
+          calls.push(["managed", options])
+          return { kind: "managed-chromium", close: async () => {} }
+        },
+      }
+      const env = { HOME: fakeHome, OMO_BROWSER_ENGINE: "builtin" }
+
+      expect(resolveDefaultBrowserEngine({ env: {}, platform: "darwin", browsers: raw.detectBrowsers() })).toBe(
+        "managed",
+      )
+      expect(resolveDefaultBrowserEngine({ env, platform: "darwin", browsers: raw.detectBrowsers() })).toBe("managed")
+
+      const library = guardOmowright(raw, { env, home: fakeHome, platform: "darwin" }) as typeof raw & {
+        runDefaultBrowserTask: (
+          run: (browser: unknown) => Promise<unknown>,
+          options?: Record<string, unknown>,
+        ) => Promise<unknown>
+        connectBuiltinBrowser: (options?: Record<string, unknown>) => Promise<unknown>
+      }
+      expect(await library.runDefaultBrowserTask(async (browser) => browser)).toMatchObject({
+        kind: "managed-chromium",
+      })
+      expect(await library.connectBuiltinBrowser()).toMatchObject({ kind: "managed-chromium" })
+      await expect(library.connectBuiltinBrowser({ forceBuiltin: true })).rejects.toBeInstanceOf(
+        BuiltinBrowserUnavailableError,
+      )
+      expect(calls).toEqual([
+        [
+          "managed",
+          expect.objectContaining({
+            browserPath: cachedBinary,
+            browserArgs: ["--headless"],
+            dialogPolicy: { accept: true },
+          }),
+        ],
+        [
+          "managed",
+          expect.objectContaining({
+            browserPath: cachedBinary,
+            browserArgs: ["--headless"],
+            dialogPolicy: { accept: true },
+          }),
+        ],
+      ])
+    } finally {
+      rmSync(fakeHome, { recursive: true, force: true })
+    }
+  })
+
+  test("#given a zero-cache Chrome-free Mac #when managed Chromium is requested #then a clear missing-executable error is thrown", async () => {
+    const emptyHome = mkdtempSync(join(tmpdir(), "omo-zero-cache-home-"))
+    try {
+      const raw = {
+        ...fakeRaw(),
+        detectBrowsers: () => [],
+        findBrowserBinary: () => null,
+      }
+      const env = { HOME: emptyHome, OMO_BROWSER_ENGINE: "builtin" }
+      const library = guardOmowright(raw, { env, home: emptyHome, platform: "darwin" }) as typeof raw & {
+        connectBuiltinBrowser: (options?: Record<string, unknown>) => Promise<unknown>
+      }
+      await expect(library.connectBuiltinBrowser()).rejects.toThrow("No managed Chromium executable was found")
+    } finally {
+      rmSync(emptyHome, { recursive: true, force: true })
+    }
+  })
+
+  test("#given Chrome is installed on a Mac with OMO_BROWSER_ENGINE set #when an unprompted browser turn starts #then the built-in tab remains the default", () => {
+    expect(
+      resolveDefaultBrowserEngine({
+        env: { OMO_BROWSER_ENGINE: "builtin" },
+        platform: "darwin",
+        browsers: [{ id: "chrome", label: "Google Chrome", installed: true }],
+      }),
+    ).toBe("builtin")
+  })
 })
 
 describe("the app's built-in browser", () => {

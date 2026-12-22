@@ -1,18 +1,16 @@
 import { existsSync } from "node:fs"
 import { dirname, join } from "node:path"
 import { fileURLToPath, pathToFileURL } from "node:url"
+import { findManagedChromiumPath, withManagedChromium } from "./managed-chromium.mjs"
 import { guardOmowright } from "./browser-engine-guard.mjs"
 
-export { BuiltinBrowserUnavailableError, guardOmowright } from "./browser-engine-guard.mjs"
+export { BuiltinBrowserUnavailableError, guardOmowright, resolveDefaultBrowserEngine } from "./browser-engine-guard.mjs"
 
 const scriptDir = dirname(fileURLToPath(import.meta.url))
 const skillRoot = dirname(scriptDir)
 
 export function resolveOmowrightEntry(env = process.env) {
   const packageRoot = join(skillRoot, "..", "..", "..", "..", "node_modules", "omowright")
-  // Same order as stage-omowright-runtime.mjs: sources before the build, `.ts` before `.js`. A git
-  // install carries the sources (TypeScript since omowright's strict port, which only Bun imports);
-  // a package built for its `exports` carries `dist/` only.
   const candidates = [
     env.OMOWRIGHT_ROOT ? join(env.OMOWRIGHT_ROOT, "index.js") : undefined,
     join(skillRoot, "runtime", "omowright", "index.js"),
@@ -45,5 +43,21 @@ export async function loadOmowright(env = process.env, host = kernelHost()) {
     )
   }
   const raw = await import(pathToFileURL(entry).href)
-  return { entry, omowright: guardOmowright(raw, { env, host }) }
+  const omowright = guardOmowright(raw, {
+    env,
+    host,
+    managedLauncher: (browserPath, run) => withManagedChromium(raw.connectPipe, browserPath, run),
+  })
+  return {
+    entry,
+    omowright,
+    findManagedChromiumPath: (options = {}) => findManagedChromiumPath({ env, raw, ...options }),
+    withManagedChromium: (browserPathOrRun, maybeRun) => {
+      if (typeof maybeRun === "function") {
+        return withManagedChromium(omowright.connectPipe, browserPathOrRun, maybeRun)
+      }
+      const resolved = findManagedChromiumPath({ env, raw })
+      return withManagedChromium(omowright.connectPipe, resolved, browserPathOrRun)
+    },
+  }
 }
