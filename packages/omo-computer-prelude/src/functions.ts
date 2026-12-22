@@ -2,6 +2,19 @@ type Button = "left" | "middle" | "right"
 type Action =
   | { readonly action: "screenshot" }
   | { readonly action: "type"; readonly text: string; readonly include_screenshot?: boolean }
+  | { readonly action: "press_key"; readonly chord: string; readonly include_screenshot?: boolean }
+  | {
+      readonly action: "perform_action"
+      readonly ref: string
+      readonly name: string
+      readonly include_screenshot?: boolean
+    }
+  | {
+      readonly action: "set_value"
+      readonly ref: string
+      readonly value: string
+      readonly include_screenshot?: boolean
+    }
   | {
       readonly action: "click" | "double_click"
       readonly x: number
@@ -121,6 +134,8 @@ export function createComputerPrelude<Receipt>(send: (request: Request) => Promi
       click: (x: number, y: number, button: Button = "left") => targeted("click", x, y, button),
       doubleClick: (x: number, y: number, button: Button = "left") => targeted("doubleClick", x, y, button),
       type: (text: string) => targeted("type", text),
+      /** Keys like "Return" or "cmd+l", to the window's focus. Return in an address field waits for its page. */
+      pressKey: (chord: string) => targeted("pressKey", chord),
       batch: (actions: readonly Action[]) => send({ action: "batch", target: id ?? "desktop", actions }).then(checked),
     }
   }
@@ -148,6 +163,10 @@ export function createComputerPrelude<Receipt>(send: (request: Request) => Promi
       node: (ref: string) => call("ax.node", [ref]),
       children: (ref: string) => call("ax.children", [ref]),
       drill: (ref: string) => call("ax.drill", [ref]),
+      /** One of the element's own actions, as `node(ref)` lists them. */
+      performAction: (ref: string, name: string) => call("ax.perform", [ref, name]),
+      /** The report's evidence says what the element shows afterwards; another value stops the cell. */
+      setValue: (ref: string, value: string) => call("ax.setValue", [ref, value]),
     },
   }
 }

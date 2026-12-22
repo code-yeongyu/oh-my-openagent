@@ -93,6 +93,9 @@ export function isStepResult(method: StepMethod, result: unknown): result is Met
   switch (method) {
     case "click":
     case "typeText":
+    case "press":
+    case "ax.perform":
+    case "ax.setValue":
       return isActionReport(result)
     case "apps.get":
       return isAppHandle(result)

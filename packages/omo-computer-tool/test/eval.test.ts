@@ -9,7 +9,11 @@ function fixture() {
     backend: "fake",
     async request(step) {
       if (step.method === "displays") return []
-      if (step.method === "typeText") sent.push(`${step.params.target}:${step.params.text}`)
+      if (step.method === "press") sent.push(`${step.params.target}:${step.params.chord}`)
+      else if (step.method === "observe") return JSON.parse('{"generation":1,"tree":"- button [ref=s1:e1]","cuts":[]}')
+      else if (step.method === "ax.perform") sent.push(`${step.params.ref}:${step.params.action}`)
+      else if (step.method === "ax.setValue") sent.push(`${step.params.ref}=${step.params.value}`)
+      else if (step.method === "typeText") sent.push(`${step.params.target}:${step.params.text}`)
       else if (step.method === "click") sent.push(`${step.params.target}:${step.params.count}`)
       else throw new TypeError(step.method)
       return {
@@ -38,11 +42,18 @@ test("a window chain sends text as data and retains the action report", async ()
     ],
   })
   expect(sent).toEqual([`101:${text}`])
-  expect(result).toMatchObject({ toolCallId: "cell-1", report: { disposition: { retry: "unsafe" } }, auditIds: ["a1"] })
+  expect(result).toMatchObject({
+    toolCallId: "cell-1",
+    report: { disposition: { retry: "unsafe" } },
+    auditIds: ["a1"],
+  })
 })
 
 test("a trailing read keeps the last action report and returns the read value", async () => {
-  const result = await fixture().computer("cell-2", { action: "call", chain: [input, { method: "displays" }] })
+  const result = await fixture().computer("cell-2", {
+    action: "call",
+    chain: [input, { method: "displays" }],
+  })
   expect(result).toMatchObject({ value: [], report: { auditIds: ["a1"] }, auditIds: ["a1"] })
 })
 
@@ -64,6 +75,20 @@ test("a batch interprets actions in order with one tool call ID and all receipts
   })
 })
 
+test("keys go to the batch's window, element actions to their own ref", async () => {
+  const { dispatch, sent } = fixture()
+  await dispatch("read", { action: "call", chain: [{ method: "observe", args: ["101"] }] })
+  const actions = [
+    { action: "press_key", chord: "cmd+l" },
+    { action: "perform_action", ref: "s1:e1", name: "press" },
+    { action: "set_value", ref: "s1:e1", value: "" },
+  ]
+  expect(await dispatch("k", { action: "batch", target: "101", actions })).toMatchObject({
+    stop: null,
+  })
+  expect(sent).toEqual(["101:cmd+l", "s1:e1:press", "s1:e1="])
+})
+
 test.each([
   { action: "run", code: "return 1" },
   { action: "call", chain: [input], code: "return 1" },
@@ -73,6 +98,9 @@ test.each([
   { action: "call", chain: [input, { method: "$/test.advanceClock" }] },
   { action: "call", chain: [input, { method: "click", args: ["101", 3] }] },
   { action: "call", chain: [input, { method: "typeText", args: ["101", {}] }] },
+  { action: "call", chain: [input, { method: "pressKey", args: ["101"] }] },
+  { action: "call", chain: [input, { method: "ax.setValue", args: ["s1:e1", 3] }] },
+  { action: "call", chain: [input, { method: "ax.perform", args: ["s1:e1"] }] },
 ])("invalid call %# refuses the entire chain before input", async (args) => {
   const { computer, sent } = fixture()
   await expect(computer("bad", args)).rejects.toMatchObject({ code: "COMPUTER_INVALID_ARGUMENTS" })
@@ -104,7 +132,12 @@ test("a large read cannot hide evidence that the preceding input was sent", asyn
     async request(step) {
       if (step.method === "displays") {
         return [
-          { id: "x".repeat(8 * 1024 * 1024), bounds: { x: 0, y: 0, width: 1, height: 1 }, scale: 1, primary: true },
+          {
+            id: "x".repeat(8 * 1024 * 1024),
+            bounds: { x: 0, y: 0, width: 1, height: 1 },
+            scale: 1,
+            primary: true,
+          },
         ]
       }
       return {
@@ -122,7 +155,11 @@ test("a large read cannot hide evidence that the preceding input was sent", asyn
       action: "call",
       chain: [input, { method: "displays" }],
     }),
-  ).rejects.toMatchObject({ code: "COMPUTER_RESULT_TOO_LARGE", toolCallId: "large", auditIds: ["sent"] })
+  ).rejects.toMatchObject({
+    code: "COMPUTER_RESULT_TOO_LARGE",
+    toolCallId: "large",
+    auditIds: ["sent"],
+  })
 })
 
 test("the binding answers a value it cannot carry with the receipt of the input", async () => {
@@ -131,7 +168,14 @@ test("the binding answers a value it cannot carry with the receipt of the input"
       backend: "fake",
       async request(step) {
         if (step.method === "displays") {
-          return [{ id: "x".repeat(1000), bounds: { x: 0, y: 0, width: 1, height: 1 }, scale: 1, primary: true }]
+          return [
+            {
+              id: "x".repeat(1000),
+              bounds: { x: 0, y: 0, width: 1, height: 1 },
+              scale: 1,
+              primary: true,
+            },
+          ]
         }
         return {
           disposition: { delivery: "delivered_unverified", retry: "unsafe" },

@@ -1,6 +1,7 @@
 import type { AppHandle, Observation } from "@oh-my-opencode/omo-computer-protocol"
 
-import type { ActionReply, StepResult } from "./session.ts"
+import type { ActionReply } from "./cell-stop.ts"
+import type { StepResult } from "./session.ts"
 import type { ComputerStep } from "./steps.ts"
 
 export type ObserveStep = Extract<ComputerStep, { method: "observe" }>
@@ -75,6 +76,9 @@ export class VisibleContext {
       case "capture":
       case "typeText":
       case "click":
+      case "press":
+      case "ax.perform":
+      case "ax.setValue":
         return
       default:
         return step satisfies never
@@ -99,9 +103,7 @@ export function isAppHandle(value: StepResult | ActionReply): value is AppHandle
 }
 
 export function refOf(step: ComputerStep): string | undefined {
-  return step.method === "ax.node" || step.method === "ax.children" || step.method === "ax.drill"
-    ? step.params.ref
-    : undefined
+  return "ref" in step.params && typeof step.params.ref === "string" ? step.params.ref : undefined
 }
 
 /** The same read without its baseline, which the engine answers with the whole tree. */

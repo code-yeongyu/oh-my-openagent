@@ -10,7 +10,7 @@ const HANDLE = "app:"
 
 /** The app handles the caller holds in this turn. The engine knows more: also what never reached the caller. */
 export class TurnHandles {
-  readonly #held = new Set<string>()
+  readonly #held = new Map<string, string>()
   #turn = 1
 
   /** The next getApp tells the engine about the new turn; until then this side refuses the old handles. */
@@ -23,8 +23,13 @@ export class TurnHandles {
     return { ...params, callId, runGeneration: this.#turn }
   }
 
-  returned({ id }: AppHandle): void {
-    this.#held.add(id)
+  returned({ id, window }: AppHandle): void {
+    this.#held.set(id, window.id)
+  }
+
+  /** The window `target` stands for: a handle's own, or the one it names. */
+  windowOf(target: string): string {
+    return this.#held.get(target) ?? target
   }
 
   assertUsable(target: string): void {
