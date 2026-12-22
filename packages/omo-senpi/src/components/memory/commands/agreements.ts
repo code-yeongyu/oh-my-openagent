@@ -26,6 +26,7 @@ import {
   type MemoryWriteLock,
 } from "@oh-my-opencode/memory-core"
 
+import { explain } from "./agreements-explain"
 import { hasGitRepo, openRepo } from "./repo"
 import {
   requireIdentity,
@@ -37,7 +38,7 @@ import {
 } from "./types"
 import { LAZY_MEMORY_COMMANDS, type MemoryCommandPort } from "./metadata"
 
-const USAGE = "usage: /agreements [list] | add [--project] <agreement> | ack <id> | drop <id>"
+const USAGE = `usage: /agreements ${LAZY_MEMORY_COMMANDS.agreements.argumentHint}`
 
 export function registerAgreementsCommand(pi: MemoryCommandPort, deps: MemoryCommandDeps): void {
   pi.registerCommand("agreements", {
@@ -49,6 +50,7 @@ export function registerAgreementsCommand(pi: MemoryCommandPort, deps: MemoryCom
         return respond(ctx, "memory repository is not initialized yet; run /memfs init first", "error")
       const [verb = "list", ...rest] = args.trim().split(/\s+/).filter(Boolean)
       const repo = openRepo(deps, identity)
+      if (verb === "explain") return explain(repo, ctx, rest)
       if (verb === "list") return respond(ctx, renderList(agreementItemsOf(await readAgreementsWorktree(repo.dir))))
       if (verb === "add") return add(deps, ctx, identity, repo, rest)
       if ((verb === "ack" || verb === "drop") && rest.length === 1 && rest[0] !== undefined) {
@@ -144,7 +146,7 @@ function renderList(items: readonly AgreementItem[]): string {
   return [...flagged, ...ordered.filter((item) => item.status !== "needs-human")]
     .map((item) =>
       [
-        `${item.id}  [${item.scope}] [${item.by}] broken x${item.n}${item.status === "needs-human" ? "  NEEDS-HUMAN" : ""}`,
+        `${item.id}  [${item.scope}] [${item.by}] recorded x${item.n}${item.status === "needs-human" ? "  NEEDS-HUMAN" : ""}`,
         `  ${item.text}`,
         `  since ${item.since ?? "?"}, last ${item.last ?? "never"}`,
       ].join("\n"),

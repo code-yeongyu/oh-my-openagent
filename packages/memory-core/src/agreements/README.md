@@ -92,3 +92,54 @@ upgraded envelope, and only then applies the new post-image. A restart before
 publication recognizes the old pre-state; after publication it recognizes the
 new pre/post-state. Other paths in the batch retain their recorded post-images.
 Already-committed old batches keep their batch receipt and are not applied again.
+
+## RFC: Explain a local agreement (implemented)
+
+What evidence supports a standing rule? How can you correct it?
+The public *6-Pack of Care* by Audrey Tang and Caroline Emmer De Albuquerque Green
+at [civic.ai](https://civic.ai/) asks whether people affected can check, correct
+and switch off a system. We apply that test locally: you can inspect a record
+and remove it from the ledger. This design reference implies no affiliation.
+
+### Usage and evidence
+
+```text
+/agreements explain <id> [<session-id> <message-id>]
+```
+
+Copy the ten lowercase hexadecimal digits from `/agreements list`. Supply both
+source IDs or neither. Without them you get `source: not checked`. With them,
+`explain` checks for a receipt for that exact agreement, session and message.
+It reads only the local memory repository's committed `HEAD` and changes nothing.
+For a current item it reports scope, status, origin, count, `since`, `last`
+and lifetime. It omits agreement text, IDs and receipt hashes.
+
+**Synthetic example.** You asked for bullets in one draft. The ledger now lists
+a project preference for bullets. Try `/agreements explain a1b2c3d4e5 demo-s demo-m`.
+Suppose the reply includes `recorded by: agent`, `recorded x2` and
+`source: matching receipt`. The agent inferred a rule. The count starts at one
+for a new inference and rises with each reaffirmation. After a reset it counts
+only subsequent recordings. It never measures violations. The receipt cannot
+establish who spoke, what they meant or the exact wording. Even `human` is a
+ledger label, not a verified identity. No entry grants permission or supplies
+fresh consent.
+
+### Correct the record
+
+- `/agreements ack <id>` keeps the item, resets the count to zero and clears
+  the `needs-human` flag. It does not confirm the wording.
+- `/agreements drop <id>` removes the item. Both commands retain receipts.
+  Repeat the example after dropping it: the reply reports no current agreement
+  but still shows the match.
+- Keep task or session instructions local to that work. For a lasting
+  replacement, drop the old item and use `/agreements add [--project] <text>`.
+  The default scope is `global`. Use `--project` for `project` scope.
+
+**Known limits.** `list` reads the worktree. A session's prompt may use an older
+revision. Items have no expiry. File-level `expires` controls whether the whole
+ledger enters the prompt when the session pins a revision. `source: no matching
+receipt` cannot rule out a conversation: legacy date-only receipts cannot
+identify turns.
+
+**Future direction.** A revision comparison could show how wording changed
+between the session's pinned copy and `HEAD`.

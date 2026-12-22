@@ -1,24 +1,167 @@
 import { describe, expect, test } from "bun:test"
+import { readFile, writeFile } from "node:fs/promises"
+import { join } from "node:path"
 
-import { agreementId, agreementItemsOf, readAgreementsAt } from "@oh-my-opencode/memory-core"
+import {
+  AGREEMENTS_PATH,
+  DEFAULT_AGREEMENTS_POLICY,
+  agreementId,
+  agreementItemsOf,
+  applyAgreementRecords,
+  readAgreementsAt,
+  renderAgreementsFile,
+  renderMemoryFile,
+} from "@oh-my-opencode/memory-core"
 
 import { MemoryFakeExtensionAPI } from "../memory.test-support"
-import { registerAgreementsCommand } from "./agreements"
 import { fakeCommandContext, fakeDeps, invoke, seededRepo, tempIdentity } from "./commands.test-support"
+import { registerMemoryCommands } from "./register"
 
-async function setup() {
+async function setup(content?: string) {
   const { identity } = await tempIdentity()
-  const repo = await seededRepo(identity, [])
+  const repo = await seededRepo(identity, content === undefined ? [] : [{ relativePath: AGREEMENTS_PATH, content }])
   const deps = fakeDeps(identity)
   const pi = new MemoryFakeExtensionAPI()
-  registerAgreementsCommand(pi, deps)
-  const run = (args: string) => invoke(pi, "agreements", args, fakeCommandContext())
+  registerMemoryCommands(pi, deps)
+  const ctx = fakeCommandContext()
+  const run = (args: string) => invoke(pi, "agreements", args, ctx)
   const ledger = async () => {
     const head = await repo.head()
     return head === null ? [] : agreementItemsOf(await readAgreementsAt(repo, head))
   }
-  return { repo, deps, run, ledger }
+  return { repo, deps, run, ledger, pi, ctx }
 }
+
+describe("/agreements explain", () => {
+  const text = "Private fixture wording"
+  const id = agreementId(text)
+  const date = "2026-01-02"
+  const source = { sessionId: "private-session", messageId: "private-message" }
+  const pair = `${source.sessionId} ${source.messageId}`
+
+  test("#given a reworded agent item and dirty ledger #when checking source pairs #then only HEAD metadata and exact membership reach the UI", async () => {
+    // given
+    const changed = applyAgreementRecords(
+      [],
+      [
+        { action: "new", applies: "project", text, date, source },
+        {
+          action: "reaffirm",
+          id,
+          text: "Private revision",
+          date: "2026-01-03",
+          source: { ...source, messageId: "later" },
+        },
+      ],
+      { ...DEFAULT_AGREEMENTS_POLICY, needsHumanThreshold: 2 },
+    )
+    const base = renderMemoryFile({ description: "Private header", extra: { expires: "2026-02-01" } }, "")
+    const { repo, run, deps, pi, ctx } = await setup(renderAgreementsFile(base, changed.items, changed.receipts))
+    const before = await repo.head()
+    const path = join(repo.dir, AGREEMENTS_PATH)
+    await writeFile(path, "uncommitted fixture")
+
+    // when
+    const hit = await run(`explain ${id} ${pair}`)
+    const wrongSession = await run(`explain ${id} other-session ${source.messageId}`)
+    const wrongMessage = await run(`explain ${id} ${source.sessionId} other-message`)
+
+    // then
+    expect(hit).toContain("scope: project")
+    expect(hit).toContain("recorded by: agent")
+    expect(hit).toContain("status: needs-human")
+    expect(hit).toContain("recorded x2")
+    expect(hit).toContain(`since: ${date}`)
+    expect(hit).toContain("last: 2026-01-03")
+    expect(hit).toContain("2026-02-01T00:00:00.000Z")
+    expect(hit).toContain("source: matching receipt")
+    expect(wrongSession).toContain("source: no matching receipt")
+    expect(wrongMessage).toBe(wrongSession)
+    expect(ctx.ui.notifications).toEqual(
+      [hit, wrongSession, wrongMessage].map((message) => ({ message, level: "info" })),
+    )
+    for (const reply of [hit, wrongSession, wrongMessage]) {
+      expect(reply).not.toMatch(/private|other-|uncommitted|agreement-event|[a-f0-9]{64}/i)
+      expect(reply).not.toContain(id)
+    }
+    expect(await repo.head()).toBe(before)
+    expect(await readFile(path, "utf8")).toBe("uncommitted fixture")
+    expect(deps.busts).toHaveLength(0)
+    expect(pi.userMessages).toHaveLength(0)
+    expect(pi.entries).toHaveLength(0)
+  })
+
+  test("#given a legacy receipt and a different item with a modern receipt #when checking the same pair #then only the modern item matches, even after ack", async () => {
+    // given
+    const other = "Other fixture"
+    const changed = applyAgreementRecords(
+      [],
+      [
+        { action: "new", applies: "global", text, date },
+        { action: "new", applies: "global", text: other, date, source },
+      ],
+      DEFAULT_AGREEMENTS_POLICY,
+    )
+    const { run } = await setup(renderAgreementsFile(undefined, changed.items, changed.receipts))
+
+    // when
+    const legacy = await run(`explain ${id} ${pair}`)
+    await run(`ack ${agreementId(other)}`)
+    const acknowledged = await run(`explain ${agreementId(other)} ${pair}`)
+
+    // then
+    expect(legacy).toContain("source: no matching receipt")
+    expect(legacy).toContain("recorded x1")
+    expect(acknowledged).toContain("source: matching receipt")
+    expect(acknowledged).toContain("recorded x0")
+  })
+
+  test("#given a human item #when listing and explaining without a pair #then no source check is implied", async () => {
+    // given
+    const { run, deps } = await setup()
+    await run(`add ${text}`)
+
+    // when
+    const list = await run("")
+    const reply = await run(`explain ${id}`)
+
+    // then
+    expect(list).toContain(`${id}  [global] [human] recorded x0`)
+    expect(reply).toContain("recorded by: human")
+    expect(reply).toContain("status: active")
+    expect(reply).toContain("source: not checked")
+    expect(reply).not.toContain(text)
+    expect(deps.busts).toHaveLength(1)
+  })
+
+  test("#given missing, malformed or excess arguments #when explaining #then usage errors do not reflect input or read a different item", async () => {
+    // given
+    const { run, ctx, deps } = await setup()
+
+    // when
+    for (const args of ["", "private-id", `${id} private-session`, `${id} ${pair} extra`]) {
+      const reply = await run(`explain ${args}`)
+      // then
+      expect(ctx.ui.notifications.at(-1)).toEqual({ message: reply, level: "error" })
+      expect(reply).toContain("explain <id>")
+      expect(reply).not.toMatch(/private-|extra/)
+      expect(reply).not.toContain(id)
+    }
+    const missing = await run(`explain ${id}`)
+    expect(missing).not.toContain(id)
+    expect(missing).not.toContain("usage:")
+    expect(ctx.ui.notifications.at(-1)?.level).toBe("error")
+    expect(deps.busts).toHaveLength(0)
+  })
+
+  test("#given an unreadable committed header #when explaining #then parser diagnostics stay private", async () => {
+    const { run, ctx } = await setup("---\ndescription: fixture\naliases: private-header\n---\n")
+    const reply = await run(`explain ${id} ${pair}`)
+    expect(ctx.ui.notifications).toEqual([{ message: reply, level: "error" }])
+    expect(reply).not.toMatch(/private-|usage:/)
+    expect(reply).not.toContain(id)
+  })
+})
 
 describe("/agreements: the person's own write path", () => {
   test("#given an empty ledger #when the person adds an agreement #then a by: human item is committed with the human-command trailer and the prompt cache is busted", async () => {
