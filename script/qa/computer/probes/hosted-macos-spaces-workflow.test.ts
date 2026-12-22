@@ -49,6 +49,7 @@ test("Spaces live probe is a manual-only macOS 15/26 opt-in with sanitized runne
     "spaces-live",
     "space-placement",
     "off-space-capture",
+    "ax-press-off-space",
   ])
   expect(object(object(probeJob.strategy).matrix).os).toEqual(["macos-15", "macos-26"])
   const probe = step(SPACES_STEP)
@@ -71,6 +72,12 @@ test("the backend's Spaces fixture legs are manual-only", () => {
     "github.event_name == 'workflow_dispatch' && (inputs.probe == 'space-placement' || inputs.probe == 'off-space-capture')",
   )
   expect(object(accept.env)).toEqual({ PROBE: "$" + "{{ inputs.probe }}", PROBE_IMAGE: "$" + "{{ matrix.os }}" })
+})
+
+test("the backend's off-Space press leg is manual-only", () => {
+  const accept = step("Accept the backend's off-Space accessibility press (manual opt-in)")
+  expect(text(accept.if)).toBe("github.event_name == 'workflow_dispatch' && inputs.probe == 'ax-press-off-space'")
+  expect(object(accept.env).PROBE_IMAGE).toBe("$" + "{{ matrix.os }}")
 })
 
 test("the existing generic live route remains separate", () => {
