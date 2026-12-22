@@ -88,16 +88,19 @@ export function buildPlanLeaseKey(plan: Plan, targetLanding?: string): string {
   return `${plan.base}:${plan.mirror}:${selected.tag}:${selected.stamp}:${targetLanding ?? selected.head}`
 }
 
+function isNotFoundError(error: unknown): boolean {
+  return error instanceof Error && "code" in error && error.code === "ENOENT"
+}
+
 function readLeaseState(statePath: string): LeaseState | null {
-  if (!existsSync(statePath)) return null
-  const raw = readFileSync(statePath, "utf8").trim()
-  if (raw.length === 0) return null
+  let raw: string
   try {
-    return LeaseStateSchema.parse(JSON.parse(raw))
+    raw = readFileSync(statePath, "utf8")
   } catch (error) {
-    if (error instanceof SyntaxError || error instanceof z.ZodError) return null
+    if (isNotFoundError(error)) return null
     throw error
   }
+  return LeaseStateSchema.parse(JSON.parse(raw))
 }
 
 function writeLeaseState(statePath: string, state: LeaseState): void {
@@ -147,4 +150,13 @@ export function recordSameLeaseNonConvergence(params: {
     }
   }
   return { kind: "requeue", state: next }
+}
+
+if (import.meta.main) {
+  const [command, statePath] = process.argv.slice(2)
+  if (command !== "validate-lease" || !statePath) {
+    throw new Error("usage: release-state-inventory.ts validate-lease <lease-state.json>")
+  }
+  const state = readLeaseState(statePath)
+  if (state === null) throw new Error(`missing lease state file: ${statePath}`)
 }

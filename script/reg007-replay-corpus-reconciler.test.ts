@@ -1,7 +1,7 @@
 /// <reference types="bun-types" />
 
 import { describe, expect, test } from "bun:test"
-import { readFileSync } from "node:fs"
+import { readFileSync, rmSync, writeFileSync } from "node:fs"
 import { join } from "node:path"
 import { createCorpusRepo } from "./fixtures/reg007-corpus-helpers"
 import { bundle, fragment } from "./fixtures/release-reconciler"
@@ -178,6 +178,50 @@ describe.skipIf(POSIX_WORKFLOW_ONLY)(
 
       const leaseStateRaw = readFileSync(join(f.root, "lease-state.json"), "utf8")
       expect(JSON.parse(leaseStateRaw).consecutiveNonConverging).toBe(2)
+    })
+
+    test("PO review fail-closed: corrupted, schema-invalid, or empty lease-state.json on an unconverged lease rejects loudly instead of emitting stale=true", async () => {
+      // given a real repo with an open release-state PR whose refreshed head will not converge
+      const f = createCorpusRepo("5.1.180")
+      f.add(17621)
+      f.cut("5.1.181")
+      f.sync(f.start)
+
+      const init = f.wake(["v5.1.181"])
+      init.step("generate")
+      init.step("verify")
+      await f.runWriteFast(init)
+
+      f.put("input", "changed-corrupt-lease")
+      f.put(bundle, "bundle changed-corrupt-lease 5.1.180\n")
+      f.commit("bundle input changed for corrupt lease state test")
+      f.sync(f.start)
+
+      const initialHeadSha = f.open("v5.1.181", 17621).head.sha
+      const leaseStatePath = join(f.root, "lease-state.json")
+      for (const badPayload of ["{corrupt-json", JSON.stringify({ leaseKey: 123 }), ""]) {
+        // when lease-state.json exists with invalid content on a non-converging lease
+        f.clearFaults()
+        f.g("fetch", "-q", "origin")
+        rmSync(leaseStatePath, { force: true })
+        const pr = f.open("v5.1.181", 17621)
+        const wake = f.wake(["v5.1.181"], [pr])
+        wake.step("generate")
+        wake.step("verify")
+        writeFileSync(leaseStatePath, badPayload)
+        f.setFaults({ staleHeadSha: initialHeadSha, staleHeadPolls: "forever" })
+
+        // then write rejects loudly and never resets the counter to emit stale=true
+        await expect(f.runWriteFast(wake, [1, 1])).rejects.toThrow()
+        expect(wake.flags()).not.toContain("stale=true")
+      }
+
+      // and generate on a view-skew non-converging lease also rejects loudly on corrupt lease-state.json
+      f.clearFaults()
+      writeFileSync(leaseStatePath, "{corrupt-generate")
+      const skew = f.wake(["v5.1.181", "v5.1.999"])
+      expect(() => skew.step("generate")).toThrow(/SyntaxError|JSON/i)
+      expect(skew.flags()).not.toContain("stale=true")
     })
   },
 )

@@ -46,17 +46,32 @@ jobs:
           GH_REPO: ${{ github.repository }}
         run: |
           set -euo pipefail
-          artifact_id="$(gh api "repos/${GH_REPO}/actions/artifacts?name=release-state-lease&per_page=1" \
-            --jq '.artifacts[0] | select(. != null and .expired == false) | .id // empty' 2>/dev/null || true)"
-          if [ -n "$artifact_id" ]; then
-            zip_path="$RUNNER_TEMP/lease-state.zip"
-            if gh api "repos/${GH_REPO}/actions/artifacts/${artifact_id}/zip" > "$zip_path" 2>/dev/null; then
-              unzip -oq "$zip_path" -d "$RUNNER_TEMP/lease-restore" || true
-              if [ -f "$RUNNER_TEMP/lease-restore/lease-state.json" ]; then
-                cp "$RUNNER_TEMP/lease-restore/lease-state.json" "$RUNNER_TEMP/lease-state.json"
-              fi
-            fi
+          artifacts_json="$(gh api "repos/${GH_REPO}/actions/artifacts?name=release-state-lease&per_page=100")"
+          artifact_id="$(printf '%s' "$artifacts_json" | jq -er '
+            if (.artifacts | type) != "array" then error("unexpected artifacts payload")
+            else
+              ([.artifacts[] | select(.expired == false)]) as $live |
+              if ($live | length) == 0 then ""
+              else ($live[0].id | if type == "number" or (type == "string" and length > 0) then tostring else error("missing artifact id") end)
+              end
+            end
+          ')"
+          if [ -z "$artifact_id" ]; then
+            echo "No live release-state-lease artifact found; starting with empty lease state."
+            exit 0
           fi
+          zip_path="$RUNNER_TEMP/lease-state.zip"
+          restore_dir="$RUNNER_TEMP/lease-restore"
+          rm -rf "$restore_dir" "$zip_path"
+          mkdir -p "$restore_dir"
+          gh api "repos/${GH_REPO}/actions/artifacts/${artifact_id}/zip" > "$zip_path"
+          unzip -oq "$zip_path" -d "$restore_dir"
+          if [ ! -f "$restore_dir/lease-state.json" ]; then
+            echo "::error::release-state-lease artifact ${artifact_id} did not contain lease-state.json" >&2
+            exit 1
+          fi
+          cp "$restore_dir/lease-state.json" "$RUNNER_TEMP/lease-state.json"
+          bun script/release-state-inventory.ts validate-lease "$RUNNER_TEMP/lease-state.json"
       - name: Read published cuts and open landings
         env:
           GH_TOKEN: ${{ github.token }}
