@@ -7,12 +7,14 @@ struct SpacesProbe {
   @MainActor static func main() {
     let env = ProcessInfo.processInfo.environment
     let major = ProcessInfo.processInfo.operatingSystemVersion.majorVersion
-    guard env["GITHUB_ACTIONS"] == "true", env["RUNNER_ENVIRONMENT"] == "github-hosted",
-      [15, 26].contains(major), env["PROBE_IMAGE"] == "macos-\(major)"
-    else { fail("unsupported runner") }
+    let isHosted = env["GITHUB_ACTIONS"] == "true" && env["RUNNER_ENVIRONMENT"] == "github-hosted"
+      && [15, 26].contains(major) && env["PROBE_IMAGE"] == "macos-\(major)"
     let args = CommandLine.arguments
     guard args.count >= 3 else { fail("missing probe arguments") }
-    if args[1] == "target" || args[1] == "fullscreen" {
+    let isWindowRole = args[1] == "target" || args[1] == "fullscreen"
+    // The two window roles only open a window of their own, so a disposable QA desktop may run them too.
+    guard isHosted || (isWindowRole && env["OMO_COMPUTER_QA_SESSION"] == "1") else { fail("unsupported runner") }
+    if isWindowRole {
       let delegate = SpaceFixture(readyFile: args[2], fullscreen: args[1] == "fullscreen")
       let app = NSApplication.shared
       app.setActivationPolicy(.regular)

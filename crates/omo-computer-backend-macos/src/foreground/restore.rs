@@ -112,7 +112,7 @@ fn give_back<D: Desk + ?Sized>(
             bring_forward(desk, &place);
         }
         Home::Windowless(pid) => {
-            if desk.activate(pid, None) {
+            if desk.activate(pid, false) {
                 wait(desk, |desk| desk.front_pid() == Some(pid));
             }
         }

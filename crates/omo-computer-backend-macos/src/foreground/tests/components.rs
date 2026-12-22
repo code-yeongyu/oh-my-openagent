@@ -20,7 +20,7 @@ fn each_component_goes_back_alone_and_only_from_where_the_lease_left_it() {
         pointer: bool,
         /// Front window, shown Space and pointer afterwards.
         after: (u32, u64, f64),
-        activations: &'static [(u32, Option<u32>)],
+        activations: &'static [(u32, bool)],
     }
     const ALL: Row = Row {
         case: "everything goes back",
@@ -30,7 +30,7 @@ fn each_component_goes_back_alone_and_only_from_where_the_lease_left_it() {
         space: true,
         pointer: true,
         after: (HOME, FULL_SCREEN, 5.0),
-        activations: &[(HOME_PID, Some(HOME))],
+        activations: &[(HOME_PID, true)],
     };
     let rows = [
         ALL,

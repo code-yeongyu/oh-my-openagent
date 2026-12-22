@@ -17,7 +17,7 @@ fn a_visit_shows_the_users_space_again() {
     let after = lease.restore(&observed, &origin).expect("restored");
     assert_eq!(after, origin);
     assert_eq!(lease.desk.shown, [FULL_SCREEN, DESKTOP, FULL_SCREEN]);
-    assert_eq!(lease.desk.activations, [(HOME_PID, Some(HOME))]);
+    assert_eq!(lease.desk.activations, [(HOME_PID, true)]);
 }
 
 #[test]
@@ -50,10 +50,7 @@ fn a_space_the_user_was_not_focused_on_goes_back_through_its_own_window() {
     let observed = lease.origin().expect("observed");
     let after = lease.restore(&observed, &origin).expect("restored");
     assert_eq!(after, origin);
-    assert_eq!(
-        lease.desk.activations,
-        [(HOME_PID, Some(HOME)), (700, Some(70))]
-    );
+    assert_eq!(lease.desk.activations, [(HOME_PID, true), (700, true)]);
 }
 
 #[test]
@@ -64,7 +61,7 @@ fn a_display_the_lease_did_not_change_is_left_alone() {
     let observed = lease.origin().expect("observed");
     let after = lease.restore(&observed, &origin).expect("restored");
     assert_eq!(after, origin);
-    assert_eq!(lease.desk.activations, [(HOME_PID, Some(HOME))]);
+    assert_eq!(lease.desk.activations, [(HOME_PID, true)]);
 }
 
 /// Both displays show a visited Space, and the application in front before had no window.
@@ -99,7 +96,7 @@ fn a_user_who_takes_over_during_the_first_space_keeps_the_second() {
     let after = lease.restore(&observed, &origin).expect("read back");
     assert_eq!(after.key_pid, Some(810));
     assert_eq!(after.spaces[D2], "8");
-    assert_eq!(lease.desk.activations, [(HOME_PID, Some(HOME))]);
+    assert_eq!(lease.desk.activations, [(HOME_PID, true)]);
 }
 
 #[test]
@@ -110,7 +107,7 @@ fn a_user_who_takes_over_between_two_steps_of_the_return_keeps_the_focus() {
     lease.desk.script = vec![(0, User::Clicks(51))];
     let after = lease.restore(&observed, &origin).expect("read back");
     assert_eq!(after.key_pid, Some(510));
-    assert_eq!(lease.desk.activations, [(HOME_PID, Some(HOME))]);
+    assert_eq!(lease.desk.activations, [(HOME_PID, true)]);
 }
 
 #[test]
@@ -123,10 +120,7 @@ fn an_application_that_was_in_front_without_a_window_gets_no_window_raised() {
     let observed = lease.origin().expect("observed");
     let after = lease.restore(&observed, &origin).expect("restored");
     assert_eq!(after, origin);
-    assert_eq!(
-        lease.desk.activations,
-        [(HOME_PID, Some(HOME)), (300, None)]
-    );
+    assert_eq!(lease.desk.activations, [(HOME_PID, true), (300, false)]);
 }
 
 #[test]

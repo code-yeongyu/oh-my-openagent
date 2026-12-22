@@ -18,24 +18,6 @@ const USER_GENERATED: u32 = 0x200;
 /// `kCPSNoWindows`: the application comes forward and its windows stay where they are.
 const NO_WINDOWS: u32 = 0x400;
 
-const RECORD_LENGTH: usize = 0xf8;
-
-/// The two window server records, in posting order, that ask the process to make `window` its key
-/// window, which orders it in. Bringing the process forward without them left the Space unchanged on
-/// hosted macOS 26: the system follows a window its application orders in, not the application.
-fn key_window_records(window: u32) -> [[u8; RECORD_LENGTH]; 2] {
-    [0x01, 0x02].map(|kind| {
-        let mut record = [0; RECORD_LENGTH];
-        record[0x04] = 0xf8;
-        record[0x08] = kind;
-        record[0x3a] = 0x10;
-        record[0x3c..0x40].copy_from_slice(&window.to_le_bytes());
-        // No location: this is a change of key window and not a click.
-        record[0x20..0x30].fill(0xff);
-        record
-    })
-}
-
 /// A `ProcessSerialNumber`.
 #[repr(C)]
 #[derive(Clone, Copy, Default)]
@@ -48,7 +30,6 @@ type FrontProcess = unsafe extern "C" fn(*mut Serial) -> i32;
 type SetFrontProcess = unsafe extern "C" fn(*const Serial, u32, u32) -> i32;
 type SerialOfPid = unsafe extern "C" fn(i32, *mut Serial) -> i32;
 type PidOfSerial = unsafe extern "C" fn(*const Serial, *mut i32) -> i32;
-type PostRecord = unsafe extern "C" fn(*const Serial, *const u8) -> i32;
 type IsAnimating = unsafe extern "C" fn(i32, CfRef) -> bool;
 
 #[link(name = "CoreGraphics", kind = "framework")]
@@ -67,7 +48,6 @@ pub struct MacDesk {
     set_front: SetFrontProcess,
     serial_of: SerialOfPid,
     pid_of: PidOfSerial,
-    post_record: PostRecord,
     is_animating: IsAnimating,
 }
 
@@ -82,7 +62,6 @@ impl MacDesk {
             set_front: symbols::lookup(c"_SLPSSetFrontProcessWithOptions")?,
             serial_of: symbols::lookup(c"GetProcessForPID")?,
             pid_of: symbols::lookup(c"GetProcessPID")?,
-            post_record: symbols::lookup(c"SLPSPostEventRecordTo")?,
             is_animating: symbols::lookup(c"SLSManagedDisplayIsAnimating")?,
         })
     }
@@ -143,25 +122,24 @@ impl Desk for MacDesk {
         ax::key_window(pid)
     }
 
-    fn activate(&mut self, pid: u32, window: Option<u32>) -> bool {
+    /// Names no window: with a window number macOS 27 brings neither the application forward nor its
+    /// Space in for an application that is not in front yet, with none it does both.
+    fn activate(&mut self, pid: u32, with_windows: bool) -> bool {
         let Ok(pid) = i32::try_from(pid) else {
             return false;
         };
-        let (number, options) = window.map_or((0, NO_WINDOWS), |w| (w, USER_GENERATED));
+        let options = if with_windows {
+            USER_GENERATED
+        } else {
+            NO_WINDOWS
+        };
         let mut serial = Serial::default();
         // SAFETY: the resolved symbols have these signatures; the serial is written before it is
         // read and outlives both synchronous calls.
-        let front = unsafe {
+        unsafe {
             (self.serial_of)(pid, &raw mut serial) == 0
-                && (self.set_front)(&raw const serial, number, options) == 0
-        };
-        front
-            && window.is_none_or(|window| {
-                key_window_records(window).iter().all(|record| {
-                    // SAFETY: the serial and the whole record outlive the synchronous call.
-                    unsafe { (self.post_record)(&raw const serial, record.as_ptr()) == 0 }
-                })
-            })
+                && (self.set_front)(&raw const serial, 0, options) == 0
+        }
     }
 
     fn make_key(&mut self, window: &CgWindow) -> bool {
@@ -184,7 +162,7 @@ mod tests {
     #[test]
     fn every_symbol_resolves_and_a_process_that_does_not_exist_is_refused() {
         let mut desk = MacDesk::open().expect("SkyLight symbols");
-        assert!(!desk.activate(u32::MAX, None), "no such process id");
-        assert!(!desk.activate(i32::MAX.unsigned_abs(), Some(1)));
+        assert!(!desk.activate(u32::MAX, false), "no such process id");
+        assert!(!desk.activate(i32::MAX.unsigned_abs(), true));
     }
 }

@@ -54,7 +54,7 @@ pub fn enter<D: Desk + ?Sized>(
 
 /// Activates the window and waits until it is proven to have arrived. `false` after the deadline.
 pub fn bring_forward<D: Desk + ?Sized>(desk: &mut D, place: &Place) -> bool {
-    if !desk.activate(place.window.pid, Some(place.window.number)) {
+    if !desk.activate(place.window.pid, true) {
         return false;
     }
     // An activated application keeps its own choice of key window, and accessibility lists the
@@ -105,7 +105,8 @@ fn shows<D: Desk + ?Sized>(desk: &mut D, (display, space): &Location) -> bool {
         })
 }
 
-/// Undoes what a failed entry changed: the target's application in front and its Space showing.
+/// Undoes what a failed entry changed: the target's application in front and a Space of its windows
+/// showing, the target's or another one macOS picked.
 /// Anything else in front is the user's doing and stays.
 fn take_back<D: Desk + ?Sized>(desk: &mut D, place: &Place, before: &Origin) -> BackendResult<()> {
     let now = origin::read(desk)?;
@@ -115,9 +116,19 @@ fn take_back<D: Desk + ?Sized>(desk: &mut D, place: &Place, before: &Origin) -> 
     let mut desired = now.clone();
     desired.front_window.clone_from(&before.front_window);
     desired.key_pid = before.key_pid;
-    let (display, space) = &place.at;
-    if now.spaces.get(display) == Some(space) {
-        desired.spaces.clone_from(&before.spaces);
+    // macOS picks the window it follows, so the Space in sight may be that of a sibling window.
+    let windows = desk.windows().unwrap_or_default();
+    let siblings = windows.iter().filter(|w| w.pid == place.window.pid);
+    let mut visited: Vec<_> = siblings
+        .filter_map(|w| origin::locate(desk, w.number))
+        .collect();
+    visited.push(place.at.clone());
+    for (display, space) in visited {
+        if let Some(home) = before.spaces.get(&display) {
+            if now.spaces.get(&display) == Some(&space) {
+                desired.spaces.insert(display, home.clone());
+            }
+        }
     }
     restore(desk, &now, &desired).map(drop)
 }
