@@ -120,7 +120,8 @@ async function adopt(dependencies: AccountCommandDependencies, replace: boolean)
   // The marker is gone, so the keys go to the device service. The reply waits for it: a renewal can end the sign-in.
   if (dependencies.deviceService !== undefined)
     try {
-      await handOverSignIn(dependencies.deviceService, session, adopted)
+      if ((await handOverSignIn(dependencies.deviceService, session, adopted)) === "signed_out")
+        return signedOut(dependencies, session)
     } catch (error) {
       return sessionFailure(dependencies, session, error, "omo account adopt: the hand-over failed")
     }

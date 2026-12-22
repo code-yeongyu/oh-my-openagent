@@ -14,7 +14,8 @@ import { resolveMemoryRoot } from "../memory-core/src/identity/layout"
 import { syncPinDir } from "../memory-core/src/sync/pin-dir"
 import { escapeForDisplay } from "@oh-my-opencode/utils/escape-for-display"
 import { handOverSignIn } from "../account-core/src/hand-over-sign-in"
-import { createCredentialStore, SESSION_READ_WAIT } from "../account-core/src/keystore"
+import { createCredentialStore, CredentialStoreError, SESSION_READ_WAIT } from "../account-core/src/keystore"
+import { RecoveryPending } from "../account-core/src/owned-refresh"
 import type { Credentials } from "../account-core/src/protocol"
 import { createSession, type DeviceServiceHandoff, type Session, SessionEnded } from "../account-core/src/session"
 import { retireSyncPinOnDiscard } from "../account-core/src/sync-pin-retire"
@@ -34,11 +35,17 @@ const notHandedLine = (reason: string): string =>
 
 const isRecord = (value: unknown): value is Record<string, unknown> => typeof value === "object" && value !== null
 
+// `omo account adopt` answers after the hand-off, so a stalled account read must not hold its reply back for long.
+const ACCOUNT_READ_LIMIT_MS = 10_000
+
 /** The account a sign-in belongs to, asked of the service with the token the sign-in holds in memory. */
 async function accountOf(api: string, credentials: Credentials, doFetch: typeof fetch): Promise<string> {
   if (credentials.accountId !== undefined) return credentials.accountId
   refuseIfLocalOnly("omo-native/device-service-handoff.ts accountOf")
-  const response = await doFetch(`${api}/v1/me`, { headers: syncRequestHeaders(credentials.accessToken) })
+  const response = await doFetch(`${api}/v1/me`, {
+    headers: syncRequestHeaders(credentials.accessToken),
+    signal: AbortSignal.timeout(ACCOUNT_READ_LIMIT_MS),
+  })
   if (response.status === 401) throw new Error("sign-in required: the account service refused this sign-in (401)")
   if (!response.ok) throw new Error(`the account read failed (${response.status})`)
   const body: unknown = await response.json()
@@ -94,7 +101,11 @@ export function cliDeviceServiceHandoff(options: {
         if (typeof outcome === "object")
           notHanded = notHandedLine(`${NOT_HANDED[outcome.notHanded]} (${outcome.notHanded}: ${outcome.detail})`)
       } catch (error) {
-        notHanded = notHandedLine(error instanceof Error ? error.message : String(error))
+        // An ended sign-in needs a new one; the step `notHandedLine` names cannot help it.
+        notHanded =
+          error instanceof SessionEnded
+            ? `OmO device service: this sign-in did not reach it: ${error.message}`
+            : notHandedLine(error instanceof Error ? error.message : String(error))
       }
       if (notHanded !== undefined) options.log(notHanded)
     },
@@ -170,10 +181,13 @@ export async function linkStoredSignIn(
   const stored = await readLinkCredentials(api, store)
   if (stored === null) return "signed_out"
   try {
-    await handOverSignIn(deviceService, linkSession(api, store), stored)
-    return "linked"
+    return (await handOverSignIn(deviceService, linkSession(api, store), stored)) === "signed_out"
+      ? "signed_out"
+      : "linked"
   } catch (error) {
     if (error instanceof SessionEnded) return "signed_out"
+    // The hand-off has reported it; like any other failed hand-off, it does not stop remote from being enabled.
+    if (error instanceof RecoveryPending || error instanceof CredentialStoreError) return "linked"
     throw error
   }
 }

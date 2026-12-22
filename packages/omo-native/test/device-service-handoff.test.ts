@@ -1,4 +1,4 @@
-import { afterEach, describe, expect, test } from "bun:test"
+import { afterEach, describe, expect, onTestFinished, spyOn, test } from "bun:test"
 import { generateKeyPairSync } from "node:crypto"
 import { chmodSync, existsSync, linkSync, mkdirSync, mkdtempSync, renameSync, rmSync } from "node:fs"
 import { createServer } from "node:net"
@@ -472,6 +472,27 @@ describe("omo account verbs and the device service", () => {
       expect(s.owner.state.adoptRequests.map((request) => request["account"])).toEqual([...accounts])
     },
   )
+
+  test("#given an account read that never answers #when its limit passes #then the hand-off ends and says so", async () => {
+    const s = await runningService()
+    const limit = spyOn(AbortSignal, "timeout").mockImplementation(() =>
+      AbortSignal.abort(new DOMException("The operation timed out.", "TimeoutError")),
+    )
+    onTestFinished(() => limit.mockRestore())
+    const stalled = async (_url: unknown, init?: RequestInit) => {
+      init?.signal?.throwIfAborted()
+      return new Promise<Response>(() => undefined)
+    }
+    const handoff = cliDeviceServiceHandoff({
+      api: "http://127.0.0.1:9",
+      stateDir: s.stateDir,
+      connect: s.connect,
+      fetch: Object.assign(stalled, { preconnect: fetch.preconnect }),
+      log: () => {},
+    })
+    await handoff.adopt(signedIn())
+    expect(handoff.notHanded?.()).toContain("timed out")
+  })
 
   test.each([
     ["names its account", "acct_42", true],

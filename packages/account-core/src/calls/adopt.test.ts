@@ -145,14 +145,16 @@ describe("account.adopt's body", () => {
   test("#given the renewal finds the session ended #then adopt fails with it and the custody log says so", async () => {
     const w = world(null, JSON.stringify(credential("dev-a", EARLIER)))
     const ended = new SessionEnded("ended", true, "device_revoked")
+    const records: unknown[] = []
+    const end = async (...record: unknown[]) => records.push(record) > 0
     const deps: AdoptDependencies = {
       ...w.deps,
+      custody: { begin: async () => ({ recorded: true, end }), refused: async () => true },
       session: { ...w.deps.session, accessSnapshot: async () => Promise.reject(ended) },
       deviceService: { adopt: async (_value, renew) => void (await renew?.().catch(() => null)) },
     }
     expect(await accountAdopt(deps, {}).catch((error: unknown) => error)).toBe(ended)
-    expect(w.records.at(-1)).toStartWith("ended account.adopt")
-    expect(w.records.at(-1)).not.toContain('"ok"')
+    expect(records).toEqual([["failed", "session_ended"]])
   })
 
   test("#given the same device with a later expiry already stored #then the current credential is kept and handed to the service", async () => {
