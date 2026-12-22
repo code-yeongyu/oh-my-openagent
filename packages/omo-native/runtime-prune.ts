@@ -77,7 +77,12 @@ export function pruneProvisionedRuntimes(options: {
     result.kept.push(...candidates)
     return result
   }
-  const snapshot = createProcessSnapshot(running, platform)
+  const targetHints = [
+    ...candidates,
+    ...deadLeftovers,
+    ...deadLeftovers.map((entry) => parsePruneVersion(entry)).filter((value): value is string => value !== undefined),
+  ]
+  const snapshot = createProcessSnapshot(running, platform, targetHints)
 
   // A prune interrupted between its rename and its delete leaves a renamed tree. Check both its owner
   // pid (above) and whether any live process still runs from it before removing (#17672).
@@ -132,7 +137,8 @@ export function pruneProvisionedRuntimes(options: {
   // process; its runtime goes back before it loads a file lazily. An unreadable second listing keeps
   // every runtime.
   const after = list()
-  const afterSnapshot = after === undefined ? undefined : createProcessSnapshot(after, platform)
+  const afterHints = renamed.flatMap(({ version, pruning }) => [version, basename(pruning)])
+  const afterSnapshot = after === undefined ? undefined : createProcessSnapshot(after, platform, afterHints)
   for (const { version, directory, pruning, target } of renamed) {
     const targetAfter: TargetFolder = {
       ...target,
