@@ -7,7 +7,7 @@ type Entry = { readonly type: string; readonly inputSource?: unknown; readonly m
 
 function resumedCtx(sessionId: string, branch: readonly Entry[]) {
   return {
-    sessionManager: { getSessionId: () => sessionId, getBranch: async () => branch, getEntries: async () => branch },
+    sessionManager: { getSessionId: () => sessionId, getBranch: async () => branch },
   }
 }
 
@@ -30,6 +30,17 @@ function toolResult(id: string, name: string, isError = false): Entry {
   return {
     type: "message",
     message: { role: "toolResult", toolCallId: id, toolName: name, content: [], isError, timestamp: 1 },
+  }
+}
+
+// A compacted session: getBranch() starts at the latest compaction window, getFullBranch() at the root.
+function compactedCtx(sessionId: string, full: readonly Entry[], window: readonly Entry[]) {
+  return {
+    sessionManager: {
+      getSessionId: () => sessionId,
+      getBranch: async () => window,
+      getFullBranch: async () => full,
+    },
   }
 }
 
@@ -243,5 +254,80 @@ describe("createSkillInvocationTracker - replay on session_start (omo#10378 2b)"
         .planArtifactReferences()
         .map((ref) => ref.count),
     ).toEqual([1])
+  })
+
+  test("#given a session compacted after the typed request #when a fresh tracker replays it #then the request, the plan and the skill read all count", async () => {
+    // given
+    const pi = new FakeExtensionAPI()
+    const tracker = createSkillInvocationTracker(pi)
+    const beforeCompaction = [
+      user("ulw-plan the login fix", "interactive"),
+      toolCall("c1", "write", { path: PLAN }),
+      toolResult("c1", "write"),
+      toolCall("r1", "read", { path: "/s/skills/ulw-execute/SKILL.md" }),
+      toolResult("r1", "read"),
+    ]
+    const window = [{ type: "compaction" }, user("go on", "interactive")]
+
+    // when
+    await pi.dispatch(
+      "session_start",
+      { type: "session_start", reason: "resume" },
+      compactedCtx("sess-c", [...beforeCompaction, ...window], window),
+    )
+
+    // then
+    const state = tracker.stateFor("sess-c")
+    expect(state.hasUserRequested("ulw-plan")).toBe(true)
+    expect(state.planArtifactReferences().map((ref) => ref.path)).toEqual([PLAN])
+    expect(state.hasInvoked("ulw-execute")).toBe(true)
+  })
+
+  test("#given a compacted session where only an extension named ulw-plan #when replayed #then the gate stays closed", async () => {
+    // given
+    const pi = new FakeExtensionAPI()
+    const tracker = createSkillInvocationTracker(pi)
+    const window = [{ type: "compaction" }, user("go on", "interactive")]
+
+    // when
+    await pi.dispatch(
+      "session_start",
+      { type: "session_start", reason: "resume" },
+      compactedCtx(
+        "sess-n",
+        [user("ulw-plan this", "extension"), user("fix the login bug", "interactive"), ...window],
+        window,
+      ),
+    )
+
+    // then
+    expect(tracker.stateFor("sess-n").hasUserRequested("ulw-plan")).toBe(false)
+  })
+
+  test("#given plans written by a finished and a failed eval cell #when replayed #then only the finished cell's writtenFiles count", async () => {
+    // given
+    const pi = new FakeExtensionAPI()
+    const tracker = createSkillInvocationTracker(pi)
+    const cellResult = (id: string, isError: boolean, files: readonly string[]) => {
+      const entry = toolResult(id, "eval", isError)
+      return { ...entry, message: { ...entry.message, details: { writtenFiles: { files, total: files.length } } } }
+    }
+    const branch = [
+      toolCall("e1", "eval", { language: "js", code: "..." }),
+      cellResult("e1", false, [".omo/plans/a.md", "src/a.ts"]),
+      toolCall("e2", "eval", { language: "js", code: "..." }),
+      cellResult("e2", true, [".omo/plans/failed.md"]),
+    ]
+
+    // when
+    await pi.dispatch("session_start", { type: "session_start", reason: "resume" }, resumedCtx("sess-e", branch))
+
+    // then
+    expect(
+      tracker
+        .stateFor("sess-e")
+        .planArtifactReferences()
+        .map((ref) => ref.path),
+    ).toEqual([".omo/plans/a.md"])
   })
 })

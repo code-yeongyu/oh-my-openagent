@@ -247,6 +247,11 @@ export function createSkillInvocationTracker(pi: SenpiExtensionAPI): SkillInvoca
       } else if (role === "assistant") {
         for (const call of toolCalls(message["content"])) calls.set(call.id, call)
       } else if (role === "toolResult") {
+        // Live, a file an eval cell wrote arrives as its own reported `write` result; the transcript keeps
+        // only the cell's writtenFiles record.
+        const isError = message["isError"] === true
+        for (const path of writtenFilePaths(message["details"]))
+          observeToolResult({ toolName: "write", path, patchText: undefined, isError }, sessionId)
         const callId = message["toolCallId"]
         const call = typeof callId === "string" ? calls.get(callId) : undefined
         if (call === undefined) continue
@@ -313,7 +318,9 @@ type PersistedMessage = { readonly message: Record<string, unknown>; readonly in
 async function persistedMessages(eventCtx: unknown): Promise<readonly PersistedMessage[] | undefined> {
   if (!isRecord(eventCtx) || !isRecord(eventCtx["sessionManager"])) return undefined
   const manager = eventCtx["sessionManager"]
-  const read = typeof manager["getBranch"] === "function" ? manager["getBranch"] : manager["getEntries"]
+  // getBranch() starts at the latest compaction window once a session compacted: what the user typed before
+  // it is only on the full branch. Never getEntries(): it includes branches the session navigated away from.
+  const read = [manager["getFullBranch"], manager["getBranch"]].find((method) => typeof method === "function")
   if (typeof read !== "function") return undefined
   const entries: unknown = await read.call(manager)
   if (!Array.isArray(entries)) return undefined
@@ -322,6 +329,12 @@ async function persistedMessages(eventCtx: unknown): Promise<readonly PersistedM
       ? [{ message: entry["message"], inputSource: entry["inputSource"] }]
       : [],
   )
+}
+
+function writtenFilePaths(details: unknown): readonly string[] {
+  if (!isRecord(details) || !isRecord(details["writtenFiles"])) return []
+  const files = details["writtenFiles"]["files"]
+  return Array.isArray(files) ? files.filter((file): file is string => typeof file === "string") : []
 }
 
 function userText(content: unknown): string {
