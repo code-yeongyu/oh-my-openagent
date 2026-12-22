@@ -21,6 +21,7 @@ unsafe extern "C" {
     fn CGSessionCopyCurrentDictionary() -> CfRef;
     fn CGEventCreateKeyboardEvent(source: CfRef, keycode: u16, down: bool) -> CfRef;
     fn CGEventCreateMouseEvent(source: CfRef, kind: u32, at: CgPoint, button: u32) -> CfRef;
+    fn CGEventSetFlags(event: CfRef, flags: u64);
     fn CGEventSetIntegerValueField(event: CfRef, field: u32, value: i64);
     fn CGEventPost(tap: u32, event: CfRef);
 }
@@ -99,18 +100,27 @@ fn number<T: std::str::FromStr>(text: &str) -> Result<T, String> {
     text.parse().map_err(|_| format!("not a number: {text}"))
 }
 
+/// Posts one key stroke from this very process, with `flags` down.
+pub fn stroke(keycode: u16, tag: i64, flags: u64) -> Result<(), String> {
+    for down in [true, false] {
+        // SAFETY: the default source; the flags are set on a live event and `send` takes the +1.
+        let event = unsafe {
+            let event = CGEventCreateKeyboardEvent(std::ptr::null(), keycode, down);
+            if !event.is_null() {
+                CGEventSetFlags(event, flags);
+            }
+            event
+        };
+        send(event, tag)?;
+    }
+    Ok(())
+}
+
 /// Posts one stroke, down and up, and prints when it began.
 pub fn serve(what: &[&str]) -> Result<(), String> {
     let began = now_ns();
     match what {
-        ["key", keycode, tag] => {
-            let (keycode, tag) = (number(keycode)?, number(tag)?);
-            for down in [true, false] {
-                // SAFETY: the default source; `send` takes the +1 event.
-                let event = unsafe { CGEventCreateKeyboardEvent(std::ptr::null(), keycode, down) };
-                send(event, tag)?;
-            }
-        }
+        ["key", keycode, tag, flags] => stroke(number(keycode)?, number(tag)?, number(flags)?)?,
         ["click", x, y] => {
             let at = CgPoint {
                 x: number(x)?,
@@ -122,7 +132,7 @@ pub fn serve(what: &[&str]) -> Result<(), String> {
                 send(event, 0)?;
             }
         }
-        _ => return Err("usage: post key <keycode> <tag> | post click <x> <y>".into()),
+        _ => return Err("usage: post key <keycode> <tag> <flags> | post click <x> <y>".into()),
     }
     println!("{began}");
     Ok(())
@@ -146,7 +156,16 @@ fn post(what: &[&str]) -> Result<u64, String> {
 }
 
 pub fn key(keycode: u16, tag: i64) -> Result<u64, String> {
-    post(&["key", &keycode.to_string(), &tag.to_string()])
+    key_with(keycode, tag, 0)
+}
+
+pub fn key_with(keycode: u16, tag: i64, flags: u64) -> Result<u64, String> {
+    post(&[
+        "key",
+        &keycode.to_string(),
+        &tag.to_string(),
+        &flags.to_string(),
+    ])
 }
 
 pub fn click((x, y): (f64, f64)) -> Result<u64, String> {

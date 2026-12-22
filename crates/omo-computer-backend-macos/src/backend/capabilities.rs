@@ -3,7 +3,7 @@
 use omo_computer_core::backend::refusing_capabilities;
 use omo_computer_core::capabilities::{
     Availability, BackgroundBasis, BackgroundReach, Capabilities, CaptureCapability, CaptureRoute,
-    DeliveryMode, InputMode, SessionProbes,
+    DeliveryMode, InputMode, SessionProbes, StopPathCapability,
 };
 use omo_computer_core::results::PermissionState;
 
@@ -28,6 +28,15 @@ fn available(missing: Option<&str>) -> Availability {
 }
 
 impl<D: Desktop> MacBackend<D> {
+    /// The listener by name, and why it could not hear now. Whether one is armed is the session's.
+    pub(super) fn stop_path_capability(&self) -> StopPathCapability {
+        StopPathCapability {
+            listener: "event-tap".to_owned(),
+            deaf_reason: self.stop.deaf_reason(),
+            ..refusing_capabilities().stop_path
+        }
+    }
+
     pub(super) fn read_capabilities(&self) -> Capabilities {
         let grants = self.host.permissions();
         let routes = self.inputs.present();
@@ -52,6 +61,7 @@ impl<D: Desktop> MacBackend<D> {
             window_input: available((!can_send).then_some(NOT_GRANTED)),
             observe: can_read,
             settle: can_read,
+            stop_path: self.stop_path_capability(),
             session: self.host.session_state(),
             session_probes: SessionProbes {
                 screen_locked: "cg-session".to_owned(),

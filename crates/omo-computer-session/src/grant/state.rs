@@ -32,6 +32,8 @@ pub fn wall_clock() -> MachineClock {
 
 pub struct Control {
     pub(crate) consent: Consent,
+    pub(super) consent_source: Option<Box<dyn crate::consent::ConsentSource>>,
+    pub(crate) handed: super::handed::Handed,
     pub(crate) grant: ForegroundGrant,
     pub(crate) slot: ControlSlot,
     pub(crate) token: SessionToken,
@@ -87,6 +89,8 @@ impl Default for Control {
     fn default() -> Self {
         Self {
             consent: Consent::default(),
+            consent_source: None,
+            handed: super::handed::Handed::default(),
             grant: ForegroundGrant::default(),
             slot: ControlSlot::default(),
             token: SessionToken::in_memory(Holder {

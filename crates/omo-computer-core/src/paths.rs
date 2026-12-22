@@ -36,8 +36,8 @@ impl Roots {
 pub enum RootsUnavailable {
     /// The user database has no home directory for the effective uid.
     NoHome,
-    /// No per-user runtime directory exists for the effective uid.
-    NoRuntimeDir,
+    /// No per-user runtime directory exists for the effective uid; its STATE root is known.
+    NoRuntimeDir { state: PathBuf },
     /// `%LOCALAPPDATA%` is unset.
     NoLocalAppData,
 }
@@ -46,7 +46,7 @@ impl fmt::Display for RootsUnavailable {
     fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
         match self {
             Self::NoHome => f.write_str("the effective uid has no home directory"),
-            Self::NoRuntimeDir => f.write_str("the effective uid has no runtime directory"),
+            Self::NoRuntimeDir { .. } => f.write_str("the effective uid has no runtime directory"),
             Self::NoLocalAppData => f.write_str("LOCALAPPDATA is unset"),
         }
     }
@@ -96,18 +96,14 @@ mod os {
                 .ok_or(RootsUnavailable::NoHome)?
                 .join(".local/state"),
         };
-        let runtime_base = match absolute(lookup, "XDG_RUNTIME_DIR") {
-            Some(dir) => dir,
-            None => {
-                let dir = PathBuf::from(format!("/run/user/{}", unix::euid()));
-                if !dir.is_dir() {
-                    return Err(RootsUnavailable::NoRuntimeDir);
-                }
-                dir
-            }
-        };
+        let state = state_base.join("omo").join("computer-control");
+        let runtime_base = absolute(lookup, "XDG_RUNTIME_DIR")
+            .unwrap_or_else(|| PathBuf::from(format!("/run/user/{}", unix::euid())));
+        if !runtime_base.is_dir() {
+            return Err(RootsUnavailable::NoRuntimeDir { state });
+        }
         Ok(Roots {
-            state: state_base.join("omo").join("computer-control"),
+            state,
             runtime: per_uid(&runtime_base),
         })
     }
@@ -121,11 +117,14 @@ mod os {
         _lookup: &impl Fn(&str) -> Option<String>,
     ) -> Result<Roots, RootsUnavailable> {
         let home = unix::home().ok_or(RootsUnavailable::NoHome)?;
-        let temp = unix::darwin_user_temp_dir().ok_or(RootsUnavailable::NoRuntimeDir)?;
-        Ok(Roots {
-            state: home.join("Library/Application Support/OmO/ComputerControl/1"),
-            runtime: per_uid(&temp),
-        })
+        let state = home.join("Library/Application Support/OmO/ComputerControl/1");
+        match unix::darwin_user_temp_dir() {
+            Some(temp) => Ok(Roots {
+                state,
+                runtime: per_uid(&temp),
+            }),
+            None => Err(RootsUnavailable::NoRuntimeDir { state }),
+        }
     }
 }
 
@@ -220,20 +219,23 @@ mod tests {
     #[cfg(all(unix, not(target_os = "macos")))]
     #[test]
     fn linux_roots_follow_the_xdg_layout_and_ignore_relative_values() {
+        let run = std::env::temp_dir().display().to_string();
         let roots = resolve(|name| match name {
             "XDG_STATE_HOME" => Some("/state".to_owned()),
-            "XDG_RUNTIME_DIR" => Some("/run/x".to_owned()),
+            "XDG_RUNTIME_DIR" => Some(run.clone()),
             _ => None,
         })
         .expect("resolves");
         assert_eq!(roots.state, Path::new("/state/omo/computer-control"));
         assert_eq!(
             roots.runtime,
-            Path::new("/run/x/omo-computer").join(unix::euid().to_string())
+            Path::new(&run)
+                .join("omo-computer")
+                .join(unix::euid().to_string())
         );
         let relative = resolve(|name| match name {
             "XDG_STATE_HOME" => Some("relative".to_owned()),
-            "XDG_RUNTIME_DIR" => Some("/run/x".to_owned()),
+            "XDG_RUNTIME_DIR" => Some(run.clone()),
             _ => None,
         })
         .expect("resolves");
@@ -241,6 +243,18 @@ mod tests {
         assert!(relative
             .state
             .ends_with(".local/state/omo/computer-control"));
+    }
+
+    #[cfg(all(unix, not(target_os = "macos")))]
+    #[test]
+    fn a_runtime_directory_that_is_not_there_is_told_with_the_state_root() {
+        let missing = resolve(|name| match name {
+            "XDG_STATE_HOME" => Some("/state".to_owned()),
+            "XDG_RUNTIME_DIR" => Some("/nonexistent/run".to_owned()),
+            _ => None,
+        });
+        let state = PathBuf::from("/state/omo/computer-control");
+        assert_eq!(missing, Err(RootsUnavailable::NoRuntimeDir { state }));
     }
 
     /// A-IS-65 L3: the Windows lock directory is `%LOCALAPPDATA%\OmO\ComputerControl\run`,

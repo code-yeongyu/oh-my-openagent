@@ -3,10 +3,7 @@
 use std::sync::OnceLock;
 
 use omo_computer_core::backend::{Backend, PermissionProbe};
-use omo_computer_core::results::{
-    ConsentAuthority, Diagnosis, IdentityMatch, IdentityReport, PermissionReport, PermissionState,
-};
-use omo_computer_core::untrusted::UntrustedText;
+use omo_computer_core::results::{Diagnosis, PermissionReport, PermissionState};
 
 const SCREEN_RECORDING_SETTINGS_URL: &str =
     "x-apple.systempreferences:com.apple.preference.security?Privacy_ScreenCapture";
@@ -39,23 +36,7 @@ impl MacosPermissions {
     #[must_use]
     pub fn diagnose(&self) -> Diagnosis {
         let capabilities = self.capabilities();
-        let mut diagnosis = Diagnosis {
-            ok: false,
-            chain: Vec::new(),
-            responsible_process: String::new(),
-            attach_via: None,
-            permissions: Default::default(),
-            identity: IdentityReport {
-                matches: IdentityMatch::Unknown,
-                path: None,
-            },
-            consent_authority: ConsentAuthority::FileOnly,
-            session: capabilities.session,
-            lock_policy: "unknown".to_owned(),
-            stop_path: capabilities.stop_path,
-            release_helper: None,
-            observation: UntrustedText,
-        };
+        let mut diagnosis = Diagnosis::unmeasured(capabilities.session, capabilities.stop_path);
         self.diagnose_permissions(&mut diagnosis);
         diagnosis
     }

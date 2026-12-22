@@ -1,7 +1,7 @@
 //! The macOS calls the guard makes. `os` implements them; tests fake them, so every rule above
 //! the seam runs on every OS.
 
-use super::watch::Watch;
+use super::duty::Duty;
 
 pub trait TapServer: Send {
     type Tap: Tap;
@@ -10,9 +10,9 @@ pub trait TapServer: Send {
     fn is_trusted(&self) -> bool;
     /// Secure Event Input is on somewhere: macOS shows key events to no tap, and says nothing.
     fn hides_keys(&self) -> bool;
-    /// A tap that asks `watch` about every guarded event before any app sees it; `None` when
-    /// macOS refuses it.
-    fn install(&mut self, watch: Watch) -> Option<Self::Tap>;
+    /// A tap in front of the ones there are, which shows its events to `duty` before any app sees
+    /// them; `None` when macOS refuses it.
+    fn install(&mut self, duty: Duty) -> Option<Self::Tap>;
 }
 
 /// An installed tap. Dropping it lets every input pass at once.

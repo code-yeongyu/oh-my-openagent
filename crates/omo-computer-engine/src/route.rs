@@ -11,6 +11,8 @@ use omo_computer_core::env::{check_launch_env, SeamRefusal, FAKE_BACKEND};
 
 pub const BACKEND_SEAM: &str = "OMO_COMPUTER_BACKEND";
 pub const RUNTIME_DIR_SEAM: &str = "OMO_COMPUTER_RUNTIME_DIR";
+pub const CONSENT_FILE_SEAM: &str = "OMO_COMPUTER_CONSENT_FILE";
+pub const CONSENT_KEY_SEAM: &str = "OMO_COMPUTER_CONSENT_KEY";
 
 /// The fake's recording sink file under the runtime directory: `fake-sink-<pid>.log`, one
 /// per engine process, so a restarted engine never truncates the lines of the one before.

@@ -14,7 +14,14 @@ import {
 import type { ActionReply } from "./cell-stop.ts"
 import { type EngineExit, type EngineProcess, spawnEngine } from "./child-process.ts"
 import { DesktopHold, RELEASE } from "./desktop-hold.ts"
-import { cancelled, EngineTransportError, type EngineTransportCode, NOT_SENT, UNCERTAIN } from "./errors.ts"
+import {
+  cancelled,
+  EngineRefusal,
+  EngineTransportError,
+  type EngineTransportCode,
+  NOT_SENT,
+  UNCERTAIN,
+} from "./errors.ts"
 import { cancelledWithReply, outcome } from "./outcomes.ts"
 import { acceptHello, isStepResult } from "./replies.ts"
 import type { StepResult } from "./session.ts"
@@ -95,7 +102,7 @@ export async function launchEngine({ signal, ...options }: LaunchOptions): Promi
     }
     connection.limits = limits
     await connection.call("session.open", { ...options.session, reportMode: "object" })
-    if (options.stopPath !== undefined) await connection.call("stopPath.start", options.stopPath)
+    if (options.stopPath !== undefined) await armStopPath(connection, options.stopPath)
   } catch (error) {
     await connection.kill()
     throw signal?.aborted ? cancelledBeforeSend(signal) : error
@@ -115,6 +122,18 @@ export async function launchEngine({ signal, ...options }: LaunchOptions): Promi
     },
     releaseDesktop: () => connection.releaseDesktop(),
     close: () => connection.close(),
+  }
+}
+
+/**
+ * An engine that cannot hear the user's stop key refuses every input by itself, and says why in `diagnose`. It still
+ * reads, so the start goes on.
+ */
+async function armStopPath(connection: Connection, params: StopPathStartParams): Promise<void> {
+  try {
+    await connection.call("stopPath.start", params)
+  } catch (error) {
+    if (!(error instanceof EngineRefusal && error.code === "StopPathUnavailable")) throw error
   }
 }
 

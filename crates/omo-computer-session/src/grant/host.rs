@@ -14,7 +14,7 @@ use omo_computer_safety::gate::verdicts::{ConsentRefusal, LeaseRefusal};
 use super::state::{holder_detail, MachineClock};
 use omo_computer_safety::protected::Os;
 
-use crate::consent::{bind_scope, AppTarget, Consent, ConsentView, Part};
+use crate::consent::{AppTarget, Consent, ConsentView, Part};
 use crate::lease::{Holder, SessionToken};
 use crate::mutate::Refused;
 use crate::mutate::LOCAL_HAND;
@@ -138,6 +138,7 @@ impl Session {
         let mut holds = backend.holds();
         self.guard
             .observe(&mut || backend.stop_listener(), holds.as_mut());
+        self.follow_consent();
         self.rearm_on_changed_chord();
         let epoch = self.guard.supervisor().stop_epoch();
         self.funnel.control.grant.reconcile(epoch);
@@ -220,20 +221,8 @@ impl Session {
     /// `session.open`: the host's consent view (narrowed only), its scope bound to app keys, the
     /// allowed denied apps handed to the gate. A scope name that binds to nothing refuses.
     pub(crate) fn open_consent(&mut self) -> Result<(), Refusal> {
-        let raw = self.backend.host_consent();
-        let mut view = view_of(raw.clone());
-        // A-IS-62 rev 5 (R70an C): a refused chord left the hand tampered under this consent.
-        if self.funnel.control.chord_tamper.holds(raw.as_ref()) {
-            view.tampered = true;
-        }
-        if let Some(names) = &view.scope {
-            let known: Vec<String> = self
-                .backend
-                .windows(&omo_computer_core::backend::WindowFilter::default())
-                .map(|list| list.windows.into_iter().map(|w| w.app_key).collect())
-                .unwrap_or_default();
-            view.scope = Some(bind_scope(names, &known)?);
-        }
+        let handed = self.read_consent();
+        let view = self.bind_view(&handed)?;
         self.guard.set_allowed_apps(view.allowed_keys());
         self.close_control();
         self.funnel.control.grant.revoke();
@@ -256,59 +245,6 @@ impl Session {
         self.mint_token(session_id)
     }
 
-    /// A-IS-62 rev 5: a chord carried by `session.open{settings}` or `stopPath.start` is compared
-    /// with the configured one through the one parser; a differing or unparseable chord refuses the
-    /// call (one audit line naming both chords) and leaves the hand tampered (R70an C).
-    /// The configured chord as armed: its parsed spelling, or `None` when it cannot be armed.
-    fn configured_chord(&self) -> Option<String> {
-        match self
-            .funnel
-            .control
-            .consent
-            .view()
-            .stop_chord(backend_os(self.backend.as_ref()))
-        {
-            crate::consent::StopChord::Chord(chord) => Some(chord),
-            crate::consent::StopChord::Unparseable(_) | crate::consent::StopChord::Unreadable => {
-                None
-            }
-        }
-    }
-
-    /// Arms the configured chord (R70av), or a deaf listener when it cannot be read or parsed: the
-    /// stop path then reads deaf at once, never live or stale.
-    pub(crate) fn arm_configured_chord(&mut self) -> omo_computer_core::results::StopPathStatus {
-        // Setting the chord may already clear a press.
-        self.guard.hear(self.backend.holds().as_mut());
-        if let Some(chord) = self.configured_chord() {
-            // R70av: the one chord seam; a chord the backend cannot arm reads deaf at once.
-            if self.backend.set_stop_chord(Some(&chord)).is_ok() {
-                self.funnel.control.armed_chord = Some(chord);
-                return self.guard.start_on(self.backend.as_mut());
-            }
-        }
-        self.funnel.control.armed_chord = Some(String::new());
-        let mut holds = self.backend.holds();
-        self.guard.start(
-            Err(Refusal::new(
-                omo_computer_core::error::EngineCode::StopPathUnavailable,
-                omo_computer_core::error::Reason::Deaf,
-            )),
-            None,
-            holds.as_mut(),
-        )
-    }
-
-    /// R70av: before an exec is admitted, a stop key changed since it was armed re-arms the listener.
-    fn rearm_on_changed_chord(&mut self) {
-        let Some(armed) = self.funnel.control.armed_chord.clone() else {
-            return;
-        };
-        if self.configured_chord().unwrap_or_default() != armed {
-            self.arm_configured_chord();
-        }
-    }
-
     /// R70as(3): where the engine cannot read the configured chord nothing is compared or armed;
     /// the call is refused (the deaf chord-unarmable reading is row 50's or the LEAD's).
     ///
@@ -326,6 +262,9 @@ impl Session {
         ))
     }
 
+    /// A-IS-62 rev 5: a chord carried by `session.open{settings}` or `stopPath.start` is compared
+    /// with the configured one through the one parser; a differing or unparseable chord refuses the
+    /// call (one audit line naming both chords) and leaves the hand tampered (R70an C).
     pub(crate) fn refuse_carried_chord(
         &mut self,
         stop_hotkey: Option<&str>,
@@ -360,8 +299,11 @@ impl Session {
                 ..crate::audit::AuditEvent::default()
             });
             // The hand now reads tampered until the consent is re-saved (A-IS-62 rev 5, R70an C).
-            let raw = self.backend.host_consent();
-            self.funnel.control.chord_tamper.refused(raw.as_ref());
+            let handed = self.read_consent();
+            self.funnel
+                .control
+                .chord_tamper
+                .refused(handed.raw.as_ref());
             self.open_consent()?;
             return Err(refusal);
         }

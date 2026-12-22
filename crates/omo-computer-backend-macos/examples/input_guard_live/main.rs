@@ -15,6 +15,10 @@ mod guard_process;
 mod lease;
 #[cfg(target_os = "macos")]
 mod post;
+#[cfg(target_os = "macos")]
+mod stop_cases;
+#[cfg(target_os = "macos")]
+mod stop_process;
 
 #[cfg(target_os = "macos")]
 fn main() -> Result<(), String> {
@@ -30,9 +34,12 @@ fn main() -> Result<(), String> {
     match args.as_slice() {
         ["run", fixture] => cases::run(fixture),
         ["listen-only-control", fixture] => cases::listen_only_control(fixture),
+        ["stop-chord", fixture] => stop_cases::run(fixture),
+        ["stop-chord-ungranted"] => stop_cases::ungranted(),
+        ["stop"] => stop_process::serve(),
         ["guard", policy] => guard_process::serve(*policy == "hold"),
         ["post", what @ ..] => post::serve(what),
-        _ => Err("usage: input_guard_live run|listen-only-control <fixture>".into()),
+        _ => Err("usage: input_guard_live run|listen-only-control|stop-chord <fixture> | stop-chord-ungranted".into()),
     }
 }
 

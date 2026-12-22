@@ -212,6 +212,7 @@ fn a_lost_or_stalled_helper_refuses_the_lease_and_is_reaped() {
                 .expect("start");
         let pid = renderer.helper_pid().expect("child");
         assert_eq!(renderer.lease(true), Err(fault), "{tail}");
+        assert!(!renderer.is_up(), "{tail}");
         assert_eq!(renderer.show(), Err(PRESENCE_UNAVAILABLE));
         assert_reaped(pid);
     }

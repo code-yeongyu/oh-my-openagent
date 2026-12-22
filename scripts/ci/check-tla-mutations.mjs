@@ -631,6 +631,25 @@ const faults = {
     ['  signal = "none"\n  isDown = false\n', '  signal = "none"\n', "nothingStaysDown", "returned"],
     ["  if (pressed) latched = true\n  dropped", "  dropped", "noStopPressIsDropped", "replaceListener"],
   ],
+  "computer-macos-stop-listener": [
+    [
+      "  owed = true\n  pressed = true\n",
+      "  owed = true\n  pressed = !leased\n",
+      "aPressWhileArmedIsNeverLost",
+      "userPressesTheChord",
+    ],
+    [
+      "  lossUntold = false\n  read()",
+      "  lossUntold = false\n  pressed = false\n  read()",
+      "aPressWhileArmedIsNeverLost",
+      "start",
+    ],
+    ['const hears = tap === "on" && !secure', 'const hears = tap === "on"', "noInputWhileDeaf", "send"],
+    ['const hears = tap === "on" && !secure', "const hears = !secure", "noInputWhileDeaf", "send"],
+    ['    tap = "gone"\n    due = false\n', '    tap = "gone"\n    due = true\n', "noInputWhileDeaf", "send"],
+    ["const isOwn = true", "const isOwn = false", "onlyTheUserStops", "engineSendsTheChord"],
+    ["const isWithheld = leased", "const isWithheld = true", "theUserKeepsTheKeyOutsideALease", "userPressesTheChord"],
+  ],
   "computer-presence-renderer": [
     ['  still = "taking"', '  still = "taking"\n  markShown = false', "leaseEndKeepsTheMark", "beginStill"],
     ['still = excluded ? "shipped" : "refused"', 'still = "shipped"', "shippedStillHoldsNoOverlay", "finishStill"],

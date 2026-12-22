@@ -18,8 +18,9 @@ pub struct App {
 
 impl App {
     /// Starts it and waits until its window has the keyboard.
-    pub fn start(fixture: &str) -> Result<Self, String> {
+    pub fn start(fixture: &str, mode: Option<&str>) -> Result<Self, String> {
         let mut child = Command::new(fixture)
+            .args(mode)
             .stdout(Stdio::piped())
             .spawn()
             .map_err(|error| error.to_string())?;

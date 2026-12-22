@@ -67,7 +67,7 @@
     "kind": "none",
     "hostRelayLive": false,
     "allowHostRelayOnly": false,
-    "listener": "none",
+    "listener": "event-tap",
     "deaf": false,
     "stale": false
   }

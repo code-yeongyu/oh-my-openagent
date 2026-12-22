@@ -3,13 +3,14 @@
 mod ffi;
 mod tap;
 
+use super::duty::Duty;
 use super::seam::TapServer;
-use super::watch::Watch;
 use super::MacInputGuard;
 
 pub use tap::EventTap;
 
 /// The window server of this login session.
+#[derive(Debug, Clone, Copy)]
 pub struct WindowServer;
 
 impl TapServer for WindowServer {
@@ -25,8 +26,8 @@ impl TapServer for WindowServer {
         unsafe { ffi::IsSecureEventInputEnabled() != 0 }
     }
 
-    fn install(&mut self, watch: Watch) -> Option<EventTap> {
-        EventTap::start(watch)
+    fn install(&mut self, duty: Duty) -> Option<EventTap> {
+        EventTap::start(duty)
     }
 }
 

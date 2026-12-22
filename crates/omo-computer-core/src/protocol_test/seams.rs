@@ -1,4 +1,4 @@
-//! Design row C17 with amendment A9: exactly nine seams, the fake-only ones refused
+//! Design row C17 with amendment A9: exactly eleven seams, the fake-only ones refused
 //! unless the backend is the fake.
 
 use crate::env::{
@@ -12,6 +12,8 @@ fn engine_env_seams_enumerated() {
         names,
         [
             "OMO_COMPUTER_BACKEND",
+            "OMO_COMPUTER_CONSENT_FILE",
+            "OMO_COMPUTER_CONSENT_KEY",
             "OMO_COMPUTER_FAKE_CLOCK",
             "OMO_COMPUTER_FAKE_STOP_PATH",
             "OMO_COMPUTER_FAKE_SCENARIO",

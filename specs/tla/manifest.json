@@ -595,6 +595,19 @@
       "description": "Registered macOS lease: overlay, entry and return waits that end with the lease, an end that belongs to one lease, a remembered Escape, released input and a stop press kept when the listener is replaced"
     },
     {
+      "id": "computer-macos-stop-listener",
+      "spec": "specs/tla/computer-macos-stop-listener.tla.ts",
+      "watch": [
+        "crates/omo-computer-backend-macos/src/guard/chord.rs",
+        "crates/omo-computer-backend-macos/src/guard/duty.rs",
+        "crates/omo-computer-backend-macos/src/guard/listener.rs",
+        "crates/omo-computer-backend-macos/src/guard/watch.rs",
+        "crates/omo-computer-backend-macos/src/guard/os/tap.rs",
+        "crates/omo-computer-safety/src/supervisor/listener.rs"
+      ],
+      "description": "macOS stop chord: a press heard by the listening tap or by a lease's guard is latched until read, also over a re-arm, and nothing is sent while the listener cannot hear"
+    },
+    {
       "id": "computer-presence-renderer",
       "spec": "specs/tla/computer-presence-renderer.tla.ts",
       "watch": [

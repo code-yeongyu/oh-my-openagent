@@ -159,6 +159,37 @@ impl ConsentView {
         })
     }
 
+    /// Whether something `before` allowed is not allowed here.
+    #[must_use]
+    pub fn is_narrower_than(&self, before: &Self) -> bool {
+        let rank = |view: &Self| match view.foreground {
+            ForegroundPolicy::Never => 0,
+            ForegroundPolicy::Policy => 1,
+            ForegroundPolicy::Granted => 2,
+        };
+        let is_scope_narrower = match (&self.scope, &before.scope) {
+            (None, _) => false,
+            (Some(_), None) => true,
+            (Some(now), Some(before)) => before.iter().any(|key| !now.contains(key)),
+        };
+        (before.computer_use && !self.computer_use)
+            || (self.tampered && !before.tampered)
+            || (before.full_access && !self.full_access)
+            || rank(self) < rank(before)
+            || is_scope_narrower
+            || before.grants.iter().any(|key| !self.grants.contains(key))
+            || before
+                .apps
+                .allow
+                .iter()
+                .any(|entry| !self.apps.allow.contains(entry))
+            || self
+                .apps
+                .deny
+                .iter()
+                .any(|key| !before.apps.deny.contains(key))
+    }
+
     /// The approved binding of `app_key`, when the view recorded one.
     #[must_use]
     pub fn approved(&self, app_key: &str) -> Option<&AppEntry> {

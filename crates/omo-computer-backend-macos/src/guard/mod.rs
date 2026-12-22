@@ -3,9 +3,15 @@
 //! it gives the input back: a dead process, a stalled thread and a tap macOS turned off withhold
 //! nothing. The guard never turns such a tap on again; the next poll ends the lease.
 //!
+//! The user's stop chord is heard the same way: by a tap that only listens, for as long as the stop
+//! path is armed, and by the guard while it withholds input.
+//!
 //! Not guarded: trackpad gestures and the media keys, which are no public event tap types.
 
+mod chord;
+mod duty;
 mod event;
+mod listener;
 #[cfg(any(target_os = "macos", test))]
 mod pulse;
 pub(crate) mod seam;
@@ -23,6 +29,10 @@ use omo_computer_core::backend::input_guard::{GuardPolicy, GuardSignal, InputGua
 use omo_computer_core::backend::{BackendResult, Refusal};
 use omo_computer_core::error::{EngineCode, Reason};
 
+use chord::StopLatch;
+pub use chord::STOP_CHORD;
+use duty::Duty;
+pub use listener::{MacStopListener, StopPath};
 use seam::{Tap, TapServer};
 pub use view::{GuardView, RETURN_WITHIN};
 use watch::{Report, Watch};
@@ -37,6 +47,7 @@ pub struct MacInputGuard<S: TapServer> {
     server: S,
     armed: Option<(S::Tap, Arc<Report>)>,
     view: GuardView,
+    stop: Arc<StopLatch>,
 }
 
 impl<S: TapServer> MacInputGuard<S> {
@@ -45,6 +56,7 @@ impl<S: TapServer> MacInputGuard<S> {
             server,
             armed: None,
             view: GuardView::default(),
+            stop: Arc::default(),
         }
     }
 
@@ -52,6 +64,15 @@ impl<S: TapServer> MacInputGuard<S> {
     #[must_use]
     pub fn view(&self) -> GuardView {
         self.view.clone()
+    }
+
+    /// The stop chord this guard hears under a lease, for the listener that hears it otherwise.
+    #[must_use]
+    pub fn stop_path(&self) -> StopPath<S>
+    where
+        S: Clone,
+    {
+        StopPath::new(self.server.clone(), Arc::clone(&self.stop))
     }
 }
 
@@ -65,10 +86,15 @@ impl<S: TapServer> InputGuard for MacInputGuard<S> {
         if self.server.hides_keys() {
             return Err(DEAF);
         }
+        self.stop.set_engine_tag(policy.engine_tag);
         let report = Arc::new(Report::default());
         let tap = self
             .server
-            .install(Watch::new(policy, Arc::clone(&report)))
+            .install(Duty::Guard(Watch::new(
+                policy,
+                Arc::clone(&report),
+                Arc::clone(&self.stop),
+            )))
             .ok_or(NO_TAP)?;
         self.view.show(Some(Arc::clone(&report)));
         self.armed = Some((tap, report));

@@ -9,7 +9,7 @@ use omo_computer_core::intervention::{scalars, TargetLiveness};
 use omo_computer_core::report::Disposition;
 
 use super::{Down, MidSend};
-use crate::grant::CANCELLED;
+use crate::grant::{CANCELLED, WITHDRAWN};
 use crate::liveness::{exited, WINDOW_NOT_FOUND};
 use crate::Session;
 
@@ -126,6 +126,9 @@ impl Session {
         if let Some(reason) = self.guard.latch() {
             return Some(Stop::Refused(reason.refusal()));
         }
+        if self.follow_consent() {
+            return Some(Stop::Refused(WITHDRAWN));
+        }
         self.poll_guard();
         let refusal = self.funnel.control.guard_refusal(foreground)?;
         Some(match refusal.code {
@@ -164,7 +167,9 @@ impl Session {
                     guard.observe(&mut || backend.stop_listener(), holds.as_mut());
                     // Only noted here: the lease ends once the backend returns.
                     control.observe_guard();
+                    let is_withdrawn = control.is_consent_withdrawn(guard, backend);
                     guard.latch().is_some()
+                        || is_withdrawn
                         || control.guard_refusal(foreground).is_some()
                         || boundary_stop(backend, watch, window).is_some()
                 };

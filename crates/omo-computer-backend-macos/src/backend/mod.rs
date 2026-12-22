@@ -1,11 +1,12 @@
 //! The macOS `Backend`: capture, accessibility, the background pointer and key routes, the
 //! foreground lease with its input, its guard and its overlay, behind the session's one trait.
 //!
-//! It has no stop listener of its own: input needs the host's relay and the host's consent view.
+//! Input needs the user's consent, which the session reads from the file the host names.
 
 mod aim;
 mod automation;
 mod capabilities;
+mod desktop;
 pub mod host;
 mod inputs;
 mod lease;
@@ -26,8 +27,8 @@ use omo_computer_core::backend::cancel::Cancel;
 use omo_computer_core::backend::foreground::Foreground;
 use omo_computer_core::backend::{
     Backend, BackendClock, BackendResult, CaptureOptions, Delivered, FrameBytes, Holds, InputEvent,
-    PermissionProbe, Presence, Route, SettleSource, TaggedInput, Target, WindowFilter, WindowList,
-    WindowRouteFacts,
+    PermissionProbe, Presence, Route, SettleSource, StopListener, TaggedInput, Target,
+    WindowFilter, WindowList, WindowRouteFacts,
 };
 use omo_computer_core::capabilities::Capabilities;
 use omo_computer_core::intervention::{InterventionSource, TextDelivery};
@@ -36,66 +37,23 @@ use omo_computer_core::report::Platform;
 use omo_computer_core::results::{Diagnosis, DisplayInfo};
 use serde_json::Value;
 
-use crate::ax::seam::AxServer;
-use crate::capture::seam::CaptureOs;
 use crate::capture::Capturer;
-use crate::foreground::seam::Desk;
-use crate::foreground::{MacForeground, SpaceVisits};
-use crate::guard::GuardView;
-use crate::hid::{ForegroundInput, HidOs};
-use crate::keys::seam::KeyDesk;
-use crate::keys::KeyRoute;
-use crate::pointer::seam::PointerOs;
-use crate::pointer::BackgroundPointer;
-use crate::presence::{Overlay, OverlaySource};
+use crate::foreground::MacForeground;
+use crate::guard::{GuardView, MacInputGuard, StopPath, STOP_CHORD};
+use crate::presence::Overlay;
 use automation::Automation;
-use host::Host;
 use inputs::Inputs;
 use lease::Lease;
+
+pub use desktop::{Desktop, Pieces};
+use desktop::{DesktopInputs, DesktopLease};
+use host::Host;
 
 #[cfg(target_os = "macos")]
 pub use os::{open, Live};
 
 /// The `OMO_COMPUTER_BACKEND` value that selects this backend, and the name it reports.
 pub const MACOS_BACKEND: &str = "macos";
-
-/// The chord a Mac stops the agent with when the user configured none.
-const STOP_CHORD: &str = "ctrl+opt+cmd+escape";
-
-/// The Mac the backend is assembled over.
-pub trait Desktop: 'static {
-    type Capture: CaptureOs;
-    type Ax: AxServer + 'static;
-    type Pointer: PointerOs + 'static;
-    type Keys: KeyDesk + Send + 'static;
-    type Front: HidOs + 'static;
-    type Desk: Desk + Send;
-    type Overlay: OverlaySource + 'static;
-    type Host: Host;
-}
-
-/// The parts one Mac has. A route whose private symbols did not resolve is `None`, and what it would
-/// do is refused.
-pub struct Pieces<D: Desktop> {
-    pub capture: Capturer<D::Capture>,
-    pub ax: D::Ax,
-    pub pointer: Option<BackgroundPointer<D::Pointer>>,
-    pub keys: Option<KeyRoute<D::Keys>>,
-    pub front: Option<ForegroundInput<D::Front>>,
-    pub desk: Option<D::Desk>,
-    pub visits: SpaceVisits,
-    pub overlay: D::Overlay,
-    pub host: D::Host,
-}
-
-type DesktopInputs<D> =
-    Inputs<<D as Desktop>::Pointer, <D as Desktop>::Keys, <D as Desktop>::Front>;
-type DesktopLease<D> = Lease<
-    <D as Desktop>::Desk,
-    <D as Desktop>::Pointer,
-    <D as Desktop>::Keys,
-    <D as Desktop>::Front,
->;
 
 pub struct MacBackend<D: Desktop> {
     /// A read of a window's Space needs the seam mutably, and the route ladder asks for one from a
@@ -106,6 +64,7 @@ pub struct MacBackend<D: Desktop> {
     lease: Option<DesktopLease<D>>,
     overlay: Overlay<D::Overlay>,
     guard: GuardView,
+    stop: StopPath<D::Taps>,
     host: Arc<D::Host>,
     /// The process of every window listed so far: what a window that is gone belonged to.
     owners: BTreeMap<String, (u32, u64)>,
@@ -115,9 +74,9 @@ pub struct MacBackend<D: Desktop> {
 }
 
 impl<D: Desktop> MacBackend<D> {
-    /// `guard` is the view of the input guard the session gets.
+    /// `guard` is the input guard the session gets.
     #[must_use]
-    pub fn assemble(pieces: Pieces<D>, guard: GuardView) -> Self {
+    pub fn assemble(pieces: Pieces<D>, guard: &MacInputGuard<D::Taps>) -> Self {
         let host = Arc::new(pieces.host);
         let inputs = Inputs::new(pieces.pointer, pieces.keys, pieces.front);
         let visits = pieces.visits;
@@ -131,7 +90,8 @@ impl<D: Desktop> MacBackend<D> {
             inputs,
             lease,
             overlay: Overlay::new(pieces.overlay, STOP_CHORD),
-            guard,
+            guard: guard.view(),
+            stop: guard.stop_path(),
             host,
             owners: BTreeMap::new(),
             sent_ms: Cell::new(None),
@@ -205,7 +165,10 @@ impl<D: Desktop> Backend for MacBackend<D> {
     }
 
     fn diagnose(&self) -> Option<Diagnosis> {
-        Some(self.host.diagnose())
+        Some(Diagnosis {
+            stop_path: self.stop_path_capability(),
+            ..self.host.diagnose()
+        })
     }
 
     fn foreground(&mut self) -> Option<&mut dyn Foreground> {
@@ -242,10 +205,15 @@ impl<D: Desktop> Backend for MacBackend<D> {
         Some(Platform::Macos)
     }
 
-    /// Nothing here listens for the chord: `stop_listener` says so, and the host that relays the
-    /// chord is the stop path. The border names it to the user.
+    fn stop_listener(&mut self) -> BackendResult<Box<dyn StopListener>> {
+        Ok(Box::new(self.stop.listen(Arc::clone(&self.host) as _)))
+    }
+
+    /// The border names the chord to the user.
     fn set_stop_chord(&mut self, chord: Option<&str>) -> BackendResult<()> {
-        self.overlay.set_stop_chord(chord.unwrap_or(STOP_CHORD));
+        let chord = chord.unwrap_or(STOP_CHORD);
+        self.stop.set_chord(chord)?;
+        self.overlay.set_stop_chord(chord);
         Ok(())
     }
 

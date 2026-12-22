@@ -92,6 +92,8 @@ No other `OMO_COMPUTER_*` variable is read; a fake-only seam with a real backend
 | variable | read | fake only | purpose |
 |---|---|---|---|
 | `OMO_COMPUTER_BACKEND` | launch | no | selects the backend; `fake` admits the fake-only seams |
+| `OMO_COMPUTER_CONSENT_FILE` | launch | no | names the file the host wrote the user's consent to; read by the session at launch and before every call |
+| `OMO_COMPUTER_CONSENT_KEY` | launch | no | the key of this launch that seals the consent file, 64 hex digits; read by the session |
 | `OMO_COMPUTER_FAKE_CLOCK` | launch | yes | installs the fake clock |
 | `OMO_COMPUTER_FAKE_STOP_PATH` | launch | yes | scripts the fake stop listener |
 | `OMO_COMPUTER_FAKE_SCENARIO` | launch | yes | selects the fake backend's scenario file |

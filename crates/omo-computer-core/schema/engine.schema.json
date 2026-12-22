@@ -1077,6 +1077,18 @@
       "purpose": "selects the backend; `fake` admits the fake-only seams"
     },
     {
+      "name": "OMO_COMPUTER_CONSENT_FILE",
+      "phase": "launch",
+      "fakeOnly": false,
+      "purpose": "names the file the host wrote the user's consent to; read by the session at launch and before every call"
+    },
+    {
+      "name": "OMO_COMPUTER_CONSENT_KEY",
+      "phase": "launch",
+      "fakeOnly": false,
+      "purpose": "the key of this launch that seals the consent file, 64 hex digits; read by the session"
+    },
+    {
       "name": "OMO_COMPUTER_FAKE_CLOCK",
       "phase": "launch",
       "fakeOnly": true,
@@ -2702,6 +2714,52 @@
         "file_only"
       ]
     },
+    "ConsentFault": {
+      "oneOf": [
+        {
+          "type": "string",
+          "enum": [
+            "missing",
+            "unreadable",
+            "not_a_file",
+            "foreign_owner",
+            "too_large",
+            "malformed"
+          ]
+        },
+        {
+          "type": "string",
+          "const": "not_handed_over",
+          "description": "The host launched the engine without a file."
+        },
+        {
+          "type": "string",
+          "const": "no_runtime_directory",
+          "description": "The user has none, so there is nowhere to hand a file over or to take a lock."
+        },
+        {
+          "type": "string",
+          "const": "linked",
+          "description": "A symbolic link stands in its place."
+        },
+        {
+          "type": "string",
+          "const": "open_to_others",
+          "description": "Its group or others have a permission on it."
+        },
+        {
+          "type": "string",
+          "const": "tampered",
+          "description": "It is not what the host wrote last."
+        },
+        {
+          "type": "string",
+          "const": "unsupported",
+          "description": "This system has no check of the file yet."
+        }
+      ],
+      "description": "Why the engine has no consent it can trust. Input is refused until the host writes the file again."
+    },
     "ControlGrantParams": {
       "type": "object",
       "additionalProperties": false,
@@ -2969,6 +3027,16 @@
         },
         "consentAuthority": {
           "$ref": "#/$defs/ConsentAuthority"
+        },
+        "consentFault": {
+          "anyOf": [
+            {
+              "$ref": "#/$defs/ConsentFault"
+            },
+            {
+              "type": "null"
+            }
+          ]
         },
         "session": {
           "$ref": "#/$defs/SessionState"

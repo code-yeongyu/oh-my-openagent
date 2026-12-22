@@ -48,6 +48,7 @@ impl Desktop for Live {
     type Desk = MacDesk;
     type Overlay = Helper;
     type Host = Mac;
+    type Taps = WindowServer;
 }
 
 /// The backend, and the guard to install in the session that serves it. Call at engine startup: the
@@ -64,16 +65,14 @@ pub fn open() -> (MacBackend<Live>, MacInputGuard<WindowServer>) {
         front: Stream::open().map(ForegroundInput::new),
         desk: MacDesk::open(view.clone()),
         visits: SpaceVisits::on(major_version()),
-        overlay: Helper {
-            guard: view.clone(),
-        },
+        overlay: Helper { guard: view },
         host: Mac {
             start: Instant::now(),
             permissions: MacosPermissions::at_process_launch(),
             processes: Processes::probe(),
         },
     };
-    (MacBackend::assemble(pieces, view), guard)
+    (MacBackend::assemble(pieces, &guard), guard)
 }
 
 pub struct Mac {

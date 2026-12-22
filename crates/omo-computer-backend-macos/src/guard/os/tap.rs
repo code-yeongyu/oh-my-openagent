@@ -1,4 +1,4 @@
-//! One tap for one lease. Its thread owns the port, the run loop and the [`Watch`]; the session
+//! One tap for one [`Duty`]. Its thread owns the port, the run loop and the duty; the session
 //! holds a reference to the port only to turn the tap off. Nothing here waits for the thread: a
 //! stalled one must not hold up the session, and a tap that is off withholds nothing.
 
@@ -17,12 +17,35 @@ use crate::ax::os::ffi::{
     RUN_LOOP_FINISHED,
 };
 use crate::capture::os::cf::{CfRef, Owned};
-use crate::guard::event::{RawEvent, MASK};
+use crate::guard::duty::Duty;
+use crate::guard::event::{RawEvent, KEY_DOWN, MASK};
 use crate::guard::pulse::Pulse;
 use crate::guard::seam::Tap;
-use crate::guard::watch::{Fate, Watch};
+use crate::guard::watch::Fate;
 
-const THREAD_NAME: &str = "omo-computer-guard";
+/// How macOS is asked for the tap of a duty.
+struct Request {
+    thread_name: &'static str,
+    options: u32,
+    events: u64,
+}
+
+impl Request {
+    const fn of(duty: &Duty) -> Self {
+        match duty {
+            Duty::Guard(_) => Self {
+                thread_name: "omo-computer-guard",
+                options: ffi::WITHHOLDING,
+                events: MASK,
+            },
+            Duty::Listen(_) => Self {
+                thread_name: "omo-computer-stop",
+                options: ffi::LISTENING,
+                events: 1 << KEY_DOWN,
+            },
+        }
+    }
+}
 
 /// Time between two beats of the thread's [`Pulse`].
 const RUN_LOOP_SLICE_S: f64 = 0.1;
@@ -51,7 +74,8 @@ struct Vitals {
 
 impl EventTap {
     /// `None` when macOS refused the tap or its thread did not start.
-    pub fn start(watch: Watch) -> Option<Self> {
+    pub fn start(duty: Duty) -> Option<Self> {
+        let request = Request::of(&duty);
         let (ready, started) = sync_channel(1);
         let vitals = Arc::new(Vitals {
             stopping: AtomicBool::new(false),
@@ -59,8 +83,8 @@ impl EventTap {
         });
         let theirs = Arc::clone(&vitals);
         let thread = std::thread::Builder::new()
-            .name(THREAD_NAME.into())
-            .spawn(move || run(watch, &theirs, &ready))
+            .name(request.thread_name.into())
+            .spawn(move || run(duty, &request, &theirs, &ready))
             .ok()?;
         let shared = started.recv().ok()?;
         let tap = Self {
@@ -111,22 +135,22 @@ fn retained(value: CfRef) -> Option<Owned> {
 }
 
 /// One tap's life. `ready` gets nothing when no tap came up.
-fn run(watch: Watch, vitals: &Vitals, ready: &SyncSender<Shared>) {
+fn run(duty: Duty, request: &Request, vitals: &Vitals, ready: &SyncSender<Shared>) {
     // Input waits for this thread, so it runs ahead of the session's work.
     // SAFETY: [FFI] sets the calling thread's class only.
     unsafe {
         libc::pthread_set_qos_class_self_np(libc::qos_class_t::QOS_CLASS_USER_INTERACTIVE, 0)
     };
-    let watch = RefCell::new(watch);
-    let user_info = ptr::from_ref(&watch).cast_mut().cast::<c_void>();
-    // SAFETY: [use-after-free] `user_info` points at `watch`, which outlives the port declared
+    let duty = RefCell::new(duty);
+    let user_info = ptr::from_ref(&duty).cast_mut().cast::<c_void>();
+    // SAFETY: [use-after-free] `user_info` points at `duty`, which outlives the port declared
     // after it; the callback runs only inside this thread's run loop below.
     let port = unsafe {
         ffi::CGEventTapCreate(
             ffi::SESSION_TAP,
             ffi::HEAD_INSERT,
-            ffi::WITHHOLDING,
-            MASK,
+            request.options,
+            request.events,
             on_event,
             user_info,
         )
@@ -175,7 +199,7 @@ extern "C" fn on_event(
 ) -> CfRef {
     // SAFETY: [use-after-free, aliasing] `user_info` is the `RefCell` of `run`, alive while its run
     // loop runs, and only this thread reaches it.
-    let watch = unsafe { &*user_info.cast::<RefCell<Watch>>() };
+    let duty = unsafe { &*user_info.cast::<RefCell<Duty>>() };
     let mut raw = RawEvent {
         kind,
         ..RawEvent::default()
@@ -189,9 +213,12 @@ extern "C" fn on_event(
             raw.repeats = ffi::CGEventGetIntegerValueField(event, ffi::KEY_REPEATS) != 0;
             raw.user_data = ffi::CGEventGetIntegerValueField(event, ffi::SOURCE_USER_DATA);
             raw.flags = ffi::CGEventGetFlags(event);
+            raw.at = ffi::CGEventGetTimestamp(event);
+            raw.is_own = ffi::CGEventGetIntegerValueField(event, ffi::SOURCE_PID)
+                == i64::from(std::process::id());
         }
     }
-    match watch.borrow_mut().on_event(raw, Instant::now()) {
+    match duty.borrow_mut().on_event(raw, Instant::now()) {
         Fate::Pass => event,
         Fate::Withhold => ptr::null(),
     }

@@ -8,6 +8,11 @@
 
 #[cfg(test)]
 mod cancel_tests;
+mod chord;
+mod handed;
+#[cfg(test)]
+mod handed_tests;
+pub(crate) use handed::WITHDRAWN;
 mod host;
 mod input_guard;
 #[cfg(test)]

@@ -1,11 +1,13 @@
 //! The engine's safety state for one process: the supervisor, the self set and the table,
 //! and the one admission call the session makes before every backend input call.
 
+use std::path::{Path, PathBuf};
+
 use omo_computer_core::backend::{Backend, BackendResult, Refusal, StopListener, WindowFilter};
 use omo_computer_core::capabilities::{DeafReason, StopPathCapability};
 use omo_computer_core::listing::WindowInfo;
 use omo_computer_core::params::Point;
-use omo_computer_core::paths::Roots;
+use omo_computer_core::paths::{Roots, STOP_MARKER_FILE};
 use omo_computer_core::results::{PermissionState, StopPathStatus};
 use omo_computer_core::session_state::Tristate;
 
@@ -78,12 +80,20 @@ impl Guard {
     /// under the RUNTIME root, the local loop's stop policy until `session.open` sets one.
     #[must_use]
     pub fn for_roots(roots: &Roots) -> Self {
-        let marker = FileMarker::at(roots.stop_marker());
+        Self::under(&roots.stop_marker(), Some(roots.runtime.clone()))
+    }
+
+    /// The guard of an engine without a RUNTIME root: the user's stop still holds.
+    #[must_use]
+    pub fn for_state(state: &Path) -> Self {
+        Self::under(&state.join(STOP_MARKER_FILE), None)
+    }
+
+    fn under(marker: &Path, runtime_root: Option<PathBuf>) -> Self {
+        let marker = FileMarker::at(marker.to_path_buf());
         let supervisor =
             Supervisor::new(Box::new(marker), StopPolicy::default_for(Transport::Local));
-        let source = OwnProcess {
-            runtime_root: Some(roots.runtime.clone()),
-        };
+        let source = OwnProcess { runtime_root };
         Self::new(
             supervisor,
             Box::new(source),

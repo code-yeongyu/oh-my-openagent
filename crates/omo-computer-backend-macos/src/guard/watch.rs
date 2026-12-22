@@ -6,8 +6,9 @@ use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::{Arc, OnceLock};
 use std::time::{Duration, Instant};
 
-use omo_computer_core::backend::input_guard::{GuardPolicy, GuardSignal, GuardVerdict};
+use omo_computer_core::backend::input_guard::{GuardPolicy, GuardSignal, GuardVerdict, InputKind};
 
+use super::chord::StopLatch;
 use super::event::{read, Act, Held, RawEvent, Tapped};
 
 /// How long the guard keeps withholding after the input that ended the lease, so that input meant
@@ -35,7 +36,7 @@ impl Report {
         self.ended.get_or_init(|| now);
     }
 
-    fn lose(&self, now: Instant) {
+    pub fn lose(&self, now: Instant) {
         self.lost.store(true, Ordering::SeqCst);
         self.ended.get_or_init(|| now);
     }
@@ -77,6 +78,7 @@ enum Source {
 pub struct Watch {
     policy: GuardPolicy,
     report: Arc<Report>,
+    stop: Arc<StopLatch>,
     ended: Option<Instant>,
     /// Presses no app saw: their releases stay withheld too, and no other release does. A release
     /// kept from an app that saw the press would leave the key down there.
@@ -84,23 +86,29 @@ pub struct Watch {
 }
 
 impl Watch {
-    pub const fn new(policy: GuardPolicy, report: Arc<Report>) -> Self {
+    pub const fn new(policy: GuardPolicy, report: Arc<Report>, stop: Arc<StopLatch>) -> Self {
         Self {
             policy,
             report,
+            stop,
             ended: None,
             withheld: BTreeSet::new(),
         }
     }
 
     pub fn on_event(&mut self, raw: RawEvent, now: Instant) -> Fate {
-        let (act, input) = match read(raw) {
+        let (act, mut input) = match read(raw) {
             Tapped::Input { act, input } => (act, input),
             Tapped::Disabled => {
                 self.report.lose(now);
                 return Fate::Pass;
             }
         };
+        // The stop chord ends the lease as Escape does, also one that holds the input.
+        let is_chord = self.stop.is_chord(&raw);
+        if is_chord {
+            input.kind = InputKind::Escape;
+        }
         let verdict = self.policy.judge(input);
         let source = match verdict {
             GuardVerdict::Pass => Source::Engine,
@@ -116,6 +124,9 @@ impl Watch {
             };
         }
         if let GuardVerdict::End(signal) = verdict {
+            if is_chord {
+                self.stop.press(raw.at);
+            }
             self.report.end(signal, now);
             self.ended.get_or_insert(now);
         }

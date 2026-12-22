@@ -148,8 +148,18 @@ test("the engine takes a request of exactly its limit and never sees one byte mo
   }
 })
 
-test("an engine without an armed stop path serves reads and refuses input", async () => {
-  const subject = await realEngine(binary, { stopPath: undefined })
+test("a start with another stop chord than the user's is refused", async () => {
+  await expect(realEngine(binary, { stopPath: { chord: "ctrl+alt+x" } })).rejects.toMatchObject({
+    code: "ControlRequired",
+    reason: "tampered",
+  })
+})
+
+test.each([
+  ["the host armed none", { stopPath: undefined }],
+  ["the consent names no stop chord", { extra: { consent: {} } }],
+])("an engine without a stop path serves reads and refuses input: %s", async (_why, options) => {
+  const subject = await realEngine(binary, options)
   try {
     await expect(subject.engine.request({ method: "displays", params: {} })).resolves.toHaveLength(2)
     const input = subject.engine.request({ method: "typeText", params: { target: "101", text: "no" } })

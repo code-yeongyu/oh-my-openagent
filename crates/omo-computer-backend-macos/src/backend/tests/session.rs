@@ -3,6 +3,7 @@
 use std::sync::atomic::{AtomicU64, Ordering};
 use std::sync::Arc;
 
+use omo_computer_core::backend::Backend;
 use omo_computer_core::error::Reason;
 use omo_computer_core::listing::Placement;
 use omo_computer_core::paths::Roots;
@@ -22,7 +23,7 @@ fn params<T: DeserializeOwned>(value: Value) -> T {
     serde_json::from_value(value).expect("params")
 }
 
-/// A session whose host relays the stop key, as a host without a listener of its own needs.
+/// A session whose host relays the stop key.
 fn session(consent: Option<Value>) -> (Session, Mac, TempDir) {
     let (backend, guard, mac) = assembled(Placement::Current);
     mac.tick.store(1, Ordering::SeqCst);
@@ -66,6 +67,13 @@ fn without_the_hosts_consent_nothing_is_admitted() {
     let (mut session, mac, _home) = session(None);
     session.control_grant(params(json!({"reason": "test"})));
     session.control_acquire().expect_err("read-only");
+    assert!(mac.marks().is_empty());
+}
+
+#[test]
+fn an_overlay_nobody_started_is_not_up() {
+    let (mut backend, _guard, mac) = assembled(Placement::Current);
+    assert!(!backend.presence().expect("an overlay").is_up());
     assert!(mac.marks().is_empty());
 }
 
@@ -132,17 +140,19 @@ impl Clock for SharedClock {
     }
 }
 
-/// This backend hears no stop key itself, so without the host's heartbeat nobody could stop it.
+/// The host may relay the stop key, but the user presses it here: a backend that cannot hear it sends
+/// nothing, whatever the host says.
 #[test]
-fn without_the_hosts_heartbeat_input_is_refused_before_anything_is_sent() {
-    // Whether the host may relay, how old its last heartbeat is, and the reason.
+fn a_listener_that_cannot_hear_refuses_input_whatever_the_host_relays() {
+    // Whether the host may relay, and how old its last heartbeat is.
     let rows = [
-        (true, None, Reason::NoListener),
-        (true, Some(HEARTBEAT_FRESH_MS + 1), Reason::HeartbeatStale),
-        (false, Some(0), Reason::HostRelayNotAllowed),
-        (false, None, Reason::NoListener),
+        (true, None),
+        (true, Some(0)),
+        (true, Some(HEARTBEAT_FRESH_MS + 1)),
+        (false, Some(0)),
+        (false, None),
     ];
-    for (allows_relay, beat_age, reason) in rows {
+    for (allows_relay, beat_age) in rows {
         let (backend, input_guard, mac) = assembled(Placement::Current);
         mac.tick.store(1, Ordering::SeqCst);
         let clock = Arc::new(AtomicU64::new(0));
@@ -159,9 +169,13 @@ fn without_the_hosts_heartbeat_input_is_refused_before_anything_is_sent() {
             session.stop_path_heartbeat();
             clock.fetch_add(age, Ordering::SeqCst);
         }
-        // Escape ends a lease without the host, so the lease is given; no input goes out under it.
         session.control_grant(params(json!({"reason": "test"})));
         for delivery in ["background", "foreground"] {
+            if delivery == "foreground" {
+                mac.user.untrusted.store(false, Ordering::SeqCst);
+                session.control_acquire().expect("heard again");
+            }
+            mac.user.untrusted.store(true, Ordering::SeqCst);
             let target = WINDOW.to_string();
             let frame = session.capture_frame(&target, true, None).expect("reads");
             let click = json!({
@@ -170,10 +184,10 @@ fn without_the_hosts_heartbeat_input_is_refused_before_anything_is_sent() {
             });
             let refused = session
                 .click(params(click))
-                .expect_err("nobody can stop it");
+                .expect_err("the user cannot stop it");
             assert_eq!(
                 (refused.refusal.code.wire(), refused.refusal.reason),
-                ("StopPathUnavailable", Some(reason)),
+                ("StopPathUnavailable", Some(Reason::Deaf)),
                 "{delivery}"
             );
             assert_eq!(refused.stamps.delivered, None);
@@ -181,9 +195,6 @@ fn without_the_hosts_heartbeat_input_is_refused_before_anything_is_sent() {
             session
                 .observe(params(json!({"target": target})))
                 .expect("observed");
-            if delivery == "background" {
-                session.control_acquire().expect("lease");
-            }
         }
     }
 }
