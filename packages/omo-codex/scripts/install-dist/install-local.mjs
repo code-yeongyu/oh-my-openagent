@@ -1,5 +1,5 @@
 #!/usr/bin/env node
-// omo-codex-install:581b17e1cb60404b4db86195c7eae06aca52dd6f4106f4970fd6dbd1304a109a:4b152a8908ac955aa000cfe2cf4a2c7a1035f1dee1aed170488d0ecc38b011ea
+// omo-codex-install:2d4d4c11d894f7cda26238a8e04567dc2eaf381fdd40e040d5147822f32c87ba:700135cfa48797182c72d515a42dc01ae1c31f87f4a4d6540cbca46b05e3a87f
 var __defProp = Object.defineProperty;
 var __getOwnPropNames = Object.getOwnPropertyNames;
 var __getOwnPropDesc = Object.getOwnPropertyDescriptor;
@@ -28118,11 +28118,11 @@ async function trackCodexInstallTelemetry(env = process.env) {
 }
 
 // packages/omo-codex/src/install/legacy-claude-install.ts
-import { readFile as readFile26, stat as stat7, unlink as unlink2, writeFile as writeFile15 } from "node:fs/promises";
+import { readFile as readFile26, realpath as realpath2, stat as stat7, unlink as unlink2, writeFile as writeFile15 } from "node:fs/promises";
 import { isAbsolute as isAbsolute9, join as join43, resolve as resolve13 } from "node:path";
 init_home_directory();
 var LEGACY_HOOK = /^[ \t]*(?:"[^"`$\r\n]*[\\/]node(?:\.exe)?"|(?:[^\s"'`$;&|<>()]*[\\/])?node(?:\.exe)?)[ \t]+(?:"((?:\$HOME|\$\{HOME\})?[^"`$\r\n]+)"|'([^'\r\n]+)'|((?:"?\$(?:HOME|\{HOME\})"?)?[^\s"'`$;&|<>()]+))(?:[ \t]+[\w./:=-]+)*[ \t]*$/i;
-var LEGACY_FOLDER = /(?:\.claude|CLAUDE_CONFIG_DIR[}%]?)["']?\/+omo\//i;
+var LEGACY_FOLDER = /(?:\.claude|CLAUDE_CONFIG_DIR)[}%]?\/+omo(?![\w.-])/i;
 async function readIfPresent2(path) {
   try {
     return await readFile26(path, "utf8");
@@ -28147,8 +28147,14 @@ function runsLegacyScript(command, claudeHome, env) {
   const path = script.replaceAll('"', "").replace(/^(?:~|\$HOME|\$\{HOME\})(?=[\\/])/, () => home);
   return isAbsolute9(path) && comparable(resolve13(path)).startsWith(`${comparable(join43(claudeHome, "omo"))}/`);
 }
-var mentionsLegacyFolder = (command, claudeHome) => comparable(command).includes(`${comparable(join43(claudeHome, "omo"))}/`) || LEGACY_FOLDER.test(command.replaceAll("\\", "/"));
-function withoutLegacyHooks(hooks, claudeHome, env) {
+function mentionsLegacyFolder(command, claudeHomes, env) {
+  const home = userHomeDir(env);
+  const plain = command.replaceAll(/["']/g, "").replaceAll(/(?:~|\$HOME|\$\{HOME\}|%USERPROFILE%)(?=[\\/])/g, () => home);
+  if (LEGACY_FOLDER.test(plain.replaceAll("\\", "/")))
+    return true;
+  return claudeHomes.some((claudeHome) => comparable(plain).split(comparable(join43(claudeHome, "omo"))).slice(1).some((rest) => !/^[\w.-]/.test(rest)));
+}
+function withoutLegacyHooks(hooks, claudeHome, realClaudeHome, env) {
   let removed = 0;
   let unclear = 0;
   const isLegacy = (hook) => {
@@ -28156,7 +28162,7 @@ function withoutLegacyHooks(hooks, claudeHome, env) {
       return false;
     if (runsLegacyScript(hook["command"], claudeHome, env))
       return true;
-    if (mentionsLegacyFolder(hook["command"], claudeHome))
+    if (mentionsLegacyFolder(hook["command"], [claudeHome, realClaudeHome], env))
       unclear += 1;
     return false;
   };
@@ -28193,7 +28199,7 @@ async function readLegacyHooks(claudeHome, env) {
   const settings = JSON.parse(text);
   if (!isPlainRecord2(settings) || !isPlainRecord2(settings["hooks"]))
     return;
-  const { hooks, removed, unclear } = withoutLegacyHooks(settings["hooks"], claudeHome, env);
+  const { hooks, removed, unclear } = withoutLegacyHooks(settings["hooks"], claudeHome, await realpath2(claudeHome), env);
   return { settingsPath, text, settings: { ...settings, hooks }, removed, unclear };
 }
 async function findLegacyClaudeHooks(claudeHome, env = process.env) {
@@ -28221,8 +28227,8 @@ async function cleanLegacyClaudeInstall(codexHome, env) {
     return [];
   const claudeHome = resolveClaudeHome(env);
   try {
-    const cleaned = await removeLegacyClaudeHooks(claudeHome, env);
     const { unclear } = await findLegacyClaudeHooks(claudeHome, env);
+    const cleaned = await removeLegacyClaudeHooks(claudeHome, env);
     const folder = join43(claudeHome, "omo");
     return [
       ...cleaned === undefined ? [] : [
