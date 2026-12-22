@@ -1,6 +1,7 @@
 """The cells of cells.ts for the Python kernel. stdio carries the source it installs and its calls."""
 
 import json
+import re
 import sys
 
 
@@ -61,6 +62,70 @@ def observed():
         window.observe(since=first["generation"])["value"],
         window.observe(query="Italic")["value"],
     ]
+
+
+def refs(window):
+    tree = window.observe()["value"]["tree"]
+    return lambda label: re.search(f'"{label}" \\[ref=([^\\]]+)', tree)[1]
+
+
+def mixed():
+    window = computer.window("101")
+    at = refs(window)
+    effects = []
+    for send in [
+        lambda: computer.ax.set_value(at("Amount"), "12"),
+        lambda: computer.ax.perform_action(at("Save"), "press"),
+        lambda: window.press_key("Return"),
+    ]:
+        report = send()["report"]
+        effects.append([report["effect"], report["disposition"]["delivery"], report["evidence"]])
+    return effects
+
+
+def stopped_by(call):
+    try:
+        call()
+    except computer.ComputerCellStopped as error:
+        fields = {name: getattr(error, name) for name in ["code", "stop", "step", "report", "observation"]}
+        return {**fields, "sent": len(error.reports)}
+    raise AssertionError("a stopped cell returned a value")
+
+
+def fourteen():
+    bad = int(sys.argv[2])
+    window = computer.window("101")
+    amount = {"action": "set_value", "ref": refs(window)("Amount"), "value": "9"}
+    steps = [amount if step == bad else typed(str(step)) for step in range(1, 15)]
+    outcome = [stopped_by(lambda: window.batch(steps))]
+    for step in range(bad + 1, 15):
+        outcome.append(failed(lambda: window.type(str(step))))
+    return outcome
+
+
+def fourteenCalls():
+    bad = int(sys.argv[2])
+    window = computer.window("101")
+    ref = refs(window)("Amount")
+    outcome = []
+    for step in range(1, 15):
+        try:
+            computer.ax.set_value(ref, "9") if step == bad else window.type(str(step))
+            outcome.append("sent")
+        except (computer.ComputerError, computer.ComputerCellStopped) as error:
+            outcome.append(error.code)
+    return outcome
+
+
+def lost():
+    window = computer.window("101")
+    outcome = [
+        failed(lambda: window.batch([typed("lost"), typed("tail")])),
+        failed(lambda: window.type("again")),
+    ]
+    window.observe()
+    window.type("after a look")
+    return outcome
 
 
 def cancelledInput():

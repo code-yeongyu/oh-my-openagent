@@ -4,13 +4,16 @@
 //! step, the read-back, the `ActionReport`, the receipt, and one audit line per side effect.
 //! There is no retry anywhere in it.
 
+mod act;
 mod binding;
 mod call;
 mod cell;
 mod diagnostics;
 mod funnel;
 mod memory_markers;
+mod page;
 mod poison;
+mod proof;
 mod record;
 mod recovery;
 mod report;
@@ -20,6 +23,7 @@ mod route;
 mod tests;
 
 pub use binding::{Binding, SecureInputProbe, SecureProbe};
+pub(crate) use call::aimed;
 pub use call::Mutation;
 pub(crate) use funnel::gate_refused;
 pub use memory_markers::MemoryMarkers;

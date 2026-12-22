@@ -868,6 +868,7 @@
     "packages/omo-computer-protocol/tsconfig.json",
     "packages/omo-computer-sdk/package.json",
     "packages/omo-computer-sdk/src/apps.ts",
+    "packages/omo-computer-sdk/src/cell-stop.ts",
     "packages/omo-computer-sdk/src/child-process.ts",
     "packages/omo-computer-sdk/src/context.ts",
     "packages/omo-computer-sdk/src/engine.ts",

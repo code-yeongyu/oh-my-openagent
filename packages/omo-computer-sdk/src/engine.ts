@@ -11,11 +11,12 @@ import {
   type StopPathStartParams,
 } from "@oh-my-opencode/omo-computer-protocol"
 
+import type { ActionReply } from "./cell-stop.ts"
 import { type EngineProcess, spawnEngine } from "./child-process.ts"
 import { cancelled, EngineTransportError, type EngineTransportCode, NOT_SENT, UNCERTAIN } from "./errors.ts"
 import { acceptHello, isStepResult, refusal } from "./replies.ts"
-import type { ActionReply, StepResult } from "./session.ts"
-import type { EngineStep } from "./steps.ts"
+import type { StepResult } from "./session.ts"
+import { type EngineStep, isInput } from "./steps.ts"
 
 /** What the host decides about its engine. None of it can come from a step. */
 export interface LaunchOptions {
@@ -191,7 +192,9 @@ class Connection {
       return encodeRequest(id, method, params, this.limits)
     } catch (cause) {
       if (!(cause instanceof RpcError)) throw cause
-      throw new EngineTransportError("COMPUTER_REQUEST_TOO_LARGE", cause.message, NOT_SENT, { cause })
+      throw new EngineTransportError("COMPUTER_REQUEST_TOO_LARGE", cause.message, NOT_SENT, {
+        cause,
+      })
     }
   }
 
@@ -265,22 +268,16 @@ function cancelledWithReply(call: Call, line: Reply): EngineTransportError {
     const { disposition, report } = refusal(line)
     return cancelled(call.signal, report?.disposition ?? disposition ?? UNCERTAIN, report)
   }
-  switch (call.method) {
-    case "click":
-    case "typeText": {
-      const report = isStepResult(call.method, line.result) ? line.result : null
-      return report && "disposition" in report
-        ? cancelled(call.signal, report.disposition, report)
-        : cancelled(call.signal, UNCERTAIN)
-    }
-    case "apps.get": {
-      if (!isStepResult(call.method, line.result) || !line.result || !("launch" in line.result)) {
-        return cancelled(call.signal, isStepResult(call.method, line.result) ? NOT_SENT : UNCERTAIN)
-      }
-      const { launch } = line.result
-      return cancelled(call.signal, launch?.disposition ?? NOT_SENT, launch)
-    }
-    default:
-      return cancelled(call.signal, NOT_SENT)
+  if (isInput(call.method)) {
+    const report = isStepResult(call.method, line.result) ? line.result : null
+    return report && "disposition" in report
+      ? cancelled(call.signal, report.disposition, report)
+      : cancelled(call.signal, UNCERTAIN)
   }
+  if (call.method !== "apps.get") return cancelled(call.signal, NOT_SENT)
+  if (!isStepResult(call.method, line.result) || !line.result || !("launch" in line.result)) {
+    return cancelled(call.signal, isStepResult(call.method, line.result) ? NOT_SENT : UNCERTAIN)
+  }
+  const { launch } = line.result
+  return cancelled(call.signal, launch?.disposition ?? NOT_SENT, launch)
 }

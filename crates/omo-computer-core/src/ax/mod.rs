@@ -3,6 +3,7 @@
 //! The registry that mints and resolves refs lives in the session crate; this module holds
 //! the shapes and the walk every backend's reader feeds.
 
+mod act;
 mod node;
 mod outline;
 mod token;
@@ -11,6 +12,7 @@ mod walk;
 #[cfg(test)]
 mod tests;
 
+pub use act::AxActor;
 pub use node::{AxHandle, Evidence, NativeObject, NodeRead, RootRead, Seen, WindowKey};
 pub use outline::{label, line, root_suffix, LineStyle, LABEL_CHARS};
 pub use token::RefToken;

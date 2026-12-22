@@ -14,7 +14,8 @@ use crate::refs::Unresolved;
 use crate::session::{Session, NOT_OPEN};
 
 /// A backend without accessibility reads.
-const NO_READER: Refusal = Refusal::new(EngineCode::AxUnsupported, Reason::SnapshotUnsupported);
+pub(crate) const NO_READER: Refusal =
+    Refusal::new(EngineCode::AxUnsupported, Reason::SnapshotUnsupported);
 
 /// A null-mode `observe` is the v1 capture, which this session does not serve yet.
 pub(crate) const NO_CAPTURE: Refusal =
@@ -50,7 +51,7 @@ fn ax_node(token: String, read: &NodeRead) -> AxNode {
 }
 
 impl Session {
-    fn object_mode(&self) -> Result<bool, Refusal> {
+    pub(crate) fn object_mode(&self) -> Result<bool, Refusal> {
         let opened = self.opened.as_ref().ok_or(NOT_OPEN)?;
         Ok(matches!(opened.report_mode, ReportMode::Object))
     }
@@ -67,7 +68,13 @@ impl Session {
     pub(crate) fn observe_request(&mut self, request: &Request) -> Result<Observation, Unresolved> {
         let settled = self.settle_before_read(&request.target, request.settle, None);
         let reader = self.backend.ax_reader().ok_or(NO_READER)?;
-        let mut packet = observe(&mut self.refs, reader, request)?;
+        let read = observe(&mut self.refs, reader, request);
+        // A window that is gone takes no input again, so looking for it ends its stop too.
+        let gone = |unread: &Unresolved| unread.refusal.code == EngineCode::WindowNotFound;
+        if read.as_ref().err().is_some_and(gone) {
+            self.observed_target(&request.target);
+        }
+        let mut packet = read?;
         packet.settle = settled.as_ref().map(crate::settle::Settled::wire);
         self.observed_target(&request.target);
         Ok(packet)

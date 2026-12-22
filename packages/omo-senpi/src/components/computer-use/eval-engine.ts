@@ -4,6 +4,7 @@ import {
   cancelled,
   type ChildEngine,
   EngineTransportError,
+  InputLatch,
   launchEngine,
   type LaunchOptions,
   NOT_SENT,
@@ -66,6 +67,8 @@ export function createComputerEvalRuntime(settings: ComputerSettings, launch: ty
   let current: EvalSession | undefined
   let starting: Promise<EvalSession> | undefined
   let closing = new AbortController()
+  // An engine that died with its answer is replaced; what has to be observed first is not.
+  const latch = new InputLatch()
 
   async function start(signal: AbortSignal): Promise<EvalSession> {
     const { enginePath } = settings
@@ -73,7 +76,7 @@ export function createComputerEvalRuntime(settings: ComputerSettings, launch: ty
     const engine = await launch(launchOptions(settings, enginePath, signal)).catch((error: unknown) => {
       throw namingTheSetting(error, enginePath)
     })
-    const session = { engine, tools: createComputerTools(engine, { maxResultBytes: MAX_RESULT_BYTES }) }
+    const session = { engine, tools: createComputerTools(engine, { maxResultBytes: MAX_RESULT_BYTES, latch }) }
     current = session
     void engine.exited.then(() => {
       if (current === session) current = undefined

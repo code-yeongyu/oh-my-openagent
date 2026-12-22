@@ -1,4 +1,5 @@
 import { execFileSync } from "node:child_process"
+import { watch } from "node:fs"
 import { mkdtemp, readdir, readFile, rm, writeFile } from "node:fs/promises"
 import { tmpdir } from "node:os"
 import { basename, dirname, join } from "node:path"
@@ -7,6 +8,7 @@ import { launchEngine, type LaunchOptions } from "../src/index.ts"
 
 const repo = join(import.meta.dirname, "../../..")
 const heldEngine = join(import.meta.dirname, "fixtures/held-engine.mjs")
+const silentEngine = join(import.meta.dirname, "fixtures/silent-engine.mjs")
 const fixtures = join(repo, "crates/omo-computer-backend-fake/fixtures")
 
 interface Desktop {
@@ -18,6 +20,8 @@ interface Desktop {
   readonly sharedWith?: string
   /** The request with this text reaches the engine only after it was cancelled. */
   readonly heldUntilCancel?: string
+  /** The desktop gets the request with this text and its reply never arrives, because it is swallowed or the engine dies. */
+  readonly loses?: { readonly text: string; readonly fault: "mute" | "die" }
 }
 
 /** The engine binary of this checkout. Cargo only rebuilds what changed. */
@@ -44,6 +48,7 @@ export async function realEngine(
     extra = {},
     sharedWith,
     heldUntilCancel,
+    loses,
     ...options
   }: Partial<LaunchOptions> & Desktop = {},
 ) {
@@ -54,10 +59,14 @@ export async function realEngine(
     JSON.stringify({ ...JSON.parse(await readFile(join(fixtures, scenario), "utf8")), ...extra }),
   )
   const inherited = Object.entries(process.env).filter(([name]) => !name.startsWith("OMO_COMPUTER_"))
+  const lost = Promise.withResolvers<undefined>()
+  const watcher = watch(root, (_event, file) => {
+    if (file === "lost") lost.resolve(undefined)
+  })
+  const wrapped = heldUntilCancel === undefined ? undefined : [heldEngine, command, heldUntilCancel]
+  const args = loses === undefined ? wrapped : [silentEngine, command, loses.text, loses.fault]
   const engine = await launchEngine({
-    ...(heldUntilCancel === undefined
-      ? { command }
-      : { command: process.execPath, args: [heldEngine, command, heldUntilCancel] }),
+    ...(args === undefined ? { command } : { command: process.execPath, args }),
     env: {
       ...Object.fromEntries(inherited),
       OMO_COMPUTER_BACKEND: "fake",
@@ -68,17 +77,21 @@ export async function realEngine(
     stopPath: {},
     ...options,
   })
-  const pid = heldUntilCancel === undefined ? engine.pid : Number(await readFile(join(root, "engine.pid"), "utf8"))
+  const pid = args === undefined ? engine.pid : Number(await readFile(join(root, "engine.pid"), "utf8"))
   return {
     engine,
     pid,
     root,
+    /** Resolves once the desktop has the input whose reply is lost, or the engine is gone. */
+    lost: Promise.race([lost.promise, engine.exited]).finally(() => watcher.close()),
     /** The input the scripted desktop received, in the corpus's own words. */
     async delivered(): Promise<string[]> {
       const sink = await readFile(join(root, `fake-sink-${pid}.log`), "utf8")
       return sink.split("\n").flatMap((line) => {
         if (line.endsWith("button left down=true")) return ["click"]
-        if (line.startsWith("open_app ")) return [line]
+        if (line.startsWith("open_app ") || line.startsWith("ax_")) return [line]
+        const key = / key (".*") down=true$/.exec(line)?.[1]
+        if (key !== undefined) return [`key ${JSON.parse(key)}`]
         const text = / text (".*")$/.exec(line)?.[1]
         return text === undefined ? [] : [`text ${JSON.parse(text)}`]
       })

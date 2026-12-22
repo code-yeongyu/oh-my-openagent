@@ -16,6 +16,7 @@
         "test/fixtures/held-engine.mjs",
         "test/fixtures/host.mjs",
         "test/fixtures/rogue-engine.mjs",
+        "test/fixtures/silent-engine.mjs",
         "test/real-engine.ts",
         "vitest.config.ts",
       ],

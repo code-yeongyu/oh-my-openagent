@@ -1,9 +1,10 @@
-import type { ActionReport, MethodResults, Observation } from "@oh-my-opencode/omo-computer-protocol"
+import type { ActionReport, MethodResults } from "@oh-my-opencode/omo-computer-protocol"
 
 import { type AppCall, type AppState, appState, giveBack, TurnHandles } from "./apps.ts"
+import { type ActionReply, ComputerCellStopped, evidence, InputLatch, stopObservation, stopsCell } from "./cell-stop.ts"
 import { fullRead, isAppHandle, isObservation, type ObserveStep, refOf, VisibleContext } from "./context.ts"
 import { cancelled, codeOf, EngineRefusal, EngineTransportError, NOT_SENT, StaleRefError } from "./errors.ts"
-import { type ComputerStep, type EngineStep, invalidArguments, prepare } from "./steps.ts"
+import { type ComputerStep, type EngineStep, invalidArguments, isInput, prepare } from "./steps.ts"
 
 export type StepResult = MethodResults[EngineStep["method"]]
 type StepValue<S extends ComputerStep> = S["method"] extends "apps.get"
@@ -15,12 +16,6 @@ type Last<S extends readonly ComputerStep[]> = S extends readonly [...ComputerSt
 type Receipt = ReturnType<typeof evidence> & Awaited<ReturnType<typeof giveBack>>
 type Result<V> = Receipt & { readonly value: V; readonly stop: null }
 
-/** The report's own observation field marks untrusted text, not a snapshot. */
-export interface ActionReply {
-  readonly report: ActionReport
-  readonly observation: Pick<Observation, "generation"> | null
-}
-
 /** A host-owned session opened with reportMode: "object": an engine process, or a fake in its place. */
 export interface ComputerEngine {
   readonly backend: "child" | "fake"
@@ -31,59 +26,22 @@ export interface ComputerEngine {
 interface SessionOptions {
   readonly callBudget?: number
   readonly readOnly?: boolean
+  /** The latch of the session this engine continues; a new one by default. */
+  readonly latch?: InputLatch
 }
 
-/** The first action whose effect did not hold; the cell sends nothing after it. */
-export interface CellStop {
-  readonly step: number
-  readonly effect: ActionReport["effect"]
+/** The engine's own notion of a target that is no window. */
+function isGlobal(target: string): boolean {
+  return target.toLowerCase() === "desktop" || target.startsWith("display:")
 }
 
-// `unverifiable` is what every send reports until read-backs exist, so it does not stop a cell.
-const NOT_HELD: ReadonlySet<ActionReport["effect"]> = new Set(["partial", "suspected_noop", "refused"])
-
-function evidence(toolCallId: string, reports: readonly ActionReport[]) {
-  return {
-    toolCallId,
-    report: reports.at(-1) ?? null,
-    reports,
-    auditIds: reports.flatMap((report) => report.auditIds ?? []),
-  }
-}
-
-/** Error receipts carry freshness, not screen contents. Read explicitly for the full observation. */
-function stopObservation(value: unknown): { readonly generation: number } | null {
-  if (!value || typeof value !== "object" || !("generation" in value)) return null
-  const { generation } = value
-  return typeof generation === "number" && Number.isSafeInteger(generation) && generation >= 0 ? { generation } : null
-}
-
-export class ComputerCellStopped extends Error {
-  readonly code = "COMPUTER_CELL_STOPPED"
-  readonly stop: CellStop
-  readonly step: number
-  readonly report: ActionReport
-  readonly observation: Pick<Observation, "generation"> | null
-  readonly toolCallId: string
-  readonly reports: readonly ActionReport[]
-  readonly auditIds: string[]
-
-  constructor(step: number, reply: ActionReply, receipt: ReturnType<typeof evidence>) {
-    super(`Computer cell stopped at step ${step}`)
-    this.name = "ComputerCellStopped"
-    this.step = step
-    this.stop = { step, effect: reply.report.effect }
-    this.report = reply.report
-    this.observation = stopObservation(reply.observation)
-    this.toolCallId = receipt.toolCallId
-    this.reports = receipt.reports
-    this.auditIds = receipt.auditIds
-  }
+function isWindowGone(cause: unknown): boolean {
+  return cause instanceof EngineRefusal && cause.code === "WindowNotFound"
 }
 
 export function createComputerSdk(
   engine: ComputerEngine,
-  { callBudget = 20_000, readOnly = false }: SessionOptions = {},
+  { callBudget = 20_000, readOnly = false, latch = new InputLatch() }: SessionOptions = {},
 ) {
   if (engine.backend !== "fake" && engine.backend !== "child") invalidArguments("A child or fake engine is required")
   if (!Number.isSafeInteger(callBudget) || callBudget < 0) invalidArguments("Invalid call budget")
@@ -91,12 +49,20 @@ export function createComputerSdk(
   const context = new VisibleContext()
   const handles = new TurnHandles()
 
+  /** The window `step` names itself or by a handle or a ref. Null for the desktop, and for what this side does not know. */
+  function windowOf(step: ComputerStep): string | null {
+    const ref = refOf(step)
+    const target = ref === undefined && "target" in step.params ? step.params.target : context.windowOf(ref)
+    return typeof target !== "string" || isGlobal(target) ? null : handles.windowOf(target)
+  }
+
   /** Sends a step with nothing in it that the caller's context has lost or its turn has ended. */
   async function request(
     step: ComputerStep,
     signal: AbortSignal | undefined,
     onAppCall: (call: AppCall) => void,
   ): Promise<StepResult | ActionReply> {
+    if (isInput(step.method)) latch.assertOpen(engine)
     const ref = refOf(step)
     if (ref !== undefined && !context.shows(ref)) throw new StaleRefError(ref)
     if ("target" in step.params && typeof step.params.target === "string") handles.assertUsable(step.params.target)
@@ -158,20 +124,25 @@ export function createComputerSdk(
     const values: StepResult[] = []
     const appCalls: (AppCall & { readonly index: number })[] = []
     let sent = 0
+    let window: string | null = null
     try {
       for (const step of plan) {
         const index = sent++
+        // Taken before the call: a compaction or the turn's end during it forgets refs and handles.
+        window = windowOf(step)
         const reply = await request(step, signal, (call) => appCalls.push({ ...call, index }))
-        if (step.method !== "click" && step.method !== "typeText") {
+        if (!isInput(step.method)) {
           if (reply && "report" in reply) throw new TypeError("Unexpected action reply")
           values.push(reply)
+          if (step.method === "observe") latch.observed(window)
+          if (isAppHandle(reply)) latch.observed(reply.window.id)
           if (isAppHandle(reply) && reply.launch) reports.push(reply.launch)
           continue
         }
         const { report, observation } = reply && "report" in reply ? reply : { report: reply, observation: null }
         if (!report || !("disposition" in report)) throw new TypeError("Missing action report")
         reports.push(report)
-        if (NOT_HELD.has(report.effect) || report.disposition.delivery === "delivery_uncertain") {
+        if (stopsCell(report)) {
           throw new ComputerCellStopped(sent, { report, observation }, evidence(toolCallId, reports))
         }
         values.push(report)
@@ -181,6 +152,10 @@ export function createComputerSdk(
       const lost = appCalls.filter(({ index }) => index < first)
       return { values, stop: null, ...evidence(toolCallId, reports), ...(await giveBack(engine, lost)) }
     } catch (cause) {
+      const failed = plan[sent - 1]
+      if (failed && isInput(failed.method)) latch.close(window, cause, engine)
+      // The caller looked, and there is nothing left to send the input to again.
+      if (failed?.method === "observe" && isWindowGone(cause)) latch.observed(window)
       const released = await giveBack(engine, appCalls)
       if (cause instanceof ComputerCellStopped) throw Object.assign(cause, released)
       const host = cause && typeof cause === "object" ? cause : null

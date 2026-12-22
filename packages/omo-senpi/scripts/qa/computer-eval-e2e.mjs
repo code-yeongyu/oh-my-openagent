@@ -5,6 +5,7 @@
 //   first-cell   the first JavaScript cell and the first Python cell get the same app and the same first state
 //   compaction   a real compaction of the running session: the next observe is a full tree, an old ref is refused
 //   no-compaction  the control: without it the same observe is a diff and the same ref still works
+//   stopped-cell  14 steps in one cell, every error caught: the second is refused and the 12 after it send nothing
 //   off          /computer off ends the engine, and the next cell reaches none
 //   cancel-js, cancel-py  the run is aborted while the engine holds a request: nothing after it is sent, no engine stays
 //
@@ -182,6 +183,30 @@ print("OUT " + JSON.stringify(kept))`
 const AGAIN = `const code = (call) => call.then(() => "worked", (error) => error.code)
 const { value } = await computer.window("101").observe({ since: kept.generation })
 print("OUT " + JSON.stringify({ tree: typeof value.tree, diff: typeof value.diff, fallback: value.diffFallback ?? null, oldRef: await code(computer.ax.node(kept.ref)), oldHandle: await code(computer.window(kept.id).observe()) }))`
+// The text area takes a value; the Save button has none to set.
+const FOURTEEN = {
+  js: `const app = await computer.getApp("Notes")
+const lines = app.observation.tree.split("\\n")
+const ref = (role) => /\\[ref=([^\\]]+)/.exec(lines.find((line) => line.includes("- " + role)))[1]
+const outcome = []
+for (let step = 1; step <= 14; step += 1) {
+  const call = step === 1 ? computer.ax.setValue(ref("textarea"), "one") : step === 2 ? computer.ax.setValue(ref("button"), "two") : app.type(String(step))
+  outcome.push(await call.then(({ report }) => report.effect, (error) => error.code))
+}
+print("OUT " + JSON.stringify(outcome))`,
+  py: `import json, re
+app = computer.getApp("Notes")
+def ref(role):
+    return re.search("- " + role + r"[^\\n]*?\\[ref=([^\\]]+)", app.observation["tree"])[1]
+outcome = []
+for step in range(1, 15):
+    try:
+        call = computer.ax.set_value(ref("textarea"), "one") if step == 1 else computer.ax.set_value(ref("button"), "two") if step == 2 else app.type(str(step))
+        outcome.append(call["report"]["effect"])
+    except (computer.ComputerError, computer.ComputerCellStopped) as error:
+        outcome.append(error.code)
+print("OUT " + json.dumps(outcome))`,
+}
 const CANCEL = {
   js: `await computer.window("101").batch([{ action: "type", text: "held" }, { action: "type", text: "never" }])
 print("OUT " + JSON.stringify({ returned: true }))`,
@@ -259,6 +284,29 @@ const scenarios = {
         ["the model was offered eval", tools.includes("eval")],
         ["and no computer tool", !tools.some((name) => name.startsWith("computer"))],
         ["no engine is left after the session", outcomes.jsEngineGone && outcomes.pyEngineGone],
+      ],
+    }
+  },
+  async "stopped-cell"() {
+    const outcomes = {}
+    for (const language of ["js", "py"]) {
+      const session = openSession({ desktop: "v3-apps.json" })
+      try {
+        outcomes[language] = printed(await session.cell(language, FOURTEEN[language]))
+        outcomes[`${language}Effects`] = session.effects()
+      } finally {
+        await session.close()
+        session.remove()
+      }
+    }
+    const refused = ["confirmed", "AxUnsupported", ...Array.from({ length: 12 }, () => "ControlRequired")]
+    return {
+      detail: outcomes,
+      checks: [
+        ["the first step is confirmed, the second refused, the rest blocked", outcomes.js.join?.() === refused.join()],
+        ["both kernels got the same", JSON.stringify(outcomes.js) === JSON.stringify(outcomes.py)],
+        ["only the first step reached the desktop", outcomes.jsEffects.join() === 'ax_set node="textarea" value="one"'],
+        ["both kernels had the same effect", outcomes.jsEffects.join() === outcomes.pyEffects.join()],
       ],
     }
   },

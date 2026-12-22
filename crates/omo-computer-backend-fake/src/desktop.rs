@@ -123,6 +123,10 @@ impl Backend for FakeBackend {
         Some(self)
     }
 
+    fn ax_actor(&mut self) -> Option<&mut dyn omo_computer_core::ax::AxActor> {
+        Some(self)
+    }
+
     // --- Row 21: the scripted code identity per pid and the fake host's consent view. ---
 
     fn code_identity(&self, pid: u32) -> Option<omo_computer_core::listing::CodeIdentity> {

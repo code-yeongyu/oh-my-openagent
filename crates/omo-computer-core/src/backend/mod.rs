@@ -156,6 +156,12 @@ pub trait Backend: Send {
         None
     }
 
+    /// The accessibility writes on the reader's elements; `None` (the default) reads
+    /// `AxUnsupported{perform_unsupported}`.
+    fn ax_actor(&mut self) -> Option<&mut dyn crate::ax::AxActor> {
+        None
+    }
+
     // --- Row 21: consent bound to code identity, and the host's consent view. ---
 
     /// The signed code identity of `pid`'s executable, read without prompting. `None` is

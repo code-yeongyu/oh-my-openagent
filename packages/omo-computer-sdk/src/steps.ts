@@ -33,6 +33,11 @@ type Inputs = {
     count?: 1 | 2
     button?: NonNullable<MethodParams["click"]["button"]>
   }
+  /** Keys to the focus of a window. It never stands in for an element's action. */
+  press: { target: string; chord: string }
+  /** An element's own action over accessibility. It never falls back to a key or the pointer. */
+  "ax.perform": MethodParams["ax.perform"]
+  "ax.setValue": Pick<MethodParams["ax.setValue"], "ref" | "value">
 }
 
 export type ComputerStep = {
@@ -44,6 +49,14 @@ export type EngineStep =
   | Exclude<ComputerStep, { method: "apps.get" }>
   | { readonly method: "apps.get"; readonly params: AppsGetParams }
   | { readonly method: "apps.release"; readonly params: AppsReleaseParams }
+
+const INPUTS = ["click", "typeText", "press", "ax.perform", "ax.setValue"] as const
+export type InputMethod = (typeof INPUTS)[number]
+
+/** Whether the engine answers `method` with the report of an input it sent. */
+export function isInput(method: string): method is InputMethod {
+  return INPUTS.some((input) => input === method)
+}
 
 export function invalidArguments(reason: string): never {
   throw Object.assign(new TypeError(reason), { code: "COMPUTER_INVALID_ARGUMENTS" })
@@ -96,6 +109,12 @@ function valid(step: ComputerStep): boolean {
       return keys(params, "ref") && identifier(params.ref)
     case "typeText":
       return keys(params, "target", "text") && identifier(params.target) && typeof params.text === "string"
+    case "press":
+      return keys(params, "target", "chord") && identifier(params.target) && identifier(params.chord)
+    case "ax.perform":
+      return keys(params, "ref", "action") && identifier(params.ref) && identifier(params.action)
+    case "ax.setValue":
+      return keys(params, "ref", "value") && identifier(params.ref) && typeof params.value === "string"
     case "click":
       return (
         keys(params, "target", "x", "y", "count", "button") &&

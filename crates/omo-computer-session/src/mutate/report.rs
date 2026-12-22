@@ -5,8 +5,8 @@ use omo_computer_core::methods::Method;
 use omo_computer_core::observation::ObservationSettle;
 use omo_computer_core::params::ReportMode;
 use omo_computer_core::report::{
-    ActionReport, Delivered, Disposition, Effect, ReportContext, ReportParts, ReportRejection,
-    Timings, VerbClass,
+    ActionReport, Delivered, Effect, ReportContext, ReportParts, ReportRejection, Timings,
+    VerbClass,
 };
 use omo_computer_core::results::ExecReply;
 use omo_computer_core::untrusted::UntrustedText;
@@ -39,7 +39,7 @@ pub(super) struct Sent {
     pub(super) escalation: Option<omo_computer_core::report::Escalation>,
     pub(super) count: u32,
     pub(super) of: u32,
-    pub(super) effect: Effect,
+    pub(super) proof: super::proof::Proof,
     pub(super) settle: Option<ObservationSettle>,
     pub(super) audit_id: Option<String>,
     pub(super) warning: Option<String>,
@@ -61,12 +61,12 @@ pub(super) fn reply(
     }
     let verb = VerbClass::of(method).unwrap_or(VerbClass::Action);
     let parts = ReportParts {
-        disposition: Disposition::DELIVERED_UNVERIFIED,
+        disposition: sent.proof.disposition,
         delivered: Some(Delivered {
             count: sent.count,
             of: sent.of,
         }),
-        effect: sent.effect,
+        effect: sent.proof.effect,
         route: sent.route.into(),
         escalation: sent.escalation,
         hit: None,
@@ -82,11 +82,12 @@ pub(super) fn reply(
             ..Timings::default()
         }),
         settle: sent.settle,
-        evidence: Vec::new(),
+        evidence: sent.proof.evidence,
         observation: UntrustedText,
         paused: sent.paused,
         session: sent.session,
         target: sent.target,
+        cell_stop: None,
     };
     ActionReport::new(ReportContext::new(verb, None), parts).map(|report| ExecReply(Some(report)))
 }
