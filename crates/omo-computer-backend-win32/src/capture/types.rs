@@ -32,7 +32,7 @@ pub struct WindowFacts {
 /// Why one OS capture call produced no frame.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum CaptureFault {
-    /// WGC has no item for this target, or no device to draw it with.
+    /// WGC has no item for this target (a tool window never has one), or no device to draw with.
     ItemUnavailable,
     /// The call answered with no image.
     NullFrame,
