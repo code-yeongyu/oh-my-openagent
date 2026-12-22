@@ -408,6 +408,7 @@ const faults = {
       "escapeOutranksInput",
       "input",
     ],
+    ['  if (pending === "escape") return\n', "", "observedEscapeIsFinal", "observe"],
   ],
   "computer-eval-admission-replay": [
     [

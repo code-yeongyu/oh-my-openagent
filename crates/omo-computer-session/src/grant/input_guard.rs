@@ -112,11 +112,15 @@ impl Control {
         self.lease.is_some() && self.input_guard.is_some()
     }
 
-    /// Records why the guard wants the lease ended. Escape outranks a key seen beside it.
+    /// Records why the guard wants the lease ended. Once that is Escape nothing replaces it: a
+    /// call can observe more than once before the lease ends.
     pub(crate) fn observe_guard(&mut self) {
         let (Some(lease), Some(guard)) = (self.lease.as_mut(), self.input_guard.as_mut()) else {
             return;
         };
+        if lease.guard_end == Some(LeaseEnd::Escape) {
+            return;
+        }
         loop {
             match guard.poll() {
                 Ok(None) => return,

@@ -134,3 +134,40 @@ fn escape_during_typing_stops_the_rest_of_the_text() {
         .expect("the typed prefix");
     assert!(text.ends_with("\"abc\""), "{text}");
 }
+
+#[test]
+fn a_key_after_escape_during_typing_does_not_replace_the_escape() {
+    // The typing interrupt reads the Escape; the poll after the backend returns reads the key.
+    let mut rig = Rig::scripted(json!({
+        "typing_unit_ms": 100,
+        "input_tap_timeline": [{"t_ms":250,"kind":"escape"},{"t_ms":260,"kind":"key"}]
+    }));
+    rig.s.control_acquire().expect("lease");
+    let typed = rig
+        .s
+        .type_text(params(json!({"target":"desktop","text":"abcdefgh"})));
+    assert!(!rig.s.holds_lease());
+    let ended = rig.ended();
+    let mut rig = rig.next_cell("after");
+    let next = reason(&visit(&mut rig.s));
+    assert_eq!(
+        (ended, reason(&typed)),
+        (Some(LeaseEnd::Escape), STOPPED),
+        "the next foreground call answered {next:?}"
+    );
+    assert!(rig.s.consent().is_foreground_stopped());
+    assert_eq!(reason(&rig.s.control_acquire()), STOPPED);
+    assert_eq!(rig.count("presence show"), 1, "not taken again");
+}
+
+#[test]
+fn a_guard_lost_after_an_observed_escape_still_ends_as_escape() {
+    let mut rig = Rig::scripted(json!({"input_tap_timeline":[{"t_ms":10,"kind":"escape"}]}));
+    rig.s.control_acquire().expect("lease");
+    rig.fake.clock().advance(20);
+    rig.s.funnel.control.observe_guard();
+    rig.lost.store(true, Ordering::SeqCst);
+    assert!(!rig.s.holds_lease());
+    assert_eq!(rig.ended(), Some(LeaseEnd::Escape));
+    assert!(rig.s.consent().is_foreground_stopped());
+}

@@ -444,7 +444,8 @@
         "crates/omo-computer-session/src/grant/input_guard_tests.rs",
         "crates/omo-computer-session/src/grant/input_guard_call_tests.rs",
         "crates/omo-computer-session/src/grant/origin.rs",
-        "crates/omo-computer-session/src/grant/state.rs"
+        "crates/omo-computer-session/src/grant/state.rs",
+        "crates/omo-computer-session/src/intervention/send.rs"
       ],
       "description": "Foreground lease input guard: Escape, untagged and engine-tagged input, yield and hold, guard loss, lease end and single restore"
     },
