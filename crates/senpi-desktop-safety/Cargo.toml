@@ -18,6 +18,7 @@ thiserror.workspace = true
 test-support = []
 
 [dev-dependencies]
+proptest.workspace = true
 tokio = { workspace = true, features = ["macros", "time"] }
 senpi-desktop-backend-fake = { path = "../senpi-desktop-backend-fake" }
 
