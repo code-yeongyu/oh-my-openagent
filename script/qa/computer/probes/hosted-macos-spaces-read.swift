@@ -54,6 +54,19 @@ func spacesRead(_ windows: [UInt32]) -> [String: Any] {
   return result
 }
 
+/// Brings the process forward with this window through the window server, as a click on it would.
+func frontProcess(_ pid: pid_t, _ window: UInt32) -> [String: Any] {
+  typealias SerialOf = @convention(c) (pid_t, UnsafeMutablePointer<UInt64>) -> Int32
+  typealias SetFront = @convention(c) (UnsafePointer<UInt64>, UInt32, UInt32) -> Int32
+  guard let serialOf = dlsym(defaultHandle, "GetProcessForPID"),
+    let setFront = skyLight("_SLPSSetFrontProcessWithOptions")
+  else { return ["resolved": false] }
+  var serial: UInt64 = 0
+  guard unsafeBitCast(serialOf, to: SerialOf.self)(pid, &serial) == 0 else { return ["error": "no serial number"] }
+  // userGenerated (0x200)
+  return ["status": Int(unsafeBitCast(setFront, to: SetFront.self)(&serial, window, 0x200))]
+}
+
 /// Public oracle: whether the window server lists the window as on screen right now.
 func onScreen(_ window: UInt32) -> [String: Any] {
   guard let listed = (CGWindowListCopyWindowInfo([.optionOnScreenOnly], kCGNullWindowID) as? [[String: Any]]) else { return [:] }

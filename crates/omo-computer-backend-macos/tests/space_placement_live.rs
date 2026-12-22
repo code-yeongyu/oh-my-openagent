@@ -3,6 +3,8 @@
 //! `computer-live-macos-probe.yml` builds the fixture and runs this.
 #![cfg(target_os = "macos")]
 
+mod lease_space_visit;
+
 use std::fs::{self, File};
 use std::os::fd::AsRawFd;
 use std::path::{Path, PathBuf};

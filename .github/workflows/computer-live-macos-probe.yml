@@ -4,9 +4,9 @@ on:
   workflow_dispatch:
     inputs:
       probe:
-        description: "spaces: synthetic placement replay only; spaces-live: manual Spaces probe with sanitized TSV artifact only; space-placement: the macOS backend's Space placement on the Spaces fixture; live: existing live probe suite"
+        description: "spaces: synthetic placement replay only; spaces-live: manual Spaces probe with sanitized TSV artifact only; space-placement: the macOS backend's Space placement on the Spaces fixture; lease-space-visit: the Spaces probe, then the macOS backend's visit to another Space and back; live: existing live probe suite"
         type: choice
-        options: [live, spaces, spaces-live, space-placement]
+        options: [live, spaces, spaces-live, space-placement, lease-space-visit]
         default: live
         required: true
   pull_request:
@@ -50,13 +50,13 @@ jobs:
           test "$RUNNER_ENVIRONMENT" = github-hosted
           scratch=$(mktemp -d "$RUNNER_TEMP/p1.XXXXXX")
           trap 'rm -rf "$scratch"' EXIT
-          cp script/qa/computer/probes/hosted-macos-{spaces,spaces-grade,spaces-grade.test,live-ledger,live-ledger.test}.ts "$scratch/"
+          cp script/qa/computer/probes/hosted-macos-{spaces,spaces-grade,spaces-grade.test,spaces-safe-ledger,live-ledger,live-ledger.test}.ts "$scratch/"
           cd "$scratch"
           bun test ./hosted-macos-spaces-grade.test.ts ./hosted-macos-live-ledger.test.ts
           bun ./hosted-macos-spaces.ts | tee -a "$GITHUB_STEP_SUMMARY"
 
       - name: Probe live Spaces placement (manual opt-in, sanitized TSV artifact only)
-        if: github.event_name == 'workflow_dispatch' && inputs.probe == 'spaces-live'
+        if: github.event_name == 'workflow_dispatch' && (inputs.probe == 'spaces-live' || inputs.probe == 'lease-space-visit')
         shell: bash
         env:
           PROBE_IMAGE: ${{ matrix.os }}
@@ -94,6 +94,7 @@ jobs:
               "ax-windows-off-space",
               "ax-press-off-space",
               "space-visit-activate",
+              "space-return-activate",
             ])
             writeFileSync(output, sanitizeSpaceLedger(raw, image, link))
           ' "$out/ledger.tsv" "$safe/spaces.${PROBE_IMAGE}.tsv"
@@ -123,21 +124,28 @@ jobs:
           fi
 
       - name: Upload sanitized Spaces ledger
-        if: always() && github.event_name == 'workflow_dispatch' && inputs.probe == 'spaces-live'
+        if: always() && github.event_name == 'workflow_dispatch' && (inputs.probe == 'spaces-live' || inputs.probe == 'lease-space-visit')
         uses: actions/upload-artifact@v7
         with:
           name: hosted-macos-spaces-ledger-${{ matrix.os }}
           path: ${{ runner.temp }}/p1-spaces-live-ledger-*/spaces.${{ matrix.os }}.tsv
           if-no-files-found: error
 
-      - name: Accept the backend's Space placement (manual opt-in)
-        if: github.event_name == 'workflow_dispatch' && inputs.probe == 'space-placement'
+      # A ledger that drifted does not keep the backend from being measured.
+      - name: Accept the backend on the Spaces fixture (manual opt-in)
+        if: "!cancelled() && github.event_name == 'workflow_dispatch' && (inputs.probe == 'space-placement' || inputs.probe == 'lease-space-visit')"
         shell: bash
         env:
+          PROBE: ${{ inputs.probe }}
           PROBE_IMAGE: ${{ matrix.os }}
         run: |
           set -euo pipefail
           test "$RUNNER_ENVIRONMENT" = github-hosted
+          case "$PROBE" in
+            space-placement) live_test=a_window_behind_a_full_screen_space_is_on_another_space want=3 ;;
+            lease-space-visit) live_test=lease_space_visit::a_lease_visits_another_space_and_returns want=4 ;;
+            *) exit 1 ;;
+          esac
           toolchain=$(sed -n 's/^channel *= *"\(.*\)"/\1/p' rust-toolchain.toml)
           rustup toolchain install "$toolchain" --profile minimal --component clippy
           rustup default "$toolchain"
@@ -148,10 +156,10 @@ jobs:
           export OMO_SPACES_SCRATCH OMO_SPACES_FIXTURE="$OMO_SPACES_SCRATCH/fixture"
           probes=script/qa/computer/probes
           xcrun swiftc -j 2 -o "$OMO_SPACES_FIXTURE" "$probes"/hosted-macos-live/{accessibility,capture,output,symbols}.swift "$probes"/hosted-macos-spaces-{fixture,read}.swift
-          cargo test -p omo-computer-backend-macos --locked --test space_placement_live -- --ignored --exact --nocapture a_window_behind_a_full_screen_space_is_on_another_space 2>&1 | tee "$OMO_SPACES_SCRATCH/log"
+          cargo test -p omo-computer-backend-macos --locked --test space_placement_live -- --ignored --exact --nocapture "$live_test" 2>&1 | tee "$OMO_SPACES_SCRATCH/log"
           rows=$(grep -o 'ROW.*' "$OMO_SPACES_SCRATCH/log")
-          printf '### Space placement (%s)\n\n```text\n%s\n```\n' "$PROBE_IMAGE" "$rows" >>"$GITHUB_STEP_SUMMARY"
-          test "$(wc -l <<<"$rows")" -eq 3
+          printf '### %s (%s)\n\n```text\n%s\n```\n' "$PROBE" "$PROBE_IMAGE" "$rows" >>"$GITHUB_STEP_SUMMARY"
+          test "$(wc -l <<<"$rows")" -eq "$want"
 
       - name: Probe live accessibility, input and capture
         if: inputs.probe == 'live'
