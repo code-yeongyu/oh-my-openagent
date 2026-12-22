@@ -15,12 +15,6 @@ use crate::capture::os::cf::{self, cf_string, CfRef, Owned};
 /// `kAXMenuItemModifierNone`: Command and nothing else.
 const COMMAND_ALONE: i64 = 0;
 
-/// Whether macOS lets this process use accessibility. Never prompts.
-pub(crate) fn granted() -> bool {
-    // SAFETY: plain call.
-    unsafe { ffi::AXIsProcessTrusted() }
-}
-
 impl Server {
     /// `AXWindows` of `pid`, each entry with its own role and window number.
     pub(crate) fn app_windows(&mut self, pid: u32, slice_ms: u64) -> AppWindows {

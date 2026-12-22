@@ -10,12 +10,14 @@ use omo_computer_core::listing::Placement;
 
 use super::menu::{self, Item};
 use super::seam::{AppWindows, Bundle, Desk};
-use crate::ax::os::{app, Server};
+use crate::ax::os::Server;
 use crate::ax::seam::{AxServer, AxStatus, Element};
 use crate::ax::windows;
 use crate::capture::os::{listing, Os};
 use crate::capture::placement;
 use crate::capture::types::CgWindow;
+use crate::guard::os::WindowServer;
+use crate::guard::seam::TapServer;
 
 const REREAD: Duration = Duration::from_millis(20);
 
@@ -50,7 +52,7 @@ impl Desk for MacDesk<'_> {
     }
 
     fn accessibility_granted(&mut self) -> bool {
-        app::granted()
+        WindowServer.is_trusted()
     }
 
     fn installed(&mut self, id: &str) -> Vec<Bundle> {

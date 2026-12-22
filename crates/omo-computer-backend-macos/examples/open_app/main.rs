@@ -1,5 +1,5 @@
 //! Opens an application or its window in the background, for the live check
-//! `script/qa/computer/probes/hosted-macos-app-open.ts`. The backend is not registered yet.
+//! `script/qa/computer/probes/hosted-macos-app-open.ts`, without an engine around it.
 //!
 //! `open_app console` checks this login session and does nothing else; `open_app open <target>`
 //! opens; `open_app close-windows <target>` closes the application's windows, for the setup;
@@ -14,6 +14,7 @@ mod console;
 #[cfg(target_os = "macos")]
 fn main() -> Result<(), String> {
     use omo_computer_backend_macos::ax::os::Server;
+    use omo_computer_backend_macos::guard::GuardView;
 
     let is = |name: &str, value: &str| std::env::var(name).as_deref() == Ok(value);
     if !is("RUNNER_ENVIRONMENT", "github-hosted") && !is("OMO_COMPUTER_QA_SESSION", "1") {
@@ -22,7 +23,7 @@ fn main() -> Result<(), String> {
     console::held()?;
     let args: Vec<String> = std::env::args().skip(1).collect();
     let args: Vec<&str> = args.iter().map(String::as_str).collect();
-    let mut server = Server::open();
+    let mut server = Server::open(GuardView::default());
     let answer = match args.as_slice() {
         ["console"] => serde_json::json!({ "console": true }),
         ["open", target] => live::open(&mut server, target)?,
