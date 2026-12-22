@@ -26,11 +26,11 @@ function extractInstanceId(info: HostReply | undefined): string | undefined {
  * callers that need both (e.g. same-generation session absence proof, #17632) read them atomically
  * from the exact same daemon connection without a generation-handoff race in between.
  */
-export async function askHostWithIdentity(
+async function askHostRaw(
   socket: string,
   request: HostReply,
   timeoutMs: number,
-  options: { readonly keyRoot?: string; readonly agentDir?: string } = {},
+  options: { readonly keyRoot?: string; readonly agentDir?: string; readonly readIdentity?: boolean } = {},
 ): Promise<HostReplyWithIdentity | undefined> {
   const transport = await resolveRpcSocketTransport(socket)
   if (transport === undefined) return undefined
@@ -50,7 +50,7 @@ export async function askHostWithIdentity(
           const instanceId = extractInstanceId(info)
           return { reply: info, ...(instanceId === undefined ? {} : { instanceId }) }
         }
-      } else if (request.type !== "get_protocol_info") {
+      } else if (options.readIdentity === true && request.type !== "get_protocol_info") {
         info = await send({ type: "get_protocol_info", observe: true })
       }
       const reply = await send(request)
@@ -63,6 +63,15 @@ export async function askHostWithIdentity(
     if (error instanceof RpcIdentityError) throw error
     return undefined
   }
+}
+
+export async function askHostWithIdentity(
+  socket: string,
+  request: HostReply,
+  timeoutMs: number,
+  options: { readonly keyRoot?: string; readonly agentDir?: string } = {},
+): Promise<HostReplyWithIdentity | undefined> {
+  return askHostRaw(socket, request, timeoutMs, { ...options, readIdentity: true })
 }
 
 /**
@@ -78,7 +87,7 @@ export async function askHost(
   timeoutMs: number,
   options: { readonly keyRoot?: string; readonly agentDir?: string } = {},
 ): Promise<HostReply | undefined> {
-  return (await askHostWithIdentity(socket, request, timeoutMs, options))?.reply
+  return (await askHostRaw(socket, request, timeoutMs, options))?.reply
 }
 
 export function isRecord(value: unknown): value is HostReply {
