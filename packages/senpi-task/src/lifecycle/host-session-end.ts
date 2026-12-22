@@ -4,7 +4,12 @@ import type { TaskRecord } from "../state"
 import { stopOwnerKey } from "../state/run-fence"
 import type { TaskRecordStore } from "../store"
 import type { LifecycleContext } from "./context"
-import { isHostSessionRecord, type HostSessionEnd, type HostSessionRecord } from "./host-session"
+import {
+  isHostSessionRecord,
+  type HostSessionEnd,
+  type HostSessionLivenessReport,
+  type HostSessionRecord,
+} from "./host-session"
 import { closeHostSession, type HostSessionCloseOutcome } from "./host-session-close"
 
 /**
@@ -125,23 +130,34 @@ async function runPass(
     )
   }
   const first = await listing(context, record)
-  if (first !== "gone") return first === "live" ? close() : { kind: "not_ended", reason: "host_unknown" }
+  if (first.liveness !== "gone")
+    return first.liveness === "live" ? close() : { kind: "not_ended", reason: "host_unknown" }
   const view = context.hostGenerationView
   if (view === undefined) return { kind: "ended", via: "not_listed" }
   if (await view.parkedEntryPresent(record.host_session)) return close()
+  // Same-connection proof (#17632): when the daemon that answered list_sessions proved on that
+  // same connection that it IS this record's own generation, the session is definitively absent
+  // on its owning generation rather than hidden on a draining predecessor.
+  if (first.servingInstanceId !== undefined && first.servingInstanceId === record.host_session.instance_id) {
+    if (!canSend()) return { kind: "not_ended", reason: "owner_changed" }
+    return { kind: "ended", via: "not_listed" }
+  }
   if (await view.generationPresent(record.host_session))
     return { kind: "not_ended", reason: "generation_cannot_cancel" }
   const second = await listing(context, record)
-  if (second === "live") return close()
-  if (second === "unknown") return { kind: "not_ended", reason: "host_unknown" }
+  if (second.liveness === "live") return close()
+  if (second.liveness === "unknown") return { kind: "not_ended", reason: "host_unknown" }
   if (!canSend()) return { kind: "not_ended", reason: "owner_changed" }
   recordGenerationExited(context, record)
   return { kind: "ended", via: "generation_exited" }
 }
 
-async function listing(context: LifecycleContext, record: HostSessionRecord): Promise<"live" | "gone" | "unknown"> {
+async function listing(context: LifecycleContext, record: HostSessionRecord): Promise<HostSessionLivenessReport> {
   context.hostSessionProbe.refresh(record.host_session.socket)
-  return context.hostSessionProbe.sessionLiveness(record.host_session)
+  if (context.hostSessionProbe.sessionLivenessWithHost !== undefined) {
+    return context.hostSessionProbe.sessionLivenessWithHost(record.host_session)
+  }
+  return { liveness: await context.hostSessionProbe.sessionLiveness(record.host_session) }
 }
 
 function fromClose(outcome: HostSessionCloseOutcome): HostSessionEnd {
