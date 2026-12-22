@@ -1,8 +1,8 @@
 import { readFile, realpath, stat, unlink, writeFile } from "node:fs/promises"
 import { isAbsolute, join, resolve } from "node:path"
-import { isPlainRecord } from "@oh-my-opencode/utils"
 import { userHomeDir } from "@oh-my-opencode/utils/home-directory"
 
+import { isPlainRecord } from "./codex-cache-fs"
 import { writeFileAtomic } from "./codex-config-atomic-write"
 
 type Env = { readonly [key: string]: string | undefined }
