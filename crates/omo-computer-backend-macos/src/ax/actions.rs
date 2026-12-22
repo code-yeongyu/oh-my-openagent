@@ -7,14 +7,18 @@ use omo_computer_core::ax::{AxHandle, Slice, SLICE_MS};
 use omo_computer_core::backend::{BackendResult, Delivered, Refusal, Semantic};
 use omo_computer_core::error::{EngineCode, Reason};
 
+use super::popups;
 use super::reader::MacAx;
 use super::seam::{AxServer, AxStatus, AxValue, Element};
 
-const ONE: Delivered = Delivered { count: 1, of: 1 };
+pub(super) const ONE: Delivered = Delivered { count: 1, of: 1 };
+
+/// The rungs of a press.
+pub(super) const PRESS: &[&str] = &["AXPress", "AXConfirm", "AXPick"];
 
 fn ladder(semantic: &str) -> Option<&'static [&'static str]> {
     Some(match semantic {
-        "press" => &["AXPress", "AXConfirm", "AXPick"],
+        "press" => PRESS,
         "confirm" => &["AXConfirm"],
         "cancel" => &["AXCancel"],
         "showMenu" => &["AXShowMenu"],
@@ -24,7 +28,7 @@ fn ladder(semantic: &str) -> Option<&'static [&'static str]> {
     })
 }
 
-fn unsupported() -> Refusal {
+pub(super) fn unsupported() -> Refusal {
     Refusal::new(EngineCode::AxUnsupported, Reason::PerformUnsupported)
 }
 
@@ -66,28 +70,52 @@ impl<S: AxServer> MacAx<S> {
             return status(self.server.set(element, "AXFocused", AxValue::Bool(true)));
         }
         let rungs = ladder(&action.0).ok_or_else(unsupported)?;
+        status(self.climb(element, rungs))
+    }
+
+    /// Performs the first of `rungs` the element supports.
+    pub(super) fn climb(&mut self, element: Element, rungs: &[&str]) -> AxStatus {
         for rung in rungs {
             match self.server.perform(element, rung) {
                 AxStatus::Unsupported => {}
-                other => return status(other),
+                other => return other,
             }
         }
-        Err(unsupported())
+        AxStatus::Unsupported
     }
 
-    /// `setValue`: writes `AXValue` and confirms it by reading it back.
+    /// Whether `element` reads back as `value`.
+    pub(super) fn shows(&mut self, element: Element, value: &str) -> bool {
+        matches!(
+            self.server.read(element, SLICE_MS),
+            Slice::Read(Some(read)) if read.value.as_deref() == Some(value)
+        )
+    }
+
+    /// `setValue`: chooses a popup button's option by title; on any other control writes
+    /// `AXValue` and confirms it by reading it back.
     ///
     /// # Errors
-    /// As [`Self::perform`]; `AxUnconfirmed` when the read-back differs.
+    /// As [`Self::perform`]; `AxUnconfirmed` when the read-back differs; `AmbiguousTarget` or
+    /// `InvalidTarget` when the text does not name one enabled option of a popup button.
     pub fn set_value(&mut self, handle: AxHandle, text: &str) -> BackendResult<Delivered> {
         let element = self.acting(handle)?;
+        match self.server.read(element, SLICE_MS) {
+            Slice::Read(Some(read)) if read.role == popups::ROLE => {
+                return self.choose_option(element, &read, text);
+            }
+            Slice::Read(Some(_)) => {}
+            Slice::Read(None) => return Err(Refusal::bare(EngineCode::StaleRef)),
+            Slice::Hung => return Err(Refusal::bare(EngineCode::AxFailed)),
+        }
         status(
             self.server
                 .set(element, "AXValue", AxValue::Text(text.to_owned())),
         )?;
-        match self.server.read(element, SLICE_MS) {
-            Slice::Read(Some(read)) if read.value.as_deref() == Some(text) => Ok(ONE),
-            _ => Err(Refusal::bare(EngineCode::AxUnconfirmed)),
+        if self.shows(element, text) {
+            Ok(ONE)
+        } else {
+            Err(Refusal::bare(EngineCode::AxUnconfirmed))
         }
     }
 

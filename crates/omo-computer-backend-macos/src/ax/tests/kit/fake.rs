@@ -3,6 +3,7 @@
 
 use std::collections::{BTreeMap, VecDeque};
 
+use super::popup::FakePopup;
 use crate::ax::seam::{Attributes, AxValue, Element, Listed, Notified, WindowOwner};
 
 /// The private token route: `calls` counts every use of it.
@@ -60,6 +61,11 @@ pub struct FakeAx {
     pub token: Option<FakeToken>,
     /// `AXWindows` answers this instead of the window it was asked for.
     pub listed: Option<Listed>,
+    pub popup: Option<FakePopup>,
+    /// Elements whose read never answers inside its slice.
+    pub hung: Vec<Element>,
+    /// Elements whose actions fail although the app may have run them.
+    pub failing: Vec<Element>,
 }
 
 pub fn node(role: &str) -> Attributes {

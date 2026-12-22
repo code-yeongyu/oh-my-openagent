@@ -12,6 +12,7 @@ pub mod chromium;
 pub mod handles;
 pub mod menus;
 pub mod notifications;
+pub mod popups;
 pub mod reader;
 pub mod registration;
 pub mod seam;

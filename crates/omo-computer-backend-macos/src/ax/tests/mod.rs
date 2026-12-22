@@ -3,6 +3,7 @@
 mod actions;
 mod interrupted;
 pub(crate) mod kit;
+mod popups;
 mod reads;
 mod refs;
 mod registration;
