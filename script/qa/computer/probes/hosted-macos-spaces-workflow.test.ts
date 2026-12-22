@@ -123,8 +123,12 @@ test("versioned measured baselines parse alike on LF and CRLF checkouts", () => 
     expect(parseLedger(baseline, SPACE_ROWS)).toEqual(rows)
     expect(parseLedger(normalized.replaceAll("\n", "\r\n"), SPACE_ROWS)).toEqual(rows)
     expect(rows).toHaveLength(SPACE_ROWS.length)
+    // No hosted run has reached the desktop the return starts from, so its row claims nothing yet.
+    const unmeasured = rows.filter((row) => row.verdict === "UNMEASURED")
+    expect(unmeasured.map((row) => row.question)).toEqual(["space-return-activate"])
+    const measured = rows.filter((row) => row.verdict !== "UNMEASURED")
     expect(
-      rows.every(
+      measured.every(
         (row) =>
           row.image === image &&
           row.evidence.startsWith("MEASURED_") &&
