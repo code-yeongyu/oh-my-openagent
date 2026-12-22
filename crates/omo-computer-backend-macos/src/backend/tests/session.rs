@@ -65,7 +65,13 @@ fn leased() -> (Session, Mac, TempDir) {
 fn without_the_hosts_consent_nothing_is_admitted() {
     let (mut session, mac, _home) = session(None);
     session.control_grant(params(json!({"reason": "test"})));
-    session.control_acquire().expect_err("read-only");
+    let lease = session.control_acquire().expect_err("read-only");
+    assert_eq!(lease.refusal.code.wire(), "ControlRequired");
+    let target = WINDOW.to_string();
+    let frame = session.capture_frame(&target, true, None).expect("a read");
+    let click = json!({"target": target, "x": 50, "y": 100, "frameId": frame.frame_id});
+    let input = session.click(params(click)).expect_err("read-only");
+    assert_eq!(input.refusal.code.wire(), "StopPathUnavailable");
     assert!(mac.marks().is_empty());
 }
 
