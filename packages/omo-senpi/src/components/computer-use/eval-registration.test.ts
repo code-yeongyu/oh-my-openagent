@@ -5,6 +5,7 @@ import type { ComputerHostContext } from "@oh-my-opencode/senpi-desktop-tool/reg
 import { FakeExtensionAPI } from "../../../test-support/fake-extension-api"
 import type { ComputerEvalAdmission } from "./eval-binding"
 import { bindingOf, HOST_CONTEXT, host, scope } from "./eval-binding.test-support"
+import type { EvalHost } from "./eval-engine"
 import { registerComputerEval } from "./eval-registration"
 import { hostLifecycleSource } from "./registration-support"
 
@@ -29,7 +30,7 @@ async function registered(
       const actual = await import("./runtime")
       return {
         ...actual,
-        createComputerEvalRuntime: (_settings: unknown, warnUser: (message: string) => void) => ({
+        createComputerEvalRuntime: (_settings: unknown, { warnUser }: EvalHost) => ({
           async dispatch(id: string) {
             seen.push(`dispatch ${id}`)
             whileRunning(warnUser)

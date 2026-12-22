@@ -76,7 +76,12 @@ fn a_cancel_between_two_events_releases_what_is_down() {
     ends.join().expect("cancelled");
     assert_eq!(reason(&reply), CANCELLED);
     assert_eq!(delivered(&reply.expect_err("cancelled")), Some((2, 5)));
-    assert_eq!(rig.count("released key \"shift\""), 1);
+    let sent = rig.sink.lines();
+    let ups = sent
+        .iter()
+        .filter(|line| line.ends_with("key \"shift\" down=false"));
+    assert_eq!(ups.count(), 1);
+    assert_eq!(rig.count("released key"), 0, "nothing was left to release");
     assert!(!rig.s.holds_lease());
     assert_eq!(rig.count("presence hide"), 1);
 }

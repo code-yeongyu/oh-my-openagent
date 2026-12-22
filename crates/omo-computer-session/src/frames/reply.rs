@@ -5,7 +5,7 @@
 use omo_computer_core::backend::Refusal;
 use omo_computer_core::error::EngineCode;
 use omo_computer_core::frame::Delivery;
-use omo_computer_core::observation::{Frame, FrameArtifact, ImageMime};
+use omo_computer_core::observation::{Frame, FrameArtifact, FrameImage, ImageMime, ImageWithheld};
 use omo_computer_core::params::ReportMode;
 use omo_computer_core::results::{CaptureMode, CaptureReply, LegacyFrame};
 use omo_computer_core::untrusted::UntrustedText;
@@ -93,23 +93,28 @@ impl Session {
         &mut self,
         mode: ReportMode,
         frame: CapturedFrame,
-        delivery: Delivery,
+        delivery: Result<Delivery, ImageWithheld>,
     ) -> Result<CaptureReply, Refusal> {
+        let image_withheld = delivery.as_ref().err().copied();
         let (inline, mime, written) = match delivery {
-            Delivery::InlinePng(png) => (Some(png), ImageMime::Png, None),
-            Delivery::InlineJpeg(jpeg) => (Some(jpeg), ImageMime::Jpeg, None),
-            Delivery::Artifact(png) => (None, ImageMime::Png, Some(self.write_artifact(&png)?)),
+            Ok(Delivery::InlinePng(png)) => (Some(png), ImageMime::Png, None),
+            Ok(Delivery::InlineJpeg(jpeg)) => (Some(jpeg), ImageMime::Jpeg, None),
+            Ok(Delivery::Artifact(png)) => (None, ImageMime::Png, Some(self.write_artifact(&png)?)),
+            Err(_) => (None, ImageMime::Png, None),
         };
+        let data = inline.as_deref().map(base64);
         let CapturedFrame {
             frame_id,
             target,
             bytes,
+            source: (source_width, source_height),
             cursor,
             occluders_visible,
             ..
         } = frame;
         let occluders_visible = occluders_visible.filter(|visible| *visible);
         let (width, height) = (bytes.width, bytes.height);
+        let scale = f64::from(width) / f64::from(source_width);
         Ok(match mode {
             ReportMode::Null => CaptureReply::Legacy(Box::new(LegacyFrame {
                 mode: if written.is_some() {
@@ -117,17 +122,17 @@ impl Session {
                 } else {
                     CaptureMode::InlinePng
                 },
-                data: inline.as_deref().map(base64),
+                data,
                 mime_type: mime_wire(mime).to_owned(),
                 artifact_path: written.as_ref().map(|artifact| artifact.path.clone()),
                 width,
                 height,
-                source_width: width,
-                source_height: height,
+                source_width,
+                source_height,
                 coordinate_width: width,
                 coordinate_height: height,
                 region: None,
-                scale: 1.0,
+                scale,
                 target,
                 frame_id,
                 note: written.as_ref().map(|_| OVER_BUDGET_NOTE.to_owned()),
@@ -140,8 +145,10 @@ impl Session {
                 height,
                 coordinate_width: width,
                 coordinate_height: height,
-                scale: 1.0,
+                scale,
                 cursor,
+                image: data.map(|data| FrameImage { mime, data }),
+                image_withheld,
                 path: written.as_ref().map(|artifact| artifact.path.clone()),
                 artifact: written.map(|artifact| FrameArtifact {
                     digest: artifact.digest,
@@ -207,11 +214,16 @@ mod occluder_tests {
             target: "101".to_owned(),
             geometry: FrameGeometry::pixels_only("no_logical_geometry", 4, 2, 0),
             bytes,
+            source: (4, 2),
             cursor: CursorMode::None,
             route: Some(route),
             occluders_visible: Some(occluders_visible),
         };
-        match session.capture_reply(ReportMode::Object, frame, Delivery::InlinePng(Vec::new())) {
+        match session.capture_reply(
+            ReportMode::Object,
+            frame,
+            Ok(Delivery::InlinePng(Vec::new())),
+        ) {
             Ok(CaptureReply::Object(frame)) => serde_json::to_value(*frame).expect("serializes"),
             other => panic!("an object reply, got {other:?}"),
         }

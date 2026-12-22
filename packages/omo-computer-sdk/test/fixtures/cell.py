@@ -1,16 +1,22 @@
 """The cells of cells.ts for the Python kernel. stdio carries the source it installs and its calls."""
 
+import contextlib
+import io
 import json
 import re
 import sys
 
 
 def binding(name, input):
-    print(json.dumps({"input": input}), flush=True)
+    print(json.dumps({"input": input}), file=sys.__stdout__, flush=True)
     return json.loads(sys.stdin.readline())
 
 
-scope = {"tool": {"__eval_binding__": binding}}
+def display(image):
+    print(json.dumps({"shown": image}), file=sys.__stdout__, flush=True)
+
+
+scope = {"tool": {"__eval_binding__": binding}, "display": display}
 exec(json.loads(sys.stdin.readline()), scope)
 computer = scope["computer"]
 
@@ -126,6 +132,78 @@ def lost():
     window.observe()
     window.type("after a look")
     return outcome
+
+
+def strokes():
+    window = computer.window("101")
+    window.screenshot()
+    start, end = {"x": 10, "y": 10}, {"x": 50, "y": 60}
+    receipts = [
+        window.scroll(10, 20, 0, 80),
+        window.drag(start, end, button="right"),
+        window.batch(
+            [
+                {"action": "scroll", "x": 10, "y": 20, "dx": -40, "dy": 0},
+                {"action": "drag", "from": start, "to": end},
+            ]
+        ),
+    ]
+    return [receipt["reports"] for receipt in receipts]
+
+
+def unaimed():
+    window = computer.window("101")
+    return [
+        failed(lambda: window.scroll(10, 20, 0, 80)),
+        failed(lambda: window.drag({"x": 10, "y": 10}, {"x": 50, "y": 60})),
+    ]
+
+
+def scrolled():
+    window = computer.window("101")
+    window.screenshot()
+    return failed(lambda: window.scroll(10, 20, 0, 80))
+
+
+def dragged():
+    window = computer.window("101")
+    window.screenshot()
+    return [
+        failed(lambda: window.drag({"x": 10, "y": 10}, {"x": 50, "y": 60})),
+        failed(lambda: window.type("next")),
+    ]
+
+
+def pictured():
+    window = computer.window("101")
+    shot = window.screenshot()
+    window.click(200, 150)
+    return [shot, window.batch([{"action": "screenshot"}, {**typed("typed"), "include_screenshot": True}])]
+
+
+def secondDisplay():
+    return computer.window("display:2").screenshot()["value"]
+
+
+def unshown():
+    window = computer.window("101")
+    code = failed(lambda: window.screenshot())["code"]
+    receipt = window.batch([{**typed("typed"), "include_screenshot": True}])
+    return [code, len(receipt["reports"]), receipt["pictureFailure"]["code"]]
+
+
+def waited():
+    window = computer.window("101")
+    window.type("search")
+    value = window.observe(settle={"quietMs": 300, "timeoutMs": 5000})["value"]
+    return [value["settle"], value["generation"]]
+
+
+def source():
+    printed = io.StringIO()
+    with contextlib.redirect_stdout(printed):
+        exec(sys.argv[2], {"computer": computer})
+    return printed.getvalue()
 
 
 def cancelledInput():

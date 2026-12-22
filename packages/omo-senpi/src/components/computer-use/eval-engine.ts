@@ -10,12 +10,27 @@ import {
   NOT_SENT,
 } from "@oh-my-opencode/omo-computer-sdk"
 import { createComputerTools, failedReceipt } from "@oh-my-opencode/omo-computer-tool"
+import { type ComputerModel, usesCoordinateSafeImageSizing } from "@oh-my-opencode/senpi-desktop-tool"
 import type { ComputerSettings } from "@oh-my-opencode/senpi-desktop-tool/registration"
 
 import { type CellLifetimes, DesktopUsers } from "./desktop-users"
 
 /** What one binding call may return, less the bridge's own envelope: it refuses more, and the receipt with it. */
 const MAX_RESULT_BYTES = 1024 * 1024 - 4096
+
+/** The largest frame in whose pixels a model still aims well when a provider scales what it is shown. */
+const COORDINATE_SAFE = { maxWidth: 1280, maxHeight: 896 } as const
+
+/** How large a frame the model may be shown: the user's caps, and tighter ones for a model that needs them. */
+function captureCaps(settings: ComputerSettings, model: ComputerModel | undefined) {
+  const { maxWidth, maxHeight, screenshotMaxBytes: maxBytes } = settings
+  if (!usesCoordinateSafeImageSizing(model)) return { maxWidth, maxHeight, maxBytes }
+  return {
+    maxWidth: Math.min(maxWidth, COORDINATE_SAFE.maxWidth),
+    maxHeight: Math.min(maxHeight, COORDINATE_SAFE.maxHeight),
+    maxBytes,
+  }
+}
 
 interface EvalSession {
   readonly engine: ChildEngine
@@ -69,17 +84,26 @@ function launchOptions(
 
 /** Whether the call may have left a lease behind: it says so, or it failed and cannot rule it out. */
 function mayUseForeground(receipt: Awaited<ReturnType<EvalSession["tools"]["dispatch"]>>): boolean {
-  return "failure" in receipt || receipt.reports.some(({ route }) => route === "foreground_hid")
+  if ("failure" in receipt) return true
+  // A picture is a read, and carries no reports.
+  return "reports" in receipt && receipt.reports.some(({ route }) => route === "foreground_hid")
+}
+
+/** What the computer needs of its Senpi session. */
+export interface EvalHost {
+  /** The model of the session now. The user can change it between two calls. */
+  readonly model: () => ComputerModel | undefined
+  /** Gets what the user has to know when no call is left to answer. */
+  readonly warnUser: (message: string) => void
 }
 
 /**
  * The computer of one Senpi session: at most one engine process, started by the first call that needs it. A call that
- * is cancelled while it starts the engine takes the process with it. `warnUser` gets what the user has to know when no
- * call is left to answer.
+ * is cancelled while it starts the engine takes the process with it.
  */
 export function createComputerEvalRuntime(
   settings: ComputerSettings,
-  warnUser: (message: string) => void,
+  { model, warnUser }: EvalHost,
   launch: typeof launchEngine = launchEngine,
 ) {
   let current: EvalSession | undefined
@@ -107,7 +131,12 @@ export function createComputerEvalRuntime(
     const engine = await launch(launchOptions(settings, enginePath, signal, warnUser)).catch((error: unknown) => {
       throw namingTheSetting(error, enginePath)
     })
-    const session = { engine, tools: createComputerTools(engine, { maxResultBytes: MAX_RESULT_BYTES, latch }) }
+    const tools = createComputerTools(engine, {
+      maxResultBytes: MAX_RESULT_BYTES,
+      latch,
+      captureCaps: () => captureCaps(settings, model()),
+    })
+    const session = { engine, tools }
     current = session
     void engine.exited.then(() => {
       if (current === session) current = undefined

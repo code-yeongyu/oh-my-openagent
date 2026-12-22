@@ -136,6 +136,8 @@ pub struct FakeScenario {
     pub held_keys: Vec<String>,
     /// Window ids with a childless viewport and no ambient or input-driven redraw.
     pub quiet_suspect_windows: Vec<String>,
+    /// A system whose wheel only the user's own pointer can turn.
+    pub background_wheel_refused: bool,
     pub full_access_preset: bool,
     pub target_exit: Vec<TargetExit>,
     /// Window id -> the session or hand that holds its reservation.

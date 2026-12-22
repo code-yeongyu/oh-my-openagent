@@ -38,7 +38,7 @@ describe("the desktop goes back", () => {
     let calls = 0
     const runtime = createComputerEvalRuntime(
       resolveComputerSettings({ enginePath: "/engine" }),
-      () => {},
+      { model: () => undefined, warnUser: () => {} },
       async (): Promise<ChildEngine> => ({
         backend: "child",
         pid: 1,

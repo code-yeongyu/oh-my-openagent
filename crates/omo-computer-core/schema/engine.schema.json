@@ -3854,6 +3854,27 @@
         "cursor": {
           "$ref": "#/$defs/CursorMode"
         },
+        "image": {
+          "anyOf": [
+            {
+              "$ref": "#/$defs/FrameImage"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "description": "Absent when the pixels went to `path` or are withheld."
+        },
+        "imageWithheld": {
+          "anyOf": [
+            {
+              "$ref": "#/$defs/ImageWithheld"
+            },
+            {
+              "type": "null"
+            }
+          ]
+        },
         "path": {
           "type": [
             "string",
@@ -3932,6 +3953,23 @@
         "ttlMs"
       ],
       "description": "Present only when the bytes did not ride inline (size above `limits.maxResponseBytes`)."
+    },
+    "FrameImage": {
+      "type": "object",
+      "additionalProperties": false,
+      "properties": {
+        "mime": {
+          "$ref": "#/$defs/ImageMime"
+        },
+        "data": {
+          "type": "string"
+        }
+      },
+      "required": [
+        "mime",
+        "data"
+      ],
+      "description": "The encoded pixels of a frame, base64."
     },
     "FullLiteral": {
       "type": "string",
@@ -4188,6 +4226,14 @@
         "image/png",
         "image/jpeg"
       ]
+    },
+    "ImageWithheld": {
+      "type": "string",
+      "enum": [
+        "screen_locked",
+        "secure_input"
+      ],
+      "description": "Why a captured frame carries neither its pixels nor a file of them."
     },
     "InputMode": {
       "type": "string",

@@ -79,6 +79,16 @@ impl FakeBackend {
                     Reason::TargetUnknown,
                 ));
             }
+            let refused = state.scenario.background_wheel_refused;
+            if refused
+                && matches!(input.event, InputEvent::Scroll { .. })
+                && *route != Route::ForegroundHid
+            {
+                return Err(Refusal::new(
+                    EngineCode::BackgroundUnavailable,
+                    Reason::PointerHw,
+                ));
+            }
             state.last_input_window = match route {
                 Route::BackgroundWindow { window } => Some(window.clone()),
                 _ => None,

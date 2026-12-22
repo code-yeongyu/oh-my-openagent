@@ -52,13 +52,13 @@ export interface ComputerEvalLoader {
   }>
 }
 
-const DOCUMENTATION = `computer: use apps on this desktop. Each call passes the user's consent and safety checks.
+const DOCUMENTATION = `computer: use apps on this desktop. Each call passes the user's consent and safety checks. Read the computer-use skill before the first cell that uses it: this is the short list, and the skill says what each result allows.
 - await computer.getApp(name, { window }?) finds an app by exact name or app key, opens it in the background when it has no window, and returns { id, window, observation, tips } with the helpers below. It lasts for this turn. When several windows fit, the error's candidates list them; pass one id as window.
-- computer.window(id) and an app have observe({ since, query, settle }?), screenshot(), click(x, y), doubleClick(x, y), type(text), pressKey(chord), batch(actions).
+- computer.window(id) and an app have observe({ since, query, settle }?), screenshot(), click(x, y), doubleClick(x, y), scroll(x, y, dx, dy), drag({ x, y }, { x, y }), type(text), pressKey(chord), batch(actions).
 - computer.ax.node(ref), computer.ax.children(ref), computer.ax.drill(ref), computer.ax.performAction(ref, name), computer.ax.setValue(ref, value); computer.displays(); computer.capabilities()
-Every call returns a receipt whose value is the result. A failed call throws computer.ComputerError or computer.ComputerCellStopped with code, reason, step, report and auditIds; nothing after it is sent. Observe before you send more input, and never repeat an input whose result is unknown without looking.
+screenshot() shows you the window. Every call returns a receipt whose value is the result. A failed call throws computer.ComputerError or computer.ComputerCellStopped with code, reason, step, report and auditIds; nothing after it is sent. Observe before you send more input, and never repeat an input whose result is unknown without looking.
 - setValue confirms only the value the element shows. pressKey("Return") in an address field reports what the page did. A report whose effect is unverifiable was sent, not proven.
-- batch takes { action: "click" | "double_click", x, y }, { action: "type", text }, { action: "press_key", chord }, { action: "perform_action", ref, name }, { action: "set_value", ref, value }, { action: "screenshot" }.
+- batch takes { action: "click" | "double_click", x, y }, { action: "scroll", x, y, dx, dy }, { action: "drag", from, to }, { action: "type", text }, { action: "press_key", chord }, { action: "perform_action", ref, name }, { action: "set_value", ref, value }, { action: "screenshot" }.
 Python: the same without await, with keyword arguments (getApp(name, window=...), observe(since=..., query=..., settle=...)), double_click, press_key, ax.perform_action and ax.set_value.`
 
 /** A step is data. The nested VM behind `run` must not be reachable from a kernel that already runs code. */

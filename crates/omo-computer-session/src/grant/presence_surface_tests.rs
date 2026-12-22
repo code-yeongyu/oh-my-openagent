@@ -39,7 +39,7 @@ fn a_lost_surface_ends_the_lease_once_and_is_reported() {
 /// Every event takes a second, longer than the pointer needs to land before the first one.
 #[test]
 fn a_surface_lost_during_a_call_stops_its_send() {
-    for (lost_at, sent) in [(1, 0), (1700, 2)] {
+    for (lost_at, sent, released) in [(1, 0, 0), (1700, 3, 1)] {
         let mut rig = Rig::scripted(json!({"delay_ms":{"pointer_move":1000,"click":1000}}));
         rig.fake.lose_presence_at(lost_at);
         let refused = visit(&mut rig.s);
@@ -49,6 +49,11 @@ fn a_surface_lost_during_a_call_stops_its_send() {
             "lost at {lost_at}"
         );
         assert_eq!(rig.count("post_input"), sent, "lost at {lost_at}");
+        let sent = rig.sink.lines();
+        let ups = sent
+            .iter()
+            .filter(|line| line.ends_with("button left down=false"));
+        assert_eq!(ups.count(), released, "a pressed button: {lost_at}");
         assert!(!rig.s.holds_lease());
         assert_eq!(
             rig.count("presence show"),

@@ -3,6 +3,15 @@
 
 /// The local inline budget (bytes of the encoded image).
 pub const INLINE_BUDGET_BYTES: u64 = 5_000_000;
+/// What an object reply carries beside the text of its image.
+const REPLY_ENVELOPE_BYTES: u32 = 8 * 1024;
+
+/// The most image bytes a reply line of `max_response_bytes` holds as base64.
+#[must_use]
+pub const fn reply_budget(max_response_bytes: u32) -> u64 {
+    (max_response_bytes.saturating_sub(REPLY_ENVELOPE_BYTES) / 4 * 3) as u64
+}
+
 /// The JPEG quality of the ladder's second step.
 pub const JPEG_QUALITY: u8 = 70;
 

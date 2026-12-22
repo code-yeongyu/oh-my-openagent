@@ -8,6 +8,7 @@ use omo_computer_core::error::EngineCode;
 use omo_computer_core::intervention::{scalars, TargetLiveness};
 use omo_computer_core::report::Disposition;
 
+use super::pressed::Pressed;
 use super::{Down, MidSend};
 use crate::grant::{CANCELLED, WITHDRAWN};
 use crate::liveness::{exited, WINDOW_NOT_FOUND};
@@ -116,8 +117,9 @@ impl Ended {
 
 impl Session {
     /// A stop is never held (R53): the listener is polled between units, and a set latch ends
-    /// the stroke there with the latch's own `Suspended{reason}`. A lease the input guard ended
-    /// ends the stroke too: the rest would land in the restored desktop.
+    /// the stroke there with the latch's own `Suspended{reason}`. A lease that the input guard or a
+    /// withdrawn consent wants ended ends the stroke too: the rest would land in the restored desktop.
+    /// That lease itself ends in [`Self::stopped`], once the stroke has let go.
     pub(crate) fn latched(&mut self, foreground: bool) -> Option<Stop> {
         let backend = &mut self.backend;
         let mut holds = backend.holds();
@@ -126,11 +128,18 @@ impl Session {
         if let Some(reason) = self.guard.latch() {
             return Some(Stop::Refused(reason.refusal()));
         }
-        if self.follow_consent() {
+        let control = &mut self.funnel.control;
+        if control.is_consent_withdrawn(&mut self.guard, self.backend.as_mut()) {
             return Some(Stop::Refused(WITHDRAWN));
         }
-        self.poll_guard();
-        let refusal = self.funnel.control.guard_refusal(foreground)?;
+        control.observe_guard();
+        let Some(refusal) = control.guard_refusal(foreground) else {
+            if self.follow_consent() {
+                return Some(Stop::Refused(WITHDRAWN));
+            }
+            self.funnel.control.poll_guard(self.backend.as_mut());
+            return None;
+        };
         Some(match refusal.code {
             EngineCode::UserIntervened => Stop::Intervened,
             EngineCode::Cancelled => Stop::Cancelled,
@@ -149,13 +158,14 @@ impl Session {
         let of = units(&events);
         let foreground = route == Route::ForegroundHid;
         let mut count: u32 = 0;
+        let mut pressed = Pressed::default();
         for (index, event) in events.into_iter().enumerate() {
             if index > 0 {
                 if let Some(stop) = self
                     .latched(foreground)
                     .or_else(|| boundary_stop(self.backend.as_ref(), watch, window))
                 {
-                    return self.stopped((count, of), stop);
+                    return self.stopped(pressed, (&route, tag, window), (count, of), stop);
                 }
             }
             if let InputEvent::Text(text) = event {
@@ -179,14 +189,19 @@ impl Session {
                 count = count.saturating_add(delivery.sent);
                 self.down = Down::Possibly;
                 if let Some(refusal) = delivery.refusal {
-                    return self.stopped((count, of), Stop::Refused(refusal));
+                    return self.stopped(
+                        pressed,
+                        (&route, tag, window),
+                        (count, of),
+                        Stop::Refused(refusal),
+                    );
                 }
                 if delivery.interrupted {
                     let stop = self
                         .latched(foreground)
                         .or_else(|| boundary_stop(self.backend.as_ref(), watch, window))
                         .unwrap_or(Stop::Intervened);
-                    return self.stopped((count, of), stop);
+                    return self.stopped(pressed, (&route, tag, window), (count, of), stop);
                 }
                 continue;
             }
@@ -195,6 +210,9 @@ impl Session {
                 Ok(delivered) => {
                     count = count.saturating_add(delivered.count);
                     self.down = Down::Possibly;
+                    if delivered.count > 0 {
+                        pressed.sent(&input.event);
+                    }
                     if let (Route::ForegroundHid, InputEvent::PointerMove(point)) =
                         (&route, &input.event)
                     {
@@ -202,7 +220,12 @@ impl Session {
                     }
                 }
                 Err(refusal) => {
-                    return self.stopped((count, of), Stop::Refused(refusal));
+                    return self.stopped(
+                        pressed,
+                        (&route, tag, window),
+                        (count, of),
+                        Stop::Refused(refusal),
+                    );
                 }
             }
         }
@@ -215,13 +238,26 @@ impl Session {
     }
 
     /// A send that ends early leaves nothing down, its caller's earlier holds included: the rest of
-    /// the stroke that would have released them is not coming.
-    fn stopped(&mut self, (count, of): (u32, u32), stop: Stop) -> Outcome {
+    /// the stroke that would have released them is not coming. It lets go before the lease ends, so
+    /// nothing is dropped on the restored desktop.
+    fn stopped(
+        &mut self,
+        pressed: Pressed,
+        (route, tag, window): (&Route, u64, Option<&str>),
+        (count, of): (u32, u32),
+        stop: Stop,
+    ) -> Outcome {
+        // The stroke first: a backend that keeps its own holds would refuse a release it no longer owes.
+        let is_stroke_down = self.let_go(pressed, (route, tag), window);
+        let still_down = self.release_holds().is_err() || is_stroke_down;
+        if self.guard.latch().is_none() {
+            self.poll_guard();
+        }
         Outcome {
             count,
             of,
             stop: Some(stop),
-            still_down: self.release_holds().is_err(),
+            still_down,
         }
     }
 }

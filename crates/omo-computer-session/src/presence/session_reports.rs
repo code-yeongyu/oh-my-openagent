@@ -39,6 +39,8 @@ impl Session {
         let previous = cursor.point();
         match method {
             Method::Click => cursor.offer(Action::Click, aim),
+            Method::Scroll => cursor.offer(Action::Scroll, aim),
+            Method::Drag => cursor.offer(Action::Drag, aim),
             Method::TypeText => cursor.offer(Action::Text, None),
             _ => {}
         }

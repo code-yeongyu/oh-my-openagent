@@ -15,6 +15,7 @@ function fixture() {
       else if (step.method === "ax.setValue") sent.push(`${step.params.ref}=${step.params.value}`)
       else if (step.method === "typeText") sent.push(`${step.params.target}:${step.params.text}`)
       else if (step.method === "click") sent.push(`${step.params.target}:${step.params.count}`)
+      else if (step.method === "scroll" || step.method === "drag") sent.push(JSON.stringify(step.params))
       else throw new TypeError(step.method)
       return {
         auditIds: [`a${sent.length}`],
@@ -89,6 +90,24 @@ test("keys go to the batch's window, element actions to their own ref", async ()
   expect(sent).toEqual(["101:cmd+l", "s1:e1:press", "s1:e1="])
 })
 
+test("a scroll and a drag reach the engine with every number they were given", async () => {
+  const { dispatch, sent } = fixture()
+  const from = { x: 1, y: 2 }
+  const to = { x: 3, y: 4 }
+  const actions = [
+    { action: "scroll", x: 5, y: 6, dx: 0, dy: -40 },
+    { action: "drag", from, to, button: "middle" },
+  ]
+  expect(await dispatch("k", { action: "batch", target: "101", actions })).toMatchObject({ stop: null })
+  const chain = [{ method: "drag", args: ["101", from, to] }]
+  expect(await dispatch("k", { action: "call", chain })).toMatchObject({ stop: null })
+  expect(sent.map((params) => JSON.parse(params))).toEqual([
+    { target: "101", x: 5, y: 6, dx: 0, dy: -40 },
+    { target: "101", from, to, button: "middle" },
+    { target: "101", from, to, button: "left" },
+  ])
+})
+
 test.each([
   { action: "run", code: "return 1" },
   { action: "call", chain: [input], code: "return 1" },
@@ -97,6 +116,13 @@ test.each([
   { action: "call", chain: [input, { method: "control.grant" }] },
   { action: "call", chain: [input, { method: "$/test.advanceClock" }] },
   { action: "call", chain: [input, { method: "click", args: ["101", 3] }] },
+  { action: "call", chain: [input, { method: "scroll", args: ["101", 1, 2, 3] }] },
+  { action: "call", chain: [input, { method: "scroll", args: ["101", 1, 2, 0, 0] }] },
+  { action: "call", chain: [input, { method: "scroll", args: ["101", 1, 2, 0, "40"] }] },
+  { action: "call", chain: [input, { method: "drag", args: ["101", { x: 1, y: 2 }] }] },
+  { action: "call", chain: [input, { method: "drag", args: ["101", { x: 1, y: 2 }, { x: 1, y: Infinity }] }] },
+  { action: "call", chain: [input, { method: "drag", args: ["101", { x: 1, y: 2 }, { x: 1, y: 2, z: 3 }] }] },
+  { action: "call", chain: [input, { method: "drag", args: ["101", { x: 1, y: 2 }, { x: 1, y: 2 }, "back"] }] },
   { action: "call", chain: [input, { method: "typeText", args: ["101", {}] }] },
   { action: "call", chain: [input, { method: "pressKey", args: ["101"] }] },
   { action: "call", chain: [input, { method: "ax.setValue", args: ["s1:e1", 3] }] },

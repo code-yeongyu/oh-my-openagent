@@ -6,7 +6,7 @@ use omo_computer_backend_fake::RecordingSink;
 use omo_computer_core::results::ConsentFault;
 use serde_json::{json, Value};
 
-use super::session_tests::{params, session};
+use super::session_tests::{capture, params, reason, session};
 use crate::consent::{ConsentSource, ConsentView};
 use crate::lease::{Holder, SessionToken};
 use crate::Session;
@@ -169,6 +169,49 @@ fn a_withdrawal_gives_the_windows_back_and_a_new_chord_is_armed() {
     host.write(Ok(view(&json!({"computerUse": false}))));
     session.stop_path_heartbeat();
     assert!(!is_reserved(&session));
+}
+
+/// Allows input until the agent has a button down.
+struct UntilPressed(RecordingSink);
+
+impl ConsentSource for UntilPressed {
+    fn read(&mut self) -> Answer {
+        let sent = self.0.lines();
+        let is_pressed = sent
+            .iter()
+            .any(|line| line.ends_with("button left down=true"));
+        Ok(view(&if is_pressed {
+            json!({"grants": ["computer:read"]})
+        } else {
+            json!({})
+        }))
+    }
+}
+
+/// A button let go after the lease ended would drop what it drags on the user's own desktop.
+#[test]
+fn a_withdrawal_during_a_drag_lets_go_before_the_lease_ends() {
+    let (mut session, _host, sink) = started();
+    session.set_consent_source(Box::new(UntilPressed(sink.clone())));
+    session.control_grant(params(json!({"reason": "test"})));
+    session.control_acquire().expect("lease");
+    capture(&mut session, "desktop");
+    let dragged = session.drag(params(json!({
+        "target": "desktop", "from": {"x": 5, "y": 5}, "to": {"x": 9, "y": 9}
+    })));
+    assert_eq!(
+        reason(&dragged),
+        Some(("ControlRequired", Some("authority_changed")))
+    );
+    assert!(!session.holds_lease());
+    let lines = sink.lines();
+    let at = |end: &str| lines.iter().position(|line| line.ends_with(end));
+    let up = at("button left down=false").expect("the button went up");
+    assert!(at("button left down=true").expect("pressed") < up);
+    assert!(
+        up < at("presence hide").expect("the lease ended"),
+        "{lines:?}"
+    );
 }
 
 #[test]

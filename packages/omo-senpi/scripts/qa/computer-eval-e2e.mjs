@@ -6,6 +6,7 @@
 //   compaction   a real compaction of the running session: the next observe is a full tree, an old ref is refused
 //   no-compaction  the control: without it the same observe is a diff and the same ref still works
 //   stopped-cell  14 steps in one cell, every error caught: the second is refused and the 12 after it send nothing
+//   picture      a screenshot reaches the model as an image beside its receipt; a scroll and a drag go through its frame
 //   off          /computer off ends the engine, and the next cell reaches none
 //   cancel-js, cancel-py  the run is aborted before a reply arrives: nothing after it is sent, no engine stays
 //   foreground-js, foreground-py  the run is aborted in the middle of a text in the foreground: the text stops there and
@@ -22,6 +23,7 @@ import { dirname, join, resolve } from "node:path"
 import { createInterface } from "node:readline"
 import { fileURLToPath } from "node:url"
 
+import { AGAIN, CANCEL, FIRST, FOURTEEN, PICTURE, READ } from "./computer-eval-cells.mjs"
 import { enginePid } from "./computer-eval-engine-pid.mjs"
 import { createSandbox, seedSandbox } from "./drive.mjs"
 import { fileFingerprint } from "./isolation-state.mjs"
@@ -168,57 +170,13 @@ function openSession({ desktop, extra = {}, holds }) {
 const outputOf = (turn) => {
   const { result, isError } = turn.find(({ type }) => type === "tool_execution_end") ?? {}
   const text = (result?.content ?? []).map((part) => part.text ?? "").join("\n")
-  return { text, failed: isError === true || result?.details?.isError === true }
+  const images = (result?.content ?? []).filter((part) => part.type === "image")
+  return { text, images, failed: isError === true || result?.details?.isError === true }
 }
 
 function printed({ text }) {
   const line = text.split("\n").find((entry) => entry.startsWith("OUT "))
   return line === undefined ? { missing: text.slice(0, 600) } : JSON.parse(line.slice(4))
-}
-
-const FIRST = {
-  js: `const app = await computer.getApp("Safari")
-print("OUT " + JSON.stringify({ window: app.window.id, reused: app.reused, tree: app.observation.tree, tips: app.tips, audit: app.launch.auditIds.length }))`,
-  py: `import json
-app = computer.getApp("Safari")
-print("OUT " + json.dumps({"window": app.window["id"], "reused": app.reused, "tree": app.observation["tree"], "tips": app.tips, "audit": len(app.launch["auditIds"])}))`,
-}
-const READ = `const app = await computer.getApp("Notes")
-globalThis.kept = { id: app.id, ref: /\\[ref=(s\\d+:e2)\\]/.exec(app.observation.tree)[1], generation: app.observation.generation }
-print("OUT " + JSON.stringify(kept))`
-// The kernel keeps its variables over a compaction, exactly like a model that still writes an old ref.
-const AGAIN = `const code = (call) => call.then(() => "worked", (error) => error.code)
-const { value } = await computer.window("101").observe({ since: kept.generation })
-print("OUT " + JSON.stringify({ tree: typeof value.tree, diff: typeof value.diff, fallback: value.diffFallback ?? null, oldRef: await code(computer.ax.node(kept.ref)), oldHandle: await code(computer.window(kept.id).observe()) }))`
-// The text area takes a value; the Save button has none to set.
-const FOURTEEN = {
-  js: `const app = await computer.getApp("Notes")
-const lines = app.observation.tree.split("\\n")
-const ref = (role) => /\\[ref=([^\\]]+)/.exec(lines.find((line) => line.includes("- " + role)))[1]
-const outcome = []
-for (let step = 1; step <= 14; step += 1) {
-  const call = step === 1 ? computer.ax.setValue(ref("textarea"), "one") : step === 2 ? computer.ax.setValue(ref("button"), "two") : app.type(String(step))
-  outcome.push(await call.then(({ report }) => report.effect, (error) => error.code))
-}
-print("OUT " + JSON.stringify(outcome))`,
-  py: `import json, re
-app = computer.getApp("Notes")
-def ref(role):
-    return re.search("- " + role + r"[^\\n]*?\\[ref=([^\\]]+)", app.observation["tree"])[1]
-outcome = []
-for step in range(1, 15):
-    try:
-        call = computer.ax.set_value(ref("textarea"), "one") if step == 1 else computer.ax.set_value(ref("button"), "two") if step == 2 else app.type(str(step))
-        outcome.append(call["report"]["effect"])
-    except (computer.ComputerError, computer.ComputerCellStopped) as error:
-        outcome.append(error.code)
-print("OUT " + json.dumps(outcome))`,
-}
-const CANCEL = {
-  js: `await computer.window("101").batch([{ action: "type", text: "held" }, { action: "type", text: "never" }])
-print("OUT " + JSON.stringify({ returned: true }))`,
-  py: `computer.window("101").batch([{"action": "type", "text": "held"}, {"action": "type", "text": "never"}])
-print('OUT {"returned": true}')`,
 }
 
 async function rereads(compact) {
@@ -397,6 +355,40 @@ const scenarios = {
         ["the first step is confirmed, the second refused, the rest blocked", outcomes.js.join?.() === refused.join()],
         ["both kernels got the same", JSON.stringify(outcomes.js) === JSON.stringify(outcomes.py)],
         ["only the first step reached the desktop", outcomes.jsEffects.join() === 'ax_set node="textarea" value="one"'],
+        ["both kernels had the same effect", outcomes.jsEffects.join() === outcomes.pyEffects.join()],
+      ],
+    }
+  },
+  async picture() {
+    const outcomes = {}
+    const images = []
+    for (const language of ["js", "py"]) {
+      const session = openSession({ desktop: "two-displays-one-window.json" })
+      try {
+        const cell = await session.cell(language, PICTURE[language])
+        outcomes[language] = printed(cell)
+        outcomes[`${language}Effects`] = session.effects().map((line) => line.replace(/^post_input \S+ \S+ /, ""))
+        images.push(cell.images.map(({ mimeType, data }) => [mimeType, Buffer.from(data, "base64").length > 0]))
+      } finally {
+        await session.close()
+        session.remove()
+      }
+    }
+    const strokes = [
+      ...["pointer_move x=110 y=140", "scroll dx=0 dy=80", "pointer_move x=110 y=130"],
+      ...["button left down=true", "pointer_move x=150 y=180", "button left down=false"],
+    ]
+    return {
+      detail: { ...outcomes, images },
+      checks: [
+        [
+          "the receipt names the frame and has its size",
+          outcomes.js.named === true && outcomes.js.size?.join() === "800,600",
+        ],
+        ["the pixels are not in the value", outcomes.js.image === false],
+        ["both kernels got the same", JSON.stringify(outcomes.js) === JSON.stringify(outcomes.py)],
+        ["each cell gave the model one image", images.every((shown) => shown.length === 1 && shown[0][1])],
+        ["the scroll and the drag reached the desktop whole", outcomes.jsEffects.join() === strokes.join()],
         ["both kernels had the same effect", outcomes.jsEffects.join() === outcomes.pyEffects.join()],
       ],
     }

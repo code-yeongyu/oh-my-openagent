@@ -5,4 +5,5 @@
 mod capture;
 mod epoch;
 mod helpers;
+mod picture;
 mod refusals;

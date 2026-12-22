@@ -26,7 +26,11 @@ def send(data):
     return {"stop": {"step": 1, "effect": "partial"}}
 
 
-computer = Computer(send)
+def no_picture(image):
+    raise AssertionError(f"shown: {image}")
+
+
+computer = Computer(send, no_picture)
 try:
     computer.batch([{"action": "type", "text": "hi"}] * 4)
 except ComputerCellStopped as error:
@@ -83,7 +87,7 @@ def assert_report_stops(effect, delivery):
     ]
     for receipt, expected_step in cases:
         for method in ("call", "batch"):
-            bridge = Computer(answering(receipt))
+            bridge = Computer(answering(receipt), no_picture)
             try:
                 if method == "call":
                     bridge.type("next")
@@ -111,7 +115,7 @@ for effect, delivery in [
 
 failed = {"failure": {"code": "InvalidTarget"}, "unreleased": stopped["unreleased"]}
 try:
-    Computer(answering(failed)).type("next")
+    Computer(answering(failed), no_picture).type("next")
 except Computer.ComputerError as error:
     assert error.code == "InvalidTarget" and error.unreleased == stopped["unreleased"]
 else:
@@ -125,5 +129,5 @@ ordinary = {
     },
     "observation": {"generation": 7},
 }
-assert Computer(answering(ordinary)).type("ok") == ordinary
-assert Computer(answering(ordinary)).batch([{"action": "screenshot"}]) == ordinary
+assert Computer(answering(ordinary), no_picture).type("ok") == ordinary
+assert Computer(answering(ordinary), no_picture).batch([{"action": "screenshot"}]) == ordinary

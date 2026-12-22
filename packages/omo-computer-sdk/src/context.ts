@@ -85,6 +85,8 @@ export class VisibleContext {
       case "capture":
       case "typeText":
       case "click":
+      case "scroll":
+      case "drag":
       case "press":
       case "ax.perform":
       case "ax.setValue":

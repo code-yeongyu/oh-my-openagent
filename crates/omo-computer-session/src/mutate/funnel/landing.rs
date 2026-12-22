@@ -30,7 +30,10 @@ fn visible(windows: &[WindowInfo], id: &str, point: Point) -> bool {
 
 impl Session {
     pub(super) fn cursor_aim(&mut self, call: &Admitted<'_>) -> Option<Point> {
-        if call.mutation.method != Method::Click {
+        if !matches!(
+            call.mutation.method,
+            Method::Click | Method::Scroll | Method::Drag
+        ) {
             return None;
         }
         let point = *call.mutation.call.points.first()?;

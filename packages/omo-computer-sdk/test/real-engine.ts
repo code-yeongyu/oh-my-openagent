@@ -110,6 +110,13 @@ export async function realEngine(
         return text === undefined ? [] : [`text ${JSON.parse(text)}`]
       })
     },
+    /** Every pointer event the scripted desktop received, as its log words it. */
+    async pointed(): Promise<string[]> {
+      const sink = await readFile(join(root, `fake-sink-${pid}.log`), "utf8")
+      return [...sink.matchAll(/^post_input \S+ \S+ ((?:pointer_move|button|scroll) .*)$/gm)].map(
+        ([, event = ""]) => event,
+      )
+    },
     /** The audit log's own ID of every delivered input, in order. */
     async audited(): Promise<string[]> {
       // The engine opens it at its first effect.

@@ -278,6 +278,9 @@ pub struct WindowRouteFacts {
     pub raises_window: bool,
     pub opens_surface: bool,
     pub cross_window: bool,
+    /// The backend can turn the wheel over this window without the user's pointer. A backend that
+    /// does not say so is never asked to: the move before the wheel would already be sent.
+    pub wheel: bool,
     /// The backend can establish the exact key window as part of background delivery.
     pub key_primeable: bool,
     /// Confirmed within the app, even if another app is frontmost.

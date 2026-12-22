@@ -21,6 +21,7 @@ pub mod marker;
 pub mod mutate;
 pub mod observe;
 pub mod pause;
+mod pointer;
 pub mod presence;
 pub mod preview;
 pub mod refs;

@@ -108,7 +108,9 @@ fn a_cancel_with_a_key_down_leaves_none_down() {
     let desktop = engine.desktop();
     let lines: Vec<&str> = desktop.lines().collect();
     let at = |wanted: &str| lines.iter().position(|line| line.ends_with(wanted));
-    assert!(at("key \"shift\" down=true") < at("released key \"shift\""));
+    let up = at("key \"shift\" down=false").expect("the key went up");
+    assert!(at("key \"shift\" down=true").expect("the key went down") < up);
+    assert!(up < at("presence hide").expect("the lease ended"));
     assert_given_back_once(&engine);
     assert_quiet_to_the_end(engine);
 }

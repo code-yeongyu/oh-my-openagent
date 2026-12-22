@@ -122,20 +122,84 @@ const cells = {
     await window.type("after a look")
     return outcome
   },
+  /** A scroll and a drag, as calls and as one batch. */
+  async strokes(computer: Computer) {
+    const window = computer.window("101")
+    await window.screenshot()
+    const from = { x: 10, y: 10 }
+    const to = { x: 50, y: 60 }
+    const receipts = [
+      await window.scroll(10, 20, 0, 80),
+      await window.drag(from, to, "right"),
+      await window.batch([
+        { action: "scroll", x: 10, y: 20, dx: -40, dy: 0 },
+        { action: "drag", from, to },
+      ]),
+    ]
+    return receipts.map((receipt) => JSON.parse(JSON.stringify(receipt)).reports)
+  },
+  /** A scroll with no frame, and a drag after it. */
+  async unaimed(computer: Computer) {
+    const window = computer.window("101")
+    return [await failed(window.scroll(10, 20, 0, 80)), await failed(window.drag({ x: 10, y: 10 }, { x: 50, y: 60 }))]
+  },
+  async scrolled(computer: Computer) {
+    const window = computer.window("101")
+    await window.screenshot()
+    return failed(window.scroll(10, 20, 0, 80))
+  },
+  /** A drag that does not end well, and input after it. */
+  async dragged(computer: Computer) {
+    const window = computer.window("101")
+    await window.screenshot()
+    return [await failed(window.drag({ x: 10, y: 10 }, { x: 50, y: 60 })), await failed(window.type("next"))]
+  },
+  /** A frame to click in, then a batch that takes two. */
+  async pictured(computer: Computer) {
+    const window = computer.window("101")
+    const shot = await window.screenshot()
+    await window.click(200, 150)
+    const batch = await window.batch([{ action: "screenshot" }, { ...type("typed"), include_screenshot: true }])
+    return JSON.parse(JSON.stringify([shot, batch]))
+  },
+  async secondDisplay(computer: Computer) {
+    return JSON.parse(JSON.stringify(await computer.window("display:2").screenshot())).value
+  },
+  /** Pictures the host no longer has. */
+  async unshown(computer: Computer) {
+    const window = computer.window("101")
+    const { code } = Object(await failed(window.screenshot()))
+    const { reports, pictureFailure } = Object(await window.batch([{ ...type("typed"), include_screenshot: true }]))
+    return [code, reports.length, pictureFailure.code]
+  },
+  /** The old fixed wait: until the window has been quiet for a while, or time is up. */
+  async waited(computer: Computer) {
+    const window = computer.window("101")
+    await window.type("search")
+    const { value } = JSON.parse(JSON.stringify(await window.observe({ settle: { quietMs: 300, timeoutMs: 5000 } })))
+    return [value.settle, value.generation]
+  },
+  /** A cell given as its source, as the eval tool runs it. */
+  source: async (computer: Computer, source: string): Promise<unknown> =>
+    new Function("computer", `return (async () => {${source}\n})()`)(computer),
   cancelledInput: async (computer: Computer) => failed(computer.window("101").batch([type("first"), type("second")])),
   cancelledApp: async (computer: Computer) => failed(computer.getApp("Safari")),
 }
 export type CellName = keyof typeof cells
 
-async function inJavaScript(name: CellName, dispatch: Dispatch, argument = ""): Promise<unknown> {
-  const scope: { computer?: Computer } = {}
+/** What a cell puts in front of the model. */
+type Show = (image: unknown) => void
+const nothing: Show = () => {}
+
+async function inJavaScript(name: CellName, dispatch: Dispatch, argument = "", show = nothing): Promise<unknown> {
+  const scope: { computer?: Computer; readonly display: Show } = { display: show }
   const tool = { __eval_binding__: ({ input }: { input: unknown }) => dispatch(input) }
   new Function("tool", "globalThis", KERNEL_SOURCE.javascript)(tool, scope)
   if (!scope.computer) throw new Error("The kernel source installed no computer")
   return cells[name](scope.computer, argument)
 }
 
-async function inPython(name: CellName, dispatch: Dispatch, argument = ""): Promise<unknown> {
+async function inPython(name: CellName, dispatch: Dispatch, argument = "", show = nothing): Promise<unknown> {
   const child = spawn("python3", ["-B", join(import.meta.dirname, "fixtures/cell.py"), name, argument], {
     stdio: ["pipe", "pipe", "inherit"],
   })
@@ -143,6 +207,10 @@ async function inPython(name: CellName, dispatch: Dispatch, argument = ""): Prom
   for await (const line of createInterface({ input: child.stdout })) {
     const message = JSON.parse(line)
     if ("outcome" in message) return message.outcome
+    if ("shown" in message) {
+      show(message.shown)
+      continue
+    }
     child.stdin.write(`${JSON.stringify(await dispatch(message.input))}\n`)
   }
   throw new Error("The Python cell ended without an outcome")
