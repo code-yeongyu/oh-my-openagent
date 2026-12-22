@@ -98,9 +98,7 @@ export class InputLatch {
 
   close(window: string | null, cause: unknown, engine: object): void {
     const holder = holderOf(cause, engine)
-    // What only this side knows stays so, whatever an engine says about the window later.
-    if (holder === undefined || this.#unread.get(window) === null) return
-    this.#unread.set(window, holder)
+    if (holder !== undefined) this.#unread.set(window, holder)
   }
 
   observed(window: string | null): void {
