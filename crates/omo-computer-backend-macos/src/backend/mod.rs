@@ -3,6 +3,7 @@
 //!
 //! Input needs the consent view of the host, which the engine does not read yet.
 
+mod aim;
 mod automation;
 mod capabilities;
 mod desktop;
@@ -24,26 +25,22 @@ use omo_computer_core::ax::AxReader;
 use omo_computer_core::backend::foreground::Foreground;
 use omo_computer_core::backend::{
     Backend, BackendClock, BackendResult, CaptureOptions, Delivered, FrameBytes, Holds, InputEvent,
-    PermissionProbe, Presence, Refusal, Route, SettleSource, StopListener, TaggedInput, Target,
+    PermissionProbe, Presence, Route, SettleSource, StopListener, TaggedInput, Target,
     WindowFilter, WindowList, WindowRouteFacts,
 };
 use omo_computer_core::capabilities::Capabilities;
-use omo_computer_core::error::{EngineCode, Reason};
 use omo_computer_core::intervention::{scalars, InterventionSource, TextDelivery};
 use omo_computer_core::params::Point;
 use omo_computer_core::report::Platform;
 use omo_computer_core::results::{Diagnosis, DisplayInfo};
 use serde_json::Value;
 
-use crate::capture::placement;
-use crate::capture::seam::CaptureOs;
 use crate::capture::Capturer;
 use crate::foreground::MacForeground;
 use crate::guard::{GuardView, MacInputGuard, StopPath, STOP_CHORD};
-use crate::keys::seam::KeyTarget;
 use crate::presence::Overlay;
 use automation::Automation;
-use inputs::{Aimed, Inputs, To};
+use inputs::{Inputs, To};
 use lease::Lease;
 
 pub use desktop::{Desktop, Pieces};
@@ -107,34 +104,6 @@ impl<D: Desktop> MacBackend<D> {
         self
     }
 
-    fn aim(&self, window: &str) -> Aimed {
-        let mut capture = self.capture.borrow_mut();
-        let number: Option<u32> = window.parse().ok();
-        let space = number.and_then(|number| {
-            placement::read(capture.os_mut(), std::iter::once(number)).remove(&number)
-        });
-        let listed = capture.os_mut().window_list().unwrap_or_default();
-        let owner = listed.into_iter().find(|w| Some(w.number) == number);
-        Aimed {
-            window: window.to_owned(),
-            placement: space.unwrap_or_default().placement,
-            keys: owner.map(|w| KeyTarget {
-                pid: w.pid,
-                window: w.number,
-            }),
-        }
-    }
-
-    fn to(&self, route: &Route) -> BackendResult<To> {
-        match route {
-            Route::ForegroundHid => Ok(To::Front),
-            Route::BackgroundWindow { window } => Ok(To::Window(self.aim(window))),
-            Route::Ax | Route::BackgroundPid { .. } => {
-                Err(Refusal::new(EngineCode::Internal, Reason::InputUnsupported))
-            }
-        }
-    }
-
     /// Types character by character. `interrupt` is asked before every one after the first.
     fn type_text(
         &mut self,
@@ -149,7 +118,7 @@ impl<D: Desktop> MacBackend<D> {
             refusal: None,
             interrupted: false,
         };
-        let to = match self.to(route) {
+        let to = match self.to(route, true) {
             Ok(to) => to,
             Err(refusal) => {
                 delivery.refusal = Some(refusal);
@@ -214,7 +183,7 @@ impl<D: Desktop> Backend for MacBackend<D> {
                 Err,
             );
         }
-        let to = self.to(&route)?;
+        let to = self.to(&route, matches!(input.event, InputEvent::Key { .. }))?;
         let sent = self.inputs.post(&to, input);
         self.note_sent(&to);
         sent
@@ -296,6 +265,6 @@ impl<D: Desktop> Backend for MacBackend<D> {
     }
 
     fn window_route_facts(&self, window: &str, points: &[Point]) -> WindowRouteFacts {
-        self.inputs.facts(&self.aim(window), points)
+        self.inputs.facts(window, self.placement(window), points)
     }
 }

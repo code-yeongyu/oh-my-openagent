@@ -7,9 +7,11 @@ use omo_computer_core::error::{EngineCode, Reason};
 use omo_computer_core::listing::Placement;
 use omo_computer_core::params::{Button, Point};
 
-use super::kit::{assembled, Backend as Mac, WINDOW};
+use super::kit::{assemble, assembled, mac, pieces, Backend as Mac, PID, WINDOW};
 use crate::hid::HidEvent;
 use crate::keys::keymap::SHIFT;
+use crate::keys::tests::kit::{self as keys, Happens};
+use crate::keys::KeyRoute;
 use crate::pointer::event::Kind;
 use crate::pointer::tests::kit::BODY;
 
@@ -184,4 +186,101 @@ fn the_end_of_a_lease_releases_its_input_and_a_failed_release_is_not_done() {
     backend.foreground().expect("lease").release_held();
     let last = front(&backend).pop();
     assert!(matches!(last, Some(HidEvent::Key(key)) if !key.down));
+}
+
+fn release(backend: &mut Mac) -> bool {
+    let (done, up) = mpsc::channel();
+    backend.holds().release(done);
+    up.try_recv().is_ok()
+}
+
+/// Another window took the keyboard while the key was down, so its release would go astray.
+#[test]
+fn a_background_key_that_may_still_be_down_is_owed_until_it_is_up() {
+    let mac = mac();
+    let mut pieces = pieces(&mac, Placement::Current);
+    let mut typed = keys::FakeServer::new();
+    typed.focus = pieces.keys.as_ref().expect("keys").desk().focus.clone();
+    typed.after_keys = Some((
+        1,
+        Happens::UserClicks {
+            pid: PID,
+            window: 999,
+        },
+    ));
+    let own = typed.focus[&PID];
+    pieces.keys = Some(KeyRoute::new(Box::leak(Box::new(typed))));
+    let (mut backend, _guard) = assemble(&mac, pieces);
+    send(&mut backend, &window(), key("cmd", true)).expect("pressed");
+    assert!(!release(&mut backend), "withheld");
+    assert!(!release(&mut backend), "still owed, not forgotten");
+    backend.inputs.typed_mut(|os| os.focus.insert(PID, own));
+    assert!(release(&mut backend), "the window has the keyboard again");
+    backend.inputs.typed(|os| {
+        assert_eq!(os.received.len(), 2);
+        assert!(!os.received[1].1.down);
+    });
+    assert!(release(&mut backend));
+    backend
+        .inputs
+        .typed(|os| assert_eq!(os.received.len(), 2, "once"));
+}
+
+/// The caller's own release, withheld for the same reason, does not end the debt.
+#[test]
+fn a_release_the_caller_sent_in_vain_is_owed_too() {
+    let (mut backend, _guard, _mac) = assembled(Placement::Current);
+    send(&mut backend, &window(), key("cmd", true)).expect("pressed");
+    let own = backend.inputs.typed(|os| os.focus[&PID]);
+    let elsewhere = Happens::UserClicks {
+        pid: PID,
+        window: 999,
+    };
+    backend.inputs.typed_mut(|os| os.happens(elsewhere));
+    assert_eq!(send(&mut backend, &window(), key("cmd", false)), Ok(0));
+    assert!(!release(&mut backend), "cmd is still down in the window");
+    backend.inputs.typed_mut(|os| os.focus.insert(PID, own));
+    assert!(release(&mut backend));
+    backend.inputs.typed(|os| assert_eq!(os.received.len(), 2));
+}
+
+#[test]
+fn a_window_that_is_gone_holds_no_key() {
+    let (mut backend, _guard, _mac) = assembled(Placement::Current);
+    send(&mut backend, &window(), key("cmd", true)).expect("pressed");
+    backend
+        .inputs
+        .typed_mut(|os| os.happens(Happens::WindowCloses));
+    assert!(release(&mut backend));
+}
+
+/// A list nobody can read does not say that the window is gone.
+#[test]
+fn an_unreadable_window_list_refuses_a_key_and_a_text() {
+    let mac = mac();
+    let mut pieces = pieces(&mac, Placement::Current);
+    pieces.capture.os_mut().is_unlisted = true;
+    let (mut backend, _guard) = assemble(&mac, pieces);
+    let unread = Some(Reason::WindowsUnsupported);
+    assert_eq!(send(&mut backend, &window(), key("a", true)), Err(unread));
+    assert_eq!(send(&mut backend, &window(), key("a", false)), Err(unread));
+    let typed = backend.post_text("ab", window(), TAG, &mut |_| false);
+    assert_eq!((typed.sent, typed.of), (0, 2));
+    assert_eq!(typed.refusal.and_then(|refusal| refusal.reason), unread);
+    backend.inputs.typed(|os| assert!(os.received.is_empty()));
+}
+
+/// The list is a call to the window server: a pointer event needs only the Space, and a text asks
+/// once, whatever its length.
+#[test]
+fn the_window_list_is_read_for_a_key_and_once_for_a_text() {
+    let (mut backend, _guard, _mac) = assembled(Placement::Current);
+    let reads = |backend: &Mac| backend.capture.borrow_mut().os_mut().list_reads;
+    backend.window_route_facts(&WINDOW.to_string(), &[BODY]);
+    send(&mut backend, &window(), InputEvent::PointerMove(BODY)).expect("moved");
+    assert_eq!(reads(&backend), 0);
+    backend.post_text("abcd", window(), TAG, &mut |_| false);
+    assert_eq!(reads(&backend), 1);
+    send(&mut backend, &window(), key("a", true)).expect("pressed");
+    assert_eq!(reads(&backend), 2);
 }

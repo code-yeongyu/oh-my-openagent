@@ -228,6 +228,11 @@ impl Guard {
         self.supervisor.observe(now, rearm, holds);
     }
 
+    /// Before the stop path is armed again: see [`Supervisor::hear`].
+    pub fn hear(&mut self, holds: &mut dyn Holds) {
+        self.supervisor.hear(holds);
+    }
+
     /// `stopPath.start` on `backend`'s listener, polled once so a deaf listener reads deaf.
     pub fn start_on(&mut self, backend: &mut dyn Backend) -> StopPathStatus {
         let deaf_reason = backend.capabilities().stop_path.deaf_reason;

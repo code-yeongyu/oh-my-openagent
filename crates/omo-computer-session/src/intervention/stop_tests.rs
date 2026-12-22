@@ -2,6 +2,9 @@
 //! chord pressed mid-stroke ends it there with the latch's own reason and the exact
 //! `delivered{count, of}`; with no stop, every send keeps its counts and events.
 
+use std::sync::atomic::{AtomicBool, Ordering};
+use std::sync::Arc;
+
 use omo_computer_backend_fake::FakeBackend;
 use omo_computer_core::backend::{
     Backend, BackendResult, Delivered, PermissionProbe, Route, StopListener, TaggedInput,
@@ -230,4 +233,51 @@ fn a_press_not_polled_yet_survives_a_second_stop_path_start() {
         !sent.iter().any(|line| line.starts_with("post_input")),
         "{sent:?}"
     );
+}
+
+/// A desktop whose listeners share one press, which arming the chord or a new listener clears.
+struct ClearsOnArm {
+    is_pressed: Arc<AtomicBool>,
+    by_chord: bool,
+}
+
+struct SharedPress(Arc<AtomicBool>);
+
+impl StopListener for SharedPress {
+    fn poll_stop(&mut self) -> BackendResult<bool> {
+        Ok(self.0.swap(false, Ordering::SeqCst))
+    }
+}
+
+impl Backend for ClearsOnArm {
+    fn stop_listener(&mut self) -> BackendResult<Box<dyn StopListener>> {
+        if !self.by_chord {
+            self.is_pressed.store(false, Ordering::SeqCst);
+        }
+        Ok(Box::new(SharedPress(Arc::clone(&self.is_pressed))))
+    }
+    fn set_stop_chord(&mut self, _chord: Option<&str>) -> BackendResult<()> {
+        if self.by_chord {
+            self.is_pressed.store(false, Ordering::SeqCst);
+        }
+        Ok(())
+    }
+    fn host_consent(&self) -> Option<serde_json::Value> {
+        Some(json!({"stopHotkey": null}))
+    }
+}
+
+#[test]
+fn a_press_is_read_before_anything_that_arms_again_can_clear_it() {
+    for by_chord in [false, true] {
+        let is_pressed = Arc::new(AtomicBool::new(false));
+        let mut session = object_session(Box::new(ClearsOnArm {
+            is_pressed: Arc::clone(&is_pressed),
+            by_chord,
+        }));
+        is_pressed.store(true, Ordering::SeqCst);
+        let status = session.stop_path_start(params(json!({})));
+        assert!(status.suspended, "by chord: {by_chord}");
+        assert_eq!(status.reason.as_deref(), Some("hotkey"));
+    }
 }
