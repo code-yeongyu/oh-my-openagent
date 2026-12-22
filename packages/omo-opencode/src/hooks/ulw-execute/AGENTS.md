@@ -1,53 +1,33 @@
-# src/hooks/ulw-execute/ -- /ulw-execute Command Handler
+# /ulw-execute hook
 
-**Generated:** 2026-08-17
+Session tier hook behind `/ulw-execute`. It picks a Prometheus plan, creates or resumes the boulder state, creates the notepads and appends a context block to the prompt.
 
-## OVERVIEW
+## Flow (`ulw-execute-hook.ts`)
 
-20 files (11 impl + 9 tests). Session Tier hook powering `/ulw-execute`: detects the command template in the prompt, picks a Prometheus plan (explicit arg, session history affinity, or discovery), initializes/resumes boulder state, scaffolds notepads, and appends a context block to the first text part. Also parses `--worktree`, `--make-pr`, `--ship` flags.
+1. Continue only if the prompt contains `<session-context>` and the marker `You are starting an Atlas work session.`.
+2. Set the session agent to `atlas`, or to `sisyphus` if Atlas is not registered.
+3. Run `reconcileStaleWorks` before reading the state. A work whose session died is still `active` on disk, and this is where it becomes `paused` (#8413).
+4. Parse `<user-request>`: plan name, `--worktree <path>`, `--make-pr`, `--ship` and `--light`. An invalid worktree path produces setup instructions, not an error.
+5. Without an explicit plan, look for the plan most recently mentioned in the session (`session-plan-affinity.ts`).
+6. Build the context (`context-info-builder.ts`): resume, start the selected plan, or ask the user to choose.
+7. Replace `$SESSION_ID` and `$TIMESTAMP` in every framework `<session-context>` region. An OpenCode retry can send the raw template again beside the processed text (#4480).
+8. Append the context to the first text part.
 
-## STRUCTURE
+## Plan selection
 
-| File | Purpose |
-|------|---------|
-| `index.ts` | Barrel: `createUlwExecuteHook`, `detectWorktreePath`, `listWorktrees`, `parseUserRequest` |
-| `ulw-execute-hook.ts` | Hook factory. Handlers for `chat.message` + `command.execute.before`, both call `processUlwExecute`. `$SESSION_ID`/`$TIMESTAMP` substitution, marker-guarded injection |
-| `parse-user-request.ts` | Extracts `<user-request>` body -> `{planName, explicitWorktreePath, makePr, ship}`. Strips `ultrawork|ulw` keywords and wrapping quotes |
-| `context-info-builder.ts` | `buildUlwExecuteContextInfo`: routing brain. Multiple resume options -> pick list; single -> resume; none -> discovery |
-| `plan-discovery-context.ts` | `shouldResume*` / `shouldDiscoverPlans` predicates + discovery output (no plans / all complete / auto-select / multi-plan pick list) |
-| `explicit-plan-context.ts` | Named-plan path: match existing work, else `findPlanByName`, else fall back to sole incomplete plan, else "Plan Not Found" |
-| `plan-selection.ts` | `findPlanByName` (exact -> normalized -> partial), `pickPreferredIncompletePlan`, list formatting, missing-plan context |
-| `session-plan-affinity.ts` | `findRecentSessionPlanPath`: scans session messages (newest first) for `.omo|.sisyphus/plans/*.md` paths matching an available plan |
-| `work-initializer.ts` | `addBoulderWork` or fresh `createBoulderState` + `writeBoulderState`; always `ensureNotepadScaffold` |
-| `notepad-scaffold.ts` | Creates `.omo/notepads/{planName}/{learnings,decisions,issues,problems}.md` with `wx` flag (EEXIST -> skip) |
-| `worktree-detector.ts` | `git worktree list --porcelain` parsing, `git rev-parse --show-toplevel` validation, realpath normalization |
-| `worktree-block.ts` | "Worktree Active" enforcement block + PR delivery block (`--make-pr` hand off at PR, `--ship` work until merged) |
+- Names match in this order: exact, normalized, then substring.
+- If an explicit name matches nothing and exactly one plan is incomplete, that plan is started. Otherwise the user is asked.
+- With several resumable works, the user chooses.
+- A single resumable work is not resumed if the session's preferred plan is a different incomplete plan.
 
-## FLOW
+## Flags
 
-1. Gate: prompt must contain both `<session-context>` and the marker `"You are starting an Atlas work session."`; otherwise no-op.
-2. Set session agent: `atlas` if registered, else `sisyphus` (`updateSessionAgent` + `output.message.agent`).
-3. `reconcileStaleWorks` before the state read: a work whose session died abnormally is still `active` on disk, so this is where the next session in the project repairs it to `paused` + `stale_since` (#8413). Session liveness comes from transcript mtimes under `resolveAgentSessionsDirectory`; demotions are logged.
-4. `parseUserRequest` on prompt text; `--worktree <path>` validated via `detectWorktreePath` (invalid -> setup instructions block).
-5. No explicit plan? `findRecentSessionPlanPath` derives a preferred plan from session history (bare `ses_` id, #5285).
-6. `buildUlwExecuteContextInfo` routes: resume existing work, auto-select preferred/sole incomplete plan (writes boulder state + notepads), or ask the user to pick. Resuming a demoted work returns it to `active` and clears `stale_since`.
-7. Substitute `$SESSION_ID`/`$TIMESTAMP` inside every framework `<session-context>` region across all text parts (retry may re-issue the raw template, #4480).
-8. Append context to first text part behind `<!-- omo-ulw-execute-context -->`; marker presence makes double-firing idempotent.
+`worktree-block.ts` turns the flags into prompt text. `--make-pr` hands over once the PR is open, and `--ship` continues until it is merged. Both imply a worktree. `--light` keeps the plan but replaces per-step checks with one final verification (#14388).
 
-## WIRING
+## Rules
 
-Session Tier (`ulwExecute` in `create-session-hooks.ts`); listed in parent tier table as the `/ulw-execute` handler. Registers both `chat.message` and `command.execute.before`, since the command template can arrive by either route.
-
-## CONVENTIONS
-
-- All context output is prompt text, not state mutation, except auto-select paths which persist boulder state before returning text.
-- Plan matching is progressively looser: exact name -> normalized (lowercase, dash-collapsed) -> substring.
-- Git calls use `execFileSync` with 5s timeout; failures return null/empty, never throw.
-- Session ids normalized via `normalizeSessionId(id, "opencode")` for storage; SDK calls take the bare id.
-
-## ANTI-PATTERNS
-
-- Don't inject without checking `CONTEXT_INFO_MARKER`; the hook fires on multiple routes for the same session.
-- Don't overwrite notepad files; `wx` flag exists so re-runs skip existing files (append-only, enforced elsewhere by `notepadWriteGuard`).
-- Don't resume a boulder state whose plan is complete or that conflicts with the session's preferred plan (`shouldResumeExistingState`).
-- Don't pass the `opencode:`-prefixed id to `client.session.messages`.
+- The hook fires on both `chat.message` and `command.execute.before`. Check `CONTEXT_INFO_MARKER` before appending, or the context is added twice.
+- Notepads in `.omo/notepads/{planName}/` are append-only. Keep the `wx` flag in `notepad-scaffold.ts` so a second run cannot overwrite them.
+- Do not resume a work whose plan is complete.
+- Boulder state stores the `opencode:`-prefixed session ID, but `client.session.messages` needs the bare `ses_` ID (#5285).
+- Git calls time out after 5 s and return null or an empty list on failure.
