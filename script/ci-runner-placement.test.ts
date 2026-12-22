@@ -394,6 +394,7 @@ const HOSTED_ALLOWED: Readonly<Record<string, string>> = {
   "pin-bump-goldens.yml/record ubuntu-26.04": PUBLIC_CI,
   "pin-guard.yml/pin-guard ubuntu-26.04": PUBLIC_CI,
   "computer-live-windows-lease.yml/ledger ubuntu-26.04": PUBLIC_CI,
+  "computer-live-windows-lease.yml/live-set ubuntu-26.04": PUBLIC_CI,
   "computer-p2-pid-route.yml/compare ubuntu-26.04": PUBLIC_CI,
   "pr-ci-cleanup.yml/cancel ubuntu-26.04": PUBLIC_CI,
   "release-state-inventory-boundary.yml/inventory-boundary ubuntu-26.04": PUBLIC_CI,
