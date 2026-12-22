@@ -7,6 +7,14 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+## [5.1.177] - 2026-12-22
+
+- Protect published release-state landings from `auto-revert`, teach `projectRelease` to cancel byte-exact revert/restore pairs while restoring `v5.1.175` (#17586), and eliminate the macOS `spawnSync bun ETIMEDOUT` flake in `script/fixtures/release-reconciler.ts` (#17589). ([#17594](https://github.com/code-yeongyu/oh-my-openagent/pull/17594))
+
+Pin Senpi `2026.12.21-13` (carrying `senpi#9385` compaction readonly fix and `senpi#9376`) so OmO ships with the latest Senpi release. ([#17592](https://github.com/code-yeongyu/oh-my-openagent/pull/17592))
+
+- Serialize pull-request macOS native binary parity after `macos-combined-3` to prevent same-run `ci-pr-macos-slot-3` collisions and automatically cancel stale `ci.yml` pull-request runs when PRs close or merge so closed PRs do not saturate macOS concurrency queues or hosted Windows runners. ([#17590](https://github.com/code-yeongyu/oh-my-openagent/pull/17590))
+
 ## [5.1.176] - 2026-12-21
 
 - Fix Windows custody-log recovery pruning when concurrent calls open the log during the owner-only pass while recovery replaces it. ([#17490](https://github.com/code-yeongyu/oh-my-openagent/pull/17490))
