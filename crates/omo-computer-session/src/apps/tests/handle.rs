@@ -3,6 +3,7 @@
 use omo_computer_backend_fake::Fault;
 
 use super::*;
+use crate::grant::handed_tests::{view, Host};
 use crate::reservation::AFTER_REPORT_MS;
 
 /// Each change ends the handle for good, and nothing sent through it reaches the desktop.
@@ -108,6 +109,36 @@ fn a_changed_app_window_or_permission_ends_the_handle() {
             assert_eq!(why(&refused), (code, reason), "{name}");
         }
         assert_eq!(desk.effects(), before, "{name}");
+    }
+}
+
+/// The host's file changes while a handle is out, for another app and with no foreground grant that
+/// could end the handle in its place.
+#[test]
+fn a_changed_consent_file_ends_the_handles_given_out_before_it() {
+    let (wide, narrow) = (json!({}), json!({ "apps": { "deny": ["Mail"] } }));
+    for (name, before, after) in [("narrower", &wide, &narrow), ("wider", &narrow, &wide)] {
+        let mut desk = desk(&json!({}), None);
+        let host = Host::new(view(before));
+        desk.session.set_consent_source(Box::new(host.clone()));
+        desk.session
+            .open(params(json!({ "reportMode": "object" })))
+            .expect("open");
+        desk.session.stop_path_start(params(json!({})));
+        let app = desk.get(json!({ "name": "Notes" })).expect(name);
+        host.write(Ok(view(after)));
+        for _ in 0..2 {
+            let refused = desk.type_on(&app.id).expect_err(name);
+            assert_eq!(
+                why(&refused),
+                (EngineCode::ControlRequired, Some(Reason::AuthorityChanged)),
+                "{name}"
+            );
+        }
+        assert_eq!(desk.effects(), Vec::<String>::new(), "{name}");
+        let again = desk.get(json!({ "name": "Notes" })).expect(name);
+        assert_ne!(again.id, app.id, "{name}");
+        desk.type_on(&again.id).expect(name);
     }
 }
 

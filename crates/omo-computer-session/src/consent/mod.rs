@@ -133,6 +133,7 @@ impl Consent {
     /// The user decided anew. What was approved or denied in this session stays, except an approval
     /// the user may have taken back.
     pub(crate) fn change_view(&mut self, view: ConsentView, is_narrower: bool) {
+        self.revision += 1;
         if is_narrower {
             self.approvals.clear();
         }

@@ -15,7 +15,7 @@ type Answer = Result<Value, ConsentFault>;
 
 /// What the host has written, and what it writes once the session has looked `after` more times.
 #[derive(Clone)]
-struct Host(Arc<Mutex<Written>>);
+pub(crate) struct Host(Arc<Mutex<Written>>);
 
 struct Written {
     now: Answer,
@@ -23,14 +23,14 @@ struct Written {
 }
 
 impl Host {
-    fn new(view: Value) -> Self {
+    pub(crate) fn new(view: Value) -> Self {
         Self(Arc::new(Mutex::new(Written {
             now: Ok(view),
             later: None,
         })))
     }
 
-    fn write(&self, answer: Answer) {
+    pub(crate) fn write(&self, answer: Answer) {
         self.0.lock().expect("host").now = answer;
     }
 
@@ -53,7 +53,7 @@ impl ConsentSource for Host {
     }
 }
 
-fn view(changes: &Value) -> Value {
+pub(crate) fn view(changes: &Value) -> Value {
     let mut view = json!({"stopHotkey": null, "grants": ["computer:read", "computer:exec"]});
     view.as_object_mut()
         .expect("view")
