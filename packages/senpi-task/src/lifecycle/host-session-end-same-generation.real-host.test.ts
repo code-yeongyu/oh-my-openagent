@@ -21,6 +21,10 @@ import { isProcessAlive, teardownSupervisedHost, waitForExit } from "./__fixture
 const BUDGET_MS = 45_000
 setDefaultTimeout(BUDGET_MS)
 
+// macOS refuses a socket path over 103 bytes, and its runners' temp dir for a test run (/var/folders/.../T/omo-test-run-*)
+// takes 68 of them. Checked on every platform, so that Linux catches a path only macOS would refuse.
+const MAX_SOCKET_BYTES_BELOW_TMPDIR = 103 - 68
+
 const cleanups: Array<() => Promise<void> | void> = []
 
 afterEach(async () => {
@@ -42,6 +46,9 @@ async function startSupervisedHost(prefix: string, baseDir: string = tmpdir(), r
   const workDir = join(root, "work")
   const hostTmp = join(root, "tmp")
   const socket = join(root, "rpc.sock")
+  const belowTmpdir = Buffer.byteLength(socket) - Buffer.byteLength(tmpdir())
+  if (belowTmpdir > MAX_SOCKET_BYTES_BELOW_TMPDIR)
+    throw new Error(`${socket} would be too long for macOS: ${belowTmpdir} bytes below the temp dir`)
   mkdirSync(home, { recursive: true })
   mkdirSync(agentDir, { recursive: true, mode: 0o700 })
   mkdirSync(workDir, { recursive: true })
