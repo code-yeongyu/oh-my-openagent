@@ -13,22 +13,20 @@ class ControlRequired(Exception):
     reason = "needs_observe"
 
 
-class Bridge:
-    def computer_actions(self, data):
+def send(data):
+    if data["action"] == "batch":
         calls.append(len(data["actions"]))
         return stopped
-
-    def computer(self, data):
-        method = data["chain"][-1]["method"]
-        calls.append(method)
-        if method == "type":
-            raise ControlRequired()
-        if method == "observe":
-            return {"stop": None, "value": stopped["observation"]}
-        return {"stop": {"step": 1, "effect": "partial"}}
+    method = data["chain"][-1]["method"]
+    calls.append(method)
+    if method == "type":
+        raise ControlRequired()
+    if method == "observe":
+        return {"stop": None, "value": stopped["observation"]}
+    return {"stop": {"step": 1, "effect": "partial"}}
 
 
-computer = Computer(Bridge())
+computer = Computer(send)
 try:
     computer.batch([{"action": "type", "text": "hi"}] * 4)
 except ComputerCellStopped as error:
@@ -62,15 +60,8 @@ for generation, expected in [(7, {"generation": 7}), (True, None), (-1, None), (
         raise AssertionError("stopped batch returned a value")
 
 
-class ReportBridge:
-    def __init__(self, receipt):
-        self.receipt = receipt
-
-    def computer_actions(self, data):
-        return self.receipt
-
-    def computer(self, data):
-        return self.receipt
+def answering(receipt):
+    return lambda data: receipt
 
 
 def assert_report_stops(effect, delivery):
@@ -91,7 +82,7 @@ def assert_report_stops(effect, delivery):
     ]
     for receipt, expected_step in cases:
         for method in ("call", "batch"):
-            bridge = Computer(ReportBridge(receipt))
+            bridge = Computer(answering(receipt))
             try:
                 if method == "call":
                     bridge.type("next")
@@ -124,5 +115,5 @@ ordinary = {
     },
     "observation": {"generation": 7},
 }
-assert Computer(ReportBridge(ordinary)).type("ok") == ordinary
-assert Computer(ReportBridge(ordinary)).batch([{"action": "screenshot"}]) == ordinary
+assert Computer(answering(ordinary)).type("ok") == ordinary
+assert Computer(answering(ordinary)).batch([{"action": "screenshot"}]) == ordinary

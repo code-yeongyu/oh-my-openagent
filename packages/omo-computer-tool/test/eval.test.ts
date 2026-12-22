@@ -124,3 +124,37 @@ test("a large read cannot hide evidence that the preceding input was sent", asyn
     }),
   ).rejects.toMatchObject({ code: "COMPUTER_RESULT_TOO_LARGE", toolCallId: "large", auditIds: ["sent"] })
 })
+
+test("the binding answers a value it cannot carry with the receipt of the input", async () => {
+  const { dispatch } = createComputerTools(
+    {
+      backend: "fake",
+      async request(step) {
+        if (step.method === "displays") {
+          return [{ id: "x".repeat(1000), bounds: { x: 0, y: 0, width: 1, height: 1 }, scale: 1, primary: true }]
+        }
+        return {
+          disposition: { delivery: "delivered_unverified", retry: "unsafe" },
+          auditIds: ["sent"],
+          effect: "unverifiable",
+          observation: { untrustedText: true },
+          evidence: [],
+          route: "background_window",
+        }
+      },
+    },
+    { maxResultBytes: 1000 },
+  )
+  const answer = await dispatch("k", { action: "call", chain: [input, { method: "displays" }] })
+  expect(answer).toMatchObject({
+    value: null,
+    toolCallId: "k",
+    auditIds: ["sent"],
+    failure: { code: "COMPUTER_RESULT_TOO_LARGE" },
+  })
+  expect(await dispatch("k", { action: "call", chain: [{ method: "nope" }] })).toMatchObject({
+    value: null,
+    auditIds: [],
+    failure: { code: "COMPUTER_INVALID_ARGUMENTS" },
+  })
+})

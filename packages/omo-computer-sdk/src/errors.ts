@@ -35,6 +35,17 @@ export class EngineTransportError extends Error {
   }
 }
 
+export function cancelled(
+  signal: AbortSignal | undefined,
+  disposition: Disposition,
+  report: ActionReport | null = null,
+): EngineTransportError {
+  return new EngineTransportError("COMPUTER_CANCELLED", "The call was cancelled", disposition, {
+    cause: signal?.reason,
+    report,
+  })
+}
+
 /** A ref the caller was not shown since its context was last compacted. It never reaches the engine. */
 export class StaleRefError extends Error {
   readonly code = "COMPUTER_STALE_REF"
@@ -46,6 +57,17 @@ export class StaleRefError extends Error {
   }
 }
 
+/** An app handle of an earlier turn, or one the caller was never given. It never reaches the engine. */
+export class StaleHandleError extends Error {
+  readonly code = "COMPUTER_STALE_HANDLE"
+  readonly disposition = NOT_SENT
+
+  constructor(handle: string) {
+    super(`${handle} is not a handle of this turn; call getApp again`)
+    this.name = "StaleHandleError"
+  }
+}
+
 /** The engine's own refusal of a call. */
 export class EngineRefusal extends Error {
   readonly code: string
@@ -54,12 +76,18 @@ export class EngineRefusal extends Error {
   readonly disposition: Disposition | null
   /** Present only when the engine attached a fresh read; the SDK keeps its generation, not its contents. */
   declare readonly observation?: unknown
+  /** What an ambiguous name fits, for the caller to choose from. */
+  declare readonly candidates?: readonly unknown[]
+  /** What the call had already done when it was refused. */
+  declare readonly report?: ActionReport
 
   constructor(refusal: {
     readonly code: string
     readonly reason: string | null
     readonly disposition: Disposition | null
     readonly observation?: unknown
+    readonly candidates?: readonly unknown[]
+    readonly report?: ActionReport
   }) {
     super(refusal.reason === null ? refusal.code : `${refusal.code}: ${refusal.reason}`)
     this.name = "EngineRefusal"
@@ -67,5 +95,7 @@ export class EngineRefusal extends Error {
     this.reason = refusal.reason
     this.disposition = refusal.disposition
     if (refusal.observation !== undefined) this.observation = refusal.observation
+    if (refusal.candidates !== undefined) this.candidates = refusal.candidates
+    if (refusal.report !== undefined) this.report = refusal.report
   }
 }

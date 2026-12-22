@@ -1,6 +1,6 @@
-import { createComputerSdk, type FakeEngine, invalidArguments } from "@oh-my-opencode/omo-computer-sdk"
+import { type ComputerEngine, createComputerSdk, invalidArguments } from "@oh-my-opencode/omo-computer-sdk"
 
-import { parseActions, parseCall } from "./arguments.ts"
+import { type Fields, isRecord, parseActions, parseCall } from "./arguments.ts"
 
 const MiB = 1024 * 1024
 
@@ -16,26 +16,76 @@ function checkInput(input: unknown) {
   }
 }
 
-function checkResult<T extends { readonly value: unknown }>(result: T): T {
-  if (bytes(result) > 8 * MiB) {
+function checkResult<T extends { readonly value: unknown }>(result: T, limit: number): T {
+  if (bytes(result) > limit) {
     const { value: _value, ...evidence } = result
-    throw Object.assign(new RangeError("Result exceeds 8 MiB"), { code: "COMPUTER_RESULT_TOO_LARGE", ...evidence })
+    throw Object.assign(new RangeError(`Result exceeds ${limit} bytes`), {
+      code: "COMPUTER_RESULT_TOO_LARGE",
+      ...evidence,
+    })
   }
   return result
 }
 
-/** Host bindings for the existing eval kernel. The host supplies IDs, never the caller. */
-export function createComputerTools(engine: FakeEngine, options?: Parameters<typeof createComputerSdk>[1]) {
-  const sdk = createComputerSdk(engine, options)
+type ToolOptions = Parameters<typeof createComputerSdk>[1] & {
+  /** The most bytes the host can carry back. A larger value is left out; the receipt of the input is not. */
+  readonly maxResultBytes?: number
+}
+
+/**
+ * A failed call as an answer. An error loses everything but its message and code on the way into a kernel, and the
+ * caller needs the receipt of what was already sent. Only typed failures become one; a defect still throws.
+ */
+function failedReceipt(error: unknown) {
+  if (!(error instanceof Error) || !("code" in error) || typeof error.code !== "string") throw error
+  const fields: Fields = { ...error }
+  const field = (name: string) => fields[name] ?? null
   return {
-    async computer(toolCallId: string, input: unknown) {
-      checkInput(input)
-      return checkResult(await sdk.chain(toolCallId, parseCall(input)))
+    value: null,
+    toolCallId: field("toolCallId"),
+    stop: field("stop"),
+    step: field("step"),
+    report: field("report"),
+    reports: fields.reports ?? [],
+    auditIds: fields.auditIds ?? [],
+    observation: field("observation"),
+    failure: {
+      code: error.code,
+      message: error.message,
+      reason: field("reason"),
+      disposition: field("disposition"),
+      candidates: field("candidates"),
     },
-    async computer_actions(toolCallId: string, input: unknown) {
+  }
+}
+
+/** Host bindings for the existing eval kernel. The host supplies IDs and the signal, never the caller. */
+export function createComputerTools(
+  engine: ComputerEngine,
+  { maxResultBytes = 8 * MiB, ...options }: ToolOptions = {},
+) {
+  const sdk = createComputerSdk(engine, options)
+  const tools = {
+    async computer(toolCallId: string, input: unknown, signal?: AbortSignal) {
+      checkInput(input)
+      return checkResult(await sdk.chain(toolCallId, parseCall(input), signal), maxResultBytes)
+    },
+    async computer_actions(toolCallId: string, input: unknown, signal?: AbortSignal) {
       checkInput(input)
       const steps = parseActions(input)
-      return checkResult(await sdk.batch(toolCallId, steps))
+      return checkResult(await sdk.batch(toolCallId, steps, signal), maxResultBytes)
     },
+  }
+  return {
+    ...tools,
+    /** The one entry of the eval binding: what the preludes send, answered with a receipt either way. */
+    dispatch: (toolCallId: string, input: unknown, signal?: AbortSignal) =>
+      (isRecord(input) && input.action === "batch" ? tools.computer_actions : tools.computer)(
+        toolCallId,
+        input,
+        signal,
+      ).catch(failedReceipt),
+    contextCompacted: sdk.contextCompacted,
+    turnEnded: sdk.turnEnded,
   }
 }

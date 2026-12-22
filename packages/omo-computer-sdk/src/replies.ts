@@ -9,7 +9,7 @@ import {
 } from "@oh-my-opencode/omo-computer-protocol"
 
 import { EngineRefusal } from "./errors.ts"
-import type { ComputerStep } from "./steps.ts"
+import type { EngineStep } from "./steps.ts"
 
 const EFFECTS: ReadonlySet<unknown> = new Set<ActionReport["effect"]>([
   "confirmed",
@@ -73,7 +73,20 @@ function isObservation(value: unknown): boolean {
   )
 }
 
-type StepMethod = ComputerStep["method"]
+function isAppHandle(value: unknown): boolean {
+  return (
+    isFields(value) &&
+    typeof value.id === "string" &&
+    isFields(value.window) &&
+    typeof value.window.id === "string" &&
+    typeof value.window.app === "string" &&
+    typeof value.window.appKey === "string" &&
+    (value.launch === undefined || value.launch === null || isActionReport(value.launch)) &&
+    isObservation(value.observation)
+  )
+}
+
+type StepMethod = EngineStep["method"]
 
 /** Whether `result` has the shape `method` answers with. */
 export function isStepResult(method: StepMethod, result: unknown): result is MethodResults[StepMethod] {
@@ -81,6 +94,10 @@ export function isStepResult(method: StepMethod, result: unknown): result is Met
     case "click":
     case "typeText":
       return isActionReport(result)
+    case "apps.get":
+      return isAppHandle(result)
+    case "apps.release":
+      return result === null
     case "displays":
       return Array.isArray(result) && result.every(isFields)
     case "ax.children":
@@ -104,6 +121,8 @@ export function refusal({ rpcCode, data }: Extract<EngineLine, { kind: "refusal"
     reason: typeof data.reason === "string" ? data.reason : null,
     disposition: isDisposition(data.disposition) ? data.disposition : null,
     ...(data.observation === undefined ? {} : { observation: data.observation }),
+    ...(Array.isArray(data.candidates) ? { candidates: data.candidates } : {}),
+    ...(isActionReport(data.report) ? { report: data.report } : {}),
   })
 }
 
