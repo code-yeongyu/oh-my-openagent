@@ -1,7 +1,7 @@
 import { EngineRefusal, type FakeEngine } from "@oh-my-opencode/omo-computer-sdk"
 import { expect, test } from "vitest"
 
-import { createComputerTools } from "../src/index.ts"
+import { callTier, createComputerTools } from "../src/index.ts"
 
 function fixture() {
   const sent: string[] = []
@@ -31,6 +31,28 @@ function fixture() {
 }
 
 const input = { method: "typeText", args: ["101", "first"] }
+
+test.each([
+  ["a picture", { action: "picture", frameId: "f" }, "read"],
+  ["capabilities", { action: "capabilities" }, "read"],
+  ["a look", { action: "call", chain: [{ method: "observe", args: ["101"] }] }, "read"],
+  ["an app that may have to open", { action: "call", chain: [{ method: "getApp", args: ["Notes"] }] }, "exec"],
+  ["input behind a look", { action: "call", chain: [{ method: "displays" }, input] }, "exec"],
+  ["a batch that looks", { action: "batch", target: "101", actions: [{ action: "screenshot" }] }, "read"],
+  ["a batch that types", { action: "batch", target: "101", actions: [{ action: "type", text: "a" }] }, "exec"],
+])("the permission of %s", (_name, call, tier) => {
+  expect(callTier(call)).toBe(tier)
+})
+
+test("a malformed call has no permission to ask for", () => {
+  for (const call of [
+    { action: "call", chain: [] },
+    { action: "batch", actions: [] },
+    { action: "run", code: "1" },
+  ]) {
+    expect(() => callTier(call)).toThrow(TypeError)
+  }
+})
 const text = `literal \${x} ' \` ; return 7`
 
 test("a window chain sends text as data and retains the action report", async () => {

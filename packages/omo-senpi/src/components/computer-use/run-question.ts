@@ -1,0 +1,75 @@
+import { cancelled, NOT_SENT } from "@oh-my-opencode/omo-computer-sdk"
+
+/** Why the user's answer is a no: they said it, or gave no answer, or they stopped the agent. */
+export type Refusal = "declined" | "user_stopped"
+export type Answer = "approved" | Refusal
+
+interface Asked {
+  readonly answer: Promise<Answer>
+  /** Takes the question off the screen. */
+  readonly withdraw: AbortController
+  waiting: number
+}
+
+/** A question whose answer counts for the current run. Calls that come together share it. */
+export class RunQuestion {
+  readonly #ask: (signal: AbortSignal) => Promise<boolean>
+  #asked: Asked | undefined
+  #answer: Answer | undefined
+
+  constructor(ask: (signal: AbortSignal) => Promise<boolean>) {
+    this.#ask = ask
+  }
+
+  get isApproved(): boolean {
+    return this.#answer === "approved"
+  }
+
+  /** The answer of this run, asked for when there is none. A caller that gives up rejects as cancelled. */
+  async answer(caller: AbortSignal): Promise<Answer> {
+    if (caller.aborted) throw cancelled(caller, NOT_SENT)
+    if (this.#answer !== undefined) return this.#answer
+    const asked = (this.#asked ??= this.#begin())
+    const gaveUp = Promise.withResolvers<never>()
+    const onAbort = () => gaveUp.reject(cancelled(caller, NOT_SENT))
+    caller.addEventListener("abort", onAbort, { once: true })
+    asked.waiting += 1
+    try {
+      return await Promise.race([asked.answer, gaveUp.promise])
+    } finally {
+      caller.removeEventListener("abort", onAbort)
+      asked.waiting -= 1
+      if (asked.waiting === 0 && this.#asked === asked) this.end()
+    }
+  }
+
+  #begin(): Asked {
+    const withdraw = new AbortController()
+    const answer = this.#ask(withdraw.signal).then((isYes): Answer => {
+      // An answer to a question that is no longer asked approves nothing.
+      if (this.#asked !== asked) return "declined"
+      this.#asked = undefined
+      return (this.#answer = isYes ? "approved" : "declined")
+    })
+    const asked: Asked = { answer, withdraw, waiting: 0 }
+    return asked
+  }
+
+  /** The run is over, or what was asked has changed: the answer is gone and an open question is withdrawn. */
+  end(): void {
+    this.#answer = undefined
+    this.#asked?.withdraw.abort()
+    this.#asked = undefined
+  }
+
+  /** The user stopped the agent. Nothing asks again before the run ends or the user writes. */
+  stop(): void {
+    this.end()
+    this.#answer = "user_stopped"
+  }
+
+  /** The user wrote: what they refused may be asked again. What they approved stays. */
+  reopen(): void {
+    if (!this.isApproved) this.#answer = undefined
+  }
+}

@@ -1,0 +1,121 @@
+import { NOT_SENT } from "@oh-my-opencode/omo-computer-sdk"
+
+import type { UserQuestion } from "./confirm-question"
+import type { CellLifetimes } from "./desktop-users"
+import type { ComputerRules } from "./permission-rules"
+import { type Refusal, RunQuestion } from "./run-question"
+
+type Tier = keyof ComputerRules
+
+const QUESTIONS: Readonly<Record<Tier, UserQuestion>> = {
+  read: {
+    title: "Let the agent look at your screen?",
+    body: "It can read the windows and take pictures of the screen until this task ends. It cannot click or type.",
+  },
+  exec: {
+    title: "Let the agent use apps on this computer?",
+    body: "It can click, type and open apps until this task ends. The next task asks again. Your stop key ends it at any time.",
+  },
+}
+
+const REFUSED: Readonly<Record<Refusal | "denied_by_rule", string>> = {
+  denied_by_rule: "The user's permission rules do not allow this. Nothing was sent. Do not try again.",
+  declined: "The user did not allow this for the current task. Nothing was sent. Say what is left to do.",
+  user_stopped: "The user stopped computer use. Nothing was sent. Say what is left to do, and wait for their message.",
+}
+
+/** The user's rules or answer keep a call from the engine. */
+export class ComputerNotAllowed extends Error {
+  readonly code = "COMPUTER_NOT_ALLOWED"
+  readonly disposition = { ...NOT_SENT, retry: "after_user" }
+  readonly reason: keyof typeof REFUSED
+
+  constructor(reason: keyof typeof REFUSED) {
+    super(REFUSED[reason])
+    this.name = "ComputerNotAllowed"
+    this.reason = reason
+  }
+}
+
+/** The ends of a cell or a turn after which the task goes on. */
+const TASK_GOES_ON: ReadonlySet<unknown> = new Set(["cell_end", "cell_error", "turn_end"])
+
+/**
+ * What the user allows the agent now: their rules and, where a rule says `ask`, their answer. The answer covers the
+ * current run and no more. It ends with the run, an interrupt, the user's stop and a changed rule.
+ */
+export class RunApprovals {
+  readonly #rules: () => ComputerRules
+  readonly #questions: Readonly<Record<Tier, RunQuestion>>
+  readonly #watched = new WeakSet<AbortSignal>()
+  /** The rules the answers were given under. */
+  #under = ""
+
+  readonly #onInterrupt: () => void
+
+  /** `onInterrupt` hears of the one end that no call of the owner causes. */
+  constructor(
+    rules: () => ComputerRules,
+    ask: (question: UserQuestion, signal: AbortSignal) => Promise<boolean>,
+    onInterrupt: () => void,
+  ) {
+    this.#rules = rules
+    this.#onInterrupt = onInterrupt
+    this.#questions = {
+      read: new RunQuestion((signal) => ask(QUESTIONS.read, signal)),
+      exec: new RunQuestion((signal) => ask(QUESTIONS.exec, signal)),
+    }
+  }
+
+  /** What the engine is told: an `ask` is an `allow` only while the user's answer counts. */
+  permissions(): ComputerRules {
+    const rules = this.#rules()
+    const under = JSON.stringify(rules)
+    if (under !== this.#under) this.end()
+    this.#under = under
+    const decide = (tier: Tier) => (rules[tier] === "ask" && this.#questions[tier].isApproved ? "allow" : rules[tier])
+    return { read: decide("read"), exec: decide("exec") }
+  }
+
+  /** Resolves when the user allows a call of this tier, now or earlier in the run. */
+  async admit(tier: Tier, signal: AbortSignal, { cell, turn }: CellLifetimes): Promise<void> {
+    for (const lifetime of [cell, turn]) this.#watch(lifetime)
+    const decision = this.permissions()[tier]
+    switch (decision) {
+      case "allow":
+        return
+      case "deny":
+        throw new ComputerNotAllowed("denied_by_rule")
+      case "ask": {
+        const answer = await this.#questions[tier].answer(signal)
+        if (answer !== "approved") throw new ComputerNotAllowed(answer)
+        return
+      }
+      default:
+        return decision satisfies never
+    }
+  }
+
+  #watch(lifetime: AbortSignal): void {
+    if (this.#watched.has(lifetime)) return
+    this.#watched.add(lifetime)
+    const ended = () => {
+      if (TASK_GOES_ON.has(lifetime.reason)) return
+      this.end()
+      this.#onInterrupt()
+    }
+    lifetime.addEventListener("abort", ended, { once: true })
+  }
+
+  end(): void {
+    for (const question of Object.values(this.#questions)) question.end()
+  }
+
+  stop(): void {
+    for (const question of Object.values(this.#questions)) question.stop()
+  }
+
+  reopen(): void {
+    for (const question of Object.values(this.#questions)) question.reopen()
+  }
+}

@@ -43,7 +43,8 @@ describe("the desktop goes back", () => {
         model: () => undefined,
         warnUser: () => {},
         log: { warn: () => {} },
-        permissions: { getFlag: () => undefined },
+        permissions: { getFlag: () => "computer=allow" },
+        context: () => undefined,
       },
       async (): Promise<ChildEngine> => ({
         backend: "child",

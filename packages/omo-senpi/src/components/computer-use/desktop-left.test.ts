@@ -19,6 +19,7 @@ afterEach(async () => {
 /** The registered binding over a real child process that misbehaves as `mode` and the typed text say. */
 async function session(mode = "") {
   const pi = new FakeExtensionAPI()
+  pi.setFlag("permission", "computer=allow")
   const binding = host()
   const screen: string[] = []
   let onSent = () => {}

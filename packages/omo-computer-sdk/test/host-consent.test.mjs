@@ -26,6 +26,7 @@ const lifetimes = { cell: never, turn: never, kernel: never, context: never, ses
 /** Senpi's computer runtime over the real engine process, which reads what the user allows from the real file. */
 async function session(rules) {
   let desktop
+  const asked = []
   const directory = await mkdtemp(join(tmpdir(), "omo-host-consent-"))
   cleanups.push(() => rm(directory, { recursive: true, force: true }))
   const runtime = createComputerEvalRuntime(
@@ -34,6 +35,7 @@ async function session(rules) {
       model: () => undefined,
       warnUser: () => {},
       log: { warn: () => {} },
+      context: () => ({ hasUI: true, ui: { confirm: async (title) => asked.push(title) > 0 } }),
       permissions: {
         getSettings: () => ({ permission: rules }),
         getPermissionPreset: () => "full-access",
@@ -54,23 +56,43 @@ async function session(rules) {
   cleanups.unshift(() => runtime.close())
   return {
     runtime,
+    asked,
     type: (text, target = "1") =>
       runtime.dispatch("k", { action: "call", chain: [{ method: "type", args: [target, text] }] }, never, lifetimes),
-    delivered: async () => (await desktop?.delivered()) ?? [],
+    /** The engine takes no input after a refusal until the caller has looked again. */
+    look: () =>
+      runtime.dispatch("k", { action: "call", chain: [{ method: "observe", args: ["1"] }] }, never, lifetimes),
+    /** Input past the host, to see what the engine itself says. */
+    past: (text) => desktop.engine.request({ method: "typeText", params: { target: "1", text } }),
+    delivered: () => desktop.delivered(),
     left: () => readdir(directory),
   }
 }
 
 test("the engine follows the user's rule for input from call to call, and its file ends with it", async () => {
   const rules = { computer: "allow" }
-  const { runtime, type, delivered, left } = await session(rules)
-  expect(await type("one")).toMatchObject({ reports: [{ route: expect.any(String) }] })
+  const { runtime, look, type, past, delivered, left } = await session(rules)
+  expect(await type("one")).toHaveProperty("reports.0.effect")
   rules.computer = "deny"
-  expect(await type("two")).toMatchObject({ failure: { code: "ControlRequired" } })
+  expect(await type("two")).toMatchObject({ failure: { code: "COMPUTER_NOT_ALLOWED" } })
+  await expect(past("two")).rejects.toMatchObject({ code: "ControlRequired" })
   rules.computer = "allow"
-  await runtime.dispatch("k", { action: "call", chain: [{ method: "observe", args: ["1"] }] }, never, lifetimes)
-  expect(await type("three")).toHaveProperty("reports.0.effect")
+  await look()
+  expect((await type("three")).failure).toBeUndefined()
   expect(await delivered()).toEqual(["text one", "text three"])
   await runtime.close()
   expect(await left()).toEqual([])
+})
+
+test("one answer lets input through for one run, and then the engine refuses it", async () => {
+  const { runtime, asked, look, type, past, delivered } = await session({})
+  await type("one")
+  await type("two")
+  expect(asked).toHaveLength(1)
+  await runtime.endWork()
+  await expect(past("late")).rejects.toMatchObject({ code: "ControlRequired" })
+  await look()
+  await type("three")
+  expect(asked).toHaveLength(2)
+  expect(await delivered()).toEqual(["text one", "text two", "text three"])
 })

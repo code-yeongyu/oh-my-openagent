@@ -91,6 +91,7 @@ export function registerComputerEval(options: {
       warnUser,
       log: options.log,
       permissions: pi,
+      context: () => context,
     })
     return runtime
   }

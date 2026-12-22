@@ -9,15 +9,18 @@ import {
   type LaunchOptions,
   NOT_SENT,
 } from "@oh-my-opencode/omo-computer-sdk"
-import { createComputerTools, failedReceipt } from "@oh-my-opencode/omo-computer-tool"
+import { callTier, createComputerTools, failedReceipt } from "@oh-my-opencode/omo-computer-tool"
 import { type ComputerModel, usesCoordinateSafeImageSizing } from "@oh-my-opencode/senpi-desktop-tool"
-import type { ComputerSettings } from "@oh-my-opencode/senpi-desktop-tool/registration"
+import type { ComputerHostContext, ComputerSettings } from "@oh-my-opencode/senpi-desktop-tool/registration"
 
 import type { ComponentLogger } from "../../extension/types"
+import { askUser, type UserQuestion } from "./confirm-question"
 import { type ConsentDecisions, handOverConsent } from "./consent-file"
+import { CONTROL_CONFIRM_TIMEOUT_MS } from "./control-confirm"
 import { type CellLifetimes, DesktopUsers } from "./desktop-users"
 import { EngineConsent } from "./engine-consent"
 import { computerRules, type PermissionSource } from "./permission-rules"
+import { RunApprovals } from "./run-approvals"
 
 /** What one binding call may return, less the bridge's own envelope: it refuses more, and the receipt with it. */
 const MAX_RESULT_BYTES = 1024 * 1024 - 4096
@@ -94,6 +97,11 @@ function mayUseForeground(receipt: Awaited<ReturnType<EvalSession["tools"]["disp
   return "reports" in receipt && receipt.reports.some(({ route }) => route === "foreground_hid")
 }
 
+/** Whether the user stopped the agent, with Escape or for an app, while or before this call ran. */
+function userStopped(receipt: Awaited<ReturnType<EvalSession["tools"]["dispatch"]>>): boolean {
+  return "failure" in receipt && receipt.failure.reason === "user_stopped"
+}
+
 /** What the computer needs of its Senpi session. */
 export interface EvalHost {
   /** The model of the session now. The user can change it between two calls. */
@@ -103,6 +111,8 @@ export interface EvalHost {
   readonly log: Pick<ComponentLogger, "warn">
   /** The user's permission rules. They are read again before every call. */
   readonly permissions: PermissionSource
+  /** The session's own context, for a question to the user. There is none before it starts and after it ends. */
+  readonly context: () => ComputerHostContext | undefined
 }
 
 /**
@@ -111,7 +121,7 @@ export interface EvalHost {
  */
 export function createComputerEvalRuntime(
   settings: ComputerSettings,
-  { model, warnUser, log, permissions }: EvalHost,
+  { model, warnUser, log, permissions, context }: EvalHost,
   launch: typeof launchEngine = launchEngine,
   handOver: typeof handOverConsent = handOverConsent,
 ) {
@@ -134,9 +144,26 @@ export function createComputerEvalRuntime(
     await current?.engine.releaseDesktop()
   }
 
+  /** Without a screen, an answer or in time it is a no. */
+  async function ask(question: UserQuestion, signal: AbortSignal): Promise<boolean> {
+    const { hasUI, ui } = context() ?? {}
+    if (hasUI === false || ui?.confirm === undefined) return false
+    return askUser(ui.confirm, question, { signal, timeoutMs: CONTROL_CONFIRM_TIMEOUT_MS })
+  }
+
+  const approvals = new RunApprovals(
+    () => computerRules(permissions),
+    ask,
+    () => void tellEngine(),
+  )
+
   function decisions(): ConsentDecisions {
     const { enabled, stopHotkey } = settings
-    return { settings: { enabled, stopHotkey }, permissions: computerRules(permissions) }
+    return { settings: { enabled, stopHotkey }, permissions: approvals.permissions() }
+  }
+
+  async function tellEngine(): Promise<void> {
+    await current?.consent.follow(decisions())
   }
 
   async function start(signal: AbortSignal): Promise<EvalSession> {
@@ -182,12 +209,20 @@ export function createComputerEvalRuntime(
     async dispatch(toolCallId: string, input: unknown, cell: AbortSignal, lifetimes: CellLifetimes): Promise<unknown> {
       const signal = AbortSignal.any([cell, work.signal])
       const ended = users.begin(lifetimes)
-      let usedForeground = true
+      let usedForeground = false
       try {
+        // A rule the user took back also ends what an earlier call left, whatever becomes of this one.
+        await tellEngine()
+        await approvals.admit(callTier(input), signal, lifetimes)
+        usedForeground = true
         const { consent, tools } = await session(signal)
         await consent.follow(decisions())
         const receipt = await tools.dispatch(toolCallId, input, signal)
         usedForeground = mayUseForeground(receipt)
+        if (userStopped(receipt)) {
+          approvals.stop()
+          await tellEngine()
+        }
         return receipt
       } catch (error) {
         return failedReceipt(error)
@@ -198,6 +233,7 @@ export function createComputerEvalRuntime(
     contextCompacted: () => current?.tools.contextCompacted(),
     /** The user wrote: what they stopped earlier may be asked for again. An engine that starts later knows no stop. */
     async userMessage(): Promise<void> {
+      approvals.reopen()
       await current?.engine.userMessage().catch((error: unknown) => {
         log.warn("Computer use could not pass on the user's message. An earlier stop stays in force.", error)
       })
@@ -209,6 +245,8 @@ export function createComputerEvalRuntime(
      */
     async endWork(): Promise<void> {
       cancelRunning("The run is over")
+      approvals.end()
+      await tellEngine()
       current?.tools.dropApps()
       await release()
     },
@@ -216,6 +254,7 @@ export function createComputerEvalRuntime(
     /** Cancels what runs, then ends the engine. The next call starts another. */
     async close(): Promise<void> {
       cancelRunning("Computer use was turned off")
+      approvals.end()
       await starting?.catch(() => undefined)
       users.clear()
       // The engine gives the desktop back before it exits, and its exit says when it could not.

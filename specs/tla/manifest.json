@@ -439,6 +439,16 @@
       "description": "The end of a foreground lease by completion, timeout, cancel, the user, the end of the run or kernel, or a killed engine"
     },
     {
+      "id": "computer-run-approval",
+      "spec": "specs/tla/computer-run-approval.tla.ts",
+      "watch": [
+        "packages/omo-senpi/src/components/computer-use/eval-engine.ts",
+        "packages/omo-senpi/src/components/computer-use/run-approvals.ts",
+        "packages/omo-senpi/src/components/computer-use/run-question.ts"
+      ],
+      "description": "One question to the user per run: shared by the calls that wait for it, taken back by every end, and never asked again after a stop"
+    },
+    {
       "id": "computer-lease-origin",
       "spec": "specs/tla/computer-lease-origin.tla.ts",
       "watch": [

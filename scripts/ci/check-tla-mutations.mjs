@@ -40,6 +40,28 @@ const faults = {
       "liveness-violation",
     ],
   ],
+  "computer-run-approval": [
+    ['  second = false\n  answer = "none"\n', "  second = false\n", "noInputWithoutAYesInThisRun", "sendInput"],
+    [
+      "  if (!late) return\n  late = false\n",
+      '  if (!late) return\n  late = false\n  answer = "approved"\n',
+      "noInputWithoutAYesInThisRun",
+      "sendInput",
+    ],
+    ['  answer = "stopped"\n', "", "nothingIsAskedAfterAStop", "firstCalls"],
+    [
+      "  if (!first) return\n  first = false\n  if (!first && !second) withdraw()\n",
+      "  if (!first) return\n  first = false\n  withdraw()\n",
+      "nobodyWaitsWithoutAQuestion",
+      "firstGivesUp",
+    ],
+    [
+      "  if (!first) return\n  first = false\n  if (!first && !second) withdraw()\n",
+      "  if (!first) return\n  first = false\n",
+      "aQuestionHasACaller",
+      "firstGivesUp",
+    ],
+  ],
   "computer-lease-origin": [
     [
       "  if (!verified) {\n    unverified = true\n    return\n  }",

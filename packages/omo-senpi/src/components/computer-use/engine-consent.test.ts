@@ -18,11 +18,11 @@ afterEach(async () => {
 })
 
 /** A runtime over an engine that notes what its consent file says at every request. */
-async function subject({ failsToStart = false, runtimeDir = "", rule = "allow" } = {}) {
+async function subject({ failsToStart = false, runtimeDir = "" } = {}) {
   const root = await mkdtemp(join(tmpdir(), "omo-engine-consent-"))
   roots.push(root)
   const directory = join(root, runtimeDir)
-  const rules = { computer: rule }
+  const rules = { computer: { read: "allow", exec: "allow" } }
   const seen: unknown[] = []
   const logged: string[] = []
   let env: NodeJS.ProcessEnv = {}
@@ -60,6 +60,7 @@ async function subject({ failsToStart = false, runtimeDir = "", rule = "allow" }
       model: () => undefined,
       warnUser: () => {},
       log: { warn: (message) => void logged.push(message) },
+      context: () => undefined,
       permissions: {
         getSettings: () => ({ permission: rules }),
         getPermissionPreset: () => "full-access",
@@ -93,18 +94,18 @@ test("the engine starts with the user's rules beside the process's own environme
 test("a rule the user changed is in the file before the next request, also for calls that come together", async () => {
   const { call, seen, rules } = await subject()
   await call()
-  rules.computer = "deny"
+  rules.computer.exec = "deny"
   await Promise.all([call(), call()])
-  rules.computer = "allow"
+  rules.computer.exec = "allow"
   await call()
-  expect(seen.slice(2)).toEqual(["", "", "computer:read computer:exec"])
+  expect(seen.slice(2)).toEqual(["computer:read", "computer:read", "computer:read computer:exec"])
 })
 
 test("a rule changed while the engine starts counts for the call that started it", async () => {
   const { call, seen, rules, launching } = await subject()
-  launching(async () => void (rules.computer = "deny"))
+  launching(async () => void (rules.computer.exec = "deny"))
   await call()
-  expect(seen).toEqual(["start: computer:read computer:exec", ""])
+  expect(seen).toEqual(["start: computer:read computer:exec", "computer:read"])
 })
 
 test("nothing is left when the engine ends, by itself or because it is closed", async () => {
@@ -142,10 +143,10 @@ test("a change that cannot be written leaves no wider file, is logged and is tri
   await call()
   const own = join(directory, (await left())[0] ?? "")
   await chmod(own, 0o755)
-  rules.computer = "deny"
+  rules.computer.exec = "deny"
   await call()
-  expect(logged).toHaveLength(1)
+  expect(logged).not.toEqual([])
   await chmod(own, 0o700)
   await call()
-  expect(seen.slice(2)).toEqual(["none", ""])
+  expect(seen.slice(2)).toEqual(["none", "computer:read"])
 })

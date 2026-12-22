@@ -20,7 +20,8 @@ const host = {
   model: () => undefined,
   warnUser: () => {},
   log: { warn: () => {} },
-  permissions: { getFlag: () => undefined },
+  permissions: { getFlag: () => "computer=allow" },
+  context: () => undefined,
 }
 
 const runtimeOver = (options: ComputerSettings, session: EvalHost, launch?: typeof launchEngine) =>

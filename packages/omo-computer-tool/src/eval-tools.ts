@@ -1,3 +1,4 @@
+import { classifyCallChain } from "@oh-my-opencode/omo-computer-protocol"
 import { type ComputerEngine, createComputerSdk, invalidArguments } from "@oh-my-opencode/omo-computer-sdk"
 
 import { type Fields, isRecord, only, parseActions, parseCall } from "./arguments.ts"
@@ -62,6 +63,23 @@ export function failedReceipt(error: unknown) {
   }
 }
 
+function stepsOf(input: unknown) {
+  return isRecord(input) && input.action === "batch" ? parseActions(input) : parseCall(input)
+}
+
+const isPicture = (input: unknown): input is Fields => isRecord(input) && input.action === "picture"
+
+/**
+ * The permission a call of the eval binding needs, for the host that has to ask for it. A malformed call throws what
+ * its dispatch would answer with.
+ */
+export function callTier(input: unknown): "read" | "exec" {
+  if (isPicture(input)) return "read"
+  checkInput(input)
+  const verdict = classifyCallChain(stepsOf(input))
+  return verdict.kind === "tier" ? verdict.tier : invalidArguments(verdict.reason)
+}
+
 /** Host bindings for the existing eval kernel. The host supplies IDs and the signal, never the caller. */
 export function createComputerTools(
   engine: ComputerEngine,
@@ -89,7 +107,7 @@ export function createComputerTools(
     ...tools,
     /** The one entry of the eval binding: what the preludes send, answered with a receipt either way. */
     dispatch(toolCallId: string, input: unknown, signal?: AbortSignal) {
-      if (isRecord(input) && input.action === "picture") return tools.computer_picture(input).catch(failedReceipt)
+      if (isPicture(input)) return tools.computer_picture(input).catch(failedReceipt)
       const call = isRecord(input) && input.action === "batch" ? tools.computer_actions : tools.computer
       return call(toolCallId, input, signal).catch(failedReceipt)
     },

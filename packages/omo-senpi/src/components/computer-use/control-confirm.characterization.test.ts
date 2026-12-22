@@ -6,7 +6,8 @@
 import { describe, expect, test } from "bun:test"
 import type { ComputerHostContext } from "@oh-my-opencode/senpi-desktop-tool"
 
-import { type ControlTimeoutScheduler, confirmComputerControl, fullAccessControlNote } from "./control-confirm"
+import type { ControlTimeoutScheduler } from "./confirm-question"
+import { confirmComputerControl, fullAccessControlNote } from "./control-confirm"
 import { remainingTestTime } from "../../../../../test-support/test-deadline"
 
 const REASON = "click Run"
