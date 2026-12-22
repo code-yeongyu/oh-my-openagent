@@ -19,7 +19,7 @@ fn a_changed_app_window_or_permission_ends_the_handle() {
             .map(drop)
             .unwrap_or_default();
     };
-    let cases: [(&str, Value, Change, EngineCode, Option<Reason>); 7] = [
+    let cases: [(&str, Value, Change, EngineCode, Option<Reason>); 9] = [
         (
             "replaced",
             replaced,
@@ -58,6 +58,26 @@ fn a_changed_app_window_or_permission_ends_the_handle() {
                     bound: crate::consent::BoundIdentity::new(None, None),
                 });
             },
+            EngineCode::ControlRequired,
+            Some(Reason::AuthorityChanged),
+        ),
+        (
+            "another app denied",
+            json!({}),
+            |session| {
+                let app = crate::consent::AppTarget {
+                    app_key: "Mail".to_owned(),
+                    bound: crate::consent::BoundIdentity::new(None, None),
+                };
+                session.record_denial(crate::consent::Part::AppScope, Some(&app));
+            },
+            EngineCode::ControlRequired,
+            Some(Reason::AuthorityChanged),
+        ),
+        (
+            "every foreground call stopped",
+            json!({}),
+            |session| session.funnel.control.consent.stop_foreground(None),
             EngineCode::ControlRequired,
             Some(Reason::AuthorityChanged),
         ),
