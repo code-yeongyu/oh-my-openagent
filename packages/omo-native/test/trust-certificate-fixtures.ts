@@ -27,7 +27,8 @@ export async function issueCertificates(
   specs: readonly CertificateSpec[],
 ): Promise<ReadonlyMap<string, Buffer>> {
   await mkdir(directory, { recursive: true })
-  const config = ["[req]", "distinguished_name=dn", "prompt=no", "[dn]", "CN=unused"]
+  // LibreSSL, the stock macOS openssl, ignores -subj under prompt=no and signs requests with SHA-1 by default.
+  const config = ["[req]", "distinguished_name=dn", "[dn]"]
   for (const spec of specs) config.push(`[ext_${spec.name}]`, spec.extensions)
   await writeFile(join(directory, "openssl.cnf"), `${config.join("\n")}\n`)
   const issued = new Map<string, Buffer>()
@@ -73,6 +74,7 @@ export async function issueCertificates(
       await openssl(directory, [
         "x509",
         "-req",
+        "-sha256",
         "-in",
         `${spec.name}.csr`,
         "-CA",
