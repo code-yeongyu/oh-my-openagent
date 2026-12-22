@@ -99,7 +99,9 @@ export const BUILTIN_MODEL_PROFILES: Readonly<Record<string, BuiltinModelProfile
     displayName: "Daily · Heavy",
     description: "Gets any task done, after thinking it over from more sides.",
     models: [
-      // Owner's order (Slack C0C54MMK806 ts 1794722854.910489): Fable 5.2 runs at high; the Fable 5.1 rung keeps xhigh.
+      // Owner's order (#17622): Opus 5.6 at xhigh leads. Behind it Fable 5.2 runs at high and Fable 5.1 at xhigh
+      // (Slack C0C54MMK806 ts 1794722854.910489).
+      { providers: [...CLAUDE_PROVIDERS], model: LATEST_MODEL_BY_FAMILY.claudeOpus, variant: "xhigh" },
       { providers: [...CLAUDE_PROVIDERS], model: LATEST_MODEL_BY_FAMILY.claudeFable, variant: "high" },
       { providers: [...CLAUDE_PROVIDERS], model: "claude-fable-5-1", variant: "xhigh" },
     ],

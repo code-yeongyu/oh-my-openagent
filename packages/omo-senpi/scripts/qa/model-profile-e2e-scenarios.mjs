@@ -40,6 +40,12 @@ export const SCENARIOS = {
     registerProviders: ["anthropic"],
     expect: { model: "claude-opus-5-6", provider: "anthropic", notice: APPLIED_TYPE, thinking: "medium" },
   },
+  "daily-heavy-opus": {
+    omoConfig: { model_profile: "daily-heavy" },
+    mockModels: ["mock-1", "claude-opus-5-6", "claude-fable-5-2"],
+    registerProviders: ["anthropic"],
+    expect: { model: "claude-opus-5-6", provider: "anthropic", notice: APPLIED_TYPE, thinking: "xhigh" },
+  },
   "daily-heavy-fable": {
     omoConfig: { model_profile: "daily-heavy" },
     mockModels: ["mock-1", "claude-fable-5-1"],

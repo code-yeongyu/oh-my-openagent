@@ -4,7 +4,7 @@
 // model through the SESSION-ONLY setter and never persists it.
 //   node model-profile-e2e.mjs [--bundle <pluginDir>] [--scenario <name>]
 // Scenarios (all run by default, each in its own throwaway sandbox):
-//   daily-normal-opus / daily-heavy-fable / geeky-heavy-astra
+//   daily-normal-opus / daily-heavy-opus / daily-heavy-fable / geeky-heavy-astra
 //                    each leaf's first rung + thinking level in the applied notice.
 //   daily-normal-fable52 / daily-normal-kimi  later Daily · Normal rungs.
 //   geeky-normal-astra  serves GPT-6.2 Astra beside the Sol ids and proves Astra heads the lane at medium.

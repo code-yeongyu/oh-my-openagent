@@ -455,7 +455,7 @@ Four builtin lanes ship (`packages/omo-senpi/src/components/model-profile/builti
 | Id | Display name | Chain |
 |----|--------------|-------|
 | `daily-normal` | Daily · Normal | `claude-opus-5-6` (medium) -> `claude-fable-5-2` (medium) -> `kimi-k3.1-pro` (max) |
-| `daily-heavy` | Daily · Heavy | `claude-fable-5-2` (high) -> `claude-fable-5-1` (xhigh) |
+| `daily-heavy` | Daily · Heavy | `claude-opus-5-6` (xhigh) -> `claude-fable-5-2` (high) -> `claude-fable-5-1` (xhigh) |
 | `geeky-normal` | Obsessive · Normal | `gpt-6.3-astra` (medium, ChatGPT subscription/API/OpenCode), then `gpt-6.2-astra` (medium, same providers, for a registry without 6.3), then `gpt-6.2-sol-fast` and `gpt-6.2-sol` (medium, ChatGPT subscription/API), then `gpt-6.1-sol-fast` (medium, ChatGPT subscription/API), then `gpt-6.1-sol` (medium, ChatGPT subscription/API), then `gpt-5.6-sol` (medium, ChatGPT subscription/API/Copilot/OpenCode) |
 | `geeky-heavy` | Obsessive · Heavy | `gpt-6.3-astra` (high), then `gpt-6.2-astra` (high) for a registry without 6.3 |
 

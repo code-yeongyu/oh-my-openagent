@@ -379,15 +379,15 @@ describe("createModelProfileComponent", () => {
     expect(existsSync(join(agentDir, "settings.json"))).toBe(false)
   })
 
-  test("#given daily-heavy #when the session starts #then fable xhigh is applied", async () => {
+  test("#given daily-heavy #when the session starts #then opus xhigh is applied", async () => {
     const { pi, start } = harness({ model_profile: "daily-heavy" })
 
     await start(STARTUP)
 
-    expect(pi.sessionModels).toEqual([FABLE])
+    expect(pi.sessionModels).toEqual([OPUS])
     expect(pi.sessionThinkingLevels).toEqual(["xhigh"])
     expect(appliedContent(pi)).toContain('"daily-heavy" (Daily · Heavy)')
-    expect(appliedContent(pi)).toContain("anthropic/claude-fable-5-1 xhigh")
+    expect(appliedContent(pi)).toContain("anthropic/claude-opus-5-6 xhigh")
   })
 
   test("#given geeky-normal with GPT-6.2 Astra beside the Sol tiers #when the session starts #then gpt-6.2-astra medium is applied", async () => {
@@ -934,8 +934,8 @@ describe("createModelProfileComponent", () => {
 
     await start(STARTUP)
 
-    expect(pi.sessionModels).toEqual([FABLE])
-    expect(probe.calls).toEqual(["anthropic", "anthropic/claude-fable-5-1"])
+    expect(pi.sessionModels).toEqual([OPUS])
+    expect(probe.calls).toEqual(["anthropic", "anthropic/claude-opus-5-6"])
     expect(recordedOutcome(pi)).toMatchObject({ customType: MODEL_PROFILE_APPLIED_TYPE })
     expect(recordedOutcome(pi)?.["details"]).not.toHaveProperty("authFailed")
   })

@@ -126,9 +126,14 @@ describe("BUILTIN_MODEL_PROFILES", () => {
     expect(chainOf("daily-normal")).toEqual(["claude-opus-5-6 medium", "claude-fable-5-2 medium", "kimi-k3.1-pro max"])
   })
 
-  // Owner's order, Slack C0C54MMK806 ts 1794722854.910489: Fable 5.2 runs at high in Daily · Heavy.
-  it("runs daily-heavy as Fable 5.2 at high, then Fable 5.1 at xhigh", () => {
+  // Owner's order (#17622): Opus 5.6 at xhigh leads Daily · Heavy, ahead of the Fable rungs.
+  it("runs daily-heavy as Opus 5.6 at xhigh, then Fable 5.2 at high, then Fable 5.1 at xhigh", () => {
     expect(BUILTIN_MODEL_PROFILES["daily-heavy"]?.models).toEqual([
+      {
+        providers: ["anthropic-subscription", "anthropic", "anthropic-api", "github-copilot", "opencode"],
+        model: "claude-opus-5-6",
+        variant: "xhigh",
+      },
       {
         providers: ["anthropic-subscription", "anthropic", "anthropic-api", "github-copilot", "opencode"],
         model: "claude-fable-5-2",

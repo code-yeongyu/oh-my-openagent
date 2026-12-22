@@ -214,7 +214,7 @@ describe("resolveModelProfile", () => {
 })
 
 describe("builtin chain routing", () => {
-  it("prefers Fable 5.2 at high without changing listed providers", () => {
+  it("prefers Fable 5.2 at high in daily-heavy when no Opus is served, without changing listed providers", () => {
     // given
     const availableModels = ["opencode/claude-fable-5-2", "anthropic-subscription/claude-fable-5-2", FABLE]
     // when
