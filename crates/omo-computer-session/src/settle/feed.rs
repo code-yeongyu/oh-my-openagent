@@ -1,12 +1,12 @@
-//! What a settle reads: the backend's monotonic clock and its settle source. A wait under a
-//! guarded foreground lease is cut into guard polls, so the user's input ends the lease during it.
+//! What a settle reads: the backend's monotonic clock and its settle source. Every wait is cut into
+//! guard polls, so the user's input ends a foreground lease during it and a cancel ends the wait.
 
 use omo_computer_core::backend::{
     AxEvent, Backend, BackendResult, NotificationFingerprint, SettleSource,
 };
 use omo_computer_core::observation::BusyIndicator;
 
-use crate::grant::{Control, GUARD_POLL_MS};
+use crate::grant::{Control, CANCELLED, GUARD_POLL_MS};
 
 /// The reads one settle takes. The engine's feed is its backend; a test feed may step a wall
 /// clock beside the monotonic one to prove that a wait reads only the monotonic one.
@@ -17,7 +17,7 @@ pub trait Feed {
     /// The next observer event, or `None` at `until_ms`.
     ///
     /// # Errors
-    /// The backend has no observer.
+    /// The backend has no observer, or the host cancelled the call.
     fn wait_event(&mut self, until_ms: u64) -> BackendResult<Option<AxEvent>>;
 
     /// The loading indicator `window` shows now.
@@ -68,13 +68,12 @@ impl Feed for BackendFeed<'_> {
 
     fn wait_event(&mut self, until_ms: u64) -> BackendResult<Option<AxEvent>> {
         loop {
-            let step = if self.control.is_guarded() {
-                until_ms.min(self.now_ms().saturating_add(GUARD_POLL_MS))
-            } else {
-                until_ms
-            };
+            let step = until_ms.min(self.now_ms().saturating_add(GUARD_POLL_MS));
             let event = self.source.wait_event(step)?;
             self.control.poll_guard(self.backend);
+            if self.control.cancel.is_requested() {
+                return Err(CANCELLED);
+            }
             if event.is_some() || step == until_ms {
                 return Ok(event);
             }

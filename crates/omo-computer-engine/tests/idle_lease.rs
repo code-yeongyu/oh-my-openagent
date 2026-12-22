@@ -1,82 +1,19 @@
 //! Observe cleanup through the fake desktop without waking the engine with another request.
-use serde_json::{json, Value};
-use std::io::{BufRead, BufReader, Write};
-use std::path::{Path, PathBuf};
-use std::process::{Child, ChildStdin, ChildStdout, Command, Stdio};
+use std::io::Write;
+use std::path::Path;
 use std::time::{Duration, Instant};
 use std::{fs, thread};
 
-struct Visit {
-    _root: tempfile::TempDir,
-    engine: Child,
-    input: ChildStdin,
-    output: BufReader<ChildStdout>,
-    path: PathBuf,
-    slot: PathBuf,
-    /// When the first visit's reply arrived: the lease was renewed just before it.
-    first_report: Instant,
-}
+use serde_json::{json, Value};
+use support::{fixture, Engine};
 
-fn rpc(input: &mut ChildStdin, output: &mut BufReader<ChildStdout>, method: &str, params: Value) {
-    let request = json!({"jsonrpc":"2.0", "id":1, "method":method, "params":params});
-    writeln!(input, "{request}").expect("request");
-    let mut line = String::new();
-    output.read_line(&mut line).expect("reply");
-    let reply: Value = serde_json::from_str(&line).expect("JSON");
-    assert!(reply.get("result").is_some(), "{method}: {reply}");
-}
+mod support;
 
-fn start_visit() -> Visit {
-    let root = tempfile::tempdir().expect("runtime");
-    let mut engine = Command::new(env!("CARGO_BIN_EXE_omo-computer-engine"))
-        .arg("--stdio")
-        .env_clear()
-        .env("HOME", root.path())
-        .env("OMO_COMPUTER_RUNTIME_DIR", root.path())
-        .env("OMO_COMPUTER_BACKEND", "fake")
-        .env("OMO_COMPUTER_FAKE_STOP_PATH", "live")
-        .env(
-            "OMO_COMPUTER_FAKE_SCENARIO",
-            omo_computer_backend_fake::fixtures_dir().join("v3-space-visit-restored.json"),
-        )
-        .stdin(Stdio::piped())
-        .stdout(Stdio::piped())
-        .spawn()
-        .expect("engine");
-    let path = root.path().join(format!("fake-sink-{}.log", engine.id()));
-    let slot = root
-        .path()
-        .join(omo_computer_session::lease::LEASE_DIR)
-        .join("control-slot.json");
-
-    let mut input = engine.stdin.take().expect("stdin");
-    let mut output = BufReader::new(engine.stdout.take().expect("stdout"));
-    let mut call = |method: &str, params: Value| rpc(&mut input, &mut output, method, params);
-    call("session.open", json!({"reportMode":"object"}));
-    call("stopPath.start", json!({}));
-    call(
-        "control.grant",
-        json!({"reason":"visit", "confirmationId":"test"}),
-    );
-    visit(&mut call);
-    let first_report = Instant::now();
-    Visit {
-        _root: root,
-        engine,
-        input,
-        output,
-        path,
-        slot,
-        first_report,
-    }
-}
-
-fn visit(call: &mut impl FnMut(&str, Value)) {
-    call("capture", json!({"target":"2"}));
-    call(
-        "click",
-        json!({"target":"2", "delivery":"foreground", "x":5, "y":5}),
-    );
+fn started() -> (Engine, Instant) {
+    let mut engine = Engine::granted(&fixture("v3-space-visit-restored.json"));
+    engine.visit();
+    // The lease was renewed just before this reply arrived.
+    (engine, Instant::now())
 }
 
 fn wait_until(deadline: Instant) {
@@ -102,42 +39,40 @@ fn slot_released(slot: &Path, deadline: Instant) -> bool {
 // and only their widths grow: the second visit lands mid-window and every deadline has room.
 #[test]
 fn foreground_report_extends_the_lease_then_silence_restores_once() {
-    let Visit {
-        _root,
-        mut engine,
-        mut input,
-        mut output,
-        path,
-        slot,
-        first_report,
-    } = start_visit();
-    let sink = || fs::read_to_string(&path).expect("desktop events");
-    let mut call = |method: &str, params: Value| rpc(&mut input, &mut output, method, params);
+    let (mut engine, first_report) = started();
+    let slot = engine.slot.clone();
     wait_until(first_report + Duration::from_secs(4));
-    visit(&mut call);
+    engine.visit();
     let renewed = Instant::now();
     // Past the first report's deadline: only the second report can still hold the slot.
     wait_until(first_report + Duration::from_millis(10_500));
     assert!(slot.is_file(), "second report must extend ownership");
-    let extended = sink();
+    let extended = engine.desktop();
     assert_eq!(extended.matches("presence show").count(), 1);
     assert!(!extended.contains("presence hide") && !extended.contains("restore_space"));
     assert!(
         slot_released(&slot, renewed + Duration::from_secs(15)),
         "idle slot still held"
     );
-    let idle = sink();
+    let idle = engine.desktop();
     assert_eq!(
         idle.matches("restore_space display=1 space=A").count(),
         1,
         "{idle}"
     );
     assert_eq!(idle.matches("presence hide").count(), 1);
-    call("stopPath.heartbeat", json!({}));
-    call("control.release", json!({}));
+    engine.call("stopPath.heartbeat", json!({}));
+    engine.call("control.release", json!({}));
+    let Engine {
+        mut child,
+        input,
+        sink,
+        _root,
+        ..
+    } = engine;
     drop(input);
-    assert!(engine.wait().expect("EOF").success());
-    assert_eq!(sink(), idle);
+    assert!(child.wait().expect("EOF").success());
+    assert_eq!(fs::read_to_string(sink).expect("desktop events"), idle);
 }
 
 #[test]
@@ -151,15 +86,15 @@ fn eof_releases_while_the_final_reply_is_blocked() {
 }
 
 fn blocked_reply(queue_release: bool) {
-    let Visit {
-        _root,
-        mut engine,
+    let (engine, first_report) = started();
+    let Engine {
+        mut child,
         mut input,
         mut output,
-        path,
+        sink: path,
         slot,
-        first_report,
-    } = start_visit();
+        _root,
+    } = engine;
     // Echo an id larger than the pipe, then leave stdout unread until cleanup.
     let id = "x".repeat(512 * 1024);
     writeln!(
@@ -191,7 +126,7 @@ fn blocked_reply(queue_release: bool) {
     let before = fs::read_to_string(&path).unwrap();
     let mut replies = String::new();
     std::io::Read::read_to_string(&mut output, &mut replies).unwrap();
-    assert!(engine.wait().unwrap().success());
+    assert!(child.wait().unwrap().success());
     assert!(!held, "lease still held before draining after {elapsed:?}");
     assert!(released);
     if queue_release {

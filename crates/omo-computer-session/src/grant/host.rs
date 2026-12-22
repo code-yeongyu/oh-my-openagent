@@ -50,6 +50,7 @@ impl Session {
 
     pub fn user_message(&mut self) {
         self.funnel.control.consent.user_message();
+        self.funnel.control.grant.resume();
     }
 
     /// `control.grant{reason, confirmationId}`: the human grant under the current stop epoch.
@@ -65,12 +66,6 @@ impl Session {
             reason: Some(reason),
             granted_at: None,
         }
-    }
-
-    /// `control.revoke`: the grant and any lease end now.
-    pub fn control_revoke(&mut self) {
-        self.funnel.control.grant.revoke();
-        self.control_release();
     }
 
     /// `control.acquire`: takes the machine's foreground lease under the live grant.
@@ -242,6 +237,7 @@ impl Session {
         self.guard.set_allowed_apps(view.allowed_keys());
         self.close_control();
         self.funnel.control.grant.revoke();
+        self.funnel.control.grant.resume();
         // R70al(2): the backend's OS (the fake's persona), never the host's.
         let os = backend_os(self.backend.as_ref());
         self.funnel.control.consent = Consent::new(view, LOCAL_HAND, os);

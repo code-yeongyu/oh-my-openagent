@@ -3,6 +3,7 @@
 //! answers a typed refusal with nothing sent. The session calls `post_input` only from
 //! `mutate()`: it is the one side-effect sink.
 
+pub mod cancel;
 pub mod foreground;
 pub mod holds;
 pub mod input_guard;
@@ -220,6 +221,12 @@ pub trait Backend: Send {
             )),
             _ => Ok(()),
         }
+    }
+
+    /// The handle that says the host cancelled the running call. A backend whose own waits can
+    /// outlast a moment looks at it; the default waits for nothing.
+    fn watch_cancel(&mut self, cancel: cancel::Cancel) {
+        let _ = cancel;
     }
 
     /// The backend's monotonic clock and its wait; `None` (the default) when it has none,

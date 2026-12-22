@@ -9,6 +9,7 @@ mod capabilities;
 pub mod host;
 mod inputs;
 mod lease;
+mod typing;
 
 #[cfg(target_os = "macos")]
 mod os;
@@ -21,6 +22,7 @@ use std::collections::BTreeMap;
 use std::sync::Arc;
 
 use omo_computer_core::ax::AxReader;
+use omo_computer_core::backend::cancel::Cancel;
 use omo_computer_core::backend::foreground::Foreground;
 use omo_computer_core::backend::{
     Backend, BackendClock, BackendResult, CaptureOptions, Delivered, FrameBytes, Holds, InputEvent,
@@ -28,7 +30,7 @@ use omo_computer_core::backend::{
     WindowRouteFacts,
 };
 use omo_computer_core::capabilities::Capabilities;
-use omo_computer_core::intervention::{scalars, InterventionSource, TextDelivery};
+use omo_computer_core::intervention::{InterventionSource, TextDelivery};
 use omo_computer_core::params::Point;
 use omo_computer_core::report::Platform;
 use omo_computer_core::results::{Diagnosis, DisplayInfo};
@@ -48,7 +50,7 @@ use crate::pointer::BackgroundPointer;
 use crate::presence::{Overlay, OverlaySource};
 use automation::Automation;
 use host::Host;
-use inputs::{Inputs, To};
+use inputs::Inputs;
 use lease::Lease;
 
 #[cfg(target_os = "macos")]
@@ -143,54 +145,13 @@ impl<D: Desktop> MacBackend<D> {
         self.consent = Some(view);
         self
     }
-
-    /// Types character by character. `interrupt` is asked before every one after the first.
-    fn type_text(
-        &mut self,
-        text: &str,
-        route: &Route,
-        tag: u64,
-        interrupt: &mut dyn FnMut(&mut dyn Backend) -> bool,
-    ) -> TextDelivery {
-        let mut delivery = TextDelivery {
-            sent: 0,
-            of: scalars(text),
-            refusal: None,
-            interrupted: false,
-        };
-        let to = match self.to(route, true) {
-            Ok(to) => to,
-            Err(refusal) => {
-                delivery.refusal = Some(refusal);
-                return delivery;
-            }
-        };
-        for character in text.chars() {
-            if delivery.sent > 0 && interrupt(self) {
-                delivery.interrupted = true;
-                break;
-            }
-            let sent = self.inputs.character(&to, character, tag);
-            self.note_sent(&to);
-            if let Err(refusal) = sent {
-                delivery.refusal = Some(refusal);
-                break;
-            }
-            delivery.sent += 1;
-        }
-        self.inputs.text_ended();
-        delivery
-    }
-
-    fn note_sent(&self, to: &To) {
-        match to {
-            To::Front => self.sent_ms.set(Some(self.host.now_ms())),
-            To::Window(_) => {}
-        }
-    }
 }
 
 impl<D: Desktop> Backend for MacBackend<D> {
+    fn watch_cancel(&mut self, cancel: Cancel) {
+        self.guard.watch_cancel(cancel);
+    }
+
     fn capabilities(&self) -> Capabilities {
         self.read_capabilities()
     }

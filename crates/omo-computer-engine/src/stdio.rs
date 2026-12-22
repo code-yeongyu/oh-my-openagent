@@ -1,14 +1,20 @@
 //! `--stdio`: one JSON-RPC message per line in, one reply line out, until stdin closes. Lines
 //! are read as raw bytes, so a line that is not UTF-8 answers -32700 and the loop goes on.
+//!
+//! The reader goes one line ahead of the running call. A `$/cancel` read there ends the call at its
+//! next wait and the reader goes on; any other line waits for the loop, and a cancel behind it too.
+//! A host that wants to cancel a call therefore sends no further request before its reply.
 
 use std::io::{self, BufRead, Read, Write};
 use std::process::ExitCode;
 use std::sync::mpsc::{sync_channel, Receiver, RecvTimeoutError, SyncSender};
+use std::sync::Arc;
 use std::thread;
 
-use omo_computer_core::{hello::Limits, paths};
+use omo_computer_core::{hello::Limits, params::RequestId, paths};
 use omo_computer_session::Session;
 
+use crate::running::{head, Head, Running};
 use crate::{route, rpc};
 
 pub fn run() -> ExitCode {
@@ -50,7 +56,7 @@ pub fn run() -> ExitCode {
 }
 
 enum Event {
-    Line(Vec<u8>),
+    Line(Vec<u8>, Option<RequestId>),
     InputClosed(io::Result<()>),
     Flushed(io::Result<()>),
 }
@@ -65,9 +71,11 @@ pub fn serve(
     let (events, inbox) = sync_channel(0);
     let (advance, permit) = sync_channel(1);
     let incoming = events.clone();
+    let running = Arc::new(Running::new(session.cancel_handle()));
+    let reading = Arc::clone(&running);
     // A broken output must not force us to join a reader blocked on stdin.
     thread::Builder::new().spawn(move || {
-        let result = read_lines(input, &incoming, permit);
+        let result = read_lines(input, &incoming, permit, &reading);
         let _ = incoming.send(Event::InputClosed(result));
     })?;
     thread::scope(|scope| {
@@ -80,7 +88,7 @@ pub fn serve(
                 }
             }
         })?;
-        drive(session, inbox, advance, send)
+        drive(session, inbox, advance, send, &running)
     })
 }
 
@@ -88,6 +96,7 @@ fn read_lines(
     mut input: impl BufRead,
     incoming: &SyncSender<Event>,
     permit: Receiver<()>,
+    running: &Running,
 ) -> io::Result<()> {
     let limit = Limits::local().max_request_bytes as usize;
     loop {
@@ -107,8 +116,13 @@ fn read_lines(
         if line.trim_ascii().is_empty() {
             continue;
         }
-        if incoming.send(Event::Line(line)).is_err() || permit.recv().is_err() {
-            return Ok(());
+        match head(&line) {
+            Head::Cancel(id) => running.cancel(&id),
+            Head::Line(id) => {
+                if incoming.send(Event::Line(line, id)).is_err() || permit.recv().is_err() {
+                    return Ok(());
+                }
+            }
         }
     }
 }
@@ -118,6 +132,7 @@ fn drive(
     inbox: Receiver<Event>,
     advance: SyncSender<()>,
     replies: SyncSender<String>,
+    running: &Running,
 ) -> io::Result<()> {
     // One line of lookahead lets EOF close the session during the final write. Never
     // dispatch that line until the preceding reply has been flushed successfully.
@@ -133,27 +148,39 @@ fn drive(
             None => inbox.recv().map_err(|_| worker_stopped())?,
         };
         match event {
-            Event::Line(line) => pending = Some(line),
+            Event::Line(line, id) => pending = Some((line, id)),
             Event::Flushed(result) => {
                 result?;
                 writing = false;
             }
             Event::InputClosed(result) => {
-                // The failure is logged, and no request is left to answer.
-                let _ = session.close();
+                // The release a turn ends with. No request is left to answer, so the exit code says
+                // when the desktop did not come back.
+                session.control_revoke();
+                let returned = session.desktop_returned();
+                let closed = session.close();
                 if writing {
                     let Ok(Event::Flushed(flushed)) = inbox.recv() else {
                         return Err(worker_stopped());
                     };
                     flushed?;
                 }
-                return result;
+                result?;
+                return returned.and(closed).map_err(|refusal| {
+                    let code = refusal.code.wire();
+                    io::Error::other(format!("the desktop was not given back: {code}"))
+                });
             }
         }
         if !writing {
-            if let Some(line) = pending.take() {
+            if let Some((line, id)) = pending.take() {
+                // Before the reader may go on: the cancel can be the very next line.
+                running.begin(id);
                 advance.try_send(()).map_err(|_| worker_stopped())?;
-                if let Some(reply) = rpc::handle_line(session, &line) {
+                let reply = rpc::handle_line(session, &line);
+                running.end();
+                session.call_over();
+                if let Some(reply) = reply {
                     replies.try_send(reply).map_err(|_| worker_stopped())?;
                     writing = true;
                 }

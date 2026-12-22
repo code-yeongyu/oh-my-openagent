@@ -95,12 +95,16 @@ fn a_dead_overlay_ends_the_lease_and_the_next_one_starts_another() {
 }
 
 #[test]
-fn the_users_key_ends_the_lease_and_escape_also_stops_the_next_one() {
+fn the_users_key_ends_the_approval_and_escape_also_stops_the_next_one() {
     for (keycode, may_retake) in [(A, true), (ESCAPE, false)] {
         let (mut session, mac, _home) = leased();
         assert!(!mac.user.send(0, key(KEY_DOWN, keycode)), "withheld");
         assert!(!session.holds_lease());
         assert!(mac.user.send(1, key(KEY_DOWN, A)), "the input is back");
+        session
+            .control_acquire()
+            .expect_err("the user ended the approval");
+        session.control_grant(params(json!({"reason": "again"})));
         assert_eq!(session.control_acquire().is_ok(), may_retake);
     }
 }

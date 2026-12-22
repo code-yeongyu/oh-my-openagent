@@ -85,7 +85,10 @@ impl Session {
             let Some(reason) = self.hold_reason(pid) else {
                 return Ok(pauses.into_vec());
             };
-            if self.guard.supervisor().latch().is_some() {
+            // The next check of the call answers the stop or the cancel.
+            if self.guard.supervisor().latch().is_some()
+                || self.funnel.control.cancel.is_requested()
+            {
                 return Ok(pauses.into_vec());
             }
             if waited > ceiling_ms {

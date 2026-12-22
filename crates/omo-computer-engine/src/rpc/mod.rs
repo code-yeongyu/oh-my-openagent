@@ -1,7 +1,7 @@
 //! JSON-RPC 2.0 framing: parses one request line, dispatches it to the session and answers
 //! one reply line. A well-formed request without an id is a notification: it gets no reply
 //! and never reaches the session, so it can send nothing. The one notification the protocol
-//! defines, `$/cancel`, has nothing to cancel on this serial loop.
+//! defines, `$/cancel`, is taken by the reader (`crate::running`) while the call still runs.
 
 use omo_computer_core::methods::Method;
 use omo_computer_core::requests::read_apps_release;

@@ -64,6 +64,12 @@ pub(super) fn refused_call(refused: &Refused) -> Failure {
         if let Some(target) = stamps.target {
             data["target"] = json!(target);
         }
+        if let Some(focus) = stamps.restoration.focus {
+            data["focusRestoration"] = json!(focus);
+        }
+        if let Some(space) = stamps.restoration.space {
+            data["spaceRestoration"] = json!(space);
+        }
         if let (Some(Value::Object(detail)), Some(data)) =
             (refused.detail.as_deref(), data.as_object_mut())
         {

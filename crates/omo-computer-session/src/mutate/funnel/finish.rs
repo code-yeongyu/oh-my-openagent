@@ -116,6 +116,7 @@ impl Session {
                         paused,
                         session,
                         target: ended.target,
+                        restoration: crate::grant::Restoration::default(),
                     }),
                     warning,
                     ..Refused::from(ended.refusal)

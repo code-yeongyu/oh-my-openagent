@@ -1,8 +1,11 @@
 //! The end of a lease as every wait of this crate sees it. The session polls the guard between its
-//! calls; a call that is itself waiting looks here, so the user never waits for the call.
+//! calls; a call that is itself waiting looks here, so the user never waits for the call. The host's
+//! cancel of the call ends a wait the same way, also without a lease.
 
-use std::sync::{Arc, Mutex, PoisonError};
+use std::sync::{Arc, Mutex, OnceLock, PoisonError};
 use std::time::{Duration, Instant};
+
+use omo_computer_core::backend::cancel::Cancel;
 
 use super::watch::Report;
 
@@ -17,6 +20,8 @@ pub struct GuardView {
     /// The report of the armed tap. Each lease has its own: a tap that is still winding down
     /// cannot end the next one.
     armed: Arc<Mutex<Option<Arc<Report>>>>,
+    /// The session's handle, set once when the session is built.
+    cancel: Arc<OnceLock<Cancel>>,
 }
 
 impl GuardView {
@@ -24,11 +29,19 @@ impl GuardView {
         *self.armed.lock().unwrap_or_else(PoisonError::into_inner) = report;
     }
 
-    /// When the lease had to end, once it has to.
+    /// The waits end on a cancel through `cancel` too. A backend belongs to one session, so a second
+    /// handle is ignored.
+    pub fn watch_cancel(&self, cancel: Cancel) {
+        let _ = self.cancel.set(cancel);
+    }
+
+    /// When the user ended the lease or the host cancelled the call, whichever came first.
     #[must_use]
     pub fn ended_at(&self) -> Option<Instant> {
         let armed = self.armed.lock().unwrap_or_else(PoisonError::into_inner);
-        armed.as_ref().and_then(|report| report.ended_at())
+        let by_user = armed.as_ref().and_then(|report| report.ended_at());
+        let by_host = self.cancel.get().and_then(Cancel::requested_at);
+        by_user.into_iter().chain(by_host).min()
     }
 
     /// Whether a lease is guarded now.

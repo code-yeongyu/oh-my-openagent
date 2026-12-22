@@ -67,6 +67,7 @@ impl Session {
 
     pub(crate) fn observe_request(&mut self, request: &Request) -> Result<Observation, Unresolved> {
         let settled = self.settle_before_read(&request.target, request.settle, None);
+        self.refuse_cancelled()?;
         let reader = self.backend.ax_reader().ok_or(NO_READER)?;
         let read = observe(&mut self.refs, reader, request);
         // A window that is gone takes no input again, so looking for it ends its stop too.

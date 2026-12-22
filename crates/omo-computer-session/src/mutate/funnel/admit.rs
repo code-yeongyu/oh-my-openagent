@@ -6,7 +6,7 @@ use omo_computer_core::params::ReportMode;
 
 use super::super::record::target_id;
 use super::{binding, Admitted, Mutation, Record, Refused};
-use crate::grant::Plan;
+use crate::grant::{Plan, CANCELLED};
 use crate::{Session, NOT_OPEN};
 
 impl Session {
@@ -92,6 +92,12 @@ impl Session {
         let waited_ms = match busy {
             Ok(waited_ms) => waited_ms,
             Err(busy) => {
+                // A cancel ends the wait early; the target is not what kept the call.
+                let busy = if self.funnel.control.cancel.is_requested() {
+                    CANCELLED.into()
+                } else {
+                    busy
+                };
                 return Err(self.refuse_stamped(record, Some("Busy".to_owned()), busy, object));
             }
         };

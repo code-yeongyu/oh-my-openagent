@@ -47,13 +47,13 @@ impl Session {
 
     /// The end of a cell. A cell that sent nothing owes nothing. What cannot be released is
     /// refused to the next cell's first send, which tries again.
-    pub(crate) fn release_after_cell(&mut self) {
+    ///
+    /// # Errors
+    /// `InputFailed` when one may still be down.
+    pub(crate) fn release_after_cell(&mut self) -> Result<(), Refusal> {
         match self.down {
-            Down::Nothing => {}
-            Down::Possibly | Down::Stuck => {
-                // Remembered as `Stuck` and logged.
-                let _ = self.release_holds();
-            }
+            Down::Nothing => Ok(()),
+            Down::Possibly | Down::Stuck => self.release_holds(),
         }
     }
 

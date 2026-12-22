@@ -145,6 +145,7 @@ impl Session {
             // The session-state sampler that would feed it is row 22's.
             WaitSpec::Session(_) => WaitOutcome::Unsupported,
         };
+        self.refuse_cancelled()?;
         let mut observation = if target_gone {
             self.nothing_observed(&target)
         } else {

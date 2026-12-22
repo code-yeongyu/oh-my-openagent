@@ -6,7 +6,7 @@ use serde_json::json;
 use super::input_guard_rig::{Rig, STOPPED};
 use super::origin::Lease;
 use super::origin_tests::visit;
-use super::session_tests::reason;
+use super::session_tests::{params, reason};
 use crate::presence::LeaseEnd;
 
 #[test]
@@ -115,6 +115,10 @@ fn input_while_a_surface_hangs_is_not_forgotten_with_the_lease() {
         rig.fake.hang_presence(100);
         assert_eq!(reason(&rig.s.control_acquire()), refused, "{kind}");
         assert!(!rig.s.holds_lease());
+        rig.s
+            .control_acquire()
+            .expect_err("the user ended the approval");
+        rig.s.control_grant(params(json!({"reason":"again"})));
         assert_eq!(rig.s.control_acquire().is_ok(), may_retake, "{kind}");
     }
     // The call that wanted the lease stops with the same answer, and only its app is stopped.

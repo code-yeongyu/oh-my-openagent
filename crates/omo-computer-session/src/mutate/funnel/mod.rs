@@ -2,7 +2,9 @@
 //! the exec permit. No stage retries the input.
 
 use omo_computer_core::backend::Route;
+use omo_computer_core::error::EngineCode;
 use omo_computer_core::params::ReportMode;
+use omo_computer_core::report::Disposition;
 use omo_computer_core::results::ExecReply;
 use omo_computer_core::settings::Intervention;
 
@@ -21,6 +23,7 @@ mod send;
 use super::record::Record;
 use super::{Mutation, Refused};
 use crate::intervention::{Admission, HoldLimits};
+use crate::presence::LeaseEnd;
 use crate::Session;
 
 /// The call and its audit record after committing the lease and reservations.
@@ -68,7 +71,7 @@ impl Session {
     /// produced before the send.
     pub(crate) fn mutate(&mut self, mutation: Mutation<'_>) -> Result<ExecReply, Refused> {
         let target = super::record::target_id(&mutation.call.target);
-        let attempted = match self.admit_mutation(mutation) {
+        let mut attempted = match self.admit_mutation(mutation) {
             Ok((plan, call)) => {
                 let attempted = self.send_mutation(call, plan.foreground);
                 if plan.foreground && attempted.result.is_ok() {
@@ -80,16 +83,22 @@ impl Session {
             }
             Err(refused) => Attempted::before_send(refused),
         };
-        if let Err(error) = &attempted.result {
-            use crate::presence::LeaseEnd;
-            use omo_computer_core::error::EngineCode;
-            if self.funnel.control.presence.is_shown() {
-                match error.refusal.code {
-                    EngineCode::Suspended => self.end_lease(LeaseEnd::Stop),
-                    EngineCode::UserIntervened => self.end_lease(LeaseEnd::Takeover),
-                    _ => {}
+        if let Err(error) = &mut attempted.result {
+            let held = self.funnel.control.presence.is_shown();
+            match error.refusal.code {
+                EngineCode::Suspended if held => self.end_lease(LeaseEnd::Stop),
+                EngineCode::UserIntervened if held => self.end_lease(LeaseEnd::Takeover),
+                EngineCode::Cancelled => {
+                    // A cancel seen after the last poll still ends the lease.
+                    self.poll_guard();
+                    // A send that began said how far it got.
+                    error
+                        .interrupted
+                        .get_or_insert(Disposition::NOT_DELIVERED_SAFE);
                 }
+                _ => {}
             }
+            error.stamps.restoration = self.restoration_of(error.refusal.code);
         }
         self.cell_result(target, attempted.result, attempted.sent)
     }

@@ -23,6 +23,17 @@ fn event_line(event: &InputEvent) -> String {
     }
 }
 
+/// What a press holds down, as the sink names it.
+fn held_label(event: &InputEvent) -> Option<(String, bool)> {
+    match event {
+        InputEvent::Key { key, down } => Some((format!("key {}", quoted(key)), *down)),
+        InputEvent::Button { button, down } => {
+            Some((format!("button {button:?}").to_lowercase(), *down))
+        }
+        InputEvent::PointerMove(_) | InputEvent::Scroll { .. } | InputEvent::Text(_) => None,
+    }
+}
+
 fn tap_kind(event: &InputEvent) -> TapKind {
     match event {
         InputEvent::Key { key, .. } if key.eq_ignore_ascii_case("escape") => TapKind::Escape,
@@ -95,6 +106,11 @@ impl FakeBackend {
                 input.tag,
                 event_line(&input.event)
             ));
+            match held_label(&input.event) {
+                Some((label, true)) => drop(state.engine_down.insert(label)),
+                Some((label, false)) => drop(state.engine_down.remove(&label)),
+                None => {}
+            }
             state.load_on_return(&input.event, address, self.clock.now_ms());
             Ok(Delivered { count: 1, of: 1 })
         })

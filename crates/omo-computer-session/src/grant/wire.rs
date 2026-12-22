@@ -40,9 +40,11 @@ impl Session {
                     .map(|state| json!(state))
                     .map_err(HostCallError::Refused)
             }),
-            Method::ControlRevoke => typed::<EmptyParams>(params).map(|_| {
+            Method::ControlRevoke => typed::<EmptyParams>(params).and_then(|_| {
                 self.control_revoke();
-                Value::Null
+                self.desktop_returned()
+                    .map(|()| Value::Null)
+                    .map_err(|refusal| HostCallError::Refused(refusal.into()))
             }),
             Method::ControlRelease => typed::<EmptyParams>(params).map(|_| {
                 self.control_release();

@@ -1,0 +1,79 @@
+//! What the end of a lease leaves of the approval, and what the host hears at the end of the work.
+use omo_computer_core::error::EngineCode;
+use omo_computer_core::methods::Method;
+use omo_computer_core::report::FocusRestoration as Status;
+use serde_json::json;
+
+use super::input_guard_rig::{Rig, NEEDS_GRANT};
+use super::session_tests::{capture, params, reason};
+use super::{HostCallError, Restoration};
+use crate::presence::LeaseEnd;
+use crate::Session;
+
+/// A cell that catches the error tries again, under a human grant and under full access.
+#[test]
+fn after_the_user_ended_it_the_lease_needs_a_new_approval() {
+    for full_access in [false, true] {
+        for kind in ["key", "pointer"] {
+            let extra = json!({
+                "consent": {"fullAccess": full_access},
+                "input_tap_timeline": [{"t_ms":200,"kind":kind}]
+            });
+            let mut rig = Rig::scripted(extra);
+            rig.s.control_acquire().expect("lease");
+            rig.idle_until(1000);
+            assert_eq!(rig.ended(), Some(LeaseEnd::Takeover));
+            let name = format!("{kind}, full access: {full_access}");
+            for scope in ["caught", "again"] {
+                assert_eq!(reason(&rig.s.control_acquire()), NEEDS_GRANT, "{name}");
+                capture(&mut rig.s, "desktop");
+                let click = json!({"target":"desktop","x":5,"y":5});
+                assert_eq!(reason(&rig.s.click(params(click))), NEEDS_GRANT, "{name}");
+                rig = rig.next_cell(scope);
+            }
+            assert_eq!(rig.count("presence show"), 1, "{name}");
+            capture(&mut rig.s, "1");
+            rig.s
+                .click(params(json!({"target":"1","x":5,"y":5})))
+                .expect("the background was not refused");
+            rig.s.control_grant(params(json!({"reason":"again"})));
+            rig.s.control_acquire().expect("a new approval");
+        }
+    }
+}
+
+#[test]
+fn a_newer_user_message_is_a_new_approval_and_the_end_of_the_turn_is_not() {
+    let mut rig = Rig::scripted(json!({"input_tap_timeline":[{"t_ms":200,"kind":"key"}]}));
+    rig.s.control_acquire().expect("lease");
+    rig.idle_until(1000);
+    rig.s.user_message();
+    rig.s.control_acquire().expect("the grant is still there");
+    rig.s.funnel.control.grant.suspend();
+    rig.s
+        .open(params(json!({"reportMode":"object"})))
+        .expect("a new session");
+    rig.s.stop_path_start(params(json!({})));
+    rig.s.control_grant(params(json!({"reason":"visit"})));
+    rig.s.control_acquire().expect("starts clean");
+    rig.s.control_revoke();
+    assert_eq!(reason(&rig.s.control_acquire()), NEEDS_GRANT);
+}
+
+#[test]
+fn the_end_of_the_turn_says_when_the_desktop_did_not_come_back() {
+    let mut rig = Rig::scripted(json!({}));
+    let revoke = |s: &mut Session| {
+        s.host_call(Method::ControlRevoke, json!({}))
+            .expect("served")
+    };
+    rig.s.funnel.control.restoration = Restoration {
+        focus: Some(Status::Failed),
+        space: None,
+    };
+    let Err(HostCallError::Refused(refused)) = revoke(&mut rig.s) else {
+        panic!("a failed return has to be answered");
+    };
+    assert_eq!(refused.refusal.code, EngineCode::FocusRestoreFailed);
+    assert!(revoke(&mut rig.s).is_ok(), "said once");
+}

@@ -42,6 +42,7 @@ use serde_json::{json, Value};
 use crate::audit::gc::{ArtifactStore, GcLimits};
 use crate::audit::{AuditLimits, AuditSink, AuditWriter, MemoryAudit, UnavailableAudit, WriterId};
 use crate::budget::Permits;
+use crate::grant::Restoration;
 use crate::lock::InteractionLock;
 use crate::marker::{MarkerDir, MarkerStore};
 use crate::Session;
@@ -92,6 +93,8 @@ pub struct Stamps {
     pub session: Option<SessionState>,
     /// The target that exited or stopped answering.
     pub target: Option<TargetLiveness>,
+    /// What became of the desktop when the lease ended under the call.
+    pub restoration: Restoration,
 }
 
 impl From<Refusal> for Refused {
@@ -268,7 +271,8 @@ impl Session {
     pub fn with_binding(mut self, binding: Binding) -> Self {
         if self.funnel.binding != binding {
             self.funnel.cell = cell::Cell::default();
-            self.release_after_cell();
+            // Remembered as stuck and logged.
+            let _ = self.release_after_cell();
         }
         self.funnel.binding = binding;
         self

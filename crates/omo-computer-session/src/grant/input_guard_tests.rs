@@ -10,7 +10,7 @@ use omo_computer_core::backend::{
 use omo_computer_core::capabilities::Capabilities;
 use serde_json::{json, Value};
 
-use super::input_guard_rig::{Rig, TapGuard, STOPPED};
+use super::input_guard_rig::{Rig, TapGuard, NEEDS_GRANT, STOPPED};
 use super::origin_tests::visit;
 use super::session_tests::{capture, params, reason, scenario};
 use crate::presence::LeaseEnd;
@@ -63,6 +63,13 @@ fn an_untagged_key_ends_the_lease_undelivered_and_leaves_no_stop() {
     assert_eq!(rig.count("restore_space"), 1);
     assert_eq!(rig.count("user_input"), 0);
     assert!(!rig.s.stop_path_status().suspended);
+    assert_eq!(
+        reason(&visit(&mut rig.s)),
+        NEEDS_GRANT,
+        "the user's key ended the approval"
+    );
+    let mut rig = rig.next_cell("approved");
+    rig.s.control_grant(params(json!({"reason":"again"})));
     visit(&mut rig.s).expect("no stop mark");
 }
 
@@ -211,6 +218,7 @@ fn a_host_without_a_guard_refuses_before_entry() {
         lost: Arc::default(),
         clock: fake.clock(),
         disarmed_ms: Arc::default(),
+        cancels: None,
     };
     s.set_input_guard(Box::new(guard));
     s.control_acquire().expect("a guard is what was missing");

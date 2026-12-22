@@ -8,7 +8,7 @@ use omo_computer_core::report::FocusRestoration as Status;
 use omo_computer_safety::gate::verdicts::LeaseRefusal;
 
 use super::state::holder_detail;
-use super::Control;
+use super::{Control, Restoration};
 use crate::consent::AppTarget;
 use crate::lease::SlotRefusal;
 use crate::mutate::{Refused, TRANSACTION_FAILED};
@@ -44,12 +44,6 @@ impl Lease {
     pub(super) fn expected(&self) -> &Origin {
         &self.expected
     }
-}
-
-#[derive(Default)]
-pub(crate) struct Restoration {
-    pub focus: Option<Status>,
-    pub space: Option<Status>,
 }
 
 impl Control {
@@ -104,11 +98,14 @@ impl Control {
     pub(super) fn finish_lease(
         &mut self,
         backend: &mut dyn Backend,
-        why: crate::presence::LeaseEnd,
+        mut why: crate::presence::LeaseEnd,
     ) {
         self.preview.discard_pending();
         if let Some(lease) = self.lease.take() {
+            let app = lease.app.clone();
             self.restoration = lease.restore(backend);
+            why = self.last_word(why);
+            self.close_approval(why, app.as_ref());
             self.disarm_guard();
             self.presence.end(why);
             self.slot.release(&self.token);

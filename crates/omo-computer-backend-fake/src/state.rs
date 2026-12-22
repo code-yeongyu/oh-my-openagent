@@ -37,6 +37,10 @@ pub struct FakeState {
     pub epochs: VecDeque<EpochChange>,
     pub cursor: Option<Point>,
     pub held: BTreeSet<String>,
+    /// The keys and buttons the engine itself pressed and has not released, as the sink names them.
+    pub engine_down: BTreeSet<String>,
+    /// Events posted so far, texts aside.
+    pub posted: u32,
     pub clipboard: Option<String>,
     pub focus_read_pos: BTreeMap<String, usize>,
     pub focus_record_pos: BTreeMap<FocusRecordKind, usize>,
@@ -102,6 +106,8 @@ impl FakeState {
             user_inputs: timeline::absolute(&scenario.user_input_timeline, start_ms),
             epochs: VecDeque::new(),
             cursor: scenario.cursor,
+            engine_down: BTreeSet::new(),
+            posted: 0,
             held: BTreeSet::new(),
             clipboard: scenario.clipboard.as_ref().and_then(|c| c.text.clone()),
             focus_read_pos: BTreeMap::new(),

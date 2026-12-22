@@ -5,9 +5,11 @@
 //!
 //! The guard judges each input on its own thread; the session polls what it saw at every point
 //! where a lease can be waiting, so an end is acted on within [`GUARD_POLL_MS`] of such a wait.
+//! The host's cancel of the running call is seen at the same points and ends the lease the same way.
 
 use std::time::Duration;
 
+use omo_computer_core::backend::cancel::Cancel;
 use omo_computer_core::backend::input_guard::{GuardSignal, InputGuard};
 use omo_computer_core::backend::{Backend, Refusal, PRESENCE_UNAVAILABLE};
 use omo_computer_core::env::FAKE_BACKEND;
@@ -18,11 +20,14 @@ use crate::consent::AppTarget;
 use crate::presence::LeaseEnd;
 use crate::Session;
 
-/// The longest a wait under a guarded lease runs before the guard is polled again.
+/// The longest a wait runs before the guard and the host's cancel are looked at again.
 pub(crate) const GUARD_POLL_MS: u64 = 100;
 
 /// A host that cannot withhold input takes no foreground lease.
 const NO_GUARD: Refusal = Refusal::new(EngineCode::StopPathUnavailable, Reason::NoListener);
+
+/// The host cancelled the running call.
+pub(crate) const CANCELLED: Refusal = Refusal::bare(EngineCode::Cancelled);
 
 impl Control {
     pub(super) fn arm_guard(&mut self, backend: &dyn Backend) -> Result<(), Refusal> {
@@ -40,12 +45,13 @@ impl Control {
         }
     }
 
-    /// Whether a wait has to be cut into guard polls.
-    pub(crate) const fn is_guarded(&self) -> bool {
+    /// Whether the time between two calls has to be cut into guard polls.
+    const fn is_guarded(&self) -> bool {
         self.lease.is_some() && self.input_guard.is_some()
     }
 
-    /// Records why the lease has to end: what the guard saw, else a presence surface that is gone.
+    /// Records why the lease has to end: what the guard saw, else a presence surface that is gone,
+    /// else the host's cancel.
     pub(crate) fn observe_guard(&mut self) {
         self.observe_input();
         if let Some(lease) = self
@@ -55,6 +61,8 @@ impl Control {
         {
             if self.presence.is_lost() {
                 lease.guard_end = Some(LeaseEnd::PresenceLost);
+            } else if self.cancel.is_requested() {
+                lease.guard_end = Some(LeaseEnd::Cancelled);
             }
         }
     }
@@ -71,10 +79,12 @@ impl Control {
     /// The user's input while the lease was still being set up: it ends the lease all the same, so
     /// it is read before the guard is disarmed. Answers the refusal of the lease.
     pub(super) fn ended_before_it_began(&mut self, app: Option<&AppTarget>) -> Option<Refusal> {
-        let end = read(self.input_guard.as_mut()?.as_mut(), None)?;
-        if end == LeaseEnd::Escape {
-            self.consent.stop_foreground(app);
-        }
+        let cancelled = self.cancel.is_requested().then_some(LeaseEnd::Cancelled);
+        let end = match self.input_guard.as_mut() {
+            Some(guard) => read(guard.as_mut(), cancelled),
+            None => cancelled,
+        }?;
+        self.close_approval(end, app);
         self.interrupted = Some(end);
         self.guard_refusal(true)
     }
@@ -88,20 +98,21 @@ impl Control {
         let Some(end) = lease.guard_end else {
             return;
         };
-        if end == LeaseEnd::Escape {
-            self.consent.stop_foreground(lease.app.as_ref());
-        }
         self.interrupted = Some(end);
         self.finish_lease(backend, end);
     }
 
     /// Why the running call may not send: the guard ended the lease under it. Without this a
-    /// call would take back the lease the user just ended. Escape also ends a background call.
+    /// call would take back the lease the user just ended. Escape also ends a background call, and
+    /// a cancel every call.
     pub(crate) fn guard_refusal(&self, foreground: bool) -> Option<Refusal> {
         let end = self
             .interrupted
-            .or_else(|| self.lease.as_ref().and_then(|lease| lease.guard_end))?;
-        match end {
+            .or_else(|| self.lease.as_ref().and_then(|lease| lease.guard_end));
+        if self.cancel.is_requested() && end != Some(LeaseEnd::Escape) {
+            return Some(CANCELLED);
+        }
+        match end? {
             LeaseEnd::Escape => Some(Refusal::new(
                 EngineCode::ControlRequired,
                 Reason::UserStopped,
@@ -114,7 +125,7 @@ impl Control {
 }
 
 /// What the guard saw since the last read, on top of `end`. Escape is never replaced.
-fn read(guard: &mut dyn InputGuard, mut end: Option<LeaseEnd>) -> Option<LeaseEnd> {
+pub(super) fn read(guard: &mut dyn InputGuard, mut end: Option<LeaseEnd>) -> Option<LeaseEnd> {
     while end != Some(LeaseEnd::Escape) {
         match guard.poll() {
             Ok(None) => return end,
@@ -133,6 +144,12 @@ impl Session {
         self.funnel.control.input_guard = Some(guard);
     }
 
+    /// The handle the running call is cancelled through. [`Self::call_over`] clears it.
+    #[must_use]
+    pub fn cancel_handle(&self) -> Cancel {
+        self.funnel.control.cancel.clone()
+    }
+
     pub(crate) fn poll_guard(&mut self) {
         self.funnel.control.poll_guard(self.backend.as_mut());
     }
@@ -146,15 +163,12 @@ impl Session {
         }
     }
 
-    /// Waits on the backend's clock; the user's input ends a guarded lease during the wait.
+    /// Waits on the backend's clock; the user's input ends a guarded lease during the wait, and a
+    /// cancel the wait.
     pub(crate) fn wait_guarded(&mut self, ms: u64) {
         let mut left = ms;
-        while left > 0 {
-            let step = if self.funnel.control.is_guarded() {
-                left.min(GUARD_POLL_MS)
-            } else {
-                left
-            };
+        while left > 0 && !self.funnel.control.cancel.is_requested() {
+            let step = left.min(GUARD_POLL_MS);
             let Some(clock) = self.backend.clock() else {
                 return;
             };

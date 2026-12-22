@@ -44,6 +44,19 @@ pub struct ForegroundScript {
     pub user_move: Option<SpaceChange>,
     /// Fake-clock milliseconds each `enter` costs, in order; missing entries cost 0.
     pub enter_delay_ms: Vec<u64>,
+    /// `enter` records `enter stalled` and goes on only once the host cancels the call.
+    pub enter_stalls: bool,
+}
+
+/// After `after` scalars of a text, or after that many other events, the input goes no further and
+/// the sink reads `input stalled`.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct InputStall {
+    pub after: u32,
+    /// The call hangs for good, instead of until the session interrupts or the host cancels it.
+    #[serde(default)]
+    pub hangs: bool,
 }
 
 #[derive(Debug, Clone, PartialEq, Deserialize)]
@@ -135,6 +148,8 @@ pub struct FakeScenario {
     pub session_timeline: Vec<SessionMark>,
     /// Fake-clock milliseconds between two typed Unicode scalars of one text.
     pub typing_unit_ms: Option<u64>,
+    /// An app that stops taking input midway.
+    pub input_stall: Option<InputStall>,
     // --- Row 21: the fake host's consent view handed to the engine at `session.open`. ---
     pub consent: Option<serde_json::Value>,
     /// Installed apps that `launcher()` finds and opens.

@@ -2,6 +2,7 @@
 
 use std::time::Duration;
 
+use omo_computer_core::backend::cancel::Cancel;
 use omo_computer_core::backend::input_guard::{GuardSignal, InputGuard};
 
 use super::kit::{key, policy, Desk, A, ESCAPE, KEY_DOWN};
@@ -40,4 +41,26 @@ fn a_held_lease_goes_on_until_escape_and_a_dead_tap_ends_it() {
     let _ = desk.send(20, key(0xFFFF_FFFE, 0));
     assert!(view.has_ended(), "nobody guards the input any more");
     assert!(super::super::RETURN_WITHIN < Duration::from_millis(500));
+}
+
+#[test]
+fn a_cancelled_call_waits_no_longer_with_a_lease_or_without() {
+    let desk = Desk::new();
+    let mut guard = desk.guard();
+    let (view, cancel) = (guard.view(), Cancel::default());
+    view.watch_cancel(cancel.clone());
+    assert!(!view.has_ended());
+    cancel.request();
+    assert!(view.has_ended(), "a background call");
+    cancel.clear();
+    guard.arm(policy(false)).expect("armed");
+    assert!(!view.has_ended(), "the next call");
+    cancel.request();
+    let ended = view.ended_at();
+    assert!(ended.is_some());
+    // The user's own input afterwards gives the return no more time.
+    assert!(!desk.send(60_000, key(KEY_DOWN, ESCAPE)));
+    assert_eq!(view.ended_at(), ended);
+    cancel.clear();
+    assert!(view.has_ended(), "the Escape still ends the lease");
 }

@@ -9,6 +9,7 @@ use omo_computer_core::intervention::{scalars, TargetLiveness};
 use omo_computer_core::report::Disposition;
 
 use super::{Down, MidSend};
+use crate::grant::CANCELLED;
 use crate::liveness::{exited, WINDOW_NOT_FOUND};
 use crate::Session;
 
@@ -17,6 +18,8 @@ use crate::Session;
 pub enum Stop {
     Refused(Refusal),
     Intervened,
+    /// The host cancelled the call.
+    Cancelled,
     Exited(TargetLiveness),
 }
 
@@ -88,6 +91,19 @@ impl Ended {
                 interrupted: None,
                 target: None,
             },
+            Stop::Cancelled => {
+                let disposition = if count == 0 {
+                    Disposition::NOT_DELIVERED_SAFE
+                } else {
+                    Disposition::DELIVERED_UNVERIFIED
+                };
+                Self {
+                    refusal: CANCELLED,
+                    disposition,
+                    interrupted: Some(disposition),
+                    target: None,
+                }
+            }
             Stop::Exited(target) => Self {
                 refusal: WINDOW_NOT_FOUND,
                 disposition: Disposition::UNCERTAIN_UNSAFE,
@@ -112,10 +128,10 @@ impl Session {
         }
         self.poll_guard();
         let refusal = self.funnel.control.guard_refusal(foreground)?;
-        Some(if refusal.code == EngineCode::UserIntervened {
-            Stop::Intervened
-        } else {
-            Stop::Refused(refusal)
+        Some(match refusal.code {
+            EngineCode::UserIntervened => Stop::Intervened,
+            EngineCode::Cancelled => Stop::Cancelled,
+            _ => Stop::Refused(refusal),
         })
     }
 

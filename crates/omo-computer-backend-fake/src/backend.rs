@@ -2,6 +2,7 @@
 
 use std::sync::{Arc, Mutex, MutexGuard, PoisonError};
 
+use omo_computer_core::backend::cancel::Cancel;
 use omo_computer_core::backend::BackendResult;
 use omo_computer_core::error::UnknownFailure;
 
@@ -9,7 +10,7 @@ use crate::clock::FakeClock;
 use crate::faults::Fault;
 use crate::method::FakeMethod;
 use crate::persona::Persona;
-use crate::scenario::{FakeScenario, ScenarioInvalid};
+use crate::scenario::{FakeScenario, InputStall, ScenarioInvalid};
 use crate::sink::RecordingSink;
 use crate::state::{CallOutcome, FakeState};
 use crate::timeline::{self, LoadingState};
@@ -32,6 +33,7 @@ pub struct FakeBackend {
     pub(crate) clock: FakeClock,
     pub(crate) persona: Persona,
     pub(crate) stop_path: StopPathScript,
+    pub(crate) cancel: Cancel,
 }
 
 impl FakeBackend {
@@ -52,6 +54,7 @@ impl FakeBackend {
             clock,
             persona,
             stop_path: StopPathScript::default(),
+            cancel: Cancel::default(),
         }
     }
 
@@ -113,6 +116,7 @@ impl FakeBackend {
             clock: self.clock.clone(),
             persona: self.persona,
             stop_path: self.stop_path,
+            cancel: self.cancel.clone(),
         }
     }
 
@@ -120,6 +124,16 @@ impl FakeBackend {
     #[must_use]
     pub fn stop_polls(&self) -> u32 {
         self.lock().stop_polls
+    }
+
+    /// The input stalls once `after` more events went out, until the host cancels the call.
+    pub fn stall_input(&self, after: u32) {
+        let mut state = self.lock();
+        let after = state.posted + after;
+        state.scenario.input_stall = Some(InputStall {
+            after,
+            hangs: false,
+        });
     }
 
     /// How often `method` ran.

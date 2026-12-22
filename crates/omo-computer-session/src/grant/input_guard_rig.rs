@@ -7,6 +7,7 @@ use omo_computer_backend_fake::{
     fixtures_dir, FakeBackend, FakeClock, FakeInputTap, FakeScenario, RecordingSink,
     StopPathScript, TapKind,
 };
+use omo_computer_core::backend::cancel::Cancel;
 use omo_computer_core::backend::input_guard::{
     GuardInput, GuardPolicy, GuardSignal, GuardVerdict, InputGuard, InputKind,
 };
@@ -21,6 +22,9 @@ use crate::Session;
 pub(super) const STOPPED: Option<(&str, Option<&str>)> =
     Some(("ControlRequired", Some("user_stopped")));
 
+/// The approval is gone, and only a new one lets a foreground call through.
+pub(super) const NEEDS_GRANT: Option<(&str, Option<&str>)> = Some(("ControlRequired", None));
+
 /// A host guard over the fake's tap.
 pub(super) struct TapGuard {
     pub(super) tap: FakeInputTap,
@@ -28,6 +32,13 @@ pub(super) struct TapGuard {
     pub(super) lost: Arc<AtomicBool>,
     pub(super) clock: FakeClock,
     pub(super) disarmed_ms: Arc<AtomicU64>,
+    pub(super) cancels: Option<CancelOn>,
+}
+
+/// The host cancels the running call at the first poll that finds this true.
+pub(super) struct CancelOn {
+    pub(super) handle: Cancel,
+    pub(super) when: Box<dyn FnMut(u64) -> bool + Send>,
 }
 
 impl TapGuard {
@@ -46,6 +57,10 @@ impl InputGuard for TapGuard {
     }
 
     fn poll(&mut self) -> BackendResult<Option<GuardSignal>> {
+        let now = self.clock.now_ms();
+        if let Some(due) = self.cancels.take_if(|cancel| (cancel.when)(now)) {
+            due.handle.request();
+        }
         if self.lost.load(Ordering::SeqCst) {
             return Err(Refusal::new(
                 EngineCode::StopPathUnavailable,
@@ -88,20 +103,42 @@ pub(super) struct Rig {
 
 impl Rig {
     pub(super) fn new(script: FakeScenario, open: Value) -> Self {
+        Self::build(script, open, None, Session::new)
+    }
+
+    /// `when` is asked at every poll with the fake clock's time.
+    pub(super) fn cancelled_when(
+        extra: &Value,
+        when: impl FnMut(u64) -> bool + Send + 'static,
+    ) -> Self {
+        let open = json!({"reportMode":"object"});
+        Self::build(scenario(extra), open, Some(Box::new(when)), Session::new)
+    }
+
+    pub(super) fn build(
+        script: FakeScenario,
+        open: Value,
+        cancels: Option<Box<dyn FnMut(u64) -> bool + Send>>,
+        session: impl FnOnce(Box<dyn omo_computer_core::backend::Backend>) -> Session,
+    ) -> Self {
         let sink = RecordingSink::default();
         let backend = FakeBackend::with_parts(script, FakeClock::default(), sink.clone())
             .with_stop_path(StopPathScript::Live);
         let fake = backend.handle();
         let lost = Arc::new(AtomicBool::new(false));
         let disarmed_ms = Arc::new(AtomicU64::new(0));
+        let mut s = session(Box::new(backend));
         let guard = TapGuard {
             tap: fake.input_tap(),
             policy: None,
             lost: Arc::clone(&lost),
             clock: fake.clock(),
             disarmed_ms: Arc::clone(&disarmed_ms),
+            cancels: cancels.map(|when| CancelOn {
+                handle: s.cancel_handle(),
+                when,
+            }),
         };
-        let mut s = Session::new(Box::new(backend));
         s.set_input_guard(Box::new(guard));
         s.open(params(open)).expect("open");
         s.stop_path_start(params(json!({})));

@@ -6,6 +6,8 @@
 //! and revoked the moment the session leaves full access. Any stop revokes; resume never
 //! restores.
 
+#[cfg(test)]
+mod cancel_tests;
 mod host;
 mod input_guard;
 #[cfg(test)]
@@ -19,7 +21,10 @@ mod origin;
 mod preview;
 #[cfg(test)]
 mod preview_tests;
-pub(crate) use origin::Restoration;
+mod release;
+#[cfg(test)]
+mod release_tests;
+pub use release::Restoration;
 #[cfg(test)]
 mod origin_lifecycle_tests;
 #[cfg(test)]
@@ -37,7 +42,7 @@ mod state;
 mod tests;
 mod wire;
 
-pub(crate) use input_guard::GUARD_POLL_MS;
+pub(crate) use input_guard::{CANCELLED, GUARD_POLL_MS};
 pub use lease_hook::{LeaseHook, NoLeaseHook};
 pub use state::{wall_clock, ChordTamper, Control, MachineClock, Plan};
 pub use wire::HostCallError;
@@ -86,6 +91,9 @@ pub enum GrantKind {
 #[derive(Debug, Clone, Default, PartialEq, Eq)]
 pub struct ForegroundGrant {
     held: Option<(GrantKind, u64)>,
+    /// The user ended the lease. No foreground call is admitted before a new approval, not even one
+    /// the full-access preset implies.
+    is_suspended: bool,
     /// Counts every time the grant was given or lost.
     revision: u64,
 }
@@ -94,6 +102,7 @@ impl ForegroundGrant {
     /// `control.grant`: a human grant under the current stop epoch.
     pub fn grant(&mut self, confirmation_id: Option<String>, stop_epoch: u64) {
         self.held = Some((GrantKind::Human { confirmation_id }, stop_epoch));
+        self.is_suspended = false;
         self.revision += 1;
     }
 
@@ -101,6 +110,16 @@ impl ForegroundGrant {
         if self.held.take().is_some() {
             self.revision += 1;
         }
+    }
+
+    /// The user took the desktop back. App handles stay: the background is not what was refused.
+    pub(super) fn suspend(&mut self) {
+        self.is_suspended = true;
+    }
+
+    /// A newer user message or a new session: what was approved before counts again.
+    pub(super) fn resume(&mut self) {
+        self.is_suspended = false;
     }
 
     #[must_use]
@@ -141,6 +160,9 @@ impl ForegroundGrant {
         }
         if hand != LOCAL_HAND {
             return Err(LeaseRefusal::HeadlessHost);
+        }
+        if self.is_suspended {
+            return Err(LeaseRefusal::Grant);
         }
         if view.full_access && implied_by_full_access(method, target, hand) {
             return Ok(GrantKind::ImpliedFullAccess);

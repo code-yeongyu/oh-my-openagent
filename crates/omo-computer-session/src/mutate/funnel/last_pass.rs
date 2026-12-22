@@ -7,11 +7,11 @@
 //! stop pressed during it refuses `Suspended`, and an input the user made right before switching
 //! away holds the send.
 
-use omo_computer_core::backend::Refusal;
+use omo_computer_core::backend::{Refusal, Route};
 use omo_computer_core::error::EngineCode;
 use omo_computer_core::params::ReportMode;
 
-use super::super::{Refused, TRANSACTION_FAILED};
+use super::super::Refused;
 use super::Admitted;
 use crate::intervention::{foreign_input_holds, MidSend};
 use crate::lock::LockGuard;
@@ -37,11 +37,8 @@ impl Session {
         let pausing = call.pausing;
         let mut may_pause = pausing.is_some();
         loop {
-            let lock = self.interaction_lock().map_err(|error| {
-                self.funnel
-                    .warn(format!("interaction lock not taken: {error}"));
-                Box::new(("Lock".to_owned(), Refused::from(TRANSACTION_FAILED)))
-            })?;
+            let foreground = call.route == Route::ForegroundHid;
+            let lock = self.interaction_lock(foreground)?;
             // Row 21 on #13391's re-admit (R70bg(2)): the stop is reconciled through the funnel,
             // the epoch is read fresh and the gate runs on a fresh plan's stages.
             let (plan, epoch) = match self.readmit(&call.mutation, &call.route) {

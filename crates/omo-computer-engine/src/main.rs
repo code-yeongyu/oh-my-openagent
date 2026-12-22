@@ -8,6 +8,7 @@ mod hello;
 mod macos;
 mod route;
 mod rpc;
+mod running;
 mod schema;
 mod selftest;
 mod stdio;

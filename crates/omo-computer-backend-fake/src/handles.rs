@@ -1,11 +1,12 @@
 //! The long-lived handles the fake hands out: epoch source, presence, stop listener and the
 //! observer-event source. Each shares the backend's state; none reads the host.
 
+use std::sync::mpsc::Sender;
 use std::sync::{Arc, Mutex, MutexGuard, PoisonError};
 
 use omo_computer_core::backend::{
-    AxEvent, AxEventSource, BackendResult, Colour, EpochChange, EpochSource, Presence, Refusal,
-    StopListener, PRESENCE_UNAVAILABLE,
+    AxEvent, AxEventSource, BackendResult, Colour, EpochChange, EpochSource, Holds, Presence,
+    Refusal, StopListener, PRESENCE_UNAVAILABLE,
 };
 
 use omo_computer_core::error::{EngineCode, Reason};
@@ -104,6 +105,27 @@ impl FakeBackend {
     #[must_use]
     pub fn presence_colour(&self) -> Option<Colour> {
         lock(&self.shared).presence_colour
+    }
+}
+
+/// The keys and buttons the engine pressed on the fake. Releasing one is a sink line of its own.
+pub struct FakeHolds {
+    shared: Arc<Mutex<FakeState>>,
+    sink: RecordingSink,
+}
+
+impl FakeHolds {
+    pub const fn new(shared: Arc<Mutex<FakeState>>, sink: RecordingSink) -> Self {
+        Self { shared, sink }
+    }
+}
+
+impl Holds for FakeHolds {
+    fn release(&mut self, done: Sender<()>) {
+        for label in std::mem::take(&mut lock(&self.shared).engine_down) {
+            self.sink.record(format!("released {label}"));
+        }
+        let _ = done.send(());
     }
 }
 

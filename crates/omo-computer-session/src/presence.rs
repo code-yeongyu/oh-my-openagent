@@ -27,6 +27,8 @@ pub enum LeaseEnd {
     Stop,
     Escape,
     Takeover,
+    /// The host cancelled the call that was running.
+    Cancelled,
     Idle,
     Deadline,
     GuardBlind,
@@ -89,7 +91,10 @@ impl PresenceState {
     pub fn end(&mut self, why: LeaseEnd) {
         if self.shown.is_some() {
             self.release();
-            if !matches!(why, LeaseEnd::Release | LeaseEnd::Idle | LeaseEnd::Deadline) {
+            if !matches!(
+                why,
+                LeaseEnd::Release | LeaseEnd::Cancelled | LeaseEnd::Idle | LeaseEnd::Deadline
+            ) {
                 self.ended = Some(why);
             }
         }
