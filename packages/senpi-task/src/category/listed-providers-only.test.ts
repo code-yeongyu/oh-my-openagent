@@ -228,6 +228,22 @@ describe("builtin chains resolve only on their listed providers (#9146)", () => 
       expect(result.spec.modelId).toBe("gpt-6.2-astra")
     })
 
+    test("#when only the gateway re-publishes unspecified-high's primary #then a lower rung on a listed provider resolves instead", () => {
+      const result = resolveCategory(
+        "unspecified-high",
+        {},
+        registry([
+          { provider: "openrouter", id: "anthropic/claude-opus-5-6" },
+          { provider: "zai", id: "glm-5.3" },
+        ]),
+      )
+
+      expect(result.kind).toBe("resolved")
+      if (result.kind !== "resolved") throw new Error("Expected resolved")
+      expect(result.spec.provider).not.toBe("openrouter")
+      expect(result.spec.modelId).toBe("glm-5.3")
+    })
+
     test("#when plan-consultant resolves #then the listed lane wins over the gateway", () => {
       const result = resolveAgent(
         "plan-consultant",
