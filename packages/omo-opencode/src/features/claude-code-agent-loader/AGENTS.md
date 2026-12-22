@@ -1,45 +1,14 @@
-# src/features/claude-code-agent-loader/ -- Claude Code Agent Compatibility Layer
+# src/features/claude-code-agent-loader/ - Agent Loader Re-exports
 
-**Generated:** 2026-05-18
+Every file here re-exports `packages/claude-code-compat-core/src/features/claude-code-agent-loader/`. Change behavior there. See [`packages/claude-code-compat-core/AGENTS.md`](../../../../claude-code-compat-core/AGENTS.md).
 
-## OVERVIEW
+[`agent-source-loader.ts`](../../plugin-handlers/agent-source-loader.ts) calls the loaders while agent config loads:
 
-Sibling to `claude-code-mcp-loader`. Loads Claude Code agent definitions from `.opencode/agents/`, `~/.claude/agents/`, and inline `opencode.json` config, then translates them to OpenCode `AgentConfig`. Shared parsing and compatibility primitives are extracted to [`packages/claude-code-compat-core/`](../../../../../packages/claude-code-compat-core); this directory is the OpenCode adapter shim.
+| Loader | Source |
+|--------|--------|
+| `loadUserAgents`, `loadProjectAgents` | `agents/` in the Claude config directory, and `<project>/.claude/agents/`. Skipped when `claude_code.agents` is `false`. |
+| `loadOpencodeGlobalAgents`, `loadOpencodeProjectAgents` | `agents/` in the OpenCode config directories, and `<project>/.opencode/agents/` |
+| `readOpencodeConfigAgents` | Inline agents in `opencode.json` or `opencode.jsonc` |
+| `loadAgentDefinitions` | Files named by `agent_definitions` (`.md`, `.json`, `.jsonc`) |
 
-## LOAD PIPELINE
-
-```
-loadUserAgents() / loadProjectAgents() / loadOpencodeGlobalAgents() / loadOpencodeProjectAgents()
-  -> loader.ts: discover .md files in agents/ directories
-  -> agent-definitions-loader.ts: parse YAML frontmatter + body, load from explicit paths
-  -> json-agent-loader.ts: parse .json / .jsonc agent definitions
-  -> claude-code-compat-core opencode-config-agents-reader.ts: read inline agents from opencode.json
-  -> claude-model-mapper.ts: translate "sonnet" / "opus" / "haiku" -> OpenCode provider/model IDs
-  -> return Record<string, ClaudeCodeAgentConfig>
-```
-
-## KEY FILES
-
-| File | Purpose |
-|------|---------|
-| `index.ts` | Barrel: all exports |
-| `loader.ts` | `loadUserAgents()`, `loadProjectAgents()`, `loadOpencode*Agents()` main entry |
-| `agent-definitions-loader.ts` | `parseMarkdownAgentFile()`, `loadAgentDefinitions()` |
-| `json-agent-loader.ts` | `parseJsonAgentFile()` -- JSON/JSONC agent definitions |
-| `claude-model-mapper.ts` | Claude aliases -> OpenCode `providerID/modelID` |
-| `types.ts` | `ClaudeCodeAgentConfig`, `AgentScope`, `LoadedAgent` |
-
-## INTEGRATION
-
-Phase 3 of config loading (`src/plugin-handlers/agent-config-handler.ts`) calls this loader to populate the agent registry before the plugin interface is built.
-
-## COMPANION LOADERS
-
-- **`packages/claude-code-compat-core/src/features/claude-code-plugin-loader/`**: full plugins with commands, skills, hooks, MCPs
-- **`claude-code-mcp-loader`**: Tier 2 MCPs from `.mcp.json`
-
-## RELATED
-
-- Phase 3 integration: `src/plugin-handlers/agent-config-handler.ts`
-- Plugin loader: `packages/claude-code-compat-core/src/features/claude-code-plugin-loader/`
-- MCP loader: `src/features/claude-code-mcp-loader/`
+Claude model names such as `sonnet` are mapped to OpenCode model ids. `claude_code.anthropic_provider` changes the provider for the Claude directories and for `agent_definitions` files.
