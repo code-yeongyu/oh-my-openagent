@@ -1,7 +1,7 @@
 import { deviceServiceStateDir } from "../omo-senpi/src/components/remote/index"
 import { accountServiceApi } from "./account-show"
 import { canonicalAgentDir } from "./bin/lib/agent-dir.js"
-import { cliDeviceServiceHandoff, readFreshLinkCredentials } from "./device-service-handoff"
+import { cliDeviceServiceHandoff, linkStoredSignIn } from "./device-service-handoff"
 import { deviceServiceBootstrapSetup, omoBinaryPath, runLoginSetup } from "./remote-bootstrap"
 import { backgroundRemote } from "./remote-background-enable"
 import type { RemoteVerbDependencies } from "./remote-cli"
@@ -35,10 +35,7 @@ export function remoteDependencies(packageRoot?: string): RemoteVerbDependencies
     // Reads the stored credential only when enable or the bootstrap finds a service that holds no device (omo#13602).
     linkDevice: async () => {
       const api = accountServiceApi()
-      const credentials = await readFreshLinkCredentials(api)
-      if (credentials === null) return "signed_out"
-      await handoff(api).adopt(credentials)
-      return "linked"
+      return linkStoredSignIn(api, handoff(api))
     },
   }
 }

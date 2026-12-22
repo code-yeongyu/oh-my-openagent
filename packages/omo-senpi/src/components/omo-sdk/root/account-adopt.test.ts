@@ -1,6 +1,7 @@
 import { describe, expect, test } from "bun:test"
 
 import type { Credentials } from "@oh-my-opencode/account-core"
+import { SessionEnded } from "@oh-my-opencode/account-core/session"
 import type { CustodyLog } from "@oh-my-opencode/account-core/calls/custody-log"
 import { assembleOmoSdk } from "../assembly"
 
@@ -23,9 +24,10 @@ const RECORDED: CustodyLog = {
   refused: async () => true,
 }
 
-function adoptRoot(options: { readonly current?: Credentials; readonly custody?: CustodyLog } = {}) {
+function adoptRoot(
+  options: { readonly current?: Credentials; readonly custody?: CustodyLog; readonly ended?: boolean } = {},
+) {
   const events: string[] = []
-  let stored = options.current ?? null
   const sdk = assembleOmoSdk(
     {
       principal: { kind: "person", uid: 501 },
@@ -36,18 +38,21 @@ function adoptRoot(options: { readonly current?: Credentials; readonly custody?:
         custody: options.custody ?? RECORDED,
         accountAdopt: {
           session: {
-            update: async <T>(change: (current: Credentials | null) => Promise<T>): Promise<T> => change(stored),
+            update: async <T>(change: (current: Credentials | null) => Promise<T>): Promise<T> =>
+              change(options.current ?? null),
             discard: async (_current, reason) => void events.push("discard " + reason),
             clearSignedOutMarker: async () => void events.push("clear marker"),
-            accessSnapshot: async () => stored,
-          },
-          store: {
-            write: async (value) => {
-              stored = value
-              events.push("write " + value.device.id)
+            accessSnapshot: async () => {
+              throw new SessionEnded("ended", true, "device_revoked")
             },
           },
-          deviceService: { adopt: async (value) => void events.push("device service " + value.device.id) },
+          store: { write: async (value) => void events.push("write " + value.device.id) },
+          deviceService: {
+            adopt: async (value, renew) => {
+              if (options.ended === true) await renew?.().catch(() => null)
+              else events.push("device service " + value.device.id)
+            },
+          },
         },
       },
     },
@@ -76,6 +81,14 @@ describe("account.adopt on the root", () => {
       },
     })
     expect(events).toEqual([])
+  })
+
+  test("#given the account ended the handed-over session #then it answers session_ended, not ok (#16675)", async () => {
+    const { sdk } = adoptRoot({ ended: true })
+    expect(await sdk.account.adopt({ credential: stream(JSON.stringify(INCOMING)) })).toMatchObject({
+      kind: "error",
+      error: { code: "session_ended", details: { code: "device_revoked" } },
+    })
   })
 
   test("#given another device signed in and replace #then the old device is discarded, the new one written, and the injected device service gets the keys", async () => {

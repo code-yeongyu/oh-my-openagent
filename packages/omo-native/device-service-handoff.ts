@@ -13,10 +13,10 @@ import { syncRequestHeaders } from "../memory-core/src/sync/contract-version"
 import { resolveMemoryRoot } from "../memory-core/src/identity/layout"
 import { syncPinDir } from "../memory-core/src/sync/pin-dir"
 import { escapeForDisplay } from "@oh-my-opencode/utils/escape-for-display"
-import { credentialToHandOver } from "../account-core/src/credential-to-hand-over"
+import { handOverSignIn } from "../account-core/src/hand-over-sign-in"
 import { createCredentialStore, SESSION_READ_WAIT } from "../account-core/src/keystore"
 import type { Credentials } from "../account-core/src/protocol"
-import { createSession, type DeviceServiceHandoff, type Session } from "../account-core/src/session"
+import { createSession, type DeviceServiceHandoff, type Session, SessionEnded } from "../account-core/src/session"
 import { retireSyncPinOnDiscard } from "../account-core/src/sync-pin-retire"
 import packageJson from "./package.json" with { type: "json" }
 
@@ -71,11 +71,14 @@ export function cliDeviceServiceHandoff(options: {
   }
   let notHanded: string | undefined
   return {
-    adopt: async (credentials) => {
+    adopt: async (stored, renew) => {
       notHanded = undefined
       // No running service: nothing to hand over, so not even the account is asked for.
       if (!existsSync(deviceServiceEndpointPath(stateDir))) return
       try {
+        // Only a sign-in that names no account needs its token, so only that one is renewed.
+        const credentials = stored.accountId === undefined && renew !== undefined ? await renew() : stored
+        if (credentials === null) throw new Error("this device is no longer signed in")
         const account = await accountOf(options.api, credentials, doFetch)
         const outcome = await handDeviceKeys({
           stateDir,
@@ -130,6 +133,8 @@ export function cliDeviceServiceHandoff(options: {
   }
 }
 
+type LinkStore = Omit<NonNullable<Parameters<typeof createCredentialStore>[1]>, "wait">
+
 /**
  * The stored sign-in `omo remote enable` links the device service with. It runs inside enable and the bootstrap, never
  * in front of a person answering a dialog, so it is a session read: it gives up at SESSION_READ_WAIT instead of waiting
@@ -137,17 +142,17 @@ export function cliDeviceServiceHandoff(options: {
  */
 export function readLinkCredentials(
   api: string,
-  store: Omit<NonNullable<Parameters<typeof createCredentialStore>[1]>, "wait"> = {},
+  store: LinkStore = {},
 ): ReturnType<ReturnType<typeof createCredentialStore>["read"]> {
   return createCredentialStore(api, { ...store, wait: SESSION_READ_WAIT }).read()
 }
 
 /** Refreshes the sign-in under the same read deadline as `readLinkCredentials`; a refused one retires its sync pin. */
-const linkSession = (api: string): Session => {
+const linkSession = (api: string, store: LinkStore): Session => {
   const log = (line: string): void => void process.stderr.write(`${escapeForDisplay(line, { keepLineFeeds: true })}\n`)
   return createSession({
     api,
-    store: createCredentialStore(api, { wait: SESSION_READ_WAIT }),
+    store: createCredentialStore(api, { ...store, wait: SESSION_READ_WAIT }),
     beforeKeysDiscarded: retireSyncPinOnDiscard({
       pinDir: () => syncPinDir(resolveMemoryRoot(process.env, process.cwd())),
       log,
@@ -156,8 +161,19 @@ const linkSession = (api: string): Session => {
   })
 }
 
-/** The sign-in to link this device with, refreshed first when the hand-off needs its token; null when signed out. */
-export async function readFreshLinkCredentials(api: string): Promise<Credentials | null> {
-  const stored = await readLinkCredentials(api)
-  return stored === null ? null : credentialToHandOver(linkSession(api), stored)
+/** Links the device service with the stored sign-in; "signed_out" when there is none, or when it turned out to have ended. */
+export async function linkStoredSignIn(
+  api: string,
+  deviceService: Pick<DeviceServiceHandoff, "adopt">,
+  store: LinkStore = {},
+): Promise<"linked" | "signed_out"> {
+  const stored = await readLinkCredentials(api, store)
+  if (stored === null) return "signed_out"
+  try {
+    await handOverSignIn(deviceService, linkSession(api, store), stored)
+    return "linked"
+  } catch (error) {
+    if (error instanceof SessionEnded) return "signed_out"
+    throw error
+  }
 }
