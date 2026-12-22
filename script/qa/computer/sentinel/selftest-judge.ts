@@ -20,6 +20,13 @@ export type Trial =
 
 type SelfTestResult = { readonly lines: readonly string[]; readonly exitCode: 0 | 1 }
 
+export type HiddenDisplaySpaceControl = {
+  readonly displayVisible: boolean
+  readonly originSpace: string
+  readonly finalSpace: string
+  readonly reportedPass: boolean
+}
+
 const happenedOn = (summary: SentinelSummary): Signal[] =>
   SIGNALS.filter((signal) => summary.signals[signal].signal === "happened")
 
@@ -72,11 +79,16 @@ export function observerRetryProblems(events: readonly SentinelEvent[]): string[
   )
 }
 
-export function judgeSelfTest(trials: readonly Trial[], negativeControl: SentinelSummary): SelfTestResult {
+export function judgeSelfTest(
+  trials: readonly Trial[],
+  negativeControl: SentinelSummary,
+  hiddenDisplayControl?: HiddenDisplaySpaceControl,
+): SelfTestResult {
   const lines: string[] = []
   let detected = 0
   let falsePositives = 0
   let complete = true
+  let hiddenDisplaySafe = true
 
   const nulls = trials.filter((trial) => trial.plant === null)
   if (nulls.length === 0) {
@@ -111,7 +123,16 @@ export function judgeSelfTest(trials: readonly Trial[], negativeControl: Sentine
       ? "detected"
       : "missed"
   lines.push(`SENTINEL_NEGATIVE_CONTROL pointer_warp_50px=${controlState}`)
+  const hiddenDisplayReportedPass =
+    hiddenDisplayControl !== undefined &&
+    !hiddenDisplayControl.displayVisible &&
+    hiddenDisplayControl.originSpace !== hiddenDisplayControl.finalSpace &&
+    hiddenDisplayControl.reportedPass
+  if (hiddenDisplayReportedPass) {
+    lines.push("SENTINEL_OFF_SPACE hidden-display Space change was reported PASS")
+    hiddenDisplaySafe = false
+  }
   lines.push(`SENTINEL_SELFTEST signals=${SIGNALS.length} detected=${detected} null_false_positives=${falsePositives}`)
-  const pass = complete && controlSeen && detected === SIGNALS.length && falsePositives === 0
+  const pass = complete && controlSeen && detected === SIGNALS.length && falsePositives === 0 && hiddenDisplaySafe
   return { lines, exitCode: pass ? 0 : 1 }
 }
