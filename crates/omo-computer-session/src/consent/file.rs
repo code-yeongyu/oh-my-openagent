@@ -5,7 +5,7 @@
 //! same user put there. They do not stop such a program: it can read this process's environment.
 
 use std::fs::File;
-use std::io::{self, Read};
+use std::io::Read;
 use std::path::PathBuf;
 
 use omo_computer_core::results::ConsentFault;
@@ -129,10 +129,11 @@ fn is_exact(view: &Value) -> bool {
 
 #[cfg(unix)]
 mod os {
+    use std::io;
     use std::os::unix::fs::{MetadataExt, OpenOptionsExt};
     use std::path::Path;
 
-    use super::{io, ConsentFault, File};
+    use super::{ConsentFault, File};
 
     pub(super) fn open(path: &Path) -> Result<File, ConsentFault> {
         let file = std::fs::OpenOptions::new()
