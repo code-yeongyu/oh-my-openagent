@@ -1,51 +1,8 @@
-import { execFileSync } from "node:child_process"
-import { existsSync, readdirSync, readFileSync } from "node:fs"
-import { join } from "node:path"
-
 import { removeTree } from "../../../../../test-support/remove-tree"
-import { hostDaemonDir } from "../../runners/rpc-host/host-daemon-dir"
+import { processTree, type ProcessEntry } from "../../../../../test-support/live-process-tree"
 
-const PID_KEYS = ["pid", "targetPid", "target_pid", "supervisorPid", "supervisor_pid", "hostPid", "host_pid"] as const
-const DEFAULT_EXIT_TIMEOUT_MS = 15_000
+const EXIT_TIMEOUT_MS = 15_000
 const POLL_INTERVAL_MS = 20
-
-function readPositiveOtherPid(value: unknown): number | undefined {
-  if (typeof value !== "number" || !Number.isInteger(value) || value <= 1 || value === process.pid) return undefined
-  return value
-}
-
-export function collectSupervisedHostPids(daemonDir: string, seedPids: readonly number[] = []): number[] {
-  const pids = new Set<number>()
-  for (const seed of seedPids) {
-    const valid = readPositiveOtherPid(seed)
-    if (valid !== undefined) pids.add(valid)
-  }
-
-  const walk = (dir: string): void => {
-    if (!existsSync(dir)) return
-    for (const entry of readdirSync(dir, { withFileTypes: true })) {
-      const full = join(dir, entry.name)
-      if (entry.isDirectory()) {
-        walk(full)
-        continue
-      }
-      if (!entry.name.endsWith(".pid") && !entry.name.endsWith(".json")) continue
-      try {
-        const parsed: unknown = JSON.parse(readFileSync(full, "utf8"))
-        if (typeof parsed !== "object" || parsed === null) continue
-        for (const key of PID_KEYS) {
-          const valid = readPositiveOtherPid(Reflect.get(parsed, key))
-          if (valid !== undefined) pids.add(valid)
-        }
-      } catch {
-        continue
-      }
-    }
-  }
-
-  walk(daemonDir)
-  return [...pids]
-}
 
 export function isProcessAlive(pid: number): boolean {
   try {
@@ -56,35 +13,16 @@ export function isProcessAlive(pid: number): boolean {
   }
 }
 
-export function describeLivePid(pid: number): string {
-  if (process.platform === "linux") {
-    try {
-      const raw = readFileSync(`/proc/${pid}/cmdline`, "utf8").replaceAll("\0", " ").trim()
-      if (raw.length > 0) return `pid=${pid} cmd=${raw}`
-    } catch {
-      return `pid=${pid} cmd=<unreadable>`
-    }
-  }
-  try {
-    const raw = execFileSync("ps", ["-o", "args=", "-p", String(pid)], { encoding: "utf8", timeout: 1_000 }).trim()
-    if (raw.length > 0) return `pid=${pid} cmd=${raw}`
-  } catch {
-    return `pid=${pid} cmd=<unreadable>`
-  }
-  return `pid=${pid} cmd=<unknown>`
-}
-
-export async function waitForPidsExit(pids: readonly number[], timeoutMs = DEFAULT_EXIT_TIMEOUT_MS): Promise<void> {
+export async function waitForExit(processes: readonly ProcessEntry[], timeoutMs = EXIT_TIMEOUT_MS): Promise<void> {
   const deadline = Date.now() + timeoutMs
-  let remaining = pids.filter((pid) => isProcessAlive(pid))
+  let remaining = processes.filter((entry) => isProcessAlive(entry.pid))
   while (remaining.length > 0 && Date.now() < deadline) {
-    await new Promise<void>((resolve) => setTimeout(resolve, POLL_INTERVAL_MS))
-    remaining = remaining.filter((pid) => isProcessAlive(pid))
+    await Bun.sleep(POLL_INTERVAL_MS)
+    remaining = remaining.filter((entry) => isProcessAlive(entry.pid))
   }
-  if (remaining.length > 0) {
-    const details = remaining.map((pid) => describeLivePid(pid)).join("; ")
-    throw new Error(`supervised host process(es) did not exit within ${timeoutMs}ms: ${details}`)
-  }
+  if (remaining.length === 0) return
+  const details = remaining.map((entry) => `pid=${entry.pid} cmd=${entry.command}`).join("; ")
+  throw new Error(`supervised host process(es) did not exit within ${timeoutMs}ms: ${details}`)
 }
 
 export type SupervisedHostTeardownInput = {
@@ -102,16 +40,16 @@ export type SupervisedHostTeardownInput = {
   readonly timeoutMs?: number
 }
 
+/**
+ * Removes `root` only once every process of the host has exited. The tree is read before the stop because the worker
+ * can sit below the process host-child.pid names and outlive it, and it writes lock files under `root` as it exits (#17676).
+ */
 export async function teardownSupervisedHost(input: SupervisedHostTeardownInput): Promise<void> {
-  const daemonDir = hostDaemonDir(input.agentDir, input.socket)
-  const beforePids = collectSupervisedHostPids(daemonDir, [input.ensuredPid])
-
+  const processes = processTree([input.ensuredPid])
   input.release?.()
   await input
     .stopHost({ socket: input.socket, agentDir: input.agentDir, force: true, immediate: true })
     .catch(() => undefined)
-
-  const allPids = collectSupervisedHostPids(daemonDir, beforePids)
-  await waitForPidsExit(allPids, input.timeoutMs ?? DEFAULT_EXIT_TIMEOUT_MS)
+  await waitForExit(processes, input.timeoutMs)
   await removeTree(input.root)
 }

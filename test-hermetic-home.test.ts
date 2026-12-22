@@ -339,6 +339,38 @@ describe("stopRunTaskHosts (#11630)", () => {
     expect(String(error)).toContain(`pid ${childPid}`)
   })
 
+  test.skipIf(process.platform === "win32")(
+    "#given a worker below the process host-child.pid names #when only the worker outlives the stop #then teardown names the worker (#17676)",
+    async () => {
+      const agentDir = agentDirWithHosts()
+      const genDir = join(agentDir, "rpc-host-daemon", "endpoint-1", "generations", "gen-1")
+      mkdirSync(genDir, { recursive: true })
+      const supPid = sleeper()
+      const middle = spawn("sh", ["-c", "sleep 30 >/dev/null & echo $!; wait"], { stdio: ["ignore", "pipe", "ignore"] })
+      const middlePid = middle.pid
+      if (middlePid === undefined) throw new Error("sh did not start")
+      children.push(middlePid)
+      const workerPid = await new Promise<number>((resolve) =>
+        middle.stdout.once("data", (data) => resolve(Number(data))),
+      )
+      children.push(workerPid)
+      writeFileSync(join(genDir, "host-child.pid"), JSON.stringify({ pid: middlePid }))
+
+      const error = await stopRunTaskHosts(agentDir, {
+        deadlineMs: 500,
+        loadEngine: async () =>
+          engine({
+            stopHost: async () => {
+              process.kill(middlePid, "SIGKILL")
+              process.kill(supPid, "SIGKILL")
+              return { action: "stopped", pid: supPid }
+            },
+          }),
+      }).catch((caught: unknown) => caught)
+      expect(String(error)).toContain(`(pid ${workerPid} `)
+    },
+  )
+
   test("#given a symlink inside rpc-host-daemon pointing outside agentDir #when torn down #then stopRunTaskHosts never follows it or waits on external pids (#17676)", async () => {
     const agentDir = agentDirWithHosts()
     const externalDir = mkdtempSync(join(tmpdir(), "omo-external-host-"))

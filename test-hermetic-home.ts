@@ -7,6 +7,7 @@ import { join, resolve } from "node:path"
 import { TEST_AGENT_DIR_GUARD_ENV, TEST_USE_REAL_AGENT_DIR_ENV } from "./packages/omo-native/bin/lib/agent-dir.js"
 import { systemAccountFacts, useAccountFacts } from "@oh-my-opencode/account-core/account-home"
 import { markTestInfrastructureDir, observeTestTempEntries, runTestTempRootTeardown } from "./test-temp-root"
+import { processTree } from "./test-support/live-process-tree"
 
 const AGENT_DIR_ENV_NAMES = ["OMO_CODING_AGENT_DIR", "SENPI_CODING_AGENT_DIR", "PI_CODING_AGENT_DIR"] as const
 
@@ -336,7 +337,9 @@ async function stopOne(
   deadline: number,
   progress: (state: string) => void,
 ): Promise<string | undefined> {
-  const beforePids = collectEndpointStatePids(agentDir)
+  const statePids = collectEndpointStatePids(agentDir)
+  // The worker can sit below the process host-child.pid names and outlive it (#17676).
+  const beforePids = [...statePids, ...processTree(statePids).map((entry) => entry.pid)]
   const result = await engine.stopHost({ socket, agentDir, force: true, timeoutMs: ENGINE_CALL_TIMEOUT_MS })
   const trackedPids = new Set<number>([...beforePids, ...collectEndpointStatePids(agentDir)])
   if (result.pid !== undefined && Number.isInteger(result.pid) && result.pid > 1 && result.pid !== process.pid) {
