@@ -8,6 +8,7 @@ import {
   releaseHeading,
   requireNotes,
 } from "./release-note-projection.ts"
+import { proveRevertedFragments } from "./release-revert-proof.ts"
 import { RELEASE_VERSION_PATTERN } from "./release-latest-flag.ts"
 
 type Git = (...args: string[]) => string
@@ -68,6 +69,33 @@ function requireReleasePaths(git: Git, from: string, to: string) {
   if (unexpected) throw new Error(`non-release file: ${unexpected}`)
 }
 
+type PendingRevert = {
+  readonly rev: string
+  readonly version: string
+  readonly delta: ReadonlyMap<string, { readonly before: string | undefined; readonly after: string | undefined }>
+  readonly buffered: Transition[]
+}
+
+function applyNonDeltaChanges(input: {
+  readonly base: Notes
+  readonly previous: Notes
+  readonly after: Notes
+  readonly delta: PendingRevert["delta"]
+}): { readonly next: Map<string, string>; readonly changed: boolean } {
+  const { base, previous, after, delta } = input
+  const next = new Map(base)
+  let changed = false
+  for (const path of new Set([...previous.keys(), ...after.keys()])) {
+    if (delta.has(path)) continue
+    const afterId = after.get(path)
+    if (previous.get(path) === afterId) continue
+    changed = true
+    if (afterId === undefined) next.delete(path)
+    else next.set(path, afterId)
+  }
+  return { next, changed }
+}
+
 // Follow what actually landed on the base, not the order of tags or the order in which publishers woke us.
 export function projectRelease(git: Git, stamp: string, base: string, tag: string) {
   const trees = new Map<string, Notes>()
@@ -108,22 +136,76 @@ export function projectRelease(git: Git, stamp: string, base: string, tag: strin
       ...CHANGELOG_PATHSPECS,
     )
     let previous = tree(start)
+    let clean = previous
     let earlier = start
+    let pendingRevert: PendingRevert | undefined
     for (const rev of revisions.trim().split("\n").filter(Boolean)) {
       const after = tree(rev)
+      if (pendingRevert !== undefined) {
+        if (previous.get("CHANGELOG.md") === after.get("CHANGELOG.md")) {
+          for (const [path, entry] of pendingRevert.delta) {
+            if (after.get(path) !== entry.after) throw new Error(`unexpected release-note change: ${path}`)
+          }
+          const { next } = applyNonDeltaChanges({ base: clean, previous, after, delta: pendingRevert.delta })
+          pendingRevert.buffered.push({ after: next })
+          clean = next
+          previous = after
+          continue
+        }
+        for (const [path, entry] of pendingRevert.delta) {
+          if (previous.get(path) !== entry.after || after.get(path) !== entry.before) {
+            throw new Error(`unexpected release-note change: ${path}`)
+          }
+        }
+        const { next, changed } = applyNonDeltaChanges({ base: clean, previous, after, delta: pendingRevert.delta })
+        requireNotes(next, after)
+        interval.push(...pendingRevert.buffered)
+        if (changed) interval.push({ after })
+        pendingRevert = undefined
+        clean = after
+        previous = after
+        continue
+      }
       let cut: Cut | undefined
       if (previous.get("CHANGELOG.md") !== after.get("CHANGELOG.md")) {
-        const name = `v${releaseHeading(git("show", `${rev}:CHANGELOG.md`)).version}`
+        const afterVersion = releaseHeading(git("show", `${rev}:CHANGELOG.md`)).version
+        const prevChangelog = previous.get("CHANGELOG.md")
+        const beforeVersion = prevChangelog ? releaseHeading(git("cat-file", "blob", prevChangelog)).version : undefined
+        if (beforeVersion !== undefined && Bun.semver.order(afterVersion, beforeVersion) < 0) {
+          const revertedTag = `v${beforeVersion}`
+          const published = git("rev-parse", "--verify", `refs/tags/${revertedTag}^{commit}`).trim()
+          git("merge-base", "--is-ancestor", published, `${rev}^1`)
+          requireReleasePaths(git, `${rev}^1`, rev)
+          const delta = new Map<string, { readonly before: string | undefined; readonly after: string | undefined }>()
+          for (const path of new Set([...previous.keys(), ...after.keys()])) {
+            if (previous.get(path) !== after.get(path)) {
+              delta.set(path, { before: previous.get(path), after: after.get(path) })
+            }
+          }
+          pendingRevert = { rev, version: beforeVersion, delta, buffered: [] }
+          previous = after
+          continue
+        }
+        const name = `v${afterVersion}`
         const published = git("rev-parse", "--verify", `refs/tags/${name}^{commit}`).trim()
         git("merge-base", "--is-ancestor", published, rev)
         const prior = cutAt(published, name, `${rev}^1`)
         cut = prior.cut
         earlier = git("merge-base", earlier, prior.start).trim()
       }
-      interval.push({ after, cut })
+      const revertedFragments = cut ? undefined : proveRevertedFragments(git, rev, previous, after)
+      interval.push({
+        after,
+        cut,
+        ...(revertedFragments && revertedFragments.size > 0 ? { revertedFragments } : {}),
+      })
       previous = after
+      clean = after
     }
-    requireNotes(previous, tree(end))
+    if (pendingRevert !== undefined) {
+      throw new Error(`unrestored release-state revert of v${pendingRevert.version} at ${pendingRevert.rev}`)
+    }
+    requireNotes(clean, tree(end))
     history.unshift(...interval)
     end = start
     start = earlier
@@ -132,7 +214,17 @@ export function projectRelease(git: Git, stamp: string, base: string, tag: strin
   const projection = projectNotes(target.cut, tree(start), history, blobs)
   const baseVersion = version(git, base)
   const older = Bun.semver.order(tag.slice(1), baseVersion) < 0
-  if (projection.remaining.length === 0 && !older) throw new Error(`no remaining notes for ${tag} on ${baseVersion}`)
+  // Fail closed when no fragment coverage exists. A duplicate cut whose fragments are all proven covered
+  // by an already-landed release on base (#17328) or proven reverted on dev (#17615) is returned for
+  // planLandings to retire instead of wedging.
+  if (
+    projection.remaining.length === 0 &&
+    !older &&
+    projection.coverage.length === 0 &&
+    projection.reverted.length === 0
+  ) {
+    throw new Error(`no remaining notes for ${tag} on ${baseVersion}`)
+  }
   return { ...projection, older, baseVersion }
 }
 

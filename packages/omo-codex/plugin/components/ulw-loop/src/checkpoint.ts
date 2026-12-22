@@ -2,10 +2,7 @@
 import { existsSync, statSync } from "node:fs";
 import { readFile } from "node:fs/promises";
 import { resolve } from "node:path";
-import {
-	combineCheckpointValidationErrors,
-	validateCheckpointCodexGoal,
-} from "./checkpoint-codex-validation.js";
+import { combineCheckpointValidationErrors, validateCheckpointCodexGoal } from "./checkpoint-codex-validation.js";
 import { acknowledgeDriverObjective } from "./driver-objective-ack.js";
 import { requireAllCriteriaPass, requireAllPlanCriteriaPass, requireEssentialCriteriaPass } from "./evidence.js";
 import { codexGoalMode, isFinalRunCompletionCandidate } from "./goal-status.js";
@@ -28,7 +25,12 @@ import type {
 	UlwLoopQualityGate,
 } from "./types.js";
 import { iso, UlwLoopError } from "./types.js";
-import { batchClosedBy, requireAllValidationBatchesClosed, requireBatchFinalReady, requireBatchGate } from "./validation-batch.js";
+import {
+	batchClosedBy,
+	requireAllValidationBatchesClosed,
+	requireBatchFinalReady,
+	requireBatchGate,
+} from "./validation-batch.js";
 
 export interface CheckpointUlwLoopArgs {
 	readonly goalId: string;
@@ -198,7 +200,10 @@ export async function checkpointUlwLoop(
 			}
 			if (closesBatch) requireBatchFinalReady(plan, goal);
 			if (closesBatch && args.qualityGateJson === undefined)
-				throw new UlwLoopError("Validation batch final checkpoint requires --quality-gate-json.", "ULW_LOOP_VALIDATION_BATCH_GATE_REQUIRED");
+				throw new UlwLoopError(
+					"Validation batch final checkpoint requires --quality-gate-json.",
+					"ULW_LOOP_VALIDATION_BATCH_GATE_REQUIRED",
+				);
 			if (final) aggregateCompletion = makeAggregateCompletion(now, evidence, codexGoal);
 			if (final || aggregateCompletion !== undefined || closesBatch) {
 				try {
@@ -227,12 +232,14 @@ export async function checkpointUlwLoop(
 		} else applyBlockedOrFailed(goal, plan, args.status, evidence, now);
 		goal.updatedAt = now;
 		if (aggregateCompletion !== undefined) plan.aggregateCompletion = aggregateCompletion;
-		if (aggregateCompletion !== undefined) nextActions = [...nextActions, 'aggregate complete: now update_goal({status:"complete"})'];
+		if (aggregateCompletion !== undefined)
+			nextActions = [...nextActions, 'aggregate complete: now update_goal({status:"complete"})'];
 		plan.updatedAt = now;
 		const ledgerEntry = buildLedger(now, args, goal, qualityGate, codexGoal, aggregateCompletion);
 		const entries = [ledgerEntry];
 		const closedBatch = args.status === "complete" ? batchClosedBy(plan, goal.id) : undefined;
-		if (closedBatch !== undefined) entries.push({ at: now, kind: "batch_closed", goalId: goal.id, message: closedBatch.batchId });
+		if (closedBatch !== undefined)
+			entries.push({ at: now, kind: "batch_closed", goalId: goal.id, message: closedBatch.batchId });
 		await commit(repoRoot, scope, { plan, entries });
 		return aggregateCompletion === undefined
 			? { plan, goal, ledgerEntry, nextActions, warnings }

@@ -6,6 +6,7 @@ mod helper_process;
 pub(crate) mod listing;
 pub(crate) mod process;
 mod skylight;
+mod spaces;
 pub(crate) mod symbols;
 
 use omo_computer_core::backend::Refusal;
@@ -58,11 +59,6 @@ impl CaptureOs for Os {
         ax::facts(window)
     }
 
-    /// The Space read belongs to row 45 (`spaces.rs`); until then every window reads `None`.
-    fn space_of(&mut self, _number: u32) -> Option<String> {
-        None
-    }
-
     fn displays(&mut self) -> Result<Vec<DisplayRecord>, Refusal> {
         listing::displays().ok_or(Refusal::new(
             EngineCode::Internal,
@@ -78,5 +74,22 @@ impl CaptureOs for Os {
 
     fn helper(&mut self) -> Result<&mut dyn CaptureHelper, CaptureFault> {
         self.helper.pipe()
+    }
+
+    fn helper_pids(&mut self) -> Result<std::collections::BTreeSet<u32>, Refusal> {
+        use super::exclusion::UNTRUSTED;
+        let children = process::children().ok_or(UNTRUSTED)?;
+        let capture = self.helper.live_pid().map_err(|_| UNTRUSTED)?;
+        if capture.is_some_and(|pid| !children.contains(&pid)) {
+            return Err(UNTRUSTED);
+        }
+        Ok(children)
+    }
+}
+
+impl super::Capturer<Os> {
+    #[must_use]
+    pub fn open() -> Self {
+        Self::new(Os::open(), std::process::id())
     }
 }

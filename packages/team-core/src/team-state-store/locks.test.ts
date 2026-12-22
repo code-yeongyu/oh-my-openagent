@@ -318,3 +318,34 @@ test("#given a lock held by a live foreign pid #when detectStaleLock runs #then 
     await rm(rootDirectory, { recursive: true, force: true })
   }
 })
+
+test("publishes a complete lock record before staleAfterMs zero contenders can observe it", async () => {
+  const { publishLockRecord } = await import("./lock-publish")
+  const { reapStaleLock } = await import("./locks")
+  const rootDirectory = await createTempDirectory("locks-atomic-publish-")
+  const lockPath = join(rootDirectory, "lock")
+  let firstTempOpened = false
+  const firstOpened = createSignal()
+  const releaseFirst = createSignal()
+
+  const first = publishLockRecord(lockPath, "first\n1\n1\n", {
+    beforeRecordWrite: async () => {
+      if (!firstTempOpened) {
+        firstTempOpened = true
+        firstOpened.resolve()
+        await releaseFirst.promise
+      }
+    },
+  })
+
+  await firstOpened.promise
+  expect(await reapStaleLock(lockPath, 0)).toBe("absent")
+  const second = await publishLockRecord(lockPath, "second\n2\n2\n")
+  expect(second).toBe(true)
+  expect(await readFile(lockPath, "utf8")).toBe("second\n2\n2\n")
+
+  releaseFirst.resolve()
+  expect(await first).toBe(false)
+  expect(await readFile(lockPath, "utf8")).toBe("second\n2\n2\n")
+  await rm(rootDirectory, { recursive: true, force: true })
+})

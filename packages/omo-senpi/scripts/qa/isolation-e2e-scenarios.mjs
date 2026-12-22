@@ -5,8 +5,8 @@ import { basename, dirname, join } from "node:path"
 
 import { sandboxStateDir } from "./sandbox-child-env.mjs"
 
-export const CHILD_FINAL = "omo isolation e2e child done"
-export const PARENT_FINAL = "omo isolation e2e parent done"
+const CHILD_FINAL = "omo isolation e2e child done"
+const PARENT_FINAL = "omo isolation e2e parent done"
 
 export const OMO_CONFIG = {
   categories: {
@@ -53,11 +53,18 @@ export const CONFLICT_SCRIPT = {
   childSteps: [
     {
       type: "tool_call",
-      name: "bash",
+      name: "eval",
       arguments: {
-        command:
-          "printf 'child version\\n' > hello.txt && printf 'parent version\\n' > \"$OMO_QA_PARENT_REPO/hello.txt\"",
-        description: "write the clone copy and a conflicting parent-side copy",
+        language: "js",
+        summary: "write the clone copy and a conflicting parent-side copy",
+        code: [
+          'const fs = await import("node:fs"), path = await import("node:path")',
+          "const parentRepo = process.env.OMO_QA_PARENT_REPO",
+          'if (!parentRepo) throw new Error("OMO_QA_PARENT_REPO is required")',
+          'fs.writeFileSync("hello.txt", "child version\\n")',
+          'fs.writeFileSync(path.join(parentRepo, "hello.txt"), "parent version\\n")',
+          'return "conflicting hello.txt written"',
+        ].join("\n"),
       },
     },
     { type: "text", text: CHILD_FINAL },
@@ -65,12 +72,12 @@ export const CONFLICT_SCRIPT = {
 }
 
 /** The run's task state dir: the child runs on isolatedChildEnv(…, sandbox.agentDir). */
-export function stateDir(sandbox) {
+function stateDir(sandbox) {
   return sandboxStateDir(sandbox)
 }
 
 /** Every task record in the sandbox: the store keeps one JSON document per task under `tasks/`. */
-export function readRecords(sandbox) {
+function readRecords(sandbox) {
   const dir = join(stateDir(sandbox), "tasks")
   if (!existsSync(dir)) return []
   const records = []
@@ -86,7 +93,7 @@ export function readRecords(sandbox) {
 }
 
 /** The last record carrying an isolation block, which is the settled one. */
-export function latestIsolation(sandbox) {
+function latestIsolation(sandbox) {
   let latest
   for (const record of readRecords(sandbox)) {
     if (
@@ -106,7 +113,7 @@ export function latestIsolation(sandbox) {
  * (baseline, patch, summary), so looking there proves nothing - the clone itself lives beside
  * `base_dir`, either under its own name or renamed aside as `<base>.retained-<ts>`.
  */
-export function leftoverClones(baseDir) {
+function leftoverClones(baseDir) {
   if (typeof baseDir !== "string") return []
   const parent = dirname(baseDir)
   if (!existsSync(parent)) return []

@@ -329,6 +329,7 @@ jobs:
           # (https://docs.github.com/en/rest/actions/workflows#create-a-workflow-dispatch-event), so the run is known by id.
           run_id="$(gh api --method POST "repos/${GH_REPO}/actions/workflows/publish.yml/dispatches" -f ref=dev \
             -f 'inputs[channel]=beta' -f 'inputs[bump]=patch' -f "inputs[source_sha]=${HEAD_SHA}" \
+            -f 'inputs[skip_omo_ai]=true' \
             -F return_run_details=true --jq '.workflow_run_id // empty')"
           echo "Beta release dispatched for ${HEAD_SHA}."
           if ! [[ "$run_id" =~ ^[0-9]+$ ]]; then
@@ -1153,7 +1154,7 @@ jobs:
       # last merged "pin Senpi" PR named (#16931 merged empty and dev kept the old pin).
       - uses: oven-sh/setup-bun@0c5077e51419868618aeaa5fe8019c62421857d6 # v2
         with:
-          bun-version: "1.4.4"
+          bun-version: "1.5.0"
 
       - name: Log and guard the shipped Senpi pin
         env:
@@ -1329,7 +1330,7 @@ jobs:
 
       - uses: oven-sh/setup-bun@0c5077e51419868618aeaa5fe8019c62421857d6 # v2.2.0
         with:
-          bun-version: "1.4.4"
+          bun-version: "1.5.0"
 
       # build-extension.mjs derives its --external list from the runner's builtinModules;
       # the senpi-compatibility freshness check runs it on node 24, so this job must too, or
@@ -1683,7 +1684,7 @@ jobs:
 
       - name: Upload the stamp bundle
         if: steps.prepare.outputs.needs_push == 'true'
-        uses: actions/upload-artifact@b7c566a772e6b6bfb58ed0dc250532a479d7789f # v6.0.0
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with:
           name: release-stamp-bundle
           path: ${{ runner.temp }}/release-stamp/release-stamp.bundle
@@ -1726,6 +1727,9 @@ jobs:
   prepare-release-state:
     # Pin until this release/deploy path is proven on Ubuntu 26.04: #9935.
     runs-on: ubuntu-24.04
+    concurrency:
+      group: publish-cut-to-tag
+      cancel-in-progress: false
     needs: [generate-release-state, release-metadata]
     if: >-
       always() &&
@@ -1841,7 +1845,7 @@ jobs:
           node-version: "24"
       - uses: oven-sh/setup-bun@0c5077e51419868618aeaa5fe8019c62421857d6 # v2.2.0
         with:
-          bun-version: "1.4.4"
+          bun-version: "1.5.0"
       - name: Reproduce release bytes on the exact stamp
         id: verify
         env:
@@ -1881,6 +1885,9 @@ jobs:
   dispatch-provenance-safe-publish:
     # Pin until this release/deploy path is proven on Ubuntu 26.04: #9936.
     runs-on: ubuntu-24.04
+    concurrency:
+      group: publish-cut-to-tag
+      cancel-in-progress: false
     timeout-minutes: 15
     needs: [pin-ci, gate-reuse, release-metadata, prepare-release-state, verify-exact-pinned-stamp]
     if: >-
@@ -1911,7 +1918,7 @@ jobs:
 
       - name: Upload the release's own CI receipt
         if: needs.pin-ci.outputs.ci_run_id != ''
-        uses: actions/upload-artifact@b7c566a772e6b6bfb58ed0dc250532a479d7789f # v6.0.0
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with:
           name: release-ci-receipt-${{ needs.pin-ci.outputs.source_sha }}-${{ needs.prepare-release-state.outputs.release_sha }}-${{ needs.pin-ci.outputs.ci_run_id }}
           path: ${{ runner.temp }}/release-ci-receipt.txt
@@ -1934,7 +1941,7 @@ jobs:
 
       - name: Upload emergency child authority
         if: inputs.emergency_prs != ''
-        uses: actions/upload-artifact@b7c566a772e6b6bfb58ed0dc250532a479d7789f # v6.0.0
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with:
           name: ${{ steps.emergency_authority.outputs.name }}
           path: ${{ runner.temp }}/emergency-authority.txt
@@ -2060,6 +2067,25 @@ jobs:
               exit 1
             fi
           else
+            if [ -n "${SOURCE_SHA:-}" ] && [ "${LAZYCODEX_ONLY:-}" != "true" ] && [ -z "${EMERGENCY_PRS:-}" ]; then
+              git fetch --no-tags origin dev 2>/dev/null || true
+              git fetch --no-tags origin master 2>/dev/null || true
+              if git cat-file -e "${GITHUB_SHA}:.github/scripts/release-source-admission.sh" 2>/dev/null &&
+                git rev-parse -q --verify refs/remotes/origin/dev >/dev/null &&
+                { [ "${CHANNEL:-stable}" = beta ] || git rev-parse -q --verify refs/remotes/origin/master >/dev/null; }; then
+                admit_script="$(mktemp "$RUNNER_TEMP/release-source-admission.XXXXXXXXXX.sh")"
+                git show "${GITHUB_SHA}:.github/scripts/release-source-admission.sh" > "$admit_script"
+                (
+                  source "$admit_script"
+                  PREPARED_RELEASE_SHA="" \
+                  RELEASE_CHANNEL="${CHANNEL:-stable}" \
+                  EXCLUDE_RELEASE_TAG="${RELEASE_TAG}" \
+                  RELEASE_ADMISSION_SKIP_PUBLISHED_FILTER=1 \
+                  admit_release_source
+                )
+                rm -f "$admit_script"
+              fi
+            fi
             git tag "${RELEASE_TAG}" "$RELEASE_SHA"
             git push origin "${RELEASE_TAG}"
           fi
@@ -2190,7 +2216,7 @@ jobs:
 
       - uses: oven-sh/setup-bun@0c5077e51419868618aeaa5fe8019c62421857d6 # v2.2.0
         with:
-          bun-version: "1.4.4"
+          bun-version: "1.5.0"
 
       - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
         with:
@@ -2608,7 +2634,7 @@ jobs:
           ref: ${{ needs.prepare-release-state.outputs.release_sha }}
       - uses: oven-sh/setup-bun@0c5077e51419868618aeaa5fe8019c62421857d6 # v2.2.0
         with:
-          bun-version: "1.4.4"
+          bun-version: "1.5.0"
       # Fail before the platform builds rather than after them: the release body is extracted
       # from this commit's CHANGELOG section, so a source prepared without one can never publish.
       - name: Verify the release notes exist on the prepared source
@@ -2658,7 +2684,7 @@ jobs:
 
       - uses: oven-sh/setup-bun@0c5077e51419868618aeaa5fe8019c62421857d6 # v2.2.0
         with:
-          bun-version: "1.4.4"
+          bun-version: "1.5.0"
 
       - name: Render the release notes
         env:
@@ -2678,7 +2704,7 @@ jobs:
           cat "$RUNNER_TEMP/release-notes/changelog.md"
 
       - name: Upload the release notes
-        uses: actions/upload-artifact@b7c566a772e6b6bfb58ed0dc250532a479d7789f # v6.0.0
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with:
           name: release-notes
           path: ${{ runner.temp }}/release-notes
@@ -2762,7 +2788,7 @@ jobs:
 
       - uses: oven-sh/setup-bun@0c5077e51419868618aeaa5fe8019c62421857d6 # v2.2.0
         with:
-          bun-version: "1.4.4"
+          bun-version: "1.5.0"
 
       - name: Install dependencies
         run: bun install --frozen-lockfile --ignore-scripts
@@ -2878,7 +2904,7 @@ jobs:
           echo "sha256=$(sha256sum "$dir/SHA256SUMS" | cut -d' ' -f1)" >> "$GITHUB_OUTPUT"
 
       - name: Upload the release hand-off
-        uses: actions/upload-artifact@b7c566a772e6b6bfb58ed0dc250532a479d7789f # v6.0.0
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with:
           name: release-handoff
           path: ${{ runner.temp }}/release-handoff
@@ -2929,7 +2955,7 @@ jobs:
 
       - uses: oven-sh/setup-bun@0c5077e51419868618aeaa5fe8019c62421857d6 # v2.2.0
         with:
-          bun-version: "1.4.4"
+          bun-version: "1.5.0"
 
       - name: Download the release hand-off
         uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2

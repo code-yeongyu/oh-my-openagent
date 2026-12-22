@@ -115,7 +115,7 @@ const BUNDLER_CHUNK = /^chunk-[a-z0-9]+\.js$/
  * exports only some file imports, since the bundler also exports to the chunks it dropped as unreached. A chunk loaded
  * by import() is read by property, so it maps to `null`: every export kept.
  */
-function chunkNamesImported(texts) {
+export function chunkNamesImported(texts) {
   const used = new Map()
   const add = (chunk, names) => {
     if (used.get(chunk) === null) return
@@ -139,7 +139,7 @@ function chunkNamesImported(texts) {
 }
 
 /** A chunk's export clause without the names no shipped file imports; any other file is returned as it is. */
-function pruneChunkExports(text, used) {
+export function pruneChunkExports(text, used) {
   if (used === null || used === undefined) return text
   return text.replace(/export\{([^}]*)\};?(\s*)$/, (_clause, entries, tail) => {
     const kept = entries
@@ -238,15 +238,24 @@ async function buildSplitRuntimeFiles(outputs, buildDefines, table, stamp, minif
       await mkdir(outDir, { recursive: true })
       for (const name of await readdir(outDir)) if (SDK_RUNTIME_CHUNK_FILE.test(name)) await rm(join(outDir, name))
     }
+    if (write)
+      for (const name of shipped) {
+        const path = join(out, name)
+        const text = pruneChunkExports(texts.get(name), used.get(name))
+        await writeFile(path, text)
+        await normalizeBuiltinImports(path, builtinModuleNames)
+        await minify(path, true)
+        texts.set(name, await readFile(path, "utf8"))
+      }
+    // Minification can drop imports. Prune against what actually ships, before stamping links and hashing files.
+    const finalImports = chunkNamesImported(texts)
     const buildSettings = await buildSettingsFor(externals)
     for (const [name, { inputs }] of files) {
       if (!write || !shipped.has(name)) continue
       const path = join(out, name)
-      let text = pruneChunkExports(texts.get(name), used.get(name))
+      let text = pruneChunkExports(texts.get(name), finalImports.get(name))
       for (const [from, to] of rename) text = text.replaceAll(`./${from}`, `./${to}`)
       await writeFile(path, text)
-      await normalizeBuiltinImports(path, builtinModuleNames)
-      await minify(path, true)
       const finalName = rename.get(name) ?? name
       const outputMeta = join(work, `${finalName}.meta.json`)
       await writeFile(outputMeta, JSON.stringify({ inputs: Object.fromEntries(inputs.map((input) => [input, {}])) }))

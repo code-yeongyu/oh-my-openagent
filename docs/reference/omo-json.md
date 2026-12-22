@@ -427,11 +427,11 @@ A record of short name to catalog entry (`schema/model-catalog.ts`). The canonic
 ```jsonc
 {
   "models": {
-    "opus": { "model": "anthropic/claude-opus-5-5", "reasoning": "max" },
+    "opus": { "model": "anthropic/claude-opus-5-6", "reasoning": "max" },
     "fast": { "model": "anthropic/claude-haiku-5-5" }
   },
   "categories": {
-    "deep": { "model": "opus" },          // resolves to anthropic/claude-opus-5-5 at reasoning max
+    "deep": { "model": "opus" },          // resolves to anthropic/claude-opus-5-6 at reasoning max
     "quick": { "model": "fast", "reasoning": "high" } // site tuning wins over the entry
   }
 }
@@ -446,7 +446,7 @@ A model profile is a named, ordered model chain you pick by lane (Daily / Obsess
 | Key | Type | Notes |
 |-----|------|-------|
 | `model_profiles` | record<string, `{ display_name?: string; caution?: string; family?: "daily" \| "geeky"; tier?: "normal" \| "heavy"; models?: model entries }`> | Named chains. `models` entries are the same shape as a category chain: a bare string (`provider/model`, a bare model id, either with an optional `:level` reasoning suffix) or `{ model, reasoning?, ... }`. Fields are optional; the object is strict. `family` / `tier` are metadata only. |
-| `model_profile` | string | Which chain drives the main session model. Either a lane id (`daily-normal`) or a literal `provider/model` (`anthropic/claude-opus-5-5`). A value containing `/` is a pin, so the pin and the profile share one key. |
+| `model_profile` | string | Which chain drives the main session model. Either a lane id (`daily-normal`) or a literal `provider/model` (`anthropic/claude-opus-5-6`). A value containing `/` is a pin, so the pin and the profile share one key. |
 
 This is not the `profiles` key. `profiles.<name>` is a config-layer overlay activated by `OMO_PROFILE` (see [Profile activation](#profile-activation)): it changes which configuration is loaded. `model_profiles` and `model_profile` are ordinary base keys inside that configuration: they change which model the main session starts on. A `profiles.<name>` layer may set `model_profile` like any other key, which is the one way the two meet.
 
@@ -454,8 +454,8 @@ Four builtin lanes ship (`packages/omo-senpi/src/components/model-profile/builti
 
 | Id | Display name | Chain |
 |----|--------------|-------|
-| `daily-normal` | Daily · Normal | `claude-opus-5-5` (medium) -> `claude-fable-5-2` (medium) -> `kimi-k3.1-pro` (max) |
-| `daily-heavy` | Daily · Heavy | `claude-fable-5-2` (high) -> `claude-fable-5-1` (xhigh) |
+| `daily-normal` | Daily · Normal | `claude-opus-5-6` (medium) -> `claude-fable-5-2` (medium) -> `kimi-k3.1-pro` (max) |
+| `daily-heavy` | Daily · Heavy | `claude-opus-5-6` (xhigh) -> `claude-fable-5-2` (high) -> `claude-fable-5-1` (xhigh) |
 | `geeky-normal` | Obsessive · Normal | `gpt-6.3-astra` (medium, ChatGPT subscription/API/OpenCode), then `gpt-6.2-astra` (medium, same providers, for a registry without 6.3), then `gpt-6.2-sol-fast` and `gpt-6.2-sol` (medium, ChatGPT subscription/API), then `gpt-6.1-sol-fast` (medium, ChatGPT subscription/API), then `gpt-6.1-sol` (medium, ChatGPT subscription/API), then `gpt-5.6-sol` (medium, ChatGPT subscription/API/Copilot/OpenCode) |
 | `geeky-heavy` | Obsessive · Heavy | `gpt-6.3-astra` (high), then `gpt-6.2-astra` (high) for a registry without 6.3 |
 
@@ -467,9 +467,9 @@ next user-listed candidate, while a bare model id may match any provider.
 
 What happens at session start (`packages/omo-senpi/src/components/model-profile/index.ts`, `resolve.ts`) in OmO Desktop and headless sessions. The interactive TUI does not apply `model_profile` yet; it keeps the model it started with.
 
-- `model_profile` unset: Daily · Normal is applied on a fresh session. When none of its rungs resolves on the connected providers, the first of Daily · Heavy, Obsessive · Normal and Obsessive · Heavy that does is applied instead (a ChatGPT-only setup starts on Obsessive · Normal); when none resolves, the notice names Daily · Normal and the current model stays. The apply is not written back to config. Builtin rungs are served only by their ranked providers, so a gateway aggregator's copy of a model (for example OpenGateway's `anthropic/claude-opus-5-5`) is never picked. A saved `model_profile: "recommended"` (retired) starts this same default with one log line and is never reported as unknown, unless your own `model_profiles` defines `recommended`.
+- `model_profile` unset: Daily · Normal is applied on a fresh session. When none of its rungs resolves on the connected providers, the first of Daily · Heavy, Obsessive · Normal and Obsessive · Heavy that does is applied instead (a ChatGPT-only setup starts on Obsessive · Normal); when none resolves, the notice names Daily · Normal and the current model stays. The apply is not written back to config. Builtin rungs are served only by their ranked providers, so a gateway aggregator's copy of a model (for example OpenGateway's `anthropic/claude-opus-5-6`) is never picked. A saved `model_profile: "recommended"` (retired) starts this same default with one log line and is never reported as unknown, unless your own `model_profiles` defines `recommended`.
 - A literal `provider/model`: that exact model is looked up in the live registry and applied.
-- A profile id: the builtin table is overlaid with `model_profiles`, and the first rung the live registry can serve is applied. The notice names the lane, the pick, and the thinking level, for example `OmO Native: model profile "daily-normal" (Daily · Normal) selected anthropic-subscription/claude-opus-5-5 medium; mid-session fallback follows senpi's retry chains`.
+- A profile id: the builtin table is overlaid with `model_profiles`, and the first rung the live registry can serve is applied. The notice names the lane, the pick, and the thinking level, for example `OmO Native: model profile "daily-normal" (Daily · Normal) selected anthropic-subscription/claude-opus-5-6 medium; mid-session fallback follows senpi's retry chains`.
 - A rung counts for a profile only when its first turn could use it, which is resolved at session start: the provider's stored credential (per account when the provider holds several and the engine may rotate them - a pinned account is the only one that counts; with `providers.<id>.credentials.rotation: false` in `models.json` or a runtime API key only the default credential counts) and then the model's own request configuration. A saved login that can no longer be refreshed is skipped with the whole provider; a model whose configured headers do not resolve is skipped alone, and its siblings stay eligible. The notice names each skipped provider or model and the recovery for the current surface (`re-authenticate <provider> in Provider authentication settings` on the desktop, `/login <provider>` in an interactive session for a headless run); the raw error is never shown, `details.authFailed` carries `{ provider, model, reason }` with `reason` one of `refresh`, `credentials`, `request`. Each attempted account costs one credential resolution, sequentially (a rejected refresh waits for the provider's exchange timeout). A literal `provider/model` is applied without this check.
 - No rung resolves: a notice lists the chain against this session's model registry and Senpi's default model stays. Absence from the registry is not reported as disconnected auth.
 - Unknown id: `model_profile "<name>" is not defined; known profiles: ...`. Retired ids (`capable`, `deep-work`, `simple-work`) take this path; there is no alias.
@@ -481,7 +481,7 @@ Override semantics: a `model_profiles.<name>` entry that matches a builtin repla
 ```jsonc
 {
   "models": {
-    "opus": { "model": "anthropic/claude-opus-5-5", "reasoning": "max" }
+    "opus": { "model": "anthropic/claude-opus-5-6", "reasoning": "max" }
   },
   "model_profiles": {
     "office": {
@@ -489,7 +489,7 @@ Override semantics: a `model_profiles.<name>` entry that matches a builtin repla
       "models": ["opus", "openai/gpt-5.6-sol:medium"] // catalog alias, then a literal with a reasoning suffix
     }
   },
-  "model_profile": "office" // or "daily-normal", or a pin such as "anthropic/claude-opus-5-5"
+  "model_profile": "office" // or "daily-normal", or a pin such as "anthropic/claude-opus-5-6"
 }
 ```
 
@@ -508,7 +508,7 @@ How clients draw the four builtin lanes as a 2x2 pad (OmO Desktop's Profile pad 
 {
   "model_pad": { "labels": { "daily": "Claude", "geeky": "GPT" } },
   "model_profiles": {
-    "daily-normal": { "display_name": "Claude Normal", "models": [{ "model": "anthropic-subscription/claude-opus-5-5", "reasoning": "medium" }] }
+    "daily-normal": { "display_name": "Claude Normal", "models": [{ "model": "anthropic-subscription/claude-opus-5-6", "reasoning": "medium" }] }
   }
 }
 ```
@@ -770,7 +770,7 @@ The migration engine rewrites the persisted config in place, and doctor reports 
   "categories": {
     "deep": {
       "models": [
-        { "model": "anthropic/claude-opus-5-5", "reasoning": "high" },
+        { "model": "anthropic/claude-opus-5-6", "reasoning": "high" },
         "anthropic/claude-sonnet-4-5"
       ]
     }

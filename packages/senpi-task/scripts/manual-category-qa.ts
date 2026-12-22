@@ -90,11 +90,11 @@ if (visualKimiFallback.kind !== "resolved") {
 requireCondition(visualKimiFallback.spec.modelId === "k3.1-pro", "visual-engineering kimi fallback model mismatch")
 requireCondition(visualKimiFallback.spec.variant === "max", "visual-engineering kimi fallback variant is not max")
 
-const visualOpusFallback = resolveCategory("visual-engineering", {}, registry([model("anthropic", "claude-opus-5-5")]))
+const visualOpusFallback = resolveCategory("visual-engineering", {}, registry([model("anthropic", "claude-opus-5-6")]))
 if (visualOpusFallback.kind !== "resolved") {
   throw new Error("visual-engineering opus fallback did not resolve")
 }
-requireCondition(visualOpusFallback.spec.modelId === "claude-opus-5-5", "visual opus fallback model mismatch")
+requireCondition(visualOpusFallback.spec.modelId === "claude-opus-5-6", "visual opus fallback model mismatch")
 requireCondition(visualOpusFallback.spec.variant === "max", "visual opus fallback variant is not max")
 
 const unspecifiedHighPrimary = resolveCategory("unspecified-high", {}, registry([model("kimi-coding", "k3.1-pro")]))
@@ -117,7 +117,7 @@ requireCondition(deepAstraRegistry.spec.variant === "medium", "deep variant is n
 
 const noAstraRegistry = registry([
   model("kimi-coding", "k3.1-pro"),
-  model("anthropic", "claude-opus-5-5"),
+  model("anthropic", "claude-opus-5-6"),
   model("chatgpt-subscription", "gpt-6.2-sol"),
   model("openai", "gpt-5.6-sol"),
 ])

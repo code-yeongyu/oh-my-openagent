@@ -15,7 +15,7 @@ describe("OpenCode task category routing policy", () => {
     expect(routing).toEqual({
       visualEngineering: { model: "anthropic/claude-fable-5-2", variant: "max" },
       quick: { model: "openai/gpt-6-luna-fast", variant: "low" },
-      unspecifiedHigh: { model: "anthropic/claude-opus-5-5", variant: "medium" },
+      unspecifiedHigh: { model: "anthropic/claude-opus-5-6", variant: "medium" },
     })
   })
 })

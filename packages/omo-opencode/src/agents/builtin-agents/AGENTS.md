@@ -1,33 +1,20 @@
----
-name: builtin-agents-factory-layer
-description: Conditional factory wrappers that apply overrides, model resolution, skill filtering, and provider gating to agent definitions.
----
+# src/agents/builtin-agents/ - Conditional Agent Registration
 
-# src/agents/builtin-agents/ -- Conditional Factory Layer
-
-**Generated:** 2026-05-18
-
-## OVERVIEW
-
-Conditional factory layer beneath the `createXXXAgent` factories in `src/agents/`. Each `maybeCreateXXXConfig` wrapper decides whether an agent registers, resolves its model via the 4-step pipeline, applies user overrides, filters skills, and returns the final `AgentConfig` -- or `undefined` if the agent is disabled or requirements are not met. Outputs feed `createPluginInterface`.
-
-## FILE CATALOG
+`createBuiltinAgents` in `../builtin-agents.ts` calls these wrappers while agent config loads. Each one decides whether an agent registers, resolves its model, applies overrides and returns an `AgentConfig`. It returns `undefined` when the agent is disabled or its requirements are not met.
 
 | File | Purpose |
 |------|---------|
-| `agent-overrides.ts` | Applies user overrides: category expansion, `deepMerge` of model/temp/prompt/permissions, `file://` prompt resolution |
-| `model-resolution.ts` | 4-step pipeline wrapper: `resolveModelPipeline` (override → category → provider fallback → system default) + `getFirstFallbackModel` |
-| `resolve-file-uri.ts` | Converts `file://` paths to absolute paths, bounds them to project root, reads content for prompt append |
-| `resolve-file-uri.test.ts` | Tests for URI decoding, path expansion, project-root bounds, missing-file handling |
-| `environment-context.ts` | Appends `createEnvContext()` block to agent prompt unless `disableOmoEnv` is set |
-| `available-skills.ts` | `buildAvailableSkills` -- merges builtin skills with discovered user skills, filters disabled |
-| `available-skills.test.ts` | Tests for builtin + discovered skill merging and disabled filtering |
-| `sisyphus-agent.ts` | `maybeCreateSisyphusConfig` -- checks disabled list, model requirements, applies overrides + frontier tool schema guard + GPT patch guard |
-| `sisyphus-agent.test.ts` | Tests for disabled-agent filtering, model resolution, override application, first-run fallback behavior |
-| `hephaestus-agent.ts` | `maybeCreateHephaestusConfig` -- provider gating (`requiresProvider`), category override support, variant defaulting to medium |
-| `atlas-agent.ts` | `maybeCreateAtlasConfig` -- UI-selected model respect, variant resolution |
-| `general-agents.ts` | `collectPendingBuiltinAgents` -- handles all non-special-cased agents (skips sisyphus/hephaestus/atlas/sisyphus-junior), bulk model resolution and override application |
+| `sisyphus-agent.ts`, `hephaestus-agent.ts`, `atlas-agent.ts` | `maybeCreate*Config` for the agents that need special handling |
+| `general-agents.ts` | Every other agent in `agentSources` except sisyphus-junior, which is assembled in `../../plugin-handlers/agent-config-assembly.ts` |
+| `model-resolution.ts` | UI or user model, then the agent's provider fallback chain, then the system default |
+| `agent-overrides.ts` | Category expansion, then the user's direct overrides |
+| `resolve-file-uri.ts` | `file://` prompt loading |
+| `available-skills.ts` | Built-in plus discovered skills, filtered by disabled names and agent |
+| `environment-context.ts` | Appends the environment block unless `disableOmoEnv` is set |
 
-## PIPELINE FIT
+## Rules
 
-Phase 3 of `plugin-handlers/config-handler.ts` invokes these factories. The resulting `AgentConfig` array feeds `createPluginInterface`. Returns `undefined` for disabled agents or unmet model requirements.
+- Direct override fields win over the category an override names, and the category wins over factory defaults.
+- `reasoning` is lowered to OpenCode's `variant` at build time, and it wins over the deprecated `variant` and `reasoningEffort` keys.
+- `file://` prompts may resolve only inside the project, `~/.config/opencode`, `~/.config/oh-my-openagent`, the omo home or `~/.opencode`. A rejected path becomes a warning string in the prompt. Keep that containment check.
+- Hephaestus is checked for a supported model three times: after resolution, after the category and after the override. An explicit Hephaestus override skips the connected-provider check but not the model check.

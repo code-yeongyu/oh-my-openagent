@@ -234,7 +234,7 @@ export async function runCompiledLauncher(
   }
   if (args[0] === "remote" && args[1] === "attach") {
     // The compiled binary is the engine: the attach TUI runs in this process, beside the endpoint it attaches to.
-    const engineArgs = await runRemoteAttachCommand(args)
+    const engineArgs = await runRemoteAttachCommand(args, compiledPackageRoot ?? execDir)
     if (engineArgs === undefined) return true
     process.argv.splice(2, process.argv.length - 2, ...engineArgs)
     return false

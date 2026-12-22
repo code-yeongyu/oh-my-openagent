@@ -153,7 +153,7 @@ export function buildEnvPrefix(env: Record<string, string>, shellType: ShellType
  * const cmd = `/bin/sh -c "opencode attach ${escaped} --session ${sessionId}"`
  * ```
  */
-export { shellEscapeForDoubleQuotedCommand } from "@oh-my-opencode/utils"
+export { shellEscapeForDoubleQuotedCommand } from "@oh-my-opencode/utils/shell-command-escape"
 
 export function shellSingleQuote(value: string): string {
   return `'${value.replace(/'/g, "'\\''")}'`

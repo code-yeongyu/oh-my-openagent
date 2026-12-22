@@ -30,7 +30,7 @@ jobs:
 
       - uses: oven-sh/setup-bun@v2
         with:
-          bun-version: "1.4.4"
+          bun-version: "1.5.0"
 
       # A release-state landing (#14818) merges an open release-state PR's head as its second parent. Pass that PR's
       # facts; the gate re-derives every git fact itself and treats anything missing as "not a landing".
