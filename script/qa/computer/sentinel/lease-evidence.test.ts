@@ -25,6 +25,7 @@ describe("who had the front during a lease", () => {
 
   test("only the recording counts, and a front nobody read before it is not made up", () => {
     expect(fronts(front(900, TARGET_PID), front(950, USER_PID), front(3_500, TARGET_PID))).toEqual(["user"])
+    expect(fronts(front(900, TARGET_PID), front(1_200, USER_PID))).toEqual(["target", "user"])
     const unread = cleanRun([front(1_200, TARGET_PID)]).filter(
       (event) => event.kind !== "activation" || event.t > 1_000,
     )

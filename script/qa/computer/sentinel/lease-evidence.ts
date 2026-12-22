@@ -3,7 +3,7 @@ import { dialogHits, type SentinelEvent, type Signal, SIGNALS } from "./summary.
 // What a recording says about a lease: who was in front, and the eight signals before and after it. The recorder is a
 // process of its own, so none of this is the engine's word.
 
-export type Front = "user" | "target" | "other"
+type Front = "user" | "target" | "other"
 
 const markerAt = (events: readonly SentinelEvent[], kind: "start" | "stop"): number => {
   const marker = events.find((event) => event.kind === kind)

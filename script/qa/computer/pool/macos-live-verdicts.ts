@@ -10,7 +10,7 @@ import { LEDGER_HEADER, parseLedger } from "../probes/hosted-macos-live-ledger.t
 export type Judge = (transcript: string) => string | undefined
 
 /** After the user's Escape or key the desktop is theirs again within this. */
-export const LEASE_OVER_MS = 500
+const LEASE_OVER_MS = 500
 /** The least share of a frame that has to carry the fixture's orange. */
 const FIXTURE_COLOUR = 0.8
 /** A border around the smallest hosted display is thousands of pixels; the cursor mark is about sixty. */
@@ -199,7 +199,6 @@ function glide(transcript: string, problem: (verdict: (row: GlideRow) => string)
   } catch (error) {
     return error instanceof Error ? error.message : String(error)
   }
-  if (rows.map((row) => row.question).join() !== GLIDE_ROWS.join()) return "the glide's ledger is incomplete"
   return problem((name) => rows.find((row) => row.question === name)?.verdict ?? "missing")
 }
 

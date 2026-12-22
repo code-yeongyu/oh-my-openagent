@@ -91,7 +91,7 @@ async function build(scratch: string): Promise<Built> {
   }
 }
 
-export function commandsOf(built: Built, tools: string, scratch: string): Readonly<Record<RunName, readonly string[]>> {
+function commandsOf(built: Built, tools: string, scratch: string): Readonly<Record<RunName, readonly string[]>> {
   const bun = process.execPath
   const engine = (leg: RunName): readonly string[] => [bun, join(PROBES, "hosted-macos-engine-legs.ts"), leg, tools]
   const press = ["cargo", "test", "-p", "omo-computer-backend-macos", "--locked", "--test", "ax_press_live"]

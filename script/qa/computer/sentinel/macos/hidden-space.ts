@@ -13,7 +13,7 @@ type ControlSession = Pick<MacSession, "segment"> & {
   readonly planter: Pick<Helper, "next" | "send"> | undefined
 }
 
-export type DisplayPower = { readonly sleep: () => Promise<void>; readonly wake: () => Promise<void> }
+type DisplayPower = { readonly sleep: () => Promise<void>; readonly wake: () => Promise<void> }
 
 async function run(command: readonly string[]): Promise<void> {
   const child = Bun.spawn([...command], { stdout: "ignore", stderr: "pipe" })

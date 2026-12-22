@@ -79,10 +79,10 @@ function readIfThere(path: string): string | undefined {
 /** A window that prints every key press and click it gets. */
 export async function guardFixture(tools: Tools): Promise<Fixture> {
   const lines: string[] = []
-  const ready = Promise.withResolvers<void>()
+  const ready = Promise.withResolvers<true>()
   const timer = setTimeout(() => ready.reject(new Error("the guard fixture never became ready")), FIXTURE_READY_MS)
   const helper = Helper.spawn("guard fixture", [tools.guardFixture], (line) => {
-    if (line.startsWith("ready ")) ready.resolve()
+    if (line.startsWith("ready ")) ready.resolve(true)
     else lines.push(line)
   })
   try {

@@ -119,6 +119,22 @@ describe("what a recorded run has to show", () => {
     expect(failures(said(run, from, to))).toEqual({ [run]: why })
   })
 
+  test("a fact said twice, a lease that visits twice and a lost row each fail their leg", () => {
+    const click = 'FACT background-click {"toggles":1}'
+    expect(failures(said("background-click", click, `${click}\n${click}`))).toEqual({
+      "background-click": "2 facts of background-click, not one",
+    })
+    expect(
+      failures(said("lease-return", '["user","target","user"]', '["user","target","user","target","user"]')),
+    ).toEqual({
+      "lease-return": "the front went user,target,user,target,user, not user,target,user",
+    })
+    expect(Object.keys(failures(said("input-guard", "ROW\tguard-process-killed", "LOST")))).toEqual(["input-guard"])
+    expect(failures(said("cursor-glide", "glide-stills\t", "panel-properties\t"))).toEqual({
+      "cursor-glide": "glide-stills reads missing",
+    })
+  })
+
   test("a cadence the runner could judge is no longer owed", () => {
     expect(failures(said("cursor-glide", "UNMEASURED", "CONFIRMS"))).toEqual({
       "cursor-cadence": "glide-cadence reads CONFIRMS",
