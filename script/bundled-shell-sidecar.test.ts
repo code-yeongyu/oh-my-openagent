@@ -111,7 +111,8 @@ describe("bundled shell sidecar", () => {
         relPath: "native/shell/win32-arm64/bash.exe",
         sha256: sha256(FILES["bash.exe"]),
         size: FILES["bash.exe"].length,
-        mode: 0o755,
+        // Windows has no POSIX mode bits: Node reports a writable file as 0o666 there.
+        mode: process.platform === "win32" ? 0o666 : 0o755,
         stored: {
           relPath: "native/shell/win32-arm64/bash.exe.zst",
           sha256: createHash("sha256").update(zst).digest("hex"),
