@@ -5,6 +5,7 @@
 
 pub(crate) mod admit;
 mod capture;
+mod picture;
 mod reply;
 mod session_wire;
 

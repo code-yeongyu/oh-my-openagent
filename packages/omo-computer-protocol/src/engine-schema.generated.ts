@@ -2,7 +2,7 @@
 // Do not edit by hand; run `bun run --cwd packages/omo-computer-protocol generate`.
 
 /** sha256 of the schema file this module was generated from; the schema-drift test compares it. */
-export const SCHEMA_SHA256 = "f25f82c87730c768c10230c2c2eadf789072bef4e97c26be50af033755317726" as const
+export const SCHEMA_SHA256 = "e46072190730353bc2afb27355c63446b950cc4802422c18358b6629d0cdc42a" as const
 
 /** The wire protocol version `engine.hello` reports. */
 export const PROTOCOL_VERSION = "1" as const
@@ -917,6 +917,8 @@ export type Frame = {
 	coordinateHeight: number
 	scale: number
 	cursor: CursorMode
+	image?: FrameImage | null
+	imageWithheld?: ImageWithheld | null
 	path?: string | null
 	artifact?: FrameArtifact | null
 	occludersVisible?: boolean | null
@@ -930,6 +932,11 @@ export type FrameArtifact = {
 	size: number
 	mime: ImageMime
 	ttlMs: number
+}
+
+export type FrameImage = {
+	mime: ImageMime
+	data: string
 }
 
 export type FullLiteral = "full"
@@ -992,6 +999,8 @@ export type IdentityReport = {
 }
 
 export type ImageMime = "image/png" | "image/jpeg"
+
+export type ImageWithheld = "screen_locked" | "secure_input"
 
 export type InputMode = "pointer" | "keyboard" | "ax"
 
