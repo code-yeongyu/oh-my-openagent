@@ -2,8 +2,10 @@
 //! input, so they refuse to run anywhere else.
 #![cfg(windows)]
 
+mod cells;
 mod desktop;
 mod hooks;
+mod signals;
 
 use desktop::{bring_to_front, chord, front, pointer, put_pointer, until, Fixture};
 use hooks::{Hooks, Seen};

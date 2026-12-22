@@ -167,9 +167,14 @@ pub fn marks() -> Vec<HWND> {
 
 /// The class of the window a press at this point would reach.
 pub fn window_at((x, y): (i32, i32)) -> String {
+    // SAFETY: a hit test.
+    class_of(unsafe { WindowFromPoint(POINT { x, y }) })
+}
+
+pub fn class_of(window: HWND) -> String {
     let mut name = [0_u16; 128];
-    // SAFETY: a hit test, and a read into a live local.
-    let length = unsafe { GetClassNameW(WindowFromPoint(POINT { x, y }), &mut name) };
+    // SAFETY: a read into a live local; Win32 validates the handle.
+    let length = unsafe { GetClassNameW(window, &mut name) };
     String::from_utf16_lossy(&name[..usize::try_from(length).expect("class name length")])
 }
 
