@@ -52,6 +52,7 @@ test("Spaces live probe is a manual-only macOS 15/26 opt-in with sanitized runne
     "off-space-capture",
     "ax-press-off-space",
     "lease-space-visit",
+    "presence",
   ])
   expect(object(object(probeJob.strategy).matrix).os).toEqual(["macos-15", "macos-26"])
   const probe = step(SPACES_STEP)

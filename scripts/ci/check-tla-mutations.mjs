@@ -481,6 +481,18 @@ const faults = {
       "lowered",
     ],
   ],
+  "computer-presence-renderer": [
+    ['  still = "taking"', '  still = "taking"\n  markShown = false', "leaseEndKeepsTheMark", "beginStill"],
+    ['still = excluded ? "shipped" : "refused"', 'still = "shipped"', "shippedStillHoldsNoOverlay", "finishStill"],
+    ["  if (!drawn) {\n    retire()\n    return\n  }\n", "", "onlySeenSamplesAreTraced", "draw"],
+    [
+      "  leaseHeld = false\n  leaseShown = false\n}\n\n// Timeout",
+      "  leaseHeld = false\n  leaseShown = false\n  markShown = false\n}\n\n// Timeout",
+      "leaseEndKeepsTheMark",
+      "hide",
+    ],
+    ['  renderer = "retired"\n  helperAlive = false', '  renderer = "retired"', "retiredHelperIsReaped", "draw"],
+  ],
 }
 
 const { models } = JSON.parse(readFileSync("specs/tla/manifest.json", "utf8"))

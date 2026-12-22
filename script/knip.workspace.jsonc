@@ -77,6 +77,7 @@
         "script/qa/computer/pool/windows-full.ts",
         "script/qa/computer/pool/xorg-uinput-probe.ts",
         "script/qa/computer/probes/hosted-macos-ax-press.ts",
+        "script/qa/computer/presence/macos-cursor-glide.ts",
         "script/qa/computer/probes/hosted-macos-live-ledger.ts",
         "script/qa/computer/probes/hosted-macos-live.ts",
         "script/qa/computer/probes/hosted-macos-p2-baseline.ts",
