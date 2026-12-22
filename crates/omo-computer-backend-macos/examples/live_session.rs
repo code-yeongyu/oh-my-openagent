@@ -2,7 +2,10 @@
 //! consent file yet and so admits no input; this driver hands the session a consent view.
 //!
 //! `live_session observe <window> <times>` reads the window's tree and prints what each read took.
+//! `live_session cost <window> <times>` prints what the reads before one pointer event and before
+//! one key take. The key is the release of a key that is not held, so nothing is sent.
 //! `live_session type <window> <text>` types in the background; `\n` in the text is a Return.
+//! It prints what the whole text took, focus proofs included.
 //! `live_session lease <window> <text>` brings the window forward under a lease and types there,
 //! keeps the lease until it ends, and prints how long after the user's input that was.
 
@@ -11,15 +14,48 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
     use std::time::{Duration, Instant};
 
     use omo_computer_backend_macos::backend::open;
+    use omo_computer_core::backend::{Backend, InputEvent, Route, TaggedInput};
     use omo_computer_core::paths::Roots;
     use omo_computer_session::Session;
     use serde_json::{from_value, json};
 
     let args: Vec<String> = std::env::args().skip(1).collect();
     let [what, window, rest] = args.as_slice() else {
-        return Err("usage: live_session observe|type|lease <window> <times|text>".into());
+        return Err("usage: live_session observe|cost|type|lease <window> <times|text>".into());
     };
-    let (backend, guard) = open();
+    let (mut backend, guard) = open();
+    if what == "cost" {
+        let route = Route::BackgroundWindow {
+            window: window.clone(),
+        };
+        let stray = TaggedInput {
+            event: InputEvent::Key {
+                key: "a".to_owned(),
+                down: false,
+            },
+            tag: 0,
+        };
+        let times: u32 = rest.parse()?;
+        let mut pointer = Vec::new();
+        let mut key = Vec::new();
+        for _ in 0..times.max(1) {
+            let started = Instant::now();
+            backend.window_route_facts(window, &[]);
+            pointer.push(started.elapsed().as_micros());
+            let started = Instant::now();
+            let sent = backend.post_input(&stray, route.clone());
+            key.push(started.elapsed().as_micros());
+            let sent = sent.map_err(|refusal| format!("{refusal:?}"))?;
+            assert_eq!(sent.count, 0, "nothing is sent");
+        }
+        for (input, mut us) in [("pointer", pointer), ("key", key)] {
+            us.sort_unstable();
+            let (median, p95) = (us[us.len() / 2], us[us.len() * 95 / 100]);
+            let line = json!({ "input": input, "medianUs": median, "p95Us": p95 });
+            println!("{line}");
+        }
+        return Ok(());
+    }
     let view = guard.view();
     let home = tempfile::tempdir()?;
     let roots = Roots {
@@ -48,7 +84,14 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
         }
         "type" => {
             let call = json!({ "target": window, "text": text });
-            println!("{:?}", session.type_text(from_value(call)?));
+            let started = Instant::now();
+            let typed = session.type_text(from_value(call)?);
+            let ms = started.elapsed().as_millis();
+            println!(
+                "{}",
+                json!({ "ms": ms, "characters": text.chars().count() })
+            );
+            println!("{typed:?}");
         }
         "lease" => {
             session.control_grant(from_value(json!({ "reason": "live check" }))?);
@@ -71,7 +114,7 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
             let ms = ended.map(|ended| ended.elapsed().as_millis());
             println!("{}", json!({ "overAfterMs": ms }));
         }
-        _ => return Err("observe, type or lease".into()),
+        _ => return Err("observe, cost, type or lease".into()),
     }
     session.close().map_err(|refusal| format!("{refusal:?}"))?;
     Ok(())

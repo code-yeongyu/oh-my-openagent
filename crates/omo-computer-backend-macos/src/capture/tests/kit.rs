@@ -5,6 +5,7 @@ use std::collections::BTreeMap;
 
 use image::{ImageBuffer, ImageFormat, Rgba};
 use omo_computer_core::backend::Refusal;
+use omo_computer_core::error::{EngineCode, Reason};
 use omo_computer_core::listing::Rect;
 
 use crate::capture::helper::{
@@ -155,6 +156,9 @@ impl SkylightCapture for FakeSkylight {
 /// The OS fake.
 #[derive(Default)]
 pub struct FakeOs {
+    /// The window server answers no list.
+    pub is_unlisted: bool,
+    pub list_reads: usize,
     pub windows: Vec<CgWindow>,
     pub starts: BTreeMap<u32, u64>,
     pub start_reads: BTreeMap<u32, u32>,
@@ -209,6 +213,13 @@ impl SpaceReader for FakeOs {
 
 impl CaptureOs for FakeOs {
     fn window_list(&mut self) -> Result<Vec<CgWindow>, Refusal> {
+        if self.is_unlisted {
+            return Err(Refusal::new(
+                EngineCode::Internal,
+                Reason::WindowsUnsupported,
+            ));
+        }
+        self.list_reads += 1;
         Ok(self.windows.clone())
     }
 

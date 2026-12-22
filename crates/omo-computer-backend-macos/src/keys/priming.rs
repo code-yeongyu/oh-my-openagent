@@ -14,7 +14,7 @@ const USER_ACTIVE: Refusal = Refusal::new(
     EngineCode::BackgroundUnavailable,
     Reason::UserActiveInTarget,
 );
-const GONE: Refusal = Refusal::bare(EngineCode::WindowNotFound);
+pub(super) const GONE: Refusal = Refusal::bare(EngineCode::WindowNotFound);
 
 /// How long a move is given to show in the application's focus.
 pub(super) const CONFIRM_MS: u64 = 40;

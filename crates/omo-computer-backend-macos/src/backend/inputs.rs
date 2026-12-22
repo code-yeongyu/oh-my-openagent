@@ -28,8 +28,17 @@ const NO_KEYS: Refusal = Refusal::new(EngineCode::BackgroundUnavailable, Reason:
 pub(super) struct Aimed {
     pub window: String,
     pub placement: Placement,
-    /// `None` when the window is not listed.
-    pub keys: Option<KeyTarget>,
+    pub owner: Owner,
+}
+
+/// Whose window it is, which only a key asks.
+#[derive(Debug, Clone, Copy)]
+pub(super) enum Owner {
+    /// Not looked up: the input is no key.
+    Unasked,
+    /// The window is not listed.
+    Gone,
+    Of(KeyTarget),
 }
 
 /// Where one input goes.
@@ -124,6 +133,11 @@ impl<P: PointerOs, K: KeyDesk, H: HidOs> Inputs<P, K, H> {
     }
 
     #[cfg(test)]
+    pub fn typed_mut<T>(&self, use_it: impl FnOnce(&mut K) -> T) -> T {
+        use_it(self.lock().keys.as_mut().expect("keys").desk_mut())
+    }
+
+    #[cfg(test)]
     pub fn front<T>(&self, use_it: impl FnOnce(&mut H) -> T) -> T {
         use_it(self.lock().front.as_mut().expect("front").os_mut())
     }
@@ -141,11 +155,11 @@ impl<P: PointerOs, K: KeyDesk, H: HidOs> Inputs<P, K, H> {
         }
     }
 
-    pub fn facts(&self, to: &Aimed, points: &[Point]) -> WindowRouteFacts {
+    pub fn facts(&self, window: &str, placement: Placement, points: &[Point]) -> WindowRouteFacts {
         let routes = self.lock();
         let address = Address {
-            window: &to.window,
-            placement: to.placement,
+            window,
+            placement,
             modifiers: 0,
         };
         let facts = routes
@@ -153,7 +167,7 @@ impl<P: PointerOs, K: KeyDesk, H: HidOs> Inputs<P, K, H> {
             .as_ref()
             .map(|p| p.route_facts(&address, points));
         WindowRouteFacts {
-            key_primeable: routes.keys.is_some() && to.placement == Placement::Current,
+            key_primeable: routes.keys.is_some() && placement == Placement::Current,
             ..facts.unwrap_or_default()
         }
     }
@@ -208,7 +222,7 @@ impl<P: PointerOs, K: KeyDesk, H: HidOs> Inputs<P, K, H> {
             is_released &= up.try_recv().is_ok();
         }
         if let Some(keys) = &mut routes.keys {
-            keys.finish();
+            is_released &= keys.release_all();
         }
         if let Some(front) = &mut routes.front {
             is_released &= front.release();
@@ -217,10 +231,20 @@ impl<P: PointerOs, K: KeyDesk, H: HidOs> Inputs<P, K, H> {
     }
 }
 
+impl Owner {
+    fn target(self) -> BackendResult<KeyTarget> {
+        match self {
+            Self::Unasked => Err(NO_KEYS),
+            Self::Gone => Err(Refusal::bare(EngineCode::WindowNotFound)),
+            Self::Of(target) => Ok(target),
+        }
+    }
+}
+
 impl Aimed {
     fn key_target(&self) -> BackendResult<KeyTarget> {
         match self.placement {
-            Placement::Current => self.keys.ok_or(Refusal::bare(EngineCode::WindowNotFound)),
+            Placement::Current => self.owner.target(),
             Placement::Other | Placement::Unknown => Err(NO_KEYS),
         }
     }
@@ -237,7 +261,7 @@ impl<P: PointerOs, K: KeyDesk, H> Routes<P, K, H> {
             let target = if *down {
                 to.key_target()?
             } else {
-                to.keys.ok_or(Refusal::bare(EngineCode::WindowNotFound))?
+                to.owner.target()?
             };
             let keys = self.keys.as_mut().ok_or(NO_KEYS)?;
             return keys.key(target, key, *down, input.tag);
