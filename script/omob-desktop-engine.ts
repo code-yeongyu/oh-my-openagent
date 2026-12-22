@@ -9,6 +9,8 @@ import { spawnSync } from "node:child_process"
 import { createHash } from "node:crypto"
 import { existsSync, readFileSync, rmSync, statSync, writeFileSync } from "node:fs"
 import { dirname, join } from "node:path"
+import { refuseInstallation } from "../packages/omo-computer-engine/src/installation"
+import { buildComputerEngine, computerEngineBuildDir, isReleaseHost } from "./computer-engine-build"
 import { desktopEngineRustTarget, loadDesktopEngineTargets } from "./release-desktop-engine-target"
 
 export const DESKTOP_ENGINE_SOURCE_PATHS = ["crates", "Cargo.toml", "Cargo.lock", "rust-toolchain.toml"] as const
@@ -130,11 +132,18 @@ export function ensureDesktopEngine(
     .filter((helper) => helper.ships && existsSync(join(repoRoot, "crates", helper.packageName)))
     .map((helper) => ({ ...helper, path: join(dirname(binary), `${helper.packageName}${exe}`) }))
   const helperPackages = helpers.map((helper) => helper.packageName)
+  // Likewise the computer engine with its two helpers, for a checkout whose build-omo-binary stages them.
+  const computerEngineHost =
+    isReleaseHost(entry.host) && existsSync(join(repoRoot, "script", "computer-engine-build.ts"))
+      ? entry.host
+      : undefined
   const stampPath = `${binary}.omob-build.json`
   const fingerprint = desktopEngineFingerprint(repoRoot, rustTarget, helperPackages)
   if (
     stampMatches(stampPath, binary, fingerprint) &&
-    helpers.every((helper) => binaryIdentity(helper.path) !== undefined)
+    helpers.every((helper) => binaryIdentity(helper.path) !== undefined) &&
+    (computerEngineHost === undefined ||
+      refuseInstallation(join(repoRoot, computerEngineBuildDir(computerEngineHost)), computerEngineHost) === undefined)
   ) {
     log(`[omob] reusing desktop engine ${entry.source}`)
     return "reused"
@@ -164,6 +173,10 @@ export function ensureDesktopEngine(
         `cargo ${args.join(" ")} failed with exit code ${result.status ?? 1} (a missing Rust target installs with: rustup target add ${rustTarget})`,
       )
     }
+  }
+  if (computerEngineHost !== undefined) {
+    log(`[omob] building computer engine and helpers for ${computerEngineHost}`)
+    buildComputerEngine(computerEngineHost, repoRoot, env)
   }
   const identity = binaryIdentity(binary)
   if (identity === undefined)
