@@ -301,9 +301,7 @@ describe("#given the path-filtered workflows that also run macOS/Windows on dev 
   })
 })
 
-// #16412: every trusted event of this repository (a push, a dispatch, a pull request from one of its branches) runs the
-// Linux legs on InstaBox; a fork pull request, and a fork's own push runs, stay GitHub-hosted. Security contract: fork code
-// must never reach a dedicated runner. ci-runner-placement.test.ts holds every workflow to the same predicate.
+// Routine Linux checks always use pinned hosted Ubuntu; the release dispatch is tested separately.
 describe("#given the heavy Linux jobs routed by ci-mode's linux_runner", () => {
   const testLinux = (github: Record<string, unknown>) =>
     scheduledRunners("ci.yml", github, "false").filter((runner) => runner.startsWith("test-linux:"))
@@ -313,8 +311,8 @@ describe("#given the heavy Linux jobs routed by ci-mode's linux_runner", () => {
     ["a dev push", push],
     ["a master push", { ...push, ref: "refs/heads/master" }],
     ["a dispatch on dev", { ...push, event_name: "workflow_dispatch" }],
-  ])("#then %s runs them on InstaBox", (_name, github) => {
-    expect(new Set(testLinux(github))).toEqual(new Set(["test-linux: instabox-large"]))
+  ])("#then %s runs them on GitHub-hosted Ubuntu", (_name, github) => {
+    expect(new Set(testLinux(github))).toEqual(new Set(["test-linux: ubuntu-26.04"]))
   })
 
   test.each([
@@ -349,7 +347,7 @@ describe("#given the heavy Linux jobs routed by ci-mode's linux_runner", () => {
 
 describe("#given production Cloudflare Workers and R2 deploys", () => {
   const repositoryGuard = `github.repository == '${REPOSITORY}'`
-  // #16412: a Worker is built on InstaBox without the key; only the deploy, from the build's archive by sha256, holds it,
+  // #16412: a Worker is built on hosted Ubuntu without the key; only the deploy, from the build's archive by sha256, holds it,
   // on a hosted job. `inputs.dry_run` proves that path without the token and must keep the keyed job from running.
   const worker = {
     environment: "omo-production",
@@ -589,9 +587,8 @@ describe("#given ci.yml's runner routing for a release's own CI run", () => {
     ["a dev push", push],
     ["a master push", { ...push, ref: "refs/heads/master" }],
     ["a dispatch on dev", { ...push, event_name: "workflow_dispatch" }],
-  ])("#then %s schedules only InstaBox Linux, never InstaBox macOS", (_name, github) => {
+  ])("#then %s uses no dedicated runner by default", (_name, github) => {
     const runners = dedicated(github)
-    expect(runners.length).toBeGreaterThan(0)
-    expect(runners.filter((runner) => !/: instabox-(?:small|medium|large)$/.test(runner))).toEqual([])
+    expect(runners).toEqual([])
   })
 })

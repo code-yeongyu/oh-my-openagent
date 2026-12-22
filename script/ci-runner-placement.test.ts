@@ -5,9 +5,7 @@
 //
 // 1. Fork safety: no event a fork can cause (a fork pull request, a fork's own push/dispatch/schedule, and every
 //    workflow_run / pull_request_target / issues / issue_comment run) resolves any job to a dedicated runner.
-// 2. Compute leaves the hosted pool: for a trusted event (see ci-trusted-runner.ts) a job resolves to a GitHub-hosted
-//    label only when HOSTED is the reason it must (Windows, arm64 Linux, a pinned OS image, macOS until #16742, a key job).
-//    A new hosted job, or an entry for a job that no longer runs hosted, fails here.
+// 2. Routine public jobs stay hosted. Dedicated Linux is reserved for release CI and release builds.
 // 3. Keys stay on minimal hosted jobs: a job that reads a repository secret (signing, publish, deploy, write tokens)
 //    runs on a literal GitHub-hosted `ubuntu-*` label and has no install, build or test step. The few that cannot are
 //    listed with the reason; KEY_JOB_PENDING is the shrink-only list the release lane (#16569) empties.
@@ -19,7 +17,7 @@ import { describe, expect, test } from "bun:test"
 import { mkdtempSync, readFileSync, readdirSync, rmSync, writeFileSync } from "node:fs"
 import { join } from "node:path"
 import { tmpdir } from "node:os"
-import { evaluate } from "../test-support/github-expression"
+import { evaluate, interpolate } from "../test-support/github-expression"
 import { POSIX_WORKFLOW_ONLY } from "./fixtures/workflow-shell"
 import {
   REPOSITORY,
@@ -27,11 +25,12 @@ import {
   SWITCH_LABELS,
   switchExpression,
   TRUSTED_AUTHOR_EVENT,
+  RELEASE_CI,
   TRUSTED_EVENT,
 } from "./ci-trusted-runner"
 
 type Json = Record<string, unknown>
-type Workflow = { on?: unknown; true?: unknown; jobs?: Record<string, Json> }
+type Workflow = { concurrency?: unknown; on?: unknown; true?: unknown; jobs?: Record<string, Json> }
 
 const DIR = new URL("../.github/workflows/", import.meta.url)
 const FORK = "someone/oh-my-openagent"
@@ -99,6 +98,8 @@ function events(trigger: string): Event[] {
           switchTrusted: true,
           github: pr(REPOSITORY, "doribot-ai"),
         },
+        { name: "unknown author", trusted: false, switchTrusted: false, github: pr(REPOSITORY, "") },
+        { name: "missing head repository", trusted: false, switchTrusted: false, github: pr("") },
         {
           name: "same-repo pull request by another author",
           trusted: true,
@@ -224,6 +225,7 @@ function labelsOf(value: unknown): string[] {
  * counts as running, so the policy below sees every runner a job can take. For a fork event a dispatch input reads as
  * absent, which is what a repository guard next to it needs.
  */
+const PUBLIC_CI = "Routine public work uses standard GitHub-hosted Ubuntu (#17358)"
 function skipped(workflow: Workflow, job: Json, github: Json, trusted: boolean): boolean {
   const needs = job["needs"] === undefined ? [] : [job["needs"]].flat().map(String)
   const condition = job["if"] === undefined ? "" : String(job["if"])
@@ -347,6 +349,65 @@ const DEPLOY_DRY_RUN =
  * Removing the need removes the entry; an entry that no longer matches a hosted placement fails the stale check.
  */
 const HOSTED_ALLOWED: Readonly<Record<string, string>> = {
+  "changelog-gate.yml/changelog-gate ubuntu-26.04": PUBLIC_CI,
+  "ci.yml/block-master-pr ubuntu-26.04": PUBLIC_CI,
+  "ci.yml/build ubuntu-26.04": PUBLIC_CI,
+  "ci.yml/ci-mode ubuntu-26.04": PUBLIC_CI,
+  "ci.yml/codex-compatibility ubuntu-26.04": PUBLIC_CI,
+  "ci.yml/generated-artifacts ubuntu-26.04": PUBLIC_CI,
+  "ci.yml/lazycodex-published-smoke ubuntu-26.04": PUBLIC_CI,
+  "ci.yml/lint-ratchet ubuntu-26.04": PUBLIC_CI,
+  "ci.yml/linux-senpi-status ubuntu-26.04": PUBLIC_CI,
+  "ci.yml/linux-test-status ubuntu-26.04": PUBLIC_CI,
+  "ci.yml/macos-codex-status ubuntu-26.04": PUBLIC_CI,
+  "ci.yml/macos-senpi-status ubuntu-26.04": PUBLIC_CI,
+  "ci.yml/macos-start-watchdog ubuntu-26.04": PUBLIC_CI,
+  "ci.yml/macos-test-1-status ubuntu-26.04": PUBLIC_CI,
+  "ci.yml/macos-test-2-status ubuntu-26.04": PUBLIC_CI,
+  "ci.yml/omo-ai-payload-check ubuntu-26.04": PUBLIC_CI,
+  "ci.yml/save-shard-timings ubuntu-26.04": PUBLIC_CI,
+  "ci.yml/senpi-bundle-check ubuntu-26.04": PUBLIC_CI,
+  "ci.yml/senpi-eq ubuntu-26.04": PUBLIC_CI,
+  "ci.yml/senpi-tests-linux ubuntu-26.04": PUBLIC_CI,
+  "ci.yml/test-linux ubuntu-26.04": PUBLIC_CI,
+  "ci.yml/typecheck ubuntu-26.04": PUBLIC_CI,
+  "ci.yml/web-doc-guard ubuntu-26.04": PUBLIC_CI,
+  "ci.yml/web-doc-tests ubuntu-26.04": PUBLIC_CI,
+  "ci.yml/windows-senpi-status ubuntu-26.04": PUBLIC_CI,
+  "ci.yml/windows-test-1-status ubuntu-26.04": PUBLIC_CI,
+  "ci.yml/windows-test-2-status ubuntu-26.04": PUBLIC_CI,
+  "compiled-worker.yml/relocated-worker ubuntu-26.04": PUBLIC_CI,
+  "computer-fixtures.yml/electron-linux ubuntu-26.04": PUBLIC_CI,
+  "computer-fixtures.yml/native-linux ubuntu-26.04": PUBLIC_CI,
+  "computer-fixtures.yml/webview-linux ubuntu-26.04": PUBLIC_CI,
+  "computer-live-macos-probe.yml/ledger ubuntu-26.04": PUBLIC_CI,
+  "computer-live-windows-full.yml/ledger ubuntu-26.04": PUBLIC_CI,
+  "desktop-bench.yml/desktop-bench ubuntu-26.04": PUBLIC_CI,
+  "desktop-linux-qa.yml/linux-desktop-qa ubuntu-26.04": PUBLIC_CI,
+  "get-worker-ci.yml/install-alpine ubuntu-26.04": PUBLIC_CI,
+  "get-worker-ci.yml/install-unix ubuntu-26.04": PUBLIC_CI,
+  "get-worker-ci.yml/worker ubuntu-26.04": PUBLIC_CI,
+  "get-worker-deploy.yml/build ubuntu-26.04": PUBLIC_CI,
+  "get-worker-deploy.yml/smoke ubuntu-26.04": PUBLIC_CI,
+  "lint-workflows.yml/actionlint ubuntu-26.04": PUBLIC_CI,
+  "linux-trust-containers.yml/linux-trust ubuntu-26.04": PUBLIC_CI,
+  "pin-bump-goldens.yml/record ubuntu-26.04": PUBLIC_CI,
+  "pin-guard.yml/pin-guard ubuntu-26.04": PUBLIC_CI,
+  "computer-live-windows-lease.yml/ledger ubuntu-26.04": PUBLIC_CI,
+  "computer-p2-pid-route.yml/compare ubuntu-26.04": PUBLIC_CI,
+  "pr-ci-cleanup.yml/cancel ubuntu-26.04": PUBLIC_CI,
+  "release-state-inventory-boundary.yml/inventory-boundary ubuntu-26.04": PUBLIC_CI,
+  "refresh-model-capabilities.yml/refresh ubuntu-26.04": PUBLIC_CI,
+  "refresh-release-state.yml/alert ubuntu-26.04": PUBLIC_CI,
+  "refresh-release-state.yml/generate ubuntu-26.04": PUBLIC_CI,
+  "review-evidence.yml/review-evidence ubuntu-26.04": PUBLIC_CI,
+  "sdk-parity.yml/sdk-parity ubuntu-26.04": PUBLIC_CI,
+  "stats.yml/stats ubuntu-26.04": PUBLIC_CI,
+  "trust-mutations.yml/mutations ubuntu-26.04": PUBLIC_CI,
+  "web-ci.yml/e2e ubuntu-26.04": PUBLIC_CI,
+  "web-ci.yml/format-lint-typecheck-build ubuntu-26.04": PUBLIC_CI,
+  "web-deploy.yml/build ubuntu-26.04": PUBLIC_CI,
+  "web-deploy.yml/verify ubuntu-26.04": PUBLIC_CI,
   "computer-live-linux.yml/xorg-uinput ubuntu-26.04": MUTATES_HOST,
   "isolation-linux-fs.yml/linux-fs ubuntu-26.04": REAL_FILESYSTEMS,
   "get-worker-deploy.yml/deploy-dry-run ubuntu-24.04": DEPLOY_DRY_RUN,
@@ -489,6 +550,44 @@ const workflows = loadWorkflows()
 const all = placements(workflows)
 
 describe("runner placement (#16412)", () => {
+  test("#then successive commits cancel within a PR but never across PRs", () => {
+    for (const [file, workflow] of workflows) {
+      if (!triggers(workflow).includes("pull_request")) continue
+      // A workflow that runs only when a pull request closes has no superseded run to cancel (pr-ci-cleanup.yml).
+      const pullRequest = isRecord(workflow.on) ? workflow.on["pull_request"] : undefined
+      if (isRecord(pullRequest) && Bun.deepEquals(pullRequest["types"], ["closed"])) continue
+      const groups = workflow.concurrency
+        ? [workflow.concurrency]
+        : Object.values(workflow.jobs ?? {}).map((job) => job.concurrency)
+      for (const group of groups) {
+        if (!isRecord(group)) throw new Error(file + " must cancel superseded PR runs")
+        const context = (number: number, sha: string) => ({
+          github: {
+            workflow: file,
+            event_name: "pull_request",
+            ref: `refs/pull/${number}/merge`,
+            sha,
+            event: { pull_request: { number } },
+          },
+        })
+        expect(evaluate(group["cancel-in-progress"], context(1, "b"))).toBe(true)
+        const key = interpolate(group.group, context(1, "a"))
+        expect(interpolate(group.group, context(1, "b"))).toBe(key)
+        expect(interpolate(group.group, context(2, "a"))).not.toBe(key)
+      }
+    }
+  })
+
+  test("#then ordinary workflows never allocate dedicated Linux capacity, even for team PRs", () => {
+    const paid = all.filter(
+      ({ id, event, label }) =>
+        /^instabox-(small|medium|large)$/.test(label) &&
+        !id.startsWith("publish-platform.yml/") &&
+        !(id.startsWith("ci.yml/") && event.name === "workflow_dispatch on release-ci/"),
+    )
+    expect([...new Set(paid.map(({ id }) => id))]).toEqual([])
+  })
+
   test("#then every job resolves to a known hosted or dedicated label for every event", () => {
     const unknown = all.filter(({ label }) => !DEDICATED.test(label) && !HOSTED.test(label))
     expect(unknown.map(({ id, event, label }) => `${id} [${event.name}] -> ${label}`)).toEqual([])
@@ -549,12 +648,12 @@ describe("runner placement (#16412)", () => {
       if (!triggers(workflow).includes("pull_request")) continue
       for (const [name, job] of Object.entries(workflow.jobs ?? {})) {
         const text = JSON.stringify([job["runs-on"], job["strategy"]])
-        if (/instabox/.test(text) && !text.includes(TRUSTED_EVENT) && !/needs\.ci-mode\.outputs\./.test(text))
+        if (/instabox/.test(text) && !text.includes(RELEASE_CI) && !/needs\.ci-mode\.outputs\./.test(text))
           offenders.push(`${file}/${name}`)
       }
       for (const [key, expression] of Object.entries(workflow.jobs?.["ci-mode"]?.["outputs"] ?? {}))
         if (/_runner$/.test(key) && /instabox-(?:small|medium|large)/.test(String(expression)))
-          if (!String(expression).includes(TRUSTED_EVENT)) offenders.push(`${file}/ci-mode.outputs.${key}`)
+          if (!String(expression).includes(RELEASE_CI)) offenders.push(`${file}/ci-mode.outputs.${key}`)
     }
     expect(offenders).toEqual([])
   })
@@ -603,10 +702,9 @@ describe("key placement (#16412, #16569)", () => {
       "runs-on": `\${{ github.repository == 'code-yeongyu/oh-my-openagent' && 'instabox-large' || 'ubuntu-26.04' }}`,
     }
     const strict = { "runs-on": `\${{ ${TRUSTED_EVENT} && 'instabox-large' || 'ubuntu-26.04' }}` }
-    const fork = events("pull_request").find((event) => !event.trusted)
-    if (fork === undefined) throw new Error("no fork event")
-    expect(resolve(workflow, loose, fork.github, false)).toEqual(["instabox-large"])
-    expect(resolve(workflow, strict, fork.github, false)).toEqual(["ubuntu-26.04"])
+    const fork = pr(FORK, "someone")
+    expect(resolve(workflow, loose, fork, false)).toEqual(["instabox-large"])
+    expect(resolve(workflow, strict, fork, false)).toEqual(["ubuntu-26.04"])
   })
 })
 
@@ -673,9 +771,14 @@ describe("macOS and Windows runner switches (#16412, #16742)", () => {
     ["instabox-macos", ["macos-combined-1", "macos-combined-2", "macos-combined-3", "native-binary-parity"]],
     ["blacksmith-6vcpu-macos-15", ["macos-combined-1", "native-binary-parity"]],
   ] as const)(
-    "#given OMO_MACOS_RUNNER=%s #then ci.yml's macOS legs take it for a push and for our own pull request",
+    "#given OMO_MACOS_RUNNER=%s #then ci.yml's macOS legs honor the team PR switch and keep pushes off InstaBox",
     (label, jobs) => {
-      for (const github of [push, ownPr, agentPr])
+      for (const name of jobs) {
+        const labels = labelsOfJob(name, push, { OMO_MACOS_RUNNER: label })
+        if (label === "instabox-macos") expect(labels).not.toContain(label)
+        else expect(labels).toContain(label)
+      }
+      for (const github of [ownPr, agentPr])
         for (const name of jobs) expect(labelsOfJob(name, github, { OMO_MACOS_RUNNER: label })).toContain(label)
     },
   )
@@ -697,7 +800,7 @@ describe("macOS and Windows runner switches (#16412, #16742)", () => {
   })
 
   test("#given instabox-macos #then a re-run (run_attempt > 1) routes macOS to hosted, and a Blacksmith label stays", () => {
-    const rerun = { ...push, run_attempt: "2" }
+    const rerun = { ...ownPr, run_attempt: "2" }
     expect(labelsOfJob("macos-combined-1", rerun, { OMO_MACOS_RUNNER: "instabox-macos" })).toEqual(["macos-latest"])
     expect(labelsOfJob("native-binary-parity", rerun, { OMO_MACOS_RUNNER: "instabox-macos" })).toContain("macos-15")
     expect(labelsOfJob("macos-combined-1", rerun, { OMO_MACOS_RUNNER: "blacksmith-6vcpu-macos-15" })).toEqual([
