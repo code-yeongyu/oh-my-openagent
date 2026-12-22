@@ -150,10 +150,11 @@ export function parseAxSnapshot(value: unknown, textField = "text"): AxSnapshot 
   if (!isString(text) || !isNumber(value.nodeCount) || !isBoolean(value.truncated)) return undefined
   const generation = optional(value.generation, isNumber)
   const parent = optional(value.parent, isNumber)
-  const complete = optional(value.complete, isBoolean)
+  // complete is boolean | null; false is valid for partial snapshots, so we check for malformed (non-boolean non-absent)
+  const complete = isAbsent(value.complete) ? null : isBoolean(value.complete) ? value.complete : undefined
   const nodesObserved = optional(value.nodesObserved, isNumber)
   const cuts = isAbsent(value.cuts) ? [] : parseList(value.cuts, parseCut)
-  if (generation === false || parent === false || complete === false || nodesObserved === false || cuts === undefined) {
+  if (generation === false || parent === false || complete === undefined || nodesObserved === false || cuts === undefined) {
     return undefined
   }
   return {
