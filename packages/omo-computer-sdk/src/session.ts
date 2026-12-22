@@ -244,7 +244,7 @@ export function createComputerSdk(
     batch,
     /** The host compacted the caller's context: no earlier snapshot is a baseline and no earlier ref is usable. */
     contextCompacted: () => context.forget(),
-    /** The caller's turn is over: its app handles are refused from now on. */
-    turnEnded: () => handles.end(),
+    /** The caller's turn is over, or the user changed what it may do: its app handles are refused from now on. */
+    dropApps: () => handles.end(),
   }
 }

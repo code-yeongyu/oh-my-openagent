@@ -84,7 +84,7 @@ test("the turn keeps its handle and the next turn refuses it unsent", async () =
   const { sdk, sent, get } = await session()
   const first = await get("Notes")
   expect(await get("notes")).toMatchObject({ id: first.id, reused: true })
-  sdk.turnEnded()
+  sdk.dropApps()
   const before = sent.length
   for (const step of [type(first.id), observe(first.id)]) {
     await expect(sdk.chain("late", [step])).rejects.toMatchObject({

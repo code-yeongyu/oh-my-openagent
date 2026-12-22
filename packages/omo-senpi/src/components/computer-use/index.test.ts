@@ -219,6 +219,11 @@ function evalScope(overrides: Record<string, unknown> = {}) {
   }
 }
 
+/** The lazily loaded evaluator with a scripted dispatch. */
+function evalRuntime(dispatch: () => Promise<unknown>) {
+  return { dispatch, contextCompacted() {}, dropApps() {}, enginePid: () => undefined, close: async () => {} }
+}
+
 function commandContext() {
   const notices: string[] = []
   return { notices, ctx: { ...hostContext(), ui: { notify: (message: string) => void notices.push(message) } } }
@@ -345,11 +350,7 @@ describe("computer-use component", () => {
     await started
     controller.abort(new Error("revoked while loading"))
     resolveLoad({
-      createComputerUseRuntime: () => ({
-        computerTool: { execute: async () => ({ details: { value: "unexpected" } }) },
-        computerActionsTool: { execute: async () => ({ details: { value: "unexpected" } }) },
-        handle: { onActivationChange() {} },
-      }),
+      createComputerEvalRuntime: () => evalRuntime(async () => "unexpected"),
     })
     await expect(dispatch).rejects.toThrow("revoked while loading")
   })
@@ -380,11 +381,7 @@ describe("computer-use component", () => {
       await started
       controller.abort(new Error(`${resource} revoked while loading`))
       resolveLoad({
-        createComputerUseRuntime: () => ({
-          computerTool: { execute: async () => ({ details: { value: "unexpected" } }) },
-          computerActionsTool: { execute: async () => ({ details: { value: "unexpected" } }) },
-          handle: { onActivationChange() {} },
-        }),
+        createComputerEvalRuntime: () => evalRuntime(async () => "unexpected"),
       })
       await expect(pending).rejects.toThrow(`${resource} revoked while loading`)
     }
@@ -410,11 +407,7 @@ describe("computer-use component", () => {
     await started
     await pi.dispatch("session_start", { type: "session_start", reason: "handoff" }, hostContext())
     resolveLoad({
-      createComputerUseRuntime: () => ({
-        computerTool: { execute: async () => ({ details: { value: "unexpected" } }) },
-        computerActionsTool: { execute: async () => ({ details: { value: "unexpected" } }) },
-        handle: { onActivationChange() {} },
-      }),
+      createComputerEvalRuntime: () => evalRuntime(async () => "unexpected"),
     })
     await expect(pending).rejects.toThrow("host context changed")
   })
@@ -429,13 +422,7 @@ describe("computer-use component", () => {
       pi,
       registrationMode: "eval-binding",
       loadRuntime: async () => ({
-        createComputerUseRuntime: () => ({
-          computerTool: {
-            execute: async () => action,
-          },
-          computerActionsTool: { execute: async () => ({ details: { value: "unexpected" } }) },
-          handle: { onActivationChange() {} },
-        }),
+        createComputerEvalRuntime: () => evalRuntime(async () => action),
       }),
     })
     await pi.dispatch("session_start", { type: "session_start", reason: "startup" }, hostContext())
@@ -444,7 +431,7 @@ describe("computer-use component", () => {
     const scope = evalScope({ lifecycle: { ...evalScope().lifecycle, kernel: controller.signal } })
     const pending = binding.dispatch({ action: "capabilities" }, scope)
     controller.abort(new Error("kernel revoked during execution"))
-    release({ details: { value: "stale" } })
+    release("stale")
     await expect(pending).rejects.toThrow("kernel revoked during execution")
   })
 
@@ -484,16 +471,11 @@ describe("computer-use component", () => {
           }
         },
         loadRuntime: async () => ({
-          createComputerUseRuntime: () => ({
-            computerTool: {
-              execute: async () => {
-                executions += 1
-                return { details: { value: "sent" } }
-              },
-            },
-            computerActionsTool: { execute: async () => ({ details: { value: "unused" } }) },
-            handle: { onActivationChange() {} },
-          }),
+          createComputerEvalRuntime: () =>
+            evalRuntime(async () => {
+              executions += 1
+              return "sent"
+            }),
         }),
       })
       await pi.dispatch("session_start", { type: "session_start", reason: "startup" }, hostContext())
@@ -518,14 +500,8 @@ describe("computer-use component", () => {
           }
         },
         loadRuntime: async () => ({
-          createComputerUseRuntime: () => ({
-            computerTool: {
-              execute: async () =>
-                outcome === "ok" ? { details: { value: "sent" } } : Promise.reject(new Error("sink failed")),
-            },
-            computerActionsTool: { execute: async () => ({ details: { value: "unused" } }) },
-            handle: { onActivationChange() {} },
-          }),
+          createComputerEvalRuntime: () =>
+            evalRuntime(async () => (outcome === "ok" ? "sent" : Promise.reject(new Error("sink failed")))),
         }),
       })
       await pi.dispatch("session_start", { type: "session_start", reason: "startup" }, hostContext())
@@ -543,11 +519,7 @@ describe("computer-use component", () => {
       pi,
       registrationMode: "eval-binding",
       loadRuntime: async () => ({
-        createComputerUseRuntime: () => ({
-          computerTool: { execute: async () => ({ details: { value: { ok: true } } }) },
-          computerActionsTool: { execute: async () => ({ details: { value: {} } }) },
-          handle: { onActivationChange() {} },
-        }),
+        createComputerEvalRuntime: () => evalRuntime(async () => ({ ok: true })),
       }),
     })
     const first = hostContext()

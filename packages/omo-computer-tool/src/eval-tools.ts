@@ -36,7 +36,7 @@ type ToolOptions = Parameters<typeof createComputerSdk>[1] & {
  * A failed call as an answer. An error loses everything but its message and code on the way into a kernel, and the
  * caller needs the receipt of what was already sent. Only typed failures become one; a defect still throws.
  */
-function failedReceipt(error: unknown) {
+export function failedReceipt(error: unknown) {
   if (!(error instanceof Error) || !("code" in error) || typeof error.code !== "string") throw error
   const fields: Fields = { ...error }
   const field = (name: string) => fields[name] ?? null
@@ -86,6 +86,6 @@ export function createComputerTools(
         signal,
       ).catch(failedReceipt),
     contextCompacted: sdk.contextCompacted,
-    turnEnded: sdk.turnEnded,
+    dropApps: sdk.dropApps,
   }
 }
