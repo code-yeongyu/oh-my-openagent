@@ -441,7 +441,7 @@ jobs:
       - name: Upload Windows post-test telemetry
         if: always()
         continue-on-error: true
-        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        uses: actions/upload-artifact@v6
         with:
           name: windows-root-test-telemetry-${{ github.run_id }}-${{ github.run_attempt }}-shard-2${{ matrix.part }}
           path: |
@@ -892,7 +892,7 @@ jobs:
       - name: Upload macOS JUnit reports
         if: always()
         continue-on-error: true
-        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        uses: actions/upload-artifact@v6
         with:
           name: macos-junit-1-${{ github.run_id }}-${{ github.run_attempt }}
           path: ${{ runner.temp }}/junit/*.xml
@@ -966,7 +966,7 @@ jobs:
       - name: Upload macOS JUnit reports
         if: always()
         continue-on-error: true
-        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        uses: actions/upload-artifact@v6
         with:
           name: macos-junit-2-${{ github.run_id }}-${{ github.run_attempt }}
           path: ${{ runner.temp }}/junit/*.xml
@@ -1026,7 +1026,7 @@ jobs:
       - name: Upload macOS JUnit reports
         if: always()
         continue-on-error: true
-        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        uses: actions/upload-artifact@v6
         with:
           name: macos-junit-3-${{ github.run_id }}-${{ github.run_attempt }}
           path: ${{ runner.temp }}/junit/*.xml
@@ -1224,7 +1224,7 @@ jobs:
       - name: Upload Windows post-test telemetry
         if: always()
         continue-on-error: true
-        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        uses: actions/upload-artifact@v6
         with:
           name: windows-root-test-telemetry-${{ github.run_id }}-${{ github.run_attempt }}-shard-1${{ matrix.part }}
           path: |
@@ -1271,7 +1271,7 @@ jobs:
       - name: Upload timed-out git evidence
         if: always()
         continue-on-error: true
-        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        uses: actions/upload-artifact@v6
         with:
           name: windows-git-timeout-evidence-${{ github.run_id }}-${{ github.run_attempt }}-shard-1${{ matrix.part }}
           path: ${{ runner.temp }}/git-timeout-diagnostics
@@ -1723,7 +1723,7 @@ jobs:
       - name: Upload Windows Senpi telemetry
         if: always()
         continue-on-error: true
-        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        uses: actions/upload-artifact@v6
         with:
           name: windows-senpi-compatibility-telemetry-${{ github.run_id }}-${{ github.run_attempt }}-${{ matrix.part }}
           path: |
