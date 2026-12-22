@@ -547,7 +547,7 @@ describe("sidecar parity set", () => {
     })
     expect(relPaths).toContain("native/prebuilds/darwin-arm64/senpi_pty.darwin-arm64.node")
     expect(relPaths).toContain("native/prebuilds/darwin-arm64/senpi_grep.darwin-arm64.node")
-    expect(relPaths.filter((path) => path.startsWith("native/prebuilds/"))).toHaveLength(4)
+    expect(relPaths.filter((path) => path.startsWith("native/prebuilds/"))).toHaveLength(7)
     expect(relPaths).toContain("native/prebuilds/darwin-arm64/senpi-desktop-engine")
     expect(relPaths).toContain("native/prebuilds/darwin-arm64/omo-engine-trust-helper")
   })

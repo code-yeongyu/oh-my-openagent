@@ -40,6 +40,7 @@ import {
   readSenpiPackageJson,
   releaseEngineBuildStamp,
 } from "./engine-build-defines"
+import { computerEnginePayload, stageCompiledComputerEngine } from "./computer-engine-release"
 import { keychainHelperPayload, stageKeychainHelper } from "./release-keychain-helper-target"
 import {
   desktopEngineTarget,
@@ -472,6 +473,7 @@ export function resolveExpectedSidecarRelPaths(target: ReleaseBinaryTarget): str
   if (trustHelper !== null) relPaths.add(trustHelper)
   const gitJobHelper = gitJobHelperTarget(target.target).payload
   if (gitJobHelper !== null) relPaths.add(gitJobHelper)
+  for (const file of computerEnginePayload(target.target)) relPaths.add(file)
   return [...relPaths].sort()
 }
 
@@ -608,6 +610,7 @@ export function stageSidecarPayload(
   if (trustHelper !== null) staged.add(trustHelper)
   const gitJobHelper = stageCompiledGitJobHelper(target.target, stageDir, desktopEngineSourceRoot)
   if (gitJobHelper !== null) staged.add(gitJobHelper)
+  for (const file of stageCompiledComputerEngine(target.target, stageDir, desktopEngineSourceRoot)) staged.add(file)
   const releaseEngineBuild = releaseEngineBuildStamp(omoBinaryEngineStamp(buildInfo, senpiPackageDir))
   writeFileSync(
     join(stageDir, "package.json"),
