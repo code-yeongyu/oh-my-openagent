@@ -43,30 +43,17 @@ export function executableIn(messages: string): string {
 const cargo = async (...args: readonly string[]): Promise<string> =>
   executableIn(await output(["cargo", ...args, "--locked", "--message-format=json"]))
 
-/**
- * The engine built as a test, started as an engine: `exec` keeps its process id, and only its JSON lines pass, because
- * the test harness prints its own beside them.
- */
-export function consentingLauncher(test: string): string {
-  return `#!/bin/bash
-exec '${test}' --ignored --exact --nocapture --test-threads=2 live::serve_with_consent > >(exec grep --line-buffered '^{')
-`
+type Built = Tools & {
+  readonly conformance: string
+  /** examples/open_app, which probes/hosted-macos-app-open.ts drives. */
+  readonly openApp: string
 }
-
-type Built = Tools & { readonly conformance: string }
 
 async function build(scratch: string): Promise<Built> {
   const bin = join(scratch, "bin")
   mkdirSync(bin)
   const at = (name: string): string => join(bin, name)
   copyFileSync(await cargo("build", "-p", "omo-computer-engine"), at("omo-computer-engine"))
-  copyFileSync(
-    await cargo("test", "--no-run", "-p", "omo-computer-engine", "--bin", "omo-computer-engine"),
-    at("omo-computer-engine-test"),
-  )
-  writeFileSync(at("omo-computer-engine-consenting"), consentingLauncher(at("omo-computer-engine-test")), {
-    mode: 0o755,
-  })
   buildNative(bin)
   const examples = ["build", "-p", "omo-computer-backend-macos", "--example"]
   await cargo(...examples, "presence_glide")
@@ -81,11 +68,11 @@ async function build(scratch: string): Promise<Built> {
   await cargo("test", "--no-run", "-p", "omo-computer-backend-macos", "--test", "ax_press_live")
   return {
     bin,
-    shipped: at("omo-computer-engine"),
-    consenting: at("omo-computer-engine-consenting"),
+    engine: at("omo-computer-engine"),
     spacesFixture: at("spaces-fixture"),
     guardFixture: at("guard-fixture"),
     poster: await cargo(...examples, "input_guard_live"),
+    openApp: await cargo(...examples, "open_app"),
     sentinel: await buildHelpers(scratch),
     conformance: conformance.trim(),
   }
@@ -110,7 +97,8 @@ function commandsOf(built: Built, tools: string, scratch: string): Readonly<Reco
     "shipped-engine-input": engine("shipped-engine-input"),
     "background-click": engine("background-click"),
     "background-click-off-space": engine("background-click-off-space"),
-    "background-open": engine("background-open"),
+    "background-open": [bun, join(PROBES, "hosted-macos-app-open.ts"), built.openApp],
+    "engine-press": engine("engine-press"),
     "ax-press-off-space": [
       bun,
       join(PROBES, "hosted-macos-ax-press.ts"),
@@ -126,6 +114,7 @@ function commandsOf(built: Built, tools: string, scratch: string): Readonly<Reco
     "lease-escape": engine("lease-escape"),
     "lease-user-key": engine("lease-user-key"),
     "lease-border": engine("lease-border"),
+    "lease-cursor": engine("lease-cursor"),
     "input-guard": [built.poster, "run", built.guardFixture],
     "cursor-glide": engine("cursor-glide"),
   }

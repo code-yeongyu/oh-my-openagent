@@ -23,7 +23,7 @@ describe("the macOS live set's count", () => {
   test("a whole run prints one SET line that keeps owed legs apart from passes", () => {
     const { lines, exitCode } = count(receipts())
     expect(lines.filter((line) => line.startsWith("SET "))).toEqual([
-      "SET macos-26 pass=11 fail=0 blocked=0 degraded=0 owed=6 hostLoad=1.5 cores=3 p99Ms=900",
+      "SET macos-26 pass=15 fail=0 blocked=0 degraded=0 owed=3 hostLoad=1.5 cores=3 p99Ms=900",
     ])
     expect(exitCode).toBe(0)
   })

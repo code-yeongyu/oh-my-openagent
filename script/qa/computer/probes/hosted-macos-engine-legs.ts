@@ -8,17 +8,16 @@
 import { mkdtempSync, readFileSync, rmSync } from "node:fs"
 import { tmpdir } from "node:os"
 import { join } from "node:path"
+import { z } from "zod"
 
-import { consentVariables } from "../pool/macos-owed-sources.ts"
 import { ConsoleLostError, OffConsoleError } from "../sentinel/console.ts"
 import { leaseEvidence } from "../sentinel/lease-evidence.ts"
 import type { MacSession } from "../sentinel/macos/session.ts"
 import { withSentinel } from "../sentinel/with-sentinel.ts"
-import { KEY_A, KEY_ESCAPE, leaseBorder, leaseEndedBy, leaseReturn } from "./hosted-macos-engine-leases.ts"
+import { KEY_A, KEY_ESCAPE, leaseBorder, leaseCursor, leaseEndedBy, leaseReturn } from "./hosted-macos-engine-leases.ts"
 import {
   aim,
   bytesOf,
-  CRATES,
   deliver,
   fact,
   type Fixture,
@@ -27,15 +26,19 @@ import {
   idle,
   onDesktop,
   pixelsSchema,
+  refOf,
   send,
   spacesFixture,
   type Tools,
   toolsSchema,
   WINDOW_MS,
   windowOf,
+  withConsent,
   withEngine,
 } from "./hosted-macos-engine-rig.ts"
 import { unsupportedHostReason } from "./hosted-macos-live-ledger.ts"
+
+const treeSchema = z.object({ tree: z.string() })
 
 /** Runs `act` under the sentinel, then prints the refusal it got and what the fixture counted. */
 async function refusal(
@@ -56,8 +59,8 @@ async function offSpaceCapture(tools: Tools, fixture: Fixture): Promise<void> {
     const { result, events } = await withSentinel(
       leg,
       async () => {
-        const window = await withEngine(tools.shipped, "object", (engine) => windowOf(engine, fixture.pid))
-        const frame = await withEngine(tools.shipped, "null", (engine) => engine.call("capture", { target: window.id }))
+        const window = await withEngine(tools.engine, "object", (engine) => windowOf(engine, fixture.pid))
+        const frame = await withEngine(tools.engine, "null", (engine) => engine.call("capture", { target: window.id }))
         return { placement: window.placement, colour: fixtureColour(bytesOf(frame)) }
       },
       { session, windowMs: WINDOW_MS },
@@ -71,7 +74,7 @@ async function captureHelper(tools: Tools): Promise<void> {
   await onDesktop(tools, undefined, "same", async (session) => {
     const { result } = await withSentinel(
       "capture-helper",
-      () => withEngine(tools.shipped, "null", (engine) => engine.call("capture", { target: "desktop" })),
+      () => withEngine(tools.engine, "null", (engine) => engine.call("capture", { target: "desktop" })),
       { session, windowMs: WINDOW_MS },
     )
     const { width, height } = pixelsSchema.parse(result)
@@ -79,28 +82,54 @@ async function captureHelper(tools: Tools): Promise<void> {
   })
 }
 
+/** A click on another Space, which the engine has to refuse although the user allows input. */
 async function refusedClick(
   leg: string,
   tools: Tools,
   fixture: Fixture,
-  from: { readonly engine: string; readonly space: "same" | "other"; readonly delivery: "background" | "foreground" },
+  delivery: "background" | "foreground",
 ): Promise<void> {
-  await onDesktop(tools, fixture, from.space, (session) =>
-    refusal(leg, session, fixture, from.delivery === "background" ? "typing" : "idle", () =>
-      withEngine(from.engine, "object", async (engine) => {
-        if (from.delivery === "foreground") await engine.call("control.grant", { reason: "live leg" })
-        return send(session, engine, "click", await aim(engine, fixture.pid, from.delivery))
+  await onDesktop(tools, fixture, "other", (session) =>
+    refusal(leg, session, fixture, delivery === "background" ? "typing" : "idle", () =>
+      withConsent(tools.engine, async (engine) => {
+        if (delivery === "foreground") await engine.call("control.grant", { reason: "live leg" })
+        return send(session, engine, "click", await aim(engine, fixture.pid, delivery))
       }),
     ),
   )
 }
 
-async function backgroundOpen(tools: Tools, fixture: Fixture): Promise<void> {
+/** The same click three times: without a consent file, with one, and after the user took the permission back. */
+async function shippedEngineInput(tools: Tools, fixture: Fixture): Promise<void> {
+  const leg = "shipped-engine-input"
+  await onDesktop(tools, fixture, "same", async (session) => {
+    const { result } = await withSentinel(
+      leg,
+      async () => {
+        const click = async (engine: Parameters<typeof send>[1]): Promise<string | null> =>
+          send(session, engine, "click", await aim(engine, fixture.pid, "background"))
+        const without = await withEngine(tools.engine, "object", click)
+        return withConsent(tools.engine, async (engine, withdraw) => {
+          const given = await click(engine)
+          await withdraw()
+          return { without, given, withdrawn: await click(engine) }
+        })
+      },
+      { session, windowMs: WINDOW_MS },
+    )
+    fact(leg, { ...result, toggles: fixture.toggles() })
+  })
+}
+
+/** The fixture's checkbox, pressed through accessibility by its ref. */
+async function enginePress(tools: Tools, fixture: Fixture): Promise<void> {
   await onDesktop(tools, fixture, "same", (session) =>
-    refusal("background-open", session, fixture, "typing", () =>
-      withEngine(tools.shipped, "object", (engine) =>
-        send(session, engine, "apps.open", { target: "com.apple.TextEdit" }),
-      ),
+    refusal("engine-press", session, fixture, "typing", () =>
+      withConsent(tools.engine, async (engine) => {
+        const { id } = await windowOf(engine, fixture.pid)
+        const { tree } = treeSchema.parse(await engine.call("observe", { target: id }))
+        return send(session, engine, "ax.perform", { ref: refOf(tree, "checkbox"), action: "press" })
+      }),
     ),
   )
 }
@@ -110,7 +139,7 @@ async function backgroundClick(tools: Tools, fixture: Fixture): Promise<void> {
     await withSentinel(
       "background-click",
       () =>
-        withEngine(tools.consenting, "object", async (engine) =>
+        withConsent(tools.engine, async (engine) =>
           deliver(session, engine, await aim(engine, fixture.pid, "background")),
         ),
       { session, windowMs: WINDOW_MS },
@@ -159,34 +188,20 @@ const onFixture =
 const ENGINE_LEGS: Readonly<Record<string, Leg>> = {
   "off-space-capture": onFixture(spacesFixture, offSpaceCapture),
   "capture-helper": captureHelper,
-  "shipped-engine-input": onFixture(spacesFixture, (tools, fixture) => {
-    fact("shipped-engine-consent", { variables: consentVariables(CRATES) })
-    return refusedClick("shipped-engine-input", tools, fixture, {
-      engine: tools.shipped,
-      space: "same",
-      delivery: "background",
-    })
-  }),
+  "shipped-engine-input": onFixture(spacesFixture, shippedEngineInput),
   "background-click": onFixture(spacesFixture, backgroundClick),
   "background-click-off-space": onFixture(spacesFixture, (tools, fixture) =>
-    refusedClick("background-click-off-space", tools, fixture, {
-      engine: tools.consenting,
-      space: "other",
-      delivery: "background",
-    }),
+    refusedClick("background-click-off-space", tools, fixture, "background"),
   ),
-  "background-open": onFixture(spacesFixture, backgroundOpen),
+  "engine-press": onFixture(spacesFixture, enginePress),
   "lease-return": onFixture(spacesFixture, leaseReturn),
   "lease-space-visit": onFixture(spacesFixture, (tools, fixture) =>
-    refusedClick("lease-space-visit", tools, fixture, {
-      engine: tools.consenting,
-      space: "other",
-      delivery: "foreground",
-    }),
+    refusedClick("lease-space-visit", tools, fixture, "foreground"),
   ),
   "lease-escape": onFixture(guardFixture, (tools, fixture) => leaseEndedBy("lease-escape", KEY_ESCAPE, tools, fixture)),
   "lease-user-key": onFixture(guardFixture, (tools, fixture) => leaseEndedBy("lease-user-key", KEY_A, tools, fixture)),
   "lease-border": leaseBorder,
+  "lease-cursor": onFixture(spacesFixture, leaseCursor),
   "cursor-glide": cursorGlide,
 }
 

@@ -114,7 +114,65 @@ describe("what a recorded run has to show", () => {
       "null",
       "expected the refusal SpaceUnsupported, got a delivery: this runner carries the leg",
     ],
-    ["another refusal", "background-open", '"-32601"', '"Internal"', "expected the refusal -32601, got Internal"],
+    [
+      "another refusal",
+      "background-click-off-space",
+      '"BackgroundUnavailable"',
+      '"Internal"',
+      "expected the refusal BackgroundUnavailable, got Internal",
+    ],
+    [
+      "an engine that clicks without consent",
+      "shipped-engine-input",
+      '"without":"StopPathUnavailable"',
+      '"without":null',
+      "without a consent file the click was answered as sent, not StopPathUnavailable",
+    ],
+    [
+      "an engine that refuses although the user allows it",
+      "shipped-engine-input",
+      '"given":null',
+      '"given":"StopPathUnavailable"',
+      "with consent the click was answered StopPathUnavailable, not as sent",
+    ],
+    [
+      "an engine that clicks after the withdrawal",
+      "shipped-engine-input",
+      '"withdrawn":"ControlRequired"',
+      '"withdrawn":null',
+      "after the withdrawal the click was answered as sent, not ControlRequired",
+    ],
+    [
+      "a click that did not arrive",
+      "shipped-engine-input",
+      '"toggles":1',
+      '"toggles":0',
+      "the fixture counted 0 clicks, not one",
+    ],
+    [
+      "an application that came forward",
+      "background-open",
+      "LEG launch-background PASS",
+      "LEG launch-background FAIL",
+      "LEG launch-background FAIL origin=100 target=200",
+    ],
+    [
+      "an open without its control",
+      "background-open",
+      "LEG activating-control",
+      "NOTHING",
+      "0 results of activating-control, not one",
+    ],
+    ["a refused press", "engine-press", "null", '"AxUnsupported"', "the press was refused: AxUnsupported"],
+    ["a press that did nothing", "engine-press", '"toggles":1', '"toggles":0', "the fixture counted 0 clicks, not one"],
+    [
+      "a click without a mark",
+      "lease-cursor",
+      '"during":62',
+      '"during":21',
+      "the click added 19 cursor pixels around it",
+    ],
+    ["a mark that stays", "lease-cursor", '"after":2', '"after":22', "20 cursor pixels stayed after the work"],
     [
       "a refusal that sent something",
       "background-click-off-space",
@@ -142,17 +200,6 @@ describe("what a recorded run has to show", () => {
     })
   })
 
-  test("a consent the engine can be handed, or a mark that reaches the overlay, ends an owed state", () => {
-    expect(
-      failures(said("shipped-engine-input", '"variables":[]', '"variables":["OMO_COMPUTER_CONSENT_FILE"]')),
-    ).toEqual({
-      "shipped-engine-input": "the engine takes a consent now, through OMO_COMPUTER_CONSENT_FILE",
-    })
-    expect(failures(said("lease-border", '"senders":[]', '"senders":["engine/src/feed.rs:7"]'))).toEqual({
-      "lease-cursor": "the overlay gets cursor marks now, from engine/src/feed.rs:7",
-    })
-  })
-
   test("a cadence the runner could judge is no longer owed", () => {
     expect(failures(said("cursor-glide", "UNMEASURED", "CONFIRMS"))).toEqual({
       "cursor-cadence": "glide-cadence reads CONFIRMS",
@@ -165,7 +212,7 @@ describe("what a recorded run has to show", () => {
     "shipped-engine-input",
     "background-click",
     "background-click-off-space",
-    "background-open",
+    "engine-press",
     "ax-press-off-space",
     "lease-space-visit",
     "cursor-glide",
@@ -229,8 +276,8 @@ describe("counting both images", () => {
   test("two whole runs print one SET line each and pass", () => {
     const { exitCode, sets } = count([...greenRecords("macos-15"), ...greenRecords("macos-26")])
     expect(sets.map((line) => line.split(" ").slice(0, 4).join(" "))).toEqual([
-      "SET macos-15 pass=11 fail=0",
-      "SET macos-26 pass=11 fail=0",
+      "SET macos-15 pass=15 fail=0",
+      "SET macos-26 pass=15 fail=0",
     ])
     expect(exitCode).toBe(0)
   })
@@ -254,7 +301,7 @@ describe("counting both images", () => {
   test("a load nobody read is degraded, never green", () => {
     const blind = [...greenRecords("macos-15"), ...greenRecords("macos-26")].map((record) => ({ ...record, load: [] }))
     const { exitCode, sets } = count(blind)
-    expect(sets[0]).toStartWith("SET macos-15 pass=0 fail=0 blocked=0 degraded=11")
+    expect(sets[0]).toStartWith("SET macos-15 pass=0 fail=0 blocked=0 degraded=15")
     expect(exitCode).toBe(3)
   })
 })

@@ -66,6 +66,7 @@ const LEGS = {
 } as const satisfies Record<string, readonly Judge[]>
 
 export type LegName = keyof typeof LEGS
+export const APP_OPEN_LEGS: readonly string[] = Object.keys(LEGS)
 
 export function judge(name: LegName, leg: Leg): Verdict {
   if (leg.after.length !== SAMPLES_AFTER) {

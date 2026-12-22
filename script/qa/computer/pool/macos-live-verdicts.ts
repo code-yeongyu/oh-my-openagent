@@ -5,6 +5,7 @@ import { z } from "zod"
 import { catalogFor, cellId } from "../conformance/catalog.ts"
 import { buildReport } from "../conformance/report.ts"
 import { RUN_SCHEMA, runFileSchema } from "../conformance/vocabulary.ts"
+import { APP_OPEN_LEGS } from "../probes/hosted-macos-app-open-rule.ts"
 import { LEDGER_HEADER, parseLedger } from "../probes/hosted-macos-live-ledger.ts"
 
 export type Judge = (transcript: string) => string | undefined
@@ -15,6 +16,7 @@ const LEASE_OVER_MS = 500
 const FIXTURE_COLOUR = 0.8
 /** A border around the smallest hosted display is thousands of pixels; the cursor mark is about sixty. */
 const BORDER_PIXELS = 500
+const MARK_PIXELS = 20
 
 const linesOf = (transcript: string): string[] => transcript.split(/\r?\n/)
 
@@ -86,8 +88,35 @@ export const displayFrame = fact(
   ({ width, height }) => (width > 0 && height > 0 ? undefined : `the display frame is ${width}x${height}`),
 )
 
-export const oneClick = fact("background-click", z.object({ toggles: z.number() }), ({ toggles }) =>
-  toggles === 1 ? undefined : `the fixture counted ${toggles} clicks, not one`,
+export const oneClick = fact("background-click", z.object({ toggles: z.number() }), ({ toggles }) => counted(toggles))
+
+const counted = (toggles: number): string | undefined =>
+  toggles === 1 ? undefined : `the fixture counted ${toggles} clicks, not one`
+
+const answered = (what: string, expected: string | null, got: string | null): string | undefined =>
+  got === expected ? undefined : `${what} the click was answered ${got ?? "as sent"}, not ${expected ?? "as sent"}`
+
+/** Only the click between the user's yes and their no arrived. */
+export const consentDecides = fact(
+  "shipped-engine-input",
+  z.object({
+    without: z.string().nullable(),
+    given: z.string().nullable(),
+    withdrawn: z.string().nullable(),
+    toggles: z.number(),
+  }),
+  ({ without, given, withdrawn, toggles }) =>
+    answered("without a consent file", "StopPathUnavailable", without) ??
+    answered("with consent", null, given) ??
+    answered("after the withdrawal", "ControlRequired", withdrawn) ??
+    counted(toggles),
+)
+
+/** The engine pressed the checkbox itself, once. */
+export const enginePress = fact(
+  "engine-press",
+  z.object({ refused: z.string().nullable(), toggles: z.number() }),
+  ({ refused, toggles }) => (refused === null ? counted(toggles) : `the press was refused: ${refused}`),
 )
 
 /** The engine refused with `code`, and the fixture received nothing. */
@@ -115,17 +144,14 @@ export const leaseBorder = fact(
   },
 )
 
-/** No launch variable could hand the engine a consent at this commit (macos-owed-sources.ts). */
-export const noConsentPath = fact(
-  "shipped-engine-consent",
-  z.object({ variables: z.array(z.string()) }),
-  ({ variables }) =>
-    variables.length === 0 ? undefined : `the engine takes a consent now, through ${variables.join(", ")}`,
-)
-
-/** Nothing that ships sent the overlay a mark at this commit (macos-owed-sources.ts). */
-export const noMarkSent = fact("lease-cursor", z.object({ senders: z.array(z.string()) }), ({ senders }) =>
-  senders.length === 0 ? undefined : `the overlay gets cursor marks now, from ${senders.join(", ")}`,
+/** The cursor's mark stood where the agent clicked, and went with the end of the work. */
+export const leaseCursor = fact(
+  "lease-cursor",
+  z.object({ before: z.number(), during: z.number(), after: z.number() }),
+  ({ before, during, after }) => {
+    if (during - before < MARK_PIXELS) return `the click added ${during - before} cursor pixels around it`
+    return after - before < MARK_PIXELS ? undefined : `${after - before} cursor pixels stayed after the work`
+  },
 )
 
 const LEASED_CELL = "macos/aqua/native/click/px/foreground"
@@ -184,20 +210,28 @@ export const guardRows: Judge = (transcript) => {
   return undefined
 }
 
-/** Both acts of probes/hosted-macos-ax-press.ts: the press arrives, and without the token step it cannot. */
-export const offSpacePress: Judge = (transcript) => {
-  for (const act of ["ax-press-off-space-no-token", "ax-press-off-space"]) {
-    const found = only(
-      linesOf(transcript).filter((line) => line.startsWith(`LEG ${act} `)),
-      `results of ${act}`,
-    )
-    if ("problem" in found) return found.problem
-    if (!found.line.startsWith(`LEG ${act} PASS `)) return found.line
-    const disturbed = undisturbed(act)(transcript)
-    if (disturbed !== undefined) return disturbed
+/** Every named act of a driver that judges itself printed one LEG line, and it passed. */
+const passed =
+  (acts: readonly string[]): Judge =>
+  (transcript) => {
+    for (const act of acts) {
+      const found = only(
+        linesOf(transcript).filter((line) => line.startsWith(`LEG ${act} `)),
+        `results of ${act}`,
+      )
+      if ("problem" in found) return found.problem
+      if (!found.line.startsWith(`LEG ${act} PASS `)) return found.line
+    }
+    return undefined
   }
-  return undefined
-}
+
+const PRESSES = ["ax-press-off-space-no-token", "ax-press-off-space"]
+
+/** Both acts of probes/hosted-macos-ax-press.ts: the press arrives, and without the token step it cannot. */
+export const offSpacePress: Judge = all(...PRESSES.flatMap((act) => [passed([act]), undisturbed(act)]))
+
+/** Every act of probes/hosted-macos-app-open.ts, its activating control included. */
+export const backgroundOpen: Judge = passed(APP_OPEN_LEGS)
 
 const GLIDE_ROWS = ["panel-properties", "glide-frames", "glide-cadence", "glide-stills"] as const
 type GlideRow = (typeof GLIDE_ROWS)[number]

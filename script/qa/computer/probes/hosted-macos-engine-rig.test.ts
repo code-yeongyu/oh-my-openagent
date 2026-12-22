@@ -2,8 +2,8 @@ import { describe, expect, test } from "bun:test"
 import { deflateSync } from "node:zlib"
 
 import type { Engine, Json, JsonObject } from "../linux/lib/engine.ts"
-import { borderInk } from "./hosted-macos-engine-leases.ts"
-import { aim, fixtureColour } from "./hosted-macos-engine-rig.ts"
+import { borderInk, inkNear } from "./hosted-macos-engine-leases.ts"
+import { aim, fixtureColour, refOf } from "./hosted-macos-engine-rig.ts"
 
 /** An engine that answers from `replies` and refuses anything else. */
 function engine(replies: Readonly<Record<string, Json>>) {
@@ -68,6 +68,20 @@ test("the share of a frame in the fixture's orange leaves white, red and transpa
       ]),
     ),
   ).toBe(0)
+})
+
+test("an element is named by its role, and never guessed between two", () => {
+  const line = (role: string, ref: string): string => `  - ${role} "Count" [ref=${ref}] (enabled)`
+  const tree = ['- window "Spaces" [ref=s1:e1] app=fixture', line("checkbox", "s1:e2"), line("button", "s1:e3")]
+  expect(refOf(tree.join("\n"), "checkbox")).toBe("s1:e2")
+  expect(() => refOf([...tree, line("checkbox", "s1:e4")].join("\n"), "checkbox")).toThrow("2 elements")
+  expect(() => refOf(tree.join("\n"), "slider")).toThrow("0 elements")
+})
+
+test("only ink around the click counts, and a row's end is not next to the next row's start", () => {
+  const spot = { x: 98, y: 50, radius: 3, width: 100 }
+  const at = (x: number, y: number): number => y * spot.width + x
+  expect(inkNear([at(98, 50), at(96, 52), at(94, 50), at(0, 51), at(98, 54)], spot)).toBe(2)
 })
 
 test("the border is counted in the colour that grew most while the lease was held", () => {

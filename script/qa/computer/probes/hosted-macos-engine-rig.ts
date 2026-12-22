@@ -1,12 +1,15 @@
-// The desktop and the engines the hosted macOS engine legs run on: fixture windows, a sentinel session around them, and
-// the engine's JSON-RPC with OMO_COMPUTER_BACKEND=macos. Two engines exist: the shipped binary, which reads no consent and
-// so admits no input, and the same engine built as a test that is handed a consent view
-// (crates/omo-computer-engine/src/live.rs).
+// The desktop and the engine the hosted macOS engine legs run on: fixture windows, a sentinel session around them, and
+// the shipped engine's JSON-RPC with OMO_COMPUTER_BACKEND=macos. The engine admits input because it is launched with a
+// consent file, written by the host's own writer.
 
 import { readFileSync } from "node:fs"
 import { join } from "node:path"
 import { z } from "zod"
 
+import {
+  type ConsentHandover,
+  handOverConsent,
+} from "../../../../packages/omo-senpi/src/components/computer-use/consent-file.ts"
 import { Engine, type Json, type JsonObject } from "../linux/lib/engine.ts"
 import { decodePng } from "../linux/lib/png.ts"
 import { Helper } from "../sentinel/macos/helper.ts"
@@ -16,17 +19,14 @@ import { until } from "./hosted-macos-live-host.ts"
 
 // The sentinel's slowest hosted detector (a dropped keystroke, about 1,010 ms) needs 1.5 times its latency.
 export const WINDOW_MS = 3_000
-/** The Rust sources of the commit under test. */
-export const CRATES = join(import.meta.dir, "../../../../crates")
 const FIXTURE_READY_MS = 30_000
 /** The Spaces fixture's checkbox, from the window's lower left corner in points. */
 const CHECKBOX = { x: 50, y: 120 }
 
 export const toolsSchema = z.object({
-  /** Holds both engines, their two helpers and the display observer. */
+  /** Holds the engine, its two helpers and the display observer. */
   bin: z.string(),
-  shipped: z.string(),
-  consenting: z.string(),
+  engine: z.string(),
   spacesFixture: z.string(),
   guardFixture: z.string(),
   /** examples/input_guard_live, whose `post` is the second process that acts as the user. */
@@ -125,17 +125,38 @@ export async function onDesktop(
   for (const receipt of await session.close()) console.log(receipt)
 }
 
+const decisions = (exec: "allow" | "deny") =>
+  ({ settings: { enabled: true }, permissions: { read: "allow", exec } }) as const
+
+/** Runs `work` on an engine that is launched with `consent`, or with none and so for reading only. */
 export async function withEngine<T>(
   binary: string,
   mode: "object" | "null",
   work: (engine: Engine) => Promise<T>,
+  consent?: ConsentHandover,
 ): Promise<T> {
-  const engine = new Engine(binary, { ...process.env, OMO_COMPUTER_BACKEND: "macos" })
+  const engine = new Engine(binary, { ...process.env, OMO_COMPUTER_BACKEND: "macos", ...consent?.env })
   try {
-    await engine.open("host-relay", mode)
+    // Without a consent the engine knows no stop key and refuses to arm one. It still reads.
+    await engine.open(consent === undefined ? "none" : "host-relay", mode)
     return await work(engine)
   } finally {
     await engine.close()
+  }
+}
+
+/** The same for a user who allows input. `withdraw` takes that back while the engine runs. */
+export async function withConsent<T>(
+  binary: string,
+  work: (engine: Engine, withdraw: () => Promise<void>) => Promise<T>,
+): Promise<T> {
+  const consent = await handOverConsent(decisions("allow"))
+  try {
+    if (consent.failure !== undefined) throw consent.failure
+    const withdraw = (): Promise<void> => consent.update(decisions("deny"))
+    return await withEngine(binary, "object", (engine) => work(engine, withdraw), consent)
+  } finally {
+    await consent.remove()
   }
 }
 
@@ -159,21 +180,36 @@ export async function windowOf(engine: Pick<Engine, "call">, pid: number): Promi
   return window
 }
 
-/** A click on the point `CHECKBOX` of the window, in the space of a frame taken now. Nothing is sent here. */
+type PointIn = { readonly x: number; readonly y: number }
+
+/** A click on `at` in the window, in the space of a frame taken now. Nothing is sent here. */
 export async function aim(
   engine: Pick<Engine, "call">,
   pid: number,
   delivery: "background" | "foreground",
+  at: PointIn = CHECKBOX,
 ): Promise<JsonObject> {
   const { id, bounds } = await windowOf(engine, pid)
   const frame = framesSchema.parse(await engine.call("capture", { target: id }))
   return {
     target: id,
-    x: (CHECKBOX.x * frame.coordinateWidth) / bounds.width,
-    y: ((bounds.height - CHECKBOX.y) * frame.coordinateHeight) / bounds.height,
+    x: (at.x * frame.coordinateWidth) / bounds.width,
+    y: ((bounds.height - at.y) * frame.coordinateHeight) / bounds.height,
     frameId: frame.frameId,
     delivery,
   }
+}
+
+/** The ref of the only line of an observed tree whose role is `role`. */
+export function refOf(tree: string, role: string): string {
+  const refs = tree.split("\n").flatMap((line) => {
+    const [, found, ref] = /^\s*- (\S+).*?\[ref=([^\]]+)\]/.exec(line) ?? []
+    return found === role && ref !== undefined ? [ref] : []
+  })
+  const [ref, ...more] = refs
+  if (ref === undefined || more.length > 0)
+    throw new Error(`${refs.length} elements of the role ${role}, not one:\n${tree}`)
+  return ref
 }
 
 /** The share of a frame in the Spaces fixture's orange, by the rule of tests/space_placement_live.rs. */

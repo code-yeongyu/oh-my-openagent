@@ -1,3 +1,4 @@
+import { APP_OPEN_LEGS } from "../probes/hosted-macos-app-open-rule.ts"
 import { LEDGER_HEADER } from "../probes/hosted-macos-live-ledger.ts"
 import type { RecordedRun } from "./macos-live-records.ts"
 import { type Image, RUNS, type RunName, SELF_TEST } from "./macos-live-set.ts"
@@ -63,12 +64,13 @@ const TRANSCRIPTS: Readonly<Record<RunName, readonly string[]>> = {
   ],
   "capture-helper": [`FACT capture-helper ${JSON.stringify({ width: 1024, height: 768 })}`, clean("capture-helper")],
   "shipped-engine-input": [
-    'FACT shipped-engine-consent {"variables":[]}',
-    ...refusal("shipped-engine-input", "StopPathUnavailable"),
+    `FACT shipped-engine-input ${JSON.stringify({ without: "StopPathUnavailable", given: null, withdrawn: "ControlRequired", toggles: 1 })}`,
+    clean("shipped-engine-input"),
   ],
   "background-click": ['FACT background-click {"toggles":1}', clean("background-click")],
   "background-click-off-space": refusal("background-click-off-space", "BackgroundUnavailable"),
-  "background-open": refusal("background-open", "-32601"),
+  "background-open": APP_OPEN_LEGS.map((act) => `LEG ${act} PASS origin=100 target=200`),
+  "engine-press": ['FACT engine-press {"refused":null,"toggles":1}', clean("engine-press")],
   "ax-press-off-space": ["ax-press-off-space-no-token", "ax-press-off-space"].flatMap((act) => [
     clean(act),
     `LEG ${act} PASS pressCount=0->1 act=0`,
@@ -80,10 +82,8 @@ const TRANSCRIPTS: Readonly<Record<RunName, readonly string[]>> = {
   "lease-space-visit": refusal("lease-space-visit", "SpaceUnsupported"),
   "lease-escape": ended("lease-escape"),
   "lease-user-key": ended("lease-user-key"),
-  "lease-border": [
-    'FACT lease-cursor {"senders":[]}',
-    `FACT lease-border ${JSON.stringify({ before: 10, during: 9_000, after: 10, fronts: ["user"] })}`,
-  ],
+  "lease-border": [`FACT lease-border ${JSON.stringify({ before: 10, during: 9_000, after: 10, fronts: ["user"] })}`],
+  "lease-cursor": ['FACT lease-cursor {"before":2,"during":62,"after":2}'],
   "input-guard": [
     guardRow("unguarded-control", "key_ms=9.0"),
     guardRow("lease-yields-to-key", "ended_ms=102.2"),

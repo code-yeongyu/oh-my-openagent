@@ -10,10 +10,11 @@ on:
     branches: [master, dev]
     paths:
       - ".github/workflows/computer-live-macos-legs.yml"
-      - "crates/omo-computer-engine/src/live.rs"
+      - "packages/omo-senpi/src/components/computer-use/consent-file.ts"
       - "script/qa/computer/macos.ts"
       - "script/qa/computer/macos-legs*.ts"
       - "script/qa/computer/pool/macos-live-*.ts"
+      - "script/qa/computer/probes/hosted-macos-app-open*.ts"
       - "script/qa/computer/probes/hosted-macos-engine-*.ts"
       - "script/qa/computer/sentinel/lease-evidence*.ts"
 
@@ -47,8 +48,9 @@ jobs:
       - name: Test the runner and the judge
         shell: bash
         run: >-
-          bun test --timeout 20000 ./script/qa/computer/macos-legs.test.ts ./script/qa/computer/pool/macos-live-
-          ./script/qa/computer/probes/hosted-macos-engine- ./script/qa/computer/sentinel/
+          bun test --timeout 20000 script/qa/computer/macos-legs.test.ts script/qa/computer/pool/macos-live-
+          script/qa/computer/probes/hosted-macos-app-open script/qa/computer/probes/hosted-macos-engine-
+          script/qa/computer/sentinel/
       - name: Write job summary
         if: always()
         shell: bash
@@ -62,7 +64,7 @@ jobs:
       matrix:
         os: [macos-15, macos-26]
     runs-on: ${{ matrix.os }}
-    # Each command has its own limit in pool/macos-live-set.ts; together they stay under 75 minutes. The rest is the build.
+    # Each command has its own limit in pool/macos-live-set.ts; together they stay under 90 minutes. The rest is the build.
     timeout-minutes: 120
     env:
       OMO_COMPUTER_QA_SESSION: "1"

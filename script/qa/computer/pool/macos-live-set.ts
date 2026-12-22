@@ -8,16 +8,18 @@ import type { IMAGES } from "../probes/hosted-macos-live-ledger.ts"
 import { receiptLine, type ScenarioReceipt, summarizeSet } from "./live-set.ts"
 import {
   all,
+  backgroundOpen,
   cadenceUnmeasured,
+  consentDecides,
   cursorGlide,
   displayFrame,
+  enginePress,
   guardRows,
   type Judge,
   leaseBorder,
+  leaseCursor,
   leasedCell,
   leaseEnds,
-  noConsentPath,
-  noMarkSent,
   offSpaceCapture,
   offSpacePress,
   oneClick,
@@ -38,13 +40,15 @@ export const RUNS = {
   "shipped-engine-input": { limitMs: 3 * MINUTE_MS, exits: [0] },
   "background-click": { limitMs: 3 * MINUTE_MS, exits: [0] },
   "background-click-off-space": { limitMs: 3 * MINUTE_MS, exits: [0] },
-  "background-open": { limitMs: 3 * MINUTE_MS, exits: [0] },
+  "background-open": { limitMs: 8 * MINUTE_MS, exits: [0] },
+  "engine-press": { limitMs: 3 * MINUTE_MS, exits: [0] },
   "ax-press-off-space": { limitMs: 5 * MINUTE_MS, exits: [0] },
   "lease-return": { limitMs: 3 * MINUTE_MS, exits: [0] },
   "lease-space-visit": { limitMs: 3 * MINUTE_MS, exits: [0] },
   "lease-escape": { limitMs: 3 * MINUTE_MS, exits: [0] },
   "lease-user-key": { limitMs: 3 * MINUTE_MS, exits: [0] },
   "lease-border": { limitMs: 3 * MINUTE_MS, exits: [0] },
+  "lease-cursor": { limitMs: 3 * MINUTE_MS, exits: [0] },
   "input-guard": { limitMs: 5 * MINUTE_MS, exits: [0] },
   "cursor-glide": { limitMs: 10 * MINUTE_MS, exits: [0] },
 } as const satisfies Readonly<Record<string, { readonly limitMs: number; readonly exits: readonly number[] }>>
@@ -90,15 +94,10 @@ export const MACOS_LEGS: readonly MacosLeg[] = [
   },
   {
     leg: "shipped-engine-input",
-    owed: "the shipped engine reads no consent, so it admits no input",
-    sees: {
-      run: "shipped-engine-input",
-      judge: all(
-        noConsentPath,
-        refusedWith("shipped-engine-input", "StopPathUnavailable"),
-        undisturbed("shipped-engine-input"),
-      ),
-    },
+    run: "shipped-engine-input",
+    judge: all(consentDecides, undisturbed("shipped-engine-input")),
+    oracle: "the fixture's own click count around the user's consent, and the sentinel",
+    refusal: "without a consent file, and after it was withdrawn, the same click is refused",
   },
   {
     leg: "background-click",
@@ -112,12 +111,25 @@ export const MACOS_LEGS: readonly MacosLeg[] = [
     "BackgroundUnavailable",
     "the background pointer is refused on another Space until the pid route is confirmed there",
   ),
-  refused("background-open", "-32601", "this commit's engine has no apps.open route"),
+  {
+    leg: "background-open",
+    run: "background-open",
+    judge: backgroundOpen,
+    oracle: "the front application as Launch Services names it to another tool, twelve times after each call",
+    refusal: "an activating open changes the same samples",
+  },
+  {
+    leg: "engine-press",
+    run: "engine-press",
+    judge: all(enginePress, undisturbed("engine-press")),
+    oracle: "the fixture's own count of its checkbox, and the sentinel",
+    refusal: "a refused or repeated press does not count one",
+  },
   {
     leg: "ax-press-off-space",
     run: "ax-press-off-space",
     judge: offSpacePress,
-    oracle: "the fixture's pressCount and the sentinel; through the backend, because the engine has no semantic press",
+    oracle: "the fixture's pressCount and the sentinel; through the backend, whose token step the control takes away",
     refusal: "without the token step the window is not reached",
   },
   {
@@ -150,6 +162,13 @@ export const MACOS_LEGS: readonly MacosLeg[] = [
     refusal: "border pixels that stay after the lease fail",
   },
   {
+    leg: "lease-cursor",
+    run: "lease-cursor",
+    judge: leaseCursor,
+    oracle: "unfiltered display pixels in the session's colour around the click, read outside the engine",
+    refusal: "a click without a mark, or a mark that stays after the work, fails",
+  },
+  {
     leg: "input-guard",
     run: "input-guard",
     judge: guardRows,
@@ -167,11 +186,6 @@ export const MACOS_LEGS: readonly MacosLeg[] = [
     leg: "cursor-cadence",
     owed: "a hosted display delivers about 52 samples a second, too few to judge 60 Hz",
     sees: { run: "cursor-glide", judge: cadenceUnmeasured },
-  },
-  {
-    leg: "lease-cursor",
-    owed: "the engine sends no cursor reports to its overlay yet, so a lease shows only its border",
-    sees: { run: "lease-border", judge: noMarkSent },
   },
 ]
 

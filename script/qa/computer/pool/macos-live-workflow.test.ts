@@ -1,5 +1,5 @@
 import { describe, expect, test } from "bun:test"
-import { readFileSync } from "node:fs"
+import { existsSync, readFileSync } from "node:fs"
 import { join } from "node:path"
 import { z } from "zod"
 
@@ -14,7 +14,8 @@ const jobSchema = z.object({
   strategy: z.object({ matrix: z.object({ os: z.array(z.string()) }) }).optional(),
   steps: z.array(stepSchema),
 })
-const text = readFileSync(join(import.meta.dir, "../../../../.github/workflows/computer-live-macos-legs.yml"), "utf8")
+const ROOT = join(import.meta.dir, "../../../..")
+const text = readFileSync(join(ROOT, ".github/workflows/computer-live-macos-legs.yml"), "utf8")
 const workflow = z
   .object({ on: z.record(z.string(), z.unknown()), permissions: z.unknown(), jobs: z.record(z.string(), jobSchema) })
   .parse(Bun.YAML.parse(text))
@@ -35,6 +36,14 @@ describe("the macOS live legs' workflow", () => {
     expect(uses.filter((step) => !/@[0-9a-f]{40}$/.test(step.uses ?? ""))).toEqual([])
     const checkouts = uses.filter((step) => step.uses?.startsWith("actions/checkout@"))
     expect(checkouts.map((step) => step.with)).toEqual(jobs.map(() => ({ "persist-credentials": false })))
+  })
+
+  test("the judge's tests are named so that Bun runs them all", () => {
+    const command = workflow.jobs["judge-tests"]?.steps.find((step) => step.run?.startsWith("bun test"))?.run ?? ""
+    const names = command.split(/\s+/).filter((word) => word.includes("/"))
+    expect(names.length).toBeGreaterThan(1)
+    // Bun takes `./name` as a path, and skips one that does not exist without a word. Only a bare name is a prefix.
+    expect(names.filter((name) => name.startsWith("./") && !existsSync(join(ROOT, name)))).toEqual([])
   })
 
   test("both images run, with room for every command's own limit", () => {
