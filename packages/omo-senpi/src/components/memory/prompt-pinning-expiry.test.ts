@@ -27,7 +27,12 @@ async function commitExpiring(repo: GitMemoryRepo): Promise<void> {
   await repo.commitWrite(["system/outage.md"], "record outage", { agentId: IDENTITY, authorName: "Prompt Agent" })
 }
 
-function clockedHandler(repo: GitMemoryRepo, context: MemoryIdentityContext, clock: { now: number }) {
+function clockedHandler(
+  repo: GitMemoryRepo,
+  context: MemoryIdentityContext,
+  clock: { now: number },
+  compileWarnTokens = 50,
+) {
   const records: ProjectionPinRecord[] = []
   const pi = new FakeExtensionAPI()
   pi.on(
@@ -35,7 +40,7 @@ function clockedHandler(repo: GitMemoryRepo, context: MemoryIdentityContext, clo
     createMemoryPromptHandler({
       resolveContext: () => context,
       createRepo: () => repo,
-      resolveCompileWarnTokens: () => 50,
+      resolveCompileWarnTokens: () => compileWarnTokens,
       cache: new MemoryBlockCache({ now: () => clock.now }),
       pins: createProjectionPins({ now: () => clock.now }),
       recordPin: (record) => records.push(record),
@@ -75,6 +80,37 @@ describe("session-pinned memory projection and expiry", () => {
     expect(second?.message?.content).toContain("system/outage.md")
     expect(third?.message).toBeUndefined()
   }, 30_000)
+
+  test("#given a pre-expiry pressure estimate is cached #when a later session compiles after expiry with one failed read of the expired persona #then its pressure line matches the next healthy turn", async () => {
+    // given
+    const { repo, context } = await fixture()
+    const wrapper = "<self>\n<projection>$MEMORY_DIR/system/persona.md</projection>\n\n</self>"
+    const persona = `---\ndescription: Persona\nexpires: 2026-10-27T06:33Z\n---\n${"A".repeat(517 * 4 - Buffer.byteLength(wrapper))}\n`
+    await writeFile(join(repo.dir, "system/persona.md"), persona)
+    await repo.commitWrite(["system/persona.md"], "expire persona", { agentId: IDENTITY, authorName: "Prompt Agent" })
+    const clock = { now: EXPIRES_AT - 1 }
+    const { dispatch } = clockedHandler(repo, context, clock, 100)
+    const warm = await dispatch(liveBranch(1), "pre-expiry")
+    expect(warm?.systemPrompt).toContain("~517/100")
+
+    // when - the new session's first turn hits a one-shot show failure for the now-expired persona
+    clock.now = EXPIRES_AT + 1
+    const show = repo.show.bind(repo)
+    let failPersona = true
+    repo.show = async (revision, path) => {
+      if (path === "system/persona.md" && failPersona) {
+        failPersona = false
+        throw new Error("git show timed out")
+      }
+      return show(revision, path)
+    }
+    const degraded = await dispatch(liveBranch(1), "after-expiry")
+    const healthy = await dispatch(liveBranch(2), "after-expiry")
+
+    // then
+    expect(degraded?.systemPrompt).not.toContain(MEMORY_PRESSURE_METADATA_TOKEN)
+    expect(healthy?.systemPrompt).toBe(degraded?.systemPrompt)
+  })
 
   test("#given a block that expired before a session starts #when its first turn runs #then the block is not projected and nothing is announced", async () => {
     // given

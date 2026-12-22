@@ -102,7 +102,11 @@ export function createMemoryPromptHandler(options: MemoryPromptInjectionOptions)
     revision: string,
     expiries: readonly MemoryExpiry[],
     asOfMs: number,
+    degraded: readonly string[],
   ): Promise<number> => {
+    // A degraded compile may have dropped an unreadable file from the expiry catalogue, so the slot derived
+    // now could be an earlier slot of a complete compile. Estimate for this moment without the shared cache.
+    if (degraded.length > 0) return cache.track(() => estimateSystemTokens(repo, revision, asOfMs))
     const slot = expiries.filter(({ expiresAtMs }) => expiresAtMs <= asOfMs).length
     const key = `system-projection:${revision}:${slot}`
     const known = pressureEstimates.get(key)
@@ -152,7 +156,7 @@ export function createMemoryPromptHandler(options: MemoryPromptInjectionOptions)
     if (head === null && existsSync(join(repo.dir, ".git"))) return undefined
     const pinInput = { repo, sessionId: session.id, branch: session.branch, head }
     const turn = preview ? await previewTurn(pins, pinInput) : await pins.advance({ ...pinInput, record: recordPin })
-    const { block, expiries } = await cache.compileWithExpiries(
+    const { block, expiries, degraded } = await cache.compileWithExpiries(
       repo,
       `${MEMORY_PROMPT_TEMPLATE}:${context.identity}`,
       blockOptions(context),
@@ -163,7 +167,7 @@ export function createMemoryPromptHandler(options: MemoryPromptInjectionOptions)
       block,
       turn.revision,
       options.resolveCompileWarnTokens?.(context.identity),
-      (revision) => estimatePressure(repo, revision, expiries, turn.asOfMs),
+      (revision) => estimatePressure(repo, revision, expiries, turn.asOfMs, degraded),
     )
     return { turn, expiries, pressureBlock }
   }
@@ -243,7 +247,7 @@ export function createMemoryPromptHandler(options: MemoryPromptInjectionOptions)
         const head = await repo.head()
         if (head === null) return
         const at = Date.now()
-        const { expiries } = await cache.compileWithExpiries(
+        const { expiries, degraded } = await cache.compileWithExpiries(
           repo,
           `${MEMORY_PROMPT_TEMPLATE}:${context.identity}`,
           blockOptions(context),
@@ -251,7 +255,7 @@ export function createMemoryPromptHandler(options: MemoryPromptInjectionOptions)
           at,
         )
         if (options.resolveCompileWarnTokens?.(context.identity) !== undefined)
-          await estimatePressure(repo, head, expiries, at)
+          await estimatePressure(repo, head, expiries, at, degraded)
       })
     },
   })
