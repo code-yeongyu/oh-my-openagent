@@ -6,11 +6,14 @@ import { removeTree } from "../../../../../../test-support/remove-tree"
 import { startSocketHost } from "../../../manager/__fixtures__/model-chain-engines"
 import { ENGINE_MODELS, startHttpProviders, type HttpProviders } from "../../../manager/__fixtures__/model-chain-http"
 import { settings, tempProject } from "../../../manager/__fixtures__/manager-fakes"
+import { composeHostTaskLifecycle } from "../../../lifecycle/compose-host-task-lifecycle"
+import { NO_HOST_ENDPOINT, type HostSessionRetryPolicy } from "../../../lifecycle/host-session"
+import type { ResidencyRegistry, ResidentHandle } from "../../../lifecycle/port"
 import { createTaskManager } from "../../../manager/manager"
 import type { TaskManager } from "../../../manager/manager-contract"
 import { createRpcManagedRunner } from "../../../manager/runner"
 import type { ResolvedChildPlan } from "../../../manager/types"
-import { createTaskRecordStore } from "../../../store"
+import { createTaskRecordStore, type TaskRecordStore } from "../../../store"
 import { ownedTaskState } from "../../../store/__fixtures__/owned-task-state"
 import { buildTaskExecute } from "../../../tools/task/execute"
 import { makeDeps } from "../../../tools/task/__fixtures__/task-tool-fakes"
@@ -22,10 +25,17 @@ import { startHoldingProxy, type HoldingProxy } from "./holding-proxy"
 const HELD_MODEL = "deepseek/deepseek-flash"
 export const PARENT_SESSION = "parent-1"
 
+export type RealHostRecoveryWorldOptions = {
+  readonly closeGraceMs?: number
+  readonly hostRetry?: HostSessionRetryPolicy
+}
+
 export type RealHostRecoveryWorld = {
   readonly proxy: HoldingProxy
   readonly providers: HttpProviders
   readonly manager: TaskManager
+  readonly store: TaskRecordStore
+  readonly events: readonly { readonly taskId: string; readonly type: string }[]
   /** Starts one background child on HELD_MODEL; its first turn stays in flight until `providers.release()`. */
   startChild(): Promise<string>
   dispose(): Promise<void>
@@ -65,7 +75,10 @@ async function realHost(root: string, providers: HttpProviders) {
  * runner, its recovery, the session client and the host are the shipped ones; the relay only drops connections and
  * holds chosen replies, which is how a test puts the child's transport recovery in a known state.
  */
-export async function startRealHostRecoveryWorld(shardEvents: HostShardEvents): Promise<RealHostRecoveryWorld> {
+export async function startRealHostRecoveryWorld(
+  shardEvents: HostShardEvents,
+  options: RealHostRecoveryWorldOptions = {},
+): Promise<RealHostRecoveryWorld> {
   const root = mkdtempSync(join(tmpdir(), "rhr-"))
   const providers = startHttpProviders({}, { holdModel: HELD_MODEL })
   const { agentDir, host } = await realHost(root, providers)
@@ -81,7 +94,7 @@ export async function startRealHostRecoveryWorld(shardEvents: HostShardEvents): 
     agentDir,
     env: {},
     heartbeatIntervalMs: 60_000,
-    closeGraceMs: 50,
+    ...(options.closeGraceMs === undefined ? { closeGraceMs: 50 } : { closeGraceMs: options.closeGraceMs }),
     reattachDelaysMs: [0, 0],
     modelAdmission: () => Promise.resolve(),
     storeDir: join(root, "host-store"),
@@ -106,14 +119,58 @@ export async function startRealHostRecoveryWorld(shardEvents: HostShardEvents): 
   })
   const managed = createRpcManagedRunner(runner)
   const project = tempProject()
+  const events: Array<{ readonly taskId: string; readonly type: string }> = []
+  const baseStore = createTaskRecordStore(ownedTaskState(project))
+  const store: TaskRecordStore = {
+    ...baseStore,
+    appendEvent: (taskId, event) => {
+      events.push({ taskId, type: event.type })
+      return baseStore.appendEvent(taskId, event)
+    },
+  }
+  const config = settings({ default_concurrency: 2, max_depth: 1 })
+  let managerRef: TaskManager | undefined
+  const toResident = (handle: ReturnType<TaskManager["getResidentHandle"]>): ResidentHandle | undefined => {
+    if (handle === undefined) return undefined
+    const kind = handle.kind ?? "in-process"
+    return {
+      task_id: handle.task_id,
+      ...(handle.markStopping === undefined ? {} : { markStopping: () => handle.markStopping?.() }),
+      ...(handle.hostEndAnswered === undefined ? {} : { hostEndAnswered: () => handle.hostEndAnswered?.() === true }),
+      kind,
+      pid: handle.pid,
+      abort: () => handle.abort(),
+      dispose: () => handle.dispose(),
+      terminate: (opts) => (handle.terminate === undefined ? Promise.resolve() : handle.terminate(opts)),
+    }
+  }
+  const registry: ResidencyRegistry = {
+    get: (taskId) => toResident(managerRef?.getResidentHandle(taskId)),
+    entries: () =>
+      (managerRef?.residentTaskIds() ?? [])
+        .map((taskId) => toResident(managerRef?.getResidentHandle(taskId)))
+        .filter((entry): entry is ResidentHandle => entry !== undefined),
+    forget: (taskId, opts) => managerRef?.forget(taskId, opts),
+    hasPendingSends: (taskId) => managerRef?.hasPendingSends?.(taskId) ?? false,
+    ownsRecord: (record) => record.parent_session_id === PARENT_SESSION,
+  }
+  const { lifecycle, destruction } = composeHostTaskLifecycle({
+    store,
+    registry,
+    config,
+    hostEndpoint: NO_HOST_ENDPOINT,
+    agentDir,
+    ...(options.hostRetry === undefined ? {} : { hostRetry: options.hostRetry }),
+  })
   const manager = createTaskManager({
-    store: createTaskRecordStore(ownedTaskState(project)),
+    store,
     runners: { "in-process": managed, process: managed },
     planner: () => ({ kind: "resolved", plan: HELD_PLAN }),
-    config: settings({ default_concurrency: 2, max_depth: 1 }),
+    config,
     cwd: project,
-    destruction: { destroyResidentTask: async () => {} },
+    destruction,
   })
+  managerRef = manager
   const deps = makeDeps(manager)
   const execute = buildTaskExecute({
     ...deps,
@@ -124,6 +181,8 @@ export async function startRealHostRecoveryWorld(shardEvents: HostShardEvents): 
     proxy,
     providers,
     manager,
+    store,
+    events,
     startChild: async () => {
       const result = await execute(
         "call-1",
@@ -141,6 +200,7 @@ export async function startRealHostRecoveryWorld(shardEvents: HostShardEvents): 
       return taskId
     },
     dispose: async () => {
+      lifecycle.dispose?.()
       providers.release()
       try {
         manager.workpools.dispose()
