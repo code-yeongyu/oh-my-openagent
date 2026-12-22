@@ -156,36 +156,40 @@ export function createAutoUpdateCheckerHook(
       if (disposed) return
       hasChecked = true
       void (async () => {
-        const bundledVersion = deps.getBundledVersion?.()
-        const localDevVersion = deps.getLocalDevVersion(ctx.directory)
-        // Banner reflects the bundled (build-time) version so it never drifts
-        // from `--version`, even if a stale cache copy lingers in OpenCode's
-        // plugin sandbox. Background update-check still uses `getCachedVersion()`
-        // because that's the artifact we're comparing against npm's `latest`.
-        // getBundledVersion is optional so injected-deps callers built before
-        // it existed keep the legacy cached-version banner instead of crashing.
-        const displayVersion = localDevVersion ?? bundledVersion ?? deps.getCachedVersion()
+        try {
+          const bundledVersion = deps.getBundledVersion?.()
+          const localDevVersion = deps.getLocalDevVersion(ctx.directory)
+          // Banner reflects the bundled (build-time) version so it never drifts
+          // from `--version`, even if a stale cache copy lingers in OpenCode's
+          // plugin sandbox. Background update-check still uses `getCachedVersion()`
+          // because that's the artifact we're comparing against npm's `latest`.
+          // getBundledVersion is optional so injected-deps callers built before
+          // it existed keep the legacy cached-version banner instead of crashing.
+          const displayVersion = localDevVersion ?? bundledVersion ?? deps.getCachedVersion()
 
-        await deps.showConfigErrorsIfAny(ctx)
-        await deps.updateAndShowConnectedProvidersCacheStatus(ctx)
-        await deps.refreshModelCapabilitiesOnStartup(modelCapabilities)
-        await deps.showModelCacheWarningIfNeeded(ctx)
+          await deps.showConfigErrorsIfAny(ctx)
+          await deps.updateAndShowConnectedProvidersCacheStatus(ctx)
+          await deps.refreshModelCapabilitiesOnStartup(modelCapabilities)
+          await deps.showModelCacheWarningIfNeeded(ctx)
 
-        if (disposed) return
+          if (disposed) return
 
-        if (localDevVersion) {
-          if (showStartupToast) {
-            deps.showLocalDevToast(ctx, displayVersion, isSisyphusEnabled).catch(ignoreToastError)
+          if (localDevVersion) {
+            if (showStartupToast) {
+              deps.showLocalDevToast(ctx, displayVersion, isSisyphusEnabled).catch(ignoreToastError)
+            }
+            deps.log("[auto-update-checker] Local development mode")
+            return
           }
-          deps.log("[auto-update-checker] Local development mode")
-          return
-        }
 
-        if (showStartupToast) {
-          deps.showVersionToast(ctx, displayVersion, getToastMessage(false)).catch(ignoreToastError)
-        }
+          if (showStartupToast) {
+            deps.showVersionToast(ctx, displayVersion, getToastMessage(false)).catch(ignoreToastError)
+          }
 
-        await runUpdateCheckCycle()
+          await runUpdateCheckCycle()
+        } catch (err) {
+          deps.log("[auto-update-checker] Deferred startup check failed:", err)
+        }
       })()
     })
 

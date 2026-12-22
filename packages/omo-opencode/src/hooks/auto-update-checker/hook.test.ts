@@ -601,4 +601,19 @@ describe("auto-update-checker hook", () => {
     expect(mocks.showVersionToast).not.toHaveBeenCalled()
     expect(mocks.runBackgroundUpdateCheck).not.toHaveBeenCalled()
   })
+
+  test("#given ctx.client has no tui surface #when the real startup toast runs #then it exits cleanly without throwing and still runs update checks", async () => {
+    // given
+    resetDeferredState()
+    const headlessCtx = createPluginInput()
+    headlessCtx.client = {} as PluginInput["client"]
+    const { hook, mocks } = await createHook({}, { showVersionToast }, headlessCtx)
+
+    // when
+    await runScheduledCheck()
+
+    // then
+    expect(mocks.runBackgroundUpdateCheck).toHaveBeenCalledTimes(1)
+    hook.dispose()
+  })
 })
