@@ -102,10 +102,9 @@ impl Session {
     /// ends the stroke too: the rest would land in the restored desktop.
     fn latched(&mut self, foreground: bool) -> Option<Stop> {
         let backend = &mut self.backend;
-        self.guard.observe(
-            &mut || backend.stop_listener(),
-            &mut omo_computer_safety::NoHolds,
-        );
+        let mut holds = backend.holds();
+        self.guard
+            .observe(&mut || backend.stop_listener(), holds.as_mut());
         if let Some(reason) = self.guard.latch() {
             return Some(Stop::Refused(reason.refusal()));
         }
@@ -135,6 +134,7 @@ impl Session {
                     .latched(foreground)
                     .or_else(|| boundary_stop(self.backend.as_ref(), watch, window))
                 {
+                    self.release_holds();
                     return Outcome {
                         count,
                         of,
@@ -147,10 +147,8 @@ impl Session {
                 let guard = &mut self.guard;
                 let control = &mut self.funnel.control;
                 let mut interrupt = |backend: &mut dyn Backend| {
-                    guard.observe(
-                        &mut || backend.stop_listener(),
-                        &mut omo_computer_safety::NoHolds,
-                    );
+                    let mut holds = backend.holds();
+                    guard.observe(&mut || backend.stop_listener(), holds.as_mut());
                     // Only noted here: the lease ends once the backend returns.
                     control.observe_guard();
                     guard.latch().is_some()
@@ -162,6 +160,7 @@ impl Session {
                     .post_text(&text, route.clone(), tag, &mut interrupt);
                 count = count.saturating_add(delivery.sent);
                 if let Some(refusal) = delivery.refusal {
+                    self.release_holds();
                     return Outcome {
                         count,
                         of,
@@ -173,6 +172,7 @@ impl Session {
                         .latched(foreground)
                         .or_else(|| boundary_stop(self.backend.as_ref(), watch, window))
                         .unwrap_or(Stop::Intervened);
+                    self.release_holds();
                     return Outcome {
                         count,
                         of,
@@ -183,8 +183,8 @@ impl Session {
             }
             let input = TaggedInput { event, tag };
             match self.backend.post_input(&input, route.clone()) {
-                Ok(_) => {
-                    count = count.saturating_add(1);
+                Ok(delivered) => {
+                    count = count.saturating_add(delivered.count);
                     if let (Route::ForegroundHid, InputEvent::PointerMove(point)) =
                         (&route, &input.event)
                     {
@@ -192,6 +192,7 @@ impl Session {
                     }
                 }
                 Err(refusal) => {
+                    self.release_holds();
                     return Outcome {
                         count,
                         of,

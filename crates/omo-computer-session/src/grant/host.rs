@@ -140,10 +140,9 @@ impl Session {
         // Review L5: the armed listener is polled FIRST, so a press queued in it is never dropped
         // when a changed chord replaces it; the re-arm follows.
         let backend = &mut self.backend;
-        self.guard.observe(
-            &mut || backend.stop_listener(),
-            &mut omo_computer_safety::NoHolds,
-        );
+        let mut holds = backend.holds();
+        self.guard
+            .observe(&mut || backend.stop_listener(), holds.as_mut());
         self.rearm_on_changed_chord();
         let epoch = self.guard.supervisor().stop_epoch();
         self.funnel.control.grant.reconcile(epoch);
@@ -371,7 +370,8 @@ impl Session {
 
     /// `stopPath.stop`: the grant is revoked and the lease ends (`user_moved_on`, nothing more).
     pub(crate) fn stop_control(&mut self, source: Option<&str>) -> StopPathStatus {
-        let status = self.guard.stop(source, &mut omo_computer_safety::NoHolds).1;
+        let mut holds = self.backend.holds();
+        let status = self.guard.stop(source, holds.as_mut()).1;
         self.funnel.control.grant.revoke();
         self.end_lease(LeaseEnd::Stop);
         status

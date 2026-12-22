@@ -11,7 +11,6 @@
 use omo_computer_core::backend::Refusal;
 use omo_computer_core::error::{EngineCode, Reason};
 use omo_computer_core::intervention::{Pause, PauseReason, PAUSE_TICK_MS};
-use omo_computer_safety::NoHolds;
 
 use crate::intervention::user_active_in_target;
 use crate::session_state::{ceiling_refusal, hold, sample};
@@ -103,8 +102,9 @@ impl Session {
             waited = waited.saturating_add(step);
             pauses.add(reason, step);
             let backend = &mut self.backend;
+            let mut holds = backend.holds();
             self.guard
-                .observe(&mut || backend.stop_listener(), &mut NoHolds);
+                .observe(&mut || backend.stop_listener(), holds.as_mut());
             self.poll_guard();
         }
     }

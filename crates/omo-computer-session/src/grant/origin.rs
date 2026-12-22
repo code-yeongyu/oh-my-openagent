@@ -152,7 +152,16 @@ impl Control {
         let Some(window) = target.filter(|id| !super::is_global_target(Some(id))) else {
             return Ok(());
         };
-        let visit = surface.enter(window)?;
+        let entered = surface.enter(window);
+        // A guard end seen while the backend waited ends the lease here, before the failed
+        // entry is reported as a plain refusal.
+        self.poll_guard(backend);
+        if let Some(refusal) = self.guard_refusal(true) {
+            return Err(refusal);
+        }
+        let visit = entered?;
+        let lease = self.lease.as_mut().ok_or(TRANSACTION_FAILED)?;
+        let surface = backend.foreground().ok_or(UNSUPPORTED)?;
         let current = surface.origin()?;
         let verified =
             current.front_window.as_deref() == Some(window) && current.key_pid == Some(visit.pid);

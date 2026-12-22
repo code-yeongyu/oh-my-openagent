@@ -22,7 +22,7 @@ use crate::protected::{Os, ProtectedTable};
 use crate::resolve::{resolve, TargetRef};
 use crate::self_set::{watch_key, HostAdditions, SelfSet, SelfSetInputs};
 use crate::stop_path::{StopPolicy, Transport};
-use crate::supervisor::{Holds, NoHolds, StopOutcome, Supervisor};
+use crate::supervisor::{Holds, StopOutcome, Supervisor};
 
 /// One exec call as the gate sees it.
 #[derive(Debug, Clone, PartialEq)]
@@ -231,7 +231,8 @@ impl Guard {
     pub fn start_on(&mut self, backend: &mut dyn Backend) -> StopPathStatus {
         let deaf_reason = backend.capabilities().stop_path.deaf_reason;
         self.start(backend.stop_listener(), deaf_reason);
-        self.observe(&mut || backend.stop_listener(), &mut NoHolds);
+        let mut holds = backend.holds();
+        self.observe(&mut || backend.stop_listener(), holds.as_mut());
         self.status()
     }
 
@@ -245,7 +246,8 @@ impl Guard {
         backend: &mut dyn Backend,
         call: &Call<'_>,
     ) -> Result<Admitted, GateRefusal> {
-        self.observe(&mut || backend.stop_listener(), &mut NoHolds);
+        let mut holds = backend.holds();
+        self.observe(&mut || backend.stop_listener(), holds.as_mut());
         let observed = Observed {
             screen_locked: backend.capabilities().session.screen_locked,
             permission: backend.probe_permissions().input,

@@ -4,6 +4,7 @@
 //! `mutate()`: it is the one side-effect sink.
 
 pub mod foreground;
+pub mod holds;
 pub mod input_guard;
 mod refusal;
 mod refusing;
@@ -11,6 +12,7 @@ mod settle_source;
 mod sources;
 mod types;
 
+pub use holds::{Holds, NoHolds};
 pub use refusal::{BackendResult, Refusal};
 pub use refusing::{refusing_capabilities, unknown_session_state};
 pub use settle_source::{NotificationFingerprint, SettleSource, NO_NOTIFICATION_SURFACE};
@@ -104,6 +106,12 @@ pub trait Backend: Send {
     /// The presence surface; `None` reads `ControlRequired{no_presence_surface}` (`COMPUTER_PRESENCE_UNAVAILABLE`).
     fn presence(&mut self) -> Option<Box<dyn Presence>> {
         None
+    }
+
+    /// The input still held down (keys, buttons) that a stop has to release first. The default
+    /// holds nothing.
+    fn holds(&mut self) -> Box<dyn Holds> {
+        Box::new(NoHolds)
     }
 
     /// The reads the takeover gate, the mid-send watch and target liveness take; `None` (the

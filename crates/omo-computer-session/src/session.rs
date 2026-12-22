@@ -64,6 +64,7 @@ impl Drop for Session {
         if self.funnel.control.presence.is_shown() {
             self.close_control();
         }
+        self.release_holds();
     }
 }
 
@@ -96,6 +97,7 @@ impl Session {
         if self.opened.is_some() {
             self.close_control();
         }
+        self.release_holds();
         self.opened = None;
         self.eval_click_high_water = 0;
         self.reset_cell();
@@ -200,6 +202,7 @@ impl Session {
         self.eval_click_high_water = 0;
         self.reset_cell();
         self.close_control();
+        self.release_holds();
         if self.opened.take().is_some() {
             self.funnel.sweep(SweepTrigger::IdleExit);
             self.close_trace();
