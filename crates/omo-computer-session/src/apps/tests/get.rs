@@ -234,6 +234,40 @@ fn two_held_windows_ask_for_a_choice_until_only_one_handle_fits() {
 }
 
 /// One window has one handle in a turn, whichever of the app's names it was asked for by.
+/// Windows are listed under the app key, which is not the name the user knows.
+#[test]
+fn a_choice_made_under_the_display_name_is_kept_for_that_name() {
+    let mut extra = two_safari_windows();
+    for row in extra["windows"].as_array_mut().expect("windows") {
+        row["app"] = json!("com.apple.Safari");
+    }
+    extra["apps"] = json!([{ "app": "com.apple.Safari", "name": "Safari", "pid": 7 }]);
+    let mut desk = desk(&extra, None);
+    let chosen = desk
+        .get(json!({ "name": "Safari", "window": "102" }))
+        .expect("handle");
+    let again = desk.get(json!({ "name": "Safari" })).expect("handle");
+    assert_eq!((again.id, again.reused), (chosen.id, true));
+}
+
+/// The fake lists every window under one name, so both are checked here.
+#[test]
+fn an_app_answers_to_either_of_its_names_in_full() {
+    use crate::apps::handle::names;
+    for (name, expected) in [
+        ("safari", true),
+        ("COM.apple.Safari", true),
+        ("Saf", false),
+        ("com.apple", false),
+    ] {
+        assert_eq!(
+            names(name, "Safari", "com.apple.Safari"),
+            expected,
+            "{name}"
+        );
+    }
+}
+
 #[test]
 fn another_name_of_a_held_app_answers_the_same_handle() {
     let mut desk = desk(
