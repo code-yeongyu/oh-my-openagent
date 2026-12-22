@@ -455,6 +455,40 @@ const faults = {
     ],
     ["against = since > orderedAfter ? since : 0", "against = since", "noDiffSpansAReorder", "observeSinceFirst"],
   ],
+  "computer-app-handle": [
+    [
+      "  reserved = false\n  if (!reusing) handle = 0\n",
+      "  if (!reusing) handle = 0\n",
+      "onlyADeliveredCallKeepsAReservation",
+      "releaseCancelled",
+    ],
+    ["  if (!reusing) handle = 0\n", "", "onlyADeliveredCallKeepsAHandle", "releaseCancelled"],
+    [
+      "  if (replaced || closed || revoked || expired) {",
+      "  if (replaced || closed || expired) {",
+      "noInputIsAcceptedOnAnInvalidHandle",
+      "sendInput",
+    ],
+    [
+      "  if (replaced || closed || revoked || expired) {",
+      "  if (closed || revoked || expired) {",
+      "noInputIsAcceptedOnAnInvalidHandle",
+      "sendInput",
+    ],
+    ["  if (handle === 2) return\n", "", "noInputIsAcceptedOnAnInvalidHandle", "sendInput"],
+    [
+      "  if (step !== 1 || !missing || !approved) return\n",
+      "  if (step !== 1 || !missing) return\n",
+      "nothingOpensBeforeItIsApproved",
+      "openApp",
+    ],
+    [
+      "  begin()\n  finish()\n",
+      "  begin()\n  reserved = true\n  finish()\n",
+      "onlyADeliveredCallKeepsAReservation",
+      "resolveAmbiguous",
+    ],
+  ],
 }
 
 const { models } = JSON.parse(readFileSync("specs/tla/manifest.json", "utf8"))
