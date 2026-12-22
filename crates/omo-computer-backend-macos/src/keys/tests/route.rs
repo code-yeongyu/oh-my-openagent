@@ -196,6 +196,21 @@ fn a_press_for_another_window_ends_the_open_stroke_first() {
 }
 
 #[test]
+fn a_release_of_a_key_that_is_not_held_is_not_reported_as_sent() {
+    let mut server = FakeServer::new();
+    let mut route = KeyRoute::new(&mut server);
+    assert_eq!(route.key(TARGET, "cmd", true, TAG), Ok(SENT));
+    assert_eq!(route.key(TARGET, "s", false, TAG), Ok(WITHHELD));
+    assert_eq!(
+        route.key(TARGET, "cmd", false, TAG),
+        Ok(SENT),
+        "the stroke is still open"
+    );
+    drop(route);
+    assert_eq!(server.received.len(), 2, "only cmd down and up");
+}
+
+#[test]
 fn an_unknown_key_and_a_stray_release_touch_nothing() {
     let mut server = FakeServer::new();
     let mut route = KeyRoute::new(&mut server);
