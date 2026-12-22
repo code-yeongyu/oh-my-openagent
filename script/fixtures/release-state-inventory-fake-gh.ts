@@ -4,7 +4,7 @@ import { tmpdir } from "node:os"
 import { join } from "node:path"
 import { fileURLToPath } from "node:url"
 
-export const INVENTORY_SCRIPT = fileURLToPath(new URL("../../.github/scripts/release-state-inventory.sh", import.meta.url))
+const INVENTORY_SCRIPT = fileURLToPath(new URL("../../.github/scripts/release-state-inventory.sh", import.meta.url))
 
 export type FakeGhStep = {
   readonly exitCode?: number

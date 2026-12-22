@@ -11,7 +11,7 @@ describe.skipIf(POSIX_WORKFLOW_ONLY)("release-state-inventory.sh real script bou
     const h = makeFakeGhHarness({
       kind: "sequence",
       steps: [
-        { exitCode: 1, stderr: "gh: HTTP 502\n" },
+        { exitCode: 1, stderr: "gh: HTTP 502\n", stdout: "<html><body>502 Bad Gateway (ref 404)</body></html>" },
         { exitCode: 0, stdout: EMPTY_SUCCESS_JSON },
       ],
     })

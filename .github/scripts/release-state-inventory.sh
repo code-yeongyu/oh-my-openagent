@@ -31,11 +31,12 @@ gql_call() {
     transient_reason=""
 
     if [ "$rc" -ne 0 ]; then
-      if printf '%s\n%s' "$err" "$body" | grep -Eiq 'HTTP 4[0-9]{2}\b|\b40[0134]\b|\b422\b|Bad credentials|Resource not accessible|Could not resolve to a Repository'; then
+      if printf '%s' "$err" | grep -Eiq 'HTTP 403\b' && printf '%s' "$err" | grep -Eiq 'rate limit'; then
+        transient_reason="gh_403_rate_limit"
+      elif printf '%s' "$err" | grep -Eiq 'HTTP 4[0-9]{2}\b|Bad credentials|Resource not accessible|Could not resolve to a Repository'; then
         rm -f "$err_file"
         fatal "http_client_error" "${label} (attempt ${attempt}/${max_attempts}): ${err:-$body}"
-      fi
-      if printf '%s\n%s' "$err" "$body" | grep -Eiq 'HTTP 5[0-9]{2}\b|\b50[0234]\b|Bad Gateway|Service Unavailable|Gateway Timeout|Internal Server Error|ETIMEDOUT|ECONNRESET|ECONNREFUSED|EAI_AGAIN|TLS handshake timeout|i/o timeout|connection reset|connection refused|socket hang up|unexpected EOF|\bEOF\b|dial tcp|no such host|timed out|invalid character .<|<html|<!doctype html|RATE_LIMITED|rate limit|TIMEOUT|Something went wrong while executing your query'; then
+      elif printf '%s\n%s' "$err" "$body" | grep -Eiq 'HTTP 5[0-9]{2}\b|\b50[0234]\b|Bad Gateway|Service Unavailable|Gateway Timeout|Internal Server Error|ETIMEDOUT|ECONNRESET|ECONNREFUSED|EAI_AGAIN|TLS handshake timeout|i/o timeout|connection reset|connection refused|socket hang up|unexpected EOF|\bEOF\b|dial tcp|no such host|timed out|invalid character .<|<html|<!doctype html|RATE_LIMITED|rate limit|TIMEOUT|Something went wrong while executing your query'; then
         transient_reason="gh_transient_exit_${rc}"
       else
         rm -f "$err_file"
