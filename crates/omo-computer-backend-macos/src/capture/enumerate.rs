@@ -6,9 +6,10 @@
 use std::collections::{BTreeMap, BTreeSet};
 
 use omo_computer_core::backend::{BackendResult, Refusal, WindowFilter, WindowList};
-use omo_computer_core::listing::{Placement, WindowIdentity, WindowInfo};
+use omo_computer_core::listing::{WindowIdentity, WindowInfo};
 use omo_computer_core::untrusted::UntrustedText;
 
+use super::placement::{self, WindowSpace};
 use super::seam::CaptureOs;
 use super::types::{AxWindowFacts, CgWindow, DisplayRecord};
 use crate::displays::display_of;
@@ -29,14 +30,16 @@ pub struct Listed {
 /// # Errors
 /// The window server answered no list.
 pub fn listing(os: &mut dyn CaptureOs, own_pids: &BTreeSet<u32>) -> BackendResult<Vec<Listed>> {
-    let windows = os.window_list()?;
+    let mut windows = os.window_list()?;
+    windows.retain(|w| eligible(w, own_pids));
+    let spaces = placement::read(os, windows.iter().map(|w| w.number));
     let scene = Scene {
         displays: os.displays()?,
         frontmost: os.frontmost_pid(),
     };
     let mut starts: BTreeMap<u32, Option<u64>> = BTreeMap::new();
     let mut listed = Vec::new();
-    for window in windows.iter().filter(|w| eligible(w, own_pids)) {
+    for window in &windows {
         let start = *starts
             .entry(window.pid)
             .or_insert_with(|| os.process_start(window.pid));
@@ -48,7 +51,7 @@ pub fn listing(os: &mut dyn CaptureOs, own_pids: &BTreeSet<u32>) -> BackendResul
         let app_key = os
             .bundle_id(window.pid)
             .unwrap_or_else(|| window.owner.clone());
-        let space = os.space_of(window.number);
+        let space = spaces.get(&window.number).copied().unwrap_or_default();
         let z = u32::try_from(listed.len()).unwrap_or(u32::MAX);
         let info = record(window, process_start, &ax, app_key, space, &scene, z);
         listed.push(Listed {
@@ -136,7 +139,7 @@ fn record(
     process_start: u64,
     ax: &AxWindowFacts,
     app_key: String,
-    space: Option<String>,
+    space: WindowSpace,
     scene: &Scene,
     z: u32,
 ) -> WindowInfo {
@@ -163,8 +166,8 @@ fn record(
         // Every running app has a focused window; only the frontmost app's one is focused.
         focused: ax.focused_in_app && scene.frontmost == Some(window.pid),
         is_on_screen: window.on_screen,
-        space,
-        placement: Placement::Unknown,
+        space: space.id.map(|id| id.to_string()),
+        placement: space.placement,
         in_use: false,
         minimized: ax.minimized,
         elevated: false,
