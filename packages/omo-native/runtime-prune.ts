@@ -44,6 +44,8 @@ export function pruneProvisionedRuntimes(options: {
   readonly keep?: readonly string[]
 }): RuntimePruneResult {
   const platform = options.platform ?? process.platform
+  // `platform` selects the policy; the root is a real folder, so a Windows host spells its paths the Windows way.
+  const pathPlatform = process.platform === "win32" ? "win32" : platform
   const result = { removed: [] as string[], kept: [] as string[], failed: [] as { version: string; reason: string }[] }
   let entries: string[]
   try {
@@ -55,7 +57,7 @@ export function pruneProvisionedRuntimes(options: {
     .filter((name) => RELEASE_VERSION.test(name) && Bun.semver.order(name, options.current) < 0)
     .sort((left, right) => Bun.semver.order(right, left))
   // Resolve the canonical root once. If the real path cannot be resolved, fail closed and prune nothing.
-  const rootIdentity = resolveRootIdentity(options.root, platform)
+  const rootIdentity = resolveRootIdentity(options.root, pathPlatform)
   if (rootIdentity === undefined) {
     result.kept.push(...older)
     return result
@@ -82,15 +84,15 @@ export function pruneProvisionedRuntimes(options: {
     ...deadLeftovers,
     ...deadLeftovers.map((entry) => parsePruneVersion(entry)).filter((value): value is string => value !== undefined),
   ]
-  const snapshot = createProcessSnapshot(running, platform, targetHints)
+  const snapshot = createProcessSnapshot(running, pathPlatform, targetHints)
 
   // A prune interrupted between its rename and its delete leaves a renamed tree. Check both its owner
   // pid (above) and whether any live process still runs from it before removing (#17672).
   for (const entry of deadLeftovers) {
-    const inspected = inspectTargetFolder(rootIdentity.realRoot, entry, platform)
+    const inspected = inspectTargetFolder(rootIdentity.realRoot, entry, pathPlatform)
     if (inspected.kind !== "ok") continue
     const leftoverVersion = parsePruneVersion(entry)
-    if (isTargetInUse(snapshot, rootIdentity, inspected.target, leftoverVersion, platform)) continue
+    if (isTargetInUse(snapshot, rootIdentity, inspected.target, leftoverVersion, pathPlatform)) continue
     try {
       rmSync(join(rootIdentity.realRoot, entry), { recursive: true, force: true })
     } catch {
@@ -102,7 +104,7 @@ export function pruneProvisionedRuntimes(options: {
   const renamed: { version: string; directory: string; pruning: string; target: TargetFolder }[] = []
   for (const version of candidates) {
     const directory = join(rootIdentity.realRoot, version)
-    const inspected = inspectTargetFolder(rootIdentity.realRoot, version, platform)
+    const inspected = inspectTargetFolder(rootIdentity.realRoot, version, pathPlatform)
     if (inspected.kind === "missing") {
       result.removed.push(version)
       continue
@@ -111,7 +113,7 @@ export function pruneProvisionedRuntimes(options: {
       result.kept.push(version)
       continue
     }
-    if (isTargetInUse(snapshot, rootIdentity, inspected.target, version, platform)) {
+    if (isTargetInUse(snapshot, rootIdentity, inspected.target, version, pathPlatform)) {
       result.kept.push(version)
       continue
     }
@@ -138,13 +140,13 @@ export function pruneProvisionedRuntimes(options: {
   // every runtime.
   const after = list()
   const afterHints = renamed.flatMap(({ version, pruning }) => [version, basename(pruning)])
-  const afterSnapshot = after === undefined ? undefined : createProcessSnapshot(after, platform, afterHints)
+  const afterSnapshot = after === undefined ? undefined : createProcessSnapshot(after, pathPlatform, afterHints)
   for (const { version, directory, pruning, target } of renamed) {
     const targetAfter: TargetFolder = {
       ...target,
-      normPruningPath: normalizeComparisonPath(pruning, platform),
+      normPruningPath: normalizeComparisonPath(pruning, pathPlatform),
     }
-    if (afterSnapshot === undefined || isTargetInUse(afterSnapshot, rootIdentity, targetAfter, version, platform)) {
+    if (afterSnapshot === undefined || isTargetInUse(afterSnapshot, rootIdentity, targetAfter, version, pathPlatform)) {
       try {
         renameSync(pruning, directory)
         result.kept.push(version)
