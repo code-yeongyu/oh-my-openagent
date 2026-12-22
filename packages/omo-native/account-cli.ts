@@ -19,6 +19,7 @@ import { parseDevicesFlags, runDevicesVerb } from "./account-devices"
 import { type DeviceServiceOutcome, precheckSignInFlags, runSignInVerb } from "./account-sign-in"
 import { AUDIT_UNAVAILABLE_NOTE, type CustodyLog, processCustodyLog } from "../account-core/src/calls/custody-log"
 import { accountForget } from "../account-core/src/calls/forget"
+import { credentialToHandOver } from "../account-core/src/credential-to-hand-over"
 import { sessionFailure, signedOut } from "./account-session-outcome"
 import { ACCOUNT_EXIT, accountStoreFailure, showAccount } from "./account-show"
 import { accountStoreDependencies, runAccountStore } from "./account-store"
@@ -118,7 +119,8 @@ async function adopt(dependencies: AccountCommandDependencies, replace: boolean)
     { replaceInvalid: replace },
   )
   // A fresh sign-in handed over by the desktop: the marker is gone, so the keys go to the device service from memory.
-  if (adopted !== undefined) await dependencies.deviceService?.adopt(adopted)
+  if (adopted !== undefined)
+    await dependencies.deviceService?.adopt((await credentialToHandOver(session, adopted)) ?? adopted)
   return code
 }
 

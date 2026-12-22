@@ -1,5 +1,10 @@
 import { deviceServiceStateDir } from "../omo-senpi/src/components/remote/index"
+import { credentialToHandOver } from "../account-core/src/credential-to-hand-over"
 import { createCredentialStore, SESSION_READ_WAIT } from "../account-core/src/keystore"
+import { createSession, type Session } from "../account-core/src/session"
+import { retireSyncPinOnDiscard } from "../account-core/src/sync-pin-retire"
+import { resolveMemoryRoot } from "../memory-core/src/identity/layout"
+import { syncPinDir } from "../memory-core/src/sync/pin-dir"
 import { accountServiceApi } from "./account-show"
 import { canonicalAgentDir } from "./bin/lib/agent-dir.js"
 import { cliDeviceServiceHandoff } from "./device-service-handoff"
@@ -25,6 +30,20 @@ export function readLinkCredentials(
   return createCredentialStore(api, { ...store, wait: SESSION_READ_WAIT }).read()
 }
 
+/** Refreshes the sign-in under the same read deadline as `readLinkCredentials`; a refused one retires its sync pin. */
+const linkSession = (api: string): Session => {
+  const log = (line: string): void => void process.stderr.write(`${escapeForDisplay(line, { keepLineFeeds: true })}\n`)
+  return createSession({
+    api,
+    store: createCredentialStore(api, { wait: SESSION_READ_WAIT }),
+    beforeKeysDiscarded: retireSyncPinOnDiscard({
+      pinDir: () => syncPinDir(resolveMemoryRoot(process.env, process.cwd())),
+      log,
+    }),
+    log,
+  })
+}
+
 /** This device's real service, sign-in, binary and session host unit: what every `omo remote` path runs on. */
 export function remoteDependencies(packageRoot?: string): RemoteVerbDependencies {
   const stateDir = deviceServiceStateDir()
@@ -48,7 +67,8 @@ export function remoteDependencies(packageRoot?: string): RemoteVerbDependencies
     // Reads the stored credential only when enable or the bootstrap finds a service that holds no device (omo#13602).
     linkDevice: async () => {
       const api = accountServiceApi()
-      const credentials = await readLinkCredentials(api)
+      const stored = await readLinkCredentials(api)
+      const credentials = stored === null ? null : await credentialToHandOver(linkSession(api), stored)
       if (credentials === null) return "signed_out"
       await handoff(api).adopt(credentials)
       return "linked"

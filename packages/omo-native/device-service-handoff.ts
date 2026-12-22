@@ -33,6 +33,7 @@ async function accountOf(api: string, credentials: Credentials, doFetch: typeof 
   if (credentials.accountId !== undefined) return credentials.accountId
   refuseIfLocalOnly("omo-native/device-service-handoff.ts accountOf")
   const response = await doFetch(`${api}/v1/me`, { headers: syncRequestHeaders(credentials.accessToken) })
+  if (response.status === 401) throw new Error("sign-in required: the account service refused this sign-in (401)")
   if (!response.ok) throw new Error(`the account read failed (${response.status})`)
   const body: unknown = await response.json()
   const id = isRecord(body) && isRecord(body["account"]) ? body["account"]["id"] : undefined
