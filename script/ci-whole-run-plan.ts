@@ -18,7 +18,7 @@
 import { $ } from "bun"
 
 import type { CiMode } from "./ci-fast-path.mjs"
-import { trustedRunner } from "./ci-trusted-runner"
+import { releaseRunner } from "./ci-trusted-runner"
 import { classifyPullRequest } from "./ci-whole-run-mode"
 import { ciModeOutputs, evaluateIf, type LegScope, type Matrix, substitute } from "./ci-workflow-expressions"
 
@@ -106,7 +106,7 @@ function legsOf(job: string, jobDef: Job, ciModeOutputs: ReadonlyMap<string, str
   }))
 }
 
-const TRUSTED_LINUX_RUNNERS = new Set([trustedRunner("small"), trustedRunner("medium"), trustedRunner("large")])
+const TRUSTED_LINUX_RUNNERS = new Set([releaseRunner("small"), releaseRunner("medium"), releaseRunner("large")])
 
 function isLinuxLeg(leg: Leg): boolean {
   if (Object.hasOwn(leg.scope.matrix, "os")) return /^ubuntu/.test(leg.scope.matrix.os ?? "")
