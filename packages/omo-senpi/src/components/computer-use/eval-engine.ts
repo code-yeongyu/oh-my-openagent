@@ -174,8 +174,11 @@ export function createComputerEvalRuntime(
     return { settings: { enabled, stopHotkey }, permissions: approvals.permissions() }
   }
 
+  /** An engine that would go on under what the user took back is ended, and the call that needs it is refused. */
   async function tellEngine(): Promise<void> {
-    await current?.consent.follow(decisions())
+    const told = current
+    if (told === undefined || (await told.consent.follow(decisions()))) return
+    await told.engine.close()
   }
 
   async function start(signal: AbortSignal): Promise<EvalSession> {
@@ -227,8 +230,8 @@ export function createComputerEvalRuntime(
         await tellEngine()
         const needs = callNeeds(input)
         await approvals.admit(needs.tier, signal, lifetimes)
-        const { consent, engine, tools } = await session(signal)
-        await consent.follow(decisions())
+        const { engine, tools } = await session(signal)
+        await tellEngine()
         if (needs.foreground) await screen.take(engine, signal)
         usedForeground = true
         const receipt = await tools.dispatch(toolCallId, input, signal)

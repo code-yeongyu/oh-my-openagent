@@ -1,12 +1,12 @@
-import { mkdtemp, readdir, rm } from "node:fs/promises"
+import { chmod, mkdtemp, readdir, rm } from "node:fs/promises"
 import { tmpdir } from "node:os"
 import { join } from "node:path"
-import { afterEach, beforeAll, expect, test } from "vitest"
+import { afterEach, beforeAll, describe, expect, test } from "vitest"
 
 import { handOverConsent } from "../../omo-senpi/src/components/computer-use/consent-file.ts"
 import { createComputerEvalRuntime } from "../../omo-senpi/src/components/computer-use/eval-engine.ts"
 import { resolveComputerSettings } from "../../senpi-desktop-tool/src/settings.ts"
-import { buildEngine, realEngine } from "./real-engine.ts"
+import { buildEngine, isRunning, realEngine } from "./real-engine.ts"
 
 let binary = ""
 beforeAll(() => {
@@ -66,6 +66,12 @@ async function session(rules) {
     past: (text, target = "1") => desktop.engine.request({ method: "typeText", params: { target, text } }),
     delivered: () => desktop.delivered(),
     left: () => readdir(directory),
+    /** The directory of the engine's own file, and the file. */
+    async own() {
+      const [name] = await readdir(directory)
+      return [join(directory, name), join(directory, name, "consent.json")]
+    },
+    pid: () => desktop.pid,
   }
 }
 
@@ -82,6 +88,38 @@ test("the engine follows the user's rule for input from call to call, and its fi
   expect(await delivered()).toEqual(["text one", "text three"])
   await runtime.close()
   expect(await left()).toEqual([])
+})
+
+describe("a rule that is taken back while its file cannot be replaced", () => {
+  test("the engine refuses input all the same", async () => {
+    const rules = { computer: "allow" }
+    const { type, past, delivered, own, pid } = await session(rules)
+    await type("one")
+    const [folder] = await own()
+    await chmod(folder, 0o500)
+    cleanups.unshift(() => chmod(folder, 0o700))
+    rules.computer = "deny"
+    expect(await type("two")).toMatchObject({ failure: { code: "COMPUTER_NOT_ALLOWED" } })
+    // An emptied file names no stop key either, and that is what the engine says first.
+    await expect(past("two")).rejects.toMatchObject({ code: "StopPathUnavailable" })
+    expect(await delivered()).toEqual(["text one"])
+    expect(isRunning(pid())).toBe(true)
+  })
+
+  test("an engine whose old file cannot even be emptied is ended", async () => {
+    const rules = { computer: "allow" }
+    const { type, past, delivered, own, pid } = await session(rules)
+    await type("one")
+    const [folder, file] = await own()
+    await chmod(file, 0o400)
+    await chmod(folder, 0o500)
+    cleanups.unshift(() => chmod(folder, 0o700))
+    rules.computer = { read: "allow", exec: "deny" }
+    await type("two")
+    await expect(past("two")).rejects.toMatchObject({ code: "COMPUTER_ENGINE_CLOSED" })
+    expect(isRunning(pid())).toBe(false)
+    expect(await delivered()).toEqual(["text one"])
+  })
 })
 
 test("one answer lets input through for one run, and then the engine refuses it", async () => {

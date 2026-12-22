@@ -1,6 +1,6 @@
 import { writeStateFile } from "@oh-my-opencode/account-core/state-file-store"
 import { createHmac, randomBytes } from "node:crypto"
-import { mkdtemp, rm } from "node:fs/promises"
+import { mkdtemp, rm, truncate } from "node:fs/promises"
 import { tmpdir } from "node:os"
 import { isAbsolute, join } from "node:path"
 
@@ -23,10 +23,31 @@ export interface ConsentHandover {
   readonly env: Readonly<Record<string, string>>
   /** Why nothing could be handed over, for the host's log. The engine then starts read-only and says so itself. */
   readonly failure?: unknown
-  /** Replaces the file. When that fails the file is removed, which the engine reads as read-only, and this rejects. */
+  /**
+   * Replaces the file. When that fails this rejects, and the old file is taken back: the engine then reads that nothing
+   * is allowed. `ConsentStillStands` says that not even that worked, so the engine must not go on.
+   */
   readonly update: (decisions: ConsentDecisions) => Promise<void>
   /** For when the engine has ended. A later `update` writes nothing. */
   readonly remove: () => Promise<void>
+}
+
+/** The file still says what the user has taken back. */
+export class ConsentStillStands extends Error {
+  readonly code = "COMPUTER_CONSENT_STILL_STANDS"
+
+  constructor(cause: unknown) {
+    super("The permissions file of the computer engine could be neither replaced nor taken back.", { cause })
+    this.name = "ConsentStillStands"
+  }
+}
+
+/**
+ * Removes the file, or empties it where its directory lets nothing be removed. Neither needs space on a full disk, and
+ * the engine trusts no file without its seal.
+ */
+async function takeBack(path: string): Promise<void> {
+  await rm(path, { force: true }).catch(() => truncate(path))
 }
 
 /** The engine reads exactly these members (`consent/file.rs`); the settings have no app scope to add yet. */
@@ -100,7 +121,9 @@ export async function handOverConsent(decisions: ConsentDecisions, runtimeDir?: 
       try {
         await writeStateFile(directory, FILE, sealConsent(key, revision, next), uid)
       } catch (error) {
-        await rm(join(directory, FILE), { force: true })
+        await takeBack(join(directory, FILE)).catch((stands: unknown) => {
+          throw new ConsentStillStands(stands)
+        })
         throw error
       }
     })
