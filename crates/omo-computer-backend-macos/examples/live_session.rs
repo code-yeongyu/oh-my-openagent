@@ -1,5 +1,5 @@
-//! A real session over the live backend and its guard, for a check on a real Mac. The engine reads no
-//! consent file yet and so admits no input; this driver hands the session a consent view.
+//! A real session over the live backend and its guard, for a check on a real Mac. No host
+//! writes a consent file for this driver, so it hands the session a consent view itself.
 //!
 //! `live_session observe <window> <times>` reads the window's tree and prints what each read took.
 //! `live_session cost <window> <times>` prints what the reads before one pointer event and before

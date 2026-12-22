@@ -1,7 +1,7 @@
 //! The macOS `Backend`: capture, accessibility, the background pointer and key routes, the
 //! foreground lease with its input, its guard and its overlay, behind the session's one trait.
 //!
-//! Input needs the consent view of the host, which the engine does not read yet.
+//! Input needs the user's consent, which the session reads from the file the host names.
 
 mod aim;
 mod automation;
