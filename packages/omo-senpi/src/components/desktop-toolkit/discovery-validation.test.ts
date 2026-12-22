@@ -105,7 +105,7 @@ describe("desktop thread tool discovery validation", () => {
   for (const ending of ["abort", "timeout"] as const) {
     it(`#given an open MCP call #when ${ending} occurs #then DELETE uses a fresh signal`, async () => {
       const stub = await mcp({ holdCall: true })
-      const host = await setup({ timeoutMs: ending === "timeout" ? 100 : 1_000, reply: () => ({ grant: stub.grant }) })
+      const host = await setup({ discoveryTimeoutMs: 1_000, timeoutMs: ending === "timeout" ? 100 : 1_000, reply: () => ({ grant: stub.grant }) })
       await host.start()
       expect(stub.closedSessions()).toBe(1)
       const controller = new AbortController()
