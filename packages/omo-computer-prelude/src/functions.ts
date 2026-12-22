@@ -55,6 +55,8 @@ export class ComputerCellStopped extends Error {
   readonly toolCallId: unknown
   readonly reports: unknown
   readonly auditIds: unknown
+  /** The apps the engine did not take back: their windows stay reserved for a few seconds. */
+  readonly unreleased: unknown
 
   constructor(stop: unknown, receipt: object) {
     super("Computer cell stopped")
@@ -66,6 +68,7 @@ export class ComputerCellStopped extends Error {
     this.toolCallId = "toolCallId" in receipt ? receipt.toolCallId : null
     this.reports = "reports" in receipt ? receipt.reports : null
     this.auditIds = "auditIds" in receipt ? receipt.auditIds : null
+    this.unreleased = "unreleased" in receipt ? receipt.unreleased : null
   }
 }
 
@@ -81,6 +84,8 @@ class ComputerError extends Error {
   readonly observation: ReturnType<typeof stopObservation>
   /** The windows or apps an ambiguous name fits. Name one of them. */
   readonly candidates: unknown
+  /** The apps the engine did not take back: their windows stay reserved for a few seconds. */
+  readonly unreleased: unknown
   readonly toolCallId: unknown
 
   constructor(failure: object, receipt: object) {
@@ -96,6 +101,7 @@ class ComputerError extends Error {
     this.disposition = fields.disposition ?? null
     this.observation = stopObservation(fields.observation)
     this.candidates = fields.candidates ?? null
+    this.unreleased = fields.unreleased ?? null
     this.toolCallId = fields.toolCallId ?? null
   }
 }

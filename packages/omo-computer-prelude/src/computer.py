@@ -68,6 +68,8 @@ class ComputerCellStopped(Exception):
         self.toolCallId = receipt.get("toolCallId")
         self.reports = receipt.get("reports")
         self.auditIds = receipt.get("auditIds")
+        # The apps the engine did not take back: their windows stay reserved for a few seconds.
+        self.unreleased = receipt.get("unreleased")
 
 
 class ComputerError(Exception):
@@ -86,6 +88,8 @@ class ComputerError(Exception):
         self.observation = _freshness(fields.get("observation"))
         # The windows or apps an ambiguous name fits. Name one of them.
         self.candidates = fields.get("candidates")
+        # The apps the engine did not take back: their windows stay reserved for a few seconds.
+        self.unreleased = fields.get("unreleased")
         self.toolCallId = fields.get("toolCallId")
 
 

@@ -1,4 +1,4 @@
-import type { FakeEngine } from "@oh-my-opencode/omo-computer-sdk"
+import { EngineRefusal, type FakeEngine } from "@oh-my-opencode/omo-computer-sdk"
 import { expect, test } from "vitest"
 
 import { createComputerTools } from "../src/index.ts"
@@ -200,5 +200,22 @@ test("the binding answers a value it cannot carry with the receipt of the input"
     value: null,
     auditIds: [],
     failure: { code: "COMPUTER_INVALID_ARGUMENTS" },
+  })
+})
+
+test("the binding's answer to a failed call names an app the engine did not take back", async () => {
+  const { dispatch } = createComputerTools({
+    backend: "fake",
+    async request({ method }) {
+      if (method === "apps.get") {
+        return JSON.parse('{"id":"app:1","window":{"id":"101","app":"Notes"},"observation":{"generation":1,"cuts":[]}}')
+      }
+      throw new EngineRefusal({ code: method, reason: null, disposition: null })
+    },
+  })
+  const chain = [{ method: "getApp", args: ["Notes"] }, { method: "displays" }]
+  expect(await dispatch("k", { action: "call", chain })).toMatchObject({
+    failure: { code: "displays" },
+    unreleased: [{ app: "Notes", code: "apps.release" }],
   })
 })

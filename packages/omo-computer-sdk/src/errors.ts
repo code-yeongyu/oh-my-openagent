@@ -46,6 +46,11 @@ export function cancelled(
   })
 }
 
+/** The error's own code, or the one of a step that failed without naming any. */
+export function codeOf(error: unknown): unknown {
+  return error && typeof error === "object" && "code" in error ? error.code : "COMPUTER_STEP_FAILED"
+}
+
 /** A ref the caller was not shown since its context was last compacted. It never reaches the engine. */
 export class StaleRefError extends Error {
   readonly code = "COMPUTER_STALE_REF"

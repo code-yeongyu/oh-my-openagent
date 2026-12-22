@@ -49,6 +49,7 @@ export function failedReceipt(error: unknown) {
     reports: fields.reports ?? [],
     auditIds: fields.auditIds ?? [],
     observation: field("observation"),
+    ...(fields.unreleased === undefined ? {} : { unreleased: fields.unreleased }),
     failure: {
       code: error.code,
       message: error.message,

@@ -33,6 +33,7 @@ except ComputerCellStopped as error:
     assert error.step == 2 and error.stop == stopped["stop"]
     assert error.report == stopped["report"] and error.observation == stopped["observation"]
     assert error.auditIds == stopped["auditIds"]
+    assert error.unreleased == stopped["unreleased"]
 else:
     raise AssertionError("stopped batch returned a value")
 try:
@@ -107,6 +108,14 @@ for effect, delivery in [
     ("unverifiable", "unknown"),
 ]:
     assert_report_stops(effect, delivery)
+
+failed = {"failure": {"code": "InvalidTarget"}, "unreleased": stopped["unreleased"]}
+try:
+    Computer(answering(failed)).type("next")
+except Computer.ComputerError as error:
+    assert error.code == "InvalidTarget" and error.unreleased == stopped["unreleased"]
+else:
+    raise AssertionError("failed call returned a value")
 
 ordinary = {
     "stop": None,

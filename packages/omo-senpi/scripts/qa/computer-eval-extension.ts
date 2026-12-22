@@ -1,6 +1,7 @@
 // Composes computer use as an eval binding for computer-eval-e2e.mjs, with a provider that runs the cell a prompt names.
 import { resolveComputerSettings } from "@oh-my-opencode/senpi-desktop-tool/registration"
 
+import { registerComputerEval } from "../../src/components/computer-use/eval-registration"
 import { createComputerUseComponent } from "../../src/components/computer-use/index"
 import { declaredToolNames, streamMockStep } from "./mock-provider/index"
 
@@ -59,7 +60,7 @@ export default function register(pi: Api & { registerProvider(id: string, provid
     },
   })
   createComputerUseComponent({
-    registrationMode: "eval-binding",
+    registerEval: registerComputerEval,
     loadSettings: (_cwd, platform) => resolveComputerSettings({ enginePath: process.env.QA_COMPUTER_ENGINE }, platform),
     evalAdmission: async () => ({ release() {} }),
   }).register(pi, {
