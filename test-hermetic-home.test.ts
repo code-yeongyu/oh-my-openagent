@@ -316,6 +316,29 @@ describe("stopRunTaskHosts (#11630)", () => {
     expect(String(error)).toContain(`pid ${pid}`)
   })
 
+  test("#given a supervised host whose supervisor exits while host-child.pid stays alive #when torn down #then stopRunTaskHosts waits for host-child.pid and fails loudly if it outlives the deadline (#17676)", async () => {
+    const agentDir = agentDirWithHosts()
+    const genDir = join(agentDir, "rpc-host-daemon", "endpoint-1", "generations", "gen-1")
+    mkdirSync(genDir, { recursive: true })
+    const supPid = sleeper()
+    const childPid = sleeper()
+    writeFileSync(join(genDir, "host.pid"), JSON.stringify({ pid: supPid }))
+    writeFileSync(join(genDir, "host-child.pid"), JSON.stringify({ pid: childPid }))
+
+    const error = await stopRunTaskHosts(agentDir, {
+      deadlineMs: 200,
+      loadEngine: async () =>
+        engine({
+          stopHost: async () => {
+            process.kill(supPid, "SIGKILL")
+            return { action: "stopped", pid: supPid }
+          },
+        }),
+    }).catch((caught: unknown) => caught)
+    expect(String(error)).toContain("#11630")
+    expect(String(error)).toContain(`pid ${childPid}`)
+  })
+
   test("#given a host the engine cannot prove #when it still listens #then a named error names the refusal", async () => {
     const error = await stopRunTaskHosts(agentDirWithHosts(), {
       loadEngine: async () => engine({}),
