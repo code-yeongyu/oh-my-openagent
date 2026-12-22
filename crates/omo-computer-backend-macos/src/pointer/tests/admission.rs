@@ -34,6 +34,19 @@ fn a_title_bar_point_is_refused_with_nothing_sent() {
 }
 
 #[test]
+fn a_drag_with_one_end_in_the_title_bar_raises_the_window() {
+    let to = at(Placement::Current);
+    for (ends, raises) in [
+        ([210.0, 300.0], true),
+        ([300.0, 210.0], true),
+        ([300.0, 310.0], false),
+    ] {
+        let facts = route().route_facts(&to, &ends.map(point));
+        assert_eq!(facts.raises_window, raises, "{ends:?}");
+    }
+}
+
+#[test]
 fn an_unreadable_or_misplaced_close_button_reserves_the_tallest_title_bar() {
     let stray = Rect {
         x: 108.0,
