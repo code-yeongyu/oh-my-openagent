@@ -72,6 +72,15 @@ fn a_user_who_switches_before_the_application_is_asked_gets_that_application_bac
 }
 
 #[test]
+fn a_front_that_could_not_be_read_is_not_the_user_moving_on() {
+    let mut mac = Mac::windowless()
+        .after(100, |m| m.front = None)
+        .after(300, |m| m.front = Some(APP));
+    assert_eq!(mac.open(EDITOR), came_forward(None, Front::GivenBack));
+    assert_eq!(mac.activated, [USER]);
+}
+
+#[test]
 fn a_front_that_does_not_come_back_is_reported_after_one_try() {
     for (activation, waited) in [((false, false), 0), ((true, false), GIVE_BACK_DEADLINE_MS)] {
         let mut mac = Mac::windowless().after(100, |m| m.front = Some(APP));

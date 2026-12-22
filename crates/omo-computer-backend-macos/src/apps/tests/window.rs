@@ -144,6 +144,21 @@ fn a_window_that_another_replaces_starts_the_watch_anew() {
 }
 
 #[test]
+fn a_second_window_does_not_take_the_place_of_the_first() {
+    let mut mac = Mac::windowless()
+        .after(100, |m| m.shows(APP, 30))
+        .after(300, |m| {
+            m.shows(APP, 40);
+            // In front of the first one.
+            let windows = m.windows.as_mut().expect("listed");
+            windows.sort_by_key(|w| w.number != 40);
+        });
+    let start = mac.now;
+    assert_eq!(mac.open(EDITOR), Ok(APPEARED));
+    assert_eq!(mac.now - start, 100 + SETTLE_MS);
+}
+
+#[test]
 fn the_wait_ends_at_its_deadline() {
     for (mut mac, deadline) in [
         (Mac::idle(), LAUNCH_DEADLINE_MS),
