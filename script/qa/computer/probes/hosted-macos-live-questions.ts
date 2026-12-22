@@ -122,13 +122,18 @@ export async function askSyntheticUser(binary: string, probe: Probe): Promise<An
     watcher.kill()
     return unmeasured(`the listen tap could not be armed (${armed ? "no-tap" : "no ready signal in 5 s"})`)
   }
-  const untagged = run(binary, ["post-key", PROBE_KEYCODE, "0"])
-  const tagged = run(binary, ["post-key", PROBE_KEYCODE, PROBE_TAG])
+  let posts: readonly Json[]
+  try {
+    posts = ["0", PROBE_TAG].map((tag) => helper(binary, ["post-key", PROBE_KEYCODE, tag]))
+  } catch (error) {
+    watcher.kill()
+    throw error
+  }
   await watcher.exited
   const output = await new Response(watcher.stdout).text()
   const seen: unknown = output === "" ? {} : JSON.parse(output)
   const events = typeof seen === "object" && seen !== null && "events" in seen ? seen.events : []
-  const evidence = `second-process posts ${untagged.stdout} / ${tagged.stdout}; tap saw ${short(events)}`
+  const evidence = `second-process posts ${posts.map(short).join(" / ")}; tap saw ${short(events)}`
   const sawUntagged = userDataSeen(events, 0)
   const sawTagged = userDataSeen(events, Number(PROBE_TAG))
   if (sawUntagged && sawTagged) return confirms(evidence)

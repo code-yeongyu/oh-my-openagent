@@ -1,3 +1,4 @@
+import type { Helper } from "./helper.ts"
 import type { MacSession } from "./session.ts"
 
 // The Space plant needs a second Space. A fresh hosted macOS session has one, so the self-test adds one through
@@ -6,7 +7,8 @@ import type { MacSession } from "./session.ts"
 // event (not a warp) opens it, so Mission Control is opened first and the planter then moves the pointer there. The
 // result is reported, never assumed: the Space plant itself checks the count again. Mission Control takes a
 // machine-dependent time to show (a loaded guest took about 3 s), so the setup waits for the Dock to report its
-// group, under a deadline, instead of a fixed pause.
+// group, under a deadline, instead of a fixed pause. macOS 27 shows Mission Control without that group, so a host
+// there needs its second Space beforehand; a host that already has one is left as it is.
 
 const MISSION_CONTROL_DEADLINE_MS = 10_000
 const MISSION_CONTROL_SHOWN = `tell application "System Events" to tell process "Dock" to exists group "Mission Control"`
@@ -39,7 +41,6 @@ tell application "System Events"
     end try
   end tell
   delay 1
-  key code 53
 end tell
 set AppleScript's text item delimiters to "|"
 return (clicked as text) & " seen=" & (seen as text)
@@ -93,23 +94,34 @@ async function missionControlShown(deadlineMs: number): Promise<boolean> {
   return false
 }
 
+// Escape goes through the planter, whose posts are refused off the console, never through System Events.
+async function closeMissionControl(planter: Helper): Promise<void> {
+  const escaped = planter.next((line) => line.ctl === "escaped", 3_000, "Escape to close Mission Control")
+  planter.send("escape")
+  await escaped
+}
+
 export async function ensureSecondSpace(session: MacSession): Promise<string> {
+  const { planter } = session
+  if (planter === undefined) return "no_planter"
   const hotkeys = await enableSpaceHotkeys()
+  const counted = planter.next((line) => line.ctl === "spaces", 3_000, "the number of Spaces")
+  planter.send("spaces")
+  const { count } = await counted
+  if (typeof count === "number" && count >= 2) return `already_${count} ${hotkeys}`
   const opened = await output(["/usr/bin/open", "-a", "Mission Control"])
   if (opened.code !== 0) return `mission_control_failed:${opened.text}`
   if (!(await missionControlShown(MISSION_CONTROL_DEADLINE_MS))) {
     // Mission Control may still show after the deadline; Escape closes it so it does not sit over the trials.
-    await output(["/usr/bin/osascript", "-e", `tell application "System Events" to key code 53`])
+    await closeMissionControl(planter)
     return `mission_control_not_shown_within_${MISSION_CONTROL_DEADLINE_MS}ms ${hotkeys}`
   }
-  const planter = session.planter
-  if (planter !== undefined) {
-    const hovered = planter.next((line) => line.ctl === "hovered", 3_000, "pointer at the top edge")
-    planter.send("hover-top")
-    await hovered
-    await Bun.sleep(1_000)
-  }
+  const hovered = planter.next((line) => line.ctl === "hovered", 3_000, "pointer at the top edge")
+  planter.send("hover-top")
+  await hovered
+  await Bun.sleep(1_000)
   const clicked = await output(["/usr/bin/osascript", "-e", ADD_DESKTOP])
+  await closeMissionControl(planter)
   await Bun.sleep(1_000)
   const added = clicked.code === 0 ? `add_desktop_clicked=${clicked.text}` : `add_desktop_failed:${clicked.text}`
   return `${added} ${hotkeys}`
