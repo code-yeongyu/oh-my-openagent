@@ -46,9 +46,10 @@ impl Fixture {
             .arg(&ready)
             .output()
             .expect("starting the fixture");
-        let pid = String::from_utf8_lossy(&shell.stdout).trim().parse();
+        let pid = String::from_utf8_lossy(&shell.stdout).trim().parse().ok();
         let mut fixture = Self {
-            pid: pid.expect("fixture pid"),
+            // It is killed by this number, and 0 or 1 would name far more than the fixture.
+            pid: pid.filter(|pid| *pid > 1).expect("fixture pid"),
             window: 0,
         };
         wait_for(&ready);
