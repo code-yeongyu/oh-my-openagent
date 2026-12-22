@@ -73,16 +73,25 @@ fn a_frame_is_scaled_to_its_caps_and_clicks_map_through_the_scaled_one() {
     assert_eq!(none.expect_err("no size").code.wire(), "InvalidTarget");
 }
 
-/// Display 2 has 2880 x 1800 pixels, which the fake does not compress.
+/// The fake writes one byte a pixel and does not compress. Display 2 is over every inline budget; the
+/// large window is within the one of a frame, and only its text would not fit in a reply.
 #[test]
 fn a_frame_over_the_reply_goes_out_as_jpeg() {
-    let (backend, _) = fake(&json!({}));
-    let mut session = object_session(backend);
-    let frame = capture(&mut session, json!({"target": "display:2"}));
-    let (mime, size, length) = decoded(&frame);
-    assert_eq!((mime.as_str(), size), ("image/jpeg", (2880, 1800)));
-    assert!(frame.get("path").is_none());
-    assert!(length <= 4 * 1024 * 1024);
+    let large = json!({"windows": [{
+        "id": "101", "title": "Large", "app": "Notes", "pid": 4242, "focused": true,
+        "x": 0, "y": 0, "width": 2500, "height": 1600, "elevated": null
+    }]});
+    for (extra, target, pixels) in [
+        (json!({}), "display:2", (2880, 1800)),
+        (large, "101", (2500, 1600)),
+    ] {
+        let mut session = object_session(fake(&extra).0);
+        let frame = capture(&mut session, json!({"target": target}));
+        let (mime, size, length) = decoded(&frame);
+        assert_eq!((mime.as_str(), size), ("image/jpeg", pixels), "{target}");
+        assert!(frame.get("path").is_none());
+        assert!(length <= 4 * 1024 * 1024);
+    }
     let budget = reply_budget(Limits::local().max_response_bytes);
     assert!(budget.div_ceil(3) * 4 < u64::from(Limits::local().max_response_bytes));
 }

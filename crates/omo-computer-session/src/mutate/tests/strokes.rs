@@ -169,6 +169,37 @@ fn a_drag_is_one_press_through_its_path_with_its_modifiers_around_it() {
     assert_eq!(audited(&run), ["drag"]);
 }
 
+/// What was released already is not released again, only what is still down.
+#[test]
+fn a_drag_refused_at_its_last_release_lets_go_of_that_one_alone() {
+    let run = Run::new();
+    let mut backend = run.fake();
+    for fault in [Fault::Pass, Fault::fail(EngineCode::InputFailed)] {
+        backend
+            .inject(FakeMethod::Key, fault)
+            .expect("a known failure");
+    }
+    let mut session = session(&run, Box::new(backend));
+    let refused = session.drag(params(json!({
+        "target": "101", "from": {"x": 10, "y": 10}, "to": {"x": 50, "y": 60},
+        "modifiers": ["shift"]
+    })));
+    let refused = refused.expect_err("the modifier's release is refused");
+    assert_eq!(wire(&refused), ("InputFailed", None));
+    assert_eq!(
+        events(&run),
+        [
+            "pointer_move x=110 y=130",
+            "key \"shift\" down=true",
+            "button left down=true",
+            "pointer_move x=150 y=180",
+            "button left down=false",
+            "key \"shift\" down=false",
+        ]
+    );
+    assert!(!says_still_down(&refused), "{refused:?}");
+}
+
 #[test]
 fn a_drag_refused_after_its_press_lets_go() {
     let run = Run::new();
