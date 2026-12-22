@@ -206,8 +206,8 @@ describe("/memfs diff", () => {
 describe("/memfs tokens", () => {
   test("#given system files #when tokens runs #then a bytes/4 estimate and per-file rows render", async () => {
     // given
-    const { repoDir, pi, ctx } = await harness()
-    const persona = await readFile(join(repoDir, "system", "persona.md"), "utf8")
+    const { pi, ctx } = await harness()
+    const persona = "<self>\n<projection>$MEMORY_DIR/system/persona.md</projection>\nseeded persona\n</self>"
     const expected = Math.ceil(Buffer.byteLength(persona, "utf8") / 4)
 
     // when

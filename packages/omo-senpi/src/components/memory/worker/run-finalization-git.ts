@@ -21,6 +21,7 @@ import {
 } from "@oh-my-opencode/memory-core"
 
 import { estimateSystemTokens } from "../commands/tokens"
+import { committedSystemProjection } from "../status"
 import { commitReflectionChildEdits } from "./child-edits-commit"
 import { childFailureCause } from "./failure-detail"
 import { readRunJson, readRunTextTail, updateRunLedger, type RunOutcome } from "./run-artifacts"
@@ -284,7 +285,7 @@ async function validateSystemBudget(
     if (changedPaths === undefined || !changedPaths.some(isSystemMarkdown)) return {}
     const estimate = await estimateSystemTokens(context.identity.paths.repo)
     if (estimate.totalTokens < ledger.systemTokenTarget) return {}
-    const base = await systemTokensAt(worktree.exec, context.identity.paths.repo, ledger.baseSha)
+    const base = Math.ceil((await committedSystemProjection(worktree.parent, ledger.baseSha)).totalBytes / 4)
     if (estimate.totalTokens <= base) return {}
     return {
       reason: "budget_not_met",
@@ -308,22 +309,6 @@ async function validateSystemBudget(
 
 function isSystemMarkdown(path: string): boolean {
   return path.startsWith("system/") && path.endsWith(".md")
-}
-
-/** The same per-file `ceil(bytes / 4)` rule as `estimateSystemTokens`, read from a commit's tree. */
-async function systemTokensAt(
-  exec: ReturnType<typeof worktreeFromLedger>["exec"],
-  repoDir: string,
-  sha: string,
-): Promise<number> {
-  const listed = await exec.run(["ls-tree", "-r", "-l", sha, "--", "system"], { cwd: repoDir, timeoutMs: 30_000 })
-  if (listed.code !== 0) throw new Error(`git ls-tree ${sha} failed: ${listed.stderr.trim()}`)
-  let tokens = 0
-  for (const line of listed.stdout.split("\n")) {
-    const match = /^\d+ blob [0-9a-f]+ +(\d+)\t(.+)$/.exec(line)
-    if (match?.[1] !== undefined && match[2]?.endsWith(".md") === true) tokens += Math.ceil(Number(match[1]) / 4)
-  }
-  return tokens
 }
 
 /**

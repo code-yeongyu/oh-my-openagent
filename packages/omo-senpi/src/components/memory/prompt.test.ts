@@ -1,6 +1,6 @@
 import { MEMORY_AUTHORITY_RULE } from "@oh-my-opencode/memory-core"
 import { describe, expect, test } from "bun:test"
-import { writeFile } from "node:fs/promises"
+import { appendFile, writeFile } from "node:fs/promises"
 import { join } from "node:path"
 
 import type { BeforeAgentStartEventResult } from "@code-yeongyu/senpi"
@@ -272,8 +272,8 @@ describe("createMemoryPromptHandler", () => {
     const boundary = Math.floor(MEMORY_PRESSURE_SOFT_RATIO * advisory)
     const { repo, context } = await fixtureAtSystemTokens(boundary)
     // 3 invalid bytes -> 9 decoded bytes, a 6-byte gap the stored size cannot see.
-    await writeFile(join(repo.dir, "system", "raw.md"), Buffer.from([0xff, 0xfe, 0x80]))
-    await repo.commitWrite(["system/raw.md"], "add raw", { agentId: IDENTITY, authorName: "Prompt Agent" })
+    await appendFile(join(repo.dir, "system", "persona.md"), Buffer.from([0xff, 0xfe, 0x80]))
+    await repo.commitWrite(["system/persona.md"], "add raw", { agentId: IDENTITY, authorName: "Prompt Agent" })
     const pi = new FakeExtensionAPI()
     pi.on(
       "before_agent_start",
@@ -287,8 +287,7 @@ describe("createMemoryPromptHandler", () => {
     // when
     const result = await dispatchEvent(pi, beforeAgentStart("BASE PROMPT"), eventContext("session-1", liveBranch(0)))
 
-    // then - decoded is 9 bytes over the boundary's byte budget, stored is 3, and the estimate
-    // divides by 4: 24002 decoded against 24000 stored.
+    // The formerly trailing newline now precedes the three replacement characters.
     const pressureLines =
       result?.systemPrompt?.split("\n").filter((line) => line.includes(MEMORY_PRESSURE_METADATA_TOKEN)) ?? []
     expect(pressureLines).toHaveLength(1)

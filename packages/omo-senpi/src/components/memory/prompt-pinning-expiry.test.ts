@@ -6,7 +6,7 @@ import { MemoryBlockCache, type GitMemoryRepo } from "@oh-my-opencode/memory-cor
 
 import { FakeExtensionAPI } from "../../../test-support/fake-extension-api"
 import type { MemoryIdentityContext } from "./context"
-import { createMemoryPromptHandler } from "./prompt"
+import { createMemoryPromptHandler, MEMORY_PRESSURE_METADATA_TOKEN } from "./prompt"
 import { IDENTITY, beforeAgentStart, dispatchEvent, eventContext, fixture, liveBranch } from "./prompt.test-support"
 import {
   MEMORY_EXPIRED_METADATA_TOKEN,
@@ -35,6 +35,7 @@ function clockedHandler(repo: GitMemoryRepo, context: MemoryIdentityContext, clo
     createMemoryPromptHandler({
       resolveContext: () => context,
       createRepo: () => repo,
+      resolveCompileWarnTokens: () => 50,
       cache: new MemoryBlockCache({ now: () => clock.now }),
       pins: createProjectionPins({ now: () => clock.now }),
       recordPin: (record) => records.push(record),
@@ -62,9 +63,12 @@ describe("session-pinned memory projection and expiry", () => {
     clock.now = EXPIRES_AT + 1
     const second = await dispatch(liveBranch(2))
     const third = await dispatch(liveBranch(3))
+    const fresh = await dispatch(liveBranch(1), "after-expiry")
 
     // then
     expect(first?.systemPrompt).toContain(OUTAGE)
+    expect(first?.systemPrompt).toContain(MEMORY_PRESSURE_METADATA_TOKEN)
+    expect(fresh?.systemPrompt).not.toContain(MEMORY_PRESSURE_METADATA_TOKEN)
     expect(second?.systemPrompt).toBe(first?.systemPrompt)
     expect(third?.systemPrompt).toBe(first?.systemPrompt)
     expect(second?.message?.content).toContain(MEMORY_EXPIRED_METADATA_TOKEN)

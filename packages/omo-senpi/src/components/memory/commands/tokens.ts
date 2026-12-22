@@ -1,6 +1,7 @@
 // bytes/4 system-prompt token estimate over the working-tree system/ directory.
 // Shared by `/memfs tokens` and the `/doctor` compile-warn advisory.
 
+import { measureSystemProjection } from "@oh-my-opencode/memory-core"
 import { readdir, readFile } from "@oh-my-opencode/memory-core/fs"
 import { join } from "node:path"
 
@@ -13,7 +14,7 @@ export interface SystemTokenFileEstimate {
 export interface SystemTokenEstimate {
   readonly totalBytes: number
   readonly totalTokens: number
-  /** Sorted by tokens descending, then path ascending. */
+  /** Standalone projections, sorted by tokens descending, then path ascending. */
   readonly files: readonly SystemTokenFileEstimate[]
 }
 
@@ -38,14 +39,10 @@ async function listMarkdownFiles(dir: string, prefix: string): Promise<string[]>
 
 export async function estimateSystemTokens(repoDir: string): Promise<SystemTokenEstimate> {
   const paths = await listMarkdownFiles(repoDir, "system")
-  const files: SystemTokenFileEstimate[] = []
-  for (const relative of paths) {
-    const content = await readFile(join(repoDir, relative), "utf8")
-    const bytes = Buffer.byteLength(content, "utf8")
-    files.push({ path: relative, bytes, tokens: Math.ceil(bytes / 4) })
-  }
+  const sources = []
+  for (const path of paths) sources.push({ path, content: await readFile(join(repoDir, path), "utf8") })
+  const { totalBytes, fileSizes } = measureSystemProjection(sources)
+  const files = fileSizes().map(({ path, bytes }) => ({ path, bytes, tokens: Math.ceil(bytes / 4) }))
   files.sort((left, right) => right.tokens - left.tokens || left.path.localeCompare(right.path))
-  const totalBytes = files.reduce((sum, file) => sum + file.bytes, 0)
-  const totalTokens = files.reduce((sum, file) => sum + file.tokens, 0)
-  return { totalBytes, totalTokens, files }
+  return { totalBytes, totalTokens: Math.ceil(totalBytes / 4), files }
 }

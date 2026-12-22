@@ -70,8 +70,8 @@ describe("dream token budget launch contract", () => {
     const base = await root()
     await mkdir(join(base, "system"), { recursive: true })
     await Promise.all([
-      writeFile(join(base, "system", "large.md"), "L".repeat(41)),
-      writeFile(join(base, "system", "small.md"), "S".repeat(8)),
+      writeFile(join(base, "system", "large.md"), `---\ndescription: Large\n---\n${"L".repeat(41)}`),
+      writeFile(join(base, "system", "small.md"), `---\ndescription: Small\n---\n${"S".repeat(8)}`),
     ])
     const dreamRun: ReservedRun = {
       runId: "dream-pressure-1",
@@ -101,10 +101,10 @@ describe("dream token budget launch contract", () => {
     expect(prepared.env.SYSTEM_TOKEN_BUDGET).toBe("100")
     expect(prepared.env.SYSTEM_TOKEN_TARGET).toBe("80")
     expect(JSON.parse(await readFile(prepared.paths.systemTokens!, "utf8"))).toEqual({
-      totalTokens: 13,
+      totalTokens: 72,
       files: [
-        { path: "system/large.md", bytes: 41, tokens: 11 },
-        { path: "system/small.md", bytes: 8, tokens: 2 },
+        { path: "system/large.md", bytes: 169, tokens: 43 },
+        { path: "system/small.md", bytes: 136, tokens: 34 },
       ],
     })
   })
@@ -112,7 +112,7 @@ describe("dream token budget launch contract", () => {
   test("#given configured compile pressure #when the production candidate assembly prepares a dream #then budget and target reuse the shared soft ratio", async () => {
     const base = await root()
     await mkdir(join(base, "system"), { recursive: true })
-    await writeFile(join(base, "system", "persona.md"), "P".repeat(16))
+    await writeFile(join(base, "system", "persona.md"), `---\ndescription: Persona\n---\n${"P".repeat(16)}`)
     const identityPaths = buildIdentityPaths(base, "agent-test")
     const worktree = {
       dir: base,
@@ -138,7 +138,7 @@ describe("dream token budget launch contract", () => {
 
     expect(prepared.env.SYSTEM_TOKEN_BUDGET).toBe("101")
     expect(prepared.env.SYSTEM_TOKEN_TARGET).toBe("80")
-    expect(JSON.parse(await readFile(prepared.env.SYSTEM_TOKENS_PATH!, "utf8"))).toMatchObject({ totalTokens: 4 })
+    expect(JSON.parse(await readFile(prepared.env.SYSTEM_TOKENS_PATH!, "utf8"))).toMatchObject({ totalTokens: 22 })
   })
 })
 

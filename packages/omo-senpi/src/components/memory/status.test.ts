@@ -11,6 +11,7 @@ import {
   createLockRecord,
   memoryWriterLockPath,
   releaseLock,
+  renderMemoryFile,
 } from "@oh-my-opencode/memory-core"
 import { writeFile } from "@oh-my-opencode/memory-core/fs"
 
@@ -758,7 +759,7 @@ describe("refreshMemoryStatus", () => {
       head: async () => "abcdef1234567890",
       headCommitTimestamp: async () => null,
       lsTree: async () => ["system/persona.md"],
-      show: async () => "P".repeat(320),
+      show: async () => renderMemoryFile({ description: "Persona" }, "P".repeat(250)),
       status: async () => "",
     }
     const context = createMemoryIdentityContext({
@@ -789,7 +790,7 @@ describe("refreshMemoryStatus", () => {
       head: async () => "abcdef1234567890",
       headCommitTimestamp: async () => null,
       lsTree: async () => ["system/persona.md"],
-      show: async () => "P".repeat(316),
+      show: async () => renderMemoryFile({ description: "Persona" }, "P".repeat(246)),
       status: async () => "",
     }
     const context = createMemoryIdentityContext({
@@ -821,7 +822,7 @@ describe("refreshMemoryStatus", () => {
         calls.tree += 1
         return ["system/persona.md"]
       },
-      show: async () => "P".repeat(400),
+      show: async () => renderMemoryFile({ description: "Persona" }, "P".repeat(400)),
       status: async () => "",
     }
     const context = createMemoryIdentityContext({
@@ -845,7 +846,7 @@ describe("refreshMemoryStatus", () => {
   })
 
   test("#given system markdown under the advisory threshold #when refresh runs #then no advisory notify fires", async () => {
-    const smallContent = "x".repeat(100)
+    const smallContent = renderMemoryFile({ description: "Small" }, "x".repeat(100))
     const { repoPath } = await createFixtureRepo([
       { relativePath: "system/persona.md", content: smallContent },
       { relativePath: "system/notes.md", content: smallContent },
@@ -865,7 +866,7 @@ describe("refreshMemoryStatus", () => {
   }, 30_000)
 
   test("#given system markdown at or above the advisory threshold #when refresh runs #then one warning notify fires with token estimate", async () => {
-    const bigContent = "A".repeat(120_000)
+    const bigContent = renderMemoryFile({ description: "Large" }, "A".repeat(120_000))
     const { repoPath } = await createFixtureRepo([
       { relativePath: "system/persona.md", content: bigContent },
       { relativePath: "system/extra.md", content: bigContent },
@@ -893,7 +894,7 @@ describe("refreshMemoryStatus", () => {
       head: async () => "abcdef1234567890",
       headCommitTimestamp: async () => Date.parse("2026-08-10T00:00:00.000Z") / 1000,
       lsTree: async () => ["system/persona.md"],
-      show: async () => "oversized memory body",
+      show: async () => renderMemoryFile({ description: "Persona" }, "oversized memory body"),
       status: async () => "",
     }
     const context = createMemoryIdentityContext({
@@ -922,7 +923,7 @@ describe("refreshMemoryStatus", () => {
       head: async () => "abcdef1234567890",
       headCommitTimestamp: async () => Date.parse("2026-08-10T00:00:00.000Z") / 1000,
       lsTree: async () => ["system/persona.md"],
-      show: async () => "oversized memory body",
+      show: async () => renderMemoryFile({ description: "Persona" }, "oversized memory body"),
       status: async () => "",
     }
     const context = createMemoryIdentityContext({
@@ -947,7 +948,7 @@ describe("refreshMemoryStatus", () => {
   }, 30_000)
 
   test("#given an already-notified session #when refresh runs again over threshold #then no second notify fires", async () => {
-    const bigContent = "B".repeat(120_000)
+    const bigContent = renderMemoryFile({ description: "Large" }, "B".repeat(120_000))
     const { repoPath } = await createFixtureRepo([{ relativePath: "system/persona.md", content: bigContent }])
     const context = contextFor(repoPath)
     const recorder = recordingUi()
@@ -1041,7 +1042,7 @@ describe("refreshMemoryStatus", () => {
   }, 30_000)
 
   test("#given system files with non-system markdown excluded #when refresh estimates tokens #then only system/**/*.md counts", async () => {
-    const content = "C".repeat(200_000)
+    const content = renderMemoryFile({ description: "Large" }, "C".repeat(199_930))
     const { repoPath } = await createFixtureRepo([
       { relativePath: "system/persona.md", content },
       { relativePath: "notes.md", content },
@@ -1076,7 +1077,7 @@ describe("estimateSystemTokensCached", () => {
       },
       async show(_revision: string, path: string): Promise<string> {
         repo.calls += 1
-        return path === "system/persona.md" ? "x".repeat(400) : ""
+        return path === "system/persona.md" ? renderMemoryFile({ description: "Persona" }, "x".repeat(400)) : ""
       },
       ...overrides,
     } as GitRepoForStatus & { calls: number }
@@ -1136,10 +1137,13 @@ describe("estimateSystemTokensCached", () => {
     // given - three invalid bytes decode to three U+FFFD, nine bytes, not the three git stored
     const repo = countingRepo({
       async lsTree(): Promise<string[]> {
-        return ["system/raw.md"]
+        return ["system/persona.md"]
       },
       async show(): Promise<string> {
-        return new TextDecoder().decode(new Uint8Array([0xff, 0xfe, 0x80]))
+        return renderMemoryFile(
+          { description: "Persona" },
+          new TextDecoder().decode(new Uint8Array([0xff, 0xfe, 0x80])),
+        )
       },
     })
 
@@ -1147,6 +1151,6 @@ describe("estimateSystemTokensCached", () => {
     const estimate = await estimateSystemTokensCached(repo, "head-1", new Map())
 
     // then
-    expect(estimate).toBe(Math.floor(9 / 4))
+    expect(estimate).toBe(Math.floor((70 + 9) / 4))
   })
 })

@@ -249,7 +249,7 @@ describe("reflection finalization crash recovery", () => {
     expect(result).toMatchObject({
       outcome: "merged",
       reason: "budget_not_met",
-      detail: "Committed system/ estimate is 116 tokens; pressure dream target is below 80 tokens",
+      detail: "Committed system/ estimate is 162 tokens; pressure dream target is below 80 tokens",
     })
     expect(result?.completion).toMatchObject({ outcome: "merged", reason: "budget_not_met" })
   }, 30_000)
