@@ -2629,6 +2629,7 @@
     "packages/senpi-task/src/lazy/senpi-barrel.ts",
     "packages/senpi-task/src/lifecycle/admission-lease-wait.ts",
     "packages/senpi-task/src/lifecycle/admission-lease.ts",
+    "packages/senpi-task/src/lifecycle/compose-host-task-lifecycle.ts",
     "packages/senpi-task/src/lifecycle/context.ts",
     "packages/senpi-task/src/lifecycle/create.ts",
     "packages/senpi-task/src/lifecycle/deferred-owner-reconcile.ts",

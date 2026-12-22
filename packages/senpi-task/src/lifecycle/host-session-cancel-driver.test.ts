@@ -294,4 +294,44 @@ describe("the host-session cancel driver", () => {
     expect(harness.store.load("st_0d000006")?.status).toBe("cancelled")
     expect(harness.stopSettlements).toEqual(["st_0d000006"])
   })
+
+  test("#given an in-flight handle confirmation pendingConfirm #when retry 1 runs and returns not_ended before pendingConfirm resolves true #then the late confirmation is not overwritten and finishes the cancel (#17468)", async () => {
+    // given
+    const taskId = "st_0d000099"
+    const pendingHandle = Promise.withResolvers<boolean>()
+    let waitCalls = 0
+    const secondWaitStarted = Promise.withResolvers<void>()
+    const harness = cancelHarness({
+      taskId,
+      deferredRetryBackoffMs: [10, 20],
+      onWait: () => {
+        waitCalls += 1
+        if (waitCalls === 2) secondWaitStarted.resolve()
+      },
+      deps: { hostSessionClose: () => Promise.reject(new Error("refused")) },
+    })
+    harness.fixture.daemon.hold(harness.record.host_session?.session_path ?? "")
+
+    const ended = Promise.withResolvers<void>()
+    const settled = Promise.withResolvers<void>()
+
+    // when
+    harness.lifecycle.hostSessionCancel?.drive(harness.record, {
+      active: () => true,
+      pendingConfirm: pendingHandle.promise,
+      ended: async () => {
+        ended.resolve()
+      },
+      settle: () => {
+        settled.resolve()
+      },
+    })
+    await within(secondWaitStarted.promise, "retry 1 to fail and enter second backoff wait")
+    pendingHandle.resolve(true)
+    await within(ended.promise, "late handle confirmation to finish cancel")
+    await within(settled.promise, "driver settlement")
+
+    // then: late confirmation survived retry 1's not_ended result without being overwritten
+    expect(waitCalls).toBe(2)
+  })
 })

@@ -424,6 +424,7 @@ export function createHostSessionHandle(options: HostSessionHandleOptions): Host
     transportRecovering: () => recovery.recovering() && outcome === undefined,
     markStopping: stop.markStopping,
     hostEndAnswered: () => hostEndAnswered,
+    pendingHostEnd: stop.pendingHostEnd,
     stopWhenReachable: stop.stopWhenReachable,
     ...listeners.registrations,
     reconcileTurn: (record) =>
