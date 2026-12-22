@@ -535,6 +535,24 @@
       "description": "macOS input guard tap: withheld, repeated and released keys, Escape, a busy session, engine input after the end and a tap the system turned off"
     },
     {
+      "id": "computer-macos-lease-waits",
+      "spec": "specs/tla/computer-macos-lease-waits.tla.ts",
+      "watch": [
+        "crates/omo-computer-backend-macos/src/backend/inputs.rs",
+        "crates/omo-computer-backend-macos/src/backend/lease.rs",
+        "crates/omo-computer-backend-macos/src/backend/mod.rs",
+        "crates/omo-computer-backend-macos/src/foreground/enter.rs",
+        "crates/omo-computer-backend-macos/src/foreground/restore.rs",
+        "crates/omo-computer-backend-macos/src/guard/view.rs",
+        "crates/omo-computer-backend-macos/src/presence/overlay.rs",
+        "crates/omo-computer-backend-macos/src/wait.rs",
+        "crates/omo-computer-session/src/grant/input_guard.rs",
+        "crates/omo-computer-session/src/grant/origin.rs",
+        "crates/omo-computer-safety/src/supervisor/mod.rs"
+      ],
+      "description": "Registered macOS lease: overlay, entry and return waits that end with the lease, an end that belongs to one lease, a remembered Escape, released input and a stop press kept when the listener is replaced"
+    },
+    {
       "id": "computer-presence-renderer",
       "spec": "specs/tla/computer-presence-renderer.tla.ts",
       "watch": [
