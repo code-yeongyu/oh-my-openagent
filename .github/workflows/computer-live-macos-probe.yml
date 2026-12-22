@@ -143,7 +143,7 @@ jobs:
           test "$RUNNER_ENVIRONMENT" = github-hosted
           case "$PROBE" in
             space-placement) live_test=a_window_behind_a_full_screen_space_is_on_another_space want=3 ;;
-            lease-space-visit) live_test=lease_space_visit::a_lease_visits_another_space_and_returns want=4 ;;
+            lease-space-visit) live_test=lease_space_visit::a_lease_visits_another_space_and_returns want=5 ;;
             *) exit 1 ;;
           esac
           toolchain=$(sed -n 's/^channel *= *"\(.*\)"/\1/p' rust-toolchain.toml)

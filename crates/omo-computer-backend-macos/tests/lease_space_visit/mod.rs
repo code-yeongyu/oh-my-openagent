@@ -5,6 +5,7 @@
 use std::ffi::c_void;
 use std::fs;
 use std::path::{Path, PathBuf};
+use std::process::Command;
 use std::sync::mpsc::{self, RecvTimeoutError, Sender};
 use std::thread::{self, JoinHandle};
 use std::time::{Duration, Instant};
@@ -13,8 +14,9 @@ use omo_computer_backend_macos::capture::os::Os;
 use omo_computer_backend_macos::capture::placement::SpaceReader;
 use omo_computer_backend_macos::capture::Capturer;
 use omo_computer_backend_macos::foreground::os::MacDesk;
-use omo_computer_backend_macos::foreground::MacForeground;
+use omo_computer_backend_macos::foreground::{MacForeground, SpaceVisits};
 use omo_computer_core::backend::foreground::{Foreground, Origin};
+use omo_computer_core::error::EngineCode;
 use omo_computer_core::listing::{Placement, Rect};
 
 use super::{measure, Fixture};
@@ -117,6 +119,29 @@ fn row(case: &str, facts: &str) {
     println!("ROW\t{case}\t{image}\t{facts}");
 }
 
+fn live_lease(visits: SpaceVisits) -> MacForeground<MacDesk> {
+    MacForeground::new(MacDesk::open().expect("SkyLight symbols"), visits)
+}
+
+/// The user's settings that decide whether macOS follows a window to its Space; `unset` follows.
+fn follow_settings() -> String {
+    let read = |domain: &str, key: &str| {
+        let defaults = Command::new("/usr/bin/defaults")
+            .args(["read", domain, key])
+            .output()
+            .expect("defaults");
+        let value = String::from_utf8_lossy(&defaults.stdout).trim().to_owned();
+        if value.is_empty() {
+            "unset".to_owned()
+        } else {
+            value
+        }
+    };
+    let dock = read("com.apple.dock", "workspaces-auto-swoosh");
+    let global = read("NSGlobalDomain", "AppleSpacesSwitchOnActivate");
+    format!("dock_follows={dock} switch_on_activate={global}")
+}
+
 fn front(origin: &Origin) -> (Option<&str>, Option<u32>) {
     (origin.front_window.as_deref(), origin.key_pid)
 }
@@ -134,9 +159,17 @@ fn a_lease_visits_another_space_and_returns() {
     measure(&mut capturer, behind, &target, Placement::Other);
     let bounds = target.read(&mut capturer).bounds;
 
-    let mut lease = MacForeground::new(MacDesk::open().expect("SkyLight symbols"));
+    let mut kept = live_lease(SpaceVisits::Refused);
+    let origin = kept.origin().expect("origin");
+    let refused = kept.enter(&target.window.to_string()).map(|v| v.space);
+    let untouched = kept.origin().expect("origin after the refusal");
+    row(
+        "lease-space-refused",
+        &format!("reply={refused:?}\tuntouched={}", untouched == origin),
+    );
+
+    let mut lease = live_lease(SpaceVisits::Allowed);
     let trace = Trace::start();
-    let origin = lease.origin().expect("origin");
     let started = Instant::now();
     let entered = lease.enter(&target.window.to_string());
     let took = started.elapsed().as_millis();
@@ -144,7 +177,10 @@ fn a_lease_visits_another_space_and_returns() {
     let visit = entered.map(|visit| visit.space);
     row(
         "lease-space-visit",
-        &format!("reply={visit:?}\tms={took}\torigin={origin:?}\tinside={inside:?}"),
+        &format!(
+            "reply={visit:?}\tms={took}\t{}\torigin={origin:?}\tinside={inside:?}",
+            follow_settings()
+        ),
     );
     // A click is only ever posted into the proven window.
     let clicked = visit.is_ok().then(|| {
@@ -162,6 +198,11 @@ fn a_lease_visits_another_space_and_returns() {
         &format!("shown={shown:?}\tms={took}\tafter={after:?}"),
     );
 
+    assert_eq!(
+        refused.map_err(|r| r.code),
+        Err(EngineCode::SpaceUnsupported)
+    );
+    assert_eq!(untouched, origin, "a refusal moves nothing");
     let user_window = user.window.to_string();
     assert_eq!(front(&origin), (Some(&*user_window), Some(user.pid)));
     let target_window = target.window.to_string();
