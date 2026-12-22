@@ -8,5 +8,6 @@
 pub mod ax;
 pub mod capture;
 pub mod displays;
+pub mod keys;
 pub mod permissions;
 pub mod pointer;

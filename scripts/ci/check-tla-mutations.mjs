@@ -42,6 +42,21 @@ const faults = {
       "lift",
     ],
   ],
+  "computer-macos-key-stroke": [
+    ['const elsewhere = key !== "target"', "const elsewhere = false", "keysReachOnlyTheTarget", "press"],
+    [
+      '  if (phase !== "recorded") return\n  justClicked = false\n  if (front === "app" && userActive) {',
+      '  if (phase !== "recorded") return\n  justClicked = false\n  if (false) {',
+      "theUsersKeyboardIsNotTaken",
+      "keyWindowRecords",
+    ],
+    [
+      'const taken = (front === "app" && !appWasFront) || raised',
+      "const taken = false",
+      "theWindowTheUserPickedStays",
+      "handBack",
+    ],
+  ],
   "team-lock-publish": [
     [
       'if (!p1Pending || visible !== "absent") return',
