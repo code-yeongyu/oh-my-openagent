@@ -152,8 +152,9 @@ impl Session {
                     guard.observe(&mut || backend.stop_listener(), holds.as_mut());
                     // Only noted here: the lease ends once the backend returns.
                     control.observe_guard();
+                    let is_withdrawn = control.is_consent_withdrawn(guard, backend);
                     guard.latch().is_some()
-                        || control.is_consent_withdrawn()
+                        || is_withdrawn
                         || control.guard_refusal(foreground).is_some()
                         || boundary_stop(backend, watch, window).is_some()
                 };

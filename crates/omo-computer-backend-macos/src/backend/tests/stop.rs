@@ -1,16 +1,19 @@
 //! The user's stop chord, heard by a real session over the assembled backend, with no host relay.
 
 use std::sync::atomic::Ordering;
+use std::sync::{Arc, Mutex};
 
 use omo_computer_core::capabilities::DeafReason;
 use omo_computer_core::listing::Placement;
 use omo_computer_core::paths::Roots;
+use omo_computer_core::results::ConsentFault;
+use omo_computer_session::consent::ConsentSource;
 use omo_computer_session::Session;
 use serde::de::DeserializeOwned;
 use serde_json::{json, Value};
 use tempfile::TempDir;
 
-use super::kit::{assembled, Mac, WINDOW};
+use super::kit::{assemble, mac, pieces, Mac, PID, WINDOW};
 use crate::guard::tests::kit::{chord_k, escape_with, CHORD_FLAGS};
 
 fn params<T: DeserializeOwned>(value: Value) -> T {
@@ -25,7 +28,13 @@ fn opened(consent: Value) -> (Session, Mac, TempDir) {
 
 /// What one engine process has: its session, its guard and its listener, over the user's state.
 fn engine(consent: Value, home: &TempDir) -> (Session, Mac) {
-    let (backend, guard, mac) = assembled(Placement::Current);
+    let mac = mac();
+    let mut parts = pieces(&mac, Placement::Current);
+    // Its window has the keyboard: typing on the desktop asks for that.
+    let os = parts.capture.os_mut();
+    os.frontmost = Some(PID);
+    os.ax.entry(WINDOW).or_default().focused_in_app = true;
+    let (backend, guard) = assemble(&mac, parts);
     mac.tick.store(1, Ordering::SeqCst);
     let mut session =
         Session::for_roots(Box::new(backend.with_host_consent(consent)), &roots(home));
@@ -131,4 +140,86 @@ fn a_press_under_a_lease_stops_once_and_not_again_after_the_user_resumed() {
     for _ in 0..2 {
         click(&mut resumed).expect("no second stop");
     }
+}
+
+/// The host's file as the session reads it: what stands there at the `n`th look.
+struct Written<F>(u32, F);
+
+impl<F: FnMut(u32) -> Value + Send> ConsentSource for Written<F> {
+    fn read(&mut self) -> Result<Value, ConsentFault> {
+        self.0 += 1;
+        Ok((self.1)(self.0))
+    }
+}
+
+fn following(at_look: impl FnMut(u32) -> Value + Send + 'static) -> (Session, Mac, TempDir) {
+    let (mut session, mac, home) = opened(json!({"stopHotkey": null}));
+    session.set_consent_source(Box::new(Written(0, at_look)));
+    session
+        .open(params(json!({"reportMode": "object"})))
+        .expect("open");
+    session.stop_path_start(params(json!({})));
+    (session, mac, home)
+}
+
+/// A file the test rewrites.
+fn rewritten() -> (Arc<Mutex<Value>>, impl FnMut(u32) -> Value + Send) {
+    let file = Arc::new(Mutex::new(json!({"stopHotkey": null})));
+    let read = Arc::clone(&file);
+    (file, move |_| read.lock().expect("file").clone())
+}
+
+#[test]
+fn a_press_of_the_old_chord_still_stops_after_the_user_chose_another() {
+    let (file, read) = rewritten();
+    let (mut session, mac, _home) = following(read);
+    assert!(mac.user.send(0, escape_with(CHORD_FLAGS)));
+    *file.lock().expect("file") = json!({"stopHotkey": "ctrl+opt+k"});
+    assert_eq!(click(&mut session), Err("Suspended".to_owned()));
+}
+
+#[test]
+fn a_new_chord_is_armed_while_a_lease_waits_and_the_old_one_no_longer_stops() {
+    let (file, read) = rewritten();
+    let (mut session, mac, _home) = following(read);
+    session.control_grant(params(json!({"reason": "test"})));
+    session.control_acquire().expect("lease");
+    *file.lock().expect("file") = json!({"stopHotkey": "ctrl+opt+k", "foregroundInputLock": true});
+    assert!(session.holds_lease(), "the engine's wake, and no request");
+    session.control_release();
+    assert!(mac.user.send(0, escape_with(CHORD_FLAGS)));
+    click(&mut session).expect("the old chord is an ordinary key");
+    assert!(mac.user.send(1, chord_k()));
+    assert_eq!(click(&mut session), Err("Suspended".to_owned()));
+}
+
+#[test]
+fn a_new_chord_is_armed_between_two_characters_and_stops_the_text() {
+    let mac = Arc::new(Mutex::new(None::<Mac>));
+    let user = Arc::clone(&mac);
+    let mut changed = 0;
+    let (mut session, desktop, _home) = following(move |_| {
+        let user = user.lock().expect("user");
+        let Some(user) = user.as_ref() else {
+            return json!({"stopHotkey": null});
+        };
+        changed += 1;
+        // Long enough into the text that no call can have read it first.
+        if changed < 60 {
+            return json!({"stopHotkey": null});
+        }
+        if changed == 80 {
+            assert!(!user.user.send(0, chord_k()), "withheld by the guard");
+        }
+        json!({"stopHotkey": "ctrl+opt+k"})
+    });
+    session.control_grant(params(json!({"reason": "test"})));
+    session.control_acquire().expect("lease");
+    *mac.lock().expect("mac") = Some(desktop);
+    let text = "a".repeat(200);
+    let call = params(json!({"target": "desktop", "text": text}));
+    let refused = session.type_text(call).expect_err("stopped");
+    assert_eq!(refused.refusal.code.wire(), "Suspended", "{refused:?}");
+    let sent = refused.stamps.delivered.expect("it had begun").count;
+    assert!((40..100).contains(&sent), "{sent}");
 }

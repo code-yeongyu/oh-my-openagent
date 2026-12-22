@@ -2,9 +2,10 @@
 //! read again before every call, between the units of a send and while a lease waits. A narrower view
 //! ends what the wider one allowed. A wider one is only read: whatever ended stays ended.
 
-use omo_computer_core::backend::Refusal;
+use omo_computer_core::backend::{Backend, Refusal};
 use omo_computer_core::error::{EngineCode, Reason};
 use omo_computer_core::results::ConsentFault;
+use omo_computer_safety::Guard;
 use serde_json::Value;
 
 use super::host::view_of;
@@ -45,12 +46,22 @@ impl Control {
         })
     }
 
-    /// Whether the user has withdrawn something since the view in force was read.
-    pub(crate) fn is_consent_withdrawn(&mut self) -> bool {
-        let now = self.read_source();
-        now.is_some_and(|now| {
-            now != self.handed && now.view().is_narrower_than(&self.handed.view())
-        })
+    /// Between the units of a send, where the consent in force cannot be replaced: whether the user
+    /// has withdrawn something. A new stop chord is armed here, so that it stops this very send.
+    pub(crate) fn is_consent_withdrawn(
+        &mut self,
+        guard: &mut Guard,
+        backend: &mut dyn Backend,
+    ) -> bool {
+        let Some(now) = self.read_source().filter(|now| *now != self.handed) else {
+            return false;
+        };
+        let view = now.view();
+        if view.is_narrower_than(&self.handed.view()) {
+            return true;
+        }
+        self.rearm_on(&view, guard, backend);
+        false
     }
 }
 
@@ -116,6 +127,7 @@ impl Session {
         self.guard.set_allowed_apps(view.allowed_keys());
         self.funnel.control.guard_policy.hold &= view.foreground_input_lock;
         self.funnel.control.consent.change_view(view, is_narrower);
+        self.rearm_on_changed_chord();
         is_narrower
     }
 }
