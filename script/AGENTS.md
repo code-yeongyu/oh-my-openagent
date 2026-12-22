@@ -9,7 +9,8 @@ Bun/TypeScript automation, run mostly through root `package.json` scripts. Plura
 | `build.ts`, `build-cli-node.ts` | `bun run build`; the Node-runtime CLI bundle in `dist/cli-node` |
 | `build-binaries.ts` | Writes the identical Node launcher into every `packages/oh-my-opencode-*` package |
 | `build-omo-binary.ts` | Compiled omo release binaries with embedded sidecars. `release-desktop-engine-fixture.json` declares which targets ship `senpi-desktop-engine`; a missing promised engine fails the build. |
-| `build-omob.ts` | `bun run omob`, the maintainer dev binary. It rebuilds the desktop engine only when `crates/`, `Cargo.*` or `rust-toolchain.toml` change. |
+| `computer-engine-build.ts`, `computer-engine-release.ts` | Compile `omo-computer-engine` with its two macOS helpers, and put the signed files where the darwin binaries embed them. The engine starts the helpers from its own directory, so the three files always travel together. The release's Mac runs the first one without `node_modules`: no package imports in it. |
+| `build-omob.ts` | `bun run omob`, the maintainer dev binary. It rebuilds the engines only when `crates/`, `Cargo.*` or `rust-toolchain.toml` change. |
 | `build-omo-native.ts` | Stages the `omo-ai` payload |
 | `build-codex-install.ts` | Bundles the Codex installer into `packages/omo-codex/scripts/install-dist/` with a source digest marker. Commit the output; `codex-install-bundle-freshness.test.ts` compares the git index copy with its sources. |
 | `build-schema.ts`, `build-omo-schema.ts`, `build-help-schemas.ts` | See `assets/AGENTS.md`. Only the release runs `build-schema.ts assets` (#13256). |

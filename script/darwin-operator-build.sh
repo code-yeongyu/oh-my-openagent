@@ -2,7 +2,7 @@
 # Operator build of the darwin release artifacts (#13921). publish.yml's `operator_darwin_artifacts` input
 # replaces the hosted macOS legs of publish-platform.yml with the output of this script. Run it on a maintainer
 # Mac from any checkout. It builds the given source sha in a fresh worktree and replays, step by step:
-#   desktop-engine darwin-arm64/x64 (capture helper, engine, engine trust helper),
+#   desktop-engine darwin-arm64/x64 (capture helper, engine, engine trust helper, computer engine with its helpers),
 #   keychain-helper,
 #   build darwin-arm64/x64/x64-baseline.
 # It signs and notarizes through .github/scripts/macos-sign-and-notarize.sh from that same sha, as CI does.
@@ -132,6 +132,16 @@ for host in darwin-arm64 darwin-x64; do
   cp "target/$rt/release/omo-engine-trust-helper" ".omo/desktop-engine-assets/engine-trust-helper-$host/"
   chmod 755 ".omo/desktop-engine-assets/engine-trust-helper-$host/omo-engine-trust-helper"
 done
+# --- computer engines and their helpers (publish-platform: "Build Darwin computer engines and their helpers") ---
+for host in darwin-arm64 darwin-x64; do
+  step "computer engine build ${host}" -- bun script/computer-engine-build.ts "$host" .omo/desktop-engine-assets
+done
+step "sign+notarize computer engines and helpers" -- sign --identifier ai.sisyphuslabs.omo-computer-engine \
+  .omo/desktop-engine-assets/computer-engine-darwin-arm64/omo-computer-* .omo/desktop-engine-assets/computer-engine-darwin-x64/omo-computer-*
+notary_ids
+step "computer engine selftest signed darwin-arm64" -- .omo/desktop-engine-assets/computer-engine-darwin-arm64/omo-computer-engine --selftest
+step "computer engine selftest signed darwin-x64 (rosetta)" -- arch -x86_64 .omo/desktop-engine-assets/computer-engine-darwin-x64/omo-computer-engine --selftest
+
 step "sign (sign-only) trust helpers" -- sign --sign-only --identifier ai.sisyphuslabs.omo-engine-trust-helper \
   .omo/desktop-engine-assets/engine-trust-helper-darwin-arm64/omo-engine-trust-helper .omo/desktop-engine-assets/engine-trust-helper-darwin-x64/omo-engine-trust-helper
 step "trust helper smoke darwin-arm64" -- bash -c '.omo/desktop-engine-assets/engine-trust-helper-darwin-arm64/omo-engine-trust-helper </dev/null | bun script/engine-trust-helper-smoke.ts'
@@ -163,6 +173,7 @@ for platform in darwin-arm64 darwin-x64 darwin-x64-baseline; do
     mkdir -p "$(dirname "$source")"; cp ".omo/desktop-engine-assets/$asset" "$source"; chmod +x "$source"
     log "staged $asset -> $source for $platform"
   done
+  step "computer engine for ${platform}" -- bun script/computer-engine-release.ts "$platform" .omo/desktop-engine-assets
   step "omo binary ${platform}" -- bun run script/build-omo-binary.ts --target "$platform" --omo-version "$VERSION" --omo-ai-version "$VERSION"
 done
 step "sign+notarize omo binaries" -- sign --identifier ai.sisyphuslabs.omo --entitlements .github/scripts/omo-bun-executable.entitlements \
@@ -175,6 +186,11 @@ step "omo darwin-x64 version smoke (rosetta)" -- bash -c "H=\$(mktemp -d); HOME=
 # --- collect + local verification (informational, self-attested) ---
 cp .omo/desktop-engine-assets/senpi-desktop-engine-darwin-arm64 .omo/desktop-engine-assets/senpi-desktop-engine-darwin-x64 "$OUT/"
 for host in darwin-arm64 darwin-x64; do cp .omo/desktop-engine-assets/engine-trust-helper-$host/omo-engine-trust-helper "$OUT/omo-engine-trust-helper-$host"; done
+for host in darwin-arm64 darwin-x64; do
+  for file in omo-computer-engine omo-computer-capture-helper omo-computer-presence-helper; do
+    cp ".omo/desktop-engine-assets/computer-engine-$host/$file" "$OUT/$file-$host"
+  done
+done
 cp "$RUN_TMP/omo-keychain/omo-keychain" "$OUT/omo-keychain-darwin-universal"
 cp .omo/release-binaries/omo-darwin-arm64 .omo/release-binaries/omo-darwin-x64 .omo/release-binaries/omo-darwin-x64-baseline "$OUT/"
 cd "$OUT"

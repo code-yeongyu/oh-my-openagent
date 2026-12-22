@@ -163,7 +163,7 @@ describe("operator darwin verifier", () => {
     expect(outcome).toMatchObject({ ok: true })
     expect(outcome.detail).toContain(SOURCE_SHA)
     // 6 notarized artifacts, 7 slices (the keychain helper is universal); the two signed-only trust helpers have none.
-    expect(outcome.tickets).toHaveLength(7)
+    expect(outcome.tickets).toHaveLength(13)
   })
 
   const refusals: Array<[string, () => Promise<{ ok: boolean; detail: string }>, RegExp]> = [
