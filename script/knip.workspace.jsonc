@@ -85,7 +85,7 @@
         // run by path as the computer-use v3 corpus replay driver
         "script/qa/computer/replay.ts",
         "script/qa/computer/sentinel/sentinel.ts",
-        // T3 telemetry QA: test helpers knip reaches from the tests and the driver spawned by path from t3-telemetry.test.ts
+        // T3 telemetry QA: test helpers knip reaches from the tests and the driver computer-engine.yml runs by path
         "script/qa/computer/telemetry/engine-rpc.ts",
         "script/qa/computer/telemetry/schema.ts",
         "script/qa/computer/telemetry/t3-telemetry.ts",
