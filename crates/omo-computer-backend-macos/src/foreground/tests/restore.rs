@@ -7,7 +7,7 @@ use super::stage::{
     managed, visiting, D1, D2, DESKTOP, FULL_SCREEN, HOME, HOME_PID, SIBLING, SIDE, SIDE_HIDDEN,
     TARGET_PID, THIRD, TITLE_BAR,
 };
-use crate::foreground::MacForeground;
+use crate::foreground::{MacForeground, ACTIVATION_DEADLINE_MS};
 
 #[test]
 fn a_visit_shows_the_users_space_again() {
@@ -51,6 +51,7 @@ fn a_space_the_user_was_not_focused_on_goes_back_through_its_own_window() {
     let after = lease.restore(&observed, &origin).expect("restored");
     assert_eq!(after, origin);
     assert_eq!(lease.desk.activations, [(HOME_PID, true), (700, true)]);
+    assert_eq!(lease.desk.key[&HOME_PID], HOME, "not its title bar");
 }
 
 #[test]
@@ -118,9 +119,11 @@ fn an_application_that_was_in_front_without_a_window_gets_no_window_raised() {
     let (mut lease, origin) = visiting(desk);
     assert_eq!(origin.front_window, None);
     let observed = lease.origin().expect("observed");
+    let start = lease.desk.now;
     let after = lease.restore(&observed, &origin).expect("restored");
     assert_eq!(after, origin);
     assert_eq!(lease.desk.activations, [(HOME_PID, true), (300, false)]);
+    assert!(lease.desk.now - start < ACTIVATION_DEADLINE_MS);
 }
 
 #[test]

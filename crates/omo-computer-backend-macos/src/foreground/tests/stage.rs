@@ -71,6 +71,7 @@ impl FakeDesk {
             never_settles: false,
             ends_at: None,
             hung: None,
+            unread: None,
             script: Vec::new(),
             activations: Vec::new(),
             shown: vec![FULL_SCREEN],

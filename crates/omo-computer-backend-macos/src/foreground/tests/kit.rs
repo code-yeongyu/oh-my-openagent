@@ -33,6 +33,13 @@ pub struct Slide {
     space: u64,
 }
 
+/// What the window server stops saying once an application was activated.
+#[derive(Clone, Copy)]
+pub enum Unread {
+    Displays,
+    CurrentSpace,
+}
+
 pub struct FakeDesk {
     pub now: u64,
     pub displays: Option<Vec<(String, ManagedDisplay)>>,
@@ -54,6 +61,7 @@ pub struct FakeDesk {
     pub ends_at: Option<u64>,
     /// The application that answers no accessibility question.
     pub hung: Option<u32>,
+    pub unread: Option<Unread>,
     pub script: Vec<(u64, User)>,
     pub activations: Vec<(u32, bool)>,
     /// Every Space display 1 showed, in order.
@@ -169,7 +177,13 @@ impl Desk for FakeDesk {
     }
 
     fn displays(&mut self) -> Option<Vec<(String, ManagedDisplay)>> {
-        self.displays.clone()
+        let mut displays = self.displays.clone()?;
+        match self.unread.filter(|_| !self.activations.is_empty()) {
+            Some(Unread::Displays) => return None,
+            Some(Unread::CurrentSpace) => displays.iter_mut().for_each(|(_, d)| d.current = None),
+            None => {}
+        }
+        Some(displays)
     }
 
     fn window_spaces(&mut self, number: u32) -> Option<Vec<u64>> {
