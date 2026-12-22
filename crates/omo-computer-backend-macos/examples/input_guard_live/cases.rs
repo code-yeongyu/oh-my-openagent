@@ -10,7 +10,7 @@ use super::post::{self, now_ns};
 
 const A: u16 = 0;
 const MARKER: u16 = 1;
-const ESCAPE: u16 = 53;
+pub const ESCAPE: u16 = 53;
 const GOT_A: &str = "key 0";
 const GOT_MARKER: &str = "key 1";
 const GOT_CLICK: &str = "click";
@@ -20,9 +20,9 @@ const LEASE_ENDS_WITHIN_MS: f64 = 500.0;
 const BUSY_ENDS_WITHIN_MS: f64 = 1_000.0;
 const GIVES_UP: Duration = Duration::from_secs(20);
 
-type Case = fn(&App) -> Result<String, String>;
+pub type Case = fn(&App) -> Result<String, String>;
 
-fn ensure(holds: bool, facts: String) -> Result<String, String> {
+pub fn ensure(holds: bool, facts: String) -> Result<String, String> {
     if holds {
         Ok(facts)
     } else {
@@ -31,7 +31,7 @@ fn ensure(holds: bool, facts: String) -> Result<String, String> {
 }
 
 /// What the app got between the case and a marker posted now.
-fn received(app: &App, marker_tag: i64) -> Result<Vec<String>, String> {
+pub fn received(app: &App, marker_tag: i64) -> Result<Vec<String>, String> {
     post::key(MARKER, marker_tag)?;
     Ok(app.until(GOT_MARKER)?.0)
 }
@@ -116,7 +116,7 @@ fn input_is_back(app: &App, since: u64) -> Result<(f64, usize), String> {
 }
 
 /// Takes what is left of the keys `input_is_back` posted, up to a marker.
-fn settle(app: &App) -> Result<(), String> {
+pub fn settle(app: &App) -> Result<(), String> {
     let got = received(app, 0)?;
     if got.iter().all(|line| line == GOT_A) {
         Ok(())
@@ -202,7 +202,7 @@ fn frozen(app: &App) -> Result<String, String> {
 }
 
 pub fn run(fixture: &str) -> Result<(), String> {
-    let app = App::start(fixture)?;
+    let app = App::start(fixture, None)?;
     let cases: [(&str, Case); 12] = [
         ("unguarded-control", unguarded),
         ("lease-yields-to-key", yields_to_a_key),
@@ -221,12 +221,16 @@ pub fn run(fixture: &str) -> Result<(), String> {
         ("guard-thread-frozen", frozen),
         ("unguarded-again", unguarded),
     ];
+    run_all(&app, &cases)
+}
+
+pub fn run_all(app: &App, cases: &[(&str, Case)]) -> Result<(), String> {
     let mut failed = 0;
     for (name, case) in cases {
-        if !row(name, &case(&app)) {
+        if !row(name, &case(app)) {
             failed += 1;
             // What a failed case left unread must not be read as the next one's.
-            settle(&app)?;
+            settle(app)?;
         }
     }
     match failed {
@@ -237,7 +241,7 @@ pub fn run(fixture: &str) -> Result<(), String> {
 
 /// Run on a build whose tap only listens: the user's key must arrive, or the cases prove nothing.
 pub fn listen_only_control(fixture: &str) -> Result<(), String> {
-    let app = App::start(fixture)?;
+    let app = App::start(fixture, None)?;
     let mut guard = GuardProcess::arm("yield")?;
     post::key(A, 0)?;
     guard.ended_by()?;
@@ -248,7 +252,7 @@ pub fn listen_only_control(fixture: &str) -> Result<(), String> {
     result.map(|_| ())
 }
 
-fn row(case: &str, result: &Result<String, String>) -> bool {
+pub fn row(case: &str, result: &Result<String, String>) -> bool {
     let image = std::env::var("PROBE_IMAGE").unwrap_or_default();
     let (verdict, facts) = match result {
         Ok(facts) => ("PASS", facts),
