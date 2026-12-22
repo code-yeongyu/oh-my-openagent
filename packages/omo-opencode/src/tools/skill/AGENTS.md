@@ -1,48 +1,30 @@
-# src/tools/skill/ -- Skill and Command Loader Tool
+# `skill` tool
 
-**Generated:** 2026-05-18
+Loads a skill's instructions by name, or expands a slash command by name without the leading slash. Skills are matched before commands.
 
-## OVERVIEW
+## Flow (`tools.ts`)
 
-The `skill` tool. Dual purpose: (1) load a skill by name to inject its SKILL.md content into context, (2) invoke a slash command by name (omit leading slash). Skills may spin up embedded MCP servers on demand. Commands route through the autoSlashCommand hook.
+1. Match the name against loaded skills: exact, then alias, then an unambiguous short name. If nothing matches, merge OpenCode's native skills and try again.
+2. Ask for the host's `skill` permission, then enforce the skill's agent restriction.
+3. Load the body (`skill-body.ts`). If the skill declares MCP servers, append their tools, resources and prompts (`mcp-capability-formatter.ts`).
+4. If no skill matches, expand a matching command from `../slashcommand/`. Otherwise fail with suggestions.
 
-## FILE CATALOG
+Discovery lives in `src/features/opencode-skill-loader/` and `packages/skills-loader-core`. Skill matching and scope priority are re-exported from the same package.
 
-| File | Purpose |
-|------|---------|
-| `tools.ts` | `createSkillTool` factory -- resolves name, loads body, returns formatted output |
-| `skill-body.ts` | Extracts `<skill-instruction>` block or full SKILL.md template |
-| `skill-matcher.ts` | Exact match, short-name fallback, partial-match suggestions |
-| `scope-priority.ts` | 4-scope priority: project (4) > user (3) > opencode (2) > builtin/plugin (1) |
-| `native-skills.ts` | Merges `PluginInput.skills` entries into discovered skill list |
-| `description-formatter.ts` | Builds LLM-visible `<available_items>` listing with scope tags |
-| `mcp-capability-formatter.ts` | Lists skill-embedded MCP tools/resources/prompts for `skill_mcp` calls |
-| `session-skill-cache.ts` | Dedupes repeated skill loads per session via `seenSessionIDs` |
-| `types.ts` | `SkillArgs`, `SkillInfo`, `SkillLoadOptions` |
-| `constants.ts` | Tool name and description prefix |
-| `index.ts` | Barrel exports |
+## Description text
 
-## EXECUTION FLOW
+The tool description is part of the cached prompt prefix, so it must be identical across processes.
 
-```
-skill(name="git")
-  -> matchSkillByName()    # exact, then short-name
-  -> ask(permission)       # host skill permission gate
-  -> extractSkillBody()    # load SKILL.md content
-  -> formatMcpCapabilities()  # if skill has mcpConfig
-  -> return "## Skill: ..." + body + MCP info
-```
+- Sort only with `sortByScopePriority`: project, user, OpenCode, then the rest, with ties broken by name in code-unit order (#9432).
+- Agent-restricted skills must not be listed. The initial build and `buildDescription` filter them, but the rebuild inside `execute` does not. The restriction itself is enforced when the skill is called.
+- A skill is omitted when OpenCode core already lists the same name at the same file. If core's list is unavailable, nothing is omitted, so no skill disappears from both lists.
 
-## SCOPE PRIORITY
+## Security rules
 
-Project configs override user configs, which override opencode builtins. `sortByScopePriority` applies to both skills and slash commands in the `<available_items>` listing; ties within a scope break by name in code-unit order, so the listing (and the cached tool prefix) does not depend on discovery order (#9432).
+- Read project skill files through `readSkillFileChecked`. It blocks links that escape the allowed roots. A blocked skill must stay unloaded and report its own error, without hiding the skills after it (#10693).
+- `skill-mcp-authority.ts` decides whether a skill's MCP server is trusted, and `../skill-mcp/` uses it too. Keep the provenance and the declaration re-check when you change it.
+- Pass `ctx.directory` as `directory`. `process.cwd()` is not the project directory inside OpenCode.
 
-## TEST MOCKS
+## Tests
 
-`zauc-mocks-skill-tools/` -- `mock.module()` setup for skill tool tests. Loads alphabetically before consuming tests via the `zauc-` prefix sort-order hack.
-
-## INTEGRATION
-
-- Discovery: `opencode-skill-loader` feature module scans `.opencode/skills/`, `~/.config/opencode/skills/`, and built-in paths
-- MCP spawn: `skill-mcp-manager` feature module starts embedded MCP servers per session on demand
-- Commands: `slashcommand/` module feeds discovered commands into the tool description
+Tests that need module mocks live in `zauc-mocks-skill-tools/`. The prefix controls `bun test` file order, so keep it.

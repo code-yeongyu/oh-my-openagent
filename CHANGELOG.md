@@ -7,6 +7,22 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+## [5.1.182] - 2026-12-22
+
+Pin Senpi `2026.12.22-5` (carrying `senpi#9396`): Claude Opus 5.6 gets its own system prompt, a default fallback chain and a slow-command reminder. ([#17646](https://github.com/code-yeongyu/oh-my-openagent/pull/17646))
+
+### Fixed
+
+- Publish `ast-grep-mcp` test child `{ pid, creationTime }` markers atomically via temp file + rename and verify Windows process liveness by creation time, exit time, and `GetExitCodeProcess` instead of `Number("") === 0` / bare `process.kill(pid, 0)` ([#17635](https://github.com/code-yeongyu/oh-my-openagent/pull/17635)).
+- Preserve `plan-consultant` and `plan-reviewer` plan-gate state across session compaction and reopen by reading `getFullBranch()` instead of the post-compaction `getBranch()` window and replaying `eval` `details.writtenFiles` touches for `.omo/plans/*.md` ([#17628](https://github.com/code-yeongyu/oh-my-openagent/pull/17628)).
+- Unified release-state reconciliation into a level-triggered Observe-Diff-Act state machine with a single cursor-based GraphQL inventory, idempotent PR lifecycle operations, same-lease non-convergence wedge detection, master-mirror prioritization, pre-pin fragment revert handling, cut-to-tag serialization, and a 13-occurrence real git-repo REG-007 replay corpus in CI (#17615, #17621). ([#17621](https://github.com/code-yeongyu/oh-my-openagent/pull/17621))
+- The side panel's USAGE section shows the Claude block again for Claude accounts signed in through the claude CLI, named after the account that is serving (`account my (failover from work)`), instead of dropping it and leaving only the ChatGPT block. A pin that names no stored account stays on that slot's record, then the env record, so a newer stored account's quota is not drawn over it. ([#12252](https://github.com/code-yeongyu/oh-my-openagent/pull/12252))
+
+### Changed
+
+- Claude Opus 5.6 is the current Opus: `unspecified-high`, the Opus rung of `visual-engineering`, the agent chains and Daily · Normal now lead with it. Category and agent chains keep Opus 5.5 right behind it for providers that do not serve 5.6 yet ([#17626](https://github.com/code-yeongyu/oh-my-openagent/pull/17626)).
+- Daily · Heavy starts on Claude Opus 5.6 at xhigh, with Fable 5.2 at high and Fable 5.1 at xhigh behind it ([#17626](https://github.com/code-yeongyu/oh-my-openagent/pull/17626)).
+
 ## [5.1.181] - 2026-12-22
 
 Decouple `script/check-codex-plugin-lock.test.ts` from parallel Windows `npm` spawns and move the real offline `npm install --package-lock-only` linked-workspace contract test into serial `script/qa/npm-invocation.integration.mjs` (#16558). ([#17619](https://github.com/code-yeongyu/oh-my-openagent/pull/17619))
