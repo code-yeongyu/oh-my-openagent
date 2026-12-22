@@ -1,56 +1,24 @@
-# src/cli/run/ — Non-Interactive Session Launcher
+# src/cli/run/ - Non-Interactive Session Launcher
 
-**Generated:** 2026-05-15
+`runner.ts` implements `oh-my-opencode run <message>`: load config, resolve the agent and model, connect to a server, create or resume a session, subscribe to events, send the prompt, then poll until the session is done.
 
-## OVERVIEW
+## Where to look
 
-~61 files (33 impl + 28 colocated tests). Powers the `oh-my-opencode run <message>` command. Connects to OpenCode server, creates/resumes sessions, streams events, and polls for completion.
+| Task | Location |
+|------|----------|
+| Agent choice | `agent-resolver.ts`, then `runnable-agent-resolver.ts` for what the server actually offers |
+| Server start or attach (`--port`, `--attach <url>`) | `server-connection.ts`, `opencode-binary-resolver.ts` |
+| New or resumed session (`--session-id`) | `session-resolver.ts` |
+| Event stream and terminal output | `event-stream-processor.ts`, `event-handlers.ts`, `output-renderer.ts` |
+| Completion | `poll-for-completion.ts`, `completion.ts`, `continuation-state.ts` |
+| `--on-complete` command | `on-complete-hook.ts` |
 
-## EXECUTION FLOW
+## Behavior to preserve
 
-```
-runner.ts
-  1. opencode-binary-resolver.ts → Find OpenCode binary
-  2. server-connection.ts → Connect to OpenCode server (start if needed)
-  3. agent-resolver.ts → Flag → env → config → Sisyphus
-  4. session-resolver.ts → Create new or resume existing session
-  5. events.ts → Stream SSE events from session
-  6. event-handlers.ts → Process each event type
-  7. poll-for-completion.ts → Wait for todos + background tasks done
-  8. on-complete-hook.ts → Execute user-defined completion hook
-```
-
-## KEY FILES
-
-| File | Purpose |
-|------|---------|
-| `runner.ts` | Main orchestration — connects, resolves, runs, completes |
-| `server-connection.ts` | Start OpenCode server process, create SDK client |
-| `agent-resolver.ts` | Resolve agent: `--agent` flag → `OPENCODE_AGENT` env → config → Sisyphus |
-| `session-resolver.ts` | Create new session or resume via `--attach` / `--session-id` |
-| `events.ts` | SSE event stream subscription |
-| `event-handlers.ts` | Route events to handlers (message, tool, error, idle) |
-| `event-stream-processor.ts` | Process event stream with filtering and buffering |
-| `poll-for-completion.ts` | Poll session until todos complete + no background tasks |
-| `completion.ts` | Determine if session is truly done |
-| `continuation-state.ts` | Persist state for `run` continuation across invocations |
-| `output-renderer.ts` | Format session output for terminal |
-| `json-output.ts` | JSON output mode (`--json` flag) |
-| `types.ts` | `RunOptions`, `RunResult`, `RunContext`, event payload types |
-
-## AGENT RESOLUTION PRIORITY
-
-```
-1. --agent CLI flag
-2. OPENCODE_AGENT environment variable
-3. default_run_agent config
-4. "sisyphus" (default)
-```
-
-## COMPLETION DETECTION
-
-Poll-based with two conditions:
-1. All todos marked completed (no pending/in_progress)
-2. No running background tasks
-
-`on-complete-hook.ts` executes optional user command on completion (e.g., `--on-complete "notify-send done"`).
+- Agent priority is `--agent`, then `OPENCODE_DEFAULT_AGENT`, then `default_run_agent`, then sisyphus. A disabled agent falls back to the first enabled core agent.
+- The run sets `OPENCODE_CLI_RUN_MODE=true` and denies the `question` tool, because nobody can answer.
+- The prompt goes through `dispatchInternalPrompt`. An ambiguous error after dispatch may still have been accepted, so the runner keeps polling instead of failing.
+- A run is complete only when the main session is idle, todos are completed or cancelled, no continuation or background-task marker is active, all descendant sessions are idle, and no boulder continuation is active.
+- A `session.error` ends the run only if the session stays idle for several polls, because runtime fallback can revive it (#3745).
+- Exit codes are 0 for success, 1 for an error and 130 for an interrupt or abort.
+- With `--json`, stdout carries only the result object. Everything else goes to stderr.
