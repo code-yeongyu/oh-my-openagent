@@ -32,6 +32,9 @@
         "**/*.{test,spec}.{js,cjs,mjs,jsx,ts,cts,mts,tsx}",
         "**/*.test-d.ts",
         "scripts/qa/fused-equivalence-e2e.mjs",
+        // run by path as live QA drivers whose scenario modules are unit-tested by team-e2e-isolation.test.ts
+        "scripts/qa/isolation-e2e.mjs",
+        "scripts/qa/task-tui-e2e.mjs",
         // run by path as the bunshin-ts eval SDK's live QA driver (scripts/qa/AGENTS.md)
         "scripts/qa/bunshin-ts-eval-sdk-qa.mjs",
         // run by path as computer-use v2 row 9's live macOS capture-consent and SkyLight measurement
@@ -146,10 +149,6 @@
         "scripts/qa/gateway-acceptance-trace.mjs",
         // pre-existing at origin dev 4686e425b5: a file nothing imports or runs
         "scripts/qa/git-master-attribution-e2e.mjs",
-        // pre-existing at origin dev 4686e425b5: a file nothing imports or runs
-        "scripts/qa/isolation-e2e-scenarios.mjs",
-        // pre-existing at origin dev 4686e425b5: a file nothing imports or runs
-        "scripts/qa/isolation-e2e.mjs",
         // pre-existing at origin dev 4686e425b5: a file nothing imports or runs
         "scripts/qa/kernel-tools-python-e2e.mjs",
         // pre-existing at origin dev 4686e425b5: a file nothing imports or runs
@@ -354,10 +353,6 @@
         "scripts/qa/task-terminal-provider-error-mock-provider.ts",
         // pre-existing at origin dev 4686e425b5: a file nothing imports or runs
         "scripts/qa/task-terminal-provider-error-qa.mjs",
-        // pre-existing at origin dev 4686e425b5: a file nothing imports or runs
-        "scripts/qa/task-tui-e2e.mjs",
-        // pre-existing at origin dev 4686e425b5: a file nothing imports or runs
-        "scripts/qa/task-tui-scenarios.mjs",
         // pre-existing at origin dev 4686e425b5: a file nothing imports or runs
         "scripts/qa/team-delete-6413-qa.mjs",
         // pre-existing at origin dev 4686e425b5: a file nothing imports or runs
@@ -571,8 +566,8 @@
     "packages/omo-senpi/scripts/qa/task-rpc-e2e-helpers.mjs": ["CREDENTIAL_FILES", "digestCredentialFiles", "childSessionJsonlExists", "analyzeRpcRouting", "analyzeSpawn", "eventsMentionSteerAck", "statusSnapshots", "recordRpcChildPids"],
     // pre-existing at origin dev 4686e425b5: unused export(s) runOne
     "packages/omo-senpi/scripts/qa/task-rpc-reconcile-batch.mjs": ["runOne"],
-    // pre-existing at origin dev 4686e425b5: unused export(s) toolResults, runtimeRootDir, taskEventText, buildMessage
-    "packages/omo-senpi/scripts/qa/team-e2e-support.mjs": ["toolResults", "runtimeRootDir", "taskEventText", "buildMessage"],
+    // pre-existing at origin dev 4686e425b5: unused export(s) toolResults, taskEventText, buildMessage
+    "packages/omo-senpi/scripts/qa/team-e2e-support.mjs": ["toolResults", "taskEventText", "buildMessage"],
     // pre-existing at origin dev 4686e425b5: unused export(s) TELEMETRY_OPT_OUT_ENV
     "packages/omo-senpi/scripts/qa/telemetry-opt-out-env.mjs": ["TELEMETRY_OPT_OUT_ENV"],
     // pre-existing at origin dev 4686e425b5: unused export(s) RUNTIME, RUNTIME_ENTRY
@@ -773,8 +768,8 @@
     "packages/omo-senpi/src/components/task/category-unavailable-warning.ts": ["categoryUnavailableText"],
     // pre-existing at origin dev 4686e425b5: unused export(s) admitAdapter
     "packages/omo-senpi/src/components/task/engine.ts": ["admitAdapter"],
-    // pre-existing at origin dev 4686e425b5: unused export(s) livenessDeliveryKeys, livenessDeliveryKeysFromSessionText, livenessContent
-    "packages/omo-senpi/src/components/task/member-liveness.ts": ["livenessDeliveryKeys", "livenessDeliveryKeysFromSessionText", "livenessContent"],
+    // pre-existing at origin dev 4686e425b5: unused export(s) livenessDeliveryKeys, livenessContent
+    "packages/omo-senpi/src/components/task/member-liveness.ts": ["livenessDeliveryKeys", "livenessContent"],
     // pre-existing at origin dev 4686e425b5: unused export(s) INHERITED_SHARD_OWNER, sessionShardIdentity
     "packages/omo-senpi/src/components/task/shard-routing.ts": ["INHERITED_SHARD_OWNER", "sessionShardIdentity"],
     // pre-existing at origin dev 4686e425b5: unused export(s) buildWidgetRows
