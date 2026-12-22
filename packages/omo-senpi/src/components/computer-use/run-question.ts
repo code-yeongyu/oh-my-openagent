@@ -25,6 +25,11 @@ export class RunQuestion {
     return this.#answer === "approved"
   }
 
+  /** The question is on the screen now. */
+  get isOpen(): boolean {
+    return this.#asked !== undefined
+  }
+
   /** The answer of this run, asked for when there is none. A caller that gives up rejects as cancelled. */
   async answer(caller: AbortSignal): Promise<Answer> {
     if (caller.aborted) throw cancelled(caller, NOT_SENT)

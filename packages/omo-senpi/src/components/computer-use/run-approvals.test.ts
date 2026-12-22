@@ -258,6 +258,45 @@ test("a call that gives up leaves the question to one that still waits, and the 
   expect(user.inputs).toEqual([])
 })
 
+describe("where looking and input both ask", () => {
+  const both = { read: "ask", exec: "ask" }
+
+  test("the answer for input covers the looking it needs", async () => {
+    const user = subject(both)
+    await user.answered(true)
+    expect(await user.call(look)).toMatchObject({ value: [] })
+    expect(user.asked).toHaveLength(1)
+  })
+
+  test("a look that comes while the question for input is open waits for that answer", async () => {
+    const user = subject(both)
+    const shown = user.question()
+    const calls = [user.call(), user.call(look)]
+    await shown
+    user.asked[0]?.answer(true)
+    expect(await Promise.all(calls)).toMatchObject([{ reports: [{}] }, { value: [] }])
+    expect(user.asked).toHaveLength(1)
+  })
+
+  test("a yes to looking is none to input", async () => {
+    const user = subject(both)
+    const shown = user.question()
+    const looking = user.call(look)
+    await shown
+    user.asked[0]?.answer(true)
+    await looking
+    expect(user.allowed()).toBe("ask")
+    await user.answered(true)
+    expect(user.asked).toHaveLength(2)
+  })
+
+  test("a yes to input does not lift a rule that denies looking", async () => {
+    const user = subject({ read: "deny", exec: "ask" })
+    await user.answered(true)
+    expect(await user.call(look)).toMatchObject(refused("denied_by_rule"))
+  })
+})
+
 describe("a rule", () => {
   test("that allows input asks nothing", async () => {
     const user = subject("allow")

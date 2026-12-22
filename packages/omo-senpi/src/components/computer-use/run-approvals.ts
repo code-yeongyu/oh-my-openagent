@@ -15,7 +15,7 @@ const QUESTIONS: Readonly<Record<Tier, UserQuestion>> = {
   },
   exec: {
     title: "Let the agent use apps on this computer?",
-    body: "It can click, type and open apps until this task ends. The next task asks again. Your stop key ends it at any time.",
+    body: "It can look at your screen, click, type and open apps until this task ends. The next task asks again. Your stop key ends it at any time.",
   },
 }
 
@@ -78,8 +78,12 @@ export class RunApprovals {
       this.end()
       this.#onEnd()
     }
-    const decide = (tier: Tier) => (rules[tier] === "ask" && this.#questions[tier].isApproved ? "allow" : rules[tier])
-    return { read: decide("read"), exec: decide("exec") }
+    const { read, exec } = this.#questions
+    // Who may click and type has to look, so the answer for input covers both.
+    return {
+      read: rules.read === "ask" && (read.isApproved || exec.isApproved) ? "allow" : rules.read,
+      exec: rules.exec === "ask" && exec.isApproved ? "allow" : rules.exec,
+    }
   }
 
   /** Resolves when the user allows a call of this tier, now or earlier in the run. */
@@ -92,7 +96,10 @@ export class RunApprovals {
       case "deny":
         throw new ComputerNotAllowed("denied_by_rule")
       case "ask": {
-        const answer = await this.#questions[tier].answer(signal)
+        const { read, exec } = this.#questions
+        // Never two questions at once: a look waits for the open one, and asks itself only after a no.
+        if (tier === "read" && exec.isOpen && (await exec.answer(signal)) === "approved") return
+        const answer = await (tier === "read" ? read : exec).answer(signal)
         if (answer !== "approved") throw new ComputerNotAllowed(answer)
         return
       }
