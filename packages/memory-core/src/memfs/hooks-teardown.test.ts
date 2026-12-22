@@ -135,7 +135,7 @@ describe("memfs hooks test support teardown (#10945)", () => {
       await writeFile(releasePath, "go").catch(() => undefined)
       await rm(control, { recursive: true, force: true })
     }
-  }, 30_000)
+  })
 
   it("#given a child whose grandchild holds stdio pipes open without exiting #when removeTempDirs runs #then it kills the grandchild too instead of hanging (#17638)", async () => {
     // given
@@ -159,5 +159,5 @@ describe("memfs hooks test support teardown (#10945)", () => {
       await writeFile(releasePath, "go").catch(() => undefined)
       await rm(control, { recursive: true, force: true })
     }
-  }, 15_000)
+  })
 })

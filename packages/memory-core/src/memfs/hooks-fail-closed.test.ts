@@ -1,4 +1,4 @@
-import { afterEach, describe, expect, it, setDefaultTimeout } from "bun:test"
+import { afterEach, describe, expect, it } from "bun:test"
 import { rm } from "node:fs/promises"
 import { join } from "node:path"
 import { COMMIT_MSG_HOOK_SCRIPT } from "./hooks-commit-msg"
@@ -6,8 +6,6 @@ import { PRE_COMMIT_HOOK_SCRIPT } from "./hooks-scripts"
 import { createRepo, removeTempDirs, run, tempDir, writeFiles } from "./hooks.test-support"
 
 afterEach(removeTempDirs)
-
-if (process.platform === "win32") setDefaultTimeout(30_000)
 
 function assertHonestRefusal(
   result: { readonly code: number; readonly stdout: string; readonly stderr: string },
