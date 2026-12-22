@@ -1,5 +1,8 @@
 import { getPostCommitHookScript } from "../sync/mirror"
 import { MEMORY_FRONTMATTER_KEYS } from "./frontmatter-keys"
+import { SECRET_SCAN_LINES } from "./hooks-secret-patterns"
+
+export { HOOK_SECRET_PATTERNS } from "./hooks-secret-patterns"
 
 /**
  * Git hook scripts installed into memory repositories, kept as data so the
@@ -10,88 +13,6 @@ import { MEMORY_FRONTMATTER_KEYS } from "./frontmatter-keys"
  * as herestrings, `echo -e` and `$'\t'`, which break under dash on Linux), and
  * the mirror remote is read from the `omo.*` git config namespace.
  */
-
-/**
- * POSIX-ERE copies of the TypeScript secret pattern classes in `sync/redact.ts`, kept in the
- * SAME ORDER. The hook is a regex-only defense in depth for hand commits: no zero-width or
- * format-character normalisation exists here (that is the authoritative TypeScript gates'
- * job), and ERE has no `\\b`, `(?:...)` or `\\S`, so boundaries and alternations are spelled out.
- */
-/**
- * ERE cannot look ahead, so the reference-value exclusion of sync/redact.ts runs as a second stage: each
- * match printed by grep -o is filtered, case-insensitively, through an exclude expression, and only a match
- * that survives counts. The value a match carries ends where the TypeScript value tail ends (whitespace,
- * quotes, angle brackets, commas, closing delimiters), so what follows a value is scanned as its own match
- * (token=$FOO,api_key=hunter2 refuses on api_key) and is never read as part of the value. A balanced
- * reference that itself holds a closing delimiter (${X}, {{x}}, [FILTERED]) is taken whole, with any literal
- * glued after it, so ${X}hunter2 is still one value. The exclusion is anchored to the match's OWN keyword and
- * separator, allows a closing quote on the key (a quoted JSON or YAML key) and one opening quote on the value,
- * and must consume the whole value; the token list mirrors
- * REFERENCE_TOKEN in sync/redact.ts. A value opening with a quote or a delimiter is still screened.
- */
-const VALUE_TAIL = `[^]"'<>,})[:space:]]`
-const BALANCED_REFERENCE = "(\\$\\{[A-Za-z_][A-Za-z0-9_]*\\}|\\{\\{[^}]*\\}\\}|\\[[A-Za-z]+\\])"
-const VALUE = `([^[:space:]]${BALANCED_REFERENCE}?|${BALANCED_REFERENCE})${VALUE_TAIL}{0,255}`
-const REFERENCE_TOKEN =
-  "(process\\.env\\.[A-Za-z_][A-Za-z0-9_]*|os\\.environ(\\.get\\(|\\[)?|env\\.[A-Za-z_][A-Za-z0-9_]*|" +
-  "\\$\\{[A-Za-z_][A-Za-z0-9_]*\\}|\\$[A-Za-z_][A-Za-z0-9_]*|\\{\\{[^}]*\\}\\}|\\[(redacted|filtered)\\]|(redacted|filtered)|" +
-  "(bearer|changeme|placeholder|example|none|null|undefined|true|false))"
-const QUOTED_REFERENCE = `["']?${REFERENCE_TOKEN}$`
-const MATCH_START = "^[^A-Za-z0-9_]?"
-
-/** Letters of `word` in either case, each optionally separated by whitespace, as split_credential_assignment reads keys. */
-const spacedKey = (word: string): string =>
-  [...word].map((letter) => `[${letter.toUpperCase()}${letter}]`).join("[[:space:]]*")
-const SPLIT_KEY = [
-  spacedKey("authorization"),
-  `${spacedKey("passw")}[[:space:]]*(${spacedKey("or")}[[:space:]]*)?[Dd]`,
-  spacedKey("secret"),
-  spacedKey("token"),
-  `${spacedKey("api")}[[:space:]]*[-_]?[[:space:]]*${spacedKey("key")}`,
-].join("|")
-
-export const HOOK_SECRET_PATTERNS: ReadonlyArray<{
-  readonly class: string
-  readonly ere: string
-  readonly exclude?: string
-}> = [
-  { class: "aws_access_key", ere: "(^|[^A-Za-z0-9_])AKIA[0-9A-Z]{16}([^A-Za-z0-9_]|$)" },
-  {
-    class: "credential_assignment",
-    ere: `(^|[^A-Za-z0-9_])([Bb][Ee][Aa][Rr][Ee][Rr]|[Tt][Oo][Kk][Ee][Nn]|[Aa][Pp][Ii][-_]?[Kk][Ee][Yy]|[Ss][Ee][Cc][Rr][Ee][Tt]|[Pp][Aa][Ss][Ss][Ww][Oo][Rr][Dd]|[Pp][Aa][Ss][Ss][Ww][Dd]|[Pp][Ww][Dd])["']?[[:space:]]*[=:][[:space:]]*${VALUE}`,
-    exclude: `${MATCH_START}[A-Za-z_-]+["']?[[:space:]]*[=:][[:space:]]*${QUOTED_REFERENCE}`,
-  },
-  {
-    class: "authorization_header",
-    ere: `(^|[^A-Za-z0-9_])[Aa][Uu][Tt][Hh][Oo][Rr][Ii][Zz][Aa][Tt][Ii][Oo][Nn][[:space:]]*:[[:space:]]*[Bb][Ee][Aa][Rr][Ee][Rr][[:space:]]+${VALUE}`,
-    // TS stops the Bearer value at a quote, bracket or comma, so a value starting with one is never a hit there either.
-    exclude: `${MATCH_START}authorization[[:space:]]*:[[:space:]]*bearer[[:space:]]+([]"'<>,})]|${REFERENCE_TOKEN}$)`,
-  },
-  { class: "openai_key", ere: "(^|[^A-Za-z0-9_])sk-(proj-)?[-_A-Za-z0-9]+([^A-Za-z0-9_-]|$)" },
-  {
-    class: "vendor_token",
-    ere: "(^|[^A-Za-z0-9_])(ghp|github_pat|glpat|xox[baprs])[-_][-_A-Za-z0-9]+([^A-Za-z0-9_-]|$)",
-  },
-  {
-    // No leading boundary (client_secret=...), so like the TypeScript class it needs six value characters.
-    class: "split_credential_assignment",
-    ere: `(${SPLIT_KEY})[[:space:]]*[=:][[:space:]]*${VALUE}`,
-    exclude: `^[A-Za-z_[:space:]-]+[=:][[:space:]]*(${QUOTED_REFERENCE}|[^[:space:]]{1,5}$)`,
-  },
-]
-
-/** `expression` as one single-quoted sh word: each `'` it holds closes the quote, adds `\'` and reopens it. */
-const shellWord = (expression: string): string => `'${expression.replaceAll("'", "'\\''")}'`
-
-const SECRET_SCAN_LINES = HOOK_SECRET_PATTERNS.map(({ class: patternClass, ere, exclude }) =>
-  [
-    exclude === undefined
-      ? `      if printf '%s' "$blob" | grep -E -q -e ${shellWord(ere)}; then`
-      : `      if printf '%s' "$blob" | grep -E -o -e ${shellWord(ere)} | grep -E -v -i -e ${shellWord(exclude)} | grep -q .; then`,
-    `        printf 'memory pre-commit: %s contains secret-like content (${patternClass})\\n' "$p"`,
-    "      fi",
-  ].join("\n"),
-).join("\n")
 
 /**
  * Pre-commit validator for staged memory markdown.
@@ -112,19 +33,28 @@ const SECRET_SCAN_LINES = HOOK_SECRET_PATTERNS.map(({ class: patternClass, ere, 
  *   agent, and a file that is `read_only: true` in HEAD cannot be modified.
  * - Skills must be folders: `skills/<name>/SKILL.md`. Flat `skills/<name>.md`
  *   is rejected.
+ * - If git cannot inspect the staged index (missing repo, bad GIT_DIR,
+ *   unreadable index), refuse the commit with an honest message instead of
+ *   leaking `git diff --no-index` usage or passing silently (#17638).
  */
+// Notes kept outside the shell literal so they stay out of shipped bundles:
+// - `provenance` (#10488) is always a quoted JSON string; `expires` (#11450) is parsed leniently.
+// - `check_keys` runs in a pipeline subshell and prints one error line per offending key.
+// - Deviation from letta: block scalars (`>` or `|`) in `description` are rejected.
+// - Secret screening reads blobs by object id from `--raw` so file names are never evaluated.
 export const PRE_COMMIT_HOOK_SCRIPT = `#!/bin/sh
 # Validate frontmatter in staged memory .md files.
 # Installed by omo memory-core. Do not edit by hand - regenerated on startup.
 
-# provenance is the claim receipt the memory tool stamps (#10488); its value is always a quoted JSON string.
-# expires is the instant a file stops being projected (#11450); an unreadable value means no expiry, never a rejection.
 ALL_KNOWN_KEYS="${MEMORY_FRONTMATTER_KEYS.join(" ")}"
 TAB=$(printf '\\t')
 
+fail_scan() {
+  printf 'memory pre-commit: %s; refusing commit\\n' "$1" >&2
+  exit 1
+}
+
 fm_value() {
-  # $1 = file content, $2 = key. Prints the value of a top-level frontmatter
-  # key, or nothing when the key is absent.
   closing=$(printf '%s\\n' "$1" | tail -n +2 | grep -n '^---$' | head -1 | cut -d: -f1)
   [ -z "$closing" ] && return 0
   printf '%s\\n' "$1" | tail -n +2 | head -n $((closing - 1)) |
@@ -132,8 +62,6 @@ fm_value() {
 }
 
 check_plain_scalar() {
-  # $1 = file, $2 = key, $3 = value. A quoted value is the renderer's own
-  # output; a plain value must be one that strict YAML reads back verbatim.
   case "$3" in
     \\"*|\\'*|"") return 0 ;;
     *": "*|*":"|*" #"*|"#"*|"["*|"]"*|"{"*|"}"*|"&"*|"*"*|"!"*|"|"*|">"*|"%"*|"@"*|"\\\`"*|","*|"?"*|"-"|"- "*)
@@ -143,13 +71,8 @@ check_plain_scalar() {
 }
 
 check_keys() {
-  # $1 = file, $2 = HEAD content, $3 = frontmatter, $4 = key policy
-  # ("contract" = memory key allowlist, "skill" = any key). Prints one error
-  # line per offending frontmatter key. Runs in a pipeline subshell, so it
-  # must never rely on assignments leaking to the caller.
   printf '%s\\n' "$3" | while IFS= read -r line; do
     [ -z "$line" ] && continue
-    # Indented lines are YAML continuations of the previous key.
     case "$line" in " "*|"$TAB"*) continue ;; esac
 
     key=$(printf '%s\\n' "$line" | cut -d: -f1 | tr -d ' ')
@@ -179,9 +102,6 @@ check_keys() {
       fi
     fi
 
-    # Deviation from letta: a YAML block scalar ('>' or '|', with optional
-    # chomping or indent modifiers) is rejected. letta accepted the indicator
-    # as the value, which silently stored '>' as the description.
     if [ "$key" = description ]; then
       case "$value" in
         "") printf "  %s: 'description' must not be empty\\n" "$1" ;;
@@ -193,10 +113,12 @@ check_keys() {
 }
 
 check_file() {
-  # $1 = file, $2 = key policy ("contract" or "skill")
   file="$1"
   policy="\${2:-contract}"
-  staged=$(git show ":$file")
+  staged=$(git show ":$file" 2>/dev/null) || {
+    printf '  %s: staged file could not be read for frontmatter validation\\n' "$file"
+    return 0
+  }
 
   if [ "$(printf '%s\\n' "$staged" | head -1)" != "---" ]; then
     printf '  %s: missing frontmatter (must start with ---)\\n' "$file"
@@ -228,29 +150,32 @@ check_file() {
   fi
 }
 
-errors=$(
-  # Skills must always be directories: skills/<name>/SKILL.md.
-  git -c core.quotePath=false diff --cached --name-only --diff-filter=ACMR |
-    grep -E '^(memory/)?skills/[^/]+\\.md$' |
-    while IFS= read -r skill_file; do
-      printf '  %s: invalid skill path (skills must be folders). Use skills/<name>/SKILL.md\\n' "$skill_file"
-    done
+git rev-parse --git-dir >/dev/null 2>&1 || fail_scan "cannot scan staged changes (not in a git repository)"
+staged_names=$(git -c core.quotePath=false diff --cached --name-only --diff-filter=ACMR 2>/dev/null) ||
+  fail_scan "cannot list staged files"
 
-  # Memory content keys are an allowlist under system/, reference/ and people/.
-  git -c core.quotePath=false diff --cached --name-only --diff-filter=ACMR |
-    grep -E '^(memory/)?(system|reference|people)/.*\\.md$' |
-    while IFS= read -r file; do
-      check_file "$file" contract
-    done
+errors=""
+if [ -n "$staged_names" ]; then
+  errors=$(
+    printf '%s\\n' "$staged_names" |
+      grep -E '^(memory/)?skills/[^/]+\\.md$' |
+      while IFS= read -r skill_file; do
+        printf '  %s: invalid skill path (skills must be folders). Use skills/<name>/SKILL.md\\n' "$skill_file"
+      done
 
-  # SKILL.md is read by the skill loader as strict YAML: same value rules,
-  # description required, any key allowed.
-  git -c core.quotePath=false diff --cached --name-only --diff-filter=ACMR |
-    grep -E '^(memory/)?skills/.+/SKILL\\.md$' |
-    while IFS= read -r file; do
-      check_file "$file" skill
-    done
-)
+    printf '%s\\n' "$staged_names" |
+      grep -E '^(memory/)?(system|reference|people)/.*\\.md$' |
+      while IFS= read -r file; do
+        check_file "$file" contract
+      done
+
+    printf '%s\\n' "$staged_names" |
+      grep -E '^(memory/)?skills/.+/SKILL\\.md$' |
+      while IFS= read -r file; do
+        check_file "$file" skill
+      done
+  )
+fi
 
 if [ -n "$errors" ]; then
   echo "Frontmatter validation failed:"
@@ -258,27 +183,26 @@ if [ -n "$errors" ]; then
   exit 1
 fi
 
+staged_raw=$(git diff --cached --no-renames --diff-filter=AMT --raw --no-abbrev 2>/dev/null) ||
+  fail_scan "cannot read staged changes for secret screening"
 
-# Secret-like material backstop for hand commits (regex-only defense in depth;
-# the authoritative gates scan with evasion normalisation before this runs).
-# Content is read by blob id from the raw diff (renames shown as an add, so a
-# moved file is scanned too), so no file name (quoted,
-# non-ASCII or carrying shell metacharacters) decides what gets scanned; the
-# name is only ever printed, as data, in git's own quoting.
-secret_failed=$(
-  git diff --cached --no-renames --diff-filter=AMT --raw --no-abbrev |
-    while IFS= read -r line; do
-      meta=\${line%%"$TAB"*}
-      p=\${line#*"$TAB"}
-      set -- $meta
-      [ "$2" = "160000" ] && continue
-      blob=$(git cat-file blob "$4" 2>/dev/null) || {
-        printf 'memory pre-commit: %s could not be read for secret screening\\n' "$p"
-        continue
-      }
+secret_failed=""
+if [ -n "$staged_raw" ]; then
+  secret_failed=$(
+    printf '%s\\n' "$staged_raw" |
+      while IFS= read -r line; do
+        meta=\${line%%"$TAB"*}
+        p=\${line#*"$TAB"}
+        set -- $meta
+        [ "$2" = "160000" ] && continue
+        blob=$(git cat-file blob "$4" 2>/dev/null) || {
+          printf 'memory pre-commit: %s could not be read for secret screening\\n' "$p"
+          continue
+        }
 ${SECRET_SCAN_LINES}
-    done
-)
+      done
+  )
+fi
 if [ -n "$secret_failed" ]; then
   printf '%s\\n' "$secret_failed"
   exit 1
