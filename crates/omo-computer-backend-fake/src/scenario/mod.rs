@@ -46,6 +46,8 @@ pub struct ForegroundScript {
     pub enter_delay_ms: Vec<u64>,
     /// `enter` records `enter stalled` and goes on only once the host cancels the call.
     pub enter_stalls: bool,
+    /// The desktop does not follow when a lease gives it back.
+    pub restore_fails: bool,
 }
 
 /// After `after` scalars of a text, or after that many other events, the input goes no further and

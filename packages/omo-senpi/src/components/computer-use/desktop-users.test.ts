@@ -33,8 +33,9 @@ describe("the desktop goes back", () => {
   }
 
   /** Runs one call that used the foreground in each cell, and counts what the engine is asked to give back. */
-  async function using(cells: readonly ReturnType<typeof cellOf>[]) {
+  async function using(cells: readonly ReturnType<typeof cellOf>[], routes: readonly string[] = []) {
     let releases = 0
+    let calls = 0
     const runtime = createComputerEvalRuntime(
       resolveComputerSettings({ enginePath: "/engine" }),
       () => {},
@@ -42,7 +43,7 @@ describe("the desktop goes back", () => {
         backend: "child",
         pid: 1,
         exited: new Promise(() => {}),
-        request: async () => JSON.parse(JSON.stringify(foreground)),
+        request: async () => JSON.parse(JSON.stringify({ ...foreground, route: routes[calls++] ?? "foreground_hid" })),
         releaseDesktop: async () => void (releases += 1),
         close: async () => {},
       }),
@@ -80,6 +81,13 @@ describe("the desktop goes back", () => {
     js.kernel.abort("reset")
     expect(releases()).toBe(0)
     py.cell.abort("interrupt")
+    expect(releases()).toBe(1)
+  })
+
+  test("when the only kernel that used it ends, whatever another did in the background", async () => {
+    const [js, py] = [cellOf(), cellOf()]
+    const { releases } = await using([js, py], ["foreground_hid", "background_window"])
+    js.kernel.abort("reset")
     expect(releases()).toBe(1)
   })
 

@@ -78,6 +78,9 @@ impl Foreground for FakeBackend {
 
     fn restore(&mut self, observed: &Origin, desired: &Origin) -> BackendResult<Origin> {
         let mut state = self.lock();
+        if state.scenario.foreground.restore_fails {
+            return Err(Refusal::bare(EngineCode::SpaceUnsupported));
+        }
         let current = sample(&state);
         if current.front_window == observed.front_window
             && desired.front_window != observed.front_window

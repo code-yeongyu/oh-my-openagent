@@ -142,3 +142,34 @@ fn a_cancelled_background_text_stops_and_the_next_call_runs_whole() {
     assert!(engine.desktop().contains("text \"ab\""));
     assert_quiet_to_the_end(engine);
 }
+
+/// Said by whoever hears it first: the cancelled call, the end of the work or the engine's exit.
+#[test]
+fn a_desktop_that_does_not_come_back_is_said_once() {
+    let mut desktop = fixture("v3-space-visit-restored.json");
+    desktop["foreground"]["restore_fails"] = json!(true);
+    let started = || {
+        let mut engine = Engine::granted(&desktop);
+        engine.visit();
+        engine
+    };
+    let revoke = json!({"jsonrpc":"2.0", "id":3, "method":"control.revoke"});
+    let mut asked = started();
+    asked.send(&revoke);
+    let reply = asked.reply();
+    assert_eq!(
+        reply["error"]["data"]["code"], "FocusRestoreFailed",
+        "{reply}"
+    );
+    asked.call("control.revoke", json!({}));
+    for (engine, is_clean) in [(asked, true), (started(), false)] {
+        let Engine {
+            mut child,
+            input,
+            _root,
+            ..
+        } = engine;
+        drop(input);
+        assert_eq!(child.wait().expect("exit").success(), is_clean);
+    }
+}

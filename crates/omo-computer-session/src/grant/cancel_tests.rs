@@ -157,6 +157,28 @@ fn a_cancelled_call_leaves_a_user_who_moved_on_where_they_are() {
     assert_eq!(rig.count("restore_space"), 0);
 }
 
+/// The target is busy, or the user works in it: the call waits, and a cancel ends the wait unsent.
+#[test]
+fn a_cancel_ends_a_wait_before_the_send() {
+    let busy = json!({"busy_timeline":[{"t_ms":0,"window":"1","busy":true,"indicator":"spinner"}]});
+    let user = json!({
+        "frontmost_pid": 4242,
+        "user_input_timeline": [{"t_ms":100,"pid":4242,"kind":"key"}]
+    });
+    for (name, extra) in [("busy", busy), ("user", user)] {
+        let mut rig = Rig::cancelled_when(&extra, |now| now >= 300);
+        rig.s.control_acquire().expect("lease");
+        capture(&mut rig.s, "1");
+        rig.fake.clock().advance(100);
+        let reply = rig.s.click(params(json!({"target":"1","x":5,"y":5})));
+        assert_eq!(reason(&reply), CANCELLED, "{name}");
+        let at = rig.fake.clock().now_ms();
+        assert!((300..=500).contains(&at), "{name}: {at} ms");
+        assert_eq!(rig.count("post_input"), 0, "{name}");
+        assert!(!rig.s.holds_lease());
+    }
+}
+
 /// Every wait of a read ends, and so does the lease that was held during it.
 #[test]
 fn a_cancelled_read_ends_at_once_and_with_it_the_lease() {

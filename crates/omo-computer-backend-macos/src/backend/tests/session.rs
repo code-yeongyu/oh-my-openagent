@@ -187,3 +187,13 @@ fn without_the_hosts_heartbeat_input_is_refused_before_anything_is_sent() {
         }
     }
 }
+
+#[test]
+fn the_sessions_cancel_reaches_the_waits_of_the_backend() {
+    let (backend, guard, _mac) = assembled(Placement::Current);
+    let view = guard.view();
+    let session = Session::new(Box::new(backend));
+    assert!(!view.has_ended());
+    session.cancel_handle().request();
+    assert!(view.has_ended());
+}

@@ -19,7 +19,10 @@ const hello = {
 if (mode === "ignores-eof") setInterval(() => {}, 1 << 30)
 
 let revokes = 0
+const refuse = (id, data) => send({ id, error: { code: -32017, message: "Cancelled", data: { code: "Cancelled", ...data } } })
 const text = {
+  "not-back": (id) => refuse(id, { spaceRestoration: "failed" }),
+  "key-down": (id) => refuse(id, { inputStillDown: true }),
   background: (id) => send({ id, result: { ...report, route: "background_window" } }),
   revokes: (id) => send({ id, result: { ...report, route: "background_window", note: String(revokes) } }),
   hang() {},

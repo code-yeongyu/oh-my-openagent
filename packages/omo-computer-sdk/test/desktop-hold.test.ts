@@ -134,3 +134,11 @@ test("an engine that crashes in the middle of an input is reported to the user",
   await expect(type("exit")).rejects.toMatchObject({ code: "COMPUTER_ENGINE_EXITED" })
   expect(told).toHaveLength(1)
 })
+
+test.each(["not-back", "key-down"])("an input whose answer says %s is told to the user", async (text) => {
+  const { engine, told, type } = await rogue("")
+  await expect(type(text)).rejects.toMatchObject({ code: "Cancelled" })
+  expect(told).toHaveLength(1)
+  await engine.releaseDesktop()
+  expect(told).toHaveLength(1)
+})

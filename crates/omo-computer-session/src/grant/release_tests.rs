@@ -5,6 +5,7 @@ use omo_computer_core::report::FocusRestoration as Status;
 use serde_json::json;
 
 use super::input_guard_rig::{Rig, NEEDS_GRANT};
+use super::origin_tests::visit;
 use super::session_tests::{capture, params, reason};
 use super::{HostCallError, Restoration};
 use crate::presence::LeaseEnd;
@@ -76,4 +77,19 @@ fn the_end_of_the_turn_says_when_the_desktop_did_not_come_back() {
     };
     assert_eq!(refused.refusal.code, EngineCode::FocusRestoreFailed);
     assert!(revoke(&mut rig.s).is_ok(), "said once");
+}
+
+/// Escape stops one app. The rest of the desktop needs a new approval all the same.
+#[test]
+fn an_escape_under_one_app_ends_the_approval_for_every_other() {
+    let mut rig = Rig::scripted(json!({"input_tap_timeline":[{"t_ms":2000,"kind":"escape"}]}));
+    visit(&mut rig.s).expect("Mail");
+    rig.idle_until(3000);
+    let notes = json!({"target":"1","delivery":"foreground","x":5,"y":5});
+    capture(&mut rig.s, "1");
+    assert_eq!(reason(&rig.s.click(params(notes.clone()))), NEEDS_GRANT);
+    let mut rig = rig.next_cell("approved");
+    rig.s.control_grant(params(json!({"reason":"again"})));
+    capture(&mut rig.s, "1");
+    rig.s.click(params(notes)).expect("Notes was not stopped");
 }
