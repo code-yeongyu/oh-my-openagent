@@ -303,6 +303,7 @@ function collectEndpointStatePids(agentDir: string): number[] {
   const walk = (dir: string): void => {
     if (!existsSync(dir) || isTuiEndpointDir(dir)) return
     for (const entry of readdirSync(dir, { withFileTypes: true })) {
+      if (entry.isSymbolicLink()) continue
       const full = join(dir, entry.name)
       if (entry.isDirectory()) {
         walk(full)

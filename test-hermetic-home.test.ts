@@ -1,7 +1,7 @@
 import { afterAll, afterEach, describe, expect, test } from "bun:test"
 import { spawn, spawnSync } from "node:child_process"
 import { randomUUID } from "node:crypto"
-import { existsSync, mkdirSync, mkdtempSync, rmSync, writeFileSync } from "node:fs"
+import { existsSync, mkdirSync, mkdtempSync, rmSync, symlinkSync, writeFileSync } from "node:fs"
 import { createServer } from "node:net"
 import { tmpdir } from "node:os"
 import { isAbsolute, join, relative } from "node:path"
@@ -337,6 +337,28 @@ describe("stopRunTaskHosts (#11630)", () => {
     }).catch((caught: unknown) => caught)
     expect(String(error)).toContain("#11630")
     expect(String(error)).toContain(`pid ${childPid}`)
+  })
+
+  test("#given a symlink inside rpc-host-daemon pointing outside agentDir #when torn down #then stopRunTaskHosts never follows it or waits on external pids (#17676)", async () => {
+    const agentDir = agentDirWithHosts()
+    const externalDir = mkdtempSync(join(tmpdir(), "omo-external-host-"))
+    dirs.push(externalDir)
+    const externalPid = sleeper()
+    writeFileSync(join(externalDir, "host-child.pid"), JSON.stringify({ pid: externalPid }))
+    symlinkSync(externalDir, join(agentDir, "rpc-host-daemon", "escaped-endpoint"))
+
+    const supPid = sleeper()
+    await stopRunTaskHosts(agentDir, {
+      deadlineMs: 500,
+      loadEngine: async () =>
+        engine({
+          stopHost: async () => {
+            process.kill(supPid, "SIGKILL")
+            return { action: "stopped", pid: supPid }
+          },
+        }),
+    })
+    expect(alive(externalPid)).toBe(true)
   })
 
   test("#given a host the engine cannot prove #when it still listens #then a named error names the refusal", async () => {
