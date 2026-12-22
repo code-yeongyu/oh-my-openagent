@@ -313,6 +313,49 @@ describe("reflection finalization crash recovery", () => {
     expect(await reflectInto("system/learned.md")).toMatchObject({ outcome: "merged", reason: "budget_not_met" })
   })
 
+  for (const [edit, suffix, reason] of [
+    ["description only", "", undefined],
+    ["body growth", "more text", "budget_not_met"],
+  ] as const) {
+    test(`#given a persona edit (${edit}) #when expiry falls between budget reads #then only projected growth warns`, async () => {
+      const path = "system/persona.md"
+      const expires = "2026-08-11T10:02Z"
+      const body = "P".repeat(400)
+      const item = await fixture(false, {
+        targetDoc: path,
+        seedFiles: { [path]: renderMemoryFile({ description: "Before", extra: { expires } }, body) },
+        commit: async (dir) => {
+          await writeFile(
+            join(dir, path),
+            renderMemoryFile({ description: "After", extra: { expires } }, body + suffix),
+          )
+          await new GitMemoryRepo({ dir, agentId: "agent-test" }).commitWrite([path], "edit persona", {
+            agentId: "agent-test",
+            authorName: "Reflection Agent",
+          })
+        },
+      })
+      const ledger: ReservationRunLedger = {
+        ...item.ledger,
+        kind: "reflection",
+        trigger: "step-count",
+        origin: undefined,
+        targetDoc: undefined,
+        systemTokenBudget: 100,
+        systemTokenTarget: 80,
+      }
+      await writeRunJsonAtomic(join(item.runDir, "ledger.json"), ledger)
+      let instant = Date.parse(expires) - 1
+      const result = await finalizeRecordedOutcome(
+        { identity: item.identity, reservation: item.store, now: () => instant++ },
+        item.runDir,
+        ledger,
+      )
+      expect(result?.completion?.outcome).toBe("merged")
+      expect(result?.completion?.reason).toBe(reason)
+    })
+  }
+
   test("#given a reflection above target that writes only reference/ #when finalized #then no budget reason is recorded (#15054)", async () => {
     const result = await reflectInto("reference/learned.md")
     expect(result?.outcome).toBe("merged")

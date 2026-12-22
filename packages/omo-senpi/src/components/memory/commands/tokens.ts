@@ -37,11 +37,11 @@ async function listMarkdownFiles(dir: string, prefix: string): Promise<string[]>
   return files
 }
 
-export async function estimateSystemTokens(repoDir: string): Promise<SystemTokenEstimate> {
+export async function estimateSystemTokens(repoDir: string, asOfMs?: number): Promise<SystemTokenEstimate> {
   const paths = await listMarkdownFiles(repoDir, "system")
   const sources = []
   for (const path of paths) sources.push({ path, content: await readFile(join(repoDir, path), "utf8") })
-  const { totalBytes, fileSizes } = measureSystemProjection(sources)
+  const { totalBytes, fileSizes } = measureSystemProjection(sources, asOfMs)
   const files = fileSizes().map(({ path, bytes }) => ({ path, bytes, tokens: Math.ceil(bytes / 4) }))
   files.sort((left, right) => right.tokens - left.tokens || left.path.localeCompare(right.path))
   return { totalBytes, totalTokens: Math.ceil(totalBytes / 4), files }

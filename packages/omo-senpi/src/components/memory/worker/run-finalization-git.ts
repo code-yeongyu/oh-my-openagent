@@ -283,9 +283,10 @@ async function validateSystemBudget(
   if (ledger.systemTokenTarget === undefined) return {}
   if (ledger.kind !== "dream") {
     if (changedPaths === undefined || !changedPaths.some(isSystemMarkdown)) return {}
-    const estimate = await estimateSystemTokens(context.identity.paths.repo)
+    const asOfMs = context.now()
+    const estimate = await estimateSystemTokens(context.identity.paths.repo, asOfMs)
     if (estimate.totalTokens < ledger.systemTokenTarget) return {}
-    const base = Math.ceil((await committedSystemProjection(worktree.parent, ledger.baseSha)).totalBytes / 4)
+    const base = Math.ceil((await committedSystemProjection(worktree.parent, ledger.baseSha, asOfMs)).totalBytes / 4)
     if (estimate.totalTokens <= base) return {}
     return {
       reason: "budget_not_met",
