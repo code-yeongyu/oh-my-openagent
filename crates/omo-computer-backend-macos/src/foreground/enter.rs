@@ -143,7 +143,15 @@ fn is_astray<D: Desk + ?Sized>(desk: &mut D, place: &Place, before: &Origin) -> 
 /// showing, the target's or another one macOS picked.
 /// Anything else in front is the user's doing and stays.
 fn take_back<D: Desk + ?Sized>(desk: &mut D, place: &Place, before: &Origin) -> BackendResult<()> {
-    let now = origin::read(desk)?;
+    let Ok(now) = origin::read(desk) else {
+        // No Space can be compared, but the focus this entry took is still owed. Activating the
+        // user's application brings its Space along.
+        let home = before.key_pid.filter(|pid| *pid != place.window.pid);
+        if let Some(pid) = home.filter(|_| desk.front_pid() == Some(place.window.pid)) {
+            desk.activate(pid, before.front_window.is_some());
+        }
+        return Err(UNSUPPORTED);
+    };
     if now.key_pid != Some(place.window.pid) {
         return Ok(());
     }

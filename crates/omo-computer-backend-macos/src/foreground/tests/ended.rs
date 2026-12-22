@@ -1,9 +1,12 @@
 //! The user ends the lease while the desktop is being changed for it.
 
 use omo_computer_core::backend::foreground::Foreground;
+use omo_computer_core::error::EngineCode;
 
-use super::kit::{FakeDesk, User};
-use super::stage::{lease, visiting, DESKTOP, FULL_SCREEN, HOME_PID, SIBLING, TARGET_PID, THIRD};
+use super::kit::{FakeDesk, Unread, User};
+use super::stage::{
+    lease, visiting, DESKTOP, FULL_SCREEN, HOME_PID, OTHER, OTHER_PID, SIBLING, TARGET_PID, THIRD,
+};
 use crate::foreground::{SpaceVisits, ACTIVATION_DEADLINE_MS};
 
 /// Success criterion 3: Escape ends the lease within 500 ms, whatever is under way.
@@ -93,6 +96,45 @@ fn a_display_that_rests_on_a_wrong_space_is_not_waited_for() {
     assert!(spent < ACTIVATION_DEADLINE_MS, "{spent} ms");
     assert_eq!(lease.desk.shown, [FULL_SCREEN, THIRD, FULL_SCREEN]);
     assert_eq!(lease.origin().expect("origin"), before);
+}
+
+/// A Space nobody can read is not known to be wrong: macOS may still be on its way, so the entry
+/// waits for its deadline, and the user can end that wait like any other.
+#[test]
+fn an_unread_space_is_neither_wrong_nor_waited_for_past_the_lease() {
+    for unread in [Unread::Displays, Unread::CurrentSpace] {
+        for ends_at in [None, Some(500)] {
+            let mut desk = FakeDesk::new();
+            desk.window_membership(SIBLING, Some(&[THIRD]));
+            desk.windows.sort_by_key(|w| w.number != SIBLING);
+            desk.unread = Some(unread);
+            desk.ends_at = ends_at;
+            let mut lease = lease(desk);
+            let refused = lease.enter("10").err().expect("never proven");
+            assert_eq!(refused.code, EngineCode::SpaceUnsupported);
+            assert_eq!(lease.desk.front, Some(HOME_PID), "the focus is back");
+            assert_eq!(
+                lease.desk.activations,
+                [(TARGET_PID, true), (HOME_PID, true)]
+            );
+            let spent = lease.desk.now;
+            match ends_at {
+                None => assert!(spent >= ACTIVATION_DEADLINE_MS, "{spent} ms"),
+                Some(at) => assert!(spent - at <= OVER_WITHIN_MS, "{spent} ms"),
+            }
+        }
+    }
+}
+
+#[test]
+fn a_user_who_left_during_an_unread_entry_keeps_the_focus() {
+    let mut desk = FakeDesk::new();
+    desk.unread = Some(Unread::Displays);
+    desk.script = vec![(900, User::Clicks(OTHER))];
+    let mut lease = lease(desk);
+    lease.enter("10").err().expect("never proven");
+    assert_eq!(lease.desk.front, Some(OTHER_PID));
+    assert_eq!(lease.desk.activations, [(TARGET_PID, true)]);
 }
 
 #[test]
