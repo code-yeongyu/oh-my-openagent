@@ -3,4 +3,5 @@
 //! W2: the UI Automation reader and the four-handler settle watcher (`uia`).
 
 pub mod desktop;
+pub mod presence;
 pub mod uia;

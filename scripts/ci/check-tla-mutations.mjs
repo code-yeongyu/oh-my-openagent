@@ -405,6 +405,21 @@ const faults = {
       "admitEval",
     ],
   ],
+  "computer-win32-presence": [
+    ["  if (monitors === placedFor) {", "  if (true) {", "followedMarksMatchTheMonitors", "answer"],
+    [
+      '  if (caller === "waiting") {\n    caller = "up"',
+      '  if (true) {\n    if (caller === "waiting") caller = "up"',
+      "anAbandonedSurfaceIsNeverKept",
+      "answer",
+    ],
+    [
+      '  if (caller !== "lowering" || worker !== "ended") return',
+      '  if (caller !== "lowering") return',
+      "loweredMarksAreGone",
+      "lowered",
+    ],
+  ],
 }
 
 const { models } = JSON.parse(readFileSync("specs/tla/manifest.json", "utf8"))

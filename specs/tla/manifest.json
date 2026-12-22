@@ -446,6 +446,15 @@
       "description": "Host-owned eval admission validates replay sequence and target resolution before committing or releasing a foreground lease"
     },
     {
+      "id": "computer-win32-presence",
+      "spec": "specs/tla/computer-win32-presence.tla.ts",
+      "watch": [
+        "crates/omo-computer-backend-win32/src/presence/raise.rs",
+        "crates/omo-computer-backend-win32/src/presence/surface.rs"
+      ],
+      "description": "Windows presence marks follow monitor changes, are gone once lowered, and are never kept for a caller that stopped waiting"
+    },
+    {
       "id": "ulw-loop-continuation-steer",
       "spec": "specs/tla/ulw-loop-continuation-steer.tla.ts",
       "watch": [
