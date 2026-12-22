@@ -38,6 +38,8 @@ struct Admitted<'a> {
     pausing: Option<u64>,
     route: Route,
     escalation: Option<omo_computer_core::report::Escalation>,
+    /// The page as it was before a Return in the address field.
+    page: Option<super::page::Page>,
 }
 
 /// One call's result and whether it reached the backend send stage.

@@ -167,6 +167,15 @@ fn dispatch(session: &mut Session, name: &str, mut params: Value) -> Result<Valu
         Method::TypeText => json!(session
             .type_text(parse(params)?)
             .map_err(|r| refused_call(&r))?),
+        Method::AxSetValue => json!(session
+            .set_value(parse(params)?)
+            .map_err(|r| refused_call(&r))?),
+        Method::AxPerform => json!(session
+            .perform_action(parse(params)?)
+            .map_err(|r| refused_call(&r))?),
+        Method::Press => json!(session
+            .press_key(parse(params)?)
+            .map_err(|r| refused_call(&r))?),
         Method::Observe => json!(session
             .observe(parse(params)?)
             .map_err(|u| unresolved(&u))?),

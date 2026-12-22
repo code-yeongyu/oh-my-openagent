@@ -8,6 +8,7 @@ pub mod budget;
 pub mod consent;
 pub mod diff;
 mod displays;
+mod elements;
 pub mod epoch;
 pub mod frames;
 pub mod grant;

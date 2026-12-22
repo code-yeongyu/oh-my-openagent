@@ -1,11 +1,26 @@
 //! One mutating call as the funnel takes it, and its builders.
 
-use omo_computer_core::backend::{InputEvent, Refusal, Route};
+use omo_computer_core::ax::AxHandle;
+use omo_computer_core::backend::{InputEvent, Refusal, Route, Semantic};
 use omo_computer_core::frame::FrameRefusal;
 use omo_computer_core::listing::AppInfo;
 use omo_computer_core::methods::Method;
 use omo_computer_core::requests::CallAuthority;
-use omo_computer_safety::Call;
+use omo_computer_safety::{Call, TargetRef, VerbKind};
+
+use super::act::Act;
+
+/// A call that names its whole target: no point, no key.
+#[must_use]
+pub(crate) fn aimed(target: TargetRef<'_>) -> Call<'_> {
+    Call {
+        verb: VerbKind::Keyboard,
+        target,
+        points: Vec::new(),
+        chord: None,
+        force: false,
+    }
+}
 
 /// One mutating call as the funnel takes it.
 pub struct Mutation<'a> {
@@ -28,8 +43,8 @@ pub struct Mutation<'a> {
     pub frame_refusal: Option<FrameRefusal>,
     /// `consume:true`: the `(target, frameId)` a delivery consumes.
     pub consume: Option<(String, String)>,
-    /// The app the call opens in the background, in place of input.
-    pub(super) opens: Option<&'a AppInfo>,
+    /// What the call does in place of input.
+    pub(super) act: Option<Act<'a>>,
 }
 
 impl<'a> Mutation<'a> {
@@ -55,7 +70,7 @@ impl<'a> Mutation<'a> {
             keys: Vec::new(),
             frame_refusal: None,
             consume: None,
-            opens: None,
+            act: None,
         }
     }
 
@@ -80,7 +95,7 @@ impl<'a> Mutation<'a> {
             keys: Vec::new(),
             frame_refusal: None,
             consume: None,
-            opens: None,
+            act: None,
         }
     }
 
@@ -88,8 +103,46 @@ impl<'a> Mutation<'a> {
     #[must_use]
     pub(crate) fn opening(call: Call<'a>, app: &'a AppInfo, authority: &CallAuthority) -> Self {
         Self {
-            opens: Some(app),
+            act: Some(Act::Open(app)),
             ..Self::exec(Method::AppsOpen, call, Vec::new(), Ok(Route::Ax), authority)
+        }
+    }
+
+    /// An accessibility write in `window`. The route table decides whether it may go out.
+    fn writing(window: &'a str, method: Method, act: Act<'a>, authority: &CallAuthority) -> Self {
+        let call = aimed(TargetRef::Window(window));
+        let route = super::route_for(Some(window), None);
+        Self {
+            act: Some(act),
+            ..Self::exec(method, call, Vec::new(), route, authority)
+        }
+    }
+
+    /// `action` on the element behind `handle`. The method carries no call id on the wire, so the
+    /// funnel mints one.
+    #[must_use]
+    pub(crate) fn performing(window: &'a str, handle: AxHandle, action: Semantic) -> Self {
+        let act = Act::Perform { handle, action };
+        Self::writing(window, Method::AxPerform, act, &CallAuthority::default())
+    }
+
+    /// `value` on the element behind `handle`, which showed `baseline` when it was found.
+    #[must_use]
+    pub(crate) fn setting(
+        window: &'a str,
+        (handle, reference): (AxHandle, &'a str),
+        (value, baseline): (&'a str, Option<String>),
+        authority: &CallAuthority,
+    ) -> Self {
+        let act = Act::SetValue {
+            handle,
+            reference,
+            value,
+            baseline,
+        };
+        Self {
+            text: Some(value.to_owned()),
+            ..Self::writing(window, Method::AxSetValue, act, authority)
         }
     }
 

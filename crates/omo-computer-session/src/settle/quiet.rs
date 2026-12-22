@@ -9,7 +9,7 @@ use omo_computer_core::observation::{BusyIndicator, ObservationSettle, SettleOut
 use omo_computer_core::settle_profile::{RegimeNumbers, SettleRegime, SETTLE_PROFILE};
 
 use super::feed::Feed;
-use super::kinds::is_navigation;
+use super::kinds::{is_navigation, is_page_load};
 
 /// The quiet window and the cap of one settle, in milliseconds.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -46,6 +46,8 @@ pub struct Settled {
     pub indicator: Option<BusyIndicator>,
     /// The kind of the last attributed event: the watch ran on notifications.
     pub last_event: Option<String>,
+    /// The kind of the event that said a page finished loading.
+    pub loaded: Option<String>,
 }
 
 impl Settled {
@@ -59,6 +61,7 @@ impl Settled {
             waited_ms: 0,
             indicator: None,
             last_event: None,
+            loaded: None,
         }
     }
 
@@ -77,6 +80,7 @@ impl Settled {
             waited_ms,
             indicator: Some(indicator),
             last_event: None,
+            loaded: None,
         }
     }
 
@@ -110,6 +114,7 @@ pub fn quiet_window(
     let mut bounds = bounds;
     let mut last_change = start;
     let mut last_event = None;
+    let mut loaded = None;
     let mut indicator = None;
     loop {
         let now = feed.now_ms();
@@ -155,6 +160,9 @@ pub fn quiet_window(
                         };
                         bounds = regime.numbers().into();
                     }
+                    if is_page_load(&event.kind) {
+                        loaded = Some(event.kind.clone());
+                    }
                     last_event = Some(event.kind);
                     continue;
                 }
@@ -168,6 +176,7 @@ pub fn quiet_window(
             waited_ms: feed.now_ms().saturating_sub(start),
             indicator,
             last_event,
+            loaded,
         };
     }
 }

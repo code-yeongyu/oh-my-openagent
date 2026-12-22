@@ -1,14 +1,16 @@
 //! Account for delivered units, settle and read back, then record the outcome.
 
 use omo_computer_core::backend::Delivered;
-use omo_computer_core::error::Reason;
+use omo_computer_core::error::{EngineCode, Reason};
 use omo_computer_core::intervention::BackendClock;
 use omo_computer_core::params::ReportMode;
+use omo_computer_core::report::Delivery;
 use omo_computer_core::results::ExecReply;
 use serde_json::json;
 
+use super::super::act::Act;
 use super::super::record::target_id;
-use super::super::report::{self, Sent};
+use super::super::report::Sent;
 use super::super::Stamps;
 use super::{Admitted, Refused};
 use crate::intervention::{Ended, Outcome, Stop};
@@ -31,6 +33,7 @@ impl Session {
             identity_unavailable,
             route,
             escalation,
+            page,
             ..
         } = call;
         let object = report_mode == ReportMode::Object;
@@ -45,19 +48,19 @@ impl Session {
             self.frames.consume(target, frame_id);
         }
         // A null-mode call behaves as today until the cutover: it never waits to settle (R70ci).
-        let settled = (object && outcome.stop.is_none() && count > 0)
+        // An unanswered write went out all the same; a value can still be read back.
+        let unanswered = matches!(
+            &outcome.stop,
+            Some(Stop::Refused(refusal)) if refusal.code == EngineCode::AxUnconfirmed
+        );
+        let read_back = object && unanswered && matches!(mutation.act, Some(Act::SetValue { .. }));
+        let settled = (object && (outcome.stop.is_none() && count > 0 || read_back))
             .then(|| self.settle_after_send(target))
             .flatten();
-        let effect = report::read_back(
-            mutation.method,
-            settled.as_ref(),
-            self.backend.as_ref(),
-            target,
-        );
         let paused = if object { admission.paused } else { Vec::new() };
         let session = object.then(|| sample(self.backend.as_ref()));
         match outcome.stop {
-            Some(Stop::Refused(refusal)) if count == 0 => {
+            Some(Stop::Refused(refusal)) if count == 0 && !unanswered => {
                 let issuer = record.marker.binding.issuer.clone();
                 let scope = record.marker.binding.scope.clone();
                 if let Err(error) = self.funnel.markers.clear(&issuer, &scope) {
@@ -67,7 +70,7 @@ impl Session {
                 let refused = Refused::from(refusal).with_paused(paused);
                 Err(self.refuse_stamped(record, None, refused, object))
             }
-            Some(stop) => {
+            Some(stop) if !read_back => {
                 let ended = Ended::of(stop, count);
                 record.sent(
                     count,
@@ -94,12 +97,24 @@ impl Session {
                     ..Refused::from(ended.refusal)
                 })
             }
-            None => {
+            Some(_) | None => {
+                let proof = self.prove(
+                    (mutation.method, target),
+                    mutation.act.as_ref(),
+                    page.as_ref(),
+                    settled.as_ref(),
+                    !unanswered,
+                );
+                let reached = matches!(
+                    proof.disposition.delivery(),
+                    Delivery::DeliveredVerified | Delivery::DeliveredUnverified
+                );
+                let count = if read_back { u32::from(reached) } else { count };
                 let sent = Sent {
                     route,
                     count,
                     of,
-                    effect,
+                    proof,
                     restoration: crate::grant::Restoration::default(),
                     escalation,
                     warning: None,

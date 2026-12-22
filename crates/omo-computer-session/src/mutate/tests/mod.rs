@@ -11,9 +11,11 @@ mod logged;
 mod marker;
 mod poison;
 mod recovery;
+mod returned;
 mod secure;
 mod standalone;
 mod swallowed;
+mod valued;
 
 use omo_computer_core::error::Reason;
 use std::fs;

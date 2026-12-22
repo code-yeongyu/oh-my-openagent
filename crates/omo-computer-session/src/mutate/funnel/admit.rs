@@ -131,6 +131,7 @@ impl Session {
             pausing,
             route,
             escalation,
+            page: None,
         };
         Ok((plan, admitted))
     }

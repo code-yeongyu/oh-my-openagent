@@ -1,0 +1,222 @@
+//! `press`: Return in a browser's address field is reported by what the page did, within a bound.
+use super::{cell::object, params, wire, Run, SCENARIO};
+use crate::Session;
+use omo_computer_backend_fake::Persona;
+use omo_computer_core::report::{ActionReport, Delivery, Effect, EvidenceKind};
+use serde_json::{json, Value};
+
+/// A window with an address field that holds the focus, a page, and a field inside the page.
+fn browser(loads: Value) -> Value {
+    let mut scenario: Value = serde_json::from_str(SCENARIO).expect("fixture");
+    scenario["ax"]["101"]["on_return"] = loads;
+    scenario["ax"]["101"]["children"] = json!([
+        { "role": "textfield", "title": "Smart search", "value": "example.com", "focused": true },
+        { "role": "webarea", "title": "Old page", "children": [
+            { "role": "textfield", "title": "Query", "value": "" }
+        ] }
+    ]);
+    scenario
+}
+
+fn opened(run: &Run, scenario: &Value) -> Session {
+    object(Box::new(
+        run.fake_of(&scenario.to_string(), Persona::host()),
+    ))
+}
+
+fn press(session: &mut Session, chord: &str) -> ActionReport {
+    session
+        .press_key(params(json!({ "target": "101", "chord": chord })))
+        .expect("sent")
+        .0
+        .expect("report")
+}
+
+fn blocked(session: &mut Session) -> bool {
+    match session.type_text(params(json!({ "target": "101", "text": "next" }))) {
+        Ok(_) => false,
+        Err(refused) => wire(&refused).1 == Some("needs_observe"),
+    }
+}
+
+#[test]
+fn a_page_that_changed_is_observed_and_the_cell_goes_on() {
+    let loads = [
+        // During the settle, and long after it.
+        json!([{ "title": "New page", "after_ms": 100, "event": "AXTitleChanged" }]),
+        json!([{ "title": "New page", "after_ms": 1500, "event": "AXTitleChanged" }]),
+        // A change no event told of.
+        json!([{ "title": "New page", "after_ms": 1500 }]),
+    ];
+    for load in loads {
+        let run = Run::new();
+        let mut session = opened(&run, &browser(load.clone()));
+        let report = press(&mut session, "Return");
+        assert_eq!(report.effect(), Effect::Observed, "{load}: {report:?}");
+        let [read] = report.evidence() else {
+            panic!("one read: {report:?}")
+        };
+        assert!(
+            read.value().expect("the page").contains("New page"),
+            "{load}"
+        );
+        assert!(
+            read.baseline().expect("the page").contains("Old page"),
+            "{load}"
+        );
+        assert!(report.cell_stop().is_none());
+        assert!(!blocked(&mut session), "{load}");
+    }
+}
+
+#[test]
+fn a_load_of_the_same_page_is_observed_by_its_event() {
+    for after_ms in [100, 1500] {
+        let run = Run::new();
+        let load = json!([{ "after_ms": after_ms, "event": "AXLoadComplete" }]);
+        let report = press(&mut opened(&run, &browser(load)), "enter");
+        assert_eq!(report.effect(), Effect::Observed, "{after_ms}");
+        assert_eq!(report.evidence()[0].kind(), EvidenceKind::AxNotification);
+    }
+}
+
+#[test]
+fn a_page_that_did_nothing_at_all_is_a_suspected_noop() {
+    let run = Run::new();
+    let mut session = opened(&run, &browser(json!([])));
+    let report = press(&mut session, "enter");
+    assert_eq!(report.effect(), Effect::SuspectedNoop);
+    assert!(report.cell_stop().expect("stopped").generation.is_some());
+    let sent = run.sink.len();
+    assert!(blocked(&mut session));
+    assert_eq!(run.sink.len(), sent);
+}
+
+/// Something moved, or the page still loads, or it cannot be read: neither a change nor its absence.
+#[test]
+fn a_page_nobody_can_tell_about_is_unknown_and_stops_the_cell() {
+    let moved = browser(json!([{ "after_ms": 100, "event": "AXValueChanged" }]));
+    let moved_late = browser(json!([{ "after_ms": 1500, "event": "AXValueChanged" }]));
+    // The indicator shows up without an event, once the settle is over.
+    let mut loading_late = browser(json!([]));
+    loading_late["busy_timeline"] =
+        json!([{ "t_ms": 1200, "window": "101", "busy": true, "indicator": "spinner" }]);
+    let mut loading = browser(json!([]));
+    loading["busy_timeline"] =
+        json!([{ "t_ms": 1, "window": "101", "busy": true, "indicator": "spinner" }]);
+    loading["delay_ms"] = json!({ "key": 1 });
+    let mut closed = browser(json!([]));
+    closed["ax_notification_timeline"] = json!([{ "t_ms": 100, "window": "101",
+        "kind": "AXUIElementDestroyed", "closes": true }]);
+    for (name, scenario) in [
+        ("moved", moved),
+        ("moved late", moved_late),
+        ("loading", loading),
+        ("loading late", loading_late),
+        ("closed", closed),
+    ] {
+        let run = Run::new();
+        let mut session = opened(&run, &scenario);
+        let report = press(&mut session, "enter");
+        assert_eq!(report.effect(), Effect::Unverifiable, "{name}: {report:?}");
+        assert_eq!(report.disposition().delivery(), Delivery::Unknown, "{name}");
+        assert!(report.cell_stop().is_some(), "{name}");
+        assert!(blocked(&mut session), "{name}");
+    }
+}
+
+/// The cap of the navigation regime bounds the wait, on the backend's own clock.
+#[test]
+fn the_wait_for_a_page_ends_at_its_bound() {
+    let run = Run::new();
+    let backend = run.fake_of(&browser(json!([])).to_string(), Persona::host());
+    let clock = backend.clock();
+    let mut session = object(Box::new(backend));
+    let start = clock.now_ms();
+    press(&mut session, "enter");
+    let waited = clock.now_ms() - start;
+    assert!((2_000..3_500).contains(&waited), "{waited}");
+}
+
+#[test]
+fn other_keys_and_other_fields_are_reported_as_plain_keys() {
+    let mut in_page = browser(json!([]));
+    in_page["ax"]["101"]["children"][0]["focused"] = json!(false);
+    in_page["ax"]["101"]["children"][1]["children"][0]["focused"] = json!(true);
+    let mut no_page = browser(json!([]));
+    no_page["ax"]["101"]["children"]
+        .as_array_mut()
+        .expect("children")
+        .pop();
+    let cases = [
+        ("tab", browser(json!([]))),
+        ("cmd+enter", browser(json!([]))),
+        ("enter", in_page),
+        ("enter", no_page),
+    ];
+    for (chord, scenario) in cases {
+        let run = Run::new();
+        let mut session = opened(&run, &scenario);
+        let report = press(&mut session, chord);
+        assert_eq!(report.effect(), Effect::Unverifiable, "{chord}");
+        assert_eq!(
+            report.disposition().delivery(),
+            Delivery::DeliveredUnverified,
+            "{chord}"
+        );
+        assert!(!blocked(&mut session), "{chord}");
+    }
+}
+
+/// A browser's start page may have no page element yet; its address field names itself.
+#[test]
+fn a_named_address_field_needs_no_page() {
+    let mut start = browser(json!([{ "title": "New page", "after_ms": 100 }]));
+    start["ax"]["101"]["children"] = json!([{ "role": "AXTextField", "focused": true, "value": "x",
+        "native_id": "WEB_BROWSER_ADDRESS_AND_SEARCH_FIELD" }]);
+    let run = Run::new();
+    let report = press(&mut opened(&run, &start), "enter");
+    assert_eq!(report.effect(), Effect::Observed);
+}
+
+#[test]
+fn text_that_ends_with_a_newline_is_a_return_too() {
+    let run = Run::new();
+    let mut session = opened(&run, &browser(json!([])));
+    let typed = session
+        .type_text(params(json!({ "target": "101", "text": "example.org\n" })))
+        .expect("sent");
+    assert_eq!(typed.0.expect("report").effect(), Effect::SuspectedNoop);
+}
+
+#[test]
+fn a_chord_presses_its_modifiers_around_the_key() {
+    let run = Run::new();
+    let mut session = opened(&run, &browser(json!([])));
+    press(&mut session, "Shift+Return");
+    let keys: Vec<String> = run
+        .sink
+        .lines()
+        .iter()
+        .filter_map(|line| line.split_once(" key ").map(|(_, key)| key.to_owned()))
+        .collect();
+    assert_eq!(
+        keys,
+        [
+            r#""shift" down=true"#,
+            r#""enter" down=true"#,
+            r#""enter" down=false"#,
+            r#""shift" down=false"#
+        ]
+    );
+    for chord in ["", "shift", "a+b"] {
+        let refused = session
+            .press_key(params(json!({ "target": "101", "chord": chord })))
+            .expect_err("no such chord");
+        assert_eq!(wire(&refused).0, "InvalidTarget", "{chord}");
+        session
+            .observe(params(json!({ "target": "101" })))
+            .expect("read");
+    }
+    assert_eq!(run.sink.len(), 4);
+}

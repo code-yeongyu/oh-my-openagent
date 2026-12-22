@@ -11,14 +11,14 @@ use omo_computer_core::params::{AppsGetParams, ReportMode};
 use omo_computer_core::report::ActionReport;
 use omo_computer_core::requests::{read_apps_get, AppRequest};
 use omo_computer_core::results::{AppHandle, ExecReply};
-use omo_computer_safety::{Call, TargetRef, VerbKind};
+use omo_computer_safety::TargetRef;
 use serde_json::{json, Value};
 
 use super::handle::{names, Taken};
 use crate::consent::{AppTarget, UNBOUND_SCOPE};
 use crate::grant::Plan;
 use crate::liveness::WINDOW_NOT_FOUND;
-use crate::mutate::{gate_refused, Mutation, Refused};
+use crate::mutate::{aimed, gate_refused, Mutation, Refused};
 use crate::observe::{Request, NO_CAPTURE};
 use crate::reservation::Record;
 use crate::{Session, NOT_OPEN};
@@ -33,16 +33,6 @@ fn with(mut refused: Refused, member: &str, value: Value) -> Refused {
         fields.insert(member.to_owned(), value);
     }
     refused
-}
-
-fn aimed(target: TargetRef<'_>) -> Call<'_> {
-    Call {
-        verb: VerbKind::Keyboard,
-        target,
-        points: Vec::new(),
-        chord: None,
-        force: false,
-    }
 }
 
 impl Session {

@@ -14,7 +14,8 @@ use crate::refs::Unresolved;
 use crate::session::{Session, NOT_OPEN};
 
 /// A backend without accessibility reads.
-const NO_READER: Refusal = Refusal::new(EngineCode::AxUnsupported, Reason::SnapshotUnsupported);
+pub(crate) const NO_READER: Refusal =
+    Refusal::new(EngineCode::AxUnsupported, Reason::SnapshotUnsupported);
 
 /// A null-mode `observe` is the v1 capture, which this session does not serve yet.
 pub(crate) const NO_CAPTURE: Refusal =
@@ -50,7 +51,7 @@ fn ax_node(token: String, read: &NodeRead) -> AxNode {
 }
 
 impl Session {
-    fn object_mode(&self) -> Result<bool, Refusal> {
+    pub(crate) fn object_mode(&self) -> Result<bool, Refusal> {
         let opened = self.opened.as_ref().ok_or(NOT_OPEN)?;
         Ok(matches!(opened.report_mode, ReportMode::Object))
     }
