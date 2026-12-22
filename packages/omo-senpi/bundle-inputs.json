@@ -1187,7 +1187,6 @@
     "packages/omo-senpi/src/components/computer-use/eval-binding-scope.ts",
     "packages/omo-senpi/src/components/computer-use/eval-binding.ts",
     "packages/omo-senpi/src/components/computer-use/eval-engine.ts",
-    "packages/omo-senpi/src/components/computer-use/eval-registration.ts",
     "packages/omo-senpi/src/components/computer-use/full-access.ts",
     "packages/omo-senpi/src/components/computer-use/index.ts",
     "packages/omo-senpi/src/components/computer-use/installed-engine.ts",

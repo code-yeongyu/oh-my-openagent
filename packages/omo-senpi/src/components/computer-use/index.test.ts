@@ -15,6 +15,7 @@ import { FAKE_ENGINE_PATH } from "@oh-my-opencode/senpi-desktop-service/testing"
 import type { ComponentContext, ComponentLogger } from "../../extension/types"
 import { FakeExtensionAPI } from "../../../test-support/fake-extension-api"
 import { COMPUTER_UNAVAILABLE_MESSAGE, createComputerUseComponent } from "./index"
+import { registerComputerEval } from "./eval-registration"
 import { remainingTestTime } from "../../../../../test-support/test-deadline"
 
 const RECEIVED = "recv "
@@ -155,7 +156,7 @@ function register(options: {
   readonly engineChild?: ChildFactory
   readonly pi?: FakeExtensionAPI
   readonly omoConfig?: Record<string, unknown>
-  readonly registrationMode?: "tool" | "eval-binding"
+  readonly registerEval?: typeof registerComputerEval
   readonly loadRuntime?: () => Promise<unknown>
   readonly evalAdmission?: ((name: string, input: unknown, scope: unknown) => Promise<unknown>) | null
 }) {
@@ -184,7 +185,7 @@ function register(options: {
     loadSettings: (_cwd: string, platform: string) => resolveComputerSettings(options.block, platform),
     ...(options.loadRuntime === undefined ? {} : { loadRuntime: options.loadRuntime }),
     ...(evalAdmission === undefined ? {} : { evalAdmission }),
-    registrationMode: options.registrationMode,
+    registerEval: options.registerEval,
   } as never)
   component.register(pi, componentContext(log))
   return { pi, log, engine }
@@ -248,7 +249,7 @@ describe("computer-use component", () => {
     const pi = new EvalBindingHost()
     const { engine } = register({
       pi,
-      registrationMode: "eval-binding",
+      registerEval: registerComputerEval,
       evalAdmission: async (name, input, scope) => {
         pi.admission.calls.push({ name, input, scope })
         return {
@@ -267,21 +268,21 @@ describe("computer-use component", () => {
 
   test("consent-gated eval binding fails closed without required host capabilities", () => {
     const pi = new HostApi()
-    const { log } = register({ pi, registrationMode: "eval-binding" })
+    const { log } = register({ pi, registerEval: registerComputerEval })
     expect(pi.tools).toEqual([])
     expect(log.warnings.some((message) => message.includes("computer-use skipped"))).toBe(true)
   })
 
   test("consent-gated eval binding is absent on unsupported hosts", () => {
     const pi = new EvalBindingHost()
-    register({ pi, platform: "freebsd", registrationMode: "eval-binding" })
+    register({ pi, platform: "freebsd", registerEval: registerComputerEval })
     expect(pi.getEvalBindings()).toEqual([])
     expect(pi.tools).toEqual([])
   })
 
   test("consent-gated eval binding honors off and revoked cell signals before dispatch", async () => {
     const pi = new EvalBindingHost()
-    register({ pi, registrationMode: "eval-binding" })
+    register({ pi, registerEval: registerComputerEval })
     await pi.dispatch("session_start", { type: "session_start", reason: "startup" }, hostContext())
     const binding = pi.bindings[0]
     const controller = new AbortController()
@@ -298,7 +299,7 @@ describe("computer-use component", () => {
     let loads = 0
     register({
       pi,
-      registrationMode: "eval-binding",
+      registerEval: registerComputerEval,
       loadRuntime: async () => {
         loads += 1
         return import("#omo-computer-use-runtime")
@@ -342,7 +343,7 @@ describe("computer-use component", () => {
         loadStarted()
         resolveLoad = resolve
       })
-    register({ pi, registrationMode: "eval-binding", loadRuntime })
+    register({ pi, registerEval: registerComputerEval, loadRuntime })
     await pi.dispatch("session_start", { type: "session_start", reason: "startup" }, hostContext())
     const binding = pi.bindings[0]
     const controller = new AbortController()
@@ -368,7 +369,7 @@ describe("computer-use component", () => {
           loadStarted()
           resolveLoad = resolve
         })
-      register({ pi, registrationMode: "eval-binding", loadRuntime })
+      register({ pi, registerEval: registerComputerEval, loadRuntime })
       await pi.dispatch("session_start", { type: "session_start", reason: "startup" }, hostContext())
       const binding = pi.bindings[0]
       const controller = new AbortController()
@@ -399,7 +400,7 @@ describe("computer-use component", () => {
         loadStarted()
         resolveLoad = resolve
       })
-    register({ pi, registrationMode: "eval-binding", loadRuntime })
+    register({ pi, registerEval: registerComputerEval, loadRuntime })
     const first = hostContext()
     await pi.dispatch("session_start", { type: "session_start", reason: "startup" }, first)
     const binding = pi.bindings[0]
@@ -420,7 +421,7 @@ describe("computer-use component", () => {
     })
     register({
       pi,
-      registrationMode: "eval-binding",
+      registerEval: registerComputerEval,
       loadRuntime: async () => ({
         createComputerEvalRuntime: () => evalRuntime(async () => action),
       }),
@@ -437,7 +438,7 @@ describe("computer-use component", () => {
 
   test("consent-gated eval binding fails closed when host admission is unavailable", async () => {
     const pi = new EvalBindingHost()
-    register({ pi, registrationMode: "eval-binding", evalAdmission: null })
+    register({ pi, registerEval: registerComputerEval, evalAdmission: null })
     await pi.dispatch("session_start", { type: "session_start", reason: "startup" }, hostContext())
     await expect(pi.bindings[0].dispatch({ action: "mutate" }, evalScope())).rejects.toThrow(
       "Computer binding host admission is unavailable",
@@ -460,7 +461,7 @@ describe("computer-use component", () => {
       let executions = 0
       register({
         pi,
-        registrationMode: "eval-binding",
+        registerEval: registerComputerEval,
         evalAdmission: async (name, input, scope) => {
           pi.admission.calls.push({ name, input, scope })
           if (pi.admission.error !== undefined) throw new Error(pi.admission.error)
@@ -490,7 +491,7 @@ describe("computer-use component", () => {
       const pi = new EvalBindingHost()
       register({
         pi,
-        registrationMode: "eval-binding",
+        registerEval: registerComputerEval,
         evalAdmission: async (name, input, scope) => {
           pi.admission.calls.push({ name, input, scope })
           return {
@@ -517,7 +518,7 @@ describe("computer-use component", () => {
     const pi = new EvalBindingHost()
     register({
       pi,
-      registrationMode: "eval-binding",
+      registerEval: registerComputerEval,
       loadRuntime: async () => ({
         createComputerEvalRuntime: () => evalRuntime(async () => ({ ok: true })),
       }),

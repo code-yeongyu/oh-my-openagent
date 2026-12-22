@@ -13,7 +13,7 @@ Registration happens at extension load, not at `session_start`, because tool sea
 
 ## The eval binding
 
-`registrationMode: "eval-binding"` registers no tool. `eval-registration.ts` wires the binding, `/computer` and the session events; `eval-engine.ts` (in the lazy entry) owns the one `omo-computer-engine` process, started by the first call.
+Passing `registerEval: registerComputerEval` registers no tool. The composer passes it so that `omo.js` does not carry the kernels' source; `bundle-size.test.ts` holds that limit. `eval-registration.ts` wires the binding, `/computer` and the session events; `eval-engine.ts` (in the lazy entry) owns the one `omo-computer-engine` process, started by the first call.
 
 - `eval-binding.ts` is the host boundary: scope, `/computer` state and the admission are checked before the engine is reached. A refused or revoked admission also ends the app handles of `getApp`.
 - The run's end (`agent_end`) ends the app handles. An accepted `session_compact` drops the snapshots and refs the model lost; a rejected one reports the same event and changes nothing.
