@@ -4,9 +4,9 @@ on:
   workflow_dispatch:
     inputs:
       probe:
-        description: "spaces: synthetic placement replay only; spaces-live: manual Spaces probe with sanitized TSV artifact only; live: existing live probe suite"
+        description: "spaces: synthetic placement replay only; spaces-live: manual Spaces probe with sanitized TSV artifact only; presence: the overlay's cursor glide; live: existing live probe suite"
         type: choice
-        options: [live, spaces, spaces-live]
+        options: [live, spaces, spaces-live, presence]
         default: live
         required: true
   pull_request:
@@ -128,6 +128,20 @@ jobs:
         with:
           name: hosted-macos-spaces-ledger-${{ matrix.os }}
           path: ${{ runner.temp }}/p1-spaces-live-ledger-*/spaces.${{ matrix.os }}.tsv
+          if-no-files-found: error
+
+      - name: Glide the overlay under live capture
+        if: inputs.probe == 'presence'
+        env:
+          PROBE_IMAGE: ${{ matrix.os }}
+        run: bun script/qa/computer/presence/macos-cursor-glide.ts --out "$RUNNER_TEMP/cursor-glide"
+
+      - name: Upload cursor-glide rows and samples
+        if: always() && inputs.probe == 'presence'
+        uses: actions/upload-artifact@v7
+        with:
+          name: cursor-glide-${{ matrix.os }}
+          path: ${{ runner.temp }}/cursor-glide
           if-no-files-found: error
 
       - name: Probe live accessibility, input and capture

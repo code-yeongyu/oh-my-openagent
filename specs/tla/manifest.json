@@ -453,6 +453,17 @@
         "packages/omo-senpi/src/components/ulw-loop/index.test.ts"
       ],
       "description": "Epoch-fenced ulw-loop continuation status reads discard stale user-steer candidates"
+    },
+    {
+      "id": "computer-presence-renderer",
+      "spec": "specs/tla/computer-presence-renderer.tla.ts",
+      "watch": [
+        "crates/omo-computer-backend-macos/src/presence/mod.rs",
+        "crates/omo-computer-backend-macos/src/presence/client.rs",
+        "crates/omo-computer-backend-macos/src/presence/tests.rs",
+        "crates/omo-computer-backend-macos/native/omo-computer-presence-helper.m"
+      ],
+      "description": "macOS overlay lifecycle: helper retirement, acknowledged trace samples, lease border and display stills that never hide or hold the mark"
     }
   ]
 }

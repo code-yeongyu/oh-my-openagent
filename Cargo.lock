@@ -1997,6 +1997,7 @@ dependencies = [
  "libc",
  "omo-computer-core",
  "omo-computer-safety",
+ "omo-computer-session",
  "serde",
  "serde_json",
  "sha2",
