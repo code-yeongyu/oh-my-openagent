@@ -94,12 +94,14 @@ pub fn backend(vars: &[(String, String)]) -> Result<Registered, RouteError> {
         }
         // Row 47: the X11 backend on Linux, over the display `DISPLAY` names.
         #[cfg(target_os = "linux")]
-        Some(value) if value == omo_computer_backend_x11::X11_BACKEND => Ok(Registered::unguarded(
-            omo_computer_backend_x11::X11Backend::from_env(
-                lookup("DISPLAY").as_deref(),
-                lookup("GDK_SCALE").as_deref(),
-            ),
-        )),
+        Some(value) if value == omo_computer_backend_x11::X11_BACKEND => {
+            Ok(Registered::unguarded(
+                omo_computer_backend_x11::X11Backend::from_env(
+                    lookup("DISPLAY").as_deref(),
+                    lookup("GDK_SCALE").as_deref(),
+                ),
+            ))
+        }
         #[cfg(target_os = "macos")]
         Some(value) if value == omo_computer_backend_macos::backend::MACOS_BACKEND => {
             let (backend, guard) = omo_computer_backend_macos::backend::open();
@@ -169,8 +171,7 @@ mod tests {
     #[cfg(target_os = "linux")]
     #[test]
     fn x11_is_selected_on_linux_and_unset_stays_no_backend() {
-        let mut x11 = backend(&vars(&[(BACKEND_SEAM, "x11")]))
-            .expect("x11 backend")
+        let mut x11 = backend(&vars(&[(BACKEND_SEAM, "x11")])).expect("x11 backend")
             .backend;
         assert_eq!(
             x11.displays().unwrap_err(),

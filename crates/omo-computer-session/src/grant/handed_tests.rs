@@ -8,6 +8,7 @@ use serde_json::{json, Value};
 
 use super::session_tests::{params, session};
 use crate::consent::{ConsentSource, ConsentView};
+use crate::lease::{Holder, SessionToken};
 use crate::Session;
 
 type Answer = Result<Value, ConsentFault>;
@@ -150,7 +151,12 @@ fn a_withdrawal_gives_the_windows_back_and_a_new_chord_is_armed() {
     let window = ["1".to_owned()];
     let is_reserved = |session: &Session| {
         let control = &session.funnel.control;
-        control.reservations.mine(&control.token, &window[0])
+        let other = SessionToken::in_memory(Holder {
+            session_id: "other".to_owned(),
+            agent: "other".to_owned(),
+        });
+        let now = control.now_ms();
+        control.reservations.check(&other, &window, now).is_err()
     };
     assert!(is_reserved(&session));
     host.write(Ok(view(&json!({"stopHotkey": "ctrl+alt+k"}))));

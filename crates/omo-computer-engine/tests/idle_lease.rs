@@ -98,7 +98,7 @@ fn slot_released(slot: &Path, deadline: Instant) -> bool {
 }
 
 // The stdio engine expires the lease on the real 10 s wall-clock deadline; there is no test
-// override by design (the OMO_COMPUTER_* seams carry no timing), so these waits are real
+// override by design (the nine OMO_COMPUTER_* seams carry no timing), so these waits are real
 // and only their widths grow: the second visit lands mid-window and every deadline has room.
 #[test]
 fn foreground_report_extends_the_lease_then_silence_restores_once() {
