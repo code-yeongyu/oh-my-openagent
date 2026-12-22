@@ -1,6 +1,6 @@
 import { afterEach, describe, expect, it } from "bun:test"
 import { spawn } from "node:child_process"
-import { existsSync, mkdtempSync, watch, writeFileSync } from "node:fs"
+import { existsSync, mkdirSync, mkdtempSync, watch, writeFileSync } from "node:fs"
 import { tmpdir } from "node:os"
 import { join } from "node:path"
 import { removeTree } from "../../../test-support/remove-tree"
@@ -26,19 +26,19 @@ function makeTempDir(): string {
 function waitForFile(directory: string, filename: string): Promise<void> {
   return new Promise((resolve, reject) => {
     const target = join(directory, filename)
-    if (existsSync(target)) {
-      resolve()
-      return
+    let settled = false
+    const finish = (error?: unknown) => {
+      if (settled) return
+      settled = true
+      watcher.close()
+      if (error !== undefined) reject(error)
+      else resolve()
     }
     const watcher = watch(directory, () => {
-      if (!existsSync(target)) return
-      watcher.close()
-      resolve()
+      if (existsSync(target)) finish()
     })
-    watcher.once("error", (error) => {
-      watcher.close()
-      reject(error)
-    })
+    watcher.once("error", (error) => finish(error))
+    if (existsSync(target)) finish()
   })
 }
 
@@ -139,6 +139,14 @@ setInterval(() => {}, 1000);
       kind: "not_started",
       reason: "non_numeric",
     })
+  })
+
+  it("#given a non-ENOENT read error on the pid marker #when read #then the error is rethrown instead of masked as not_started", () => {
+    const dir = makeTempDir()
+    const marker = join(dir, "unreadable-dir")
+    mkdirSync(`${marker}.pid`)
+
+    expect(() => readRecordedChild(marker)).toThrow()
   })
 
   it("#given a real child publishing its identity atomically #when probed alive then killed #then liveness transitions from true to false", async () => {

@@ -87,9 +87,6 @@ export function readRecordedChild(markerPath: string): RecordedChildLookup {
     if (error instanceof Error && "code" in error && error.code === "ENOENT") {
       return { kind: "not_started", reason: "absent" }
     }
-    if (error instanceof Error) {
-      return { kind: "not_started", reason: "non_numeric" }
-    }
     throw error
   }
 }
