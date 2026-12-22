@@ -38,6 +38,7 @@ const stopped = {
   report: { effect: "refused", observation: { untrustedText: true } },
   observation: { generation: 7 },
   auditIds: ["a", "b"],
+  unreleased: [{ app: "Notes", code: "Internal", message: "Internal" }],
 }
 
 test("both JS bridge paths reject a stopped receipt and leave subsequent refusal to the host", async () => {
@@ -61,6 +62,14 @@ test("both JS bridge paths reject a stopped receipt and leave subsequent refusal
   await expect(computer.type("third")).rejects.toBe(refusal)
   await expect(computer.window("101").click(1, 2)).rejects.toMatchObject({ step: 1, report: null, observation: null })
   expect(calls).toEqual(["batch:4", "type", "click"])
+})
+
+test("a failed call names the apps the engine did not take back", async () => {
+  const computer = createComputerPrelude(async () => ({
+    failure: { code: "InvalidTarget" },
+    unreleased: stopped.unreleased,
+  }))
+  await expect(computer.type("next")).rejects.toMatchObject({ code: "InvalidTarget", unreleased: stopped.unreleased })
 })
 
 test("the Python bridge exposes the same stop and forwards the next call", () => {

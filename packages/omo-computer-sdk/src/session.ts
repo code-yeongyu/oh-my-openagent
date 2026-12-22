@@ -1,8 +1,8 @@
 import type { ActionReport, MethodResults, Observation } from "@oh-my-opencode/omo-computer-protocol"
 
-import { type AppState, appState, TurnHandles } from "./apps.ts"
+import { type AppCall, type AppState, appState, giveBack, TurnHandles } from "./apps.ts"
 import { fullRead, isAppHandle, isObservation, type ObserveStep, refOf, VisibleContext } from "./context.ts"
-import { cancelled, EngineRefusal, EngineTransportError, NOT_SENT, StaleRefError } from "./errors.ts"
+import { cancelled, codeOf, EngineRefusal, EngineTransportError, NOT_SENT, StaleRefError } from "./errors.ts"
 import { type ComputerStep, type EngineStep, invalidArguments, prepare } from "./steps.ts"
 
 export type StepResult = MethodResults[EngineStep["method"]]
@@ -12,7 +12,8 @@ type StepValue<S extends ComputerStep> = S["method"] extends "apps.get"
 type Last<S extends readonly ComputerStep[]> = S extends readonly [...ComputerStep[], infer T extends ComputerStep]
   ? T
   : S[number]
-type Result<V> = ReturnType<typeof evidence> & { readonly value: V; readonly stop: null }
+type Receipt = ReturnType<typeof evidence> & Awaited<ReturnType<typeof giveBack>>
+type Result<V> = Receipt & { readonly value: V; readonly stop: null }
 
 /** The report's own observation field marks untrusted text, not a snapshot. */
 export interface ActionReply {
@@ -94,14 +95,14 @@ export function createComputerSdk(
   async function request(
     step: ComputerStep,
     signal: AbortSignal | undefined,
-    onAppCall: (callId: string) => void,
+    onAppCall: (call: AppCall) => void,
   ): Promise<StepResult | ActionReply> {
     const ref = refOf(step)
     if (ref !== undefined && !context.shows(ref)) throw new StaleRefError(ref)
     if ("target" in step.params && typeof step.params.target === "string") handles.assertUsable(step.params.target)
     if (step.method === "apps.get") {
       const callId = crypto.randomUUID()
-      onAppCall(callId)
+      onAppCall({ callId, name: step.params.name })
       return engine.request({ method: step.method, params: handles.wire(step.params, callId) }, signal)
     }
     if (step.method !== "observe") return engine.request(step, signal)
@@ -137,18 +138,6 @@ export function createComputerSdk(
     }
   }
 
-  /** Nobody received these apps: the engine drops their handles and frees their windows. */
-  async function giveBack(callIds: readonly string[]) {
-    for (const callId of callIds) {
-      try {
-        await engine.request({ method: "apps.release", params: { callId } })
-      } catch (error) {
-        // An engine that is gone holds nothing.
-        if (!(error instanceof EngineTransportError)) throw error
-      }
-    }
-  }
-
   async function execute(
     toolCallId: string,
     steps: readonly ComputerStep[],
@@ -167,12 +156,12 @@ export function createComputerSdk(
     remaining -= plan.length
     const reports: ActionReport[] = []
     const values: StepResult[] = []
-    const appCalls = new Map<string, number>()
+    const appCalls: (AppCall & { readonly index: number })[] = []
     let sent = 0
     try {
       for (const step of plan) {
         const index = sent++
-        const reply = await request(step, signal, (callId) => appCalls.set(callId, index))
+        const reply = await request(step, signal, (call) => appCalls.push({ ...call, index }))
         if (step.method !== "click" && step.method !== "typeText") {
           if (reply && "report" in reply) throw new TypeError("Unexpected action reply")
           values.push(reply)
@@ -189,11 +178,11 @@ export function createComputerSdk(
       }
       const first = returns === "last" ? plan.length - 1 : 0
       await handOver(plan, values, first, signal)
-      await giveBack([...appCalls].flatMap(([callId, index]) => (index < first ? [callId] : [])))
-      return { values, stop: null, ...evidence(toolCallId, reports) }
+      const lost = appCalls.filter(({ index }) => index < first)
+      return { values, stop: null, ...evidence(toolCallId, reports), ...(await giveBack(engine, lost)) }
     } catch (cause) {
-      await giveBack([...appCalls.keys()])
-      if (cause instanceof ComputerCellStopped) throw cause
+      const released = await giveBack(engine, appCalls)
+      if (cause instanceof ComputerCellStopped) throw Object.assign(cause, released)
       const host = cause && typeof cause === "object" ? cause : null
       // A cancelled input that still answered was sent. Its report belongs with the others.
       if ((cause instanceof EngineTransportError || cause instanceof EngineRefusal) && cause.report) {
@@ -202,7 +191,8 @@ export function createComputerSdk(
       const name = cause instanceof Error ? cause.name : "Engine refusal"
       throw Object.assign(new Error(`${name} at step ${sent}`, host && "observation" in host ? undefined : { cause }), {
         ...evidence(toolCallId, reports),
-        code: host && "code" in host ? host.code : "COMPUTER_STEP_FAILED",
+        ...released,
+        code: codeOf(cause),
         reason: host && "reason" in host ? host.reason : undefined,
         report: host && "report" in host ? host.report : null,
         disposition: host && "disposition" in host ? host.disposition : null,
