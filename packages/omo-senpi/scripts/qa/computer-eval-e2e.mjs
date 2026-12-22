@@ -10,6 +10,7 @@
 //   cancel-js, cancel-py  the run is aborted before a reply arrives: nothing after it is sent, no engine stays
 //   foreground-js, foreground-py  the run is aborted in the middle of a text in the foreground: the text stops there and
 //                the desktop goes back once, without ending the engine
+//   engine-killed  the same with an engine that hangs: it is killed, and the user's screen says once what that may mean
 //   run-end      the desktop stays in use from cell to cell and goes back once when the run ends
 //
 // Usage: SENPI_BIN=<senpi or its cli.js> node computer-eval-e2e.mjs --engine <path> [--evidence-dir <dir>] [--only a,b]
@@ -269,27 +270,46 @@ const TYPE = {
 }
 const times = (session, line) => session.seen().filter((entry) => entry === line).length
 
-async function foreground(language) {
-  const extra = { ...FOREGROUND, input_stall: { after: 3 } }
+/** What Senpi asked its client to show the user about the desktop. */
+const toldOnScreen = ({ events }) =>
+  events.filter(({ type, method, message }) => {
+    return type === "extension_ui_request" && method === "notify" && String(message).startsWith("Computer use ")
+  })
+
+/** Aborts the run once a text in the foreground stalls after its third character. */
+async function abortedInTheForeground(language, stall = {}) {
+  const extra = { ...FOREGROUND, input_stall: { after: 3, ...stall } }
   const session = openSession({ desktop: "v3-space-visit-restored.json", extra })
+  const message = `RUN-CELL ${JSON.stringify({ language, code: TYPE[language], summary: "foreground QA" })}`
+  const watching = new AbortController()
+  const signal = AbortSignal.any([watching.signal, AbortSignal.timeout(STEP_TIMEOUT_MS)])
+  const changes = watch(session.runtime, { signal })[Symbol.asyncIterator]()
+  let change = changes.next()
+  const turn = session.send({ type: "prompt", message }, "agent_end")
+  while (times(session, "input stalled") === 0) {
+    await change
+    change = changes.next()
+  }
+  // The look that is still open ends with the watch.
+  change.catch(() => undefined)
+  watching.abort()
+  const asked = Date.now()
+  await session.send({ type: "abort" })
+  const cell = outputOf((await turn).events)
+  return { session, cell, pid: session.enginePid(), tookMs: Date.now() - asked }
+}
+
+async function foreground(language) {
+  const { session, cell, pid, tookMs } = await abortedInTheForeground(language)
   try {
-    const message = `RUN-CELL ${JSON.stringify({ language, code: TYPE[language], summary: "foreground QA" })}`
-    const changes = watch(session.runtime, { signal: AbortSignal.timeout(STEP_TIMEOUT_MS) })[Symbol.asyncIterator]()
-    let change = changes.next()
-    const turn = session.send({ type: "prompt", message }, "agent_end")
-    while (times(session, "input stalled") === 0) {
-      await change
-      change = changes.next()
-    }
-    await changes.return()
-    await session.send({ type: "abort" })
-    const { text, failed } = outputOf((await turn).events)
-    const pid = session.enginePid()
     const checks = [
-      ["the cell failed and printed nothing", failed && !text.includes("OUT ")],
+      ["the cell failed and printed nothing", cell.failed && !cell.text.includes("OUT ")],
+      // Senpi ends every call after 55 seconds. This was the abort.
+      ["the abort ended it", tookMs < 20_000],
       ["the text stopped where the cancel met it", session.effects().some((line) => line.endsWith(' text "abc"'))],
       ["the desktop went back once", times(session, "presence show") === 1 && times(session, "presence hide") === 1],
       ["the engine was not killed for it", pid !== undefined && isProcessAlive(pid)],
+      ["the user is told nothing", toldOnScreen(session).length === 0],
     ]
     await session.close()
     return [
@@ -437,6 +457,25 @@ const scenarios = {
   },
   "cancel-js": async () => ({ checks: await cancelled("js") }),
   "cancel-py": async () => ({ checks: await cancelled("py") }),
+  async "engine-killed"() {
+    const { session, pid, tookMs } = await abortedInTheForeground("js", { hangs: true })
+    try {
+      const gone = hasEnded(pid)
+      await session.close()
+      const told = toldOnScreen(session)
+      return {
+        detail: { tookMs, told },
+        checks: [
+          ["the engine that answers no cancel is killed", gone && tookMs < 20_000],
+          ["the desktop did not go back", times(session, "presence hide") === 0],
+          ["the user's screen says so once", told.length === 1 && told[0].notifyType === "warning"],
+        ],
+      }
+    } finally {
+      await session.close()
+      session.remove()
+    }
+  },
   "foreground-js": async () => ({ checks: await foreground("js") }),
   "foreground-py": async () => ({ checks: await foreground("py") }),
 }

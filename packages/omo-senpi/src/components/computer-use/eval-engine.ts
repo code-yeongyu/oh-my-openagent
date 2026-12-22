@@ -84,10 +84,16 @@ export function createComputerEvalRuntime(
 ) {
   let current: EvalSession | undefined
   let starting: Promise<EvalSession> | undefined
-  let closing = new AbortController()
+  /** Ends what runs when the work it belongs to is over. */
+  let work = new AbortController()
   // An engine that died with its answer is replaced; what has to be observed first is not.
   const latch = new InputLatch()
   const users = new DesktopUsers(() => void release())
+
+  function cancelRunning(why: string): void {
+    work.abort(new Error(why))
+    work = new AbortController()
+  }
 
   /** The one way the foreground is given up. The engine makes one release of all that come together. */
   async function release(): Promise<void> {
@@ -127,29 +133,34 @@ export function createComputerEvalRuntime(
   return {
     /** Always answers with a receipt; what a kernel error would lose is in it. */
     async dispatch(toolCallId: string, input: unknown, cell: AbortSignal, lifetimes: CellLifetimes): Promise<unknown> {
-      const signal = AbortSignal.any([cell, closing.signal])
+      const signal = AbortSignal.any([cell, work.signal])
+      const ended = users.begin(lifetimes)
+      let usedForeground = true
       try {
         const receipt = await (await session(signal)).tools.dispatch(toolCallId, input, signal)
-        if (mayUseForeground(receipt)) users.add(lifetimes)
+        usedForeground = mayUseForeground(receipt)
         return receipt
       } catch (error) {
         return failedReceipt(error)
+      } finally {
+        ended(usedForeground)
       }
     },
     contextCompacted: () => current?.tools.contextCompacted(),
     /**
      * The run is over, or the user changed what it may do: its app handles are refused from now on, and the user gets
-     * the desktop back.
+     * the desktop back. The release has to wait for the call that runs, in whichever kernel, so that one is cancelled:
+     * the wait is then at most the engine's bound for a cancel and the same again for the release.
      */
     async endWork(): Promise<void> {
+      cancelRunning("The run is over")
       current?.tools.dropApps()
       await release()
     },
     enginePid: () => current?.engine.pid,
     /** Cancels what runs, then ends the engine. The next call starts another. */
     async close(): Promise<void> {
-      closing.abort(new Error("Computer use was turned off"))
-      closing = new AbortController()
+      cancelRunning("Computer use was turned off")
       await starting?.catch(() => undefined)
       users.clear()
       // The engine gives the desktop back before it exits, and its exit says when it could not.
