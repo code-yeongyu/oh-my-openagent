@@ -32,6 +32,7 @@ use crate::permissions::MacosPermissions;
 use crate::pointer::tests::kit as pointer;
 use crate::pointer::BackgroundPointer;
 use crate::presence::{Look, OverlaySource};
+use crate::signature::Signature;
 
 /// The window every part knows, and its process.
 pub const WINDOW: u32 = pointer::TARGET;
@@ -75,6 +76,8 @@ pub struct Mac {
     pub overlay_is_up: Arc<AtomicBool>,
     /// The user's keyboard.
     pub user: Desk,
+    /// The code each process runs; one that is not here cannot be read.
+    pub signatures: Arc<Mutex<BTreeMap<u32, Signature>>>,
 }
 
 impl Mac {
@@ -124,6 +127,11 @@ impl Host for FakeHost {
 
     fn executable_path(&self, pid: u32) -> Option<String> {
         Some(format!("/Applications/App{pid}"))
+    }
+
+    fn signature(&self, pid: u32) -> Signature {
+        let signatures = self.0.signatures.lock().expect("signatures");
+        signatures.get(&pid).cloned().unwrap_or_default()
     }
 
     fn session_state(&self) -> SessionState {
@@ -232,6 +240,7 @@ pub fn mac() -> Mac {
         marks: Arc::default(),
         overlay_is_up: Arc::default(),
         user: Desk::new(),
+        signatures: Arc::default(),
     }
 }
 

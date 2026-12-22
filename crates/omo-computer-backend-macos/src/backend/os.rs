@@ -27,6 +27,7 @@ use crate::keys::KeyRoute;
 use crate::permissions::MacosPermissions;
 use crate::pointer::BackgroundPointer;
 use crate::presence::Helper;
+use crate::signature::{self, Signature};
 use crate::{ax, pointer};
 
 #[link(name = "CoreGraphics", kind = "framework")]
@@ -157,6 +158,10 @@ impl Host for Mac {
 
     fn executable_path(&self, pid: u32) -> Option<String> {
         process::path(pid)?.into_os_string().into_string().ok()
+    }
+
+    fn signature(&self, pid: u32) -> Signature {
+        signature::os::of(pid)
     }
 
     fn session_state(&self) -> SessionState {

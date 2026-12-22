@@ -4,6 +4,8 @@ use omo_computer_core::backend::{BackendClock, PermissionProbe};
 use omo_computer_core::results::Diagnosis;
 use omo_computer_core::session_state::SessionState;
 
+use crate::signature::Signature;
+
 pub trait Host: BackendClock + Send + Sync + 'static {
     /// Never prompts.
     fn permissions(&self) -> PermissionProbe;
@@ -17,5 +19,7 @@ pub trait Host: BackendClock + Send + Sync + 'static {
     /// The start of `pid`; `None` when it is gone.
     fn process_start(&self, pid: u32) -> Option<u64>;
     fn executable_path(&self, pid: u32) -> Option<String>;
+    /// The signature of the code `pid` runs.
+    fn signature(&self, pid: u32) -> Signature;
     fn session_state(&self) -> SessionState;
 }

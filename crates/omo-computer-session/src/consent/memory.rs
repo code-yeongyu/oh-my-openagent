@@ -1,6 +1,7 @@
 //! Denial memory and the per-app stop (acceptance 71, 72; ASB-13/31 shape). Both live until a
 //! newer user message, both are per hand (one `Consent` per hand), and both key an app by its
-//! identity, so a stop recorded for one cdhash does not cover another copy.
+//! identity, so a stop recorded for one cdhash does not cover another copy. An app whose identity
+//! cannot be read, as one that does not run, may be the same copy and is covered.
 
 use std::collections::BTreeSet;
 
@@ -10,6 +11,17 @@ pub enum Part {
     Tier,
     Foreground,
     AppScope,
+}
+
+/// Whether what was recorded for `known` covers `subject`: both are the same app at the same path, and
+/// no two code identities that were read differ.
+fn covers(known: &str, subject: &str) -> bool {
+    match (known.rsplit_once('|'), subject.rsplit_once('|')) {
+        (Some((known, code)), Some((subject, other))) => {
+            known == subject && (code == other || code.is_empty() || other.is_empty())
+        }
+        _ => known == subject,
+    }
 }
 
 #[derive(Debug, Clone, Default, PartialEq, Eq)]
@@ -28,7 +40,8 @@ impl Memory {
 
     #[must_use]
     pub fn is_denied(&self, part: Part, subject: &str) -> bool {
-        self.denied.contains(&(part, subject.to_owned()))
+        let denied = &mut self.denied.iter();
+        denied.any(|(denied, known)| *denied == part && covers(known, subject))
     }
 
     /// "Stop computer use in <app>" on the presence surface: that app leaves the scope.
@@ -38,7 +51,7 @@ impl Memory {
 
     #[must_use]
     pub fn is_stopped(&self, subject: &str) -> bool {
-        self.stopped.contains(subject)
+        self.stopped.iter().any(|known| covers(known, subject))
     }
 
     #[must_use]

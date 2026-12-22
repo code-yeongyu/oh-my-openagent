@@ -34,7 +34,7 @@ use omo_computer_core::backend::{
 };
 use omo_computer_core::capabilities::Capabilities;
 use omo_computer_core::intervention::{InterventionSource, TextDelivery};
-use omo_computer_core::listing::AppInfo;
+use omo_computer_core::listing::{AppInfo, CodeIdentity};
 use omo_computer_core::params::Point;
 use omo_computer_core::report::Platform;
 use omo_computer_core::results::{Diagnosis, DisplayInfo};
@@ -210,6 +210,15 @@ impl<D: Desktop> Backend for MacBackend<D> {
 
     fn settle_source(&mut self) -> Option<Box<dyn SettleSource>> {
         Some(Box::new(self.ax.clone()))
+    }
+
+    /// `None` for code that is not signed, or whose signature cannot be read or no longer holds: the
+    /// session then knows it by its path alone and says so.
+    fn code_identity(&self, pid: u32) -> Option<CodeIdentity> {
+        let start = self.host.process_start(pid)?;
+        let identity = self.host.signature(pid).identity()?;
+        // Another process may have taken the pid meanwhile.
+        (self.host.process_start(pid) == Some(start)).then_some(identity)
     }
 
     fn executable_path(&self, pid: u32) -> Option<String> {

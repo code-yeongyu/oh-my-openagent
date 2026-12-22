@@ -298,6 +298,37 @@ fn r70ab_a_path_bound_entry_needs_a_read_equal_path() {
     );
 }
 
+/// An app that was stopped and then quit has no process whose signature could be read.
+#[test]
+fn a_stop_and_a_denial_cover_the_app_while_its_identity_cannot_be_read() {
+    let at = |path: &str, cdhash: Option<&str>| AppTarget {
+        app_key: "com.example.app".to_owned(),
+        bound: BoundIdentity::new(
+            Some(path.to_owned()),
+            cdhash.and_then(|cdhash| app("", cdhash).bound.identity),
+        ),
+    };
+    let (read, unread) = (at("/app", Some("aa")), at("/app", None));
+    for (known, asked) in [(&read, &unread), (&unread, &read), (&read, &read)] {
+        let mut consent = consent(json!({ "scope": ["com.apple.TextEdit"] }));
+        consent.record_denial(Part::AppScope, Some(known));
+        assert_eq!(
+            refusal(consent.admit_exec(Some(asked))),
+            Some(ConsentRefusal::DeniedThisTurn)
+        );
+        consent.stop_app(known);
+        assert_eq!(
+            refusal(consent.admit_exec(Some(asked))),
+            Some(ConsentRefusal::UserStopped)
+        );
+    }
+    let mut consent = consent(json!({}));
+    consent.stop_app(&read);
+    for other in [at("/app", Some("bb")), at("/copy", None)] {
+        assert_eq!(refusal(consent.admit_exec(Some(&other))), None);
+    }
+}
+
 /// A-IS-61 (R70ah): admission at use. An identity-bound entry admits only an identity read in full
 /// and equal in every member, never falling back to the path; a path-bound entry admits only a read,
 /// equal path; an entry with neither is no grant and refuses with approved "unbound".

@@ -17,4 +17,5 @@ pub mod keys;
 pub mod permissions;
 pub mod pointer;
 pub mod presence;
+pub mod signature;
 mod wait;
