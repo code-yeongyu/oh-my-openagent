@@ -102,6 +102,21 @@ fn windows_nobody_sees_are_listed_below_every_window_on_screen() {
 
 /// The gate matches the shell's own surfaces by class, and only in the shell's process.
 #[test]
+fn a_window_beside_every_monitor_is_not_on_screen() {
+    for (bounds, on_screen) in [
+        (rect(100, 100, 200, 100), true),
+        (rect(100, -500, 200, 100), false),
+        (rect(3000, 100, 200, 100), false),
+    ] {
+        let window = TopLevel {
+            bounds,
+            ..top_level(Window(1), "a.exe")
+        };
+        assert_eq!(listed(&[window])[0].is_on_screen, on_screen, "{bounds:?}");
+    }
+}
+
+#[test]
 fn the_shells_surfaces_go_by_class_and_an_unreadable_process_is_out_of_reach() {
     let shell = |image| TopLevel {
         class: "Shell_TrayWnd".to_owned(),
