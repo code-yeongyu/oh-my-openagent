@@ -5,213 +5,194 @@ import { chmodSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from "nod
 import { tmpdir } from "node:os"
 import { join } from "node:path"
 import { z } from "zod"
+import { evaluate } from "../test-support/github-expression"
 import { POSIX_WORKFLOW_ONLY } from "./fixtures/workflow-shell"
-
-const stepSchema = z.object({
-  name: z.string().optional(),
-  uses: z.string().optional(),
-  env: z.record(z.string(), z.string()).optional(),
-  run: z.string().optional(),
-})
 
 const workflowSchema = z.object({
   on: z.object({
-    pull_request_target: z.object({
-      types: z.array(z.string()),
-    }),
+    pull_request: z.object({ types: z.array(z.string()) }),
+    schedule: z.array(z.object({ cron: z.string() })),
   }),
   permissions: z.record(z.string(), z.string()),
-  concurrency: z.object({
-    group: z.string(),
-    "cancel-in-progress": z.boolean(),
-  }),
-  jobs: z.record(
-    z.string(),
-    z.object({
-      "runs-on": z.string(),
+  concurrency: z.object({ group: z.string(), "cancel-in-progress": z.boolean() }),
+  jobs: z.object({
+    cancel: z.object({
+      if: z.string(),
       "timeout-minutes": z.number(),
-      steps: z.array(stepSchema),
+      steps: z.array(
+        z.object({
+          name: z.string().optional(),
+          uses: z.string().optional(),
+          env: z.record(z.string(), z.string()).optional(),
+          run: z.string().optional(),
+        }),
+      ),
     }),
-  ),
+  }),
 })
 
-function loadCleanupWorkflow() {
-  const raw = readFileSync(new URL("../.github/workflows/pr-ci-cleanup.yml", import.meta.url), "utf8")
-  return workflowSchema.parse(Bun.YAML.parse(raw))
-}
+const workflow = workflowSchema.parse(
+  Bun.YAML.parse(readFileSync(new URL("../.github/workflows/pr-ci-cleanup.yml", import.meta.url), "utf8")),
+)
+const job = workflow.jobs.cancel
+const sweep = job.steps[0]
 
-describe("PR CI cleanup workflow (#17413)", () => {
-  test("#given pr-ci-cleanup.yml #then it triggers on PR close with actions:write only, no checkout, and env-passed inputs", () => {
-    const workflow = loadCleanupWorkflow()
-    expect(workflow.on.pull_request_target.types).toEqual(["closed"])
-    expect(workflow.permissions).toEqual({ actions: "write" })
+describe("PR CI cleanup workflow (#17413, #17700)", () => {
+  test("#given pr-ci-cleanup.yml #then it sweeps on PR close and on a schedule, with no checkout and no event text in the script", () => {
+    expect(workflow.on.pull_request.types).toEqual(["closed"])
+    expect(workflow.on.schedule).toHaveLength(1)
+    expect(workflow.permissions).toEqual({ actions: "write", "pull-requests": "read" })
     expect(workflow.concurrency["cancel-in-progress"]).toBe(false)
-    expect(workflow.concurrency.group).toContain("github.event.pull_request.number")
-
-    const jobs = Object.values(workflow.jobs)
-    expect(jobs).toHaveLength(1)
-    const job = jobs[0]
-    if (job === undefined) throw new Error("pr-ci-cleanup.yml must define one job")
-    expect(job["runs-on"]).toBe("ubuntu-26.04")
     expect(job["timeout-minutes"]).toBe(10)
     expect(job.steps.some((step) => step.uses !== undefined)).toBe(false)
+    expect(sweep?.env).toEqual({ GH_TOKEN: "${{ github.token }}", REPO: "${{ github.repository }}" })
+    expect(sweep?.run ?? "").not.toContain("${{")
+  })
 
-    const cancelStep = job.steps.find((step) => step.name === "Cancel pending and in-progress PR CI runs")
-    if (cancelStep === undefined) throw new Error("missing cancel step in pr-ci-cleanup.yml")
-    expect(cancelStep.env).toEqual({
-      GH_TOKEN: "${{ github.token }}",
-      REPO: "${{ github.repository }}",
-      NUMBER: "${{ github.event.pull_request.number }}",
-      HEAD_SHA: "${{ github.event.pull_request.head.sha }}",
-      HEAD_REF: "${{ github.event.pull_request.head.ref }}",
-      HEAD_REPO: "${{ github.event.pull_request.head.repo.full_name }}",
-    })
-    // Security: never interpolate untrusted pull_request fields into the shell script body.
-    expect(cancelStep.run ?? "").not.toContain("${{")
+  const repository = "code-yeongyu/oh-my-openagent"
+  const closed = (headRepository: string, actor = "maintainer") => ({
+    github: {
+      repository,
+      actor,
+      event_name: "pull_request",
+      event: { pull_request: { head: { repo: { full_name: headRepository } } } },
+    },
+  })
+  test.each([
+    ["a closed branch PR", closed(repository), true],
+    ["a closed fork PR, whose token is read-only", closed("fork/oh-my-openagent"), false],
+    ["a closed Dependabot PR, whose token is read-only", closed(repository, "dependabot[bot]"), false],
+    ["the schedule", { github: { repository, actor: "x", event_name: "schedule", event: {} } }, true],
+    [
+      "the schedule of a fork",
+      { github: { repository: "fork/x", actor: "x", event_name: "schedule", event: {} } },
+      false,
+    ],
+  ] as const)("#given %s #then the job decides whether it runs", (_name, context, runs) => {
+    expect(Boolean(evaluate(job.if, context))).toBe(runs)
   })
 })
 
-describe.skipIf(POSIX_WORKFLOW_ONLY)("PR CI cleanup step against a fake gh (#17413)", () => {
+interface FakeRun {
+  readonly id: number
+  readonly head_branch: string
+  readonly status?: string
+  readonly event?: string
+  readonly head_repository?: { readonly full_name: string } | null
+}
+
+describe.skipIf(POSIX_WORKFLOW_ONLY)("PR CI cleanup sweep against a fake gh (#17413, #17700)", () => {
   let dir = ""
   beforeAll(() => {
     dir = mkdtempSync(join(tmpdir(), "pr-ci-cleanup-"))
   })
   afterAll(() => rmSync(dir, { recursive: true, force: true }))
 
-  interface FakeRun {
-    readonly id: number
-    readonly status: string
-    readonly event: string
-    readonly head_branch: string
-    readonly head_repository?: { readonly full_name: string } | null
-    readonly pull_requests?: readonly { readonly number: number }[]
-  }
-
-  async function runCleanup(options: {
-    readonly name: string
+  async function runSweep(options: {
     readonly runs: readonly FakeRun[]
-    readonly cancelStatus?: "202" | "409" | "500"
-    readonly headRepo?: string
+    readonly open?: readonly string[]
+    readonly openOnRecheck?: readonly string[]
+    readonly cancelStatus?: "409" | "500"
+    readonly failList?: "runs" | "pulls"
   }) {
-    const workflow = loadCleanupWorkflow()
-    const cancelStep = Object.values(workflow.jobs)[0]?.steps.find(
-      (step) => step.name === "Cancel pending and in-progress PR CI runs",
-    )
-    if (cancelStep?.run === undefined) throw new Error("missing cancel step run script")
-
-    const callsFile = join(dir, `calls-${options.name}.txt`)
-    const payloadFile = join(dir, `runs-${options.name}.json`)
-    const bin = mkdtempSync(join(dir, `bin-${options.name}-`))
-    const fakeGh = join(bin, "gh")
-    writeFileSync(payloadFile, JSON.stringify({ workflow_runs: options.runs }))
-
-    const cancelReply =
-      options.cancelStatus === "409"
-        ? "echo 'gh: Cannot cancel a workflow run that is completed (HTTP 409)' >&2; exit 1"
-        : options.cancelStatus === "500"
-          ? "echo 'gh: Internal Server Error (HTTP 500)' >&2; exit 1"
-          : "exit 0"
-
+    const bin = mkdtempSync(join(dir, "bin-"))
+    const answer = (name: string, value: unknown) => {
+      writeFileSync(join(bin, name), JSON.stringify(value))
+      return `cat '${join(bin, name)}'`
+    }
+    const runs = options.runs.map((run) => ({
+      status: "pending",
+      event: "pull_request",
+      head_repository: { full_name: "acme/widgets" },
+      ...run,
+    }))
+    const byStatus = ["queued", "in_progress", "pending", "waiting", "requested"].map((status) => {
+      const page = answer(`runs-${status}`, { workflow_runs: runs.filter((run) => run.status === status) })
+      return `  *"/runs?event=pull_request&status=${status}&"*) ${page} ;;`
+    })
+    const pulls = (options.open ?? []).map((head) => {
+      const [full_name, ref] = head.split(":")
+      return { head: { ref, repo: { full_name } } }
+    })
+    const recheck = (options.openOnRecheck ?? []).map((head) => `  *"head=${head}"*) echo '[{}]' ;;`)
+    const refuse = (status: string) => `echo 'gh: refused (HTTP ${status})' >&2; exit 1`
+    const cancelled = join(bin, "cancelled")
+    writeFileSync(cancelled, "")
     writeFileSync(
-      fakeGh,
+      join(bin, "gh"),
       [
         "#!/bin/sh",
-        `printf '%s\\n' "$*" >> '${callsFile}'`,
-        'if [ "$1" = "api" ] && [ "$2" = "--method" ] && [ "$3" = "POST" ]; then',
-        `  ${cancelReply}`,
-        "fi",
-        `cat '${payloadFile}'`,
+        'case "$*" in',
+        `  *"--method POST"*) ${options.cancelStatus ? refuse(options.cancelStatus) : `echo "$4" >> '${cancelled}'`} ;;`,
+        ...(options.failList === "runs" ? [`  *"/runs?"*) ${refuse("502")} ;;`] : byStatus),
+        `  *"/pulls?state=open"*) ${options.failList === "pulls" ? refuse("502") : answer("open", pulls)} ;;`,
+        ...recheck,
+        `  *"/pulls -f state=open"*) echo '[]' ;;`,
+        '  *) echo "unexpected gh call: $*" >&2; exit 99 ;;',
+        "esac",
       ].join("\n") + "\n",
     )
-    chmodSync(fakeGh, 0o755)
-
-    const proc = Bun.spawn(["bash", "-c", cancelStep.run], {
-      cwd: dir,
+    chmodSync(join(bin, "gh"), 0o755)
+    const proc = Bun.spawn(["bash", "-c", sweep?.run ?? "exit 98"], {
       env: {
         ...process.env,
         PATH: `${bin}:${process.env["PATH"] ?? ""}`,
-        GH_TOKEN: "test-token",
+        TMPDIR: bin,
+        GH_TOKEN: "t",
         REPO: "acme/widgets",
-        NUMBER: "42",
-        HEAD_SHA: "a".repeat(40),
-        HEAD_REF: "fix/branch",
-        HEAD_REPO: options.headRepo ?? "acme/widgets",
       },
       stdout: "pipe",
       stderr: "pipe",
     })
-    const code = await proc.exited
-    const calls = readFileSync(callsFile, "utf8").trim().split("\n").filter(Boolean)
-    return { code, calls }
+    const [code, stderr] = await Promise.all([proc.exited, new Response(proc.stderr).text()])
+    const ids = readFileSync(cancelled, "utf8").match(/(?<=runs\/)\d+/g) ?? []
+    return { code, stderr, cancelled: ids.map(Number).sort() }
   }
 
-  test("#given active and completed runs on PR close #then it cancels only matching non-completed pull_request runs", async () => {
-    const run = (
-      id: number,
-      status: string,
-      event: string,
-      head_branch: string,
-      head_repository: { readonly full_name: string } | null = { full_name: "acme/widgets" },
-      pull_requests: readonly { readonly number: number }[] = [],
-    ): FakeRun => ({ id, status, event, head_branch, head_repository, pull_requests })
-
-    const { code, calls } = await runCleanup({
-      name: "filter",
+  test("#given runs of open and closed PRs in every unfinished state #then only the closed PRs' runs are cancelled", async () => {
+    const result = await runSweep({
+      open: ["acme/widgets:open", "fork/widgets:shared-name"],
       runs: [
-        run(101, "pending", "pull_request", "fix/branch"),
-        run(102, "queued", "pull_request", "fix/branch", { full_name: "acme/widgets" }, [{ number: 42 }]),
-        run(103, "in_progress", "pull_request", "fix/branch"),
-        run(201, "completed", "pull_request", "fix/branch"),
-        run(202, "in_progress", "push", "dev"),
-        run(203, "pending", "pull_request", "other/branch", { full_name: "acme/widgets" }, [{ number: 99 }]),
-        run(204, "pending", "pull_request", "fix/branch", { full_name: "fork/widgets" }, [{ number: 99 }]),
+        { id: 101, head_branch: "merged" },
+        { id: 102, head_branch: "merged", status: "queued" },
+        { id: 103, head_branch: "closed", status: "in_progress" },
+        { id: 104, head_branch: "shared-name" },
+        { id: 201, head_branch: "open" },
+        { id: 202, head_branch: "shared-name", head_repository: { full_name: "fork/widgets" } },
+        { id: 203, head_branch: "deleted-fork", head_repository: null },
       ],
     })
-    expect(code).toBe(0)
-    expect(calls.slice(1)).toEqual([
-      "api --method POST repos/acme/widgets/actions/runs/101/cancel",
-      "api --method POST repos/acme/widgets/actions/runs/102/cancel",
-      "api --method POST repos/acme/widgets/actions/runs/103/cancel",
-    ])
+    expect(result.stderr).toBe("")
+    expect(result.code).toBe(0)
+    expect(result.cancelled).toEqual([101, 102, 103, 104])
   })
 
-  test("#given a deleted fork where head_repository is null #then it still cancels the run matching branch or PR number", async () => {
-    const { code, calls } = await runCleanup({
-      name: "deleted-fork",
-      headRepo: "",
+  test("#given a PR the paged list missed #when its head is asked for again #then its run is kept", async () => {
+    const result = await runSweep({
+      openOnRecheck: ["acme:missed"],
       runs: [
-        {
-          id: 301,
-          status: "pending",
-          event: "pull_request",
-          head_branch: "fix/branch",
-          head_repository: null,
-          pull_requests: [],
-        },
+        { id: 301, head_branch: "missed" },
+        { id: 302, head_branch: "merged" },
       ],
     })
-    expect(code).toBe(0)
-    expect(calls.slice(1)).toEqual(["api --method POST repos/acme/widgets/actions/runs/301/cancel"])
+    expect(result.code).toBe(0)
+    expect(result.cancelled).toEqual([302])
   })
+
+  test.each(["runs", "pulls"] as const)(
+    "#given GitHub fails to list the %s #then the job is red and cancels nothing",
+    async (failList) => {
+      const result = await runSweep({ failList, runs: [{ id: 401, head_branch: "merged" }] })
+      expect(result.code).not.toBe(0)
+      expect(result.cancelled).toEqual([])
+    },
+  )
 
   test.each([
     ["409", 0],
     ["500", 1],
   ] as const)("#given HTTP %s from cancel #then the step exits %d", async (cancelStatus, expected) => {
-    const { code } = await runCleanup({
-      name: `status-${cancelStatus}`,
-      cancelStatus,
-      runs: [
-        {
-          id: 401,
-          status: "pending",
-          event: "pull_request",
-          head_branch: "fix/branch",
-          head_repository: { full_name: "acme/widgets" },
-          pull_requests: [],
-        },
-      ],
-    })
+    const { code } = await runSweep({ cancelStatus, runs: [{ id: 501, head_branch: "merged" }] })
     expect(code).toBe(expected)
   })
 })
