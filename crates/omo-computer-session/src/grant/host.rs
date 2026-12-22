@@ -290,12 +290,14 @@ impl Session {
             }
         }
         self.funnel.control.armed_chord = Some(String::new());
+        let mut holds = self.backend.holds();
         self.guard.start(
             Err(Refusal::new(
                 omo_computer_core::error::EngineCode::StopPathUnavailable,
                 omo_computer_core::error::Reason::Deaf,
             )),
             None,
+            holds.as_mut(),
         )
     }
 

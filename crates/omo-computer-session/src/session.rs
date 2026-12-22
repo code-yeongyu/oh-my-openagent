@@ -164,10 +164,14 @@ impl Session {
     ) -> Result<StopPathStatus, Refusal> {
         let StopPathStartParams { chord } = params;
         // R70as(3): an unreadable configured chord arms NOTHING and refuses.
-        self.refuse_unreadable_chord()?;
-        let status = self.arm_configured_chord();
+        let armed = self
+            .refuse_unreadable_chord()
+            .map(|()| self.arm_configured_chord());
+        // A press the replaced listener had heard latched the stop: its lease ends here.
+        self.reconcile_stop();
+        armed?;
         self.refuse_carried_chord(chord.as_deref(), "stopPath.start")?;
-        Ok(status)
+        Ok(self.stop_path_status())
     }
 
     /// `stopPath.stop{source}`: latches and commits the stop.

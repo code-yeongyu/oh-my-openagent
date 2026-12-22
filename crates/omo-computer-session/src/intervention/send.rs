@@ -197,7 +197,7 @@ impl Session {
                         count,
                         of,
                         stop: Some(Stop::Refused(refusal)),
-                    }
+                    };
                 }
             }
         }

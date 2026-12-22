@@ -77,14 +77,20 @@ impl Supervisor {
     }
 
     /// `stopPath.start`: arms (or re-arms a parked) listener. `deaf_reason` is the
-    /// backend's declared cause for when the listener reports it cannot hear.
+    /// backend's declared cause for when the listener reports it cannot hear. The listener it
+    /// replaces is polled last, so a press nobody had read yet still commits the stop.
     pub fn arm(
         &mut self,
         listener: BackendResult<Box<dyn StopListener>>,
         deaf_reason: Option<DeafReason>,
         now_ms: u64,
+        holds: &mut dyn Holds,
     ) {
-        self.slot = Slot::arm(listener, deaf_reason, now_ms);
+        let mut replaced =
+            std::mem::replace(&mut self.slot, Slot::arm(listener, deaf_reason, now_ms));
+        if replaced.heard_a_press() {
+            self.stop(SuspendReason::Hotkey, holds);
+        }
     }
 
     /// `stopPath.heartbeat` from the session's host.

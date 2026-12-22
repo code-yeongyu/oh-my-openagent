@@ -177,9 +177,10 @@ impl Guard {
         &mut self,
         listener: BackendResult<Box<dyn StopListener>>,
         deaf_reason: Option<DeafReason>,
+        holds: &mut dyn Holds,
     ) -> StopPathStatus {
         let now = self.now_ms();
-        self.supervisor.arm(listener, deaf_reason, now);
+        self.supervisor.arm(listener, deaf_reason, now, holds);
         self.supervisor.status(now)
     }
 
@@ -230,8 +231,8 @@ impl Guard {
     /// `stopPath.start` on `backend`'s listener, polled once so a deaf listener reads deaf.
     pub fn start_on(&mut self, backend: &mut dyn Backend) -> StopPathStatus {
         let deaf_reason = backend.capabilities().stop_path.deaf_reason;
-        self.start(backend.stop_listener(), deaf_reason);
         let mut holds = backend.holds();
+        self.start(backend.stop_listener(), deaf_reason, holds.as_mut());
         self.observe(&mut || backend.stop_listener(), holds.as_mut());
         self.status()
     }

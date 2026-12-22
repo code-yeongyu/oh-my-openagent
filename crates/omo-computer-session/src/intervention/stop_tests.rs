@@ -205,3 +205,29 @@ fn with_no_stop_every_send_keeps_its_counts_and_events() {
         "one unit per scalar, unchanged"
     );
 }
+
+/// Starting the stop path again replaces the listener. A press the old one had heard and nobody
+/// had polled is still a stop: it latches, ends a lease and refuses the next call.
+#[test]
+fn a_press_not_polled_yet_survives_a_second_stop_path_start() {
+    let (inner, sink) = fake("");
+    let user = inner.handle();
+    let mut session = object_session(Box::new(inner));
+    session.control_grant(params(json!({"reason": "test"})));
+    session.control_acquire().expect("lease");
+    user.press_stop_chord();
+    let status = session.stop_path_start(params(json!({})));
+    assert!(status.suspended, "{status:?}");
+    assert_eq!(status.reason.as_deref(), Some("hotkey"));
+    assert!(!session.holds_lease(), "a stop ends the lease");
+    let refused = session.framed_click(None).expect_err("stopped");
+    assert_eq!(
+        (refused.refusal.code.wire(), refused.refusal.reason),
+        ("Suspended", Some(Reason::Hotkey))
+    );
+    let sent = sink.lines();
+    assert!(
+        !sent.iter().any(|line| line.starts_with("post_input")),
+        "{sent:?}"
+    );
+}

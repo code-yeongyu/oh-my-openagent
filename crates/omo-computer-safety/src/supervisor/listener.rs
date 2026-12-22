@@ -138,6 +138,16 @@ impl Slot {
         pressed
     }
 
+    /// The last poll of a slot that is being replaced.
+    pub(super) fn heard_a_press(&mut self) -> bool {
+        match self {
+            Self::Armed { listener, .. } | Self::Deaf { listener, .. } => {
+                matches!(listener.poll_stop(), Ok(true))
+            }
+            Self::Unarmed | Self::Absent | Self::ReArming(..) | Self::Parked => false,
+        }
+    }
+
     /// Whether `stopPath.start` has run.
     pub(super) const fn is_armed(&self) -> bool {
         !matches!(self, Self::Unarmed)
