@@ -4,8 +4,8 @@ use omo_computer_core::methods::Method;
 use omo_computer_core::report::FocusRestoration as Status;
 use serde_json::json;
 
-use super::input_guard_rig::{Rig, NEEDS_GRANT};
-use super::origin_tests::visit;
+use super::input_guard_rig::{spaces, Rig, NEEDS_GRANT};
+use super::origin_tests::{next, visit};
 use super::session_tests::{capture, params, reason, scenario};
 use super::{HostCallError, Restoration};
 use crate::presence::LeaseEnd;
@@ -129,4 +129,41 @@ fn a_failed_return_under_a_refused_call_is_said_once() {
     assert_eq!(refused.refusal.code, EngineCode::UserIntervened);
     assert!(refused.stamps.restoration.has_failed());
     assert_eq!(rig.s.desktop_returned(), Ok(()));
+}
+
+/// A cancelled call has said that the desktop is back. After the user's key the next report says it
+/// too, because a cell may have caught the error. No report after that one does.
+#[test]
+fn a_return_is_said_again_after_the_users_key_and_not_after_a_cancel() {
+    for (cancelled, code, said_next) in [
+        (true, EngineCode::Cancelled, None),
+        (false, EngineCode::UserIntervened, Some("restored")),
+    ] {
+        let mut extra = spaces(json!({"typing_unit_ms":100}));
+        if !cancelled {
+            extra["input_tap_timeline"] = json!([{"t_ms":1250,"kind":"key"}]);
+        }
+        let mut rig = Rig::cancelled_when(&extra, move |now| cancelled && now >= 1250);
+        visit(&mut rig.s).expect("visit");
+        let start = rig.fake.clock().now_ms();
+        rig.fake.clock().advance(1000 - start);
+        let text = json!({"target":"desktop","text":"abcdefgh"});
+        let refused = rig.s.type_text(params(text)).expect_err("ended");
+        assert_eq!(refused.refusal.code, code);
+        let given_back = Restoration {
+            focus: Some(Status::Restored),
+            space: Some(Status::Restored),
+        };
+        assert_eq!(refused.stamps.restoration, given_back, "{code:?}");
+        rig.s.call_over();
+        assert_eq!(rig.s.desktop_returned(), Ok(()), "{code:?}");
+        let mut rig = rig.next_cell("next");
+        for said in [said_next, None] {
+            let report = next(&mut rig.s);
+            for field in ["focusRestoration", "spaceRestoration"] {
+                let value = report.get(field).and_then(|value| value.as_str());
+                assert_eq!(value, said, "{field} after {code:?}");
+            }
+        }
+    }
 }

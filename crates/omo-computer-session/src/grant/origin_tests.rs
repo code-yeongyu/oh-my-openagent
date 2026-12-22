@@ -38,7 +38,7 @@ pub(super) fn visit(s: &mut Session) -> Result<(), crate::Refused> {
     .map(|_| ())
 }
 
-fn next(s: &mut Session) -> Value {
+pub(super) fn next(s: &mut Session) -> Value {
     capture(s, "1");
     let reply = s
         .click(params(json!({"target":"1","x":5,"y":5})))
