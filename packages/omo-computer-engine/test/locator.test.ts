@@ -9,6 +9,7 @@ import {
   computerEngineFiles,
   computerEnginePayloadDir,
   locateComputerEngine,
+  refuseSystem,
 } from "../src/index.ts"
 import { executableHeader } from "./executable-header.ts"
 
@@ -28,7 +29,8 @@ function installed(name: string, host: ComputerEngineHost): string {
   return packageDir
 }
 
-const MAC = { platform: "darwin", arch: "arm64" }
+// Darwin 23 is the kernel of macOS 14.
+const MAC = { platform: "darwin", arch: "arm64", release: "23.0.0" }
 const dirOf = (packageDir: string) => join(packageDir, computerEnginePayloadDir("darwin-arm64"))
 
 test.each([
@@ -39,7 +41,7 @@ test.each([
 ] as const)("the complete package of %s %s gives its engine", (platform, arch, host) => {
   const packageDir = installed("package", host)
 
-  expect(locateComputerEngine({ platform, arch, packageDirs: [packageDir] })).toEqual({
+  expect(locateComputerEngine({ platform, arch, release: "23.0.0", packageDirs: [packageDir] })).toEqual({
     path: join(packageDir, computerEnginePayloadDir(host), "omo-computer-engine"),
   })
 })
@@ -121,6 +123,17 @@ test("without any engine the refusal names it and where it belongs", () => {
   expect(locateComputerEngine({ ...MAC, packageDirs: [empty] })).toMatchObject({
     refusal: { code: "missing", file: "omo-computer-engine", dir: dirOf(empty) },
   })
+})
+
+test("a macOS its helpers cannot load on is refused with the version that is needed, however complete the package", () => {
+  const packageDirs = [installed("package", "darwin-arm64")]
+
+  expect(locateComputerEngine({ ...MAC, release: "22.6.0", packageDirs })).toEqual({
+    refusal: { code: "macos-too-old", neededMacos: 14, message: expect.stringContaining("macOS 14") },
+  })
+  expect(refuseSystem({ platform: "darwin", release: "22.6.0" })).toMatchObject({ code: "macos-too-old" })
+  // The kernel's number says nothing about another system.
+  expect(refuseSystem({ platform: "linux", release: "6.8.0" })).toBeUndefined()
 })
 
 test("a system without an engine build is refused as such", () => {

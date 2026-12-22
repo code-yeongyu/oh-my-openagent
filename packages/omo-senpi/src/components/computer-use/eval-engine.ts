@@ -1,6 +1,5 @@
 import { once } from "node:events"
 
-import { locateComputerEngine } from "@oh-my-opencode/omo-computer-engine"
 import {
   cancelled,
   type ChildEngine,
@@ -15,6 +14,7 @@ import { type ComputerModel, usesCoordinateSafeImageSizing } from "@oh-my-openco
 import type { ComputerSettings } from "@oh-my-opencode/senpi-desktop-tool/registration"
 
 import { type CellLifetimes, DesktopUsers } from "./desktop-users"
+import { engineCommand } from "./engine-command"
 
 /** What one binding call may return, less the bridge's own envelope: it refuses more, and the receipt with it. */
 const MAX_RESULT_BYTES = 1024 * 1024 - 4096
@@ -36,22 +36,6 @@ function captureCaps(settings: ComputerSettings, model: ComputerModel | undefine
 interface EvalSession {
   readonly engine: ChildEngine
   readonly tools: ReturnType<typeof createComputerTools>
-}
-
-class ComputerEngineUnavailable extends Error {
-  readonly code = "COMPUTER_ENGINE_UNAVAILABLE"
-
-  constructor(message: string) {
-    super(message)
-    this.name = "ComputerEngineUnavailable"
-  }
-}
-
-/** Refused by name when the installed package lacks a file: an engine without its helpers must not start half blind. */
-function installedEngine(): string {
-  const located = locateComputerEngine()
-  if ("refusal" in located) throw new ComputerEngineUnavailable(located.refusal.message)
-  return located.path
 }
 
 /**
@@ -135,7 +119,7 @@ export function createComputerEvalRuntime(
 
   async function start(signal: AbortSignal): Promise<EvalSession> {
     const { enginePath } = settings
-    const command = enginePath ?? installedEngine()
+    const command = engineCommand(enginePath)
     const engine = await launch(launchOptions(settings, command, signal, warnUser)).catch((error: unknown) => {
       throw enginePath === undefined ? error : namingTheSetting(error, enginePath)
     })

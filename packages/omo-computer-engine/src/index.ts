@@ -22,4 +22,6 @@ export {
   type ComputerEngineLocatorOptions,
   type ComputerEngineRefusal,
   locateComputerEngine,
+  refuseSystem,
+  type SystemRefusal,
 } from "./locator.ts"

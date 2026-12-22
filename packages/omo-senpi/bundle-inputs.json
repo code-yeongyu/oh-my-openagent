@@ -1193,6 +1193,7 @@
     "packages/omo-senpi/src/components/comment-checker/utils.ts",
     "packages/omo-senpi/src/components/computer-use/control-confirm.ts",
     "packages/omo-senpi/src/components/computer-use/desktop-users.ts",
+    "packages/omo-senpi/src/components/computer-use/engine-command.ts",
     "packages/omo-senpi/src/components/computer-use/engine-probe.ts",
     "packages/omo-senpi/src/components/computer-use/engine-source.ts",
     "packages/omo-senpi/src/components/computer-use/engine-status.ts",

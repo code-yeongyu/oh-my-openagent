@@ -12,6 +12,7 @@ import {
   COMPUTER_CAPTURE_HELPER,
   COMPUTER_ENGINE,
   COMPUTER_PRESENCE_HELPER,
+  OLDEST_MACOS,
 } from "../packages/omo-computer-engine/src/layout"
 
 export const MACOS_BACKEND_CRATE = join("crates", "omo-computer-backend-macos")
@@ -43,7 +44,7 @@ export const MACOS_HELPERS = [
 /** The arguments of `clang` that compile one Objective-C program. */
 export function clangArgs(source: string, frameworks: readonly string[], out: string): string[] {
   const link = frameworks.flatMap((name) => ["-framework", name])
-  return ["-fobjc-arc", "-O2", "-Wall", "-mmacosx-version-min=14.0", ...link, source, "-o", out]
+  return ["-fobjc-arc", "-O2", "-Wall", `-mmacosx-version-min=${OLDEST_MACOS}.0`, ...link, source, "-o", out]
 }
 
 const HOSTS = {

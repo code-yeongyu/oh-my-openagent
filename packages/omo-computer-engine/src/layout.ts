@@ -4,6 +4,9 @@ export const COMPUTER_PRESENCE_HELPER = "omo-computer-presence-helper"
 
 const MACOS_FILES = [COMPUTER_ENGINE, COMPUTER_CAPTURE_HELPER, COMPUTER_PRESENCE_HELPER] as const
 
+/** The oldest macOS the helpers load on: the capture helper takes its stills with an API of that version. */
+export const OLDEST_MACOS = 14
+
 /** The executables of one engine build. The engine starts its helpers from its own directory. */
 const FILES = {
   "darwin-arm64": MACOS_FILES,
