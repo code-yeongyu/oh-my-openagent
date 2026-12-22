@@ -1,6 +1,6 @@
 import type { ComponentContext, OmoSenpiComponent, SenpiExtensionAPI } from "../../extension/types"
 import { BUNSHIN_TS_CELL_HINT } from "../../extension/sdk-root-provisioning"
-import { jsKernelGuardPrelude } from "./prelude"
+import { createJsKernelGuardPrelude } from "./prelude"
 
 export const JS_KERNEL_GUARD_COMPONENT_NAME = "js-kernel-guard"
 export const JS_KERNEL_GUARD_TOOL_NAME = "js_kernel_guard"
@@ -28,7 +28,7 @@ export function createJsKernelGuardComponent(): OmoSenpiComponent {
         exposure: "eval",
         permissionParser: () => [],
         executionMode: "parallel",
-        kernelPrelude: jsKernelGuardPrelude,
+        kernelPrelude: createJsKernelGuardPrelude(),
         async execute() {
           return { content: [{ type: "text", text: BUNSHIN_TS_CELL_HINT }], details: {} }
         },

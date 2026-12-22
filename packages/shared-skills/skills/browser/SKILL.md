@@ -10,7 +10,7 @@ One library, two engines. omowright ships inside this skill; choose the engine b
 | You need | Engine | Entry point |
 |---|---|---|
 | A site the user is signed into, their open tabs, an extension popup, a step only they can do | **attached** — the user's own browser through BrowserSkill | `connectBrowserSkill()` |
-| QA of a local or public page, screenshots at device sizes, scraping, network capture, a QA trace, bot-scored targets, headless runs | **owned** — a browser your code launches on a throwaway profile | `connectPipe()` / `connectCloakProfile()` |
+| QA of a local or public page, screenshots at device sizes, scraping, network capture, a QA trace, bot-scored targets, headless runs | **owned** — a browser your code launches on a throwaway profile | `withManagedChromium()` / `connectCloakProfile()` |
 | The tab the user watches beside the chat in OmO Desktop (`OMO_BROWSER_ENGINE` is set) | the app's built-in browser | `connectBuiltinBrowser()` — [references/desktop.md](references/desktop.md) |
 | A 403/WAF host neither engine opens, a platform with a native reader, an archive snapshot | neither | the `ultimate-browsing` skill |
 
@@ -21,7 +21,7 @@ attached one is missing**: it has none of the user's sessions. Run the doctor, r
 
 ```js
 const { loadOmowright } = await import("<skill-root>/scripts/omowright.mjs")
-const { omowright } = await loadOmowright()
+const { omowright, findManagedChromiumPath, withManagedChromium } = await loadOmowright()
 ```
 
 Before the first attached session: `node "<skill-root>/scripts/browser-doctor.mjs" --json`. `ready`
@@ -67,20 +67,21 @@ owned (`{ interactive: true }` for controls only, `{ diff: true }` after an acti
 
 ## The loop (owned)
 
+For an unattended task on a fresh profile, pass the trusted managed executable's absolute path to
+`withManagedChromium` instead of constructing pipe arguments. Keep the whole flow inside the callback.
+It closes the browser and deletes the private profile even on failure. Use only the host's approved vault for
+credentials, never a personal profile. Do not use this for a persistent session or to replace an attached browser.
+
 ```js
-const { mkdtempSync, rmSync } = await import("node:fs"), { tmpdir } = await import("node:os"), { join } = await import("node:path")
-const profile = mkdtempSync(join(tmpdir(), "omowright-"))
-globalThis.browser = await omowright.connectPipe({
-  browserPath: omowright.detectBrowsers().find((b) => b.installed)?.binary,   // bot-scored target: connectCloakProfile() instead
-  browserArgs: ["--headless", "--no-first-run", `--user-data-dir=${profile}`], storageRoot: profile,
+const binary = findManagedChromiumPath()
+await withManagedChromium(binary, async (browser) => {
+  const page = await browser.newTab("http://localhost:3000/")
+  await omowright.emulate(page, "iphone-14")                    // iphone-14 | pixel-7 | ipad-air | desktop-1440
+  print(omowright.compactSnapshot(await page.snapshot({ interactive: true })))   // refs (e7) come from the latest snapshot
+  const saved = page.waitForResponse("**/api/cart")
+  await page.locator("e7").click(); await saved
+  display(await page.screenshot())
 })
-globalThis.page = await browser.newTab("http://localhost:3000/")
-await omowright.emulate(page, "iphone-14")                    // iphone-14 | pixel-7 | ipad-air | desktop-1440
-print(omowright.compactSnapshot(await page.snapshot({ interactive: true })))   // refs (e7) come from the latest snapshot
-const saved = page.waitForResponse("**/api/cart")
-await page.locator("e7").click(); await saved
-display(await page.screenshot())
-// the task's last cell, on success and failure: await browser.close(); rmSync(profile, { recursive: true, force: true })
 ```
 
 Launch, network capture, frames, coordinates and CAPTCHA: [references/owned-engine/README.md](references/owned-engine/README.md).

@@ -3,35 +3,31 @@
 A browser **your code launches and owns**, driven over CDP by omowright with its own profile. The
 opposite of the attached engine: no user logins, full control.
 
+For an unattended task on a fresh profile, use `withManagedChromium` from the browser skill loader
+instead of constructing pipe arguments manually. Keep the whole flow inside the callback: it closes
+the browser and deletes the private `0700` profile even on failure, and on macOS `omowright` 0.5.4+
+automatically supplies `--use-mock-keychain` so unattended `connectPipe` launches do not stall on an
+interactive Keychain prompt. Do not use this for a persistent session or to replace an attached browser.
+
 ```js
 const { loadOmowright } = await import("<skill-root>/scripts/omowright.mjs")
-const { omowright } = await loadOmowright()
-const { mkdtempSync, rmSync } = await import("node:fs"), { tmpdir } = await import("node:os"), { join } = await import("node:path")
-const profile = mkdtempSync(join(tmpdir(), "omowright-"))
-const browser = await omowright.connectPipe({
-  browserPath: omowright.detectBrowsers().find((b) => b.installed)?.binary,   // or omowright.findCloakBrowserPath(); never a guessed path
-  browserArgs: ["--headless", "--no-first-run", `--user-data-dir=${profile}`],
-  storageRoot: profile,
-  dialogPolicy: { accept: true },
-})
-try {
+const { omowright, findManagedChromiumPath, withManagedChromium } = await loadOmowright()
+const binary = findManagedChromiumPath()
+await withManagedChromium(binary, async (browser) => {
   const page = await browser.newTab("https://example.com/")
   const tree = omowright.compactSnapshot(await page.snapshot())   // ALWAYS compact before a model reads it
   await page.locator("e3").click()                                 // refs come straight from the snapshot
   await Bun.write("shot.png", await page.screenshot())
-} finally {
-  await browser.close()
-  rmSync(profile, { recursive: true, force: true })                // paired: a leftover profile is a logged-in browser nobody watches
-}
+})
 ```
 
 `connectPipe` launches over `--remote-debugging-pipe`: no listening port, stdio drained, the
 process reaped on `close()`. `connect("http://127.0.0.1:<port>")` attaches to the DevTools endpoint
 of a browser something else launched; attaches to the same browser in one process share one
 connection, and `close()` releases only your handle (the last release disconnects).
-`connectCloakProfile({ profileDir })` launches CloakBrowser with a pinned
-fingerprint seed — the stealth path for WAF and bot-scored targets, where the attached engine's
-console capture would be a signal.
+On macOS, `connectPipe` owns a fresh disposable `0700` profile with `--use-mock-keychain` and rejects
+caller-supplied `--user-data-dir`, `--profile-directory`, or `--use-mock-keychain`. Persistent profile
+APIs (`connectCloakProfile({ profileDir })`, `launchAppBrowser`, `hostAppBrowser`) remain intact.
 
 ## When it is the right engine
 
