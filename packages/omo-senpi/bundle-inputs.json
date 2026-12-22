@@ -1960,6 +1960,7 @@
     "packages/omo-senpi/src/components/task/session-transition-bridge.ts",
     "packages/omo-senpi/src/components/task/shard-crash-notice.ts",
     "packages/omo-senpi/src/components/task/shard-routing.ts",
+    "packages/omo-senpi/src/components/task/skill-invocation-events.ts",
     "packages/omo-senpi/src/components/task/skill-invocation-handoff.ts",
     "packages/omo-senpi/src/components/task/skill-invocation-tracker.ts",
     "packages/omo-senpi/src/components/task/status-row-format.ts",
