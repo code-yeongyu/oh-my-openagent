@@ -1,7 +1,7 @@
 import { describe, expect, test } from "bun:test";
 import { mcpHandler } from "../vendor/surface/index.ts";
 import { createClient, surface } from "../sdk.ts";
-import { fakeDeps, json, on, TOKEN } from "./fake.ts";
+import { fakeDeps, json, on, openGuard, TOKEN } from "./fake.ts";
 
 const rollup = {
   data: {
@@ -93,11 +93,12 @@ describe("operations", () => {
   test("pr merge pins the head SHA and reports a moved head as conflict", async () => {
     const { deps, seen } = fakeDeps([
       on("GET", /^\/repos\/acme\/widgets$/, () =>
-        json({ allow_merge_commit: true, allow_squash_merge: true }),
+        json({ default_branch: "main", allow_merge_commit: true, allow_squash_merge: true }),
       ),
       on("PUT", /\/pulls\/5\/merge$/, () =>
         json({ message: "Head branch was modified" }, 409),
       ),
+      ...openGuard,
     ]);
     const err = await createClient(deps)
       .pr.merge({ number: 5, matchHeadSha: "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa" })
