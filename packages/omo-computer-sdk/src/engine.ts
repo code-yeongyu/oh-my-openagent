@@ -12,7 +12,7 @@ import {
 } from "@oh-my-opencode/omo-computer-protocol"
 
 import { type EngineProcess, spawnEngine } from "./child-process.ts"
-import { EngineTransportError, type EngineTransportCode, NOT_SENT, UNCERTAIN } from "./errors.ts"
+import { EngineRefusal, EngineTransportError, type EngineTransportCode, NOT_SENT, UNCERTAIN } from "./errors.ts"
 import { acceptHello, isStepResult, refusal } from "./replies.ts"
 import type { ActionReply, StepResult } from "./session.ts"
 import type { ComputerStep } from "./steps.ts"
@@ -74,7 +74,7 @@ export async function launchEngine(options: LaunchOptions): Promise<ChildEngine>
     }
     connection.limits = limits
     await connection.call("session.open", { ...options.session, reportMode: "object" })
-    if (options.stopPath !== undefined) await connection.call("stopPath.start", options.stopPath)
+    if (options.stopPath !== undefined) await armStopPath(connection, options.stopPath)
   } catch (error) {
     await connection.kill()
     throw error
@@ -91,6 +91,18 @@ export async function launchEngine(options: LaunchOptions): Promise<ChildEngine>
       throw new EngineTransportError("COMPUTER_PROTOCOL_ERROR", `The engine answered ${method} badly`, UNCERTAIN)
     },
     close: () => connection.close(),
+  }
+}
+
+/**
+ * An engine that cannot hear the user's stop key refuses every input by itself, and says why in `diagnose`. It still
+ * reads, so the start goes on.
+ */
+async function armStopPath(connection: Connection, params: StopPathStartParams): Promise<void> {
+  try {
+    await connection.call("stopPath.start", params)
+  } catch (error) {
+    if (!(error instanceof EngineRefusal && error.code === "StopPathUnavailable")) throw error
   }
 }
 
