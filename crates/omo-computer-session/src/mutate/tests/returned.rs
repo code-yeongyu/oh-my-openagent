@@ -1,8 +1,15 @@
 //! `press`: Return in a browser's address field is reported by what the page did, within a bound.
 use super::{cell::object, params, wire, Run, SCENARIO};
 use crate::Session;
-use omo_computer_backend_fake::Persona;
+use omo_computer_backend_fake::{FakeBackend, Persona};
+use omo_computer_core::ax::AxReader;
+use omo_computer_core::backend::{
+    Backend, BackendResult, CaptureOptions, Delivered, EpochSource, FrameBytes, PermissionProbe,
+    Route, StopListener, TaggedInput, Target, WindowFilter, WindowList,
+};
+use omo_computer_core::capabilities::Capabilities;
 use omo_computer_core::report::{ActionReport, Delivery, Effect, EvidenceKind};
+use omo_computer_core::results::DisplayInfo;
 use omo_computer_core::settle_profile::SettleRegime;
 use serde_json::{json, Value};
 
@@ -151,6 +158,85 @@ fn a_reload_that_began_after_the_return_is_observed_by_its_event() {
     }
 }
 
+/// Only a load makes the time before the key unclear, not everything the window tells.
+#[test]
+fn another_event_before_the_return_does_not_hide_the_load_after_it() {
+    let load = json!([{ "after_ms": 1500, "event": "AXLoadComplete", "indicator": "spinner" }]);
+    let mut scenario = browser(load);
+    scenario["ax_notification_timeline"] =
+        json!([{ "t_ms": 0, "window": "101", "kind": "AXValueChanged" }]);
+    let run = Run::new();
+    let report = press(&mut opened(&run, &scenario), "enter");
+    assert_eq!(report.effect(), Effect::Observed);
+}
+
+/// The address field completes what was typed; the page below it is still the old one.
+#[test]
+fn a_new_text_in_the_address_field_is_no_new_page() {
+    let mut scenario = browser(json!([]));
+    let mut later = scenario["ax"]["101"].clone();
+    later["children"][0]["value"] = json!("example.com/completed");
+    scenario["ax_versions"] = json!({ "101": [later] });
+    let run = Run::new();
+    let report = press(&mut opened(&run, &scenario), "enter");
+    assert_eq!(report.effect(), Effect::SuspectedNoop, "{report:?}");
+}
+
+/// A desktop that tells of no change: one read after the key, and no claim that nothing happened.
+struct Silent(FakeBackend);
+
+impl Backend for Silent {
+    fn capabilities(&self) -> Capabilities {
+        self.0.capabilities()
+    }
+    fn windows(&mut self, filter: &WindowFilter) -> BackendResult<WindowList> {
+        self.0.windows(filter)
+    }
+    fn displays(&mut self) -> BackendResult<Vec<DisplayInfo>> {
+        self.0.displays()
+    }
+    fn capture(&mut self, target: &Target, options: &CaptureOptions) -> BackendResult<FrameBytes> {
+        self.0.capture(target, options)
+    }
+    fn post_input(&mut self, input: &TaggedInput, route: Route) -> BackendResult<Delivered> {
+        self.0.post_input(input, route)
+    }
+    fn stop_listener(&mut self) -> BackendResult<Box<dyn StopListener>> {
+        self.0.stop_listener()
+    }
+    fn probe_permissions(&self) -> PermissionProbe {
+        self.0.probe_permissions()
+    }
+    fn epoch_source(&mut self) -> Box<dyn EpochSource> {
+        self.0.epoch_source()
+    }
+    fn ax_reader(&mut self) -> Option<&mut dyn AxReader> {
+        self.0.ax_reader()
+    }
+    fn host_consent(&self) -> Option<Value> {
+        self.0.host_consent()
+    }
+    fn platform(&self) -> Option<omo_computer_core::report::Platform> {
+        self.0.platform()
+    }
+    fn set_stop_chord(&mut self, chord: Option<&str>) -> BackendResult<()> {
+        self.0.set_stop_chord(chord)
+    }
+}
+
+#[test]
+fn without_an_observer_one_read_tells_a_new_page_and_never_that_nothing_happened() {
+    for (loads, effect) in [
+        (json!([{ "title": "New page" }]), Effect::Observed),
+        (json!([]), Effect::Unverifiable),
+    ] {
+        let run = Run::new();
+        let fake = run.fake_of(&browser(loads.clone()).to_string(), Persona::host());
+        let report = press(&mut object(Box::new(Silent(fake))), "enter");
+        assert_eq!(report.effect(), effect, "{loads}");
+    }
+}
+
 #[test]
 fn a_page_that_did_nothing_at_all_is_a_suspected_noop() {
     let run = Run::new();
@@ -180,6 +266,9 @@ fn a_page_nobody_can_tell_about_is_unknown_and_stops_the_cell() {
     let mut closed = browser(json!([]));
     closed["ax_notification_timeline"] = json!([{ "t_ms": 100, "window": "101",
         "kind": "AXUIElementDestroyed", "closes": true }]);
+    // The window goes away and nothing says so.
+    let mut gone = browser(json!([]));
+    gone["target_exit"] = json!([{ "after_call": "key", "nth": 2, "window": "101" }]);
     for (name, scenario) in [
         ("moved", moved),
         ("moved late", moved_late),
@@ -187,6 +276,7 @@ fn a_page_nobody_can_tell_about_is_unknown_and_stops_the_cell() {
         ("loading late", loading_late),
         ("came and went", came_and_went),
         ("closed", closed),
+        ("gone", gone),
     ] {
         let run = Run::new();
         let mut session = opened(&run, &scenario);
@@ -250,6 +340,24 @@ fn a_named_address_field_needs_no_page() {
     let run = Run::new();
     let report = press(&mut opened(&run, &start), "enter");
     assert_eq!(report.effect(), Effect::Observed);
+}
+
+/// The user's stop is answered at once, not after the time a page would get.
+#[test]
+fn a_stop_in_the_middle_of_the_text_does_not_wait_for_a_page() {
+    let mut scenario = browser(json!([]));
+    scenario["typing_unit_ms"] = json!(10);
+    scenario["user_input_timeline"] = json!([{ "t_ms": 45, "pid": 4242, "kind": "key" }]);
+    let run = Run::new();
+    let backend = run.fake_of(&scenario.to_string(), Persona::host());
+    let clock = backend.clock();
+    let mut session = object(Box::new(backend));
+    let start = clock.now_ms();
+    session
+        .type_text(params(json!({ "target": "101", "text": "example.org\n" })))
+        .expect_err("the user stepped in");
+    let waited = clock.now_ms() - start;
+    assert!(waited < 1_000, "{waited}");
 }
 
 #[test]
