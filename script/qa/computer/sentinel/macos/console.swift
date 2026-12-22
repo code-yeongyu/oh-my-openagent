@@ -15,11 +15,13 @@ struct ConsoleState {
     guard let session = CGSessionCopyCurrentDictionary() as? [String: Any] else {
       return ConsoleState(readable: false, onConsole: false, loginDone: false, screenLocked: false)
     }
+    // Only this session's own dictionary says whether it holds the console. The owner of /dev/console and the latest
+    // login do not: a screen-sharing login can open a separate session while another user keeps the console.
     // The lock key exists only while the screen is locked; the other two must be present and true.
     let lock = session["CGSSessionScreenIsLocked"]
     return ConsoleState(
       readable: true,
-      onConsole: session[kCGSessionOnConsoleKey] as? Bool ?? false,
+      onConsole: session["kCGSSessionOnConsoleKey"] as? Bool ?? false,
       loginDone: session[kCGSessionLoginDoneKey] as? Bool ?? false,
       screenLocked: lock != nil && lock as? Bool != false)
   }
