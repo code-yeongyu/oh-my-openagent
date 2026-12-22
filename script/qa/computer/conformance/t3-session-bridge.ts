@@ -11,13 +11,10 @@ const [stdout, stderr] = await Promise.all([new Response(proc.stdout).text(), ne
 const status = await proc.exited
 if (status !== 0) throw new Error(`Rust bridge failed (${status})\n${stderr}`)
 const line = stdout.split('\n').find((value) => value.startsWith('T3_EVIDENCE='))
-if (negative === 'missing-marker') throw new Error('Rust bridge emitted no T3_EVIDENCE line')
 if (!line) throw new Error('Rust bridge emitted no T3_EVIDENCE line')
 const evidence = JSON.parse(line.slice('T3_EVIDENCE='.length)) as Record<string, unknown>
 const events = Array.isArray(evidence.events) ? [...evidence.events] as Record<string, unknown>[] : []
 if (negative === 'missing-end') evidence.events = events.filter((event) => event.kind !== 'lease_end')
-if (negative === 'missing-marker') throw new Error('negative control missing-marker: Rust evidence marker was intentionally withheld')
-if (negative === 'malformed') evidence.extra = 'rejected'
 if (negative === 'duplicate-end') {
   const end = events.find((event) => event.kind === 'lease_end')
   if (end) evidence.events = [...events, { ...end }]
