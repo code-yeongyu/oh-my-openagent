@@ -13,6 +13,8 @@ export function defaultHostSessionProbe(keyRoot: string | undefined): HostSessio
     daemonReachable: async (socket) => (await import("../runners/rpc-host/liveness")).daemonReachable(socket, keyRoot),
     liveSessionPaths: async (socket) =>
       (await import("../runners/rpc-host/liveness")).liveSessionPaths(socket, keyRoot),
+    liveSessionListing: async (socket) =>
+      (await import("../runners/rpc-host/liveness")).liveSessionListing(socket, keyRoot),
   })
 }
 

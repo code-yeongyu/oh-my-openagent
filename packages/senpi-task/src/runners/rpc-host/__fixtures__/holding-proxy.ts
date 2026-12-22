@@ -14,6 +14,8 @@ export interface HoldingProxy {
   readonly socketPath: string
   commandCount(type: string): number
   nextCommand(type: string): Promise<void>
+  /** Resolves once the host has answered a held `type` command and the proxy is holding that reply. */
+  nextHeldReply(type: string): Promise<void>
   /** Hold the host's replies to `type` until the returned release runs; release delivers them in order. */
   holdReplies(type: string): () => void
   cut(): void
@@ -50,6 +52,7 @@ export async function startHoldingProxy(hostSocket: string): Promise<HoldingProx
   const pairs = new Set<Pair>()
   const counts = new Map<string, number>()
   const waiters = new Map<string, (() => void)[]>()
+  const heldWaiters = new Map<string, (() => void)[]>()
   const held = new Map<string, { client: Socket; line: string }[]>()
 
   const sawCommand = (type: string): void => {
@@ -82,8 +85,10 @@ export async function startHoldingProxy(hostSocket: string): Promise<HoldingProx
         const reply = parsed(line)
         const type = reply?.["id"] === undefined ? undefined : pair.pending.get(reply["id"])
         const holding = type === undefined ? undefined : held.get(type)
-        if (holding !== undefined) holding.push({ client, line })
-        else if (!client.destroyed) client.write(`${line}\n`)
+        if (holding !== undefined) {
+          holding.push({ client, line })
+          if (type !== undefined) for (const wake of heldWaiters.get(type)?.splice(0) ?? []) wake()
+        } else if (!client.destroyed) client.write(`${line}\n`)
       }),
     )
     client.on("close", close)
@@ -99,6 +104,12 @@ export async function startHoldingProxy(hostSocket: string): Promise<HoldingProx
     nextCommand: (type) => {
       const { promise, resolve } = Promise.withResolvers<void>()
       waiters.set(type, [...(waiters.get(type) ?? []), resolve])
+      return promise
+    },
+    nextHeldReply: (type) => {
+      if ((held.get(type)?.length ?? 0) > 0) return Promise.resolve()
+      const { promise, resolve } = Promise.withResolvers<void>()
+      heldWaiters.set(type, [...(heldWaiters.get(type) ?? []), resolve])
       return promise
     },
     holdReplies: (type) => {
