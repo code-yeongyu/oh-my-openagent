@@ -28,7 +28,8 @@ function observationRefs({ tree, diff, focused, cuts }: Observation): string[] {
  */
 export class VisibleContext {
   readonly #baselines = new Map<string, Set<number>>()
-  readonly #refs = new Set<string>()
+  /** Each ref with the target of the read it came from. */
+  readonly #refs = new Map<string, string | undefined>()
 
   forget(): void {
     this.#baselines.clear()
@@ -43,6 +44,10 @@ export class VisibleContext {
     return this.#refs.has(ref)
   }
 
+  windowOf(ref: string | undefined): string | undefined {
+    return ref === undefined ? undefined : this.#refs.get(ref)
+  }
+
   /** Whether `value` is a diff against a snapshot the caller no longer has. */
   lost(step: ComputerStep, value: StepResult): boolean {
     if (step.method !== "observe" || !isObservation(value) || typeof value.diff !== "string") return false
@@ -54,22 +59,26 @@ export class VisibleContext {
     switch (step.method) {
       case "observe":
         if (!isObservation(value)) return
-        this.#show(observationRefs(value))
+        this.#show(observationRefs(value), step.params.target)
         this.#baseline(step.params.target, value.generation)
         return
       case "apps.get":
         if (!isAppHandle(value)) return
-        this.#show(observationRefs(value.observation))
+        this.#show(observationRefs(value.observation), value.window.id)
         for (const target of [value.id, value.window.id]) this.#baseline(target, value.observation.generation)
         return
       case "ax.drill":
-        if (isObservation(value)) this.#show(observationRefs(value))
+        if (isObservation(value)) this.#show(observationRefs(value), this.windowOf(step.params.ref))
         return
       case "ax.node":
-        if (value && "ref" in value) this.#show([value.ref])
+        if (value && "ref" in value) this.#show([value.ref], this.windowOf(step.params.ref))
         return
       case "ax.children":
-        if (Array.isArray(value)) this.#show(value.flatMap((child) => ("ref" in child ? [child.ref] : [])))
+        if (Array.isArray(value))
+          this.#show(
+            value.flatMap((child) => ("ref" in child ? [child.ref] : [])),
+            this.windowOf(step.params.ref),
+          )
         return
       case "capabilities":
       case "displays":
@@ -89,8 +98,8 @@ export class VisibleContext {
     this.#baselines.set(target, (this.#baselines.get(target) ?? new Set()).add(generation))
   }
 
-  #show(refs: readonly string[]): void {
-    for (const ref of refs) this.#refs.add(ref)
+  #show(refs: readonly string[], window: string | undefined): void {
+    for (const ref of refs) this.#refs.set(ref, window)
   }
 }
 

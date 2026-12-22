@@ -39,9 +39,10 @@ export function createComputerSdk(
   const context = new VisibleContext()
   const handles = new TurnHandles()
 
-  /** The window an input was aimed at; null for the whole desktop, and for a ref, whose window the engine knows. */
-  function windowOf({ params }: ComputerStep): string | null {
-    const target = "target" in params ? params.target : undefined
+  /** The window an input was aimed at; null for the whole desktop, and for a ref this side never showed. */
+  function windowOf(step: ComputerStep): string | null {
+    const ref = refOf(step)
+    const target = ref === undefined && "target" in step.params ? step.params.target : context.windowOf(ref)
     return typeof target !== "string" || target === "desktop" ? null : handles.windowOf(target)
   }
 
@@ -51,7 +52,7 @@ export function createComputerSdk(
     signal: AbortSignal | undefined,
     onAppCall: (callId: string) => void,
   ): Promise<StepResult | ActionReply> {
-    if (isInput(step.method)) latch.assertOpen()
+    if (isInput(step.method)) latch.assertOpen(engine)
     const ref = refOf(step)
     if (ref !== undefined && !context.shows(ref)) throw new StaleRefError(ref)
     if ("target" in step.params && typeof step.params.target === "string") handles.assertUsable(step.params.target)
@@ -151,7 +152,7 @@ export function createComputerSdk(
       return { values, stop: null, ...evidence(toolCallId, reports) }
     } catch (cause) {
       const failed = plan[sent - 1]
-      if (failed && isInput(failed.method)) latch.close(windowOf(failed), cause)
+      if (failed && isInput(failed.method)) latch.close(windowOf(failed), cause, engine)
       await giveBack([...appCalls.keys()])
       if (cause instanceof ComputerCellStopped) throw cause
       const host = cause && typeof cause === "object" ? cause : null

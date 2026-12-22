@@ -64,31 +64,40 @@ export class ComputerCellStopped extends Error {
   }
 }
 
+/** Who refuses input until a read: the engine that stopped the cell, or, when no engine knows of it, only this side. */
+type Holder<E> = E | null
+
+/** Undefined when `cause` leaves the desktop as well known as it was. */
+function holderOf<E>(cause: unknown, engine: E): Holder<E> | undefined {
+  if (cause instanceof StaleRefError || cause instanceof StaleHandleError) return null
+  if (!(cause instanceof EngineTransportError)) return engine
+  if (cause.report && stopsCell(cause.report)) return engine
+  return NOT_KNOWN.has(cause.disposition.delivery) ? null : undefined
+}
+
 /**
- * The engine refuses input after every answer of its own that stops a cell. This latch holds the same rule for what the
- * engine never knew: an answer that was lost, and an input this side refused. A host that replaces its engine passes
- * the same latch on, because the new engine knows nothing of the old one's input.
+ * Closed by an input that failed or whose effect is not proven, until its window is read again. The engine holds this
+ * rule for the answers it gave, and refuses the next input itself. This latch adds what that engine cannot hold: an
+ * answer that was lost, an input refused on this side, and everything an engine knew that is gone. A host that
+ * replaces its engine passes the same latch on.
  */
 export class InputLatch {
-  /** The window to read; null when any read will do, because the failed input named none. */
-  #waitsFor: string | null | undefined
+  /** `window` is null when any read will do, because the failed input named none. */
+  #closed: { readonly window: string | null; readonly holder: Holder<object> } | undefined
 
-  assertOpen(): void {
-    if (this.#waitsFor === undefined) return
-    throw new EngineRefusal({
-      code: "ControlRequired",
-      reason: "needs_observe",
-      disposition: NOT_SENT,
-    })
+  assertOpen(engine: object): void {
+    if (this.#closed === undefined || this.#closed.holder === engine) return
+    throw new EngineRefusal({ code: "ControlRequired", reason: "needs_observe", disposition: NOT_SENT })
   }
 
-  close(window: string | null, cause: unknown): void {
-    const lost = cause instanceof EngineTransportError && NOT_KNOWN.has(cause.disposition.delivery)
-    const refusedHere = cause instanceof StaleRefError || cause instanceof StaleHandleError
-    if (lost || refusedHere) this.#waitsFor = window
+  /** What an engine refuses after its first stop changes nothing; the window to read stays the first one. */
+  close(window: string | null, cause: unknown, engine: object): void {
+    const holder = holderOf(cause, engine)
+    if (holder === undefined || (holder !== null && this.#closed !== undefined)) return
+    this.#closed = { window, holder }
   }
 
   observed(window: string): void {
-    if (this.#waitsFor === null || this.#waitsFor === window) this.#waitsFor = undefined
+    if (this.#closed?.window === null || this.#closed?.window === window) this.#closed = undefined
   }
 }
