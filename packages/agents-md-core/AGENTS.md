@@ -1,38 +1,18 @@
-# agents-md-core — AGENTS.md Discovery + Injection (Core)
+# agents-md-core - AGENTS.md Context Injection (Core)
 
-**Generated:** 2026-06-17
+Given a file path, finds the `AGENTS.md` files above it, truncates and formats them as `[Directory Context: ...]` blocks, and appends them to a tool output once per session and directory. Only the OpenCode edition uses it: the `directory-agents-injector` and `hephaestus-agents-md-injector` hooks.
 
-## OVERVIEW
+| Piece | File |
+|-------|------|
+| `processFilePathForAgentsInjection` (the orchestrator) | `src/injector.ts` |
+| `formatAgentsMdContextBlock` | `src/formatter.ts` |
+| `getSessionCache` | `src/injection-cache.ts` |
+| `resolveFilePath` (internal, not exported) | `src/finder.ts` |
 
-Harness-neutral logic for walking a file path UP its directory tree, discovering nearby `AGENTS.md` files, truncating their content, and formatting them as a `[Directory Context: ...]` block for injection into the session. Discovery itself is delegated to [`rules-engine`](../rules-engine/AGENTS.md) (`findAgentsMdUp`, `AgentsMdCache`); this package owns path resolution, formatting, and the per-session injected-paths cache. Package: `@oh-my-opencode/agents-md-core`.
+## Rules
 
-## PUBLIC API (`src/index.ts`)
+- The walk-up itself belongs to `rules-engine` (`findAgentsMdUp`, `AgentsMdCache`); do not reimplement it here.
+- `resolveFilePath` is a path-traversal guard. It canonicalizes with `realpathSync` and returns `null` for a path outside `rootDirectory`; keep both steps.
+- The truncator and the storage are injected (`AgentsMdTruncator`, `AgentsMdInjectedPathsStorage`). This package never implements truncation policy or persistence.
 
-| Export | Source | Role |
-|--------|--------|------|
-| `resolveFilePath(rootDir, path)` | `finder.ts` | resolve + `realpathSync` validate path is inside `rootDir`; `null` if escapes |
-| `formatAgentsMdContextBlock({agentsPath, content, truncated})` | `formatter.ts` | wrap content in directory-context block + optional truncation notice |
-| `getSessionCache({sessionCaches, sessionID, storage})` | `injection-cache.ts` | per-session `Set<string>` of already-injected dirs, backed by storage |
-| `processFilePathForAgentsInjection(...)` | `injector.ts` | orchestrator: resolve → `findAgentsMdUp` → read → truncate → format → cache |
-| types | `types.ts` | `AgentsMdTruncator`, `AgentsMdContextOutput`, `AgentsMdInjectedPathsStorage`, `TruncationResult` |
-
-## DEPENDENCIES & CONSUMERS
-
-- **Depends on:** `@oh-my-opencode/rules-engine` only.
-- **Consumed by** (OpenCode edition only; no Codex consumer): `omo-opencode/src/hooks/directory-agents-injector/{finder,injector}.ts` (re-export) and `hooks/hephaestus-agents-md-injector/hook.ts` (`formatAgentsMdContextBlock`).
-
-## NOTES
-
-- **Path-traversal guard is a security invariant.** `resolveFilePath` canonicalizes via `realpathSync` and returns `null` when the resolved path is outside `rootDirectory`.
-- **Truncator + storage are injected** (`AgentsMdTruncator`, `AgentsMdInjectedPathsStorage`) — this package never implements truncation strategy or persistence itself.
-- **Formatting deviates from repo default:** this package uses semicolons where the rest of the repo is no-semicolon — match the file you are editing, do not reformat.
-
-- Parent: [`packages/AGENTS.md`](../AGENTS.md).
-
-## QA
-
-```bash
-bun test packages/agents-md-core/src/
-```
-
-(No package-local scripts; repo-standard Bun invocation.)
+Test with `bun test packages/agents-md-core/src/`.

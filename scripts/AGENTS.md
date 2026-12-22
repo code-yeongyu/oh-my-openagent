@@ -1,8 +1,6 @@
 # scripts/ - Root Node Helpers
 
-## OVERVIEW
-
-Small Node ESM helpers that are intentionally separate from the primary Bun/TypeScript automation in singular `script/`.
+Small Node ESM helpers, kept apart from the Bun/TypeScript automation in singular `script/`.
 
 ## WHERE TO LOOK
 
@@ -10,10 +8,10 @@ Small Node ESM helpers that are intentionally separate from the primary Bun/Type
 |------|---------|
 | `check-third-party-notices.mjs` | Validate third-party notice coverage for source and shipped payloads; `parseNpmPackJson` normalizes npm 11 (array) and npm 12 (keyed object) `npm pack --dry-run --json` manifests |
 | `third-party-notice-requirements.mjs` | Declarative notice requirements and path/package matching |
-| `check-third-party-notices.test.mjs` | Node test coverage for spawn invocation resolution (Windows/non-Windows) and `parseNpmPackJson` (npm 11 array, npm 12 keyed, malformed and ambiguous rejection) |
+| `desktop-package-boundaries.test.mjs` | The allowed import edges between the `senpi-desktop-*` packages; run by `bun run test:desktop` |
 | `ci/review-evidence.mjs` | Compare watched sources or run all registered TLA-ts models. A missing base or no match selects all; zero executed checks fail. |
 | `ci/check-tla-deadlock.mjs` | Verify the opt-in deadlock flag with a real checker and a terminal fixture. |
-| `ci/check-tla-mutations.mjs` | Check the clean graphs and reproduce named counterexamples in memory. Setup and bounds: `specs/tla/MUTATIONS.md`. |
+| `ci/check-tla-mutations.mjs` | Check the clean graphs and reproduce named counterexamples in memory, with rows from `ci/auto-mode-mutations.mjs` and `ci/flat-adoption-mutations.mjs`. Setup and bounds: `specs/tla/MUTATIONS.md`. |
 
 ## COMMANDS
 
@@ -27,7 +25,7 @@ node scripts/check-third-party-notices.mjs --ship
 
 After setting `TLA_PACKAGE_PATH` as in `specs/tla/MUTATIONS.md`, run `node --test scripts/ci/check-tla-deadlock.mjs` and `node scripts/ci/check-tla-mutations.mjs`.
 
-The checker test covers spawn invocation resolution (Windows/non-Windows) and `parseNpmPackJson` manifest parsing (npm 11/12 formats, malformed and ambiguous payloads); it does not cover notice discovery or failure cases. The default checker command is not a claim that the checker currently passes.
+`check-third-party-notices.test.mjs` covers only spawn resolution and `parseNpmPackJson`, not notice discovery or its failure cases, so run the checker itself after changing either.
 
 ## CONVENTIONS
 
@@ -41,3 +39,4 @@ The checker test covers spawn invocation resolution (Windows/non-Windows) and `p
 - Do not move these helpers into `script/` without updating package scripts, CI, and published-path assumptions.
 - Do not skip the `--ship` mode when changing the Codex or npm payload.
 - Do not duplicate third-party package rules inside tests; test the exported requirement table.
+- Never change a TLA property to make a mutation fail; each row must reproduce its named counterexample against the unchanged property.

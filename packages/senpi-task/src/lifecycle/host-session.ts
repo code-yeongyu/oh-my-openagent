@@ -193,6 +193,8 @@ export type HostSessionCancelSink = {
   active(): boolean
   ended(): Promise<void>
   settle(): void
+  /** Optional in-flight handle close confirmation raced alongside every retry wait and pass (#17468). */
+  readonly pendingConfirm?: Promise<boolean>
 }
 
 export type HostSessionCancelPort = {
