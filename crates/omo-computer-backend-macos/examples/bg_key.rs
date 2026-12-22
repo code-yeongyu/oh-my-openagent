@@ -1,11 +1,11 @@
 //! Keys for one exact window through the background key route, for a live check on a real desktop.
-//! The backend is not registered yet.
 //!
 //! `bg_key <pid> <window> <tag> text <text>` types; `bg_key <pid> <window> <tag> chord <a+b+c>`
 //! presses the keys in order and releases them in reverse. Prints one JSON line.
 
 #[cfg(target_os = "macos")]
 fn main() -> Result<(), Box<dyn std::error::Error>> {
+    use omo_computer_backend_macos::guard::GuardView;
     use omo_computer_backend_macos::keys::os::Desk;
     use omo_computer_backend_macos::keys::seam::KeyTarget;
     use omo_computer_backend_macos::keys::KeyRoute;
@@ -20,7 +20,9 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
         window: window.parse()?,
     };
     let tag: u64 = tag.parse()?;
-    let mut route = KeyRoute::new(Desk::open().ok_or("the background key route is unavailable")?);
+    let mut route = KeyRoute::new(
+        Desk::open(GuardView::default()).ok_or("the background key route is unavailable")?,
+    );
     let mut refused: Option<Refusal> = None;
     let (sent, of) = match what.as_str() {
         "text" => {

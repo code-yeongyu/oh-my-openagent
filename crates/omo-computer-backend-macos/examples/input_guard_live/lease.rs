@@ -1,5 +1,5 @@
-//! A real session's lease under the real guard. The desktop behind it is the fake one: the macOS
-//! backend is not registered yet, and the lease's end does not depend on it.
+//! A real session's lease under the real guard. The desktop behind it is the fake one, so that only
+//! the guard is measured; `live_session lease` runs the same over the live backend.
 
 use std::sync::mpsc::{channel, RecvTimeoutError};
 use std::time::{Duration, Instant};

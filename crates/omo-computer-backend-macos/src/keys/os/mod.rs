@@ -1,7 +1,7 @@
 //! [`KeyDesk`] on macOS: focus read and written through accessibility, the focus records and the
 //! keys posted through SkyLight to one process. Nothing here posts to the global event stream.
 
-mod event;
+pub(crate) mod event;
 mod focus;
 pub(crate) mod process;
 #[cfg(test)]
@@ -16,6 +16,7 @@ use crate::ax::os::observer::ObserverThread;
 use crate::capture::os::cf::Owned;
 use crate::capture::os::listing;
 use crate::capture::types::CgWindow;
+use crate::guard::GuardView;
 
 /// `kCGEventSourceStateHIDSystemState`: hardware input only.
 const HID_SYSTEM_STATE: i32 = 1;
@@ -29,6 +30,7 @@ unsafe extern "C" {
 
 /// The live desktop of one session.
 pub struct Desk {
+    guard: GuardView,
     start: Instant,
     poster: event::Poster,
     processes: process::Processes,
@@ -40,8 +42,9 @@ impl Desk {
     /// `None` when a private symbol does not resolve or the observer thread does not start: the
     /// background key route is then unavailable.
     #[must_use]
-    pub fn open() -> Option<Self> {
+    pub fn open(guard: GuardView) -> Option<Self> {
         Some(Self {
+            guard,
             start: Instant::now(),
             poster: event::Poster::probe()?,
             processes: process::Processes::probe()?,
@@ -61,6 +64,20 @@ impl Desk {
     }
 }
 
+// SAFETY: the event source and the observer's channel are used by one thread at a time (`&mut self`),
+// and CoreFoundation reference counting is thread-safe.
+unsafe impl Send for Desk {}
+
+/// Milliseconds since the last hardware input of any kind.
+pub(crate) fn user_idle_ms() -> u64 {
+    // SAFETY: a plain read of the hardware event state.
+    let idle = unsafe { CGEventSourceSecondsSinceLastEventType(HID_SYSTEM_STATE, ANY_INPUT) };
+    // An answer that is no duration must not read as an idle user.
+    Duration::try_from_secs_f64(idle).map_or(0, |idle| {
+        u64::try_from(idle.as_millis()).unwrap_or(u64::MAX)
+    })
+}
+
 fn first_window(wanted: impl Fn(&CgWindow) -> bool) -> Option<Option<u32>> {
     let windows = listing::windows()?;
     Some(windows.iter().find(|w| wanted(w)).map(|w| w.number))
@@ -69,6 +86,10 @@ fn first_window(wanted: impl Fn(&CgWindow) -> bool) -> Option<Option<u32>> {
 impl KeyDesk for Desk {
     fn now_ms(&self) -> u64 {
         u64::try_from(self.start.elapsed().as_millis()).unwrap_or(u64::MAX)
+    }
+
+    fn is_interrupted(&self) -> bool {
+        self.guard.has_ended()
     }
 
     fn window_exists(&mut self, target: KeyTarget) -> bool {
@@ -90,12 +111,7 @@ impl KeyDesk for Desk {
     }
 
     fn user_idle_ms(&mut self) -> u64 {
-        // SAFETY: a plain read of the hardware event state.
-        let idle = unsafe { CGEventSourceSecondsSinceLastEventType(HID_SYSTEM_STATE, ANY_INPUT) };
-        // An answer that is no duration must not read as an idle user.
-        Duration::try_from_secs_f64(idle).map_or(0, |idle| {
-            u64::try_from(idle.as_millis()).unwrap_or(u64::MAX)
-        })
+        user_idle_ms()
     }
 
     fn wait_focus_change(&mut self, pid: u32, until_ms: u64) {

@@ -92,7 +92,7 @@ impl Poster {
 }
 
 /// An event source that never holds back the user's own input after a post.
-pub(super) fn source() -> Option<Owned> {
+pub(crate) fn source() -> Option<Owned> {
     // SAFETY: a documented state id; +1 source or null.
     let source = Owned::new(unsafe { CGEventSourceCreate(COMBINED_SESSION) })?;
     // SAFETY: the source is live and the masks and states are documented values.

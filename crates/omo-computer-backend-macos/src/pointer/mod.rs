@@ -16,6 +16,6 @@ mod title_bar;
 #[cfg(target_os = "macos")]
 pub mod os;
 #[cfg(test)]
-mod tests;
+pub(crate) mod tests;
 
 pub use route::{Address, BackgroundPointer};

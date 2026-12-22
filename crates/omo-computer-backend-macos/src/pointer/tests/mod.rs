@@ -3,6 +3,6 @@
 mod admission;
 mod clicks;
 mod holds;
-mod kit;
+pub(crate) mod kit;
 mod occlusion;
 mod source;

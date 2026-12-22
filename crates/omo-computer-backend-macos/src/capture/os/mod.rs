@@ -12,6 +12,7 @@ pub(crate) mod symbols;
 use omo_computer_core::backend::Refusal;
 use omo_computer_core::error::{EngineCode, Reason};
 
+pub(crate) use helper_process::path as helper_path;
 pub use helper_process::{HELPER_ENV, HELPER_NAME};
 
 use crate::capture::seam::{CaptureHelper, CaptureOs, SkylightCapture};

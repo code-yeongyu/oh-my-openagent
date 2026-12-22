@@ -31,6 +31,13 @@ impl GuardView {
         armed.as_ref().and_then(|report| report.ended_at())
     }
 
+    /// Whether a lease is guarded now.
+    #[must_use]
+    pub fn is_armed(&self) -> bool {
+        let armed = self.armed.lock().unwrap_or_else(PoisonError::into_inner);
+        armed.is_some()
+    }
+
     #[must_use]
     pub fn has_ended(&self) -> bool {
         self.ended_at().is_some()

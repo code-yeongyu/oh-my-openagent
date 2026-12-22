@@ -1,5 +1,5 @@
 //! One left click through the background pointer route, for the hosted live leg
-//! (`script/qa/computer/probes/hosted-macos-bg-click.ts`). The backend is not registered yet.
+//! (`script/qa/computer/probes/hosted-macos-bg-click.ts`).
 //!
 //! `bg_click <window> <x> <y> <current|other|unknown> <tag>` prints one JSON line.
 
@@ -27,7 +27,7 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
         button: Button::Left,
         down,
     };
-    let mut pointer = BackgroundPointer::open();
+    let mut pointer = BackgroundPointer::open().ok_or("the background pointer is unavailable")?;
     let mut accepted = 0;
     for event in [InputEvent::PointerMove(point), button(true), button(false)] {
         if let Err(refusal) = pointer.post(&address, &TaggedInput { event, tag }) {

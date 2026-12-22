@@ -6,7 +6,7 @@
 //! (`route`), and the focus that was taken goes back when the stroke ends (`hand_back`).
 
 pub mod hand_back;
-mod keymap;
+pub(crate) mod keymap;
 #[cfg(target_os = "macos")]
 pub mod os;
 pub mod priming;
@@ -15,6 +15,6 @@ pub mod route;
 pub mod seam;
 
 #[cfg(test)]
-mod tests;
+pub(crate) mod tests;
 
 pub use route::KeyRoute;

@@ -2,7 +2,7 @@
 
 mod actions;
 mod interrupted;
-mod kit;
+pub(crate) mod kit;
 mod reads;
 mod refs;
 mod registration;

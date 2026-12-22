@@ -22,7 +22,7 @@ pub struct HelperProcess {
     guard: GuardView,
 }
 
-fn path() -> Option<PathBuf> {
+pub(crate) fn path() -> Option<PathBuf> {
     if let Some(path) = std::env::var_os(HELPER_ENV) {
         return Some(PathBuf::from(path));
     }

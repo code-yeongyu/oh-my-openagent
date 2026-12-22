@@ -236,7 +236,7 @@ impl<O: PointerOs> BackgroundPointer<O> {
     }
 
     #[cfg(test)]
-    pub(super) const fn os(&self) -> &O {
+    pub(crate) const fn os(&self) -> &O {
         &self.os
     }
 

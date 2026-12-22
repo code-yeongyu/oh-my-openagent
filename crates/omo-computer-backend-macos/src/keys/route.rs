@@ -3,7 +3,7 @@
 //! split between two windows.
 
 use omo_computer_core::backend::{BackendResult, Delivered, Refusal};
-use omo_computer_core::error::{EngineCode, Reason};
+use omo_computer_core::error::EngineCode;
 use omo_computer_core::intervention::{scalars, TextDelivery};
 use omo_computer_core::report::FocusRestoration;
 
@@ -12,7 +12,6 @@ use super::keymap::{self, Key};
 use super::priming::{prime, prove, refuse_active_user, Borrowed};
 use super::seam::{KeyDesk, KeyEvent, KeyTarget};
 
-const UNKNOWN_KEY: Refusal = Refusal::new(EngineCode::InvalidKey, Reason::UnknownKey);
 /// The system built no event, so nothing went out.
 const NOT_POSTED: Refusal = Refusal::bare(EngineCode::BackgroundUnavailable);
 
@@ -27,13 +26,7 @@ impl Stroke {
     /// The event that moves `key`, with the modifiers held once it has moved.
     fn event(&self, key: Key, down: bool) -> KeyEvent {
         let held = self.held.iter().fold(0, |flags, key| flags | key.flag);
-        KeyEvent {
-            code: key.code,
-            down,
-            flags: held | if down { key.flag } else { 0 },
-            text: None,
-            tag: self.tag,
-        }
+        KeyEvent::moved(key, down, held, self.tag)
     }
 }
 
@@ -54,6 +47,11 @@ impl<D: KeyDesk> KeyRoute<D> {
         }
     }
 
+    #[cfg(test)]
+    pub(crate) const fn desk(&self) -> &D {
+        &self.desk
+    }
+
     /// Where the last stroke left the focus.
     pub const fn restoration(&self) -> FocusRestoration {
         self.restoration
@@ -72,7 +70,7 @@ impl<D: KeyDesk> KeyRoute<D> {
         down: bool,
         tag: u64,
     ) -> BackendResult<Delivered> {
-        let key = keymap::key(name).ok_or(UNKNOWN_KEY)?;
+        let key = keymap::key(name).ok_or(keymap::UNKNOWN_KEY)?;
         let sent = if down {
             self.press(target, key, tag)?;
             true
@@ -105,17 +103,7 @@ impl<D: KeyDesk> KeyRoute<D> {
                 delivery.interrupted = true;
                 break;
             }
-            let typed = [true, false].map(|down| KeyEvent {
-                code: 0,
-                down,
-                flags: 0,
-                text: Some(character),
-                tag,
-            });
-            if let Err(refusal) = self
-                .ready(target, tag)
-                .and_then(|()| self.post(target, &typed))
-            {
+            if let Err(refusal) = self.character(target, character, tag) {
                 delivery.refusal = Some(refusal);
                 break;
             }
@@ -123,6 +111,16 @@ impl<D: KeyDesk> KeyRoute<D> {
         }
         self.finish_unless_held();
         delivery
+    }
+
+    /// Types one character on its own proof. The keyboard stays borrowed for the next one until
+    /// [`Self::finish_unless_held`].
+    ///
+    /// # Errors
+    /// The reason the character could not be proven to reach `target`, with it not sent.
+    pub fn character(&mut self, target: KeyTarget, character: char, tag: u64) -> BackendResult<()> {
+        self.ready(target, tag)?;
+        self.post(target, &KeyEvent::typed(character, tag))
     }
 
     /// Ends the open stroke: releases what is held and hands the keyboard back.
@@ -212,7 +210,8 @@ impl<D: KeyDesk> KeyRoute<D> {
                 .post(stroke.target.pid, &[stroke.event(key, false)])
     }
 
-    fn finish_unless_held(&mut self) {
+    /// Hands the keyboard back when no key is held any more.
+    pub fn finish_unless_held(&mut self) {
         if self.stroke.as_ref().is_some_and(|s| s.held.is_empty()) {
             self.finish();
         }

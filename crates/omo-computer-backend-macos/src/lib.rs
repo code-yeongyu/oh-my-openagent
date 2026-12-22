@@ -6,10 +6,12 @@
 //! background app.
 
 pub mod ax;
+pub mod backend;
 pub mod capture;
 pub mod displays;
 pub mod foreground;
 pub mod guard;
+pub mod hid;
 pub mod keys;
 pub mod permissions;
 pub mod pointer;

@@ -27,7 +27,7 @@ pub use types::{
 
 use crate::capabilities::Capabilities;
 use crate::error::{EngineCode, Reason};
-use crate::results::{DisplayInfo, PermissionState};
+use crate::results::{Diagnosis, DisplayInfo, PermissionState};
 
 /// The desktop backend of one OS (or the fake).
 pub trait Backend: Send {
@@ -233,6 +233,12 @@ pub trait Backend: Send {
         _points: &[crate::params::Point],
     ) -> WindowRouteFacts {
         WindowRouteFacts::default()
+    }
+
+    /// What the user has to grant before this backend can work, read without prompting. `None`: the
+    /// backend has nothing to say of its host.
+    fn diagnose(&self) -> Option<Diagnosis> {
+        None
     }
 
     /// The last input hit a childless suspect viewport with no redraw or other change.

@@ -1,7 +1,7 @@
 mod components;
 mod ended;
 mod enter;
-mod kit;
+pub(crate) mod kit;
 mod origin;
 mod restore;
 mod stage;

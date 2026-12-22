@@ -7,7 +7,7 @@ use std::time::{Duration, Instant};
 use omo_computer_core::params::Point;
 
 use super::seam::Desk;
-use crate::capture::os::cf::{cf_string, CfRef, CgPoint, Owned};
+use crate::capture::os::cf::{cf_string, CfRef, CgPoint};
 use crate::capture::os::{ax, listing, spaces, symbols, Os};
 use crate::capture::placement::{ManagedDisplay, SpaceReader};
 use crate::capture::types::CgWindow;
@@ -25,8 +25,6 @@ type IsAnimating = unsafe extern "C" fn(i32, CfRef) -> bool;
 
 #[link(name = "CoreGraphics", kind = "framework")]
 unsafe extern "C" {
-    fn CGEventCreate(source: CfRef) -> CfRef;
-    fn CGEventGetLocation(event: CfRef) -> CgPoint;
     fn CGWarpMouseCursorPosition(to: CgPoint) -> i32;
     fn CGAssociateMouseAndMouseCursorPosition(connected: bool) -> i32;
 }
@@ -81,11 +79,7 @@ impl Desk for MacDesk {
     }
 
     fn pointer(&mut self) -> Option<Point> {
-        // SAFETY: plain call; +1 event or null.
-        let event = Owned::new(unsafe { CGEventCreate(std::ptr::null()) })?;
-        // SAFETY: `event` is a live CGEvent.
-        let at = unsafe { CGEventGetLocation(event.get()) };
-        Some(Point { x: at.x, y: at.y })
+        crate::hid::os::pointer()
     }
 
     fn displays(&mut self) -> Option<Vec<(String, ManagedDisplay)>> {

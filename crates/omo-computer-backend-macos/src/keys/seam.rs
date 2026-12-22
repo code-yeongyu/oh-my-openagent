@@ -1,6 +1,8 @@
 //! The macOS calls the key route makes. Tests run every rule above the seam against a fake window
 //! server that delivers a posted key to the window its application really has as key.
 
+use super::keymap::Key;
+
 /// One exact window and the process that owns it.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub struct KeyTarget {
@@ -36,9 +38,37 @@ pub struct KeyEvent {
     pub tag: u64,
 }
 
+impl KeyEvent {
+    /// The event that moves `key`; `held` are the flags of the other modifiers that are down.
+    #[must_use]
+    pub fn moved(key: Key, down: bool, held: u64, tag: u64) -> Self {
+        Self {
+            code: key.code,
+            down,
+            flags: held | if down { key.flag } else { 0 },
+            text: None,
+            tag,
+        }
+    }
+
+    /// The press and the release that type `character`.
+    #[must_use]
+    pub fn typed(character: char, tag: u64) -> [Self; 2] {
+        [true, false].map(|down| Self {
+            code: 0,
+            down,
+            flags: 0,
+            text: Some(character),
+            tag,
+        })
+    }
+}
+
 pub trait KeyDesk {
     /// Monotonic milliseconds.
     fn now_ms(&self) -> u64;
+    /// The user ended the lease this stroke runs beside: nothing more is waited for.
+    fn is_interrupted(&self) -> bool;
     /// Whether the window server still lists `target` under its process.
     fn window_exists(&mut self, target: KeyTarget) -> bool;
     fn focus(&mut self, pid: u32) -> FocusRead;

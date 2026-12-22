@@ -10,7 +10,7 @@ pub mod os;
 mod restore;
 pub mod seam;
 #[cfg(test)]
-mod tests;
+pub(crate) mod tests;
 
 use omo_computer_core::backend::foreground::{Foreground, Origin, Visit};
 use omo_computer_core::backend::{BackendResult, Refusal};

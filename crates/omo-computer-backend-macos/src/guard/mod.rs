@@ -8,7 +8,7 @@
 mod event;
 #[cfg(any(target_os = "macos", test))]
 mod pulse;
-mod seam;
+pub(crate) mod seam;
 mod view;
 mod watch;
 

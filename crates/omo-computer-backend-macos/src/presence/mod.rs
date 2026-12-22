@@ -18,7 +18,7 @@ mod tests;
 mod wire;
 
 pub use fault::PresenceFault;
-pub use overlay::{Helper, Overlay, OverlaySource};
+pub use overlay::{Helper, Look, Overlay, OverlaySource};
 
 use std::collections::BTreeMap;
 use std::process::Command;

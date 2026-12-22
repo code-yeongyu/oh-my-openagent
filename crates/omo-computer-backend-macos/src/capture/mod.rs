@@ -22,7 +22,7 @@ pub mod types;
 #[cfg(target_os = "macos")]
 pub mod os;
 #[cfg(test)]
-mod tests;
+pub(crate) mod tests;
 
 pub use capturer::Capturer;
 pub use route::CaptureRouteTaken;

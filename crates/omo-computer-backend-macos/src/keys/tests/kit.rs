@@ -55,6 +55,8 @@ pub enum Happens {
 
 pub struct FakeServer {
     now: u64,
+    /// When the user ends the lease the stroke runs beside.
+    pub ended_at: Option<u64>,
     pub focus: BTreeMap<u32, Focus>,
     pub unreadable: Vec<u32>,
     pub front: Option<u32>,
@@ -85,6 +87,7 @@ impl FakeServer {
         };
         Self {
             now: 10_000,
+            ended_at: None,
             focus: BTreeMap::from([(APP, at(SIBLING)), (USER_APP, at(USER_WINDOW))]),
             unreadable: Vec::new(),
             front: Some(USER_APP),
@@ -185,6 +188,10 @@ impl FakeServer {
 impl KeyDesk for &mut FakeServer {
     fn now_ms(&self) -> u64 {
         self.now
+    }
+
+    fn is_interrupted(&self) -> bool {
+        self.ended_at.is_some_and(|at| at <= self.now)
     }
 
     fn window_exists(&mut self, _target: KeyTarget) -> bool {

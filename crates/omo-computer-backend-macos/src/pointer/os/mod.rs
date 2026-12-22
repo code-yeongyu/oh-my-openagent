@@ -1,7 +1,7 @@
 //! The macOS implementation of [`PointerOs`].
 
 mod ax;
-mod poster;
+pub(crate) mod poster;
 
 use std::time::{SystemTime, UNIX_EPOCH};
 
@@ -16,11 +16,9 @@ use super::BackgroundPointer;
 use crate::capture::os::{listing, process};
 use crate::capture::types::CgWindow;
 
-const UNAVAILABLE: Refusal = Refusal::new(EngineCode::BackgroundUnavailable, Reason::Toolkit);
-
 /// The live window server and the target apps' accessibility.
 pub struct Os {
-    poster: Option<poster::Poster>,
+    poster: poster::Poster,
 }
 
 impl PointerOs for Os {
@@ -52,19 +50,17 @@ impl PointerOs for Os {
     }
 
     fn post(&mut self, steps: &[Step]) -> BackendResult<()> {
-        let poster = self.poster.as_ref().ok_or(UNAVAILABLE)?;
-        poster
+        self.poster
             .post(steps)
             .ok_or(Refusal::bare(EngineCode::InputFailed))
     }
 }
 
 impl BackgroundPointer<Os> {
-    /// Probes the posting symbols once, at session open.
+    /// `None` when a posting symbol does not resolve: this Mac then has no background pointer.
     #[must_use]
-    pub fn open() -> Self {
-        Self::new(Os {
-            poster: poster::Poster::probe(),
-        })
+    pub fn open() -> Option<Self> {
+        let poster = poster::Poster::probe()?;
+        Some(Self::new(Os { poster }))
     }
 }
