@@ -1,5 +1,5 @@
 import { afterEach, describe, expect, spyOn, test } from "bun:test"
-import { mkdtemp, readFile, readdir, rm, writeFile } from "node:fs/promises"
+import { mkdir, mkdtemp, readFile, readdir, rm, writeFile } from "node:fs/promises"
 import { join } from "node:path"
 import { tmpdir } from "node:os"
 import { once } from "node:events"
@@ -14,8 +14,73 @@ afterEach(async () => {
 async function fixture() {
   const root = await mkdtemp(join(tmpdir(), "omo-auto-state-"))
   roots.push(root)
-  return { root, env: { OMO_CODING_AGENT_DIR: root } }
+  // The launcher is inside its own home, as the installer puts it.
+  return { root, launcher: join(root, "omo"), env: { HOME: root, USERPROFILE: root, OMO_CODING_AGENT_DIR: root } }
 }
+
+/** Starts the same launcher once per home, in order, and returns the homes whose start ran the updater. */
+async function startsThatUpdate(input: {
+  launcher: string
+  accountHome: string
+  homes: string[]
+  agentDirs?: string[]
+}) {
+  const updated: string[] = []
+  for (const [index, home] of input.homes.entries()) {
+    await startCompiledAutoUpdate({
+      args: [],
+      interactive: true,
+      release: true,
+      launcher: input.launcher,
+      recordHome: () => input.accountHome,
+      env: {
+        HOME: home,
+        USERPROFILE: home,
+        OMO_CODING_AGENT_DIR: input.agentDirs?.[index] ?? join(home, ".omo", "agent"),
+      },
+      update: async () => {
+        updated.push(home)
+        return { output: "omo 1.0.0 is the newest stable release", exitCode: 0 }
+      },
+      report: (line) => {
+        throw new Error(line)
+      },
+    })
+  }
+  return updated
+}
+
+describe("which install a startup update may write to (#17679)", () => {
+  async function homes() {
+    const { root } = await fixture()
+    const [real, scratch, opt] = ["real", "scratch", "opt"].map((name) => join(root, name))
+    for (const directory of [real, scratch, opt]) await mkdir(directory, { recursive: true })
+    return { real, scratch, opt }
+  }
+
+  test("#given the launcher of the real home #when it starts from a scratch home #then it is not updated", async () => {
+    const { real, scratch } = await homes()
+    const launcher = join(real, "omo")
+    expect(await startsThatUpdate({ launcher, accountHome: real, homes: [scratch, real, real, scratch] })).toEqual([
+      real,
+    ])
+  })
+
+  test("#given a launcher installed into the scratch home #when it starts there #then it is updated", async () => {
+    const { real, scratch } = await homes()
+    const launcher = join(scratch, "omo")
+    expect(await startsThatUpdate({ launcher, accountHome: real, homes: [scratch, scratch] })).toEqual([scratch])
+  })
+
+  test("#given a launcher outside every home #when the user's own home starts it #then it is updated once, whichever agent directory is used", async () => {
+    const { real, scratch, opt } = await homes()
+    const launcher = join(opt, "omo")
+    const agentDirs = [join(real, "agent-a"), join(real, "agent-b"), join(scratch, "agent")]
+    expect(await startsThatUpdate({ launcher, accountHome: real, homes: [real, real, scratch], agentDirs })).toEqual([
+      real,
+    ])
+  })
+})
 
 describe("standalone startup updates", () => {
   const release = { output: "omo updated 1.0.0 -> 1.0.1", exitCode: 0 }
@@ -28,7 +93,7 @@ describe("standalone startup updates", () => {
       args: [],
       interactive: true,
       release: true,
-      launcher: "/install/omo",
+      launcher: f.launcher,
       env: f.env,
       update: async () => {
         updates += 1
@@ -82,7 +147,7 @@ describe("standalone startup updates", () => {
       args: [],
       interactive: true,
       release: true,
-      launcher: "/install/omo",
+      launcher: f.launcher,
       env: f.env,
       update: async () => ({ output: "omo update: directory_not_writable", exitCode: 1 }),
       report: (line) => lines.push(line),
@@ -97,7 +162,7 @@ describe("standalone startup updates", () => {
       args: [],
       interactive: true,
       release: true,
-      launcher: "/install/omo",
+      launcher: f.launcher,
       env: f.env,
       update: async () => {
         updates += 1
@@ -117,7 +182,7 @@ describe("standalone startup updates", () => {
       args: [],
       interactive: true,
       release: true,
-      launcher: "/install/omo",
+      launcher: f.launcher,
       env: f.env,
       update: async () => {
         updates += 1
@@ -131,6 +196,7 @@ describe("standalone startup updates", () => {
       await startCompiledAutoUpdate(options)
       expect(updates).toBe(2)
       expect(await readdir(join(f.root, "auto-update-checks"))).toHaveLength(1)
+      expect((await readdir(f.root)).filter((name) => name.startsWith(".omo-auto-update-"))).toHaveLength(1)
     } finally {
       clock.mockRestore()
     }
@@ -148,7 +214,7 @@ describe("standalone startup updates", () => {
       try {
         await startCompiledAutoUpdate({
           args: [], interactive: true, release: true, launcher: process.env.TEST_LAUNCHER,
-          env: { OMO_CODING_AGENT_DIR: process.env.TEST_AGENT_DIR },
+          env: { HOME: process.env.TEST_AGENT_DIR, OMO_CODING_AGENT_DIR: process.env.TEST_AGENT_DIR },
         });
       } finally { clearInterval(anchor); }
     `
@@ -185,7 +251,13 @@ describe("standalone startup updates", () => {
             interactive: true,
             release: true,
             launcher,
-            env: { ...process.env, MARKER: marker, BUN_BE_BUN: "1", OMO_CODING_AGENT_DIR: join(root, "agent") },
+            env: {
+              ...process.env,
+              HOME: root,
+              MARKER: marker,
+              BUN_BE_BUN: "1",
+              OMO_CODING_AGENT_DIR: join(root, "agent"),
+            },
             report: (line) => {
               throw new Error(line)
             },
