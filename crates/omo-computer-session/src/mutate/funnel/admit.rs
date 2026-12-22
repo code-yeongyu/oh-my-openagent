@@ -132,6 +132,7 @@ impl Session {
             route,
             escalation,
             page: None,
+            waited: waited_ms > 0,
         };
         Ok((plan, admitted))
     }

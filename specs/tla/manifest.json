@@ -498,6 +498,7 @@
       "spec": "specs/tla/computer-verified-cell.tla.ts",
       "watch": [
         "crates/omo-computer-session/src/mutate/cell.rs",
+        "crates/omo-computer-session/src/mutate/page.rs",
         "crates/omo-computer-session/src/mutate/proof.rs",
         "crates/omo-computer-session/src/mutate/funnel/finish.rs",
         "packages/omo-computer-sdk/src/cell-stop.ts",

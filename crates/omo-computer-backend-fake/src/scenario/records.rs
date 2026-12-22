@@ -122,6 +122,9 @@ pub struct PageLoad {
     /// The observer event the load raises.
     #[serde(default)]
     pub event: Option<String>,
+    /// The loading indicator the window shows from the key until the page is there.
+    #[serde(default)]
+    pub indicator: Option<String>,
 }
 
 #[derive(Debug, Clone, PartialEq, Eq, Deserialize)]

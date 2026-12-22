@@ -69,7 +69,7 @@ fn of_value(
     }
 }
 
-fn of_page(verb: VerbClass, before: &Page, change: PageChange) -> Proof {
+fn of_page(verb: VerbClass, before: &Page, change: &PageChange) -> Proof {
     let (evidence, settle) = match change {
         PageChange::Shown(now) => (
             vec![Evidence::value_readback(
@@ -79,7 +79,10 @@ fn of_page(verb: VerbClass, before: &Page, change: PageChange) -> Proof {
             )],
             Settle::NotQuiet,
         ),
-        PageChange::Loaded(event) => (vec![Evidence::ax_notification(event)], Settle::NotQuiet),
+        PageChange::Loaded(event) => (
+            vec![Evidence::ax_notification(event.clone())],
+            Settle::NotQuiet,
+        ),
         PageChange::Absent => (Vec::new(), Settle::QuietSuspect),
         PageChange::Unknown => return unproven(Disposition::UNKNOWN, Vec::new()),
     };
@@ -91,12 +94,12 @@ fn of_page(verb: VerbClass, before: &Page, change: PageChange) -> Proof {
 }
 
 impl Session {
-    /// Reads what `act` or a Return over `page` asked for, after the settle.
+    /// What `act` asked for, read after the settle, or what a Return did to the page.
     pub(super) fn prove(
         &mut self,
         (method, target): (Method, Option<&str>),
         act: Option<&Act<'_>>,
-        page: Option<&Page>,
+        turned: Option<&(Page, PageChange)>,
         settled: Option<&Settled>,
         answered: bool,
     ) -> Proof {
@@ -110,8 +113,7 @@ impl Session {
             let shown = self.value_shown(target, reference, baseline.is_some());
             return of_value(value, shown, baseline.as_deref(), answered);
         }
-        if let (Some(before), Some(window)) = (page, target) {
-            let change = self.page_after(window, before, settled);
+        if let Some((before, change)) = turned {
             let verb = VerbClass::of(method).unwrap_or(VerbClass::Action);
             return of_page(verb, before, change);
         }

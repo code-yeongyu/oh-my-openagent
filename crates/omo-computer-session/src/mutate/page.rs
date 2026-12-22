@@ -3,10 +3,9 @@
 
 use omo_computer_core::ax::{walk, AxReader, Limits, NodeRead, Walk};
 use omo_computer_core::backend::InputEvent;
-use omo_computer_core::observation::SettleOutcome;
-use omo_computer_core::settle_profile::SettleRegime;
+use omo_computer_core::settle_profile::{SettleRegime, SETTLE_PROFILE};
 
-use crate::settle::{feed, is_page_load, Feed, Settled};
+use crate::settle::{feed, is_page_load, Feed};
 use crate::Session;
 
 const PAGE_ROLES: &[&str] = &["webarea", "document", "documentweb"];
@@ -24,11 +23,30 @@ impl Page {
     }
 }
 
+/// What the window was doing when the key went out, which decides what a later load proves.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+enum Start {
+    /// No indicator and no load right before: a load that shows an indicator now began after the key.
+    Idle,
+    /// A load ended right before, or the indicator cannot be read: a later load may be part of an
+    /// earlier one.
+    Unclear,
+    /// A load was running: whatever the page shows next may be its work.
+    Loading,
+}
+
+/// The page as it was right before a Return in the address field.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub(super) struct Before {
+    pub(super) page: Page,
+    start: Start,
+}
+
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub(super) enum PageChange {
-    /// The page reads differently now.
+    /// The page reads differently now. It may have changed by itself: the report shows both texts.
     Shown(Page),
-    /// The browser said it loaded a page, by this event.
+    /// The window began to load after the key, and this event said that a page finished.
     Loaded(String),
     /// Nothing in the window moved until the bound, and the page reads as before.
     Absent,
@@ -114,75 +132,104 @@ fn focus_in_address(walk: &Walk) -> bool {
         .is_some_and(|node| node.read.focused == Some(true))
 }
 
-fn changed(reader: Option<&mut dyn AxReader>, window: &str, before: &Page) -> Option<PageChange> {
-    let now = page_of(&read(reader?, window)?);
-    (now != *before).then_some(PageChange::Shown(now))
-}
-
 impl Session {
-    /// The page `window` shows, when `events` press Return in its address field.
-    pub(super) fn page_before(&mut self, events: &[InputEvent], window: &str) -> Option<Page> {
+    /// The page `window` shows, when `events` press Return in its address field. `waited`: the
+    /// admission had to wait for the window's loading indicator.
+    pub(super) fn page_before(
+        &mut self,
+        events: &[InputEvent],
+        window: &str,
+        waited: bool,
+    ) -> Option<Before> {
         if !is_return(events) {
             return None;
         }
         let walk = read(self.backend.ax_reader()?, window)?;
-        focus_in_address(&walk).then(|| page_of(&walk))
+        focus_in_address(&walk).then(|| Before {
+            page: page_of(&walk),
+            start: self.page_start(window, waited),
+        })
     }
 
-    /// What became of the page since `before`. The settle already watched the window for a moment;
-    /// from there the wait is for events, up to the cap of a navigation.
-    pub(super) fn page_after(
-        &mut self,
-        window: &str,
-        before: &Page,
-        settled: Option<&Settled>,
-    ) -> PageChange {
-        let change = self.watch_page(window, before, settled);
-        if matches!(change, PageChange::Shown(_) | PageChange::Loaded(_)) {
-            self.settle.regime = SettleRegime::Navigation;
-        }
-        change
-    }
-
-    fn watch_page(&mut self, window: &str, before: &Page, settled: Option<&Settled>) -> PageChange {
-        if let Some(event) = settled.and_then(|settled| settled.loaded.clone()) {
-            return PageChange::Loaded(event);
-        }
-        if let Some(change) = changed(self.backend.ax_reader(), window, before) {
-            return change;
-        }
-        let mut still = settled.is_some_and(|settled| {
-            settled.outcome == SettleOutcome::Settled && settled.last_event.is_none()
-        });
+    fn page_start(&mut self, window: &str, waited: bool) -> Start {
         let Some(mut feed) = feed(self.backend.as_mut(), &mut self.funnel.control) else {
-            return PageChange::Unknown;
+            return Start::Unclear;
+        };
+        // What the observer already holds belongs to the time before the key.
+        let now = feed.now_ms();
+        let mut loaded = waited;
+        // A window that never falls silent must not hold the key back.
+        while feed.now_ms() < now.saturating_add(SETTLE_PROFILE.tick_ms) {
+            let Ok(Some(event)) = feed.wait_event(now) else {
+                break;
+            };
+            loaded |= event.window == window && is_page_load(&event.kind);
+        }
+        match feed.busy(window) {
+            Ok(Some(_)) => Start::Loading,
+            Ok(None) if !loaded => Start::Idle,
+            Ok(None) | Err(_) => Start::Unclear,
+        }
+    }
+
+    /// Watches the page since `before` for the first proof, for at most the cap of a navigation. The
+    /// observer's events wake it, and the indicator is read again every sampling tick, because it
+    /// comes and goes without an event.
+    pub(super) fn page_after(&mut self, window: &str, before: &Before) -> PageChange {
+        let Some(mut feed) = feed(self.backend.as_mut(), &mut self.funnel.control) else {
+            let now = self
+                .backend
+                .ax_reader()
+                .and_then(|reader| read(reader, window));
+            return now
+                .map(|walk| page_of(&walk))
+                .filter(|now| *now != before.page)
+                .map_or(PageChange::Unknown, PageChange::Shown);
         };
         let bound = SettleRegime::Navigation.numbers().cap_ms;
         let deadline = feed.now_ms().saturating_add(bound);
-        while feed.now_ms() < deadline {
-            match feed.wait_event(deadline) {
+        let (mut still, mut began) = (true, false);
+        let mut loading = before.start == Start::Loading;
+        loop {
+            let indicator = feed.busy(window);
+            let shown = matches!(indicator, Ok(Some(_)));
+            let ended = loading && !shown;
+            loading = shown;
+            began |= shown && before.start == Start::Idle;
+            still &= !shown;
+            let now = feed.now_ms();
+            let last = now >= deadline;
+            let tick = now.saturating_add(SETTLE_PROFILE.tick_ms).min(deadline);
+            let event = match (!last).then(|| feed.wait_event(tick)).transpose() {
+                Ok(event) => event.flatten().filter(|event| event.window == window),
                 Err(_) => return PageChange::Unknown,
-                Ok(None) => break,
-                Ok(Some(event)) if event.window != window => continue,
-                Ok(Some(event)) if is_page_load(&event.kind) => {
-                    return PageChange::Loaded(event.kind)
-                }
-                Ok(Some(_)) => still = false,
+            };
+            still &= event.is_none();
+            if event.is_none() && !ended && !last {
+                continue;
             }
-            if let Some(change) = changed(feed.backend().ax_reader(), window, before) {
-                return change;
+            let walk = feed
+                .backend()
+                .ax_reader()
+                .and_then(|reader| read(reader, window));
+            if let Some(now) = walk.as_ref().map(page_of).filter(|now| *now != before.page) {
+                return match before.start {
+                    Start::Loading => PageChange::Unknown,
+                    Start::Idle | Start::Unclear => PageChange::Shown(now),
+                };
             }
-        }
-        // An indicator nobody can read does not prove that nothing loads.
-        let idle = matches!(feed.busy(window), Ok(None));
-        let last = feed
-            .backend()
-            .ax_reader()
-            .and_then(|reader| read(reader, window));
-        match last {
-            Some(walk) if page_of(&walk) != *before => PageChange::Shown(page_of(&walk)),
-            Some(walk) if walk.complete && idle && still => PageChange::Absent,
-            Some(_) | None => PageChange::Unknown,
+            if let Some(event) = event.filter(|event| began && is_page_load(&event.kind)) {
+                return PageChange::Loaded(event.kind);
+            }
+            if last {
+                // An indicator nobody can read does not prove that nothing loads.
+                let whole = walk.is_some_and(|walk| walk.complete);
+                return if whole && still && matches!(indicator, Ok(None)) {
+                    PageChange::Absent
+                } else {
+                    PageChange::Unknown
+                };
+            }
         }
     }
 }

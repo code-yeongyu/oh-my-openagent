@@ -130,15 +130,27 @@ impl Session {
     /// The settle after a delivered send to `window`: it picks the regime from what it saw and
     /// keeps it for the next read and send. A send aimed at no window settles nothing.
     pub(crate) fn settle_after_send(&mut self, window: Option<&str>) -> Option<Settled> {
+        self.settle_after(window, SettleRegime::Unchanged, Picking::AfterInput)
+    }
+
+    /// The settle after a send whose page is already known to have changed.
+    pub(crate) fn settle_after_navigation(&mut self, window: Option<&str>) -> Option<Settled> {
+        let regime = SettleRegime::Navigation;
+        self.settle_after(window, regime, Picking::Fixed(regime))
+    }
+
+    fn settle_after(
+        &mut self,
+        window: Option<&str>,
+        regime: SettleRegime,
+        picking: Picking,
+    ) -> Option<Settled> {
         let window = window?;
-        let bounds = Bounds::from(SettleRegime::Unchanged.numbers());
+        let bounds = Bounds::from(regime.numbers());
         let Some(mut feed) = feed(self.backend.as_mut(), &mut self.funnel.control) else {
-            return Some(Settled::unsupported(
-                SettleRegime::Unchanged,
-                bounds.quiet_ms,
-            ));
+            return Some(Settled::unsupported(regime, bounds.quiet_ms));
         };
-        let settled = quiet_window(&mut feed, window, bounds, Picking::AfterInput);
+        let settled = quiet_window(&mut feed, window, bounds, picking);
         drop(feed);
         if settled.outcome != SettleOutcome::Unsupported {
             self.settle.regime = settled.regime;

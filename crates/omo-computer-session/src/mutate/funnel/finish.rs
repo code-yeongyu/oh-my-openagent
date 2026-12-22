@@ -9,6 +9,7 @@ use omo_computer_core::results::ExecReply;
 use serde_json::json;
 
 use super::super::act::Act;
+use super::super::page::PageChange;
 use super::super::record::target_id;
 use super::super::report::Sent;
 use super::super::Stamps;
@@ -54,9 +55,25 @@ impl Session {
             Some(Stop::Refused(refusal)) if refusal.code == EngineCode::AxUnconfirmed
         );
         let read_back = object && unanswered && matches!(mutation.act, Some(Act::SetValue { .. }));
-        let settled = (object && (outcome.stop.is_none() && count > 0 || read_back))
-            .then(|| self.settle_after_send(target))
-            .flatten();
+        let delivered = outcome.stop.is_none() && count > 0;
+        // The page is watched from the key on; a settle before it would hide when a load began.
+        let turned = match (page.filter(|_| delivered), target) {
+            (Some(before), Some(window)) => {
+                let change = self.page_after(window, &before);
+                Some((before.page, change))
+            }
+            (Some(_) | None, _) => None,
+        };
+        let settled = if !object || !(delivered || read_back) {
+            None
+        } else if matches!(
+            turned,
+            Some((_, PageChange::Shown(_) | PageChange::Loaded(_)))
+        ) {
+            self.settle_after_navigation(target)
+        } else {
+            self.settle_after_send(target)
+        };
         let paused = if object { admission.paused } else { Vec::new() };
         let session = object.then(|| sample(self.backend.as_ref()));
         match outcome.stop {
@@ -101,7 +118,7 @@ impl Session {
                 let proof = self.prove(
                     (mutation.method, target),
                     mutation.act.as_ref(),
-                    page.as_ref(),
+                    turned.as_ref(),
                     settled.as_ref(),
                     !unanswered,
                 );

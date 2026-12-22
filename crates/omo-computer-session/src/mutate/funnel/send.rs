@@ -49,7 +49,7 @@ impl Session {
         if let (ReportMode::Object, Some(window)) =
             (call.report_mode, target_id(&call.mutation.call.target))
         {
-            call.page = self.page_before(&call.mutation.events, window);
+            call.page = self.page_before(&call.mutation.events, window, call.waited);
         }
         // Time passes between the first gate and here (the busy wait, another holder of the
         // interaction lock, a takeover wait): the last pass runs the gate again under the lock,

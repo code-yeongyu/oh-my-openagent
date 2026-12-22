@@ -3,6 +3,7 @@ use super::{cell::object, params, wire, Run, SCENARIO};
 use crate::Session;
 use omo_computer_backend_fake::Persona;
 use omo_computer_core::report::{ActionReport, Delivery, Effect, EvidenceKind};
+use omo_computer_core::settle_profile::SettleRegime;
 use serde_json::{json, Value};
 
 /// A window with an address field that holds the focus, a page, and a field inside the page.
@@ -64,16 +65,86 @@ fn a_page_that_changed_is_observed_and_the_cell_goes_on() {
             read.baseline().expect("the page").contains("Old page"),
             "{load}"
         );
+        let settle = report.settle().expect("a settle");
+        assert_eq!(settle.regime, Some(SettleRegime::Navigation), "{load}");
         assert!(report.cell_stop().is_none());
         assert!(!blocked(&mut session), "{load}");
     }
 }
 
+/// A title that changes by itself reads like a new page. The report says what changed and claims
+/// no more than that it saw it, for the key and for text that ends with a Return.
 #[test]
-fn a_load_of_the_same_page_is_observed_by_its_event() {
+fn a_title_that_changes_by_itself_is_observed_and_never_confirmed() {
+    let mut counter = browser(json!([]));
+    let mut later = counter["ax"]["101"].clone();
+    later["children"][1]["title"] = json!("(1) Old page");
+    counter["ax_versions"] = json!({ "101": [later] });
+    for typed in [false, true] {
+        let run = Run::new();
+        let mut session = opened(&run, &counter);
+        let report = if typed {
+            let text = json!({ "target": "101", "text": "example.org\n" });
+            let sent = session.type_text(params(text)).expect("sent");
+            sent.0.expect("report")
+        } else {
+            press(&mut session, "enter")
+        };
+        assert_eq!(report.effect(), Effect::Observed, "typed: {typed}");
+        assert_eq!(
+            report.disposition().delivery(),
+            Delivery::DeliveredUnverified,
+            "typed: {typed}"
+        );
+        let [read] = report.evidence() else {
+            panic!("one read: {report:?}")
+        };
+        assert!(!read.is_receipt() && read.intended().is_none());
+        assert!(read.value().expect("now").ends_with("(1) Old page"));
+        assert!(read.baseline().expect("before").ends_with("| Old page"));
+    }
+}
+
+/// Nothing tells these loads from one the Return started, so they do not prove it did anything.
+#[test]
+fn a_load_the_return_may_not_have_started_proves_nothing() {
+    let event = |t_ms: u64| json!({ "t_ms": t_ms, "window": "101", "kind": "AXLoadComplete" });
+    let busy = |t_ms: u64, busy: bool| json!({ "t_ms": t_ms, "window": "101", "busy": busy, "indicator": "spinner" });
+    let reload = json!([{ "after_ms": 300, "event": "AXLoadComplete", "indicator": "spinner" }]);
+    // A frame, or a page that was loading without an indicator.
+    let mut unannounced = browser(json!([]));
+    unannounced["ax_notification_timeline"] = json!([event(900)]);
+    // The page was loading when the call came, and the send waited for its indicator.
+    let mut waited = browser(reload.clone());
+    waited["busy_timeline"] = json!([busy(0, true), busy(200, false)]);
+    // A load ended right before the send; its frames may still come.
+    let mut just_loaded = browser(reload);
+    just_loaded["ax_notification_timeline"] = json!([event(0)]);
+    // The indicator came up between the gate and the key: even a new title may be that load's.
+    let mut loading = browser(json!([{ "after_ms": 300, "title": "New page" }]));
+    loading["ax_node_count"] = json!({ "101": 1000 });
+    loading["busy_timeline"] = json!([busy(5, true), busy(250, false)]);
+    for (name, scenario) in [
+        ("unannounced", unannounced),
+        ("waited", waited),
+        ("just loaded", just_loaded),
+        ("loading", loading),
+    ] {
+        let run = Run::new();
+        let mut session = opened(&run, &scenario);
+        let report = press(&mut session, "enter");
+        assert_eq!(report.effect(), Effect::Unverifiable, "{name}: {report:?}");
+        assert_eq!(report.disposition().delivery(), Delivery::Unknown, "{name}");
+        assert!(report.cell_stop().is_some(), "{name}");
+    }
+}
+
+#[test]
+fn a_reload_that_began_after_the_return_is_observed_by_its_event() {
     for after_ms in [100, 1500] {
         let run = Run::new();
-        let load = json!([{ "after_ms": after_ms, "event": "AXLoadComplete" }]);
+        let load =
+            json!([{ "after_ms": after_ms, "event": "AXLoadComplete", "indicator": "spinner" }]);
         let report = press(&mut opened(&run, &browser(load)), "enter");
         assert_eq!(report.effect(), Effect::Observed, "{after_ms}");
         assert_eq!(report.evidence()[0].kind(), EvidenceKind::AxNotification);
@@ -98,6 +169,7 @@ fn a_page_nobody_can_tell_about_is_unknown_and_stops_the_cell() {
     let moved = browser(json!([{ "after_ms": 100, "event": "AXValueChanged" }]));
     let moved_late = browser(json!([{ "after_ms": 1500, "event": "AXValueChanged" }]));
     // The indicator shows up without an event, once the settle is over.
+    let came_and_went = browser(json!([{ "after_ms": 300, "indicator": "spinner" }]));
     let mut loading_late = browser(json!([]));
     loading_late["busy_timeline"] =
         json!([{ "t_ms": 1200, "window": "101", "busy": true, "indicator": "spinner" }]);
@@ -113,6 +185,7 @@ fn a_page_nobody_can_tell_about_is_unknown_and_stops_the_cell() {
         ("moved late", moved_late),
         ("loading", loading),
         ("loading late", loading_late),
+        ("came and went", came_and_went),
         ("closed", closed),
     ] {
         let run = Run::new();

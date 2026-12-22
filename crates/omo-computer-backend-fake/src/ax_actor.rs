@@ -8,7 +8,7 @@ use omo_computer_core::error::{EngineCode, Reason};
 use crate::ax_reader::{current_mut, locate};
 use crate::backend::FakeBackend;
 use crate::method::FakeMethod;
-use crate::scenario::{AxNotification, FakeAxNode, OnSet, PageLoad};
+use crate::scenario::{AxNotification, BusyMark, FakeAxNode, OnSet, PageLoad};
 use crate::sink::quoted;
 use crate::state::{CallOutcome, FakeState};
 
@@ -139,6 +139,15 @@ impl FakeState {
                 closes: false,
             };
             timeline.insert(later.max(self.ax_event_pos), event);
+        }
+        if let Some(indicator) = &load.indicator {
+            let marks = [(now_ms, true), (at_ms, false)].map(|(at, busy)| BusyMark {
+                t_ms: at.saturating_sub(self.start_ms),
+                window: window.clone(),
+                busy,
+                indicator: Some(indicator.clone()),
+            });
+            self.scenario.busy_timeline.extend(marks);
         }
         self.page_loads.push((at_ms, window, load));
     }
