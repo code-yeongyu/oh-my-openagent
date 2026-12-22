@@ -76,9 +76,17 @@ impl Supervisor {
         self.marker.as_ref()
     }
 
+    /// A last look at the armed listener before anything that replaces it touches the backend: a
+    /// new listener or chord may clear a press that nobody has read yet.
+    pub fn hear(&mut self, holds: &mut dyn Holds) {
+        if self.slot.heard_a_press() {
+            self.stop(SuspendReason::Hotkey, holds);
+        }
+    }
+
     /// `stopPath.start`: arms (or re-arms a parked) listener. `deaf_reason` is the
     /// backend's declared cause for when the listener reports it cannot hear. The listener it
-    /// replaces is polled last, so a press nobody had read yet still commits the stop.
+    /// replaces is polled last, so a press since [`Self::hear`] still commits the stop.
     pub fn arm(
         &mut self,
         listener: BackendResult<Box<dyn StopListener>>,

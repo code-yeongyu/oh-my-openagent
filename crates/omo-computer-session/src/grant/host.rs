@@ -282,6 +282,7 @@ impl Session {
     /// Arms the configured chord (R70av), or a deaf listener when it cannot be read or parsed: the
     /// stop path then reads deaf at once, never live or stale.
     pub(crate) fn arm_configured_chord(&mut self) -> omo_computer_core::results::StopPathStatus {
+        self.guard.hear(self.backend.holds().as_mut());
         if let Some(chord) = self.configured_chord() {
             // R70av: the one chord seam; a chord the backend cannot arm reads deaf at once.
             if self.backend.set_stop_chord(Some(&chord)).is_ok() {
