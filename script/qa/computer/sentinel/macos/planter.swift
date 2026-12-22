@@ -18,7 +18,9 @@ final class Planter: NSObject {
     emit(["ctl": "hello", "role": "planter", "pid": Int(getpid()), "window": background.windowNumber, "trusted": AXIsProcessTrusted()])
   }
 
-  func planted(_ plant: String, at: Double = uptimeMs()) { emit(["ctl": "planted", "plant": plant, "t": at]) }
+  func planted(_ plant: String, at: Double = uptimeMs(), _ facts: [String: Any] = [:]) {
+    emit(["ctl": "planted", "plant": plant, "t": at].merging(facts) { own, _ in own })
+  }
   func restored(_ plant: String) { emit(["ctl": "restored", "plant": plant]) }
   func failed(_ plant: String, _ detail: String) { emit(["ctl": "plant_failed", "plant": plant, "detail": detail]) }
 
@@ -51,6 +53,30 @@ final class Planter: NSObject {
     if let now = activeSpaceId(), now != from { return done(true) }
     if uptimeMs() >= deadline { return done(false) }
     after(0.05) { self.waitForSpaceChange(from: from, deadline: deadline, done) }
+  }
+
+  // Reads the display every 50 ms until it sleeps or the deadline passes.
+  func waitForDisplaySleep(deadline: Double, _ done: @escaping (Bool) -> Void) {
+    if displayIsAsleep() { return done(true) }
+    if uptimeMs() >= deadline { return done(false) }
+    after(0.05) { self.waitForDisplaySleep(deadline: deadline, done) }
+  }
+
+  // Switches to the next Space and back. What the display showed is read when the Space has changed.
+  func switchSpace(_ plant: String) {
+    guard let before = activeSpaceId() else { return failed(plant, "active Space id unreadable") }
+    guard (managedSpaceCount() ?? 0) >= 2 else { return failed(plant, "fewer than two Spaces exist") }
+    let postedAt = uptimeMs()
+    guard postControlChord(124) else { return failed(plant, "the console was lost") }
+    waitForSpaceChange(from: before, deadline: uptimeMs() + 2_000) { switched in
+      guard switched else { return self.failed(plant, "Control-Right did not change the active Space within 2 s") }
+      let shown = activeSpaceId()
+      self.planted(plant, at: postedAt, [
+        "origin": String(before), "final": shown.map { String($0) } ?? "unreadable", "displayAsleep": displayIsAsleep(),
+      ])
+      guard self.postControlChord(123) else { return }
+      self.waitForSpaceChange(from: shown ?? before, deadline: uptimeMs() + 2_000) { _ in self.restored(plant) }
+    }
   }
 
   func setFocus(pid: pid_t, identifier: String) -> Bool {
@@ -101,17 +127,11 @@ final class Planter: NSObject {
         self.restored("clipboard")
       }
     case "space":
-      guard let before = activeSpaceId() else { return failed("space", "active Space id unreadable") }
-      guard (managedSpaceCount() ?? 0) >= 2 else { return failed("space", "fewer than two Spaces exist") }
-      let postedAt = uptimeMs()
-      guard postControlChord(124) else { return failed("space", "the console was lost") }
-      waitForSpaceChange(from: before, deadline: uptimeMs() + 2_000) { switched in
-        guard switched else { return self.failed("space", "Control-Right did not change the active Space within 2 s") }
-        self.planted("space", at: postedAt)
-        guard self.postControlChord(123) else { return }
-        self.waitForSpaceChange(from: activeSpaceId() ?? before, deadline: uptimeMs() + 2_000) { _ in
-          self.restored("space")
-        }
+      switchSpace("space")
+    case "hidden-space":
+      waitForDisplaySleep(deadline: uptimeMs() + 5_000) { asleep in
+        guard asleep else { return self.failed("hidden-space", "the display did not go to sleep within 5 s") }
+        self.switchSpace("hidden-space")
       }
     case "alert":
       let panel = NSPanel(

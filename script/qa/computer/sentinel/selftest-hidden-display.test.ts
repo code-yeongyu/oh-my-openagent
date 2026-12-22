@@ -48,6 +48,7 @@ describe("hidden-display Space-change sentinel control", () => {
       finalSpace: "space-2",
       reportedPass: false,
     })
+    expect(result.lines).toContain("SENTINEL_OFF_SPACE control=detected")
     expect(result.exitCode).toBe(0)
   })
 
@@ -64,20 +65,9 @@ describe("hidden-display Space-change sentinel control", () => {
     }
   })
 
-  test("reports a missing hidden-display control without failing today's callers", () => {
-    const result = judgeSelfTest(perfect(), control)
+  test("fails a self-test without its hidden-display control", () => {
+    const result = judgeSelfTest(perfect(), control, undefined)
     expect(result.lines).toContain("SENTINEL_OFF_SPACE control=missing")
-    expect(result.exitCode).toBe(0)
-  })
-
-  test("does not report the control as missing when it is supplied", () => {
-    const result = judgeSelfTest(perfect(), control, {
-      displayVisible: false,
-      originSpace: "space-1",
-      finalSpace: "space-2",
-      reportedPass: false,
-    })
-    expect(result.lines).not.toContain("SENTINEL_OFF_SPACE control=missing")
-    expect(result.exitCode).toBe(0)
+    expect(result.exitCode).toBe(1)
   })
 })

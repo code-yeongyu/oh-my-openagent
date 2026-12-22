@@ -14,6 +14,7 @@ import {
 } from "../selftest-judge.ts"
 import { dialogHits, SIGNALS, type Signal } from "../summary.ts"
 import { withSentinel } from "../with-sentinel.ts"
+import { hiddenSpaceControl } from "./hidden-space.ts"
 import { plant } from "./plants.ts"
 import { type HelperPaths, MacSession, receiptsOf } from "./session.ts"
 
@@ -121,7 +122,8 @@ async function judge(session: MacSession, options: SelfTestOptions): Promise<num
   for (const line of observerFailureLines(session.events)) console.log(line)
   const retries = observerRetryProblems(session.events)
   for (const line of retries) console.log(`SENTINEL_OBSERVER_RETRY ${line}`)
-  const result = judgeSelfTest(trials, control.observed.signals)
+  const hidden = await hiddenSpaceControl(session, options.windowMs)
+  const result = judgeSelfTest(trials, control.observed.signals, hidden)
   for (const line of result.lines) console.log(line)
   if (uncalibrated.length > 0) console.log(`SENTINEL_UNCALIBRATED ${uncalibrated.join(", ")}`)
   return retries.length > 0 || uncalibrated.length > 0 ? 1 : result.exitCode
