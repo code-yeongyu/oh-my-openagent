@@ -228,6 +228,16 @@ fn a_press_the_app_did_not_answer_is_judged_by_the_popup() {
 }
 
 #[test]
+fn an_unrelated_event_does_not_end_the_wait() {
+    let chosen = choose_after(popup(&["Red"], Takes::After(120)), "Red", |fake| {
+        for _ in 0..3 {
+            fake.queue.push_back((0, storm()));
+        }
+    });
+    assert_eq!((chosen.result, chosen.ms), (Ok(ONE), 120));
+}
+
+#[test]
 fn events_that_keep_coming_do_not_extend_the_wait() {
     let chosen = choose_after(popup(&["Red"], Takes::Never), "Red", |fake| {
         fake.read_cost_ms = 10;
