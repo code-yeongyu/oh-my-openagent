@@ -48,7 +48,7 @@ impl Session {
         timeout_ms: u64,
         mut done: impl FnMut(&mut Self, &Observation) -> Result<bool, Unresolved>,
     ) -> Result<WaitOutcome, Unresolved> {
-        let start = feed(self.backend.as_mut()).map(|feed| feed.now_ms());
+        let start = feed(self.backend.as_mut(), &mut self.funnel.control).map(|feed| feed.now_ms());
         let Some(start) = start else {
             return Ok(WaitOutcome::Unsupported);
         };
@@ -58,7 +58,7 @@ impl Session {
             if done(self, &observation)? {
                 return Ok(WaitOutcome::Matched);
             }
-            let Some(mut feed) = feed(self.backend.as_mut()) else {
+            let Some(mut feed) = feed(self.backend.as_mut(), &mut self.funnel.control) else {
                 return Ok(WaitOutcome::Unsupported);
             };
             loop {

@@ -17,6 +17,9 @@ const UNSUPPORTED: Refusal = Refusal::bare(EngineCode::SpaceUnsupported);
 
 pub(crate) struct Lease {
     pub epoch: u64,
+    /// The app of the last call under the lease: what Escape stops.
+    pub app: Option<crate::consent::AppTarget>,
+    pub guard_end: Option<crate::presence::LeaseEnd>,
     original: Origin,
     expected: Origin,
     last_report: u64,
@@ -28,6 +31,8 @@ impl Lease {
     pub(super) fn for_test(original: Origin, expected: Origin) -> Self {
         Self {
             epoch: 0,
+            app: None,
+            guard_end: None,
             original,
             expected,
             last_report: 0,
@@ -61,6 +66,10 @@ impl Control {
                 },
                 SlotRefusal::LockUnavailable => TRANSACTION_FAILED.into(),
             })?;
+        if let Err(refusal) = self.arm_guard(backend) {
+            self.slot.release(&self.token);
+            return Err(refusal.into());
+        }
         let snapshot = backend
             .foreground()
             .ok_or(UNSUPPORTED)
@@ -71,6 +80,7 @@ impl Control {
         }) {
             Ok(origin) => origin,
             Err(error) => {
+                self.disarm_guard();
                 self.slot.release(&self.token);
                 return Err(error.into());
             }
@@ -78,6 +88,8 @@ impl Control {
         self.lease_generation = self.lease_generation.wrapping_add(1);
         self.lease = Some(Lease {
             epoch,
+            app: None,
+            guard_end: None,
             expected: original.clone(),
             original,
             last_report: self.now_ms(),
@@ -94,6 +106,7 @@ impl Control {
         self.preview.discard_pending();
         if let Some(lease) = self.lease.take() {
             self.restoration = lease.restore(backend);
+            self.disarm_guard();
             self.presence.end(why);
             self.slot.release(&self.token);
         }

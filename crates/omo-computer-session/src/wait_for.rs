@@ -242,7 +242,7 @@ impl Session {
         confirm_gone: bool,
         timeout_ms: u64,
     ) -> Result<WaitOutcome, Refusal> {
-        let Some(mut feed) = feed(self.backend.as_mut()) else {
+        let Some(mut feed) = feed(self.backend.as_mut(), &mut self.funnel.control) else {
             return Ok(WaitOutcome::Unsupported);
         };
         let deadline = feed.now_ms().saturating_add(timeout_ms);
@@ -278,7 +278,7 @@ impl Session {
         title: Option<&str>,
         timeout_ms: u64,
     ) -> Result<(WaitOutcome, Option<NotificationFingerprint>), Refusal> {
-        let Some(mut feed) = feed(self.backend.as_mut()) else {
+        let Some(mut feed) = feed(self.backend.as_mut(), &mut self.funnel.control) else {
             return Ok((WaitOutcome::Unsupported, None));
         };
         let present = feed.notifications()?;
