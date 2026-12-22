@@ -1,8 +1,5 @@
 import { getPostCommitHookScript } from "../sync/mirror"
 import { MEMORY_FRONTMATTER_KEYS } from "./frontmatter-keys"
-import { SECRET_SCAN_LINES } from "./hooks-secret-patterns"
-
-export { HOOK_SECRET_PATTERNS } from "./hooks-secret-patterns"
 
 /**
  * Git hook scripts installed into memory repositories, kept as data so the
@@ -12,36 +9,80 @@ export { HOOK_SECRET_PATTERNS } from "./hooks-secret-patterns"
  * deviations: the scripts are POSIX sh (letta used bash-only constructs such
  * as herestrings, `echo -e` and `$'\t'`, which break under dash on Linux), and
  * the mirror remote is read from the `omo.*` git config namespace.
- */
-
-/**
- * Pre-commit validator for staged memory markdown.
  *
- * Rules (letta parity plus the strict-YAML contract shared with the skill loader):
- * - Scope is `.md` under `system/`, `reference/` or `people/`, plus
- *   `skills/<name>/SKILL.md`, with an optional legacy `memory/` prefix. Root
- *   markdown is intentionally NOT validated.
- * - Frontmatter is required, must open and close with `---`.
- * - `description` is required and must be a non-empty single line.
- * - Every value must be a quoted scalar or a plain scalar that strict YAML
- *   reads verbatim: no `: `, no ` #`, no trailing `:`, no leading indicator.
- * - Known keys are `description`, `read_only`, the legacy `limit`, the
- *   people-record keys `kind` and `aliases`, the claim receipt `provenance`,
- *   and `expires` (#11450); any other key fails the commit.
- *   SKILL.md may carry any additional key (`name`, `version`, `deprecated`).
- * - `read_only` is protected: it cannot be added, changed or removed by the
- *   agent, and a file that is `read_only: true` in HEAD cannot be modified.
- * - Skills must be folders: `skills/<name>/SKILL.md`. Flat `skills/<name>.md`
- *   is rejected.
- * - If git cannot inspect the staged index (missing repo, bad GIT_DIR,
- *   unreadable index), refuse the commit with an honest message instead of
- *   leaking `git diff --no-index` usage or passing silently (#17638).
+ * POSIX-ERE copies of the TypeScript secret pattern classes in `sync/redact.ts`, kept in the
+ * SAME ORDER. ERE cannot look ahead, so the reference-value exclusion of sync/redact.ts runs
+ * as a second stage via `grep -o` + `grep -v -i`.
  */
-// Notes kept outside the shell literal so they stay out of shipped bundles:
-// - `provenance` (#10488) is always a quoted JSON string; `expires` (#11450) is parsed leniently.
-// - `check_keys` runs in a pipeline subshell and prints one error line per offending key.
-// - Deviation from letta: block scalars (`>` or `|`) in `description` are rejected.
-// - Secret screening reads blobs by object id from `--raw` so file names are never evaluated.
+const VALUE_TAIL = `[^]"'<>,})[:space:]]`
+const BALANCED_REFERENCE = "(\\$\\{[A-Za-z_][A-Za-z0-9_]*\\}|\\{\\{[^}]*\\}\\}|\\[[A-Za-z]+\\])"
+const VALUE = `([^[:space:]]${BALANCED_REFERENCE}?|${BALANCED_REFERENCE})${VALUE_TAIL}{0,255}`
+const REFERENCE_TOKEN =
+  "(process\\.env\\.[A-Za-z_][A-Za-z0-9_]*|os\\.environ(\\.get\\(|\\[)?|env\\.[A-Za-z_][A-Za-z0-9_]*|" +
+  "\\$\\{[A-Za-z_][A-Za-z0-9_]*\\}|\\$[A-Za-z_][A-Za-z0-9_]*|\\{\\{[^}]*\\}\\}|\\[(redacted|filtered)\\]|(redacted|filtered)|" +
+  "(bearer|changeme|placeholder|example|none|null|undefined|true|false))"
+const QUOTED_REFERENCE = `["']?${REFERENCE_TOKEN}$`
+const MATCH_START = "^[^A-Za-z0-9_]?"
+
+/** Letters of `word` in either case, each optionally separated by whitespace, as split_credential_assignment reads keys. */
+const spacedKey = (word: string): string =>
+  [...word].map((letter) => `[${letter.toUpperCase()}${letter}]`).join("[[:space:]]*")
+
+const SPLIT_KEY = [
+  spacedKey("authorization"),
+  `${spacedKey("passw")}[[:space:]]*(${spacedKey("or")}[[:space:]]*)?[Dd]`,
+  spacedKey("secret"),
+  spacedKey("token"),
+  `${spacedKey("api")}[[:space:]]*[-_]?[[:space:]]*${spacedKey("key")}`,
+].join("|")
+
+export const HOOK_SECRET_PATTERNS: ReadonlyArray<{
+  readonly class: string
+  readonly ere: string
+  readonly exclude?: string
+}> = [
+  { class: "aws_access_key", ere: "(^|[^A-Za-z0-9_])AKIA[0-9A-Z]{16}([^A-Za-z0-9_]|$)" },
+  {
+    class: "credential_assignment",
+    ere: `(^|[^A-Za-z0-9_])([Bb][Ee][Aa][Rr][Ee][Rr]|[Tt][Oo][Kk][Ee][Nn]|[Aa][Pp][Ii][-_]?[Kk][Ee][Yy]|[Ss][Ee][Cc][Rr][Ee][Tt]|[Pp][Aa][Ss][Ss][Ww][Oo][Rr][Dd]|[Pp][Aa][Ss][Ss][Ww][Dd]|[Pp][Ww][Dd])["']?[[:space:]]*[=:][[:space:]]*${VALUE}`,
+    exclude: `${MATCH_START}[A-Za-z_-]+["']?[[:space:]]*[=:][[:space:]]*${QUOTED_REFERENCE}`,
+  },
+  {
+    class: "authorization_header",
+    ere: `(^|[^A-Za-z0-9_])[Aa][Uu][Tt][Hh][Oo][Rr][Ii][Zz][Aa][Tt][Ii][Oo][Nn][[:space:]]*:[[:space:]]*[Bb][Ee][Aa][Rr][Ee][Rr][[:space:]]+${VALUE}`,
+    // TS stops the Bearer value at a quote, bracket or comma, so a value starting with one is never a hit there either.
+    exclude: `${MATCH_START}authorization[[:space:]]*:[[:space:]]*bearer[[:space:]]+([]"'<>,})]|${REFERENCE_TOKEN}$)`,
+  },
+  { class: "openai_key", ere: "(^|[^A-Za-z0-9_])sk-(proj-)?[-_A-Za-z0-9]+([^A-Za-z0-9_-]|$)" },
+  {
+    class: "vendor_token",
+    ere: "(^|[^A-Za-z0-9_])(ghp|github_pat|glpat|xox[baprs])[-_][-_A-Za-z0-9]+([^A-Za-z0-9_-]|$)",
+  },
+  {
+    // No leading boundary (client_secret=...), so like the TypeScript class it needs six value characters.
+    class: "split_credential_assignment",
+    ere: `(${SPLIT_KEY})[[:space:]]*[=:][[:space:]]*${VALUE}`,
+    exclude: `^[A-Za-z_[:space:]-]+[=:][[:space:]]*(${QUOTED_REFERENCE}|[^[:space:]]{1,5}$)`,
+  },
+]
+
+/** `expression` as one single-quoted sh word: each `'` it holds closes the quote, adds `\'` and reopens it. */
+const shellWord = (expression: string): string => `'${expression.replaceAll("'", "'\\''")}'`
+
+const SECRET_SCAN_LINES: string = HOOK_SECRET_PATTERNS.map(({ class: patternClass, ere, exclude }) =>
+  [
+    exclude === undefined
+      ? `      if printf '%s' "$blob" | grep -E -q -e ${shellWord(ere)}; then`
+      : `      if printf '%s' "$blob" | grep -E -o -e ${shellWord(ere)} | grep -E -v -i -e ${shellWord(exclude)} | grep -q .; then`,
+    `        printf 'memory pre-commit: %s contains secret-like content (${patternClass})\\n' "$p"`,
+    "      fi",
+  ].join("\n"),
+).join("\n")
+
+// Pre-commit validator for staged memory markdown. Notes kept outside the shell literal so they stay
+// out of shipped bundles: `provenance` (#10488) is a quoted JSON string, `expires` (#11450) parses
+// leniently, block scalars (`>`/`|`) in `description` are rejected, secret screening reads blobs by
+// object id from `--raw`, and an unreadable repo/index refuses the commit with an honest message (#17638).
 export const PRE_COMMIT_HOOK_SCRIPT = `#!/bin/sh
 # Validate frontmatter in staged memory .md files.
 # Installed by omo memory-core. Do not edit by hand - regenerated on startup.
@@ -211,19 +252,5 @@ fi
 exit 0
 `
 
-/**
- * Post-commit mirror push to an optional user-owned remote.
- *
- * The remote URL is read from the repo-local git config key
- * `omo.memoryRepository.url` (letta used `letta.*`). The hook no-ops when the
- * key is unset, when HEAD is detached, or when the commit landed on a branch
- * other than `main` - reflection worktrees commit on temporary branches and
- * must not mirror. Push output is appended to `.git/memory-repository-push.log`
- * and failures never block the commit.
- *
- * The push is backgrounded so commits never wait on the network. Setting
- * `OMO_MEMORY_PUSH_SYNC=1` runs it in the foreground, which tests use to keep
- * assertions deterministic.
- */
 // Single source of truth: sync/mirror owns this script (task-16).
 export const POST_COMMIT_HOOK_SCRIPT: string = getPostCommitHookScript()
