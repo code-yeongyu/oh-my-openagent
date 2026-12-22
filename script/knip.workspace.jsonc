@@ -85,6 +85,7 @@
         // run by path as the computer-use v3 corpus replay driver
         "script/qa/computer/replay.ts",
         "script/qa/computer/sentinel/sentinel.ts",
+        "script/qa/computer/windows.ts",
         // run by path as the dependency-audit CLIs (script/qa/dependency-audit/README.md)
         "script/qa/dependency-audit-capture.ts",
         "script/qa/dependency-audit-compare.ts",

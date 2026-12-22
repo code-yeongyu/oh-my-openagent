@@ -9,7 +9,7 @@ on:
         required: true
         default: false
       run_placement_reader:
-        description: Run the isolated owned-HWND placement reader probe on windows-latest only
+        description: Run the isolated owned-HWND placement reader probe on x64 and ARM64
         type: boolean
         required: true
         default: false
@@ -33,6 +33,11 @@ on:
         type: boolean
         required: true
         default: false
+      run_live_set:
+        description: Run every live leg on x64 and ARM64 and print one SET line per runner
+        type: boolean
+        required: true
+        default: false
       run_engine_selftest:
         description: Run the engine's self-check and crate tests as native builds on x64 and ARM64
         type: boolean
@@ -41,6 +46,12 @@ on:
 
 permissions:
   contents: read
+
+env:
+  GIT_HTTP_LOW_SPEED_LIMIT: "1000"
+  GIT_HTTP_LOW_SPEED_TIME: "60"
+  npm_config_fetch_timeout: "60000"
+  npm_config_fetch_retries: "3"
 
 jobs:
   lease:
@@ -162,9 +173,20 @@ jobs:
           echo 'Review runner summaries and available artifacts. A match checks drift only.' >> "$GITHUB_STEP_SUMMARY"
 
   placement-reader:
-    if: inputs.run_placement_reader
-    runs-on: windows-latest
+    if: inputs.run_placement_reader || inputs.run_live_set
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - runner: windows-latest
+            target: x86_64-pc-windows-msvc
+          - runner: windows-11-arm
+            target: aarch64-pc-windows-msvc
+    runs-on: ${{ matrix.runner }}
     timeout-minutes: 15
+    env:
+      TARGET: ${{ matrix.target }}
+      LIVE_RUNNER: ${{ matrix.runner }}
     steps:
       - uses: actions/checkout@v7
         with:
@@ -175,18 +197,22 @@ jobs:
           set -euo pipefail
           toolchain=$(sed -n 's/^channel *= *"\(.*\)"/\1/p' rust-toolchain.toml)
           rustup toolchain install "$toolchain" --profile minimal
-          rustup target add x86_64-pc-windows-msvc
+          rustup target add "$TARGET"
       - name: Owned HWND placement reader probe
         shell: bash
         run: |
           set -euo pipefail
-          log="$RUNNER_TEMP/placement-reader.log"
-          cargo test -p omo-computer-backend-win32 --test placement_reader_live \
-            --target x86_64-pc-windows-msvc --locked -- \
-            --ignored --exact owned_fixture_current_and_unavailable_are_classified_without_foreground_changes \
-            --nocapture 2>&1 | tee "$log"
-          ./script/qa/computer/pool/windows-placement-reader-guard.sh "$log" \
-            owned_fixture_current_and_unavailable_are_classified_without_foreground_changes
+          args=(test -p omo-computer-backend-win32 --test placement_reader_live --target "$TARGET" --locked)
+          cargo "${args[@]}" --no-run
+          ./script/qa/computer/pool/windows-live-leg.sh virtual-desktop owned_fixture_current_and_unavailable_are_classified_without_foreground_changes \
+            cargo "${args[@]}" -- --ignored --exact owned_fixture_current_and_unavailable_are_classified_without_foreground_changes --nocapture --test-threads=2
+      - name: Retain the leg records
+        if: ${{ !cancelled() }}
+        uses: actions/upload-artifact@v7
+        with:
+          name: windows-live-placement-reader-${{ matrix.runner }}
+          path: ${{ runner.temp }}/windows-live
+          if-no-files-found: warn
       - name: Write job summary
         if: always()
         shell: bash
@@ -200,7 +226,7 @@ jobs:
         run: GITHUB_STEP_SUMMARY="$GITHUB_STEP_SUMMARY" bash .github/scripts/write-job-summary.sh
 
   input-guard:
-    if: inputs.run_input_guard
+    if: inputs.run_input_guard || inputs.run_live_set
     strategy:
       fail-fast: false
       matrix:
@@ -213,6 +239,7 @@ jobs:
     timeout-minutes: 20
     env:
       TARGET: ${{ matrix.target }}
+      LIVE_RUNNER: ${{ matrix.runner }}
     steps:
       - uses: actions/checkout@v7
         with:
@@ -235,21 +262,26 @@ jobs:
         id: probe
         shell: bash
         run: |
-          set +e -uo pipefail
+          set -euo pipefail
+          args=(test -p omo-computer-backend-win32 --lib --target "$TARGET" --locked)
           failed=0
-          for leg in \
-            a_second_process_key_is_dropped_and_ends_the_lease \
-            a_second_process_pointer_move_yields_only_with_the_mouse_hook \
-            an_escape_gives_the_desktop_back_while_the_session_is_busy \
-            a_dead_or_suspended_hook_thread_gives_the_input_back_and_ends_the_lease \
-            a_killed_or_suspended_guard_process_gives_the_input_back; do
-            log="$RUNNER_TEMP/input-guard-$leg.log"
-            test="guard::os::live_tests::$leg"
-            cargo test -p omo-computer-backend-win32 --lib --target "$TARGET" --locked -- \
-              --ignored --exact "$test" --nocapture 2>&1 | tee "$log"
-            ./script/qa/computer/pool/windows-placement-reader-guard.sh "$log" "$test" || failed=1
-          done
+          run_leg() {
+            ./script/qa/computer/pool/windows-live-leg.sh "$1" "guard::os::live_tests::$2" \
+              cargo "${args[@]}" -- --ignored --exact "guard::os::live_tests::$2" --nocapture --test-threads=2 || failed=1
+          }
+          run_leg guard-key a_second_process_key_is_dropped_and_ends_the_lease
+          run_leg guard-pointer a_second_process_pointer_move_yields_only_with_the_mouse_hook
+          run_leg guard-escape an_escape_gives_the_desktop_back_while_the_session_is_busy
+          run_leg guard-thread a_dead_or_suspended_hook_thread_gives_the_input_back_and_ends_the_lease
+          run_leg guard-process a_killed_or_suspended_guard_process_gives_the_input_back
           exit "$failed"
+      - name: Retain the leg records
+        if: ${{ !cancelled() }}
+        uses: actions/upload-artifact@v7
+        with:
+          name: windows-live-input-guard-${{ matrix.runner }}
+          path: ${{ runner.temp }}/windows-live
+          if-no-files-found: warn
       - name: Write job summary
         if: always()
         shell: bash
@@ -258,12 +290,12 @@ jobs:
         run: |
           {
             echo "### Windows lease input guard: ${{ matrix.runner }} ($RESULT)"
-            cat "$RUNNER_TEMP"/input-guard-*.log 2>/dev/null | grep -E '^LEG |UNMEASURED' | sed 's/^/- /' \
+            cat "$RUNNER_TEMP"/windows-live/*.log 2>/dev/null | grep -E '^LEG |UNMEASURED' | sed 's/^/- /' \
               || echo 'UNMEASURED: the legs printed no row.'
           } >> "$GITHUB_STEP_SUMMARY"
 
   capture:
-    if: inputs.run_capture
+    if: inputs.run_capture || inputs.run_live_set
     strategy:
       fail-fast: false
       matrix:
@@ -276,7 +308,7 @@ jobs:
     timeout-minutes: 20
     env:
       TARGET: ${{ matrix.target }}
-      GUARD: ./script/qa/computer/pool/windows-placement-reader-guard.sh
+      LIVE_RUNNER: ${{ matrix.runner }}
     steps:
       - uses: actions/checkout@v7
         with:
@@ -302,46 +334,25 @@ jobs:
           legs=$(jq -r 'select(.target.name? == "capture_live") | .executable // empty' "$RUNNER_TEMP/build.jsonl")
           cp "$legs" "$RUNNER_TEMP/capture-live.exe"
       # A single test prints its name after its rows only when libtest runs more than one thread.
-      - name: capture-marker-pixels
+      - name: Legs in the interactive session
         shell: bash
         run: |
-          set -euo pipefail
-          log="$RUNNER_TEMP/capture-marker-pixels.log"
-          "$RUNNER_TEMP/capture-live.exe" --ignored --exact capture_marker_pixels \
-            --nocapture --test-threads=2 2>&1 | tee "$log"
-          "$GUARD" "$log" capture_marker_pixels
-      # A scheduled task of the SYSTEM account runs in Session 0.
-      - name: Run capture-session0-refused as SYSTEM
-        if: ${{ !cancelled() && steps.build.outcome == 'success' }}
-        shell: powershell
-        run: |
-          $ErrorActionPreference = 'Stop'
-          $log = Join-Path $env:RUNNER_TEMP 'capture-session0-refused.log'
-          $script = Join-Path $env:RUNNER_TEMP 'session0.cmd'
-          Set-Content -Encoding ascii $script @(
-            '@echo off'
-            "`"$env:RUNNER_TEMP\capture-live.exe`" --ignored --exact capture_session0_refused --nocapture --test-threads=2 > `"$log`" 2>&1"
-            "echo done > `"$env:RUNNER_TEMP\session0.done`""
-          )
-          $watcher = New-Object IO.FileSystemWatcher $env:RUNNER_TEMP, 'session0.done'
-          Register-ObjectEvent $watcher Created -SourceIdentifier session0
-          $watcher.EnableRaisingEvents = $true
-          $action = New-ScheduledTaskAction -Execute 'cmd.exe' -Argument "/c `"$script`""
-          Register-ScheduledTask -TaskName omo-capture-session0 -Action $action -User 'NT AUTHORITY\SYSTEM' | Out-Null
-          try {
-            Start-ScheduledTask -TaskName omo-capture-session0
-            if ($null -eq (Wait-Event -SourceIdentifier session0 -Timeout 300)) { throw 'the Session 0 task did not finish' }
-          } finally {
-            Unregister-ScheduledTask -TaskName omo-capture-session0 -Confirm:$false
-          }
-      - name: capture-session0-refused
+          ./script/qa/computer/pool/windows-live-leg.sh capture-marker-pixels capture_marker_pixels \
+            "$RUNNER_TEMP/capture-live.exe" --ignored --exact capture_marker_pixels --nocapture --test-threads=2
+      - name: Legs in Session 0
         if: ${{ !cancelled() && steps.build.outcome == 'success' }}
         shell: bash
         run: |
-          set -euo pipefail
-          log="$RUNNER_TEMP/capture-session0-refused.log"
-          cat "$log"
-          "$GUARD" "$log" capture_session0_refused
+          ./script/qa/computer/pool/windows-live-leg.sh capture-session0-refused capture_session0_refused \
+            powershell -NoProfile -ExecutionPolicy Bypass -File ./script/qa/computer/pool/windows-session0.ps1 \
+            -Program "$RUNNER_TEMP/capture-live.exe" -Test capture_session0_refused
+      - name: Retain the leg records
+        if: ${{ !cancelled() }}
+        uses: actions/upload-artifact@v7
+        with:
+          name: windows-live-capture-${{ matrix.runner }}
+          path: ${{ runner.temp }}/windows-live
+          if-no-files-found: warn
       - name: Write job summary
         if: always()
         shell: bash
@@ -349,12 +360,12 @@ jobs:
           {
             echo "### Windows capture legs on ${{ matrix.runner }} at $GITHUB_SHA: ${{ job.status }}"
             for leg in capture-marker-pixels capture-session0-refused; do
-              grep -h "^LEG $leg " "$RUNNER_TEMP/$leg.log" | sed 's/^/- /' || echo "- UNMEASURED: $leg printed no row"
+              grep -h "^LEG $leg " "$RUNNER_TEMP/windows-live/$leg.log" | sed 's/^/- /' || echo "- UNMEASURED: $leg printed no row"
             done
           } >>"$GITHUB_STEP_SUMMARY"
 
   foreground:
-    if: inputs.run_foreground
+    if: inputs.run_foreground || inputs.run_live_set
     strategy:
       fail-fast: false
       matrix:
@@ -367,6 +378,7 @@ jobs:
     timeout-minutes: 20
     env:
       TARGET: ${{ matrix.target }}
+      LIVE_RUNNER: ${{ matrix.runner }}
     steps:
       - uses: actions/checkout@v7
         with:
@@ -385,19 +397,29 @@ jobs:
       - name: Pure lease tests on Windows
         shell: bash
         run: cargo test -p omo-computer-backend-win32 --lib --target "$TARGET" --locked foreground
-      - name: Leased press and desktop visit
+      - name: Leased press, leased cells and desktop visit
         id: probe
         shell: bash
         run: |
-          set +e -uo pipefail
+          set -euo pipefail
+          args=(test -p omo-computer-backend-win32 --test lease_live --target "$TARGET" --locked)
+          cargo "${args[@]}" --no-run
           failed=0
-          for test in a_leased_press_lands_and_the_desktop_comes_back a_lease_visits_another_desktop_and_comes_back; do
-            log="$RUNNER_TEMP/$test.log"
-            cargo test -p omo-computer-backend-win32 --test lease_live --target "$TARGET" --locked -- \
-              --ignored --exact "$test" --nocapture 2>&1 | tee "$log"
-            ./script/qa/computer/pool/windows-placement-reader-guard.sh "$log" "$test" || failed=1
-          done
+          run_leg() {
+            ./script/qa/computer/pool/windows-live-leg.sh "$1" "$2" \
+              cargo "${args[@]}" -- --ignored --exact "$2" --nocapture --test-threads=2 || failed=1
+          }
+          run_leg lease-press a_leased_press_lands_and_the_desktop_comes_back
+          run_leg lease-cells cells::leased_cells_leave_the_desktop_as_it_was
+          run_leg lease-desktop a_lease_visits_another_desktop_and_comes_back
           exit "$failed"
+      - name: Retain the leg records
+        if: ${{ !cancelled() }}
+        uses: actions/upload-artifact@v7
+        with:
+          name: windows-live-foreground-${{ matrix.runner }}
+          path: ${{ runner.temp }}/windows-live
+          if-no-files-found: warn
       - name: Write job summary
         if: always()
         shell: bash
@@ -406,12 +428,12 @@ jobs:
         run: |
           {
             echo "### Windows foreground lease: ${{ matrix.runner }} ($RESULT)"
-            cat "$RUNNER_TEMP"/a_lease*.log 2>/dev/null | grep -E '^LEG |UNMEASURED' | sed 's/^/- /' \
+            cat "$RUNNER_TEMP"/windows-live/*.log 2>/dev/null | grep -E '^(LEG|CELL) |UNMEASURED' | sed 's/^/- /' \
               || echo 'UNMEASURED: the probe printed no row.'
           } >> "$GITHUB_STEP_SUMMARY"
 
   presence:
-    if: inputs.run_presence
+    if: inputs.run_presence || inputs.run_live_set
     strategy:
       fail-fast: false
       matrix:
@@ -426,7 +448,7 @@ jobs:
       - uses: actions/checkout@v7
         with:
           persist-credentials: false
-      - uses: actions/setup-dotnet@v5
+      - uses: actions/setup-dotnet@0f4a354dd5547a28c70b7853dbd95d5b67886e73 # v6.1.0
         with:
           dotnet-version: "8.0.x"
       - name: Setup Rust
@@ -450,14 +472,21 @@ jobs:
         shell: bash
         env:
           TARGET: ${{ matrix.target }}
-          TEST: the_lease_border_is_left_out_of_monitor_frames_and_lets_clicks_through
+          LIVE_RUNNER: ${{ matrix.runner }}
         run: |
           set -euo pipefail
           export OMO_WGC_TOOL="$RUNNER_TEMP/wgc/omo-hwl-wgc.exe"
-          log="$RUNNER_TEMP/presence.log"
-          cargo test -p omo-computer-backend-win32 --test presence_live --target "$TARGET" --locked -- \
-            --ignored --exact "$TEST" --nocapture 2>&1 | tee "$log"
-          ./script/qa/computer/pool/windows-placement-reader-guard.sh "$log" "$TEST"
+          args=(test -p omo-computer-backend-win32 --test presence_live --target "$TARGET" --locked)
+          cargo "${args[@]}" --no-run
+          ./script/qa/computer/pool/windows-live-leg.sh presence the_lease_border_is_left_out_of_monitor_frames_and_lets_clicks_through \
+            cargo "${args[@]}" -- --ignored --exact the_lease_border_is_left_out_of_monitor_frames_and_lets_clicks_through --nocapture --test-threads=2
+      - name: Retain the leg records
+        if: ${{ !cancelled() }}
+        uses: actions/upload-artifact@v7
+        with:
+          name: windows-live-presence-${{ matrix.runner }}
+          path: ${{ runner.temp }}/windows-live
+          if-no-files-found: warn
       - name: Write job summary
         if: always()
         shell: bash
@@ -467,12 +496,93 @@ jobs:
         run: |
           {
             echo "### Windows presence: $LABEL ($RESULT)"
-            if [[ -f "$RUNNER_TEMP/presence.log" ]]; then
-              awk '/^(LEG|UNMEASURED) presence/ { print "- " $0 }' "$RUNNER_TEMP/presence.log"
+            if [[ -f "$RUNNER_TEMP/windows-live/presence.log" ]]; then
+              awk '/^(LEG|UNMEASURED) presence/ { print "- " $0 }' "$RUNNER_TEMP/windows-live/presence.log"
             else
               echo 'UNMEASURED: the probe did not run.'
             fi
           } >> "$GITHUB_STEP_SUMMARY"
+
+  boundary:
+    if: inputs.run_live_set
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - runner: windows-latest
+          - runner: windows-11-arm
+    runs-on: ${{ matrix.runner }}
+    timeout-minutes: 20
+    env:
+      LIVE_RUNNER: ${{ matrix.runner }}
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          persist-credentials: false
+      - name: Clear the first sign-in screen
+        if: matrix.runner == 'windows-11-arm'
+        shell: powershell
+        run: ./script/qa/computer/pool/clear-first-sign-in.ps1
+      - name: Elevated and mixed DPI facts
+        shell: bash
+        run: |
+          set -euo pipefail
+          run_probe() {
+            ./script/qa/computer/pool/windows-live-leg.sh "$1" - \
+              powershell -NoProfile -ExecutionPolicy Bypass -File ./script/qa/computer/probes/hosted-windows-live.ps1 \
+              -Leg "$1" -Out "$RUNNER_TEMP/$1.jsonl" -Runner "$LIVE_RUNNER"
+          }
+          run_probe elevated
+          # Last, because it installs a display driver, which is built for x64 only.
+          if [[ $LIVE_RUNNER == windows-latest ]]; then run_probe mixed-dpi; fi
+      - name: Retain the leg records
+        if: ${{ !cancelled() }}
+        uses: actions/upload-artifact@v7
+        with:
+          name: windows-live-boundary-${{ matrix.runner }}
+          path: ${{ runner.temp }}/windows-live
+          if-no-files-found: warn
+      - name: Write job summary
+        if: always()
+        shell: bash
+        run: |
+          {
+            echo "### Windows elevated and mixed DPI: ${{ matrix.runner }} (${{ job.status }})"
+            echo "The facts are judged by the live-set job."
+          } >>"$GITHUB_STEP_SUMMARY"
+
+  live-set:
+    needs: [foreground, input-guard, presence, capture, placement-reader, boundary]
+    if: always() && inputs.run_live_set && !cancelled()
+    runs-on: ${{ github.repository == 'code-yeongyu/oh-my-openagent' && (github.event_name != 'pull_request' || github.event.pull_request.head.repo.full_name == github.repository) && 'instabox-small' || 'ubuntu-26.04' }}
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          persist-credentials: false
+      - uses: oven-sh/setup-bun@v2
+        with:
+          bun-version: "1.5.0"
+      - name: Install the grader's dependencies
+        run: bun install --frozen-lockfile --ignore-scripts
+      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        with:
+          pattern: windows-live-*
+          path: ${{ runner.temp }}/legs
+      - name: Count the legs of both runners
+        shell: bash
+        run: |
+          set -euo pipefail
+          mkdir -p "$RUNNER_TEMP/legs"
+          bun script/qa/computer/windows.ts --legs "$RUNNER_TEMP/legs" --sha "$GITHUB_SHA" | tee "$RUNNER_TEMP/set.txt"
+      - name: Write job summary
+        if: always()
+        shell: bash
+        run: |
+          {
+            echo "### Windows live set (${{ job.status }})"
+            sed 's/^/- /' "$RUNNER_TEMP/set.txt" || echo 'UNMEASURED: nothing was counted.'
+          } >>"$GITHUB_STEP_SUMMARY"
 
   engine-selftest:
     if: inputs.run_engine_selftest

@@ -13,7 +13,8 @@ param(
 	[string]$Marker = '',
 	[int]$HoldMs = 8000,
 	[string]$VddZip = '',
-	[string]$VddSha256 = '',
+	# VirtualDrivers/Virtual-Display-Driver 24.10.27, VirtualDisplayDriver-x64.zip (MIT); the leg refuses any other bytes.
+	[string]$VddSha256 = 'b7a36f341f2a0ce43cc2afe7894d30dd8fef7b6f60ef9491aab2ef77663a42fd',
 	[string]$Runner = ''
 )
 
