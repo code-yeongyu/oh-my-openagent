@@ -31,7 +31,7 @@ const EVENT_CAPACITY: usize = 1024;
 /// How long a registration request waits for the AX thread's answer.
 const REGISTER_WAIT: Duration = Duration::from_secs(1);
 
-type GetWindow = unsafe extern "C" fn(CfRef, *mut u32) -> i32;
+pub(super) type GetWindow = unsafe extern "C" fn(CfRef, *mut u32) -> i32;
 
 /// A retained CF reference moved between threads (CF reference counting is thread-safe).
 pub struct SendRef(pub CfRef);

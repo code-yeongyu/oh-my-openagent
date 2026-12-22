@@ -12,7 +12,7 @@ use super::process_query;
 use super::token::TokenSymbols;
 use super::values::{attributes, ax_elements, read_set, strings, value};
 use crate::ax::seam::{
-    Attributes, AxServer, AxStatus, AxValue, Element, Notified, RemoteToken, WindowOwner,
+    Attributes, AxServer, AxStatus, AxValue, Element, Listed, Notified, RemoteToken, WindowOwner,
 };
 use crate::ax::table::ElementTable;
 use crate::capture::os::cf::{self, cf_string, CfRef, Owned};
@@ -93,7 +93,7 @@ impl Server {
 }
 
 #[allow(clippy::cast_possible_truncation, clippy::cast_precision_loss)]
-fn seconds(ms: u64) -> f32 {
+pub(super) fn seconds(ms: u64) -> f32 {
     (ms as f32 / 1_000.0).max(0.001)
 }
 
@@ -114,12 +114,26 @@ impl AxServer for Server {
         })
     }
 
-    fn window(&mut self, pid: u32, number: u32) -> Option<Element> {
-        let app = Self::app_element(pid)?;
-        let windows = self.copy(app.get(), c"AXWindows")?;
-        self.elements_of(&windows)
-            .into_iter()
-            .find(|e| self.get(*e).and_then(window_of) == Some(number))
+    fn window(&mut self, pid: u32, number: u32, slice_ms: u64) -> Listed {
+        let (Some(app), Some(key)) = (Self::app_element(pid), cf_string(c"AXWindows")) else {
+            return Listed::Unsupported;
+        };
+        let mut windows: CfRef = std::ptr::null();
+        // SAFETY: valid element and key; a success returns a +1 value.
+        let code = unsafe {
+            ffi::AXUIElementSetMessagingTimeout(app.get(), seconds(slice_ms));
+            ffi::AXUIElementCopyAttributeValue(app.get(), key.get(), &raw mut windows)
+        };
+        match (code, Owned::new(windows)) {
+            (ffi::AX_SUCCESS, Some(windows)) => self
+                .elements_of(&windows)
+                .into_iter()
+                .find(|e| self.get(*e).and_then(window_of) == Some(number))
+                .map_or(Listed::Absent, Listed::Found),
+            (ffi::AX_NO_VALUE, _) => Listed::Absent,
+            (ffi::AX_CANNOT_COMPLETE, _) => Listed::Hung,
+            _ => Listed::Unsupported,
+        }
     }
 
     fn app(&mut self, pid: u32) -> Option<Element> {
