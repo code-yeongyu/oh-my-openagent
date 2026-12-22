@@ -1,0 +1,56 @@
+{
+  "version": "1.0.0",
+  "targets": {
+    "windows-x64": {
+      "host": "win32-x64",
+      "files": {
+        "bash.exe": {
+          "sha256": "faecbb4a0cf051ae2f0010d64405e5e03c2be12e4549dedf0ccf8b6078e37e95",
+          "size": 75696640
+        },
+        "sh.exe": {
+          "sha256": "90e01dd49ab1e89c00ed7417dddc4b9ff281481ed1db67b1b88ebae4d97d6201",
+          "size": 328192
+        },
+        "tools/timeout.exe": {
+          "sha256": "0d749c7908f9b2eb90abf0d1d27848aa50f082c57ae790f73fb63aac89a6211b",
+          "size": 425472
+        }
+      }
+    },
+    "windows-x64-baseline": {
+      "host": "win32-x64",
+      "files": {
+        "bash.exe": {
+          "sha256": "faecbb4a0cf051ae2f0010d64405e5e03c2be12e4549dedf0ccf8b6078e37e95",
+          "size": 75696640
+        },
+        "sh.exe": {
+          "sha256": "90e01dd49ab1e89c00ed7417dddc4b9ff281481ed1db67b1b88ebae4d97d6201",
+          "size": 328192
+        },
+        "tools/timeout.exe": {
+          "sha256": "0d749c7908f9b2eb90abf0d1d27848aa50f082c57ae790f73fb63aac89a6211b",
+          "size": 425472
+        }
+      }
+    },
+    "windows-arm64": {
+      "host": "win32-arm64",
+      "files": {
+        "bash.exe": {
+          "sha256": "241ed2aac78d28d2676eaa1e28c3cec6aa3ad51998ff9962283d7e9bd2fc9ed9",
+          "size": 67956736
+        },
+        "sh.exe": {
+          "sha256": "7d790d5b3568988bfd2fbc84f22fa2a96caba2c0a44ccbba9b0093d5adf23ccc",
+          "size": 318464
+        },
+        "tools/timeout.exe": {
+          "sha256": "39b3a8b952696689ad991290c877b403564046bf5449a2a0a912d81bed80ba13",
+          "size": 411648
+        }
+      }
+    }
+  }
+}
