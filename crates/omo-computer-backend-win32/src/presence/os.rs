@@ -67,6 +67,10 @@ impl Desktop for Win32Desktop {
     type Mark = HWND;
     type Stopper = WindowThread;
 
+    fn paint(spec: &mut Colour, colour: Colour) {
+        *spec = colour;
+    }
+
     fn open(colour: Colour) -> Result<Self, Fault> {
         // SAFETY: changes only this thread's own DPI context; null reports a refusal.
         let context =

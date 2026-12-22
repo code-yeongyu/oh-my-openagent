@@ -8,9 +8,12 @@ use std::sync::Arc;
 use std::thread::JoinHandle;
 use std::time::{Duration, Instant};
 
-use windows::core::Result;
-use windows::Win32::Foundation::{HINSTANCE, LPARAM, LRESULT, WPARAM};
+use windows::core::{w, Result};
+use windows::Win32::Foundation::{
+    ERROR_FILE_NOT_FOUND, ERROR_SUCCESS, HINSTANCE, LPARAM, LRESULT, WPARAM,
+};
 use windows::Win32::System::LibraryLoader::GetModuleHandleW;
+use windows::Win32::System::Registry::{RegGetValueW, HKEY_CURRENT_USER, RRF_RT_REG_DWORD};
 use windows::Win32::System::Threading::{
     GetCurrentThread, GetCurrentThreadId, SetThreadPriority, THREAD_PRIORITY_HIGHEST,
 };
@@ -23,13 +26,10 @@ use windows::Win32::UI::WindowsAndMessaging::{
 
 use super::event::{Held, RawEvent};
 use super::judge::{Fate, Judge};
+use super::limit::{lost_after, HookTimeout};
 use super::seam::{HookServer, Hooks};
 
 const BEAT_MS: u32 = 50;
-
-/// Shorter than the 300 ms Windows gives a hook by default: a thread that comes back in time
-/// cannot have lost one.
-const LOST_AFTER: Duration = Duration::from_millis(250);
 
 /// Virtual keys above the mouse buttons.
 const KEYS: std::ops::RangeInclusive<u8> = 0x08..=0xFE;
@@ -211,6 +211,29 @@ impl Hooks for HookThread {
     }
 }
 
+/// Read for every lease: the user can change it while the engine runs.
+fn hook_timeout() -> HookTimeout {
+    let mut timeout_ms = 0_u32;
+    let mut size = u32::try_from(size_of::<u32>()).unwrap_or_default();
+    // SAFETY: `timeout_ms` is a live local of `size` bytes, and only a DWORD is written to it.
+    let read = unsafe {
+        RegGetValueW(
+            HKEY_CURRENT_USER,
+            w!(r"Control Panel\Desktop"),
+            w!("LowLevelHooksTimeout"),
+            RRF_RT_REG_DWORD,
+            None,
+            Some((&raw mut timeout_ms).cast()),
+            Some(&raw mut size),
+        )
+    };
+    match read {
+        ERROR_SUCCESS => HookTimeout::Ms(timeout_ms),
+        ERROR_FILE_NOT_FOUND => HookTimeout::Default,
+        _ => HookTimeout::Unreadable,
+    }
+}
+
 /// The hooks of this desktop.
 #[derive(Debug, Default)]
 pub struct DesktopHooks;
@@ -218,8 +241,8 @@ pub struct DesktopHooks;
 impl HookServer for DesktopHooks {
     type Hooks = HookThread;
 
-    fn lost_after(&self) -> Duration {
-        LOST_AFTER
+    fn lost_after(&self) -> Option<Duration> {
+        lost_after(hook_timeout(), BEAT_MS)
     }
 
     fn install(&mut self, judge: Judge, beats: Sender<Instant>) -> Option<HookThread> {

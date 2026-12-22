@@ -13,23 +13,28 @@ on:
         type: boolean
         required: true
         default: false
+      run_input_guard:
+        description: Run the lease input guard against a second process on x64 and ARM64
+        type: boolean
+        required: true
+        default: false
       run_capture:
-        description: Run the capture-marker-pixels and capture-session0-refused legs on windows-latest only
+        description: Run the capture-marker-pixels and capture-session0-refused legs on x64 and ARM64
         type: boolean
         required: true
         default: false
       run_foreground:
-        description: Run the leased press and desktop visit probes on windows-latest only
-        type: boolean
-        required: true
-        default: false
-      run_input_guard:
-        description: Run the lease input guard against a second process on windows-latest only
+        description: Run the leased press and desktop visit probes on x64 and ARM64
         type: boolean
         required: true
         default: false
       run_presence:
         description: Run the lease border capture and click-through probe on disposable Windows runners
+        type: boolean
+        required: true
+        default: false
+      run_engine_selftest:
+        description: Run the engine's self-check and crate tests as native builds on x64 and ARM64
         type: boolean
         required: true
         default: false
@@ -194,11 +199,83 @@ jobs:
           JOB_SUMMARY_NEXT: Review the native probe and guard output before changing the opt-in workflow.
         run: GITHUB_STEP_SUMMARY="$GITHUB_STEP_SUMMARY" bash .github/scripts/write-job-summary.sh
 
-  capture:
-    if: inputs.run_capture
-    runs-on: windows-latest
+  input-guard:
+    if: inputs.run_input_guard
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - runner: windows-latest
+            target: x86_64-pc-windows-msvc
+          - runner: windows-11-arm
+            target: aarch64-pc-windows-msvc
+    runs-on: ${{ matrix.runner }}
     timeout-minutes: 20
     env:
+      TARGET: ${{ matrix.target }}
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          persist-credentials: false
+      - name: Setup Rust
+        shell: bash
+        run: |
+          set -euo pipefail
+          toolchain=$(sed -n 's/^channel *= *"\(.*\)"/\1/p' rust-toolchain.toml)
+          rustup toolchain install "$toolchain" --profile minimal
+          rustup target add "$TARGET"
+      - name: Clear the first sign-in screen
+        if: matrix.runner == 'windows-11-arm'
+        shell: powershell
+        run: ./script/qa/computer/pool/clear-first-sign-in.ps1
+      - name: Pure guard tests on Windows
+        shell: bash
+        run: cargo test -p omo-computer-backend-win32 --lib --target "$TARGET" --locked guard::tests
+      - name: Input guard against a second process
+        id: probe
+        shell: bash
+        run: |
+          set +e -uo pipefail
+          failed=0
+          for leg in \
+            a_second_process_key_is_dropped_and_ends_the_lease \
+            a_second_process_pointer_move_yields_only_with_the_mouse_hook \
+            an_escape_gives_the_desktop_back_while_the_session_is_busy \
+            a_dead_or_suspended_hook_thread_gives_the_input_back_and_ends_the_lease \
+            a_killed_or_suspended_guard_process_gives_the_input_back; do
+            log="$RUNNER_TEMP/input-guard-$leg.log"
+            test="guard::os::live_tests::$leg"
+            cargo test -p omo-computer-backend-win32 --lib --target "$TARGET" --locked -- \
+              --ignored --exact "$test" --nocapture 2>&1 | tee "$log"
+            ./script/qa/computer/pool/windows-placement-reader-guard.sh "$log" "$test" || failed=1
+          done
+          exit "$failed"
+      - name: Write job summary
+        if: always()
+        shell: bash
+        env:
+          RESULT: ${{ steps.probe.outcome }}
+        run: |
+          {
+            echo "### Windows lease input guard: ${{ matrix.runner }} ($RESULT)"
+            cat "$RUNNER_TEMP"/input-guard-*.log 2>/dev/null | grep -E '^LEG |UNMEASURED' | sed 's/^/- /' \
+              || echo 'UNMEASURED: the legs printed no row.'
+          } >> "$GITHUB_STEP_SUMMARY"
+
+  capture:
+    if: inputs.run_capture
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - runner: windows-latest
+            target: x86_64-pc-windows-msvc
+          - runner: windows-11-arm
+            target: aarch64-pc-windows-msvc
+    runs-on: ${{ matrix.runner }}
+    timeout-minutes: 20
+    env:
+      TARGET: ${{ matrix.target }}
       GUARD: ./script/qa/computer/pool/windows-placement-reader-guard.sh
     steps:
       - uses: actions/checkout@v7
@@ -210,14 +287,18 @@ jobs:
           set -euo pipefail
           toolchain=$(sed -n 's/^channel *= *"\(.*\)"/\1/p' rust-toolchain.toml)
           rustup toolchain install "$toolchain" --profile minimal
-          rustup target add x86_64-pc-windows-msvc
+          rustup target add "$TARGET"
+      - name: Clear the first sign-in screen
+        if: matrix.runner == 'windows-11-arm'
+        shell: powershell
+        run: ./script/qa/computer/pool/clear-first-sign-in.ps1
       - name: Build the capture legs
         id: build
         shell: bash
         run: |
           set -euo pipefail
           cargo test -p omo-computer-backend-win32 --test capture_live \
-            --target x86_64-pc-windows-msvc --locked --no-run --message-format=json >"$RUNNER_TEMP/build.jsonl"
+            --target "$TARGET" --locked --no-run --message-format=json >"$RUNNER_TEMP/build.jsonl"
           legs=$(jq -r 'select(.target.name? == "capture_live") | .executable // empty' "$RUNNER_TEMP/build.jsonl")
           cp "$legs" "$RUNNER_TEMP/capture-live.exe"
       # A single test prints its name after its rows only when libtest runs more than one thread.
@@ -266,7 +347,7 @@ jobs:
         shell: bash
         run: |
           {
-            echo "### Windows capture legs at $GITHUB_SHA: ${{ job.status }}"
+            echo "### Windows capture legs on ${{ matrix.runner }} at $GITHUB_SHA: ${{ job.status }}"
             for leg in capture-marker-pixels capture-session0-refused; do
               grep -h "^LEG $leg " "$RUNNER_TEMP/$leg.log" | sed 's/^/- /' || echo "- UNMEASURED: $leg printed no row"
             done
@@ -274,8 +355,18 @@ jobs:
 
   foreground:
     if: inputs.run_foreground
-    runs-on: windows-latest
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - runner: windows-latest
+            target: x86_64-pc-windows-msvc
+          - runner: windows-11-arm
+            target: aarch64-pc-windows-msvc
+    runs-on: ${{ matrix.runner }}
     timeout-minutes: 20
+    env:
+      TARGET: ${{ matrix.target }}
     steps:
       - uses: actions/checkout@v7
         with:
@@ -286,10 +377,14 @@ jobs:
           set -euo pipefail
           toolchain=$(sed -n 's/^channel *= *"\(.*\)"/\1/p' rust-toolchain.toml)
           rustup toolchain install "$toolchain" --profile minimal
-          rustup target add x86_64-pc-windows-msvc
+          rustup target add "$TARGET"
+      - name: Clear the first sign-in screen
+        if: matrix.runner == 'windows-11-arm'
+        shell: powershell
+        run: ./script/qa/computer/pool/clear-first-sign-in.ps1
       - name: Pure lease tests on Windows
         shell: bash
-        run: cargo test -p omo-computer-backend-win32 --lib --target x86_64-pc-windows-msvc --locked foreground
+        run: cargo test -p omo-computer-backend-win32 --lib --target "$TARGET" --locked foreground
       - name: Leased press and desktop visit
         id: probe
         shell: bash
@@ -298,7 +393,7 @@ jobs:
           failed=0
           for test in a_leased_press_lands_and_the_desktop_comes_back a_lease_visits_another_desktop_and_comes_back; do
             log="$RUNNER_TEMP/$test.log"
-            cargo test -p omo-computer-backend-win32 --test lease_live --target x86_64-pc-windows-msvc --locked -- \
+            cargo test -p omo-computer-backend-win32 --test lease_live --target "$TARGET" --locked -- \
               --ignored --exact "$test" --nocapture 2>&1 | tee "$log"
             ./script/qa/computer/pool/windows-placement-reader-guard.sh "$log" "$test" || failed=1
           done
@@ -310,58 +405,9 @@ jobs:
           RESULT: ${{ steps.probe.outcome }}
         run: |
           {
-            echo "### Windows foreground lease ($RESULT)"
+            echo "### Windows foreground lease: ${{ matrix.runner }} ($RESULT)"
             cat "$RUNNER_TEMP"/a_lease*.log 2>/dev/null | grep -E '^LEG |UNMEASURED' | sed 's/^/- /' \
               || echo 'UNMEASURED: the probe printed no row.'
-          } >> "$GITHUB_STEP_SUMMARY"
-
-  input-guard:
-    if: inputs.run_input_guard
-    runs-on: windows-latest
-    timeout-minutes: 20
-    steps:
-      - uses: actions/checkout@v7
-        with:
-          persist-credentials: false
-      - name: Setup Rust
-        shell: bash
-        run: |
-          set -euo pipefail
-          toolchain=$(sed -n 's/^channel *= *"\(.*\)"/\1/p' rust-toolchain.toml)
-          rustup toolchain install "$toolchain" --profile minimal
-          rustup target add x86_64-pc-windows-msvc
-      - name: Pure guard tests on Windows
-        shell: bash
-        run: cargo test -p omo-computer-backend-win32 --lib --target x86_64-pc-windows-msvc --locked guard::tests
-      - name: Input guard against a second process
-        id: probe
-        shell: bash
-        run: |
-          set +e -uo pipefail
-          failed=0
-          for leg in \
-            a_second_process_key_is_dropped_and_ends_the_lease \
-            a_second_process_pointer_move_yields_only_with_the_mouse_hook \
-            an_escape_gives_the_desktop_back_while_the_session_is_busy \
-            a_dead_or_suspended_hook_thread_gives_the_input_back_and_ends_the_lease \
-            a_killed_or_suspended_guard_process_gives_the_input_back; do
-            log="$RUNNER_TEMP/input-guard-$leg.log"
-            test="guard::os::live_tests::$leg"
-            cargo test -p omo-computer-backend-win32 --lib --target x86_64-pc-windows-msvc --locked -- \
-              --ignored --exact "$test" --nocapture 2>&1 | tee "$log"
-            ./script/qa/computer/pool/windows-placement-reader-guard.sh "$log" "$test" || failed=1
-          done
-          exit "$failed"
-      - name: Write job summary
-        if: always()
-        shell: bash
-        env:
-          RESULT: ${{ steps.probe.outcome }}
-        run: |
-          {
-            echo "### Windows lease input guard ($RESULT)"
-            cat "$RUNNER_TEMP"/input-guard-*.log 2>/dev/null | grep -E '^LEG |UNMEASURED' | sed 's/^/- /' \
-              || echo 'UNMEASURED: the legs printed no row.'
           } >> "$GITHUB_STEP_SUMMARY"
 
   presence:
@@ -395,26 +441,10 @@ jobs:
       - name: Build the monitor capture tool
         shell: bash
         run: dotnet build script/qa/computer/probes/hosted-windows-live/wgc/omo-hwl-wgc.csproj -c Release -o "$RUNNER_TEMP/wgc" --nologo -v q
-      # The ARM64 image starts under the first sign-in privacy screen, above every topmost window
-      # (actions/runner-images#14677). Ends it, and the search and start hosts it leaves open.
       - name: Clear the first sign-in screen
         if: matrix.runner == 'windows-11-arm'
         shell: powershell
-        run: |
-          Add-Type -Namespace Omo -Name Hit -MemberDefinition @'
-          [DllImport("user32.dll")] static extern IntPtr WindowFromPoint(long point);
-          [DllImport("user32.dll")] static extern uint GetWindowThreadProcessId(IntPtr window, out uint id);
-          public static int Owner(int x, int y) { uint id; GetWindowThreadProcessId(WindowFromPoint(((long)y << 32) | (uint)x), out id); return (int)id; }
-          '@
-          $first = 'WWAHost', 'UserOOBEBroker', 'SearchHost', 'StartMenuExperienceHost'
-          foreach ($try in 1..10) {
-            $over = @((1, 300), (700, 300) | ForEach-Object { Get-Process -Id ([Omo.Hit]::Owner($_[0], $_[1])) })
-            Write-Host "over the probe area: $($over.Name -join ', ')"
-            $shell = @($over | Where-Object { $first -contains $_.Name } | Sort-Object Id -Unique)
-            if ($shell.Count -eq 0) { exit 0 }
-            foreach ($process in $shell) { $process.Kill(); [void]$process.WaitForExit(10000) }
-          }
-          throw 'the first sign-in screen would not go'
+        run: ./script/qa/computer/pool/clear-first-sign-in.ps1
       - name: Lease border presence probe
         id: probe
         shell: bash
@@ -443,3 +473,80 @@ jobs:
               echo 'UNMEASURED: the probe did not run.'
             fi
           } >> "$GITHUB_STEP_SUMMARY"
+
+  engine-selftest:
+    if: inputs.run_engine_selftest
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - runner: windows-latest
+            target: x86_64-pc-windows-msvc
+          - runner: windows-11-arm
+            target: aarch64-pc-windows-msvc
+    runs-on: ${{ matrix.runner }}
+    timeout-minutes: 30
+    env:
+      TARGET: ${{ matrix.target }}
+      ARCH: ${{ matrix.runner == 'windows-11-arm' && 'aarch64' || 'x86_64' }}
+      GUARD: ./script/qa/computer/pool/windows-engine-selftest-guard.sh
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          persist-credentials: false
+      - name: Setup Rust
+        shell: bash
+        run: |
+          set -euo pipefail
+          toolchain=$(sed -n 's/^channel *= *"\(.*\)"/\1/p' rust-toolchain.toml)
+          rustup toolchain install "$toolchain" --profile minimal
+          rustup target add "$TARGET"
+      - name: Clear the first sign-in screen
+        if: matrix.runner == 'windows-11-arm'
+        shell: powershell
+        run: ./script/qa/computer/pool/clear-first-sign-in.ps1
+      - name: Record the runner image
+        shell: bash
+        run: |
+          echo "LEG engine-selftest runner=${{ matrix.runner }} image=${ImageOS:?} version=${ImageVersion:?} processor=$RUNNER_ARCH" \
+            | tee "$RUNNER_TEMP/engine-image.log"
+      - name: Backend and engine tests
+        shell: bash
+        run: |
+          set -euo pipefail
+          cargo test -p omo-computer-backend-win32 -p omo-computer-engine --target "$TARGET" --locked 2>&1 \
+            | tee "$RUNNER_TEMP/engine-tests.log"
+      - name: Engine self-check
+        shell: bash
+        run: |
+          set -euo pipefail
+          cargo build -p omo-computer-engine --target "$TARGET" --locked
+          report="$RUNNER_TEMP/engine-selftest.json"
+          "target/$TARGET/debug/omo-computer-engine.exe" --selftest --json | tee "$report"
+          "$GUARD" "$RUNNER_TEMP/engine-tests.log" "$report" "$ARCH" | tee "$RUNNER_TEMP/engine-graded.log"
+      # The same check has to fail for the build that ARM64 Windows would emulate.
+      - name: An x64 build fails the self-check on ARM64
+        if: ${{ !cancelled() && matrix.runner == 'windows-11-arm' }}
+        shell: bash
+        run: |
+          set -euo pipefail
+          rustup target add x86_64-pc-windows-msvc
+          cargo build -p omo-computer-engine --target x86_64-pc-windows-msvc --locked
+          report="$RUNNER_TEMP/engine-selftest-x64.json"
+          if target/x86_64-pc-windows-msvc/debug/omo-computer-engine.exe --selftest --json >"$report"; then
+            echo "an emulated engine passed its self-check" >&2
+            exit 1
+          fi
+          jq -e '[.checks[] | select(.ok | not) | .check] == ["architecture x86_64 on aarch64"]' "$report"
+          echo "LEG engine-selftest emulated build refused: architecture x86_64 on aarch64" \
+            | tee "$RUNNER_TEMP/engine-emulated.log"
+      - name: Write job summary
+        if: always()
+        shell: bash
+        run: |
+          {
+            echo "### Windows engine self-check: ${{ matrix.runner }} (${{ job.status }})"
+            cat "$RUNNER_TEMP"/engine-{image,graded,emulated}.log 2>/dev/null | sed 's/^/- /' || true
+            jq -r '.checks[] | "- \(.check): \(.ok)"' "$RUNNER_TEMP/engine-selftest.json" \
+              || echo 'UNMEASURED: the self-check printed no result.'
+          } >>"$GITHUB_STEP_SUMMARY"

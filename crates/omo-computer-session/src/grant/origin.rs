@@ -184,6 +184,7 @@ impl Lease {
         let Some(surface) = backend.foreground() else {
             return self.failed();
         };
+        surface.release_held();
         let Ok(observed) = surface.origin() else {
             return self.failed();
         };

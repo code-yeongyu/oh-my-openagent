@@ -1,5 +1,5 @@
-//! `--selftest`: drives a fake-backend session through the RPC layer and reports each check;
-//! exits 1 when one fails. It also prints where this engine takes the interaction lock, from
+//! `--selftest`: drives a fake-backend session through the RPC layer and reports each check, and
+//! on Windows the checks of `win32`; exits 1 when one fails. It also prints where this engine takes the interaction lock, from
 //! the one RUNTIME-root resolver (A-IS-65 L3), or why no lock path resolves.
 
 use std::process::ExitCode;
@@ -57,8 +57,18 @@ fn interaction_lock() -> Result<String, String> {
         .map_err(|unavailable| unavailable.to_string())
 }
 
+/// The checks of the desktop this engine runs on, where it has a route to them.
+fn machine_checks() -> Vec<(String, bool)> {
+    #[cfg(windows)]
+    let checks = crate::win32::checks();
+    #[cfg(not(windows))]
+    let checks = Vec::new();
+    checks
+}
+
 pub fn run(as_json: bool) -> ExitCode {
-    let results = checks();
+    let mut results = checks();
+    results.append(&mut machine_checks());
     let lock = interaction_lock();
     let ok = results.iter().all(|(_, passed)| *passed);
     if as_json {

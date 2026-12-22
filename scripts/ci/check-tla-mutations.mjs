@@ -410,15 +410,6 @@ const faults = {
     ],
     ['  if (pending === "escape") return\n', "", "observedEscapeIsFinal", "observe"],
   ],
-  "computer-windows-capture-lifecycle": [
-    [
-      '  slot = "none"\n  held = "none"\n  sessionOpen = false\n  lastFaulted = true',
-      '  slot = held\n  held = "none"\n  sessionOpen = false\n  lastFaulted = true',
-      "aFaultedDeviceIsNeverReused",
-      "start",
-    ],
-    ["  sessionOpen = false\n  lastFaulted = true", "  lastFaulted = true", "noSessionOutlivesItsCapture", "fault"],
-  ],
   "computer-win32-input-guard": [
     ['    phase = "stopped"\n', "", "escapeGivesTheInputBack", "userInput"],
     ['  if (phase !== "guarding") return\n', "", "theEngineStopsWithTheLease", "enginePress"],
@@ -443,6 +434,15 @@ const faults = {
       "userInput",
       "liveness-violation",
     ],
+  ],
+  "computer-windows-capture-lifecycle": [
+    [
+      '  slot = "none"\n  held = "none"\n  sessionOpen = false\n  lastFaulted = true',
+      '  slot = held\n  held = "none"\n  sessionOpen = false\n  lastFaulted = true',
+      "aFaultedDeviceIsNeverReused",
+      "start",
+    ],
+    ["  sessionOpen = false\n  lastFaulted = true", "  lastFaulted = true", "noSessionOutlivesItsCapture", "fault"],
   ],
   "computer-eval-admission-replay": [
     [
@@ -476,6 +476,25 @@ const faults = {
       '  front = "origin"\n  desktop = "home"',
       "theUsersWindowStaysInFront",
       "takeBack",
+    ],
+  ],
+  "computer-win32-lease-assembly": [
+    ["  leaseTag = armedTag\n", "  if (leaseTag === 0) leaseTag = armedTag\n", "theGuardKnowsTheLeasesInput", "press"],
+    ["  if (escaped || !up) return\n  sentTag", "  if (escaped) return\n  sentTag", "nothingIsSentUnseen", "press"],
+    ["  pressed = false\n  held = false", "  held = false", "nothingStaysPressed", "finishCall"],
+    [
+      '  finish(escaped ? "escape" : "lost")',
+      '  finish(up ? "escape" : "lost")',
+      "anEscapeIsNeverReportedAsALoss",
+      "poll",
+    ],
+    ["  if (interrupted) return\n", "", "aCallNeverTakesTheLeaseBack", "acquire"],
+    [
+      "  if (!held || (!escaped && up)) return",
+      "  if (!held || !escaped) return",
+      "aLostSurfaceEndsTheLease",
+      "surfaceGoes",
+      "liveness-violation",
     ],
   ],
   "computer-win32-presence": [

@@ -12,7 +12,7 @@ pub mod lease;
 pub mod text;
 
 #[cfg(windows)]
-mod os;
+pub(crate) mod os;
 #[cfg(test)]
 mod tests;
 

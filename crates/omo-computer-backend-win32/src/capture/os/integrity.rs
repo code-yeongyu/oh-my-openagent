@@ -45,7 +45,7 @@ fn level(process: HANDLE) -> Option<u32> {
 
 /// `Some(true)` when the process owning `window` is out of the engine's reach, `None` when the
 /// window or its process is gone.
-pub(super) fn elevated(window: HWND) -> Option<bool> {
+pub(crate) fn elevated(window: HWND) -> Option<bool> {
     let mut pid = 0u32;
     // SAFETY: an out-parameter; a dead window answers thread 0.
     if unsafe { GetWindowThreadProcessId(window, Some(&raw mut pid)) } == 0 {
