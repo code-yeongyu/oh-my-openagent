@@ -3,6 +3,7 @@
 //! while it withholds them. `computer-live-macos-probe.yml` runs this (`input-guard`).
 //!
 //! It posts real input, so every post first asks macOS whether this login session has the console.
+//! Outside a hosted runner it runs only in a session that says it is disposable.
 
 #[cfg(target_os = "macos")]
 mod app;
@@ -17,8 +18,12 @@ mod post;
 
 #[cfg(target_os = "macos")]
 fn main() -> Result<(), String> {
-    if std::env::var("RUNNER_ENVIRONMENT").as_deref() != Ok("github-hosted") {
-        return Err("real input runs on a hosted runner only; nothing was posted".into());
+    let is = |name: &str, value: &str| std::env::var(name).as_deref() == Ok(value);
+    if !is("RUNNER_ENVIRONMENT", "github-hosted") && !is("OMO_COMPUTER_QA_SESSION", "1") {
+        return Err(
+            "real input needs a hosted runner or a disposable QA session; nothing was posted"
+                .into(),
+        );
     }
     let args: Vec<String> = std::env::args().skip(1).collect();
     let args: Vec<&str> = args.iter().map(String::as_str).collect();
