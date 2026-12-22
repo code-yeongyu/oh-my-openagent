@@ -25,6 +25,7 @@ const RECORDED: CustodyLog = {
 
 function adoptRoot(options: { readonly current?: Credentials; readonly custody?: CustodyLog } = {}) {
   const events: string[] = []
+  let stored = options.current ?? null
   const sdk = assembleOmoSdk(
     {
       principal: { kind: "person", uid: 501 },
@@ -35,13 +36,17 @@ function adoptRoot(options: { readonly current?: Credentials; readonly custody?:
         custody: options.custody ?? RECORDED,
         accountAdopt: {
           session: {
-            update: async <T>(change: (current: Credentials | null) => Promise<T>): Promise<T> =>
-              change(options.current ?? null),
+            update: async <T>(change: (current: Credentials | null) => Promise<T>): Promise<T> => change(stored),
             discard: async (_current, reason) => void events.push("discard " + reason),
             clearSignedOutMarker: async () => void events.push("clear marker"),
-            accessSnapshot: async () => null,
+            accessSnapshot: async () => stored,
           },
-          store: { write: async (value) => void events.push("write " + value.device.id) },
+          store: {
+            write: async (value) => {
+              stored = value
+              events.push("write " + value.device.id)
+            },
+          },
           deviceService: { adopt: async (value) => void events.push("device service " + value.device.id) },
         },
       },

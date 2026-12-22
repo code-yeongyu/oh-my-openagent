@@ -1,13 +1,7 @@
 import { deviceServiceStateDir } from "../omo-senpi/src/components/remote/index"
-import { credentialToHandOver } from "../account-core/src/credential-to-hand-over"
-import { createCredentialStore, SESSION_READ_WAIT } from "../account-core/src/keystore"
-import { createSession, type Session } from "../account-core/src/session"
-import { retireSyncPinOnDiscard } from "../account-core/src/sync-pin-retire"
-import { resolveMemoryRoot } from "../memory-core/src/identity/layout"
-import { syncPinDir } from "../memory-core/src/sync/pin-dir"
 import { accountServiceApi } from "./account-show"
 import { canonicalAgentDir } from "./bin/lib/agent-dir.js"
-import { cliDeviceServiceHandoff } from "./device-service-handoff"
+import { cliDeviceServiceHandoff, readFreshLinkCredentials } from "./device-service-handoff"
 import { deviceServiceBootstrapSetup, omoBinaryPath, runLoginSetup } from "./remote-bootstrap"
 import { backgroundRemote } from "./remote-background-enable"
 import type { RemoteVerbDependencies } from "./remote-cli"
@@ -17,32 +11,6 @@ import { localRemoteDependencies } from "./remote-local"
 import { escapeForDisplay } from "@oh-my-opencode/utils/escape-for-display"
 
 // The launchers' `omo remote` entries: the verbs in remote-cli.ts over this device's real service, sign-in and binary.
-
-/**
- * The stored sign-in `omo remote enable` links the device service with. It runs inside enable and the bootstrap, never
- * in front of a person answering a dialog, so it is a session read: it gives up at SESSION_READ_WAIT instead of waiting
- * on an unanswered keychain approval (#11999). `store` carries the OS store seams only; the wait is not the caller's.
- */
-export function readLinkCredentials(
-  api: string,
-  store: Omit<NonNullable<Parameters<typeof createCredentialStore>[1]>, "wait"> = {},
-): ReturnType<ReturnType<typeof createCredentialStore>["read"]> {
-  return createCredentialStore(api, { ...store, wait: SESSION_READ_WAIT }).read()
-}
-
-/** Refreshes the sign-in under the same read deadline as `readLinkCredentials`; a refused one retires its sync pin. */
-const linkSession = (api: string): Session => {
-  const log = (line: string): void => void process.stderr.write(`${escapeForDisplay(line, { keepLineFeeds: true })}\n`)
-  return createSession({
-    api,
-    store: createCredentialStore(api, { wait: SESSION_READ_WAIT }),
-    beforeKeysDiscarded: retireSyncPinOnDiscard({
-      pinDir: () => syncPinDir(resolveMemoryRoot(process.env, process.cwd())),
-      log,
-    }),
-    log,
-  })
-}
 
 /** This device's real service, sign-in, binary and session host unit: what every `omo remote` path runs on. */
 export function remoteDependencies(packageRoot?: string): RemoteVerbDependencies {
@@ -67,8 +35,7 @@ export function remoteDependencies(packageRoot?: string): RemoteVerbDependencies
     // Reads the stored credential only when enable or the bootstrap finds a service that holds no device (omo#13602).
     linkDevice: async () => {
       const api = accountServiceApi()
-      const stored = await readLinkCredentials(api)
-      const credentials = stored === null ? null : await credentialToHandOver(linkSession(api), stored)
+      const credentials = await readFreshLinkCredentials(api)
       if (credentials === null) return "signed_out"
       await handoff(api).adopt(credentials)
       return "linked"

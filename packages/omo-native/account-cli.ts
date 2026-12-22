@@ -119,8 +119,14 @@ async function adopt(dependencies: AccountCommandDependencies, replace: boolean)
     { replaceInvalid: replace },
   )
   // A fresh sign-in handed over by the desktop: the marker is gone, so the keys go to the device service from memory.
-  if (adopted !== undefined)
-    await dependencies.deviceService?.adopt((await credentialToHandOver(session, adopted)) ?? adopted)
+  if (adopted !== undefined && dependencies.deviceService !== undefined) {
+    const handed = await credentialToHandOver(session, adopted)
+    if (handed === null)
+      dependencies.error(
+        "omo account adopt: this sign-in has ended, so the device service did not get it. Sign in again.",
+      )
+    else await dependencies.deviceService.adopt(handed)
+  }
   return code
 }
 

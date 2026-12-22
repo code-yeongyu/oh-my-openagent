@@ -66,7 +66,10 @@ async function adopt(
   )
   if ("conflict" in result) return refusedWith({ code: "conflict" as const, device: result.conflict })
   // After the marker is gone: the keys go to this device's service as `omo account adopt`'s do.
-  await deps.deviceService?.adopt((await credentialToHandOver(deps.session, result.adopted)) ?? result.adopted)
+  if (deps.deviceService !== undefined) {
+    const handed = await credentialToHandOver(deps.session, result.adopted)
+    if (handed !== null) await deps.deviceService.adopt(handed)
+  }
   return ok({ device: deviceOf(incoming), storage: deps.storage() })
 }
 

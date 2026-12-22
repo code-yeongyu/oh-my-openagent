@@ -16,7 +16,7 @@ import { credentialId, type CredentialStore } from "../../account-core/src/keyst
 import type { Credentials } from "../../account-core/src/protocol"
 import { createSession, type DeviceServiceHandoff } from "../../account-core/src/session"
 import { signedOutMarkerPath, writeSignedOutMarker } from "../../account-core/src/signed-out-marker"
-import { fakeApi, grant, memorySecrets, minted } from "../../account-core/src/test-support"
+import { fakeApi, grant, memorySecrets, minted, noOwnDevice, refusal } from "../../account-core/src/test-support"
 import { accountStateNotice, classifyAccountShow } from "../../device-service-core/src/account-state"
 import { readAccountInProcess } from "../account-show"
 import { ACCOUNT_EXIT, runAccountVerb } from "../account-cli"
@@ -396,6 +396,48 @@ describe.skipIf(process.platform === "win32")("a relayd that died and left its e
 })
 
 describe("omo account verbs and the device service", () => {
+  test.each([
+    [
+      "is refreshed",
+      () =>
+        Response.json({
+          accessToken: "renewed",
+          accessTokenExpiresAt: "2099-01-01T00:00:00.000Z",
+          refreshToken: "refresh-2",
+        }),
+      ["renewed"],
+      0,
+    ],
+    ["has ended", () => refusal("invalid_grant", undefined, 401), [], 1],
+  ])(
+    "#given an adopted sign-in without an account whose token expired #when it %s #then the service gets only a live one (#16675)",
+    async (_name, refresh, tokens, errorLines) => {
+      const api = fakeApi((request) =>
+        new URL(request.url).pathname === "/v1/session/refresh"
+          ? refresh()
+          : (noOwnDevice(request) ?? new Response("{}", { status: 404 })),
+      )
+      const home = temp()
+      const handed: string[] = []
+      const errors: string[] = []
+      const incoming = { ...signedIn(), accessTokenExpiresAt: "2000-01-01T00:00:00.000Z" }
+      const code = await runAccountVerb(
+        {
+          api,
+          store: memorySecrets().store(api),
+          home,
+          deviceService: { adopt: async (value) => void handed.push(value.accessToken), forget: async () => {} },
+          pinDir: () => join(home, "pins"),
+          readStdin: async () => JSON.stringify(incoming),
+          output: () => {},
+          error: (line) => errors.push(line),
+        },
+        ["adopt"],
+      )
+      expect([code, handed, errors.length]).toEqual([ACCOUNT_EXIT.ok, tokens, errorLines])
+    },
+  )
+
   function machine(initial: Credentials | null) {
     const home = temp()
     const api = "http://127.0.0.1:9"

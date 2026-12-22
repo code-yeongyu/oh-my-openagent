@@ -10,8 +10,14 @@ import {
 import { type ConnectFailure, connectOrNotRunning } from "../device-service-core/src/hand-device-keys.ts"
 import { refuseIfLocalOnly } from "../device-service-core/src/local-only.ts"
 import { syncRequestHeaders } from "../memory-core/src/sync/contract-version"
+import { resolveMemoryRoot } from "../memory-core/src/identity/layout"
+import { syncPinDir } from "../memory-core/src/sync/pin-dir"
+import { escapeForDisplay } from "@oh-my-opencode/utils/escape-for-display"
+import { credentialToHandOver } from "../account-core/src/credential-to-hand-over"
+import { createCredentialStore, SESSION_READ_WAIT } from "../account-core/src/keystore"
 import type { Credentials } from "../account-core/src/protocol"
-import type { DeviceServiceHandoff } from "../account-core/src/session"
+import { createSession, type DeviceServiceHandoff, type Session } from "../account-core/src/session"
+import { retireSyncPinOnDiscard } from "../account-core/src/sync-pin-retire"
 import packageJson from "./package.json" with { type: "json" }
 
 // omo#14471: a sign-in whose keys did not reach a service that left its endpoint file says so, with the cause and the
@@ -122,4 +128,36 @@ export function cliDeviceServiceHandoff(options: {
       }
     },
   }
+}
+
+/**
+ * The stored sign-in `omo remote enable` links the device service with. It runs inside enable and the bootstrap, never
+ * in front of a person answering a dialog, so it is a session read: it gives up at SESSION_READ_WAIT instead of waiting
+ * on an unanswered keychain approval (#11999). `store` carries the OS store seams only; the wait is not the caller's.
+ */
+export function readLinkCredentials(
+  api: string,
+  store: Omit<NonNullable<Parameters<typeof createCredentialStore>[1]>, "wait"> = {},
+): ReturnType<ReturnType<typeof createCredentialStore>["read"]> {
+  return createCredentialStore(api, { ...store, wait: SESSION_READ_WAIT }).read()
+}
+
+/** Refreshes the sign-in under the same read deadline as `readLinkCredentials`; a refused one retires its sync pin. */
+const linkSession = (api: string): Session => {
+  const log = (line: string): void => void process.stderr.write(`${escapeForDisplay(line, { keepLineFeeds: true })}\n`)
+  return createSession({
+    api,
+    store: createCredentialStore(api, { wait: SESSION_READ_WAIT }),
+    beforeKeysDiscarded: retireSyncPinOnDiscard({
+      pinDir: () => syncPinDir(resolveMemoryRoot(process.env, process.cwd())),
+      log,
+    }),
+    log,
+  })
+}
+
+/** The sign-in to link this device with, refreshed first when the hand-off needs its token; null when signed out. */
+export async function readFreshLinkCredentials(api: string): Promise<Credentials | null> {
+  const stored = await readLinkCredentials(api)
+  return stored === null ? null : credentialToHandOver(linkSession(api), stored)
 }

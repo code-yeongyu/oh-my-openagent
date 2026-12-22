@@ -32,7 +32,7 @@ type World = {
 function world(
   stored: Credentials | null,
   input: string,
-  options: { readonly storage?: "omo" | "login"; readonly renewed?: Credentials } = {},
+  options: { readonly storage?: "omo" | "login"; readonly renewed?: Credentials | null } = {},
 ): World {
   const calls: string[] = []
   const records: string[] = []
@@ -67,7 +67,7 @@ function world(
       },
       discard: async (current, cause) => void calls.push(`discard ${current.device.id} ${cause}`),
       clearSignedOutMarker: async () => void calls.push("clearSignedOutMarker"),
-      accessSnapshot: async () => options.renewed ?? null,
+      accessSnapshot: async () => (options.renewed === undefined ? (written.at(-1) ?? stored) : options.renewed),
     },
     store: { write: async (value) => void written.push(value) },
     storage: () => options.storage ?? "omo",
@@ -151,6 +151,12 @@ describe("account.adopt's body", () => {
     const w = world(null, JSON.stringify(incoming), { renewed })
     expect(await accountAdopt(w.deps, {})).toMatchObject({ kind: "ok" })
     expect(w.handedToService).toEqual([renewed])
+  })
+
+  test("#given the refresh finds the session ended #then the service gets nothing", async () => {
+    const w = world(null, JSON.stringify(credential("dev-a", EARLIER)), { renewed: null })
+    expect(await accountAdopt(w.deps, {})).toMatchObject({ kind: "ok" })
+    expect(w.handedToService).toEqual([])
   })
 
   test("#given the same device with a later expiry already stored #then the current credential is kept and handed to the service", async () => {
