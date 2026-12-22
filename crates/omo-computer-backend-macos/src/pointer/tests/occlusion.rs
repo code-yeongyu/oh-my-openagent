@@ -53,6 +53,27 @@ fn another_space_uses_only_the_apps_own_opinion() {
 }
 
 #[test]
+fn one_window_of_the_app_among_others_above_covers_the_point() {
+    let target = Target {
+        number: TARGET,
+        pid: PID,
+        process_start: 7,
+        bounds: window(TARGET, PID).bounds,
+    };
+    let foreign = window(FOREIGN, PID + 1);
+    let sheet = window(SHEET, PID);
+    let mut hidden = sheet.clone();
+    hidden.on_screen = false;
+    let mut beside = sheet.clone();
+    beside.bounds.x += 1_000.0;
+    for (own, expected) in [(sheet, true), (hidden, false), (beside, false)] {
+        let windows = [foreign.clone(), own.clone(), window(TARGET, PID)];
+        let seen = covered(Placement::Current, None, &windows, &target, BODY);
+        assert_eq!(seen, expected, "{own:?}");
+    }
+}
+
+#[test]
 fn a_covered_point_is_refused_with_nothing_sent() {
     let mut pointer = route();
     pointer.os_mut().app_window = Some(SHEET);
