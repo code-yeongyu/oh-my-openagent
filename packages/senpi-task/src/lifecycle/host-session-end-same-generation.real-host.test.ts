@@ -1,5 +1,5 @@
 import { afterEach, describe, expect, setDefaultTimeout, test } from "bun:test"
-import { existsSync, mkdirSync, mkdtempSync, readdirSync, rmSync } from "node:fs"
+import { existsSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, rmSync } from "node:fs"
 import { tmpdir } from "node:os"
 import { join } from "node:path"
 
@@ -71,10 +71,38 @@ async function startSupervisedHost(prefix: string) {
     },
   })
 
+  const collectPids = (): number[] => {
+    const pids = new Set<number>([ensured.pid])
+    const daemonDir = hostDaemonDir(agentDir, socket)
+    const walk = (dir: string): void => {
+      if (!existsSync(dir)) return
+      for (const entry of readdirSync(dir, { withFileTypes: true })) {
+        const full = join(dir, entry.name)
+        if (entry.isDirectory()) walk(full)
+        else if (entry.name.endsWith(".json")) {
+          try {
+            const parsed: unknown = JSON.parse(readFileSync(full, "utf8"))
+            if (typeof parsed === "object" && parsed !== null) {
+              for (const key of ["pid", "supervisorPid", "supervisor_pid", "hostPid", "host_pid"]) {
+                const value = Reflect.get(parsed, key)
+                if (typeof value === "number" && Number.isInteger(value) && value > 1) pids.add(value)
+              }
+            }
+          } catch {
+            // ignore partially written json during teardown
+          }
+        }
+      }
+    }
+    walk(daemonDir)
+    return [...pids]
+  }
+
   cleanups.push(async () => {
+    const pids = collectPids()
     ensured.release?.()
     await barrel.stopHost({ socket, agentDir, force: true, immediate: true }).catch(() => undefined)
-    await waitForPidExit(ensured.pid)
+    await Promise.all(pids.map((pid) => waitForPidExit(pid)))
     await removeTree(root)
   })
 
