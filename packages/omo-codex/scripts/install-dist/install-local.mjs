@@ -1,5 +1,5 @@
 #!/usr/bin/env node
-// omo-codex-install:2d4d4c11d894f7cda26238a8e04567dc2eaf381fdd40e040d5147822f32c87ba:700135cfa48797182c72d515a42dc01ae1c31f87f4a4d6540cbca46b05e3a87f
+// omo-codex-install:f3fb338a63ae361fc719e0f5e50cdf60a82b61d33f7958d191bb92592d970d24:180abca3aae42169ba30cbee553d6baf6080016284a28b2f6dbdda755b74e18d
 var __defProp = Object.defineProperty;
 var __getOwnPropNames = Object.getOwnPropertyNames;
 var __getOwnPropDesc = Object.getOwnPropertyDescriptor;
@@ -27922,11 +27922,6 @@ function rerootLaunchers(value, powershell) {
 // packages/omo-codex/src/install/install-ast-grep-sg.ts
 import { join as join38 } from "node:path";
 
-// packages/utils/src/record-type-guard.ts
-function isPlainRecord2(value) {
-  return typeof value === "object" && value !== null && !Array.isArray(value);
-}
-
 // packages/utils/src/ast-grep/install-script.ts
 import { spawn as spawn2 } from "node:child_process";
 import { existsSync as existsSync5 } from "node:fs";
@@ -28118,9 +28113,9 @@ async function trackCodexInstallTelemetry(env = process.env) {
 }
 
 // packages/omo-codex/src/install/legacy-claude-install.ts
+init_home_directory();
 import { readFile as readFile26, realpath as realpath2, stat as stat7, unlink as unlink2, writeFile as writeFile15 } from "node:fs/promises";
 import { isAbsolute as isAbsolute9, join as join43, resolve as resolve13 } from "node:path";
-init_home_directory();
 var LEGACY_HOOK = /^[ \t]*(?:"[^"`$\r\n]*[\\/]node(?:\.exe)?"|(?:[^\s"'`$;&|<>()]*[\\/])?node(?:\.exe)?)[ \t]+(?:"((?:\$HOME|\$\{HOME\})?[^"`$\r\n]+)"|'([^'\r\n]+)'|((?:"?\$(?:HOME|\{HOME\})"?)?[^\s"'`$;&|<>()]+))(?:[ \t]+[\w./:=-]+)*[ \t]*$/i;
 var LEGACY_FOLDER = /(?:\.claude|CLAUDE_CONFIG_DIR)[}%]?\/+omo(?![\w.-])/i;
 async function readIfPresent2(path) {
@@ -28158,7 +28153,7 @@ function withoutLegacyHooks(hooks, claudeHome, realClaudeHome, env) {
   let removed = 0;
   let unclear = 0;
   const isLegacy = (hook) => {
-    if (!isPlainRecord2(hook) || typeof hook["command"] !== "string")
+    if (!isPlainRecord(hook) || typeof hook["command"] !== "string")
       return false;
     if (runsLegacyScript(hook["command"], claudeHome, env))
       return true;
@@ -28171,7 +28166,7 @@ function withoutLegacyHooks(hooks, claudeHome, realClaudeHome, env) {
       return [[event, groups]];
     let removedHere = 0;
     const next = groups.flatMap((group) => {
-      if (!isPlainRecord2(group) || !Array.isArray(group["hooks"]))
+      if (!isPlainRecord(group) || !Array.isArray(group["hooks"]))
         return [group];
       const rest = group["hooks"].filter((hook) => !isLegacy(hook));
       const gone = group["hooks"].length - rest.length;
@@ -28190,14 +28185,14 @@ async function readLegacyHooks(claudeHome, env) {
   if (stampText === undefined)
     return;
   const stamp = JSON.parse(stampText);
-  if (!isPlainRecord2(stamp) || stamp["packageName"] !== "lazycodex-ai")
+  if (!isPlainRecord(stamp) || stamp["packageName"] !== "lazycodex-ai")
     return;
   const settingsPath = join43(claudeHome, "settings.json");
   const text = await readIfPresent2(settingsPath);
   if (text === undefined)
     return;
   const settings = JSON.parse(text);
-  if (!isPlainRecord2(settings) || !isPlainRecord2(settings["hooks"]))
+  if (!isPlainRecord(settings) || !isPlainRecord(settings["hooks"]))
     return;
   const { hooks, removed, unclear } = withoutLegacyHooks(settings["hooks"], claudeHome, await realpath2(claudeHome), env);
   return { settingsPath, text, settings: { ...settings, hooks }, removed, unclear };
