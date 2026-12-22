@@ -66,7 +66,7 @@ describe("memory hooks fail closed when git diff --cached cannot run (#17638)", 
     const nonRepo = await tempDir("memory-commit-msg-no-repo-")
     await writeFiles(nonRepo, {
       "commit-msg": COMMIT_MSG_HOOK_SCRIPT,
-      "COMMIT_EDITMSG": "manual edit\n",
+      COMMIT_EDITMSG: "manual edit\n",
     })
 
     // when
