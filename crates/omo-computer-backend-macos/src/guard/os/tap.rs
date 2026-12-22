@@ -18,13 +18,14 @@ use crate::ax::os::ffi::{
 };
 use crate::capture::os::cf::{CfRef, Owned};
 use crate::guard::event::{RawEvent, MASK};
+use crate::guard::pulse::Pulse;
 use crate::guard::seam::Tap;
 use crate::guard::watch::{Fate, Watch};
 
 const THREAD_NAME: &str = "omo-computer-guard";
 
-/// How soon the thread sees a stop that arrived before its run loop ran.
-const RUN_LOOP_SLICE_S: f64 = 0.25;
+/// Time between two beats of the thread's [`Pulse`].
+const RUN_LOOP_SLICE_S: f64 = 0.1;
 
 /// What the session keeps of the thread's objects.
 struct Shared {
@@ -38,24 +39,33 @@ unsafe impl Send for Shared {}
 
 pub struct EventTap {
     shared: Shared,
-    stopping: Arc<AtomicBool>,
+    vitals: Arc<Vitals>,
     thread: JoinHandle<()>,
+}
+
+/// What the session and the thread tell each other.
+struct Vitals {
+    stopping: AtomicBool,
+    pulse: Pulse,
 }
 
 impl EventTap {
     /// `None` when macOS refused the tap or its thread did not start.
     pub fn start(watch: Watch) -> Option<Self> {
         let (ready, started) = sync_channel(1);
-        let stopping = Arc::new(AtomicBool::new(false));
-        let stop = Arc::clone(&stopping);
+        let vitals = Arc::new(Vitals {
+            stopping: AtomicBool::new(false),
+            pulse: Pulse::new(Instant::now()),
+        });
+        let theirs = Arc::clone(&vitals);
         let thread = std::thread::Builder::new()
             .name(THREAD_NAME.into())
-            .spawn(move || run(watch, &stop, &ready))
+            .spawn(move || run(watch, &theirs, &ready))
             .ok()?;
         let shared = started.recv().ok()?;
         let tap = Self {
             shared,
-            stopping,
+            vitals,
             thread,
         };
         tap.is_live().then_some(tap)
@@ -67,13 +77,14 @@ impl Tap for EventTap {
         let port = self.shared.port.get();
         // SAFETY: [use-after-free] the port is retained by `shared`.
         !self.thread.is_finished()
+            && !self.vitals.pulse.is_stalled(Instant::now())
             && unsafe { ffi::CFMachPortIsValid(port) && ffi::CGEventTapIsEnabled(port) }
     }
 }
 
 impl Drop for EventTap {
     fn drop(&mut self) {
-        self.stopping.store(true, Ordering::SeqCst);
+        self.vitals.stopping.store(true, Ordering::SeqCst);
         // SAFETY: [use-after-free] both objects are retained by `shared`. The tap is off before
         // the thread is told to end, so no input waits for it.
         unsafe {
@@ -100,7 +111,7 @@ fn retained(value: CfRef) -> Option<Owned> {
 }
 
 /// One tap's life. `ready` gets nothing when no tap came up.
-fn run(watch: Watch, stopping: &AtomicBool, ready: &SyncSender<Shared>) {
+fn run(watch: Watch, vitals: &Vitals, ready: &SyncSender<Shared>) {
     // Input waits for this thread, so it runs ahead of the session's work.
     // SAFETY: [FFI] sets the calling thread's class only.
     unsafe {
@@ -141,16 +152,18 @@ fn run(watch: Watch, stopping: &AtomicBool, ready: &SyncSender<Shared>) {
         port: shared_port,
         run_loop,
     };
+    vitals.pulse.beat(Instant::now());
     if ready.send(shared).is_err() {
         return;
     }
-    while !stopping.load(Ordering::SeqCst) {
+    while !vitals.stopping.load(Ordering::SeqCst) {
         // SAFETY: [FFI] runs this thread's own run loop in the default mode.
         let ran = unsafe { CFRunLoopRunInMode(kCFRunLoopDefaultMode, RUN_LOOP_SLICE_S, false) };
         // The port became invalid under the run loop: there is no tap left to serve.
         if ran == RUN_LOOP_FINISHED {
             return;
         }
+        vitals.pulse.beat(Instant::now());
     }
 }
 

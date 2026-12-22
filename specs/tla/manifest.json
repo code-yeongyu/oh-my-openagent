@@ -473,6 +473,7 @@
       "spec": "specs/tla/computer-macos-input-guard.tla.ts",
       "watch": [
         "crates/omo-computer-backend-macos/src/guard/mod.rs",
+        "crates/omo-computer-backend-macos/src/guard/pulse.rs",
         "crates/omo-computer-backend-macos/src/guard/watch.rs",
         "crates/omo-computer-backend-macos/src/guard/os/tap.rs"
       ],

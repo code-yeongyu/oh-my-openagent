@@ -6,6 +6,8 @@
 //! Not guarded: trackpad gestures and the media keys, which are no public event tap types.
 
 mod event;
+#[cfg(any(target_os = "macos", test))]
+mod pulse;
 mod seam;
 mod watch;
 

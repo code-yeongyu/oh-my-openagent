@@ -165,26 +165,39 @@ fn killed(app: &App) -> Result<String, String> {
     )
 }
 
-/// After a stall macOS has turned the tap off: every later key passes, the guard says so once it
-/// runs again, and it does not come back.
-fn stalled(
-    app: &App,
-    stall: impl Fn(&mut GuardProcess) -> Result<(), String>,
-    wake: impl Fn(&GuardProcess) -> Result<(), String>,
-) -> Result<String, String> {
+/// Nothing in a stopped process can act, so macOS turns the tap off: every later key passes, the
+/// guard says so once it runs again, and it does not come back.
+fn stopped(app: &App) -> Result<String, String> {
     let mut guard = holding(app)?;
-    stall(&mut guard)?;
-    let at = now_ns();
-    let (back, posts) = input_is_back(app, at)?;
+    guard.stop()?;
+    let (back, posts) = input_is_back(app, now_ns())?;
     settle(app)?;
-    wake(&guard)?;
+    guard.resume()?;
     let poll = guard.ask("poll")?;
     post::key(A, 0)?;
     let again = received(app, 0)?;
-    let disarm = guard.ask("disarm")?;
     ensure(
-        poll.starts_with("Err(") && again == [GOT_A] && disarm == "disarmed",
+        poll.starts_with("Err(") && again == [GOT_A],
         format!("withheld=1 input_back_ms={back:.1} posts={posts} then={again:?} poll={poll}"),
+    )
+}
+
+/// The session sees that the guard's thread stands still before the user types anything.
+fn frozen(app: &App) -> Result<String, String> {
+    let mut guard = holding(app)?;
+    let at = now_ns();
+    let froze = guard.ask("freeze")?;
+    let poll = guard.ended_by()?;
+    let seen = ms(at, now_ns());
+    let disarm = guard.ask("disarm")?;
+    let (back, posts) = input_is_back(app, at)?;
+    settle(app)?;
+    ensure(
+        froze == "Ok(())"
+            && poll.starts_with("Err(")
+            && disarm == "disarmed"
+            && back <= BUSY_ENDS_WITHIN_MS,
+        format!("withheld=1 seen_ms={seen:.1} input_back_ms={back:.1} posts={posts} poll={poll}"),
     )
 }
 
@@ -204,19 +217,8 @@ pub fn run(fixture: &str) -> Result<(), String> {
             escape_under_a_busy_session(app, "hold")
         }),
         ("guard-process-killed", killed),
-        ("guard-process-stopped", |app| {
-            stalled(app, |guard| guard.stop(), GuardProcess::resume)
-        }),
-        ("guard-thread-frozen", |app| {
-            stalled(
-                app,
-                |guard| match guard.ask("freeze")?.as_str() {
-                    "Ok(())" => Ok(()),
-                    other => Err(other.to_owned()),
-                },
-                |_| Ok(()),
-            )
-        }),
+        ("guard-process-stopped", stopped),
+        ("guard-thread-frozen", frozen),
         ("unguarded-again", unguarded),
     ];
     let mut failed = 0;

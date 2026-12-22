@@ -40,24 +40,22 @@ pub fn end_by(keycode: u16, hold: bool) -> Result<Ended, String> {
         .control_acquire()
         .map_err(|refused| format!("{refused:?}"))?;
 
-    let (send, inbox) = channel();
-    std::thread::spawn(move || send.send(post::key(keycode, 0)));
+    let poster = std::thread::spawn(move || post::key(keycode, 0));
+    // The engine's loop waits on an inbox; no request comes in, so only the lease's own wake ends
+    // a wait.
+    let (_requests, inbox) = channel::<()>();
     let give_up = Instant::now() + GIVES_UP;
-    let mut posted = None;
     while let Some(wait) = session.expire_idle_lease() {
         if Instant::now() >= give_up {
-            return Err(format!("the lease outlived the key ({posted:?})"));
+            return Err("the lease outlived the key".into());
         }
         match inbox.recv_timeout(wait) {
-            Ok(result) => posted = Some(result?),
-            Err(RecvTimeoutError::Timeout | RecvTimeoutError::Disconnected) => {}
+            Err(RecvTimeoutError::Timeout) => {}
+            Ok(()) | Err(RecvTimeoutError::Disconnected) => return Err("no request".into()),
         }
     }
     let ended = now_ns();
-    let posted = match posted {
-        Some(at) => at,
-        None => inbox.recv().map_err(|error| error.to_string())??,
-    };
+    let posted = poster.join().map_err(|_| "the poster panicked")??;
     if ended < posted {
         return Err("the lease ended before the key".into());
     }
