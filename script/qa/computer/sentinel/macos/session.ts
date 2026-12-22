@@ -1,6 +1,6 @@
 import { ConsoleLostError, isConsoleFacts, OffConsoleError, offConsoleCause } from "../console.ts"
 import type { DesktopSnapshot } from "../observation.ts"
-import { LANDING_MS, parseEvents, type SentinelEvent } from "../summary.ts"
+import { isFailedFinalRead, LANDING_MS, parseEvents, type SentinelEvent } from "../summary.ts"
 import { type ControlLine, Helper } from "./helper.ts"
 
 // A recording session on a macOS QA desktop: the typist (the synthetic user), the recorder watching it, and for the
@@ -180,7 +180,11 @@ export class MacSession {
     const stopWait = RECORDER_DRAIN_MS + MARKER_MS
     const stopped = this.nextEvent((event) => event.kind === "stop", stopWait, "recorder stop marker")
     const finalWait = RECORDER_DRAIN_MS + RECORDER_FINAL_MS + MARKER_MS
-    const finalRead = this.nextEvent((event) => event.kind === "field" && event.final, finalWait, "final field read")
+    const finalRead = this.nextEvent(
+      (event) => (event.kind === "field" && event.final) || isFailedFinalRead(event),
+      finalWait,
+      "final field read",
+    )
     recorder.send(`stop ${RECORDER_DRAIN_MS}`)
     recorder.send(`final ${RECORDER_FINAL_MS}`)
     const [stop, final] = await Promise.all([stopped, finalRead])

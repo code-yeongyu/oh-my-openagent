@@ -61,6 +61,11 @@ export const AX_READ_ERRORS: Readonly<Record<string, "ok" | "fault">> = {
 // against the keystrokes this old, so a read that lands just after the next keystroke can never fake a disturbance.
 export const LANDING_MS = 400
 
+/** The recorder's answer to `final` when the field could not be read: it comes after the stop marker. */
+export function isFailedFinalRead(event: SentinelEvent): boolean {
+  return event.kind === "fault" && event.signal === "typing" && event.detail.startsWith("final field read")
+}
+
 export type DialogHit = { readonly branch: DialogBranch; readonly axReads: number | null }
 
 // Which branch of the dialog detector fired for each dialog seen during the recording, in event order, with how many
@@ -130,7 +135,7 @@ export function summarize(events: readonly SentinelEvent[], options: { readonly 
         if (event.t <= from) armed.add(event.signal)
         break
       case "fault":
-        if (event.t <= until) faults.push(`${event.signal}: ${event.detail}`)
+        if (event.t <= until || isFailedFinalRead(event)) faults.push(`${event.signal}: ${event.detail}`)
         break
       case "tick":
       case "start":
