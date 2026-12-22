@@ -1,13 +1,14 @@
 import { execFileSync } from "node:child_process"
+import { join } from "node:path"
 
 import { expect, test } from "vitest"
 
 import { KERNEL_SOURCE } from "../src/index.ts"
 
-const root = new URL("../", import.meta.url)
+const generator = join(import.meta.dirname, "../scripts/generate-kernel-source.ts")
 
 test("the kernel sources are what the generator renders", () => {
-  execFileSync("bun", ["scripts/generate-kernel-source.ts", "--check"], { cwd: root, stdio: "inherit" })
+  execFileSync("bun", [generator, "--check"], { stdio: "inherit" })
 })
 
 test("the JavaScript kernel gets one global that sends through the binding", async () => {

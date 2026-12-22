@@ -57,7 +57,7 @@ export class ComputerCellStopped extends Error {
 }
 
 /** A call that did not do what it was asked, with the receipt of what it did before it ended. */
-export class ComputerError extends Error {
+class ComputerError extends Error {
   readonly code: unknown
   readonly reason: unknown
   readonly step: unknown

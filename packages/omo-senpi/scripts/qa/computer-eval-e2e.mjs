@@ -11,6 +11,7 @@
 // Usage: SENPI_BIN=<senpi or its cli.js> node computer-eval-e2e.mjs --engine <path> [--evidence-dir <dir>] [--only a,b]
 import { spawn } from "node:child_process"
 import { chmodSync, existsSync, mkdirSync, readdirSync, readFileSync, rmSync, writeFileSync } from "node:fs"
+import { watch } from "node:fs/promises"
 import { homedir } from "node:os"
 import { dirname, join, resolve } from "node:path"
 import { createInterface } from "node:readline"
@@ -18,7 +19,6 @@ import { fileURLToPath } from "node:url"
 
 import { createSandbox, seedSandbox } from "./drive.mjs"
 import { fileFingerprint } from "./isolation-state.mjs"
-import { watchUntil } from "./kibitzer-sidecar-support.mjs"
 import { isolatedChildEnv } from "./sandbox-child-env.mjs"
 
 const scriptDir = dirname(fileURLToPath(import.meta.url))
@@ -220,11 +220,13 @@ async function cancelled(language) {
   const session = openSession({ desktop: "v3-apps.json", holds: '"held"' })
   try {
     const message = `RUN-CELL ${JSON.stringify({ language, code: CANCEL[language], summary: "cancel QA" })}`
+    // Watching starts before the cell does, so the file cannot appear unseen.
+    const changes = watch(session.runtime, { signal: AbortSignal.timeout(STEP_TIMEOUT_MS) })[Symbol.asyncIterator]()
+    const firstChange = changes.next()
     const turn = session.send({ type: "prompt", message }, "agent_end")
-    await watchUntil(session.runtime, () => existsSync(join(session.runtime, "held")), {
-      timeoutMs: STEP_TIMEOUT_MS,
-      description: "the request the engine does not have yet",
-    })
+    // The engine does not have the held request yet.
+    for (let change = await firstChange; change.value.filename !== "held"; change = await changes.next());
+    await changes.return()
     await session.send({ type: "abort" })
     const { text, failed } = outputOf((await turn).events)
     const pid = session.enginePid()
