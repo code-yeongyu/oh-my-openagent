@@ -553,9 +553,8 @@ describe("watch v2 (#12719): a remote session followed across drops, restarts an
     engine.state = IDLE
     device.locate.key = "s1-after"
     await nextTimer(() => device.current().end("session_replaced"))
-    const resynced = seen.until(2)
     jest.advanceTimersByTime(20)
-    await resynced
+    for (let turn = 0; seen.log.length < 2 && turn < 1_000; turn++) await Promise.resolve()
     watch.stop()
     expect([seen.log, device.attaches, delays]).toEqual([
       ["lost lookup_fence_timeout", "resync running -> idle settled=[7] restarted"],
