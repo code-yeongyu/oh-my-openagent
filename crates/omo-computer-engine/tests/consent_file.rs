@@ -50,6 +50,10 @@ impl Drop for Engine {
 
 impl Engine {
     fn launch(prepare: impl FnOnce(&Path)) -> Self {
+        Self::launch_with(handed()["key"].as_str(), prepare)
+    }
+
+    fn launch_with(key: Option<&str>, prepare: impl FnOnce(&Path)) -> Self {
         let root = tempfile::tempdir().expect("root");
         let path = root.path().join("consent.json");
         prepare(&path);
@@ -58,16 +62,13 @@ impl Engine {
         let mut child = Command::new(env!("CARGO_BIN_EXE_omo-computer-engine"))
             .arg("--stdio")
             .env_clear()
+            .envs(key.map(|key| ("OMO_COMPUTER_CONSENT_KEY", key)))
             .env("HOME", root.path())
             .env("OMO_COMPUTER_RUNTIME_DIR", root.path())
             .env("OMO_COMPUTER_BACKEND", "fake")
             .env("OMO_COMPUTER_FAKE_STOP_PATH", "live")
             .env("OMO_COMPUTER_FAKE_SCENARIO", &desktop)
             .env("OMO_COMPUTER_CONSENT_FILE", &path)
-            .env(
-                "OMO_COMPUTER_CONSENT_KEY",
-                handed()["key"].as_str().expect("key"),
-            )
             .stdin(Stdio::piped())
             .stdout(Stdio::piped())
             .spawn()
@@ -126,6 +127,30 @@ fn a_file_that_allows_input_admits_it_and_one_that_does_not_refuses() {
         assert_eq!(reply["result"].is_object(), allowed, "{name}: {reply}");
         assert_eq!(engine.desktop().contains("down=true"), allowed, "{name}");
         assert_eq!(engine.fault(), Value::Null, "{name}");
+    }
+}
+
+/// The rows a weaker reader would take for the key itself: it starts and ends in 00.
+#[test]
+fn a_perfect_file_without_a_readable_key_admits_nothing() {
+    let handed = handed();
+    let key = handed["key"].as_str().expect("key");
+    let signed = format!("+{}", &key[1..]);
+    let no_digit = format!("g{}", &key[1..]);
+    for (what, key) in [
+        ("no key", None),
+        ("empty", Some("")),
+        ("62 digits", Some(&key[..62])),
+        ("63 digits", Some(&key[..63])),
+        ("a sign", Some(signed.as_str())),
+        ("no digit", Some(no_digit.as_str())),
+    ] {
+        let mut engine = Engine::launch_with(key, |path| hand_over(path, &file("allowed")));
+        assert_eq!(engine.fault(), "tampered", "{what}");
+        engine.open();
+        let reply = engine.click("background");
+        assert!(reply["error"].is_object(), "{what}: {reply}");
+        assert!(!engine.desktop().contains("down="), "{what}");
     }
 }
 
