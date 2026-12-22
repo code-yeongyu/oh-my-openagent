@@ -200,7 +200,8 @@ print("OUT " + JSON.stringify({ tree: typeof value.tree, diff: typeof value.diff
 // The text area takes a value; the Save button has none to set.
 const FOURTEEN = {
   js: `const app = await computer.getApp("Notes")
-const ref = (role) => new RegExp("- " + role + "[^\\n]*?\\[ref=([^\\]]+)").exec(app.observation.tree)[1]
+const lines = app.observation.tree.split("\\n")
+const ref = (role) => /\\[ref=([^\\]]+)/.exec(lines.find((line) => line.includes("- " + role)))[1]
 const outcome = []
 for (let step = 1; step <= 14; step += 1) {
   const call = step === 1 ? computer.ax.setValue(ref("textarea"), "one") : step === 2 ? computer.ax.setValue(ref("button"), "two") : app.type(String(step))
