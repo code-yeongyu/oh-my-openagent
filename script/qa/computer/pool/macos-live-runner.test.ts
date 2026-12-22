@@ -62,7 +62,12 @@ describe.skipIf(process.platform === "win32")("running the macOS live set", () =
     expect(ran).toEqual(Object.keys(RUNS).filter((name): name is RunName => name in RUNS))
     expect(ran[0]).toBe(SELF_TEST)
     const click = records.find((record) => record.run === "background-click")
-    expect(click).toMatchObject({ exit: 7, image: "macos-15", sha: SHA, transcript: "out\nbroke\n" })
+    expect(click).toMatchObject({
+      end: { kind: "exit", code: 7 },
+      image: "macos-15",
+      sha: SHA,
+      transcript: "out\nbroke\n",
+    })
     expect(click?.load.length).toBeGreaterThanOrEqual(2)
     const [first, second] = records
     expect(first?.endedMs).toBeLessThanOrEqual(second?.startedMs ?? 0)
@@ -93,13 +98,16 @@ describe.skipIf(process.platform === "win32")("running the macOS live set", () =
     expect(ran).toEqual([SELF_TEST, "off-space-capture"])
   })
 
-  test("a command at its limit is ended, recorded without an exit, and the last one", async () => {
+  test("a command at its limit is cut, recorded with its command line, and the last one", async () => {
     const { out, stopped, records } = await run(
       { "off-space-capture": ["sleep", "600"] },
       { limitMs: (name) => (name === "off-space-capture" ? 1 : 60_000) },
     )
-    expect(stopped).toBe("off-space-capture was still running at its limit")
-    expect(records.at(-1)).toMatchObject({ run: "off-space-capture", exit: null })
+    expect(stopped).toBe("off-space-capture was cut at its limit of 1 ms: sleep 600")
+    expect(records.at(-1)).toMatchObject({
+      run: "off-space-capture",
+      end: { kind: "cut", limitMs: 1, command: ["sleep", "600"] },
+    })
     expect(existsSync(join(out, "capture-helper.log"))).toBe(false)
     expect(readFileSync(join(out, "off-space-capture.log"), "utf8")).toBe("")
   })

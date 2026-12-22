@@ -4,7 +4,7 @@
 import { closeSync, openSync, readFileSync } from "node:fs"
 import { cpus, loadavg } from "node:os"
 
-import { transcriptPath, writeRecord } from "./macos-live-records.ts"
+import { type RunEnd, transcriptPath, writeRecord } from "./macos-live-records.ts"
 import { type Image, isRunName, RUNS, type RunName, SELF_TEST } from "./macos-live-set.ts"
 import { selfTest } from "./macos-live-verdicts.ts"
 
@@ -22,8 +22,10 @@ export type SetRun = {
   readonly limitMs?: (run: RunName) => number
 }
 
-/** The command's exit code, or null when it was still running at its limit and was ended. */
-async function runOne(run: RunName, set: SetRun): Promise<number | null> {
+/** Runs one command to its end or its limit. At the limit only the command itself is ended, never what it started. */
+async function runOne(run: RunName, set: SetRun): Promise<RunEnd> {
+  const command = [...set.commands[run]]
+  const limitMs = set.limitMs?.(run) ?? RUNS[run].limitMs
   const log = openSync(transcriptPath(set.out, run), "w")
   const sample = (): number => loadavg()[0] ?? Number.NaN
   const load = [sample()]
@@ -33,14 +35,11 @@ async function runOne(run: RunName, set: SetRun): Promise<number | null> {
   let limit: ReturnType<typeof setTimeout> | undefined
   let exit: number
   try {
-    const child = Bun.spawn([...set.commands[run]], { stdin: "ignore", stdout: log, stderr: log })
-    limit = setTimeout(
-      () => {
-        isOverLimit = true
-        child.kill("SIGKILL")
-      },
-      set.limitMs?.(run) ?? RUNS[run].limitMs,
-    )
+    const child = Bun.spawn(command, { stdin: "ignore", stdout: log, stderr: log })
+    limit = setTimeout(() => {
+      isOverLimit = true
+      child.kill("SIGKILL")
+    }, limitMs)
     exit = await child.exited
   } finally {
     clearTimeout(limit)
@@ -48,17 +47,18 @@ async function runOne(run: RunName, set: SetRun): Promise<number | null> {
     closeSync(log)
   }
   load.push(sample())
+  const end: RunEnd = isOverLimit ? { kind: "cut", limitMs, command } : { kind: "exit", code: exit }
   writeRecord(set.out, {
     run,
     image: set.image,
     sha: set.sha,
     startedMs,
     endedMs: Date.now(),
-    exit: isOverLimit ? null : exit,
+    end,
     cores: cpus().length,
     load,
   })
-  return isOverLimit ? null : exit
+  return end
 }
 
 /** Why the run ended early, or undefined when every command ran. */
@@ -66,13 +66,14 @@ export async function runSet(set: SetRun): Promise<string | undefined> {
   for (const run of Object.keys(RUNS).filter(isRunName)) {
     const cause = await set.offConsole()
     if (cause !== undefined) return `before ${run}: ${cause}`
-    const exit = await runOne(run, set)
+    const end = await runOne(run, set)
     const transcript = readFileSync(transcriptPath(set.out, run), "utf8")
-    process.stdout.write(`=== ${run} exit=${exit ?? "limit"}\n${transcript}`)
+    process.stdout.write(`=== ${run} ${end.kind === "exit" ? `exit=${end.code}` : "cut"}\n${transcript}`)
     // What a killed command started is still on the desktop, so no later leg could be read.
-    if (exit === null) return `${run} was still running at its limit`
-    if (exit === OFF_CONSOLE_EXIT) return `${run} did not hold the console`
-    if (run === SELF_TEST && (exit !== 0 || selfTest(transcript) !== undefined)) return "the sentinel self-test failed"
+    if (end.kind === "cut") return `${run} was cut at its limit of ${end.limitMs} ms: ${end.command.join(" ")}`
+    if (end.code === OFF_CONSOLE_EXIT) return `${run} did not hold the console`
+    if (run === SELF_TEST && (end.code !== 0 || selfTest(transcript) !== undefined))
+      return "the sentinel self-test failed"
   }
   return undefined
 }

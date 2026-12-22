@@ -4,7 +4,7 @@ import { tmpdir } from "node:os"
 import { join, resolve } from "node:path"
 
 import { CELL, greenRecords, SHA } from "./macos-live-fixture.ts"
-import { receiptsOf, type RecordedRun, transcriptPath, writeRecord } from "./macos-live-records.ts"
+import { receiptsOf, type RecordedRun, type RunEnd, transcriptPath, writeRecord } from "./macos-live-records.ts"
 import { type RunName, SELF_TEST } from "./macos-live-set.ts"
 
 const root = mkdtempSync(join(tmpdir(), "macos-live-"))
@@ -12,6 +12,8 @@ afterAll(() => rmSync(root, { recursive: true, force: true }))
 
 const change = (run: RunName, edit: (record: RecordedRun) => Partial<RecordedRun>): RecordedRun[] =>
   greenRecords("macos-15").map((record) => (record.run === run ? { ...record, ...edit(record) } : record))
+
+const CUT: RunEnd = { kind: "cut", limitMs: 180_000, command: ["bun", "leg.ts", "background-click"] }
 
 /** The legs that fail in `records`, each with why. */
 const failures = (records: readonly RecordedRun[]): Record<string, string> =>
@@ -37,9 +39,14 @@ describe("what a recorded run has to show", () => {
 
   test.each<[string, RunName, Partial<RecordedRun>, string]>([
     ["of another commit", "background-click", { sha: "b" }, `recorded at commit b, not ${SHA}`],
-    ["that exited red", "background-click", { exit: 1 }, "exit 1"],
-    ["ended at its limit", "background-click", { exit: null }, "ended at its limit of 180000 ms"],
-    ["of an owed leg that exited red", "lease-space-visit", { exit: 1 }, "exit 1"],
+    ["that exited red", "background-click", { end: { kind: "exit", code: 1 } }, "exit 1"],
+    [
+      "cut at its limit",
+      "background-click",
+      { end: CUT },
+      "cut at its limit of 180000 ms: bun leg.ts background-click",
+    ],
+    ["of an owed leg that exited red", "lease-space-visit", { end: { kind: "exit", code: 1 } }, "exit 1"],
   ])("a record %s fails its leg", (_what, run, edit, why) => {
     expect(failures(change(run, () => edit))).toEqual({ [run]: why })
   })
@@ -135,6 +142,17 @@ describe("what a recorded run has to show", () => {
     })
   })
 
+  test("a consent the engine can be handed, or a mark that reaches the overlay, ends an owed state", () => {
+    expect(
+      failures(said("shipped-engine-input", '"variables":[]', '"variables":["OMO_COMPUTER_CONSENT_FILE"]')),
+    ).toEqual({
+      "shipped-engine-input": "the engine takes a consent now, through OMO_COMPUTER_CONSENT_FILE",
+    })
+    expect(failures(said("lease-border", '"senders":[]', '"senders":["engine/src/feed.rs:7"]'))).toEqual({
+      "lease-cursor": "the overlay gets cursor marks now, from engine/src/feed.rs:7",
+    })
+  })
+
   test("a cadence the runner could judge is no longer owed", () => {
     expect(failures(said("cursor-glide", "UNMEASURED", "CONFIRMS"))).toEqual({
       "cursor-cadence": "glide-cadence reads CONFIRMS",
@@ -220,6 +238,16 @@ describe("counting both images", () => {
   test("an image without records makes the run red", () => {
     const { exitCode, lines } = count(greenRecords("macos-15"))
     expect(lines).toContain("SCENARIO background-click route=none FAIL UNMEASURED: it left no record durationMs=0")
+    expect(exitCode).toBe(1)
+  })
+
+  test("a command that was cut is named in the SET line and by every leg after it", () => {
+    const names = greenRecords("macos-15").map((record) => record.run)
+    const ran = change("background-click", () => ({ end: CUT })).slice(0, names.indexOf("background-click") + 1)
+    const { exitCode, sets, lines } = count([...ran, ...greenRecords("macos-26")])
+    expect(sets.map((line) => line.endsWith(" cut=background-click"))).toEqual([true, false])
+    const why = "UNMEASURED: not run, because background-click was cut at its limit and ended the set"
+    expect(lines).toContain(`SCENARIO lease-escape route=none FAIL ${why} durationMs=0`)
     expect(exitCode).toBe(1)
   })
 

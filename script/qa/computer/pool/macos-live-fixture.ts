@@ -62,7 +62,10 @@ const TRANSCRIPTS: Readonly<Record<RunName, readonly string[]>> = {
     clean("off-space-capture"),
   ],
   "capture-helper": [`FACT capture-helper ${JSON.stringify({ width: 1024, height: 768 })}`, clean("capture-helper")],
-  "shipped-engine-input": refusal("shipped-engine-input", "StopPathUnavailable"),
+  "shipped-engine-input": [
+    'FACT shipped-engine-consent {"variables":[]}',
+    ...refusal("shipped-engine-input", "StopPathUnavailable"),
+  ],
   "background-click": ['FACT background-click {"toggles":1}', clean("background-click")],
   "background-click-off-space": refusal("background-click-off-space", "BackgroundUnavailable"),
   "background-open": refusal("background-open", "-32601"),
@@ -77,7 +80,10 @@ const TRANSCRIPTS: Readonly<Record<RunName, readonly string[]>> = {
   "lease-space-visit": refusal("lease-space-visit", "SpaceUnsupported"),
   "lease-escape": ended("lease-escape"),
   "lease-user-key": ended("lease-user-key"),
-  "lease-border": [`FACT lease-border ${JSON.stringify({ before: 10, during: 9_000, after: 10, fronts: ["user"] })}`],
+  "lease-border": [
+    'FACT lease-cursor {"senders":[]}',
+    `FACT lease-border ${JSON.stringify({ before: 10, during: 9_000, after: 10, fronts: ["user"] })}`,
+  ],
   "input-guard": [
     guardRow("unguarded-control", "key_ms=9.0"),
     guardRow("lease-yields-to-key", "ended_ms=102.2"),
@@ -111,7 +117,7 @@ export function greenRecords(image: Image): RecordedRun[] {
     sha: SHA,
     startedMs: run === SELF_TEST ? 0 : index * 1_000,
     endedMs: index * 1_000 + 900,
-    exit: 0,
+    end: { kind: "exit", code: 0 },
     cores: 3,
     load: [1.5],
     transcript: TRANSCRIPTS[run].join("\n"),

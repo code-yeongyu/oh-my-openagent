@@ -16,6 +16,8 @@ import { until } from "./hosted-macos-live-host.ts"
 
 // The sentinel's slowest hosted detector (a dropped keystroke, about 1,010 ms) needs 1.5 times its latency.
 export const WINDOW_MS = 3_000
+/** The Rust sources of the commit under test. */
+export const CRATES = join(import.meta.dir, "../../../../crates")
 const FIXTURE_READY_MS = 30_000
 /** The Spaces fixture's checkbox, from the window's lower left corner in points. */
 const CHECKBOX = { x: 50, y: 120 }

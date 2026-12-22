@@ -2,11 +2,13 @@
 // The front application and the times come from the sentinel's recorder, never from the engine.
 
 import type { CellResult } from "../conformance/vocabulary.ts"
+import { markSenders } from "../pool/macos-owed-sources.ts"
 import { displayPalette } from "../presence/macos-cursor-glide.ts"
 import { frontsOf, leaseEvidence } from "../sentinel/lease-evidence.ts"
 import { withSentinel } from "../sentinel/with-sentinel.ts"
 import {
   aim,
+  CRATES,
   deliver,
   fact,
   type Fixture,
@@ -108,6 +110,7 @@ export async function leaseBorder(tools: Tools): Promise<void> {
         }),
       { session: idle(session), windowMs: WINDOW_MS },
     )
+    fact("lease-cursor", { senders: markSenders(CRATES) })
     fact("lease-border", { ...result, fronts: frontsOf(events, session.typistPid, 0) })
   })
 }

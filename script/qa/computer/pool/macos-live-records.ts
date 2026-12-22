@@ -14,12 +14,16 @@ const recordSchema = z.object({
   sha: z.string(),
   startedMs: z.number(),
   endedMs: z.number(),
-  /** `null` when the run was ended at its limit. */
-  exit: z.number().int().nullable(),
+  /** Its exit code, or the command that was cut because it was still running at its limit. */
+  end: z.discriminatedUnion("kind", [
+    z.object({ kind: z.literal("exit"), code: z.number().int() }),
+    z.object({ kind: z.literal("cut"), limitMs: z.number(), command: z.array(z.string()) }),
+  ]),
   cores: z.number().positive(),
   load: z.array(z.number()),
 })
 type RunRecord = z.infer<typeof recordSchema>
+export type RunEnd = RunRecord["end"]
 export type RecordedRun = RunRecord & { readonly transcript: string }
 
 const SUFFIX = ".record.json"
@@ -39,24 +43,31 @@ export function readRecords(dir: string): RecordedRun[] {
   })
 }
 
-function runProblem(name: RunName, records: readonly RecordedRun[], sha: string): string | undefined {
+/** The run whose command was cut at its limit, which ended the set. */
+export const cutIn = (records: readonly RecordedRun[]): RunName | undefined =>
+  records.find((record) => record.end.kind === "cut")?.run
+
+function runProblem(name: RunName, all: readonly RecordedRun[], sha: string): string | undefined {
+  const records = all.filter((record) => record.run === name)
   const [record] = records
-  if (record === undefined) return "UNMEASURED: it left no record"
+  const cut = cutIn(all)
+  if (record === undefined)
+    return cut === undefined
+      ? "UNMEASURED: it left no record"
+      : `UNMEASURED: not run, because ${cut} was cut at its limit and ended the set`
   if (records.length > 1) return `recorded ${records.length} times`
   if (record.sha !== sha) return `recorded at commit ${record.sha}, not ${sha}`
-  if (record.exit === null) return `ended at its limit of ${RUNS[name].limitMs} ms`
+  if (record.end.kind === "cut") return `cut at its limit of ${record.end.limitMs} ms: ${record.end.command.join(" ")}`
   const exits: readonly number[] = RUNS[name].exits
-  return exits.includes(record.exit) ? undefined : `exit ${record.exit}`
+  return exits.includes(record.end.code) ? undefined : `exit ${record.end.code}`
 }
 
 function outcomeOf(leg: MacosLeg, records: readonly RecordedRun[], sha: string, blind: string | undefined) {
   const proof = "owed" in leg ? leg.sees : leg
-  if (proof !== undefined) {
-    const own = records.filter((record) => record.run === proof.run)
-    const problem = runProblem(proof.run, own, sha) ?? proof.judge(own[0]?.transcript ?? "")
-    if (problem !== undefined) return { kind: "fail", detail: problem } satisfies ScenarioOutcome
-    if (blind !== undefined && leg.leg !== SELF_TEST) return { kind: "fail", detail: blind } satisfies ScenarioOutcome
-  }
+  const own = records.find((record) => record.run === proof.run)
+  const problem = runProblem(proof.run, records, sha) ?? proof.judge(own?.transcript ?? "")
+  if (problem !== undefined) return { kind: "fail", detail: problem } satisfies ScenarioOutcome
+  if (blind !== undefined && leg.leg !== SELF_TEST) return { kind: "fail", detail: blind } satisfies ScenarioOutcome
   return "owed" in leg
     ? ({ kind: "owed", reason: leg.owed } satisfies ScenarioOutcome)
     : ({ kind: "pass", oracle: leg.oracle, refusalLeg: leg.refusal } satisfies ScenarioOutcome)
@@ -83,7 +94,7 @@ export function receiptsOf(image: Image, all: readonly RecordedRun[], sha: strin
   const records = all.filter((record) => record.image === image)
   const blind = blindness(records, sha)
   return MACOS_LEGS.map((leg) => {
-    const run = "owed" in leg ? leg.sees?.run : leg.run
+    const run = "owed" in leg ? leg.sees.run : leg.run
     const record = records.find((candidate) => candidate.run === run)
     return {
       scenario: leg.leg,

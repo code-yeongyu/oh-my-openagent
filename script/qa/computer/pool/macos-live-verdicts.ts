@@ -115,6 +115,19 @@ export const leaseBorder = fact(
   },
 )
 
+/** No launch variable could hand the engine a consent at this commit (macos-owed-sources.ts). */
+export const noConsentPath = fact(
+  "shipped-engine-consent",
+  z.object({ variables: z.array(z.string()) }),
+  ({ variables }) =>
+    variables.length === 0 ? undefined : `the engine takes a consent now, through ${variables.join(", ")}`,
+)
+
+/** Nothing that ships sent the overlay a mark at this commit (macos-owed-sources.ts). */
+export const noMarkSent = fact("lease-cursor", z.object({ senders: z.array(z.string()) }), ({ senders }) =>
+  senders.length === 0 ? undefined : `the overlay gets cursor marks now, from ${senders.join(", ")}`,
+)
+
 const LEASED_CELL = "macos/aqua/native/click/px/foreground"
 
 /** One leased conformance cell with its lease evidence, and a front that left once and came back once. */

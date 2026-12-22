@@ -93,7 +93,8 @@ line passes.
 `gh workflow run computer-live-macos-legs.yml --ref <branch>` runs every macOS leg on `macos-15` and `macos-26`.
 `macos-legs.ts` builds the engines and fixtures, then runs the commands of `macos-live-set.ts` one at a time. The
 sentinel's self-test is first. The run stops at a failed self-test, at the first moment the login session does not hold
-the console, and at a command that is still running at its limit. The `live-set` job counts the records with
+the console, and at a command that is still running at its limit. Only that command is cut, not what it started. Its record holds
+the command line, the `SET` line ends in `cut=<command>`, and every leg after it says that the cut kept it from running. The `live-set` job counts the records with
 `script/qa/computer/macos.ts --legs <records> --sha <commit>` and prints one `SET` line per image.
 
 - **Owed legs.** A leg this commit or the runner cannot carry is `OWED` with its reason. Where the engine must refuse it,

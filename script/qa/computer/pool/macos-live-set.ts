@@ -16,6 +16,8 @@ import {
   leaseBorder,
   leasedCell,
   leaseEnds,
+  noConsentPath,
+  noMarkSent,
   offSpaceCapture,
   offSpacePress,
   oneClick,
@@ -53,8 +55,8 @@ export const isRunName = (name: string): name is RunName => Object.hasOwn(RUNS, 
 export const SELF_TEST = "sentinel-selftest"
 
 type Carried = { readonly run: RunName; readonly judge: Judge; readonly oracle: string; readonly refusal: string }
-/** `sees` is the refusal that has to be in the transcript of its run; a leg without one has nothing to run. */
-type Owed = { readonly owed: string; readonly sees?: { readonly run: RunName; readonly judge: Judge } }
+/** `sees` is what has to be in the transcript of its run for as long as the leg is owed: a refusal, or that nothing is there. */
+type Owed = { readonly owed: string; readonly sees: { readonly run: RunName; readonly judge: Judge } }
 
 export type MacosLeg = { readonly leg: string } & (Carried | Owed)
 
@@ -86,7 +88,18 @@ export const MACOS_LEGS: readonly MacosLeg[] = [
     oracle: "front application read by the sentinel while the engine's capture helper runs",
     refusal: "without the helper a display has no frame",
   },
-  refused("shipped-engine-input", "StopPathUnavailable", "the shipped engine reads no consent, so it admits no input"),
+  {
+    leg: "shipped-engine-input",
+    owed: "the shipped engine reads no consent, so it admits no input",
+    sees: {
+      run: "shipped-engine-input",
+      judge: all(
+        noConsentPath,
+        refusedWith("shipped-engine-input", "StopPathUnavailable"),
+        undisturbed("shipped-engine-input"),
+      ),
+    },
+  },
   {
     leg: "background-click",
     run: "background-click",
@@ -158,6 +171,7 @@ export const MACOS_LEGS: readonly MacosLeg[] = [
   {
     leg: "lease-cursor",
     owed: "the engine sends no cursor reports to its overlay yet, so a lease shows only its border",
+    sees: { run: "lease-border", judge: noMarkSent },
   },
 ]
 
@@ -192,11 +206,12 @@ function problemOf(leg: MacosLeg, rows: readonly ScenarioReceipt[]): string | un
   }
 }
 
-/** The receipt lines and the SET line of one image, or why its receipts cannot be counted. */
+/** The receipt lines and the SET line of one image, or why its receipts cannot be counted. `cut` ended the run early. */
 export function summarizeMacos(
   image: Image,
   rows: readonly unknown[],
   cores: number,
+  cut?: RunName,
 ): { readonly lines: readonly string[]; readonly exitCode: number } {
   const refused: string[] = []
   const receipts: ScenarioReceipt[] = []
@@ -217,5 +232,5 @@ export function summarizeMacos(
   const lines = receipts.map((row) => receiptLine(row, cores))
   if (refused.length > 0) return { lines: [...lines, ...refused], exitCode: 1 }
   const { line, exitCode } = summarizeSet(image, receipts, cores)
-  return { lines: [...lines, line], exitCode }
+  return { lines: [...lines, cut === undefined ? line : `${line} cut=${cut}`], exitCode }
 }

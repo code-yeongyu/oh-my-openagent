@@ -9,6 +9,7 @@ import { mkdtempSync, readFileSync, rmSync } from "node:fs"
 import { tmpdir } from "node:os"
 import { join } from "node:path"
 
+import { consentVariables } from "../pool/macos-owed-sources.ts"
 import { ConsoleLostError, OffConsoleError } from "../sentinel/console.ts"
 import { leaseEvidence } from "../sentinel/lease-evidence.ts"
 import type { MacSession } from "../sentinel/macos/session.ts"
@@ -17,6 +18,7 @@ import { KEY_A, KEY_ESCAPE, leaseBorder, leaseEndedBy, leaseReturn } from "./hos
 import {
   aim,
   bytesOf,
+  CRATES,
   deliver,
   fact,
   type Fixture,
@@ -157,13 +159,14 @@ const onFixture =
 const ENGINE_LEGS: Readonly<Record<string, Leg>> = {
   "off-space-capture": onFixture(spacesFixture, offSpaceCapture),
   "capture-helper": captureHelper,
-  "shipped-engine-input": onFixture(spacesFixture, (tools, fixture) =>
-    refusedClick("shipped-engine-input", tools, fixture, {
+  "shipped-engine-input": onFixture(spacesFixture, (tools, fixture) => {
+    fact("shipped-engine-consent", { variables: consentVariables(CRATES) })
+    return refusedClick("shipped-engine-input", tools, fixture, {
       engine: tools.shipped,
       space: "same",
       delivery: "background",
-    }),
-  ),
+    })
+  }),
   "background-click": onFixture(spacesFixture, backgroundClick),
   "background-click-off-space": onFixture(spacesFixture, (tools, fixture) =>
     refusedClick("background-click-off-space", tools, fixture, {
