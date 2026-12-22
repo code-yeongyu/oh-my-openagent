@@ -16,6 +16,35 @@ const faults = {
       "cPublishesDuringTombstone",
     ],
   ],
+  "computer-lease-end": [
+    ['    if (front === "lease") giveBack()\n', "    giveBack()\n", "neverOverTheUsersSwitch", "engineEnds"],
+    ['    if (front === "lease") giveBack()\n', "", "theDesktopIsNotLeftInSilence", "engineEnds"],
+    ["  if (held) {\n", "  {\n", "everyLeaseIsRestoredOnceOrReported", "engineEnds"],
+    ["  if (held) told = true\n", "", "everyLeaseIsRestoredOnceOrReported", "kill"],
+    ["  if (!approved) return\n", "", "noLeaseWithoutALiveApproval", "takeLease"],
+    [
+      "  if (cancelled || userEnded || released) approved = false\n",
+      "",
+      "noLeaseWithoutALiveApproval",
+      "takeLease",
+    ],
+    ["  if (over || calling ||", "  if (calling ||", "noRequestOfEndedWorkIsServed", "sendCall"],
+    ["  isDown = false\n  if (cancelled", "  if (cancelled", "noKeyStaysDownInALivingEngine", "engineEnds"],
+    [
+      "/** @fair */\nexport function engineEnds",
+      "export function engineEnds",
+      "anEndIsActedOn",
+      "userSteps",
+      "liveness-violation",
+    ],
+    [
+      "/** @fair */\nexport function kill",
+      "export function kill",
+      "anEndIsActedOn",
+      "engineHangs",
+      "liveness-violation",
+    ],
+  ],
   "computer-lease-origin": [
     [
       "  if (!verified) {\n    unverified = true\n    return\n  }",

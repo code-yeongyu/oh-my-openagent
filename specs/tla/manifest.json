@@ -423,6 +423,22 @@
       "description": "P2 pid-route verdict: a reaching control, proven off-Space placement and a complete measured matrix gate CONFIRMS; incomplete matrices stay UNMEASURED"
     },
     {
+      "id": "computer-lease-end",
+      "spec": "specs/tla/computer-lease-end.tla.ts",
+      "watch": [
+        "crates/omo-computer-engine/src/running.rs",
+        "crates/omo-computer-engine/src/stdio.rs",
+        "crates/omo-computer-session/src/grant/input_guard.rs",
+        "crates/omo-computer-session/src/grant/origin.rs",
+        "crates/omo-computer-session/src/grant/release.rs",
+        "packages/omo-computer-sdk/src/desktop-hold.ts",
+        "packages/omo-computer-sdk/src/engine.ts",
+        "packages/omo-senpi/src/components/computer-use/desktop-users.ts",
+        "packages/omo-senpi/src/components/computer-use/eval-engine.ts"
+      ],
+      "description": "The end of a foreground lease by completion, timeout, cancel, the user, the end of the run or kernel, or a killed engine"
+    },
+    {
       "id": "computer-lease-origin",
       "spec": "specs/tla/computer-lease-origin.tla.ts",
       "watch": [
