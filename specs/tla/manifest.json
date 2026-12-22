@@ -544,6 +544,15 @@
         "crates/omo-computer-backend-macos/native/omo-computer-presence-helper.m"
       ],
       "description": "macOS overlay lifecycle: helper retirement, acknowledged trace samples, lease border and display stills that never hide or hold the mark"
+    },
+    {
+      "id": "computer-win32-presence",
+      "spec": "specs/tla/computer-win32-presence.tla.ts",
+      "watch": [
+        "crates/omo-computer-backend-win32/src/presence/raise.rs",
+        "crates/omo-computer-backend-win32/src/presence/surface.rs"
+      ],
+      "description": "Windows presence marks follow monitor changes, are gone once lowered, and are never kept for a caller that stopped waiting"
     }
   ]
 }
