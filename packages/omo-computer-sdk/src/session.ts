@@ -1,6 +1,7 @@
 import type { ActionReport, MethodResults, Observation } from "@oh-my-opencode/omo-computer-protocol"
 
-import { EngineTransportError } from "./errors.ts"
+import { fullRead, isObservation, type ObserveStep, refOf, VisibleContext } from "./context.ts"
+import { EngineTransportError, StaleRefError } from "./errors.ts"
 import { type ComputerStep, invalidArguments, prepare } from "./steps.ts"
 
 export type StepResult = MethodResults[ComputerStep["method"]]
@@ -83,8 +84,41 @@ export function createComputerSdk(
   if (engine.backend !== "fake" && engine.backend !== "child") invalidArguments("A child or fake engine is required")
   if (!Number.isSafeInteger(callBudget) || callBudget < 0) invalidArguments("Invalid call budget")
   let remaining = callBudget
+  const context = new VisibleContext()
 
-  async function execute(toolCallId: string, steps: readonly ComputerStep[], signal?: AbortSignal) {
+  /** Sends a step with nothing in it that the caller's context has lost. */
+  async function request(step: ComputerStep, signal?: AbortSignal): Promise<StepResult | ActionReply> {
+    const ref = refOf(step)
+    if (ref !== undefined && !context.shows(ref)) throw new StaleRefError(ref)
+    if (step.method !== "observe") return engine.request(step, signal)
+    const { target, since } = step.params
+    return since === undefined || context.holds(target, since) ? engine.request(step, signal) : readFull(step, signal)
+  }
+
+  async function readFull(step: ObserveStep, signal?: AbortSignal): Promise<StepResult> {
+    const reply = await engine.request(fullRead(step), signal)
+    if (!isObservation(reply)) throw new TypeError("Missing observation")
+    return { ...reply, diffFallback: "since_expired" }
+  }
+
+  /** The caller is about to get the values from `first` on. Only those count as seen. */
+  async function handOver(plan: readonly ComputerStep[], values: StepResult[], first: number, signal?: AbortSignal) {
+    const kept = plan.slice(first).map((step, offset) => ({ step, index: first + offset }))
+    // A compaction may have overtaken a diff that was already read. A full read needs no baseline.
+    for (;;) {
+      const lost = kept.find(({ step, index }) => context.lost(step, values[index] ?? null))
+      if (lost?.step.method !== "observe") break
+      values[lost.index] = await readFull(lost.step, signal)
+    }
+    for (const { step, index } of kept) context.returned(step, values[index] ?? null)
+  }
+
+  async function execute(
+    toolCallId: string,
+    steps: readonly ComputerStep[],
+    signal: AbortSignal | undefined,
+    returns: "last" | "all",
+  ) {
     if (typeof toolCallId !== "string" || !toolCallId.trim()) invalidArguments("Missing tool call ID")
     const plan = prepare(steps, readOnly)
     if (plan.length > remaining) {
@@ -101,7 +135,7 @@ export function createComputerSdk(
     try {
       for (const step of plan) {
         sent++
-        const reply = await engine.request(step, signal)
+        const reply = await request(step, signal)
         if (step.method !== "click" && step.method !== "typeText") {
           if (reply && "report" in reply) throw new TypeError("Unexpected action reply")
           values.push(reply)
@@ -115,6 +149,7 @@ export function createComputerSdk(
         }
         values.push(report)
       }
+      await handOver(plan, values, returns === "last" ? plan.length - 1 : 0, signal)
       return { values, stop: null, ...evidence(toolCallId, reports) }
     } catch (cause) {
       if (cause instanceof ComputerCellStopped) throw cause
@@ -142,7 +177,7 @@ export function createComputerSdk(
     signal?: AbortSignal,
   ): Promise<Result<StepValue<Last<S>>>>
   async function chain(toolCallId: string, steps: readonly ComputerStep[], signal?: AbortSignal) {
-    const { values, ...receipt } = await execute(toolCallId, steps, signal)
+    const { values, ...receipt } = await execute(toolCallId, steps, signal, "last")
     return { value: values.at(-1), ...receipt }
   }
 
@@ -156,9 +191,14 @@ export function createComputerSdk(
     }>
   >
   async function batch(toolCallId: string, steps: readonly ComputerStep[], signal?: AbortSignal) {
-    const { values, ...receipt } = await execute(toolCallId, steps, signal)
+    const { values, ...receipt } = await execute(toolCallId, steps, signal, "all")
     return { value: values, ...receipt }
   }
 
-  return { chain, batch }
+  return {
+    chain,
+    batch,
+    /** The host compacted the caller's context: no earlier snapshot is a baseline and no earlier ref is usable. */
+    contextCompacted: () => context.forget(),
+  }
 }
