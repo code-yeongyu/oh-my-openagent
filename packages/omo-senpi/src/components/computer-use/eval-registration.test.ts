@@ -25,6 +25,7 @@ async function registered(
     settings: resolveComputerSettings({}),
     admission: () => admit(),
     lifecycle: hostLifecycleSource(pi),
+    log: { warn: () => {} },
     async loadRuntime() {
       loads += 1
       const actual = await import("./runtime")
@@ -36,6 +37,7 @@ async function registered(
             whileRunning(warnUser)
           },
           contextCompacted: note("compacted"),
+          userMessage: async () => void seen.push("user wrote"),
           endWork: async () => void seen.push("work ended"),
           enginePid: () => undefined,
           close: async () => void seen.push("closed"),
@@ -87,6 +89,21 @@ describe("computer eval registration", () => {
     expect(seen).toEqual(["dispatch cell-1"])
     await pi.dispatch("session_compact", { type: "session_compact", accepted: true }, HOST_CONTEXT)
     expect(seen).toEqual(["dispatch cell-1", "compacted"])
+  })
+
+  test.each([
+    ["typed at the keyboard", "interactive", "user", ["user wrote"]],
+    ["sent by a client", "rpc", "user", ["user wrote"]],
+    ["sent by an extension", "extension", "agent", []],
+    ["sent by a client for an agent", "rpc", "agent", []],
+    ["delivered for another session", "session_control", "user", []],
+  ])("a message %s", async (_name, source, attribution, told) => {
+    const { pi, seen, call } = await registered()
+    await pi.dispatch("input", { type: "input", text: "go on", source, attribution }, HOST_CONTEXT)
+    expect(seen).toEqual([])
+    await call()
+    await pi.dispatch("input", { type: "input", text: "go on", source, attribution }, HOST_CONTEXT)
+    expect(seen).toEqual(["dispatch cell-1", ...told])
   })
 
   test("the end of the run ends the work, and the end of the session the engine", async () => {

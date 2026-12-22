@@ -13,6 +13,7 @@ import { createComputerTools, failedReceipt } from "@oh-my-opencode/omo-computer
 import { type ComputerModel, usesCoordinateSafeImageSizing } from "@oh-my-opencode/senpi-desktop-tool"
 import type { ComputerSettings } from "@oh-my-opencode/senpi-desktop-tool/registration"
 
+import type { ComponentLogger } from "../../extension/types"
 import { type CellLifetimes, DesktopUsers } from "./desktop-users"
 
 /** What one binding call may return, less the bridge's own envelope: it refuses more, and the receipt with it. */
@@ -95,6 +96,7 @@ export interface EvalHost {
   readonly model: () => ComputerModel | undefined
   /** Gets what the user has to know when no call is left to answer. */
   readonly warnUser: (message: string) => void
+  readonly log: Pick<ComponentLogger, "warn">
 }
 
 /**
@@ -103,7 +105,7 @@ export interface EvalHost {
  */
 export function createComputerEvalRuntime(
   settings: ComputerSettings,
-  { model, warnUser }: EvalHost,
+  { model, warnUser, log }: EvalHost,
   launch: typeof launchEngine = launchEngine,
 ) {
   let current: EvalSession | undefined
@@ -176,6 +178,12 @@ export function createComputerEvalRuntime(
       }
     },
     contextCompacted: () => current?.tools.contextCompacted(),
+    /** The user wrote: what they stopped earlier may be asked for again. An engine that starts later knows no stop. */
+    async userMessage(): Promise<void> {
+      await current?.engine.userMessage().catch((error: unknown) => {
+        log.warn("Computer use could not pass on the user's message. An earlier stop stays in force.", error)
+      })
+    },
     /**
      * The run is over, or the user changed what it may do: its app handles are refused from now on, and the user gets
      * the desktop back. The release has to wait for the call that runs, in whichever kernel, so that one is cancelled:

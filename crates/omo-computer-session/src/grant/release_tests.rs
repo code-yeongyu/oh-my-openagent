@@ -2,7 +2,7 @@
 use omo_computer_core::error::EngineCode;
 use omo_computer_core::methods::Method;
 use omo_computer_core::report::FocusRestoration as Status;
-use serde_json::json;
+use serde_json::{json, Value};
 
 use super::input_guard_rig::{spaces, Rig, NEEDS_GRANT};
 use super::origin_tests::{next, visit};
@@ -52,6 +52,23 @@ fn a_newer_user_message_is_a_new_approval_and_the_end_of_the_turn_is_not() {
     rig.s.control_acquire().expect("the grant is still there");
     rig.s.control_revoke();
     assert_eq!(reason(&rig.s.control_acquire()), NEEDS_GRANT);
+}
+
+/// The host tells of the message over the wire. It lifts the user's stop and approves nothing by itself.
+#[test]
+fn a_user_message_over_the_wire_lifts_the_stop_and_grants_nothing() {
+    let mut rig = Rig::scripted(json!({"input_tap_timeline":[{"t_ms":200,"kind":"escape"}]}));
+    rig.s.control_acquire().expect("lease");
+    rig.idle_until(1000);
+    rig.s.control_grant(params(json!({"reason":"again"})));
+    let stopped = Some(("ControlRequired", Some("user_stopped")));
+    assert_eq!(reason(&rig.s.control_acquire()), stopped);
+    rig.s.control_revoke();
+    let told = rig.s.host_call(Method::ControlUserMessage, json!({}));
+    assert!(matches!(told, Some(Ok(Value::Null))), "{told:?}");
+    assert_eq!(reason(&rig.s.control_acquire()), NEEDS_GRANT);
+    rig.s.control_grant(params(json!({"reason":"again"})));
+    rig.s.control_acquire().expect("approved after the message");
 }
 
 #[test]

@@ -6,6 +6,11 @@ import { isInput } from "./steps.ts"
 
 /** Ends the approval for the foreground and any lease under it. The engine answers once the desktop is back. */
 export const RELEASE = "control.revoke"
+/** The user's approval of the foreground. It lasts until the release. */
+export const GRANT = "control.grant"
+
+/** Whether an answer to `method` can leave something the release has to take back. */
+export const needsRelease = (method: string): boolean => method === GRANT || isInput(method)
 
 const ENGINE_GONE =
   "Computer use ended while it may have been using your desktop. The app in front, the desktop space and pressed keys may not have been put back."
@@ -36,6 +41,7 @@ function leftBy(method: string, reply: Reply): { readonly desktop: boolean; read
  */
 export class DesktopHold {
   #mayHold = false
+  #isApproved = false
   /** The engine repeats a key that stays down in every answer until it is up. The user hears of it once. */
   #isKeyDown = false
   readonly #onLeft: (message: string) => void
@@ -44,11 +50,13 @@ export class DesktopHold {
     this.#onLeft = onLeft
   }
 
-  get mayHold(): boolean {
-    return this.#mayHold
+  /** An approval that no input has used yet has to end with the work too. */
+  get isOwedRelease(): boolean {
+    return this.#mayHold || this.#isApproved
   }
 
   replied(method: string, reply: Reply): void {
+    if (method === RELEASE || method === GRANT) this.#isApproved = method === GRANT && reply.kind !== "refusal"
     if (method !== RELEASE && !isInput(method)) return
     this.#mayHold = method !== RELEASE && (this.#mayHold || reply.kind === "refusal" || !isBackground(reply.result))
     const left = leftBy(method, reply)

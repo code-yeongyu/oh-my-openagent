@@ -72,6 +72,7 @@ The one-shot `desktop.stop` calls `stopPath.stop`.
 | `control.revoke` | exec | hostOnly(authority) | `EmptyParams` | `()` |
 | `control.acquire` | exec | hostOnly(authority) | `EmptyParams` | `ControlState` |
 | `control.release` | read | hostOnly(session) | `EmptyParams` | `()` |
+| `control.userMessage` | exec | hostOnly(authority) | `EmptyParams` | `()` |
 | `display.release` | exec | hostOnly(session) | `EmptyParams` | `()` |
 | `display.resume` | exec | hostOnly(session) | `EmptyParams` | `()` |
 | `preview.subscribe` | read | hostOnly(session) | `EmptyParams` | `()` |

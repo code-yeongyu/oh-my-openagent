@@ -131,6 +131,7 @@ method_table! {
     ControlRevoke = "control.revoke", Exec, AUTHORITY, EmptyParams => ();
     ControlAcquire = "control.acquire", Exec, AUTHORITY, EmptyParams => ControlState;
     ControlRelease = "control.release", Read, SESSION, EmptyParams => ();
+    ControlUserMessage = "control.userMessage", Exec, AUTHORITY, EmptyParams => ();
     DisplayRelease = "display.release", Exec, SESSION, EmptyParams => ();
     DisplayResume = "display.resume", Exec, SESSION, EmptyParams => ();
     PreviewSubscribe = "preview.subscribe", Read, SESSION, EmptyParams => ();

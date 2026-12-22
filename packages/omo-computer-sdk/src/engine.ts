@@ -2,6 +2,7 @@ import {
   decodeLine,
   type EngineLine,
   encodeCancel,
+  type ControlGrantParams,
   encodeRequest,
   type Limits,
   type MethodName,
@@ -13,7 +14,7 @@ import {
 
 import type { ActionReply } from "./cell-stop.ts"
 import { type EngineExit, type EngineProcess, spawnEngine } from "./child-process.ts"
-import { DesktopHold, RELEASE } from "./desktop-hold.ts"
+import { DesktopHold, GRANT, needsRelease, RELEASE } from "./desktop-hold.ts"
 import {
   cancelled,
   EngineRefusal,
@@ -25,7 +26,7 @@ import {
 import { cancelledWithReply, outcome } from "./outcomes.ts"
 import { acceptHello, isStepResult } from "./replies.ts"
 import type { StepResult } from "./session.ts"
-import { type EngineStep, isInput } from "./steps.ts"
+import type { EngineStep } from "./steps.ts"
 
 /** What the host decides about its engine. None of it can come from a step. */
 export interface LaunchOptions {
@@ -57,6 +58,16 @@ export interface ChildEngine {
   /** Resolves when the process is gone, whoever ended it. */
   readonly exited: Promise<void>
   request(step: EngineStep, signal?: AbortSignal): Promise<StepResult | ActionReply>
+  /**
+   * The user approved the use of the foreground, after a question shown to them. It counts until the next release or
+   * the user's stop. A signal that is aborted before it is sent withholds it.
+   */
+  grantForeground(approval: ControlGrantParams, signal?: AbortSignal): Promise<void>
+  /**
+   * The user wrote to the agent, so what they stopped before may be asked for again. Nothing is sent while a call runs:
+   * the user may stop that call after they wrote, and the later word counts.
+   */
+  userMessage(): Promise<void>
   /**
    * The end of a piece of work: the approval for the foreground is over and the user gets the desktop back. Ends that
    * come together share one release, and nothing is sent when no input can have taken the desktop. It never rejects;
@@ -120,6 +131,12 @@ export async function launchEngine({ signal, ...options }: LaunchOptions): Promi
       connection.fail("COMPUTER_PROTOCOL_ERROR", `The engine answered ${method} with another shape`)
       throw new EngineTransportError("COMPUTER_PROTOCOL_ERROR", `The engine answered ${method} badly`, UNCERTAIN)
     },
+    async grantForeground(approval, signal) {
+      await connection.call(GRANT, approval, signal)
+    },
+    async userMessage() {
+      if (connection.isIdle) await connection.call("control.userMessage", {})
+    },
     releaseDesktop: () => connection.releaseDesktop(),
     close: () => connection.close(),
   }
@@ -178,6 +195,10 @@ class Connection {
     return this.#process.exited
   }
 
+  get isIdle(): boolean {
+    return this.#active === undefined
+  }
+
   call<M extends MethodName>(method: M, params: Readonly<MethodParams[M]>, signal?: AbortSignal): Promise<unknown> {
     return new Promise((resolve, reject) => {
       if (this.#ended) throw new EngineTransportError(this.#ended.code, this.#ended.message, NOT_SENT)
@@ -219,9 +240,10 @@ class Connection {
    * have the bound of a cancel.
    */
   releaseDesktop(): Promise<void> {
-    // One that is still to be answered covers this one too, unless an input will follow it.
+    // One that is still to be answered covers this one too, unless an input or an approval will follow it.
     const last = this.#queue.findLastIndex(({ method }) => method === RELEASE)
-    if (this.#releasing && !this.#queue.slice(last + 1).some(({ method }) => isInput(method))) return this.#releasing
+    if (this.#releasing && !this.#queue.slice(last + 1).some(({ method }) => needsRelease(method)))
+      return this.#releasing
     const releasing = this.#release().finally(() => {
       if (this.#releasing === releasing) this.#releasing = undefined
     })
@@ -230,9 +252,9 @@ class Connection {
   }
 
   async #release(): Promise<void> {
-    // An input without an answer may be taking the foreground right now.
-    const isUnderWay = [this.#active, ...this.#queue].some((call) => call !== undefined && isInput(call.method))
-    if ((!this.#desktop.mayHold && !isUnderWay) || this.#ended) return
+    // An input without an answer may be taking the foreground right now, and an approval may be about to count.
+    const isUnderWay = [this.#active, ...this.#queue].some((call) => call !== undefined && needsRelease(call.method))
+    if ((!this.#desktop.isOwedRelease && !isUnderWay) || this.#ended) return
     // A release that failed, or an engine that went away with it, was told to the user when it was seen.
     await this.call(RELEASE, {}).catch(() => undefined)
   }

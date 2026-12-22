@@ -167,6 +167,7 @@ export function createComputerUseComponent(options: ComputerUseComponentOptions 
               loadRuntime,
               admission: options.evalAdmission,
               lifecycle,
+              log: ctx.logger,
             })
       const runtime =
         available === undefined || evalComputer !== undefined

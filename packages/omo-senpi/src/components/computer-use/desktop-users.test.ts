@@ -38,12 +38,14 @@ describe("the desktop goes back", () => {
     let calls = 0
     const runtime = createComputerEvalRuntime(
       resolveComputerSettings({ enginePath: "/engine" }),
-      { model: () => undefined, warnUser: () => {} },
+      { model: () => undefined, warnUser: () => {}, log: { warn: () => {} } },
       async (): Promise<ChildEngine> => ({
         backend: "child",
         pid: 1,
         exited: new Promise(() => {}),
         request: async () => JSON.parse(JSON.stringify({ ...foreground, route: routes[calls++] ?? "foreground_hid" })),
+        grantForeground: async () => {},
+        userMessage: async () => {},
         releaseDesktop: async () => void (releases += 1),
         close: async () => {},
       }),

@@ -4,7 +4,7 @@ import {
   type ComputerSettings,
 } from "@oh-my-opencode/senpi-desktop-tool/registration"
 
-import type { SenpiExtensionAPI } from "../../extension/types"
+import type { ComponentLogger, SenpiExtensionAPI } from "../../extension/types"
 import {
   type ComputerEvalAdmission,
   type ComputerEvalAdmissionProvider,
@@ -23,6 +23,15 @@ export interface ComputerEvalRegistration {
 /** Whether Senpi replaced the transcript. A rejected compaction reports the same event and changed nothing. */
 function isAcceptedCompaction(event: unknown): boolean {
   return typeof event === "object" && event !== null && "accepted" in event && event.accepted === true
+}
+
+/**
+ * Whether a person wrote this in this session. What another session or a messenger delivers lifts no stop here, even
+ * when a person is behind it.
+ */
+function isUserMessage(event: unknown): boolean {
+  if (typeof event !== "object" || event === null || !("attribution" in event) || !("source" in event)) return false
+  return event.attribution === "user" && event.source !== "session_control"
 }
 
 /** An admission the user refuses, or takes back while it is in use, also ends the work done under earlier ones. */
@@ -58,6 +67,7 @@ export function registerComputerEval(options: {
   readonly loadRuntime: () => Promise<ComputerUseRuntimeModule>
   readonly admission: ComputerEvalAdmissionProvider | undefined
   readonly lifecycle: ComputerLifecycleSource
+  readonly log: Pick<ComponentLogger, "warn">
 }): ComputerEvalRegistration {
   const { pi, settings } = options
   let context: ComputerHostContext | undefined
@@ -75,7 +85,11 @@ export function registerComputerEval(options: {
 
   const load = async (): Promise<ComputerEvalRuntime> => {
     const module = await options.loadRuntime()
-    runtime ??= module.createComputerEvalRuntime(settings, { model: () => context?.model, warnUser })
+    runtime ??= module.createComputerEvalRuntime(settings, {
+      model: () => context?.model,
+      warnUser,
+      log: options.log,
+    })
     return runtime
   }
 
@@ -94,6 +108,9 @@ export function registerComputerEval(options: {
   })
   pi.on("session_compact", (event) => {
     if (isAcceptedCompaction(event)) runtime?.contextCompacted()
+  })
+  pi.on("input", (event) => {
+    if (isUserMessage(event)) void runtime?.userMessage()
   })
   options.lifecycle.onRunEnd(async () => runtime?.endWork())
   options.lifecycle.onClose(async () => {

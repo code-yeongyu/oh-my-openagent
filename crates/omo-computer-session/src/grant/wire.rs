@@ -50,6 +50,10 @@ impl Session {
                 self.control_release();
                 Value::Null
             }),
+            Method::ControlUserMessage => typed::<EmptyParams>(params).map(|_| {
+                self.user_message();
+                Value::Null
+            }),
             Method::DisplayRelease => typed::<EmptyParams>(params).map(|_| {
                 self.display_release();
                 Value::Null

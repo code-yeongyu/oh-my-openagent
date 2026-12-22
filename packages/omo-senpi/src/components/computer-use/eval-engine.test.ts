@@ -14,7 +14,7 @@ const displays = { action: "call", chain: [{ method: "displays" }] }
 const never = new AbortController().signal
 
 const idle = { cell: never, turn: never, kernel: never, context: never, session: never }
-const host = { model: () => undefined, warnUser: () => {} }
+const host = { model: () => undefined, warnUser: () => {}, log: { warn: () => {} } }
 
 /** Engines that answer every read. `hold` keeps the next starts or requests open until their signal aborts. */
 function engines() {
@@ -47,6 +47,8 @@ function engines() {
       pid,
       exited: exited.promise,
       request: async (_step, signal) => (hold.request ? aborted(signal) : []),
+      grantForeground: async () => {},
+      userMessage: async () => {},
       releaseDesktop: async () => {},
       close: async () => end(),
     }
@@ -224,6 +226,8 @@ describe("computer eval engine", () => {
         backend: "child",
         pid: 1,
         exited: exited.promise,
+        grantForeground: async () => {},
+        userMessage: async () => {},
         releaseDesktop: async () => {},
         close: async () => exited.resolve(undefined),
         async request({ method }) {

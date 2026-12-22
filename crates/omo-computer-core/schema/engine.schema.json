@@ -623,6 +623,16 @@
         "type": "null"
       }
     },
+    "control.userMessage": {
+      "effect": "exec",
+      "exposure": "hostOnly(authority)",
+      "params": {
+        "$ref": "#/$defs/EmptyParams"
+      },
+      "result": {
+        "type": "null"
+      }
+    },
     "display.release": {
       "effect": "exec",
       "exposure": "hostOnly(session)",

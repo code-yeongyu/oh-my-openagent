@@ -2,7 +2,7 @@
 // Do not edit by hand; run `bun run --cwd packages/omo-computer-protocol generate`.
 
 /** sha256 of the schema file this module was generated from; the schema-drift test compares it. */
-export const SCHEMA_SHA256 = "56d9fea62ab6e5c2b7a07a1e13049ce27608ea1ecd3aaa8ef40fe0a4bf9c16ab" as const
+export const SCHEMA_SHA256 = "baa71fdd00e76938a83d9eda491c6304f195f17c4b237885be9f82771c5bad9a" as const
 
 /** The wire protocol version `engine.hello` reports. */
 export const PROTOCOL_VERSION = "1" as const
@@ -71,6 +71,7 @@ export const METHODS = [
 	{ name: "control.revoke", effect: "exec", exposure: "hostOnly(authority)" },
 	{ name: "control.acquire", effect: "exec", exposure: "hostOnly(authority)" },
 	{ name: "control.release", effect: "read", exposure: "hostOnly(session)" },
+	{ name: "control.userMessage", effect: "exec", exposure: "hostOnly(authority)" },
 	{ name: "display.release", effect: "exec", exposure: "hostOnly(session)" },
 	{ name: "display.resume", effect: "exec", exposure: "hostOnly(session)" },
 	{ name: "preview.subscribe", effect: "read", exposure: "hostOnly(session)" },
@@ -1809,6 +1810,7 @@ export type MethodParams = {
 	"control.revoke": EmptyParams
 	"control.acquire": EmptyParams
 	"control.release": EmptyParams
+	"control.userMessage": EmptyParams
 	"display.release": EmptyParams
 	"display.resume": EmptyParams
 	"preview.subscribe": EmptyParams
@@ -1884,6 +1886,7 @@ export type MethodResults = {
 	"control.revoke": null
 	"control.acquire": ControlState
 	"control.release": null
+	"control.userMessage": null
 	"display.release": null
 	"display.resume": null
 	"preview.subscribe": null

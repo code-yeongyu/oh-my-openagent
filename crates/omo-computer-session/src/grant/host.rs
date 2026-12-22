@@ -1,5 +1,5 @@
 //! The host-only verbs of the grant and the lease: `control.grant` / `control.revoke` /
-//! `control.acquire` / `control.release`, `display.release` / `display.resume`,
+//! `control.acquire` / `control.release` / `control.userMessage`, `display.release` / `display.resume`,
 //! `preview.subscribe`, and the host's consent events (a denied prompt, the per-app stop, a newer
 //! user message, a re-approval). None of them is model-callable.
 
@@ -48,6 +48,7 @@ impl Session {
         self.funnel.control.consent.approve_app(app);
     }
 
+    /// `control.userMessage`: the user wrote to the agent. What they stopped or denied may be asked again.
     pub fn user_message(&mut self) {
         self.funnel.control.consent.user_message();
         self.funnel.control.grant.resume();

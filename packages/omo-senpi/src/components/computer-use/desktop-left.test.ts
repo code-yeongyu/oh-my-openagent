@@ -39,6 +39,7 @@ async function session(mode = "") {
     settings: resolveComputerSettings({ enginePath: "/engine" }),
     admission: async () => ({ release() {} }),
     lifecycle: hostLifecycleSource(pi),
+    log: { warn: () => {} },
     async loadRuntime() {
       const actual = await import("./runtime")
       return {
