@@ -3,7 +3,9 @@ import { type Cell, type CellResult, SIGNAL_IDS } from "./vocabulary.ts"
 export function leaseProblem(cell: Cell, result: CellResult): string | undefined {
   if (cell.mode === "background" && result.journal.space.signal === "happened") return "background cell changed Space"
   const lease = result.lease
-  if (lease === undefined) return undefined
+  if (lease === undefined) {
+    return cell.mode === "foreground" ? "foreground lease cell is missing lease evidence" : undefined
+  }
   if (lease.mode !== cell.mode) return `lease mode ${lease.mode} does not match catalog mode ${cell.mode}`
   if (cell.mode === "foreground" && !lease.displayVisible) {
     const happened = SIGNAL_IDS.filter((signal) => result.journal[signal].signal === "happened")

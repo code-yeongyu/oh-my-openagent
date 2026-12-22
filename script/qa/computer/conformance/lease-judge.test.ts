@@ -90,6 +90,16 @@ describe("lease and off-Space conformance judge", () => {
     expect(buildReport(catalog, cleanRun()).problems).toEqual([])
   })
 
+  test("rejects a foreground lease cell whose result carries no lease evidence", () => {
+    expect(buildReport(catalog, [backgroundResult(), delivered(foreground)]).problems).toEqual([
+      `cell ${cellId(foreground)}: foreground lease cell is missing lease evidence`,
+    ])
+  })
+
+  test("accepts a background cell without lease evidence", () => {
+    expect(buildReport(catalog, [delivered(background), foregroundResult()]).problems).toEqual([])
+  })
+
   for (const [cell, observedMode] of [
     [foreground, "background"],
     [background, "foreground"],

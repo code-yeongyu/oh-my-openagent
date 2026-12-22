@@ -123,6 +123,7 @@ export function judgeSelfTest(
       ? "detected"
       : "missed"
   lines.push(`SENTINEL_NEGATIVE_CONTROL pointer_warp_50px=${controlState}`)
+  if (hiddenDisplayControl === undefined) lines.push("SENTINEL_OFF_SPACE control=missing")
   const hiddenDisplayReportedPass =
     hiddenDisplayControl !== undefined &&
     !hiddenDisplayControl.displayVisible &&
