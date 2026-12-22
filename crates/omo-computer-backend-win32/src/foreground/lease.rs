@@ -96,7 +96,9 @@ impl Lease {
         }
         let front = desk.front();
         let ours = front.is_some_and(|front| desk.owner(front) == Some(pid));
-        if let Some(before) = before.filter(|_| ours) {
+        // With nothing in front the activation stopped half-way, and the user has no keyboard.
+        let stalled = front.is_none() && took != Take::Overtaken;
+        if let Some(before) = before.filter(|_| ours || stalled) {
             self.take(desk, before, front);
         }
         Err(match took {
