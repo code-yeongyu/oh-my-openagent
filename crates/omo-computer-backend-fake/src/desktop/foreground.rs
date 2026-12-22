@@ -78,6 +78,8 @@ impl Foreground for FakeBackend {
 
     fn restore(&mut self, observed: &Origin, desired: &Origin) -> BackendResult<Origin> {
         let mut state = self.lock();
+        self.clock
+            .advance(state.scenario.foreground.restore_delay_ms);
         if state.scenario.foreground.restore_fails {
             return Err(Refusal::bare(EngineCode::SpaceUnsupported));
         }

@@ -114,14 +114,44 @@ fn escape_and_a_cancel_at_once_give_one_return_and_the_escape_is_kept() {
 /// The user's key comes while a cancelled call's desktop is on its way back.
 #[test]
 fn input_during_the_return_is_not_forgotten() {
-    let extra = json!({"typing_unit_ms":100,"input_tap_timeline":[{"t_ms":250,"kind":"key"}],
-        "consent": {"fullAccess": true}});
-    let mut rig = Rig::cancelled_when(&spaces(extra), |now| now >= 240);
-    rig.s.control_acquire().expect("lease");
+    let extra = json!({
+        "typing_unit_ms": 100,
+        "foreground": {"restore_delay_ms": 200},
+        "input_tap_timeline": [{"t_ms":1400,"kind":"key"}]
+    });
+    let mut rig = Rig::cancelled_when(&spaces(extra), |now| now >= 1250);
+    visit(&mut rig.s).expect("visit");
+    let start = rig.fake.clock().now_ms();
+    rig.fake.clock().advance(1000 - start);
     let refused = type_on_the_desktop(&mut rig);
-    rig.s.call_over();
     assert_eq!(wire(&refused), CANCELLED);
     assert_eq!(rig.ended(), Some(LeaseEnd::Takeover));
+}
+
+/// The surface that would show the lease does not come up, and the host gave up meanwhile.
+#[test]
+fn a_cancel_while_the_surface_hangs_is_the_answer() {
+    let mut rig = Rig::scripted(json!({}));
+    rig.fake.hang_presence(100);
+    rig.s.cancel_handle().request();
+    assert_eq!(reason(&rig.s.control_acquire()), CANCELLED);
+    rig.s.call_over();
+    assert_eq!(reason(&rig.s.control_acquire()), NEEDS_GRANT);
+}
+
+#[test]
+fn a_cancel_while_a_background_click_glides_ends_the_glide() {
+    let mut script = scenario(&json!({}));
+    script.windows[0].placement = omo_computer_core::listing::Placement::Current;
+    let open = json!({"reportMode":"object"});
+    let when = Box::new(|now| now >= 50);
+    let mut rig = Rig::build(script, open, Some(when), Session::new);
+    rig.s.control_acquire().expect("lease");
+    capture(&mut rig.s, "1");
+    let reply = rig.s.click(params(json!({"target":"1","x":5,"y":5})));
+    assert_eq!(reason(&reply), CANCELLED);
+    assert_eq!(rig.fake.clock().now_ms(), 100, "one look later");
+    assert_eq!(rig.count("post_input"), 0);
 }
 
 #[test]
@@ -177,6 +207,35 @@ fn a_cancel_ends_a_wait_before_the_send() {
         assert_eq!(rig.count("post_input"), 0, "{name}");
         assert!(!rig.s.holds_lease());
     }
+}
+
+/// The lease of an earlier call is still held when the cancel meets this one at its first look.
+#[test]
+fn a_call_cancelled_before_it_starts_answers_that_and_ends_the_lease() {
+    let mut rig = Rig::scripted(json!({"cursor":{"x":10,"y":10}}));
+    let before = origin(&mut rig);
+    visit(&mut rig.s).expect("visit");
+    let sent = rig.count("post_input");
+    rig.s.cancel_handle().request();
+    let refused = visit(&mut rig.s).expect_err("cancelled");
+    assert_eq!(wire(&refused), CANCELLED);
+    assert_eq!(refused.interrupted, Some(Disposition::NOT_DELIVERED_SAFE));
+    assert_eq!(refused.stamps.restoration.space, Some(Status::Restored));
+    assert_eq!(origin(&mut rig), before);
+    assert_eq!(rig.count("post_input"), sent);
+}
+
+#[test]
+fn a_cancelled_observe_reads_nothing_more() {
+    let extra = json!({
+        "ax": {"1":{"role":"window","title":"t"}},
+        "busy_timeline": [{"t_ms":0,"window":"1","busy":true,"indicator":"spinner"}]
+    });
+    let mut rig = Rig::cancelled_when(&extra, |now| now >= 100);
+    rig.s.control_acquire().expect("lease");
+    let unresolved = rig.s.observe(params(json!({"target":"1"})));
+    let refusal = unresolved.expect_err("cancelled").refusal;
+    assert_eq!(refusal.code, EngineCode::Cancelled);
 }
 
 /// Every wait of a read ends, and so does the lease that was held during it.

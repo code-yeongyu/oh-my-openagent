@@ -33,6 +33,10 @@ impl Session {
         let target = target_id(&mutation.call.target);
         let secure = self.funnel.secure.secure(self.backend.as_ref(), target);
         let mut record = Record::new(&self.funnel, &mutation, &call_id, secure);
+        if self.funnel.control.cancel.is_requested() {
+            let stage = Some("Lease".to_owned());
+            return Err(self.refuse_stamped(record, stage, CANCELLED.into(), object));
+        }
         if let Some(blocked) = self.funnel.cell.blocked() {
             let mut out = Refused::from(blocked);
             out.detail = self

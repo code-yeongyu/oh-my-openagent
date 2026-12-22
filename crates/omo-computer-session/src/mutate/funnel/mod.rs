@@ -89,8 +89,6 @@ impl Session {
                 EngineCode::Suspended if held => self.end_lease(LeaseEnd::Stop),
                 EngineCode::UserIntervened if held => self.end_lease(LeaseEnd::Takeover),
                 EngineCode::Cancelled => {
-                    // A cancel seen after the last poll still ends the lease.
-                    self.poll_guard();
                     // A send that began said how far it got.
                     error
                         .interrupted

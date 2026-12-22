@@ -50,13 +50,6 @@ fn a_newer_user_message_is_a_new_approval_and_the_end_of_the_turn_is_not() {
     rig.idle_until(1000);
     rig.s.user_message();
     rig.s.control_acquire().expect("the grant is still there");
-    rig.s.funnel.control.grant.suspend();
-    rig.s
-        .open(params(json!({"reportMode":"object"})))
-        .expect("a new session");
-    rig.s.stop_path_start(params(json!({})));
-    rig.s.control_grant(params(json!({"reason":"visit"})));
-    rig.s.control_acquire().expect("starts clean");
     rig.s.control_revoke();
     assert_eq!(reason(&rig.s.control_acquire()), NEEDS_GRANT);
 }
@@ -92,4 +85,26 @@ fn an_escape_under_one_app_ends_the_approval_for_every_other() {
     rig.s.control_grant(params(json!({"reason":"again"})));
     capture(&mut rig.s, "1");
     rig.s.click(params(notes)).expect("Notes was not stopped");
+}
+
+/// Only the host opens a session, and full access was given for it.
+#[test]
+fn a_new_session_starts_clean() {
+    let mut rig = Rig::scripted(json!({
+        "consent": {"fullAccess": true},
+        "input_tap_timeline": [{"t_ms":200,"kind":"key"}]
+    }));
+    rig.s.control_acquire().expect("lease");
+    rig.idle_until(1000);
+    let click = json!({"target":"desktop","x":5,"y":5});
+    capture(&mut rig.s, "desktop");
+    assert_eq!(reason(&rig.s.click(params(click.clone()))), NEEDS_GRANT);
+    rig.s
+        .open(params(json!({"reportMode":"object"})))
+        .expect("a new session");
+    rig.s.stop_path_start(params(json!({})));
+    capture(&mut rig.s, "desktop");
+    rig.s
+        .click(params(click))
+        .expect("full access counts again");
 }

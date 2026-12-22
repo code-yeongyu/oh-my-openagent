@@ -3,7 +3,7 @@
 
 use std::io::Write;
 use std::sync::mpsc;
-use std::time::Duration;
+use std::time::{Duration, Instant};
 use std::{fs, thread};
 
 use serde_json::{json, Value};
@@ -39,7 +39,9 @@ fn cancelled(engine: &mut Engine, method: &str, params: Value, until: &str) -> V
     // An ID that is not running cancels nothing.
     engine.send(&json!({"jsonrpc":"2.0", "method":"$/cancel", "params":{"id":6}}));
     engine.send(&json!({"jsonrpc":"2.0", "method":"$/cancel", "params":{"id":7}}));
+    let asked = Instant::now();
     let reply = engine.reply();
+    assert!(asked.elapsed() < REPLY_WITHIN, "the wait did not hear it");
     assert_eq!(reply["id"], 7);
     reply
 }

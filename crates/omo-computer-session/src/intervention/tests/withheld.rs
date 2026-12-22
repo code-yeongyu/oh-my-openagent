@@ -301,3 +301,20 @@ fn a_key_stuck_at_the_end_of_a_cell_refuses_the_next_input_until_it_is_up() {
     let mut session = next_cell(session, "after");
     typing(&mut session).expect("it is up again");
 }
+
+#[test]
+fn the_end_of_the_work_releases_what_its_calls_left_down_and_says_when_it_cannot() {
+    use omo_computer_core::methods::Method;
+
+    for release in [Release::Works, Release::Fails] {
+        let (mut session, keys, _sink) = held(false);
+        typing(&mut session).expect("typed");
+        let before = keys.releases();
+        keys.set(release);
+        let answer = session
+            .host_call(Method::ControlRevoke, json!({}))
+            .expect("served");
+        assert_eq!(keys.releases(), before + 1);
+        assert_eq!(answer.is_ok(), release == Release::Works);
+    }
+}

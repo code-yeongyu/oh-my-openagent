@@ -48,6 +48,8 @@ pub struct ForegroundScript {
     pub enter_stalls: bool,
     /// The desktop does not follow when a lease gives it back.
     pub restore_fails: bool,
+    /// Fake-clock milliseconds the way back costs.
+    pub restore_delay_ms: u64,
 }
 
 /// After `after` scalars of a text, or after that many other events, the input goes no further and
