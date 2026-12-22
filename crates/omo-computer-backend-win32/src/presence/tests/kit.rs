@@ -5,7 +5,7 @@ use std::sync::mpsc::{channel, Receiver, Sender};
 use std::sync::{Arc, Mutex};
 use std::time::Duration;
 
-use crate::presence::mark::{Facts, Fault, Monitor, EXCLUDED_FROM_CAPTURE, INERT};
+use crate::presence::mark::{Colour, Facts, Fault, Monitor, EXCLUDED_FROM_CAPTURE, INERT};
 use crate::presence::raise::{Desktop, Event, Stopper};
 use crate::presence::surface::Surface;
 
@@ -42,6 +42,8 @@ pub struct Os {
     pub affinity: Option<u32>,
     pub ex_style: u32,
     pub shows: bool,
+    /// The colour the last window thread was given.
+    pub opened_in: Option<Colour>,
     alive: BTreeSet<Monitor>,
     visible: BTreeSet<Monitor>,
 }
@@ -50,6 +52,7 @@ pub struct Os {
 pub struct Script {
     os: Arc<Mutex<Os>>,
     steps: Sender<Step>,
+    colour: Option<Colour>,
     events: Arc<Mutex<Option<Sender<Event>>>>,
     /// Held by a test to keep the window thread from opening or taking a mark down.
     pub gate: Arc<Mutex<()>>,
@@ -69,12 +72,14 @@ impl Bench {
             affinity: Some(EXCLUDED_FROM_CAPTURE),
             ex_style: INERT,
             shows: true,
+            opened_in: None,
             alive: BTreeSet::new(),
             visible: BTreeSet::new(),
         };
         let script = Script {
             os: Arc::new(Mutex::new(os)),
             steps,
+            colour: None,
             events: Arc::default(),
             gate: Arc::default(),
         };
@@ -141,7 +146,12 @@ impl Desktop for Fake {
     type Mark = Monitor;
     type Stopper = Sender<Event>;
 
+    fn paint(script: &mut Script, colour: Colour) {
+        script.colour = Some(colour);
+    }
+
     fn open(script: Script) -> Result<Self, Fault> {
+        script.os.lock().expect("os").opened_in = script.colour;
         drop(script.gate.lock().expect("gate"));
         let (wake, events) = channel();
         *script.events.lock().expect("events") = Some(wake.clone());

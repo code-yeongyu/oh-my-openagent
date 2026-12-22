@@ -10,6 +10,8 @@
 mod beat;
 mod event;
 mod judge;
+#[cfg(any(windows, test))]
+mod limit;
 mod seam;
 
 #[cfg(windows)]
@@ -65,7 +67,7 @@ impl<S: HookServer> InputGuard for Win32InputGuard<S> {
         let report = Arc::new(Report::default());
         let (beat, beats) = channel();
         let judge = Judge::new(policy, Arc::clone(&report));
-        let lost_after = self.server.lost_after();
+        let lost_after = self.server.lost_after().ok_or(NO_HOOKS)?;
         let hooks = self.server.install(judge, beat).ok_or(NO_HOOKS)?;
         let armed = Armed {
             hooks: Arc::new(hooks),

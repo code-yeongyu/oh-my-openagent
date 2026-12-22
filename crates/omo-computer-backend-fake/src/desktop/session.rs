@@ -81,6 +81,13 @@ impl FakeBackend {
 
     pub(super) fn scripted_presence(&self) -> Option<Box<dyn Presence>> {
         let available = self.lock().scenario.presence_surface.unwrap_or(true);
-        available.then(|| Box::new(FakePresence::new(self.sink.clone())) as Box<dyn Presence>)
+        available.then(|| {
+            let shared = std::sync::Arc::clone(&self.shared);
+            Box::new(FakePresence::new(
+                shared,
+                self.clock.clone(),
+                self.sink.clone(),
+            )) as Box<dyn Presence>
+        })
     }
 }

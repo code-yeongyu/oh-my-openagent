@@ -100,6 +100,16 @@ mod tests {
         ));
     }
 
+    /// The Windows backend is assembled, and no host can ask for it yet.
+    #[test]
+    fn win32_is_not_registered() {
+        let win32 = omo_computer_backend_win32::backend::WIN32_BACKEND;
+        assert!(matches!(
+            backend(&vars(&[(BACKEND_SEAM, win32)])),
+            Err(RouteError::NoBackend(Some(value))) if value == win32
+        ));
+    }
+
     #[cfg(target_os = "linux")]
     #[test]
     fn x11_is_selected_on_linux_and_unset_stays_no_backend() {

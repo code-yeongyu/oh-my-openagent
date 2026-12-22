@@ -10,7 +10,8 @@ pub trait HookServer: Send {
     type Hooks: Hooks;
 
     /// The longest the hooks' thread can be away with the system sure to have kept its hooks.
-    fn lost_after(&self) -> Duration;
+    /// `None` when no such time can be told: a lost hook would go unnoticed.
+    fn lost_after(&self) -> Option<Duration>;
 
     /// Hooks that ask `judge` about every key and pointer event before any app sees it. Their
     /// thread sends a beat well within [`Self::lost_after`], for as long as it can answer.

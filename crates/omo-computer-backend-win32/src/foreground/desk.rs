@@ -4,7 +4,7 @@
 use super::input::Packet;
 
 /// A top-level window handle. Windows keeps every significant bit of an HWND in the low 32.
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+#[derive(Debug, Clone, Copy, PartialEq, Eq, PartialOrd, Ord)]
 pub struct Window(pub u32);
 
 impl Window {
