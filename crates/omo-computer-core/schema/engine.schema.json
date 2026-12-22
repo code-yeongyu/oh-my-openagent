@@ -1293,6 +1293,18 @@
           ],
           "description": "Present only when the target exited or stopped answering during the call.",
           "default": null
+        },
+        "cellStop": {
+          "anyOf": [
+            {
+              "$ref": "#/$defs/CellStop"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "description": "Present only when this action stopped its cell.",
+          "default": null
         }
       },
       "required": [
@@ -2332,6 +2344,22 @@
         "screenshot_portal"
       ],
       "description": "How a frame was produced."
+    },
+    "CellStop": {
+      "type": "object",
+      "additionalProperties": false,
+      "properties": {
+        "generation": {
+          "type": [
+            "integer",
+            "null"
+          ],
+          "format": "uint64",
+          "minimum": 0,
+          "description": "The generation of the read taken when the cell stopped; absent when none was possible."
+        }
+      },
+      "description": "The effect of this action is not proven: the engine sends nothing more in this cell until the\ntarget is observed."
     },
     "ChainLink": {
       "type": "object",

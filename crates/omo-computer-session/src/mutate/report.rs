@@ -87,6 +87,7 @@ pub(super) fn reply(
         paused: sent.paused,
         session: sent.session,
         target: sent.target,
+        cell_stop: None,
     };
     ActionReport::new(ReportContext::new(verb, None), parts).map(|report| ExecReply(Some(report)))
 }

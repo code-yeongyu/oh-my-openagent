@@ -45,6 +45,8 @@ pub struct FakeState {
     /// Root reads per window: which `ax_versions` entry the window serves.
     pub ax_reads: BTreeMap<String, usize>,
     pub ax_event_pos: usize,
+    /// Pages on their way: the clock time each one shows at, and its window.
+    pub page_loads: Vec<(u64, String, crate::scenario::PageLoad)>,
     /// Foreground posts an open input tap has not read yet.
     pub tap_open: bool,
     pub tapped_posts: VecDeque<crate::input_tap::TappedInput>,
@@ -103,6 +105,7 @@ impl FakeState {
             snapshots: BTreeMap::new(),
             ax_reads: BTreeMap::new(),
             ax_event_pos: 0,
+            page_loads: Vec::new(),
             tap_open: false,
             tapped_posts: VecDeque::new(),
             stop_pressed: false,

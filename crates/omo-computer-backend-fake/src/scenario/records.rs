@@ -83,8 +83,45 @@ pub struct FakeAxNode {
     /// `AXIdentifier` / `AutomationId` / accessible-id.
     #[serde(default)]
     pub native_id: Option<String>,
+    /// The element does not answer a read of its value.
+    #[serde(default)]
+    pub value_unread: bool,
+    /// What the element does with a value it is given; absent takes it as it is.
+    #[serde(default)]
+    pub on_set: Option<OnSet>,
+    /// On a window's root: what each Return key sent to the window loads, in order. Once the list
+    /// has run out, Return does nothing.
+    #[serde(default)]
+    pub on_return: Vec<PageLoad>,
     #[serde(default)]
     pub children: Vec<Self>,
+}
+
+/// How an element answers a value written to it.
+#[derive(Debug, Clone, PartialEq, Eq, Deserialize)]
+#[serde(rename_all = "snake_case")]
+pub enum OnSet {
+    /// It shows this instead.
+    Shows(String),
+    /// It keeps what it showed.
+    Keeps,
+    /// Its value can no longer be read.
+    Hides,
+}
+
+/// A page that replaces the one a window shows.
+#[derive(Debug, Clone, PartialEq, Eq, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct PageLoad {
+    /// The title of the page, or of the window when it shows none; absent changes nothing.
+    #[serde(default)]
+    pub title: Option<String>,
+    /// Fake-clock milliseconds after the key.
+    #[serde(default)]
+    pub after_ms: u64,
+    /// The observer event the load raises.
+    #[serde(default)]
+    pub event: Option<String>,
 }
 
 #[derive(Debug, Clone, PartialEq, Eq, Deserialize)]
