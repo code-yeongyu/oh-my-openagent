@@ -1,7 +1,7 @@
 use omo_computer_core::backend::foreground::Foreground;
 use omo_computer_core::error::EngineCode;
 
-use super::kit::{FakeDesk, User};
+use super::kit::{FakeDesk, Unread, User};
 use super::stage::{
     lease, managed, D1, D2, DESKTOP, FULL_SCREEN, HOME, OTHER, OTHER_PID, SIBLING, SIDE,
     SIDE_HIDDEN, TARGET, TARGET_PID, THIRD,
@@ -82,8 +82,13 @@ fn accessibility_that_lists_the_window_late_is_asked_again() {
 #[test]
 fn an_entry_that_is_not_proven_in_time_is_refused_and_taken_back() {
     type Row = (&'static str, fn(&mut FakeDesk));
-    let rows: [Row; 4] = [
+    let rows: [Row; 5] = [
         ("the Space never follows", |d| d.stays_put = true),
+        // Its key window is the target, so only the Space tells that the window is out of sight.
+        ("the Space never follows the key window", |d| {
+            d.stays_put = true;
+            d.key.insert(TARGET_PID, TARGET);
+        }),
         ("the activation is refused", |d| d.refuses_activation = true),
         ("the window never becomes key", |d| {
             d.ax_lists_from_ms = u64::MAX;
@@ -102,6 +107,29 @@ fn an_entry_that_is_not_proven_in_time_is_refused_and_taken_back() {
         assert!(spent <= 2 * ACTIVATION_DEADLINE_MS, "{case}: {spent} ms");
         assert_eq!(lease.origin().expect("origin"), before, "{case}");
     }
+}
+
+#[test]
+fn a_space_that_cannot_be_read_after_the_activation_proves_no_arrival() {
+    for unread in [Unread::Displays, Unread::CurrentSpace] {
+        let mut desk = FakeDesk::new();
+        desk.key.insert(TARGET_PID, TARGET);
+        desk.unread = Some(unread);
+        let refused = lease(desk).enter("10").err().expect("not proven");
+        assert_eq!(refused.code, EngineCode::SpaceUnsupported);
+    }
+}
+
+#[test]
+fn a_user_who_picks_the_sibling_during_the_entry_is_not_overruled() {
+    let mut desk = FakeDesk::new();
+    desk.act(User::Swipes(D1, DESKTOP));
+    desk.act(User::Clicks(OTHER));
+    desk.script = vec![(10, User::Clicks(SIBLING))];
+    let mut lease = lease(desk);
+    let refused = lease.enter("10").err().expect("the user chose");
+    assert_eq!(refused.code, EngineCode::SpaceUnsupported);
+    assert_eq!(lease.desk.key[&TARGET_PID], SIBLING);
 }
 
 #[test]

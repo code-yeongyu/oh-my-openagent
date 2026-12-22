@@ -69,6 +69,7 @@ impl FakeDesk {
             refuses_activation: false,
             ax_lists_from_ms: 0,
             never_settles: false,
+            unread: None,
             script: Vec::new(),
             activations: Vec::new(),
             shown: vec![FULL_SCREEN],
