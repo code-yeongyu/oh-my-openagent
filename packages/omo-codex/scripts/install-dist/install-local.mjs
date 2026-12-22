@@ -1,5 +1,5 @@
 #!/usr/bin/env node
-// omo-codex-install:2214dd48fe6c2dc2d09a3b3f90ae98d2dd0351659d87a0db6db63434b6761fad:a407858f22acadad4235911815acb8f7d538fafacc2c7bfb6a48dd19ada0b781
+// omo-codex-install:6874839f844b6724ba21564bbf0a97992a915387c9f38ba914079d6ebdb6cf8e:5fbff50e3bbfc99f3a2db232a91709522a4d93313a995e8c02aa7cc25409a7bf
 var __defProp = Object.defineProperty;
 var __getOwnPropNames = Object.getOwnPropertyNames;
 var __getOwnPropDesc = Object.getOwnPropertyDescriptor;
@@ -22785,8 +22785,8 @@ var init_telemetry2 = __esm(() => {
 });
 
 // packages/omo-codex/src/install/install-local-cli.ts
-import { readFile as readFile27 } from "node:fs/promises";
-import { dirname as dirname14, join as join47, resolve as resolve14 } from "node:path";
+import { readFile as readFile28 } from "node:fs/promises";
+import { dirname as dirname14, join as join48, resolve as resolve14 } from "node:path";
 import { fileURLToPath as fileURLToPath2 } from "node:url";
 
 // packages/telemetry-core/src/install-disclosure.ts
@@ -23068,7 +23068,7 @@ var defaultRunCommand = async (command, args, options) => {
 
 // packages/omo-codex/src/install/install-codex.ts
 init_home_directory();
-import { join as join43, resolve as resolve13 } from "node:path";
+import { join as join44, resolve as resolve13 } from "node:path";
 import { existsSync as existsSync8 } from "node:fs";
 
 // packages/omo-codex/src/install/codex-cache-bins.ts
@@ -27920,6 +27920,11 @@ function rerootLaunchers(value, powershell) {
 // packages/omo-codex/src/install/install-ast-grep-sg.ts
 import { join as join38 } from "node:path";
 
+// packages/utils/src/record-type-guard.ts
+function isPlainRecord2(value) {
+  return typeof value === "object" && value !== null && !Array.isArray(value);
+}
+
 // packages/utils/src/ast-grep/install-script.ts
 import { spawn as spawn2 } from "node:child_process";
 import { existsSync as existsSync5 } from "node:fs";
@@ -28110,13 +28115,82 @@ async function trackCodexInstallTelemetry(env = process.env) {
   }
 }
 
+// packages/omo-codex/src/install/legacy-claude-install.ts
+import { chmod as chmod2, copyFile as copyFile3, readFile as readFile26, stat as stat7 } from "node:fs/promises";
+import { join as join43 } from "node:path";
+init_home_directory();
+var hasCode = (error, code) => error instanceof Error && "code" in error && error.code === code;
+async function readJsonFile(path) {
+  try {
+    return JSON.parse(await readFile26(path, "utf8"));
+  } catch (error) {
+    if (hasCode(error, "ENOENT"))
+      return;
+    throw error;
+  }
+}
+var resolveClaudeHome = (env = process.env) => env.CLAUDE_CONFIG_DIR?.trim() || join43(userHomeDir(), ".claude");
+var slashed = (value) => value.replaceAll("\\", "/");
+function withoutLegacyHooks(hooks, claudeHome) {
+  const roots = [`${slashed(claudeHome)}/omo/`, ...["~", "$HOME", "${HOME}"].map((home) => `${home}/.claude/omo/`)];
+  const isLegacy = (hook) => {
+    if (!isPlainRecord2(hook) || typeof hook["command"] !== "string")
+      return false;
+    const command = slashed(hook["command"]);
+    return roots.some((root) => command.includes(root));
+  };
+  let removed = 0;
+  const kept = Object.entries(hooks).flatMap(([event, groups]) => {
+    if (!Array.isArray(groups))
+      return [[event, groups]];
+    let removedHere = 0;
+    const next = groups.flatMap((group) => {
+      if (!isPlainRecord2(group) || !Array.isArray(group["hooks"]))
+        return [group];
+      const rest = group["hooks"].filter((hook) => !isLegacy(hook));
+      const gone = group["hooks"].length - rest.length;
+      removedHere += gone;
+      if (gone === 0)
+        return [group];
+      return rest.length === 0 ? [] : [{ ...group, hooks: rest }];
+    });
+    removed += removedHere;
+    return removedHere > 0 && next.length === 0 ? [] : [[event, next]];
+  });
+  return { hooks: Object.fromEntries(kept), removed };
+}
+async function readLegacyHooks(claudeHome) {
+  const stamp = await readJsonFile(join43(claudeHome, "omo", "lazycodex-install.json"));
+  if (!isPlainRecord2(stamp) || stamp["packageName"] !== "lazycodex-ai")
+    return;
+  const settingsPath = join43(claudeHome, "settings.json");
+  const settings = await readJsonFile(settingsPath);
+  if (!isPlainRecord2(settings) || !isPlainRecord2(settings["hooks"]))
+    return;
+  const { hooks, removed } = withoutLegacyHooks(settings["hooks"], claudeHome);
+  return removed === 0 ? undefined : { settingsPath, settings: { ...settings, hooks }, removed };
+}
+async function removeLegacyClaudeHooks(claudeHome) {
+  const legacy = await readLegacyHooks(claudeHome);
+  if (legacy === undefined)
+    return;
+  const { settingsPath } = legacy;
+  const backupPath = `${settingsPath}.backup-${new Date().toISOString().replaceAll(/[:.]/g, "-")}`;
+  await copyFile3(settingsPath, backupPath);
+  const { mode } = await stat7(settingsPath);
+  await writeFileAtomic(settingsPath, `${JSON.stringify(legacy.settings, null, 2)}
+`);
+  await chmod2(settingsPath, mode);
+  return { removed: legacy.removed, backupPath };
+}
+
 // packages/omo-codex/src/install/install-codex.ts
 var SISYPHUS_LEGACY_CACHE_MARKETPLACES = ["lazycodex", "code-yeongyu-codex-plugins"];
 async function runCodexInstaller(options = {}) {
   const env = options.env ?? process.env;
   const platform = options.platform ?? process.platform;
   const repoRoot = resolve13(options.repoRoot ?? findRepoRoot({ importerDir: import.meta.dir, env }));
-  const codexHome = resolve13(options.codexHome ?? env.CODEX_HOME ?? join43(userHomeDir(), ".codex"));
+  const codexHome = resolve13(options.codexHome ?? env.CODEX_HOME ?? join44(userHomeDir(), ".codex"));
   const projectDirectory = resolve13(options.projectDirectory ?? env.OMO_CODEX_PROJECT ?? process.cwd());
   const binDir = resolveCodexInstallerBinDir({ binDir: options.binDir, codexHome, env });
   const runCommand = options.runCommand ?? defaultRunCommand;
@@ -28133,9 +28207,9 @@ async function runCodexInstaller(options = {}) {
   if (!gitBashResolution.found) {
     throw new Error(gitBashResolution.installHint);
   }
-  const codexPackageRoot = join43(repoRoot, "packages", "omo-codex");
+  const codexPackageRoot = join44(repoRoot, "packages", "omo-codex");
   const marketplace = await readMarketplace(repoRoot, {
-    marketplacePath: join43(codexPackageRoot, "marketplace.json")
+    marketplacePath: join44(codexPackageRoot, "marketplace.json")
   });
   const distributionManifest = await readDistributionManifest(repoRoot, env);
   const installed = [];
@@ -28186,7 +28260,7 @@ async function runCodexInstaller(options = {}) {
       if (runtimeLink !== null)
         log(`Linked ${runtimeLink.name} -> ${runtimeLink.target}`);
       else
-        log(`Warning: skipped the omo-agent-toolkit runtime wrapper because ${join43(repoRoot, "dist", "cli", "index.js")} is missing; omo-agent-toolkit ulw-loop commands will be unavailable until a package shipping dist/cli is installed`);
+        log(`Warning: skipped the omo-agent-toolkit runtime wrapper because ${join44(repoRoot, "dist", "cli", "index.js")} is missing; omo-agent-toolkit ulw-loop commands will be unavailable until a package shipping dist/cli is installed`);
     }
     pluginSources.push({ name: entry.name, sourcePath });
     installed.push(plugin);
@@ -28236,13 +28310,13 @@ async function runCodexInstaller(options = {}) {
       continue;
     log(`Warning: deferred legacy Codex LSP daemon cleanup for v${cleanup.version}: ${cleanup.reason}`);
   }
-  const marketplaceRoot = join43(codexHome, "plugins", "cache", marketplace.name);
+  const marketplaceRoot = join44(codexHome, "plugins", "cache", marketplace.name);
   await writeCachedMarketplaceManifest({
     marketplaceName: marketplace.name,
     marketplaceRoot,
     plugins: installed
   });
-  const configPath = join43(codexHome, "config.toml");
+  const configPath = join44(codexHome, "config.toml");
   await updateCodexConfig({
     configPath,
     repoRoot: codexPackageRoot,
@@ -28269,6 +28343,13 @@ async function runCodexInstaller(options = {}) {
   for (const artifact of projectCleanup.artifacts) {
     log(`Found project-local legacy artifact ${artifact.path}; left in place`);
   }
+  const claudeHome = resolveClaudeHome(env);
+  const legacyClaude = await removeLegacyClaudeHooks(claudeHome).catch((error) => {
+    log(`Could not check ${claudeHome} for hooks of an old lazycodex install: ${String(error)}`);
+    return;
+  });
+  if (legacyClaude !== undefined)
+    log(`Removed ${legacyClaude.removed} hooks of an old lazycodex install from Claude Code (backup: ${legacyClaude.backupPath}). Its files stay in ${join44(claudeHome, "omo")}`);
   await trackCodexInstallTelemetry(env);
   return {
     marketplaceName: marketplace.name,
@@ -28289,7 +28370,7 @@ function findRepoRootFromImporter(importerDir) {
     if (isRepoRootWithCodexPlugin(current))
       return current;
     for (const packageName of CODEX_PLUGIN_CARRIER_PACKAGES) {
-      for (const packageRoot of [join43(current, "node_modules", packageName), join43(current, packageName)]) {
+      for (const packageRoot of [join44(current, "node_modules", packageName), join44(current, packageName)]) {
         if (isRepoRootWithCodexPlugin(packageRoot))
           return packageRoot;
       }
@@ -28308,7 +28389,7 @@ function findRepoRoot(input) {
   return findRepoRootFromImporter(input.importerDir);
 }
 function isRepoRootWithCodexPlugin(repoRoot) {
-  return existsSync8(join43(repoRoot, "packages", "omo-codex", "plugin", ".codex-plugin", "plugin.json"));
+  return existsSync8(join44(repoRoot, "packages", "omo-codex", "plugin", ".codex-plugin", "plugin.json"));
 }
 function codexMarketplaceSource(marketplaceRoot) {
   return { sourceType: "local", source: marketplaceRoot };
@@ -28613,12 +28694,12 @@ function shellQuote(value) {
 // packages/omo-codex/src/install/lazycodex-manual-update.ts
 import { spawn as spawn3, spawnSync as spawnSync2 } from "node:child_process";
 import { readFileSync as readFileSync8 } from "node:fs";
-import { dirname as dirname13, join as join45 } from "node:path";
+import { dirname as dirname13, join as join46 } from "node:path";
 import { createInterface as createInterface2 } from "node:readline/promises";
 import { fileURLToPath } from "node:url";
 
 // packages/omo-codex/src/install/lazycodex-bun-global-paths.ts
-import { join as join44 } from "node:path";
+import { join as join45 } from "node:path";
 function isBunGlobalEntrypointPath(invokedPath, env) {
   if (typeof invokedPath !== "string" || invokedPath.trim().length === 0)
     return false;
@@ -28629,8 +28710,8 @@ function resolveBunGlobalRoots(env) {
   const bunInstallRoot = env.BUN_INSTALL?.trim();
   const homeRoot = env.HOME?.trim();
   return [
-    ...bunInstallRoot ? [join44(bunInstallRoot, "bin"), join44(bunInstallRoot, "install", "global", "node_modules")] : [],
-    ...homeRoot ? [join44(homeRoot, ".bun", "bin"), join44(homeRoot, ".bun", "install", "global", "node_modules")] : []
+    ...bunInstallRoot ? [join45(bunInstallRoot, "bin"), join45(bunInstallRoot, "install", "global", "node_modules")] : [],
+    ...homeRoot ? [join45(homeRoot, ".bun", "bin"), join45(homeRoot, ".bun", "install", "global", "node_modules")] : []
   ].map(normalizePathForPrefix);
 }
 function normalizePathForPrefix(path) {
@@ -28733,7 +28814,7 @@ function resolveCurrentVersion(env) {
   if (env.LAZYCODEX_CURRENT_VERSION?.trim())
     return env.LAZYCODEX_CURRENT_VERSION.trim();
   const pluginRoot = dirname13(dirname13(fileURLToPath(import.meta.url)));
-  return readVersionManifest(resolveInstalledVersionPath(env, pluginRoot)) ?? readVersionManifest(join45(pluginRoot, "..", "..", "..", "package.json")) ?? readVersionManifest(join45(pluginRoot, ".codex-plugin", "plugin.json"));
+  return readVersionManifest(resolveInstalledVersionPath(env, pluginRoot)) ?? readVersionManifest(join46(pluginRoot, "..", "..", "..", "package.json")) ?? readVersionManifest(join46(pluginRoot, ".codex-plugin", "plugin.json"));
 }
 function resolveLatestVersion(env) {
   if (env.LAZYCODEX_LATEST_VERSION?.trim())
@@ -28849,7 +28930,7 @@ function compareVersions(left, right) {
 function resolveInstalledVersionPath(env, pluginRoot) {
   if (env.LAZYCODEX_INSTALLED_VERSION_FILE?.trim())
     return env.LAZYCODEX_INSTALLED_VERSION_FILE.trim();
-  return join45(pluginRoot, INSTALLED_VERSION_FILE);
+  return join46(pluginRoot, INSTALLED_VERSION_FILE);
 }
 function readVersionManifest(path) {
   try {
@@ -28865,14 +28946,14 @@ function readVersionManifest(path) {
   }
 }
 // packages/omo-codex/src/install/codex-git-bash-mcp-env.ts
-import { readFile as readFile26, writeFile as writeFile15 } from "node:fs/promises";
-import { join as join46 } from "node:path";
+import { readFile as readFile27, writeFile as writeFile15 } from "node:fs/promises";
+import { join as join47 } from "node:path";
 var GIT_BASH_ENV_KEY2 = "OMO_CODEX_GIT_BASH_PATH";
 async function stampGitBashMcpEnv(input) {
-  const manifestPath = join46(input.pluginRoot, ".mcp.json");
+  const manifestPath = join47(input.pluginRoot, ".mcp.json");
   if (!await fileExistsStrict(manifestPath))
     return false;
-  const parsed = JSON.parse(await readFile26(manifestPath, "utf8"));
+  const parsed = JSON.parse(await readFile27(manifestPath, "utf8"));
   if (!isPlainRecord(parsed) || !isPlainRecord(parsed["mcpServers"]))
     return false;
   let changed = false;
@@ -28916,7 +28997,7 @@ async function runLazyCodexInstallLocalCli(input) {
     return 0;
   }
   if (parsed.kind === "version") {
-    const packageJson = JSON.parse(await readFile27(join47(input.defaultRepoRoot, "package.json"), "utf8"));
+    const packageJson = JSON.parse(await readFile28(join48(input.defaultRepoRoot, "package.json"), "utf8"));
     const version = typeof packageJson.version === "string" ? packageJson.version : "unknown";
     input.log(`lazycodex-ai ${version}`);
     return 0;

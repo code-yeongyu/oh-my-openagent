@@ -835,6 +835,7 @@
     "packages/omo-codex/src/install/lazycodex-delegated-command.ts",
     "packages/omo-codex/src/install/lazycodex-manual-update.ts",
     "packages/omo-codex/src/install/lazycodex-version-stamp.ts",
+    "packages/omo-codex/src/install/legacy-claude-install.ts",
     "packages/omo-codex/src/install/link-cached-plugin-agents.ts",
     "packages/omo-codex/src/install/lsp-daemon-reaper-attestation.ts",
     "packages/omo-codex/src/install/lsp-daemon-reaper.test-support.ts",
