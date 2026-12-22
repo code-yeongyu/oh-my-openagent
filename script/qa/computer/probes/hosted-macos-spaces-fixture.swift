@@ -31,12 +31,13 @@ struct SpacesProbe {
     case "hw", "sck":
       guard CGPreflightScreenCaptureAccess() else { emit(["error": "screen capture unavailable"]) }
       emit(args[1] == "hw" ? hwCapture(window) : sckWindowCapture(window))
-    case "windows", "press", "activate":
+    case "windows", "press", "activate", "front":
       guard args.count == 4, let pid = pid_t(args[3]), pid > 0 else { fail("invalid fixture") }
       if args[1] == "activate" {
         guard let app = NSRunningApplication(processIdentifier: pid) else { fail("fixture exited") }
         emit(["activated": app.activate(options: [.activateAllWindows])])
       }
+      if args[1] == "front" { emit(frontProcess(pid, window)) }
       emit(accessibility(pid, window, press: args[1] == "press"))
     default: fail("unknown probe command")
     }

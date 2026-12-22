@@ -6,7 +6,7 @@ mod helper_process;
 pub(crate) mod listing;
 pub(crate) mod process;
 mod skylight;
-mod spaces;
+pub(crate) mod spaces;
 pub(crate) mod symbols;
 
 use omo_computer_core::backend::Refusal;
