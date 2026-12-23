@@ -52,7 +52,7 @@ impl crate::Session {
     ) -> Self {
         backend.watch_cancel(funnel.control.cancel.clone());
         let guard = guard.in_world_of(backend.as_ref());
-        with_display_awake(Self {
+        let mut session = Self {
             backend,
             guard,
             opened: None,
@@ -66,6 +66,9 @@ impl crate::Session {
             resume_token: String::new(),
             down: crate::intervention::Down::default(),
             display_awake: crate::intervention::SharedHold::default(),
-        })
+        };
+        let telemetry = session.funnel.telemetry.clone();
+        session.funnel.control.presence.attach_telemetry(telemetry);
+        with_display_awake(session)
     }
 }

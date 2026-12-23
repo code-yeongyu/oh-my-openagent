@@ -149,6 +149,7 @@ pub(crate) struct Funnel {
     permits: Permits,
     artifacts: Option<ArtifactStore>,
     secure: Box<dyn SecureProbe>,
+    pub(crate) telemetry: crate::telemetry::Telemetry,
     pub(crate) control: crate::grant::Control,
     #[cfg(test)]
     warned: Vec<String>,
@@ -178,6 +179,9 @@ impl Funnel {
             Some(artifacts),
         );
         funnel.control.runtime = Some(roots.runtime.clone());
+        funnel.telemetry = crate::telemetry::Telemetry::with_file(
+            roots.state.join(crate::telemetry::TELEMETRY_FILE),
+        );
         funnel
     }
 
@@ -200,6 +204,7 @@ impl Funnel {
             permits: Permits::default(),
             artifacts,
             secure: Box::new(SecureInputProbe),
+            telemetry: crate::telemetry::Telemetry::memory(),
             control: crate::grant::Control::default(),
             #[cfg(test)]
             warned: Vec::new(),

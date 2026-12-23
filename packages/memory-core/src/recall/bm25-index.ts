@@ -6,6 +6,7 @@
 // only the changed notes and recounts document frequency from the cached arrays. A new process can
 // also take a document's arrays from the persisted term store (bm25-store.ts) instead of tokenizing it.
 
+import { ownedString } from "./note"
 import type { RecallDocument } from "./provider"
 
 export interface DocumentTermsInput {
@@ -61,8 +62,10 @@ function intern(term: string): number {
   const known = dictionary.get(term)
   if (known !== undefined) return known
   const id = dictionary.size
-  dictionary.set(term, id)
-  vocabulary.push(term)
+  // A term is a slice of the note it was cut from; kept as it is, it would keep that whole note alive (#17746).
+  const owned = ownedString(term)
+  dictionary.set(owned, id)
+  vocabulary.push(owned)
   return id
 }
 
@@ -85,6 +88,16 @@ function currentTerms(document: RecallDocument): DocumentTerms | undefined {
   return cached !== undefined && cached.generation === generation ? cached : undefined
 }
 
+/** Tokenizes one document ahead of an index build, which then takes its terms from the cache. */
+export function encodeRecallDocument(
+  document: RecallDocument,
+  read: (document: RecallDocument) => DocumentTermsInput,
+): DocumentTerms {
+  const terms = encode(read(document))
+  DOCUMENT_TERMS.set(document, terms)
+  return terms
+}
+
 function build(
   documents: readonly RecallDocument[],
   read: (document: RecallDocument) => DocumentTermsInput,
@@ -94,9 +107,7 @@ function build(
     const cached = currentTerms(document)
     if (cached !== undefined) return cached
     fresh += 1
-    const terms = encode(read(document))
-    DOCUMENT_TERMS.set(document, terms)
-    return terms
+    return encodeRecallDocument(document, read)
   })
   const documentFrequency = new Uint32Array(dictionary.size)
   let live = 0

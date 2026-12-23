@@ -1,6 +1,7 @@
 import { op, s, SurfaceError } from "../vendor/surface/index.ts";
 import { enc, irreversible, numberField, repoField } from "./fields.ts";
 import type { GitHub, Repo } from "./http.ts";
+import { enforceGuard } from "./merge-guard.ts";
 import { pullNodeId } from "./pulls-read.ts";
 import { at, optStr, str } from "./read.ts";
 
@@ -100,7 +101,7 @@ const enableAuto = async (
 export const mergeOp = (gh: GitHub) =>
   op({
     description:
-      "Merge a PR now, or enable auto-merge. Pass matchHeadSha (the full SHA) so the merge refuses if the head moved since you verified it (kind conflict). Without method, the first method the repository allows (merge, squash, rebase). Calls the merge endpoint directly, so the token's own bypass rights apply: this is `gh pr merge --admin` as well as `gh pr merge --match-head-commit`. With auto, a PR that can already merge is merged now; deleteBranch does not apply to auto-merge (the repository's delete-branch-on-merge setting decides). Once merged it never throws: a failed branch delete comes back as branchDeleteError.",
+      "Merge a PR now, or enable auto-merge. Pass matchHeadSha (the full SHA) so the merge refuses if the head moved since you verified it (kind conflict). Without method, the first method the repository allows (merge, squash, rebase). Before any merge or auto-merge the merge guard runs (see pr.guard): a frozen repository (MERGE_FREEZE) refuses with kind forbidden unless overrideGuard gives a reason, which is posted on the PR with your login. Calls the merge endpoint directly, so the token's own bypass rights apply: this is `gh pr merge --admin` as well as `gh pr merge --match-head-commit`. With auto, a PR that can already merge is merged now; deleteBranch does not apply to auto-merge (the repository's delete-branch-on-merge setting decides). Once merged it never throws: a failed branch delete comes back as branchDeleteError.",
     input: s.object({
       repo: repoField,
       number: numberField,
@@ -127,6 +128,12 @@ export const mergeOp = (gh: GitHub) =>
             "Delete the head branch after a merge (same-repo heads only).",
         }),
       ),
+      overrideGuard: s.optional(
+        s.string({
+          description:
+            "Merge although the merge guard refuses; the reason is recorded on the PR with your login. Only when you are authorized to override a freeze.",
+        }),
+      ),
     }),
     annotations: irreversible,
     run: async ({
@@ -138,9 +145,11 @@ export const mergeOp = (gh: GitHub) =>
       body,
       auto,
       deleteBranch,
+      overrideGuard,
     }) => {
       requireFullSha("matchHeadSha", matchHeadSha);
       const r = await gh.repo(repo);
+      const guard = await enforceGuard(gh, r.full, number, matchHeadSha, overrideGuard);
       const allowed = method === undefined ? await allowedMethods(gh, r) : [];
       const how: Method = method ?? allowed[0] ?? "merge";
       const pr =
@@ -159,6 +168,7 @@ export const mergeOp = (gh: GitHub) =>
             method: how,
             sha: null,
             branchDeleted: false,
+            guard,
             ...(deleteBranch === true
               ? { note: "deleteBranch does not apply to auto-merge; the repository's delete-branch-on-merge setting decides" }
               : {}),
@@ -207,6 +217,7 @@ export const mergeOp = (gh: GitHub) =>
         method: how,
         sha: str(res, "sha"),
         ...deleted,
+        guard,
         ...(note === undefined ? {} : { note }),
       };
     },

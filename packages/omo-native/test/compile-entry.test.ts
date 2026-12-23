@@ -838,10 +838,10 @@ describe("compiled release self-update", () => {
     expect(releaseAssetName("../evil", "linux", "x64")).toBe("omo-linux-x64")
   })
 
-  test("a stable build only moves to stable releases and a beta build follows betas", () => {
-    expect(pickUpdateVersion("5.0.0", releases, "omo-linux-x64")).toBe("5.0.1")
+  test("the beta channel follows the newest release of either kind", () => {
+    expect(pickUpdateVersion("5.0.0", releases, "omo-linux-x64")).toBe("5.1.0-beta.2")
     expect(pickUpdateVersion("5.0.0-beta.90", releases, "omo-linux-x64")).toBe("5.1.0-beta.2")
-    expect(pickUpdateVersion("5.0.1", releases, "omo-linux-x64")).toBeUndefined()
+    expect(pickUpdateVersion("5.1.0-beta.2", releases, "omo-linux-x64")).toBeUndefined()
     expect(releaseVersionOf("5.0.0-0.beta.90")).toBe("5.0.0-beta.90")
   })
 
@@ -874,7 +874,9 @@ describe("compiled release self-update", () => {
       destination: "/opt/omo/omo",
       platform: "linux",
       arch: "x64",
+      channel: "latest",
       fetchReleases: async () => releases,
+      fetchStableVersion: async () => "5.0.1",
       install: async (request) => {
         installed.push(request)
       },
@@ -887,13 +889,20 @@ describe("compiled release self-update", () => {
   })
 
   test("an up-to-date binary says so and a failed lookup exits non-zero with the releases page", async () => {
-    const base = { releaseTarget: "darwin-arm64", destination: "/omo", platform: "darwin" as const, arch: "arm64" }
-    const current = await compiledUpdate({ ...base, omoAiVersion: "5.0.1", fetchReleases: async () => releases })
+    const base = {
+      releaseTarget: "darwin-arm64",
+      destination: "/omo",
+      platform: "darwin" as const,
+      arch: "arm64",
+      channel: "latest" as const,
+      fetchReleases: async () => releases,
+    }
+    const current = await compiledUpdate({ ...base, omoAiVersion: "5.0.1", fetchStableVersion: async () => "5.0.1" })
     expect(current).toEqual({ output: "omo 5.0.1 is the newest stable release", exitCode: 0 })
     const failed = await compiledUpdate({
       ...base,
       omoAiVersion: "5.0.0",
-      fetchReleases: async () => {
+      fetchStableVersion: async () => {
         throw new Error("GitHub answered 503")
       },
     })

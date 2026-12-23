@@ -2095,6 +2095,7 @@ dependencies = [
  "omo-computer-backend-fake",
  "omo-computer-core",
  "omo-computer-safety",
+ "schemars",
  "serde",
  "serde_json",
  "sha2",

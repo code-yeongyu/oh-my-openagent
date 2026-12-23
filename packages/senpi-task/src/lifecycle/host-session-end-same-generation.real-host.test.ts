@@ -21,6 +21,10 @@ import { isProcessAlive, teardownSupervisedHost, waitForExit } from "./__fixture
 const BUDGET_MS = 45_000
 setDefaultTimeout(BUDGET_MS)
 
+// macOS refuses a socket path over 103 bytes, and its runners' temp dir for a test run (/var/folders/.../T/omo-test-run-*)
+// takes 68 of them. Checked on every platform, so that Linux catches a path only macOS would refuse.
+const MAX_SOCKET_BYTES_BELOW_TMPDIR = 103 - 68
+
 const cleanups: Array<() => Promise<void> | void> = []
 
 afterEach(async () => {
@@ -42,6 +46,9 @@ async function startSupervisedHost(prefix: string, baseDir: string = tmpdir(), r
   const workDir = join(root, "work")
   const hostTmp = join(root, "tmp")
   const socket = join(root, "rpc.sock")
+  const belowTmpdir = Buffer.byteLength(socket) - Buffer.byteLength(tmpdir())
+  if (belowTmpdir > MAX_SOCKET_BYTES_BELOW_TMPDIR)
+    throw new Error(`${socket} would be too long for macOS: ${belowTmpdir} bytes below the temp dir`)
   mkdirSync(home, { recursive: true })
   mkdirSync(agentDir, { recursive: true, mode: 0o700 })
   mkdirSync(workDir, { recursive: true })
@@ -177,11 +184,12 @@ describe.skipIf(process.platform === "win32")(
 
     test("#given a host started with a runtime flag, whose real worker is stuck #when torn down #then teardown names the worker and nothing is left once it exits (#17676)", async () => {
       // given
-      const scratch = mkdtempSync(join(tmpdir(), "sup-17676-"))
+      // Short names: the host's socket sits two levels down, and macOS allows a socket path of 103 bytes.
+      const scratch = mkdtempSync(join(tmpdir(), "s-"))
       cleanups.push(() => removeTree(scratch))
       const flags = [...process.execArgv]
       if (flags.length === 0) process.execArgv.push("--smol")
-      const host = await startSupervisedHost("sup-17632-pred-", scratch, false).finally(() => {
+      const host = await startSupervisedHost("h-", scratch, false).finally(() => {
         process.execArgv.splice(0, process.execArgv.length, ...flags)
       })
       const processes = processTree([host.ensuredPid])
@@ -192,7 +200,8 @@ describe.skipIf(process.platform === "win32")(
         for (const entry of processes) if (isProcessAlive(entry.pid)) process.kill(entry.pid, "SIGKILL")
         await waitForExit(processes)
       })
-      expect(engines).toHaveLength(2)
+      // Since senpi#9472 the supervisor starts the worker directly, without a copy of the CLI that waits for it.
+      expect(engines).toHaveLength(1)
       process.kill(worker.pid, "SIGSTOP")
 
       // when

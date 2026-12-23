@@ -30,6 +30,7 @@ mod session;
 pub mod session_state;
 pub mod settle;
 mod stop_path;
+pub mod telemetry;
 #[cfg(test)]
 mod test_process;
 pub mod trace;

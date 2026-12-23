@@ -1,5 +1,5 @@
 #!/usr/bin/env node
-// omo-codex-install:6af3170a91269874aee2f5e67a99c37c12786ecdb6ee8302fc2d71b94c0b2d28:d07b59ccb95fa3be50ab565e6ced13bf1941814737fcac2b98c0f5125752d6a4
+// omo-codex-install:f95f8b4dfbacc5ba0e162752c858d998f77c93a0ccb27bcc042f1a3e6a4256a5:e9d04ee106557dc5de02c3f80e01e5f427bfb69fb112c41f82d7ede9e407db42
 var __defProp = Object.defineProperty;
 var __getOwnPropNames = Object.getOwnPropertyNames;
 var __getOwnPropDesc = Object.getOwnPropertyDescriptor;
@@ -10364,7 +10364,7 @@ var init_injected_client = __esm(() => {
   };
 });
 
-// node_modules/.bun/posthog-node@5.52.4/node_modules/posthog-node/dist/extensions/error-tracking/modifiers/module.node.mjs
+// node_modules/.bun/posthog-node@5.68.2+fd0131cfa2565288/node_modules/posthog-node/dist/extensions/error-tracking/modifiers/module.node.mjs
 import { dirname as dirname11, posix as posix3, sep as sep8 } from "node:path";
 function createModulerModifier() {
   const getModuleFromFileName = createGetModuleFromFilename();
@@ -10401,7 +10401,7 @@ function normalizeWindowsPath(path) {
 }
 var init_module_node = () => {};
 
-// node_modules/.bun/@posthog+core@1.55.0/node_modules/@posthog/core/dist/types.mjs
+// node_modules/.bun/@posthog+core@1.74.1/node_modules/@posthog/core/dist/types.mjs
 var types_PostHogPersistedProperty;
 var init_types4 = __esm(() => {
   types_PostHogPersistedProperty = /* @__PURE__ */ function(PostHogPersistedProperty) {
@@ -10432,6 +10432,7 @@ var init_types4 = __esm(() => {
     PostHogPersistedProperty["SessionReplay"] = "session_replay";
     PostHogPersistedProperty["PushRegistered"] = "push_registered";
     PostHogPersistedProperty["SessionReplayEventTriggerActivatedSession"] = "session_replay_event_trigger_activated_session";
+    PostHogPersistedProperty["SessionReplayTriggerGroupsActivation"] = "session_replay_trigger_groups_activation";
     PostHogPersistedProperty["SurveyLastSeenDate"] = "survey_last_seen_date";
     PostHogPersistedProperty["SurveysInProgress"] = "surveys_in_progress";
     PostHogPersistedProperty["SurveysSeen"] = "surveys_seen";
@@ -10443,7 +10444,7 @@ var init_types4 = __esm(() => {
   }({});
 });
 
-// node_modules/.bun/@posthog+core@1.55.0/node_modules/@posthog/core/dist/utils/string-utils.mjs
+// node_modules/.bun/@posthog+core@1.74.1/node_modules/@posthog/core/dist/utils/string-utils.mjs
 function safeJsonStringify(value) {
   const ancestors = [];
   return JSON.stringify(value, function(_key, replacementValue) {
@@ -10469,7 +10470,7 @@ function safeJsonStringify(value) {
 }
 var init_string_utils = () => {};
 
-// node_modules/.bun/@posthog+core@1.55.0/node_modules/@posthog/core/dist/utils/type-utils.mjs
+// node_modules/.bun/@posthog+core@1.74.1/node_modules/@posthog/core/dist/utils/type-utils.mjs
 function isPrimitive(value) {
   return value === null || typeof value != "object";
 }
@@ -10514,15 +10515,28 @@ var init_type_utils = __esm(() => {
   };
 });
 
-// node_modules/.bun/@posthog+core@1.55.0/node_modules/@posthog/core/dist/utils/bot-detection.mjs
-var DEFAULT_BLOCKED_UA_STRS, isBlockedUA = function(ua, customBlockedUserAgents = []) {
+// node_modules/.bun/@posthog+core@1.74.1/node_modules/@posthog/core/dist/utils/bot-detection.mjs
+function buildCacheKey(ua, custom) {
+  let customEncoded = "";
+  for (let i = 0;i < custom.length; i++) {
+    const c = custom[i];
+    customEncoded += c.length + ":" + c;
+  }
+  return ua.length + ":" + ua + "|" + custom.length + ":" + customEncoded;
+}
+var DEFAULT_BLOCKED_UA_STRS, UA_CACHE, MAX_CACHE_ENTRIES = 256, isBlockedUA = function(ua, customBlockedUserAgents = []) {
   if (!ua)
     return false;
+  const key = buildCacheKey(ua, customBlockedUserAgents);
+  const cached = UA_CACHE.get(key);
+  if (cached !== undefined)
+    return cached;
   const uaLower = ua.toLowerCase();
-  return DEFAULT_BLOCKED_UA_STRS.concat(customBlockedUserAgents).some((blockedUA) => {
-    const blockedUaLower = blockedUA.toLowerCase();
-    return uaLower.indexOf(blockedUaLower) !== -1;
-  });
+  const result = DEFAULT_BLOCKED_UA_STRS.concat(customBlockedUserAgents).some((blockedUA) => uaLower.indexOf(blockedUA.toLowerCase()) !== -1);
+  if (UA_CACHE.size >= MAX_CACHE_ENTRIES)
+    UA_CACHE.clear();
+  UA_CACHE.set(key, result);
+  return result;
 };
 var init_bot_detection = __esm(() => {
   DEFAULT_BLOCKED_UA_STRS = [
@@ -10586,6 +10600,7 @@ var init_bot_detection = __esm(() => {
     "sentryuptimebot",
     "uptimerobot",
     "headlesschrome",
+    "lightpanda",
     "cypress",
     "google-hoteladsverifier",
     "adsbot-google",
@@ -10604,14 +10619,15 @@ var init_bot_detection = __esm(() => {
     "google-inspectiontool",
     "bytespider"
   ];
+  UA_CACHE = new Map;
 });
 
-// node_modules/.bun/@posthog+core@1.55.0/node_modules/@posthog/core/dist/utils/browser-utils.mjs
+// node_modules/.bun/@posthog+core@1.74.1/node_modules/@posthog/core/dist/utils/browser-utils.mjs
 var init_browser_utils = __esm(() => {
   init_string_utils();
 });
 
-// node_modules/.bun/@posthog+core@1.55.0/node_modules/@posthog/core/dist/utils/number-utils.mjs
+// node_modules/.bun/@posthog+core@1.74.1/node_modules/@posthog/core/dist/utils/number-utils.mjs
 function clampToRange(value, min, max, logger, fallbackValue) {
   if (min > max) {
     logger.warn("min cannot be greater than max.");
@@ -10634,7 +10650,7 @@ var init_number_utils = __esm(() => {
   init_type_utils();
 });
 
-// node_modules/.bun/@posthog+core@1.55.0/node_modules/@posthog/core/dist/utils/bucketed-rate-limiter.mjs
+// node_modules/.bun/@posthog+core@1.74.1/node_modules/@posthog/core/dist/utils/bucketed-rate-limiter.mjs
 function resolveExceptionRateLimiterConfig(config = {}) {
   return {
     refillRate: config.exceptionRateLimiterRefillRate ?? config.__exceptionRateLimiterRefillRate ?? DEFAULT_EXCEPTION_RATE_LIMITER_REFILL_RATE,
@@ -10644,11 +10660,13 @@ function resolveExceptionRateLimiterConfig(config = {}) {
 
 class BucketedRateLimiter {
   constructor(options) {
-    this._buckets = {};
+    this._buckets = new Map;
+    this._lastRemoval = -1 / 0;
     this._onBucketRateLimited = options._onBucketRateLimited;
     this._bucketSize = clampToRange(options.bucketSize, 0, 100, options._logger);
     this._refillRate = clampToRange(options.refillRate, 0, this._bucketSize, options._logger);
     this._refillInterval = clampToRange(options.refillInterval, 0, ONE_DAY_IN_MS, options._logger);
+    this._maxBuckets = options.maxBuckets ?? 1 / 0;
   }
   _applyRefill(bucket, now) {
     const elapsedMs = now - bucket.lastAccess;
@@ -10659,19 +10677,40 @@ class BucketedRateLimiter {
       bucket.lastAccess = bucket.lastAccess + refillIntervals * this._refillInterval;
     }
   }
-  consumeRateLimit(key) {
-    const now = Date.now();
-    const keyStr = String(key);
-    let bucket = this._buckets[keyStr];
-    if (bucket)
+  _removeRefilledBuckets(now) {
+    if (now - this._lastRemoval < this._refillInterval)
+      return;
+    this._lastRemoval = now;
+    for (const [key, bucket] of this._buckets) {
       this._applyRefill(bucket, now);
-    else {
-      bucket = {
-        tokens: this._bucketSize,
-        lastAccess: now
-      };
-      this._buckets[keyStr] = bucket;
+      if (bucket.tokens === this._bucketSize)
+        this._buckets.delete(key);
     }
+  }
+  _getBucket(key, now) {
+    let bucket = this._buckets.get(key);
+    if (!bucket) {
+      if (this._buckets.size >= this._maxBuckets)
+        this._removeRefilledBuckets(now);
+      if (this._buckets.size >= this._maxBuckets) {
+        this._overflow ??= {
+          tokens: this._bucketSize,
+          lastAccess: now
+        };
+        bucket = this._overflow;
+      } else {
+        bucket = {
+          tokens: this._bucketSize,
+          lastAccess: now
+        };
+        this._buckets.set(key, bucket);
+      }
+    }
+    this._applyRefill(bucket, now);
+    return bucket;
+  }
+  consumeRateLimit(key) {
+    const bucket = this._getBucket(String(key), Date.now());
     if (bucket.tokens === 0)
       return true;
     bucket.tokens--;
@@ -10680,7 +10719,9 @@ class BucketedRateLimiter {
     return bucket.tokens === 0;
   }
   stop() {
-    this._buckets = {};
+    this._buckets.clear();
+    this._overflow = undefined;
+    this._lastRemoval = -1 / 0;
   }
 }
 var ONE_DAY_IN_MS = 86400000, DEFAULT_EXCEPTION_RATE_LIMITER_REFILL_RATE = 1, DEFAULT_EXCEPTION_RATE_LIMITER_BUCKET_SIZE = 10;
@@ -10688,7 +10729,7 @@ var init_bucketed_rate_limiter = __esm(() => {
   init_number_utils();
 });
 
-// node_modules/.bun/@posthog+core@1.55.0/node_modules/@posthog/core/dist/vendor/uuidv7.mjs
+// node_modules/.bun/@posthog+core@1.74.1/node_modules/@posthog/core/dist/vendor/uuidv7.mjs
 class UUID {
   constructor(bytes) {
     this.bytes = bytes;
@@ -10863,7 +10904,7 @@ var init_uuidv7 = __esm(() => {
   /*! LICENSE: uuidv7.mjs.LICENSE.txt */
 });
 
-// node_modules/.bun/@posthog+core@1.55.0/node_modules/@posthog/core/dist/utils/promise-queue.mjs
+// node_modules/.bun/@posthog+core@1.74.1/node_modules/@posthog/core/dist/utils/promise-queue.mjs
 class PromiseQueue {
   add(promise) {
     const promiseUUID = uuidv7();
@@ -10905,7 +10946,14 @@ var init_promise_queue = __esm(() => {
   init_uuidv7();
 });
 
-// node_modules/.bun/@posthog+core@1.55.0/node_modules/@posthog/core/dist/utils/logger.mjs
+// node_modules/.bun/@posthog+core@1.74.1/node_modules/@posthog/core/dist/utils/sensitive-values.mjs
+var coreCCPattern = "(4[0-9]{12}(?:[0-9]{3})?)|(5[1-5][0-9]{14})|(6(?:011|5[0-9]{2})[0-9]{12})|(3[47][0-9]{13})|(3(?:0[0-5]|[68][0-9])[0-9]{11})|((?:2131|1800|35[0-9]{3})[0-9]{11})", anchoredCCRegex, coreSSNPattern = "\\d{3}-?\\d{2}-?\\d{4}", anchoredSSNRegex;
+var init_sensitive_values = __esm(() => {
+  anchoredCCRegex = new RegExp(`^(?:${coreCCPattern})$`);
+  anchoredSSNRegex = new RegExp(`^(${coreSSNPattern})$`);
+});
+
+// node_modules/.bun/@posthog+core@1.74.1/node_modules/@posthog/core/dist/utils/logger.mjs
 function createConsole(consoleLike = console) {
   const lockedMethods = {
     log: consoleLike.log.bind(consoleLike),
@@ -10947,8 +10995,8 @@ var _createLogger = (prefix, maybeCall, consoleLike) => {
 }, passThrough = (fn) => fn();
 var init_logger = () => {};
 
-// node_modules/.bun/@posthog+core@1.55.0/node_modules/@posthog/core/dist/utils/user-agent-utils.mjs
-var MOBILE = "Mobile", IOS = "iOS", ANDROID = "Android", TABLET = "Tablet", ANDROID_TABLET, APPLE = "Apple", APPLE_WATCH, SAFARI = "Safari", BLACKBERRY = "BlackBerry", SAMSUNG = "Samsung", SAMSUNG_BROWSER, SAMSUNG_INTERNET, CHROME = "Chrome", CHROME_OS, CHROME_IOS, INTERNET_EXPLORER = "Internet Explorer", INTERNET_EXPLORER_MOBILE, OPERA = "Opera", OPERA_MINI, EDGE = "Edge", MICROSOFT_EDGE, FIREFOX = "Firefox", FIREFOX_IOS, NINTENDO = "Nintendo", PLAYSTATION = "PlayStation", XBOX = "Xbox", ANDROID_MOBILE, MOBILE_SAFARI, WINDOWS = "Windows", WINDOWS_PHONE, GENERIC = "Generic", GENERIC_MOBILE, GENERIC_TABLET, KONQUEROR = "Konqueror", OCULUS_BROWSER = "Oculus Browser", VIVALDI = "Vivaldi", YANDEX = "Yandex", WHALE = "Whale", DUCKDUCKGO = "DuckDuckGo", PALE_MOON = "Pale Moon", WATERFOX = "Waterfox", BRAVE = "Brave", CLAUDE = "Claude", CODEX = "Codex", CHATGPT = "ChatGPT", GOOGLE_SEARCH_APP = "Google Search App", BROWSER_VERSION_REGEX_SUFFIX = "(\\d+(\\.\\d+)?)", DEFAULT_BROWSER_VERSION_REGEX, AI_APP_VERSION_REGEX, XBOX_REGEX, PLAYSTATION_REGEX, NINTENDO_REGEX, BLACKBERRY_REGEX, windowsVersionMap, versionRegexes, osMatchers;
+// node_modules/.bun/@posthog+core@1.74.1/node_modules/@posthog/core/dist/utils/user-agent-utils.mjs
+var MOBILE = "Mobile", IOS = "iOS", ANDROID = "Android", TABLET = "Tablet", ANDROID_TABLET, APPLE = "Apple", APPLE_WATCH, SAFARI = "Safari", BLACKBERRY = "BlackBerry", SAMSUNG = "Samsung", SAMSUNG_BROWSER, SAMSUNG_INTERNET, CHROME = "Chrome", CHROME_OS, CHROME_IOS, INTERNET_EXPLORER = "Internet Explorer", INTERNET_EXPLORER_MOBILE, OPERA = "Opera", OPERA_MINI, EDGE = "Edge", MICROSOFT_EDGE, FIREFOX = "Firefox", FIREFOX_IOS, NINTENDO = "Nintendo", PLAYSTATION = "PlayStation", XBOX = "Xbox", ANDROID_MOBILE, MOBILE_SAFARI, WINDOWS = "Windows", WINDOWS_PHONE, GENERIC = "Generic", GENERIC_MOBILE, GENERIC_TABLET, KONQUEROR = "Konqueror", OCULUS_BROWSER = "Oculus Browser", VIVALDI = "Vivaldi", YANDEX = "Yandex", WHALE = "Whale", QQ_BROWSER = "QQ Browser", DUCKDUCKGO = "DuckDuckGo", PALE_MOON = "Pale Moon", WATERFOX = "Waterfox", BRAVE = "Brave", CLAUDE = "Claude", CODEX = "Codex", CHATGPT = "ChatGPT", GOOGLE_SEARCH_APP = "Google Search App", BROWSER_VERSION_REGEX_SUFFIX = "(\\d+(\\.\\d+)?)", DEFAULT_BROWSER_VERSION_REGEX, AI_APP_VERSION_REGEX, PLAYSTATION_REGEX, NINTENDO_REGEX, BLACKBERRY_REGEX, windowsVersionMap, versionRegexes, osMatchers;
 var init_user_agent_utils = __esm(() => {
   init_string_utils();
   init_type_utils();
@@ -10965,14 +11013,13 @@ var init_user_agent_utils = __esm(() => {
   ANDROID_MOBILE = ANDROID + " " + MOBILE;
   MOBILE_SAFARI = MOBILE + " " + SAFARI;
   WINDOWS_PHONE = WINDOWS + " Phone";
-  GENERIC_MOBILE = GENERIC + " " + MOBILE.toLowerCase();
-  GENERIC_TABLET = GENERIC + " " + TABLET.toLowerCase();
-  DEFAULT_BROWSER_VERSION_REGEX = new RegExp("Version/" + BROWSER_VERSION_REGEX_SUFFIX);
-  AI_APP_VERSION_REGEX = new RegExp("(" + CLAUDE + "|" + CODEX + "|" + CHATGPT + ")\\/" + BROWSER_VERSION_REGEX_SUFFIX);
-  XBOX_REGEX = new RegExp(XBOX, "i");
-  PLAYSTATION_REGEX = new RegExp(PLAYSTATION + " \\w+", "i");
-  NINTENDO_REGEX = new RegExp(NINTENDO + " \\w+", "i");
-  BLACKBERRY_REGEX = new RegExp(BLACKBERRY + "|PlayBook|BB10", "i");
+  GENERIC_MOBILE = GENERIC + " mobile";
+  GENERIC_TABLET = GENERIC + " tablet";
+  DEFAULT_BROWSER_VERSION_REGEX = /* @__PURE__ */ new RegExp("Version/" + BROWSER_VERSION_REGEX_SUFFIX);
+  AI_APP_VERSION_REGEX = /* @__PURE__ */ new RegExp("(" + CLAUDE + "|" + CODEX + "|" + CHATGPT + ")\\/" + BROWSER_VERSION_REGEX_SUFFIX);
+  PLAYSTATION_REGEX = /* @__PURE__ */ new RegExp(PLAYSTATION + " \\w+", "i");
+  NINTENDO_REGEX = /* @__PURE__ */ new RegExp(NINTENDO + " \\w+", "i");
+  BLACKBERRY_REGEX = /* @__PURE__ */ new RegExp(BLACKBERRY + "|PlayBook|BB10", "i");
   windowsVersionMap = {
     "NT3.51": "NT 3.11",
     "NT4.0": "NT 4.0",
@@ -10988,19 +11035,19 @@ var init_user_agent_utils = __esm(() => {
   };
   versionRegexes = {
     [INTERNET_EXPLORER_MOBILE]: [
-      new RegExp("rv:" + BROWSER_VERSION_REGEX_SUFFIX)
+      /* @__PURE__ */ new RegExp("rv:" + BROWSER_VERSION_REGEX_SUFFIX)
     ],
     [MICROSOFT_EDGE]: [
-      new RegExp(EDGE + "?\\/" + BROWSER_VERSION_REGEX_SUFFIX)
+      /* @__PURE__ */ new RegExp(EDGE + "?\\/" + BROWSER_VERSION_REGEX_SUFFIX)
     ],
     [CHROME]: [
-      new RegExp("(" + CHROME + "|CrMo)\\/" + BROWSER_VERSION_REGEX_SUFFIX)
+      /* @__PURE__ */ new RegExp("(" + CHROME + "|CrMo)\\/" + BROWSER_VERSION_REGEX_SUFFIX)
     ],
     [CHROME_IOS]: [
-      new RegExp("CriOS\\/" + BROWSER_VERSION_REGEX_SUFFIX)
+      /* @__PURE__ */ new RegExp("CriOS\\/" + BROWSER_VERSION_REGEX_SUFFIX)
     ],
     "UC Browser": [
-      new RegExp("(UCBrowser|UCWEB)\\/" + BROWSER_VERSION_REGEX_SUFFIX)
+      /* @__PURE__ */ new RegExp("(UCBrowser|UCWEB)\\/" + BROWSER_VERSION_REGEX_SUFFIX)
     ],
     [SAFARI]: [
       DEFAULT_BROWSER_VERSION_REGEX
@@ -11009,41 +11056,44 @@ var init_user_agent_utils = __esm(() => {
       DEFAULT_BROWSER_VERSION_REGEX
     ],
     [OPERA]: [
-      new RegExp("(" + OPERA + "|OPR)\\/" + BROWSER_VERSION_REGEX_SUFFIX)
+      /* @__PURE__ */ new RegExp("(" + OPERA + "|OPR)\\/" + BROWSER_VERSION_REGEX_SUFFIX)
     ],
     [FIREFOX]: [
-      new RegExp(FIREFOX + "\\/" + BROWSER_VERSION_REGEX_SUFFIX)
+      /* @__PURE__ */ new RegExp(FIREFOX + "\\/" + BROWSER_VERSION_REGEX_SUFFIX)
     ],
     [FIREFOX_IOS]: [
-      new RegExp("FxiOS\\/" + BROWSER_VERSION_REGEX_SUFFIX)
+      /* @__PURE__ */ new RegExp("FxiOS\\/" + BROWSER_VERSION_REGEX_SUFFIX)
     ],
     [KONQUEROR]: [
-      new RegExp("Konqueror[:/]?" + BROWSER_VERSION_REGEX_SUFFIX, "i")
+      /* @__PURE__ */ new RegExp("Konqueror[:/]?" + BROWSER_VERSION_REGEX_SUFFIX, "i")
     ],
     [BLACKBERRY]: [
-      new RegExp(BLACKBERRY + " " + BROWSER_VERSION_REGEX_SUFFIX),
+      /* @__PURE__ */ new RegExp(BLACKBERRY + " " + BROWSER_VERSION_REGEX_SUFFIX),
       DEFAULT_BROWSER_VERSION_REGEX
     ],
     [ANDROID_MOBILE]: [
-      new RegExp("android\\s" + BROWSER_VERSION_REGEX_SUFFIX, "i")
+      /* @__PURE__ */ new RegExp("android\\s" + BROWSER_VERSION_REGEX_SUFFIX, "i")
     ],
     [SAMSUNG_INTERNET]: [
-      new RegExp(SAMSUNG_BROWSER + "\\/" + BROWSER_VERSION_REGEX_SUFFIX)
+      /* @__PURE__ */ new RegExp(SAMSUNG_BROWSER + "\\/" + BROWSER_VERSION_REGEX_SUFFIX)
     ],
     [OCULUS_BROWSER]: [
-      new RegExp("OculusBrowser\\/" + BROWSER_VERSION_REGEX_SUFFIX)
+      /* @__PURE__ */ new RegExp("OculusBrowser\\/" + BROWSER_VERSION_REGEX_SUFFIX)
     ],
     [VIVALDI]: [
-      new RegExp(VIVALDI + "\\/" + BROWSER_VERSION_REGEX_SUFFIX)
+      /* @__PURE__ */ new RegExp(VIVALDI + "\\/" + BROWSER_VERSION_REGEX_SUFFIX)
     ],
     [YANDEX]: [
-      new RegExp("YaBrowser\\/" + BROWSER_VERSION_REGEX_SUFFIX)
+      /* @__PURE__ */ new RegExp("YaBrowser\\/" + BROWSER_VERSION_REGEX_SUFFIX)
     ],
     [WHALE]: [
-      new RegExp(WHALE + "\\/" + BROWSER_VERSION_REGEX_SUFFIX)
+      /* @__PURE__ */ new RegExp(WHALE + "\\/" + BROWSER_VERSION_REGEX_SUFFIX)
+    ],
+    [QQ_BROWSER]: [
+      /* @__PURE__ */ new RegExp("M?QQBrowser\\/" + BROWSER_VERSION_REGEX_SUFFIX)
     ],
     [BRAVE]: [
-      new RegExp(BRAVE + "\\/" + BROWSER_VERSION_REGEX_SUFFIX)
+      /* @__PURE__ */ new RegExp(BRAVE + "\\/" + BROWSER_VERSION_REGEX_SUFFIX)
     ],
     [CLAUDE]: [
       AI_APP_VERSION_REGEX
@@ -11055,41 +11105,41 @@ var init_user_agent_utils = __esm(() => {
       AI_APP_VERSION_REGEX
     ],
     [DUCKDUCKGO]: [
-      new RegExp("(DuckDuckGo|Ddg)\\/" + BROWSER_VERSION_REGEX_SUFFIX)
+      /* @__PURE__ */ new RegExp("(DuckDuckGo|Ddg)\\/" + BROWSER_VERSION_REGEX_SUFFIX)
     ],
     [PALE_MOON]: [
-      new RegExp("PaleMoon\\/" + BROWSER_VERSION_REGEX_SUFFIX)
+      /* @__PURE__ */ new RegExp("PaleMoon\\/" + BROWSER_VERSION_REGEX_SUFFIX)
     ],
     [WATERFOX]: [
-      new RegExp(WATERFOX + "\\/" + BROWSER_VERSION_REGEX_SUFFIX)
+      /* @__PURE__ */ new RegExp(WATERFOX + "\\/" + BROWSER_VERSION_REGEX_SUFFIX)
     ],
     [GOOGLE_SEARCH_APP]: [
-      new RegExp("GSA\\/" + BROWSER_VERSION_REGEX_SUFFIX)
+      /* @__PURE__ */ new RegExp("GSA\\/" + BROWSER_VERSION_REGEX_SUFFIX)
     ],
     [INTERNET_EXPLORER]: [
-      new RegExp("(rv:|MSIE )" + BROWSER_VERSION_REGEX_SUFFIX)
+      /* @__PURE__ */ new RegExp("(rv:|MSIE )" + BROWSER_VERSION_REGEX_SUFFIX)
     ],
     Mozilla: [
-      new RegExp("rv:" + BROWSER_VERSION_REGEX_SUFFIX)
+      /* @__PURE__ */ new RegExp("rv:" + BROWSER_VERSION_REGEX_SUFFIX)
     ]
   };
   osMatchers = [
     [
-      new RegExp(XBOX + "; " + XBOX + " (.*?)[);]", "i"),
+      /* @__PURE__ */ new RegExp(XBOX + "; " + XBOX + " (.*?)[);]", "i"),
       (match) => [
         XBOX,
         match && match[1] || ""
       ]
     ],
     [
-      new RegExp(NINTENDO, "i"),
+      /* @__PURE__ */ new RegExp(NINTENDO, "i"),
       [
         NINTENDO,
         ""
       ]
     ],
     [
-      new RegExp(PLAYSTATION, "i"),
+      /* @__PURE__ */ new RegExp(PLAYSTATION, "i"),
       [
         PLAYSTATION,
         ""
@@ -11103,7 +11153,7 @@ var init_user_agent_utils = __esm(() => {
       ]
     ],
     [
-      new RegExp(WINDOWS, "i"),
+      /* @__PURE__ */ new RegExp(WINDOWS, "i"),
       (_, user_agent) => {
         if (/Phone/.test(user_agent) || /WPDesktop/.test(user_agent))
           return [
@@ -11165,7 +11215,7 @@ var init_user_agent_utils = __esm(() => {
       }
     ],
     [
-      new RegExp("(" + ANDROID + " (\\d+)\\.(\\d+)\\.?(\\d+)?|" + ANDROID + ")", "i"),
+      /* @__PURE__ */ new RegExp("(" + ANDROID + " (\\d+)\\.(\\d+)\\.?(\\d+)?|" + ANDROID + ")", "i"),
       (match) => {
         if (match && match[2]) {
           const versionParts = [
@@ -11226,10 +11276,10 @@ var init_user_agent_utils = __esm(() => {
   ];
 });
 
-// node_modules/.bun/@posthog+core@1.55.0/node_modules/@posthog/core/dist/utils/webview-app-utils.mjs
+// node_modules/.bun/@posthog+core@1.74.1/node_modules/@posthog/core/dist/utils/webview-app-utils.mjs
 var init_webview_app_utils = () => {};
 
-// node_modules/.bun/@posthog+core@1.55.0/node_modules/@posthog/core/dist/utils/json-utils.mjs
+// node_modules/.bun/@posthog+core@1.74.1/node_modules/@posthog/core/dist/utils/json-utils.mjs
 function sanitizeString(value) {
   let output = "";
   for (let index = 0;index < value.length; index++) {
@@ -11277,14 +11327,14 @@ var init_json_utils = __esm(() => {
   dateToISOString = Date.prototype.toISOString;
 });
 
-// node_modules/.bun/@posthog+core@1.55.0/node_modules/@posthog/core/dist/utils/retry-after.mjs
-function parseRetryAfterMs(value, now = Date.now()) {
+// node_modules/.bun/@posthog+core@1.74.1/node_modules/@posthog/core/dist/utils/retry-after.mjs
+function parseRetryAfterMs(value, now = Date.now(), maxMs = MAX_RETRY_AFTER_MS) {
   if (typeof value != "string" || !value)
     return;
   const raw = value.trim();
   const trimmed = /^\d+\s*,/.test(raw) ? raw.slice(0, raw.indexOf(",")).trim() : raw;
   if (/^\d+$/.test(trimmed)) {
-    const ms = 1000 * Math.min(Number(trimmed), MAX_RETRY_AFTER_MS / 1000);
+    const ms = 1000 * Math.min(Number(trimmed), maxMs / 1000);
     return ms > 0 ? ms : undefined;
   }
   if (!/^(Mon|Tue|Wed|Thu|Fri|Sat|Sun)[a-z]*[ ,]/.test(trimmed))
@@ -11293,7 +11343,7 @@ function parseRetryAfterMs(value, now = Date.now()) {
   const ms = Date.parse(date) - now;
   if (!Number.isFinite(ms) || ms <= 0)
     return;
-  return Math.min(ms, MAX_RETRY_AFTER_MS);
+  return Math.min(ms, maxMs);
 }
 
 class RetryAfterWindow {
@@ -11340,7 +11390,7 @@ class RetryAfterWindow {
 var MAX_RETRY_AFTER_MS = 300000, CLOCK_STEP_TOLERANCE_MS = 5000;
 var init_retry_after = () => {};
 
-// node_modules/.bun/@posthog+core@1.55.0/node_modules/@posthog/core/dist/utils/index.mjs
+// node_modules/.bun/@posthog+core@1.74.1/node_modules/@posthog/core/dist/utils/index.mjs
 function isValidUUID(value) {
   return typeof value == "string" && UUID_REGEX.test(value);
 }
@@ -11362,11 +11412,31 @@ function createNamedError(name, message) {
 function removeTrailingSlash(url) {
   return url?.replace(/\/+$/, "");
 }
+function retryDelay(ms, signal) {
+  if (signal?.aborted)
+    return Promise.resolve();
+  return new Promise((resolve) => {
+    const onAbort = () => {
+      clearTimeout(timer);
+      resolve();
+    };
+    const timer = setTimeout(() => {
+      signal?.removeEventListener("abort", onAbort);
+      resolve();
+    }, ms);
+    signal?.addEventListener("abort", onAbort, {
+      once: true
+    });
+  });
+}
 async function retriable(fn, props) {
   let lastError = null;
   for (let i = 0;i < props.retryCount + 1; i++) {
-    if (i > 0)
-      await new Promise((r) => setTimeout(r, props.retryDelay));
+    if (i > 0) {
+      await retryDelay(props.retryDelay, props.signal);
+      if (props.signal?.aborted)
+        break;
+    }
     try {
       const res = await fn();
       return res;
@@ -11425,6 +11495,7 @@ var init_utils = __esm(() => {
   init_string_utils();
   init_type_utils();
   init_promise_queue();
+  init_sensitive_values();
   init_logger();
   init_user_agent_utils();
   init_webview_app_utils();
@@ -11433,45 +11504,67 @@ var init_utils = __esm(() => {
   UUID_REGEX = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
 });
 
-// node_modules/.bun/@posthog+core@1.55.0/node_modules/@posthog/core/dist/error-tracking/chunk-ids.mjs
+// node_modules/.bun/@posthog+core@1.74.1/node_modules/@posthog/core/dist/error-tracking/chunk-ids.mjs
 function getFilenameToChunkIdMap(stackParser) {
-  const chunkIdMap = globalThis._posthogChunkIds;
-  if (!chunkIdMap)
+  const posthogChunkIds = globalThis._posthogChunkIds;
+  const nativeDebugIds = globalThis._debugIds;
+  if (!posthogChunkIds && !nativeDebugIds)
     return;
-  const chunkIdKeys = Object.keys(chunkIdMap);
-  if (cachedFilenameChunkIds && chunkIdKeys.length === lastKeysCount)
+  const posthogKeys = posthogChunkIds ? Object.keys(posthogChunkIds) : [];
+  const nativeKeys = nativeDebugIds ? Object.keys(nativeDebugIds) : [];
+  if (cachedFilenameChunkIds && matchesSnapshot(posthogChunkIds, posthogKeys, lastPostHogChunkIds) && matchesSnapshot(nativeDebugIds, nativeKeys, lastNativeDebugIds))
     return cachedFilenameChunkIds;
-  lastKeysCount = chunkIdKeys.length;
-  cachedFilenameChunkIds = chunkIdKeys.reduce((acc, stackKey) => {
-    if (!parsedStackResults)
-      parsedStackResults = {};
-    const result = parsedStackResults[stackKey];
-    if (result)
-      acc[result[0]] = result[1];
-    else {
+  lastPostHogChunkIds = posthogChunkIds ? {
+    ...posthogChunkIds
+  } : undefined;
+  lastNativeDebugIds = nativeDebugIds ? {
+    ...nativeDebugIds
+  } : undefined;
+  cachedFilenameChunkIds = {};
+  parsedStackResults ??= {};
+  const addChunkIds = (keys, chunkIds) => {
+    for (const stackKey of keys) {
+      const chunkId = chunkIds[stackKey];
+      if (!chunkId)
+        continue;
+      const cachedFilename = parsedStackResults?.[stackKey];
+      if (cachedFilename) {
+        cachedFilenameChunkIds[cachedFilename] = chunkId;
+        continue;
+      }
       const parsedStack = stackParser(stackKey);
       for (let i = parsedStack.length - 1;i >= 0; i--) {
-        const stackFrame = parsedStack[i];
-        const filename = stackFrame?.filename;
-        const chunkId = chunkIdMap[stackKey];
-        if (filename && chunkId) {
-          acc[filename] = chunkId;
-          parsedStackResults[stackKey] = [
-            filename,
-            chunkId
-          ];
+        const filename = parsedStack[i]?.filename;
+        if (filename) {
+          cachedFilenameChunkIds[filename] = chunkId;
+          parsedStackResults[stackKey] = filename;
           break;
         }
       }
     }
-    return acc;
-  }, {});
+  };
+  if (nativeDebugIds)
+    addChunkIds(nativeKeys, nativeDebugIds);
+  if (posthogChunkIds)
+    addChunkIds(posthogKeys, posthogChunkIds);
   return cachedFilenameChunkIds;
 }
-var parsedStackResults, lastKeysCount, cachedFilenameChunkIds;
+function matchesSnapshot(chunkIds, keys, snapshot) {
+  if (!chunkIds || !snapshot)
+    return chunkIds === snapshot;
+  return keys.length === Object.keys(snapshot).length && keys.every((key) => chunkIds[key] === snapshot[key]);
+}
+var parsedStackResults, lastPostHogChunkIds, lastNativeDebugIds, cachedFilenameChunkIds;
 var init_chunk_ids = () => {};
 
-// node_modules/.bun/@posthog+core@1.55.0/node_modules/@posthog/core/dist/error-tracking/error-properties-builder.mjs
+// node_modules/.bun/@posthog+core@1.74.1/node_modules/@posthog/core/dist/error-tracking/error-properties-builder.mjs
+function withoutMessage(err) {
+  const stack = err.stack ?? "";
+  const header = `${err.type}: ${err.value}`;
+  return !err.synthetic && err.value.includes(`
+`) && stack.startsWith(header) ? stack.slice(header.length) : stack;
+}
+
 class ErrorPropertiesBuilder {
   constructor(coercers, stackParser, modifiers = []) {
     this.coercers = coercers;
@@ -11515,7 +11608,7 @@ class ErrorPropertiesBuilder {
     let stack;
     if (err.stack != "" && err.stack != null)
       try {
-        stack = this.applyChunkIds(this.stackParser(err.stack, err.synthetic ? ctx.skipFirstLines : 0), ctx.chunkIdMap);
+        stack = this.applyChunkIds(this.stackParser(withoutMessage(err), err.synthetic ? ctx.skipFirstLines : 0), ctx.chunkIdMap);
       } catch {}
     return {
       ...err,
@@ -11701,7 +11794,7 @@ var init_error_properties_builder = __esm(() => {
   init_chunk_ids();
 });
 
-// node_modules/.bun/@posthog+core@1.55.0/node_modules/@posthog/core/dist/error-tracking/parsers/base.mjs
+// node_modules/.bun/@posthog+core@1.74.1/node_modules/@posthog/core/dist/error-tracking/parsers/base.mjs
 function isAppFilename(filename) {
   if (!filename || filename === ANONYMOUS_FILENAME)
     return false;
@@ -11739,7 +11832,7 @@ var init_base = __esm(() => {
   ];
 });
 
-// node_modules/.bun/@posthog+core@1.55.0/node_modules/@posthog/core/dist/error-tracking/parsers/safari.mjs
+// node_modules/.bun/@posthog+core@1.74.1/node_modules/@posthog/core/dist/error-tracking/parsers/safari.mjs
 var extractSafariExtensionDetails = (func, filename) => {
   const isSafariExtension = func.indexOf("safari-extension") !== -1;
   const isSafariWebExtension = func.indexOf("safari-web-extension") !== -1;
@@ -11755,7 +11848,7 @@ var init_safari = __esm(() => {
   init_base();
 });
 
-// node_modules/.bun/@posthog+core@1.55.0/node_modules/@posthog/core/dist/error-tracking/parsers/chrome.mjs
+// node_modules/.bun/@posthog+core@1.74.1/node_modules/@posthog/core/dist/error-tracking/parsers/chrome.mjs
 var chromeRegexNoFnName, chromeRegex, chromeEvalRegex, chromeStackLineParser = (line, platform) => {
   const noFnParts = chromeRegexNoFnName.exec(line);
   if (noFnParts) {
@@ -11785,7 +11878,7 @@ var init_chrome = __esm(() => {
   chromeEvalRegex = /\((\S*)(?::(\d+))(?::(\d+))\)/;
 });
 
-// node_modules/.bun/@posthog+core@1.55.0/node_modules/@posthog/core/dist/error-tracking/parsers/gecko.mjs
+// node_modules/.bun/@posthog+core@1.74.1/node_modules/@posthog/core/dist/error-tracking/parsers/gecko.mjs
 var geckoREgex, geckoEvalRegex, geckoStackLineParser = (line, platform) => {
   const parts = geckoREgex.exec(line);
   if (parts) {
@@ -11812,17 +11905,17 @@ var init_gecko = __esm(() => {
   geckoEvalRegex = /(\S+) line (\d+)(?: > eval line \d+)* > eval/i;
 });
 
-// node_modules/.bun/@posthog+core@1.55.0/node_modules/@posthog/core/dist/error-tracking/parsers/winjs.mjs
+// node_modules/.bun/@posthog+core@1.74.1/node_modules/@posthog/core/dist/error-tracking/parsers/winjs.mjs
 var init_winjs = __esm(() => {
   init_base();
 });
 
-// node_modules/.bun/@posthog+core@1.55.0/node_modules/@posthog/core/dist/error-tracking/parsers/opera.mjs
+// node_modules/.bun/@posthog+core@1.74.1/node_modules/@posthog/core/dist/error-tracking/parsers/opera.mjs
 var init_opera = __esm(() => {
   init_base();
 });
 
-// node_modules/.bun/@posthog+core@1.55.0/node_modules/@posthog/core/dist/error-tracking/parsers/node.mjs
+// node_modules/.bun/@posthog+core@1.74.1/node_modules/@posthog/core/dist/error-tracking/parsers/node.mjs
 function filenameIsInApp(filename, isNative = false) {
   const isInternal = isNative || filename && !filename.startsWith("/") && !filename.match(/^[A-Z]:/) && !filename.startsWith(".") && !filename.match(/^[a-zA-Z]([a-zA-Z0-9.\-+])*:\/\//);
   return !isInternal && filename !== undefined && !filename.includes("node_modules/");
@@ -11893,12 +11986,12 @@ var FILENAME_MATCH, FULL_MATCH, PROMISE_COMBINATOR, PROMISE_INDEX, PROMISE_FRAME
 var init_node = __esm(() => {
   init_base();
   FILENAME_MATCH = /^\s*[-]{4,}$/;
-  FULL_MATCH = /at (?:async )?(?:(.+?)\s+\()?(?:(.+):(\d+):(\d+)?|([^)]+))\)?/;
+  FULL_MATCH = /at (?:async (?!\((?!.*\)\s+\()))?(?:(.+?)\s+\()?(?:(.+):(\d+):(\d+)?|([^)]+))\)?/;
   PROMISE_COMBINATOR = /^Promise\.(?:all|any)$/;
   PROMISE_INDEX = /^index \d+$/;
 });
 
-// node_modules/.bun/@posthog+core@1.55.0/node_modules/@posthog/core/dist/error-tracking/parsers/index.mjs
+// node_modules/.bun/@posthog+core@1.74.1/node_modules/@posthog/core/dist/error-tracking/parsers/index.mjs
 function isSameFrame(a, b) {
   return a.filename === b.filename && a.function === b.function && a.module === b.module && a.lineno === b.lineno && a.colno === b.colno;
 }
@@ -12048,12 +12141,12 @@ var init_parsers = __esm(() => {
   WEBPACK_ERROR_REGEXP = /\(error: (.*)\)/;
 });
 
-// node_modules/.bun/@posthog+core@1.55.0/node_modules/@posthog/core/dist/error-tracking/coercers/dom-exception-coercer.mjs
+// node_modules/.bun/@posthog+core@1.74.1/node_modules/@posthog/core/dist/error-tracking/coercers/dom-exception-coercer.mjs
 var init_dom_exception_coercer = __esm(() => {
   init_utils();
 });
 
-// node_modules/.bun/@posthog+core@1.55.0/node_modules/@posthog/core/dist/error-tracking/coercers/error-coercer.mjs
+// node_modules/.bun/@posthog+core@1.74.1/node_modules/@posthog/core/dist/error-tracking/coercers/error-coercer.mjs
 class ErrorCoercer {
   match(err) {
     return isError(err);
@@ -12095,12 +12188,12 @@ var init_error_coercer = __esm(() => {
   init_type_utils();
 });
 
-// node_modules/.bun/@posthog+core@1.55.0/node_modules/@posthog/core/dist/error-tracking/coercers/error-event-coercer.mjs
+// node_modules/.bun/@posthog+core@1.74.1/node_modules/@posthog/core/dist/error-tracking/coercers/error-event-coercer.mjs
 var init_error_event_coercer = __esm(() => {
   init_utils();
 });
 
-// node_modules/.bun/@posthog+core@1.55.0/node_modules/@posthog/core/dist/error-tracking/coercers/string-coercer.mjs
+// node_modules/.bun/@posthog+core@1.74.1/node_modules/@posthog/core/dist/error-tracking/coercers/string-coercer.mjs
 class StringCoercer {
   match(input) {
     return typeof input == "string";
@@ -12133,7 +12226,7 @@ var init_string_coercer = __esm(() => {
   ERROR_TYPES_PATTERN = /^(?:[Uu]ncaught (?:exception: )?)?(?:((?:Eval|Internal|Range|Reference|Syntax|Type|URI|)Error): )?(.*)$/i;
 });
 
-// node_modules/.bun/@posthog+core@1.55.0/node_modules/@posthog/core/dist/error-tracking/types.mjs
+// node_modules/.bun/@posthog+core@1.74.1/node_modules/@posthog/core/dist/error-tracking/types.mjs
 var severityLevels;
 var init_types5 = __esm(() => {
   severityLevels = [
@@ -12146,25 +12239,24 @@ var init_types5 = __esm(() => {
   ];
 });
 
-// node_modules/.bun/@posthog+core@1.55.0/node_modules/@posthog/core/dist/error-tracking/coercers/utils.mjs
+// node_modules/.bun/@posthog+core@1.74.1/node_modules/@posthog/core/dist/error-tracking/coercers/utils.mjs
 function extractExceptionKeysForMessage(err, maxLength = 40) {
   const keys = Object.keys(err);
   keys.sort();
   if (!keys.length)
     return "[object has no keys]";
-  for (let i = keys.length;i > 0; i--) {
-    const serialized = keys.slice(0, i).join(", ");
-    if (!(serialized.length > maxLength)) {
-      if (i === keys.length)
-        return serialized;
-      return serialized.length <= maxLength ? serialized : `${serialized.slice(0, maxLength)}...`;
-    }
+  let serialized = "";
+  for (const key of keys) {
+    const next = serialized ? `${serialized}, ${key}` : key;
+    if (next.length > maxLength)
+      break;
+    serialized = next;
   }
-  return "";
+  return serialized;
 }
 var init_utils2 = () => {};
 
-// node_modules/.bun/@posthog+core@1.55.0/node_modules/@posthog/core/dist/error-tracking/coercers/object-coercer.mjs
+// node_modules/.bun/@posthog+core@1.74.1/node_modules/@posthog/core/dist/error-tracking/coercers/object-coercer.mjs
 class ObjectCoercer {
   match(candidate) {
     return typeof candidate == "object" && candidate !== null;
@@ -12235,7 +12327,7 @@ var init_object_coercer = __esm(() => {
   init_utils2();
 });
 
-// node_modules/.bun/@posthog+core@1.55.0/node_modules/@posthog/core/dist/error-tracking/coercers/event-coercer.mjs
+// node_modules/.bun/@posthog+core@1.74.1/node_modules/@posthog/core/dist/error-tracking/coercers/event-coercer.mjs
 class EventCoercer {
   match(err) {
     return isEvent(err);
@@ -12255,7 +12347,7 @@ var init_event_coercer = __esm(() => {
   init_utils2();
 });
 
-// node_modules/.bun/@posthog+core@1.55.0/node_modules/@posthog/core/dist/error-tracking/coercers/primitive-coercer.mjs
+// node_modules/.bun/@posthog+core@1.74.1/node_modules/@posthog/core/dist/error-tracking/coercers/primitive-coercer.mjs
 class PrimitiveCoercer {
   match(candidate) {
     return isPrimitive(candidate);
@@ -12273,12 +12365,12 @@ var init_primitive_coercer = __esm(() => {
   init_utils();
 });
 
-// node_modules/.bun/@posthog+core@1.55.0/node_modules/@posthog/core/dist/error-tracking/coercers/promise-rejection-event.mjs
+// node_modules/.bun/@posthog+core@1.74.1/node_modules/@posthog/core/dist/error-tracking/coercers/promise-rejection-event.mjs
 var init_promise_rejection_event = __esm(() => {
   init_utils();
 });
 
-// node_modules/.bun/@posthog+core@1.55.0/node_modules/@posthog/core/dist/error-tracking/coercers/index.mjs
+// node_modules/.bun/@posthog+core@1.74.1/node_modules/@posthog/core/dist/error-tracking/coercers/index.mjs
 var init_coercers = __esm(() => {
   init_dom_exception_coercer();
   init_error_coercer();
@@ -12290,7 +12382,7 @@ var init_coercers = __esm(() => {
   init_promise_rejection_event();
 });
 
-// node_modules/.bun/@posthog+core@1.55.0/node_modules/@posthog/core/dist/error-tracking/utils.mjs
+// node_modules/.bun/@posthog+core@1.74.1/node_modules/@posthog/core/dist/error-tracking/utils.mjs
 class ReduceableCache {
   constructor(_maxSize) {
     this._maxSize = _maxSize;
@@ -12317,7 +12409,7 @@ class ReduceableCache {
 }
 var init_utils3 = () => {};
 
-// node_modules/.bun/@posthog+core@1.55.0/node_modules/@posthog/core/dist/error-tracking/exception-steps.mjs
+// node_modules/.bun/@posthog+core@1.74.1/node_modules/@posthog/core/dist/error-tracking/exception-steps.mjs
 var EXCEPTION_STEP_INTERNAL_FIELDS, RESERVED_EXCEPTION_STEP_KEYS;
 var init_exception_steps = __esm(() => {
   init_utils();
@@ -12331,14 +12423,19 @@ var init_exception_steps = __esm(() => {
   ]);
 });
 
-// node_modules/.bun/@posthog+core@1.55.0/node_modules/@posthog/core/dist/error-tracking/release.mjs
+// node_modules/.bun/@posthog+core@1.74.1/node_modules/@posthog/core/dist/error-tracking/release.mjs
 function getInjectedReleaseId() {
+  if ("u" > typeof process) {
+    const fromEnvironment = process.env.POSTHOG_RELEASE_ID?.trim();
+    if (fromEnvironment)
+      return fromEnvironment;
+  }
   const injected = globalThis._posthogReleaseId;
   return typeof injected == "string" && injected.length > 0 ? injected : undefined;
 }
 var init_release = () => {};
 
-// node_modules/.bun/@posthog+core@1.55.0/node_modules/@posthog/core/dist/error-tracking/index.mjs
+// node_modules/.bun/@posthog+core@1.74.1/node_modules/@posthog/core/dist/error-tracking/index.mjs
 var init_error_tracking = __esm(() => {
   init_error_properties_builder();
   init_parsers();
@@ -12348,13 +12445,24 @@ var init_error_tracking = __esm(() => {
   init_release();
 });
 
-// node_modules/.bun/@posthog+core@1.55.0/node_modules/@posthog/core/dist/cookie.mjs
+// node_modules/.bun/@posthog+core@1.74.1/node_modules/@posthog/core/dist/cookie.mjs
 var init_cookie = __esm(() => {
   init_utils();
   init_uuidv7();
 });
 
-// node_modules/.bun/@posthog+core@1.55.0/node_modules/@posthog/core/dist/featureFlagUtils.mjs
+// node_modules/.bun/@posthog+core@1.74.1/node_modules/@posthog/core/dist/event-options.mjs
+var EVENT_OPTION_LEGACY_PROPERTIES;
+var init_event_options = __esm(() => {
+  EVENT_OPTION_LEGACY_PROPERTIES = {
+    process_person_profile: "$process_person_profile",
+    cookieless_mode: "$cookieless_mode",
+    disable_skew_correction: "$ignore_sent_at",
+    product_tour_id: "$product_tour_id"
+  };
+});
+
+// node_modules/.bun/@posthog+core@1.74.1/node_modules/@posthog/core/dist/featureFlagUtils.mjs
 function getFlagDetailFromFlagAndPayload(key, value, payload) {
   return {
     key,
@@ -12364,15 +12472,15 @@ function getFlagDetailFromFlagAndPayload(key, value, payload) {
     metadata: {
       id: undefined,
       version: undefined,
-      payload: payload ? JSON.stringify(payload) : undefined,
+      payload: payload !== undefined ? JSON.stringify(payload) : undefined,
       description: undefined
     }
   };
 }
-var normalizeFlagsResponse = (flagsResponse) => {
+var normalizeFlagsResponse = (flagsResponse, decodePayload = parsePayload) => {
   if ("flags" in flagsResponse) {
     const featureFlags = getFlagValuesFromFlags(flagsResponse.flags);
-    const featureFlagPayloads = getPayloadsFromFlags(flagsResponse.flags);
+    const featureFlagPayloads = getPayloadsFromFlags(flagsResponse.flags, decodePayload);
     return {
       ...flagsResponse,
       featureFlags,
@@ -12383,7 +12491,7 @@ var normalizeFlagsResponse = (flagsResponse) => {
     const featureFlags = flagsResponse.featureFlags ?? {};
     const featureFlagPayloads = Object.fromEntries(Object.entries(flagsResponse.featureFlagPayloads || {}).map(([k, v]) => [
       k,
-      parsePayload(v)
+      decodePayload(v)
     ]));
     const flags = Object.fromEntries(Object.entries(featureFlags).map(([key, value]) => [
       key,
@@ -12399,19 +12507,19 @@ var normalizeFlagsResponse = (flagsResponse) => {
 }, getFlagValuesFromFlags = (flags) => Object.fromEntries(Object.entries(flags ?? {}).map(([key, detail]) => [
   key,
   getFeatureFlagValue(detail)
-]).filter(([, value]) => value !== undefined)), getPayloadsFromFlags = (flags) => {
+]).filter(([, value]) => value !== undefined)), getPayloadsFromFlags = (flags, decodePayload = parsePayload) => {
   const safeFlags = flags ?? {};
   return Object.fromEntries(Object.keys(safeFlags).filter((flag) => {
     const details = safeFlags[flag];
-    return details.enabled && details.metadata && details.metadata.payload !== undefined;
+    return !details.failed && details.enabled && details.metadata && details.metadata.payload !== undefined;
   }).map((flag) => {
     const payload = safeFlags[flag].metadata?.payload;
     return [
       flag,
-      payload ? parsePayload(payload) : undefined
+      payload ? decodePayload(payload) : undefined
     ];
   }));
-}, getFeatureFlagValue = (detail) => detail === undefined ? undefined : detail.variant ?? detail.enabled, parsePayload = (response) => {
+}, getFeatureFlagValue = (detail) => detail === undefined || detail.failed === true ? undefined : detail.variant ?? detail.enabled, parsePayload = (response) => {
   if (typeof response != "string")
     return response;
   try {
@@ -12419,13 +12527,15 @@ var normalizeFlagsResponse = (flagsResponse) => {
   } catch {
     return response;
   }
-}, MINIMAL_FLAG_CALLED_EVENT_CAMPAIGN_PROPERTIES, MINIMAL_FLAG_CALLED_EVENT_PROPERTIES, minimizeFlagCalledEventProperties = (properties, transportKeys = []) => {
+}, MINIMAL_FLAG_CALLED_EVENT_CAMPAIGN_PROPERTIES, MINIMAL_FLAG_CALLED_EVENT_PROPERTIES, MINIMAL_FLAG_CALLED_EVENT_CLIENT_PROPERTIES, minimizeFlagCalledEventProperties = (properties, transportKeys = []) => {
   const minimal = {};
   const copyKey = (key) => {
     if (properties[key] !== undefined)
       minimal[key] = properties[key];
   };
   MINIMAL_FLAG_CALLED_EVENT_PROPERTIES.forEach(copyKey);
+  if (properties.$is_server !== true)
+    MINIMAL_FLAG_CALLED_EVENT_CLIENT_PROPERTIES.forEach(copyKey);
   transportKeys.forEach(copyKey);
   return minimal;
 };
@@ -12453,6 +12563,8 @@ var init_featureFlagUtils = __esm(() => {
     "epik",
     "qclid",
     "sccid",
+    "oppref",
+    "bfcid",
     "irclid",
     "_kx"
   ];
@@ -12470,8 +12582,12 @@ var init_featureFlagUtils = __esm(() => {
     "$groups",
     "$process_person_profile",
     "$geoip_disable",
-    "$current_url",
-    "$pathname",
+    "$ip",
+    "$cookieless_mode",
+    "$raw_user_agent",
+    "$host",
+    "$timezone",
+    "$cookieless_extra",
     "$referring_domain",
     ...MINIMAL_FLAG_CALLED_EVENT_CAMPAIGN_PROPERTIES,
     "$session_id",
@@ -12479,14 +12595,27 @@ var init_featureFlagUtils = __esm(() => {
     "$lib",
     "$lib_version",
     "$device_id",
-    "$is_server"
+    "$is_server",
+    "$release_id"
+  ];
+  MINIMAL_FLAG_CALLED_EVENT_CLIENT_PROPERTIES = [
+    "$current_url",
+    "$browser",
+    "$browser_version",
+    "$os",
+    "$os_name",
+    "$os_version",
+    "$device_type",
+    "$viewport_width",
+    "$viewport_height"
   ];
 });
 
-// node_modules/.bun/@posthog+core@1.55.0/node_modules/@posthog/core/dist/eventemitter.mjs
+// node_modules/.bun/@posthog+core@1.74.1/node_modules/@posthog/core/dist/eventemitter.mjs
 class SimpleEventEmitter {
   constructor() {
     this.events = {};
+    this._logger = createLogger("[PostHog]");
     this.events = {};
   }
   on(event, listener) {
@@ -12499,14 +12628,28 @@ class SimpleEventEmitter {
   }
   emit(event, payload) {
     for (const listener of this.events[event] || [])
-      listener(payload);
+      callListener(this._logger, event, listener, [
+        payload
+      ]);
     for (const listener of this.events["*"] || [])
-      listener(event, payload);
+      callListener(this._logger, event, listener, [
+        event,
+        payload
+      ]);
   }
 }
-var init_eventemitter = () => {};
+var callListener = (logger, event, listener, args) => {
+  try {
+    listener(...args);
+  } catch (error) {
+    logger.critical(`Error in "${event}" event listener`, error);
+  }
+};
+var init_eventemitter = __esm(() => {
+  init_logger();
+});
 
-// node_modules/.bun/@posthog+core@1.55.0/node_modules/@posthog/core/dist/gzip.mjs
+// node_modules/.bun/@posthog+core@1.74.1/node_modules/@posthog/core/dist/gzip.mjs
 function isGzipSupported() {
   return "CompressionStream" in globalThis && "TextEncoder" in globalThis && "Response" in globalThis && typeof Response.prototype.blob == "function";
 }
@@ -12515,7 +12658,12 @@ async function gzipCompress(input, isDebug = true, options) {
     const inputBytes = new TextEncoder().encode(input);
     const compressedStream = new globalThis.CompressionStream("gzip");
     const writer = compressedStream.writable.getWriter();
-    const writePromise = writer.write(inputBytes).then(() => writer.close()).catch(async (err) => {
+    const writeChunks = async () => {
+      for (let offset = 0;offset < inputBytes.length; offset += GZIP_WRITE_CHUNK_BYTES)
+        await writer.write(inputBytes.subarray(offset, offset + GZIP_WRITE_CHUNK_BYTES));
+      await writer.close();
+    };
+    const writePromise = writeChunks().catch(async (err) => {
       try {
         await writer.abort(err);
       } catch {}
@@ -12555,25 +12703,30 @@ var NATIVE_GZIP_VALIDATION_ERROR = "NativeGzipValidationError", GZIP_MAGIC_FIRST
   return (4294967295 ^ crc) >>> 0;
 }, throwNativeGzipValidationError = (reason) => {
   throw createNamedError(NATIVE_GZIP_VALIDATION_ERROR, `Native gzip produced invalid output: ${reason}`);
-}, validateNativeGzip = async (compressed, inputBytes) => {
+}, CRC_VALIDATED_COMPRESSIONS_BEFORE_TRUST = 3, crcValidatedCompressions = 0, crcMismatchSeen = false, validateNativeGzip = async (compressed, inputBytes) => {
   if (compressed.size < 18)
     throwNativeGzipValidationError("too-short");
   const header = new Uint8Array(await compressed.slice(0, 10).arrayBuffer());
   if (!hasGzipMagic(header) || header[2] !== GZIP_DEFLATE_METHOD)
     throwNativeGzipValidationError("invalid-header");
   const trailer = new DataView(await compressed.slice(compressed.size - 8).arrayBuffer());
-  if (trailer.getUint32(0, true) !== crc32(inputBytes))
-    throwNativeGzipValidationError("invalid-crc");
   const inputSize = inputBytes.length >>> 0;
   if (trailer.getUint32(4, true) !== inputSize)
     throwNativeGzipValidationError("invalid-size");
-};
+  if (crcMismatchSeen || crcValidatedCompressions < CRC_VALIDATED_COMPRESSIONS_BEFORE_TRUST) {
+    if (trailer.getUint32(0, true) !== crc32(inputBytes)) {
+      crcMismatchSeen = true;
+      throwNativeGzipValidationError("invalid-crc");
+    }
+    crcValidatedCompressions++;
+  }
+}, GZIP_WRITE_CHUNK_BYTES = 65536;
 var init_gzip = __esm(() => {
   init_types4();
   init_utils();
 });
 
-// node_modules/.bun/@posthog+core@1.55.0/node_modules/@posthog/core/dist/posthog-core-stateless.mjs
+// node_modules/.bun/@posthog+core@1.74.1/node_modules/@posthog/core/dist/posthog-core-stateless.mjs
 async function logFlushError(err) {
   if (err instanceof PostHogFetchHttpError) {
     let text = "";
@@ -12625,6 +12778,11 @@ function isPostHogFetchRetryableError(err) {
 function isPostHogEventProperties(value) {
   return value !== null && typeof value == "object" && !Array.isArray(value);
 }
+function isWellFormedQueueItem(item) {
+  if (typeof item != "object" || item === null || Array.isArray(item))
+    return false;
+  return isPostHogEventProperties(item.message);
+}
 
 class PostHogCoreStateless {
   getErrorPropertiesBuilder() {
@@ -12641,22 +12799,33 @@ class PostHogCoreStateless {
     ], createDefaultStackParser());
   }
   getEvaluationRuntime() {}
-  constructor(apiKey, options = {}) {
+  getFlagsResponseFormat() {
+    return {
+      version: 2,
+      read: (body) => normalizeFlagsResponse(body)
+    };
+  }
+  get apiKey() {
+    return this.projectToken;
+  }
+  constructor(projectToken, options = {}) {
     this.flushPromise = null;
     this.pendingFlushPromise = null;
     this.flushPromises = new Set;
     this._dequeuedMessagesCount = 0;
     this.shutdownPromise = null;
+    this._otlpSendsController = new AbortController;
+    this.otlpBatchesSent = 0;
     this.promiseQueue = new PromiseQueue;
     this._events = new SimpleEventEmitter;
     this._isInitialized = false;
-    const normalizedApiKey = typeof apiKey == "string" ? apiKey.trim() : "";
+    const normalizedProjectToken = typeof projectToken == "string" ? projectToken.trim() : "";
     const normalizedHost = typeof options.host == "string" ? options.host.trim() : "";
-    const missingApiKey = !normalizedApiKey;
+    const missingProjectToken = !normalizedProjectToken;
     this._logger = createLogger("[PostHog]", this.logMsgIfDebug.bind(this));
-    if (missingApiKey)
-      this._logger.error("You must pass your PostHog project's api key. The client will be disabled.");
-    this.apiKey = normalizedApiKey;
+    if (missingProjectToken)
+      this._logger.error("You must pass your PostHog project token. The client will be disabled.");
+    this.projectToken = normalizedProjectToken;
     this.host = removeTrailingSlash(normalizedHost || "https://us.i.posthog.com");
     this.flushAt = options.flushAt ? Math.max(options.flushAt, 1) : 20;
     this.maxBatchSize = Math.max(this.flushAt, options.maxBatchSize ?? 100);
@@ -12675,14 +12844,14 @@ class PostHogCoreStateless {
     this.featureFlagsRequestMaxRetries = options.featureFlagsRequestMaxRetries ?? 1;
     this.remoteConfigRequestTimeoutMs = options.remoteConfigRequestTimeoutMs ?? 3000;
     this.disableGeoip = options.disableGeoip ?? true;
-    this.disabled = (options.disabled ?? false) || missingApiKey;
+    this.disabled = (options.disabled ?? false) || missingProjectToken;
     this.historicalMigration = options?.historicalMigration ?? false;
     this._initPromise = Promise.resolve();
     this._isInitialized = true;
     this.evaluationContexts = options?.evaluationContexts ?? options?.evaluationEnvironments;
     if (options?.evaluationEnvironments && !options?.evaluationContexts)
       this._logger.warn("evaluationEnvironments is deprecated. Use evaluationContexts instead. This property will be removed in a future version.");
-    this.disableCompression = !isGzipSupported() || (options?.disableCompression ?? false);
+    this.disableCompression = !this.isCompressionAvailable() || (options?.disableCompression ?? false);
   }
   logMsgIfDebug(fn) {
     if (this.isDebug)
@@ -12720,7 +12889,7 @@ class PostHogCoreStateless {
   debug(enabled = true) {
     this.removeDebugCallback?.();
     if (enabled) {
-      const removeDebugCallback = this.on("*", (event, payload) => this._logger.info(event, payload));
+      const removeDebugCallback = this.on("*", (event, payload) => this._logger.info(event, this.describeDebugPayload(payload)));
       this.removeDebugCallback = () => {
         removeDebugCallback();
         this.removeDebugCallback = undefined;
@@ -12730,22 +12899,28 @@ class PostHogCoreStateless {
   get isDebug() {
     return !!this.removeDebugCallback;
   }
+  describeDebugPayload(payload) {
+    return payload;
+  }
   get isDisabled() {
     return this.disabled;
   }
   buildPayload(payload) {
     const userProperties = payload.properties || {};
-    let properties = {
-      ...userProperties,
-      ...this.getCommonEventProperties()
-    };
+    let properties = this.mergeCommonEventProperties(userProperties);
     applyCallerFeatureFlagOverrides(properties, userProperties);
     if (payload.event === "$feature_flag_called" && properties.$feature_flag_has_experiment === false && this.isMinimalFlagCalledEventsEnabled())
-      properties = minimizeFlagCalledEventProperties(properties);
+      properties = minimizeFlagCalledEventProperties(properties, FLAG_CALLED_OPTION_PROPERTIES);
     return {
       distinct_id: payload.distinct_id,
       event: payload.event,
       properties
+    };
+  }
+  mergeCommonEventProperties(properties) {
+    return {
+      ...properties,
+      ...this.getCommonEventProperties()
     };
   }
   isMinimalFlagCalledEventsEnabled() {
@@ -12855,7 +13030,7 @@ class PostHogCoreStateless {
       host = "https://us-assets.i.posthog.com";
     else if (host === "https://eu.i.posthog.com")
       host = "https://eu-assets.i.posthog.com";
-    const url = `${host}/array/${this.apiKey}/config`;
+    const url = `${host}/array/${this.projectToken}/config`;
     const fetchOptions = {
       method: "GET",
       headers: {
@@ -12875,10 +13050,11 @@ class PostHogCoreStateless {
   }
   async getFlags(distinctId, groups = {}, personProperties = {}, groupProperties = {}, extraPayload = {}, fetchConfig = false) {
     await this._initPromise;
+    const responseFormat = this.getFlagsResponseFormat();
     const configParam = fetchConfig ? "&config=true" : "";
-    const url = `${this.host}/flags/?v=2${configParam}`;
+    const url = `${this.host}/flags/?v=${responseFormat.version}${configParam}`;
     const requestData = {
-      token: this.apiKey,
+      token: this.projectToken,
       distinct_id: distinctId,
       groups,
       person_properties: personProperties,
@@ -12909,7 +13085,7 @@ class PostHogCoreStateless {
       retryCheck: isRetryableFlagsFetchError
     }, this.featureFlagsRequestTimeoutMs).then((response) => ({
       success: true,
-      response: normalizeFlagsResponse(response)
+      response: responseFormat.read(response)
     })).catch((error) => {
       this._events.emit("error", error);
       return {
@@ -12986,13 +13162,13 @@ class PostHogCoreStateless {
     const payloads = (await this.getFeatureFlagsAndPayloadsStateless(distinctId, groups, personProperties, groupProperties, disableGeoip, flagKeysToEvaluate)).payloads;
     return payloads;
   }
-  async getFeatureFlagsStateless(distinctId, groups = {}, personProperties = {}, groupProperties = {}, disableGeoip, flagKeysToEvaluate) {
+  async getFeatureFlagsStateless(distinctId, groups = {}, personProperties = {}, groupProperties = {}, disableGeoip, flagKeysToEvaluate, knownAbsentPropertyKeys) {
     await this._initPromise;
-    return await this.getFeatureFlagsAndPayloadsStateless(distinctId, groups, personProperties, groupProperties, disableGeoip, flagKeysToEvaluate);
+    return await this.getFeatureFlagsAndPayloadsStateless(distinctId, groups, personProperties, groupProperties, disableGeoip, flagKeysToEvaluate, knownAbsentPropertyKeys);
   }
-  async getFeatureFlagsAndPayloadsStateless(distinctId, groups = {}, personProperties = {}, groupProperties = {}, disableGeoip, flagKeysToEvaluate) {
+  async getFeatureFlagsAndPayloadsStateless(distinctId, groups = {}, personProperties = {}, groupProperties = {}, disableGeoip, flagKeysToEvaluate, knownAbsentPropertyKeys) {
     await this._initPromise;
-    const featureFlagDetails = await this.getFeatureFlagDetailsStateless(distinctId, groups, personProperties, groupProperties, disableGeoip, flagKeysToEvaluate);
+    const featureFlagDetails = await this.getFeatureFlagDetailsStateless(distinctId, groups, personProperties, groupProperties, disableGeoip, flagKeysToEvaluate, knownAbsentPropertyKeys);
     if (!featureFlagDetails)
       return {
         flags: undefined,
@@ -13005,13 +13181,26 @@ class PostHogCoreStateless {
       requestId: featureFlagDetails.requestId
     };
   }
-  async getFeatureFlagDetailsStateless(distinctId, groups = {}, personProperties = {}, groupProperties = {}, disableGeoip, flagKeysToEvaluate) {
+  async getFeatureFlagDetailsStateless(distinctId, groups = {}, personProperties = {}, groupProperties = {}, disableGeoip, flagKeysToEvaluate, knownAbsentPropertyKeys) {
     await this._initPromise;
     const extraPayload = {
       geoip_disable: disableGeoip ?? this.disableGeoip
     };
     if (flagKeysToEvaluate)
       extraPayload["flag_keys_to_evaluate"] = flagKeysToEvaluate;
+    const personKeysKnownAbsent = knownAbsentPropertyKeys?.personPropertyKeysKnownAbsent;
+    if (personKeysKnownAbsent && personKeysKnownAbsent.length > 0)
+      extraPayload["person_property_keys_known_absent"] = [
+        ...personKeysKnownAbsent
+      ];
+    const groupKeysKnownAbsent = Object.fromEntries(Object.entries(knownAbsentPropertyKeys?.groupPropertyKeysKnownAbsent ?? {}).filter(([, keys]) => keys && keys.length > 0).map(([groupType, keys]) => [
+      groupType,
+      [
+        ...keys
+      ]
+    ]));
+    if (Object.keys(groupKeysKnownAbsent).length > 0)
+      extraPayload["group_property_keys_known_absent"] = groupKeysKnownAbsent;
     const result = await this.getFlags(distinctId, groups, personProperties, groupProperties, extraPayload);
     if (!result.success)
       return;
@@ -13038,7 +13227,7 @@ class PostHogCoreStateless {
       this._logger.info("Loading surveys is disabled.");
       return [];
     }
-    const url = `${this.host}/api/surveys/?token=${this.apiKey}`;
+    const url = `${this.host}/api/surveys/?token=${this.projectToken}`;
     const fetchOptions = {
       method: "GET",
       headers: {
@@ -13154,6 +13343,25 @@ class PostHogCoreStateless {
       this._events.emit("error", err);
     }
   }
+  batchByteTarget() {}
+  batchEventBytes(_message) {
+    return 0;
+  }
+  resendBatchSize(_messages) {}
+  countWithinBatchByteTarget(messages) {
+    const target = this.batchByteTarget();
+    if (target === undefined)
+      return messages.length;
+    let total = 0;
+    for (let index = 0;index < messages.length; index++) {
+      const message = messages[index];
+      const bytes = message === undefined ? 0 : this.batchEventBytes(message);
+      if (index > 0 && total + bytes > target)
+        return index;
+      total += bytes;
+    }
+    return messages.length;
+  }
   normalizeMessage(message) {
     const { type: _type, library, library_version, ...sanitizedMessage } = message;
     let properties = isPostHogEventProperties(sanitizedMessage.properties) ? sanitizedMessage.properties : undefined;
@@ -13169,7 +13377,7 @@ class PostHogCoreStateless {
       };
     if (properties)
       sanitizedMessage.properties = properties;
-    sanitizedMessage.uuid = getEventUuid(sanitizedMessage.uuid, uuidv7);
+    sanitizedMessage.uuid = getEventUuid(sanitizedMessage.uuid, () => this.generateEventUuid());
     return sanitizedMessage;
   }
   normalizeTimestampForWire(timestamp) {
@@ -13180,11 +13388,14 @@ class PostHogCoreStateless {
     const fractionalSeconds = typeof timestamp == "string" ? timestamp.match(/\.(\d+)(?:Z|[+-]\d{2}:?\d{2})?$/i)?.[1] : undefined;
     return fractionalSeconds && fractionalSeconds.length > 3 ? normalized.replace(/\.\d{3}Z$/, `.${fractionalSeconds}Z`) : normalized;
   }
+  generateEventUuid() {
+    return uuidv7();
+  }
   prepareMessage(_message, options) {
     const message = {
       ..._message,
       timestamp: options?.timestamp ? options?.timestamp : currentISOTime(),
-      uuid: getEventUuid(options?.uuid, uuidv7)
+      uuid: getEventUuid(options?.uuid, () => this.generateEventUuid())
     };
     const addGeoipDisableProperty = options?.disableGeoip ?? this.disableGeoip;
     if (addGeoipDisableProperty) {
@@ -13213,6 +13424,9 @@ class PostHogCoreStateless {
   }
   flushAutomatic() {
     return this.flush();
+  }
+  flushHoldMs() {
+    return 0;
   }
   async waitForPendingPromises(maxPromiseId, ignoredPromises = []) {
     const ignoredPendingPromises = ignoredPromises.filter((promise) => !!promise);
@@ -13254,6 +13468,8 @@ class PostHogCoreStateless {
     ])).then(() => {
       if (this.pendingFlushPromise === nextFlushPromise)
         this.pendingFlushPromise = null;
+      if (this.flushHoldMs() > 0)
+        return;
       return this._flush();
     });
     this.pendingFlushPromise = nextFlushPromise;
@@ -13278,6 +13494,9 @@ class PostHogCoreStateless {
       headers["User-Agent"] = customUserAgent;
     return headers;
   }
+  isCompressionAvailable() {
+    return isGzipSupported();
+  }
   compressPayload(payload) {
     return gzipCompress(payload, this.isDebug);
   }
@@ -13286,7 +13505,7 @@ class PostHogCoreStateless {
   }
   async sendBatch(batchMessages, retryOptions, route = DEFAULT_QUEUE_ROUTE) {
     const data = {
-      api_key: this.apiKey,
+      api_key: this.projectToken,
       batch: batchMessages.map((message) => {
         if (!message)
           return message;
@@ -13335,34 +13554,54 @@ class PostHogCoreStateless {
       }
     if (firstError !== undefined)
       throw firstError;
-    this._events.emit("flush", sentMessages);
+    if (sentMessages.length > 0)
+      this._events.emit("flush", sentMessages);
+  }
+  shouldRetainBatchOnError(error) {
+    return error instanceof PostHogFetchNetworkError;
   }
   async _flushRoute(route, sentMessages) {
     const queueKey = this.persistedQueueKeyForRoute(route);
     let queue = this.getPersistedProperty(queueKey) || [];
+    const wellFormedQueue = queue.filter(isWellFormedQueueItem);
+    if (wellFormedQueue.length < queue.length) {
+      const dropped = queue.length - wellFormedQueue.length;
+      this._logger.warn(`Dropped ${dropped} malformed event(s) from the stored queue.`);
+      this.setPersistedProperty(queueKey, wellFormedQueue);
+      this._dequeuedMessagesCount += dropped;
+      queue = wellFormedQueue;
+      if (!queue.length)
+        return void await this.flushStorage();
+    }
     if (!queue.length)
       return;
     const originalQueueLength = queue.length;
     let sentFromRoute = 0;
     while (queue.length > 0 && sentFromRoute < originalQueueLength) {
-      const batchItems = queue.slice(0, this.maxBatchSize);
-      const batchMessages = batchItems.map((item) => item.message === undefined ? item.message : this.normalizeMessage(item.message));
-      const persistQueueChange = async () => {
+      const countItems = queue.slice(0, this.maxBatchSize);
+      const countMessages = countItems.map((item) => item.message === undefined ? item.message : this.normalizeMessage(item.message));
+      const batchSize = Math.min(this.countWithinBatchByteTarget(countMessages), this.resendBatchSize(countMessages) ?? countMessages.length);
+      const batchItems = countItems.slice(0, batchSize);
+      const batchMessages = countMessages.slice(0, batchSize);
+      const persistQueueChange = async (keepIndices) => {
+        const removedBatchItems = keepIndices ? batchItems.filter((_, index) => !keepIndices.has(index)) : batchItems;
+        if (removedBatchItems.length === 0)
+          return void await this.flushStorage();
         const refreshedQueue = this.getPersistedProperty(queueKey) || [];
-        const remainingBatchItems = [
-          ...batchItems
-        ];
-        const newQueue = refreshedQueue.filter((item) => {
-          const itemUuid = item.message?.uuid;
-          const batchItemIndex = remainingBatchItems.findIndex((batchItem) => batchItem === item || typeof itemUuid == "string" && itemUuid.length > 0 && batchItem.message?.uuid === itemUuid);
-          if (batchItemIndex === -1)
-            return true;
-          remainingBatchItems.splice(batchItemIndex, 1);
-          return false;
-        });
+        const removedQueueIndices = new Set;
+        const findQueueIndex = (matches) => refreshedQueue.findIndex((item, index) => !removedQueueIndices.has(index) && matches(item));
+        for (const batchItem of removedBatchItems) {
+          let queueIndex = findQueueIndex((item) => item === batchItem);
+          const uuid = batchItem.message?.uuid;
+          if (queueIndex === -1 && typeof uuid == "string" && uuid.length > 0)
+            queueIndex = findQueueIndex((item) => item.message?.uuid === uuid);
+          if (queueIndex !== -1)
+            removedQueueIndices.add(queueIndex);
+        }
+        const newQueue = refreshedQueue.filter((_, index) => !removedQueueIndices.has(index));
         this.setPersistedProperty(queueKey, newQueue);
         queue = newQueue;
-        this._dequeuedMessagesCount += batchItems.length;
+        this._dequeuedMessagesCount += removedBatchItems.length;
         await this.flushStorage();
       };
       const retryOptions = {
@@ -13372,22 +13611,48 @@ class PostHogCoreStateless {
           return isPostHogFetchRetryableError(err);
         }
       };
+      let outcome;
       try {
-        await this.sendBatch(batchMessages, retryOptions, route);
+        outcome = await this.sendBatch(batchMessages, retryOptions, route);
       } catch (err) {
         if (isPostHogFetchContentTooLargeError(err) && batchMessages.length > 1) {
           this.maxBatchSize = Math.max(1, Math.floor(batchMessages.length / 2));
+          this.batchSizeBeforeTimeout = undefined;
           this._logger.warn(`Received 413 when sending batch of size ${batchMessages.length}, reducing batch size to ${this.maxBatchSize}`);
           continue;
         }
-        if (!(err instanceof PostHogFetchNetworkError))
+        if (!this.shouldRetainBatchOnError(err))
           await persistQueueChange();
         this._events.emit("error", err);
         throw err;
       }
+      const keepIndices = outcome ? new Set(outcome.keepIndices) : undefined;
+      if (outcome?.tooLarge && keepIndices && keepIndices.size > 1) {
+        if (keepIndices.size < batchMessages.length)
+          await persistQueueChange(keepIndices);
+        this.maxBatchSize = Math.max(1, Math.floor(keepIndices.size / 2));
+        this.batchSizeBeforeTimeout = undefined;
+        this._logger.warn(`Received 413 when sending batch of size ${keepIndices.size}, reducing batch size to ${this.maxBatchSize}`);
+        continue;
+      }
+      if (keepIndices && keepIndices.size > 0) {
+        if (outcome?.timedOut && keepIndices.size > 1) {
+          this.batchSizeBeforeTimeout ??= this.maxBatchSize;
+          this.maxBatchSize = Math.max(1, Math.floor(keepIndices.size / 2));
+          this._logger.warn(`Request timed out when sending batch of size ${keepIndices.size}, reducing batch size to ${this.maxBatchSize}`);
+        }
+        await persistQueueChange(keepIndices);
+        sentMessages.push(...batchMessages.filter((_, index) => !keepIndices.has(index)));
+        return;
+      }
       await persistQueueChange();
       sentMessages.push(...batchMessages);
       sentFromRoute += batchMessages.length;
+      if (this.batchSizeBeforeTimeout !== undefined) {
+        this.maxBatchSize = Math.min(this.batchSizeBeforeTimeout, 2 * this.maxBatchSize);
+        if (this.maxBatchSize >= this.batchSizeBeforeTimeout)
+          this.batchSizeBeforeTimeout = undefined;
+      }
     }
   }
   async _sendOtlpBatch({ path, auth, payload }) {
@@ -13396,6 +13661,7 @@ class PostHogCoreStateless {
         kind: "fatal",
         error: new Error("The client is disabled")
       };
+    const signal = this._otlpSendsController.signal;
     let serialized;
     try {
       serialized = JSON.stringify(payload);
@@ -13414,7 +13680,7 @@ class PostHogCoreStateless {
         measuredLocally: true
       };
     }
-    const url = auth === "bearer" ? `${this.host}/i/v1/${path}` : `${this.host}/i/v1/${path}?token=${encodeURIComponent(this.apiKey)}`;
+    const url = auth === "bearer" ? `${this.host}/i/v1/${path}` : `${this.host}/i/v1/${path}?token=${encodeURIComponent(this.projectToken)}`;
     const gzippedPayload = this.disableCompression ? null : await this.compressPayload(serialized);
     const body = gzippedPayload || serialized;
     const fetchOptions = {
@@ -13423,7 +13689,7 @@ class PostHogCoreStateless {
         ...this.getCustomHeaders(),
         "Content-Type": "application/json",
         ...auth === "bearer" && {
-          Authorization: `Bearer ${this.apiKey}`
+          Authorization: `Bearer ${this.projectToken}`
         },
         ...gzippedPayload !== null && {
           "Content-Encoding": "gzip"
@@ -13435,6 +13701,7 @@ class PostHogCoreStateless {
       await this.fetchWithRetry(url, fetchOptions, {
         type: "successful-write"
       }, {
+        signal,
         retryCheck: (err) => {
           if (isPostHogFetchContentTooLargeError(err))
             return false;
@@ -13443,6 +13710,7 @@ class PostHogCoreStateless {
           return isPostHogFetchRetryableError(err);
         }
       });
+      this.otlpBatchesSent++;
       return {
         kind: "ok"
       };
@@ -13458,6 +13726,9 @@ class PostHogCoreStateless {
           error: err,
           ...retryAfterMs !== undefined && {
             retryAfterMs
+          },
+          ...signal.aborted && {
+            cancelled: true
           }
         };
       }
@@ -13466,6 +13737,13 @@ class PostHogCoreStateless {
         error: err
       };
     }
+  }
+  cancelOtlpSends(reason) {
+    this._otlpSendsController.abort(reason);
+  }
+  resumeOtlpSends() {
+    if (this._otlpSendsController.signal.aborted)
+      this._otlpSendsController = new AbortController;
   }
   async _sendLogsBatch(payload) {
     return this._sendOtlpBatch({
@@ -13496,18 +13774,29 @@ class PostHogCoreStateless {
       ...retryOptions
     };
     let attempt = 0;
+    const { signal } = retriableOptions;
     return await retriable(async () => {
       attempt++;
+      if (signal?.aborted)
+        throw new PostHogFetchNetworkError(signal.reason);
       const ctrl = new AbortController;
       const timeoutMs = requestTimeout ?? this.requestTimeout;
       const requestDeadline = Date.now() + timeoutMs;
       let timer;
+      let onCancel;
       const deadline = new Promise((_resolve, reject) => {
         timer = safeSetTimeout(() => {
           const timeoutError = createNamedError("AbortError", `Request timed out after ${timeoutMs}ms`);
           reject(timeoutError);
           ctrl.abort(timeoutError);
         }, timeoutMs);
+        onCancel = () => {
+          reject(signal?.reason);
+          ctrl.abort(signal?.reason);
+        };
+        signal?.addEventListener("abort", onCancel, {
+          once: true
+        });
       });
       let res;
       let responseAccepted = false;
@@ -13565,13 +13854,15 @@ class PostHogCoreStateless {
         }
       } finally {
         clearTimeout(timer);
+        if (onCancel)
+          signal?.removeEventListener("abort", onCancel);
         if (ctrl.signal.aborted && res)
           cancelBody();
       }
     }, {
       ...retriableOptions,
       retryCheck: (error) => {
-        const shouldRetry = retriableOptions.retryCheck(error);
+        const shouldRetry = !signal?.aborted && retriableOptions.retryCheck(error);
         if (shouldRetry && attempt <= retriableOptions.retryCount && error instanceof PostHogFetchHttpError)
           error.cancelResponseBody();
         return shouldRetry;
@@ -13581,6 +13872,7 @@ class PostHogCoreStateless {
   async _shutdown(shutdownTimeoutMs = 30000) {
     await this._initPromise;
     let hasTimedOut = false;
+    const deadline = Date.now() + shutdownTimeoutMs;
     this.clearFlushTimer();
     if (this.disabled)
       return;
@@ -13591,6 +13883,17 @@ class PostHogCoreStateless {
           const hasQueuedEvents = this.getActiveQueueRoutes().some((route) => this.getRouteQueue(route).length > 0);
           if (!hasQueuedEvents)
             break;
+          const holdMs = this.flushHoldMs();
+          if (holdMs > 0) {
+            if (Date.now() + holdMs >= deadline) {
+              this._logger.warn("Shutdown stopped draining: the endpoint asked to wait past the shutdown timeout.");
+              break;
+            }
+            await new Promise((resolve) => safeSetTimeout(resolve, holdMs));
+            if (hasTimedOut)
+              break;
+            continue;
+          }
           const dequeuedBeforeFlush = this._dequeuedMessagesCount;
           await this.flush();
           if (hasTimedOut)
@@ -13623,13 +13926,14 @@ class PostHogCoreStateless {
     return this.shutdownPromise;
   }
 }
-var PostHogFetchHttpError, PostHogFetchNetworkError, applyCallerFeatureFlagOverrides = (target, callerProperties) => {
+var PostHogFetchHttpError, PostHogFetchNetworkError, FLAG_CALLED_OPTION_PROPERTIES, applyCallerFeatureFlagOverrides = (target, callerProperties) => {
   for (const key of Object.keys(callerProperties))
     if (key.startsWith("$feature/") || key === "$active_feature_flags")
       target[key] = callerProperties[key];
 }, OTLP_MAX_BODY_BYTES = 10485760, DEFAULT_QUEUE_ROUTE = "default";
 var init_posthog_core_stateless = __esm(() => {
   init_eventemitter();
+  init_event_options();
   init_featureFlagUtils();
   init_gzip();
   init_types4();
@@ -13704,9 +14008,10 @@ var init_posthog_core_stateless = __esm(() => {
       } : {}), this.error = error, this.name = "PostHogFetchNetworkError";
     }
   };
+  FLAG_CALLED_OPTION_PROPERTIES = Object.values(EVENT_OPTION_LEGACY_PROPERTIES);
 });
 
-// node_modules/.bun/@posthog+core@1.55.0/node_modules/@posthog/core/dist/posthog-core.mjs
+// node_modules/.bun/@posthog+core@1.74.1/node_modules/@posthog/core/dist/posthog-core.mjs
 var init_posthog_core = __esm(() => {
   init_featureFlagUtils();
   init_types4();
@@ -13715,12 +14020,24 @@ var init_posthog_core = __esm(() => {
   init_utils();
 });
 
-// node_modules/.bun/@posthog+core@1.55.0/node_modules/@posthog/core/dist/tracing-headers.mjs
+// node_modules/.bun/@posthog+core@1.74.1/node_modules/@posthog/core/dist/privacy.mjs
+var init_privacy = () => {};
+
+// node_modules/.bun/@posthog+core@1.74.1/node_modules/@posthog/core/dist/tracing-headers.mjs
 var init_tracing_headers = __esm(() => {
   init_type_utils();
 });
 
-// node_modules/.bun/@posthog+core@1.55.0/node_modules/@posthog/core/dist/featureFlagLocalEvaluation.mjs
+// node_modules/.bun/@posthog+core@1.74.1/node_modules/@posthog/core/dist/featureFlagLocalEvaluation.mjs
+function readContextValue(read) {
+  try {
+    return read();
+  } catch (e) {
+    if (e instanceof InconclusiveMatchError)
+      throw new InconclusiveMatchError(e.message, "missing_context");
+    throw e;
+  }
+}
 function isTruthyOrFalsyPropertyValue(value) {
   if (typeof value == "boolean")
     return true;
@@ -13873,12 +14190,204 @@ function exactMatchString(value) {
   }
   return serializeJsonValue(value);
 }
-function isValidRegex(regex) {
-  try {
-    new RegExp(regex);
+function newRegexTerm(atoms, unicodeClasses, consumes) {
+  return {
+    atoms,
+    unicodeClasses,
+    consumes,
+    variable: false,
+    zeroWidthPart: false
+  };
+}
+function addRegexTerm(group, term, copies = 1) {
+  group.atoms += term.atoms * copies;
+  group.unicodeClasses += term.unicodeClasses * copies;
+  group.consumes ||= term.consumes;
+  group.variable ||= term.variable;
+  group.zeroWidthPart ||= term.zeroWidthPart;
+  return group.atoms <= MAX_ATOM_COPIES && group.unicodeClasses <= MAX_UNICODE_CLASS_COPIES;
+}
+function readRegexRepetition(pattern, index) {
+  const character = pattern[index];
+  if (character === "*")
+    return {
+      length: 1,
+      min: 0,
+      max: 1 / 0
+    };
+  if (character === "+")
+    return {
+      length: 1,
+      min: 1,
+      max: 1 / 0
+    };
+  if (character === "?")
+    return {
+      length: 1,
+      min: 0,
+      max: 1
+    };
+  const counts = /^\{(\d+)(?:,(\d*))?\}/.exec(pattern.slice(index));
+  if (!counts || counts.slice(1).some((count) => Number(count) > 4294967295))
+    return null;
+  const min = Number(counts[1]);
+  const max = counts[2] === undefined ? min : counts[2] === "" ? 1 / 0 : Number(counts[2]);
+  return {
+    length: counts[0].length,
+    min,
+    max
+  };
+}
+function getPortableRegexClasses(pattern) {
+  const classes = [];
+  const groups = [
+    newRegexTerm(0, 0, false)
+  ];
+  let term = null;
+  let classStart = -1;
+  let classHasUnicode = false;
+  for (let index = 0;index < pattern.length; index++) {
+    const character = pattern[index];
+    if (character.charCodeAt(0) > 127)
+      return null;
+    const group = groups[groups.length - 1];
+    if (character === "\\") {
+      const escaped = pattern[++index];
+      if (escaped === undefined)
+        break;
+      if (escaped === "x") {
+        if (!/^[\da-f]{2}$/i.test(pattern.slice(index + 1, index + 3)))
+          return null;
+        index += 2;
+      } else if (!"dDsSwWbBfnrtv".includes(escaped) && !LITERAL_ESCAPED_PUNCTUATION.test(escaped))
+        return null;
+      const isUnicodeClass = "dDsSwW".includes(escaped);
+      if (classStart !== -1) {
+        classHasUnicode ||= isUnicodeClass;
+        continue;
+      }
+      if ("bB".includes(escaped))
+        return null;
+      term = newRegexTerm(1, isUnicodeClass ? 1 : 0, true);
+      if (!addRegexTerm(group, term))
+        return null;
+      continue;
+    }
+    if (classStart !== -1) {
+      if (character === "[")
+        return null;
+      if (character === "]") {
+        const contentStart = classStart + (pattern[classStart + 1] === "^" ? 2 : 1);
+        if (index === contentStart)
+          return null;
+        classes.push(pattern.slice(classStart, index + 1));
+        classStart = -1;
+        term = newRegexTerm(1, classHasUnicode ? 1 : 0, true);
+        if (!addRegexTerm(group, term))
+          return null;
+      } else if ([
+        "&&",
+        "--",
+        "~~"
+      ].includes(pattern.slice(index, index + 2)))
+        return null;
+      continue;
+    }
+    if (character === "[") {
+      classStart = index;
+      classHasUnicode = pattern[index + 1] === "^";
+    } else if (character === "(") {
+      if (pattern[index + 1] === "?") {
+        if (pattern[index + 2] !== ":")
+          return null;
+        index += 2;
+      }
+      if (groups.length > MAX_GROUP_DEPTH)
+        return null;
+      groups.push(newRegexTerm(0, 0, false));
+      term = null;
+    } else if (character === ")") {
+      if (groups.length > 1) {
+        term = groups.pop();
+        term.zeroWidthPart ||= !term.consumes;
+        if (!addRegexTerm(groups[groups.length - 1], term))
+          return null;
+      } else if (term === null || !term.zeroWidthPart)
+        term = newRegexTerm(0, 0, true);
+    } else if (character === "|")
+      term = null;
+    else if ("*+?{".includes(character)) {
+      const repetition = readRegexRepetition(pattern, index);
+      if (!repetition)
+        return null;
+      if (pattern[index + repetition.length] === "+" || pattern[index + repetition.length] === "{")
+        return null;
+      index += repetition.length - 1;
+      if (term === null) {
+        if (character === "{")
+          return null;
+        continue;
+      }
+      if (term.zeroWidthPart)
+        return null;
+      if (repetition.max > 1 && term.variable)
+        return null;
+      const copies = 1 / 0 === repetition.max ? repetition.min + 1 : repetition.max;
+      if (!addRegexTerm(group, term, Math.max(copies, 1) - 1))
+        return null;
+      group.variable ||= repetition.min !== repetition.max;
+      term = null;
+    } else if (character === "^" || character === "$") {
+      term = newRegexTerm(0, 0, false);
+      term.zeroWidthPart = true;
+      addRegexTerm(group, term);
+    } else {
+      if (character === "}" && (pattern[index + 1] === "+" || pattern[index + 1] === "{"))
+        return null;
+      term = newRegexTerm(1, character === "." ? 1 : 0, true);
+      if (!addRegexTerm(group, term))
+        return null;
+    }
+  }
+  const total = newRegexTerm(0, 0, false);
+  return groups.every((group) => addRegexTerm(total, group)) ? classes : null;
+}
+function regexRequiresServerEvaluation(message) {
+  const error = new InconclusiveMatchError(message);
+  Object.defineProperty(error, Symbol.for("posthog.requiresServerRegexEvaluation"), {
+    value: true
+  });
+  return error;
+}
+function matchFeatureFlagRegex(pattern, value) {
+  if (pattern === "")
     return true;
+  const characterClasses = getPortableRegexClasses(pattern);
+  if (characterClasses === null)
+    throw regexRequiresServerEvaluation("Regex syntax requires server evaluation");
+  let regex;
+  try {
+    regex = new RegExp(pattern);
+  } catch (error) {
+    if (error instanceof SyntaxError)
+      return null;
+    throw regexRequiresServerEvaluation("Regex compilation requires server evaluation");
+  }
+  for (const characterClass of characterClasses)
+    try {
+      new RegExp(characterClass, "u");
+    } catch {
+      throw regexRequiresServerEvaluation("Regex character class syntax requires server evaluation");
+    }
+  for (let index = 0;index < value.length; index++) {
+    const character = value[index];
+    if (character.charCodeAt(0) > 127 || character === "\r")
+      throw regexRequiresServerEvaluation("Regex matching for Unicode or carriage returns requires server evaluation");
+  }
+  try {
+    return regex.test(value);
   } catch {
-    return false;
+    throw regexRequiresServerEvaluation("Regex execution requires server evaluation");
   }
 }
 function asciiLowercase(value) {
@@ -14029,15 +14538,103 @@ function relativeDateParseForFeatureFlagMatching(value) {
   else if (interval === "w")
     parsedDt.setUTCDate(parsedDt.getUTCDate() - 7 * number);
   else if (interval === "m")
-    parsedDt.setUTCMonth(parsedDt.getUTCMonth() - number);
+    subtractUTCMonths(parsedDt, number);
   else {
     if (interval !== "y")
       return null;
-    parsedDt.setUTCFullYear(parsedDt.getUTCFullYear() - number);
+    subtractUTCYears(parsedDt, number);
   }
   return parsedDt;
 }
+function subtractUTCMonths(date, months) {
+  const year = date.getUTCFullYear();
+  const month = date.getUTCMonth();
+  let day = date.getUTCDate();
+  for (let step = 1;step <= months && day > 28; step++) {
+    const lastDayOfMonth = new Date(Date.UTC(year, month - step + 1, 0)).getUTCDate();
+    day = Math.min(day, lastDayOfMonth);
+  }
+  date.setUTCFullYear(year, month - months, day);
+}
+function subtractUTCYears(date, years) {
+  const month = date.getUTCMonth();
+  const day = years > 0 && month === 1 && date.getUTCDate() === 29 ? 28 : date.getUTCDate();
+  date.setUTCFullYear(date.getUTCFullYear() - years, month, day);
+}
+function parseDateFilter(value) {
+  if (typeof value == "boolean")
+    throw new InconclusiveMatchError("Date operations cannot be performed on boolean values");
+  return relativeDateParseForFeatureFlagMatching(String(value)) ?? convertToDateTime(value);
+}
+function assertFeatureFlagFilterSupported(property, options = {}) {
+  const value = property.value;
+  const parsingPolicy = options.semverParsingPolicy ?? "strict";
+  switch (property.operator || "exact") {
+    case "exact":
+    case "is_not":
+      for (const item of Array.isArray(value) ? value : [
+        value
+      ])
+        exactMatchString(item);
+      return;
+    case "is_set":
+    case "is_not_set":
+    case "icontains":
+    case "not_icontains":
+    case "starts_with":
+    case "not_starts_with":
+    case "ends_with":
+    case "not_ends_with":
+    case "regex":
+    case "not_regex":
+    case "gt":
+    case "gte":
+    case "lt":
+    case "lte":
+      return;
+    case "is_date_after":
+    case "is_date_before":
+      parseDateFilter(value);
+      return;
+    case "semver_eq":
+    case "semver_neq":
+    case "semver_gt":
+    case "semver_gte":
+    case "semver_lt":
+    case "semver_lte":
+      parseFeatureFlagSemver(String(value), parsingPolicy);
+      return;
+    case "semver_tilde":
+      computeTildeBounds(String(value), parsingPolicy);
+      return;
+    case "semver_caret":
+      computeCaretBounds(String(value), parsingPolicy);
+      return;
+    case "semver_wildcard":
+      computeWildcardBounds(String(value), parsingPolicy);
+      return;
+    default:
+      throw new InconclusiveMatchError(`Unknown operator: ${property.operator}`);
+  }
+}
 function matchFeatureFlagProperty(property, propertyValues, options = {}) {
+  if (options.knownAbsentKeys?.has(property.key)) {
+    const operator = property.operator || "exact";
+    if (property.value == null && operator !== "is_set" && operator !== "is_not_set")
+      throw new InconclusiveMatchError(`Operator ${operator} requires a condition value`);
+    if (!LOCALLY_SUPPORTED_OPERATORS.includes(operator))
+      throw new InconclusiveMatchError(`Unknown operator: ${property.operator}`);
+    return KNOWN_ABSENT_MATCHING_OPERATORS.includes(operator);
+  }
+  try {
+    return matchPropertyValue(property, propertyValues, options);
+  } catch (e) {
+    if (e instanceof InconclusiveMatchError && e.reason === "missing_context")
+      assertFeatureFlagFilterSupported(property, options);
+    throw e;
+  }
+}
+function matchPropertyValue(property, propertyValues, options) {
   const key = property.key;
   const value = property.value;
   const operator = property.operator || "exact";
@@ -14049,26 +14646,31 @@ function matchFeatureFlagProperty(property, propertyValues, options = {}) {
     else if (operator === "is_set")
       return true;
   } else
-    throw new InconclusiveMatchError(`Property ${key} not found in propertyValues`);
+    throw new InconclusiveMatchError(`Property ${key} not found in propertyValues`, "missing_context");
   const overrideValue = propertyValues[key];
   if (overrideValue === undefined) {
     options.warnFunction?.(`Property ${key} cannot have a value of undefined with the ${operator} operator`);
-    return operator === "is_not";
+    throw new InconclusiveMatchError(`Property ${key} is undefined in propertyValues`);
   }
-  if (overrideValue === null && !NULL_VALUES_ALLOWED_OPERATORS.includes(operator) && operator !== "exact" && operator !== "is_not") {
+  if (overrideValue === null && !NULL_VALUES_ALLOWED_OPERATORS.includes(operator)) {
     options.warnFunction?.(`Property ${key} cannot have a value of null with the ${operator} operator`);
     return false;
   }
   const computeExactMatch = (target, actual) => {
-    if (isTruthyOrFalsyPropertyValue(target)) {
-      assertJsonRepresentable(actual);
+    if (options.propertyMatchingVersion !== 2 && isTruthyOrFalsyPropertyValue(target) || Array.isArray(target) && target.length === 0) {
+      readContextValue(() => assertJsonRepresentable(actual));
       return isTruthyPropertyValue(target) === isTruthyPropertyValue(actual);
     }
+    if (options.propertyMatchingVersion === 2 && typeof actual == "number" && isTruthyOrFalsyPropertyValue(target)) {
+      readContextValue(() => assertJsonRepresentable(actual));
+      return false;
+    }
     if (Array.isArray(target)) {
-      const actualString = exactMatchString(actual).toLowerCase();
+      const actualString = readContextValue(() => exactMatchString(actual)).toLowerCase();
       return target.some((item) => exactMatchString(item).toLowerCase() === actualString);
     }
-    return exactMatchString(target).toLowerCase() === exactMatchString(actual).toLowerCase();
+    const targetString = exactMatchString(target).toLowerCase();
+    return targetString === readContextValue(() => exactMatchString(actual)).toLowerCase();
   };
   const compare = (lhs, rhs, comparisonOperator) => {
     if (comparisonOperator === "gt")
@@ -14080,6 +14682,15 @@ function matchFeatureFlagProperty(property, propertyValues, options = {}) {
     if (comparisonOperator === "lte")
       return lhs <= rhs;
     throw new Error(`Invalid operator: ${comparisonOperator}`);
+  };
+  const parseContextSemver = () => readContextValue(() => parseFeatureFlagSemver(String(overrideValue), parsingPolicy));
+  const compareContextSemverToFilter = () => {
+    const filterParsed = parseFeatureFlagSemver(String(value), parsingPolicy);
+    return compareSemverTuples(parseContextSemver(), filterParsed);
+  };
+  const isContextSemverWithin = ({ lower, upper }) => {
+    const overrideParsed = parseContextSemver();
+    return compareSemverTuples(overrideParsed, lower) >= 0 && compareSemverTuples(overrideParsed, upper) < 0;
   };
   switch (operator) {
     case "exact":
@@ -14101,9 +14712,12 @@ function matchFeatureFlagProperty(property, propertyValues, options = {}) {
     case "not_ends_with":
       return !asciiLowercase(overrideValue).endsWith(asciiLowercase(value));
     case "regex":
-      return isValidRegex(String(value)) && String(overrideValue).match(String(value)) !== null;
-    case "not_regex":
-      return isValidRegex(String(value)) && String(overrideValue).match(String(value)) === null;
+    case "not_regex": {
+      const matched = matchFeatureFlagRegex(String(value), String(overrideValue));
+      if (matched === null)
+        return false;
+      return operator === "regex" ? matched : !matched;
+    }
     case "gt":
     case "gte":
     case "lt":
@@ -14116,41 +14730,28 @@ function matchFeatureFlagProperty(property, propertyValues, options = {}) {
     }
     case "is_date_after":
     case "is_date_before": {
-      if (typeof value == "boolean")
-        throw new InconclusiveMatchError("Date operations cannot be performed on boolean values");
-      let parsedDate = relativeDateParseForFeatureFlagMatching(String(value));
-      if (parsedDate == null)
-        parsedDate = convertToDateTime(value);
-      const overrideDate = convertToDateTime(overrideValue);
+      const parsedDate = parseDateFilter(value);
+      const overrideDate = readContextValue(() => convertToDateTime(overrideValue));
       return operator === "is_date_before" ? overrideDate < parsedDate : overrideDate > parsedDate;
     }
     case "semver_eq":
-      return compareSemverTuples(parseFeatureFlagSemver(String(overrideValue), parsingPolicy), parseFeatureFlagSemver(String(value), parsingPolicy)) === 0;
+      return compareContextSemverToFilter() === 0;
     case "semver_neq":
-      return compareSemverTuples(parseFeatureFlagSemver(String(overrideValue), parsingPolicy), parseFeatureFlagSemver(String(value), parsingPolicy)) !== 0;
+      return compareContextSemverToFilter() !== 0;
     case "semver_gt":
-      return compareSemverTuples(parseFeatureFlagSemver(String(overrideValue), parsingPolicy), parseFeatureFlagSemver(String(value), parsingPolicy)) > 0;
+      return compareContextSemverToFilter() > 0;
     case "semver_gte":
-      return compareSemverTuples(parseFeatureFlagSemver(String(overrideValue), parsingPolicy), parseFeatureFlagSemver(String(value), parsingPolicy)) >= 0;
+      return compareContextSemverToFilter() >= 0;
     case "semver_lt":
-      return compareSemverTuples(parseFeatureFlagSemver(String(overrideValue), parsingPolicy), parseFeatureFlagSemver(String(value), parsingPolicy)) < 0;
+      return compareContextSemverToFilter() < 0;
     case "semver_lte":
-      return compareSemverTuples(parseFeatureFlagSemver(String(overrideValue), parsingPolicy), parseFeatureFlagSemver(String(value), parsingPolicy)) <= 0;
-    case "semver_tilde": {
-      const overrideParsed = parseFeatureFlagSemver(String(overrideValue), parsingPolicy);
-      const { lower, upper } = computeTildeBounds(String(value), parsingPolicy);
-      return compareSemverTuples(overrideParsed, lower) >= 0 && compareSemverTuples(overrideParsed, upper) < 0;
-    }
-    case "semver_caret": {
-      const overrideParsed = parseFeatureFlagSemver(String(overrideValue), parsingPolicy);
-      const { lower, upper } = computeCaretBounds(String(value), parsingPolicy);
-      return compareSemverTuples(overrideParsed, lower) >= 0 && compareSemverTuples(overrideParsed, upper) < 0;
-    }
-    case "semver_wildcard": {
-      const overrideParsed = parseFeatureFlagSemver(String(overrideValue), parsingPolicy);
-      const { lower, upper } = computeWildcardBounds(String(value), parsingPolicy);
-      return compareSemverTuples(overrideParsed, lower) >= 0 && compareSemverTuples(overrideParsed, upper) < 0;
-    }
+      return compareContextSemverToFilter() <= 0;
+    case "semver_tilde":
+      return isContextSemverWithin(computeTildeBounds(String(value), parsingPolicy));
+    case "semver_caret":
+      return isContextSemverWithin(computeCaretBounds(String(value), parsingPolicy));
+    case "semver_wildcard":
+      return isContextSemverWithin(computeWildcardBounds(String(value), parsingPolicy));
     default:
       throw new InconclusiveMatchError(`Unknown operator: ${operator}`);
   }
@@ -14162,9 +14763,23 @@ async function hashSHA1(text) {
   const hashBuffer = await subtle.digest("SHA-1", new TextEncoder().encode(text));
   return Array.from(new Uint8Array(hashBuffer)).map((byte) => byte.toString(16).padStart(2, "0")).join("");
 }
-async function getFeatureFlagHash(key, bucketingValue, salt = "") {
-  const hashString = await hashSHA1(`${key}.${bucketingValue}${salt}`);
+async function getFeatureFlagHash(key, bucketingValue, salt = "", separator = ".") {
+  const hashString = await hashSHA1(`${key}${separator}${bucketingValue}${salt}`);
   return parseInt(hashString.slice(0, 15), 16) / LONG_SCALE;
+}
+async function getHoldoutVariant(holdout, bucketingValue) {
+  if (holdout == null || holdout.id == null || holdout.exclusion_percentage == null)
+    return;
+  const rawPercentage = Number(holdout.exclusion_percentage);
+  if (!Number.isFinite(rawPercentage))
+    return;
+  const percentage = Math.min(Math.max(rawPercentage, 0), 100);
+  if (percentage !== 100) {
+    const hash = await getFeatureFlagHash("holdout", bucketingValue, "", "-");
+    if (hash > percentage / 100)
+      return;
+  }
+  return `holdout-${holdout.id}`;
 }
 function getFeatureFlagVariantLookupTable(variants) {
   const table = [];
@@ -14191,23 +14806,65 @@ function resolveFeatureFlagPayload(payloads, flagValue) {
   const payload = payloads[payloadKey] || null;
   return payload == null ? null : parsePayload(payload);
 }
-var NULL_VALUES_ALLOWED_OPERATORS, LONG_SCALE = 1152921504606847000, InconclusiveMatchError;
+var NULL_VALUES_ALLOWED_OPERATORS, KNOWN_ABSENT_MATCHING_OPERATORS, LOCALLY_SUPPORTED_OPERATORS, LONG_SCALE = 1152921504606847000, InconclusiveMatchError, LITERAL_ESCAPED_PUNCTUATION, MAX_UNICODE_CLASS_COPIES = 100, MAX_ATOM_COPIES = 1e4, MAX_GROUP_DEPTH = 32;
 var init_featureFlagLocalEvaluation = __esm(() => {
   init_featureFlagUtils();
   NULL_VALUES_ALLOWED_OPERATORS = [
+    "exact",
     "is_not",
-    "is_set"
+    "icontains",
+    "not_icontains",
+    "starts_with",
+    "not_starts_with",
+    "ends_with",
+    "not_ends_with",
+    "regex",
+    "not_regex"
+  ];
+  KNOWN_ABSENT_MATCHING_OPERATORS = [
+    "is_not_set",
+    "is_not",
+    "not_icontains",
+    "not_starts_with",
+    "not_ends_with",
+    "not_regex"
+  ];
+  LOCALLY_SUPPORTED_OPERATORS = [
+    ...KNOWN_ABSENT_MATCHING_OPERATORS,
+    "is_set",
+    "exact",
+    "icontains",
+    "starts_with",
+    "ends_with",
+    "regex",
+    "gt",
+    "gte",
+    "lt",
+    "lte",
+    "is_date_after",
+    "is_date_before",
+    "semver_eq",
+    "semver_neq",
+    "semver_gt",
+    "semver_gte",
+    "semver_lt",
+    "semver_lte",
+    "semver_tilde",
+    "semver_caret",
+    "semver_wildcard"
   ];
   InconclusiveMatchError = class InconclusiveMatchError extends Error {
-    constructor(message) {
+    constructor(message, reason = "unsupported_definition") {
       super(message);
       this.name = this.constructor.name;
+      this.reason = reason;
       Object.setPrototypeOf(this, InconclusiveMatchError.prototype);
     }
   };
+  LITERAL_ESCAPED_PUNCTUATION = /[\x20-\x2f:;=?@\x5b-\x60\x7b-\x7e]/;
 });
 
-// node_modules/.bun/@posthog+core@1.55.0/node_modules/@posthog/core/dist/utils/otlp-any-value.mjs
+// node_modules/.bun/@posthog+core@1.74.1/node_modules/@posthog/core/dist/utils/otlp-any-value.mjs
 function newState() {
   return {
     ancestors: new WeakSet,
@@ -14388,7 +15045,7 @@ var init_otlp_any_value = __esm(() => {
   propertyIsEnumerable = Object.prototype.propertyIsEnumerable;
 });
 
-// node_modules/.bun/@posthog+core@1.55.0/node_modules/@posthog/core/dist/utils/otlp-resource.mjs
+// node_modules/.bun/@posthog+core@1.74.1/node_modules/@posthog/core/dist/utils/otlp-resource.mjs
 function buildOtlpResourceAttributes(config, sdkName, sdkVersion) {
   return {
     ...assignUserAttributes({}, config.resourceAttributes),
@@ -14459,13 +15116,117 @@ var init_otlp_resource = __esm(() => {
   };
 });
 
-// node_modules/.bun/@posthog+core@1.55.0/node_modules/@posthog/core/dist/logs/logs-utils.mjs
-var OTLP_SEVERITY_MAP, DEFAULT_OTLP_SEVERITY;
+// node_modules/.bun/@posthog+core@1.74.1/node_modules/@posthog/core/dist/logs/logs-utils.mjs
+function timestampToUnixNano(timestampMs = Date.now()) {
+  return String(timestampMs) + "000000";
+}
+function encodeBody(body) {
+  try {
+    return sanitizeString(String(body));
+  } catch {
+    return UNSERIALIZABLE_VALUE;
+  }
+}
+function buildOtlpLogRecord(options, sdkContext, logger, occurredAtMs) {
+  const level = options.level || "info";
+  const { text: severityText, number: severityNumber } = OTLP_SEVERITY_MAP[level] || DEFAULT_OTLP_SEVERITY;
+  const eventTimeNano = timestampToUnixNano(isNumber(occurredAtMs) ? occurredAtMs : undefined);
+  const autoAttributes = {};
+  if (sdkContext.distinctId)
+    autoAttributes.posthogDistinctId = sdkContext.distinctId;
+  if (sdkContext.sessionId)
+    autoAttributes.sessionId = sdkContext.sessionId;
+  if (sdkContext.windowId)
+    autoAttributes["window.id"] = sdkContext.windowId;
+  if (!isNullish(sdkContext.sessionStartTimestamp))
+    autoAttributes.sessionStartTimestamp = String(sdkContext.sessionStartTimestamp);
+  if (!isNullish(sdkContext.lastActivityTimestamp))
+    autoAttributes.lastActivityTimestamp = String(sdkContext.lastActivityTimestamp);
+  if (sdkContext.currentUrl)
+    autoAttributes["url.full"] = sdkContext.currentUrl;
+  if (sdkContext.screenName)
+    autoAttributes["screen.name"] = sdkContext.screenName;
+  if (sdkContext.appState)
+    autoAttributes["app.state"] = sdkContext.appState;
+  if (sdkContext.activeFeatureFlags && sdkContext.activeFeatureFlags.length > 0)
+    autoAttributes.feature_flags = sdkContext.activeFeatureFlags;
+  const mergedAttributes = {
+    ...autoAttributes
+  };
+  const userAttributes = options.attributes;
+  if (userAttributes) {
+    let keys = [];
+    try {
+      keys = Object.keys(userAttributes);
+    } catch {
+      keys = [];
+    }
+    for (const key of keys) {
+      let value;
+      try {
+        value = userAttributes[key];
+      } catch {
+        value = UNSERIALIZABLE_VALUE;
+      }
+      Object.defineProperty(mergedAttributes, key, {
+        value,
+        enumerable: true,
+        writable: true,
+        configurable: true
+      });
+    }
+  }
+  const record = {
+    timeUnixNano: eventTimeNano,
+    observedTimeUnixNano: eventTimeNano,
+    severityNumber,
+    severityText,
+    body: {
+      stringValue: encodeBody(options.body)
+    },
+    attributes: toOtlpKeyValueList(mergedAttributes, logger)
+  };
+  if (options.trace_id)
+    record.traceId = options.trace_id;
+  if (options.span_id)
+    record.spanId = options.span_id;
+  if (!isUndefined(options.trace_flags))
+    record.flags = options.trace_flags;
+  return record;
+}
+function buildResourceAttributes(config, sdkName, sdkVersion) {
+  return buildOtlpResourceAttributes(config, sdkName, sdkVersion);
+}
+function buildOtlpLogsPayload(logRecords, resourceAttributes, scopeName, scopeVersion) {
+  return {
+    resourceLogs: [
+      {
+        resource: {
+          attributes: toOtlpResourceKeyValueList(resourceAttributes)
+        },
+        scopeLogs: [
+          {
+            scope: {
+              name: scopeName,
+              version: scopeVersion
+            },
+            logRecords
+          }
+        ]
+      }
+    ]
+  };
+}
+var DEFAULT_OTLP_SEVERITY, OTLP_SEVERITY_MAP;
 var init_logs_utils = __esm(() => {
   init_utils();
   init_json_utils();
   init_otlp_any_value();
   init_otlp_resource();
+  DEFAULT_OTLP_SEVERITY = {
+    text: "INFO",
+    number: 9
+  };
   OTLP_SEVERITY_MAP = {
     trace: {
       text: "TRACE",
@@ -14475,10 +15236,7 @@ var init_logs_utils = __esm(() => {
       text: "DEBUG",
       number: 5
     },
-    info: {
-      text: "INFO",
-      number: 9
-    },
+    info: DEFAULT_OTLP_SEVERITY,
     warn: {
       text: "WARN",
       number: 13
@@ -14492,10 +15250,9 @@ var init_logs_utils = __esm(() => {
       number: 21
     }
   };
-  DEFAULT_OTLP_SEVERITY = OTLP_SEVERITY_MAP.info;
 });
 
-// node_modules/.bun/@posthog+core@1.55.0/node_modules/@posthog/core/dist/utils/flush-timer.mjs
+// node_modules/.bun/@posthog+core@1.74.1/node_modules/@posthog/core/dist/utils/flush-timer.mjs
 class FlushTimer {
   constructor(_onFire) {
     this._onFire = _onFire;
@@ -14528,7 +15285,7 @@ var init_flush_timer = __esm(() => {
   init_utils();
 });
 
-// node_modules/.bun/@posthog+core@1.55.0/node_modules/@posthog/core/dist/utils/backoff.mjs
+// node_modules/.bun/@posthog+core@1.74.1/node_modules/@posthog/core/dist/utils/backoff.mjs
 function drawJitter() {
   return 1 - JITTER + Math.random() * JITTER * 2;
 }
@@ -14541,7 +15298,259 @@ function backoffDelayMs(baseMs, failures, jitter, maxMs) {
 var MAX_FLUSH_BACKOFF_EXPONENT = 6, MAX_FLUSH_BACKOFF_MS = 30000, JITTER = 0.25, NO_JITTER = 1;
 var init_backoff = () => {};
 
-// node_modules/.bun/@posthog+core@1.55.0/node_modules/@posthog/core/dist/logs/index.mjs
+// node_modules/.bun/@posthog+core@1.74.1/node_modules/@posthog/core/dist/logs/index.mjs
+class PostHogLogs {
+  constructor(_instance, _config, _logger, _getContext, _onReady, _waitForStoragePersist = () => Promise.resolve(), _scopeName, _isConsentWithdrawn = () => false) {
+    this._instance = _instance;
+    this._config = _config;
+    this._logger = _logger;
+    this._getContext = _getContext;
+    this._onReady = _onReady;
+    this._waitForStoragePersist = _waitForStoragePersist;
+    this._scopeName = _scopeName;
+    this._isConsentWithdrawn = _isConsentWithdrawn;
+    this._flushTimer = new FlushTimer(() => this._flushInBackground());
+    this._flushPromise = null;
+    this._evictedSinceAdvance = 0;
+    this._queueGeneration = 0;
+    this._backgroundFlushPromise = null;
+    this._retryAfter = new RetryAfterWindow;
+    this._consecutiveFlushFailures = 0;
+    this._flushJitter = NO_JITTER;
+    this._intervalWindowStart = 0;
+    this._intervalLogCount = 0;
+    this._droppedWarned = false;
+    this._maxBufferSize = _config.maxBufferSize;
+    this._maxQueueSize = Math.max(_config.maxQueueSize ?? _config.maxBufferSize, _config.maxBufferSize);
+    this._flushIntervalMs = _config.flushIntervalMs;
+    this._maxBatchRecordsPerPost = _config.maxBatchRecordsPerPost;
+    this._rateCapWindowMs = _config.rateCapWindowMs;
+    this._maxLogsPerInterval = _config.maxLogsPerInterval;
+  }
+  clearQueue() {
+    this._queueGeneration++;
+    this._instance.setPersistedProperty(types_PostHogPersistedProperty.LogsQueue, []);
+  }
+  get _pendingCount() {
+    return this._instance.getPersistedProperty(types_PostHogPersistedProperty.LogsQueue)?.length ?? 0;
+  }
+  get throttled() {
+    return this._retryAfter.isOpen();
+  }
+  reset() {
+    this._flushTimer.clear();
+    this._intervalWindowStart = 0;
+    this._intervalLogCount = 0;
+    this._droppedWarned = false;
+    this._consecutiveFlushFailures = 0;
+    this._flushJitter = NO_JITTER;
+    this._retryAfter.reset();
+    this._maxBatchRecordsPerPost = this._config.maxBatchRecordsPerPost;
+  }
+  onReconnect() {
+    this._consecutiveFlushFailures = 0;
+    this._flushJitter = NO_JITTER;
+    if (this._retryAfter.isOpen()) {
+      if (this._hasQueuedRecords())
+        this._armFlushTimer();
+      return;
+    }
+    this._flushInBackground();
+  }
+  captureLog(options, capturedAt) {
+    if (this._instance.isDisabled)
+      return;
+    if (this._instance.optedOut)
+      return;
+    if (!options?.body)
+      return;
+    const filtered = this._runBeforeSend(options);
+    if (filtered === null)
+      return;
+    if (!filtered.body)
+      return void this._logger.info("Log was rejected in beforeSend function");
+    if (!this._checkRateLimit())
+      return;
+    const record = buildOtlpLogRecord(filtered, capturedAt?.context ?? this._getContext(), this._logger, capturedAt?.occurredAtMs);
+    const entry = {
+      record
+    };
+    this._onReady(() => this._enqueue(entry));
+  }
+  _runBeforeSend(options) {
+    const beforeSend = this._config.beforeSend;
+    if (!beforeSend)
+      return options;
+    const fns = isArray(beforeSend) ? beforeSend : [
+      beforeSend
+    ];
+    let result = options;
+    for (const fn of fns)
+      try {
+        const next = fn(result);
+        if (!next) {
+          this._logger.info("Log was rejected in beforeSend function");
+          return null;
+        }
+        result = next;
+      } catch (e) {
+        this._logger.error("Error in beforeSend function for log:", e);
+        return null;
+      }
+    return result;
+  }
+  _checkRateLimit() {
+    if (this._maxLogsPerInterval === undefined)
+      return true;
+    const now = Date.now();
+    const elapsed = now - this._intervalWindowStart;
+    if (elapsed >= this._rateCapWindowMs || elapsed < 0) {
+      this._intervalWindowStart = now;
+      this._intervalLogCount = 0;
+      this._droppedWarned = false;
+    }
+    if (this._intervalLogCount >= this._maxLogsPerInterval) {
+      if (!this._droppedWarned) {
+        this._logger.warn(`captureLog dropping logs: exceeded ${this._maxLogsPerInterval} logs per ${this._rateCapWindowMs}ms`);
+        this._droppedWarned = true;
+      }
+      return false;
+    }
+    this._intervalLogCount++;
+    return true;
+  }
+  async flush() {
+    if (this._instance.isDisabled)
+      return;
+    if (this._flushPromise)
+      return this._flushPromise;
+    this._flushPromise = this._flushInner().finally(() => {
+      this._flushPromise = null;
+    });
+    return this._flushPromise;
+  }
+  async _flushInner() {
+    this._flushTimer.clear();
+    if (this._discardQueueIfConsentWithdrawn())
+      return;
+    let queue = this._instance.getPersistedProperty(types_PostHogPersistedProperty.LogsQueue) ?? [];
+    if (queue.length === 0)
+      return;
+    const originalQueueLength = queue.length;
+    let sentCount = 0;
+    while (queue.length > 0 && sentCount < originalQueueLength) {
+      if (this._discardQueueIfConsentWithdrawn())
+        return;
+      const generation = this._queueGeneration;
+      this._evictedSinceAdvance = 0;
+      const batchSize = Math.min(queue.length, this._maxBatchRecordsPerPost);
+      const batch = queue.slice(0, batchSize);
+      const records = batch.map((e) => e.record);
+      const payload = buildOtlpLogsPayload(records, this._buildResourceAttributes(), this._scopeName ?? this._instance.getLibraryId(), this._instance.getLibraryVersion());
+      const outcome = await this._instance._sendLogsBatch(payload);
+      if (this._queueGeneration !== generation)
+        return;
+      if (outcome.kind === "too-large" && batch.length > 1) {
+        this._maxBatchRecordsPerPost = Math.max(1, Math.floor(batch.length / 2));
+        this._logger.warn(`Logs batch of size ${batch.length} was too large for the ingestion endpoint, reducing batch size to ${this._maxBatchRecordsPerPost}`);
+        continue;
+      }
+      this._retryAfter.record(outcome);
+      if (this._flushTimer.pending)
+        this._flushTimer.arm(Math.max(this._flushIntervalMs, this._retryAfter.remainingMs()));
+      if (outcome.kind === "retry-later")
+        throw outcome.error;
+      if (outcome.kind === "too-large")
+        this._logger.warn("Dropping a single log record with batch size 1 — the record is larger than the server cap and cannot be split further.");
+      else if (outcome.kind === "ok" && this._maxBatchRecordsPerPost < this._config.maxBatchRecordsPerPost)
+        this._maxBatchRecordsPerPost = Math.min(this._config.maxBatchRecordsPerPost, this._maxBatchRecordsPerPost + 1);
+      await this._persistQueueAdvance(batch.length);
+      queue = this._instance.getPersistedProperty(types_PostHogPersistedProperty.LogsQueue) ?? [];
+      sentCount += batch.length;
+      if (outcome.kind === "fatal")
+        throw outcome.error;
+    }
+  }
+  _discardQueueIfConsentWithdrawn() {
+    if (!this._isConsentWithdrawn())
+      return false;
+    if (this._hasQueuedRecords())
+      this.clearQueue();
+    return true;
+  }
+  async _persistQueueAdvance(consumed) {
+    const evicted = this._evictedSinceAdvance;
+    const drop = Math.max(0, consumed - evicted);
+    const refreshed = this._instance.getPersistedProperty(types_PostHogPersistedProperty.LogsQueue) ?? [];
+    this._instance.setPersistedProperty(types_PostHogPersistedProperty.LogsQueue, refreshed.slice(drop));
+    await this._waitForStoragePersist();
+  }
+  _buildResourceAttributes() {
+    return buildResourceAttributes(this._config, this._instance.getLibraryId(), this._instance.getLibraryVersion());
+  }
+  _enqueue(entry) {
+    if (this._instance.optedOut)
+      return;
+    const queue = this._instance.getPersistedProperty(types_PostHogPersistedProperty.LogsQueue) ?? [];
+    if (queue.length >= this._maxQueueSize) {
+      queue.shift();
+      this._evictedSinceAdvance++;
+      this._logger.info("Logs queue is full, dropping oldest record.");
+    }
+    queue.push(entry);
+    this._instance.setPersistedProperty(types_PostHogPersistedProperty.LogsQueue, queue);
+    if (queue.length >= this._maxBufferSize && !this._retryAfter.isOpen())
+      return void this._flushInBackground();
+    this._armFlushTimer();
+  }
+  _armFlushTimer() {
+    if (this._flushTimer.pending)
+      return;
+    this._flushTimer.arm(Math.max(this._flushIntervalMs, this._retryAfter.remainingMs()));
+  }
+  _nextFlushDelay() {
+    return Math.max(backoffDelayMs(this._flushIntervalMs, this._consecutiveFlushFailures, this._flushJitter, MAX_FLUSH_BACKOFF_MS), this._retryAfter.remainingMs());
+  }
+  _hasQueuedRecords() {
+    const queue = this._instance.getPersistedProperty(types_PostHogPersistedProperty.LogsQueue);
+    return !!queue && queue.length > 0;
+  }
+  async shutdown(timeoutMs) {
+    this._flushTimer.clear();
+    const flushPromise = this.flush().catch(() => {});
+    if (timeoutMs === undefined)
+      return void await flushPromise;
+    await raceWithTimeout(flushPromise, timeoutMs);
+  }
+  async flushWithTimeout(timeoutMs) {
+    const flushPromise = this.flush();
+    await raceWithTimeout(flushPromise, timeoutMs, () => {
+      flushPromise.catch(() => {});
+    });
+  }
+  flushInBackground() {
+    if (this._backgroundFlushPromise)
+      return this._backgroundFlushPromise;
+    const promise = this.flush().then(() => {
+      this._consecutiveFlushFailures = 0;
+      this._flushJitter = NO_JITTER;
+    }, (err) => {
+      this._consecutiveFlushFailures++;
+      this._flushJitter = drawJitter();
+      this._logger.error("PostHog logs flush failed:", err);
+    }).finally(() => {
+      if (this._backgroundFlushPromise === promise)
+        this._backgroundFlushPromise = null;
+      if (!this._instance.isDisabled && this._hasQueuedRecords())
+        this._flushTimer.armNoEarlierThan(this._nextFlushDelay());
+    });
+    this._backgroundFlushPromise = promise;
+    return promise;
+  }
+  _flushInBackground() {
+    this.flushInBackground();
+  }
+}
 var init_logs = __esm(() => {
   init_logs_utils();
   init_types4();
@@ -14551,427 +15560,7 @@ var init_logs = __esm(() => {
   init_backoff();
 });
 
-// node_modules/.bun/@posthog+core@1.55.0/node_modules/@posthog/core/dist/metrics/metrics-utils.mjs
-function msToUnixNano(ms) {
-  return String(ms) + "000000";
-}
-function seriesKey(type, name, unit, attributes) {
-  let attrsKey = "";
-  if (attributes) {
-    const keys = Object.keys(attributes).sort();
-    attrsKey = keys.map((k) => `${JSON.stringify(k)}:${JSON.stringify(attributes[k])}`).join(",");
-  }
-  return `${type}\x00${name}\x00${unit ?? ""}\x00${attrsKey}`;
-}
-function bucketIndexFor(value, bounds) {
-  for (let i = 0;i < bounds.length; i++)
-    if (value <= bounds[i])
-      return i;
-  return bounds.length;
-}
-function buildMetricsResourceAttributes(config, scopeName, scopeVersion) {
-  return buildOtlpResourceAttributes(config, scopeName, scopeVersion);
-}
-function buildOtlpMetricsPayload(metrics, resourceAttributes, scopeName, scopeVersion) {
-  return {
-    resourceMetrics: [
-      {
-        resource: {
-          attributes: toOtlpResourceKeyValueList(resourceAttributes)
-        },
-        scopeMetrics: [
-          {
-            scope: {
-              name: scopeName,
-              version: scopeVersion
-            },
-            metrics
-          }
-        ]
-      }
-    ]
-  };
-}
-var DEFAULT_HISTOGRAM_BOUNDS;
-var init_metrics_utils = __esm(() => {
-  init_otlp_resource();
-  DEFAULT_HISTOGRAM_BOUNDS = [
-    0,
-    5,
-    10,
-    25,
-    50,
-    75,
-    100,
-    250,
-    500,
-    750,
-    1000,
-    2500,
-    5000,
-    7500,
-    1e4
-  ];
-});
-
-// node_modules/.bun/@posthog+core@1.55.0/node_modules/@posthog/core/dist/metrics/config.mjs
-function resolveMetricsConfig(config) {
-  const resourceAttributes = config?.resourceAttributes;
-  return {
-    serviceName: resourceAttributes?.["service.name"] ?? config?.serviceName,
-    serviceVersion: resourceAttributes?.["service.version"] ?? config?.serviceVersion,
-    environment: resourceAttributes?.["deployment.environment"] ?? config?.environment,
-    resourceAttributes,
-    beforeSend: config?.beforeSend,
-    flushIntervalMs: config?.flushIntervalMs ?? DEFAULT_FLUSH_INTERVAL_MS,
-    maxSeriesPerFlush: config?.maxSeriesPerFlush ?? DEFAULT_MAX_SERIES_PER_FLUSH
-  };
-}
-var DEFAULT_FLUSH_INTERVAL_MS = 1e4, DEFAULT_MAX_SERIES_PER_FLUSH = 1000;
-var init_config2 = () => {};
-
-// node_modules/.bun/@posthog+core@1.55.0/node_modules/@posthog/core/dist/metrics/index.mjs
-class PostHogMetrics {
-  constructor(_instance, _config, _logger) {
-    this._instance = _instance;
-    this._config = _config;
-    this._logger = _logger;
-    this._series = new Map;
-    this._flushTimer = new FlushTimer(() => this.flush().catch((e) => {
-      this._logger.error("Metrics flush failed:", e);
-    }));
-    this._flushPromise = null;
-    this._seriesCapWarned = false;
-    this._typeByName = new Map;
-    this._typeCollisionWarned = new Set;
-    this._retryAfter = new RetryAfterWindow;
-    this._consecutiveFlushFailures = 0;
-    this._flushJitter = NO_JITTER;
-    this._generation = 0;
-  }
-  count(name, value = 1, options) {
-    this._capture({
-      name,
-      type: "count",
-      value,
-      unit: options?.unit,
-      attributes: options?.attributes
-    });
-  }
-  gauge(name, value, options) {
-    this._capture({
-      name,
-      type: "gauge",
-      value,
-      unit: options?.unit,
-      attributes: options?.attributes
-    });
-  }
-  histogram(name, value, options) {
-    this._capture({
-      name,
-      type: "histogram",
-      value,
-      unit: options?.unit,
-      attributes: options?.attributes
-    });
-  }
-  flush() {
-    const prev = this._flushPromise;
-    const run = async () => {
-      if (prev)
-        await prev.catch(() => {});
-      await this._doFlush();
-    };
-    const p = run().finally(() => {
-      if (this._flushPromise === p)
-        this._flushPromise = null;
-    });
-    this._flushPromise = p;
-    return p;
-  }
-  drainWindow() {
-    if (this._series.size === 0)
-      return null;
-    const window = this._series;
-    this._series = new Map;
-    this._seriesCapWarned = false;
-    this._typeByName = new Map;
-    this._typeCollisionWarned = new Set;
-    return this._buildPayload(window);
-  }
-  reset() {
-    this._generation++;
-    this._retryAfter.reset();
-    this._consecutiveFlushFailures = 0;
-    this._flushJitter = NO_JITTER;
-    this._flushTimer.clear();
-    this._series = new Map;
-    this._flushPromise = null;
-    this._seriesCapWarned = false;
-    this._typeByName = new Map;
-    this._typeCollisionWarned = new Set;
-  }
-  _capture(sample) {
-    if (this._instance.isDisabled || this._instance.optedOut)
-      return;
-    const filtered = this._runBeforeSend(sample);
-    if (filtered === null)
-      return;
-    if (!filtered.name || typeof filtered.name != "string")
-      return void this._logger.warn("Dropping metric with empty name");
-    if (typeof filtered.value != "number" || !Number.isFinite(filtered.value))
-      return void this._logger.warn(`Dropping metric '${filtered.name}': value must be a finite number`);
-    if (filtered.type === "count" && filtered.value < 0)
-      return void this._logger.warn(`Dropping count '${filtered.name}': counters are monotonic, value must be >= 0`);
-    let attributes;
-    let key;
-    try {
-      attributes = filtered.attributes ? {
-        ...filtered.attributes
-      } : undefined;
-      key = seriesKey(filtered.type, filtered.name, filtered.unit, attributes);
-    } catch (e) {
-      this._logger.warn(`Dropping metric '${filtered.name}': attributes could not be serialized`, e);
-      return;
-    }
-    let state = this._series.get(key);
-    if (!state) {
-      if (!this._admitNewSeries())
-        return;
-      state = {
-        name: filtered.name,
-        type: filtered.type,
-        unit: filtered.unit,
-        attributes,
-        windowStartMs: Date.now()
-      };
-      this._series.set(key, state);
-    }
-    const seenType = this._typeByName.get(filtered.name);
-    if (seenType === undefined)
-      this._typeByName.set(filtered.name, filtered.type);
-    else if (seenType !== filtered.type && !this._typeCollisionWarned.has(filtered.name)) {
-      this._typeCollisionWarned.add(filtered.name);
-      this._logger.warn(`Metric name '${filtered.name}' is already used as a ${seenType}; recording it as a ${filtered.type} too will blend both series in charts. Use a distinct name.`);
-    }
-    this._fold(state, filtered.value);
-    this._armFlushTimer();
-  }
-  _admitNewSeries() {
-    if (this._series.size < this._config.maxSeriesPerFlush)
-      return true;
-    if (!this._seriesCapWarned) {
-      this._seriesCapWarned = true;
-      this._logger.warn(`Metric series cap reached (${this._config.maxSeriesPerFlush} per flush window); dropping new series until the next flush. Reduce attribute cardinality.`);
-    }
-    return false;
-  }
-  _fold(state, value) {
-    switch (state.type) {
-      case "count":
-        state.total = (state.total ?? 0) + value;
-        break;
-      case "gauge":
-        state.last = value;
-        break;
-      case "histogram": {
-        if (!state.hist)
-          state.hist = {
-            count: 0,
-            sum: 0,
-            min: value,
-            max: value,
-            bucketCounts: new Array(DEFAULT_HISTOGRAM_BOUNDS.length + 1).fill(0)
-          };
-        const hist = state.hist;
-        hist.count += 1;
-        hist.sum += value;
-        hist.min = Math.min(hist.min, value);
-        hist.max = Math.max(hist.max, value);
-        hist.bucketCounts[bucketIndexFor(value, DEFAULT_HISTOGRAM_BOUNDS)] += 1;
-        break;
-      }
-    }
-  }
-  _runBeforeSend(sample) {
-    const beforeSend = this._config.beforeSend;
-    if (!beforeSend)
-      return sample;
-    const fns = isArray(beforeSend) ? beforeSend : [
-      beforeSend
-    ];
-    let result = sample;
-    for (const fn of fns)
-      try {
-        const next = fn(result);
-        if (!next) {
-          this._logger.info("Metric was rejected in beforeSend function");
-          return null;
-        }
-        result = next;
-      } catch (e) {
-        this._logger.error("Error in beforeSend function for metric:", e);
-        return null;
-      }
-    return result;
-  }
-  _armFlushTimer() {
-    if (this._flushTimer.pending)
-      return;
-    this._flushTimer.arm(this._nextFlushDelay());
-  }
-  _nextFlushDelay() {
-    return Math.max(backoffDelayMs(this._config.flushIntervalMs, this._consecutiveFlushFailures, this._flushJitter, MAX_FLUSH_BACKOFF_MS), this._retryAfter.remainingMs());
-  }
-  async _doFlush() {
-    this._flushTimer.clear();
-    if (this._series.size === 0)
-      return;
-    const window = this._series;
-    this._series = new Map;
-    this._seriesCapWarned = false;
-    this._typeByName = new Map;
-    this._typeCollisionWarned = new Set;
-    const generation = this._generation;
-    const outcome = await this._instance._sendMetricsBatch(this._buildPayload(window));
-    if (generation !== this._generation)
-      return;
-    this._retryAfter.record(outcome);
-    if (outcome.kind === "retry-later") {
-      this._consecutiveFlushFailures++;
-      this._flushJitter = drawJitter();
-    } else {
-      this._consecutiveFlushFailures = 0;
-      this._flushJitter = NO_JITTER;
-    }
-    if (this._flushTimer.pending)
-      this._flushTimer.arm(this._nextFlushDelay());
-    switch (outcome.kind) {
-      case "ok":
-        return;
-      case "retry-later":
-        this._mergeWindowBack(window);
-        this._flushTimer.armNoEarlierThan(this._nextFlushDelay());
-        return;
-      case "too-large":
-        this._logger.warn("Metrics batch exceeded the server size limit and was dropped");
-        return;
-      case "fatal":
-        this._logger.error("Failed to send metrics batch:", outcome.error);
-        return;
-    }
-  }
-  _buildPayload(window) {
-    return buildOtlpMetricsPayload(this._buildMetrics(window), buildMetricsResourceAttributes(this._config, this._instance.getLibraryId(), this._instance.getLibraryVersion()), this._instance.getLibraryId(), this._instance.getLibraryVersion());
-  }
-  _buildMetrics(window) {
-    const nowNano = msToUnixNano(Date.now());
-    const byMetric = new Map;
-    for (const state of window.values()) {
-      const metricKey = seriesKey(state.type, state.name, state.unit, undefined);
-      let metric = byMetric.get(metricKey);
-      if (!metric) {
-        metric = {
-          name: state.name,
-          ...state.unit && {
-            unit: state.unit
-          }
-        };
-        if (state.type === "count")
-          metric.sum = {
-            aggregationTemporality: OTLP_TEMPORALITY_DELTA,
-            isMonotonic: true,
-            dataPoints: []
-          };
-        else if (state.type === "gauge")
-          metric.gauge = {
-            dataPoints: []
-          };
-        else
-          metric.histogram = {
-            aggregationTemporality: OTLP_TEMPORALITY_DELTA,
-            dataPoints: []
-          };
-        byMetric.set(metricKey, metric);
-      }
-      const attributes = toOtlpKeyValueList(state.attributes ?? {}, this._logger);
-      const startNano = msToUnixNano(state.windowStartMs);
-      if (state.type === "count") {
-        const dp = {
-          attributes,
-          startTimeUnixNano: startNano,
-          timeUnixNano: nowNano,
-          asDouble: state.total ?? 0
-        };
-        metric.sum.dataPoints.push(dp);
-      } else if (state.type === "gauge") {
-        const dp = {
-          attributes,
-          timeUnixNano: nowNano,
-          asDouble: state.last ?? 0
-        };
-        metric.gauge.dataPoints.push(dp);
-      } else if (state.hist) {
-        const dp = {
-          attributes,
-          startTimeUnixNano: startNano,
-          timeUnixNano: nowNano,
-          count: state.hist.count,
-          sum: state.hist.sum,
-          min: state.hist.min,
-          max: state.hist.max,
-          bucketCounts: state.hist.bucketCounts,
-          explicitBounds: DEFAULT_HISTOGRAM_BOUNDS
-        };
-        metric.histogram.dataPoints.push(dp);
-      }
-    }
-    return Array.from(byMetric.values());
-  }
-  _mergeWindowBack(window) {
-    for (const [key, old] of window) {
-      const current = this._series.get(key);
-      if (!current) {
-        if (this._admitNewSeries())
-          this._series.set(key, old);
-        continue;
-      }
-      current.windowStartMs = Math.min(current.windowStartMs, old.windowStartMs);
-      switch (current.type) {
-        case "count":
-          current.total = (current.total ?? 0) + (old.total ?? 0);
-          break;
-        case "gauge":
-          break;
-        case "histogram":
-          if (old.hist)
-            if (current.hist) {
-              current.hist.count += old.hist.count;
-              current.hist.sum += old.hist.sum;
-              current.hist.min = Math.min(current.hist.min, old.hist.min);
-              current.hist.max = Math.max(current.hist.max, old.hist.max);
-              for (let i = 0;i < current.hist.bucketCounts.length; i++)
-                current.hist.bucketCounts[i] += old.hist.bucketCounts[i];
-            } else
-              current.hist = old.hist;
-          break;
-      }
-    }
-  }
-}
-var OTLP_TEMPORALITY_DELTA = 1;
-var init_metrics = __esm(() => {
-  init_utils();
-  init_flush_timer();
-  init_retry_after();
-  init_backoff();
-  init_otlp_any_value();
-  init_metrics_utils();
-  init_config2();
-});
-
-// node_modules/.bun/@posthog+core@1.55.0/node_modules/@posthog/core/dist/traces/ids.mjs
+// node_modules/.bun/@posthog+core@1.74.1/node_modules/@posthog/core/dist/traces/ids.mjs
 function getRandomBytes(byteLength) {
   const bytes = new Uint8Array(byteLength);
   const cryptoLike = globalThis.crypto;
@@ -15009,16 +15598,15 @@ function isValidTraceId(value) {
 function isValidSpanId(value) {
   return isValidHexId(value, SPAN_ID_HEX, INVALID_SPAN_ID);
 }
-var TRACE_ID_BYTES = 16, SPAN_ID_BYTES = 8, TRACE_ID_HEX, SPAN_ID_HEX, INVALID_TRACE_ID, INVALID_SPAN_ID, HEX_RE;
+var TRACE_ID_BYTES = 16, SPAN_ID_BYTES = 8, TRACE_ID_HEX, SPAN_ID_HEX, INVALID_SPAN_ID = "0000000000000000", INVALID_TRACE_ID, HEX_RE;
 var init_ids = __esm(() => {
   TRACE_ID_HEX = 2 * TRACE_ID_BYTES;
   SPAN_ID_HEX = 2 * SPAN_ID_BYTES;
-  INVALID_TRACE_ID = "0".repeat(TRACE_ID_HEX);
-  INVALID_SPAN_ID = "0".repeat(SPAN_ID_HEX);
+  INVALID_TRACE_ID = INVALID_SPAN_ID + INVALID_SPAN_ID;
   HEX_RE = /^[0-9a-f]+$/;
 });
 
-// node_modules/.bun/@posthog+core@1.55.0/node_modules/@posthog/core/dist/traces/traceparent.mjs
+// node_modules/.bun/@posthog+core@1.74.1/node_modules/@posthog/core/dist/traces/traceparent.mjs
 function parseTraceparent(value) {
   const fields = matchTraceparent(value);
   return fields && {
@@ -15095,7 +15683,547 @@ var init_traceparent = __esm(() => {
   TRACEPARENT_RE = /^([0-9a-f]{2})-([0-9a-f]{32})-([0-9a-f]{16})-([0-9a-f]{2})(-.*)?$/;
 });
 
-// node_modules/.bun/@posthog+core@1.55.0/node_modules/@posthog/core/dist/traces/sanitize.mjs
+// node_modules/.bun/@posthog+core@1.74.1/node_modules/@posthog/core/dist/metrics/metrics-utils.mjs
+function msToUnixNano(ms) {
+  return String(ms) + "000000";
+}
+function seriesKey(type, name, unit, attributes) {
+  let attrsKey = "";
+  if (attributes) {
+    const keys = Object.keys(attributes).sort();
+    attrsKey = keys.map((k) => `${JSON.stringify(k)}:${JSON.stringify(attributes[k])}`).join(",");
+  }
+  return `${type}\x00${name}\x00${unit ?? ""}\x00${attrsKey}`;
+}
+function bucketIndexFor(value, bounds) {
+  for (let i = 0;i < bounds.length; i++)
+    if (value <= bounds[i])
+      return i;
+  return bounds.length;
+}
+function buildMetricsResourceAttributes(config, scopeName, scopeVersion) {
+  return buildOtlpResourceAttributes(config, scopeName, scopeVersion);
+}
+function buildOtlpMetricsPayload(metrics, resourceAttributes, scopeName, scopeVersion) {
+  return {
+    resourceMetrics: [
+      {
+        resource: {
+          attributes: toOtlpResourceKeyValueList(resourceAttributes)
+        },
+        scopeMetrics: [
+          {
+            scope: {
+              name: scopeName,
+              version: scopeVersion
+            },
+            metrics
+          }
+        ]
+      }
+    ]
+  };
+}
+var DEFAULT_HISTOGRAM_BOUNDS;
+var init_metrics_utils = __esm(() => {
+  init_otlp_resource();
+  DEFAULT_HISTOGRAM_BOUNDS = [
+    0,
+    5,
+    10,
+    25,
+    50,
+    75,
+    100,
+    250,
+    500,
+    750,
+    1000,
+    2500,
+    5000,
+    7500,
+    1e4
+  ];
+});
+
+// node_modules/.bun/@posthog+core@1.74.1/node_modules/@posthog/core/dist/metrics/config.mjs
+function resolveMetricsConfig(config) {
+  const resourceAttributes = config?.resourceAttributes;
+  return {
+    serviceName: resourceAttributes?.["service.name"] ?? config?.serviceName,
+    serviceVersion: resourceAttributes?.["service.version"] ?? config?.serviceVersion,
+    environment: resourceAttributes?.["deployment.environment"] ?? config?.environment,
+    resourceAttributes,
+    beforeSend: config?.beforeSend,
+    flushIntervalMs: config?.flushIntervalMs ?? DEFAULT_FLUSH_INTERVAL_MS,
+    maxSeriesPerFlush: config?.maxSeriesPerFlush ?? DEFAULT_MAX_SERIES_PER_FLUSH
+  };
+}
+var DEFAULT_FLUSH_INTERVAL_MS = 1e4, DEFAULT_MAX_SERIES_PER_FLUSH = 1000;
+var init_config2 = () => {};
+
+// node_modules/.bun/@posthog+core@1.74.1/node_modules/@posthog/core/dist/metrics/index.mjs
+class PostHogMetrics {
+  constructor(_instance, _config, _logger) {
+    this._instance = _instance;
+    this._config = _config;
+    this._logger = _logger;
+    this._series = new Map;
+    this._flushTimer = new FlushTimer(() => this.flush().catch((e) => {
+      this._logger.error("Metrics flush failed:", e);
+    }));
+    this._flushPromise = null;
+    this._queuedFlush = null;
+    this._seriesCapWarned = false;
+    this._typeByName = new Map;
+    this._typeCollisionWarned = new Set;
+    this._boundsByHistogram = new Map;
+    this._boundsConflictWarned = new Set;
+    this._boundsCapWarned = false;
+    this._retryAfter = new RetryAfterWindow;
+    this._consecutiveFlushFailures = 0;
+    this._flushJitter = NO_JITTER;
+    this._generation = 0;
+  }
+  count(name, value = 1, options) {
+    this._capture({
+      name,
+      type: "count",
+      value,
+      unit: options?.unit,
+      attributes: options?.attributes
+    });
+  }
+  gauge(name, value, options) {
+    this._capture({
+      name,
+      type: "gauge",
+      value,
+      unit: options?.unit,
+      attributes: options?.attributes
+    });
+  }
+  histogram(name, value, options) {
+    this._capture({
+      name,
+      type: "histogram",
+      value,
+      unit: options?.unit,
+      attributes: options?.attributes,
+      bounds: isArray(options?.bounds) ? options.bounds.slice() : options?.bounds
+    });
+  }
+  _captureFiltered(sample) {
+    this._capture(sample, true);
+  }
+  get _pendingCount() {
+    return this._series.size;
+  }
+  flush() {
+    const prev = this._flushPromise;
+    const run = async () => {
+      if (prev)
+        await prev.catch(() => {});
+      await this._doFlush();
+    };
+    const p = run().finally(() => {
+      if (this._flushPromise === p)
+        this._flushPromise = null;
+    });
+    this._flushPromise = p;
+    return p;
+  }
+  flushCoalesced() {
+    if (this._isBackingOff())
+      return this._flushPromise ?? Promise.resolve();
+    if (!this._queuedFlush)
+      this._queuedFlush = (this._flushPromise ?? Promise.resolve()).catch(() => {}).then(() => {
+        this._queuedFlush = null;
+        return this._isBackingOff() ? undefined : this.flush();
+      });
+    return this._queuedFlush;
+  }
+  _isBackingOff() {
+    return this._consecutiveFlushFailures > 0 || this._retryAfter.remainingMs() > 0;
+  }
+  drainWindow() {
+    if (this._series.size === 0)
+      return null;
+    const window = this._series;
+    this._startWindow();
+    return this._buildPayload(window);
+  }
+  reset() {
+    this._generation++;
+    this._retryAfter.reset();
+    this._consecutiveFlushFailures = 0;
+    this._flushJitter = NO_JITTER;
+    this._flushTimer.clear();
+    this._flushPromise = null;
+    this._queuedFlush = null;
+    this._startWindow();
+    this._boundsByHistogram = new Map;
+    this._boundsCapWarned = false;
+  }
+  _startWindow() {
+    this._series = new Map;
+    this._seriesCapWarned = false;
+    this._typeByName = new Map;
+    this._typeCollisionWarned = new Set;
+    this._boundsConflictWarned = new Set;
+  }
+  _capture(sample, alreadyFiltered = false) {
+    if (this._instance.isDisabled || this._instance.optedOut)
+      return;
+    const filtered = alreadyFiltered ? sample : this._runBeforeSend(sample);
+    if (filtered === null)
+      return;
+    if (!filtered.name || typeof filtered.name != "string")
+      return void this._logger.warn("Dropping metric with empty name");
+    if (typeof filtered.value != "number" || !Number.isFinite(filtered.value))
+      return void this._logger.warn(`Dropping metric '${filtered.name}': value must be a finite number`);
+    if (filtered.type !== "count" && filtered.type !== "gauge" && filtered.type !== "histogram")
+      return void this._logger.warn(`Dropping metric '${filtered.name}': unknown type '${String(filtered.type)}'`);
+    if (filtered.type === "count" && filtered.value < 0)
+      return void this._logger.warn(`Dropping count '${filtered.name}': counters are monotonic, value must be >= 0`);
+    let attributes;
+    let key;
+    try {
+      attributes = filtered.attributes ? {
+        ...filtered.attributes
+      } : undefined;
+      key = seriesKey(filtered.type, filtered.name, filtered.unit, attributes);
+    } catch (e) {
+      this._logger.warn(`Dropping metric '${filtered.name}': attributes could not be serialized`, e);
+      return;
+    }
+    let state = this._series.get(key);
+    if (!state && !this._admitNewSeries())
+      return;
+    let bounds;
+    if (filtered.type === "histogram") {
+      bounds = this._histogramBounds(filtered.name, filtered.unit, filtered.bounds);
+      if (!bounds)
+        return;
+    }
+    if (!state) {
+      state = {
+        name: filtered.name,
+        type: filtered.type,
+        unit: filtered.unit,
+        attributes,
+        windowStartMs: Date.now(),
+        hist: bounds && emptyHistogram(bounds)
+      };
+      this._series.set(key, state);
+    }
+    const seenType = this._typeByName.get(filtered.name);
+    if (seenType === undefined)
+      this._typeByName.set(filtered.name, filtered.type);
+    else if (seenType !== filtered.type && !this._typeCollisionWarned.has(filtered.name)) {
+      this._typeCollisionWarned.add(filtered.name);
+      this._logger.warn(`Metric name '${filtered.name}' is already used as a ${seenType}; recording it as a ${filtered.type} too will blend both series in charts. Use a distinct name.`);
+    }
+    this._fold(state, filtered.value);
+    const traceContext = this._activeTraceContext();
+    if (traceContext)
+      state.exemplar = {
+        ...traceContext,
+        value: filtered.value,
+        timeMs: Date.now()
+      };
+    this._armFlushTimer();
+  }
+  _activeTraceContext() {
+    try {
+      const parsed = parseTraceparent(this._instance.getActiveSpan?.()?.traceparent());
+      if (parsed && parsed.flags === TRACE_FLAGS_SAMPLED)
+        return {
+          traceId: parsed.traceId,
+          spanId: parsed.spanId
+        };
+    } catch {}
+  }
+  _admitNewSeries() {
+    if (this._series.size < this._config.maxSeriesPerFlush)
+      return true;
+    if (!this._seriesCapWarned) {
+      this._seriesCapWarned = true;
+      this._logger.warn(`Metric series cap reached (${this._config.maxSeriesPerFlush} per flush window); dropping new series until the next flush. Reduce attribute cardinality.`);
+    }
+    return false;
+  }
+  _histogramBounds(name, unit, requested) {
+    if (requested !== undefined && !isValidBounds(requested))
+      return void this._logger.warn(`Dropping histogram '${name}': bounds must be a non-empty array of finite, strictly increasing numbers`);
+    const histogramKey = seriesKey("histogram", name, unit, undefined);
+    const fixed = this._boundsByHistogram.get(histogramKey);
+    if (fixed) {
+      this._warnOnBoundsConflict(name, histogramKey, fixed, requested);
+      return fixed;
+    }
+    if (this._boundsByHistogram.size >= this._config.maxSeriesPerFlush) {
+      if (!this._boundsCapWarned) {
+        this._boundsCapWarned = true;
+        this._logger.warn(`Histogram bounds limit reached (${this._config.maxSeriesPerFlush} distinct histograms); new histograms that pass custom bounds are dropped. Reduce histogram name cardinality.`);
+      }
+      if (requested && !sameBounds(requested, DEFAULT_HISTOGRAM_BOUNDS))
+        return;
+      return DEFAULT_HISTOGRAM_BOUNDS;
+    }
+    const bounds = requested ? requested.slice() : DEFAULT_HISTOGRAM_BOUNDS;
+    this._boundsByHistogram.set(histogramKey, bounds);
+    return bounds;
+  }
+  _warnOnBoundsConflict(name, histogramKey, fixed, requested) {
+    if (sameBounds(fixed, requested ?? DEFAULT_HISTOGRAM_BOUNDS) || this._boundsConflictWarned.has(histogramKey))
+      return;
+    this._boundsConflictWarned.add(histogramKey);
+    this._logger.warn(`Histogram '${name}' already uses the bounds [${fixed.join(", ")}]; samples that pass different bounds are recorded in those buckets.`);
+  }
+  _fold(state, value) {
+    switch (state.type) {
+      case "count":
+        state.total = (state.total ?? 0) + value;
+        break;
+      case "gauge":
+        state.last = value;
+        break;
+      case "histogram": {
+        const hist = state.hist;
+        hist.count += 1;
+        hist.sum += value;
+        hist.min = Math.min(hist.min, value);
+        hist.max = Math.max(hist.max, value);
+        hist.bucketCounts[bucketIndexFor(value, hist.bounds)] += 1;
+        break;
+      }
+    }
+  }
+  _runBeforeSend(sample) {
+    const beforeSend = this._config.beforeSend;
+    if (!beforeSend)
+      return sample;
+    const fns = isArray(beforeSend) ? beforeSend : [
+      beforeSend
+    ];
+    let result = sample;
+    for (const fn of fns)
+      try {
+        const next = fn(result);
+        if (!next) {
+          this._logger.info("Metric was rejected in beforeSend function");
+          return null;
+        }
+        result = next;
+      } catch (e) {
+        this._logger.error("Error in beforeSend function for metric:", e);
+        return null;
+      }
+    return result;
+  }
+  _armFlushTimer() {
+    if (this._flushTimer.pending)
+      return;
+    this._flushTimer.arm(this._nextFlushDelay());
+  }
+  _nextFlushDelay() {
+    return Math.max(backoffDelayMs(this._config.flushIntervalMs, this._consecutiveFlushFailures, this._flushJitter, MAX_FLUSH_BACKOFF_MS), this._retryAfter.remainingMs());
+  }
+  async _doFlush() {
+    this._flushTimer.clear();
+    if (this._series.size === 0)
+      return;
+    const window = this._series;
+    this._startWindow();
+    const generation = this._generation;
+    const outcome = await this._instance._sendMetricsBatch(this._buildPayload(window));
+    if (generation !== this._generation)
+      return;
+    this._retryAfter.record(outcome);
+    if (outcome.kind === "retry-later") {
+      this._consecutiveFlushFailures++;
+      this._flushJitter = drawJitter();
+    } else {
+      this._consecutiveFlushFailures = 0;
+      this._flushJitter = NO_JITTER;
+    }
+    if (this._flushTimer.pending)
+      this._flushTimer.arm(this._nextFlushDelay());
+    switch (outcome.kind) {
+      case "ok":
+        return;
+      case "retry-later":
+        this._mergeWindowBack(window);
+        this._flushTimer.armNoEarlierThan(this._nextFlushDelay());
+        return;
+      case "too-large":
+        this._logger.warn("Metrics batch exceeded the server size limit and was dropped");
+        return;
+      case "fatal":
+        this._logger.error("Failed to send metrics batch:", outcome.error);
+        return;
+    }
+  }
+  _buildPayload(window) {
+    return buildOtlpMetricsPayload(this._buildMetrics(window), buildMetricsResourceAttributes(this._config, this._instance.getLibraryId(), this._instance.getLibraryVersion()), this._instance.getLibraryId(), this._instance.getLibraryVersion());
+  }
+  _buildMetrics(window) {
+    const nowNano = msToUnixNano(Date.now());
+    const byMetric = new Map;
+    for (const state of window.values()) {
+      const metricKey = seriesKey(state.type, state.name, state.unit, undefined);
+      let metric = byMetric.get(metricKey);
+      if (!metric) {
+        metric = {
+          name: state.name,
+          ...state.unit && {
+            unit: state.unit
+          }
+        };
+        if (state.type === "count")
+          metric.sum = {
+            aggregationTemporality: OTLP_TEMPORALITY_DELTA,
+            isMonotonic: true,
+            dataPoints: []
+          };
+        else if (state.type === "gauge")
+          metric.gauge = {
+            dataPoints: []
+          };
+        else
+          metric.histogram = {
+            aggregationTemporality: OTLP_TEMPORALITY_DELTA,
+            dataPoints: []
+          };
+        byMetric.set(metricKey, metric);
+      }
+      const attributes = toOtlpKeyValueList(state.attributes ?? {}, this._logger);
+      const startNano = msToUnixNano(state.windowStartMs);
+      const exemplars = toOtlpExemplars(state.exemplar);
+      if (state.type === "count") {
+        const dp = {
+          attributes,
+          startTimeUnixNano: startNano,
+          timeUnixNano: nowNano,
+          asDouble: state.total ?? 0,
+          ...exemplars
+        };
+        metric.sum.dataPoints.push(dp);
+      } else if (state.type === "gauge") {
+        const dp = {
+          attributes,
+          timeUnixNano: nowNano,
+          asDouble: state.last ?? 0,
+          ...exemplars
+        };
+        metric.gauge.dataPoints.push(dp);
+      } else {
+        const hist = state.hist;
+        const dp = {
+          attributes,
+          startTimeUnixNano: startNano,
+          timeUnixNano: nowNano,
+          count: hist.count,
+          sum: hist.sum,
+          min: hist.min,
+          max: hist.max,
+          bucketCounts: hist.bucketCounts,
+          explicitBounds: hist.bounds,
+          ...exemplars
+        };
+        metric.histogram.dataPoints.push(dp);
+      }
+    }
+    return Array.from(byMetric.values());
+  }
+  _mergeWindowBack(window) {
+    for (const [key, old] of window) {
+      const current = this._series.get(key);
+      if (!current) {
+        if (this._admitNewSeries())
+          this._series.set(key, old);
+        continue;
+      }
+      current.windowStartMs = Math.min(current.windowStartMs, old.windowStartMs);
+      current.exemplar = current.exemplar ?? old.exemplar;
+      switch (current.type) {
+        case "count":
+          current.total = (current.total ?? 0) + (old.total ?? 0);
+          break;
+        case "gauge":
+          break;
+        case "histogram": {
+          const hist = current.hist;
+          const oldHist = old.hist;
+          hist.count += oldHist.count;
+          hist.sum += oldHist.sum;
+          hist.min = Math.min(hist.min, oldHist.min);
+          hist.max = Math.max(hist.max, oldHist.max);
+          for (let i = 0;i < hist.bucketCounts.length; i++)
+            hist.bucketCounts[i] += oldHist.bucketCounts[i];
+          break;
+        }
+      }
+    }
+  }
+}
+function isValidBounds(bounds) {
+  if (!isArray(bounds) || bounds.length === 0)
+    return false;
+  for (let i = 0;i < bounds.length; i++)
+    if (!Number.isFinite(bounds[i]) || i > 0 && bounds[i] <= bounds[i - 1])
+      return false;
+  return true;
+}
+function sameBounds(a, b) {
+  if (a === b)
+    return true;
+  if (a.length !== b.length)
+    return false;
+  for (let i = 0;i < a.length; i++)
+    if (a[i] !== b[i])
+      return false;
+  return true;
+}
+function emptyHistogram(bounds) {
+  return {
+    bounds,
+    count: 0,
+    sum: 0,
+    min: 1 / 0,
+    max: -1 / 0,
+    bucketCounts: new Array(bounds.length + 1).fill(0)
+  };
+}
+function toOtlpExemplars(exemplar) {
+  if (!exemplar)
+    return {};
+  return {
+    exemplars: [
+      {
+        filteredAttributes: [],
+        timeUnixNano: msToUnixNano(exemplar.timeMs),
+        asDouble: exemplar.value,
+        traceId: exemplar.traceId,
+        spanId: exemplar.spanId
+      }
+    ]
+  };
+}
+var OTLP_TEMPORALITY_DELTA = 1;
+var init_metrics = __esm(() => {
+  init_utils();
+  init_flush_timer();
+  init_retry_after();
+  init_backoff();
+  init_otlp_any_value();
+  init_traceparent();
+  init_metrics_utils();
+  init_config2();
+});
+
+// node_modules/.bun/@posthog+core@1.74.1/node_modules/@posthog/core/dist/traces/sanitize.mjs
 function sanitizeName(name, label, maxLength, logger) {
   if (typeof name == "string" && name.trim())
     return name.length > maxLength ? name.slice(0, maxLength) : name;
@@ -15146,7 +16274,7 @@ function resolveSuppliedTime(value, derived, label, logger) {
 var FALLBACK_SPAN_NAME = "unknown", MAX_TIMESTAMP_MS = 9223372036854, MIN_TIMESTAMP_MS = 0, DEEP_BACKDATE_WARNING_MS = 86400000;
 var init_sanitize = () => {};
 
-// node_modules/.bun/@posthog+core@1.55.0/node_modules/@posthog/core/dist/traces/span.mjs
+// node_modules/.bun/@posthog+core@1.74.1/node_modules/@posthog/core/dist/traces/span.mjs
 function monotonicNow() {
   const perf = globalThis.performance;
   return typeof perf?.now == "function" ? perf.now() : undefined;
@@ -15287,6 +16415,12 @@ class PostHogSpan {
   }
   traceparent() {
     return formatTraceparent(this._traceId, this._spanId, this._traceFlags);
+  }
+  get traceId() {
+    return this._traceId;
+  }
+  get spanId() {
+    return this._spanId;
   }
   tracestate() {
     return this._traceState ?? null;
@@ -15431,6 +16565,12 @@ class NoopSpan {
     return this;
   }
   traceparent() {
+    return null;
+  }
+  get traceId() {
+    return null;
+  }
+  get spanId() {
     return null;
   }
   tracestate() {
@@ -15643,13 +16783,19 @@ var init_span = __esm(() => {
     traceparent() {
       return this._traceparent;
     }
+    get traceId() {
+      return this._traceparent.split("-")[1] ?? null;
+    }
+    get spanId() {
+      return this._traceparent.split("-")[2] ?? null;
+    }
     tracestate() {
       return this._tracestate ?? null;
     }
   };
 });
 
-// node_modules/.bun/@posthog+core@1.55.0/node_modules/@posthog/core/dist/traces/otlp.mjs
+// node_modules/.bun/@posthog+core@1.74.1/node_modules/@posthog/core/dist/traces/otlp.mjs
 function spanFlags(record) {
   const traceFlags = parseInt(record.traceFlags, 16);
   const w3c = Number.isFinite(traceFlags) ? 255 & traceFlags : TRACE_FLAGS_SAMPLED2;
@@ -15769,7 +16915,7 @@ var init_otlp = __esm(() => {
   };
 });
 
-// node_modules/.bun/@posthog+core@1.55.0/node_modules/@posthog/core/dist/traces/index.mjs
+// node_modules/.bun/@posthog+core@1.74.1/node_modules/@posthog/core/dist/traces/index.mjs
 function clockNow() {
   return monotonicNow() ?? Date.now();
 }
@@ -15863,7 +17009,8 @@ class PostHogTraces {
       this._logger.debug("Ignoring an unusable span parent");
     }
     const parent = this._resolveParent(explicitParent, options);
-    this._evictAgedSpans();
+    if (this._liveSpans.size >= this._config.maxLiveSpans)
+      this._evictAgedSpans();
     if (this._liveSpans.size >= this._config.maxLiveSpans) {
       this._recordDrop(1, `the live-span limit (${this._config.maxLiveSpans}) was reached — spans are being started and never ended`);
       return inertSpan(options, this._contextManager.active());
@@ -15920,6 +17067,9 @@ class PostHogTraces {
   }
   getActiveSpan() {
     return this._contextManager.active() ?? null;
+  }
+  get _pendingCount() {
+    return this._queue.length;
   }
   get throttled() {
     return this._retryAfter.isOpen();
@@ -16260,6 +17410,8 @@ class PostHogTraces {
           this._logger.debug(`Batch too large; retrying the same spans in batches of ${halved}`);
           continue;
         }
+        if (outcome.kind === "retry-later" && outcome.cancelled)
+          break;
         if (outcome.kind === "retry-later") {
           this._consecutiveFlushFailures++;
           this._flushJitter = drawJitter();
@@ -16335,7 +17487,7 @@ var init_traces = __esm(() => {
   init_backoff();
 });
 
-// node_modules/.bun/@posthog+core@1.55.0/node_modules/@posthog/core/dist/traces/context.mjs
+// node_modules/.bun/@posthog+core@1.74.1/node_modules/@posthog/core/dist/traces/context.mjs
 class SyncSpanContextManager {
   active() {
     return this._active;
@@ -16352,7 +17504,7 @@ class SyncSpanContextManager {
 }
 var init_context = () => {};
 
-// node_modules/.bun/@posthog+core@1.55.0/node_modules/@posthog/core/dist/traces/config.mjs
+// node_modules/.bun/@posthog+core@1.74.1/node_modules/@posthog/core/dist/traces/config.mjs
 function positiveInteger2(value, fallback) {
   return typeof value == "number" && Number.isInteger(value) && value >= 1 ? value : fallback;
 }
@@ -16416,18 +17568,20 @@ var init_config3 = __esm(() => {
   ];
 });
 
-// node_modules/.bun/@posthog+core@1.55.0/node_modules/@posthog/core/dist/surveys/validation.mjs
+// node_modules/.bun/@posthog+core@1.74.1/node_modules/@posthog/core/dist/surveys/validation.mjs
 var init_validation = __esm(() => {
   init_types4();
 });
 
-// node_modules/.bun/@posthog+core@1.55.0/node_modules/@posthog/core/dist/index.mjs
+// node_modules/.bun/@posthog+core@1.74.1/node_modules/@posthog/core/dist/index.mjs
 var init_dist = __esm(() => {
   init_error_tracking();
   init_utils();
   init_cookie();
+  init_event_options();
   init_posthog_core();
   init_posthog_core_stateless();
+  init_privacy();
   init_tracing_headers();
   init_types4();
   init_featureFlagUtils();
@@ -16446,7 +17600,7 @@ var init_dist = __esm(() => {
   init_validation();
 });
 
-// node_modules/.bun/posthog-node@5.52.4/node_modules/posthog-node/dist/extensions/error-tracking/modifiers/context-lines.node.mjs
+// node_modules/.bun/posthog-node@5.68.2+fd0131cfa2565288/node_modules/posthog-node/dist/extensions/error-tracking/modifiers/context-lines.node.mjs
 import { constants as constants2 } from "node:fs";
 import { open as promises_open } from "node:fs/promises";
 import { isAbsolute as isAbsolute7 } from "node:path";
@@ -16733,7 +17887,7 @@ var init_context_lines_node = __esm(() => {
   LRU_FILE_CONTENTS_FS_READ_FAILED = new ReduceableCache(20);
 });
 
-// node_modules/.bun/posthog-node@5.52.4/node_modules/posthog-node/dist/extensions/error-tracking/modifiers/relative-path.node.mjs
+// node_modules/.bun/posthog-node@5.68.2+fd0131cfa2565288/node_modules/posthog-node/dist/extensions/error-tracking/modifiers/relative-path.node.mjs
 import { isAbsolute as isAbsolute8, relative as relative5, sep as sep9 } from "node:path";
 function createRelativePathModifier(basePath = process.cwd()) {
   const isWindows = sep9 === "\\";
@@ -16750,22 +17904,23 @@ function createRelativePathModifier(basePath = process.cwd()) {
 }
 var init_relative_path_node = () => {};
 
-// node_modules/.bun/posthog-node@5.52.4/node_modules/posthog-node/dist/version.mjs
-var version2 = "5.52.4";
+// node_modules/.bun/posthog-node@5.68.2+fd0131cfa2565288/node_modules/posthog-node/dist/version.mjs
+var version2 = "5.68.2";
 var init_version = () => {};
 
-// node_modules/.bun/posthog-node@5.52.4/node_modules/posthog-node/dist/types.mjs
+// node_modules/.bun/posthog-node@5.68.2+fd0131cfa2565288/node_modules/posthog-node/dist/types.mjs
 var FeatureFlagError2;
 var init_types6 = __esm(() => {
   FeatureFlagError2 = {
     ERRORS_WHILE_COMPUTING: "errors_while_computing_flags",
     FLAG_MISSING: "flag_missing",
+    LOCAL_EVALUATION_INCONCLUSIVE: "local_evaluation_inconclusive",
     QUOTA_LIMITED: "quota_limited",
     UNKNOWN_ERROR: "unknown_error"
   };
 });
 
-// node_modules/.bun/posthog-node@5.52.4/node_modules/posthog-node/dist/feature-flag-evaluations.mjs
+// node_modules/.bun/posthog-node@5.68.2+fd0131cfa2565288/node_modules/posthog-node/dist/feature-flag-evaluations.mjs
 class FeatureFlagEvaluations {
   constructor(init) {
     this._host = init.host;
@@ -16773,6 +17928,9 @@ class FeatureFlagEvaluations {
     this._groups = init.groups;
     this._disableGeoip = init.disableGeoip;
     this._flags = init.flags;
+    this._unresolvedFlags = Object.freeze({
+      ...init.unresolvedFlags
+    });
     this._requestId = init.requestId;
     this._evaluatedAt = init.evaluatedAt;
     this._flagDefinitionsLoadedAt = init.flagDefinitionsLoadedAt;
@@ -16783,12 +17941,12 @@ class FeatureFlagEvaluations {
   }
   isEnabled(key, options = {}) {
     const flag = this._flags[key];
-    this._recordAccess(key);
+    this._recordAccess(key, options.sendFeatureFlagEvents);
     return flag?.enabled ?? options.defaultValue ?? false;
   }
-  getFlag(key) {
+  getFlag(key, options = {}) {
     const flag = this._flags[key];
-    this._recordAccess(key);
+    this._recordAccess(key, options.sendFeatureFlagEvents);
     if (!flag)
       return;
     if (!flag.enabled)
@@ -16824,6 +17982,9 @@ class FeatureFlagEvaluations {
   get keys() {
     return Object.keys(this._flags);
   }
+  get unresolvedFlags() {
+    return this._unresolvedFlags;
+  }
   _getEventProperties() {
     const properties = {};
     const activeFlags = [];
@@ -16855,8 +18016,10 @@ class FeatureFlagEvaluations {
       isSlice: true
     });
   }
-  _recordAccess(key) {
+  _recordAccess(key, sendFeatureFlagEvents) {
     this._accessed.add(key);
+    if (!this._host.resolveSendFeatureFlagEvents(sendFeatureFlagEvents))
+      return;
     if (this._distinctId === "")
       return;
     if (this._isSlice && !(key in this._flags))
@@ -16884,7 +18047,7 @@ class FeatureFlagEvaluations {
     if (this._quotaLimited)
       errors.push(FeatureFlagError2.QUOTA_LIMITED);
     if (flag === undefined)
-      errors.push(FeatureFlagError2.FLAG_MISSING);
+      errors.push(Object.prototype.hasOwnProperty.call(this._unresolvedFlags, key) ? FeatureFlagError2.LOCAL_EVALUATION_INCONCLUSIVE : FeatureFlagError2.FLAG_MISSING);
     if (errors.length > 0)
       properties.$feature_flag_error = errors.join(",");
     this._host.captureFlagCalledEventIfNeeded({
@@ -16901,11 +18064,29 @@ var init_feature_flag_evaluations = __esm(() => {
   init_types6();
 });
 
-// node_modules/.bun/posthog-node@5.52.4/node_modules/posthog-node/dist/extensions/feature-flags/feature-flags.mjs
+// node_modules/.bun/posthog-node@5.68.2+fd0131cfa2565288/node_modules/posthog-node/dist/extensions/feature-flags/feature-flags.mjs
+function normalizeEvaluationRuntime(value) {
+  return value === "client" || value === "server" ? value : "all";
+}
+function evaluationRuntimesMatch(a, b) {
+  return a === b || a === "all" || b === "all";
+}
 function setCustomErrorPrototype(error, constructor) {
   error.name = constructor.name;
   Error.captureStackTrace(error, constructor);
   Object.setPrototypeOf(error, constructor.prototype);
+}
+function pickUnresolvedReason(current, next) {
+  if (current === undefined)
+    return next;
+  return UNRESOLVED_REASON_PRECEDENCE.indexOf(next) < UNRESOLVED_REASON_PRECEDENCE.indexOf(current) ? next : current;
+}
+function preserveRegexUncertainty(error, original) {
+  if (original instanceof InconclusiveMatchError && Symbol.for("posthog.requiresServerRegexEvaluation") in original)
+    Object.defineProperty(error, Symbol.for("posthog.requiresServerRegexEvaluation"), {
+      value: true
+    });
+  return error;
 }
 
 class FeatureFlagsPoller {
@@ -16915,6 +18096,7 @@ class FeatureFlagsPoller {
     this.backOffCount = 0;
     this.pollerStopped = false;
     this.filteredOutFlagKeys = new Set;
+    this.warnedUnresolvableFlags = new Map;
     this.pollingInterval = pollingInterval;
     this.personalApiKey = personalApiKey;
     this.featureFlags = [];
@@ -16942,6 +18124,24 @@ class FeatureFlagsPoller {
   logMsgIfDebug(fn) {
     if (this.debugMode)
       fn();
+  }
+  currentDefinitions() {
+    return {
+      featureFlagsByKey: this.featureFlagsByKey,
+      groupTypeMapping: this.groupTypeMapping,
+      cohorts: this.cohorts,
+      filteredOutFlagKeys: this.filteredOutFlagKeys,
+      propertyMatchingVersion: this.propertyMatchingVersion
+    };
+  }
+  withEvaluationSnapshot(context) {
+    if (context.definitions)
+      return context;
+    return {
+      ...context,
+      evaluationCache: {},
+      definitions: this.currentDefinitions()
+    };
   }
   createEvaluationContext(distinctId, groups = {}, personProperties = {}, groupProperties = {}, evaluationCache = {}) {
     return {
@@ -16978,34 +18178,42 @@ class FeatureFlagsPoller {
     await this.loadFeatureFlags();
     const response = {};
     const payloads = {};
+    const unresolved = {};
     let fallbackToFlags = this.featureFlags.length == 0;
     const flagsToEvaluate = flagKeysToExplicitlyEvaluate ? flagKeysToExplicitlyEvaluate.map((key) => this.featureFlagsByKey[key]).filter(Boolean) : this.featureFlags;
-    const sharedEvaluationContext = {
+    const sharedEvaluationContext = this.withEvaluationSnapshot({
       ...evaluationContext,
-      evaluationCache: evaluationContext.evaluationCache ?? {}
-    };
+      definitions: undefined
+    });
     await Promise.all(flagsToEvaluate.map(async (flag) => {
       try {
-        const { value: matchValue, payload: matchPayload } = await this.computeFlagAndPayloadLocally(flag, sharedEvaluationContext);
+        const { value: matchValue, payload: matchPayload } = await this.computeFlagAndPayloadLocally(flag, sharedEvaluationContext, {
+          skipLoadCheck: true
+        });
         response[flag.key] = matchValue;
         if (matchPayload)
           payloads[flag.key] = matchPayload;
       } catch (e) {
-        if (e instanceof RequiresServerEvaluation || e instanceof InconclusiveMatchError)
+        if (e instanceof RequiresServerEvaluation || e instanceof InconclusiveMatchError) {
           this.logMsgIfDebug(() => console.debug(`${e.name} when computing flag locally: ${flag.key}: ${e.message}`));
-        else if (e instanceof Error)
+          unresolved[flag.key] = e.reason;
+        } else if (e instanceof Error)
           this.onError?.(new Error(`Error computing flag locally: ${flag.key}: ${e}`));
-        fallbackToFlags = true;
+        if (evaluationRuntimesMatch(normalizeEvaluationRuntime(flag.evaluation_runtime), "server"))
+          fallbackToFlags = true;
       }
     }));
     return {
       response,
       payloads,
+      unresolved,
       fallbackToFlags
     };
   }
   async computeFlagAndPayloadLocally(flag, evaluationContext, options = {}) {
     const { matchValue, skipLoadCheck = false } = options;
+    if (this.loadedSuccessfullyOnce)
+      evaluationContext = this.withEvaluationSnapshot(evaluationContext);
     if (!skipLoadCheck)
       await this.loadFeatureFlags();
     if (!this.loadedSuccessfullyOnce)
@@ -17013,9 +18221,11 @@ class FeatureFlagsPoller {
         value: false,
         payload: null
       };
+    evaluationContext = this.withEvaluationSnapshot(evaluationContext);
+    flag = evaluationContext.definitions.featureFlagsByKey[flag.key] ?? flag;
     let flagValue;
     flagValue = matchValue !== undefined ? matchValue : await this.computeFlagValueLocally(flag, evaluationContext);
-    const payload = this.getFeatureFlagPayload(flag.key, flagValue);
+    const payload = resolveFeatureFlagPayload(flag.filters?.payloads, flagValue);
     return {
       value: flagValue,
       payload
@@ -17026,11 +18236,11 @@ class FeatureFlagsPoller {
     if (!flag.active)
       return false;
     if (flag.ensure_experience_continuity)
-      throw new InconclusiveMatchError("Flag has experience continuity enabled");
+      throw new InconclusiveMatchError("Flag has experience continuity enabled", "experience_continuity");
     const flagFilters = flag.filters || {};
     const aggregation_group_type_index = flagFilters.aggregation_group_type_index;
     if (aggregation_group_type_index != null) {
-      const groupName = this.groupTypeMapping[String(aggregation_group_type_index)];
+      const groupName = evaluationContext.definitions.groupTypeMapping[String(aggregation_group_type_index)];
       if (!groupName) {
         this.logMsgIfDebug(() => console.warn(`[FEATURE FLAGS] Unknown group type index ${aggregation_group_type_index} for feature flag ${flag.key}`));
         throw new InconclusiveMatchError("Flag has unknown group type index");
@@ -17048,7 +18258,7 @@ class FeatureFlagsPoller {
       const bucketingValue = this.getBucketingValueForFlag(flag, distinctId, personProperties);
       if (bucketingValue === undefined) {
         this.logMsgIfDebug(() => console.warn(`[FEATURE FLAGS] Can't compute feature flag: ${flag.key} without $device_id, falling back to server evaluation`));
-        throw new InconclusiveMatchError(`Can't compute feature flag: ${flag.key} without $device_id`);
+        throw new InconclusiveMatchError(`Can't compute feature flag: ${flag.key} without $device_id`, getDefinitionUnresolvedReason(flag, evaluationContext.definitions) ?? "missing_context");
       }
       return await this.matchFeatureFlagProperties(flag, bucketingValue, personProperties, evaluationContext);
     }
@@ -17064,13 +18274,10 @@ class FeatureFlagsPoller {
     }
     return distinctId;
   }
-  getFeatureFlagPayload(key, flagValue) {
-    return resolveFeatureFlagPayload(this.featureFlagsByKey?.[key]?.filters?.payloads, flagValue);
-  }
   async evaluateFlagDependency(property, properties, evaluationContext) {
     const { evaluationCache } = evaluationContext;
     const targetFlagKey = property.key;
-    if (!this.featureFlagsByKey)
+    if (!evaluationContext.definitions.featureFlagsByKey)
       throw new InconclusiveMatchError("Feature flags not available for dependency evaluation");
     if (!("dependency_chain" in property))
       throw new InconclusiveMatchError(`Flag dependency property for '${targetFlagKey}' is missing required 'dependency_chain' field`);
@@ -17079,27 +18286,30 @@ class FeatureFlagsPoller {
       throw new InconclusiveMatchError(`Flag dependency property for '${targetFlagKey}' has an invalid 'dependency_chain' (expected array, got ${typeof dependencyChain})`);
     if (dependencyChain.length === 0)
       throw new InconclusiveMatchError(`Circular dependency detected for flag '${targetFlagKey}' (empty dependency chain)`);
+    const missingDependency = dependencyChain.find((depFlagKey) => !(depFlagKey in evaluationCache) && !evaluationContext.definitions.featureFlagsByKey[depFlagKey] && !evaluationContext.definitions.filteredOutFlagKeys.has(depFlagKey));
+    if (missingDependency !== undefined)
+      throw new InconclusiveMatchError(`Missing flag dependency '${missingDependency}' for flag '${targetFlagKey}'`);
     for (const depFlagKey of dependencyChain) {
       if (!(depFlagKey in evaluationCache)) {
-        const depFlag = this.featureFlagsByKey[depFlagKey];
+        const depFlag = evaluationContext.definitions.featureFlagsByKey[depFlagKey];
         if (depFlag)
           if (depFlag.active)
             try {
               const depResult = await this.computeFlagValueLocally(depFlag, evaluationContext);
               evaluationCache[depFlagKey] = depResult;
             } catch (error) {
-              throw new InconclusiveMatchError(`Error evaluating flag dependency '${depFlagKey}' for flag '${targetFlagKey}': ${error}`);
+              if (error instanceof RequiresServerEvaluation)
+                throw new RequiresServerEvaluation(`Flag dependency '${depFlagKey}' for flag '${targetFlagKey}' requires server evaluation: ${error.message}`, "unresolved_dependency");
+              throw preserveRegexUncertainty(new InconclusiveMatchError(`Error evaluating flag dependency '${depFlagKey}' for flag '${targetFlagKey}': ${error}`, "unresolved_dependency"), error);
             }
           else
             evaluationCache[depFlagKey] = false;
-        else if (this.filteredOutFlagKeys.has(depFlagKey))
-          evaluationCache[depFlagKey] = false;
         else
-          throw new InconclusiveMatchError(`Missing flag dependency '${depFlagKey}' for flag '${targetFlagKey}'`);
+          evaluationCache[depFlagKey] = false;
       }
       const cachedResult = evaluationCache[depFlagKey];
       if (cachedResult == null)
-        throw new InconclusiveMatchError(`Dependency '${depFlagKey}' could not be evaluated`);
+        throw new InconclusiveMatchError(`Dependency '${depFlagKey}' could not be evaluated`, "unresolved_dependency");
     }
     const targetFlagValue = evaluationCache[targetFlagKey];
     return this.flagEvaluatesToExpectedValue(property.value, targetFlagValue);
@@ -17112,27 +18322,33 @@ class FeatureFlagsPoller {
     return false;
   }
   async matchFeatureFlagProperties(flag, bucketingValue, properties, evaluationContext) {
+    evaluationContext = this.withEvaluationSnapshot(evaluationContext);
     const flagFilters = flag.filters || {};
+    const holdoutVariant = await getHoldoutVariant(flagFilters.holdout, bucketingValue);
+    if (holdoutVariant !== undefined)
+      return holdoutVariant;
     const flagConditions = flagFilters.groups || [];
     const flagAggregation = flagFilters.aggregation_group_type_index;
     const earlyExitEnabled = flagFilters.early_exit ?? false;
     const { groups, groupProperties } = evaluationContext;
-    let isInconclusive = false;
+    let inconclusiveReason;
+    let regexError;
+    const deferredRegexValues = new Set;
     let result;
-    for (const condition of flagConditions)
+    for (const condition of flagConditions) {
+      let effectiveBucketingValue = bucketingValue;
       try {
         const conditionAggregation = condition.aggregation_group_type_index !== undefined ? condition.aggregation_group_type_index : flagAggregation;
         let effectiveProperties = properties;
-        let effectiveBucketingValue = bucketingValue;
         if (conditionAggregation !== flagAggregation) {
           if (conditionAggregation != null) {
-            const groupName = this.groupTypeMapping[String(conditionAggregation)];
+            const groupName = evaluationContext.definitions.groupTypeMapping[String(conditionAggregation)];
             if (!groupName || !(groupName in groups)) {
               this.logMsgIfDebug(() => console.debug(`[FEATURE FLAGS] Skipping group condition for flag '${flag.key}': group type index ${conditionAggregation} not available`));
               continue;
             }
             if (!(groupName in groupProperties)) {
-              isInconclusive = true;
+              inconclusiveReason = pickUnresolvedReason(inconclusiveReason, "missing_context");
               continue;
             }
             effectiveProperties = groupProperties[groupName];
@@ -17147,41 +18363,93 @@ class FeatureFlagsPoller {
           break;
         }
         if (earlyExitEnabled && matchResult === "out_of_rollout_bound") {
-          if (isInconclusive)
+          if (inconclusiveReason)
             break;
           return false;
         }
       } catch (e) {
-        if (e instanceof RequiresServerEvaluation)
-          throw e;
-        if (e instanceof InconclusiveMatchError)
-          isInconclusive = true;
-        else
+        if (e instanceof RequiresServerEvaluation) {
+          let definitionReason;
+          try {
+            definitionReason = getDefinitionUnresolvedReason(flag, evaluationContext.definitions);
+          } catch {}
+          const reason = pickUnresolvedReason(pickUnresolvedReason(inconclusiveReason, e.reason), definitionReason ?? e.reason);
+          throw reason === e.reason ? e : new RequiresServerEvaluation(e.message, reason);
+        }
+        if (e instanceof InconclusiveMatchError) {
+          inconclusiveReason = pickUnresolvedReason(inconclusiveReason, e.reason);
+          if (Symbol.for("posthog.requiresServerRegexEvaluation") in e) {
+            regexError = e;
+            if (earlyExitEnabled && condition.rollout_percentage != null && await getFeatureFlagHash(flag.key, effectiveBucketingValue) > condition.rollout_percentage / 100)
+              deferredRegexValues.add(false);
+            else {
+              const variants = flagFilters.multivariate?.variants || [];
+              const override = condition.variant;
+              deferredRegexValues.add(override && variants.some((variant) => variant.key === override) ? override : await this.getMatchingVariant(flag, effectiveBucketingValue) || true);
+            }
+          }
+        } else
           throw e;
       }
-    if (result !== undefined)
+    }
+    if (result !== undefined && !(regexError && [
+      ...deferredRegexValues
+    ].some((value) => value !== result)))
       return result;
-    if (isInconclusive)
-      throw new InconclusiveMatchError("Can't determine if feature flag is enabled or not with given properties");
+    if (inconclusiveReason)
+      throw preserveRegexUncertainty(new InconclusiveMatchError("Can't determine if feature flag is enabled or not with given properties", inconclusiveReason), regexError);
     return false;
   }
   async isConditionMatch(flag, bucketingValue, condition, properties, evaluationContext) {
+    evaluationContext = this.withEvaluationSnapshot(evaluationContext);
+    const definitions = evaluationContext.definitions;
     const rolloutPercentage = condition.rollout_percentage;
     const warnFunction = (msg) => {
       this.logMsgIfDebug(() => console.warn(msg));
     };
     if ((condition.properties || []).length > 0) {
+      let inconclusiveReason;
+      let regexError;
+      let serverEvaluationError;
       for (const prop of condition.properties) {
         const propertyType = prop.type;
         let matches = false;
-        if (propertyType === "cohort") {
-          const inCohort = await matchCohort(prop, properties, this.cohorts, this.debugMode, (depProp) => this.evaluateFlagDependency(depProp, properties, evaluationContext));
-          matches = prop.operator === "not_in" ? !inCohort : inCohort;
-        } else
-          matches = propertyType === "flag" ? await this.evaluateFlagDependency(prop, properties, evaluationContext) : matchProperty(prop, properties, warnFunction);
+        try {
+          if (propertyType === "cohort")
+            matches = await matchCohort(prop, properties, definitions.cohorts, this.debugMode, (depProp) => this.evaluateFlagDependency(depProp, properties, evaluationContext), definitions.propertyMatchingVersion);
+          else if (propertyType === "flag")
+            matches = await this.evaluateFlagDependency(prop, properties, evaluationContext);
+          else if (Object.prototype.hasOwnProperty.call(properties, prop.key))
+            matches = matchProperty(prop, properties, warnFunction, definitions.propertyMatchingVersion);
+          else {
+            assertFeatureFlagFilterSupported(prop);
+            inconclusiveReason = pickUnresolvedReason(inconclusiveReason, "missing_context");
+            continue;
+          }
+        } catch (e) {
+          if (e instanceof RequiresServerEvaluation) {
+            if (inconclusiveReason === undefined)
+              serverEvaluationError ??= e;
+            inconclusiveReason = pickUnresolvedReason(inconclusiveReason, e.reason);
+            continue;
+          }
+          if (e instanceof InconclusiveMatchError) {
+            if (Symbol.for("posthog.requiresServerRegexEvaluation") in e)
+              regexError = e;
+            inconclusiveReason = pickUnresolvedReason(inconclusiveReason, e.reason);
+            continue;
+          }
+          if (inconclusiveReason !== undefined)
+            break;
+          throw e;
+        }
         if (!matches)
           return "no_match";
       }
+      if (serverEvaluationError)
+        throw serverEvaluationError;
+      if (inconclusiveReason)
+        throw preserveRegexUncertainty(new InconclusiveMatchError(`Can't determine if a condition of flag ${flag.key} matches`, inconclusiveReason), regexError);
       if (rolloutPercentage == undefined)
         return "match";
     }
@@ -17206,23 +18474,55 @@ class FeatureFlagsPoller {
       return tags.some((tag) => contexts.has(tag));
     });
   }
+  getEvaluationRuntimeForFlag(key) {
+    const flag = this.featureFlagsByKey[key];
+    return flag ? normalizeEvaluationRuntime(flag.evaluation_runtime) : undefined;
+  }
+  getFlagKeysByEvaluationRuntime(runtime) {
+    return this.featureFlags.filter((flag) => evaluationRuntimesMatch(normalizeEvaluationRuntime(flag.evaluation_runtime), runtime)).map((flag) => flag.key);
+  }
   updateFlagState(flagData) {
     const flags = this.filterFlagsByEvaluationContexts(flagData.flags);
-    this.featureFlags = flags;
-    this.featureFlagsByKey = flags.reduce((acc, curr) => (acc[curr.key] = curr, acc), {});
+    const featureFlagsByKey = flags.reduce((acc, curr) => (acc[curr.key] = curr, acc), {});
     const keptKeys = new Set(flags.map((flag) => flag.key));
-    this.filteredOutFlagKeys = new Set(flagData.flags.filter((flag) => !keptKeys.has(flag.key)).map((flag) => flag.key));
-    this.groupTypeMapping = flagData.groupTypeMapping;
+    const filteredOutFlagKeys = new Set(flagData.flags.filter((flag) => !keptKeys.has(flag.key)).map((flag) => flag.key));
+    this.featureFlags = flags;
+    this.featureFlagsByKey = featureFlagsByKey;
+    this.filteredOutFlagKeys = filteredOutFlagKeys;
+    this.groupTypeMapping = flagData.group_type_mapping ?? flagData.groupTypeMapping ?? {};
     this.cohorts = flagData.cohorts;
+    this.propertyMatchingVersion = flagData.property_matching_version ?? flagData.propertyMatchingVersion;
     this.loadedSuccessfullyOnce = true;
-    this.onMinimalFlagCalledEvents?.(flagData.minimalFlagCalledEvents === true);
+    this.onMinimalFlagCalledEvents?.((flagData.minimal_flag_called_events ?? flagData.minimalFlagCalledEvents) === true);
   }
-  warnAboutExperienceContinuityFlags(flags) {
-    if (this.strictLocalEvaluation)
-      return;
-    const experienceContinuityFlags = flags.filter((f) => f.ensure_experience_continuity);
-    if (experienceContinuityFlags.length > 0)
-      console.warn(`[PostHog] You are using local evaluation but ${experienceContinuityFlags.length} flag(s) have experience continuity enabled: ${experienceContinuityFlags.map((f) => f.key).join(", ")}. Experience continuity is incompatible with local evaluation and will cause a server request on every flag evaluation, negating local evaluation cost savings. To avoid server requests and unexpected costs, either disable experience continuity on these flags in PostHog, use strictLocalEvaluation: true in client init, or pass onlyEvaluateLocally: true per flag call (flags that cannot be evaluated locally will return undefined).`);
+  warnAboutUnresolvableFlags(flags) {
+    const experienceContinuityFlags = [];
+    const unsupportedDefinitionFlags = [];
+    const warnedFlags = new Map;
+    const definitions = this.currentDefinitions();
+    for (const flag of flags) {
+      if (!evaluationRuntimesMatch(normalizeEvaluationRuntime(flag.evaluation_runtime), "server"))
+        continue;
+      const reason = getDefinitionUnresolvedReason(flag, definitions);
+      if (!reason)
+        continue;
+      const fingerprint = JSON.stringify(flag);
+      warnedFlags.set(flag.key, fingerprint);
+      if (this.warnedUnresolvableFlags.get(flag.key) !== fingerprint)
+        if (reason === "experience_continuity")
+          experienceContinuityFlags.push(flag.key);
+        else
+          unsupportedDefinitionFlags.push(flag.key);
+    }
+    this.warnedUnresolvableFlags = warnedFlags;
+    if (experienceContinuityFlags.length > 0) {
+      const consequence = this.strictLocalEvaluation ? "With strictLocalEvaluation enabled these flags are left unresolved. To evaluate them locally, disable experience continuity on these flags in PostHog." : "Experience continuity is incompatible with local evaluation and will cause a server request on every flag evaluation, negating local evaluation cost savings. To avoid server requests and unexpected costs, either disable experience continuity on these flags in PostHog, use strictLocalEvaluation: true in client init, or pass onlyEvaluateLocally: true per flag call (flags that cannot be evaluated locally will return undefined).";
+      console.warn(`[PostHog] You are using local evaluation but ${experienceContinuityFlags.length} flag(s) have experience continuity enabled and cannot be resolved locally (reason: experience_continuity): ${experienceContinuityFlags.join(", ")}. ` + consequence);
+    }
+    if (unsupportedDefinitionFlags.length > 0) {
+      const consequence = this.strictLocalEvaluation ? "With strictLocalEvaluation enabled these flags are left unresolved when evaluation reaches that part." : "Evaluating these flags falls back to a server request when evaluation reaches that part.";
+      console.warn(`[PostHog] You are using local evaluation but ${unsupportedDefinitionFlags.length} flag(s) use something local evaluation does not support, such as a static cohort, an unknown operator, or a missing or circular flag dependency (reason: unsupported_definition): ${unsupportedDefinitionFlags.join(", ")}. ${consequence} To evaluate them locally, change these flags in PostHog or upgrade posthog-node.`);
+    }
   }
   async loadFromCache(debugMessage) {
     if (!this.cacheProvider)
@@ -17233,7 +18533,7 @@ class FeatureFlagsPoller {
         this.updateFlagState(cached);
         this.logMsgIfDebug(() => console.debug(`[FEATURE FLAGS] ${debugMessage} (${cached.flags.length} flags)`));
         this.onLoad?.(this.featureFlags.length);
-        this.warnAboutExperienceContinuityFlags(this.featureFlags);
+        this.warnAboutUnresolvableFlags(this.featureFlags);
         return true;
       }
       return false;
@@ -17260,9 +18560,10 @@ class FeatureFlagsPoller {
     return this.flagDefinitionsLoadedAt;
   }
   getPollingInterval() {
+    const interval = this.pollingInterval ?? 30000;
     if (!this.shouldBeginExponentialBackoff)
-      return this.pollingInterval;
-    return Math.min(SIXTY_SECONDS, this.pollingInterval * 2 ** this.backOffCount);
+      return interval;
+    return Math.min(SIXTY_SECONDS, interval * 2 ** this.backOffCount);
   }
   beginBackoff() {
     this.shouldBeginExponentialBackoff = true;
@@ -17280,6 +18581,8 @@ class FeatureFlagsPoller {
       this.poller = undefined;
     }
     try {
+      if (this.cacheProvider && !this.personalApiKey)
+        return void await this.loadFromCache("Loaded flags from cache (cache-only reader)");
       let shouldFetch = true;
       if (this.cacheProvider)
         try {
@@ -17314,6 +18617,7 @@ class FeatureFlagsPoller {
           this.filteredOutFlagKeys = new Set;
           this.groupTypeMapping = {};
           this.cohorts = {};
+          this.propertyMatchingVersion = undefined;
           this.onMinimalFlagCalledEvents?.(false);
           return;
         case 403:
@@ -17327,11 +18631,17 @@ class FeatureFlagsPoller {
           if (!("flags" in responseJson))
             return void this.onError?.(new Error(`Invalid response when getting feature flags: ${JSON.stringify(responseJson)}`));
           this.flagsEtag = res.headers?.get("ETag") ?? undefined;
+          const groupTypeMapping = responseJson.group_type_mapping || {};
+          const minimalFlagCalledEvents = responseJson.minimal_flag_called_events === true;
           const flagData = {
             flags: responseJson.flags ?? [],
-            groupTypeMapping: responseJson.group_type_mapping || {},
+            group_type_mapping: groupTypeMapping,
             cohorts: responseJson.cohorts || {},
-            minimalFlagCalledEvents: responseJson.minimal_flag_called_events === true
+            minimal_flag_called_events: minimalFlagCalledEvents,
+            property_matching_version: responseJson.property_matching_version,
+            propertyMatchingVersion: responseJson.property_matching_version,
+            groupTypeMapping,
+            minimalFlagCalledEvents
           };
           this.updateFlagState(flagData);
           this.flagDefinitionsLoadedAt = Date.now();
@@ -17343,7 +18653,7 @@ class FeatureFlagsPoller {
               this.onError?.(new Error(`Failed to store in cache: ${err}`));
             }
           this.onLoad?.(this.featureFlags.length);
-          this.warnAboutExperienceContinuityFlags(this.featureFlags);
+          this.warnAboutUnresolvableFlags(this.featureFlags);
           break;
         }
         default:
@@ -17353,7 +18663,7 @@ class FeatureFlagsPoller {
       if (err instanceof ClientError)
         this.onError?.(err);
     } finally {
-      if (!this.pollerStopped)
+      if (!this.pollerStopped && this.pollingInterval !== null)
         this.poller = setTimeout(() => this.loadFeatureFlags(true), this.getPollingInterval());
     }
   }
@@ -17371,6 +18681,8 @@ class FeatureFlagsPoller {
     };
   }
   async _requestFeatureFlagDefinitions() {
+    if (!this.personalApiKey)
+      throw new ClientError("A secretKey or personalApiKey is required to fetch feature flag definitions from PostHog.");
     const url = `${this.host}/flags/definitions?token=${this.projectApiKey}&send_cohorts`;
     const options = this.getPersonalApiKeyRequestOptions("GET", this.flagsEtag);
     let abortTimeout = null;
@@ -17429,33 +18741,77 @@ class FeatureFlagsPoller {
       }
   }
 }
-function matchProperty(property, propertyValues, warnFunction) {
+function getDefinitionUnresolvedReason(flag, definitions) {
+  if (!flag.active)
+    return;
+  if (flag.ensure_experience_continuity)
+    return "experience_continuity";
+  const flagFilters = flag.filters || {};
+  const aggregation = flagFilters.aggregation_group_type_index;
+  if (aggregation != null && !definitions.groupTypeMapping[String(aggregation)])
+    return "unsupported_definition";
+  const usesUnsupportedProperty = (flagFilters.groups || []).some((condition) => (condition.properties || []).some((property) => isUnsupportedProperty(property, definitions, new Set)));
+  return usesUnsupportedProperty ? "unsupported_definition" : undefined;
+}
+function isUnsupportedProperty(property, definitions, visitedCohortIds) {
+  if (property.type === "flag") {
+    const dependencyChain = property.dependency_chain;
+    if (!Array.isArray(dependencyChain) || dependencyChain.length === 0)
+      return true;
+    return dependencyChain.some((key) => !definitions.featureFlagsByKey[key] && !definitions.filteredOutFlagKeys.has(key));
+  }
+  if (property.type !== "cohort")
+    try {
+      assertFeatureFlagFilterSupported(property);
+      return false;
+    } catch (e) {
+      if (e instanceof InconclusiveMatchError)
+        return true;
+      throw e;
+    }
+  const cohortId = String(property.value);
+  if (!(cohortId in definitions.cohorts))
+    return true;
+  if (visitedCohortIds.has(cohortId))
+    return false;
+  visitedCohortIds.add(cohortId);
+  return isUnsupportedPropertyGroup(definitions.cohorts[cohortId], definitions, visitedCohortIds);
+}
+function isUnsupportedPropertyGroup(group, definitions, visitedCohortIds) {
+  return (group?.values ?? []).some((value) => "values" in value ? isUnsupportedPropertyGroup(value, definitions, visitedCohortIds) : isUnsupportedProperty(value, definitions, visitedCohortIds));
+}
+function matchProperty(property, propertyValues, warnFunction, propertyMatchingVersion) {
   return matchFeatureFlagProperty(property, propertyValues, {
-    warnFunction
+    warnFunction,
+    propertyMatchingVersion
   });
 }
 function checkCohortExists(cohortId, cohortProperties) {
   if (!(cohortId in cohortProperties))
     throw new RequiresServerEvaluation(`cohort ${cohortId} not found in local cohorts - likely a static cohort that requires server evaluation`);
 }
-async function matchCohort(property, propertyValues, cohortProperties, debugMode = false, flagDependencyEvaluator) {
+async function matchCohort(property, propertyValues, cohortProperties, debugMode = false, flagDependencyEvaluator, propertyMatchingVersion) {
   const cohortId = String(property.value);
   checkCohortExists(cohortId, cohortProperties);
   const propertyGroup = cohortProperties[cohortId];
-  return matchPropertyGroup(propertyGroup, propertyValues, cohortProperties, debugMode, flagDependencyEvaluator);
+  const inCohort = await matchPropertyGroup(propertyGroup, propertyValues, cohortProperties, debugMode, flagDependencyEvaluator, propertyMatchingVersion);
+  return property.operator === "not_in" ? !inCohort : inCohort;
 }
-async function matchPropertyGroup(propertyGroup, propertyValues, cohortProperties, debugMode = false, flagDependencyEvaluator) {
-  if (!propertyGroup)
+async function matchPropertyGroup(propertyGroup, propertyValues, cohortProperties, debugMode = false, flagDependencyEvaluator, propertyMatchingVersion) {
+  if (!propertyGroup || Object.keys(propertyGroup).length === 0)
     return true;
-  const propertyGroupType = propertyGroup.type;
+  const propertyGroupType = propertyGroup.type === "property" ? "AND" : propertyGroup.type;
+  if (propertyGroupType !== "AND" && propertyGroupType !== "OR")
+    throw new RequiresServerEvaluation(`Unsupported cohort property group type: ${propertyGroup.type}`);
   const properties = propertyGroup.values;
   if (!properties || properties.length === 0)
-    return true;
-  let errorMatchingLocally = false;
+    return propertyGroupType === "AND";
+  let inconclusiveReason;
+  let regexError;
   if ("values" in properties[0]) {
     for (const prop of properties)
       try {
-        const matches = await matchPropertyGroup(prop, propertyValues, cohortProperties, debugMode, flagDependencyEvaluator);
+        const matches = await matchPropertyGroup(prop, propertyValues, cohortProperties, debugMode, flagDependencyEvaluator, propertyMatchingVersion);
         if (propertyGroupType === "AND") {
           if (!matches)
             return false;
@@ -17467,25 +18823,27 @@ async function matchPropertyGroup(propertyGroup, propertyValues, cohortPropertie
         if (err instanceof InconclusiveMatchError) {
           if (debugMode)
             console.debug(`Failed to compute property ${prop} locally: ${err}`);
-          errorMatchingLocally = true;
+          inconclusiveReason = pickUnresolvedReason(inconclusiveReason, err.reason);
+          if (Symbol.for("posthog.requiresServerRegexEvaluation") in err)
+            regexError = err;
         } else
           throw err;
       }
-    if (errorMatchingLocally)
-      throw new InconclusiveMatchError("Can't match cohort without a given cohort property value");
+    if (inconclusiveReason)
+      throw preserveRegexUncertainty(new InconclusiveMatchError("Can't match cohort without a given cohort property value", inconclusiveReason), regexError);
     return propertyGroupType === "AND";
   }
   for (const prop of properties)
     try {
       let matches;
       if (prop.type === "cohort")
-        matches = await matchCohort(prop, propertyValues, cohortProperties, debugMode, flagDependencyEvaluator);
+        matches = await matchCohort(prop, propertyValues, cohortProperties, debugMode, flagDependencyEvaluator, propertyMatchingVersion);
       else if (prop.type === "flag") {
         if (!flagDependencyEvaluator)
           throw new InconclusiveMatchError(`Flag dependency '${prop.key || "unknown"}' cannot be evaluated without a flag dependency evaluator`);
         matches = await flagDependencyEvaluator(prop);
       } else
-        matches = matchProperty(prop, propertyValues);
+        matches = matchProperty(prop, propertyValues, undefined, propertyMatchingVersion);
       const negation = prop.negation || false;
       if (propertyGroupType === "AND") {
         if (!matches && !negation)
@@ -17504,15 +18862,17 @@ async function matchPropertyGroup(propertyGroup, propertyValues, cohortPropertie
       if (err instanceof InconclusiveMatchError) {
         if (debugMode)
           console.debug(`Failed to compute property ${prop} locally: ${err}`);
-        errorMatchingLocally = true;
+        inconclusiveReason = pickUnresolvedReason(inconclusiveReason, err.reason);
+        if (Symbol.for("posthog.requiresServerRegexEvaluation") in err)
+          regexError = err;
       } else
         throw err;
     }
-  if (errorMatchingLocally)
-    throw new InconclusiveMatchError("can't match cohort without a given cohort property value");
+  if (inconclusiveReason)
+    throw preserveRegexUncertainty(new InconclusiveMatchError("can't match cohort without a given cohort property value", inconclusiveReason), regexError);
   return propertyGroupType === "AND";
 }
-var SIXTY_SECONDS = 60000, ClientError, RequiresServerEvaluation;
+var SIXTY_SECONDS = 60000, ClientError, RequiresServerEvaluation, UNRESOLVED_REASON_PRECEDENCE;
 var init_feature_flags = __esm(() => {
   init_dist();
   ClientError = class ClientError extends Error {
@@ -17525,14 +18885,20 @@ var init_feature_flags = __esm(() => {
     }
   };
   RequiresServerEvaluation = class RequiresServerEvaluation extends Error {
-    constructor(message) {
-      super(message);
+    constructor(message, reason = "unsupported_definition") {
+      super(message), this.reason = reason;
       setCustomErrorPrototype(this, RequiresServerEvaluation);
     }
   };
+  UNRESOLVED_REASON_PRECEDENCE = [
+    "experience_continuity",
+    "unsupported_definition",
+    "unresolved_dependency",
+    "missing_context"
+  ];
 });
 
-// node_modules/.bun/posthog-node@5.52.4/node_modules/posthog-node/dist/extensions/error-tracking/autocapture.mjs
+// node_modules/.bun/posthog-node@5.68.2+fd0131cfa2565288/node_modules/posthog-node/dist/extensions/error-tracking/autocapture.mjs
 function splitNodeOptions(nodeOptions) {
   const args = [];
   let current = "";
@@ -17571,49 +18937,355 @@ function findUnhandledRejectionMode(args) {
 function getUnhandledRejectionMode(execArgv = STARTUP_EXEC_ARGV, nodeOptions = STARTUP_NODE_OPTIONS) {
   return findUnhandledRejectionMode(execArgv) ?? findUnhandledRejectionMode(splitNodeOptions(nodeOptions ?? "")) ?? "throw";
 }
-function captureUncaughtException(captureFn, error, origin) {
-  captureFn(error, {
-    mechanism: {
-      type: origin === "unhandledRejection" ? "onunhandledrejection" : "onuncaughtexception",
-      handled: false
-    }
-  });
+function snapshotAsyncContext() {
+  try {
+    const process2 = globalThis.process;
+    const asyncHooks = process2?.getBuiltinModule?.("node:async_hooks");
+    const snapshot = asyncHooks?.AsyncLocalStorage?.snapshot?.();
+    if (snapshot)
+      return snapshot;
+  } catch {}
+  return (run) => run();
 }
-function makeUncaughtExceptionHandler(captureFn, onFatalFn) {
-  let calledFatalError = false;
-  return Object.assign((error, origin) => {
-    const userProvidedListenersCount = global.process.listeners("uncaughtException").filter((listener) => listener.name !== "domainUncaughtExceptionClear" && listener._posthogErrorHandler !== true).length;
-    captureUncaughtException(captureFn, error, origin);
-    if (!calledFatalError && userProvidedListenersCount === 0) {
-      calledFatalError = true;
-      onFatalFn(error);
-    }
-  }, {
+function isPostHogListener(listener) {
+  return typeof listener == "function" && listener._posthogErrorHandler === true;
+}
+function isWeakKey(value) {
+  return typeof value == "object" && value !== null || typeof value == "function";
+}
+function markListener(listener) {
+  return Object.assign(listener, {
     _posthogErrorHandler: true
   });
 }
-function addUncaughtExceptionListener(captureFn, onFatalFn, mode = STARTUP_UNHANDLED_REJECTION_MODE) {
-  const process2 = globalThis.process;
-  if (!process2)
-    return;
-  if (mode === "strict")
-    return void process2.on("uncaughtExceptionMonitor", (error, origin) => captureUncaughtException(captureFn, error, origin));
-  process2.on("uncaughtException", makeUncaughtExceptionHandler(captureFn, onFatalFn));
+function hasHostUnhandledRejectionListener(process2) {
+  return process2.listeners("unhandledRejection").some((listener) => !isPostHogListener(listener));
 }
-function addUnhandledRejectionListener(captureFn, mode = STARTUP_UNHANDLED_REJECTION_MODE) {
-  const process2 = globalThis.process;
-  if (!process2 || mode === "throw" || mode === "strict" || mode === "warn-with-error-code")
+function isFrameworkControlFlow(reason, depth = 0) {
+  try {
+    if (!isWeakKey(reason))
+      return false;
+    const candidate = reason;
+    if (candidate.$$typeof === REACT_POSTPONE)
+      return true;
+    if (typeof candidate.digest == "string" && CONTROL_FLOW_DIGESTS.has(candidate.digest))
+      return true;
+    return depth < 5 && isFrameworkControlFlow(candidate.cause, depth + 1);
+  } catch {
+    return false;
+  }
+}
+function isAbortError(reason) {
+  try {
+    return isWeakKey(reason) && reason.name === "AbortError";
+  } catch {
+    return false;
+  }
+}
+function isIgnored(exception, origin) {
+  return isFrameworkControlFlow(exception) || origin === "unhandledRejection" && isAbortError(exception);
+}
+function captureTargets(state) {
+  const targets = new Map;
+  for (const client of state.clients) {
+    const chosen = targets.get(client.key);
+    if (!chosen || chosen.getContext() === undefined && client.getContext() !== undefined)
+      targets.set(client.key, client);
+  }
+  for (const [key, client] of state.retired)
+    if (!targets.has(key))
+      targets.set(key, client);
+  return [
+    ...targets.values()
+  ];
+}
+function nextTurn(callback) {
+  if (typeof globalThis.setImmediate == "function")
+    setImmediate(callback);
+  else
+    setTimeout(callback, 0);
+}
+function scheduleTurnReset(state) {
+  if (state.turnResetScheduled)
     return;
-  process2.on("unhandledRejection", (reason) => {
-    captureFn(reason, {
-      mechanism: {
-        type: "onunhandledrejection",
-        handled: false
-      }
+  state.turnResetScheduled = true;
+  nextTurn(() => {
+    nextTurn(() => {
+      state.capturedThisTurn.clear();
+      state.turnResetScheduled = false;
     });
   });
 }
-var UNHANDLED_REJECTION_OPTION_NAMES, UNHANDLED_REJECTION_MODES, STARTUP_EXEC_ARGV, STARTUP_NODE_OPTIONS, STARTUP_UNHANDLED_REJECTION_MODE;
+function recordCapture(state, exception, key, source) {
+  const captured = state.capturedThisTurn.get(exception) ?? new Map;
+  if (!captured.has(key))
+    captured.set(key, source);
+  state.capturedThisTurn.set(exception, captured);
+  scheduleTurnReset(state);
+}
+function wasCapturedThisTurn(state, exception) {
+  const captured = state.capturedThisTurn.get(exception);
+  return captured !== undefined && captureTargets(state).every((client) => captured.has(client.key));
+}
+function dispatch(state, exception, hint, skipKeys) {
+  const captured = state.capturedThisTurn.get(exception);
+  const owners = [];
+  for (const client of captureTargets(state))
+    if (!(captured?.has(client.key) || skipKeys?.has(client.key))) {
+      recordCapture(state, exception, client.key, "autocapture");
+      client.capture(exception, hint);
+      owners.push(client);
+    }
+  return owners;
+}
+function captureDeferred(state, deferred) {
+  if (state.deferred.get(deferred.exception) !== deferred)
+    return [];
+  state.deferred.delete(deferred.exception);
+  return deferred.runInContext(() => dispatch(state, deferred.exception, deferred.hint, deferred.skipKeys));
+}
+function deferCapture(state, exception, hint) {
+  if (wasCapturedThisTurn(state, exception) || state.deferred.has(exception))
+    return;
+  const deferred = {
+    exception,
+    hint,
+    skipKeys: new Set(state.capturedThisTurn.get(exception)?.keys()),
+    runInContext: snapshotAsyncContext()
+  };
+  state.deferred.set(exception, deferred);
+  nextTurn(() => captureDeferred(state, deferred));
+}
+async function exitAfterFatalError(state, error) {
+  try {
+    console.error(error);
+  } catch {}
+  capturePendingExceptions();
+  const clients = new Set([
+    ...state.clients,
+    ...state.retired.values()
+  ]);
+  await Promise.all([
+    ...clients
+  ].map((client) => client.shutdown().catch(() => {
+    return;
+  })));
+  globalThis.process.exit(1);
+}
+function captureUncaughtException(state, error, origin, fatal) {
+  const hint = origin === "unhandledRejection" ? UNHANDLED_REJECTION_HINT : UNCAUGHT_EXCEPTION_HINT;
+  if (!fatal) {
+    if (!isIgnored(error, origin))
+      deferCapture(state, error, hint);
+    return;
+  }
+  const deferred = state.deferred.get(error);
+  if (deferred)
+    captureDeferred(state, deferred);
+  else
+    dispatch(state, error, hint);
+}
+function makeUncaughtExceptionHandler(state) {
+  return markListener((error, origin) => {
+    const process2 = globalThis.process;
+    const userProvidedListenersCount = process2.listeners("uncaughtException").filter((listener) => listener.name !== "domainUncaughtExceptionClear" && !isPostHogListener(listener)).length;
+    const fatal = userProvidedListenersCount === 0;
+    captureUncaughtException(state, error, origin, fatal);
+    if (fatal && !state.calledFatalError) {
+      state.calledFatalError = true;
+      exitAfterFatalError(state, error);
+    }
+  });
+}
+function describeReason(reason) {
+  try {
+    return String(reason);
+  } catch {
+    return typeof reason;
+  }
+}
+function toUnhandledRejectionError(reason) {
+  if (reason instanceof Error)
+    return reason;
+  const error = new Error(`This error originated either by throwing inside of an async function without a catch block, or by rejecting a promise which was not handled with .catch(). The promise rejected with the reason "${describeReason(reason)}".`);
+  return Object.assign(error, {
+    name: "UnhandledPromiseRejection",
+    code: "ERR_UNHANDLED_REJECTION"
+  });
+}
+function applyDefaultRejectionHandling(state, reason) {
+  const process2 = globalThis.process;
+  if (state.mode === "warn-with-error-code") {
+    process2.emitWarning(`Unhandled promise rejection: ${describeReason(reason)}`, "UnhandledPromiseRejectionWarning");
+    process2.exitCode = 1;
+    if (!isIgnored(reason, "unhandledRejection"))
+      dispatch(state, reason, UNHANDLED_REJECTION_HINT);
+    return;
+  }
+  if (process2.versions?.bun) {
+    process2.exitCode = 1;
+    dispatch(state, reason, UNHANDLED_REJECTION_HINT);
+    if (!state.calledFatalError) {
+      state.calledFatalError = true;
+      exitAfterFatalError(state, reason);
+    }
+    return;
+  }
+  const escalated = toUnhandledRejectionError(reason);
+  const emit = process2.emit;
+  emit.call(process2, "uncaughtExceptionMonitor", escalated, "unhandledRejection");
+  emit.call(process2, "uncaughtException", escalated, "unhandledRejection");
+}
+function makeUnhandledRejectionHandler(state, replacesDefaultHandling, isInstalled) {
+  return markListener((reason) => {
+    if (replacesDefaultHandling && !hasHostUnhandledRejectionListener(globalThis.process) && isInstalled())
+      return void applyDefaultRejectionHandling(state, reason);
+    if (!isIgnored(reason, "unhandledRejection"))
+      deferCapture(state, reason, UNHANDLED_REJECTION_HINT);
+  });
+}
+function joinHostRejectionQueue(listener) {
+  const process2 = globalThis.process;
+  if (!posthogGlobal[NEXT_REJECTION_FILTER] || typeof process2.rawListeners != "function")
+    return;
+  if (!process2.rawListeners("unhandledRejection").includes(listener))
+    return;
+  const removeListener = Object.getPrototypeOf(process2).removeListener;
+  removeListener.call(process2, "unhandledRejection", listener);
+  if (!process2.listeners("unhandledRejection").includes(listener))
+    process2.prependListener("unhandledRejection", listener);
+}
+function installListeners(state) {
+  const process2 = globalThis.process;
+  const removals = [];
+  const listen = (event, listener) => {
+    process2.on(event, listener);
+    removals.push(() => process2.removeListener(event, listener));
+  };
+  const remove = () => removals.forEach((removal) => removal());
+  if (state.mode === "strict") {
+    const monitor = (error, origin) => captureUncaughtException(state, error, origin, true);
+    listen("uncaughtExceptionMonitor", monitor);
+    return {
+      remove,
+      areInstalled: () => process2.listeners("uncaughtExceptionMonitor").includes(monitor)
+    };
+  }
+  const uncaughtExceptionHandler = makeUncaughtExceptionHandler(state);
+  listen("uncaughtException", uncaughtExceptionHandler);
+  const replacesDefaultHandling = state.mode === "throw" || state.mode === "warn-with-error-code";
+  const followsHostListeners = replacesDefaultHandling && !process2.versions?.bun;
+  const isInstalled = () => process2.listeners("unhandledRejection").includes(listener);
+  const listener = makeUnhandledRejectionHandler(state, replacesDefaultHandling, isInstalled);
+  const keepFirst = () => {
+    const raw = typeof process2.rawListeners == "function" ? process2.rawListeners("unhandledRejection") : [];
+    if (raw.includes(listener) && raw[0] !== listener) {
+      process2.removeListener("unhandledRejection", listener);
+      process2.prependListener("unhandledRejection", listener);
+    }
+  };
+  listen("newListener", markListener((event, added) => {
+    if (isPostHogListener(added))
+      return;
+    if (event === "unhandledRejection") {
+      if (!isInstalled())
+        process2.prependListener("unhandledRejection", listener);
+      queueMicrotask(() => {
+        keepFirst();
+        joinHostRejectionQueue(listener);
+      });
+    } else if (event === NEXT_LISTENER_EVENT)
+      queueMicrotask(() => {
+        if (!isInstalled())
+          process2.prependListener("unhandledRejection", listener);
+      });
+  }));
+  if (followsHostListeners) {
+    listen("removeListener", markListener((event) => {
+      if (event === "unhandledRejection" && isInstalled() && !hasHostUnhandledRejectionListener(process2))
+        process2.removeListener("unhandledRejection", listener);
+    }));
+    if (hasHostUnhandledRejectionListener(process2))
+      process2.prependListener("unhandledRejection", listener);
+  } else
+    process2.prependListener("unhandledRejection", listener);
+  joinHostRejectionQueue(listener);
+  removals.push(() => {
+    process2.removeListener("unhandledRejection", listener);
+    if (typeof process2.rawListeners == "function" && process2.rawListeners("unhandledRejection").includes(listener)) {
+      const removeListener = Object.getPrototypeOf(process2).removeListener;
+      removeListener.call(process2, "unhandledRejection", listener);
+    }
+  });
+  return {
+    remove,
+    areInstalled: () => process2.listeners("uncaughtException").includes(uncaughtExceptionHandler) && (followsHostListeners || isInstalled())
+  };
+}
+function startExceptionAutocapture(client, mode = STARTUP_UNHANDLED_REJECTION_MODE) {
+  if (!globalThis.process?.on)
+    return () => {
+      return;
+    };
+  let state = posthogGlobal[STATE_KEY];
+  if (state) {
+    if (!state.listeners.areInstalled()) {
+      state.listeners.remove();
+      state.listeners = installListeners(state);
+    }
+  } else {
+    const created = {
+      mode,
+      clients: new Set,
+      retired: new Map,
+      capturedThisTurn: new Map,
+      deferred: new Map,
+      turnResetScheduled: false,
+      calledFatalError: false,
+      listeners: {
+        remove: () => {
+          return;
+        },
+        areInstalled: () => true
+      }
+    };
+    created.listeners = installListeners(created);
+    posthogGlobal[STATE_KEY] = created;
+    state = created;
+  }
+  state.clients.add(client);
+  state.retired.delete(client.key);
+  const activeState = state;
+  return () => {
+    if (!activeState.clients.delete(client))
+      return;
+    if (![
+      ...activeState.clients
+    ].some((other) => other.key === client.key))
+      activeState.retired.set(client.key, client);
+  };
+}
+function claimExplicitCapture(error, key) {
+  const state = posthogGlobal[STATE_KEY];
+  if (!state)
+    return true;
+  if (state.capturedThisTurn.get(error)?.get(key) === "autocapture")
+    return false;
+  recordCapture(state, error, key, "app");
+  state.deferred.get(error)?.skipKeys.add(key);
+  return true;
+}
+function capturePendingExceptions() {
+  const owners = new Set;
+  const state = posthogGlobal[STATE_KEY];
+  if (state)
+    for (const deferred of [
+      ...state.deferred.values()
+    ])
+      captureDeferred(state, deferred).forEach((owner) => owners.add(owner));
+  return owners;
+}
+var UNHANDLED_REJECTION_OPTION_NAMES, UNHANDLED_REJECTION_MODES, STARTUP_EXEC_ARGV, STARTUP_NODE_OPTIONS, STARTUP_UNHANDLED_REJECTION_MODE, UNHANDLED_REJECTION_HINT, UNCAUGHT_EXCEPTION_HINT, CONTROL_FLOW_DIGESTS, REACT_POSTPONE, NEXT_REJECTION_FILTER, NEXT_LISTENER_EVENT = "Next.UnhandledRejectionFilter.MacguffinEvent", STATE_KEY, posthogGlobal;
 var init_autocapture = __esm(() => {
   UNHANDLED_REJECTION_OPTION_NAMES = [
     "--unhandled-rejections",
@@ -17631,9 +19303,51 @@ var init_autocapture = __esm(() => {
   ];
   STARTUP_NODE_OPTIONS = globalThis.process?.env?.NODE_OPTIONS;
   STARTUP_UNHANDLED_REJECTION_MODE = getUnhandledRejectionMode();
+  UNHANDLED_REJECTION_HINT = {
+    mechanism: {
+      type: "onunhandledrejection",
+      handled: false
+    }
+  };
+  UNCAUGHT_EXCEPTION_HINT = {
+    mechanism: {
+      type: "onuncaughtexception",
+      handled: false
+    }
+  };
+  CONTROL_FLOW_DIGESTS = new Set([
+    "HANGING_PROMISE_REJECTION",
+    "NEXT_PRERENDER_INTERRUPTED",
+    "DYNAMIC_SERVER_USAGE",
+    "BAILOUT_TO_CLIENT_SIDE_RENDERING"
+  ]);
+  REACT_POSTPONE = Symbol.for("react.postpone");
+  NEXT_REJECTION_FILTER = Symbol.for("next.unhandledRejectionFilter");
+  STATE_KEY = Symbol.for("posthog-node.exception-autocapture.v1");
+  posthogGlobal = globalThis;
 });
 
-// node_modules/.bun/posthog-node@5.52.4/node_modules/posthog-node/dist/extensions/error-tracking/index.mjs
+// node_modules/.bun/posthog-node@5.68.2+fd0131cfa2565288/node_modules/posthog-node/dist/extensions/context/event-context.mjs
+function snapshotEventContext(context) {
+  const snapshot = context ? {
+    ...context,
+    properties: {
+      ...context.properties
+    }
+  } : null;
+  return (event) => Object.assign(event, {
+    [capturedContext]: snapshot
+  });
+}
+function getEventContext(event, fallback) {
+  return capturedContext in event ? event[capturedContext] ?? undefined : fallback;
+}
+var capturedContext;
+var init_event_context = __esm(() => {
+  capturedContext = /* @__PURE__ */ Symbol("capturedContext");
+});
+
+// node_modules/.bun/posthog-node@5.68.2+fd0131cfa2565288/node_modules/posthog-node/dist/extensions/error-tracking/index.mjs
 class error_tracking_ErrorTracking {
   constructor(client, options, _logger) {
     this.client = client;
@@ -17649,7 +19363,8 @@ class error_tracking_ErrorTracking {
   static isPreviouslyCapturedError(x) {
     return isObject2(x) && "__posthog_previously_captured_error" in x && x.__posthog_previously_captured_error === true;
   }
-  static async buildEventMessage(builder, error, hint, distinctId, additionalProperties) {
+  static async buildEventMessage(builder, error, hint, distinctId, additionalProperties, context) {
+    const applyContextSnapshot = snapshotEventContext(context);
     const properties = {
       ...additionalProperties
     };
@@ -17658,7 +19373,7 @@ class error_tracking_ErrorTracking {
     const injectedReleaseId = getInjectedReleaseId();
     if (injectedReleaseId)
       properties.$release_id = injectedReleaseId;
-    return {
+    return applyContextSnapshot({
       event: "$exception",
       distinctId,
       properties: {
@@ -17666,18 +19381,37 @@ class error_tracking_ErrorTracking {
         ...properties
       },
       _originatedFromCaptureException: true
-    };
+    });
+  }
+  get destinationKey() {
+    return `${this.client.apiKey}@${this.client.host}`;
   }
   startAutocaptureIfEnabled() {
     if (this.isEnabled()) {
-      addUncaughtExceptionListener(this.onException.bind(this), this.onFatalError.bind(this));
-      addUnhandledRejectionListener(this.onException.bind(this));
+      this._autocaptureClient = {
+        key: this.destinationKey,
+        capture: (exception, hint) => this.onException(exception, hint),
+        getContext: () => this.client.getContext(),
+        flush: () => this.client.flush(),
+        shutdown: () => this.client.shutdown(SHUTDOWN_TIMEOUT)
+      };
+      this._stopAutocapture = startExceptionAutocapture(this._autocaptureClient);
     }
+  }
+  claimExplicitCapture(error) {
+    return claimExplicitCapture(error, this.destinationKey);
+  }
+  capturePendingExceptions() {
+    for (const owner of capturePendingExceptions())
+      if (owner !== this._autocaptureClient)
+        this.client.addPendingPromise(owner.flush().catch(() => {
+          return;
+        }));
   }
   onException(exception, hint) {
     this.client.addPendingPromise((async () => {
       if (!error_tracking_ErrorTracking.isPreviouslyCapturedError(exception)) {
-        const eventMessage = await error_tracking_ErrorTracking.buildEventMessage(this.client.getErrorPropertiesBuilder(), exception, hint);
+        const eventMessage = await error_tracking_ErrorTracking.buildEventMessage(this.client.getErrorPropertiesBuilder(), exception, hint, undefined, undefined, this.client.getContext());
         const exceptionProperties = eventMessage.properties;
         const exceptionType = exceptionProperties?.$exception_list[0]?.type ?? "Exception";
         const isRateLimited = this._rateLimiter.consumeRateLimit(exceptionType);
@@ -17687,28 +19421,53 @@ class error_tracking_ErrorTracking {
           });
         return this.client._capturePreparedEvent(eventMessage, false);
       }
-    })());
-  }
-  async onFatalError(exception) {
-    console.error(exception);
-    await this.client.shutdown(SHUTDOWN_TIMEOUT);
-    globalThis.process.exit(1);
+    })().catch((error) => {
+      this._logger.error("Failed to capture an exception:", error);
+    }));
   }
   isEnabled() {
     return !this.client.isDisabled && this._exceptionAutocaptureEnabled;
   }
   shutdown() {
     this._rateLimiter.stop();
+    this.capturePendingExceptions();
+    this._stopAutocapture?.();
+    this._stopAutocapture = undefined;
   }
 }
 var SHUTDOWN_TIMEOUT = 2000, error_tracking_default;
 var init_error_tracking2 = __esm(() => {
   init_autocapture();
+  init_event_context();
   init_dist();
   error_tracking_default = error_tracking_ErrorTracking;
 });
 
-// node_modules/.bun/posthog-node@5.52.4/node_modules/posthog-node/dist/storage-memory.mjs
+// node_modules/.bun/posthog-node@5.68.2+fd0131cfa2565288/node_modules/posthog-node/dist/extensions/error-tracking/trace-context.mjs
+async function getActiveTraceProperties() {
+  try {
+    const otelApi = globalThis[OTEL_API_GLOBAL_KEY];
+    const span = otelApi?.context?.active().getValue(SPAN_CONTEXT_KEY);
+    const spanContext = span?.spanContext();
+    const traceId = spanContext?.traceId;
+    const spanId = spanContext?.spanId;
+    if (typeof traceId == "string" && typeof spanId == "string" && TRACE_ID_PATTERN.test(traceId) && SPAN_ID_PATTERN.test(spanId) && !/^0+$/.test(traceId) && !/^0+$/.test(spanId))
+      return {
+        $trace_id: traceId.toLowerCase(),
+        $span_id: spanId.toLowerCase()
+      };
+  } catch {}
+  return {};
+}
+var TRACE_ID_PATTERN, SPAN_ID_PATTERN, OTEL_API_GLOBAL_KEY, SPAN_CONTEXT_KEY;
+var init_trace_context = __esm(() => {
+  TRACE_ID_PATTERN = /^[0-9a-f]{32}$/i;
+  SPAN_ID_PATTERN = /^[0-9a-f]{16}$/i;
+  OTEL_API_GLOBAL_KEY = Symbol.for("opentelemetry.js.api.1");
+  SPAN_CONTEXT_KEY = Symbol.for("OpenTelemetry Context Key SPAN");
+});
+
+// node_modules/.bun/posthog-node@5.68.2+fd0131cfa2565288/node_modules/posthog-node/dist/storage-memory.mjs
 class PostHogMemoryStorage {
   getProperty(key) {
     return this._memoryStorage[key];
@@ -17722,7 +19481,21 @@ class PostHogMemoryStorage {
 }
 var init_storage_memory = () => {};
 
-// node_modules/.bun/posthog-node@5.52.4/node_modules/posthog-node/dist/capture-v1/config.mjs
+// node_modules/.bun/posthog-node@5.68.2+fd0131cfa2565288/node_modules/posthog-node/dist/extensions/context/listeners.mjs
+function notifyContextListeners(client, requestEntry = false) {
+  for (const listener of listeners.get(client) ?? [])
+    try {
+      listener(requestEntry);
+    } catch {}
+}
+var REGISTRY_KEY, registryHolder, listeners;
+var init_listeners = __esm(() => {
+  REGISTRY_KEY = Symbol.for("posthog-node.context-listeners");
+  registryHolder = globalThis;
+  listeners = registryHolder[REGISTRY_KEY] ??= new WeakMap;
+});
+
+// node_modules/.bun/posthog-node@5.68.2+fd0131cfa2565288/node_modules/posthog-node/dist/capture-v1/config.mjs
 function isCaptureMode(value) {
   return value === "v0" || value === "v1";
 }
@@ -17732,14 +19505,14 @@ function resolveCaptureMode() {
 }
 var init_config4 = () => {};
 
-// node_modules/.bun/posthog-node@5.52.4/node_modules/posthog-node/dist/capture-v1/routing.mjs
+// node_modules/.bun/posthog-node@5.68.2+fd0131cfa2565288/node_modules/posthog-node/dist/capture-v1/routing.mjs
 function isLegacyOnlyEvent(message) {
   return typeof message.event == "string" && message.event.startsWith(AI_EVENT_PREFIX);
 }
 var AI_EVENT_PREFIX = "$ai_", ANALYTICS_ROUTE = "analytics", AI_ROUTE = "ai";
 var init_routing = () => {};
 
-// node_modules/.bun/posthog-node@5.52.4/node_modules/posthog-node/dist/capture-v1/errors.mjs
+// node_modules/.bun/posthog-node@5.68.2+fd0131cfa2565288/node_modules/posthog-node/dist/capture-v1/errors.mjs
 var CaptureV1Error;
 var init_errors3 = __esm(() => {
   CaptureV1Error = class CaptureV1Error extends Error {
@@ -17759,7 +19532,7 @@ var init_errors3 = __esm(() => {
   };
 });
 
-// node_modules/.bun/posthog-node@5.52.4/node_modules/posthog-node/dist/capture-v1/transform.mjs
+// node_modules/.bun/posthog-node@5.68.2+fd0131cfa2565288/node_modules/posthog-node/dist/capture-v1/transform.mjs
 function coerceBool(value) {
   if (typeof value == "boolean")
     return value;
@@ -17877,7 +19650,7 @@ var init_transform = __esm(() => {
   ];
 });
 
-// node_modules/.bun/posthog-node@5.52.4/node_modules/posthog-node/dist/capture-v1/sender.mjs
+// node_modules/.bun/posthog-node@5.68.2+fd0131cfa2565288/node_modules/posthog-node/dist/capture-v1/sender.mjs
 class V1CaptureSender {
   constructor(config, hooks) {
     this.config = config;
@@ -18125,7 +19898,9 @@ var init_sender = __esm(() => {
   init_errors3();
   init_transform();
   RETRYABLE_STATUSES = new Set([
+    404,
     408,
+    429,
     500,
     502,
     503,
@@ -18133,11 +19908,11 @@ var init_sender = __esm(() => {
   ]);
 });
 
-// node_modules/.bun/posthog-node@5.52.4/node_modules/posthog-node/dist/ai-capture/routing.mjs
+// node_modules/.bun/posthog-node@5.68.2+fd0131cfa2565288/node_modules/posthog-node/dist/ai-capture/routing.mjs
 var AI_CAPTURE_ROUTE = "ai-capture", AI_CAPTURE_ENDPOINT_PATH = "/i/v0/ai/batch/", AI_MAX_EVENT_BYTES = 8388608, AI_BATCH_TARGET_BYTES = 5242880;
 var init_routing2 = () => {};
 
-// node_modules/.bun/posthog-node@5.52.4/node_modules/posthog-node/dist/ai-capture/batching.mjs
+// node_modules/.bun/posthog-node@5.68.2+fd0131cfa2565288/node_modules/posthog-node/dist/ai-capture/batching.mjs
 function eventByteSize(message) {
   return encoder.encode(safeJsonStringify(message)).length;
 }
@@ -18179,7 +19954,541 @@ var init_batching = __esm(() => {
   encoder = new TextEncoder;
 });
 
-// node_modules/.bun/posthog-node@5.52.4/node_modules/posthog-node/dist/client.mjs
+// node_modules/.bun/posthog-node@5.68.2+fd0131cfa2565288/node_modules/posthog-node/dist/emails/errors.mjs
+function emailErrorName(status, code) {
+  if (code === "missing_secret_key" || status === 401)
+    return "missing_api_key";
+  if (status === undefined) {
+    if (code === "network_error")
+      return "service_unavailable";
+    return code.startsWith("invalid_") ? "validation_error" : "application_error";
+  }
+  switch (status) {
+    case 400:
+      return "validation_error";
+    case 403:
+      return "invalid_permission";
+    case 404:
+      return "not_found";
+    case 409:
+      return code === "template_outdated" ? "validation_error" : "concurrent_idempotent_requests";
+    case 422:
+      return code === "idempotency_key_reused" ? "invalid_idempotent_request" : "validation_error";
+    case 429:
+      return code === "quota_limited" ? "monthly_quota_exceeded" : "rate_limit_exceeded";
+    case 503:
+      return "service_unavailable";
+    default:
+      return "application_error";
+  }
+}
+var EmailError;
+var init_errors4 = __esm(() => {
+  EmailError = class EmailError extends Error {
+    constructor(params) {
+      super(params.message, params.cause === undefined ? undefined : {
+        cause: params.cause
+      });
+      this.name = emailErrorName(params.statusCode, params.code);
+      this.code = params.code;
+      this.statusCode = params.statusCode;
+      this.why = params.why;
+      this.fix = params.fix;
+      this.docsUrl = params.docsUrl;
+      this.field = params.field;
+      this.retryAfterMs = params.retryAfterMs;
+    }
+  };
+});
+
+// node_modules/.bun/posthog-node@5.68.2+fd0131cfa2565288/node_modules/posthog-node/dist/emails/emails.mjs
+class EmailSender {
+  constructor(config, hooks) {
+    this.inFlight = new Set;
+    this.config = config;
+    this.hooks = hooks;
+  }
+  send(options, ...unexpected) {
+    return this.track(this.sendUntracked(options, unexpected));
+  }
+  get(id) {
+    return this.track(this.getUntracked(id));
+  }
+  track(pending) {
+    this.inFlight.add(pending);
+    pending.finally(() => this.inFlight.delete(pending));
+    return pending;
+  }
+  async drain() {
+    while (this.inFlight.size > 0)
+      await Promise.all(this.inFlight);
+  }
+  async sendUntracked(options, unexpected) {
+    try {
+      refuseSecondArgument(unexpected);
+      const prepared = prepareSend(options, this.config.maxRetries);
+      const { appHost, secretKey } = this.connect("no email was sent", "Sending email needs secretKey, a project secret API key with the transactional_email:write scope.");
+      const headers = this.headers(secretKey, {
+        "Content-Type": "application/json",
+        "Idempotency-Key": prepared.idempotencyKey
+      });
+      const result = await this.withRetries(prepared.maxRetries, async () => parseSendReply(await this.request(appHost + prepared.path, "POST", headers, prepared.body)));
+      for (const warning of result.warnings)
+        this.hooks.logger.warn(`PostHog email warning ${warning.code}: ${warning.message}`);
+      return {
+        data: result,
+        error: null
+      };
+    } catch (error) {
+      return {
+        data: null,
+        error: asEmailError(error, "Sending the email failed unexpectedly.")
+      };
+    }
+  }
+  async getUntracked(id) {
+    try {
+      if (typeof id != "string" || !UUID_PATTERN.test(id))
+        throw invalid("invalid_message_id", "id must be the message ID that send() returned.", "id");
+      const { appHost, secretKey } = this.connect("no email status was read", "Reading an email status needs secretKey, a project secret API key with the transactional_email:read or transactional_email:write scope.");
+      const url = appHost + STATUS_PATH.replace("{messageId}", id.toLowerCase());
+      const headers = this.headers(secretKey, {});
+      const status = await this.withRetries(this.config.maxRetries, async () => parseStatusReply(await this.request(url, "GET", headers)));
+      return {
+        data: status,
+        error: null
+      };
+    } catch (error) {
+      return {
+        data: null,
+        error: asEmailError(error, "Reading the email status failed unexpectedly.")
+      };
+    }
+  }
+  connect(nothingDone, missingSecretKey) {
+    if (this.hooks.isDisabled())
+      throw new EmailError({
+        code: "client_disabled",
+        message: `The PostHog client is disabled, so ${nothingDone}.`
+      });
+    if (this.hooks.isClosed())
+      throw new EmailError({
+        code: "client_closed",
+        message: `The PostHog client is shut down, so ${nothingDone}.`
+      });
+    const appHost = resolveAppHost(this.config.host, this.config.appHost);
+    if (!appHost)
+      throw new EmailError({
+        code: "missing_app_host",
+        message: "The client's host is not PostHog Cloud, so the client can't tell where to send email. Set appHost to your PostHog app host on the client."
+      });
+    const secretKey = this.config.secretKey?.trim();
+    if (!secretKey)
+      throw new EmailError({
+        code: "missing_secret_key",
+        message: missingSecretKey
+      });
+    return {
+      appHost,
+      secretKey
+    };
+  }
+  headers(secretKey, extra) {
+    const headers = {
+      Authorization: `Bearer ${secretKey}`,
+      Accept: "application/json",
+      ...extra
+    };
+    if (this.hooks.userAgent)
+      headers["User-Agent"] = this.hooks.userAgent;
+    if (this.config.migratedFrom)
+      headers["X-PostHog-Migrated-From"] = this.config.migratedFrom;
+    return headers;
+  }
+  async withRetries(maxRetries, attemptOnce) {
+    for (let attempt = 0;; attempt++) {
+      let error;
+      try {
+        return await attemptOnce();
+      } catch (caught) {
+        error = caught instanceof EmailError ? caught : new EmailError({
+          code: "network_error",
+          message: "The request to PostHog failed.",
+          cause: caught
+        });
+      }
+      const delayMs = retryDelayMs(error, attempt, maxRetries);
+      if (delayMs === undefined)
+        throw error;
+      await new Promise((resolve) => setTimeout(resolve, delayMs));
+    }
+  }
+  async request(url, method, headers, body) {
+    const controller = new AbortController;
+    const timeoutMs = this.config.requestTimeoutMs;
+    let timer;
+    const deadline = new Promise((_resolve, reject) => {
+      timer = setTimeout(() => {
+        const timeoutError = new Error(`Email request timed out after ${timeoutMs}ms`);
+        timeoutError.name = "AbortError";
+        reject(timeoutError);
+        controller.abort(timeoutError);
+      }, timeoutMs);
+    });
+    const fetchPromise = Promise.resolve().then(() => this.hooks.fetch(url, {
+      method,
+      headers,
+      ...body === undefined ? {} : {
+        body
+      },
+      signal: controller.signal
+    }));
+    fetchPromise.then((lateResponse) => {
+      if (controller.signal.aborted)
+        Promise.resolve(lateResponse.body?.cancel()).catch(() => {});
+    }).catch(() => {});
+    let response;
+    try {
+      response = await Promise.race([
+        fetchPromise,
+        deadline
+      ]);
+      let text;
+      try {
+        text = await Promise.race([
+          response.text(),
+          deadline
+        ]);
+      } catch (error) {
+        if (response.status >= 200 && response.status < 300)
+          throw error;
+        return {
+          status: response.status,
+          payload: null,
+          retryAfterMs: readRetryAfter(response)
+        };
+      }
+      return {
+        status: response.status,
+        payload: parseJson2(text),
+        retryAfterMs: readRetryAfter(response)
+      };
+    } finally {
+      clearTimeout(timer);
+      if (controller.signal.aborted && response)
+        Promise.resolve(response.body?.cancel()).catch(() => {});
+    }
+  }
+}
+function refuseSecondArgument(unexpected) {
+  if (unexpected.some((argument) => argument !== undefined))
+    throw new EmailError({
+      code: "invalid_form",
+      message: "send takes one options object, so no email was sent. Put idempotencyKey and every other option in it."
+    });
+}
+function prepareSend(options, defaultMaxRetries) {
+  const send = options ?? {};
+  const { to, distinctId, idempotencyKey, maxRetries } = send;
+  if (typeof to != "string" || !to.trim())
+    throw invalid("invalid_recipient", "to must be one email address as a nonempty string.", "to");
+  if (distinctId !== undefined && (typeof distinctId != "string" || !distinctId))
+    throw invalid("invalid_distinct_id", "distinctId must be a nonempty string.", "distinctId");
+  const content = contentOf(send, distinctId);
+  if (idempotencyKey !== undefined && (typeof idempotencyKey != "string" || !IDEMPOTENCY_KEY_PATTERN.test(idempotencyKey)))
+    throw invalid("invalid_idempotency_key", "idempotencyKey must be 1 to 255 visible ASCII characters without spaces.", "idempotencyKey");
+  if (maxRetries !== undefined && !isRetryCount(maxRetries))
+    throw invalid("invalid_max_retries", "maxRetries must be a nonnegative integer.", "maxRetries");
+  return {
+    path: SEND_PATH,
+    body: safeJsonStringify({
+      ...content,
+      to
+    }),
+    idempotencyKey: idempotencyKey ?? globalThis.crypto.randomUUID(),
+    maxRetries: isRetryCount(maxRetries) ? maxRetries : defaultMaxRetries
+  };
+}
+function isRetryCount(value) {
+  return typeof value == "number" && Number.isInteger(value) && value >= 0;
+}
+function contentOf(send, distinctId) {
+  if (send.templateId === undefined === (send.templateKey === undefined))
+    throw new EmailError({
+      code: "invalid_form",
+      message: "Send either templateId, or templateKey with subject and html or text."
+    });
+  return send.templateKey === undefined ? templateContent(send, distinctId) : codeContent(send, distinctId);
+}
+function templateContent(send, distinctId) {
+  const { templateId, templateData } = send;
+  if (typeof templateId != "string" || !UUID_PATTERN.test(templateId))
+    throw invalid("invalid_template_id", "templateId must be the template's UUID.", "templateId");
+  if (templateData !== undefined && (typeof templateData != "object" || templateData === null || Array.isArray(templateData)))
+    throw invalid("invalid_template_data", "templateData must be an object.", "templateData");
+  refuseFieldsOutside(send, TEMPLATE_FORM, CODE_FORM);
+  return {
+    template_id: templateId.toLowerCase(),
+    message_data: templateData ?? {},
+    ...distinctId !== undefined && {
+      distinct_id: distinctId
+    }
+  };
+}
+function codeContent(send, distinctId) {
+  const { templateKey, subject, html, text, from, replyTo, captureEngagement } = send;
+  if (typeof templateKey != "string" || !TEMPLATE_KEY_PATTERN.test(templateKey))
+    throw invalid("invalid_template_key", "templateKey can only have letters, digits, hyphens (-) and underscores (_), at most 400.", "templateKey");
+  refuseFieldsOutside(send, CODE_FORM, TEMPLATE_FORM);
+  if (typeof subject != "string")
+    throw invalid("invalid_form", "A send with templateKey needs a subject.", "subject");
+  if (html !== undefined && typeof html != "string")
+    throw invalid("invalid_form", "html must be a string.", "html");
+  if (text !== undefined && typeof text != "string")
+    throw invalid("invalid_form", "text must be a string.", "text");
+  if (html === undefined && text === undefined)
+    throw invalid("invalid_form", "A send with templateKey needs html, text or both.", "html");
+  const sendsReplyTo = replyTo !== undefined && !(Array.isArray(replyTo) && replyTo.length === 0);
+  return {
+    template_key: templateKey,
+    subject,
+    ...html !== undefined && {
+      html
+    },
+    ...text !== undefined && {
+      text
+    },
+    ...from !== undefined && {
+      from
+    },
+    ...sendsReplyTo && {
+      reply_to: typeof replyTo == "string" ? [
+        replyTo
+      ] : replyTo
+    },
+    capture_engagement: captureEngagement ?? true,
+    ...distinctId !== undefined && {
+      distinct_id: distinctId
+    }
+  };
+}
+function refuseFieldsOutside(send, form, otherForm) {
+  const field = Object.entries(send).find(([name, value]) => value !== undefined && !form.fields.has(name))?.[0];
+  if (field === undefined)
+    return;
+  const message = `A send with ${form.name} doesn't take ${field}, so no email was sent.`;
+  if (!otherForm.fields.has(field))
+    throw new EmailError({
+      code: "invalid_form",
+      message,
+      field,
+      fix: `Remove ${field} and send again.`
+    });
+  throw new EmailError({
+    code: "invalid_form",
+    message,
+    field,
+    why: form.why,
+    fix: `Remove ${field}, or ${otherForm.howToSend}.`
+  });
+}
+function fieldSet(...groups) {
+  return new Set(groups.flatMap((group) => Object.keys(group)));
+}
+function invalid(code, message, field) {
+  return new EmailError({
+    code,
+    message,
+    field
+  });
+}
+function resolveAppHost(host, appHost) {
+  const explicit = typeof appHost == "string" ? removeTrailingSlash(appHost.trim()) : "";
+  if (explicit)
+    return CLOUD_APP_HOSTS[explicit] ?? explicit;
+  return CLOUD_APP_HOSTS[removeTrailingSlash(host)];
+}
+function parseJson2(text) {
+  try {
+    return JSON.parse(text);
+  } catch {
+    return null;
+  }
+}
+function readRetryAfter(response) {
+  try {
+    return parseRetryAfterMs(response.headers?.get("retry-after"), Date.now(), Number.MAX_SAFE_INTEGER);
+  } catch {
+    return;
+  }
+}
+function emails_text(value) {
+  return typeof value == "string" && value ? value : undefined;
+}
+function replyFields(payload) {
+  return payload === null || typeof payload != "object" || Array.isArray(payload) ? {} : payload;
+}
+function parseSendReply({ status, payload, retryAfterMs }) {
+  const fields = replyFields(payload);
+  if (status >= 200 && status < 300) {
+    const id = emails_text(fields.message_id);
+    if (!id)
+      throw new EmailError({
+        code: "api_error",
+        message: "PostHog answered without a message ID.",
+        statusCode: status
+      });
+    const warnings = [];
+    if (Array.isArray(fields.warnings)) {
+      for (const warning of fields.warnings)
+        if (warning !== null && typeof warning == "object")
+          warnings.push({
+            code: emails_text(warning.code) ?? "warning",
+            message: emails_text(warning.detail) ?? emails_text(warning.message) ?? "",
+            fix: emails_text(warning.fix)
+          });
+    }
+    return {
+      id,
+      replayed: fields.replayed === true,
+      warnings
+    };
+  }
+  throw replyError(fields, status, retryAfterMs);
+}
+function parseStatusReply({ status, payload, retryAfterMs }) {
+  const fields = replyFields(payload);
+  if (status < 200 || status >= 300)
+    throw replyError(fields, status, retryAfterMs);
+  const id = emails_text(fields.id);
+  const deliveryStatus = emails_text(fields.status);
+  const createdAt = emails_text(fields.created_at);
+  const statusAt = emails_text(fields.status_at);
+  if (!id || !deliveryStatus || !createdAt || !statusAt)
+    throw new EmailError({
+      code: "api_error",
+      message: "PostHog answered without an email status.",
+      statusCode: status
+    });
+  return {
+    id,
+    status: deliveryStatus,
+    createdAt,
+    statusAt,
+    reason: emails_text(fields.reason) ?? null
+  };
+}
+function replyError(fields, status, retryAfterMs) {
+  return new EmailError({
+    code: emails_text(fields.code) ?? "api_error",
+    message: emails_text(fields.detail) ?? `PostHog answered HTTP ${status}.`,
+    statusCode: status,
+    why: emails_text(fields.why),
+    fix: emails_text(fields.fix),
+    docsUrl: emails_text(fields.docs_url),
+    field: emails_text(fields.attr),
+    retryAfterMs
+  });
+}
+function asEmailError(error, message) {
+  return error instanceof EmailError ? error : new EmailError({
+    code: "unexpected_error",
+    message,
+    cause: error
+  });
+}
+function isRetryable(error) {
+  if (error.statusCode === undefined)
+    return error.code === "network_error";
+  if (error.statusCode === 409)
+    return error.code === "idempotency_key_in_flight";
+  if (error.statusCode === 429)
+    return error.code !== "quota_limited";
+  return error.statusCode === 503;
+}
+function retryDelayMs(error, attempt, maxRetries) {
+  if (attempt >= maxRetries || !isRetryable(error))
+    return;
+  if (error.retryAfterMs !== undefined && error.retryAfterMs > MAX_RETRY_DELAY_MS)
+    return;
+  const backoffMs = Math.min(MAX_RETRY_DELAY_MS, 1000 * 2 ** attempt * (0.8 + 0.4 * Math.random()));
+  return Math.max(backoffMs, error.retryAfterMs ?? 0);
+}
+var SEND_PATH = "/api/projects/@current/messaging/send/email/", STATUS_PATH = "/api/projects/@current/messaging/emails/{messageId}/", US_APP_HOST = "https://us.posthog.com", EU_APP_HOST = "https://eu.posthog.com", CLOUD_APP_HOSTS, MAX_RETRY_DELAY_MS = 30000, UUID_PATTERN, IDEMPOTENCY_KEY_PATTERN, TEMPLATE_KEY_PATTERN, SHARED_FIELDS, TEMPLATE_FIELDS, CODE_FIELDS, TEMPLATE_FORM, CODE_FORM, DEFAULT_EMAIL_REQUEST_TIMEOUT_MS = 15000, DEFAULT_EMAIL_REQUEST_MAX_RETRIES = 2;
+var init_emails = __esm(() => {
+  init_dist();
+  init_errors4();
+  CLOUD_APP_HOSTS = {
+    "https://us.i.posthog.com": US_APP_HOST,
+    "https://us.posthog.com": US_APP_HOST,
+    "https://app.posthog.com": US_APP_HOST,
+    "https://eu.i.posthog.com": EU_APP_HOST,
+    "https://eu.posthog.com": EU_APP_HOST
+  };
+  UUID_PATTERN = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
+  IDEMPOTENCY_KEY_PATTERN = /^[\x21-\x7e]{1,255}$/;
+  TEMPLATE_KEY_PATTERN = /^[a-zA-Z0-9_-]{1,400}$/;
+  SHARED_FIELDS = {
+    to: true,
+    distinctId: true,
+    idempotencyKey: true,
+    maxRetries: true
+  };
+  TEMPLATE_FIELDS = {
+    templateId: true,
+    templateData: true
+  };
+  CODE_FIELDS = {
+    templateKey: true,
+    subject: true,
+    from: true,
+    replyTo: true,
+    captureEngagement: true,
+    html: true,
+    text: true
+  };
+  TEMPLATE_FORM = {
+    name: "templateId",
+    fields: fieldSet(SHARED_FIELDS, TEMPLATE_FIELDS),
+    why: "A template made in PostHog sets its own sender, subject and content, and follows the project's engagement setting.",
+    howToSend: "send a template made in PostHog with templateId"
+  };
+  CODE_FORM = {
+    name: "templateKey",
+    fields: fieldSet(SHARED_FIELDS, CODE_FIELDS),
+    why: "A send with templateKey takes its content from your code.",
+    howToSend: "send content from your code with templateKey"
+  };
+});
+
+// node_modules/.bun/posthog-node@5.68.2+fd0131cfa2565288/node_modules/posthog-node/dist/logs-config.mjs
+function resolveNodeLogsConfig(config, inherited = {}) {
+  const { rateCap: _rateCap, ...rest } = config ?? {};
+  const rateCapWindowMs = config?.rateCap?.windowMs ?? DEFAULT_RATE_CAP_WINDOW_MS;
+  const requestedMaxLogs = config?.rateCap && "maxLogs" in config.rateCap ? config.rateCap.maxLogs : DEFAULT_MAX_LOGS_PER_INTERVAL;
+  const maxLogsPerInterval = requestedMaxLogs !== undefined && requestedMaxLogs > 0 && rateCapWindowMs > 0 ? requestedMaxLogs : undefined;
+  const maxBatchRecordsPerPost = config?.maxBatchRecordsPerPost;
+  return {
+    ...rest,
+    serviceName: config?.serviceName ?? inherited.serviceName,
+    maxBufferSize: config?.maxBufferSize ?? DEFAULT_MAX_BUFFER_SIZE,
+    flushIntervalMs: config?.flushIntervalMs ?? DEFAULT_FLUSH_INTERVAL_MS3,
+    maxBatchRecordsPerPost: Number.isInteger(maxBatchRecordsPerPost) && maxBatchRecordsPerPost > 0 ? maxBatchRecordsPerPost : DEFAULT_MAX_BATCH_RECORDS_PER_POST,
+    rateCapWindowMs,
+    maxLogsPerInterval,
+    maxQueueSize: maxLogsPerInterval ?? DEFAULT_MAX_LOGS_PER_INTERVAL,
+    backgroundFlushBudgetMs: DEFAULT_BACKGROUND_FLUSH_BUDGET_MS,
+    terminationFlushBudgetMs: DEFAULT_TERMINATION_FLUSH_BUDGET_MS,
+    resourceAttributes: {
+      ...inherited.hostResourceAttributes,
+      ...config?.resourceAttributes
+    }
+  };
+}
+var DEFAULT_FLUSH_INTERVAL_MS3 = 3000, DEFAULT_MAX_BUFFER_SIZE = 100, DEFAULT_MAX_BATCH_RECORDS_PER_POST = 100, DEFAULT_RATE_CAP_WINDOW_MS = 1e4, DEFAULT_MAX_LOGS_PER_INTERVAL = 1e4, DEFAULT_BACKGROUND_FLUSH_BUDGET_MS = 25000, DEFAULT_TERMINATION_FLUSH_BUDGET_MS = 2000;
+var init_logs_config = () => {};
+
+// node_modules/.bun/posthog-node@5.68.2+fd0131cfa2565288/node_modules/posthog-node/dist/client.mjs
 function emitDeprecationWarningOnce(id, message) {
   if (_emittedDeprecations.has(id))
     return;
@@ -18196,6 +20505,12 @@ function normalizePersonalApiKey(value) {
 function normalizeHost(value) {
   const normalizedValue = typeof value == "string" ? value.trim() : "";
   return normalizedValue || DEFAULT_NODE_HOST;
+}
+function positiveNumberOr(value, fallback) {
+  return typeof value == "number" && Number.isFinite(value) && value > 0 ? value : fallback;
+}
+function nonNegativeIntegerOr(value, fallback) {
+  return typeof value == "number" && Number.isFinite(value) && value >= 0 ? Math.floor(value) : fallback;
 }
 function normalizeUnsetPersonProperties(value) {
   const propertyNames = Array.isArray(value) ? value : [
@@ -18222,14 +20537,25 @@ var init_client = __esm(() => {
   init_feature_flag_evaluations();
   init_feature_flags();
   init_error_tracking2();
+  init_trace_context();
   init_storage_memory();
+  init_listeners();
+  init_event_context();
   init_config4();
   init_routing();
   init_sender();
   init_batching();
   init_routing2();
+  init_emails();
+  init_logs_config();
   _emittedDeprecations = new Set;
   PostHogBackendClient = class PostHogBackendClient extends PostHogCoreStateless {
+    get distinctIdHasSentFlagCalls() {
+      return Object.fromEntries(this._distinctIdHasSentFlagCalls);
+    }
+    set distinctIdHasSentFlagCalls(value) {
+      this._distinctIdHasSentFlagCalls = new Map(Object.entries(value ?? {}));
+    }
     constructor(apiKey, options = {}) {
       const normalizedApiKey = normalizeApiKey(apiKey);
       const normalizedOptions = {
@@ -18239,19 +20565,20 @@ var init_client = __esm(() => {
         host: normalizeHost(options.host),
         personalApiKey: normalizePersonalApiKey(options.secretKey ?? options.personalApiKey)
       };
-      super(normalizedApiKey, normalizedOptions), this._memoryStorage = new PostHogMemoryStorage, this._aiCaptureRouteActive = false, this._minimalFlagCalledEvents = false;
+      super(normalizedApiKey, normalizedOptions), this._memoryStorage = new PostHogMemoryStorage, this._isShutdown = false, this._aiCaptureRouteActive = false, this._minimalFlagCalledEvents = false;
       this.options = normalizedOptions;
       this.captureMode = resolveCaptureMode();
       this.enableFullAiCapture = normalizedOptions.enableFullAiCapture === true;
+      this.privacyMode = normalizedOptions.privacyMode === true;
       this.context = this.initializeContext();
-      this.options.featureFlagsPollingInterval = typeof normalizedOptions.featureFlagsPollingInterval == "number" ? Math.max(normalizedOptions.featureFlagsPollingInterval, MINIMUM_POLLING_INTERVAL) : THIRTY_SECONDS;
+      this.options.featureFlagsPollingInterval = typeof normalizedOptions.featureFlagsPollingInterval == "number" ? Math.max(normalizedOptions.featureFlagsPollingInterval, MINIMUM_POLLING_INTERVAL) : normalizedOptions.featureFlagsPollingInterval === null ? null : THIRTY_SECONDS;
       if (typeof normalizedOptions.waitUntilDebounceMs == "number")
         this.options.waitUntilDebounceMs = Math.max(normalizedOptions.waitUntilDebounceMs, 0);
       if (typeof normalizedOptions.waitUntilMaxWaitMs == "number")
         this.options.waitUntilMaxWaitMs = Math.max(normalizedOptions.waitUntilMaxWaitMs, 0);
-      if (!this.disabled && normalizedOptions.personalApiKey) {
-        if (normalizedOptions.personalApiKey.includes("phc_"))
-          throw new Error('Your Personal API key is invalid. These keys are prefixed with "phx_" and can be created in PostHog project settings.');
+      if (!this.disabled && (normalizedOptions.personalApiKey || normalizedOptions.flagDefinitionCacheProvider)) {
+        if (normalizedOptions.personalApiKey?.includes("phc_"))
+          throw new Error('A project API key ("phc_...") was provided as secretKey or personalApiKey. Pass the project API key as the first constructor argument. For local evaluation, set secretKey (or the deprecated personalApiKey alias) to a server-only Project Secret API Key ("phs_...") or Personal API Key ("phx_...") with feature flag read access.');
         const shouldEnableLocalEvaluation = normalizedOptions.enableLocalEvaluation !== false;
         if (shouldEnableLocalEvaluation)
           this.featureFlagsPoller = new FeatureFlagsPoller({
@@ -18277,7 +20604,7 @@ var init_client = __esm(() => {
           });
       }
       this.errorTracking = new error_tracking_default(this, normalizedOptions, this._logger);
-      this.distinctIdHasSentFlagCalls = {};
+      this._distinctIdHasSentFlagCalls = new Map;
       this.maxCacheSize = normalizedOptions.maxCacheSize || MAX_CACHE_SIZE;
     }
     enqueue(type, message, options, explicitRoute) {
@@ -18286,11 +20613,16 @@ var init_client = __esm(() => {
     }
     _flushEventsAndSpans(skipThrottledSpans = false) {
       const events = this.flushWithPendingPromises();
-      if (!this._traces || skipThrottledSpans && this._traces.throttled)
+      const others = [];
+      if (this._traces && !(skipThrottledSpans && this._traces.throttled))
+        others.push(this._traces.flush().catch(() => {}));
+      if (this._logs && !(skipThrottledSpans && this._logs.throttled))
+        others.push(this._logs.flushInBackground());
+      if (others.length === 0)
         return events;
       return allSettled([
         events,
-        this._traces.flush().catch(() => {})
+        ...others
       ]).then(([eventsResult]) => {
         if (eventsResult.status === "rejected")
           throw eventsResult.reason;
@@ -18300,6 +20632,7 @@ var init_client = __esm(() => {
       return this._flushKeepingRuntimeAlive(true);
     }
     async flush() {
+      this.errorTracking.capturePendingExceptions();
       return this._flushKeepingRuntimeAlive(false);
     }
     _flushKeepingRuntimeAlive(skipThrottledSpans) {
@@ -18310,6 +20643,14 @@ var init_client = __esm(() => {
           waitUntil(flushPromise.catch(() => {}));
         } catch {}
       return flushPromise;
+    }
+    _flushMetricsWithinInvocation() {
+      const waitUntil = this.options.waitUntil;
+      if (!waitUntil || !this._metrics)
+        return;
+      try {
+        waitUntil(this._metrics.flushCoalesced().catch(() => {}));
+      } catch {}
     }
     scheduleDebouncedFlush() {
       const waitUntil = this.options.waitUntil;
@@ -18457,6 +20798,80 @@ var init_client = __esm(() => {
       if (!this._metrics)
         this._metrics = new PostHogMetrics(this, resolveMetricsConfig(this.options.metrics), this._logger);
       return this._metrics;
+    }
+    get _logsPipeline() {
+      if (!this._logs) {
+        const config = resolveNodeLogsConfig(this.options.logs, {
+          serviceName: this._resolveServiceName() ?? undefined,
+          hostResourceAttributes: this.hostResourceAttributes()
+        });
+        this._logs = new PostHogLogs(this, config, this._logger, () => this._logContext(), (fn) => fn(), undefined, undefined, () => this.disabled || this.optedOut);
+      }
+      return this._logs;
+    }
+    _logContext() {
+      const context = this.context?.get();
+      return {
+        distinctId: context?.distinctId,
+        sessionId: context?.sessionId
+      };
+    }
+    captureLog(options) {
+      let record = options;
+      if (!options.trace_id && !options.span_id) {
+        const span = this.getActiveSpan();
+        const traceId = span?.traceId;
+        const spanId = span?.spanId;
+        if (traceId && spanId) {
+          const flags = parseInt(span?.traceparent()?.split("-")[3] ?? "", 16);
+          record = {
+            ...options,
+            trace_id: traceId,
+            span_id: spanId,
+            ...options.trace_flags === undefined && !Number.isNaN(flags) && {
+              trace_flags: flags
+            }
+          };
+        }
+      }
+      this._logsPipeline.captureLog(record);
+      this.scheduleDebouncedFlush();
+    }
+    get logger() {
+      if (!this._captureLogger) {
+        const log = (level) => (body, attributes) => this.captureLog({
+          body,
+          level,
+          attributes
+        });
+        this._captureLogger = {
+          trace: log("trace"),
+          debug: log("debug"),
+          info: log("info"),
+          warn: log("warn"),
+          error: log("error"),
+          fatal: log("fatal")
+        };
+      }
+      return this._captureLogger;
+    }
+    get emails() {
+      if (!this._emails)
+        this._emails = new EmailSender({
+          secretKey: this.options.personalApiKey,
+          host: this.host,
+          appHost: this.options.appHost,
+          requestTimeoutMs: positiveNumberOr(this.options.emailRequestTimeoutMs, DEFAULT_EMAIL_REQUEST_TIMEOUT_MS),
+          maxRetries: nonNegativeIntegerOr(this.options.emailRequestMaxRetries, DEFAULT_EMAIL_REQUEST_MAX_RETRIES),
+          migratedFrom: this.options.migratedFrom
+        }, {
+          fetch: (url, fetchOptions) => this.fetch(url, fetchOptions),
+          isDisabled: () => this.disabled,
+          isClosed: () => this._isShutdown,
+          logger: this._logger,
+          userAgent: this.getCustomUserAgent() || undefined
+        });
+      return this._emails;
     }
     initializeSpanContextManager() {
       return new SyncSpanContextManager;
@@ -18674,6 +21089,12 @@ var init_client = __esm(() => {
     isLocalEvaluationReady() {
       return this.featureFlagsPoller?.isLocalEvaluationReady() ?? false;
     }
+    getFeatureFlagEvaluationRuntime(key) {
+      return this.featureFlagsPoller?.getEvaluationRuntimeForFlag(key);
+    }
+    getFeatureFlagKeysByEvaluationRuntime(evaluationRuntime) {
+      return this.featureFlagsPoller?.getFlagKeysByEvaluationRuntime(evaluationRuntime) ?? [];
+    }
     async waitForLocalEvaluationReady(timeoutMs = THIRTY_SECONDS) {
       if (this.isLocalEvaluationReady())
         return true;
@@ -18701,6 +21122,16 @@ var init_client = __esm(() => {
         distinctId: this.context?.get()?.distinctId,
         options: distinctIdOrOptions
       };
+    }
+    async getFeatureFlagDetailsStateless(distinctId, groups = {}, personProperties = {}, groupProperties = {}, disableGeoip, flagKeysToEvaluate) {
+      const details = await super.getFeatureFlagDetailsStateless(distinctId, groups, personProperties, groupProperties, disableGeoip, flagKeysToEvaluate);
+      if (details !== undefined && !isPlainObject3(details.flags)) {
+        const message = "/flags response has a non-object `flags` field, treating it as a failed request";
+        this._logger.warn(`[FEATURE FLAGS] ${message}`);
+        this._events.emit("error", new Error(message));
+        return;
+      }
+      return details;
     }
     async _getFeatureFlagResult(key, distinctId, options = {}, matchValue) {
       if (this.disabled)
@@ -18754,7 +21185,9 @@ var init_client = __esm(() => {
                 key,
                 enabled: value !== false,
                 variant: typeof value == "string" ? value : undefined,
-                payload: localResult.payload ?? undefined
+                payload: localResult.payload ?? undefined,
+                reason: flagReason,
+                reasonCode: flag.active === false ? "flag_disabled" : undefined
               };
             }
           } catch (e) {
@@ -18765,7 +21198,7 @@ var init_client = __esm(() => {
           }
       }
       if (!flagWasLocallyEvaluated && !onlyEvaluateLocally) {
-        const flagsResponse = await super.getFeatureFlagDetailsStateless(evaluationContext.distinctId, evaluationContext.groups, personProperties, groupProperties, disableGeoip, [
+        const flagsResponse = await this.getFeatureFlagDetailsStateless(evaluationContext.distinctId, evaluationContext.groups, personProperties, groupProperties, disableGeoip, [
           key
         ]);
         if (flagsResponse === undefined)
@@ -18798,7 +21231,9 @@ var init_client = __esm(() => {
               key,
               enabled: flagDetail.enabled,
               variant: flagDetail.variant ?? undefined,
-              payload: parsedPayload
+              payload: parsedPayload,
+              reason: flagReason,
+              reasonCode: flagDetail.reason?.code
             };
           }
           if (errors.length > 0)
@@ -18847,7 +21282,7 @@ var init_client = __esm(() => {
       emitDeprecationWarningOnce("getFeatureFlag", "`getFeatureFlag` is deprecated and will be removed in a future major version. Use `posthog.evaluateFlags(distinctId, ...)` and call `flags.getFlag(key)` instead — this consolidates flag evaluation into a single `/flags` request per incoming request.");
       const result = await this._getFeatureFlagResult(key, distinctId, {
         ...options,
-        sendFeatureFlagEvents: options?.sendFeatureFlagEvents ?? this.options.sendFeatureFlagEvent ?? true
+        sendFeatureFlagEvents: this._resolveSendFeatureFlagEvents(options?.sendFeatureFlagEvents)
       });
       if (result === undefined)
         return;
@@ -18873,7 +21308,7 @@ var init_client = __esm(() => {
         return void this._logger.warn("[PostHog] distinctId is required — pass it explicitly or use withContext()");
       return this._getFeatureFlagResult(key, resolvedDistinctId, {
         ...resolvedOptions,
-        sendFeatureFlagEvents: resolvedOptions?.sendFeatureFlagEvents ?? this.options.sendFeatureFlagEvent ?? true
+        sendFeatureFlagEvents: this._resolveSendFeatureFlagEvents(resolvedOptions?.sendFeatureFlagEvents)
       });
     }
     async getRemoteConfigPayload(flagKey) {
@@ -18895,7 +21330,7 @@ var init_client = __esm(() => {
       emitDeprecationWarningOnce("isFeatureEnabled", "`isFeatureEnabled` is deprecated and will be removed in a future major version. Use `posthog.evaluateFlags(distinctId, ...)` and call `flags.isEnabled(key)` instead — this consolidates flag evaluation into a single `/flags` request per incoming request.");
       const result = await this._getFeatureFlagResult(key, distinctId, {
         ...options,
-        sendFeatureFlagEvents: options?.sendFeatureFlagEvents ?? this.options.sendFeatureFlagEvent ?? true
+        sendFeatureFlagEvents: this._resolveSendFeatureFlagEvents(options?.sendFeatureFlagEvents)
       });
       if (result === undefined)
         return;
@@ -19034,7 +21469,7 @@ var init_client = __esm(() => {
       const requestedFlagMissingLocally = requestedFlagKeys !== undefined && Array.from(requestedFlagKeys).some((key) => this.featureFlagsPoller?.featureFlagsByKey[key] === undefined);
       const fallbackToFlags = localResult ? localResult.fallbackToFlags || requestedFlagMissingLocally : true;
       if (fallbackToFlags && !onlyEvaluateLocally) {
-        const details = await super.getFeatureFlagDetailsStateless(evaluationContext.distinctId, evaluationContext.groups, personProperties, groupProperties, disableGeoip, flagKeys);
+        const details = await this.getFeatureFlagDetailsStateless(evaluationContext.distinctId, evaluationContext.groups, personProperties, groupProperties, disableGeoip, flagKeys);
         if (details) {
           this._minimalFlagCalledEvents = details.minimalFlagCalledEvents === true;
           requestId = details.requestId;
@@ -19098,12 +21533,17 @@ var init_client = __esm(() => {
           if (!requestedFlagKeys.has(key))
             delete records[key];
       }
+      const unresolvedFlags = {};
+      for (const [key, reason] of Object.entries(localResult?.unresolved ?? {}))
+        if (!Object.prototype.hasOwnProperty.call(records, key))
+          unresolvedFlags[key] = reason;
       return new FeatureFlagEvaluations({
         host: this._getFeatureFlagEvaluationsHost(),
         distinctId: resolvedDistinctId,
         groups,
         disableGeoip,
         flags: records,
+        unresolvedFlags,
         requestId,
         evaluatedAt,
         flagDefinitionsLoadedAt: this.featureFlagsPoller?.getFlagDefinitionsLoadedAt(),
@@ -19118,16 +21558,18 @@ var init_client = __esm(() => {
       const { distinctId, key, response, groups, disableGeoip, properties } = params;
       const groupSuffix = groups && Object.keys(groups).length > 0 ? `_${JSON.stringify(Object.entries(groups).sort(([a], [b]) => a < b ? -1 : a > b ? 1 : 0))}` : "";
       const featureFlagReportedKey = `${key}_${response}${groupSuffix}`;
-      if (distinctId in this.distinctIdHasSentFlagCalls && this.distinctIdHasSentFlagCalls[distinctId].has(featureFlagReportedKey))
+      const reported = this._distinctIdHasSentFlagCalls.get(distinctId) ?? new Set;
+      this._distinctIdHasSentFlagCalls.delete(distinctId);
+      this._distinctIdHasSentFlagCalls.set(distinctId, reported);
+      if (reported.has(featureFlagReportedKey))
         return;
-      if (Object.keys(this.distinctIdHasSentFlagCalls).length >= this.maxCacheSize)
-        this.distinctIdHasSentFlagCalls = {};
-      if (this.distinctIdHasSentFlagCalls[distinctId] instanceof Set)
-        this.distinctIdHasSentFlagCalls[distinctId].add(featureFlagReportedKey);
-      else
-        this.distinctIdHasSentFlagCalls[distinctId] = new Set([
-          featureFlagReportedKey
-        ]);
+      reported.add(featureFlagReportedKey);
+      while (this._distinctIdHasSentFlagCalls.size > Math.max(this.maxCacheSize, 1)) {
+        const lruDistinctId = this._distinctIdHasSentFlagCalls.keys().next().value;
+        if (lruDistinctId === undefined)
+          break;
+        this._distinctIdHasSentFlagCalls.delete(lruDistinctId);
+      }
       this.capture({
         distinctId,
         event: "$feature_flag_called",
@@ -19136,10 +21578,14 @@ var init_client = __esm(() => {
         disableGeoip
       });
     }
+    _resolveSendFeatureFlagEvents(perCall) {
+      return perCall ?? this.options.sendFeatureFlagEvent ?? true;
+    }
     _getFeatureFlagEvaluationsHost() {
       if (!this._featureFlagEvaluationsHost)
         this._featureFlagEvaluationsHost = {
           captureFlagCalledEventIfNeeded: (params) => this._captureFlagCalledEventIfNeeded(params),
+          resolveSendFeatureFlagEvents: (perRead) => this._resolveSendFeatureFlagEvents(perRead),
           logWarning: (message) => {
             if (this.options.featureFlagsLogWarnings !== false)
               console.warn(`[PostHog] ${message}`);
@@ -19236,16 +21682,27 @@ var init_client = __esm(() => {
     withContext(data, fn, options) {
       if (!this.context)
         return fn();
-      return this.context.run(data, fn, options);
+      return this.context.run(data, () => {
+        notifyContextListeners(this);
+        return fn();
+      }, options);
     }
     getContext() {
       return this.context?.get();
     }
     enterContext(data, options) {
       this.context?.enter(data, options);
+      notifyContextListeners(this);
     }
     async _shutdown(shutdownTimeoutMs) {
       const shutdownDeadlineMs = Date.now() + (shutdownTimeoutMs ?? 30000);
+      this._isShutdown = true;
+      const emailsDrained = this._emails?.drain();
+      const logs = this._logs;
+      const logsDrained = logs ? raceWithTimeout(logs.flush().catch(() => {}), Math.max(0, shutdownDeadlineMs - Date.now())).then(() => {
+        logs.reset();
+        logs.clearQueue();
+      }) : undefined;
       const resolve = this._consumeWaitUntilCycle();
       await this.featureFlagsPoller?.stopPoller(shutdownTimeoutMs);
       this.errorTracking.shutdown();
@@ -19257,10 +21714,14 @@ var init_client = __esm(() => {
         await raceWithTimeout(this._traces.flush().catch(() => {}), Math.max(0, shutdownDeadlineMs - Date.now()));
         this._traces.reset();
       }
+      const remainingMs = Math.max(0, shutdownDeadlineMs - Date.now());
+      const emailsSettled = emailsDrained ? raceWithTimeout(emailsDrained, remainingMs) : undefined;
       try {
-        return await super._shutdown(Math.max(0, shutdownDeadlineMs - Date.now()));
+        return await super._shutdown(remainingMs);
       } finally {
-        this.distinctIdHasSentFlagCalls = {};
+        await emailsSettled;
+        await logsDrained;
+        this._distinctIdHasSentFlagCalls.clear();
         resolve?.();
       }
     }
@@ -19385,11 +21846,11 @@ var init_client = __esm(() => {
       };
     }
     captureException(error, distinctId, additionalProperties, uuid, flags) {
-      if (!error_tracking_default.isPreviouslyCapturedError(error)) {
+      if (!error_tracking_default.isPreviouslyCapturedError(error) && this.errorTracking.claimExplicitCapture(error)) {
         const syntheticException = new Error("PostHog syntheticException");
         this.addPendingPromise(error_tracking_default.buildEventMessage(this.getErrorPropertiesBuilder(), error, {
           syntheticException
-        }, distinctId, additionalProperties).then((msg) => this._capturePreparedEvent({
+        }, distinctId, additionalProperties, this.getContext()).then((msg) => this._capturePreparedEvent({
           ...msg,
           uuid,
           flags
@@ -19397,11 +21858,11 @@ var init_client = __esm(() => {
       }
     }
     async captureExceptionImmediate(error, distinctId, additionalProperties, flags) {
-      if (!error_tracking_default.isPreviouslyCapturedError(error)) {
+      if (!error_tracking_default.isPreviouslyCapturedError(error) && this.errorTracking.claimExplicitCapture(error)) {
         const syntheticException = new Error("PostHog syntheticException");
         return this.addPendingPromise(error_tracking_default.buildEventMessage(this.getErrorPropertiesBuilder(), error, {
           syntheticException
-        }, distinctId, additionalProperties).then((msg) => this.captureImmediate({
+        }, distinctId, additionalProperties, this.getContext()).then((msg) => this.captureImmediate({
           ...msg,
           flags
         })));
@@ -19410,18 +21871,33 @@ var init_client = __esm(() => {
     async prepareEventMessage(props) {
       return this._prepareEventMessage(props);
     }
+    _serviceNameProperties() {
+      const serviceName = this._resolveServiceName();
+      return serviceName ? {
+        service_name: serviceName
+      } : {};
+    }
+    _resolveServiceName() {
+      if (this._serviceName === undefined)
+        this._serviceName = (this.options.traces ? resolveTracesConfig(this.options.traces, this.hostResourceAttributes()).serviceName : undefined) || resolveMetricsConfig(this.options.metrics).serviceName || null;
+      return this._serviceName;
+    }
     async _prepareEventMessage(props, options = {}) {
       const { distinctId, event, properties, groups, flags, sendFeatureFlags, timestamp, disableGeoip, uuid } = props;
-      const contextData = this.context?.get();
+      const contextData = getEventContext(props, this.context?.get());
       const includeContextProperties = options.includeContextProperties ?? true;
       let mergedDistinctId = distinctId || contextData?.distinctId;
       const mergedProperties = includeContextProperties ? {
+        ...this._serviceNameProperties(),
         ...this.props,
         ...contextData?.properties || {},
         ...properties || {}
       } : {
+        ...this._serviceNameProperties(),
         ...properties || {}
       };
+      if (event === "$exception" && !(("$trace_id" in mergedProperties) || ("$span_id" in mergedProperties)))
+        Object.assign(mergedProperties, await getActiveTraceProperties());
       if (!mergedDistinctId) {
         mergedDistinctId = uuidv7();
         mergedProperties.$process_person_profile = false;
@@ -19510,7 +21986,35 @@ var init_client = __esm(() => {
   };
 });
 
-// node_modules/.bun/posthog-node@5.52.4/node_modules/posthog-node/dist/extensions/context/context.mjs
+// node_modules/.bun/posthog-node@5.68.2+fd0131cfa2565288/node_modules/posthog-node/dist/extensions/context/lifetime.mjs
+function inheritContextLifetime(parent, child, signal) {
+  const lifetime = parent && lifetimes.get(parent);
+  if (signal)
+    lifetimes.set(child, {
+      signal,
+      parent: lifetime
+    });
+  else if (lifetime)
+    lifetimes.set(child, lifetime);
+  return child;
+}
+function isContextActive(context) {
+  let lifetime = lifetimes.get(context);
+  while (lifetime) {
+    if (lifetime.signal.aborted)
+      return false;
+    lifetime = lifetime.parent;
+  }
+  return true;
+}
+var REGISTRY_KEY2, registryHolder2, lifetimes;
+var init_lifetime = __esm(() => {
+  REGISTRY_KEY2 = Symbol.for("posthog-node.context-lifetimes");
+  registryHolder2 = globalThis;
+  lifetimes = registryHolder2[REGISTRY_KEY2] ??= new WeakMap;
+});
+
+// node_modules/.bun/posthog-node@5.68.2+fd0131cfa2565288/node_modules/posthog-node/dist/extensions/context/context.mjs
 import { AsyncLocalStorage } from "node:async_hooks";
 
 class PostHogContext {
@@ -19518,7 +22022,8 @@ class PostHogContext {
     this.storage = new AsyncLocalStorage;
   }
   get() {
-    return this.storage.getStore();
+    const context = this.storage.getStore();
+    return context && isContextActive(context) ? context : undefined;
   }
   run(context, fn, options) {
     return this.storage.run(this.resolve(context, options), fn);
@@ -19527,22 +22032,26 @@ class PostHogContext {
     this.storage.enterWith(this.resolve(context, options));
   }
   resolve(context, options) {
+    const current = this.get();
     if (options?.fresh === true)
-      return context;
-    const current = this.get() || {};
-    return {
-      distinctId: context.distinctId ?? current.distinctId,
-      sessionId: context.sessionId ?? current.sessionId,
+      return inheritContextLifetime(undefined, {
+        ...context
+      }, options.signal);
+    return inheritContextLifetime(current, {
+      distinctId: context.distinctId ?? current?.distinctId,
+      sessionId: context.sessionId ?? current?.sessionId,
       properties: {
-        ...current.properties || {},
+        ...current?.properties || {},
         ...context.properties || {}
       }
-    };
+    }, options?.signal);
   }
 }
-var init_context2 = () => {};
+var init_context2 = __esm(() => {
+  init_lifetime();
+});
 
-// node_modules/.bun/posthog-node@5.52.4/node_modules/posthog-node/dist/extensions/context/span-context.node.mjs
+// node_modules/.bun/posthog-node@5.68.2+fd0131cfa2565288/node_modules/posthog-node/dist/extensions/context/span-context.node.mjs
 import { AsyncLocalStorage as AsyncLocalStorage2 } from "node:async_hooks";
 
 class AsyncLocalStorageSpanContextManager {
@@ -19558,7 +22067,7 @@ class AsyncLocalStorageSpanContextManager {
 }
 var init_span_context_node = () => {};
 
-// node_modules/.bun/posthog-node@5.52.4/node_modules/posthog-node/dist/gzip.node.mjs
+// node_modules/.bun/posthog-node@5.68.2+fd0131cfa2565288/node_modules/posthog-node/dist/gzip.node.mjs
 import { gzip } from "node:zlib";
 import { promisify } from "node:util";
 async function gzipCompress2(input, isDebug = true) {
@@ -19576,7 +22085,7 @@ var init_gzip_node = __esm(() => {
   gzipAsync = promisify(gzip);
 });
 
-// node_modules/.bun/posthog-node@5.52.4/node_modules/posthog-node/dist/host-os.node.mjs
+// node_modules/.bun/posthog-node@5.68.2+fd0131cfa2565288/node_modules/posthog-node/dist/host-os.node.mjs
 import { platform, release as release2 } from "node:os";
 function hostOsResourceAttributes() {
   let osName;
@@ -19591,7 +22100,7 @@ var init_host_os_node = __esm(() => {
   init_dist();
 });
 
-// node_modules/.bun/posthog-node@5.52.4/node_modules/posthog-node/dist/extensions/sentry-integration.mjs
+// node_modules/.bun/posthog-node@5.68.2+fd0131cfa2565288/node_modules/posthog-node/dist/extensions/sentry-integration.mjs
 function createEventProcessor(_posthog, { organization, projectId, prefix, severityAllowList = [
   "error"
 ], sendExceptionsToPostHog = true } = {}) {
@@ -19668,31 +22177,57 @@ var init_sentry_integration = __esm(() => {
   };
 });
 
-// node_modules/.bun/posthog-node@5.52.4/node_modules/posthog-node/dist/extensions/tracing-headers.mjs
-var init_tracing_headers2 = () => {};
+// node_modules/.bun/posthog-node@5.68.2+fd0131cfa2565288/node_modules/posthog-node/dist/extensions/tracing-headers.mjs
+var init_tracing_headers2 = __esm(() => {
+  init_dist();
+});
 
-// node_modules/.bun/posthog-node@5.52.4/node_modules/posthog-node/dist/extensions/url-utils.mjs
+// node_modules/.bun/posthog-node@5.68.2+fd0131cfa2565288/node_modules/posthog-node/dist/extensions/url-utils.mjs
 var init_url_utils = __esm(() => {
   init_dist();
 });
 
-// node_modules/.bun/posthog-node@5.52.4/node_modules/posthog-node/dist/extensions/express.mjs
+// node_modules/.bun/posthog-node@5.68.2+fd0131cfa2565288/node_modules/posthog-node/dist/extensions/express.mjs
 var init_express = __esm(() => {
   init_error_tracking2();
   init_tracing_headers2();
   init_url_utils();
+  init_listeners();
 });
 
-// node_modules/.bun/posthog-node@5.52.4/node_modules/posthog-node/dist/exports.mjs
+// node_modules/.bun/posthog-node@5.68.2+fd0131cfa2565288/node_modules/posthog-node/dist/extensions/fetch-request.mjs
+var KNOWN_HTTP_METHODS;
+var init_fetch_request = __esm(() => {
+  init_listeners();
+  init_tracing_headers2();
+  init_url_utils();
+  KNOWN_HTTP_METHODS = new Set([
+    "CONNECT",
+    "DELETE",
+    "GET",
+    "HEAD",
+    "OPTIONS",
+    "PATCH",
+    "POST",
+    "PUT",
+    "QUERY",
+    "TRACE"
+  ]);
+});
+
+// node_modules/.bun/posthog-node@5.68.2+fd0131cfa2565288/node_modules/posthog-node/dist/exports.mjs
 var init_exports = __esm(() => {
   init_sentry_integration();
   init_express();
+  init_fetch_request();
   init_types6();
+  init_listeners();
   init_feature_flag_evaluations();
+  init_errors4();
   init_dist();
 });
 
-// node_modules/.bun/posthog-node@5.52.4/node_modules/posthog-node/dist/entrypoints/index.node.mjs
+// node_modules/.bun/posthog-node@5.68.2+fd0131cfa2565288/node_modules/posthog-node/dist/entrypoints/index.node.mjs
 var PostHog;
 var init_index_node = __esm(() => {
   init_module_node();
@@ -19859,11 +22394,11 @@ function normalizeDeviceId(value, pattern) {
 }
 function parseDarwinPlatformUuid(ioregOutput) {
   const match = /"IOPlatformUUID"\s*=\s*"([^"]+)"/.exec(ioregOutput);
-  return match === null ? undefined : normalizeDeviceId(match[1] ?? "", UUID_PATTERN);
+  return match === null ? undefined : normalizeDeviceId(match[1] ?? "", UUID_PATTERN2);
 }
 function parseWindowsMachineGuid(regOutput) {
   const match = /^\s*MachineGuid\s+REG_\w+\s+(\S+)\s*$/im.exec(regOutput);
-  return match === null ? undefined : normalizeDeviceId(match[1] ?? "", UUID_PATTERN);
+  return match === null ? undefined : normalizeDeviceId(match[1] ?? "", UUID_PATTERN2);
 }
 function readRawDeviceId(deps) {
   const platform = deps.platform ?? process.platform;
@@ -19896,7 +22431,7 @@ function readEnvOverride(env) {
     return { kind: "unset" };
   if (DISABLE_VALUES.has(raw))
     return { kind: "off" };
-  const value = normalizeDeviceId(raw, UUID_PATTERN) ?? normalizeDeviceId(raw, HEX32_PATTERN) ?? normalizeDeviceId(raw, HEX64_PATTERN);
+  const value = normalizeDeviceId(raw, UUID_PATTERN2) ?? normalizeDeviceId(raw, HEX32_PATTERN) ?? normalizeDeviceId(raw, HEX64_PATTERN);
   return value === undefined ? { kind: "unset" } : { kind: "id", value };
 }
 function hashDeviceId(rawId) {
@@ -19919,9 +22454,9 @@ function getTelemetryDeviceHash(deps = {}) {
   }
   return cachedDefault.value;
 }
-var TELEMETRY_DEVICE_ID_ENV = "OMO_TELEMETRY_DEVICE_ID", DEVICE_HASH_DOMAIN = "omo:device:v1\x00", UUID_PATTERN, HEX32_PATTERN, HEX64_PATTERN, DISABLE_VALUES, COMMAND_TIMEOUT_MS = 2000, osReaders, cachedDefault;
+var TELEMETRY_DEVICE_ID_ENV = "OMO_TELEMETRY_DEVICE_ID", DEVICE_HASH_DOMAIN = "omo:device:v1\x00", UUID_PATTERN2, HEX32_PATTERN, HEX64_PATTERN, DISABLE_VALUES, COMMAND_TIMEOUT_MS = 2000, osReaders, cachedDefault;
 var init_device_id = __esm(() => {
-  UUID_PATTERN = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/;
+  UUID_PATTERN2 = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/;
   HEX32_PATTERN = /^[0-9a-f]{32}$/;
   HEX64_PATTERN = /^[0-9a-f]{64}$/;
   DISABLE_VALUES = new Set(["0", "false", "no", "none", "off"]);
@@ -20041,7 +22576,7 @@ var package_default;
 var init_package = __esm(() => {
   package_default = {
     name: "@oh-my-opencode/omo-codex",
-    version: "5.1.182",
+    version: "5.1.184",
     type: "module",
     private: true,
     description: "Codex harness adapter for oh-my-openagent. Vendored Codex plugin namespace (omo) + TypeScript installer + telemetry.",

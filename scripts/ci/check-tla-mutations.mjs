@@ -850,6 +850,49 @@ const faults = {
       "liveness-violation",
     ],
   ],
+  "recall-text-store": [
+    ["  if (lock === (second ? 2 : 1)) return\n", "", "writeEmptiesHeap", "release"],
+    [
+      '  if (oldFile === "published" && oldHolds === revision) return "old"\n',
+      '  if (oldFile === "published") return "old"\n',
+      "answersAreExact",
+      "read",
+    ],
+    [
+      '  if (oldFile === "published" && oldHolds === revision) return "old"\n',
+      '  if (oldFile !== "absent" && oldHolds === revision) return "old"\n',
+      "adoptedFilesAreComplete",
+      "load",
+    ],
+    ['  if (find(revision) !== "heap") return\n', "", "blobWrittenOnce", "publish"],
+    ["  if (!covered) return\n", "", "liveTextKept", "removeOld"],
+  ],
+  "computer-lease-telemetry": [
+    [
+      'export function stop() {\n  if (active === 0) return\n  active = 0\n  lastEnd = "stopped"\n  ended = ended + 1\n  emit()\n}',
+      'export function stop() {\n  if (active === 0 && lastEnd === "expired") {\n    emit()\n    return\n  }\n  if (active === 0) return\n  active = 0\n  lastEnd = "stopped"\n  ended = ended + 1\n  emit()\n}',
+      "exactlyOneObservationPerEndedLease",
+      "stop",
+    ],
+    [
+      'export function expire() {\n  if (active === 0) return\n  active = 0\n  lastEnd = "expired"\n  ended = ended + 1\n  emit()\n}',
+      'export function expire() {\n  if (active === 0) return\n  active = 0\n  lastEnd = "expired"\n  ended = ended + 1\n}',
+      "exactlyOneObservationPerEndedLease",
+      "expire",
+    ],
+    [
+      'export function release() {\n  if (active === 0) return\n  active = 0\n  lastEnd = "released"\n  ended = ended + 1\n  emit()\n}',
+      'export function release() {\n  if (active === 0) {\n    emit()\n    return\n  }\n  active = 0\n  lastEnd = "released"\n  ended = ended + 1\n  emit()\n}',
+      "exactlyOneObservationPerEndedLease",
+      "release",
+    ],
+    [
+      "export function lateEnd() {\n  if (active === 0 || ended === 0 || lateUsed) return\n  lateUsed = true\n}",
+      "export function lateEnd() {\n  if (active === 0 || ended === 0 || lateUsed) return\n  lateUsed = true\n  emit()\n}",
+      "exactlyOneObservationPerEndedLease",
+      "lateEnd",
+    ],
+  ],
 }
 
 const { models } = JSON.parse(readFileSync("specs/tla/manifest.json", "utf8"))

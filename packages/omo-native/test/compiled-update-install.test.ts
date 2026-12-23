@@ -379,7 +379,9 @@ describe("verified standalone binary installation", () => {
       destination: f.destination,
       platform: "linux",
       arch: "x64",
-      fetchReleases: async () => [{ tag_name: "v9.9.10", assets: [{ name: "omo-linux-x64" }] }],
+      channel: "latest",
+      fetchReleases: async () => [],
+      fetchStableVersion: async () => "9.9.10",
       install: (request) => installReleaseBinary({ ...f.options, ...request }),
       args: ["update"],
     })
