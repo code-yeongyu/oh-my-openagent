@@ -172,8 +172,8 @@ function openSession(options) {
   }
   /** Everything the scripted desktop saw, one line per effect. */
   function seen() {
-    const log = readdirSync(runtime).find((name) => name.startsWith("fake-sink-"))
-    return log === undefined ? [] : readFileSync(join(runtime, log), "utf8").split("\n").filter(Boolean)
+    const logs = readdirSync(runtime).filter((name) => name.startsWith("fake-sink-"))
+    return logs.flatMap((log) => readFileSync(join(runtime, log), "utf8").split("\n").filter(Boolean))
   }
   return {
     runtime,
@@ -281,8 +281,8 @@ async function stopTakenBack(extra, isLeft = false) {
   const type = (text) => session.cell("js", `await computer.window("1").type(${JSON.stringify(text)})`)
   try {
     if (isLeft) writeFileSync(mark, "omo-global-stop-v1\n", { mode: 0o600 })
-    // The key is heard with the first call, whose text may still go out. A look sends none.
-    else await session.cell("js", "await computer.displays()")
+    // The key is heard while the first text is on its way, so that one still goes out.
+    else await type("first")
     const held = await type("held")
     const again = await type("again")
     const before = existsSync(mark)
@@ -502,8 +502,14 @@ const scenarios = {
           [`${which}: the agent reads what does`, again.text.includes("with /computer on")],
           [`${which}: /computer on ends it and says so`, on.length === 1 && on[0].includes("that is over now")],
           [`${which}: its mark is gone`, isMarked.before && !isMarked.after],
-          [`${which}: then a text goes out, and nothing did in between`, !after.failed && texts.join() === "after"],
-          [`${which}: the agent asked again for it`, questions.after === questions.before + 1],
+          [
+            `${which}: then a text goes out, and nothing did in between`,
+            !after.failed && texts.join() === (index === 0 ? "first,after" : "after"),
+          ],
+          [
+            `${which}: the user is asked once before it and once after`,
+            questions.before === 1 && questions.after === 2,
+          ],
         ]
       }),
     }
