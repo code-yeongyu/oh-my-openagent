@@ -83,6 +83,14 @@ export function tempGitRepo(): IsolationFixture {
   return { root, repoRoot, homeDir, projectDir }
 }
 
+export function addSubmodule(fixture: IsolationFixture, path: string): void {
+  const source = tempGitRepo().repoRoot
+  run(fixture.repoRoot, ["git", "-c", "protocol.file.allow=always", "submodule", "add", source, path])
+  // A submodule does not take over the setting tempGitRepo gives the repository around it.
+  run(join(fixture.repoRoot, path), ["git", "config", "core.autocrlf", "false"])
+  run(fixture.repoRoot, ["git", "commit", "-m", "submodule"])
+}
+
 export type ChildEdit = { readonly path: string; readonly content: string }
 
 /** A runner whose child actually writes into the cwd it was launched with, which is the only way a

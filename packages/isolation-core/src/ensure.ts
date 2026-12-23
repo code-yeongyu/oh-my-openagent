@@ -5,7 +5,7 @@ import { dirname, join } from "node:path"
 import { IsolationUnavailableError, resolveCandidates, type BackendKind, type IsolationBackend } from "./backend"
 import { chooseBaseDir } from "./base-dir"
 import { markStarted } from "./backend-marker"
-import { writeOwnerMarker, type IsolationOwner } from "./owner"
+import { RETAINED_FILE, writeOwnerMarker, type IsolationOwner } from "./owner"
 import { detachGitDir, scanNestedGitDirs, type NestedGitResult } from "./git/detach-git-dir"
 import { exists, git, gitResult } from "./git/command"
 
@@ -146,9 +146,12 @@ export async function cleanupIsolation(handle: IsolationHandle): Promise<void> {
   await rm(handle.baseDir, { recursive: true, force: true })
 }
 
-export async function retainIsolation(handle: IsolationHandle, reason: string): Promise<string> {
+export async function retainIsolation(
+  handle: Pick<IsolationHandle, "baseDir" | "relocate">,
+  reason: string,
+): Promise<string> {
   const retained = `${handle.baseDir}.retained-${Date.now()}-${randomBytes(6).toString("hex")}`
-  await writeFile(join(handle.baseDir, ".omo-isolation-retained.json"), JSON.stringify({ reason }))
+  await writeFile(join(handle.baseDir, RETAINED_FILE), JSON.stringify({ reason }))
   await relocateSandbox(handle, handle.baseDir, retained)
   return retained
 }
