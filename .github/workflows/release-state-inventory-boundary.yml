@@ -5,6 +5,7 @@ on:
     branches: [dev]
     paths:
       - '.github/scripts/release-state-inventory.sh'
+      - '.github/scripts/release-state-required-checks.graphql'
       - '.github/workflows/refresh-release-state.yml'
       - '.github/workflows/release-state-inventory-boundary.yml'
       - 'script/release-state-*.ts'
@@ -82,6 +83,21 @@ jobs:
           fi
           echo "Live boundary verified: published=$(jq '.published | length' "$inv_dir/snapshot.json"), refs=$(jq '.refs | length' "$inv_dir/snapshot.json"), open=$(jq '.open | length' "$inv_dir/snapshot.json")"
 
+      # The inventory sends this query only while a release-state pull request is open, so prove it on this one (#17615).
+      - name: Read this pull request's required checks with the workflow token
+        if: github.event_name == 'pull_request'
+        env:
+          GH_TOKEN: ${{ github.token }}
+          PR_NUMBER: ${{ github.event.pull_request.number }}
+        run: |
+          set -euo pipefail
+          gh api graphql -F owner="${GITHUB_REPOSITORY%/*}" -F name="${GITHUB_REPOSITORY#*/}" -F number="$PR_NUMBER" \
+            -f query="$(<.github/scripts/release-state-required-checks.graphql)" | jq -e '
+              .data.repository.pullRequest.commits.nodes[0].commit.statusCheckRollup.contexts.nodes
+              | map(select(.__typename == "CheckRun"))
+              | length > 0 and all(.[]; (.isRequired | type) == "boolean" and (.checkSuite.status | type) == "string")
+            ' >/dev/null
+
       - name: Verify injected HTTP 502 recovers through real retry path
         env:
           GH_TOKEN: ${{ github.token }}
@@ -120,6 +136,7 @@ jobs:
           JOB_SUMMARY_DETAILS: |
             - Runs `.github/scripts/release-state-inventory.sh` read-only against live `code-yeongyu/oh-my-openagent`.
             - Cross-checks open release landing PRs and `release/v*-source-state` refs against independent REST API queries.
+            - Reads this pull request's required checks with the query the inventory sends for an open landing.
             - Exercises the real retry path by injecting an HTTP 502 ahead of live `gh`.
           JOB_SUMMARY_NEXT: Inspect the failing step above; every non-transient error must fail red with no partial output.
         run: GITHUB_STEP_SUMMARY="$GITHUB_STEP_SUMMARY" bash .github/scripts/write-job-summary.sh

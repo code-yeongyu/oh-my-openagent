@@ -38,10 +38,12 @@ async function keptLanding() {
   return { ...f, stamp, kept, moveDev, refresh }
 }
 
-const rerun = (name: string): Contexts =>
-  recorded.contexts.map((context) =>
-    context.name === name ? { ...context, status: "IN_PROGRESS", conclusion: null, startedAt: null } : context,
-  )
+// "Re-run failed jobs": the shard runs again, and GitHub keeps the red required check that needs it until it is done.
+const rerun: Contexts = recorded.contexts.map((context) => ({
+  ...context,
+  ...(context.name === "test-linux (remainder-1)" ? { status: "IN_PROGRESS", conclusion: null } : {}),
+  checkSuite: { status: "PENDING" },
+}))
 
 describe.skipIf(POSIX_WORKFLOW_ONLY)("REG-007 real git-repo replay corpus: occurrence 15 (#17615)", () => {
   test("#occ15 (#17743, v5.1.184) required check red on the kept head, dev moves with the fix -> the new landing is pushed and armed", async () => {
@@ -61,10 +63,7 @@ describe.skipIf(POSIX_WORKFLOW_ONLY)("REG-007 real git-repo replay corpus: occur
   })
 
   test.each<[string, Contexts]>([
-    [
-      "the red required checks run again",
-      rerun("test (ubuntu-latest, 2/2)").filter((c) => c.conclusion !== "CANCELLED"),
-    ],
+    ["the failed jobs run again behind the red required check", rerun],
     [
       "only a check that is not required is red",
       recorded.contexts.filter((c) => !c.isRequired || c.conclusion === "SUCCESS"),

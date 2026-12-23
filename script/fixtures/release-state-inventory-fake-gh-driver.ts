@@ -43,6 +43,7 @@ function handleNarrowing(query: string, vars: Record<string, string>, emit: (obj
       status: "COMPLETED",
       conclusion,
       startedAt: "2026-12-22T00:00:00Z",
+      checkSuite: { status: "COMPLETED" },
       isRequired,
     })
     const contexts = vars["cursor"]

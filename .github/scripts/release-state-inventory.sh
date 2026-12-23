@@ -193,11 +193,12 @@ jq -s --arg repo "$GITHUB_REPOSITORY" "$jq_defs"'
 
 # mergeStateStatus is BLOCKED while a check is pending, too, so ask for the required checks themselves (#17615). isRequired
 # needs the pull request's number, which only the snapshot knows.
+required_checks_query="$(<"${BASH_SOURCE[0]%/*}/release-state-required-checks.graphql")"
 check_responses="${#responses[@]}"
 while read -r pr_number; do
   check_cursor=""
   while true; do
-    gql_call "required_checks" -F owner="$owner" -F name="$name" -F number="$pr_number" ${check_cursor:+-F cursor="$check_cursor"} -f query='query($owner:String!, $name:String!, $number:Int!, $cursor:String) { repository(owner:$owner, name:$name) { pullRequest(number:$number) { number commits(last:1) { nodes { commit { oid statusCheckRollup { contexts(first:100, after:$cursor) { nodes { __typename ... on CheckRun { name status conclusion startedAt isRequired(pullRequestNumber:$number) } ... on StatusContext { context state isRequired(pullRequestNumber:$number) } } pageInfo { hasNextPage endCursor } } } } } } } } }'
+    gql_call "required_checks" -F owner="$owner" -F name="$name" -F number="$pr_number" ${check_cursor:+-F cursor="$check_cursor"} -f query="$required_checks_query"
     read_response "required_checks" '.data.repository.pullRequest.commits.nodes[0].commit.statusCheckRollup | if . == null then "" else .contexts | next_cursor("required_checks") end'
     read -r check_cursor <"$stage/fields"
     if [ -z "$check_cursor" ]; then break; fi
@@ -205,9 +206,10 @@ while read -r pr_number; do
 done < <(jq -r '.open[].number' "$stage/snapshot.json")
 
 if [ "${#responses[@]}" -gt "$check_responses" ]; then
-  # Red means completed and not passed. A check that runs again is pending, whatever its earlier run said.
+  # Red means not passed in a workflow run that has ended. "Re-run failed jobs" keeps the old red check of a job with
+  # "needs" until those jobs are done, and only the check suite says that the run goes on.
   jq -s '
-    def red: if any(.[]; .__typename == "CheckRun" and .status != "COMPLETED") then false
+    def red: if any(.[]; .__typename == "CheckRun" and (.status != "COMPLETED" or .checkSuite.status != "COMPLETED")) then false
       else max_by(.startedAt // "") | (.conclusion // .state) | IN("SUCCESS", "NEUTRAL", "SKIPPED", "PENDING", "EXPECTED") | not end;
     [.[1:][].data.repository.pullRequest] as $pulls
     | .[0]

@@ -1,5 +1,5 @@
 {
-  "recordedFrom": "GitHub GraphQL statusCheckRollup of bc521104c7339e8c20b8884a98fe7c9070b505c6 for #17743, 2026-12-23T03:24Z; the required checks and the job behind their failure",
+  "recordedFrom": "GitHub GraphQL statusCheckRollup of bc521104c7339e8c20b8884a98fe7c9070b505c6 for #17743, 2026-12-23, after its CI run had ended; the required checks and the job behind their failure",
   "contexts": [
     {
       "__typename": "CheckRun",
@@ -7,6 +7,9 @@
       "status": "COMPLETED",
       "conclusion": "SUCCESS",
       "startedAt": "2026-12-23T01:26:06Z",
+      "checkSuite": {
+        "status": "COMPLETED"
+      },
       "isRequired": true
     },
     {
@@ -15,6 +18,9 @@
       "status": "COMPLETED",
       "conclusion": "FAILURE",
       "startedAt": "2026-12-23T01:55:08Z",
+      "checkSuite": {
+        "status": "COMPLETED"
+      },
       "isRequired": false
     },
     {
@@ -23,6 +29,9 @@
       "status": "COMPLETED",
       "conclusion": "SUCCESS",
       "startedAt": "2026-12-23T02:03:36Z",
+      "checkSuite": {
+        "status": "COMPLETED"
+      },
       "isRequired": true
     },
     {
@@ -31,6 +40,9 @@
       "status": "COMPLETED",
       "conclusion": "SUCCESS",
       "startedAt": "2026-12-23T01:59:29Z",
+      "checkSuite": {
+        "status": "COMPLETED"
+      },
       "isRequired": true
     },
     {
@@ -39,6 +51,9 @@
       "status": "COMPLETED",
       "conclusion": "SUCCESS",
       "startedAt": "2026-12-23T02:06:57Z",
+      "checkSuite": {
+        "status": "COMPLETED"
+      },
       "isRequired": true
     },
     {
@@ -47,6 +62,9 @@
       "status": "COMPLETED",
       "conclusion": "CANCELLED",
       "startedAt": "2026-12-23T02:08:48Z",
+      "checkSuite": {
+        "status": "COMPLETED"
+      },
       "isRequired": true
     },
     {
@@ -55,6 +73,9 @@
       "status": "COMPLETED",
       "conclusion": "FAILURE",
       "startedAt": "2026-12-23T02:13:03Z",
+      "checkSuite": {
+        "status": "COMPLETED"
+      },
       "isRequired": true
     },
     {
@@ -63,6 +84,9 @@
       "status": "COMPLETED",
       "conclusion": "SUCCESS",
       "startedAt": "2026-12-23T02:15:58Z",
+      "checkSuite": {
+        "status": "COMPLETED"
+      },
       "isRequired": true
     }
   ]
