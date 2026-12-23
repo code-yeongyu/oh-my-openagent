@@ -1209,6 +1209,7 @@
     "packages/omo-senpi/src/components/computer-use/runtime-loader.ts",
     "packages/omo-senpi/src/components/computer-use/runtime.ts",
     "packages/omo-senpi/src/components/computer-use/settings.ts",
+    "packages/omo-senpi/src/components/computer-use/stop-watch.ts",
     "packages/omo-senpi/src/components/computer-use/telemetry.ts",
     "packages/omo-senpi/src/components/computer-use/user-stop.ts",
     "packages/omo-senpi/src/components/config-resolution/index.ts",
