@@ -161,3 +161,28 @@ export async function captureBaseline(
   }
   return { root, nested }
 }
+
+/**
+ * Drop the nested repositories a fresh clone never received because the parent ignores them. A backend that
+ * seeds only tracked and untracked files leaves those out, so the child has no copy to change; kept in the
+ * baseline they would fail every delta capture. A missing repository Git does not ignore stays, and still fails.
+ */
+export async function dropUnclonedIgnoredRepos(
+  isolationDir: string,
+  baseline: WorktreeBaseline,
+): Promise<WorktreeBaseline> {
+  const nested: WorktreeBaseline["nested"] = []
+  for (const repo of baseline.nested) {
+    if (
+      (await exists(join(isolationDir, repo.relativePath))) ||
+      !(await isIgnored(baseline.root.repoRoot, repo.relativePath))
+    )
+      nested.push(repo)
+  }
+  return nested.length === baseline.nested.length ? baseline : { ...baseline, nested }
+}
+
+async function isIgnored(repoRoot: string, relativePath: string): Promise<boolean> {
+  const args = ["check-ignore", "-q", "--", relativePath]
+  return (await runBaselineRead(args, { cwd: repoRoot, allowedExitCodes: [0, 1] })).code === 0
+}

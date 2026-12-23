@@ -12,6 +12,7 @@ import {
   captureBaseline,
   captureDeltaPatch,
   cleanupIsolation,
+  dropUnclonedIgnoredRepos,
   ensureIsolation,
   mergeIsolatedChanges,
   retainIsolation,
@@ -49,6 +50,8 @@ export type IsolationRuntime = {
   resolveRepoRoot(cwd: string): Promise<string | null>
   captureBaseline(repoRoot: string): Promise<WorktreeBaseline>
   ensure(input: EnsureInput): Promise<IsolationHandle>
+  /** Drop ignored nested repositories the clone never received; run before the child starts. */
+  dropUnclonedIgnoredRepos(isolationDir: string, baseline: WorktreeBaseline): Promise<WorktreeBaseline>
   captureDelta(mergedDir: string, baseline: WorktreeBaseline): Promise<DeltaPatchResult>
   merge(options: IsolationMergeOptions): Promise<CoreMergeResult>
   cleanup(handle: IsolationHandle): Promise<void>
@@ -96,6 +99,7 @@ export function createIsolationRuntime(options: { readonly homeDir?: string } = 
         homeDir,
         ...(input.owner === undefined ? {} : { owner: input.owner }),
       }),
+    dropUnclonedIgnoredRepos: (dir, baseline) => dropUnclonedIgnoredRepos(dir, baseline),
     captureDelta: (mergedDir, baseline) => captureDeltaPatch(mergedDir, baseline),
     merge: (mergeOptions) => mergeIsolatedChanges(mergeOptions),
     cleanup: (handle) => cleanupIsolation(handle),

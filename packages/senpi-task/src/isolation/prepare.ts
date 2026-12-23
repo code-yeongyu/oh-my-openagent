@@ -52,6 +52,14 @@ export async function prepareIsolation(input: PrepareIsolationInput): Promise<Is
     return { ok: false, reason: message(error) }
   }
 
+  // Before anything compares the clone with the baseline.
+  try {
+    baseline = await input.runtime.dropUnclonedIgnoredRepos(handle.mergedDir, baseline)
+  } catch (error) {
+    await input.runtime.cleanup(handle).catch(() => undefined)
+    return { ok: false, reason: `baseline could not be matched to the clone: ${message(error)}` }
+  }
+
   try {
     writeBaseline(input.stateDir, input.taskId, baseline)
   } catch (error) {

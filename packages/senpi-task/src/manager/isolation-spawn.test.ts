@@ -1,5 +1,5 @@
 import { afterEach, describe, expect, test } from "bun:test"
-import { existsSync, readFileSync, readdirSync, writeFileSync } from "node:fs"
+import { existsSync, mkdirSync, readFileSync, readdirSync, writeFileSync } from "node:fs"
 import { basename, dirname, join } from "node:path"
 
 import { buildCompletionDetails, completionMessageLines } from "../completion"
@@ -48,6 +48,47 @@ describe("isolated child spawn", () => {
     expect(typeof record.isolation?.merge_result?.duration_ms).toBe("number")
     expect(existsSync(record.isolation?.base_dir ?? "")).toBe(false)
     expect(store.load(started.task_id)?.isolation?.merge_result?.kind).toBe("applied")
+  })
+
+  test("#given a parent with a gitignored nested repository #when an isolated child completes #then its work lands and the clone is gone", async () => {
+    const fixture = tempGitRepo()
+    writeFileSync(join(fixture.repoRoot, ".git", "info", "exclude"), ".scratch/\n")
+    const inner = join(fixture.repoRoot, ".scratch", "inner")
+    mkdirSync(inner, { recursive: true })
+    for (const args of [
+      ["init", "-q"],
+      [
+        "-c",
+        "user.name=t",
+        "-c",
+        "user.email=t@t",
+        "-c",
+        "commit.gpgsign=false",
+        "commit",
+        "-qm",
+        "i",
+        "--allow-empty",
+      ],
+    ]) {
+      expect(Bun.spawnSync(["git", ...args], { cwd: inner }).exitCode).toBe(0)
+    }
+    const runner = new WritingRunner([{ path: "a.txt", content: "from the child\n" }])
+    const { manager } = makeIsolationManager({
+      fixture,
+      runner,
+      config: isolationSettings({ isolation: { backend: "rcopy" } }),
+    })
+    const started = await startAndSettle(manager)
+
+    const terminal = manager.waitFor(started.task_id)
+    runner.settle(started.task_id, { status: "completed", finalResponse: "done" })
+    const record = await terminal
+
+    expect(record.isolation?.merge_result?.error).toBeUndefined()
+    expect(record.isolation?.merge_result?.kind).toBe("applied")
+    expect(readFileSync(join(fixture.repoRoot, "a.txt"), "utf8")).toBe("from the child\n")
+    expect(existsSync(record.isolation?.base_dir ?? "")).toBe(false)
+    expect(existsSync(join(inner, ".git"))).toBe(true)
   })
 
   test("#given a completed isolated child #when the completion notification is built #then its details and rendered line carry the isolation outcome", async () => {
