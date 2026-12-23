@@ -4,7 +4,9 @@
 
 use std::fs;
 
+use omo_computer_core::params::SessionOpenParams;
 use omo_computer_core::report::Disposition;
+use serde_json::json;
 
 use super::recovery::die_after_input;
 use super::swallowed::{FailingAppend, FailingClear};
@@ -198,4 +200,34 @@ fn a_stop_pressed_while_another_holder_keeps_the_lock_refuses_the_waiting_exec()
         other.try_acquire().expect("try").is_some(),
         "the refused exec released the lock"
     );
+}
+
+/// The user's `computer.audit_log.enabled`, as the host sends it.
+fn audit_log(enabled: bool) -> SessionOpenParams {
+    serde_json::from_value(json!({ "settings": { "audit_log": { "enabled": enabled } } }))
+        .expect("params")
+}
+
+#[test]
+fn a_user_who_turned_the_audit_log_off_gets_no_file_and_input_goes_on() {
+    let run = Run::new();
+    let mut session = run.session(Box::new(run.fake()));
+    session.open(audit_log(false)).expect("opened");
+    let reply = session.click(click("c-unlogged")).expect("delivered");
+    assert_eq!(run.sink.len(), 3, "the click was sent");
+    assert!(
+        !run.dir.path().join("audit").exists(),
+        "nothing was written"
+    );
+    assert!(session.audit_path().is_none());
+    drop(reply);
+
+    session.open(audit_log(true)).expect("opened again");
+    session.click(click("c-logged")).expect("delivered");
+    let lines = run.audit_lines();
+    assert!(
+        lines.iter().any(|line| line["callId"] == "c-logged"),
+        "{lines:?}"
+    );
+    assert!(lines.iter().all(|line| line["callId"] != "c-unlogged"));
 }

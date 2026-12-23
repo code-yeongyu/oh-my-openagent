@@ -40,7 +40,9 @@ use omo_computer_core::session_state::SessionState;
 use serde_json::{json, Value};
 
 use crate::audit::gc::{ArtifactStore, GcLimits};
-use crate::audit::{AuditLimits, AuditSink, AuditWriter, MemoryAudit, UnavailableAudit, WriterId};
+use crate::audit::{
+    AuditLimits, AuditSink, AuditWriter, MemoryAudit, UnavailableAudit, UnwrittenAudit, WriterId,
+};
 use crate::budget::Permits;
 use crate::grant::Restoration;
 use crate::lock::InteractionLock;
@@ -144,6 +146,7 @@ pub(crate) struct Funnel {
     markers: Box<dyn MarkerStore>,
     poisoned: Poisoned,
     audit_spec: AuditSpec,
+    audit_off: bool,
     audit: Option<Box<dyn AuditSink>>,
     lock: Option<InteractionLock>,
     permits: Permits,
@@ -199,6 +202,7 @@ impl Funnel {
             markers,
             poisoned,
             audit_spec,
+            audit_off: false,
             audit: None,
             lock,
             permits: Permits::default(),
@@ -220,8 +224,19 @@ impl Funnel {
         self.audit.insert(sink).as_mut()
     }
 
+    /// The user's `computer.audit_log.enabled`, as the opened session carries it.
+    pub(crate) fn set_audit_off(&mut self, off: bool) {
+        if self.audit_off != off {
+            self.audit_off = off;
+            self.audit = None;
+        }
+    }
+
     /// The per-hand audit writer; one that cannot be opened is logged and refuses every exec.
     fn open_audit(&mut self) -> Box<dyn AuditSink> {
+        if self.audit_off {
+            return Box::new(UnwrittenAudit::new(LOCAL_HAND, self.generation));
+        }
         let dir = match &self.audit_spec {
             AuditSpec::Memory => return Box::new(MemoryAudit::new(LOCAL_HAND, self.generation)),
             AuditSpec::Dir(dir) => dir.clone(),

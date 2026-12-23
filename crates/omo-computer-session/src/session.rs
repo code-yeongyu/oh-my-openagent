@@ -118,6 +118,12 @@ impl Session {
         self.handles = crate::apps::Handles::default();
         self.eval_click_high_water = 0;
         self.reset_cell();
+        let audit_log = request
+            .config
+            .as_ref()
+            .and_then(|config| config.artifacts.audit_log.as_ref());
+        self.funnel
+            .set_audit_off(audit_log.and_then(|log| log.enabled) == Some(false));
         self.guard.open(policy, HostAdditions::default())?;
         self.opened = Some(Opened {
             toolkit_routes: request

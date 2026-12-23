@@ -65,6 +65,7 @@ export function launchOptions(
       intervention: settings.intervention,
       macosKeyPriming: settings.macosKeyPriming,
       trace: settings.trace,
+      settings: { audit_log: settings.auditLog },
     },
     stopPath: {},
     signal,

@@ -111,7 +111,12 @@ function installPackage(): string {
   return join(dir, COMPUTER_ENGINE)
 }
 
-const settings = resolveComputerSettings({ enginePath: "/engine", showCursor: false, intervention: "pause" })
+const settings = resolveComputerSettings({
+  enginePath: "/engine",
+  showCursor: false,
+  intervention: "pause",
+  auditLog: { enabled: false },
+})
 
 describe("computer eval engine", () => {
   test("nothing starts before the first call, and calls share one engine", async () => {
@@ -122,7 +127,11 @@ describe("computer eval engine", () => {
     const answers = await Promise.all([1, 2].map((id) => runtime.dispatch(String(id), displays, never, idle)))
     expect(answers).toMatchObject([{ toolCallId: "1", value: [] }, { toolCallId: "2" }])
     expect(fake.starts).toMatchObject([
-      { command: "/engine", stopPath: {}, session: { showCursor: false, intervention: "pause" } },
+      {
+        command: "/engine",
+        stopPath: {},
+        session: { showCursor: false, intervention: "pause", settings: { audit_log: { enabled: false } } },
+      },
     ])
   })
 
