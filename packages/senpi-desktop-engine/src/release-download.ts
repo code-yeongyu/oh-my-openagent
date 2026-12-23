@@ -8,7 +8,7 @@ const TIMEOUT_MS = 30_000
 
 export type ReleaseDownloadFault = "unreachable" | "http-status" | "incomplete" | "wrong-checksum"
 
-export class ReleaseDownloadError extends Error {
+class ReleaseDownloadError extends Error {
   readonly code: ReleaseDownloadFault
 
   constructor(code: ReleaseDownloadFault, message: string, options?: ErrorOptions) {

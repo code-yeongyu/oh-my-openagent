@@ -6,7 +6,7 @@ export const packageName = "@oh-my-opencode/omo-computer-engine" as const
 /** The packages this one depends on, exactly the edges of the architecture table. */
 export const dependencyPackageNames = [protocolPackageName] as const
 
-export { type InstallationRefusal, refuseInstallation } from "./installation.ts"
+export type { InstallationRefusal } from "./installation.ts"
 export {
   COMPUTER_CAPTURE_HELPER,
   COMPUTER_ENGINE,
