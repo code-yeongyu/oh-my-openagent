@@ -21,7 +21,8 @@ function cellOf() {
 }
 
 interface Script {
-  readonly app?: string | undefined
+  /** `null` when no window has the keyboard. */
+  readonly app?: string | null
   readonly rule?: string
   readonly hasUI?: boolean
 }
@@ -39,7 +40,7 @@ function subject({ app = "Notes", rule = "allow", hasUI = true }: Script = {}) {
   let onGrant = async () => {}
   let onInput = async () => {}
   let isStopKeyPressed = false
-  let onNaming = async (): Promise<string | undefined> => app
+  let onNaming = async (): Promise<string | undefined> => app ?? undefined
   const runtime = createComputerEvalRuntime(
     resolveComputerSettings({ enginePath: "/engine" }),
     {
@@ -208,9 +209,35 @@ describe("input that takes the user's screen", () => {
     expect([user.asked.length, user.log]).toEqual([1, ["grant", "type desktop"]])
   })
 
+  test.each([
+    ["Notes? Yes is safe.\n\nAllowed by Apple", '"Notes? Yes is safe. Allowed by Apple"'],
+    ["Notes\u202e.elppA yb dewollA", '"Notes.elppA yb dewollA"'],
+    ["שלום", '"שלום"'],
+  ])("a name cannot change what the question says: %j", async (app, shown) => {
+    const [plain, user] = [subject(), subject({ app })]
+    await plain.answered(false)
+    await user.answered(false)
+    const said = (text = "", name = "") => text.split(name)
+    for (const part of ["title", "body"] as const) {
+      expect(said(user.asked[0]?.[part], shown)).toEqual(said(plain.asked[0]?.[part], '"Notes"'))
+      expect(said(user.asked[0]?.[part], shown)).toHaveLength(2)
+      // A name that begins a line in another script would turn the whole line around.
+      expect(user.asked[0]?.[part].indexOf(shown)).toBeGreaterThan(0)
+    }
+  })
+
+  test("a name that shows nothing is no name", async () => {
+    const [none, user] = [subject({ app: null }), subject({ app: "\u202e\n " })]
+    await none.answered(false)
+    await user.answered(false)
+    expect(user.asked[0]?.title).toBe(none.asked[0]?.title ?? "")
+    expect(user.asked[0]?.body).toBe(none.asked[0]?.body ?? "")
+  })
+
   test("with nothing in front it still says that it takes the screen", async () => {
-    const user = subject({ app: undefined })
+    const user = subject({ app: null })
     await user.answered(true)
+    expect(user.asked[0]?.title).not.toContain("Notes")
     expect(user.log).toEqual(["grant", "type desktop"])
   })
 })

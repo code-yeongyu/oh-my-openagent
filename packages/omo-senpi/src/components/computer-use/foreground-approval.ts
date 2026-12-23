@@ -2,18 +2,21 @@ import { randomUUID } from "node:crypto"
 import type { ChildEngine } from "@oh-my-opencode/omo-computer-sdk"
 
 import type { UserQuestion } from "./confirm-question"
+import { quotedName } from "./foreign-name"
 import { ComputerNotAllowed } from "./run-approvals"
 import { RunQuestion, type Stop } from "./run-question"
 
 type Engine = Pick<ChildEngine, "appInFront" | "grantForeground">
 
 /** What the user reads. An approval covers the screen and not one app, so the app in front is named as what it is. */
-function question(app: string | undefined): UserQuestion {
+function question(name: string | undefined): UserQuestion {
+  const app = quotedName(name)
   return {
     title:
       app === undefined ? "Let the agent take over your screen?" : `Let the agent take over your screen and ${app}?`,
     body: [
-      app === undefined ? "No app is in front right now." : `${app} is in front right now.`,
+      // Our words come first: a line takes its direction from its first letter.
+      app === undefined ? "No app is in front right now." : `In front right now: ${app}.`,
       "The agent takes the screen, the pointer and the keyboard, and may switch to other apps.",
       "This holds until this task ends. Press Escape, a key or a mouse button to take your screen back.",
     ].join(" "),

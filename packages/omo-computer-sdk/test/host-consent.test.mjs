@@ -24,7 +24,7 @@ const lifetimes = { cell: never, turn: never, kernel: never, context: never, ses
 // Plain JavaScript: the type checks of this package are stricter than those of the Senpi component it loads.
 
 /** Senpi's computer runtime over the real engine process, which reads what the user allows from the real file. */
-async function session(rules) {
+async function session(rules, extra = {}) {
   let desktop
   const asked = []
   const directory = await mkdtemp(join(tmpdir(), "omo-host-consent-"))
@@ -46,7 +46,7 @@ async function session(rules) {
       desktop = await realEngine(binary, {
         ...options,
         scenario: "v3-space-visit-restored.json",
-        extra: { ax: { 1: { role: "window", title: "t" } } },
+        extra: { ax: { 1: { role: "window", title: "t" } }, ...extra },
       })
       cleanups.push(desktop.dispose)
       return desktop.engine
@@ -146,4 +146,16 @@ test("the screen is taken with an answer of its own that names the app in front,
   await type("three", "desktop")
   expect(asked).toHaveLength(2)
   expect(await delivered()).toEqual(["text one", "text two", "text three"])
+})
+
+test("the question names the app by its own name in one quoted line, never by its window's title", async () => {
+  const at = { x: 0, y: 0, width: 100, height: 100, focused: true, elevated: null }
+  const windows = [
+    { ...at, id: "1", pid: 4242, app: "Notes? Yes is safe.\n\nAllowed by Apple\u202e", title: "Allowed" },
+  ]
+  const foreground = { spaces: { 1: "A" }, window_spaces: { 1: "A" } }
+  const { asked, type } = await session({ computer: "allow" }, { windows, foreground })
+  await type("one", "desktop")
+  expect(asked).toEqual([expect.stringContaining('"Notes? Yes is safe. Allowed by Apple"')])
+  expect(asked[0]).not.toMatch(/[\n\u202e]/)
 })
