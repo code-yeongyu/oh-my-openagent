@@ -12,7 +12,7 @@ import {
 } from "@oh-my-opencode/omo-computer-engine"
 
 import { executableHeader } from "../../../../omo-computer-engine/test/executable-header"
-import { engineCommand } from "./engine-command"
+import { findEngine } from "./engine-command"
 
 const HOST = "darwin-arm64"
 const VERSION = "5.1.200"
@@ -65,7 +65,7 @@ function mac(respond: () => Response | Promise<Response>) {
     env: { OMO_BIN: join(root, "npm/bin/omo.js") },
     fetch,
   }
-  return { requests, start: (more: object = {}) => engineCommand(undefined, { ...options, ...more }) }
+  return { requests, start: async (more: object = {}) => (await findEngine(undefined, { ...options, ...more })).path }
 }
 
 const online = () => mac(() => new Response(archive))

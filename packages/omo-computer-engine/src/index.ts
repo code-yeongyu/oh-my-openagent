@@ -22,6 +22,7 @@ export {
   type ComputerEnginePin,
   type ComputerEnginePins,
   computerEngineArchive,
+  computerEngineChecksums,
   holdsPinnedEngine,
   parseComputerEnginePins,
   unpackComputerEngine,

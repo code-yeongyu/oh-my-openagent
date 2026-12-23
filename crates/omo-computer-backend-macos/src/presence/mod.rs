@@ -33,11 +33,13 @@ use omo_computer_core::backend::{BackendResult, Presence};
 use omo_computer_core::results::{CursorTraceAction, CursorTraceFrame};
 
 use crate::guard::GuardView;
+use crate::helper_path::helper_path;
 use client::Client;
 use exchange::Owed;
 use wire::{Panel, Update};
 
 pub const HELPER_NAME: &str = "omo-computer-presence-helper";
+const HELPER_ENV: &str = "OMO_COMPUTER_PRESENCE_HELPER";
 
 const LOOK: &str = include_str!("../../../omo-computer-session/src/presence/cursor-look.json");
 
@@ -98,8 +100,8 @@ impl Renderer {
     /// # Errors
     /// A [`PresenceFault`] when the helper does not start.
     pub fn launch(colour: &str, stop_chord: &str, guard: GuardView) -> Result<Self, PresenceFault> {
-        let engine = std::env::current_exe().map_err(|_| PresenceFault::NotStarted)?;
-        let mut command = Command::new(engine.with_file_name(HELPER_NAME));
+        let helper = helper_path(HELPER_NAME, HELPER_ENV).ok_or(PresenceFault::NotStarted)?;
+        let mut command = Command::new(helper);
         Self::begin(&mut command, colour, stop_chord, LIMITS, guard)
     }
 

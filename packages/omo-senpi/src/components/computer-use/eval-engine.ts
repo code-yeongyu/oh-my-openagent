@@ -14,7 +14,7 @@ import { type ComputerModel, usesCoordinateSafeImageSizing } from "@oh-my-openco
 import type { ComputerSettings } from "@oh-my-opencode/senpi-desktop-tool/registration"
 
 import { type CellLifetimes, DesktopUsers } from "./desktop-users"
-import { engineCommand } from "./engine-command"
+import { startEngine } from "./engine-launch"
 
 /** What one binding call may return, less the bridge's own envelope: it refuses more, and the receipt with it. */
 const MAX_RESULT_BYTES = 1024 * 1024 - 4096
@@ -55,12 +55,10 @@ function namingTheSetting(error: unknown, enginePath: string): unknown {
 /** The safety choices of the user's settings. The stop chord comes from the engine's own consent file. */
 function launchOptions(
   settings: ComputerSettings,
-  command: string,
   signal: AbortSignal,
   onDesktopLeft: (message: string) => void,
-): LaunchOptions {
+): Omit<LaunchOptions, "command"> {
   return {
-    command,
     session: {
       showCursor: settings.showCursor,
       allowHostRelayOnlyStop: settings.allowHostRelayOnlyStop,
@@ -119,10 +117,12 @@ export function createComputerEvalRuntime(
 
   async function start(signal: AbortSignal): Promise<EvalSession> {
     const { enginePath } = settings
-    const command = await engineCommand(enginePath, { signal })
-    const engine = await launch(launchOptions(settings, command, signal, warnUser)).catch((error: unknown) => {
-      throw enginePath === undefined ? error : namingTheSetting(error, enginePath)
-    })
+    const options = launchOptions(settings, signal, warnUser)
+    const engine = await startEngine(enginePath, { signal }, (engine) => launch({ ...options, ...engine })).catch(
+      (error: unknown) => {
+        throw enginePath === undefined ? error : namingTheSetting(error, enginePath)
+      },
+    )
     const tools = createComputerTools(engine, {
       maxResultBytes: MAX_RESULT_BYTES,
       latch,

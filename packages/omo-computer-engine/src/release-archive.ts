@@ -55,6 +55,11 @@ export function parseComputerEnginePins(text: string): ComputerEnginePins {
 
 const digestOf = (bytes: Uint8Array): string => createHash("sha256").update(bytes).digest("hex")
 
+/** The sha256 of each file of the engine in `dir`. */
+export function computerEngineChecksums(host: ComputerEngineHost, dir: string): ComputerEnginePin["files"] {
+  return Object.fromEntries(computerEngineFiles(host).map((file) => [file, digestOf(readFileSync(join(dir, file)))]))
+}
+
 /** Unpacks the files of one host and says what each one is. The archive's own checksum is checked by the caller. */
 export function unpackComputerEngine(host: ComputerEngineHost, archive: Buffer, dir: string): ComputerEnginePin {
   const files = computerEngineFiles(host)
@@ -67,14 +72,11 @@ export function unpackComputerEngine(host: ComputerEngineHost, archive: Buffer, 
   if (tar.status !== 0) throw new Error(`${computerEngineArchive(host)} could not be unpacked: ${tar.stderr.trim()}`)
   const refusal = refuseInstallation(dir, host)
   if (refusal !== undefined) throw new Error(refusal.message)
-  return {
-    sha256: digestOf(archive),
-    files: Object.fromEntries(files.map((file) => [file, digestOf(readFileSync(join(dir, file)))])),
-  }
+  return { sha256: digestOf(archive), files: computerEngineChecksums(host, dir) }
 }
 
 /** Whether `dir` holds exactly the pinned files, complete and ready to start. */
 export function holdsPinnedEngine(host: ComputerEngineHost, dir: string, pin: ComputerEnginePin): boolean {
   if (refuseInstallation(dir, host) !== undefined) return false
-  return computerEngineFiles(host).every((file) => digestOf(readFileSync(join(dir, file))) === pin.files[file])
+  return Object.entries(computerEngineChecksums(host, dir)).every(([file, digest]) => digest === pin.files[file])
 }

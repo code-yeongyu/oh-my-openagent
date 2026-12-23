@@ -36,6 +36,7 @@ export {
   type AcquireDesktopEngineOptions,
   type AcquiredDesktopEngine,
 } from "./acquire"
+export { isSignedRelease } from "./release-signature"
 export {
   type CachedGeneration,
   cachedGenerations,

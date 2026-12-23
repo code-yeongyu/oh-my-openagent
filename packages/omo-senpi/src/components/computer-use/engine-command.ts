@@ -7,9 +7,10 @@ import {
 } from "@oh-my-opencode/omo-computer-engine"
 import { cancelled, NOT_SENT } from "@oh-my-opencode/omo-computer-sdk"
 
-import { downloadedEngine, type EngineDownloadOptions } from "./engine-download"
+import { downloadedEngine, type EngineDownloadOptions, type FoundEngine } from "./engine-download"
+import { omoReleaseVersion } from "./engine-source"
 
-class ComputerEngineUnavailable extends Error {
+export class ComputerEngineUnavailable extends Error {
   readonly code = "COMPUTER_ENGINE_UNAVAILABLE"
 
   constructor(message: string, options?: ErrorOptions) {
@@ -23,15 +24,15 @@ class ComputerEngineUnavailable extends Error {
  * install, the one of its release. What could only fail later is refused here by name: a macOS too old for the helpers,
  * or a package that lacks one of them. Such a package is broken, and no download hides that.
  */
-export async function engineCommand(
+export async function findEngine(
   enginePath: string | undefined,
   options: ComputerEngineLocatorOptions & EngineDownloadOptions = {},
-): Promise<string> {
+): Promise<FoundEngine> {
   const tooOld = refuseSystem(options)
   if (tooOld !== undefined) throw new ComputerEngineUnavailable(tooOld.message)
-  if (enginePath !== undefined) return enginePath
+  if (enginePath !== undefined) return { path: enginePath }
   const located = locateComputerEngine(options)
-  if ("path" in located) return located.path
+  if ("path" in located) return { path: located.path, release: omoReleaseVersion(options.env ?? process.env) }
   const { refusal } = located
   const { platform = process.platform, arch = process.arch, signal } = options
   const host = `${platform}-${arch}`

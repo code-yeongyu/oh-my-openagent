@@ -19,6 +19,14 @@ import {
   releaseCacheDir,
 } from "@oh-my-opencode/senpi-desktop-engine"
 
+export interface FoundEngine {
+  readonly path: string
+  /** The omo release it belongs to. */
+  readonly release?: string
+  /** The checksums that release was published with, when the package names them. */
+  readonly files?: Readonly<Record<string, string>>
+}
+
 export interface EngineDownloadOptions {
   readonly env?: Readonly<Record<string, string | undefined>>
   readonly fetch?: typeof globalThis.fetch
@@ -41,18 +49,18 @@ function releasePins(env: Readonly<Record<string, string | undefined>>): Compute
 export async function downloadedEngine(
   host: ComputerEngineHost,
   { env = process.env, fetch, signal, cacheDir }: EngineDownloadOptions,
-): Promise<string | undefined> {
+): Promise<FoundEngine | undefined> {
   const pins = releasePins(env)
   const pin = pins?.hosts[host]
   if (pins === undefined || pin === undefined) return undefined
+  const found = (dir: string) => ({ path: join(dir, COMPUTER_ENGINE), release: pins.release, files: pin.files })
   const hostDir = releaseCacheDir(pins.release, host, cacheDir)
   const cached = cachedGenerations(hostDir).find(
     ({ dir, sha256 }) => sha256 === pin.sha256 && holdsPinnedEngine(host, dir, pin),
   )
-  if (cached !== undefined) return join(cached.dir, COMPUTER_ENGINE)
+  if (cached !== undefined) return found(cached.dir)
   const asset = computerEngineArchive(host)
   const archive = await fetchReleaseAsset({ version: pins.release, asset, fetch, signal })
   checkSha256(asset, archive, pin.sha256)
-  const placed = placeGeneration(hostDir, pin.sha256, (dir) => unpackComputerEngine(host, archive, dir))
-  return join(placed, COMPUTER_ENGINE)
+  return found(placeGeneration(hostDir, pin.sha256, (dir) => unpackComputerEngine(host, archive, dir)))
 }
