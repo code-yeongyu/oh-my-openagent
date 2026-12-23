@@ -68,4 +68,38 @@ describe("in-process child whose turn ends on a background command (#17774)", ()
     expect(firstRequest).toContain("reply with done")
     expect(firstRequest).not.toContain("first request of the session")
   })
+
+  test("#given a child that finishes with its context more than half full #when it has answered #then no further model request follows", async () => {
+    // given
+    let requests = 0
+    const settled = Promise.withResolvers<void>()
+    machine = await createBuiltinChildMachine(() => {
+      requests += 1
+      const usage = { ...assistant("child-succeeds", "stop", "").usage, input: 120_000, totalTokens: 120_000 }
+      if (requests > 1) return { ...assistant("child-succeeds", "stop", "child done"), usage }
+      const work = assistant("child-succeeds", "toolUse", "a long analysis ".repeat(8_000))
+      const call = { type: "toolCall", id: "call-1", name: "missing_tool", arguments: {} } as const
+      return { ...work, content: [...work.content, call], usage }
+    })
+    const child = adaptInProcessHandle(
+      await new InProcessRunner({
+        createSession: async (options, dialogs) => {
+          const session = await defaultCreateChildSession(options, dialogs)
+          session.subscribe((event) => {
+            if (event.type === "agent_idle") settled.resolve()
+          })
+          return session
+        },
+      }).start({ ...machine.spec("half-full", "succeeds"), prompt: "a long task ".repeat(12_000) }),
+    )
+
+    // when
+    const outcome = await child.waitForOutcome()
+    await settled.promise
+    await child.dispose()
+
+    // then
+    expect(outcome).toMatchObject({ status: "completed", finalResponse: "child done" })
+    expect(requests).toBe(2)
+  })
 })
