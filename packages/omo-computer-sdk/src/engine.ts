@@ -16,7 +16,7 @@ import {
 import type { ActionReply } from "./cell-stop.ts"
 import { type EngineExit, type EngineProcess, spawnEngine } from "./child-process.ts"
 import { DesktopHold, GRANT, needsRelease, RELEASE } from "./desktop-hold.ts"
-import { type EngineFacts, engineFacts } from "./diagnosis.ts"
+import { type EngineFacts, capabilityFacts, engineFacts } from "./diagnosis.ts"
 import {
   cancelled,
   EngineRefusal,
@@ -200,12 +200,14 @@ export async function launchEngine(options: LaunchOptions): Promise<ChildEngine>
 }
 
 async function readFacts(connection: Connection, isArmed: boolean, signal?: AbortSignal): Promise<EngineFacts> {
-  const reply = await connection.call("diagnose", {}, signal).catch((error: unknown) => {
-    // Some desktops have nothing to measure. Their engine still knows its own listener.
-    if (error instanceof EngineRefusal && error.code === NOT_SERVED) return connection.call("capabilities", {}, signal)
-    throw error
-  })
-  const facts = engineFacts(reply, isArmed)
+  const facts = await connection.call("diagnose", {}, signal).then(
+    (reply) => engineFacts(reply, isArmed),
+    async (error: unknown) => {
+      // Some desktops have nothing to measure. Their engine still knows its own listener.
+      if (!(error instanceof EngineRefusal && error.code === NOT_SERVED)) throw error
+      return capabilityFacts(await connection.call("capabilities", {}, signal), isArmed)
+    },
+  )
   if (facts !== null) return { ...facts, isStopped: await isStopped(connection, signal) }
   connection.fail("COMPUTER_PROTOCOL_ERROR", "The engine answered diagnose with another shape")
   throw new EngineTransportError("COMPUTER_PROTOCOL_ERROR", "The engine answered diagnose badly", NOT_SENT)

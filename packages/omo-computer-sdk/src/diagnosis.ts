@@ -54,10 +54,7 @@ function deafnessOf({ kind, deaf, deafReason }: EngineFields, isArmed: boolean):
   return deaf === true || (isArmed && kind === "none") ? "unknown" : null
 }
 
-/**
- * The facts in the reply to `diagnose`, or in the one to `capabilities` of an engine that measures nothing of its
- * computer. Null when it has another shape.
- */
+/** The facts in the reply to `diagnose`. Null when it has another shape. */
 export function engineFacts(reply: unknown, isArmed: boolean): Omit<EngineFacts, "isStopped"> | null {
   if (!isFields(reply)) return null
   const { consentFault = null, hostFaults = [], stopPath = {} } = reply
@@ -66,4 +63,13 @@ export function engineFacts(reply: unknown, isArmed: boolean): Omit<EngineFacts,
   if (consentFault !== null && typeof consentFault !== "string") return null
   if (!Array.isArray(hostFaults) || !hostFaults.every((fault) => typeof fault === "string")) return null
   return { permissions: grants, consentFault, hostFaults, deafness: deafnessOf(stopPath, isArmed) }
+}
+
+/**
+ * The facts in the reply to `capabilities`, for an engine that measures nothing of its computer. Before a session the
+ * engine answers with its older record, whose stop path is a fixed word that says nothing about the listener.
+ */
+export function capabilityFacts(reply: unknown, isArmed: boolean): Omit<EngineFacts, "isStopped"> | null {
+  const isOlderRecord = isFields(reply) && typeof reply.stopPath === "string"
+  return engineFacts(isOlderRecord ? { ...reply, stopPath: {} } : reply, isArmed)
 }
