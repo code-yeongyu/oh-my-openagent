@@ -1,5 +1,6 @@
 import {
   allowedProvidersRefusal,
+  canonicalCategoryName,
   createModelDistributor,
   disallowedProvider,
   isExcludedModel,
@@ -87,12 +88,19 @@ export function createTaskChildPlanner(
     if (spec.model !== undefined && spec.model.length > 0) {
       const pin = resolveExplicitPin(spec.model, resolveRegistry, resolveDefaultRoute, liveConfig.exclude_models)
       if (pin.kind !== "resolved") return { kind: "error", error: pin.error }
+      // A workpool agent may pin a model on a category: the pin replaces its model, never its denials. As in
+      // resolveCategory, a retired name means its replacement unless the user configured that very name.
+      const pinnedCategory =
+        spec.category === undefined
+          ? undefined
+          : (liveConfig.categories?.[spec.category] ?? liveConfig.categories?.[canonicalCategoryName(spec.category)])
       return {
         kind: "resolved",
         plan: {
           model: pin.canonical,
           resolved_model: pin.metadata,
           ...(pin.thinkingLevel === undefined ? {} : { variant: pin.thinkingLevel }),
+          ...categoryDenial(pinnedCategory?.tools),
         },
       }
     }
@@ -294,6 +302,14 @@ function listAvailableAgents(agents: Readonly<Record<string, AgentDefinition>>):
     .sort()
 }
 
+// Only `false` is a rule: read as an allowlist, `true` would strip every tool the category does not name.
+function categoryDenial(tools: Readonly<Record<string, boolean>> | undefined): Pick<ResolvedPlan, "toolDenylist"> {
+  const toolDenylist = Object.entries(tools ?? {})
+    .filter(([, enabled]) => !enabled)
+    .map(([name]) => name)
+  return toolDenylist.length > 0 ? { toolDenylist } : {}
+}
+
 function toPlanResolution(
   categoryName: string,
   resolution: ReturnType<typeof resolveCategory<SenpiModelPort>>,
@@ -320,6 +336,7 @@ function toPlanResolution(
         },
         ...(appliedVariant !== undefined ? { variant: appliedVariant } : {}),
         category: resolution.category,
+        ...categoryDenial(resolution.spec.tools),
         ...(resolution.spec.prompt_append !== undefined && { promptAppend: resolution.spec.prompt_append }),
       },
     }

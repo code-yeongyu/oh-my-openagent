@@ -102,7 +102,7 @@ export type ChildSpec = {
   readonly retry?: ChildRetryOverride
   readonly toolAllowlist?: readonly string[]
   // Denylist mapped onto senpi's real deny field `excludeTools` (`tools:` is the allowlist and does
-  // NOT deny). Sourced from record.tool_deny (the agent definition's disallowedTools).
+  // NOT deny). Sourced from record.tool_deny (the agent's disallowedTools or the category's `false` tools).
   readonly toolDenylist?: readonly string[]
   // Ordinary task children match process mode's nested task/workpool surface. DAG/workpool/member
   // children leave this false and retain the stricter orchestration exclusion.
