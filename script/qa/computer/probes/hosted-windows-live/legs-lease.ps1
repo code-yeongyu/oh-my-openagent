@@ -186,11 +186,20 @@ function Capture-Gdi($report) {
 	return @{ route = 'gdi'; flagged = $m.flagged; control = $m.control; width = $shot.width; height = $shot.height }
 }
 
+# Built beside the run directory, whose files are labelled Low: a program started from one runs at Low integrity, and the
+# tool built in there was denied the monitor.
 function Capture-Wgc([string]$dir, $report) {
+	$tool = "$dir-wgc"
+	try { return Read-Wgc $tool $dir $report } finally {
+		if ([IO.Directory]::Exists($tool)) { [IO.Directory]::Delete($tool, $true) }
+	}
+}
+
+function Read-Wgc([string]$tool, [string]$dir, $report) {
 	$ErrorActionPreference = 'Continue'
-	$build = & dotnet build (Join-Path $Here 'wgc\omo-hwl-wgc.csproj') -c Release -o "$dir\wgc" --nologo -v q 2>&1 | Out-String
+	$build = & dotnet build (Join-Path $Here 'wgc\omo-hwl-wgc.csproj') -c Release -o $tool --nologo -v q 2>&1 | Out-String
 	$ErrorActionPreference = 'Stop'
-	$exe = "$dir\wgc\omo-hwl-wgc.exe"
+	$exe = "$tool\omo-hwl-wgc.exe"
 	if (-not [IO.File]::Exists($exe)) {
 		$tail = $build.Trim() -replace '\s+', ' '
 		if ($tail.Length -gt 400) { $tail = $tail.Substring($tail.Length - 400) }
