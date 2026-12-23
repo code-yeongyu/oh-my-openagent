@@ -32,6 +32,8 @@ export type StoredPr = {
   mergeable: "MERGEABLE" | "CONFLICTING" | "UNKNOWN"
   mergeStateStatus: string
   repo: string
+  /** Check runs of one commit, as GitHub's statusCheckRollup returns them. Another head has none. */
+  checks?: { oid: string; contexts: unknown[] }
 }
 
 export type DriverState = {
@@ -95,6 +97,7 @@ export function loadState(fixture: string, faults: FakeGhFaults): DriverState {
       mergeable: (p["mergeable"] as "MERGEABLE" | "CONFLICTING" | "UNKNOWN" | undefined) ?? "MERGEABLE",
       mergeStateStatus: String(p["mergeStateStatus"] ?? "BLOCKED"),
       repo: String(repoObj["full_name"] ?? "owner/repo"),
+      checks: p["checks"] as StoredPr["checks"],
     }
   })
   const maxNum = prs.reduce((m, p) => Math.max(m, p.number), 41)

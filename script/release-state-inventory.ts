@@ -16,6 +16,7 @@ const OpenLandingSchema = z.object({
   armed: z.boolean(),
   mergeable: z.enum(["MERGEABLE", "CONFLICTING", "UNKNOWN"]).optional(),
   mergeStateStatus: z.string().optional(),
+  requiredCheckFailed: z.boolean().optional(),
 })
 
 const SnapshotSchema = z.object({

@@ -35,6 +35,25 @@ function handleNarrowing(query: string, vars: Record<string, string>, emit: (obj
     process.stderr.write("FORBIDDEN repo-wide open PR query\n")
     process.exit(99)
   }
+  if (query.includes("statusCheckRollup")) {
+    const number = Number(vars["number"])
+    const run = (name: string, conclusion: string, isRequired: boolean) => ({
+      __typename: "CheckRun",
+      name,
+      status: "COMPLETED",
+      conclusion,
+      startedAt: "2026-12-22T00:00:00Z",
+      isRequired,
+    })
+    const contexts = vars["cursor"]
+      ? { nodes: [run("typecheck", "FAILURE", true)], pageInfo: { hasNextPage: false, endCursor: null } }
+      : { nodes: [run("optional", "FAILURE", false)], pageInfo: { hasNextPage: true, endCursor: "checks-p2" } }
+    const commit =
+      number === 7002
+        ? { oid: "2".repeat(40), statusCheckRollup: { contexts } }
+        : { oid: "3".repeat(40), statusCheckRollup: null }
+    emit({ data: { repository: { pullRequest: { number, commits: { nodes: [{ commit }] } } } } })
+  }
   if (query.includes("releaseRefs:") && !vars["cursor"]) {
     const page1Refs = Array.from({ length: 100 }, (_, i) => ({
       name: i === 0 ? "v5.1.160-source-state" : `other-branch-${i}`,

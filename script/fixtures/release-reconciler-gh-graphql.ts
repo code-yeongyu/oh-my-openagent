@@ -65,6 +65,16 @@ export function handleGraphql(fixture: string, args: readonly string[], faults: 
   const pageSize = faults.pageSize ?? 100
   const cursor = vars["cursor"] ?? vars["endCursor"]
 
+  if (query.includes("statusCheckRollup")) {
+    const pr = state.prs.find((p) => p.number === Number(vars["number"]))
+    const oid = pr ? liveHeadFor(fixture, pr, faults, state, false) : ""
+    const contexts = pr?.checks?.oid === oid ? paginate(pr.checks.contexts, cursor, pageSize) : undefined
+    const commit = { oid, statusCheckRollup: contexts ? { contexts } : null }
+    const pullRequest = { number: pr?.number, commits: { nodes: [{ commit }] } }
+    process.stdout.write(JSON.stringify({ data: { repository: { pullRequest } } }))
+    return
+  }
+
   if (query.includes("pullRequest(number:")) {
     if (faults.observeErrorSequence && state.observeErrIdx < faults.observeErrorSequence.length) {
       const msg = faults.observeErrorSequence[state.observeErrIdx++]

@@ -141,11 +141,18 @@ describe.skipIf(POSIX_WORKFLOW_ONLY)("release-state-inventory.sh real script bou
         "release/v5.1.160-source-state",
         "release/v5.1.162-source-state",
       ])
-      expect(snapshot.open.map((p: { number: number }) => p.number).sort()).toEqual([7002, 7004])
+      const failed = snapshot.open.map((p: { number: number; requiredCheckFailed: boolean }) => [
+        p.number,
+        p.requiredCheckFailed,
+      ])
+      expect(failed.sort()).toEqual([
+        [7002, true],
+        [7004, false],
+      ])
 
-      // Two per response (classify, read), one for the ref list and three for the output. One per field or per ref
-      // pushed the reconciler tests over their budget on macOS (#17697).
-      expect(res.jqCalls.length).toBeLessThanOrEqual(2 * res.calls.length + 4)
+      // Two per response (classify, read), one for the ref list, two for the required checks and three for the output.
+      // One per field or per ref pushed the reconciler tests over their budget on macOS (#17697).
+      expect(res.jqCalls.length).toBeLessThanOrEqual(2 * res.calls.length + 6)
     } finally {
       h.cleanup()
     }

@@ -14,6 +14,7 @@ export type OpenLanding = {
   readonly armed: boolean
   readonly mergeable?: "MERGEABLE" | "CONFLICTING" | "UNKNOWN"
   readonly mergeStateStatus?: string
+  readonly requiredCheckFailed?: boolean
 }
 
 export type Candidate = {
@@ -23,6 +24,7 @@ export type Candidate = {
   readonly head: string
   readonly number?: number
   readonly armed: boolean
+  readonly requiredCheckFailed?: boolean
 }
 
 export type IsolatedBeta = {
@@ -147,7 +149,15 @@ export function planLandingsFromSnapshot(snapshot: InventorySnapshot): PlanResul
     const historical =
       !isMirror && Bun.semver.order(tag.slice(1), baseVersion) < 0 && !hasPendingFragment(stamp, pending)
     if (historical && !pr) continue
-    const candidate: Candidate = { tag, stamp, branch, head, number: pr?.number, armed: pr?.armed ?? false }
+    const candidate: Candidate = {
+      tag,
+      stamp,
+      branch,
+      head,
+      number: pr?.number,
+      armed: pr?.armed ?? false,
+      requiredCheckFailed: pr?.requiredCheckFailed,
+    }
     const mirrorAncestor = ancestor(stamp, mirror)
 
     let input: Stamp | undefined

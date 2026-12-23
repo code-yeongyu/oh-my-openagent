@@ -1,0 +1,69 @@
+{
+  "recordedFrom": "GitHub GraphQL statusCheckRollup of bc521104c7339e8c20b8884a98fe7c9070b505c6 for #17743, 2026-12-23T03:24Z; the required checks and the job behind their failure",
+  "contexts": [
+    {
+      "__typename": "CheckRun",
+      "name": "Lint ratchet",
+      "status": "COMPLETED",
+      "conclusion": "SUCCESS",
+      "startedAt": "2026-12-23T01:26:06Z",
+      "isRequired": true
+    },
+    {
+      "__typename": "CheckRun",
+      "name": "test-linux (remainder-1)",
+      "status": "COMPLETED",
+      "conclusion": "FAILURE",
+      "startedAt": "2026-12-23T01:55:08Z",
+      "isRequired": false
+    },
+    {
+      "__typename": "CheckRun",
+      "name": "typecheck",
+      "status": "COMPLETED",
+      "conclusion": "SUCCESS",
+      "startedAt": "2026-12-23T02:03:36Z",
+      "isRequired": true
+    },
+    {
+      "__typename": "CheckRun",
+      "name": "codex-compatibility (ubuntu-latest, full)",
+      "status": "COMPLETED",
+      "conclusion": "SUCCESS",
+      "startedAt": "2026-12-23T01:59:29Z",
+      "isRequired": true
+    },
+    {
+      "__typename": "CheckRun",
+      "name": "build",
+      "status": "COMPLETED",
+      "conclusion": "SUCCESS",
+      "startedAt": "2026-12-23T02:06:57Z",
+      "isRequired": true
+    },
+    {
+      "__typename": "CheckRun",
+      "name": "test (ubuntu-latest, 1/2)",
+      "status": "COMPLETED",
+      "conclusion": "CANCELLED",
+      "startedAt": "2026-12-23T02:08:48Z",
+      "isRequired": true
+    },
+    {
+      "__typename": "CheckRun",
+      "name": "test (ubuntu-latest, 2/2)",
+      "status": "COMPLETED",
+      "conclusion": "FAILURE",
+      "startedAt": "2026-12-23T02:13:03Z",
+      "isRequired": true
+    },
+    {
+      "__typename": "CheckRun",
+      "name": "senpi-compatibility (ubuntu-latest)",
+      "status": "COMPLETED",
+      "conclusion": "SUCCESS",
+      "startedAt": "2026-12-23T02:15:58Z",
+      "isRequired": true
+    }
+  ]
+}
