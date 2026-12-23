@@ -116,7 +116,7 @@ describe("omo-ai publish workflow shape", () => {
       }
     ).on?.workflow_dispatch?.inputs?.skip_omo_ai
     expect(input?.default).toBe(false)
-    expect(input?.description).toContain("never promotes latest or moves get.omo.dev")
+    expect(input?.description).toContain("get.omo.dev channels still move")
 
     const metadataGuard = namedStep("release-metadata", "Refuse unsafe omo-ai skip modes").run ?? ""
     expect(metadataGuard).toContain("SKIP_OMO_AI")
@@ -124,7 +124,7 @@ describe("omo-ai publish workflow shape", () => {
     expect(metadataGuard).toContain("skip_omo_ai=true is allowed only for channel=beta")
   })
 
-  test("skips only omo-ai publication and waits, while preserving fail-closed promotion/channel guards", () => {
+  test("skips only omo-ai publication and waits, while the installer channel still follows the release", () => {
     const publishOmoAi = namedStep("publish-main", "Publish omo-ai")
     expect(publishOmoAi.if).toContain("inputs.skip_omo_ai != true")
 
@@ -136,11 +136,9 @@ describe("omo-ai publish workflow shape", () => {
     expect(job("post-publish-verify").if).toContain(
       "inputs.skip_omo_ai == true || needs.move-omo-ai-beta.result == 'success'",
     )
-    expect(job("installer-mirror").if).toContain("inputs.skip_omo_ai != true")
+    expect(job("installer-mirror").if).not.toContain("skip_omo_ai")
     expect(job("installer-mirror-beta").if).toContain("inputs.skip_omo_ai != true")
-    expect(job("promote").steps?.find((step) => step.id === "refuse-dry-run")?.run ?? "").toContain(
-      "skip_omo_ai=true cannot promote to latest or move a get.omo.dev channel",
-    )
+    expect(job("promote").steps?.find((step) => step.id === "move")?.env?.SKIP_OMO_AI).toBe("${{ inputs.skip_omo_ai }}")
 
     const dispatchRun =
       namedStep("dispatch-provenance-safe-publish", "Tag prepared source and dispatch provenance-safe publish").run ??
@@ -182,13 +180,12 @@ curl() { printf '%s\\n' "$@" >> "$CALLS"; printf '404'; }`
       OMO_AI_VERSION: "5.1.166",
       PUBLISH_LAZYCODEX: "true",
       LAZYCODEX_ONLY: "false",
-      PROMOTE_VERSION: "",
       EMERGENCY_PRS: "",
     }
     const preflight = namedStep("preflight-trust", "Verify trusted publisher for release packages")
     const registry = namedStep("registry-wait", "Wait for every published package on the registry")
     const metadata = namedStep("release-metadata", "Calculate omo-ai metadata")
-    for (const step of [preflight, registry, metadata, guard, promote]) {
+    for (const step of [preflight, registry, metadata, guard]) {
       expect(step.env?.SKIP_OMO_AI).toBe("${{ inputs.skip_omo_ai }}")
     }
     expect(runWorkflowStep(roots, guard.run ?? "", env).status).toBe(0)
@@ -209,32 +206,23 @@ curl() { printf '%s\\n' "$@" >> "$CALLS"; printf '404'; }`
     expect(trust.summary.includes("skipped: omo-ai (skip_omo_ai=true, #17310)")).toBe(skip)
   })
 
-  test("#given a skipped package or incomplete cut #when asked to promote #then refuse before writes", () => {
+  test("#given an unsafe skip mode or the incomplete cut #when dispatched #then refuse before writes", () => {
     const env = {
       SKIP_OMO_AI: "true",
       CHANNEL: "beta",
-      PROMOTE_VERSION: "",
       EMERGENCY_PRS: "",
       LAZYCODEX_ONLY: "false",
     }
-    for (const input of [
-      { CHANNEL: "stable" },
-      { PROMOTE_VERSION: "5.1.166" },
-      { EMERGENCY_PRS: "123" },
-      { LAZYCODEX_ONLY: "true" },
-    ]) {
+    for (const input of [{ CHANNEL: "stable" }, { EMERGENCY_PRS: "123" }, { LAZYCODEX_ONLY: "true" }]) {
       const result = runWorkflowStep(roots, guard.run ?? "", { ...env, ...input })
       expect(result.status).toBe(1)
       expect(result.text).toContain("::error::")
     }
-    for (const [version, skip, expected] of [
-      ["5.1.166", "true", 1],
-      ["5.1.165", "false", 1],
-      ["5.1.166", "false", 0],
+    for (const [version, expected] of [
+      ["5.1.165", 1],
+      ["5.1.166", 0],
     ] as const) {
-      expect(
-        runWorkflowStep(roots, promote.run ?? "", { SKIP_OMO_AI: skip, VERSION: version, DRY_RUN: "false" }).status,
-      ).toBe(expected)
+      expect(runWorkflowStep(roots, promote.run ?? "", { VERSION: version, DRY_RUN: "false" }).status).toBe(expected)
     }
   })
 })
