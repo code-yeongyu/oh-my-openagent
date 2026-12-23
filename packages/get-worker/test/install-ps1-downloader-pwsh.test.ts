@@ -18,10 +18,16 @@ import { startFixtureServer, stopFixtureServer, type FixtureServer } from "./ins
 
 const script = readFileSync(join(import.meta.dir, "..", "scripts", "install.ps1"), "utf8")
 
-const pwshProbe = spawnSync("pwsh", ["-NoProfile", "-Command", "$PSVersionTable.PSVersion.ToString()"], {
-  encoding: "utf8",
-  timeout: 10_000,
-})
+// The probe also loads .NET's HTTP stack, outside any test's clock, so the first test in a run does not pay pwsh's cold
+// start while the next ones do not.
+const pwshProbe = spawnSync(
+  "pwsh",
+  ["-NoProfile", "-Command", "[void][System.Net.Http.HttpClient]::new(); $PSVersionTable.PSVersion.ToString()"],
+  {
+    encoding: "utf8",
+    timeout: 10_000,
+  },
+)
 const hasPwsh = pwshProbe.status === 0
 
 /** Inactivity window substituted for the shipped 60 s so the test stays fast; same semantics. */
@@ -30,9 +36,8 @@ const TEST_IDLE_MS = "1000"
 // started. A cold pwsh start took ~1.3 s more when this file ran first in the run than when another pwsh test warmed it
 // (CI run 51218488211: 4.5 s vs 3.2 s), so a clock started at spawn made the verdict depend on file order.
 const PWSH_CIRCUIT_BREAKER_MS = 4_500
-// pwsh must reach READY within this; a pwsh that cannot start fails the assertion before the per-test timeout below.
-const PWSH_STARTUP_MS = 15_000
-const PWSH_TEST_TIMEOUT_MS = PWSH_STARTUP_MS + PWSH_CIRCUIT_BREAKER_MS + 2_000
+// A pwsh that never prints READY is killed after this and fails its own assertion instead of hanging the file.
+const PWSH_STARTUP_MS = 4_000
 // 15 chunks at 100 ms: the transfer outlasts the 1 s idle window, passes 1 MB for a progress note, and ends in ~1.5 s.
 const SLOW_FIXTURE = { slowBytes: 1_572_864, slowChunkBytes: 104_858, slowIntervalMs: 100 }
 
@@ -71,7 +76,13 @@ function writeHarness(root: string): { harness: string; isolatedPathDir: string 
   return { harness, isolatedPathDir }
 }
 
-type PwshRun = { code: number | null; breakerFired: boolean; startupTimedOut: boolean; output: string; elapsedMs: number }
+type PwshRun = {
+  code: number | null
+  breakerFired: boolean
+  startupTimedOut: boolean
+  output: string
+  elapsedMs: number
+}
 
 function runHarness(harness: string, args: string[], isolatedPathDir: string): Promise<PwshRun> {
   return new Promise((resolve) => {
@@ -146,7 +157,6 @@ describe("install.ps1 Invoke-OmoFetch executed under pwsh (#12344)", () => {
       )
       expect(result.elapsedMs).toBeLessThan(PWSH_CIRCUIT_BREAKER_MS)
     },
-    PWSH_TEST_TIMEOUT_MS,
   )
 
   test.skipIf(!hasPwsh)(
@@ -170,7 +180,6 @@ describe("install.ps1 Invoke-OmoFetch executed under pwsh (#12344)", () => {
       )
       expect(readFileSync(outFile, "utf8").length).toBe(SLOW_FIXTURE.slowBytes)
     },
-    PWSH_TEST_TIMEOUT_MS,
   )
 
   test.skipIf(!hasPwsh)("the size lookup follows the redirect to the final asset's length", async () => {
@@ -180,7 +189,7 @@ describe("install.ps1 Invoke-OmoFetch executed under pwsh (#12344)", () => {
     const { harness, isolatedPathDir } = writeHarness(root)
     const result = await runHarness(harness, ["-Mode", "size", "-Url", `${fixture.origin}/r`], isolatedPathDir)
     expect(result.startupTimedOut, `pwsh did not start within ${PWSH_STARTUP_MS} ms:\n${result.output}`).toBe(false)
-      expect(result.breakerFired).toBe(false)
+    expect(result.breakerFired).toBe(false)
     expect(result.output).toContain("SIZE 123456")
-  }, PWSH_TEST_TIMEOUT_MS)
+  })
 })
