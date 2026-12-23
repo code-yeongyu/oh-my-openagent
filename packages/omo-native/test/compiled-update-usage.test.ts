@@ -19,11 +19,9 @@ async function releaseUpdate(args: string[] | undefined) {
     destination: DESTINATION,
     platform: "linux",
     arch: "x64",
-    channel: "latest",
-    fetchReleases: async () => [],
-    fetchStableVersion: async () => {
+    fetchReleases: async () => {
       lookups += 1
-      return "9.9.10"
+      return [{ tag_name: "v9.9.10", assets: [{ name: ASSET }] }]
     },
     install: async (request) => {
       installed.push(request.destination)
@@ -85,9 +83,9 @@ describe("compiled omo update destination", () => {
       provisioned,
       platform,
       arch: "x64",
-      channel: "latest",
-      fetchReleases: async () => [],
-      fetchStableVersion: async () => "9.9.10",
+      fetchReleases: async () => [
+        { tag_name: "v9.9.10", assets: [{ name: releaseAssetName(undefined, platform, "x64") }] },
+      ],
       args: ["update", "--dry-run"],
     })
   }

@@ -19,11 +19,9 @@ async function updateWith(owner: PackageOwner | undefined) {
     destination: "/usr/bin/omo",
     platform: "linux",
     arch: "x64",
-    channel: "latest",
-    fetchReleases: async () => [],
-    fetchStableVersion: async () => {
+    fetchReleases: async () => {
       lookups += 1
-      return "9.9.10"
+      return [{ tag_name: "v9.9.10", assets: [{ name: ASSET }] }]
     },
     args: ["update"],
     install: async (request) => {
@@ -87,9 +85,7 @@ describe("compiled omo update on a package-manager install", () => {
       destination: "/usr/bin/omo",
       platform: "linux",
       arch: "x64",
-      channel: "latest",
       fetchReleases: async () => [],
-      fetchStableVersion: async () => "9.9.10",
       args: ["update", "--help"],
       probeOwner: () => ({ manager: "pacman", pkg: "omo-bin" }),
     })
