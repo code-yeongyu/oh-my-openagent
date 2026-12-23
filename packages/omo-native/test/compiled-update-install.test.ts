@@ -85,6 +85,21 @@ describe("verified standalone binary installation", () => {
     expect((await readdir(f.root)).some((name) => name.endsWith(".update-lock"))).toBe(false)
   })
 
+  test("#given Windows cannot delete the new executable after it failed its check #then the check's own error is reported", async () => {
+    const f = await fixture()
+    const failed = installReleaseBinary({
+      ...f.options,
+      platform: "win32",
+      run: async () => {
+        await rm(f.destination)
+        await mkdir(f.destination)
+        return { code: 1, stdout: "" }
+      },
+    })
+    await expect(failed).rejects.toMatchObject({ code: "verification_failed" })
+    expect(await readFile(f.destination, "utf8")).toBe("old executable")
+  })
+
   for (const kind of ["dead holder", "expired live holder", "aged empty legacy lock"]) {
     test(`#given a leftover lock with ${kind} #then the updater reclaims it and finishes without manual repair`, async () => {
       const f = await fixture()
