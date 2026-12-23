@@ -10,7 +10,7 @@ use omo_computer_core::params::{Button, Point};
 use serde_json::{json, Value};
 
 use crate::desktop::{bring_to_front, front, put_pointer, Fixture};
-use crate::signals::{is_display_on, Signals};
+use crate::signals::{is_display_on, require_a_readable_clipboard, Signals};
 use crate::{
     on_a_disposable_desktop, restore, ORIGIN_LEFT, ORIGIN_POINTER, PRESS, TAG, TARGET_LEFT,
 };
@@ -58,6 +58,7 @@ type Act = fn(&Fixture, &mut dyn FnMut(InputEvent)) -> Value;
 #[ignore = "injects input: only the disposable hosted Windows job runs it"]
 fn leased_cells_leave_the_desktop_as_it_was() {
     on_a_disposable_desktop();
+    require_a_readable_clipboard();
     let target = Fixture::start(TARGET_LEFT);
     let origin = Fixture::start(ORIGIN_LEFT);
     let mut desktops = WindowsPlacementReader::new().expect("virtual desktops");

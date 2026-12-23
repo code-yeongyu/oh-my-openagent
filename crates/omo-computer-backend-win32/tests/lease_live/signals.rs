@@ -6,7 +6,9 @@ use serde_json::{Map, Value};
 use windows::core::{w, PCWSTR};
 use windows::Win32::Foundation::{ERROR_SUCCESS, HANDLE, HWND};
 use windows::Win32::Graphics::Dwm::{DwmGetWindowAttribute, DWMWA_CLOAKED};
-use windows::Win32::System::DataExchange::GetClipboardSequenceNumber;
+use windows::Win32::System::DataExchange::{
+    CloseClipboard, EmptyClipboard, GetClipboardSequenceNumber, OpenClipboard,
+};
 use windows::Win32::System::Power::{
     PowerSettingRegisterNotification, PowerSettingUnregisterNotification,
     DEVICE_NOTIFY_SUBSCRIBE_PARAMETERS, HPOWERNOTIFY, POWERBROADCAST_SETTING,
@@ -38,8 +40,7 @@ impl Signals {
         };
         // SAFETY: `focus` is a live record that states its size.
         let focused = unsafe { GetGUIThreadInfo(thread, &raw mut focus) };
-        // SAFETY: reads one number.
-        let clipboard = unsafe { GetClipboardSequenceNumber() };
+        let clipboard = clipboard();
         assert_ne!(clipboard, 0, "UNMEASURED: the clipboard cannot be read");
         // SAFETY: reads one key's state by value.
         let is_down = |key: &i32| unsafe { GetAsyncKeyState(*key) } < 0;
@@ -70,6 +71,32 @@ impl Signals {
         let named = |(name, _): &(&str, String)| ((*name).to_owned(), unread.clone());
         Value::Object(self.0.iter().map(named).collect::<Map<_, _>>())
     }
+}
+
+/// The number Windows raises whenever the clipboard changes or is emptied.
+fn clipboard() -> u32 {
+    // SAFETY: reads one number.
+    unsafe { GetClipboardSequenceNumber() }
+}
+
+/// Empties the clipboard and requires its number to move. Windows documents 0 as "no access to the
+/// clipboard" and does not say what a clipboard nobody used yet reads. This tells them apart: only a
+/// number seen to move can show that a lease left the clipboard alone.
+pub fn require_a_readable_clipboard() {
+    let before = clipboard();
+    // SAFETY: opens it for this thread; closed below.
+    until("the clipboard opened", || {
+        unsafe { OpenClipboard(None) }.is_ok()
+    });
+    // SAFETY: this thread has the clipboard open, and closes it once.
+    let (emptied, closed) = unsafe { (EmptyClipboard(), CloseClipboard()) };
+    let after = clipboard();
+    println!("LEG lease-cells clipboard before={before} emptied={emptied:?} after={after}");
+    closed.expect("the clipboard closes");
+    assert!(
+        after != 0 && after != before,
+        "UNMEASURED: a change of the clipboard cannot be seen"
+    );
 }
 
 /// The windows of `class`, or of any, that are on the screen, top to bottom.
