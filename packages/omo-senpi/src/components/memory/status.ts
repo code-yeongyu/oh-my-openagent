@@ -217,10 +217,14 @@ async function readParked(context: MemoryIdentityContext): Promise<boolean> {
 }
 
 async function readStreak(context: MemoryIdentityContext): Promise<number> {
-  const health = await readReflectionHealth(join(context.identityPaths.reflection, "completions"), {
-    limit: MEMORY_HEALTH_SCAN_LIMIT,
-  })
-  return health.streak
+  try {
+    const health = await readReflectionHealth(join(context.identityPaths.reflection, "completions"), {
+      limit: MEMORY_HEALTH_SCAN_LIMIT,
+    })
+    return health.streak
+  } catch {
+    return 0
+  }
 }
 
 /**
