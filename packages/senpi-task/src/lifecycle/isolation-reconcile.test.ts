@@ -1,5 +1,5 @@
 import { afterEach, describe, expect, test } from "bun:test"
-import { existsSync, mkdirSync, readFileSync, rmSync, writeFileSync } from "node:fs"
+import { existsSync, mkdirSync, readFileSync, rmSync, utimesSync, writeFileSync } from "node:fs"
 import { hostname } from "node:os"
 import { join } from "node:path"
 
@@ -104,6 +104,8 @@ describe("startup isolation reclamation", () => {
     const deadHost = seedSavedClone(wt, "t0000000001", marker("t0000000001", 5001))
     const deadUnsaved = seedClone(wt, "t0000000010", marker("t0000000010", 5001))
     const deadCreating = seedClone(wt, "t0000000011.creating-5001", marker("t0000000011", 5001))
+    // An unpublished clone has ten minutes of grace.
+    utimesSync(deadCreating, new Date(0), new Date(0))
     const liveHost = seedSavedClone(wt, "t0000000002", marker("t0000000002", 5002))
     const liveChildPid = seedClone(
       wt,
