@@ -41,6 +41,11 @@ export const OmoComputerSettingsLayerSchema = z
       .enum(["on", "off"])
       .describe("macOS background keys first make the target window key (default: off)"),
     trace: z.boolean().describe("Per-request timing traces (default: false)"),
+    previous_tool: z
+      .boolean()
+      .describe(
+        "Use the computer tool where this release would use computer use in eval cells (default: false; takes effect in a new session)",
+      ),
   })
   .partial()
   .strict()
@@ -73,4 +78,5 @@ export const COMPUTER_HARNESS_SUPPORT: Record<ComputerSettingPath, readonly OmoH
   "computer.intervention": ["native"],
   "computer.macos_key_priming": ["native"],
   "computer.trace": ["native"],
+  "computer.previous_tool": ["native"],
 } as const

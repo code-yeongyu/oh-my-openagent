@@ -39,7 +39,11 @@ import {
 } from "./registration-support"
 import { createComputerUseTelemetry } from "./telemetry"
 import { wireComputerPermissionEvents } from "./permission-events"
-import { getComputerEvalBindingHost, type ComputerEvalAdmissionProvider } from "./eval-binding"
+import {
+  type ComputerEvalAdmissionProvider,
+  type ComputerEvalBindingHost,
+  getComputerEvalBindingHost,
+} from "./eval-binding"
 import type { registerComputerEval } from "./eval-registration"
 
 type ComputerExecute = ComputerUseRuntime["computerTool"]["execute"]
@@ -54,6 +58,13 @@ export const COMPUTER_UNAVAILABLE_MESSAGE = {
   disabled: "Computer use is off. Set computer.enabled in omo.json, then start a new session.",
   invalid_settings: "Computer use is off: its settings in omo.json are invalid. Fix them, then start a new session.",
 } as const satisfies Record<ComputerUnavailableReason, string>
+
+/** Computer use as this session has it: the eval binding, or the tools without one. */
+interface AvailableComputer {
+  readonly host: ComputerHostApi
+  readonly settings: ComputerSettings
+  readonly binding?: { readonly register: typeof registerComputerEval; readonly host: ComputerEvalBindingHost }
+}
 
 interface CommandContext extends ComputerHostContext {
   readonly hasUI: boolean
@@ -127,8 +138,7 @@ export function createComputerUseComponent(options: ComputerUseComponentOptions 
     register(pi: SenpiExtensionAPI, ctx: ComponentContext): void {
       const reportPermission = wireComputerPermissionEvents(pi, options.env ?? process.env, ctx.logger)
       const api = hostApi(pi)
-      const evalHost = options.registerEval === undefined ? undefined : getComputerEvalBindingHost(pi)
-      const availability = ((): { host: ComputerHostApi; settings: ComputerSettings } | ComputerUnavailableReason => {
+      const availability = ((): AvailableComputer | ComputerUnavailableReason => {
         if (!isSupportedHost(platform)) return "unsupported_host"
         if (api === undefined) {
           ctx.logger.warn("computer-use skipped: host lacks getActiveTools/setActiveTools/executeTool", {
@@ -136,15 +146,9 @@ export function createComputerUseComponent(options: ComputerUseComponentOptions 
           })
           return "host_api_missing"
         }
-        if (options.registerEval !== undefined && evalHost === undefined) {
-          ctx.logger.warn("computer-use skipped: host lacks eval binding API", {
-            component: COMPUTER_USE_COMPONENT_NAME,
-          })
-          return "host_api_missing"
-        }
+        let settings: ComputerSettings
         try {
-          const settings = loadSettings(pi.cwd ?? process.cwd(), platform)
-          return settings.enabled ? { host: api, settings } : "disabled"
+          settings = loadSettings(pi.cwd ?? process.cwd(), platform)
         } catch (error) {
           ctx.logger.warn("computer-use skipped: invalid computer settings", {
             component: COMPUTER_USE_COMPONENT_NAME,
@@ -152,24 +156,32 @@ export function createComputerUseComponent(options: ComputerUseComponentOptions 
           })
           return "invalid_settings"
         }
+        if (!settings.enabled) return "disabled"
+        // The user's way back from the binding. It is the only one: a computer that lacks something says so instead.
+        if (options.registerEval === undefined || settings.previousTool) return { host: api, settings }
+        const evalHost = getComputerEvalBindingHost(pi)
+        if (evalHost !== undefined) {
+          return { host: api, settings, binding: { register: options.registerEval, host: evalHost } }
+        }
+        ctx.logger.warn("computer-use skipped: host lacks eval binding API", {
+          component: COMPUTER_USE_COMPONENT_NAME,
+        })
+        return "host_api_missing"
       })()
       const available = typeof availability === "string" ? undefined : availability
 
       const state = initialComputerState()
       const lifecycle = (options.lifecycle ?? hostLifecycleSource)(pi)
-      const evalComputer =
-        available === undefined || evalHost === undefined
-          ? undefined
-          : options.registerEval?.({
-              pi,
-              host: evalHost,
-              settings: available.settings,
-              loadRuntime,
-              admission: options.evalAdmission,
-              lifecycle,
-              log: ctx.logger,
-              env: options.env ?? process.env,
-            })
+      const evalComputer = available?.binding?.register({
+        pi,
+        host: available.binding.host,
+        settings: available.settings,
+        loadRuntime,
+        admission: options.evalAdmission,
+        lifecycle,
+        log: ctx.logger,
+        env: options.env ?? process.env,
+      })
       const runtime =
         available === undefined || evalComputer !== undefined
           ? undefined

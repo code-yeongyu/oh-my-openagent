@@ -6,6 +6,7 @@ Registers desktop computer use on macOS, Linux and Windows when `computer.enable
 
 - The search-exposed `computer` tool, with its eval-kernel `kernelPrelude` and a read/exec `permissionParser`.
 - `computer_actions`, only when `computer.cua_adapter` is set. It is activated and deactivated together with `computer`.
+- With `computer.previous_tool` the two tools, their skill and their engine come back in a build that passes `registerEval` (below). It is the only way back to them: a computer that lacks something for the binding says what, and never gets the tools instead.
 - `/computer on|off|status|stop|resume`. Stop and resume are user-only. The command is registered even when computer use is unavailable, and then names the reason.
 - The computer-use skill through `resources_discover`. It yields without a collision diagnostic when `disabled_skills` names it or a skill of that name is already loaded (`components/bundled-skills/contributed-skill.ts`, #9160). It describes the `computer` tool. The eval binding brings a skill of the same name for its own helpers (`eval-registration.ts`), and only one of the two is ever offered.
 

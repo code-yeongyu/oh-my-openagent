@@ -140,6 +140,7 @@ Put the `computer` block in `~/.omo/omo.jsonc` (or `~/.omo/omo.json`) for your a
 | `screenshot_gc.scan_interval_ms` | `1800000` (30 minutes) | How often stale screenshots are swept |
 | `engine_path` | unset | Use this engine binary instead of locating or downloading one |
 | `cua_adapter` | `false` | Also register `computer_actions`, OpenAI computer-use actions over the same permissions, audit and stop path |
+| `previous_tool` | `false` | Keep the `computer` tool in a release that uses computer use in eval cells instead. `true` goes back, removing it goes forward again. No session, setting or permission is changed. It has no effect in a release that has only the tool. If `engine_path` names an `omo-computer-engine`, remove that as well: the tool needs its own engine |
 
 The schema is `packages/omo-config-core/src/schema/computer.ts`; the defaults are resolved in `packages/senpi-desktop-tool/src/settings.ts`. An invalid block is reported in the log and the component stays unregistered for that session. Start a new session after changing the file.
 

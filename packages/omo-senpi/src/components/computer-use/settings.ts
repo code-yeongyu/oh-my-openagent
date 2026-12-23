@@ -32,6 +32,7 @@ export function toComputerSettingsInput(block: OmoComputerSettings | undefined):
     intervention: block.intervention,
     macosKeyPriming: block.macos_key_priming,
     trace: block.trace,
+    previousTool: block.previous_tool,
   }
   return JSON.parse(JSON.stringify(input)) as ComputerSettingsInput
 }

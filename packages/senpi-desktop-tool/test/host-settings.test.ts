@@ -69,6 +69,7 @@ describe("resolveComputerSettings", () => {
       intervention: "continue",
       macosKeyPriming: "off",
       trace: false,
+      previousTool: false,
     })
   })
 
