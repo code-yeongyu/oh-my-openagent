@@ -667,9 +667,10 @@
     },
     {
       "job": "test-windows-2 (b)",
-      "reason": "Part b runs shard 2b. Only part a prepares Python and runs shard 2a.",
+      "reason": "Part b runs shard 2b. Only part a prepares Python, builds the Rust targets and runs shard 2a.",
       "steps": [
         "Prepare the Python kernel for the in-process child tests",
+        "Build the Rust targets the script tests use",
         "Run root test shard 2a with Windows telemetry"
       ]
     },
