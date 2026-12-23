@@ -183,6 +183,16 @@ test.each([
   expect(await user.call()).toMatchObject({ stop: null })
 })
 
+test("a stop left by an earlier engine is asked about once, not before every call", async () => {
+  const user = computer({ isStopped: true })
+  await user.call()
+  expect(await user.call()).toMatchObject(refused("stop_key"))
+  expect(user.asked()).toBe(1)
+  await user.runtime.liftStop()
+  expect(await user.call()).toMatchObject({ stop: null })
+  expect(user.asked()).toBe(2)
+})
+
 test("a call that runs on past the time limit was not stopped, but a stop that is known is not talked away", async () => {
   const user = computer()
   await user.call()

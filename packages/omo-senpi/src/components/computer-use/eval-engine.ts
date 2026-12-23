@@ -255,7 +255,10 @@ export function createComputerEvalRuntime(
         else if (needs.foreground && tookScreenBack(receipt)) screen.stop("user_stopped")
         return answered(receipt)
       } catch (error) {
-        return answered(failedReceipt(error))
+        const receipt = failedReceipt(error)
+        // No engine starts under the stop of an earlier one. Without this the user would be asked before every call.
+        if ("failure" in receipt && receipt.failure.code === "Suspended") stopAll("stop_key")
+        return answered(receipt)
       } finally {
         ended(usedForeground)
       }
