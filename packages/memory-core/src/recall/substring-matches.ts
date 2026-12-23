@@ -22,12 +22,13 @@ export function substringMatches(
   const record = (document: RecallDocument, scores: readonly (number | null)[]): void => {
     if (scores.some((score) => score !== null)) matches.set(document, { document, scores })
   }
-  const stored = new Map<StoredTextSource, Map<StoredNoteText, RecallDocument>>()
+  const stored = new Map<StoredTextSource, Map<StoredNoteText, RecallDocument[]>>()
   for (const document of documents) {
     const text = document instanceof RecallNote ? document.stored : undefined
     if (text !== undefined) {
-      const texts = stored.get(text.source) ?? new Map<StoredNoteText, RecallDocument>()
-      stored.set(text.source, texts.set(text, document))
+      const texts = stored.get(text.source) ?? new Map<StoredNoteText, RecallDocument[]>()
+      // Notes with the same content are one blob and share one stored text.
+      stored.set(text.source, texts.set(text, [...(texts.get(text) ?? []), document]))
       continue
     }
     const haystack = normalizedHaystack(document)
@@ -35,8 +36,8 @@ export function substringMatches(
   }
   for (const [source, texts] of stored) {
     source.scan([...texts.keys()], (text, indexOf) => {
-      const document = texts.get(text)
-      if (document !== undefined) record(document, scoreAll(normalized, indexOf))
+      const scores = scoreAll(normalized, indexOf)
+      for (const document of texts.get(text) ?? []) record(document, scores)
     })
   }
   return documents.flatMap((document) => matches.get(document) ?? [])

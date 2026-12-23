@@ -49,6 +49,8 @@ const STALE_TEMP_MS = 10 * 60_000
 const MAX_UNSAVED_SHARE = 1 / 100
 /** How long tokenizing may hold the event loop before other work gets a turn. */
 const PREPARE_SLICE_MS = 20
+/** After this many passes the ranking tokenizes what is still missing itself. */
+const MAX_PREPARE_PASSES = 3
 
 /**
  * Texts whose terms cover every tokenizer rule: CJK runs and bigrams, stand-alone Han characters,
@@ -108,7 +110,7 @@ export class RecallTermPersistence {
   private queued: readonly RecallDocument[] | undefined
   /** Documents whose terms the store holds, as far as this process read or wrote it. */
   private saved = new WeakSet<RecallDocument>()
-  private preparing: { readonly documents: readonly RecallDocument[]; readonly done: Promise<void> } | undefined
+  private preparing: Promise<void> | undefined
 
   constructor(
     readonly dir: string,
@@ -157,26 +159,31 @@ export class RecallTermPersistence {
    * Tokenizes the documents the store did not have, a slice at a time, and saves them. Left to the first ranking,
    * a memory without a store blocks every session of the process for the whole corpus: 22 s at 160 MB (#17746).
    */
-  prepare(documents: readonly RecallDocument[]): Promise<void> {
-    if (this.preparing?.documents === documents) return this.preparing.done
-    const done = this.encodeAll(documents)
-    this.preparing = { documents, done }
-    done.catch(() => {
-      if (this.preparing?.done === done) this.preparing = undefined
-    })
-    return done
+  async prepare(documents: readonly RecallDocument[]): Promise<void> {
+    while (this.preparing !== undefined) await this.preparing.catch(() => undefined)
+    const run = this.encodeAll(documents)
+    this.preparing = run
+    try {
+      await run
+    } finally {
+      if (this.preparing === run) this.preparing = undefined
+    }
   }
 
   private async encodeAll(documents: readonly RecallDocument[]): Promise<void> {
     let encoded = 0
     let sliceEnd = performance.now() + PREPARE_SLICE_MS
-    for (const document of documents) {
-      if (this.index.access.current(document) !== undefined) continue
-      this.index.encode(document)
-      encoded += 1
-      if (performance.now() < sliceEnd) continue
-      await new Promise<void>((resolve) => setImmediate(resolve))
-      sliceEnd = performance.now() + PREPARE_SLICE_MS
+    const isMissing = (document: RecallDocument): boolean => this.index.access.current(document) === undefined
+    // Ranking another corpus in between can replace the dictionary, which voids every document's terms at once.
+    for (let pass = 0; pass < MAX_PREPARE_PASSES && documents.some(isMissing); pass += 1) {
+      for (const document of documents) {
+        if (!isMissing(document)) continue
+        this.index.encode(document)
+        encoded += 1
+        if (performance.now() < sliceEnd) continue
+        await new Promise<void>((resolve) => setImmediate(resolve))
+        sliceEnd = performance.now() + PREPARE_SLICE_MS
+      }
     }
     if (encoded > 0) this.save(documents)
   }

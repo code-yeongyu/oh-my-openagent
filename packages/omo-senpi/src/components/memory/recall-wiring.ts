@@ -19,7 +19,7 @@ import {
   PendingNudges,
   RecallCorpusCache,
   RecallLedger,
-  isRecallTextLost,
+  retryLostRecallText,
   planRecallQueries,
   selectRecallCandidates,
   type RecallCandidate,
@@ -163,12 +163,7 @@ export function createMemoryRecallWiring(options: MemoryRecallWiringOptions): Me
     session: RecallSession,
     extraTexts: readonly string[] = [],
   ): Promise<CollectedRecallCandidates | undefined> {
-    try {
-      return await collectOnce(session, extraTexts)
-    } catch (error) {
-      if (!isRecallTextLost(error)) throw error
-      return await collectOnce(session, extraTexts)
-    }
+    return await retryLostRecallText(() => collectOnce(session, extraTexts))
   }
 
   async function collectOnce(

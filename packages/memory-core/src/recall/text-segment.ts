@@ -8,8 +8,9 @@
 
 import { createHash, randomUUID } from "node:crypto"
 import { join } from "node:path"
+import { crc32 } from "node:zlib"
 
-import { closeSync, open, openSync, readSync, rename, rm } from "../fs/resilient"
+import { closeSync, fstatSync, open, openSync, readSync, rename, rm } from "../fs/resilient"
 import type { FileHandle } from "../fs/resilient"
 import type { StoredNoteText, StoredTextSource } from "./note"
 
@@ -45,6 +46,7 @@ type IndexRow = readonly [
   bodyOffset: number,
   bodyBytes: number,
   singleByte: 0 | 1,
+  haystackChecksum: number,
 ]
 
 interface SegmentIndex {
@@ -63,6 +65,7 @@ export class SegmentText implements StoredNoteText {
     readonly bodyOffset: number,
     readonly bodyBytes: number,
     readonly singleByte: boolean,
+    readonly haystackChecksum: number,
   ) {}
 
   get bytes(): number {
@@ -71,24 +74,26 @@ export class SegmentText implements StoredNoteText {
 
   body(): string {
     const body = this.source.read(this.bodyOffset, this.bodyBytes).toString("utf8")
-    if (recallTextKey(this.description ?? "", body) !== this.textKey) throw this.source.lost("a body does not match")
+    if (recallTextKey(this.description ?? "", body) !== this.textKey) throw this.source.changed("a body does not match")
     return body
   }
 
   haystack(): string {
-    return this.source.read(this.haystackOffset, this.haystackBytes).toString("utf8")
+    return this.source.readHaystack(this).toString("utf8")
   }
 
   /** The record as the writer takes it, to carry a live note into a new segment. */
   input(): SegmentInput {
     const { oid, description, textKey, singleByte } = this
+    // Checked, so that a damaged text is never carried on as a good one.
+    const body = description === undefined ? "" : this.body()
     return {
       oid,
       description,
       textKey,
       singleByte,
-      body: this.source.read(this.bodyOffset, this.bodyBytes),
-      haystack: this.source.read(this.haystackOffset, this.haystackBytes),
+      body: Buffer.from(body, "utf8"),
+      haystack: this.source.readHaystack(this),
     }
   }
 }
@@ -100,19 +105,42 @@ export function recallTextKey(description: string, body: string): string {
 
 export class RecallTextSegment implements StoredTextSource {
   readonly texts = new Map<string, SegmentText>()
-  /** Set by the first read the file could not answer. */
-  isLost = false
+  /**
+   * Set by the first read the file could not answer: `changed` when it answered with other bytes than were written,
+   * `unreadable` when the system refused, which says nothing about the file.
+   */
+  damage: "changed" | "unreadable" | undefined
+  /** The haystacks whose checksum held since the file was last seen replaced or modified. */
+  private readonly verified = new Set<SegmentText>()
 
-  private constructor(readonly path: string) {}
+  private constructor(
+    readonly path: string,
+    /** Tells this file from another one under the same name. */
+    public identity: string,
+  ) {}
 
-  /** `undefined` for anything but a complete segment written with this fingerprint. */
-  static async open(path: string, fingerprint: string): Promise<RecallTextSegment | undefined> {
+  /** The segment, or only the file's identity when it is not a complete segment written with this fingerprint. */
+  static async open(
+    path: string,
+    fingerprint: string,
+  ): Promise<{ readonly identity: string; readonly segment?: RecallTextSegment }> {
     const handle = await open(path, "r")
     try {
+      const identity = fileIdentity(await handle.stat())
       const index = await readIndex(handle)
-      if (index === undefined || index.fingerprint !== fingerprint) return undefined
-      const segment = new RecallTextSegment(path)
-      for (const [oid, description, textKey, haystackAt, haystackBytes, bodyAt, bodyBytes, singleByte] of index.rows) {
+      if (index === undefined || index.fingerprint !== fingerprint) return { identity }
+      const segment = new RecallTextSegment(path, identity)
+      for (const [
+        oid,
+        description,
+        textKey,
+        haystackAt,
+        haystackBytes,
+        bodyAt,
+        bodyBytes,
+        singleByte,
+        checksum,
+      ] of index.rows) {
         segment.texts.set(
           oid,
           new SegmentText(
@@ -125,41 +153,65 @@ export class RecallTextSegment implements StoredTextSource {
             bodyAt,
             bodyBytes,
             singleByte === 1,
+            checksum,
           ),
         )
       }
-      return segment
+      return { identity, segment }
     } finally {
       await handle.close()
     }
   }
 
-  lost(reason: string, cause?: unknown): RecallTextLostError {
-    this.isLost = true
-    return new RecallTextLostError(`recall text segment ${this.path}: ${reason}`, { cause })
+  get isLost(): boolean {
+    return this.damage !== undefined
+  }
+
+  changed(reason: string): RecallTextLostError {
+    this.damage = "changed"
+    return new RecallTextLostError(`recall text segment ${this.path}: ${reason}`)
+  }
+
+  private unreadable(cause: unknown): RecallTextLostError {
+    this.damage ??= "unreadable"
+    return new RecallTextLostError(`recall text segment ${this.path}: cannot be read`, { cause })
   }
 
   // The file is opened per read, not held open: a held handle keeps Windows from removing the repository, and the
-  // immutable name guarantees that a file opened again is the same file.
+  // name guarantees that a file opened again was written with the same content.
   private withFile<T>(use: (fd: number) => T): T {
     let fd: number
     try {
       fd = openSync(this.path, "r")
     } catch (error) {
-      throw this.lost("cannot be opened", error)
+      throw this.unreadable(error)
     }
     try {
+      const identity = fileIdentity(this.attempt(() => fstatSync(fd)))
+      if (identity !== this.identity) {
+        this.identity = identity
+        this.verified.clear()
+      }
       return use(fd)
     } finally {
       closeSync(fd)
     }
   }
 
+  private attempt<T>(call: () => T): T {
+    try {
+      return call()
+    } catch (error) {
+      throw this.unreadable(error)
+    }
+  }
+
   private fill(fd: number, target: Buffer, position: number): void {
     let done = 0
     while (done < target.length) {
-      const count = readSync(fd, target, done, target.length - done, position + done)
-      if (count === 0) throw this.lost("ends early")
+      const at = done
+      const count = this.attempt(() => readSync(fd, target, at, target.length - at, position + at))
+      if (count === 0) throw this.changed("it ends early")
       done += count
     }
   }
@@ -168,6 +220,19 @@ export class RecallTextSegment implements StoredTextSource {
     const target = Buffer.allocUnsafe(length)
     if (length > 0) this.withFile((fd) => this.fill(fd, target, position))
     return target
+  }
+
+  readHaystack(text: SegmentText): Buffer {
+    const haystack = this.read(text.haystackOffset, text.haystackBytes)
+    this.verify(text, haystack)
+    return haystack
+  }
+
+  /** Each text is checked once per file: checking all of them on every search would cost as much as the search. */
+  private verify(text: SegmentText, haystack: Buffer): void {
+    if (this.verified.has(text)) return
+    if (crc32(haystack) !== text.haystackChecksum) throw this.changed("a normalized text does not match")
+    this.verified.add(text)
   }
 
   /** Visits must not start another scan: they share one read buffer. */
@@ -191,6 +256,7 @@ export class RecallTextSegment implements StoredTextSource {
           if (text.haystackBytes === 0) continue
           const at = text.haystackOffset - start
           const haystack = window.subarray(at, at + text.haystackBytes)
+          this.verify(text, haystack)
           visit(text, (needle) => indexInUtf8(haystack, text.singleByte, needle, needles))
         }
         first = next
@@ -230,6 +296,11 @@ function scanBuffer(length: number): Buffer {
   if (length > CHUNK_BYTES) return Buffer.allocUnsafeSlow(length)
   scanScratch ??= Buffer.allocUnsafeSlow(CHUNK_BYTES)
   return scanScratch.subarray(0, length)
+}
+
+/** Two files under one name have different identities; so do a file and the same file after a write to it. */
+export function fileIdentity(info: { readonly ino: number; readonly size: number; readonly mtimeMs: number }): string {
+  return `${info.ino}:${info.size}:${info.mtimeMs}`
 }
 
 async function readIndex(handle: FileHandle): Promise<SegmentIndex | undefined> {
@@ -327,6 +398,7 @@ export class SegmentWriter {
         bodyAt,
         body.length,
         singleByte ? 1 : 0,
+        crc32(haystack),
       ])
       haystackAt += haystack.length
       bodyAt += body.length

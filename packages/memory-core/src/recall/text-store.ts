@@ -14,6 +14,7 @@ import { parseMemoryFile } from "../memfs"
 import { normalizeText } from "../search"
 import { isRecallTermSaveExcluded, trackRecallTermSave } from "./bm25-persist-gate"
 import {
+  fileIdentity,
   recallTextKey,
   RecallTextSegment,
   SEGMENT_SUFFIX,
@@ -34,6 +35,11 @@ const STALE_TEMP_MS = 10 * 60_000
  */
 export const SEGMENT_GRACE_MS = 60 * 60_000
 const LOCK_NAME = "write.lock"
+/**
+ * How long a file of another version of this store stays. Both versions can run side by side for days, and each would
+ * otherwise remove what the other one reads.
+ */
+const FOREIGN_SEGMENT_MS = 7 * 24 * 60 * 60_000
 
 function fingerprintOf(): string {
   const { frontmatter, body } = parseMemoryFile(FINGERPRINT_PROBE)
@@ -70,20 +76,26 @@ export class RecallTextStore {
   private readonly dir: string
   private readonly fingerprint = fingerprintOf()
   private segments = new Map<string, RecallTextSegment>()
-  /** Files that are not a segment this version can read; they are not opened again. */
-  private readonly foreign = new Set<string>()
+  /**
+   * Files this version cannot use, by name: damaged ones, and segments of another version. They are not opened again
+   * until another file takes the name.
+   */
+  private readonly rejected = new Map<string, { readonly identity: string; readonly isDamaged: boolean }>()
 
-  private constructor(private readonly repoDir: string) {
+  private constructor(
+    private readonly repoDir: string,
+    private readonly onError: (error: unknown) => void,
+  ) {
     this.dir = join(repoDir, ".git", RECALL_TEXT_STORE_NAME)
   }
 
   /** `undefined` when `.git` is not a directory (a worktree or submodule checkout). */
-  static async open(repoDir: string): Promise<RecallTextStore | undefined> {
+  static async open(repoDir: string, onError: (error: unknown) => void): Promise<RecallTextStore | undefined> {
     const isRepository = await stat(join(repoDir, ".git")).then(
       (info) => info.isDirectory(),
       () => false,
     )
-    return isRepository ? new RecallTextStore(repoDir) : undefined
+    return isRepository ? new RecallTextStore(repoDir, onError) : undefined
   }
 
   /** True once a read failed: the notes that read from here have to be loaded again. */
@@ -105,18 +117,17 @@ export class RecallTextStore {
     return false
   }
 
-  /** Follows the segments other processes wrote and removed. */
+  /**
+   * Follows the segments other processes wrote and removed. Never rejects: what cannot be read here is reported, and
+   * its notes come from git. A lost segment is opened again, because the refusal may have been a passing one.
+   */
   async refresh(): Promise<void> {
     const names = (await this.names()).filter((name) => name.endsWith(SEGMENT_SUFFIX))
     const segments = new Map<string, RecallTextSegment>()
     for (const name of names) {
       const known = this.segments.get(name)
-      if (known?.isLost === true) {
-        // Its name promised content it no longer has. Removed, so that no other process trusts it.
-        await rm(join(this.dir, name), { force: true })
-        continue
-      }
-      const segment = known ?? (await this.openSegment(name))
+      if (known?.damage === "changed") this.rejected.set(name, { identity: known.identity, isDamaged: true })
+      const segment = known === undefined || known.isLost ? await this.openSegment(name) : known
       if (segment !== undefined) segments.set(name, segment)
     }
     this.segments = segments
@@ -184,14 +195,21 @@ export class RecallTextStore {
     }
   }
 
-  /** The live texts of every segment that serves less than half of the text it holds. */
+  /**
+   * The live texts of every segment that serves less than half of the text it holds, without the ones a fuller segment
+   * holds too: an earlier write carried those over, and the sparse file only waits for its grace period to end.
+   */
   private sparseTexts(live: ReadonlySet<string>): SegmentText[] {
-    return [...this.segments.values()].flatMap((segment) => {
+    const bytes = (list: readonly SegmentText[]): number => list.reduce((sum, text) => sum + text.bytes, 0)
+    const sparse: SegmentText[] = []
+    const full = new Set<string>()
+    for (const segment of this.segments.values()) {
       const texts = [...segment.texts.values()]
       const kept = texts.filter((text) => live.has(text.oid))
-      const bytes = (list: readonly SegmentText[]): number => list.reduce((sum, text) => sum + text.bytes, 0)
-      return bytes(kept) * 2 < bytes(texts) ? kept : []
-    })
+      if (bytes(kept) * 2 < bytes(texts)) sparse.push(...kept)
+      else for (const { oid } of kept) full.add(oid)
+    }
+    return sparse.filter(({ oid }) => !full.has(oid))
   }
 
   /** Removes the temp files of dead writes, and segments whose live notes newer segments have held for a while. */
@@ -201,8 +219,11 @@ export class RecallTextStore {
     for (const name of await this.names()) {
       const info = await stat(join(this.dir, name)).catch(() => undefined)
       if (info === undefined) continue
-      ages.set(name, now - info.mtimeMs)
-      if (name.endsWith(".tmp") && now - info.mtimeMs > STALE_TEMP_MS) await rm(join(this.dir, name), { force: true })
+      const age = now - info.mtimeMs
+      ages.set(name, age)
+      const rejected = this.rejected.get(name)
+      const isUseless = rejected?.identity === fileIdentity(info) && (rejected.isDamaged || age > FOREIGN_SEGMENT_MS)
+      if (isUseless || (name.endsWith(".tmp") && age > STALE_TEMP_MS)) await this.remove(name)
     }
     const settled = [...this.segments]
       .filter(([name]) => (ages.get(name) ?? 0) > SEGMENT_GRACE_MS)
@@ -211,23 +232,30 @@ export class RecallTextStore {
     for (const [name, segment] of settled) {
       const serves = [...segment.texts.keys()].filter((oid) => live.has(oid) && !covered.has(oid))
       if (serves.length === 0) {
-        // Windows refuses while a reader has the file open; the next write tries again.
-        await rm(join(this.dir, name), { force: true }).catch(() => undefined)
+        await this.remove(name)
         this.segments.delete(name)
       }
       for (const oid of serves) covered.add(oid)
     }
   }
 
+  /** Windows refuses while a reader has the file open, and a read-only disk always; the next write tries again. */
+  private async remove(name: string): Promise<void> {
+    await rm(join(this.dir, name), { force: true }).catch(this.onError)
+  }
+
   private async openSegment(name: string): Promise<RecallTextSegment | undefined> {
-    if (this.foreign.has(name)) return undefined
+    const path = join(this.dir, name)
     try {
-      const segment = await RecallTextSegment.open(join(this.dir, name), this.fingerprint)
-      if (segment === undefined) this.foreign.add(name)
+      const rejected = this.rejected.get(name)
+      if (rejected !== undefined && rejected.identity === fileIdentity(await stat(path))) return undefined
+      const { identity, segment } = await RecallTextSegment.open(path, this.fingerprint)
+      if (segment === undefined) this.rejected.set(name, { identity, isDamaged: false })
+      else this.rejected.delete(name)
       return segment
     } catch (error) {
-      if (isMissing(error)) return undefined
-      throw error
+      if (!isMissing(error)) this.onError(error)
+      return undefined
     }
   }
 
@@ -235,8 +263,8 @@ export class RecallTextStore {
     try {
       return (await readdir(this.dir)).map((name) => basename(name))
     } catch (error) {
-      if (isMissing(error)) return []
-      throw error
+      if (!isMissing(error)) this.onError(error)
+      return []
     }
   }
 }

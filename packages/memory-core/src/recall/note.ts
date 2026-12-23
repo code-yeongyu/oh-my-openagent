@@ -79,6 +79,16 @@ export function ownedString(text: string): string {
   return Buffer.from(text, "utf8").toString("utf8")
 }
 
+/** Runs `work` once more when the text it read went away: the corpus load inside it then reads the notes from git. */
+export async function retryLostRecallText<T>(work: () => Promise<T>): Promise<T> {
+  try {
+    return await work()
+  } catch (error) {
+    if (!isRecallTextLost(error)) throw error
+    return await work()
+  }
+}
+
 /** The error of a stored text whose file is gone or changed. Matched by name: the store loads in its own bundle. */
 export function isRecallTextLost(error: unknown): boolean {
   return error instanceof Error && error.name === "RecallTextLostError"

@@ -239,6 +239,9 @@ export class RecallCorpusCache {
   private blobs: { readonly dir: string; readonly loaded: LoadedBlobs } | undefined
   private terms: RecallTermPersistence | undefined
   private texts: NoteTexts | undefined
+  /** The load that replaces a corpus whose text was lost; it is not replaced again while it runs. */
+  private recovery: RecallCorpusCacheEntry | undefined
+  private lastLoad: Promise<RecallCorpus> | undefined
   /** Every repository's persisted terms this cache attached, so `settled()` covers a save started before a switch. */
   private readonly attached = new Set<RecallTermPersistence>()
   private readonly resolveHead: (repo: GitMemoryRepo) => Promise<string | null>
@@ -284,7 +287,8 @@ export class RecallCorpusCache {
 
   private async loadOwn(repo: GitMemoryRepo): Promise<RecallCorpus> {
     const signature = await headSignature(repo.dir)
-    if (this.texts?.isDamaged === true) {
+    const isDamaged = this.texts?.isDamaged === true
+    if (isDamaged && this.entry !== this.recovery) {
       this.entry = undefined
       this.probe = undefined
     }
@@ -307,10 +311,12 @@ export class RecallCorpusCache {
     const pending =
       revision === null
         ? Promise.resolve<RecallCorpus>({ revision: null, documents: [] })
-        : this.loadAfterPrevious(repo, revision, this.entry?.pending)
+        : this.loadAfterPrevious(repo, revision, this.lastLoad)
     const entry: RecallCorpusCacheEntry = { revision, pending }
     this.entry = entry
     this.probe = probe
+    this.lastLoad = pending
+    if (isDamaged) this.recovery = entry
     try {
       return await pending
     } catch (error) {
@@ -319,6 +325,8 @@ export class RecallCorpusCache {
         this.probe = undefined
       }
       throw error
+    } finally {
+      if (this.recovery === entry) this.recovery = undefined
     }
   }
 

@@ -32,7 +32,7 @@ export class NoteTexts {
 
   /** `undefined` when the repository's git dir cannot hold a store. */
   static async open(options: NoteTextsOptions): Promise<NoteTexts | undefined> {
-    const store = await RecallTextStore.open(options.dir)
+    const store = await RecallTextStore.open(options.dir, options.onError)
     return store === undefined ? undefined : new NoteTexts(store, options)
   }
 
@@ -130,12 +130,21 @@ async function loadNotes(
     await write(async (add) => {
       for (const [oid, note] of inHeap) if (store.find(oid) === undefined) await add(segmentInput(oid, note))
     }, 0)
-    // Also the notes of a segment this write removed: their text is in the newer one that covered it.
-    for (const { oid, document } of loaded.values()) {
-      if (!(document instanceof Note) || (document.stored !== undefined && store.serves(document.stored))) continue
-      const text = store.find(oid)
-      if (text !== undefined) document.moveTo(text)
-    }
+  }
+
+  // Every note leaves here with a text that can be read: the write above may have stored the ones in the heap, removed
+  // a segment whose notes a newer one covers, or found a segment that another search saw fail.
+  const orphans: { readonly oid: string; readonly note: RecallNote }[] = []
+  for (const { oid, document } of loaded.values()) {
+    if (!(document instanceof Note) || (document.stored !== undefined && store.serves(document.stored))) continue
+    const text = store.find(oid)
+    if (text !== undefined) document.moveTo(text)
+    else if (document.stored !== undefined) orphans.push({ oid, note: document })
+  }
+  const reread = await repo.readBlobs(orphans.map(({ oid }) => oid))
+  for (const { oid, note } of orphans) {
+    const parsed = parseNote(requireBlob(reread, oid, note.path))
+    if (parsed !== undefined) note.moveTo(parsed.body)
   }
   return loaded
 }

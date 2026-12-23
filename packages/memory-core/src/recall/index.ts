@@ -1,6 +1,6 @@
 // Recall barrel exports only.
 export * from "./provider"
-export { isRecallTextLost } from "./note"
+export { retryLostRecallText } from "./note"
 export * from "./planner"
 export * from "./select"
 export { CJK_CORPUS_MIN_SHARE, LARGE_CORPUS_MIN_DOCUMENTS, chooseRecallStrategy, type RecallStrategy } from "./strategy"

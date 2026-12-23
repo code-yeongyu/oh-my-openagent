@@ -1,5 +1,6 @@
 import {
   RecallCorpusCache,
+  retryLostRecallText,
   selectRecallCandidates,
   type GitMemoryRepo,
   type RecallCorpus,
@@ -107,9 +108,11 @@ export function createKibitzerMemoryTool(
     execute: budgeted(input.budget, async (params: Static<typeof KibitzerMemoryExpansionParams>) => {
       switch (params.operation) {
         case "search":
-          return search(params.query, queryExpansion ? params : undefined, await corpus(), input)
+          return await retryLostRecallText(async () =>
+            search(params.query, queryExpansion ? params : undefined, await corpus(), input),
+          )
         case "read":
-          return read(params.path, await corpus(), input.caps)
+          return await retryLostRecallText(async () => read(params.path, await corpus(), input.caps))
         default:
           return rejection(
             "unsupported_operation",
