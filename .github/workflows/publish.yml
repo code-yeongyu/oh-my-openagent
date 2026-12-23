@@ -1,5 +1,5 @@
 name: publish
-run-name: "${{ github.event_name == 'workflow_run' && format('beta trigger {0}', github.event.workflow_run.head_sha) || github.event_name == 'schedule' && 'beta sweep' || inputs.promote_version && format('promote {0}', inputs.promote_version) || format('release {0}{1}{2}{3}{4}', inputs.version || inputs.bump, inputs.channel == 'beta' && ' beta' || '', inputs.skip_omo_ai && ' skip_omo_ai' || '', inputs.emergency_prs && ' emergency' || '', inputs.dry_run && ' dry run' || '') }}"
+run-name: "${{ github.event_name == 'workflow_run' && format('beta trigger {0}', github.event.workflow_run.head_sha) || github.event_name == 'schedule' && 'beta sweep' || inputs.promote_version && format('promote {0}{1}', inputs.promote_version, inputs.skip_omo_ai && ' skip_omo_ai' || '') || format('release {0}{1}{2}{3}{4}', inputs.version || inputs.bump, inputs.channel == 'beta' && ' beta' || '', inputs.skip_omo_ai && ' skip_omo_ai' || '', inputs.emergency_prs && ' emergency' || '', inputs.dry_run && ' dry run' || '') }}"
 
 on:
   # #16562: green dev push CI wakes the beta selector (job beta-from-green-dev).
@@ -53,7 +53,7 @@ on:
         default: false
       # TEMPORARY (#17310): remove once npm restores trusted publishing; target 2026-12-27.
       skip_omo_ai:
-        description: "TEMPORARY: skip omo-ai trusted-publisher, publish, and registry waits. Only beta is allowed; never promotes latest or moves get.omo.dev."
+        description: "TEMPORARY: skip omo-ai trusted-publisher, publish, registry waits and dist-tags. Allowed for a beta and for promote_version; the get.omo.dev channels still move."
         required: false
         type: boolean
         default: false
@@ -1115,7 +1115,6 @@ jobs:
         env:
           SKIP_OMO_AI: ${{ inputs.skip_omo_ai }}
           CHANNEL: ${{ inputs.channel }}
-          PROMOTE_VERSION: ${{ inputs.promote_version }}
           LAZYCODEX_ONLY: ${{ inputs.lazycodex_only }}
           EMERGENCY_PRS: ${{ inputs.emergency_prs || inputs.emergency_base_tag || inputs.emergency_reason || inputs.emergency_incident }}
         run: |
@@ -1125,9 +1124,8 @@ jobs:
               echo "::error::skip_omo_ai=true is only available for a normal beta, not emergency or LazyCodex-only releases."
               exit 1
             fi
-            [ -z "${PROMOTE_VERSION}" ] || { echo "::error::skip_omo_ai=true cannot promote a beta to latest."; exit 1; }
-            [ "${CHANNEL:-stable}" = "beta" ] || { echo "::error::skip_omo_ai=true is allowed only for channel=beta; it must not publish latest or move get.omo.dev."; exit 1; }
-            echo "::warning::skip_omo_ai=true: omo-ai publish and all get.omo.dev channel moves are disabled (#17310; remove by 2026-12-27)."
+            [ "${CHANNEL:-stable}" = "beta" ] || { echo "::error::skip_omo_ai=true is allowed only for channel=beta; publish a beta, then promote it with promote_version."; exit 1; }
+            echo "::warning::skip_omo_ai=true: omo-ai is not published and its dist-tags stay put (#17310; remove by 2026-12-27)."
           fi
 
       - name: Assert omo bin ownership
@@ -3323,12 +3321,12 @@ jobs:
   installer-mirror:
     needs: [release-metadata, release, installer-mirror-assets, post-publish-verify]
     # Last release step: move the installer channel to the mirrored release. It waits for post-publish-verify so the
-    # channel only follows an npm dist-tag that is already live. A failure leaves the GitHub release and npm untouched
-    # and keeps get.omo.dev on the previous version; re-run installer-mirror.yml for this tag to finish it.
+    # channel only follows npm packages that are already live. The binaries do not come from omo-ai, so skip_omo_ai does
+    # not hold the channel back (#17766). A failure leaves the GitHub release and npm untouched and keeps get.omo.dev on
+    # the previous version; re-run installer-mirror.yml for this tag to finish it.
     if: >-
       always() &&
       inputs.prepared_release_sha != '' &&
-      inputs.skip_omo_ai != true &&
       inputs.lazycodex_only != true &&
       inputs.skip_platform != true &&
       needs.release.result == 'success' &&
@@ -4082,16 +4080,11 @@ jobs:
         id: refuse-dry-run
         env:
           DRY_RUN: ${{ inputs.dry_run }}
-          SKIP_OMO_AI: ${{ inputs.skip_omo_ai }}
           VERSION: ${{ inputs.promote_version }}
         run: |
           # A promotion has no read-only rehearsal: every later step writes npm, the installer, the badge or master.
           if [ "$VERSION" = 5.1.165 ]; then
             echo "::error::5.1.165 is an incomplete beta (#17310); nothing was moved."
-            exit 1
-          fi
-          if [ "$SKIP_OMO_AI" = true ]; then
-            echo "::error::skip_omo_ai=true cannot promote to latest or move a get.omo.dev channel."
             exit 1
           fi
           if [ "$DRY_RUN" = true ]; then
@@ -4128,6 +4121,7 @@ jobs:
           REASON: promote beta v${{ inputs.promote_version }} to latest (#16562)
           MOVE_BETA: "false"
           INSTALLER_CHANNEL: "false"
+          SKIP_OMO_AI: ${{ inputs.skip_omo_ai }}
           ACTOR: ${{ github.actor }}
           TRIGGERING_ACTOR: ${{ github.triggering_actor }}
           REPOSITORY: ${{ github.repository }}
