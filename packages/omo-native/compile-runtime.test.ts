@@ -255,7 +255,7 @@ describe("bundled shell provisioning", () => {
         await provision(payload())
         expect(existsSync(path)).toBe(false)
         expect(stderr.mock.calls.map(([line]) => String(line))).toEqual([
-          expect.stringMatching(new RegExp(`^omo: bundled_shell_removed_again .*win32-x64.*\\n$`)),
+          `omo: bundled_shell_removed_again ${path}: allow it in your antivirus software, delete ${at(SHELL)} and start omo again\n`,
         ])
 
         // The folder holds both markers, so deleting it asks for a fresh copy.
@@ -265,6 +265,35 @@ describe("bundled shell provisioning", () => {
       })
     }
   }
+
+  test("another build has its own repair", async () => {
+    const next = payload({ manifestSha: "build-b", bash: "MZ newer bash" })
+    for (const [built, bytes] of [
+      [payload(), BASH],
+      [next, "MZ newer bash"],
+    ] as const) {
+      await provision(built)
+      rmSync(at(`${SHELL}/bash.exe`))
+      await provision(built)
+      expect(readFileSync(at(`${SHELL}/bash.exe`), "utf8")).toBe(bytes)
+    }
+  })
+
+  test("a repair that cannot be recorded puts nothing back", async () => {
+    await provision(payload())
+    rmSync(at(`${SHELL}/bash.exe`))
+
+    await provision(payload(), {
+      renameSync,
+      writeFileSync: (path, data, options) => {
+        if (path === at(`${SHELL}/.restored`)) throw eperm(String(path))
+        writeFileSync(path, data, options)
+      },
+    })
+
+    expect(existsSync(at(`${SHELL}/bash.exe`))).toBe(false)
+    expect(shellMarker()).toBeUndefined()
+  })
 
   test("a repair that the disk refuses is retried on the next start", async () => {
     await provision(payload())

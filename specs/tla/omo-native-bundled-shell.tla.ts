@@ -180,7 +180,8 @@ export const shellMarkerMeansEveryFile = () =>
   shellMarker === "none" || ((bash === shellMarker || (bash === "none" && removed)) && rest === shellMarker)
 
 // Only a file removed after this start had looked, or removed again after its one repair, may stay missing.
-const mayStayMissing = (id: Proc) => removed && (saw[id] === "whole" || saw[id] === "again")
+const mayStayMissing = (id: Proc) =>
+  removed && (saw[id] === "whole" || (saw[id] === "again" && restoredMarker === build))
 const tried = (id: Proc) => saw[id] === "tried" || (saw[id] === "lost" && restoredMarker === build)
 const retried = (id: Proc) =>
   phase[id] !== "running" || (bash === build && rest === build) || tried(id) || mayStayMissing(id)

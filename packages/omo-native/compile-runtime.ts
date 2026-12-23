@@ -219,11 +219,14 @@ export async function provisionBundledShell(
   const shellDir = join(runtimeDir, ...first.relPath.split("/").slice(0, 3))
   const marker = join(shellDir, ".provisioned")
   const restoredMarker = join(shellDir, ".restored")
+  // Read before .provisioned: a repair removes that one first, so another start's first repair is not taken for a past one.
+  const restored = readFileIfExists(restoredMarker)?.trim() === manifest.manifestSha
   const marked = readFileIfExists(marker)?.trim() === manifest.manifestSha
-  if (marked && entries.every((entry) => fileSize(join(runtimeDir, entry.relPath)) === entry.size)) return
-  if (marked && readFileIfExists(restoredMarker)?.trim() === manifest.manifestSha) {
+  const lost = entries.find((entry) => fileSize(join(runtimeDir, entry.relPath)) !== entry.size)
+  if (marked && lost === undefined) return
+  if (marked && restored && lost !== undefined) {
     process.stderr.write(
-      `omo: bundled_shell_removed_again ${shellDir}: allow bash.exe in your antivirus software, delete this folder and start omo again\n`,
+      `omo: bundled_shell_removed_again ${join(runtimeDir, lost.relPath)}: allow it in your antivirus software, delete ${shellDir} and start omo again\n`,
     )
     return
   }

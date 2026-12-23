@@ -47,6 +47,12 @@ const faults = {
       "repairIsRecordedFirst",
       "clearShellMarker",
     ],
+    [
+      'restoredMarker === build ? "again"',
+      'restoredMarker !== "none" ? "again"',
+      "incompleteShellIsRetried",
+      "checkShellMarker",
+    ],
     ['embedded === "intact" ? "temp" : "refused"', '"temp"', "corruptBytesNeverInstalled", "renameBash"],
     [
       "temp[id] = false\n  if (ok) bash",
