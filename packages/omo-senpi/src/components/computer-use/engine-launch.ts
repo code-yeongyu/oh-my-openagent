@@ -65,7 +65,14 @@ export function launchOptions(
       intervention: settings.intervention,
       macosKeyPriming: settings.macosKeyPriming,
       trace: settings.trace,
-      settings: { audit_log: settings.auditLog },
+      settings: {
+        audit_log: settings.auditLog,
+        screenshot_gc: {
+          enabled: settings.screenshotGc.enabled,
+          stale_ms: settings.screenshotGc.staleMs,
+          scan_interval_ms: settings.screenshotGc.scanIntervalMs,
+        },
+      },
     },
     stopPath: {},
     signal,

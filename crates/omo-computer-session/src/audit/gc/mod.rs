@@ -1,7 +1,7 @@
 //! Bounded artifact retention on the hand: age (`stale_ms`, 12 h), bytes (512 MiB) and files
 //! (2,000), scoped to the `senpi-computer-` prefix with a `.png` / `.jpg` suffix and to the
 //! `senpi-computer-sessions/<id>/` trace dirs; every other file is foreign and never touched.
-//! Sweeps run at `session.open`, at idle exit, on the 1,800,000 ms timer and when a write
+//! Sweeps run at `session.open`, at idle exit, on the timer (1,800,000 ms) and when a write
 //! crosses a cap (oldest first, down to 80 % of each cap). An IO error is one `warn` line:
 //! the sweep goes on and the capture that triggered it still succeeds.
 
@@ -10,6 +10,8 @@ mod entries;
 use std::fs;
 use std::io;
 use std::path::{Path, PathBuf};
+
+use omo_computer_core::settings::ScreenshotGc;
 
 use entries::{dir_entry, file_entry, list, remove, Entry};
 
@@ -62,6 +64,7 @@ pub struct SweepReport {
 pub struct ArtifactStore {
     dir: PathBuf,
     limits: GcLimits,
+    interval_ms: u64,
     next_timer_ms: Option<u64>,
     sweeps: Vec<SweepReport>,
     /// Release errors since the last sweep: carried into its report's warnings.
@@ -87,10 +90,23 @@ impl ArtifactStore {
         Self {
             dir,
             limits,
+            interval_ms: SWEEP_INTERVAL_MS,
             next_timer_ms: None,
             sweeps: Vec::new(),
             release_warnings: Vec::new(),
         }
+    }
+
+    /// The user's `computer.screenshot_gc`, as the opened session carries it. Switched off, no file is
+    /// too old; the caps on bytes and files stay.
+    pub fn keep_for(&mut self, gc: Option<&ScreenshotGc>) {
+        let asked = gc.cloned().unwrap_or_default();
+        self.limits.stale_ms = match asked.enabled {
+            Some(false) => u64::MAX,
+            _ => asked.stale_ms.unwrap_or(GcLimits::default().stale_ms),
+        };
+        self.interval_ms = asked.scan_interval_ms.unwrap_or(SWEEP_INTERVAL_MS);
+        self.next_timer_ms = None;
     }
 
     #[must_use]
@@ -162,13 +178,15 @@ impl ArtifactStore {
         released
     }
 
-    /// The timer sweep, once per [`SWEEP_INTERVAL_MS`] from the first tick.
+    /// The timer sweep, once per interval from the first tick. A picture written to a file ticks.
     pub fn tick(&mut self, now_ms: u64) -> Option<SweepReport> {
-        let due = *self.next_timer_ms.get_or_insert(now_ms + SWEEP_INTERVAL_MS);
+        let due = *self
+            .next_timer_ms
+            .get_or_insert(now_ms.saturating_add(self.interval_ms));
         if now_ms < due {
             return None;
         }
-        self.next_timer_ms = Some(now_ms + SWEEP_INTERVAL_MS);
+        self.next_timer_ms = Some(now_ms.saturating_add(self.interval_ms));
         Some(self.sweep(now_ms, SweepTrigger::Timer))
     }
 

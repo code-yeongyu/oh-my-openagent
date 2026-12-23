@@ -82,6 +82,7 @@ impl Session {
             eprintln!("omo-computer-engine: frame artifact not written: {error}");
             Refusal::bare(EngineCode::CaptureFailed)
         })?;
+        store.tick(now);
         Ok(Written {
             path: path.to_string_lossy().into_owned(),
             digest,

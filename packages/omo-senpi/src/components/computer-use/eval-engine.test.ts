@@ -116,6 +116,7 @@ const settings = resolveComputerSettings({
   showCursor: false,
   intervention: "pause",
   auditLog: { enabled: false },
+  screenshotGc: { staleMs: 600_000 },
 })
 
 describe("computer eval engine", () => {
@@ -130,7 +131,11 @@ describe("computer eval engine", () => {
       {
         command: "/engine",
         stopPath: {},
-        session: { showCursor: false, intervention: "pause", settings: { audit_log: { enabled: false } } },
+        session: {
+          showCursor: false,
+          intervention: "pause",
+          settings: { audit_log: { enabled: false }, screenshot_gc: { stale_ms: 600_000 } },
+        },
       },
     ])
   })

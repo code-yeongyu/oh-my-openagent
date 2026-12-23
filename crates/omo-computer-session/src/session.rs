@@ -118,10 +118,12 @@ impl Session {
         self.handles = crate::apps::Handles::default();
         self.eval_click_high_water = 0;
         self.reset_cell();
-        let audit_log = request
-            .config
-            .as_ref()
-            .and_then(|config| config.artifacts.audit_log.as_ref());
+        let artifacts = request.config.as_ref().map(|config| &config.artifacts);
+        let audit_log = artifacts.and_then(|kept| kept.audit_log.as_ref());
+        let screenshot_gc = artifacts.and_then(|kept| kept.screenshot_gc.as_ref());
+        if let Some(store) = self.artifacts() {
+            store.keep_for(screenshot_gc);
+        }
         self.funnel
             .set_audit_off(audit_log.and_then(|log| log.enabled) == Some(false));
         self.guard.open(policy, HostAdditions::default())?;

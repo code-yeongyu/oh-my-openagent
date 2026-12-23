@@ -231,3 +231,37 @@ fn a_user_who_turned_the_audit_log_off_gets_no_file_and_input_goes_on() {
     );
     assert!(lines.iter().all(|line| line["callId"] != "c-unlogged"));
 }
+
+#[test]
+fn a_picture_file_is_kept_as_long_as_the_user_set_it() {
+    let run = Run::new();
+    let mut session = run.session(Box::new(run.fake()));
+    let old = |session: &mut Session| {
+        let store = session.artifacts().expect("an artifact dir");
+        let path = store.record("aa", "png", b"x", 0).expect("written");
+        let hour_ago = std::time::SystemTime::now() - std::time::Duration::from_secs(3600);
+        fs::File::options()
+            .write(true)
+            .open(&path)
+            .and_then(|file| file.set_modified(hour_ago))
+            .expect("aged");
+        path
+    };
+    let gc = |value: serde_json::Value| -> SessionOpenParams {
+        serde_json::from_value(json!({ "settings": { "screenshot_gc": value } })).expect("params")
+    };
+    let path = old(&mut session);
+    session.open(gc(json!({}))).expect("opened");
+    assert!(path.exists(), "an hour is less than the default");
+    session
+        .open(gc(json!({ "enabled": false, "stale_ms": 1 })))
+        .expect("opened");
+    assert!(path.exists(), "the user keeps them");
+    session
+        .open(gc(json!({ "stale_ms": 600_000 })))
+        .expect("opened");
+    assert!(!path.exists(), "older than ten minutes");
+    let path = old(&mut session);
+    session.open(gc(json!({}))).expect("opened");
+    assert!(path.exists(), "the default is back");
+}
