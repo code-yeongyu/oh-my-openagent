@@ -1,6 +1,9 @@
 import assert from "node:assert/strict"
-import { readFile } from "node:fs/promises"
-import { join } from "node:path"
+import { spawnSync } from "node:child_process"
+import { existsSync } from "node:fs"
+import { mkdir, mkdtemp, readFile, rm, writeFile } from "node:fs/promises"
+import { tmpdir } from "node:os"
+import { delimiter, dirname, join } from "node:path"
 import test from "node:test"
 
 import { collectCommandHooks, readAggregateHookManifests, readJson, root } from "./aggregate-plugin-fixture.mjs"
@@ -160,6 +163,80 @@ test("#given bootstrap.ps1 #when every character is inspected #then the script i
     "bootstrap.ps1 output and source must be ASCII-only (cp949 consoles mangle anything else)",
   )
 })
+
+const WINDOWS = process.platform === "win32"
+const SYSTEM32 = join(process.env.SystemRoot ?? "C:\\Windows", "System32")
+const POWERSHELL = WINDOWS
+  ? join(SYSTEM32, "WindowsPowerShell", "v1.0", "powershell.exe")
+  : (process.env.PATH ?? "")
+      .split(delimiter)
+      .map((directory) => join(directory, "pwsh"))
+      .find((file) => existsSync(file))
+const OVERRIDE = join("custom", "bash.exe")
+const PROGRAM_FILES = join("pf", "Git", "bin", "bash.exe")
+const PROGRAM_FILES_X86 = join("pf86", "Git", "bin", "bash.exe")
+const ON_PATH = join("tools", "bash.exe")
+// `override` is OMO_CODEX_GIT_BASH_PATH and `where` the bash that PATH leads to; `found` is the one the hook must log.
+const GIT_BASH_CASES = [
+  { name: "an override", files: [OVERRIDE, PROGRAM_FILES], override: OVERRIDE, found: OVERRIDE },
+  { name: "an override that does not exist", files: [PROGRAM_FILES], override: OVERRIDE, found: null },
+  { name: "Git in both Program Files", files: [PROGRAM_FILES, PROGRAM_FILES_X86], found: PROGRAM_FILES },
+  { name: "Git in Program Files (x86)", files: [PROGRAM_FILES_X86], found: PROGRAM_FILES_X86 },
+  { name: "the System32 launcher on PATH", where: join("windows", "system32", "bash.exe"), found: null },
+  { name: "the WindowsApps launcher on PATH", where: join("microsoft", "windowsapps", "bash.exe"), found: null },
+  // The hook saves a bash found through PATH in the user environment, which on Windows is the real one.
+  { name: "Git Bash on PATH", where: ON_PATH, found: ON_PATH, skip: WINDOWS && "writes the real user environment" },
+]
+
+for (const { name, files = [], override, where, found, skip = false } of GIT_BASH_CASES) {
+  const title = `#given no Node and ${name} #when bootstrap.ps1 runs #then it resolves ${found ?? "no Git Bash"}`
+  test(title, { skip: POWERSHELL === undefined ? "pwsh is not installed" : skip }, async () => {
+    const host = await mkdtemp(join(tmpdir(), "omo-bootstrap-ps-"))
+    try {
+      for (const file of where === undefined ? files : [where]) {
+        await mkdir(dirname(join(host, file)), { recursive: true })
+        await writeFile(join(host, file), "")
+      }
+      if (!WINDOWS) {
+        const answer = where === undefined ? "exit 1" : `echo '${join(host, where)}'`
+        await writeFile(join(host, "where.exe"), `#!/bin/sh\n${answer}\n`, { mode: 0o755 })
+      }
+
+      const args = ["-NoProfile", "-ExecutionPolicy", "Bypass", "-File", join(root, BOOTSTRAP_SCRIPT_RELATIVE_PATH)]
+      const run = spawnSync(POWERSHELL, args, {
+        // where.exe on Windows searches the working directory first.
+        cwd: host,
+        encoding: "utf8",
+        timeout: 60_000,
+        windowsHide: true,
+        env: {
+          SystemRoot: dirname(SYSTEM32),
+          PATHEXT: ".COM;.EXE;.BAT;.CMD",
+          PATH: [WINDOWS ? SYSTEM32 : host, ...(where === undefined ? [] : [dirname(join(host, where))])].join(
+            delimiter,
+          ),
+          HOME: host,
+          USERPROFILE: host,
+          CODEX_HOME: host,
+          PLUGIN_ROOT: host,
+          PLUGIN_DATA: host,
+          ProgramFiles: join(host, "pf"),
+          "ProgramFiles(x86)": join(host, "pf86"),
+          DOTNET_SYSTEM_GLOBALIZATION_INVARIANT: "1",
+          ...(override === undefined ? {} : { OMO_CODEX_GIT_BASH_PATH: join(host, override) }),
+        },
+      })
+
+      assert.equal(run.status, 0, `${run.error}\n${run.stderr}`)
+      const log = await readFile(join(host, "bootstrap", "ps-bootstrap.log"), "utf8")
+      const resolved = /git bash resolved at (.+) source=/.exec(log)?.[1] ?? null
+      assert.equal(resolved, found === null ? null : join(host, found), log)
+      assert.equal(log.includes("component=git_bash reason=not-found"), found === null, log)
+    } finally {
+      await rm(host, { recursive: true, force: true })
+    }
+  })
+}
 
 test("#given the aggregate and bootstrap component hook manifests #when commandWindows entries are read #then the bootstrap SessionStart hook launches bootstrap.ps1", async () => {
   const aggregateHooks = await readAggregateHookManifests()

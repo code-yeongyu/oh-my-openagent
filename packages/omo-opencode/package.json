@@ -19,8 +19,8 @@
   },
   "dependencies": {
     "@clack/prompts": "^1.9.0",
-    "@code-yeongyu/senpi": "2026.12.22-10",
-    "@earendil-works/pi-ai": "npm:@code-yeongyu/senpi-ai@2026.12.22-10",
+    "@code-yeongyu/senpi": "2026.12.23-7",
+    "@earendil-works/pi-ai": "npm:@code-yeongyu/senpi-ai@2026.12.23-7",
     "@modelcontextprotocol/sdk": "^1.32.3",
     "@oh-my-opencode/account-core": "workspace:*",
     "@oh-my-opencode/agents-md-core": "workspace:*",
