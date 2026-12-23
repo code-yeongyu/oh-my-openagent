@@ -20,7 +20,7 @@ fn a_changed_app_window_or_permission_ends_the_handle() {
             .map(drop)
             .unwrap_or_default();
     };
-    let cases: [(&str, Value, Change, EngineCode, Option<Reason>); 9] = [
+    let cases: [(&str, Value, Change, EngineCode, Option<Reason>); 8] = [
         (
             "replaced",
             replaced,
@@ -29,15 +29,6 @@ fn a_changed_app_window_or_permission_ends_the_handle() {
             Some(Reason::IdentityChanged),
         ),
         ("closed", closed, press, EngineCode::WindowNotFound, None),
-        (
-            "granted",
-            json!({}),
-            |session| {
-                session.control_grant(params(json!({ "reason": "test" })));
-            },
-            EngineCode::ControlRequired,
-            Some(Reason::AuthorityChanged),
-        ),
         (
             "another app stopped",
             json!({}),
@@ -173,6 +164,19 @@ fn a_reopened_session_knows_no_earlier_handle() {
         .expect("open again");
     let refused = desk.type_on(&app.id).expect_err("refused");
     assert_eq!(why(&refused), (EngineCode::InvalidTarget, None));
+}
+
+/// The user is asked in the middle of a cell. Their yes takes nothing from the app the cell already has.
+#[test]
+fn an_approval_of_the_foreground_leaves_the_handles_that_are_out() {
+    let mut desk = desk(&json!({}), None);
+    let app = desk.get(json!({ "name": "Notes" })).expect("handle");
+    desk.session
+        .control_grant(params(json!({ "reason": "test" })));
+    desk.type_on(&app.id).expect("the same handle");
+    desk.session.control_revoke();
+    let refused = desk.type_on(&app.id).expect_err("refused");
+    assert_eq!(why(&refused).1, Some(Reason::AuthorityChanged));
 }
 
 #[test]

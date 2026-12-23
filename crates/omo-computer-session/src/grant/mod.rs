@@ -101,8 +101,8 @@ pub struct ForegroundGrant {
     /// The user ended the lease. No foreground call is admitted before a new approval, not even one
     /// the full-access preset implies.
     is_suspended: bool,
-    /// Counts every time the grant was given or lost.
-    revision: u64,
+    /// Counts every time the grant was lost. One that is given takes nothing away.
+    losses: u64,
 }
 
 impl ForegroundGrant {
@@ -110,12 +110,11 @@ impl ForegroundGrant {
     pub fn grant(&mut self, confirmation_id: Option<String>, stop_epoch: u64) {
         self.held = Some((GrantKind::Human { confirmation_id }, stop_epoch));
         self.is_suspended = false;
-        self.revision += 1;
     }
 
     pub fn revoke(&mut self) {
         if self.held.take().is_some() {
-            self.revision += 1;
+            self.losses += 1;
         }
     }
 
@@ -130,8 +129,8 @@ impl ForegroundGrant {
     }
 
     #[must_use]
-    pub const fn revision(&self) -> u64 {
-        self.revision
+    pub const fn losses(&self) -> u64 {
+        self.losses
     }
 
     /// Reconciles the grant with the stop epoch: a grant from an earlier epoch is gone.
