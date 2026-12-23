@@ -2,6 +2,10 @@
 //! disposable hosted Windows job runs them, and only in the session at its console.
 
 mod app;
+#[path = "../../../tests/front/foremost.rs"]
+mod foremost;
+#[path = "../../../tests/front/mod.rs"]
+mod front;
 mod helper;
 mod post;
 

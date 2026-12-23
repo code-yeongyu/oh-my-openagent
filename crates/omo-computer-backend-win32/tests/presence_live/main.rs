@@ -3,9 +3,11 @@
 //! property taken off the same window, where the border must be captured and must eat the click.
 #![cfg(windows)]
 
-mod form;
+#[path = "../front/mod.rs"]
+mod front;
 mod screen;
-mod visible;
+#[path = "../front/uncovered.rs"]
+mod uncovered;
 
 use std::io::{BufRead, BufReader};
 use std::path::PathBuf;
@@ -13,11 +15,11 @@ use std::process::{Child, Command, Stdio};
 use std::sync::mpsc::{channel, Receiver};
 use std::time::{Duration, Instant};
 
-use form::Form;
+use front::composed;
 use omo_computer_backend_win32::presence::{lease_border, Colour};
 use omo_computer_core::backend::Presence;
-use screen::{click, composed, gdi, marks, wgc, window_at, Area, Frame, Rgb};
-use visible::establish;
+use screen::{click, gdi, marks, wgc, window_at, Area, Frame, Rgb};
+use uncovered::uncover;
 use windows::Win32::Foundation::HWND;
 use windows::Win32::UI::HiDpi::{
     SetThreadDpiAwarenessContext, DPI_AWARENESS_CONTEXT_PER_MONITOR_AWARE_V2,
@@ -115,13 +117,9 @@ fn show_forms(fixture: &Fixture) {
         ("target", fixture.target, TARGET, GREEN),
         ("control", fixture.control, CONTROL, BORDER),
     ] {
-        let mut form = Form {
-            window,
-            area,
-            colour,
-            deadline: Instant::now() + SETTLE,
-        };
-        if let Err(why) = establish(&mut form) {
+        let Area(left, top, right, bottom) = area;
+        let pixels = (right - left) * (bottom - top);
+        if let Err(why) = uncover(window, || gdi().count(area, colour) == pixels) {
             panic!("UNMEASURED: the {name} form is {why}");
         }
         println!("LEG presence form={name} visible=true");

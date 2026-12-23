@@ -101,6 +101,9 @@ and prints one line per leg and one `SET windows/<x64|arm64> pass= fail= blocked
 - `lock`, `disconnect` and `secure-desktop` are `OWED` with a reason on both runners, and `mixed-dpi` is on ARM64.
   Counting one of them as anything else, or a carried leg as owed or blocked, prints `REFUSED` and no SET line.
 - A carried leg fails when it left no record, ran on another commit or processor, or printed an `UNMEASURED` row.
+- The ARM64 image starts under a first sign-in screen, and Start can open after it. `clear-first-sign-in.ps1` is the one
+  way past them: a row calls it when something is in the way of its window. It closes only the sign-in, search and start
+  hosts and prints a `LEG front` row for each; a row still behind any other window is `UNMEASURED` with its name.
 - `lease-cells` prints one `CELL` row per conformance cell with its lease evidence, and the conformance report judges
   it. No recorder watches Windows yet, so the disturbance signals during a lease read `not_observed`.
 - Windows has no load average. The load is the busy cores plus the threads waiting for one, averaged over the leg.

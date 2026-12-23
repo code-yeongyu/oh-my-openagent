@@ -6,11 +6,12 @@ use std::time::{Duration, Instant};
 use windows::core::w;
 use windows::Win32::Foundation::{HWND, LPARAM, WPARAM};
 use windows::Win32::UI::WindowsAndMessaging::{
-    CreateWindowExW, DispatchMessageW, GetForegroundWindow, GetMessageW, PostThreadMessageW,
-    SetForegroundWindow, MSG, WINDOW_EX_STYLE, WM_KEYDOWN, WM_LBUTTONDBLCLK, WM_LBUTTONDOWN,
-    WM_LBUTTONUP, WM_MOUSEWHEEL, WM_QUIT, WS_EX_TOPMOST, WS_POPUP, WS_VISIBLE,
+    CreateWindowExW, DispatchMessageW, GetMessageW, PostThreadMessageW, MSG, WINDOW_EX_STYLE,
+    WM_KEYDOWN, WM_LBUTTONDBLCLK, WM_LBUTTONDOWN, WM_LBUTTONUP, WM_MOUSEWHEEL, WM_QUIT,
+    WS_EX_TOPMOST, WS_POPUP, WS_VISIBLE,
 };
 
+use super::foremost::bring_to_front;
 use super::post::{motion, post};
 
 const PATIENCE: Duration = Duration::from_secs(10);
@@ -86,16 +87,11 @@ impl App {
             thread,
             worker: Some(worker),
         };
-        // Windows lets the process that made the last input choose the window in front.
-        post(&[motion(0, 0, 0)]).expect("UNMEASURED: no input may be posted");
         let handle = HWND(std::ptr::without_provenance_mut(window));
-        // SAFETY: Windows validates the handle.
-        let _ = unsafe { SetForegroundWindow(handle) };
-        // SAFETY: reads one handle.
-        until(
-            "the app is in front",
-            || unsafe { GetForegroundWindow() } == handle,
-        );
+        let claim = || post(&[motion(0, 0, 0)]).expect("UNMEASURED: no input may be posted");
+        if let Err(why) = bring_to_front(handle, claim) {
+            panic!("UNMEASURED: the app is {why}");
+        }
         app
     }
 

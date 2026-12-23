@@ -53,6 +53,13 @@ test("cursor drift, focus loss or a new overlay blocks the only input batch; del
   expect(smoke).toContain("if ($after -ne 'clicked')")
 })
 
+test("the lease job ends the first sign-in screen of the ARM64 image before its preflight", () => {
+  const clear = leaseSteps.findIndex((step) => text(step.run).includes("clear-first-sign-in.ps1"))
+  expect(clear).toBeGreaterThanOrEqual(0)
+  expect(text(leaseSteps[clear]?.if)).toBe("matrix.runner == 'windows-11-arm'")
+  expect(clear).toBeLessThan(leaseSteps.findIndex((step) => text(step.id) === "preflight"))
+})
+
 test("failed preflight retains diagnostics separately, never claims a facts artifact or a successful ledger", () => {
   const preflight = stepById(leaseSteps, "preflight")
   expect(text(stepById(leaseSteps, "collect").if)).toBe("success() && steps.preflight.outcome == 'success'")

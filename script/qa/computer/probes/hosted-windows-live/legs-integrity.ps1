@@ -102,6 +102,7 @@ function Leg-Elevated {
 		$facts = @{ leg = 'elevated'; run = $Run; fixtureLabel = [OmoHwl.Token]::IntegritySid($fixturePid) }
 		$controlMs = 0
 		foreach ($arm in @(@{ name = 'control'; label = $KeepLabel; chars = 'ps' }, @{ name = 'medium'; label = $MediumLabel; chars = 'qt' })) {
+			& $ClearFront -Window $form.ToInt64() | Out-Host
 			[void][OmoHwl.Input]::SetForegroundWindow($form)
 			$foreground = [OmoHwl.Input]::GetForegroundWindow() -eq $form
 			$reportPath = "$dir\$($arm.name).json"

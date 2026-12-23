@@ -10,9 +10,9 @@ use windows::Win32::UI::Input::KeyboardAndMouse::{
     SendInput, INPUT, INPUT_0, INPUT_KEYBOARD, INPUT_MOUSE, KEYBDINPUT, KEYEVENTF_KEYUP,
     VIRTUAL_KEY,
 };
-use windows::Win32::UI::WindowsAndMessaging::{
-    GetCursorPos, GetForegroundWindow, SetCursorPos, SetForegroundWindow,
-};
+use windows::Win32::UI::WindowsAndMessaging::{GetCursorPos, GetForegroundWindow, SetCursorPos};
+
+use crate::foremost;
 
 const PATIENCE: Duration = Duration::from_secs(10);
 
@@ -112,14 +112,16 @@ fn inject(inputs: &[INPUT]) {
 
 /// Puts the origin in front the way a user's own click would have left it.
 pub fn bring_to_front(hwnd: u32) {
-    inject(&[INPUT {
-        r#type: INPUT_MOUSE,
-        ..Default::default()
-    }]);
     let window = HWND(std::ptr::without_provenance_mut(hwnd as usize));
-    // SAFETY: Win32 validates the handle.
-    let _ = unsafe { SetForegroundWindow(window) };
-    until("the origin came to the front", || front() == hwnd);
+    let claim = || {
+        inject(&[INPUT {
+            r#type: INPUT_MOUSE,
+            ..Default::default()
+        }]);
+    };
+    if let Err(why) = foremost::bring_to_front(window, claim) {
+        panic!("UNMEASURED: the origin is {why}");
+    }
 }
 
 /// Presses the keys together and lets go in reverse.

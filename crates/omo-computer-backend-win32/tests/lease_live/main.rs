@@ -4,6 +4,10 @@
 
 mod cells;
 mod desktop;
+#[path = "../front/foremost.rs"]
+mod foremost;
+#[path = "../front/mod.rs"]
+mod front;
 mod hooks;
 mod signals;
 
