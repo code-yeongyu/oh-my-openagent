@@ -7,6 +7,22 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+## [5.1.187] - 2026-12-23
+
+Pin Senpi `2026.12.22-10` (carrying `senpi#9467`, `senpi#9477` and `senpi#9491`): compacting a conversation with many images works again; a message sent just as a turn ends is answered at once; a session no longer stays stuck when an extension never answers. ([#17734](https://github.com/code-yeongyu/oh-my-openagent/pull/17734))
+
+Pin Senpi `2026.12.22-8` (carrying `senpi#9402`, `senpi#9404`, `senpi#9405`, `senpi#9426` and `senpi#9443`): on Windows, an engine installed from npm brings its own bash and runs commands without Git Bash; resizing Windows Terminal no longer adds copies of the whole conversation to the scrollback; stopping a terminal session on Windows finds the programs it started. ([#17713](https://github.com/code-yeongyu/oh-my-openagent/pull/17713))
+
+### Fixed
+
+- A session with a large memory no longer keeps the text of every note in RAM. With a 160 MB memory a session used about 1 GB at rest and now uses about half of that, several sessions share one copy on disk, and starting many sessions at once no longer multiplies the peak. Search results are unchanged, and memories below about 4 million characters work as before ([#17748](https://github.com/code-yeongyu/oh-my-openagent/pull/17748), fixes [#17746](https://github.com/code-yeongyu/oh-my-openagent/issues/17746)).
+- A standalone `omo` on the stable channel now updates only to releases that were promoted to stable. Before, `omo update` and the daily update also moved it to beta releases. A beta install stays on beta after an update. ([#17718](https://github.com/code-yeongyu/oh-my-openagent/pull/17718))
+- Cancelling a task no longer waits up to 30 seconds when the task host has already closed its session but the reply is late or lost ([#17699](https://github.com/code-yeongyu/oh-my-openagent/pull/17699)).
+
+### Added
+
+- The github skill's `pr.merge` (merge and auto-merge) refuses while the repository's `MERGE_FREEZE` variable freezes it and the PR is not in its `allow` list, or while a server-side `merge-guard` status on the PR head fails; `overrideGuard` merges anyway and records who overrode it and why on the PR, and the new `pr.guard` reports the verdict without merging ([#17538](https://github.com/code-yeongyu/oh-my-openagent/pull/17538), refs [#17537](https://github.com/code-yeongyu/oh-my-openagent/issues/17537))
+
 ## [5.1.184] - 2026-12-22
 
 ### Changed
