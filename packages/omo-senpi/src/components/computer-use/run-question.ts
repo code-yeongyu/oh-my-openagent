@@ -89,9 +89,9 @@ export class RunQuestion {
     this.#stops.delete("stop_key")
   }
 
-  /** The user wrote: what they refused may be asked again. What they approved stays. */
+  /** The user wrote: what they refused may be asked again. What they approved stays, and so does the stop key. */
   reopen(): void {
-    this.#stops.clear()
+    this.#stops.delete("user_stopped")
     if (!this.isApproved) this.#answer = undefined
   }
 }

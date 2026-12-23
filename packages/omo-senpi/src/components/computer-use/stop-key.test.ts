@@ -186,6 +186,7 @@ test.each([
 test("a stop left by an earlier engine is asked about once, not before every call", async () => {
   const user = computer({ isStopped: true })
   await user.call()
+  await user.runtime.userMessage()
   expect(await user.call()).toMatchObject(refused("stop_key"))
   expect(user.asked()).toBe(1)
   await user.runtime.liftStop()
