@@ -580,6 +580,8 @@ async function compiled(
     provisioned: PROVISIONED,
     platform: "linux",
     arch: "x64",
+    channel: "beta",
+    fetchStableVersion: async () => "9.9.9",
     fetchReleases: async () => {
       calls.push("fetch-releases")
       return (fakes.releases ?? (async () => [{ tag_name: "v9.9.10", assets: [{ name: ASSET }] }]))()
@@ -849,7 +851,7 @@ describe("C1c pins: omo update, compiled edition", () => {
     `)
   })
 
-  test("#given no newer release #then it reports the newest stable and installs nothing", async () => {
+  test("#given no newer release #then it reports the newest beta and installs nothing", async () => {
     expect(await compiled(["update"], { releases: async () => [{ tag_name: "v9.9.9", assets: [{ name: ASSET }] }] }))
       .toMatchInlineSnapshot(`
         {
@@ -858,7 +860,7 @@ describe("C1c pins: omo update, compiled edition", () => {
           ],
           "result": {
             "exitCode": 0,
-            "output": "omo 9.9.9 is the newest stable release",
+            "output": "omo 9.9.9 is the newest beta release",
           },
         }
       `)
