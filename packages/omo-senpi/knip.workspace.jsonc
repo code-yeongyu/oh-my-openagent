@@ -54,6 +54,9 @@
         "src/components/memory/desktop-sync/channel-compiled.fixture.ts",
         "src/components/memory/desktop-sync/hostSelection.fixture.ts",
         "src/components/memory/device-session/sibling-writer.fixture.ts",
+        // each spawned by path as a second process in the test of the same name
+        "src/components/computer-use/engine-download.test-fixture.ts",
+        "src/components/computer-use/engine-launch.test-fixture.ts",
         "src/components/memory/index-engine.fixture.ts",
         "src/components/memory/index-observer.fixture.ts",
         "src/components/memory/index-selection.fixture.ts",
