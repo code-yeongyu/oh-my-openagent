@@ -258,5 +258,13 @@ export function engineSidecarSources(): SidecarSource[] {
       }
     }
   }
+  const ptyDir = resolvePackageDir("@earendil-works/pi-pty")
+  if (ptyDir === undefined) throw new Error("@earendil-works/pi-pty is not installed under the senpi package")
+  // On Windows a stopped terminal session has cscript.exe run this script to find its programs (senpi#9474).
+  sources.push({
+    from: join(ptyDir, "runtime", "windows-process-list.jscript"),
+    to: "native/windows-process-list.jscript",
+    required: true,
+  })
   return sources
 }
