@@ -62,5 +62,5 @@ describe("in-process child whose turn ends on a background command (#17774)", ()
 
     // then
     expect(outcome).toMatchObject({ status: "completed", finalResponse: "woken: true" })
-  }, 100_000)
+  })
 })
