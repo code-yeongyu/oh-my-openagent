@@ -109,6 +109,19 @@ pub enum ConsentFault {
     Unsupported,
 }
 
+/// What the engine's own computer lacks, beside the permissions and the stop key.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize, JsonSchema)]
+#[serde(rename_all = "snake_case")]
+pub enum HostFault {
+    /// Pictures of a display need it. It belongs beside the engine.
+    CaptureHelperMissing,
+    /// The border of a foreground lease needs it. It belongs beside the engine.
+    PresenceHelperMissing,
+    /// macOS answers the application itself for each of its windows. No window can be read or proven until the user logs
+    /// in again.
+    AxAnswersApplication,
+}
+
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, JsonSchema)]
 #[serde(rename_all = "camelCase", deny_unknown_fields)]
 pub struct Diagnosis {
@@ -123,6 +136,8 @@ pub struct Diagnosis {
     pub consent_authority: ConsentAuthority,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub consent_fault: Option<ConsentFault>,
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub host_faults: Vec<HostFault>,
     pub session: SessionState,
     pub lock_policy: String,
     pub stop_path: StopPathCapability,
@@ -147,6 +162,7 @@ impl Diagnosis {
             },
             consent_authority: ConsentAuthority::FileOnly,
             consent_fault: None,
+            host_faults: Vec::new(),
             session,
             lock_policy: "unknown".to_owned(),
             stop_path,

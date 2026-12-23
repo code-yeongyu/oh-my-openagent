@@ -11,8 +11,13 @@ import {
   unpackComputerEngine,
 } from "@oh-my-opencode/omo-computer-engine"
 
+import { resolveComputerSettings } from "@oh-my-opencode/senpi-desktop-tool"
+
 import { executableHeader } from "../../../../omo-computer-engine/test/executable-header"
 import { findEngine } from "./engine-command"
+import { startEngine } from "./engine-launch"
+import { ALLOWING_HOST, noConsentFile } from "./eval-binding.test-support"
+import { createComputerEvalRuntime } from "./eval-engine"
 
 const HOST = "darwin-arm64"
 const VERSION = "5.1.200"
@@ -65,7 +70,11 @@ function mac(respond: () => Response | Promise<Response>) {
     env: { OMO_BIN: join(root, "npm/bin/omo.js") },
     fetch,
   }
-  return { requests, start: async (more: object = {}) => (await findEngine(undefined, { ...options, ...more })).path }
+  return {
+    requests,
+    options,
+    start: async (more: object = {}) => (await findEngine(undefined, { ...options, ...more })).path,
+  }
 }
 
 const online = () => mac(() => new Response(archive))
@@ -193,6 +202,32 @@ describe.skipIf(process.platform === "win32")("the engine of an npm install", ()
     const unpinned = online()
     await expect(unpinned.start()).rejects.toThrow("omo-computer-engine is missing")
     expect([...broken.requests, ...unpinned.requests]).toEqual([])
+  })
+
+  test("one that is only looked for is not downloaded, and is found once it is there", async () => {
+    const mac = online()
+    await expect(mac.start({ onlyInstalled: true })).rejects.toMatchObject({ code: "engine_not_installed" })
+    expect([mac.requests, generations()]).toEqual([[], []])
+
+    const path = await mac.start()
+    expect(await mac.start({ onlyInstalled: true })).toBe(path)
+    expect(mac.requests).toEqual([URL])
+  })
+
+  test("a diagnosis downloads nothing and says that the first use does", async () => {
+    const mac = online()
+    const unused = () => Promise.reject(new Error("there is no engine to start"))
+    const runtime = createComputerEvalRuntime(
+      resolveComputerSettings({}),
+      ALLOWING_HOST,
+      unused,
+      noConsentFile,
+      unused,
+      (path, options, launch) => startEngine(path, { ...options, ...mac.options }, launch),
+    )
+    const { problems } = await runtime.diagnose(new AbortController().signal)
+    expect(problems.map(({ code }) => code)).toEqual(["engine_not_installed"])
+    expect([mac.requests, generations()]).toEqual([[], []])
   })
 
   test("a call given up during the download is a cancelled call", async () => {

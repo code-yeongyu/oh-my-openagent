@@ -6,6 +6,7 @@ import type { ChildEngine, LaunchOptions } from "@oh-my-opencode/omo-computer-sd
 import { resolveComputerSettings } from "@oh-my-opencode/senpi-desktop-tool"
 
 import { handOverConsent } from "./consent-file"
+import { notDiagnosed } from "./eval-binding.test-support"
 import { createComputerEvalRuntime } from "./eval-engine"
 
 const never = new AbortController().signal
@@ -50,6 +51,7 @@ async function subject({ failsToStart = false, runtimeDir = "" } = {}) {
       },
       appInFront: async () => undefined,
       isStopped: async () => false,
+      diagnose: notDiagnosed,
       grantForeground: async () => {},
       userMessage: async () => {},
       releaseDesktop: async () => {},

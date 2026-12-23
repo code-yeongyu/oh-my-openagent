@@ -6,15 +6,16 @@ use omo_computer_core::error::{EngineCode, Reason};
 use omo_computer_safety::protected::Os;
 use omo_computer_session::consent::{AppTarget, BoundIdentity, Consent, ConsentView};
 
-use super::kit::{bundle, item, Mac, APP, EDITOR, NEW, USER};
-use crate::apps::seam::AppWindows;
-use crate::apps::{open, Failure, Opened, Request};
+use super::kit::{bundle, item, Mac, APP, EDITOR, NEW, OTHER, USER};
+use crate::apps::seam::{AppWindows, AxWindow};
+use crate::apps::{answers_applications, open, Failure, Opened, Request};
 
 const fn refused(code: EngineCode, reason: Reason) -> Failure {
     Failure::Refused(Refusal::new(code, reason))
 }
 
 const NO_ANSWER: Failure = Failure::Refused(Refusal::bare(EngineCode::AxFailed));
+const NAMES_NO_WINDOW: Failure = refused(EngineCode::AxFailed, Reason::AxAnswersApplication);
 const NEEDS_USER: Failure = refused(EngineCode::Internal, Reason::LaunchNeedsUser);
 const UNREADABLE: Failure = refused(EngineCode::Internal, Reason::WindowsUnsupported);
 const AMBIGUOUS: Failure = refused(EngineCode::InvalidTarget, Reason::Ambiguous);
@@ -41,12 +42,12 @@ fn nothing_is_touched_when_the_application_or_the_desktop_is_not_certain() {
         (
             "accessibility answers the user's application for its windows",
             |m| m.lists(USER, "AXApplication", None),
-            NO_ANSWER,
+            NAMES_NO_WINDOW,
         ),
         (
             "accessibility answers the target for its windows",
             |m| m.lists(APP, "AXApplication", None),
-            NO_ANSWER,
+            NAMES_NO_WINDOW,
         ),
         (
             "the target hangs",
@@ -77,8 +78,33 @@ fn nothing_is_touched_when_the_application_or_the_desktop_is_not_certain() {
 fn a_session_whose_accessibility_answers_applications_for_windows_launches_nothing() {
     let mut mac = Mac::idle();
     mac.lists(USER, "AXApplication", None);
-    assert_eq!(mac.open(EDITOR), Err(NO_ANSWER));
+    assert_eq!(mac.open(EDITOR), Err(NAMES_NO_WINDOW));
     assert!(mac.is_untouched());
+}
+
+#[test]
+fn the_first_application_in_sight_that_lists_a_window_says_whether_windows_can_be_named() {
+    let application = || AxWindow {
+        role: "AXApplication".to_owned(),
+        number: None,
+    };
+    let mut mac = Mac::idle();
+    assert!(!answers_applications(&mut mac), "a healthy session");
+    // In front of the user's window: one that hangs, and one without any window for accessibility.
+    mac.draws(OTHER, 2);
+    mac.listed.insert(OTHER, AppWindows::Hung);
+    mac.draws(APP, 3);
+    mac.listed.insert(APP, AppWindows::Listed(Vec::new()));
+    mac.listed
+        .insert(USER, AppWindows::Listed(vec![application()]));
+    assert!(answers_applications(&mut mac));
+    mac.drawn(1).on_screen = false;
+    assert!(!answers_applications(&mut mac), "nobody in sight says so");
+    mac.windows = None;
+    assert!(
+        !answers_applications(&mut mac),
+        "an unread list is no proof"
+    );
 }
 
 #[test]

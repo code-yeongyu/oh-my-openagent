@@ -27,7 +27,19 @@ export interface FoundEngine {
   readonly files?: Readonly<Record<string, string>>
 }
 
+/** An npm install whose engine nobody has used yet. */
+export class ComputerEngineNotInstalled extends Error {
+  readonly code = "engine_not_installed"
+
+  constructor() {
+    super("The computer engine is not installed yet.")
+    this.name = "ComputerEngineNotInstalled"
+  }
+}
+
 export interface EngineDownloadOptions {
+  /** Refuses with `ComputerEngineNotInstalled` in place of a download. */
+  readonly onlyInstalled?: boolean
   readonly env?: Readonly<Record<string, string | undefined>>
   readonly fetch?: typeof globalThis.fetch
   readonly signal?: AbortSignal
@@ -48,7 +60,7 @@ function releasePins(env: Readonly<Record<string, string | undefined>>): Compute
  */
 export async function downloadedEngine(
   host: ComputerEngineHost,
-  { env = process.env, fetch, signal, cacheDir }: EngineDownloadOptions,
+  { env = process.env, fetch, signal, cacheDir, onlyInstalled = false }: EngineDownloadOptions,
 ): Promise<FoundEngine | undefined> {
   const pins = releasePins(env)
   const pin = pins?.hosts[host]
@@ -59,6 +71,7 @@ export async function downloadedEngine(
     ({ dir, sha256 }) => sha256 === pin.sha256 && holdsPinnedEngine(host, dir, pin),
   )
   if (cached !== undefined) return found(cached.dir)
+  if (onlyInstalled) throw new ComputerEngineNotInstalled()
   const asset = computerEngineArchive(host)
   const archive = await fetchReleaseAsset({ version: pins.release, asset, fetch, signal })
   checkSha256(asset, archive, pin.sha256)

@@ -65,6 +65,9 @@ export const ComputerSettingsSchema = Type.Object(
     trace: Type.Optional(
       Type.Boolean({ default: false, description: "Per-request timing traces; sent only to engines that support it" }),
     ),
+    previousTool: Type.Optional(
+      Type.Boolean({ default: false, description: "Keep this tool where the host would use its eval binding instead" }),
+    ),
   },
   { additionalProperties: false },
 )
@@ -90,6 +93,8 @@ export interface ComputerSettings {
   readonly intervention: "continue" | "pause"
   readonly macosKeyPriming: "on" | "off"
   readonly trace: boolean
+  /** The user went back to the `computer` tool from the host's eval binding. */
+  readonly previousTool: boolean
 }
 
 /** A `computer` settings block that does not match `ComputerSettingsSchema`. */
@@ -134,5 +139,6 @@ export function resolveComputerSettings(raw: unknown, platform: string = process
     intervention: value.intervention ?? "continue",
     macosKeyPriming: value.macosKeyPriming ?? "off",
     trace: value.trace ?? false,
+    previousTool: value.previousTool ?? false,
   }
 }

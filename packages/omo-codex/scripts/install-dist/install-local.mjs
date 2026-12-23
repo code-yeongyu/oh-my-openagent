@@ -1,5 +1,5 @@
 #!/usr/bin/env node
-// omo-codex-install:2961a15cab03432425a1239c58285be467248a684a7e0da8ec94b9e78e81f5fe:e8d5254c07a0900aee34eec709fd9d4f1cd43904cbef27f3d5046cfd9fac0d5f
+// omo-codex-install:6af3170a91269874aee2f5e67a99c37c12786ecdb6ee8302fc2d71b94c0b2d28:d07b59ccb95fa3be50ab565e6ced13bf1941814737fcac2b98c0f5125752d6a4
 var __defProp = Object.defineProperty;
 var __getOwnPropNames = Object.getOwnPropertyNames;
 var __getOwnPropDesc = Object.getOwnPropertyDescriptor;
@@ -6528,7 +6528,8 @@ var init_computer = __esm(() => {
     run_sandbox: _enum(["vm", "quickjs"]).describe("Where `run` code executes (default: vm; reserved: every run uses vm until the QuickJS cell lands)"),
     intervention: _enum(["continue", "pause"]).describe("What a background action does while the user uses the target app (default: continue)"),
     macos_key_priming: _enum(["on", "off"]).describe("macOS background keys first make the target window key (default: off)"),
-    trace: boolean2().describe("Per-request timing traces (default: false)")
+    trace: boolean2().describe("Per-request timing traces (default: false)"),
+    previous_tool: boolean2().describe("Use the computer tool where this release would use computer use in eval cells (default: false; takes effect in a new session)")
   }).partial().strict().describe("Experimental computer use in OmO Native: screenshots, windows, accessibility trees and native mouse and keyboard input. Every key is optional; defaults depend on the host.");
   OmoComputerSettingsSchema = OmoComputerSettingsLayerSchema;
   COMPUTER_HARNESS_SUPPORT = {
@@ -6548,7 +6549,8 @@ var init_computer = __esm(() => {
     "computer.run_sandbox": ["native"],
     "computer.intervention": ["native"],
     "computer.macos_key_priming": ["native"],
-    "computer.trace": ["native"]
+    "computer.trace": ["native"],
+    "computer.previous_tool": ["native"]
   };
 });
 

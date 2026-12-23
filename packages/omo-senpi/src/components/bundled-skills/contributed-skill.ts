@@ -1,5 +1,6 @@
 import { existsSync, realpathSync } from "node:fs"
 import { resolve } from "node:path"
+import { fileURLToPath } from "node:url"
 
 import { collectDisabledSkills, collectEnabledSkills, loadOmoConfig } from "@oh-my-opencode/omo-config-core"
 import { resolveSkillAlias } from "@oh-my-opencode/skills-loader-core/opencode-skill-loader/skill-name-aliases"
@@ -98,6 +99,32 @@ export function resolveContributedSkill(options: ResolveContributedSkillOptions)
   const ownerPath = loaded.sourceInfo?.path
   if (ownerPath !== undefined && canonicalPath(ownerPath) === canonicalPath(path)) return { kind: "contributed", path }
   return { kind: "yielded", ownerPath }
+}
+
+/** Offers one skill at every discovery pass. `onResolved` hears whether it is listed, hidden or yielded. */
+export function contributeSkill(
+  { pi, name, path, env }: Omit<ResolveContributedSkillOptions, "cwd">,
+  onResolved: (skill: ContributedSkill) => void = () => {},
+): void {
+  pi.on("resources_discover", (payload: unknown) => {
+    const skill = resolveContributedSkill({
+      pi,
+      name,
+      path,
+      cwd: readDiscoverCwd(payload) ?? pi.cwd ?? process.cwd(),
+      env,
+    })
+    onResolved(skill)
+    return skill.kind === "contributed" ? { skillPaths: [skill.path] } : undefined
+  })
+}
+
+/**
+ * The first of `candidates` that exists, each relative to the importing module. The packaged copy comes before the one in
+ * the source tree. `undefined` when the package lost its copy: senpi would report the path as missing.
+ */
+export function packagedSkillPath(candidates: readonly string[], importerUrl: string): string | undefined {
+  return candidates.map((candidate) => fileURLToPath(new URL(candidate, importerUrl))).find((path) => existsSync(path))
 }
 
 export function readDiscoverCwd(payload: unknown): string | undefined {

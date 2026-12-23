@@ -17,13 +17,28 @@ import { tmpdir } from "node:os"
 import { basename, dirname, join } from "node:path"
 
 import { computerEngineFiles, computerEnginePayloadDir } from "@oh-my-opencode/omo-computer-engine"
-import { launchEngine } from "@oh-my-opencode/omo-computer-sdk"
+import { launchEngine, type LaunchOptions } from "@oh-my-opencode/omo-computer-sdk"
+import { resolveComputerSettings } from "@oh-my-opencode/senpi-desktop-tool"
 
 import { executableHeader } from "../../../../omo-computer-engine/test/executable-header"
-import { type EngineStart, startEngine } from "./engine-launch"
+import { type EngineStart, namingTheDesktop, startEngine } from "./engine-launch"
+import { ALLOWING_HOST } from "./eval-binding.test-support"
+import { type ComputerEvalRuntime, createComputerEvalRuntime } from "./eval-engine"
 
 const HOST = "darwin-arm64"
 const FILES = computerEngineFiles(HOST)
+const DISPLAYS = { action: "call", chain: [{ method: "displays" }] }
+const never = new AbortController().signal
+const idle = { cell: never, turn: never, kernel: never, context: never, session: never }
+
+test("a Mac's engine is told to drive that Mac, unless the environment names another desktop", () => {
+  expect(namingTheDesktop({ HOME: "/home" }, "darwin")).toEqual({ HOME: "/home", OMO_COMPUTER_BACKEND: "macos" })
+  const fake = { OMO_COMPUTER_BACKEND: "fake" }
+  expect(namingTheDesktop(fake, "darwin")).toEqual(fake)
+  // The engine has no desktop of its own choice there, and says so.
+  for (const platform of ["linux", "win32"])
+    expect(namingTheDesktop({ HOME: "/home" }, platform)).toEqual({ HOME: "/home" })
+})
 
 let root = ""
 beforeEach(() => {
@@ -161,15 +176,56 @@ describe.skipIf(process.platform === "win32")("the fixed place of the macOS engi
 
     const started = await engineOf(unsigned.start(undefined, { isSigned }))
 
-    expect(started).toEqual({ command: join(unsigned.dir, "omo-computer-engine") })
+    const env = { ...unsigned.options.env, OMO_COMPUTER_BACKEND: "macos" }
+    expect(started).toEqual({ command: join(unsigned.dir, "omo-computer-engine"), env })
     expect(textOf(join(fixed(), "omo-computer-engine"))).toBe("omo-computer-engine 5.2.0")
   })
 
   test("an engine the user named starts where it lies", async () => {
     const { options } = release("5.2.0")
 
-    expect(await startEngine("/my/engine", options, (engine) => engine)).toEqual({ command: "/my/engine" })
+    const env = { ...options.env, OMO_COMPUTER_BACKEND: "macos" }
+    expect(await startEngine("/my/engine", options, (engine) => engine)).toEqual({ command: "/my/engine", env })
     expect(existsSync(fixed())).toBe(false)
+  })
+
+  test.each([
+    ["a call", (runtime: ComputerEvalRuntime) => runtime.dispatch("k", DISPLAYS, never, idle)],
+    ["a diagnosis", (runtime: ComputerEvalRuntime) => runtime.dispatch("k", { action: "diagnose" }, never, idle)],
+  ])("%s starts from there, under the user's consent and on the desktop they named", async (_name, use) => {
+    const build = release("5.2.0")
+    for (const named of [undefined, "fake"]) {
+      const starts: LaunchOptions[] = []
+      const note = async (options: LaunchOptions) => {
+        starts.push(options)
+        throw Object.assign(new Error("noted"), { code: "NOTED" })
+      }
+      const runtime = createComputerEvalRuntime(
+        resolveComputerSettings({}),
+        ALLOWING_HOST,
+        note,
+        async () => ({
+          env: { OMO_COMPUTER_CONSENT_FILE: "/consent" },
+          update: async () => {},
+          remove: async () => {},
+        }),
+        note,
+        (path, options, launch) => {
+          const desktop = named === undefined ? {} : { OMO_COMPUTER_BACKEND: named }
+          const env = { ...options.env, ...build.options.env, ...desktop }
+          return startEngine(path, { ...options, ...build.options, env }, launch)
+        },
+      )
+      await use(runtime)
+
+      expect(starts.map(({ command }) => command)).toEqual([join(fixed(), "omo-computer-engine")])
+      const { command, env = {} } = starts[0] ?? { command: "" }
+      expect(seenBy({ command, env })).toEqual(allOf("5.2.0"))
+      expect(env).toMatchObject({
+        OMO_COMPUTER_CONSENT_FILE: "/consent",
+        OMO_COMPUTER_BACKEND: named ?? "macos",
+      })
+    }
   })
 
   test("the previous engine keeps its own place", async () => {

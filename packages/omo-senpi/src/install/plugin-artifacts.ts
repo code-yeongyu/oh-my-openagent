@@ -41,6 +41,8 @@ export const REQUIRED_PLUGIN_ARTIFACTS: readonly string[] = [
   join("extensions", "omo-desktop-toolkit.js"),
   join("extensions", "omo-claim-receipt.js"),
   join("extensions", "assets.generated.json"),
+  // The skill of the computer eval binding, which the component contributes from here.
+  join("extensions", "computer-use", "SKILL.md"),
   join("extensions", "omo-member.js"),
   join("extensions", "memory-run-supervisor.mjs"),
   // The thread gateway store worker: the inbox drain cannot open its store without it.

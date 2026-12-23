@@ -10,6 +10,11 @@ export interface UserQuestion {
 
 type Confirm = NonNullable<NonNullable<ComputerHostContext["ui"]>["confirm"]>
 
+/** How this session asks its user, or `undefined` when it has no screen to ask on. */
+export function confirmOf(context: ComputerHostContext | undefined): Confirm | undefined {
+  return context?.hasUI === false ? undefined : context?.ui?.confirm
+}
+
 const realScheduler: ControlTimeoutScheduler = (onTimeout, timeoutMs) => {
   const timer = setTimeout(onTimeout, timeoutMs)
   return () => clearTimeout(timer)

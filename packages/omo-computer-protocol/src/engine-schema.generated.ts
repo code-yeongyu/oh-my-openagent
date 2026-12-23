@@ -2,7 +2,7 @@
 // Do not edit by hand; run `bun run --cwd packages/omo-computer-protocol generate`.
 
 /** sha256 of the schema file this module was generated from; the schema-drift test compares it. */
-export const SCHEMA_SHA256 = "baa71fdd00e76938a83d9eda491c6304f195f17c4b237885be9f82771c5bad9a" as const
+export const SCHEMA_SHA256 = "216a5996a12da6a3ab5f1e9f501a7dfbb0dffbc4a9d282507df14ef9cf19f1c1" as const
 
 /** The wire protocol version `engine.hello` reports. */
 export const PROTOCOL_VERSION = "1" as const
@@ -770,6 +770,7 @@ export type Diagnosis = {
 	identity: IdentityReport
 	consentAuthority: ConsentAuthority
 	consentFault?: ConsentFault | null
+	hostFaults?: HostFault[]
 	session: SessionState
 	lockPolicy: string
 	stopPath: StopPathCapability
@@ -994,6 +995,8 @@ export type HoldMouseParams = {
 	y: number
 	duration: number
 }
+
+export type HostFault = "capture_helper_missing" | "presence_helper_missing" | "ax_answers_application"
 
 export type IdentityMatch = "match" | "mismatch" | "unknown"
 

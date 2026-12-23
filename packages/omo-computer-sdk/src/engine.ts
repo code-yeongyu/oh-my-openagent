@@ -16,6 +16,7 @@ import {
 import type { ActionReply } from "./cell-stop.ts"
 import { type EngineExit, type EngineProcess, spawnEngine } from "./child-process.ts"
 import { DesktopHold, GRANT, needsRelease, RELEASE } from "./desktop-hold.ts"
+import { type EngineFacts, engineFacts } from "./diagnosis.ts"
 import {
   cancelled,
   EngineRefusal,
@@ -66,6 +67,8 @@ export interface ChildEngine {
    * the user's stop. A signal that is aborted before it is sent withholds it.
    */
   grantForeground(approval: ControlGrantParams, signal?: AbortSignal): Promise<void>
+  /** What this computer lacks. It asks nobody for anything and changes nothing. */
+  diagnose(signal?: AbortSignal): Promise<EngineFacts>
   /** Whether the user pressed the stop key. The engine then takes no input, whatever else they do. */
   isStopped(): Promise<boolean>
   /**
@@ -96,11 +99,17 @@ interface Call {
 
 const STOP_STATUS = "stopPath.status"
 
+/** JSON-RPC's own code for a method the engine does not serve, as a refusal names it. */
+const NOT_SERVED = "JSONRPC_-32601"
+
 /** The handshake is small. Until the engine states its limits, nothing longer is read or sent. */
 const HANDSHAKE_LIMITS = { maxRequestBytes: 65_536, maxResponseBytes: 65_536 }
 
-/** Starts an engine, checks that it speaks this protocol and opens its one session. */
-export async function launchEngine({ signal, ...options }: LaunchOptions): Promise<ChildEngine> {
+/** Starts an engine that speaks this protocol and hands it to `prepare`. When either fails, the process is gone. */
+async function start<T>(
+  { signal, ...options }: LaunchOptions,
+  prepare: (connection: Connection) => Promise<T>,
+): Promise<{ readonly connection: Connection; readonly prepared: T }> {
   if (signal?.aborted) throw cancelledBeforeSend(signal)
   const connection = new Connection(options)
   const giveUp = () => connection.fail("COMPUTER_CANCELLED", "The engine start was cancelled")
@@ -119,8 +128,7 @@ export async function launchEngine({ signal, ...options }: LaunchOptions): Promi
       )
     }
     connection.limits = limits
-    await connection.call("session.open", { ...options.session, reportMode: "object" })
-    if (options.stopPath !== undefined) await armStopPath(connection, options.stopPath)
+    return { connection, prepared: await prepare(connection) }
   } catch (error) {
     await connection.kill()
     throw signal?.aborted ? cancelledBeforeSend(signal) : error
@@ -128,6 +136,24 @@ export async function launchEngine({ signal, ...options }: LaunchOptions): Promi
     clearTimeout(timer)
     signal?.removeEventListener("abort", giveUp)
   }
+}
+
+/**
+ * Asks an engine that opens no session what this computer lacks. It listens for no key either: the listener could make
+ * the system ask the user for a permission.
+ */
+export async function diagnoseEngine(options: Omit<LaunchOptions, "session" | "stopPath">): Promise<EngineFacts> {
+  const { connection, prepared } = await start(options, (connection) => readFacts(connection, false))
+  await connection.close()
+  return prepared
+}
+
+/** Starts an engine and opens its one session. */
+export async function launchEngine(options: LaunchOptions): Promise<ChildEngine> {
+  const { connection } = await start(options, async (connection) => {
+    await connection.call("session.open", { ...options.session, reportMode: "object" })
+    if (options.stopPath !== undefined) await armStopPath(connection, options.stopPath)
+  })
   return {
     backend: "child",
     pid: connection.pid,
@@ -147,18 +173,33 @@ export async function launchEngine({ signal, ...options }: LaunchOptions): Promi
     async grantForeground(approval, signal) {
       await connection.call(GRANT, approval, signal)
     },
-    async isStopped() {
-      const status = await connection.call(STOP_STATUS, {})
-      if (isFields(status) && typeof status.suspended === "boolean") return status.suspended
-      connection.fail("COMPUTER_PROTOCOL_ERROR", "The engine answered stopPath.status with another shape")
-      throw new EngineTransportError("COMPUTER_PROTOCOL_ERROR", "The engine answered stopPath.status badly", NOT_SENT)
-    },
+    diagnose: (signal) => readFacts(connection, options.stopPath !== undefined, signal),
+    isStopped: () => isStopped(connection),
     async userMessage() {
       if (connection.isIdle) await connection.call("control.userMessage", {})
     },
     releaseDesktop: () => connection.releaseDesktop(),
     close: () => connection.close(),
   }
+}
+
+async function isStopped(connection: Connection, signal?: AbortSignal): Promise<boolean> {
+  const status = await connection.call(STOP_STATUS, {}, signal)
+  if (isFields(status) && typeof status.suspended === "boolean") return status.suspended
+  connection.fail("COMPUTER_PROTOCOL_ERROR", "The engine answered stopPath.status with another shape")
+  throw new EngineTransportError("COMPUTER_PROTOCOL_ERROR", "The engine answered stopPath.status badly", NOT_SENT)
+}
+
+async function readFacts(connection: Connection, isArmed: boolean, signal?: AbortSignal): Promise<EngineFacts> {
+  const reply = await connection.call("diagnose", {}, signal).catch((error: unknown) => {
+    // Some desktops have nothing to measure. Their engine still knows its own listener.
+    if (error instanceof EngineRefusal && error.code === NOT_SERVED) return connection.call("capabilities", {}, signal)
+    throw error
+  })
+  const facts = engineFacts(reply, isArmed)
+  if (facts !== null) return { ...facts, isStopped: await isStopped(connection, signal) }
+  connection.fail("COMPUTER_PROTOCOL_ERROR", "The engine answered diagnose with another shape")
+  throw new EngineTransportError("COMPUTER_PROTOCOL_ERROR", "The engine answered diagnose badly", NOT_SENT)
 }
 
 /**

@@ -1,10 +1,8 @@
-import { existsSync } from "node:fs"
 import { userHomeDir } from "@oh-my-opencode/utils/home-directory"
-import { fileURLToPath } from "node:url"
 
 import type { ComponentContext, OmoSenpiComponent, SenpiExtensionAPI } from "../../extension/types"
 import { resolveAgentHome } from "../agent-home/resolve-agent-home"
-import { readDiscoverCwd, resolveContributedSkill } from "../bundled-skills/contributed-skill"
+import { contributeSkill, packagedSkillPath } from "../bundled-skills/contributed-skill"
 import { hasXaiCredential } from "./auth"
 import type { XSearchFetch } from "./client"
 import { createXSearchTool } from "./tool"
@@ -62,16 +60,7 @@ export function createXSearchComponent(options: XSearchComponentOptions = {}): O
         })
         return
       }
-      pi.on("resources_discover", (payload: unknown) => {
-        const skill = resolveContributedSkill({
-          pi,
-          name: X_SEARCH_COMPONENT_NAME,
-          path: () => skillPath,
-          cwd: readDiscoverCwd(payload) ?? pi.cwd ?? process.cwd(),
-          env,
-        })
-        return skill.kind === "contributed" ? { skillPaths: [skill.path] } : undefined
-      })
+      contributeSkill({ pi, name: X_SEARCH_COMPONENT_NAME, path: () => skillPath, env })
     },
   }
 }
@@ -84,9 +73,5 @@ export function createXSearchComponent(options: XSearchComponentOptions = {}): O
  * plugin/extensions/skill/SKILL.md, which senpi rejects as "skill path does not exist".
  */
 export function resolveXSearchSkillPath(importerUrl: string = import.meta.url): string | undefined {
-  const candidates = [
-    fileURLToPath(new URL("../skills-conditional/x-search/SKILL.md", importerUrl)),
-    fileURLToPath(new URL("./skill/SKILL.md", importerUrl)),
-  ]
-  return candidates.find((candidate) => existsSync(candidate))
+  return packagedSkillPath(["../skills-conditional/x-search/SKILL.md", "./skill/SKILL.md"], importerUrl)
 }

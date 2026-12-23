@@ -2,7 +2,9 @@ import { packageName as protocolPackageName } from "@oh-my-opencode/omo-computer
 
 export type { AppState } from "./apps.ts"
 export { type ActionReply, type CellStop, ComputerCellStopped, InputLatch } from "./cell-stop.ts"
-export { type ChildEngine, type LaunchOptions, launchEngine } from "./engine.ts"
+export type { ConsentFault, DeafReason, HostFault } from "@oh-my-opencode/omo-computer-protocol"
+export type { EngineFacts, PermissionFact } from "./diagnosis.ts"
+export { type ChildEngine, diagnoseEngine, type LaunchOptions, launchEngine } from "./engine.ts"
 export {
   cancelled,
   EngineRefusal,

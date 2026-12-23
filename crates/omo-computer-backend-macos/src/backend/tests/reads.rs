@@ -8,9 +8,10 @@ use omo_computer_core::backend::{Backend, Route, WindowFilter};
 use omo_computer_core::capabilities::{BackgroundReach, DeliveryMode, InputMode};
 use omo_computer_core::intervention::TargetState;
 use omo_computer_core::listing::Placement;
-use omo_computer_core::results::PermissionState;
+use omo_computer_core::results::{HostFault, PermissionState};
 
 use super::kit::{assemble, assembled, pieces, PID, WINDOW};
+use crate::apps::tests::kit as apps;
 
 const SNAPSHOT: &str = include_str!("capabilities.json");
 
@@ -65,6 +66,47 @@ fn a_missing_grant_or_part_takes_away_what_needs_it_and_says_why() {
         backend.foreground().is_none(),
         "no lease without its symbols"
     );
+}
+
+#[test]
+fn a_diagnosis_names_each_missing_grant_with_its_pane_and_each_missing_helper() {
+    let (backend, _guard, mac) = assembled(Placement::Current);
+    let healthy = backend.diagnose().expect("a diagnosis");
+    assert_eq!(healthy.host_faults, []);
+    assert_eq!(
+        healthy.permissions["accessibility"].state,
+        PermissionState::Granted
+    );
+    mac.has_helper.store(false, Ordering::SeqCst);
+    mac.has_presence_helper.store(false, Ordering::SeqCst);
+    mac.probe.lock().expect("probe").input = PermissionState::Denied;
+    let lacking = backend.diagnose().expect("a diagnosis");
+    assert_eq!(
+        lacking.host_faults,
+        [
+            HostFault::CaptureHelperMissing,
+            HostFault::PresenceHelperMissing
+        ]
+    );
+    let input = &lacking.permissions["input"];
+    assert_eq!(input.state, PermissionState::Denied);
+    let pane = input.settings_url.as_deref().expect("a pane");
+    assert!(pane.ends_with("?Privacy_Accessibility"), "{pane}");
+}
+
+#[test]
+fn a_session_that_names_no_window_is_diagnosed_only_with_the_grant_to_ask() {
+    let mac = super::kit::mac();
+    let mut parts = pieces(&mac, Placement::Current);
+    let mut desk = apps::Mac::idle();
+    desk.listed.clear();
+    desk.lists(apps::USER, "AXApplication", None);
+    parts.ax.launching = Some(Box::new(desk));
+    let (backend, _guard) = assemble(&mac, parts);
+    let faults = || backend.diagnose().expect("a diagnosis").host_faults;
+    assert_eq!(faults(), [HostFault::AxAnswersApplication]);
+    mac.probe.lock().expect("probe").accessibility = PermissionState::Denied;
+    assert_eq!(faults(), []);
 }
 
 /// Failure case of the item: either of the two on its default implementation fails here.

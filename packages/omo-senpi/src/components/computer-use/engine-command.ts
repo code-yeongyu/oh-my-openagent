@@ -7,7 +7,12 @@ import {
 } from "@oh-my-opencode/omo-computer-engine"
 import { cancelled, NOT_SENT } from "@oh-my-opencode/omo-computer-sdk"
 
-import { downloadedEngine, type EngineDownloadOptions, type FoundEngine } from "./engine-download"
+import {
+  ComputerEngineNotInstalled,
+  downloadedEngine,
+  type EngineDownloadOptions,
+  type FoundEngine,
+} from "./engine-download"
 import { omoReleaseVersion } from "./engine-source"
 
 export class ComputerEngineUnavailable extends Error {
@@ -39,6 +44,7 @@ export async function findEngine(
   if (refusal.code === "missing" && refusal.file === COMPUTER_ENGINE && isComputerEngineHost(host)) {
     const downloaded = await downloadedEngine(host, options).catch((error: unknown) => {
       if (signal?.aborted) throw cancelled(signal, NOT_SENT)
+      if (error instanceof ComputerEngineNotInstalled) throw error
       const message = error instanceof Error ? error.message : String(error)
       throw new ComputerEngineUnavailable(`${COMPUTER_ENGINE} could not be installed. ${message}`, { cause: error })
     })

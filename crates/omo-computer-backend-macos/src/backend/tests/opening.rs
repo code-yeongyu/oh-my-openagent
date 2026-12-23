@@ -13,6 +13,7 @@ use super::acts::{named, why, working};
 use super::kit::{assemble, mac, pieces, Fake};
 use super::stop::params;
 use crate::apps::tests::kit as apps;
+use crate::ax::seam::Listed;
 use crate::ax::tests::kit::node;
 use crate::backend::Pieces;
 use crate::capture::tests::kit::window;
@@ -63,6 +64,19 @@ fn a_closed_application_is_opened_behind_the_users_and_reserved() {
         let again = session.get_app(params(json!({ "name": "Editor" })));
         assert!(again.expect("the same handle").reused);
     }
+}
+
+/// The application is open, and accessibility answers it in place of its window.
+#[test]
+fn the_first_call_of_a_session_that_names_no_window_is_refused_with_the_cause() {
+    let (mut session, mac, _home) = working(|_, parts| parts.ax.listed = Some(Listed::Application));
+    let refused = session
+        .get_app(params(json!({ "name": "Fixture" })))
+        .expect_err("no window can be read");
+    let cause = Some(Reason::AxAnswersApplication);
+    assert_eq!(why(&refused), ("AxFailed", cause));
+    assert!(!session.holds_lease());
+    assert!(!mac.marks().iter().any(|mark| mark == "show"));
 }
 
 #[test]

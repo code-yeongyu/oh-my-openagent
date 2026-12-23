@@ -1,14 +1,15 @@
 //! What the backend offers on this Mac: every route needs its grant and its private symbols.
 
-use omo_computer_core::backend::refusing_capabilities;
+use omo_computer_core::backend::{refusing_capabilities, PermissionProbe};
 use omo_computer_core::capabilities::{
     Availability, BackgroundBasis, BackgroundReach, Capabilities, CaptureCapability, CaptureRoute,
     DeliveryMode, InputMode, SessionProbes, StopPathCapability,
 };
-use omo_computer_core::results::PermissionState;
+use omo_computer_core::results::{HostFault, PermissionState};
 
 use super::host::Host;
 use super::{Desktop, MacBackend, MACOS_BACKEND};
+use crate::apps;
 
 const NOT_GRANTED: &str = "permission_denied";
 const NO_HELPER: &str = "capture_helper_missing";
@@ -35,6 +36,25 @@ impl<D: Desktop> MacBackend<D> {
             deaf_reason: self.stop.deaf_reason(),
             ..refusing_capabilities().stop_path
         }
+    }
+
+    /// What is missing beside the grants. Nothing is asked of an application without the grant for it.
+    pub(super) fn host_faults(&self, grants: PermissionProbe) -> Vec<HostFault> {
+        let is_nameless = granted(grants.accessibility)
+            && D::on_apps(self.ax.lock().server_mut(), apps::answers_applications) == Some(true);
+        let faults = [
+            (
+                !self.host.has_capture_helper(),
+                HostFault::CaptureHelperMissing,
+            ),
+            (
+                !self.host.has_presence_helper(),
+                HostFault::PresenceHelperMissing,
+            ),
+            (is_nameless, HostFault::AxAnswersApplication),
+        ];
+        let named = faults.into_iter().filter(|(is_missing, _)| *is_missing);
+        named.map(|(_, fault)| fault).collect()
     }
 
     pub(super) fn read_capabilities(&self) -> Capabilities {

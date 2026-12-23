@@ -74,6 +74,16 @@ function stepsOf(input: unknown) {
 
 const isPicture = (input: unknown): input is Fields => isRecord(input) && input.action === "picture"
 
+/**
+ * Whether the cell asks what computer use lacks on this computer. The host answers that itself: it looks at no screen,
+ * needs no permission of the user, and the engine may be what is missing.
+ */
+export function isDiagnosis(input: unknown): boolean {
+  if (!isRecord(input) || input.action !== "diagnose") return false
+  only(input, "action")
+  return true
+}
+
 /** Input to the whole desktop or to a display goes where the user's own pointer and keys go. */
 function takesTheScreen({ method, params }: ComputerStep): boolean {
   if (!("target" in params) || typeof params.target !== "string") return false

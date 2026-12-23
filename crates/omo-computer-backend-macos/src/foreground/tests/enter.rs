@@ -1,9 +1,9 @@
 use omo_computer_core::backend::foreground::Foreground;
-use omo_computer_core::error::EngineCode;
+use omo_computer_core::error::{EngineCode, Reason};
 
 use super::kit::{FakeDesk, Unread, User};
 use super::stage::{
-    lease, managed, D1, D2, DESKTOP, FULL_SCREEN, HOME, OTHER, OTHER_PID, SIBLING, SIDE,
+    lease, managed, D1, D2, DESKTOP, FULL_SCREEN, HOME, HOME_PID, OTHER, OTHER_PID, SIBLING, SIDE,
     SIDE_HIDDEN, TARGET, TARGET_PID, THIRD,
 };
 use crate::foreground::seam::Desk;
@@ -59,6 +59,22 @@ fn a_mac_that_may_not_visit_refuses_another_space_before_anything_moves() {
     lease.desk.act(User::Swipes(D1, DESKTOP));
     lease.enter("10").expect("entered");
     assert_eq!(lease.desk.key[&TARGET_PID], TARGET);
+}
+
+/// Either application may list no window at that moment, so one of the two is enough.
+#[test]
+fn a_session_that_names_no_window_is_refused_before_anything_moves() {
+    for named in [TARGET_PID, HOME_PID] {
+        let mut desk = FakeDesk::new();
+        desk.answers_itself = vec![named];
+        let mut lease = lease(desk);
+        let refused = lease.enter("10").err().expect("no window can be proven");
+        assert_eq!(refused.code, EngineCode::AxFailed);
+        assert_eq!(refused.reason, Some(Reason::AxAnswersApplication));
+        assert_eq!(lease.desk.activations, []);
+        assert_eq!(lease.desk.shown, [FULL_SCREEN], "no Space slid in");
+        assert_eq!(lease.desk.now_ms(), 0, "no deadline is waited out");
+    }
 }
 
 #[test]

@@ -3048,6 +3048,12 @@
             }
           ]
         },
+        "hostFaults": {
+          "type": "array",
+          "items": {
+            "$ref": "#/$defs/HostFault"
+          }
+        },
         "session": {
           "$ref": "#/$defs/SessionState"
         },
@@ -4199,6 +4205,26 @@
         "y",
         "duration"
       ]
+    },
+    "HostFault": {
+      "oneOf": [
+        {
+          "type": "string",
+          "const": "capture_helper_missing",
+          "description": "Pictures of a display need it. It belongs beside the engine."
+        },
+        {
+          "type": "string",
+          "const": "presence_helper_missing",
+          "description": "The border of a foreground lease needs it. It belongs beside the engine."
+        },
+        {
+          "type": "string",
+          "const": "ax_answers_application",
+          "description": "macOS answers the application itself for each of its windows. No window can be read or proven until the user logs\nin again."
+        }
+      ],
+      "description": "What the engine's own computer lacks, beside the permissions and the stop key."
     },
     "IdentityMatch": {
       "type": "string",

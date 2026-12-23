@@ -1,25 +1,29 @@
 import { once } from "node:events"
+import { join } from "node:path"
 
 import {
   cancelled,
   type ChildEngine,
-  EngineTransportError,
+  diagnoseEngine,
   InputLatch,
   launchEngine,
-  type LaunchOptions,
   NOT_SENT,
 } from "@oh-my-opencode/omo-computer-sdk"
-import { callNeeds, createComputerTools, failedReceipt } from "@oh-my-opencode/omo-computer-tool"
+import { callNeeds, createComputerTools, failedReceipt, isDiagnosis } from "@oh-my-opencode/omo-computer-tool"
 import { type ComputerModel, usesCoordinateSafeImageSizing } from "@oh-my-opencode/senpi-desktop-tool"
 import type { ComputerHostContext, ComputerSettings } from "@oh-my-opencode/senpi-desktop-tool/registration"
+import { userHomeDir } from "@oh-my-opencode/utils/home-directory"
 
 import type { ComponentLogger } from "../../extension/types"
-import { askUser, type UserQuestion } from "./confirm-question"
+import { resolveAgentHome } from "../agent-home/resolve-agent-home"
+import { askUser, confirmOf, type UserQuestion } from "./confirm-question"
 import { type ConsentDecisions, handOverConsent } from "./consent-file"
 import { CONTROL_CONFIRM_TIMEOUT_MS } from "./control-confirm"
 import { type CellLifetimes, DesktopUsers } from "./desktop-users"
+import { type ComputerDiagnosis, diagnosisOf } from "./diagnosis"
 import { EngineConsent } from "./engine-consent"
-import { startEngine } from "./engine-launch"
+import { askEngine } from "./engine-diagnosis"
+import { launchOptions, startEngine } from "./engine-launch"
 import { ForegroundApproval } from "./foreground-approval"
 import { computerRules, type PermissionSource } from "./permission-rules"
 import { RunApprovals } from "./run-approvals"
@@ -48,40 +52,6 @@ interface EvalSession {
   readonly engine: ChildEngine
   readonly consent: EngineConsent
   readonly tools: ReturnType<typeof createComputerTools>
-}
-
-/**
- * The desktop engine of the `computer` tool reads the same `computer.engine_path`, so the setting may name that one.
- * It is told by its handshake, before anything else is sent.
- */
-function namingTheSetting(error: unknown, enginePath: string): unknown {
-  if (!(error instanceof EngineTransportError) || error.code !== "COMPUTER_ENGINE_INCOMPATIBLE") return error
-  return new EngineTransportError(
-    error.code,
-    `computer.engine_path in omo.json names ${enginePath}, which is no omo-computer-engine of this release. Name one that is.`,
-    error.disposition,
-    { cause: error },
-  )
-}
-
-/** The safety choices of the user's settings. The stop chord comes from the engine's own consent file. */
-function launchOptions(
-  settings: ComputerSettings,
-  signal: AbortSignal,
-  onDesktopLeft: (message: string) => void,
-): Omit<LaunchOptions, "command"> {
-  return {
-    session: {
-      showCursor: settings.showCursor,
-      allowHostRelayOnlyStop: settings.allowHostRelayOnlyStop,
-      intervention: settings.intervention,
-      macosKeyPriming: settings.macosKeyPriming,
-      trace: settings.trace,
-    },
-    stopPath: {},
-    signal,
-    onDesktopLeft,
-  }
 }
 
 /** Whether the call may have left a lease behind: it says so, or it failed and cannot rule it out. */
@@ -113,6 +83,8 @@ export function createComputerEvalRuntime(
   { model, warnUser, log, permissions, context }: EvalHost,
   launch: typeof launchEngine = launchEngine,
   handOver: typeof handOverConsent = handOverConsent,
+  probe: typeof diagnoseEngine = diagnoseEngine,
+  startAt: typeof startEngine = startEngine,
 ) {
   let current: EvalSession | undefined
   let starting: Promise<EvalSession> | undefined
@@ -141,15 +113,15 @@ export function createComputerEvalRuntime(
 
   /** Without a screen, an answer or in time it is a no. The stop key closes the question, or keeps it from opening. */
   async function ask(question: UserQuestion, signal: AbortSignal): Promise<boolean> {
-    const { hasUI, ui } = context() ?? {}
-    if (hasUI === false || ui?.confirm === undefined) return false
+    const confirm = confirmOf(context())
+    if (confirm === undefined) return false
     if (await isStopKeyPressed()) {
       stopAll("stop_key")
       return false
     }
     const open = new AbortController()
     void watchForStop(isStopKeyPressed, () => stopAll("stop_key"), AbortSignal.any([open.signal, signal]))
-    const isYes = await askUser(ui.confirm, question, { signal, timeoutMs: CONTROL_CONFIRM_TIMEOUT_MS })
+    const isYes = await askUser(confirm, question, { signal, timeoutMs: CONTROL_CONFIRM_TIMEOUT_MS })
     open.abort()
     return isYes
   }
@@ -203,15 +175,14 @@ export function createComputerEvalRuntime(
   }
 
   async function start(signal: AbortSignal): Promise<EvalSession> {
-    const { enginePath } = settings
     // The engine is told the user's decisions and which helpers are its own.
     const consent = await EngineConsent.handOver(decisions(), handOver, log)
-    const options = { ...launchOptions(settings, signal, warnUser), env: consent.env }
-    const engine = await startEngine(enginePath, { signal, env: consent.env }, (engine) =>
+    const options = launchOptions(settings, signal, warnUser)
+    const engine = await startAt(settings.enginePath, { signal, env: consent.env }, (engine) =>
       launch({ ...options, ...engine }),
     ).catch(async (error: unknown) => {
       await consent.remove()
-      throw enginePath === undefined ? error : namingTheSetting(error, enginePath)
+      throw error
     })
     const tools = createComputerTools(engine, {
       maxResultBytes: MAX_RESULT_BYTES,
@@ -242,10 +213,40 @@ export function createComputerEvalRuntime(
     return current
   }
 
+  /** What computer use lacks here. The rules are taken as they are: nobody is asked, and no answer counts for it. */
+  async function diagnose(signal: AbortSignal): Promise<ComputerDiagnosis> {
+    const rules = computerRules(permissions)
+    const { enabled, stopHotkey } = settings
+    const answer = await askEngine(signal, current?.engine, async (limit) => {
+      const consent = await EngineConsent.handOver(
+        { settings: { enabled, stopHotkey }, permissions: rules },
+        handOver,
+        log,
+      )
+      try {
+        // The same engine as a call would start, but nobody waits for a download to read what is missing.
+        const found = { signal: limit, env: consent.env, onlyInstalled: true }
+        return await startAt(settings.enginePath, found, (engine) => probe({ ...engine, signal: limit }))
+      } finally {
+        await consent.remove()
+      }
+    })
+    const agentHome = resolveAgentHome({ env: process.env, homeDir: userHomeDir() })
+    const settingsFile = join(agentHome, "settings.json")
+    return diagnosisOf({ rules, canAsk: confirmOf(context()) !== undefined, settingsFile }, answer)
+  }
+
   return {
+    diagnose,
     /** Always answers with a receipt; what a kernel error would lose is in it. */
     async dispatch(toolCallId: string, input: unknown, cell: AbortSignal, lifetimes: CellLifetimes): Promise<unknown> {
       const signal = AbortSignal.any([cell, work.signal])
+      try {
+        if (isDiagnosis(input))
+          return { value: await diagnose(signal), toolCallId, stop: null, reports: [], auditIds: [] }
+      } catch (error) {
+        return failedReceipt(error)
+      }
       approvals.watch(lifetimes)
       const ended = users.begin(lifetimes)
       let usedForeground = false

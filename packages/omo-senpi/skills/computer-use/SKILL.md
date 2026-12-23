@@ -65,6 +65,7 @@ except computer.ComputerCellStopped as error:
 
 ## Act
 
+- The user's rules may ask them before the first input of a task. The call waits for the answer, and a yes covers the whole task.
 - `computer.ax.setValue(ref, value)` and `computer.ax.performAction(ref, name)` need no coordinates and no focus. Prefer them. The names are in the element's `actions`.
 - `app.click(x, y, button?)` and `app.doubleClick(x, y, button?)` take pixels of the latest `app.screenshot()` of the same window. Without one they are refused with `frame_required`.
 - `app.scroll(x, y, dx, dy)` turns the wheel over a pixel of that screenshot. `dx` and `dy` are pixels, positive right and down; a wheel notch is 40. Not every system can do it in the background: `BackgroundUnavailable` with `pointer_hw` means nothing was sent. An element may have its own scroll action.
@@ -93,8 +94,12 @@ Placement alone refuses nothing. Reads and background input name the window, so 
 ## The foreground lease
 
 - The helpers of an app or window work in the background. Input without a window, such as `computer.click(x, y)` or `computer.type(text)`, takes the user's screen, pointer and keys. That needs the foreground lease.
-- Only the user can approve the lease. No helper asks for it and no cell can grant it.
-- Nothing asks the user for it yet, so such input is refused with `ControlRequired`. A window that cannot take input in the background answers `BackgroundUnavailable`. Nothing was sent. Use the `computer.ax` helpers, or tell the user what you could not do.
+- Only the user can approve the lease. The first such input of a task asks them, by the name of the app in front, and waits for the answer. A yes counts until the task ends or a cell that used the screen fails. No helper asks for it, and no cell can grant it.
+- Without an approval such input is refused and nothing is sent: `COMPUTER_NOT_ALLOWED` after a no or no answer, `ControlRequired` when the approval no longer counts.
+- A window that cannot take input in the background answers `BackgroundUnavailable`. Nothing was sent. Use the `computer.ax` helpers, or tell the user what you could not do.
+- You do not give the lease back; no helper does. It stays from call to call and from cell to cell, so put the foreground work of one task together. The user gets the desktop back once: when the run ends, when a cell fails, times out or is interrupted, when the kernel is reset, or 10 seconds after the last foreground input.
+- A window or Space the user switched to meanwhile stays in front.
+- The user can take the desktop back at any time with Escape, a key, the pointer or a switch to another window. The call that runs ends with `ControlRequired` and `user_stopped` after Escape, else with `UserIntervened`. After that every foreground input is refused until the user writes a new message and approves again. Catching the error changes nothing. Do not try again: say what is left to do. Work in the background may go on, except in an app that Escape stopped.
 
 ## What a result proves
 
@@ -121,13 +126,33 @@ Placement alone refuses nothing. Reads and background input name the window, so 
 - `computer.ComputerError`: the call failed. `code` and `reason` say why.
 - Both have `step` (from 1), `report`, `reports` and `auditIds`. `observation.generation`, when it is there, names a fresh read the engine took; its text is not in the error.
 - After a failed or stopped input to a window, input to every window is refused with `ControlRequired` and `needs_observe` until you observe the window of the failed input. Catching the error changes nothing. A screenshot does not count.
+- `COMPUTER_CANCELLED`: the call was cancelled. `delivered`, when it is there, says how much went out, as `{ count, of }`. Look before you send the rest.
+- `COMPUTER_NOT_ALLOWED`: the user's rules or their answer keep the call back, and nothing was sent. `reason` is `denied_by_rule`, `declined`, `user_stopped` or `stop_key`. Do not try again in this task; say what is left to do.
+- `AxFailed` with `ax_answers_application`: macOS names no windows in this login session, so no app works. The user has to log out and in again.
 - First read `app.observe()` of the same window. Compare it with what you wanted. Then send only what is missing.
 - Never repeat an input whose result is unknown until the window shows that it did not arrive. This also holds after a timeout, a cancel or an engine that ended.
+- When a call cannot start, or is refused for a permission: `computer.diagnose()`. `value.problems` lists what this computer lacks, each with a `message` and the `action` the user has to take. Give the user those words. It asks for nothing and changes nothing, and you cannot do the action yourself.
 - `Suspended`, or the message that computer use is off: the user stopped you. Stop and say so. Only the user can turn it on again.
 
 ## Limits today
 
-This engine cannot drive a real desktop yet. The first call fails with `COMPUTER_ENGINE_UNAVAILABLE` or `COMPUTER_ENGINE_EXITED`, or its start is refused. Tell the user; do not look for a way around it.
+`computer.diagnose()` says what is missing here. `computer.capabilities()` says what this system can do. A helper that a system cannot serve is refused and sends nothing. Do not look for a way around it.
 
-- macOS, Windows and Linux with Wayland: the engine has no desktop for them.
-- Linux with X11: it has screens, windows and frames, but no element tree, no input and no stop key. It does not start without a stop key.
+Every system:
+
+- `scroll` over a window or app is refused in the background, with `BackgroundUnavailable` and `pointer_hw`. Use an element's own scroll action, or `app.pressKey("pagedown")` where the window takes keys.
+
+macOS 14 or later:
+
+- Reading, pictures, elements, and clicks, drags and keys in the background. It needs the Accessibility and Screen Recording permissions.
+- The foreground lease brings a window on another Space forward only from macOS 27. Before that it is refused with `SpaceUnsupported`.
+
+Windows:
+
+- The engine offers no desktop yet, so the first call fails with `COMPUTER_ENGINE_EXITED`.
+
+Linux:
+
+- The engine picks no desktop by itself, so the first call fails with `COMPUTER_ENGINE_EXITED`, unless the user set one up.
+- X11, when set up: screens, windows and pictures. There are no elements, no input and no foreground lease.
+- Wayland: no desktop yet, and no foreground lease.

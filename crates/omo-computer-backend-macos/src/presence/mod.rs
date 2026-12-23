@@ -25,6 +25,7 @@ pub use fault::PresenceFault;
 pub use overlay::{Helper, Look, Overlay, OverlaySource, Surface};
 
 use std::collections::BTreeMap;
+use std::path::PathBuf;
 use std::process::Command;
 use std::time::Duration;
 
@@ -84,6 +85,11 @@ pub struct Renderer {
     frame: Option<CursorTraceFrame>,
 }
 
+/// Where this engine starts its helper from. `None` when this process cannot say where it runs from.
+pub(crate) fn path() -> Option<PathBuf> {
+    helper_path(HELPER_NAME, HELPER_ENV)
+}
+
 impl Renderer {
     /// Starts the helper beside the engine and shows its empty panels. `colour` is the open
     /// generation's palette colour, `stop_chord` the chord the lease hint names.
@@ -100,8 +106,7 @@ impl Renderer {
     /// # Errors
     /// A [`PresenceFault`] when the helper does not start.
     pub fn launch(colour: &str, stop_chord: &str, guard: GuardView) -> Result<Self, PresenceFault> {
-        let helper = helper_path(HELPER_NAME, HELPER_ENV).ok_or(PresenceFault::NotStarted)?;
-        let mut command = Command::new(helper);
+        let mut command = Command::new(path().ok_or(PresenceFault::NotStarted)?);
         Self::begin(&mut command, colour, stop_chord, LIMITS, guard)
     }
 

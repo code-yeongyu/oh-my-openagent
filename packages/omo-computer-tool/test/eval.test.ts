@@ -1,7 +1,7 @@
 import { EngineRefusal, type FakeEngine } from "@oh-my-opencode/omo-computer-sdk"
 import { expect, test } from "vitest"
 
-import { callNeeds, createComputerTools } from "../src/index.ts"
+import { callNeeds, createComputerTools, isDiagnosis } from "../src/index.ts"
 
 function fixture() {
   const sent: string[] = []
@@ -52,6 +52,19 @@ test.each([
   ["input through an element", { action: "call", chain: [{ method: "ax.perform", args: ["s1:e1", "press"] }] }, false],
 ])("whether %s takes the user's screen", (_name, call, foreground) => {
   expect(callNeeds(call).foreground).toBe(foreground)
+})
+
+test.each([
+  [{ action: "diagnose" }, true],
+  [{ action: "picture", frameId: "f" }, false],
+  [{ action: "call", chain: [{ method: "displays" }] }, false],
+  [null, false],
+])("whether %j asks what is missing", (input, isAsked) => {
+  expect(isDiagnosis(input)).toBe(isAsked)
+})
+
+test("a diagnosis takes no other field", () => {
+  expect(() => isDiagnosis({ action: "diagnose", grant: true })).toThrow("Unexpected field")
 })
 
 test("a malformed call has no permission to ask for", () => {

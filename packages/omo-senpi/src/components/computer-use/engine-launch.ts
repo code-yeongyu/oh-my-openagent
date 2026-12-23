@@ -8,8 +8,9 @@ import {
   type ComputerEngineLocatorOptions,
   isComputerEngineHost,
 } from "@oh-my-opencode/omo-computer-engine"
-import type { LaunchOptions } from "@oh-my-opencode/omo-computer-sdk"
+import { EngineTransportError, type LaunchOptions } from "@oh-my-opencode/omo-computer-sdk"
 import { isSignedRelease } from "@oh-my-opencode/senpi-desktop-engine"
+import type { ComputerSettings } from "@oh-my-opencode/senpi-desktop-tool/registration"
 import { omoHomeDir, userHomeDir } from "@oh-my-opencode/utils/home-directory"
 
 import { ComputerEngineUnavailable, findEngine } from "./engine-command"
@@ -23,14 +24,57 @@ const HELPERS = [
   { file: COMPUTER_PRESENCE_HELPER, variable: "OMO_COMPUTER_PRESENCE_HELPER" },
 ] as const
 
-export type EngineStart = Pick<LaunchOptions, "command" | "env">
+export type EngineStart = Required<Pick<LaunchOptions, "command" | "env">>
 
 export interface EngineLaunchOptions extends ComputerEngineLocatorOptions, EngineDownloadOptions {
   readonly isSigned?: (path: string) => boolean
 }
 
 /**
- * Finds the engine and starts it. On a Mac a release always starts from one path, because macOS ties the user's grants
+ * The desktop engine of the `computer` tool reads the same `computer.engine_path`, so the setting may name that one.
+ * It is told by its handshake, before anything else is sent.
+ */
+function namingTheSetting(error: unknown, enginePath: string): unknown {
+  if (!(error instanceof EngineTransportError) || error.code !== "COMPUTER_ENGINE_INCOMPATIBLE") return error
+  return new EngineTransportError(
+    error.code,
+    `computer.engine_path in omo.json names ${enginePath}, which is no omo-computer-engine of this release. Name one that is.`,
+    error.disposition,
+    { cause: error },
+  )
+}
+
+/**
+ * The engine drives the desktop its environment names and no other. On a Mac that is the Mac's own, unless the
+ * environment already names one. No other system has a desktop to offer by default yet.
+ */
+export function namingTheDesktop(env: NodeJS.ProcessEnv, platform: string = process.platform): NodeJS.ProcessEnv {
+  return platform === "darwin" ? { OMO_COMPUTER_BACKEND: "macos", ...env } : env
+}
+
+/** The safety choices of the user's settings. The stop chord comes from the engine's own consent file. */
+export function launchOptions(
+  settings: ComputerSettings,
+  signal: AbortSignal,
+  onDesktopLeft: (message: string) => void,
+): Omit<LaunchOptions, "command"> {
+  return {
+    session: {
+      showCursor: settings.showCursor,
+      allowHostRelayOnlyStop: settings.allowHostRelayOnlyStop,
+      intervention: settings.intervention,
+      macosKeyPriming: settings.macosKeyPriming,
+      trace: settings.trace,
+    },
+    stopPath: {},
+    signal,
+    onDesktopLeft,
+  }
+}
+
+/**
+ * Finds the engine and starts it, for a call as for a diagnosis: `options.env` with the desktop it drives is what the
+ * engine gets. On a Mac a release always starts from one path, because macOS ties the user's grants
  * to where an executable lies. `launch` has to spawn before it returns: until then no other process can replace a file.
  *
  * An update replaces the engine under its name, which a running engine survives. That one still starts its helpers by
@@ -42,16 +86,24 @@ export async function startEngine<T>(
   launch: (engine: EngineStart) => T,
 ): Promise<Awaited<T>> {
   const { path, release, files } = await findEngine(enginePath, options)
-  const { platform = process.platform, arch = process.arch, env = process.env } = options
+  const { platform = process.platform, arch = process.arch } = options
+  const env = namingTheDesktop(options.env ?? process.env, platform)
+  if (enginePath !== undefined) {
+    try {
+      return await launch({ command: path, env })
+    } catch (error) {
+      throw namingTheSetting(error, enginePath)
+    }
+  }
   const isSigned = options.isSigned ?? ((file: string) => isSignedRelease(file, SIGNING_IDENTIFIER))
   const host = `${platform}-${arch}`
   if (release === undefined || platform !== "darwin" || !isComputerEngineHost(host)) {
-    return await launch({ command: path })
+    return await launch({ command: path, env })
   }
   const from = dirname(path)
   const checksums = files ?? computerEngineChecksums(host, from)
   // A local build must never take the place that holds the user's grants.
-  if (!Object.keys(checksums).every((file) => isSigned(join(from, file)))) return await launch({ command: path })
+  if (!Object.keys(checksums).every((file) => isSigned(join(from, file)))) return await launch({ command: path, env })
 
   const directory = join(omoHomeDir(env, env.HOME ?? userHomeDir()), "engines", COMPUTER_ENGINE, host)
   const helpers = HELPERS.map(({ file, variable }) => {

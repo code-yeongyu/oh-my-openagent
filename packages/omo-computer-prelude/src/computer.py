@@ -262,5 +262,10 @@ class Computer(_Target[Result]):
     def capabilities(self) -> Result:
         return _checked(self._send({"action": "call", "chain": [{"method": "capabilities"}]}))
 
+    def diagnose(self) -> Result:
+        """What computer use lacks here, and what the user does about each of the `problems`. It asks
+        and changes nothing."""
+        return _checked(self._send({"action": "diagnose"}))
+
     def displays(self) -> Result:
         return _checked(self._send({"action": "call", "chain": [{"method": "displays"}]}))

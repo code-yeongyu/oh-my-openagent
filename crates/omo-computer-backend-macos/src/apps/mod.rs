@@ -20,7 +20,7 @@ use omo_computer_core::backend::{BackendResult, Refusal};
 use omo_computer_core::error::{EngineCode, Reason};
 
 pub use find::{find, Found};
-pub use open::open;
+pub use open::{answers_applications, open};
 use seam::Bundle;
 
 /// How long a started application may take to show a window.

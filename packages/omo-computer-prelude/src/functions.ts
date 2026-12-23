@@ -59,6 +59,7 @@ type Request =
     }
   | { readonly action: "batch"; readonly target: string; readonly actions: readonly Action[] }
   | { readonly action: "picture"; readonly frameId: string }
+  | { readonly action: "diagnose" }
 
 /** Error receipts carry freshness, not screen contents. Read explicitly for the full observation. */
 function stopObservation(value: unknown): { readonly generation: number } | null {
@@ -212,6 +213,8 @@ export function createComputerPrelude<Receipt>(
     ComputerCellStopped,
     ComputerError,
     capabilities: () => call("capabilities", []),
+    /** What computer use lacks here, and what the user does about each `problem`. It asks and changes nothing. */
+    diagnose: () => send({ action: "diagnose" }).then(checked),
     displays: () => call("displays", []),
     /**
      * The app with this exact name or app key: its handle, first `observation` and `tips`, with the window helpers.

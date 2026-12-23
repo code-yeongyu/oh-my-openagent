@@ -18,6 +18,7 @@
 //                the user's next message brings the question back
 //   flag         --permission still reaches Senpi's own rules and this component, and --help lists it once, whichever of
 //                the two loads first
+//   diagnose     both kernels get the user's own rule named as the problem, without a question and without an engine left
 //   run-end      the desktop stays in use from cell to cell and goes back once when the run ends
 //
 // Usage: SENPI_BIN=<senpi or its cli.js> node computer-eval-e2e.mjs --engine <path> [--evidence-dir <dir>] [--only a,b]
@@ -29,7 +30,7 @@ import { dirname, join, resolve } from "node:path"
 import { createInterface } from "node:readline"
 import { fileURLToPath } from "node:url"
 
-import { AGAIN, CANCEL, FIRST, FOURTEEN, PICTURE, READ } from "./computer-eval-cells.mjs"
+import { AGAIN, CANCEL, DIAGNOSE, FIRST, FOURTEEN, PICTURE, READ } from "./computer-eval-cells.mjs"
 import { enginePid } from "./computer-eval-engine-pid.mjs"
 import { createSandbox, seedSandbox } from "./drive.mjs"
 import { fileFingerprint } from "./isolation-state.mjs"
@@ -390,6 +391,29 @@ async function abortedAtTheQuestion(isPerson) {
 }
 
 const scenarios = {
+  async diagnose() {
+    const permission = "computer:read=allow,computer:exec=deny"
+    const session = openSession({ desktop: "v3-space-visit-restored.json", permission })
+    try {
+      const codes = {
+        js: printed(await session.cell("js", DIAGNOSE.js)),
+        py: printed(await session.cell("py", DIAGNOSE.py)),
+      }
+      const named = JSON.stringify(["exec_denied"])
+      return {
+        detail: codes,
+        checks: [
+          ["the JavaScript kernel names the rule", JSON.stringify(codes.js) === named],
+          ["the Python kernel names the same", JSON.stringify(codes.py) === named],
+          ["nobody was asked and nothing was sent", asked(session).length === 0 && session.effects().length === 0],
+          ["the engine asked for it has ended", hasEnded(session.enginePid())],
+        ],
+      }
+    } finally {
+      await session.close()
+      session.remove()
+    }
+  },
   async "open-question"() {
     const person = await abortedAtTheQuestion(true)
     const agent = await abortedAtTheQuestion(false)

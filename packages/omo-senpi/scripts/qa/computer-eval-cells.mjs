@@ -38,6 +38,12 @@ for step in range(1, 15):
         outcome.append(error.code)
 print("OUT " + json.dumps(outcome))`,
 }
+export const DIAGNOSE = {
+  js: `const { value } = await computer.diagnose()
+print("OUT " + JSON.stringify(value.problems.map(({ code }) => code)))`,
+  py: `import json
+print("OUT " + json.dumps([problem["code"] for problem in computer.diagnose()["value"]["problems"]]))`,
+}
 export const CANCEL = {
   js: `await computer.window("101").batch([{ action: "type", text: "held" }, { action: "type", text: "never" }])
 print("OUT " + JSON.stringify({ returned: true }))`,
