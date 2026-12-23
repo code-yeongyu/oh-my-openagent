@@ -66,6 +66,25 @@ describe("verified standalone binary installation", () => {
   const staleRecord = (pid: number, startedAt = Date.now()) =>
     `omo-update fixture\n${pid}\n${startedAt}\nfixture-incarnation\nunavailable\n`
 
+  test("#given Windows cannot delete the old executable after a verified swap #then the update still succeeds", async () => {
+    const f = await fixture()
+    const verified = f.options.run
+    await installReleaseBinary({
+      ...f.options,
+      platform: "win32",
+      run: async (path, args) => {
+        const answer = await verified(path, args)
+        // A directory in its place cannot be deleted as a file, on any system and with a code no list names.
+        const previous = join(f.root, (await readdir(f.root)).find((name) => name.includes(".old-")) ?? "")
+        await rm(previous)
+        await mkdir(previous)
+        return answer
+      },
+    })
+    expect(await readFile(f.destination, "utf8")).toBe("new executable")
+    expect((await readdir(f.root)).some((name) => name.endsWith(".update-lock"))).toBe(false)
+  })
+
   for (const kind of ["dead holder", "expired live holder", "aged empty legacy lock"]) {
     test(`#given a leftover lock with ${kind} #then the updater reclaims it and finishes without manual repair`, async () => {
       const f = await fixture()

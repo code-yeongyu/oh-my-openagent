@@ -190,12 +190,9 @@ export async function installReleaseBinary(
         try {
           await rm(previous, { force: true })
         } catch (cause) {
-          // Windows can rename a loaded image but cannot delete it until its processes exit.
-          if (
-            platform !== "win32" ||
-            !["EPERM", "EBUSY", "EACCES"].includes((cause as NodeJS.ErrnoException).code ?? "")
-          )
-            throw cause
+          // Windows can rename a loaded image but cannot delete it until its processes exit, and answers with several
+          // codes, EFAULT among them. The new executable is verified by now, so what is left is pruned later.
+          if (platform !== "win32") throw cause
         }
       }
     } finally {
