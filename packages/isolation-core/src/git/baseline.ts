@@ -41,7 +41,7 @@ export interface WorktreeBaseline {
   nested: { relativePath: string; baseline: RepoBaseline }[]
   /** The submodules of the child's own copy before it ran (`withSubmoduleStates`). */
   submodules?: SubmoduleBaseline[]
-  submoduleTraces?: SubmoduleTraces
+  submoduleTraces?: SubmoduleTraces[]
 }
 /** The other fields are absent for a submodule that is not checked out, cannot be read or is too large to compare. */
 export interface SubmoduleBaseline extends SubmoduleState {
@@ -158,8 +158,7 @@ export async function withSubmoduleStates(baseline: WorktreeBaseline, isolationD
       submodules.push(state)
     }
   }
-  const readable = submodules.filter((submodule) => submodule.baseline !== undefined).map(({ path }) => path)
-  return { ...baseline, submodules, submoduleTraces: await captureSubmoduleTraces(isolationDir, readable) }
+  return { ...baseline, submodules, submoduleTraces: await captureSubmoduleTraces(submodules) }
 }
 
 export function nestedPaths(baseline: WorktreeBaseline): string[] {

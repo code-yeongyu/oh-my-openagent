@@ -99,15 +99,14 @@ async function captureSubmoduleChanges(
     if (captured?.complete !== true) omittedSubmodules.push(path)
   }
   if (baseline.submoduleTraces !== undefined) {
-    for (const { path, commit, state } of after) {
-      const dir = join(isolationDir, path)
-      if (omittedSubmodules.includes(path) || state === null || !(await exists(join(dir, ".git")))) continue
+    for (const submodule of after) {
+      if (omittedSubmodules.includes(submodule.path)) continue
       try {
-        if (!(await leftTraces(isolationDir, path, ["HEAD", ...commit.split(" ")], baseline.submoduleTraces))) continue
+        if (!(await leftTraces(submodule, baseline.submoduleTraces))) continue
       } catch (error) {
         if (!isUnreadable(error)) throw error
       }
-      omittedSubmodules.push(path)
+      omittedSubmodules.push(submodule.path)
     }
   }
   return { submoduleChanges, omittedSubmodules }
