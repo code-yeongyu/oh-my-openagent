@@ -1,6 +1,5 @@
 // The substring scorer over a whole corpus: one pass that scores every query, whether a note's text is in the
-// heap or in the on-disk store. UTF-8 finds exactly what UTF-16 finds for well-formed text, so stored notes are
-// searched as bytes and only the offset of a hit is converted back.
+// heap or in the on-disk store.
 
 import { type NormalizedQuery, type ParsedQuery, normalizeQuery, scoreNormalizedQuery } from "../search"
 import { normalizedHaystack } from "./haystack"
@@ -34,15 +33,10 @@ export function substringMatches(
     const haystack = normalizedHaystack(document)
     record(document, haystack === "" ? [] : scoreAll(normalized, (needle) => haystack.indexOf(needle)))
   }
-  const needles = new Map<string, Buffer>()
   for (const [source, texts] of stored) {
-    source.scan([...texts.keys()], (text, haystack, singleByte) => {
+    source.scan([...texts.keys()], (text, indexOf) => {
       const document = texts.get(text)
-      if (document === undefined || haystack.length === 0) return
-      record(
-        document,
-        scoreAll(normalized, (needle) => indexInUtf8(haystack, singleByte, needle, needles)),
-      )
+      if (document !== undefined) record(document, scoreAll(normalized, indexOf))
     })
   }
   return documents.flatMap((document) => matches.get(document) ?? [])
@@ -50,26 +44,4 @@ export function substringMatches(
 
 function scoreAll(queries: readonly NormalizedQuery[], indexOf: (needle: string) => number): (number | null)[] {
   return queries.map((query) => scoreNormalizedQuery(query, indexOf))
-}
-
-function indexInUtf8(haystack: Buffer, singleByte: boolean, needle: string, needles: Map<string, Buffer>): number {
-  // A lone surrogate has no UTF-8 form: encoded, it would match a replacement character instead.
-  if (!needle.isWellFormed()) return haystack.toString("utf8").indexOf(needle)
-  let bytes = needles.get(needle)
-  if (bytes === undefined) {
-    bytes = Buffer.from(needle, "utf8")
-    needles.set(needle, bytes)
-  }
-  const index = haystack.indexOf(bytes)
-  return index <= 0 || singleByte ? index : utf16Length(haystack, index)
-}
-
-/** UTF-16 units of the first `end` bytes, without decoding them: a decoded prefix per hit was most of a search's garbage. */
-function utf16Length(utf8: Buffer, end: number): number {
-  let units = 0
-  for (let at = 0; at < end; at += 1) {
-    const byte = utf8[at] ?? 0
-    if ((byte & 0xc0) !== 0x80) units += byte >= 0xf0 ? 2 : 1
-  }
-  return units
 }

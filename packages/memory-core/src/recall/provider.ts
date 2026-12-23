@@ -13,22 +13,14 @@ import type { CompiledBlockStoreModule } from "../compile/cache"
 import { InFlightReads } from "../compile/in-flight-reads"
 import { realpathSync } from "../fs/resilient"
 import type { GitMemoryRepo } from "../git"
+import { parseMemoryFile } from "../memfs"
 import { recallDocumentTerms } from "./bm25"
 import { encodeRecallDocument, onRecallDocumentsEncoded, recallTermAccess, recallTermFigures } from "./bm25-index"
 import type { RecallTermIndex, RecallTermPersistence } from "./bm25-persist"
 import { headSignature } from "./head-signature"
 import { RecallNote } from "./note"
-import {
-  type LoadedBlob,
-  type LoadedBlobs,
-  loadNotes,
-  MAX_HEAP_TEXT_UNITS,
-  type NoteTexts,
-  parseNote,
-  requireBlob,
-} from "./note-load"
+import type { LoadedBlob, LoadedBlobs, NoteTexts } from "./note-load"
 import { LARGE_CORPUS_MIN_DOCUMENTS } from "./strategy"
-import type { RecallTextStore, segmentInput } from "./text-store"
 
 export interface RecallDocument {
   readonly path: string
@@ -72,7 +64,7 @@ async function loadCorpusAtRevision(
   texts?: NoteTexts,
 ): Promise<{ readonly corpus: RecallCorpus; readonly loaded: LoadedBlobs }> {
   const entries = (await repo.lsTreeBlobs(revision)).filter((entry) => isRecallCandidatePath(entry.path))
-  if (texts !== undefined) return corpusOf(revision, await loadNotes(repo, entries, previous, texts))
+  if (texts !== undefined) return corpusOf(revision, await texts.load(repo, entries, previous))
   const blobs = await repo.readBlobs(
     entries.filter((entry) => previous.get(entry.path)?.oid !== entry.oid).map((entry) => entry.oid),
   )
@@ -94,9 +86,20 @@ function corpusOf(
   return { corpus: { revision, documents }, loaded }
 }
 
+function requireBlob(blobs: ReadonlyMap<string, string>, oid: string, path: string): string {
+  const content = blobs.get(oid)
+  if (content === undefined) throw new Error(`git cat-file did not return blob ${oid} for ${path}`)
+  return content
+}
+
 function parseRecallDocument(path: string, content: string): RecallDocument | undefined {
-  const parsed = parseNote(content)
-  return parsed === undefined ? undefined : { path, ...parsed }
+  try {
+    const parsed = parseMemoryFile(content)
+    return { path, description: parsed.frontmatter.description, body: parsed.body }
+  } catch {
+    // Fail-closed: files without valid frontmatter are silently skipped.
+    return undefined
+  }
 }
 
 interface RecallCorpusCacheEntry {
@@ -133,8 +136,7 @@ export interface RecallCorpusCacheOptions {
 /** The recall-store sidecar: the persisted recall terms, the note texts and the persisted compiled memory blocks. */
 export interface RecallTermStoreModule extends CompiledBlockStoreModule {
   readonly RecallTermPersistence: typeof RecallTermPersistence
-  readonly RecallTextStore: typeof RecallTextStore
-  readonly segmentInput: typeof segmentInput
+  readonly NoteTexts: typeof NoteTexts
 }
 
 /** The live index a persisted store reads and seeds. */
@@ -236,7 +238,7 @@ export class RecallCorpusCache {
   private probe: HeadProbe | undefined
   private blobs: { readonly dir: string; readonly loaded: LoadedBlobs } | undefined
   private terms: RecallTermPersistence | undefined
-  private texts: ({ readonly dir: string } & NoteTexts) | undefined
+  private texts: NoteTexts | undefined
   /** Every repository's persisted terms this cache attached, so `settled()` covers a save started before a switch. */
   private readonly attached = new Set<RecallTermPersistence>()
   private readonly resolveHead: (repo: GitMemoryRepo) => Promise<string | null>
@@ -282,7 +284,7 @@ export class RecallCorpusCache {
 
   private async loadOwn(repo: GitMemoryRepo): Promise<RecallCorpus> {
     const signature = await headSignature(repo.dir)
-    if (this.texts?.store.isDamaged === true) {
+    if (this.texts?.isDamaged === true) {
       this.entry = undefined
       this.probe = undefined
     }
@@ -375,21 +377,12 @@ export class RecallCorpusCache {
     return corpus
   }
 
-  private async textsFor(dir: string): Promise<({ readonly dir: string } & NoteTexts) | undefined> {
+  private async textsFor(dir: string): Promise<NoteTexts | undefined> {
     if (this.options.termStore === undefined) return undefined
     const onError = this.options.onTermStoreError ?? (() => undefined)
     try {
-      const module = await this.options.termStore()
-      const store = await module.RecallTextStore.open(dir)
-      return store === undefined
-        ? undefined
-        : {
-            dir,
-            store,
-            input: module.segmentInput,
-            onError,
-            maxHeapUnits: this.options.maxHeapTextUnits ?? MAX_HEAP_TEXT_UNITS,
-          }
+      const store = await this.options.termStore()
+      return await store.NoteTexts.open({ dir, onError, maxHeapUnits: this.options.maxHeapTextUnits, Note: RecallNote })
     } catch (error) {
       onError(error)
       return undefined

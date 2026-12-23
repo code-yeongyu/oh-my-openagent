@@ -21,12 +21,12 @@ export interface StoredNoteText {
 /** Several notes' normalized text read in file order, so a search over the corpus is a few large reads. */
 export interface StoredTextSource {
   /**
-   * Calls `visit` with the UTF-8 bytes of each text's haystack. The bytes are valid only during the call.
-   * `singleByte` means a byte offset equals the UTF-16 offset.
+   * Calls `visit` for each text that is not empty with a search over its haystack, which answers like
+   * `String.prototype.indexOf`. The search is valid only during the call.
    */
   scan(
     texts: readonly StoredNoteText[],
-    visit: (text: StoredNoteText, haystack: Buffer, singleByte: boolean) => void,
+    visit: (text: StoredNoteText, indexOf: (needle: string) => number) => void,
   ): void
 }
 

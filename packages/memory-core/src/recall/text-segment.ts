@@ -171,7 +171,8 @@ export class RecallTextSegment implements StoredTextSource {
   }
 
   /** Visits must not start another scan: they share one read buffer. */
-  scan(texts: readonly SegmentText[], visit: (text: SegmentText, haystack: Buffer, singleByte: boolean) => void): void {
+  scan(texts: readonly SegmentText[], visit: (text: SegmentText, indexOf: (needle: string) => number) => void): void {
+    const needles = new Map<string, Buffer>()
     const ordered = [...texts].sort((left, right) => left.haystackOffset - right.haystackOffset)
     this.withFile((fd) => {
       for (let first = 0; first < ordered.length;) {
@@ -187,13 +188,39 @@ export class RecallTextSegment implements StoredTextSource {
         const window = scanBuffer(end - start)
         this.fill(fd, window, start)
         for (const text of ordered.slice(first, next)) {
+          if (text.haystackBytes === 0) continue
           const at = text.haystackOffset - start
-          visit(text, window.subarray(at, at + text.haystackBytes), text.singleByte)
+          const haystack = window.subarray(at, at + text.haystackBytes)
+          visit(text, (needle) => indexInUtf8(haystack, text.singleByte, needle, needles))
         }
         first = next
       }
     })
   }
+}
+
+// UTF-8 finds exactly what UTF-16 finds for well-formed text, so a haystack is searched as bytes and only the offset
+// of a hit is converted back.
+function indexInUtf8(haystack: Buffer, singleByte: boolean, needle: string, needles: Map<string, Buffer>): number {
+  // A lone surrogate has no UTF-8 form: encoded, it would match a replacement character instead.
+  if (!needle.isWellFormed()) return haystack.toString("utf8").indexOf(needle)
+  let bytes = needles.get(needle)
+  if (bytes === undefined) {
+    bytes = Buffer.from(needle, "utf8")
+    needles.set(needle, bytes)
+  }
+  const index = haystack.indexOf(bytes)
+  return index <= 0 || singleByte ? index : utf16Length(haystack, index)
+}
+
+/** UTF-16 units of the first `end` bytes, without decoding them: a decoded prefix per hit was most of a search's garbage. */
+function utf16Length(utf8: Buffer, end: number): number {
+  let units = 0
+  for (let at = 0; at < end; at += 1) {
+    const byte = utf8[at] ?? 0
+    if ((byte & 0xc0) !== 0x80) units += byte >= 0xf0 ? 2 : 1
+  }
+  return units
 }
 
 let scanScratch: Buffer | undefined
