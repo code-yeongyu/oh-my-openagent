@@ -35,6 +35,7 @@ async function session(mode = "") {
     }
   }
   registerComputerEval({
+    env: {},
     pi,
     host: binding,
     settings: resolveComputerSettings({ enginePath: "/engine" }),

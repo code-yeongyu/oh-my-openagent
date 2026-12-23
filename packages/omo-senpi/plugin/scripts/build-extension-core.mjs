@@ -11,6 +11,8 @@ import {
   COMPUTER_RUN_WASM_NAME,
   computerRunWasmSourcePath,
   COMPUTER_PRELUDE_ASSET_NAME,
+  COMPUTER_SKILL_ASSET_NAME,
+  computerSkillAssetSource,
 } from "./build-extension-asset-sources.mjs"
 import { buildEntry } from "./build-extension-entry.mjs"
 import {
@@ -65,6 +67,7 @@ export {
   MEMORY_SYNC_ASSET_NAMES,
   loroWasmSourcePath,
   COMPUTER_PRELUDE_ASSET_NAME,
+  COMPUTER_SKILL_ASSET_NAME,
 } from "./build-extension-asset-sources.mjs"
 export {
   GATEWAY_STORE_WORKER_NAME,
@@ -275,12 +278,14 @@ export async function buildExtension(options = {}) {
       concurrency,
     )
     await mkdir(dirname(computerUseOutput), { recursive: true })
+    await mkdir(dirname(companionOutputs[COMPUTER_SKILL_ASSET_NAME]), { recursive: true })
     // Bundling inlines assets.ts but its markdown is read from disk at runtime next to the bundle,
     // so the persona and the computer-use prelude are staged into the directory the loader runs from.
     await Promise.all([
       copyFile(computerRunWasmSourcePath(), companionOutputs[COMPUTER_RUN_WASM_NAME]),
       stageRuntimePersonas(repoRoot, dirname(output)),
       writeFile(companionOutputs[COMPUTER_PRELUDE_ASSET_NAME], await readFile(computerPreludeAssetSource, "utf8")),
+      copyFile(computerSkillAssetSource, companionOutputs[COMPUTER_SKILL_ASSET_NAME]),
     ])
     return {
       mainInputs,

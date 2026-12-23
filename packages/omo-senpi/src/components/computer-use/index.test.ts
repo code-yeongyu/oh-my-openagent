@@ -273,10 +273,34 @@ describe("computer-use component", () => {
     expect(log.warnings.some((message) => message.includes("computer-use skipped"))).toBe(true)
   })
 
-  test("the skill of the computer tool is not offered with the eval binding, whose helpers it does not describe", async () => {
-    const pi = new EvalBindingHost()
-    register({ pi, registerEval: registerComputerEval })
-    expect(contributedSkillPaths(await pi.dispatch("resources_discover", {}))).toEqual([])
+  test("the eval binding brings the skill of its own helpers, and the computer tool keeps the one of its", async () => {
+    const generated = join(import.meta.dir, "../../../../omo-computer-prelude/skill/SKILL.md")
+    const skillOf = async (pi: FakeExtensionAPI) => {
+      const [path, ...others] = contributedSkillPaths(await pi.dispatch("resources_discover", {}))
+      expect(others).toEqual([])
+      return readFileSync(path ?? "", "utf8")
+    }
+    const { pi } = register({ pi: new EvalBindingHost(), registerEval: registerComputerEval })
+    expect(await skillOf(pi)).toBe(readFileSync(generated, "utf8"))
+    expect(await skillOf(register({ pi: new EvalBindingHost() }).pi)).not.toBe(readFileSync(generated, "utf8"))
+  })
+
+  test("without the eval binding its skill is absent, and disabled_skills or a skill of the user keeps it out", async () => {
+    const offered = async (options: Parameters<typeof register>[0]) => {
+      const { pi } = register({ pi: new EvalBindingHost(), registerEval: registerComputerEval, ...options })
+      return contributedSkillPaths(await pi.dispatch("resources_discover", {}))
+    }
+    expect(await offered({})).toHaveLength(1)
+    expect(await offered({ pi: new HostApi() })).toEqual([])
+    expect(await offered({ block: { enabled: false } })).toEqual([])
+    expect(await offered({ platform: "freebsd" })).toEqual([])
+    expect(await offered({ omoConfig: { disabled_skills: ["computer-use"] } })).toEqual([])
+    const own = "/home/me/.omo/agent/skills/computer-use/SKILL.md"
+    const host = Object.assign(new EvalBindingHost(), {
+      getCommands: () => [{ name: "skill:computer-use", source: "skill", sourceInfo: { path: own } }],
+    })
+    expect(await offered({ pi: host })).toEqual([])
+    expect((await runCommand(host, "status")).join()).toContain(own)
   })
 
   test("consent-gated eval binding is absent on unsupported hosts", () => {

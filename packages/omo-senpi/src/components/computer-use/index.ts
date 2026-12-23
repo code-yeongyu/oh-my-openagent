@@ -17,7 +17,7 @@ import {
 } from "@oh-my-opencode/senpi-desktop-tool/registration"
 
 import type { ComponentContext, OmoSenpiComponent, SenpiExtensionAPI } from "../../extension/types"
-import { readDiscoverCwd, resolveContributedSkill } from "../bundled-skills/contributed-skill"
+import { contributeSkill } from "../bundled-skills/contributed-skill"
 import { loadSenpiOmoConfig } from "../config-resolution"
 import type { ComputerUseTelemetryObservers } from "../telemetry/omo-native-computer-use"
 import {
@@ -168,6 +168,7 @@ export function createComputerUseComponent(options: ComputerUseComponentOptions 
               admission: options.evalAdmission,
               lifecycle,
               log: ctx.logger,
+              env: options.env ?? process.env,
             })
       const runtime =
         available === undefined || evalComputer !== undefined
@@ -250,15 +251,9 @@ export function createComputerUseComponent(options: ComputerUseComponentOptions 
       })
 
       if (available === undefined || runtime === undefined) return
-      pi.on("resources_discover", (payload: unknown) => {
-        state.skill = resolveContributedSkill({
-          pi,
-          name: COMPUTER_SKILL_NAME,
-          path: () => materializeComputerSkill(),
-          cwd: readDiscoverCwd(payload) ?? pi.cwd ?? process.cwd(),
-          env: options.env ?? process.env,
-        })
-        return state.skill.kind === "contributed" ? { skillPaths: [state.skill.path] } : undefined
+      const env = options.env ?? process.env
+      contributeSkill({ pi, name: COMPUTER_SKILL_NAME, path: () => materializeComputerSkill(), env }, (skill) => {
+        state.skill = skill
       })
       pi.registerTool({
         ...computerToolDefinition,

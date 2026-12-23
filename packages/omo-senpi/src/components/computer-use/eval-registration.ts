@@ -1,10 +1,12 @@
 import {
   COMPUTER_COMMAND_USAGE,
+  COMPUTER_SKILL_NAME,
   type ComputerHostContext,
   type ComputerSettings,
 } from "@oh-my-opencode/senpi-desktop-tool/registration"
 
 import type { ComponentLogger, SenpiExtensionAPI } from "../../extension/types"
+import { type ContributedSkill, contributeSkill, packagedSkillPath } from "../bundled-skills/contributed-skill"
 import {
   type ComputerEvalAdmission,
   type ComputerEvalAdmissionProvider,
@@ -13,12 +15,20 @@ import {
 } from "./eval-binding"
 import type { ComputerEvalRuntime } from "./eval-engine"
 import { PERMISSION_FLAG } from "./permission-rules"
-import type { ComputerLifecycleSource } from "./registration-support"
+import { type ComputerLifecycleSource, skillStatusLine } from "./registration-support"
 import type { ComputerUseRuntimeModule } from "./runtime-loader"
 
 export interface ComputerEvalRegistration {
   /** Runs one `/computer` subcommand and returns the text for the user. */
   command(args: string): Promise<string>
+}
+
+/**
+ * The reference of the binding's helpers: beside the bundle in a package, else in the source tree. The `computer` tool
+ * has a skill of its own under the same name.
+ */
+export function evalSkillPath(importerUrl: string = import.meta.url): string | undefined {
+  return packagedSkillPath(["./computer-use/SKILL.md", "../../../skills/computer-use/SKILL.md"], importerUrl)
 }
 
 /** Whether Senpi replaced the transcript. A rejected compaction reports the same event and changed nothing. */
@@ -69,6 +79,8 @@ export function registerComputerEval(options: {
   readonly admission: ComputerEvalAdmissionProvider | undefined
   readonly lifecycle: ComputerLifecycleSource
   readonly log: Pick<ComponentLogger, "warn">
+  /** Where `disabled_skills` is read from. */
+  readonly env: Record<string, string | undefined>
 }): ComputerEvalRegistration {
   const { pi, settings } = options
   let context: ComputerHostContext | undefined
@@ -104,6 +116,16 @@ export function registerComputerEval(options: {
     options.admission && endingWork(options.admission, () => void runtime?.endWork()),
   )
 
+  let skill: ContributedSkill | undefined
+  const skillPath = evalSkillPath()
+  if (skillPath === undefined) {
+    options.log.warn("The skill of the computer binding is missing from this package. The binding works without it.")
+  } else {
+    contributeSkill({ pi, name: COMPUTER_SKILL_NAME, path: () => skillPath, env: options.env }, (resolved) => {
+      skill = resolved
+    })
+  }
+
   pi.on("session_start", (_event, eventContext) => {
     // Senpi's own flag, registered here as well because an extension reads no other. At load it would show twice in
     // --help; by now the command line is parsed, and both read the one value.
@@ -129,7 +151,9 @@ export function registerComputerEval(options: {
     return [
       `Computer use: ${stopped ? "stopped (/computer resume)" : on ? "on" : "off"}`,
       `engine: ${pid === undefined ? "not started" : `running (pid ${pid})`} (${settings.enginePath ?? "none configured"})`,
-    ].join("\n")
+    ]
+      .join("\n")
+      .concat(skillStatusLine(skill))
   }
 
   /** Asks the engine, or starts one for the question alone, so it is only for the user who wants to know. */

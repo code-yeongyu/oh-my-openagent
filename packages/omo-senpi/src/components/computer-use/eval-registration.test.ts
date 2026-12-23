@@ -1,4 +1,8 @@
 import { describe, expect, test } from "bun:test"
+import { mkdirSync, mkdtempSync, rmSync, writeFileSync } from "node:fs"
+import { tmpdir } from "node:os"
+import { dirname, join } from "node:path"
+import { pathToFileURL } from "node:url"
 import { resolveComputerSettings } from "@oh-my-opencode/senpi-desktop-tool"
 import type { ComputerHostContext } from "@oh-my-opencode/senpi-desktop-tool/registration"
 
@@ -7,7 +11,7 @@ import type { ComputerDiagnosis } from "./diagnosis"
 import type { ComputerEvalAdmission } from "./eval-binding"
 import { bindingOf, HOST_CONTEXT, host, scope } from "./eval-binding.test-support"
 import type { EvalHost } from "./eval-engine"
-import { registerComputerEval } from "./eval-registration"
+import { evalSkillPath, registerComputerEval } from "./eval-registration"
 import { hostLifecycleSource } from "./registration-support"
 
 async function registered(
@@ -22,6 +26,7 @@ async function registered(
   let loads = 0
   const note = (name: string) => () => void seen.push(name)
   const registration = registerComputerEval({
+    env: {},
     pi,
     host: binding,
     settings: resolveComputerSettings({}),
@@ -74,6 +79,7 @@ describe("computer eval registration", () => {
   test("the flag of Senpi's permission system is taken up only when a session starts", async () => {
     const pi = new FakeExtensionAPI()
     registerComputerEval({
+      env: {},
       pi,
       host: host(),
       settings: resolveComputerSettings({}),
@@ -85,6 +91,20 @@ describe("computer eval registration", () => {
     expect(pi.flags).toEqual([])
     await pi.dispatch("session_start", { type: "session_start" }, HOST_CONTEXT)
     expect(pi.flags.map(({ name }) => name)).toEqual(["permission"])
+  })
+
+  test("the skill comes from the package the bundle is in, and a package without it offers none", () => {
+    const root = mkdtempSync(join(tmpdir(), "omo-computer-skill-package-"))
+    try {
+      const bundle = pathToFileURL(join(root, "extensions", "omo.js")).href
+      expect(evalSkillPath(bundle)).toBeUndefined()
+      const skill = join(root, "extensions", "computer-use", "SKILL.md")
+      mkdirSync(dirname(skill), { recursive: true })
+      writeFileSync(skill, "# packaged")
+      expect(evalSkillPath(bundle)).toBe(skill)
+    } finally {
+      rmSync(root, { recursive: true, force: true })
+    }
   })
 
   test("off and stop end the engine; only resume undoes a stop", async () => {

@@ -4,6 +4,7 @@ import {
   COMPUTER_PRELUDE_ASSET_NAME,
   COMPUTER_RUN_WASM_NAME,
   COMPUTER_RUN_WORKER_NAME,
+  COMPUTER_SKILL_ASSET_NAME,
   MEMORY_SYNC_ASSET_NAMES,
 } from "./build-extension-asset-sources.mjs"
 import {
@@ -133,7 +134,7 @@ export function resolveOutputs(options) {
 
 /**
  * Files the build writes beside an entry instead of as an entry of their own, by file name, each in the directory of
- * the output it ships with: the staged personas and the computer-use prelude beside the main entry, the sync sidecar's
+ * the output it ships with: the staged personas, the computer-use prelude and the binding's skill beside the main entry, the sync sidecar's
  * file-loader assets beside it, and the computer.run worker and its wasm beside omo-computer-use.js, which
  * `senpi-desktop-service`'s sandbox resolves from its own module location. A relocated owner moves its companions, so
  * the freshness check compares the copy the build actually wrote (#9568).
@@ -141,7 +142,11 @@ export function resolveOutputs(options) {
 function companionOutputs(output, memorySyncOutput, computerUseOutput) {
   const beside = (owner, names) => names.map((name) => [name, join(dirname(owner), name)])
   return Object.fromEntries([
-    ...beside(output, [...runtimePersonaSources(repoRoot).map(([name]) => name), COMPUTER_PRELUDE_ASSET_NAME]),
+    ...beside(output, [
+      ...runtimePersonaSources(repoRoot).map(([name]) => name),
+      COMPUTER_PRELUDE_ASSET_NAME,
+      COMPUTER_SKILL_ASSET_NAME,
+    ]),
     ...beside(memorySyncOutput, MEMORY_SYNC_ASSET_NAMES),
     ...beside(computerUseOutput, [COMPUTER_RUN_WORKER_NAME, COMPUTER_RUN_WASM_NAME]),
   ])
