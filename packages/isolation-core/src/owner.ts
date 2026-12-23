@@ -7,6 +7,8 @@ import { getProcessStartIdentity } from "./process-identity"
 
 export const OWNER_FILE = ".omo-isolation-owner.json"
 export const RETAINED_FILE = ".omo-isolation-retained.json"
+/** Written into a clone once nothing in it is unique any more; see `markIsolationSaved`. */
+export const SAVED_FILE = ".omo-isolation-saved.json"
 export type OwnerStatus = "alive" | "dead" | "unknown"
 export type OwnerLiveness = "live" | "dead" | "reclaimable" | "foreign" | "retained" | "creating" | "unknown"
 export interface OwnerProbe {

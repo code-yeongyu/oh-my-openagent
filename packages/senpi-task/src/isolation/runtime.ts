@@ -14,6 +14,7 @@ import {
   cleanupIsolation,
   dropUnclonedIgnoredRepos,
   ensureIsolation,
+  markIsolationSaved,
   mergeIsolatedChanges,
   retainIsolation,
   runGit,
@@ -65,7 +66,10 @@ export type IsolationRuntime = {
   retain(workspace: IsolationWorkspace, reason: string): Promise<string>
   /** Re-stamp ownership once the child's identity (pid or host session) is known. */
   writeOwner(baseDir: string, id: string, owner: IsolationOwner): Promise<void>
-  sweep(roots: readonly string[], probe: OwnerProbe, keep?: ReadonlySet<string>): Promise<SweepResult>
+  /** Records in a clone that its work is saved, so that the sweep of any project may remove it. */
+  markSaved(baseDir: string): Promise<void>
+  /** Removes abandoned clones whose work is proven saved: by their own mark, or by the caller's records in `saved`. */
+  sweep(roots: readonly string[], probe: OwnerProbe, saved?: ReadonlySet<string>): Promise<SweepResult>
   /** Remove one clone stamped for `id` whose owner the caller has proven finished; any other path is left alone. */
   reclaim(baseDir: string, id: string): Promise<void>
   /** Where THIS runtime places clones; the startup sweep scans these plus any root seen on a record. */
@@ -118,7 +122,8 @@ export function createIsolationRuntime(options: { readonly homeDir?: string } = 
       return retainIsolation({ baseDir, relocate: backend?.relocate?.bind(backend) }, reason)
     },
     writeOwner: (baseDir, id, owner) => writeOwnerMarker(baseDir, id, owner),
-    sweep: (roots, probe, keep) => sweepStaleIsolations(roots, { backends, probe, ...(keep ? { keep } : {}) }),
+    markSaved: (baseDir) => markIsolationSaved(baseDir),
+    sweep: (roots, probe, saved) => sweepStaleIsolations(roots, { backends, probe, ...(saved ? { saved } : {}) }),
     reclaim: (baseDir, id) => reclaimIsolation(baseDir, id, backends),
     sweepRoots: [join(omoHomeDir(process.env, homeDir), "wt")],
   }

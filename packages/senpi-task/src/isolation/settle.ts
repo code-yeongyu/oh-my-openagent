@@ -114,6 +114,11 @@ async function disposeWorkspace(input: SettleIsolationInput, keep: string | unde
     const retained = await input.runtime.retain({ baseDir, backend }, keep)
     return join(retained, relative(baseDir, mergedDir))
   }
-  if (input.handle !== undefined) await input.runtime.cleanup(input.handle)
+  try {
+    await input.runtime.markSaved(baseDir)
+  } finally {
+    // On a full disk the mark fails, and removing the clone is what helps.
+    if (input.handle !== undefined) await input.runtime.cleanup(input.handle)
+  }
   return undefined
 }

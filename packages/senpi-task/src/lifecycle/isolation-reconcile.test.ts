@@ -3,7 +3,7 @@ import { existsSync, mkdirSync, readFileSync, rmSync, writeFileSync } from "node
 import { hostname } from "node:os"
 import { join } from "node:path"
 
-import type { OwnerProbe, OwnerStatus } from "@oh-my-opencode/isolation-core"
+import { SAVED_FILE, type OwnerProbe, type OwnerStatus } from "@oh-my-opencode/isolation-core"
 
 import { createIsolationRuntime } from "../isolation"
 import { writeBaseline } from "../isolation/baseline-store"
@@ -77,6 +77,13 @@ function seedClone(root: string, name: string, marker: Record<string, unknown> |
   return path
 }
 
+/** A clone whose own mark says that its work is saved. */
+function seedSavedClone(root: string, name: string, marker: Record<string, unknown>): string {
+  const path = seedClone(root, name, marker)
+  writeFileSync(join(path, SAVED_FILE), "{}")
+  return path
+}
+
 function marker(id: string, host: number, child?: Record<string, unknown>, host_name = hostname()) {
   return {
     id,
@@ -88,14 +95,16 @@ function marker(id: string, host: number, child?: Record<string, unknown>, host_
 }
 
 describe("startup isolation reclamation", () => {
-  test("#given stale clones of many owner kinds #when a session starts #then only the provably dead ones are reclaimed", async () => {
+  test("#given stale clones of many owner kinds #when a session starts #then only the provably dead ones whose work is saved are reclaimed", async () => {
     const fixture = tempGitRepo()
     const store = tempStore()
     const wt = join(fixture.homeDir, ".omo", "wt")
     mkdirSync(wt, { recursive: true })
 
-    const deadHost = seedClone(wt, "t0000000001", marker("t0000000001", 5001))
-    const liveHost = seedClone(wt, "t0000000002", marker("t0000000002", 5002))
+    const deadHost = seedSavedClone(wt, "t0000000001", marker("t0000000001", 5001))
+    const deadUnsaved = seedClone(wt, "t0000000010", marker("t0000000010", 5001))
+    const deadCreating = seedClone(wt, "t0000000011.creating-5001", marker("t0000000011", 5001))
+    const liveHost = seedSavedClone(wt, "t0000000002", marker("t0000000002", 5002))
     const liveChildPid = seedClone(
       wt,
       "t0000000003",
@@ -111,7 +120,7 @@ describe("startup isolation reclamation", () => {
       "t0000000005",
       marker("t0000000005", 5001, { kind: "host-session", socket: "sock-unknown", session_path: "/s/u" }),
     )
-    const deadSession = seedClone(
+    const deadSession = seedSavedClone(
       wt,
       "t0000000006",
       marker("t0000000006", 5001, { kind: "host-session", socket: "sock-dead", session_path: "/s/d" }),
@@ -140,9 +149,9 @@ describe("startup isolation reclamation", () => {
 
     expect(existsSync(deadHost)).toBe(false)
     expect(existsSync(deadSession)).toBe(false)
-    for (const kept of [liveHost, liveChildPid, liveSession, unknownSession, retained, foreign, creatingAlive]) {
-      expect(existsSync(kept)).toBe(true)
-    }
+    expect(existsSync(deadCreating)).toBe(false)
+    const others = [liveHost, liveChildPid, liveSession, unknownSession, retained, foreign, creatingAlive]
+    for (const kept of [deadUnsaved, ...others]) expect(existsSync(kept)).toBe(true)
   })
 
   test("#given daemon-hosted clones and no injected owner probe #when a session starts #then the lifecycle's own host-session probe reclaims only ended sessions", async () => {
@@ -153,8 +162,12 @@ describe("startup isolation reclamation", () => {
     const deadPid = 2_147_483_646
     const session = (socket: string, session_path: string) => ({ kind: "host-session", socket, session_path })
 
-    const ended = seedClone(wt, "t0000000011", marker("t0000000011", deadPid, session("sock-up", "/s/ended")))
-    const daemonGone = seedClone(wt, "t0000000012", marker("t0000000012", deadPid, session("sock-down", "/s/gone")))
+    const ended = seedSavedClone(wt, "t0000000011", marker("t0000000011", deadPid, session("sock-up", "/s/ended")))
+    const daemonGone = seedSavedClone(
+      wt,
+      "t0000000012",
+      marker("t0000000012", deadPid, session("sock-down", "/s/gone")),
+    )
     const live = seedClone(wt, "t0000000013", marker("t0000000013", deadPid, session("sock-up", "/s/live")))
     const unlisted = seedClone(wt, "t0000000014", marker("t0000000014", deadPid, session("sock-nolist", "/s/u")))
     const awaitingRevival = seedClone(
@@ -428,6 +441,17 @@ describe("startup isolation reclamation", () => {
 
     expect(readFileSync(join(only, "m", "work.txt"), "utf8")).toBe("child work\n")
     expect(existsSync(saved)).toBe(false)
+  })
+
+  test("#given another project's finished task whose delta was never captured #when this project starts first #then its clone, the only copy, survives", async () => {
+    const fixture = tempGitRepo()
+    const other = tempStore()
+    const only = seedSettledClone(other, fixture.homeDir, "t0000000033", "st_00000033", failedCapture)
+    const lifecycle = makeLifecycle(tempStore(), { homeDir: fixture.homeDir, probe: fakeProbe({}) })
+
+    await lifecycle.reconcileOnSessionStart("parent")
+
+    expect(readFileSync(join(only, "m", "work.txt"), "utf8")).toBe("child work\n")
   })
 
   test("#given expired records that still have clones #when TTL cleans #then a captured clone goes with its record and an uncaptured one keeps it", async () => {

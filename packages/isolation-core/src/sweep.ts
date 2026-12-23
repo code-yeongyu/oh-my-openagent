@@ -3,14 +3,15 @@ import { hostname } from "node:os"
 import { basename, join, resolve } from "node:path"
 import { isBackendKind, type IsolationBackend } from "./backend"
 import { exists } from "./git/command"
-import { readOwnerId, readOwnerLiveness, RETAINED_FILE, type OwnerProbe } from "./owner"
+import { readOwnerId, readOwnerLiveness, RETAINED_FILE, SAVED_FILE, type OwnerProbe } from "./owner"
 import { processOwnerProbe } from "./process-identity"
 
 export interface SweepOptions {
   readonly backends?: readonly IsolationBackend[]
   readonly probe?: OwnerProbe
   readonly now?: number
-  readonly keep?: ReadonlySet<string>
+  /** Resolved paths of clones whose work the caller's own records prove saved. */
+  readonly saved?: ReadonlySet<string>
 }
 export interface SweepResult {
   readonly reclaimed: string[]
@@ -30,8 +31,9 @@ async function stopAndRemove(path: string, backends: readonly IsolationBackend[]
 }
 
 /**
- * Remove one published clone whose owner the CALLER has proven finished. Only a clone still stamped with
- * `id` on this host is touched: a path that is gone, retained aside or claimed by another task is left alone.
+ * Remove one published clone whose owner the CALLER has proven finished and whose work it has proven saved. Only a
+ * clone still stamped with `id` on this host is touched: a path that is gone, retained or claimed by another task is
+ * left alone.
  */
 export async function reclaimIsolation(
   baseDir: string,
@@ -42,6 +44,13 @@ export async function reclaimIsolation(
   const owner = await readOwnerId(baseDir)
   if (owner === undefined || owner.id !== id || owner.hostname !== hostname()) return
   await stopAndRemove(baseDir, backends)
+}
+
+/** A clone may be the only copy of a child's work, so a dead owner alone never condemns it. */
+async function isProvenSaved(path: string, saved: ReadonlySet<string> | undefined): Promise<boolean> {
+  // Before it is published, no child has run in it.
+  if (basename(path).includes(".creating-")) return true
+  return saved?.has(resolve(path)) === true || (await exists(join(path, SAVED_FILE)))
 }
 
 export async function sweepStaleIsolations(
@@ -65,13 +74,10 @@ export async function sweepStaleIsolations(
         result.skipped.push({ path, reason: "not a directory" })
         continue
       }
-      if (options.keep?.has(resolve(path))) {
-        result.kept.push(path)
-        continue
-      }
       try {
         const liveness = await readOwnerLiveness(path, options.probe ?? processOwnerProbe, options.now)
-        if (liveness !== "dead" && liveness !== "reclaimable") {
+        const abandoned = liveness === "dead" || liveness === "reclaimable"
+        if (!abandoned || !(await isProvenSaved(path, options.saved))) {
           result.kept.push(path)
           continue
         }

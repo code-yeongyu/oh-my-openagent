@@ -60,10 +60,10 @@ export function sweepIsolations(
   probe: OwnerProbe,
   terminal: (record: TaskRecord) => boolean,
 ): Promise<SweepResult> {
-  const owed = new Set(
+  const saved = new Set(
     records.flatMap((record) =>
-      record.isolation !== undefined && owesIsolatedWork(record, terminal) ? [resolve(record.isolation.base_dir)] : [],
+      record.isolation === undefined || owesIsolatedWork(record, terminal) ? [] : [resolve(record.isolation.base_dir)],
     ),
   )
-  return runtime.sweep(sweepRootsFor(runtime, records), probe, owed)
+  return runtime.sweep(sweepRootsFor(runtime, records), probe, saved)
 }
