@@ -3,7 +3,7 @@ import { dirname, join } from "node:path"
 import { IsolationUnavailableError, type IsolationBackend, type IsolationContext } from "../backend"
 import { exists, git, gitResult } from "../git/command"
 import { detachGitDir } from "../git/detach-git-dir"
-import { indexSubmodules } from "../git/submodules"
+import { indexSubmodules, isUnreadable } from "../git/submodules"
 import { markStarted } from "../backend-marker"
 import { copyBudget, copyTree } from "./copy-tree"
 
@@ -51,23 +51,40 @@ export async function seedDirtyState(
   }
 }
 
-/** A worktree leaves its submodules empty, so each one that is checked out in the source gets a worktree of its own. */
+/**
+ * A worktree leaves its submodules empty, so each one that is checked out in the source gets a worktree of its own. One
+ * that cannot be copied stays empty: it must not keep the child from starting.
+ */
 async function seedSubmodules(lower: string, merged: string, consume: (size: number) => void): Promise<void> {
   for (const path of (await indexSubmodules(merged)).keys()) {
     const from = join(lower, path)
     const to = join(merged, path)
     if (!(await exists(join(from, ".git")))) continue
-    const common = (await git(from, ["rev-parse", "--path-format=absolute", "--git-common-dir"])).toString().trim()
-    await git(from, ["worktree", "add", "--detach", to, "HEAD"])
     try {
-      await seedDirtyState(from, to, consume)
-      await seedSubmodules(from, to, consume)
-      await detachGitDir(to, common)
+      await seedSubmodule(from, to, consume)
     } catch (error) {
-      // While it is registered, the source would keep listing a worktree that is about to be deleted.
-      await gitResult(from, ["worktree", "remove", "--force", to])
-      throw error
+      if (!isUnreadable(error) && !(error instanceof IsolationUnavailableError)) throw error
+      console.warn("[isolation-core] a submodule could not be copied and is empty in the child's checkout", {
+        path,
+        reason: error instanceof Error ? error.message : String(error),
+      })
+      await rm(to, { recursive: true, force: true })
+      await mkdir(to, { recursive: true })
     }
+  }
+}
+
+async function seedSubmodule(from: string, to: string, consume: (size: number) => void): Promise<void> {
+  const common = (await git(from, ["rev-parse", "--path-format=absolute", "--git-common-dir"])).toString().trim()
+  try {
+    await git(from, ["worktree", "add", "--detach", to, "HEAD"])
+    await seedDirtyState(from, to, consume)
+    await seedSubmodules(from, to, consume)
+    await detachGitDir(to, common)
+  } catch (error) {
+    // While it is registered, the source would keep listing a worktree that is about to be deleted.
+    await gitResult(from, ["worktree", "remove", "--force", to])
+    throw error
   }
 }
 

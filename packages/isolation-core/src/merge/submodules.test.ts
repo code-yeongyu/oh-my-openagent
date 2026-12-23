@@ -1,5 +1,5 @@
 import { expect, test } from "bun:test"
-import { readFile, writeFile } from "node:fs/promises"
+import { mkdir, readdir, readFile, rm, writeFile } from "node:fs/promises"
 import { join } from "node:path"
 import { git, repo } from "../backends/git-fixture"
 import { RcopyBackend } from "../backends/rcopy"
@@ -11,8 +11,13 @@ const identity = ["-c", "user.name=Child", "-c", "user.email=child@example.inval
 const add = (into: string, from: string, path: string) =>
   git(into, "-c", "protocol.file.allow=always", "submodule", "add", from, path)
 
+async function detachedCommit(dir: string): Promise<void> {
+  await git(dir, "switch", "--detach")
+  await git(dir, ...identity, "commit", "--allow-empty", "-m", "user")
+}
+
 /** A child in a plain copy of a repository with `libs/a`, which holds a submodule `inner`, and `libs/b`. */
-async function child() {
+async function child(prepare: (repoRoot: string) => Promise<unknown> = async () => {}) {
   const parent = await repo()
   const a = await repo()
   await add(a.repoRoot, (await repo()).repoRoot, "inner")
@@ -22,6 +27,7 @@ async function child() {
   await git(parent.repoRoot, "commit", "-m", "submodules")
   await git(parent.repoRoot, "-c", "protocol.file.allow=always", "submodule", "update", "--init", "--recursive")
   await writeFile(join(parent.repoRoot, "libs/b/wip"), "the user's\n")
+  await prepare(parent.repoRoot)
   const captured = await captureBaseline(parent.repoRoot)
   const homeDir = join(parent.root, "home")
   const backends = [new RcopyBackend()]
@@ -83,6 +89,49 @@ test("an edit that conflicts with the user's is named and the other submodule st
   expect(result).toMatchObject({ kind: "applied", omitted_submodules: ["libs/b"] })
   expect(await f.inParent("libs/a/tracked")).toBe("child\n")
   expect(await f.inParent("libs/b/tracked")).toBe("the user, meanwhile\n")
+})
+test("a commit in a submodule comes back in branch mode with the pointer the child committed", async () => {
+  const f = await child()
+  await rm(join(f.repoRoot, "libs/b/wip"))
+  const copy = join(f.copy, "libs/b")
+  await git(copy, ...identity, "commit", "--allow-empty", "-m", "child")
+  const commit = await git(copy, "rev-parse", "HEAD")
+  await writeFile(join(f.copy, "tracked"), "child\n")
+  await git(f.copy, ...identity, "commit", "-am", "pointer and file")
+  expect(await f.merge("branch")).toMatchObject({ kind: "branch-merged", changes_applied: true })
+  expect(await f.inParent("tracked")).toBe("child\n")
+  expect(await git(join(f.repoRoot, "libs/b"), "rev-parse", "HEAD")).toBe(commit)
+  expect(await git(f.repoRoot, "rev-parse", "HEAD:libs/b")).toBe(commit)
+})
+test("a commit of the user's that no branch holds is not left behind when the child goes back", async () => {
+  const f = await child((repoRoot) => detachedCommit(join(repoRoot, "libs/b")))
+  await git(join(f.copy, "libs/b"), "reset", "--hard", "HEAD~1")
+  const target = join(f.repoRoot, "libs/b")
+  const before = await git(target, "rev-parse", "HEAD")
+  expect(await f.merge()).toMatchObject({ omitted_submodules: ["libs/b"] })
+  expect(await git(target, "rev-parse", "HEAD")).toBe(before)
+})
+for (const [obstacle, place] of [
+  ["a rebase the user has not finished", (gitDir: string) => mkdir(join(gitDir, "rebase-merge"))],
+  ["a locked index", (gitDir: string) => writeFile(join(gitDir, "index.lock"), "")],
+] as const)
+  test(`${obstacle} leaves the submodule as it was`, async () => {
+    const f = await child()
+    const copy = join(f.copy, "libs/b")
+    await writeFile(join(copy, "tracked"), "child\n")
+    await git(copy, ...identity, "commit", "-am", "child")
+    const target = join(f.repoRoot, "libs/b")
+    const before = await git(target, "rev-parse", "HEAD")
+    await place(await git(target, "rev-parse", "--absolute-git-dir"))
+    expect(await f.merge()).toMatchObject({ omitted_submodules: ["libs/b"] })
+    expect(await git(target, "rev-parse", "HEAD")).toBe(before)
+    expect(await f.inParent("libs/b/tracked")).toBe("base\n")
+  })
+test("a submodule that cannot be copied stays empty and the child starts with the others", async () => {
+  const f = await child((repoRoot) => git(join(repoRoot, "libs/b"), "symbolic-ref", "HEAD", "refs/heads/unborn"))
+  expect(await readdir(join(f.copy, "libs/b"))).toEqual([])
+  expect(await readFile(join(f.copy, "libs/a/tracked"), "utf8")).toBe("base\n")
+  expect(await git(join(f.repoRoot, "libs/b"), "worktree", "list", "--porcelain")).not.toContain(f.copy)
 })
 test("a child's commit never moves a submodule the user has committed to or staged in", async () => {
   const f = await child()
