@@ -7,6 +7,15 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+## [5.1.188] - 2026-12-23
+
+Pin Senpi `2026.12.23-4` (carrying `senpi#1631`, `senpi#9497`, `senpi#8493`, `senpi#3549`, `senpi#9420`, `senpi#9505` and `senpi#9516`): a reopened session answers again after a refusal; a session with pictures no longer fails every turn after another process opened it; on Windows without Git Bash, commands run in the bundled shell even when WSL has no distribution; Ctrl+V attaches a clipboard image in Windows Terminal; queued messages show their delivery status and survive closing the session; when a provider stays silent, the wait before the fallback model is bounded (`retry.maxSameModelWaitMs`, 5 minutes by default); Claude Opus 5.6 no longer looks for extra work while it waits on CI or a review. ([#17770](https://github.com/code-yeongyu/oh-my-openagent/pull/17770))
+
+### Fixed
+
+- The default installer (`curl -fsSL https://get.omo.dev/install.sh | bash`) no longer stays on an old release while the `omo-ai` npm package is suspended: a release can be promoted to the installer channel without it ([#17767](https://github.com/code-yeongyu/oh-my-openagent/pull/17767), fixes [#17766](https://github.com/code-yeongyu/oh-my-openagent/issues/17766)).
+- An entry in the recall text store that is not a regular file is now reported on Windows too, instead of being skipped silently. Notes were loaded correctly either way ([#17765](https://github.com/code-yeongyu/oh-my-openagent/pull/17765)).
+
 ## [5.1.187] - 2026-12-23
 
 Pin Senpi `2026.12.22-10` (carrying `senpi#9467`, `senpi#9477` and `senpi#9491`): compacting a conversation with many images works again; a message sent just as a turn ends is answered at once; a session no longer stays stuck when an extension never answers. ([#17734](https://github.com/code-yeongyu/oh-my-openagent/pull/17734))
