@@ -102,7 +102,7 @@ function runCaptured(command, args, cwd, label) {
 	return new Promise((resolve, reject) => {
 		const child = spawn(command, args, {
 			cwd,
-			shell: process.platform === "win32",
+			shell: process.platform === "win32" && command === "npm",
 			stdio: ["ignore", "pipe", "pipe"],
 			windowsHide: true,
 		});
