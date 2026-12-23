@@ -19,6 +19,8 @@
 //   flag         --permission still reaches Senpi's own rules and this component, and --help lists it once, whichever of
 //                the two loads first
 //   diagnose     both kernels get the user's own rule named as the problem, without a question and without an engine left
+//   stop-key     the user's stop key, pressed now or left by an earlier engine, holds over a new message and ends only
+//                with /computer on, after which the agent asks again
 //   run-end      the desktop stays in use from cell to cell and goes back once when the run ends
 //
 // Usage: SENPI_BIN=<senpi or its cli.js> node computer-eval-e2e.mjs --engine <path> [--evidence-dir <dir>] [--only a,b]
@@ -272,6 +274,31 @@ const TYPE = {
 }
 const times = (session, line) => session.seen().filter((entry) => entry === line).length
 
+/** Runs into the user's stop key twice, then lets the user take it back. */
+async function stopTakenBack(extra, isLeft = false) {
+  const session = openSession({ desktop: "v3-space-visit-restored.json", extra, permission: "computer:read=allow" })
+  const mark = join(session.runtime, "global-stop")
+  const type = (text) => session.cell("js", `await computer.window("1").type(${JSON.stringify(text)})`)
+  try {
+    if (isLeft) writeFileSync(mark, "omo-global-stop-v1\n", { mode: 0o600 })
+    // The key is heard with the first call, whose text may still go out. A look sends none.
+    else await session.cell("js", "await computer.displays()")
+    const held = await type("held")
+    const again = await type("again")
+    const before = existsSync(mark)
+    const askedBefore = asked(session).length
+    const { events } = await session.send({ type: "prompt", message: "/computer on" })
+    const on = events.filter(({ method }) => method === "notify").map(({ message }) => String(message))
+    const isMarked = { before, after: existsSync(mark) }
+    const after = await type("after")
+    const texts = session.effects().flatMap((line) => / text "(.*)"$/.exec(line)?.[1] ?? [])
+    return { held, again, on, after, texts, isMarked, questions: { before: askedBefore, after: asked(session).length } }
+  } finally {
+    await session.close()
+    session.remove()
+  }
+}
+
 /** What Senpi asked its client to show the user about the desktop. */
 const toldOnScreen = ({ events }) =>
   events.filter(({ type, method, message }) => {
@@ -461,6 +488,24 @@ const scenarios = {
       await Promise.all([yes.close(), no.close()])
       yes.remove()
       no.remove()
+    }
+  },
+  "stop-key": async () => {
+    const pressed = await stopTakenBack({ consent: { stopHotkey: null }, stop_timeline: [{ t_ms: 0 }] })
+    const left = await stopTakenBack({}, true)
+    return {
+      detail: { pressed, left },
+      checks: [pressed, left].flatMap(({ held, again, on, after, texts, questions, isMarked }, index) => {
+        const which = index === 0 ? "pressed now" : "left by an earlier engine"
+        return [
+          [`${which}: a new message does not end it`, held.failed && again.failed],
+          [`${which}: the agent reads what does`, again.text.includes("with /computer on")],
+          [`${which}: /computer on ends it and says so`, on.length === 1 && on[0].includes("that is over now")],
+          [`${which}: its mark is gone`, isMarked.before && !isMarked.after],
+          [`${which}: then a text goes out, and nothing did in between`, !after.failed && texts.join() === "after"],
+          [`${which}: the agent asked again for it`, questions.after === questions.before + 1],
+        ]
+      }),
     }
   },
   async "run-end"() {
