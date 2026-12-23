@@ -1,3 +1,4 @@
+import { isPlainRecord } from "@oh-my-opencode/utils/record-type-guard"
 import { isAbsolute } from "node:path"
 
 /**
@@ -13,7 +14,7 @@ import { isAbsolute } from "node:path"
  * read is guarded and an unusable context answers `undefined` instead of failing the launch.
  */
 export function resolveSessionAgentDir(eventContext: unknown): string | undefined {
-  if (!isRecord(eventContext)) return undefined
+  if (!isPlainRecord(eventContext)) return undefined
   let agentDir: unknown
   try {
     agentDir = eventContext.agentDir
@@ -23,8 +24,4 @@ export function resolveSessionAgentDir(eventContext: unknown): string | undefine
   if (typeof agentDir !== "string") return undefined
   const trimmed = agentDir.trim()
   return trimmed.length > 0 && isAbsolute(trimmed) ? trimmed : undefined
-}
-
-function isRecord(value: unknown): value is Record<string, unknown> {
-  return value !== null && typeof value === "object" && !Array.isArray(value)
 }

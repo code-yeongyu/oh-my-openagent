@@ -236,17 +236,15 @@ export function backgroundWidgetRows(
 ): string[] {
   const selected = selectWidgetRecords(records)
   if (selected.length === 0) return []
-  const boundedWidth =
-    Number.isFinite(maxWidth) && maxWidth > 0
-      ? Math.min(LIVE_WIDGET_LINE_MAX, Math.floor(maxWidth))
-      : LIVE_WIDGET_LINE_MAX
+  const width = Number.isFinite(maxWidth) && maxWidth > 0 ? Math.floor(maxWidth) : LIVE_WIDGET_LINE_MAX
+  const boundedWidth = Math.min(LIVE_WIDGET_LINE_MAX, width)
   const cells = selected
     .slice(0, MAX_WIDGET_ROWS)
     .map((record) => liveRowCells(record, activity.get(record.task_id), now, liveStats?.(record.task_id)))
   const nameWidth = Math.max(...cells.map((row) => rendererVisibleWidth(row.identity)))
   const shown = cells.map((row) => {
     if (theme === undefined) return formatLiveBackgroundRow(row, boundedWidth)
-    const painted = paintLiveRow(row, { width: Math.floor(maxWidth), nameWidth, now, theme })
+    const painted = paintLiveRow(row, { width, nameWidth, now, theme })
     if (painted !== undefined) return painted
     const line = formatLiveBackgroundRow(row, boundedWidth - HOST_PADDING)
     return line.startsWith(row.mark) ? paintMark(row, now, theme) + line.slice(row.mark.length) : line

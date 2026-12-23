@@ -1,5 +1,6 @@
 import { existsSync } from "node:fs"
 
+import { isPlainRecord } from "@oh-my-opencode/utils/record-type-guard"
 import { readAgentEndOutcome } from "../ulw-execute-continuation/agent-end-eligibility"
 import { findContinuableBoulderWork } from "../ulw-execute-continuation/boulder-eligibility"
 import { BUNSHIN_TS_CELL_HINT } from "../../extension/sdk-root-provisioning"
@@ -304,18 +305,18 @@ async function readActiveStatus(
 }
 
 function planSnapshot(value: unknown): PlanSnapshot | undefined {
-  if (!isRecord(value) || value["ok"] !== true || !isRecord(value["plan"])) return undefined
+  if (!isPlainRecord(value) || value["ok"] !== true || !isPlainRecord(value["plan"])) return undefined
   const plan = value["plan"]
   const createdAt = typeof plan["createdAt"] === "string" ? plan["createdAt"] : undefined
   const aggregateComplete =
-    isRecord(plan["aggregateCompletion"]) && plan["aggregateCompletion"]["status"] === "complete"
+    isPlainRecord(plan["aggregateCompletion"]) && plan["aggregateCompletion"]["status"] === "complete"
   return { createdAt, aggregateComplete }
 }
 
 function toolkitErrorCode(stdout: string): string | undefined {
   try {
     const parsed: unknown = JSON.parse(stdout)
-    if (!isRecord(parsed) || !isRecord(parsed["error"])) return undefined
+    if (!isPlainRecord(parsed) || !isPlainRecord(parsed["error"])) return undefined
     const code = parsed["error"]["code"]
     return typeof code === "string" ? code : undefined
   } catch {
@@ -324,29 +325,29 @@ function toolkitErrorCode(stdout: string): string | undefined {
 }
 
 function statusHasActiveIncompleteRun(value: unknown): boolean {
-  if (!isRecord(value) || value["ok"] !== true || !isRecord(value["plan"])) return false
+  if (!isPlainRecord(value) || value["ok"] !== true || !isPlainRecord(value["plan"])) return false
   const plan = value["plan"]
-  if (isRecord(plan["aggregateCompletion"]) && plan["aggregateCompletion"]["status"] === "complete") return false
+  if (isPlainRecord(plan["aggregateCompletion"]) && plan["aggregateCompletion"]["status"] === "complete") return false
   const goals = plan["goals"]
   if (!Array.isArray(goals)) return false
   return goals.some(isIncompleteGoal)
 }
 
 function isIncompleteGoal(value: unknown): boolean {
-  if (!isRecord(value)) return false
+  if (!isPlainRecord(value)) return false
   if (value["steeringStatus"] === "superseded" || value["steeringStatus"] === "blocked") return false
   if (value["status"] !== "pending" && value["status"] !== "in_progress") return false
   const criteria = value["successCriteria"]
   if (!Array.isArray(criteria) || criteria.length === 0) return true
-  return criteria.some((criterion) => !isRecord(criterion) || criterion["status"] !== "pass")
+  return criteria.some((criterion) => !isPlainRecord(criterion) || criterion["status"] !== "pass")
 }
 
 function isAbortedAgentEnd(value: unknown): boolean {
-  return isRecord(value) && value["aborted"] === true
+  return isPlainRecord(value) && value["aborted"] === true
 }
 
 function isInputEvent(value: unknown): value is InputEventLike {
-  return isRecord(value) && typeof value["text"] === "string"
+  return isPlainRecord(value) && typeof value["text"] === "string"
 }
 
 function isUserSourcedInput(value: InputEventLike): boolean {
@@ -354,7 +355,7 @@ function isUserSourcedInput(value: InputEventLike): boolean {
 }
 
 function shouldRefreshFooterAfterToolResult(value: unknown): boolean {
-  if (!isRecord(value)) return false
+  if (!isPlainRecord(value)) return false
   const toolName = value["toolName"]
   return (
     toolName === "create_goal" ||
@@ -366,10 +367,6 @@ function shouldRefreshFooterAfterToolResult(value: unknown): boolean {
 }
 
 function cwdFromContext(value: unknown): string {
-  if (isRecord(value) && typeof value["cwd"] === "string") return value["cwd"]
+  if (isPlainRecord(value) && typeof value["cwd"] === "string") return value["cwd"]
   return process.cwd()
-}
-
-function isRecord(value: unknown): value is Record<string, unknown> {
-  return typeof value === "object" && value !== null && !Array.isArray(value)
 }

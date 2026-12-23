@@ -6,7 +6,6 @@ import {
   type RunRef,
 } from "../../../../senpi-task/src/pause/ports"
 
-import type { PulseTheme } from "../pulse-mark"
 import type { DialogUi } from "../../extension/types"
 
 // Structural slice of senpi's ExtensionContext the task runtime reads. ExtensionContext satisfies it;
@@ -38,8 +37,8 @@ export interface LiveTaskContext extends EngineRunHoldContext {
 // footer + below-editor widget, select/confirm power /task-kill, notify powers headless-safe warnings).
 // senpi's real ExtensionUIContext satisfies this structurally.
 export interface CapturedUi extends DialogUi {
-  // Absent on fakes and older engines, where the task rows stay plain text.
-  readonly theme?: PulseTheme
+  // Read through isPulseTheme: an older engine hands over a theme without the parts the task rows need.
+  readonly theme?: unknown
   notify(message: string, type?: "info" | "warning" | "error"): void
   setStatus(key: string, text: string | undefined): void
   // senpi#2471: absent on engines before it, so the footer simply shows no subagent figure there.

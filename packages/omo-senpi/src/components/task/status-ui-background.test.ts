@@ -264,6 +264,29 @@ describe("createTaskStatusUi.background progress", () => {
     footer.dispose()
   })
 
+  it("#given a host theme without the parts a pulse needs #when a running child renders #then the widget keeps its plain rows", () => {
+    const task = record({ task_id: "st_old", name: "Old host", status: "running" })
+    const rowsWith = (theme?: unknown) => {
+      const ui = { ...fakeUi(), theme }
+      const widget = createTaskStatusUi({
+        manager: { list: () => listed([task]), wasBackground: () => true },
+        runtime: { ui: () => ui, sessionId: () => "session-a", mode: () => "tui" },
+        timers: { set: () => 1, clear: () => undefined },
+        terminalWidth: () => 220,
+        now: () => Date.parse("2026-07-07T00:01:05.000Z"),
+      })
+      widget.syncNow()
+      widget.dispose()
+      return ui.widgetCalls.at(-1)?.content
+    }
+    const paint = (text: string) => text
+
+    const plain = rowsWith()
+    expect(plain?.[0]).toContain("Old host")
+    expect(rowsWith({ fg: paint, bg: paint })).toEqual(plain)
+    expect(rowsWith({ fg: paint, style: paint, colors: null })).toEqual(plain)
+  })
+
   it("#given a child before its first turn #when a host reattach resumes its turn #then both the footer progress line and the status row read running instead of starting", () => {
     // given: no successful turn and no tool yet, so the stats-derived verb is "starting"
     const active = new Map<number, () => void>()

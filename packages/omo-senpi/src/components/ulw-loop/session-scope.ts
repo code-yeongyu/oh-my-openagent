@@ -8,6 +8,7 @@
 // boundary forbids importing that package from here, so the rules — including the scoped `goals.json`
 // path the status probe gates on — are mirrored and pinned by a parity test.
 
+import { isPlainRecord } from "@oh-my-opencode/utils/record-type-guard"
 import { join } from "node:path"
 
 const ULW_LOOP_DIR = ".omo/ulw-loop"
@@ -30,9 +31,9 @@ export function normalizeUlwLoopSessionId(sessionId: string | null | undefined):
 // Reads the session id the host attached to the event, matching how the boulder precedence check
 // identifies this session. Returns the raw id; callers normalize through `resolveUlwLoopSessionScope`.
 export function extractSessionId(eventCtx: unknown): string | undefined {
-  if (!isRecord(eventCtx)) return undefined
+  if (!isPlainRecord(eventCtx)) return undefined
   const value = eventCtx["sessionManager"]
-  if (!isRecord(value) || typeof value["getSessionId"] !== "function") return undefined
+  if (!isPlainRecord(value) || typeof value["getSessionId"] !== "function") return undefined
   const manager = value as unknown as { getSessionId(): unknown }
   const id = manager.getSessionId()
   return typeof id === "string" ? id : undefined
@@ -47,8 +48,4 @@ export function resolveUlwLoopSessionScope(eventCtx: unknown): string | null {
 // Mirrors toolkit `ulwLoopGoalsPath(repoRoot, { sessionId })` once the id is already normalized.
 export function ulwLoopScopedGoalsPath(cwd: string, normalizedSessionId: string): string {
   return join(cwd, ULW_LOOP_DIR, normalizedSessionId, ULW_LOOP_GOALS)
-}
-
-function isRecord(value: unknown): value is Record<string, unknown> {
-  return typeof value === "object" && value !== null && !Array.isArray(value)
 }

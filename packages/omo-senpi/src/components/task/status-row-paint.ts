@@ -28,12 +28,15 @@ export function paintLiveRow(
   const width = layout.width - HOST_PADDING
   const nameWidth = Math.min(layout.nameWidth, Math.floor(width * NAME_SHARE))
   const activityStart = rendererVisibleWidth(row.mark) + 1 + nameWidth + GAP
-  const comfort = Math.min(ACTIVITY_COMFORT, rendererVisibleWidth(row.activity))
+  // A parked row has nothing else to say, so its route makes room for the whole recovery text.
+  const activityWidth = rendererVisibleWidth(row.activity)
+  const comfort = row.still ? activityWidth : Math.min(ACTIVITY_COMFORT, activityWidth)
 
   const facts = [row.target, ...row.stats, ...(row.elapsed === undefined ? [] : [row.elapsed])]
   const roomBeside = (shown: readonly string[]) =>
     width - activityStart - (shown.length === 0 ? 0 : GAP + rendererVisibleWidth(shown.join(" \u00b7 ")))
-  while (facts.length > 1 && roomBeside(facts) < comfort) facts.shift()
+  const keptFacts = row.elapsed === undefined ? 0 : 1
+  while (facts.length > keptFacts && roomBeside(facts) < comfort) facts.shift()
   const room = roomBeside(facts)
   if (!(room >= ACTIVITY_MIN)) return undefined
 

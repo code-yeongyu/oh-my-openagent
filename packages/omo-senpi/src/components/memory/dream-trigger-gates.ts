@@ -1,3 +1,4 @@
+import { isPlainRecord } from "@oh-my-opencode/utils/record-type-guard"
 import { readFile } from "@oh-my-opencode/memory-core/fs"
 import { join } from "node:path"
 
@@ -94,17 +95,13 @@ export async function readLastDreamAtMs(runtimeDir: string): Promise<number | nu
   }
   try {
     const parsed: unknown = JSON.parse(raw)
-    if (!isRecord(parsed) || typeof parsed.last_dream_at !== "string") return null
+    if (!isPlainRecord(parsed) || typeof parsed.last_dream_at !== "string") return null
     const parsedMs = Date.parse(parsed.last_dream_at)
     return Number.isFinite(parsedMs) ? parsedMs : null
   } catch (error) {
     if (error instanceof SyntaxError) return null
     throw error
   }
-}
-
-function isRecord(value: unknown): value is Record<string, unknown> {
-  return value !== null && typeof value === "object" && !Array.isArray(value)
 }
 
 function errorCode(error: unknown): string | undefined {

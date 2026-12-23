@@ -6,6 +6,7 @@
 // bytes. It moves only where the prompt cache is already cold or the user asked for it: after a
 // compaction, on /recompile, or when a history rewrite took the pinned commit away.
 
+import { isPlainRecord } from "@oh-my-opencode/utils/record-type-guard"
 import {
   isEmptyProjectedChanges,
   projectedChangesBetween,
@@ -219,7 +220,7 @@ async function repinReason(
 function readPinRecord(branch: readonly unknown[], sessionId: string): ProjectionPinRecord | undefined {
   for (let index = branch.length - 1; index >= 0; index -= 1) {
     const entry = branch[index]
-    if (!isRecord(entry) || entry.type !== "custom" || entry.customType !== PROJECTION_PIN_ENTRY_TYPE) continue
+    if (!isPlainRecord(entry) || entry.type !== "custom" || entry.customType !== PROJECTION_PIN_ENTRY_TYPE) continue
     const record = parsePinRecord(entry.data)
     if (record?.sessionId === sessionId) return record
   }
@@ -227,7 +228,7 @@ function readPinRecord(branch: readonly unknown[], sessionId: string): Projectio
 }
 
 function parsePinRecord(value: unknown): ProjectionPinRecord | undefined {
-  if (!isRecord(value) || value.version !== 1 || typeof value.sessionId !== "string") return undefined
+  if (!isPlainRecord(value) || value.version !== 1 || typeof value.sessionId !== "string") return undefined
   const { revision, noticedThrough, compactionId, pinnedAtMs } = value
   if (!isNullableString(revision) || !isNullableString(noticedThrough) || !isNullableString(compactionId))
     return undefined
@@ -242,7 +243,7 @@ function parsePinRecord(value: unknown): ProjectionPinRecord | undefined {
 function latestCompactionId(branch: readonly unknown[]): string | null {
   for (let index = branch.length - 1; index >= 0; index -= 1) {
     const entry = branch[index]
-    if (isRecord(entry) && entry.type === "compaction")
+    if (isPlainRecord(entry) && entry.type === "compaction")
       return typeof entry.id === "string" ? entry.id : `index:${index}`
   }
   return null
@@ -275,8 +276,4 @@ export function renderProjectedChangesLine(
 
 function isNullableString(value: unknown): value is string | null {
   return value === null || typeof value === "string"
-}
-
-function isRecord(value: unknown): value is Record<string, unknown> {
-  return value !== null && typeof value === "object" && !Array.isArray(value)
 }

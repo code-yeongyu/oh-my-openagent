@@ -1,7 +1,12 @@
-import { describe, expect, it } from "bun:test"
+import { beforeAll, describe, expect, it } from "bun:test"
 import { rgbColor } from "@earendil-works/pi-tui"
+import { loadPiTui } from "@oh-my-opencode/senpi-task"
 
 import { type PulseTheme, pulseMark } from "./pulse-mark"
+
+beforeAll(async () => {
+  await loadPiTui()
+})
 
 describe("pulseMark", () => {
   it("#given repaints every millisecond #when the mark pulses #then its brightness changes at most 15 times a second", () => {

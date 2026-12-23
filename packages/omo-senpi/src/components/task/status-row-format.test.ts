@@ -223,6 +223,57 @@ describe("backgroundWidgetRows", () => {
     expect(new Set(colors.map((color) => JSON.stringify(color))).size).toBe(3)
   })
 
+  it.each([Number.POSITIVE_INFINITY, Number.NaN, 0])(
+    "#given a width that is not a usable number (%p) #when themed rows render #then they use the default width",
+    (width) => {
+      const tasks = [record({ task_id: "st_a", task_summary: "Fix", status: "running", category: "quick" })]
+      const rowsAt = (maxWidth: number) =>
+        backgroundWidgetRows(
+          tasks,
+          new Map(),
+          now,
+          () => stats,
+          maxWidth,
+          plainTheme(() => undefined),
+        )
+
+      expect(rowsAt(width)).toEqual(rowsAt(220))
+    },
+  )
+
+  it("#given a parked child with a long route #when the terminal is narrow #then the route leaves before the recovery text is cut", () => {
+    const parked: TaskRecord = {
+      ...record({
+        task_id: "st_narrow",
+        task_summary: "parked child",
+        status: "running",
+        residency_state: "persisted_only",
+      }),
+      task_summary: "Audit DB",
+      category: "unspecified-high",
+      resolved_model: {
+        provider: "anthropic",
+        model_id: "claude-opus-5-5",
+        display: "anthropic/claude-opus-5-5",
+        reasoning_effort: "xhigh",
+        source: "category",
+      },
+    }
+    const rowAt = (width: number) =>
+      backgroundWidgetRows(
+        [parked],
+        new Map(),
+        now,
+        undefined,
+        width,
+        plainTheme(() => undefined),
+      )[0] ?? ""
+
+    expect(rowAt(200)).toContain("category:unspecified-high")
+    expect(rowAt(90)).toContain("resuming (parent session restarted)")
+    expect(rowAt(90)).not.toContain("category:")
+  })
+
   it("#given a narrow terminal #when a live task row renders #then it stays on one bounded physical line", () => {
     const row =
       backgroundWidgetRows(
