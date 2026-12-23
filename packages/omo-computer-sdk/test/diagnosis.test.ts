@@ -1,10 +1,15 @@
 import { mkdtemp, rm } from "node:fs/promises"
 import { tmpdir } from "node:os"
 import { join } from "node:path"
-import { expect, test } from "vitest"
+import { beforeAll, expect, test } from "vitest"
 
 import { diagnoseEngine, launchEngine } from "../src/index.ts"
 import { buildEngine, realEngine } from "./real-engine.ts"
+
+let command = ""
+beforeAll(() => {
+  command = buildEngine()
+}, 600_000)
 
 const fixture = join(import.meta.dirname, "fixtures/diagnosed-engine.mjs")
 const engine = (diagnosis: unknown, session: object = {}) => ({
@@ -62,7 +67,6 @@ test("before a session, the older record of an engine says nothing about its sto
 })
 
 test("the real engine on a desktop that measures nothing, before a session and in one", async () => {
-  const command = buildEngine()
   const root = await mkdtemp(join(tmpdir(), "omo-computer-sdk-"))
   const env = { ...process.env, OMO_COMPUTER_BACKEND: "fake", OMO_COMPUTER_RUNTIME_DIR: root }
   try {
@@ -76,7 +80,7 @@ test("the real engine on a desktop that measures nothing, before a session and i
   } finally {
     await desktop.dispose()
   }
-}, 600_000)
+})
 
 test.each([
   { permissions: [] },
