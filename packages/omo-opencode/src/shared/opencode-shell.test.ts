@@ -67,6 +67,16 @@ describe("resolveOpenCodeShell on Windows", () => {
     expect(typeFor(undefined, host)).toBe("powershell")
   })
 
+  test("#given Git Bash and ComSpec=cmd.exe but no PowerShell #when no shell is configured #then Git Bash runs, not ComSpec", () => {
+    const host = windowsHost({
+      pathDirs: [SYSTEM32, GIT_CMD],
+      files: [...cmdOnly.files, path.win32.join(GIT_CMD, "git.exe"), GIT_BASH],
+    })
+
+    expect(resolveOpenCodeShell(undefined, host)).toBe(GIT_BASH)
+    expect(typeFor(undefined, host)).toBe("unix")
+  })
+
   test("#given Git Bash sets SHELL=/usr/bin/bash #when no shell is configured #then Git Bash runs and unix syntax is used", () => {
     const host = windowsHost({ ...withGitBash, env: { SHELL: "/usr/bin/bash", MSYSTEM: "MINGW64" } })
 
