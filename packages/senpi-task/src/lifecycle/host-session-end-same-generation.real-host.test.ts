@@ -193,14 +193,15 @@ describe.skipIf(process.platform === "win32")(
         process.execArgv.splice(0, process.execArgv.length, ...flags)
       })
       const processes = processTree([host.ensuredPid])
+      // Since senpi#9472 the supervisor starts the worker directly, without a copy of the CLI that waits for it.
       const engines = processes.filter((entry) => entry.command.includes("--multi-session"))
-      const worker = engines.find((entry) => !engines.some((other) => other.ppid === entry.pid))
+      const [worker] = engines
       if (worker === undefined) throw new Error("the host has no worker process")
       cleanups.push(async () => {
         for (const entry of processes) if (isProcessAlive(entry.pid)) process.kill(entry.pid, "SIGKILL")
         await waitForExit(processes)
       })
-      expect(engines).toHaveLength(2)
+      expect(engines).toHaveLength(1)
       process.kill(worker.pid, "SIGSTOP")
 
       // when
