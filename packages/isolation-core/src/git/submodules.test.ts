@@ -112,16 +112,14 @@ test("a submodule pointer the child moves without touching the submodule is noti
   // Nothing is checked out at that commit, so it cannot be carried back.
   expect((await captureDeltaPatch(isolated.copy, isolated.baseline)).omittedSubmodules).toEqual(["libs/a"])
 })
-// Git itself reads neither mapping, so `git submodule` refuses these repositories.
-for (const [damage, gitmodules] of [
-  ["two paths under one name", '[submodule "x"]\n\tpath = libs/a\n\tpath = libs/b\n\turl = ./x\n'],
-  [
-    "a name git ignores",
-    '[submodule "../x"]\n\tpath = libs/a\n\turl = ./x\n[submodule "b"]\n\tpath = libs/b\n\turl = ./b\n',
-  ],
-] as const)
-  test(`a child's edit is noticed with a damaged .gitmodules: ${damage}`, async () => {
-    const isolated = await isolatedCopy(gitmodules)
-    await writeFile(join(isolated.copy, "libs/a/new"), "child\n")
-    expect(await changed(isolated)).toEqual(["libs/a"])
-  })
+test("two paths under one name in .gitmodules are refused, as git refuses them", async () => {
+  const gitmodules = '[submodule "x"]\n\tpath = libs/a\n\tpath = libs/b\n\turl = ./x\n'
+  await expect(isolatedCopy(gitmodules)).rejects.toThrow("no submodule mapping found in .gitmodules for path 'libs/a'")
+})
+// Git ignores such a name, so `git submodule` refuses this repository.
+test("a child's edit is noticed when .gitmodules has a name git ignores", async () => {
+  const ignored = '[submodule "../x"]\n\tpath = libs/a\n\turl = ./x\n'
+  const isolated = await isolatedCopy(`${ignored}[submodule "b"]\n\tpath = libs/b\n\turl = ./b\n`)
+  await writeFile(join(isolated.copy, "libs/a/new"), "child\n")
+  expect(await changed(isolated)).toEqual(["libs/a"])
+})

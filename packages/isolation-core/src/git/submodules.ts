@@ -33,19 +33,20 @@ export async function indexSubmodules(repoRoot: string): Promise<Map<string, str
   return commits
 }
 
-/** The name `.gitmodules` gives each path. */
+/** The name `.gitmodules` gives each path. A name has one path: the last line counts, as it does for git. */
 async function submoduleNames(repoRoot: string): Promise<Map<string, string>> {
   const config = await runBaselineRead(
     ["config", "--file", ".gitmodules", "-z", "--get-regexp", "^submodule\\..*\\.path$"],
     { cwd: repoRoot, allowedExitCodes: [0, 1] },
   )
   const entries = config.stdout.toString().split("\0").filter(Boolean)
-  return new Map(
+  const paths = new Map(
     entries.map((entry) => {
       const end = entry.indexOf("\n")
-      return [entry.slice(end + 1), entry.slice("submodule.".length, end - ".path".length)]
+      return [entry.slice("submodule.".length, end - ".path".length), entry.slice(end + 1)]
     }),
   )
+  return new Map([...paths].map(([name, path]) => [path, name]))
 }
 
 /** An index entry that `.gitmodules` does not map is refused, as `git submodule` does. */
@@ -155,10 +156,24 @@ export async function hiddenFiles(dir: string): Promise<string> {
 export async function parkedCommits(dir: string, known: readonly string[], isGitDir = false): Promise<string[]> {
   const local = ["--exclude=refs/remotes/*", "--exclude=refs/tags/*", "--all", "--reflog"]
   const args = ["rev-list", "--ignore-missing", ...local, "--not", "--remotes", ...known]
-  return (await runBaselineRead(args, { cwd: dir, env: isGitDir ? gitDirEnv(dir) : undefined })).stdout
-    .toString()
-    .split("\n")
-    .filter(Boolean)
+  const env = isGitDir ? gitDirEnv(dir) : undefined
+  const lines = async (command: string[]) =>
+    (await runBaselineRead(command, { cwd: dir, env })).stdout.toString().split("\n").filter(Boolean)
+  const parked = await lines(args)
+  if (parked.length === 0) return parked
+  const amended = replacedByAmend(await lines(["reflog", "show", "--format=%H %gs", "HEAD"]))
+  const held = new Set(await lines(["rev-list", ...local.filter((arg) => arg !== "--reflog")]))
+  return parked.filter((commit) => held.has(commit) || !amended.has(commit))
+}
+
+/** `git commit --amend` leaves the commit it replaced in the reflog. That is no work left behind. */
+function replacedByAmend(reflog: readonly string[]): Set<string> {
+  // Newest first: the entry after an amend is the commit it replaced.
+  return new Set(
+    reflog.flatMap((entry, i) =>
+      /^\S+ commit \(amend\):/.test(entry) ? [reflog[i + 1]?.slice(0, entry.indexOf(" ")) ?? ""] : [],
+    ),
+  )
 }
 
 /** For git in a git directory: the work tree it is configured with may be gone, and git refuses to start then. */
