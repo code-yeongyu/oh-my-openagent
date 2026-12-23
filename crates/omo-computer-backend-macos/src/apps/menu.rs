@@ -85,7 +85,7 @@ fn answered<T>(read: Slice<T>) -> Option<T> {
 }
 
 /// The slice the next read may take; `None` once the time is up.
-fn left<S: MenuAx>(server: &S, until_ms: u64) -> Option<u64> {
+pub(crate) fn left<S: AxServer>(server: &S, until_ms: u64) -> Option<u64> {
     let left = until_ms.saturating_sub(server.now_ms()).min(SLICE_MS);
     (left > 0).then_some(left)
 }

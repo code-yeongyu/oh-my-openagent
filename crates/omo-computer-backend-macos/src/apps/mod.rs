@@ -29,6 +29,9 @@ pub const LAUNCH_DEADLINE_MS: u64 = 10_000;
 pub const REOPEN_DEADLINE_MS: u64 = 5_000;
 /// How long a menu bar may take to read.
 pub const MENU_DEADLINE_MS: u64 = 3_000;
+/// How long all applications together may take to say whether this login session names windows. The
+/// host waits longer for the whole diagnosis, and would end an engine that is still busy with it.
+pub const ANSWERS_DEADLINE_MS: u64 = 1_000;
 /// How long the front application is still watched once the window is there: an application may
 /// come forward after it has shown its window.
 pub const SETTLE_MS: u64 = 500;

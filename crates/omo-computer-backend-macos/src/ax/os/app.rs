@@ -7,7 +7,7 @@ use super::ffi;
 use super::observer::window_of;
 use super::server::{seconds, Server};
 use super::values::ax_elements;
-use crate::apps::menu::MenuAx;
+use crate::apps::menu::{left, MenuAx};
 use crate::apps::seam::{AppWindows, AxWindow};
 use crate::ax::seam::Element;
 use crate::capture::os::cf::{self, cf_string, CfRef, Owned};
@@ -18,8 +18,29 @@ const COMMAND_ALONE: i64 = 0;
 impl Server {
     /// `AXWindows` of `pid`, each entry with its own role and window number.
     pub(crate) fn app_windows(&mut self, pid: u32, slice_ms: u64) -> AppWindows {
+        match Self::window_list(pid, slice_ms) {
+            Ok(windows) => AppWindows::Listed(
+                ax_elements(windows.get())
+                    .iter()
+                    .map(|element| self.app_window(element.get(), slice_ms))
+                    .collect(),
+            ),
+            Err(none) => none,
+        }
+    }
+
+    /// The role of the first entry in `AXWindows` of `pid`. `None` when there is no entry, or when
+    /// the application did not answer both questions by `until_ms`.
+    pub(crate) fn first_listed_role(&mut self, pid: u32, until_ms: u64) -> Option<String> {
+        let windows = Self::window_list(pid, left(self, until_ms)?).ok()?;
+        let first = ax_elements(windows.get()).into_iter().next()?;
+        self.role(first.get(), left(self, until_ms)?)
+    }
+
+    /// `AXWindows` of `pid`, or what its absence means.
+    fn window_list(pid: u32, slice_ms: u64) -> Result<Owned, AppWindows> {
         let (Some(app), Some(key)) = (Self::app_element(pid), cf_string(c"AXWindows")) else {
-            return AppWindows::Unsupported;
+            return Err(AppWindows::Unsupported);
         };
         let mut windows: CfRef = std::ptr::null();
         // SAFETY: valid element and key; a success returns a +1 value.
@@ -28,28 +49,24 @@ impl Server {
             ffi::AXUIElementCopyAttributeValue(app.get(), key.get(), &raw mut windows)
         };
         match (code, Owned::new(windows)) {
-            (ffi::AX_SUCCESS, Some(windows)) => AppWindows::Listed(
-                ax_elements(windows.get())
-                    .iter()
-                    .map(|element| self.app_window(element.get(), slice_ms))
-                    .collect(),
-            ),
-            (ffi::AX_NO_VALUE, _) => AppWindows::Listed(Vec::new()),
-            (ffi::AX_CANNOT_COMPLETE, _) => AppWindows::Hung,
-            _ => AppWindows::Unsupported,
+            (ffi::AX_SUCCESS, Some(windows)) => Ok(windows),
+            (ffi::AX_NO_VALUE, _) => Err(AppWindows::Listed(Vec::new())),
+            (ffi::AX_CANNOT_COMPLETE, _) => Err(AppWindows::Hung),
+            _ => Err(AppWindows::Unsupported),
         }
     }
 
     fn app_window(&self, element: CfRef, slice_ms: u64) -> AxWindow {
-        // SAFETY: a live AXUIElement; bounds each read made on it.
-        unsafe { ffi::AXUIElementSetMessagingTimeout(element, seconds(slice_ms)) };
         AxWindow {
-            role: self
-                .copy(element, c"AXRole")
-                .and_then(|role| cf::string(role.get()))
-                .unwrap_or_default(),
+            role: self.role(element, slice_ms).unwrap_or_default(),
             number: window_of(element),
         }
+    }
+
+    fn role(&self, element: CfRef, slice_ms: u64) -> Option<String> {
+        // SAFETY: a live AXUIElement; bounds this read and those made on it later.
+        unsafe { ffi::AXUIElementSetMessagingTimeout(element, seconds(slice_ms)) };
+        cf::string(self.copy(element, c"AXRole")?.get())
     }
 }
 

@@ -10,8 +10,8 @@ use omo_computer_core::error::{EngineCode, Reason};
 use super::seam::{AppWindows, Bundle, Desk};
 use super::watch::{open_windows, Watch};
 use super::{
-    menu, Failure, Opened, Request, LAUNCH_DEADLINE_MS, MENU_DEADLINE_MS, REOPEN_DEADLINE_MS,
-    UNREADABLE,
+    menu, Failure, Opened, Request, ANSWERS_DEADLINE_MS, LAUNCH_DEADLINE_MS, MENU_DEADLINE_MS,
+    REOPEN_DEADLINE_MS, UNREADABLE,
 };
 use crate::ax::seam::{AxStatus, Element};
 use crate::ax::windows::ANSWERS_APPLICATION;
@@ -111,25 +111,22 @@ fn reopen<D: Desk + ?Sized>(desk: &mut D, pid: u32) -> BackendResult<Reopen> {
         .ok_or(LAUNCH_NEEDS_USER)
 }
 
-/// How many applications in sight are asked at most: each may take as long as one slice to answer.
+/// How many applications in sight are asked at most.
 const ASKED: usize = 5;
 
 /// Whether accessibility answers applications in place of windows in this login session. The first
-/// application in sight that lists anything decides.
+/// application in sight that lists anything decides; without one in time, nothing is said against
+/// the session.
 pub fn answers_applications(desk: &mut dyn Desk) -> bool {
+    let until_ms = desk.now_ms().saturating_add(ANSWERS_DEADLINE_MS);
     let mut asked = BTreeSet::new();
     let windows = desk.windows().unwrap_or_default();
     let in_sight = windows.iter().filter(|w| w.on_screen).map(|w| w.pid);
-    for pid in in_sight.filter(|pid| asked.insert(*pid)).take(ASKED) {
-        let listed = desk.app_windows(pid);
-        if trustworthy(&listed).is_err() {
-            return true;
-        }
-        if matches!(&listed, AppWindows::Listed(list) if !list.is_empty()) {
-            return false;
-        }
-    }
-    false
+    in_sight
+        .filter(|pid| asked.insert(*pid))
+        .take(ASKED)
+        .find_map(|pid| desk.answers_itself(pid, until_ms))
+        .unwrap_or(false)
 }
 
 /// Where no window can be proven, nothing may be started either: see [`ANSWERS_APPLICATION`].

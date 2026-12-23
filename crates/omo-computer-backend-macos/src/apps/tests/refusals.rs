@@ -107,6 +107,26 @@ fn the_first_application_in_sight_that_lists_a_window_says_whether_windows_can_b
     );
 }
 
+/// Four applications hang in front of the one that would say it.
+#[test]
+fn all_applications_together_have_one_second_to_answer() {
+    let session = |hangs_ms| {
+        let mut mac = Mac::idle();
+        mac.listed.clear();
+        mac.lists(USER, "AXApplication", None);
+        for pid in OTHER..OTHER + 4 {
+            mac.draws(pid, pid);
+            mac.listed.insert(pid, AppWindows::Hung);
+            mac.answer_ms.insert(pid, hangs_ms);
+        }
+        let start = mac.now;
+        let answer = answers_applications(&mut mac);
+        (answer, mac.now - start)
+    };
+    assert_eq!(session(200), (true, 800), "there is time left to ask");
+    assert_eq!(session(500), (false, 1_000), "no longer than that");
+}
+
 #[test]
 fn a_path_names_one_of_two_copies() {
     let mut mac = Mac::idle();

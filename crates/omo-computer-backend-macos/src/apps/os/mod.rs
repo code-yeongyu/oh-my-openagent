@@ -84,6 +84,11 @@ impl Desk for MacDesk<'_> {
         self.ax.app_windows(pid, SLICE_MS)
     }
 
+    fn answers_itself(&mut self, pid: u32, until_ms: u64) -> Option<bool> {
+        let role = self.ax.first_listed_role(pid, until_ms)?;
+        Some(role == "AXApplication")
+    }
+
     fn elsewhere(&mut self, number: u32) -> bool {
         placement::read(&mut self.spaces, std::iter::once(number))
             .get(&number)

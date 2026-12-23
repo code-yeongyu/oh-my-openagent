@@ -31,6 +31,8 @@ pub struct Mac {
     pub running: Vec<(u32, String)>,
     pub windows: Option<Vec<CgWindow>>,
     pub listed: BTreeMap<u32, AppWindows>,
+    /// How long an application takes to answer, or to be given up on when nobody waits less.
+    pub answer_ms: BTreeMap<u32, u64>,
     /// Windows on a Space no display shows, and whether accessibility reaches them by token.
     pub elsewhere: BTreeMap<u32, bool>,
     pub menu: Slice<Vec<Item>>,
@@ -86,6 +88,7 @@ impl Mac {
             installed: vec![editor],
             windows: Some(Vec::new()),
             listed: BTreeMap::new(),
+            answer_ms: BTreeMap::new(),
             elsewhere: BTreeMap::new(),
             menu: Slice::Read(vec![item(NEW, 1, "newDocument:", Some('N'))]),
             then: VecDeque::new(),
@@ -244,6 +247,17 @@ impl Desk for Mac {
     fn app_windows(&mut self, pid: u32) -> AppWindows {
         let listed = self.listed.get(&pid).cloned();
         listed.unwrap_or(AppWindows::Unsupported)
+    }
+
+    fn answers_itself(&mut self, pid: u32, until_ms: u64) -> Option<bool> {
+        let answered = self.now + self.answer_ms.get(&pid).copied().unwrap_or_default();
+        self.now = answered.min(until_ms);
+        match self.listed.get(&pid)? {
+            AppWindows::Listed(list) if answered < until_ms => {
+                list.first().map(|w| w.role == "AXApplication")
+            }
+            AppWindows::Listed(_) | AppWindows::Unsupported | AppWindows::Hung => None,
+        }
     }
 
     fn elsewhere(&mut self, number: u32) -> bool {

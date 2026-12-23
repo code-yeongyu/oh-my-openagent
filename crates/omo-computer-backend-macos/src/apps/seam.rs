@@ -62,6 +62,9 @@ pub trait Desk {
     /// Every window on every Space, front to back; `None` when the list cannot be read.
     fn windows(&mut self) -> Option<Vec<CgWindow>>;
     fn app_windows(&mut self, pid: u32) -> AppWindows;
+    /// Whether accessibility answers `pid` itself in place of its windows, by the first entry it
+    /// lists. `None` when it lists none, or did not answer by `until_ms`.
+    fn answers_itself(&mut self, pid: u32, until_ms: u64) -> Option<bool>;
     /// Whether the window is on a Space no display shows.
     fn elsewhere(&mut self, number: u32) -> bool;
     /// Whether accessibility reaches this window of `pid` although `AXWindows` omits it.
