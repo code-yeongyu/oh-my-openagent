@@ -93,17 +93,29 @@ async function loadNotes(
   }
 
   await store.refresh()
-  if (missing().length > FILL_BATCH) {
+  // Read until the notes are known to be a small memory, which stays in the heap, or a large one, which never may.
+  const oids = missing()
+  let blobs = new Map<string, string>()
+  let readUnits = 0
+  let read = 0
+  for (; read < oids.length && readUnits <= maxHeapUnits; read += FILL_BATCH) {
+    for (const [oid, content] of await repo.readBlobs(oids.slice(read, read + FILL_BATCH))) {
+      blobs.set(oid, content)
+      readUnits += content.length
+    }
+  }
+  if (read < oids.length) {
+    blobs = new Map()
     await write(async (add) => {
-      const oids = missing()
-      for (let start = 0; start < oids.length; start += FILL_BATCH) {
-        for (const [oid, content] of await repo.readBlobs(oids.slice(start, start + FILL_BATCH)))
+      const left = missing()
+      for (let start = 0; start < left.length; start += FILL_BATCH) {
+        for (const [oid, content] of await repo.readBlobs(left.slice(start, start + FILL_BATCH)))
           await add(segmentInput(oid, parseNote(content)))
       }
     }, FILL_WAIT_MS)
+    blobs = new Map(await repo.readBlobs(missing()))
   }
 
-  const blobs = await repo.readBlobs(missing())
   const loaded = new Map<string, LoadedBlob>()
   const inHeap = new Map<string, RecallNote>()
   for (const entry of entries) {

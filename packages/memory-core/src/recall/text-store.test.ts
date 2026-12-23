@@ -163,6 +163,23 @@ describe("recall text store", () => {
     expect(await readdir(join(dir, ".git"))).not.toContain(RECALL_TEXT_STORE_NAME)
   })
 
+  it("#given a small memory of many notes #when it is loaded #then its text stays in the heap and nothing is written", async () => {
+    const dir = realpathSync.native(await mkdtemp(join(tmpdir(), "recall-text-many-")))
+    tempDirs.push(dir)
+    const repo = new GitMemoryRepo({ dir, agentId: "recall-agent" })
+    const seedFiles = Array.from({ length: 300 }, (_, note) => ({
+      relativePath: `reference/m${note}.md`,
+      content: `---\ndescription: m${note}\n---\nshort\n`,
+    }))
+    await repo.init({ seedFiles })
+
+    const { documents } = await newCache().load(repo)
+
+    expect(documents).toHaveLength(300)
+    expect(documents.some(isStored)).toBe(false)
+    expect(await readdir(join(dir, ".git"))).not.toContain(RECALL_TEXT_STORE_NAME)
+  })
+
   it("#given a segment another process wrote #when a second cache loads #then it reads that file and writes none", async () => {
     const { repo, texts } = await createRepo()
     await newCache().load(repo)
