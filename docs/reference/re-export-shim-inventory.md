@@ -23,7 +23,7 @@ Snapshot date: 2026-08-31. Total shim exports found: 229.
 | `@oh-my-opencode/hashline-core` | 10 |
 | `@oh-my-opencode/mcp-client-core` | 20 |
 | `@oh-my-opencode/model-core` | 6 |
-| `@oh-my-opencode/omo-codex` | 41 |
+| `@oh-my-opencode/omo-codex` | 42 |
 | `@oh-my-opencode/openclaw-core` | 22 |
 | `@oh-my-opencode/rules-engine` | 4 |
 | `@oh-my-opencode/skills-loader-core` | 30 |
