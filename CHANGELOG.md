@@ -7,6 +7,23 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+## [5.1.186] - 2026-12-23
+
+Pin Senpi `2026.12.22-8` (carrying `senpi#9402`, `senpi#9404`, `senpi#9405`, `senpi#9426` and `senpi#9443`): on Windows, an engine installed from npm brings its own bash and runs commands without Git Bash; resizing Windows Terminal no longer adds copies of the whole conversation to the scrollback; stopping a terminal session on Windows finds the programs it started. ([#17713](https://github.com/code-yeongyu/oh-my-openagent/pull/17713))
+
+### Fixed
+
+- Cancelling a task no longer waits up to 30 seconds when the task host has already closed its session but the reply is late or lost ([#17699](https://github.com/code-yeongyu/oh-my-openagent/pull/17699)).
+
+### Added
+
+- The github skill's `pr.merge` (merge and auto-merge) refuses while the repository's `MERGE_FREEZE` variable freezes it and the PR is not in its `allow` list, or while a server-side `merge-guard` status on the PR head fails; `overrideGuard` merges anyway and records who overrode it and why on the PR, and the new `pr.guard` reports the verdict without merging ([#17538](https://github.com/code-yeongyu/oh-my-openagent/pull/17538), refs [#17537](https://github.com/code-yeongyu/oh-my-openagent/issues/17537))
+
+### Changed
+
+- Updated the Senpi runtime, omowright, OpenCode and TypeScript to the versions used by the refreshed workspace. Web and component checks now use Bun lint and Bun fmt, including the local copy rules for new TypeScript projects. ([#17261](https://github.com/code-yeongyu/oh-my-openagent/pull/17261))
+- Developer installs now use the declarations bundled with js-yaml 5 instead of also installing the v4 types. ([#17263](https://github.com/code-yeongyu/oh-my-openagent/pull/17263)) ([#17261](https://github.com/code-yeongyu/oh-my-openagent/pull/17261))
+
 ## [5.1.183] - 2026-12-22
 
 Pin Senpi `2026.12.22-7` (carrying `senpi#9394`, `senpi#9395`, `senpi#9400`, `senpi#9401` and `senpi#9413`): on Windows a timed command leaves no process running past its deadline and every shell call picks its shell in the same order; quitting after the terminal has closed no longer raises an error; a long `eval` call no longer holds the turn. ([#17689](https://github.com/code-yeongyu/oh-my-openagent/pull/17689))
