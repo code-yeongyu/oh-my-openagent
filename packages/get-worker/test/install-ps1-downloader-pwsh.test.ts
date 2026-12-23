@@ -26,8 +26,13 @@ const hasPwsh = pwshProbe.status === 0
 
 /** Inactivity window substituted for the shipped 60 s so the test stays fast; same semantics. */
 const TEST_IDLE_MS = "1000"
-// Below bun's 5 s per-test default, so a hung child fails the assertion instead of the test runner's timeout.
+// The breaker times the download alone: it arms when the harness prints READY, after pwsh and its .NET HTTP stack have
+// started. A cold pwsh start took ~1.3 s more when this file ran first in the run than when another pwsh test warmed it
+// (CI run 51218488211: 4.5 s vs 3.2 s), so a clock started at spawn made the verdict depend on file order.
 const PWSH_CIRCUIT_BREAKER_MS = 4_500
+// pwsh must reach READY within this; a pwsh that cannot start fails the assertion before the per-test timeout below.
+const PWSH_STARTUP_MS = 15_000
+const PWSH_TEST_TIMEOUT_MS = PWSH_STARTUP_MS + PWSH_CIRCUIT_BREAKER_MS + 2_000
 // 15 chunks at 100 ms: the transfer outlasts the 1 s idle window, passes 1 MB for a progress note, and ends in ~1.5 s.
 const SLOW_FIXTURE = { slowBytes: 1_572_864, slowChunkBytes: 104_858, slowIntervalMs: 100 }
 
@@ -52,6 +57,8 @@ function writeHarness(root: string): { harness: string; isolatedPathDir: string 
     'function Stop-OmoInstall([string]$Message) { throw "STOP $Message" }',
     downloaderFunctions(),
     "$env:PATH = $env:HARNESS_PATH",
+    "[void][System.Net.Http.HttpClient]::new()",
+    "Write-Output 'READY'",
     "try {",
     "  if ($Mode -eq 'size') { Write-Output (\"SIZE \" + (Get-OmoFileSize '1.0.0' 'asset' $Url)) }",
     "  else { Invoke-OmoFetch $Url $OutFile; Write-Output 'FETCH-OK' }",
@@ -64,35 +71,44 @@ function writeHarness(root: string): { harness: string; isolatedPathDir: string 
   return { harness, isolatedPathDir }
 }
 
-type PwshRun = { code: number | null; breakerFired: boolean; output: string; elapsedMs: number }
+type PwshRun = { code: number | null; breakerFired: boolean; startupTimedOut: boolean; output: string; elapsedMs: number }
 
 function runHarness(harness: string, args: string[], isolatedPathDir: string): Promise<PwshRun> {
   return new Promise((resolve) => {
-    const startedAt = Date.now()
+    let startedAt = Date.now()
     const child = spawn("pwsh", ["-NoProfile", "-NonInteractive", "-File", harness, ...args], {
       env: { ...process.env, HARNESS_PATH: isolatedPathDir },
       stdio: ["ignore", "pipe", "pipe"],
     })
     let output = ""
+    let breakerFired = false
+    let startupTimedOut = false
+    let breaker: ReturnType<typeof setTimeout> | undefined
+    const startup = setTimeout(() => {
+      startupTimedOut = true
+      child.kill("SIGKILL")
+    }, PWSH_STARTUP_MS)
     child.stdout.on("data", (data) => {
       output += String(data)
+      if (breaker === undefined && /^READY$/m.test(output)) {
+        clearTimeout(startup)
+        startedAt = Date.now()
+        breaker = setTimeout(() => {
+          breakerFired = true
+          child.kill("SIGKILL")
+        }, PWSH_CIRCUIT_BREAKER_MS)
+      }
     })
     child.stderr.on("data", (data) => {
       output += String(data)
     })
-    let breakerFired = false
-    const breaker = setTimeout(() => {
-      breakerFired = true
-      child.kill("SIGKILL")
-    }, PWSH_CIRCUIT_BREAKER_MS)
-    child.on("error", (error) => {
+    const settle = (code: number | null, extra = "") => {
+      clearTimeout(startup)
       clearTimeout(breaker)
-      resolve({ code: null, breakerFired, output: `${output}${String(error)}`, elapsedMs: Date.now() - startedAt })
-    })
-    child.on("close", (code) => {
-      clearTimeout(breaker)
-      resolve({ code, breakerFired, output, elapsedMs: Date.now() - startedAt })
-    })
+      resolve({ code, breakerFired, startupTimedOut, output: `${output}${extra}`, elapsedMs: Date.now() - startedAt })
+    }
+    child.on("error", (error) => settle(null, String(error)))
+    child.on("close", (code) => settle(code))
   })
 }
 
@@ -130,6 +146,7 @@ describe("install.ps1 Invoke-OmoFetch executed under pwsh (#12344)", () => {
       )
       expect(result.elapsedMs).toBeLessThan(PWSH_CIRCUIT_BREAKER_MS)
     },
+    PWSH_TEST_TIMEOUT_MS,
   )
 
   test.skipIf(!hasPwsh)(
@@ -145,6 +162,7 @@ describe("install.ps1 Invoke-OmoFetch executed under pwsh (#12344)", () => {
         ["-Mode", "fetch", "-Url", `${fixture.origin}/slow`, "-OutFile", outFile],
         isolatedPathDir,
       )
+      expect(result.startupTimedOut, `pwsh did not start within ${PWSH_STARTUP_MS} ms:\n${result.output}`).toBe(false)
       expect(result.breakerFired).toBe(false)
       expect(result.output).toContain("FETCH-OK")
       expect(result.output, "progress must be visible during the body transfer").toMatch(
@@ -152,6 +170,7 @@ describe("install.ps1 Invoke-OmoFetch executed under pwsh (#12344)", () => {
       )
       expect(readFileSync(outFile, "utf8").length).toBe(SLOW_FIXTURE.slowBytes)
     },
+    PWSH_TEST_TIMEOUT_MS,
   )
 
   test.skipIf(!hasPwsh)("the size lookup follows the redirect to the final asset's length", async () => {
@@ -160,7 +179,8 @@ describe("install.ps1 Invoke-OmoFetch executed under pwsh (#12344)", () => {
     roots.push(root)
     const { harness, isolatedPathDir } = writeHarness(root)
     const result = await runHarness(harness, ["-Mode", "size", "-Url", `${fixture.origin}/r`], isolatedPathDir)
-    expect(result.breakerFired).toBe(false)
+    expect(result.startupTimedOut, `pwsh did not start within ${PWSH_STARTUP_MS} ms:\n${result.output}`).toBe(false)
+      expect(result.breakerFired).toBe(false)
     expect(result.output).toContain("SIZE 123456")
-  })
+  }, PWSH_TEST_TIMEOUT_MS)
 })
