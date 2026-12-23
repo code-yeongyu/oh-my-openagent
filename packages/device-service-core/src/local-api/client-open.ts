@@ -1,4 +1,4 @@
-// Vendored from sisyphuslabs/omo-relay-daemon@88e58154bb592d781446a62a3d8d912769675079 packages/local-api/src/client-open.ts
+// Vendored from sisyphuslabs/omo-relay-daemon@dbc3ff7841c93b901476842f242d4bc9fb711604 packages/local-api/src/client-open.ts
 import {
   EventAssembler,
   type ListingResult,
@@ -6,6 +6,7 @@ import {
   type ReadPage,
 } from "./client-assembly.ts";
 import { ClientConnection, type DeadlineTimer, type RequestParams } from "./client-connection.ts";
+import { followQuery } from "./client-query.ts";
 import { LocalApiError } from "./errors.ts";
 import { lineBytes, LOCAL_INLINE_MAX } from "./limits.ts";
 import { clientProof, mintId, mintNonce, proofMatches, serverProof } from "./proof.ts";
@@ -41,10 +42,25 @@ export type OpenOptions = {
   readonly readToken: () => Uint8Array;
   readonly handshakeTimer?: HandshakeTimer;
   readonly requestTimer?: DeadlineTimer;
+  // #1116: a connection's own request deadline (REQUEST_TIMEOUT_MS when unset).
+  readonly requestTimeoutMs?: number;
+  // #1116: how long a timed-out request's late answer is still dropped quietly; unset, for the connection's life.
+  readonly expiredIdHoldMs?: number;
 };
 // Arms `expire` to run after `ms` and returns its cancel; tests inject one to fire the expiry without waiting.
 export type HandshakeTimer = DeadlineTimer;
-export type ReadOptions = { readonly before_entry_id?: string; readonly tail?: number };
+/** `signal` (#1643) ends the read early: it rejects `aborted` and a later event for it is dropped. */
+export type ReadOptions = {
+  readonly before_entry_id?: string;
+  readonly tail?: number;
+  readonly signal?: AbortSignal;
+};
+/** #1643: what the client still holds for unfinished requests, reads and listings on this connection. */
+export type OpenWork = {
+  readonly requests: number;
+  readonly reads: number;
+  readonly listings: number;
+};
 /**
  * The delegated route (decision 0018) a target takes, as the owner validates it (validate-command.ts): an attach may be
  * delegated or name an endpoint, a device endpoint may be delegated or ask locate, and a session, alias or wake target
@@ -89,9 +105,14 @@ export type LocalApiClient = {
      * service before either answers invalid_request.
      */
     rows?: 2 | 3 | 4 | 5 | 6 | 7,
+    /** #1602: the round names each device's unlisted count (a service at 0.1.57 or older refuses it). */
+    unlisted?: true,
+    /** #1643: ends the listing early: it rejects `aborted` and a later event for it is dropped. */
+    signal?: AbortSignal,
   ) => Promise<ListingResult>;
   readonly read: (attach: string, options?: ReadOptions) => Promise<ReadPage>;
   readonly oversizedLines: () => number;
+  readonly openWork: () => OpenWork;
   readonly close: () => void;
   readonly closed: Promise<void>;
 };
@@ -226,7 +247,8 @@ export const openLocalApiClient = async (
   });
   const connection = new ClientConnection(transport, (event) => assembler.accept(event), {
     timer: options.requestTimer ?? realTimer,
-    ms: REQUEST_TIMEOUT_MS,
+    ms: options.requestTimeoutMs ?? REQUEST_TIMEOUT_MS,
+    ...(options.expiredIdHoldMs === undefined ? {} : { expiredHoldMs: options.expiredIdHoldMs }),
   });
   void connection.closed.then(() =>
     assembler.failAll(new LocalApiError("closed", "the connection closed")),
@@ -244,23 +266,35 @@ export const openLocalApiClient = async (
     command: (attach, rpc, command_id) => sendCommand(connection, { attach }, rpc, command_id),
     commandTo: (target, rpc, command_id, route, mark) =>
       sendCommand(connection, target, rpc, command_id, route, mark),
-    list: (filter, onRevision, rows) =>
-      new Promise<ListingResult>((resolve, reject) => {
-        const params = {
-          ...(filter === undefined ? {} : { filter }),
-          ...(rows === undefined ? {} : { rows }),
-        };
-        const watch = (data: { readonly query_id: string }): void =>
-          assembler.watchListing(data.query_id, { resolve, reject }, onRevision);
-        connection.request("sessions.list", params, watch).catch(reject);
-      }),
-    read: (attach, options = {}) =>
-      new Promise<ReadPage>((resolve, reject) => {
-        const watch = (data: { readonly query_id: string }): void =>
-          assembler.watchRead(data.query_id, attach, { resolve, reject });
-        connection.request("session.read", { attach, ...options }, watch).catch(reject);
-      }),
+    list: (filter, onRevision, rows, unlisted, signal) =>
+      followQuery<ListingResult>(
+        signal,
+        (settle, live) => {
+          const params = {
+            ...(filter === undefined ? {} : { filter }),
+            ...(rows === undefined ? {} : { rows }),
+            ...(unlisted === undefined ? {} : { unlisted }),
+          };
+          const watch = (data: { readonly query_id: string }): void => {
+            if (live(data.query_id)) assembler.watchListing(data.query_id, settle, onRevision);
+          };
+          connection.request("sessions.list", params, watch).catch(settle.reject);
+        },
+        (query_id) => assembler.drop(query_id),
+      ),
+    read: (attach, { signal, ...options } = {}) =>
+      followQuery<ReadPage>(
+        signal,
+        (settle, live) => {
+          const watch = (data: { readonly query_id: string }): void => {
+            if (live(data.query_id)) assembler.watchRead(data.query_id, attach, settle);
+          };
+          connection.request("session.read", { attach, ...options }, watch).catch(settle.reject);
+        },
+        (query_id) => assembler.drop(query_id),
+      ),
     oversizedLines: () => connection.oversizedLines(),
+    openWork: () => ({ requests: connection.pendingRequests(), ...assembler.openQueries() }),
     close: () => connection.close(),
     closed: connection.closed,
   };

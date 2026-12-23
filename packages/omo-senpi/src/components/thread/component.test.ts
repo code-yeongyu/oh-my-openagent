@@ -4,6 +4,7 @@ import { spawn } from "node:child_process"
 import { existsSync, mkdirSync, mkdtempSync, rmSync, writeFileSync } from "node:fs"
 import { tmpdir } from "node:os"
 import { join } from "node:path"
+import { FakeExtensionAPI } from "../../../test-support/fake-extension-api"
 import { createThreadComponent } from "./component"
 import { createGatewayEngine, resolveFromEntries, type GatewayAddressEntry } from "./gateway/engine"
 import { gatewayDatabasePath, gatewayInboxDirectory, gatewayRootDirectory } from "./gateway/paths"
@@ -149,6 +150,12 @@ describe("thread component control endpoint registration", () => {
     const agentDir = mkdtempSync(join(tmpdir(), "thr-component-"))
     try {
       const calls: string[] = []
+      const socket = join(agentDir, "t-0123456789abcdef.sock")
+      writeFileSync(socket + ".secret", Buffer.alloc(32, 7))
+      let onReady!: () => void
+      const ready = new Promise<void>((resolve) => {
+        onReady = resolve
+      })
       let registered: { inboxDir: string } | undefined
       let disposed!: () => void
       const disposal = new Promise<void>((resolve) => {
@@ -158,12 +165,14 @@ describe("thread component control endpoint registration", () => {
         persistHeaderNow: async () => {
           calls.push("persistHeaderNow")
         },
-        registerControlEndpoint: async (options: { inboxDir: string }) => {
+        registerControlEndpoint: async (options: { inboxDir: string; drain: (event: unknown) => Promise<unknown> }) => {
           calls.push("registerControlEndpoint")
           registered = options
+          // The initial drain waits for this incarnation to be recorded.
+          void options.drain({ reason: "inbox" }).then(onReady)
           return {
             status: "registered",
-            socket: "/tmp/t-0123456789abcdef.sock",
+            socket,
             dispose: async () => {
               calls.push("dispose")
               disposed()
@@ -185,6 +194,14 @@ describe("thread component control endpoint registration", () => {
         isIdle: () => true,
       }
       await f.dispatch("session_start", ctx)
+      await within(ready, remainingTestTime(), "the initial control drain")
+      await f.dispatch("before_agent_start", ctx, { preview: true })
+      expect(existsSync(socket + ".turn")).toBe(false)
+      await f.dispatch("before_agent_start", ctx)
+      expect(existsSync(socket + ".turn")).toBe(true)
+      await f.dispatch("agent_start", ctx)
+      await settleRun(f, "dur-1")
+      expect(existsSync(socket + ".turn")).toBe(false)
       await f.dispatch("session_shutdown", ctx)
       await disposal
       expect(calls).toEqual(["persistHeaderNow", "registerControlEndpoint", "dispose"])
@@ -385,7 +402,7 @@ describe("thread component steer into a session waiting on a question", () => {
 
       await ask("ask-3", "ask_user_question", { questions: [], waitForAnswer: false })
       expect(await steer("beside a question that does not wait")).toEqual({
-        sender: "steered",
+        sender: "steer",
         state: "admitted",
         reason: null,
         reached: true,
@@ -393,7 +410,7 @@ describe("thread component steer into a session waiting on a question", () => {
       await settle("ask-3", "ask_user_question")
 
       expect(await steer("after the questions ended")).toEqual({
-        sender: "steered",
+        sender: "steer",
         state: "admitted",
         reason: null,
         reached: true,
@@ -533,6 +550,59 @@ describe("thread component startup and shutdown touch no store they do not need"
     }
   })
 
+  test.each([
+    { mode: "print", hosted: false, reachable: false },
+    { mode: "json", hosted: false, reachable: false },
+    { mode: "rpc", hosted: false, reachable: false },
+    { mode: "rpc", hosted: true, reachable: true },
+    { mode: "tui", hosted: false, reachable: true },
+  ])(
+    "#given %o #when an unused session closes during startup #then only reachable sessions persist a header and register",
+    async ({ mode, hosted, reachable }) => {
+      const agentDir = mkdtempSync(join(tmpdir(), "thr-component-mode-"))
+      try {
+        const path = join(agentDir, "unused.jsonl")
+        const socket = join(agentDir, "host.sock")
+        const calls: string[] = []
+        const pi = Object.assign(new FakeExtensionAPI(), {
+          sessionContext: hosted ? { host_socket: socket } : {},
+          session: {
+            persistHeaderNow: async () => {
+              writeFileSync(path, '{"type":"session","id":"unused"}\n', { flag: "wx" })
+            },
+            registerControlEndpoint: async () => {
+              calls.push(existsSync(path) ? "registered" : "missing header")
+              return {
+                status: "registered",
+                socket,
+                dispose: async () => {
+                  calls.push("disposed")
+                },
+              }
+            },
+            admissionGate: () => ({ can_admit: true, editor_revision: 0, turn_epoch: 0 }),
+            admitExternalMessage: () => ({ kind: "started", turn_epoch: 1 }),
+            listAdmittedDeliveries: () => ({ pending: [], emitted: [] }),
+          },
+        })
+        const warnings: string[] = []
+        await createThreadComponent({
+          host: host(),
+          stateDirectory: join(agentDir, "state"),
+          agentDir: () => agentDir,
+        }).register(pi, context(warnings))
+        const ctx = { mode, sessionManager: { getSessionId: () => "unused", getSessionFile: () => path } }
+        await pi.dispatch("session_start", {}, ctx)
+        await pi.dispatch("session_shutdown", {}, ctx)
+        expect(existsSync(path)).toBe(reachable)
+        expect(calls).toEqual(reachable ? ["registered", "disposed"] : [])
+        expect(warnings).toEqual([])
+      } finally {
+        rmSync(agentDir, { recursive: true, force: true })
+      }
+    },
+  )
+
   test("#given a terminal senpi cannot register (Windows answers unsupported_platform) #when session_start runs and the session shuts down #then no gateway database, no inbox and no incarnation row exist, and nothing is logged", async () => {
     const agentDir = mkdtempSync(join(tmpdir(), "thr-component-unsupported-"))
     try {
@@ -653,28 +723,32 @@ describe("thread component settle never touches the gateway store", () => {
   })
 })
 
-const ELEVEN = [
+const THREAD_TOOLS = [
   "thread_create",
   "thread_list",
   "thread_read",
   "thread_send",
   "thread_interrupt",
+  "thread_restart",
+  "thread_retract",
   "thread_close",
   "thread_handoff",
   "thread_rename",
   "thread_set_model",
   "thread_set_reasoning",
   "thread_archive",
+  "harnesses",
+  "devices",
 ]
 
 describe("thread component production registration", () => {
-  test("registers all eleven tools when a test host is supplied", () => {
+  test("registers every thread tool when a test host is supplied", () => {
     const f = api()
     createThreadComponent({ host: host(), stateDirectory: "/tmp/thread-test-state" }).register(
       f.pi as never,
       context([]) as never,
     )
-    expect(f.tools.map((tool) => tool.name)).toEqual(ELEVEN)
+    expect(f.tools.map((tool) => tool.name)).toEqual(THREAD_TOOLS)
   })
 
   // Placement contract (engine `ToolDefinition.runs`): thread tools run on the loop side of a split session.
@@ -744,12 +818,12 @@ console.log("SHUT DOWN")
     }
   }, 30_000)
 
-  test("registers all eleven tools when a test host is supplied and no host flag exists", () => {
+  test("registers every thread tool when a test host is supplied and no host flag exists", () => {
     const f = api()
     createThreadComponent({ host: host(), stateDirectory: "/tmp/thread-test-state" }).register(
       f.pi as never,
       context([]) as never,
     )
-    expect(f.tools).toHaveLength(11)
+    expect(f.tools).toHaveLength(THREAD_TOOLS.length)
   })
 })

@@ -14,21 +14,30 @@ import {
 import { composeOmoSenpiExtension } from "../../extension/compose"
 import { createMemoryBinding } from "./binding"
 import { createMemoryIdentityContext } from "./context"
-import { FactsExtractorRunner } from "./facts-runner"
-import { enqueue, fixture } from "./facts-runner.test-support"
+import { enqueue, fixture, FactsExtractorRunner } from "./facts-runner.test-support"
 import { componentContext, memorySettings } from "./memory.test-support"
 import { createMemoryWiring } from "./wiring"
 import type { MemorySessionStateLike } from "./wiring-types"
 import { FACTS_RECORD_TOOL_NAME } from "./facts-record-tool"
 import { sessionIdFrom } from "./wiring-context"
 
-async function engineFixture() {
+type RecordFactArgs = Readonly<Record<string, unknown>>
+
+async function engineFixture(
+  options: {
+    readonly holdFirstExtraction?: boolean
+    /** The record_fact calls answered to each extraction request, in order; a request past the end answers "Done.". */
+    readonly extractionCalls?: readonly (readonly RecordFactArgs[])[]
+  } = {},
+) {
   const { root, identity, queue, cleanup } = await fixture(undefined, { registerCleanup: false })
   const repo = new GitMemoryRepo({ dir: identity.paths.repo, agentId: identity.id })
   await repo.init({ seedFiles: buildDefaultSeedFiles() })
   const headBefore = await repo.head()
   const requests: Array<{ readonly model: string; readonly extraction: boolean }> = []
   let extractionCalls = 0
+  const extractionStarted = Promise.withResolvers<void>()
+  const releaseExtraction = Promise.withResolvers<void>()
   const server = Bun.serve({
     port: 0,
     async fetch(request) {
@@ -39,21 +48,25 @@ async function engineFixture() {
       const extraction = "tools" in body && JSON.stringify(body.tools).includes(FACTS_RECORD_TOOL_NAME)
       requests.push({ model: body.model, extraction })
       if (extraction) extractionCalls += 1
-      const recordsFact = extraction && extractionCalls === 1
+      if (options.holdFirstExtraction && extraction && extractionCalls === 1) {
+        extractionStarted.resolve()
+        await releaseExtraction.promise
+      }
+      const scripted = extraction ? options.extractionCalls?.[extractionCalls - 1] : undefined
+      const recordsFact =
+        options.extractionCalls === undefined
+          ? extraction && extractionCalls === (options.holdFirstExtraction ? 2 : 1)
+          : scripted !== undefined
+      const calls = scripted ?? [{ scope: "project", text: "The project uses Bun.", date: "2026-10-11" }]
       const delta = recordsFact
         ? {
             role: "assistant",
-            tool_calls: [
-              {
-                index: 0,
-                id: "record-fact",
-                type: "function",
-                function: {
-                  name: FACTS_RECORD_TOOL_NAME,
-                  arguments: JSON.stringify({ scope: "project", text: "The project uses Bun.", date: "2026-10-11" }),
-                },
-              },
-            ],
+            tool_calls: calls.map((args, index) => ({
+              index,
+              id: `record-fact-${extractionCalls}-${index}`,
+              type: "function",
+              function: { name: FACTS_RECORD_TOOL_NAME, arguments: JSON.stringify(args) },
+            })),
           }
         : { role: "assistant", content: "Done." }
       const base = { id: "completion-1", object: "chat.completion.chunk", created: 1, model: body.model }
@@ -69,6 +82,7 @@ async function engineFixture() {
   })
   const activeClosers = new Set<() => Promise<void>>()
   onTestFinished(async () => {
+    releaseExtraction.resolve()
     for (const close of [...activeClosers]) await close()
     server.stop(true)
     await cleanup()
@@ -226,9 +240,34 @@ async function engineFixture() {
     repo,
     headBefore,
     debounceSettles: memory.facts.debounce_settles,
+    extractionStarted: extractionStarted.promise,
+    releaseExtraction: () => releaseExtraction.resolve(),
     seedPending: () => enqueue(queue, identity, "session-2", "m2", "The project uses TypeScript."),
   }
 }
+
+test("#given facts extraction in flight #when the real session closes and the next session settles #then inherited facts retry immediately", async () => {
+  const f = await engineFixture({ holdFirstExtraction: true })
+  const first = await f.start()
+  await first.session.prompt("The project uses Bun.", { source: "rpc" })
+  await f.extractionStarted
+
+  try {
+    await first.close()
+  } finally {
+    f.releaseExtraction()
+  }
+  expect((await f.queue.listPending()).length).toBeGreaterThan(0)
+  expect(await f.repo.head()).toBe(f.headBefore)
+
+  const next = await f.start()
+  await next.session.prompt("Continue the project.", { source: "rpc" })
+  await next.session.waitForIdle()
+  await next.drain()
+
+  expect(await f.queue.listPending()).toHaveLength(0)
+  expect(await f.repo.head()).not.toBe(f.headBefore)
+})
 
 test("#given pending facts #when the real engine launches and relaunches without a prompt #then no HTTP model request occurs", async () => {
   const f = await engineFixture()
@@ -315,3 +354,21 @@ test("#given an RPC task child with reloaded memory and a task model #when four 
   expect((await f.queue.listPending()).length).toBeGreaterThan(0)
   expect(await f.repo.head()).toBe(f.headBefore)
 }, 30_000)
+
+test("#given a facts child that resends a refused record_fact call #when the second refusal ends the run with terminate #then the real runner settles it completed and commits the fact already recorded", async () => {
+  const accepted = { scope: "project", text: "The project uses Bun.", date: "2026-10-11" }
+  // The schema accepts any date string; the extraction validator refuses this one, so each send is refused.
+  const refused = { scope: "project", text: "The project lints with Biome.", date: "October 2026" }
+  const f = await engineFixture({ extractionCalls: [[accepted, refused], [refused]] })
+  const run = await f.start()
+
+  await run.session.prompt("The project uses Bun.", { source: "rpc" })
+  await run.session.waitForIdle()
+  await run.drain()
+
+  // then: the second identical refusal carried terminate, so the child's turn ended with no third model request
+  expect(f.requests.filter((request) => request.extraction)).toHaveLength(2)
+  // then: the run settled as completed: its entry left the queue and the fact recorded before the refusals committed
+  expect(await f.queue.listPending()).toHaveLength(0)
+  expect(await f.repo.head()).not.toBe(f.headBefore)
+})

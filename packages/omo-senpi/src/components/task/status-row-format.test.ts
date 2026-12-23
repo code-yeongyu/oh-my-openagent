@@ -25,7 +25,7 @@ function longActiveRecord(): TaskRecord {
     task_id: "st_01active0123456789",
     name: "active-child",
     status: "running",
-    category: "ultrabrain",
+    category: "deep",
     resolved_model: {
       provider: "omo-mock",
       model_id: "mock-1",
@@ -86,7 +86,7 @@ describe("buildWidgetRows", () => {
     const row = buildWidgetRows([longActiveRecord()])[0] ?? ""
     expect(row).not.toContain("\n")
     for (const columns of [70, 72, 120]) expect(rendererVisibleWidth(row)).toBeLessThanOrEqual(columns)
-    expect(row).toContain("category:ultrabrain")
+    expect(row).toContain("category:deep")
     expect(row).toContain("omo-mock/mock-1")
     expect(row).toContain("xhigh")
     expect(row).toContain("in-process")
@@ -499,7 +499,7 @@ describe("formatTaskRow", () => {
       task_id: "st_resolved",
       name: "planner",
       status: "running",
-      category: "ultrabrain",
+      category: "deep",
       execution_mode: "rpc",
       model: "category/raw-fallback",
       resolved_model: {
@@ -512,7 +512,7 @@ describe("formatTaskRow", () => {
       },
     })
     expect(formatTaskRow(task)).toBe(
-      "planner (st_resolved) category:ultrabrain(openai/gpt-5.6-sol:xhigh) mode:rpc status:running",
+      "planner (st_resolved) category:deep(openai/gpt-5.6-sol:xhigh) mode:rpc status:running",
     )
   })
 
@@ -546,7 +546,7 @@ describe("formatTaskRow", () => {
       record({
         task_id: "st_empty",
         status: "running",
-        category: "ultrabrain",
+        category: "deep",
         model: "category/raw-fallback",
         resolved_model: {
           provider: "google",
@@ -558,12 +558,12 @@ describe("formatTaskRow", () => {
         },
       }),
     )
-    expect(row).toBe("st_empty category:ultrabrain(google/gemini-3.1-pro) mode:in-process status:running")
+    expect(row).toBe("st_empty category:deep(google/gemini-3.1-pro) mode:in-process status:running")
   })
 
   it("#given matching reasoning and variant #when formatting #then the effort renders once inside the target", () => {
     const row = formatTaskRow(longActiveRecord())
-    expect(row).toContain("category:ultrabrain(omo-mock/mock-1:xhigh)")
+    expect(row).toContain("category:deep(omo-mock/mock-1:xhigh)")
     expect(row).not.toContain("variant:")
     expect(row).not.toContain("reasoning:")
   })
@@ -607,7 +607,7 @@ describe("backgroundWidgetRows not-yet-started grammar", () => {
   it("#given failed provider attempts #when the live row renders #then the failed counter replaces the turn token and the verb reads retrying", () => {
     const row =
       backgroundWidgetRows(
-        [record({ task_id: "st_retry", task_summary: "Retrying child", status: "running", category: "deep-low" })],
+        [record({ task_id: "st_retry", task_summary: "Retrying child", status: "running", category: "deep" })],
         new Map([]),
         now,
         () => ({

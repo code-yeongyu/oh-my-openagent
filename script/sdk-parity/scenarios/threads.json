@@ -7,9 +7,54 @@
     "threads.close.mine": "it only refuses: with it a close goes ahead exactly as without it, or is refused not_creator (another session's thread) or caller_context_missing (a script) and nothing is closed; scenarios threads.close/mine-not-creator and threads.close/mine-from-script pin both",
     "threads.resume.resume": "the alias marker thread_create's resume branch passes: threads.resume({ thread }) and threads.resume({ thread, resume: true }) are one call, so no scenario can differ in it",
     "threads.create.all_scope": "a create already finds an existing thread in every workspace and on every device (#15073): true calls the same ports as no value, false is refused before any port",
-    "threads.send.attachments": "Supplying attachments is a pre-effect unsupported refusal until T1s provides a carrier (design amendment 24)."
+    "threads.send.attachments": "Supplying attachments is a pre-effect unsupported refusal until T1s provides a carrier (design amendment 24).",
+    "threads.harnesses.account": "the omo harness reads no sign-in state without a turn, so its row is the same with or without account"
   },
   "scenarios": [
+    {
+      "id": "threads.unload/idempotent-repeat",
+      "row": "threads.unload",
+      "kind": "effect",
+      "target": "this_device",
+      "input": { "thread": "t-1", "idempotency_key": "k1" },
+      "answer": { "unloaded": true, "dropped_deliveries": ["d1"], "detached_children": [] },
+      "expect": [
+        { "port": "host", "op": "unload_session", "args": { "thread": "t-1" }, "result": { "dropped": { "deliveries": ["d1"] } } },
+        { "port": "host", "op": "close_session", "count": 0 }
+      ],
+      "then": [
+        {
+          "input": { "thread": "t-1", "idempotency_key": "k1" },
+          "answer": { "unloaded": true, "dropped_deliveries": ["d1"] },
+          "expect": [
+            { "port": "store", "op": "idempotency_get", "args": { "key": "k1" } },
+            { "port": "host", "op": "unload_session", "count": 0 }
+          ]
+        }
+      ]
+    },
+    {
+      "id": "threads.locate/cancel",
+      "row": "threads.locate",
+      "kind": "refusal",
+      "refusal": "cancelled",
+      "input": { "thread": "t-1" },
+      "abort": { "after_ms": 10 },
+      "given": [{ "port": "host", "state": { "listing_elapsed_ms": 10 } }],
+      "expect": [{ "port": "host", "op": "list_sessions" }, { "port": "remote", "op": "sessions.list", "count": 0 }],
+      "target": "this_device"
+    },
+    {
+      "id": "threads.locate/deadline",
+      "row": "threads.locate",
+      "kind": "refusal",
+      "refusal": "timeout",
+      "input": { "thread": "t-1" },
+      "wait": { "deadline_ms": 10 },
+      "given": [{ "port": "host", "state": { "listing_elapsed_ms": 10 } }],
+      "expect": [{ "port": "host", "op": "list_sessions" }],
+      "target": "this_device"
+    },
     {
       "id": "threads.list/this-workspace",
       "row": "threads.list",
@@ -129,7 +174,7 @@
             {
               "port": "host",
               "op": "list_sessions",
-              "count": 0
+              "count": 1
             }
           ]
         }
@@ -592,7 +637,7 @@
             {
               "port": "host",
               "op": "subscribe",
-              "count": 0
+              "count": 1
             }
           ]
         }
@@ -1026,6 +1071,8 @@
     },
     {
       "id": "threads.wait/until-idle",
+      "given": [{ "port": "host", "state": { "watch": "delivery" } }],
+      "answer": { "wait": { "outcome": "settled", "status": "idle" } },
       "row": "threads.wait",
       "kind": "effect",
       "input": {
@@ -1034,7 +1081,7 @@
       "expect": [
         {
           "port": "host",
-          "op": "wait_idle",
+          "op": "subscribe",
           "args": {
             "thread": "t-1"
           }
@@ -1044,6 +1091,8 @@
     },
     {
       "id": "threads.wait/anchored",
+      "given": [{ "port": "host", "state": { "watch": "delivery" } }],
+      "answer": { "wait": { "outcome": "settled", "turn_id": "reply" } },
       "row": "threads.wait",
       "kind": "effect",
       "input": {
@@ -1056,17 +1105,19 @@
       "expect": [
         {
           "port": "host",
-          "op": "wait_idle",
+          "op": "subscribe",
           "args": {
-            "thread": "t-1",
-            "delivery_id": "d1"
+            "thread": "t-1"
           }
-        }
+        },
+        { "port": "host", "op": "get_state", "count": 0 }
       ],
       "target": "this_device"
     },
     {
       "id": "threads.wait/until-done",
+      "given": [{ "port": "host", "state": { "watch": "done" } }],
+      "answer": { "wait": { "outcome": "settled", "turn_id": "done" } },
       "row": "threads.wait",
       "kind": "effect",
       "input": {
@@ -1076,17 +1127,19 @@
       "expect": [
         {
           "port": "host",
-          "op": "wait_idle",
+          "op": "subscribe",
           "args": {
-            "thread": "t-1",
-            "until": "done"
+            "thread": "t-1"
           }
-        }
+        },
+        { "port": "host", "op": "get_state", "result": { "turn": "running" } }
       ],
       "target": "this_device"
     },
     {
       "id": "threads.wait/deadline",
+      "given": [{ "port": "host", "state": { "advance": 50 } }],
+      "answer": { "wait": { "outcome": "timeout", "waited_ms": 50 } },
       "row": "threads.wait",
       "kind": "effect",
       "input": {
@@ -1096,21 +1149,12 @@
       "expect": [
         {
           "port": "host",
-          "op": "wait_idle",
+          "op": "subscribe",
           "args": {
             "thread": "t-1"
-          },
-          "result": {
-            "outcome": "timeout"
           }
         },
-        {
-          "port": "clock",
-          "op": "sleep",
-          "args": {
-            "ms": 50
-          }
-        }
+        { "port": "host", "op": "abort", "count": 0 }
       ],
       "target": "this_device"
     },
@@ -1222,7 +1266,7 @@
       "id": "threads.locate/no-host",
       "row": "threads.locate",
       "kind": "refusal",
-      "refusal": "host_unavailable",
+      "refusal": "device_unavailable",
       "input": {
         "thread": "t-1"
       },
@@ -2486,7 +2530,7 @@
       "id": "threads.close/no-host",
       "row": "threads.close",
       "kind": "refusal",
-      "refusal": "host_unavailable",
+      "refusal": "device_unavailable",
       "input": {
         "thread": "t-1"
       },
@@ -2544,15 +2588,14 @@
         {
           "port": "host",
           "op": "abort",
-          "args": {
-            "thread": "t-1"
-          }
+          "count": 0
         },
         {
           "port": "host",
           "op": "unload_session",
           "args": {
-            "thread": "t-1"
+            "thread": "t-1",
+            "interrupt": true
           }
         }
       ],
@@ -3119,6 +3162,32 @@
       "target": "this_device"
     },
     {
+      "id": "threads.rename/move-alias",
+      "row": "threads.rename",
+      "kind": "effect",
+      "input": {
+        "thread": "t-1",
+        "alias": "rev",
+        "move_alias": true
+      },
+      "expect": [
+        {
+          "port": "remote",
+          "op": "aliases.move",
+          "args": {
+            "thread": "t-1",
+            "alias": "rev"
+          }
+        },
+        {
+          "port": "host",
+          "op": "rename_session",
+          "count": 0
+        }
+      ],
+      "target": "this_device"
+    },
+    {
       "id": "threads.rename/all-scope",
       "row": "threads.rename",
       "kind": "effect",
@@ -3620,6 +3689,7 @@
     },
     {
       "id": "threads.wait/until-idle-value",
+      "given": [{ "port": "host", "state": { "watch": "delivery" } }],
       "row": "threads.wait",
       "kind": "effect",
       "input": {
@@ -3629,12 +3699,12 @@
       "expect": [
         {
           "port": "host",
-          "op": "wait_idle",
+          "op": "subscribe",
           "args": {
-            "thread": "t-1",
-            "until": "idle"
+            "thread": "t-1"
           }
-        }
+        },
+        { "port": "host", "op": "get_state", "args": { "thread": "t-1" } }
       ],
       "target": "this_device"
     },
@@ -4233,6 +4303,7 @@
     },
     {
       "id": "threads.locate/on-other-device",
+      "answer": { "located": { "device": "b", "thread_id": "t-2" } },
       "row": "threads.locate",
       "kind": "effect",
       "input": {
@@ -4241,9 +4312,9 @@
       "expect": [
         {
           "port": "remote",
-          "op": "sessions.resolve",
+          "op": "sessions.list",
           "args": {
-            "scope": "workspace"
+            "device": "studio"
           }
         }
       ],
@@ -4284,12 +4355,7 @@
         {
           "port": "host",
           "op": "unload_session",
-          "args": {
-            "thread": "studio/t-2"
-          },
-          "result": {
-            "error": "unknown_session"
-          }
+          "count": 0
         }
       ]
     },
@@ -4394,6 +4460,7 @@
     },
     {
       "id": "threads.wait/caller-cancels",
+      "given": [{ "port": "host", "state": { "advance": 50 } }],
       "row": "threads.wait",
       "kind": "refusal",
       "refusal": "cancelled",
@@ -4403,7 +4470,7 @@
       "expect": [
         {
           "port": "host",
-          "op": "wait_idle",
+          "op": "subscribe",
           "args": {
             "thread": "t-1"
           }
@@ -5944,7 +6011,7 @@
       "id": "threads.resolve/device-silent",
       "row": "threads.resolve",
       "kind": "refusal",
-      "refusal": "host_unavailable",
+      "refusal": "device_unavailable",
       "input": {
         "address": "studio/nothere"
       },
@@ -5961,7 +6028,7 @@
           "port": "remote",
           "op": "sessions.list",
           "result": {
-            "error": "host_unavailable"
+            "error": "device_unavailable"
           }
         }
       ],
@@ -7700,6 +7767,241 @@
       ]
     },
     {
+      "id": "threads.restart/idle",
+      "row": "threads.restart",
+      "kind": "effect",
+      "input": {
+        "thread": "t-1"
+      },
+      "expect": [
+        {
+          "port": "host",
+          "op": "close_session",
+          "args": {
+            "thread": "t-1",
+            "record": false
+          }
+        }
+      ],
+      "target": "this_device"
+    },
+    {
+      "id": "threads.restart/busy",
+      "row": "threads.restart",
+      "kind": "refusal",
+      "refusal": "turn_active",
+      "input": {
+        "thread": "t-1"
+      },
+      "expect": [
+        {
+          "port": "host",
+          "op": "get_state",
+          "result": {
+            "turn": "running"
+          }
+        },
+        {
+          "port": "host",
+          "op": "close_session",
+          "count": 0
+        }
+      ],
+      "target": "this_device"
+    },
+    {
+      "id": "threads.restart/missing",
+      "row": "threads.restart",
+      "kind": "refusal",
+      "refusal": "not_found",
+      "input": {
+        "thread": "nobody"
+      },
+      "expect": [
+        {
+          "port": "host",
+          "op": "close_session",
+          "count": 0
+        }
+      ],
+      "target": "this_device"
+    },
+    {
+      "id": "threads.restart/interrupt-running",
+      "row": "threads.restart",
+      "kind": "effect",
+      "input": {
+        "thread": "t-1",
+        "interrupt": true
+      },
+      "expect": [
+        {
+          "port": "host",
+          "op": "get_state",
+          "result": {
+            "turn": "running"
+          },
+          "count": 2
+        },
+        {
+          "port": "host",
+          "op": "abort",
+          "args": {
+            "thread": "t-1"
+          }
+        },
+        {
+          "port": "host",
+          "op": "close_session",
+          "args": {
+            "thread": "t-1",
+            "record": false
+          }
+        }
+      ],
+      "target": "this_device"
+    },
+    {
+      "id": "threads.restart/all-scope",
+      "row": "threads.restart",
+      "kind": "effect",
+      "input": {
+        "thread": "t-1",
+        "all_scope": true
+      },
+      "expect": [
+        {
+          "port": "host",
+          "op": "list_sessions",
+          "count": 3
+        },
+        {
+          "port": "host",
+          "op": "close_session",
+          "args": {
+            "thread": "t-1",
+            "record": false
+          }
+        }
+      ],
+      "target": "this_device",
+      "given": [
+        {
+          "port": "host",
+          "state": {
+            "thread": "t-1",
+            "workspace": "elsewhere"
+          }
+        }
+      ]
+    },
+    {
+      "id": "threads.restart/idempotent-repeat",
+      "row": "threads.restart",
+      "kind": "effect",
+      "input": {
+        "thread": "t-1",
+        "idempotency_key": "k1"
+      },
+      "expect": [
+        {
+          "port": "host",
+          "op": "close_session",
+          "args": {
+            "thread": "t-1",
+            "record": false
+          }
+        }
+      ],
+      "target": "this_device",
+      "then": [
+        {
+          "input": {
+            "thread": "t-1",
+            "idempotency_key": "k1"
+          },
+          "kind": "effect",
+          "expect": [
+            {
+              "port": "store",
+              "op": "idempotency_get",
+              "args": {
+                "key": "k1"
+              }
+            },
+            {
+              "port": "host",
+              "op": "close_session",
+              "count": 0
+            }
+          ]
+        }
+      ]
+    },
+    {
+      "id": "threads.restart/on-other-device",
+      "row": "threads.restart",
+      "kind": "effect",
+      "input": {
+        "thread": "studio/t-2"
+      },
+      "expect": [
+        {
+          "port": "remote",
+          "op": "sessions.close",
+          "args": {
+            "thread": "studio/t-2"
+          }
+        },
+        {
+          "port": "remote",
+          "op": "sessions.open",
+          "args": {
+            "device": "studio"
+          }
+        },
+        {
+          "port": "remote",
+          "op": "sessions.rename",
+          "args": {
+            "thread": "studio/dur-on-b",
+            "name": "lane t-2"
+          }
+        }
+      ],
+      "target": "other_device"
+    },
+    {
+      "id": "threads.restart/outside-workspace",
+      "row": "threads.restart",
+      "kind": "refusal",
+      "refusal": "scope_denied",
+      "input": {
+        "thread": "t-1"
+      },
+      "expect": [
+        {
+          "port": "host",
+          "op": "list_sessions"
+        },
+        {
+          "port": "host",
+          "op": "close_session",
+          "count": 0
+        }
+      ],
+      "target": "this_device",
+      "given": [
+        {
+          "port": "host",
+          "state": {
+            "thread": "t-1",
+            "workspace": "elsewhere"
+          }
+        }
+      ]
+    },
+    {
       "id": "threads.setModel/exact",
       "row": "threads.setModel",
       "kind": "effect",
@@ -7820,7 +8122,8 @@
           "op": "set_model",
           "args": {
             "thread": "t-1",
-            "model": "anthropic/m-1"
+            "model": "anthropic/m-1",
+            "effect": "set_model:770578627779dbdb71eeb24531b3b60d1c25f334"
           }
         }
       ],
@@ -7830,7 +8133,8 @@
         "model": {
           "provider": "anthropic",
           "id": "m-1"
-        }
+        },
+        "model_switch": "applied"
       },
       "then": [
         {
@@ -7845,7 +8149,8 @@
             "model": {
               "provider": "anthropic",
               "id": "m-1"
-            }
+            },
+            "model_switch": "applied"
           }
         }
       ]
@@ -8383,6 +8688,1182 @@
           "id": "m-1"
         }
       }
+    },
+    {
+      "id": "threads.setModel/not-applied",
+      "row": "threads.setModel",
+      "kind": "refusal",
+      "refusal": "not_applied",
+      "input": {
+        "thread": "t-1",
+        "model": "anthropic/m-1"
+      },
+      "expect": [
+        {
+          "port": "host",
+          "op": "set_model",
+          "args": {
+            "thread": "t-1",
+            "model": "anthropic/m-1"
+          }
+        },
+        {
+          "port": "host",
+          "op": "get_state",
+          "result": {
+            "model": "openai/m-0",
+            "thinkingLevel": "low",
+            "pendingModelSwitch": null
+          }
+        }
+      ],
+      "target": "this_device"
+    },
+    {
+      "id": "threads.setModel/applied-here",
+      "row": "threads.setModel",
+      "kind": "effect",
+      "input": {
+        "thread": "t-1",
+        "model": "anthropic/m-1"
+      },
+      "given": [
+        {
+          "port": "host",
+          "state": {
+            "model": "openai/m-0",
+            "thinkingLevel": "low",
+            "pendingModelSwitch": null
+          }
+        }
+      ],
+      "expect": [
+        {
+          "port": "host",
+          "op": "set_model",
+          "args": {
+            "thread": "t-1",
+            "model": "anthropic/m-1"
+          }
+        },
+        {
+          "port": "host",
+          "op": "get_state",
+          "result": {
+            "model": "anthropic/m-1",
+            "thinkingLevel": "low",
+            "pendingModelSwitch": null
+          }
+        }
+      ],
+      "answer": {
+        "kind": "ok",
+        "model_switch": "applied",
+        "in_effect": {
+          "model": {
+            "provider": "anthropic",
+            "id": "m-1"
+          },
+          "thinking_level": "low"
+        }
+      },
+      "target": "this_device"
+    },
+    {
+      "id": "threads.setModel/after-compaction-here",
+      "row": "threads.setModel",
+      "kind": "effect",
+      "input": {
+        "thread": "t-1",
+        "model": "anthropic/m-1"
+      },
+      "given": [
+        {
+          "port": "host",
+          "state": {
+            "model": "openai/m-0",
+            "thinkingLevel": "low",
+            "pendingModelSwitch": null
+          }
+        }
+      ],
+      "expect": [
+        {
+          "port": "host",
+          "op": "set_model",
+          "args": {
+            "thread": "t-1",
+            "model": "anthropic/m-1"
+          }
+        },
+        {
+          "port": "host",
+          "op": "get_state",
+          "result": {
+            "model": "openai/m-0",
+            "thinkingLevel": "low",
+            "pendingModelSwitch": "anthropic/m-1"
+          }
+        }
+      ],
+      "answer": {
+        "kind": "ok",
+        "model_switch": "after_compaction",
+        "in_effect": {
+          "model": {
+            "provider": "openai",
+            "id": "m-0"
+          },
+          "thinking_level": "low"
+        },
+        "pending": {
+          "model": {
+            "provider": "anthropic",
+            "id": "m-1"
+          }
+        }
+      },
+      "target": "this_device"
+    },
+    {
+      "id": "threads.setModel/not-applied-not-compared-here",
+      "row": "threads.setModel",
+      "kind": "refusal",
+      "refusal": "not_applied",
+      "input": {
+        "thread": "t-1",
+        "model": "anthropic/m-1"
+      },
+      "given": [
+        {
+          "port": "host",
+          "state": {
+            "model": "openai/m-0",
+            "thinkingLevel": "low",
+            "pendingModelSwitch": null
+          }
+        }
+      ],
+      "expect": [
+        {
+          "port": "host",
+          "op": "set_model",
+          "args": {
+            "thread": "t-1",
+            "model": "anthropic/m-1"
+          }
+        },
+        {
+          "port": "host",
+          "op": "get_state",
+          "result": {
+            "model": "openai/m-0",
+            "thinkingLevel": "low",
+            "pendingModelSwitch": null
+          }
+        }
+      ],
+      "target": "this_device"
+    },
+    {
+      "id": "threads.setModel/uncertain-here",
+      "row": "threads.setModel",
+      "kind": "refusal",
+      "refusal": "idempotency_uncertain",
+      "input": {
+        "thread": "t-1",
+        "model": "anthropic/m-1"
+      },
+      "given": [
+        {
+          "port": "host",
+          "state": {
+            "model": "openai/m-0",
+            "thinkingLevel": "low",
+            "pendingModelSwitch": null
+          }
+        }
+      ],
+      "expect": [
+        {
+          "port": "host",
+          "op": "set_model",
+          "args": {
+            "thread": "t-1",
+            "model": "anthropic/m-1"
+          }
+        },
+        {
+          "port": "host",
+          "op": "get_state",
+          "result": {
+            "code": "transport_closed"
+          }
+        }
+      ],
+      "target": "this_device"
+    },
+    {
+      "id": "threads.setModel/applied-here-suffix",
+      "row": "threads.setModel",
+      "kind": "effect",
+      "input": {
+        "thread": "t-1",
+        "model": "anthropic/m-1:high"
+      },
+      "given": [
+        {
+          "port": "host",
+          "state": {
+            "model": "openai/m-0",
+            "thinkingLevel": "low",
+            "pendingModelSwitch": null
+          }
+        }
+      ],
+      "expect": [
+        {
+          "port": "host",
+          "op": "get_state",
+          "result": {
+            "model": "openai/m-0",
+            "thinkingLevel": "low",
+            "pendingModelSwitch": null
+          },
+          "count": 3
+        },
+        {
+          "port": "host",
+          "op": "set_model",
+          "args": {
+            "thread": "t-1",
+            "model": "anthropic/m-1"
+          }
+        },
+        {
+          "port": "host",
+          "op": "get_state",
+          "result": {
+            "model": "anthropic/m-1",
+            "thinkingLevel": "low",
+            "pendingModelSwitch": null
+          },
+          "count": 3
+        },
+        {
+          "port": "host",
+          "op": "set_thinking_level",
+          "args": {
+            "thread": "t-1",
+            "level": "high"
+          }
+        },
+        {
+          "port": "host",
+          "op": "get_state",
+          "result": {
+            "model": "anthropic/m-1",
+            "thinkingLevel": "high",
+            "pendingModelSwitch": null
+          },
+          "count": 3
+        }
+      ],
+      "answer": {
+        "kind": "ok",
+        "model_switch": "applied",
+        "in_effect": {
+          "model": {
+            "provider": "anthropic",
+            "id": "m-1"
+          },
+          "thinking_level": "high"
+        }
+      },
+      "target": "this_device"
+    },
+    {
+      "id": "threads.setModel/after-compaction-here-suffix",
+      "row": "threads.setModel",
+      "kind": "effect",
+      "input": {
+        "thread": "t-1",
+        "model": "anthropic/m-1:high"
+      },
+      "given": [
+        {
+          "port": "host",
+          "state": {
+            "model": "openai/m-0",
+            "thinkingLevel": "low",
+            "pendingModelSwitch": null
+          }
+        }
+      ],
+      "expect": [
+        {
+          "port": "host",
+          "op": "get_state",
+          "result": {
+            "model": "openai/m-0",
+            "thinkingLevel": "low",
+            "pendingModelSwitch": null
+          },
+          "count": 2
+        },
+        {
+          "port": "host",
+          "op": "set_model",
+          "args": {
+            "thread": "t-1",
+            "model": "anthropic/m-1"
+          }
+        },
+        {
+          "port": "host",
+          "op": "get_state",
+          "result": {
+            "model": "openai/m-0",
+            "thinkingLevel": "low",
+            "pendingModelSwitch": "anthropic/m-1"
+          },
+          "count": 2
+        },
+        {
+          "port": "host",
+          "op": "set_thinking_level",
+          "count": 0
+        }
+      ],
+      "answer": {
+        "kind": "ok",
+        "model_switch": "after_compaction",
+        "in_effect": {
+          "model": {
+            "provider": "openai",
+            "id": "m-0"
+          },
+          "thinking_level": "low"
+        },
+        "pending": {
+          "model": {
+            "provider": "anthropic",
+            "id": "m-1"
+          },
+          "thinking_level": "high",
+          "thinking_level_sent": false
+        }
+      },
+      "target": "this_device"
+    },
+    {
+      "id": "threads.setModel/not-applied-unchanged-here-suffix",
+      "row": "threads.setModel",
+      "kind": "refusal",
+      "refusal": "not_applied",
+      "input": {
+        "thread": "t-1",
+        "model": "anthropic/m-1:high"
+      },
+      "given": [
+        {
+          "port": "host",
+          "state": {
+            "model": "openai/m-0",
+            "thinkingLevel": "low",
+            "pendingModelSwitch": null
+          }
+        }
+      ],
+      "expect": [
+        {
+          "port": "host",
+          "op": "get_state",
+          "result": {
+            "model": "openai/m-0",
+            "thinkingLevel": "low",
+            "pendingModelSwitch": null
+          },
+          "count": 2
+        },
+        {
+          "port": "host",
+          "op": "set_model",
+          "args": {
+            "thread": "t-1",
+            "model": "anthropic/m-1"
+          }
+        },
+        {
+          "port": "host",
+          "op": "get_state",
+          "result": {
+            "model": "openai/m-0",
+            "thinkingLevel": "low",
+            "pendingModelSwitch": null
+          },
+          "count": 2
+        },
+        {
+          "port": "host",
+          "op": "set_thinking_level",
+          "count": 0
+        }
+      ],
+      "target": "this_device"
+    },
+    {
+      "id": "threads.setModel/uncertain-here-suffix",
+      "row": "threads.setModel",
+      "kind": "refusal",
+      "refusal": "idempotency_uncertain",
+      "input": {
+        "thread": "t-1",
+        "model": "anthropic/m-1:high"
+      },
+      "given": [
+        {
+          "port": "host",
+          "state": {
+            "model": "openai/m-0",
+            "thinkingLevel": "low",
+            "pendingModelSwitch": null
+          }
+        }
+      ],
+      "expect": [
+        {
+          "port": "host",
+          "op": "get_state",
+          "result": {
+            "model": "openai/m-0",
+            "thinkingLevel": "low",
+            "pendingModelSwitch": null
+          },
+          "count": 2
+        },
+        {
+          "port": "host",
+          "op": "set_model",
+          "args": {
+            "thread": "t-1",
+            "model": "anthropic/m-1"
+          }
+        },
+        {
+          "port": "host",
+          "op": "get_state",
+          "result": {
+            "code": "transport_closed"
+          },
+          "count": 2
+        },
+        {
+          "port": "host",
+          "op": "set_thinking_level",
+          "count": 0
+        }
+      ],
+      "target": "this_device"
+    },
+    {
+      "id": "threads.setModel/partial-here-suffix",
+      "row": "threads.setModel",
+      "kind": "refusal",
+      "refusal": "partial_commit",
+      "input": {
+        "thread": "t-1",
+        "model": "anthropic/m-1:high"
+      },
+      "given": [
+        {
+          "port": "host",
+          "state": {
+            "model": "openai/m-0",
+            "thinkingLevel": "low",
+            "pendingModelSwitch": null
+          }
+        }
+      ],
+      "expect": [
+        {
+          "port": "host",
+          "op": "get_state",
+          "result": {
+            "model": "openai/m-0",
+            "thinkingLevel": "low",
+            "pendingModelSwitch": null
+          },
+          "count": 5
+        },
+        {
+          "port": "host",
+          "op": "set_model",
+          "args": {
+            "thread": "t-1",
+            "model": "anthropic/m-1"
+          }
+        },
+        {
+          "port": "host",
+          "op": "get_state",
+          "result": {
+            "model": "anthropic/m-1",
+            "thinkingLevel": "low",
+            "pendingModelSwitch": null
+          },
+          "count": 5
+        },
+        {
+          "port": "host",
+          "op": "set_thinking_level",
+          "args": {
+            "thread": "t-1",
+            "level": "high"
+          },
+          "result": {
+            "code": "thinking_level_unsupported"
+          }
+        },
+        {
+          "port": "host",
+          "op": "set_model",
+          "args": {
+            "thread": "t-1",
+            "model": "openai/m-0"
+          }
+        }
+      ],
+      "target": "this_device"
+    },
+    {
+      "id": "threads.setModel/not-applied-changed-elsewhere-here-suffix",
+      "row": "threads.setModel",
+      "kind": "refusal",
+      "refusal": "not_applied",
+      "input": {
+        "thread": "t-1",
+        "model": "anthropic/m-1:high"
+      },
+      "given": [
+        {
+          "port": "host",
+          "state": {
+            "model": "openai/m-0",
+            "thinkingLevel": "low",
+            "pendingModelSwitch": null
+          }
+        }
+      ],
+      "expect": [
+        {
+          "port": "host",
+          "op": "get_state",
+          "result": {
+            "model": "openai/m-0",
+            "thinkingLevel": "low",
+            "pendingModelSwitch": null
+          },
+          "count": 2
+        },
+        {
+          "port": "host",
+          "op": "set_model",
+          "args": {
+            "thread": "t-1",
+            "model": "anthropic/m-1"
+          }
+        },
+        {
+          "port": "host",
+          "op": "get_state",
+          "result": {
+            "model": "google/m-2",
+            "thinkingLevel": "low",
+            "pendingModelSwitch": null
+          },
+          "count": 2
+        },
+        {
+          "port": "host",
+          "op": "set_thinking_level",
+          "count": 0
+        }
+      ],
+      "target": "this_device"
+    },
+    {
+      "id": "threads.setModel/applied-other-device",
+      "row": "threads.setModel",
+      "kind": "effect",
+      "input": {
+        "thread": "studio/t-2",
+        "model": "anthropic/m-1"
+      },
+      "given": [
+        {
+          "port": "remote",
+          "state": {
+            "model": "openai/m-0",
+            "thinkingLevel": "low",
+            "pendingModelSwitch": null
+          }
+        }
+      ],
+      "expect": [
+        {
+          "port": "remote",
+          "op": "sessions.setModel",
+          "args": {
+            "thread": "studio/t-2",
+            "model": "anthropic/m-1"
+          }
+        },
+        {
+          "port": "remote",
+          "op": "sessions.get",
+          "result": {
+            "model": "anthropic/m-1",
+            "thinkingLevel": "low",
+            "pendingModelSwitch": null
+          }
+        }
+      ],
+      "answer": {
+        "kind": "ok",
+        "model_switch": "applied",
+        "in_effect": {
+          "model": {
+            "provider": "anthropic",
+            "id": "m-1"
+          },
+          "thinking_level": "low"
+        }
+      },
+      "target": "other_device"
+    },
+    {
+      "id": "threads.setModel/after-compaction-other-device",
+      "row": "threads.setModel",
+      "kind": "effect",
+      "input": {
+        "thread": "studio/t-2",
+        "model": "anthropic/m-1"
+      },
+      "given": [
+        {
+          "port": "remote",
+          "state": {
+            "model": "openai/m-0",
+            "thinkingLevel": "low",
+            "pendingModelSwitch": null
+          }
+        }
+      ],
+      "expect": [
+        {
+          "port": "remote",
+          "op": "sessions.setModel",
+          "args": {
+            "thread": "studio/t-2",
+            "model": "anthropic/m-1"
+          }
+        },
+        {
+          "port": "remote",
+          "op": "sessions.get",
+          "result": {
+            "model": "openai/m-0",
+            "thinkingLevel": "low",
+            "pendingModelSwitch": "anthropic/m-1"
+          }
+        }
+      ],
+      "answer": {
+        "kind": "ok",
+        "model_switch": "after_compaction",
+        "in_effect": {
+          "model": {
+            "provider": "openai",
+            "id": "m-0"
+          },
+          "thinking_level": "low"
+        },
+        "pending": {
+          "model": {
+            "provider": "anthropic",
+            "id": "m-1"
+          }
+        }
+      },
+      "target": "other_device"
+    },
+    {
+      "id": "threads.setModel/not-applied-not-compared-other-device",
+      "row": "threads.setModel",
+      "kind": "refusal",
+      "refusal": "not_applied",
+      "input": {
+        "thread": "studio/t-2",
+        "model": "anthropic/m-1"
+      },
+      "given": [
+        {
+          "port": "remote",
+          "state": {
+            "model": "openai/m-0",
+            "thinkingLevel": "low",
+            "pendingModelSwitch": null
+          }
+        }
+      ],
+      "expect": [
+        {
+          "port": "remote",
+          "op": "sessions.setModel",
+          "args": {
+            "thread": "studio/t-2",
+            "model": "anthropic/m-1"
+          }
+        },
+        {
+          "port": "remote",
+          "op": "sessions.get",
+          "result": {
+            "model": "openai/m-0",
+            "thinkingLevel": "low",
+            "pendingModelSwitch": null
+          }
+        }
+      ],
+      "target": "other_device"
+    },
+    {
+      "id": "threads.setModel/uncertain-other-device",
+      "row": "threads.setModel",
+      "kind": "refusal",
+      "refusal": "idempotency_uncertain",
+      "input": {
+        "thread": "studio/t-2",
+        "model": "anthropic/m-1"
+      },
+      "given": [
+        {
+          "port": "remote",
+          "state": {
+            "model": "openai/m-0",
+            "thinkingLevel": "low",
+            "pendingModelSwitch": null
+          }
+        }
+      ],
+      "expect": [
+        {
+          "port": "remote",
+          "op": "sessions.setModel",
+          "args": {
+            "thread": "studio/t-2",
+            "model": "anthropic/m-1"
+          }
+        },
+        {
+          "port": "remote",
+          "op": "sessions.get",
+          "result": {
+            "code": "transport_closed"
+          }
+        }
+      ],
+      "target": "other_device"
+    },
+    {
+      "id": "threads.setModel/applied-other-device-suffix",
+      "row": "threads.setModel",
+      "kind": "effect",
+      "input": {
+        "thread": "studio/t-2",
+        "model": "anthropic/m-1:high"
+      },
+      "given": [
+        {
+          "port": "remote",
+          "state": {
+            "model": "openai/m-0",
+            "thinkingLevel": "low",
+            "pendingModelSwitch": null
+          }
+        }
+      ],
+      "expect": [
+        {
+          "port": "remote",
+          "op": "sessions.get",
+          "result": {
+            "model": "openai/m-0",
+            "thinkingLevel": "low",
+            "pendingModelSwitch": null
+          },
+          "count": 3
+        },
+        {
+          "port": "remote",
+          "op": "sessions.setModel",
+          "args": {
+            "thread": "studio/t-2",
+            "model": "anthropic/m-1"
+          }
+        },
+        {
+          "port": "remote",
+          "op": "sessions.get",
+          "result": {
+            "model": "anthropic/m-1",
+            "thinkingLevel": "low",
+            "pendingModelSwitch": null
+          },
+          "count": 3
+        },
+        {
+          "port": "remote",
+          "op": "sessions.setReasoning",
+          "args": {
+            "thread": "studio/t-2",
+            "level": "high"
+          }
+        },
+        {
+          "port": "remote",
+          "op": "sessions.get",
+          "result": {
+            "model": "anthropic/m-1",
+            "thinkingLevel": "high",
+            "pendingModelSwitch": null
+          },
+          "count": 3
+        }
+      ],
+      "answer": {
+        "kind": "ok",
+        "model_switch": "applied",
+        "in_effect": {
+          "model": {
+            "provider": "anthropic",
+            "id": "m-1"
+          },
+          "thinking_level": "high"
+        }
+      },
+      "target": "other_device"
+    },
+    {
+      "id": "threads.setModel/after-compaction-other-device-suffix",
+      "row": "threads.setModel",
+      "kind": "effect",
+      "input": {
+        "thread": "studio/t-2",
+        "model": "anthropic/m-1:high"
+      },
+      "given": [
+        {
+          "port": "remote",
+          "state": {
+            "model": "openai/m-0",
+            "thinkingLevel": "low",
+            "pendingModelSwitch": null
+          }
+        }
+      ],
+      "expect": [
+        {
+          "port": "remote",
+          "op": "sessions.get",
+          "result": {
+            "model": "openai/m-0",
+            "thinkingLevel": "low",
+            "pendingModelSwitch": null
+          },
+          "count": 2
+        },
+        {
+          "port": "remote",
+          "op": "sessions.setModel",
+          "args": {
+            "thread": "studio/t-2",
+            "model": "anthropic/m-1"
+          }
+        },
+        {
+          "port": "remote",
+          "op": "sessions.get",
+          "result": {
+            "model": "openai/m-0",
+            "thinkingLevel": "low",
+            "pendingModelSwitch": "anthropic/m-1"
+          },
+          "count": 2
+        },
+        {
+          "port": "remote",
+          "op": "sessions.setReasoning",
+          "count": 0
+        }
+      ],
+      "answer": {
+        "kind": "ok",
+        "model_switch": "after_compaction",
+        "in_effect": {
+          "model": {
+            "provider": "openai",
+            "id": "m-0"
+          },
+          "thinking_level": "low"
+        },
+        "pending": {
+          "model": {
+            "provider": "anthropic",
+            "id": "m-1"
+          },
+          "thinking_level": "high",
+          "thinking_level_sent": false
+        }
+      },
+      "target": "other_device"
+    },
+    {
+      "id": "threads.setModel/not-applied-unchanged-other-device-suffix",
+      "row": "threads.setModel",
+      "kind": "refusal",
+      "refusal": "not_applied",
+      "input": {
+        "thread": "studio/t-2",
+        "model": "anthropic/m-1:high"
+      },
+      "given": [
+        {
+          "port": "remote",
+          "state": {
+            "model": "openai/m-0",
+            "thinkingLevel": "low",
+            "pendingModelSwitch": null
+          }
+        }
+      ],
+      "expect": [
+        {
+          "port": "remote",
+          "op": "sessions.get",
+          "result": {
+            "model": "openai/m-0",
+            "thinkingLevel": "low",
+            "pendingModelSwitch": null
+          },
+          "count": 2
+        },
+        {
+          "port": "remote",
+          "op": "sessions.setModel",
+          "args": {
+            "thread": "studio/t-2",
+            "model": "anthropic/m-1"
+          }
+        },
+        {
+          "port": "remote",
+          "op": "sessions.get",
+          "result": {
+            "model": "openai/m-0",
+            "thinkingLevel": "low",
+            "pendingModelSwitch": null
+          },
+          "count": 2
+        },
+        {
+          "port": "remote",
+          "op": "sessions.setReasoning",
+          "count": 0
+        }
+      ],
+      "target": "other_device"
+    },
+    {
+      "id": "threads.setModel/uncertain-other-device-suffix",
+      "row": "threads.setModel",
+      "kind": "refusal",
+      "refusal": "idempotency_uncertain",
+      "input": {
+        "thread": "studio/t-2",
+        "model": "anthropic/m-1:high"
+      },
+      "given": [
+        {
+          "port": "remote",
+          "state": {
+            "model": "openai/m-0",
+            "thinkingLevel": "low",
+            "pendingModelSwitch": null
+          }
+        }
+      ],
+      "expect": [
+        {
+          "port": "remote",
+          "op": "sessions.get",
+          "result": {
+            "model": "openai/m-0",
+            "thinkingLevel": "low",
+            "pendingModelSwitch": null
+          },
+          "count": 2
+        },
+        {
+          "port": "remote",
+          "op": "sessions.setModel",
+          "args": {
+            "thread": "studio/t-2",
+            "model": "anthropic/m-1"
+          }
+        },
+        {
+          "port": "remote",
+          "op": "sessions.get",
+          "result": {
+            "code": "transport_closed"
+          },
+          "count": 2
+        },
+        {
+          "port": "remote",
+          "op": "sessions.setReasoning",
+          "count": 0
+        }
+      ],
+      "target": "other_device"
+    },
+    {
+      "id": "threads.setModel/partial-other-device-suffix",
+      "row": "threads.setModel",
+      "kind": "refusal",
+      "refusal": "partial_commit",
+      "input": {
+        "thread": "studio/t-2",
+        "model": "anthropic/m-1:high"
+      },
+      "given": [
+        {
+          "port": "remote",
+          "state": {
+            "model": "openai/m-0",
+            "thinkingLevel": "low",
+            "pendingModelSwitch": null
+          }
+        }
+      ],
+      "expect": [
+        {
+          "port": "remote",
+          "op": "sessions.get",
+          "result": {
+            "model": "openai/m-0",
+            "thinkingLevel": "low",
+            "pendingModelSwitch": null
+          },
+          "count": 5
+        },
+        {
+          "port": "remote",
+          "op": "sessions.setModel",
+          "args": {
+            "thread": "studio/t-2",
+            "model": "anthropic/m-1"
+          }
+        },
+        {
+          "port": "remote",
+          "op": "sessions.get",
+          "result": {
+            "model": "anthropic/m-1",
+            "thinkingLevel": "low",
+            "pendingModelSwitch": null
+          },
+          "count": 5
+        },
+        {
+          "port": "remote",
+          "op": "sessions.setReasoning",
+          "args": {
+            "thread": "studio/t-2",
+            "level": "high"
+          },
+          "result": {
+            "code": "thinking_level_unsupported"
+          }
+        },
+        {
+          "port": "remote",
+          "op": "sessions.setModel",
+          "args": {
+            "thread": "studio/t-2",
+            "model": "openai/m-0"
+          }
+        }
+      ],
+      "target": "other_device"
+    },
+    {
+      "id": "threads.setModel/not-applied-changed-elsewhere-other-device-suffix",
+      "row": "threads.setModel",
+      "kind": "refusal",
+      "refusal": "not_applied",
+      "input": {
+        "thread": "studio/t-2",
+        "model": "anthropic/m-1:high"
+      },
+      "given": [
+        {
+          "port": "remote",
+          "state": {
+            "model": "openai/m-0",
+            "thinkingLevel": "low",
+            "pendingModelSwitch": null
+          }
+        }
+      ],
+      "expect": [
+        {
+          "port": "remote",
+          "op": "sessions.get",
+          "result": {
+            "model": "openai/m-0",
+            "thinkingLevel": "low",
+            "pendingModelSwitch": null
+          },
+          "count": 2
+        },
+        {
+          "port": "remote",
+          "op": "sessions.setModel",
+          "args": {
+            "thread": "studio/t-2",
+            "model": "anthropic/m-1"
+          }
+        },
+        {
+          "port": "remote",
+          "op": "sessions.get",
+          "result": {
+            "model": "google/m-2",
+            "thinkingLevel": "low",
+            "pendingModelSwitch": null
+          },
+          "count": 2
+        },
+        {
+          "port": "remote",
+          "op": "sessions.setReasoning",
+          "count": 0
+        }
+      ],
+      "target": "other_device"
     },
     {
       "id": "threads.list/query",
@@ -9041,6 +10522,587 @@
           }
         }
       ]
+    },
+    {
+      "id": "threads.harnesses/fork",
+      "row": "threads.harnesses",
+      "kind": "effect",
+      "input": {},
+      "expect": [
+        {
+          "port": "host",
+          "op": "get_protocol_info",
+          "result": {
+            "capabilities": [
+              "open_session_fork"
+            ]
+          }
+        }
+      ],
+      "answer": {
+        "device": "local",
+        "rejected": []
+      }
+    },
+    {
+      "id": "threads.harnesses/no-fork",
+      "row": "threads.harnesses",
+      "kind": "effect",
+      "input": {},
+      "expect": [
+        {
+          "port": "host",
+          "op": "get_protocol_info",
+          "result": {
+            "capabilities": []
+          }
+        }
+      ],
+      "answer": {
+        "device": "local",
+        "rejected": []
+      }
+    },
+    {
+      "id": "threads.devices/roster",
+      "row": "threads.devices",
+      "kind": "effect",
+      "input": {},
+      "expect": [
+        {
+          "port": "remote",
+          "op": "devices.list"
+        }
+      ],
+      "answer": {
+        "transport": "relay"
+      }
+    },
+    {
+      "id": "threads.retract/queued-follow-up",
+      "row": "threads.retract",
+      "kind": "effect",
+      "input": {
+        "thread": "t-1",
+        "turn_id": "8"
+      },
+      "given": [
+        {
+          "port": "store",
+          "state": {
+            "deliveries": [
+              {
+                "delivery_id": "d-1",
+                "target_durable_id": "t-1",
+                "state": "queued",
+                "mode_requested": "follow_up",
+                "reserved_turn_epoch": 8,
+                "turn_epoch": null,
+                "admission_kind": null,
+                "reason": null,
+                "sender": "cli:501"
+              }
+            ]
+          }
+        }
+      ],
+      "expect": [
+        {
+          "port": "store",
+          "op": "list_deliveries",
+          "args": {
+            "target_durable_id": "t-1"
+          }
+        },
+        {
+          "port": "store",
+          "op": "refuse_queued",
+          "args": {
+            "delivery_id": "d-1",
+            "reason": "retracted"
+          }
+        }
+      ],
+      "answer": {
+        "kind": "ok",
+        "thread": "t-1",
+        "turn_id": "8",
+        "retracted": true,
+        "reason": "retracted",
+        "status": "canceled"
+      },
+      "target": "this_device",
+      "then": [
+        {
+          "input": {
+            "thread": "t-1",
+            "turn_id": "8"
+          },
+          "kind": "effect",
+          "expect": [
+            {
+              "port": "store",
+              "op": "refuse_queued",
+              "args": {
+                "delivery_id": "d-1"
+              }
+            },
+            {
+              "port": "store",
+              "op": "delivery_view",
+              "args": {
+                "delivery_id": "d-1"
+              }
+            }
+          ],
+          "answer": {
+            "kind": "ok",
+            "retracted": true,
+            "reason": "retracted",
+            "status": "canceled"
+          }
+        }
+      ]
+    },
+    {
+      "id": "threads.retract/idempotent-repeat",
+      "row": "threads.retract",
+      "kind": "effect",
+      "input": {
+        "thread": "t-1",
+        "turn_id": "8",
+        "idempotency_key": "k1"
+      },
+      "given": [
+        {
+          "port": "store",
+          "state": {
+            "deliveries": [
+              {
+                "delivery_id": "d-1",
+                "target_durable_id": "t-1",
+                "state": "queued",
+                "mode_requested": "follow_up",
+                "reserved_turn_epoch": 8,
+                "turn_epoch": null,
+                "admission_kind": null,
+                "reason": null,
+                "sender": "cli:501"
+              }
+            ]
+          }
+        }
+      ],
+      "expect": [
+        {
+          "port": "store",
+          "op": "list_deliveries",
+          "args": {
+            "target_durable_id": "t-1"
+          }
+        },
+        {
+          "port": "store",
+          "op": "refuse_queued",
+          "args": {
+            "delivery_id": "d-1",
+            "reason": "retracted"
+          }
+        }
+      ],
+      "answer": {
+        "kind": "ok",
+        "thread": "t-1",
+        "turn_id": "8",
+        "retracted": true,
+        "reason": "retracted",
+        "status": "canceled"
+      },
+      "target": "this_device",
+      "then": [
+        {
+          "input": {
+            "thread": "t-1",
+            "turn_id": "8",
+            "idempotency_key": "k1"
+          },
+          "kind": "effect",
+          "expect": [
+            {
+              "port": "store",
+              "op": "idempotency_get",
+              "args": {
+                "key": "k1"
+              }
+            },
+            {
+              "port": "store",
+              "op": "refuse_queued",
+              "count": 0
+            }
+          ],
+          "answer": {
+            "kind": "ok",
+            "retracted": true,
+            "reason": "retracted",
+            "status": "canceled"
+          }
+        }
+      ]
+    },
+    {
+      "id": "threads.retract/started-turn",
+      "row": "threads.retract",
+      "kind": "effect",
+      "input": {
+        "thread": "t-1",
+        "turn_id": "8"
+      },
+      "given": [
+        {
+          "port": "store",
+          "state": {
+            "deliveries": [
+              {
+                "delivery_id": "d-1",
+                "target_durable_id": "t-1",
+                "state": "admitted",
+                "mode_requested": "follow_up",
+                "reserved_turn_epoch": 8,
+                "turn_epoch": 8,
+                "admission_kind": "started",
+                "reason": null,
+                "sender": "cli:501"
+              }
+            ]
+          }
+        }
+      ],
+      "expect": [
+        {
+          "port": "store",
+          "op": "list_deliveries",
+          "args": {
+            "target_durable_id": "t-1"
+          }
+        },
+        {
+          "port": "store",
+          "op": "refuse_queued",
+          "args": {
+            "delivery_id": "d-1",
+            "reason": "retracted"
+          }
+        },
+        {
+          "port": "store",
+          "op": "delivery_view",
+          "args": {
+            "delivery_id": "d-1"
+          }
+        }
+      ],
+      "answer": {
+        "kind": "ok",
+        "thread": "t-1",
+        "turn_id": "8",
+        "retracted": false,
+        "reason": "too_late",
+        "status": "running"
+      },
+      "target": "this_device"
+    },
+    {
+      "id": "threads.retract/all-scope",
+      "row": "threads.retract",
+      "kind": "effect",
+      "input": {
+        "thread": "t-1",
+        "turn_id": "8",
+        "all_scope": true
+      },
+      "given": [
+        {
+          "port": "host",
+          "state": {
+            "thread": "t-1",
+            "workspace": "elsewhere"
+          }
+        },
+        {
+          "port": "store",
+          "state": {
+            "deliveries": [
+              {
+                "delivery_id": "d-1",
+                "target_durable_id": "t-1",
+                "state": "queued",
+                "mode_requested": "follow_up",
+                "reserved_turn_epoch": 8,
+                "turn_epoch": null,
+                "admission_kind": null,
+                "reason": null,
+                "sender": "cli:501"
+              }
+            ]
+          }
+        }
+      ],
+      "expect": [
+        {
+          "port": "store",
+          "op": "refuse_queued",
+          "args": {
+            "delivery_id": "d-1",
+            "reason": "retracted"
+          }
+        }
+      ],
+      "answer": {
+        "kind": "ok",
+        "thread": "t-1",
+        "retracted": true
+      },
+      "target": "this_device"
+    },
+    {
+      "id": "threads.retract/out-of-workspace",
+      "row": "threads.retract",
+      "kind": "refusal",
+      "refusal": "scope_denied",
+      "input": {
+        "thread": "t-1",
+        "turn_id": "8"
+      },
+      "given": [
+        {
+          "port": "host",
+          "state": {
+            "thread": "t-1",
+            "workspace": "elsewhere"
+          }
+        },
+        {
+          "port": "store",
+          "state": {
+            "deliveries": [
+              {
+                "delivery_id": "d-1",
+                "target_durable_id": "t-1",
+                "state": "queued",
+                "mode_requested": "follow_up",
+                "reserved_turn_epoch": 8,
+                "turn_epoch": null,
+                "admission_kind": null,
+                "reason": null,
+                "sender": "cli:501"
+              }
+            ]
+          }
+        }
+      ],
+      "expect": [
+        {
+          "port": "store",
+          "op": "refuse_queued",
+          "count": 0
+        }
+      ],
+      "target": "this_device"
+    },
+    {
+      "id": "threads.retract/unknown-turn",
+      "row": "threads.retract",
+      "kind": "refusal",
+      "refusal": "not_found",
+      "input": {
+        "thread": "t-1",
+        "turn_id": "9"
+      },
+      "given": [
+        {
+          "port": "store",
+          "state": {
+            "deliveries": [
+              {
+                "delivery_id": "d-1",
+                "target_durable_id": "t-1",
+                "state": "queued",
+                "mode_requested": "follow_up",
+                "reserved_turn_epoch": 8,
+                "turn_epoch": null,
+                "admission_kind": null,
+                "reason": null,
+                "sender": "cli:501"
+              }
+            ]
+          }
+        }
+      ],
+      "expect": [
+        {
+          "port": "store",
+          "op": "list_deliveries",
+          "args": {
+            "target_durable_id": "t-1"
+          }
+        },
+        {
+          "port": "store",
+          "op": "refuse_queued",
+          "count": 0
+        }
+      ],
+      "target": "this_device"
+    },
+    {
+      "id": "threads.retract/steer",
+      "row": "threads.retract",
+      "kind": "refusal",
+      "refusal": "invalid_arguments",
+      "input": {
+        "thread": "t-1",
+        "turn_id": "8"
+      },
+      "given": [
+        {
+          "port": "store",
+          "state": {
+            "deliveries": [
+              {
+                "delivery_id": "d-1",
+                "target_durable_id": "t-1",
+                "state": "applied",
+                "mode_requested": "steer",
+                "reserved_turn_epoch": null,
+                "turn_epoch": 8,
+                "admission_kind": "steered",
+                "reason": null,
+                "sender": "cli:501"
+              }
+            ]
+          }
+        }
+      ],
+      "expect": [
+        {
+          "port": "store",
+          "op": "list_deliveries",
+          "args": {
+            "target_durable_id": "t-1"
+          }
+        },
+        {
+          "port": "store",
+          "op": "refuse_queued",
+          "count": 0
+        }
+      ],
+      "target": "this_device"
+    },
+    {
+      "id": "threads.retract/on-other-device",
+      "row": "threads.retract",
+      "kind": "refusal",
+      "refusal": "unsupported",
+      "input": {
+        "thread": "studio/t-2",
+        "turn_id": "8"
+      },
+      "expect": [
+        {
+          "port": "store",
+          "op": "refuse_queued",
+          "count": 0
+        }
+      ],
+      "target": "other_device"
+    },
+    {
+      "id": "threads.retract/cancelled",
+      "row": "threads.retract",
+      "kind": "refusal",
+      "refusal": "cancelled",
+      "input": {
+        "thread": "t-1",
+        "turn_id": "8"
+      },
+      "given": [
+        {
+          "port": "store",
+          "state": {
+            "deliveries": [
+              {
+                "delivery_id": "d-1",
+                "target_durable_id": "t-1",
+                "state": "queued",
+                "mode_requested": "follow_up",
+                "reserved_turn_epoch": 8,
+                "turn_epoch": null,
+                "admission_kind": null,
+                "reason": null,
+                "sender": "cli:501"
+              }
+            ]
+          }
+        }
+      ],
+      "abort": {
+        "after_ms": 0
+      },
+      "expect": [
+        {
+          "port": "store",
+          "op": "refuse_queued",
+          "count": 0
+        }
+      ],
+      "target": "this_device"
+    },
+    {
+      "id": "threads.retract/other-sender",
+      "row": "threads.retract",
+      "kind": "refusal",
+      "refusal": "scope_denied",
+      "input": {
+        "thread": "t-1",
+        "turn_id": "8"
+      },
+      "given": [
+        {
+          "port": "store",
+          "state": {
+            "deliveries": [
+              {
+                "delivery_id": "d-1",
+                "target_durable_id": "t-1",
+                "state": "queued",
+                "mode_requested": "follow_up",
+                "reserved_turn_epoch": 8,
+                "turn_epoch": null,
+                "admission_kind": null,
+                "reason": null,
+                "sender": "session:another-thread"
+              }
+            ]
+          }
+        }
+      ],
+      "expect": [
+        {
+          "port": "store",
+          "op": "list_deliveries",
+          "args": {
+            "target_durable_id": "t-1"
+          }
+        },
+        {
+          "port": "store",
+          "op": "refuse_queued",
+          "count": 0
+        }
+      ],
+      "target": "this_device"
     }
   ]
 }

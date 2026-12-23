@@ -5,7 +5,6 @@ const expectedAgents = [
   "sisyphus",
   "hephaestus",
   "oracle",
-  "librarian",
   "explore",
   "multimodal-looker",
   "prometheus",
@@ -15,17 +14,7 @@ const expectedAgents = [
   "sisyphus-junior",
 ] as const
 
-const expectedCategories = [
-  "visual-engineering",
-  "ultrabrain",
-  "deep-low",
-  "deep-high",
-  "artistry",
-  "quick",
-  "unspecified-low",
-  "unspecified-high",
-  "writing",
-] as const
+const expectedCategories = ["visual-engineering", "deep", "quick", "unspecified-low", "unspecified-high"] as const
 
 describe("model requirement global invariants", () => {
   test("all builtin agents have non-empty fallback chains with valid entries", () => {

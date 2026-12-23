@@ -74,7 +74,7 @@ describe("the background enable's outcome", () => {
     expect(status.code).toBe(REMOTE_EXIT.unavailable)
     expect(JSON.parse(status.out.join(""))).toMatchObject({
       kind: "error",
-      code: "host_unavailable",
+      code: "device_unavailable",
       next_action: "Run omo remote enable.",
       details: {
         reason: "service_setup_failed",
@@ -153,6 +153,21 @@ describe("the background enable's outcome", () => {
         expect(raw).not.toContain(leak)
     },
   )
+
+  // omo#13114: a newer verified release already installed is its own public code, kept with its reason, never unknown.
+  test("an install refused because a newer release is installed reads back as newer_installed with its next step", () => {
+    const stateDir = privateDir()
+    recordBackgroundSetup(stateDir, { state: "failed", code: "newer_installed", reason: "newer_installed" }, 0)
+    expect(readBackgroundSetup(stateDir)).toEqual({
+      state: "setup_failed",
+      code: "newer_installed",
+      reason: "newer_installed",
+      message:
+        "A newer OmO device service than the one this omo pins is already installed on this device; it was left in place.",
+      next: "Update omo, then run omo remote enable.",
+      failedAt: "1970-01-01T00:00:00.000Z",
+    })
+  })
 
   test("a record whose code or reason is outside the closed sets reads as the generic unknown and other", () => {
     const stateDir = privateDir()

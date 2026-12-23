@@ -12,6 +12,8 @@ import { fakeKeychain } from "./fake-keychain.test-support"
 export function dedicatedFake(
   options: {
     readonly loginLocked?: boolean
+    /** No usable login keychain (a user who never logged in at the screen has none): writes to it fail. */
+    readonly loginUnusable?: boolean
     readonly state?: DedicatedStoreState
     /** The keychain file is gone but the folder remains (a crash inside an erase): only store-erase can open it. */
     readonly keychainGone?: boolean
@@ -26,6 +28,7 @@ export function dedicatedFake(
   const calls: HelperCall[] = []
   const toLogin = (request: HelperCall, lease?: HelperLease): Promise<HelperReply> => {
     if (loginLocked && request.verb !== "remove") return Promise.resolve({ error: "locked" })
+    if (options.loginUnusable === true && request.verb === "write") return Promise.resolve({ error: "store" })
     return login.access.kind === "ready" ? login.access.call(request, lease) : Promise.resolve({ error: "store" })
   }
   const toOmo = (request: HelperCall, lease?: HelperLease): Promise<HelperReply> =>

@@ -11,6 +11,8 @@
         "src/{index,cli,main}.{js,cjs,mjs,jsx,ts,cts,mts,tsx}",
         "**/*.{test,spec}.{js,cjs,mjs,jsx,ts,cts,mts,tsx}",
         "**/*.test-d.ts",
+        // Spawned by child-shutdown.integration.test.ts in a fresh process per bridge scenario.
+        "src/runners/in-process/__fixtures__/bridge-run.ts",
         // run by path by src/runners/in-process/cancel-active-turn.integration.test.ts (Bun.spawn), one fresh process per case (#15191)
         "src/runners/in-process/__fixtures__/cancel-run.ts",
       ],
@@ -33,8 +35,6 @@
         "src/manager/__fixtures__/hanging-child.ts",
         // pre-existing at origin dev 4686e425b5: a file nothing imports or runs
         "src/manager/__fixtures__/seed-floor-child.ts",
-        // pre-existing at origin dev 4686e425b5: a file nothing imports or runs
-        "src/runners/in-process/__fixtures__/bridge-run.ts",
         // pre-existing at origin dev 4686e425b5: a file nothing imports or runs
         "src/runners/in-process/__fixtures__/print-run.ts",
         // pre-existing at origin dev 4686e425b5: a file nothing imports or runs
@@ -127,14 +127,10 @@
     "packages/senpi-task/src/manager/index.ts": ["TaskConcurrency", "decideDepthPolicy", "NameRegistry", "AUTO_HOST_CAPABILITIES", "adaptInProcessHandle", "adaptRpcHandle", "TASK_AWAITING_INPUT_EVENT", "TRANSCRIPT_ASSISTANT_EVENT", "TRANSCRIPT_TOOL_EVENT", "logTranscriptEvent", "subscribeTranscriptLog"],
     // pre-existing at origin dev 4686e425b5: unused export(s) readObservedModel, observeChildEffectiveModel
     "packages/senpi-task/src/manager/observed-model.ts": ["readObservedModel", "observeChildEffectiveModel"],
-    // pre-existing at origin dev 4686e425b5: unused export(s) PausedChildLostError, PausedChildOwnedElsewhereError
-    "packages/senpi-task/src/manager/paused-restore.ts": ["PausedChildLostError", "PausedChildOwnedElsewhereError"],
     // pre-existing at origin dev 4686e425b5: unused export(s) UNEXPECTED_EXIT_CONFIRMATION_MS
     "packages/senpi-task/src/manager/provisional-exit.ts": ["UNEXPECTED_EXIT_CONFIRMATION_MS"],
     // pre-existing at origin dev 4686e425b5: unused export(s) spillCandidates
     "packages/senpi-task/src/manager/spill-admission.ts": ["spillCandidates"],
-    // pre-existing at origin dev 4686e425b5: unused export(s) NativeResumeRefusedError
-    "packages/senpi-task/src/pause/native-child-pause.ts": ["NativeResumeRefusedError"],
     // pre-existing at origin dev 4686e425b5: unused export(s) tokensPerSecond
     "packages/senpi-task/src/run-stats.ts": ["tokensPerSecond"],
     // pre-existing at origin dev 4686e425b5: unused export(s) makeSessionDir
@@ -150,15 +146,14 @@
     // pre-existing at origin dev 4686e425b5: unused export(s) DEFAULT_MAX_CHILD_DEPTH, childVisibleToolNames, isTaskOrTeamFamilyTool, SENPI_SESSION_BUILTIN_NAMES, buildSubagentPrompt, createChildResourceLoader, isHostSessionHandle, resolveTaskHostSocket, TASK_DAEMON_REQUIRED_CAPABILITIES, TASK_HOST_SOCKET_ENV_NAMES and 19 more
     "packages/senpi-task/src/runners/index.ts": ["DEFAULT_MAX_CHILD_DEPTH", "childVisibleToolNames", "isTaskOrTeamFamilyTool", "SENPI_SESSION_BUILTIN_NAMES", "buildSubagentPrompt", "createChildResourceLoader", "isHostSessionHandle", "resolveTaskHostSocket", "TASK_DAEMON_REQUIRED_CAPABILITIES", "TASK_HOST_SOCKET_ENV_NAMES", "HOST_WARMUP_CONTEXT", "readMemberSessionIdentity", "SESSION_ROLES", "HOST_WARMUP_TASK_ID", "HostWarmRefusedError", "buildChildArgs", "detectBunBinary", "detectCompiledEngine", "resolveChildSessionDir", "resolveSenpiExecutable", "resolveSenpiLauncher", "classifyChildExit", "mapExitOutcomeToError", "tailStderr", "terminateRpcChild", "RpcProtocolClient", "createRpcChildHandle", "RpcCommandError", "buildAutoUiResponse"],
     // pre-existing at origin dev 4686e425b5: unused export(s) cutWithReopenHeld
-    "packages/senpi-task/src/runners/rpc-host/__fixtures__/cancel-lane.ts": ["cutWithReopenHeld"],
     // pre-existing at origin dev 4686e425b5: unused export(s) DAEMON_LAUNCH_SPEC_FIXTURE, DAEMON_LAUNCH_PARENT_ENV_FIXTURE
     "packages/senpi-task/src/runners/rpc-host/__fixtures__/daemon-launch.ts": ["DAEMON_LAUNCH_SPEC_FIXTURE", "DAEMON_LAUNCH_PARENT_ENV_FIXTURE"],
     // pre-existing at origin dev 4686e425b5: unused export(s) BUSY_HOST_BACKOFF_MS
     "packages/senpi-task/src/runners/rpc-host/busy-host.ts": ["BUSY_HOST_BACKOFF_MS"],
     // pre-existing at origin dev 4686e425b5: unused export(s) shardIdentityMissing
     "packages/senpi-task/src/runners/rpc-host/child-endpoint.ts": ["shardIdentityMissing"],
-    // pre-existing at origin dev 4686e425b5: unused export(s) daemonLaunchProfileId, TASK_DAEMON_CACHE_TTL_MS
-    "packages/senpi-task/src/runners/rpc-host/daemon.ts": ["daemonLaunchProfileId", "TASK_DAEMON_CACHE_TTL_MS"],
+    // pre-existing at origin dev 4686e425b5: unused export(s) daemonLaunchProfileId
+    "packages/senpi-task/src/runners/rpc-host/daemon.ts": ["daemonLaunchProfileId"],
     // pre-existing at origin dev 4686e425b5: unused export(s) readTextIfPresent, readTextIfPresentAsync, writeTextDurablyAsync
     "packages/senpi-task/src/runners/rpc-host/durable-json.ts": ["readTextIfPresent", "readTextIfPresentAsync", "writeTextDurablyAsync"],
     // pre-existing at origin dev 4686e425b5: unused export(s) HOST_UNRESPONSIVE_DEADLINE_MS
@@ -189,8 +184,6 @@
     "packages/senpi-task/src/runners/rpc/model-admission.ts": ["PROBE_TIMEOUT_MS"],
     // pre-existing at origin dev 4686e425b5: unused export(s) PROBE_TIMEOUT_MS
     "packages/senpi-task/src/runners/rpc/model-catalog-probe.ts": ["PROBE_TIMEOUT_MS"],
-    // pre-existing at origin dev 4686e425b5: unused export(s) buildModelCatalogArgs
-    "packages/senpi-task/src/runners/rpc/spawn.ts": ["buildModelCatalogArgs"],
     // pre-existing at origin dev 4686e425b5: unused export(s) AWAITING_INPUT_REASONS, createTaskId, TRANSPORT_LOST_REASON, MODEL_START_FAILURE_REASONS, HOST_START_FAILURE_REASONS
     "packages/senpi-task/src/state/index.ts": ["AWAITING_INPUT_REASONS", "createTaskId", "TRANSPORT_LOST_REASON", "MODEL_START_FAILURE_REASONS", "HOST_START_FAILURE_REASONS"],
     // pre-existing at origin dev 4686e425b5: unused export(s) MODEL_START_FAILURE_REASONS

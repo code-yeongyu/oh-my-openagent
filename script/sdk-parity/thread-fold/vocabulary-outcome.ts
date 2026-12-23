@@ -1,11 +1,11 @@
 import { isDeepStrictEqual as same } from "node:util"
 import type { GateInput } from "../gate"
 import type { Outcome } from "../scenario-run"
-import { caseDigest } from "./proof"
+import { caseDigest, sameSchema } from "./proof"
 import rules from "./projections.json"
 
 const baseSchemaHashes: Readonly<Record<string, string>> = {
-  thread_create: "c5d2815f81d0b74df4a0c682b5aa0a84e61c2016cdfa4cc8f5b26a706387130e",
+  thread_create: "c4fac281f01fedbc11326a8e469ca7592af3f706ff0d24cc0f7ef8e9b3f7e25d",
   thread_handoff: "bd45fb716170ad2406b844e6edb638aab502785f5c6c805a9c431960a505cad4",
   thread_read: "ee5163c6c5a62dffa6decb5b656c162941489648800907dd9a6b6fbaf8ddfce6",
   thread_send: "595d86043c8c4274cd46fd007b1fb154ac592dc6849f1212ef66a7aac90a325e",
@@ -83,7 +83,7 @@ export function guidanceProof(
         anyOf: [f, ...Object.keys(aliases).filter((a) => aliases[a] === f)].map((k) => ({ required: [k] })),
       }))
     if (
-      !same(h.parameters, {
+      !sameSchema(h.parameters, {
         ...b.parameters,
         properties: props,
         required: kept,

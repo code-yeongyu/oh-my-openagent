@@ -1,12 +1,14 @@
 import { afterEach, describe, expect, test } from "bun:test"
-import { existsSync, rmSync } from "node:fs"
+import { existsSync, mkdirSync, rmSync, writeFileSync } from "node:fs"
 
 import { dirname, join } from "node:path"
 
 import { FakeExtensionAPI } from "../../../../test-support/fake-extension-api"
 import { createThreadComponent } from "../component"
 import { createFakeDeliveryService, type FakeDeliveryService } from "../consumer/testing/fake-delivery-service"
+import type { RegisterControlEndpointOptions } from "../gateway/adapter"
 import { createInboxDrain, type IntakeAdmission } from "../gateway/drain"
+import type { SessionControlActionsPort } from "../gateway/registration"
 import type { GatewayStore } from "../gateway/store"
 import { FakeSessionRuntime } from "../gateway/testing/fake-runtime"
 import { createGatewayHarness, type GatewayHarness } from "../gateway/testing/harness"
@@ -82,7 +84,10 @@ type Wired = {
   readonly scheduled: readonly number[]
   /** Resolves with the carrier's outcome for the target's next wake; armed before the trigger, fails after 5 s. */
   readonly woken: () => Promise<CarrierWakeOutcome>
-  readonly start: (pi?: FakeExtensionAPI) => Promise<FakeExtensionAPI>
+  readonly start: (
+    pi?: FakeExtensionAPI,
+    session?: { readonly sessionControl?: SessionControlActionsPort; readonly sessionCtx?: unknown },
+  ) => Promise<FakeExtensionAPI>
   readonly send: (pi: FakeExtensionAPI, text: string) => Promise<unknown>
 }
 
@@ -142,17 +147,25 @@ async function wire(
     },
     ...wake,
   }
-  const start = async (pi = new FakeExtensionAPI()): Promise<FakeExtensionAPI> => {
+  const start = async (
+    pi = new FakeExtensionAPI(),
+    session: { readonly sessionControl?: SessionControlActionsPort; readonly sessionCtx?: unknown } = {},
+  ): Promise<FakeExtensionAPI> => {
     pi.cwd = process.cwd()
     createThreadComponent({
       host: offlineHost(),
       stateDirectory: join(h.agentDir, "state"),
       agentDir: () => h.agentDir,
       ...(sessionStores ? {} : { store }),
+      ...(session.sessionControl === undefined ? {} : { sessionControl: session.sessionControl }),
       callerSessionId: () => "dur-sender",
       wake: options,
     }).register(pi as never, context() as never)
-    await pi.dispatch("session_start", { type: "session_start" }, { mode: "tui", agentDir: h.agentDir })
+    await pi.dispatch(
+      "session_start",
+      { type: "session_start" },
+      session.sessionCtx ?? { mode: "tui", agentDir: h.agentDir },
+    )
     // The wake runtime is a lazy sidecar: awaiting the same (cached) module lets the component's start callback run
     // first, so the latch below is settled, never a race with the import.
     await import("#omo-wake-runtime")
@@ -228,7 +241,7 @@ describe("the same-device wake through the registered thread component", () => {
     const woken = w.woken()
     expect(await w.send(pi, "wake up and answer")).toMatchObject({
       kind: "ok",
-      delivery: { kind: "queued", waiting_on: { kind: "wake" } },
+      delivery: { kind: "follow_up", waiting_on: { kind: "wake" } },
     })
     expect(await woken).toMatchObject({ kind: "open" })
     // The exact frame: the wake open carries its path, the target session's cwd and retain_on_disconnect, and
@@ -251,7 +264,7 @@ describe("the same-device wake through the registered thread component", () => {
     const woken = w.woken()
     expect(await w.send(pi, "no setting needed")).toMatchObject({
       kind: "ok",
-      delivery: { kind: "queued", waiting_on: { kind: "wake" } },
+      delivery: { kind: "follow_up", waiting_on: { kind: "wake" } },
     })
     expect(await woken).toMatchObject({ kind: "open" })
     expect(opens(w.fake)).toEqual([expect.objectContaining({ sessionPath: w.path })])
@@ -330,7 +343,7 @@ describe("the same-device wake through the registered thread component", () => {
     const woken = w.woken()
     expect(await w.send(second, "after the first session ended")).toMatchObject({
       kind: "ok",
-      delivery: { kind: "queued", waiting_on: { kind: "wake" } },
+      delivery: { kind: "follow_up", waiting_on: { kind: "wake" } },
     })
     expect(await woken).toMatchObject({ kind: "open" })
     expect(opens(w.fake)).toEqual([expect.objectContaining({ sessionPath: w.path })])
@@ -416,7 +429,7 @@ describe("the same-device wake through the registered thread component", () => {
     const woken = w.woken()
     expect(await w.send(pi, "your project asked for this")).toMatchObject({
       kind: "ok",
-      delivery: { kind: "queued", waiting_on: { kind: "wake" } },
+      delivery: { kind: "follow_up", waiting_on: { kind: "wake" } },
     })
     expect(await woken).toMatchObject({ kind: "open" })
     expect(opens(w.fake)).toHaveLength(1)
@@ -428,6 +441,120 @@ describe("the same-device wake through the registered thread component", () => {
     expect(w.latch.running?.size).toBe(1)
     expect(w.scheduled).toEqual([])
     expect(opens(w.fake)).toEqual([])
+  })
+})
+
+/** senpi's published holder record of this process for the session file, as a standalone terminal. */
+function writeStandaloneHolder(sessionFile: string, durableId: string, cwd: string): void {
+  const directory = join(dirname(sessionFile), "session-holders", encodeURIComponent(durableId))
+  mkdirSync(directory, { recursive: true })
+  writeFileSync(
+    join(directory, `${process.pid}.json`),
+    JSON.stringify({
+      pid: process.pid,
+      bootAtMs: 0,
+      processStartedAtMs: Math.floor(Date.now() - process.uptime() * 1_000),
+      cwd,
+    }),
+  )
+}
+
+// #17475: a resumed standalone foreground session holds the session file itself while its control endpoint registers.
+// Its queued deliveries belong to its own drain, which admits them in one steer-all pass; the process's carrier must
+// never open a host for that session (the opening lease would gate the drain through A3.1.5 and split the recovery).
+describe("a standalone foreground resume with its own queued deliveries", () => {
+  test("#given a resumed foreground session whose control endpoint is still registering #when its carrier sweeps and the registration settles #then no host is opened and its own drain admits all eight deliveries in one pass", async () => {
+    const deliveries = Array.from({ length: 8 }, (_, index) => `QA-TOKEN-peer${index + 1} report validation progress`)
+    const targetCwd = process.cwd()
+    let hostEnsures = 0
+    const w = await wire(
+      {
+        ...ENGINE_AT_MINIMUM,
+        loadConfig: () => ({ config: {} }),
+        ensureHost: async () => {
+          hostEnsures += 1
+        },
+      },
+      targetCwd,
+    )
+    w.h.phantom(TARGET)
+    const sender = w.h.session("row-sender")
+    for (const text of deliveries) {
+      const sent = await sender.engine.deliver({
+        sender: { kind: "session", durable_id: "row-sender" },
+        target: TARGET,
+        text,
+      })
+      if (sent.kind !== "ok") throw new Error(`a queued delivery answered ${sent.kind}`)
+    }
+    const queued = await w.store.list({ target_durable_id: TARGET })
+    expect(queued).toHaveLength(8)
+    expect((await w.store.woken.request({ durable_id: TARGET, session_file: w.path })).kind).toBe("requested")
+    writeStandaloneHolder(w.path, TARGET, targetCwd)
+
+    const runtime = new FakeSessionRuntime(w.path, TARGET, targetCwd, { reopen: true })
+    let capturedResolve: ((drain: RegisterControlEndpointOptions["drain"]) => void) | undefined
+    const drainCaptured = new Promise<RegisterControlEndpointOptions["drain"]>((resolve) => {
+      capturedResolve = resolve
+    })
+    let releaseRegistration: (() => void) | undefined
+    const registrationGate = new Promise<void>((resolve) => {
+      releaseRegistration = resolve
+    })
+    const control: SessionControlActionsPort = {
+      persistHeaderNow: async () => undefined,
+      registerControlEndpoint: async (options) => {
+        capturedResolve?.(options.drain)
+        await registrationGate
+        return {
+          status: "registered",
+          socket: join(w.h.agentDir, "t-0123456789abcdef.sock"),
+          dispose: async () => undefined,
+        }
+      },
+      admissionGate: () => runtime.admissionGate(),
+      admitExternalMessage: (input) => runtime.admitExternalMessage(input),
+      listAdmittedDeliveries: () => runtime.listAdmittedDeliveries(),
+      reserveTurnsThrough: runtime.reserveTurnsThrough,
+      restoreTurnEpoch: runtime.restoreTurnEpoch,
+    }
+    await w.start(new FakeExtensionAPI(), {
+      sessionControl: control,
+      sessionCtx: {
+        mode: "tui",
+        cwd: targetCwd,
+        isIdle: () => true,
+        sessionManager: { getSessionId: () => TARGET, getSessionFile: () => w.path },
+      },
+    })
+    const running = w.latch.running?.get(w.h.agentDir)
+    if (running === undefined) throw new Error("the carrier did not start")
+
+    // The explicit wake queues behind the carrier's startup sweep; both must leave the request to this session's drain.
+    const held = w.woken()
+    await running.wake(TARGET)
+    expect(await held).toEqual({ kind: "busy", code: "foreground_holder" })
+    expect(opens(w.fake)).toEqual([])
+    expect(hostEnsures).toBe(0)
+    expect(await w.store.woken.list()).toMatchObject([{ durable_id: TARGET, state: "requested" }])
+
+    // senpi requests the inbox pass as it registers the endpoint; the pass waits for the recorded incarnation.
+    const pass = (await drainCaptured)({ type: "session_control_wake", reason: "inbox", reasons: ["inbox"] })
+    releaseRegistration?.()
+    expect((await pass)?.admitted).toHaveLength(8)
+    expect(runtime.enqueueCalls.filter((call) => call.lane === "start")).toHaveLength(1)
+    expect(runtime.enqueueCalls.map((call) => call.delivery_id).sort()).toEqual(
+      queued.map((row) => row.delivery_id).sort(),
+    )
+    expect(opens(w.fake)).toEqual([])
+    expect(hostEnsures).toBe(0)
+
+    // The drain admitted every row; the wake after it finds nothing queued and ends the request without opening.
+    const settled = w.woken()
+    await running.wake(TARGET)
+    expect(await settled).toEqual({ kind: "nothing_queued" })
+    expect(opens(w.fake)).toEqual([])
+    expect(await w.store.woken.list()).toEqual([])
   })
 })
 

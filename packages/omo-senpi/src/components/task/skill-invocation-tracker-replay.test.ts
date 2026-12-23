@@ -1,5 +1,7 @@
 import { describe, expect, test } from "bun:test"
 
+import { evaluateInvocationGuard } from "@oh-my-opencode/senpi-task"
+
 import { FakeExtensionAPI } from "../../../test-support/fake-extension-api"
 import { createSkillInvocationTracker } from "./skill-invocation-tracker"
 
@@ -9,6 +11,21 @@ function resumedCtx(sessionId: string, branch: readonly Entry[]) {
   return {
     sessionManager: { getSessionId: () => sessionId, getBranch: async () => branch, getEntries: async () => branch },
   }
+}
+
+function compactedCtx(sessionId: string, fullBranch: readonly Entry[], strayEntries: readonly Entry[] = []) {
+  return {
+    sessionManager: {
+      getSessionId: () => sessionId,
+      getFullBranch: async () => fullBranch,
+      getBranch: async () => fullBranch.slice(fullBranch.findLastIndex((entry) => entry.type === "compaction") + 1),
+      getEntries: async () => [...strayEntries, ...fullBranch],
+    },
+  }
+}
+
+function compaction(): Entry {
+  return { type: "compaction" }
 }
 
 function user(text: string, inputSource?: unknown): Entry {
@@ -26,11 +43,24 @@ function toolCall(id: string, name: string, args: Record<string, unknown>): Entr
   }
 }
 
-function toolResult(id: string, name: string, isError = false): Entry {
-  return {
-    type: "message",
-    message: { role: "toolResult", toolCallId: id, toolName: name, content: [], isError, timestamp: 1 },
+function toolResult(id: string, name: string, isError = false, details?: Record<string, unknown>): Entry {
+  const message: Record<string, unknown> = {
+    role: "toolResult",
+    toolCallId: id,
+    toolName: name,
+    content: [],
+    isError,
+    timestamp: 1,
   }
+  if (details !== undefined) message["details"] = details
+  return { type: "message", message }
+}
+
+async function replay(sessionId: string, ctx: unknown) {
+  const pi = new FakeExtensionAPI()
+  const tracker = createSkillInvocationTracker(pi)
+  await pi.dispatch("session_start", { type: "session_start", reason: "resume" }, ctx)
+  return tracker.stateFor(sessionId)
 }
 
 const PLAN = "/repo/.omo/plans/feature.md"
@@ -58,36 +88,23 @@ describe("createSkillInvocationTracker - replay on session_start (omo#10378 2b)"
   })
 
   test("#given rpc and own-words requests #when replayed #then both count like the live input event", async () => {
-    // given
-    const pi = new FakeExtensionAPI()
-    const tracker = createSkillInvocationTracker(pi)
-
-    // when
-    await pi.dispatch(
-      "session_start",
-      { type: "session_start", reason: "resume" },
-      resumedCtx("sess-o", [user("make a plan before coding", "rpc")]),
-    )
+    // given / when
+    const state = await replay("sess-o", resumedCtx("sess-o", [user("make a plan before coding", "rpc")]))
 
     // then
-    expect(tracker.stateFor("sess-o").hasUserRequested("ulw-plan")).toBe(true)
+    expect(state.hasUserRequested("ulw-plan")).toBe(true)
   })
 
   test("#given an extension-injected request #when replayed #then it never arms the user-request channel", async () => {
-    // given
-    const pi = new FakeExtensionAPI()
-    const tracker = createSkillInvocationTracker(pi)
-
-    // when
-    await pi.dispatch(
-      "session_start",
-      { type: "session_start", reason: "resume" },
+    // given / when
+    const state = await replay(
+      "sess-x",
       resumedCtx("sess-x", [user("/skill:ulw-plan please run ulw-plan", "extension")]),
     )
 
     // then
-    expect(tracker.stateFor("sess-x").hasUserRequested("ulw-plan")).toBe(false)
-    expect(tracker.stateFor("sess-x").hasInvoked("ulw-plan")).toBe(false)
+    expect(state.hasUserRequested("ulw-plan")).toBe(false)
+    expect(state.hasInvoked("ulw-plan")).toBe(false)
   })
 
   test("#given forged or unrecognised sources #when replayed #then none of them is trusted", async () => {
@@ -112,8 +129,6 @@ describe("createSkillInvocationTracker - replay on session_start (omo#10378 2b)"
 
   test("#given a source written on the message instead of the entry #when replayed #then it is not trusted", async () => {
     // given
-    const pi = new FakeExtensionAPI()
-    const tracker = createSkillInvocationTracker(pi)
     const onMessage: Entry = {
       type: "message",
       message: {
@@ -125,32 +140,22 @@ describe("createSkillInvocationTracker - replay on session_start (omo#10378 2b)"
     }
 
     // when
-    await pi.dispatch("session_start", { type: "session_start", reason: "resume" }, resumedCtx("sess-msg", [onMessage]))
+    const state = await replay("sess-msg", resumedCtx("sess-msg", [onMessage]))
 
     // then
-    expect(tracker.stateFor("sess-msg").hasUserRequested("ulw-plan")).toBe(false)
+    expect(state.hasUserRequested("ulw-plan")).toBe(false)
   })
 
   test("#given a user entry written without a source #when replayed #then it never arms the user-request channel", async () => {
-    // given
-    const pi = new FakeExtensionAPI()
-    const tracker = createSkillInvocationTracker(pi)
-
-    // when
-    await pi.dispatch(
-      "session_start",
-      { type: "session_start", reason: "resume" },
-      resumedCtx("sess-legacy", [user("ulw-plan this please")]),
-    )
+    // given / when
+    const state = await replay("sess-legacy", resumedCtx("sess-legacy", [user("ulw-plan this please")]))
 
     // then
-    expect(tracker.stateFor("sess-legacy").hasUserRequested("ulw-plan")).toBe(false)
+    expect(state.hasUserRequested("ulw-plan")).toBe(false)
   })
 
   test("#given an unsourced session with a skill read and an apply_patch plan touch #when replayed #then the tool-result channels still rebuild", async () => {
     // given
-    const pi = new FakeExtensionAPI()
-    const tracker = createSkillInvocationTracker(pi)
     const branch = [
       user("old engine input"),
       toolCall("r1", "read", { path: "/repo/plugin/skills/ulw-execute/SKILL.md" }),
@@ -160,18 +165,15 @@ describe("createSkillInvocationTracker - replay on session_start (omo#10378 2b)"
     ]
 
     // when
-    await pi.dispatch("session_start", { type: "session_start", reason: "resume" }, resumedCtx("sess-t", branch))
+    const state = await replay("sess-t", resumedCtx("sess-t", branch))
 
     // then
-    const state = tracker.stateFor("sess-t")
     expect(state.hasInvoked("ulw-execute")).toBe(true)
     expect(state.planArtifactReferences().map((ref) => ref.path)).toEqual([".omo/plans/a.md"])
   })
 
   test("#given a failed plan write and a result with no matching call #when replayed #then neither counts", async () => {
     // given
-    const pi = new FakeExtensionAPI()
-    const tracker = createSkillInvocationTracker(pi)
     const branch = [
       toolCall("w1", "write", { path: PLAN }),
       toolResult("w1", "write", true),
@@ -179,10 +181,10 @@ describe("createSkillInvocationTracker - replay on session_start (omo#10378 2b)"
     ]
 
     // when
-    await pi.dispatch("session_start", { type: "session_start", reason: "resume" }, resumedCtx("sess-f", branch))
+    const state = await replay("sess-f", resumedCtx("sess-f", branch))
 
     // then
-    expect(tracker.stateFor("sess-f").hasPlanArtifact()).toBe(false)
+    expect(state.hasPlanArtifact()).toBe(false)
   })
 
   test("#given a host whose session manager cannot read the branch #when session_start fires #then live state is kept, not wiped", async () => {
@@ -243,5 +245,92 @@ describe("createSkillInvocationTracker - replay on session_start (omo#10378 2b)"
         .planArtifactReferences()
         .map((ref) => ref.count),
     ).toEqual([1])
+  })
+
+  test("#given a compacted session with a pre-compaction ulw-plan request and plan write #when reopened #then plan-consultant and plan-reviewer are allowed", async () => {
+    // given
+    const fullBranch = [
+      user("ulw-plan the login refactor", "interactive"),
+      toolCall("w1", "write", { path: PLAN, content: "# plan" }),
+      toolResult("w1", "write"),
+      compaction(),
+      user("continue reviewing the plan", "interactive"),
+    ]
+
+    // when
+    const state = await replay("sess-compact-allow", compactedCtx("sess-compact-allow", fullBranch))
+
+    // then
+    expect(evaluateInvocationGuard("plan-consultant", state)).toEqual({ kind: "allow" })
+    expect(evaluateInvocationGuard("plan-reviewer", state)).toEqual({ kind: "allow" })
+  })
+
+  test("#given a compacted session with a pre-compaction ulw-execute read #when reopened #then plan-consultant and plan-reviewer stay refused", async () => {
+    // given
+    const fullBranch = [
+      user("ulw-plan the login refactor", "interactive"),
+      toolCall("w1", "write", { path: PLAN, content: "# plan" }),
+      toolResult("w1", "write"),
+      toolCall("r1", "read", { path: "/repo/plugin/skills/ulw-execute/SKILL.md" }),
+      toolResult("r1", "read"),
+      compaction(),
+      user("ulw-plan follow-up", "interactive"),
+      toolCall("e1", "edit", { path: PLAN }),
+      toolResult("e1", "edit"),
+    ]
+
+    // when
+    const state = await replay("sess-compact-exec", compactedCtx("sess-compact-exec", fullBranch))
+
+    // then
+    expect(state.hasInvoked("ulw-execute")).toBe(true)
+    expect(evaluateInvocationGuard("plan-consultant", state).kind).toBe("deny")
+    expect(evaluateInvocationGuard("plan-reviewer", state).kind).toBe("deny")
+  })
+
+  test("#given a compacted session with no ulw-plan request on the active branch #when reopened #then plan review stays refused and navigated-away entries never leak", async () => {
+    // given
+    const activeBranch = [
+      user("fix the login bug", "interactive"),
+      toolCall("w1", "write", { path: PLAN, content: "# plan" }),
+      toolResult("w1", "write"),
+      compaction(),
+      user("keep going", "interactive"),
+    ]
+    const navigatedAway = [user("ulw-plan something else", "interactive")]
+
+    // when
+    const state = await replay("sess-compact-none", compactedCtx("sess-compact-none", activeBranch, navigatedAway))
+    const entriesOnly = await replay("sess-entries-only", {
+      sessionManager: { getSessionId: () => "sess-entries-only", getEntries: async () => navigatedAway },
+    })
+
+    // then
+    expect(evaluateInvocationGuard("plan-consultant", state).kind).toBe("deny")
+    expect(evaluateInvocationGuard("plan-reviewer", state).kind).toBe("deny")
+    expect(entriesOnly.hasUserRequested("ulw-plan")).toBe(false)
+  })
+
+  test("#given an eval tool result whose details.writtenFiles touches a plan #when reopened #then the plan artifact survives while errored eval results do not count", async () => {
+    // given
+    const evalPlan = ".omo/plans/from-eval.md"
+    const branch = [
+      user("ulw-plan via eval", "interactive"),
+      toolCall("ev1", "eval", { language: "js", code: "write('.omo/plans/from-eval.md', '# plan')" }),
+      toolResult("ev1", "eval", false, {
+        writtenFiles: { files: ["src/index.ts", evalPlan, evalPlan], total: 2, hooked: 2 },
+      }),
+      toolCall("ev2", "eval", { language: "js", code: "write('.omo/plans/failed.md', '# bad')" }),
+      toolResult("ev2", "eval", true, { writtenFiles: { files: [".omo/plans/failed.md"], total: 1, hooked: 1 } }),
+    ]
+
+    // when
+    const state = await replay("sess-eval", compactedCtx("sess-eval", branch))
+
+    // then
+    expect(state.hasPlanArtifact()).toBe(true)
+    expect(state.planArtifactReferences().map((ref) => [ref.path, ref.count])).toEqual([[evalPlan, 1]])
+    expect(evaluateInvocationGuard("plan-consultant", state)).toEqual({ kind: "allow" })
+    expect(evaluateInvocationGuard("plan-reviewer", state)).toEqual({ kind: "allow" })
   })
 })

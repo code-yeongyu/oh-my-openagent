@@ -178,7 +178,6 @@
         "script/stamp-release-changelog.ts",
         "script/stats.ts",
         "script/sync-lazycodex-marketplace.ts",
-        "script/takeover-trace-summary.ts",
         "script/test-fast.ts",
         "test-env.ts",
         "test-hermetic-home.ts",
@@ -2056,7 +2055,7 @@
         "src/components/feedback/index.ts": ["exports"],
         // pre-existing at origin dev 4686e425b5: unused export(s) FEEDBACK_RUNTIME_ARTIFACT, createFeedbackRuntimeLoader
         "src/components/feedback/runtime-loader.ts": ["exports"],
-        // pre-existing at origin dev 4686e425b5: unused export(s) FEEDBACK_REDACTOR_VERSION, FEEDBACK_IDEMPOTENCY_KEY
+        // pre-existing at origin dev 4686e425b5: unused export(s) FEEDBACK_REDACTOR_VERSION
         "src/components/feedback/submit.ts": ["exports"],
         // pre-existing at origin dev 4686e425b5: unused export(s) DEFAULT_COMMIT_FOOTER
         "src/components/git-master/directive.ts": ["exports"],
@@ -2504,7 +2503,7 @@
         "src/runners/rpc-host/busy-host.ts": ["exports"],
         // pre-existing at origin dev 4686e425b5: unused export(s) shardIdentityMissing
         "src/runners/rpc-host/child-endpoint.ts": ["exports"],
-        // pre-existing at origin dev 4686e425b5: unused export(s) daemonLaunchProfileId, TASK_DAEMON_CACHE_TTL_MS
+        // pre-existing at origin dev 4686e425b5: unused export(s) daemonLaunchProfileId
         "src/runners/rpc-host/daemon.ts": ["exports"],
         // pre-existing at origin dev 4686e425b5: unused export(s) readTextIfPresent, readTextIfPresentAsync, writeTextDurablyAsync
         "src/runners/rpc-host/durable-json.ts": ["exports"],
@@ -2536,8 +2535,6 @@
         "src/runners/rpc/model-admission.ts": ["exports"],
         // pre-existing at origin dev 4686e425b5: unused export(s) PROBE_TIMEOUT_MS
         "src/runners/rpc/model-catalog-probe.ts": ["exports"],
-        // pre-existing at origin dev 4686e425b5: unused export(s) buildModelCatalogArgs
-        "src/runners/rpc/spawn.ts": ["exports"],
         // pre-existing at origin dev 4686e425b5: unused export(s) AWAITING_INPUT_REASONS, createTaskId, TRANSPORT_LOST_REASON, MODEL_START_FAILURE_REASONS, HOST_START_FAILURE_REASONS
         "src/state/index.ts": ["exports"],
         // pre-existing at origin dev 4686e425b5: unused export(s) MODEL_START_FAILURE_REASONS
@@ -3998,6 +3995,7 @@
         "extensions/omo-memory-sync-rpc.js",
         "extensions/omo-recall-store.js",
         "extensions/omo-device-service.js",
+        "extensions/omo-claude-code.js",
         "extensions/omo-session-history.js",
         "extensions/omo-task.js",
         "extensions/omo-telemetry-otlp.js",
@@ -4046,7 +4044,7 @@
         "scripts/build-extension.test-support.mjs": ["exports"],
         // pre-existing at origin dev 4686e425b5: unused export(s) buildInstallCli, checkInstallCliCurrent
         "scripts/build-install.mjs": ["exports"],
-        // pre-existing at origin dev 4686e425b5: unused export(s) traceBundleInputs, INSTALL_LIFECYCLES
+        // pre-existing at origin dev 4686e425b5: unused export(s) INSTALL_LIFECYCLES
         "scripts/bundle-inputs.mjs": ["exports"],
         // pre-existing at origin dev 4686e425b5: unused export(s) stageAstGrepMcpRuntime
         "scripts/stage-ast-grep-mcp-runtime.mjs": ["exports"],

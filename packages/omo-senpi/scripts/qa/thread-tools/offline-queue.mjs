@@ -12,7 +12,7 @@
  *   `queued_offline` too: the target is found from its session file, since the engine's status row
  *   of a dead terminal names no session path; the restart applies that delivery once as well.
  * - with NO endpoint of the agent dir alive, `omo thread send` is `queued_offline`, never
- *   `host_unavailable`, and the session's next start applies it once.
+ *   `device_unavailable`, and the session's next start applies it once.
  */
 import {
   assistantTexts,
@@ -72,7 +72,7 @@ await runScenario("offline-queue", async ({ report, fake, scratch, install, star
   // behind that wake (#15297); a sender that cannot wake it answers queued_offline (the fresh CLI send above).
   report.assert(
     "send-queued-for-wake",
-    sent?.kind === "ok" && sent.delivery?.kind === "queued" && sent.delivery.waiting_on?.kind === "wake",
+    sent?.kind === "ok" && sent.delivery?.kind === "follow_up" && sent.delivery.waiting_on?.kind === "wake",
     JSON.stringify(sent).slice(0, 300),
   )
   deliveries.push({ id: sent?.delivery_id, token: TOKEN })

@@ -21,10 +21,10 @@ export async function runSession(
   dependencies: RemoteCommandDependencies,
 ): Promise<number> {
   const answer = sessionAnswer(json, dependencies)
-  // omo remote needs the relay: a device service that is off, signed out or not set up is host_unavailable naming its
+  // omo remote needs the relay: a device service that is off, signed out or not set up is device_unavailable naming its
   // state, for every verb. The address module would read those states as "no relay here" and search this device's
   // (empty) book, answering not_found (#14305 delta review H1).
-  const unavailable = await relayUnavailable(remote.surface)
+  const unavailable = await relayUnavailable(remote.surface, dependencies.packageRoot)
   if (unavailable !== undefined) return answer.refuse(unavailable.error, "")
   if (args.verb === "open") return openOn(remote.client, args, answer)
   // The typed text is resolved by the one address resolver (#14305): a bare thread id, name, alias or id prefix, or
@@ -65,7 +65,7 @@ export async function runSession(
       const set = await sessions.setModel(thread, args.model)
       return set.kind === "error"
         ? answer.refuse(set, label)
-        : answer.ok({ thread, ...set.value }, modelLines(label, set.value.model))
+        : answer.ok({ thread, ...set.value }, modelLines(label, set.value))
     }
     case "interrupt": {
       const interrupted = await sessions.interrupt(thread)

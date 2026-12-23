@@ -12,11 +12,15 @@
     "./latest-models": {
       "types": "./src/latest-models.ts",
       "import": "./src/latest-models.ts"
+    },
+    "./model-sanitizer": {
+      "types": "./src/model-sanitizer.ts",
+      "import": "./src/model-sanitizer.ts"
     }
   },
   "types": "./index.d.ts",
   "scripts": {
-    "typecheck": "tsgo --noEmit -p tsconfig.json",
+    "typecheck": "bun check --no-script --all -p tsconfig.json",
     "test": "bun test src/*.test.ts"
   },
   "sideEffects": false

@@ -46,7 +46,7 @@ afterEach(() => {
   rmSync(root, { recursive: true, force: true })
 })
 
-function runInvocation(...steps: string[]): { exitCode: number; output: string; attempts: number } {
+function runInvocation(...steps: string[]): { exitCode: number | null; output: string; attempts: number } {
   const env = { ...process.env }
   delete env.GITHUB_ACTIONS
   const result = Bun.spawnSync([process.execPath, runner, fakeBunTest, counterFile, ...steps], {

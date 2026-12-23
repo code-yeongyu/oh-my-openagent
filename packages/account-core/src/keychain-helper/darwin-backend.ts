@@ -6,8 +6,9 @@ import { type HelperAccess, resolveHelperAccess } from "./access"
 import { type ApprovalCache, processApprovalCache } from "./approval-cache"
 import { ACL_DENIAL_MESSAGE, HelperReadError, readThroughHelper, type Row8bChoice } from "./darwin-read"
 import { lockedDarwinStore, type LockedDarwinStore } from "./darwin-store"
+import { type DedicatedStoreState, dedicatedStoreUnreadable } from "./dedicated-store"
 import type { HelperLease } from "./client"
-import { bundleCandidates, machineCandidates } from "./location"
+import { storeCandidates } from "./location"
 import { type MarkerProbe, probeOwnerMarker } from "./owner-marker"
 import { keychainProcessState } from "./process-state"
 import { promptLockAt } from "./prompt-lock"
@@ -41,7 +42,12 @@ export const helperAccess = (port: string): Promise<HelperAccess> =>
   sharedHelperAccess(() => {
     const { entryCandidates } = keychainProcessState()
     return resolveHelperAccess(
-      [...entryCandidates, ...bundleCandidates(import.meta.url), ...machineCandidates(userHomeDir())],
+      storeCandidates({
+        registered: entryCandidates,
+        moduleUrl: import.meta.url,
+        execPath: process.execPath,
+        home: userHomeDir(),
+      }),
       { port },
     )
   })
@@ -85,8 +91,8 @@ export type KeychainHelperOptions = {
   readonly cache?: ApprovalCache
   readonly handOff?: () => Promise<boolean>
   readonly noDialog?: boolean
-  /** Whether OmO's own keychain is active (#13116); defaults to the marker under this user's home. */
-  readonly dedicatedStore?: () => boolean
+  /** Where OmO's own keychain stands (#13116); defaults to the folder and marker under this user's home. */
+  readonly dedicatedStore?: () => DedicatedStoreState
 }
 
 export type DarwinBackend = {
@@ -149,6 +155,10 @@ export function createDarwinBackend(options: {
 
 const NO_LOGIN_KEYCHAIN = "OmO's own keychain is active; omo does not touch the login keychain."
 
+/** #17315: an active store this user cannot read is refused before any helper call, never read as signed out. */
+export const dedicatedStoreUnreadableError = (): DedicatedStoreError =>
+  new DedicatedStoreError(dedicatedStoreUnreadable())
+
 /** r2 finding 1: with OmO's own keychain active there is no helper-less path, so a missing helper is a hard error. */
 export const dedicatedHelperMissing = (): DedicatedStoreError =>
   new DedicatedStoreError(
@@ -183,17 +193,22 @@ function dedicatedOptions<O extends Parameters<typeof createDarwinBackend>[0]>(o
 
 /**
  * Without a verified helper, the read is today's, except for an item the helper owns (row 9b): today's read could
- * only reach it through a dialog, so by default this answers with the reinstall notice instead.
+ * only reach it through a dialog, so by default this answers with a notice instead. `found` is why no helper was
+ * verified: a copy that failed the signature check (a dev build carries an unsigned one, #13749) is not fixed by a
+ * reinstall of a healthy omo, so it gets its own notice.
  */
 export async function guardHelperlessRead(
   service: string,
   account: string,
   choice: Row9bChoice = ROW_9B_DEFAULT,
   probe: MarkerProbe = probeOwnerMarker,
+  found: HelperAccess["kind"] = "missing",
 ): Promise<void> {
   if (choice === "dialog") return
-  if ((await probe(service, account)) === "helper-owned")
-    throw new HelperMissingForOwnedItem(
-      "OmO's keychain helper is missing or damaged on this Mac. Reinstall omo, then try again.",
-    )
+  if ((await probe(service, account)) !== "helper-owned") return
+  throw new HelperMissingForOwnedItem(
+    found === "invalid"
+      ? "This omo's keychain helper is not signed by OmO (a dev build carries an unsigned one), and no signed copy was found on this Mac. Install omo or the OmO app on this Mac, then try again."
+      : "OmO's keychain helper is missing or damaged on this Mac. Reinstall omo, then try again.",
+  )
 }

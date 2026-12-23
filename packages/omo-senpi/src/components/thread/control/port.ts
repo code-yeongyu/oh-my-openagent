@@ -1,24 +1,37 @@
-import { threadToolFailure, type ThreadErrorCode, type ThreadToolFailure } from "../errors"
+import { threadToolFailure, type ThreadToolFailure } from "../errors"
+import type { ThreadOperationErrorCode } from "../operation-errors"
 import type { EntryPageRead } from "../paged-reader"
 import type { ThreadTranscriptEntry } from "../reader"
+import type { ThreadInUse } from "./in-use"
 import type { InterruptOutcome } from "./interrupt"
 import type { ModelChoice } from "../tools/model-match"
 import type { ThreadCloseAnswer, ThreadCloseOptions } from "../tools/ports"
 import { threadModel } from "../tools/thread-state"
 import type { ThreadModel, ThreadResultSummary, ThreadSummary, ThreadWaitOutcome } from "../contracts"
 
+/** `pendingModel`: the switch the holder keeps until its next compaction (senpi `pendingModelSwitch`), when one is held. */
 export type SessionModelState = {
   readonly model: ThreadModel
   readonly thinkingLevel: string
+  readonly pendingModel?: ThreadModel
+}
+
+/** The approval mode a session runs in, from its `get_state` (senpi `permissionModeOf`); undefined when it reports none. */
+export function sessionPermissionPreset(state: { readonly permissionPreset?: unknown }): string | undefined {
+  return typeof state.permissionPreset === "string" ? state.permissionPreset : undefined
 }
 
 export function sessionModelState(state: {
   readonly model?: unknown
   readonly thinkingLevel?: unknown
+  readonly pendingModelSwitch?: unknown
 }): SessionModelState | undefined {
   const { thinkingLevel } = state
   const { model } = threadModel(state.model)
-  return model !== undefined && typeof thinkingLevel === "string" ? { model, thinkingLevel } : undefined
+  const { model: pendingModel } = threadModel(state.pendingModelSwitch)
+  return model !== undefined && typeof thinkingLevel === "string"
+    ? { model, thinkingLevel, ...(pendingModel === undefined ? {} : { pendingModel }) }
+    : undefined
 }
 
 /**
@@ -49,7 +62,17 @@ export type SessionControl = {
   }) => Promise<{ readonly models: readonly ModelChoice[]; readonly held: boolean }>
   /** A fresh `get_state` snapshot of the model and level, for restoring a refused compound switch. */
   readonly getModelState: () => Promise<SessionModelState | undefined>
-  readonly setModel: (provider: string, id: string) => Promise<{ readonly provider: string; readonly id: string }>
+  /** `effectId`: the holder's effect ledger answers a repeat under it without switching again. */
+  /**
+   * The approval mode the session runs in now (FAP: the thread's preset in use), from a fresh `get_state`. Only this
+   * device's leg reads it (an in-process call); a read of another device's thread costs no extra round trip for it.
+   */
+  readonly getPermissionPreset?: () => Promise<string | undefined>
+  readonly setModel: (
+    provider: string,
+    id: string,
+    options?: { readonly effectId?: string },
+  ) => Promise<{ readonly provider: string; readonly id: string }>
   readonly getAvailableThinkingLevels: () => Promise<readonly string[]>
   /**
    * Changes only this session's level (`SESSION_ONLY_THINKING_SCOPE`), never the device's remembered level for the
@@ -71,9 +94,18 @@ export type SessionControl = {
    * Waits, bounded, until the thread's turn is observed to end, on the leg's own status events (never a polling loop):
    * `wait-settled.ts` over the remote watch on another device, over the endpoint's session subscription on this one.
    */
-  readonly waitSettled: (timeoutMs: number, signal?: AbortSignal) => Promise<ThreadWaitOutcome>
+  readonly waitSettled: (
+    timeoutMs: number,
+    signal?: AbortSignal,
+    goal?: import("./wait-settled").WaitGoal,
+  ) => Promise<ThreadWaitOutcome>
   /** Whether a turn is in flight: the listing's activity, else the engine's own `get_state`. */
   readonly running: () => Promise<boolean>
+  /**
+   * The work that keeps the thread in use (`in-use.ts`): the engine's own `get_state`, and the listing's activity unless
+   * `engineOnly` (a read after an interrupt, which the listing taken before it predates).
+   */
+  readonly inUse: (options?: { readonly engineOnly?: boolean }) => Promise<ThreadInUse | undefined>
   /**
    * senpi `set_session_archived`: the archived flag in the session file, nothing else (the desktop's `thread_organize`
    * archive also unloads the session). Refuses `unsupported` when the engine does not know the command.
@@ -103,12 +135,17 @@ export class ControlRefusal extends Error {
 }
 
 export function refuse(
-  code: ThreadErrorCode,
+  code: ThreadOperationErrorCode,
   message: string,
   next: string,
   details?: Readonly<Record<string, unknown>>,
 ): ControlRefusal {
   return new ControlRefusal(threadToolFailure(code, message, next, details))
+}
+
+/** A control's typed refusal carrying a failure refusal() made, as it is, so its template provenance reaches the receipt. */
+export function refuseWith(failure: ThreadToolFailure): ControlRefusal {
+  return new ControlRefusal(failure)
 }
 
 export function controlRefusalOf(error: unknown): ThreadToolFailure | undefined {

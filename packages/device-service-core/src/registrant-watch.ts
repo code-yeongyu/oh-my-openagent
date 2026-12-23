@@ -8,6 +8,8 @@ export type EndpointWatchOptions = {
   readonly schedule?: WatchSchedule
   /** Test seam: the directory watch primitive (defaults to node:fs `watch`). */
   readonly watch?: (target: string, listener: (event: string, name: string | null) => void) => FSWatcher
+  /** Told the error code (never the path) when the directory watch cannot be armed, e.g. ENOSPC or EACCES. */
+  readonly onArmFailed?: (code: string) => void
 }
 
 /** Arms a watch that calls `onChange` when the service's endpoint file may have appeared; returns its stop. */
@@ -70,6 +72,7 @@ export const watchEndpointFile: EndpointWatch = (endpointPath, onChange, options
     watched = target
     try {
       watcher = watchDir(target, (_event, name) => {
+        if (stopped) return
         if (target !== stateDir || !existsSync(stateDir)) {
           arm()
           if (existsSync(endpointPath)) onChange()
@@ -78,12 +81,14 @@ export const watchEndpointFile: EndpointWatch = (endpointPath, onChange, options
         if (name === null || name === endpointName) onChange()
       })
       watcher.on("error", () => {
+        if (stopped) return
         watched = undefined
         arm()
       })
     } catch (error) {
       if (!(error instanceof Error) || !("code" in error)) throw error
       watched = undefined
+      options.onArmFailed?.(String(error.code))
       return
     }
     // A directory created between the existence walk and the arm is caught here, after the watch is in place.
@@ -100,6 +105,8 @@ export const watchEndpointFile: EndpointWatch = (endpointPath, onChange, options
   return () => {
     stopped = true
     cancelSettle?.()
+    cancelSettle = undefined
     watcher?.close()
+    watcher = undefined
   }
 }

@@ -94,3 +94,13 @@ export const on =
     path.test(new URL(req.url).pathname + new URL(req.url).search)
       ? reply(req)
       : undefined;
+
+/** What pr.merge's guard reads for acme/widgets when nothing is frozen; list it after a test's own routes. */
+export const openGuard: readonly Route[] = [
+  on("GET", /\/actions\/variables\/[A-Z_]+$/, () => json({ message: "Not Found" }, 404)),
+  on("GET", /\/pulls\/\d+$/, () => json({ head: { sha: "b".repeat(40) } })),
+  on("GET", /\/commits\/[0-9a-f]{40}\/status$/, () => json({ state: "pending", statuses: [] })),
+  on("GET", /^\/repos\/acme\/widgets$/, () =>
+    json({ default_branch: "main", allow_merge_commit: true, allow_squash_merge: true, allow_rebase_merge: true }),
+  ),
+];

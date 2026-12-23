@@ -5,9 +5,9 @@ import { prepareCreate, type SdkCreateRequest } from "./first-prompt"
 import { listAcross } from "../../remote/lazy-ops"
 import { listInView, type CoreListRequest } from "../reads"
 import { sessionControls } from "./controls"
+import { inspectSessions } from "./inspect"
 import { waitWithinCallBudget } from "../../../call-budget/call-deadline"
 import {
-  type ThreadCreateInput,
   type ThreadHandoffInput,
   type ThreadReadInput,
   type ThreadSendInput,
@@ -18,12 +18,14 @@ import { locate, sendThread, sendToTarget, type DeliveryEnvelopeMarks } from "..
 import { readThread } from "../reads"
 import { createScopeRefusal } from "../../control/create-scope"
 import { withReadParentage } from "../../tools/parentage"
+import { withQueuedTurns } from "../../tools/queued-turns"
 import { createThread } from "../../control/create"
 import { awaitPromptStart, FIRST_PROMPT_START_RESERVE_MS, FIRST_PROMPT_START_WAIT_MS } from "../../control/prompt-start"
 import { type ThreadHostView, type ThreadToolSurfaceOptions } from "../../tools/ports"
 import { failure } from "../../tools/internals"
 import { createSessionExecution } from "./execution"
 import { renderSend } from "./send-result"
+import { withTargetEngineOutdated } from "../../tools/engine-outdated"
 export type SessionInvocation = {
   readonly id?: string | undefined
   readonly callerId: string
@@ -55,11 +57,17 @@ export function sessionOperations(surface: ThreadToolSurfaceOptions, operator?: 
       resolvedBy === "fuzzy" ? "fuzzy" : "exact",
       envelope,
     )
-    if (operator !== undefined && resolvedBy === undefined && routed.kind !== "error" && routed.sent.kind === "ok") {
+    if (routed.kind === "error") return routed
+    let answer: ThreadToolResult
+    if (operator !== undefined && resolvedBy === undefined && routed.sent.kind === "ok") {
       const { thread_id, ...facts } = routed.sent
-      return inSendResultOrder({ ...facts, thread: thread_id, link: sentThreadLink(thread_id, current, routed.target) })
-    }
-    return routed.kind === "error" ? routed : renderSend(options, current, routed.target, routed.sent, resolvedBy)
+      answer = inSendResultOrder({
+        ...facts,
+        thread: thread_id,
+        link: sentThreadLink(thread_id, current, routed.target),
+      }) as ThreadToolResult
+    } else answer = renderSend(options, current, routed.target, routed.sent, resolvedBy)
+    return withTargetEngineOutdated(answer, routed.target, current, options.installedEngineVersion)
   }
   return {
     dispose,
@@ -148,7 +156,10 @@ export function sessionOperations(surface: ThreadToolSurfaceOptions, operator?: 
         args,
         call.callerId,
         async (current, value, _operationId, callerId) =>
-          withReadParentage(options.store, await readThread(options, current, value, callerId, call.signal)),
+          withQueuedTurns(
+            options.store,
+            await withReadParentage(options.store, await readThread(options, current, value, callerId, call.signal)),
+          ),
         call.signal,
       ),
     send: (args: ThreadSendInput, call: SessionInvocation) =>
@@ -177,6 +188,7 @@ export function sessionOperations(surface: ThreadToolSurfaceOptions, operator?: 
           ),
         call.signal,
       ),
-    ...sessionControls(execution, operator !== undefined),
+    ...sessionControls(execution, operator),
+    ...inspectSessions(execution),
   }
 }

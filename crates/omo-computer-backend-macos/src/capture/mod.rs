@@ -5,13 +5,15 @@
 //!
 //! Probe ledger (`probes/macos-spi.tsv`, spike row 6): `hwcapture` (`SLSHWCaptureWindowList`)
 //! and `copy-spaces` (`SLSCopySpacesForWindows`) are UNMEASURED on 15 and 26, so both are
-//! resolved per symbol at run time and an unresolved symbol is `None`, never a crash.
+//! resolved per symbol at run time and an unresolved symbol is `None`, never a crash. The hosted
+//! Spaces probe confirms `copy-spaces` and `display-spaces` on both; [`placement`] uses them.
 
 pub mod capturer;
 pub mod enumerate;
 pub mod exclusion;
 pub mod helper;
 pub mod pixels;
+pub mod placement;
 pub mod preview;
 pub mod route;
 pub mod seam;

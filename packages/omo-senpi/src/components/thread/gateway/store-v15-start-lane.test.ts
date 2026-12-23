@@ -16,11 +16,23 @@ import { settled } from "./testing/settled"
  */
 const V14 = 14
 
-/** What the steps after v15 add to `deliveries`: v16's collapse key column and its index (#14428). */
+/**
+ * What the steps after v15 add to `deliveries`: v16's collapse key column and its index (#14428), v20's promised turn
+ * id of a follow-up (#15871), v21's partial indexes for claimed and queued-expiry sweeps, and v22's partial index for
+ * terminal delivery retention sweeps.
+ */
 const SINCE_V15 = {
-  column: { name: "collapse_key", type: "TEXT", notnull: 0, dflt_value: null, pk: 0 },
-  object: { type: "index", name: "deliveries_collapse" },
-  row: { collapse_key: null },
+  columns: [
+    { name: "collapse_key", type: "TEXT", notnull: 0, dflt_value: null, pk: 0 },
+    { name: "reserved_turn_epoch", type: "INTEGER", notnull: 0, dflt_value: null, pk: 0 },
+  ],
+  objects: [
+    { type: "index", name: "deliveries_collapse" },
+    { type: "index", name: "deliveries_claimed_state" },
+    { type: "index", name: "deliveries_queued_expiry" },
+    { type: "index", name: "deliveries_terminal_retention" },
+  ],
+  row: { collapse_key: null, reserved_turn_epoch: null },
 }
 
 const byTypeAndName = (left: { type: string; name: string }, right: { type: string; name: string }) =>
@@ -118,9 +130,9 @@ test("#given a v14 store holding deliveries in every lane #when the current buil
   const after = snapshot(path)
   expect(after.version).toBe(GATEWAY_MIGRATIONS.length)
   expect(after.rows).toEqual(before.rows.map((row) => ({ ...(row as object), ...SINCE_V15.row })))
-  expect(after.columns).toEqual([...before.columns, SINCE_V15.column])
+  expect(after.columns).toEqual([...before.columns, ...SINCE_V15.columns])
   expect(after.objects).toEqual(
-    [...(before.objects as { type: string; name: string }[]), SINCE_V15.object].toSorted(byTypeAndName),
+    [...(before.objects as { type: string; name: string }[]), ...SINCE_V15.objects].toSorted(byTypeAndName),
   )
   expect(after.registry).toEqual(before.registry)
   expect(after.foreignKeyViolations).toBe(0)

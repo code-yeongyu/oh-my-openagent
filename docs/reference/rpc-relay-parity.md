@@ -5,7 +5,7 @@ record a relay verdict or a pair test in script/rpc-relay-parity.rows.json, then
 
 One row per inbound RPC record type the engine classifies: `RPC_METHOD_CLASS` in the pinned `@code-yeongyu/senpi`
 (`@code-yeongyu/senpi/rpc-protocol`, read through `describeRpcMethodClasses()`), table version 1,
-digest `f277c98063a8749d039ea2a94d881ca2b57b6acd8f41ab714e687b8ac3837c7f`. A method the engine adds, removes or reclassifies changes this table, and
+digest `4e51fc56f25e4d3f557069832169181ab80478dce419f0790c66e136d4a766c6`. A method the engine adds, removes or reclassifies changes this table, and
 `script/rpc-relay-parity.test.ts` fails until it is regenerated (#13478); a pin bump that leaves the method table
 alone leaves this file alone.
 
@@ -16,13 +16,14 @@ alone leaves this file alone.
   otherwise `not verified`.
 - **Pair test**: the test that proves the local and relay answers agree, or `none`.
 
-142 methods: 1 with a pair test, 16 excluded, 125 with neither.
+145 methods: 1 with a pair test, 16 excluded, 128 with neither.
 
 | Method | Engine class | Local | Through the relay | Pair test |
 | --- | --- | --- | --- | --- |
 | `get_protocol_info` | observe | served (not measured) | same: session ok both; endpoint ok both (measured 2026-11-16 on 5.1.72; harness script/rpc-relay-parity-sweep.test.ts) | none |
 | `get_subscription_limits` | observe | served (not measured) | same: session ok both; endpoint ok both (measured 2026-11-16 on 5.1.72; harness script/rpc-relay-parity-sweep.test.ts) | none |
 | `list_sessions` | observe | served (not measured) | same: session ok both; endpoint ok both (measured 2026-11-16 on 5.1.72; harness script/rpc-relay-parity-sweep.test.ts) | none |
+| `list_session_spawns` | device_admin | served (not measured) | not verified | none |
 | `list_hands` | observe | served (not measured) | same: session hand_selection_unsupported both; endpoint hand_selection_unsupported both (measured 2026-11-16 on 5.1.72; harness script/rpc-relay-parity-sweep.test.ts) | none |
 | `get_state` | observe | served (not measured) | same: session ok both; endpoint missing_session_id both (measured 2026-11-16 on 5.1.72; harness script/rpc-relay-parity-sweep.test.ts) | none |
 | `get_snapshot` | observe | served (not measured) | same: session ok both; endpoint missing_session_id both (measured 2026-11-16 on 5.1.72; harness script/rpc-relay-parity-sweep.test.ts) | none |
@@ -76,10 +77,12 @@ alone leaves this file alone.
 | `set_auto_compaction` | drive | served (not measured) | same: session ok both; endpoint missing_session_id both (measured 2026-11-16 on 5.1.72; harness script/rpc-relay-parity-sweep.test.ts) | none |
 | `set_permission_preset` | device_admin | served (not measured) | same: session ok both; endpoint missing_session_id both (measured 2026-11-16 on 5.1.72; harness script/rpc-relay-parity-sweep.test.ts) | none |
 | `set_retry_fallback` | drive | served (not measured) | same: session set_retry_fallback is for a single-session rpc p both; endpoint missing_session_id both (measured 2026-11-16 on 5.1.72; harness script/rpc-relay-parity-sweep.test.ts) | none |
+| `realtime` | drive | served (not measured) | not verified | none |
 | `pause_for_run` | drive | served (not measured) | unsafe-to-probe, harmless form: same: session task_parent_required both; endpoint missing_session_id both (measured 2026-11-16 on 5.1.72; harness script/rpc-relay-parity-sweep.test.ts) | none |
+| `cancel_for_run` | drive | served (not measured) | not verified | none |
 | `resume_for_run` | drive | served (not measured) | unsafe-to-probe, harmless form: same: session task_parent_required both; endpoint missing_session_id both (measured 2026-11-16 on 5.1.72; harness script/rpc-relay-parity-sweep.test.ts) | none |
 | `wake` | drive | served (not measured) | same: session ok both; endpoint missing_session_id both (measured 2026-11-16 on 5.1.72; harness script/rpc-relay-parity-sweep.test.ts) | none |
-| `admit_external_message` | drive | served (not measured) | same: session admit_external_message needs deliveryId both; endpoint missing_session_id both (measured 2026-11-16 on 5.1.72; harness script/rpc-relay-parity-sweep.test.ts) | packages/omo-senpi/src/components/thread/route-parity.test.ts (fakes) |
+| `admit_external_message` | drive | served (not measured) | same: session admit_external_message needs deliveryId both; endpoint missing_session_id both (measured 2026-11-16 on 5.1.72; harness script/rpc-relay-parity-sweep.test.ts) | script/rpc-relay-parity-engine.test.ts |
 | `release_tool_barrier` | drive | served (not measured) | same: session barrierId must be a non-empty string of at most both; endpoint missing_session_id both (measured 2026-11-16 on 5.1.72; harness script/rpc-relay-parity-sweep.test.ts) | none |
 | `request_self_settle` | drive | served (not measured) | same: session ok both; endpoint missing_session_id both (measured 2026-11-16 on 5.1.72; harness script/rpc-relay-parity-sweep.test.ts) | none |
 | `eval_cells.stop` | drive | served (not measured) | same: session eval_cell_not_found both; endpoint missing_session_id both (measured 2026-11-16 on 5.1.72; harness script/rpc-relay-parity-sweep.test.ts) | none |

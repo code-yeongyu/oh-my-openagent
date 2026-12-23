@@ -7,6 +7,10 @@
 
 pub mod look;
 pub mod motion;
+mod palette;
+pub mod reports;
+mod session_reports;
+mod trace;
 pub mod units;
 
 use omo_computer_core::backend::{Backend, Presence};
@@ -21,6 +25,11 @@ pub enum LeaseEnd {
     Lock,
     PresenceLost,
     Stop,
+    Escape,
+    Takeover,
+    Idle,
+    Deadline,
+    GuardBlind,
 }
 
 /// The surface shown for the live lease, and the end the next report must state.
@@ -47,7 +56,9 @@ impl PresenceState {
     /// it cannot be shown.
     pub fn begin(&mut self, backend: &mut dyn Backend) -> Result<(), LeaseRefusal> {
         let mut surface = backend.presence().ok_or(LeaseRefusal::NoPresenceSurface)?;
-        surface.show().map_err(|_| LeaseRefusal::NoPresenceSurface)?;
+        surface
+            .show()
+            .map_err(|_| LeaseRefusal::NoPresenceSurface)?;
         self.shown = Some(surface);
         Ok(())
     }
@@ -68,7 +79,7 @@ impl PresenceState {
     pub fn end(&mut self, why: LeaseEnd) {
         if self.shown.is_some() {
             self.release();
-            if why != LeaseEnd::Release {
+            if !matches!(why, LeaseEnd::Release | LeaseEnd::Idle | LeaseEnd::Deadline) {
                 self.ended = Some(why);
             }
         }

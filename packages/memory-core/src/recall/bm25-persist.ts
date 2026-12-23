@@ -17,9 +17,12 @@ import { isRecallTermSaveExcluded, trackRecallTermSave } from "./bm25-persist-ga
 
 export { withRecallTermSavesExcluded } from "./bm25-persist-gate"
 export { CompiledBlockStore } from "../compile/block-persist"
+export { NoteTexts } from "./note-load"
+export { RECALL_TEXT_STORE_NAME } from "./text-store"
 import { decodeRecallTermStore, encodeRecallTermStore } from "./bm25-store"
 import { seedRecallDocumentTerms, snapshotRecallDocumentTerms } from "./bm25-terms-transfer"
 import type { RecallDocument } from "./provider"
+import { recallTextKey } from "./text-segment"
 
 export const RECALL_TERM_STORE_NAME = "omo-recall-bm25-terms.bin"
 
@@ -31,11 +34,23 @@ export interface RecallTermIndex {
   readonly onEncoded: typeof onRecallDocumentsEncoded
   readonly access: RecallTermAccess
   readonly terms: typeof recallDocumentTerms
+  /** Tokenizes one document into the index's cache. */
+  readonly encode: (document: RecallDocument) => void
 }
 /** Bump with any change to how recall turns text into terms; the probes below may not exercise it. */
 const TOKENIZER_VERSION = 1
 /** A temp file this old belongs to a save whose process died before its rename. */
 const STALE_TEMP_MS = 10 * 60_000
+/**
+ * A save encodes and writes every document (88 MB at 4.2k large notes), and each memory commit made every live
+ * process do that for one changed note (#17746). Up to this share of documents may be missing from the store; a new
+ * process tokenizes those itself.
+ */
+const MAX_UNSAVED_SHARE = 1 / 100
+/** How long tokenizing may hold the event loop before other work gets a turn. */
+const PREPARE_SLICE_MS = 20
+/** After this many passes the ranking tokenizes what is still missing itself. */
+const MAX_PREPARE_PASSES = 3
 
 /**
  * Texts whose terms cover every tokenizer rule: CJK runs and bigrams, stand-alone Han characters,
@@ -62,9 +77,9 @@ function tokenizerFingerprint(terms: RecallTermIndex["terms"]): string {
 const KEYS = new WeakMap<RecallDocument, string>()
 
 function documentKey(document: RecallDocument): string {
-  let key = KEYS.get(document)
+  let key = document.textKey ?? KEYS.get(document)
   if (key === undefined) {
-    key = sha1(`${document.description}\n${document.body}`)
+    key = recallTextKey(document.description, document.body)
     KEYS.set(document, key)
   }
   return key
@@ -93,6 +108,9 @@ export class RecallTermPersistence {
   private primed = false
   private writing: Promise<void> | undefined
   private queued: readonly RecallDocument[] | undefined
+  /** Documents whose terms the store holds, as far as this process read or wrote it. */
+  private saved = new WeakSet<RecallDocument>()
+  private preparing: Promise<void> | undefined
 
   constructor(
     readonly dir: string,
@@ -130,9 +148,44 @@ export class RecallTermPersistence {
     const entries: Array<readonly [RecallDocument, StoredDocumentTerms]> = []
     for (const document of documents) {
       const stored = store.documents.get(documentKey(document))
-      if (stored !== undefined) entries.push([document, stored])
+      if (stored === undefined) continue
+      entries.push([document, stored])
+      this.saved.add(document)
     }
     seedRecallDocumentTerms(this.index.access, store.terms, entries)
+  }
+
+  /**
+   * Tokenizes the documents the store did not have, a slice at a time, and saves them. Left to the first ranking,
+   * a memory without a store blocks every session of the process for the whole corpus: 22 s at 160 MB (#17746).
+   */
+  async prepare(documents: readonly RecallDocument[]): Promise<void> {
+    while (this.preparing !== undefined) await this.preparing.catch(() => undefined)
+    const run = this.encodeAll(documents)
+    this.preparing = run
+    try {
+      await run
+    } finally {
+      if (this.preparing === run) this.preparing = undefined
+    }
+  }
+
+  private async encodeAll(documents: readonly RecallDocument[]): Promise<void> {
+    let encoded = 0
+    let sliceEnd = performance.now() + PREPARE_SLICE_MS
+    const isMissing = (document: RecallDocument): boolean => this.index.access.current(document) === undefined
+    // Ranking another corpus in between can replace the dictionary, which voids every document's terms at once.
+    for (let pass = 0; pass < MAX_PREPARE_PASSES && documents.some(isMissing); pass += 1) {
+      for (const document of documents) {
+        if (!isMissing(document)) continue
+        this.index.encode(document)
+        encoded += 1
+        if (performance.now() < sliceEnd) continue
+        await new Promise<void>((resolve) => setImmediate(resolve))
+        sliceEnd = performance.now() + PREPARE_SLICE_MS
+      }
+    }
+    if (encoded > 0) this.save(documents)
   }
 
   /** Settles once no save is running or queued; saves never reject. */
@@ -142,6 +195,8 @@ export class RecallTermPersistence {
 
   private save(documents: readonly RecallDocument[]): void {
     if (isRecallTermSaveExcluded(this.dir)) return
+    const unsaved = documents.reduce((count, document) => (this.saved.has(document) ? count : count + 1), 0)
+    if (unsaved <= documents.length * MAX_UNSAVED_SHARE) return
     this.queued = documents
     if (this.writing !== undefined) return
     this.writing = this.drain().finally(() => {
@@ -188,6 +243,7 @@ export class RecallTermPersistence {
         return
       }
       await rename(temp, path)
+      this.saved = new WeakSet(documents)
     } catch (error) {
       await rm(temp, { force: true })
       throw error

@@ -1,6 +1,6 @@
 {
 	"name": "@code-yeongyu/codex-lazycodex-executor-verify",
-	"version": "5.1.99",
+	"version": "5.1.188",
 	"description": "Codex SubagentStop evidence verifier for LazyCodex executor completions.",
 	"type": "module",
 	"packageManager": "npm@11.12.1",
@@ -20,9 +20,9 @@
 		"test": "npm run build --silent && vitest --run",
 		"test:watch": "vitest",
 		"typecheck": "tsc --noEmit",
-		"lint": "biome format .",
-		"lint:fix": "biome format --write .",
-		"check": "tsc --noEmit && biome format . && npm run build"
+		"lint": "bun fmt --check \"src/**/*.ts\" \"test/**/*.ts\" vitest.config.ts",
+		"lint:fix": "bun fmt \"src/**/*.ts\" \"test/**/*.ts\" vitest.config.ts",
+		"check": "tsc --noEmit && bun fmt --check \"src/**/*.ts\" \"test/**/*.ts\" vitest.config.ts && npm run build"
 	},
 	"files": [
 		"dist",
@@ -33,11 +33,10 @@
 		"NOTICE"
 	],
 	"devDependencies": {
-		"@vitest/coverage-v8": "5.0.1",
-		"@biomejs/biome": "2.5.14",
-		"@types/node": "^26.6.2",
-		"typescript": "^7.0.2",
-		"vitest": "5.0.1"
+		"@vitest/coverage-v8": "5.1.2",
+		"@types/node": "^26.6.12",
+		"typescript": "^7.1.2",
+		"vitest": "5.1.2"
 	},
 	"engines": {
 		"node": ">=20.0.0"

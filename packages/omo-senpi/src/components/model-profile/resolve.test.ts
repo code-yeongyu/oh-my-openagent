@@ -4,10 +4,10 @@ import { describe, expect, it } from "bun:test"
 
 import { resolveModelProfile } from "./resolve"
 
-const OPUS = "anthropic/claude-opus-5-5"
-const OPUS_SUBSCRIPTION = "anthropic-subscription/claude-opus-5-5"
-const OPUS_ZEN = "opencode/claude-opus-5-5"
-const OPUS_API = "anthropic-api/claude-opus-5-5"
+const OPUS = "anthropic/claude-opus-5-6"
+const OPUS_SUBSCRIPTION = "anthropic-subscription/claude-opus-5-6"
+const OPUS_ZEN = "opencode/claude-opus-5-6"
+const OPUS_API = "anthropic-api/claude-opus-5-6"
 const FABLE = "anthropic-subscription/claude-fable-5-1"
 const FABLE_ZEN = "opencode/claude-fable-5-1"
 const KIMI = "moonshotai/kimi-k3.1-pro"
@@ -49,10 +49,27 @@ describe("resolveModelProfile", () => {
     expect(result).toMatchObject({
       kind: "resolved",
       provider: "anthropic-api",
-      modelId: "claude-opus-5-5",
+      modelId: "claude-opus-5-6",
       skipped: [],
     })
   })
+
+  for (const provider of ["chatgpt-subscription", "openai", "github-copilot", "opencode"]) {
+    it(`selects gpt-6.1-sol medium over 5.6 with only ${provider} available (#9225)`, () => {
+      const result = resolveModelProfile({
+        active: "geeky-normal",
+        availableModels: [`${provider}/gpt-5.6-sol`, `${provider}/gpt-6.1-sol`],
+      })
+
+      expect(result).toMatchObject({ kind: "resolved", provider, modelId: "gpt-6.1-sol", reasoning: "medium" })
+    })
+
+    it(`falls back to gpt-5.6-sol medium when only ${provider} serves 5.6 (#9225)`, () => {
+      const result = resolveModelProfile({ active: "geeky-normal", availableModels: [`${provider}/gpt-5.6-sol`] })
+
+      expect(result).toMatchObject({ kind: "resolved", provider, modelId: "gpt-5.6-sol", reasoning: "medium" })
+    })
+  }
 
   it("treats a value carrying a slash as a literal pin", () => {
     const result = resolveModelProfile({ active: OPUS, availableModels: [FABLE, OPUS] })
@@ -61,28 +78,28 @@ describe("resolveModelProfile", () => {
       kind: "resolved",
       profile: { id: OPUS, displayName: OPUS, source: "pin" },
       provider: "anthropic",
-      modelId: "claude-opus-5-5",
+      modelId: "claude-opus-5-6",
       skipped: [],
     })
   })
 
   // #16240: only builtin rungs follow their family to a newer member; a pin names exactly the user's model.
   it("keeps a literal pin on the pinned id when a newer family member is listed", () => {
-    const result = resolveModelProfile({ active: OPUS, availableModels: [OPUS, "anthropic/claude-opus-5-6"] })
+    const result = resolveModelProfile({ active: OPUS, availableModels: [OPUS, "anthropic/claude-opus-5-7"] })
 
-    expect(result).toMatchObject({ kind: "resolved", provider: "anthropic", modelId: "claude-opus-5-5" })
+    expect(result).toMatchObject({ kind: "resolved", provider: "anthropic", modelId: "claude-opus-5-6" })
   })
 
   it("moves a builtin rung to the newest GA member of its family", () => {
     const result = resolveModelProfile({
       active: "daily-normal",
-      availableModels: [OPUS_SUBSCRIPTION, "anthropic-subscription/claude-opus-5-6"],
+      availableModels: [OPUS_SUBSCRIPTION, "anthropic-subscription/claude-opus-5-7"],
     })
 
     expect(result).toMatchObject({
       kind: "resolved",
       provider: "anthropic-subscription",
-      modelId: "claude-opus-5-6",
+      modelId: "claude-opus-5-7",
     })
   })
 
@@ -154,7 +171,7 @@ describe("resolveModelProfile", () => {
     expect(result).toMatchObject({
       kind: "resolved",
       provider: "anthropic",
-      modelId: "claude-opus-5-5",
+      modelId: "claude-opus-5-6",
       reasoning: "high",
     })
   })
@@ -197,7 +214,7 @@ describe("resolveModelProfile", () => {
 })
 
 describe("builtin chain routing", () => {
-  it("prefers Fable 5.2 at high without changing listed providers", () => {
+  it("prefers Fable 5.2 at high in daily-heavy when no Opus is served, without changing listed providers", () => {
     // given
     const availableModels = ["opencode/claude-fable-5-2", "anthropic-subscription/claude-fable-5-2", FABLE]
     // when
@@ -214,14 +231,14 @@ describe("builtin chain routing", () => {
   it("resolves daily-normal to a custom models.json provider that is the only one serving its Opus id", () => {
     const result = resolveModelProfile({
       active: "daily-normal",
-      availableModels: ["my-claude-proxy/claude-opus-5-5"],
-      customProviders: [{ provider: "my-claude-proxy", modelIds: ["claude-opus-5-5"] }],
+      availableModels: ["my-claude-proxy/claude-opus-5-6"],
+      customProviders: [{ provider: "my-claude-proxy", modelIds: ["claude-opus-5-6"] }],
     })
 
     expect(result).toMatchObject({
       kind: "resolved",
       provider: "my-claude-proxy",
-      modelId: "claude-opus-5-5",
+      modelId: "claude-opus-5-6",
       reasoning: "medium",
     })
   })
@@ -229,31 +246,31 @@ describe("builtin chain routing", () => {
   it("keeps a listed built-in provider ahead of a custom provider serving the same id", () => {
     const result = resolveModelProfile({
       active: "daily-normal",
-      availableModels: ["my-claude-proxy/claude-opus-5-5", OPUS_SUBSCRIPTION],
-      customProviders: [{ provider: "my-claude-proxy", modelIds: ["claude-opus-5-5"] }],
+      availableModels: ["my-claude-proxy/claude-opus-5-6", OPUS_SUBSCRIPTION],
+      customProviders: [{ provider: "my-claude-proxy", modelIds: ["claude-opus-5-6"] }],
     })
 
-    expect(result).toMatchObject({ kind: "resolved", provider: "anthropic-subscription", modelId: "claude-opus-5-5" })
+    expect(result).toMatchObject({ kind: "resolved", provider: "anthropic-subscription", modelId: "claude-opus-5-6" })
   })
 
   it("picks the first declared custom provider when two serve the rung's id", () => {
     const result = resolveModelProfile({
       active: "daily-normal",
-      availableModels: ["proxy-b/claude-opus-5-5", "proxy-a/claude-opus-5-5"],
+      availableModels: ["proxy-b/claude-opus-5-6", "proxy-a/claude-opus-5-6"],
       customProviders: [
-        { provider: "proxy-a", modelIds: ["claude-opus-5-5"] },
-        { provider: "proxy-b", modelIds: ["claude-opus-5-5"] },
+        { provider: "proxy-a", modelIds: ["claude-opus-5-6"] },
+        { provider: "proxy-b", modelIds: ["claude-opus-5-6"] },
       ],
     })
 
-    expect(result).toMatchObject({ kind: "resolved", provider: "proxy-a", modelId: "claude-opus-5-5" })
+    expect(result).toMatchObject({ kind: "resolved", provider: "proxy-a", modelId: "claude-opus-5-6" })
   })
 
   it("still skips a gateway's vendor-prefixed copy and an undeclared provider serving the bare id", () => {
     const result = resolveModelProfile({
       active: "daily-normal",
-      availableModels: ["opengateway/anthropic/claude-opus-5-5", "openrouter/claude-opus-5-5"],
-      customProviders: [{ provider: "opengateway", modelIds: ["claude-opus-5-5"] }],
+      availableModels: ["opengateway/anthropic/claude-opus-5-6", "openrouter/claude-opus-5-6"],
+      customProviders: [{ provider: "opengateway", modelIds: ["claude-opus-5-6"] }],
     })
 
     expect(result.kind).toBe("unavailable")
@@ -276,7 +293,7 @@ describe("builtin chain routing", () => {
     expect(result).toMatchObject({
       kind: "resolved",
       provider: "anthropic-subscription",
-      modelId: "claude-opus-5-5",
+      modelId: "claude-opus-5-6",
       reasoning: "medium",
     })
   })
@@ -308,19 +325,19 @@ describe("builtin chain routing", () => {
     })
   })
 
-  it("resolves geeky-normal to gpt-6-astra medium when the subscription serves it beside the Sol tiers", () => {
+  it("resolves geeky-normal past GPT-6 Astra to the GPT-6.1 Sol tier when the subscription serves both (#14155)", () => {
     const result = resolveModelProfile({ active: "geeky-normal", availableModels: [ASTRA, SOL_61, SOL_56] })
 
     expect(result).toMatchObject({
       kind: "resolved",
       provider: "chatgpt-subscription",
-      modelId: "gpt-6-astra",
+      modelId: "gpt-6.1-sol",
       reasoning: "medium",
     })
   })
 
   it("carries the Obsessive caution onto the resolved profile; an overlay inherits it and can replace it", () => {
-    const builtin = resolveModelProfile({ active: "geeky-normal", availableModels: [ASTRA] })
+    const builtin = resolveModelProfile({ active: "geeky-normal", availableModels: [ASTRA_62] })
     expect(builtin).toMatchObject({
       kind: "resolved",
       profile: { caution: "NOT RECOMMENDED FOR WRITING OR EVERYDAY WORK." },
@@ -408,7 +425,7 @@ describe("builtin chain routing", () => {
       const result = resolveModelProfile({
         active,
         availableModels: [
-          "openrouter/anthropic/claude-opus-5.5",
+          "openrouter/anthropic/claude-opus-5.6",
           "opengateway/anthropic/claude-fable-5-1",
           "opengateway/anthropic/claude-fable-5-2",
           "openrouter/moonshotai/kimi-k3",
@@ -435,25 +452,34 @@ describe("builtin chain routing", () => {
   it("keeps the ChatGPT subscription ahead of the openai API lane for geeky-heavy astra", () => {
     const result = resolveModelProfile({
       active: "geeky-heavy",
-      availableModels: ["openai/gpt-6-astra", ASTRA],
+      availableModels: ["openai/gpt-6.2-astra", ASTRA_62],
     })
 
     expect(result).toMatchObject({
       kind: "resolved",
       provider: "chatgpt-subscription",
-      modelId: "gpt-6-astra",
+      modelId: "gpt-6.2-astra",
       reasoning: "high",
     })
   })
 
-  it("resolves geeky-heavy to astra high", () => {
-    const result = resolveModelProfile({ active: "geeky-heavy", availableModels: [ASTRA, SOL_FAST] })
+  it("resolves geeky-heavy to GPT-6.2 Astra high", () => {
+    const result = resolveModelProfile({ active: "geeky-heavy", availableModels: [ASTRA_62, SOL_FAST] })
 
     expect(result).toMatchObject({
       kind: "resolved",
-      modelId: "gpt-6-astra",
+      modelId: "gpt-6.2-astra",
       reasoning: "high",
     })
+  })
+
+  it("never serves geeky-heavy from GPT-6 Astra (#14155)", () => {
+    const result = resolveModelProfile({
+      active: "geeky-heavy",
+      availableModels: [ASTRA, "openai/gpt-6-astra", SOL_FAST],
+    })
+
+    expect(result.kind).toBe("unavailable")
   })
 
   it("does not silently take another provider when a user overlay names openai and openai is absent", () => {
@@ -542,7 +568,7 @@ describe("builtin chain routing", () => {
     })
   })
 
-  // Default contract (#13547): Daily · Normal runs only Opus 5.5, Fable 5.2 and Kimi K3.1 Pro, so GLM on any lane is not a rung.
+  // Default contract (#13547): Daily · Normal runs only Opus 5.6, Fable 5.2 and Kimi K3.1 Pro, so GLM on any lane is not a rung.
   it("leaves daily-normal unavailable when only GLM is served", () => {
     const result = resolveModelProfile({
       active: "daily-normal",

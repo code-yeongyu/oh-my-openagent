@@ -13,10 +13,10 @@
  */
 
 import { decodeEntryCursor, encodeEntryCursor } from "../../../../omo-native/bin/lib/thread-read-cursor.js"
-import { THREAD_READ_DEFAULT_BYTES } from "./contracts"
-import { threadToolFailure, type ThreadToolFailure } from "./errors"
+import { THREAD_READ_DEFAULT_BYTES } from "./contracts/constants"
+import type { ThreadToolFailure } from "./errors"
 import { takeWithinBudget } from "./read-budget"
-import { THREAD_TAIL_DEFAULT_ITEMS, type ThreadTranscriptEntry } from "./reader"
+import { staleEntryCursor, THREAD_TAIL_DEFAULT_ITEMS, type ThreadTranscriptEntry } from "./reader"
 
 /** The newest context messages of a session (at least the window's 60 unless it has fewer), oldest first. */
 export type ContextTail = {
@@ -43,16 +43,9 @@ export function isEntryCursor(raw: string): boolean {
 }
 
 /** A cursor whose position the transcript no longer has, or that a holder which pages nothing cannot answer. */
-export const staleEntryCursor = (): Extract<EntryPageRead, { readonly kind: "error" }> => ({
-  kind: "error",
-  error: threadToolFailure(
-    "cursor_stale",
-    "The transcript changed after this cursor was issued, so its position no longer names the same entries.",
-    "Re-read the thread without a cursor to restart from a current revision.",
-  ),
-})
+export { staleEntryCursor }
 
-type EntryRead = { readonly max_bytes?: number; readonly cursor?: string; readonly window?: number }
+export type EntryRead = { readonly max_bytes?: number; readonly cursor?: string; readonly window?: number }
 
 /** The window a read pages: a first read's `limit`, else the one its cursor carries (undefined: the default 60). */
 export function entryReadWindow(read: EntryRead): number | undefined {

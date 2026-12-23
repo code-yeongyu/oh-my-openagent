@@ -6,6 +6,7 @@ import {
   createDarwinBackend,
   type DarwinBackend,
   dedicatedHelperMissing,
+  dedicatedStoreUnreadableError,
   guardHelperlessRead,
   helperAccess,
   type KeychainHelperOptions,
@@ -81,18 +82,21 @@ export function bindKeychainHelper(input: {
         delete: (entry) => gatedSecrets(() => real.delete(entry)),
       }
   // A store given helper options (a test) never reads the real marker unless it hands one in.
-  const dedicatedActive =
-    options?.dedicatedStore ?? (options === undefined ? () => dedicatedStoreState() === "active" : () => false)
+  const storeState = options?.dedicatedStore ?? (options === undefined ? () => dedicatedStoreState() : () => "absent")
   const owned = new Map<boolean, Promise<DarwinBackend | null>>()
+  // One resolution per process (helperAccess shares it), so the guard below reads the same answer the backend did.
+  const access = options?.access ?? (() => helperAccess("the credential store"))
   // The store is chosen on every call, before the helper-less branch (#13116 r2 finding 1), so a long-lived process
   // follows an enable or disable made by another process.
   const backend = (): Promise<DarwinBackend | null> => {
     if (!eligible) return Promise.resolve(null)
-    const dedicated = dedicatedActive()
+    const state = storeState()
+    if (state === "unreadable") return Promise.reject(dedicatedStoreUnreadableError())
+    const dedicated = state === "active"
     const cacheKey = `${key.service}\n${key.name}\n${input.background ? "bounded" : "interactive"}\n${dedicated ? "omo" : "login"}`
     const known = options === undefined ? backends.get(cacheKey) : owned.get(dedicated)
     if (known !== undefined) return known
-    const created = (options?.access ?? (() => helperAccess("the credential store")))().then((access) => {
+    const created = access().then((access) => {
       if (access.kind !== "ready") {
         if (dedicated) throw dedicatedHelperMissing()
         return null
@@ -156,7 +160,7 @@ export function bindKeychainHelper(input: {
       // A hand-off child never shows a dialog, not even on today's helper-less read (#11613 review).
       if ((options?.noDialog ?? process.env[HANDOFF_ENV] === "1") === true)
         throw input.pending("The keychain hand-off cannot show a dialog.")
-      await guardHelperlessRead(key.service, key.name, options?.row9b, options?.ownerMarker)
+      await guardHelperlessRead(key.service, key.name, options?.row9b, options?.ownerMarker, (await access()).kind)
     },
   }
 }

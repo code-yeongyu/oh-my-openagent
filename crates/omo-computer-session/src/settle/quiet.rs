@@ -112,10 +112,13 @@ pub fn quiet_window(
         let now = feed.now_ms();
         let quiet_end = last_change.saturating_add(bounds.quiet_ms);
         let deadline = start.saturating_add(bounds.cap_ms);
-        let ended = if now >= quiet_end {
-            Some(SettleOutcome::Settled)
-        } else if now >= deadline {
+        // A backend may wake us after both boundaries.  The deadline is a hard cap:
+        // do not report a quiet success when the required quiet window would have
+        // extended beyond it.  Equality is still a complete quiet window.
+        let ended = if now >= deadline && quiet_end > deadline {
             Some(SettleOutcome::Pending)
+        } else if now >= quiet_end {
+            Some(SettleOutcome::Settled)
         } else {
             None
         };

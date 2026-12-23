@@ -53,6 +53,18 @@ export type GatewayStore = ExtensionFacade & {
   readonly reconcile: (request: ReconcileRequest) => Promise<ReconcileOutcome>
   readonly claim: (request: ClaimRequest) => Promise<ClaimOutcome>
   readonly recordOutcome: (request: RecordOutcomeRequest) => Promise<ClaimOutcome>
+  /** A live receiver holds a queued follow-up in order (#15871): it does not expire, and a question wait is named. */
+  readonly holdQueued: (request: {
+    readonly now: number
+    readonly delivery_id: string
+    readonly wait_kind: "approval" | null
+  }) => Promise<boolean>
+  /** The engine refused a follow-up's promised id as taken: record the issued id and promise the next free one. */
+  readonly rereserveTurn: (request: {
+    readonly delivery_id: string
+    readonly target_durable_id: string
+    readonly issued: number
+  }) => Promise<number>
   readonly refuseQueued: (request: {
     readonly now: number
     readonly delivery_id: string
@@ -95,6 +107,7 @@ export type GatewayStore = ExtensionFacade & {
   readonly list: (filter?: {
     readonly target_durable_id?: string
     readonly root_id?: string
+    readonly states?: readonly DeliveryRow["state"][]
   }) => Promise<readonly DeliveryRow[]>
   readonly isReferenced: (durableId: string) => Promise<boolean>
   /** Whether any delivery is claimed, and the targets holding a claim past its TTL (#14558), at most a batch. */

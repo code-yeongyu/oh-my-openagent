@@ -69,6 +69,20 @@ export type ThreadInterruptInput = {
   idempotency_key?: string
 }
 
+export type ThreadRestartInput = {
+  thread: string
+  interrupt?: boolean
+  all_scope?: boolean
+  idempotency_key?: string
+}
+
+export type ThreadRetractInput = {
+  thread: string
+  turn_id: string
+  all_scope?: boolean
+  idempotency_key?: string
+}
+
 export type ThreadCloseInput = {
   thread?: string
   idempotency_key?: string
@@ -97,6 +111,7 @@ export type ThreadRenameInput = {
   thread?: string
   name?: string
   alias?: string
+  move_alias?: boolean
   all_scope?: boolean
   idempotency_key?: string
 }
@@ -125,15 +140,26 @@ export type ThreadArchiveInput = {
   idempotency_key?: string
 }
 
+export type HarnessesInput = {
+  account?: boolean
+}
+
+/** No input: the static type of `Type.Object({})`. */
+export type DevicesInput = object
+
 export type ThreadToolName =
   | "thread_create"
   | "thread_list"
   | "thread_read"
   | "thread_send"
   | "thread_interrupt"
+  | "thread_retract"
+  | "thread_restart"
   | "thread_close"
   | "thread_handoff"
   | "thread_rename"
   | "thread_set_model"
   | "thread_set_reasoning"
   | "thread_archive"
+  | "harnesses"
+  | "devices"

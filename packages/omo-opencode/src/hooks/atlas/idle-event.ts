@@ -55,6 +55,13 @@ export async function handleAtlasSessionIdle(input: {
     return
   }
 
+  // A completed work is terminal (#4744). Its completion handling above still runs, so only the restart of the
+  // continuation loop is refused here, even when the plan file counts open tasks again.
+  if (boulderState.status === "completed") {
+    log(`[${HOOK_NAME}] Skipped: work already completed`, { sessionID, plan: boulderState.plan_name })
+    return
+  }
+
   if (appendedSession) {
     log(`[${HOOK_NAME}] Appended subagent session to boulder during idle`, {
       sessionID,

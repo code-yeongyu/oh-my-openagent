@@ -1,6 +1,6 @@
 import { createHash, randomBytes } from "node:crypto"
 import { mkdirSync, readFileSync, writeFileSync } from "node:fs"
-import { userHomeDir } from "@oh-my-opencode/utils/home-directory"
+import { omoHomeDir, userHomeDir } from "@oh-my-opencode/utils/home-directory"
 import { fileURLToPath } from "node:url"
 import { dirname, join, sep } from "node:path"
 import {
@@ -20,7 +20,10 @@ export const OMO_NATIVE_POSTHOG_API_KEY = "phc_r6UYQzNZcGYSzKw4PxCiVrZepGqV3dw9q
 // and `install_id` (random per-installation id shared by CLI and Desktop through the agent home).
 // v4: `distinct_id` is `install_hash` = sha256(install id), the raw `install_id` property is gone,
 // and `ci` marks CI runs.
-export const OMO_NATIVE_SCHEMA_VERSION = 4
+// v5 (#15976): the collector is the only PostHog writer; the wire carries the client's PostHog property names,
+// provider and account lists, utc_offset_minutes and the wave-size buckets, and the relay sends v5 records under
+// the client's own event names.
+export const OMO_NATIVE_SCHEMA_VERSION = 5
 
 export { ALL_KNOWN_MODEL_IDS, KNOWN_MODELS, KNOWN_PROVIDERS } from "./model-vocabulary"
 export type { KnownProvider } from "./model-vocabulary"
@@ -43,7 +46,8 @@ export {
 
 declare const OMO_SENPI_PACKAGE_VERSION: string
 
-const PACKAGE_VERSION = typeof OMO_SENPI_PACKAGE_VERSION === "string" ? OMO_SENPI_PACKAGE_VERSION : readPackageVersion()
+export const OMO_SENPI_VERSION =
+  typeof OMO_SENPI_PACKAGE_VERSION === "string" ? OMO_SENPI_PACKAGE_VERSION : readPackageVersion()
 const SALT_FILE_NAME = "session-id-salt"
 const SALT_LENGTH = 32
 const fallbackSalts = new Map<string, Buffer>()
@@ -55,7 +59,7 @@ export function createOmoNativeProductConfig(): TelemetryProductConfig {
     defaultHost: DEFAULT_POSTHOG_HOST,
     eventName: "daily_active",
     packageName: "@oh-my-opencode/omo-senpi",
-    packageVersion: PACKAGE_VERSION,
+    packageVersion: OMO_SENPI_VERSION,
     platform: "omo-senpi",
     productEnvPrefix: "OMO_SENPI",
     productName: "omo-native",
@@ -81,8 +85,9 @@ export function getBuiltinSkillsRoot(
   return fileURLToPath(new URL(import.meta.url.endsWith(".ts") ? "../../../skills/" : "../skills/", import.meta.url))
 }
 
-export function hashSessionId(rawId: string): string {
-  const salt = readOrCreateSalt(join(getOmoNativeStateDir(), SALT_FILE_NAME))
+/** The salt lives under the agent home resolved from `env`, the same env the caller resolves its other state from (#11638). */
+export function hashSessionId(rawId: string, env: TelemetryEnv = process.env): string {
+  const salt = readOrCreateSalt(join(getOmoNativeStateDir(env), SALT_FILE_NAME))
   return createHash("sha256").update(salt).update(rawId).digest("hex")
 }
 
@@ -175,7 +180,7 @@ function readOrCreateSalt(path: string): Buffer {
 
   const salt = randomBytes(SALT_LENGTH)
   try {
-    mkdirSync(getOmoNativeStateDir(), { recursive: true })
+    mkdirSync(dirname(path), { recursive: true })
     writeFileSync(path, salt, { flag: "wx", mode: 0o600 })
     fallbackSalts.delete(path)
     return salt
@@ -202,7 +207,7 @@ function readOrCreateSalt(path: string): Buffer {
  * release wrote under the resolved agent home is adopted once into that path, so an existing install keeps its id.
  */
 export function getOmoNativeInstallIdPath(env: TelemetryEnv = process.env): string {
-  return join(userHome(env), ".omo", "agent", "omo-senpi", "omo-native", INSTALL_ID_FILE_NAME)
+  return join(omoHomeDir(env, userHome(env)), "agent", "omo-senpi", "omo-native", INSTALL_ID_FILE_NAME)
 }
 
 function resolveUserInstallId(env: TelemetryEnv): string {

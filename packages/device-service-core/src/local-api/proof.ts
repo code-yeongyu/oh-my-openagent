@@ -1,4 +1,4 @@
-// Vendored from sisyphuslabs/omo-relay-daemon@88e58154bb592d781446a62a3d8d912769675079 packages/local-api/src/proof.ts
+// Vendored from sisyphuslabs/omo-relay-daemon@dbc3ff7841c93b901476842f242d4bc9fb711604 packages/local-api/src/proof.ts
 import { createHmac, randomBytes, timingSafeEqual } from "node:crypto";
 import { fromBase64url, toBase64url } from "./bytes-encoding.ts";
 import { LocalApiError } from "./errors.ts";

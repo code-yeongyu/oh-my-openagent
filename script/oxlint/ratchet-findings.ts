@@ -15,7 +15,7 @@ export const findings = (source: string, code: string): { readonly message: stri
     const file = join(dir, "fixture.test.ts")
     writeFileSync(file, source)
     const result = Bun.spawnSync(
-      [join(root, "node_modules/.bin/oxlint"), "-c", "script/lint-ratchet.oxlintrc.json", "-f", "json", file],
+      [process.execPath, "lint", "--no-script", "-c", "script/lint-ratchet.oxlintrc.json", "-f", "json", file],
       { cwd: root },
     )
     expect([0, 1]).toContain(result.exitCode)

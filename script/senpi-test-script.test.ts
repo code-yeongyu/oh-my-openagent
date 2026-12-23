@@ -8,7 +8,7 @@ import { tmpdir } from "node:os"
 import { dirname, join } from "node:path"
 import { runSenpiInstaller } from "../packages/omo-senpi/src/install/install-senpi"
 import { BUILD_NODES, selectBuildNodes } from "./build-nodes"
-import { runtimeArtifactPaths } from "../packages/omo-senpi/plugin/scripts/runtime-files.mjs"
+import { runtimeArtifactPaths, SDK_RUNTIME_STAMP } from "../packages/omo-senpi/plugin/scripts/runtime-files.mjs"
 
 const packageManifestPath = new URL("../package.json", import.meta.url)
 const ciWorkflowPath = new URL("../.github/workflows/ci.yml", import.meta.url)
@@ -55,6 +55,8 @@ describe("Senpi compatibility test script", () => {
     // source the task daemon has, so it must run before skill sync packages the payload.
     const launchSpecIndex = stageSteps.indexOf("node packages/omo-senpi/plugin/scripts/build-daemon-launch-spec.mjs")
     const syncSkillsIndex = stageSteps.indexOf("node packages/omo-senpi/plugin/scripts/sync-skills.mjs")
+    // #13232: the local launcher compares this stamp with the checkout, so it must follow the bundle build.
+    const extensionIndex = stageSteps.indexOf("node packages/omo-senpi/plugin/scripts/build-extension.mjs")
     const senpiNode = BUILD_NODES.find((node) => node.id === "senpi-plugin")
 
     // #then
@@ -65,6 +67,9 @@ describe("Senpi compatibility test script", () => {
     expect(launchSpecIndex, "the Senpi stage must generate the daemon launch spec").toBeGreaterThanOrEqual(0)
     expect(syncSkillsIndex, "the daemon launch spec must be generated before skill sync").toBeGreaterThan(
       launchSpecIndex,
+    )
+    expect(stageSteps[extensionIndex + 1], "the Senpi stage must stamp the bundles it just built").toBe(
+      "node packages/omo-senpi/plugin/scripts/build-stamp.mjs",
     )
     expect(senpiNode?.args, "the build orchestrator must generate Senpi plugin artifacts before publishing").toEqual([
       "run",
@@ -138,6 +143,7 @@ describe("Senpi compatibility test script", () => {
       await writeFile(join(pluginRoot, "extensions", "omo-session-history.js"), "export {}\n")
       await writeFile(join(pluginRoot, "extensions", "omo-recall-store.js"), "export {}\n")
       await writeFile(join(pluginRoot, "extensions", "omo-device-service.js"), "export {}\n")
+      await writeFile(join(pluginRoot, "extensions", "omo-claude-code.js"), "export {}\n")
       await writeFile(join(pluginRoot, "extensions", "omo-telemetry-posthog.js"), "export {}\n")
       await writeFile(join(pluginRoot, "extensions", "omo-telemetry-otlp.js"), "export {}\n")
       await writeFile(join(pluginRoot, "extensions", "omo-memory-sync.js"), "export {}\n")
@@ -159,6 +165,10 @@ describe("Senpi compatibility test script", () => {
         await mkdir(dirname(join(pluginRoot, artifact)), { recursive: true })
         await writeFile(join(pluginRoot, artifact), "export {}\n")
       }
+      // The shared chunks are the ones the build's stamp.json lists (#15857); the installer requires each.
+      const chunk = "chunk-fixture0-AAAAAAAAAAAAAAAA.js"
+      await writeFile(join(pluginRoot, SDK_RUNTIME_STAMP), `${JSON.stringify({ stamp: "fixture", chunks: [chunk] })}\n`)
+      await writeFile(join(pluginRoot, "runtime", "omo-sdk", chunk), "export {}\n")
       await mkdir(join(pluginRoot, "runtime", "thread-sdk"), { recursive: true })
       await writeFile(join(pluginRoot, "runtime", "thread-sdk", "sdk.js"), "export {}\n")
       await writeFile(join(pluginRoot, "extensions", "reflection-persona.md"), "# reflection persona fixture\n")
@@ -220,6 +230,8 @@ describe("Senpi compatibility test script", () => {
       const result = await runSenpiInstaller({
         repoRoot: tempRoot,
         agentDir,
+        // The launcher lands under this home; without it the install would write the real one (#13253).
+        homeDir: join(tempRoot, "home"),
         pluginPath: pluginRoot,
         runCommand: async (command, args) => {
           commands.push([command, ...args].join(" "))
@@ -273,10 +285,12 @@ describe("Senpi compatibility test script", () => {
     const linuxTests = sliceWorkflowSection(workflow, "  senpi-tests-linux:", "  linux-senpi-status:")
     const linuxStatus = sliceWorkflowSection(workflow, "  linux-senpi-status:", "  save-shard-timings:")
     const posixScript = readFileSync(new URL("../.github/scripts/ci-senpi-posix.sh", import.meta.url), "utf8")
-    const needsReferences = workflow.match(/needs: \[[^\]]*windows-senpi-status[^\]]*\]/g) ?? []
+    // Every downstream job that gates on the Linux senpi status gates on the Windows one too (the release-only
+    // auto-commit-schema job is gone since #13256, so the count of such lists is not the contract).
+    const linuxGated = workflow.match(/needs: \[[^\]]*linux-senpi-status[^\]]*\]/g) ?? []
 
     // #then
-    expect(senpiJob).toContain("runs-on: windows-latest")
+    expect(senpiJob).toContain("runs-on: ${{ needs.ci-mode.outputs.windows_runner }}")
     expect(senpiJob).toContain("part: [one, two, three]")
     expect(linuxStatus).toContain(
       "name: senpi-compatibility\n    needs: [ci-mode, senpi-bundle-check, senpi-eq, senpi-tests-linux]",
@@ -285,7 +299,7 @@ describe("Senpi compatibility test script", () => {
     expect(linuxTests).toContain("part: [one, two]")
     expect(linuxTests).toContain('bash .github/scripts/ci-senpi-posix.sh "${{ matrix.part }}"')
     expect(senpiJob).toContain('node-version: "24"')
-    expect(senpiJob).toContain('bun-version: "1.4.4"')
+    expect(senpiJob).toContain('bun-version: "1.5.0"')
     expect(senpiJob).toContain("bun run build:senpi-plugin")
     expect(senpiJob).toContain("npm pack --pack-destination")
     expect(senpiJob).toContain("npm --prefix packages/lsp-daemon test -- test/daemon-roundtrip.test.ts")
@@ -307,9 +321,10 @@ describe("Senpi compatibility test script", () => {
       )
     }
     expect(senpiJob).not.toContain("senpi install")
+    expect(linuxGated.length, "a downstream job must gate on the senpi-compatibility statuses").toBeGreaterThan(0)
     expect(
-      needsReferences.length,
-      "the Windows senpi-compatibility status must be included in both downstream needs lists",
-    ).toBeGreaterThanOrEqual(2)
+      linuxGated.filter((needs) => !needs.includes("windows-senpi-status")),
+      "the Windows senpi-compatibility status must be in every needs list that has the Linux one",
+    ).toEqual([])
   })
 })

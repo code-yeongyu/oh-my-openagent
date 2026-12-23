@@ -1,4 +1,5 @@
 import type { AgentSessionEvent, SessionEntry } from "@code-yeongyu/senpi"
+import type { ChildScopedModel } from "../child-model-scope"
 import type { RunnerOutcome } from "./in-process/child-handle"
 import type { ChildExtensionListener } from "./child-extension-events"
 import type { EffectiveModel } from "./pinned-model-equivalence"
@@ -66,6 +67,12 @@ export type RpcRunnerSpec = RpcPersona & {
   readonly depth?: number
   readonly parent_session_id?: string
   readonly root_session_id?: string
+  // omo.json task.allowedProviders is set (omo#10378): the child's provider gate keys on its spawn ancestry, so a
+  // launch whose engine would drop it (or that has no parent to record) is refused instead of started.
+  readonly requireAncestry?: true
+  // The model scope the child must hold under task.allowedProviders (never empty; see childModelScope). Applied with
+  // `set_scoped_models` before the first prompt, so the child's selectors and completion() tiers stay on the list.
+  readonly scopedModels?: readonly ChildScopedModel[]
   // The delegating turn's W3C traceparent, read back the same two ways (per-child env or daemon session
   // context) so the child's turn spans continue the parent's trace.
   readonly traceparent?: string
@@ -120,6 +127,8 @@ export type RunnerErrorFacts = {
 
 export type TerminateOptions = {
   readonly sigkillDelayMs?: number
+  /** A parked child hands its session to another process. Give it a chance to finish its last write. */
+  readonly park?: boolean
 }
 
 export type RpcTerminalAssistantMessage = {

@@ -71,7 +71,7 @@ export async function closeLocated(
       ...(value.successor === undefined ? {} : { successor: value.successor }),
     })
   }
-  if (located.kind === "not_live") {
+  if (located.kind === "ended") {
     const before = sessions === undefined ? undefined : retirementHere(sessions, located.thread_id)
     // A repeat close asks the engine again (an engine that missed the first close retires it now); a thread another
     // device holds goes to that device below, whose own answer says whether it was already retired there.
@@ -91,7 +91,7 @@ export async function closeLocated(
       ...controlIdentity(located),
       dropped_deliveries: [...(held as readonly string[])],
     }
-    if (sessions === undefined) return { ...answer, closed: false, reason: "not_live" }
+    if (sessions === undefined) return { ...answer, closed: false, reason: "already_closed" }
     if (located.row !== undefined && holder !== undefined) {
       const device = located.row.device
       const onHolder = await holder.retire(device, located.row.durable_id ?? located.thread_id)
@@ -131,5 +131,7 @@ export async function closeLocated(
   }
   if (located.row === undefined && "closed" in closed && closed.closed)
     return { ...closed, ...(await engineRetired(located.control.thread_id)) }
-  return "reason" in closed && closed.reason === "not_live" ? { ...closed, closed: true, reason: "retired" } : closed
+  return "reason" in closed && closed.reason === "already_closed"
+    ? { ...closed, closed: true, reason: "retired" }
+    : closed
 }

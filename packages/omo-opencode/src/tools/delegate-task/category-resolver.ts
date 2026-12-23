@@ -26,8 +26,8 @@ function getConfiguredModel(entry: string | { model: string } | undefined): stri
 }
 
 export async function resolveCategoryExecution(
-  args: DelegateTaskArgs,
-  executorCtx: ExecutorContext,
+  args: DelegateTaskArgs | { category: string },
+  executorCtx: ExecutorContext | Partial<Pick<ExecutorContext, "client" | "userCategories" | "sisyphusJuniorModel">>,
   inheritedModel: string | undefined,
   systemDefaultModel: string | undefined,
 ): Promise<CategoryResolutionResult> {
@@ -108,7 +108,7 @@ Available categories: ${allCategoryNames}`)
     return categoryResolutionError(`Unknown category: "${categoryName}". Available: ${allCategoryNames}`)
   }
 
-  const requirement = CATEGORY_MODEL_REQUIREMENTS[args.category!]
+  const requirement = CATEGORY_MODEL_REQUIREMENTS[categoryName]
   const hasCanonicalModels = resolved.config.models !== undefined
   const canonicalPrimaryEntry = resolved.config.models?.[0]
   const configuredPrimaryModel = getConfiguredModel(canonicalPrimaryEntry)
@@ -124,7 +124,7 @@ Available categories: ${allCategoryNames}`)
   let matchedFallback = false
 
   const overrideModel = sisyphusJuniorModel
-  const explicitCategoryModel = hasCanonicalModels ? configuredPrimaryModel : userCategories?.[args.category!]?.model
+  const explicitCategoryModel = hasCanonicalModels ? configuredPrimaryModel : userCategories?.[categoryName]?.model
 
   if (!requirement) {
     // Precedence: explicit category model > sisyphus-junior default > category resolved model
@@ -137,7 +137,7 @@ Available categories: ${allCategoryNames}`)
           ? { model: actualModel, type: "user-defined", source: "override" }
           : { model: actualModel, type: "system-default", source: "system-default" }
       const parsedModel = parseModelString(actualModel)
-      const variantToUse = userCategories?.[args.category!]?.variant ?? resolved.config.variant
+      const variantToUse = userCategories?.[categoryName]?.variant ?? resolved.config.variant
       categoryModel = parsedModel
         ? applyCategoryParams({ ...parsedModel, variant: variantToUse ?? parsedModel.variant }, resolved.config)
         : undefined
@@ -170,7 +170,7 @@ Available categories: ${allCategoryNames}`)
       if (userModelOverride) {
         actualModel = userModelOverride
         const parsedModel = parseModelString(userModelOverride)
-        const variantToUse = userCategories?.[args.category!]?.variant ?? resolved.config.variant
+        const variantToUse = userCategories?.[categoryName]?.variant ?? resolved.config.variant
         categoryModel = parsedModel
           ? applyCategoryParams({ ...parsedModel, variant: variantToUse ?? parsedModel.variant }, resolved.config)
           : undefined
@@ -206,7 +206,7 @@ Available categories: ${allCategoryNames}`)
       modelInfo = { model: actualModel, type, source }
 
       const parsedModel = parseModelString(actualModel)
-      const variantToUse = userCategories?.[args.category!]?.variant ?? resolvedVariant ?? resolved.config.variant
+      const variantToUse = userCategories?.[categoryName]?.variant ?? resolvedVariant ?? resolved.config.variant
       categoryModel = parsedModel
         ? applyCategoryParams({ ...parsedModel, variant: variantToUse ?? parsedModel.variant }, resolved.config)
         : undefined
@@ -218,10 +218,10 @@ Available categories: ${allCategoryNames}`)
     categoryModel = parsedModel ?? undefined
   }
   const categoryPromptAppend = resolveCategoryPromptAppendForModel(
-    args.category!,
+    categoryName,
     actualModel,
     resolved.promptAppend,
-    userCategories?.[args.category!]?.prompt_append,
+    userCategories?.[categoryName]?.prompt_append,
   )
 
   if (!categoryModel && !actualModel && !isModelResolutionSkipped) {
@@ -267,7 +267,7 @@ Available categories: ${categoryNames.join(", ")}`)
     categoryModel = applyFallbackEntrySettings({
       categoryModel,
       effectiveEntry,
-      variantOverride: userCategories?.[args.category!]?.variant,
+      variantOverride: userCategories?.[categoryName]?.variant,
     })
   }
 

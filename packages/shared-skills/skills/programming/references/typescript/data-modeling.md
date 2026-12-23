@@ -82,13 +82,13 @@ import { z } from "zod"
 
 const CreateUserSchema = z.object({
   name: z.string().min(1),
-  email: z.string().email(),
+  email: z.email(),
   age: z.number().int().min(0),
 })
 type CreateUser = z.infer<typeof CreateUserSchema>
 
 const UserResponseSchema = z.object({
-  id: z.string().uuid(),
+  id: z.uuid(),
   name: z.string(),
   email: z.string(),
 })
@@ -183,7 +183,7 @@ function processEmail(email: string): void {
 }
 
 // GOOD — parse into typed value at boundary
-const EmailSchema = z.string().email().brand("Email")
+const EmailSchema = z.email().brand("Email")
 type Email = z.infer<typeof EmailSchema>
 
 function sendWelcome(email: Email): void { ... }

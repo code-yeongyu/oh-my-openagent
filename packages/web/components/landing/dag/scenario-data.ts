@@ -26,14 +26,14 @@ export const NODE_SPECS: readonly DagNodeSpec[] = [
     id: "scope-check",
     label: "scope-check",
     category: "verification",
-    model: "Claude Opus 5",
+    model: "Claude Opus 5.6",
     dependsOn: ["plan-interview"],
   },
   {
     id: "claim-graph",
     label: "claim-graph",
     category: "analysis",
-    model: "Claude Opus 5",
+    model: "Claude Opus 5.6",
     dependsOn: ["source-sweep"],
   },
   {
@@ -60,7 +60,7 @@ export const NODE_SPECS: readonly DagNodeSpec[] = [
   {
     id: "report-draft",
     label: "report-draft",
-    category: "writing",
+    category: "unspecified-low",
     model: "Grok 4.6",
     dependsOn: ["claim-graph"],
   },

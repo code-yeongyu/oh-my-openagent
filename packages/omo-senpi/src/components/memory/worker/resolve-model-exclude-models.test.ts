@@ -18,15 +18,15 @@ const REGISTRY = {
 }
 
 describe("resolveReflectionModel with exclude_models", () => {
-  test("#given a user pin outside artistry's chain #when a memory child resolves #then the appended builtin rungs skip the excluded model", () => {
+  test("#given a user pin outside visual-engineering's chain #when a memory child resolves #then the appended builtin rungs skip the excluded model", () => {
     // given
     const config: OmoConfig = {
-      categories: { artistry: { model: "openai/gpt-6.1-sol" } },
+      categories: { "visual-engineering": { model: "openai/gpt-6.1-sol" } },
       exclude_models: ["claude-fable-*"],
     }
 
     // when
-    const result = resolveReflectionModel("artistry", config, REGISTRY)
+    const result = resolveReflectionModel("visual-engineering", config, REGISTRY)
 
     // then
     if (result.kind !== "resolved") throw new Error(`expected resolved, got ${result.kind}`)

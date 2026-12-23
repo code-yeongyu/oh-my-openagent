@@ -30,7 +30,7 @@ Safety and failure handling:
 
 The root schema accepts an optional `$schema` string key (`packages/omo-config-core/src/schema/config.ts`, on both `OmoConfigSchema` and `OmoConfigLayerSchema`); both the per-layer parse (`OmoConfigLayerSchema.safeParse`) and the final merged parse (`OmoConfigSchema.safeParse` in `packages/omo-config-core/src/loader/loader.ts`) carry it through and otherwise ignore it, so an editor pointer is safe to add.
 
-A generated JSON schema artifact ships at `assets/omo.schema.json`, produced from `OmoConfigSchema` by the root `build:omo-schema` script (`script/build-omo-schema.ts`, `script/build-omo-schema-document.ts`); run `bun run build:omo-schema` to regenerate it. Point your editor at the raw dev-branch URL:
+A generated JSON schema artifact ships at `assets/omo.schema.json`, produced from `OmoConfigSchema` by `script/build-omo-schema-document.ts`. Only the release writes it: each release regenerates and commits it, and a pull request never changes it. `bun run build:omo-schema` writes a local copy to `dist/omo.schema.json`. Point your editor at the raw dev-branch URL; the file at that URL describes the last release, not the tip of `dev`:
 
 ```
 https://raw.githubusercontent.com/code-yeongyu/oh-my-openagent/dev/assets/omo.schema.json
@@ -64,7 +64,7 @@ No default profiles ship. A profile exists only when you write one under `profil
 {
   "$schema": "https://raw.githubusercontent.com/code-yeongyu/oh-my-openagent/dev/assets/omo.schema.json",
   "categories": {
-    "deep-low": {
+    "deep": {
       "description": "Deep analysis",
       "model": "anthropic/claude",
       "reasoning": "high"
@@ -114,6 +114,7 @@ No default profiles ship. A profile exists only when you write one under `profil
   "exclude_models": [], // models no category, agent, profile or task pin may run, unioned across layers (Native harness)
   "keyword_detector": {}, // which prompt keywords switch on a mode (OpenCode and Native harnesses)
   "github_cli_reminder": { "enabled": true }, // remind agents that run `gh` to use the github skill (Native harness), on by default
+  "evidence": { "retention_days": 30 }, // delete `.omo/evidence/` folders older than this at session start; 0 = keep (Native and Codex)
   "[opencode]": {},     // OpenCode plugin config, freeform (see configuration.md)
   "[native]": {},       // OmO Native-only overrides, typed base keys
   "[codex]": {},        // Codex-only overrides, typed base keys
@@ -197,6 +198,17 @@ When an agent runs the `gh` CLI (a `bash` command or an eval cell's shell string
 // ~/.omo/omo.jsonc
 {
   "github_cli_reminder": { "enabled": false }
+}
+```
+
+### `evidence` (Native and Codex harnesses)
+
+QA evidence the agents capture lands under the project's `.omo/evidence/` (gitignored, never committed). At session start, a folder there whose newest file is older than `retention_days` days (default `30`) is deleted. Every top-level folder ages on its own, and so does each ulw-loop session folder under `.omo/evidence/ulw/`. Each removal is logged: OmO Native writes it to the extension log, the Codex edition to the SessionStart hook's stderr. Set `retention_days` to `0` to keep everything. The sweep only touches the current project's `.omo/evidence/`. It never follows a symlink: when `.omo` or `.omo/evidence` is a symlink nothing is swept, and a symlink inside a folder is removed as a link while its target stays. A session started in your home directory (or in a directory that contains it, such as `/`) sweeps nothing, because `~/.omo` is the OmO home, not a project. When a config file cannot be read or parsed, or a value in it is invalid, the sweep is skipped and the error is logged in the same place as removals; only a config that leaves `retention_days` unset gets the default.
+
+```jsonc
+// <project>/.omo/omo.jsonc
+{
+  "evidence": { "retention_days": 0 }
 }
 ```
 
@@ -415,11 +427,11 @@ A record of short name to catalog entry (`schema/model-catalog.ts`). The canonic
 ```jsonc
 {
   "models": {
-    "opus": { "model": "anthropic/claude-opus-5-5", "reasoning": "max" },
+    "opus": { "model": "anthropic/claude-opus-5-6", "reasoning": "max" },
     "fast": { "model": "anthropic/claude-haiku-5-5" }
   },
   "categories": {
-    "deep-low": { "model": "opus" },          // resolves to anthropic/claude-opus-5-5 at reasoning max
+    "deep": { "model": "opus" },          // resolves to anthropic/claude-opus-5-6 at reasoning max
     "quick": { "model": "fast", "reasoning": "high" } // site tuning wins over the entry
   }
 }
@@ -434,7 +446,7 @@ A model profile is a named, ordered model chain you pick by lane (Daily / Obsess
 | Key | Type | Notes |
 |-----|------|-------|
 | `model_profiles` | record<string, `{ display_name?: string; caution?: string; family?: "daily" \| "geeky"; tier?: "normal" \| "heavy"; models?: model entries }`> | Named chains. `models` entries are the same shape as a category chain: a bare string (`provider/model`, a bare model id, either with an optional `:level` reasoning suffix) or `{ model, reasoning?, ... }`. Fields are optional; the object is strict. `family` / `tier` are metadata only. |
-| `model_profile` | string | Which chain drives the main session model. Either a lane id (`daily-normal`) or a literal `provider/model` (`anthropic/claude-opus-5-5`). A value containing `/` is a pin, so the pin and the profile share one key. |
+| `model_profile` | string | Which chain drives the main session model. Either a lane id (`daily-normal`) or a literal `provider/model` (`anthropic/claude-opus-5-6`). A value containing `/` is a pin, so the pin and the profile share one key. |
 
 This is not the `profiles` key. `profiles.<name>` is a config-layer overlay activated by `OMO_PROFILE` (see [Profile activation](#profile-activation)): it changes which configuration is loaded. `model_profiles` and `model_profile` are ordinary base keys inside that configuration: they change which model the main session starts on. A `profiles.<name>` layer may set `model_profile` like any other key, which is the one way the two meet.
 
@@ -442,10 +454,10 @@ Four builtin lanes ship (`packages/omo-senpi/src/components/model-profile/builti
 
 | Id | Display name | Chain |
 |----|--------------|-------|
-| `daily-normal` | Daily · Normal | `claude-opus-5-5` (medium) -> `claude-fable-5-2` (medium) -> `kimi-k3.1-pro` (max) |
-| `daily-heavy` | Daily · Heavy | `claude-fable-5-2` (high) -> `claude-fable-5-1` (xhigh) |
-| `geeky-normal` | Obsessive · Normal | `gpt-6.2-astra` (medium, ChatGPT subscription/API/OpenCode), then `gpt-6.2-sol-fast` and `gpt-6.2-sol` (medium, ChatGPT subscription/API), then `gpt-6.1-sol-fast` (medium, ChatGPT subscription/API), then `gpt-6.1-sol` (medium, ChatGPT subscription/API), then `gpt-5.6-sol` (medium, ChatGPT subscription/API/Copilot/OpenCode) |
-| `geeky-heavy` | Obsessive · Heavy | `gpt-6.2-astra` (high), no other rung |
+| `daily-normal` | Daily · Normal | `claude-opus-5-6` (medium) -> `claude-fable-5-2` (medium) -> `kimi-k3.1-pro` (max) |
+| `daily-heavy` | Daily · Heavy | `claude-opus-5-6` (xhigh) -> `claude-fable-5-2` (high) -> `claude-fable-5-1` (xhigh) |
+| `geeky-normal` | Obsessive · Normal | `gpt-6.3-astra` (medium, ChatGPT subscription/API/OpenCode), then `gpt-6.2-astra` (medium, same providers, for a registry without 6.3), then `gpt-6.2-sol-fast` and `gpt-6.2-sol` (medium, ChatGPT subscription/API), then `gpt-6.1-sol-fast` (medium, ChatGPT subscription/API), then `gpt-6.1-sol` (medium, ChatGPT subscription/API), then `gpt-5.6-sol` (medium, ChatGPT subscription/API/Copilot/OpenCode) |
+| `geeky-heavy` | Obsessive · Heavy | `gpt-6.3-astra` (high), then `gpt-6.2-astra` (high) for a registry without 6.3 |
 
 GPT profiles use the same provider coverage as the corresponding task lanes:
 ChatGPT subscription takes priority over the `openai` API/proxy lane. A user
@@ -455,9 +467,9 @@ next user-listed candidate, while a bare model id may match any provider.
 
 What happens at session start (`packages/omo-senpi/src/components/model-profile/index.ts`, `resolve.ts`) in OmO Desktop and headless sessions. The interactive TUI does not apply `model_profile` yet; it keeps the model it started with.
 
-- `model_profile` unset: Daily · Normal is applied on a fresh session. When none of its rungs resolves on the connected providers, the first of Daily · Heavy, Obsessive · Normal and Obsessive · Heavy that does is applied instead (a ChatGPT-only setup starts on Obsessive · Normal); when none resolves, the notice names Daily · Normal and the current model stays. The apply is not written back to config. Builtin rungs are served only by their ranked providers, so a gateway aggregator's copy of a model (for example OpenGateway's `anthropic/claude-opus-5-5`) is never picked. A saved `model_profile: "recommended"` (retired) starts this same default with one log line and is never reported as unknown, unless your own `model_profiles` defines `recommended`.
+- `model_profile` unset: Daily · Normal is applied on a fresh session. When none of its rungs resolves on the connected providers, the first of Daily · Heavy, Obsessive · Normal and Obsessive · Heavy that does is applied instead (a ChatGPT-only setup starts on Obsessive · Normal); when none resolves, the notice names Daily · Normal and the current model stays. The apply is not written back to config. Builtin rungs are served only by their ranked providers, so a gateway aggregator's copy of a model (for example OpenGateway's `anthropic/claude-opus-5-6`) is never picked. A saved `model_profile: "recommended"` (retired) starts this same default with one log line and is never reported as unknown, unless your own `model_profiles` defines `recommended`.
 - A literal `provider/model`: that exact model is looked up in the live registry and applied.
-- A profile id: the builtin table is overlaid with `model_profiles`, and the first rung the live registry can serve is applied. The notice names the lane, the pick, and the thinking level, for example `OmO Native: model profile "daily-normal" (Daily · Normal) selected anthropic-subscription/claude-opus-5-5 medium; mid-session fallback follows senpi's retry chains`.
+- A profile id: the builtin table is overlaid with `model_profiles`, and the first rung the live registry can serve is applied. The notice names the lane, the pick, and the thinking level, for example `OmO Native: model profile "daily-normal" (Daily · Normal) selected anthropic-subscription/claude-opus-5-6 medium; mid-session fallback follows senpi's retry chains`.
 - A rung counts for a profile only when its first turn could use it, which is resolved at session start: the provider's stored credential (per account when the provider holds several and the engine may rotate them - a pinned account is the only one that counts; with `providers.<id>.credentials.rotation: false` in `models.json` or a runtime API key only the default credential counts) and then the model's own request configuration. A saved login that can no longer be refreshed is skipped with the whole provider; a model whose configured headers do not resolve is skipped alone, and its siblings stay eligible. The notice names each skipped provider or model and the recovery for the current surface (`re-authenticate <provider> in Provider authentication settings` on the desktop, `/login <provider>` in an interactive session for a headless run); the raw error is never shown, `details.authFailed` carries `{ provider, model, reason }` with `reason` one of `refresh`, `credentials`, `request`. Each attempted account costs one credential resolution, sequentially (a rejected refresh waits for the provider's exchange timeout). A literal `provider/model` is applied without this check.
 - No rung resolves: a notice lists the chain against this session's model registry and Senpi's default model stays. Absence from the registry is not reported as disconnected auth.
 - Unknown id: `model_profile "<name>" is not defined; known profiles: ...`. Retired ids (`capable`, `deep-work`, `simple-work`) take this path; there is no alias.
@@ -469,7 +481,7 @@ Override semantics: a `model_profiles.<name>` entry that matches a builtin repla
 ```jsonc
 {
   "models": {
-    "opus": { "model": "anthropic/claude-opus-5-5", "reasoning": "max" }
+    "opus": { "model": "anthropic/claude-opus-5-6", "reasoning": "max" }
   },
   "model_profiles": {
     "office": {
@@ -477,7 +489,7 @@ Override semantics: a `model_profiles.<name>` entry that matches a builtin repla
       "models": ["opus", "openai/gpt-5.6-sol:medium"] // catalog alias, then a literal with a reasoning suffix
     }
   },
-  "model_profile": "office" // or "daily-normal", or a pin such as "anthropic/claude-opus-5-5"
+  "model_profile": "office" // or "daily-normal", or a pin such as "anthropic/claude-opus-5-6"
 }
 ```
 
@@ -496,7 +508,7 @@ How clients draw the four builtin lanes as a 2x2 pad (OmO Desktop's Profile pad 
 {
   "model_pad": { "labels": { "daily": "Claude", "geeky": "GPT" } },
   "model_profiles": {
-    "daily-normal": { "display_name": "Claude Normal", "models": [{ "model": "anthropic-subscription/claude-opus-5-5", "reasoning": "medium" }] }
+    "daily-normal": { "display_name": "Claude Normal", "models": [{ "model": "anthropic-subscription/claude-opus-5-6", "reasoning": "medium" }] }
   }
 }
 ```
@@ -566,14 +578,13 @@ These are the only deprecated keys the strict agent schema accepts. `textVerbosi
 
 #### Codex managed agent roles
 
-In the Codex edition, `[codex].agents.<role>` (and `profiles.<P>.[codex].agents.<role>`) sets the model of a LazyCodex-managed agent role such as `explorer`, `librarian`, `plan`, `metis`, `momus`, or `lazycodex-worker-medium`. Every install and marketplace bootstrap writes `model` and `reasoning` into `$CODEX_HOME/agents/<role>.toml` (`reasoning` becomes `model_reasoning_effort`; `off` becomes `none`, `auto` keeps the bundled effort; a `gpt-6-luna:low` suffix is split the same way). Only the `[codex]` block counts: shared base `agents` hold OpenCode model ids and never reach Codex. Removing an entry returns the role to the bundled default on the next sync, and a role name LazyCodex does not manage produces a warning.
+In the Codex edition, `[codex].agents.<role>` (and `profiles.<P>.[codex].agents.<role>`) sets the model of a LazyCodex-managed agent role such as `explorer`, `plan`, `metis`, `momus`, or `lazycodex-worker-medium`. Every install and marketplace bootstrap writes `model` and `reasoning` into `$CODEX_HOME/agents/<role>.toml` (`reasoning` becomes `model_reasoning_effort`; `off` becomes `none`, `auto` keeps the bundled effort; a `gpt-6-luna:low` suffix is split the same way). Only the `[codex]` block counts: shared base `agents` hold OpenCode model ids and never reach Codex. Removing an entry returns the role to the bundled default on the next sync, and a role name LazyCodex does not manage produces a warning.
 
 ```jsonc
 {
   "[codex]": {
     "agents": {
-      "explorer": { "model": "gpt-6-luna", "reasoning": "low" },
-      "librarian": { "model": "gpt-6-luna" }
+      "explorer": { "model": "gpt-6-luna", "reasoning": "low" }
     }
   }
 }
@@ -581,18 +592,17 @@ In the Codex edition, `[codex].agents.<role>` (and `profiles.<P>.[codex].agents.
 
 #### Builtin agents
 
-The Senpi task engine ships four builtin curated agents: `explore` and `librarian` are always spawnable through the task tool with zero configuration, for example `task(subagent_type: "explore", ...)`, while `plan-consultant` and `plan-reviewer` are plan-gated: spawnable only after the user requests the `ulw-plan` workflow, a `.omo/plans/*.md` artifact was touched, and `ulw-execute` was never invoked. They are read-only research and review specialists; implementation and orchestration agents stay category-routed (architecture consults go through `task(category: "architect")`).
+The Senpi task engine ships three curated read-only agents. Use `task(subagent_type: "explore", ...)` for research without extra configuration. `plan-consultant` and `plan-reviewer` are plan-gated: spawnable only after the user requests the `ulw-plan` workflow, a `.omo/plans/*.md` artifact was touched, and `ulw-execute` was never invoked. Implementation and orchestration stay category-routed (architecture consults go through `task(category: "architect")`).
 
 > **Removed**: `agents.metis` / `agents.momus` and `subagent_type: "metis"|"momus"` no longer resolve to `plan-consultant` / `plan-reviewer`. The one-release alias window closed after 5.0.0-beta.51: a retired id is now an ordinary agent name, so a config key defines a custom agent and an undefined `subagent_type` fails as unknown. Rename them to the canonical ids. <!-- retired-name-allowed -->
 
 | Name | Purpose |
 |------|---------|
-| `explore` | Codebase search specialist. Answers "Where is X?", "Which file has Y?", "Find the code that does Z". Supports thoroughness levels from quick to very thorough. |
-| `librarian` | Remote codebase and documentation research: searches open-source repositories, retrieves official documentation, and finds implementation examples via the GitHub CLI and direct documentation retrieval. |
+| `explore` | Traces local code and checks library behavior against version-matched docs and upstream sources. Cites file paths and lines, primary web sources or commit-pinned GitHub links. |
 | `plan-consultant` | Pre-planning consultant that analyzes requests to surface hidden intentions, ambiguities, and AI failure points. |
 | `plan-reviewer` | Expert reviewer that evaluates work plans against clarity, verifiability, and completeness standards. |
 
-Each builtin carries its own persona prompt, a read-only tool policy, and a per-agent model fallback chain, and is pinned to `execution_mode: "in-process"`. The nine-name allowlist includes a curated `bash` override, but it is not Senpi's general shell: it directly runs only validated read-only `gh` queries and HTTPS `curl` retrievals, with no shell parsing, redirects, output files, uploads, request bodies, or mutating HTTP methods. Direct `edit`, `write`, and mutating LSP tools are excluded.
+Each builtin carries its own prompt, a read-only tool policy, and a per-agent model fallback chain, and is pinned to `execution_mode: "in-process"`. The allowlist includes a curated `bash` override, but it is not Senpi's general shell: it directly runs only validated read-only `gh` queries and HTTPS `curl` retrievals, with no shell parsing, redirects, output files, uploads, request bodies, or mutating HTTP methods. Direct `edit`, `write`, and mutating LSP tools are excluded.
 
 Overriding a builtin. An `agents.<name>` entry matching a builtin overlays the builtin definition field by field: only the fields you set replace the builtin values, and every unset field keeps the builtin default. Names that do not match a builtin are appended as user-defined agents. To pin `explore` to a different model while keeping its builtin prompt and tool policy:
 
@@ -630,7 +640,7 @@ Task engine settings. The whole object is optional, but `provider_concurrency`, 
 
 OpenGateway has a built-in unlimited provider concurrency default, so it does not inherit `default_concurrency`. Explicit `model_concurrency` and `provider_concurrency` settings still take precedence. OpenGateway tasks still consume slots under `global_concurrency`.
 
-`default_execution_mode: "auto"` (the default) defers the in-process/process choice to the session's own engine host: children run as sessions of that host when the platform is not Windows, `process_runner` is `host`, and the ensured host advertises `session_context` + `generation_handoff`; otherwise they run in-process. The decision is made ONCE per parent session, so a child's mode never changes because the host died later, and an explicit `in-process`/`process` always wins over it. Curated read-only agents (`explore`, `librarian`, `plan-consultant`, `plan-reviewer`) stay in-process regardless. `process_runner: "child-process"` keeps every process child in its own OS process (the only behaviour on Windows), `host_engine_policy` decides whether a daemon running a different engine build is handed over (`upgrade`) or left alone while children run as their own processes (`fallback`), and `host_idle_exit_ms` overrides the idle lifetime of a daemon this client starts. There is no socket key: each session's host socket is derived from the session (`<agentDir>/rpc/shards/p-<key>.sock`, or under `OMO_RPC_SHARD_ROOT`), and `rpc.sock` stays the operator endpoint; see [omo daemon](./omo-daemon.md).
+`default_execution_mode: "auto"` (the default) defers the in-process/process choice to the session's own engine host: children run as sessions of that host when the platform is not Windows, `process_runner` is `host`, and the ensured host advertises `session_context` and either `handoff_admission` or the older `generation_handoff`; otherwise they run in-process. The decision is made ONCE per parent session, so a child's mode never changes because the host died later, and an explicit `in-process`/`process` always wins over it. Curated read-only agents (`explore`, `plan-consultant`, `plan-reviewer`) stay in-process regardless. `process_runner: "child-process"` keeps every process child in its own OS process (the only behaviour on Windows), `host_engine_policy` decides whether a daemon running a different engine build is handed over (`upgrade`) or left alone while children run as their own processes (`fallback`), and `host_idle_exit_ms` overrides the idle lifetime of a daemon this client starts. There is no socket key: each session's host socket is derived from the session (`<agentDir>/rpc/shards/p-<key>.sock`, or under `OMO_RPC_SHARD_ROOT`), and `rpc.sock` stays the operator endpoint; see [omo daemon](./omo-daemon.md).
 
 | Field | Type | Default |
 |-------|------|---------|
@@ -643,6 +653,7 @@ OpenGateway has a built-in unlimited provider concurrency default, so it does no
 | `model_concurrency` | record<string, non-negative int (0 = unlimited)> | unset |
 | `global_concurrency` | non-negative int (0 = unlimited) | effective default `max(8, availableParallelism() * 2)` |
 | `max_depth` | int >= 0 | `1` |
+| `allowedProviders` | string[] of provider ids | unset (every provider); see [`task.allowedProviders`](#taskallowedproviders) |
 | `residency_max_children` | non-negative int or `"unlimited"` (0 = unlimited) | `"unlimited"`: a parent keeps every child it started. Set a number to cap how many children one parent session keeps resident; at the cap the oldest finished idle child is evicted, and a spawn is refused only when every resident is still running. |
 | `ttl_ms` | positive int | `86400000` (24h) |
 | `state_dir` | string | unset (runtime uses `<agent dir>/projects/<folder>-<path hash>/senpi-task`) |
@@ -662,6 +673,27 @@ OpenGateway has a built-in unlimited provider concurrency default, so it does no
 `global_concurrency` caps how many tasks run at once per senpi process, across all model and provider lanes combined. It applies only to the senpi engine; OpenCode `background_task` is unaffected (parity is a follow-up). The cap is per process, not cross-process or machine-wide: two senpi processes each get their own budget. A task spills to a later entry in its fallback chain whenever admission cannot seat it in the preferred model's lane — the per-model/provider/default lane limit is reached or its queue is occupied (the common case), or this global cap is full — even though the preferred model never failed. That later entry can be a DIFFERENT provider, with different pricing and different data handling. If that matters to you, remove cross-provider entries from your fallback chains or use single-model chains. No new storage or telemetry is introduced by this setting.
 
 `state_dir` defaults to `<agent dir>/projects/<folder>-<path hash>/senpi-task` when unset, so task state never lands in the project's `git status`; a project that already has a `.omo/senpi-task` directory from an earlier release keeps using it (`packages/senpi-task/src/store/project-state-directory.ts`). Completion delivery is not configurable: every child completion is batched with any other ready notifications and steered into the parent's running turn at the next tool-call boundary; see the completion routing table in [`packages/senpi-task/AGENTS.md`](../../packages/senpi-task/AGENTS.md).
+
+
+#### `task.allowedProviders`
+
+An opt-in, fail-closed allowlist of the providers a delegated child may run on, in both editions (the Native task tool and the OpenCode `task` / `call_omo_agent` tools). Unset keeps today's behavior. When it is set, a child may run only on a model whose provider is listed. The provider is the text before the first `/`, so `opengateway/deepseek/deepseek-v4-pro` routes to `opengateway`, not `deepseek`.
+
+- A category or agent chain skips an unlisted provider the way it skips one without a login, and runs on the first listed model.
+- An explicit model (a pin on its own or on a subagent), a chain with no listed model, and a child with no resolved model at all are refused. A child with no model would ride an inherited or default route that cannot be proven. The error names the provider, the model and this setting.
+- Fallback chains keep only listed providers: the planned chain, a respawned or resumed child's recorded chain, process children, and the OpenCode runtime fallback of a delegated child. A respawned or resumed child whose recorded model is unlisted is refused.
+- Layers only narrow it: the effective list is the intersection of every layer, `[harness]` block and profile that sets it, so a project file cannot add a provider the user file leaves out. A value that is not a list of provider ids allows no provider until it is fixed, and is reported as a validation diagnostic. An empty list allows none. A malformed value saved during a session applies at once: the session keeps the stricter of the list it had and the one just saved.
+- Process children are checked at launch as well: a launch whose model is unlisted is refused, and a DAG node that would run as its own process (`task.process_runner: "child-process"`, or Windows) is refused while the list is set, because that process loads no omo extension to hold its requests to the list.
+- The one exception to fail-closed: a config file that cannot be read when the session starts is not loaded, so a list in it is not enforced in either edition until the file is readable and the session restarts.
+
+When a Native task starts, its result carries `route`: the provider, the model, the reasoning effort, and the `gateway`, which is the host of that provider's endpoint when the registry knows it.
+
+```jsonc
+// ~/.omo/omo.jsonc
+{
+  "task": { "allowedProviders": ["opencodex"] }
+}
+```
 
 ### `teams`
 
@@ -692,7 +724,7 @@ A record of profile name to a partial view (`schema/config.ts` `OmoConfigProfile
   "profiles": {
     "kimi": {
       "categories": {
-        "deep-low": { "model": "kimi-for-coding/kimi-k3" }
+        "deep": { "model": "kimi-for-coding/kimi-k3" }
       },
       "[native]": {
         "agents": {
@@ -736,9 +768,9 @@ The migration engine rewrites the persisted config in place, and doctor reports 
     "wait": { "default_ms": 90000 }
   },
   "categories": {
-    "deep-low": {
+    "deep": {
       "models": [
-        { "model": "anthropic/claude-opus-5-5", "reasoning": "high" },
+        { "model": "anthropic/claude-opus-5-6", "reasoning": "high" },
         "anthropic/claude-sonnet-4-5"
       ]
     }
@@ -754,7 +786,7 @@ The migration engine rewrites the persisted config in place, and doctor reports 
     "reviewers": {
       "leadAgentId": "lead",
       "members": [
-        { "kind": "category", "name": "quick", "category": "deep-low", "prompt": "Review the diff." }
+        { "kind": "category", "name": "quick", "category": "deep", "prompt": "Review the diff." }
       ]
     }
   }

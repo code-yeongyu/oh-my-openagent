@@ -42,7 +42,7 @@ export function unmanagedAgentOverrideWarnings(
 }
 
 // Only the [codex] block may steer Codex roles: shared base `agents` carry OpenCode model ids
-// (librarian/metis/momus share names) that would break a Codex agent TOML.
+// (metis/momus share names) that would break a Codex agent TOML.
 function readAgentOverrides(result: LoadOmoConfigResult): {
   readonly agentOverrides: ReadonlyMap<string, CodexAgentOverride>
   readonly warnings: readonly string[]

@@ -120,7 +120,7 @@ function gitIn(cwd: string, env: Readonly<Record<string, string | undefined>>): 
       stdout: "pipe",
       stderr: "pipe",
     })
-    if (!allowedExitCodes.includes(result.exitCode))
+    if (result.exitCode === null || !allowedExitCodes.includes(result.exitCode))
       throw new GuardInputError(`git ${args.join(" ")} failed (${result.exitCode}): ${result.stderr.toString().trim()}`)
     const lines = result.stdout.toString().split("\n")
     if (lines.at(-1) === "") lines.pop()

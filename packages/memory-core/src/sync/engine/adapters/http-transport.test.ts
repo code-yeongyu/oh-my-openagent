@@ -1,5 +1,6 @@
 import { afterEach, expect, test } from "bun:test"
 
+import { awaitWithinTestBudget } from "../../../../../../test-support/test-deadline"
 import {
   b64urlOfHex,
   createHttpTransport,
@@ -156,6 +157,24 @@ test("sync off, quota and an update requirement map to their own refusals; a 5xx
   await expect(a.reserve(3, sha256Hex(new Uint8Array(3)))).rejects.toMatchObject({ code: "entitlement_required" })
   server.failNext = 503
   await expect(a.pull(0, 500)).rejects.toMatchObject({ code: "unavailable", transient: true })
+})
+
+test("#given a batch appended after a pull #when a fresh stream opens #then it announces the missed head without another append", async () => {
+  const { a, b } = await pair()
+  expect((await b.pull(0, 500)).head).toBe(0)
+  expect(await pushOne(a, new TextEncoder().encode("between"), 0)).toEqual({ ok: true, seq: 1 })
+
+  const announced = Promise.withResolvers<number>()
+  const stop = b.subscribe({
+    onAdvanced: announced.resolve,
+    onConnected: () => undefined,
+    onStateChanged: () => undefined,
+  })
+  try {
+    expect(await awaitWithinTestBudget(announced.promise, "the head appended before the stream opened")).toBe(1)
+  } finally {
+    stop()
+  }
 })
 
 test("the event stream delivers sync.advanced heads and reports the connection", async () => {

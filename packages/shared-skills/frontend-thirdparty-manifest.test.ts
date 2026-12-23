@@ -46,10 +46,12 @@ describe("frontend third-party manifest partition", () => {
     }
   })
 
-  test("no ui-ux-db file is committed", () => {
-    // then the entire ui-ux-db tree is submodule-sourced, never committed
+  test("no ui-ux-db file is tracked or materialized", () => {
+    // then ui-ux-db has been removed completely
     const trackedUiUxDb = [...tracked].filter((relPath) => relPath.startsWith("references/ui-ux-db/"))
+    const manifestUiUxDb = thirdParty.filter((relPath) => relPath.startsWith("references/ui-ux-db/"))
     expect(trackedUiUxDb).toEqual([])
+    expect(manifestUiUxDb).toEqual([])
   })
 
   test("no designpowers vendor file is committed", () => {
@@ -60,16 +62,14 @@ describe("frontend third-party manifest partition", () => {
     expect(trackedDesignpowersVendor).toEqual([])
   })
 
-  test("third-party manifest covers design brand, taste-skill, ui-ux-db, and designpowers", () => {
+  test("third-party manifest covers design brand, taste-skill, and designpowers", () => {
     // given the manifest partition
     const designCount = thirdParty.filter((relPath) => relPath.startsWith("references/design/")).length
-    const uiUxDbCount = thirdParty.filter((relPath) => relPath.startsWith("references/ui-ux-db/")).length
     const designpowersCount = thirdParty.filter((relPath) =>
       relPath.startsWith("references/designpowers/vendor/"),
     ).length
-    // then each reference family is represented
-    expect(designCount).toBeGreaterThanOrEqual(81)
-    expect(uiUxDbCount).toBeGreaterThanOrEqual(28)
+    // then each reference family is represented (152 open-design + 2 taste-skill = 154)
+    expect(designCount).toBeGreaterThanOrEqual(154)
     expect(designpowersCount).toBeGreaterThanOrEqual(38)
   })
 })

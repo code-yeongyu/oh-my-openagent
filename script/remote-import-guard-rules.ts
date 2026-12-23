@@ -212,6 +212,9 @@ export const NON_LITERAL_IMPORT_OFFENDERS: Readonly<Record<string, number>> = {
   "packages/omo-senpi/src/components/onboarding/scan-runtime-loader.ts": 1,
   "packages/omo-senpi/src/components/side-panel/index.ts": 1,
   "packages/omo-senpi/src/components/thread/gateway/extension-registrations.ts": 1,
+  // The refusal and guidance templates load from the thread client sidecar each package ships (#15812), named by its
+  // import-map alias like omo-ai/sdk's config runtime above, so no bundle or module graph walks the sidecar through it.
+  "packages/omo-senpi/src/components/thread/refusal-texts.ts": 1,
   // A test fixture for the paged thread_read tests (#14053); it loads senpi's projector by a computed specifier.
   // A child-process test fixture for hand-browser-placement.test.ts; it imports the engine entry by path like permission-registry.test-fixture.ts.
   "packages/shared-skills/skills/browser/scripts/omowright.mjs": 1,

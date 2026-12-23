@@ -84,12 +84,33 @@ export const ThreadSendParams = Type.Object({
   all_scope: AllScope,
 })
 
+export const ThreadRetractParams = Type.Object({
+  thread: ThreadAddress,
+  turn_id: Type.String({
+    description: "The queued follow-up's turn id, as delivery.turn_id or tool.thread_read() lists it.",
+  }),
+  all_scope: AllScope,
+  idempotency_key: IdempotencyKey,
+})
+
 export const ThreadInterruptParams = Type.Object({
   thread: ThreadAddress,
   turn_id: Type.Optional(
     Type.String({
       description:
         "Running turn to stop, defaulting to the newest running turn; interrupting an idle thread returns success with interrupted false.",
+    }),
+  ),
+  all_scope: AllScope,
+  idempotency_key: IdempotencyKey,
+})
+
+export const ThreadRestartParams = Type.Object({
+  thread: ThreadAddress,
+  interrupt: Type.Optional(
+    Type.Boolean({
+      description:
+        "Stop a running turn first and restart then; without it a thread mid-turn is refused turn_active (reason busy) and nothing changes.",
     }),
   ),
   all_scope: AllScope,
@@ -188,6 +209,12 @@ export const ThreadRenameParams = Type.Object({
         'New account-wide alias for the thread; an alias another thread holds returns alias_taken naming the holder, and the old alias is freed. With no signed-in account it becomes the thread\'s local name instead (unless name is set) and the result carries alias_scope "local".',
     }),
   ),
+  move_alias: Type.Optional(
+    Type.Boolean({
+      description:
+        "With alias: take the alias from the thread that holds it now, in one step (no other thread can take it in between). The holder read first must still hold it, else alias_taken names the new holder.",
+    }),
+  ),
   all_scope: AllScope,
   idempotency_key: IdempotencyKey,
 })
@@ -197,7 +224,7 @@ export const ThreadSetModelParams = Type.Object({
   model: Type.String({
     minLength: 1,
     description:
-      "Model to switch the thread to, as provider/id, an exact model id, or a case-insensitive fragment of the id or display name, resolved against the target's catalog. Append a thinking level such as :max to apply it after switching. No match returns model_not_found with the available list; an absent provider adds details.reason = provider_not_configured and lists the target's available providers. Several matches return model_ambiguous with candidates.",
+      "Model to switch the thread to, as provider/id, an exact model id, or a case-insensitive fragment of the id or display name, resolved against the target's catalog. Append a thinking level such as :max to apply it after switching. A target that holds the switch until its next compaction answers model_switch after_compaction and does not take the level yet (pending.thinking_level_sent false): once thread_list (tool.thread_list() in an eval cell) shows the thread on the asked model, set the level with thread_set_reasoning (tool.thread_set_reasoning() in an eval cell). No match returns model_not_found with the available list; an absent provider adds details.reason = provider_not_configured and lists the target's available providers. Several matches return model_ambiguous with candidates.",
   }),
   provider: Type.Optional(
     Type.String({
@@ -215,6 +242,21 @@ export const ThreadSetModelParams = Type.Object({
 })
 
 export { ThreadSetReasoningParams } from "./fields"
+/** FAP `harnesses` (./harnesses): the agents this host can start a thread on. */
+export const HarnessesParams = Type.Object({
+  account: Type.Optional(
+    Type.Boolean({
+      description:
+        "Add each harness's sign-in state where it can be read without a turn; the omo harness cannot tell, so its row carries none.",
+    }),
+  ),
+})
+
+/** FAP `devices` (./devices): the devices a thread can be created on. Takes no input. */
+export const DevicesParams = Type.Object(
+  {},
+  { description: "Takes no fields: it lists every device of this session's account, this machine first." },
+)
 
 const ThreadArchiveParams = Type.Object({
   thread: ThreadAddress,
@@ -230,6 +272,8 @@ const ThreadArchiveParams = Type.Object({
 
 // Each schema's static type, written out in ./param-types (pinned there to these schemas).
 export type {
+  DevicesInput,
+  HarnessesInput,
   ThreadArchiveInput,
   ThreadCloseInput,
   ThreadCreateInput,
@@ -238,6 +282,8 @@ export type {
   ThreadListInput,
   ThreadReadInput,
   ThreadRenameInput,
+  ThreadRestartInput,
+  ThreadRetractInput,
   ThreadSendInput,
   ThreadSetModelInput,
   ThreadSetReasoningInput,
@@ -250,10 +296,14 @@ export const threadToolParamSchemas = {
   thread_read: ThreadReadParams,
   thread_send: ThreadSendParams,
   thread_interrupt: ThreadInterruptParams,
+  thread_restart: ThreadRestartParams,
+  thread_retract: ThreadRetractParams,
   thread_close: ThreadCloseParams,
   thread_handoff: ThreadHandoffParams,
   thread_rename: ThreadRenameParams,
   thread_set_model: ThreadSetModelParams,
   thread_set_reasoning: ThreadSetReasoningParams,
   thread_archive: ThreadArchiveParams,
+  harnesses: HarnessesParams,
+  devices: DevicesParams,
 } as const

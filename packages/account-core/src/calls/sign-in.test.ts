@@ -1,7 +1,7 @@
 import { describe, expect, test } from "bun:test"
 
 import type { CredentialStore } from "../keystore"
-import { createSession } from "../session"
+import { createSession, type DeviceServiceHandoff } from "../session"
 import { clock, fakeApi, grant, memorySecrets, minted, refusal, temporaryHome } from "../test-support"
 import type { CustodyLog } from "./custody-log"
 import { accountSignIn } from "./sign-in"
@@ -91,6 +91,56 @@ test("#given a sign-in that completes #then its custody record closes ok", async
   const w = await world()
   expect(await run(w, { setUp: async () => "on" })).toMatchObject({ kind: "ok", value: { deviceService: "on" } })
   expect(w.records).toEqual(["ok"])
+})
+
+test("#given a held identity #then login cannot ask to replace it, show a code or request a new device", async () => {
+  const w = await world({
+    token: () => refusal("machine_exists", { deviceId: "held-device", deviceName: "Relay" }, 409),
+  })
+  const prompts: string[] = []
+  const held: DeviceServiceHandoff = {
+    adopt: async () => {
+      throw new Error("unexpected adoption")
+    },
+    forget: async () => {
+      throw new Error("unexpected forget")
+    },
+    machineDevice: async () => ({ kind: "held", device: { id: "held-device", name: "Relay" } }),
+  }
+  const session = createSession({
+    api: w.api,
+    store: w.store,
+    home: w.home,
+    deviceService: held,
+    beforeKeysDiscarded: async () => {},
+  })
+  const result = await accountSignIn(
+    { api: w.api, session, store: w.store, deviceService: held, accountsOpen: true, ...clock() },
+    {
+      method: "browser",
+      onOpenUrl: async () => {
+        prompts.push("open")
+        return false
+      },
+      onUserCode: () => {
+        prompts.push("code")
+      },
+      replaceDevice: async () => {
+        prompts.push("replace")
+        return true
+      },
+      chooseDevice: async () => {
+        prompts.push("choose")
+        return null
+      },
+    },
+  )
+  expect({ requests: w.calls, prompts, stored: await w.store.read() }).toEqual({
+    requests: [],
+    prompts: [],
+    stored: null,
+  })
+  expect(result).toMatchObject({ kind: "refused", code: "held_by_device_service" })
 })
 
 describe("an onUserCode that rejects (#14523)", () => {

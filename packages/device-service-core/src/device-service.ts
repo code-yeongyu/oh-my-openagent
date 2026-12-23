@@ -28,11 +28,13 @@ import { minimumInEffect, type MinimumsOption } from "./minimum-in-effect.ts"
 import { compareVersions } from "./release/version.ts"
 import { deviceServiceStateDir } from "./state-dir.ts"
 import { engineEndpointOf, engineEndpointsOf, type EngineEndpoints } from "./engine-endpoint.ts"
-import { deadlineTimerOf, realTimers, type Timers } from "./timers.ts"
+import { deadlineTimerOf, realTimers, withDeadline, type Timers } from "./timers.ts"
 
 // A host sends no command state at all for a route it does not list toward a sender it does not grant (docs/local-api.md
 // "Delegated commands"), so the client bounds its own wait.
 const ENDPOINT_COMMAND_WAIT_MS = 120_000
+// omo#13427: sessions.list only bounds the initial query_id ACK; bound the round itself so a stalled round never hangs.
+const LISTING_ROUND_WAIT_MS = 35_000
 
 function sendToEndpoint(
   client: LocalApiClient,
@@ -393,6 +395,7 @@ export async function connectDeviceService(options: ConnectDeviceServiceOptions)
     client.welcome.service_version,
     minimumInEffect(options.minimums, "singleLocate", LOCATE_SINGLE_MIN_SERVICE_VERSION),
   )
+  const listRows = newestRowsListing(client)
   return {
     serviceVersion: client.welcome.service_version,
     carriesWakeMark,
@@ -448,7 +451,13 @@ export async function connectDeviceService(options: ConnectDeviceServiceOptions)
     },
     thisDevice: async () => (await client.request("device.info", {})).device,
     devices: async () => (await client.request("devices.list", {})).devices,
-    sessions: newestRowsListing(client),
+    sessions: (filter, onRevision) =>
+      withDeadline(
+        listRows(filter, onRevision),
+        timers,
+        LISTING_ROUND_WAIT_MS,
+        () => new LocalApiError("request_timeout", "listing round timed out"),
+      ),
     // The mark rides only to a service that carries it; below that, every command keeps today's bytes.
     attach: async (device, sessionId) => {
       const attached = await openAttach(client, device, sessionId, timers)
@@ -467,33 +476,13 @@ export async function connectDeviceService(options: ConnectDeviceServiceOptions)
       // connection, a refusal) dispatched nothing: it is marked not_sent, unlike a timeout after sending.
       const started = timers.now()
       let endpoint = options?.endpoint
+      const lookupTimeout = () =>
+        new NotSentError("request_timeout", "the wait ran out during the endpoint lookup; nothing was sent")
       if (endpoint === undefined) {
         const lookup = engineEndpointOf(client, device)
         // omo#14130 review round 5 (L1): a caller's waitMs bounds the lookup itself, not only what follows it.
         const waitMs = options?.waitMs
-        const bounded =
-          waitMs === undefined
-            ? lookup
-            : new Promise<Awaited<typeof lookup>>((resolve, reject) => {
-                const cancel = timers.after(waitMs, () =>
-                  reject(
-                    new NotSentError(
-                      "request_timeout",
-                      "the wait ran out during the endpoint lookup; nothing was sent",
-                    ),
-                  ),
-                )
-                lookup.then(
-                  (answer) => {
-                    cancel()
-                    resolve(answer)
-                  },
-                  (error: unknown) => {
-                    cancel()
-                    reject(error)
-                  },
-                )
-              })
+        const bounded = waitMs === undefined ? lookup : withDeadline(lookup, timers, waitMs, lookupTimeout)
         try {
           endpoint = await bounded
         } catch (error) {
@@ -502,8 +491,7 @@ export async function connectDeviceService(options: ConnectDeviceServiceOptions)
       }
       // omo#14130 review round 3 (M1): a caller's waitMs covers the lookup too; spent by it, nothing is sent.
       const waitMs = options?.waitMs === undefined ? undefined : options.waitMs - (timers.now() - started)
-      if (waitMs !== undefined && waitMs <= 0)
-        throw new NotSentError("request_timeout", "the wait ran out during the endpoint lookup; nothing was sent")
+      if (waitMs !== undefined && waitMs <= 0) throw lookupTimeout()
       const target = endpoint
       const write = () => sendToEndpoint(client, device, target, rpc, options?.locate === true, timers, waitMs)
       return {

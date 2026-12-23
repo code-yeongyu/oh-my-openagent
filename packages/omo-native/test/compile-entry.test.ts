@@ -192,6 +192,14 @@ describe("compiled omo entry launcher parity", () => {
     expect(env.OMO_PACKAGE_DIR ?? env.SENPI_PACKAGE_DIR).toBe("/provisioned/root")
   })
 
+  test("identifies Google per-user quota requests as omo/<package version> and leaves the provider off (#16504)", () => {
+    const execDir = temp()
+    writeFileSync(join(execDir, "package.json"), JSON.stringify({ version: "1.2.3-test.0" }))
+    const env = remapSenpiEnvironment({}, execDir)
+    expect(env.OMO_GOOGLE_PER_USER_QUOTA_USER_AGENT).toBe("omo/1.2.3-test.0")
+    expect(env.OMO_GOOGLE_PER_USER_QUOTA).toBeUndefined()
+  })
+
   test("early commands pass through without an extension", () => {
     expect(buildSenpiArgs(["install", "x"], "/provisioned")).toEqual(["install", "x"])
   })
@@ -271,6 +279,42 @@ describe("compiled omo entry launcher parity", () => {
 
     test("#when another runtime version is expected #then it is not the provisioned executable", () => {
       expect(isProvisionedExecutable(long, short.replace("9.0.0", "9.0.1"), "win32", nativeRealpath)).toBe(false)
+    })
+
+    test("#when the native resolver returns the \\\\?\\UNC\\ form of a share path #then it is the same executable as the plain UNC spelling", () => {
+      const share = "\\\\fileserver\\tools\\omo\\binary-runtime\\9.0.0\\omo.exe"
+      const extendedUnc = (path: string) => path.replace(/^\\\\/, "\\\\?\\UNC\\")
+      expect(isProvisionedExecutable(share, share.toUpperCase(), "win32", extendedUnc)).toBe(true)
+      expect(isProvisionedExecutable(share, share.replace("9.0.0", "9.0.1"), "win32", extendedUnc)).toBe(false)
+    })
+
+    test("#when only one side resolves and the other falls back to its own spelling #then they still compare as one executable", () => {
+      const resolvesLongOnly = (path: string) => (path === long ? `\\\\?\\${long}` : missing(path))
+      expect(isProvisionedExecutable(long, long.toUpperCase(), "win32", resolvesLongOnly)).toBe(true)
+      expect(isProvisionedExecutable(long.toUpperCase(), long, "win32", resolvesLongOnly)).toBe(true)
+    })
+
+    test("#when two names differ by a character JS lowercase folds but NTFS keeps apart #then they are different executables", () => {
+      // KELVIN SIGN (U+212A) lowercases to "k" in JS; NTFS upcases "k" to "K" and keeps U+212A as is.
+      expect(isProvisionedExecutable("C:\\\u212Aomo.exe", "C:\\komo.exe", "win32", missing)).toBe(false)
+      expect(isProvisionedExecutable("C:\\Komo.exe", "C:\\komo.exe", "win32", missing)).toBe(true)
+    })
+
+    test("#when a name holds a character whose uppercase is two characters #then it is kept as is, not expanded", () => {
+      // JS uppercases "\u00df" to "SS"; NTFS maps one UTF-16 unit to one unit, so "stra\u00dfe" and "STRASSE" differ.
+      expect(isProvisionedExecutable("C:\\stra\u00dfe\\omo.exe", "C:\\STRASSE\\omo.exe", "win32", missing)).toBe(false)
+      expect(isProvisionedExecutable("C:\\stra\u00dfe\\omo.exe", "C:\\STRA\u00dfE\\omo.exe", "win32", missing)).toBe(
+        true,
+      )
+    })
+
+    test("#when a name holds a surrogate pair #then each of its UTF-16 units folds to itself", () => {
+      // U+1D400 is a surrogate pair; neither unit has a single-unit uppercase, so only the ASCII around it folds.
+      // (A lone surrogate is not testable here: Bun's win32.resolve replaces it with U+FFFD before folding.)
+      expect(isProvisionedExecutable("C:\\\uD835\uDC00omo.exe", "C:\\\uD835\uDC00OMO.exe", "win32", missing)).toBe(true)
+      expect(isProvisionedExecutable("C:\\\uD835\uDC00omo.exe", "C:\\\uD835\uDC01omo.exe", "win32", missing)).toBe(
+        false,
+      )
     })
 
     test("#when POSIX paths differ only in case #then they stay different executables", () => {
@@ -794,10 +838,10 @@ describe("compiled release self-update", () => {
     expect(releaseAssetName("../evil", "linux", "x64")).toBe("omo-linux-x64")
   })
 
-  test("a stable build only moves to stable releases and a beta build follows betas", () => {
-    expect(pickUpdateVersion("5.0.0", releases, "omo-linux-x64")).toBe("5.0.1")
+  test("the beta channel follows the newest release of either kind", () => {
+    expect(pickUpdateVersion("5.0.0", releases, "omo-linux-x64")).toBe("5.1.0-beta.2")
     expect(pickUpdateVersion("5.0.0-beta.90", releases, "omo-linux-x64")).toBe("5.1.0-beta.2")
-    expect(pickUpdateVersion("5.0.1", releases, "omo-linux-x64")).toBeUndefined()
+    expect(pickUpdateVersion("5.1.0-beta.2", releases, "omo-linux-x64")).toBeUndefined()
     expect(releaseVersionOf("5.0.0-0.beta.90")).toBe("5.0.0-beta.90")
   })
 
@@ -830,7 +874,9 @@ describe("compiled release self-update", () => {
       destination: "/opt/omo/omo",
       platform: "linux",
       arch: "x64",
+      channel: "latest",
       fetchReleases: async () => releases,
+      fetchStableVersion: async () => "5.0.1",
       install: async (request) => {
         installed.push(request)
       },
@@ -843,13 +889,20 @@ describe("compiled release self-update", () => {
   })
 
   test("an up-to-date binary says so and a failed lookup exits non-zero with the releases page", async () => {
-    const base = { releaseTarget: "darwin-arm64", destination: "/omo", platform: "darwin" as const, arch: "arm64" }
-    const current = await compiledUpdate({ ...base, omoAiVersion: "5.0.1", fetchReleases: async () => releases })
+    const base = {
+      releaseTarget: "darwin-arm64",
+      destination: "/omo",
+      platform: "darwin" as const,
+      arch: "arm64",
+      channel: "latest" as const,
+      fetchReleases: async () => releases,
+    }
+    const current = await compiledUpdate({ ...base, omoAiVersion: "5.0.1", fetchStableVersion: async () => "5.0.1" })
     expect(current).toEqual({ output: "omo 5.0.1 is the newest stable release", exitCode: 0 })
     const failed = await compiledUpdate({
       ...base,
       omoAiVersion: "5.0.0",
-      fetchReleases: async () => {
+      fetchStableVersion: async () => {
         throw new Error("GitHub answered 503")
       },
     })

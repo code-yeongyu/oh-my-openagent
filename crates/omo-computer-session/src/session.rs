@@ -3,15 +3,15 @@
 //! funnel (`crate::mutate`); consent, receipts and settle policy are added there by later rows.
 
 use omo_computer_core::backend::{Backend, InputEvent, PermissionProbe, Refusal};
-use omo_computer_core::error::EngineCode;
 use omo_computer_core::capabilities::{Capabilities, InputMode, LegacyCapabilities};
+use omo_computer_core::error::EngineCode;
+use omo_computer_core::methods::Method;
 use omo_computer_core::params::{
     Button, ClickParams, ReportMode, SessionOpenParams, TypeTextParams,
 };
 use omo_computer_core::params::{StopPathStartParams, StopPathStopParams};
 use omo_computer_core::paths::Roots;
 use omo_computer_core::requests::{read_click, read_session_open, read_type_text, V1Request, Verb};
-use omo_computer_core::methods::Method;
 use omo_computer_core::results::{
     CapabilitiesReply, ExecReply, PermissionState, SessionOpened, StopPathStatus,
 };
@@ -33,6 +33,11 @@ pub const NOT_OPEN: Refusal = Refusal::bare(EngineCode::Closed);
 pub const POINT_REQUIRED: Refusal = Refusal::bare(EngineCode::InvalidTarget);
 
 pub(crate) struct Opened {
+    pub(crate) toolkit_routes:
+        omo_computer_core::settings::ExactKeyTable<omo_computer_core::settings::ToolkitClass>,
+    pub(crate) key_priming: bool,
+    pub(crate) cursor: Option<crate::presence::reports::Publisher>,
+    pub(crate) preview_enabled: bool,
     pub(crate) report_mode: ReportMode,
     pub(crate) tag: u64,
     pub(crate) settings: crate::intervention::OpenSettings,
@@ -50,6 +55,16 @@ pub struct Session {
     /// The session-scoped display-awake hold (design row C22).
     pub(crate) display_awake: crate::intervention::SharedHold,
     pub(crate) settle: crate::settle::SettleState,
+    /// Highest trusted eval action sequence consumed in this engine session.
+    pub(crate) eval_click_high_water: u64,
+}
+
+impl Drop for Session {
+    fn drop(&mut self) {
+        if self.funnel.control.presence.is_shown() {
+            self.close_control();
+        }
+    }
 }
 
 impl Session {
@@ -78,17 +93,37 @@ impl Session {
     pub fn open(&mut self, params: SessionOpenParams) -> Result<SessionOpened, Refusal> {
         let request = read_session_open(params);
         let policy = StopPolicy::read(Transport::Local, request.allow_host_relay_only_stop);
+        if self.opened.is_some() {
+            self.close_control();
+        }
         self.opened = None;
+        self.eval_click_high_water = 0;
+        self.reset_cell();
         self.guard.open(policy, HostAdditions::default())?;
         self.opened = Some(Opened {
+            toolkit_routes: request
+                .config
+                .as_ref()
+                .and_then(|c| c.consent.toolkit_routes.clone())
+                .unwrap_or_default(),
+            key_priming: request
+                .key_priming
+                .or_else(|| request.config.as_ref()?.input.macos_key_priming)
+                .unwrap_or(false),
+            cursor: None,
+            preview_enabled: request.config.as_ref().and_then(|c| c.capture.preview) == Some(true),
             report_mode: request.report_mode,
             tag: random_u64(),
             settings: crate::intervention::OpenSettings::read(&request),
         });
         let resume_token = format!("{:016x}{:016x}", random_u64(), random_u64());
         // Row 21 (A-IS-62, R70ai): the open request's stop_hotkey is compared with the consent file's.
-        let stop_hotkey = request.config.as_ref().and_then(|config| config.stop.stop_hotkey.as_deref());
+        let stop_hotkey = request
+            .config
+            .as_ref()
+            .and_then(|config| config.stop.stop_hotkey.as_deref());
         self.open_control(&resume_token[..16], stop_hotkey)?;
+        self.register_cursor();
         self.funnel.sweep(SweepTrigger::Open);
         self.open_trace(request.trace, &resume_token[..16]);
         Ok(SessionOpened {
@@ -111,7 +146,10 @@ impl Session {
     /// # Errors
     /// Row 21 (A-IS-62 rev 5, R70aq): a carried chord that differs from the consent file's or does
     /// not parse: the call is refused, nothing is disarmed, and the hand reads tampered.
-    pub fn stop_path_start_checked(&mut self, params: StopPathStartParams) -> Result<StopPathStatus, Refusal> {
+    pub fn stop_path_start_checked(
+        &mut self,
+        params: StopPathStartParams,
+    ) -> Result<StopPathStatus, Refusal> {
         let StopPathStartParams { chord } = params;
         // R70as(3): an unreadable configured chord arms NOTHING and refuses.
         self.refuse_unreadable_chord()?;
@@ -128,6 +166,7 @@ impl Session {
     /// `stopPath.heartbeat` from the session's host.
     pub fn stop_path_heartbeat(&mut self) {
         self.guard.heartbeat();
+        self.reconcile_stop();
     }
 
     #[must_use]
@@ -141,14 +180,15 @@ impl Session {
         let capabilities = self.sampled_capabilities();
         match self.opened.as_ref().map(|opened| opened.report_mode) {
             Some(ReportMode::Object) => CapabilitiesReply::Object(Box::new(capabilities)),
-            Some(ReportMode::Null) | None => CapabilitiesReply::Legacy(Box::new(legacy_capabilities(
-                &capabilities,
-                &self.backend.probe_permissions(),
-            ))),
+            Some(ReportMode::Null) | None => CapabilitiesReply::Legacy(Box::new(
+                legacy_capabilities(&capabilities, &self.backend.probe_permissions()),
+            )),
         }
     }
 
     pub fn close(&mut self) {
+        self.eval_click_high_water = 0;
+        self.reset_cell();
         self.close_control();
         if self.opened.take().is_some() {
             self.funnel.sweep(SweepTrigger::IdleExit);
@@ -175,9 +215,15 @@ impl Session {
         else {
             unreachable!("read_click always reads a click");
         };
-        let at = at.ok_or(POINT_REQUIRED)?;
-        let (key, point, check) =
-            self.frame_for(request.target.as_deref(), request.frame_id.as_deref(), at, consume);
+        let Some(at) = at else {
+            return Err(self.missing_point(request.target.as_deref()));
+        };
+        let (key, point, check) = self.frame_for(
+            request.target.as_deref(),
+            request.frame_id.as_deref(),
+            at,
+            consume,
+        );
         let call = Call {
             verb: VerbKind::Pointer,
             target: TargetRef::read(request.target.as_deref()),
@@ -191,13 +237,50 @@ impl Session {
         events.extend(modifiers.iter().map(|key| key_event(key, true)));
         for _ in 0..count.unwrap_or(1) {
             events.push(InputEvent::Button { button, down: true });
-            events.push(InputEvent::Button { button, down: false });
+            events.push(InputEvent::Button {
+                button,
+                down: false,
+            });
         }
         events.extend(modifiers.iter().rev().map(|key| key_event(key, false)));
-        let mutation = Mutation::exec(Method::Click, call, events, route, &request.authority)
+        let mut mutation = Mutation::exec(Method::Click, call, events, route, &request.authority)
             .with_frame(request.frame_id.clone())
             .with_frame_check(check.0, check.1)
             .with_keys(modifiers);
+        mutation.delivery = request.policy.delivery;
+        self.traced(dispatched, &key, mutation)
+    }
+
+    /// # Errors
+    /// A hover requires a valid frame and foreground admission.
+    pub fn move_pointer(
+        &mut self,
+        params: omo_computer_core::params::MoveParams,
+    ) -> Result<ExecReply, Refused> {
+        let dispatched = serde_json::to_value(&params).unwrap_or_default();
+        let request = omo_computer_core::requests::read_move(params);
+        let Verb::Move { at } = request.verb else {
+            unreachable!("read_move always reads a move")
+        };
+        let target = request.target.as_deref();
+        let (key, point, check) = self.frame_for(target, request.frame_id.as_deref(), at, false);
+        let call = Call {
+            verb: VerbKind::Pointer,
+            target: TargetRef::read(target),
+            points: vec![point],
+            chord: None,
+            force: false,
+        };
+        let mut mutation = Mutation::exec(
+            Method::Move,
+            call,
+            vec![InputEvent::PointerMove(point)],
+            route_for(target, request.policy.delivery),
+            &request.authority,
+        )
+        .with_frame(request.frame_id)
+        .with_frame_check(check.0, check.1);
+        mutation.delivery = request.policy.delivery;
         self.traced(dispatched, &key, mutation)
     }
 
@@ -216,7 +299,11 @@ impl Session {
             force: false,
         };
         let route = route_for(Some(target.as_str()), None);
-        self.traced(dispatched, &target, Mutation::typed(Method::TypeText, call, route, text))
+        self.traced(
+            dispatched,
+            &target,
+            Mutation::typed(Method::TypeText, call, route, text),
+        )
     }
 }
 
@@ -297,22 +384,32 @@ mod tests {
         let mut session = session(&sink);
         session.open(params(json!({}))).expect("open");
         start(&mut session);
-        session.capture_frame("1", true, None).expect("a frame of 1");
+        session
+            .capture_frame("1", true, None)
+            .expect("a frame of 1");
         let reply = session.click(params(json!({"target": "1", "x": 3, "y": 4})));
         assert_eq!(reply, Ok(ExecReply(None)));
         assert_eq!(sink.len(), 3, "move, down, up: {:?}", sink.lines());
-        assert!(sink.lines().iter().all(|line| line.contains("route=backgroundwindow")));
+        assert!(sink
+            .lines()
+            .iter()
+            .all(|line| line.contains("route=backgroundwindow")));
     }
 
     #[test]
     fn object_mode_reads_object_capabilities_and_close_ends_the_session() {
         let sink = RecordingSink::default();
         let mut session = session(&sink);
-        let opened = session.open(params(json!({"reportMode": "object"}))).expect("open");
+        let opened = session
+            .open(params(json!({"reportMode": "object"})))
+            .expect("open");
         assert!(matches!(opened.capabilities, CapabilitiesReply::Object(_)));
         assert_eq!(opened.resume_token.len(), 32);
         session.close();
-        assert!(matches!(session.capabilities(), CapabilitiesReply::Legacy(_)));
+        assert!(matches!(
+            session.capabilities(),
+            CapabilitiesReply::Legacy(_)
+        ));
         let after = session.type_text(params(json!({"target": "1", "text": "x"})));
         assert_eq!(after, Err(NOT_OPEN.into()));
     }

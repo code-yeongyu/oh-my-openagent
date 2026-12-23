@@ -11,8 +11,8 @@ import {
   exitCodeOf,
   LocalApiError,
   SESSION_ROW_STATES,
-  type SessionFilter,
   type SessionRowState,
+  type SessionsListFilter,
   type LocalSessions,
   personSurface,
   type RemoteClient,
@@ -44,6 +44,15 @@ import { AFTER_LOGIN_FLAG } from "./remote-verbs"
 /** What the person client is built from (its factory's deps: the device service SDK's connection and attach). */
 type PersonDeps = Parameters<typeof remoteClientForPerson>[0]
 
+type WindowsTaskState = "enabled" | "disabled" | "missing" | "unknown"
+
+type PendingDeviceServiceUpdate = {
+  readonly downloadedVersion: string
+  readonly runningVersion: string
+  readonly status?: string
+  readonly reason?: string
+}
+
 export interface RemoteCommandDependencies {
   /** `omo account show`: the first bootstrap step; nothing else runs unless it reports signed in. */
   readonly accountShow: () => Promise<AccountShowResult>
@@ -73,18 +82,27 @@ export interface RemoteCommandDependencies {
    * module paths sit inside the executable and resolve to nothing on disk.
    */
   readonly packageRoot?: string
-  /** `status` only: this device's units as its service manager reports them, read by remote-cli (omo#13594). */
-  readonly localUnits?: LocalStatus
+  /** Only a successful status response displays the service manager's local units (omo#13594, #17143). */
+  readonly readLocalUnits?: () => Promise<LocalStatus | undefined>
+  /** `status` failure only: the device service instance's Windows task state; test seam (omo#16122). */
+  readonly windowsTaskState?: () => WindowsTaskState
+  /** `status` failure only: the command that re-enables the disabled Windows task, from device-service-core (omo#16122). */
+  readonly windowsTaskEnableCommand?: string
+  /** `status` only: reads a downloaded device-service version newer than running (omo#16139). */
+  readonly readPendingUpdate?: (stateDir: string, runningVersion: string) => PendingDeviceServiceUpdate | undefined
   /** `send <target> -`: the message text from stdin; this process's stdin by default. Test seam (omo#13905). */
   readonly readStdin?: () => Promise<string>
 }
 
 /** This device's real account read, local API and stdio: every dependency the local verbs need. */
-export function localRemoteDependencies(packageRoot?: string): RemoteCommandDependencies {
+export function localRemoteDependencies(
+  packageRoot?: string,
+  machineDevice?: Parameters<typeof readAccountInProcess>[2],
+): RemoteCommandDependencies {
   const stateDir = deviceServiceStateDir()
   const error = (line: string) => process.stderr.write(`${escapeForDisplay(line, { keepLineFeeds: true })}\n`)
   return {
-    accountShow: () => readAccountInProcess(error),
+    accountShow: () => readAccountInProcess(error, undefined, machineDevice),
     stateDir,
     ...(packageRoot === undefined ? {} : { packageRoot }),
     version: packageJson.version,
@@ -163,7 +181,7 @@ const storedWake = (value: WakeValue): boolean | null => (value === "default" ? 
 export type Parsed = {
   readonly command: string
   readonly json: boolean
-  readonly filter: SessionFilter
+  readonly filter: SessionsListFilter
   readonly control: ControlValue | undefined
   readonly wake?: WakeValue
   readonly session?: SessionArgs
@@ -272,11 +290,42 @@ async function runRead(client: RemoteClient, parsed: Parsed, dependencies: Remot
   const now = dependencies.now()
   switch (parsed.command) {
     case "status": {
-      const local = dependencies.localUnits
+      const answer = await client.service.status()
+      const local = answer.kind === "ok" ? await dependencies.readLocalUnits?.() : undefined
       return show(
-        await client.service.status(),
-        (status) => statusLines(status, status.service_version, local === undefined ? [] : localRows(local)),
-        (status) => (local === undefined ? status : { ...status, local }),
+        answer,
+        (status) => {
+          const pending = dependencies.readPendingUpdate?.(dependencies.stateDir, status.service_version)
+          const extra: (readonly [string, string])[] = [
+            ...(local === undefined ? [] : localRows(local)),
+            ...(pending === undefined
+              ? []
+              : [
+                  [
+                    "Update",
+                    `${pending.downloadedVersion} downloaded (running ${pending.runningVersion}${pending.reason === undefined ? "" : `; ${pending.reason}`}; run omo remote bootstrap to apply)`,
+                  ] as const,
+                ]),
+          ]
+          return statusLines(status, status.service_version, extra)
+        },
+        (status) => {
+          const pending = dependencies.readPendingUpdate?.(dependencies.stateDir, status.service_version)
+          return {
+            ...status,
+            ...(local === undefined ? {} : { local }),
+            ...(pending === undefined
+              ? {}
+              : {
+                  pending_update: {
+                    downloaded_version: pending.downloadedVersion,
+                    running_version: pending.runningVersion,
+                    ...(pending.status === undefined ? {} : { status: pending.status }),
+                    ...(pending.reason === undefined ? {} : { reason: pending.reason }),
+                  },
+                }),
+          }
+        },
       )
     }
     case "devices":
@@ -329,18 +378,22 @@ const withVerbs = (text: string): string =>
 function renderFailure(dependencies: RemoteCommandDependencies, failure: RemoteFailure, json: boolean): number {
   if (json) dependencies.output(JSON.stringify(failure))
   const details = failure.details ?? {}
-  if (failure.code === "host_unavailable" && details["reason"] === "service_not_installed") {
+  const notRunningNotice = () =>
+    dependencies.windowsTaskEnableCommand !== undefined && dependencies.windowsTaskState?.() === "disabled"
+      ? `The OmO device service's scheduled task is disabled. Re-enable it with: ${dependencies.windowsTaskEnableCommand}`
+      : NOT_RUNNING
+  if (failure.code === "device_unavailable" && details["reason"] === "service_not_installed") {
     dependencies.error(
       existsSync(dependencies.stateDir)
-        ? NOT_RUNNING
+        ? notRunningNotice()
         : "The OmO device service is not set up on this device. Install the OmO desktop app to set it up.",
     )
     return REMOTE_EXIT.unavailable
   }
   // The client tags a failure of the connection itself with phase "connect" (the service is not running); a failure
   // inside a member after a good connect keeps its own message below.
-  if (failure.code === "host_unavailable" && details["phase"] === "connect") {
-    dependencies.error(NOT_RUNNING)
+  if (failure.code === "device_unavailable" && details["phase"] === "connect") {
+    dependencies.error(notRunningNotice())
     return REMOTE_EXIT.unavailable
   }
   // Two wake causes, two answers: this build carries no wake switch yet (no update of the service enables it), or the

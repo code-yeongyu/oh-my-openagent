@@ -1,7 +1,7 @@
 import { CURATED_READONLY_AGENT_NAMES } from "@oh-my-opencode/senpi-task/agents-builtin"
 import { BUILTIN_CATEGORY_DEFAULTS } from "@oh-my-opencode/senpi-task/category-builtins"
 import { ERROR_CODES } from "@oh-my-opencode/senpi-desktop-protocol"
-import { CATEGORY_CONFIG_SCHEMA } from "./category-config-schema"
+import { CATEGORY_CONFIG_SCHEMA, TELEMETRY_CATEGORY_NAMES } from "./category-config-schema"
 import { PROCESS_CRASHED_SCHEMA } from "./crash-schema"
 import { buildDelegationCompletedSchema } from "./delegation-schema"
 import { KIBITZER_SUMMARY_SCHEMA } from "./kibitzer-schema"
@@ -122,6 +122,8 @@ export const OMO_NATIVE_EVENT_SCHEMAS = Object.freeze({
     // Device-reported IANA zone. A timezone signal, never a country signal: countries share zones,
     // span zones, and users override them. Country comes from PostHog's server-side GeoIP.
     timezone: STRING_PROPERTY,
+    // The device's offset from UTC in minutes at session start (-720..840): the wire carries this, never the zone name.
+    utc_offset_minutes: NUMBER_PROPERTY,
   }),
   prompt_submitted: Object.freeze({
     $session_id: STRING_PROPERTY,
@@ -176,7 +178,7 @@ export const OMO_NATIVE_EVENT_SCHEMAS = Object.freeze({
     background: BOOLEAN_PROPERTY,
     batch_size_bucket: enumProperty(["1", "2_4", "5_plus"] as const),
     kind: enumProperty(["category", "subagent"] as const),
-    name: enumProperty([...BUILTIN_CATEGORY_NAMES, ...CURATED_AGENTS, "custom"] as const),
+    name: enumProperty([...TELEMETRY_CATEGORY_NAMES, ...CURATED_AGENTS, "custom"] as const),
   }),
   feature_used: Object.freeze({
     $session_id: STRING_PROPERTY,

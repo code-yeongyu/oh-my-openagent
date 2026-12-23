@@ -4,6 +4,8 @@ import { mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from "nod
 import { tmpdir } from "node:os"
 import { join } from "node:path"
 
+import type { SettingsManager } from "@code-yeongyu/senpi"
+
 import { loadSenpiBarrel, senpiBarrel } from "../../lazy/senpi-barrel"
 import type { ResolvedModelRecord } from "../../state"
 import { createRuntimeFallbackSettings, type CallerSettingsSource } from "./runtime-fallback-settings"
@@ -42,6 +44,26 @@ function caller(
   writeFileSync(globalPath, JSON.stringify(global))
   if (project !== undefined) writeFileSync(join(projectConfigDir, "settings.json"), JSON.stringify(project))
   return { cwd, agentDir, projectTrusted, globalPath }
+}
+
+// A local package named by the caller's project settings: what a child loads as project package extensions.
+function projectPackage(): string {
+  const dir = mkdtempSync(join(tmpdir(), "senpi-task-child-package-"))
+  roots.push(dir)
+  mkdirSync(join(dir, "extensions"))
+  writeFileSync(
+    join(dir, "package.json"),
+    JSON.stringify({ name: "project-package", pi: { extensions: ["./extensions"] } }),
+  )
+  writeFileSync(join(dir, "extensions", "index.ts"), "export default () => {}\n")
+  return dir
+}
+
+function childProjectPackages(source: CallerSettingsSource, settings: SettingsManager): readonly string[] {
+  const { DefaultPackageManager } = senpiBarrel()
+  return new DefaultPackageManager({ cwd: source.cwd, agentDir: source.agentDir, settingsManager: settings })
+    .listConfiguredPackages()
+    .flatMap((entry) => (entry.scope === "project" ? [entry.source] : []))
 }
 
 describe("createRuntimeFallbackSettings", () => {
@@ -104,6 +126,28 @@ describe("createRuntimeFallbackSettings", () => {
     expect(settings.getRetryFallbackSettings()).toMatchObject({ modelFallback: false, chains: {} })
   })
 
+  test("#given the caller's trusted project turns model-config fallback off #when a multi-model child is created #then the child's own fallback keeps it on", () => {
+    // given
+    const source = caller({}, { retry: { modelConfigFallback: false } }, true)
+
+    // when
+    const settings = createRuntimeFallbackSettings(source, "vendor/primary", [fallback])
+
+    // then
+    expect(settings.getRetryFallbackSettings().modelConfigFallback).toBe(true)
+  })
+
+  test("#given the caller turns model-config fallback on in both layers #when a single-model child is created #then the child does not inherit it", () => {
+    // given
+    const source = caller({ retry: { modelConfigFallback: true } }, { retry: { modelConfigFallback: true } }, true)
+
+    // when
+    const settings = createRuntimeFallbackSettings(source, "vendor/primary", undefined)
+
+    // then
+    expect(settings.getRetryFallbackSettings().modelConfigFallback).toBe(false)
+  })
+
   test("#given the caller did not trust the project #when settings are created #then the project's settings never reach the child", () => {
     // given
     const source = caller({ compaction: { reserveTokens: 1000 } }, { compaction: { reserveTokens: 9000 } }, false)
@@ -124,6 +168,31 @@ describe("createRuntimeFallbackSettings", () => {
 
     // then
     expect(settings.getCompactionReserveTokens()).toBe(9000)
+  })
+
+  test("#given the caller trusted the project #when settings are created #then the child holds that decision and loads the project's packages", () => {
+    // given
+    const pkg = projectPackage()
+    const source = caller({}, { packages: [pkg] }, true)
+
+    // when
+    const settings = createRuntimeFallbackSettings(source, "vendor/primary", undefined)
+
+    // then
+    expect(settings.isProjectTrusted()).toBe(true)
+    expect(childProjectPackages(source, settings)).toEqual([pkg])
+  })
+
+  test("#given the caller did not trust the project #when settings are created #then the child is untrusted and loads none of the project's packages", () => {
+    // given
+    const source = caller({}, { packages: [projectPackage()] }, false)
+
+    // when
+    const settings = createRuntimeFallbackSettings(source, "vendor/primary", undefined)
+
+    // then
+    expect(settings.isProjectTrusted()).toBe(false)
+    expect(childProjectPackages(source, settings)).toEqual([])
   })
 
   test("#given a child changes its own settings #when the change is flushed #then the caller's settings file is untouched", async () => {

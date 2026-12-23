@@ -4,7 +4,7 @@ import { existsSync, mkdirSync, readFileSync, readdirSync, writeFileSync } from 
 import { homedir } from "node:os"
 import { basename, delimiter, dirname, join, resolve } from "node:path"
 import { fileURLToPath, pathToFileURL } from "node:url"
-import { createSandbox, digestDirectory, seedSandbox } from "./drive.mjs"
+import { createSandbox, digestDirectory, seedDaemonMockProvider, seedSandbox } from "./drive.mjs"
 import {
   changedRealPaths,
   classifyRealSenpiChanges,
@@ -27,12 +27,14 @@ import {
   CHILD_FIRST,
   CHILD_SECOND,
   MAIN_FOLLOWUP_SCRIPT,
-  MAIN_SPAWN_SCRIPT,
   NEGATIVE_SCRIPT,
   SYNC_FINAL,
   SYNC_SCRIPT,
+  mainSpawnScript,
 } from "./task-e2e-scenarios.mjs"
+import { checkExtensionSuppression, seedExtensionMarker } from "./task-e2e-extension-marker.mjs"
 import { isAlive, killTree } from "./task-e2e-process.mjs"
+import { findTaskByName, recordFileExists } from "./resume-e2e-runtime.mjs"
 import { runTaskResumeScenarios } from "./task-resume-e2e.mjs"
 import { isolatedChildEnv, sandboxStateDir } from "./sandbox-child-env.mjs"
 
@@ -40,6 +42,9 @@ const scriptDir = dirname(fileURLToPath(import.meta.url))
 const mockProviderEntry = join(scriptDir, "task-e2e-mock-provider.ts")
 const realSenpiAgentDir = join(homedir(), ".senpi", "agent")
 const OMO_CONFIG = {
+  // Children run on the task host, the path whose extension isolation `extension_suppression` guards (#8975):
+  // under `auto` the mock category resolves in-process, where the check cannot fail.
+  task: { default_execution_mode: "process" },
   categories: {
     mockcat: { description: "Local mock category pinned to the mock provider.", model: "omo-mock/mock-1" },
   },
@@ -57,22 +62,15 @@ function findOnPath(bin) {
 function seedScenario(script, { withMarker } = {}) {
   const sandbox = createSandbox()
   seedSandbox(sandbox)
+  seedDaemonMockProvider(sandbox, mockProviderEntry, "omo-qa-task-e2e-mock-provider.ts")
   const sessionDir = join(sandbox.root, "sessions")
   mkdirSync(sessionDir, { recursive: true })
   const omoDir = join(sandbox.cwd, ".omo")
   mkdirSync(omoDir, { recursive: true })
   writeFileSync(join(omoDir, "omo.json"), `${JSON.stringify(OMO_CONFIG, null, 2)}\n`)
-  writeFileSync(join(sandbox.cwd, "mock-script.json"), `${JSON.stringify(script, null, 2)}\n`)
-  let markerLog
-  if (withMarker === true) {
-    markerLog = join(sandbox.root, "marker-invocations.log")
-    const extDir = join(sandbox.agentDir, "extensions")
-    mkdirSync(extDir, { recursive: true })
-    writeFileSync(
-      join(extDir, "marker.js"),
-      `import { appendFileSync } from "node:fs"\nexport default function () { appendFileSync(${JSON.stringify(markerLog)}, "x\\n") }\n`,
-    )
-  }
+  const resolvedScript = typeof script === "function" ? script(sandbox) : script
+  writeFileSync(join(sandbox.cwd, "mock-script.json"), `${JSON.stringify(resolvedScript, null, 2)}\n`)
+  const markerLog = withMarker ? seedExtensionMarker(sandbox, mockProviderEntry) : undefined
   return { sandbox, sessionDir, markerLog, stateDir: sandboxStateDir(sandbox) }
 }
 
@@ -125,18 +123,11 @@ function readStoreJsonl(stateDir, taskId) {
   return existsSync(path) ? readFileSync(path, "utf8") : ""
 }
 
-function markerCount(markerLog) {
-  if (markerLog === undefined || !existsSync(markerLog)) return 0
-  return readFileSync(markerLog, "utf8")
-    .trim()
-    .split(/\r?\n/)
-    .filter((line) => line.length > 0).length
-}
-
 function runMainFlow(senpiBin, checks, capture, pids) {
-  const scenario = seedScenario(MAIN_SPAWN_SCRIPT, { withMarker: true })
+  const scenario = seedScenario(mainSpawnScript, { withMarker: true })
   const first = driveSenpi(senpiBin, scenario, "spawn a background child and keep working", pids)
-  const taskId = readStoreTaskIds(scenario.stateDir)[0]
+  const task = findTaskByName(scenario.sandbox, "e2echild")
+  const taskId = task?.task_id
   const sessionId = sessionIdFromEvents(first.events)
   writeFileSync(join(scenario.sandbox.cwd, "mock-script.json"), `${JSON.stringify(MAIN_FOLLOWUP_SCRIPT, null, 2)}\n`)
   const second = driveSenpi(
@@ -163,18 +154,17 @@ function runMainFlow(senpiBin, checks, capture, pids) {
   const signatures = jsonlSignatures(jsonl)
   capture.mainEventSummary = summarizeEvents(second.events)
   checks.spawn_background =
-    first.run.status === 0 &&
-    typeof taskId === "string" &&
-    existsSync(join(scenario.stateDir, "tasks", `${taskId}.json`))
-      ? "PASS"
-      : "FAIL"
+    first.run.status === 0 && typeof taskId === "string" && recordFileExists(scenario.sandbox, taskId) ? "PASS" : "FAIL"
   checks.unconditional_wake = wake.ok ? "PASS" : "FAIL"
   checks.task_output_polling_guard = hasSuccessfulNoProgressFollowup(second.run.status, second.events) ? "PASS" : "FAIL"
   checks.jsonl_sequence = matchesOrderedSubsequence(signatures, MAIN_FLOW_EXPECTED_SEQUENCE.slice(0, 3))
     ? "PASS"
     : "FAIL"
-  checks.extension_suppression = markerCount(scenario.markerLog) === 2 ? "PASS" : "FAIL"
-  capture.markerCount = markerCount(scenario.markerLog)
+  const log = existsSync(scenario.markerLog) ? readFileSync(scenario.markerLog, "utf8") : ""
+  const markers = checkExtensionSuppression(log, task)
+  checks.extension_suppression = markers.ok ? "PASS" : "FAIL"
+  capture.markerCount = markers.loads
+  capture.markerPreparations = markers.preparations
   capture.mainSignatures = signatures
   return scenario.sandbox
 }
@@ -266,6 +256,7 @@ async function main() {
     sandboxCwds: sandboxes.map((sandbox) => sandbox.cwd),
     sandboxTokens,
     markerChildExtensions: capture.markerCount,
+    markerPreparations: capture.markerPreparations,
     mainTaskId: capture.mainTaskId,
     mainSignatures: capture.mainSignatures,
     mainEventSummary: capture.mainEventSummary,
@@ -275,6 +266,7 @@ async function main() {
   const receipt = evidenceReceipt(payload)
   writeEvidenceMaybe(outDir, receipt)
   console.log(JSON.stringify(receipt))
+  if (result === "FAIL") process.exitCode = 1
 }
 
 function evidenceReceipt(payload) {
@@ -289,6 +281,7 @@ function evidenceReceipt(payload) {
     realSenpiDigestUnchanged: payload.realSenpiDigestUnchanged,
     sandboxCount: payload.sandboxAgentDirs.length,
     markerChildExtensions: payload.markerChildExtensions,
+    markerPreparations: payload.markerPreparations,
     mainSignatures: payload.mainSignatures,
     mainEventSummary: payload.mainEventSummary,
     mainExit: payload.mainExit,
@@ -547,7 +540,8 @@ function runSelfTest() {
     sandboxAgentDirs: ["/private/var/folders/user/sandbox/agent"],
     sandboxCwds: ["/private/var/folders/user/sandbox/project"],
     sandboxTokens: ["omo-senpi-qa-secretish"],
-    markerChildExtensions: 1,
+    markerChildExtensions: 2,
+    markerPreparations: 1,
     mainTaskId: "st_opaque",
     mainSignatures: ["running/resident", "completed/resident"],
     mainEventSummary: ["task_output:completed"],
@@ -563,6 +557,8 @@ function runSelfTest() {
   }
   if (
     receipt.sandboxCount !== 1 ||
+    receipt.markerChildExtensions !== 2 ||
+    receipt.markerPreparations !== 1 ||
     receipt.batchTaskCount !== 1 ||
     receipt.checks.task_output_peek !== "PASS" ||
     receipt.mainEventSummary[0] !== "task_output:completed"

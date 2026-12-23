@@ -3,6 +3,7 @@ import type {
   DeviceRow,
   InterruptResult,
   RemoteClient,
+  RemoteModelSet,
   SendReceipt,
   ServiceStatus,
   SessionsList,
@@ -259,8 +260,16 @@ export function closeLines(
   ].map((line) => escapeForDisplay(line))
 }
 
-/** The human answer of a model change: the model the session now uses. */
-export const modelLines = (label: string, model: string): string[] => [escapeForDisplay(`${label} now uses ${model}.`)]
+/** The human answer of a model change: the model the session now uses, or the one it switches to at its next compaction (#14939). */
+export function modelLines(label: string, set: RemoteModelSet): string[] {
+  if (set.model_switch !== "after_compaction" || set.in_effect === undefined)
+    return [escapeForDisplay(`${label} now uses ${set.model}.`)]
+  const level = set.pending?.thinking_level
+  return [
+    `${label} switches to ${set.model} at its next compaction; it stays on ${set.in_effect.model} (${set.in_effect.thinking_level}) until then.`,
+    ...(level === undefined ? [] : [`Thinking level ${level} was not sent; set it once the switch lands.`]),
+  ].map((line) => escapeForDisplay(line))
+}
 
 /** The human answer of an open: the new session's address. */
 export const openedLines = (address: string): string[] => [escapeForDisplay(address)]

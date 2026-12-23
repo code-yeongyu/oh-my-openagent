@@ -26,7 +26,7 @@ describe("TaskManager batch admission at scale", () => {
     expect(inProcess.startedSpecs.map((spec) => spec.taskId)).toEqual(startOrderIds.slice(0, 3))
     const statuses = starts.map((start) => (start.kind === "started" ? start.status : "failed"))
     expect(statuses.slice(0, 3)).toEqual(["running", "running", "running"])
-    expect(statuses.slice(3)).toEqual(Array.from({ length: TOTAL - 3 }, () => "pending"))
+    expect(statuses.slice(3)).toEqual(Array.from({ length: TOTAL - 3 }, () => "pending" as const))
     const positions = starts.map((start) => (start.kind === "started" ? start.queue_position : undefined))
     expect(positions.slice(0, 3)).toEqual([undefined, undefined, undefined])
     expect(positions.slice(3)).toEqual(Array.from({ length: TOTAL - 3 }, (_, index) => index + 1))
@@ -50,6 +50,6 @@ describe("TaskManager batch admission at scale", () => {
     const finalStatuses = starts.map((start) =>
       start.kind === "started" ? store.load(start.task_id)?.status : "missing",
     )
-    expect(finalStatuses).toEqual(Array.from({ length: TOTAL }, () => "completed"))
+    expect(finalStatuses).toEqual(Array.from({ length: TOTAL }, () => "completed" as const))
   })
 })

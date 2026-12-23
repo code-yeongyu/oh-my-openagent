@@ -255,7 +255,9 @@ describe("the scenario table, valid apart from a row being built (design lane ru
     const target = withLocate({
       scenarios: { effect: ["threads.locate/by-id", "threads.locate/all-scope"], refusal: [] },
     })
-    expect(tableProblems(target, [...missing, ...headScenarios])).toEqual([
+    expect(
+      tableProblems(target, [...missing, ...headScenarios.filter((entry) => entry.row !== "threads.locate")]),
+    ).toEqual([
       "row threads.locate: the table has no effect scenario on other_device; write the target contract, even before it can pass",
     ])
   })
@@ -279,7 +281,7 @@ describe("the scenario table, valid apart from a row being built (design lane ru
 
   test("#given addressScope on a row outside the closed host-local list #then the schema refuses it", () => {
     expect(rowProblems({ ...built, addressScope: "this_device", addressReason: "x" })).toContainEqual(
-      "row threads.locate: only threads.adopt, threads.release, threads.resume, threads.unload may declare addressScope; this row addresses threads on every device",
+      "row threads.locate: only threads.adopt, threads.release, threads.resume, threads.retract, threads.unload may declare addressScope; this row addresses threads on every device",
     )
   })
 })

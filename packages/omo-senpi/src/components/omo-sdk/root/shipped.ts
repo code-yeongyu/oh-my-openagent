@@ -6,7 +6,7 @@ import { userHomeDir } from "@oh-my-opencode/utils/home-directory"
 import { deviceServiceStateDir, deviceServiceStateDirIn } from "@oh-my-opencode/device-service-core/state-dir"
 import type { CallOptions, OmoFailure } from "../contract"
 import { OMO_CODE_REGISTRY } from "../contract/codes"
-import { createOmoNativeProductConfig } from "../../telemetry/product-identity"
+import { OMO_SENPI_VERSION } from "../../telemetry/product-identity"
 import { createDeviceServiceApi, type DeviceServiceApi, type DeviceServiceStatusPort } from "../device-service"
 import { createDevicesApi, type DeviceListing } from "../devices"
 import type { EnrollPorts } from "../enroll"
@@ -18,10 +18,11 @@ import type { OmoPrincipal } from "../contract"
 import { accountSignIn, type InProcessSignIn } from "./account-sign-in"
 import { configNamespace } from "./config"
 import { deviceServiceTopics } from "./device-service-topics"
+import { devicesRevokeMember } from "./devices-revoke"
 import type { NamespaceServing } from "./members"
 import type { CustodyLog } from "@oh-my-opencode/account-core/calls/custody-log"
 import type { RuntimeFileLoaders } from "./runtime-file"
-import { stoppedBy, waitSignal } from "./wait-signal"
+import { answeredInTime, stoppedBy, waitSignal } from "./wait-signal"
 import { endpointMembers } from "../device-service/endpoints"
 import { resolveAgentHome } from "../../agent-home/resolve-agent-home"
 
@@ -34,24 +35,6 @@ function serviceStatus(api: Pick<DeviceServiceApi, "status">): DeviceServiceApi[
     if (second === undefined) return api.status(first)
     const signal = waitSignal(second)
     return api.status(signal === undefined ? {} : { signal })
-  }
-}
-
-// account.devices's core waits on the account service and takes neither option, so the root honours them on the answer
-// (design lane ruling (A)): the caller's signal or deadline answers cancelled or timeout at once, while the read, which
-// changes nothing, runs on until close() aborts it. Its late result and late rejection are both dropped here.
-function answeredInTime<T>(read: () => Promise<T>): (input?: unknown, options?: CallOptions) => Promise<T> {
-  return (_input, options = {}) => {
-    const signal = waitSignal(options)
-    if (signal === undefined) return read()
-    const stopped = (): T => stoppedBy(signal) as T
-    if (signal.aborted) return Promise.resolve(stopped())
-    const reading = read()
-    reading.catch(() => undefined)
-    return Promise.race([
-      reading,
-      new Promise<T>((resolve) => signal.addEventListener("abort", () => resolve(stopped()), { once: true })),
-    ])
   }
 }
 
@@ -187,7 +170,7 @@ export function shippedNamespaces(options: {
   })
   const topics = deviceServiceTopics({
     stateDir,
-    version: createOmoNativeProductConfig().packageVersion,
+    version: OMO_SENPI_VERSION,
     ...(options.remoteTimers === undefined ? {} : { timers: options.remoteTimers }),
     ...(options.loadTopicsRuntime === undefined ? {} : { loadTopicsRuntime: options.loadTopicsRuntime }),
     ...(options.onUnexpected === undefined ? {} : { onUnexpected: options.onUnexpected }),
@@ -244,15 +227,12 @@ export function shippedNamespaces(options: {
         const signal = callOptions === undefined ? undefined : waitSignal(callOptions, options.remoteTimers)
         return devices.rename(input, signal === undefined ? {} : { signal })
       },
-      "devices.revoke": async (input, callOptions = {}) => {
-        const loaded = await loadEnroll()
-        if ("kind" in loaded) return loaded
-        const answer = await loaded.devicesRevoke(options.access)(input, waitSignal(callOptions))
-        if (answer.kind === "ok") return answer
-        const { error } = answer
-        if ("next_action" in error) return { kind: "error", error }
-        return { kind: "error", error: { ...error, next_action: OMO_CODE_REGISTRY[error.code].next_action } }
-      },
+      "devices.revoke": devicesRevokeMember({
+        access: options.access,
+        custody: options.custody,
+        load: loadEnroll,
+        signal: (callOptions) => waitSignal(callOptions),
+      }),
       "deviceService.status": serviceStatus(deviceService),
       "deviceService.topics.send": topics.send,
       "deviceService.topics.subscribe": topics.subscribe,

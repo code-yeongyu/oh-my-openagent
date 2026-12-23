@@ -6,6 +6,7 @@ import { GitMemoryRepo } from "@oh-my-opencode/memory-core"
 
 import { OmoMemorySettingsSchema, type OmoConfig } from "@oh-my-opencode/omo-config-core"
 
+import { CHILD_WRITE_CONFINEMENT_FILENAME } from "./child-write-confinement"
 import { REFLECTION_COMPLETION_ENTRY_TYPE, REFLECTION_LAUNCHED_ENTRY_TYPE } from "./completion"
 import { harness, assertWorktreesClean, cleanupRunnerHarnesses } from "./runner-integration.test-support"
 import { restoreEnvironment } from "../../../../../../test-support/environment-integrity"
@@ -174,20 +175,19 @@ describe("SenpiSubprocessRunner integration", () => {
     expect(spawn?.env.MEMORY_DIR).toBe(spawn?.paths.worktree)
     expect(spawn?.env.TRANSCRIPT_PATH).toBe(spawn?.paths.transcript)
     expect(spawn?.env.SENPI_MEMORY_REFLECTION).toBe("1")
-    // A detached child has no controlling terminal, so senpi's PTY-backed bash session errors
-    // ("Native PTY session handle is missing write()") and the child can never git-commit; the
-    // pipe fallback is the supported non-interactive path (SENPI_PTY_FORCE_PIPE in pi-pty).
-    expect(spawn?.env.SENPI_PTY_FORCE_PIPE).toBe("1")
     const childArgs = [
       "-p",
       "--system-prompt",
       spawn?.paths.persona,
       "--tools",
-      "read,grep,find,ls,edit,write,bash",
+      "read,grep,find,ls,edit,write",
       "--no-extensions",
+      "--extension",
+      join(spawn?.paths.sessionDir ?? "", CHILD_WRITE_CONFINEMENT_FILENAME),
       "--no-skills",
       "--no-prompt-templates",
       "--no-context-files",
+      "--no-model-fallback",
       "--session-dir",
       spawn?.paths.sessionDir,
       "--model",

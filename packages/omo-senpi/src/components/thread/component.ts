@@ -29,7 +29,7 @@ import { createLazyLiveThreadSurface } from "./lazy-live-surface"
 import { createDefaultRemoteSurface } from "./remote/default-remote"
 import { loadSenpiProjector } from "./remote/senpi-projector"
 import { registerRemoteMonitorTargets } from "./remote/lazy-ops"
-import { createOmoNativeProductConfig } from "../telemetry/product-identity"
+import { OMO_SENPI_VERSION } from "../telemetry/product-identity"
 import { defaultThreadStateDirectory, isThreadSocket } from "./live-surface-paths"
 import { thisDeviceId } from "./remote/this-device"
 import type { AgentEndFacts } from "./run-alerts/error-streak"
@@ -39,6 +39,7 @@ import { lazySameDeviceWake } from "./wake/lazy-same-device-wake"
 import type { ThreadWakeOptions } from "./wake/runtime"
 import type { HostEnsure } from "./wake/host-ensure"
 import { ledgerDevice } from "./delivery-ledger"
+import { isTuiControlSocket } from "./endpoint-registry"
 
 /**
  * The wake's process-level async scope, captured while senpi imports omo.js. The wake sidecar is first imported
@@ -255,6 +256,11 @@ function registerControlEndpoint(
   store: GatewayStore,
   agentDir: () => string,
   admitIntake: NonNullable<ControlEndpointRegistrantOptions["admitIntake"]>,
+  registrationRace: {
+    readonly begin: (durableId: string) => void
+    /** `standalone`: the endpoint registered as this terminal's own TUI control endpoint, not a host's. */
+    readonly end: (durableId: string, standalone: boolean) => void
+  },
 ) {
   const control = options.sessionControl === undefined ? sessionControlOf(pi) : (options.sessionControl ?? undefined)
   if (control === undefined) return undefined
@@ -269,18 +275,36 @@ function registerControlEndpoint(
     ...(options.controlEndpointTest === undefined ? {} : { _test: options.controlEndpointTest }),
   })
   pi.on("session_start", (_event, eventCtx) => {
-    const session = controlSessionOf(eventCtx)
+    const session = controlSessionOf(eventCtx, hostSocketOf(pi))
     if (session === undefined) return
-    void registrant
-      .start(session)
-      .catch((error: unknown) =>
+    registrationRace.begin(session.durableId)
+    const terminal = hostInstanceOf(pi) === undefined && hostSocketOf(pi) === undefined
+    void registrant.start(session).then(
+      (outcome) =>
+        registrationRace.end(
+          session.durableId,
+          terminal &&
+            (outcome.status === "registered" || outcome.status === "already_registered") &&
+            (outcome.status !== "registered" || isTuiControlSocket(outcome.socket)),
+        ),
+      (error: unknown) => {
         ctx.logger.warn(
           `thread gateway: control endpoint registration failed: ${error instanceof Error ? error.message : String(error)}`,
-        ),
-      )
+        )
+        registrationRace.end(session.durableId, false)
+      },
+    )
   })
   // A session thread_create opened runs on a host, so its initial skills ride with the control endpoint.
   registerCreateReceivers(pi, ctx)
+  pi.on(
+    "before_agent_start",
+    (event) => {
+      if (typeof event === "object" && event !== null && "preview" in event && event.preview === true) return
+      registrant.noteTurnStarting()
+    },
+    { previewSafe: true },
+  )
   pi.on("session_before_compact", () => registrant.noteCompaction(true))
   pi.on("session_compact", () => registrant.noteCompaction(false))
   // A steer into a session waiting on a question is `not_steerable` (`decision.ts`): the answer comes
@@ -305,7 +329,8 @@ export function createThreadComponent(options: ThreadComponentOptions = {}): Omo
   return {
     name: "thread",
     register(pi: SenpiExtensionAPI, ctx: ComponentContext): void {
-      const host = options.host ?? createLazyLiveThreadSurface(pi)
+      const host =
+        options.host ?? createLazyLiveThreadSurface(pi, { onTuiFailure: (message) => ctx.logger.warn(message) })
       const stateDirectory = options.stateDirectory ?? defaultThreadStateDirectory(pi)
       const agentDir = options.agentDir ?? (() => resolveAgentHome({ env: process.env }))
       const runtimeInstance = hostInstanceOf(pi)
@@ -317,7 +342,7 @@ export function createThreadComponent(options: ThreadComponentOptions = {}): Omo
       const remote =
         options.remote ??
         createDefaultRemoteSurface({
-          version: createOmoNativeProductConfig().packageVersion,
+          version: OMO_SENPI_VERSION,
           // One surface serves every session of this engine, so its client acts as the engine's host instance: engine-wide,
           // never per session. The thread surface calls only service.status and devices.list, which never read it.
           sender: { kind: "session", id: runtimeInstance ?? UNKNOWN_CALLER },
@@ -370,7 +395,25 @@ export function createThreadComponent(options: ThreadComponentOptions = {}): Omo
       // borrows this component's: this session's shutdown disposes that one, and every later wake would fail on it.
       // Its worker still retires when idle, since the carrier arms its sweep only while the wake table holds a row
       // (design A3.1.4).
-      const wakeOptions: ThreadWakeOptions = { ...options.wake }
+      // The standalone foreground sessions this process is registering or holds a control endpoint for. Their own
+      // drain receives their queued deliveries, so the process's carrier leaves their wake to that drain instead of
+      // taking an opening lease for a session this process already holds (#17475).
+      const foregroundRegistering = new Set<string>()
+      const foregroundRegistered = new Set<string>()
+      const registrationRace = {
+        begin: (durableId: string) => {
+          foregroundRegistering.add(durableId)
+        },
+        end: (durableId: string, standalone: boolean) => {
+          foregroundRegistering.delete(durableId)
+          if (standalone) foregroundRegistered.add(durableId)
+          else foregroundRegistered.delete(durableId)
+        },
+      }
+      const wakeOptions: ThreadWakeOptions = {
+        ...options.wake,
+        foregroundHolder: (durableId) => foregroundRegistering.has(durableId) || foregroundRegistered.has(durableId),
+      }
       const warn = (line: string) => ctx.logger.warn(line)
       // The wake's runtime (the carrier and its host connection, the delivery consumer and its device-service client)
       // lives in its own sidecar (#omo-wake-runtime -> extensions/omo-wake.js): the main bundle carries only the lazy
@@ -393,7 +436,7 @@ export function createThreadComponent(options: ThreadComponentOptions = {}): Omo
         )
       }
       // omo#15650: the tools' host ensure is the running wake's (the carrier's engine ensure), so a terminal session's first
-      // thread_create starts the operator host instead of answering host_unavailable. A sidecar that fails to load
+      // thread_create starts the operator host instead of answering device_unavailable. A sidecar that fails to load
       // ensures nothing, and the call answers as it would without a host.
       let hostEnsureBuilt: Promise<HostEnsure> | undefined
       const ensureOperatorHost: HostEnsure = async () => {
@@ -409,11 +452,19 @@ export function createThreadComponent(options: ThreadComponentOptions = {}): Omo
           host,
           // The resume control loads from the thread client sidecar on first use, like the socket client it drives.
           loadResume: async () => (await import("#omo-thread-client-runtime")).resumeAddress,
+          installedEngineVersion: async () =>
+            (await import("#omo-thread-client-runtime")).readInstalledEngineVersion(options.env ?? process.env),
           stateDirectory,
           store,
           env: options.env,
           loadProvenanceWorkspaces,
           onProvenanceWarning,
+          // B8: an unexpected exception's text goes to this engine's local log only, never into a tool answer.
+          onUnexpected: (error: unknown) =>
+            ctx.logger.warn(
+              `thread: unexpected failure: ${error instanceof Error ? (error.stack ?? error.message) : String(error)}`,
+            ),
+          onReadFailure: warn,
           diskSessions: options.diskSessions,
           sessionsDirectory,
           ensureHost: options.ensureHost ?? ensureOperatorHost,
@@ -447,7 +498,7 @@ export function createThreadComponent(options: ThreadComponentOptions = {}): Omo
         log: { info: (line) => ctx.logger.info(line), warn: (line) => ctx.logger.warn(line) },
         ...options.operatorAlerts,
       })
-      const registrant = registerControlEndpoint(pi, ctx, options, store, agentDir, wakeAdmission)
+      const registrant = registerControlEndpoint(pi, ctx, options, store, agentDir, wakeAdmission, registrationRace)
       let legacyImportStarted = false
       const importLegacyMailbox = async (): Promise<void> => {
         if (legacyImportStarted || !LEGACY_MAILBOX_FILES.some((file) => existsSync(join(legacyMailbox, file)))) return
@@ -496,6 +547,7 @@ export function createThreadComponent(options: ThreadComponentOptions = {}): Omo
       })
       pi.on("agent_start", () => {
         run.turn++
+        registrant?.noteTurnStarted()
       })
       // #15221 row 25: a sub-session notice admitted into this session goes on to its openers, once per delivery id. An
       // engine without the event never emits it, and the notice then stops here.
@@ -522,6 +574,7 @@ export function createThreadComponent(options: ThreadComponentOptions = {}): Omo
         if (durableId !== undefined) alerts.agentEnd(durableId, event as AgentEndFacts)
       })
       pi.on("agent_settled", (_event, eventCtx) => {
+        registrant?.noteTurnSettled()
         // A settle alone keeps the consumed delivery's senders, hop and cause (#13042): the next input decides whether
         // the work continues (noteInput).
         run.answered = true
@@ -531,6 +584,10 @@ export function createThreadComponent(options: ThreadComponentOptions = {}): Omo
       pi.on("session_shutdown", async (event, eventCtx) => {
         const endedId = durableIdOf(eventCtx)
         if (endedId !== undefined) alerts.ended(endedId)
+        if (endedId !== undefined) {
+          foregroundRegistering.delete(endedId)
+          foregroundRegistered.delete(endedId)
+        }
         tools.dispose()
         await registrant
           ?.stop()

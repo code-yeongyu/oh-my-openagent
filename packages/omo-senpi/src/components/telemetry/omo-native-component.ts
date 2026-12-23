@@ -28,6 +28,7 @@ import {
   isOmoNativeTelemetryConfigEnabled,
   isOmoNativeTelemetryEnabled,
   type OmoNativeSessionOptions,
+  withAccountHome,
 } from "./omo-native-session"
 import type { SessionSummaryRecorder } from "./omo-native-session-summary"
 import { registerOmoNativeToolTelemetry } from "./omo-native-tools"
@@ -134,7 +135,7 @@ export function createOmoNativeTelemetryComponent(options: OmoNativeTelemetryCom
           : isOmoNativeTelemetryEnabled(
               consentOptions,
               scope.cwd === undefined ? {} : { cwd: scope.cwd },
-              withConfigSelection(env, scope.config),
+              withAccountHome(withConfigSelection(env, scope.config), options.accountHomeDir),
             )
       let consentCwd = typeof pi.cwd === "string" && pi.cwd.length > 0 ? pi.cwd : undefined
       const consentedAtRegistration = readConsent(consentCwd)
@@ -210,7 +211,11 @@ export function createOmoNativeTelemetryComponent(options: OmoNativeTelemetryCom
         options,
       )
       const hashSession = (rawId: string): string =>
-        currentConsent(false) ? (options.hashSessionId ?? hashSessionId)(rawId) : OPTED_OUT_SESSION_HASH
+        !currentConsent(false)
+          ? OPTED_OUT_SESSION_HASH
+          : options.hashSessionId === undefined
+            ? hashSessionId(rawId, env)
+            : options.hashSessionId(rawId)
       // The span carries the same closed root/child/unknown role as the events: the collector pin refuses any other value.
       // A host whose session context cannot be read must not stop registration (no inherited traceparent then).
       const turnSpans = createOmoNativeTurnSpans({

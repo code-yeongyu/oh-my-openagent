@@ -32,10 +32,10 @@
   },
   "types": "./src/index.ts",
   "scripts": {
-    "typecheck": "tsgo --noEmit -p tsconfig.json",
+    "typecheck": "bun check --no-script --all -p tsconfig.json",
     "test": "bun test src/*.test.ts src/**/*.test.ts"
   },
   "devDependencies": {
-    "bun-types": "1.4.4"
+    "bun-types": "1.5.0"
   }
 }

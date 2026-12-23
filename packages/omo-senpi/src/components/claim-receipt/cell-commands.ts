@@ -1,4 +1,4 @@
-import { type InvokedKind, invokedKinds } from "./invocations"
+import { type InvokedKind, invokedKinds, type ProjectScripts } from "./invocations"
 
 export type CellCheckKind = Exclude<InvokedKind, "lookup">
 
@@ -31,8 +31,8 @@ const isCommand = (code: string, at: number): boolean => COMMAND_CONTEXT.test(be
 const isCommandList = (code: string, at: number): boolean => isCommand(code, at) || NESTED_PAIR.test(before(code, at))
 const unquote = (literal: string): string => literal.replace(QUOTES, "").replace(INTERPOLATION, "X")
 const shellQuote = (word: string): string => `'${word.replaceAll("'", `'\\''`)}'`
-const checkKinds = (line: string): CellCheckKind[] =>
-  invokedKinds(line).filter((kind): kind is CellCheckKind => kind !== "lookup")
+const checkKinds = (line: string, project?: ProjectScripts): CellCheckKind[] =>
+  invokedKinds(line, project).filter((kind): kind is CellCheckKind => kind !== "lookup")
 
 // A list such as ["gh", "pr", "checks", n] is one argv (subprocess.run, a Bun spawn call): non-literal elements stand in as X.
 function listWords(list: string): string[] {
@@ -88,11 +88,11 @@ export function cellCommandLines(code: string): CellCommandLines[] {
  * Check kinds run by shell strings inside eval cell code, with the offset of the first such string. Lookups are
  * dropped because cells grep and cat for many reasons besides proving existence.
  */
-export function cellInvokedKinds(code: string): { kinds: CellCheckKind[]; offset: number } {
+export function cellInvokedKinds(code: string, project?: ProjectScripts): { kinds: CellCheckKind[]; offset: number } {
   const kinds: CellCheckKind[] = []
   let offset = -1
   for (const { at, lines } of cellCommandLines(code)) {
-    const more = lines.flatMap(checkKinds)
+    const more = lines.flatMap((line) => checkKinds(line, project))
     if (more.length === 0) continue
     if (offset === -1 || at < offset) offset = at
     for (const kind of more) if (!kinds.includes(kind)) kinds.push(kind)

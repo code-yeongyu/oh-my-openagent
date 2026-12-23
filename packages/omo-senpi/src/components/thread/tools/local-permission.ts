@@ -23,6 +23,8 @@ const NEVER_CHANGES_ANOTHER_DEVICE: ReadonlySet<string> = new Set([
   "thread_outbox",
   "thread_outbox_ack",
   "thread_answer",
+  "harnesses",
+  "devices",
 ])
 
 const ADDRESSED: ReadonlySet<string> = new Set([
@@ -31,6 +33,7 @@ const ADDRESSED: ReadonlySet<string> = new Set([
   "thread_resume",
   "thread_handoff",
   "thread_interrupt",
+  "thread_restart",
   "thread_close",
   "thread_rename",
   "thread_set_model",

@@ -1,5 +1,5 @@
 {
-  "workflowSha256": "34f9441ac9fbc45f7429d4d23fec6fb477901454eee4733345177c0f76dc1ec3",
+  "workflowSha256": "7917117384ed4cd9e6c7f065f1ca86d0318ec69de709ed1e9dd97bbdc27eb368",
   "jobs": {
     "Lint ratchet": [
       "Run actions/checkout@v7",
@@ -13,6 +13,9 @@
     "ci-mode": [
       "Run actions/checkout@v7",
       "Classify CI mode",
+      "Restore the InstaBox macOS spend ledger",
+      "Check the InstaBox macOS spend cap",
+      "Save the InstaBox macOS spend ledger",
       "Select shard timing snapshot",
       "Report-only temp-leak list only shrinks",
       "Write job summary"
@@ -24,11 +27,13 @@
     "test-windows-2 (a)": [
       "Run actions/checkout@v7",
       "Run actions/setup-node@v7",
+      "Verify npm resolution and pack output on Windows",
       "Run oven-sh/setup-bun@0c5077e51419868618aeaa5fe8019c62421857d6",
       "Install dependencies",
       "Remove stale self-package test copies",
       "Create the second local user for the DACL tests",
       "Run vendored lsp-daemon tests",
+      "Prepare the Python kernel for the in-process child tests",
       "Run root test shard 2a with Windows telemetry",
       "Run root test shard 2b with Windows telemetry",
       "Upload Windows post-test telemetry",
@@ -39,11 +44,13 @@
     "test-windows-2 (b)": [
       "Run actions/checkout@v7",
       "Run actions/setup-node@v7",
+      "Verify npm resolution and pack output on Windows",
       "Run oven-sh/setup-bun@0c5077e51419868618aeaa5fe8019c62421857d6",
       "Install dependencies",
       "Remove stale self-package test copies",
       "Create the second local user for the DACL tests",
       "Run vendored lsp-daemon tests",
+      "Prepare the Python kernel for the in-process child tests",
       "Run root test shard 2a with Windows telemetry",
       "Run root test shard 2b with Windows telemetry",
       "Upload Windows post-test telemetry",
@@ -141,6 +148,8 @@
       "Run oven-sh/setup-bun@0c5077e51419868618aeaa5fe8019c62421857d6",
       "Download root shard records",
       "Verify root shard coverage",
+      "Root tests that read docs and web files passed",
+      "Changed root tests outside the web-only selection read no docs or web files",
       "Write job summary"
     ],
     "test (ubuntu-latest, 2/2)": [
@@ -149,6 +158,13 @@
       "Run oven-sh/setup-bun@0c5077e51419868618aeaa5fe8019c62421857d6",
       "Download root shard records",
       "Verify root shard coverage",
+      "Root tests that read docs and web files passed",
+      "Changed root tests outside the web-only selection read no docs or web files",
+      "Write job summary"
+    ],
+    "macos-start-watchdog": [
+      "Run actions/checkout@v7",
+      "Cancel the run if a macOS leg does not start",
       "Write job summary"
     ],
     "macos-combined-1": [
@@ -157,9 +173,9 @@
       "Run oven-sh/setup-bun@0c5077e51419868618aeaa5fe8019c62421857d6",
       "Run actions/cache@v6",
       "Install dependencies",
+      "Run real keychain helper upgrade boundary",
       "Run vendored lsp-daemon tests",
       "Run root test shard 1 memory-core sync",
-      "Run root test shard 1 rest",
       "Run root test shard 2 light",
       "Run Codex platform smoke",
       "Upload macOS JUnit reports",
@@ -171,7 +187,17 @@
       "Run oven-sh/setup-bun@0c5077e51419868618aeaa5fe8019c62421857d6",
       "Run actions/cache@v6",
       "Install dependencies",
+      "Run root test shard 1 rest",
       "Run root test shard 2 heavy",
+      "Upload macOS JUnit reports",
+      "Write job summary"
+    ],
+    "macos-combined-3": [
+      "Run actions/checkout@v7",
+      "Run actions/setup-node@v7",
+      "Run oven-sh/setup-bun@0c5077e51419868618aeaa5fe8019c62421857d6",
+      "Run actions/cache@v6",
+      "Install dependencies",
       "Run Senpi compatibility tests",
       "Upload macOS JUnit reports",
       "Write job summary"
@@ -243,7 +269,28 @@
       "Verify @types/node resolves from omo-senpi",
       "Type check",
       "Lint",
+      "Codex plugin lockfile is current",
       "Dead-code check (knip)",
+      "Write job summary"
+    ],
+    "web-doc-tests": [
+      "Run actions/checkout@v7",
+      "Run actions/setup-node@v7",
+      "Run oven-sh/setup-bun@0c5077e51419868618aeaa5fe8019c62421857d6",
+      "Run actions/cache@v6",
+      "Install dependencies",
+      "Remove stale self-package test copies",
+      "Run the root tests that read docs and web files",
+      "Write job summary"
+    ],
+    "web-doc-guard": [
+      "Run actions/checkout@v7",
+      "Run actions/setup-node@v7",
+      "Run oven-sh/setup-bun@0c5077e51419868618aeaa5fe8019c62421857d6",
+      "List changed root tests outside the web-only selection",
+      "Run actions/cache@v6",
+      "Install dependencies",
+      "Run them with and without docs and web files",
       "Write job summary"
     ],
     "codex-compatibility (ubuntu-latest, full)": [
@@ -330,6 +377,15 @@
       "Verify committed Senpi plugin bundle is current",
       "Write job summary"
     ],
+    "generated-artifacts": [
+      "Run actions/checkout@v7",
+      "Run actions/setup-node@v7",
+      "Run oven-sh/setup-bun@0c5077e51419868618aeaa5fe8019c62421857d6",
+      "Run actions/cache@v6",
+      "Install dependencies",
+      "Regenerate every generated artifact and fail on any diff",
+      "Write job summary"
+    ],
     "senpi-eq": [
       "Run actions/checkout@v7",
       "Run actions/setup-node@v7",
@@ -398,7 +454,7 @@
       "Build",
       "Verify build output",
       "Raw TLS client guard",
-      "Verify generated schema artifacts are committed",
+      "Verify release-written schema artifacts",
       "Verify dist bundle tests",
       "Write job summary"
     ],
@@ -410,6 +466,7 @@
       "Install dependencies",
       "Build native payload inputs",
       "Build omo-native",
+      "Run built-runtime guard over the omo-native tree",
       "Verify omo-ai payload",
       "Verify packed omo-ai consumer",
       "Dry-run publish",
@@ -443,15 +500,6 @@
       "Upload parity runs",
       "Write job summary"
     ],
-    "auto-commit-schema": [
-      "Run actions/checkout@v7",
-      "Run oven-sh/setup-bun@0c5077e51419868618aeaa5fe8019c62421857d6",
-      "Run actions/cache@v6",
-      "Install dependencies",
-      "Build",
-      "Auto-commit schema changes",
-      "Write job summary"
-    ],
     "draft-release": [
       "Run actions/checkout@v7",
       "Run git fetch --force --tags",
@@ -467,10 +515,6 @@
       "reason": "Guards pull requests that target master; push runs skip it."
     },
     {
-      "job": "auto-commit-schema",
-      "reason": "Commits regenerated schema on master pushes only."
-    },
-    {
       "job": "save-shard-timings",
       "reason": "Saves timing snapshots on dev pushes only; it validates nothing."
     },
@@ -484,6 +528,15 @@
         "Report-only temp-leak list only shrinks"
       ],
       "reason": "Compares against a pull request base; push runs have none."
+    },
+    {
+      "job": "ci-mode",
+      "steps": [
+        "Restore the InstaBox macOS spend ledger",
+        "Check the InstaBox macOS spend cap",
+        "Save the InstaBox macOS spend ledger"
+      ],
+      "reason": "Run only while vars.OMO_MACOS_RUNNER is instabox-macos (first attempt); with the hosted macOS runner selected, push runs skip them."
     },
     {
       "job": "codex-compatibility (ubuntu-latest, full)",
@@ -612,14 +665,43 @@
     },
     {
       "job": "test-windows-2 (b)",
-      "reason": "Part b runs only shard 2b; part a runs shard 2a.",
+      "reason": "Part b runs shard 2b. Only part a prepares Python and runs shard 2a.",
       "steps": [
+        "Prepare the Python kernel for the in-process child tests",
         "Run root test shard 2a with Windows telemetry"
       ]
     },
     {
       "job": "lazycodex-published-smoke",
       "reason": "Smokes the already-published lazycodex-ai on dev pushes only; a dispatched release-ci run has nothing published to smoke."
+    },
+    {
+      "job": "macos-start-watchdog",
+      "reason": "Watches InstaBox macOS legs only when OMO_MACOS_RUNNER switches them for a pull request or dev push; a release's own CI keeps its own rule."
+    },
+    {
+      "job": "web-doc-tests",
+      "reason": "Runs only for a web-only pull request (#16739); push runs never select it."
+    },
+    {
+      "job": "web-doc-guard",
+      "reason": "Diffs a pull request's changed root tests against its base (#16739); push runs have none."
+    },
+    {
+      "job": "test (ubuntu-latest, 1/2)",
+      "steps": [
+        "Root tests that read docs and web files passed",
+        "Changed root tests outside the web-only selection read no docs or web files"
+      ],
+      "reason": "These steps report web-doc-tests and web-doc-guard, which run only for pull requests (#16739)."
+    },
+    {
+      "job": "test (ubuntu-latest, 2/2)",
+      "steps": [
+        "Root tests that read docs and web files passed",
+        "Changed root tests outside the web-only selection read no docs or web files"
+      ],
+      "reason": "These steps report web-doc-tests and web-doc-guard, which run only for pull requests (#16739)."
     }
   ],
   "platformAdvisory": {
@@ -638,12 +720,14 @@
       ],
       "macos-combined-1": [
         "Run root test shard 1 memory-core sync",
-        "Run root test shard 1 rest",
         "Run root test shard 2 light"
       ],
       "macos-combined-2": [
-        "Run Senpi compatibility tests",
+        "Run root test shard 1 rest",
         "Run root test shard 2 heavy"
+      ],
+      "macos-combined-3": [
+        "Run Senpi compatibility tests"
       ],
       "senpi-tests-windows (one)": [
         "Run Senpi compatibility tests with Windows telemetry"

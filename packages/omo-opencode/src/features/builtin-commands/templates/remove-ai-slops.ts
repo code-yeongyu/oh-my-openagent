@@ -7,7 +7,6 @@ This command includes examples for the OpenCode harness. In Codex, do not call O
 | OpenCode example | Codex tool to use |
 | --- | --- |
 | \`call_omo_agent(subagent_type="explore", ...)\` | \`multi_agent_v1.spawn_agent({"message":"TASK: act as an explorer. ...","agent_type":"explorer","fork_context":false})\` |
-| \`call_omo_agent(subagent_type="librarian", ...)\` | \`multi_agent_v1.spawn_agent({"message":"TASK: act as a librarian. ...","agent_type":"librarian","fork_context":false})\` |
 | \`task(subagent_type="plan", ...)\` | \`multi_agent_v1.spawn_agent({"message":"TASK: act as a planning agent. ...","agent_type":"plan","fork_context":false})\` |
 | \`task(subagent_type="oracle", ...)\` | \`multi_agent_v1.spawn_agent({"message":"TASK: act as a rigorous reviewer. ...","agent_type":"lazycodex-gate-reviewer","fork_context":false})\` |
 | \`task(category="...", ...)\` | \`multi_agent_v1.spawn_agent({"message":"TASK: act as an implementation or QA worker. ...","fork_context":false})\` |
@@ -153,7 +152,7 @@ Team mode is enabled for this session. The rules below **override Phase 2-4** of
 
 Rationale for this composition:
 - **4 workers = team mode's parallel cap.** A fifth member just queues.
-- **Reviewer is NOT a team member**: review demands stronger reasoning than category routing provides (team category members are downcast to sisyphus-junior). The reviewer runs OUTSIDE the team as a \`deep-high\` task; see Phase 3.
+- **Reviewer is NOT a team member**: review demands stronger reasoning than category routing provides (team category members are downcast to sisyphus-junior). The reviewer runs OUTSIDE the team as a \`deep\` task; see Phase 3.
 - **quick × 3** absorbs the mass of per-file slop removal. **unspecified-low × 1** is the rework lane for fixes triggered by reviewer findings.
 
 **Team lifecycle** (create once, reuse until Phase 5 cleanup):
@@ -180,14 +179,14 @@ While any team task is \`pending | claimed | in_progress\`:
   - Immediately dispatch an **external reviewer** (review runs OUTSIDE the team because team-member category routing downcasts to sisyphus-junior):
     \`\`\`
     task(
-      category="deep-high",
+      category="deep",
       load_skills=[],
       run_in_background=true,
       description="slop review: <file>",
       prompt=<file path + full worker report + Safety/Behavior/Quality checklist + instruction to output "PASS" or "FAIL:<per-hunk rollback instructions>">
     )
     \`\`\`
-    If \`deep-high\` is unavailable in this session, fall back to \`category="unspecified-high"\`.
+    If \`deep\` is unavailable in this session, fall back to \`category="unspecified-high"\`.
 - On a reviewer task returning FAIL:
   - Create a rework team task: \`team_task_create(subject="rework: <file>", description=<reverse-patch hunks from reviewer + "then run $omo:remove-ai-slops on remaining non-rolled-back issues only">)\`. The \`unspecified-low\` fix member claims it.
   - Create a new reviewer task paired to the rework completion (same incremental pattern).
@@ -212,5 +211,5 @@ The \`~/.omo/teams/slop-squad/config.json\` declaration file stays on disk; it i
 - Lead never edits files directly: orchestrate only. If editing is needed, it goes into a team task.
 - Do not inline the full slop-criteria into every task description; rely on the Phase 2 broadcast.
 - Do not call \`team_create\` again mid-session. One team per resolution.
-- Do not put \`oracle\` / \`librarian\` into the team spec: they are team-ineligible; call them via \`task()\` outside the team when needed.
+- Call read-only agents \`oracle\` and \`explore\` via \`task()\` outside the team.
 `

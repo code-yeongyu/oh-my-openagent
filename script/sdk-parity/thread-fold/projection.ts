@@ -1,6 +1,6 @@
 import { isDeepStrictEqual as same } from "node:util"
 import rules from "./projections.json"
-import { caseDigest } from "./proof"
+import { caseDigest, sameSchema } from "./proof"
 import type { Row } from "../schema"
 import type { DiscoveredTool } from "../tool-check"
 import { callProblems, type EffectEvidence } from "../conformance"
@@ -68,7 +68,7 @@ export function projectionRule(
         required: [key],
       })),
     }))
-  if (!same(tool.parameters, { ...orig, properties, required, ...(allOf.length ? { allOf } : {}) }))
+  if (!sameSchema(tool.parameters, { ...orig, properties, required, ...(allOf.length ? { allOf } : {}) }))
     errors.push(id + ": wrong registered schema, required alias group, or deadline units")
   const records = ["baseline", "before", "enough"].map((k) =>
     evidence.find((e) => e.row === id && e.scenario === id + "/deadline-" + k),

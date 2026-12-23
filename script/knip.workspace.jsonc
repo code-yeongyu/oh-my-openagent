@@ -6,6 +6,8 @@
         // run by path by auto-revert.yml (#16077)
         "script/auto-revert.ts",
         "script/beta-follows-latest.mjs",
+        // run by path by publish.yml's beta-alert job (#16984)
+        "script/beta-release-status.mjs",
         "script/build-binaries.ts",
         "script/build-brand-logo.ts",
         "script/build-cli-node.ts",
@@ -24,16 +26,27 @@
         "script/capture-shipped-thread-refusals.ts",
         "script/changelog-section.ts",
         "script/check-cargo-pinned-deps.mjs",
+        "script/check-codex-plugin-lock.ts",
         "script/check-copy.ts",
         "script/check-pr-changelog.ts",
         "script/check-temp-leak-report-only.mjs",
         "script/ci-fast-path.mjs",
         "script/ci-leg-tests-guard.mjs",
+        // run by path by ci.yml's ci-mode (InstaBox macOS spend cap, #16672 / #16742)
+        "script/ci-macos-runner.mjs",
+        // run by path by auto-revert.yml's scope canary step (#16737)
+        "script/ci-scope-canary.ts",
         "script/ci-shard-coverage.ts",
+        "script/ci-web-doc-guard.ts",
+        "script/ci-web-doc-tests.ts",
+        // imported by path from the github-script steps of cla.yml and pr-automation.yml (#16404)
+        "script/cla-signatures.mjs",
         "script/desktop-engine-ci-proof.ts",
         "script/desktop-engine-release.ts",
         "script/emergency.ts",
         "script/engine-trust-helper-smoke.ts",
+        // run by path from publish.yml's publish-wrapper job to stage the payload tarball (#16224)
+        "script/fetch-registry-tarball.mjs",
         // Compiled by path by script/compiled-engine-identity.test.ts.
         "script/fixtures/compiled-engine-identity/entry.ts",
         "script/generate-changelog.ts",
@@ -47,6 +60,8 @@
         // rule modules are its static imports and stay reachable (and flaggable) through this entry (#14208)
         "script/oxlint/testing.ts",
         "script/patch-node-require-shim.ts",
+        // package.json's pin-bump:senpi command executes this transaction by path (#16952).
+        "script/pin-bump-senpi.mjs",
         "script/preflight-trust.mjs",
         "script/print-release-notes.ts",
         "script/published-install-smoke.mjs",
@@ -61,10 +76,18 @@
         "script/qa/computer/pool/macos-vm.ts",
         "script/qa/computer/pool/windows-full.ts",
         "script/qa/computer/pool/xorg-uinput-probe.ts",
+        "script/qa/computer/probes/hosted-macos-live-ledger.ts",
         "script/qa/computer/probes/hosted-macos-live.ts",
+        "script/qa/computer/probes/hosted-macos-p2-baseline.ts",
+        "script/qa/computer/probes/hosted-macos-p2-pid-route.ts",
+        "script/qa/computer/probes/hosted-macos-spaces-safe-ledger.ts",
+        "script/qa/computer/probes/hosted-macos-spaces.ts",
         // run by path as the computer-use v3 corpus replay driver
         "script/qa/computer/replay.ts",
         "script/qa/computer/sentinel/sentinel.ts",
+        // run by path as the dependency-audit CLIs (script/qa/dependency-audit/README.md)
+        "script/qa/dependency-audit-capture.ts",
+        "script/qa/dependency-audit-compare.ts",
         // run by path as the live GNOME Wayland window-input QA (docs/guide/computer-use.md)
         "script/qa/desktop/gnome.ts",
         "script/qa/desktop/hyprland.ts",
@@ -73,6 +96,9 @@
         "script/qa/desktop/linux/expect-sabotage.ts",
         "script/qa/desktop/windows.ts",
         "script/qa/desktop/windows/expect-sabotage.ts",
+        "script/qa/npm-invocation.integration.mjs",
+        // run by path as the OMO_HOME isolation QA driver (docs/reference/omo-home.md, #17049)
+        "script/qa/omo-home-isolation.ts",
         "script/qa/omo-native-eval-smoke.mjs",
         "script/qa/omo-native-parity-smoke.mjs",
         "script/qa/python-kernel-warmup.mjs",
@@ -80,8 +106,13 @@
         "script/qa/sdk-proof/run.ts",
         // loaded by path into every X1a world process (NODE_OPTIONS --import, BUN_OPTIONS --preload)
         "script/qa/sdk-proof/world/loopback-guard.mjs",
+        // ci.yml's generated-artifacts job runs it by path (#16952)
+        "script/reconcile-release-state.ts",
+        "script/regenerate-generated.ts",
         "script/release-announce.ts",
         "script/release-desktop-engine-target.ts",
+        // run by path by publish.yml's beta-from-green-dev job (#16953)
+        "script/release-in-flight.mjs",
         "script/release-latest-flag.ts",
         // publish.yml runs both authority receipt creation and verification by path.
         "script/release-parent-authority.mjs",
@@ -91,16 +122,23 @@
         "script/remove-stale-self-package-tests.ts",
         // the SDK parity gate's scenario drivers: conformance-run.ts imports every module of runs/ by path
         "script/sdk-parity/runs/*.ts",
+        // pin-bump-goldens.yml re-records the sdk-parity goldens with it by path (#16952)
+        "script/sdk-parity/scenario-run.ts",
+        // run by path by pin-guard.yml (the base branch's copy) and publish.yml's release-metadata job (#16932)
+        "script/senpi-pin-guard.ts",
         "script/senpi-worker-compile.ts",
         "script/stamp-release-changelog.ts",
         "script/stats.ts",
         "script/sync-lazycodex-marketplace.ts",
-        "script/takeover-trace-summary.ts",
         "script/test-fast.ts",
+        // Executed by the behavioral stale-runtime-build fixture and usable as a local repair command (#16952).
+        "script/update-senpi-runtime-build.mjs",
         "script/verify-npm-payload.mjs",
         "script/verify-omo-ai-payload.mjs",
         // run by path from publish.yml's publish-wrapper job before the oh-my-openagent publish
         "script/verify-openagent-wrapper.mjs",
+        // run by path from ci.yml's build job (#13256)
+        "script/verify-release-written-schemas.ts",
         "script/wait-registry-versions.mjs",
       ],
       "ignoreFiles": [
@@ -108,6 +146,8 @@
         "script/backfill-changelog.ts",
         // type declarations for script/beta-follows-latest.mjs, which publish.yml runs by path and only a test imports
         "script/beta-follows-latest.d.mts",
+        // type declarations for script/beta-release-status.mjs, which publish.yml runs by path and only a test imports
+        "script/beta-release-status.d.mts",
         // pre-existing at origin dev 4686e425b5: a file nothing imports or runs
         "script/build-help-schemas.ts",
         // pre-existing at origin dev 4686e425b5: a file nothing imports or runs
@@ -122,6 +162,10 @@
         "script/check-temp-leak-report-only.d.mts",
         // pre-existing at origin dev 4686e425b5: a file nothing imports or runs
         "script/ci-fast-path.d.mts",
+        // the declaration sidecar TypeScript resolves for the .ts tests that import ci-platform-rules.mjs (#16737)
+        "script/ci-platform-rules.d.mts",
+        // type declarations for script/fetch-registry-tarball.mjs, which publish.yml runs by path and only a test imports
+        "script/fetch-registry-tarball.d.mts",
         // pre-existing at origin dev 4686e425b5: a file nothing imports or runs
         "script/fixtures/senpi-hooks-state-error-runner.ts",
         // pre-existing at origin dev 4686e425b5: a file nothing imports or runs
@@ -141,28 +185,6 @@
         "script/preflight-trust.d.mts",
         // pre-existing at origin dev 4686e425b5: a file nothing imports or runs
         "script/published-install-smoke.d.mts",
-        // pre-existing at origin dev 4686e425b5: a file nothing imports or runs
-        "script/qa/dependency-audit-capture.ts",
-        // pre-existing at origin dev 4686e425b5: a file nothing imports or runs
-        "script/qa/dependency-audit-compare.ts",
-        // pre-existing at origin dev 4686e425b5: a file nothing imports or runs
-        "script/qa/dependency-audit/changelog.ts",
-        // pre-existing at origin dev 4686e425b5: a file nothing imports or runs
-        "script/qa/dependency-audit/graph.ts",
-        // pre-existing at origin dev 4686e425b5: a file nothing imports or runs
-        "script/qa/dependency-audit/inventory.ts",
-        // pre-existing at origin dev 4686e425b5: a file nothing imports or runs
-        "script/qa/dependency-audit/model-server.ts",
-        // pre-existing at origin dev 4686e425b5: a file nothing imports or runs
-        "script/qa/dependency-audit/providers.ts",
-        // pre-existing at origin dev 4686e425b5: a file nothing imports or runs
-        "script/qa/dependency-audit/rpc.ts",
-        // pre-existing at origin dev 4686e425b5: a file nothing imports or runs
-        "script/qa/dependency-audit/session-cases.ts",
-        // pre-existing at origin dev 4686e425b5: a file nothing imports or runs
-        "script/qa/dependency-audit/startup.ts",
-        // pre-existing at origin dev 4686e425b5: a file nothing imports or runs
-        "script/qa/dependency-audit/webfetch.ts",
         // pre-existing at origin dev 4686e425b5: a file nothing imports or runs
         "script/qa/desktop/macos.ts",
         // pre-existing at origin dev 4686e425b5: a file nothing imports or runs
@@ -217,6 +239,8 @@
         "script/qa/xterm-live-terminal.d.mts",
         // type declarations for script/release-emergency.mjs, which publish.yml runs by path and only tests and script/emergency-release.ts import
         "script/release-emergency.d.mts",
+        // type declarations for script/release-in-flight.mjs, which publish.yml runs by path and only a test imports
+        "script/release-in-flight.d.mts",
         // type declarations for script/release-state-paths.mjs, which publish.yml runs by path and only a test imports
         "script/release-state-paths.d.mts",
         // pre-existing at origin dev 4686e425b5: a file nothing imports or runs
@@ -280,8 +304,8 @@
     "script/omob-desktop-engine.ts": ["DESKTOP_ENGINE_SOURCE_PATHS", "desktopEngineFingerprint"],
     // pre-existing at origin dev 4686e425b5: unused export(s) binaryIdentity
     "script/omob-provenance.ts": ["binaryIdentity"],
-    // pre-existing at origin dev 4686e425b5: unused export(s) isOmobRuntimeDir, ProcessListUnavailableError
-    "script/omob-runtime-prune.ts": ["isOmobRuntimeDir", "ProcessListUnavailableError"],
+    // pre-existing at origin dev 4686e425b5: unused export(s) isOmobRuntimeDir
+    "script/omob-runtime-prune.ts": ["isOmobRuntimeDir"],
     // pre-existing at origin dev 4686e425b5: unused export(s) resolveSenpiWorkspaceDirs
     "script/omob-senpi-workspace-reset.ts": ["resolveSenpiWorkspaceDirs"],
     // pre-existing at origin dev 4686e425b5: unused export(s) parityDir
@@ -294,12 +318,10 @@
     "script/package-log-blocks.ts": ["combineFragments"],
     // pre-existing at origin dev 4686e425b5: unused export(s) main
     "script/preflight-trust.mjs": ["main"],
-    // pre-existing at origin dev 4686e425b5: unused export(s) compareDirectories
-    "script/qa/dependency-audit/comparison.ts": ["compareDirectories"],
-    // pre-existing at origin dev 4686e425b5: unused export(s) captureSchema, wireSchema, assistantSchema
-    "script/qa/dependency-audit/contracts.ts": ["captureSchema", "wireSchema", "assistantSchema"],
-    // pre-existing at origin dev 4686e425b5: unused export(s) FIXTURES, requireSuccess, execute, hashFile, createRuntime, writeModels, normalized, disposeRuntime
-    "script/qa/dependency-audit/runtime.ts": ["FIXTURES", "requireSuccess", "execute", "hashFile", "createRuntime", "writeModels", "normalized", "disposeRuntime"],
+    // pre-existing at origin dev 4686e425b5: unused export(s) captureSchema
+    "script/qa/dependency-audit/contracts.ts": ["captureSchema"],
+    // pre-existing at origin dev 4686e425b5: unused export(s) FIXTURES
+    "script/qa/dependency-audit/runtime.ts": ["FIXTURES"],
     // pre-existing at origin dev 4686e425b5: unused export(s) STOP_CHORD
     "script/qa/desktop/linux/engine.ts": ["STOP_CHORD"],
     // pre-existing at origin dev 4686e425b5: unused export(s) RUN_MARKER

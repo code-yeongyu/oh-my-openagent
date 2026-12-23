@@ -2,10 +2,11 @@ import { randomUUID } from "node:crypto"
 import { appendFile, chmod, mkdir } from "node:fs/promises"
 import { userInfo } from "node:os"
 import { dirname, join } from "node:path"
+import { omoHomeDir } from "@oh-my-opencode/utils/home-directory"
 import { type OwnerOnlyPass, windowsOwnerOnly } from "@oh-my-opencode/device-service-core/owner-only"
 import { accountHome } from "../account-home"
 import { CredentialStoreError, KeychainLockedError } from "../keystore"
-import { DEFAULT_WAIT, type LockWait, NO_WAIT, withCustodyLock } from "./custody-lock"
+import { DEFAULT_WAIT, type LockClock, type LockWait, NO_WAIT, withCustodyLock } from "./custody-lock"
 import { custodyOwnerOnly } from "./custody-owner-only"
 import { recoverCustodyLog } from "./custody-recovery"
 import { type CallOutcome, ok } from "./outcome"
@@ -29,6 +30,7 @@ export type CustodyCapability =
   | "account.store.disable"
   | "account.adopt"
   | "account.credentials.handOver"
+  | "devices.revoke"
 export type CustodyOutcome = "ok" | "refused" | "cancelled" | "partial" | "failed" | "interrupted"
 
 export type CustodyRecord = {
@@ -49,7 +51,8 @@ export type CustodyRecord = {
   readonly code?: string
 }
 
-export const custodyLogPath = (home: string): string => join(home, ".omo", "account-state", "custody.jsonl")
+export const custodyLogPath = (home: string): string =>
+  join(omoHomeDir(process.env, home), "account-state", "custody.jsonl")
 
 export type CustodyOperation = {
   /** Whether the `started` record was written. */
@@ -70,6 +73,8 @@ export function custodyLog(options: {
   readonly now?: () => number
   /** How long one record waits for the log's lock (custody-lock.ts); past it the record is unwritten and the call says so. */
   readonly wait?: LockWait
+  /** The clock a record's wait is measured on (custody-lock.ts); the real one by default. */
+  readonly clock?: LockClock
   /** The verified owner-only pass for the log's directory (custody-owner-only.ts); by default Windows' own, none elsewhere. */
   readonly ownerOnly?: {
     readonly pass: OwnerOnlyPass
@@ -83,16 +88,15 @@ export function custodyLog(options: {
   const wait = options.wait ?? DEFAULT_WAIT
   const pass = options.ownerOnly?.pass ?? windowsOwnerOnly
   const guard = pass === undefined ? undefined : custodyOwnerOnly({ ...options.ownerOnly, pass, now })
-  // The owner-only pass runs before the lock and over the log too (created empty first): on Windows it is a PowerShell
-  // start, so inside the lock it held every other writer past its wait (#15784), and a log created after it carried only
-  // its directory's inherited ACE.
+  // The owner-only pass runs before recovery and outside the lock (#15784, #16623): on Windows it may start PowerShell
+  // (holding the lock would starve other writers), and running it after a NO_WAIT recovery lets skipped callers open the
+  // log outside the lock while recovery is replacing it.
   const protect = async (): Promise<void> => {
     if (guard === undefined) return
-    await appendFile(path, "", { mode: 0o600 }).catch(() => undefined)
     await guard.ensure(dir, path)
   }
-  const attempt = async (line: string): Promise<boolean> => {
-    await protect()
+  const attempt = async (line: string, ensureProtected: boolean): Promise<boolean> => {
+    if (ensureProtected) await protect()
     const written = await withCustodyLock(
       path,
       async () => {
@@ -101,20 +105,21 @@ export function custodyLog(options: {
         return true
       },
       wait,
+      options.clock,
     )
     return written === true
   }
-  const append = async (record: Omit<CustodyRecord, "id" | "at">): Promise<boolean> => {
+  const append = async (record: Omit<CustodyRecord, "id" | "at">, ensureProtected = true): Promise<boolean> => {
     const line = `${JSON.stringify({ id: randomUUID(), at: new Date(now()).toISOString(), ...record })}\n`
     try {
       await mkdir(dir, { recursive: true, mode: 0o700 })
-      return await attempt(line)
+      return await attempt(line, ensureProtected)
     } catch {
       if (guard === undefined) return false
       // A failed append verifies the directory again before its one retry (#15784).
       try {
         await guard.forget(dir)
-        return await attempt(line)
+        return await attempt(line, true)
       } catch {
         return false
       }
@@ -128,17 +133,25 @@ export function custodyLog(options: {
   })
   // Recovery is opportunistic: it runs when the lock is free at once and is left to the next call otherwise.
   const recover = () => withCustodyLock(path, () => recoverCustodyLog(path, now()), NO_WAIT).catch(() => undefined)
+  const prepare = async (): Promise<void> => {
+    await mkdir(dir, { recursive: true, mode: 0o700 }).catch(() => undefined)
+    await protect()
+    await recover()
+  }
   return {
     // Each record has its own wait, starting when it is written (review 6067671766 N1, design lane direction): an
     // operation that runs longer than the wait still waits for its own terminal record.
     async begin(capability) {
-      await recover()
+      await prepare()
       const base = open(capability)
       const [starter_start, starter_scope] = await Promise.all([
         processStart(process.pid).catch(() => null),
         processScope().catch(() => null),
       ])
-      const recorded = await append({ ...base, phase: "started", pid: process.pid, starter_start, starter_scope })
+      const recorded = await append(
+        { ...base, phase: "started", pid: process.pid, starter_start, starter_scope },
+        false,
+      )
       return {
         recorded,
         end: (outcome, code) =>
@@ -146,8 +159,8 @@ export function custodyLog(options: {
       }
     },
     async refused(capability, code) {
-      await recover()
-      return append({ ...open(capability), phase: "terminal", outcome: "refused", code })
+      await prepare()
+      return append({ ...open(capability), phase: "terminal", outcome: "refused", code }, false)
     },
   }
 }

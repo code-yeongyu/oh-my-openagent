@@ -54,29 +54,35 @@ export async function commandsSeen(host: FakeHost, type: string, count: number):
   while (host.commands.filter((command) => command.type === type).length < count) await host.waitForCommand(type)
 }
 
-export function bounded<T>(work: Promise<T>, label: string): Promise<T> {
-  return Promise.race([
-    work,
-    new Promise<never>((_, reject) => {
-      const timer = setTimeout(() => reject(new Error(`${label} did not settle within 10s`)), 10_000)
-      timer.unref?.()
-    }),
-  ])
+/**
+ * Wait for the operation's own completion event.
+ *
+ * This used to race every cancel-lane operation against a ten-second wall-clock timeout. On a loaded
+ * macOS runner, the event loop can be delayed without the operation being stuck, turning a valid
+ * event-driven test into a flake. Keep the helper name for the existing callers, but do not add a
+ * second timing contract: the host command, task record, or process-exit event is the completion signal.
+ */
+export function bounded<T>(work: Promise<T>, _label: string): Promise<T> {
+  return work
 }
 
 /**
  * Drop every connection while the host keeps the sessions, and hold the reopen in flight: the child's
  * transport is down and its recovery is waiting, so a cancel now cannot reach it.
  */
-export async function cutWithReopenHeld(world: HostWorld): Promise<void> {
-  world.host.withholdReply("open_session")
+export async function cutWithReopenHeld(world: HostWorld): Promise<() => void> {
+  const releaseOpen = world.host.holdReply("open_session")
   const reopenAsked = world.host.waitForCommand("open_session")
   world.host.cutConnections()
   await reopenAsked
+  return releaseOpen
 }
 
 export async function cancelUnreachable(lane: CancelLane, record: TaskRecord): Promise<void> {
-  await cutWithReopenHeld(lane.world)
+  lane.world.host.withholdReply("open_session")
+  const reopenAsked = lane.world.host.waitForCommand("open_session")
+  lane.world.host.cutConnections()
+  await reopenAsked
   const cancelled = await bounded(
     runTaskCancel(lane.parent.manager, { task_id: record.task_id }, lane.parent.sessionId),
     "task_cancel",

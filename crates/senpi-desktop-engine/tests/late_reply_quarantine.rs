@@ -88,6 +88,21 @@ impl Engine {
         }
     }
 
+    fn until_replies(&self, ids: &[i64]) -> Vec<Value> {
+        let mut seen: Vec<Value> = Vec::new();
+        while !ids
+            .iter()
+            .all(|id| seen.iter().any(|message| message["id"] == json!(id)))
+        {
+            let message = self
+                .stdout
+                .recv_timeout(HANG_GUARD)
+                .expect("engine answers within the hang guard");
+            seen.push(message);
+        }
+        seen
+    }
+
     fn call(&mut self, id: i64, method: &str, params: Value) -> Value {
         self.send_all(&[request(id, method, params)]);
         self.until_reply(id).pop().expect("until_reply ends at the reply")
@@ -145,14 +160,18 @@ fn a_click_reply_that_arrives_after_a_stop_is_quarantined_as_unknown() {
         click(10),
         request(11, "stopPath.stop", json!({"source": "api"})),
     ]);
-    let seen = engine.until_reply(10);
-    // Then: the stop answered first, and the click resolves unknown/unknown
+    let seen = engine.until_replies(&[10, 11]);
+    // Then: both replies arrive (stdout order between the two spawned waiters is unspecified),
+    // the stop reports suspended=true, and the click resolves quarantined unknown/unknown.
     let stopped = seen
         .iter()
         .find(|message| message["id"] == json!(11))
-        .unwrap_or_else(|| panic!("the stop replied before the click: {seen:?}"));
+        .unwrap_or_else(|| panic!("missing stop reply: {seen:?}"));
     assert_eq!(stopped["result"]["suspended"], json!(true), "{stopped}");
-    let late = seen.last().expect("until_reply ends at the reply");
+    let late = seen
+        .iter()
+        .find(|message| message["id"] == json!(10))
+        .unwrap_or_else(|| panic!("missing quarantined click reply: {seen:?}"));
     assert_eq!(error_code(late), &json!("Suspended"), "{late}");
     assert_eq!(
         late["error"]["data"]["disposition"],

@@ -144,6 +144,25 @@ process.exit(Number(process.env.FAKE_EXIT ?? 0))
   return { root, packageRoot, launcher: join(packageRoot, "bin", "omo.js"), captureFile, shimPath }
 }
 
+function instrumentCommandOnlyModules(fixture: Fixture, evaluationFile: string): void {
+  for (const module of [
+    "model-chains.js",
+    "daemon.js",
+    "thread.js",
+    "doctor.js",
+    "host-status.js",
+    "engine-host-call.js",
+    "self-update.js",
+  ]) {
+    const path = join(fixture.packageRoot, "bin", "lib", module)
+    const source = readFileSync(path, "utf8")
+    writeFileSync(
+      path,
+      `import { appendFileSync } from "node:fs"\nappendFileSync(${JSON.stringify(evaluationFile)}, ${JSON.stringify(`${module}\n`)})\n${source}`,
+    )
+  }
+}
+
 function run(fixture: Fixture, args: string[], env: NodeJS.ProcessEnv = {}) {
   // A developer machine exports the agent directory for its own install; inheriting it would let
   // the override path answer assertions that are about the unconfigured default.
@@ -359,6 +378,34 @@ await runLauncher(["say", "hi"])
 
   describe("#given a fake senpi package", () => {
     describe("#when the default command is launched", () => {
+      test("#then interactive dispatch does not evaluate command-only modules", () => {
+        // given: command modules record evaluation without changing their exports
+        const fixture = createFixture()
+        const evaluationFile = join(fixture.root, "evaluated.log")
+        instrumentCommandOnlyModules(fixture, evaluationFile)
+
+        // when: the ordinary user-facing launch dispatches to the engine
+        const result = run(fixture, ["say", "hi"], { EVAL_FILE: evaluationFile })
+
+        // then: only the interactive launch path is evaluated before the engine handoff
+        expect(result.status).toBe(0)
+        expect(existsSync(evaluationFile) ? readFileSync(evaluationFile, "utf8") : "").toBe("")
+      })
+
+      test("#then a one-shot engine command does not evaluate command-only modules", () => {
+        // given: command modules record evaluation without changing their exports
+        const fixture = createFixture()
+        const evaluationFile = join(fixture.root, "evaluated.log")
+        instrumentCommandOnlyModules(fixture, evaluationFile)
+
+        // when: a one-shot engine command goes straight to the engine
+        const result = run(fixture, ["list"], { EVAL_FILE: evaluationFile })
+
+        // then: dispatch loads no command-only handler module on the engine path
+        expect(result.status).toBe(0)
+        expect(existsSync(evaluationFile) ? readFileSync(evaluationFile, "utf8") : "").toBe("")
+      })
+
       test("#then the packaged extension precedes user extension arguments", () => {
         const fixture = createFixture()
         const result = run(fixture, ["say", "hi", "-e", "/user/plugin"])
@@ -478,6 +525,14 @@ await runLauncher(["say", "hi"])
         expect(typeof brand.logo).toBe("string")
         expect(brand.logo.startsWith("data:image/svg+xml;base64,")).toBe(true)
         expect(Buffer.from(brand.logo.slice("data:image/svg+xml;base64,".length), "base64").toString("utf8")).toBe(icon)
+      })
+
+      test("#then Google per-user quota requests carry omo/<version> while the provider stays off (#16504)", () => {
+        const fixture = createFixture()
+        expect(run(fixture, ["say", "hi"]).status).toBe(0)
+        const { env } = capture(fixture)
+        expect(env.OMO_GOOGLE_PER_USER_QUOTA_USER_AGENT).toBe("omo/1.2.3-test.0")
+        expect(env.OMO_GOOGLE_PER_USER_QUOTA).toBeUndefined()
       })
 
       test("#then the brand names exactly the plugin the launcher prepends (#14465)", () => {
@@ -722,7 +777,16 @@ await runLauncher(["say", "hi"])
         const fixture = createFixture()
         stubRegistry(fixture)
         stubPackageManagerSpawn(fixture)
-        const result = run(fixture, ["update"], { ...REGISTRY_ENV, FAKE_EXIT: "7" })
+        // A failed npm exit keeps its log dir on purpose, so it goes under the fixture root that afterEach removes.
+        const temp = join(fixture.root, "tmp")
+        mkdirSync(temp)
+        const result = run(fixture, ["update"], {
+          ...REGISTRY_ENV,
+          FAKE_EXIT: "7",
+          TMPDIR: temp,
+          TEMP: temp,
+          TMP: temp,
+        })
         expect(result.status).toBe(7)
         expect(result.stdout).toContain(NPM_UPDATE_HINT)
         expect(result.stderr).toContain(`retry with: npm i -g omo-ai@${PUBLISHED_BETA}`)

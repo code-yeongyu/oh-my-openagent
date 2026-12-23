@@ -45,22 +45,6 @@ export function writeArtifact(path, value) {
   writeFileSync(path, value)
 }
 
-export function waitForFileEventCommand(path) {
-  const source = [
-    'const fs = require("node:fs")',
-    'const nodePath = require("node:path")',
-    `const target = ${JSON.stringify(path)}`,
-    "if (fs.existsSync(target)) process.exit(0)",
-    "const watcher = fs.watch(nodePath.dirname(target), () => {",
-    "  if (!fs.existsSync(target)) return",
-    "  clearTimeout(timer)",
-    "  watcher.close()",
-    "})",
-    "const timer = setTimeout(() => { watcher.close(); process.exit(1) }, 45000)",
-  ].join(";")
-  return `node -e ${JSON.stringify(source)}`
-}
-
 export function waitForState(root, readValue, accepted, timeoutMs, signal) {
   return new Promise((resolveValue, reject) => {
     let settled = false

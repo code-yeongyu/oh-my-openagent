@@ -1,6 +1,6 @@
 import { execFileSync } from "node:child_process"
 import { accessSync, constants, mkdirSync, readFileSync, statSync } from "node:fs"
-import { userHomeDir } from "@oh-my-opencode/utils/home-directory"
+import { omoHomeDir, userHomeDir } from "@oh-my-opencode/utils/home-directory"
 import { join, posix, win32 } from "node:path"
 
 /** What the OS says about the user running this process; tests pass their own (#12978). */
@@ -25,7 +25,7 @@ export interface AccountFacts {
   readonly warn: (message: string) => void
 }
 
-export const lockDirectoryIn = (home: string): string => join(home, ".omo", "session-locks")
+export const lockDirectoryIn = (home: string): string => join(omoHomeDir(process.env, home), "session-locks")
 
 /**
  * The OS user record's home. The credential item belongs to the OS user (the Secret Service on the session bus, the

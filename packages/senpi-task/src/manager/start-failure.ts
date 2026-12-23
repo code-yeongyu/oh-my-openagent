@@ -1,6 +1,7 @@
 import { userHomeDir } from "@oh-my-opencode/utils/home-directory"
 
 import { RunnerError } from "../runners/in-process/runner-error"
+import { ParentSessionRetiredError } from "../runners/parent-link"
 import { RpcRequestTimeout } from "../runners/rpc/errors"
 import {
   HOST_START_FAILURE_REASONS,
@@ -47,6 +48,14 @@ export type StartFailureDescription = {
 }
 
 export function describeStartFailure(error: unknown): StartFailureDescription {
+  const retired = ParentSessionRetiredError.from(error)
+  if (retired !== undefined) {
+    return {
+      errorMessage: retired.message,
+      failureKind: "session_unavailable",
+      eventFacts: { failure_kind: "session_unavailable" },
+    }
+  }
   if (!RunnerError.is(error)) return { errorMessage: GENERIC_START_FAILURE_MESSAGE }
   const failureKind = error.failure.kind
   const reason = isTaskStartFailureReason(error.failure.reason) ? error.failure.reason : undefined
@@ -137,6 +146,8 @@ function publicMessage(kind: TaskStartFailureKind, reason: TaskStartFailureReaso
         : "The task host is unavailable."
     case "child-turn-failed":
       return GENERIC_START_FAILURE_MESSAGE
+    case "session-teardown-failed":
+      return "The child session was refused, and shutting it down failed; inspect the engine before respawning."
     case "child-unresponsive":
       return "The child stopped answering. Action: inspect task_output; run it again with task."
     case "suspended_unresumable":

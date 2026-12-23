@@ -2,6 +2,13 @@ name: Computer live macOS probe
 
 on:
   workflow_dispatch:
+    inputs:
+      probe:
+        description: "spaces: synthetic placement replay only; spaces-live: manual Spaces probe with sanitized TSV artifact only; space-placement: the macOS backend's Space placement on the Spaces fixture; live: existing live probe suite"
+        type: choice
+        options: [live, spaces, spaces-live, space-placement]
+        default: live
+        required: true
   pull_request:
     branches: [master, dev]
     paths:
@@ -31,15 +38,143 @@ jobs:
 
       - uses: oven-sh/setup-bun@v2
         with:
-          bun-version: "1.4.4"
+          bun-version: "1.5.0"
+
+      - name: Replay synthetic placement fixtures only
+        if: inputs.probe == 'spaces'
+        shell: bash
+        env:
+          PROBE_IMAGE: ${{ matrix.os }}
+        run: |
+          set -euo pipefail
+          test "$RUNNER_ENVIRONMENT" = github-hosted
+          scratch=$(mktemp -d "$RUNNER_TEMP/p1.XXXXXX")
+          trap 'rm -rf "$scratch"' EXIT
+          cp script/qa/computer/probes/hosted-macos-{spaces,spaces-grade,spaces-grade.test,live-ledger,live-ledger.test}.ts "$scratch/"
+          cd "$scratch"
+          bun test ./hosted-macos-spaces-grade.test.ts ./hosted-macos-live-ledger.test.ts
+          bun ./hosted-macos-spaces.ts | tee -a "$GITHUB_STEP_SUMMARY"
+
+      - name: Probe live Spaces placement (manual opt-in, sanitized TSV artifact only)
+        if: github.event_name == 'workflow_dispatch' && inputs.probe == 'spaces-live'
+        shell: bash
+        env:
+          PROBE_IMAGE: ${{ matrix.os }}
+        run: |
+          set -euo pipefail
+          test "$RUNNER_ENVIRONMENT" = github-hosted
+          out=$(mktemp -d "$RUNNER_TEMP/p1-spaces-live-raw.XXXXXX")
+          safe=$(mktemp -d "$RUNNER_TEMP/p1-spaces-live-ledger-XXXXXX")
+          trap 'rm -rf "$out"' EXIT
+          bun script/qa/computer/probes/hosted-macos-spaces.ts --live "$out" >"$out/ledger.tsv"
+          bun --eval '
+            import { readFileSync } from "node:fs"
+            import { writeFileSync } from "node:fs"
+            import { parseLedger } from "./script/qa/computer/probes/hosted-macos-live-ledger.ts"
+            import { sanitizeSpaceLedger } from "./script/qa/computer/probes/hosted-macos-spaces-safe-ledger.ts"
+            // Bun --eval keeps the first user argument at process.argv[1].
+            const [input, output] = process.argv.slice(1)
+            if (!input || !output) throw new Error("expected input and output paths")
+            const repo = process.env.GITHUB_REPOSITORY
+            const id = process.env.GITHUB_RUN_ID
+            const attempt = process.env.GITHUB_RUN_ATTEMPT
+            const server = process.env.GITHUB_SERVER_URL
+            if (!repo || !id || !attempt || !server) throw new Error("missing run provenance")
+            const link = `${server}/${repo}/actions/runs/${id}/attempts/${attempt}`
+            const image = process.env.PROBE_IMAGE
+            if (!image) throw new Error("missing probe image")
+            const raw = readFileSync(input, "utf8")
+            parseLedger(raw, [
+              "second-space-fullscreen",
+              "copy-spaces",
+              "display-spaces",
+              "hwcapture",
+              "hwcapture-off-space",
+              "sck-off-space",
+              "ax-windows-off-space",
+              "ax-press-off-space",
+              "space-visit-activate",
+            ])
+            writeFileSync(output, sanitizeSpaceLedger(raw, image, link))
+          ' "$out/ledger.tsv" "$safe/spaces.${PROBE_IMAGE}.tsv"
+          compare_status=0
+          compare_output=$(bun script/qa/computer/probes/hosted-macos-spaces.ts --compare "script/qa/computer/probes/hosted-macos-spaces-baseline.${PROBE_IMAGE}.tsv" "$safe/spaces.${PROBE_IMAGE}.tsv" 2>&1) || compare_status=$?
+          printf '%s\n' "$compare_output" >"$safe/compare.txt"
+          {
+            echo "### Hosted Spaces ledger (${PROBE_IMAGE})"
+            echo
+            echo "Public run: $GITHUB_SERVER_URL/$GITHUB_REPOSITORY/actions/runs/$GITHUB_RUN_ID/attempts/$GITHUB_RUN_ATTEMPT"
+            echo
+            cat "$safe/spaces.${PROBE_IMAGE}.tsv"
+            echo
+            if [ "$compare_status" -ne 0 ]; then
+              echo "Baseline comparison: drift detected (expected versioned measured baseline)"
+            else
+              echo "Baseline comparison: no drift"
+            fi
+          } | tee -a "$GITHUB_STEP_SUMMARY"
+          if [ "$compare_status" -ne 0 ]; then
+            echo "Spaces ledger drifted from the versioned measured baseline"
+            exit 1
+          fi
+          if grep -q $'\tUNMEASURED\t' "$safe/spaces.${PROBE_IMAGE}.tsv"; then
+            echo "Spaces ledger contains UNMEASURED evidence"
+            exit 1
+          fi
+
+      - name: Upload sanitized Spaces ledger
+        if: always() && github.event_name == 'workflow_dispatch' && inputs.probe == 'spaces-live'
+        uses: actions/upload-artifact@v7
+        with:
+          name: hosted-macos-spaces-ledger-${{ matrix.os }}
+          path: ${{ runner.temp }}/p1-spaces-live-ledger-*/spaces.${{ matrix.os }}.tsv
+          if-no-files-found: error
+
+      - name: Accept the backend's Space placement (manual opt-in)
+        if: github.event_name == 'workflow_dispatch' && inputs.probe == 'space-placement'
+        shell: bash
+        env:
+          PROBE_IMAGE: ${{ matrix.os }}
+        run: |
+          set -euo pipefail
+          test "$RUNNER_ENVIRONMENT" = github-hosted
+          toolchain=$(sed -n 's/^channel *= *"\(.*\)"/\1/p' rust-toolchain.toml)
+          rustup toolchain install "$toolchain" --profile minimal --component clippy
+          rustup default "$toolchain"
+          cargo clippy -p omo-computer-backend-macos --all-targets --locked -- -D warnings
+          cargo test -p omo-computer-backend-macos --locked
+          OMO_SPACES_SCRATCH=$(mktemp -d "$RUNNER_TEMP/space-placement.XXXXXX")
+          trap 'rm -rf "$OMO_SPACES_SCRATCH"' EXIT
+          export OMO_SPACES_SCRATCH OMO_SPACES_FIXTURE="$OMO_SPACES_SCRATCH/fixture"
+          probes=script/qa/computer/probes
+          xcrun swiftc -j 2 -o "$OMO_SPACES_FIXTURE" "$probes"/hosted-macos-live/{accessibility,capture,output,symbols}.swift "$probes"/hosted-macos-spaces-{fixture,read}.swift
+          cargo test -p omo-computer-backend-macos --locked --test space_placement_live -- --ignored --exact --nocapture a_window_behind_a_full_screen_space_is_on_another_space 2>&1 | tee "$OMO_SPACES_SCRATCH/log"
+          rows=$(grep -o 'ROW.*' "$OMO_SPACES_SCRATCH/log")
+          printf '### Space placement (%s)\n\n```text\n%s\n```\n' "$PROBE_IMAGE" "$rows" >>"$GITHUB_STEP_SUMMARY"
+          test "$(wc -l <<<"$rows")" -eq 3
 
       - name: Probe live accessibility, input and capture
+        if: inputs.probe == 'live'
         env:
           PROBE_IMAGE: ${{ matrix.os }}
         run: bun script/qa/computer/probes/hosted-macos-live.ts --out "$RUNNER_TEMP/hosted-macos-live"
 
+      - name: Probe pid-routed delivery (P2 matrix)
+        if: always() && inputs.probe == 'live'
+        env:
+          PROBE_IMAGE: ${{ matrix.os }}
+        run: bun script/qa/computer/probes/hosted-macos-live.ts --pid-route --out "$RUNNER_TEMP/hosted-macos-live-pid-route"
+
+      - name: Upload pid-route matrix
+        if: always() && inputs.probe == 'live'
+        uses: actions/upload-artifact@v7
+        with:
+          name: hosted-macos-pid-route-${{ matrix.os }}
+          path: ${{ runner.temp }}/hosted-macos-live-pid-route
+          if-no-files-found: error
+
       - name: Upload ledger fragment
-        if: always()
+        if: always() && inputs.probe == 'live'
         uses: actions/upload-artifact@v7
         with:
           name: hosted-macos-live-${{ matrix.os }}
@@ -47,7 +182,7 @@ jobs:
           if-no-files-found: error
 
       - name: Write job summary
-        if: always()
+        if: always() && inputs.probe == 'live'
         shell: bash
         env:
           JOB_SUMMARY_TITLE: Hosted macOS live probe (${{ matrix.os }})
@@ -61,7 +196,7 @@ jobs:
   ledger:
     name: hosted macos live ledger
     needs: [probe]
-    if: always() && github.event_name != 'pull_request'
+    if: always() && github.event_name != 'pull_request' && inputs.probe == 'live'
     runs-on: ubuntu-26.04
     timeout-minutes: 10
     steps:
@@ -69,7 +204,7 @@ jobs:
 
       - uses: oven-sh/setup-bun@v2
         with:
-          bun-version: "1.4.4"
+          bun-version: "1.5.0"
 
       - uses: actions/download-artifact@v8
         with:

@@ -1,3 +1,5 @@
+import type { UnexpectedPort } from "../../omo-sdk/unexpected-port"
+import type { EntryPageRead, EntryRead } from "../paged-reader"
 import type { AddressBookHost, DiskSession } from "../address-book"
 import type { ThreadActivity } from "../contracts/state"
 import type { InterruptRequest } from "../control/interrupt"
@@ -20,6 +22,9 @@ import type { RemoteThreadSurface } from "../remote/ports"
 import type { SessionWatchHandlers, SessionWatchOutcome } from "../control/wait-settled"
 
 export type ThreadHostSession = {
+  readonly dormant?: boolean
+  /** A verified turn answered discovery after this terminal missed its socket deadline. */
+  readonly busyTurn?: true
   readonly row_evidence?: import("./row-liveness").RowLiveness | undefined
   readonly sessionId: string
   readonly durableSessionId?: string
@@ -70,6 +75,8 @@ export type ThreadHostSession = {
 /** The per-session half of the host surface, bound to the ONE endpoint that holds the session. */
 export type ThreadSessionPort = Pick<
   ThreadHost,
+  | "readEntryPage"
+  | "getEntries"
   | "getMessages"
   | "getState"
   | "resumeGuarded"
@@ -84,6 +91,7 @@ export type ThreadSessionPort = Pick<
   | "wake"
   | "releaseSession"
   | "closeSession"
+  | "unloadSession"
   | "watchSession"
 >
 
@@ -99,6 +107,8 @@ export type ThreadHostView = {
 }
 
 export type ThreadHostViewRequest = {
+  /** Each live endpoint's reply, for callers whose deadline may precede another endpoint's timeout. */
+  readonly onEndpoint?: (sessions: readonly ThreadHostSession[]) => void
   /**
    * Answer the view even when no endpoint answered, instead of raising that failure: for a send,
    * nothing live is the offline case (`queued_offline`), not an error.
@@ -132,6 +142,15 @@ export type ThreadHost = {
     /** An explicit reopen of a session its engine retired (senpi#7581). */
     readonly reopenRetired?: true
   }) => Promise<ThreadHostSession>
+  readonly readEntryPage?: (
+    sessionId: string,
+    read: EntryRead,
+  ) => Promise<EntryPageRead | { readonly kind: "unsupported" }>
+  readonly getEntries?: (
+    sessionId: string,
+    page: { since?: string; before?: string; tail?: number; limit?: number; maxBytes?: number },
+    durableId: string,
+  ) => Promise<import("../remote/ports").JsonObject>
   readonly getMessages: (sessionId: string) => Promise<readonly ThreadTranscriptEntry[]>
   readonly getState: (
     sessionId: string,
@@ -141,6 +160,8 @@ export type ThreadHost = {
     readonly activeTurnId?: string
     readonly model?: unknown
     readonly thinkingLevel?: unknown
+    /** The approval mode the session runs in (senpi `permissionModeOf`); thread_read reports it as the preset in use. */
+    readonly permissionPreset?: unknown
   }>
   readonly resumeGuarded?: (
     routing: string,
@@ -167,11 +188,13 @@ export type ThreadHost = {
    * own handover and restart restores skip it. Absent on a host port that cannot reach the engine.
    */
   readonly retireSession?: (durableId: string) => Promise<HolderRetirement>
+  /** `effectId`: the engine's effect ledger replays a repeat under it instead of switching again (#14939). */
   readonly setModel: (
     sessionId: string,
     provider: string,
     modelId: string,
     durable_session_id?: string,
+    effectId?: string,
   ) => Promise<{ provider: string; id: string; name?: string }>
   readonly getAvailableModels: (
     sessionId: string,
@@ -205,6 +228,11 @@ export type ThreadHost = {
     durable_session_id?: string,
   ) => Promise<SessionWatchOutcome>
   /** Ends one session on its host for every client that holds it; hosts only, a terminal keeps its own session. */
+  readonly unloadSession?: (
+    sessionId: string,
+    durableId: string,
+    options: { interrupt?: boolean; force?: boolean; clear_queue?: boolean; children?: "refuse" | "detach" },
+  ) => Promise<import("../remote/ports").JsonObject>
   readonly closeSession?: (
     sessionId: string,
     durable_session_id?: string,
@@ -224,7 +252,10 @@ export type ThreadHost = {
 }
 
 export type ThreadToolSurfaceOptions = {
+  readonly onReadFailure?: (line: string) => void
   readonly env?: Readonly<Record<string, string | undefined>>
+  /** Where an unexpected exception goes (security ruling B8): the engine's local log; never into a tool answer. */
+  readonly onUnexpected?: UnexpectedPort
   /** Reads the sender's `provenance.workspaces` table; absent, only the sender's environment and git classify it. */
   readonly loadProvenanceWorkspaces?: ProvenanceRuntime["loadWorkspaces"]
   /** Receives a degraded-classification diagnostic; the send goes on either way. */
@@ -294,13 +325,18 @@ export type ThreadToolSurfaceOptions = {
   readonly firstPromptWaitMs?: number
   /** Sessions on the account's other devices and the account-wide alias (O8, A3); absent, the tools reach only this device. */
   readonly remote?: RemoteThreadSurface
+  /**
+   * #15901: the newest engine version installed on this device (`wake/installed-engine.ts`); absent, or answering
+   * undefined, no version is known and no `engine_outdated` is claimed.
+   */
+  readonly installedEngineVersion?: () => Promise<string | undefined>
 }
 
 /** Placeholder the component supplies when the host passes no per-call caller identity. */
 export const UNKNOWN_CALLER = "unknown-caller"
 
 /** How a close ended: the session ended, no live session held it any more, or another client still holds it. */
-export type ThreadCloseOutcome = "closed" | "not_live" | "held_elsewhere"
+export type ThreadCloseOutcome = "closed" | "already_closed" | "held_elsewhere"
 
 /**
  * `force`: close even when the session has messages it has not read; they are dropped and listed (omo#14234).

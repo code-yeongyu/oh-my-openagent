@@ -2,7 +2,8 @@ import { normalizeThreadName } from "../addressing"
 import type { ThreadRenameInput, ThreadToolResult } from "../contracts"
 import type { LocalAliasReason } from "../remote/cross-device"
 import { renameAlias } from "../remote/lazy-ops"
-import { failure } from "../tools/internals"
+import { refusal } from "../refusal-texts"
+import { failure, failureResult } from "../tools/internals"
 import type { ThreadHostView, ThreadToolSurfaceOptions } from "../tools/ports"
 import { locateControl } from "./locate"
 import { NOT_LIVE } from "./operations"
@@ -28,7 +29,7 @@ export async function renameThread(
   const thread = located.kind === "control" ? located.control : located
   // #13066: the name is checked on the target device's own listing, and only when a live owner holds the thread.
   const nameRefusal = async (name: string): Promise<ThreadToolResult | undefined> => {
-    if (located.kind === "not_live") return NOT_LIVE
+    if (located.kind === "ended") return NOT_LIVE
     if (located.kind !== "control") return undefined
     if (name.length === 0)
       return failure("invalid_arguments", "The new thread name is empty.", "Pass a non-empty name.")
@@ -38,18 +39,21 @@ export async function renameThread(
     )
     return existing === undefined
       ? undefined
-      : failure(
-          "name_conflict",
-          `A thread named "${existing.name}" already exists.`,
-          "Call thread_list (tool.thread_list() in an eval cell) and choose another name.",
-        )
+      : failureResult(refusal("control.rename_conflict", { name: existing.name }))
   }
   let name = value.name?.trim()
   const refusedName = name === undefined ? undefined : await nameRefusal(name)
   if (refusedName !== undefined) return refusedName
   let localAlias: LocalAliasReason | undefined
   if (value.alias !== undefined) {
-    const refused = await renameAlias(options.remote, thread.thread_id, thread.device, value.alias, key)
+    const refused = await renameAlias(
+      options.remote,
+      thread.thread_id,
+      thread.device,
+      value.alias,
+      key,
+      value.move_alias === true,
+    )
     if (refused !== undefined && "local" in refused) {
       // No account holds the alias and nothing changed (#13104): it becomes the thread's name unless one was given.
       localAlias = refused.local
