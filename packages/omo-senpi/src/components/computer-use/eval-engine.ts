@@ -1,52 +1,36 @@
 import { once } from "node:events"
-import { join } from "node:path"
 
 import {
   cancelled,
   type ChildEngine,
-  diagnoseEngine,
   InputLatch,
   launchEngine,
   NOT_SENT,
+  type StopLift,
 } from "@oh-my-opencode/omo-computer-sdk"
 import { callNeeds, createComputerTools, failedReceipt, isDiagnosis } from "@oh-my-opencode/omo-computer-tool"
-import { type ComputerModel, usesCoordinateSafeImageSizing } from "@oh-my-opencode/senpi-desktop-tool"
+import type { ComputerModel } from "@oh-my-opencode/senpi-desktop-tool"
 import type { ComputerHostContext, ComputerSettings } from "@oh-my-opencode/senpi-desktop-tool/registration"
-import { userHomeDir } from "@oh-my-opencode/utils/home-directory"
 
 import type { ComponentLogger } from "../../extension/types"
-import { resolveAgentHome } from "../agent-home/resolve-agent-home"
 import { askUser, confirmOf, type UserQuestion } from "./confirm-question"
+import { BRIEF_ENGINE } from "./brief-engine"
+import { captureCaps } from "./capture-caps"
 import { type ConsentDecisions, handOverConsent } from "./consent-file"
 import { CONTROL_CONFIRM_TIMEOUT_MS } from "./control-confirm"
 import { type CellLifetimes, DesktopUsers } from "./desktop-users"
-import { type ComputerDiagnosis, diagnosisOf } from "./diagnosis"
 import { EngineConsent } from "./engine-consent"
-import { askEngine } from "./engine-diagnosis"
 import { launchOptions, startEngine } from "./engine-launch"
 import { ForegroundApproval } from "./foreground-approval"
 import { computerRules, type PermissionSource } from "./permission-rules"
 import { RunApprovals } from "./run-approvals"
 import type { Stop } from "./run-question"
 import { watchForStop } from "./stop-watch"
+import { UserRequests } from "./user-requests"
 import { type CallReceipt, explained, RefusalNotices, stopOf, tookScreenBack } from "./user-stop"
 
 /** What one binding call may return, less the bridge's own envelope: it refuses more, and the receipt with it. */
 const MAX_RESULT_BYTES = 1024 * 1024 - 4096
-
-/** The largest frame in whose pixels a model still aims well when a provider scales what it is shown. */
-const COORDINATE_SAFE = { maxWidth: 1280, maxHeight: 896 } as const
-
-/** How large a frame the model may be shown: the user's caps, and tighter ones for a model that needs them. */
-function captureCaps(settings: ComputerSettings, model: ComputerModel | undefined) {
-  const { maxWidth, maxHeight, screenshotMaxBytes: maxBytes } = settings
-  if (!usesCoordinateSafeImageSizing(model)) return { maxWidth, maxHeight, maxBytes }
-  return {
-    maxWidth: Math.min(maxWidth, COORDINATE_SAFE.maxWidth),
-    maxHeight: Math.min(maxHeight, COORDINATE_SAFE.maxHeight),
-    maxBytes,
-  }
-}
 
 interface EvalSession {
   readonly engine: ChildEngine
@@ -83,7 +67,7 @@ export function createComputerEvalRuntime(
   { model, warnUser, log, permissions, context }: EvalHost,
   launch: typeof launchEngine = launchEngine,
   handOver: typeof handOverConsent = handOverConsent,
-  probe: typeof diagnoseEngine = diagnoseEngine,
+  brief: typeof BRIEF_ENGINE = BRIEF_ENGINE,
   startAt: typeof startEngine = startEngine,
 ) {
   let current: EvalSession | undefined
@@ -128,6 +112,7 @@ export function createComputerEvalRuntime(
 
   /** The user stopped the agent: every answer is gone and nothing asks before they write. */
   function stopAll(why: Stop): void {
+    if (why === "stop_key") requests.stopKeyWasPressed()
     approvals.stop(why)
     dropScreen()
     screen.stop(why)
@@ -155,10 +140,25 @@ export function createComputerEvalRuntime(
   })
   const screen = new ForegroundApproval(ask)
   const notices = new RefusalNotices(warnUser)
+  const requests = new UserRequests({
+    settings,
+    rules: () => computerRules(permissions),
+    log,
+    handOver,
+    startAt,
+    brief,
+    running: () => current?.engine,
+    context,
+    async takeBack() {
+      stopAll("stop_key")
+      await tellEngine()
+    },
+  })
 
   /** The answer to a call, once the user knows what only they can change about it. */
   function answered(receipt: CallReceipt): CallReceipt {
     notices.see(receipt)
+    if (stopOf(receipt) === "stop_key") requests.stopKeyWasPressed()
     return explained(receipt)
   }
 
@@ -213,37 +213,26 @@ export function createComputerEvalRuntime(
     return current
   }
 
-  /** What computer use lacks here. The rules are taken as they are: nobody is asked, and no answer counts for it. */
-  async function diagnose(signal: AbortSignal): Promise<ComputerDiagnosis> {
-    const rules = computerRules(permissions)
-    const { enabled, stopHotkey } = settings
-    const answer = await askEngine(signal, current?.engine, async (limit) => {
-      const consent = await EngineConsent.handOver(
-        { settings: { enabled, stopHotkey }, permissions: rules },
-        handOver,
-        log,
-      )
-      try {
-        // The same engine as a call would start, but nobody waits for a download to read what is missing.
-        const found = { signal: limit, env: consent.env, onlyInstalled: true }
-        return await startAt(settings.enginePath, found, (engine) => probe({ ...engine, signal: limit }))
-      } finally {
-        await consent.remove()
-      }
-    })
-    const agentHome = resolveAgentHome({ env: process.env, homeDir: userHomeDir() })
-    const settingsFile = join(agentHome, "settings.json")
-    return diagnosisOf({ rules, canAsk: confirmOf(context()) !== undefined, settingsFile }, answer)
-  }
-
   return {
-    diagnose,
+    diagnose: (signal: AbortSignal) => requests.diagnose(signal),
+    /**
+     * `/computer on`, the user's own command: nothing a cell sends comes here. It approves nothing, because every answer
+     * of the run is gone before an engine takes input again.
+     */
+    async liftStop(limit?: AbortSignal): Promise<StopLift> {
+      const lift = await requests.liftStop(limit)
+      if (lift === "stands") return lift
+      approvals.liftStop()
+      screen.liftStop()
+      notices.stopLifted()
+      return lift
+    },
     /** Always answers with a receipt; what a kernel error would lose is in it. */
     async dispatch(toolCallId: string, input: unknown, cell: AbortSignal, lifetimes: CellLifetimes): Promise<unknown> {
       const signal = AbortSignal.any([cell, work.signal])
       try {
         if (isDiagnosis(input))
-          return { value: await diagnose(signal), toolCallId, stop: null, reports: [], auditIds: [] }
+          return { value: await requests.diagnose(signal), toolCallId, stop: null, reports: [], auditIds: [] }
       } catch (error) {
         return failedReceipt(error)
       }

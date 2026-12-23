@@ -29,6 +29,7 @@ import { cancelledWithReply, outcome } from "./outcomes.ts"
 import { acceptHello, isStepResult, isWindowList } from "./replies.ts"
 import type { StepResult } from "./session.ts"
 import type { EngineStep } from "./steps.ts"
+import { armStopPath, isStopped, liftStop, type StopLift, STOP_STATUS } from "./stop-path.ts"
 
 /** What the host decides about its engine. None of it can come from a step. */
 export interface LaunchOptions {
@@ -72,6 +73,11 @@ export interface ChildEngine {
   /** Whether the user pressed the stop key. The engine then takes no input, whatever else they do. */
   isStopped(): Promise<boolean>
   /**
+   * The user takes back a stop of theirs. Only their own command may cause it, and it approves nothing: `takeBack` ends
+   * what the host still holds as allowed, before the engine takes input again.
+   */
+  liftStop(takeBack: () => Promise<void>, signal?: AbortSignal): Promise<StopLift>
+  /**
    * The user wrote to the agent, so what they stopped before may be asked for again. Nothing is sent while a call runs:
    * the user may stop that call after they wrote, and the later word counts.
    */
@@ -96,8 +102,6 @@ interface Call {
   /** Set when the engine has to answer soon: the caller gave up on the call, or it is the release. */
   grace: ReturnType<typeof setTimeout> | undefined
 }
-
-const STOP_STATUS = "stopPath.status"
 
 /** JSON-RPC's own code for a method the engine does not serve, as a refusal names it. */
 const NOT_SERVED = "JSONRPC_-32601"
@@ -148,11 +152,22 @@ export async function diagnoseEngine(options: Omit<LaunchOptions, "session" | "s
   return prepared
 }
 
+/**
+ * The user takes back a stop that an earlier engine left on this computer. Under it no engine opens a session, so this
+ * one opens none, and has no token to show.
+ */
+export async function liftStopBeforeSession(options: Omit<LaunchOptions, "session" | "stopPath">): Promise<StopLift> {
+  const { connection, prepared } = await start(options, (connection) => liftStop(connection, "", async () => {}))
+  await connection.close()
+  return prepared
+}
+
 /** Starts an engine and opens its one session. */
 export async function launchEngine(options: LaunchOptions): Promise<ChildEngine> {
-  const { connection } = await start(options, async (connection) => {
-    await connection.call("session.open", { ...options.session, reportMode: "object" })
+  const { connection, prepared: resumeToken } = await start(options, async (connection) => {
+    const opened = await connection.call("session.open", { ...options.session, reportMode: "object" })
     if (options.stopPath !== undefined) await armStopPath(connection, options.stopPath)
+    return isFields(opened) && typeof opened.resumeToken === "string" ? opened.resumeToken : ""
   })
   return {
     backend: "child",
@@ -175,19 +190,13 @@ export async function launchEngine(options: LaunchOptions): Promise<ChildEngine>
     },
     diagnose: (signal) => readFacts(connection, options.stopPath !== undefined, signal),
     isStopped: () => isStopped(connection),
+    liftStop: (takeBack, signal) => liftStop(connection, resumeToken, takeBack, signal),
     async userMessage() {
       if (connection.isIdle) await connection.call("control.userMessage", {})
     },
     releaseDesktop: () => connection.releaseDesktop(),
     close: () => connection.close(),
   }
-}
-
-async function isStopped(connection: Connection, signal?: AbortSignal): Promise<boolean> {
-  const status = await connection.call(STOP_STATUS, {}, signal)
-  if (isFields(status) && typeof status.suspended === "boolean") return status.suspended
-  connection.fail("COMPUTER_PROTOCOL_ERROR", "The engine answered stopPath.status with another shape")
-  throw new EngineTransportError("COMPUTER_PROTOCOL_ERROR", "The engine answered stopPath.status badly", NOT_SENT)
 }
 
 async function readFacts(connection: Connection, isArmed: boolean, signal?: AbortSignal): Promise<EngineFacts> {
@@ -200,18 +209,6 @@ async function readFacts(connection: Connection, isArmed: boolean, signal?: Abor
   if (facts !== null) return { ...facts, isStopped: await isStopped(connection, signal) }
   connection.fail("COMPUTER_PROTOCOL_ERROR", "The engine answered diagnose with another shape")
   throw new EngineTransportError("COMPUTER_PROTOCOL_ERROR", "The engine answered diagnose badly", NOT_SENT)
-}
-
-/**
- * An engine that cannot hear the user's stop key refuses every input by itself, and says why in `diagnose`. It still
- * reads, so the start goes on.
- */
-async function armStopPath(connection: Connection, params: StopPathStartParams): Promise<void> {
-  try {
-    await connection.call("stopPath.start", params)
-  } catch (error) {
-    if (!(error instanceof EngineRefusal && error.code === "StopPathUnavailable")) throw error
-  }
 }
 
 /**

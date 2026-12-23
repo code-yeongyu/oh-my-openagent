@@ -301,3 +301,48 @@ fn a_press_is_read_before_anything_that_arms_again_can_clear_it() {
         }
     }
 }
+
+fn resume(session: &mut Session, token: &str) -> Result<bool, (&'static str, Option<Reason>)> {
+    session
+        .stop_path_resume(params(json!({ "token": token })))
+        .map(|status| !status.suspended)
+        .map_err(|refusal| (refusal.code.wire(), refusal.reason))
+}
+
+/// Input in a window goes on with the user's rules. The screen, which they had approved, does not.
+#[test]
+fn a_stop_the_user_takes_back_is_gone_and_approves_nothing() {
+    let (inner, _sink) = fake("");
+    let user = inner.handle();
+    let mut session = object_session(Box::new(inner));
+    let token = session.resume_token.clone();
+    session.control_grant(params(json!({"reason": "test"})));
+    session.control_acquire().expect("lease");
+    user.press_stop_chord();
+    assert!(session.stop_path_status_now().suspended);
+    for wrong in ["", "wrong"] {
+        assert_eq!(resume(&mut session, wrong), Err(("PermissionDenied", None)));
+        assert!(session.stop_path_status_now().suspended, "{wrong:?}");
+    }
+    assert_eq!(resume(&mut session, &token), Ok(true));
+    let refused = session.control_acquire().expect_err("no approval").refusal;
+    assert_eq!(
+        (refused.code.wire(), refused.reason),
+        ("ControlRequired", None)
+    );
+    session.framed_click(None).expect("input in a window");
+    user.press_stop_chord();
+    let refused = session.framed_click(None).expect_err("stopped again");
+    assert_eq!(refused.refusal.code.wire(), "Suspended");
+}
+
+#[test]
+fn a_press_that_nobody_has_been_told_of_outlives_the_resume() {
+    let (inner, _sink) = fake("");
+    let user = inner.handle();
+    let mut session = object_session(Box::new(inner));
+    let token = session.resume_token.clone();
+    user.press_stop_chord();
+    assert_eq!(resume(&mut session, &token), Ok(false));
+    assert_eq!(resume(&mut session, &token), Ok(true));
+}

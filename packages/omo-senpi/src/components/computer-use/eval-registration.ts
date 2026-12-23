@@ -1,3 +1,4 @@
+import type { StopLift } from "@oh-my-opencode/omo-computer-sdk"
 import {
   COMPUTER_COMMAND_USAGE,
   COMPUTER_SKILL_NAME,
@@ -17,6 +18,15 @@ import type { ComputerEvalRuntime } from "./eval-engine"
 import { PERMISSION_FLAG } from "./permission-rules"
 import { type ComputerLifecycleSource, skillStatusLine } from "./registration-support"
 import type { ComputerUseRuntimeModule } from "./runtime-loader"
+
+/** What `/computer on` adds about the stop key. */
+const LIFTED: Readonly<Record<StopLift, string>> = {
+  none: "",
+  lifted:
+    "\nYou stopped computer use with the stop key, and that is over now. The agent asks again for what you had allowed.",
+  stands:
+    "\nStill stopped: the stop key was pressed while a call was running, or just now. Run /computer on again to take that back.",
+}
 
 export interface ComputerEvalRegistration {
   /** Runs one `/computer` subcommand and returns the text for the user. */
@@ -169,9 +179,11 @@ export function registerComputerEval(options: {
   return {
     async command(args) {
       switch (args.trim().toLowerCase() || "status") {
-        case "on":
+        case "on": {
           on = true
-          return status()
+          const lift = (await runtime?.liftStop()) ?? "none"
+          return `${status()}${LIFTED[lift]}`
+        }
         case "off":
           on = false
           await runtime?.close()

@@ -38,6 +38,12 @@ pub trait MarkerStore: Send {
     /// The marker could not be written durably.
     fn commit(&mut self) -> io::Result<()>;
 
+    /// Takes the marker away. One that is not there is no failure.
+    ///
+    /// # Errors
+    /// The marker still stands.
+    fn clear(&mut self) -> io::Result<()>;
+
     /// The marker's path, when it has one.
     fn path(&self) -> Option<&Path>;
 }
@@ -92,6 +98,13 @@ impl MarkerStore for FileMarker {
         committed
     }
 
+    fn clear(&mut self) -> io::Result<()> {
+        match fs::remove_file(&self.path) {
+            Err(error) if error.kind() != io::ErrorKind::NotFound => Err(error),
+            _ => Ok(()),
+        }
+    }
+
     fn path(&self) -> Option<&Path> {
         Some(&self.path)
     }
@@ -122,6 +135,11 @@ impl MarkerStore for MemoryMarker {
 
     fn commit(&mut self) -> io::Result<()> {
         self.present = true;
+        Ok(())
+    }
+
+    fn clear(&mut self) -> io::Result<()> {
+        self.present = false;
         Ok(())
     }
 

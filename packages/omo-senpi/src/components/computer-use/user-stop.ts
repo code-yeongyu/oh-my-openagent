@@ -27,7 +27,7 @@ export const STOP_EXPLAINED: Readonly<Record<Stop, string>> = {
   user_stopped:
     "The user stopped computer use here. It stays stopped until they write a new message, and one they wrote while it was stopping does not count. Say what is left to do, and ask them to write again to let it go on.",
   stop_key:
-    "Computer use was stopped on this computer with the stop key. A new message does not start it again. Say what is left to do.",
+    "The user stopped computer use on this computer with the stop key. A new message does not start it again, and nothing you can do does: only the user can, with /computer on. Tell them so, and say what is left to do.",
 }
 
 type Notice = Stop | "identity_changed"
@@ -35,7 +35,8 @@ type Notice = Stop | "identity_changed"
 const NOTICES: Readonly<Record<Notice, string>> = {
   user_stopped:
     "Computer use stays stopped where you stopped it, also after an update of the app. Send a new message to let it go on. One you sent while it was stopping does not count.",
-  stop_key: "Computer use was stopped on this computer with the stop key. A new message does not start it again.",
+  stop_key:
+    "Computer use was stopped on this computer with the stop key. A new message does not start it again. Run /computer on when you want it back. The agent then has to ask again for what you had allowed.",
   identity_changed:
     "An app is no longer the one you allowed: its code has changed, for example with an update. Allow it again if you trust it.",
 }
@@ -73,6 +74,10 @@ export class RefusalNotices {
 
   userWrote(): void {
     this.#told.delete("user_stopped")
+    this.#told.delete("stop_key")
+  }
+
+  stopLifted(): void {
     this.#told.delete("stop_key")
   }
 

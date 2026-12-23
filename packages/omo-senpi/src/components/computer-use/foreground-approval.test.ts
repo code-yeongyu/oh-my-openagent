@@ -2,7 +2,7 @@ import { describe, expect, test } from "bun:test"
 import { cancelled, type ChildEngine, NOT_SENT } from "@oh-my-opencode/omo-computer-sdk"
 import { resolveComputerSettings } from "@oh-my-opencode/senpi-desktop-tool"
 
-import { HOST_CONTEXT, noConsentFile, notDiagnosed } from "./eval-binding.test-support"
+import { HOST_CONTEXT, noConsentFile, neverStopped, notDiagnosed } from "./eval-binding.test-support"
 import { createComputerEvalRuntime } from "./eval-engine"
 
 const never = new AbortController().signal
@@ -83,6 +83,7 @@ function subject({ app = "Notes", rule = "allow", hasUI = true }: Script = {}) {
         },
         isStopped: async () => isStopKeyPressed,
         diagnose: notDiagnosed,
+        liftStop: neverStopped,
         async grantForeground(approval, signal) {
           await onGrant()
           if (signal?.aborted) throw cancelled(signal, NOT_SENT)

@@ -82,6 +82,19 @@ const faults = {
       "aQuestionHasACaller",
       "firstGivesUp",
     ],
+    [
+      "  if (!isKeyed) return\n  endAnswers()\n  isKeyStopped = true\n}",
+      "  if (!isKeyed) return\n  endAnswers()\n  resume()\n}",
+      "onlyTheUserTakesTheStopKeyBack",
+      "aCellMeetsTheStopKey",
+    ],
+    ["  if (!isTakenBack) return\n", "", "onlyTheUserTakesTheStopKeyBack", "engineResumes"],
+    [
+      "  endAnswers()\n  isKeyStopped = true\n  isLifting = true\n",
+      "  isKeyStopped = true\n  isLifting = true\n",
+      "noInputWithoutAYesInThisRun",
+      "sendInput",
+    ],
   ],
   "computer-lease-origin": [
     [

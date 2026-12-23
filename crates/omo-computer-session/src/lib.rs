@@ -29,6 +29,7 @@ pub mod reservation;
 mod session;
 pub mod session_state;
 pub mod settle;
+mod stop_path;
 #[cfg(test)]
 mod test_process;
 pub mod trace;

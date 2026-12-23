@@ -36,6 +36,20 @@ fn commit_writes_the_marker_privately_and_reads_it_back() {
 }
 
 #[test]
+fn a_cleared_marker_is_gone_and_one_that_cannot_be_cleared_still_stops() {
+    let root = tempfile::tempdir().expect("temp dir");
+    let path = root.path().join("global-stop");
+    let mut marker = FileMarker::at(path.clone());
+    marker.clear().expect("there is none");
+    marker.commit().expect("commit");
+    marker.clear().expect("clear");
+    assert_eq!(marker.read(), MarkerState::Absent);
+    fs::create_dir_all(path.join("occupied")).expect("something else in its place");
+    assert!(marker.clear().is_err());
+    assert!(marker.read().stops());
+}
+
+#[test]
 fn a_torn_or_foreign_marker_reads_unreadable_and_stops() {
     let root = tempfile::tempdir().expect("temp dir");
     let path = root.path().join("global-stop");

@@ -1,7 +1,7 @@
 import { type ChildEngine, type EngineFacts, EngineTransportError } from "@oh-my-opencode/omo-computer-sdk"
 
 /** An engine that runs answers after the call it is in, and that one may take long. */
-const ANSWER_WITHIN_MS = 10_000
+export const ANSWER_WITHIN_MS = 10_000
 
 /** Why there is no engine to ask: a refusal of the locator, of the launch or of the engine itself. */
 interface Refusal {

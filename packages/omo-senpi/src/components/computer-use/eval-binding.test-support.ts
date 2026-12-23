@@ -125,6 +125,9 @@ export function runtime(sink: (signal: AbortSignal) => Promise<unknown>): Comput
 /** For fake engines nobody asks about their computer. */
 export const notDiagnosed: ChildEngine["diagnose"] = () => Promise.reject(new Error("this fake has no diagnosis"))
 
+/** For fake engines whose user never presses the stop key. */
+export const neverStopped: ChildEngine["liftStop"] = async () => "none"
+
 /** For engines that are fakes: they read no consent, and nothing is written into the user's runtime directory. */
 export const noConsentFile: typeof handOverConsent = async () => ({
   env: {},

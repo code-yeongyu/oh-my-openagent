@@ -3,7 +3,7 @@ import type { ChildEngine } from "@oh-my-opencode/omo-computer-sdk"
 import { resolveComputerSettings } from "@oh-my-opencode/senpi-desktop-tool"
 
 import { type CellLifetimes, DesktopUsers } from "./desktop-users"
-import { noConsentFile, notDiagnosed } from "./eval-binding.test-support"
+import { noConsentFile, neverStopped, notDiagnosed } from "./eval-binding.test-support"
 import { createComputerEvalRuntime } from "./eval-engine"
 
 const never = new AbortController().signal
@@ -54,6 +54,7 @@ describe("the desktop goes back", () => {
         appInFront: async () => undefined,
         isStopped: async () => false,
         diagnose: notDiagnosed,
+        liftStop: neverStopped,
         grantForeground: async () => {},
         userMessage: async () => {},
         releaseDesktop: async () => void (releases += 1),

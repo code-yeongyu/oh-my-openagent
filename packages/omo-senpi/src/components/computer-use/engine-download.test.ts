@@ -222,7 +222,7 @@ describe.skipIf(process.platform === "win32")("the engine of an npm install", ()
       ALLOWING_HOST,
       unused,
       noConsentFile,
-      unused,
+      { diagnose: unused, liftStop: unused },
       (path, options, launch) => startEngine(path, { ...options, ...mac.options }, launch),
     )
     const { problems } = await runtime.diagnose(new AbortController().signal)

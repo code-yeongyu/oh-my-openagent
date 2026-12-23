@@ -135,6 +135,9 @@ fn dispatch(session: &mut Session, name: &str, mut params: Value) -> Result<Valu
             .stop_path_start_checked(parse(params)?)
             .map_err(|r| refused(&r))?),
         Method::StopPathStop => json!(session.stop_path_stop(parse(params)?)),
+        Method::StopPathResume => json!(session
+            .stop_path_resume(parse(params)?)
+            .map_err(|r| refused(&r))?),
         Method::StopPathStatus => {
             parse::<omo_computer_core::params::EmptyParams>(params)?;
             json!(session.stop_path_status_now())

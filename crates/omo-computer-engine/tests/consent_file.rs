@@ -236,6 +236,29 @@ fn a_withdrawal_ends_a_waiting_lease_and_a_wider_file_does_not_bring_it_back() {
     assert_eq!(engine.desktop().matches("presence show").count(), 1);
 }
 
+/// The marker outlives the engine that wrote it. A later one opens no session under it, so it has given
+/// out no token.
+#[test]
+fn a_stop_left_by_an_earlier_engine_can_be_taken_back_and_the_next_engine_opens() {
+    let marker = |engine: &Engine| engine.root.path().join("global-stop");
+    let mut engine = Engine::launch(|path| {
+        hand_over(path, &file("allowed"));
+        let marker = path.with_file_name("global-stop");
+        hand_over(&marker, "omo-global-stop-v1\n");
+    });
+    let opened = engine.call("session.open", &json!({"reportMode": "object"}));
+    assert_eq!(opened["error"]["data"]["code"], "Suspended", "{opened}");
+    let wrong = engine.call("stopPath.resume", &json!({"token": "wrong"}));
+    assert_eq!(wrong["error"]["data"]["code"], "PermissionDenied");
+    assert!(marker(&engine).exists());
+    let resumed = engine.call("stopPath.resume", &json!({"token": ""}));
+    assert_eq!(resumed["result"]["suspended"], false, "{resumed}");
+    assert!(!marker(&engine).exists());
+    engine.open();
+    let reply = engine.click("background");
+    assert!(reply["result"].is_object(), "{reply}");
+}
+
 #[cfg(target_os = "linux")]
 #[test]
 fn a_real_backend_without_a_file_says_that_none_was_handed_over() {

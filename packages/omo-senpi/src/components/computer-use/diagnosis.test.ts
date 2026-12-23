@@ -13,6 +13,7 @@ import type { ConsentDecisions } from "./consent-file"
 import { diagnosisOf } from "./diagnosis"
 import { askEngine } from "./engine-diagnosis"
 import { createComputerEvalRuntime, type EvalHost } from "./eval-engine"
+import { neverStopped } from "./eval-binding.test-support"
 import { computerRules } from "./permission-rules"
 
 const never = new AbortController().signal
@@ -63,6 +64,7 @@ function computer({ rules = "computer=allow", ...options }: Computer) {
       releaseDesktop: async () => {},
       close: async () => void (await exit()),
       diagnose: options.running ?? (async () => HEALTHY),
+      liftStop: neverStopped,
     }
   }
   const runtime = createComputerEvalRuntime(
@@ -83,9 +85,12 @@ function computer({ rules = "computer=allow", ...options }: Computer) {
         remove: async () => void events.push("consent removed"),
       }
     },
-    async ({ command, env }) => {
-      probes.push({ command, env })
-      return (options.probed ?? (async () => HEALTHY))()
+    {
+      async diagnose({ command, env }) {
+        probes.push({ command, env })
+        return (options.probed ?? (async () => HEALTHY))()
+      },
+      liftStop: () => Promise.reject(new Error("a diagnosis takes no stop back")),
     },
   )
   const diagnose = async () => (await runtime.diagnose(never)).problems

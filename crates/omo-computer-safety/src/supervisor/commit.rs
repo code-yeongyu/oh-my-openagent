@@ -58,4 +58,15 @@ impl Supervisor {
             stop_epoch: self.stop_epoch,
         }
     }
+
+    /// The user takes the stop back: the marker first, then the latch. The stop epoch stays, so
+    /// nothing that was approved before the stop counts again.
+    ///
+    /// # Errors
+    /// The marker still stands, and the stop with it.
+    pub fn resume(&mut self) -> std::io::Result<()> {
+        self.marker.clear()?;
+        self.latch = None;
+        Ok(())
+    }
 }

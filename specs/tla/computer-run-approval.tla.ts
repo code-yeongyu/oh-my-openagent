@@ -9,6 +9,10 @@
 // The engine keeps a stop until it gets a message (`control.userMessage`). The host passes one on only between calls: it
 // cannot tell whether a stop in the running call came before the message or after it. So a message can be lost, and then
 // the next refusal has to tell the user (user-stop.ts). `knows` is the truth, `isNoticed` what the host remembers.
+//
+// The stop key is a stop of its own (`isKeyed` in the engine, `isKeyStopped` on the host). No message ends it, only the
+// user's command `/computer on` (user-requests.ts). The host sends the engine its resume (`stopPath.resume`), after it
+// dropped its answers. Between the two a cell may send anything it likes.
 
 type Answer = "none" | "approved" | "declined" | "stopped"
 
@@ -29,6 +33,15 @@ let knows = false
 let wroteDuringCall = false
 let isStopLast = false
 
+/** The mark of the stop key, which the engine reads before every input. */
+let isKeyed = false
+/** What the host has seen of it. */
+let isKeyStopped = false
+/** The user's command: their answers are dropped, and the engine is about to be asked. */
+let isLifting = false
+/** The user has asked for it since they last pressed the key. */
+let isTakenBack = false
+
 let yes = false
 let isSilenced = false
 
@@ -37,6 +50,7 @@ let usedScreenWithoutAYes = false
 let askedAfterAStop = false
 let refusedInSilence = false
 let liftedByAnEarlierMessage = false
+let liftedWithoutTheUser = false
 
 function ask(): void {
   if (isAsked) return
@@ -59,14 +73,21 @@ function forget(): void {
   yes = false
 }
 
+/** The answers of the run are gone. A stop outlives them. */
+function endAnswers(): void {
+  const wasStopped = answer === "stopped"
+  forget()
+  if (wasStopped) answer = "stopped"
+}
+
 export function firstCalls(): void {
-  if (first || answer !== "none") return
+  if (first || answer !== "none" || isKeyStopped) return
   ask()
   first = true
 }
 
 export function secondCalls(): void {
-  if (second || answer !== "none") return
+  if (second || answer !== "none" || isKeyStopped) return
   ask()
   second = true
 }
@@ -130,7 +151,7 @@ export function callEnds(): void {
 }
 
 export function sendInput(): void {
-  if (answer !== "approved") return
+  if (answer !== "approved" || isKeyed) return
   if (!yes) sentWithoutAYes = true
 }
 
@@ -146,7 +167,7 @@ export function engineTakesGrant(): void {
 
 /** The engine lets input into the foreground by what it holds, whatever the host believes. */
 export function useScreen(): void {
-  if (grant !== "held") return
+  if (grant !== "held" || isKeyed) return
   if (!yes) usedScreenWithoutAYes = true
 }
 
@@ -154,9 +175,7 @@ export function useScreen(): void {
 export function runEnds(): void {
   if (run === 2) return
   run = 2
-  const wasStopped = answer === "stopped"
-  forget()
-  if (wasStopped) answer = "stopped"
+  endAnswers()
   isNoticed = false
 }
 
@@ -170,13 +189,51 @@ export function userInterrupts(): void {
   answer = "stopped"
 }
 
-/** Escape, or the stop of one app. The stop key does the same, and no message lifts it. */
+/** Escape, or the stop of one app. */
 export function userStops(): void {
   forget()
   answer = "stopped"
   isSilenced = true
   isStopped = true
   isStopLast = true
+}
+
+/** The engine forgets its approval at once. The host learns of the press only from the next call it makes. */
+export function userPressesTheStopKey(): void {
+  isKeyed = true
+  isTakenBack = false
+  if (grant === "held") grant = "none"
+  yes = false
+}
+
+/** Whatever a cell sends, the engine refuses it, and the host learns of the stop. No step a cell can name does more. */
+export function aCellMeetsTheStopKey(): void {
+  if (!isKeyed) return
+  endAnswers()
+  isKeyStopped = true
+}
+
+/** `/computer on`. The user's answers of this run go first, seen press or not. */
+export function userTurnsItOn(): void {
+  isTakenBack = true
+  if (!isKeyed) return
+  endAnswers()
+  isKeyStopped = true
+  isLifting = true
+}
+
+/** One that was pressed after the command stands. */
+export function engineResumes(): void {
+  if (!isLifting) return
+  isLifting = false
+  if (!isTakenBack) return
+  resume()
+}
+
+function resume(): void {
+  if (!isTakenBack) liftedWithoutTheUser = true
+  isKeyed = false
+  isKeyStopped = false
 }
 
 export function userWrites(): void {
@@ -196,6 +253,8 @@ export const theScreenIsNotUsedWithoutAYesInThisRun = () => !usedScreenWithoutAY
 export const nothingIsAskedAfterAStop = () => !askedAfterAStop
 
 export const everyRefusalAfterAStopIsExplained = () => !refusedInSilence
+
+export const onlyTheUserTakesTheStopKeyBack = () => !liftedWithoutTheUser
 
 export const aStopOutlivesAnEarlierMessage = () => !liftedByAnEarlierMessage
 

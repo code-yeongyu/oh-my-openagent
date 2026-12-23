@@ -82,6 +82,10 @@ export class ForegroundApproval {
     this.#question.stop(why)
   }
 
+  liftStop(): void {
+    this.#question.liftStop()
+  }
+
   reopen(): void {
     this.#question.reopen()
   }

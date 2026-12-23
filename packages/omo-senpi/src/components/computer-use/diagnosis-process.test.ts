@@ -46,9 +46,12 @@ test.each([
         },
         () => Promise.reject(new Error("a diagnosis opens no session")),
         (decisions) => handOverConsent(decisions, consent),
-        (options) => {
-          const args = [fixture, JSON.stringify(says), "{}", JSON.stringify(notes)]
-          return diagnoseEngine({ ...options, command: process.execPath, args })
+        {
+          diagnose(options) {
+            const args = [fixture, JSON.stringify(says), "{}", JSON.stringify(notes)]
+            return diagnoseEngine({ ...options, command: process.execPath, args })
+          },
+          liftStop: () => Promise.reject(new Error("a diagnosis takes no stop back")),
         },
       )
       const { problems } = await runtime.diagnose(new AbortController().signal)

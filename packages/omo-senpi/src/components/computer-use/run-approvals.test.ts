@@ -4,7 +4,7 @@ import type { ChildEngine } from "@oh-my-opencode/omo-computer-sdk"
 import { resolveComputerSettings } from "@oh-my-opencode/senpi-desktop-tool"
 
 import type { ConsentDecisions } from "./consent-file"
-import { HOST_CONTEXT, noConsentFile, notDiagnosed } from "./eval-binding.test-support"
+import { HOST_CONTEXT, noConsentFile, neverStopped, notDiagnosed } from "./eval-binding.test-support"
 import { createComputerEvalRuntime } from "./eval-engine"
 
 const never = new AbortController().signal
@@ -76,6 +76,7 @@ function subject(rule: string | object | undefined = undefined, preset = "full-a
         appInFront: async () => undefined,
         isStopped: async () => isStopKeyPressed,
         diagnose: notDiagnosed,
+        liftStop: neverStopped,
         grantForeground: async () => {},
         userMessage: async () => {},
         releaseDesktop: async () => {},

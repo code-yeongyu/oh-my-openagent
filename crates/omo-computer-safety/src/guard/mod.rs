@@ -5,6 +5,7 @@ use std::path::{Path, PathBuf};
 
 use omo_computer_core::backend::{Backend, BackendResult, Refusal, StopListener, WindowFilter};
 use omo_computer_core::capabilities::{DeafReason, StopPathCapability};
+use omo_computer_core::error::EngineCode;
 use omo_computer_core::listing::WindowInfo;
 use omo_computer_core::params::Point;
 use omo_computer_core::paths::{Roots, STOP_MARKER_FILE};
@@ -204,6 +205,16 @@ impl Guard {
             .supervisor
             .stop(SuspendReason::from_stop_source(source), holds);
         (outcome, self.supervisor.status(self.now_ms()))
+    }
+
+    /// `stopPath.resume`: see [`Supervisor::resume`].
+    ///
+    /// # Errors
+    /// `TransactionFailed` while the marker cannot be taken away.
+    pub fn resume(&mut self) -> Result<(), Refusal> {
+        self.supervisor
+            .resume()
+            .map_err(|_| Refusal::bare(EngineCode::TransactionFailed))
     }
 
     /// `stopPath.heartbeat`.

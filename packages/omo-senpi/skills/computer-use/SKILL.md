@@ -127,12 +127,12 @@ Placement alone refuses nothing. Reads and background input name the window, so 
 - Both have `step` (from 1), `report`, `reports` and `auditIds`. `observation.generation`, when it is there, names a fresh read the engine took; its text is not in the error.
 - After a failed or stopped input to a window, input to every window is refused with `ControlRequired` and `needs_observe` until you observe the window of the failed input. Catching the error changes nothing. A screenshot does not count.
 - `COMPUTER_CANCELLED`: the call was cancelled. `delivered`, when it is there, says how much went out, as `{ count, of }`. Look before you send the rest.
-- `COMPUTER_NOT_ALLOWED`: the user's rules or their answer keep the call back, and nothing was sent. `reason` is `denied_by_rule`, `declined`, `user_stopped` or `stop_key`. Do not try again in this task; say what is left to do.
+- `COMPUTER_NOT_ALLOWED`: the user's rules or their answer keep the call back, and nothing was sent. `reason` is `denied_by_rule`, `declined`, `user_stopped` or `stop_key`. Do not try again in this task; say what is left to do. After `stop_key`, tell the user as well that `/computer on` takes their stop back.
 - `AxFailed` with `ax_answers_application`: macOS names no windows in this login session, so no app works. The user has to log out and in again.
 - First read `app.observe()` of the same window. Compare it with what you wanted. Then send only what is missing.
 - Never repeat an input whose result is unknown until the window shows that it did not arrive. This also holds after a timeout, a cancel or an engine that ended.
 - When a call cannot start, or is refused for a permission: `computer.diagnose()`. `value.problems` lists what this computer lacks, each with a `message` and the `action` the user has to take. Give the user those words. It asks for nothing and changes nothing, and you cannot do the action yourself.
-- `Suspended`, or the message that computer use is off: the user stopped you. Stop and say so. Only the user can turn it on again.
+- `Suspended`, or the message that computer use is off: the user stopped you. Stop and say so. Only the user can turn it on again, with `/computer on`, and a new message does not. No helper does it. After that you ask again for what they had allowed.
 
 ## Limits today
 

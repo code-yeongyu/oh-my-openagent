@@ -194,7 +194,7 @@ function engineProblems(answer: EngineAnswer): Problem[] {
     problems.push({
       code: "stop_key_pressed",
       message,
-      action: "This release has no command that takes the stop back.",
+      action: "Run /computer on to take the stop back.",
     })
   }
   if (deafness === "unknown") problems.push({ code: "stop_key_unheard", message: NO_STOP_KEY, action: NEW_ENGINE })

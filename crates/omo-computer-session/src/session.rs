@@ -11,11 +11,10 @@ use omo_computer_core::methods::Method;
 use omo_computer_core::params::{
     Button, ClickParams, ReportMode, SessionOpenParams, TypeTextParams,
 };
-use omo_computer_core::params::{StopPathStartParams, StopPathStopParams};
 use omo_computer_core::paths::Roots;
 use omo_computer_core::requests::{read_click, read_session_open, read_type_text, V1Request, Verb};
 use omo_computer_core::results::{
-    CapabilitiesReply, ConsentFault, ExecReply, PermissionState, SessionOpened, StopPathStatus,
+    CapabilitiesReply, ConsentFault, ExecReply, PermissionState, SessionOpened,
 };
 use omo_computer_core::session_state::Tristate;
 use omo_computer_safety::{Call, Guard, HostAdditions, StopPolicy, TargetRef, Transport, VerbKind};
@@ -62,6 +61,8 @@ pub struct Session {
     pub(crate) settle: crate::settle::SettleState,
     /// Highest trusted eval action sequence consumed in this engine session.
     pub(crate) eval_click_high_water: u64,
+    /// What `session.open` gave its host for `stopPath.resume`; empty before the first one.
+    pub(crate) resume_token: String,
     pub(crate) down: crate::intervention::Down,
 }
 
@@ -155,62 +156,11 @@ impl Session {
         self.register_cursor();
         self.funnel.sweep(SweepTrigger::Open);
         self.open_trace(request.trace, &resume_token[..16]);
+        self.resume_token.clone_from(&resume_token);
         Ok(SessionOpened {
             capabilities: self.capabilities(),
             resume_token,
         })
-    }
-
-    /// `stopPath.start`: arms (or re-arms a parked) stop listener.
-    pub fn stop_path_start(&mut self, params: StopPathStartParams) -> StopPathStatus {
-        // Row 21 (A-IS-62 rev 5, R70aq): the wire entry is `stop_path_start_checked`; this form
-        // keeps its callers' shape and answers the status either way.
-        self.stop_path_start_checked(params)
-            .unwrap_or_else(|_| self.stop_path_status())
-    }
-
-    /// `stopPath.start{chord?}` as the engine answers it: the configured chord is armed FIRST, as
-    /// before, then a carried chord is compared through the one parser.
-    ///
-    /// # Errors
-    /// Row 21 (A-IS-62 rev 5, R70aq): a carried chord that differs from the consent file's or does
-    /// not parse: the call is refused, nothing is disarmed, and the hand reads tampered.
-    pub fn stop_path_start_checked(
-        &mut self,
-        params: StopPathStartParams,
-    ) -> Result<StopPathStatus, Refusal> {
-        let StopPathStartParams { chord } = params;
-        // R70as(3): an unreadable configured chord arms NOTHING and refuses.
-        let armed = self
-            .refuse_unreadable_chord()
-            .map(|()| self.arm_configured_chord());
-        // A press the replaced listener had heard latched the stop: its lease ends here.
-        self.reconcile_stop();
-        armed?;
-        self.refuse_carried_chord(chord.as_deref(), "stopPath.start")?;
-        Ok(self.stop_path_status())
-    }
-
-    /// `stopPath.stop{source}`: latches and commits the stop.
-    pub fn stop_path_stop(&mut self, params: StopPathStopParams) -> StopPathStatus {
-        self.stop_control(params.source.as_deref())
-    }
-
-    /// `stopPath.heartbeat` from the session's host.
-    pub fn stop_path_heartbeat(&mut self) {
-        self.guard.heartbeat();
-        self.reconcile_stop();
-    }
-
-    /// `stopPath.status` as the engine answers it: a press that no call has met yet counts.
-    pub fn stop_path_status_now(&mut self) -> StopPathStatus {
-        self.reconcile_stop();
-        self.stop_path_status()
-    }
-
-    #[must_use]
-    pub fn stop_path_status(&self) -> StopPathStatus {
-        self.guard.status()
     }
 
     /// The capabilities in the open session's report mode; with no session, the v1 shape.

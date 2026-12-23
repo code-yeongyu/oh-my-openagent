@@ -3,6 +3,7 @@ import { mkdirSync, mkdtempSync, rmSync, writeFileSync } from "node:fs"
 import { tmpdir } from "node:os"
 import { dirname, join } from "node:path"
 import { pathToFileURL } from "node:url"
+import type { StopLift } from "@oh-my-opencode/omo-computer-sdk"
 import { resolveComputerSettings } from "@oh-my-opencode/senpi-desktop-tool"
 import type { ComputerHostContext } from "@oh-my-opencode/senpi-desktop-tool/registration"
 
@@ -19,6 +20,7 @@ async function registered(
   whileRunning: (warnUser: (message: string) => void) => void = () => {},
   context: ComputerHostContext = HOST_CONTEXT,
   problems: ComputerDiagnosis["problems"] = [],
+  lift: StopLift = "none",
 ) {
   const pi = new FakeExtensionAPI()
   const binding = host()
@@ -48,6 +50,10 @@ async function registered(
           endWork: async () => void seen.push("work ended"),
           enginePid: () => undefined,
           diagnose: async () => ({ problems }),
+          async liftStop() {
+            seen.push("stop lifted")
+            return lift
+          },
           close: async () => void seen.push("closed"),
         }),
       }
@@ -119,7 +125,23 @@ describe("computer eval registration", () => {
     await expect(call()).rejects.toThrow()
     await command("resume")
     await call()
-    expect(seen).toEqual(["dispatch cell-1", "closed", "dispatch cell-1", "closed", "dispatch cell-1"])
+    const calls = seen.filter((entry) => entry !== "stop lifted")
+    expect(calls).toEqual(["dispatch cell-1", "closed", "dispatch cell-1", "closed", "dispatch cell-1"])
+  })
+
+  test("only /computer on takes back the stop of the stop key, and says what came of it", async () => {
+    const answers = new Set<string>()
+    for (const lift of ["none", "lifted", "stands"] as const) {
+      const { pi, seen, command, call } = await registered(undefined, undefined, undefined, [], lift)
+      await call()
+      const input = { type: "input", text: "/computer on", source: "rpc", attribution: "agent" }
+      await pi.dispatch("input", input, HOST_CONTEXT)
+      for (const other of ["status", "off", "stop", "resume"]) await command(other)
+      expect(seen).not.toContain("stop lifted")
+      answers.add(await command("on"))
+      expect(seen).toContain("stop lifted")
+    }
+    expect(answers.size).toBe(3)
   })
 
   test("the status says what is missing and where to change it, before any call; a switch asks for nothing", async () => {

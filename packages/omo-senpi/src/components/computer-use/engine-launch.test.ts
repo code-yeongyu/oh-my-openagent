@@ -209,7 +209,7 @@ describe.skipIf(process.platform === "win32")("the fixed place of the macOS engi
           update: async () => {},
           remove: async () => {},
         }),
-        note,
+        { diagnose: note, liftStop: note },
         (path, options, launch) => {
           const desktop = named === undefined ? {} : { OMO_COMPUTER_BACKEND: named }
           const env = { ...options.env, ...build.options.env, ...desktop }

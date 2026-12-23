@@ -18,7 +18,7 @@ import { resolveComputerSettings } from "@oh-my-opencode/senpi-desktop-tool"
 import type { ComputerSettings } from "@oh-my-opencode/senpi-desktop-tool/registration"
 
 import { executableHeader } from "../../../../omo-computer-engine/test/executable-header"
-import { noConsentFile, notDiagnosed } from "./eval-binding.test-support"
+import { noConsentFile, neverStopped, notDiagnosed } from "./eval-binding.test-support"
 import { createComputerEvalRuntime, type EvalHost } from "./eval-engine"
 
 const displays = { action: "call", chain: [{ method: "displays" }] }
@@ -70,6 +70,7 @@ function engines() {
       appInFront: async () => undefined,
       isStopped: async () => false,
       diagnose: notDiagnosed,
+      liftStop: neverStopped,
       grantForeground: async () => {},
       userMessage: async () => {},
       releaseDesktop: async () => {},
@@ -294,6 +295,7 @@ describe("computer eval engine", () => {
         appInFront: async () => undefined,
         isStopped: async () => false,
         diagnose: notDiagnosed,
+        liftStop: neverStopped,
         grantForeground: async () => {},
         userMessage: async () => {},
         releaseDesktop: async () => {},

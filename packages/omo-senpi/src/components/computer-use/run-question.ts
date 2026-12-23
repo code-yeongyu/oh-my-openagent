@@ -1,6 +1,6 @@
 import { cancelled, NOT_SENT } from "@oh-my-opencode/omo-computer-sdk"
 
-/** How the user stopped the agent. Only the first ends with a message of theirs; the engine keeps the stop key. */
+/** How the user stopped the agent. The first ends with a message of theirs, the second only with `/computer on`. */
 export type Stop = "user_stopped" | "stop_key"
 /** Why the user's answer is a no: they said it, or gave no answer, or they stopped the agent. */
 export type Refusal = "declined" | Stop
@@ -18,8 +18,8 @@ export class RunQuestion {
   readonly #ask: (signal: AbortSignal) => Promise<boolean>
   #asked: Asked | undefined
   #answer: Exclude<Answer, Stop> | undefined
-  /** Outlives the run: nothing asks before the user writes. */
-  #stop: Stop | undefined
+  /** They outlive the run: nothing asks before the user ends each of them. */
+  readonly #stops = new Set<Stop>()
 
   constructor(ask: (signal: AbortSignal) => Promise<boolean>) {
     this.#ask = ask
@@ -32,6 +32,11 @@ export class RunQuestion {
   /** The question is on the screen now. */
   get isOpen(): boolean {
     return this.#asked !== undefined
+  }
+
+  get #stop(): Stop | undefined {
+    if (this.#stops.has("stop_key")) return "stop_key"
+    return this.#stops.has("user_stopped") ? "user_stopped" : undefined
   }
 
   /** The answer of this run, asked for when there is none. A caller that gives up rejects as cancelled. */
@@ -75,13 +80,18 @@ export class RunQuestion {
   }
 
   stop(why: Stop): void {
-    this.#stop = why
+    this.#stops.add(why)
     this.end()
+  }
+
+  /** The user took the stop key back. What it ended stays ended, and so does what they stopped otherwise. */
+  liftStop(): void {
+    this.#stops.delete("stop_key")
   }
 
   /** The user wrote: what they refused may be asked again. What they approved stays. */
   reopen(): void {
-    this.#stop = undefined
+    this.#stops.clear()
     if (!this.isApproved) this.#answer = undefined
   }
 }

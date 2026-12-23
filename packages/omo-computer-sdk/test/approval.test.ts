@@ -81,6 +81,24 @@ test("the engine says when the user pressed the stop key, and a message does not
   expect(await (await desktop()).engine.isStopped()).toBe(false)
 })
 
+test("the user takes the stop back: input in a window goes on, and the approval does not come back", async () => {
+  const extra = { consent: { stopHotkey: null }, stop_timeline: [{ t_ms: 0 }] }
+  const { engine, root, dispose } = await realEngine(binary, { extra })
+  cleanups.push(dispose)
+  const text = { method: "typeText", params: { target: "101", text: "a" } } as const
+  await engine.grantForeground(approval)
+  await engine.request(text)
+  expect(await engine.isStopped()).toBe(true)
+  expect(await engine.liftStop(async () => {})).toBe("lifted")
+  expect(await engine.isStopped()).toBe(false)
+  await engine.request(text)
+  await expect(engine.request(type("early"))).rejects.toMatchObject({ code: "ControlRequired" })
+  // The mark on this computer is gone too, so another engine opens.
+  const next = await realEngine(binary, { sharedWith: root })
+  cleanups.push(next.dispose)
+  expect(await next.engine.isStopped()).toBe(false)
+})
+
 test("the user's message approves nothing by itself", async () => {
   const { engine, delivered } = await desktop()
   await engine.userMessage()

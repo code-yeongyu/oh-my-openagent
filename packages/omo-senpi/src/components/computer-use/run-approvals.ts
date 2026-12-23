@@ -141,6 +141,10 @@ export class RunApprovals {
     for (const question of Object.values(this.#questions)) question.stop(why)
   }
 
+  liftStop(): void {
+    for (const question of Object.values(this.#questions)) question.liftStop()
+  }
+
   reopen(): void {
     for (const question of Object.values(this.#questions)) question.reopen()
   }
