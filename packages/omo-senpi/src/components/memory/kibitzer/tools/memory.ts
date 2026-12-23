@@ -96,7 +96,7 @@ export function createKibitzerMemoryTool(
   const queryExpansion = input.queryExpansion === true
   const cache = input.cache ?? new RecallCorpusCache()
   const corpus = async (): Promise<SearchCorpus> => {
-    const own = await cache.load(input.repo)
+    const own = await cache.loadForRanking(input.repo)
     return { own, projects: (await input.projectCorpora?.()) ?? [] }
   }
   return {

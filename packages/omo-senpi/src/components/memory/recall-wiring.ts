@@ -18,8 +18,8 @@ import {
   GitMemoryRepo,
   PendingNudges,
   RecallCorpusCache,
-  type RecallDocument,
   RecallLedger,
+  isRecallTextLost,
   planRecallQueries,
   selectRecallCandidates,
   type RecallCandidate,
@@ -155,10 +155,25 @@ export function createMemoryRecallWiring(options: MemoryRecallWiringOptions): Me
     return await collectFrom(session, extraTexts)
   }
 
-  /** The ctx-free remainder of collection: everything below runs off plain captured values. */
+  /**
+   * The ctx-free remainder of collection: everything below runs off plain captured values. Note text is read from
+   * disk while ranking; when its file went away in between, the next corpus load reads the notes from git again.
+   */
   async function collectFrom(
     session: RecallSession,
     extraTexts: readonly string[] = [],
+  ): Promise<CollectedRecallCandidates | undefined> {
+    try {
+      return await collectOnce(session, extraTexts)
+    } catch (error) {
+      if (!isRecallTextLost(error)) throw error
+      return await collectOnce(session, extraTexts)
+    }
+  }
+
+  async function collectOnce(
+    session: RecallSession,
+    extraTexts: readonly string[],
   ): Promise<CollectedRecallCandidates | undefined> {
     if (CHILD_SENTINELS.some((sentinel) => options.env[sentinel] === "1")) return undefined
     const context = options.resolveContext(session.id)
@@ -179,7 +194,7 @@ export function createMemoryRecallWiring(options: MemoryRecallWiringOptions): Me
     if (queries.length === 0) return undefined
 
     const repo = createRepo(context)
-    const own = await corpusCache.load(repo)
+    const own = await corpusCache.loadForRanking(repo)
     const projects = (await options.projectCorpora?.(session.id)) ?? []
     const projectDocuments = projects.length === 0 ? [] : projectDocumentsOf(projects)
     const allDocuments = withProjectDocuments(own.documents, projectDocuments)

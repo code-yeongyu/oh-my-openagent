@@ -13,16 +13,30 @@ import type { CompiledBlockStoreModule } from "../compile/cache"
 import { InFlightReads } from "../compile/in-flight-reads"
 import { realpathSync } from "../fs/resilient"
 import type { GitMemoryRepo } from "../git"
-import { parseMemoryFile } from "../memfs"
 import { recallDocumentTerms } from "./bm25"
-import { onRecallDocumentsEncoded, recallTermAccess, recallTermFigures } from "./bm25-index"
+import { encodeRecallDocument, onRecallDocumentsEncoded, recallTermAccess, recallTermFigures } from "./bm25-index"
 import type { RecallTermIndex, RecallTermPersistence } from "./bm25-persist"
 import { headSignature } from "./head-signature"
+import { RecallNote } from "./note"
+import {
+  type LoadedBlob,
+  type LoadedBlobs,
+  loadNotes,
+  MAX_HEAP_TEXT_UNITS,
+  type NoteTexts,
+  parseNote,
+  requireBlob,
+} from "./note-load"
+import { LARGE_CORPUS_MIN_DOCUMENTS } from "./strategy"
+import type { RecallTextStore, segmentInput } from "./text-store"
 
 export interface RecallDocument {
   readonly path: string
   readonly description: string
+  /** May be read from disk on each access (note.ts); read it once per use. */
   readonly body: string
+  /** SHA-1 of the text the BM25 terms are made from, when it is known without reading the body. */
+  readonly textKey?: string | undefined
 }
 
 export interface RecallCorpus {
@@ -46,14 +60,6 @@ export async function loadRecallCorpus(repo: GitMemoryRepo): Promise<RecallCorpu
   return (await loadCorpusAtRevision(repo, revision, new Map())).corpus
 }
 
-/** A parsed file keyed by the blob it came from; `undefined` records an unparseable blob. */
-interface LoadedBlob {
-  readonly oid: string
-  readonly document: RecallDocument | undefined
-}
-
-type LoadedBlobs = ReadonlyMap<string, LoadedBlob>
-
 /**
  * Reads only the blobs `previous` does not already hold for the same path and oid, so a HEAD move
  * costs one `ls-tree` plus one `cat-file --batch` over the changed files. Reused documents keep
@@ -63,37 +69,34 @@ async function loadCorpusAtRevision(
   repo: GitMemoryRepo,
   revision: string,
   previous: LoadedBlobs,
+  texts?: NoteTexts,
 ): Promise<{ readonly corpus: RecallCorpus; readonly loaded: LoadedBlobs }> {
   const entries = (await repo.lsTreeBlobs(revision)).filter((entry) => isRecallCandidatePath(entry.path))
+  if (texts !== undefined) return corpusOf(revision, await loadNotes(repo, entries, previous, texts))
   const blobs = await repo.readBlobs(
     entries.filter((entry) => previous.get(entry.path)?.oid !== entry.oid).map((entry) => entry.oid),
   )
   const loaded = new Map<string, LoadedBlob>()
-  const documents: RecallDocument[] = []
   for (const { path, oid } of entries) {
     const reused = previous.get(path)
     const document = reused?.oid === oid ? reused.document : parseRecallDocument(path, requireBlob(blobs, oid, path))
     loaded.set(path, { oid, document })
-    if (document !== undefined) documents.push(document)
   }
+  return corpusOf(revision, loaded)
+}
+
+function corpusOf(
+  revision: string,
+  loaded: LoadedBlobs,
+): { readonly corpus: RecallCorpus; readonly loaded: LoadedBlobs } {
+  const documents = [...loaded.values()].flatMap(({ document }) => (document === undefined ? [] : [document]))
   documents.sort((left, right) => left.path.localeCompare(right.path))
   return { corpus: { revision, documents }, loaded }
 }
 
-function requireBlob(blobs: ReadonlyMap<string, string>, oid: string, path: string): string {
-  const content = blobs.get(oid)
-  if (content === undefined) throw new Error(`git cat-file did not return blob ${oid} for ${path}`)
-  return content
-}
-
 function parseRecallDocument(path: string, content: string): RecallDocument | undefined {
-  try {
-    const parsed = parseMemoryFile(content)
-    return { path, description: parsed.frontmatter.description, body: parsed.body }
-  } catch {
-    // Fail-closed: files without valid frontmatter are silently skipped.
-    return undefined
-  }
+  const parsed = parseNote(content)
+  return parsed === undefined ? undefined : { path, ...parsed }
 }
 
 interface RecallCorpusCacheEntry {
@@ -116,6 +119,8 @@ export interface RecallCorpusCacheOptions {
    * cache that loaded the repository is alive.
    */
   readonly shared?: boolean
+  /** Note text kept in the heap before it moves to disk; the default suits production, tests lower it. */
+  readonly maxHeapTextUnits?: number
   /** Told when the persisted recall terms cannot be read or saved; recall itself is unaffected. */
   readonly onTermStoreError?: (error: unknown) => void
   /**
@@ -125,9 +130,11 @@ export interface RecallCorpusCacheOptions {
   readonly termStore?: () => Promise<RecallTermStoreModule>
 }
 
-/** The recall-store sidecar: the persisted recall terms and the persisted compiled memory blocks. */
+/** The recall-store sidecar: the persisted recall terms, the note texts and the persisted compiled memory blocks. */
 export interface RecallTermStoreModule extends CompiledBlockStoreModule {
   readonly RecallTermPersistence: typeof RecallTermPersistence
+  readonly RecallTextStore: typeof RecallTextStore
+  readonly segmentInput: typeof segmentInput
 }
 
 /** The live index a persisted store reads and seeds. */
@@ -135,6 +142,7 @@ export const recallTermIndex: RecallTermIndex = {
   onEncoded: onRecallDocumentsEncoded,
   access: recallTermAccess,
   terms: recallDocumentTerms,
+  encode: (document) => void encodeRecallDocument(document, recallDocumentTerms),
 }
 
 const sharedCaches = new Map<string, WeakRef<RecallCorpusCache>>()
@@ -175,7 +183,7 @@ export interface RecallMemoryFigures {
   /** Caches holding a parsed corpus; a shared corpus counts once however many sessions hold it. */
   readonly corpusCaches: number
   readonly documents: number
-  /** UTF-16 size of every held document's path, description and body. */
+  /** UTF-16 size of every held document's path and description, and of the note text that is in the heap. */
   readonly documentTextBytes: number
   /** Term id and count arrays the BM25 index keeps for those documents. */
   readonly termArrayBytes: number
@@ -204,7 +212,8 @@ export function recallMemoryFigures(of?: ReadonlySet<RecallCorpusCache>): Recall
   }
   let documentTextBytes = 0
   for (const document of documents) {
-    documentTextBytes += 2 * (document.path.length + document.description.length + document.body.length)
+    const text = document instanceof RecallNote ? document.heldUnits : document.body.length
+    documentTextBytes += 2 * (document.path.length + document.description.length + text)
   }
   return { corpusCaches, documents: documents.size, documentTextBytes, ...recallTermFigures(documents) }
 }
@@ -227,6 +236,7 @@ export class RecallCorpusCache {
   private probe: HeadProbe | undefined
   private blobs: { readonly dir: string; readonly loaded: LoadedBlobs } | undefined
   private terms: RecallTermPersistence | undefined
+  private texts: ({ readonly dir: string } & NoteTexts) | undefined
   /** Every repository's persisted terms this cache attached, so `settled()` covers a save started before a switch. */
   private readonly attached = new Set<RecallTermPersistence>()
   private readonly resolveHead: (repo: GitMemoryRepo) => Promise<string | null>
@@ -259,8 +269,23 @@ export class RecallCorpusCache {
     return this.reads.track(() => this.loadOwn(repo))
   }
 
+  /** The corpus with every note's terms made, so that ranking it does not tokenize it in one blocking step. */
+  async loadForRanking(repo: GitMemoryRepo): Promise<RecallCorpus> {
+    if (this.options.shared === true) return await this.sharedFor(repo.dir).loadForRanking(repo)
+    const corpus = await this.load(repo)
+    // Not a tracked read: it holds no file or process open between slices, and a shutdown must not wait for it.
+    // A smaller memory ranks by substring unless it is CJK, and tokenizing that few notes is not worth a store.
+    if (this.terms?.dir === repo.dir && corpus.documents.length >= LARGE_CORPUS_MIN_DOCUMENTS)
+      await this.terms.prepare(corpus.documents)
+    return corpus
+  }
+
   private async loadOwn(repo: GitMemoryRepo): Promise<RecallCorpus> {
     const signature = await headSignature(repo.dir)
+    if (this.texts?.store.isDamaged === true) {
+      this.entry = undefined
+      this.probe = undefined
+    }
     if (
       this.entry !== undefined &&
       signature !== undefined &&
@@ -280,7 +305,7 @@ export class RecallCorpusCache {
     const pending =
       revision === null
         ? Promise.resolve<RecallCorpus>({ revision: null, documents: [] })
-        : this.loadRevision(repo, revision)
+        : this.loadAfterPrevious(repo, revision, this.entry?.pending)
     const entry: RecallCorpusCacheEntry = { revision, pending }
     this.entry = entry
     this.probe = probe
@@ -313,6 +338,7 @@ export class RecallCorpusCache {
     this.entry = undefined
     this.probe = undefined
     this.blobs = undefined
+    this.texts = undefined
   }
 
   private sharedFor(dir: string): RecallCorpusCache {
@@ -325,13 +351,49 @@ export class RecallCorpusCache {
     return cache
   }
 
+  /**
+   * Loads run one after another. A HEAD that moved during the first load of a large memory started a second load beside
+   * it, which knew none of the notes the first one was reading and held the whole corpus once more (#17746).
+   */
+  private async loadAfterPrevious(
+    repo: GitMemoryRepo,
+    revision: string,
+    previous: Promise<RecallCorpus> | undefined,
+  ): Promise<RecallCorpus> {
+    // Its own caller sees that load fail; this one only waits for it to end.
+    await previous?.catch(() => undefined)
+    return await this.loadRevision(repo, revision)
+  }
+
   private async loadRevision(repo: GitMemoryRepo, revision: string): Promise<RecallCorpus> {
     const previous = this.blobs?.dir === repo.dir ? this.blobs.loaded : new Map<string, LoadedBlob>()
-    const { corpus, loaded } = await loadCorpusAtRevision(repo, revision, previous)
+    if (this.texts?.dir !== repo.dir) this.texts = await this.textsFor(repo.dir)
+    const { corpus, loaded } = await loadCorpusAtRevision(repo, revision, previous, this.texts)
     this.blobs = { dir: repo.dir, loaded }
     if (this.terms?.dir !== repo.dir) this.terms = await this.persistenceFor(repo.dir)
     await this.terms?.attach(corpus.documents)
     return corpus
+  }
+
+  private async textsFor(dir: string): Promise<({ readonly dir: string } & NoteTexts) | undefined> {
+    if (this.options.termStore === undefined) return undefined
+    const onError = this.options.onTermStoreError ?? (() => undefined)
+    try {
+      const module = await this.options.termStore()
+      const store = await module.RecallTextStore.open(dir)
+      return store === undefined
+        ? undefined
+        : {
+            dir,
+            store,
+            input: module.segmentInput,
+            onError,
+            maxHeapUnits: this.options.maxHeapTextUnits ?? MAX_HEAP_TEXT_UNITS,
+          }
+    } catch (error) {
+      onError(error)
+      return undefined
+    }
   }
 
   private async persistenceFor(dir: string): Promise<RecallTermPersistence | undefined> {

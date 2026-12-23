@@ -156,6 +156,7 @@ export const {
   linkSync,
   lstatSync,
   readFileSync,
+  readSync,
   readdirSync,
   realpathSync,
   renameSync,

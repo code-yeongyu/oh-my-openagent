@@ -1,0 +1,130 @@
+// Loads the notes of one revision so that their text can stay out of the heap: from the text store when it holds a
+// blob, from git otherwise, and into the store once the heap holds more than a small memory's worth (#17746).
+
+import type { GitMemoryRepo } from "../git"
+import { parseMemoryFile } from "../memfs"
+import { ownedString, RecallNote } from "./note"
+import type { RecallDocument } from "./provider"
+import type { RecallTextStore, segmentInput } from "./text-store"
+
+/** A parsed file keyed by the blob it came from; `undefined` records an unparseable blob. */
+export interface LoadedBlob {
+  readonly oid: string
+  readonly document: RecallDocument | undefined
+}
+
+export type LoadedBlobs = ReadonlyMap<string, LoadedBlob>
+
+/** The on-disk note texts of one repository, and what the lazily loaded store module offers to fill them. */
+export interface NoteTexts {
+  readonly store: RecallTextStore
+  readonly input: typeof segmentInput
+  readonly onError: (error: unknown) => void
+  readonly maxHeapUnits: number
+}
+
+type TreeEntry = { readonly path: string; readonly oid: string }
+
+/** UTF-16 units of note text a process keeps in its heap per repository; a smaller memory never uses the disk. */
+export const MAX_HEAP_TEXT_UNITS = 4 * 1024 * 1024
+/** Notes read from git at once while the store is filled. All at once, 160 MB of notes peaked at 3.4 GB (#17746). */
+const FILL_BATCH = 256
+/** How long a session waits for another one that is already writing the same corpus. */
+const FILL_WAIT_MS = 20_000
+
+/**
+ * The same corpus as notes that read their text from the store. Notes the store does not hold stay in the heap until
+ * they exceed `maxHeapUnits`, then move to it. A store that cannot be written leaves them in the heap.
+ */
+export async function loadNotes(
+  repo: GitMemoryRepo,
+  entries: readonly TreeEntry[],
+  previous: LoadedBlobs,
+  { store, input, onError, maxHeapUnits }: NoteTexts,
+): Promise<LoadedBlobs> {
+  const live = new Set(entries.map((entry) => entry.oid))
+  const reused = (entry: TreeEntry): LoadedBlob | undefined => {
+    const blob = previous.get(entry.path)
+    if (blob?.oid !== entry.oid) return undefined
+    const text = blob.document instanceof RecallNote ? blob.document.stored : undefined
+    return text === undefined || store.serves(text) ? blob : undefined
+  }
+  const missing = (): string[] => [
+    ...new Set(
+      entries
+        .filter((entry) => reused(entry) === undefined && store.find(entry.oid) === undefined)
+        .map(({ oid }) => oid),
+    ),
+  ]
+  const write = async (fill: Parameters<RecallTextStore["write"]>[0], waitMs: number): Promise<void> => {
+    try {
+      await store.write(fill, { live, waitMs })
+    } catch (error) {
+      onError(error)
+    }
+  }
+
+  await store.refresh()
+  if (missing().length > FILL_BATCH) {
+    await write(async (add) => {
+      const oids = missing()
+      for (let start = 0; start < oids.length; start += FILL_BATCH) {
+        for (const [oid, content] of await repo.readBlobs(oids.slice(start, start + FILL_BATCH)))
+          await add(input(oid, parseNote(content)))
+      }
+    }, FILL_WAIT_MS)
+  }
+
+  const blobs = await repo.readBlobs(missing())
+  const loaded = new Map<string, LoadedBlob>()
+  const inHeap = new Map<string, RecallNote>()
+  for (const entry of entries) {
+    const { path, oid } = entry
+    // The same object for the same blob even when its text moved: its BM25 terms are cached by identity.
+    const known = previous.get(path)?.oid === oid ? previous.get(path)?.document : undefined
+    let document = reused(entry)?.document
+    if (reused(entry) === undefined) {
+      const text = store.find(oid)
+      const parsed = text ?? parseNote(requireBlob(blobs, oid, path))
+      if (parsed?.description !== undefined) {
+        const from = text ?? (parsed.body as string)
+        if (known instanceof RecallNote) known.moveTo(from)
+        document = known ?? new RecallNote(path, parsed.description, from)
+      }
+    }
+    loaded.set(path, { oid, document })
+    if (document instanceof RecallNote && document.stored === undefined) inHeap.set(oid, document)
+  }
+
+  let units = 0
+  for (const note of inHeap.values()) units += note.body.length
+  if (units > maxHeapUnits) {
+    await write(async (add) => {
+      for (const [oid, note] of inHeap) if (store.find(oid) === undefined) await add(input(oid, note))
+    }, 0)
+    // Also the notes of a segment this write removed: their text is in the newer one that covered it.
+    for (const { oid, document } of loaded.values()) {
+      if (!(document instanceof RecallNote) || (document.stored !== undefined && store.serves(document.stored)))
+        continue
+      const text = store.find(oid)
+      if (text !== undefined) document.moveTo(text)
+    }
+  }
+  return loaded
+}
+
+export function requireBlob(blobs: ReadonlyMap<string, string>, oid: string, path: string): string {
+  const content = blobs.get(oid)
+  if (content === undefined) throw new Error(`git cat-file did not return blob ${oid} for ${path}`)
+  return content
+}
+
+export function parseNote(content: string): { readonly description: string; readonly body: string } | undefined {
+  try {
+    const parsed = parseMemoryFile(content)
+    return { description: ownedString(parsed.frontmatter.description), body: parsed.body }
+  } catch {
+    // Fail-closed: files without valid frontmatter are silently skipped.
+    return undefined
+  }
+}

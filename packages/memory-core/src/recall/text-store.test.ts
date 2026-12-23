@@ -1,0 +1,296 @@
+import { afterAll, afterEach, describe, expect, it } from "bun:test"
+import { realpathSync } from "node:fs"
+import { cp, mkdtemp, readdir, rm, truncate, utimes, writeFile } from "node:fs/promises"
+import { tmpdir } from "node:os"
+import { join } from "node:path"
+import { removeTree } from "../../../../test-support/remove-tree"
+import { GitMemoryRepo } from "../git"
+import { acquireLock, createLockRecord, releaseLock } from "../locks"
+import { withRecallTermSavesExcluded } from "./bm25-persist-gate"
+import { isRecallTextLost, RecallNote } from "./note"
+import { qualifyProjectDocuments } from "./project-corpus"
+import { loadRecallCorpus, RecallCorpusCache, type RecallDocument, recallMemoryFigures } from "./provider"
+import { selectRecallCandidates } from "./select"
+import type { RecallStrategy } from "./strategy"
+import { RECALL_TEXT_STORE_NAME, SEGMENT_GRACE_MS } from "./text-store"
+
+const AUTHOR = { agentId: "recall-agent", authorName: "Recall Agent" }
+const tempDirs: string[] = []
+const templateDirs: string[] = []
+const remove = (dirs: string[]): Promise<unknown> =>
+  Promise.all(dirs.splice(0).map((dir) => removeTree(dir, { maxRetries: 10, retryDelay: 200 })))
+const caches: RecallCorpusCache[] = []
+afterEach(async () => {
+  // A ranking starts a term save; it must not write into a directory that is being removed.
+  await Promise.all(caches.splice(0).map((cache) => cache.settled()))
+  await remove(tempDirs)
+})
+afterAll(() => remove(templateDirs))
+
+// 24 notes, 7 of them larger, above the lowered limit of what a process keeps in its heap. The words cover what byte
+// offsets and UTF-16 offsets disagree on: two-, three- and four-byte characters, and letters whose lowercase form
+// has another length.
+const FILLER = "steady harbour lantern — İstanbul 배포 기록 🚢 東京 plain words follow here\n"
+const LARGE = FILLER.repeat(80)
+const MAX_HEAP_TEXT_UNITS = 16_384
+
+function noteContent(note: number): string {
+  const lead = note % 3 === 0 ? "ordinary ascii opening " : "— 도입부 🚢 İ "
+  const answer = `needle${note} rollback "blue green" 데이터베이스를 ${note % 2 === 0 ? "deploy window" : "window deploy"}`
+  return `---\ndescription: note ${note} about ${note % 5 === 0 ? "deploy" : "harbours"}\n---\n${lead}${answer}\n${note < 7 ? LARGE : FILLER}`
+}
+
+let template: Promise<string> | undefined
+async function createRepo(): Promise<{ readonly dir: string; readonly repo: GitMemoryRepo; readonly texts: string }> {
+  template ??= (async () => {
+    const dir = realpathSync.native(await mkdtemp(join(tmpdir(), "recall-text-template-")))
+    templateDirs.push(dir)
+    const seedFiles = Array.from({ length: 24 }, (_, note) => ({
+      relativePath: `reference/n${String(note).padStart(2, "0")}.md`,
+      content: noteContent(note),
+    }))
+    seedFiles.push({ relativePath: "reference/broken.md", content: "no frontmatter\n" })
+    await new GitMemoryRepo({ dir, agentId: "recall-agent" }).init({ seedFiles })
+    return dir
+  })()
+  const source = await template
+  const dir = realpathSync.native(await mkdtemp(join(tmpdir(), "recall-text-")))
+  tempDirs.push(dir)
+  await cp(source, dir, { recursive: true })
+  const repo = new GitMemoryRepo({ dir, agentId: "recall-agent" })
+  await repo.init()
+  return { dir, repo, texts: join(dir, ".git", RECALL_TEXT_STORE_NAME) }
+}
+
+function newCache(onTermStoreError?: (error: unknown) => void): RecallCorpusCache {
+  const cache = new RecallCorpusCache({
+    termStore: () => import("./bm25-persist"),
+    maxHeapTextUnits: MAX_HEAP_TEXT_UNITS,
+    onTermStoreError:
+      onTermStoreError ??
+      ((error) => {
+        throw error
+      }),
+  })
+  caches.push(cache)
+  return cache
+}
+
+const QUERIES: readonly (readonly string[])[] = [
+  ["needle3"],
+  ["deploy rollback"],
+  ['"blue green"', "needle11"],
+  ["데이터베이스"],
+  ["東京 배포"],
+  ["i̇stanbul"],
+  ["🚢"],
+  ["\ud83d"],
+  ["absent-word"],
+]
+const STRATEGIES: readonly (RecallStrategy | undefined)[] = [undefined, "bm25", "hybrid", "substring"]
+
+const LARGE_PATHS = Array.from({ length: 7 }, (_, note) => `reference/n0${note}.md`)
+
+// Building an excerpt costs the length of the note, so the large notes take part in two selections only.
+function rankAll(documents: readonly RecallDocument[]): unknown {
+  const expansions = { synonyms: ["lantern"], noteLine: "window for the database" }
+  const small = STRATEGIES.flatMap((strategy) =>
+    QUERIES.map((queries) =>
+      selectRecallCandidates(documents, queries, {
+        maxItems: 30,
+        surfaced: new Set([...LARGE_PATHS, "reference/n09.md"]),
+        ...(strategy === undefined ? {} : { strategy }),
+        expansions,
+      }),
+    ),
+  )
+  const all = [["needle3"], ["데이터베이스 window"]].map((queries) =>
+    selectRecallCandidates(documents, queries, { maxItems: 3, surfaced: new Set(), strategy: "hybrid" }),
+  )
+  return [...small, ...all]
+}
+
+async function segments(texts: string): Promise<string[]> {
+  return (await readdir(texts).catch(() => [])).filter((name) => name.endsWith(".seg")).sort()
+}
+
+const isStored = (document: RecallDocument): boolean => document instanceof RecallNote && document.stored !== undefined
+
+describe("recall text store", () => {
+  it("#given a memory larger than the heap limit #when it is loaded and ranked #then no note text stays in the process", async () => {
+    const { repo } = await createRepo()
+    const cache = newCache()
+
+    const { documents } = await cache.loadForRanking(repo)
+    rankAll(documents)
+
+    expect(documents).toHaveLength(24)
+    expect(recallMemoryFigures(new Set([cache])).documentTextBytes).toBeLessThan(4_096)
+  })
+
+  it("#given stored note text #when ranked #then candidates, scores and excerpts equal the ones from text in the heap", async () => {
+    const { repo } = await createRepo()
+    const inHeap = (await loadRecallCorpus(repo)).documents
+    const cache = newCache()
+    const { documents } = await cache.load(repo)
+
+    expect(documents.every(isStored)).toBe(true)
+    expect(documents.map(({ path, description, body }) => ({ path, description, body }))).toEqual([...inHeap])
+    expect(rankAll(documents)).toEqual(rankAll(inHeap))
+    expect(qualifyProjectDocuments("p", documents)[3]?.body).toBe(inHeap[3]?.body)
+  })
+
+  it("#given a small memory #when it is loaded #then its text stays in the heap and nothing is written", async () => {
+    const dir = realpathSync.native(await mkdtemp(join(tmpdir(), "recall-text-small-")))
+    tempDirs.push(dir)
+    const repo = new GitMemoryRepo({ dir, agentId: "recall-agent" })
+    await repo.init({ seedFiles: [{ relativePath: "reference/a.md", content: noteContent(8) }] })
+
+    const { documents } = await newCache().load(repo)
+
+    expect(documents.map(isStored)).toEqual([false])
+    expect(await readdir(join(dir, ".git"))).not.toContain(RECALL_TEXT_STORE_NAME)
+  })
+
+  it("#given a segment another process wrote #when a second cache loads #then it reads that file and writes none", async () => {
+    const { repo, texts } = await createRepo()
+    await newCache().load(repo)
+    const written = await segments(texts)
+
+    const { documents } = await newCache().load(repo)
+
+    expect(written).toHaveLength(1)
+    expect(await segments(texts)).toEqual(written)
+    expect(documents.every(isStored)).toBe(true)
+  })
+
+  it("#given two caches that load at once #when both need the text #then one segment is written and both rank alike", async () => {
+    const { repo, texts } = await createRepo()
+
+    const corpora = await Promise.all([newCache().load(repo), newCache().load(repo)])
+
+    expect(await segments(texts)).toHaveLength(1)
+    expect(rankAll(corpora[1].documents)).toEqual(rankAll(corpora[0].documents))
+  })
+
+  it("#given the write lock is held #when a memory is loaded #then recall works from the heap and the next load stores it", async () => {
+    const { dir, repo, texts } = await createRepo()
+    await newCache().load(repo)
+    await rm(join(texts, (await segments(texts))[0] ?? ""))
+    const lock = join(texts, "write.lock")
+    const holder = await createLockRecord("test-holder")
+    await acquireLock(lock, holder)
+    const cache = newCache()
+
+    const held = (await cache.load(repo)).documents
+    const heldInHeap = !held.some(isStored)
+    await releaseLock(lock, holder)
+    await writeFile(join(dir, "reference/n20.md"), "---\ndescription: changed\n---\nchanged body\n")
+    await repo.commitWrite(["reference/n20.md"], "edit", AUTHOR)
+    const later = (await cache.load(repo)).documents
+
+    expect(heldInHeap).toBe(true)
+    expect(held).toHaveLength(24)
+    expect(later.every(isStored)).toBe(true)
+    // The same objects, because the BM25 terms are cached by identity.
+    expect(later.filter((document) => held.includes(document))).toHaveLength(23)
+  })
+
+  it.each([
+    ["removed", (path: string) => rm(path)],
+    ["truncated", (path: string) => truncate(path, 9_000)],
+    ["overwritten", (path: string) => writeFile(path, Buffer.alloc(100_000))],
+  ])(
+    "#given a segment that was %s under a loaded corpus #when it is read #then the read fails by name and the next load answers from git",
+    async (_, damage) => {
+      const { repo, texts } = await createRepo()
+      const expected = rankAll((await loadRecallCorpus(repo)).documents)
+      const cache = newCache()
+      const { documents } = await cache.load(repo)
+      await damage(join(texts, (await segments(texts))[0] ?? ""))
+
+      let failure: unknown
+      try {
+        for (const document of documents) expect(document.body).not.toBe("")
+      } catch (error) {
+        failure = error
+      }
+      const reloaded = await cache.load(repo)
+
+      expect(isRecallTextLost(failure)).toBe(true)
+      expect(rankAll(reloaded.documents)).toEqual(expected)
+      expect(rankAll((await newCache().load(repo)).documents)).toEqual(expected)
+    },
+  )
+
+  it("#given a segment most of whose notes changed #when the next one is written #then it takes over the live notes and the old file goes after the grace period", async () => {
+    const { dir, repo, texts } = await createRepo()
+    const cache = newCache()
+    await cache.load(repo)
+    const [first = ""] = await segments(texts)
+    const rewrite = async (round: number): Promise<void> => {
+      for (const path of LARGE_PATHS)
+        await writeFile(join(dir, path), `---\ndescription: round ${round}\n---\n${path} ${LARGE}`)
+      await repo.commitWrite(LARGE_PATHS, `round ${round}`, AUTHOR)
+    }
+
+    await rewrite(1)
+    await cache.load(repo)
+    const kept = await segments(texts)
+    const old = new Date(Date.now() - SEGMENT_GRACE_MS - 60_000)
+    for (const name of kept) await utimes(join(texts, name), old, new Date(old.getTime() - (name === first ? 1000 : 0)))
+    await rewrite(2)
+    const { documents } = await cache.load(repo)
+
+    expect(kept).toContain(first)
+    expect(await segments(texts)).not.toContain(first)
+    expect(rankAll(documents)).toEqual(rankAll((await loadRecallCorpus(repo)).documents))
+  })
+
+  it("#given HEAD moves while the first load runs #when the corpus is loaded again #then the second load reuses the notes of the first", async () => {
+    const { dir, repo, texts } = await createRepo()
+    const cache = newCache()
+
+    const first = cache.load(repo)
+    await writeFile(join(dir, "reference/n21.md"), "---\ndescription: moved\n---\nmoved body\n")
+    await repo.commitWrite(["reference/n21.md"], "edit", AUTHOR)
+    const [before, after] = await Promise.all([first, cache.load(repo)])
+
+    expect(after.documents.filter((document) => before.documents.includes(document)).length).toBeGreaterThanOrEqual(23)
+    expect(await segments(texts)).toHaveLength(1)
+  })
+
+  it("#given a repository a restore is replacing #when a memory is loaded #then no text file is written into it", async () => {
+    const { dir, repo, texts } = await createRepo()
+
+    await withRecallTermSavesExcluded(dir, async () => {
+      expect((await newCache().load(repo)).documents).toHaveLength(24)
+    })
+
+    expect(await segments(texts)).toEqual([])
+  })
+})
+
+describe("recall terms and note text", () => {
+  it("#given notes that were tokenized #when only their terms are still in use #then the note text can be collected", async () => {
+    // A process of its own, because the heap of a test run holds whatever ran before.
+    const script = `
+      const { heapStats } = await import("bun:jsc")
+      const { selectRecallCandidates } = await import(${JSON.stringify(join(import.meta.dir, "select.ts"))})
+      const collect = () => { for (let round = 0; round < 3; round += 1) Bun.gc(true); return heapStats().heapSize }
+      const before = collect()
+      for (let note = 0; note < 8; note += 1) {
+        const word = "데이터베이스" + String.fromCharCode(0xac00 + note) + "를배포했다"
+        const body = word + " " + "\u2014 filler text ".repeat(70_000) + word
+        selectRecallCandidates([{ path: note + ".md", description: "", body }], ["filler"], { maxItems: 1, surfaced: new Set(), strategy: "bm25" })
+      }
+      console.log(collect() - before)
+    `
+    const child = Bun.spawn([process.execPath, "-e", script], { stdout: "pipe", stderr: "inherit" })
+    const grown = Number(await new Response(child.stdout).text())
+
+    // Eight notes of about 2 MB each: a dictionary term that is still a slice of its note keeps all of it.
+    expect(await child.exited).toBe(0)
+    expect(grown).toBeLessThan(4 * 1024 * 1024)
+  })
+})
