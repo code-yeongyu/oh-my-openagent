@@ -2,7 +2,7 @@
 // Do not edit by hand; run `bun run --cwd packages/omo-computer-protocol generate`.
 
 /** sha256 of the schema file this module was generated from; the schema-drift test compares it. */
-export const SCHEMA_SHA256 = "4380e2b878b7c7dfcc65e64fb9941df1d3caaaeaf1bbc776d07bc4cdd6ec1858" as const
+export const SCHEMA_SHA256 = "f25f82c87730c768c10230c2c2eadf789072bef4e97c26be50af033755317726" as const
 
 /** The wire protocol version `engine.hello` reports. */
 export const PROTOCOL_VERSION = "1" as const
@@ -58,6 +58,8 @@ export const METHODS = [
 	{ name: "menu.select", effect: "exec", exposure: "public" },
 	{ name: "apps.open", effect: "exec", exposure: "public" },
 	{ name: "apps.quit", effect: "exec", exposure: "public" },
+	{ name: "apps.get", effect: "exec", exposure: "public" },
+	{ name: "apps.release", effect: "read", exposure: "hostOnly(session)" },
 	{ name: "window.raise", effect: "exec", exposure: "public" },
 	{ name: "window.activate", effect: "exec", exposure: "public" },
 	{ name: "window.setFrame", effect: "exec", exposure: "public" },
@@ -407,10 +409,19 @@ export type ActionReport = {
 	paused?: Pause[]
 	session?: SessionState | null
 	target?: TargetLiveness | null
+	cellStop?: CellStop | null
 }
 
 export type AdvanceClockParams = {
 	ms: number
+}
+
+export type AppHandle = {
+	id: string
+	window: WindowInfo
+	reused: boolean
+	launch?: ActionReport | null
+	observation: Observation
 }
 
 export type AppInfo = {
@@ -434,6 +445,13 @@ export type AppScopeMode = "list" | "off"
 
 export type AppSource = "running" | "xdg_entry" | "app_paths" | "start_menu" | "apps_folder" | "launch_services"
 
+export type AppsGetParams = {
+	name: string
+	window?: string | null
+	callId?: string | null
+	runGeneration?: number | null
+}
+
 export type AppsOpenParams = {
 	target: string
 	activate?: boolean | null
@@ -450,6 +468,10 @@ export type AppsQuitParams = {
 	callId?: string | null
 	runGeneration?: number | null
 	observeAfter?: ObserveOptions | null
+}
+
+export type AppsReleaseParams = {
+	callId: string
 }
 
 export type AttachVia = "direct" | "launcher_proxy"
@@ -612,6 +634,10 @@ export type CapturePolicyRow = {
 export type CaptureReply = LegacyFrame | Frame
 
 export type CaptureRoute = "skylight" | "sck_window" | "sck_display" | "wgc" | "print_window" | "composite" | "root_crop" | "screencast" | "screencast_crop" | "screenshot_portal"
+
+export type CellStop = {
+	generation?: number | null
+}
 
 export type ChainLink = {
 	role: ChainRole
@@ -1758,6 +1784,8 @@ export type MethodParams = {
 	"menu.select": MenuSelectParams
 	"apps.open": AppsOpenParams
 	"apps.quit": AppsQuitParams
+	"apps.get": AppsGetParams
+	"apps.release": AppsReleaseParams
 	"window.raise": WindowParams
 	"window.activate": WindowParams
 	"window.setFrame": WindowFrameParams
@@ -1831,6 +1859,8 @@ export type MethodResults = {
 	"menu.select": ExecReply
 	"apps.open": ExecReply
 	"apps.quit": ExecReply
+	"apps.get": AppHandle
+	"apps.release": null
 	"window.raise": ExecReply
 	"window.activate": ExecReply
 	"window.setFrame": ExecReply

@@ -13,6 +13,8 @@ import { defaultEngineChild, describeEngineSource } from "./engine-source"
 import { engineErrorCode, TrackedDesktopService, type TrackedDesktopServiceOptions } from "./engine-status"
 import { describeEnginePermissions } from "./permission-status"
 
+export { createComputerEvalRuntime } from "./eval-engine"
+
 export interface ComputerUseRuntimeOptions {
   readonly settings: ComputerSettings
   readonly executeTool: ComputerToolDeps["executeTool"]

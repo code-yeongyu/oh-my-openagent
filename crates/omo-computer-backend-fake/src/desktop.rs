@@ -15,6 +15,7 @@ mod capture;
 mod foreground;
 mod geometry;
 mod input;
+mod launcher;
 mod listing;
 mod session;
 
@@ -96,6 +97,10 @@ impl Backend for FakeBackend {
         Some(self)
     }
 
+    fn launcher(&mut self) -> Option<&mut dyn omo_computer_core::backend::launcher::AppLauncher> {
+        Some(self)
+    }
+
     fn presence(&mut self) -> Option<Box<dyn Presence>> {
         self.scripted_presence()
     }
@@ -115,6 +120,10 @@ impl Backend for FakeBackend {
     }
 
     fn ax_reader(&mut self) -> Option<&mut dyn omo_computer_core::ax::AxReader> {
+        Some(self)
+    }
+
+    fn ax_actor(&mut self) -> Option<&mut dyn omo_computer_core::ax::AxActor> {
         Some(self)
     }
 

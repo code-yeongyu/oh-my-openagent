@@ -19,7 +19,7 @@ pub const AFTER_REPORT_MS: u64 = 10_000;
 
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(rename_all = "camelCase")]
-struct Record {
+pub(crate) struct Record {
     #[serde(flatten)]
     holder: Holder,
     /// `None` while the call is in flight or the reservation is held.
@@ -127,14 +127,30 @@ impl Reservations {
         self.put(token, window, None);
     }
 
+    /// This session's reservation of `window` as it is now, for [`Self::restore`].
+    pub(crate) fn held(&self, token: &SessionToken, window: &str) -> Option<Record> {
+        self.record(token, window)
+            .filter(|record| record.holder == *token.holder())
+    }
+
     /// Releases this session's reservation of `window` at once.
     pub fn release(&mut self, token: &SessionToken, window: &str) {
-        // Read-then-delete under the record lock (review L4): a record another session took in the
-        // meantime is never removed. Without the lock nothing is removed (fail closed).
+        self.restore(token, window, None);
+    }
+
+    /// Undoes what a call took: this session's reservation of `window` is `before` again.
+    pub(crate) fn restore(&mut self, token: &SessionToken, window: &str, before: Option<Record>) {
+        // Read-then-write under the record lock (review L4): a record another session took in the
+        // meantime is never touched. Without the lock nothing changes (fail closed).
         let Ok(_locked) = token.dir().map(crate::lease::dir_lock).transpose() else {
             return;
         };
-        if self.mine(token, window) {
+        if !self.mine(token, window) {
+            return;
+        }
+        if let Some(before) = before {
+            self.put(token, window, before.until_ms);
+        } else {
             self.memory.remove(window);
             if let Some(dir) = token.dir() {
                 let _ = fs::remove_file(record_path(dir, window));
@@ -172,9 +188,8 @@ impl Reservations {
         })
     }
 
-    fn mine(&self, token: &SessionToken, window: &str) -> bool {
-        self.record(token, window)
-            .is_some_and(|r| r.holder == *token.holder())
+    pub(crate) fn mine(&self, token: &SessionToken, window: &str) -> bool {
+        self.held(token, window).is_some()
     }
 
     fn record(&self, token: &SessionToken, window: &str) -> Option<Record> {

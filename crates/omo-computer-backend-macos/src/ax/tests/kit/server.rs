@@ -36,9 +36,13 @@ impl AxServer for FakeAx {
     fn read(&mut self, element: Element, _slice_ms: u64) -> Slice<Option<Attributes>> {
         self.now += self.read_cost_ms;
         self.arrive();
+        self.popup_settles();
         *self.reads.entry(element).or_default() += 1;
         if self.gone.contains(&element) {
             return Slice::Read(None);
+        }
+        if self.hung.contains(&element) {
+            return Slice::Hung;
         }
         Slice::Read(self.nodes.get(&element).map(|(a, c)| Attributes {
             child_count: u32::try_from(c.len()).unwrap_or(u32::MAX),
@@ -115,6 +119,10 @@ impl AxServer for FakeAx {
             return AxStatus::Unsupported;
         }
         self.performed.push((element, action.to_owned()));
+        self.popup_acted(element, action);
+        if self.failing.contains(&element) {
+            return AxStatus::Failed;
+        }
         AxStatus::Done
     }
 

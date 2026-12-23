@@ -493,6 +493,26 @@
         "$ref": "#/$defs/ExecReply"
       }
     },
+    "apps.get": {
+      "effect": "exec",
+      "exposure": "public",
+      "params": {
+        "$ref": "#/$defs/AppsGetParams"
+      },
+      "result": {
+        "$ref": "#/$defs/AppHandle"
+      }
+    },
+    "apps.release": {
+      "effect": "read",
+      "exposure": "hostOnly(session)",
+      "params": {
+        "$ref": "#/$defs/AppsReleaseParams"
+      },
+      "result": {
+        "type": "null"
+      }
+    },
     "window.raise": {
       "effect": "exec",
       "exposure": "public",
@@ -1273,6 +1293,18 @@
           ],
           "description": "Present only when the target exited or stopped answering during the call.",
           "default": null
+        },
+        "cellStop": {
+          "anyOf": [
+            {
+              "$ref": "#/$defs/CellStop"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "description": "Present only when this action stopped its cell.",
+          "default": null
         }
       },
       "required": [
@@ -1297,6 +1329,44 @@
       "required": [
         "ms"
       ]
+    },
+    "AppHandle": {
+      "type": "object",
+      "additionalProperties": false,
+      "properties": {
+        "id": {
+          "type": "string",
+          "description": "A target for every method that takes a window. It is checked again on each use and refuses\nfor good once the app, the window or the permissions changed."
+        },
+        "window": {
+          "$ref": "#/$defs/WindowInfo"
+        },
+        "reused": {
+          "type": "boolean",
+          "description": "The turn already held this handle."
+        },
+        "launch": {
+          "anyOf": [
+            {
+              "$ref": "#/$defs/ActionReport"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "description": "The report of opening the app or its window, when it had none."
+        },
+        "observation": {
+          "$ref": "#/$defs/Observation"
+        }
+      },
+      "required": [
+        "id",
+        "window",
+        "reused",
+        "observation"
+      ],
+      "description": "One app window the session may address, and its first state."
     },
     "AppInfo": {
       "type": "object",
@@ -1395,6 +1465,41 @@
         "launch_services"
       ],
       "description": "Where an `apps.list()` entry came from on this OS."
+    },
+    "AppsGetParams": {
+      "type": "object",
+      "additionalProperties": false,
+      "properties": {
+        "name": {
+          "type": "string"
+        },
+        "window": {
+          "type": [
+            "string",
+            "null"
+          ],
+          "description": "The window to use when several fit: the `id` of a candidate."
+        },
+        "callId": {
+          "type": [
+            "string",
+            "null"
+          ]
+        },
+        "runGeneration": {
+          "type": [
+            "integer",
+            "null"
+          ],
+          "format": "uint64",
+          "minimum": 0,
+          "description": "The turn the handle belongs to. A call from another turn ends every earlier handle."
+        }
+      },
+      "required": [
+        "name"
+      ],
+      "description": "`apps.get`: an app by its exact name or app key."
     },
     "AppsOpenParams": {
       "type": "object",
@@ -1495,6 +1600,19 @@
       "required": [
         "target"
       ]
+    },
+    "AppsReleaseParams": {
+      "type": "object",
+      "additionalProperties": false,
+      "properties": {
+        "callId": {
+          "type": "string"
+        }
+      },
+      "required": [
+        "callId"
+      ],
+      "description": "`apps.release`: gives back what the `apps.get` call `callId` took. Its caller never got the reply."
     },
     "AttachVia": {
       "type": "string",
@@ -2226,6 +2344,22 @@
         "screenshot_portal"
       ],
       "description": "How a frame was produced."
+    },
+    "CellStop": {
+      "type": "object",
+      "additionalProperties": false,
+      "properties": {
+        "generation": {
+          "type": [
+            "integer",
+            "null"
+          ],
+          "format": "uint64",
+          "minimum": 0,
+          "description": "The generation of the read taken when the cell stopped; absent when none was possible."
+        }
+      },
+      "description": "The effect of this action is not proven: the engine sends nothing more in this cell until the\ntarget is observed."
     },
     "ChainLink": {
       "type": "object",

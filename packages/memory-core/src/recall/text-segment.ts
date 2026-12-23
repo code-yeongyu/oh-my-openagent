@@ -126,7 +126,10 @@ export class RecallTextSegment implements StoredTextSource {
   ): Promise<{ readonly identity: string; readonly segment?: RecallTextSegment }> {
     const handle = await open(path, "r")
     try {
-      const identity = fileIdentity(await handle.stat())
+      const info = await handle.stat()
+      // Not every system refuses to open or read a directory, and one passed off as an incomplete segment goes unreported.
+      if (!info.isFile()) throw new Error(`recall text segment ${path}: not a regular file`)
+      const identity = fileIdentity(info)
       const index = await readIndex(handle)
       if (index === undefined || index.fingerprint !== fingerprint) return { identity }
       const segment = new RecallTextSegment(path, identity)

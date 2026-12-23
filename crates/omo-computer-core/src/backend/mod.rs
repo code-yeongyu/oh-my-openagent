@@ -5,6 +5,7 @@
 
 pub mod foreground;
 pub mod input_guard;
+pub mod launcher;
 mod refusal;
 mod refusing;
 mod settle_source;
@@ -102,6 +103,11 @@ pub trait Backend: Send {
         None
     }
 
+    /// Opens apps in the background; `None` (the default) reads [`launcher::LAUNCH_NEEDS_USER`].
+    fn launcher(&mut self) -> Option<&mut dyn launcher::AppLauncher> {
+        None
+    }
+
     /// The presence surface; `None` reads `ControlRequired{no_presence_surface}` (`COMPUTER_PRESENCE_UNAVAILABLE`).
     fn presence(&mut self) -> Option<Box<dyn Presence>> {
         None
@@ -148,6 +154,12 @@ pub trait Backend: Send {
     /// The accessibility reads the observation model walks and re-identifies through; `None`
     /// reads `AxUnsupported{snapshot_unsupported}`.
     fn ax_reader(&mut self) -> Option<&mut dyn crate::ax::AxReader> {
+        None
+    }
+
+    /// The accessibility writes on the reader's elements; `None` (the default) reads
+    /// `AxUnsupported{perform_unsupported}`.
+    fn ax_actor(&mut self) -> Option<&mut dyn crate::ax::AxActor> {
         None
     }
 

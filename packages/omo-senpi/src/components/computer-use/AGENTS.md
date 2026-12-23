@@ -7,9 +7,18 @@ Registers desktop computer use on macOS, Linux and Windows when `computer.enable
 - The search-exposed `computer` tool, with its eval-kernel `kernelPrelude` and a read/exec `permissionParser`.
 - `computer_actions`, only when `computer.cua_adapter` is set. It is activated and deactivated together with `computer`.
 - `/computer on|off|status|stop|resume`. Stop and resume are user-only. The command is registered even when computer use is unavailable, and then names the reason.
-- The computer-use skill through `resources_discover`. It yields without a collision diagnostic when `disabled_skills` names it or a skill of that name is already loaded (`components/bundled-skills/contributed-skill.ts`, #9160).
+- The computer-use skill through `resources_discover`. It yields without a collision diagnostic when `disabled_skills` names it or a skill of that name is already loaded (`components/bundled-skills/contributed-skill.ts`, #9160). It describes the `computer` tool, so it is not offered with the eval binding.
 
 Registration happens at extension load, not at `session_start`, because tool search indexes the catalog when the session starts.
+
+## The eval binding
+
+Passing `registerEval: registerComputerEval` registers no tool. The composer passes it so that `omo.js` does not carry the kernels' source; `bundle-size.test.ts` holds that limit. `eval-registration.ts` wires the binding, `/computer` and the session events; `eval-engine.ts` (in the lazy entry) owns the one `omo-computer-engine` process, started by the first call.
+
+- `eval-binding.ts` is the host boundary: scope, `/computer` state and the admission are checked before the engine is reached. A refused or revoked admission also ends the app handles of `getApp`.
+- The run's end (`agent_end`) ends the app handles. An accepted `session_compact` drops the snapshots and refs the model lost; a rejected one reports the same event and changes nothing.
+- The kernels' source is generated in `packages/omo-computer-prelude`. So is the reference of the helpers, `skills/computer-use/SKILL.md`, which the binding's `documentation` points to; no release registers it yet. An error loses all but its message and code on the bridge, so a failed call is answered with a receipt and thrown by the prelude.
+- The engine comes from `computer.engine_path` only, until a release ships the binary. The `computer` tool reads the same key for the desktop engine; the binding refuses that one by its handshake (`COMPUTER_ENGINE_INCOMPATIBLE`).
 
 ## Lazy loading
 
@@ -27,6 +36,7 @@ Registration happens at extension load, not at `session_start`, because tool sea
 
 ## QA
 
+- `scripts/qa/computer-eval-e2e.mjs`: the eval binding in the real Senpi with both kernels, a real compaction and an abort, over the real engine on its fake desktop.
 - `scripts/qa/computer-use-e2e.mjs`: the real Senpi and engine on the fake backend.
 - `scripts/qa/computer-control-rpc-e2e.mjs`: the foreground-control confirm over RPC.
 - `scripts/qa/computer-control-live-macos.mjs`: the same grant against the real macOS backend.

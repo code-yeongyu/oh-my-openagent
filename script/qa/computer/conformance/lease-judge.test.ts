@@ -155,6 +155,23 @@ describe("lease and off-Space conformance judge", () => {
   }
 })
 
+describe("a lease value nobody read", () => {
+  for (const unread of ["unreadable", "unknown", ""]) {
+    test(`is no proof that the desktop came back: ${JSON.stringify(unread)}`, () => {
+      const before = lease("foreground")
+      const blind = {
+        ...before,
+        origin: { ...before.origin, space: unread },
+        afterLease: { ...before.afterLease, space: unread },
+      }
+      const row = { ...foregroundResult(), lease: blind }
+      expect(buildReport(catalog, [backgroundResult(), row]).problems).toEqual([
+        `cell ${cellId(foreground)}: lease signals were not read: space`,
+      ])
+    })
+  }
+})
+
 describe("lease observation schema", () => {
   const valid = lease("background")
   const missingSpace = Object.fromEntries(

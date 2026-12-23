@@ -1,7 +1,7 @@
-import type { ActionReport, Observation } from "@oh-my-opencode/omo-computer-protocol"
+import type { ActionReport, AppHandle, Observation } from "@oh-my-opencode/omo-computer-protocol"
 import { expect, test } from "vitest"
 
-import { ComputerCellStopped, createComputerSdk, type FakeEngine } from "../src/index.ts"
+import { ComputerCellStopped, createComputerSdk, EngineRefusal, type FakeEngine } from "../src/index.ts"
 
 const type = { method: "typeText", params: { target: "101", text: "hello" } } as const
 
@@ -251,3 +251,67 @@ test.each([false, true])(
     if (throws) await expect(failure).rejects.not.toHaveProperty("cause.observation")
   },
 )
+
+const notes: AppHandle = {
+  id: "app:1",
+  window: JSON.parse('{"id":"101","app":"Notes","appKey":"notes"}'),
+  reused: false,
+  launch: null,
+  observation,
+}
+const getNotes = { method: "apps.get", params: { name: "Notes" } } as const
+const displays = { method: "displays", params: {} } as const
+
+/** Gives out the app, answers the next step with `reply` and refuses to take the app back. */
+function keepsApps(reply: () => ActionReport | never[]) {
+  const sent: string[] = []
+  const sdk = createComputerSdk({
+    backend: "fake",
+    async request({ method }) {
+      sent.push(method)
+      if (method === "apps.get") return notes
+      if (method === "apps.release") {
+        throw new EngineRefusal({ code: "Internal", reason: "invariant_violation", disposition: null })
+      }
+      return reply()
+    },
+  })
+  return { sdk, sent }
+}
+const unreleased = [{ app: "Notes", code: "Internal", message: "Internal: invariant_violation" }]
+
+test("a refused release does not turn input that was sent into a failure", async () => {
+  const { sdk, sent } = keepsApps(() => receipt("sent"))
+  await expect(sdk.chain("k", [getNotes, type])).resolves.toMatchObject({
+    value: receipt("sent"),
+    auditIds: ["sent"],
+    unreleased,
+  })
+  expect(sent).toEqual(["apps.get", "typeText", "apps.release"])
+})
+
+test("a refused release does not replace the error of the call", async () => {
+  const { sdk } = keepsApps(() => {
+    throw new EngineRefusal({ code: "InvalidTarget", reason: null, disposition: null })
+  })
+  await expect(sdk.chain("k", [getNotes, displays])).rejects.toMatchObject({
+    code: "InvalidTarget",
+    step: 2,
+    unreleased,
+  })
+})
+
+test("a refused release does not replace a stop", async () => {
+  const { sdk } = keepsApps(() => ({ ...receipt("half"), effect: "partial" }))
+  const stopped = sdk.chain("k", [getNotes, type])
+  await expect(stopped).rejects.toBeInstanceOf(ComputerCellStopped)
+  await expect(stopped).rejects.toMatchObject({ step: 2, auditIds: ["half"], unreleased })
+})
+
+test("one refused release does not keep the other apps", async () => {
+  const { sdk, sent } = keepsApps(() => [])
+  await expect(sdk.chain("k", [getNotes, getNotes, displays])).resolves.toMatchObject({
+    unreleased: [...unreleased, ...unreleased],
+  })
+  expect(sent.filter((method) => method === "apps.release")).toHaveLength(2)
+})

@@ -4,7 +4,9 @@
 
 use std::process::ExitCode;
 
-use omo_computer_backend_fake::{FakeBackend, FakeClock, FakeScenario, RecordingSink, StopPathScript};
+use omo_computer_backend_fake::{
+    FakeBackend, FakeClock, FakeScenario, RecordingSink, StopPathScript,
+};
 use omo_computer_core::paths;
 use omo_computer_session::lock::InteractionLock;
 use omo_computer_session::Session;
@@ -13,14 +15,35 @@ use serde_json::{json, Value};
 use crate::rpc;
 
 const CHECKS: &[(&str, &str)] = &[
-    ("session.open", r#"{"jsonrpc":"2.0","id":1,"method":"session.open","params":{}}"#),
-    ("capabilities", r#"{"jsonrpc":"2.0","id":2,"method":"capabilities","params":{}}"#),
-    ("stopPath.start", r#"{"jsonrpc":"2.0","id":3,"method":"stopPath.start","params":{}}"#),
-    ("capture", r#"{"jsonrpc":"2.0","id":4,"method":"capture","params":{"target":"desktop"}}"#),
+    (
+        "session.open",
+        r#"{"jsonrpc":"2.0","id":1,"method":"session.open","params":{}}"#,
+    ),
+    (
+        "capabilities",
+        r#"{"jsonrpc":"2.0","id":2,"method":"capabilities","params":{}}"#,
+    ),
+    (
+        "stopPath.start",
+        r#"{"jsonrpc":"2.0","id":3,"method":"stopPath.start","params":{}}"#,
+    ),
+    (
+        "capture",
+        r#"{"jsonrpc":"2.0","id":4,"method":"capture","params":{"target":"desktop"}}"#,
+    ),
     // Row 21: a click with no target lands on the user's pointer, which needs the human grant.
-    ("control.grant", r#"{"jsonrpc":"2.0","id":7,"method":"control.grant","params":{"reason":"selftest"}}"#),
-    ("click", r#"{"jsonrpc":"2.0","id":5,"method":"click","params":{"x":1,"y":1}}"#),
-    ("session.close", r#"{"jsonrpc":"2.0","id":6,"method":"session.close","params":{}}"#),
+    (
+        "control.grant",
+        r#"{"jsonrpc":"2.0","id":7,"method":"control.grant","params":{"reason":"selftest"}}"#,
+    ),
+    (
+        "click",
+        r#"{"jsonrpc":"2.0","id":5,"method":"click","params":{"x":1,"y":1}}"#,
+    ),
+    (
+        "session.close",
+        r#"{"jsonrpc":"2.0","id":6,"method":"session.close","params":{}}"#,
+    ),
 ];
 
 /// One display, so the click has a frame to map through.
@@ -43,9 +66,16 @@ fn checks() -> Vec<(String, bool)> {
             ((*name).to_owned(), ok)
         })
         .collect();
-    let sent = sink.lines().iter().filter(|line| !line.starts_with("presence ")).count();
+    let sent = sink
+        .lines()
+        .iter()
+        .filter(|line| !line.starts_with("presence "))
+        .count();
     results.push(("sink".to_owned(), sent == 3));
-    let shown = sink.lines().iter().any(|line| line.starts_with("presence show"));
+    let shown = sink
+        .lines()
+        .iter()
+        .any(|line| line.starts_with("presence show"));
     results.push(("presence".to_owned(), shown));
     results
 }
@@ -53,7 +83,12 @@ fn checks() -> Vec<(String, bool)> {
 /// The interaction lock's path under the RUNTIME root this engine resolves, or why none does.
 fn interaction_lock() -> Result<String, String> {
     paths::resolve(|name| std::env::var(name).ok())
-        .map(|roots| InteractionLock::under(&roots.runtime).path().display().to_string())
+        .map(|roots| {
+            InteractionLock::under(&roots.runtime)
+                .path()
+                .display()
+                .to_string()
+        })
         .map_err(|unavailable| unavailable.to_string())
 }
 

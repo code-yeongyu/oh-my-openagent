@@ -16,24 +16,36 @@ impl Session {
         let ReadRequest::Windows { app, title, pid } = read_windows(params) else {
             unreachable!("read_windows always reads a windows request");
         };
-        let mut rows = self
-            .backend
-            .windows(&WindowFilter { app, title, pid })?
-            .windows;
+        let filter = WindowFilter { app, title, pid };
         match mode {
-            ReportMode::Null => Ok(WindowsReply::Legacy(rows.into_iter().map(legacy).collect())),
-            ReportMode::Object => {
-                let control = &self.funnel.control;
-                let now = control.now_ms();
-                for window in &mut rows {
-                    window.in_use = control
-                        .reservations
-                        .check(&control.token, std::slice::from_ref(&window.id), now)
-                        .is_err();
-                }
-                Ok(WindowsReply::Object(rows))
-            }
+            ReportMode::Null => Ok(WindowsReply::Legacy(
+                self.backend
+                    .windows(&filter)?
+                    .windows
+                    .into_iter()
+                    .map(legacy)
+                    .collect(),
+            )),
+            ReportMode::Object => self.in_use_stamped(&filter).map(WindowsReply::Object),
         }
+    }
+
+    /// Every listed window.
+    pub(crate) fn listed(&mut self) -> Result<Vec<WindowInfo>, Refusal> {
+        self.in_use_stamped(&WindowFilter::default())
+    }
+
+    fn in_use_stamped(&mut self, filter: &WindowFilter) -> Result<Vec<WindowInfo>, Refusal> {
+        let mut rows = self.backend.windows(filter)?.windows;
+        let control = &self.funnel.control;
+        let now = control.now_ms();
+        for window in &mut rows {
+            window.in_use = control
+                .reservations
+                .check(&control.token, std::slice::from_ref(&window.id), now)
+                .is_err();
+        }
+        Ok(rows)
     }
 }
 

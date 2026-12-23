@@ -1995,8 +1995,10 @@ version = "0.0.0"
 dependencies = [
  "image",
  "libc",
+ "omo-computer-backend-fake",
  "omo-computer-core",
  "omo-computer-safety",
+ "omo-computer-session",
  "serde",
  "serde_json",
  "sha2",
@@ -2052,6 +2054,7 @@ dependencies = [
 name = "omo-computer-engine"
 version = "0.0.0"
 dependencies = [
+ "libc",
  "omo-computer-backend-atspi",
  "omo-computer-backend-fake",
  "omo-computer-backend-macos",
