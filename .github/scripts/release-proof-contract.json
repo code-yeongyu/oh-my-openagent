@@ -1,5 +1,5 @@
 {
-  "workflowSha256": "44a52a466adb7f3da012927e94e619800ff8a70981134d34be187a1d0df484b3",
+  "workflowSha256": "13ea0f34590f30b93681e3d08aeae10db257cdfdcb89f8c609e28a4f9ce7629e",
   "jobs": {
     "Lint ratchet": [
       "Run actions/checkout@v7",
@@ -34,6 +34,7 @@
       "Create the second local user for the DACL tests",
       "Run vendored lsp-daemon tests",
       "Prepare the Python kernel for the in-process child tests",
+      "Build the Rust targets the script tests use",
       "Build the binary for the bundled shell test",
       "Run root test shard 2a with Windows telemetry",
       "Run root test shard 2b with Windows telemetry",
@@ -52,6 +53,7 @@
       "Create the second local user for the DACL tests",
       "Run vendored lsp-daemon tests",
       "Prepare the Python kernel for the in-process child tests",
+      "Build the Rust targets the script tests use",
       "Build the binary for the bundled shell test",
       "Run root test shard 2a with Windows telemetry",
       "Run root test shard 2b with Windows telemetry",
@@ -668,9 +670,10 @@
     },
     {
       "job": "test-windows-2 (b)",
-      "reason": "Part b runs shard 2b. Only part a prepares Python and runs shard 2a.",
+      "reason": "Part b runs shard 2b. Only part a prepares Python, builds the Rust targets and runs shard 2a.",
       "steps": [
         "Prepare the Python kernel for the in-process child tests",
+        "Build the Rust targets the script tests use",
         "Run root test shard 2a with Windows telemetry"
       ]
     },
