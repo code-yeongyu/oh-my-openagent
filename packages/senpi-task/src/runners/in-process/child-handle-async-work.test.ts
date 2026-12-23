@@ -76,6 +76,7 @@ describe("createChildHandle pending async work from the engine lifecycle (omo#10
     h.emit({ type: "agent_start" })
     h.emit(assistantEnd(FINAL_RESULT))
     h.emit({ type: "agent_end" })
+    h.emit({ type: "agent_idle" })
     await flushSettlement()
 
     // then - the outcome the parent was already waiting on is the real answer
@@ -119,6 +120,7 @@ describe("createChildHandle pending async work from the engine lifecycle (omo#10
     h.emit({ type: "agent_start" })
     h.emit(assistantEnd(FINAL_RESULT))
     h.emit({ type: "agent_end" })
+    h.emit({ type: "agent_idle" })
     await flushSettlement()
 
     // then

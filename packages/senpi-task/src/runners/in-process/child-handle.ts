@@ -40,10 +40,13 @@ export type ChildSession = RunHoldSession &
     readonly sessionId: string
     readonly model?: CatalogModelIdentity
     readonly effectiveServiceTier?: string
-    prompt(text: string, options?: InputIdentity): Promise<void>
+    /** `preflightResult` is called once the prompt is accepted or queued, long before the promise settles. */
+    prompt(text: string, options?: Partial<InputIdentity> & { readonly preflightResult?: () => void }): Promise<void>
     steer(text: string, images?: undefined, options?: InputIdentity): Promise<QueuedInputDisposition>
     followUp(text: string, images?: undefined, options?: InputIdentity): Promise<QueuedInputDisposition>
     abort(): Promise<void>
+    /** Absent on fakes; a live AgentSession resolves it once no run and no queued continuation is left. */
+    waitForIdle?(): Promise<void>
     subscribe(listener: ChildSessionListener): () => void
     getLastAssistantText(): string | undefined
     /** Absent on fakes that load no extensions; a live AgentSession always has one. */
@@ -163,8 +166,18 @@ async function runTurn(
   completion: ChildCompletionPolicy,
   identity: InputIdentity | undefined,
 ): Promise<RunnerOutcome> {
+  let opened: (() => void) | undefined
   try {
-    await session.prompt(text, identity)
+    if (observation.closing === true) {
+      const opening = Promise.withResolvers<void>()
+      observation.opening = opening.promise
+      opened = opening.resolve
+      await session.waitForIdle?.()
+      if (isAborted() || observation.disposed === true) return { status: "cancelled" }
+    }
+    await session.prompt(text, { ...identity, ...(opened === undefined ? {} : { preflightResult: opened }) })
+    // A run the engine started is announced late: a prompt sent before that is queued into the run and returns at once.
+    await session.waitForIdle?.()
   } catch (error) {
     if (isAborted()) return { status: "cancelled" }
     if (error instanceof Error) {
@@ -178,6 +191,8 @@ async function runTurn(
       status: "error",
       failure: { kind: "child-prompt-failed", message, cause: error },
     }
+  } finally {
+    opened?.()
   }
   if (isAborted()) return { status: "cancelled" }
   return turnOutcome(session, observation, completion)
@@ -254,22 +269,26 @@ function createTrackedChildHandle(
     running = turn
   }
 
-  // The engine starts a resumed turn itself: observe it from its agent_start to its agent_end, and end
+  // The engine starts a resumed turn itself: observe it from its agent_start until the session is idle, and end
   // it through the same async-work hold as a prompted turn (omo#10487).
   const watchEngineTurn = (): EngineTurnWatch => {
     const settled = Promise.withResolvers<RunnerOutcome>()
     let started = false
     const unsubscribe = session.subscribe((event) => {
-      if (event.type === "agent_start" && !started) {
-        started = true
-        aborted = false
+      if (event.type === "agent_start") {
         turnActive = true
         resetObservation()
+        if (started) return
+        started = true
+        aborted = false
         asyncWork.supersede(settled.promise)
         running = settled.promise
       } else if (event.type === "agent_end" && started) {
-        unsubscribe()
         turnActive = false
+      } else if (event.type === "agent_idle" && started) {
+        unsubscribe()
+        // Input that began a turn while this one was closing took over the observation: its outcome is the last one.
+        if (running !== settled.promise) return settled.resolve(running)
         settled.resolve(
           asyncWork.settle(aborted ? { status: "cancelled" } : turnOutcome(session, observation, completion)),
         )
@@ -284,11 +303,17 @@ function createTrackedChildHandle(
     sessionId: session.sessionId,
     ...(runPause === undefined ? {} : { runPause }),
     effectiveModel: () => reportedEffectiveModel(session.model, session.effectiveServiceTier),
-    steer: (text, identity) => session.steer(text, undefined, identity).then(ignoreQueuedInputDisposition),
+    steer: async (text, identity) => {
+      // A closing run reads its queue no more: a steer then starts the next turn, as a follow-up does.
+      if (observation.closing === true && !turnActive) return beginTurn(text, identity)
+      if (observation.opening !== undefined) await observation.opening
+      await session.steer(text, undefined, identity).then(ignoreQueuedInputDisposition)
+    },
     followUp: async (text, identity) => {
       // While a turn is running, a follow-up is queued and delivered when the agent settles. Once
       // the child is idle/resident, a follow-up REVIVES it: drive a fresh turn and re-arm tracking.
       if (turnActive) {
+        if (observation.opening !== undefined) await observation.opening
         await session.followUp(text, undefined, identity)
         return
       }
@@ -306,6 +331,7 @@ function createTrackedChildHandle(
     dispose: async () => {
       if (disposed) return
       disposed = true
+      observation.disposed = true
       asyncWork.abandon()
       asyncWork.dispose()
       unsubscribeObserver()

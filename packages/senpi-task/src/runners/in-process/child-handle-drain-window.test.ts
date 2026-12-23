@@ -119,6 +119,7 @@ describe("the in-process pending-work window (omo#10487)", () => {
     h.emit({ type: "agent_start" })
     h.emit(assistantEnd(FINAL_RESULT))
     h.emit({ type: "agent_end" })
+    h.emit({ type: "agent_idle" })
     await flushSettlement()
 
     // then

@@ -14,7 +14,8 @@ export function assistantEnd(text: string): ChildSessionEvent & { readonly text:
  * ends, `lifecycle` reports the work the session still owns, and that work's completion starts a new
  * engine turn on its own. Like the engine's `dispose()` (agent aborted, listeners dropped), a disposed
  * session starts no turn when its work finishes. Like the engine's `abort()`, an abort ends the turn that
- * is running: `prompt()` resolves, and a turn the engine started itself emits its `agent_end`.
+ * is running: `prompt()` resolves, and a turn the engine started itself emits its `agent_end`. A turn the
+ * engine started with nothing queued behind it ends with `agent_end`, then `agent_idle`.
  */
 export function heldWorkSession(sessionId = "child-10487") {
   const listeners = new Set<ChildSessionListener>()
@@ -33,6 +34,11 @@ export function heldWorkSession(sessionId = "child-10487") {
     if (event.text !== undefined) lastText = event.text
     for (const listener of [...listeners]) listener(event)
   }
+  const endEngineTurn = (): void => {
+    engineTurnOpen = false
+    emit({ type: "agent_end" })
+    emit({ type: "agent_idle" })
+  }
   const session: ChildSession = {
     sessionId,
     get lifecycle() {
@@ -50,8 +56,7 @@ export function heldWorkSession(sessionId = "child-10487") {
     abort: async () => {
       endPrompt?.()
       if (!engineTurnOpen) return
-      engineTurnOpen = false
-      emit({ type: "agent_end" })
+      endEngineTurn()
     },
     subscribe: (listener) => {
       listeners.add(listener)
@@ -86,8 +91,7 @@ export function heldWorkSession(sessionId = "child-10487") {
     answer: (text: string, pendingAfter?: unknown) => {
       waits = pendingAfter
       emit(assistantEnd(text))
-      engineTurnOpen = false
-      emit({ type: "agent_end" })
+      endEngineTurn()
     },
   }
 }
