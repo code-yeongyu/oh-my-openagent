@@ -204,6 +204,8 @@ for (const { name, files = [], override, where, found, skip = false } of GIT_BAS
 
       const args = ["-NoProfile", "-ExecutionPolicy", "Bypass", "-File", join(root, BOOTSTRAP_SCRIPT_RELATIVE_PATH)]
       const run = spawnSync(POWERSHELL, args, {
+        // where.exe on Windows searches the working directory first.
+        cwd: host,
         encoding: "utf8",
         timeout: 60_000,
         windowsHide: true,
