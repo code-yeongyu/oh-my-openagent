@@ -16,6 +16,8 @@ describe("#given shell detection in injectGitMasterConfig", () => {
       SHELL: process.env.SHELL,
       PSModulePath: process.env.PSModulePath,
       MSYSTEM: process.env.MSYSTEM,
+      BASH_VERSION: process.env.BASH_VERSION,
+      WSL_DISTRO_NAME: process.env.WSL_DISTRO_NAME,
     }
   })
 
@@ -56,6 +58,26 @@ describe("#given shell detection in injectGitMasterConfig", () => {
       expect(result).not.toContain("$env:")
     })
   })
+
+  const modules = "C:\\Program Files\\PowerShell\\Modules"
+  const withoutShell: { platform: NodeJS.Platform; env: Record<string, string>; line: string }[] = [
+    { platform: "win32", env: { BASH_VERSION: "5.2", PSModulePath: modules }, line: "GIT_MASTER=1 git" },
+    { platform: "win32", env: { MSYSTEM: "MINGW64", PSModulePath: modules }, line: "GIT_MASTER=1 git" },
+    { platform: "win32", env: { WSL_DISTRO_NAME: "Ubuntu", PSModulePath: modules }, line: "GIT_MASTER=1 git" },
+    { platform: "linux", env: { BASH_VERSION: "5.2", PSModulePath: modules }, line: "$env:GIT_MASTER='1'; git" },
+    { platform: "win32", env: {}, line: 'set GIT_MASTER="1" && git' },
+  ]
+  for (const { platform, env, line } of withoutShell) {
+    describe(`#when SHELL is unset on ${platform} with ${Object.keys(env).join(" and ") || "no shell variable"}`, () => {
+      it(`#then the line form is ${line}`, () => {
+        for (const key of Object.keys(originalEnv)) delete process.env[key]
+        Object.assign(process.env, env)
+        Object.defineProperty(process, "platform", { value: platform })
+
+        expect(injectGitMasterConfig(TEMPLATE, PREFIX_ONLY)).toContain(line)
+      })
+    })
+  }
 
   for (const shellPath of ["/bin/csh", "/usr/local/bin/tcsh"]) {
     describe(`#when shell is ${shellPath}`, () => {

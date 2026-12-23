@@ -88,6 +88,7 @@ export interface Harness {
 export interface HarnessOptions {
   readonly workspaceRoot: string
   readonly repo: GitMemoryRepo
+  readonly cache?: RecallCorpusCache
   readonly budgetLimit?: number
   readonly maxItems?: number
   readonly caps?: KibitzerSidecarToolsInput["caps"]
@@ -100,7 +101,7 @@ export function harness(options: HarnessOptions): Harness {
   const offered = new Set<string>()
   const surfaced = new Set<string>()
   const snapshot = createSessionBranchSnapshot()
-  const cache = new RecallCorpusCache()
+  const cache = options.cache ?? new RecallCorpusCache()
   caches.add(cache)
   const created = createKibitzerSidecarTools({
     workspaceRoot: options.workspaceRoot,

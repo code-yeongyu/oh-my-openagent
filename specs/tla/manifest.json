@@ -453,6 +453,17 @@
         "packages/omo-senpi/src/components/ulw-loop/index.test.ts"
       ],
       "description": "Epoch-fenced ulw-loop continuation status reads discard stale user-steer candidates"
+    },
+    {
+      "id": "recall-text-store",
+      "spec": "specs/tla/recall-text-store.tla.ts",
+      "watch": [
+        "packages/memory-core/src/recall/text-store.ts",
+        "packages/memory-core/src/recall/text-segment.ts",
+        "packages/memory-core/src/recall/provider.ts",
+        "packages/memory-core/src/recall/text-store.test.ts"
+      ],
+      "description": "Recall note text in immutable segments shared by concurrent sessions: exact answers, one write per blob, no removal of the only live copy"
     }
   ]
 }
