@@ -1,6 +1,6 @@
 import { afterAll, beforeAll, describe, expect, test } from "bun:test"
 import { spawnSync } from "node:child_process"
-import { copyFileSync, mkdirSync, mkdtempSync, rmSync, symlinkSync, writeFileSync } from "node:fs"
+import { copyFileSync, existsSync, mkdirSync, mkdtempSync, rmSync, symlinkSync, writeFileSync } from "node:fs"
 import { createRequire } from "node:module"
 import { tmpdir } from "node:os"
 import { dirname, join } from "node:path"
@@ -97,6 +97,22 @@ describe("#given the no-excuse script is executed from an installed ~/.codex-sty
     expect(result.status).toBe(2)
     expect(result.stderr).toContain('cannot resolve "typescript" from the caller project')
   }, 60_000)
+
+  test("#when Bun may auto-install and the caller lacks typescript #then it fails with the same clear error", () => {
+    // when no-excuse runs the way the skill documents it, without --no-install
+    const result = spawnSync(process.execPath, ["run", cachedScript, "clean.ts"], {
+      cwd: callerWithoutTypescriptDir,
+      encoding: "utf8",
+      env: { ...process.env, BUN_INSTALL_CACHE_DIR: join(tempRoot, "bun-cache") },
+      timeout: 60_000,
+    })
+
+    // then it reports the missing package instead of letting Bun fetch one into its cache
+    expect(result.error).toBeUndefined()
+    expect(result.stderr).toContain('cannot resolve "typescript" from the caller project')
+    expect(result.status).toBe(2)
+    expect(existsSync(join(tempRoot, "bun-cache"))).toBe(false)
+  })
 
   test("#when pure LOC is at the ceiling #then 250 passes and 251 reports oversized-file", () => {
     const passing = runNoExcuse(sizeDir, "250.ts")
