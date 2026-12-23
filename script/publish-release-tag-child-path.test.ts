@@ -20,11 +20,11 @@ import {
 /**
  * Release contract: a publish run dispatched with prepared_release_sha (the provenance-safe child) owns its
  * release tag. The parent pushes the tag before it dispatches the child, but a child dispatched directly (a
- * branch ref) has none, and `gh release create` without --target would let GitHub
+ * branch ref) has none, and `gh release create` would let GitHub
  * create the missing tag from the default branch head. Executes the shipped steps against a real git origin
  * with `gh` and `bun` stubbed as bash functions: the tag-prepared-source job, which every publishing job waits
- * for, tags the prepared SHA or refuses a tag that points elsewhere, and the release step targets the prepared
- * SHA and refuses a foreign tag.
+ * for, tags the prepared SHA or refuses a tag that points elsewhere, and the release step creates the release from
+ * that tag and refuses a missing or foreign one.
  */
 
 const TAG_JOB = "tag-prepared-source"
@@ -545,17 +545,27 @@ describe("publish.yml child path release tag", () => {
     TEST_TIMEOUT_MS,
   )
 
+  // The API answers 403 to a token without the `workflows` permission when target_commitish is sent and that commit's
+  // workflow files differ from the default branch (cli/cli#9514).
   test.skipIf(POSIX_WORKFLOW_ONLY).each([
-    ["the tag the tag job pushed", { [`v${VERSION}`]: "B" }],
-    ["no tag yet", {}],
+    ["the tag the tag job pushed", "uses that tag and sends no target", { [`v${VERSION}`]: "B" }],
+    ["no release tag", "refuses instead of letting GitHub tag the default branch", {}],
   ] as const)(
-    "#given %s #when the release step creates the release #then it targets the prepared SHA",
-    (_label, originTags) => {
+    "#given %s #when the release step runs #then it %s",
+    (_given, _then, originTags) => {
       const outcome = runStep({ where: RELEASE_STEP, prepared: "B", originTags })
-      expect(outcome.status).toBe(0)
       const create = outcome.ghCalls.split("\n").find((line) => line.startsWith("release create "))
-      expect(create?.split(" ")).toEqual(expect.arrayContaining([`v${VERSION}`, "--notes-file", "/tmp/changelog.md"]))
-      expect(create).toContain(`--target ${outcome.sha.B}`)
+      if (Object.keys(originTags).length === 0) {
+        expect(outcome.status).not.toBe(0)
+        expect(outcome.output).toContain(`::error::Release tag v${VERSION} does not exist.`)
+        expect(create).toBeUndefined()
+        return
+      }
+      expect(outcome.status).toBe(0)
+      expect(create?.split(" ")).toEqual(
+        expect.arrayContaining([`v${VERSION}`, "--verify-tag", "--notes-file", "/tmp/changelog.md"]),
+      )
+      expect(create).not.toContain("--target")
     },
     TEST_TIMEOUT_MS,
   )
