@@ -18,6 +18,7 @@ import { isRecallTermSaveExcluded, trackRecallTermSave } from "./bm25-persist-ga
 export { withRecallTermSavesExcluded } from "./bm25-persist-gate"
 export { CompiledBlockStore } from "../compile/block-persist"
 export { NoteTexts } from "./note-load"
+export { RECALL_TEXT_STORE_NAME } from "./text-store"
 import { decodeRecallTermStore, encodeRecallTermStore } from "./bm25-store"
 import { seedRecallDocumentTerms, snapshotRecallDocumentTerms } from "./bm25-terms-transfer"
 import type { RecallDocument } from "./provider"
