@@ -42,6 +42,8 @@ export type ChildSession = RunHoldSession &
     readonly sessionId: string
     readonly model?: CatalogModelIdentity
     readonly effectiveServiceTier?: string
+    /** Whether a run is active; a live AgentSession sets it before its `agent_start` reaches listeners. */
+    readonly isStreaming?: boolean
     prompt(text: string, options?: InputIdentity): Promise<void>
     steer(text: string, images?: undefined, options?: InputIdentity): Promise<QueuedInputDisposition>
     followUp(text: string, images?: undefined, options?: InputIdentity): Promise<QueuedInputDisposition>
@@ -305,10 +307,11 @@ function createTrackedChildHandle(
   const runPause = createInProcessRunPause(session, watchEngineTurn)
 
   // While a turn runs, input joins it: a steer at the next tool boundary, a follow-up when the agent settles. An idle
-  // session would only queue either one, so there it starts a fresh tracked turn that revives the child.
+  // session would only queue either one, so there it starts a fresh tracked turn that revives the child. A run the engine
+  // started is active before its agent_start arrives here: a prompt would be queued into it behind a later steer.
   const deliver = async (mode: "steer" | "followUp", text: string, identity?: InputIdentity): Promise<void> => {
     if (runEnded) lateInputs.push({ text, identity })
-    else if (turnActive) await session[mode](text, undefined, identity)
+    else if (turnActive || session.isStreaming === true) await session[mode](text, undefined, identity)
     else beginTurn(text, identity)
   }
 
