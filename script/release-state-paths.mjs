@@ -125,6 +125,11 @@ const byBytes = (a, b) => Buffer.compare(Buffer.from(a), Buffer.from(b))
 /** `git diff --no-renames --name-status base head`, from the two file lists. */
 export function changesBetween(base, head, run = git) {
   const [before, after] = [treeAt(base, run), treeAt(head, run)]
+  // Two names that are not valid UTF-8 can read alike, so a rename between them would not show. git compares the bytes.
+  if ([...before.keys(), ...after.keys()].some((path) => path.includes("\uFFFD"))) {
+    const fields = run(["diff", "--no-renames", "--name-status", "-z", base, head]).split("\0").filter(Boolean)
+    return fields.flatMap((status, index) => (index % 2 ? [] : [{ status, path: fields[index + 1] }]))
+  }
   const changes = []
   for (const [path, old] of before) {
     const now = after.get(path)
