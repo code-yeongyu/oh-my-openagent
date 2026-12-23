@@ -117,6 +117,37 @@ fn a_frame_over_every_step_is_a_file_and_no_picture() {
 }
 
 #[test]
+fn a_picture_written_to_a_file_sweeps_the_ones_past_the_users_limit() {
+    let root = tempfile::tempdir().expect("tempdir");
+    let roots = omo_computer_core::paths::Roots {
+        state: root.path().to_owned(),
+        runtime: root.path().to_owned(),
+    };
+    let mut session = Session::for_roots(Box::new(fake(&json!({})).0), &roots);
+    let gc = json!({"stale_ms": 600_000, "scan_interval_ms": 0});
+    session
+        .open(params(
+            json!({"reportMode": "object", "settings": {"screenshot_gc": gc}}),
+        ))
+        .expect("open");
+    let store = session.artifacts().expect("an artifact dir");
+    let old = store.record("aa", "png", b"x", 0).expect("written");
+    let hour_ago = std::time::SystemTime::now() - std::time::Duration::from_secs(3600);
+    std::fs::File::options()
+        .write(true)
+        .open(&old)
+        .and_then(|file| file.set_modified(hour_ago))
+        .expect("aged");
+    let frame = capture(
+        &mut session,
+        json!({"target": "101", "caps": {"maxBytes": 1}}),
+    );
+    assert!(!old.exists(), "older than ten minutes");
+    let new = frame["path"].as_str().expect("a file");
+    assert!(std::path::Path::new(new).exists(), "the new one stays");
+}
+
+#[test]
 fn secret_input_and_a_locked_screen_keep_the_pixels_back_and_not_the_frame() {
     let secure = "secure_input_active";
     for (state, marks, reason) in [
