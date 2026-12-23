@@ -68,8 +68,10 @@ pub struct FakeAx {
     /// Elements whose actions fail although the app may have run them.
     pub failing: Vec<Element>,
     /// Elements whose app takes an action or a write and never answers it.
-    /// Fields that drop a value while they have no focus, as a web page's do.
-    pub deaf_unfocused: Vec<Element>,
+    /// A web page: a value lands in the field that has the focus, whichever field it was sent to.
+    pub page_focus: Option<Element>,
+    /// The page answers a focus and does not move it.
+    pub is_focus_stuck: bool,
     pub unanswered: Vec<Element>,
     /// The same desktop as opening an application sees it.
     pub launching: Option<Box<Mac>>,

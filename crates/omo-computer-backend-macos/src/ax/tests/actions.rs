@@ -46,8 +46,8 @@ fn set_value_and_select_text_write_the_attribute() {
     assert_eq!(ax.set_value(handle, "hello"), Ok(ONE));
     assert_eq!(
         ax.server().reads[&101],
-        reads + 2,
-        "its role, and whether it took the value"
+        reads + 1,
+        "its role; the session reads the value"
     );
     assert_eq!(ax.select_text(handle, 1, 3), Ok(ONE));
     let writes: Vec<_> = ax
@@ -89,19 +89,34 @@ fn an_action_answers_to_the_name_the_element_gives_it() {
     assert!(raise.is_err(), "it would change the order of the windows");
 }
 
+/// Safari puts a value into the field that has the focus and answers that all went well.
 #[test]
-fn a_field_that_drops_a_value_without_focus_gets_the_focus_and_the_value_once_more() {
+fn a_value_for_a_web_field_never_lands_in_the_one_that_has_the_focus() {
     let (mut ax, handle) = field();
-    ax.server_mut().deaf_unfocused.push(101);
-    assert_eq!(ax.set_value(handle, "hello"), Ok(ONE));
-    let names: Vec<_> = ax.server().writes.iter().map(|w| w.1.as_str()).collect();
-    assert_eq!(names, ["AXValue", "AXFocused", "AXValue"]);
-    assert_eq!(ax.set_value(handle, "hello"), Ok(ONE));
-    assert_eq!(
-        ax.server().writes.len(),
-        4,
-        "one that is shown is sent once"
-    );
+    let server = ax.server_mut();
+    server.nodes.get_mut(&101).expect("quantity").0 = Attributes {
+        focused: Some(false),
+        ..node("AXTextField")
+    };
+    let name = Attributes {
+        value: Some("Mina".into()),
+        focused: Some(true),
+        ..node("AXTextField")
+    };
+    server.add(300, name, Vec::new());
+    server.page_focus = Some(300);
+    let shown = |ax: &MacAx<FakeAx>, id| ax.server().nodes[&id].0.value.clone();
+
+    ax.server_mut().is_focus_stuck = true;
+    let failed = Err(Refusal::bare(EngineCode::AxFailed));
+    assert_eq!(ax.set_value(handle, "3"), failed);
+    let is_written = ax.server().writes.iter().any(|w| w.1 == "AXValue");
+    assert!(!is_written, "without the focus nothing is written");
+
+    ax.server_mut().is_focus_stuck = false;
+    assert_eq!(ax.set_value(handle, "3"), Ok(ONE));
+    assert_eq!(shown(&ax, 300).as_deref(), Some("Mina"));
+    assert_eq!(shown(&ax, 101).as_deref(), Some("3"));
 }
 
 /// The app may have acted, so neither the same rung nor the next one is tried.

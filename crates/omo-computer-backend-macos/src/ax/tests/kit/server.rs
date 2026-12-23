@@ -131,11 +131,17 @@ impl AxServer for FakeAx {
     }
 
     fn set(&mut self, element: Element, attribute: &str, value: AxValue) -> AxStatus {
-        if let (AxValue::Text(text), Some((attributes, _))) = (&value, self.nodes.get_mut(&element))
-        {
-            let focus = (element, "AXFocused".to_owned(), AxValue::Bool(true));
-            let hears = !self.deaf_unfocused.contains(&element) || self.writes.contains(&focus);
-            if attribute == "AXValue" && hears {
+        let to = self.page_focus.unwrap_or(element);
+        if attribute == "AXFocused" && self.page_focus.is_some() && !self.is_focus_stuck {
+            for (field, is_focused) in [(to, false), (element, true)] {
+                if let Some((attributes, _)) = self.nodes.get_mut(&field) {
+                    attributes.focused = Some(is_focused);
+                }
+            }
+            self.page_focus = Some(element);
+        }
+        if let (AxValue::Text(text), Some((attributes, _))) = (&value, self.nodes.get_mut(&to)) {
+            if attribute == "AXValue" {
                 attributes.value = Some(text.clone());
             }
         }

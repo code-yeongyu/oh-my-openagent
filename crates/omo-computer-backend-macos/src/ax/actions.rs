@@ -4,7 +4,7 @@
 //! answers `StaleRef{identity_changed}` with nothing sent.
 
 use omo_computer_core::ax::{AxHandle, Slice, SLICE_MS};
-use omo_computer_core::backend::{BackendResult, Delivered, Refusal, Semantic};
+use omo_computer_core::backend::{BackendResult, Delivered, Refusal, Semantic, SettleSource};
 use omo_computer_core::error::{EngineCode, Reason};
 
 use super::popups;
@@ -12,6 +12,9 @@ use super::reader::MacAx;
 use super::seam::{AxServer, AxStatus, AxValue, Element};
 
 pub(super) const ONE: Delivered = Delivered { count: 1, of: 1 };
+
+/// The controls whose value is a text the user could type.
+const TEXT_ROLES: &[&str] = &["AXTextField", "AXTextArea", "AXComboBox"];
 
 /// The rungs of a press.
 pub(super) const PRESS: &[&str] = &["AXPress", "AXConfirm", "AXPick"];
@@ -111,35 +114,48 @@ impl<S: AxServer> MacAx<S> {
     /// `AmbiguousTarget` or `InvalidTarget` when the text does not name one enabled option.
     pub fn set_value(&mut self, handle: AxHandle, text: &str) -> BackendResult<Delivered> {
         let element = self.acting(handle)?;
-        let before = match self.server.read(element, SLICE_MS) {
+        let is_unfocused = match self.server.read(element, SLICE_MS) {
             Slice::Read(Some(read)) if read.role == popups::ROLE => {
                 return self.choose_option(element, &read, text);
             }
-            Slice::Read(Some(read)) => read.value,
+            Slice::Read(Some(read)) => {
+                TEXT_ROLES.contains(&read.role.as_str()) && read.focused == Some(false)
+            }
             Slice::Read(None) => return Err(Refusal::bare(EngineCode::StaleRef)),
             Slice::Hung => return Err(Refusal::bare(EngineCode::AxFailed)),
         };
-        let sent = self.write_value(element, text);
-        if sent != AxStatus::Done || before.as_deref() == Some(text) {
-            return status(sent);
+        if is_unfocused {
+            self.focus_first(element)?;
         }
-        // A web page's field answers that it took the value and drops it while it has no focus. The focus
-        // moves inside the app's window alone.
-        let is_dropped = matches!(
-            self.server.read(element, SLICE_MS),
-            Slice::Read(Some(read)) if read.value == before
-        );
-        if is_dropped
-            && self.server.set(element, "AXFocused", AxValue::Bool(true)) == AxStatus::Done
-        {
-            return status(self.write_value(element, text));
-        }
-        status(sent)
+        status(
+            self.server
+                .set(element, "AXValue", AxValue::Text(text.to_owned())),
+        )
     }
 
-    fn write_value(&mut self, element: Element, text: &str) -> AxStatus {
-        self.server
-            .set(element, "AXValue", AxValue::Text(text.to_owned()))
+    /// A web page puts a value into the field that has the focus, whichever field it was sent to, and answers
+    /// that all went well. So a field without the focus gets it first, and nothing is written before it
+    /// says that it has it. The focus moves inside the app's own window. A control that takes no focus
+    /// belongs to no page.
+    fn focus_first(&mut self, element: Element) -> BackendResult<()> {
+        match self.server.set(element, "AXFocused", AxValue::Bool(true)) {
+            AxStatus::Unsupported => return Ok(()),
+            AxStatus::Done => {}
+            other => return status(other).map(|_| ()),
+        }
+        let until = self.server.now_ms().saturating_add(popups::STEP_MS);
+        let mut last = false;
+        loop {
+            let read = self.server.read(element, SLICE_MS);
+            if matches!(read, Slice::Read(Some(read)) if read.focused == Some(true)) {
+                return Ok(());
+            }
+            if last {
+                return Err(Refusal::bare(EngineCode::AxFailed));
+            }
+            let event = self.wait_event(until);
+            last = !matches!(event, Ok(Some(_))) || self.server.now_ms() >= until;
+        }
     }
 
     /// `selectText`: writes `AXSelectedTextRange`.
