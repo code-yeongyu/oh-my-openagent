@@ -1,0 +1,62 @@
+//! The macOS calls the key route makes. Tests run every rule above the seam against a fake window
+//! server that delivers a posted key to the window its application really has as key.
+
+/// One exact window and the process that owns it.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub struct KeyTarget {
+    pub pid: u32,
+    pub window: u32,
+}
+
+/// An application's keyboard focus: its `AXFocusedWindow` and the window that holds its
+/// `AXFocusedUIElement`.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Default)]
+pub struct Focus {
+    pub window: Option<u32>,
+    pub element_window: Option<u32>,
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum FocusRead {
+    Focus(Focus),
+    /// The application did not answer, or its focused element names no window.
+    Unreadable,
+}
+
+/// One key transition as it is posted.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub struct KeyEvent {
+    pub code: u16,
+    pub down: bool,
+    /// `CGEventFlags` of the modifiers held with it.
+    pub flags: u64,
+    /// The character a typed key carries instead of the one its code maps to.
+    pub text: Option<char>,
+    /// The engine's tag (`kCGEventSourceUserData`).
+    pub tag: u64,
+}
+
+pub trait KeyDesk {
+    /// Monotonic milliseconds.
+    fn now_ms(&self) -> u64;
+    /// Whether the window server still lists `target` under its process.
+    fn window_exists(&mut self, target: KeyTarget) -> bool;
+    fn focus(&mut self, pid: u32) -> FocusRead;
+    /// The process the window server has in front; `None` when it cannot be read.
+    fn front_pid(&mut self) -> Option<u32>;
+    /// The front-most on-screen window of `pid`. Only the user or the application itself changes
+    /// it: nothing here raises a window.
+    fn top_window(&mut self, pid: u32) -> Option<u32>;
+    /// Milliseconds since the last hardware input of any kind.
+    fn user_idle_ms(&mut self) -> u64;
+    /// Returns when `pid` reports a focus change, and at `until_ms` at the latest.
+    fn wait_focus_change(&mut self, pid: u32, until_ms: u64);
+    /// Makes the process active in AppKit without raising it; `false` when refused.
+    fn focus_record(&mut self, target: KeyTarget) -> bool;
+    /// Makes the window its process's key window without raising it; `false` when refused.
+    fn key_window_records(&mut self, target: KeyTarget) -> bool;
+    /// Makes the window main and focused through accessibility; `false` when refused.
+    fn focus_window(&mut self, target: KeyTarget) -> bool;
+    /// Posts `events` in order to `pid` alone, all or none; `false` when nothing went out.
+    fn post(&mut self, pid: u32, events: &[KeyEvent]) -> bool;
+}

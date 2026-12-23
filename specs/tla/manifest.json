@@ -437,6 +437,17 @@
       "description": "Foreground lease origin snapshots, verified activation, restore reporting and idle re-acquisition"
     },
     {
+      "id": "computer-macos-key-stroke",
+      "spec": "specs/tla/computer-macos-key-stroke.tla.ts",
+      "watch": [
+        "crates/omo-computer-backend-macos/src/keys/hand_back.rs",
+        "crates/omo-computer-backend-macos/src/keys/priming.rs",
+        "crates/omo-computer-backend-macos/src/keys/route.rs",
+        "crates/omo-computer-backend-macos/src/keys/tests/*.rs"
+      ],
+      "description": "Background key stroke priming, per-key focus proof, user takeover and one hand-back of the borrowed focus"
+    },
+    {
       "id": "computer-eval-admission-replay",
       "spec": "specs/tla/computer-eval-admission-replay.tla.ts",
       "watch": [
