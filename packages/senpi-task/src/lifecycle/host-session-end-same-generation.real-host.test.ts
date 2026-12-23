@@ -200,7 +200,8 @@ describe.skipIf(process.platform === "win32")(
         for (const entry of processes) if (isProcessAlive(entry.pid)) process.kill(entry.pid, "SIGKILL")
         await waitForExit(processes)
       })
-      expect(engines).toHaveLength(2)
+      // Since senpi#9472 the supervisor starts the worker directly, without a copy of the CLI that waits for it.
+      expect(engines).toHaveLength(1)
       process.kill(worker.pid, "SIGSTOP")
 
       // when

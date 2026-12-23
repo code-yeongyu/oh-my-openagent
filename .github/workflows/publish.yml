@@ -3066,13 +3066,17 @@ jobs:
           # must fail the step instead of silently mis-assigning the badge.
           set -euo pipefail
 
-          # --target only applies when GitHub creates the tag, so an existing tag must already be the prepared source.
-          if git rev-parse -q --verify "refs/tags/v${VERSION}" >/dev/null; then
-            TAG_SHA="$(git rev-list --max-count=1 "v${VERSION}")"
-            if [ "$TAG_SHA" != "$RELEASE_SHA" ]; then
-              echo "::error::Existing tag v${VERSION} points to ${TAG_SHA}, not prepared release SHA ${RELEASE_SHA}."
-              exit 1
-            fi
+          # tag-prepared-source made the tag before anything was published. Never pass --target: for a commit whose workflow
+          # files differ from the default branch, GitHub then wants the workflows permission, which GITHUB_TOKEN cannot
+          # have, and answers 403 (cli/cli#9514).
+          if ! git rev-parse -q --verify "refs/tags/v${VERSION}" >/dev/null; then
+            echo "::error::Release tag v${VERSION} does not exist."
+            exit 1
+          fi
+          TAG_SHA="$(git rev-list --max-count=1 "v${VERSION}")"
+          if [ "$TAG_SHA" != "$RELEASE_SHA" ]; then
+            echo "::error::Existing tag v${VERSION} points to ${TAG_SHA}, not prepared release SHA ${RELEASE_SHA}."
+            exit 1
           fi
 
           LATEST_FLAG="$(gh release list --exclude-drafts --limit 1000 --json tagName --jq '.[].tagName' | bun script/release-latest-flag.ts "$VERSION")"
@@ -3086,7 +3090,7 @@ jobs:
               printf '%s\n' "$RECOVERY_NOTICE" >> "$GITHUB_STEP_SUMMARY"
             fi
           else
-            gh release create "v${VERSION}" "$LATEST_FLAG" --target "$RELEASE_SHA" --title "v${VERSION}" --notes-file /tmp/changelog.md
+            gh release create "v${VERSION}" "$LATEST_FLAG" --verify-tag --title "v${VERSION}" --notes-file /tmp/changelog.md
             echo "created=true" >> "$GITHUB_OUTPUT"
           fi
 
