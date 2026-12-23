@@ -324,9 +324,10 @@ gh() {
   esac
 }
 bun() { cat >/dev/null; printf '%s' '--latest'; }
+# The release tag exists and points at the prepared source.
+git() { printf '%s\\n' "$RELEASE_SHA"; }
 `
     try {
-      // The temp directory carries no release tag, so the step's existing-tag check never reads this checkout's tags.
       const result = spawnSync("bash", ["-c", commands + run], {
         cwd: directory,
         encoding: "utf8",

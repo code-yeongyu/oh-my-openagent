@@ -75,6 +75,23 @@ const faults = {
     ],
     ["  leftover = { p1: false, p2: false }\n", "", "sweepRemovesOwnLeftover", "sweepLeftovers"],
   ],
+  "recall-text-store": [
+    ["  if (lock === (second ? 2 : 1)) return\n", "", "writeEmptiesHeap", "release"],
+    [
+      '  if (oldFile === "published" && oldHolds === revision) return "old"\n',
+      '  if (oldFile === "published") return "old"\n',
+      "answersAreExact",
+      "read",
+    ],
+    [
+      '  if (oldFile === "published" && oldHolds === revision) return "old"\n',
+      '  if (oldFile !== "absent" && oldHolds === revision) return "old"\n',
+      "adoptedFilesAreComplete",
+      "load",
+    ],
+    ['  if (find(revision) !== "heap") return\n', "", "blobWrittenOnce", "publish"],
+    ["  if (!covered) return\n", "", "liveTextKept", "removeOld"],
+  ],
   "lsp-daemon-lock": [
     [
       "if (GUARDED_PROTOCOL ? !guard : guard) return",
