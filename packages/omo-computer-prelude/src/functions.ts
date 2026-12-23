@@ -95,6 +95,15 @@ export class ComputerCellStopped extends Error {
 }
 
 /** A call that did not do what it was asked, with the receipt of what it did before it ended. */
+/** An error that no cell catches reaches the model as this text alone. */
+function failureText({ code, reason, message, candidates }: Readonly<Record<string, unknown>>): string {
+  const why = reason == null ? String(code) : `${String(code)} (${String(reason)})`
+  const text = message == null ? why : `${why}: ${String(message)}`
+  if (!Array.isArray(candidates) || candidates.length === 0) return text
+  const fits = candidates.map((one) => `${one.id ?? one.appKey} ${JSON.stringify(one.title ?? one.name ?? "")}`)
+  return `${text}. It fits ${fits.join(", ")}. Name one of them.`
+}
+
 class ComputerError extends Error {
   readonly code: unknown
   readonly reason: unknown
@@ -114,7 +123,7 @@ class ComputerError extends Error {
 
   constructor(failure: object, receipt: object) {
     const fields: Readonly<Record<string, unknown>> = { ...receipt, ...failure }
-    super(String(fields.message ?? fields.code))
+    super(failureText(fields))
     this.name = "ComputerError"
     this.code = fields.code
     this.reason = fields.reason ?? null

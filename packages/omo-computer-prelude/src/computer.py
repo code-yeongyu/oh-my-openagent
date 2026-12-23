@@ -1,5 +1,6 @@
 """Bind these helpers to the existing Python eval kernel's tool bridge."""
 
+import json
 from collections.abc import Callable, Mapping, Sequence
 from typing import Any, Generic, Literal, TypeVar
 
@@ -76,12 +77,27 @@ class ComputerCellStopped(Exception):
         self.unreleased = receipt.get("unreleased")
 
 
+def _failure_text(fields: Mapping[str, object]) -> str:
+    """An error that no cell catches reaches the model as this text alone."""
+    code, reason, message = fields.get("code"), fields.get("reason"), fields.get("message")
+    why = str(code) if reason is None else f"{code} ({reason})"
+    text = why if message is None else f"{why}: {message}"
+    candidates = fields.get("candidates")
+    if not isinstance(candidates, list) or not candidates:
+        return text
+    fits = []
+    for one in candidates:
+        name = one.get("title", one.get("name", ""))
+        fits.append(f"{one.get('id', one.get('appKey'))} {json.dumps(name, ensure_ascii=False)}")
+    return f"{text}. It fits {', '.join(fits)}. Name one of them."
+
+
 class ComputerError(Exception):
     """A call that did not do what it was asked, with the receipt of what it did before it ended."""
 
     def __init__(self, receipt: Mapping[str, object], failure: Mapping[str, object]) -> None:
         fields = {**receipt, **failure}
-        super().__init__(str(fields.get("message") or fields.get("code")))
+        super().__init__(_failure_text(fields))
         self.code = fields.get("code")
         self.reason = fields.get("reason")
         self.step = fields.get("step")

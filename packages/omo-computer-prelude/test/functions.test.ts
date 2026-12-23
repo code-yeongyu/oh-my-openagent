@@ -95,6 +95,36 @@ test("a failed call names the apps the engine did not take back", async () => {
   await expect(computer.type("next")).rejects.toMatchObject({ code: "InvalidTarget", unreleased: stopped.unreleased })
 })
 
+const AMBIGUOUS = {
+  failure: {
+    code: "InvalidTarget",
+    reason: "ambiguous",
+    message: "EngineRefusal at step 1",
+    candidates: [
+      { id: "630", title: "note.txt" },
+      { id: "7", title: "" },
+    ],
+  },
+}
+const SAYS = 'InvalidTarget (ambiguous): EngineRefusal at step 1. It fits 630 "note.txt", 7 "". Name one of them.'
+
+test("a failure that no cell catches says why, and what an ambiguous name fits", async () => {
+  const computer = createComputerPrelude(async () => AMBIGUOUS, noPicture)
+  await expect(computer.type("next")).rejects.toThrow(SAYS)
+  const cell = `
+import json, runpy, sys
+module = runpy.run_path("src/computer.py")
+computer = module["Computer"](lambda data: json.load(sys.stdin), print)
+try:
+    computer.type("next")
+except module["ComputerError"] as error:
+    print(error)
+`
+  const cwd = new URL("../", import.meta.url)
+  const input = JSON.stringify(AMBIGUOUS)
+  expect(execFileSync("python3", ["-B", "-c", cell], { cwd, input, encoding: "utf8" }).trim()).toBe(SAYS)
+})
+
 test("the Python bridge exposes the same stop and forwards the next call", () => {
   execFileSync("python3", ["-B", "test/stop.py"], {
     cwd: new URL("../", import.meta.url),
