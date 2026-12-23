@@ -73,11 +73,16 @@ fn is_handed_back(origin: &Fixture) -> bool {
     front() == origin.hwnd && pointer_delta() <= 1
 }
 
-/// The hook check: the press was seen, and all input the engine made carries its tag.
+/// The hook check: the press was seen, and all input the engine made carries its tag. Windows
+/// hands a mouse hook the low half of a tag and a keyboard hook all of it.
 fn all_tagged(seen: &[Seen]) -> bool {
+    const LOW_HALF: usize = 0xFFFF_FFFF;
     let tag = usize::try_from(TAG).expect("a 64-bit tag");
-    seen.iter().filter(|seen| seen.is_press()).count() == 2
-        && seen.iter().all(|seen| seen.tag() == tag)
+    let is_tagged = |seen: &Seen| match *seen {
+        Seen::Move { tag: low, .. } | Seen::Mouse { tag: low, .. } => (low ^ tag) & LOW_HALF == 0,
+        Seen::Key { tag: whole, .. } => whole == tag,
+    };
+    seen.iter().filter(|seen| seen.is_press()).count() == 2 && seen.iter().all(is_tagged)
 }
 
 fn restore(lease: &mut Win32Foreground, origin: &Origin) -> Origin {

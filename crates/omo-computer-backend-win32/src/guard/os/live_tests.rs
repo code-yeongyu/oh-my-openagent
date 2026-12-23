@@ -18,7 +18,10 @@ use windows::Win32::Foundation::{CloseHandle, HANDLE, LPARAM, POINT, WPARAM};
 use windows::Win32::System::Threading::{
     OpenThread, ResumeThread, SuspendThread, THREAD_SUSPEND_RESUME,
 };
-use windows::Win32::UI::WindowsAndMessaging::{GetCursorPos, PostThreadMessageW, WM_QUIT};
+use windows::Win32::UI::WindowsAndMessaging::{
+    GetCursorPos, PostThreadMessageW, SetCursorPos, WM_LBUTTONDOWN, WM_LBUTTONUP, WM_MOUSEWHEEL,
+    WM_QUIT,
+};
 
 use super::{start, DesktopHooks, HookThread, Kind};
 use crate::guard::judge::Judge;
@@ -26,7 +29,7 @@ use crate::guard::seam::HookServer;
 use crate::guard::Win32InputGuard;
 use app::{until, App};
 use helper::{answer, Helper};
-use post::{key, motion, post};
+use post::{click, key, motion, post, wheel};
 
 /// As wide as a session's tag, which uses all 64 bits.
 const TAG: u64 = 0x9E37_79B9_7F4A_7C15;
@@ -57,18 +60,21 @@ unsafe extern "system" {
 fn poster() {
     answer(Ok(()), |line| {
         let words: Vec<&str> = line.split(' ').collect();
+        let tagged = |tag: &str| tag.parse::<usize>().map_err(|_| "a tag");
         match words[..] {
             ["tap", code, tag] => {
                 let code = code.parse().map_err(|_| "a key code")?;
-                let tag = tag.parse().map_err(|_| "a tag")?;
+                let tag = tagged(tag)?;
                 post(&[key(code, false, tag)])?;
                 post(&[key(code, true, tag)])
             }
-            ["move", x, y] => {
+            ["move", x, y, tag] => {
                 let x = x.parse().map_err(|_| "a distance")?;
                 let y = y.parse().map_err(|_| "a distance")?;
-                post(&[motion(x, y)])
+                post(&[motion(x, y, tagged(tag)?)])
             }
+            ["click", tag] => post(&click(tagged(tag)?)),
+            ["wheel", tag] => post(&[wheel(tagged(tag)?)]),
             _ => Err(format!("unknown command {line:?}")),
         }
     });
@@ -177,7 +183,7 @@ fn move_under<S: HookServer>(server: S, person: &mut Helper) -> (bool, Option<Gu
     let mut guard = Win32InputGuard::new(server);
     guard.arm(policy(false)).expect("arms");
     let before = pointer();
-    person.ask("move 20 0");
+    person.ask("move 20 0 0");
     let mut seen = (false, None);
     until("the move had an effect", || {
         seen = (pointer() != before, guard.poll().expect("the guard lives"));
@@ -195,6 +201,56 @@ fn a_second_process_pointer_move_yields_only_with_the_mouse_hook() {
     println!("LEG guard-pointer both_hooks={guarded:?} without_mouse_hook={without:?}");
     assert_eq!(guarded, (false, Some(GuardSignal::Human)));
     assert_eq!(without, (true, None), "the check misses a missing hook");
+}
+
+/// A second process moves the pointer with the engine's tag, which every guard lets through.
+fn engine_move(person: &mut Helper, tag: u64) {
+    let before = pointer();
+    person.ask(&format!("move 20 0 {tag}"));
+    until("the engine's move arrived", || pointer() != before);
+}
+
+#[test]
+#[ignore = "posts input: only the disposable hosted Windows job runs it"]
+fn a_second_process_click_passes_with_the_engines_tag_and_is_withheld_without_it() {
+    let mut person = Helper::start("poster");
+    // The top bit of the half a mouse hook sees is clear in the one tag and set in the other.
+    for (hold, tag) in [false, true]
+        .into_iter()
+        .flat_map(|hold| [(hold, TAG), (hold, TAG.rotate_left(32))])
+    {
+        // A window of its own per round, so that two clicks never make a double click.
+        let app = App::in_front();
+        // SAFETY: a move by value, onto the app.
+        unsafe { SetCursorPos(300, 300) }.expect("the pointer moves");
+        let mut guard = Win32InputGuard::new(DesktopHooks);
+        guard
+            .arm(GuardPolicy {
+                engine_tag: Some(tag),
+                hold,
+            })
+            .expect("arms");
+        engine_move(&mut person, tag);
+        person.ask(&format!("click {tag}"));
+        person.ask(&format!("wheel {tag}"));
+        let engine = app.pointed_up_to(WM_MOUSEWHEEL);
+        let quiet = guard.poll();
+
+        person.ask("click 0");
+        // Input is judged in order: once this move is through, the click was judged.
+        engine_move(&mut person, tag);
+        let signal = guard.poll();
+        guard.disarm();
+        person.ask("wheel 0");
+        let user = app.pointed_up_to(WM_MOUSEWHEEL);
+        println!(
+            "LEG guard-mouse hold={hold} tag={tag:#x} engine={engine:x?} signal={quiet:?} user={user:x?} signal={signal:?}"
+        );
+        assert_eq!(engine, [WM_LBUTTONDOWN, WM_LBUTTONUP, WM_MOUSEWHEEL]);
+        assert_eq!(quiet, Ok(None), "the engine's own input ended the lease");
+        assert_eq!(user, [WM_MOUSEWHEEL], "the user's click reached the app");
+        assert_eq!(signal, Ok((!hold).then_some(GuardSignal::Human)));
+    }
 }
 
 /// A second process's key is withheld, then `lose` takes the guard away: how long until the

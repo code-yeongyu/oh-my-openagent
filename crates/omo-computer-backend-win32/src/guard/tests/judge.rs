@@ -11,6 +11,8 @@ use Fate::{Pass, Withhold};
 
 const TAG: u64 = 0x9E37_79B9_7F4A_7C15;
 const USER: u64 = 0;
+/// The half of a tag that reaches a mouse hook.
+const LOW: u64 = 0xFFFF_FFFF;
 const ESCAPE: u32 = 0x1B;
 const SHIFT: u32 = 0xA0;
 const KEY: u32 = 0x50;
@@ -24,9 +26,13 @@ struct Rig {
 
 impl Rig {
     fn new(hold: bool) -> Self {
+        Self::tagged(TAG, hold)
+    }
+
+    fn tagged(engine: u64, hold: bool) -> Self {
         let report = Arc::new(Report::default());
         let policy = GuardPolicy {
-            engine_tag: Some(TAG),
+            engine_tag: Some(engine),
             hold,
         };
         Self {
@@ -61,8 +67,13 @@ const fn up(code: u32, tag: u64) -> RawEvent {
     }
 }
 
+/// As Windows delivers it to a hook: with the low half of the `tag` it was sent with.
 const fn mouse(message: u32, data: u32, tag: u64) -> RawEvent {
-    RawEvent::Mouse { message, data, tag }
+    RawEvent::Mouse {
+        message,
+        data,
+        tag: tag & LOW,
+    }
 }
 
 const fn moved(tag: u64) -> RawEvent {
@@ -109,6 +120,45 @@ fn the_engines_own_input_passes_and_ends_nothing() {
         }
         assert_eq!(rig.signals(), [None, None]);
     }
+}
+
+#[test]
+fn a_mouse_event_is_the_engines_by_the_low_half_of_its_tag_however_it_was_widened() {
+    // The top bit of the low half is clear in the one and set in the other.
+    for engine in [TAG, TAG.rotate_left(32)] {
+        let low = engine & LOW;
+        let event = |tag| RawEvent::Mouse {
+            message: 0x201,
+            data: 0,
+            tag,
+        };
+        for own in [low, low | !LOW, engine] {
+            let mut rig = Rig::tagged(engine, false);
+            assert_eq!(rig.sees(event(own)), Pass, "{own:#x} of {engine:#x}");
+            assert_eq!(rig.signals(), [None, None], "{own:#x} of {engine:#x}");
+        }
+        for foreign in [low ^ 1, low ^ (1 << 31), engine ^ 1, !LOW, USER] {
+            let mut rig = Rig::tagged(engine, false);
+            assert_eq!(rig.sees(event(foreign)), Withhold, "{foreign:#x}");
+            assert_eq!(rig.signals(), [Some(GuardSignal::Human), None]);
+        }
+    }
+}
+
+#[test]
+fn a_key_is_the_engines_only_by_its_whole_tag() {
+    for foreign in [TAG & LOW, TAG ^ (1 << 32)] {
+        let mut rig = Rig::new(false);
+        assert_eq!(rig.sees(down(KEY, foreign)), Withhold, "{foreign:#x}");
+        assert_eq!(rig.signals(), [Some(GuardSignal::Human), None]);
+    }
+}
+
+#[test]
+fn hardware_mouse_input_is_never_the_engines() {
+    let mut rig = Rig::tagged(TAG & !LOW, false);
+    assert_eq!(rig.sees(moved(USER)), Withhold);
+    assert_eq!(rig.signals(), [Some(GuardSignal::Human), None]);
 }
 
 #[test]

@@ -22,12 +22,6 @@ pub enum Seen {
 }
 
 impl Seen {
-    pub const fn tag(self) -> usize {
-        match self {
-            Self::Move { tag, .. } | Self::Mouse { tag, .. } | Self::Key { tag, .. } => tag,
-        }
-    }
-
     pub const fn is_press(self) -> bool {
         matches!(self, Self::Mouse { message, .. } if message == WM_LBUTTONDOWN || message == WM_LBUTTONUP)
     }

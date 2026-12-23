@@ -104,7 +104,7 @@ impl Judge {
         if self.report.is_closed() {
             return Fate::Pass;
         }
-        let (act, input) = read(raw);
+        let (act, input) = read(raw, self.policy.engine_tag);
         let verdict = self.policy.judge(input);
         let source = match verdict {
             GuardVerdict::Pass => Source::Engine,

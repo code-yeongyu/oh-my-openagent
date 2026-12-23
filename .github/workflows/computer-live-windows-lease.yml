@@ -479,6 +479,7 @@ jobs:
           }
           run_leg guard-key a_second_process_key_is_dropped_and_ends_the_lease
           run_leg guard-pointer a_second_process_pointer_move_yields_only_with_the_mouse_hook
+          run_leg guard-mouse a_second_process_click_passes_with_the_engines_tag_and_is_withheld_without_it
           run_leg guard-escape an_escape_gives_the_desktop_back_while_the_session_is_busy
           run_leg guard-thread a_dead_or_suspended_hook_thread_gives_the_input_back_and_ends_the_lease
           run_leg guard-process a_killed_or_suspended_guard_process_gives_the_input_back

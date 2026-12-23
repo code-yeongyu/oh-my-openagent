@@ -162,8 +162,8 @@ function grade(dir: string) {
 describe.skipIf(process.platform === "win32")("windows live driver", () => {
   test("two whole runs print one SET line each, with load and p99", () => {
     const { exitCode, output } = grade(writeRun())
-    expect(output).toContain("SET windows/x64 pass=14 fail=0 blocked=0 degraded=0 owed=3 ")
-    expect(output).toContain("SET windows/arm64 pass=13 fail=0 blocked=0 degraded=0 owed=4 ")
+    expect(output).toContain("SET windows/x64 pass=15 fail=0 blocked=0 degraded=0 owed=3 ")
+    expect(output).toContain("SET windows/arm64 pass=14 fail=0 blocked=0 degraded=0 owed=4 ")
     expect(output).toContain(" hostLoad=3 cores=4 p99Ms=40")
     expect(exitCode).toBe(0)
   })
@@ -175,7 +175,7 @@ describe.skipIf(process.platform === "win32")("windows live driver", () => {
         "x64/guard-key": { record: { load: [] } },
       }),
     )
-    expect(output).toContain("SET windows/x64 pass=12 fail=0 blocked=0 degraded=2 ")
+    expect(output).toContain("SET windows/x64 pass=13 fail=0 blocked=0 degraded=2 ")
   })
 
   const lease = CELLS[0]?.lease

@@ -31,7 +31,7 @@ const guard = (leg: string, test: string, refusal: string): WindowsLeg => ({
   leg,
   job: "input-guard",
   proof: { kind: "test", test: `guard::os::live_tests::${test}` },
-  oracle: "keys another process's window received",
+  oracle: "input the app in front received",
   refusal,
 })
 
@@ -75,6 +75,11 @@ export const WINDOWS_LEGS: readonly WindowsLeg[] = [
     "guard-pointer",
     "a_second_process_pointer_move_yields_only_with_the_mouse_hook",
     "without the mouse hook the move does not yield",
+  ),
+  guard(
+    "guard-mouse",
+    "a_second_process_click_passes_with_the_engines_tag_and_is_withheld_without_it",
+    "the same click without the tag is withheld",
   ),
   guard(
     "guard-escape",

@@ -15,7 +15,10 @@ const MOUSEHWHEEL: u32 = 0x20E;
 
 const ESCAPE: u32 = 0x1B;
 
-/// The fields of a hooked event the guard reads. `tag` is `dwExtraInfo`: 0 on hardware input.
+const LOW_HALF: u64 = 0xFFFF_FFFF;
+
+/// The fields of a hooked event the guard reads. `tag` is `dwExtraInfo`: 0 on hardware input, and
+/// only its low half is the sender's in a mouse event.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum RawEvent {
     Key {
@@ -49,7 +52,8 @@ pub enum Act {
     Move,
 }
 
-pub fn read(raw: RawEvent) -> (Act, GuardInput) {
+/// `engine` is the tag the engine sends its own input with.
+pub fn read(raw: RawEvent, engine: Option<u64>) -> (Act, GuardInput) {
     let (act, tag) = match raw {
         RawEvent::Key { code, up, tag } => {
             let key = Held::Key(code);
@@ -60,7 +64,9 @@ pub fn read(raw: RawEvent) -> (Act, GuardInput) {
             };
             (act, tag)
         }
-        RawEvent::Mouse { message, data, tag } => (mouse(message, Held::Extra(data >> 16)), tag),
+        RawEvent::Mouse { message, data, tag } => {
+            (mouse(message, Held::Extra(data >> 16)), whole(tag, engine))
+        }
     };
     let kind = if act == Act::Press(Held::Key(ESCAPE)) {
         InputKind::Escape
@@ -69,6 +75,15 @@ pub fn read(raw: RawEvent) -> (Act, GuardInput) {
     };
     let tag = (tag != 0).then_some(tag);
     (act, GuardInput { kind, tag })
+}
+
+/// The tag a mouse event was sent with. Windows hands a low-level mouse hook its low half alone, so
+/// one that matches the engine's there is the engine's.
+const fn whole(seen: u64, engine: Option<u64>) -> u64 {
+    match engine {
+        Some(tag) if seen & LOW_HALF != 0 && (seen ^ tag) & LOW_HALF == 0 => tag,
+        Some(_) | None => seen,
+    }
 }
 
 const fn mouse(message: u32, extra: Held) -> Act {

@@ -32,6 +32,12 @@ pub const NOT_OPEN: Refusal = Refusal::bare(EngineCode::Closed);
 /// `InvalidTarget` row.
 pub const POINT_REQUIRED: Refusal = Refusal::bare(EngineCode::InvalidTarget);
 
+/// The tag of a session's own input. Windows hands a mouse hook only its low half, so that half is
+/// never 0, which is how input nobody tagged reads.
+const fn source_tag(random: u64) -> u64 {
+    random | 1
+}
+
 pub(crate) struct Opened {
     pub(crate) toolkit_routes:
         omo_computer_core::settings::ExactKeyTable<omo_computer_core::settings::ToolkitClass>,
@@ -113,7 +119,7 @@ impl Session {
             cursor: None,
             preview_enabled: request.config.as_ref().and_then(|c| c.capture.preview) == Some(true),
             report_mode: request.report_mode,
-            tag: random_u64(),
+            tag: source_tag(random_u64()),
             settings: crate::intervention::OpenSettings::read(&request),
         });
         let resume_token = format!("{:016x}{:016x}", random_u64(), random_u64());
@@ -376,6 +382,13 @@ mod tests {
 
     fn params<T: serde::de::DeserializeOwned>(value: serde_json::Value) -> T {
         serde_json::from_value(value).expect("params parse")
+    }
+
+    #[test]
+    fn the_low_half_of_a_sessions_tag_is_never_zero() {
+        for random in [0, 0x9E37_79B9_0000_0000, u64::MAX] {
+            assert_ne!(source_tag(random) & 0xFFFF_FFFF, 0, "{random:#x}");
+        }
     }
 
     #[test]
