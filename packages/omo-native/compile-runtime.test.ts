@@ -235,18 +235,47 @@ describe("bundled shell provisioning", () => {
   })
 
   for (const name of ["bash.exe", "sh.exe", "tools/timeout.exe"]) {
-    test(`a ${name} removed or cut short after provisioning is put back on the next start`, async () => {
-      await provision(payload())
-      const intact = readFileSync(at(`${SHELL}/${name}`))
-
-      for (const damage of [() => rmSync(at(`${SHELL}/${name}`)), () => writeFileSync(at(`${SHELL}/${name}`), "MZ")]) {
-        damage()
+    for (const [damage, apply] of [
+      ["removed", (path: string) => rmSync(path)],
+      ["cut short", (path: string) => writeFileSync(path, "MZ")],
+    ] as const) {
+      test(`a ${name} ${damage} after provisioning is put back once per build`, async () => {
+        const path = at(`${SHELL}/${name}`)
         await provision(payload())
-        expect(readFileSync(at(`${SHELL}/${name}`))).toEqual(intact)
+        const intact = readFileSync(path)
+
+        apply(path)
+        await provision(payload())
+        expect(readFileSync(path)).toEqual(intact)
         expect(shellMarker()).toBe("build-a")
-      }
-    })
+        expect(stderr).not.toHaveBeenCalled()
+
+        // Antivirus software would take every new copy too.
+        rmSync(path)
+        await provision(payload())
+        expect(existsSync(path)).toBe(false)
+        expect(stderr.mock.calls.map(([line]) => String(line))).toEqual([
+          expect.stringMatching(new RegExp(`^omo: bundled_shell_removed_again .*win32-x64.*\\n$`)),
+        ])
+
+        // The folder holds both markers, so deleting it asks for a fresh copy.
+        rmSync(at(SHELL), { recursive: true })
+        await provision(payload())
+        expect(readFileSync(path)).toEqual(intact)
+      })
+    }
   }
+
+  test("a repair that the disk refuses is retried on the next start", async () => {
+    await provision(payload())
+    rmSync(at(`${SHELL}/bash.exe`))
+
+    await provision(payload(), failingWrite)
+    expect(shellMarker()).toBeUndefined()
+
+    await provision(payload())
+    expect(sha256(readFileSync(at(`${SHELL}/bash.exe`)))).toBe(sha256(BASH))
+  })
 
   test("a second start writes nothing", async () => {
     await provision(payload())

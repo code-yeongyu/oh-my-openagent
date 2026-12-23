@@ -14,7 +14,7 @@ const promised = process.platform === "win32" && bundledShellRelPaths(target).le
 
 const MOCK_PROVIDER = join(import.meta.dir, "../../omo-senpi/scripts/qa/task-e2e-mock-provider.ts")
 const RUN_TIMEOUT_MS = 120_000
-// The build, when CI did not hand over a binary, and four runs.
+// The build, when CI did not hand over a binary, and five runs.
 const SETUP_TIMEOUT_MS = 960_000
 
 const PROCESS_IMAGES = join(import.meta.dir, "../../../script/windows-process-images.ts")
@@ -38,7 +38,8 @@ describe.skipIf(!promised)("bundled shell of a built Windows binary", () => {
   let binary = ""
   let found: BashResult & { readonly shell: string }
   let restored: BashResult & { readonly shell: string }
-  let blocked: BashResult & { readonly shell: string }
+  let lostAgain: BashResult & { readonly shell: string }
+  let fresh: BashResult & { readonly shell: string }
 
   beforeAll(async () => {
     // The long spelling: the binary reports its own paths that way, tmpdir() may not (RUNNER~1).
@@ -55,12 +56,13 @@ describe.skipIf(!promised)("bundled shell of a built Windows binary", () => {
     removeTreeSync(join(shell, "bash.exe"))
     restored = { ...(await callBash(damaged)), shell }
 
-    // No start can replace a folder that holds something.
     removeTreeSync(join(shell, "bash.exe"))
-    mkdirSync(join(shell, "bash.exe", "held"), { recursive: true })
-    blocked = { ...(await callBash(damaged)), shell }
+    lostAgain = { ...(await callBash(damaged)), shell }
 
-    console.log(`[${target}] tool results: ${JSON.stringify({ found, restored, blocked }, null, 2)}`)
+    removeTreeSync(shell)
+    fresh = { ...(await callBash(damaged)), shell }
+
+    console.log(`[${target}] tool results: ${JSON.stringify({ found, restored, lostAgain, fresh }, null, 2)}`)
   }, SETUP_TIMEOUT_MS)
 
   afterAll(() => removeTreeSync(root))
@@ -69,12 +71,14 @@ describe.skipIf(!promised)("bundled shell of a built Windows binary", () => {
 
   test("a bash.exe deleted after provisioning is put back for the next start", () => expectBundledBash(restored))
 
-  test("a bash.exe that cannot be put back gives the no-shell message", () => {
-    expect(blocked.isError).toBe(true)
-    expect(blocked.text).toContain("No bash shell found.")
-    expect(blocked.text).toContain("Searched Git Bash in:")
-    expect(blocked.text).toContain(`Bundled shell invalid at ${blocked.shell}: bash.exe: `)
+  test("a bash.exe deleted a second time gives the no-shell message", () => {
+    expect(lostAgain.isError).toBe(true)
+    expect(lostAgain.text).toContain("No bash shell found.")
+    expect(lostAgain.text).toContain("Searched Git Bash in:")
+    expect(lostAgain.text).toContain(`Bundled shell invalid at ${lostAgain.shell}: Missing bash.exe`)
   })
+
+  test("deleting the shell folder asks for a fresh copy", () => expectBundledBash(fresh))
 
   function expectBundledBash(result: typeof found): void {
     const [marker, ...shells] = result.text.split(/\r?\n/)

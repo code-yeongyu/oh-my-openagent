@@ -5,10 +5,11 @@
 type Proc = "p1" | "p2"
 type Build = "old" | "new"
 
-let build: Build = "old" // the build the live processes run
+const build: Build = "new" // the build the live processes run
 let embedded: "intact" | "corrupt" = "intact" // the stored bash.exe bytes inside that build
 let mainMarker: "none" | Build = "none"
 let shellMarker: "none" | Build = "none"
+let restoredMarker: "none" | Build = "none" // the build whose lost file was already put back once
 let bash: "none" | "damaged" | "corrupt" | Build = "none"
 let removed = false // bash.exe was taken away and no start has put it back yet
 let rest: "none" | Build = "none" // sh.exe, tools/timeout.exe and the notices
@@ -20,6 +21,7 @@ let phase: Record<
   | "check"
   | "sweep"
   | "clear"
+  | "note"
   | "load"
   | "temp"
   | "rename"
@@ -32,8 +34,9 @@ let phase: Record<
 > = { p1: "idle", p2: "idle" }
 let temp = { p1: false, p2: false }
 let leftover = { p1: false, p2: false } // the temporary file of an earlier, killed run
-let attempted = { p1: false, p2: false }
-let sawGap = { p1: false, p2: false } // a shell file was missing or wrong when this start looked
+// What this start found: "gap" without its build's marker, "lost" files under that marker, or files lost "again".
+// "tried" replaces all but a recorded "lost" once the pass has begun.
+let saw: Record<Proc, "whole" | "gap" | "lost" | "again" | "tried"> = { p1: "whole", p2: "whole" }
 let executable = false
 let room: 1 | 3 = 1 // how many files as large as the executable or bash.exe fit beside the main payload
 
@@ -42,6 +45,7 @@ const AFTER_MAIN = "copy"
 const AFTER_COPY = "check"
 const AFTER_SHELL = "running"
 
+const swapped = (owner: "none" | Build) => (owner === "none" ? "none" : owner === "new" ? "old" : "new")
 const count = (present: boolean) => (present ? 1 : 0)
 const shellFiles = () =>
   count(bash !== "none") + count(temp.p1) + count(temp.p2) + count(leftover.p1) + count(leftover.p2)
@@ -64,11 +68,17 @@ export function removeBash() {
   removed = true
 }
 
-// A different build of the same version starts in the same directory once nothing runs from it.
-export function replaceBuild(next: Build, bytes: "intact" | "corrupt") {
+// The other build of the same version starts in the same directory once nothing runs from it. The two are
+// interchangeable, so `build` stays "new" and the files change sides: half the states, the same behavior.
+export function replaceBuild(bytes: "intact" | "corrupt") {
   if (phase.p1 !== "idle" || phase.p2 !== "idle") return
-  build = next
   embedded = bytes
+  mainMarker = swapped(mainMarker)
+  shellMarker = swapped(shellMarker)
+  restoredMarker = swapped(restoredMarker)
+  rest = swapped(rest)
+  if (bash === "new") bash = "old"
+  else if (bash === "old") bash = "new"
 }
 
 export function start(id: Proc) {
@@ -92,8 +102,10 @@ export function copyExecutable(id: Proc) {
 
 export function checkShellMarker(id: Proc) {
   if (phase[id] !== "check") return
-  sawGap[id] = bash !== build || rest !== build
-  phase[id] = shellMarker === build && bash === build && rest === build ? AFTER_SHELL : "sweep"
+  const whole = bash === build && rest === build
+  const lost = restoredMarker === build ? "again" : "lost"
+  saw[id] = whole ? "whole" : shellMarker === build ? lost : "gap"
+  phase[id] = (whole && shellMarker === build) || saw[id] === "again" ? AFTER_SHELL : "sweep"
 }
 
 // Removes the files of killed runs only. A refused removal is left out: the pass goes on as if nothing was swept.
@@ -106,8 +118,16 @@ export function sweepLeftovers(id: Proc) {
 // Another build's marker stops vouching before the first file changes.
 export function clearShellMarker(id: Proc, ok: boolean) {
   if (phase[id] !== "clear") return
-  attempted[id] = true
   if (ok) shellMarker = "none"
+  phase[id] = ok ? (saw[id] === "lost" ? "note" : "load") : AFTER_SHELL
+  if (!ok || saw[id] !== "lost") saw[id] = "tried"
+}
+
+// The repair is recorded before the first file, so a kill later cannot hide it.
+export function noteRepair(id: Proc, ok: boolean) {
+  if (phase[id] !== "note") return
+  if (ok) restoredMarker = build
+  else saw[id] = "tried"
   phase[id] = ok ? "load" : AFTER_SHELL
 }
 
@@ -149,8 +169,7 @@ export function exit(id: Proc) {
   if (phase[id] === "idle") return
   if (temp[id]) leftover[id] = true
   temp[id] = false
-  attempted[id] = false
-  sawGap[id] = false
+  saw[id] = "whole"
   phase[id] = "idle"
 }
 
@@ -160,9 +179,11 @@ export const intactPayloadAlwaysStarts = () => startsWithIntactMain("p1") && sta
 export const shellMarkerMeansEveryFile = () =>
   shellMarker === "none" || ((bash === shellMarker || (bash === "none" && removed)) && rest === shellMarker)
 
-// Only a file removed after this start had looked may stay missing.
+// Only a file removed after this start had looked, or removed again after its one repair, may stay missing.
+const mayStayMissing = (id: Proc) => removed && (saw[id] === "whole" || saw[id] === "again")
+const tried = (id: Proc) => saw[id] === "tried" || (saw[id] === "lost" && restoredMarker === build)
 const retried = (id: Proc) =>
-  phase[id] !== "running" || (bash === build && rest === build) || attempted[id] || (removed && !sawGap[id])
+  phase[id] !== "running" || (bash === build && rest === build) || tried(id) || mayStayMissing(id)
 export const incompleteShellIsRetried = () => retried("p1") && retried("p2")
 
 export const corruptBytesNeverInstalled = () => bash !== "corrupt"
@@ -177,3 +198,10 @@ export const sweepSparesLiveWriters = () => ownTemp("p1") && ownTemp("p2")
 
 const sweptOwn = (id: Proc) => phase[id] !== "clear" || !leftover[id]
 export const sweepRemovesOwnLeftover = () => sweptOwn("p1") && sweptOwn("p2")
+
+const stopped = (id: Proc) => saw[id] !== "again" || phase[id] === "running"
+export const secondLossIsNotUnpackedAgain = () => stopped("p1") && stopped("p2")
+
+const recorded = (id: Proc) =>
+  saw[id] !== "lost" || restoredMarker === build || ["sweep", "clear", "note", "running"].includes(phase[id])
+export const repairIsRecordedFirst = () => recorded("p1") && recorded("p2")

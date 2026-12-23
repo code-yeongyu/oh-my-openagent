@@ -202,8 +202,10 @@ function isBundledShellEntry(entry: EmbeddedManifestEntry): boolean {
 
 /**
  * Unpacks the bundled shell (#17368), which omo can start without: a file the disk or the operating system refuses is
- * reported and retried on the next start, and so is a file that antivirus software removed later. Embedded bytes that
- * differ from the manifest mean a corrupt binary and throw.
+ * reported and retried on the next start. Embedded bytes that differ from the manifest mean a corrupt binary and throw.
+ *
+ * A file that disappears afterwards is put back once per build (#17717). Antivirus software may take it again, so the
+ * next loss is only reported. Both markers are in the shell's own folder: deleting it asks for a fresh copy.
  */
 export async function provisionBundledShell(
   manifest: EmbeddedManifest,
@@ -216,18 +218,28 @@ export async function provisionBundledShell(
   if (first === undefined) return
   const shellDir = join(runtimeDir, ...first.relPath.split("/").slice(0, 3))
   const marker = join(shellDir, ".provisioned")
-  const complete = entries.every((entry) => fileSize(join(runtimeDir, entry.relPath)) === entry.size)
-  if (complete && readFileIfExists(marker)?.trim() === manifest.manifestSha) return
+  const restoredMarker = join(shellDir, ".restored")
+  const marked = readFileIfExists(marker)?.trim() === manifest.manifestSha
+  if (marked && entries.every((entry) => fileSize(join(runtimeDir, entry.relPath)) === entry.size)) return
+  if (marked && readFileIfExists(restoredMarker)?.trim() === manifest.manifestSha) {
+    process.stderr.write(
+      `omo: bundled_shell_removed_again ${shellDir}: allow bash.exe in your antivirus software, delete this folder and start omo again\n`,
+    )
+    return
+  }
   if (existsSync(shellDir)) attemptShellWrite(shellDir, () => removeAbandonedTemporaries(shellDir))
   // Another build's marker must not vouch for the files replaced below.
   if (!attemptShellWrite(marker, () => rmSync(marker, { force: true }))) return
+  const writeMarker = (path: string) =>
+    attemptShellWrite(path, () => writes.writeFileSync(path, `${manifest.manifestSha}\n`, { mode: 0o644 }))
+  if (marked && !writeMarker(restoredMarker)) return
   const byPath = embeddedByPath(embedded)
   for (const entry of entries) {
     const bytes = await verifiedBytes(entry, byPath)
     const destination = join(runtimeDir, entry.relPath)
     if (!attemptShellWrite(destination, () => installShellFile(destination, bytes, entry, writes))) return
   }
-  attemptShellWrite(marker, () => writes.writeFileSync(marker, `${manifest.manifestSha}\n`, { mode: 0o644 }))
+  writeMarker(marker)
 }
 
 function attemptShellWrite(path: string, write: () => void): boolean {

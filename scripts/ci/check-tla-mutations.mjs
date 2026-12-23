@@ -30,10 +30,22 @@ const faults = {
       "start",
     ],
     [
-      "phase[id] = shellMarker === build && bash === build && rest === build",
-      "phase[id] = shellMarker === build",
+      '(whole && shellMarker === build) || saw[id] === "again"',
+      "shellMarker === build",
       "incompleteShellIsRetried",
       "checkShellMarker",
+    ],
+    [
+      '(whole && shellMarker === build) || saw[id] === "again"',
+      "whole && shellMarker === build",
+      "secondLossIsNotUnpackedAgain",
+      "checkShellMarker",
+    ],
+    [
+      'ok ? (saw[id] === "lost" ? "note" : "load") : AFTER_SHELL',
+      'ok ? "load" : AFTER_SHELL',
+      "repairIsRecordedFirst",
+      "clearShellMarker",
     ],
     ['embedded === "intact" ? "temp" : "refused"', '"temp"', "corruptBytesNeverInstalled", "renameBash"],
     [
