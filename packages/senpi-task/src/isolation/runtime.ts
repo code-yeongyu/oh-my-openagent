@@ -16,6 +16,7 @@ import {
   mergeIsolatedChanges,
   retainIsolation,
   runGit,
+  reclaimIsolation,
   sweepStaleIsolations,
   writeOwnerMarker,
   type DeltaPatchResult,
@@ -56,6 +57,8 @@ export type IsolationRuntime = {
   /** Re-stamp ownership once the child's identity (pid or host session) is known. */
   writeOwner(baseDir: string, id: string, owner: IsolationOwner): Promise<void>
   sweep(roots: readonly string[], probe: OwnerProbe, keep?: ReadonlySet<string>): Promise<SweepResult>
+  /** Remove one clone stamped for `id` whose owner the caller has proven finished; any other path is left alone. */
+  reclaim(baseDir: string, id: string): Promise<void>
   /** Where THIS runtime places clones; the startup sweep scans these plus any root seen on a record. */
   readonly sweepRoots: readonly string[]
 }
@@ -102,6 +105,7 @@ export function createIsolationRuntime(options: { readonly homeDir?: string } = 
     retain: (handle, reason) => retainIsolation(handle, reason),
     writeOwner: (baseDir, id, owner) => writeOwnerMarker(baseDir, id, owner),
     sweep: (roots, probe, keep) => sweepStaleIsolations(roots, { backends, probe, ...(keep ? { keep } : {}) }),
+    reclaim: (baseDir, id) => reclaimIsolation(baseDir, id, backends),
     sweepRoots: [join(omoHomeDir(process.env, homeDir), "wt")],
   }
 }

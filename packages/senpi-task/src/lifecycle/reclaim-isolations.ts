@@ -21,12 +21,7 @@ export async function reclaimIsolations(context: LifecycleContext): Promise<void
   }
   const current = context.store.list().records
   try {
-    await sweepIsolations(
-      runtime,
-      current,
-      context.isolationProbe ?? lifecycleOwnerProbe(context, current),
-      (record) => !terminal(record),
-    )
+    await sweepIsolations(runtime, current, context.isolationProbe ?? lifecycleOwnerProbe(context, current), terminal)
   } catch (error) {
     log("senpi-task isolation sweep failed", { error: String(error) })
   }
@@ -37,7 +32,9 @@ export async function reclaimIsolations(context: LifecycleContext): Promise<void
 // any other owner, such as another project's parked child, stays unknown.
 function lifecycleOwnerProbe(context: LifecycleContext, records: readonly TaskRecord[]): OwnerProbe {
   const settled = new Set(
-    records.flatMap((record) => (isHostSessionRecord(record) && terminal(record) ? [record.host_session.session_path] : [])),
+    records.flatMap((record) =>
+      isHostSessionRecord(record) && terminal(record) ? [record.host_session.session_path] : [],
+    ),
   )
   return {
     pidAlive: processOwnerProbe.pidAlive,

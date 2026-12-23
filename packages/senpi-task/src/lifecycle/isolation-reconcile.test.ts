@@ -6,7 +6,7 @@ import { join } from "node:path"
 import type { OwnerProbe, OwnerStatus } from "@oh-my-opencode/isolation-core"
 
 import { createIsolationRuntime } from "../isolation"
-import type { TaskRecord } from "../state"
+import type { IsolationMergeResult, TaskRecord } from "../state"
 import type { TaskRecordStore } from "../store"
 import { createTaskLifecycle } from "./create"
 import type { ProcessSignaller } from "./port"
@@ -41,6 +41,7 @@ function makeLifecycle(
     readonly probe?: OwnerProbe
     readonly hostSessionProbe?: HostSessionProbe
     readonly alive?: Set<number>
+    readonly ttlMs?: number
   },
 ) {
   const alive = options.alive ?? new Set<number>()
@@ -54,7 +55,7 @@ function makeLifecycle(
     hostEndpoint: NO_HOST_ENDPOINT,
     store,
     registry: new FakeRegistry(),
-    config: settings(),
+    config: settings(options.ttlMs === undefined ? {} : { ttl_ms: options.ttlMs }),
     hostPid,
     now,
     signaller,
@@ -182,7 +183,13 @@ describe("startup isolation reclamation", () => {
     })
     store.replace({
       ...parked,
-      isolation: { backend: "rcopy", merged_dir: join(awaitingRevival, "m"), base_dir: awaitingRevival, mode: "patch", apply: true },
+      isolation: {
+        backend: "rcopy",
+        merged_dir: join(awaitingRevival, "m"),
+        base_dir: awaitingRevival,
+        mode: "patch",
+        apply: true,
+      },
     })
 
     const lifecycle = makeLifecycle(store, {
@@ -226,7 +233,13 @@ describe("startup isolation reclamation", () => {
     })
     projectB.replace({
       ...parked,
-      isolation: { backend: "rcopy", merged_dir: join(parkedClone, "m"), base_dir: parkedClone, mode: "patch", apply: true },
+      isolation: {
+        backend: "rcopy",
+        merged_dir: join(parkedClone, "m"),
+        base_dir: parkedClone,
+        mode: "patch",
+        apply: true,
+      },
     })
 
     const lifecycle = makeLifecycle(projectA, {
@@ -307,7 +320,13 @@ describe("startup isolation reclamation", () => {
     })
     store.replace({
       ...seeded,
-      isolation: { backend: handle.backend, merged_dir: handle.mergedDir, base_dir: handle.baseDir, mode: "patch", apply: true },
+      isolation: {
+        backend: handle.backend,
+        merged_dir: handle.mergedDir,
+        base_dir: handle.baseDir,
+        mode: "patch",
+        apply: true,
+      },
     })
 
     const lifecycle = makeLifecycle(store, { homeDir: fixture.homeDir, probe: fakeProbe({}) })
@@ -316,5 +335,82 @@ describe("startup isolation reclamation", () => {
 
     expect(store.load("st_30000002")?.status).toBe("running")
     expect(readFileSync(join(handle.mergedDir, "suspended.txt"), "utf8")).toBe("work owed to a revival\n")
+  })
+
+  const failedCapture: IsolationMergeResult = { kind: "retained", changesApplied: false, error: "capture failed" }
+  const captured: IsolationMergeResult = {
+    kind: "retained",
+    changesApplied: false,
+    summaryPath: "/artifacts/summary.json",
+    patchPath: "/artifacts/root.patch",
+  }
+
+  function seedSettledClone(
+    store: TaskRecordStore,
+    homeDir: string,
+    name: string,
+    task_id: string,
+    merge_result: IsolationMergeResult,
+    markerId = task_id,
+  ): string {
+    const clone = seedClone(join(homeDir, ".omo", "wt"), name, marker(markerId, 2_147_483_646))
+    writeFileSync(join(clone, "m", "work.txt"), "child work\n")
+    const seeded = seedRecord(store, { task_id, status: "completed", updated_at: new Date(0).toISOString() })
+    store.replace({
+      ...seeded,
+      isolation: {
+        backend: "rcopy",
+        merged_dir: join(clone, "m"),
+        base_dir: clone,
+        mode: "patch",
+        apply: true,
+        merge_result,
+      },
+    })
+    return clone
+  }
+
+  test("#given a finished task whose delta was never captured #when a session starts #then its clone, the only copy, survives", async () => {
+    const fixture = tempGitRepo()
+    const store = tempStore()
+    const only = seedSettledClone(store, fixture.homeDir, "t0000000031", "st_00000031", failedCapture)
+    const saved = seedSettledClone(store, fixture.homeDir, "t0000000032", "st_00000032", captured)
+
+    await makeLifecycle(store, { homeDir: fixture.homeDir, probe: fakeProbe({}) }).reconcileOnSessionStart("parent")
+
+    expect(readFileSync(join(only, "m", "work.txt"), "utf8")).toBe("child work\n")
+    expect(existsSync(saved)).toBe(false)
+  })
+
+  test("#given expired records that still have clones #when TTL cleans #then a captured clone goes with its record and an uncaptured one keeps it", async () => {
+    const fixture = tempGitRepo()
+    const store = tempStore()
+    const saved = seedSettledClone(store, fixture.homeDir, "t0000000041", "st_00000041", captured)
+    const only = seedSettledClone(store, fixture.homeDir, "t0000000042", "st_00000042", failedCapture)
+    const reused = seedSettledClone(store, fixture.homeDir, "t0000000043", "st_00000043", captured, "st_other")
+    const lifecycle = makeLifecycle(store, { homeDir: fixture.homeDir, probe: fakeProbe({}), ttlMs: 1 })
+
+    const result = await lifecycle.cleanupExpiredRecords()
+
+    expect(result.deleted.toSorted()).toEqual(["st_00000041", "st_00000043"])
+    expect(existsSync(saved)).toBe(false)
+    expect(existsSync(join(only, "m", "work.txt"))).toBe(true)
+    expect(store.load("st_00000042")?.status).toBe("completed")
+    expect(existsSync(reused)).toBe(true)
+  })
+
+  test("#given an expired record whose clone cannot be removed #when TTL cleans #then the record stays so the next sweep retries", async () => {
+    const fixture = tempGitRepo()
+    const store = tempStore()
+    const clone = seedSettledClone(store, fixture.homeDir, "t0000000051", "st_00000051", captured)
+    writeFileSync(join(clone, ".omo-isolation-backend.json"), "{}")
+    const lifecycle = makeLifecycle(store, { homeDir: fixture.homeDir, probe: fakeProbe({}), ttlMs: 1 })
+
+    expect((await lifecycle.cleanupExpiredRecords()).retained).toContain("st_00000051")
+    expect(store.load("st_00000051")?.status).toBe("completed")
+
+    writeFileSync(join(clone, ".omo-isolation-backend.json"), JSON.stringify({ backend: "rcopy" }))
+    expect((await lifecycle.cleanupExpiredRecords()).deleted).toContain("st_00000051")
+    expect(existsSync(clone)).toBe(false)
   })
 })

@@ -1,7 +1,8 @@
 import { readdir, readFile, rm } from "node:fs/promises"
-import { join, resolve } from "node:path"
+import { hostname } from "node:os"
+import { basename, join, resolve } from "node:path"
 import { isBackendKind, type IsolationBackend } from "./backend"
-import { readOwnerLiveness, type OwnerProbe } from "./owner"
+import { readOwnerId, readOwnerLiveness, type OwnerProbe } from "./owner"
 import { processOwnerProbe } from "./process-identity"
 
 export interface SweepOptions {
@@ -14,6 +15,32 @@ export interface SweepResult {
   readonly reclaimed: string[]
   readonly kept: string[]
   readonly skipped: { path: string; reason: string }[]
+}
+
+async function stopAndRemove(path: string, backends: readonly IsolationBackend[] | undefined): Promise<void> {
+  const record: unknown = JSON.parse(await readFile(join(path, ".omo-isolation-backend.json"), "utf8"))
+  if (typeof record !== "object" || record === null || !("backend" in record) || !isBackendKind(record.backend)) {
+    throw new Error("invalid backend marker")
+  }
+  const backend = backends?.find((entry) => entry.kind === record.backend)
+  if (!backend) throw new Error(`No implementation for ${record.backend}`)
+  await backend.stop(join(path, "m"))
+  await rm(path, { recursive: true, force: true })
+}
+
+/**
+ * Remove one published clone whose owner the CALLER has proven finished. Only a clone still stamped with
+ * `id` on this host is touched: a path that is gone, retained aside or claimed by another task is left alone.
+ */
+export async function reclaimIsolation(
+  baseDir: string,
+  id: string,
+  backends: readonly IsolationBackend[],
+): Promise<void> {
+  if (!/^t[0-9a-f]{10}$/.test(basename(baseDir))) return
+  const owner = await readOwnerId(baseDir)
+  if (owner === undefined || owner.id !== id || owner.hostname !== hostname()) return
+  await stopAndRemove(baseDir, backends)
 }
 
 export async function sweepStaleIsolations(
@@ -47,18 +74,7 @@ export async function sweepStaleIsolations(
           result.kept.push(path)
           continue
         }
-        const record: unknown = JSON.parse(await readFile(join(path, ".omo-isolation-backend.json"), "utf8"))
-        if (typeof record !== "object" || record === null || !("backend" in record) || !isBackendKind(record.backend)) {
-          result.skipped.push({ path, reason: "invalid backend marker" })
-          continue
-        }
-        const backend = options.backends?.find((entry) => entry.kind === record.backend)
-        if (!backend) {
-          result.skipped.push({ path, reason: `No implementation for ${record.backend}` })
-          continue
-        }
-        await backend.stop(join(path, "m"))
-        await rm(path, { recursive: true, force: true })
+        await stopAndRemove(path, options.backends)
         result.reclaimed.push(path)
       } catch (error) {
         result.skipped.push({ path, reason: error instanceof Error ? error.message : String(error) })

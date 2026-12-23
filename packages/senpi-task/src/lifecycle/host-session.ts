@@ -115,7 +115,9 @@ export function createHostSessionProbe(ports: HostSessionProbePorts): HostSessio
     passes.set(socket, taken)
     return taken
   }
-  const report = async (hostSession: HostSessionIdentity): Promise<HostSessionLivenessReport> => {
+  const report = async (
+    hostSession: Pick<HostSessionIdentity, "socket" | "session_path">,
+  ): Promise<HostSessionLivenessReport> => {
     const taken = await snapshot(hostSession.socket)
     const liveness: HostSessionLiveness = !taken.listed
       ? taken.daemonAlive

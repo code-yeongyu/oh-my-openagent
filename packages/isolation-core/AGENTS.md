@@ -32,6 +32,8 @@ host, not a Bun-callable clone operation.
   before removal and never touches a clone whose resolved path is in `keep`
   (the caller's clones still owed to unfinished work). Without a matching backend implementation it reports a skip;
   without a daemon probe it keeps host-session children as unknown.
+- `reclaimIsolation(baseDir, id, backends)` removes one clone whose owner the caller has
+  proven finished. It skips a path that is not stamped for `id` on this host.
 - `retainIsolation(handle, reason)` transfers the tree to a retained path and
   invalidates the old handle paths. Manual removal requires stopping its recorded
   backend at `<retainedPath>/m` before recursively removing the retained directory.
