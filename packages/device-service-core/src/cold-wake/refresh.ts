@@ -1,6 +1,8 @@
-import { existsSync, readFileSync } from "node:fs"
+import { existsSync, readdirSync, readFileSync } from "node:fs"
 import { join, resolve } from "node:path"
 
+import { isSessionHostUnitFile } from "../instance-names.ts"
+import { DEVICE_SERVICE_STATE_DIR_ENV } from "../state-dir.ts"
 import { bootstrapJob, plistPath } from "./darwin.ts"
 import { type ColdWakeHost, type ColdWakeOutcome, failed, writeIfChanged } from "./host.ts"
 import { readInstalledSessionHostUnit } from "./installed-unit.ts"
@@ -8,15 +10,15 @@ import { unitDir } from "./linux.ts"
 import {
   ColdWakeUnitError,
   launchdSessionHostPlist,
-  SESSION_HOST_LAUNCHD_LABEL,
-  SESSION_HOST_SYSTEMD_UNIT,
+  SERVICE_API_URL_ENV,
   SessionHostLaunch,
   systemdSessionHostUnit,
 } from "./session-host-unit.ts"
 
 // An installed unit's omo-managed runtime: the compiled `~/.omo/binary-runtime/<version>/omo`, or the version-directory
 // layout's `~/.omo/omo-versions/<version>/...` launcher script its unit names behind the runtime that runs it (omo#14258).
-const INSTALLED_RUNTIME = /\/(?:binary-runtime|omo-versions)\/([^/]+)\//
+// Either separator: the runtime path is joined with this host's path module.
+const INSTALLED_RUNTIME = /[\\/](?:binary-runtime|omo-versions)[\\/]([^\\/]+)[\\/]/
 
 const installedRuntimeVersion = (argv: readonly string[]): string | undefined => {
   for (const arg of argv) {
@@ -28,21 +30,31 @@ const installedRuntimeVersion = (argv: readonly string[]): string | undefined =>
 
 const INSTALLED: ColdWakeOutcome = { kind: "installed", serviceRestarted: false }
 
+const unitFilesDir = (host: ColdWakeHost): string =>
+  host.platform === "darwin" ? join(host.home, "Library", "LaunchAgents") : unitDir(host.home)
+
 const sessionHostUnitPath = (host: ColdWakeHost): string =>
   host.platform === "darwin"
-    ? plistPath(host.home, SESSION_HOST_LAUNCHD_LABEL)
-    : join(unitDir(host.home), SESSION_HOST_SYSTEMD_UNIT)
+    ? plistPath(host.home, host.units.sessionHostLaunchdLabel)
+    : join(unitDir(host.home), host.units.sessionHostSystemdUnit)
 
 /**
- * The omo-managed runtime version the installed session host unit names, whatever agent dir it serves; undefined when
- * no unit is installed or none of its arguments names one. A runtime prune keeps it (#15264 review M1): a unit serving
- * another agent dir is never refreshed by this launch, so deleting its runtime would leave it naming a missing binary.
+ * The omo-managed runtime versions the installed session host units of every device service instance name (omo#16914),
+ * whatever agent dir each serves; empty when no unit is installed or none names one. A runtime prune keeps them (#15264
+ * review M1): a unit serving another agent dir or instance is never refreshed by this launch, so deleting its runtime
+ * would leave it naming a missing binary.
  */
-export function installedSessionHostRuntimeVersion(host: ColdWakeHost): string | undefined {
-  const path = sessionHostUnitPath(host)
-  if (!existsSync(path)) return undefined
-  const installed = readInstalledSessionHostUnit(readFileSync(path, "utf8"), host.platform === "darwin")
-  return installed === undefined ? undefined : installedRuntimeVersion(installed.argv)
+export function installedSessionHostRuntimeVersions(host: ColdWakeHost): readonly string[] {
+  const dir = unitFilesDir(host)
+  if (!existsSync(dir)) return []
+  const versions = new Set<string>()
+  for (const name of readdirSync(dir)) {
+    if (!isSessionHostUnitFile(host.platform, name)) continue
+    const installed = readInstalledSessionHostUnit(readFileSync(join(dir, name), "utf8"), host.platform === "darwin")
+    const version = installed === undefined ? undefined : installedRuntimeVersion(installed.argv)
+    if (version !== undefined) versions.add(version)
+  }
+  return [...versions]
 }
 
 /**
@@ -73,18 +85,22 @@ export async function refreshColdWake(
   if (agentDir === undefined || resolve(agentDir) !== resolve(options.agentDir)) return undefined
   let launch: SessionHostLaunch
   try {
-    const unitPath = installed.env.get("PATH")
     launch = SessionHostLaunch.from({
       omoBin: options.runtime,
       execPath: options.runtime,
       agentDir,
-      ...(unitPath === undefined ? {} : { path: unitPath }),
+      path: installed.env.get("PATH"),
+      stateDir: installed.env.get(DEVICE_SERVICE_STATE_DIR_ENV),
+      serviceApiUrl: installed.env.get(SERVICE_API_URL_ENV),
     })
   } catch (error) {
     if (error instanceof ColdWakeUnitError) return failed("unit", error.message)
     throw error
   }
-  if (!writeIfChanged(path, darwin ? launchdSessionHostPlist(launch) : systemdSessionHostUnit(launch))) return undefined
+  const text = darwin
+    ? launchdSessionHostPlist(launch, host.units.sessionHostLaunchdLabel)
+    : systemdSessionHostUnit(launch)
+  if (!writeIfChanged(path, text)) return undefined
   return darwin ? reloadDarwin(host, path) : reloadLinux(host)
 }
 
@@ -94,20 +110,21 @@ async function reloadLinux(host: ColdWakeHost): Promise<ColdWakeOutcome> {
   const systemctl = (...args: string[]) => host.run(["systemctl", "--user", ...args])
   const reloaded = await systemctl("daemon-reload")
   if (reloaded.exitCode !== 0) return failed("daemon_reload", reloaded.output)
-  const shown = await systemctl("show", SESSION_HOST_SYSTEMD_UNIT, "-p", "UnitFileState")
+  const unit = host.units.sessionHostSystemdUnit
+  const shown = await systemctl("show", unit, "-p", "UnitFileState")
   if (shown.exitCode !== 0) return failed("unit_show", shown.output)
   if (!/^UnitFileState=enabled$/m.test(shown.output)) return INSTALLED
-  const restarted = await systemctl("--no-block", "restart", SESSION_HOST_SYSTEMD_UNIT)
+  const restarted = await systemctl("--no-block", "restart", unit)
   return restarted.exitCode === 0 ? INSTALLED : failed("unit_restart", restarted.output)
 }
 
 // A job the user disabled keeps its new plist on disk and is neither loaded nor enabled.
 async function reloadDarwin(host: ColdWakeHost, plist: string): Promise<ColdWakeOutcome> {
   const domain = `gui/${host.uid}`
+  const label = host.units.sessionHostLaunchdLabel
   const disabled = await host.run(["launchctl", "print-disabled", domain])
-  if (new RegExp(`"${SESSION_HOST_LAUNCHD_LABEL.replaceAll(".", "\\.")}" => (disabled|true)`).test(disabled.output))
-    return INSTALLED
-  await host.run(["launchctl", "bootout", `${domain}/${SESSION_HOST_LAUNCHD_LABEL}`])
+  if (new RegExp(`"${label.replaceAll(".", "\\.")}" => (disabled|true)`).test(disabled.output)) return INSTALLED
+  await host.run(["launchctl", "bootout", `${domain}/${label}`])
   const loaded = await bootstrapJob(host, plist)
   return loaded.exitCode === 0 ? INSTALLED : failed("unit_load", loaded.output)
 }

@@ -1,4 +1,7 @@
-export function scheduleDeferredStartupCheck(runCheck: () => void): void {
-  const timeout = setTimeout(runCheck, 5000)
+export function scheduleDeferredStartupCheck(runCheck: () => void, delayMs: number = 5000): () => void {
+  const timeout = setTimeout(runCheck, delayMs)
   timeout.unref?.()
+  return () => {
+    clearTimeout(timeout)
+  }
 }

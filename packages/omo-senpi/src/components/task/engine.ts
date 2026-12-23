@@ -11,6 +11,7 @@ import {
   createTaskRecordStore,
   readSessionAncestry,
   readSettingsDefaultRoute,
+  refreshableModelCatalog,
   resolveMemberExtensionEntryPath,
   TASK_CHILD_EXTENSION_EVENT,
   type AgentDefinition,
@@ -231,7 +232,7 @@ export function composeTaskEngine(deps: ComposeTaskEngineDeps): TaskEngine {
   // Without it every `isolated: true` spawn is refused as `isolation_unavailable`.
   const isolation = createIsolationRuntime()
   const getOmoConfig = deps.getOmoConfig ?? (() => deps.omoConfig)
-  const { host, lifecycle, resolveInheritedExtensions, runnerContext } = composeEngineHostWiring({
+  const { host, lifecycle, destruction, resolveInheritedExtensions, runnerContext } = composeEngineHostWiring({
     pi: deps.pi,
     getOmoConfig,
     allowedProviders: deps.allowedProviders ?? (() => getOmoConfig().task?.allowedProviders),
@@ -299,6 +300,7 @@ export function composeTaskEngine(deps: ComposeTaskEngineDeps): TaskEngine {
         event,
       }),
     store: storeChain.store,
+    modelCatalog: () => refreshableModelCatalog(runtime.modelRegistry()),
     isolation,
     runners: { "in-process": factories.inProcess(runnerContext), process: factories.process(runnerContext) },
     kernelToolBindings,
@@ -312,11 +314,7 @@ export function composeTaskEngine(deps: ComposeTaskEngineDeps): TaskEngine {
     // A process child continues the trace of the parent turn that delegated it (telemetry todo 41).
     traceparentFor: readTurnTraceparent,
     cwd: deps.cwd,
-    destruction: {
-      destroyResidentTask: (taskId, cause) => lifecycle.destroyResidentTask(taskId, cause),
-      parkTerminalResident: (taskId) => lifecycle.parkTerminalResident(taskId),
-      ...(lifecycle.hostSessionCancel === undefined ? {} : { hostSessionCancel: lifecycle.hostSessionCancel }),
-    },
+    destruction,
     admit: (parentSessionId) => admitAdapter(lifecycle, parentSessionId),
     trustedRespawnLaunch: createTeamMemberRespawnLaunchResolver({
       stateDir,

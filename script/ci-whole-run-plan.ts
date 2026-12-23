@@ -18,7 +18,7 @@
 import { $ } from "bun"
 
 import type { CiMode } from "./ci-fast-path.mjs"
-import { trustedRunner } from "./ci-trusted-runner"
+import { releaseRunner } from "./ci-trusted-runner"
 import { classifyPullRequest } from "./ci-whole-run-mode"
 import { ciModeOutputs, evaluateIf, type LegScope, type Matrix, substitute } from "./ci-workflow-expressions"
 
@@ -60,6 +60,11 @@ const NOT_REPLAYED = new Map(
     "save-shard-timings": "merges timing artifacts uploaded by other jobs",
     "lazycodex-published-smoke": "tests the already published npm package, not this commit",
     "draft-release": "runs only for a release",
+    "web-doc-tests":
+      "runs only for a web-only pull request, which a whole run (runHeavy) never is; the test shards run those root tests",
+    "web-doc-guard": "diffs against the pull request's base sha and gates its steps on a step output (#16739)",
+    "generated-artifacts":
+      "regenerates every generated artifact in the checkout and fails on its git diff (#16952); a whole run builds those artifacts itself, so a replay proves nothing the shards do not",
   }),
 )
 
@@ -101,7 +106,7 @@ function legsOf(job: string, jobDef: Job, ciModeOutputs: ReadonlyMap<string, str
   }))
 }
 
-const TRUSTED_LINUX_RUNNERS = new Set([trustedRunner("small"), trustedRunner("medium"), trustedRunner("large")])
+const TRUSTED_LINUX_RUNNERS = new Set([releaseRunner("small"), releaseRunner("medium"), releaseRunner("large")])
 
 function isLinuxLeg(leg: Leg): boolean {
   if (Object.hasOwn(leg.scope.matrix, "os")) return /^ubuntu/.test(leg.scope.matrix.os ?? "")

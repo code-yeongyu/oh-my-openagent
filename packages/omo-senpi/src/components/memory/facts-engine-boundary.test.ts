@@ -14,8 +14,7 @@ import {
 import { composeOmoSenpiExtension } from "../../extension/compose"
 import { createMemoryBinding } from "./binding"
 import { createMemoryIdentityContext } from "./context"
-import { FactsExtractorRunner } from "./facts-runner"
-import { enqueue, fixture } from "./facts-runner.test-support"
+import { enqueue, fixture, FactsExtractorRunner } from "./facts-runner.test-support"
 import { componentContext, memorySettings } from "./memory.test-support"
 import { createMemoryWiring } from "./wiring"
 import type { MemorySessionStateLike } from "./wiring-types"
@@ -83,10 +82,13 @@ async function engineFixture(
   })
   const activeClosers = new Set<() => Promise<void>>()
   onTestFinished(async () => {
-    releaseExtraction.resolve()
-    for (const close of [...activeClosers]) await close()
-    server.stop(true)
-    await cleanup()
+    try {
+      releaseExtraction.resolve()
+      for (const close of [...activeClosers]) await close()
+    } finally {
+      server.stop(true)
+      await cleanup()
+    }
   })
   const modelRuntime = ModelRuntime.createSync({ modelsPath: null })
   const registry = new ModelRegistry(modelRuntime)

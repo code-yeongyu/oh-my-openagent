@@ -1,7 +1,7 @@
 // /memory — committed memory tree and file viewer.
 //
 // Default view is the committed HEAD content; working-tree changes render in a
-// visually separate section (ultrabrain sec9). Output is read-only and never
+// visually separate section. Output is read-only and never
 // enters model context.
 
 import {

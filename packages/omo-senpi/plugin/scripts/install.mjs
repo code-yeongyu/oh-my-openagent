@@ -12,9 +12,15 @@ import { existsSync as existsSync2 } from "node:fs";
 
 // packages/utils/src/home-directory.ts
 import { homedir } from "node:os";
+import * as nodePath from "node:path";
 function userHomeDir(env = process.env, platform = process.platform) {
   const fromEnv = platform === "win32" ? env["USERPROFILE"] : env["HOME"];
   return fromEnv ? fromEnv : homedir();
+}
+var OMO_HOME_ENV = "OMO_HOME";
+function omoHomeDir(env = process.env, home = userHomeDir(env), paths = nodePath) {
+  const configured = env[OMO_HOME_ENV]?.trim();
+  return configured ? paths.resolve(configured) : paths.join(home, ".omo");
 }
 
 // packages/omo-senpi/src/install/install-senpi.ts
@@ -34,7 +40,7 @@ function resolveAgentHome(options) {
     if (configured)
       return resolve(configured);
   }
-  const brandedHome = join(homeDir, ".omo");
+  const brandedHome = omoHomeDir(env, homeDir);
   const canonical = join(brandedHome, "agent");
   if (exists(join(canonical, AGENT_HOME_SENTINEL)))
     return canonical;
@@ -140,8 +146,26 @@ function renderLocalLauncher(options) {
   return `${LAUNCHER_HEADER}import { spawn } from "node:child_process"
 import { existsSync } from "node:fs"
 import { homedir } from "node:os"
-import { join } from "node:path"
+import { join, resolve } from "node:path"
 import { pathToFileURL } from "node:url"
+
+// This file can outlive the checkout. Mirror applyOmoHomeFlag in omo-native/bin/lib/agent-dir.js before dispatch.
+const flag = "--omo-home"
+for (let index = 2; index < process.argv.length && process.argv[index] !== "--";) {
+  const arg = process.argv[index]
+  const inline = arg.startsWith(flag + "=")
+  if (arg !== flag && !inline) {
+    index++
+    continue
+  }
+  const value = inline ? arg.slice(flag.length + 1) : process.argv[index + 1]
+  if (!value?.trim() || (!inline && value.startsWith("-"))) {
+    console.error("omo: --omo-home needs a directory: --omo-home <dir> or --omo-home=<dir>")
+    process.exit(2)
+  }
+  process.env.OMO_HOME = resolve(value)
+  process.argv.splice(index, inline ? 1 : 2)
+}
 
 const brand = ${JSON.stringify(brand)}
 const cli = process.env.OMO_SENPI_CLI_PATH ?? ${JSON.stringify(options.senpiCliPath)}
@@ -159,8 +183,10 @@ try {
 }
 // The same directory the published launcher pins, so a local install shares one state location
 // with the published one and with anything either of them spawns.
-const agentDir = process.env.OMO_CODING_AGENT_DIR ?? process.env.SENPI_CODING_AGENT_DIR
-  ?? process.env.PI_CODING_AGENT_DIR ?? join(homedir(), ".omo", "agent")
+const pin = ${JSON.stringify(AGENT_DIR_ENV_NAMES)}.map(name => process.env[name]?.trim()).find(Boolean)
+const home = process.env.HOME || process.env.USERPROFILE || homedir()
+const agentDir = pin ? resolve(pin)
+  : join(process.env.OMO_HOME?.trim() ? resolve(process.env.OMO_HOME.trim()) : join(home, ".omo"), "agent")
 const env = {
   ...process.env,
   // The plugin this launcher prepends with --extension is the engine's own, never a user flag (#14465).
@@ -320,7 +346,7 @@ var SDK_RUNTIME_FILES = [
     lazy: true,
     ceiling: 456347,
     staticSet: "omo-sdk-sign-in-static-modules.json",
-    packages: ["typebox", "zod"]
+    packages: ["zod"]
   }
 ];
 var runtimeArtifactPaths = (table = SDK_RUNTIME_FILES) => table.map((row) => join3(...row.output.split("/")));

@@ -85,14 +85,19 @@ export type ControlSession = {
   readonly notify?: (text: string) => void
 }
 
-export function controlSessionOf(eventCtx: unknown): ControlSession | undefined {
+export function controlSessionOf(eventCtx: unknown, hostSocket: string | undefined): ControlSession | undefined {
   if (typeof eventCtx !== "object" || eventCtx === null) return undefined
   const context = eventCtx as {
+    readonly mode?: unknown
     readonly sessionManager?: unknown
     readonly isIdle?: unknown
     readonly ui?: unknown
     readonly cwd?: unknown
   }
+  // Senpi installs no endpoint in print/JSON mode. Its RPC registrar needs the host's public socket.
+  // Deciding here keeps their unused sessions in memory without delaying a reachable session's first wake.
+  if (context.mode === "print" || context.mode === "json" || (context.mode === "rpc" && hostSocket === undefined))
+    return undefined
   const manager = context.sessionManager as
     { readonly getSessionId?: unknown; readonly getSessionFile?: unknown } | undefined
   if (typeof manager?.getSessionId !== "function") return undefined
@@ -269,10 +274,12 @@ export function createControlEndpointRegistrant(options: ControlEndpointRegistra
         : { reserveTurnsThrough: control.reserveTurnsThrough, restoreTurnEpoch: control.restoreTurnEpoch }),
     }
     const gate = store
+    const incarnation = randomUUID()
     const drain = createInboxDrain({
       store,
       runtime,
       durableId: session.durableId,
+      incarnation,
       sessionPath: session.sessionPath,
       log,
       // A3.1.5: while a carrier is opening this session under a live lease, the session's own drain admits nothing.
@@ -311,7 +318,6 @@ export function createControlEndpointRegistrant(options: ControlEndpointRegistra
         log(`thread gateway: the control endpoint for ${session.durableId} failed to register: ${reply.reason}`)
       return reply
     }
-    const incarnation = randomUUID()
     try {
       await store.registerIncarnation({
         durable_id: session.durableId,

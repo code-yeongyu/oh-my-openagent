@@ -1,6 +1,6 @@
 import { createHash } from "node:crypto"
 import { realpathSync } from "node:fs"
-import { readdir, readFile } from "node:fs/promises"
+import { lstat, readdir, readFile } from "node:fs/promises"
 import { basename, dirname, join } from "node:path"
 
 /**
@@ -147,7 +147,32 @@ export async function claimedSessionPaths(dir: string): Promise<readonly string[
   return paths
 }
 
-/** Every endpoint directory under `agentDir`, sorted by directory name; `[]` before layout 2. */
+// A terminal gets a fresh socket per instance. Only a missing POSIX socket AND a
+// confirmed dead owner retire it from discovery. Disk cleanup belongs to the engine's
+// locked GC: its last session record can still be needed after an unclean exit.
+async function deadTerminal(entry: RegistryEndpoint): Promise<boolean> {
+  if (process.platform === "win32" || entry.endpoint_kind !== "tui" || !entry.socket) return false
+  try {
+    await lstat(entry.socket)
+    return false
+  } catch (error) {
+    if (!(error instanceof Error && "code" in error && error.code === "ENOENT")) return false
+  }
+  const instance = (await readRecord(join(entry.dir, "host.pid")))?.instance_id
+  if (typeof instance !== "string" || !/^[a-zA-Z0-9_-]+$/.test(instance)) return false
+  const owner = await readRecord(join(entry.dir, "generations", instance, "host.pid"))
+  if (owner?.instance_id !== instance || owner.socket !== entry.socket) return false
+  const pid = owner.pid
+  if (typeof pid !== "number" || !Number.isInteger(pid) || pid <= 0 || pid > 2_147_483_647) return false
+  try {
+    process.kill(pid, 0)
+    return false
+  } catch (error) {
+    return error instanceof Error && "code" in error && error.code === "ESRCH"
+  }
+}
+
+/** Probe candidates under `agentDir`, sorted by directory name; `[]` before layout 2. */
 export async function listRegistryEndpoints(agentDir: string): Promise<readonly RegistryEndpoint[]> {
   const flatDir = join(agentDir, "rpc-host-daemon")
   const marker = await readRecord(join(flatDir, "layout.json"))
@@ -157,7 +182,9 @@ export async function listRegistryEndpoints(agentDir: string): Promise<readonly 
     .filter((entry) => entry.isDirectory() && ENDPOINT_DIRECTORY_NAME.test(entry.name))
     .map((entry) => join(flatDir, entry.name))
     .sort()
-  return await Promise.all(dirs.map((dir) => identify(dir)))
+  const entriesByDir = await Promise.all(dirs.map(identify))
+  const dead = await Promise.all(entriesByDir.map(deadTerminal))
+  return entriesByDir.filter((_, index) => !dead[index])
 }
 
 /**

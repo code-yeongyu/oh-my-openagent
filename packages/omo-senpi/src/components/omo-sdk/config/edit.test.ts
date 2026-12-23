@@ -42,7 +42,7 @@ const USER_JSONC = `// the user's omo config
   "categories": {
     // the quick lane
     "quick": { "model": "${OPUS_55}", "variant": "low", },
-    "writing": {
+    "visual-engineering": {
       "model": "${OPUS_55}", /* kept */
     },
   },
@@ -324,7 +324,10 @@ describe("config.revert", () => {
     const path = join(sandbox.project, ".omo", "omo.jsonc")
 
     const { receipt } = valueOf(
-      await config.edit({ file: "omo_project", edits: [{ path: "categories.writing.model", value: OPUS_55 }] }),
+      await config.edit({
+        file: "omo_project",
+        edits: [{ path: "categories.visual-engineering.model", value: OPUS_55 }],
+      }),
     )
     expect(receipt.created).toBe(true)
     expect(receipt.before_sha256).toBe(EMPTY_SHA256)
@@ -339,7 +342,10 @@ describe("config.revert", () => {
     const path = sandbox.userConfig(USER_JSONC)
     const config = sandbox.config()
     const { receipt } = valueOf(
-      await config.edit({ file: "omo_user", edits: [{ path: "categories.writing.model", value: GPT_55 }] }),
+      await config.edit({
+        file: "omo_user",
+        edits: [{ path: "categories.visual-engineering.model", value: GPT_55 }],
+      }),
     )
 
     expect(valueOf(await config.revert({ receipt }))).toEqual({ reverted: true, sha256: receipt.before_sha256 })

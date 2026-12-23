@@ -1,7 +1,8 @@
-import { mkdir, readFile } from "node:fs/promises"
+import { mkdir, readFile, rm } from "node:fs/promises"
 import { dirname } from "node:path"
 import { ensureAgentConfig, removeStaleManagedAgentBlocks } from "./codex-config-agents"
 import { writeFileAtomic } from "./codex-config-atomic-write"
+import { planLibrarianRetirement } from "./retired-managed-agent-purge"
 import { ensureFeatureEnabled, removeFeature } from "./codex-config-features"
 import {
   ensureMarketplaceBlock,
@@ -51,10 +52,8 @@ export async function updateCodexConfig(input: {
   }
   config = removeStaleMarketplacePluginBlocks(config, input.marketplaceName, pluginSet)
   config = removeStaleMarketplaceHookStateBlocks(config, input.marketplaceName, pluginSet)
-  config = removeStaleManagedAgentBlocks(
-    config,
-    new Set((input.agentConfigs ?? []).map((agentConfig) => agentConfig.name)),
-  )
+  const roles = new Set((input.agentConfigs ?? []).map((agentConfig) => agentConfig.name))
+  config = removeStaleManagedAgentBlocks(config, roles)
   config = ensureFeatureEnabled(config, "plugins")
   config = ensureFeatureEnabled(config, "plugin_hooks")
   // Codex enables multi_agent by default (0.118+; omo already needs 0.130+ for plugin_hooks) and now deprecates
@@ -84,7 +83,12 @@ export async function updateCodexConfig(input: {
     config = ensureAgentConfig(config, agentConfig)
   }
 
-  await writeFileAtomic(input.configPath, `${config.trimEnd()}\n`)
+  const retirement =
+    input.marketplaceName === "sisyphuslabs" && pluginSet.has("omo") && roles.has("explorer") && !roles.has("librarian")
+      ? await planLibrarianRetirement(config, dirname(input.configPath))
+      : undefined
+  await writeFileAtomic(input.configPath, `${(retirement?.config ?? config).trimEnd()}\n`)
+  if (retirement?.removeAfterWrite) await rm(retirement.removeAfterWrite, { force: true })
 }
 
 function isMissingFileError(error: unknown): boolean {

@@ -30,7 +30,7 @@ pub struct BusyMark {
 }
 
 /// The user presses the stop chord at fake-clock time `t_ms` after backend creation. The press
-/// fires when the fake's observer wait moves the clock past it (a settle or busy wait).
+/// fires when an observer or backend clock wait reaches it.
 #[derive(Debug, Clone, PartialEq, Eq, Deserialize)]
 #[serde(deny_unknown_fields)]
 pub struct StopPress {

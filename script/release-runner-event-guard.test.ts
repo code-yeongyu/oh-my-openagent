@@ -82,10 +82,8 @@ describe("dedicated release runners (#16569)", () => {
     expect(canRequestOidc(platform, platform.jobs.publish)).toBe(true)
   })
 
-  test("#then only the release build and production Cloudflare jobs ask for them", () => {
+  test("#then only the release build and signing canary jobs ask for them", () => {
     expect(dedicated.map(({ file, job }) => `${file}/${job}`).sort()).toEqual([
-      "get-worker-deploy.yml/build",
-      "get-worker-deploy.yml/smoke",
       "macos-signing-canary.yml/verify-macos",
       "publish-platform.yml/build",
       "publish-platform.yml/build-darwin",
@@ -93,9 +91,6 @@ describe("dedicated release runners (#16569)", () => {
       "publish-platform.yml/darwin-smoke",
       "publish-platform.yml/desktop-engine-darwin",
       "publish-platform.yml/instabox-start-watch",
-      "refresh-model-capabilities.yml/refresh",
-      "web-deploy.yml/build",
-      "web-deploy.yml/verify",
     ])
   })
 
@@ -143,9 +138,10 @@ describe("dedicated release runners (#16569)", () => {
     if (!("workflow_run" in triggers(publish.on))) return
     for (const [name, job] of Object.entries(publish.jobs)) {
       const needs = job.needs === undefined ? [] : typeof job.needs === "string" ? [job.needs] : job.needs
-      if (name === "beta-from-green-dev") {
+      if (name === "beta-pick" || name === "beta-from-green-dev") {
         expect(asksForDedicated(job)).toBe(false)
-        expect(job.if ?? "").toContain("github.event.workflow_run.event == 'push'")
+        if (name === "beta-pick") expect(job.if ?? "").toContain("github.event.workflow_run.event == 'push'")
+        else expect(needs).toEqual(["beta-pick"])
         continue
       }
       if (needs.length === 0)

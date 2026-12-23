@@ -67,7 +67,7 @@ export async function runTaskCancel(
     case "cancel_pending":
       return toolResult(
         withDroppedSteeringNotice(
-          `Cancel requested for ${outcome.task_id}, but the child is unreachable: its connection to the task host dropped. It is stopped on its host before it runs anything else once reachable, or ends when the connection does not come back; its lane is released then. task_output shows the pending cancel.`,
+          `Cancel requested for ${outcome.task_id}, but the task host has not confirmed that the child stopped. The child may still be running. Check task_output for the pending cancel or retry task_cancel.`,
           outcome.undelivered_messages ?? 0,
         ),
         {

@@ -1,5 +1,5 @@
 {
-  "workflowSha256": "1c4434d0f924f8d60c025468faa5359aff146d231da8f559f4e5af94d3cdf71d",
+  "workflowSha256": "7917117384ed4cd9e6c7f065f1ca86d0318ec69de709ed1e9dd97bbdc27eb368",
   "jobs": {
     "Lint ratchet": [
       "Run actions/checkout@v7",
@@ -13,6 +13,9 @@
     "ci-mode": [
       "Run actions/checkout@v7",
       "Classify CI mode",
+      "Restore the InstaBox macOS spend ledger",
+      "Check the InstaBox macOS spend cap",
+      "Save the InstaBox macOS spend ledger",
       "Select shard timing snapshot",
       "Report-only temp-leak list only shrinks",
       "Write job summary"
@@ -145,6 +148,8 @@
       "Run oven-sh/setup-bun@0c5077e51419868618aeaa5fe8019c62421857d6",
       "Download root shard records",
       "Verify root shard coverage",
+      "Root tests that read docs and web files passed",
+      "Changed root tests outside the web-only selection read no docs or web files",
       "Write job summary"
     ],
     "test (ubuntu-latest, 2/2)": [
@@ -153,11 +158,13 @@
       "Run oven-sh/setup-bun@0c5077e51419868618aeaa5fe8019c62421857d6",
       "Download root shard records",
       "Verify root shard coverage",
+      "Root tests that read docs and web files passed",
+      "Changed root tests outside the web-only selection read no docs or web files",
       "Write job summary"
     ],
     "macos-start-watchdog": [
       "Run actions/checkout@v7",
-      "Cancel the run if an InstaBox macOS leg does not start",
+      "Cancel the run if a macOS leg does not start",
       "Write job summary"
     ],
     "macos-combined-1": [
@@ -166,6 +173,7 @@
       "Run oven-sh/setup-bun@0c5077e51419868618aeaa5fe8019c62421857d6",
       "Run actions/cache@v6",
       "Install dependencies",
+      "Run real keychain helper upgrade boundary",
       "Run vendored lsp-daemon tests",
       "Run root test shard 1 memory-core sync",
       "Run root test shard 2 light",
@@ -265,6 +273,26 @@
       "Dead-code check (knip)",
       "Write job summary"
     ],
+    "web-doc-tests": [
+      "Run actions/checkout@v7",
+      "Run actions/setup-node@v7",
+      "Run oven-sh/setup-bun@0c5077e51419868618aeaa5fe8019c62421857d6",
+      "Run actions/cache@v6",
+      "Install dependencies",
+      "Remove stale self-package test copies",
+      "Run the root tests that read docs and web files",
+      "Write job summary"
+    ],
+    "web-doc-guard": [
+      "Run actions/checkout@v7",
+      "Run actions/setup-node@v7",
+      "Run oven-sh/setup-bun@0c5077e51419868618aeaa5fe8019c62421857d6",
+      "List changed root tests outside the web-only selection",
+      "Run actions/cache@v6",
+      "Install dependencies",
+      "Run them with and without docs and web files",
+      "Write job summary"
+    ],
     "codex-compatibility (ubuntu-latest, full)": [
       "Run actions/checkout@v7",
       "Run actions/setup-node@v7",
@@ -347,6 +375,15 @@
       "Run actions/cache@v6",
       "Install dependencies",
       "Verify committed Senpi plugin bundle is current",
+      "Write job summary"
+    ],
+    "generated-artifacts": [
+      "Run actions/checkout@v7",
+      "Run actions/setup-node@v7",
+      "Run oven-sh/setup-bun@0c5077e51419868618aeaa5fe8019c62421857d6",
+      "Run actions/cache@v6",
+      "Install dependencies",
+      "Regenerate every generated artifact and fail on any diff",
       "Write job summary"
     ],
     "senpi-eq": [
@@ -493,6 +530,15 @@
       "reason": "Compares against a pull request base; push runs have none."
     },
     {
+      "job": "ci-mode",
+      "steps": [
+        "Restore the InstaBox macOS spend ledger",
+        "Check the InstaBox macOS spend cap",
+        "Save the InstaBox macOS spend ledger"
+      ],
+      "reason": "Run only while vars.OMO_MACOS_RUNNER is instabox-macos (first attempt); with the hosted macOS runner selected, push runs skip them."
+    },
+    {
       "job": "codex-compatibility (ubuntu-latest, full)",
       "steps": [
         "Build Codex platform smoke prerequisites",
@@ -632,6 +678,30 @@
     {
       "job": "macos-start-watchdog",
       "reason": "Watches InstaBox macOS legs only when OMO_MACOS_RUNNER switches them for a pull request or dev push; a release's own CI keeps its own rule."
+    },
+    {
+      "job": "web-doc-tests",
+      "reason": "Runs only for a web-only pull request (#16739); push runs never select it."
+    },
+    {
+      "job": "web-doc-guard",
+      "reason": "Diffs a pull request's changed root tests against its base (#16739); push runs have none."
+    },
+    {
+      "job": "test (ubuntu-latest, 1/2)",
+      "steps": [
+        "Root tests that read docs and web files passed",
+        "Changed root tests outside the web-only selection read no docs or web files"
+      ],
+      "reason": "These steps report web-doc-tests and web-doc-guard, which run only for pull requests (#16739)."
+    },
+    {
+      "job": "test (ubuntu-latest, 2/2)",
+      "steps": [
+        "Root tests that read docs and web files passed",
+        "Changed root tests outside the web-only selection read no docs or web files"
+      ],
+      "reason": "These steps report web-doc-tests and web-doc-guard, which run only for pull requests (#16739)."
     }
   ],
   "platformAdvisory": {

@@ -361,7 +361,7 @@ export function createPluginModule(overrides: Partial<PluginModuleDeps> = {}): P
 
       "experimental.session.compacting": createSessionCompactingHandler(hooks),
 
-      "experimental.compaction.autocontinue": createCompactionAutocontinueHandler(hooks, { client: input.client }),
+      "experimental.compaction.autocontinue": createCompactionAutocontinueHandler(hooks),
 
       dispose: async (): Promise<void> => {
         runtimeSkillSource?.stop()

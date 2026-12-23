@@ -1,7 +1,7 @@
 export const OMO_CONFIG = {
   categories: {
-    ultrabrain: {
-      description: "Local mock ultrabrain category for TUI QA.",
+    "unspecified-high": {
+      description: "Local mock unspecified-high category for TUI QA.",
       model: "omo-mock/mock-1",
       reasoningEffort: "xhigh",
     },
@@ -17,7 +17,7 @@ export const SCENARIOS = {
         type: "tool_call",
         name: "task",
         arguments: {
-          category: "ultrabrain",
+          category: "unspecified-high",
           prompt:
             "Inspect the isolated Senpi task lifecycle, report the initial result clearly, and remain ready for a continuation that verifies resident-session revival.",
           run_in_background: true,
@@ -110,7 +110,7 @@ export const SCENARIOS = {
         type: "tool_call",
         name: "task",
         arguments: {
-          category: "ultrabrain",
+          category: "unspecified-high",
           prompt:
             "Run a long built-in bash command for active-task TUI visual proof, then wait for completion without summarizing early.",
           run_in_background: true,
@@ -124,20 +124,24 @@ export const SCENARIOS = {
     childSteps: [
       {
         type: "tool_call",
-        name: "bash",
-        arguments: { command: "pwd" },
+        name: "eval",
+        arguments: { language: "js", summary: "print working directory", code: "return process.cwd()" },
         usage: { input: 4_000, output: 80, cacheRead: 0, cacheWrite: 1_000, totalTokens: 5_080, cost: 0.006 },
       },
       {
         type: "tool_call",
-        name: "bash",
-        arguments: { command: "sleep 30" },
+        name: "eval",
+        arguments: {
+          language: "js",
+          summary: "hold active child for visual capture",
+          code: 'await new Promise((resolve) => setTimeout(resolve, 30_000)); return "done"',
+        },
         usage: { input: 1_200, output: 240, cacheRead: 6_800, cacheWrite: 400, totalTokens: 8_640, cost: 0.0421 },
       },
     ],
   },
   // Separate from `team`, which only renders a custom peer-message envelope and spawns no member.
-  // This one creates a REAL team whose process-mode member parks in a long bash tool call, so the
+  // This one creates a REAL team whose process-mode member parks in a long eval tool call, so the
   // live widget row for an RPC-backed member can be captured with non-zero cost/cache stats.
   "team-active": {
     prompt:
@@ -153,9 +157,9 @@ export const SCENARIOS = {
               {
                 name: "active-member",
                 kind: "category",
-                category: "ultrabrain",
+                category: "unspecified-high",
                 prompt:
-                  "You are team member 'active-member'. Run the long built-in bash command for active-member TUI visual proof and stay in it; do not summarize early.",
+                  "You are team member 'active-member'. Run the long eval step for active-member TUI visual proof and stay in it; do not summarize early.",
               },
             ],
           },
@@ -166,14 +170,18 @@ export const SCENARIOS = {
     childSteps: [
       {
         type: "tool_call",
-        name: "bash",
-        arguments: { command: "pwd" },
+        name: "eval",
+        arguments: { language: "js", summary: "print working directory", code: "return process.cwd()" },
         usage: { input: 3_000, output: 60, cacheRead: 0, cacheWrite: 1_000, totalTokens: 4_060, cost: 0.004 },
       },
       {
         type: "tool_call",
-        name: "bash",
-        arguments: { command: "sleep 30" },
+        name: "eval",
+        arguments: {
+          language: "js",
+          summary: "hold active team member for visual capture",
+          code: 'await new Promise((resolve) => setTimeout(resolve, 30_000)); return "done"',
+        },
         usage: {
           input: 900,
           output: 180,

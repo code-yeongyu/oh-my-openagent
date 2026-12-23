@@ -131,6 +131,8 @@ export {
 } from "./progress"
 export { createMinimalSenpiResourceLoader } from "./senpi/minimal-resource-loader"
 export type { MinimalSenpiResourceLoaderOptions } from "./senpi/minimal-resource-loader"
+export { recheckAfterCatalogRefresh, refreshableModelCatalog } from "./senpi/catalog-refresh"
+export type { CatalogRecheckInput, RefreshableModelCatalog } from "./senpi/catalog-refresh"
 export { readSettingsDefaultRoute, resolveExplicitTaskPin, splitModelDecorators } from "./senpi/explicit-pin"
 export type {
   ExplicitPinFailure,
@@ -173,6 +175,7 @@ export {
   resolveAvailableCategoryNames,
   resolveCategory,
 } from "./category"
+export { childModelScope, type ChildScopedModel } from "./child-model-scope"
 export { withoutExcludedFallbacks, withoutExcludedSelectors } from "./manager/exclude-fallbacks"
 export { withinAllowedProviders, withoutExcludedModels } from "./model-exclusion"
 export {
@@ -287,7 +290,6 @@ export {
   terminateRpcChild,
 } from "./runners"
 export { resolveInheritedExtensionList, selectPackageExtensionPaths } from "./runners/rpc/parent-extensions"
-export { createHostGenerationView } from "./runners/rpc-host/generation-view"
 export type { InheritedExtensions } from "./runners/rpc/parent-extensions"
 export type {
   ChildEventListener,
@@ -461,6 +463,7 @@ export type {
 } from "./completion"
 export {
   AgentLimitReached,
+  composeHostTaskLifecycle,
   createTaskLifecycle,
   getLifecycleDetachedRevivalRollback,
   getLifecycleReattachPorts,
@@ -475,6 +478,8 @@ export type {
   DestroyCause,
   DetachedRevivalRollbackResult,
   HostEndpointPort,
+  HostTaskLifecycleComposition,
+  HostTaskLifecycleCompositionInput,
   LifecycleDeps,
   LifecycleReattachPorts,
   ProcessSignaller,

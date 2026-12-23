@@ -1,5 +1,6 @@
 import { afterEach, describe, expect, test } from "bun:test"
 import { existsSync, unlinkSync } from "node:fs"
+import type { Worker } from "node:worker_threads"
 
 import { gatewayDatabasePath } from "./paths"
 import type { GatewayStore } from "./store"
@@ -89,6 +90,70 @@ describe.skipIf(process.platform === "win32")("a foreign SQLite client beside a 
 
     expect(await foreignClient(db, "SELECT 1", "SELECT id FROM alpha_items ORDER BY id")).toBe(
       JSON.stringify([{ id: 1 }, { id: 2 }]),
+    )
+  })
+
+  // #14330: concurrent callers hitting a lost WAL must not race each other into
+  // "the gateway store is closed", "the gateway store worker exited (1)", or a replacement
+  // worker opened before the lost worker has finished closing its stale -shm mapping.
+  test("#given a live store whose -wal and -shm were removed #when concurrent calls race the recovery #then every call succeeds on one replacement worker opened only after the lost worker exited", async () => {
+    const h = (harness = createGatewayHarness())
+    const db = gatewayDatabasePath(h.agentDir)
+    const workers: Worker[] = []
+    const exited = new Set<Worker>()
+    let replacementStartedAfterExit: boolean | undefined
+    let duringClose: Promise<string> | undefined
+    let store!: GatewayStore
+    store = h.store({
+      _test: {
+        onWorkerStarted: (worker) => {
+          workers.push(worker)
+          if (workers.length === 1) {
+            const originalPost = worker.postMessage.bind(worker)
+            worker.postMessage = ((message: unknown, ...rest: unknown[]) => {
+              if (
+                duringClose === undefined &&
+                typeof message === "object" &&
+                message !== null &&
+                "op" in message &&
+                message.op === "close"
+              ) {
+                duringClose = store.journalMode()
+              }
+              return (originalPost as (...args: unknown[]) => void)(message, ...rest)
+            }) as Worker["postMessage"]
+          }
+          if (workers.length === 2) {
+            const first = workers[0]
+            replacementStartedAfterExit = first !== undefined && exited.has(first)
+          }
+          worker.once("exit", () => {
+            exited.add(worker)
+          })
+        },
+      },
+    })
+    expect(await store.registerStoreExtension(alpha)).toEqual({ kind: "ok", value: { version: 1 } })
+    await put(store, 1, "before")
+    await foreignClient(db, "PRAGMA wal_checkpoint(TRUNCATE)")
+    unlinkSync(`${db}-wal`)
+    unlinkSync(`${db}-shm`)
+
+    const results = await Promise.all([
+      put(store, 2, "c2"),
+      put(store, 3, "c3"),
+      store.journalMode(),
+      store.stats(),
+      put(store, 4, "c4"),
+      store.stats(),
+    ])
+    expect(duringClose).toBeDefined()
+    expect(await duringClose).toBe("wal")
+    expect(results[2]).toBe("wal")
+    expect(workers.length).toBe(2)
+    expect(replacementStartedAfterExit).toBe(true)
+    expect(await foreignClient(db, "SELECT 1", "SELECT id FROM alpha_items ORDER BY id")).toBe(
+      JSON.stringify([{ id: 1 }, { id: 2 }, { id: 3 }, { id: 4 }]),
     )
   })
 })

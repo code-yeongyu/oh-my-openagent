@@ -5,8 +5,7 @@ import { GitMemoryRepo, buildDefaultSeedFiles } from "@oh-my-opencode/memory-cor
 import { ModelRegistry, ModelRuntime } from "../../senpi-test-runtime"
 import { createMemoryBinding } from "./binding"
 import { createMemoryIdentityContext } from "./context"
-import { FactsExtractorRunner } from "./facts-runner"
-import { enqueue, fixture } from "./facts-runner.test-support"
+import { enqueue, fixture, FactsExtractorRunner } from "./facts-runner.test-support"
 import { MemoryFakeExtensionAPI, componentContext, memorySettings } from "./memory.test-support"
 import { createMemoryWiring } from "./wiring"
 
@@ -14,7 +13,17 @@ const CHOSEN = "user-chosen"
 const BUILTIN = "gpt-6-luna-fast"
 
 async function providerFixture(chosen: string | undefined, explicit?: string) {
-  const { root, identity, queue } = await fixture()
+  const { root, identity, queue, cleanup } = await fixture(undefined, { registerCleanup: false })
+  const closers: Array<() => Promise<void>> = []
+  // One callback, because bun runs them in the order they were registered: the memory shuts down while its folder is
+  // still there, and the folder goes last, whatever a closer does (#17792).
+  onTestFinished(async () => {
+    try {
+      for (const close of closers) await close()
+    } finally {
+      await cleanup()
+    }
+  })
   const repo = new GitMemoryRepo({ dir: identity.paths.repo, agentId: identity.id })
   await repo.init({ seedFiles: buildDefaultSeedFiles() })
   const requests: string[] = []
@@ -121,10 +130,11 @@ async function providerFixture(chosen: string | undefined, explicit?: string) {
       await wiring.whenIdle()
     }
     const close = async () => {
+      expect(existsSync(root)).toBe(true)
       await drain()
       await wiring.onSessionShutdown({ reason: "reload", sessionId, deadlineAt: Date.now() + 10_000 })
     }
-    onTestFinished(close)
+    closers.push(close)
     return { pi, drain, close, rebind: () => wiring.afterBind(pi, sessionId, context, eventCtx) }
   }
   return {

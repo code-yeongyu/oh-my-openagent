@@ -1,105 +1,42 @@
 /// <reference types="bun-types" />
 
 import { afterEach, describe, expect, test } from "bun:test"
-import { mkdtempSync, readFileSync, writeFileSync } from "node:fs"
-import { tmpdir } from "node:os"
-import { join } from "node:path"
-import { z } from "zod"
 import { removeTreeSync } from "../test-support/remove-tree"
-import { hermeticBashEnv, POSIX_WORKFLOW_ONLY, runWorkflowBash } from "./fixtures/workflow-shell"
+import {
+  devHeadReads,
+  job,
+  needsOf,
+  REPO_ROOT,
+  runStep as runStepIn,
+  step,
+  workflow,
+} from "./fixtures/publish-beta-workflow"
+import { POSIX_WORKFLOW_ONLY } from "./fixtures/workflow-shell"
 
 /**
- * #16562: every dev commit whose CI is green is published to the npm beta tag as the next unused X.Y.Z, and stable is a
+ * #16562: the current green dev head is published to the npm beta tag as the next unused X.Y.Z, and stable is a
  * promotion of that same build: one dispatch moves latest and reads it back. These cases run the workflow's own steps.
  */
-
-const workflowText = readFileSync(new URL("../.github/workflows/publish.yml", import.meta.url), "utf8").replace(
-  /\r\n/g,
-  "\n",
-)
-const Step = z.object({
-  id: z.string().optional(),
-  name: z.string().optional(),
-  if: z.string().optional(),
-  run: z.string().optional(),
-  env: z.record(z.string(), z.unknown()).optional(),
-})
-const Job = z.object({
-  needs: z.union([z.string(), z.array(z.string())]).optional(),
-  if: z.string().optional(),
-  uses: z.string().optional(),
-  with: z.record(z.string(), z.unknown()).optional(),
-  steps: z.array(Step).default([]),
-})
-const workflow = z
-  .object({
-    on: z.object({
-      workflow_dispatch: z.object({ inputs: z.record(z.string(), z.object({ type: z.string() }).passthrough()) }),
-      workflow_run: z.object({
-        workflows: z.array(z.string()),
-        types: z.array(z.string()),
-        branches: z.array(z.string()),
-      }),
-    }),
-    jobs: z.record(z.string(), Job),
-  })
-  .parse(Bun.YAML.parse(workflowText))
-
-function job(name: string): z.infer<typeof Job> {
-  const found = workflow.jobs[name]
-  if (!found) throw new Error(`publish.yml has no job ${name}`)
-  return found
-}
-
-function step(jobName: string, id: string): z.infer<typeof Step> & { run: string } {
-  const found = job(jobName).steps.find((candidate) => candidate.id === id)
-  if (!found?.run) throw new Error(`publish.yml ${jobName} has no step id=${id}`)
-  return { ...found, run: found.run }
-}
-
-function needsOf(name: string): readonly string[] {
-  const needs = job(name).needs
-  return needs === undefined ? [] : typeof needs === "string" ? [needs] : needs
-}
 
 const roots: string[] = []
 afterEach(() => {
   for (const root of roots.splice(0)) removeTreeSync(root, { maxRetries: 10, retryDelay: 200 })
 })
 
-const REPO_ROOT = new URL("..", import.meta.url).pathname
-
 function runStep(body: string, env: Record<string, string>, stubs = "", cwd?: string) {
-  const root = mkdtempSync(join(tmpdir(), "publish-beta-"))
-  roots.push(root)
-  const output = join(root, "output")
-  const calls = join(root, "calls")
-  writeFileSync(output, "")
-  writeFileSync(calls, "")
-  const script = join(root, "step.sh")
-  writeFileSync(script, `${stubs}\n${body}`)
-  const result = runWorkflowBash(root, script, {
-    cwd: cwd ?? root,
-    encoding: "utf8",
-    timeout: 20_000,
-    env: hermeticBashEnv(join(root, "tmp"), {
-      ...env,
-      GITHUB_OUTPUT: output,
-      CALLS: calls,
-      GITHUB_STEP_SUMMARY: "/dev/null",
-    }),
-  })
-  const outputs: Record<string, string> = {}
-  for (const line of readFileSync(output, "utf8").split("\n")) {
-    const i = line.indexOf("=")
-    if (i > 0) outputs[line.slice(0, i)] = line.slice(i + 1)
-  }
-  return {
-    status: result.status ?? -1,
-    text: `${result.stdout}${result.stderr}`,
-    outputs,
-    calls: readFileSync(calls, "utf8"),
-  }
+  return runStepIn(roots, body, env, stubs, cwd)
+}
+
+/** beta-alert as it runs: the decide step (script/beta-release-status.mjs) feeds the alert its outcome (#16984). */
+function runAlert(results: Record<string, string>, stubs: string) {
+  const decided = runStep(
+    step("beta-alert", "decide").run,
+    { CHILD: "true", VERSION: "5.1.108", ...results },
+    "",
+    REPO_ROOT,
+  )
+  if (decided.status !== 0) throw new Error(`beta-alert decide failed: ${decided.text}`)
+  return runStep(step("beta-alert", "alert").run, { ...results, OUTCOME: decided.outputs.outcome ?? "" }, stubs)
 }
 
 const NPM_STUB = `npm() {
@@ -120,12 +57,13 @@ describe("publish.yml beta channel (#16562)", () => {
 
   test("#then the trigger event starts only the beta dispatcher; every other root job is a dispatch", () => {
     for (const [name, definition] of Object.entries(workflow.jobs)) {
-      if (needsOf(name).length > 0 || name === "beta-from-green-dev") continue
+      if (needsOf(name).length > 0 || name === "beta-pick") continue
       expect(definition.if ?? "", name).toContain("github.event_name == 'workflow_dispatch'")
     }
     expect(job("gate-reuse").if ?? "").toContain("github.event_name == 'workflow_dispatch'")
-    expect(job("beta-from-green-dev").if ?? "").toContain("github.event.workflow_run.conclusion == 'success'")
-    expect(job("beta-from-green-dev").if ?? "").toContain("github.event.workflow_run.event == 'push'")
+    expect(job("beta-pick").if ?? "").toContain("github.event.workflow_run.conclusion == 'success'")
+    expect(job("beta-pick").if ?? "").toContain("github.event.workflow_run.event == 'push'")
+    expect(needsOf("beta-from-green-dev")).toEqual(["beta-pick"])
   })
 
   test("#then a beta dispatches its own full CI run at the pin: a superseded dev push run cannot prove it (#16412)", () => {
@@ -154,14 +92,14 @@ describe.skipIf(POSIX_WORKFLOW_ONLY)("publish.yml beta version and dispatch (#16
     const sha = "a".repeat(40)
     const result = runStep(
       step("beta-from-green-dev", "dispatch").run,
-      { HEAD_SHA: sha },
-      `gh() { printf '%s\\n' "$*" >> "$CALLS"; }`,
+      { HEAD_SHA: sha, GH_REPO: "code-yeongyu/oh-my-openagent" },
+      `gh() { printf '%s\\n' "$*" >> "$CALLS"; case "$*" in ${devHeadReads(sha)} esac; }`,
     )
 
     expect(result.status, result.text).toBe(0)
-    expect(result.calls).toContain("workflow run publish.yml --ref dev")
-    expect(result.calls).toContain(`source_sha=${sha}`)
-    expect(result.calls).toContain("channel=beta")
+    expect(result.calls).toContain("actions/workflows/publish.yml/dispatches -f ref=dev")
+    expect(result.calls).toContain(`inputs[source_sha]=${sha}`)
+    expect(result.calls).toContain("inputs[channel]=beta")
   })
 
   for (const channel of ["beta", "stable"] as const) {
@@ -184,10 +122,8 @@ describe.skipIf(POSIX_WORKFLOW_ONLY)("publish.yml beta version and dispatch (#16
   }
 
   test("#given a red beta and an open alert #when the next red beta reports #then it opens no second alert", () => {
-    const alert = step("beta-alert", "alert").run
     const stubs = `gh() { printf '%s\\n' "$*" >> "$CALLS"; case "$*" in "issue list"*) printf '42\\n' ;; esac; }`
-    const again = runStep(
-      alert,
+    const again = runAlert(
       {
         RELEASE_RESULT: "failure",
         WRAPPER_RESULT: "skipped",
@@ -203,8 +139,7 @@ describe.skipIf(POSIX_WORKFLOW_ONLY)("publish.yml beta version and dispatch (#16
     expect(again.status, again.text).toBe(0)
     expect(again.calls).not.toContain("issue create")
 
-    const first = runStep(
-      alert,
+    const first = runAlert(
       {
         RELEASE_RESULT: "failure",
         WRAPPER_RESULT: "skipped",
@@ -219,8 +154,7 @@ describe.skipIf(POSIX_WORKFLOW_ONLY)("publish.yml beta version and dispatch (#16
     )
     expect(first.calls).toContain("issue create")
 
-    const green = runStep(
-      alert,
+    const green = runAlert(
       {
         RELEASE_RESULT: "success",
         WRAPPER_RESULT: "success",
@@ -280,12 +214,85 @@ describe.skipIf(POSIX_WORKFLOW_ONLY)("publish.yml beta review 6312427157 (#16577
       const result = runStep(
         step("beta-from-green-dev", "dispatch").run,
         { HEAD_SHA: "d".repeat(40), GH_REPO: "code-yeongyu/oh-my-openagent" },
-        `gh() { printf '%s\\n' "$*" >> "$CALLS"; case "$*" in api*contents/changes/unreleased*) printf '%s' '${listing}' | jq -r "\${@: -1}" ;; esac; }`,
+        `gh() { printf '%s\\n' "$*" >> "$CALLS"; case "$*" in ${devHeadReads("d".repeat(40))} api*contents/changes/unreleased*) printf '%s' '${listing}' | jq -r "\${@: -1}" ;; esac; }`,
       )
       expect(result.status, result.text).toBe(0)
-      expect(result.calls.includes("workflow run publish.yml")).toBe(dispatched)
+      expect(result.calls.includes("publish.yml/dispatches")).toBe(dispatched)
     },
   )
+
+  const IN_FLIGHT_STATUSES = ["queued", "in_progress", "waiting", "pending", "requested"] as const
+  function runsStub(byStatus: Partial<Record<(typeof IN_FLIGHT_STATUSES)[number], unknown[]>>): string {
+    const cases = IN_FLIGHT_STATUSES.map(
+      (status) =>
+        `*"actions/workflows/publish.yml/runs?status=${status}&"*) printf '%s' '${JSON.stringify({ workflow_runs: byStatus[status] ?? [] })}' | jq -c "\${@: -1}" ;;`,
+    ).join("\n    ")
+    return `gh() { printf '%s\\n' "$*" >> "$CALLS"; case "$*" in
+    ${cases}
+    *) return 1 ;;
+  esac; }`
+  }
+  const inFlightEnv = {
+    GH_REPO: "code-yeongyu/oh-my-openagent",
+    GITHUB_RUN_ID: "49687834700",
+    HEAD_SHA: "8".repeat(40),
+  }
+  const v5130 = {
+    id: 49687764080,
+    status: "in_progress",
+    conclusion: null,
+    event: "workflow_dispatch",
+    display_title: "release 5.1.130 beta",
+    html_url: "https://github.com/code-yeongyu/oh-my-openagent/actions/runs/49687764080",
+  }
+
+  test("#then the beta dispatch runs only when no release is in flight (#16953 case 5)", () => {
+    const steps = job("beta-from-green-dev").steps
+    const guard = steps.findIndex((candidate) => candidate.id === "in-flight")
+    expect(guard).toBeGreaterThanOrEqual(0)
+    expect(guard).toBeLessThan(steps.findIndex((candidate) => candidate.id === "dispatch"))
+    expect(step("beta-from-green-dev", "dispatch").if).toBe("steps.in-flight.outputs.blocked == 'false'")
+  })
+
+  test.each(IN_FLIGHT_STATUSES)(
+    "#given the pinned v5.1.130 release run is %s #when the trigger fires #then the beta is skipped and that run is named",
+    (status) => {
+      const result = runStep(
+        step("beta-from-green-dev", "in-flight").run,
+        inFlightEnv,
+        runsStub({ [status]: [{ ...v5130, status }] }),
+        REPO_ROOT,
+      )
+      expect(result.status, result.text).toBe(0)
+      expect(result.outputs.blocked).toBe("true")
+      expect(result.text).toContain("49687764080")
+      expect(result.calls).not.toContain("dispatches")
+    },
+  )
+
+  test("#given only this trigger run is in flight #when the trigger fires #then the beta dispatch goes ahead", () => {
+    const self = { ...v5130, id: 49687834700, event: "workflow_run", display_title: "beta trigger x" }
+    const result = runStep(
+      step("beta-from-green-dev", "in-flight").run,
+      inFlightEnv,
+      runsStub({ in_progress: [self] }),
+      REPO_ROOT,
+    )
+    expect(result.status, result.text).toBe(0)
+    expect(result.outputs.blocked).toBe("false")
+  })
+
+  test("#given the publish run list cannot be read #when the trigger fires #then the step fails and nothing is dispatched", () => {
+    const result = runStep(
+      step("beta-from-green-dev", "in-flight").run,
+      inFlightEnv,
+      `gh() { printf '%s\\n' "$*" >> "$CALLS"; echo "gh: Server Error (HTTP 502)" >&2; return 1; }`,
+      REPO_ROOT,
+    )
+    expect(result.status).not.toBe(0)
+    expect(result.outputs.blocked).toBeUndefined()
+    expect(result.calls).not.toContain("dispatches")
+  })
 
   const downstream = ["WRAPPER_RESULT", "VERIFY_RESULT", "ASSETS_RESULT", "INSTALLER_RESULT", "CHANNEL_RESULT"] as const
   const green = {
@@ -312,7 +319,7 @@ describe.skipIf(POSIX_WORKFLOW_ONLY)("publish.yml beta review 6312427157 (#16577
   })
 
   test("#given release and every downstream job succeeded (the installer channel skipped) #then the open alert closes", () => {
-    const result = runStep(step("beta-alert", "alert").run, { ...green, RUN_URL: "u", SHA: "e".repeat(40) }, openAlert)
+    const result = runAlert({ ...green, RUN_URL: "u", SHA: "e".repeat(40) }, openAlert)
     expect(result.status, result.text).toBe(0)
     expect(result.calls).toContain("issue close 42")
   })
@@ -320,11 +327,7 @@ describe.skipIf(POSIX_WORKFLOW_ONLY)("publish.yml beta review 6312427157 (#16577
   test.each(downstream)(
     "#given release succeeded but %s failed #then the alert stays open and is not closed",
     (name) => {
-      const result = runStep(
-        step("beta-alert", "alert").run,
-        { ...green, [name]: "failure", RUN_URL: "u", SHA: "e".repeat(40) },
-        openAlert,
-      )
+      const result = runAlert({ ...green, [name]: "failure", RUN_URL: "u", SHA: "e".repeat(40) }, openAlert)
       expect(result.status, result.text).toBe(0)
       expect(result.calls).not.toContain("issue close")
     },
@@ -354,10 +357,10 @@ describe.skipIf(POSIX_WORKFLOW_ONLY)("publish.yml beta review 6312427157 (#16577
       const result = runStep(
         step("beta-from-green-dev", "dispatch").run,
         { HEAD_SHA: "d".repeat(40), GH_REPO: "code-yeongyu/oh-my-openagent" },
-        `gh() { printf '%s\\n' "$*" >> "$CALLS"; case "$*" in api*contents/changes/unreleased*) echo "${error}" >&2; return 1 ;; esac; }`,
+        `gh() { printf '%s\\n' "$*" >> "$CALLS"; case "$*" in ${devHeadReads("d".repeat(40))} api*contents/changes/unreleased*) echo "${error}" >&2; return 1 ;; esac; }`,
       )
       expect(result.status, result.text).toBe(0)
-      expect(result.calls.includes("workflow run publish.yml")).toBe(dispatched)
+      expect(result.calls.includes("publish.yml/dispatches")).toBe(dispatched)
     },
   )
 })

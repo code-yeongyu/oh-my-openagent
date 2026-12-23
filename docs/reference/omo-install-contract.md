@@ -39,7 +39,7 @@ The installer writes one JSON file beside the launcher, `.omo-install.json`:
 | :--- | :--- |
 | `schema` | `1`. A receipt without it was written before this contract; see [Older installs](#older-installs). |
 | `method` | `standalone`. |
-| `channel` | `latest`, `beta`, or `pinned` when the installer was given an exact version. After an update it is the channel the binary now follows. |
+| `channel` | `latest`, `beta`, or `pinned` when the installer was given an exact version. After an update it is the channel the binary now follows: `beta` stays `beta`, `pinned` becomes `latest`. |
 | `version` | The release that runs at `binPath`, as `omo --version` prints it. |
 | `asset` | The release file that was installed, for example `omo-darwin-arm64`. |
 | `binPath` | The absolute path of the launcher: `omo`, or `omo.exe` on Windows. |
@@ -101,8 +101,10 @@ Windows. [Install OmO](../guide/install.md) describes what a person sees.
 "$binPath" update
 ```
 
-- Exit 0: the launcher is the newest release of its channel, and the receipt states it. A stable
-  release moves only to stable releases; a prerelease follows the newest release of either kind.
+- Exit 0: the launcher is the newest release of its channel or newer, and the receipt states it. The
+  receipt's `channel` decides: `beta` follows the newest release of either kind, `latest` and `pinned`
+  move only to the version that was promoted to stable. Without a receipt, a prerelease version
+  follows `beta` and any other version `latest`. An update never installs an older release.
 - Exit 1: the launcher was not updated, and one line says why. When a download or install step
   failed, the line is `omo update: <code>: <reason>` on stderr, with one of `directory_not_writable`,
   `update_in_progress`, `download_failed`, `integrity_failed`, `verification_failed`,

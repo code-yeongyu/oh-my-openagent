@@ -4,6 +4,7 @@
 import { spawnSync } from "node:child_process"
 
 import { GitNotFoundError } from "./errors"
+import { withNoOptionalLocks } from "./exec-environment"
 import { GitBatchArgumentError, resolveWin32GitSync, win32GitInvocation } from "./win32-git-launch"
 
 export interface GitSyncOptions {
@@ -25,14 +26,15 @@ export function spawnGitSync(
   options: GitSyncOptions,
   platform: NodeJS.Platform = process.platform,
 ): GitSyncResult {
+  const environment = withNoOptionalLocks(options.env, platform)
   let file = "git"
   let argv: readonly string[] = args
   let verbatim = false
   if (platform === "win32") {
-    const git = resolveWin32GitSync(options.env)
+    const git = resolveWin32GitSync(environment)
     if (git === null) return NOT_STARTED
     try {
-      const invocation = win32GitInvocation(git, args, options.env)
+      const invocation = win32GitInvocation(git, args, environment)
       file = invocation.file
       argv = invocation.args
       verbatim = invocation.launch.verbatimArguments
@@ -43,7 +45,7 @@ export function spawnGitSync(
   }
   const result = spawnSync(file, [...argv], {
     ...(options.cwd === undefined ? {} : { cwd: options.cwd }),
-    env: options.env,
+    env: environment,
     encoding: "utf8",
     windowsHide: true,
     windowsVerbatimArguments: verbatim,

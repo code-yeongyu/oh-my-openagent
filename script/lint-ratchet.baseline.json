@@ -747,9 +747,6 @@
   "packages/omo-opencode/src/features/hook-message-injector/injection-boundaries.test.ts": {
     "omo-testing/no-module-mock": 2
   },
-  "packages/omo-opencode/src/features/hook-message-injector/injector.test.ts": {
-    "omo-testing/no-module-mock": 1
-  },
   "packages/omo-opencode/src/features/hook-message-injector/message-directory.test.ts": {
     "omo-testing/no-module-mock": 1
   },
@@ -1039,19 +1036,13 @@
     "typescript/no-explicit-any": 1
   },
   "packages/omo-opencode/src/tools/delegate-task/category-resolver.ts": {
-    "typescript/no-non-null-assertion": 9
-  },
-  "packages/omo-opencode/src/tools/delegate-task/listed-providers-only.test.ts": {
-    "typescript/no-explicit-any": 1
+    "typescript/no-non-null-assertion": 1
   },
   "packages/omo-opencode/src/tools/delegate-task/metadata-model-unification.test.ts": {
     "typescript/no-non-null-assertion": 16
   },
   "packages/omo-opencode/src/tools/delegate-task/metadata-task-id-consistency.test.ts": {
     "typescript/no-non-null-assertion": 16
-  },
-  "packages/omo-opencode/src/tools/delegate-task/openai-categories.test.ts": {
-    "typescript/no-explicit-any": 1
   },
   "packages/omo-opencode/src/tools/delegate-task/sync-poll-timeout.test.ts": {
     "typescript/no-explicit-any": 1
@@ -1066,8 +1057,7 @@
     "typescript/no-explicit-any": 1
   },
   "packages/omo-opencode/src/tools/delegate-task/tools.test.ts": {
-    "omo-testing/no-flake-masking": 39,
-    "typescript/no-non-null-assertion": 6
+    "omo-testing/no-flake-masking": 39
   },
   "packages/omo-opencode/src/tools/delegate-task/unstable-agent-cleanup.test.ts": {
     "typescript/no-explicit-any": 1
@@ -1960,9 +1950,6 @@
   },
   "packages/senpi-task/src/runners/rpc/handle-detached.test.ts": {
     "omo-testing/no-flake-masking": 1
-  },
-  "packages/senpi-task/src/runners/rpc/terminate.test.ts": {
-    "typescript/no-non-null-assertion": 2
   },
   "packages/senpi-task/src/store/record-parse-v1.test.ts": {
     "typescript/no-non-null-assertion": 4

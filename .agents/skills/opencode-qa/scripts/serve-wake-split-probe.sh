@@ -166,14 +166,14 @@ swsp_stop_fake_llm() {
   fi
 }
 
-# Write the sandbox omo config: base agent overrides (explore/librarian -> the
+# Write the sandbox omo config: base agent override (explore -> the
 # fake provider, required for child model resolution) deep-merged with
 # OMO_SANDBOX_OMO_CONFIG when set (jq '.[0] * .[1]'; env keys win).
 # Args: sandbox_config_dir
 swsp_write_omo_config() {
   local cfg_dir="$1"
   local omo_cfg="$cfg_dir/opencode/oh-my-openagent.json"
-  local base='{"agents":{"explore":{"model":"openai/gpt-fake"},"librarian":{"model":"openai/gpt-fake"}}}'
+  local base='{"agents":{"explore":{"model":"openai/gpt-fake"}}}'
 
   mkdir -p "$cfg_dir/opencode"
   if [ -n "${OMO_SANDBOX_OMO_CONFIG:-}" ]; then

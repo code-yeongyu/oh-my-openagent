@@ -26,7 +26,7 @@ export function createDeliveryPipeline(options: DeliveryPipelineOptions): Delive
         return {
           kind: "error",
           error: {
-            code: "host_unavailable",
+            code: "device_unavailable",
             message: `Thread ${delivery.target.row.session_id} is on device ${delivery.target.row.device}, which this device cannot reach.`,
             next_action: "Sign in to the account's device service, then retry.",
           },

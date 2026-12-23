@@ -2,6 +2,8 @@
 // turned dev red. Pure: the caller passes the completed push runs and the first-parent history, so every rule here is
 // tested with fixtures and no network.
 
+import { RELEASE_VERSION_PATTERN } from "./release-latest-flag.ts"
+
 export type CiRun = {
   readonly id: number
   readonly headSha: string
@@ -141,6 +143,22 @@ export function isRevert(commit: Commit): boolean {
   if (/^[^/]+\/(?:auto-revert\/|revert-\d+-)/.test(branch)) return true
   const title = rest.find((line) => line.trim().length > 0)?.trim() ?? subject
   return /^Revert "/.test(title) || /^Revert "/.test(subject)
+}
+
+function isReleaseTitle(line: string): boolean {
+  const releaseMatch = /^release: v(\S+)$/.exec(line)
+  if (releaseMatch?.[1] !== undefined && RELEASE_VERSION_PATTERN.test(releaseMatch[1])) return true
+  const landMatch = /^Land release v(\S+) on dev$/.exec(line)
+  return landMatch?.[1] !== undefined && RELEASE_VERSION_PATTERN.test(landMatch[1])
+}
+
+export function isReleaseStateLanding(commit: Commit): boolean {
+  const [subject = "", ...rest] = commit.message.split("\n")
+  const branch = prMergeSubject.exec(subject)?.[2] ?? ""
+  const branchMatch = /^[^/]+\/release\/v(\S+)-source-state$/.exec(branch)
+  if (branchMatch?.[1] !== undefined && RELEASE_VERSION_PATTERN.test(branchMatch[1])) return true
+  const title = rest.find((line) => line.trim().length > 0)?.trim() ?? subject
+  return isReleaseTitle(title) || isReleaseTitle(subject)
 }
 
 export function revertBranch(culpritSha: string): string {

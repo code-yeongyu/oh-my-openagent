@@ -4,7 +4,7 @@ import { homedir, tmpdir } from "node:os"
 import { delimiter, dirname, isAbsolute, join, resolve, win32 } from "node:path"
 import { fileURLToPath, pathToFileURL } from "node:url"
 
-import { createSandbox, digestDirectory, seedSandbox } from "./drive.mjs"
+import { cleanupSandbox, createSandbox, digestDirectory } from "./drive.mjs"
 import {
   credentialDigest,
   discoverRunIds,
@@ -16,12 +16,13 @@ import {
   readText,
   runtimeDir,
   seedCrashReservation,
+  seedTeamProject,
 } from "./team-e2e-support.mjs"
 import { analyzeMain, injectionEvidence, teamMessageEnqueues, verdict } from "./team-e2e-analysis.mjs"
 import { runCrashRestartScenario } from "./team-e2e-crash.mjs"
 import { runTeamResumeScenarios } from "./team-resume-e2e.mjs"
 import { createOwnedProcessRegistry, pollUntil, startSenpiRun } from "./team-e2e-runtime.mjs"
-import { LEAD_SCRIPT, DURA_REVIVE_SCRIPT, DURA_SEED_SCRIPT, NOOP_SCRIPT } from "./team-e2e-scripts.mjs"
+import { leadScript, DURA_REVIVE_SCRIPT, DURA_SEED_SCRIPT, NOOP_SCRIPT } from "./team-e2e-scripts.mjs"
 
 const scriptDir = dirname(fileURLToPath(import.meta.url))
 const mockProviderEntry = join(scriptDir, "team-e2e-mock-provider.ts")
@@ -74,10 +75,7 @@ function isExecutablePath(value) {
 }
 
 function seedProject(sandbox) {
-  seedSandbox(sandbox)
-  const omoDir = join(sandbox.cwd, ".omo")
-  mkdirSync(omoDir, { recursive: true })
-  writeFileSync(join(omoDir, "omo.json"), `${JSON.stringify(TEAM_E2E_OMO_CONFIG, null, 2)}\n`)
+  seedTeamProject(sandbox, TEAM_E2E_OMO_CONFIG)
 }
 
 function startRun(input) {
@@ -107,7 +105,7 @@ async function runMain(senpiBin, outDir) {
       senpiBin,
       sandbox,
       prompt: "drive injection-only team delivery",
-      script: LEAD_SCRIPT,
+      script: leadScript(sandbox),
       obsDir,
     })
     let observation
@@ -130,7 +128,7 @@ async function runMain(senpiBin, outDir) {
     writeFileSync(join(outDir, "main-observed.json"), `${JSON.stringify(observation, null, 2)}\n`)
     return { checks: analyzeMain(run, sandbox, obsDir, observation), exit: run.status }
   } finally {
-    rmSync(sandbox.root, { recursive: true, force: true })
+    cleanupSandbox(sandbox)
   }
 }
 
@@ -175,7 +173,7 @@ async function runDuraRevive(senpiBin, outDir) {
         state.counts.unread === 0 && state.counts.reserved === 0 && state.counts.processed >= DURA_EXPECTED_PROCESSED,
     }
   } finally {
-    rmSync(sandbox.root, { recursive: true, force: true })
+    cleanupSandbox(sandbox)
   }
 }
 
@@ -221,7 +219,7 @@ async function runReclaim(senpiBin, outDir) {
       reclaimNoLeak: after.reserved === 0,
     }
   } finally {
-    rmSync(sandbox.root, { recursive: true, force: true })
+    cleanupSandbox(sandbox)
   }
 }
 
@@ -283,6 +281,7 @@ async function main() {
     }
     writeFileSync(join(outDir, "verdict.json"), `${JSON.stringify(payload, null, 2)}\n`)
     console.log(JSON.stringify(payload))
+    if (payload.result !== "PASS") process.exitCode = 1
   } finally {
     if (cleanup) rmSync(outDir, { recursive: true, force: true })
   }

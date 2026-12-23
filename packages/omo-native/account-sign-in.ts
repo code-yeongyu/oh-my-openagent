@@ -12,11 +12,17 @@ import {
 } from "../account-core/src/device-invite-sign-in"
 import { CredentialStoreError, KeychainLockedError } from "../account-core/src/keystore"
 import { AccountsUnreachable } from "../account-core/src/login-prelude"
-import { MachineAlreadySignedIn, MachineCredentialUnreadable } from "../account-core/src/machine-device"
-import { ApiRefusal, RequestFailure } from "../account-core/src/protocol"
+import {
+  HELD_RECOVERY,
+  MachineAlreadySignedIn,
+  MachineCredentialUnreadable,
+  MachineHeldByDeviceService,
+} from "../account-core/src/machine-device"
+import { ApiRefusal, deviceCodeSchema, RequestFailure } from "../account-core/src/protocol"
 import { type Refusal, refusal, SIGN_IN_ROUTES, type SignInEvent } from "./account-sign-in-events"
 import { finishSignIn as finish, type SignInVerbDependencies } from "./account-sign-in-finish"
 import { ACCOUNT_EXIT } from "./account-show"
+import type { MintedDeviceCode } from "../account-core/src/device-flow"
 
 export type { DeviceServiceOutcome, SignInEvent, SignInRefusalCode } from "./account-sign-in-events"
 export type { SignInVerbDependencies } from "./account-sign-in-finish"
@@ -28,7 +34,7 @@ export type { SignInVerbDependencies } from "./account-sign-in-finish"
 // appear only in the `code` event; the device code, an invite, tokens and keys never appear. Human text goes to stderr.
 
 const USAGE =
-  'omo account sign-in: use sign-in, or sign-in --stdin with one JSON line: {"deviceName"?: string, "replace"?: boolean}, {"via": "invite", "step": "keys", "deviceName"?: string} or {"via": "invite", "invite": string, "issuer": string}'
+  'omo account sign-in: use sign-in, or sign-in --stdin with one JSON line: {"deviceName"?: string, "replace"?: boolean, "startOver"?: true} or {"deviceName"?: string, "deviceCode": object}, {"via": "invite", "step": "keys", "deviceName"?: string} or {"via": "invite", "invite": string, "issuer": string}'
 
 function createOptionsSchema() {
   const deviceNameSchema = z.string().trim().min(1).max(128)
@@ -37,11 +43,19 @@ function createOptionsSchema() {
       .object({
         deviceName: deviceNameSchema.optional(),
         replace: z.boolean().optional(),
+        // #13858: the owner confirmed starting over a held uncertain refresh; omo refuses it while a device service
+        // holds the device. Allowed with a caller-minted code: the app that drives the sign-in minted it.
+        startOver: z.literal(true).optional(),
         // Set by the omo SDK root that started this verb and writes the call's custody records itself, so one sign-in is
         // recorded once. A program of the same user could set it; it could equally write the owner-only log itself.
         custodyRecordedByCaller: z.literal(true).optional(),
+        // dori-web#3868: a device code the caller (the owner's desktop app) minted with its own token, so the service
+        // records the caller's device as its starter. This sign-in only polls it; no token of the caller reaches omo.
+        deviceCode: deviceCodeSchema.optional(),
       })
-      .strict(),
+      .strict()
+      // A replacement mints its own code; a code minted by the caller cannot also ask for one.
+      .refine((options) => options.deviceCode === undefined || options.replace === undefined),
     z.object({ via: z.literal("invite"), step: z.literal("keys"), deviceName: deviceNameSchema.optional() }).strict(),
     z
       .object({
@@ -77,6 +91,12 @@ const finishSignIn = async (dependencies: SignInVerbDependencies, replacedDevice
 
 /** The refusals every route shares: this machine's state, its credential store and the service being reachable. */
 function preconditionRefusal(error: unknown): Refusal | undefined {
+  if (error instanceof MachineHeldByDeviceService)
+    return refusal(
+      "held_by_device_service",
+      "the device service holds this device but omo has no usable sign-in; no new device was registered",
+      HELD_RECOVERY,
+    )
   if (error instanceof MachineAlreadySignedIn)
     return refusal("already_signed_in", "this machine already has an OmO sign-in", "use the existing sign-in")
   if (error instanceof KeychainLockedError)
@@ -137,7 +157,9 @@ function refuse(dependencies: SignInVerbDependencies, refused: Refusal, error?: 
   if (refused.code === "internal_error" && error !== undefined)
     dependencies.error(`the sign-in failed (${error instanceof Error ? error.name : typeof error})`)
   dependencies.output(JSON.stringify(refused satisfies SignInEvent))
-  return refused.code === "already_signed_in" || refused.code === "machine_exists"
+  return refused.code === "already_signed_in" ||
+    refused.code === "held_by_device_service" ||
+    refused.code === "machine_exists"
     ? ACCOUNT_EXIT.conflict
     : ACCOUNT_EXIT.failed
 }
@@ -182,7 +204,13 @@ async function redeemInvite(
 // the program that started this verb records the call.
 async function signInWithCode(
   dependencies: SignInVerbDependencies,
-  options: { readonly replace: boolean; readonly name?: string; readonly custodyRecordedByCaller?: true },
+  options: {
+    readonly replace: boolean
+    readonly startOver?: true
+    readonly name?: string
+    readonly custodyRecordedByCaller?: true
+    readonly minted?: MintedDeviceCode
+  },
 ): Promise<number> {
   const emit = (event: SignInEvent): void => dependencies.output(JSON.stringify(event))
   const signedIn = await accountSignIn(
@@ -209,6 +237,8 @@ async function signInWithCode(
     {
       method: "device_code",
       ...(options.name === undefined ? {} : { deviceName: options.name }),
+      ...(options.minted === undefined ? {} : { minted: options.minted }),
+      ...(options.startOver === true ? { startOver: true } : {}),
       onUserCode: (code) => emit({ event: "code", ...code }),
       // The SDK never removes a device to make room: the list goes back to the caller with the refusal.
       replaceDevice: async () => options.replace,
@@ -237,7 +267,10 @@ async function signInWithCode(
   return refuse(dependencies, refusal(code, message, next_action, details))
 }
 
-export async function runSignInVerb(dependencies: SignInVerbDependencies, flags: readonly string[]): Promise<number> {
+export function precheckSignInFlags(
+  dependencies: Pick<SignInVerbDependencies, "output" | "error">,
+  flags: readonly string[],
+): number | undefined {
   // A probe for a program that drives this verb (enroll): it answers that the verb exists, the routes it takes, and
   // touches nothing.
   if (flags.length === 1 && flags[0] === "--check") {
@@ -245,6 +278,16 @@ export async function runSignInVerb(dependencies: SignInVerbDependencies, flags:
       dependencies.output(JSON.stringify({ event: "ready", via: [...SIGN_IN_ROUTES] } satisfies SignInEvent))
     return ACCOUNT_EXIT.ok
   }
+  if (flags.length > 1 || (flags.length === 1 && flags[0] !== "--stdin")) {
+    dependencies.error(USAGE)
+    return ACCOUNT_EXIT.invalid
+  }
+  return undefined
+}
+
+export async function runSignInVerb(dependencies: SignInVerbDependencies, flags: readonly string[]): Promise<number> {
+  const early = precheckSignInFlags(dependencies, flags)
+  if (early !== undefined) return early
   const options = await readOptions(flags, dependencies.readStdin)
   if (options === undefined) {
     dependencies.error(USAGE)
@@ -254,9 +297,11 @@ export async function runSignInVerb(dependencies: SignInVerbDependencies, flags:
   if ("invite" in options) return redeemInvite(dependencies, { invite: options.invite, issuer: options.issuer })
   return signInWithCode(dependencies, {
     replace: options.replace === true,
+    ...(options.startOver === true ? { startOver: true as const } : {}),
     ...(options.deviceName === undefined ? {} : { name: options.deviceName }),
     ...(options.custodyRecordedByCaller === undefined
       ? {}
       : { custodyRecordedByCaller: options.custodyRecordedByCaller }),
+    ...(options.deviceCode === undefined ? {} : { minted: options.deviceCode }),
   })
 }

@@ -16,6 +16,7 @@ export async function updateAndShowConnectedProvidersCacheStatus(ctx: PluginInpu
         updateConnectedProvidersCache(ctx.client),
         new Promise<never>((_, reject) => {
           timeoutId = setTimeout(() => reject(new Error("Cache update timed out")), CACHE_UPDATE_TIMEOUT_MS)
+          timeoutId.unref?.()
         }),
       ])
     } catch (err) {
@@ -26,18 +27,20 @@ export async function updateAndShowConnectedProvidersCacheStatus(ctx: PluginInpu
     }
 
     if (!isModelCacheAvailable()) {
-      await ctx.client.tui
-        .showToast({
-          body: {
-            title: "Connected Providers Cache",
-            message: "Failed to build provider cache. Restart OpenCode to retry.",
-            variant: "warning" as const,
-            duration: 8000,
-          },
-        })
-        .catch(ignoreToastError)
+      if (typeof ctx.client?.tui?.showToast === "function") {
+        await ctx.client.tui
+          .showToast({
+            body: {
+              title: "Connected Providers Cache",
+              message: "Failed to build provider cache. Restart OpenCode to retry.",
+              variant: "warning" as const,
+              duration: 8000,
+            },
+          })
+          .catch(ignoreToastError)
 
-      log("[auto-update-checker] Connected providers cache toast shown (creation failed)")
+        log("[auto-update-checker] Connected providers cache toast shown (creation failed)")
+      }
     } else {
       log("[auto-update-checker] Connected providers cache created on first run")
     }

@@ -1,13 +1,17 @@
 /**
  * Retired builtin category keys and the canonical key that replaced them.
  *
- * The 2026-09 split of `deep` into `deep-low` and `deep-high` was folded back into one `deep` lane
- * (#16620). A config written against either split name keeps working: the key is canonicalized to
- * `deep` when the config is loaded, and the startup migration rewrites the file itself.
+ * Retired builtin names remain accepted as aliases so existing configurations keep working. A config
+ * written against a legacy name is canonicalized when loaded, and the startup migration rewrites the
+ * file itself.
  */
 export const LEGACY_CATEGORY_NAME_ALIASES: Readonly<Record<string, string>> = {
+  artistry: "visual-engineering",
   "deep-low": "deep",
   "deep-high": "deep",
+  git: "quick",
+  ultrabrain: "deep",
+  writing: "unspecified-low",
 }
 
 export type LegacyCategoryRename = {

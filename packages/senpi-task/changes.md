@@ -1,3 +1,51 @@
+## 2026-12-20 - Verify the current rollback endpoint (#17454)
+
+Recheck the source socket under the task record lock. Record the previous socket from that read and skip unchanged tasks.
+
+## 2026-12-20 - Keep the reset clock for a single model (#17374)
+
+Match the failed turn to the final assistant message before adding the clock to the model's refusal. Keep account and credit instructions unchanged.
+
+## 2026-12-20 - Check the names exported by the task adapter (#17348)
+
+Check the exported agent names against the built-in roster, not a count that still included Librarian. The independent roster test pins the six names.
+
+## 2026-12-20 - One read-only research agent (#17345)
+
+Explore can use available web, Context7 and social search tools alongside local search and the restricted GitHub and HTTPS broker. A retired override cannot create an unrestricted agent.
+
+## 2026-12-19 - Fence host-session cancellation and retry stalled closes (#17202, #11793)
+
+A stopped host-session child remains `cancel_pending` while its host is unreachable instead of being recorded cancelled without proof. Individual and parent cancellation share a bounded retry driver, preserve each backoff step, and re-drive after exhaustion. End proofs are scoped to the exact run, route, instance and residency owner; a late close cannot publish success for a successor or release its lane. Reattach and recovery paths use the same ownership fence.
+
+## 2026-12-19 - Keep isolated task completion consistent with the checkout (#17249)
+
+Recheck the owning run after delta capture and let late cancellations join terminal publication. Preserve the applied result if workspace cleanup fails.
+
+## 2026-12-19 - Bind refused steering to the current run (#17235)
+
+Check the run at the durable queue write. A detached host can park only its own epoch, and only the refusing handle can be destroyed. Reattachment within the same run keeps a valid run handle usable.
+
+## 2026-12-18 - Wait for workpool result reconciliation after a lost acknowledgment (#17187)
+
+A closing pool could send the parent an uncertainty error while a live worker's accepted yield still awaited reconciliation. The engine now waits for that worker turn to finish before delivering the aggregate. It also checks for an unresolved acknowledgment before assigning new work to that worker. If the previous batch is still held, the new key receives a definite refusal. The previous batch stays intact.
+
+## 2026-12-18 - Deliver the final workpool admission error (#17185)
+
+A refusal can finish a closing pool without starting a worker. The engine now checks for aggregate delivery after recording the item error, so the parent receives the keyed result without closing the pool again.
+
+## 2026-11-02 - model_not_found walks the designated chain per model (#11355)
+
+`credential-failure.ts` gains `isModelNotFound` (the senpi#4283 shapes). It outranks the credential and usage-limit classes, so `runtimeFallbackCandidates` keeps the whole remaining `fallback_models` (scoped to one model, like a model-scoped limit, never provider-wide even on a 401), and `terminalFailureMessage` adds no re-authentication hint. `ModelRefusalReason` gains `model_not_found` (label "model not found"), so each `model_refusals` entry and the `model_chain_exhausted` list name it.
+
+## 2026-12-15 - Avoid task-store enumeration for exact task_output lookups (#16850)
+
+Successful exact-ID `task_output` reads now resolve through a direct record lookup with the same parent/root session checks and live metadata projection as the enumerated path. Name fallback, misses and foreign IDs still enumerate and keep the previous not-found response.
+
+## 2026-11-23 - Keep the remaining visual-engineering defaults in order
+
+Remove the first rung from the shared default and the Senpi mirror. Writing retains its own primary; explicit category configuration still wins over built-in defaults.
+
 ## 2026-12-13 - Task hosts run without extension discovery (#16682, fixes #8975)
 
 `runners/rpc-host/daemon.ts`: `ensureTaskDaemon` launches the task host from `taskHostLaunchSpec(spec)` (`launch-spec.ts`), the shipped spec with `core.no_extensions: true`, and passes `requiresNoExtensions: true` to the engine's `decideHostAction`. `launch-options.ts` turns the field into `--no-extensions` and adds `no_extensions` to `daemonLaunchProfileId`'s canonical JSON only when set, so the operator and thread hosts, which keep the shipped spec, hash exactly as before. A running task host that discovers extensions is refused `profile_isolation_unmet` (omo: `engine_refused`, no fallback) instead of attached to (senpi#8586). `runners/rpc-host/task-host-isolation.real-host.test.ts` proves it against two real hosts and the engine's own decision; it fails on the base (the discovering host is attached to, and the launch lacks `--no-extensions`). The QA driver `omo-senpi/scripts/qa/task-e2e.mjs` pins `task.default_execution_mode: "process"`: under `auto` its mock category resolved in-process, so `extension_suppression` never reached the task host and passed on the base as well.

@@ -23,7 +23,6 @@ export function buildAntiPatternsSection(): string {
     "- **Search**: Firing agents for single-line typos or obvious syntax errors",
     "- **Debugging**: Shotgun debugging, random changes",
     "- **Background Tasks**: Polling `background_output` on running tasks - end response and wait for notification",
-    "- **Delegation Duplication**: Delegating exploration to explore/librarian and then manually doing the same search yourself",
     "- **Oracle**: Delivering answer without collecting Oracle results",
   ]
 
@@ -72,7 +71,7 @@ export function buildUltraworkSection(
   }
 
   if (agents.length > 0) {
-    const ultraworkAgentPriority = ["explore", "librarian", "plan", "oracle"]
+    const ultraworkAgentPriority = ["explore", "plan", "oracle"]
     const sortedAgents = [...agents].sort((left, right) => {
       const leftIndex = ultraworkAgentPriority.indexOf(left.name)
       const rightIndex = ultraworkAgentPriority.indexOf(right.name)
@@ -92,7 +91,7 @@ export function buildUltraworkSection(
     for (const agent of sortedAgents) {
       const shortDescription =
         agent.description.length > 120 ? `${agent.description.slice(0, 120)}...` : agent.description
-      const suffix = agent.name === "explore" || agent.name === "librarian" ? " (multiple)" : ""
+      const suffix = agent.name === "explore" ? " (multiple)" : ""
       lines.push(`- \`${agent.name}${suffix}\`: ${shortDescription}`)
     }
   }
@@ -102,48 +101,6 @@ export function buildUltraworkSection(
 
 export function buildAntiDuplicationSection(): string {
   return `<Anti_Duplication>
-## Anti-Duplication Rule (CRITICAL)
-
-Once you delegate exploration to explore/librarian agents, **DO NOT perform the same search yourself**.
-
-### What this means:
-
-**FORBIDDEN:**
-- After firing explore/librarian, manually grep/search for the same information
-- Re-doing the research the agents were just tasked with
-- "Just quickly checking" the same files the background agents are checking
-
-**ALLOWED:**
-- Continue with **non-overlapping work** - work that doesn't depend on the delegated research
-- Work on unrelated parts of the codebase
-- Preparation work (e.g., setting up files, configs) that can proceed independently
-
-### Wait for Results Properly:
-
-When you need the delegated results but they're not ready:
-
-1. **End your response** - do NOT continue with work that depends on those results
-2. **Wait for the completion notification** - the system will trigger your next turn
-3. **Then** collect results via \`background_output(task_id="bg_...")\`
-4. **Do NOT** impatiently re-search the same topics while waiting
-
-### Why This Matters:
-
-- **Wasted tokens**: Duplicate exploration wastes your context budget
-- **Confusion**: You might contradict the agent's findings
-- **Efficiency**: The whole point of delegation is parallel throughput
-
-### Example:
-
-\`\`\`typescript
-// WRONG: After delegating, re-doing the search
-task(subagent_type="explore", run_in_background=true, ...)
-// Then immediately grep for the same thing yourself - FORBIDDEN
-
-// CORRECT: Continue non-overlapping work
-task(subagent_type="explore", run_in_background=true, ...)
-// Work on a different, unrelated file while they search
-// End your response and wait for the notification
-\`\`\`
+Do not repeat a delegated search. Continue independent work only. If blocked on results, end your response and collect them with \`background_output(task_id="bg_...")\` after notification.
 </Anti_Duplication>`
 }

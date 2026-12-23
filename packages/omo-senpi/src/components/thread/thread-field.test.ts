@@ -131,6 +131,7 @@ describe("one field names a session (#14044 4a)", () => {
       thread_send: await run("thread_send", { thread, message: "hi" }),
       thread_handoff: await run("thread_handoff", { thread, message: "go" }),
       thread_interrupt: await run("thread_interrupt", { thread }),
+      thread_restart: await run("thread_restart", { thread }),
       // A follow-up queued here is the turn the retract withdraws, by the turn id its send answered.
       thread_retract: await run("thread_retract", {
         thread,
@@ -177,6 +178,7 @@ describe("one field names a session (#14044 4a)", () => {
       "thread_send",
       "thread_handoff",
       "thread_interrupt",
+      "thread_restart",
       "thread_rename",
       "thread_set_model",
       "thread_set_reasoning",

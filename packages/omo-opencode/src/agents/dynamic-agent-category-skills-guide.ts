@@ -127,7 +127,7 @@ task(category="quick", load_skills=[], run_in_background=true, prompt="Redesign 
 | Task Domain | MUST Use Category |
 |---|---|
 | Visual design, UI, styling, animations, layout, design systems | \`visual-engineering\` |
-| Hard logic and architecture decisions | \`ultrabrain\` |
+| Hard logic and architecture decisions | \`unspecified-high\` |
 | One autonomous goal whose mechanism must be traced before it changes | \`deep\` |
 | Single-file typo, trivial config change | \`quick\` |
 | Substantial work spanning systems or modules | \`unspecified-high\` |

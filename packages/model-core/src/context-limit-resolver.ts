@@ -30,7 +30,7 @@ function hasGA1MContext(modelID: string): boolean {
   return (
     /^claude-(opus|sonnet)-4(?:-|\.)(?:6|7|8)(?:-high)?$/.test(modelID) ||
     /^claude-(?:fable|mythos|sonnet)-5$/.test(modelID) ||
-    /^(?:anthropic\/|(?:(?:us|eu|global|jp|au)\.)?anthropic\.)?claude-opus-5(?:-fast|(?:-|\.)5)?(?:-\d{8})?(?:@default)?$/.test(
+    /^(?:anthropic\/|(?:(?:us|eu|global|jp|au)\.)?anthropic\.)?claude-opus-5(?:-fast|(?:-|\.)[56])?(?:-\d{8})?(?:@default)?$/.test(
       modelID,
     ) ||
     /^(?:anthropic\/|(?:(?:us|eu|global|jp|au)\.)?anthropic\.)?claude-(?:fable|mythos)-5(?:-|\.)2(?:-\d{8})?(?:@default)?$/.test(

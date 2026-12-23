@@ -1,11 +1,13 @@
 /// <reference types="bun-types" />
-import { afterAll } from "bun:test"
+import { afterAll, afterEach } from "bun:test"
 import { existsSync, mkdtempSync, readdirSync, readFileSync, writeFileSync } from "node:fs"
 import { createConnection } from "node:net"
 import { homedir, tmpdir } from "node:os"
-import { join } from "node:path"
+import { join, resolve } from "node:path"
+import { TEST_AGENT_DIR_GUARD_ENV, TEST_USE_REAL_AGENT_DIR_ENV } from "./packages/omo-native/bin/lib/agent-dir.js"
 import { systemAccountFacts, useAccountFacts } from "@oh-my-opencode/account-core/account-home"
-import { markTestInfrastructureDir, runTestTempRootTeardown } from "./test-temp-root"
+import { markTestInfrastructureDir, observeTestTempEntries, runTestTempRootTeardown } from "./test-temp-root"
+import { processTree } from "./test-support/live-process-tree"
 
 const AGENT_DIR_ENV_NAMES = ["OMO_CODING_AGENT_DIR", "SENPI_CODING_AGENT_DIR", "PI_CODING_AGENT_DIR"] as const
 
@@ -21,6 +23,7 @@ export interface HermeticHome {
 // a live omo session are dropped and only the LAST is pinned to the hermetic home, so a test that sets
 // OMO_ or SENPI_CODING_AGENT_DIR for itself or a child still wins exactly as it did before.
 export function installHermeticHome(): HermeticHome {
+  recordRealAgentDirGuard()
   const home = mkdtempSync(join(tmpdir(), "omo-test-home-"))
   markTestInfrastructureDir(home)
   process.env.HOME = home
@@ -36,13 +39,22 @@ export function installHermeticHome(): HermeticHome {
   // The user skill roots follow these too, and a developer's shell may export any of them. Left
   // alone, a user skill (a `ulw-plan` in ~/.config/opencode/skills) outranks the shared one (#10632).
   process.env.XDG_CONFIG_HOME = join(home, ".config")
+  // The data, state and cache roots hold credential stores setup imports from (opencode's auth.json) and state the
+  // product writes; an inherited value, or an OPENCODE_CONFIG file, points a fixture at the developer's own (#16885).
+  process.env.XDG_DATA_HOME = join(home, ".local", "share")
+  process.env.XDG_STATE_HOME = join(home, ".local", "state")
+  process.env.XDG_CACHE_HOME = join(home, ".cache")
+  delete process.env.OPENCODE_CONFIG
   delete process.env.OPENCODE_CONFIG_DIR
   delete process.env.CLAUDE_CONFIG_DIR
+  // An inherited OMO_HOME (#17049) would move every omo home path out of the hermetic home.
+  delete process.env.OMO_HOME
   installHermeticSecrets()
   installHermeticGitConfig(home)
   // Loaded now, not at teardown: a cold engine import costs about a second under load, which must not come out
   // of the stop deadline (#11630).
   const engine = preloadTaskHostEngine()
+  afterEach(observeTestTempEntries)
   afterAll(async () => {
     // The temp-root teardown reads and removes the directory these hosts write into, so it waits for them
     // to exit, and it runs even when the shard check throws: a later preload afterAll does not run
@@ -60,6 +72,26 @@ export function installHermeticHome(): HermeticHome {
     }, runTestTempRootTeardown)
   })
   return { home, agentDir }
+}
+
+const REAL_CONFIG_DIR_NAMES = [".omo", ".senpi", ".pi"] as const
+
+// Clearing the inherited agent-dir variables keeps the engine away from the real account's state only while no test
+// names that state again: a fixture that sets OMO_CODING_AGENT_DIR from a stale copy of the environment, or a launcher a
+// test starts with a partial override, still reached the real auth.json (#16911). So before HOME moves, the account's
+// config dirs and every agent dir the run inherited are recorded, and canonicalAgentDir() refuses them in this process
+// and in every process a test starts. A nested run keeps the roots its parent recorded.
+function recordRealAgentDirGuard(): void {
+  const inherited = process.env[TEST_AGENT_DIR_GUARD_ENV]
+  const roots = new Set<string>(inherited ? (JSON.parse(inherited) as string[]) : [])
+  const accountHome = process.env.HOME || process.env.USERPROFILE || homedir()
+  for (const name of REAL_CONFIG_DIR_NAMES) roots.add(resolve(accountHome, name))
+  for (const name of AGENT_DIR_ENV_NAMES) {
+    const configured = process.env[name]?.trim()
+    if (configured) roots.add(resolve(configured))
+  }
+  process.env[TEST_AGENT_DIR_GUARD_ENV] = JSON.stringify([...roots])
+  delete process.env[TEST_USE_REAL_AGENT_DIR_ENV]
 }
 
 // The OS credential store ignores HOME: a test that reads sign-in state (memory sync reads the
@@ -245,6 +277,58 @@ async function within<T>(work: Promise<T>, ms: number): Promise<T | undefined> {
   ]).finally(() => clearTimeout(timer))
 }
 
+const HOST_STATE_PID_KEYS = [
+  "pid",
+  "targetPid",
+  "target_pid",
+  "supervisorPid",
+  "supervisor_pid",
+  "hostPid",
+  "host_pid",
+] as const
+
+function isTuiEndpointDir(dir: string): boolean {
+  const endpointFile = join(dir, "endpoint.json")
+  if (!existsSync(endpointFile)) return false
+  try {
+    const parsed: unknown = JSON.parse(readFileSync(endpointFile, "utf8"))
+    return typeof parsed === "object" && parsed !== null && Reflect.get(parsed, "endpoint_kind") === "tui"
+  } catch {
+    return false
+  }
+}
+
+function collectEndpointStatePids(agentDir: string): number[] {
+  const root = join(agentDir, "rpc-host-daemon")
+  const pids = new Set<number>()
+  const walk = (dir: string): void => {
+    if (!existsSync(dir) || isTuiEndpointDir(dir)) return
+    for (const entry of readdirSync(dir, { withFileTypes: true })) {
+      if (entry.isSymbolicLink()) continue
+      const full = join(dir, entry.name)
+      if (entry.isDirectory()) {
+        walk(full)
+        continue
+      }
+      if (!entry.name.endsWith(".pid") && !entry.name.endsWith(".json")) continue
+      try {
+        const parsed: unknown = JSON.parse(readFileSync(full, "utf8"))
+        if (typeof parsed !== "object" || parsed === null) continue
+        for (const key of HOST_STATE_PID_KEYS) {
+          const value = Reflect.get(parsed, key)
+          if (typeof value === "number" && Number.isInteger(value) && value > 1 && value !== process.pid) {
+            pids.add(value)
+          }
+        }
+      } catch {
+        continue
+      }
+    }
+  }
+  walk(root)
+  return [...pids]
+}
+
 async function stopOne(
   engine: TaskHostEngine,
   probe: (socket: string, timeoutMs: number) => Promise<SocketState>,
@@ -253,16 +337,32 @@ async function stopOne(
   deadline: number,
   progress: (state: string) => void,
 ): Promise<string | undefined> {
+  const statePids = collectEndpointStatePids(agentDir)
+  // The worker can sit below the process host-child.pid names and outlive it (#17676).
+  const beforePids = [...statePids, ...processTree(statePids).map((entry) => entry.pid)]
   const result = await engine.stopHost({ socket, agentDir, force: true, timeoutMs: ENGINE_CALL_TIMEOUT_MS })
+  const trackedPids = new Set<number>([...beforePids, ...collectEndpointStatePids(agentDir)])
+  if (result.pid !== undefined && Number.isInteger(result.pid) && result.pid > 1 && result.pid !== process.pid) {
+    trackedPids.add(result.pid)
+  }
   if (result.action === "stopped" && result.pid !== undefined) {
-    progress(`pid ${result.pid} signalled, not exited`)
-    if (await exitedBy(result.pid, deadline)) return undefined
-    return `${socket} (pid ${result.pid} did not exit after SIGTERM)`
+    const ordered = [result.pid, ...[...trackedPids].filter((pid) => pid !== result.pid)]
+    for (const pid of ordered) {
+      progress(`pid ${pid} signalled, not exited`)
+      if (!(await exitedBy(pid, deadline))) return `${socket} (pid ${pid} did not exit after SIGTERM)`
+    }
+    return undefined
   }
   const refusal = result.reason ?? result.action
   progress(`stop refused (${refusal}), connecting to its socket`)
   const state = await probe(socket, ENGINE_CALL_TIMEOUT_MS)
-  if (state === "gone") return undefined
+  if (state === "gone") {
+    for (const pid of trackedPids) {
+      progress(`pid ${pid} still live after stop refusal (${refusal})`)
+      if (!(await exitedBy(pid, deadline))) return `${socket} (pid ${pid} did not exit after stop refusal ${refusal})`
+    }
+    return undefined
+  }
   return state === "listening"
     ? `${socket} (stop refused: ${refusal}; a host still listens on the socket)`
     : `${socket} (stop refused: ${refusal}; the socket did not answer a connect within ${ENGINE_CALL_TIMEOUT_MS}ms, so the host may still be running)`

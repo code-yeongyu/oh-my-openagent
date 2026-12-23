@@ -12,6 +12,7 @@ use omo_computer_core::results::DisplayInfo;
 use crate::backend::FakeBackend;
 
 mod capture;
+mod foreground;
 mod geometry;
 mod input;
 mod listing;
@@ -36,6 +37,43 @@ impl Backend for FakeBackend {
         self.capture_frame(target, options)
     }
 
+    fn quiet_suspect(&self, window: &str) -> bool {
+        self.lock()
+            .scenario
+            .quiet_suspect_windows
+            .iter()
+            .any(|id| id == window)
+    }
+
+    fn window_route_facts(
+        &self,
+        window: &str,
+        points: &[omo_computer_core::params::Point],
+    ) -> omo_computer_core::backend::WindowRouteFacts {
+        let state = self.lock();
+        let role = state
+            .scenario
+            .hit_at
+            .iter()
+            .find(|hit| points.iter().any(|p| p.x == hit.x && p.y == hit.y))
+            .map(|hit| hit.role.as_str());
+        omo_computer_core::backend::WindowRouteFacts {
+            key_window: state
+                .windows
+                .iter()
+                .find(|w| w.id == window)
+                .is_some_and(|target| {
+                    state
+                        .windows
+                        .iter()
+                        .all(|w| w.pid != target.pid || w.id == window)
+                }),
+            raises_window: matches!(role, Some("titlebar" | "toolbar")),
+            opens_surface: matches!(role, Some("menu" | "popup")),
+            ..Default::default()
+        }
+    }
+
     fn post_input(&mut self, input: &TaggedInput, route: Route) -> BackendResult<Delivered> {
         self.record_input(input, &route)
     }
@@ -50,6 +88,12 @@ impl Backend for FakeBackend {
 
     fn epoch_source(&mut self) -> Box<dyn EpochSource> {
         self.scripted_epoch_source()
+    }
+
+    fn foreground(
+        &mut self,
+    ) -> Option<&mut dyn omo_computer_core::backend::foreground::Foreground> {
+        Some(self)
     }
 
     fn presence(&mut self) -> Option<Box<dyn Presence>> {
@@ -116,12 +160,20 @@ impl Backend for FakeBackend {
         })
     }
 
+    fn self_chain(&self) -> Option<Vec<u32>> {
+        Some(self.self_set())
+    }
+
     fn host_consent(&self) -> Option<serde_json::Value> {
         self.scripted_host_consent()
     }
 
     fn clock(&self) -> Option<&dyn omo_computer_core::backend::BackendClock> {
-        Some(&self.clock)
+        Some(self)
+    }
+
+    fn reduced_motion(&self) -> bool {
+        self.lock().scenario.reduced_motion
     }
 
     fn settle_source(&mut self) -> Option<Box<dyn omo_computer_core::backend::SettleSource>> {
