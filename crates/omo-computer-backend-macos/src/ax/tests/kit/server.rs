@@ -132,14 +132,6 @@ impl AxServer for FakeAx {
 
     fn set(&mut self, element: Element, attribute: &str, value: AxValue) -> AxStatus {
         let to = self.page_focus.unwrap_or(element);
-        if attribute == "AXFocused" && self.page_focus.is_some() && !self.is_focus_stuck {
-            for (field, is_focused) in [(to, false), (element, true)] {
-                if let Some((attributes, _)) = self.nodes.get_mut(&field) {
-                    attributes.focused = Some(is_focused);
-                }
-            }
-            self.page_focus = Some(element);
-        }
         if let (AxValue::Text(text), Some((attributes, _))) = (&value, self.nodes.get_mut(&to)) {
             if attribute == "AXValue" {
                 attributes.value = Some(text.clone());
@@ -152,6 +144,10 @@ impl AxServer for FakeAx {
         }
         self.writes.push((element, attribute.to_owned(), value));
         self.answer(element)
+    }
+
+    fn is_in_page(&mut self, _element: Element, _slice_ms: u64) -> Option<bool> {
+        Some(self.page_focus.is_some())
     }
 
     fn process_of_bundle(&mut self, bundle: &str) -> Option<u32> {

@@ -66,7 +66,7 @@ except computer.ComputerCellStopped as error:
 ## Act
 
 - The user's rules may ask them before the first input of a task. The call waits for the answer, and a yes covers the whole task.
-- `computer.ax.setValue(ref, value)` and `computer.ax.performAction(ref, name)` need no coordinates and no focus. Prefer them. The names are in the element's `actions`.
+- `computer.ax.setValue(ref, value)` and `computer.ax.performAction(ref, name)` need no coordinates and no focus. Prefer them. The names are in the element's `actions`. One exception: on macOS a text field of a web page takes a value only while it has the focus. `setValue` then says `perform_unsupported` and writes nothing. Click the field with `app.click`, observe, and set the value.
 - `app.click(x, y, button?)` and `app.doubleClick(x, y, button?)` take pixels of the latest `app.screenshot()` of the same window. Without one they are refused with `frame_required`.
 - `app.scroll(x, y, dx, dy)` turns the wheel over a pixel of that screenshot. `dx` and `dy` are pixels, positive right and down; a wheel notch is 40. Not every system can do it in the background: `BackgroundUnavailable` with `pointer_hw` means nothing was sent. An element may have its own scroll action.
 - `app.drag({ x, y }, { x, y }, button?)` presses at the first pixel and releases at the second. A call that fails releases the button too.

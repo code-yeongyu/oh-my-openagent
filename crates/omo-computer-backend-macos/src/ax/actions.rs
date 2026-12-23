@@ -4,7 +4,7 @@
 //! answers `StaleRef{identity_changed}` with nothing sent.
 
 use omo_computer_core::ax::{AxHandle, Slice, SLICE_MS};
-use omo_computer_core::backend::{BackendResult, Delivered, Refusal, Semantic, SettleSource};
+use omo_computer_core::backend::{BackendResult, Delivered, Refusal, Semantic};
 use omo_computer_core::error::{EngineCode, Reason};
 
 use super::popups;
@@ -111,7 +111,8 @@ impl<S: AxServer> MacAx<S> {
     ///
     /// # Errors
     /// As [`Self::perform`]; for a popup button `AxUnconfirmed` when it does not report the option,
-    /// `AmbiguousTarget` or `InvalidTarget` when the text does not name one enabled option.
+    /// `AmbiguousTarget` or `InvalidTarget` when the text does not name one enabled option. For a text field of
+    /// a web page `AxUnsupported`, with nothing written, while it has no focus.
     pub fn set_value(&mut self, handle: AxHandle, text: &str) -> BackendResult<Delivered> {
         let element = self.acting(handle)?;
         let is_unfocused = match self.server.read(element, SLICE_MS) {
@@ -119,43 +120,26 @@ impl<S: AxServer> MacAx<S> {
                 return self.choose_option(element, &read, text);
             }
             Slice::Read(Some(read)) => {
-                TEXT_ROLES.contains(&read.role.as_str()) && read.focused == Some(false)
+                TEXT_ROLES.contains(&read.role.as_str()) && read.focused != Some(true)
             }
             Slice::Read(None) => return Err(Refusal::bare(EngineCode::StaleRef)),
             Slice::Hung => return Err(Refusal::bare(EngineCode::AxFailed)),
         };
-        if is_unfocused {
-            self.focus_first(element)?;
+        // A web page puts a value into the field that has the focus, whichever field it was sent to, and answers
+        // that all went well. Giving this one the focus here would bring the browser to the front; a click in
+        // the background does not.
+        if is_unfocused
+            && self
+                .server
+                .is_in_page(element, SLICE_MS)
+                .ok_or(Refusal::bare(EngineCode::AxFailed))?
+        {
+            return Err(unsupported());
         }
         status(
             self.server
                 .set(element, "AXValue", AxValue::Text(text.to_owned())),
         )
-    }
-
-    /// A web page puts a value into the field that has the focus, whichever field it was sent to, and answers
-    /// that all went well. So a field without the focus gets it first, and nothing is written before it
-    /// says that it has it. The focus moves inside the app's own window. A control that takes no focus
-    /// belongs to no page.
-    fn focus_first(&mut self, element: Element) -> BackendResult<()> {
-        match self.server.set(element, "AXFocused", AxValue::Bool(true)) {
-            AxStatus::Unsupported => return Ok(()),
-            AxStatus::Done => {}
-            other => return status(other).map(|_| ()),
-        }
-        let until = self.server.now_ms().saturating_add(popups::STEP_MS);
-        let mut last = false;
-        loop {
-            let read = self.server.read(element, SLICE_MS);
-            if matches!(read, Slice::Read(Some(read)) if read.focused == Some(true)) {
-                return Ok(());
-            }
-            if last {
-                return Err(Refusal::bare(EngineCode::AxFailed));
-            }
-            let event = self.wait_event(until);
-            last = !matches!(event, Ok(Some(_))) || self.server.now_ms() >= until;
-        }
     }
 
     /// `selectText`: writes `AXSelectedTextRange`.

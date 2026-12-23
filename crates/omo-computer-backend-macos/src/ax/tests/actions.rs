@@ -82,41 +82,38 @@ fn an_action_answers_to_the_name_the_element_gives_it() {
     let Slice::Read(Some(read)) = ax.node(handle, SLICE_MS) else {
         panic!("the element answers");
     };
-    assert_eq!(read.actions, [press.clone()]);
+    assert_eq!(read.actions, std::slice::from_ref(&press));
     assert_eq!(ax.perform(handle, &Semantic(press.clone())), Ok(ONE));
     assert_eq!(ax.server().performed, vec![(101, press)]);
     let raise = ax.perform(handle, &Semantic("AXRaise".into()));
     assert!(raise.is_err(), "it would change the order of the windows");
 }
 
-/// Safari puts a value into the field that has the focus and answers that all went well.
+/// Safari puts a value into the field that has the focus and answers that all went well. Giving the other one the
+/// focus through accessibility brought Safari to the front.
 #[test]
 fn a_value_for_a_web_field_never_lands_in_the_one_that_has_the_focus() {
     let (mut ax, handle) = field();
     let server = ax.server_mut();
-    server.nodes.get_mut(&101).expect("quantity").0 = Attributes {
-        focused: Some(false),
-        ..node("AXTextField")
-    };
-    let name = Attributes {
-        value: Some("Mina".into()),
-        focused: Some(true),
-        ..node("AXTextField")
-    };
-    server.add(300, name, Vec::new());
+    server.nodes.get_mut(&101).expect("quantity").0 = node("AXTextField");
+    server.add(300, node("AXTextField"), Vec::new());
     server.page_focus = Some(300);
-    let shown = |ax: &MacAx<FakeAx>, id| ax.server().nodes[&id].0.value.clone();
+    let refused = ax.set_value(handle, "3");
+    assert_eq!(
+        refused,
+        Err(Refusal::new(
+            EngineCode::AxUnsupported,
+            Reason::PerformUnsupported
+        ))
+    );
+    assert_eq!(ax.server().writes, [], "neither a value nor a focus");
 
-    ax.server_mut().is_focus_stuck = true;
-    let failed = Err(Refusal::bare(EngineCode::AxFailed));
-    assert_eq!(ax.set_value(handle, "3"), failed);
-    let is_written = ax.server().writes.iter().any(|w| w.1 == "AXValue");
-    assert!(!is_written, "without the focus nothing is written");
-
-    ax.server_mut().is_focus_stuck = false;
+    // The user of the engine clicked it.
+    let server = ax.server_mut();
+    server.page_focus = Some(101);
+    server.nodes.get_mut(&101).expect("quantity").0.focused = Some(true);
     assert_eq!(ax.set_value(handle, "3"), Ok(ONE));
-    assert_eq!(shown(&ax, 300).as_deref(), Some("Mina"));
-    assert_eq!(shown(&ax, 101).as_deref(), Some("3"));
+    assert_eq!(ax.server().nodes[&101].0.value.as_deref(), Some("3"));
 }
 
 /// The app may have acted, so neither the same rung nor the next one is tried.
