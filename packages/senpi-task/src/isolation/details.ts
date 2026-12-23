@@ -10,6 +10,8 @@ export type IsolationDetails = {
   readonly partial?: boolean
   readonly patch_path?: string
   readonly nested_patch_paths?: readonly string[]
+  readonly omitted_submodules?: readonly string[]
+  readonly retained_dir?: string
   readonly branch_name?: string
   readonly summary_path?: string
   readonly files_changed?: number
@@ -36,6 +38,8 @@ export function isolationDetails(record: TaskRecord): IsolationDetails | undefin
     ...(merge.partial === undefined ? {} : { partial: merge.partial }),
     ...(merge.patchPath === undefined ? {} : { patch_path: merge.patchPath }),
     ...(merge.nestedPatchPaths === undefined ? {} : { nested_patch_paths: merge.nestedPatchPaths }),
+    ...(merge.omittedSubmodules === undefined ? {} : { omitted_submodules: merge.omittedSubmodules }),
+    ...(merge.retainedDir === undefined ? {} : { retained_dir: merge.retainedDir }),
     ...(merge.branchName === undefined ? {} : { branch_name: merge.branchName }),
     ...(merge.summaryPath === undefined ? {} : { summary_path: merge.summaryPath }),
     ...(merge.filesChanged === undefined ? {} : { files_changed: merge.filesChanged }),
@@ -47,5 +51,9 @@ export function isolationDetails(record: TaskRecord): IsolationDetails | undefin
 
 export function isolationLine(details: IsolationDetails): string {
   const target = details.patch_path === undefined ? "" : ` -> ${details.patch_path}`
-  return `isolation: ${details.kind} via ${details.backend}${target}`
+  const omitted =
+    details.omitted_submodules === undefined
+      ? ""
+      : `; NOT carried back: changes in submodule ${details.omitted_submodules.join(", ")}, kept in ${details.retained_dir}`
+  return `isolation: ${details.kind} via ${details.backend}${target}${omitted}`
 }

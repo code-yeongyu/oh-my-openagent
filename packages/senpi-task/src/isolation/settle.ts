@@ -1,3 +1,5 @@
+import { join, relative } from "node:path"
+
 import type { IsolationMergeResult, TaskIsolationSpec } from "../state"
 import { readBaseline } from "./baseline-store"
 import type { CoreMergeResult, IsolationHandle, IsolationRuntime, WorktreeBaseline } from "./runtime"
@@ -54,14 +56,18 @@ export async function settleIsolation(input: SettleIsolationInput): Promise<Isol
 
   const result = project(core, Date.now() - started, input.reason)
   try {
-    await disposeWorkspace(input, result)
+    const retainedDir = await disposeWorkspace(input, result)
+    return retainedDir === undefined ? result : { ...result, retainedDir }
   } catch (error) {
     // The merge already finished. A busy workspace cannot undo changes in the parent.
     const message = error instanceof Error ? error.message : String(error)
     const warning = `Workspace disposal failed: ${message}`
-    return { ...result, error: result.error ? `${result.error}\n${warning}` : warning }
+    return {
+      ...result,
+      ...(mustRetain(result) ? { retainedDir: input.isolation.merged_dir } : {}),
+      error: result.error ? `${result.error}\n${warning}` : warning,
+    }
   }
-  return result
 }
 
 function project(core: CoreMergeResult, durationMs: number, reason: string | undefined): IsolationMergeResult {
@@ -73,6 +79,7 @@ function project(core: CoreMergeResult, durationMs: number, reason: string | und
     filesChanged: core.files_changed,
     ...(core.patch_path === undefined ? {} : { patchPath: core.patch_path }),
     ...(core.nested_patch_paths === undefined ? {} : { nestedPatchPaths: core.nested_patch_paths }),
+    ...(core.omitted_submodules === undefined ? {} : { omittedSubmodules: core.omitted_submodules }),
     ...(core.branch_name === undefined ? {} : { branchName: core.branch_name }),
     ...(core.partial === undefined ? {} : { partial: core.partial }),
     ...(core.conflict === undefined ? {} : { conflict: core.conflict }),
@@ -84,15 +91,24 @@ function project(core: CoreMergeResult, durationMs: number, reason: string | und
 
 /**
  * A clone whose changes could not land is the user's only copy of that work, so it is renamed aside
- * instead of deleted. Without a handle (a crash salvaged by a later process) nothing is touched: the
- * startup sweep owns reclamation once the dead owner is proven.
+ * instead of deleted, and the new place of the checkout is returned. Without a handle (a crash
+ * salvaged by a later process) any other clone is left alone: the startup sweep owns reclamation once
+ * the dead owner is proven.
  */
-async function disposeWorkspace(input: SettleIsolationInput, result: IsolationMergeResult): Promise<void> {
-  const handle = input.handle
-  if (handle === undefined) return
-  if (RETAINING_KINDS.has(result.kind)) {
-    await input.runtime.retain(handle, result.kind)
-    return
+async function disposeWorkspace(
+  input: SettleIsolationInput,
+  result: IsolationMergeResult,
+): Promise<string | undefined> {
+  const { base_dir: baseDir, merged_dir: mergedDir, backend } = input.isolation
+  if (mustRetain(result)) {
+    const reason = result.omittedSubmodules === undefined ? result.kind : "submodule-changes"
+    const retained = await input.runtime.retain({ baseDir, backend }, reason)
+    return join(retained, relative(baseDir, mergedDir))
   }
-  await input.runtime.cleanup(handle)
+  if (input.handle !== undefined) await input.runtime.cleanup(input.handle)
+  return undefined
+}
+
+function mustRetain(result: IsolationMergeResult): boolean {
+  return RETAINING_KINDS.has(result.kind) || result.omittedSubmodules !== undefined
 }

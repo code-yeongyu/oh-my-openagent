@@ -1,12 +1,15 @@
 import { join } from "node:path"
-import { captureRepoBaseline, type RepoBaseline, type WorktreeBaseline } from "./baseline"
+import { captureRepoBaseline, nestedPaths, type RepoBaseline, type WorktreeBaseline } from "./baseline"
 import { nestedPath } from "../merge/shared"
 import { exists, runGit } from "./command"
+import { captureSubmoduleStates, changedSubmodules } from "./submodules"
 import { writeSyntheticTree } from "./synthetic-tree"
 
 export interface DeltaPatchResult {
   rootPatch: string
   nestedPatches: { relativePath: string; patch: string }[]
+  /** Submodules the child changed. No patch carries them, so the caller keeps the child's copy. */
+  omittedSubmodules: string[]
 }
 async function diffTrees(repoRoot: string, base: string, head: string): Promise<string> {
   return (
@@ -53,5 +56,6 @@ export async function captureDeltaPatch(isolationDir: string, baseline: Worktree
     const patch = await captureRepoDeltaPatch(dir, nested)
     if (patch.trim()) nestedPatches.push({ relativePath, patch })
   }
-  return { rootPatch, nestedPatches }
+  const submodules = await captureSubmoduleStates(isolationDir, nestedPaths(baseline))
+  return { rootPatch, nestedPatches, omittedSubmodules: changedSubmodules(baseline.submodules ?? [], submodules) }
 }
