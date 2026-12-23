@@ -25,7 +25,12 @@ function createFakeSession(sessionId = "child-session-1"): FakeSessionControls {
     get isStreaming() {
       return engineRun.active
     },
-    prompt() {
+    async prompt(text, options) {
+      if (options?.streamingBehavior !== undefined) {
+        await session[options.streamingBehavior](text)
+        options.preflightResult?.(true)
+        return
+      }
       counters.promptCalls += 1
       return new Promise<void>((resolve) => {
         settle = resolve
