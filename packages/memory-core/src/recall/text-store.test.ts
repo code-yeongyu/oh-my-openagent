@@ -1,11 +1,11 @@
 import { afterAll, afterEach, describe, expect, it } from "bun:test"
 import { realpathSync } from "node:fs"
-import { cp, mkdir, mkdtemp, open, readdir, rename, rm, truncate, utimes, writeFile } from "node:fs/promises"
+import { cp, link, mkdir, mkdtemp, open, readdir, rename, rm, truncate, utimes, writeFile } from "node:fs/promises"
 import { tmpdir } from "node:os"
 import { join } from "node:path"
 import { removeTree } from "../../../../test-support/remove-tree"
 import { GitMemoryRepo } from "../git"
-import { acquireLock, createLockRecord, releaseLock } from "../locks"
+import { acquireLock, createLockRecord, releaseLock, setLockCandidateFsForTests } from "../locks"
 import { RecallTermPersistence } from "./bm25-persist"
 import { withRecallTermSavesExcluded } from "./bm25-persist-gate"
 import { isRecallTextLost, RecallNote, retryLostRecallText } from "./note"
@@ -72,10 +72,11 @@ async function createRepo(): Promise<{ readonly dir: string; readonly repo: GitM
   return { dir, repo, texts: join(dir, ".git", RECALL_TEXT_STORE_NAME) }
 }
 
-function newCache(onTermStoreError?: (error: unknown) => void): RecallCorpusCache {
+function newCache(onTermStoreError?: (error: unknown) => void, textFillWaitMs = 5_000): RecallCorpusCache {
   const cache = new RecallCorpusCache({
     termStore: () => import("./bm25-persist"),
     maxHeapTextUnits: MAX_HEAP_TEXT_UNITS,
+    textFillWaitMs,
     onTermStoreError:
       onTermStoreError ??
       ((error) => {
@@ -208,7 +209,7 @@ describe("recall text store", () => {
     const lock = join(texts, "write.lock")
     const holder = await createLockRecord("test-holder")
     await acquireLock(lock, holder)
-    const cache = newCache()
+    const cache = newCache(undefined, 0)
 
     const held = (await cache.load(repo)).documents
     const heldInHeap = !held.some(isStored)
@@ -222,6 +223,36 @@ describe("recall text store", () => {
     expect(later.every(isStored)).toBe(true)
     // The same objects, because the BM25 terms are cached by identity.
     expect(later.filter((document) => held.includes(document))).toHaveLength(25)
+  })
+
+  it("#given another session is writing the notes #when a memory passes the limit in its only batch #then the load waits and reads the file", async () => {
+    const { repo, texts } = await createRepo()
+    await mkdir(texts, { recursive: true })
+    const lock = join(texts, "write.lock")
+    const holder = await createLockRecord("test-holder")
+    await acquireLock(lock, holder)
+
+    // The other session finishes right after this load was refused the lock once.
+    const refused = Promise.withResolvers<void>()
+    const restoreLockFs = setLockCandidateFsForTests({
+      link: async (from, to) => {
+        try {
+          await link(from, to)
+        } catch (error) {
+          refused.resolve()
+          throw error
+        }
+      },
+    })
+    try {
+      const loading = newCache().load(repo)
+      await Promise.race([refused.promise, loading])
+      await releaseLock(lock, holder)
+
+      expect((await loading).documents.every(isStored)).toBe(true)
+    } finally {
+      restoreLockFs()
+    }
   })
 
   it.each([

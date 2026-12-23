@@ -19,6 +19,7 @@ export interface NoteTextsOptions {
   readonly dir: string
   readonly onError: (error: unknown) => void
   readonly maxHeapUnits?: number | undefined
+  readonly fillWaitMs?: number | undefined
   /** The ranking's own class: this module ships in the lazily loaded store bundle, and a bundled copy of it would not be recognized there. */
   readonly Note: typeof RecallNote
 }
@@ -68,7 +69,7 @@ async function loadNotes(
   entries: readonly TreeEntry[],
   previous: LoadedBlobs,
   store: RecallTextStore,
-  { onError, maxHeapUnits = MAX_HEAP_TEXT_UNITS, Note }: NoteTextsOptions,
+  { onError, maxHeapUnits = MAX_HEAP_TEXT_UNITS, fillWaitMs = FILL_WAIT_MS, Note }: NoteTextsOptions,
 ): Promise<LoadedBlobs> {
   const live = new Set(entries.map((entry) => entry.oid))
   const reused = (entry: TreeEntry): LoadedBlob | undefined => {
@@ -104,7 +105,8 @@ async function loadNotes(
       readUnits += content.length
     }
   }
-  if (read < oids.length) {
+  // Also when only the last batch passed the limit: this is the write that waits for a session already writing the notes.
+  if (readUnits > maxHeapUnits) {
     blobs = new Map()
     await write(async (add) => {
       const left = missing()
@@ -112,7 +114,7 @@ async function loadNotes(
         for (const [oid, content] of await repo.readBlobs(left.slice(start, start + FILL_BATCH)))
           await add(segmentInput(oid, parseNote(content)))
       }
-    }, FILL_WAIT_MS)
+    }, fillWaitMs)
     blobs = new Map(await repo.readBlobs(missing()))
   }
 

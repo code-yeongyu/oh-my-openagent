@@ -124,6 +124,8 @@ export interface RecallCorpusCacheOptions {
   readonly shared?: boolean
   /** Note text kept in the heap before it moves to disk; the default suits production, tests lower it. */
   readonly maxHeapTextUnits?: number
+  /** How long a load waits for another session that is writing the same notes to disk; tests shorten it. */
+  readonly textFillWaitMs?: number
   /** Told when the persisted recall terms cannot be read or saved; recall itself is unaffected. */
   readonly onTermStoreError?: (error: unknown) => void
   /**
@@ -390,7 +392,13 @@ export class RecallCorpusCache {
     const onError = this.options.onTermStoreError ?? (() => undefined)
     try {
       const store = await this.options.termStore()
-      return await store.NoteTexts.open({ dir, onError, maxHeapUnits: this.options.maxHeapTextUnits, Note: RecallNote })
+      return await store.NoteTexts.open({
+        dir,
+        onError,
+        maxHeapUnits: this.options.maxHeapTextUnits,
+        fillWaitMs: this.options.textFillWaitMs,
+        Note: RecallNote,
+      })
     } catch (error) {
       onError(error)
       return undefined
