@@ -174,7 +174,7 @@ export async function dropUnclonedIgnoredRepos(
   const nested: WorktreeBaseline["nested"] = []
   for (const repo of baseline.nested) {
     if (
-      (await exists(join(isolationDir, repo.relativePath))) ||
+      (await exists(join(isolationDir, repo.relativePath, ".git"))) ||
       !(await isIgnored(baseline.root.repoRoot, repo.relativePath))
     )
       nested.push(repo)
@@ -183,6 +183,7 @@ export async function dropUnclonedIgnoredRepos(
 }
 
 async function isIgnored(repoRoot: string, relativePath: string): Promise<boolean> {
-  const args = ["check-ignore", "-q", "--", relativePath]
+  // Without --no-index, a file the parent tracks inside the ignored directory makes Git report it as not ignored.
+  const args = ["check-ignore", "-q", "--no-index", "--", relativePath]
   return (await runBaselineRead(args, { cwd: repoRoot, allowedExitCodes: [0, 1] })).code === 0
 }
