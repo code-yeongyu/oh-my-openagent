@@ -29,7 +29,8 @@ export function readStamp(stamp: string, tag: string) {
   const version = tag.slice(1)
   const pin = commitAt(stamp).parents[0] ?? `${stamp}^1`
   const manifest = `${stamp}:packages/omo-native/package.json`
-  if (!treeAt(stamp).has("packages/omo-native/package.json")) git("show", manifest)
+  // Anything but a file there stops the run, as reading it with git show did.
+  if (treeAt(stamp).get("packages/omo-native/package.json")?.type !== "blob") JSON.parse(git("show", manifest))
   const refusals = stampRefusals(pin, stamp)
   const native: string = JSON.parse(textAt(git, manifest)).version
   refuse([...refusals, ...versionRefusals(pin, stamp, version, native)])

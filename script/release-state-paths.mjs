@@ -106,8 +106,9 @@ export const treeAt = remembering((rev, run) => {
     if (!line) continue
     const tab = line.indexOf("\t")
     const [mode, type, oid] = line.slice(0, tab).split(" ")
-    const path = line.slice(tab + 1)
-    if (files.has(path)) throw new Error(`ambiguous path in ${rev}: ${path}`)
+    let path = line.slice(tab + 1)
+    // Names that are not valid UTF-8 can read alike. Each keeps an entry of its own, under a name no check accepts.
+    while (files.has(path)) path += "\uFFFD"
     files.set(path, { mode, type, oid })
   }
   return files

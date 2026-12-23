@@ -29,7 +29,11 @@ function notesTree(git: Git, rev: string): Notes {
 }
 
 /** The text a `<commit>:<path>` names. A missing one fails with git's own error. */
-export const textAt = (git: Git, spec: string): string => readBlobs([spec]).get(spec) ?? git("show", spec)
+export function textAt(git: Git, spec: string): string {
+  const colon = spec.indexOf(":")
+  const file = treeAt(spec.slice(0, colon), (args) => git(...args)).get(spec.slice(colon + 1))
+  return (file?.type === "blob" ? readBlobs([spec]).get(spec) : undefined) ?? git("show", spec)
+}
 
 function version(git: Git, rev: string): string {
   const value = JSON.parse(textAt(git, `${rev}:package.json`)).version
