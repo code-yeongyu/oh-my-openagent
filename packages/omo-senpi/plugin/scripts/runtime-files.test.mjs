@@ -1,5 +1,7 @@
 import { describe, expect, test } from "bun:test"
-import { readFileSync } from "node:fs"
+import { execFileSync } from "node:child_process"
+import { mkdtempSync, readFileSync, rmSync } from "node:fs"
+import { tmpdir } from "node:os"
 import { join, posix, win32 } from "node:path"
 import { fileURLToPath } from "node:url"
 
@@ -65,6 +67,20 @@ describe("the SDK runtime file table", () => {
 // copy is the one a fresh build writes, which holds the two tables byte-equal (the design lane's ruling on security
 // review 6077124491: at 21a6cf8a43 the committed copy still said the root's old ceiling).
 describe("the committed installer's copy of the table", () => {
+  test("#given an output path with spaces #when Node builds the installer #then its bytes match the committed CLI", () => {
+    const output = mkdtempSync(join(tmpdir(), "omo installer-"))
+    const scripts = join(packageRoot, "plugin", "scripts")
+    try {
+      execFileSync("node", [join(scripts, "build-install.mjs")], {
+        env: { ...process.env, OMO_SENPI_PLUGIN_OUTPUT: output },
+        windowsHide: true,
+      })
+      expect(readFileSync(join(output, "scripts", "install.mjs"))).toEqual(readFileSync(join(scripts, "install.mjs")))
+    } finally {
+      rmSync(output, { recursive: true, force: true })
+    }
+  })
+
   test("#given the committed plugin/scripts/install.mjs #then it is the fresh build of its sources", async () => {
     expect(await checkInstallCliCurrent()).toEqual({ current: true })
   })
