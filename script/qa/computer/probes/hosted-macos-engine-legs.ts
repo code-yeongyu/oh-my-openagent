@@ -10,6 +10,7 @@ import { tmpdir } from "node:os"
 import { join } from "node:path"
 
 import { consentVariables } from "../pool/macos-owed-sources.ts"
+import { withTelemetryOptOut } from "../../../../packages/omo-senpi/scripts/qa/telemetry-opt-out-env.mjs"
 import { ConsoleLostError, OffConsoleError } from "../sentinel/console.ts"
 import { leaseEvidence } from "../sentinel/lease-evidence.ts"
 import type { MacSession } from "../sentinel/macos/session.ts"
@@ -128,7 +129,11 @@ async function cursorGlide(tools: Tools): Promise<void> {
       await withSentinel(
         "cursor-glide",
         async () => {
-          const code = await Bun.spawn(command, { stdout: "inherit", stderr: "inherit" }).exited
+          const code = await Bun.spawn(command, {
+            env: withTelemetryOptOut(process.env),
+            stdout: "inherit",
+            stderr: "inherit",
+          }).exited
           // 1 is a ledger with an open row, which the count reads itself.
           if (code !== 0 && code !== 1) throw new Error(`the cursor glide exited ${code}`)
         },
