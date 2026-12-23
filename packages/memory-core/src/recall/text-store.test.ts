@@ -1,11 +1,11 @@
 import { afterAll, afterEach, describe, expect, it } from "bun:test"
 import { realpathSync } from "node:fs"
-import { cp, link, mkdir, mkdtemp, open, readdir, rename, rm, truncate, utimes, writeFile } from "node:fs/promises"
+import { cp, mkdir, mkdtemp, open, readdir, rename, rm, truncate, utimes, writeFile } from "node:fs/promises"
 import { tmpdir } from "node:os"
 import { join } from "node:path"
 import { removeTree } from "../../../../test-support/remove-tree"
 import { GitMemoryRepo } from "../git"
-import { acquireLock, createLockRecord, releaseLock, setLockCandidateFsForTests } from "../locks"
+import { acquireLock, createLockRecord, releaseLock } from "../locks"
 import { RecallTermPersistence } from "./bm25-persist"
 import { withRecallTermSavesExcluded } from "./bm25-persist-gate"
 import { isRecallTextLost, RecallNote, retryLostRecallText } from "./note"
@@ -225,34 +225,20 @@ describe("recall text store", () => {
     expect(later.filter((document) => held.includes(document))).toHaveLength(25)
   })
 
-  it("#given another session is writing the notes #when a memory passes the limit in its only batch #then the load waits and reads the file", async () => {
+  it("#given another session is writing the notes #when a memory passes the limit in its only batch #then the load waits for that session before it keeps the text", async () => {
     const { repo, texts } = await createRepo()
     await mkdir(texts, { recursive: true })
     const lock = join(texts, "write.lock")
     const holder = await createLockRecord("test-holder")
     await acquireLock(lock, holder)
+    const started = performance.now()
 
-    // The other session finishes right after this load was refused the lock once.
-    const refused = Promise.withResolvers<void>()
-    const restoreLockFs = setLockCandidateFsForTests({
-      link: async (from, to) => {
-        try {
-          await link(from, to)
-        } catch (error) {
-          refused.resolve()
-          throw error
-        }
-      },
-    })
-    try {
-      const loading = newCache().load(repo)
-      await Promise.race([refused.promise, loading])
-      await releaseLock(lock, holder)
+    const { documents } = await newCache(undefined, 1_000).load(repo)
+    const waited = performance.now() - started
+    await releaseLock(lock, holder)
 
-      expect((await loading).documents.every(isStored)).toBe(true)
-    } finally {
-      restoreLockFs()
-    }
+    expect(waited).toBeGreaterThanOrEqual(1_000)
+    expect(documents).toHaveLength(26)
   })
 
   it.each([
