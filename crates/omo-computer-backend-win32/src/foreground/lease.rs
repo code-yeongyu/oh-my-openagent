@@ -9,6 +9,7 @@ use omo_computer_core::error::{EngineCode, Reason};
 use omo_computer_core::params::Point;
 
 use super::desk::{Desk, Pixel, Place, Window};
+use super::entry::{Entry, NoDesktop, Refused, Steps};
 use super::input::Packet;
 
 /// A Windows virtual desktop spans every monitor, so an [`Origin`] has this one entry.
@@ -21,7 +22,6 @@ const SWITCH_MS: u64 = 1_000;
 
 const NO_WINDOW: Refusal = Refusal::bare(EngineCode::WindowNotFound);
 const DENIED: Refusal = Refusal::new(EngineCode::InputFailed, Reason::ActivationRefused);
-const NO_DESKTOP: Refusal = Refusal::bare(EngineCode::SpaceUnsupported);
 const NO_SESSION: Refusal = Refusal::new(EngineCode::SessionInactive, Reason::SessionDeactivated);
 
 /// How one attempt to bring a window to the front ended.
@@ -70,10 +70,22 @@ impl Lease {
     /// activation; `SpaceUnsupported` when its desktop is unknown, never became current or has
     /// no window leading back; `UserIntervened` when the user brought up another window.
     pub fn enter(&self, desk: &mut impl Desk, window: &str) -> BackendResult<Visit> {
+        self.attempt(desk, window).end.map_err(Refusal::from)
+    }
+
+    /// Enters as [`Self::enter`] does, and also tells which refusal it was and how long the
+    /// steps took.
+    pub fn attempt(&self, desk: &mut impl Desk, window: &str) -> Entry {
+        let mut steps = Steps::default();
+        let end = self.go(desk, window, &mut steps);
+        Entry { end, steps }
+    }
+
+    fn go(&self, desk: &mut impl Desk, window: &str, steps: &mut Steps) -> Result<Visit, Refused> {
         let window = Window::parse(window).ok_or(NO_WINDOW)?;
         let pid = desk.owner(window).ok_or(NO_WINDOW)?;
         if desk.minimized(window) {
-            return Err(DENIED);
+            return Err(DENIED.into());
         }
         let before = desk.front();
         let desktop = match desk.place(window) {
@@ -81,18 +93,29 @@ impl Lease {
             Place::Elsewhere(id) => {
                 let back = before.map(|front| desk.place(front));
                 if !matches!(back, Some(Place::Here(Some(_)))) {
-                    return Err(NO_DESKTOP);
+                    return Err(Refused::NoDesktop(NoDesktop::NoWayBack));
                 }
                 Some(id)
             }
-            Place::Unknown => return Err(NO_DESKTOP),
+            Place::Unknown => return Err(Refused::NoDesktop(NoDesktop::Unknown)),
         };
+        let began = desk.now_ms();
         let took = self.take(desk, window, before);
-        if took == Take::Landed && arrived(desk, desktop.as_deref()) {
-            return Ok(Visit {
-                pid,
-                space: desktop.map(space),
-            });
+        let taken = desk.now_ms();
+        steps.front_ms = Some(taken.saturating_sub(began));
+        let mut current = None;
+        if took == Take::Landed {
+            let arrival = arrive(desk, desktop.as_deref());
+            steps.desktop_ms = Some(desk.now_ms().saturating_sub(taken));
+            match arrival {
+                Ok(()) => {
+                    return Ok(Visit {
+                        pid,
+                        space: desktop.map(space),
+                    });
+                }
+                Err(still) => current = still,
+            }
         }
         let front = desk.front();
         let ours = front.is_some_and(|front| desk.owner(front) == Some(pid));
@@ -102,9 +125,9 @@ impl Lease {
             self.take(desk, before, front);
         }
         Err(match took {
-            Take::Landed => NO_DESKTOP,
-            Take::Overtaken if !ours => Refusal::bare(EngineCode::UserIntervened),
-            Take::Overtaken | Take::Denied => DENIED,
+            Take::Landed => Refused::NoDesktop(NoDesktop::NotCurrent { current, front }),
+            Take::Overtaken if !ours => Refusal::bare(EngineCode::UserIntervened).into(),
+            Take::Overtaken | Take::Denied => DENIED.into(),
         })
     }
 
@@ -134,7 +157,8 @@ impl Lease {
         {
             if let Some(window) = way_back(desk, desired) {
                 if self.take(desk, window, front) == Take::Landed {
-                    arrived(desk, desired.spaces.get(ALL_DISPLAYS).map(String::as_str));
+                    // A desktop that did not come back shows in the read-back.
+                    let _ = arrive(desk, desired.spaces.get(ALL_DISPLAYS).map(String::as_str));
                 }
             }
         }
@@ -209,11 +233,22 @@ fn current_desktop(desk: &mut impl Desk) -> Option<String> {
     })
 }
 
-fn arrived(desk: &mut impl Desk, desktop: Option<&str>) -> bool {
-    desktop.is_none()
-        || desk.wait_until(SWITCH_MS, |desk| {
-            current_desktop(desk).as_deref() == desktop
-        })
+/// Waits until `desktop` is the current one. The error is the desktop that still was instead,
+/// `None` when no window named it.
+fn arrive(desk: &mut impl Desk, desktop: Option<&str>) -> Result<(), Option<String>> {
+    if desktop.is_none() {
+        return Ok(());
+    }
+    let mut current = None;
+    let is_there = desk.wait_until(SWITCH_MS, |desk| {
+        current = current_desktop(desk);
+        current.as_deref() == desktop
+    });
+    if is_there {
+        Ok(())
+    } else {
+        Err(current)
+    }
 }
 
 fn space(desktop: String) -> (String, String) {

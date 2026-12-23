@@ -21,6 +21,7 @@ use windows::Win32::UI::WindowsAndMessaging::{
 };
 
 use super::desk::{Desk, Pixel, Place, Screen, Window};
+use super::entry::Entry;
 use super::input::Packet;
 use super::lease::Lease;
 use crate::desktop::{PlacementReader, WindowsPlacementReader};
@@ -38,6 +39,12 @@ impl Win32Foreground {
     /// See [`Lease::set_tag`].
     pub const fn set_tag(&mut self, tag: u64) {
         self.lease.set_tag(tag);
+    }
+
+    /// See [`Lease::attempt`].
+    #[must_use]
+    pub fn attempt(&self, window: &str) -> Entry {
+        self.lease.attempt(&mut LiveDesk::new(), window)
     }
 
     /// Sends one event to the front window. See [`Lease::post`].

@@ -183,7 +183,16 @@ fn a_lease_visits_another_desktop_and_comes_back() {
     let mut lease = Win32Foreground::default();
     lease.set_tag(TAG);
     let before = lease.origin().expect("the origin reads");
-    let visit = lease.enter(&target.id()).expect("the target is entered");
+    let entry = lease.attempt(&target.id());
+    println!(
+        "LEG lease-desktop entry target={} origin={} origin_desktop={:?} steps={:?} end={:?}",
+        target.hwnd,
+        origin.hwnd,
+        before.spaces,
+        entry.steps,
+        entry.end.as_ref().map(|visit| &visit.space)
+    );
+    let visit = entry.end.expect("the target is entered");
     println!(
         "LEG lease-desktop held front_is_target={} target_here={} origin_here={}",
         front() == target.hwnd,

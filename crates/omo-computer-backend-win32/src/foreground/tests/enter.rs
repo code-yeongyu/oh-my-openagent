@@ -3,6 +3,7 @@ use omo_computer_core::error::{EngineCode, Reason};
 
 use super::kit::{Act, Fake, DIALOG, HOME, HOME_PID, OTHER, TAG, TARGET, TARGET_PID};
 use crate::foreground::desk::Window;
+use crate::foreground::entry::{NoDesktop, Refused, Steps};
 use crate::foreground::input::Packet;
 use crate::foreground::lease::{Lease, ALL_DISPLAYS};
 
@@ -119,6 +120,68 @@ fn entering_another_desktop_waits_until_it_is_current() {
         visit.space,
         Some((ALL_DISPLAYS.to_owned(), "two".to_owned()))
     );
+}
+
+#[test]
+fn an_entry_without_a_desktop_says_which_way_it_lacked_one_under_one_answer() {
+    let not_begun = Steps::default();
+    let cases: [(Act, NoDesktop, Steps); 3] = [
+        (|desk| desk.blind = true, NoDesktop::Unknown, not_begun),
+        (
+            |desk| {
+                desk.app(TARGET).desktop = Some("two");
+                desk.app(HOME).desktop = None;
+            },
+            NoDesktop::NoWayBack,
+            not_begun,
+        ),
+        (
+            |desk| {
+                desk.app(TARGET).desktop = Some("two");
+                desk.switch_ms = 60_000;
+            },
+            NoDesktop::NotCurrent {
+                current: Some("one".to_owned()),
+                front: Some(TARGET),
+            },
+            Steps {
+                front_ms: Some(0),
+                desktop_ms: Some(1_000),
+            },
+        ),
+    ];
+    for (script, expected, steps) in cases {
+        let mut desk = Fake::new();
+        script(&mut desk);
+        let entry = lease().attempt(&mut desk, &TARGET.id());
+        let why = entry.end.err().expect("the entry is refused");
+        assert_eq!(why, Refused::NoDesktop(expected));
+        assert_eq!(entry.steps, steps);
+        assert_eq!(Refusal::from(why), NO_WAY_BACK);
+    }
+}
+
+#[test]
+fn an_entry_tells_how_long_each_step_took() {
+    let mut desk = Fake::new();
+    desk.app(TARGET).desktop = Some("two");
+    let entry = lease().attempt(&mut desk, &TARGET.id());
+    assert!(entry.end.is_ok());
+    let switched = Steps {
+        front_ms: Some(0),
+        desktop_ms: Some(desk.switch_ms),
+    };
+    assert_eq!(entry.steps, switched);
+
+    let mut stalled = Fake::new();
+    stalled.stalls = true;
+    let entry = lease().attempt(&mut stalled, &TARGET.id());
+    assert_eq!(entry.end.err(), Some(Refused::Other(DENIED)));
+    let gave_up = Steps {
+        front_ms: Some(250),
+        desktop_ms: None,
+    };
+    assert_eq!(entry.steps, gave_up);
 }
 
 #[test]
