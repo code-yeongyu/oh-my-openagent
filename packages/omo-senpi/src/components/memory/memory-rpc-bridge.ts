@@ -19,6 +19,19 @@ import { buildMemorySnapshot, createMemoryRpcGitRepo, type MemoryTreeStats } fro
 export const MEMORY_UPDATED_RPC_EVENT = "omo.memory.updated"
 /** Pull channel: clients request the current snapshot with an `extension_request` for this method. */
 export const MEMORY_STATUS_RPC_METHOD = "omo.memory.status"
+/** The engine emits here each time an RPC client subscribes to a session's extension events. */
+const RPC_SUBSCRIBED_CHANNEL = "senpi:extension-rpc-subscribed"
+/**
+ * Sessions an RPC client subscribed to. A reload re-evaluates this bundle but keeps the client's subscription and does
+ * not announce it again, so the set lives on globalThis.
+ */
+const SUBSCRIBED_SESSIONS_KEY = Symbol.for("omo.memory.rpc-subscribed-sessions")
+
+function subscribedSessions(): Set<string> {
+  const registry = globalThis as unknown as Record<symbol, Set<string> | undefined>
+  return (registry[SUBSCRIBED_SESSIONS_KEY] ??= new Set())
+}
+
 export interface MemoryRpcGitRepo {
   head(): Promise<string | null>
   headCommitTimestamp(): Promise<number | null>
@@ -135,7 +148,8 @@ interface MemoryPublication {
 /**
  * Publishes memory state to RPC clients: a fingerprint-deduped `omo.memory.updated` push plus an
  * `omo.memory.status` pull. Snapshots are RPC-only - they are never appended to the transcript -
- * and every rpc touch is guarded, so a host without `pi.rpc` degrades to a silent no-op.
+ * and every rpc touch is guarded, so a host without `pi.rpc` degrades to a silent no-op. Pushes are
+ * built only once a client has subscribed; a terminal session has none and pays nothing for them.
  */
 export function createMemoryRpcBridge(pi: SenpiExtensionAPI, deps: MemoryRpcBridgeDeps): MemoryRpcBridge {
   const createRepo = deps.createGitRepo ?? createMemoryRpcGitRepo
@@ -143,6 +157,8 @@ export function createMemoryRpcBridge(pi: SenpiExtensionAPI, deps: MemoryRpcBrid
   /** Size reads walk the whole tree, so they are cached per commit, not per sync. */
   const tokenEstimates = new Map<string, number>()
   const treeStats = new Map<string, MemoryTreeStats>()
+  /** A host without an event bus cannot report subscriptions, so its pushes are always built. */
+  let subscribed = pi.events === undefined
   let sessionId: string | undefined
   let lastSnapshot: string | undefined
   let lastPublished: MemoryRpcSnapshot | undefined
@@ -206,6 +222,14 @@ export function createMemoryRpcBridge(pi: SenpiExtensionAPI, deps: MemoryRpcBrid
     }
   }
 
+  pi.events?.on(RPC_SUBSCRIBED_CHANNEL, () => {
+    if (subscribed) return
+    subscribed = true
+    if (sessionId === undefined) return
+    subscribedSessions().add(sessionId)
+    return syncFullSnapshot()
+  })
+
   registerStatusHandler(pi, buildSnapshot)
   const readReflections = deps.readReflections ?? readMemoryReflections
   const reflectionsDeadlineMs = deps.reflectionsDeadlineMs ?? MEMORY_REFLECTIONS_DEADLINE_MS
@@ -256,7 +280,8 @@ export function createMemoryRpcBridge(pi: SenpiExtensionAPI, deps: MemoryRpcBrid
     journalOnly = false,
   ): Promise<void> {
     const current = publication.then(async () => {
-      if (disposed || signal?.aborted || generation !== bindingGeneration || pi.rpc?.emit === undefined) return
+      if (disposed || !subscribed || signal?.aborted || generation !== bindingGeneration) return
+      if (pi.rpc?.emit === undefined) return
       const built = await build()
       if (built === undefined || signal?.aborted || disposed || generation !== bindingGeneration) return
       const { snapshot } = built
@@ -275,7 +300,8 @@ export function createMemoryRpcBridge(pi: SenpiExtensionAPI, deps: MemoryRpcBrid
   function syncFullSnapshot(signal?: AbortSignal): Promise<void> {
     const generation = bindingGeneration
     const current = fullBuilds.then(async () => {
-      if (disposed || signal?.aborted || generation !== bindingGeneration || pi.rpc?.emit === undefined) return
+      if (disposed || !subscribed || signal?.aborted || generation !== bindingGeneration) return
+      if (pi.rpc?.emit === undefined) return
       const revision = journalRevision
       const snapshot = await buildSnapshot()
       if (snapshot === undefined) return
@@ -308,6 +334,8 @@ export function createMemoryRpcBridge(pi: SenpiExtensionAPI, deps: MemoryRpcBrid
     attach(nextSessionId) {
       if (disposed) return
       sessionId = nextSessionId
+      if (subscribed) subscribedSessions().add(nextSessionId)
+      else subscribed = subscribedSessions().has(nextSessionId)
       bindingGeneration++
       lastSnapshot = undefined
       lastPublished = undefined
