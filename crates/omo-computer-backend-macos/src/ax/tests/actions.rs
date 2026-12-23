@@ -1,6 +1,6 @@
 //! AX actions, the value-verb ladder, menus without focus moves, and the source guards.
 
-use omo_computer_core::ax::{walk, AxHandle, AxReader, Limits};
+use omo_computer_core::ax::{walk, AxHandle, AxReader, Limits, Slice, SLICE_MS};
 use omo_computer_core::backend::{Delivered, Refusal, Semantic};
 use omo_computer_core::error::{EngineCode, Reason};
 
@@ -46,8 +46,8 @@ fn set_value_and_select_text_write_the_attribute() {
     assert_eq!(ax.set_value(handle, "hello"), Ok(ONE));
     assert_eq!(
         ax.server().reads[&101],
-        reads + 1,
-        "its role; the session reads the value"
+        reads + 2,
+        "its role, and whether it took the value"
     );
     assert_eq!(ax.select_text(handle, 1, 3), Ok(ONE));
     let writes: Vec<_> = ax
@@ -69,6 +69,38 @@ fn set_value_and_select_text_write_the_attribute() {
                 }
             ),
         ]
+    );
+}
+
+/// The skill sends the model to an element's `actions` for the names.
+#[test]
+fn an_action_answers_to_the_name_the_element_gives_it() {
+    let (mut ax, handle) = field();
+    let press = "AXPress".to_owned();
+    let names = vec![press.clone()];
+    ax.server_mut().action_names.insert(101, names);
+    let Slice::Read(Some(read)) = ax.node(handle, SLICE_MS) else {
+        panic!("the element answers");
+    };
+    assert_eq!(read.actions, [press.clone()]);
+    assert_eq!(ax.perform(handle, &Semantic(press.clone())), Ok(ONE));
+    assert_eq!(ax.server().performed, vec![(101, press)]);
+    let raise = ax.perform(handle, &Semantic("AXRaise".into()));
+    assert!(raise.is_err(), "it would change the order of the windows");
+}
+
+#[test]
+fn a_field_that_drops_a_value_without_focus_gets_the_focus_and_the_value_once_more() {
+    let (mut ax, handle) = field();
+    ax.server_mut().deaf_unfocused.push(101);
+    assert_eq!(ax.set_value(handle, "hello"), Ok(ONE));
+    let names: Vec<_> = ax.server().writes.iter().map(|w| w.1.as_str()).collect();
+    assert_eq!(names, ["AXValue", "AXFocused", "AXValue"]);
+    assert_eq!(ax.set_value(handle, "hello"), Ok(ONE));
+    assert_eq!(
+        ax.server().writes.len(),
+        4,
+        "one that is shown is sent once"
     );
 }
 

@@ -190,7 +190,15 @@ impl<S: AxServer> AxReader for MacAx<S> {
         let element = resolved.unwrap_or(retained.element);
         match self.server.read(element, slice_ms) {
             Slice::Hung => Slice::Hung,
-            Slice::Read(attributes) => Slice::Read(attributes.map(|a| node(handle, a))),
+            Slice::Read(None) => Slice::Read(None),
+            Slice::Read(Some(mut attributes)) => {
+                if !self.server.is_interrupted() {
+                    if let Slice::Read(actions) = self.server.actions(element, slice_ms) {
+                        attributes.actions = actions;
+                    }
+                }
+                Slice::Read(Some(node(handle, attributes)))
+            }
         }
     }
 }

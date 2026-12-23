@@ -24,6 +24,15 @@ fn ladder(semantic: &str) -> Option<&'static [&'static str]> {
         "showMenu" => &["AXShowMenu"],
         "increment" => &["AXIncrement"],
         "decrement" => &["AXDecrement"],
+        "pick" => &["AXPick"],
+        // The names an element's own `actions` give, each for that action alone.
+        "AXPress" => &["AXPress"],
+        "AXConfirm" => &["AXConfirm"],
+        "AXCancel" => &["AXCancel"],
+        "AXShowMenu" => &["AXShowMenu"],
+        "AXIncrement" => &["AXIncrement"],
+        "AXDecrement" => &["AXDecrement"],
+        "AXPick" => &["AXPick"],
         _ => return None,
     })
 }
@@ -102,18 +111,35 @@ impl<S: AxServer> MacAx<S> {
     /// `AmbiguousTarget` or `InvalidTarget` when the text does not name one enabled option.
     pub fn set_value(&mut self, handle: AxHandle, text: &str) -> BackendResult<Delivered> {
         let element = self.acting(handle)?;
-        match self.server.read(element, SLICE_MS) {
+        let before = match self.server.read(element, SLICE_MS) {
             Slice::Read(Some(read)) if read.role == popups::ROLE => {
                 return self.choose_option(element, &read, text);
             }
-            Slice::Read(Some(_)) => {}
+            Slice::Read(Some(read)) => read.value,
             Slice::Read(None) => return Err(Refusal::bare(EngineCode::StaleRef)),
             Slice::Hung => return Err(Refusal::bare(EngineCode::AxFailed)),
+        };
+        let sent = self.write_value(element, text);
+        if sent != AxStatus::Done || before.as_deref() == Some(text) {
+            return status(sent);
         }
-        status(
-            self.server
-                .set(element, "AXValue", AxValue::Text(text.to_owned())),
-        )
+        // A web page's field answers that it took the value and drops it while it has no focus. The focus
+        // moves inside the app's window alone.
+        let is_dropped = matches!(
+            self.server.read(element, SLICE_MS),
+            Slice::Read(Some(read)) if read.value == before
+        );
+        if is_dropped
+            && self.server.set(element, "AXFocused", AxValue::Bool(true)) == AxStatus::Done
+        {
+            return status(self.write_value(element, text));
+        }
+        status(sent)
+    }
+
+    fn write_value(&mut self, element: Element, text: &str) -> AxStatus {
+        self.server
+            .set(element, "AXValue", AxValue::Text(text.to_owned()))
     }
 
     /// `selectText`: writes `AXSelectedTextRange`.
