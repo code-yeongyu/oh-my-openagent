@@ -36,7 +36,7 @@ const defaultSchedule: AsyncWorkScheduler = (run, delayMs) => {
   return { cancel: () => clearTimeout(timer) }
 }
 
-function endsTurn(event: ChildSessionEvent): boolean {
+export function endsTurn(event: ChildSessionEvent): boolean {
   return event.type === "agent_end" && (event as { readonly willRetry?: unknown }).willRetry !== true
 }
 

@@ -43,7 +43,7 @@ export interface HostRpcClient extends HostRunHoldClient {
   steer(
     message: string,
     images?: undefined,
-    recovery?: { clientMessageId?: string },
+    recovery?: { clientMessageId?: string; whenIdle?: "start" },
   ): Promise<HostQueuedInputDisposition>
   followUp(
     message: string,
