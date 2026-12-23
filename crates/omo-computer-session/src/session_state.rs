@@ -74,7 +74,8 @@ impl crate::Session {
     #[must_use]
     pub fn diagnose(&mut self) -> Option<Diagnosis> {
         if self.opened.is_some() {
-            self.follow_consent();
+            // The listener's word counts for two seconds only, and nothing else asks between two calls.
+            self.reconcile_stop();
         } else {
             self.read_consent();
         }

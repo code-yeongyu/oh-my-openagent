@@ -4,6 +4,7 @@ use std::sync::atomic::{AtomicU64, Ordering};
 use std::sync::Arc;
 
 use omo_computer_core::backend::Backend;
+use omo_computer_core::capabilities::StopPathKind;
 use omo_computer_core::error::Reason;
 use omo_computer_core::listing::Placement;
 use omo_computer_core::paths::Roots;
@@ -168,6 +169,31 @@ impl Clock for SharedClock {
     fn now_ms(&self) -> u64 {
         self.0.load(Ordering::SeqCst)
     }
+}
+
+/// The agent asks what is wrong after a pause. That nothing else asked meanwhile makes no key unheard.
+#[test]
+fn a_diagnosis_after_a_pause_finds_the_stop_key_heard() {
+    let (backend, input_guard, mac) = assembled(Placement::Current);
+    mac.tick.store(1, Ordering::SeqCst);
+    let clock = Arc::new(AtomicU64::new(0));
+    let guard = Guard::new(
+        Supervisor::new(
+            Box::new(MemoryMarker::default()),
+            StopPolicy::default_for(Transport::Local),
+        ),
+        Box::new(OwnProcess::default()),
+        Box::new(SharedClock(Arc::clone(&clock))),
+    );
+    let backend = backend.with_host_consent(json!({"stopHotkey": null}));
+    let mut session = Session::with_guard(Box::new(backend), guard);
+    start(&mut session, input_guard, false);
+    clock.fetch_add(HEARTBEAT_FRESH_MS + 1, Ordering::SeqCst);
+    let stop_path = session.diagnose().expect("a diagnosis").stop_path;
+    assert_eq!(
+        (stop_path.kind, stop_path.stale),
+        (StopPathKind::Global, false)
+    );
 }
 
 /// The host may relay the stop key, but the user presses it here: a backend that cannot hear it sends
