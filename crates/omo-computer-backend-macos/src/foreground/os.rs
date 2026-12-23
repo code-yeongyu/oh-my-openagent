@@ -99,6 +99,10 @@ impl Desk for MacDesk {
         ax::key_window(pid, limit)
     }
 
+    fn answers_itself(&mut self, pid: u32, limit: Duration) -> bool {
+        ax::answers_itself(pid, limit)
+    }
+
     /// Names no window: with a window number macOS 27 brings neither the application forward nor its
     /// Space in for an application that is not in front yet, with none it does both.
     fn activate(&mut self, pid: u32, with_windows: bool) -> bool {

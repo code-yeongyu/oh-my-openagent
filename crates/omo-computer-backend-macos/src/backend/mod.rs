@@ -45,6 +45,7 @@ use crate::apps::seam::Bundle;
 use crate::capture::Capturer;
 use crate::foreground::MacForeground;
 use crate::guard::{GuardView, MacInputGuard, StopPath, STOP_CHORD};
+use crate::permissions::accessibility_report;
 use crate::presence::Overlay;
 use automation::Automation;
 use inputs::Inputs;
@@ -173,10 +174,18 @@ impl<D: Desktop> Backend for MacBackend<D> {
     }
 
     fn diagnose(&self) -> Option<Diagnosis> {
-        Some(Diagnosis {
-            stop_path: self.stop_path_capability(),
-            ..self.host.diagnose()
-        })
+        let mut diagnosis = self.host.diagnose();
+        let grants = self.host.permissions();
+        for (name, state) in [
+            ("accessibility", grants.accessibility),
+            ("input", grants.input),
+        ] {
+            let report = accessibility_report(state);
+            diagnosis.permissions.insert(name.to_owned(), report);
+        }
+        diagnosis.stop_path = self.stop_path_capability();
+        diagnosis.host_faults = self.host_faults(grants);
+        Some(diagnosis)
     }
 
     fn foreground(&mut self) -> Option<&mut dyn Foreground> {

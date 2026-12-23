@@ -7,7 +7,7 @@ use omo_computer_core::error::{EngineCode, Reason};
 
 use super::kit::{node, FakeAx, FakeToken};
 use crate::ax::seam::{Element, Listed};
-use crate::ax::windows::{SCAN_BUDGET_MS, TOKEN_IDS};
+use crate::ax::windows::{ANSWERS_APPLICATION, SCAN_BUDGET_MS, TOKEN_IDS};
 use crate::ax::MacAx;
 
 const PID: u32 = 0x0102_0304;
@@ -72,6 +72,7 @@ fn the_list_decides_whether_the_token_scan_runs() {
         (Listed::Found(100), true, Ok(()), 0),
         (Listed::Absent, true, Ok(()), 1),
         (Listed::Absent, false, Err(NO_ROUTE), 0),
+        (Listed::Application, true, Err(ANSWERS_APPLICATION), 0),
         (Listed::Unsupported, true, Err(NO_ROUTE), 0),
         (Listed::Hung, true, Err(failed), 0),
     ] {

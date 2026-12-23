@@ -132,6 +132,16 @@ export function registerComputerEval(options: {
     ].join("\n")
   }
 
+  /** Asks the engine, or starts one for the question alone, so it is only for the user who wants to know. */
+  async function missing(): Promise<string> {
+    const { problems } = await (await load()).diagnose(new AbortController().signal)
+    if (problems.length === 0) return "missing: nothing found"
+    const lines = problems.map(({ message, action, settingsUrl }) =>
+      [`- ${message} ${action}`, settingsUrl].filter((part) => part !== undefined).join("\n  "),
+    )
+    return ["missing:", ...lines].join("\n")
+  }
+
   return {
     async command(args) {
       switch (args.trim().toLowerCase() || "status") {
@@ -150,7 +160,7 @@ export function registerComputerEval(options: {
           stopped = false
           return status()
         case "status":
-          return status()
+          return `${status()}\n${await missing()}`
         default:
           return COMPUTER_COMMAND_USAGE
       }

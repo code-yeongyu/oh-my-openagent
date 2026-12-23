@@ -19,18 +19,24 @@ pub const SCAN_BUDGET_MS: u64 = 500;
 /// 'coco': the token names a Cocoa accessibility element.
 const COCOA: u32 = 0x636f_636f;
 
+/// A login session can reach a state in which accessibility answers the application itself for each
+/// of its windows. No window can be read or proven then, and the user has to log in again.
+pub const ANSWERS_APPLICATION: Refusal =
+    Refusal::new(EngineCode::AxFailed, Reason::AxAnswersApplication);
+
 const NO_ROUTE: Refusal = Refusal::new(EngineCode::AxUnsupported, Reason::SnapshotUnsupported);
 
 /// The `AXWindow` element of window `number` of `pid`.
 ///
 /// # Errors
 /// `AxUnsupported` when the app offers no window list, or omits the window and the token symbols
-/// did not resolve; `AxFailed` when the app did not answer; `WindowNotFound` when the scan ends
-/// at a bound without the window.
+/// did not resolve; `AxFailed` when the app did not answer, or answered itself in place of its
+/// windows; `WindowNotFound` when the scan ends at a bound without the window.
 pub fn resolve<S: AxServer>(server: &mut S, pid: u32, number: u32) -> BackendResult<Element> {
     match server.window(pid, number, SLICE_MS) {
         Listed::Found(element) => Ok(element),
         Listed::Absent => scan(server, pid, number),
+        Listed::Application => Err(ANSWERS_APPLICATION),
         Listed::Unsupported => Err(NO_ROUTE),
         Listed::Hung => Err(Refusal::bare(EngineCode::AxFailed)),
     }

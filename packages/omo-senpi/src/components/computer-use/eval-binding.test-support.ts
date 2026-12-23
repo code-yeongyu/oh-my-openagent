@@ -1,3 +1,4 @@
+import type { ChildEngine } from "@oh-my-opencode/omo-computer-sdk"
 import type { ComputerHostContext } from "@oh-my-opencode/senpi-desktop-tool/registration"
 
 import type { handOverConsent } from "./consent-file"
@@ -119,6 +120,9 @@ export function runtime(sink: (signal: AbortSignal) => Promise<unknown>): Comput
     }),
   }
 }
+
+/** For fake engines nobody asks about their computer. */
+export const notDiagnosed: ChildEngine["diagnose"] = () => Promise.reject(new Error("this fake has no diagnosis"))
 
 /** For engines that are fakes: they read no consent, and nothing is written into the user's runtime directory. */
 export const noConsentFile: typeof handOverConsent = async () => ({

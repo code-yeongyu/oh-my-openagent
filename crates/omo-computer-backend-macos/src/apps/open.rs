@@ -1,5 +1,7 @@
 //! What is decided before an application is asked for a window, and the asking.
 
+use std::collections::BTreeSet;
+
 use omo_computer_core::ax::Slice;
 use omo_computer_core::backend::launcher::LAUNCH_NEEDS_USER;
 use omo_computer_core::backend::{BackendResult, Refusal};
@@ -12,6 +14,7 @@ use super::{
     UNREADABLE,
 };
 use crate::ax::seam::{AxStatus, Element};
+use crate::ax::windows::ANSWERS_APPLICATION;
 
 const AMBIGUOUS: Refusal = Refusal::new(EngineCode::InvalidTarget, Reason::Ambiguous);
 const NO_ANSWER: Refusal = Refusal::bare(EngineCode::AxFailed);
@@ -108,12 +111,32 @@ fn reopen<D: Desk + ?Sized>(desk: &mut D, pid: u32) -> BackendResult<Reopen> {
         .ok_or(LAUNCH_NEEDS_USER)
 }
 
-/// A login session can reach a state in which accessibility answers the application itself for each
-/// of its windows. No window can be proven then, so nothing may be started either.
+/// How many applications in sight are asked at most: each may take as long as one slice to answer.
+const ASKED: usize = 5;
+
+/// Whether accessibility answers applications in place of windows in this login session. The first
+/// application in sight that lists anything decides.
+pub fn answers_applications(desk: &mut dyn Desk) -> bool {
+    let mut asked = BTreeSet::new();
+    let windows = desk.windows().unwrap_or_default();
+    let in_sight = windows.iter().filter(|w| w.on_screen).map(|w| w.pid);
+    for pid in in_sight.filter(|pid| asked.insert(*pid)).take(ASKED) {
+        let listed = desk.app_windows(pid);
+        if trustworthy(&listed).is_err() {
+            return true;
+        }
+        if matches!(&listed, AppWindows::Listed(list) if !list.is_empty()) {
+            return false;
+        }
+    }
+    false
+}
+
+/// Where no window can be proven, nothing may be started either: see [`ANSWERS_APPLICATION`].
 fn trustworthy(windows: &AppWindows) -> BackendResult<()> {
     match windows {
         AppWindows::Listed(list) if list.iter().any(|w| w.role == "AXApplication") => {
-            Err(NO_ANSWER)
+            Err(ANSWERS_APPLICATION)
         }
         AppWindows::Listed(_) | AppWindows::Unsupported | AppWindows::Hung => Ok(()),
     }

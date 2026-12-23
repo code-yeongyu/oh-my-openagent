@@ -199,14 +199,14 @@ export function createComputerUseComponent(options: ComputerUseComponentOptions 
             commandCtx.ui.notify(COMPUTER_UNAVAILABLE_MESSAGE[availability], "warning")
             return
           }
-          if (evalComputer !== undefined) {
-            commandCtx.ui.notify(await evalComputer.command(args), "info")
-            return
-          }
-          if (available === undefined || runtime === undefined) return
           const command = args.trim().toLowerCase() || "status"
           state.telemetryContext = commandCtx
           try {
+            if (evalComputer !== undefined) {
+              commandCtx.ui.notify(await evalComputer.command(args), "info")
+              return
+            }
+            if (available === undefined || runtime === undefined) return
             const { handle, service, describeEngineSource, describeEnginePermissions } = await runtime.load()
             const wasActive = handle.active
             const text = await runComputerCommand(args, handle, commandCtx)

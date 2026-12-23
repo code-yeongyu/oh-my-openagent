@@ -126,6 +126,20 @@ pub fn key_window(pid: u32, limit: Duration) -> Option<u32> {
     window_number(attribute(application(pid, limit)?.get(), c"AXFocusedWindow")?.get())
 }
 
+/// Whether accessibility answers `pid` itself in place of its windows.
+pub fn answers_itself(pid: u32, limit: Duration) -> bool {
+    let listed = application(pid, limit).and_then(|app| attribute(app.get(), c"AXWindows"));
+    // SAFETY: `AXWindows` is a CFArray of AXUIElements.
+    let Some(windows) = listed.filter(|all| unsafe { cf::CFArrayGetCount(all.get()) } > 0) else {
+        return false;
+    };
+    // SAFETY: the array is not empty, and owns the element.
+    let first = unsafe { cf::CFArrayGetValueAtIndex(windows.get(), 0) };
+    attribute(bounded(first, limit), c"AXRole")
+        .and_then(|role| cf::string(role.get()))
+        .is_some_and(|role| role == "AXApplication")
+}
+
 /// Raises `window` and makes it its application's main window; `false` when it is not listed or
 /// refuses.
 pub fn make_key(window: &CgWindow, limit: Duration) -> bool {

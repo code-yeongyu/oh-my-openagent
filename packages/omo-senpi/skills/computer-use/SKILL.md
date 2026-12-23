@@ -123,6 +123,7 @@ Placement alone refuses nothing. Reads and background input name the window, so 
 - After a failed or stopped input to a window, input to every window is refused with `ControlRequired` and `needs_observe` until you observe the window of the failed input. Catching the error changes nothing. A screenshot does not count.
 - First read `app.observe()` of the same window. Compare it with what you wanted. Then send only what is missing.
 - Never repeat an input whose result is unknown until the window shows that it did not arrive. This also holds after a timeout, a cancel or an engine that ended.
+- When a call cannot start, or is refused for a permission: `computer.diagnose()`. `value.problems` lists what this computer lacks, each with a `message` and the `action` the user has to take. Give the user those words. It asks for nothing and changes nothing, and you cannot do the action yourself.
 - `Suspended`, or the message that computer use is off: the user stopped you. Stop and say so. Only the user can turn it on again.
 
 ## Limits today

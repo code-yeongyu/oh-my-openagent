@@ -88,6 +88,16 @@ impl Server {
         Owned::new(unsafe { ffi::AXUIElementCreateApplication(i32::try_from(pid).ok()?) })
     }
 
+    fn is_application(&self, element: Element, slice_ms: u64) -> bool {
+        let Some(raw) = self.get(element) else {
+            return false;
+        };
+        // SAFETY: a live AXUIElement; bounds the read made on it.
+        unsafe { ffi::AXUIElementSetMessagingTimeout(raw, seconds(slice_ms)) };
+        let role = self.copy(raw, c"AXRole");
+        role.and_then(|role| cf::string(role.get())).as_deref() == Some("AXApplication")
+    }
+
     fn elements_of(&mut self, array: &Owned) -> Vec<Element> {
         ax_elements(array.get())
             .into_iter()
@@ -133,11 +143,20 @@ impl AxServer for Server {
             ffi::AXUIElementCopyAttributeValue(app.get(), key.get(), &raw mut windows)
         };
         match (code, Owned::new(windows)) {
-            (ffi::AX_SUCCESS, Some(windows)) => self
-                .elements_of(&windows)
-                .into_iter()
-                .find(|e| self.get(*e).and_then(window_of) == Some(number))
-                .map_or(Listed::Absent, Listed::Found),
+            (ffi::AX_SUCCESS, Some(windows)) => {
+                let elements = self.elements_of(&windows);
+                let has_number = |e: &Element| self.get(*e).and_then(window_of) == Some(number);
+                if let Some(window) = elements.iter().copied().find(has_number) {
+                    Listed::Found(window)
+                } else if elements
+                    .first()
+                    .is_some_and(|e| self.is_application(*e, slice_ms))
+                {
+                    Listed::Application
+                } else {
+                    Listed::Absent
+                }
+            }
             (ffi::AX_NO_VALUE, _) => Listed::Absent,
             (ffi::AX_CANNOT_COMPLETE, _) => Listed::Hung,
             _ => Listed::Unsupported,

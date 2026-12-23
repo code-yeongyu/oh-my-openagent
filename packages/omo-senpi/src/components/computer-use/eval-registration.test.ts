@@ -3,6 +3,7 @@ import { resolveComputerSettings } from "@oh-my-opencode/senpi-desktop-tool"
 import type { ComputerHostContext } from "@oh-my-opencode/senpi-desktop-tool/registration"
 
 import { FakeExtensionAPI } from "../../../test-support/fake-extension-api"
+import type { ComputerDiagnosis } from "./diagnosis"
 import type { ComputerEvalAdmission } from "./eval-binding"
 import { bindingOf, HOST_CONTEXT, host, scope } from "./eval-binding.test-support"
 import type { EvalHost } from "./eval-engine"
@@ -13,6 +14,7 @@ async function registered(
   admit: () => Promise<ComputerEvalAdmission> = async () => ({ release() {} }),
   whileRunning: (warnUser: (message: string) => void) => void = () => {},
   context: ComputerHostContext = HOST_CONTEXT,
+  problems: ComputerDiagnosis["problems"] = [],
 ) {
   const pi = new FakeExtensionAPI()
   const binding = host()
@@ -40,6 +42,7 @@ async function registered(
           userMessage: async () => void seen.push("user wrote"),
           endWork: async () => void seen.push("work ended"),
           enginePid: () => undefined,
+          diagnose: async () => ({ problems }),
           close: async () => void seen.push("closed"),
         }),
       }
@@ -97,6 +100,21 @@ describe("computer eval registration", () => {
     await command("resume")
     await call()
     expect(seen).toEqual(["dispatch cell-1", "closed", "dispatch cell-1", "closed", "dispatch cell-1"])
+  })
+
+  test("the status says what is missing and where to change it, before any call; a switch asks for nothing", async () => {
+    const problem = { code: "capture_denied", message: "No pictures.", action: "Open the pane." }
+    const { loads, seen, command } = await registered(undefined, undefined, undefined, [
+      { ...problem, settingsUrl: "x-apple:capture" },
+      { code: "exec_denied", message: "No input.", action: "Change the rule." },
+    ])
+    for (const change of ["off", "on"]) expect(await command(change)).not.toContain(problem.message)
+    expect(loads()).toBe(0)
+    const status = await command("status")
+    for (const text of [problem.message, problem.action, "x-apple:capture", "No input.", "Change the rule."]) {
+      expect(status).toContain(text)
+    }
+    expect(seen).toEqual([])
   })
 
   test("only an accepted compaction drops what the caller saw", async () => {

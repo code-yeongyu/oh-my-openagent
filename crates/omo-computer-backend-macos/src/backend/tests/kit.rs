@@ -72,6 +72,7 @@ pub struct Mac {
     pub front: Arc<AtomicU64>,
     pub starts: Arc<Mutex<BTreeMap<u32, u64>>>,
     pub has_helper: Arc<AtomicBool>,
+    pub has_presence_helper: Arc<AtomicBool>,
     /// What the overlay was asked, and whether it still runs.
     pub marks: Arc<Mutex<Vec<String>>>,
     pub overlay_is_up: Arc<AtomicBool>,
@@ -112,6 +113,10 @@ impl Host for FakeHost {
 
     fn has_capture_helper(&self) -> bool {
         self.0.has_helper.load(Ordering::SeqCst)
+    }
+
+    fn has_presence_helper(&self) -> bool {
+        self.0.has_presence_helper.load(Ordering::SeqCst)
     }
 
     fn front_pid(&self) -> Option<u32> {
@@ -266,6 +271,7 @@ pub fn mac() -> Mac {
         front: Arc::new(AtomicU64::new(900)),
         starts: Arc::new(Mutex::new(BTreeMap::from([(PID, 1_000 + u64::from(PID))]))),
         has_helper: Arc::new(AtomicBool::new(true)),
+        has_presence_helper: Arc::new(AtomicBool::new(true)),
         marks: Arc::default(),
         overlay_is_up: Arc::default(),
         user: Desk::new(),

@@ -12,6 +12,8 @@ pub trait Host: BackendClock + Send + Sync + 'static {
     fn diagnose(&self) -> Diagnosis;
     /// Whether the capture helper is installed beside the engine. Every display still needs it.
     fn has_capture_helper(&self) -> bool;
+    /// Whether the helper that draws the overlay is installed beside the engine.
+    fn has_presence_helper(&self) -> bool;
     /// The process the window server has in front.
     fn front_pid(&self) -> Option<u32>;
     /// Milliseconds since the last hardware input of any kind.

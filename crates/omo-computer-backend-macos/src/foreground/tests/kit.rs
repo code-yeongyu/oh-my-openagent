@@ -61,6 +61,8 @@ pub struct FakeDesk {
     pub ends_at: Option<u64>,
     /// The application that answers no accessibility question.
     pub hung: Option<u32>,
+    /// The applications accessibility answers in place of their windows.
+    pub answers_itself: Vec<u32>,
     pub unread: Option<Unread>,
     pub script: Vec<(u64, User)>,
     pub activations: Vec<(u32, bool)>,
@@ -199,7 +201,18 @@ impl Desk for FakeDesk {
             self.now += u64::try_from(limit.as_millis()).expect("ms");
             return None;
         }
+        if self.answers_itself.contains(&pid) {
+            return None;
+        }
         self.key.get(&pid).copied()
+    }
+
+    fn answers_itself(&mut self, pid: u32, limit: Duration) -> bool {
+        if self.hung == Some(pid) {
+            self.now += u64::try_from(limit.as_millis()).expect("ms");
+            return false;
+        }
+        self.answers_itself.contains(&pid)
     }
 
     fn activate(&mut self, pid: u32, with_windows: bool) -> bool {

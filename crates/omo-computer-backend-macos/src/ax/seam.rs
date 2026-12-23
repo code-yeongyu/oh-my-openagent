@@ -62,6 +62,8 @@ pub enum Listed {
     Found(Element),
     /// The list was read and does not hold the window.
     Absent,
+    /// The app answers itself in place of its windows, as it does for every app of such a login session.
+    Application,
     /// The app or the grant offers no window list.
     Unsupported,
     /// The app did not answer inside the slice.

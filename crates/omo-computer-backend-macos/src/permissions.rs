@@ -8,6 +8,19 @@ use omo_computer_core::results::{Diagnosis, PermissionReport, PermissionState};
 const SCREEN_RECORDING_SETTINGS_URL: &str =
     "x-apple.systempreferences:com.apple.preference.security?Privacy_ScreenCapture";
 
+/// Reading windows and posting input are both granted here.
+const ACCESSIBILITY_SETTINGS_URL: &str =
+    "x-apple.systempreferences:com.apple.preference.security?Privacy_Accessibility";
+
+/// The report of a grant the user gives in the Accessibility pane. It counts without a relaunch.
+pub(crate) fn accessibility_report(state: PermissionState) -> PermissionReport {
+    PermissionReport {
+        state,
+        settings_url: Some(ACCESSIBILITY_SETTINGS_URL.to_owned()),
+        relaunch_required: None,
+    }
+}
+
 /// Permission-only backend shared across sessions of the same process.
 pub struct MacosPermissions {
     at_launch: Option<bool>,

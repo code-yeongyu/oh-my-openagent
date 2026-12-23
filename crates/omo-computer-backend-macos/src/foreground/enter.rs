@@ -8,6 +8,7 @@ use super::origin::{self, Location};
 use super::restore::restore;
 use super::seam::{patience, Desk};
 use super::{SpaceVisits, ACTIVATION_DEADLINE_MS, UNSUPPORTED};
+use crate::ax::windows::ANSWERS_APPLICATION;
 use crate::capture::types::CgWindow;
 
 /// A window and the Space it has to be seen on.
@@ -20,7 +21,8 @@ pub struct Place {
 /// deadline is taken back.
 ///
 /// # Errors
-/// `WindowNotFound`; `SpaceUnsupported` when the window's Space is unknown, may not be
+/// `WindowNotFound`; `AxFailed{ax_answers_application}` when no arrival could be proven, before
+/// anything moves; `SpaceUnsupported` when the window's Space is unknown, may not be
 /// visited, or did not come up before the user ended the lease.
 pub fn enter<D: Desk + ?Sized>(
     desk: &mut D,
@@ -43,14 +45,31 @@ pub fn enter<D: Desk + ?Sized>(
     }
     let place = Place { window, at };
     let hopeless = |desk: &mut D| desk.over_by().is_some() || is_astray(desk, &place, &before);
-    if !proven(desk, &place) && !bring_forward(desk, &place, hopeless) {
-        take_back(desk, &place, &before)?;
-        return Err(UNSUPPORTED);
+    if !proven(desk, &place) {
+        if names_no_window(desk, &place, &before) {
+            return Err(ANSWERS_APPLICATION);
+        }
+        if !bring_forward(desk, &place, hopeless) {
+            take_back(desk, &place, &before)?;
+            return Err(UNSUPPORTED);
+        }
     }
     Ok(Visit {
         pid: place.window.pid,
         space: Some(place.at),
     })
+}
+
+/// Accessibility names no window in this login session. The target may list none while its Space is
+/// hidden, so the user's own application is asked as well.
+fn names_no_window<D: Desk + ?Sized>(desk: &mut D, place: &Place, before: &Origin) -> bool {
+    [Some(place.window.pid), before.key_pid]
+        .into_iter()
+        .flatten()
+        .any(|pid| {
+            let limit = patience(desk);
+            desk.answers_itself(pid, limit)
+        })
 }
 
 /// Activates the window and waits until it is proven to have arrived. `false` after the deadline

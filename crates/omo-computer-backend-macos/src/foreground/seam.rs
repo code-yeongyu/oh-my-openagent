@@ -44,6 +44,9 @@ pub trait Desk {
     /// The process's focused window; `None` when it has none or accessibility does not say.
     /// A process that hangs costs `limit`.
     fn key_window(&mut self, pid: u32, limit: Duration) -> Option<u32>;
+    /// Whether accessibility answers the process itself in place of its windows. A process that hangs
+    /// costs `limit` and answers `false`.
+    fn answers_itself(&mut self, pid: u32, limit: Duration) -> bool;
     /// Brings the process forward, with its windows or without them. With them macOS shows the Space
     /// of one it picks itself, unless one is in sight already. `false` when refused.
     fn activate(&mut self, pid: u32, with_windows: bool) -> bool;

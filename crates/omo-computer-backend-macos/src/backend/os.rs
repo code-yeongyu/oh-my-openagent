@@ -144,6 +144,10 @@ impl Host for Mac {
         capture::helper_path().is_some_and(|path| path.is_file())
     }
 
+    fn has_presence_helper(&self) -> bool {
+        crate::presence::helper_path().is_some_and(|path| path.is_file())
+    }
+
     fn front_pid(&self) -> Option<u32> {
         self.processes.as_ref()?.front()
     }

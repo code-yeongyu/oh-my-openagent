@@ -36,6 +36,26 @@ test("a batch passes its target and ordered actions in one bridge request", asyn
   expect(() => computer.window("")).toThrow(TypeError)
 })
 
+test("a diagnosis is one request in both kernels, and its receipt comes back", async () => {
+  const receipt = { value: { problems: [] }, toolCallId: "k" }
+  const calls: unknown[] = []
+  const computer = createComputerPrelude(async (data) => {
+    calls.push(data)
+    return receipt
+  }, noPicture)
+  expect(await computer.diagnose()).toEqual(receipt)
+  const cell = `
+import json, runpy, sys
+calls = []
+computer = runpy.run_path("src/computer.py")["Computer"](lambda data: calls.append(data) or json.load(sys.stdin), print)
+print(json.dumps([computer.diagnose(), calls]))
+`
+  const cwd = new URL("../", import.meta.url)
+  const python = execFileSync("python3", ["-B", "-c", cell], { cwd, input: JSON.stringify(receipt), encoding: "utf8" })
+  expect(JSON.parse(python)).toEqual([receipt, calls])
+  expect(calls).toEqual([{ action: "diagnose" }])
+})
+
 const stopped = {
   stop: { step: 2, effect: "refused" },
   report: { effect: "refused", observation: { untrustedText: true } },
