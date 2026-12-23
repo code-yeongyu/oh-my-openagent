@@ -8,8 +8,15 @@ import { captureBaseline, withSubmoduleStates } from "../git/baseline"
 import { mergeIsolatedChanges } from "./index"
 
 const identity = ["-c", "user.name=Child", "-c", "user.email=child@example.invalid"]
-const add = (into: string, from: string, path: string) =>
-  git(into, "-c", "protocol.file.allow=always", "submodule", "add", from, path)
+// The Windows default, autocrlf=true, would rewrite the text these tests compare. A submodule does not take over the
+// setting of the repository around it.
+const submodule = (into: string, ...args: string[]) =>
+  git(into, "-c", "protocol.file.allow=always", "-c", "core.autocrlf=false", "submodule", ...args)
+const keepText = (dir: string) => git(dir, "config", "core.autocrlf", "false")
+const add = async (into: string, from: string, path: string) => {
+  await submodule(into, "add", from, path)
+  await keepText(join(into, path))
+}
 
 async function detachedCommit(dir: string): Promise<void> {
   await git(dir, "switch", "--detach")
@@ -25,7 +32,8 @@ async function child(prepare: (repoRoot: string) => Promise<unknown> = async () 
   await add(parent.repoRoot, a.repoRoot, "libs/a")
   await add(parent.repoRoot, (await repo()).repoRoot, "libs/b")
   await git(parent.repoRoot, "commit", "-m", "submodules")
-  await git(parent.repoRoot, "-c", "protocol.file.allow=always", "submodule", "update", "--init", "--recursive")
+  await submodule(parent.repoRoot, "update", "--init", "--recursive")
+  await keepText(join(parent.repoRoot, "libs/a/inner"))
   await writeFile(join(parent.repoRoot, "libs/b/wip"), "the user's\n")
   await prepare(parent.repoRoot)
   const captured = await captureBaseline(parent.repoRoot)

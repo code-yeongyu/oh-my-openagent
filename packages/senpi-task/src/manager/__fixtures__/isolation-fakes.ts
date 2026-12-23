@@ -86,6 +86,8 @@ export function tempGitRepo(): IsolationFixture {
 export function addSubmodule(fixture: IsolationFixture, path: string): void {
   const source = tempGitRepo().repoRoot
   run(fixture.repoRoot, ["git", "-c", "protocol.file.allow=always", "submodule", "add", source, path])
+  // A submodule does not take over the setting tempGitRepo gives the repository around it.
+  run(join(fixture.repoRoot, path), ["git", "config", "core.autocrlf", "false"])
   run(fixture.repoRoot, ["git", "commit", "-m", "submodule"])
 }
 
