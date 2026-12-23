@@ -67,12 +67,14 @@ async function runBaselineRead(
 }
 
 export async function discoverNestedRepos(repoRoot: string): Promise<string[]> {
-  const status = (await runBaselineRead(["submodule", "status"], { cwd: repoRoot })).stdout.toString()
+  // `git submodule` is a shell script that starts well over a dozen processes even without submodules, which hung on
+  // Windows (#17710). The index names the same paths: a submodule is an entry with mode 160000.
+  const index = (await runBaselineRead(["ls-files", "--stage", "-z"], { cwd: repoRoot })).stdout.toString()
   const submodules = new Set(
-    status
-      .split("\n")
-      .filter(Boolean)
-      .map((line) => line.slice(42).replace(/ \([^\n]*\)$/, "")),
+    index
+      .split("\0")
+      .filter((entry) => entry.startsWith("160000 "))
+      .map((entry) => entry.slice(entry.indexOf("\t") + 1)),
   )
   const result: string[] = []
   const walk = async (dir: string): Promise<void> => {

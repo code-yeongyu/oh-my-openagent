@@ -184,6 +184,14 @@ test("submodules are excluded from nested discovery", async () => {
   await git(repoRoot, "commit", "-am", "submodule")
   expect((await captureBaseline(repoRoot)).nested).toEqual([])
 })
+test("a repository recorded in the index without a .gitmodules entry is excluded like a submodule", async () => {
+  const { repoRoot } = await setup()
+  const embedded = join(repoRoot, "libs", "내부 repo")
+  await cp((await repo()).repoRoot, embedded, { recursive: true })
+  await git(repoRoot, "add", "libs")
+  await git(repoRoot, "commit", "-m", "embedded")
+  expect((await captureBaseline(repoRoot)).nested).toEqual([])
+})
 test("Git failures retain command, exit code and stderr", async () => {
   const { repoRoot } = await setup()
   try {
