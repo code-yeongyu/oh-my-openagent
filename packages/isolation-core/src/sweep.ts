@@ -2,7 +2,8 @@ import { readdir, readFile, rm } from "node:fs/promises"
 import { hostname } from "node:os"
 import { basename, join, resolve } from "node:path"
 import { isBackendKind, type IsolationBackend } from "./backend"
-import { readOwnerId, readOwnerLiveness, type OwnerProbe } from "./owner"
+import { exists } from "./git/command"
+import { readOwnerId, readOwnerLiveness, RETAINED_FILE, type OwnerProbe } from "./owner"
 import { processOwnerProbe } from "./process-identity"
 
 export interface SweepOptions {
@@ -37,7 +38,7 @@ export async function reclaimIsolation(
   id: string,
   backends: readonly IsolationBackend[],
 ): Promise<void> {
-  if (!/^t[0-9a-f]{10}$/.test(basename(baseDir))) return
+  if (!/^t[0-9a-f]{10}$/.test(basename(baseDir)) || (await exists(join(baseDir, RETAINED_FILE)))) return
   const owner = await readOwnerId(baseDir)
   if (owner === undefined || owner.id !== id || owner.hostname !== hostname()) return
   await stopAndRemove(baseDir, backends)

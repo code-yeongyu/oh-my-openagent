@@ -5,7 +5,8 @@ import type { IsolationMergeResult, TaskIsolationSpec } from "../state"
 import { readBaseline } from "./baseline-store"
 import type { CoreMergeResult, IsolationHandle, IsolationRuntime, WorktreeBaseline } from "./runtime"
 
-const RETAINING_KINDS = new Set(["not-applied", "branch-merge-failed"])
+/** The merge kinds whose changes did not land: the clone is renamed aside, or still in place if that failed. */
+export const UNLANDED_KINDS: ReadonlySet<string> = new Set(["not-applied", "branch-merge-failed"])
 
 export type SettleIsolationInput = {
   readonly runtime: IsolationRuntime
@@ -56,7 +57,7 @@ export async function settleIsolation(input: SettleIsolationInput): Promise<Isol
 
   const result = project(core, Date.now() - started, input.reason)
   if (result.omittedSubmodules !== undefined) return dispose(input, result, "submodule-changes")
-  return dispose(input, result, RETAINING_KINDS.has(result.kind) ? result.kind : undefined)
+  return dispose(input, result, UNLANDED_KINDS.has(result.kind) ? result.kind : undefined)
 }
 
 /** Without `keep`, the reason to keep the clone, it is removed. */
