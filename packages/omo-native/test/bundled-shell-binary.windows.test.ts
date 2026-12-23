@@ -1,5 +1,5 @@
 import { afterAll, beforeAll, describe, expect, test } from "bun:test"
-import { mkdirSync, mkdtempSync, readdirSync, realpathSync, rmSync, writeFileSync } from "node:fs"
+import { mkdirSync, mkdtempSync, readdirSync, realpathSync, writeFileSync } from "node:fs"
 import { tmpdir } from "node:os"
 import { join } from "node:path"
 import { buildReleaseBinary, RELEASE_BINARY_TARGETS } from "../../../script/build-omo-binary"
@@ -52,12 +52,12 @@ describe.skipIf(!promised)("bundled shell of a built Windows binary", () => {
     const provisioned = await runOmo(damaged, ["--version"])
     if (provisioned.status !== 0) throw new Error(`omo --version exited ${provisioned.status}\n${provisioned.stderr}`)
     const shell = shellDir(damaged.home)
-    rmSync(join(shell, "bash.exe"))
+    removeTreeSync(join(shell, "bash.exe"))
     restored = { ...(await callBash(damaged)), shell }
 
-    // No start can replace a folder with the file.
-    rmSync(join(shell, "bash.exe"))
-    mkdirSync(join(shell, "bash.exe"))
+    // No start can replace a folder that holds something.
+    removeTreeSync(join(shell, "bash.exe"))
+    mkdirSync(join(shell, "bash.exe", "held"), { recursive: true })
     blocked = { ...(await callBash(damaged)), shell }
 
     console.log(`[${target}] tool results: ${JSON.stringify({ found, restored, blocked }, null, 2)}`)

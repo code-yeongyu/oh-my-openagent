@@ -50,9 +50,10 @@ export function resizeDisk(next: 1 | 3) {
   room = next
 }
 
-// An earlier interrupted writer or a disk fault left a wrong bash.exe where no marker vouches for it.
+// An earlier interrupted writer or a disk fault left a wrong bash.exe where no marker vouches for it. Never after a
+// removal, so `removed` always means a missing file.
 export function damageUnmarkedFile() {
-  if (!executable || bash !== "none" || shellMarker !== "none") return
+  if (!executable || removed || bash !== "none" || shellMarker !== "none") return
   bash = "damaged"
 }
 
@@ -157,7 +158,7 @@ const startsWithIntactMain = (id: Proc) => phase[id] !== "refused" || (mainMarke
 export const intactPayloadAlwaysStarts = () => startsWithIntactMain("p1") && startsWithIntactMain("p2")
 
 export const shellMarkerMeansEveryFile = () =>
-  shellMarker === "none" || ((bash === shellMarker || removed) && rest === shellMarker)
+  shellMarker === "none" || ((bash === shellMarker || (bash === "none" && removed)) && rest === shellMarker)
 
 // Only a file removed after this start had looked may stay missing.
 const retried = (id: Proc) =>
