@@ -148,7 +148,7 @@ export function createTaskStatusUi(deps: TaskStatusUiDeps): TaskStatusUi {
     const rows =
       deps.manager.wasBackground === undefined
         ? buildWidgetRows(records)
-        : backgroundWidgetRows(background, liveActivity, renderedAt, liveStats, terminalWidth)
+        : backgroundWidgetRows(background, liveActivity, renderedAt, liveStats, terminalWidth, ui.theme)
     if (rows.length === 0) {
       clearLiveRefresh()
       ui.setWidget(UI_KEY, undefined)

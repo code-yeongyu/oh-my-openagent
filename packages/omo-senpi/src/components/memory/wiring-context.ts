@@ -1,3 +1,4 @@
+import { isPulseTheme } from "../pulse-mark"
 import type { StatusUi } from "./wiring-types"
 
 export function sessionIdFrom(eventCtx: unknown): string | undefined {
@@ -113,6 +114,7 @@ export function readUi(eventCtx: unknown): StatusUi | undefined {
     allow: () => true,
   }
   return {
+    ...(eventCtx.mode === "tui" && isPulseTheme(ui.theme) ? { theme: ui.theme } : {}),
     setStatus: (key, text) => publishStatus(binding, key, text, undefined),
     notify: (message, level) => Reflect.apply(ui.notify as (...args: unknown[]) => unknown, ui, [message, level]),
     [STATUS_HOST]: binding,

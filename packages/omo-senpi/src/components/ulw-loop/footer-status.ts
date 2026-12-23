@@ -1,9 +1,9 @@
 import { readFileSync, statSync } from "node:fs"
 import { join } from "node:path"
 
-import { delayToNextLoadingSpinnerFrame, loadingSpinnerFrame } from "@oh-my-opencode/utils/loading-spinner"
-
 const STATUS_KEY = "ulw-loop"
+/** How often an active footer checks that its goal is still active. */
+const GOAL_CHECK_INTERVAL_MS = 1_000
 
 type TimerHandle = ReturnType<typeof setTimeout> | number
 
@@ -15,7 +15,6 @@ export interface UlwLoopFooterTimers {
 export interface UlwLoopFooterStatusOptions {
   readonly isGoalActive?: (runtime: UlwLoopFooterRuntime) => boolean
   readonly timers?: UlwLoopFooterTimers
-  readonly now?: () => number
 }
 
 export interface UlwLoopFooterUi {
@@ -37,7 +36,6 @@ export function createUlwLoopFooterStatus(options: UlwLoopFooterStatusOptions = 
   const isGoalActive =
     options.isGoalActive ?? ((runtime: UlwLoopFooterRuntime) => goalActiveFromContext(runtime, goalCache))
   const timers = options.timers ?? defaultTimers
-  const now = options.now ?? Date.now
   let timer: TimerHandle | undefined
   let runtime: UlwLoopFooterRuntime | undefined
   let published = false
@@ -45,7 +43,7 @@ export function createUlwLoopFooterStatus(options: UlwLoopFooterStatusOptions = 
 
   function publish(): void {
     if (runtime === undefined) return
-    runtime.ui.setStatus(STATUS_KEY, `⚡ ${loadingSpinnerFrame(now())} ultraworking`)
+    runtime.ui.setStatus(STATUS_KEY, "⚡ ultraworking")
     published = true
   }
 
@@ -67,7 +65,7 @@ export function createUlwLoopFooterStatus(options: UlwLoopFooterStatusOptions = 
   }
 
   function paintAndSchedule(): void {
-    timer = timers.set(tick, delayToNextLoadingSpinnerFrame(now()))
+    timer = timers.set(tick, GOAL_CHECK_INTERVAL_MS)
     publish()
   }
 

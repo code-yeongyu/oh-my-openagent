@@ -27,7 +27,6 @@ function recordingUi(): {
 function fakeTimers(): {
   readonly activeCount: () => number
   readonly delays: number[]
-  readonly now: () => number
   readonly fire: () => void
   readonly set: (callback: () => void, delayMs: number) => number
   readonly clear: (handle: number) => void
@@ -35,13 +34,10 @@ function fakeTimers(): {
   const callbacks = new Map<number, () => void>()
   const delays: number[] = []
   let nextHandle = 1
-  let now = 0
   return {
     activeCount: () => callbacks.size,
     delays,
-    now: () => now,
     fire: () => {
-      now += 90
       for (const [handle, callback] of [...callbacks]) {
         if (callbacks.delete(handle)) callback()
       }
@@ -66,7 +62,7 @@ async function registerFooterScenario(input: {
   readonly logger?: ComponentLogger
 }): Promise<FakeExtensionAPI> {
   const pi = new FakeExtensionAPI()
-  const footerStatus = { isGoalActive: input.goalActive, timers: input.timers, now: input.timers.now }
+  const footerStatus = { isGoalActive: input.goalActive, timers: input.timers }
   await createUlwLoopComponent({
     planExists: () => true,
     readStatus: async () => ({ code: 0, stdout: input.outputs.shift() ?? activeStatus() }),
@@ -88,7 +84,7 @@ async function defaultFooterScenario(sessionId: string, outputs = [activeStatus(
   const timers = fakeTimers()
   const ui = recordingUi()
   const pi = new FakeExtensionAPI()
-  const footerStatus = { timers, now: timers.now }
+  const footerStatus = { timers }
   await createUlwLoopComponent({
     planExists: () => true,
     readStatus: async () => ({ code: 0, stdout: outputs.shift() ?? activeStatus() }),
@@ -120,17 +116,17 @@ function writeGoal(path: string, status: "active" | "complete"): void {
 }
 
 describe("omo-senpi ulw-loop footer status", () => {
-  it("reads the project goal store and publishes the shared animation cycle", async () => {
+  it("reads the project goal store and publishes one still label, checking the goal once a second", async () => {
     const scenario = await defaultFooterScenario("session-project-store")
     try {
       writeGoal(scenario.goalPath, "active")
 
       await scenario.pi.dispatch("session_start", { type: "session_start" }, scenario.context)
-      for (let tick = 0; tick < 10; tick += 1) scenario.timers.fire()
+      for (let tick = 0; tick < 3; tick += 1) scenario.timers.fire()
 
       const frames = scenario.ui.calls.filter((call) => call.key === "ulw-loop").map((call) => call.text)
-      expect(frames).toEqual([..."⠋⠙⠹⠸⠼⠴⠦⠧⠇⠏⠋"].map((glyph) => `⚡ ${glyph} ultraworking`))
-      expect(scenario.timers.delays).toEqual(Array(11).fill(90))
+      expect(frames).toEqual(Array(4).fill("⚡ ultraworking"))
+      expect(scenario.timers.delays).toEqual(Array(4).fill(1_000))
       expect(scenario.timers.activeCount()).toBe(1)
     } finally {
       scenario.cleanup()
@@ -160,7 +156,7 @@ describe("omo-senpi ulw-loop footer status", () => {
     }
   })
 
-  it("publishes animated ultraworking status only when goal and ulw-loop are active", async () => {
+  it("publishes the ultraworking status only when goal and ulw-loop are active", async () => {
     const timers = fakeTimers()
     const ui = recordingUi()
     const lateUi = recordingUi()
@@ -175,8 +171,8 @@ describe("omo-senpi ulw-loop footer status", () => {
     timers.fire()
     await latePi.dispatch("session_start", { type: "session_start" }, sessionEventCtx("/repo", { ui: lateUi }))
 
-    expect(ui.calls.at(-1)).toEqual({ key: "ulw-loop", text: "⚡ ⠙ ultraworking" })
-    expect(lateUi.calls).toEqual([{ key: "ulw-loop", text: "⚡ ⠙ ultraworking" }])
+    expect(ui.calls.at(-1)).toEqual({ key: "ulw-loop", text: "⚡ ultraworking" })
+    expect(lateUi.calls).toEqual([{ key: "ulw-loop", text: "⚡ ultraworking" }])
     expect(timers.activeCount()).toBe(2)
   })
 
@@ -272,7 +268,7 @@ describe("omo-senpi ulw-loop footer status", () => {
     )
     expect(pi.messages).toHaveLength(1)
     expect(pi.messages[0]?.message["customType"]).toBe("omo-senpi:ulw-continuation")
-    expect(ui.calls).toContainEqual({ key: "ulw-loop", text: "⚡ ⠋ ultraworking" })
+    expect(ui.calls).toContainEqual({ key: "ulw-loop", text: "⚡ ultraworking" })
 
     const headlessTimers = fakeTimers()
     const headlessPi = await registerFooterScenario({

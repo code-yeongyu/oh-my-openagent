@@ -1,7 +1,9 @@
 import { describe, expect, it } from "bun:test"
 
+import { type Color, rgbColor } from "@earendil-works/pi-tui"
 import { composeStatusLine, rendererVisibleWidth, type TaskRecord, type TaskStatus } from "@oh-my-opencode/senpi-task"
 
+import type { PulseTheme } from "../pulse-mark"
 import { backgroundWidgetRows, buildWidgetRows, formatTaskRow } from "./status-row-format"
 
 function record(overrides: Partial<TaskRecord> & { task_id: string; status: TaskStatus }): TaskRecord {
@@ -120,6 +122,17 @@ describe("task_summary identity", () => {
   })
 })
 
+function plainTheme(onColor: (color: Color) => void): PulseTheme {
+  return {
+    fg: (_color, text) => text,
+    style: (text, { fg }) => {
+      onColor(fg)
+      return text
+    },
+    colors: { accent: rgbColor(0, 0, 200), muted: rgbColor(100, 100, 100), selectedBg: rgbColor(0, 0, 0) },
+  }
+}
+
 describe("backgroundWidgetRows", () => {
   const now = Date.parse("2026-07-07T00:01:00.000Z")
   const stats = {
@@ -164,6 +177,50 @@ describe("backgroundWidgetRows", () => {
     expect(row).toContain("running read src/library.ts")
     expect(row).toEndWith("1m 0s")
     expect(rendererVisibleWidth(row)).toBeLessThanOrEqual(220)
+  })
+
+  it("#given a theme #when live rows render #then activities share a column, facts end at the right edge, and the route leaves first", () => {
+    const theme = plainTheme(() => undefined)
+    const tasks = [
+      record({ task_id: "st_a", task_summary: "연결 풀 조사", status: "running", agent_type: "explore" }),
+      record({ task_id: "st_b", task_summary: "Fix", status: "running", category: "quick" }),
+    ]
+    const activity = new Map([
+      ["st_a", "read src/pool.ts"],
+      ["st_b", "bash bun test"],
+    ])
+    const rowsAt = (width: number) => backgroundWidgetRows(tasks, activity, now, () => stats, width, theme)
+    const columnOf = (row: string | undefined, text: string) =>
+      rendererVisibleWidth((row ?? "").slice(0, (row ?? "").indexOf(text)))
+
+    const wide = rowsAt(180)
+    expect(columnOf(wide[0], "read src")).toBe(columnOf(wide[1], "bash bun"))
+    for (const row of wide) {
+      expect(rendererVisibleWidth(row)).toBe(178)
+      expect(row).toEndWith("1m 0s")
+    }
+    expect(wide[0]).toContain("agent:explore")
+    const middle = rowsAt(90)
+    expect(middle[0]).not.toContain("agent:explore")
+    expect(middle[0]).toContain("turn 2 (4 tools)")
+    for (let width = 24; width <= 180; width += 1)
+      for (const row of rowsAt(width)) {
+        expect(rendererVisibleWidth(row)).toBeLessThanOrEqual(width - 2)
+        expect(row).toStartWith("● ")
+      }
+  })
+
+  it("#given a theme #when a running row repaints #then its mark keeps one glyph and only its brightness changes", () => {
+    const colors: Color[] = []
+    const theme = plainTheme((color) => colors.push(color))
+    const task = record({ task_id: "st_a", task_summary: "Fix", status: "running", category: "quick" })
+    const second = Math.floor(now / 1_000) * 1_000
+    const rows = [0, 300, 600].map(
+      (ms) => backgroundWidgetRows([task], new Map(), second + ms, undefined, 100, theme)[0],
+    )
+
+    expect(new Set(rows).size).toBe(1)
+    expect(new Set(colors.map((color) => JSON.stringify(color))).size).toBe(3)
   })
 
   it("#given a narrow terminal #when a live task row renders #then it stays on one bounded physical line", () => {

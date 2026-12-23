@@ -1,3 +1,5 @@
+import { type Color, rgbColor } from "@earendil-works/pi-tui"
+import type { PulseTheme } from "../pulse-mark"
 import { describe, expect, test } from "bun:test"
 
 import { createMemoryFooterLive, type MemoryFooterTimers } from "./status-live"
@@ -70,6 +72,28 @@ describe("memory footer live", () => {
     expect(lateUi.calls[0]?.text).toBe("mem:agent-late ⠸ reflecting")
     expect(lateUi.calls.at(-1)?.text).toBe("mem:agent-late ⠋ reflecting")
     late.dispose()
+    live.dispose()
+  })
+
+  test("#given a host theme #when frames tick #then the mark keeps its shape, changes only in brightness, and moves no text spinner", () => {
+    const timers = fakeTimers()
+    const { calls, ui } = recorder()
+    const colors: Color[] = []
+    const theme: PulseTheme = {
+      colors: { accent: rgbColor(0, 0, 200), muted: rgbColor(100, 100, 100), selectedBg: rgbColor(0, 0, 0) },
+      fg: (_color, text) => text,
+      style: (text, { fg }) => {
+        colors.push(fg)
+        return text
+      },
+    }
+    const live = createMemoryFooterLive({ timers, now: timers.now })
+
+    live.setActive("agent-test", true, { ...ui, theme })
+    timers.advance(4)
+
+    expect(new Set(calls.map((call) => call.text))).toEqual(new Set(["mem:agent-test ● reflecting"]))
+    expect(new Set(colors.map((color) => JSON.stringify(color))).size).toBe(5)
     live.dispose()
   })
 

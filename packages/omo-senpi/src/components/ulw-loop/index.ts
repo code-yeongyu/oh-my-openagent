@@ -117,7 +117,7 @@ export function createUlwLoopComponent(options: UlwLoopComponentOptions = {}): O
       })
 
       // agent_end only records this run: it refreshes the footer for EVERY ended run (a blocked
-      // outcome must never leave the `⚡ ultraworking` spinner on screen for a finished run) and
+      // outcome must never leave the `⚡ ultraworking` status on screen for a finished run) and
       // hands the outcome to agent_settled. No terminal-outcome gate runs here, because this handler
       // is awaited by the host across the status read during which a late Esc mutates
       // this very payload into a user abort, and because a turn the host is holding for required
