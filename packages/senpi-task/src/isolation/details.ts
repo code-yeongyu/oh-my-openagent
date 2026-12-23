@@ -18,6 +18,7 @@ export type IsolationDetails = {
   readonly conflict?: string
   readonly manual_command?: string
   readonly reason?: string
+  readonly error?: string
 }
 
 export type IsolationStartedDetails = {
@@ -46,6 +47,7 @@ export function isolationDetails(record: TaskRecord): IsolationDetails | undefin
     ...(merge.conflict === undefined ? {} : { conflict: merge.conflict }),
     ...(merge.manualCommand === undefined ? {} : { manual_command: merge.manualCommand }),
     ...(merge.reason === undefined ? {} : { reason: merge.reason }),
+    ...(merge.error === undefined ? {} : { error: merge.error }),
   }
 }
 
@@ -54,6 +56,7 @@ export function isolationLine(details: IsolationDetails): string {
   const omitted =
     details.omitted_submodules === undefined
       ? ""
-      : `; NOT carried back: changes in submodule ${details.omitted_submodules.join(", ")}, kept in ${details.retained_dir}`
-  return `isolation: ${details.kind} via ${details.backend}${target}${omitted}`
+      : `; NOT carried back: changes in submodule ${details.omitted_submodules.join(", ")}`
+  const kept = details.retained_dir === undefined ? "" : `; the child's checkout is kept in ${details.retained_dir}`
+  return `isolation: ${details.kind} via ${details.backend}${target}${omitted}${kept}`
 }

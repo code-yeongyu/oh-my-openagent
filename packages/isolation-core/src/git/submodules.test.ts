@@ -1,5 +1,5 @@
 import { expect, test } from "bun:test"
-import { cp, writeFile } from "node:fs/promises"
+import { cp, rm, writeFile } from "node:fs/promises"
 import { join } from "node:path"
 import { git, repo } from "../backends/git-fixture"
 import { captureBaseline, withSubmoduleStates } from "./baseline"
@@ -39,10 +39,54 @@ test("a further edit to a file that was already edited is noticed", async () => 
 })
 test("a commit inside a submodule and a new file in a submodule of a submodule are noticed", async () => {
   const isolated = await isolatedCopy()
-  const identity = ["-c", "user.name=Child", "-c", "user.email=child@example.invalid"]
   await git(join(isolated.copy, "libs/a"), ...identity, "commit", "--allow-empty", "-m", "child")
   await writeFile(join(isolated.copy, "libs/a/inner/new file"), "child\n")
   expect(await omitted(isolated)).toEqual(["libs/a", "libs/a/inner"])
+})
+const identity = ["-c", "user.name=Child", "-c", "user.email=child@example.invalid"]
+for (const [where, park] of [
+  [
+    "on a side branch",
+    [
+      ["switch", "-c", "side"],
+      [...identity, "commit", "-am", "child"],
+      ["switch", "--detach", "HEAD~1"],
+    ],
+  ],
+  ["in the stash", [[...identity, "stash"]]],
+  [
+    "on no branch at all",
+    [
+      ["switch", "--detach"],
+      [...identity, "commit", "-am", "child"],
+      ["switch", "--detach", "HEAD~1"],
+    ],
+  ],
+] as const)
+  test(`work the child parks ${where} is noticed`, async () => {
+    const isolated = await isolatedCopy()
+    const dir = join(isolated.copy, "libs/a")
+    await writeFile(join(dir, "tracked"), "child\n")
+    for (const args of park) await git(dir, ...args)
+    expect(await git(dir, "status", "--porcelain")).toBe("")
+    expect(await omitted(isolated)).toEqual(["libs/a"])
+  })
+test("a submodule git cannot read is named and the child's other changes are still captured", async () => {
+  const isolated = await isolatedCopy()
+  await rm(join(isolated.copy, ".git/modules/libs/b"), { recursive: true })
+  await writeFile(join(isolated.copy, "tracked"), "child\n")
+  const delta = await captureDeltaPatch(isolated.copy, isolated.baseline)
+  expect(delta.omittedSubmodules).toEqual(["libs/b"])
+  expect(delta.rootPatch).toContain("+child")
+})
+test("checking submodules out is no change, and an edit after that is one", async () => {
+  const { copy, baseline } = await isolatedCopy()
+  await git(copy, "submodule", "deinit", "--force", "--all")
+  const isolated = { copy, baseline: await withSubmoduleStates(baseline, copy) }
+  await git(copy, "-c", "protocol.file.allow=always", "submodule", "update", "--init", "--recursive")
+  expect(await omitted(isolated)).toEqual([])
+  await writeFile(join(copy, "libs/a/inner/tracked"), "child\n")
+  expect(await omitted(isolated)).toEqual(["libs/a/inner"])
 })
 test("a submodule pointer the child moves without touching the submodule is noticed", async () => {
   const isolated = await isolatedCopy()
