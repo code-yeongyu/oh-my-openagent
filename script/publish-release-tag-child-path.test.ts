@@ -547,27 +547,25 @@ describe("publish.yml child path release tag", () => {
 
   // The API answers 403 to a token without the `workflows` permission when target_commitish is sent and that commit's
   // workflow files differ from the default branch (cli/cli#9514).
-  test.skipIf(POSIX_WORKFLOW_ONLY)(
-    "#given the tag the tag job pushed #when the release step creates the release #then it uses that tag and sends no target",
-    () => {
-      const outcome = runStep({ where: RELEASE_STEP, prepared: "B", originTags: { [`v${VERSION}`]: "B" } })
-      expect(outcome.status).toBe(0)
+  test.skipIf(POSIX_WORKFLOW_ONLY).each([
+    ["the tag the tag job pushed", "uses that tag and sends no target", { [`v${VERSION}`]: "B" }],
+    ["no release tag", "refuses instead of letting GitHub tag the default branch", {}],
+  ] as const)(
+    "#given %s #when the release step runs #then it %s",
+    (_given, _then, originTags) => {
+      const outcome = runStep({ where: RELEASE_STEP, prepared: "B", originTags })
       const create = outcome.ghCalls.split("\n").find((line) => line.startsWith("release create "))
+      if (Object.keys(originTags).length === 0) {
+        expect(outcome.status).not.toBe(0)
+        expect(outcome.output).toContain(`::error::Release tag v${VERSION} does not exist.`)
+        expect(create).toBeUndefined()
+        return
+      }
+      expect(outcome.status).toBe(0)
       expect(create?.split(" ")).toEqual(
         expect.arrayContaining([`v${VERSION}`, "--verify-tag", "--notes-file", "/tmp/changelog.md"]),
       )
       expect(create).not.toContain("--target")
-    },
-    TEST_TIMEOUT_MS,
-  )
-
-  test.skipIf(POSIX_WORKFLOW_ONLY)(
-    "#given no release tag #when the release step runs #then it refuses instead of letting GitHub tag the default branch",
-    () => {
-      const outcome = runStep({ where: RELEASE_STEP, prepared: "B" })
-      expect(outcome.status).not.toBe(0)
-      expect(outcome.output).toContain(`::error::Release tag v${VERSION} does not exist.`)
-      expect(outcome.ghCalls).not.toContain("release create")
     },
     TEST_TIMEOUT_MS,
   )
