@@ -9,7 +9,7 @@ const add = (into: string, from: string, path: string) =>
   git(into, "-c", "protocol.file.allow=always", "submodule", "add", from, path)
 
 /** A repository with `libs/a`, which holds a submodule `inner` of its own, and `libs/b`, already edited. */
-async function isolatedCopy() {
+async function isolatedCopy(gitmodules?: string) {
   const parent = await repo()
   const a = await repo()
   await add(a.repoRoot, (await repo()).repoRoot, "inner")
@@ -19,6 +19,7 @@ async function isolatedCopy() {
   await git(parent.repoRoot, "commit", "-m", "submodules")
   await git(parent.repoRoot, "-c", "protocol.file.allow=always", "submodule", "update", "--init", "--recursive")
   await writeFile(join(parent.repoRoot, "libs/b/tracked"), "edited before the child ran\n")
+  if (gitmodules !== undefined) await writeFile(join(parent.repoRoot, ".gitmodules"), gitmodules)
   const copy = join(parent.root, "child")
   await cp(parent.repoRoot, copy, { recursive: true })
   return { copy, baseline: await withSubmoduleStates(await captureBaseline(parent.repoRoot), copy) }
@@ -43,3 +44,22 @@ test("a commit inside a submodule and a new file in a submodule of a submodule a
   await writeFile(join(isolated.copy, "libs/a/inner/new file"), "child\n")
   expect(await omitted(isolated)).toEqual(["libs/a", "libs/a/inner"])
 })
+test("a submodule pointer the child moves without touching the submodule is noticed", async () => {
+  const isolated = await isolatedCopy()
+  const other = await git(join(isolated.copy, "libs/b"), "rev-parse", "HEAD")
+  await git(isolated.copy, "update-index", "--cacheinfo", `160000,${other},libs/a`)
+  expect(await omitted(isolated)).toEqual(["libs/a"])
+})
+// Git itself reads neither mapping, so `git submodule` refuses these repositories.
+for (const [damage, gitmodules] of [
+  ["two paths under one name", '[submodule "x"]\n\tpath = libs/a\n\tpath = libs/b\n\turl = ./x\n'],
+  [
+    "a name git ignores",
+    '[submodule "../x"]\n\tpath = libs/a\n\turl = ./x\n[submodule "b"]\n\tpath = libs/b\n\turl = ./b\n',
+  ],
+] as const)
+  test(`a child's edit is noticed with a damaged .gitmodules: ${damage}`, async () => {
+    const isolated = await isolatedCopy(gitmodules)
+    await writeFile(join(isolated.copy, "libs/a/new"), "child\n")
+    expect(await omitted(isolated)).toEqual(["libs/a"])
+  })
