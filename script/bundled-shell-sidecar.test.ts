@@ -4,7 +4,7 @@ import { createHash } from "node:crypto"
 import { mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs"
 import { tmpdir } from "node:os"
 import { dirname, join } from "node:path"
-import { provisionEmbeddedRuntime, type EmbeddedFile } from "../packages/omo-native/compile-runtime"
+import { provisionBundledShell, type EmbeddedFile } from "../packages/omo-native/compile-runtime"
 import {
   buildRuntimeManifest,
   collectStagedFiles,
@@ -126,7 +126,7 @@ describe("bundled shell sidecar", () => {
       Object.assign(new Blob([readFileSync(join(stage, relPath))]), { name: `omo-runtime/${relPath}` }),
     )
     const runtime = join(root, "runtime")
-    await provisionEmbeddedRuntime({ ...manifest, entries: [...manifest.entries] }, embedded, runtime)
+    await provisionBundledShell({ ...manifest, entries: [...manifest.entries] }, embedded, runtime)
     for (const [name, text] of Object.entries(FILES)) {
       expect(readFileSync(join(runtime, "native/shell/win32-arm64", name), "utf8")).toBe(text)
     }

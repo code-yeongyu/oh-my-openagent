@@ -1,5 +1,5 @@
 import { afterEach, beforeEach, describe, expect, spyOn, test, type Mock } from "bun:test"
-import { createHash } from "node:crypto"
+import { createHash, randomUUID } from "node:crypto"
 import {
   existsSync,
   mkdirSync,
@@ -13,7 +13,12 @@ import {
 } from "node:fs"
 import { tmpdir } from "node:os"
 import { dirname, join } from "node:path"
-import { provisionEmbeddedRuntime, type EmbeddedFile, type EmbeddedManifest } from "./compile-runtime"
+import {
+  provisionBundledShell,
+  provisionEmbeddedRuntime,
+  type EmbeddedFile,
+  type EmbeddedManifest,
+} from "./compile-runtime"
 
 const SHELL = "native/shell/win32-x64"
 const BASH = "MZ bundled bash ".repeat(512)
@@ -95,8 +100,10 @@ const markerOf = (relPath: string) => (existsSync(at(relPath)) ? readFileSync(at
 const mainMarker = () => markerOf(".provisioned")
 const shellMarker = () => markerOf(`${SHELL}/.provisioned`)
 const temporaries = () => readdirSync(runtime, { recursive: true }).filter((path) => String(path).includes(".tmp-"))
-const provision = (built: Payload, writes?: typeof realWrites) =>
-  provisionEmbeddedRuntime(built.manifest, built.embedded, runtime, writes)
+const provision = async (built: Payload, writes?: typeof realWrites) => {
+  await provisionEmbeddedRuntime(built.manifest, built.embedded, runtime, writes)
+  await provisionBundledShell(built.manifest, built.embedded, runtime, writes)
+}
 
 describe("bundled shell provisioning", () => {
   test("a compressed bash.exe is installed with the bytes its entry names", async () => {
@@ -199,6 +206,47 @@ describe("bundled shell provisioning", () => {
 
     await provision(payload())
     expect(readFileSync(at(`${SHELL}/bash.exe`), "utf8")).toBe(BASH)
+  })
+
+  test("a refused shell marker still starts and is written on the next start", async () => {
+    await provision(payload(), {
+      renameSync,
+      writeFileSync: (path, data, options) => {
+        if (path === at(`${SHELL}/.provisioned`)) throw eperm(String(path))
+        writeFileSync(path, data, options)
+      },
+    })
+
+    expect([mainMarker(), shellMarker()]).toEqual(["build-a", undefined])
+
+    await provision(payload())
+    expect(shellMarker()).toBe("build-a")
+  })
+
+  test("a second start writes nothing", async () => {
+    await provision(payload())
+    const written: string[] = []
+
+    await provision(payload(), {
+      writeFileSync: (path) => void written.push(String(path)),
+      renameSync: (_from, to) => void written.push(String(to)),
+    })
+
+    expect(written).toEqual([])
+  })
+
+  test("a pass removes the temporary files of ended processes and keeps those of live ones", async () => {
+    // No system hands out a pid this high.
+    const [ended, live] = [2 ** 31 - 2, process.pid].map((pid) => `.tmp-${pid}-${randomUUID()}`)
+    mkdirSync(at(`${SHELL}/tools`), { recursive: true })
+    for (const name of [`bash.exe${ended}`, `tools/timeout.exe${ended}`, `bash.exe${live}`]) {
+      writeFileSync(at(`${SHELL}/${name}`), "MZ part")
+    }
+
+    await provision(payload())
+
+    expect(temporaries()).toEqual([join(SHELL, `bash.exe${live}`)])
+    expect(shellMarker()).toBe("build-a")
   })
 
   test("a refused write of the main payload still fails the start", async () => {

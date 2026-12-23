@@ -10,7 +10,7 @@ import { autoModeMutations } from "./auto-mode-mutations.mjs"
 const faults = {
   "omo-native-bundled-shell": [
     [
-      '  } else phase[id] = bash === build ? "rest" : "running"',
+      '  } else phase[id] = bash === build ? "rest" : AFTER_SHELL',
       '  } else phase[id] = bash === build ? "rest" : "refused"',
       "intactPayloadAlwaysStarts",
       "writeTemp",
@@ -24,7 +24,7 @@ const faults = {
       "markShell",
     ],
     [
-      'phase[id] = mainMarker === build ? "check" : "main"',
+      'phase[id] = mainMarker === build ? AFTER_MAIN : "main"',
       'phase[id] = mainMarker === build ? "running" : "main"',
       "incompleteShellIsRetried",
       "start",
@@ -36,6 +36,20 @@ const faults = {
       "settledPassLeavesNoTemp",
       "renameBash",
     ],
+    // The order before #17729's review: the shell pass ahead of the copy of the executable.
+    [
+      'AFTER_MAIN = "copy"\nconst AFTER_COPY = "check"\nconst AFTER_SHELL = "running"',
+      'AFTER_MAIN = "check"\nconst AFTER_COPY = "running"\nconst AFTER_SHELL = "copy"',
+      "shellNeverTakesTheExecutablesSpace",
+      "copyExecutable",
+    ],
+    [
+      "  leftover = { p1: false, p2: false }\n",
+      "  leftover = { p1: false, p2: false }\n  temp = { p1: false, p2: false }\n",
+      "sweepSparesLiveWriters",
+      "sweepLeftovers",
+    ],
+    ["  leftover = { p1: false, p2: false }\n", "", "sweepRemovesOwnLeftover", "sweepLeftovers"],
   ],
   "lsp-daemon-lock": [
     [

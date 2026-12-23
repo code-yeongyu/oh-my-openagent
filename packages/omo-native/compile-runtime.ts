@@ -5,6 +5,7 @@ import {
   copyFileSync,
   existsSync,
   mkdirSync,
+  readdirSync,
   readFileSync,
   realpathSync,
   renameSync,
@@ -14,6 +15,7 @@ import {
 } from "node:fs"
 import { dirname, join, posix, win32 } from "node:path"
 import { zstdDecompressSync } from "node:zlib"
+import { pidAnswersSignalZero } from "./trust-retention"
 
 export type EmbeddedFile = Blob & {
   name: string
@@ -169,11 +171,7 @@ export type RuntimeFileWrites = {
 
 type FileDigest = Pick<EmbeddedManifestEntry, "sha256" | "size">
 
-/**
- * Unpacks the runtime. Any failure in the main payload stops the start. The bundled shell (#17368) is optional: once
- * the main payload is marked, a file the disk or the operating system refuses is reported and retried on the next
- * start. Embedded bytes that differ from the manifest mean a corrupt binary and always throw.
- */
+/** Unpacks the main payload, everything but the bundled shell. Any failure stops the start. */
 export async function provisionEmbeddedRuntime(
   manifest: EmbeddedManifest,
   embedded: EmbeddedFile[],
@@ -182,18 +180,16 @@ export async function provisionEmbeddedRuntime(
 ): Promise<void> {
   mkdirSync(runtimeDir, { recursive: true })
   const marker = join(runtimeDir, ".provisioned")
-  if (readFileIfExists(marker)?.trim() !== manifest.manifestSha) {
-    const byPath = embeddedByPath(embedded)
-    for (const entry of manifest.entries.filter((candidate) => !isBundledShellEntry(candidate))) {
-      const bytes = await verifiedBytes(entry, byPath)
-      const destination = join(runtimeDir, entry.relPath)
-      mkdirSync(dirname(destination), { recursive: true })
-      writes.writeFileSync(destination, bytes, { mode: entry.mode })
-      chmodSync(destination, entry.mode)
-    }
-    writes.writeFileSync(marker, `${manifest.manifestSha}\n`, { mode: 0o644 })
+  if (readFileIfExists(marker)?.trim() === manifest.manifestSha) return
+  const byPath = embeddedByPath(embedded)
+  for (const entry of manifest.entries.filter((candidate) => !isBundledShellEntry(candidate))) {
+    const bytes = await verifiedBytes(entry, byPath)
+    const destination = join(runtimeDir, entry.relPath)
+    mkdirSync(dirname(destination), { recursive: true })
+    writes.writeFileSync(destination, bytes, { mode: entry.mode })
+    chmodSync(destination, entry.mode)
   }
-  await provisionBundledShell(manifest, embedded, runtimeDir, writes)
+  writes.writeFileSync(marker, `${manifest.manifestSha}\n`, { mode: 0o644 })
 }
 
 function embeddedByPath(embedded: EmbeddedFile[]): ReadonlyMap<string, EmbeddedFile> {
@@ -204,17 +200,23 @@ function isBundledShellEntry(entry: EmbeddedManifestEntry): boolean {
   return entry.relPath.startsWith("native/shell/")
 }
 
-async function provisionBundledShell(
+/**
+ * Unpacks the bundled shell (#17368), which omo can start without: a file the disk or the operating system refuses is
+ * reported and retried on the next start. Embedded bytes that differ from the manifest mean a corrupt binary and throw.
+ */
+export async function provisionBundledShell(
   manifest: EmbeddedManifest,
   embedded: EmbeddedFile[],
   runtimeDir: string,
-  writes: RuntimeFileWrites,
+  writes: RuntimeFileWrites = { writeFileSync, renameSync },
 ): Promise<void> {
   const entries = manifest.entries.filter(isBundledShellEntry)
   const [first] = entries
   if (first === undefined) return
-  const marker = join(runtimeDir, ...first.relPath.split("/").slice(0, 3), ".provisioned")
+  const shellDir = join(runtimeDir, ...first.relPath.split("/").slice(0, 3))
+  const marker = join(shellDir, ".provisioned")
   if (readFileIfExists(marker)?.trim() === manifest.manifestSha) return
+  if (existsSync(shellDir)) attemptShellWrite(shellDir, () => removeAbandonedTemporaries(shellDir))
   // Another build's marker must not vouch for the files replaced below.
   if (!attemptShellWrite(marker, () => rmSync(marker, { force: true }))) return
   const byPath = embeddedByPath(embedded)
@@ -234,6 +236,14 @@ function attemptShellWrite(path: string, write: () => void): boolean {
     if (!(error instanceof Error && "code" in error)) throw error
     process.stderr.write(`omo: bundled_shell_provision_failed ${path}: ${String(error.code)}\n`)
     return false
+  }
+}
+
+/** A start killed before its rename, or refused the removal, leaves the temporary file of installShellFile behind. */
+function removeAbandonedTemporaries(shellDir: string): void {
+  for (const name of readdirSync(shellDir, { recursive: true, encoding: "utf8" })) {
+    const pid = /\.tmp-(\d+)-[0-9a-f-]{36}$/.exec(name)?.[1]
+    if (pid !== undefined && !pidAnswersSignalZero(Number(pid))) rmSync(join(shellDir, name), { force: true })
   }
 }
 

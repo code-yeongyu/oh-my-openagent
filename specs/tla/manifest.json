@@ -457,8 +457,13 @@
     {
       "id": "omo-native-bundled-shell",
       "spec": "specs/tla/omo-native-bundled-shell.tla.ts",
-      "watch": ["packages/omo-native/compile-runtime.ts", "packages/omo-native/compile-runtime.test.ts"],
-      "description": "The optional bundled shell is provisioned after the main payload, never blocks a start and is marked only when complete"
+      "watch": [
+        "packages/omo-native/compile-runtime.ts",
+        "packages/omo-native/compile-runtime.test.ts",
+        "packages/omo-native/launcher-provision.ts",
+        "packages/omo-native/launcher-provision.test.ts"
+      ],
+      "description": "The optional bundled shell is provisioned last, never blocks a start and is marked only when complete"
     }
   ]
 }

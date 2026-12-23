@@ -5,7 +5,7 @@ import { join } from "node:path"
 import { buildRuntimeManifest, collectStagedFiles } from "../../../script/build-omo-binary"
 import { bundledShellRelPaths, stageBundledShell } from "../../../script/bundled-shell-sidecar"
 import { removeTreeSync } from "../../../test-support/remove-tree"
-import { provisionEmbeddedRuntime, type EmbeddedFile } from "../compile-runtime"
+import { provisionBundledShell, type EmbeddedFile } from "../compile-runtime"
 
 // The promise is read from the pinned senpi, not from what is installed: once senpi depends on the shell packages
 // this runs on every Windows host, and a missing fixture or package fails it instead of skipping it.
@@ -23,7 +23,7 @@ describe.skipIf(!promised)("bundled shell on Windows", () => {
         Object.assign(new Blob([readFileSync(join(stage, relPath))]), { name: `omo-runtime/${relPath}` }),
       )
       const runtime = join(root, "runtime")
-      await provisionEmbeddedRuntime({ ...manifest, entries: [...manifest.entries] }, embedded, runtime)
+      await provisionBundledShell({ ...manifest, entries: [...manifest.entries] }, embedded, runtime)
 
       const bash = join(runtime, "native", "shell", `win32-${process.arch}`, "bash.exe")
       const child = Bun.spawn([bash, "-c", "echo ok"], { stdout: "pipe", stderr: "pipe", timeout: 15_000 })
